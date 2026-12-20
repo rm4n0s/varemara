@@ -20,6 +20,8 @@ const SniffLen = 512
 // first 512 bytes of data. DetectContentType always returns
 // a valid MIME type: if it cannot determine a more specific one, it
 // returns "application/octet-stream".
+//
+// vet:borrow data
 func DetectContentType(data []byte) string {
 	if len(data) > SniffLen {
 		data = data[:SniffLen]
@@ -202,6 +204,7 @@ type exactSig struct {
 	ct  string
 }
 
+// vet:borrow data
 func (e *exactSig) match(data []byte, firstNonWS int) string {
 	if hasPrefix(data, e.sig) {
 		return e.ct
@@ -210,6 +213,9 @@ func (e *exactSig) match(data []byte, firstNonWS int) string {
 }
 
 // hasPrefix reports whether data begins with prefix.
+//
+// vet:borrow data
+// vet:borrow prefix
 func hasPrefix(data []byte, prefix string) bool {
 	if len(data) < len(prefix) {
 		return false
@@ -228,6 +234,7 @@ type maskedSig struct {
 	ct        string
 }
 
+// vet:borrow data
 func (m *maskedSig) match(data []byte, firstNonWS int) string {
 	// pattern matching algorithm section 6
 	// https://mimesniff.spec.whatwg.org/#pattern-matching-algorithm
@@ -252,6 +259,7 @@ func (m *maskedSig) match(data []byte, firstNonWS int) string {
 
 type htmlSig string
 
+// vet:borrow data
 func (h htmlSig) match(data []byte, firstNonWS int) string {
 	data = data[firstNonWS:]
 	if len(data) < len(h)+1 {
@@ -275,6 +283,7 @@ func (h htmlSig) match(data []byte, firstNonWS int) string {
 
 type mp4Sig struct{}
 
+// vet:borrow data
 func (mp4Sig) match(data []byte, firstNonWS int) string {
 	// https://mimesniff.spec.whatwg.org/#signature-for-mp4
 	// c.f. section 6.2.1
@@ -302,6 +311,7 @@ func (mp4Sig) match(data []byte, firstNonWS int) string {
 
 type textSig struct{}
 
+// vet:borrow data
 func (textSig) match(data []byte, firstNonWS int) string {
 	// The blocks at the start that have no byte of binary data with vectors
 	// (simd.vare).

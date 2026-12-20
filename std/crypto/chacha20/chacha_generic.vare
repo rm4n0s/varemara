@@ -75,6 +75,9 @@ const bufSize = blockSize
 // attackers to silently tamper with the plaintext. For this reason, it is more
 // appropriate as a building block than as a standalone encryption mechanism.
 // Instead, consider using package [crypto/chacha20poly1305].
+//
+// vet:borrow key
+// vet:borrow nonce
 func NewUnauthenticatedCipher(key, nonce []byte) Cipher cant WrongKeySize, WrongNonceSize {
 	if len(key) != KeySize {
 		fail WrongKeySize("chacha20: wrong key size", size: len(key))
@@ -98,6 +101,9 @@ func NewUnauthenticatedCipher(key, nonce []byte) Cipher cant WrongKeySize, Wrong
 }
 
 // init sets the key and the nonce of a new Cipher.
+//
+// vet:borrow key
+// vet:borrow nonce
 func (c *Cipher) init(key, nonce []byte) {
 	c.made = true
 	c.key = [8]uint32{
@@ -194,6 +200,9 @@ func (s *Cipher) SetCounter(counter uint32) {
 // Multiple calls to XORKeyStream behave as if the concatenation of
 // the src buffers was passed in a single run. That is, Cipher
 // maintains state and does not reset at each XORKeyStream call.
+//
+// vet:borrow dst
+// vet:borrow src
 func (s *Cipher) XORKeyStream(dst, src []byte) {
 	s.checkMade()
 	if len(src) == 0 {
@@ -250,6 +259,8 @@ func (s *Cipher) XORKeyStream(dst, src []byte) {
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func (s *Cipher) xorKeyStreamBlocksGeneric(dst, src []byte) {
 	if len(dst) != len(src) || len(dst)%blockSize != 0 {
 		panic("chacha20: internal error: wrong dst and/or src length")
@@ -339,6 +350,9 @@ func (s *Cipher) xorKeyStreamBlocksGeneric(dst, src []byte) {
 // key and a 16 bytes nonce. It fails with WrongKeySize or with WrongNonceSize if
 // key or nonce have any other
 // length. It is used as part of the XChaCha20 construction.
+//
+// vet:borrow key
+// vet:borrow nonce
 func HChaCha20(key, nonce []byte) [32]byte cant WrongKeySize, WrongNonceSize {
 	if len(key) != KeySize {
 		fail WrongKeySize("chacha20: wrong HChaCha20 key size", size: len(key))
@@ -351,6 +365,9 @@ func HChaCha20(key, nonce []byte) [32]byte cant WrongKeySize, WrongNonceSize {
 	return out
 }
 
+// vet:borrow out
+// vet:borrow key
+// vet:borrow nonce
 func hChaCha20(out *[32]byte, key, nonce []byte) {
 	x0, x1, x2, x3 := j0, j1, j2, j3
 	x4 := byteorder.LEUint32(key[0:4])

@@ -16,6 +16,8 @@ func exit(code int32)
 //vare:extern
 func abort()
 
+// vet:borrow name
+//
 //vare:extern
 func getenv(name *byte) *byte
 
@@ -59,6 +61,8 @@ func osExitNow(code int32) {
 // with buf it returns again, with the value that Jump was given
 // (jump.vare). It is setjmp of the C library, without the signals.
 //
+// vet:borrow buf
+//
 //vare:extern _setjmp
 func JumpSave(buf *JumpBuf) int32
 
@@ -66,12 +70,16 @@ func JumpSave(buf *JumpBuf) int32
 // not returned since; value, which is not 0, is what JumpSave returns
 // there. It does not return.
 //
+// vet:borrow buf
+//
 //vare:extern longjmp
 func Jump(buf *JumpBuf, value int32)
 
 // osGetenv returns the value of the variable of the environment whose
 // name is at name, with a zero byte at its end, as a pointer to bytes
 // that end with a zero byte; nil when there is no such variable.
+//
+// vet:borrow name
 func osGetenv(name *byte) *byte {
 	return getenv(name)
 }
@@ -110,6 +118,8 @@ func realloc(p unsafe.Pointer, size uintptr) unsafe.Pointer
 //vare:extern
 func free(p unsafe.Pointer)
 
+// vet:borrow p
+//
 //vare:extern posix_memalign
 func posixMemalign(p *unsafe.Pointer, align, size uintptr) int32
 
@@ -426,6 +436,8 @@ func waitInit() {
 }
 
 // waitAt returns the entry of the table for the word at addr.
+//
+// vet:borrow addr
 func waitAt(addr *uint32) unsafe.Pointer {
 	waitInit()
 	x := uintptr(unsafe.Pointer(addr)) >> 2
@@ -437,6 +449,8 @@ func waitAt(addr *uint32) unsafe.Pointer {
 // expect, until another thread calls osWake for that address. It returns
 // at once when the word has another value, and it may return without a
 // wake-up: the caller looks at the word again.
+//
+// vet:borrow addr
 func osWait(addr *uint32, expect uint32) {
 	e := waitAt(addr)
 	osMutexLock(e)
@@ -449,6 +463,8 @@ func osWait(addr *uint32, expect uint32) {
 // osWake wakes the threads that sleep in osWait for the word at addr,
 // which the caller has changed before. Threads that wait for another
 // word may wake too, and look at their word again.
+//
+// vet:borrow addr
 func osWake(addr *uint32) {
 	e := waitAt(addr)
 	osMutexLock(e)
@@ -464,6 +480,8 @@ func osWake(addr *uint32) {
 //vare:extern __errno_location
 func errnoLocation() *int32
 
+// vet:borrow path
+//
 //vare:extern open
 func copen(path *byte, flags int32, mode uint32) int32
 
@@ -482,45 +500,71 @@ func cpwrite(fd int32, p unsafe.Pointer, n uintptr, off int64) int
 //vare:extern lseek
 func clseek(fd int32, off int64, whence int32) int64
 
+// vet:borrow path
+// vet:borrow st
+//
 //vare:extern statx
 func cstatx(dir int32, path *byte, flags int32, mask uint32, st *statx) int32
 
+// vet:borrow path
+//
 //vare:extern mkdir
 func cmkdir(path *byte, mode uint32) int32
 
+// vet:borrow path
+//
 //vare:extern rmdir
 func crmdir(path *byte) int32
 
+// vet:borrow path
+//
 //vare:extern unlink
 func cunlink(path *byte) int32
 
+// vet:borrow from
+// vet:borrow to
+//
 //vare:extern rename
 func crename(from, to *byte) int32
 
+// vet:borrow target
+// vet:borrow link
+//
 //vare:extern symlink
 func csymlink(target, link *byte) int32
 
+// vet:borrow path
+// vet:borrow buf
+//
 //vare:extern readlink
 func creadlink(path, buf *byte, n uintptr) int
 
 //vare:extern getdents64
 func cgetdents64(fd int32, buf unsafe.Pointer, n uintptr) int
 
+// vet:borrow buf
+//
 //vare:extern getcwd
 func cgetcwd(buf *byte, n uintptr) *byte
 
+// vet:borrow path
+//
 //vare:extern chdir
 func cchdir(path *byte) int32
 
 //vare:extern ftruncate
 func cftruncate(fd int32, size int64) int32
 
+// vet:borrow path
+//
 //vare:extern truncate
 func ctruncate(path *byte, size int64) int32
 
 //vare:extern fsync
 func cfsync(fd int32) int32
 
+// vet:borrow path
+//
 //vare:extern chmod
 func cchmod(path *byte, mode uint32) int32
 
@@ -530,30 +574,52 @@ func cfchmod(fd int32, mode uint32) int32
 //vare:extern getpid
 func cgetpid() int32
 
+// vet:borrow path
+//
 //vare:extern openat
 func copenat(dir int32, path *byte, flags int32, mode uint32) int32
 
+// vet:borrow path
+//
 //vare:extern mkdirat
 func cmkdirat(dir int32, path *byte, mode uint32) int32
 
+// vet:borrow path
+//
 //vare:extern unlinkat
 func cunlinkat(dir int32, path *byte, flags int32) int32
 
+// vet:borrow from
+// vet:borrow to
+//
 //vare:extern renameat
 func crenameat(olddir int32, from *byte, newdir int32, to *byte) int32
 
+// vet:borrow path
+// vet:borrow buf
+//
 //vare:extern readlinkat
 func creadlinkat(dir int32, path, buf *byte, n uintptr) int
 
+// vet:borrow target
+// vet:borrow link
+//
 //vare:extern symlinkat
 func csymlinkat(target *byte, dir int32, link *byte) int32
 
+// vet:borrow from
+// vet:borrow to
+//
 //vare:extern linkat
 func clinkat(olddir int32, from *byte, newdir int32, to *byte, flags int32) int32
 
+// vet:borrow path
+//
 //vare:extern fchmodat
 func cfchmodat(dir int32, path *byte, mode uint32, flags int32) int32
 
+// vet:borrow path
+//
 //vare:extern fchownat
 func cfchownat(dir int32, path *byte, uid, gid uint32, flags int32) int32
 
@@ -565,6 +631,8 @@ func errno() int {
 
 // osOpen opens the file at path. The mode is given in every call: open
 // of C takes it only with a flag that creates, and ignores it otherwise.
+//
+// vet:borrow path
 func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) {
 	fd = copen(path, flags, perm)
 	if fd < 0 {
@@ -632,6 +700,9 @@ func osSeek(fd int32, off int64, whence int32) (int64, int) {
 
 // osStat asks about the file at path: about the file that a symbolic link
 // names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
 func osStat(path *byte, follow bool, st *FileStat) int {
 	var flags int32
 	if !follow {
@@ -646,6 +717,8 @@ func osStat(path *byte, follow bool, st *FileStat) int {
 }
 
 // osFstat asks about the open file fd.
+//
+// vet:borrow st
 func osFstat(fd int32, st *FileStat) int {
 	var x statx
 	var empty byte
@@ -657,6 +730,8 @@ func osFstat(fd int32, st *FileStat) int {
 }
 
 // osMkdir makes a directory.
+//
+// vet:borrow path
 func osMkdir(path *byte, perm uint32) int {
 	if cmkdir(path, perm) < 0 {
 		return errno()
@@ -665,6 +740,8 @@ func osMkdir(path *byte, perm uint32) int {
 }
 
 // osRmdir removes a directory that is empty.
+//
+// vet:borrow path
 func osRmdir(path *byte) int {
 	if crmdir(path) < 0 {
 		return errno()
@@ -673,6 +750,8 @@ func osRmdir(path *byte) int {
 }
 
 // osUnlink removes a file that is no directory.
+//
+// vet:borrow path
 func osUnlink(path *byte) int {
 	if cunlink(path) < 0 {
 		return errno()
@@ -681,6 +760,9 @@ func osUnlink(path *byte) int {
 }
 
 // osRename gives the file at from the name to.
+//
+// vet:borrow from
+// vet:borrow to
 func osRename(from, to *byte) int {
 	if crename(from, to) < 0 {
 		return errno()
@@ -689,6 +771,9 @@ func osRename(from, to *byte) int {
 }
 
 // osSymlink makes a symbolic link at the path link that says target.
+//
+// vet:borrow target
+// vet:borrow link
 func osSymlink(target, link *byte) int {
 	if csymlink(target, link) < 0 {
 		return errno()
@@ -698,6 +783,9 @@ func osSymlink(target, link *byte) int {
 
 // osReadlink writes what the symbolic link at path says into the n bytes at
 // buf and returns how many bytes it wrote.
+//
+// vet:borrow path
+// vet:borrow buf
 func osReadlink(path, buf *byte, n int) (int, int) {
 	done := creadlink(path, buf, uintptr(n))
 	if done < 0 {
@@ -719,6 +807,8 @@ func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
 
 // osGetcwd writes the path of the current directory, with its zero, into
 // the n bytes at buf, and returns its length without the zero.
+//
+// vet:borrow buf
 func osGetcwd(buf *byte, n int) (int, int) {
 	if cgetcwd(buf, uintptr(n)) == nil {
 		return 0, errno()
@@ -731,6 +821,8 @@ func osGetcwd(buf *byte, n int) (int, int) {
 }
 
 // osChdir makes the directory at path the current one.
+//
+// vet:borrow path
 func osChdir(path *byte) int {
 	if cchdir(path) < 0 {
 		return errno()
@@ -748,6 +840,8 @@ func osFtruncate(fd int32, size int64) int {
 
 // osTruncate gives the file at path the size given. It follows a symbolic
 // link.
+//
+// vet:borrow path
 func osTruncate(path *byte, size int64) int {
 	if ctruncate(path, size) < 0 {
 		return errno()
@@ -765,6 +859,8 @@ func osFsync(fd int32) int {
 
 // osChmod gives the file at path the permissions given, and the three
 // bits above them.
+//
+// vet:borrow path
 func osChmod(path *byte, mode uint32) int {
 	if cchmod(path, mode) < 0 {
 		return errno()
@@ -787,12 +883,19 @@ func osGetpid() int {
 
 // Time (time.vare).
 
+// vet:borrow ts
+//
 //vare:extern clock_gettime
 func cclockGettime(clock int32, ts *timespec) int32
 
+// vet:borrow req
+// vet:borrow rem
+//
 //vare:extern nanosleep
 func cnanosleep(req, rem *timespec) int32
 
+// vet:borrow abs
+//
 //vare:extern pthread_cond_timedwait
 func pthreadCondTimedwait(c, m unsafe.Pointer, abs *timespec) int32
 
@@ -837,6 +940,8 @@ func osSleep(ns int64) {
 // end of the wait is a time of the wall clock, which is what a condition
 // variable of the C library waits by: a clock that is set while a thread
 // waits makes the wait longer or shorter by that much.
+//
+// vet:borrow addr
 func osWaitFor(addr *uint32, expect uint32, ns int64) {
 	if ns <= 0 {
 		return
@@ -861,6 +966,8 @@ func osWaitFor(addr *uint32, expect uint32, ns int64) {
 // library of the same name, with the descriptor of the directory first.
 
 // osOpenat opens the file at path, relative to the directory dirfd.
+//
+// vet:borrow path
 func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err int) {
 	fd = copenat(dirfd, path, flags, perm)
 	if fd < 0 {
@@ -870,6 +977,8 @@ func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err 
 }
 
 // osMkdirat makes a directory.
+//
+// vet:borrow path
 func osMkdirat(dirfd int32, path *byte, perm uint32) int {
 	if cmkdirat(dirfd, path, perm) < 0 {
 		return errno()
@@ -878,6 +987,8 @@ func osMkdirat(dirfd int32, path *byte, perm uint32) int {
 }
 
 // osUnlinkat removes a file, or a directory that is empty when dir is set.
+//
+// vet:borrow path
 func osUnlinkat(dirfd int32, path *byte, dir bool) int {
 	var flags int32
 	if dir {
@@ -890,6 +1001,9 @@ func osUnlinkat(dirfd int32, path *byte, dir bool) int {
 }
 
 // osRenameat gives the file at from the name to.
+//
+// vet:borrow from
+// vet:borrow to
 func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
 	if crenameat(olddirfd, from, newdirfd, to) < 0 {
 		return errno()
@@ -899,6 +1013,9 @@ func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
 
 // osFstatat asks about the file at path: about the file that a symbolic link
 // names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
 func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
 	var flags int32
 	if !follow {
@@ -914,6 +1031,9 @@ func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
 
 // osReadlinkat writes what the symbolic link at path says into the n bytes at
 // buf and returns how many bytes it wrote.
+//
+// vet:borrow path
+// vet:borrow buf
 func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) {
 	done := creadlinkat(dirfd, path, buf, uintptr(n))
 	if done < 0 {
@@ -923,6 +1043,9 @@ func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) {
 }
 
 // osSymlinkat makes a symbolic link at the path link that says target.
+//
+// vet:borrow target
+// vet:borrow link
 func osSymlinkat(target *byte, dirfd int32, link *byte) int {
 	if csymlinkat(target, dirfd, link) < 0 {
 		return errno()
@@ -932,6 +1055,9 @@ func osSymlinkat(target *byte, dirfd int32, link *byte) int {
 
 // osLinkat gives the file at from a second name, a hard link; a symbolic link
 // is not followed.
+//
+// vet:borrow from
+// vet:borrow to
 func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
 	if clinkat(olddirfd, from, newdirfd, to, 0) < 0 {
 		return errno()
@@ -942,6 +1068,8 @@ func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
 // osFchmodat gives the file at path the permissions given. With follow false
 // the C library does what Linux has no call for (fchmodat2 or /proc/self/fd),
 // and a symbolic link that is the last element is EOPNOTSUPP.
+//
+// vet:borrow path
 func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int {
 	var flags int32
 	if !follow {
@@ -955,6 +1083,8 @@ func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int {
 
 // osFchownat gives the file at path an owner and a group; -1 leaves one as it
 // is.
+//
+// vet:borrow path
 func osFchownat(dirfd int32, path *byte, uid, gid int32, follow bool) int {
 	var flags int32
 	if !follow {
@@ -968,6 +1098,9 @@ func osFchownat(dirfd int32, path *byte, uid, gid int32, follow bool) int {
 
 // osUtimensat sets the time of the last access and the one of the last change
 // of the file at path.
+//
+// vet:borrow path
+// vet:borrow times
 func osUtimensat(dirfd int32, path *byte, times *[4]int64, follow bool) int {
 	var flags int32
 	if !follow {

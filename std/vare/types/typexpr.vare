@@ -30,6 +30,7 @@ type constraintOnlyCheck struct {
 	e ast.Expr
 }
 
+// vet:borrow check
 func (c *constraintOnlyCheck) run(check *Checker) {
 	if i, ok := c.t.Underlying().(*Interface); ok && constraintOnly(i) {
 		check.errorf(c.e.Pos(), "%s", check.constraintOnlyMessage(c.t, i))
@@ -53,6 +54,7 @@ type mapKeyCheck struct {
 	e *ast.MapType
 }
 
+// vet:borrow check
 func (c *mapKeyCheck) run(check *Checker) {
 	if isValid(c.m.key) && !Comparable(c.m.key) {
 		check.errorf(c.e.Key.Pos(), "invalid map key type %s", c.m.key)
@@ -210,6 +212,8 @@ func (check *Checker) arrayLength(e ast.Expr) int64 {
 }
 
 // structType checks a struct type.
+//
+// vet:borrow e
 func (check *Checker) structType(e *ast.StructType) *Struct {
 	a := context.allocator
 	s := ptr(a, Struct{})
@@ -264,6 +268,8 @@ func (check *Checker) structType(e *ast.StructType) *Struct {
 // collectParams checks a list of parameters or results and returns its
 // variables, and whether the last one is "...T". The variables are not
 // declared in a scope here: a function body does that for its own.
+//
+// vet:borrow list
 func (check *Checker) collectParams(scope *Scope, list *ast.FieldList, variadicOk bool) (params []*Var, variadic bool, defaults int) {
 	if list == nil {
 		return nil, false, 0
@@ -329,6 +335,9 @@ func (check *Checker) collectParams(scope *Scope, list *ast.FieldList, variadicO
 
 // funcType checks the type of a function: its parameters, its results and
 // what follows them (SPEC §6).
+//
+// vet:borrow recv
+// vet:borrow e
 func (check *Checker) funcType(recv *ast.FieldList, e *ast.FuncType) *Signature {
 	a := context.allocator
 	// The receiver, the parameters and the results are the first names
@@ -389,6 +398,9 @@ func (check *Checker) funcType(recv *ast.FieldList, e *ast.FuncType) *Signature 
 
 // tagNames returns the names after cant or grows. A name stands there
 // once.
+//
+// vet:borrow tags
+// vet:borrow keyword
 func (check *Checker) tagNames(tags []*ast.Ident, keyword string) []string {
 	var names []string
 	seen := make(map[string]bool, context.temp)
@@ -415,6 +427,7 @@ type embeddedCheck struct {
 	typ  Type
 }
 
+// vet:borrow check
 func (c *embeddedCheck) run(check *Checker) {
 	if !isValid(c.typ) {
 		return
@@ -440,6 +453,7 @@ type interfaceMethodsCheck struct {
 	pos  scanner.Pos
 }
 
+// vet:borrow check
 func (c *interfaceMethodsCheck) run(check *Checker) {
 	check.interfaceMethods(c.ityp, c.pos)
 }
@@ -447,6 +461,8 @@ func (c *interfaceMethodsCheck) run(check *Checker) {
 // interfaceType checks an interface type: its methods and the interfaces
 // it embeds. A list of types, which makes a constraint, comes with type
 // parameters in step 6.2.
+//
+// vet:borrow e
 func (check *Checker) interfaceType(e *ast.InterfaceType) *Interface {
 	a := context.allocator
 	ityp := ptr(a, Interface{})
@@ -567,6 +583,8 @@ func (check *Checker) lookupFunc(e ast.Expr) (*Func, bool) {
 
 // constraintOnlyMessage says that the interface type t stands where a
 // value would have it as its type, which only a type parameter can.
+//
+// vet:borrow i
 func (check *Checker) constraintOnlyMessage(t Type, i *Interface) string {
 	if i.comparable {
 		return "cannot use type comparable outside a type constraint"

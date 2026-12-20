@@ -41,6 +41,8 @@ type fileTransport struct {
 // of its own for every request, which has the heap as its context.allocator.
 //
 // Allocates: the RoundTripper is one block of a, which free(t, a) gives back.
+//
+// vet:result 1 own
 func NewFileTransport(fsys FileSystem, a mem.Allocator = context.allocator) *fileTransport {
 	t := new(fileTransport, a)
 	t.fh.root = fsys
@@ -71,6 +73,8 @@ func NewFileTransport(fsys FileSystem, a mem.Allocator = context.allocator) *fil
 //	...
 //
 // Allocates: the RoundTripper is one block of a, which free(t, a) gives back.
+//
+// vet:result 1 own
 func NewFileTransportFS(fsys fs.FS, a mem.Allocator = context.allocator) *fileTransport {
 	t := new(fileTransport, a)
 	t.fh.fsys = FS(fsys)
@@ -83,6 +87,8 @@ func NewFileTransportFS(fsys fs.FS, a mem.Allocator = context.allocator) *fileTr
 // which [Response.Free] does, ends the thread.
 //
 // Allocates: the response is memory of a, which [Response.Free] gives back.
+//
+// vet:result 1 own
 func (t *fileTransport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant {
 	// We start ServeHTTP in a thread, which may take a long
 	// time if the file is large. The response is returned once it
@@ -108,6 +114,8 @@ func (t *fileTransport) RoundTrip(req *Request, a mem.Allocator = context.alloca
 
 // newPopulateResponseWriter returns the writer of a response to req, with the
 // response in memory of a.
+//
+// vet:result 1 own
 func newPopulateResponseWriter(req *Request, a mem.Allocator) *populateResponse {
 	memory := newMemory(a)
 	res := new(Response, memory)
@@ -196,6 +204,8 @@ func (pr *populateResponse) Write(p []byte) (n int) cant {
 }
 
 // Read reads what the handler writes.
+//
+// vet:borrow p
 func (pr *populateResponse) Read(p []byte) int cant ReadAfterClose {
 	if pr.closed {
 		fail ReadAfterClose("http: read on closed response body")

@@ -33,6 +33,8 @@ func Extend(in [dynamic]byte, n int) (head, old [dynamic]byte) {
 
 // allocatorOf returns the allocator that the array holds, and the one of the
 // context for an array that has none yet.
+//
+// vet:borrow d
 func allocatorOf(d *[dynamic]byte) mem.Allocator {
 	type dynamic struct { // the layout of a dynamic array (SPEC §16.6)
 		data  unsafe.Pointer

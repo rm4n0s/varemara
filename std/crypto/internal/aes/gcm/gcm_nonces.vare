@@ -15,6 +15,12 @@ import (
 // nonce. nonce must be 12 bytes, and out must be 16 bytes longer than plaintext.
 // out and plaintext may overlap exactly or not at all. additionalData and out
 // must not overlap.
+//
+// vet:borrow g
+// vet:borrow nonce
+// vet:borrow out
+// vet:borrow plaintext
+// vet:borrow additionalData
 func SealWithRandomNonce(g *GCM, nonce, out, plaintext, additionalData []byte) {
 	CheckMade(g)
 	if uint64(len(plaintext)) > uint64((1<<32)-2)*gcmBlockSize {

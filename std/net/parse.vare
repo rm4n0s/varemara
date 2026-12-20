@@ -34,6 +34,7 @@ type file struct {
 	at   int
 }
 
+// vet:borrow name
 func open(name string) file cant { return file{data: try os.ReadFile(name)} }
 
 func (f *file) close() { free(f.data) }
@@ -57,6 +58,8 @@ const big = 0xFFFFFF
 
 // Decimal to integer.
 // Returns number, characters consumed, success.
+//
+// vet:borrow s
 func dtoi(s string) (n int, i int, ok bool) {
 	for ; i < len(s) && '0' <= s[i] && s[i] <= '9'; i++ {
 		n = n*10 + int(s[i]-'0')
@@ -72,6 +75,8 @@ func dtoi(s string) (n int, i int, ok bool) {
 
 // Hexadecimal to integer.
 // Returns number, characters consumed, success.
+//
+// vet:borrow s
 func xtoi(s string) (n int, i int, ok bool) {
 	for ; i < len(s); i++ {
 		if '0' <= s[i] && s[i] <= '9' {
@@ -100,6 +105,8 @@ func xtoi(s string) (n int, i int, ok bool) {
 // If s is longer than 2 bytes then the third byte must be e.
 // If the first two bytes of s are not hex digits or the third byte
 // does not match e, false is returned.
+//
+// vet:borrow s
 func xtoi2(s string, e byte) (byte, bool) {
 	if len(s) > 2 && s[2] != e {
 		return 0, false
@@ -109,6 +116,8 @@ func xtoi2(s string, e byte) (byte, bool) {
 }
 
 // hasUpperCase tells whether the given string contains at least one upper-case.
+//
+// vet:borrow s
 func hasUpperCase(s string) bool {
 	for i := range len(s) {
 		if 'A' <= s[i] && s[i] <= 'Z' {
@@ -119,6 +128,8 @@ func hasUpperCase(s string) bool {
 }
 
 // lowerASCIIBytes makes x ASCII lowercase in-place.
+//
+// vet:borrow x
 func lowerASCIIBytes(x []byte) {
 	for i, b := range x {
 		if 'A' <= b && b <= 'Z' {
@@ -136,6 +147,9 @@ func lowerASCII(b byte) byte {
 }
 
 // trimSpace returns x without any leading or trailing ASCII whitespace.
+//
+// vet:borrow x
+// vet:result 1 borrow x
 func trimSpace(x string) string {
 	for len(x) > 0 && isSpace(x[0]) {
 		x = x[1:]
@@ -153,6 +167,9 @@ func isSpace(b byte) bool {
 
 // removeComment returns line, removing any '#' byte and any following
 // bytes.
+//
+// vet:borrow line
+// vet:result 1 borrow line
 func removeComment(line string) string {
 	if i := bytealg.IndexByteString(line, '#'); i != -1 {
 		return line[:i]
@@ -162,12 +179,18 @@ func removeComment(line string) string {
 
 // stringsHasSuffixFold reports whether s ends in suffix,
 // ASCII-case-insensitively.
+//
+// vet:borrow s
+// vet:borrow suffix
 func stringsHasSuffixFold(s, suffix string) bool {
 	return len(s) >= len(suffix) && stringsEqualFold(s[len(s)-len(suffix):], suffix)
 }
 
 // stringsEqualFold is strings.EqualFold, ASCII only. It reports whether s and t
 // are equal, ASCII-case-insensitively.
+//
+// vet:borrow s
+// vet:borrow t
 func stringsEqualFold(s, t string) bool {
 	if len(s) != len(t) {
 		return false
@@ -183,6 +206,10 @@ func stringsEqualFold(s, t string) bool {
 // nextField returns the first field of s, between spaces, tabs and carriage
 // returns, and what stands behind it; "" when there is none. It has the work of
 // Go's getFields and foreachField, without a list.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func nextField(s string) (field, rest string) {
 	s = trimSpace(s)
 	for i := range len(s) {

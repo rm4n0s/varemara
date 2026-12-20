@@ -14,6 +14,8 @@ type fastEncL6 struct {
 	bTable [tableSize]tableEntryPrev
 }
 
+// vet:borrow dst
+// vet:borrow src
 func (e *fastEncL6) encode(dst *tokens, src []byte) {
 	const (
 		inputMargin            = 12 - 1

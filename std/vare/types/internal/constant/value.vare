@@ -44,6 +44,8 @@ const (
 )
 
 // String returns the name of the kind.
+//
+// vet:result 1 own
 func (i Kind) String(a mem.Allocator = context.allocator) string {
 	switch i {
 	case Unknown:
@@ -134,10 +136,15 @@ func (*ratVal) Kind() Kind     { return Float }
 func (*floatVal) Kind() Kind   { return Float }
 func (*complexVal) Kind() Kind { return Complex }
 
+// vet:result 1 own
 func (*unknownVal) String(a mem.Allocator) string { return strings.Clone("unknown", a) }
-func (x *boolVal) String(a mem.Allocator) string  { return strings.Clone(strconv.FormatBool(x.b), a) }
+
+// vet:result 1 own
+func (x *boolVal) String(a mem.Allocator) string { return strings.Clone(strconv.FormatBool(x.b), a) }
 
 // String returns a possibly shortened quoted form of the String value.
+//
+// vet:result 1 own
 func (x *stringVal) String(a mem.Allocator) string {
 	const maxLen = 72 // a reasonable length
 	s := strconv.Quote(x.string(), context.temp)
@@ -192,14 +199,21 @@ func (x *stringVal) appendReverse(list [dynamic]string) [dynamic]string {
 	return list
 }
 
+// vet:result 1 own
 func (x *int64Val) String(a mem.Allocator) string { return strconv.FormatInt(x.v, 10, a) }
-func (x *intVal) String(a mem.Allocator) string   { return x.val.String(a) }
+
+// vet:result 1 own
+func (x *intVal) String(a mem.Allocator) string { return x.val.String(a) }
+
+// vet:result 1 own
 func (x *ratVal) String(a mem.Allocator) string {
 	f := rtof(x)
 	return f.String(a)
 }
 
 // String returns a decimal approximation of the Float value.
+//
+// vet:result 1 own
 func (x *floatVal) String(a mem.Allocator) string {
 	f := &x.val
 
@@ -258,18 +272,29 @@ func (x *floatVal) String(a mem.Allocator) string {
 	return strings.Concat(a, strconv.FormatFloat(m, 'g', 6, 64, context.temp), "e", es)
 }
 
+// vet:result 1 own
 func (x *complexVal) String(a mem.Allocator) string {
 	return strings.Concat(a, "(", x.re.String(context.temp), " + ", x.im.String(context.temp), "i)")
 }
 
+// vet:result 1 own
 func (x *unknownVal) ExactString(a mem.Allocator) string { return x.String(a) }
-func (x *boolVal) ExactString(a mem.Allocator) string    { return x.String(a) }
+
+// vet:result 1 own
+func (x *boolVal) ExactString(a mem.Allocator) string { return x.String(a) }
+
+// vet:result 1 own
 func (x *stringVal) ExactString(a mem.Allocator) string {
 	return strconv.Quote(x.string(), a)
 }
-func (x *int64Val) ExactString(a mem.Allocator) string { return x.String(a) }
-func (x *intVal) ExactString(a mem.Allocator) string   { return x.String(a) }
 
+// vet:result 1 own
+func (x *int64Val) ExactString(a mem.Allocator) string { return x.String(a) }
+
+// vet:result 1 own
+func (x *intVal) ExactString(a mem.Allocator) string { return x.String(a) }
+
+// vet:result 1 own
 func (x *ratVal) ExactString(a mem.Allocator) string {
 	r := &x.val
 	if r.IsInt() {
@@ -278,8 +303,10 @@ func (x *ratVal) ExactString(a mem.Allocator) string {
 	return r.String(a)
 }
 
+// vet:result 1 own
 func (x *floatVal) ExactString(a mem.Allocator) string { return x.val.textP(a) }
 
+// vet:result 1 own
 func (x *complexVal) ExactString(a mem.Allocator) string {
 	return strings.Concat(a, "(", x.re.ExactString(context.temp), " + ", x.im.ExactString(context.temp), "i)")
 }
@@ -305,36 +332,42 @@ func ptr[T any](v T) *T {
 	return p
 }
 
+// vet:borrow x
 func i64toi(x *int64Val) *intVal {
 	z := new(intVal)
 	z.val.SetInt64(x.v)
 	return z
 }
 
+// vet:borrow x
 func i64tor(x *int64Val) *ratVal {
 	z := new(ratVal)
 	z.val.SetInt64(x.v)
 	return z
 }
 
+// vet:borrow x
 func i64tof(x *int64Val) *floatVal {
 	z := new(floatVal)
 	z.val.setInt64(x.v)
 	return z
 }
 
+// vet:borrow x
 func itor(x *intVal) *ratVal {
 	z := new(ratVal)
 	z.val.SetInt(&x.val)
 	return z
 }
 
+// vet:borrow x
 func itof(x *intVal) *floatVal {
 	z := new(floatVal)
 	z.val.setInt(&x.val)
 	return z
 }
 
+// vet:borrow x
 func rtof(x *ratVal) *floatVal {
 	z := new(floatVal)
 	z.val.setRat(&x.val)
@@ -344,6 +377,8 @@ func rtof(x *ratVal) *floatVal {
 func vtoc(x Value) *complexVal { return ptr(complexVal{x, mkInt64(0)}) }
 
 // makeInt returns the Int value of x, which it keeps (the caller made it for this).
+//
+// vet:borrow x
 func makeInt(x *big.Int) Value {
 	if x.IsInt64() {
 		return mkInt64(x.Int64())
@@ -353,6 +388,7 @@ func makeInt(x *big.Int) Value {
 	return z
 }
 
+// vet:borrow x
 func makeRat(x *big.Rat) Value {
 	a := x.Num()
 	b := x.Denom()
@@ -368,6 +404,7 @@ func makeRat(x *big.Rat) Value {
 	return z
 }
 
+// vet:borrow x
 func makeFloat(x *bigFloat) Value {
 	// convert -0
 	if x.sign() == 0 {
@@ -391,6 +428,7 @@ func makeComplex(re, im Value) Value {
 	return ptr(complexVal{re, im})
 }
 
+// vet:borrow lit
 func makeFloatFromLiteral(lit string) Value {
 	f := newFloat()
 	if f.setString(lit) {
@@ -418,6 +456,9 @@ func makeFloatFromLiteral(lit string) Value {
 // parseRat sets r to the number that the literal lit is, as Rat.SetString reads
 // it (which does not read the underscores or the prefixes 0x, 0b and 0o that a
 // literal of Go has: the fraction is made from the float for them).
+//
+// vet:borrow r
+// vet:borrow lit
 func parseRat(r *big.Rat, lit string) bool {
 	s := strings.ReplaceAll(lit, "_", "", context.temp)
 	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X' || s[1] == 'b' || s[1] == 'B' || s[1] == 'o' || s[1] == 'O') {
@@ -438,6 +479,8 @@ const maxExp = 4 << 10
 
 // smallInt reports whether x would lead to "reasonably"-sized fraction
 // if converted to a *big.Rat.
+//
+// vet:borrow x
 func smallInt(x *big.Int) bool {
 	return x.BitLen() < maxExp
 }
@@ -454,6 +497,8 @@ func smallFloat64(x float64) bool {
 
 // smallFloat reports whether x would lead to "reasonably"-sized fraction
 // if converted to a *big.Rat.
+//
+// vet:borrow x
 func smallFloat(x *bigFloat) bool {
 	if x.isInf() {
 		return false
@@ -586,6 +631,8 @@ func MakeFromLiteral(lit string, tok token.Kind, zero uint, a mem.Allocator = co
 // accessor type, except for Sign, where the result is 1.
 
 // notA says that the value x is not of the kind that a function takes.
+//
+// vet:borrow what
 func notA(x Value, what string) {
 	panic(strings.Concat(context.temp, x.String(context.temp), " not ", what))
 }
@@ -789,6 +836,8 @@ const (
 // Bytes returns the bytes for the absolute value of x in little-
 // endian binary representation; x must be an [Int].
 // Allocates: the bytes.
+//
+// vet:result 1 own
 func Bytes(x Value, a mem.Allocator = context.allocator) []byte {
 	var t *intVal
 	switch x := x.(type) {
@@ -822,6 +871,8 @@ func Bytes(x Value, a mem.Allocator = context.allocator) []byte {
 // MakeFromBytes returns the [Int] value given the bytes of its little-endian
 // binary representation. An empty byte slice argument represents 0.
 // Allocates: the value.
+//
+// vet:borrow bytes
 func MakeFromBytes(bytes []byte, a mem.Allocator = context.allocator) Value {
 	context.allocator = a
 	words := make([]big.Word, (len(bytes)+(wordSize-1))/wordSize, context.temp)

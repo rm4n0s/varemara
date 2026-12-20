@@ -41,6 +41,8 @@ const streamBufferSize = 512
 //
 // An AES block is copied. Any other block must stay where it is for as long as
 // the CTR is used.
+//
+// vet:borrow iv
 func NewCTR(block Block, iv []byte) CTR {
 	if len(iv) != sizeOf(block) {
 		panic("cipher.NewCTR: IV length must equal block size")
@@ -76,6 +78,9 @@ func (x *CTR) refill() {
 
 // XORKeyStream XORs each byte of src with the next byte of the key stream into
 // dst, as [Stream] says.
+//
+// vet:borrow dst
+// vet:borrow src
 func (x *CTR) XORKeyStream(dst, src []byte) {
 	if x.b == nil {
 		x.aes.XORKeyStream(dst, src)

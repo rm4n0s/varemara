@@ -49,6 +49,8 @@ var hashPrefixes = [...]hashPrefix{
 }
 
 // lookupPrefix returns the prefix of the hash function with the name.
+//
+// vet:borrow hash
 func lookupPrefix(hash string) ([]byte, bool) {
 	for i := range hashPrefixes {
 		if hashPrefixes[i].hash == hash {
@@ -68,6 +70,11 @@ func lookupPrefix(hash string) ([]byte, bool) {
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(sig, a).
+//
+// vet:borrow priv
+// vet:borrow hash
+// vet:borrow hashed
+// vet:result 1 own
 func SignPKCS1v15(priv *PrivateKey, hash string, hashed []byte, a mem.Allocator = context.allocator) []byte cant MessageTooLong, Decryption {
 	em, ok := try pkcs1v15ConstructEM(&priv.pub, hash, hashed)
 	if !ok {
@@ -84,6 +91,11 @@ func SignPKCS1v15(priv *PrivateKey, hash string, hashed []byte, a mem.Allocator 
 // pkcs1v15ConstructEM returns the encoded message, in memory of context.allocator.
 // The second result is false, and there is no memory, when the message is too long
 // for the key.
+//
+// vet:borrow pub
+// vet:borrow hash
+// vet:borrow hashed
+// vet:result 1 own
 func pkcs1v15ConstructEM(pub *PublicKey, hash string, hashed []byte) ([]byte, bool) cant UnsupportedHash, WrongHashLength {
 	// Special case: "" is used to indicate that the data is signed directly.
 	var prefix []byte
@@ -118,6 +130,11 @@ func pkcs1v15ConstructEM(pub *PublicKey, hash string, hashed []byte) ([]byte, bo
 //
 // hash is the name of the hash function as returned by [crypto.Hash.String]
 // or the empty string to indicate that the message is signed directly.
+//
+// vet:borrow pub
+// vet:borrow hash
+// vet:borrow hashed
+// vet:borrow sig
 func VerifyPKCS1v15(pub *PublicKey, hash string, hashed []byte, sig []byte) cant Verification {
 	try checkPublicKey(pub)
 	if !verifyPKCS1v15(pub, hash, hashed, sig) {
@@ -127,6 +144,11 @@ func VerifyPKCS1v15(pub *PublicKey, hash string, hashed []byte, sig []byte) cant
 
 // verifyPKCS1v15 reports whether the signature is right, for a public key that was
 // checked. What is wrong with it nobody is told.
+//
+// vet:borrow pub
+// vet:borrow hash
+// vet:borrow hashed
+// vet:borrow sig
 func verifyPKCS1v15(pub *PublicKey, hash string, hashed []byte, sig []byte) bool {
 	// RFC 8017 Section 8.2.2: If the length of the signature S is not k
 	// octets (where k is the length in octets of the RSA modulus n), output
@@ -149,6 +171,7 @@ func verifyPKCS1v15(pub *PublicKey, hash string, hashed []byte, sig []byte) bool
 	return bytes.Equal(em, expected)
 }
 
+// vet:borrow hash
 func hashSize(hash string) int {
 	switch hash {
 	case "MD5":

@@ -47,6 +47,8 @@ const (
 // than it needs to be, a half of a UTF-16 pair, a character past the
 // last one) give U+FFFD and k+1, so that the loop goes on with the next
 // byte. It is decoderune of Go's runtime.
+//
+// vet:borrow s
 func decodeRune(s string, k int) (rune, int) {
 	if k < 0 || k >= len(s) {
 		return runeError, k + 1

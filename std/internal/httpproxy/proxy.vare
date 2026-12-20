@@ -114,6 +114,8 @@ func getEnvAny(names ...string) string {
 // the Proxies created earlier.
 //
 // Allocates: the Proxies is memory of a, which [Proxies.Free] gives back.
+//
+// vet:result 1 own
 func (cfg *Config) ProxyFunc(a mem.Allocator = context.allocator) *Proxies {
 	// Preprocess the Config settings for more efficient evaluation.
 	memory := mem.NewArena(1*mem.KB, a)
@@ -141,6 +143,8 @@ func (p *Proxies) Free() { p.memory.Destroy() }
 // (with or without a port number), then a nil URL will be returned.
 //
 // CGI is an HTTPProxy in the environment of a CGI handler.
+//
+// vet:borrow reqURL
 func (p *Proxies) ProxyForURL(reqURL *url.URL) *url.URL cant CGI {
 	var proxy *url.URL
 	if reqURL.Scheme == "https" {
@@ -165,6 +169,9 @@ func (p *Proxies) ProxyForURL(reqURL *url.URL) *url.URL cant CGI {
 
 // parseProxy returns nil for an address that is none. (Go returns an error, which
 // its caller ignores.)
+//
+// vet:borrow proxy
+// vet:result 1 own
 func parseProxy(proxy string, a mem.Allocator) *url.URL {
 	if proxy == "" {
 		return nil
@@ -188,6 +195,8 @@ func parseProxy(proxy string, a mem.Allocator) *url.URL {
 // useProxy reports whether requests to addr should use a proxy,
 // according to the NO_PROXY or no_proxy environment variable.
 // addr is always a canonicalAddr with a host and port.
+//
+// vet:borrow addr
 func (p *Proxies) useProxy(addr string) bool {
 	if len(addr) == 0 {
 		return true
@@ -231,6 +240,7 @@ func (p *Proxies) useProxy(addr string) bool {
 	return true
 }
 
+// vet:borrow cfg
 func (p *Proxies) init(cfg *Config) {
 	a := p.memory.Allocator()
 	p.httpProxy = parseProxy(cfg.HTTPProxy, a)
@@ -307,6 +317,7 @@ func (p *Proxies) init(cfg *Config) {
 	}
 }
 
+// vet:borrow scheme
 func portOf(scheme string) string {
 	switch scheme {
 	case "http":
@@ -320,6 +331,9 @@ func portOf(scheme string) string {
 }
 
 // canonicalAddr returns url.Host but always with a ":port" suffix
+//
+// vet:borrow url
+// vet:result 1 own
 func canonicalAddr(url *url.URL, a mem.Allocator = context.allocator) string {
 	addr := idnaASCII(url.Hostname())
 	defer strings.Free(addr)
@@ -333,6 +347,9 @@ func canonicalAddr(url *url.URL, a mem.Allocator = context.allocator) string {
 // idnaASCII returns v with the letters that are not ASCII as Punycode, or a copy
 // of v when that cannot be done. (Go uses the profile Lookup of idna, which folds
 // the name to small letters too and refuses some; see std/internal/idna/PORT.md.)
+//
+// vet:borrow v
+// vet:result 1 own
 func idnaASCII(v string, a mem.Allocator = context.allocator) string {
 	if !isASCII(v) {
 		if s, err := idna.ToASCII(v, a); err == nil {
@@ -342,6 +359,7 @@ func idnaASCII(v string, a mem.Allocator = context.allocator) string {
 	return strings.Clone(v, a)
 }
 
+// vet:borrow s
 func isASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= utf8.RuneSelf {
@@ -363,6 +381,8 @@ type allMatch struct{}
 
 var matchesAll allMatch
 
+// vet:borrow host
+// vet:borrow port
 func (a *allMatch) match(host, port string, ip net.IP) bool {
 	return true
 }
@@ -371,6 +391,8 @@ type cidrMatch struct {
 	cidr net.IPNet
 }
 
+// vet:borrow host
+// vet:borrow port
 func (m *cidrMatch) match(host, port string, ip net.IP) bool {
 	return m.cidr.Contains(ip)
 }
@@ -380,6 +402,8 @@ type ipMatch struct {
 	port string
 }
 
+// vet:borrow host
+// vet:borrow port
 func (m *ipMatch) match(host, port string, ip net.IP) bool {
 	if m.ip.Equal(ip) {
 		return m.port == "" || m.port == port
@@ -394,6 +418,8 @@ type domainMatch struct {
 	matchHost bool
 }
 
+// vet:borrow host
+// vet:borrow port
 func (m *domainMatch) match(host, port string, ip net.IP) bool {
 	if ip.Len() > 0 {
 		return false

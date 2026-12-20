@@ -125,6 +125,8 @@ func (b *Builder) Question(q Question) {
 
 // begin writes the header of a resource, and end its length, when the body stands
 // behind it.
+//
+// vet:borrow h
 func (b *Builder) begin(h *ResourceHeader, t Type) (body int) {
 	if b.section < sectionAnswers || b.section > sectionAdditionals {
 		b.bad(wrongSection)
@@ -273,6 +275,8 @@ func (b *Builder) uint32(v uint32) {
 //
 // Domain names are a sequence of counted strings split at the dots. They end
 // with a zero-length string. Compression can be used to reuse domain suffixes.
+//
+// vet:borrow n
 func (b *Builder) name(n *Name, compress bool) {
 	if n.Length > nonEncodedNameMax {
 		b.bad(nameTooLong)
@@ -334,6 +338,8 @@ func (b *Builder) name(n *Name, compress bool) {
 }
 
 // suffix returns where in the message the name stands already.
+//
+// vet:borrow name
 func (b *Builder) suffix(name []byte) (at uint16, ok bool) {
 	msg := b.msg[b.start:]
 	for _, at := range b.suffixes[:b.count] {
@@ -346,6 +352,9 @@ func (b *Builder) suffix(name []byte) (at uint16, ok bool) {
 
 // same reports whether the name at off in the message, which this package wrote,
 // is name.
+//
+// vet:borrow msg
+// vet:borrow name
 func same(msg []byte, off int, name []byte) bool {
 	for {
 		if off >= len(msg) {

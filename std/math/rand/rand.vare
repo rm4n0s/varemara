@@ -60,6 +60,8 @@ type Source64 interface {
 // Allocates: the source is one block of a (about 5 KB). [Rand.Free] of a
 // Rand that was made with it gives it back; a source without a Rand is
 // freed with free(src, a). One of the two, once.
+//
+// vet:result 1 own
 func NewSource(seed int64, a mem.Allocator = context.allocator) *rngSource {
 	rng := new(rngSource, a)
 	rng.alloc = a
@@ -255,6 +257,8 @@ func (r *Rand) Float32() float32 {
 //
 // Allocates: the slice is one block of a, which the caller frees with
 // free(p, a).
+//
+// vet:result 1 own
 func (r *Rand) Perm(n int, a mem.Allocator = context.allocator) []int {
 	m := make([]int, n, a)
 	// In the following loop, the iteration when i=0 always swaps m[0] with m[0].
@@ -298,10 +302,15 @@ func (r *Rand) Shuffle(n int, swap func(i, j int)) {
 // Read generates len(p) random bytes and writes them into p. It
 // always returns len(p) and never fails. A *Rand is an [io.Reader].
 // Read should not be called concurrently with any other Rand method.
+//
+// vet:borrow p
 func (r *Rand) Read(p []byte) int {
 	return read(p, r.src, &r.readVal, &r.readPos)
 }
 
+// vet:borrow p
+// vet:borrow readVal
+// vet:borrow readPos
 func read(p []byte, src Source, readVal *int64, readPos *int8) (n int) {
 	pos := *readPos
 	val := *readVal
@@ -411,6 +420,7 @@ func (fs *runtimeSource) Uint64() uint64 {
 	return splitmix(start + fs.count.Add(1)*splitmixGamma)
 }
 
+// vet:borrow p
 func (fs *runtimeSource) read(p []byte) (n int) {
 	fs.mu.Lock()
 	n = read(p, fs, &fs.readVal, &fs.readPos)
@@ -513,6 +523,8 @@ func Float32() float32 {
 //
 // Allocates: the slice is one block of a, which the caller frees with
 // free(p, a).
+//
+// vet:result 1 own
 func Perm(n int, a mem.Allocator = context.allocator) []int {
 	r := globalRand()
 	return r.Perm(n, a)
@@ -531,6 +543,8 @@ func Shuffle(n int, swap func(i, j int)) {
 // Read, unlike the [Rand.Read] method, is safe for concurrent use.
 //
 // Deprecated: For almost all use cases, [crypto/rand.Read] is more appropriate.
+//
+// vet:borrow p
 func Read(p []byte) int {
 	if globalSeeded.Load() {
 		return globalLocked.read(p)
@@ -594,6 +608,8 @@ func (r *lockedSource) Seed(seed int64) {
 }
 
 // read implements Read for a lockedSource without a race condition.
+//
+// vet:borrow p
 func (r *lockedSource) read(p []byte) (n int) {
 	r.lk.Lock()
 	n = read(p, &r.s, &r.readVal, &r.readPos)

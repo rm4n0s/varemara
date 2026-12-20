@@ -81,6 +81,9 @@ const firstStage = 1 << 16
 // readFull reads len(b) bytes from r. The end of r, before or after some bytes,
 // is the failure UnexpectedEOF, which says in msg what was being read: Go's
 // io.ErrUnexpectedEOF, which its callers wrap as "gif: msg: unexpected EOF".
+//
+// vet:borrow b
+// vet:borrow msg
 func readFull(r io.Reader, b []byte, msg string) cant UnexpectedEOF {
 	_, err := io.ReadFull(r, b)
 	if err != nil {
@@ -92,6 +95,8 @@ func readFull(r io.Reader, b []byte, msg string) cant UnexpectedEOF {
 }
 
 // readByte reads one byte from r; the end of r is the failure UnexpectedEOF.
+//
+// vet:borrow msg
 func readByte(r io.ByteReader, msg string) byte cant UnexpectedEOF {
 	b, err := r.ReadByte()
 	if err != nil {
@@ -235,6 +240,8 @@ func (b *blockReader) ReadByte() byte cant EOF {
 
 // blockReader must implement io.Reader, but its Read shouldn't ever actually
 // be called in practice. The compress/lzw package will only call [blockReader.ReadByte].
+//
+// vet:borrow p
 func (b *blockReader) Read(p []byte) int cant EOF {
 	if len(p) == 0 {
 		return 0
@@ -396,6 +403,8 @@ func (d *decoder) readHeaderAndScreenDescriptor() cant Format {
 //
 // Allocates: the palette is a block of the allocator of the decoder, and so is
 // each of its colors; the length of the palette is its capacity.
+//
+// vet:result 1 own
 func (d *decoder) readColorTable(fields byte) color.Palette cant {
 	n := 1 << (1 + uint(fields&fColorTableBitsMask))
 	try readFull(d.r, d.tmp[:3*n], "reading color table")
@@ -632,6 +641,8 @@ func (d *decoder) readImageDescriptor(keepAllFrames bool) cant TooMuch, BadPixel
 // readFull of the LZW reader and then, for what is not 'unexpected EOF', wraps
 // the error: here the failure is passed on as it is, and the end of the data
 // is NotEnough.
+//
+// vet:borrow b
 func (d *decoder) readPixels(lzwr io.Reader, b []byte) cant NotEnough {
 	if len(b) == 0 {
 		return
@@ -680,6 +691,7 @@ func (d *decoder) newImageFromDescriptor() cant Format {
 	}
 }
 
+// vet:borrow msg
 func (d *decoder) readBlock(msg string) int cant {
 	n := try readByte(d.r, msg)
 	if n == 0 {
@@ -706,6 +718,8 @@ var interlacing = [4]interlaceScan{
 //
 // Allocates: the new pixels are a block of a, the allocator of m, and the old
 // ones are given back.
+//
+// vet:borrow m
 func uninterlace(m *image.Paletted, a mem.Allocator) {
 	var nPix []uint8
 	dx := m.Bounds().Dx()
@@ -825,6 +839,8 @@ func (g *GIF) Free() {
 // Allocates: the GIF is a block of a with the arrays and the frames, which
 // [GIF.Free] gives back; the failures are those of [Decode], and nothing is
 // left allocated when it fails.
+//
+// vet:result 1 own
 func DecodeAll(r io.Reader, a mem.Allocator = context.allocator) *GIF cant {
 	d := decoder{a: a}
 	defer d.free()

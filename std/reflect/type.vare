@@ -448,6 +448,9 @@ func toType(t *runtime.Type) Type {
 }
 
 // toRType returns the *rtype of a description.
+//
+// vet:borrow t
+// vet:result 1 borrow t
 func toRType(t *runtime.Type) *rtype {
 	return (*rtype)(unsafe.Pointer(t))
 }
@@ -602,6 +605,7 @@ func (t *rtype) Method(i int) (m Method) {
 	return m
 }
 
+// vet:borrow name
 func (t *rtype) MethodByName(name string) (m Method, ok bool) {
 	if t.Kind() == Interface {
 		methods := t.refl().Methods
@@ -696,6 +700,7 @@ func (t *rtype) fields() []runtime.ShapeField {
 	return t.t.Shape.Fields
 }
 
+// vet:borrow index
 func (t *rtype) FieldByIndex(index []int, a mem.Allocator = context.allocator) (f StructField) {
 	if t.Kind() != Struct {
 		panic(cat("reflect: FieldByIndex of non-struct type ", t.String()))
@@ -736,6 +741,8 @@ type typeCount struct {
 }
 
 // countOf returns how many times the list has met the type.
+//
+// vet:borrow t
 func countOf(list [dynamic]typeCount, t *rtype) int {
 	for i := range list {
 		if list[i].typ == t {
@@ -867,6 +874,7 @@ func (t *rtype) FieldByNameFunc(match func(string) bool, a mem.Allocator = conte
 	return
 }
 
+// vet:borrow name
 func (t *rtype) FieldByName(name string, a mem.Allocator = context.allocator) (f StructField, present bool) {
 	if t.Kind() != Struct {
 		panic(cat("reflect: FieldByName of non-struct type ", t.String()))
@@ -913,6 +921,8 @@ func (t *rtype) NumField() int {
 }
 
 // funcType returns the parameters and the results of a function type.
+//
+// vet:borrow what
 func (t *rtype) funcType(what string) *runtime.ReflFunc {
 	if k := t.Kind(); k != Func && k != CantFunc {
 		panic(cat("reflect: ", what, " of non-func type ", t.String()))
@@ -1035,6 +1045,8 @@ type StructTag string
 //
 // The value is a part of the tag when it has no escape in it, and
 // otherwise a block of a, which FreeValue gives back.
+//
+// vet:borrow key
 func (tag StructTag) Get(key string, a mem.Allocator = context.allocator) string {
 	v, _ := tag.Lookup(key, a)
 	return v
@@ -1049,6 +1061,8 @@ func (tag StructTag) Get(key string, a mem.Allocator = context.allocator) string
 //
 // The value is a part of the tag when it has no escape in it, and
 // otherwise a block of a, which FreeValue gives back.
+//
+// vet:borrow key
 func (tag StructTag) Lookup(key string, a mem.Allocator = context.allocator) (value string, ok bool) {
 	// When modifying this code, also update the validateStructTag code
 	// in cmd/vet/structtag.go.
@@ -1112,6 +1126,8 @@ func (tag StructTag) Lookup(key string, a mem.Allocator = context.allocator) (va
 
 // FreeValue gives back a value that Get or Lookup returned: it is a block of
 // a unless it is a part of the tag, which nobody frees.
+//
+// vet:own value
 func (tag StructTag) FreeValue(value string, a mem.Allocator = context.allocator) {
 	if value == "" {
 		return
@@ -1202,6 +1218,8 @@ func (t *rtype) Comparable() bool {
 }
 
 // kindOf returns the Kind of a description.
+//
+// vet:borrow t
 func kindOf(t *runtime.Type) Kind {
 	return toRType(t).Kind()
 }
@@ -1212,6 +1230,9 @@ func kindOf(t *runtime.Type) Kind {
 // a type that is not an interface has the exported methods first, and the
 // list of an interface is sorted by name as an Itab is: each method of T is
 // looked for by name and package, and the lists are short.
+//
+// vet:borrow T
+// vet:borrow V
 func implements(T, V *runtime.Type) bool {
 	if kindOf(T) != Interface {
 		return false
@@ -1255,6 +1276,9 @@ func implements(T, V *runtime.Type) bool {
 // receiver of have in front of them when recv says it has one; and have
 // cannot fail where want cannot, while a method that cannot fail stands for
 // one that can (SPEC §6).
+//
+// vet:borrow have
+// vet:borrow want
 func fits(have *runtime.Type, recv bool, want *runtime.Type) bool {
 	if have == nil || want == nil {
 		return false
@@ -1291,6 +1315,8 @@ func fits(have *runtime.Type, recv bool, want *runtime.Type) bool {
 
 // hasName reports whether the type has a name: a defined type, and the
 // types of the language (int, error).
+//
+// vet:borrow t
 func hasName(t *runtime.Type) bool {
 	return toRType(t).refl().Ident != ""
 }
@@ -1300,6 +1326,9 @@ func hasName(t *runtime.Type) bool {
 // https://golang.org/doc/go_spec.html#Assignability
 // Ignoring the interface rules (implemented elsewhere)
 // and the ideal constant rules (no ideal constants at run time).
+//
+// vet:borrow T
+// vet:borrow V
 func directlyAssignable(T, V *runtime.Type) bool {
 	// x's type V is identical to T?
 	if T == V {
@@ -1316,6 +1345,8 @@ func directlyAssignable(T, V *runtime.Type) bool {
 	return haveIdenticalUnderlyingType(T, V, true)
 }
 
+// vet:borrow T
+// vet:borrow V
 func haveIdenticalType(T, V *runtime.Type, cmpTags bool) bool {
 	if cmpTags {
 		return T == V
@@ -1329,6 +1360,8 @@ func haveIdenticalType(T, V *runtime.Type, cmpTags bool) bool {
 	return haveIdenticalUnderlyingType(T, V, false)
 }
 
+// vet:borrow T
+// vet:borrow V
 func haveIdenticalUnderlyingType(T, V *runtime.Type, cmpTags bool) bool {
 	if T == V {
 		return true
@@ -1422,6 +1455,8 @@ func haveIdenticalUnderlyingType(T, V *runtime.Type, cmpTags bool) bool {
 
 // elemOf returns what a pointer, an array, a slice, a dynamic array, a map,
 // a vector or a mask is made of.
+//
+// vet:borrow t
 func elemOf(t *runtime.Type) *runtime.Type {
 	if t.Shape == nil {
 		return nil
@@ -1430,6 +1465,8 @@ func elemOf(t *runtime.Type) *runtime.Type {
 }
 
 // lenOf returns the length of an array, a vector or a mask.
+//
+// vet:borrow t
 func lenOf(t *runtime.Type) int {
 	if t.Shape == nil {
 		return 0
@@ -1453,6 +1490,9 @@ func isNumber(k Kind) bool {
 // it and back, and a route to a string and back. A string does not convert to
 // a slice, and a number not to a string: those are functions with an
 // allocator.
+//
+// vet:borrow dst
+// vet:borrow src
 func convertible(dst, src *runtime.Type) bool {
 	if directlyAssignable(dst, src) || implements(dst, src) {
 		return true

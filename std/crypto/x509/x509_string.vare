@@ -17,6 +17,8 @@ import (
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (i KeyUsage) String(a mem.Allocator = context.allocator) string {
 	name := ""
 	switch i {
@@ -56,6 +58,8 @@ var extKeyUsageNames = [...]string{
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (i ExtKeyUsage) String(a mem.Allocator = context.allocator) string {
 	if i < 0 || int(i) >= len(extKeyUsageNames) {
 		n := strconv.Itoa(int(i))

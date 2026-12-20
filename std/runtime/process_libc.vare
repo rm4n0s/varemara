@@ -6,6 +6,11 @@ import "unsafe"
 // started by posix_spawn, whose structures have no layout that is the same in
 // every library: the room for them is larger than any has.
 
+// vet:borrow pid
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+//
 //vare:extern posix_spawn
 func cposixSpawn(pid *int32, path *byte, actions, attr unsafe.Pointer, argv, envp **byte) int32
 
@@ -21,12 +26,16 @@ func cactionsClose(actions unsafe.Pointer, fd int32) int32
 //vare:extern posix_spawn_file_actions_adddup2
 func cactionsDup2(actions unsafe.Pointer, from, to int32) int32
 
+// vet:borrow dir
+//
 //vare:extern posix_spawn_file_actions_addchdir_np
 func cactionsChdir(actions unsafe.Pointer, dir *byte) int32
 
 //vare:extern waitid
 func cwaitid(kind, id int32, info unsafe.Pointer, options int32) int32
 
+// vet:borrow status
+//
 //vare:extern wait4
 func cwait4(pid int32, status *int32, options int32, usage unsafe.Pointer) int32
 
@@ -39,6 +48,8 @@ func cgetppid() int32
 //vare:extern pipe2
 func cpipe2(fds unsafe.Pointer, flags int32) int32
 
+// vet:borrow path
+//
 //vare:extern faccessat
 func cfaccessat(dir int32, path *byte, mode, flags int32) int32
 
@@ -59,6 +70,12 @@ func csigtimedwait(set, info, timeout unsafe.Pointer) int32
 
 // osSpawn starts a process that does the operations and runs the program.
 // posix_spawn returns the error of the new process too.
+//
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow ops
 func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
 	var room [32]uint64
 	actions := unsafe.Pointer(&room)
@@ -98,6 +115,8 @@ func osAwait(pid int32) int {
 	return 0
 }
 
+// vet:borrow status
+// vet:borrow usage
 func osWait4(pid int32, status *int32, usage *Usage) int {
 	if cwait4(pid, status, 0, unsafe.Pointer(usage)) < 0 {
 		return errno()
@@ -114,6 +133,7 @@ func osKill(pid, signal int32) int {
 
 func osGetppid() int { return int(cgetppid()) }
 
+// vet:borrow fds
 func osPipe(fds *[2]int32) int {
 	if cpipe2(unsafe.Pointer(fds), O_CLOEXEC) < 0 {
 		return errno()
@@ -140,6 +160,8 @@ func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 
 // osExecutable asks for X_OK with the rights that the program has now
 // (AT_FDCWD and AT_EACCESS).
+//
+// vet:borrow path
 func osExecutable(path *byte) int {
 	if cfaccessat(-100, path, 1, 0x200) < 0 {
 		return errno()
@@ -147,6 +169,8 @@ func osExecutable(path *byte) int {
 	return 0
 }
 
+// vet:borrow fds
+//
 //vare:extern poll
 func cpoll(fds *PollFD, n uintptr, ms int32) int32
 
@@ -162,30 +186,43 @@ func cgetgid() uint32
 //vare:extern getegid
 func cgetegid() uint32
 
+// vet:borrow list
+//
 //vare:extern getgroups
 func cgetgroups(n int32, list *uint32) int32
 
 //vare:extern uname
 func cuname(name unsafe.Pointer) int32
 
+// vet:borrow from
+// vet:borrow to
+//
 //vare:extern link
 func clink(from, to *byte) int32
 
+// vet:borrow path
+//
 //vare:extern chown
 func cchown(path *byte, uid, gid uint32) int32
 
+// vet:borrow path
+//
 //vare:extern lchown
 func clchown(path *byte, uid, gid uint32) int32
 
 //vare:extern fchown
 func cfchown(fd int32, uid, gid uint32) int32
 
+// vet:borrow path
+// vet:borrow times
+//
 //vare:extern utimensat
 func cutimensat(dir int32, path *byte, times *[4]int64, flags int32) int32
 
 //vare:extern fchdir
 func cfchdir(fd int32) int32
 
+// vet:borrow fds
 func osPoll(fds *PollFD, n int, ms int32) (int, int) {
 	done := cpoll(fds, uintptr(n), ms)
 	if done < 0 {
@@ -206,6 +243,7 @@ func osUserID(which int) int {
 	return int(cgetegid())
 }
 
+// vet:borrow list
 func osGetgroups(list *uint32, n int32) (int, int) {
 	done := cgetgroups(n, list)
 	if done < 0 {
@@ -214,6 +252,7 @@ func osGetgroups(list *uint32, n int32) (int, int) {
 	return int(done), 0
 }
 
+// vet:borrow name
 func osUname(name *utsname) int {
 	if cuname(unsafe.Pointer(name)) < 0 {
 		return errno()
@@ -221,6 +260,8 @@ func osUname(name *utsname) int {
 	return 0
 }
 
+// vet:borrow from
+// vet:borrow to
 func osLink(from, to *byte) int {
 	if clink(from, to) < 0 {
 		return errno()
@@ -228,6 +269,7 @@ func osLink(from, to *byte) int {
 	return 0
 }
 
+// vet:borrow path
 func osChown(path *byte, uid, gid int32, follow bool) int {
 	done := int32(0)
 	if follow {
@@ -249,6 +291,9 @@ func osFchown(fd, uid, gid int32) int {
 }
 
 // The first argument is AT_FDCWD.
+//
+// vet:borrow path
+// vet:borrow times
 func osUtimes(path *byte, times *[4]int64) int {
 	if cutimensat(-100, path, times, 0) < 0 {
 		return errno()

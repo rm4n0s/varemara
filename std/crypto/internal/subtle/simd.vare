@@ -32,6 +32,10 @@ const xorFrom = 1024
 // x or y overlap exactly or not at all.
 //
 // Constant time: the branches are on the length alone.
+//
+// vet:borrow dst
+// vet:borrow x
+// vet:borrow y
 func xorBytesVector(dst, x, y []byte) {
 	n := len(dst)
 	x, y = x[:n], y[:n]
@@ -62,6 +66,9 @@ func xorBytesVector(dst, x, y []byte) {
 //
 // Constant time: the branches are on the lengths alone, and the bytes of both
 // slices are all read.
+//
+// vet:borrow x
+// vet:borrow y
 func ConstantTimeCompare(x, y []byte) int {
 	if len(x) != len(y) {
 		return 0
@@ -86,6 +93,9 @@ func ConstantTimeCompare(x, y []byte) int {
 //
 // Constant time: the branches are on the lengths and on where the slices lie,
 // and none on v or on a byte.
+//
+// vet:borrow x
+// vet:borrow y
 func ConstantTimeCopy(v int, x, y []byte) {
 	if len(x) != len(y) {
 		panic("subtle: slices have different lengths")
@@ -111,6 +121,9 @@ func ConstantTimeCopy(v int, x, y []byte) {
 //
 // Constant time: the branches are on the length; v becomes a mask and nothing
 // else.
+//
+// vet:borrow x
+// vet:borrow y
 func copy16(v int, x, y []byte) {
 	n := len(x)
 	y = y[:n]
@@ -129,6 +142,9 @@ func copy16(v int, x, y []byte) {
 // compare16 is ConstantTimeCompare for two slices of one length, 16 bytes or
 // more: the differences of 16 bytes at a time are collected with or, and the
 // bytes of what was collected are folded into one, without a comparison.
+//
+// vet:borrow x
+// vet:borrow y
 func compare16(x, y []byte) int {
 	n := len(x)
 	y = y[:n]

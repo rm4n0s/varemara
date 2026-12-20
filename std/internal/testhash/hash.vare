@@ -21,6 +21,8 @@ type MakeHash func() hash.Hash
 
 // TestHash performs a set of tests on hash.Hash implementations, checking the
 // documented requirements of Write, Sum, Reset, Size, and BlockSize.
+//
+// vet:borrow t
 func TestHash(t *testing.T, mh MakeHash) {
 	TestHashWithoutClone(t, mh)
 
@@ -65,6 +67,8 @@ func TestHash(t *testing.T, mh MakeHash) {
 }
 
 // TestHashWithoutClone performs the tests of TestHash but the one of Clone.
+//
+// vet:borrow t
 func TestHashWithoutClone(t *testing.T, mh MakeHash) {
 	// Test that Sum returns an appended digest matching output of Size
 	t.Run("SumAppend", func(t *testing.T) {
@@ -195,6 +199,8 @@ func TestHashWithoutClone(t *testing.T, mh MakeHash) {
 }
 
 // Helper function for writing. Verifies that Write does not error.
+//
+// vet:borrow t
 func writeToHash(t *testing.T, h hash.Hash, p []byte) {
 	before := make([]byte, len(p), context.temp)
 	copy(before, p)
@@ -210,6 +216,9 @@ func writeToHash(t *testing.T, h hash.Hash, p []byte) {
 }
 
 // Helper function for getting Sum. Checks that Sum doesn't change hash state.
+//
+// vet:borrow t
+// vet:borrow buff
 func getSum(t *testing.T, h hash.Hash, buff []byte) []byte {
 	// Sum appends to a dynamic array, so each call gets one with the bytes
 	// of buff. Go hands buff itself to the first.
@@ -231,6 +240,8 @@ func sumOf(h hash.Hash) []byte {
 }
 
 // dynamic returns a dynamic array of context.temp with the bytes of p.
+//
+// vet:borrow p
 func dynamic(p []byte) [dynamic]byte {
 	b := make([dynamic]byte, 0, len(p), context.temp)
 	b = append(b, p...)
@@ -239,6 +250,9 @@ func dynamic(p []byte) [dynamic]byte {
 
 // join returns the bytes of p and q behind each other, in context.temp:
 // Go's append(p, q...).
+//
+// vet:borrow p
+// vet:borrow q
 func join(p, q []byte) []byte {
 	b := dynamic(p)
 	b = append(b, q...)
@@ -253,6 +267,8 @@ type randReader struct {
 }
 
 // Read fills p.
+//
+// vet:borrow p
 func (r *randReader) Read(p []byte) {
 	for i := range p {
 		r.state += 0x9e3779b97f4a7c15
@@ -263,6 +279,7 @@ func (r *randReader) Read(p []byte) {
 	}
 }
 
+// vet:borrow t
 func newRandReader(t *testing.T) randReader {
 	seed := time.Now().UnixNano()
 	t.Logf("Deterministic RNG seed: 0x%x", seed)

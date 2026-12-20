@@ -59,6 +59,8 @@ func (a *answer) free() {
 
 // read fails with BadAnswer when a record of the answer to the question for name
 // cannot be read: err is what the parser said, and nil is no failure.
+//
+// vet:borrow name
 func (a *answer) read(err error, name string) cant BadAnswer {
 	if err != nil {
 		fail BadAnswer("the answer of the DNS server is wrong", why: cannotUnmarshal, name: name, server: a.server)
@@ -67,6 +69,8 @@ func (a *answer) read(err error, name string) cant BadAnswer {
 
 // newRequest makes the message of a question: with the length of the rest in its
 // first two bytes, which go out over TCP only.
+//
+// vet:borrow q
 func newRequest(id uint16, q *dnsmessage.Question, ad bool) [dynamic]byte cant {
 	buf := make([dynamic]byte, 2, 514)
 	b := dnsmessage.NewBuilder(buf, dnsmessage.Header{ID: id, RecursionDesired: true, AuthenticData: ad})
@@ -83,10 +87,15 @@ func newRequest(id uint16, q *dnsmessage.Question, ad bool) [dynamic]byte cant {
 	return req
 }
 
+// vet:borrow x
+// vet:borrow y
 func equalASCIIName(x, y *dnsmessage.Name) bool {
 	return stringsEqualFold(view(x.Bytes()), view(y.Bytes()))
 }
 
+// vet:borrow reqQues
+// vet:borrow respHdr
+// vet:borrow respQues
 func checkResponse(reqID uint16, reqQues *dnsmessage.Question, respHdr *dnsmessage.Header, respQues *dnsmessage.Question) bool {
 	if !respHdr.Response {
 		return false
@@ -106,6 +115,8 @@ const (
 
 // open reads the message in a.buf up to its question, and returns what is wrong
 // with it, "" for nothing.
+//
+// vet:borrow q
 func (a *answer) open(n int, id uint16, q *dnsmessage.Question) string {
 	h, err := a.p.Start(a.buf[:n])
 	if err != nil {
@@ -123,6 +134,9 @@ func (a *answer) open(n int, id uint16, q *dnsmessage.Question) string {
 }
 
 // packetRoundTrip asks over a connection with datagrams.
+//
+// vet:borrow q
+// vet:borrow req
 func (a *answer) packetRoundTrip(c Conn, id uint16, q *dnsmessage.Question, req []byte) cant {
 	_ = try c.Write(req)
 	a.buf = make([]byte, maxDNSPacketSize)
@@ -139,6 +153,9 @@ func (a *answer) packetRoundTrip(c Conn, id uint16, q *dnsmessage.Question, req 
 
 // streamRoundTrip asks over a stream, where the length of each message stands in
 // front of it. It returns what is wrong with the answer.
+//
+// vet:borrow q
+// vet:borrow req
 func (a *answer) streamRoundTrip(c Conn, id uint16, q *dnsmessage.Question, req []byte) string cant {
 	_ = try c.Write(req)
 	var size [2]byte
@@ -168,6 +185,10 @@ func (r *Resolver) dial(network, server string, deadline time.Time) Conn cant {
 // exchange sends a query to a server and hopes for an answer, which it writes into
 // a. It returns what is wrong with that, "" for nothing, and fails when the
 // connection does.
+//
+// vet:borrow a
+// vet:borrow conf
+// vet:borrow q
 func (r *Resolver) exchange(a *answer, conf *dnsConfig, server string, q *dnsmessage.Question) (wrong string) cant {
 	id := uint16(randInt())
 	req := try newRequest(id, q, conf.trustAD)
@@ -237,6 +258,10 @@ func (a *answer) extendedRCode() (code dnsmessage.RCode, hasAdd bool) {
 //	ServerFailure  the server says that it cannot do it now
 //	BadAnswer      the server does not do what it should; the metadata "why"
 //	               says what
+//
+// vet:borrow wrong
+// vet:borrow name
+// vet:borrow server
 func (a *answer) check(wrong, name, server string, qtype dnsmessage.Type) cant NoSuchHost, ServerFailure, BadAnswer {
 	if wrong != "" {
 		fail BadAnswer("the answer of the DNS server is wrong", why: wrong, name: name, server: server)
@@ -301,6 +326,11 @@ func isTemporary(err error) bool {
 // other until one answers, as often as the configuration says. An error has the
 // name original, the one that was asked for: in general we might have tried many
 // suffixes; showing just one is misleading. See also golang.org/issue/6324.
+//
+// vet:borrow a
+// vet:borrow conf
+// vet:borrow name
+// vet:borrow original
 func (r *Resolver) tryOneName(a *answer, conf *dnsConfig, name, original string, qtype dnsmessage.Type) cant {
 	n, _ := dnsmessage.NewName(name)
 	q := dnsmessage.Question{Name: n, Type: qtype, Class: dnsmessage.ClassINET}
@@ -331,6 +361,9 @@ func (r *Resolver) tryOneName(a *answer, conf *dnsConfig, name, original string,
 
 // lookup asks for the records of a type that a name has. The caller frees the
 // answer.
+//
+// vet:borrow a
+// vet:borrow name
 func (r *Resolver) lookup(a *answer, name string, qtype dnsmessage.Type) cant NoSuchHost {
 	if !isDomainName(name) {
 		// We used to use "invalid domain name" as the error,
@@ -363,6 +396,8 @@ func (r *Resolver) lookup(a *answer, name string, qtype dnsmessage.Type) cant No
 // lookupIPs returns the addresses of a host, of one version of IP or of both, the
 // best first, and its canonical name. The caller frees the list, which has no
 // address only when cname is wanted and found.
+//
+// vet:borrow name
 func (r *Resolver) lookupIPs(only byte, wantCNAME bool, name string) (addrs [dynamic]IPAddr, cname dnsmessage.Name) cant NoSuchHost {
 	addrs = make([dynamic]IPAddr)
 	found := false
@@ -465,6 +500,9 @@ func (r *Resolver) lookupIPs(only byte, wantCNAME bool, name string) (addrs [dyn
 // addresses appends the addresses in the answer, and sets cname, unless it is, to
 // the name that they are for. The answer is the one for name: at a record that
 // is damaged it stops with BadAnswer, and keeps the addresses that it has.
+//
+// vet:borrow cname
+// vet:borrow name
 func (a *answer) addresses(addrs [dynamic]IPAddr, cname *dnsmessage.Name, name string) (all [dynamic]IPAddr, err error) {
 	for {
 		h, ok, bad := a.p.AnswerHeader()
@@ -518,6 +556,8 @@ func (a *answer) addresses(addrs [dynamic]IPAddr, cname *dnsmessage.Name, name s
 // isDomainName checks if a string is a presentation-format domain name
 // (currently restricted to hostname-compatible "preferred name" LDH labels and
 // SRV-like "underscore labels"; see golang.org/issue/12421).
+//
+// vet:borrow s
 func isDomainName(s string) bool {
 	// The root domain name is valid. See golang.org/issue/45715.
 	if s == "." {

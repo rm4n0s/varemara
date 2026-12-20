@@ -64,6 +64,8 @@ const (
 // Allocates: the leaks of t, the list of blocks and the profile, from
 // context.allocator, and gives all of them back; the memory of the compressor
 // is one that no memory is a panic for (SPEC P12), as in StopCPUProfile.
+//
+// vet:borrow t
 func WriteHeapProfile(w io.Writer, t *mem.Tracking) cant NoMemory {
 	leaks := t.Leaks()
 	if leaks == nil && t.Live() > 0 {
@@ -92,6 +94,8 @@ func WriteHeapProfile(w io.Writer, t *mem.Tracking) cant NoMemory {
 // passes through untouched.
 //
 // Allocates: as WriteHeapProfile does.
+//
+// vet:borrow blocks
 func WriteHeapBlocks(w io.Writer, blocks []HeapBlock) cant NoMemory {
 	var h heap
 	defer h.free()
@@ -128,6 +132,10 @@ func (h *heap) free() {
 }
 
 // cut returns the first step of the route, and what stands after the separator.
+//
+// vet:borrow route
+// vet:result 1 borrow route
+// vet:result 2 borrow route
 func cut(route string) (step, rest string, more bool) {
 	for i := 0; i+len(routeSeparator) <= len(route); i++ {
 		if route[i:i+len(routeSeparator)] == routeSeparator {
@@ -139,6 +147,8 @@ func cut(route string) (step, rest string, more bool) {
 
 // steps returns the number of steps of the route: one for a route with no
 // separator, also for the empty one, which is noRoute.
+//
+// vet:borrow route
 func steps(route string) int {
 	n := 1
 	for more := true; more; n++ {
@@ -171,6 +181,8 @@ const (
 // build makes the profile of the blocks, taken at the time now (nanoseconds
 // since 1970), into h.pb.data. It reports whether there was memory; what it
 // made is in h, and free gives it back.
+//
+// vet:borrow blocks
 func (h *heap) build(blocks []HeapBlock, now int64) bool {
 	var ok bool
 	if h.sorted, ok = make([]HeapBlock, len(blocks)); !ok {
@@ -252,6 +264,8 @@ func (h *heap) build(blocks []HeapBlock, now int64) bool {
 
 // find returns the number of the function of the name, from 1: the names are
 // sorted.
+//
+// vet:borrow name
 func (h *heap) find(name string) uint64 {
 	i, _ := slices.BinarySearch(h.names, name)
 	return uint64(i + 1)

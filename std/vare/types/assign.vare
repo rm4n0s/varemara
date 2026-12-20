@@ -11,6 +11,8 @@ import (
 )
 
 // isCall reports whether rhs is one call, which may have several results.
+//
+// vet:borrow rhs
 func isCall(rhs []ast.Expr) bool {
 	if len(rhs) != 1 {
 		return false
@@ -23,6 +25,9 @@ func isCall(rhs []ast.Expr) bool {
 // gives an untyped x its type. where says where, for the message:
 // "variable declaration", "assignment", "argument". When T is nil the
 // value is assigned to "_".
+//
+// vet:borrow x
+// vet:borrow where
 func (check *Checker) assignment(x *operand, T Type, where string) {
 	check.singleValue(x)
 	if check.noIfaceTag(x) {
@@ -120,6 +125,8 @@ func (check *Checker) assignment(x *operand, T Type, where string) {
 
 // assignableTo reports whether x can be assigned to a variable of type T
 // (the rules of Go's specification), and may say why not.
+//
+// vet:borrow x
 func (check *Checker) assignableTo(x *operand, T Type) (bool, string) {
 	if x.mode == invalid || !isValid(T) {
 		return true, "" // a mistake that was reported
@@ -224,6 +231,9 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 
 // assignVar assigns to the expression lhs. The value is x when it is not
 // nil, and the expression rhs otherwise.
+//
+// vet:borrow x
+// vet:borrow where
 func (check *Checker) assignVar(lhs, rhs ast.Expr, x *operand, where string) {
 	T := check.lhsVar(lhs) // nil for "_"
 	if T != nil && !isValid(T) {
@@ -253,6 +263,10 @@ func (check *Checker) assignVar(lhs, rhs ast.Expr, x *operand, where string) {
 // initVars gives the variables lhs the values rhs: one value for each, or
 // one call whose results are the values. In a return statement lhs are the
 // results of the function and returnStmt is the statement.
+//
+// vet:borrow lhs
+// vet:borrow rhs
+// vet:borrow returnStmt
 func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.ReturnStmt) {
 	where := "assignment"
 	if returnStmt != nil {
@@ -333,6 +347,9 @@ func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.Retur
 }
 
 // assignVars assigns the values rhs to the expressions lhs.
+//
+// vet:borrow lhs
+// vet:borrow rhs
 func (check *Checker) assignVars(lhs, rhs []ast.Expr) {
 	l, r := len(lhs), len(rhs)
 
@@ -408,6 +425,7 @@ func (check *Checker) useLHS(lhs ...ast.Expr) bool {
 
 func isValidOrNil(t Type) bool { return t == nil || isValid(t) }
 
+// vet:borrow unit
 func measure(n int, unit string) string {
 	if n == 1 {
 		return cat("1 ", unit)
@@ -416,6 +434,8 @@ func measure(n int, unit string) string {
 }
 
 // assignError reports an assignment with l places and r values.
+//
+// vet:borrow rhs
 func (check *Checker) assignError(rhs []ast.Expr, l, r int) {
 	vars := measure(l, "variable")
 	vals := measure(r, "value")
@@ -431,6 +451,8 @@ func (check *Checker) assignError(rhs []ast.Expr, l, r int) {
 
 // typesSummary writes the types of a list of values in parentheses, for
 // the messages about a wrong number of them.
+//
+// vet:borrow types
 func (check *Checker) typesSummary(types []Type) string {
 	context.allocator = context.temp
 	var b strings.Builder
@@ -457,6 +479,7 @@ func (check *Checker) typesSummary(types []Type) string {
 	return b.String()
 }
 
+// vet:borrow list
 func operandTypes(list []*operand) []Type {
 	types := make([]Type, len(list), context.temp)
 	for i, x := range list {
@@ -465,6 +488,7 @@ func operandTypes(list []*operand) []Type {
 	return types
 }
 
+// vet:borrow list
 func varTypes(list []*Var) []Type {
 	types := make([]Type, len(list), context.temp)
 	for i, v := range list {
@@ -474,6 +498,10 @@ func varTypes(list []*Var) []Type {
 }
 
 // returnError reports a return statement with the wrong number of values.
+//
+// vet:borrow s
+// vet:borrow lhs
+// vet:borrow rhs
 func (check *Checker) returnError(s *ast.ReturnStmt, lhs []*Var, rhs []*operand) {
 	l, r := len(lhs), len(rhs)
 	qualifier := "not enough"
@@ -491,6 +519,9 @@ func (check *Checker) returnError(s *ast.ReturnStmt, lhs []*Var, rhs []*operand)
 // shortVarDecl checks "lhs := rhs": at least one name on the left is new,
 // and the names that the block has already are assigned to (Go's rule).
 // pos is the position of ":=".
+//
+// vet:borrow lhs
+// vet:borrow rhs
 func (check *Checker) shortVarDecl(pos scanner.Pos, lhs, rhs []ast.Expr) {
 	scope := check.scope
 

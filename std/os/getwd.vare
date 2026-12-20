@@ -33,6 +33,8 @@ import (
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(dir, a).
+//
+// vet:result 1 own
 func Getwd(a mem.Allocator = context.allocator) (dir string) cant NotExist, Failed {
 	// Clumsy but widespread kludge:
 	// if $PWD is set and matches ".", use it.

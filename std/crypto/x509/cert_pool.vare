@@ -139,6 +139,9 @@ func SystemCertPool(a mem.Allocator = context.allocator) CertPool cant Unavailab
 
 // findPotentialParents returns a slice of certificates in s which might
 // have signed cert, as memory of a.
+//
+// vet:borrow cert
+// vet:result 1 own
 func (s *CertPool) findPotentialParents(cert *Certificate, a mem.Allocator) []poolCert {
 	if s == nil {
 		return nil
@@ -168,6 +171,9 @@ func (s *CertPool) findPotentialParents(cert *Certificate, a mem.Allocator) []po
 // keyIDMatch returns how well the key of candidate fits what cert says of the one that
 // has signed it: 0 for the same ID, 1 when only one of the two has an ID, 2 when the IDs
 // are different.
+//
+// vet:borrow candidate
+// vet:borrow cert
 func keyIDMatch(candidate, cert *Certificate) int {
 	switch {
 	case bytes.Equal(candidate.SubjectKeyId, cert.AuthorityKeyId):
@@ -178,6 +184,7 @@ func keyIDMatch(candidate, cert *Certificate) int {
 	return 2
 }
 
+// vet:borrow cert
 func (s *CertPool) contains(cert *Certificate) bool {
 	if s == nil {
 		return false
@@ -219,6 +226,8 @@ func (s *CertPool) add(c poolCert) bool {
 // of root CAs in a format suitable for this function.
 //
 // The pool owns these certificates; pemCerts is not kept.
+//
+// vet:borrow pemCerts
 func (s *CertPool) AppendCertsFromPEM(pemCerts []byte) (ok bool) {
 	s.begin()
 	for len(pemCerts) > 0 {
@@ -255,6 +264,8 @@ func (s *CertPool) AppendCertsFromPEM(pemCerts []byte) (ok bool) {
 //
 // (Go marks this as deprecated, because the roots of some systems are not in the list.
 // Here they are.)
+//
+// vet:result 1 own
 func (s *CertPool) Subjects(a mem.Allocator = context.allocator) [][]byte {
 	res := make([][]byte, s.len(), a)
 	for i := range res {
@@ -264,6 +275,8 @@ func (s *CertPool) Subjects(a mem.Allocator = context.allocator) [][]byte {
 }
 
 // Equal reports whether s and other are equal.
+//
+// vet:borrow other
 func (s *CertPool) Equal(other *CertPool) bool {
 	if s == nil || other == nil {
 		return s == other

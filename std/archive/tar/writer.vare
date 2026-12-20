@@ -79,6 +79,8 @@ func (tw *Writer) Flush() cant MissedWriting, WriteAfterClose {
 }
 
 // write writes b to the underlying writer.
+//
+// vet:borrow b
 func (tw *Writer) write(b []byte) cant {
 	_ = try tw.w.Write(b)
 }
@@ -92,6 +94,8 @@ func (tw *Writer) write(b []byte) cant {
 // one that Header.Format names: the metadata "why" explains it. It fails with
 // FieldTooLong when the records of a PAX header are more than 1 MB. Nothing of
 // the header is written then, and the Writer can go on with another one.
+//
+// vet:borrow hdr
 func (tw *Writer) WriteHeader(hdr *Header) cant NotEncodable, FieldTooLong {
 	try tw.Flush()
 	h := *hdr // Shallow copy of Header
@@ -140,6 +144,7 @@ func (tw *Writer) WriteHeader(hdr *Header) cant NotEncodable, FieldTooLong {
 	}
 }
 
+// vet:borrow hdr
 func (tw *Writer) writeUSTARHeader(hdr *Header) cant {
 	// Check if we can use USTAR prefix/suffix splitting.
 	var namePrefix string
@@ -157,6 +162,8 @@ func (tw *Writer) writeUSTARHeader(hdr *Header) cant {
 
 // writePAXHeader returns true, and has written nothing, when the records are
 // too long: ErrFieldTooLong in Go.
+//
+// vet:borrow hdr
 func (tw *Writer) writePAXHeader(hdr *Header, paxHdrs map[string]string) (tooLong bool) cant {
 	a := tw.scratch.Allocator()
 	realName := hdr.Name
@@ -209,6 +216,7 @@ func (tw *Writer) writePAXHeader(hdr *Header, paxHdrs map[string]string) (tooLon
 	return false
 }
 
+// vet:borrow hdr
 func (tw *Writer) writeGNUHeader(hdr *Header) cant {
 	// Use long-link files if Name or Linkname exceeds the field size.
 	const longName = "././@LongLink"
@@ -245,6 +253,9 @@ func (tw *Writer) writeGNUHeader(hdr *Header) cant {
 //
 // The block returned is only valid until the next call to
 // templateV7Plus or writeRawFile.
+//
+// vet:borrow hdr
+// vet:borrow f
 func (tw *Writer) templateV7Plus(hdr *Header, f *formatter, format Format) *block {
 	tw.blk.reset()
 
@@ -289,6 +300,9 @@ func (tw *Writer) templateV7Plus(hdr *Header, f *formatter, format Format) *bloc
 // writeRawFile writes a minimal file with the given name and flag type.
 // It uses format to encode the header format and will write data as the body.
 // It uses default values for all of the other fields (as BSD and GNU tar does).
+//
+// vet:borrow name
+// vet:borrow data
 func (tw *Writer) writeRawFile(name, data string, flag byte, format Format) cant {
 	tw.blk.reset()
 
@@ -319,6 +333,8 @@ func (tw *Writer) writeRawFile(name, data string, flag byte, format Format) cant
 // writeRawHeader writes the value of blk, regardless of its value.
 // It sets up the Writer such that it can accept a file of the given size.
 // If the flag is a special header-only flag, then the size is treated as zero.
+//
+// vet:borrow blk
 func (tw *Writer) writeRawHeader(blk *block, size int64, flag byte) cant {
 	try tw.Flush()
 	try tw.write(blk[:])
@@ -365,6 +381,9 @@ func (tw *Writer) AddFS(fsys fs.FS) cant NotRegular {
 
 // addEntry adds the file d of fsys, whose path is name, and copies through
 // buf.
+//
+// vet:borrow name
+// vet:borrow buf
 func (tw *Writer) addEntry(fsys fs.FS, name string, d fs.DirEntry, buf []byte) cant {
 	info := try d.Info()
 	linkTarget := ""
@@ -392,6 +411,10 @@ func (tw *Writer) addEntry(fsys fs.FS, name string, d fs.DirEntry, buf []byte) c
 
 // splitUSTARPath splits a path according to USTAR prefix and suffix rules.
 // If the path is not splittable, then it will return ("", "", false).
+//
+// vet:borrow name
+// vet:result 1 borrow name
+// vet:result 2 borrow name
 func splitUSTARPath(name string) (prefix, suffix string, ok bool) {
 	length := len(name)
 	if length <= nameSize || !isASCII(name) {
@@ -423,6 +446,8 @@ func splitUSTARPath(name string) (prefix, suffix string, ok bool) {
 //
 // After Close it fails with WriteAfterClose. An error of the underlying writer
 // is passed on as it is, and every later call fails in the same way.
+//
+// vet:borrow b
 func (tw *Writer) Write(b []byte) int cant WriteTooLong, WriteAfterClose {
 	if tw.closed {
 		fail WriteAfterClose("archive/tar: write after close")
@@ -479,6 +504,8 @@ type regFileWriter struct {
 
 // Write writes what there is room for. overwrite says that this was not all
 // of b: ErrWriteTooLong in Go.
+//
+// vet:borrow b
 func (fw *regFileWriter) Write(b []byte) (n int, overwrite bool) cant {
 	overwrite = int64(len(b)) > fw.nb
 	if overwrite {

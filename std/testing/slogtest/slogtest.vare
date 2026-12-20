@@ -300,6 +300,8 @@ func TestHandler(h slog.Handler, results func() []map[string]any) cant ResultCou
 }
 
 // run makes the log call of c with the handler h.
+//
+// vet:borrow c
 func run(h slog.Handler, c *testCase) {
 	w := wrapper{h, c.mod}
 	if c.mod != nil {
@@ -315,6 +317,8 @@ func run(h slog.Handler, c *testCase) {
 //
 // Run frees each Handler with its Free when the case is done, and does
 // not free the result.
+//
+// vet:borrow t
 func Run(t *testing.T, newHandler func(*testing.T) slog.Handler, result func(*testing.T) map[string]any) {
 	for i := range cases {
 		c := &cases[i]
@@ -392,10 +396,12 @@ func (h *wrapper) Handle(r slog.Record) cant {
 	return
 }
 
+// vet:borrow attrs
 func (h *wrapper) WithAttrs(attrs []slog.Attr, a mem.Allocator = context.allocator) slog.Handler {
 	return h.h.WithAttrs(attrs, a)
 }
 
+// vet:borrow name
 func (h *wrapper) WithGroup(name string, a mem.Allocator = context.allocator) slog.Handler {
 	return h.h.WithGroup(name, a)
 }

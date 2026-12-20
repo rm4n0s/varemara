@@ -58,6 +58,8 @@ const originalKey = "OriginalErr"
 // read, and otherwise of the tag Lost.
 //
 // Allocates: the error that it returns is one block of a.
+//
+// vet:borrow data
 func FromJson(data []byte, a mem.Allocator = context.allocator) error cant Malformed, TooLarge {
 	if len(data) > maxText {
 		fail TooLarge("an error from outside has too much text", what: "text", bytes: len(data))
@@ -137,6 +139,8 @@ func (r *reader) eat(c byte) bool {
 }
 
 // word passes the letters of w, which are next.
+//
+// vet:borrow w
 func (r *reader) word(w string) bool {
 	if len(r.data)-r.at < len(w) || unsafe.String(&r.data[r.at], len(w)) != w {
 		return r.wrong("no JSON")
@@ -322,6 +326,8 @@ func (r *reader) skip() bool {
 // member passes to the next member of the object that is read and returns
 // its key, with its quotes; false at the end of the object. first is true
 // before the first member.
+//
+// vet:borrow first
 func (r *reader) member(first *bool) ([]byte, bool) {
 	if r.eat('}') {
 		return nil, false
@@ -338,6 +344,8 @@ func (r *reader) member(first *bool) ([]byte, bool) {
 
 // element passes to the next element of the array that is read; false at
 // its end.
+//
+// vet:borrow first
 func (r *reader) element(first *bool) bool {
 	if r.eat(']') {
 		return false
@@ -352,6 +360,9 @@ func (r *reader) element(first *bool) bool {
 
 // keyIs reports whether the key is the name, whatever the case of its
 // letters: Go's encoding/json takes a key so.
+//
+// vet:borrow key
+// vet:borrow name
 func keyIs(key []byte, name string) bool {
 	if len(key) != len(name)+2 {
 		return false
@@ -373,6 +384,8 @@ func keyIs(key []byte, name string) bool {
 
 // object checks that the text is one object of JSON and nothing behind it,
 // and notes where the members stand that an error is made of.
+//
+// vet:borrow m
 func (r *reader) object(m *members) bool {
 	m.tag, m.message, m.metadata, m.frames, m.original = -1, -1, -1, -1, -1
 	if r.peek() != '{' {
@@ -456,6 +469,8 @@ type frameText struct {
 
 // frame reads one element of StackFrames: an object, or null for a frame
 // without names.
+//
+// vet:borrow f
 func (r *reader) frame(f *frameText) bool {
 	*f = frameText{}
 	if r.peek() == 'n' {
@@ -499,6 +514,8 @@ type valueText struct {
 // value reads one value of the metadata. A whole number is an integer and
 // another number a float; an object, an array and null are kept as their
 // JSON.
+//
+// vet:borrow v
 func (r *reader) value(v *valueText) bool {
 	*v = valueText{kind: runtime.MetaString}
 	switch c := r.peek(); c {
@@ -545,6 +562,8 @@ func (r *reader) value(v *valueText) bool {
 
 // length returns the number of bytes of the string that the token stands
 // for, 0 for no token.
+//
+// vet:borrow tok
 func length(tok []byte) int {
 	if tok == nil {
 		return 0
@@ -556,6 +575,8 @@ func length(tok []byte) int {
 // joined returns the number of bytes of the name of the step of a frame,
 // "Type.Method" or the function alone, and the number of those of the
 // type.
+//
+// vet:borrow f
 func joined(f *frameText) (int, int) {
 	s, n := length(f.structName), length(f.funcName)
 	if s > 0 {
@@ -567,6 +588,9 @@ func joined(f *frameText) (int, int) {
 // measure checks the kinds of what an error is made of, and counts its
 // steps, its values and the bytes of its texts. Counting stops where one
 // is over its limit.
+//
+// vet:borrow m
+// vet:borrow n
 func (r *reader) measure(m *members, n *sizes) bool {
 	if m.tag < 0 {
 		r.at = 0
@@ -637,6 +661,9 @@ func (r *reader) measure(m *members, n *sizes) bool {
 
 // copyText writes the string that the token stands for into the block,
 // and returns it.
+//
+// vet:borrow o
+// vet:borrow tok
 func copyText(o *runtime.OutsideError, tok []byte) string {
 	n := length(tok)
 	if n == 0 {
@@ -648,6 +675,9 @@ func copyText(o *runtime.OutsideError, tok []byte) string {
 }
 
 // inside returns the bytes of the token between its quotes, as they stand.
+//
+// vet:borrow tok
+// vet:result 1 borrow tok
 func inside(tok []byte) string {
 	if len(tok) <= 2 {
 		return ""
@@ -657,6 +687,9 @@ func inside(tok []byte) string {
 
 // build writes the block of the error. The text was checked and measured:
 // nothing in it is wrong.
+//
+// vet:borrow m
+// vet:borrow n
 func (r *reader) build(m *members, n *sizes, a mem.Allocator) error {
 	o := runtime.NewOutsideError(n.steps, n.values, n.text, a)
 	r.at = m.tag
@@ -723,6 +756,9 @@ func (r *reader) build(m *members, n *sizes, a mem.Allocator) error {
 // noMemory returns the error for one that there is no block for. The names
 // are read as they stand in the text: a name that is written with an
 // escape is no name of the program.
+//
+// vet:borrow m
+// vet:borrow name
 func (r *reader) noMemory(m *members, name []byte) error {
 	var f frameText
 	walk, _ := r.container(m.frames, '[', "")

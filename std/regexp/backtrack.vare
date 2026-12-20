@@ -73,6 +73,8 @@ func (re *Regexp) freeBitState(b *bitState) {
 
 // maxBitStateLen returns the maximum length of a string to search with
 // the backtracker using prog.
+//
+// vet:borrow prog
 func maxBitStateLen(prog *syntax.Prog) int {
 	if !shouldBacktrack(prog) {
 		return 0
@@ -82,6 +84,8 @@ func maxBitStateLen(prog *syntax.Prog) int {
 
 // shouldBacktrack reports whether the program is too
 // long for the backtracker to run.
+//
+// vet:borrow prog
 func shouldBacktrack(prog *syntax.Prog) bool {
 	return len(prog.Inst) <= maxBacktrackProg
 }
@@ -93,6 +97,8 @@ func shouldBacktrack(prog *syntax.Prog) bool {
 // In Go a state serves any regular expression after the first, so it has at
 // once the largest bit vector that there can be, 32 KB. Here it belongs to
 // one, and the vector grows with the texts.
+//
+// vet:borrow re
 func (b *bitState) reset(re *Regexp, end int, ncap int) {
 	b.end = end
 	b.jobs = b.jobs[:0]
@@ -139,6 +145,8 @@ func (b *bitState) shouldVisit(pc uint32, pos int) bool {
 
 // push pushes (pc, pos, arg) onto the job stack if it should be
 // visited.
+//
+// vet:borrow re
 func (b *bitState) push(re *Regexp, pc uint32, pos int, arg bool) {
 	// Only check shouldVisit when arg is false.
 	// When arg is true, we are continuing a previous visit.
@@ -148,6 +156,8 @@ func (b *bitState) push(re *Regexp, pc uint32, pos int, arg bool) {
 }
 
 // tryBacktrack runs a backtracking search starting at pos.
+//
+// vet:borrow b
 func (re *Regexp) tryBacktrack(b *bitState, i input, pc uint32, pos int) bool {
 	longest := re.longest
 
@@ -317,6 +327,8 @@ Jobs:
 }
 
 // backtrack runs a backtracking search of prog on the input starting at pos.
+//
+// vet:borrow dstCap
 func (re *Regexp) backtrack(ib []byte, is string, pos int, ncap int, dstCap []int) bool {
 	startCond := re.cond
 	if startCond == ^syntax.EmptyOp(0) { // impossible

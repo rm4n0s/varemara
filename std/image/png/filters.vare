@@ -28,6 +28,8 @@ var hasSSSE3 = cpu.Has(cpu.SSSE3)
 const simdMin = 32
 
 // filterSub applies the Sub filter to the row cdat.
+//
+// vet:borrow cdat
 func filterSub(cdat []byte, bytesPerPixel int) {
 	if simd.Enabled() && hasSSSE3 && len(cdat) >= simdMin && bytesPerPixel >= 1 && bytesPerPixel <= 8 {
 		filterSubSIMD(cdat, bytesPerPixel)
@@ -37,6 +39,8 @@ func filterSub(cdat []byte, bytesPerPixel int) {
 }
 
 // filterSubGeneric is the loop of Go's readImagePass for ftSub.
+//
+// vet:borrow cdat
 func filterSubGeneric(cdat []byte, bytesPerPixel int) {
 	for i := bytesPerPixel; i < len(cdat); i++ {
 		cdat[i] += cdat[i-bytesPerPixel]
@@ -63,6 +67,9 @@ var subIndex = [9][5][16]byte{
 // bytes. A vector has k = 16/bytesPerPixel pixels (the bytes after them are not
 // used), whose sums it makes by adding the vector shifted by one pixel, by two,
 // by four, and so on, and then the last pixel of the vector before.
+//
+// vet:borrow cdat
+//
 //vare:cpu ssse3
 func filterSubSIMD(cdat []byte, bpp int) {
 	n := len(cdat)
@@ -116,6 +123,9 @@ func filterSubSIMD(cdat []byte, bpp int) {
 }
 
 // filterUp applies the Up filter to the row cdat, with the row before it, pdat.
+//
+// vet:borrow cdat
+// vet:borrow pdat
 func filterUp(cdat, pdat []byte) {
 	i := 0
 	if simd.Enabled() && len(cdat) >= simdMin {
@@ -139,6 +149,9 @@ func filterUp(cdat, pdat []byte) {
 }
 
 // filterUpGeneric is the loop of Go's readImagePass for ftUp.
+//
+// vet:borrow cdat
+// vet:borrow pdat
 func filterUpGeneric(cdat, pdat []byte) {
 	for i, p := range pdat {
 		cdat[i] += p
@@ -149,11 +162,17 @@ func filterUpGeneric(cdat, pdat []byte) {
 // It has no version with vectors (docs/SIMD.md): each pixel depends on the one
 // before, and a vector of the bytes of one pixel was 0.8 to 1.06 times as fast
 // as the loop.
+//
+// vet:borrow cdat
+// vet:borrow pdat
 func filterAverage(cdat, pdat []byte, bytesPerPixel int) {
 	filterAverageGeneric(cdat, pdat, bytesPerPixel)
 }
 
 // filterAverageGeneric is the loop of Go's readImagePass for ftAverage.
+//
+// vet:borrow cdat
+// vet:borrow pdat
 func filterAverageGeneric(cdat, pdat []byte, bytesPerPixel int) {
 	// The first column has no column to the left of it, so it is a
 	// special case. We know that the first column exists because we
@@ -168,6 +187,9 @@ func filterAverageGeneric(cdat, pdat []byte, bytesPerPixel int) {
 
 // filterPaeth applies the Paeth filter to the cdat slice.
 // cdat is the current row's data, pdat is the previous row's data.
+//
+// vet:borrow cdat
+// vet:borrow pdat
 func filterPaeth(cdat, pdat []byte, bytesPerPixel int) {
 	if simd.Enabled() && len(cdat) >= simdMin && (bytesPerPixel == 3 || bytesPerPixel == 4 || bytesPerPixel == 6 || bytesPerPixel == 8) && len(cdat)%bytesPerPixel == 0 {
 		filterPaethSIMD(cdat, pdat, bytesPerPixel)
@@ -179,6 +201,9 @@ func filterPaeth(cdat, pdat []byte, bytesPerPixel int) {
 // filterPaethSIMD is filterPaeth for a pixel of 3, 4, 6 or 8 bytes: the bytes of
 // a pixel are the lanes of a vector of 16-bit numbers, the pixel before it (a)
 // stays in a register, and the predictor is chosen for all lanes by masks.
+//
+// vet:borrow cdat
+// vet:borrow pdat
 func filterPaethSIMD(cdat, pdat []byte, bpp int) {
 	n := len(cdat)
 	// The first pixel has a = c = 0: the predictor is b, the byte above.

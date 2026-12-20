@@ -84,6 +84,8 @@ func (h *HMAC[H]) Sum(in [dynamic]byte) [dynamic]byte {
 }
 
 // Write adds p to the message. It returns len(p) and never fails.
+//
+// vet:borrow p
 func (h *HMAC[H]) Write(p []byte) int cant {
 	h.checkKeyed()
 	return try h.inner.Write(p)
@@ -128,6 +130,8 @@ func (h *HMAC[H]) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
 //
 // It allocates nothing that stays. The hash of a key that is longer than a block
 // is memory of context.allocator until New returns.
+//
+// vet:borrow key
 func New[H any, P interface {
 	*H
 	hash.Hash
@@ -152,6 +156,9 @@ func New[H any, P interface {
 
 // writePad writes the key to d, with zeros behind it to the size of a block, and
 // every byte xored with pad.
+//
+// vet:borrow d
+// vet:borrow key
 func writePad[H any](d *H, key []byte, pad byte, blocksize int) {
 	var block [64]byte
 	for done := 0; done < blocksize; done += len(block) {
@@ -175,6 +182,9 @@ func writePad[H any](d *H, key []byte, pad byte, blocksize int) {
 }
 
 // Equal compares two MACs for equality without leaking timing information.
+//
+// vet:borrow mac1
+// vet:borrow mac2
 func Equal(mac1, mac2 []byte) bool {
 	// We don't have to be constant time if the lengths of the MACs are
 	// different as that suggests that a completely different hash function

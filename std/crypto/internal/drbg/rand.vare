@@ -15,6 +15,8 @@ import (
 
 // Read fills b with cryptographically secure random bytes of the operating
 // system. It never fails: a system that gives none is a panic.
+//
+// vet:borrow b
 func Read(b []byte) {
 	rand.Read(b)
 }
@@ -25,6 +27,8 @@ func Read(b []byte) {
 //
 // It fails as r does, and with the UnexpectedEOF of io.ReadFull when r ends too
 // early.
+//
+// vet:borrow b
 func ReadWithReader(r io.Reader, b []byte) cant {
 	if r == nil {
 		Read(b)

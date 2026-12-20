@@ -320,6 +320,7 @@ type chunkWriter struct {
 	chunking bool // using chunked transfer encoding for reply body
 }
 
+// vet:borrow p
 func (cw *chunkWriter) Write(p []byte) (n int) cant {
 	c := cw.res.conn
 	if !cw.wroteHeader {
@@ -338,6 +339,8 @@ func (cw *chunkWriter) Write(p []byte) (n int) cant {
 }
 
 // put writes p to the buffer of the connection, as a chunk when there are chunks.
+//
+// vet:borrow p
 func (cw *chunkWriter) put(p []byte) (n int) cant {
 	bw := &cw.res.conn.bufw
 	if !cw.chunking {
@@ -561,6 +564,8 @@ func (w *response) disableWriteContinue(skipDrain bool) {
 // sendfile. The package net has no such way yet, and io.Copy calls Write.
 
 // newConn makes a conn for rwc, or returns nil when there is no memory for it.
+//
+// vet:result 1 own
 func (s *Server) newConn(rwc net.Conn) *conn {
 	a := s.memory()
 	c, ok := new(conn, a)
@@ -621,6 +626,7 @@ func (cr *connReader) setReadLimit(remain int64) { cr.remain = remain }
 func (cr *connReader) setInfiniteReadLimit()     { cr.remain = maxInt64 }
 func (cr *connReader) hitReadLimit() bool        { return cr.remain <= 0 }
 
+// vet:borrow p
 func (cr *connReader) Read(p []byte) (n int) cant EOF {
 	if cr.hitReadLimit() {
 		fail EOF("EOF")
@@ -687,6 +693,7 @@ type expectContinueReader struct {
 	closed     uint32 // atomic
 }
 
+// vet:borrow p
 func (ecr *expectContinueReader) Read(p []byte) (n int) cant ReadAfterClose {
 	if atomic.LoadUint32(&ecr.closed) != 0 {
 		fail ReadAfterClose("http: invalid Read on closed Body")
@@ -792,6 +799,8 @@ func (c *conn) readRequest() cant TooLarge, VersionNotSupported, BadRequest {
 
 // http1ServerSupportsRequest reports whether Go's HTTP/1.x server
 // supports the given request.
+//
+// vet:borrow req
 func http1ServerSupportsRequest(req *Request) bool {
 	if req.ProtoMajor == 1 {
 		return true
@@ -931,6 +940,8 @@ type extraHeader struct {
 }
 
 // Write writes the headers described in h to w.
+//
+// vet:borrow w
 func (h *extraHeader) Write(w *bufio.Writer) {
 	line := func(key, value string) {
 		if value != "" {
@@ -957,6 +968,8 @@ func (h *extraHeader) Write(w *bufio.Writer) {
 // set explicitly. It's also used to set the Content-Length, if the
 // total body size was small and the handler has already finished
 // running.
+//
+// vet:borrow p
 func (cw *chunkWriter) writeHeader(p []byte) {
 	if cw.wroteHeader {
 		return
@@ -1213,6 +1226,8 @@ func (cw *chunkWriter) writeHeader(p []byte) {
 // writeStatusLine writes an HTTP/1.x Status-Line (RFC 7230 Section 3.1.2)
 // to bw. is11 is whether the HTTP request is HTTP/1.1. false means HTTP/1.0.
 // code is the response status code.
+//
+// vet:borrow bw
 func writeStatusLine(bw *bufio.Writer, is11 bool, code int) {
 	if is11 {
 		_, _ = bw.WriteString("HTTP/1.1 ")
@@ -1274,6 +1289,8 @@ func (w *response) bodyAllowed() bool {
 // threshold and nothing is in (2).  The answer might be mostly making
 // bufferBeforeChunkingSize smaller and having bufio's fast-paths deal
 // with this instead.
+//
+// vet:borrow data
 func (w *response) Write(data []byte) (n int) cant BodyNotAllowed, ContentLength, Hijacked {
 	if w.conn.hijacked() {
 		if len(data) > 0 {
@@ -1306,6 +1323,8 @@ func (w *response) Write(data []byte) (n int) cant BodyNotAllowed, ContentLength
 }
 
 // WriteString is Write for a string.
+//
+// vet:borrow data
 func (w *response) WriteString(data string) (n int) cant { return try w.Write(bytesOf(data)) }
 
 func (w *response) finishRequest() {
@@ -1729,6 +1748,8 @@ func (c *conn) handshake(tlsConn *tls.Conn) bool {
 
 // tlsRecordHeaderLooksLikeHTTP reports whether a TLS record header
 // looks like it might've been a misdirected plaintext HTTP request.
+//
+// vet:borrow hdr
 func tlsRecordHeaderLooksLikeHTTP(hdr string) bool {
 	switch hdr {
 	case "GET /", "HEAD ", "POST ", "PUT /", "OPTIO":
@@ -1756,6 +1777,8 @@ func (s *Server) tlsHandshakeTimeout() time.Duration {
 }
 
 // handle calls the handler of the server with the token of the connection.
+//
+// vet:borrow req
 func (c *conn) handle(w *response, req *Request) {
 	context.cancel = c.source.Token()
 	serverHandler{c.server}.ServeHTTP(w, req)
@@ -1872,6 +1895,8 @@ func (f HandlerFunc) ServeHTTP(w ResponseWriter, r *Request) {
 // and sets X-Content-Type-Options to “nosniff”.
 // This configures the header properly for the error message,
 // in case the caller had set it up expecting a successful output.
+//
+// vet:borrow error
 func Error(w ResponseWriter, error string, code int) {
 	h := w.Header()
 
@@ -1894,6 +1919,8 @@ func Error(w ResponseWriter, error string, code int) {
 }
 
 // NotFound replies to the request with an HTTP 404 not found error.
+//
+// vet:borrow r
 func NotFound(w ResponseWriter, r *Request) { Error(w, "404 page not found", StatusNotFound) }
 
 // NotFoundHandler returns a simple request handler
@@ -1905,6 +1932,7 @@ type notFoundHandler struct{ _ byte }
 
 var notFound notFoundHandler
 
+// vet:borrow r
 func (*notFoundHandler) ServeHTTP(w ResponseWriter, r *Request) { NotFound(w, r) }
 
 // StripPrefix returns a handler that serves HTTP requests by removing the
@@ -1917,6 +1945,8 @@ func (*notFoundHandler) ServeHTTP(w ResponseWriter, r *Request) { NotFound(w, r)
 // The handler keeps prefix and h as they are.
 //
 // Allocates: it is one block of a, which free(x, a) gives back.
+//
+// vet:result 1 own
 func StripPrefix(prefix string, h Handler, a mem.Allocator = context.allocator) *prefixStripper {
 	s := new(prefixStripper, a)
 	s.prefix, s.handler = prefix, h
@@ -1928,6 +1958,7 @@ type prefixStripper struct {
 	handler Handler
 }
 
+// vet:borrow r
 func (s *prefixStripper) ServeHTTP(w ResponseWriter, r *Request) {
 	p := strings.TrimPrefix(r.URL.Path, s.prefix)
 	rp := strings.TrimPrefix(r.URL.RawPath, s.prefix)
@@ -1957,6 +1988,9 @@ func (s *prefixStripper) ServeHTTP(w ResponseWriter, r *Request) {
 // to "text/html; charset=utf-8" and writes a small HTML body.
 // Setting the Content-Type header to any value, including nil,
 // disables that behavior.
+//
+// vet:borrow r
+// vet:borrow url
 func Redirect(w ResponseWriter, r *Request, url string, code int) {
 	var s scratch
 	a := s.allocator()
@@ -2015,6 +2049,9 @@ func Redirect(w ResponseWriter, r *Request, url string, code int) {
 }
 
 // htmlEscape returns s as a text of HTML, in memory of a.
+//
+// vet:borrow s
+// vet:result 1 own
 func htmlEscape(s string, a mem.Allocator) string {
 	b := strings.NewBuilder(a)
 	for i := 0; i < len(s); i++ {
@@ -2044,6 +2081,7 @@ type redirectHandler struct {
 	code int
 }
 
+// vet:borrow r
 func (rh *redirectHandler) ServeHTTP(w ResponseWriter, r *Request) {
 	Redirect(w, r, rh.url, rh.code)
 }
@@ -2057,6 +2095,8 @@ func (rh *redirectHandler) ServeHTTP(w ResponseWriter, r *Request) {
 //
 // Allocates: the handler, which keeps url as it is, is one block of a, which
 // free(x, a) gives back.
+//
+// vet:result 1 own
 func RedirectHandler(url string, code int, a mem.Allocator = context.allocator) *redirectHandler {
 	rh := new(redirectHandler, a)
 	*rh = redirectHandler{url, code}
@@ -2182,6 +2222,8 @@ type ServeMux struct {
 // NewServeMux allocates and returns a new [ServeMux].
 //
 // Allocates: it is memory of a, which [ServeMux.Free] gives back.
+//
+// vet:result 1 own
 func NewServeMux(a mem.Allocator = context.allocator) *ServeMux {
 	mux := new(ServeMux, a)
 	mux.alloc = a
@@ -2231,6 +2273,9 @@ func cleanPath(p string, a mem.Allocator) string {
 }
 
 // stripHostPort returns h without any trailing ":<port>".
+//
+// vet:borrow h
+// vet:result 1 borrow h
 func stripHostPort(h string) string {
 	// If no port on host, return unchanged
 	if strings.IndexByte(h, ':') < 0 {
@@ -2266,6 +2311,8 @@ func stripHostPort(h string) string {
 // the empty string.
 //
 // A handler and a pattern that Handler makes are memory of r.
+//
+// vet:borrow r
 func (mux *ServeMux) Handler(r *Request) (h Handler, pattern string) {
 	h, p, _ := mux.findHandler(r, nil)
 	return h, p
@@ -2276,6 +2323,9 @@ func (mux *ServeMux) Handler(r *Request) (h Handler, pattern string) {
 // appends the values of the wildcards to matches, which may be nil.
 // Otherwise it returns a Redirect or NotFound handler with the path that would match
 // after the redirect. What it makes is memory of r.
+//
+// vet:borrow r
+// vet:borrow matches
 func (mux *ServeMux) findHandler(r *Request, matches *[dynamic]string) (h Handler, patStr string, pat *pattern) {
 	var n *routingNode
 	a := r.allocator()
@@ -2335,6 +2385,7 @@ func (mux *ServeMux) findHandler(r *Request, matches *[dynamic]string) (h Handle
 // methodNotAllowed is the handler for a path that has handlers for other methods.
 type methodNotAllowed struct{ allowed string }
 
+// vet:borrow r
 func (h *methodNotAllowed) ServeHTTP(w ResponseWriter, r *Request) {
 	w.Header().Set("Allow", h.allowed)
 	Error(w, StatusText(StatusMethodNotAllowed), StatusMethodNotAllowed)
@@ -2347,6 +2398,10 @@ func (h *methodNotAllowed) ServeHTTP(w ResponseWriter, r *Request) {
 // redirection: when a path doesn't match exactly, the match is tried again
 // after appending "/" to the path. If that second match succeeds, the last
 // return value is the URL to redirect to, in memory of a.
+//
+// vet:borrow u
+// vet:borrow matches
+// vet:result 2 own
 func (mux *ServeMux) matchOrRedirect(host, method, path string, u *url.URL, matches *[dynamic]string, a mem.Allocator) (_ *routingNode, redirectTo *url.URL) {
 	mux.mu.RLock()
 	defer mux.mu.RUnlock()
@@ -2381,6 +2436,8 @@ func (mux *ServeMux) matchOrRedirect(host, method, path string, u *url.URL, matc
 // either unexpected escaping (e.g., double-escaping "%" into "%25" in an
 // already escaped path) or a lack thereof (e.g., losing the escaping of "%2f"
 // and turning it into a literal path separator "/").
+//
+// vet:result 1 own
 func urlFromEscaped(escaped, rawQuery string, a mem.Allocator) *url.URL {
 	u := new(url.URL, a)
 	// Should be impossible to fail, since ServeMux will reject unparsable URLs way
@@ -2417,6 +2474,9 @@ func urlFromEscaped(escaped, rawQuery string, a mem.Allocator) *url.URL {
 //	pattern   path
 //	/         /a
 //	/a/{x...} /a/b
+//
+// vet:borrow n
+// vet:borrow path
 func exactMatch(n *routingNode, path string) bool {
 	if n == nil {
 		return false
@@ -2443,6 +2503,8 @@ func exactMatch(n *routingNode, path string) bool {
 }
 
 // matchingMethods return a sorted list of all methods that would match with the given host and path.
+//
+// vet:result 1 own
 func (mux *ServeMux) matchingMethods(host, path string, a mem.Allocator) []string {
 	// Hold the read lock for the entire method so that the two matches are done
 	// on the same set of registered patterns.
@@ -2460,6 +2522,8 @@ func (mux *ServeMux) matchingMethods(host, path string, a mem.Allocator) []strin
 
 // ServeHTTP dispatches the request to the handler whose
 // pattern most closely matches the request URL.
+//
+// vet:borrow r
 func (mux *ServeMux) ServeHTTP(w ResponseWriter, r *Request) {
 	if r.RequestURI == "*" {
 		if r.ProtoAtLeast(1, 1) {
@@ -2484,6 +2548,8 @@ func (mux *ServeMux) ServeHTTP(w ResponseWriter, r *Request) {
 //
 // See [ServeMux] for details on valid patterns and conflict rules.
 //
+// vet:borrow pattern
+//
 //vare:caller
 func (mux *ServeMux) Handle(pattern string, handler Handler) {
 	file, line := runtime.Caller()
@@ -2501,6 +2567,8 @@ func (mux *ServeMux) Handle(pattern string, handler Handler) {
 //
 // See [ServeMux] for details on valid patterns and conflict rules.
 //
+// vet:borrow pattern
+//
 //vare:caller
 func (mux *ServeMux) HandleFunc(pattern string, handler func(w ResponseWriter, r *Request)) {
 	file, line := runtime.Caller()
@@ -2510,6 +2578,8 @@ func (mux *ServeMux) HandleFunc(pattern string, handler func(w ResponseWriter, r
 // Handle registers the handler for the given pattern in [DefaultServeMux], as
 // [ServeMux.Handle] does.
 // The documentation for [ServeMux] explains how patterns are matched.
+//
+// vet:borrow pattern
 //
 //vare:caller
 func Handle(pattern string, handler Handler) {
@@ -2521,12 +2591,15 @@ func Handle(pattern string, handler Handler) {
 // as [ServeMux.HandleFunc] does.
 // The documentation for [ServeMux] explains how patterns are matched.
 //
+// vet:borrow pattern
+//
 //vare:caller
 func HandleFunc(pattern string, handler func(w ResponseWriter, r *Request)) {
 	file, line := runtime.Caller()
 	DefaultServeMux.register(pattern, HandlerFunc(handler), file, line)
 }
 
+// vet:borrow pattern
 func (mux *ServeMux) register(pattern string, handler Handler, file string, line int) {
 	err := mux.registerErr(pattern, handler, file, line)
 	if err == nil {
@@ -2543,6 +2616,7 @@ func (mux *ServeMux) register(pattern string, handler Handler, file string, line
 	panic(text)
 }
 
+// vet:borrow patstr
 func (mux *ServeMux) registerErr(patstr string, handler Handler, file string, line int) cant InvalidPattern, NilHandler, Conflict {
 	if patstr == "" {
 		fail InvalidPattern("http: invalid pattern")
@@ -2626,6 +2700,9 @@ func Serve(l net.Listener, handler Handler) cant {
 // of the server's certificate, any intermediates, and the CA's certificate.
 //
 // ServeTLS always fails.
+//
+// vet:borrow certFile
+// vet:borrow keyFile
 func ServeTLS(l net.Listener, handler Handler, certFile, keyFile string) cant {
 	srv := Server{Handler: handler}
 	defer srv.Free()
@@ -3125,6 +3202,7 @@ type serverHandler struct {
 	srv *Server
 }
 
+// vet:borrow req
 func (sh serverHandler) ServeHTTP(rw ResponseWriter, req *Request) {
 	handler := sh.srv.Handler
 	if handler == nil {
@@ -3149,6 +3227,8 @@ func (sh serverHandler) ServeHTTP(rw ResponseWriter, req *Request) {
 //
 // Allocates: the handler, which keeps h as it is, is one block of a, which
 // free(x, a) gives back.
+//
+// vet:result 1 own
 func AllowQuerySemicolons(h Handler, a mem.Allocator = context.allocator) *semicolonAllower {
 	s := new(semicolonAllower, a)
 	s.handler = h
@@ -3157,6 +3237,7 @@ func AllowQuerySemicolons(h Handler, a mem.Allocator = context.allocator) *semic
 
 type semicolonAllower struct{ handler Handler }
 
+// vet:borrow r
 func (s *semicolonAllower) ServeHTTP(w ResponseWriter, r *Request) {
 	if strings.Contains(r.URL.RawQuery, ";") {
 		a := r.allocator()
@@ -3402,6 +3483,9 @@ func (l *tlsListener) Addr() net.Addr { return l.inner.Addr() }
 //
 // The connections keep what ServeTLS has made until [Server.Free], a
 // connection that was hijacked too.
+//
+// vet:borrow certFile
+// vet:borrow keyFile
 func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant {
 	if s.shuttingDown() {
 		try s.Serve(l) // says that the server is closed, and closes l
@@ -3418,6 +3502,9 @@ func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant {
 }
 
 // tlsConfig returns the Config of a call of ServeTLS, in memory of the server.
+//
+// vet:borrow certFile
+// vet:borrow keyFile
 func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config cant {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -3450,6 +3537,9 @@ func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config cant {
 // a tls.Config.NextProtos list, according to the set of protocols in protos.
 //
 // Allocates: the list is new memory of a.
+//
+// vet:borrow nextProtos
+// vet:result 1 own
 func adjustNextProtos(nextProtos []string, protos Protocols, a mem.Allocator) []string {
 	list := make([dynamic]string, 0, len(nextProtos)+2, a)
 	var have Protocols
@@ -3512,6 +3602,8 @@ func (s *Server) trackListener(ln *trackedListener) bool {
 }
 
 // untrackListener closes ln and takes it out of the set.
+//
+// vet:borrow ln
 func (s *Server) untrackListener(ln *trackedListener) {
 	s.mu.Lock()
 	err := ln.close()
@@ -3542,6 +3634,8 @@ func (s *Server) trackConn(c *conn, add bool) {
 }
 
 // untrack takes c out of the list. s.mu is held.
+//
+// vet:borrow c
 func (s *Server) untrack(c *conn) {
 	if !c.tracked {
 		return
@@ -3592,6 +3686,7 @@ func (s *Server) SetKeepAlivesEnabled(v bool) {
 	s.closeIdleConns()
 }
 
+// vet:borrow format
 func (s *Server) logf(format string, args ...any) {
 	if s.ErrorLog != nil {
 		s.ErrorLog.Printf(format, args...)
@@ -3603,6 +3698,9 @@ func (s *Server) logf(format string, args ...any) {
 // logf prints to the ErrorLog of the *Server associated with request r.
 // If there's no associated server, or if ErrorLog
 // is nil, logging is done via the log package's standard logger.
+//
+// vet:borrow r
+// vet:borrow format
 func logf(r *Request, format string, args ...any) {
 	if s := r.server; s != nil && s.ErrorLog != nil {
 		s.ErrorLog.Printf(format, args...)
@@ -3629,6 +3727,9 @@ func ListenAndServe(addr string, handler Handler) cant {
 // matching private key for the server must be provided. If the certificate
 // is signed by a certificate authority, the certFile should be the concatenation
 // of the server's certificate, any intermediates, and the CA's certificate.
+//
+// vet:borrow certFile
+// vet:borrow keyFile
 func ListenAndServeTLS(addr, certFile, keyFile string, handler Handler) cant {
 	server := Server{Addr: addr, Handler: handler}
 	defer server.Free()
@@ -3649,6 +3750,9 @@ func ListenAndServeTLS(addr, certFile, keyFile string, handler Handler) cant {
 //
 // ListenAndServeTLS always fails. After [Server.Shutdown] or
 // [Server.Close], the tag is Server.Serve.ServerClosed.
+//
+// vet:borrow certFile
+// vet:borrow keyFile
 func (s *Server) ListenAndServeTLS(certFile, keyFile string) cant {
 	if s.shuttingDown() {
 		try s.Serve(nil) // says that the server is closed
@@ -3681,6 +3785,8 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) cant {
 //
 // Allocates: the handler, which keeps h and msg as they are, is one block of a,
 // which free(x, a) gives back.
+//
+// vet:result 1 own
 func TimeoutHandler(h Handler, dt time.Duration, msg string, a mem.Allocator = context.allocator) *timeoutHandler {
 	t := new(timeoutHandler, a)
 	t.handler, t.body, t.dt = h, msg, dt
@@ -3717,6 +3823,7 @@ func (h *timeoutHandler) ServeHTTP(w ResponseWriter, r *Request) {
 	h.run(w, r, src.Token())
 }
 
+// vet:borrow token
 func (h *timeoutHandler) run(w ResponseWriter, r *Request, token *cancel.Token) {
 	memory := newMemory(context.allocator)
 	defer memory.Destroy()
@@ -3780,6 +3887,10 @@ func (h *timeoutHandler) run(w ResponseWriter, r *Request, token *cancel.Token) 
 }
 
 // startHandler calls h on a new thread, with a token.
+//
+// vet:borrow r
+// vet:borrow token
+// vet:result 1 own
 func startHandler(h Handler, tw *timeoutWriter, r *Request, token *cancel.Token) *thread.Thread cant {
 	context.cancel = token
 	return try thread.Start(func() cant {
@@ -3808,6 +3919,7 @@ type timeoutWriter struct {
 
 func (tw *timeoutWriter) Header() *Header { return &tw.h }
 
+// vet:borrow p
 func (tw *timeoutWriter) Write(p []byte) (n int) cant HandlerTimeout {
 	tw.mu.Lock()
 	defer tw.mu.Unlock()
@@ -3846,6 +3958,7 @@ type globalOptionsHandler struct{ _ byte }
 
 var globalOptions globalOptionsHandler
 
+// vet:borrow r
 func (*globalOptionsHandler) ServeHTTP(w ResponseWriter, r *Request) {
 	w.Header().Set("Content-Length", "0")
 	if r.ContentLength != 0 {
@@ -3866,6 +3979,7 @@ type connWriter struct {
 	conn *conn
 }
 
+// vet:borrow p
 func (w *connWriter) Write(p []byte) (n int) cant {
 	// The server cancels its token when the client sends no more, and such a
 	// client may still read: as in Go, that token ends no write. A token that the
@@ -3882,6 +3996,7 @@ func (w *connWriter) Write(p []byte) (n int) cant {
 	return n
 }
 
+// vet:borrow v
 func numLeadingCRorLF(v []byte) (n int) {
 	for _, b := range v {
 		if b == '\r' || b == '\n' {
@@ -3897,6 +4012,8 @@ func numLeadingCRorLF(v []byte) (n int) {
 //
 // Allocates: the handler, which keeps h as it is, is one block of a, which
 // free(x, a) gives back.
+//
+// vet:result 1 own
 func MaxBytesHandler(h Handler, n int64, a mem.Allocator = context.allocator) *maxBytesHandler {
 	m := new(maxBytesHandler, a)
 	m.handler, m.n = h, n
@@ -3908,6 +4025,7 @@ type maxBytesHandler struct {
 	n       int64
 }
 
+// vet:borrow r
 func (h *maxBytesHandler) ServeHTTP(w ResponseWriter, r *Request) {
 	_ = r.allocator() // the copy has the same memory
 	r2 := *r

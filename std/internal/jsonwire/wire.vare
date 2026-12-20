@@ -32,6 +32,8 @@ func htmlSafe(b byte) bool {
 
 // AppendString appends src to dst as a JSON string, with the characters
 // escaped that Go's Marshal escapes (escapeHTML is always on).
+//
+// vet:borrow src
 func AppendString(dst [dynamic]byte, src []byte) [dynamic]byte {
 	dst = append(dst, '"')
 	dst = AppendEscaped(dst, src)
@@ -41,6 +43,8 @@ func AppendString(dst [dynamic]byte, src []byte) [dynamic]byte {
 
 // AppendEscapedGeneric is AppendEscaped, one byte at a time: the reference of
 // the version with vectors in wire_simd.vare.
+//
+// vet:borrow src
 func AppendEscapedGeneric(dst [dynamic]byte, src []byte) [dynamic]byte {
 	start := 0
 	for i := 0; i < len(src); {
@@ -108,6 +112,8 @@ func AppendEscapedGeneric(dst [dynamic]byte, src []byte) [dynamic]byte {
 //
 // Ported from Go 1.27.3, src/log/slog/json_handler.go
 // (appendEscapedJSONString).
+//
+// vet:borrow s
 func AppendPlainGeneric(b [dynamic]byte, s string) [dynamic]byte {
 	start := 0
 	for i := 0; i < len(s); {
@@ -169,6 +175,8 @@ func AppendPlainGeneric(b [dynamic]byte, s string) [dynamic]byte {
 
 // getu4 decodes \uXXXX from the beginning of s, returning the hex value,
 // or it returns -1.
+//
+// vet:borrow s
 func getu4(s []byte) rune {
 	if len(s) < 6 || s[0] != '\\' || s[1] != 'u' {
 		return -1
@@ -192,6 +200,9 @@ func getu4(s []byte) rune {
 
 // UnquoteGeneric is Unquote, one byte at a time: the reference of the version
 // with vectors in wire_simd.vare.
+//
+// vet:borrow b
+// vet:borrow s
 func UnquoteGeneric(b []byte, s []byte) (int, bool) {
 	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
 		return 0, false

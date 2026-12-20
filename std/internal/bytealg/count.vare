@@ -14,6 +14,8 @@ import (
 // Count returns how many bytes of b are c. Its versions with vectors begin at
 // 256 bytes, where they are 1.5 times as fast as the loop with every compiler
 // (docs/SIMD.md).
+//
+// vet:borrow b
 func Count(b []byte, c byte) int {
 	if simd.Enabled() {
 		switch {
@@ -35,6 +37,8 @@ func Count(b []byte, c byte) int {
 }
 
 // CountString is Count for a string.
+//
+// vet:borrow s
 func CountString(s string, c byte) int {
 	if simd.Enabled() {
 		if len(s) >= 256 {
@@ -58,6 +62,8 @@ func CountString(s string, c byte) int {
 // of 255 vectors, and puts those into the total before they are full. b has 64
 // bytes or more. The bytes that are left after the turns of 64 are taken with
 // the last 64 of b, of which the ones that were counted before are shifted out.
+//
+// vet:borrow s
 func count64(s string, c byte) int {
 	b := bytesOf(s)
 	want, one := simd.SplatU8x16(c), simd.SplatU8x16(1)
@@ -88,6 +94,9 @@ func count64(s string, c byte) int {
 // more. Less than 128 bytes are left after the turns: 64 of them are taken as
 // one part, and the rest with the last 64 bytes of b, where the ones that were
 // counted before are shifted out.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func countAVX2(s string, c byte) int {
 	b := bytesOf(s)

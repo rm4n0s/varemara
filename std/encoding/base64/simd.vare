@@ -64,6 +64,10 @@ func (enc *Encoding) standardLetters() bool {
 
 // encodeSSSE3 encodes 12 bytes into 16 characters in each turn, while 16 bytes
 // are there to read.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu ssse3
 func (enc *Encoding) encodeSSSE3(dst, src []byte) int {
 	// The bytes b0, b1, b2 of a group as b1, b0, b2, b1.
@@ -92,6 +96,10 @@ func (enc *Encoding) encodeSSSE3(dst, src []byte) int {
 // or more. A half of a vector takes its 12 bytes out of 16 that are loaded 4
 // bytes before the first of them, so the first 12 bytes are done with vectors
 // of 128 bits, as are the last ones.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu avx2
 func (enc *Encoding) encodeAVX2(dst, src []byte) int {
 	spread := simd.U8x16{1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10}
@@ -131,6 +139,9 @@ func (enc *Encoding) encodeAVX2(dst, src []byte) int {
 // decodeVector is decodeGeneric with vectors for the part of src that is made
 // of symbols. Each version leaves what Go's loop would, byte for byte, up to
 // the place where it stops, and Go's loop goes on there.
+//
+// vet:borrow dst
+// vet:borrow src
 func (enc *Encoding) decodeVector(dst, src []byte) (n, corrupt int) {
 	var si int
 	switch {
@@ -164,6 +175,9 @@ func (enc *Encoding) decodeVector(dst, src []byte) (n, corrupt int) {
 // and their last quantum is slow.
 
 // decodeSSE2 is for a processor without a shuffle.
+//
+// vet:borrow dst
+// vet:borrow src
 func (enc *Encoding) decodeSSE2(dst, src []byte) (si, n, corrupt int) {
 	c64, c91 := simd.SplatI8x16('A'-1), simd.SplatI8x16('Z'+1)
 	c96, c123 := simd.SplatI8x16('a'-1), simd.SplatI8x16('z'+1)
@@ -230,6 +244,10 @@ func (enc *Encoding) decodeSSE2(dst, src []byte) (si, n, corrupt int) {
 }
 
 // decodeSSSE3 goes on from si and n, until si is stop or more.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu ssse3
 func (enc *Encoding) decodeSSSE3(dst, src []byte, si, n, stop int) (int, int, int) {
 	c64, c91 := simd.SplatI8x16('A'-1), simd.SplatI8x16('Z'+1)
@@ -294,6 +312,10 @@ func (enc *Encoding) decodeSSSE3(dst, src []byte, si, n, stop int) (int, int, in
 
 // decodeAVX2 takes 32 characters at a time, four turns of Go's loop, while
 // they are symbols and there is room, and leaves the rest to decodeSSSE3.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu avx2
 func (enc *Encoding) decodeAVX2(dst, src []byte) (int, int, int) {
 	c64, c91 := simd.SplatI8x32('A'-1), simd.SplatI8x32('Z'+1)
@@ -351,6 +373,8 @@ func (enc *Encoding) decodeAVX2(dst, src []byte) (int, int, int) {
 // stripNewlines is stripNewlinesGeneric with a vector for the pieces of 16
 // bytes that have no new line character, which nearly all of them are: such a
 // piece is moved as a whole, or left where it is. The others are Go's loop's.
+//
+// vet:borrow p
 func stripNewlines(p []byte) int {
 	if simd.Enabled() {
 		if len(p) >= 16 {
@@ -373,6 +397,8 @@ func stripNewlines(p []byte) int {
 }
 
 // stripNewlines16 is stripNewlines for 16 bytes or more.
+//
+// vet:borrow p
 func stripNewlines16(p []byte) int {
 	cr, lf := simd.SplatU8x16('\r'), simd.SplatU8x16('\n')
 	offset, i := 0, 0

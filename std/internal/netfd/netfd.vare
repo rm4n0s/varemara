@@ -79,6 +79,8 @@ func (f *FD) Open(family, kind, proto int) (errno int) {
 
 // Take makes f the socket that from is, which is none afterwards. Nobody else uses
 // from.
+//
+// vet:borrow from
 func (f *FD) Take(from *FD) {
 	*f = FD{Family: from.Family, Kind: from.Kind, sys: from.sys, state: atomic.LoadUint32(&from.state) & (opened | closing)}
 	*from = FD{}
@@ -170,6 +172,8 @@ func (f *FD) setDeadline(t time.Time, read, write bool) bool {
 }
 
 // expired reports whether the deadline has passed.
+//
+// vet:borrow deadline
 func expired(deadline *int64) bool {
 	at := atomic.LoadInt64(deadline)
 	return at != 0 && at <= runtime.Nanotime()
@@ -177,6 +181,8 @@ func expired(deadline *int64) bool {
 
 // look is what a call that waits does before it sleeps: it reports why it shall
 // stop, or OK and for how many milliseconds it may sleep.
+//
+// vet:borrow deadline
 func (f *FD) look(deadline *int64) (ms int64, why Why) {
 	if atomic.LoadUint32(&f.state)&closing != 0 {
 		return 0, Closed
@@ -202,6 +208,8 @@ func (f *FD) look(deadline *int64) (ms int64, why Why) {
 
 // wait waits until the socket is ready for the events, POLLIN or POLLOUT, and
 // returns OK then, also for one that has an error, which the next call finds.
+//
+// vet:borrow deadline
 func (f *FD) wait(events int16, deadline *int64) (why Why, errno int) {
 	for {
 		ms, why := f.look(deadline)
@@ -231,6 +239,9 @@ const (
 // [sync.Mutex] is not: a call stops at its deadline, at Close and when its own
 // token is done, also while another thread's call has the socket. The one that
 // gets OK calls give when it is done.
+//
+// vet:borrow turn
+// vet:borrow deadline
 func (f *FD) take(turn *uint32, deadline *int64) Why {
 	if atomic.CompareAndSwapUint32(turn, turnFree, turnHeld) {
 		return OK
@@ -250,6 +261,8 @@ func (f *FD) take(turn *uint32, deadline *int64) Why {
 }
 
 // give gives the turn to whoever wants it.
+//
+// vet:borrow turn
 func give(turn *uint32) {
 	if atomic.SwapUint32(turn, turnFree) == turnWanted {
 		runtime.Wake(turn)
@@ -259,14 +272,21 @@ func give(turn *uint32) {
 // Read reads up to len(p) bytes. EOF is the end of a stream; a datagram may
 // have no bytes. For no room it returns at once, and takes nothing from the
 // socket.
+//
+// vet:borrow p
 func (f *FD) Read(p []byte) (n int, why Why, errno int) { return f.recv(p, nil) }
 
 // ReadFrom reads a datagram into p, and who sent it into from. What does not fit
 // is lost.
+//
+// vet:borrow p
+// vet:borrow from
 func (f *FD) ReadFrom(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) {
 	return f.recv(p, from)
 }
 
+// vet:borrow p
+// vet:borrow from
 func (f *FD) recv(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) {
 	if !f.enter() {
 		return 0, Closed, 0
@@ -306,13 +326,20 @@ func (f *FD) recv(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) 
 
 // Write writes all of p, or returns how many bytes it wrote before it stopped.
 // A datagram is written at once.
+//
+// vet:borrow p
 func (f *FD) Write(p []byte) (n int, why Why, errno int) { return f.send(p, nil) }
 
 // WriteTo sends a datagram to an address.
+//
+// vet:borrow p
+// vet:borrow to
 func (f *FD) WriteTo(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 	return f.send(p, to)
 }
 
+// vet:borrow p
+// vet:borrow to
 func (f *FD) send(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 	if !f.enter() {
 		return 0, Closed, 0
@@ -347,6 +374,10 @@ func (f *FD) send(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 
 // ReadMsg is ReadFrom that takes the control data of the message into oob and
 // returns the flags of the message: runtime.MSG_TRUNC when p was too small.
+//
+// vet:borrow p
+// vet:borrow oob
+// vet:borrow from
 func (f *FD) ReadMsg(p, oob []byte, from *runtime.SockAddr) (n, oobn, flags int, why Why, errno int) {
 	if !f.enter() {
 		return 0, 0, 0, Closed, 0
@@ -394,6 +425,10 @@ func (f *FD) ReadMsg(p, oob []byte, from *runtime.SockAddr) (n, oobn, flags int,
 // WriteMsg sends p as one message, with the control data oob, to an address, or
 // to the other side when to is nil. It returns how much of p the system took: of
 // a stream that may be a part.
+//
+// vet:borrow p
+// vet:borrow oob
+// vet:borrow to
 func (f *FD) WriteMsg(p, oob []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 	// send at least one normal byte
 	var dummy [1]byte
@@ -417,6 +452,10 @@ func partOf(p []byte) runtime.Iovec {
 }
 
 // sendParts sends the parts with one call, after a wait if it must be.
+//
+// vet:borrow parts
+// vet:borrow oob
+// vet:borrow to
 func (f *FD) sendParts(parts []runtime.Iovec, oob []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 	if !f.enter() {
 		return 0, Closed, 0
@@ -429,6 +468,9 @@ func (f *FD) sendParts(parts []runtime.Iovec, oob []byte, to *runtime.SockAddr) 
 	return f.sendmsg(parts, oob, to)
 }
 
+// vet:borrow parts
+// vet:borrow oob
+// vet:borrow to
 func (f *FD) sendmsg(parts []runtime.Iovec, oob []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 	if expired(&f.writeDeadline) {
 		return 0, Timeout, 0
@@ -451,6 +493,8 @@ func (f *FD) sendmsg(parts []runtime.Iovec, oob []byte, to *runtime.SockAddr) (n
 
 // WriteBuffers writes all the bytes of the buffers to a stream, many of them with
 // one call of the system, or returns how many bytes it wrote before it stopped.
+//
+// vet:borrow buffers
 func (f *FD) WriteBuffers(buffers [][]byte) (n int, why Why, errno int) {
 	if !f.enter() {
 		return 0, Closed, 0
@@ -493,6 +537,9 @@ func (f *FD) WriteBuffers(buffers [][]byte) (n int, why Why, errno int) {
 
 // Accept takes the next connection: conn becomes its socket, and from the
 // address of the other side.
+//
+// vet:borrow conn
+// vet:borrow from
 func (f *FD) Accept(conn *FD, from *runtime.SockAddr) (why Why, errno int) {
 	if !f.enter() {
 		return Closed, 0
@@ -528,6 +575,8 @@ func (f *FD) Accept(conn *FD, from *runtime.SockAddr) (why Why, errno int) {
 
 // Connect connects the socket, and waits until it is. The deadline is the one
 // for writing.
+//
+// vet:borrow to
 func (f *FD) Connect(to *runtime.SockAddr) (why Why, errno int) {
 	if !f.enter() {
 		return Closed, 0
@@ -588,6 +637,8 @@ func (f *FD) Shutdown(how int) (why Why, errno int) {
 }
 
 // Bind gives the socket an address.
+//
+// vet:borrow to
 func (f *FD) Bind(to *runtime.SockAddr) (why Why, errno int) {
 	return f.simple(func(fd int) int { return runtime.Bind(fd, to) })
 }
@@ -603,10 +654,13 @@ func (f *FD) SetOption(level, name, value int) (why Why, errno int) {
 }
 
 // LocalAddr and RemoteAddr ask the system for the addresses of the two sides.
+//
+// vet:borrow addr
 func (f *FD) LocalAddr(addr *runtime.SockAddr) (why Why, errno int) {
 	return f.simple(func(fd int) int { return runtime.Getsockname(fd, addr) })
 }
 
+// vet:borrow addr
 func (f *FD) RemoteAddr(addr *runtime.SockAddr) (why Why, errno int) {
 	return f.simple(func(fd int) int { return runtime.Getpeername(fd, addr) })
 }

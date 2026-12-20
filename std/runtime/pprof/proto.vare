@@ -93,6 +93,7 @@ func (b *protobuf) packed(n1, n2 int) {
 	copy(b.data[n1:], b.tmp[:n3-n2])
 }
 
+// vet:borrow x
 func (b *protobuf) uint64s(tag int, x []uint64) {
 	if len(x) > 2 {
 		// Use packed encoding
@@ -129,6 +130,7 @@ func (b *protobuf) int64Opt(tag int, x int64) {
 	b.int64(tag, x)
 }
 
+// vet:borrow x
 func (b *protobuf) int64s(tag int, x []int64) {
 	if len(x) > 2 {
 		// Use packed encoding
@@ -146,6 +148,7 @@ func (b *protobuf) int64s(tag int, x []int64) {
 	}
 }
 
+// vet:borrow x
 func (b *protobuf) string(tag int, x string) {
 	b.length(tag, len(x))
 	b.data = append(b.data, x...)

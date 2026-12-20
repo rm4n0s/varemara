@@ -31,6 +31,8 @@ type MakeStream func() cipher.Stream
 //
 // Go's test also looks for the panics of XORKeyStream. A panic ends the program
 // here: see testdata/run/21.4-panic-*.
+//
+// vet:borrow t
 func TestStream(t *testing.T, ms MakeStream) {
 	t.Run("XORSemantics", func(t *testing.T) {
 		// Test that XORKeyStream inverts itself for encryption/decryption.
@@ -78,6 +80,8 @@ func TestStream(t *testing.T, ms MakeStream) {
 
 // TestStreamWithoutXOR is TestStream for CFB, which implements cipher.Stream but
 // does not follow XOR semantics. (Go's test looks at its own name.)
+//
+// vet:borrow t
 func TestStreamWithoutXOR(t *testing.T, ms MakeStream) {
 	t.Run("EmptyInput", func(t *testing.T) {
 		rng := NewRand(t)
@@ -174,6 +178,7 @@ func TestStreamWithoutXOR(t *testing.T, ms MakeStream) {
 	})
 }
 
+// vet:borrow b
 func truncateHex(b []byte) string {
 	numVals := 50
 

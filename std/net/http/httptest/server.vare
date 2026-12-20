@@ -110,6 +110,8 @@ func newLocalListener(a mem.Allocator) net.Listener {
 // [Server.Free] to give back its memory.
 //
 // Allocates: see [NewUnstartedServer].
+//
+// vet:result 1 own
 func NewServer(handler http.Handler, a mem.Allocator = context.allocator) *Server {
 	ts := NewUnstartedServer(handler, a)
 	ts.Start()
@@ -129,6 +131,8 @@ func NewServer(handler http.Handler, a mem.Allocator = context.allocator) *Serve
 //
 // Allocates: the server, its connections and the ones of its client are memory
 // of a, which has to be safe for several threads. [Server.Free] gives it back.
+//
+// vet:result 1 own
 func NewUnstartedServer(handler http.Handler, a mem.Allocator = context.allocator) *Server {
 	s := new(Server, a)
 	s.alloc = a
@@ -168,6 +172,9 @@ func (s *Server) Start() {
 
 // newClient makes the client of the server, which sends what is asked of one of
 // the two names to the listener.
+//
+// vet:borrow name
+// vet:borrow suffix
 func (s *Server) newClient(name, suffix string) {
 	s.addr = s.Listener.Addr().String(s.alloc)
 	address := s.addr
@@ -248,6 +255,8 @@ func (s *Server) StartTLS() {
 // [Server.Free] to give back its memory.
 //
 // Allocates: see [NewUnstartedServer].
+//
+// vet:result 1 own
 func NewTLSServer(handler http.Handler, a mem.Allocator = context.allocator) *Server {
 	ts := NewUnstartedServer(handler, a)
 	ts.StartTLS()

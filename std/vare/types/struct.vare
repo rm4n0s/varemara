@@ -61,6 +61,8 @@ func (check *Checker) packedIn(e ast.Expr) Type {
 // struct, and writes the diagnostic then. what says the operation: "take
 // the address of". A T that may lie anywhere (a byte, an array of bytes,
 // another packed struct) is fine.
+//
+// vet:borrow what
 func (check *Checker) packedAddress(e ast.Expr, T Type, what string) bool {
 	if T == nil || !isValid(T) {
 		return false
@@ -83,6 +85,10 @@ func (check *Checker) packedAddress(e ast.Expr, T Type, what string) bool {
 // is refused because the field lies in a packed struct: the method is given
 // the address of the field, which need not be a multiple of its alignment.
 // A field that is a pointer is read, and needs no address.
+//
+// vet:borrow e
+// vet:borrow s
+// vet:borrow name
 func (check *Checker) packedPromoted(e *ast.SelectorExpr, s *Selection, name string) bool {
 	if _, isPtr := s.holder.(*Pointer); isPtr || s.holder == nil || !isValid(s.holder) {
 		return false

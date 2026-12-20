@@ -17,6 +17,9 @@ import (
 
 // Compare returns -1, 0 or 1: the order of the first byte in which a and b
 // differ, or of their lengths.
+//
+// vet:borrow a
+// vet:borrow b
 func Compare(a, b []byte) int {
 	if simd.Enabled() {
 		if len(a) >= 16 && len(b) >= 16 {
@@ -46,6 +49,9 @@ func Compare(a, b []byte) int {
 }
 
 // CompareString is Compare for strings.
+//
+// vet:borrow a
+// vet:borrow b
 func CompareString(a, b string) int {
 	if simd.Enabled() {
 		if len(a) >= 16 && len(b) >= 16 {
@@ -59,6 +65,9 @@ func CompareString(a, b string) int {
 // compare is Compare for a and b of 16 bytes or more. The runtime is asked at
 // most twice: whether the two are the same, and only when they are not, which
 // comes first; the second time ends at their first difference.
+//
+// vet:borrow a
+// vet:borrow b
 func compare(a, b string) int {
 	if m := simd.LoadU8x16(bytesOf(a)).Ne(simd.LoadU8x16(bytesOf(b))).Bits(); m != 0 {
 		i := bits.TrailingZeros32(uint32(m))

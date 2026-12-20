@@ -26,6 +26,11 @@ import (
 //
 // with the numbers in memory of a. crt says which of dp, dq and qinv are there. The
 // caller frees key, also when the result is false.
+//
+// vet:borrow der
+// vet:borrow version
+// vet:borrow key
+// vet:borrow crt
 func readPKCS1PrivateKey(der *cryptobyte.String, version *int, key *rsa.PrivateKey, crt *[3]bool, a mem.Allocator) bool {
 	var seq cryptobyte.String
 	key.PublicKey.N, key.D = big.NewInt(0, a), big.NewInt(0, a)
@@ -77,6 +82,8 @@ func readPKCS1PrivateKey(der *cryptobyte.String, version *int, key *rsa.PrivateK
 }
 
 // isPKCS1PrivateKey reports whether der is such a key.
+//
+// vet:borrow der
 func isPKCS1PrivateKey(der []byte) bool {
 	input := cryptobyte.String(der)
 	var version int
@@ -97,6 +104,8 @@ func isPKCS1PrivateKey(der []byte) bool {
 //
 // Allocates: the key owns numbers of a, and the caller gives them back with
 // [rsa.PrivateKey.Free].
+//
+// vet:borrow der
 func ParsePKCS1PrivateKey(der []byte, a mem.Allocator = context.allocator) rsa.PrivateKey cant OtherFormat, Malformed, TrailingData, UnsupportedVersion, NotPositive {
 	var key rsa.PrivateKey
 	taken := false
@@ -155,6 +164,8 @@ func ParsePKCS1PrivateKey(der []byte, a mem.Allocator = context.allocator) rsa.P
 //
 // Allocates: the key owns a number of a, and the caller gives it back with
 // [rsa.PublicKey.Free].
+//
+// vet:borrow der
 func ParsePKCS1PublicKey(der []byte, a mem.Allocator = context.allocator) rsa.PublicKey cant OtherFormat, Malformed, TrailingData, NotPositive, ExponentTooLarge {
 	pub := rsa.PublicKey{N: big.NewInt(0, a)}
 	taken := false
@@ -186,12 +197,17 @@ func ParsePKCS1PublicKey(der []byte, a mem.Allocator = context.allocator) rsa.Pu
 
 // readPKCS1PublicKey reads the ASN.1 structure of a PKCS #1 public key, the SEQUENCE
 // of n and e.
+//
+// vet:borrow der
+// vet:borrow pub
 func readPKCS1PublicKey(der *cryptobyte.String, pub *rsa.PublicKey) bool {
 	var seq cryptobyte.String
 	return der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) && seq.ReadASN1Integer(&pub.N) && seq.ReadASN1Integer(&pub.E)
 }
 
 // isPKCS1PublicKey reports whether der is such a key.
+//
+// vet:borrow der
 func isPKCS1PublicKey(der []byte) bool {
 	input := cryptobyte.String(der)
 	var pub rsa.PublicKey

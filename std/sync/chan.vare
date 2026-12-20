@@ -67,6 +67,8 @@ const (
 //
 // Allocates: the channel and its slots are one block of a, which Free
 // gives back. No memory is a panic, as for new; a negative size too.
+//
+// vet:result 1 own
 func NewChan[T any](size int, a mem.Allocator = context.allocator) *Chan[T] {
 	if size < 0 {
 		panic("sync: NewChan: negative size")
@@ -214,6 +216,8 @@ func (d *deal) finish() {
 }
 
 // waitFor sleeps until the word is no longer 0.
+//
+// vet:borrow w
 func waitFor(w *uint32) {
 	for atomic.LoadUint32(w) == 0 {
 		runtime.Wait(w, 0)
@@ -241,6 +245,8 @@ func (c *chanCore) slot(i int) unsafe.Pointer {
 
 // wait gives up the mutex, sleeps until the list is notified, and holds
 // the mutex again.
+//
+// vet:borrow l
 func (c *chanCore) wait(l *notifyList) {
 	t := runtime_notifyListAdd(l)
 	c.mu.Unlock()
@@ -342,6 +348,8 @@ func (c *chanCore) take(p unsafe.Pointer) *uint32 {
 // taken tells the sender that sleeps on done, when there is one, that
 // its value was received. The caller does not hold the mutex and is
 // through with the channel: the sender may give the channel back.
+//
+// vet:borrow done
 func taken(done *uint32) {
 	if done != nil {
 		atomic.StoreUint32(done, handTaken)
@@ -353,6 +361,8 @@ func taken(done *uint32) {
 // channel of size 0 was received. The caller has given up the mutex, and
 // does not look at the channel again. A channel that was closed before that
 // had a sender waiting: a panic, as in Go.
+//
+// vet:borrow done
 func handedOver(done *uint32) {
 	for {
 		switch atomic.LoadUint32(done) {
@@ -500,6 +510,9 @@ func (s *Case) delist() {
 // nil behind the last: the order in which every Select locks its channels,
 // so that two of them never wait for each other, and that has a channel of
 // two cases once.
+//
+// vet:borrow cases
+// vet:borrow prev
 func nextChan(cases []Case, prev *chanCore) *chanCore {
 	var next *chanCore
 	for i := range cases {
@@ -514,12 +527,14 @@ func nextChan(cases []Case, prev *chanCore) *chanCore {
 	return next
 }
 
+// vet:borrow cases
 func lockAll(cases []Case) {
 	for c := nextChan(cases, nil); c != nil; c = nextChan(cases, c) {
 		c.mu.Lock()
 	}
 }
 
+// vet:borrow cases
 func unlockAll(cases []Case) {
 	for c := nextChan(cases, nil); c != nil; {
 		// The next one is looked for first: c is not looked at any more

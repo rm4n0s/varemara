@@ -143,6 +143,8 @@ func (s *Sum64) Sum64() uint64 { return uint64(*s) }
 func (s *Sum64a) Sum64() uint64 { return uint64(*s) }
 
 // Write adds data to the hash. It returns len(data) and never fails.
+//
+// vet:borrow data
 func (s *Sum32) Write(data []byte) int {
 	hash := *s
 	for _, c := range data {
@@ -154,6 +156,8 @@ func (s *Sum32) Write(data []byte) int {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
+//
+// vet:borrow data
 func (s *Sum32a) Write(data []byte) int {
 	hash := *s
 	for _, c := range data {
@@ -165,6 +169,8 @@ func (s *Sum32a) Write(data []byte) int {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
+//
+// vet:borrow data
 func (s *Sum64) Write(data []byte) int {
 	hash := *s
 	for _, c := range data {
@@ -176,6 +182,8 @@ func (s *Sum64) Write(data []byte) int {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
+//
+// vet:borrow data
 func (s *Sum64a) Write(data []byte) int {
 	hash := *s
 	for _, c := range data {
@@ -187,6 +195,8 @@ func (s *Sum64a) Write(data []byte) int {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
+//
+// vet:borrow data
 func (s *Sum128) Write(data []byte) int {
 	for _, c := range data {
 		// Compute the multiplication
@@ -201,6 +211,8 @@ func (s *Sum128) Write(data []byte) int {
 }
 
 // Write adds data to the hash. It returns len(data) and never fails.
+//
+// vet:borrow data
 func (s *Sum128a) Write(data []byte) int {
 	for _, c := range data {
 		s[1] ^= uint64(c)
@@ -328,6 +340,8 @@ func (s *Sum32) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *Sum32) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize32, a))
 	return b[:]
@@ -345,6 +359,8 @@ func (s *Sum32a) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *Sum32a) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize32, a))
 	return b[:]
@@ -362,6 +378,8 @@ func (s *Sum64) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *Sum64) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize64, a))
 	return b[:]
@@ -379,6 +397,8 @@ func (s *Sum64a) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *Sum64a) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize64, a))
 	return b[:]
@@ -397,6 +417,8 @@ func (s *Sum128) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *Sum128) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize128, a))
 	return b[:]
@@ -415,12 +437,17 @@ func (s *Sum128a) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *Sum128a) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize128, a))
 	return b[:]
 }
 
 // hasMagic reports whether b starts with magic.
+//
+// vet:borrow b
+// vet:borrow magic
 func hasMagic(b []byte, magic string) bool {
 	if len(b) < len(magic) {
 		return false
@@ -440,6 +467,8 @@ func hasMagic(b []byte, magic string) bool {
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (s *Sum32) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic32) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
@@ -457,6 +486,8 @@ func (s *Sum32) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) c
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (s *Sum32a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic32a) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
@@ -474,6 +505,8 @@ func (s *Sum32a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (s *Sum64) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic64) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
@@ -491,6 +524,8 @@ func (s *Sum64) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) c
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (s *Sum64a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic64a) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
@@ -508,6 +543,8 @@ func (s *Sum64a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (s *Sum128) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic128) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
@@ -526,6 +563,8 @@ func (s *Sum128) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (s *Sum128a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic128a) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")

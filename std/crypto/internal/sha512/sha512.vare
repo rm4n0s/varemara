@@ -138,6 +138,8 @@ const (
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
 	return b[:]
@@ -179,6 +181,8 @@ func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte {
 // of this hash does, and with InvalidSize when b has not its length; the hash is
 // then as before. It takes no memory: the allocator is there for
 // encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	switch {
 	case d.size == size384 && hasMagic(b, magic384):
@@ -206,6 +210,9 @@ func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 }
 
 // hasMagic reports whether b starts with magic.
+//
+// vet:borrow b
+// vet:borrow magic
 func hasMagic(b []byte, magic string) bool {
 	if len(b) < len(magic) {
 		return false
@@ -218,6 +225,8 @@ func hasMagic(b []byte, magic string) bool {
 	return true
 }
 
+// vet:borrow b
+// vet:result 1 borrow b
 func consumeUint64(b []byte) ([]byte, uint64) {
 	return b[8:], byteorder.BEUint64(b)
 }
@@ -271,12 +280,16 @@ func (d *Digest) Size() int {
 func (d *Digest) BlockSize() int { return blockSize }
 
 // Write adds p to the running hash. It returns len(p) and never fails.
+//
+// vet:borrow p
 func (d *Digest) Write(p []byte) int {
 	d.write(p)
 	return len(p)
 }
 
 // write is Write for the package itself.
+//
+// vet:borrow p
 func (d *Digest) write(p []byte) {
 	d.len += uint64(len(p))
 	if d.nx > 0 {
@@ -312,6 +325,9 @@ func (d *Digest) Sum(in [dynamic]byte) [dynamic]byte {
 // PutSum writes the hash of what was written to d into out, which has room for
 // it. It does not change d. (It is not in Go, whose Sum appends to a slice of an
 // array. It is for the packages of the library.)
+//
+// vet:borrow d
+// vet:borrow out
 func PutSum(d *Digest, out []byte) {
 	d0 := *d
 	hash := d0.checkSum()

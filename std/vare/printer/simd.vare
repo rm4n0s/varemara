@@ -20,6 +20,8 @@ const breakVectors = 256
 // with the vectors enabled, the breaks are counted and found by strings.Count and
 // strings.LastIndexByte, which have versions; a text with no break, the usual
 // literal and line comment, costs two passes over s.
+//
+// vet:borrow s
 func breaks(s string) (n, last int) {
 	if len(s) < breakVectors || !simd.Enabled() {
 		return breaksGeneric(s)
@@ -32,6 +34,8 @@ func breaks(s string) (n, last int) {
 }
 
 // breaksGeneric is the loop of the port: one pass over s.
+//
+// vet:borrow s
 func breaksGeneric(s string) (n, last int) {
 	last = -1
 	for i := 0; i < len(s); i++ {
@@ -45,6 +49,8 @@ func breaksGeneric(s string) (n, last int) {
 
 // hasBreak reports whether data has a line break; it is what the trimmer asks of
 // each piece of text that it passes on when it counts the size of a node.
+//
+// vet:borrow data
 func hasBreak(data []byte) bool {
 	if len(data) < breakVectors || !simd.Enabled() {
 		return hasBreakGeneric(data)
@@ -53,6 +59,8 @@ func hasBreak(data []byte) bool {
 }
 
 // hasBreakGeneric is the loop of the port.
+//
+// vet:borrow data
 func hasBreakGeneric(data []byte) bool {
 	for _, b := range data {
 		if b == '\n' || b == '\f' {

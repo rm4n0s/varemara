@@ -91,6 +91,7 @@ type pipe struct {
 	alloc mem.Allocator // the memory of the pipe
 }
 
+// vet:borrow b
 func (p *pipe) read(b []byte) (n int, end pipeEnd, err error) {
 	var gone struct{}
 	if sync.TrySelect(p.done.RecvCase(&gone)) == 0 {
@@ -174,6 +175,8 @@ type PipeReader struct{ p pipe }
 // If the write end is closed with an error, Read fails with a copy of
 // that error; otherwise with its tag EOF. On a pipe whose read end is
 // closed it fails with its tag ClosedPipe (Go's ErrClosedPipe).
+//
+// vet:borrow data
 func (r *PipeReader) Read(data []byte) int cant EOF, ClosedPipe {
 	n, end, err := r.p.read(data)
 	fail err
@@ -213,6 +216,8 @@ type PipeWriter struct{ r PipeReader }
 // If the read end is closed with an error, Write fails with a copy of
 // that error; otherwise with its tag ClosedPipe (Go's [ErrClosedPipe]),
 // whose metadata n is the number of bytes that readers consumed before.
+//
+// vet:borrow data
 func (w *PipeWriter) Write(data []byte) int cant ClosedPipe {
 	n, end, err := w.r.p.write(data)
 	fail err
@@ -277,6 +282,9 @@ func (w *PipeWriter) Free() {
 // memory of a. Free of the PipeWriter gives all of it back. The halves
 // are used by different threads, as a rule: a is then an allocator that
 // several threads may use.
+//
+// vet:result 1 own
+// vet:result 2 own
 func Pipe(a mem.Allocator = context.allocator) (*PipeReader, *PipeWriter) {
 	pw := new(PipeWriter, a)
 	p := &pw.r.p

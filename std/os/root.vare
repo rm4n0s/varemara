@@ -148,6 +148,10 @@ func (r *Root) release() {
 }
 
 // joinPath returns the path of name in the directory dir, in memory of a.
+//
+// vet:borrow dir
+// vet:borrow name
+// vet:result 1 own
 func joinPath(dir, name string, a mem.Allocator) string {
 	if len(dir) > 0 && IsPathSeparator(dir[len(dir)-1]) {
 		return strings.Concat(a, dir, name)
@@ -180,6 +184,8 @@ func newRoot(fd int, name string, a mem.Allocator) (r Root, code int) {
 // [OpenRoot] and [Root.OpenFile].
 //
 // See [Root] for details and limitations.
+//
+// vet:borrow dir
 func OpenInRoot(dir, name string) File cant {
 	r := try OpenRoot(dir)
 	defer func() { _ = r.Close() }()
@@ -192,6 +198,8 @@ func OpenInRoot(dir, name string) File cant {
 //
 // Allocates: the name of the Root is a copy in memory of a, which
 // [Root.Close] frees.
+//
+// vet:borrow name
 func OpenRoot(name string, a mem.Allocator = context.allocator) Root cant NotExist, Permission, Invalid, Failed grows Opened {
 	fd, code := rootOpen(runtime.AtCwd, name, runtime.O_CLOEXEC, 0)
 	if code != 0 {
@@ -318,6 +326,8 @@ func (r *Root) OpenFile(name string, flag int, perm FileMode) File cant NotExist
 //
 // Allocates: the name of the new Root is a copy in memory of a, which
 // [Root.Close] frees.
+//
+// vet:borrow name
 func (r *Root) OpenRoot(name string, a mem.Allocator = context.allocator) Root cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Opened {
 	if code := r.incref(); code != 0 {
 		fail Closed("file already closed", op: "openat", path: name)
@@ -361,6 +371,8 @@ func (r *Root) OpenRoot(name string, a mem.Allocator = context.allocator) Root c
 
 // Chmod changes the mode of the named file in the root to mode.
 // See [Chmod] for more details.
+//
+// vet:borrow name
 func (r *Root) Chmod(name string, mode FileMode) cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Changed {
 	var w rootWalk
 	defer w.free()
@@ -388,6 +400,8 @@ func (r *Root) Chmod(name string, mode FileMode) cant NotExist, Permission, Inva
 
 // Chown changes the numeric uid and gid of the named file in the root.
 // See [Chown] for more details.
+//
+// vet:borrow name
 func (r *Root) Chown(name string, uid, gid int) cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Changed {
 	var w rootWalk
 	defer w.free()
@@ -415,6 +429,8 @@ func (r *Root) Chown(name string, uid, gid int) cant NotExist, Permission, Inval
 
 // Lchown changes the numeric uid and gid of the named file in the root.
 // See [Lchown] for more details.
+//
+// vet:borrow name
 func (r *Root) Lchown(name string, uid, gid int) cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Changed {
 	var w rootWalk
 	defer w.free()
@@ -442,6 +458,8 @@ func (r *Root) Lchown(name string, uid, gid int) cant NotExist, Permission, Inva
 
 // Chtimes changes the access and modification times of the named file in the root.
 // See [Chtimes] for more details.
+//
+// vet:borrow name
 func (r *Root) Chtimes(name string, atime time.Time, mtime time.Time) cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed grows Changed {
 	times := [4]int64{0, runtime.UTIME_OMIT, 0, runtime.UTIME_OMIT}
 	if !atime.IsZero() {
@@ -483,6 +501,8 @@ func (r *Root) Chtimes(name string, atime time.Time, mtime time.Time) cant NotEx
 //
 // If perm contains bits other than the nine least-significant bits (0o777),
 // Mkdir fails with Invalid.
+//
+// vet:borrow name
 func (r *Root) Mkdir(name string, perm FileMode) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Created {
 	var w rootWalk
 	defer w.free()
@@ -526,6 +546,8 @@ func (r *Root) Mkdir(name string, perm FileMode) cant NotExist, Exist, Permissio
 // If perm contains bits other than the nine least-significant bits (0o777),
 // MkdirAll fails with Invalid. A tree that records gets an outcome Created for
 // each directory that was made, all with the name as given.
+//
+// vet:borrow fullname
 func (r *Root) MkdirAll(fullname string, perm FileMode) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Created {
 	var w rootWalk
 	defer w.free()
@@ -626,6 +648,8 @@ func (r *Root) MkdirAll(fullname string, perm FileMode) cant NotExist, Exist, Pe
 // statCode asks about the file at name in the root, following a link that is
 // the last element when follow is set, and returns the error number or a code
 // of doInRoot.
+//
+// vet:borrow st
 func (r *Root) statCode(name string, follow bool, st *runtime.FileStat) int {
 	var w rootWalk
 	defer w.free()
@@ -642,6 +666,8 @@ func (r *Root) statCode(name string, follow bool, st *runtime.FileStat) int {
 
 // Remove removes the named file or (empty) directory in the root.
 // See [Remove] for more details.
+//
+// vet:borrow name
 func (r *Root) Remove(name string) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Removed {
 	var w rootWalk
 	defer w.free()
@@ -677,6 +703,8 @@ func (r *Root) Remove(name string) cant NotExist, Exist, Permission, Invalid, Pa
 // error number ENOTEMPTY, which only a file that appears while the directory
 // is removed gives, is Failed here. A tree that records gets one outcome
 // Removed with the number of files and directories that are gone.
+//
+// vet:borrow name
 func (r *Root) RemoveAll(name string) cant Permission, Invalid, PathEscapes, Closed, Failed grows Removed {
 	orig := name
 	// Consistency with os.RemoveAll: Strip trailing /s from the name,
@@ -776,6 +804,9 @@ func (r *Root) Lstat(name string) FileInfo cant NotExist, Permission, Invalid, P
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(target, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func (r *Root) Readlink(name string, a mem.Allocator = context.allocator) string cant NotExist, Permission, Invalid, PathEscapes, Closed, Failed {
 	var w rootWalk
 	defer w.free()
@@ -809,6 +840,9 @@ func (r *Root) Readlink(name string, a mem.Allocator = context.allocator) string
 // Both paths are relative to the root.
 // See [Rename] for more details. A failure has the metadata "op"
 // ("renameat"), "old", "new", "errno" and "text".
+//
+// vet:borrow oldname
+// vet:borrow newname
 func (r *Root) Rename(oldname, newname string) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Renamed {
 	var w, w2 rootWalk
 	defer w.free()
@@ -864,6 +898,9 @@ func (r *Root) Rename(oldname, newname string) cant NotExist, Exist, Permission,
 //
 // If oldname is a symbolic link, Link creates new link to oldname and not its target.
 // This behavior may differ from that of [Link] on some platforms.
+//
+// vet:borrow oldname
+// vet:borrow newname
 func (r *Root) Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Linked {
 	var w, w2 rootWalk
 	defer w.free()
@@ -899,6 +936,9 @@ func (r *Root) Link(oldname, newname string) cant NotExist, Exist, Permission, I
 //
 // Symlink does not validate oldname,
 // which may reference a location outside the root.
+//
+// vet:borrow oldname
+// vet:borrow newname
 func (r *Root) Symlink(oldname, newname string) cant NotExist, Exist, Permission, Invalid, PathEscapes, Closed, Failed grows Linked {
 	var w rootWalk
 	defer w.free()
@@ -931,6 +971,9 @@ func (r *Root) Symlink(oldname, newname string) cant NotExist, Exist, Permission
 //
 // Allocates: the contents are new memory of a, which the caller frees
 // with free(data, a). The contents of an empty file are no memory.
+//
+// vet:borrow name
+// vet:result 1 own
 func (r *Root) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
 	f := try r.Open(name)
 	defer func() { _ = f.Close() }()
@@ -939,6 +982,9 @@ func (r *Root) ReadFile(name string, a mem.Allocator = context.allocator) []byte
 
 // WriteFile writes data to the named file in the root, creating it if necessary.
 // See [WriteFile] for more details.
+//
+// vet:borrow name
+// vet:borrow data
 func (r *Root) WriteFile(name string, data []byte, perm FileMode) cant {
 	f := try r.OpenFile(name, O_WRONLY|O_CREATE|O_TRUNC, perm)
 	_, err := f.Write(data)
@@ -953,6 +999,9 @@ func (r *Root) WriteFile(name string, data []byte, perm FileMode) cant {
 
 // readFileOf reads the whole of the open file f, as [ReadFile] does after it
 // has opened it.
+//
+// vet:borrow f
+// vet:result 1 own
 func readFileOf(f *File, a mem.Allocator) []byte cant {
 	var size int
 	if info, err := f.Stat(); err == nil {
@@ -1012,6 +1061,8 @@ type RootTree struct {
 //
 // Allocates: the file is memory of a, which its Close gives back, as for
 // [DirTree.Open].
+//
+// vet:borrow name
 func (rfs RootTree) Open(name string, a mem.Allocator = context.allocator) fs.File cant Invalid {
 	if !isValidRootFSPath(name) {
 		fail Invalid("invalid argument", op: "open", path: name)
@@ -1029,6 +1080,8 @@ func (rfs RootTree) Open(name string, a mem.Allocator = context.allocator) fs.Fi
 
 // ReadDir reads the named directory, returning all its directory entries
 // sorted by filename. Through this method, RootTree implements [fs.ReadDirFS].
+//
+// vet:borrow name
 func (rfs RootTree) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Invalid {
 	if !isValidRootFSPath(name) {
 		fail Invalid("invalid argument", op: "readdir", path: name)
@@ -1044,6 +1097,9 @@ func (rfs RootTree) ReadDir(name string, a mem.Allocator = context.allocator) []
 
 // ReadFile reads the named file in the root. Through this method, RootTree
 // implements [fs.ReadFileFS].
+//
+// vet:borrow name
+// vet:result 1 own
 func (rfs RootTree) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Invalid {
 	if !isValidRootFSPath(name) {
 		fail Invalid("invalid argument", op: "readfile", path: name)
@@ -1053,6 +1109,9 @@ func (rfs RootTree) ReadFile(name string, a mem.Allocator = context.allocator) [
 
 // ReadLink returns the destination of the named symbolic link. Through this
 // method and Lstat, RootTree implements [fs.ReadLinkFS].
+//
+// vet:borrow name
+// vet:result 1 own
 func (rfs RootTree) ReadLink(name string, a mem.Allocator = context.allocator) string cant Invalid {
 	if !isValidRootFSPath(name) {
 		fail Invalid("invalid argument", op: "readlink", path: name)
@@ -1078,6 +1137,8 @@ func (rfs RootTree) Lstat(name string) FileInfo cant Invalid {
 }
 
 // isValidRootFSPath reports whether name is a valid filename to pass a RootTree method.
+//
+// vet:borrow name
 func isValidRootFSPath(name string) bool {
 	return fs.ValidPath(name)
 }

@@ -124,6 +124,8 @@ func (p Protocols) empty() bool {
 // String returns the set as Go does: "{HTTP1,HTTP2}".
 //
 // Allocates: the text is new memory of a, which strings.Free(s, a) gives back.
+//
+// vet:result 1 own
 func (p Protocols) String(a mem.Allocator = context.allocator) string {
 	var names [4]string
 	n := 0
@@ -281,6 +283,9 @@ type HTTP2Config struct {
 const maxInt64 = 1<<63 - 1
 
 // removePort strips the port while correctly handling IPv6.
+//
+// vet:borrow host
+// vet:result 1 borrow host
 func removePort(host string) string {
 	for i := len(host) - 1; i >= 0; i-- {
 		switch host[i] {
@@ -294,12 +299,16 @@ func removePort(host string) string {
 }
 
 // isToken reports whether v is a valid token (https://www.rfc-editor.org/rfc/rfc2616#section-2.2).
+//
+// vet:borrow v
 func isToken(v string) bool {
 	// For historical reasons, this function is called ValidHeaderFieldName (see issue #67031).
 	return httpguts.ValidHeaderFieldName(v)
 }
 
 // stringContainsCTLByte reports whether s contains any ASCII control character.
+//
+// vet:borrow s
 func stringContainsCTLByte(s string) bool {
 	// The run at the start with no control character (internal/bytescan).
 	from := 0
@@ -374,6 +383,8 @@ func (*noBody) WriteTo(io.Writer) int64  { return 0 }
 const memoryChunk = 8 * mem.KB
 
 // newMemory returns an arena for one message over a.
+//
+// vet:result 1 own
 func newMemory(a mem.Allocator) *mem.Arena {
 	memory := mem.NewArena(memoryChunk, a)
 	if memory == nil {
@@ -403,6 +414,9 @@ func view(b []byte) string {
 }
 
 // bytesOf returns the bytes of s, without a copy. They are only read.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))

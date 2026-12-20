@@ -96,6 +96,8 @@ func (pub *PublicKey) Equal(x crypto.PublicKey) bool {
 //
 // Note that public keys are more commonly encoded in DER (or PEM) format, which
 // can be parsed with [crypto/x509.ParsePKIXPublicKey] (and [encoding/pem]).
+//
+// vet:borrow data
 func ParseUncompressedPublicKey(curve elliptic.Curve, data []byte) PublicKey cant InvalidPublicKey, UnsupportedCurve {
 	if len(data) < 1 || data[0] != 4 {
 		fail InvalidPublicKey("ecdsa: invalid uncompressed public key", size: len(data))
@@ -129,6 +131,8 @@ func ParseUncompressedPublicKey(curve elliptic.Curve, data []byte) PublicKey can
 // Note that public keys are more commonly encoded in DER (or PEM) format.
 //
 // Allocates: the bytes are new memory of a, which the caller frees with free(b, a).
+//
+// vet:result 1 own
 func (pub *PublicKey) Bytes(a mem.Allocator = context.allocator) []byte cant NoKey {
 	if !pub.valid() {
 		fail NoKey("ecdsa: the public key is not a key of its curve")
@@ -212,6 +216,8 @@ func (priv *PrivateKey) Equal(x crypto.PrivateKey) bool {
 // Note that private keys are more commonly encoded in ASN.1 or PKCS#8 format,
 // which can be parsed with [crypto/x509.ParseECPrivateKey] or
 // [crypto/x509.ParsePKCS8PrivateKey] (and [encoding/pem]).
+//
+// vet:borrow data
 func ParseRawPrivateKey(curve elliptic.Curve, data []byte) PrivateKey cant InvalidPrivateKey, UnsupportedCurve {
 	var k ecdsa.PrivateKey
 	var ok bool
@@ -233,6 +239,8 @@ func ParseRawPrivateKey(curve elliptic.Curve, data []byte) PrivateKey cant Inval
 	return privateKeyFromFIPS(curve, k)
 }
 
+// vet:borrow c
+// vet:borrow data
 func parseRawPrivateKey[H any, P interface {
 	*H
 	ecdsa.Point[H]
@@ -261,6 +269,8 @@ func parseRawPrivateKey[H any, P interface {
 // Note that private keys are more commonly encoded in ASN.1 or PKCS#8 format.
 //
 // Allocates: the bytes are new memory of a, which the caller frees with free(b, a).
+//
+// vet:result 1 own
 func (priv *PrivateKey) Bytes(a mem.Allocator = context.allocator) []byte cant NoKey {
 	if !priv.valid() {
 		fail NoKey("ecdsa: the private key is not a key of its curve")
@@ -288,6 +298,9 @@ func (priv *PrivateKey) Bytes(a mem.Allocator = context.allocator) []byte cant N
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(signature, a).
+//
+// vet:borrow digest
+// vet:result 1 own
 func (priv *PrivateKey) Sign(random io.Reader, digest []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant NotHashed, WrongHashLength, NoOptions, HashUnavailable {
 	var h crypto.Hash
 	if opts != nil {
@@ -352,6 +365,10 @@ func privateKeyFromFIPS(curve elliptic.Curve, k ecdsa.PrivateKey) PrivateKey {
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(signature, a).
+//
+// vet:borrow priv
+// vet:borrow hash
+// vet:result 1 own
 func SignASN1(_ io.Reader, priv *PrivateKey, hash []byte, a mem.Allocator = context.allocator) []byte cant {
 	// Always using SHA-512 instead of the hash that computed hash is
 	// technically a violation of draft-irtf-cfrg-det-sigs-with-noise-04 but in
@@ -362,6 +379,9 @@ func SignASN1(_ io.Reader, priv *PrivateKey, hash []byte, a mem.Allocator = cont
 }
 
 // sign signs hash with the curve of priv. h makes the nonce.
+//
+// vet:borrow priv
+// vet:borrow hash
 func sign(priv *PrivateKey, h hash.Hash, r io.Reader, deterministic bool, hash []byte) ecdsa.Signature cant EmptyHash, NoKey {
 	if len(hash) == 0 {
 		fail EmptyHash("ecdsa: hash cannot be empty")
@@ -381,6 +401,9 @@ func sign(priv *PrivateKey, h hash.Hash, r io.Reader, deterministic bool, hash [
 	fail NoKey("ecdsa: the private key is not a key of its curve")
 }
 
+// vet:borrow c
+// vet:borrow priv
+// vet:borrow hash
 func signFIPS[H any, P interface {
 	*H
 	ecdsa.Point[H]
@@ -395,6 +418,9 @@ func signFIPS[H any, P interface {
 // numbers of P-521.
 const maxSignature = 3 + 2*(2+1+66)
 
+// vet:borrow r
+// vet:borrow s
+// vet:result 1 own
 func encodeSignature(r, s []byte, a mem.Allocator) []byte {
 	var buf [maxSignature]byte
 	b := cryptobyte.NewFixedBuilder(buf[:])
@@ -407,6 +433,9 @@ func encodeSignature(r, s []byte, a mem.Allocator) []byte {
 
 // addASN1IntBytes encodes in ASN.1 a positive integer represented as
 // a big-endian byte slice with zero or more leading zeroes.
+//
+// vet:borrow b
+// vet:borrow bytes
 func addASN1IntBytes(b *cryptobyte.Builder, bytes []byte) {
 	for len(bytes) > 0 && bytes[0] == 0 {
 		bytes = bytes[1:]
@@ -428,12 +457,21 @@ func addASN1IntBytes(b *cryptobyte.Builder, bytes []byte) {
 //
 // The inputs are not considered confidential, and may leak through timing side
 // channels, or if an attacker has control of part of the inputs.
+//
+// vet:borrow pub
+// vet:borrow hash
+// vet:borrow sig
 func VerifyASN1(pub *PublicKey, hash, sig []byte) bool {
 	r, s, ok := parseSignature(sig)
 	return ok && verify(pub, hash, r, s)
 }
 
 // verify verifies the signature with the bytes of r and s.
+//
+// vet:borrow pub
+// vet:borrow hash
+// vet:borrow r
+// vet:borrow s
 func verify(pub *PublicKey, hash, r, s []byte) bool {
 	if len(hash) == 0 || !pub.valid() {
 		return false
@@ -455,6 +493,8 @@ func verify(pub *PublicKey, hash, r, s []byte) bool {
 }
 
 // parseSignature returns r and s, which are views of sig.
+//
+// vet:borrow sig
 func parseSignature(sig []byte) (r, s []byte, ok bool) {
 	var inner cryptobyte.String
 	input := cryptobyte.String(sig)

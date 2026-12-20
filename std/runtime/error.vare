@@ -75,27 +75,42 @@ type sliceHeader struct {
 }
 
 // metaAt returns the address of the i'th Meta after first.
+//
+// vet:borrow first
+// vet:result 1 borrow first
 func metaAt(first *Meta, i int) *Meta {
 	return (*Meta)(unsafe.Add(unsafe.Pointer(first), uintptr(i)*unsafe.Sizeof(Meta{})))
 }
 
 // recordSteps returns the address of the first step of the record.
+//
+// vet:borrow rec
+// vet:result 1 borrow rec
 func recordSteps(rec *ErrorRecord) *Step {
 	return (*Step)(unsafe.Add(unsafe.Pointer(rec), unsafe.Sizeof(*rec)))
 }
 
 // recordKeys returns the address of the first key of the record.
+//
+// vet:borrow rec
+// vet:result 1 borrow rec
 func recordKeys(rec *ErrorRecord) *string {
 	return (*string)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(rec.NSteps)*unsafe.Sizeof(Step{})))
 }
 
 // recordValue returns the address of the i'th value of the record.
+//
+// vet:borrow rec
+// vet:result 1 borrow rec
 func recordValue(rec *ErrorRecord, i int) *Value {
 	first := unsafe.Add(unsafe.Pointer(recordKeys(rec)), uintptr(rec.NMeta)*unsafe.Sizeof(""))
 	return (*Value)(unsafe.Add(first, uintptr(i)*unsafe.Sizeof(Value{})))
 }
 
 // recordKey returns the address of the i'th key of the record.
+//
+// vet:borrow rec
+// vet:result 1 borrow rec
 func recordKey(rec *ErrorRecord, i int) *string {
 	return (*string)(unsafe.Add(unsafe.Pointer(recordKeys(rec)), uintptr(i)*unsafe.Sizeof("")))
 }
@@ -109,6 +124,8 @@ func recordFixed(steps, metas int) uintptr {
 // reducedError returns the error that is the fail statement itself: the
 // address of its Site with the lowest bit set. A Site is aligned to a
 // word, so the bit is free.
+//
+// vet:borrow site
 func reducedError(site *Site) error {
 	return error(unsafe.Add(unsafe.Pointer(site), 1))
 }
@@ -119,6 +136,9 @@ func reducedError(site *Site) error {
 // string among their values, so that the error depends on nothing else.
 // Without an allocator, or when it has no memory, the error is the
 // reduced one: fail always works.
+//
+// vet:borrow site
+// vet:borrow metas
 func newError(site *Site, metas *Meta, n int) error {
 	c := currentContext()
 	if c.Allocator == nil {
@@ -136,6 +156,10 @@ func newError(site *Site, metas *Meta, n int) error {
 // frame is fr, the n pairs of the metadata at metas, and a copy of the
 // bytes of every string among their values. It returns nil when a has no
 // memory.
+//
+// vet:borrow site
+// vet:borrow metas
+// vet:borrow fr
 func newRecord(site *Site, metas *Meta, n int, a Allocator, fr *Frame, steps int) unsafe.Pointer {
 	fixed := recordFixed(steps, n)
 	text := uintptr(0)
@@ -277,6 +301,8 @@ func errFull(e error) bool {
 
 // errValue returns the value of the key in the metadata of e, or nil
 // when the error has none under that key.
+//
+// vet:borrow key
 func errValue(e error, key string) *Value {
 	rec := errorRecord(e)
 	if rec == nil {
@@ -292,6 +318,8 @@ func errValue(e error, key string) *Value {
 
 // errInt is "err.Int(key)": an integer of the metadata, and whether
 // the key has one.
+//
+// vet:borrow key
 func errInt(e error, key string) (int64, bool) {
 	v := errValue(e, key)
 	if v == nil || v.Kind != metaInt {
@@ -302,6 +330,8 @@ func errInt(e error, key string) (int64, bool) {
 
 // errFloat is "err.Float(key)": a float of the metadata, or an integer
 // as a float, and whether the key has one of the two.
+//
+// vet:borrow key
 func errFloat(e error, key string) (float64, bool) {
 	v := errValue(e, key)
 	if v == nil {
@@ -317,6 +347,8 @@ func errFloat(e error, key string) (float64, bool) {
 }
 
 // errBool is "err.Bool(key)".
+//
+// vet:borrow key
 func errBool(e error, key string) (bool, bool) {
 	v := errValue(e, key)
 	if v == nil || v.Kind != metaBool {
@@ -327,6 +359,8 @@ func errBool(e error, key string) (bool, bool) {
 
 // errString is "err.String(key)": a string of the metadata, whose
 // bytes are in the record and live as long as the error.
+//
+// vet:borrow key
 func errString(e error, key string) (string, bool) {
 	v := errValue(e, key)
 	if v == nil || v.Kind != metaString {
@@ -337,6 +371,8 @@ func errString(e error, key string) (string, bool) {
 }
 
 // errTagOf is "err.TagOf(key)": a tag of the metadata.
+//
+// vet:borrow key
 func errTagOf(e error, key string) (tag, bool) {
 	v := errValue(e, key)
 	if v == nil || v.Kind != metaTag {
@@ -361,6 +397,8 @@ func errKeys(e error) []string {
 // recordSize returns the size of the block of a record that newRecord
 // made: what is fixed, the tags that it carries and the bytes of its
 // strings.
+//
+// vet:borrow rec
 func recordSize(rec *ErrorRecord) uintptr {
 	size := recordFixed(rec.NSteps, rec.NMeta)
 	for i := 0; i < rec.NMeta; i++ {

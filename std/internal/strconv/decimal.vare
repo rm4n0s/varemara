@@ -30,6 +30,8 @@ type decimal struct {
 // back with free(s, al). In Go it is the constant "0" for zero; here that
 // too is written into the block, so that every result is freed the same
 // way.
+//
+// vet:result 1 own
 func (a *decimal) String(al mem.Allocator = context.allocator) string {
 	n := 10 + a.nd
 	if a.dp > 0 {
@@ -70,6 +72,7 @@ func (a *decimal) String(al mem.Allocator = context.allocator) string {
 	return unsafe.String(&buf[0], w)
 }
 
+// vet:borrow dst
 func digitZero(dst []byte) int {
 	for i := range dst {
 		dst[i] = '0'
@@ -80,6 +83,8 @@ func digitZero(dst []byte) int {
 // trim trailing zeros from number.
 // (They are meaningless; the decimal point is tracked
 // independent of the number of digits.)
+//
+// vet:borrow a
 func trim(a *decimal) {
 	for a.nd > 0 && a.d[a.nd-1] == '0' {
 		a.nd--
@@ -119,6 +124,8 @@ const uintSize = 32 << (^uint(0) >> 63)
 const maxShift = uintSize - 4
 
 // Binary shift right (/ 2) by k bits.  k <= maxShift to avoid overflow.
+//
+// vet:borrow a
 func rightShift(a *decimal, k uint) {
 	r := 0 // read pointer
 	w := 0 // write pointer
@@ -265,6 +272,9 @@ var leftcheats = []leftCheat{
 }
 
 // Is the leading prefix of b lexicographically less than s?
+//
+// vet:borrow b
+// vet:borrow s
 func prefixIsLessThan(b []byte, s string) bool {
 	for i := 0; i < len(s); i++ {
 		if i >= len(b) {
@@ -278,6 +288,8 @@ func prefixIsLessThan(b []byte, s string) bool {
 }
 
 // Binary shift left (* 2) by k bits.  k <= maxShift to avoid overflow.
+//
+// vet:borrow a
 func leftShift(a *decimal, k uint) {
 	delta := leftcheats[k].delta
 	if prefixIsLessThan(a.d[0:a.nd], leftcheats[k].cutoff) {
@@ -344,6 +356,8 @@ func (a *decimal) Shift(k int) {
 }
 
 // If we chop a at nd digits, should we round up?
+//
+// vet:borrow a
 func shouldRoundUp(a *decimal, nd int) bool {
 	if nd < 0 || nd >= a.nd {
 		return false

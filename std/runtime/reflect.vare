@@ -87,6 +87,8 @@ const (
 // A program that reaches it has the shape of every type that has one behind
 // which the Refl stands (shapeRefl), and the compiler writes one for every
 // type that goes into an interface.
+//
+// vet:borrow t
 func ReflOf(t *Type) *Refl {
 	if t == nil || t.Shape == nil {
 		return nil
@@ -101,6 +103,8 @@ func ReflOf(t *Type) *Refl {
 // description of a pointer to it, as every other type has); one that does
 // not has those of the types that are no pointers, which is all that Refl.PtrTo
 // of such a program holds.
+//
+// vet:borrow t
 func PtrOf(t *Type) *Type {
 	r := ReflOf(t)
 	if r == nil {
@@ -117,6 +121,8 @@ func PtrOf(t *Type) *Type {
 // methods that are not exported (Typ). Neither has a description of the
 // pointer to it: no variable has the type of a method (reflect.New and
 // PointerTo of it are a panic).
+//
+// vet:borrow m
 func MethodFull(m *ReflMethod) *Type {
 	if m == nil {
 		return nil
@@ -129,6 +135,8 @@ func MethodFull(m *ReflMethod) *Type {
 // it puts into an interface, as a program that asks for a method by its
 // name must (SPEC §24.6); one that does not reach it has the name and
 // the type of a method, and no function.
+//
+// vet:borrow m
 func MethodFunc(m *ReflMethod) unsafe.Pointer {
 	if m == nil {
 		return nil
@@ -145,6 +153,8 @@ func MethodFunc(m *ReflMethod) unsafe.Pointer {
 // has a Refl, which every type that a program puts into an interface and
 // every type that such a type is made of has (SPEC §21); any other is a
 // panic.
+//
+// vet:borrow t
 func AnyOf(t *Type, data unsafe.Pointer) any {
 	r := ReflOf(t)
 	if r == nil {
@@ -161,6 +171,9 @@ func AnyOf(t *Type, data unsafe.Pointer) any {
 // type iface, nil for none: the compiler writes one for the pairs that the
 // program converts or asserts (SPEC §21), which a type that implements the
 // interface may not be.
+//
+// vet:borrow t
+// vet:borrow iface
 func ItabOf(t, iface *Type) *Itab {
 	if t == nil {
 		return nil

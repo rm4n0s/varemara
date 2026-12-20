@@ -8,7 +8,8 @@ chains of addchain (*_invert.go) under reference/go are compiled as they are,
 but for two things: two declarations that the next line assigns to become one
 ":=", since the lines of Go's files would be three times as many, and a chain of
 "new" becomes variables. Every ported file gets the line that says where it
-comes from. With --check nothing is written: the committed files are compared
+comes from, and every function the contracts of its pointers (SPEC 27.5): it
+reads or writes what they point at and keeps none. With --check nothing is written: the committed files are compared
 with what the script would write, and the exit code is 1 when one differs.
 """
 
@@ -47,6 +48,24 @@ def merge(s):
     return s
 
 
+def contracts(s):
+    """Declares every pointer that a function is given as borrowed."""
+
+    def one(m):
+        comment, line, params = m.groups()
+        names, waiting = [], []
+        for param in params.split(", "):
+            name, _, kind = param.partition(" ")
+            waiting.append(name)
+            if kind:
+                names += waiting if kind.startswith("*") else []
+                waiting = []
+        lines = "".join("// vet:borrow %s\n" % name for name in names)
+        return comment + ("//\n" if comment and lines else "") + lines + line
+
+    return re.sub(r"((?:^//.*\n)*)(^func (?:\([^()]*\) )?\w+\(([^()]*)\).*\n)", one, s, flags=re.M)
+
+
 def generated(source, path):
     """A file of Fiat Cryptography."""
     if not source.startswith(GENERATED):
@@ -56,7 +75,7 @@ def generated(source, path):
         "// Two variables that the next line assigns to are declared by that line; the rest\n"
         "// is as it was generated.\n//\n" % (PATH + path)
     )
-    return merge(source).replace(GENERATED, GENERATED + line, 1)
+    return contracts(merge(source).replace(GENERATED, GENERATED + line, 1))
 
 
 def chain(source, path, element):
@@ -76,7 +95,7 @@ def chain(source, path, element):
         return m.group(1) + "(" + args + ")"
 
     start = s.index("\tvar z,")
-    return s[:start] + re.sub(r"(\.(?:Mul|Square|Set))\(([^()]*)\)", addresses, s[start:])
+    return contracts(s[:start] + re.sub(r"(\.(?:Mul|Square|Set))\(([^()]*)\)", addresses, s[start:]))
 
 
 def files():

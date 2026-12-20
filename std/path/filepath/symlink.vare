@@ -36,6 +36,9 @@ func pathText(p [dynamic]byte) string {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant NotDirectory, TooManyLinks {
 	// In Go this is walkSymlinks, which EvalSymlinks calls. It is one
 	// function here: a program can name the tags of an exported one only.

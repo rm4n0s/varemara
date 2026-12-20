@@ -20,6 +20,10 @@ import (
 // each vector of dst, with idx, and sets the bytes that or has set. It stops
 // where a whole vector no longer fits, and returns the bytes that it took of
 // src and wrote to dst.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu ssse3
 func expand(dst, src []byte, idx, or simd.U8x16, sn int) (si, di int) {
 	for si+16 <= len(src) && di+16 <= len(dst) {
@@ -32,6 +36,9 @@ func expand(dst, src []byte, idx, or simd.U8x16, sn int) (si, di int) {
 
 // rowGA8 converts a row of gray with alpha, of 8 bits, to the NRGBA pixels of
 // row y of nrgba, from the pixel 0 to width.
+//
+// vet:borrow nrgba
+// vet:borrow cdat
 func rowGA8(nrgba *image.NRGBA, y, width int, cdat []byte) {
 	x := 0
 	if simd.Enabled() && hasSSSE3 && width >= 8 {
@@ -44,6 +51,9 @@ func rowGA8(nrgba *image.NRGBA, y, width int, cdat []byte) {
 }
 
 // rowGA8Generic is the loop of Go's readImagePass for cbGA8, from the pixel x.
+//
+// vet:borrow nrgba
+// vet:borrow cdat
 func rowGA8Generic(nrgba *image.NRGBA, y, x, width int, cdat []byte) {
 	for ; x < width; x++ {
 		ycol := cdat[2*x+0]
@@ -53,6 +63,9 @@ func rowGA8Generic(nrgba *image.NRGBA, y, x, width int, cdat []byte) {
 
 // rowTC8 converts a row of true color of 8 bits, with no transparent color,
 // to the pixels of row y of rgba (the offset of the row in its Pix is pixOffset).
+//
+// vet:borrow pix
+// vet:borrow cdat
 func rowTC8(pix []byte, cdat []byte, width int) {
 	x := 0
 	if simd.Enabled() && hasSSSE3 && width >= 8 {
@@ -65,6 +78,9 @@ func rowTC8(pix []byte, cdat []byte, width int) {
 
 // rowTC8Generic is the loop of Go's readImagePass for cbTC8 without a transparent
 // color, from the pixel x.
+//
+// vet:borrow pix
+// vet:borrow cdat
 func rowTC8Generic(pix []byte, cdat []byte, x, width int) {
 	i, j := 4*x, 3*x
 	for ; x < width; x++ {
@@ -80,6 +96,9 @@ func rowTC8Generic(pix []byte, cdat []byte, x, width int) {
 // rowGray16 converts a row of gray of 16 bits, with no transparent color, to
 // the pixels of row y of gray16. SetGray16 stores the bytes of the pixel as
 // the file has them (big endian), so the row is a copy.
+//
+// vet:borrow gray16
+// vet:borrow cdat
 func rowGray16(gray16 *image.Gray16, y, width int, cdat []byte) {
 	if simd.Enabled() {
 		copy(gray16.Pix[gray16.PixOffset(0, y):gray16.PixOffset(width, y)], cdat[:2*width])
@@ -90,6 +109,9 @@ func rowGray16(gray16 *image.Gray16, y, width int, cdat []byte) {
 
 // rowGray16Generic is the loop of Go's readImagePass for cbG16 without a
 // transparent color.
+//
+// vet:borrow gray16
+// vet:borrow cdat
 func rowGray16Generic(gray16 *image.Gray16, y, width int, cdat []byte) {
 	for x := 0; x < width; x++ {
 		ycol := uint16(cdat[2*x+0])<<8 | uint16(cdat[2*x+1])
@@ -99,6 +121,9 @@ func rowGray16Generic(gray16 *image.Gray16, y, width int, cdat []byte) {
 
 // rowTCA16 converts a row of true color with alpha, of 16 bits, to the pixels
 // of row y of nrgba64: a copy, as for gray.
+//
+// vet:borrow nrgba64
+// vet:borrow cdat
 func rowTCA16(nrgba64 *image.NRGBA64, y, width int, cdat []byte) {
 	if simd.Enabled() {
 		copy(nrgba64.Pix[nrgba64.PixOffset(0, y):nrgba64.PixOffset(width, y)], cdat[:8*width])
@@ -108,6 +133,9 @@ func rowTCA16(nrgba64 *image.NRGBA64, y, width int, cdat []byte) {
 }
 
 // rowTCA16Generic is the loop of Go's readImagePass for cbTCA16.
+//
+// vet:borrow nrgba64
+// vet:borrow cdat
 func rowTCA16Generic(nrgba64 *image.NRGBA64, y, width int, cdat []byte) {
 	for x := 0; x < width; x++ {
 		rcol := uint16(cdat[8*x+0])<<8 | uint16(cdat[8*x+1])
@@ -120,6 +148,9 @@ func rowTCA16Generic(nrgba64 *image.NRGBA64, y, width int, cdat []byte) {
 
 // rowTC16 converts a row of true color of 16 bits, with no transparent color,
 // to the pixels of row y of rgba64.
+//
+// vet:borrow rgba64
+// vet:borrow cdat
 func rowTC16(rgba64 *image.RGBA64, y, width int, cdat []byte) {
 	x := 0
 	if simd.Enabled() && hasSSSE3 && width >= 8 {
@@ -133,6 +164,9 @@ func rowTC16(rgba64 *image.RGBA64, y, width int, cdat []byte) {
 
 // rowTC16Generic is the loop of Go's readImagePass for cbTC16 without a
 // transparent color, from the pixel x.
+//
+// vet:borrow rgba64
+// vet:borrow cdat
 func rowTC16Generic(rgba64 *image.RGBA64, y, x, width int, cdat []byte) {
 	for ; x < width; x++ {
 		rcol := uint16(cdat[6*x+0])<<8 | uint16(cdat[6*x+1])
@@ -144,6 +178,9 @@ func rowTC16Generic(rgba64 *image.RGBA64, y, x, width int, cdat []byte) {
 
 // rowGA16 converts a row of gray with alpha, of 16 bits, to the pixels of row y
 // of nrgba64.
+//
+// vet:borrow nrgba64
+// vet:borrow cdat
 func rowGA16(nrgba64 *image.NRGBA64, y, width int, cdat []byte) {
 	x := 0
 	if simd.Enabled() && hasSSSE3 && width >= 8 {
@@ -155,6 +192,9 @@ func rowGA16(nrgba64 *image.NRGBA64, y, width int, cdat []byte) {
 }
 
 // rowGA16Generic is the loop of Go's readImagePass for cbGA16, from the pixel x.
+//
+// vet:borrow nrgba64
+// vet:borrow cdat
 func rowGA16Generic(nrgba64 *image.NRGBA64, y, x, width int, cdat []byte) {
 	for ; x < width; x++ {
 		ycol := uint16(cdat[4*x+0])<<8 | uint16(cdat[4*x+1])
@@ -168,6 +208,9 @@ func rowGA16Generic(nrgba64 *image.NRGBA64, y, x, width int, cdat []byte) {
 // rgbaToRGB takes the three bytes of each of the pixels of src, which have four,
 // and writes them to dst: the loop of Go's writeImage for cbTC8 of an *image.RGBA
 // or an *image.NRGBA. dst has 3 bytes for each pixel.
+//
+// vet:borrow dst
+// vet:borrow src
 func rgbaToRGB(dst, src []byte) {
 	i := 0
 	if simd.Enabled() && hasSSSE3 && len(src) >= 32 {
@@ -177,6 +220,9 @@ func rgbaToRGB(dst, src []byte) {
 }
 
 // rgbaToRGBGeneric is that loop of Go.
+//
+// vet:borrow dst
+// vet:borrow src
 func rgbaToRGBGeneric(dst, src []byte) {
 	i := 0
 	for j := 0; j+4 <= len(src); j += 4 {
@@ -191,6 +237,10 @@ func rgbaToRGBGeneric(dst, src []byte) {
 // of src that it took. It writes 16 bytes for each 12 that are the pixels, so
 // that the last that it writes are the 12 of the last pixels and 4 bytes that the
 // next write, or the loop, overwrites; it stops where those 4 would not fit.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu ssse3
 func shrink(dst, src []byte) int {
 	idx := simd.U8x16{0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0x80, 0x80, 0x80, 0x80}
@@ -211,12 +261,18 @@ func shrink(dst, src []byte) int {
 // division of each color by the alpha, done with floats of 32 bits (exact for
 // all 65536 pairs of a color and an alpha), was 0.7 to 1.14 times as fast as the
 // loop with gcc and natively, and 1.7 with clang.
+//
+// vet:borrow dst
+// vet:borrow src
 func rgbaToNRGBA(dst, src []byte) {
 	rgbaToNRGBAGeneric(dst, src)
 }
 
 // rgbaToNRGBAGeneric is the loop of Go's writeImage for an image.RGBA that is
 // written as cbTCA8.
+//
+// vet:borrow dst
+// vet:borrow src
 func rgbaToNRGBAGeneric(dst, src []byte) {
 	for ; len(src) >= 4; dst, src = dst[4:], src[4:] {
 		if src[3] == 0x00 {

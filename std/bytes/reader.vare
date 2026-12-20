@@ -39,6 +39,8 @@ func (r *Reader) Len() int {
 func (r *Reader) Size() int64 { return int64(len(r.s)) }
 
 // Read implements the [io.Reader] interface.
+//
+// vet:borrow b
 func (r *Reader) Read(b []byte) int cant EOF {
 	if r.i >= int64(len(r.s)) {
 		fail EOF("EOF")
@@ -52,6 +54,8 @@ func (r *Reader) Read(b []byte) int cant EOF {
 // ReadAt implements the [io.ReaderAt] interface. It returns fewer bytes
 // than len(b) when the slice ends there, as the interface says here; in Go
 // it returns [io.EOF] beside them.
+//
+// vet:borrow b
 func (r *Reader) ReadAt(b []byte, off int64) int cant EOF, Offset {
 	// cannot modify state - see io.ReaderAt
 	if off < 0 {

@@ -145,6 +145,8 @@ import (
 // UnmarshalXMLAttr or UnmarshalText whose method fails must leave its value in
 // a state that its method Free can give back (zero, or what it kept). The
 // failures are those of [Decoder.DecodeElement].
+//
+// vet:borrow data
 func Unmarshal(data []byte, v any, a mem.Allocator = context.allocator) cant {
 	r := sliceReader{data: data}
 	d := NewDecoder(&r, a)
@@ -169,6 +171,8 @@ func (d *Decoder) Decode(v any, a mem.Allocator = context.allocator) cant {
 // UnknownType, CannotUnmarshal, NotConsumed), EOF at the end of the input,
 // Syntax for the XML that is not well formed, and the errors of the program's
 // own methods and of strconv.
+//
+// vet:borrow start
 func (d *Decoder) DecodeElement(v any, start *StartElement, a mem.Allocator = context.allocator) cant NotAPointer, NilPointer, EOF {
 	val := reflect.ValueOf(v)
 	if val.Kind() != reflect.Pointer {
@@ -232,6 +236,8 @@ func receiverType(val any) string {
 
 // unmarshalInterface unmarshals a single XML element into val.
 // start is the opening tag of the element.
+//
+// vet:borrow start
 func (d *Decoder) unmarshalInterface(val Unmarshaler, start *StartElement, a mem.Allocator) cant NotConsumed {
 	// Record that decoder must stop at end tag corresponding to start.
 	d.pushEOF()
@@ -409,6 +415,8 @@ const (
 // Go's errUnmarshalDepth is the tag Depth of unmarshal.
 
 // Unmarshal a single XML element into val.
+//
+// vet:borrow start
 func (d *Decoder) unmarshal(val reflect.Value, start *StartElement, a mem.Allocator) cant Depth, ElementType, ElementSpace, UnknownType {
 	if d.stkDepth > maxUnmarshalDepth {
 		fail Depth("exceeded max depth")
@@ -708,6 +716,8 @@ Loop:
 // Allocates: a string and a []byte that are stored are new memory of a, and
 // what they replace is given back to a. A number that cannot be read fails
 // with the error of strconv.
+//
+// vet:borrow src
 func copyValue(dst reflect.Value, src []byte, a mem.Allocator) cant CannotUnmarshal {
 	dst0 := dst
 
@@ -763,6 +773,9 @@ func copyValue(dst reflect.Value, src []byte, a mem.Allocator) cant CannotUnmars
 
 // cloneBytes returns a copy of b in a block of a: not nil, and no block, when
 // b is empty (Go's "non-nil to flag presence").
+//
+// vet:borrow b
+// vet:result 1 own
 func cloneBytes(b []byte, a mem.Allocator) []byte {
 	if len(b) == 0 {
 		return make([]byte, 0)
@@ -775,6 +788,10 @@ func cloneBytes(b []byte, a mem.Allocator) []byte {
 // The consumed result tells whether XML elements have been consumed
 // from the Decoder until start's matching end element, or if it's
 // still untouched because start is uninteresting for sv's fields.
+//
+// vet:borrow tinfo
+// vet:borrow parents
+// vet:borrow start
 func (d *Decoder) unmarshalPath(tinfo *typeInfo, sv reflect.Value, parents []string, start *StartElement, a mem.Allocator) (consumed bool) cant {
 	recurse := false
 Loop:

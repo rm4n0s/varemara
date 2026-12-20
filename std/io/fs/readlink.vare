@@ -32,6 +32,9 @@ type ReadLinkFS interface {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(target, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func ReadLink(fsys FS, name string, a mem.Allocator = context.allocator) string cant Invalid {
 	sym, ok := fsys.(ReadLinkFS)
 	if !ok {

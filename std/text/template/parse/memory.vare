@@ -57,6 +57,8 @@ func appendTo[E any](s []E, a mem.Allocator, x E) []E {
 
 // ptr returns a pointer to a new variable of the allocator a that holds v:
 // what Go's &T{...} is.
+//
+// vet:result 1 own
 func ptr[T any](a mem.Allocator, v T) *T {
 	p := new(T, a)
 	*p = v
@@ -75,6 +77,9 @@ func (t *Tree) allocator() mem.Allocator {
 // cloneStrings returns a copy of s, and of each string in it, in the memory of
 // a: what a copy of a node across two trees needs, since the strings of a
 // node are parts of the text of its tree.
+//
+// vet:borrow s
+// vet:result 1 own
 func cloneStrings(s []string, a mem.Allocator) []string {
 	r := make([]string, len(s), a)
 	for i, x := range s {

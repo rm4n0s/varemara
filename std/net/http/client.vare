@@ -142,6 +142,9 @@ type RoundTripper interface {
 // an empty string if lastReq scheme is https and newReq scheme is http.
 // If the referer was explicitly set, then it will continue to be used.
 // It is memory of a.
+//
+// vet:borrow lastReq
+// vet:borrow newReq
 func refererForURL(lastReq, newReq *url.URL, explicitRef string, a mem.Allocator) string {
 	// https://tools.ietf.org/html/rfc7231#section-5.5.2
 	//   "Clients SHOULD NOT include a Referer header field in a
@@ -269,6 +272,9 @@ func (c *Client) transport() RoundTripper {
 //
 // Allocates: the response and the request that it belongs to are memory of a,
 // which [Response.Free] gives back.
+//
+// vet:borrow url
+// vet:result 1 own
 func Get(url string, a mem.Allocator = context.allocator) *Response cant {
 	return try DefaultClient.Get(url, a)
 }
@@ -295,6 +301,9 @@ func Get(url string, a mem.Allocator = context.allocator) *Response cant {
 //
 // Allocates: the response and the request that it belongs to are memory of a,
 // which [Response.Free] gives back.
+//
+// vet:borrow url
+// vet:result 1 own
 func (c *Client) Get(url string, a mem.Allocator = context.allocator) *Response cant {
 	req := try NewRequest("GET", url, nil, a)
 	req.client = true
@@ -303,6 +312,9 @@ func (c *Client) Get(url string, a mem.Allocator = context.allocator) *Response 
 
 // redirectBehavior describes what should happen when the
 // client encounters a 3xx status code from the server.
+//
+// vet:borrow resp
+// vet:borrow ireq
 func redirectBehavior(reqMethod string, resp *Response, ireq *Request) (redirectMethod string, shouldRedirect, includeBody bool) {
 	switch resp.StatusCode {
 	case 301, 302, 303:
@@ -381,6 +393,8 @@ func redirectBehavior(reqMethod string, resp *Response, ireq *Request) (redirect
 //
 // Allocates: the response, and the requests of the redirects, are memory of a,
 // which [Response.Free] gives back. The response is freed before req.
+//
+// vet:result 1 own
 func (c *Client) Do(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, HasRequestURI, TooManyRedirects grows Redirected {
 	if req.URL == nil {
 		_ = req.closeBody()
@@ -504,6 +518,8 @@ func (r *Request) freeHop() {
 
 // fork returns a copy of a request of the program for the Client to change. The
 // Header is another one, the other fields have the same memory.
+//
+// vet:result 1 own
 func (r *Request) fork(a mem.Allocator) *Request {
 	memory := newMemory(a)
 	r2 := newRequest(memory, a)
@@ -540,6 +556,7 @@ type headersCopier struct {
 	strip bool
 }
 
+// vet:borrow c
 func newHeadersCopier(c *Client, ireq *Request, a mem.Allocator) headersCopier {
 	h := headersCopier{ireq: ireq, alloc: a, header: ireq.Header}
 	// send changes the Header of a request that the client made, for the
@@ -563,6 +580,12 @@ func (h *headersCopier) free() {
 
 // nextRequest returns the request that follows the redirect resp to loc. It owns
 // resp, see freeHop.
+//
+// vet:borrow req
+// vet:borrow reqs
+// vet:borrow method
+// vet:borrow loc
+// vet:result 1 own
 func (h *headersCopier) nextRequest(req *Request, resp *Response, reqs []*Request, method, loc string, includeBody bool, a mem.Allocator) *Request cant {
 	memory := newMemory(a)
 	next := newRequest(memory, a)
@@ -612,6 +635,8 @@ func (h *headersCopier) nextRequest(req *Request, resp *Response, reqs []*Reques
 	return next
 }
 
+// vet:borrow req
+// vet:borrow resp
 func (h *headersCopier) copy(req *Request, resp *Response, stripBodyHeaders bool) {
 	// If Jar is present and there was some initial cookies provided
 	// via the request header, then we may need to alter the initial
@@ -703,6 +728,10 @@ func (h *headersCopier) copy(req *Request, resp *Response, stripBodyHeaders bool
 //
 // Allocates: the response and the request that it belongs to are memory of a,
 // which [Response.Free] gives back.
+//
+// vet:borrow url
+// vet:borrow contentType
+// vet:result 1 own
 func Post(url, contentType string, body io.Reader, a mem.Allocator = context.allocator) *Response cant {
 	return try DefaultClient.Post(url, contentType, body, a)
 }
@@ -721,6 +750,10 @@ func Post(url, contentType string, body io.Reader, a mem.Allocator = context.all
 //
 // Allocates: the response and the request that it belongs to are memory of a,
 // which [Response.Free] gives back.
+//
+// vet:borrow url
+// vet:borrow contentType
+// vet:result 1 own
 func (c *Client) Post(url, contentType string, body io.Reader, a mem.Allocator = context.allocator) *Response cant {
 	req := try NewRequest("POST", url, body, a)
 	req.client = true
@@ -744,6 +777,9 @@ func (c *Client) Post(url, contentType string, body io.Reader, a mem.Allocator =
 //
 // Allocates: the response and the request that it belongs to are memory of a,
 // which [Response.Free] gives back.
+//
+// vet:borrow url
+// vet:result 1 own
 func PostForm(url string, data url.Values, a mem.Allocator = context.allocator) *Response cant {
 	return try DefaultClient.PostForm(url, data, a)
 }
@@ -762,6 +798,9 @@ func PostForm(url string, data url.Values, a mem.Allocator = context.allocator) 
 //
 // Allocates: the response and the request that it belongs to are memory of a,
 // which [Response.Free] gives back.
+//
+// vet:borrow url
+// vet:result 1 own
 func (c *Client) PostForm(url string, data url.Values, a mem.Allocator = context.allocator) *Response cant {
 	req := try NewRequest("POST", url, nil, a)
 	req.client = true
@@ -787,6 +826,9 @@ func (c *Client) PostForm(url string, data url.Values, a mem.Allocator = context
 //
 // Allocates: the response and the request that it belongs to are memory of a,
 // which [Response.Free] gives back.
+//
+// vet:borrow url
+// vet:result 1 own
 func Head(url string, a mem.Allocator = context.allocator) *Response cant {
 	return try DefaultClient.Head(url, a)
 }
@@ -803,6 +845,9 @@ func Head(url string, a mem.Allocator = context.allocator) *Response cant {
 //
 // Allocates: the response and the request that it belongs to are memory of a,
 // which [Response.Free] gives back.
+//
+// vet:borrow url
+// vet:result 1 own
 func (c *Client) Head(url string, a mem.Allocator = context.allocator) *Response cant {
 	req := try NewRequest("HEAD", url, nil, a)
 	req.client = true
@@ -835,6 +880,7 @@ type cancelTimerBody struct {
 	alloc mem.Allocator
 }
 
+// vet:borrow p
 func (b *cancelTimerBody) Read(p []byte) (n int) cant {
 	context.cancel = b.limit.Token()
 	return try b.rc.Read(p)
@@ -850,6 +896,8 @@ func (b *cancelTimerBody) free() {
 	free(b, b.alloc)
 }
 
+// vet:borrow initial
+// vet:borrow dest
 func shouldCopyHeaderOnRedirect(initial, dest *url.URL) bool {
 	// Permit sending auth/cookie headers from "foo.com"
 	// to "sub.foo.com".
@@ -880,6 +928,9 @@ func shouldCopyHeaderOnRedirect(initial, dest *url.URL) bool {
 // match) of the parent domain.
 //
 // Both domains must already be in canonical form.
+//
+// vet:borrow sub
+// vet:borrow parent
 func isDomainOrSubdomain(sub, parent string) bool {
 	if sub == parent {
 		return true

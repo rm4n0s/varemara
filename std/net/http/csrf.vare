@@ -47,6 +47,8 @@ type CrossOriginProtection struct {
 // NewCrossOriginProtection returns a new [CrossOriginProtection] value.
 //
 // Allocates: it is one block of a, which [CrossOriginProtection.Free] gives back.
+//
+// vet:result 1 own
 func NewCrossOriginProtection(a mem.Allocator = context.allocator) *CrossOriginProtection {
 	c := new(CrossOriginProtection, a)
 	c.alloc, c.memory = a, a
@@ -87,6 +89,8 @@ func (c *CrossOriginProtection) allocator() mem.Allocator {
 // or request handling, and applies to future requests.
 //
 // [Origin]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Origin
+//
+// vet:borrow origin
 func (c *CrossOriginProtection) AddTrustedOrigin(origin string) cant NoScheme, NoHost, NotAnOrigin {
 	var s scratch
 	u := try url.Parse(origin, s.allocator())
@@ -113,6 +117,7 @@ func (c *CrossOriginProtection) AddTrustedOrigin(origin string) cant NoScheme, N
 // A noopHandler is the handler of the bypass patterns.
 type noopHandler struct{ _ byte }
 
+// vet:borrow r
 func (*noopHandler) ServeHTTP(w ResponseWriter, r *Request) {}
 
 var sentinelHandler noopHandler
@@ -130,6 +135,8 @@ var sentinelHandler noopHandler
 //
 // AddInsecureBypassPattern can be called concurrently with other methods or
 // request handling, and applies to future requests.
+//
+// vet:borrow pattern
 func (c *CrossOriginProtection) AddInsecureBypassPattern(pattern string) {
 	c.mu.Lock()
 	if c.bypass == nil {
@@ -158,6 +165,8 @@ func (c *CrossOriginProtection) SetDenyHandler(h Handler) {
 // It fails if the request should be rejected: with CrossOrigin when the header
 // Sec-Fetch-Site says so, and with CrossOriginFromOldBrowser when that is missing and
 // Origin does not match Host.
+//
+// vet:borrow req
 func (c *CrossOriginProtection) Check(req *Request) cant CrossOrigin, CrossOriginFromOldBrowser {
 	switch req.Method {
 	case "GET", "HEAD", "OPTIONS":
@@ -206,6 +215,8 @@ func (c *CrossOriginProtection) Check(req *Request) cant CrossOrigin, CrossOrigi
 
 // isRequestExempt checks the bypasses which require taking a lock, and should
 // be deferred until the last moment.
+//
+// vet:borrow req
 func (c *CrossOriginProtection) isRequestExempt(req *Request) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -231,6 +242,8 @@ func (c *CrossOriginProtection) isRequestExempt(req *Request) bool {
 //
 // Allocates: the handler, which keeps c and h as they are, is one block of a, which
 // free(x, a) gives back.
+//
+// vet:result 1 own
 func (c *CrossOriginProtection) Handler(h Handler, a mem.Allocator = context.allocator) *protectedHandler {
 	p := new(protectedHandler, a)
 	p.protection, p.handler = c, h
@@ -242,6 +255,7 @@ type protectedHandler struct {
 	handler    Handler
 }
 
+// vet:borrow r
 func (p *protectedHandler) ServeHTTP(w ResponseWriter, r *Request) {
 	c := p.protection
 	if err := c.Check(r); err != nil {

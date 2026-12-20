@@ -115,6 +115,11 @@ func loadSystemRoots() {
 // reason is "" unless there are no certificates and something could not be read that is
 // there; it is memory of a. (In Go the files and the directories are global variables,
 // which the tests change.)
+//
+// vet:borrow certFilePath
+// vet:borrow files
+// vet:borrow directories
+// vet:result 2 own
 func loadOnDiskRoots(certFilePath, certDirPath string, files, directories []string, a mem.Allocator) (roots CertPool, reason string) {
 	roots = NewCertPool(a)
 
@@ -190,6 +195,8 @@ func readUniqueDirectoryEntries(dir string) []fs.DirEntry cant {
 
 // isSameDirSymlink reports whether a file in a directory is a symlink with a
 // target not containing a slash. (Go's filepath.Separator.)
+//
+// vet:borrow dir
 func isSameDirSymlink(f fs.DirEntry, dir string) bool {
 	if f.Type()&fs.ModeSymlink == 0 {
 		return false

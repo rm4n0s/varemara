@@ -13,6 +13,9 @@ package bytealg
 // Equal is equivalent to bytes.Equal.
 // It is provided here for convenience,
 // because some packages cannot depend on bytes.
+//
+// vet:borrow a
+// vet:borrow b
 func Equal(a, b []byte) bool {
 	// In Go: string(a) == string(b), which does not allocate. Here the
 	// two are compared as strings over their bytes, without a copy.

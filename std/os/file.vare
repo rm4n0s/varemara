@@ -152,6 +152,10 @@ type pathBuf [pathMax]byte
 // cpath writes name into buf with a zero behind it, and returns its
 // address. e is EINVAL for a name that has a zero byte, as in Go's
 // package syscall, and ENAMETOOLONG for one that does not fit.
+//
+// vet:borrow name
+// vet:borrow buf
+// vet:result 1 borrow buf
 func cpath(name string, buf *pathBuf) (p *byte, e int) {
 	if len(name) >= pathMax {
 		return nil, runtime.ENAMETOOLONG
@@ -168,6 +172,9 @@ func cpath(name string, buf *pathBuf) (p *byte, e int) {
 
 // bytesOf returns the bytes of s as a slice, without a copy. The slice is
 // only read.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data unsafe.Pointer
@@ -209,6 +216,8 @@ func (f *File) Fd() uintptr {
 // It returns the number of bytes read.
 // At end of file, Read fails with EOF, which is [io.Reader]'s:
 // err.Tag == io.Reader.Read.EOF.
+//
+// vet:borrow b
 func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed grows Read {
 	switch f.state {
 	case fileNone:
@@ -243,6 +252,8 @@ func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed grows Re
 // ReadAt returns fewer than len(b) bytes only at the end of the file; when
 // there is no byte at off, it fails with EOF. (In Go it returns the bytes
 // and io.EOF together.)
+//
+// vet:borrow b
 func (f *File) ReadAt(b []byte, off int64) (n int) cant EOF, Closed, Invalid, NegativeOffset, Failed grows Read {
 	switch f.state {
 	case fileNone:
@@ -285,6 +296,8 @@ func (f *File) ReadAt(b []byte, off int64) (n int) cant EOF, Closed, Invalid, Ne
 // It returns the number of bytes written, len(b), or fails. The error of a
 // failure has the metadata "written": the bytes of this call that the system
 // took before it, which a program that tries again must not send again.
+//
+// vet:borrow b
 func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed grows Written {
 	switch f.state {
 	case fileNone:
@@ -330,6 +343,8 @@ func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed grows Writte
 //
 // If file was opened with the [O_APPEND] flag, WriteAt fails with
 // AppendMode.
+//
+// vet:borrow b
 func (f *File) WriteAt(b []byte, off int64) (n int) cant Closed, Invalid, NegativeOffset, AppendMode, Failed grows Written {
 	switch f.state {
 	case fileNone:
@@ -370,6 +385,8 @@ func (f *File) WriteAt(b []byte, off int64) (n int) cant Closed, Invalid, Negati
 
 // WriteString is like Write, but writes the contents of string s rather than
 // a slice of bytes.
+//
+// vet:borrow s
 func (f *File) WriteString(s string) (n int) cant {
 	return try f.Write(bytesOf(s))
 }
@@ -488,6 +505,8 @@ func (f *File) Chmod(mode FileMode) cant Closed, Invalid, Failed grows Changed {
 //
 // The mode's permission bits, [ModeSetuid], [ModeSetgid], and
 // [ModeSticky] are used.
+//
+// vet:borrow name
 func Chmod(name string, mode FileMode) cant NotExist, Permission, Invalid, Failed grows Changed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
@@ -516,6 +535,8 @@ func Chmod(name string, mode FileMode) cant NotExist, Permission, Invalid, Faile
 // Truncate changes the size of the named file.
 // If the file is a symbolic link, it changes the size of the link's target.
 // A failure has the metadata "op" ("truncate"), "path", "errno" and "text".
+//
+// vet:borrow name
 func Truncate(name string, size int64) cant NotExist, Permission, Invalid, Failed grows Truncated {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
@@ -601,6 +622,8 @@ func OpenFile(name string, flag int, perm FileMode) File cant NotExist, Exist, P
 // Mkdir creates a new directory with the specified name and permission
 // bits (before umask).
 // A failure has the metadata "op" ("mkdir"), "path", "errno" and "text".
+//
+// vet:borrow name
 func Mkdir(name string, perm FileMode) cant NotExist, Exist, Permission, Invalid, Failed grows Created {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
@@ -630,6 +653,8 @@ func Mkdir(name string, perm FileMode) cant NotExist, Exist, Permission, Invalid
 
 // Chdir changes the current working directory to the named directory.
 // A failure has the metadata "op" ("chdir"), "path", "errno" and "text".
+//
+// vet:borrow dir
 func Chdir(dir string) cant NotExist, Permission, Invalid, Failed grows Changed {
 	var buf pathBuf
 	p, e := cpath(dir, &buf)
@@ -655,6 +680,8 @@ func Chdir(dir string) cant NotExist, Permission, Invalid, Failed grows Changed 
 // If the file is a symbolic link, it changes the uid and gid of the link's target.
 // A uid or gid of -1 means to not change that value.
 // A failure has the metadata "op" ("chown"), "path", "errno" and "text".
+//
+// vet:borrow name
 func Chown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed grows Changed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
@@ -683,6 +710,8 @@ func Chown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed
 // Lchown changes the numeric uid and gid of the named file.
 // If the file is a symbolic link, it changes the uid and gid of the link itself.
 // A failure has the metadata "op" ("lchown"), "path", "errno" and "text".
+//
+// vet:borrow name
 func Lchown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed grows Changed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
@@ -737,6 +766,8 @@ func (f *File) Chown(uid, gid int) cant Closed, Invalid, Failed grows Changed {
 // The underlying filesystem may truncate or round the values to a
 // less precise time unit.
 // A failure has the metadata "op" ("chtimes"), "path", "errno" and "text".
+//
+// vet:borrow name
 func Chtimes(name string, atime time.Time, mtime time.Time) cant NotExist, Permission, Invalid, Failed grows Changed {
 	times := [4]int64{0, runtime.UTIME_OMIT, 0, runtime.UTIME_OMIT}
 	if !atime.IsZero() {
@@ -802,6 +833,9 @@ func (f *File) Chdir() cant Closed, Invalid, Failed grows Changed {
 // OS-specific restrictions may apply when oldpath and newpath are in different directories.
 // A failure has the metadata "op" ("rename"), "old", "new", "errno" and
 // "text" (it is a *LinkError in Go).
+//
+// vet:borrow oldpath
+// vet:borrow newpath
 func Rename(oldpath, newpath string) cant NotExist, Exist, Permission, Invalid, Failed grows Renamed {
 	var oldBuf, newBuf pathBuf
 	from, e := cpath(oldpath, &oldBuf)
@@ -848,6 +882,9 @@ func Rename(oldpath, newpath string) cant NotExist, Exist, Permission, Invalid, 
 // Link creates newname as a hard link to the oldname file.
 // A failure has the metadata "op" ("link"), "old", "new", "errno" and
 // "text" (it is a *LinkError in Go).
+//
+// vet:borrow oldname
+// vet:borrow newname
 func Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Failed grows Linked {
 	var oldBuf, newBuf pathBuf
 	from, e := cpath(oldname, &oldBuf)
@@ -884,6 +921,9 @@ func Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Fa
 // if oldname is later created as a directory the symlink will not work.
 // A failure has the metadata "op" ("symlink"), "old", "new", "errno" and
 // "text" (it is a *LinkError in Go).
+//
+// vet:borrow oldname
+// vet:borrow newname
 func Symlink(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Failed grows Linked {
 	var oldBuf, newBuf pathBuf
 	from, e := cpath(oldname, &oldBuf)
@@ -922,6 +962,9 @@ func Symlink(oldname, newname string) cant NotExist, Exist, Permission, Invalid,
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(target, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func Readlink(name string, a mem.Allocator = context.allocator) string cant NotExist, Permission, Invalid, Failed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
@@ -952,6 +995,8 @@ func Readlink(name string, a mem.Allocator = context.allocator) string cant NotE
 
 // Remove removes the named file or (empty) directory.
 // A failure has the metadata "op" ("remove"), "path", "errno" and "text".
+//
+// vet:borrow name
 func Remove(name string) cant NotExist, Exist, Permission, Invalid, Failed grows Removed {
 	var buf pathBuf
 	p, e := cpath(name, &buf)
@@ -1034,6 +1079,9 @@ func TempDir() string {
 // Allocates: the contents are new memory of a, which the caller frees
 // with free(data, a). The contents of an empty file are no memory. Nothing is
 // allocated when ReadFile fails.
+//
+// vet:borrow name
+// vet:result 1 own
 func ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
 	f := try Open(name)
 	defer func() { _ = f.Close() }()
@@ -1087,6 +1135,9 @@ func ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
 // can leave the file in a partially written state.
 // If it fails, the error is the one of [OpenFile], of [File.Write] or of
 // [File.Close].
+//
+// vet:borrow name
+// vet:borrow data
 func WriteFile(name string, data []byte, perm FileMode) cant {
 	f := try OpenFile(name, O_WRONLY|O_CREATE|O_TRUNC, perm)
 	_, err := f.Write(data)
@@ -1113,6 +1164,8 @@ func WriteFile(name string, data []byte, perm FileMode) cant {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(dir, a).
+//
+// vet:result 1 own
 func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative {
 	dir := Getenv("XDG_CACHE_HOME")
 	if dir == "" {
@@ -1142,6 +1195,8 @@ func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined, R
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(dir, a).
+//
+// vet:result 1 own
 func UserConfigDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative {
 	dir := Getenv("XDG_CONFIG_HOME")
 	if dir == "" {

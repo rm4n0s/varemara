@@ -85,6 +85,8 @@ type Logger struct {
 // Allocates: the Logger is one block of a, which the caller frees with
 // free(l, a). A Logger that is a variable needs no New: the zero value is
 // ready after its SetOutput.
+//
+// vet:result 1 own
 func New(out io.Writer, prefix string, flag int, a mem.Allocator = context.allocator) *Logger {
 	l := new(Logger, a)
 	l.SetOutput(out)
@@ -111,6 +113,8 @@ var std = Logger{out: os.Stderr, flag: LstdFlags}
 func Default() *Logger { return &std }
 
 // Cheap integer to fixed-width decimal ASCII. Give a negative width to avoid zero-padding.
+//
+// vet:borrow buf
 func itoa(buf *[dynamic]byte, i int, wid int) {
 	// Assemble decimal in reverse order.
 	var b [20]byte
@@ -132,6 +136,10 @@ func itoa(buf *[dynamic]byte, i int, wid int) {
 //   - date and/or time (if corresponding flags are provided),
 //   - file and line number (if corresponding flags are provided),
 //   - l.prefix (if it's not blank and Lmsgprefix is set).
+//
+// vet:borrow buf
+// vet:borrow prefix
+// vet:borrow file
 func formatHeader(buf *[dynamic]byte, t time.Time, prefix string, flag int, file string, line int) {
 	if flag&Lmsgprefix == 0 {
 		*buf = append(*buf, prefix...)
@@ -194,6 +202,8 @@ func formatHeader(buf *[dynamic]byte, t time.Time, prefix string, flag int, file
 //
 // It fails with what the Write of the destination fails with.
 //
+// vet:borrow s
+//
 //vare:caller
 func (l *Logger) Output(calldepth int, s string) cant {
 	file, line := runtime.Caller()
@@ -212,6 +222,9 @@ func (l *Logger) Output(calldepth int, s string) cant {
 // logger and has asked [runtime.Caller], or because something wrote a
 // record of it. file is "" when the place is not known. log/slog writes
 // with it when it has no other handler. It is not in Go.
+//
+// vet:borrow file
+// vet:borrow s
 func (l *Logger) OutputAt(file string, line int, s string) cant {
 	try l.output(file, line, func(b [dynamic]byte) [dynamic]byte {
 		b = append(b, s...)
@@ -225,6 +238,8 @@ const stackBytes = 512
 
 // output writes one line: the header with the place of the call, when
 // the flags ask for it, and what appendOutput appends to it.
+//
+// vet:borrow file
 func (l *Logger) output(file string, line int, appendOutput func([dynamic]byte) [dynamic]byte) cant {
 	if atomic.LoadUint32(&l.isDiscard) != 0 {
 		return
@@ -257,6 +272,9 @@ func (l *Logger) output(file string, line int, appendOutput func([dynamic]byte) 
 
 // write gives line to the destination, one line at a time, with the
 // place of the call when the destination wants it.
+//
+// vet:borrow line
+// vet:borrow file
 func (l *Logger) write(line []byte, file string, lineNo int) cant {
 	l.outMu.Lock()
 	defer l.outMu.Unlock()
@@ -281,6 +299,8 @@ func (l *Logger) Print(v ...any) {
 
 // Printf calls l.Output to print to the logger.
 // Arguments are handled in the manner of [fmt.Printf].
+//
+// vet:borrow format
 //
 //vare:caller
 func (l *Logger) Printf(format string, v ...any) {
@@ -313,6 +333,8 @@ func (l *Logger) Fatal(v ...any) {
 }
 
 // Fatalf is equivalent to l.Printf() followed by a call to [os.Exit](1).
+//
+// vet:borrow format
 //
 //vare:caller
 func (l *Logger) Fatalf(format string, v ...any) {
@@ -348,6 +370,8 @@ func (l *Logger) Panic(v ...any) {
 }
 
 // Panicf is equivalent to l.Printf() followed by a call to panic().
+//
+// vet:borrow format
 //
 //vare:caller
 func (l *Logger) Panicf(format string, v ...any) {
@@ -454,6 +478,8 @@ func Print(v ...any) {
 // Printf calls Output to print to the standard logger.
 // Arguments are handled in the manner of [fmt.Printf].
 //
+// vet:borrow format
+//
 //vare:caller
 func Printf(format string, v ...any) {
 	file, line := runtime.Caller()
@@ -485,6 +511,8 @@ func Fatal(v ...any) {
 }
 
 // Fatalf is equivalent to [Printf] followed by a call to [os.Exit](1).
+//
+// vet:borrow format
 //
 //vare:caller
 func Fatalf(format string, v ...any) {
@@ -521,6 +549,8 @@ func Panic(v ...any) {
 
 // Panicf is equivalent to [Printf] followed by a call to panic().
 //
+// vet:borrow format
+//
 //vare:caller
 func Panicf(format string, v ...any) {
 	file, line := runtime.Caller()
@@ -550,6 +580,8 @@ func Panicln(v ...any) {
 // Logger. A newline is appended if the last character of s is not
 // already a newline. Calldepth is as for the method [Logger.Output]: 1 is
 // the caller of Output, and any other number is not known.
+//
+// vet:borrow s
 //
 //vare:caller
 func Output(calldepth int, s string) cant {

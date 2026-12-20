@@ -23,24 +23,32 @@ func (c *childList) add(label string, n Node) {
 	*c = append(*c, child{label, n})
 }
 
+// vet:borrow c
+// vet:borrow list
 func addIdents(c *childList, label string, list []*Ident) {
 	for _, x := range list {
 		c.add(label, x)
 	}
 }
 
+// vet:borrow c
+// vet:borrow list
 func addExprs(c *childList, label string, list []Expr) {
 	for _, x := range list {
 		c.add(label, x)
 	}
 }
 
+// vet:borrow c
+// vet:borrow list
 func addStmts(c *childList, label string, list []Stmt) {
 	for _, x := range list {
 		c.add(label, x)
 	}
 }
 
+// vet:borrow c
+// vet:borrow list
 func addDirectives(c *childList, list []*Directive) {
 	for _, d := range list {
 		c.add("Directive", d)
@@ -490,12 +498,14 @@ func walkChildren(v Visitor, n Node) {
 	}
 }
 
+// vet:borrow n
 func walkCommentGroup(v Visitor, n *CommentGroup) {
 	for _, x := range n.List {
 		Walk(v, x)
 	}
 }
 
+// vet:borrow n
 func walkField(v Visitor, n *Field) {
 	if n.Doc != nil {
 		Walk(v, n.Doc)
@@ -512,17 +522,20 @@ func walkField(v Visitor, n *Field) {
 	}
 }
 
+// vet:borrow n
 func walkFieldList(v Visitor, n *FieldList) {
 	for _, f := range n.List {
 		Walk(v, f)
 	}
 }
 
+// vet:borrow n
 func walkFuncLit(v Visitor, n *FuncLit) {
 	Walk(v, n.Type)
 	Walk(v, n.Body)
 }
 
+// vet:borrow n
 func walkCompositeLit(v Visitor, n *CompositeLit) {
 	if n.Type != nil {
 		Walk(v, n.Type)
@@ -530,20 +543,24 @@ func walkCompositeLit(v Visitor, n *CompositeLit) {
 	walkExprs(v, n.Elts)
 }
 
+// vet:borrow n
 func walkParenExpr(v Visitor, n *ParenExpr) {
 	Walk(v, n.X)
 }
 
+// vet:borrow n
 func walkSelectorExpr(v Visitor, n *SelectorExpr) {
 	Walk(v, n.X)
 	Walk(v, n.Sel)
 }
 
+// vet:borrow n
 func walkIndexExpr(v Visitor, n *IndexExpr) {
 	Walk(v, n.X)
 	walkExprs(v, n.Indices)
 }
 
+// vet:borrow n
 func walkSliceExpr(v Visitor, n *SliceExpr) {
 	Walk(v, n.X)
 	if n.Low != nil {
@@ -557,6 +574,7 @@ func walkSliceExpr(v Visitor, n *SliceExpr) {
 	}
 }
 
+// vet:borrow n
 func walkTypeAssertExpr(v Visitor, n *TypeAssertExpr) {
 	Walk(v, n.X)
 	if n.Type != nil {
@@ -564,43 +582,52 @@ func walkTypeAssertExpr(v Visitor, n *TypeAssertExpr) {
 	}
 }
 
+// vet:borrow n
 func walkCallExpr(v Visitor, n *CallExpr) {
 	Walk(v, n.Fun)
 	walkExprs(v, n.Args)
 }
 
+// vet:borrow n
 func walkStarExpr(v Visitor, n *StarExpr) {
 	Walk(v, n.X)
 }
 
+// vet:borrow n
 func walkUnaryExpr(v Visitor, n *UnaryExpr) {
 	Walk(v, n.X)
 }
 
+// vet:borrow n
 func walkBinaryExpr(v Visitor, n *BinaryExpr) {
 	Walk(v, n.X)
 	Walk(v, n.Y)
 }
 
+// vet:borrow n
 func walkKeyValueExpr(v Visitor, n *KeyValueExpr) {
 	Walk(v, n.Key)
 	Walk(v, n.Value)
 }
 
+// vet:borrow n
 func walkTryExpr(v Visitor, n *TryExpr) {
 	Walk(v, n.X)
 }
 
+// vet:borrow n
 func walkRouteStep(v Visitor, n *RouteStep) {
 	walkIdents(v, n.Names)
 }
 
+// vet:borrow n
 func walkRouteLit(v Visitor, n *RouteLit) {
 	for _, s := range n.Steps {
 		Walk(v, s)
 	}
 }
 
+// vet:borrow n
 func walkArrayType(v Visitor, n *ArrayType) {
 	if n.Len != nil {
 		Walk(v, n.Len)
@@ -608,31 +635,38 @@ func walkArrayType(v Visitor, n *ArrayType) {
 	Walk(v, n.Elt)
 }
 
+// vet:borrow n
 func walkSliceType(v Visitor, n *SliceType) {
 	Walk(v, n.Elt)
 }
 
+// vet:borrow n
 func walkDynamicArrayType(v Visitor, n *DynamicArrayType) {
 	Walk(v, n.Elt)
 }
 
+// vet:borrow n
 func walkMapType(v Visitor, n *MapType) {
 	Walk(v, n.Key)
 	Walk(v, n.Value)
 }
 
+// vet:borrow n
 func walkStructType(v Visitor, n *StructType) {
 	Walk(v, n.Fields)
 }
 
+// vet:borrow n
 func walkCantClause(v Visitor, n *CantClause) {
 	walkIdents(v, n.Tags)
 }
 
+// vet:borrow n
 func walkGrowsClause(v Visitor, n *GrowsClause) {
 	walkIdents(v, n.Tags)
 }
 
+// vet:borrow n
 func walkFuncType(v Visitor, n *FuncType) {
 	if n.Params != nil {
 		Walk(v, n.Params)
@@ -648,15 +682,18 @@ func walkFuncType(v Visitor, n *FuncType) {
 	}
 }
 
+// vet:borrow n
 func walkInterfaceType(v Visitor, n *InterfaceType) {
 	Walk(v, n.Methods)
 }
 
+// vet:borrow n
 func walkMetaPair(v Visitor, n *MetaPair) {
 	Walk(v, n.Key)
 	Walk(v, n.Value)
 }
 
+// vet:borrow n
 func walkTagCall(v Visitor, n *TagCall) {
 	Walk(v, n.Tag)
 	if n.Message != nil {
@@ -667,46 +704,56 @@ func walkTagCall(v Visitor, n *TagCall) {
 	}
 }
 
+// vet:borrow n
 func walkDeclStmt(v Visitor, n *DeclStmt) {
 	Walk(v, n.Decl)
 }
 
+// vet:borrow n
 func walkLabeledStmt(v Visitor, n *LabeledStmt) {
 	Walk(v, n.Label)
 	Walk(v, n.Stmt)
 }
 
+// vet:borrow n
 func walkExprStmt(v Visitor, n *ExprStmt) {
 	Walk(v, n.X)
 }
 
+// vet:borrow n
 func walkIncDecStmt(v Visitor, n *IncDecStmt) {
 	Walk(v, n.X)
 }
 
+// vet:borrow n
 func walkAssignStmt(v Visitor, n *AssignStmt) {
 	walkExprs(v, n.Lhs)
 	walkExprs(v, n.Rhs)
 }
 
+// vet:borrow n
 func walkDeferStmt(v Visitor, n *DeferStmt) {
 	Walk(v, n.Call)
 }
 
+// vet:borrow n
 func walkReturnStmt(v Visitor, n *ReturnStmt) {
 	walkExprs(v, n.Results)
 }
 
+// vet:borrow n
 func walkBranchStmt(v Visitor, n *BranchStmt) {
 	if n.Label != nil {
 		Walk(v, n.Label)
 	}
 }
 
+// vet:borrow n
 func walkBlockStmt(v Visitor, n *BlockStmt) {
 	walkStmts(v, n.List)
 }
 
+// vet:borrow n
 func walkIfStmt(v Visitor, n *IfStmt) {
 	if n.Init != nil {
 		Walk(v, n.Init)
@@ -718,11 +765,13 @@ func walkIfStmt(v Visitor, n *IfStmt) {
 	}
 }
 
+// vet:borrow n
 func walkCaseClause(v Visitor, n *CaseClause) {
 	walkExprs(v, n.List)
 	walkStmts(v, n.Body)
 }
 
+// vet:borrow n
 func walkSwitchStmt(v Visitor, n *SwitchStmt) {
 	if n.Init != nil {
 		Walk(v, n.Init)
@@ -733,6 +782,7 @@ func walkSwitchStmt(v Visitor, n *SwitchStmt) {
 	Walk(v, n.Body)
 }
 
+// vet:borrow n
 func walkTypeSwitchStmt(v Visitor, n *TypeSwitchStmt) {
 	if n.Init != nil {
 		Walk(v, n.Init)
@@ -741,6 +791,7 @@ func walkTypeSwitchStmt(v Visitor, n *TypeSwitchStmt) {
 	Walk(v, n.Body)
 }
 
+// vet:borrow n
 func walkForStmt(v Visitor, n *ForStmt) {
 	if n.Init != nil {
 		Walk(v, n.Init)
@@ -754,6 +805,7 @@ func walkForStmt(v Visitor, n *ForStmt) {
 	Walk(v, n.Body)
 }
 
+// vet:borrow n
 func walkRangeStmt(v Visitor, n *RangeStmt) {
 	if n.Key != nil {
 		Walk(v, n.Key)
@@ -765,6 +817,7 @@ func walkRangeStmt(v Visitor, n *RangeStmt) {
 	Walk(v, n.Body)
 }
 
+// vet:borrow n
 func walkFailStmt(v Visitor, n *FailStmt) {
 	if n.Call != nil {
 		Walk(v, n.Call)
@@ -774,17 +827,20 @@ func walkFailStmt(v Visitor, n *FailStmt) {
 	}
 }
 
+// vet:borrow n
 func walkGrowStmt(v Visitor, n *GrowStmt) {
 	if n.Call != nil {
 		Walk(v, n.Call)
 	}
 }
 
+// vet:borrow n
 func walkResumeStmt(v Visitor, n *ResumeStmt) {
 	Walk(v, n.Place)
 	Walk(v, n.Body)
 }
 
+// vet:borrow n
 func walkImportSpec(v Visitor, n *ImportSpec) {
 	if n.Doc != nil {
 		Walk(v, n.Doc)
@@ -795,6 +851,7 @@ func walkImportSpec(v Visitor, n *ImportSpec) {
 	Walk(v, n.Path)
 }
 
+// vet:borrow n
 func walkValueSpec(v Visitor, n *ValueSpec) {
 	if n.Doc != nil {
 		Walk(v, n.Doc)
@@ -807,6 +864,7 @@ func walkValueSpec(v Visitor, n *ValueSpec) {
 	walkExprs(v, n.Values)
 }
 
+// vet:borrow n
 func walkTypeSpec(v Visitor, n *TypeSpec) {
 	if n.Doc != nil {
 		Walk(v, n.Doc)
@@ -821,6 +879,7 @@ func walkTypeSpec(v Visitor, n *TypeSpec) {
 	}
 }
 
+// vet:borrow n
 func walkGenDecl(v Visitor, n *GenDecl) {
 	if n.Doc != nil {
 		Walk(v, n.Doc)
@@ -831,6 +890,7 @@ func walkGenDecl(v Visitor, n *GenDecl) {
 	}
 }
 
+// vet:borrow n
 func walkFuncDecl(v Visitor, n *FuncDecl) {
 	if n.Doc != nil {
 		Walk(v, n.Doc)
@@ -849,6 +909,7 @@ func walkFuncDecl(v Visitor, n *FuncDecl) {
 	}
 }
 
+// vet:borrow n
 func walkFile(v Visitor, n *File) {
 	if n.Doc != nil {
 		Walk(v, n.Doc)
@@ -862,24 +923,28 @@ func walkFile(v Visitor, n *File) {
 	}
 }
 
+// vet:borrow list
 func walkIdents(v Visitor, list []*Ident) {
 	for _, x := range list {
 		Walk(v, x)
 	}
 }
 
+// vet:borrow list
 func walkExprs(v Visitor, list []Expr) {
 	for _, x := range list {
 		Walk(v, x)
 	}
 }
 
+// vet:borrow list
 func walkStmts(v Visitor, list []Stmt) {
 	for _, x := range list {
 		Walk(v, x)
 	}
 }
 
+// vet:borrow list
 func walkDirectives(v Visitor, list []*Directive) {
 	for _, d := range list {
 		Walk(v, d)

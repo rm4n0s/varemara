@@ -27,6 +27,8 @@ type SourceRoute struct {
 
 // Text returns the route as an error or a leaf has it: the steps joined
 // by "->", then "." and the tag.
+//
+// vet:result 1 own
 func (r *SourceRoute) Text(a mem.Allocator = context.allocator) string {
 	text := strings.Join(r.Steps, "->", a)
 	if r.Tag != "" {
@@ -72,6 +74,8 @@ func (check *Checker) program() []*Package {
 // name given, those of its cant list and those of its grows list (the
 // route of a leaf ends with an outcome), and reports whether there is
 // one.
+//
+// vet:borrow name
 func (check *Checker) stepFuncs(name string) (tags []*TagName, found bool) {
 	for _, p := range check.program() {
 		if name == "init" {
@@ -103,6 +107,9 @@ func (check *Checker) stepFuncs(name string) (tags []*TagName, found bool) {
 // type with the name typ, and reports whether the program has such a
 // type, and such a method. An interface has no steps: its methods are
 // those of the types that satisfy it.
+//
+// vet:borrow typ
+// vet:borrow name
 func (check *Checker) stepMethods(typ, name string) (tags []*TagName, isType, found bool) {
 	for _, p := range check.program() {
 		tn, ok := p.scope.Lookup(typ).(*TypeName)
@@ -156,6 +163,8 @@ func (check *Checker) stepMethods(typ, name string) (tags []*TagName, isType, fo
 // name may end a route after the name of any function that calls it.
 // Which functions do is known to the check of the whole program (SPEC
 // §8.6), which looks at such a route again.
+//
+// vet:borrow name
 func (check *Checker) lentTag(name string) bool {
 	has := func(f *Func) bool { return hasTag(f.tags, name) || hasTag(f.grows_, name) }
 	for _, p := range check.program() {
@@ -192,6 +201,8 @@ func (check *Checker) lentTag(name string) bool {
 
 // isLitName reports whether name is the name that a function literal
 // has in a route: func1, func2 (SPEC §8.1).
+//
+// vet:borrow name
 func isLitName(name string) bool {
 	digits := strings.TrimPrefix(name, "func")
 	if digits == name || digits == "" || digits[0] == '0' {
@@ -216,6 +227,8 @@ func isLitName(name string) bool {
 // or a function literal of a function and its tag. Four, for the last
 // step only, are a function literal of a method and its tag. The tags
 // of a function literal are not looked up here.
+//
+// vet:borrow names
 func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string, ok bool) {
 	first := names[0]
 	funcTags, isFunc := check.stepFuncs(first.Name)
@@ -326,6 +339,8 @@ func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string
 
 // routeLit checks a route literal (SPEC §8.6) and makes x the constant
 // that it is.
+//
+// vet:borrow x
 func (check *Checker) routeLit(x *operand, e *ast.RouteLit) {
 	x.mode = invalid
 	x.expr = e
@@ -474,6 +489,9 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 // function alone is no route, since the program cannot name it. As for
 // any function, a function literal of init is a step too, "init.func1"
 // and "init.func1.Broken"; the literals are not looked up here.
+//
+// vet:borrow pkg
+// vet:borrow rest
 func (check *Checker) initOutcome(pkg *Package, rest []*ast.Ident) *SourceRoute {
 	switch {
 	case len(rest) == 0 || len(rest) > 2:
@@ -491,6 +509,9 @@ func (check *Checker) initOutcome(pkg *Package, rest []*ast.Ident) *SourceRoute 
 }
 
 // initGrows reports whether a function init of pkg has the outcome name.
+//
+// vet:borrow pkg
+// vet:borrow name
 func (check *Checker) initGrows(pkg *Package, name string) bool {
 	for _, fn := range pkg.inits {
 		if pkg == check.pkg {
@@ -506,6 +527,8 @@ func (check *Checker) initGrows(pkg *Package, name string) bool {
 // methodOf returns the tags of the method with the name given of the
 // type tn, those of its cant list and then its outcomes, and reports
 // whether the type has such a method.
+//
+// vet:borrow name
 func (check *Checker) methodOf(tn *TypeName, name string) ([]*TagName, bool) {
 	if tn.pkg == check.pkg && (tn.typ == nil || tn.color() != black) {
 		check.objDecl(tn)
@@ -544,6 +567,8 @@ func (check *Checker) methodOf(tn *TypeName, name string) ([]*TagName, bool) {
 
 // oneStepRoute makes x the route of one step that e names, where a route
 // is expected, and reports whether e names one.
+//
+// vet:borrow x
 func (check *Checker) oneStepRoute(x *operand, e ast.Expr) bool {
 	r := check.namedStep(e)
 	if r == nil {
@@ -554,6 +579,8 @@ func (check *Checker) oneStepRoute(x *operand, e ast.Expr) bool {
 }
 
 // asRoute makes x the constant that the route r, which e names, is.
+//
+// vet:borrow x
 func (check *Checker) asRoute(x *operand, e ast.Expr, r *SourceRoute) {
 	check.info.Routes[e] = r
 	x.mode = constant_
@@ -567,6 +594,9 @@ func (check *Checker) asRoute(x *operand, e ast.Expr, r *SourceRoute) {
 // (SPEC §9.5): a tag, which the error has or not; a route, which the
 // route of the error has or not; and nil. seen has the cases that the
 // switch has already, with their positions.
+//
+// vet:borrow x
+// vet:borrow cases
 func (check *Checker) errorCases(x *operand, cases []ast.Expr, seen map[string]scanner.Pos) {
 	for _, e := range cases {
 		var v operand

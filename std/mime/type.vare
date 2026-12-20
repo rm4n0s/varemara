@@ -37,6 +37,9 @@ type typeOf struct {
 }
 
 // setMimeTypes is used by initMime's non-test path, and by tests.
+//
+// vet:borrow lowerExt
+// vet:borrow mixExt
 func setMimeTypes(lowerExt, mixExt []typeOf) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -210,6 +213,8 @@ func initMime() {
 //
 // The string belongs to the package and stays good. The first call of one of
 // the three functions reads the files.
+//
+// vet:borrow ext
 func TypeByExtension(ext string) string {
 	once.Do(initMime)
 	mu.RLock()
@@ -245,6 +250,9 @@ func TypeByExtension(ext string) string {
 //
 // Allocates: the list is memory of a, which the caller frees with free(list, a).
 // The strings in it belong to the package and stay good.
+//
+// vet:borrow typ
+// vet:result 1 own
 func ExtensionsByType(typ string, a mem.Allocator = context.allocator) []string cant {
 	var s scratch
 	justType, _ := try ParseMediaType(typ, s.allocator())
@@ -269,6 +277,9 @@ func ExtensionsByType(typ string, a mem.Allocator = context.allocator) []string 
 //
 // The package keeps copies of ext and typ until the program ends, also when a
 // later call sets another type.
+//
+// vet:borrow ext
+// vet:borrow typ
 func AddExtensionType(ext, typ string) cant MissingDot {
 	if !strings.HasPrefix(ext, ".") {
 		fail MissingDot("mime: extension missing leading dot", ext: ext)
@@ -277,6 +288,8 @@ func AddExtensionType(ext, typ string) cant MissingDot {
 	once.Do(initMime)
 	try setExtensionType(ext, typ)
 }
+
+// vet:borrow extension
 func setExtensionType(extension, mimeType string) cant {
 	heap := mem.Heap()
 	justType, param := try ParseMediaType(mimeType, heap)

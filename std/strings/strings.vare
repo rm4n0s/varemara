@@ -33,6 +33,8 @@ func view(b []byte) string {
 // explode splits s into a slice of UTF-8 strings,
 // one string per Unicode character up to a maximum of n (n < 0 means no limit).
 // Invalid UTF-8 bytes are sliced individually.
+//
+// vet:result 1 own
 func explode(s string, n int, al mem.Allocator) []string {
 	l := utf8.RuneCountInString(s)
 	if n < 0 || n > l {
@@ -52,6 +54,9 @@ func explode(s string, n int, al mem.Allocator) []string {
 
 // Count counts the number of non-overlapping instances of substr in s.
 // If substr is an empty string, Count returns 1 + the number of Unicode code points in s.
+//
+// vet:borrow s
+// vet:borrow substr
 func Count(s, substr string) int {
 	// special case
 	if len(substr) == 0 {
@@ -72,27 +77,40 @@ func Count(s, substr string) int {
 }
 
 // Contains reports whether substr is within s.
+//
+// vet:borrow s
+// vet:borrow substr
 func Contains(s, substr string) bool {
 	return Index(s, substr) >= 0
 }
 
 // ContainsAny reports whether any Unicode code points in chars are within s.
+//
+// vet:borrow s
+// vet:borrow chars
 func ContainsAny(s, chars string) bool {
 	return IndexAny(s, chars) >= 0
 }
 
 // ContainsRune reports whether the Unicode code point r is within s.
+//
+// vet:borrow s
 func ContainsRune(s string, r rune) bool {
 	return IndexRune(s, r) >= 0
 }
 
 // ContainsFunc reports whether any Unicode code points r within s satisfy f(r).
 // It stops as soon as a call to f returns true.
+//
+// vet:borrow s
 func ContainsFunc(s string, f func(rune) bool) bool {
 	return IndexFunc(s, f) >= 0
 }
 
 // LastIndex returns the index of the last instance of substr in s, or -1 if substr is not present in s.
+//
+// vet:borrow s
+// vet:borrow substr
 func LastIndex(s, substr string) int {
 	if simd.Enabled() {
 		if n := len(substr); n >= 2 && n <= 64 && len(s)-n >= 15 {
@@ -103,6 +121,9 @@ func LastIndex(s, substr string) int {
 }
 
 // lastIndexGeneric is LastIndex as it is ported from Go.
+//
+// vet:borrow s
+// vet:borrow substr
 func lastIndexGeneric(s, substr string) int {
 	n := len(substr)
 	switch {
@@ -122,6 +143,8 @@ func lastIndexGeneric(s, substr string) int {
 }
 
 // IndexByte returns the index of the first instance of c in s, or -1 if c is not present in s.
+//
+// vet:borrow s
 func IndexByte(s string, c byte) int {
 	return stringslite.IndexByte(s, c)
 }
@@ -130,6 +153,8 @@ func IndexByte(s string, c byte) int {
 // r, or -1 if rune is not present in s.
 // If r is [utf8.RuneError], it returns the first instance of any
 // invalid UTF-8 byte sequence.
+//
+// vet:borrow s
 func IndexRune(s string, r rune) int {
 	const haveFastIndex = bytealg.MaxBruteForce > 0
 	switch {
@@ -214,6 +239,9 @@ func IndexRune(s string, r rune) int {
 
 // IndexAny returns the index of the first instance of any Unicode code point
 // from chars in s, or -1 if no Unicode code point from chars is present in s.
+//
+// vet:borrow s
+// vet:borrow chars
 func IndexAny(s, chars string) int {
 	if simd.Enabled() {
 		if len(s) >= 32 && len(chars) >= 2 {
@@ -224,6 +252,9 @@ func IndexAny(s, chars string) int {
 }
 
 // indexAnyGeneric is IndexAny as it is ported from Go.
+//
+// vet:borrow s
+// vet:borrow chars
 func indexAnyGeneric(s, chars string) int {
 	if chars == "" {
 		// Avoid scanning all of s.
@@ -258,6 +289,9 @@ func indexAnyGeneric(s, chars string) int {
 // LastIndexAny returns the index of the last instance of any Unicode code
 // point from chars in s, or -1 if no Unicode code point from chars is
 // present in s.
+//
+// vet:borrow s
+// vet:borrow chars
 func LastIndexAny(s, chars string) int {
 	if simd.Enabled() {
 		if len(s) >= 32 && chars != "" {
@@ -268,6 +302,9 @@ func LastIndexAny(s, chars string) int {
 }
 
 // lastIndexAnyGeneric is LastIndexAny as it is ported from Go.
+//
+// vet:borrow s
+// vet:borrow chars
 func lastIndexAnyGeneric(s, chars string) int {
 	if chars == "" {
 		// Avoid scanning all of s.
@@ -318,12 +355,17 @@ func lastIndexAnyGeneric(s, chars string) int {
 }
 
 // LastIndexByte returns the index of the last instance of c in s, or -1 if c is not present in s.
+//
+// vet:borrow s
 func LastIndexByte(s string, c byte) int {
 	return bytealg.LastIndexByteString(s, c)
 }
 
 // Generic split: splits after each instance of sep,
 // including sepSave bytes of sep in the subarrays.
+//
+// vet:borrow sep
+// vet:result 1 own
 func genSplit(s, sep string, sepSave, n int, al mem.Allocator) []string {
 	if n == 0 {
 		return nil
@@ -367,6 +409,9 @@ func genSplit(s, sep string, sepSave, n int, al mem.Allocator) []string {
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The substrings are parts of s, and are not freed.
+//
+// vet:borrow sep
+// vet:result 1 own
 func SplitN(s, sep string, n int, a mem.Allocator = context.allocator) []string {
 	if simd.Enabled() {
 		if len(sep) == 1 && len(s) >= 64 && n != 0 {
@@ -389,6 +434,9 @@ func SplitN(s, sep string, n int, a mem.Allocator = context.allocator) []string 
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The substrings are parts of s, and are not freed.
+//
+// vet:borrow sep
+// vet:result 1 own
 func SplitAfterN(s, sep string, n int, a mem.Allocator = context.allocator) []string {
 	if simd.Enabled() {
 		if len(sep) == 1 && len(s) >= 64 && n != 0 {
@@ -413,6 +461,9 @@ func SplitAfterN(s, sep string, n int, a mem.Allocator = context.allocator) []st
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The substrings are parts of s, and are not freed.
+//
+// vet:borrow sep
+// vet:result 1 own
 func Split(s, sep string, a mem.Allocator = context.allocator) []string {
 	if simd.Enabled() {
 		if len(sep) == 1 && len(s) >= 64 {
@@ -435,6 +486,9 @@ func Split(s, sep string, a mem.Allocator = context.allocator) []string {
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The substrings are parts of s, and are not freed.
+//
+// vet:borrow sep
+// vet:result 1 own
 func SplitAfter(s, sep string, a mem.Allocator = context.allocator) []string {
 	if simd.Enabled() {
 		if len(sep) == 1 && len(s) >= 64 {
@@ -454,6 +508,8 @@ var asciiSpace = [256]uint8{'\t': 1, '\n': 1, '\v': 1, '\f': 1, '\r': 1, ' ': 1}
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The substrings are parts of s, and are not freed.
+//
+// vet:result 1 own
 func Fields(s string, al mem.Allocator = context.allocator) []string {
 	if simd.Enabled() {
 		if len(s) >= 128 {
@@ -464,6 +520,8 @@ func Fields(s string, al mem.Allocator = context.allocator) []string {
 }
 
 // fieldsGeneric is Fields as it is ported from Go.
+//
+// vet:result 1 own
 func fieldsGeneric(s string, al mem.Allocator) []string {
 	// First count the fields.
 	// This is an exact count if s is ASCII, otherwise it is an approximation.
@@ -525,6 +583,8 @@ func fieldsGeneric(s string, al mem.Allocator) []string {
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The substrings are parts of s, and are not freed.
 // What FieldsFunc needs while it runs is memory of context.temp.
+//
+// vet:result 1 own
 func FieldsFunc(s string, f func(rune) bool, al mem.Allocator = context.allocator) []string {
 	// A span is used to record a slice of s of the form s[start:end].
 	// The start index is inclusive and the end index is exclusive.
@@ -575,6 +635,10 @@ func FieldsFunc(s string, f func(rune) bool, al mem.Allocator = context.allocato
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow elems
+// vet:borrow sep
+// vet:result 1 own
 func Join(elems []string, sep string, a mem.Allocator = context.allocator) string {
 	switch len(elems) {
 	case 0:
@@ -609,11 +673,17 @@ func Join(elems []string, sep string, a mem.Allocator = context.allocator) strin
 }
 
 // HasPrefix reports whether the string s begins with prefix.
+//
+// vet:borrow s
+// vet:borrow prefix
 func HasPrefix(s, prefix string) bool {
 	return stringslite.HasPrefix(s, prefix)
 }
 
 // HasSuffix reports whether the string s ends with suffix.
+//
+// vet:borrow s
+// vet:borrow suffix
 func HasSuffix(s, suffix string) bool {
 	return stringslite.HasSuffix(s, suffix)
 }
@@ -625,6 +695,9 @@ func HasSuffix(s, suffix string) bool {
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow s
+// vet:result 1 own
 func Map(mapping func(rune) rune, s string, a mem.Allocator = context.allocator) string {
 	// In the worst case, the string can grow when mapped, making
 	// things unpleasant. But it's so rare we barge in assuming it's
@@ -693,6 +766,9 @@ func Map(mapping func(rune) rune, s string, a mem.Allocator = context.allocator)
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow s
+// vet:result 1 own
 func Repeat(s string, count int, a mem.Allocator = context.allocator) string {
 	switch count {
 	case 0:
@@ -757,6 +833,9 @@ func Repeat(s string, count int, a mem.Allocator = context.allocator) string {
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow s
+// vet:result 1 own
 func ToUpper(s string, a mem.Allocator = context.allocator) string {
 	if simd.Enabled() {
 		if len(s) >= 16 {
@@ -767,6 +846,9 @@ func ToUpper(s string, a mem.Allocator = context.allocator) string {
 }
 
 // toUpperGeneric is ToUpper as it is ported from Go.
+//
+// vet:borrow s
+// vet:result 1 own
 func toUpperGeneric(s string, a mem.Allocator) string {
 	isASCII, hasLower := true, false
 	for i := 0; i < len(s); i++ {
@@ -810,6 +892,9 @@ func toUpperGeneric(s string, a mem.Allocator) string {
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow s
+// vet:result 1 own
 func ToLower(s string, a mem.Allocator = context.allocator) string {
 	if simd.Enabled() {
 		if len(s) >= 16 {
@@ -820,6 +905,9 @@ func ToLower(s string, a mem.Allocator = context.allocator) string {
 }
 
 // toLowerGeneric is ToLower as it is ported from Go.
+//
+// vet:borrow s
+// vet:result 1 own
 func toLowerGeneric(s string, a mem.Allocator) string {
 	isASCII, hasUpper := true, false
 	for i := 0; i < len(s); i++ {
@@ -864,6 +952,9 @@ func toLowerGeneric(s string, a mem.Allocator) string {
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow s
+// vet:result 1 own
 func ToTitle(s string, a mem.Allocator = context.allocator) string {
 	if simd.Enabled() {
 		if len(s) >= 16 {
@@ -874,6 +965,9 @@ func ToTitle(s string, a mem.Allocator = context.allocator) string {
 }
 
 // toTitleGeneric is ToTitle as it is ported from Go.
+//
+// vet:borrow s
+// vet:result 1 own
 func toTitleGeneric(s string, a mem.Allocator) string {
 	return Map(unicode.ToTitle, s, a)
 }
@@ -884,6 +978,10 @@ func toTitleGeneric(s string, a mem.Allocator) string {
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow c
+// vet:borrow s
+// vet:result 1 own
 func ToUpperSpecial(c unicode.SpecialCase, s string, a mem.Allocator = context.allocator) string {
 	return Map(c.ToUpper, s, a)
 }
@@ -894,6 +992,10 @@ func ToUpperSpecial(c unicode.SpecialCase, s string, a mem.Allocator = context.a
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow c
+// vet:borrow s
+// vet:result 1 own
 func ToLowerSpecial(c unicode.SpecialCase, s string, a mem.Allocator = context.allocator) string {
 	return Map(c.ToLower, s, a)
 }
@@ -904,6 +1006,10 @@ func ToLowerSpecial(c unicode.SpecialCase, s string, a mem.Allocator = context.a
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow c
+// vet:borrow s
+// vet:result 1 own
 func ToTitleSpecial(c unicode.SpecialCase, s string, a mem.Allocator = context.allocator) string {
 	return Map(c.ToTitle, s, a)
 }
@@ -914,6 +1020,10 @@ func ToTitleSpecial(c unicode.SpecialCase, s string, a mem.Allocator = context.a
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow s
+// vet:borrow replacement
+// vet:result 1 own
 func ToValidUTF8(s, replacement string, a mem.Allocator = context.allocator) string {
 	if simd.Enabled() {
 		if len(s) >= 128 {
@@ -924,6 +1034,10 @@ func ToValidUTF8(s, replacement string, a mem.Allocator = context.allocator) str
 }
 
 // toValidUTF8Generic is ToValidUTF8 as it is ported from Go.
+//
+// vet:borrow s
+// vet:borrow replacement
+// vet:result 1 own
 func toValidUTF8Generic(s, replacement string, a mem.Allocator) string {
 	b := NewBuilder(a)
 
@@ -975,6 +1089,9 @@ func toValidUTF8Generic(s, replacement string, a mem.Allocator) string {
 
 // TrimLeftFunc returns a slice of the string s with all leading
 // Unicode code points c satisfying f(c) removed.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func TrimLeftFunc(s string, f func(rune) bool) string {
 	i := indexFunc(s, f, false)
 	if i == -1 {
@@ -985,6 +1102,9 @@ func TrimLeftFunc(s string, f func(rune) bool) string {
 
 // TrimRightFunc returns a slice of the string s with all trailing
 // Unicode code points c satisfying f(c) removed.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func TrimRightFunc(s string, f func(rune) bool) string {
 	i := lastIndexFunc(s, f, false)
 	if i >= 0 {
@@ -998,18 +1118,25 @@ func TrimRightFunc(s string, f func(rune) bool) string {
 
 // TrimFunc returns a slice of the string s with all leading
 // and trailing Unicode code points c satisfying f(c) removed.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func TrimFunc(s string, f func(rune) bool) string {
 	return TrimRightFunc(TrimLeftFunc(s, f), f)
 }
 
 // IndexFunc returns the index into s of the first Unicode
 // code point satisfying f(c), or -1 if none do.
+//
+// vet:borrow s
 func IndexFunc(s string, f func(rune) bool) int {
 	return indexFunc(s, f, true)
 }
 
 // LastIndexFunc returns the index into s of the last
 // Unicode code point satisfying f(c), or -1 if none do.
+//
+// vet:borrow s
 func LastIndexFunc(s string, f func(rune) bool) int {
 	return lastIndexFunc(s, f, true)
 }
@@ -1017,6 +1144,8 @@ func LastIndexFunc(s string, f func(rune) bool) int {
 // indexFunc is the same as IndexFunc except that if
 // truth==false, the sense of the predicate function is
 // inverted.
+//
+// vet:borrow s
 func indexFunc(s string, f func(rune) bool, truth bool) int {
 	for i, r := range s {
 		if f(r) == truth {
@@ -1029,6 +1158,8 @@ func indexFunc(s string, f func(rune) bool, truth bool) int {
 // lastIndexFunc is the same as LastIndexFunc except that if
 // truth==false, the sense of the predicate function is
 // inverted.
+//
+// vet:borrow s
 func lastIndexFunc(s string, f func(rune) bool, truth bool) int {
 	for i := len(s); i > 0; {
 		r, size := utf8.DecodeLastRuneInString(s[0:i])
@@ -1059,6 +1190,8 @@ type asciiSet [256]bool
 
 // makeASCIISet creates a set of ASCII characters and reports whether all
 // characters in chars are ASCII.
+//
+// vet:borrow chars
 func makeASCIISet(chars string) (as asciiSet, ok bool) {
 	for i := 0; i < len(chars); i++ {
 		c := chars[i]
@@ -1087,6 +1220,10 @@ func shouldUseASCIISet(bufLen int) bool {
 
 // Trim returns a slice of the string s with all leading and
 // trailing Unicode code points contained in cutset removed.
+//
+// vet:borrow s
+// vet:borrow cutset
+// vet:result 1 borrow s
 func Trim(s, cutset string) string {
 	if s == "" || cutset == "" {
 		return s
@@ -1104,6 +1241,10 @@ func Trim(s, cutset string) string {
 // Unicode code points contained in cutset removed.
 //
 // To remove a prefix, use [TrimPrefix] instead.
+//
+// vet:borrow s
+// vet:borrow cutset
+// vet:result 1 borrow s
 func TrimLeft(s, cutset string) string {
 	if s == "" || cutset == "" {
 		return s
@@ -1117,6 +1258,8 @@ func TrimLeft(s, cutset string) string {
 	return trimLeftUnicode(s, cutset)
 }
 
+// vet:borrow s
+// vet:result 1 borrow s
 func trimLeftByte(s string, c byte) string {
 	for len(s) > 0 && s[0] == c {
 		s = s[1:]
@@ -1124,6 +1267,9 @@ func trimLeftByte(s string, c byte) string {
 	return s
 }
 
+// vet:borrow s
+// vet:borrow as
+// vet:result 1 borrow s
 func trimLeftASCII(s string, as *asciiSet) string {
 	for len(s) > 0 {
 		if !as.contains(s[0]) {
@@ -1134,6 +1280,9 @@ func trimLeftASCII(s string, as *asciiSet) string {
 	return s
 }
 
+// vet:borrow s
+// vet:borrow cutset
+// vet:result 1 borrow s
 func trimLeftUnicode(s, cutset string) string {
 	for len(s) > 0 {
 		r, n := utf8.DecodeRuneInString(s)
@@ -1149,6 +1298,10 @@ func trimLeftUnicode(s, cutset string) string {
 // Unicode code points contained in cutset removed.
 //
 // To remove a suffix, use [TrimSuffix] instead.
+//
+// vet:borrow s
+// vet:borrow cutset
+// vet:result 1 borrow s
 func TrimRight(s, cutset string) string {
 	if s == "" || cutset == "" {
 		return s
@@ -1162,6 +1315,8 @@ func TrimRight(s, cutset string) string {
 	return trimRightUnicode(s, cutset)
 }
 
+// vet:borrow s
+// vet:result 1 borrow s
 func trimRightByte(s string, c byte) string {
 	for len(s) > 0 && s[len(s)-1] == c {
 		s = s[:len(s)-1]
@@ -1169,6 +1324,9 @@ func trimRightByte(s string, c byte) string {
 	return s
 }
 
+// vet:borrow s
+// vet:borrow as
+// vet:result 1 borrow s
 func trimRightASCII(s string, as *asciiSet) string {
 	for len(s) > 0 {
 		if !as.contains(s[len(s)-1]) {
@@ -1179,6 +1337,9 @@ func trimRightASCII(s string, as *asciiSet) string {
 	return s
 }
 
+// vet:borrow s
+// vet:borrow cutset
+// vet:result 1 borrow s
 func trimRightUnicode(s, cutset string) string {
 	for len(s) > 0 {
 		r, n := rune(s[len(s)-1]), 1
@@ -1196,6 +1357,9 @@ func trimRightUnicode(s, cutset string) string {
 // TrimSpace returns a slice (substring) of the string s,
 // with all leading and trailing white space removed,
 // as defined by Unicode.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func TrimSpace(s string) string {
 	// Fast path for ASCII: look for the first ASCII non-space byte.
 	// In Go: for lo, c := range []byte(s), which does not copy there.
@@ -1229,12 +1393,20 @@ func TrimSpace(s string) string {
 
 // TrimPrefix returns s without the provided leading prefix string.
 // If s doesn't start with prefix, s is returned unchanged.
+//
+// vet:borrow s
+// vet:borrow prefix
+// vet:result 1 borrow s
 func TrimPrefix(s, prefix string) string {
 	return stringslite.TrimPrefix(s, prefix)
 }
 
 // TrimSuffix returns s without the provided trailing suffix string.
 // If s doesn't end with suffix, s is returned unchanged.
+//
+// vet:borrow s
+// vet:borrow suffix
+// vet:result 1 borrow s
 func TrimSuffix(s, suffix string) string {
 	return stringslite.TrimSuffix(s, suffix)
 }
@@ -1249,6 +1421,11 @@ func TrimSuffix(s, suffix string) string {
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow s
+// vet:borrow old
+// vet:borrow new
+// vet:result 1 own
 func Replace(s, old, new string, n int, a mem.Allocator = context.allocator) string {
 	if old == new || n == 0 {
 		// In Go: return s, to avoid allocation.
@@ -1297,6 +1474,11 @@ func Replace(s, old, new string, n int, a mem.Allocator = context.allocator) str
 // Allocates: the string is new memory of a, also when it is equal to an
 // argument, which the caller frees with Free(s, a). The empty string is
 // no memory.
+//
+// vet:borrow s
+// vet:borrow old
+// vet:borrow new
+// vet:result 1 own
 func ReplaceAll(s, old, new string, a mem.Allocator = context.allocator) string {
 	return Replace(s, old, new, -1, a)
 }
@@ -1304,6 +1486,9 @@ func ReplaceAll(s, old, new string, a mem.Allocator = context.allocator) string 
 // EqualFold reports whether s and t, interpreted as UTF-8 strings,
 // are equal under simple Unicode case-folding, which is a more general
 // form of case-insensitivity.
+//
+// vet:borrow s
+// vet:borrow t
 func EqualFold(s, t string) bool {
 	if simd.Enabled() {
 		if len(s) >= 64 && len(t) >= 64 {
@@ -1314,6 +1499,9 @@ func EqualFold(s, t string) bool {
 }
 
 // equalFoldGeneric is EqualFold as it is ported from Go.
+//
+// vet:borrow s
+// vet:borrow t
 func equalFoldGeneric(s, t string) bool {
 	// ASCII fast path
 	i := 0
@@ -1396,6 +1584,9 @@ func equalFoldGeneric(s, t string) bool {
 }
 
 // Index returns the index of the first instance of substr in s, or -1 if substr is not present in s.
+//
+// vet:borrow s
+// vet:borrow substr
 func Index(s, substr string) int {
 	return stringslite.Index(s, substr)
 }
@@ -1404,6 +1595,11 @@ func Index(s, substr string) int {
 // returning the text before and after sep.
 // The found result reports whether sep appears in s.
 // If sep does not appear in s, cut returns s, "", false.
+//
+// vet:borrow s
+// vet:borrow sep
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func Cut(s, sep string) (before, after string, found bool) {
 	return stringslite.Cut(s, sep)
 }
@@ -1412,6 +1608,10 @@ func Cut(s, sep string) (before, after string, found bool) {
 // and reports whether it found the prefix.
 // If s doesn't start with prefix, CutPrefix returns s, false.
 // If prefix is the empty string, CutPrefix returns s, true.
+//
+// vet:borrow s
+// vet:borrow prefix
+// vet:result 1 borrow s
 func CutPrefix(s, prefix string) (after string, found bool) {
 	return stringslite.CutPrefix(s, prefix)
 }
@@ -1420,6 +1620,10 @@ func CutPrefix(s, prefix string) (after string, found bool) {
 // and reports whether it found the suffix.
 // If s doesn't end with suffix, CutSuffix returns s, false.
 // If suffix is the empty string, CutSuffix returns s, true.
+//
+// vet:borrow s
+// vet:borrow suffix
+// vet:result 1 borrow s
 func CutSuffix(s, suffix string) (before string, found bool) {
 	return stringslite.CutSuffix(s, suffix)
 }
@@ -1428,6 +1632,11 @@ func CutSuffix(s, suffix string) (before string, found bool) {
 // returning the text before and after sep.
 // The found result reports whether sep appears in s.
 // If sep does not appear in s, CutLast returns s, "", false.
+//
+// vet:borrow s
+// vet:borrow sep
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func CutLast(s, sep string) (before, after string, found bool) {
 	if i := LastIndex(s, sep); i >= 0 {
 		return s[:i], s[i+len(sep):], true

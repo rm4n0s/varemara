@@ -53,6 +53,9 @@ func text(b [dynamic]byte) string {
 }
 
 // bytesOf returns the bytes of s, without a copy. Nothing writes to them.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data     unsafe.Pointer
@@ -68,6 +71,10 @@ func bytesOf(s string) []byte {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow charset
+// vet:borrow s
+// vet:result 1 own
 func (e WordEncoder) Encode(charset, s string, a mem.Allocator = context.allocator) string {
 	if !needsEncoding(s) {
 		return strings.Clone(s, a)
@@ -75,6 +82,7 @@ func (e WordEncoder) Encode(charset, s string, a mem.Allocator = context.allocat
 	return e.encodeWord(charset, s, a)
 }
 
+// vet:borrow s
 func needsEncoding(s string) bool {
 	for _, b := range s {
 		if (b < ' ' || b > '~') && b != '\t' {
@@ -85,6 +93,10 @@ func needsEncoding(s string) bool {
 }
 
 // encodeWord encodes a string into an encoded-word.
+//
+// vet:borrow charset
+// vet:borrow s
+// vet:result 1 own
 func (e WordEncoder) encodeWord(charset, s string, a mem.Allocator) string {
 	// Could use a hint like len(s)*3, but that's not enough for cases
 	// with word splits and too much for simpler inputs.
@@ -115,6 +127,9 @@ const (
 const maxBase64Len = maxContentLen / 4 * 3
 
 // bEncode encodes s using base64 encoding and appends it to buf.
+//
+// vet:borrow charset
+// vet:borrow s
 func (e WordEncoder) bEncode(buf [dynamic]byte, charset, s string) [dynamic]byte {
 	b := bytesOf(s)
 	// If the charset is not UTF-8 or if the content is short, do not bother
@@ -145,6 +160,9 @@ func (e WordEncoder) bEncode(buf [dynamic]byte, charset, s string) [dynamic]byte
 
 // qEncode encodes s using Q encoding and appends it to buf. It splits the
 // encoded-words when necessary.
+//
+// vet:borrow charset
+// vet:borrow s
 func (e WordEncoder) qEncode(buf [dynamic]byte, charset, s string) [dynamic]byte {
 	// We only split encoded-words when the charset is UTF-8.
 	if !isUTF8(charset) {
@@ -175,6 +193,8 @@ func (e WordEncoder) qEncode(buf [dynamic]byte, charset, s string) [dynamic]byte
 }
 
 // writeQString encodes s using Q encoding and appends it to buf.
+//
+// vet:borrow s
 func writeQString(buf [dynamic]byte, s string) [dynamic]byte {
 	for i := 0; i < len(s); i++ {
 		switch b := s[i]; {
@@ -192,6 +212,8 @@ func writeQString(buf [dynamic]byte, s string) [dynamic]byte {
 }
 
 // openWord appends the beginning of an encoded-word to buf.
+//
+// vet:borrow charset
 func (e WordEncoder) openWord(buf [dynamic]byte, charset string) [dynamic]byte {
 	buf = append(buf, "=?"...)
 	buf = append(buf, charset...)
@@ -208,12 +230,15 @@ func closeWord(buf [dynamic]byte) [dynamic]byte {
 }
 
 // splitWord closes the current encoded-word and opens a new one.
+//
+// vet:borrow charset
 func (e WordEncoder) splitWord(buf [dynamic]byte, charset string) [dynamic]byte {
 	buf = closeWord(buf)
 	buf = append(buf, ' ')
 	return e.openWord(buf, charset)
 }
 
+// vet:borrow charset
 func isUTF8(charset string) bool {
 	return strings.EqualFold(charset, "UTF-8")
 }
@@ -244,6 +269,9 @@ type WordDecoder struct {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow word
+// vet:result 1 own
 func (d *WordDecoder) Decode(word string, a mem.Allocator = context.allocator) string cant InvalidWord, InvalidHexByte, UnhandledCharset {
 	buf := make([dynamic]byte, a)
 	why, err := d.decodeWord(&buf, word)
@@ -263,6 +291,8 @@ func (d *WordDecoder) Decode(word string, a mem.Allocator = context.allocator) s
 }
 
 // decodeWord is Decode that appends to the array at buf.
+//
+// vet:borrow buf
 func (d *WordDecoder) decodeWord(buf *[dynamic]byte, word string) wrong cant {
 	// See https://tools.ietf.org/html/rfc2047#section-2 for details.
 	// Our decoder is permissive, we accept empty encoded-text.
@@ -310,6 +340,9 @@ func (s *scratch) allocator() mem.Allocator {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow header
+// vet:result 1 own
 func (d *WordDecoder) DecodeHeader(header string, a mem.Allocator = context.allocator) string cant UnhandledCharset {
 	// If there is no encoded-word, returns before creating a buffer.
 	i := strings.Index(header, "=?")
@@ -389,6 +422,9 @@ func (d *WordDecoder) DecodeHeader(header string, a mem.Allocator = context.allo
 }
 
 // decode returns the bytes of an encoded text in memory of a.
+//
+// vet:borrow text
+// vet:result 1 own
 func decode(encoding byte, text string, a mem.Allocator) ([]byte, wrong) cant {
 	switch encoding {
 	case 'B', 'b':
@@ -401,6 +437,8 @@ func decode(encoding byte, text string, a mem.Allocator) ([]byte, wrong) cant {
 }
 
 // convert appends the characters of content to the array at buf.
+//
+// vet:borrow buf
 func (d *WordDecoder) convert(buf *[dynamic]byte, charset string, content []byte) wrong cant {
 	switch {
 	case strings.EqualFold("utf-8", charset):
@@ -434,6 +472,7 @@ type appender struct {
 	buf *[dynamic]byte
 }
 
+// vet:borrow p
 func (a appender) Write(p []byte) int {
 	*a.buf = append(*a.buf, p...)
 	return len(p)
@@ -441,6 +480,8 @@ func (a appender) Write(p []byte) int {
 
 // hasNonWhitespace reports whether s (assumed to be ASCII) contains at least
 // one byte of non-whitespace.
+//
+// vet:borrow s
 func hasNonWhitespace(s string) bool {
 	for _, b := range s {
 		switch b {
@@ -455,6 +496,9 @@ func hasNonWhitespace(s string) bool {
 }
 
 // qDecode decodes a Q encoded string.
+//
+// vet:borrow s
+// vet:result 1 own
 func qDecode(s string, a mem.Allocator) ([]byte, wrong) {
 	dec := make([]byte, len(s), a)
 	n := 0

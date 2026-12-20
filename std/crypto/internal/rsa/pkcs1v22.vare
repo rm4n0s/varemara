@@ -32,6 +32,8 @@ import (
 //
 
 // incCounter increments a four byte, big-endian counter.
+//
+// vet:borrow c
 func incCounter(c *[4]byte) {
 	if c[3]++; c[3] != 0 {
 		return
@@ -47,6 +49,9 @@ func incCounter(c *[4]byte) {
 
 // mgf1XOR XORs the bytes in out with a mask generated using the MGF1 function
 // specified in PKCS #1 v2.1.
+//
+// vet:borrow out
+// vet:borrow seed
 func mgf1XOR(out []byte, hash hash.Hash, seed []byte) {
 	var counter [4]byte
 	digest := make([dynamic]byte, 0, hash.Size())
@@ -70,6 +75,10 @@ func mgf1XOR(out []byte, hash hash.Hash, seed []byte) {
 
 // emsaPSSEncode returns the encoded message, in memory of context.allocator. The
 // second result is false, and there is no memory, when the message is too long.
+//
+// vet:borrow mHash
+// vet:borrow salt
+// vet:result 1 own
 func emsaPSSEncode(mHash []byte, emBits int, salt []byte, hash hash.Hash) ([]byte, bool) cant WrongHashLength {
 	// See RFC 8017, Section 9.1.1.
 
@@ -150,6 +159,9 @@ func emsaPSSEncode(mHash []byte, emBits int, salt []byte, hash hash.Hash) ([]byt
 const pssSaltLengthAutodetect = -1
 
 // emsaPSSVerify reports whether em is an encoding of mHash. It changes em.
+//
+// vet:borrow mHash
+// vet:borrow em
 func emsaPSSVerify(mHash, em []byte, emBits, sLen int, hash hash.Hash) bool {
 	// See RFC 8017, Section 9.1.2.
 
@@ -252,6 +264,8 @@ func emsaPSSVerify(mHash, em []byte, emBits, sLen int, hash hash.Hash) bool {
 
 // PSSMaxSaltLength returns the maximum salt length for a given public key and
 // hash function. It fails with MessageTooLong when the key has no room for the hash.
+//
+// vet:borrow pub
 func PSSMaxSaltLength(pub *PublicKey, hash hash.Hash) int cant MessageTooLong {
 	saltLength := (pub.N.BitLen()-1+7)/8 - 2 - hash.Size()
 	if saltLength < 0 {
@@ -266,6 +280,10 @@ func PSSMaxSaltLength(pub *PublicKey, hash hash.Hash) int cant MessageTooLong {
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(sig, a).
+//
+// vet:borrow priv
+// vet:borrow hashed
+// vet:result 1 own
 func SignPSS(rand io.Reader, priv *PrivateKey, hash hash.Hash, hashed []byte, saltLength int, a mem.Allocator = context.allocator) []byte cant NegativeSaltLength, MessageTooLong, Decryption {
 	// Note that while we don't commit to deterministic execution with respect
 	// to the rand stream, we also never applied MaybeReadByte, so per Hyrum's
@@ -308,6 +326,10 @@ func SignPSS(rand io.Reader, priv *PrivateKey, hash hash.Hash, hashed []byte, sa
 
 // VerifyPSS verifies sig with RSASSA-PSS automatically detecting the salt length.
 // It fails with Verification when sig is not a signature of digest by this key.
+//
+// vet:borrow pub
+// vet:borrow digest
+// vet:borrow sig
 func VerifyPSS(pub *PublicKey, hash hash.Hash, digest []byte, sig []byte) cant Verification {
 	try checkPublicKey(pub)
 	if !verifyPSS(pub, hash, digest, sig, pssSaltLengthAutodetect) {
@@ -318,6 +340,10 @@ func VerifyPSS(pub *PublicKey, hash hash.Hash, digest []byte, sig []byte) cant V
 // VerifyPSSWithSaltLength verifies sig with RSASSA-PSS and an expected salt length.
 // It fails with Verification when sig is not a signature of digest by this key with
 // a salt of that length.
+//
+// vet:borrow pub
+// vet:borrow digest
+// vet:borrow sig
 func VerifyPSSWithSaltLength(pub *PublicKey, hash hash.Hash, digest []byte, sig []byte, saltLength int) cant NegativeSaltLength, Verification {
 	if saltLength < 0 {
 		fail NegativeSaltLength("crypto/rsa: salt length cannot be negative")
@@ -330,6 +356,10 @@ func VerifyPSSWithSaltLength(pub *PublicKey, hash hash.Hash, digest []byte, sig 
 
 // verifyPSS reports whether the signature is right, for a public key that was
 // checked. What is wrong with it nobody is told.
+//
+// vet:borrow pub
+// vet:borrow digest
+// vet:borrow sig
 func verifyPSS(pub *PublicKey, hash hash.Hash, digest []byte, sig []byte, saltLength int) bool {
 	if len(sig) != pub.Size() {
 		return false
@@ -365,6 +395,11 @@ func verifyPSS(pub *PublicKey, hash hash.Hash, digest []byte, sig []byte, saltLe
 //
 // Allocates: the ciphertext is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow pub
+// vet:borrow msg
+// vet:borrow label
+// vet:result 1 own
 func EncryptOAEP(hash, mgfHash hash.Hash, random io.Reader, pub *PublicKey, msg []byte, label []byte, a mem.Allocator = context.allocator) []byte cant MessageTooLong {
 	// Note that while we don't commit to deterministic execution with respect
 	// to the random stream, we also never applied MaybeReadByte, so per Hyrum's
@@ -405,6 +440,11 @@ func EncryptOAEP(hash, mgfHash hash.Hash, random io.Reader, pub *PublicKey, msg 
 //
 // Allocates: the plaintext is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:borrow label
+// vet:result 1 own
 func DecryptOAEP(hash, mgfHash hash.Hash, priv *PrivateKey, ciphertext []byte, label []byte, a mem.Allocator = context.allocator) []byte cant Decryption {
 	plaintext, ok := decryptOAEP(hash, mgfHash, priv, ciphertext, label, a)
 	if !ok {
@@ -415,6 +455,11 @@ func DecryptOAEP(hash, mgfHash hash.Hash, priv *PrivateKey, ciphertext []byte, l
 
 // decryptOAEP returns false when there is no plaintext. Every reason for that has
 // the one fail statement above, so that no error can tell them apart.
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:borrow label
+// vet:result 1 own
 func decryptOAEP(hash, mgfHash hash.Hash, priv *PrivateKey, ciphertext []byte, label []byte, a mem.Allocator) ([]byte, bool) {
 	k := priv.pub.Size()
 	if len(ciphertext) > k ||

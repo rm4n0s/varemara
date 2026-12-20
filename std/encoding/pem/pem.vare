@@ -59,6 +59,9 @@ func (b *Block) Free() {
 }
 
 // viewOf returns the bytes b as a string, which is a view.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func viewOf(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -71,6 +74,10 @@ func viewOf(b []byte) string {
 // line bytes. The remainder of the byte array (also not including the new line
 // bytes) is also returned and this will always be smaller than the original
 // argument.
+//
+// vet:borrow data
+// vet:result 1 borrow data
+// vet:result 2 borrow data
 func getLine(data []byte) (line, rest []byte, consumed int) {
 	i := bytes.IndexByte(data, '\n')
 	var j int
@@ -141,6 +148,10 @@ var (
 // Allocates: the block is memory of a, with copies of everything, so data may go
 // before it. The caller gives it back with [Block.Free]. A nil block has no
 // memory.
+//
+// vet:borrow data
+// vet:result 1 own
+// vet:result 2 borrow data
 func Decode(data []byte, a mem.Allocator = context.allocator) (p *Block, rest []byte) {
 	// pemStart begins with a newline. However, at the very beginning of
 	// the byte array, we'll accept the start string without it.
@@ -253,6 +264,10 @@ func Decode(data []byte, a mem.Allocator = context.allocator) (p *Block, rest []
 
 // newBlock returns the block with that type, the headers in the lines of
 // headers, and the contents decoded, which are memory of a.
+//
+// vet:borrow typeLine
+// vet:borrow headers
+// vet:result 1 own
 func newBlock(typeLine, headers, decoded []byte, a mem.Allocator) *Block {
 	p := new(Block, a)
 	p.alloc = a
@@ -287,6 +302,7 @@ type lineBreaker struct {
 
 var nl = []byte{'\n'}
 
+// vet:borrow b
 func (l *lineBreaker) Write(b []byte) (n int) cant {
 	total := len(b)
 	for l.used+len(b) >= pemLineLength {
@@ -310,6 +326,8 @@ func (l *lineBreaker) Close() cant {
 	}
 }
 
+// vet:borrow k
+// vet:borrow v
 func writeHeader(out io.Writer, k, v string) cant {
 	for _, s := range []string{k, ": ", v, "\n"} {
 		_ = try io.WriteString(out, s)
@@ -321,6 +339,8 @@ func writeHeader(out io.Writer, k, v string) cant {
 // It fails with HeaderKey, before anything is written, when the key of a header
 // has a colon: the metadata "key" is that key. An error of out is passed on as
 // it is.
+//
+// vet:borrow b
 func Encode(out io.Writer, b *Block) cant HeaderKey {
 	// Check for invalid block before writing any output.
 	for k := range b.Headers {
@@ -377,6 +397,9 @@ func Encode(out io.Writer, b *Block) cant HeaderKey {
 //
 // Allocates: the result is one block of a, which the caller frees with
 // free(text, a).
+//
+// vet:borrow b
+// vet:result 1 own
 func EncodeToMemory(b *Block, a mem.Allocator = context.allocator) []byte {
 	var buf bytes.Buffer
 	defer buf.Free()

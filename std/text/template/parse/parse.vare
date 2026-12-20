@@ -93,6 +93,11 @@ func (t *Tree) Copy(a mem.Allocator = context.allocator) *Tree {
 // templates described in the argument string. The top-level template will be
 // given the specified name. If an error is encountered, parsing stops and the
 // error is returned. Allocates from context.allocator: see [ParseIn].
+//
+// vet:borrow name
+// vet:borrow text
+// vet:borrow leftDelim
+// vet:borrow rightDelim
 func Parse(name, text, leftDelim, rightDelim string, funcs ...map[string]any) map[string]*Tree cant {
 	return try ParseIn(context.allocator, name, text, leftDelim, rightDelim, funcs...)
 }
@@ -100,6 +105,11 @@ func Parse(name, text, leftDelim, rightDelim string, funcs ...map[string]any) ma
 // ParseIn is Parse with the allocator first. Allocates: the map, the trees
 // in it and everything in them are memory of a, which the caller gives back
 // by giving a an arena and destroying it.
+//
+// vet:borrow name
+// vet:borrow text
+// vet:borrow leftDelim
+// vet:borrow rightDelim
 func ParseIn(a mem.Allocator, name, text, leftDelim, rightDelim string, funcs ...map[string]any) map[string]*Tree cant {
 	treeSet := make(map[string]*Tree, a)
 	t := NewIn(a, name)
@@ -189,6 +199,9 @@ func NewIn(a mem.Allocator, name string, funcs ...map[string]any) *Tree {
 // The receiver is only used when the node does not have a pointer to the tree inside,
 // which can occur in old code. Allocates: the caller frees both strings with
 // strings.Free(s, a).
+//
+// vet:result 1 own
+// vet:result 2 own
 func (t *Tree) ErrorContext(n Node, a mem.Allocator = context.allocator) (location, ctx string) {
 	pos := int(n.Position())
 	tree := n.tree()
@@ -211,6 +224,8 @@ func (t *Tree) ErrorContext(n Node, a mem.Allocator = context.allocator) (locati
 // errorf formats the error and terminates processing: it fails with the tag
 // Syntax, whose metadata are name (the name of the top-level template), line
 // and text, which is Go's whole text, "template: name:line: ...".
+//
+// vet:borrow format
 func (t *Tree) errorf(format string, args ...any) cant Syntax {
 	t.Root = nil
 	fail Syntax("template: syntax error", name: t.ParseName, line: t.token[0].line,
@@ -218,6 +233,8 @@ func (t *Tree) errorf(format string, args ...any) cant Syntax {
 }
 
 // expect consumes the next token and guarantees it has the required type.
+//
+// vet:borrow ctx
 func (t *Tree) expect(expected itemType, ctx string) item cant {
 	token := t.nextNonSpace()
 	if token.typ != expected {
@@ -227,6 +244,8 @@ func (t *Tree) expect(expected itemType, ctx string) item cant {
 }
 
 // expectOneOf consumes the next token and guarantees it has one of the required types.
+//
+// vet:borrow ctx
 func (t *Tree) expectOneOf(expected1, expected2 itemType, ctx string) item cant {
 	token := t.nextNonSpace()
 	if token.typ != expected1 && token.typ != expected2 {
@@ -236,6 +255,8 @@ func (t *Tree) expectOneOf(expected1, expected2 itemType, ctx string) item cant 
 }
 
 // unexpected complains about the token and terminates processing.
+//
+// vet:borrow ctx
 func (t *Tree) unexpected(token item, ctx string) cant {
 	if token.typ == itemError {
 		extra := ""
@@ -280,6 +301,8 @@ func (t *Tree) stopParse() {
 // the treeSet map. The text is copied into the memory of the tree, which is
 // the allocator of New; so is everything that the parse makes, and nothing of
 // it is given back when the parse fails.
+//
+// vet:borrow text
 func (t *Tree) Parse(text, leftDelim, rightDelim string, treeSet map[string]*Tree, funcs ...map[string]any) *Tree cant Syntax {
 	err := t.parseText(text, leftDelim, rightDelim, treeSet, funcs)
 	if err != nil {
@@ -297,6 +320,8 @@ func (t *Tree) Parse(text, leftDelim, rightDelim string, treeSet map[string]*Tre
 // parseText is the body of Parse, which Go's Parse recovers a panic around.
 // What it makes is memory of the tree: the allocator of the context is the
 // one of the tree in it, and in what it calls.
+//
+// vet:borrow text
 func (t *Tree) parseText(text, leftDelim, rightDelim string, treeSet map[string]*Tree, funcs []map[string]any) cant {
 	context.allocator = t.allocator()
 	defer t.stopParse()
@@ -526,6 +551,8 @@ func (t *Tree) continueControl(pos Pos, line int) Node cant {
 // Pipeline:
 //
 //	declarations? command ('|' command)*
+//
+// vet:borrow ctx
 func (t *Tree) pipeline(ctx string, end itemType) (pipe *PipeNode) cant {
 	token := t.peekNonSpace()
 	pipe = t.newPipeline(token.pos, token.line, nil)
@@ -585,6 +612,8 @@ decls:
 	}
 }
 
+// vet:borrow pipe
+// vet:borrow ctx
 func (t *Tree) checkPipeline(pipe *PipeNode, ctx string) cant {
 	// Reject empty pipelines
 	if len(pipe.Cmds) == 0 {
@@ -600,6 +629,7 @@ func (t *Tree) checkPipeline(pipe *PipeNode, ctx string) cant {
 	}
 }
 
+// vet:borrow ctx
 func (t *Tree) parseControl(ctx string) (pos Pos, line int, pipe *PipeNode, list, elseList *ListNode) cant {
 	defer t.popVars(len(t.vars))
 	pipe = try t.pipeline(ctx, itemRightDelim)
@@ -756,6 +786,7 @@ func (t *Tree) templateControl() Node cant {
 	return t.newTemplate(token.pos, token.line, name, pipe)
 }
 
+// vet:borrow ctx
 func (t *Tree) parseTemplateName(token item, ctx string) (name string) cant {
 	switch token.typ {
 	case itemString, itemRawString:
@@ -893,6 +924,8 @@ func (t *Tree) term() Node cant {
 }
 
 // hasFunction reports if a function name exists in the Tree's maps.
+//
+// vet:borrow name
 func (t *Tree) hasFunction(name string) bool {
 	for _, funcMap := range t.funcs {
 		if funcMap == nil {

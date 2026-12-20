@@ -89,6 +89,9 @@ func (p *Package) importer() string {
 // and so does "dump types" of vare/types.
 //
 // Allocates: the text is one block of a.
+//
+// vet:borrow set
+// vet:result 1 own
 func (p *Package) TypeLines(set *scanner.Set, a mem.Allocator = context.allocator) string {
 	if p.Result == nil || p.Result.Info == nil {
 		return ""
@@ -224,6 +227,9 @@ func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics,
 // A mistake in the file is a diagnostic in diags, and the module is then the directory of
 // the file under its own name. FindModule fails with the tag ModuleNotFound when dir is not
 // a directory that can be read, or a vare.mod that cannot be.
+//
+// vet:borrow set
+// vet:borrow diags
 func FindModule(dir string, set *scanner.Set, diags *scanner.Diagnostics) *Module cant ModuleNotFound {
 	a := context.allocator
 	abs, err := filepath.Abs(dir, a)
@@ -260,6 +266,9 @@ func FindModule(dir string, set *scanner.Set, diags *scanner.Diagnostics) *Modul
 
 // modulePath reads the content of a vare.mod: empty lines, comments that start with "//",
 // and one line "module <path>". It returns the path, or "" after a diagnostic.
+//
+// vet:borrow file
+// vet:borrow diags
 func modulePath(file *scanner.File, diags *scanner.Diagnostics) string {
 	path := ""
 	offset := 0
@@ -293,6 +302,8 @@ func modulePath(file *scanner.File, diags *scanner.Diagnostics) string {
 
 // validImportPath reports whether path can be an import path: names of letters, digits and
 // the characters "._-~", with "/" between them.
+//
+// vet:borrow path
 func validImportPath(path string) bool {
 	for _, elem := range strings.Split(path, "/", context.temp) {
 		if elem == "" || elem == "." || elem == ".." {
@@ -332,6 +343,7 @@ type loader struct {
 	outerPath string   // the import path of the outer test package, or "" when there is none
 }
 
+// vet:borrow files
 func packageName(files []*ast.File) string {
 	for _, f := range files {
 		if f.Name != nil {
@@ -342,6 +354,8 @@ func packageName(files []*ast.File) string {
 }
 
 // hasStd reports whether the standard library has the package with the import path.
+//
+// vet:borrow importPath
 func (ld *loader) hasStd(importPath string) bool {
 	if ld.std == "" {
 		return false
@@ -351,6 +365,8 @@ func (ld *loader) hasStd(importPath string) bool {
 }
 
 // imports loads what the files of p import.
+//
+// vet:borrow p
 func (ld *loader) imports(p *Package) cant {
 	for _, file := range p.Files {
 		for _, spec := range file.Imports {
@@ -385,6 +401,8 @@ func (ld *loader) imports(p *Package) cant {
 
 // usesContext returns where the first grow statement or context.fate of the files stands,
 // and where the first context.cancel does: no position when there is none.
+//
+// vet:borrow files
 func usesContext(files []*ast.File) (fate, tok scanner.Pos) {
 	fate, tok = scanner.NoPos, scanner.NoPos
 	for _, file := range files {
@@ -413,6 +431,9 @@ func usesContext(files []*ast.File) (fate, tok scanner.Pos) {
 
 // load returns the package with the import path given, which a file of from imports at pos.
 // A package that cannot be imported is a diagnostic at pos and a nil package.
+//
+// vet:borrow importPath
+// vet:borrow from
 func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Package cant {
 	a := context.allocator
 	if !validImportPath(importPath) {
@@ -510,6 +531,8 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 
 // moduleDir returns the directory of the package with the import path given when the path
 // is one of the module, as the diagnostics name it.
+//
+// vet:borrow importPath
 func (ld *loader) moduleDir(importPath string) (string, bool) {
 	rest, ok := strings.CutPrefix(importPath, ld.mod.Path)
 	if !ok || rest != "" && rest[0] != '/' {
@@ -522,6 +545,8 @@ func (ld *loader) moduleDir(importPath string) (string, bool) {
 // display returns the absolute directory dir as the diagnostics name it: from the current
 // directory when the package to load was named that way, so that all files of a program
 // are named alike.
+//
+// vet:borrow dir
 func (ld *loader) display(dir string) string {
 	if !ld.relative {
 		return strings.Clone(dir, context.allocator)
@@ -538,6 +563,8 @@ func (ld *loader) display(dir string) string {
 }
 
 // cycle describes the cycle that an import of importPath closes: "a imports b, b imports a".
+//
+// vet:borrow importPath
 func (ld *loader) cycle(importPath string) string {
 	start := 0
 	for i, p := range ld.stack {
@@ -558,6 +585,9 @@ func (ld *loader) cycle(importPath string) string {
 // the package that imports, and std says that it is a package of the standard library: the
 // directory internal at the top of an import path is the library's, and only the library
 // imports what is under it. It returns the message for an import that breaks the rule.
+//
+// vet:borrow importPath
+// vet:borrow from
 func internalRule(importPath, from string, std bool) string {
 	elems := strings.Split(importPath, "/", context.temp)
 	for i, elem := range elems {
@@ -581,12 +611,16 @@ func internalRule(importPath, from string, std bool) string {
 
 // wanted reports whether a file with the name given is a source file of a build with the
 // loader's layer to the system; a test file never is.
+//
+// vet:borrow name
 func (ld *loader) wanted(name string) bool {
 	return !strings.HasSuffix(name, TestSuffix) && ld.wantedTest(name)
 }
 
 // wantedTest is wanted for a package with its test files: the layer of one of those is in its name
 // before "_test" (LoadTest).
+//
+// vet:borrow name
 func (ld *loader) wantedTest(name string) bool {
 	if !strings.HasSuffix(name, SourceExt) {
 		return false
@@ -596,6 +630,8 @@ func (ld *loader) wantedTest(name string) bool {
 
 // ofLayer reports whether a file belongs to a build with the loader's layer to the system,
 // by its name without its ending.
+//
+// vet:borrow base
 func (ld *loader) ofLayer(base string) bool {
 	for _, layer := range [...]string{LayerLibc, LayerLinux, LayerFreestanding} {
 		if strings.HasSuffix(base, cat("_", layer)) {
@@ -607,6 +643,8 @@ func (ld *loader) ofLayer(base string) bool {
 
 // hosted reports whether one of the files has //vare:hosted above its package clause: the
 // package is for programs on an operating system.
+//
+// vet:borrow files
 func hosted(files []*ast.File) bool {
 	for _, f := range files {
 		for _, d := range f.Directives {
@@ -651,6 +689,9 @@ func (ld *loader) parse(path string) []*ast.File cant {
 }
 
 // needFiles fails with the tag NoSourceFiles for a directory that has no source file.
+//
+// vet:borrow names
+// vet:borrow path
 func needFiles(names []string, path string) cant NoSourceFiles {
 	if len(names) == 0 {
 		fail NoSourceFiles("no source files in the directory", path: path)
@@ -666,6 +707,9 @@ func (ld *loader) needStd() cant StdNotFound {
 
 // parseNames parses the files with the names given, and adds them to the set. shown is the
 // name that the diagnostics give each file, or nil for the name on the disk.
+//
+// vet:borrow names
+// vet:borrow shown
 func (ld *loader) parseNames(names, shown []string) []*ast.File cant {
 	var files []*ast.File
 	for i, name := range names {
@@ -680,6 +724,8 @@ func (ld *loader) parseNames(names, shown []string) []*ast.File cant {
 
 // readSource reads a source file of a package; a file that cannot be read makes the package
 // unreadable.
+//
+// vet:borrow name
 func readSource(name string) *scanner.File cant PackageReadFailed {
 	file, err := scanner.ReadFile(name)
 	if err != nil {
@@ -690,6 +736,8 @@ func readSource(name string) *scanner.File cant PackageReadFailed {
 
 // parseStd parses the package of the standard library with the import path given. It
 // reports whether there is such a package.
+//
+// vet:borrow importPath
 func (ld *loader) parseStd(importPath string) ([]*ast.File, bool) cant {
 	a := context.allocator
 	try ld.needStd()
@@ -714,6 +762,9 @@ func (ld *loader) parseStd(importPath string) ([]*ast.File, bool) cant {
 
 // check runs the checker over the package p, once: with what it imports, and with the
 // runtime on the side, which has the types of the context.
+//
+// vet:borrow p
+// vet:borrow runtime
 func (ld *loader) check(p, runtime *Package) {
 	if p.Result != nil {
 		return
@@ -735,6 +786,9 @@ func (ld *loader) check(p, runtime *Package) {
 // checkAll checks every package that was loaded, those of order last, when no file has a
 // syntax error, and then, when the program has no mistake (no diagnostic since before), the
 // route literals of every package against the call graph of them all (SPEC §8.6).
+//
+// vet:borrow order
+// vet:borrow runtime
 func (ld *loader) checkAll(order []*Package, runtime *Package, before int) {
 	if ld.syntaxErrors {
 		return
@@ -768,6 +822,8 @@ func (ld *loader) checkRoutes() {
 // without a mistake.
 //
 // Allocates: the graph is memory of the allocator of the context, and so are the nodes.
+//
+// vet:borrow pkgs
 func CallGraph(pkgs []*Package) *routes.Graph {
 	var all []routes.Package
 	seen := make(map[*Package]bool, context.temp)
@@ -779,6 +835,8 @@ func CallGraph(pkgs []*Package) *routes.Graph {
 
 // visit adds p to the list after the packages that it imports, in the order of their paths,
 // once each.
+//
+// vet:borrow p
 func visit(all []routes.Package, seen map[*Package]bool, p *Package) []routes.Package {
 	if p == nil || seen[p] {
 		return all

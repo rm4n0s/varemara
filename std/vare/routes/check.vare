@@ -15,6 +15,9 @@ import (
 // program, a diagnostic; a route that it can take is never refused, so
 // where the graph cannot know (a function value, an interface) it has
 // the edge. It returns the graph.
+//
+// vet:borrow pkgs
+// vet:borrow diags
 func Check(pkgs []Package, diags *scanner.Diagnostics) *Graph {
 	g := Build(pkgs)
 
@@ -111,6 +114,8 @@ func Check(pkgs []Package, diags *scanner.Diagnostics) *Graph {
 }
 
 // noStep says why none of the nodes is a step, or "" when one is.
+//
+// vet:borrow nodes
 func noStep(nodes []*Node) string {
 	why := ""
 	for _, n := range nodes {
@@ -130,6 +135,8 @@ func noStep(nodes []*Node) string {
 // (SPEC §8.3): those that call branch with that constant; and, when the
 // program has no function of the name, those that call it with a name
 // that is not a constant, which may be any name. The list is in context.temp.
+//
+// vet:borrow name
 func (g *Graph) givers(name string) []*Node {
 	givers := joined(context.temp, nil, g.branches[name])
 	if len(g.byName[name]) == 0 {
@@ -146,6 +153,9 @@ func (g *Graph) givers(name string) []*Node {
 // another name of the same function, and below the function itself: the
 // first name of a function takes the place of its step, but not under a
 // place that the function kept and resumed (SPEC §8.4).
+//
+// vet:borrow a
+// vet:borrow b
 func (g *Graph) Calls(a, b string) bool {
 	to, named := g.byName[b], g.givers(b)
 	from := joined(context.temp, g.byName[a], g.givers(a))
@@ -180,6 +190,9 @@ func (n *Node) callsByAddress() bool {
 // its cant or its grows list, or in that of a function that it calls and
 // that is no step, whose error or leaf has the route of its caller (SPEC
 // §12.3).
+//
+// vet:borrow name
+// vet:borrow tag
 func (g *Graph) hasTag(name, tag string) bool {
 	for _, n := range joined(context.temp, g.byName[name], g.givers(name)) {
 		if hasString(n.Tags, tag) || hasString(n.lent, tag) || hasString(n.Grows, tag) || hasString(n.lentOut, tag) {
@@ -191,6 +204,8 @@ func (g *Graph) hasTag(name, tag string) bool {
 
 // tagList writes the tags of the functions with the name given, for a
 // message (in context.temp).
+//
+// vet:borrow name
 func (g *Graph) tagList(name string) string {
 	var tags, grown []string
 	for _, n := range joined(context.temp, g.byName[name], g.givers(name)) {

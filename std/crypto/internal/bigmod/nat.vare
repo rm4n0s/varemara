@@ -141,6 +141,8 @@ func (x *Nat) reset(n int) *Nat {
 }
 
 // clearLimbs sets every limb to 0.
+//
+// vet:borrow limbs
 func clearLimbs(limbs []uint) {
 	for i := range limbs {
 		limbs[i] = 0
@@ -152,6 +154,8 @@ func clearLimbs(limbs []uint) {
 //
 // The announced length of x is set based on the actual bit size of the input,
 // ignoring leading zeroes.
+//
+// vet:borrow b
 func (x *Nat) resetToBytes(b []byte) *Nat {
 	x.reset((len(b) + _S - 1) / _S)
 	if !x.setBytes(b) {
@@ -174,6 +178,8 @@ func (x *Nat) trim() *Nat {
 }
 
 // set assigns x = y, optionally resizing x to the appropriate size.
+//
+// vet:borrow y
 func (x *Nat) set(y *Nat) *Nat {
 	x.reset(len(y.limbs))
 	copy(x.limbs, y.limbs)
@@ -189,6 +195,8 @@ func (x *Nat) Bits() []uint {
 
 // SetBits assigns x = y, where y is a slice of little-endian uint. x is resized
 // to the length of y.
+//
+// vet:borrow y
 func (x *Nat) SetBits(y []uint) *Nat {
 	x.reset(len(y))
 	copy(x.limbs, y)
@@ -202,6 +210,9 @@ func (x *Nat) SetBits(y []uint) *Nat {
 //
 // Allocates: the slice is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow m
+// vet:result 1 own
 func (x *Nat) Bytes(m *Modulus, a mem.Allocator = context.allocator) []byte {
 	i := m.Size()
 	bytes := make([]byte, i, a)
@@ -225,6 +236,9 @@ func (x *Nat) Bytes(m *Modulus, a mem.Allocator = context.allocator) []byte {
 // SetBytes fails with OverflowsModulus if b >= m, and then x has no value.
 //
 // The output will be resized to the size of m and overwritten.
+//
+// vet:borrow b
+// vet:borrow m
 func (x *Nat) SetBytes(b []byte, m *Modulus) *Nat cant OverflowsModulus {
 	x.resetFor(m)
 	if !x.setBytes(b) || x.cmpGeq(&m.nat) == yes {
@@ -238,6 +252,9 @@ func (x *Nat) SetBytes(b []byte, m *Modulus) *Nat cant OverflowsModulus {
 // reduces overflowing values up to 2^⌈log2(m)⌉ - 1.
 //
 // The output will be resized to the size of m and overwritten.
+//
+// vet:borrow b
+// vet:borrow m
 func (x *Nat) SetOverflowingBytes(b []byte, m *Modulus) *Nat cant OverflowsSize {
 	x.resetFor(m)
 	ok := x.setBytes(b)
@@ -253,6 +270,8 @@ func (x *Nat) SetOverflowingBytes(b []byte, m *Modulus) *Nat cant OverflowsSize 
 
 // bigEndianUint returns the contents of buf interpreted as a
 // big-endian encoded uint value.
+//
+// vet:borrow buf
 func bigEndianUint(buf []byte) uint {
 	if _W == 64 {
 		return uint(byteorder.BEUint64(buf))
@@ -262,6 +281,8 @@ func bigEndianUint(buf []byte) uint {
 
 // setBytes sets the limbs that x has to b, and reports whether b fits into them.
 // They must be 0.
+//
+// vet:borrow b
 func (x *Nat) setBytes(b []byte) bool {
 	i, k := len(b), 0
 	for k < len(x.limbs) && i >= _S {
@@ -288,6 +309,8 @@ func (x *Nat) SetUint(y uint) *Nat {
 // Equal returns 1 if x == y, and 0 otherwise.
 //
 // Both operands must have the same announced length.
+//
+// vet:borrow y
 func (x *Nat) Equal(y *Nat) choice {
 	// Eliminate bounds checks in the loop.
 	size := len(x.limbs)
@@ -335,6 +358,8 @@ func (x *Nat) IsOne() choice {
 //
 // The length of x must be the same as the modulus. x must already be reduced
 // modulo m.
+//
+// vet:borrow m
 func (x *Nat) IsMinusOne(m *Modulus) choice {
 	// x == m - 1 is x + 1 == m, which needs no memory for m - 1. (x + 1 does
 	// not overflow the limbs, since x < m.)
@@ -378,6 +403,8 @@ func (x *Nat) TrailingZeroBitsVarTime() uint {
 // cmpGeq returns 1 if x >= y, and 0 otherwise.
 //
 // Both operands must have the same announced length.
+//
+// vet:borrow y
 func (x *Nat) cmpGeq(y *Nat) choice {
 	// Eliminate bounds checks in the loop.
 	size := len(x.limbs)
@@ -396,6 +423,8 @@ func (x *Nat) cmpGeq(y *Nat) choice {
 // assign sets x <- y if on == 1, and does nothing otherwise.
 //
 // Both operands must have the same announced length.
+//
+// vet:borrow y
 func (x *Nat) assign(on choice, y *Nat) *Nat {
 	// Eliminate bounds checks in the loop.
 	size := len(x.limbs)
@@ -412,6 +441,8 @@ func (x *Nat) assign(on choice, y *Nat) *Nat {
 // add computes x += y and returns the carry.
 //
 // Both operands must have the same announced length.
+//
+// vet:borrow y
 func (x *Nat) add(y *Nat) (c uint) {
 	// Eliminate bounds checks in the loop.
 	size := len(x.limbs)
@@ -427,6 +458,8 @@ func (x *Nat) add(y *Nat) (c uint) {
 // sub computes x -= y. It returns the borrow of the subtraction.
 //
 // Both operands must have the same announced length.
+//
+// vet:borrow y
 func (x *Nat) sub(y *Nat) (c uint) {
 	// Eliminate bounds checks in the loop.
 	size := len(x.limbs)
@@ -442,6 +475,8 @@ func (x *Nat) sub(y *Nat) (c uint) {
 // addIf computes x += y if on == 1, and x += 0 otherwise, and returns the carry.
 //
 // Both operands must have the same announced length.
+//
+// vet:borrow y
 func (x *Nat) addIf(on choice, y *Nat) (c uint) {
 	size := len(x.limbs)
 	xLimbs := x.limbs[:size]
@@ -457,6 +492,8 @@ func (x *Nat) addIf(on choice, y *Nat) (c uint) {
 // subIf computes x -= y if on == 1, and x -= 0 otherwise, and returns the borrow.
 //
 // Both operands must have the same announced length.
+//
+// vet:borrow y
 func (x *Nat) subIf(on choice, y *Nat) (c uint) {
 	size := len(x.limbs)
 	xLimbs := x.limbs[:size]
@@ -560,6 +597,8 @@ func (m *Modulus) Free() {
 
 // rr returns R*R with R = 2^(_W * n) and n = len(m.nat.limbs), in memory of the
 // allocator of m.
+//
+// vet:borrow m
 func rr(m *Modulus) Nat {
 	rr := NewNat(m.nat.allocator())
 	rr.ExpandFor(m)
@@ -634,6 +673,8 @@ func minusInverseModW(x uint) uint {
 //
 // Allocates: the numbers of the Modulus are memory of a, and [Modulus.Free] gives
 // them back.
+//
+// vet:borrow b
 func NewModulus(b []byte, a mem.Allocator = context.allocator) Modulus cant {
 	n := NewNat(a)
 	n.resetToBytes(b)
@@ -645,6 +686,9 @@ func NewModulus(b []byte, a mem.Allocator = context.allocator) Modulus cant {
 //
 // Allocates: the numbers of the Modulus are memory of al, and [Modulus.Free] gives
 // them back.
+//
+// vet:borrow a
+// vet:borrow b
 func NewModulusProduct(a, b []byte, al mem.Allocator = context.allocator) Modulus cant {
 	var x, y Nat
 	defer x.Free()
@@ -701,6 +745,9 @@ func (m *Modulus) Nat(a mem.Allocator = context.allocator) Nat {
 //
 // This assumes that x is already reduced mod m. d is room for a number of the size
 // of m.
+//
+// vet:borrow m
+// vet:borrow d
 func (x *Nat) shiftIn(y uint, m *Modulus, d []uint) *Nat {
 	// Eliminate bounds checks in the loop.
 	size := len(m.nat.limbs)
@@ -738,6 +785,9 @@ func (x *Nat) shiftIn(y uint, m *Modulus, d []uint) *Nat {
 // This works regardless how large the value of x is. x and out are two numbers.
 //
 // The output will be resized to the size of m and overwritten.
+//
+// vet:borrow x
+// vet:borrow m
 func (out *Nat) Mod(x *Nat, m *Modulus) *Nat {
 	out.resetFor(m)
 	// Working our way from the most significant to the least significant limb,
@@ -770,6 +820,8 @@ func (out *Nat) Mod(x *Nat, m *Modulus) *Nat {
 // ExpandFor ensures x has the right size to work with operations modulo m.
 //
 // The announced size of x must be smaller than or equal to that of m.
+//
+// vet:borrow m
 func (x *Nat) ExpandFor(m *Modulus) *Nat {
 	return x.expand(len(m.nat.limbs))
 }
@@ -777,6 +829,8 @@ func (x *Nat) ExpandFor(m *Modulus) *Nat {
 // resetFor ensures out has the right size to work with operations modulo m.
 //
 // out is zeroed and may start at any size.
+//
+// vet:borrow m
 func (out *Nat) resetFor(m *Modulus) *Nat {
 	return out.reset(len(m.nat.limbs))
 }
@@ -790,6 +844,8 @@ func (out *Nat) resetFor(m *Modulus) *Nat {
 // overflowed its size, meaning abstractly x > 2^_W*n > m even if x < m.
 //
 // x and m operands must have the same announced length.
+//
+// vet:borrow m
 func (x *Nat) maybeSubtractModulus(always choice, m *Modulus) {
 	// We keep the result if x - m didn't underflow (meaning x >= m)
 	// or if always was set.
@@ -801,6 +857,9 @@ func (x *Nat) maybeSubtractModulus(always choice, m *Modulus) {
 //
 // The length of both operands must be the same as the modulus. Both operands
 // must already be reduced modulo m.
+//
+// vet:borrow y
+// vet:borrow m
 func (x *Nat) Sub(y *Nat, m *Modulus) *Nat {
 	underflow := x.sub(y)
 	// If the subtraction underflowed, add m.
@@ -811,6 +870,8 @@ func (x *Nat) Sub(y *Nat, m *Modulus) *Nat {
 // SubOne computes x = x - 1 mod m.
 //
 // The length of x must be the same as the modulus.
+//
+// vet:borrow m
 func (x *Nat) SubOne(m *Modulus) *Nat {
 	var stack [preallocLimbs]uint
 	one, heap := scratch(stack[:], len(m.nat.limbs))
@@ -825,6 +886,9 @@ func (x *Nat) SubOne(m *Modulus) *Nat {
 //
 // The length of both operands must be the same as the modulus. Both operands
 // must already be reduced modulo m.
+//
+// vet:borrow y
+// vet:borrow m
 func (x *Nat) Add(y *Nat, m *Modulus) *Nat {
 	overflow := x.add(y)
 	x.maybeSubtractModulus(choice(overflow), m)
@@ -838,6 +902,8 @@ func (x *Nat) Add(y *Nat, m *Modulus) *Nat {
 // numbers in this representation.
 //
 // This assumes that x is already reduced mod m.
+//
+// vet:borrow m
 func (x *Nat) montgomeryRepresentation(m *Modulus) *Nat {
 	// A Montgomery multiplication (which computes a * b / R) by R * R works out
 	// to a multiplication by R, which takes the value out of the Montgomery domain.
@@ -848,6 +914,8 @@ func (x *Nat) montgomeryRepresentation(m *Modulus) *Nat {
 // n = len(m.nat.limbs).
 //
 // This assumes that x is already reduced mod m.
+//
+// vet:borrow m
 func (x *Nat) montgomeryReduction(m *Modulus) *Nat {
 	// By Montgomery multiplying with 1 not in Montgomery representation, we
 	// convert out back from Montgomery representation, because it works out to
@@ -864,6 +932,10 @@ func (x *Nat) montgomeryReduction(m *Modulus) *Nat {
 //
 // All inputs should be the same length and already reduced modulo m.
 // x will be resized to the size of m and overwritten.
+//
+// vet:borrow a
+// vet:borrow b
+// vet:borrow m
 func (x *Nat) montgomeryMul(a *Nat, b *Nat, m *Modulus) *Nat {
 	n := len(m.nat.limbs)
 	mLimbs := m.nat.limbs[:n]
@@ -935,6 +1007,9 @@ func (x *Nat) montgomeryMul(a *Nat, b *Nat, m *Modulus) *Nat {
 // All of the time of RSA goes into this loop. It is Go's, with the bodies of
 // bits.Mul and bits.Add in place of the calls: a call is most of the time
 // natively, where this is four times faster. x has at least the length of z.
+//
+// vet:borrow z
+// vet:borrow x
 func addMulVVW(z, x []uint, y uint) (carry uint) {
 	const half = _W / 2
 	const mask = 1<<half - 1
@@ -965,6 +1040,9 @@ func addMulVVW(z, x []uint, y uint) (carry uint) {
 //
 // The length of both operands must be the same as the modulus. Both operands
 // must already be reduced modulo m.
+//
+// vet:borrow y
+// vet:borrow m
 func (x *Nat) Mul(y *Nat, m *Modulus) *Nat {
 	if m.odd {
 		// A Montgomery multiplication by a value out of the Montgomery domain
@@ -1002,6 +1080,10 @@ func (x *Nat) Mul(y *Nat, m *Modulus) *Nat {
 // to the size of m and overwritten. x must already be reduced modulo m.
 //
 // m must be odd, or Exp will panic.
+//
+// vet:borrow x
+// vet:borrow e
+// vet:borrow m
 func (out *Nat) Exp(x *Nat, e []byte, m *Modulus) *Nat {
 	if !m.odd {
 		panic("bigmod: modulus for Exp must be odd")
@@ -1061,6 +1143,9 @@ func (out *Nat) Exp(x *Nat, e []byte, m *Modulus) *Nat {
 // be reduced modulo m. This leaks the exponent through timing side-channels.
 //
 // m must be odd, or ExpShortVarTime will panic.
+//
+// vet:borrow x
+// vet:borrow m
 func (out *Nat) ExpShortVarTime(x *Nat, e uint, m *Modulus) *Nat {
 	if !m.odd {
 		panic("bigmod: modulus for ExpShortVarTime must be odd")
@@ -1092,6 +1177,9 @@ func (out *Nat) ExpShortVarTime(x *Nat, e uint, m *Modulus) *Nat {
 //
 // a must be reduced modulo m, but doesn't need to have the same size. The
 // output will be resized to the size of m and overwritten.
+//
+// vet:borrow a
+// vet:borrow m
 func (x *Nat) InverseVarTime(a *Nat, m *Modulus) (*Nat, bool) {
 	u, A, err := extendedGCD(a, &m.nat)
 	if err != nil {
@@ -1109,6 +1197,9 @@ func (x *Nat) InverseVarTime(a *Nat, m *Modulus) (*Nat, bool) {
 // both are non-zero. If GCDVarTime fails, x is not modified.
 //
 // The output will be resized to the size of the larger of a and b.
+//
+// vet:borrow a
+// vet:borrow b
 func (x *Nat) GCDVarTime(a, b *Nat) *Nat cant {
 	u, A := try extendedGCD(a, b)
 	defer u.Free()
@@ -1124,6 +1215,9 @@ func (x *Nat) GCDVarTime(a, b *Nat) *Nat cant {
 // even.
 //
 // Allocates: u and A are memory of context.allocator, which the caller frees.
+//
+// vet:borrow a
+// vet:borrow m
 func extendedGCD(a, m *Nat) (u, A Nat) cant Zero, BothEven {
 	// This is the extended binary GCD algorithm described in the Handbook of
 	// Applied Cryptography, Algorithm 14.61, adapted by BoringSSL to bound
@@ -1240,6 +1334,7 @@ func extendedGCD(a, m *Nat) (u, A Nat) cant Zero, BothEven {
 	}
 }
 
+// vet:borrow a
 func rshift1(a *Nat, carry uint) {
 	size := len(a.limbs)
 	aLimbs := a.limbs[:size]

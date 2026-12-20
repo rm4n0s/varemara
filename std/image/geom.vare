@@ -23,6 +23,8 @@ type Point struct {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // [strings.Free].
+//
+// vet:result 1 own
 func (p Point) String(a mem.Allocator = context.allocator) string {
 	x := strconv.Itoa(p.X, a)
 	y := strconv.Itoa(p.Y, a)
@@ -105,6 +107,8 @@ type Rectangle struct {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // [strings.Free].
+//
+// vet:result 1 own
 func (r Rectangle) String(a mem.Allocator = context.allocator) string {
 	min := r.Min.String(a)
 	max := r.Max.String(a)

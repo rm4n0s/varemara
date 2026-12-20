@@ -185,6 +185,10 @@ var P521 = Curve[nistec.P521Point]{
 // It does not check that the two belong together. It fails with
 // InvalidPrivateKeyLength and ZeroPrivateKey, with the OverflowsModulus of bigmod
 // when D is not below the order of the curve, and as [NewPublicKey] does.
+//
+// vet:borrow c
+// vet:borrow D
+// vet:borrow Q
 func NewPrivateKey[H any, P interface {
 	*H
 	Point[H]
@@ -211,6 +215,9 @@ func NewPrivateKey[H any, P interface {
 //
 // It fails with InvalidPublicKeyEncoding for no bytes and for the point at
 // infinity, and as SetBytes of the point does.
+//
+// vet:borrow c
+// vet:borrow Q
 func NewPublicKey[H any, P interface {
 	*H
 	Point[H]
@@ -231,6 +238,8 @@ func NewPublicKey[H any, P interface {
 // GenerateKey generates a new ECDSA private key pair for the specified curve. The
 // random bytes are those of rand, or of the system when rand is nil. It fails as
 // rand does.
+//
+// vet:borrow c
 func GenerateKey[H any, P interface {
 	*H
 	Point[H]
@@ -260,6 +269,9 @@ func GenerateKey[H any, P interface {
 // Step 5 of Section 6.4.1.
 //
 // N is the order of c. The caller frees the scalar.
+//
+// vet:borrow c
+// vet:borrow N
 func randomPoint[H any, P interface {
 	*H
 	Point[H]
@@ -338,6 +350,10 @@ func (sig *Signature) S() []byte { return sig.s[:sig.n] }
 // It uses h, which is a hash function of any kind, to make the nonce, and leaves
 // it in any state. The random bytes are those of rand, or of the system when rand
 // is nil. It fails with MismatchedCurves, with EmptyHash, and as rand does.
+//
+// vet:borrow c
+// vet:borrow priv
+// vet:borrow hash
 func Sign[H any, P interface {
 	*H
 	Point[H]
@@ -382,6 +398,10 @@ func Sign[H any, P interface {
 //
 // It uses h and leaves it in any state. It fails with MismatchedCurves and with
 // EmptyHash.
+//
+// vet:borrow c
+// vet:borrow priv
+// vet:borrow hash
 func SignDeterministic[H any, P interface {
 	*H
 	Point[H]
@@ -405,6 +425,10 @@ func SignDeterministic[H any, P interface {
 // Section 2.3.4. See RFC 6979, Section 3.5 for the rationale.
 //
 // Allocates: the bytes are new memory of context.allocator.
+//
+// vet:borrow N
+// vet:borrow hash
+// vet:result 1 own
 func bits2octets(N *bigmod.Modulus, hash []byte) []byte {
 	e := bigmod.NewNat()
 	defer e.Free()
@@ -412,6 +436,11 @@ func bits2octets(N *bigmod.Modulus, hash []byte) []byte {
 	return e.Bytes(N)
 }
 
+// vet:borrow c
+// vet:borrow N
+// vet:borrow priv
+// vet:borrow drbg
+// vet:borrow hash
 func sign[H any, P interface {
 	*H
 	Point[H]
@@ -468,6 +497,11 @@ func sign[H any, P interface {
 }
 
 // inverse sets kInv to the inverse of k modulo the order of the curve.
+//
+// vet:borrow c
+// vet:borrow N
+// vet:borrow kInv
+// vet:borrow k
 func inverse[H any](c *Curve[H], N *bigmod.Modulus, kInv, k *bigmod.Nat) {
 	if c.curve == p256 && bits.UintSize == 64 {
 		if kb := k.Bits(); len(kb) == 4 {
@@ -486,6 +520,10 @@ func inverse[H any](c *Curve[H], N *bigmod.Modulus, kInv, k *bigmod.Nat) {
 
 // hashToNat sets e to the left-most bits of hash, according to
 // FIPS 186-5, Section 6.4.1, point 2 and Section 6.4.2, point 3.
+//
+// vet:borrow N
+// vet:borrow e
+// vet:borrow hash
 func hashToNat(N *bigmod.Modulus, e *bigmod.Nat, hash []byte) {
 	// ECDSA asks us to take the left-most log2(N) bits of hash, and use them as
 	// an integer modulo N. This is the absolute worst of all worlds: we still
@@ -511,6 +549,8 @@ func hashToNat(N *bigmod.Modulus, e *bigmod.Nat, hash []byte) {
 //
 // Note how taking the rightmost bits would have been as easy as masking the
 // first byte, but we can't have nice things.
+//
+// vet:borrow b
 func rightShift(b []byte, shift int) {
 	if shift <= 0 || shift >= 8 {
 		panic("ecdsa: internal error: shift can only be by 1 to 7 bits")
@@ -534,6 +574,12 @@ func rightShift(b []byte, shift int) {
 //
 // The inputs are not considered confidential, and may leak through timing side
 // channels, or if an attacker has control of part of the inputs.
+//
+// vet:borrow c
+// vet:borrow pub
+// vet:borrow hash
+// vet:borrow sigR
+// vet:borrow sigS
 func Verify[H any, P interface {
 	*H
 	Point[H]

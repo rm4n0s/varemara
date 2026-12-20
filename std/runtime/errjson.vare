@@ -36,6 +36,8 @@ var lostSite = Site{Tag: &lostTag, Message: "an error from outside that there wa
 
 // isOutsideTag reports whether t is the tag of an error from outside that
 // lies in a block of an allocator.
+//
+// vet:borrow t
 func isOutsideTag(t *Tag) bool {
 	return (*stringHeader)(unsafe.Pointer(&t.Pkg)).data == &outsideMark
 }
@@ -72,6 +74,8 @@ func carriedSize(bits uint64) uintptr {
 // into the block at p at the place at, which it moves on, and returns the
 // address of the copy: a record depends on nothing outside itself, and
 // the tag of another error is gone with that error.
+//
+// vet:borrow at
 func carryTag(p unsafe.Pointer, at *uintptr, bits uint64) uint64 {
 	from := (*Tag)(unsafe.Pointer(uintptr(bits)))
 	to := (*Tag)(unsafe.Add(p, *at))
@@ -85,6 +89,9 @@ func carryTag(p unsafe.Pointer, at *uintptr, bits uint64) uint64 {
 
 // copyInto copies the bytes of s into the block at p at the place at,
 // which it moves on, and returns them as a string.
+//
+// vet:borrow at
+// vet:borrow s
 func copyInto(p unsafe.Pointer, at *uintptr, s string) string {
 	if len(s) == 0 {
 		return ""
@@ -111,6 +118,8 @@ func (m *moved) shift(p unsafe.Pointer) {
 }
 
 // tag moves what the names of the tag point to.
+//
+// vet:borrow t
 func (m *moved) tag(t *Tag) {
 	m.shift(unsafe.Pointer(&t.Name))
 	m.shift(unsafe.Pointer(&t.Func))
@@ -164,6 +173,9 @@ func outsideTagCount() int { return 0 }
 
 // lastPart returns the last part of an import path: the name of the
 // package.
+//
+// vet:borrow path
+// vet:result 1 borrow path
 func lastPart(path string) string {
 	for i := len(path) - 1; i >= 0; i-- {
 		if path[i] == '/' {
@@ -175,6 +187,10 @@ func lastPart(path string) string {
 
 // isJoined reports whether name is the two parts with a dot between them,
 // or the second part alone when the first is empty.
+//
+// vet:borrow name
+// vet:borrow first
+// vet:borrow second
 func isJoined(name, first, second string) bool {
 	if len(first) == 0 {
 		return stringEqual(name, second)
@@ -188,6 +204,11 @@ func isJoined(name, first, second string) bool {
 // §9.8): the type or "", the function, and the last part of the path of
 // its package. It returns nil when the program has no such tag, and when
 // it has more than one.
+//
+// vet:borrow tag
+// vet:borrow structName
+// vet:borrow funcName
+// vet:borrow pkg
 func outsideSiteOf(tag, structName, funcName, pkg string) *Site {
 	first := outsideTags()
 	var found *Site
@@ -207,6 +228,11 @@ func outsideSiteOf(tag, structName, funcName, pkg string) *Site {
 // NoMemoryOutsideError returns the error that stands for an error from
 // outside that there is no memory for: the reduced error of the tag of
 // the program with these names, and otherwise one with the tag Lost.
+//
+// vet:borrow tag
+// vet:borrow structName
+// vet:borrow funcName
+// vet:borrow pkg
 func NoMemoryOutsideError(tag, structName, funcName, pkg string) error {
 	if s := outsideSiteOf(tag, structName, funcName, pkg); s != nil {
 		return reducedError(s)
@@ -293,6 +319,8 @@ func (o *OutsideError) SetStep(i int, name string, structLen int, pkg string) {
 }
 
 // valueOf returns the number of the pair with the key, or -1.
+//
+// vet:borrow key
 func (o *OutsideError) valueOf(key string) int {
 	for i := 0; i < o.written; i++ {
 		if stringEqual(*recordKey(o.rec, i), key) {
@@ -303,11 +331,15 @@ func (o *OutsideError) valueOf(key string) int {
 }
 
 // Has reports whether a value was set under the key.
+//
+// vet:borrow key
 func (o *OutsideError) Has(key string) bool { return o.valueOf(key) >= 0 }
 
 // SetValue sets the value under the key: a MetaBool, MetaInt or MetaFloat
 // has its bits, as in a Meta, and a MetaString has text, a string of
 // Reserve. A key that is set again gets the later value.
+//
+// vet:borrow text
 func (o *OutsideError) SetValue(key string, kind uint8, bits uint64, text string) {
 	i := o.valueOf(key)
 	if i < 0 {

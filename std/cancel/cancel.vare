@@ -87,11 +87,15 @@ type Source struct {
 // too, and it has the deadline of that one.
 //
 // Allocates: the Source is one block of a, which [Source.Free] gives back.
+//
+// vet:result 1 own
 func New(a mem.Allocator = context.allocator) *Source {
 	return source(context.cancel, time.Time{}, false, a)
 }
 
 // WithTimeout is [WithDeadline] with the time that is d from now.
+//
+// vet:result 1 own
 func WithTimeout(d time.Duration, a mem.Allocator = context.allocator) *Source {
 	return source(context.cancel, time.Now().Add(d), true, a)
 }
@@ -101,10 +105,13 @@ func WithTimeout(d time.Duration, a mem.Allocator = context.allocator) *Source {
 // [New]; of two deadlines the earlier one counts.
 //
 // Allocates: the Source is one block of a, which [Source.Free] gives back.
+//
+// vet:result 1 own
 func WithDeadline(t time.Time, a mem.Allocator = context.allocator) *Source {
 	return source(context.cancel, t, true, a)
 }
 
+// vet:result 1 own
 func source(parent *Token, deadline time.Time, limited bool, a mem.Allocator) *Source {
 	s := new(Source, a)
 	s.alloc = a

@@ -32,6 +32,8 @@ type decodedKey struct {
 
 // completeKey works out the public key of the seed that priv starts with, and
 // writes it behind the seed.
+//
+// vet:borrow priv
 func completeKey(priv *PrivateKey) {
 	k := newExpandedKey(priv)
 	var A edwards25519.Point
@@ -41,6 +43,8 @@ func completeKey(priv *PrivateKey) {
 }
 
 // newExpandedKey hashes the seed of priv.
+//
+// vet:borrow priv
 func newExpandedKey(priv *PrivateKey) expandedKey {
 	var k expandedKey
 	var h [sha512Size]byte
@@ -62,6 +66,8 @@ func newExpandedKey(priv *PrivateKey) expandedKey {
 }
 
 // decode sets k to the key pub, and reports whether it is one.
+//
+// vet:borrow pub
 func (k *decodedKey) decode(pub *PublicKey) bool {
 	// SetBytes checks that the point is on the curve.
 	if _, err := k.a.SetBytes(pub[:]); err != nil {
@@ -86,6 +92,10 @@ const (
 
 // writeDom writes the prefix and the context to h, and nothing for pure Ed25519.
 // The context has at most 255 bytes.
+//
+// vet:borrow h
+// vet:borrow domPrefix
+// vet:borrow ctx
 func writeDom(h *sha512.Digest, domPrefix, ctx string) {
 	if domPrefix == domPrefixPure {
 		return
@@ -104,6 +114,12 @@ func writeDom(h *sha512.Digest, domPrefix, ctx string) {
 }
 
 // signWithDom writes the signature of message to signature.
+//
+// vet:borrow signature
+// vet:borrow priv
+// vet:borrow message
+// vet:borrow domPrefix
+// vet:borrow ctx
 func signWithDom(signature []byte, priv *expandedKey, message []byte, domPrefix, ctx string) {
 	mh := sha512.New()
 	writeDom(&mh, domPrefix, ctx)
@@ -138,6 +154,12 @@ func signWithDom(signature []byte, priv *expandedKey, message []byte, domPrefix,
 
 // verifyWithDom reports whether sig, which has SignatureSize bytes, is a signature
 // of message.
+//
+// vet:borrow pub
+// vet:borrow message
+// vet:borrow sig
+// vet:borrow domPrefix
+// vet:borrow ctx
 func verifyWithDom(pub *decodedKey, message, sig []byte, domPrefix, ctx string) bool {
 	if sig[63]&224 != 0 {
 		return false

@@ -22,6 +22,8 @@ import (
 // the caller gives back with [Regexp.Free]. It has no part of re, also when
 // nothing was simplified. (In Go it may share structure with re or be re.) One
 // node may stand in several places of it: the copies of x in x{3} are one x.
+//
+// vet:result 1 own
 func (re *Regexp) Simplify(a mem.Allocator = context.allocator) *Regexp {
 	if re == nil {
 		return nil
@@ -33,6 +35,8 @@ func (re *Regexp) Simplify(a mem.Allocator = context.allocator) *Regexp {
 }
 
 // simplify is Simplify with the nodes from a, the arena of the new tree.
+//
+// vet:result 1 own
 func (re *Regexp) simplify(a mem.Allocator) *Regexp {
 	switch re.Op {
 	case OpCapture, OpConcat, OpAlternate:
@@ -160,6 +164,8 @@ func simplify1(op Op, flags Flags, sub *Regexp, a mem.Allocator) *Regexp {
 
 // newNode returns a new node of a without subexpressions, which has the
 // storage for one.
+//
+// vet:result 1 own
 func newNode(op Op, flags Flags, a mem.Allocator) *Regexp {
 	re := new(Regexp, a)
 	re.Op = op
@@ -170,6 +176,9 @@ func newNode(op Op, flags Flags, a mem.Allocator) *Regexp {
 
 // copyNode returns a new node of a that is re without its subexpressions and
 // runes.
+//
+// vet:borrow re
+// vet:result 1 own
 func copyNode(re *Regexp, a mem.Allocator) *Regexp {
 	nre := newNode(re.Op, re.Flags, a)
 	nre.Min = re.Min

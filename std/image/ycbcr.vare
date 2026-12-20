@@ -195,6 +195,8 @@ func yCbCrSize(r Rectangle, subsampleRatio YCbCrSubsampleRatio) (w, h, cw, ch in
 //
 // Allocates: the image and its planes, two blocks of a ([YCbCr.Free] gives
 // both back).
+//
+// vet:result 1 own
 func NewYCbCr(r Rectangle, subsampleRatio YCbCrSubsampleRatio, a mem.Allocator = context.allocator) *YCbCr {
 	w, h, cw, ch := yCbCrSize(r, subsampleRatio)
 
@@ -363,6 +365,8 @@ func (p *NYCbCrA) opaqueGeneric() bool {
 //
 // Allocates: the image and its planes, two blocks of a ([NYCbCrA.Free] gives
 // both back).
+//
+// vet:result 1 own
 func NewNYCbCrA(r Rectangle, subsampleRatio YCbCrSubsampleRatio, a mem.Allocator = context.allocator) *NYCbCrA {
 	w, h, cw, ch := yCbCrSize(r, subsampleRatio)
 

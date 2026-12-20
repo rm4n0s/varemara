@@ -44,6 +44,12 @@ func supportsCLMul() bool {
 // seal is sealGeneric with the counter mode of gcmCounterCrypt.
 //
 // Constant time: the branches are on the lengths and the processor.
+//
+// vet:borrow out
+// vet:borrow g
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func seal(out []byte, g *GCM, nonce, plaintext, additionalData []byte) {
 	if simd.Enabled() {
 		var H, counter, tagMask [gcmBlockSize]byte
@@ -65,6 +71,12 @@ func seal(out []byte, g *GCM, nonce, plaintext, additionalData []byte) {
 //
 // Constant time: as openGeneric, the one branch on what is secret is on
 // whether the tag is right, which the caller is told.
+//
+// vet:borrow out
+// vet:borrow g
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func open(out []byte, g *GCM, nonce, ciphertext, additionalData []byte) bool {
 	if simd.Enabled() {
 		var H, counter, tagMask [gcmBlockSize]byte
@@ -92,6 +104,11 @@ func open(out []byte, g *GCM, nonce, ciphertext, additionalData []byte) bool {
 // where the processor has them.
 //
 // Constant time: the branch is on the processor.
+//
+// vet:borrow b
+// vet:borrow out
+// vet:borrow src
+// vet:borrow counter
 func gcmCounterCrypt(b *aes.Block, out, src []byte, counter *[gcmBlockSize]byte) {
 	if simd.Enabled() {
 		if aes.Instructions() {
@@ -106,6 +123,9 @@ func gcmCounterCrypt(b *aes.Block, out, src []byte, counter *[gcmBlockSize]byte)
 // processor has it.
 //
 // Constant time: the branch is on the processor.
+//
+// vet:borrow out
+// vet:borrow H
 func ghash(out, H *[gcmBlockSize]byte, inputs ...[]byte) {
 	if simd.Enabled() {
 		if supportsCLMul() {
@@ -152,6 +172,10 @@ func reduce(lo, mid, hi simd.U64x2) simd.U64x2 {
 // ghashCLMul is ghashGeneric.
 //
 // Constant time: the loops and branches are on the lengths.
+//
+// vet:borrow out
+// vet:borrow H
+//
 //vare:cpu pclmul,pmull,ssse3
 func ghashCLMul(out, H *[gcmBlockSize]byte, inputs ...[]byte) {
 	turn := simd.U8x16{15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}

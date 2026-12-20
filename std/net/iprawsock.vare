@@ -25,6 +25,8 @@ func (a *IPAddr) Network() string { return "ip" }
 //
 // Allocates: the string is new memory of al, which the caller frees with
 // strings.Free(s, al).
+//
+// vet:result 1 own
 func (a *IPAddr) String(al mem.Allocator = context.allocator) string {
 	if a == nil {
 		return strings.Clone("<nil>", al)
@@ -51,6 +53,8 @@ func (a *IPAddr) String(al mem.Allocator = context.allocator) string {
 //
 // See func [Dial] for a description of the network and address
 // parameters. The zone of the result of a literal address is a part of address.
+//
+// vet:borrow network
 func ResolveIPAddr(network, address string) IPAddr cant {
 	if network == "" { // a hint wildcard for Go 1.0 undocumented behavior
 		network = "ip"

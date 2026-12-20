@@ -8,6 +8,9 @@ import "simd"
 // copyBlocks is the loop for the whole blocks of 16 bytes of data: one without
 // a space and a tab is copied as a whole. dst has the length of data. It
 // returns how many bytes it took and how many it wrote.
+//
+// vet:borrow dst
+// vet:borrow data
 func copyBlocks(dst, data []byte) (used, n int) {
 	space, tab := simd.SplatU8x16(' '), simd.SplatU8x16('\t')
 	i := 0

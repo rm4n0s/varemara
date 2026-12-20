@@ -72,6 +72,7 @@ func (c *dumpConn) Write(p []byte) int cant {
 	return try c.d.pw.Write(p)
 }
 
+// vet:borrow p
 func (c *dumpConn) Read(p []byte) int cant {
 	for atomic.LoadUint32(&c.d.ready) == 0 {
 		runtime.Wait(&c.d.ready, 0)
@@ -91,6 +92,7 @@ func (c *dumpConn) SetWriteDeadline(t time.Time) {}
 
 type neverEnding byte
 
+// vet:borrow p
 func (b neverEnding) Read(p []byte) int {
 	for i := range p {
 		p[i] = byte(b)
@@ -100,6 +102,8 @@ func (b neverEnding) Read(p []byte) int {
 
 // outgoingLength is a copy of the unexported
 // (*http.Request).outgoingLength method.
+//
+// vet:borrow req
 func outgoingLength(req *http.Request) int64 {
 	if req.Body == nil || req.Body == http.NoBody {
 		return 0
@@ -117,6 +121,8 @@ func outgoingLength(req *http.Request) int64 {
 // Allocates: the dump is memory of a, which the caller frees with free(b, a).
 // When body is true, req gets another Body with the same bytes, in memory of
 // req.
+//
+// vet:result 1 own
 func DumpRequestOut(req *http.Request, body bool, a mem.Allocator = context.allocator) []byte cant {
 	// The Transport works on a copy of the request.
 	reqSend := *req
@@ -240,6 +246,9 @@ func valueOrDefault(value, def string) string {
 //
 // Allocates: the dump is memory of a, which the caller frees with free(b, a).
 // The new Body is memory of req.
+//
+// vet:borrow req
+// vet:result 1 own
 func DumpRequest(req *http.Request, body bool, a mem.Allocator = context.allocator) []byte cant {
 	save := req.Body
 	var send io.ReadCloser
@@ -334,6 +343,9 @@ var theEmptyBody emptyBody
 //
 // Allocates: the dump is memory of a, which the caller frees with free(b, a).
 // The new Body is memory of resp.
+//
+// vet:borrow resp
+// vet:result 1 own
 func DumpResponse(resp *http.Response, body bool, a mem.Allocator = context.allocator) []byte cant {
 	var b bytes.Buffer
 	b = bytes.NewBuffer(make([dynamic]byte, a))

@@ -12,6 +12,10 @@ const wordSize = int(unsafe.Sizeof(uintptr(0)))
 
 // xorBytesGeneric is xorBytes, a word or a byte at a time, as it was ported:
 // the reference of the version with vectors in simd.vare.
+//
+// vet:borrow dst
+// vet:borrow x
+// vet:borrow y
 func xorBytesGeneric(dst, x, y []byte) {
 	// Go reads words at any address where the processor can. Here a pointer
 	// to a word is at a multiple of its size (SPEC §7.1), so the words are
@@ -35,10 +39,17 @@ func xorBytesGeneric(dst, x, y []byte) {
 }
 
 // aligned reports whether dst, x, and y are all word-aligned pointers.
+//
+// vet:borrow dst
+// vet:borrow x
+// vet:borrow y
 func aligned(dst, x, y *byte) bool {
 	return (uintptr(unsafe.Pointer(dst))|uintptr(unsafe.Pointer(x))|uintptr(unsafe.Pointer(y)))&uintptr(wordSize-1) == 0
 }
 
 // word returns the word that starts with the byte at p. (Go makes slices of
 // words.)
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func word(p *byte) *uintptr { return (*uintptr)(unsafe.Pointer(p)) }

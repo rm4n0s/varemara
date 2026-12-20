@@ -41,6 +41,9 @@ import (
 // Match requires pattern to match all of name, not just a substring.
 // The only possible failure is BadPattern, when pattern
 // is malformed.
+//
+// vet:borrow pattern
+// vet:borrow name
 func Match(pattern, name string) (matched bool) cant BadPattern {
 	whole := pattern
 Pattern:
@@ -89,6 +92,10 @@ Pattern:
 
 // scanChunk gets the next segment of pattern, which is a non-star string
 // possibly preceded by a star.
+//
+// vet:borrow pattern
+// vet:result 2 borrow pattern
+// vet:result 3 borrow pattern
 func scanChunk(pattern string) (star bool, chunk, rest string) {
 	for len(pattern) > 0 && pattern[0] == '*' {
 		pattern = pattern[1:]
@@ -121,6 +128,10 @@ func scanChunk(pattern string) (star bool, chunk, rest string) {
 //
 // bad says that the chunk is malformed: Go returns ErrBadPattern there,
 // and Match fails with its tag. An error would be memory for a helper.
+//
+// vet:borrow chunk
+// vet:borrow s
+// vet:result 1 borrow s
 func matchChunk(chunk, s string) (rest string, ok bool, bad bool) {
 	// failed records whether the match has failed.
 	// After the match fails, the loop continues on processing chunk,
@@ -197,6 +208,9 @@ func matchChunk(chunk, s string) (rest string, ok bool, bad bool) {
 }
 
 // getEsc gets a possibly-escaped character from chunk, for a character class.
+//
+// vet:borrow chunk
+// vet:result 2 borrow chunk
 func getEsc(chunk string) (r rune, nchunk string, bad bool) {
 	if len(chunk) == 0 || chunk[0] == '-' || chunk[0] == ']' {
 		bad = true
@@ -233,6 +247,9 @@ func getEsc(chunk string) (r rune, nchunk string, bad bool) {
 // frees with free(matches, a). Nothing is allocated when Glob fails or
 // finds no file. What Glob gathers on the way is memory of
 // context.allocator, which it frees.
+//
+// vet:borrow pattern
+// vet:result 1 own
 func Glob(pattern string, a mem.Allocator = context.allocator) (matches []string) cant BadPattern {
 	var found matchList
 	defer found.free()
@@ -266,6 +283,8 @@ func (l *matchList) free() {
 
 // pack returns the names as one block of a: the list, and the bytes of
 // the names behind it.
+//
+// vet:result 1 own
 func (l *matchList) pack(a mem.Allocator) []string {
 	if len(l.names) == 0 {
 		return nil
@@ -303,6 +322,8 @@ func (l *matchList) pack(a mem.Allocator) []string {
 
 // globWithLimit reports whether the pattern is well-formed: false is
 // Go's ErrBadPattern.
+//
+// vet:borrow matches
 func globWithLimit(pattern string, depth int, matches *matchList) bool {
 	// This limit is used prevent stack exhaustion issues. See CVE-2022-30632.
 	const pathSeparatorsLimit = 10000
@@ -368,6 +389,9 @@ func cleanGlobPath(path string) string {
 // opened, it leaves the existing matches. New matches are
 // added in lexicographical order. It reports whether the pattern is
 // well-formed.
+//
+// vet:borrow pattern
+// vet:borrow matches
 func glob(dir, pattern string, matches *matchList) bool {
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -399,6 +423,8 @@ func glob(dir, pattern string, matches *matchList) bool {
 
 // hasMeta reports whether path contains any of the magic characters
 // recognized by Match.
+//
+// vet:borrow path
 func hasMeta(path string) bool {
 	magicChars := `*?[\`
 	return strings.ContainsAny(path, magicChars)

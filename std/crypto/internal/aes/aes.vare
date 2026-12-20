@@ -49,6 +49,8 @@ const (
 
 // CheckMade panics for a Block that [New] did not make. Such a Block has no key, and
 // would encrypt with none.
+//
+// vet:borrow c
 func CheckMade(c *Block) {
 	if c.rounds == 0 {
 		panic("crypto/aes: use of a Block that NewCipher did not make")
@@ -64,6 +66,8 @@ func (b *Block) roundKeysSize() int {
 // or 32 bytes to select AES-128, AES-192, or AES-256. It allocates nothing.
 //
 // It fails with InvalidKeySize for a key of another length.
+//
+// vet:borrow key
 func New(key []byte) Block cant InvalidKeySize {
 	var c Block
 	switch len(key) {
@@ -88,6 +92,9 @@ func (c *Block) BlockSize() int {
 
 // Encrypt encrypts the first block of src into dst. The two overlap entirely or
 // not at all. It panics when one is shorter than a block.
+//
+// vet:borrow dst
+// vet:borrow src
 func (c *Block) Encrypt(dst, src []byte) {
 	CheckMade(c)
 	if len(src) < BlockSize {
@@ -104,6 +111,9 @@ func (c *Block) Encrypt(dst, src []byte) {
 
 // Decrypt decrypts the first block of src into dst. The two overlap entirely or
 // not at all. It panics when one is shorter than a block.
+//
+// vet:borrow dst
+// vet:borrow src
 func (c *Block) Decrypt(dst, src []byte) {
 	CheckMade(c)
 	if len(src) < BlockSize {
@@ -121,6 +131,10 @@ func (c *Block) Decrypt(dst, src []byte) {
 // EncryptBlockInternal applies the AES encryption function to one block.
 //
 // It checks nothing: it is an internal function meant only for the gcm package.
+//
+// vet:borrow c
+// vet:borrow dst
+// vet:borrow src
 func EncryptBlockInternal(c *Block, dst, src []byte) {
 	CheckMade(c)
 	encryptBlock(c, dst, src)

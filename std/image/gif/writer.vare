@@ -87,6 +87,8 @@ func (b blockWriter) WriteByte(c byte) cant {
 
 // blockWriter must be an io.Writer for lzw.NewWriter, but this is never
 // actually called.
+//
+// vet:borrow data
 func (b blockWriter) Write(data []byte) int cant {
 	for i, c := range data {
 		try b.WriteByte(c)
@@ -112,6 +114,7 @@ func (e *encoder) flush() cant {
 	try e.w.Flush()
 }
 
+// vet:borrow p
 func (e *encoder) write(p []byte) cant {
 	_ = try e.w.Write(p)
 }
@@ -175,6 +178,8 @@ func (e *encoder) writeHeader() cant {
 	}
 }
 
+// vet:borrow dst
+// vet:borrow p
 func encodeColorTable(dst []byte, p color.Palette, size int) int cant TooManyColors, NilColor {
 	if uint(size) >= 8 {
 		fail TooManyColors("gif: cannot encode color table with more than 256 entries")
@@ -216,6 +221,7 @@ func (e *encoder) colorTablesMatch(localLen, transparentIndex int) bool {
 	return bytes.Equal(e.globalColorTable[:localSize], e.localColorTable[:localSize])
 }
 
+// vet:borrow pm
 func (e *encoder) writeImageBlock(pm *image.Paletted, delay int, disposal byte, a mem.Allocator) cant EmptyPalette, TooLarge, OutOfBounds, NilColor {
 	if len(pm.Palette) == 0 {
 		fail EmptyPalette("gif: cannot encode image block with empty palette")
@@ -341,6 +347,8 @@ type Options struct {
 // NotAPalette (of EncodeAll), TooManyColors, NilColor, EmptyPalette, TooLarge
 // and OutOfBounds (of the functions that write a color table and a frame); those
 // of w are passed on as they are.
+//
+// vet:borrow g
 func EncodeAll(w io.Writer, g *GIF, a mem.Allocator = context.allocator) cant NoImages, DelayMismatch, DisposalMismatch, NotAPalette {
 	if len(g.Image) == 0 {
 		fail NoImages("gif: must provide at least one image")
@@ -400,6 +408,8 @@ func EncodeAll(w io.Writer, g *GIF, a mem.Allocator = context.allocator) cant No
 // at most o.NumColors colors, the paletted copy of m and its palette, blocks of
 // a given back before Encode returns. The image that is too large is the
 // failure TooLarge of Encode.
+//
+// vet:borrow o
 func Encode(w io.Writer, m image.Image, o *Options, a mem.Allocator = context.allocator) cant TooLarge {
 	// Check for bounds and size restrictions.
 	b := m.Bounds()

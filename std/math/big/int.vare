@@ -108,6 +108,8 @@ func NewInt(x int64, a mem.Allocator = context.allocator) Int {
 }
 
 // Set sets z to x and returns z.
+//
+// vet:borrow x
 func (z *Int) Set(x *Int) *Int {
 	if z != x {
 		z.abs = z.abs.set(x.abs[:])
@@ -139,6 +141,8 @@ func (x *Int) Bits() []Word {
 //
 // The words are copied: an Int owns its words. (In Go the result and abs
 // share the same underlying array.)
+//
+// vet:borrow abs
 func (z *Int) SetBits(abs []Word) *Int {
 	z.abs = z.abs.set(norm(abs))
 	z.neg = false
@@ -146,6 +150,8 @@ func (z *Int) SetBits(abs []Word) *Int {
 }
 
 // Abs sets z to |x| (the absolute value of x) and returns z.
+//
+// vet:borrow x
 func (z *Int) Abs(x *Int) *Int {
 	z.Set(x)
 	z.neg = false
@@ -153,6 +159,8 @@ func (z *Int) Abs(x *Int) *Int {
 }
 
 // Neg sets z to -x and returns z.
+//
+// vet:borrow x
 func (z *Int) Neg(x *Int) *Int {
 	z.Set(x)
 	z.neg = len(z.abs) > 0 && !z.neg // 0 has no sign
@@ -160,6 +168,9 @@ func (z *Int) Neg(x *Int) *Int {
 }
 
 // Add sets z to the sum x+y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Add(x, y *Int) *Int {
 	return z.add(x, y.abs[:], y.neg)
 }
@@ -167,6 +178,9 @@ func (z *Int) Add(x, y *Int) *Int {
 // add is Add with the second operand in its two parts, the words and the
 // sign: Go's Add and Sub, which differ in the sign of y only, and what
 // stands here for Go's intOne, a *Int of the value 1.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) add(x *Int, y []Word, yneg bool) *Int {
 	neg := x.neg
 	if x.neg == yneg {
@@ -188,21 +202,35 @@ func (z *Int) add(x *Int, y []Word, yneg bool) *Int {
 }
 
 // Sub sets z to the difference x-y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Sub(x, y *Int) *Int {
 	return z.add(x, y.abs[:], !y.neg)
 }
 
 // addOne sets z to x+1, and subOne sets z to x-1. They return z.
+//
+// vet:borrow x
 func (z *Int) addOne(x *Int) *Int { return z.add(x, natOne[:], false) }
+
+// vet:borrow x
 func (z *Int) subOne(x *Int) *Int { return z.add(x, natOne[:], true) }
 
 // Mul sets z to the product x*y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Mul(x, y *Int) *Int {
 	z.mul(nil, x, y)
 	return z
 }
 
 // mul is like Mul but takes an explicit stack to use, for internal use.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func (z *Int) mul(stk *stack, x, y *Int) {
 	// x * y == x * y
 	// x * (-y) == -(x * y)
@@ -290,6 +318,9 @@ func (z *Int) Binomial(n, k int64) *Int {
 // Quo sets z to the quotient x/y for y != 0 and returns z.
 // If y == 0, a division-by-zero run-time panic occurs.
 // Quo implements truncated division (like Go); see [Int.QuoRem] for more details.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Quo(x, y *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -299,6 +330,10 @@ func (z *Int) Quo(x, y *Int) *Int {
 
 // quo is Quo, and returns the absolute value of the remainder, on the
 // stack. The sign of the remainder is the sign of x.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func (z *Int) quo(stk *stack, x, y *Int) (r []Word) {
 	neg := x.neg != y.neg // z may be x or y
 	z.abs, r = z.abs.quo(stk, x.abs[:], y.abs[:])
@@ -309,6 +344,9 @@ func (z *Int) quo(stk *stack, x, y *Int) (r []Word) {
 // Rem sets z to the remainder x%y for y != 0 and returns z.
 // If y == 0, a division-by-zero run-time panic occurs.
 // Rem implements truncated modulus (like Go); see [Int.QuoRem] for more details.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Rem(x, y *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -318,6 +356,10 @@ func (z *Int) Rem(x, y *Int) *Int {
 // rem is Rem with an explicit stack. (The methods with a small name that
 // take a stack are for what calls them in the middle of a calculation of its
 // own: one stack serves the whole calculation.)
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func (z *Int) rem(stk *stack, x, y *Int) *Int {
 	neg := x.neg // z may be x
 	z.abs = z.abs.rem(stk, x.abs[:], y.abs[:])
@@ -336,6 +378,11 @@ func (z *Int) rem(stk *stack, x, y *Int) *Int {
 //
 // (See Daan Leijen, “Division and Modulus for Computer Scientists”.)
 // See [Int.DivMod] for Euclidean division and modulus (unlike Go).
+//
+// vet:borrow x
+// vet:borrow y
+// vet:borrow r
+// vet:result 2 borrow r
 func (z *Int) QuoRem(x, y, r *Int) (*Int, *Int) {
 	var stk stack
 	defer stk.free()
@@ -344,6 +391,11 @@ func (z *Int) QuoRem(x, y, r *Int) (*Int, *Int) {
 }
 
 // quoRem is QuoRem with an explicit stack.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
+// vet:borrow r
 func (z *Int) quoRem(stk *stack, x, y, r *Int) {
 	defer stk.restore(stk.save())
 	neg := x.neg // z and r may be x or y
@@ -357,6 +409,9 @@ func (z *Int) quoRem(stk *stack, x, y, r *Int) {
 // Div sets z to the quotient x/y for y != 0 and returns z.
 // If y == 0, a division-by-zero run-time panic occurs.
 // Div implements Euclidean division (unlike Go); see [Int.DivMod] for more details.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Div(x, y *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -364,6 +419,10 @@ func (z *Int) Div(x, y *Int) *Int {
 }
 
 // div is Div with an explicit stack.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func (z *Int) div(stk *stack, x, y *Int) *Int {
 	defer stk.restore(stk.save())
 	x_neg, y_neg := x.neg, y.neg // z may be an alias for x or y
@@ -381,6 +440,9 @@ func (z *Int) div(stk *stack, x, y *Int) *Int {
 // Mod sets z to the modulus x%y for y != 0 and returns z.
 // If y == 0, a division-by-zero run-time panic occurs.
 // Mod implements Euclidean modulus (unlike Go); see [Int.DivMod] for more details.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Mod(x, y *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -388,6 +450,10 @@ func (z *Int) Mod(x, y *Int) *Int {
 }
 
 // mod is Mod with an explicit stack.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func (z *Int) mod(stk *stack, x, y *Int) *Int {
 	defer stk.restore(stk.save())
 	y0 := y.abs[:] // save y
@@ -417,6 +483,11 @@ func (z *Int) mod(stk *stack, x, y *Int) *Int {
 // Systems (TOPLAS), 14(2):127-144, New York, NY, USA, 4/1992.
 // ACM press.)
 // See [Int.QuoRem] for T-division and modulus (like Go).
+//
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
+// vet:result 2 borrow m
 func (z *Int) DivMod(x, y, m *Int) (*Int, *Int) {
 	var stk stack
 	defer stk.free()
@@ -456,6 +527,11 @@ const (
 // Divide sets z to q if z != nil, updates r if r != nil,
 // and returns the pair (z, r) if y != 0.
 // If y == 0, a division-by-zero run-time panic occurs.
+//
+// vet:borrow x
+// vet:borrow y
+// vet:borrow r
+// vet:result 2 borrow r
 func (z *Int) Divide(x, y, r *Int, mode RoundingMode) (*Int, *Int) {
 	var stk stack
 	defer stk.free()
@@ -521,6 +597,8 @@ func (z *Int) Divide(x, y, r *Int, mode RoundingMode) (*Int, *Int) {
 //   - -1 if x < y;
 //   - 0 if x == y;
 //   - +1 if x > y.
+//
+// vet:borrow y
 func (x *Int) Cmp(y *Int) (r int) {
 	// x cmp y == x cmp y
 	// x cmp (-y) == x
@@ -546,11 +624,15 @@ func (x *Int) Cmp(y *Int) (r int) {
 //   - -1 if |x| < |y|;
 //   - 0 if |x| == |y|;
 //   - +1 if |x| > |y|.
+//
+// vet:borrow y
 func (x *Int) CmpAbs(y *Int) int {
 	return x.abs.cmp(y.abs[:])
 }
 
 // low32 returns the least significant 32 bits of x.
+//
+// vet:borrow x
 func low32(x []Word) uint32 {
 	if len(x) == 0 {
 		return 0
@@ -559,6 +641,8 @@ func low32(x []Word) uint32 {
 }
 
 // low64 returns the least significant 64 bits of x.
+//
+// vet:borrow x
 func low64(x []Word) uint64 {
 	if len(x) == 0 {
 		return 0
@@ -670,6 +754,8 @@ func (x *Int) Float64() (float64, Accuracy) {
 // Incorrect placement of underscores is reported as an error if there
 // are no other errors. If base != 0, underscores are not recognized
 // and act like any other character that is not a valid digit.
+//
+// vet:borrow s
 func (z *Int) SetString(s string, base int) (*Int, bool) {
 	r := strings.NewReader(s)
 	return z.setFromScanner(&r, base)
@@ -690,6 +776,8 @@ func (z *Int) setFromScanner(r io.ByteScanner, base int) (*Int, bool) {
 
 // SetBytes interprets buf as the bytes of a big-endian unsigned
 // integer, sets z to that value, and returns z.
+//
+// vet:borrow buf
 func (z *Int) SetBytes(buf []byte) *Int {
 	z.abs = z.abs.setBytes(buf)
 	z.neg = false
@@ -702,6 +790,8 @@ func (z *Int) SetBytes(buf []byte) *Int {
 //
 // Allocates: the slice is one block of a, which the caller frees with
 // free(b, a). The bytes of 0 are no memory.
+//
+// vet:result 1 own
 func (x *Int) Bytes(a mem.Allocator = context.allocator) []byte {
 	// This function is used in cryptographic operations. It must not leak
 	// anything but the Int's sign and bit size through side-channels. Any
@@ -717,6 +807,9 @@ func (x *Int) Bytes(a mem.Allocator = context.allocator) []byte {
 // If the absolute value of x doesn't fit in buf, FillBytes will panic.
 //
 // It does not allocate: the result is buf.
+//
+// vet:borrow buf
+// vet:result 1 borrow buf
 func (x *Int) FillBytes(buf []byte) []byte {
 	// Clear whole buffer.
 	for i := range buf {
@@ -747,14 +840,24 @@ func (x *Int) TrailingZeroBits() uint {
 //
 // Modular exponentiation of inputs of a particular size is not a
 // cryptographically constant-time operation.
+//
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
 func (z *Int) Exp(x, y, m *Int) *Int {
 	return z.exp(x, y, m, false)
 }
 
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
 func (z *Int) expSlow(x, y, m *Int) *Int {
 	return z.exp(x, y, m, true)
 }
 
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
 func (z *Int) exp(x, y, m *Int, slow bool) *Int {
 	// See Knuth, volume 2, section 4.6.3.
 	var stk stack
@@ -805,6 +908,11 @@ func (z *Int) exp(x, y, m *Int, slow bool) *Int {
 // If a == 0 and b != 0, GCD sets z = |b|, x = 0, y = sign(b) * 1.
 //
 // If a != 0 and b == 0, GCD sets z = |a|, x = sign(a) * 1, y = 0.
+//
+// vet:borrow x
+// vet:borrow y
+// vet:borrow a
+// vet:borrow b
 func (z *Int) GCD(x, y, a, b *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -812,6 +920,12 @@ func (z *Int) GCD(x, y, a, b *Int) *Int {
 }
 
 // gcd is GCD with an explicit stack.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
+// vet:borrow a
+// vet:borrow b
 func (z *Int) gcd(stk *stack, x, y, a, b *Int) *Int {
 	if len(a.abs) == 0 || len(b.abs) == 0 {
 		lenA, lenB, negA, negB := len(a.abs), len(b.abs), a.neg, b.neg
@@ -855,6 +969,9 @@ func (z *Int) gcd(stk *stack, x, y, a, b *Int) *Int {
 // we use 'even' to track the sign of the cosequences.
 // For even iterations: u0, v1 >= 0 && u1, v0 <= 0
 // For odd  iterations: u0, v1 <= 0 && u1, v0 >= 0
+//
+// vet:borrow A
+// vet:borrow B
 func lehmerSimulate(A, B *Int) (u0, u1, v0, v1 Word, even bool) {
 	// initialize the digits
 	var a1, a2, u2, v2 Word
@@ -908,6 +1025,11 @@ func lehmerSimulate(A, B *Int) (u0, u1, v0, v1 Word, even bool) {
 // For even == true: u0, v1 >= 0 && u1, v0 <= 0
 // For even == false: u0, v1 <= 0 && u1, v0 >= 0
 // q, r, s, t are temporary variables to avoid allocations in the multiplication.
+//
+// vet:borrow A
+// vet:borrow B
+// vet:borrow q
+// vet:borrow r
 func lehmerUpdate(A, B, q, r *Int, u0, u1, v0, v1 Word, even bool) {
 	mulW(q, B, even, v0)
 	mulW(r, A, even, u1)
@@ -919,6 +1041,9 @@ func lehmerUpdate(A, B, q, r *Int, u0, u1, v0, v1 Word, even bool) {
 
 // mulW sets z = x * (-?)w
 // where the minus sign is present when neg is true.
+//
+// vet:borrow z
+// vet:borrow x
 func mulW(z, x *Int, neg bool, w Word) {
 	z.abs = z.abs.mulAddWW(x.abs[:], w, 0)
 	z.neg = x.neg != neg
@@ -927,6 +1052,15 @@ func mulW(z, x *Int, neg bool, w Word) {
 // euclidUpdate performs a single step of the Euclidean GCD algorithm
 // if extended is true, it also updates the cosequence Ua, Ub.
 // q and r are used as temporaries; the initial values are ignored.
+//
+// vet:borrow stk
+// vet:borrow A
+// vet:borrow B
+// vet:borrow q
+// vet:borrow r
+// vet:result 1 borrow B
+// vet:result 2 borrow r
+// vet:result 3 borrow A
 func euclidUpdate(stk *stack, A, B, Ua, Ub, q, r *Int, extended bool) (nA, nB, nr, nUa, nUb *Int) {
 	q.quoRem(stk, A, B, r)
 
@@ -950,6 +1084,12 @@ func euclidUpdate(stk *stack, A, B, Ua, Ub, q, r *Int, extended bool) (nA, nB, n
 // Design and Implementation of Symbolic Computation Systems, pp 45-58.
 // The cosequences are updated according to Algorithm 10.45 from
 // Cohen et al. "Handbook of Elliptic and Hyperelliptic Curve Cryptography" pp 192.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
+// vet:borrow a
+// vet:borrow b
 func (z *Int) lehmerGCD(stk *stack, x, y, a, b *Int) *Int {
 	// The numbers of the calculation. A, B, Ua, Ub, q and r point at them
 	// and change places.
@@ -1068,6 +1208,8 @@ func (z *Int) lehmerGCD(stk *stack, x, y, a, b *Int) *Int {
 }
 
 // freeInts frees every element of t.
+//
+// vet:borrow t
 func freeInts(t []Int) {
 	for i := range t {
 		t[i].Free()
@@ -1078,6 +1220,9 @@ func freeInts(t []Int) {
 //
 // As this uses the [math/rand] package, it must not be used for
 // security-sensitive work. Use [crypto/rand.Int] instead.
+//
+// vet:borrow rnd
+// vet:borrow n
 func (z *Int) Rand(rnd *rand.Rand, n *Int) *Int {
 	// z.neg is not modified before the if check, because z and n might alias.
 	if n.neg || len(n.abs) == 0 {
@@ -1094,6 +1239,9 @@ func (z *Int) Rand(rnd *rand.Rand, n *Int) *Int {
 // and returns z. If g and n are not relatively prime, g has no multiplicative
 // inverse in the ring ℤ/nℤ.  In this case, z is unchanged and the return value
 // is nil. If n == 0, a division-by-zero run-time panic occurs.
+//
+// vet:borrow g
+// vet:borrow n
 func (z *Int) ModInverse(g, n *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -1101,6 +1249,10 @@ func (z *Int) ModInverse(g, n *Int) *Int {
 }
 
 // modInverse is ModInverse with an explicit stack.
+//
+// vet:borrow stk
+// vet:borrow g
+// vet:borrow n
 func (z *Int) modInverse(stk *stack, g, n *Int) *Int {
 	var n2, g2, d, x Int
 	defer n2.Free()
@@ -1133,6 +1285,10 @@ func (z *Int) modInverse(stk *stack, g, n *Int) *Int {
 }
 
 // modInverse sets z to the inverse of g modulo n, which exists.
+//
+// vet:borrow stk
+// vet:borrow g
+// vet:borrow n
 func (z nat) modInverse(stk *stack, g, n []Word) nat {
 	// TODO(rsc): ModInverse should be implemented in terms of this function.
 	var gi, ni Int
@@ -1147,6 +1303,9 @@ func (z nat) modInverse(stk *stack, g, n []Word) nat {
 
 // Jacobi returns the Jacobi symbol (x/y), either +1, -1, or 0.
 // The y argument must be an odd integer.
+//
+// vet:borrow x
+// vet:borrow y
 func Jacobi(x, y *Int) int {
 	var stk stack
 	defer stk.free()
@@ -1154,6 +1313,10 @@ func Jacobi(x, y *Int) int {
 }
 
 // jacobi is Jacobi with an explicit stack.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func jacobi(stk *stack, x, y *Int) int {
 	if len(y.abs) == 0 || y.abs[0]&1 == 0 {
 		panic(fmt.Sprintf("big: invalid 2nd argument to Int.Jacobi: need odd integer but got %s", y.String()))
@@ -1218,6 +1381,9 @@ func jacobi(stk *stack, x, y *Int) int {
 //
 // to calculate the square root of any quadratic residue mod p quickly for 3
 // mod 4 primes.
+//
+// vet:borrow x
+// vet:borrow p
 func (z *Int) modSqrt3Mod4Prime(x, p *Int) *Int {
 	var e Int
 	defer e.Free()
@@ -1235,6 +1401,9 @@ func (z *Int) modSqrt3Mod4Prime(x, p *Int) *Int {
 //
 // to calculate the square root of any quadratic residue mod p quickly for 5
 // mod 8 primes.
+//
+// vet:borrow x
+// vet:borrow p
 func (z *Int) modSqrt5Mod8Prime(x, p *Int) *Int {
 	// p == 5 mod 8 implies p = e*8 + 5
 	// e is the quotient and 5 the remainder on division by 8
@@ -1260,6 +1429,9 @@ func (z *Int) modSqrt5Mod8Prime(x, p *Int) *Int {
 
 // modSqrtTonelliShanks uses the Tonelli-Shanks algorithm to find the square
 // root of a quadratic residue modulo any prime.
+//
+// vet:borrow x
+// vet:borrow p
 func (z *Int) modSqrtTonelliShanks(x, p *Int) *Int {
 	// Break p-1 into s*2^e such that s is odd.
 	var s, n, y, b, g, t Int
@@ -1315,6 +1487,9 @@ func (z *Int) modSqrtTonelliShanks(x, p *Int) *Int {
 // returns z. The modulus p must be an odd prime. If x is not a square mod p,
 // ModSqrt leaves z unchanged and returns nil. This function panics if p is
 // not an odd integer, its behavior is undefined if p is odd but not prime.
+//
+// vet:borrow x
+// vet:borrow p
 func (z *Int) ModSqrt(x, p *Int) *Int {
 	switch Jacobi(x, p) {
 	case -1:
@@ -1344,6 +1519,8 @@ func (z *Int) ModSqrt(x, p *Int) *Int {
 }
 
 // Lsh sets z = x << n and returns z.
+//
+// vet:borrow x
 func (z *Int) Lsh(x *Int, n uint) *Int {
 	z.abs = z.abs.lsh(x.abs[:], n)
 	z.neg = x.neg
@@ -1351,6 +1528,8 @@ func (z *Int) Lsh(x *Int, n uint) *Int {
 }
 
 // Rsh sets z = x >> n and returns z.
+//
+// vet:borrow x
 func (z *Int) Rsh(x *Int, n uint) *Int {
 	if x.neg {
 		// (-x) >> s == ^(x-1) >> s == ^((x-1) >> s) == -(((x-1) >> s) + 1)
@@ -1394,6 +1573,8 @@ func (x *Int) Bit(i int) uint {
 //   - if b is 1, SetBit sets z = x | (1 << i);
 //   - if b is 0, SetBit sets z = x &^ (1 << i);
 //   - if b is not 0 or 1, SetBit will panic.
+//
+// vet:borrow x
 func (z *Int) SetBit(x *Int, i int, b uint) *Int {
 	if i < 0 {
 		panic("negative bit index")
@@ -1411,6 +1592,9 @@ func (z *Int) SetBit(x *Int, i int, b uint) *Int {
 }
 
 // And sets z = x & y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) And(x, y *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -1444,6 +1628,9 @@ func (z *Int) And(x, y *Int) *Int {
 }
 
 // AndNot sets z = x &^ y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) AndNot(x, y *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -1480,6 +1667,9 @@ func (z *Int) AndNot(x, y *Int) *Int {
 }
 
 // Or sets z = x | y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Or(x, y *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -1514,6 +1704,9 @@ func (z *Int) Or(x, y *Int) *Int {
 }
 
 // Xor sets z = x ^ y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Int) Xor(x, y *Int) *Int {
 	var stk stack
 	defer stk.free()
@@ -1547,6 +1740,8 @@ func (z *Int) Xor(x, y *Int) *Int {
 }
 
 // Not sets z = ^x and returns z.
+//
+// vet:borrow x
 func (z *Int) Not(x *Int) *Int {
 	if x.neg {
 		// ^(-x) == ^(^(x-1)) == x-1
@@ -1563,6 +1758,8 @@ func (z *Int) Not(x *Int) *Int {
 
 // Sqrt sets z to ⌊√x⌋, the largest integer such that z² ≤ x, and returns z.
 // It panics if x is negative.
+//
+// vet:borrow x
 func (z *Int) Sqrt(x *Int) *Int {
 	if x.neg {
 		panic("square root of negative number")

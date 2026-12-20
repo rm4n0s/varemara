@@ -25,6 +25,8 @@ type Locked struct {
 // of the heap, whatever backing is: a FreeAll of backing leaves it
 // whole. It returns nil when there is no memory for it, or when the
 // system has no mutex to give.
+//
+// vet:result 1 own
 func NewLocked(backing Allocator = context.allocator) *Locked {
 	if backing == nil {
 		return nil

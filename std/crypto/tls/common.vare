@@ -46,6 +46,8 @@ const (
 //
 // Allocates: the name is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func VersionName(version uint16, a mem.Allocator = context.allocator) string {
 	name := ""
 	switch version {
@@ -156,6 +158,8 @@ const (
 //
 // Allocates: the name is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (i CurveID) String(a mem.Allocator = context.allocator) string {
 	name := ""
 	switch i {
@@ -328,6 +332,10 @@ type ConnectionState struct {
 //
 // Allocates: the material is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow label
+// vet:borrow ctx
+// vet:result 1 own
 func (cs *ConnectionState) ExportKeyingMaterial(label string, ctx []byte, length int, a mem.Allocator = context.allocator) []byte cant {
 	return try cs.ekm.export(label, ctx, length, a)
 }
@@ -364,6 +372,8 @@ const (
 //
 // Allocates: the name is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (i ClientAuthType) String(a mem.Allocator = context.allocator) string {
 	name := ""
 	switch i {
@@ -426,6 +436,8 @@ const (
 //
 // Allocates: the name is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (i SignatureScheme) String(a mem.Allocator = context.allocator) string {
 	name := ""
 	switch i {
@@ -539,6 +551,8 @@ type ClientHelloInfo struct {
 //
 // This function will call x509.ParseCertificate unless c.Leaf is set, which can
 // incur a significant performance cost.
+//
+// vet:borrow c
 func (chi *ClientHelloInfo) SupportsCertificate(c *Certificate) cant NoMutualVersion, NoECDHE, UnsupportedCurve, UnsupportedCertificate, NoCipherSuite {
 	// Note we don't currently support certificate_authorities nor
 	// signature_algorithms_cert, and don't check the algorithms of the
@@ -696,6 +710,8 @@ type CertificateRequestInfo struct {
 // AcceptableCAs, with UnsupportedCertificate, NoSignatureAlgorithm and
 // MissingSignatureAlgorithms of selectSignatureScheme, and as
 // [x509.ParseCertificate] does for a certificate of the chain.
+//
+// vet:borrow c
 func (cri *CertificateRequestInfo) SupportsCertificate(c *Certificate) cant UnacceptableCA {
 	// What is parsed goes when the function returns.
 	arena := mem.NewArena(0)
@@ -906,6 +922,8 @@ func (c *Config) time() time.Time {
 
 // cipherSuites returns the enabled TLS 1.2 cipher suites in the order of
 // preference, in new memory of a.
+//
+// vet:result 1 own
 func (c *Config) cipherSuites(aesGCMPreferred bool, a mem.Allocator) []uint16 {
 	supported := supportedCipherSuites(aesGCMPreferred)
 	suites := make([]uint16, len(supported), a)
@@ -960,6 +978,8 @@ func supportedVersionsFromMax(maxVersion uint16) []uint16 {
 
 // curvePreferences returns the enabled key exchanges in the order of preference,
 // in new memory of a.
+//
+// vet:result 1 own
 func (c *Config) curvePreferences(a mem.Allocator) []CurveID {
 	curves := make([]CurveID, len(curvePreferenceOrder), a)
 	n := 0
@@ -982,6 +1002,8 @@ func (c *Config) supportsCurve(x CurveID) bool {
 
 // mutualVersion returns the protocol version to use given the advertised
 // versions of the peer. The highest supported version is preferred.
+//
+// vet:borrow peerVersions
 func (c *Config) mutualVersion(peerVersions []uint16) (uint16, bool) {
 	for _, v := range c.supportedVersions() {
 		if slices.Contains(peerVersions, v) {
@@ -1001,6 +1023,10 @@ const (
 
 // writeKeyLog writes a line with the secret to the KeyLogWriter. It fails as the
 // Write of that does.
+//
+// vet:borrow label
+// vet:borrow clientRandom
+// vet:borrow secret
 func (c *Config) writeKeyLog(label string, clientRandom, secret []byte) cant {
 	if c.KeyLogWriter == nil {
 		return
@@ -1140,10 +1166,13 @@ func messageName(m handshakeMessage) string {
 // the given range of TLS versions, to advertise in ClientHello and
 // CertificateRequest messages. An algorithm is included if it is enabled at any
 // version in the range. The list is new memory of a.
+//
+// vet:result 1 own
 func supportedSignatureAlgorithms(minVers, maxVers uint16, a mem.Allocator) []SignatureScheme {
 	return enabledSignatureAlgorithms(minVers, maxVers, false, a)
 }
 
+// vet:result 1 own
 func enabledSignatureAlgorithms(minVers, maxVers uint16, isCert bool, a mem.Allocator) []SignatureScheme {
 	sigAlgs := make([]SignatureScheme, len(defaultSupportedSignatureAlgorithms), a)
 	n := 0
@@ -1181,10 +1210,13 @@ func isDisabledSignatureAlgorithm(version uint16, s SignatureScheme, isCert bool
 
 // supportedSignatureAlgorithmsCert returns the supported algorithms for
 // signatures in certificates, in new memory of a.
+//
+// vet:result 1 own
 func supportedSignatureAlgorithmsCert(minVers, maxVers uint16, a mem.Allocator) []SignatureScheme {
 	return enabledSignatureAlgorithms(minVers, maxVers, true, a)
 }
 
+// vet:borrow supportedSignatureAlgorithms
 func isSupportedSignatureAlgorithm(sigAlg SignatureScheme, supportedSignatureAlgorithms []SignatureScheme) bool {
 	return slices.Contains(supportedSignatureAlgorithms, sigAlg)
 }

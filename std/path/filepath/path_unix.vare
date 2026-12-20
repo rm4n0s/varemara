@@ -13,6 +13,7 @@ import (
 
 // Go has HasPrefix here, which is deprecated: it is strings.HasPrefix.
 
+// vet:result 1 own
 func splitList(path string, a mem.Allocator) []string {
 	if path == "" {
 		return nil // Go: []string{}
@@ -24,6 +25,8 @@ func abs(path string, a mem.Allocator) string cant {
 	return try unixAbs(path, a)
 }
 
+// vet:borrow elem
+// vet:result 1 own
 func join(elem []string, a mem.Allocator) string {
 	// If there's a bug here, fix the logic in ./path_plan9.go too.
 	for i, e := range elem {
@@ -36,6 +39,8 @@ func join(elem []string, a mem.Allocator) string {
 	return ""
 }
 
+// vet:borrow a
+// vet:borrow b
 func sameWord(a, b string) bool {
 	return a == b
 }

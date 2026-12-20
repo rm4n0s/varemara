@@ -67,6 +67,8 @@ func (b *Builder) AddASN1Uint64(v uint64) {
 }
 
 // AddASN1BigInt appends a DER-encoded ASN.1 INTEGER.
+//
+// vet:borrow n
 func (b *Builder) AddASN1BigInt(n *big.Int) {
 	if b.failed() {
 		return
@@ -101,6 +103,8 @@ func (b *Builder) AddASN1BigInt(n *big.Int) {
 
 // addBig appends the bytes of n, which is not negative, and returns them where
 // they are.
+//
+// vet:borrow n
 func (b *Builder) addBig(n *big.Int) []byte {
 	from := len(b.written())
 	for range (n.BitLen() + 7) / 8 {
@@ -113,6 +117,8 @@ func (b *Builder) addBig(n *big.Int) []byte {
 }
 
 // AddASN1OctetString appends a DER-encoded ASN.1 OCTET STRING.
+//
+// vet:borrow bytes
 func (b *Builder) AddASN1OctetString(bytes []byte) {
 	b.AddASN1(asn1.OCTET_STRING, func(c *Builder) {
 		c.AddBytes(bytes)
@@ -146,6 +152,8 @@ func (b *Builder) AddASN1UTCTime(t time.Time) {
 }
 
 // addTime appends t in the form of layout.
+//
+// vet:borrow layout
 func (b *Builder) addTime(t time.Time, layout string) {
 	var room [64]byte
 	stack := mem.NewStackFallback(room[:])
@@ -156,6 +164,8 @@ func (b *Builder) addTime(t time.Time, layout string) {
 
 // AddASN1BitString appends a DER-encoded ASN.1 BIT STRING. This does not
 // support BIT STRINGs that are not a whole number of bytes.
+//
+// vet:borrow data
 func (b *Builder) AddASN1BitString(data []byte) {
 	b.AddASN1(asn1.BIT_STRING, func(b *Builder) {
 		b.AddUint8(0)
@@ -184,6 +194,7 @@ func (b *Builder) addBase128Int(n int64) {
 	}
 }
 
+// vet:borrow oid
 func isValidOID(oid encoding_asn1.ObjectIdentifier) bool {
 	if len(oid) < 2 {
 		return false
@@ -203,6 +214,8 @@ func isValidOID(oid encoding_asn1.ObjectIdentifier) bool {
 }
 
 // AddASN1ObjectIdentifier appends a DER-encoded ASN.1 OBJECT IDENTIFIER.
+//
+// vet:borrow oid
 func (b *Builder) AddASN1ObjectIdentifier(oid encoding_asn1.ObjectIdentifier) {
 	b.AddASN1(asn1.OBJECT_IDENTIFIER, func(b *Builder) {
 		if !isValidOID(oid) {
@@ -256,6 +269,8 @@ func (b *Builder) AddASN1(tag asn1.Tag, f BuilderContinuation) {
 // ReadASN1Boolean decodes an ASN.1 BOOLEAN and converts it to a boolean
 // representation into out and advances. It reports whether the read
 // was successful.
+//
+// vet:borrow out
 func (s *String) ReadASN1Boolean(out *bool) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.BOOLEAN) || len(bytes) != 1 {
@@ -350,16 +365,21 @@ func (s *String) ReadASN1Integer(out any) bool {
 
 // readSigned reads an INTEGER that fits into a signed integer of that many
 // bits.
+//
+// vet:borrow out
 func (s *String) readSigned(out *int64, bits uint) bool {
 	return s.readASN1Int64(out) && *out<<(64-bits)>>(64-bits) == *out
 }
 
 // readUnsignedInt reads an INTEGER that fits into an unsigned integer of that
 // many bits.
+//
+// vet:borrow out
 func (s *String) readUnsignedInt(out *uint64, bits uint) bool {
 	return s.readASN1Uint64(out) && *out<<(64-bits)>>(64-bits) == *out
 }
 
+// vet:borrow bytes
 func checkASN1Integer(bytes []byte) bool {
 	if len(bytes) == 0 {
 		// An INTEGER is encoded with at least one octet.
@@ -375,6 +395,7 @@ func checkASN1Integer(bytes []byte) bool {
 	return true
 }
 
+// vet:borrow out
 func (s *String) readASN1BigInt(out *big.Int) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.INTEGER) || !checkASN1Integer(bytes) {
@@ -395,6 +416,7 @@ func (s *String) readASN1BigInt(out *big.Int) bool {
 	return true
 }
 
+// vet:borrow out
 func (s *String) readASN1Bytes(out *[]byte) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.INTEGER) || !checkASN1Integer(bytes) {
@@ -410,6 +432,7 @@ func (s *String) readASN1Bytes(out *[]byte) bool {
 	return true
 }
 
+// vet:borrow out
 func (s *String) readASN1Int64(out *int64) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.INTEGER) || !checkASN1Integer(bytes) || !asn1Signed(out, bytes) {
@@ -418,6 +441,8 @@ func (s *String) readASN1Int64(out *int64) bool {
 	return true
 }
 
+// vet:borrow out
+// vet:borrow n
 func asn1Signed(out *int64, n []byte) bool {
 	length := len(n)
 	if length > 8 {
@@ -433,6 +458,7 @@ func asn1Signed(out *int64, n []byte) bool {
 	return true
 }
 
+// vet:borrow out
 func (s *String) readASN1Uint64(out *uint64) bool {
 	var bytes String
 	// asn1Unsigned shifts the bytes into the number, which is empty then: out may be
@@ -445,6 +471,8 @@ func (s *String) readASN1Uint64(out *uint64) bool {
 	return true
 }
 
+// vet:borrow out
+// vet:borrow n
 func asn1Unsigned(out *uint64, n []byte) bool {
 	length := len(n)
 	if length > 9 || length == 9 && n[0] != 0 {
@@ -465,6 +493,8 @@ func asn1Unsigned(out *uint64, n []byte) bool {
 // ReadASN1Int64WithTag decodes an ASN.1 INTEGER with the given tag into out
 // and advances. It reports whether the read was successful and resulted in a
 // value that can be represented in an int64.
+//
+// vet:borrow out
 func (s *String) ReadASN1Int64WithTag(out *int64, tag asn1.Tag) bool {
 	var bytes String
 	return s.ReadASN1(&bytes, tag) && checkASN1Integer(bytes) && asn1Signed(out, bytes)
@@ -472,6 +502,8 @@ func (s *String) ReadASN1Int64WithTag(out *int64, tag asn1.Tag) bool {
 
 // ReadASN1Enum decodes an ASN.1 ENUMERATION into out and advances. It reports
 // whether the read was successful.
+//
+// vet:borrow out
 func (s *String) ReadASN1Enum(out *int) bool {
 	var bytes String
 	var i int64
@@ -485,6 +517,7 @@ func (s *String) ReadASN1Enum(out *int) bool {
 	return true
 }
 
+// vet:borrow out
 func (s *String) readBase128Int(out *int) bool {
 	ret := 0
 	for i := 0; len(*s) > 0; i++ {
@@ -521,6 +554,8 @@ func (s *String) readBase128Int(out *int) bool {
 // Allocates: the identifier is one block of a, which the caller frees with
 // free(*out, a). Nothing is allocated, and out keeps what it has, when the read
 // was not successful.
+//
+// vet:borrow out
 func (s *String) ReadASN1ObjectIdentifier(out *encoding_asn1.ObjectIdentifier, a mem.Allocator = context.allocator) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.OBJECT_IDENTIFIER) || len(bytes) == 0 {
@@ -561,6 +596,8 @@ func (s *String) ReadASN1ObjectIdentifier(out *encoding_asn1.ObjectIdentifier, a
 
 // ReadASN1GeneralizedTime decodes an ASN.1 GENERALIZEDTIME into out and
 // advances. It reports whether the read was successful.
+//
+// vet:borrow out
 func (s *String) ReadASN1GeneralizedTime(out *time.Time) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.GeneralizedTime) {
@@ -576,6 +613,9 @@ func (s *String) ReadASN1GeneralizedTime(out *time.Time) bool {
 
 // parseTime parses text in the form of layout into out. It reports whether it
 // is a time, and whether the time written again is the same text.
+//
+// vet:borrow out
+// vet:borrow layout
 func parseTime(out *time.Time, layout string, text []byte) bool {
 	if len(text) == 0 {
 		return false
@@ -599,6 +639,8 @@ const defaultUTCTimeFormatStr = "060102150405Z0700"
 
 // ReadASN1UTCTime decodes an ASN.1 UTCTime into out and advances.
 // It reports whether the read was successful.
+//
+// vet:borrow out
 func (s *String) ReadASN1UTCTime(out *time.Time) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.UTCTime) {
@@ -627,6 +669,8 @@ func (s *String) ReadASN1UTCTime(out *time.Time) bool {
 
 // ReadASN1BitString decodes an ASN.1 BIT STRING into out and advances.
 // It reports whether the read was successful.
+//
+// vet:borrow out
 func (s *String) ReadASN1BitString(out *encoding_asn1.BitString) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.BIT_STRING) || len(bytes) == 0 ||
@@ -650,6 +694,8 @@ func (s *String) ReadASN1BitString(out *encoding_asn1.BitString) bool {
 // ReadASN1BitStringAsBytes decodes an ASN.1 BIT STRING into out and advances. It is
 // an error if the BIT STRING is not a whole number of bytes. It reports
 // whether the read was successful.
+//
+// vet:borrow out
 func (s *String) ReadASN1BitStringAsBytes(out *[]byte) bool {
 	var bytes String
 	if !s.ReadASN1(&bytes, asn1.BIT_STRING) || len(bytes) == 0 {
@@ -667,6 +713,8 @@ func (s *String) ReadASN1BitStringAsBytes(out *[]byte) bool {
 // ReadASN1Bytes reads the contents of a DER-encoded ASN.1 element (not including
 // tag and length bytes) into out, and advances. The element must match the
 // given tag. It reports whether the read was successful.
+//
+// vet:borrow out
 func (s *String) ReadASN1Bytes(out *[]byte, tag asn1.Tag) bool {
 	return s.ReadASN1((*String)(out), tag)
 }
@@ -676,6 +724,8 @@ func (s *String) ReadASN1Bytes(out *[]byte, tag asn1.Tag) bool {
 // given tag. It reports whether the read was successful.
 //
 // Tags greater than 30 are not supported (i.e. low-tag-number format only).
+//
+// vet:borrow out
 func (s *String) ReadASN1(out *String, tag asn1.Tag) bool {
 	var t asn1.Tag
 	if !s.ReadAnyASN1(out, &t) || t != tag {
@@ -689,6 +739,8 @@ func (s *String) ReadASN1(out *String, tag asn1.Tag) bool {
 // given tag. It reports whether the read was successful.
 //
 // Tags greater than 30 are not supported (i.e. low-tag-number format only).
+//
+// vet:borrow out
 func (s *String) ReadASN1Element(out *String, tag asn1.Tag) bool {
 	var t asn1.Tag
 	if !s.ReadAnyASN1Element(out, &t) || t != tag {
@@ -702,6 +754,9 @@ func (s *String) ReadASN1Element(out *String, tag asn1.Tag) bool {
 // It reports whether the read was successful.
 //
 // Tags greater than 30 are not supported (i.e. low-tag-number format only).
+//
+// vet:borrow out
+// vet:borrow outTag
 func (s *String) ReadAnyASN1(out *String, outTag *asn1.Tag) bool {
 	return s.readASN1(out, outTag, true /* skip header */)
 }
@@ -711,6 +766,9 @@ func (s *String) ReadAnyASN1(out *String, outTag *asn1.Tag) bool {
 // advances. It reports whether the read was successful.
 //
 // Tags greater than 30 are not supported (i.e. low-tag-number format only).
+//
+// vet:borrow out
+// vet:borrow outTag
 func (s *String) ReadAnyASN1Element(out *String, outTag *asn1.Tag) bool {
 	return s.readASN1(out, outTag, false /* include header */)
 }
@@ -735,6 +793,9 @@ func (s *String) SkipASN1(tag asn1.Tag) bool {
 // element (not including tag and length bytes) tagged with the given tag into
 // out. It stores whether an element with the tag was found in outPresent,
 // unless outPresent is nil. It reports whether the read was successful.
+//
+// vet:borrow out
+// vet:borrow outPresent
 func (s *String) ReadOptionalASN1(out *String, outPresent *bool, tag asn1.Tag) bool {
 	present := s.PeekASN1Tag(tag)
 	if outPresent != nil {
@@ -814,6 +875,9 @@ func (s *String) ReadOptionalASN1Integer(out any, tag asn1.Tag, defaultValue any
 // explicitly tagged with tag into out and advances. If no element with a
 // matching tag is present, it sets "out" to nil instead. It reports
 // whether the read was successful.
+//
+// vet:borrow out
+// vet:borrow outPresent
 func (s *String) ReadOptionalASN1OctetString(out *[]byte, outPresent *bool, tag asn1.Tag) bool {
 	var present bool
 	var child String
@@ -839,6 +903,8 @@ func (s *String) ReadOptionalASN1OctetString(out *[]byte, outPresent *bool, tag 
 // explicitly tagged with tag into out and advances. If no element with a
 // matching tag is present, it sets "out" to defaultValue instead. It reports
 // whether the read was successful.
+//
+// vet:borrow out
 func (s *String) ReadOptionalASN1Boolean(out *bool, tag asn1.Tag, defaultValue bool) bool {
 	var present bool
 	var child String
@@ -854,6 +920,8 @@ func (s *String) ReadOptionalASN1Boolean(out *bool, tag asn1.Tag, defaultValue b
 	return child.ReadASN1Boolean(out)
 }
 
+// vet:borrow out
+// vet:borrow outTag
 func (s *String) readASN1(out *String, outTag *asn1.Tag, skipHeader bool) bool {
 	if len(*s) < 2 {
 		return false

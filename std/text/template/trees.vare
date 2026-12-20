@@ -50,6 +50,8 @@ func (c *common) newMem() *treeMem {
 }
 
 // unlinkLocked takes tm out of the list of the live ones. muMem is held.
+//
+// vet:borrow tm
 func (c *common) unlinkLocked(tm *treeMem) {
 	if tm.prev != nil {
 		tm.prev.next = tm.next
@@ -65,6 +67,8 @@ func (c *common) unlinkLocked(tm *treeMem) {
 // finishMem is called when the parse that made tm has installed its trees: when
 // no template took one (they were empty, or all of them are in no use), tm is
 // destroyed at once, since nobody can have run them.
+//
+// vet:borrow tm
 func (c *common) finishMem(tm *treeMem) {
 	c.muMem.Lock()
 	if tm.users > 0 {
@@ -77,6 +81,8 @@ func (c *common) finishMem(tm *treeMem) {
 }
 
 // discardMem is finishMem for a parse that failed.
+//
+// vet:borrow tm
 func (c *common) discardMem(tm *treeMem) { c.finishMem(tm) }
 
 // setTree makes tree, which is memory of tm (nil when it is memory of the
@@ -100,6 +106,8 @@ func (t *Template) setTree(tree *parse.Tree, tm *treeMem) {
 }
 
 // setCopy gives t a copy of tree in memory of its own.
+//
+// vet:borrow tree
 func (t *Template) setCopy(tree *parse.Tree) {
 	tm := t.common.newMem()
 	t.setTree(tree.Copy(tm.arena.Allocator()), tm)

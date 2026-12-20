@@ -68,6 +68,8 @@ func (t *T) FailNow() {
 // with -v. The verbs are %s, %d, %v, %q, %t, %x and %f, and %% is a
 // percent sign.
 //
+// vet:borrow format
+//
 //vare:caller
 func (t *T) Logf(format string, args ...any) {
 	file, line := runtime.Caller()
@@ -84,6 +86,8 @@ func (t *T) Log(args ...any) {
 }
 
 // Errorf is Logf, and the test has failed. The test goes on.
+//
+// vet:borrow format
 //
 //vare:caller
 func (t *T) Errorf(format string, args ...any) {
@@ -103,6 +107,8 @@ func (t *T) Error(args ...any) {
 
 // Fatalf is Logf, and the test has failed and ends at once, as with
 // FailNow: no deferred call of the test runs after it.
+//
+// vet:borrow format
 //
 //vare:caller
 func (t *T) Fatalf(format string, args ...any) {
@@ -124,6 +130,8 @@ func (t *T) Fatal(args ...any) {
 // Run runs f as a test of its own with the name of t, "/" and name, and
 // reports whether it passed. When it fails, t has failed too. A Fatalf
 // of the test that Run started ends that test, and t goes on.
+//
+// vet:borrow name
 func (t *T) Run(name string, f func(t *T)) bool {
 	full := subName(t.name, name)
 	sub := T{name: unsafe.String(&full[0], len(full)), depth: t.depth + 1, verbose: t.verbose}
@@ -160,6 +168,10 @@ func (t *T) Run(name string, f func(t *T)) bool {
 // subName returns the name of the case of a test or a benchmark: the name of
 // what Run is called on, "/" and the name that it was given, with "_" for each
 // space, as go test has it. It is memory of the heap.
+//
+// vet:borrow parent
+// vet:borrow name
+// vet:result 1 own
 func subName(parent, name string) []byte {
 	full := make([]byte, len(parent)+1+len(name), mem.Heap())
 	for i := 0; i < len(parent); i++ {
@@ -189,6 +201,8 @@ func (t *T) run(f func(t *T)) {
 // report writes the report of the test into b: "--- FAIL: TestX
 // (0.00s)", or PASS, and below it what the test said. There is no clock
 // yet: the time is always 0.00s.
+//
+// vet:borrow b
 func (t *T) report(b *buffer) {
 	b.indent(t.depth)
 	if t.failed {
@@ -281,6 +295,8 @@ func SetFormat(f AppendFunc, ln AppendlnFunc) {
 
 // logf notes a line of the report: the indentation of the test, the
 // file and the line that the test called from, and the text.
+//
+// vet:borrow file
 func (t *T) logf(file string, line int, format string, args []any) {
 	t.where(file, line)
 	at := len(t.out.data)
@@ -293,6 +309,8 @@ func (t *T) logf(file string, line int, format string, args []any) {
 }
 
 // log is logf for values without a format: as fmt.Sprintln writes them.
+//
+// vet:borrow file
 func (t *T) log(file string, line int, args []any) {
 	t.where(file, line)
 	at := len(t.out.data)
@@ -311,6 +329,8 @@ func (t *T) log(file string, line int, args []any) {
 }
 
 // where starts a line of the report: "    file_test.vare:12: ".
+//
+// vet:borrow file
 func (t *T) where(file string, line int) {
 	t.out.indent(t.depth + 1)
 	if file == "" {
@@ -388,6 +408,9 @@ func (t *T) endLine(at int) {
 // file" writes the memory that the tests left behind, with the routes that
 // allocated it, in the same format when the tests have ended; it needs the leak
 // check.
+//
+// vet:borrow pkg
+// vet:borrow tests
 func Main(pkg string, tests []Test) {
 	verbose := false
 	leakCheck := true
@@ -624,6 +647,9 @@ func Main(pkg string, tests []Test) {
 }
 
 // contains reports whether part stands in s.
+//
+// vet:borrow s
+// vet:borrow part
 func contains(s, part string) bool {
 	for i := 0; i+len(part) <= len(s); i++ {
 		if s[i:i+len(part)] == part {

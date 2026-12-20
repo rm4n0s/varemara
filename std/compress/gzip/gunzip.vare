@@ -214,6 +214,8 @@ func (z *Reader) Multistream(ok bool) {
 
 // readFull reads from z.r until buf is full. When it can't, it returns what
 // stopped it, with the error of z.r in z.err.
+//
+// vet:borrow buf
 func (z *Reader) readFull(buf []byte) readEnd {
 	if _, err := io.ReadFull(z.r, buf); err != nil {
 		return z.readFailed(err)
@@ -371,6 +373,8 @@ func (z *Reader) readFields() (hdr Header, end readEnd) {
 // invalid; with UnexpectedEOF when the input ends in the middle; with the
 // error of the decompressor or of the input as it is; and with Closed after
 // Close. Every later Read fails in the same way.
+//
+// vet:borrow p
 func (z *Reader) Read(p []byte) (n int) cant EOF, UnexpectedEOF, Header, Checksum, Closed {
 	if !z.open {
 		fail Closed("gzip: closed reader")

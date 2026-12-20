@@ -19,6 +19,8 @@ var hasAVX2 = cpu.Has(cpu.AVX2)
 
 // plain16 returns the number of words at the start of s that are no surrogate,
 // counted in blocks of 8; len(s) when all are. s has 8 words or more.
+//
+// vet:borrow s
 func plain16(s []uint16) int {
 	first := simd.SplatU16x8(surr1)
 	surrogates := simd.SplatU16x8(surr3 - surr1)
@@ -37,6 +39,9 @@ func plain16(s []uint16) int {
 
 // widen16 writes the words of s, none of them a surrogate, as runes to buf.
 // s has 8 words or more.
+//
+// vet:borrow s
+// vet:borrow buf
 func widen16(s []uint16, buf []rune) {
 	for i := 0; i < len(s); i += 8 {
 		if i+8 > len(s) {
@@ -48,6 +53,8 @@ func widen16(s []uint16, buf []rune) {
 	}
 }
 
+// vet:borrow s
+//
 //vare:cpu avx2
 func plain32(s []uint16) int {
 	first := simd.SplatU16x16(surr1)
@@ -64,6 +71,9 @@ func plain32(s []uint16) int {
 	return len(s)
 }
 
+// vet:borrow s
+// vet:borrow buf
+//
 //vare:cpu avx2
 func widen32(s []uint16, buf []rune) {
 	for i := 0; i < len(s); i += 16 {
@@ -77,6 +87,9 @@ func widen32(s []uint16, buf []rune) {
 }
 
 // decodeSIMD is Decode: s has 64 words or more.
+//
+// vet:borrow s
+// vet:result 1 own
 func decodeSIMD(s []uint16, a mem.Allocator) []rune {
 	var k int
 	if hasAVX2 {
@@ -112,6 +125,8 @@ func decodeSIMD(s []uint16, a mem.Allocator) []rune {
 // plainRunes16 returns the number of runes at the start of s that are one word
 // each and stand for themselves, below the surrogates or behind them up to
 // 0xFFFF, counted in blocks of 8; len(s) when all are. s has 8 runes or more.
+//
+// vet:borrow s
 func plainRunes16(s []rune) int {
 	half, surrogate := simd.SplatU32x4(0xf800), simd.SplatU32x4(surr1)
 	zero := simd.U32x4{}
@@ -132,6 +147,9 @@ func plainRunes16(s []rune) int {
 // narrow16 writes the runes of s, each one word, to out. s has 8 runes or
 // more. The lower halves of four runes are brought together within a vector:
 // Narrow of simd is several times as slow through gcc.
+//
+// vet:borrow s
+// vet:borrow out
 func narrow16(s []rune, out []uint16) {
 	low := simd.U16x8{0xffff, 0xffff, 0xffff, 0xffff, 0, 0, 0, 0}
 	high := simd.U16x8{0, 0, 0, 0, 0xffff, 0xffff, 0xffff, 0xffff}
@@ -146,6 +164,8 @@ func narrow16(s []rune, out []uint16) {
 	}
 }
 
+// vet:borrow s
+//
 //vare:cpu avx2
 func plainRunes32(s []rune) int {
 	half, surrogate := simd.SplatU32x8(0xf800), simd.SplatU32x8(surr1)
@@ -165,6 +185,10 @@ func plainRunes32(s []rune) int {
 }
 
 // narrow32 is narrow16 for 16 runes or more.
+//
+// vet:borrow s
+// vet:borrow out
+//
 //vare:cpu avx2
 func narrow32(s []rune, out []uint16) {
 	for i := 0; i < len(s); i += 16 {
@@ -178,6 +202,9 @@ func narrow32(s []rune, out []uint16) {
 
 // encodeSome is the loop of Encode over the runes of s, with the next word at
 // out[n].
+//
+// vet:borrow s
+// vet:borrow out
 func encodeSome(s []rune, out []uint16, n int) {
 	for _, v := range s {
 		switch RuneLen(v) {
@@ -197,6 +224,9 @@ func encodeSome(s []rune, out []uint16, n int) {
 }
 
 // encodeSIMD is Encode: s has 128 runes or more.
+//
+// vet:borrow s
+// vet:result 1 own
 func encodeSIMD(s []rune, a mem.Allocator) []uint16 {
 	var k int
 	if hasAVX2 {

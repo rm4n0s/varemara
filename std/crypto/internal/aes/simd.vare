@@ -48,6 +48,9 @@ func supportsAES() bool {
 //
 // Constant time: the branch is on the processor. Without the instructions the
 // ported code reads tables at places that depend on the key.
+//
+// vet:borrow c
+// vet:borrow key
 func expandKey(c *Block, key []byte) {
 	if simd.Enabled() {
 		if supportsAES() {
@@ -60,6 +63,10 @@ func expandKey(c *Block, key []byte) {
 
 // Constant time: the branch is on the processor. Without the instructions the
 // ported code is not constant time.
+//
+// vet:borrow c
+// vet:borrow dst
+// vet:borrow src
 func encryptBlock(c *Block, dst, src []byte) {
 	if simd.Enabled() {
 		if supportsAES() {
@@ -72,6 +79,10 @@ func encryptBlock(c *Block, dst, src []byte) {
 
 // Constant time: the branch is on the processor. Without the instructions the
 // ported code is not constant time.
+//
+// vet:borrow c
+// vet:borrow dst
+// vet:borrow src
 func decryptBlock(c *Block, dst, src []byte) {
 	if simd.Enabled() {
 		if supportsAES() {
@@ -95,6 +106,9 @@ type keys [15]simd.U8x16
 // Block.
 //
 // Constant time: the loop counts the rounds, which are the size of the key.
+//
+// vet:borrow xk
+//
 //vare:cpu aes,ssse3
 func (k *keys) load(xk []uint32, rounds int) {
 	turn := wordsTurned()
@@ -106,6 +120,9 @@ func (k *keys) load(xk []uint32, rounds int) {
 // encrypt encrypts one block with the round keys k.
 //
 // Constant time: the loop counts the rounds; no table.
+//
+// vet:borrow k
+//
 //vare:cpu aes,ssse3
 func encrypt(k *keys, rounds int, s simd.U8x16) simd.U8x16 {
 	s ^= k[0]
@@ -118,6 +135,9 @@ func encrypt(k *keys, rounds int, s simd.U8x16) simd.U8x16 {
 // decrypt decrypts one block with the round keys k of the decryption.
 //
 // Constant time: the loop counts the rounds; no table.
+//
+// vet:borrow k
+//
 //vare:cpu aes,ssse3
 func decrypt(k *keys, rounds int, s simd.U8x16) simd.U8x16 {
 	s ^= k[0]
@@ -129,6 +149,11 @@ func decrypt(k *keys, rounds int, s simd.U8x16) simd.U8x16 {
 
 // encryptBlockAES and decryptBlockAES are encrypt and decrypt for one block:
 // each round key is loaded where it is used, so no array of them is made.
+//
+// vet:borrow c
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu aes,ssse3
 func encryptBlockAES(c *Block, dst, src []byte) {
 	turn := wordsTurned()
@@ -141,6 +166,10 @@ func encryptBlockAES(c *Block, dst, src []byte) {
 	simd.AESEncLast(s, simd.LoadU32x4(xk[last:]).AsU8x16().Lookup(turn)).Store(dst)
 }
 
+// vet:borrow c
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu aes,ssse3
 func decryptBlockAES(c *Block, dst, src []byte) {
 	turn := wordsTurned()
@@ -171,6 +200,10 @@ func subwAES(w uint32) uint32 {
 // Constant time: the branches and the index of powx are on the number of the
 // word and the size of the key, and no word of the schedule is an index or a
 // condition.
+//
+// vet:borrow c
+// vet:borrow key
+//
 //vare:cpu aes,ssse3
 func expandKeyAES(c *Block, key []byte) {
 	// Encryption key setup.
@@ -220,6 +253,11 @@ func counterBlock(lo, hi uint64) simd.U8x16 {
 // processor works on them at once.
 //
 // Constant time: the branches are on the length and the rounds.
+//
+// vet:borrow b
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu aes,ssse3
 func ctrBlocksAES(b *Block, dst, src []byte, ivlo, ivhi uint64) {
 	var k keys
@@ -301,6 +339,12 @@ func ctrBlocksAES(b *Block, dst, src []byte, ivlo, ivhi uint64) {
 // it, so there is one at a time.
 //
 // Constant time: the branches are on the length and the rounds.
+//
+// vet:borrow b
+// vet:borrow civ
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu aes,ssse3
 func cryptBlocksEncAES(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 	var k keys
@@ -318,6 +362,12 @@ func cryptBlocksEncAES(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 // before anything is written over it, so dst may be src.
 //
 // Constant time: the branches are on the length and the rounds.
+//
+// vet:borrow b
+// vet:borrow civ
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu aes,ssse3
 func cryptBlocksDecAES(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 	var k keys
@@ -363,6 +413,11 @@ func Instructions() bool { return supportsAES() }
 // processor has them.
 //
 // Constant time: the branch is on the processor.
+//
+// vet:borrow b
+// vet:borrow civ
+// vet:borrow dst
+// vet:borrow src
 func cryptBlocksEnc(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 	if simd.Enabled() {
 		if supportsAES() {
@@ -377,6 +432,11 @@ func cryptBlocksEnc(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 // processor has them.
 //
 // Constant time: the branch is on the processor.
+//
+// vet:borrow b
+// vet:borrow civ
+// vet:borrow dst
+// vet:borrow src
 func cryptBlocksDec(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 	if simd.Enabled() {
 		if supportsAES() {
@@ -391,6 +451,10 @@ func cryptBlocksDec(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 // them.
 //
 // Constant time: the branch is on the processor.
+//
+// vet:borrow b
+// vet:borrow dst
+// vet:borrow src
 func ctrBlocks(b *Block, dst, src []byte, ivlo, ivhi uint64) {
 	if simd.Enabled() {
 		if supportsAES() {
@@ -409,6 +473,12 @@ func ctrBlocks(b *Block, dst, src []byte, ivlo, ivhi uint64) {
 // of a block counted.
 //
 // Constant time: the branches are on the lengths and the size of the key.
+//
+// vet:borrow b
+// vet:borrow out
+// vet:borrow src
+// vet:borrow counter
+//
 //vare:cpu aes,ssse3
 func GCMCounterCrypt(b *Block, out, src []byte, counter *[BlockSize]byte) {
 	var k keys

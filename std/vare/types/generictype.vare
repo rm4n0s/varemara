@@ -29,6 +29,8 @@ type GenericType struct {
 func (g *GenericType) Underlying() Type { return g }
 
 // String writes the type as a message shows it.
+//
+// vet:result 1 own
 func (g *GenericType) String(a mem.Allocator) string { return TypeString(g, nil, a) }
 
 // Obj returns the name of the generic type.
@@ -87,6 +89,8 @@ func (t *Named) Instance() *TypeInstance { return t.inst }
 // genericTypeDecl resolves the declaration of a type with type
 // parameters: the names are kept, and nothing else of it is checked until
 // it is used with type arguments (P31).
+//
+// vet:borrow obj
 func (check *Checker) genericTypeDecl(obj *TypeName, d *declInfo) {
 	tdecl := d.tdecl
 	g := ptr(context.allocator, genericType{decl: tdecl, info: d, file: d.file, directives: d.directives, reported: make(map[instDiag]bool, context.allocator)})
@@ -117,6 +121,8 @@ func (check *Checker) genericTypeDecl(obj *TypeName, d *declInfo) {
 // markImports counts the packages that node names as used: a generic
 // declaration is not checked where it stands, so a package that only it
 // names would be "imported and not used".
+//
+// vet:borrow file
 func (check *Checker) markImports(node ast.Node, file *Scope) {
 	if file == nil {
 		return
@@ -135,6 +141,8 @@ func (check *Checker) markImports(node ast.Node, file *Scope) {
 // When it names a generic type of this package, "(s *Stack[T])", the
 // method is kept with that type and the result is true: it is checked for
 // each instance of the type.
+//
+// vet:borrow obj
 func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
 	fdecl := d.fdecl
 	if fdecl.Recv == nil || len(fdecl.Recv.List) != 1 || fdecl.Recv.List[0].Type == nil {
@@ -234,6 +242,7 @@ func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
 	return true
 }
 
+// vet:borrow fdecl
 func receiverName(fdecl *ast.FuncDecl) string {
 	if names := fdecl.Recv.List[0].Names; len(names) > 0 {
 		return names[0].Name
@@ -241,6 +250,7 @@ func receiverName(fdecl *ast.FuncDecl) string {
 	return "x"
 }
 
+// vet:borrow g
 func typeParamsString(g *genericType) string {
 	var names []string
 	for _, n := range g.names {
@@ -252,6 +262,8 @@ func typeParamsString(g *genericType) string {
 // typeArgs checks the type arguments of "X[A, B]" for a generic type or
 // function with n type parameters: each is a type that a value can have.
 // It returns nil after a diagnostic.
+//
+// vet:borrow list
 func (check *Checker) typeArgs(list []ast.Expr) []Type {
 	targs := make([]Type, len(list), context.allocator)
 	ok := true
@@ -296,6 +308,8 @@ func (check *Checker) genericTypeOf(e ast.Expr) *TypeName {
 
 // instanceType checks "T[A, B]" where T names a generic type, and returns
 // the type that it is: the invalid type after a diagnostic.
+//
+// vet:borrow e
 func (check *Checker) instanceType(e *ast.IndexExpr, tn *TypeName) Type {
 	// The name is used, as any name.
 	var x operand
@@ -435,6 +449,7 @@ type instanceCheck struct {
 	ctx   *instCtx
 }
 
+// vet:borrow check
 func (i *instanceCheck) run(check *Checker) {
 	c := i.c
 	i.named.allMethods()
@@ -448,6 +463,8 @@ func (i *instanceCheck) run(check *Checker) {
 
 // fits reports whether the type arguments of the instance named satisfy
 // their constraints, and says at pos which one does not.
+//
+// vet:borrow named
 func (check *Checker) fits(named *Named, pos scanner.Pos) bool {
 	ok := true
 	for i, constraint := range named.inst.constraints {
@@ -534,6 +551,8 @@ func (check *Checker) instanceMethods(named *Named) {
 // useMethod notes that the method m is used at pos. For a method of an
 // instance of a generic type that starts the check of its body, once:
 // what is wrong in the body is said with this first use.
+//
+// vet:borrow m
 func (check *Checker) useMethod(m *Func, pos scanner.Pos) {
 	inst := m.inst
 	if inst == nil || inst.Recv == nil || inst.queued {
@@ -567,6 +586,7 @@ type methodBody struct {
 	sig  *Signature
 }
 
+// vet:borrow check
 func (b *methodBody) run(check *Checker) {
 	c, inst := b.c, b.inst
 	c.inInstance(inst.ctx, func() {

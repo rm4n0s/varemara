@@ -86,6 +86,8 @@ const (
 // [Encoder.EncodeElement] fail with the tag Depth when more than 500 values
 // are inside one another (a struct, a slice, an array, the value that a pointer
 // or an interface holds); see PORT.md.
+//
+// vet:result 1 own
 func Marshal(v any, a mem.Allocator = context.allocator) []byte cant {
 	b := bytes.NewBuffer(make([dynamic]byte, 0, 0, a))
 	enc := NewEncoder(&b, a)
@@ -139,6 +141,10 @@ type MarshalerAttr interface {
 // MarshalIndent works like [Marshal], but each XML element begins on a new
 // indented line that starts with prefix and is followed by one or more
 // copies of indent according to the nesting depth.
+//
+// vet:borrow prefix
+// vet:borrow indent
+// vet:result 1 own
 func MarshalIndent(v any, prefix, indent string, a mem.Allocator = context.allocator) []byte cant {
 	b := bytes.NewBuffer(make([dynamic]byte, 0, 0, a))
 	enc := NewEncoder(&b, a)
@@ -162,6 +168,8 @@ type Encoder struct {
 }
 
 // NewEncoder returns a new encoder that writes to w.
+//
+// vet:result 1 own
 func NewEncoder(w io.Writer, a mem.Allocator = context.allocator) *Encoder {
 	e := new(Encoder, a)
 	e.bw = bufio.NewWriter(w, a)
@@ -289,6 +297,8 @@ func (enc *Encoder) EncodeToken(t Token) cant InvalidComment, ProcInstXML, Inval
 
 // isValidDirective reports whether dir is a valid directive text,
 // meaning angle brackets are matched, ignoring comments and strings.
+//
+// vet:borrow dir
 func isValidDirective(dir Directive) bool {
 	var (
 		depth     int
@@ -469,6 +479,8 @@ func (p *printer) createAttrPrefix(url string) string {
 }
 
 // deleteAttrPrefix removes an attribute name space prefix.
+//
+// vet:own prefix
 func (p *printer) deleteAttrPrefix(prefix string) {
 	url := p.attrNS[prefix]
 	delete(p.attrPrefix, url)
@@ -514,6 +526,9 @@ const maxMarshalDepth = 500
 
 // marshalValue writes one or more XML elements representing val.
 // If val was obtained from a struct field, finfo must have its details.
+//
+// vet:borrow finfo
+// vet:borrow startTemplate
 func (p *printer) marshalValue(val reflect.Value, finfo *fieldInfo, startTemplate *StartElement) cant NoStartName, Unsupported, Depth {
 	if startTemplate != nil && startTemplate.Name.Local == "" {
 		fail NoStartName("xml: EncodeElement of StartElement with missing name")
@@ -739,6 +754,8 @@ func (l *attrList) free() {
 
 // marshalAttr marshals an attribute with the given name and value, adding to
 // the attributes of the start element.
+//
+// vet:borrow attrs
 func (p *printer) marshalAttr(attrs *attrList, name Name, val reflect.Value) cant Depth {
 	if val.CanInterface() {
 		if marshaler, ok := reflect.TypeAssert[MarshalerAttr](val); ok {
@@ -831,6 +848,10 @@ func (p *printer) marshalAttr(attrs *attrList, name Name, val reflect.Value) can
 
 // defaultStart returns the default start element to use,
 // given the reflect type, field info, and start template.
+//
+// vet:borrow finfo
+// vet:borrow startTemplate
+// vet:borrow attrs
 func defaultStart(typ reflect.Type, finfo *fieldInfo, startTemplate *StartElement, attrs *attrList) StartElement {
 	var start StartElement
 	// Precedence for the XML element name is as above,
@@ -880,6 +901,8 @@ func (p *printer) marshalTextInterface(val encoding.TextMarshaler, start StartEl
 }
 
 // writeStart writes the given start element.
+//
+// vet:borrow start
 func (p *printer) writeStart(start *StartElement) cant NoName {
 	if start.Name.Local == "" {
 		fail NoName("xml: start tag with no name")
@@ -993,6 +1016,7 @@ func indirect(vf reflect.Value) reflect.Value {
 	return vf
 }
 
+// vet:borrow tinfo
 func (p *printer) marshalStruct(tinfo *typeInfo, val reflect.Value) cant BadComment, DashDash {
 	s := parentStack{p: p}
 	s.stack = make([dynamic]string, 0, 0, p.alloc)
@@ -1124,6 +1148,8 @@ func (p *printer) marshalStruct(tinfo *typeInfo, val reflect.Value) cant BadComm
 
 // emitOwned emits the text s, a block of the allocator of p, and gives it
 // back.
+//
+// vet:own s
 func (p *printer) emitOwned(emit func(w io.Writer, s []byte) cant, s string) cant {
 	defer free(s, p.alloc)
 	try emit(p, bytesOf(s))
@@ -1134,6 +1160,8 @@ func (p *printer) emitOwned(emit func(w io.Writer, s []byte) cant, s string) can
 // A Write never fails: where Go keeps the error of the writer in p.err and
 // returns it from every Write after it, the error is kept (a copy of it) and
 // cachedWriteError fails with it.
+//
+// vet:borrow b
 func (p *printer) Write(b []byte) (n int) {
 	p.closedCheck()
 	if p.err == nil && !p.used {
@@ -1155,6 +1183,8 @@ func (p *printer) closedCheck() {
 }
 
 // WriteString implements io.StringWriter
+//
+// vet:borrow s
 func (p *printer) WriteString(s string) (n int) {
 	p.closedCheck()
 	if p.err == nil && !p.used {
@@ -1242,6 +1272,8 @@ type parentStack struct {
 // trim updates the XML context to match the longest common prefix of the stack
 // and the given parents. A closing tag will be written for every parent
 // popped. Passing a zero slice or nil will close all the elements.
+//
+// vet:borrow parents
 func (s *parentStack) trim(parents []string) cant {
 	split := 0
 	for ; split < len(parents) && split < len(s.stack); split++ {
@@ -1256,6 +1288,8 @@ func (s *parentStack) trim(parents []string) cant {
 }
 
 // push adds parent elements to the stack and writes open tags.
+//
+// vet:borrow parents
 func (s *parentStack) push(parents []string) cant {
 	for i := 0; i < len(parents); i++ {
 		try s.p.writeStart(&StartElement{Name: Name{Local: parents[i]}})

@@ -27,6 +27,8 @@ func (x *Int) AppendText(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are one block of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (x *Int) MarshalText(a mem.Allocator = context.allocator) []byte {
 	s := x.Text(10, a)
 	return bytesAt(unsafe.Pointer(unsafe.StringData(s)), len(s))
@@ -38,6 +40,8 @@ func (x *Int) MarshalText(a mem.Allocator = context.allocator) []byte {
 //
 // The words of a number that has none yet are memory of a; a number that has
 // some keeps its allocator. [Int.Free] gives them back.
+//
+// vet:borrow text
 func (z *Int) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant CannotUnmarshal {
 	// The words come from a, and the error from the caller: a may be an
 	// arena that goes before the error does.
@@ -51,6 +55,9 @@ func (z *Int) UnmarshalText(text []byte, a mem.Allocator = context.allocator) ca
 }
 
 // viewOf returns the bytes of b as a string, without a copy.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func viewOf(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -67,6 +74,8 @@ func viewOf(b []byte) string {
 //
 // Allocates: the bytes are one block of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (x *Int) MarshalJSON(a mem.Allocator = context.allocator) []byte {
 	if x == nil {
 		b := make([]byte, len("null"), a)
@@ -78,6 +87,8 @@ func (x *Int) MarshalJSON(a mem.Allocator = context.allocator) []byte {
 
 // UnmarshalJSON implements the [encoding/json.Unmarshaler] interface. It
 // fails as [Int.UnmarshalText] does.
+//
+// vet:borrow text
 func (z *Int) UnmarshalJSON(text []byte, a mem.Allocator = context.allocator) cant {
 	// Ignore null, like in the main JSON package.
 	if viewOf(text) == "null" {

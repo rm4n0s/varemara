@@ -128,6 +128,8 @@ var _ net.Conn = (*Conn)(nil)
 
 // newConn returns a connection of a over conn, whose handshake is handshakeFn. A
 // nil config is the zero one.
+//
+// vet:result 1 own
 func newConn(conn net.Conn, config *Config, isClient bool, handshakeFn func(c *Conn, a mem.Allocator) cant, a mem.Allocator) *Conn {
 	if config == nil {
 		config = defaultConfig()
@@ -183,6 +185,9 @@ func (c *Conn) keep() mem.Allocator {
 }
 
 // keepBytes returns a copy of b that the connection keeps.
+//
+// vet:borrow b
+// vet:result 1 own
 func (c *Conn) keepBytes(b []byte) []byte {
 	if len(b) == 0 {
 		return nil
@@ -191,6 +196,9 @@ func (c *Conn) keepBytes(b []byte) []byte {
 }
 
 // keepList returns a copy of a list of byte strings that the connection keeps.
+//
+// vet:borrow list
+// vet:result 1 own
 func (c *Conn) keepList(list [][]byte) [][]byte {
 	if len(list) == 0 {
 		return nil
@@ -290,6 +298,8 @@ func (r *inputBuffer) makeRoom(n int, a mem.Allocator) {
 
 // reserve makes the capacity of b, which is memory of a, at least n. It doubles
 // it, up to limit, so that records that grow do not move the buffer each time.
+//
+// vet:borrow b
 func reserve(b *[dynamic]byte, n, limit int, a mem.Allocator) {
 	if cap(*b) >= n {
 		return
@@ -378,6 +388,9 @@ func (hc *halfConn) changeCipherSpec() bool {
 // setTrafficSecret sets the traffic secret, of which the halfConn keeps a copy. setTrafficSecret
 // should not be called directly, but rather through the Conn setWriteTrafficSecret and
 // setReadTrafficSecret wrapper methods.
+//
+// vet:borrow suite
+// vet:borrow secret
 func (hc *halfConn) setTrafficSecret(suite *cipherSuiteTLS13, secret []byte) {
 	hc.trafficSecretLen = copy(hc.trafficSecret[:], secret)
 	key, iv := suite.trafficKey(secret, context.allocator)
@@ -422,6 +435,8 @@ func (hc *halfConn) explicitNonceLen() int {
 // When ok is false the record is refused, and why is the alert for it. Every
 // record that cannot be opened is an alertBadRecordMAC, whatever is wrong with
 // it. The other alerts are for records that the peer itself has sealed.
+//
+// vet:borrow raw
 func (hc *halfConn) decrypt(raw *[dynamic]byte, at, end int) (from, to int, typ recordType, why alert, ok bool) {
 	typ = recordType((*raw)[at])
 	from, to = at+recordHeaderLen, end
@@ -497,6 +512,8 @@ func (hc *halfConn) decrypt(raw *[dynamic]byte, at, end int) (from, to int, typ 
 
 // encrypt encrypts payload, adding the appropriate nonce, and
 // appends it to record, which must already contain the record header.
+//
+// vet:borrow payload
 func (hc *halfConn) encrypt(record [dynamic]byte, payload []byte) [dynamic]byte {
 	if hc.cipher == nil {
 		record = append(record, payload...)
@@ -902,6 +919,7 @@ func (c *Conn) maxPayloadSizeForWrite(typ recordType) int {
 	return n
 }
 
+// vet:borrow data
 func (c *Conn) write(data []byte) int cant {
 	if c.buffering {
 		c.sendBuf = append(c.sendBuf, data...)
@@ -932,6 +950,8 @@ func (c *Conn) flush() cant {
 //
 // The records are made in c.outBuf, which stays: Go has a pool of such buffers for
 // all connections.
+//
+// vet:borrow data
 func (c *Conn) writeRecordLocked(typ recordType, data []byte) int cant InternalError {
 	var n int
 	for len(data) > 0 {
@@ -1115,6 +1135,8 @@ func (c *Conn) unmarshalHandshakeMessage(data []byte, transcript transcriptHash,
 // its name), and as the handshake and the Write of the connection below do. Every
 // later Write fails as well then. How much of b went out is not known: "written"
 // of an error from below counts the bytes of records.
+//
+// vet:borrow b
 func (c *Conn) Write(b []byte) int cant Closed, Shutdown, AlertSent {
 	// interlock with Close below
 	for {
@@ -1201,6 +1223,7 @@ func (c *Conn) handlePostHandshakeMessage() cant UnexpectedMessage {
 	}
 }
 
+// vet:borrow keyUpdate
 func (c *Conn) handleKeyUpdate(keyUpdate *keyUpdateMsg, a mem.Allocator) cant InternalError {
 	cipherSuite := cipherSuiteTLS13ByID(c.cipherSuite)
 	if cipherSuite == nil {
@@ -1237,6 +1260,8 @@ func (c *Conn) handleKeyUpdate(keyUpdate *keyUpdateMsg, a mem.Allocator) cant In
 // It fails with EOF when the other side has closed the connection, and as the
 // handshake, the record layer and the Read of the connection below do. Every later
 // Read fails as well then, unless it was the deadline that passed.
+//
+// vet:borrow b
 func (c *Conn) Read(b []byte) int cant EOF {
 	try c.Handshake()
 	if len(b) == 0 {
@@ -1470,6 +1495,8 @@ func (c *Conn) OCSPResponse() []byte {
 // before the handshake, with NotVerified when the handshake did not verify the
 // chain, and as [x509.Certificate.VerifyHostname] does when the certificate is
 // not for host.
+//
+// vet:borrow host
 func (c *Conn) VerifyHostname(host string) cant NotClient, NoHandshake, NotVerified {
 	c.handshakeMutex.Lock()
 	defer c.handshakeMutex.Unlock()
@@ -1488,6 +1515,9 @@ func (c *Conn) VerifyHostname(host string) cant NotClient, NoHandshake, NotVerif
 // setReadTrafficSecret sets the read traffic secret. If
 // being called at the same time as setWriteTrafficSecret, the caller must ensure the call
 // to setWriteTrafficSecret happens first so any alerts are sent at the write level.
+//
+// vet:borrow suite
+// vet:borrow secret
 func (c *Conn) setReadTrafficSecret(suite *cipherSuiteTLS13, secret []byte) cant UnexpectedMessage {
 	// Ensure that there are no buffered handshake messages before changing the
 	// read keys, since that can cause messages to be parsed that were encrypted
@@ -1502,6 +1532,9 @@ func (c *Conn) setReadTrafficSecret(suite *cipherSuiteTLS13, secret []byte) cant
 // setWriteTrafficSecret sets the write traffic secret. If
 // being called at the same time as setReadTrafficSecret, the caller must ensure the call
 // to setWriteTrafficSecret happens first so any alerts are sent at the write level.
+//
+// vet:borrow suite
+// vet:borrow secret
 func (c *Conn) setWriteTrafficSecret(suite *cipherSuiteTLS13, secret []byte) {
 	c.out.setTrafficSecret(suite, secret)
 }

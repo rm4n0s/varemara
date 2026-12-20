@@ -316,6 +316,8 @@ func (r *Request) hold(form *multipart.Form, reader *multipart.Reader) {
 }
 
 // newRequest returns a Request in memory, an arena over a.
+//
+// vet:result 1 own
 func newRequest(memory *mem.Arena, a mem.Allocator) *Request {
 	r := new(Request, memory)
 	r.memory = memory
@@ -386,6 +388,8 @@ func (r *Request) finish() {
 // MultipartForm are the ones of r too. So r is freed after its copy.
 //
 // Allocates: the copy is memory of a, which its [Request.Free] gives back.
+//
+// vet:result 1 own
 func (r *Request) Clone(a mem.Allocator = context.allocator) *Request {
 	memory := newMemory(a)
 	r2 := newRequest(memory, a)
@@ -453,6 +457,8 @@ func (r *Request) UserAgent() string {
 //
 // Allocates: the list with its cookies and their texts is one block of a, which
 // the caller frees with free(cookies, a). A list without a cookie is nil.
+//
+// vet:result 1 own
 func (r *Request) Cookies(a mem.Allocator = context.allocator) []*Cookie {
 	return readCookies(r.Header, "", a)
 }
@@ -461,6 +467,9 @@ func (r *Request) Cookies(a mem.Allocator = context.allocator) []*Cookie {
 // or an empty slice if none matched.
 //
 // Allocates: one block of a, as for [Request.Cookies].
+//
+// vet:borrow name
+// vet:result 1 own
 func (r *Request) CookiesNamed(name string, a mem.Allocator = context.allocator) []*Cookie {
 	if name == "" {
 		return nil
@@ -475,6 +484,9 @@ func (r *Request) CookiesNamed(name string, a mem.Allocator = context.allocator)
 //
 // Allocates: the cookie with its texts is one block of a, which the caller frees
 // with free(c, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func (r *Request) Cookie(name string, a mem.Allocator = context.allocator) *Cookie cant NoCookie {
 	var found Cookie
 	s := cookieScanner{lines: r.Header.values("Cookie"), filter: name}
@@ -512,6 +524,8 @@ func (r *Request) cookiesWithinMax() bool {
 // separated by semicolon.
 // AddCookie only sanitizes c's name and value, and does not sanitize
 // a Cookie header already present in the request.
+//
+// vet:borrow c
 func (r *Request) AddCookie(c *Cookie) {
 	var s scratch
 	b := strings.NewBuilder(s.allocator())
@@ -583,6 +597,7 @@ func (r *Request) MultipartReader() *multipart.Reader cant CalledTwice, HandledB
 	return reader
 }
 
+// vet:result 1 own
 func (r *Request) multipartReader(allowMixed bool, a mem.Allocator) (*multipart.Reader, formFailure) {
 	v := r.Header.Get("Content-Type")
 	if v == "" {
@@ -665,6 +680,8 @@ func (r *Request) WriteProxy(w io.Writer) cant {
 //
 // fromBody may be nil. It becomes true when the error is one of reading the Body,
 // and not one of w. (Go wraps the error in a requestBodyReadError.)
+//
+// vet:borrow fromBody
 func (r *Request) write(w io.Writer, usingProxy bool, extraHeaders Header, waitForContinue func() bool, fromBody *bool) cant {
 	closed := false
 	err := r.writeMessage(w, usingProxy, extraHeaders, waitForContinue, fromBody, &closed)
@@ -678,6 +695,9 @@ func (r *Request) write(w io.Writer, usingProxy bool, extraHeaders Header, waitF
 }
 
 // writeMessage is write without the closing of the body when it returns early.
+//
+// vet:borrow fromBody
+// vet:borrow closed
 func (r *Request) writeMessage(w io.Writer, usingProxy bool, extraHeaders Header, waitForContinue func() bool, fromBody, closed *bool) cant MissingHost, InvalidHost, ControlCharacter {
 	var s scratch
 	a := s.allocator()
@@ -836,6 +856,8 @@ func removeZone(host string, a mem.Allocator) string {
 // ParseHTTPVersion parses an HTTP version string according to RFC 7230, section 2.6.
 // "HTTP/1.0" returns (1, 0, true). Note that strings without
 // a minor version, such as "HTTP/2", are not valid.
+//
+// vet:borrow vers
 func ParseHTTPVersion(vers string) (major, minor int, ok bool) {
 	switch vers {
 	case "HTTP/1.1":
@@ -859,6 +881,7 @@ func ParseHTTPVersion(vers string) (major, minor int, ok bool) {
 	return int(maj - '0'), int(min - '0'), true
 }
 
+// vet:borrow method
 func validMethod(method string) bool {
 	/*
 	     Method         = "OPTIONS"                ; Section 9.2
@@ -903,6 +926,10 @@ func validMethod(method string) bool {
 // Allocates: the request is memory of a, which [Request.Free] gives back. It has
 // copies of method and url. The body stays the program's: it must be there until
 // the request was sent, and Free closes it when it is an [io.Closer].
+//
+// vet:borrow method
+// vet:borrow url
+// vet:result 1 own
 func NewRequest(method, url string, body io.Reader, a mem.Allocator = context.allocator) *Request cant InvalidMethod {
 	if method == "" {
 		// We document that "" means "GET" for Request.Method, and people have
@@ -993,10 +1020,14 @@ func (req *Request) setBody(body io.Reader) {
 }
 
 // parseURL is url.Parse for a function with a parameter of the name url.
+//
+// vet:borrow rawURL
+// vet:result 1 own
 func parseURL(rawURL string, a mem.Allocator) *url.URL cant {
 	return try url.Parse(rawURL, a)
 }
 
+// vet:result 1 own
 func newNopCloser(r io.Reader, a mem.Allocator) *nopCloser {
 	c := new(nopCloser, a)
 	c.r = r
@@ -1019,6 +1050,10 @@ func (r *Request) BasicAuth() (username, password string, ok bool) {
 // parseBasicAuth parses an HTTP Basic Authentication string.
 // "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==" returns ("Aladdin", "open sesame", true).
 // They are one block of a.
+//
+// vet:borrow auth
+// vet:result 1 own
+// vet:result 2 own
 func parseBasicAuth(auth string, a mem.Allocator) (username, password string, ok bool) {
 	const prefix = "Basic "
 	// Case insensitive prefix match. See Issue 22736.
@@ -1048,6 +1083,9 @@ func parseBasicAuth(auth string, a mem.Allocator) (username, password string, ok
 // additional requirements on pre-escaping the username and
 // password. For instance, when used with OAuth2, both arguments must
 // be URL encoded first with [url.QueryEscape].
+//
+// vet:borrow username
+// vet:borrow password
 func (r *Request) SetBasicAuth(username, password string) {
 	var s scratch
 	a := s.allocator()
@@ -1061,12 +1099,21 @@ func (r *Request) SetBasicAuth(username, password string) {
 // It is not meant to be urlencoded.
 //
 // The string is memory of a. (In Go it stands in client.go.)
+//
+// vet:borrow username
+// vet:borrow password
+// vet:result 1 own
 func basicAuth(username, password string, a mem.Allocator) string {
 	auth := strings.Concat(a, username, ":", password)
 	return base64.StdEncoding.EncodeToString(bytesOf(auth), a)
 }
 
 // parseRequestLine parses "GET /foo HTTP/1.1" into its three parts.
+//
+// vet:borrow line
+// vet:result 1 borrow line
+// vet:result 2 borrow line
+// vet:result 3 borrow line
 func parseRequestLine(line string) (method, requestURI, proto string, ok bool) {
 	method, rest, ok1 := strings.Cut(line, " ")
 	requestURI, proto, ok2 := strings.Cut(rest, " ")
@@ -1090,6 +1137,8 @@ func parseRequestLine(line string) (method, requestURI, proto string, ok bool) {
 //
 // Allocates: the request and everything in it are memory of a, which
 // [Request.Free] gives back.
+//
+// vet:result 1 own
 func ReadRequest(b *bufio.Reader, a mem.Allocator = context.allocator) *Request cant EOF, UnexpectedEOF {
 	memory := newMemory(a)
 	req, err := readRequest(b, memory, a, math.MaxInt64)
@@ -1114,6 +1163,8 @@ func ReadRequest(b *bufio.Reader, a mem.Allocator = context.allocator) *Request 
 // a connection takes new memory only for a request that is larger than
 // memoryChunk. When readRequest fails, the arena has garbage for a Reset. (In Go
 // the function with the limit is readRequestLimit.)
+//
+// vet:result 1 own
 func readRequest(b *bufio.Reader, memory *mem.Arena, a mem.Allocator, maxHeaders int64) *Request cant EOF, UnexpectedEOF, MalformedRequest, InvalidMethod, MalformedVersion, HeaderTooLarge, TooManyHosts {
 	tp := textproto.NewReader(b, memory)
 
@@ -1246,6 +1297,8 @@ func isTooLarge(err error) bool {
 // takes context.temp, which the server empties after the request:
 //
 //	r.Body = http.MaxBytesReader(w, r.Body, 1<<20, context.temp)
+//
+// vet:result 1 own
 func MaxBytesReader(w ResponseWriter, r io.ReadCloser, n int64, a mem.Allocator = context.allocator) *maxBytesReader {
 	l := new(maxBytesReader, a)
 	*l = newMaxBytesReader(w, r, n)
@@ -1297,6 +1350,8 @@ func IsMaxBytes(err error) bool {
 
 // Read returns the bytes up to the limit, and the Read after them fails. An error
 // of r is passed on as it is, and r is asked again by the Read after it.
+//
+// vet:borrow p
 func (l *maxBytesReader) Read(p []byte) (n int) cant EOF, TooLarge {
 	if l.end == maxBytesOpen && len(p) > 0 {
 		// If they asked for a 32KB byte read but only 5 bytes are
@@ -1341,6 +1396,7 @@ func (l *maxBytesReader) Close() cant {
 	try l.r.Close()
 }
 
+// vet:borrow dst
 func copyValues(dst *url.Values, src url.Values) {
 	for k, vs := range src {
 		for _, v := range vs {
@@ -1510,6 +1566,8 @@ func (r *Request) ParseMultipartForm(maxMemory int64) cant HandledByReader, NotM
 // then inspect [Request.Form] directly.
 //
 // The string is memory of the request.
+//
+// vet:borrow key
 func (r *Request) FormValue(key string) string {
 	if r.Form == nil {
 		_ = r.ParseMultipartForm(defaultMaxMemory)
@@ -1527,6 +1585,8 @@ func (r *Request) FormValue(key string) string {
 // If key is not present, PostFormValue returns the empty string.
 //
 // The string is memory of the request.
+//
+// vet:borrow key
 func (r *Request) PostFormValue(key string) string {
 	if r.PostForm == nil {
 		_ = r.ParseMultipartForm(defaultMaxMemory)
@@ -1546,6 +1606,8 @@ func (r *Request) PostFormValue(key string) string {
 //
 // Allocates: the File is memory of a, and its Close gives it back. It is closed
 // before the request is freed. The FileHeader is the request's.
+//
+// vet:borrow key
 func (r *Request) FormFile(key string, a mem.Allocator = context.allocator) (multipart.File, *multipart.FileHeader) cant HandledByReader, MissingFile {
 	if r.MultipartForm == &multipartByReader {
 		fail HandledByReader("http: multipart handled by MultipartReader")
@@ -1569,6 +1631,8 @@ func (r *Request) FormFile(key string, a mem.Allocator = context.allocator) (mul
 //
 // The value is unescaped. For example, if the pattern "/b/{bucket}" matches
 // the path "/b/a%2fb", PathValue("bucket") returns "a/b".
+//
+// vet:borrow name
 func (r *Request) PathValue(name string) string {
 	if i := r.patIndex(name); i >= 0 {
 		return r.matches[i]
@@ -1579,6 +1643,8 @@ func (r *Request) PathValue(name string) string {
 // SetPathValue sets name to value, so that subsequent calls to r.PathValue(name)
 // return value.
 // It does not unescape value. The Request has copies of name and value.
+//
+// vet:borrow name
 func (r *Request) SetPathValue(name, value string) {
 	a := r.allocator()
 	value = strings.Clone(value, a)
@@ -1594,6 +1660,8 @@ func (r *Request) SetPathValue(name, value string) {
 
 // patIndex returns the index of name in the list of named wildcards of the
 // request's pattern, or -1 if there is no such name.
+//
+// vet:borrow name
 func (r *Request) patIndex(name string) int {
 	// The linear search seems expensive compared to a map, but just creating the map
 	// takes a lot of time, and most patterns will just have a couple of wildcards.
@@ -1674,6 +1742,8 @@ func (r *Request) outgoingLength() int64 {
 // we try to test-read a byte from a non-nil Request.Body when
 // Request.outgoingLength() returns -1. See the comments in
 // shouldSendChunkedRequestBody.
+//
+// vet:borrow method
 func requestMethodUsuallyLacksBody(method string) bool {
 	switch method {
 	case "GET", "HEAD", "DELETE", "OPTIONS", "PROPFIND", "SEARCH":

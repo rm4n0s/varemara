@@ -39,6 +39,8 @@ type libcAction struct {
 // handler, a function of C with the arguments (int, siginfo_t *, void *) that
 // runs with every signal blocked. It stores the action from before in *old when
 // that is not nil, and returns the error number of the system.
+//
+// vet:borrow old
 func osSigAction(s int32, h uintptr, old *uintptr) int {
 	var act, prev libcAction
 	act.handler = h

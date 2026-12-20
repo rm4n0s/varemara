@@ -45,6 +45,8 @@ type drawing struct {
 // text; with the default, the temporary allocator of the context,
 // nobody frees it. What the drawing needs besides is taken from a and
 // given back.
+//
+// vet:result 1 own
 func (t *Tree) String(a mem.Allocator = context.temp) string {
 	var d drawing
 	d.out = make([dynamic]byte, 0, 64, a)
@@ -74,6 +76,8 @@ func (t *Tree) String(a mem.Allocator = context.temp) string {
 
 // build makes the nodes of the drawing from the leaves of the tree. The
 // mutex is held.
+//
+// vet:borrow d
 func (t *Tree) build(d *drawing) {
 	t.walk++
 	for _, l := range t.leaves {
@@ -121,6 +125,9 @@ func (t *Tree) build(d *drawing) {
 // step, or two with one name, as two copies of a generic function are.
 // A name that branch gave is no function of that name, and a function
 // of one package is not the function with its name in another.
+//
+// vet:borrow a
+// vet:borrow b
 func sameName(a, b *runtime.Step) bool {
 	if a.Fn == b.Fn && a.Name == b.Name {
 		return true
@@ -147,6 +154,8 @@ func (d *drawing) add(parent int, n node) int {
 // draw writes the line of the node at after the text branch, and the
 // lines of what is under it. d.indent is what stands before the lines
 // under the parent of the node.
+//
+// vet:borrow branch
 func (d *drawing) draw(at int, branch string) {
 	n := &d.nodes[at]
 	d.out = append(d.out, d.indent[:]...)
@@ -188,6 +197,8 @@ func (d *drawing) draw(at int, branch string) {
 
 // metadata writes the metadata of a leaf, " key=value" for each key,
 // the keys sorted.
+//
+// vet:borrow l
 func (d *drawing) metadata(l *Leaf) {
 	d.keys = d.keys[:0]
 	d.keys = append(d.keys, l.Keys()...)

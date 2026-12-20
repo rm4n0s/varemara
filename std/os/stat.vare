@@ -97,6 +97,9 @@ func (f *File) Stat() FileInfo cant Closed, Invalid, Failed {
 }
 
 // basename removes trailing slashes and the leading directory name from path name.
+//
+// vet:borrow name
+// vet:result 1 borrow name
 func basename(name string) string {
 	i := len(name) - 1
 	// Remove trailing slashes

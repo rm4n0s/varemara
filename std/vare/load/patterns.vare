@@ -37,6 +37,8 @@ func ListPackages(root string, a mem.Allocator = context.allocator) []string can
 
 // listDir adds dir to the list when it holds a source file, and then the directories below
 // it.
+//
+// vet:borrow list
 func listDir(dir string, a mem.Allocator, list *[]string) cant PackageReadFailed {
 	entries, err := os.ReadDir(dir, context.temp)
 	if err != nil {
@@ -76,6 +78,8 @@ func listDir(dir string, a mem.Allocator, list *[]string) cant PackageReadFailed
 // LoadPatterns fails with the tags of Load.
 //
 // Allocates: everything that it returns and keeps is a block of a.
+//
+// vet:borrow patterns
 func (c *Config) LoadPatterns(patterns []string, set *scanner.Set, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) []*Program cant {
 	context.allocator = a
 	var programs []*Program
@@ -120,6 +124,8 @@ func (c *Config) LoadPatterns(patterns []string, set *scanner.Set, diags *scanne
 // standard library that the Config names (or VAREMARA_STD): the copy of the library that the
 // compiler carries has no file vare.mod, and its packages are the library's all the same.
 // Otherwise it returns mod.
+//
+// vet:borrow dir
 func (c *Config) libraryModule(mod *Module, dir string) *Module {
 	std := c.Std
 	if std == "" {
@@ -144,6 +150,9 @@ func (c *Config) libraryModule(mod *Module, dir string) *Module {
 }
 
 // loaderOf returns the loader of the module mod among the loaders, or nil.
+//
+// vet:borrow loaders
+// vet:borrow mod
 func loaderOf(loaders []*loader, mod *Module) *loader {
 	for _, ld := range loaders {
 		if ld.mod.Dir == mod.Dir {
@@ -154,6 +163,9 @@ func loaderOf(loaders []*loader, mod *Module) *loader {
 }
 
 // indexOf returns the place of ld among the loaders.
+//
+// vet:borrow loaders
+// vet:borrow ld
 func indexOf(loaders []*loader, ld *loader) int {
 	for i, l := range loaders {
 		if l == ld {
@@ -164,6 +176,9 @@ func indexOf(loaders []*loader, ld *loader) int {
 }
 
 // containsPackage reports whether p is in the list.
+//
+// vet:borrow list
+// vet:borrow p
 func containsPackage(list []*Package, p *Package) bool {
 	for _, q := range list {
 		if q == p {
@@ -201,6 +216,8 @@ func (c *Config) newLoader(mod *Module, relative bool, set *scanner.Set, diags *
 
 // isStdModule reports whether mod is the tree of the standard library: the module std with
 // the package runtime in it.
+//
+// vet:borrow mod
 func isStdModule(mod *Module) bool {
 	if mod.Path != StdModule {
 		return false
@@ -238,6 +255,8 @@ func (ld *loader) loadRoot(dir string, recursive bool) *Package cant {
 // pathOf returns the import path of the package in the directory dir, which belongs to the module of
 // the loader: for a package of the standard library, the one that every program knows it by. It is
 // a block of the allocator of the context.
+//
+// vet:borrow dir
 func (ld *loader) pathOf(dir string) string cant {
 	abs := try filepath.Abs(dir, context.temp)
 	rel, err := filepath.Rel(ld.mod.Dir, abs, context.temp)
@@ -252,6 +271,8 @@ func (ld *loader) pathOf(dir string) string cant {
 
 // finish checks the packages of the program of ld, with the runtime on the side as Load does,
 // and fills in the program.
+//
+// vet:borrow program
 func (ld *loader) finish(program *Program) {
 	order := ld.order
 	runtime := ld.pkgs[types.RuntimePath]

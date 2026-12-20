@@ -196,6 +196,7 @@ func (p *parser) pastLimit(code errorCode) {
 	}
 }
 
+// vet:borrow re
 func (p *parser) checkLimits(re *Regexp) {
 	if p.numRunes > maxRunes {
 		p.pastLimit(errLarge)
@@ -205,6 +206,7 @@ func (p *parser) checkLimits(re *Regexp) {
 	p.checkHeight(re)
 }
 
+// vet:borrow re
 func (p *parser) checkSize(re *Regexp) {
 	if p.size == nil {
 		// We haven't started tracking size yet.
@@ -247,6 +249,7 @@ func (p *parser) checkSize(re *Regexp) {
 	}
 }
 
+// vet:borrow re
 func (p *parser) calcSize(re *Regexp, force bool) int64 {
 	if !force {
 		if size, ok := p.size[re]; ok {
@@ -295,6 +298,7 @@ func (p *parser) calcSize(re *Regexp, force bool) int64 {
 	return size
 }
 
+// vet:borrow re
 func (p *parser) checkHeight(re *Regexp) {
 	if p.numRegexp < maxHeight {
 		return
@@ -310,6 +314,7 @@ func (p *parser) checkHeight(re *Regexp) {
 	}
 }
 
+// vet:borrow re
 func (p *parser) calcHeight(re *Regexp, force bool) int {
 	if !force {
 		if h, ok := p.height[re]; ok {
@@ -446,6 +451,9 @@ func (p *parser) op(op Op) *Regexp {
 // before is the regexp suffix starting at the repetition operator.
 // after is the regexp suffix following after the repetition operator.
 // repeat returns an updated 'after' and an error, if any.
+//
+// vet:borrow after
+// vet:result 1 borrow after
 func (p *parser) repeat(op Op, min, max int, before, after, lastRepeat string) (string, parseError) {
 	flags := p.flags
 	if p.flags&PerlX != 0 {
@@ -494,6 +502,8 @@ func (p *parser) repeat(op Op, min, max int, before, after, lastRepeat string) (
 // We avoid this by only calling repeatIsValid when min or max >= 2.
 // In that case the depth of any >= 2 nesting can only get to 9 without
 // triggering a parse error, so each subtree can only be rewalked 9 times.
+//
+// vet:borrow re
 func repeatIsValid(re *Regexp, n int) bool {
 	if re.Op == OpRepeat {
 		m := re.Max
@@ -565,6 +575,8 @@ func (p *parser) alternate() *Regexp {
 }
 
 // cleanAlt cleans re for eventual inclusion in an alternation.
+//
+// vet:borrow re
 func cleanAlt(re *Regexp) {
 	switch re.Op {
 	case OpCharClass:
@@ -588,6 +600,8 @@ func cleanAlt(re *Regexp) {
 // If sub contains op nodes, they all get hoisted up
 // so that there is never a concat of a concat or an
 // alternate of an alternate.
+//
+// vet:borrow subs
 func (p *parser) collapse(subs []*Regexp, op Op) *Regexp {
 	if len(subs) == 1 {
 		return subs[0]
@@ -817,6 +831,8 @@ func (p *parser) factor(sub []*Regexp) []*Regexp {
 
 // leadingString returns the leading literal string that re begins with.
 // The string refers to storage in re or its children.
+//
+// vet:borrow re
 func (p *parser) leadingString(re *Regexp) ([]rune, Flags) {
 	if re.Op == OpConcat && len(re.Sub) > 0 {
 		re = re.Sub[0]
@@ -906,6 +922,8 @@ func (p *parser) removeLeadingRegexp(re *Regexp, reuse bool) *Regexp {
 	return p.newRegexp(OpEmptyMatch)
 }
 
+// vet:borrow s
+// vet:result 1 own
 func literalRegexp(s string, flags Flags, a mem.Allocator) *Regexp {
 	re := new(Regexp, a)
 	re.Op = OpLiteral
@@ -935,6 +953,9 @@ func literalRegexp(s string, flags Flags, a mem.Allocator) *Regexp {
 // that is wrong in the metadata "expr". An expression that nests more than
 // 1000 deep is a NestingDepth, and one whose program or whose character
 // classes would be too large a Large.
+//
+// vet:borrow s
+// vet:result 1 own
 func Parse(s string, flags Flags, a mem.Allocator = context.allocator) *Regexp cant InvalidCharRange, InvalidEscape, InvalidNamedCapture, InvalidPerlOp, InvalidRepeatOp, InvalidRepeatSize, InvalidUTF8, MissingBracket, MissingParen, MissingRepeatArgument, TrailingBackslash, UnexpectedParen, NestingDepth, Large {
 	var p parser
 	p.init(s, flags, a)
@@ -1176,6 +1197,9 @@ func (p *parser) parse(s string, flags Flags) (_ *Regexp, err parseError) {
 // parseRepeat parses {min} (max=min) or {min,} (max=-1) or {min,max}.
 // If s is not of that form, it returns ok == false.
 // If s has the right form but the values are too big, it returns min == -1, ok == true.
+//
+// vet:borrow s
+// vet:result 3 borrow s
 func (p *parser) parseRepeat(s string) (min, max int, rest string, ok bool) {
 	if s == "" || s[0] != '{' {
 		return
@@ -1334,6 +1358,8 @@ Loop:
 // PCRE limits names to 32 bytes.
 // Python rejects names starting with digits.
 // We don't enforce either of those.
+//
+// vet:borrow name
 func isValidCaptureName(name string) bool {
 	if name == "" {
 		return false
@@ -1347,6 +1373,9 @@ func isValidCaptureName(name string) bool {
 }
 
 // parseInt parses a decimal integer.
+//
+// vet:borrow s
+// vet:result 2 borrow s
 func (p *parser) parseInt(s string) (n int, rest string, ok bool) {
 	if s == "" || s[0] < '0' || '9' < s[0] {
 		return
@@ -1376,6 +1405,8 @@ func (p *parser) parseInt(s string) (n int, rest string, ok bool) {
 
 // can this be represented as a character class?
 // single-rune literal string, char class, ., and .|\n.
+//
+// vet:borrow re
 func isCharClass(re *Regexp) bool {
 	return re.Op == OpLiteral && len(re.Rune) == 1 ||
 		re.Op == OpCharClass ||
@@ -1384,6 +1415,8 @@ func isCharClass(re *Regexp) bool {
 }
 
 // does re match r?
+//
+// vet:borrow re
 func matchRune(re *Regexp, r rune) bool {
 	switch re.Op {
 	case OpLiteral:
@@ -1419,6 +1452,9 @@ func (p *parser) parseVerticalBar() {
 // mergeCharClass makes dst = dst|src.
 // The caller must ensure that dst.Op >= src.Op,
 // to reduce the amount of copying.
+//
+// vet:borrow dst
+// vet:borrow src
 func mergeCharClass(dst, src *Regexp, a mem.Allocator) {
 	switch dst.Op {
 	case OpAnyChar:
@@ -1659,6 +1695,9 @@ type charGroup struct {
 // lookupGroup returns the group with the name given from a list that is
 // sorted by name, and a group whose sign is 0 when the list has no such
 // name, as Go's maps do.
+//
+// vet:borrow groups
+// vet:borrow name
 func lookupGroup(groups []charGroup, name string) charGroup {
 	i, found := sort.Find(len(groups), func(i int) int { return strings.Compare(name, groups[i].name) })
 	if !found {
@@ -1670,6 +1709,9 @@ func lookupGroup(groups []charGroup, name string) charGroup {
 // parsePerlClassEscape parses a leading Perl character class escape like \d
 // from the beginning of s. If one is present, it appends the characters to r
 // and returns the new slice r and the remainder of the string.
+//
+// vet:borrow s
+// vet:result 2 borrow s
 func (p *parser) parsePerlClassEscape(s string, r []rune) (out []rune, rest string) {
 	if p.flags&PerlX == 0 || len(s) < 2 || s[0] != '\\' {
 		return
@@ -1746,6 +1788,8 @@ var asciiFoldTable = unicode.RangeTable{
 // canonicalName once, into two maps that are kept. Here they are compared one
 // after the other, without memory: there are about 200, and only a name that
 // is not written as in those lists comes here.
+//
+// vet:borrow name
 func lookupCategoryAlias(name string) (tab, fold *unicode.RangeTable) {
 	for i := range unicode.CategoryAliases {
 		if isCanonicalName(unicode.CategoryAliases[i].Name, name) {
@@ -1757,6 +1801,8 @@ func lookupCategoryAlias(name string) (tab, fold *unicode.RangeTable) {
 }
 
 // lookupScriptAlias is lookupCategoryAlias for the names of the scripts.
+//
+// vet:borrow name
 func lookupScriptAlias(name string) (tab, fold *unicode.RangeTable) {
 	for i := range unicode.Scripts {
 		if isCanonicalName(unicode.Scripts[i].Name, name) {
@@ -1767,6 +1813,9 @@ func lookupScriptAlias(name string) (tab, fold *unicode.RangeTable) {
 }
 
 // isCanonicalName reports whether canonicalName(name) is canonical.
+//
+// vet:borrow name
+// vet:borrow canonical
 func isCanonicalName(name, canonical string) bool {
 	n := 0
 	for i := range len(name) {
@@ -1797,6 +1846,9 @@ func isCanonicalName(name, canonical string) bool {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func canonicalName(name string, a mem.Allocator) string {
 	b := strings.NewBuilder(a)
 	b.Grow(len(name))
@@ -1824,6 +1876,8 @@ func canonicalName(name string, a mem.Allocator) string {
 // unicodeTable returns the unicode.RangeTable identified by name
 // and the table of additional fold-equivalent code points.
 // If sign < 0, the result should be inverted.
+//
+// vet:borrow name
 func unicodeTable(name string) (tab, fold *unicode.RangeTable, sign int) {
 	name = canonicalName(name, context.temp)
 
@@ -2033,6 +2087,8 @@ func (p *parser) parseClass(s string) (rest string, err parseError) {
 
 // cleanClass sorts the ranges (pairs of elements of r),
 // merges them, and eliminates duplicates.
+//
+// vet:borrow rp
 func cleanClass(rp *[]rune) []rune {
 
 	// Sort by lo increasing, hi decreasing to break ties.
@@ -2065,6 +2121,8 @@ func cleanClass(rp *[]rune) []rune {
 
 // inCharClass reports whether r is in the class.
 // It assumes the class has been cleaned by cleanClass.
+//
+// vet:borrow class
 func inCharClass(r rune, class []rune) bool {
 	_, ok := sort.Find(len(class)/2, func(i int) int {
 		lo, hi := class[2*i], class[2*i+1]
@@ -2156,6 +2214,8 @@ func appendFoldedRange(r []rune, lo, hi rune, a mem.Allocator) []rune {
 
 // appendClass returns the result of appending the class x to the class r.
 // It assume x is clean.
+//
+// vet:borrow x
 func appendClass(r []rune, x []rune, a mem.Allocator) []rune {
 	for i := 0; i < len(x); i += 2 {
 		r = appendRange(r, x[i], x[i+1], a)
@@ -2164,6 +2224,8 @@ func appendClass(r []rune, x []rune, a mem.Allocator) []rune {
 }
 
 // appendFoldedClass returns the result of appending the case folding of the class x to the class r.
+//
+// vet:borrow x
 func appendFoldedClass(r []rune, x []rune, a mem.Allocator) []rune {
 	for i := 0; i < len(x); i += 2 {
 		r = appendFoldedRange(r, x[i], x[i+1], a)
@@ -2173,6 +2235,8 @@ func appendFoldedClass(r []rune, x []rune, a mem.Allocator) []rune {
 
 // appendNegatedClass returns the result of appending the negation of the class x to the class r.
 // It assumes x is clean.
+//
+// vet:borrow x
 func appendNegatedClass(r []rune, x []rune, a mem.Allocator) []rune {
 	nextLo := '\u0000'
 	for i := 0; i < len(x); i += 2 {
@@ -2189,6 +2253,8 @@ func appendNegatedClass(r []rune, x []rune, a mem.Allocator) []rune {
 }
 
 // appendTable returns the result of appending x to the class r.
+//
+// vet:borrow x
 func appendTable(r []rune, x *unicode.RangeTable, a mem.Allocator) []rune {
 	for _, xr := range x.R16 {
 		lo, hi, stride := rune(xr.Lo), rune(xr.Hi), rune(xr.Stride)
@@ -2214,6 +2280,8 @@ func appendTable(r []rune, x *unicode.RangeTable, a mem.Allocator) []rune {
 }
 
 // appendNegatedTable returns the result of appending the negation of x to the class r.
+//
+// vet:borrow x
 func appendNegatedTable(r []rune, x *unicode.RangeTable, a mem.Allocator) []rune {
 	nextLo := '\u0000' // lo end of next class to add
 	for _, xr := range x.R16 {

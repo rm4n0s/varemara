@@ -71,6 +71,8 @@ func fromHex(b byte) (byte, bool) {
 
 // readHexByte returns the byte that v starts with two digits of, and how many
 // of the two are right: when it is not 2, v[ok] is the wrong one or not there.
+//
+// vet:borrow v
 func readHexByte(v []byte) (b byte, ok int) {
 	if len(v) < 2 {
 		return 0, len(v)
@@ -111,6 +113,8 @@ func view(b []byte) string {
 // stands behind the =, or UnexpectedEOF when the data is wrong. An error of the
 // underlying reader is passed on. So is BufferFull of [bufio.Reader.ReadSlice]:
 // a line has at most 4096 bytes.
+//
+// vet:borrow p
 func (r *Reader) Read(p []byte) (n int) cant EOF, UnexpectedEOF, InvalidHexByte, InvalidByte, InvalidSoftBreak {
 	// Deviations from RFC 2045:
 	// 1. in addition to "=\r\n", "=\n" is also treated as soft line break.

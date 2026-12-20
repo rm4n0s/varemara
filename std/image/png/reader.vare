@@ -149,6 +149,9 @@ type decoder struct {
 
 // chunkType returns the four bytes of the type of a chunk as a string: a view
 // of b, good until b is written.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func chunkType(b []byte) string {
 	return unsafe.String(&b[0], 4)
 }

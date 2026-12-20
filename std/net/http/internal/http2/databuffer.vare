@@ -37,11 +37,15 @@ func dataChunkSize(size int64) int {
 }
 
 // getDataBufferChunk returns a zeroed block of the size class of size, of a.
+//
+// vet:result 1 own
 func getDataBufferChunk(size int64, a mem.Allocator) []byte {
 	return make([]byte, dataChunkSize(size), a)
 }
 
 // putDataBufferChunk gives a chunk back.
+//
+// vet:own p
 func putDataBufferChunk(p []byte, a mem.Allocator) {
 	switch len(p) {
 	case 1 << 10, 2 << 10, 4 << 10, 8 << 10, 16 << 10:
@@ -73,6 +77,8 @@ type dataBuffer struct {
 // newDataBuffer returns a dataBuffer that expects at least expected bytes.
 //
 // Allocates: the buffer is a block of a, which Free gives back with its chunks.
+//
+// vet:result 1 own
 func newDataBuffer(expected int64, a mem.Allocator = context.allocator) *dataBuffer {
 	b := new(dataBuffer, a)
 	b.expected = expected
@@ -109,6 +115,8 @@ func (b *dataBuffer) Free() {
 
 // Read copies bytes from the buffer into p.
 // It is an error to read when no data is available.
+//
+// vet:borrow p
 func (b *dataBuffer) Read(p []byte) int cant ReadEmpty {
 	if b.size == 0 {
 		fail ReadEmpty("read from empty dataBuffer")
@@ -148,6 +156,8 @@ func (b *dataBuffer) Len() int {
 }
 
 // Write appends p to the buffer.
+//
+// vet:borrow p
 func (b *dataBuffer) Write(p []byte) int {
 	ntotal := len(p)
 	for len(p) > 0 {

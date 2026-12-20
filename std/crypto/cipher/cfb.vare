@@ -27,6 +27,9 @@ type CFB struct {
 }
 
 // XORKeyStream encrypts or decrypts src into dst.
+//
+// vet:borrow dst
+// vet:borrow src
 func (x *CFB) XORKeyStream(dst, src []byte) {
 	if len(dst) < len(src) {
 		panic("crypto/cipher: output smaller than input")
@@ -70,6 +73,8 @@ func (x *CFB) XORKeyStream(dst, src []byte) {
 //
 // An AES block is copied. Any other block must stay where it is for as long as
 // the CFB is used.
+//
+// vet:borrow iv
 func NewCFBEncrypter(block Block, iv []byte) CFB {
 	return newCFB(block, iv, false)
 }
@@ -86,10 +91,13 @@ func NewCFBEncrypter(block Block, iv []byte) CFB {
 //
 // An AES block is copied. Any other block must stay where it is for as long as
 // the CFB is used.
+//
+// vet:borrow iv
 func NewCFBDecrypter(block Block, iv []byte) CFB {
 	return newCFB(block, iv, true)
 }
 
+// vet:borrow iv
 func newCFB(block Block, iv []byte, decrypt bool) CFB {
 	blockSize := sizeOf(block)
 	if len(iv) != blockSize {

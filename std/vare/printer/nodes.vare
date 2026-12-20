@@ -79,6 +79,8 @@ func exp2ish(x float64) float64 {
 
 // If indent is set, a multi-line identifier list is indented after the
 // first linebreak encountered.
+//
+// vet:borrow list
 func (p *printer) identList(list []*ast.Ident, indent bool) {
 	// convert into an expression list so we can re-use exprList formatting
 	xlist := make([]ast.Expr, len(list))
@@ -95,6 +97,8 @@ func (p *printer) identList(list []*ast.Ident, indent bool) {
 // Print a list of expressions. If the list spans multiple
 // source lines, the original line breaks are respected between
 // expressions.
+//
+// vet:borrow list
 func (p *printer) exprList(prev0 scanner.Pos, list []ast.Expr, depth int, mode exprListMode, next0 scanner.Pos) {
 	if len(list) == 0 {
 		return
@@ -274,6 +278,8 @@ const (
 )
 
 // parameters prints a list of parameters, of results, or of type parameters.
+//
+// vet:borrow fields
 func (p *printer) parameters(fields *ast.FieldList, mode paramMode) {
 	openTok, closeTok := token.LParen, token.RParen
 	if mode != funcParam {
@@ -392,6 +398,8 @@ func isTypeElem(x ast.Expr) bool {
 
 // printTags prints the tags of a cant or a grows clause after its keyword, all
 // on the line of the keyword.
+//
+// vet:borrow tags
 func (p *printer) printTags(tags []*ast.Ident) {
 	for i, t := range tags {
 		if i > 0 {
@@ -405,6 +413,8 @@ func (p *printer) printTags(tags []*ast.Ident) {
 
 // signature prints the parameters of a function, its results, and what it
 // can't do and grows (SPEC §6): "(a int) (string, int) cant NotFound grows Seen".
+//
+// vet:borrow sig
 func (p *printer) signature(sig *ast.FuncType) {
 	if sig.Params != nil {
 		p.parameters(sig.Params, funcParam)
@@ -437,6 +447,7 @@ func (p *printer) signature(sig *ast.FuncType) {
 	}
 }
 
+// vet:borrow list
 func identListSize(list []*ast.Ident, maxSize int) (size int) {
 	for i, x := range list {
 		if i > 0 {
@@ -452,6 +463,8 @@ func identListSize(list []*ast.Ident, maxSize int) (size int) {
 
 // fieldComment returns the comment at the end of the line of field f, which
 // is the one that follows f in list at index i (or the closing brace at rbrace).
+//
+// vet:borrow list
 func (p *printer) fieldComment(list []*ast.Field, i int, rbrace scanner.Pos) *ast.CommentGroup {
 	limit := rbrace
 	if i+1 < len(list) {
@@ -460,6 +473,7 @@ func (p *printer) fieldComment(list []*ast.Field, i int, rbrace scanner.Pos) *as
 	return p.lineComment(list[i].End(), limit)
 }
 
+// vet:borrow list
 func (p *printer) isOneLineFieldList(list []*ast.Field, rbrace scanner.Pos) bool {
 	if len(list) != 1 {
 		return false // allow only one field
@@ -480,6 +494,8 @@ func (p *printer) isOneLineFieldList(list []*ast.Field, rbrace scanner.Pos) bool
 
 // fieldList prints the fields of a struct (isStruct) or the methods of an
 // interface.
+//
+// vet:borrow fields
 func (p *printer) fieldList(fields *ast.FieldList, isStruct bool) {
 	if !p.enter() {
 		return
@@ -629,6 +645,7 @@ func (p *printer) fieldList(fields *ast.FieldList, isStruct bool) {
 // ("/" and "*" make "/*", which is a comment).
 func opPair(a, b token.Kind, x, y token.Kind) bool { return a == x && b == y }
 
+// vet:borrow e
 func (p *printer) walkBinary(e *ast.BinaryExpr) (has4, has5 bool, maxProblem int) {
 	if !p.enter() {
 		return
@@ -682,6 +699,7 @@ func (p *printer) walkBinary(e *ast.BinaryExpr) (has4, has5 bool, maxProblem int
 	return
 }
 
+// vet:borrow e
 func (p *printer) cutoff(e *ast.BinaryExpr, depth int) int {
 	has4, has5, maxProblem := p.walkBinary(e)
 	if maxProblem > 0 {
@@ -751,6 +769,8 @@ func reduceDepth(depth int) int {
 //  3. If there are no level 4 operators or no level 5 operators, then the
 //     cutoff is 6 (always use spaces) in Normal mode
 //     and 4 (never use spaces) in Compact mode.
+//
+// vet:borrow x
 func (p *printer) binaryExpr(x *ast.BinaryExpr, prec1, cutoff, depth int) {
 	prec := x.Op.Precedence()
 	if prec < prec1 {
@@ -1151,6 +1171,8 @@ func (p *printer) possibleSelectorExpr(expr ast.Expr, prec1, depth int) bool {
 
 // selectorExpr handles an *ast.SelectorExpr node and reports whether x spans
 // multiple lines.
+//
+// vet:borrow x
 func (p *printer) selectorExpr(x *ast.SelectorExpr, depth int, isMethod bool) bool {
 	p.expr1(x.X, token.HighestPrec, depth)
 	p.print(token.Period)
@@ -1183,6 +1205,8 @@ func (p *printer) expr(x ast.Expr) {
 // Print the statement list indented, but without a newline after the last statement.
 // Extra line breaks between statements in the source are respected but at most one
 // empty line is printed between statements.
+//
+// vet:borrow list
 func (p *printer) stmtList(list []ast.Stmt, nindent int, nextIsRBrace bool) {
 	if nindent > 0 {
 		p.print(indent)
@@ -1221,6 +1245,8 @@ func (p *printer) stmtList(list []ast.Stmt, nindent int, nextIsRBrace bool) {
 }
 
 // block prints an *ast.BlockStmt; it always spans at least two lines.
+//
+// vet:borrow b
 func (p *printer) block(b *ast.BlockStmt, nindent int) {
 	p.setPos(b.Lbrace)
 	p.print(token.LBrace)
@@ -1325,6 +1351,8 @@ func isCompositeLitLike(x ast.Expr) bool {
 // than starting at the first line break).
 // Currently this function is only used to improve formatting of return
 // statements.
+//
+// vet:borrow list
 func (p *printer) indentList(list []ast.Expr) bool {
 	// Heuristic: indentList reports whether there are more than one multi-
 	// line element (such as a complex expression, but excluding composite
@@ -1363,6 +1391,8 @@ func (p *printer) indentList(list []ast.Expr) bool {
 // expressions that exprList prints: the message, and each "key: value" as the
 // key-value expression that has the same text. They are memory of
 // context.allocator.
+//
+// vet:borrow c
 func tagArgs(c *ast.TagCall) []ast.Expr {
 	var list []ast.Expr
 	if c.Message != nil {
@@ -1376,6 +1406,8 @@ func tagArgs(c *ast.TagCall) []ast.Expr {
 }
 
 // tagCall prints Tag("message", key: value) of a fail or grow statement.
+//
+// vet:borrow c
 func (p *printer) tagCall(c *ast.TagCall) {
 	p.expr(c.Tag)
 	list := tagArgs(c)
@@ -1605,6 +1637,8 @@ func (p *printer) stmt(stmt ast.Stmt, nextIsRBrace bool) {
 //		-  V          -  V          true      column must be kept
 //		-  -          -  -          false
 //		-  V          V  -          false     V is moved into T column
+//
+// vet:borrow specs
 func keepTypeColumn(specs []ast.Spec) []bool {
 	m := make([]bool, len(specs))
 
@@ -1645,6 +1679,7 @@ func keepTypeColumn(specs []ast.Spec) []bool {
 	return m
 }
 
+// vet:borrow s
 func (p *printer) valueSpec(s *ast.ValueSpec, keepType bool, comment *ast.CommentGroup) {
 	p.setComment(s.Doc)
 	p.identList(s.Names, false) // always present
@@ -1758,6 +1793,7 @@ func (p *printer) spec(spec ast.Spec, n int, doIndent bool) {
 	}
 }
 
+// vet:borrow d
 func (p *printer) genDecl(d *ast.GenDecl) {
 	p.setComment(d.Doc)
 	p.setPos(d.Pos())
@@ -1863,6 +1899,8 @@ func (p *printer) numLines(n ast.Node) int {
 }
 
 // bodySize is like nodeSize but it is specialized for *ast.BlockStmt's.
+//
+// vet:borrow b
 func (p *printer) bodySize(b *ast.BlockStmt, maxSize int) int {
 	pos1 := b.Pos()
 	pos2 := b.Rbrace
@@ -1893,6 +1931,8 @@ func (p *printer) bodySize(b *ast.BlockStmt, maxSize int) int {
 // the block is printed on the current line, without line breaks, spaced from the header
 // by sep. Otherwise the block's opening "{" is printed on the current line, followed by
 // lines for the block's statements and its closing "}".
+//
+// vet:borrow b
 func (p *printer) funcBody(headerSize int, sep whiteSpace, b *ast.BlockStmt) {
 	if b == nil {
 		return
@@ -1940,6 +1980,7 @@ func (p *printer) distanceFrom(startPos scanner.Pos, startOutCol int) int {
 	return infinity
 }
 
+// vet:borrow d
 func (p *printer) funcDecl(d *ast.FuncDecl) {
 	p.setComment(d.Doc)
 	p.setPos(d.Pos())
@@ -1988,6 +2029,7 @@ func declToken(decl ast.Decl) (tok token.Kind) {
 	return
 }
 
+// vet:borrow list
 func (p *printer) declList(list []ast.Decl) {
 	tok := token.Illegal
 	for _, d := range list {
@@ -2015,6 +2057,7 @@ func (p *printer) declList(list []ast.Decl) {
 	}
 }
 
+// vet:borrow src
 func (p *printer) printFile(src *ast.File) {
 	p.setComment(src.Doc)
 	p.setPos(src.Pos())

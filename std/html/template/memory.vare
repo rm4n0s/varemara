@@ -15,6 +15,8 @@ import (
 
 // ptr returns a pointer to a new variable of the allocator a that holds v:
 // what Go's &T{...} is.
+//
+// vet:result 1 own
 func ptr[T any](a mem.Allocator, v T) *T { //vare:vet-ignore copylock the argument of ptr is a new value at every call, and copying it into its new memory is how a value is made
 	p := new(T, a)
 	*p = v //vare:vet-ignore copylock the argument of ptr is a new value at every call, and copying it into its new memory is how a value is made
@@ -33,6 +35,9 @@ func view(b []byte) string {
 
 // bytesOf returns the bytes of s as a slice, without a copy: where Go's code
 // has []byte(s) only to read the bytes. Nobody writes to them.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data unsafe.Pointer
@@ -45,6 +50,9 @@ func bytesOf(s string) []byte {
 
 // appendInt is Go's append(s, v) for a view that does not grow: the result is
 // a new slice of the allocator of the context, with the elements of s and v.
+//
+// vet:borrow s
+// vet:result 1 own
 func appendInt(s []int, v int) []int {
 	n := make([]int, len(s)+1)
 	copy(n, s)

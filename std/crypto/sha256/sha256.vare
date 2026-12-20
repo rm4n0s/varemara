@@ -37,6 +37,8 @@ func New224() Digest {
 }
 
 // Sum256 returns the SHA256 checksum of the data.
+//
+// vet:borrow data
 func Sum256(data []byte) [Size]byte {
 	h := New()
 	h.Write(data)
@@ -46,6 +48,8 @@ func Sum256(data []byte) [Size]byte {
 }
 
 // Sum224 returns the SHA224 checksum of the data.
+//
+// vet:borrow data
 func Sum224(data []byte) [Size224]byte {
 	h := New224()
 	h.Write(data)

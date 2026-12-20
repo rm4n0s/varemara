@@ -17,6 +17,9 @@ type moveToFrontDecoder []byte
 
 // newMTFDecoder creates a move-to-front decoder with an explicit initial list
 // of symbols.
+//
+// vet:borrow symbols
+// vet:result 1 borrow symbols
 func newMTFDecoder(symbols []byte) moveToFrontDecoder {
 	if len(symbols) > 256 {
 		panic("too many symbols")
@@ -27,6 +30,9 @@ func newMTFDecoder(symbols []byte) moveToFrontDecoder {
 // newMTFDecoderWithRange creates a move-to-front decoder with an initial
 // symbol list of 0...n-1. The list is kept in m, which has room for n symbols;
 // Go's makes it.
+//
+// vet:borrow m
+// vet:result 1 borrow m
 func newMTFDecoderWithRange(n int, m []byte) moveToFrontDecoder {
 	if n > 256 {
 		panic("newMTFDecoderWithRange: cannot have > 256 symbols")

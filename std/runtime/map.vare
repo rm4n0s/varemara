@@ -55,10 +55,13 @@ type mapIter struct {
 	rebuilds int
 }
 
+// vet:borrow m
 func mapSlot(m *Map, i uint64) *uint64 {
 	return (*uint64)(unsafe.Add(m.index, uintptr(i)*8))
 }
 
+// vet:borrow t
+// vet:borrow m
 func mapEntry(t *MapType, m *Map, pos int) unsafe.Pointer {
 	return unsafe.Add(m.entries, uintptr(pos)*t.EntrySize)
 }
@@ -110,6 +113,9 @@ func mapMake(tp unsafe.Pointer, a Allocator, hint int, quiet bool) unsafe.Pointe
 // slots and moves the entries that are not deleted into it, in their
 // order. It reports whether there was memory; without it the map is as
 // before.
+//
+// vet:borrow t
+// vet:borrow m
 func mapGrow(t *MapType, m *Map, slots int) bool {
 	room := slots / 4 * 3
 	indexBytes := uintptr(slots) * 8
@@ -146,6 +152,9 @@ func mapGrow(t *MapType, m *Map, slots int) bool {
 // mapCompact moves the entries that are not deleted to the start of the
 // block, in their order, and writes the index table again. It needs no
 // memory.
+//
+// vet:borrow t
+// vet:borrow m
 func mapCompact(t *MapType, m *Map) {
 	n := 0
 	for i := 0; i < m.used; i++ {
@@ -169,6 +178,8 @@ func mapCompact(t *MapType, m *Map) {
 
 // mapIndex notes in the index table that the entry at pos has a key with
 // the hash h.
+//
+// vet:borrow m
 func mapIndex(m *Map, h uint64, pos int) {
 	mask := uint64(m.slots - 1)
 	i := h & mask
@@ -180,6 +191,9 @@ func mapIndex(m *Map, h uint64, pos int) {
 
 // mapFind returns the position of the entry with the key at key, whose
 // hash is h, or -1.
+//
+// vet:borrow t
+// vet:borrow m
 func mapFind(t *MapType, m *Map, key unsafe.Pointer, h uint64) int {
 	if m.slots == 0 {
 		return -1
@@ -432,6 +446,8 @@ func panicNilMapParam() {
 
 // panicUnhashable ends the program for a key of an interface type that
 // holds a value of the type typ, whose values cannot be compared.
+//
+// vet:borrow typ
 func panicUnhashable(typ *Type) {
 	errorString("panic: hash of unhashable type ")
 	errorString(typ.Name)

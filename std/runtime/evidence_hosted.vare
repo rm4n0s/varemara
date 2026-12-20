@@ -95,6 +95,10 @@ func evidenceUnlock() {
 // header the lines that follow the first one, each with its end of line, pkg
 // the import path of the package under test and filter the text of -run, ""
 // for every test. The package testing calls it before the first test.
+//
+// vet:borrow header
+// vet:borrow pkg
+// vet:borrow filter
 func EvidenceOpen(limit int, header, pkg, filter string) bool {
 	if !EvidenceBuild() {
 		return false
@@ -161,6 +165,8 @@ func evidenceClaim() bool {
 // the caller calls from now on is done for it. occurrence is the number of
 // the earlier cases of parent with the same name. It returns nil in a
 // program without evidence, and when the system has no memory for the run.
+//
+// vet:borrow name
 func EvidenceStart(name string, parent *TestRun, occurrence int) *TestRun {
 	if !EvidenceBuild() {
 		return nil
@@ -202,6 +208,8 @@ func EvidenceStart(name string, parent *TestRun, occurrence int) *TestRun {
 // EvidenceEnd notes that the run has ended, passed or not, and gives the
 // context of the caller the run that started it back. What comes for the
 // run from now on is late. What the buffer holds is written to the channel.
+//
+// vet:borrow run
 func EvidenceEnd(run *TestRun, passed bool) {
 	if run == nil {
 		return
@@ -227,6 +235,8 @@ func EvidenceEnd(run *TestRun, passed bool) {
 // the record that the tests of the channel write themselves; the steps that
 // observe errors and outcomes write theirs the same way. A program without
 // evidence does nothing.
+//
+// vet:borrow text
 func EvidenceMark(text string) {
 	if !EvidenceBuild() {
 		return
@@ -292,6 +302,9 @@ func evidenceExit(e error, frame unsafe.Pointer) {
 // of the moment. That route is read from the context, whose innermost
 // frames may be those of branch: the first one names the step of the
 // function, and the others are steps below it.
+//
+// vet:borrow rec
+// vet:borrow fr
 func evidenceBelow(rec *ErrorRecord, fr *Frame, k int) bool {
 	if k == 0 || rec.NSteps < k {
 		return false
@@ -320,6 +333,9 @@ func evidenceBelow(rec *ErrorRecord, fr *Frame, k int) bool {
 // evidenceHead puts the start of a record of the kind given for the run
 // into the buffer: "kind ID", "late ID kind" or "outside kind". The lock is
 // held, and the stream is open to it.
+//
+// vet:borrow run
+// vet:borrow kind
 func evidenceHead(run *TestRun, kind string) {
 	switch {
 	case run == nil:
@@ -373,6 +389,8 @@ func evidenceError(e error, from int) {
 
 // evidenceTag puts the tag into the buffer: the import path of its
 // package, its function and its name, with ':' between them.
+//
+// vet:borrow t
 func evidenceTag(t *Tag) {
 	evidenceEscaped(t.Pkg)
 	evidenceText(":")
@@ -384,6 +402,8 @@ func evidenceTag(t *Tag) {
 // evidenceStep puts a space and the step into the buffer: the import path
 // of its function, ':' and its name, and for a step of branch '@' and its
 // name.
+//
+// vet:borrow s
 func evidenceStep(s *Step) {
 	evidenceText(" ")
 	if s.Fn != nil {
@@ -401,6 +421,8 @@ func evidenceStep(s *Step) {
 
 // evidenceSite puts the statement of the site into the buffer: its file,
 // ':' and its line.
+//
+// vet:borrow site
 func evidenceSite(site *Site) {
 	evidenceEscaped(site.File)
 	evidenceText(":")
@@ -432,6 +454,8 @@ func evidenceErrorSize(e error, from int) int {
 // "grow", with the tag and the statement of site and the path of the leaf,
 // the steps of the route of the moment from the one that set the fate, as
 // the leaf has them.
+//
+// vet:borrow site
 func EvidenceGrow(site *Site, leaf unsafe.Pointer) {
 	c := currentContext()
 	run := testOf(c)
@@ -494,6 +518,8 @@ func EvidenceLoaded(leaf unsafe.Pointer) {
 
 // evidenceLeaves writes the record of the kind given with the leaf, and the
 // leaf from when it is not nil.
+//
+// vet:borrow kind
 func evidenceLeaves(kind string, leaf, from unsafe.Pointer) {
 	run := testOf(currentContext())
 	evidenceLock()
@@ -552,6 +578,8 @@ func evidenceSiteCount() int { return 0 }
 // error, has found the route r: the record "check" with the place of the
 // check, the route, the tag of the error and the steps that the function
 // that checks sees of its route (SPEC §8.5).
+//
+// vet:borrow r
 func evidenceCheckError(e error, r string, place unsafe.Pointer) {
 	site := (*EvidenceSite)(place)
 	c := currentContext()
@@ -605,6 +633,8 @@ func EvidenceQuery() unsafe.Pointer {
 // evidence for each leaf that has the route r, when the question was asked
 // in a test file (site, from EvidenceQuery, is not nil): the record "check"
 // with the leaf.
+//
+// vet:borrow r
 func EvidenceCheckLeaf(site unsafe.Pointer, r string, leaf unsafe.Pointer) {
 	if site == nil {
 		return
@@ -628,6 +658,8 @@ func EvidenceCheckLeaf(site unsafe.Pointer, r string, leaf unsafe.Pointer) {
 
 // evidenceAt puts the place of a check into the buffer: its file, ':', its
 // line, ':' and its column.
+//
+// vet:borrow site
 func evidenceAt(site *EvidenceSite) {
 	evidenceEscaped(site.File)
 	evidenceText(":")
@@ -695,6 +727,8 @@ func evidenceRoom(n int) bool {
 
 // evidenceText puts s into the buffer, and writes what the buffer holds when
 // s does not fit. The lock is held.
+//
+// vet:borrow s
 func evidenceText(s string) {
 	if evidence.broken {
 		return
@@ -745,6 +779,8 @@ func evidenceInt(v int) {
 // evidenceEscaped puts s into the buffer with its bytes below '!', 0x7f,
 // '%', ':' and '@' written as '%' and two hexadecimal digits: a name or a
 // text is one word of its line, and a part of a word between ':' and '@'.
+//
+// vet:borrow s
 func evidenceEscaped(s string) {
 	const hex = "0123456789abcdef"
 	from := 0

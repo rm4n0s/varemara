@@ -30,6 +30,10 @@ func (check *Checker) takeError(rhs ast.Expr, n int) {
 // the error, the last value. Anywhere else the error would be lost: a
 // diagnostic, and the call has its results, so that nothing more is said
 // about it.
+//
+// vet:borrow x
+// vet:borrow e
+// vet:borrow sig
 func (check *Checker) cantCall(x *operand, e *ast.CallExpr, sig *Signature) {
 	results := sig.results.Len()
 	places, taken := check.errorTaken[e]
@@ -64,6 +68,10 @@ func (check *Checker) cantCall(x *operand, e *ast.CallExpr, sig *Signature) {
 
 // withError gives x the results of the call e of a function with the
 // signature sig and, behind them, its error.
+//
+// vet:borrow x
+// vet:borrow e
+// vet:borrow sig
 func (check *Checker) withError(x *operand, e *ast.CallExpr, sig *Signature) {
 	check.info.ErrorCalls[e] = true
 	x.mode = value
@@ -82,6 +90,10 @@ func (check *Checker) withError(x *operand, e *ast.CallExpr, sig *Signature) {
 // method may be written in the forms of a call that can (SPEC §5.3): under
 // try, or with a place for the error, which is nil. It reports whether it
 // gave x its values, those with the error among them.
+//
+// vet:borrow x
+// vet:borrow e
+// vet:borrow sig
 func (check *Checker) writtenAsCant(x *operand, e *ast.CallExpr, sig *Signature) bool {
 	if !check.generic || !check.isMethodCall(e.Fun) {
 		return false
@@ -115,6 +127,8 @@ func (check *Checker) isMethodCall(fun ast.Expr) bool {
 // tryExpr checks "try f(x)" (SPEC §9.1): f can fail, and the function
 // that the expression stands in can fail too, because the error of f
 // leaves through it. The values are the results of f.
+//
+// vet:borrow x
 func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) exprKind {
 	call, _ := unparenExpr(e.X).(*ast.CallExpr)
 	if call == nil {

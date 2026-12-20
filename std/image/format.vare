@@ -111,6 +111,9 @@ type reader interface {
 }
 
 // match reports whether magic matches b. Magic may contain "?" wildcards.
+//
+// vet:borrow magic
+// vet:borrow b
 func match(magic string, b []byte) bool {
 	if len(magic) != len(b) {
 		return false

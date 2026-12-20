@@ -49,6 +49,7 @@ type blocks struct {
 	spare []byte // a block of another size
 }
 
+// vet:borrow t
 func (b *blocks) init(t *testing.T) {
 	b.from = context.allocator
 	for size := 1; size <= maxTotal; size++ {
@@ -56,6 +57,8 @@ func (b *blocks) init(t *testing.T) {
 	}
 }
 
+// vet:borrow t
+// vet:result 1 own
 func (b *blocks) alloc(t *testing.T, size int) []byte {
 	p := b.from.Alloc(uintptr(size), align)
 	if p == nil {
@@ -87,6 +90,8 @@ func (b *blocks) drop() {
 }
 
 // at returns the block that ends with n bytes at the offset o.
+//
+// vet:borrow t
 func (b *blocks) at(t *testing.T, o, n int) []byte {
 	if o+n <= maxTotal {
 		return b.list[o+n]
@@ -112,6 +117,8 @@ func (r *random) next() uint64 {
 func (r *random) below(n int) int { return int(r.next() >> 33 % uint64(n)) }
 
 // fill gives p the content of a kind.
+//
+// vet:borrow p
 func (r *random) fill(p []byte, kind int) {
 	const spaces = " \t\n\v\f\r\x00\x85"
 	var bits uint64
@@ -142,6 +149,8 @@ func (r *random) fill(p []byte, kind int) {
 }
 
 // each calls f with every length, offset and kind, then with the longer data.
+//
+// vet:borrow r
 func each(r *random, f func(n, o, kind int)) {
 	for n := range maxLen + 1 {
 		for o := range offsets {
@@ -166,6 +175,9 @@ func each(r *random, f func(n, o, kind int)) {
 	}
 }
 
+// vet:borrow t
+// vet:borrow fast
+// vet:borrow slow
 func compare(t *testing.T, fast, slow []byte, n, o, kind int) {
 	for i := range fast {
 		if fast[i] != slow[i] {
@@ -175,6 +187,8 @@ func compare(t *testing.T, fast, slow []byte, n, o, kind int) {
 }
 
 // Pair compares two functions of one slice.
+//
+// vet:borrow t
 func Pair(t *testing.T, fast, slow func(data []byte) uint64) {
 	// The byte of the other form is worked out and not used.
 	PairByte(t, func(data []byte, c byte) uint64 { return fast(data) }, func(data []byte, c byte) uint64 { return slow(data) })
@@ -183,6 +197,8 @@ func Pair(t *testing.T, fast, slow func(data []byte) uint64) {
 // PairByte compares two functions of a slice and a byte: one that the slice
 // has, at its ends or in the middle, or one that it has not. The bytes in front
 // of the slice have that value too.
+//
+// vet:borrow t
 func PairByte(t *testing.T, fast, slow func(data []byte, c byte) uint64) {
 	var a, b blocks
 	a.init(t)
@@ -223,6 +239,8 @@ func PairByte(t *testing.T, fast, slow func(data []byte, c byte) uint64) {
 // PairTwo compares two functions of two slices. The second slice stands at
 // another offset. It has the same bytes as the first, or one of them is
 // another, or all are; and it is as long as the first, shorter or longer.
+//
+// vet:borrow t
 func PairTwo(t *testing.T, fast, slow func(a, b []byte) uint64) {
 	var list [4]blocks
 	for i := range list {
@@ -275,6 +293,8 @@ func PairTwo(t *testing.T, fast, slow func(a, b []byte) uint64) {
 }
 
 // Hash makes one number of bytes, for a version whose result is bytes: FNV-1a.
+//
+// vet:borrow p
 func Hash(p []byte) uint64 {
 	h := uint64(14695981039346656037)
 	for _, x := range p {

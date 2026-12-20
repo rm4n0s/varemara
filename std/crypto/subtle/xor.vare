@@ -16,6 +16,10 @@ import "crypto/internal/subtle"
 //
 // dst and x or y may overlap exactly or not at all,
 // otherwise XORBytes may panic.
+//
+// vet:borrow dst
+// vet:borrow x
+// vet:borrow y
 func XORBytes(dst, x, y []byte) int {
 	return subtle.XORBytes(dst, x, y)
 }

@@ -29,4 +29,6 @@ func Sleep(ns int64) { osSleep(ns) }
 // another thread changes the word and calls Wake for it or the time has
 // passed. It may return earlier without either, so it is called in a loop
 // that looks at the word and at the clock.
+//
+// vet:borrow addr
 func WaitFor(addr *uint32, expect uint32, ns int64) { osWaitFor(addr, expect, ns) }

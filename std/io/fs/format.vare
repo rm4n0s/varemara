@@ -21,6 +21,8 @@ import (
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func FormatFileInfo(info FileInfo, a mem.Allocator = context.allocator) string {
 	mode := info.Mode().String()
 	defer strings.Free(mode)
@@ -43,6 +45,8 @@ func FormatFileInfo(info FileInfo, a mem.Allocator = context.allocator) string {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func FormatDirEntry(dir DirEntry, a mem.Allocator = context.allocator) string {
 	// The Type method does not return any permission bits,
 	// so strip them from the string.

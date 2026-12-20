@@ -184,6 +184,8 @@ func (d *decoder) processDHT(n int) cant Format {
 
 // decodeHuffman returns the next Huffman-coded value from the bit-stream,
 // decoded according to h.
+//
+// vet:borrow h
 func (d *decoder) decodeHuffman(h *huffman) uint8 cant Format {
 	if h.nCodes == 0 {
 		fail Format("invalid JPEG format", msg: "uninitialized Huffman table")

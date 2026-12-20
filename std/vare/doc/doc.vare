@@ -58,6 +58,8 @@ type Func struct {
 }
 
 // IsExported reports whether name starts with an upper-case letter.
+//
+// vet:borrow name
 func IsExported(name string) bool {
 	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
 }
@@ -66,6 +68,11 @@ func IsExported(name string) bool {
 // package, and set has the files, which the text of a declaration is printed from.
 //
 // Allocates: everything that the Package has is a block of a.
+//
+// vet:borrow name
+// vet:borrow importPath
+// vet:borrow files
+// vet:borrow set
 func New(name, importPath string, files []*ast.File, set *scanner.Set, a mem.Allocator = context.allocator) *Package {
 	context.allocator = a
 	r := ptr(a, reader{set: set, types: make(map[string]*Type, context.temp)})
@@ -110,6 +117,8 @@ func New(name, importPath string, files []*ast.File, set *scanner.Set, a mem.All
 // constants, variables, functions and types, and those that belong to a type.
 //
 // Allocates: the list is a block of a.
+//
+// vet:result 1 own
 func (p *Package) Names(a mem.Allocator = context.allocator) []string {
 	var names []string
 	add := func(list []string) {
@@ -140,6 +149,8 @@ func (p *Package) Names(a mem.Allocator = context.allocator) []string {
 }
 
 // Has reports whether the package has the exported name among those that Names lists.
+//
+// vet:borrow name
 func (p *Package) Has(name string) bool {
 	for _, n := range p.Names(context.temp) {
 		if n == name {
@@ -164,6 +175,8 @@ type span struct {
 }
 
 // spanOf returns the span of an item that has the comment doc above it, or none.
+//
+// vet:borrow doc
 func spanOf(doc *ast.CommentGroup, pos, end scanner.Pos) span {
 	if doc != nil {
 		pos = doc.Pos()
@@ -174,6 +187,8 @@ func spanOf(doc *ast.CommentGroup, pos, end scanner.Pos) span {
 // commentsIn returns the comments of the file that lie in the spans, or that start on the line
 // at which one ends (the comment at the end of a line): what a declaration printed from some
 // of its parts has of the comments of the whole.
+//
+// vet:borrow spans
 func (r *reader) commentsIn(spans []span) []*ast.CommentGroup {
 	var found []*ast.CommentGroup
 	for _, g := range r.comments {
@@ -194,6 +209,9 @@ func (r *reader) commentsIn(spans []span) []*ast.CommentGroup {
 // directives ("//vare:", "//go:") left out, and the empty lines at the end gone.
 //
 // Allocates: the text is one block of a.
+//
+// vet:borrow group
+// vet:result 1 own
 func Text(group *ast.CommentGroup, a mem.Allocator = context.allocator) string {
 	if group == nil {
 		return ""
@@ -225,6 +243,8 @@ func Text(group *ast.CommentGroup, a mem.Allocator = context.allocator) string {
 }
 
 // hasPrefix reports whether s starts with one of the prefixes.
+//
+// vet:borrow s
 func hasPrefix(s string, prefixes ...string) bool {
 	for _, p := range prefixes {
 		if strings.HasPrefix(s, p) {
@@ -235,6 +255,9 @@ func hasPrefix(s string, prefixes ...string) bool {
 }
 
 // typeDecl adds the exported types of the declaration.
+//
+// vet:borrow pkg
+// vet:borrow g
 func (r *reader) typeDecl(pkg *Package, g *ast.GenDecl) {
 	for _, spec := range g.Specs {
 		ts, ok := spec.(*ast.TypeSpec)
@@ -256,6 +279,9 @@ func (r *reader) typeDecl(pkg *Package, g *ast.GenDecl) {
 // name: to the type of the value when it has one of the package's exported types, and to the
 // package otherwise. A constant that repeats the type and the value of the one before it
 // (iota) has that one's type.
+//
+// vet:borrow pkg
+// vet:borrow g
 func (r *reader) valueDecl(pkg *Package, g *ast.GenDecl) {
 	groupType := ""
 	var group []ast.Spec
@@ -303,6 +329,9 @@ func (r *reader) valueDecl(pkg *Package, g *ast.GenDecl) {
 }
 
 // value returns the Value of the specs that have an exported name, or nil.
+//
+// vet:borrow g
+// vet:borrow specs
 func (r *reader) value(g *ast.GenDecl, specs []ast.Spec) *Value {
 	var v Value
 	var keep []ast.Spec
@@ -336,6 +365,9 @@ func (r *reader) value(g *ast.GenDecl, specs []ast.Spec) *Value {
 // funcDecl adds the function or method if it is exported: a method of an exported type to its
 // methods, a function that returns an exported type of the package to the constructors of
 // that type, any other to the package.
+//
+// vet:borrow pkg
+// vet:borrow d
 func (r *reader) funcDecl(pkg *Package, d *ast.FuncDecl) {
 	if !IsExported(d.Name.Name) {
 		return
@@ -396,6 +428,8 @@ func (r *reader) exprText(e ast.Expr) string {
 
 // funcText returns the signature of the function as text: the declaration without its comment
 // and its body.
+//
+// vet:borrow d
 func (r *reader) funcText(d *ast.FuncDecl) string {
 	c := ptr(context.temp, *d)
 	c.Doc, c.Directives, c.Body = nil, nil, nil
@@ -404,6 +438,9 @@ func (r *reader) funcText(d *ast.FuncDecl) string {
 
 // valueText returns the declaration of the specs: "const A = 1", or the group of the ones that
 // are kept, in parentheses when there are several.
+//
+// vet:borrow g
+// vet:borrow specs
 func (r *reader) valueText(g *ast.GenDecl, specs []ast.Spec) string {
 	c := ptr(context.temp, *g)
 	c.Doc, c.Directives = nil, nil
@@ -432,6 +469,9 @@ func (r *reader) valueText(g *ast.GenDecl, specs []ast.Spec) string {
 
 // typeText returns the declaration of the type, without the fields and the methods that are
 // not exported; where some were left out, a line says so, as "go doc" does.
+//
+// vet:borrow g
+// vet:borrow ts
 func (r *reader) typeText(g *ast.GenDecl, ts *ast.TypeSpec) string {
 	spec := ptr(context.temp, *ts)
 	spec.Doc, spec.Directives = nil, nil
@@ -475,6 +515,9 @@ func (r *reader) typeText(g *ast.GenDecl, ts *ast.TypeSpec) string {
 // exportedFields returns the fields of the list that a user can use (an exported name, an
 // embedded exported type, a method of an interface that is exported), and whether some were left
 // out.
+//
+// vet:borrow list
+// vet:borrow spans
 func exportedFields(list *ast.FieldList, spans *[]span) (*ast.FieldList, bool) {
 	if list == nil {
 		return nil, false
@@ -523,6 +566,9 @@ func isQualified(e ast.Expr) bool {
 // its text without the package clause: what vare/printer makes of the declaration. prefix is
 // what the text must start with that fill did not give (for exprText: "var x ", which is
 // taken off again). The comments of the file that lie in the spans are the comments of the tree.
+//
+// vet:borrow prefix
+// vet:borrow spans
 func (r *reader) print(at scanner.Pos, fill func(file *ast.File), prefix string, spans []span) string {
 	file := r.set.File(at)
 	tree := ptr(context.temp, ast.File{Name: &ast.Ident{NamePos: at, Name: "p"}, Package: at, FileStart: file.Pos(0), FileEnd: file.Pos(len(file.Content))})

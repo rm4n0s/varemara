@@ -28,6 +28,8 @@ func (e *P256Element) One() *P256Element {
 }
 
 // Equal returns 1 if e == t, and zero otherwise.
+//
+// vet:borrow t
 func (e *P256Element) Equal(t *P256Element) int {
 	eBytes := e.Bytes()
 	tBytes := t.Bytes()
@@ -42,6 +44,8 @@ func (e *P256Element) IsZero() int {
 }
 
 // Set sets e = t, and returns e.
+//
+// vet:borrow t
 func (e *P256Element) Set(t *P256Element) *P256Element {
 	e.x = t.x
 	return e
@@ -60,6 +64,8 @@ func (e *P256Element) Bytes() [p256ElementLen]byte {
 // SetBytes sets e = v, where v is a big-endian 32-byte encoding, and returns e.
 // If v is not 32 bytes or it encodes a value higher than 2^256 - 2^224 + 2^192 + 2^96 - 1,
 // SetBytes fails with InvalidEncoding, and e is unchanged.
+//
+// vet:borrow v
 func (e *P256Element) SetBytes(v []byte) *P256Element cant InvalidEncoding {
 	if len(v) != p256ElementLen {
 		fail InvalidEncoding("invalid P256Element encoding", size: len(v))
@@ -83,36 +89,51 @@ func (e *P256Element) SetBytes(v []byte) *P256Element cant InvalidEncoding {
 }
 
 // Add sets e = t1 + t2, and returns e.
+//
+// vet:borrow t1
+// vet:borrow t2
 func (e *P256Element) Add(t1, t2 *P256Element) *P256Element {
 	p256Add(&e.x, &t1.x, &t2.x)
 	return e
 }
 
 // Sub sets e = t1 - t2, and returns e.
+//
+// vet:borrow t1
+// vet:borrow t2
 func (e *P256Element) Sub(t1, t2 *P256Element) *P256Element {
 	p256Sub(&e.x, &t1.x, &t2.x)
 	return e
 }
 
 // Mul sets e = t1 * t2, and returns e.
+//
+// vet:borrow t1
+// vet:borrow t2
 func (e *P256Element) Mul(t1, t2 *P256Element) *P256Element {
 	p256Mul(&e.x, &t1.x, &t2.x)
 	return e
 }
 
 // Square sets e = t * t, and returns e.
+//
+// vet:borrow t
 func (e *P256Element) Square(t *P256Element) *P256Element {
 	p256Square(&e.x, &t.x)
 	return e
 }
 
 // Select sets v to a if cond == 1, and to b if cond == 0.
+//
+// vet:borrow a
+// vet:borrow b
 func (v *P256Element) Select(a, b *P256Element, cond int) *P256Element {
 	p256Selectznz((*p256UntypedFieldElement)(&v.x), p256Uint1(cond),
 		(*p256UntypedFieldElement)(&b.x), (*p256UntypedFieldElement)(&a.x))
 	return v
 }
 
+// vet:borrow v
 func p256InvertEndianness(v []byte) {
 	for i := 0; i < len(v)/2; i++ {
 		v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]

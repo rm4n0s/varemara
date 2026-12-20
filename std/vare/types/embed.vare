@@ -115,6 +115,7 @@ type embeddedFieldCheck struct {
 	typ Type
 }
 
+// vet:borrow check
 func (c *embeddedFieldCheck) run(check *Checker) {
 	e, typ := c.e, c.typ
 	base, isPtr := typ, false

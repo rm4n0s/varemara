@@ -100,6 +100,9 @@ func (b *lazybuf) free() {
 //
 // Allocates: the path is new memory of a, also when it is equal to the
 // argument, which the caller frees with strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Clean(path string, a mem.Allocator = context.allocator) string {
 	if path == "" {
 		return stringslite.Clone(".", a)
@@ -176,6 +179,10 @@ func Clean(path string, a mem.Allocator = context.allocator) string {
 // The returned values have the property that path = dir+file.
 //
 // The two strings are parts of path.
+//
+// vet:borrow path
+// vet:result 1 borrow path
+// vet:result 2 borrow path
 func Split(path string) (dir, file string) {
 	i := bytealg.LastIndexByteString(path, '/')
 	return path[:i+1], path[i+1:]
@@ -189,6 +196,8 @@ func Split(path string) (dir, file string) {
 //
 // Allocates: the path is new memory of context.allocator, which the
 // caller frees with strings.Free(path). JoinIn takes another allocator.
+//
+// vet:result 1 own
 func Join(elem ...string) string {
 	return JoinIn(context.allocator, elem...)
 }
@@ -199,6 +208,8 @@ func Join(elem ...string) string {
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(path, a). What it joins before it cleans is memory of a
 // too, which it frees.
+//
+// vet:result 1 own
 func JoinIn(a mem.Allocator, elem ...string) string {
 	size := 0
 	for _, e := range elem {
@@ -227,6 +238,9 @@ func JoinIn(a mem.Allocator, elem ...string) string {
 // it is empty if there is no dot.
 //
 // The extension is a part of path.
+//
+// vet:borrow path
+// vet:result 1 borrow path
 func Ext(path string) string {
 	for i := len(path) - 1; i >= 0 && path[i] != '/'; i-- {
 		if path[i] == '.' {
@@ -262,6 +276,8 @@ func Base(path string) string {
 }
 
 // IsAbs reports whether the path is absolute.
+//
+// vet:borrow path
 func IsAbs(path string) bool {
 	return len(path) > 0 && path[0] == '/'
 }
@@ -276,6 +292,9 @@ func IsAbs(path string) bool {
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(dir, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Dir(path string, a mem.Allocator = context.allocator) string {
 	dir, _ := Split(path)
 	return Clean(dir, a)

@@ -42,6 +42,10 @@ import (
 // InvalidKeyLength or with KeyLengthTooLarge.
 //
 // Allocates: the key is new memory of a, which the caller frees with free(dk, a).
+//
+// vet:borrow password
+// vet:borrow salt
+// vet:result 1 own
 func Key[H any, P interface {
 	*H
 	hash.Hash
@@ -107,6 +111,9 @@ func divRoundUp(x, y int) int {
 
 // bytesOf returns the bytes of s as a slice, without a copy. The slice is only
 // read.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data unsafe.Pointer

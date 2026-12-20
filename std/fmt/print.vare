@@ -104,6 +104,8 @@ type goStringerIn interface {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func FormatString(state State, verb rune, a mem.Allocator = context.allocator) string {
 	b := make([dynamic]byte, 0, 16, a)
 	b = append(b, '%')
@@ -126,10 +128,12 @@ func FormatString(state State, verb rune, a mem.Allocator = context.allocator) s
 // Use simple [dynamic]byte instead of bytes.Buffer to avoid large dependency.
 type buffer [dynamic]byte
 
+// vet:borrow p
 func (b *buffer) write(p []byte) {
 	*b = append(*b, p...)
 }
 
+// vet:borrow s
 func (b *buffer) writeString(s string) {
 	*b = append(*b, s...)
 }
@@ -199,6 +203,8 @@ func (p *pp) free() {
 }
 
 // text returns what p printed as a new string of the allocator a.
+//
+// vet:result 1 own
 func (p *pp) text(a mem.Allocator) string {
 	n := len(p.buf)
 	if n == 0 {
@@ -231,6 +237,8 @@ func (p *pp) Flag(b int) bool {
 
 // Write implements [io.Writer] so we can call [Fprintf] on a pp (through [State]), for
 // recursive use in custom verbs. It never fails.
+//
+// vet:borrow b
 func (p *pp) Write(b []byte) (ret int) {
 	p.buf.write(b)
 	return len(b)
@@ -238,6 +246,8 @@ func (p *pp) Write(b []byte) (ret int) {
 
 // WriteString implements [io.StringWriter] so that we can call [io.WriteString]
 // on a pp (through state), for efficiency. It never fails.
+//
+// vet:borrow s
 func (p *pp) WriteString(s string) (ret int) {
 	p.buf.writeString(s)
 	return len(s)
@@ -251,6 +261,8 @@ func (p *pp) WriteString(s string) (ret int) {
 //
 // The text is made in an array of the function; what does not fit is
 // memory of context.allocator, which is given back before Fprintf returns.
+//
+// vet:borrow format
 func Fprintf(w io.Writer, format string, a ...any) (n int) cant {
 	var p pp
 	p.init()
@@ -263,6 +275,9 @@ func Fprintf(w io.Writer, format string, a ...any) (n int) cant {
 //
 // Allocates: the string is one block of context.allocator, which the
 // caller frees with strings.Free(s); [SprintfIn] names the allocator.
+//
+// vet:borrow format
+// vet:result 1 own
 func Sprintf(format string, a ...any) string {
 	return SprintfIn(context.allocator, format, a...)
 }
@@ -271,6 +286,9 @@ func Sprintf(format string, a ...any) string {
 //
 // Allocates: the string is one block of al, which the caller frees with
 // strings.Free(s, al). The empty string is no memory.
+//
+// vet:borrow format
+// vet:result 1 own
 func SprintfIn(al mem.Allocator, format string, a ...any) string {
 	var p pp
 	p.init()
@@ -282,6 +300,8 @@ func SprintfIn(al mem.Allocator, format string, a ...any) string {
 // Tprintf is [Sprintf] with the memory of context.temp, which is freed
 // with the rest of it: for a text that is needed only for a while. Go
 // has no such function.
+//
+// vet:borrow format
 func Tprintf(format string, a ...any) string {
 	return SprintfIn(context.temp, format, a...)
 }
@@ -290,6 +310,8 @@ func Tprintf(format string, a ...any) string {
 // slice, and returns the updated slice.
 //
 // The dynamic array grows through its own allocator.
+//
+// vet:borrow format
 func Appendf(b [dynamic]byte, format string, a ...any) [dynamic]byte {
 	var p pp
 	p.init()
@@ -318,6 +340,8 @@ func Fprint(w io.Writer, a ...any) (n int) cant {
 //
 // Allocates: the string is one block of context.allocator, which the
 // caller frees with strings.Free(s); [SprintIn] names the allocator.
+//
+// vet:result 1 own
 func Sprint(a ...any) string {
 	return SprintIn(context.allocator, a...)
 }
@@ -326,6 +350,8 @@ func Sprint(a ...any) string {
 //
 // Allocates: the string is one block of al, which the caller frees with
 // strings.Free(s, al). The empty string is no memory.
+//
+// vet:result 1 own
 func SprintIn(al mem.Allocator, a ...any) string {
 	var p pp
 	p.init()
@@ -367,6 +393,8 @@ func Fprintln(w io.Writer, a ...any) (n int) cant {
 //
 // Allocates: the string is one block of context.allocator, which the
 // caller frees with strings.Free(s); [SprintlnIn] names the allocator.
+//
+// vet:result 1 own
 func Sprintln(a ...any) string {
 	return SprintlnIn(context.allocator, a...)
 }
@@ -375,6 +403,8 @@ func Sprintln(a ...any) string {
 //
 // Allocates: the string is one block of al, which the caller frees with
 // strings.Free(s, al).
+//
+// vet:result 1 own
 func SprintlnIn(al mem.Allocator, a ...any) string {
 	var p pp
 	p.init()
@@ -496,6 +526,9 @@ func bytesAt(p unsafe.Pointer, n int) []byte {
 }
 
 // stringOf returns the bytes of b as a string, a view of them.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func stringOf(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -505,6 +538,9 @@ func stringOf(b []byte) string {
 
 // copyString copies the bytes of s to the start of dst, as many as fit,
 // and returns their number: Go's copy(dst, s).
+//
+// vet:borrow dst
+// vet:borrow s
 func copyString(dst []byte, s string) int {
 	n := len(s)
 	if n > len(dst) {
@@ -521,6 +557,8 @@ func copyString(dst []byte, s string) int {
 // (runtime.Realign).
 // If the field itself is a non-nil interface, return a value for
 // the thing inside the interface, not the interface itself.
+//
+// vet:borrow v
 func getField(v *value, i int, at unsafe.Pointer) value {
 	f := &v.typ.Shape.Fields[i]
 	// What was reached through a field that is not exported stays out of
@@ -540,6 +578,8 @@ func getField(v *value, i int, at unsafe.Pointer) value {
 
 // interfaceElem returns the value that the interface v holds, and no
 // value when it holds nothing.
+//
+// vet:borrow v
 func interfaceElem(v *value) value {
 	t, data := runtime.IfaceOf(v.ptr)
 	if t == nil || t.Kind == runtime.KindError && data == nil {
@@ -559,6 +599,8 @@ func tooLarge(x int) bool {
 }
 
 // parsenum converts ASCII to integer.  num is 0 (and isnum is false) if no number present.
+//
+// vet:borrow s
 func parsenum(s string, start, end int) (num int, isnum bool, newi int) {
 	if start >= end {
 		return 0, false, end
@@ -690,6 +732,7 @@ func (p *pp) fmtComplex(arg any, value value, v complex128, size int, verb rune)
 	}
 }
 
+// vet:borrow v
 func (p *pp) fmtString(arg any, value value, v string, verb rune) {
 	switch verb {
 	case 'v':
@@ -711,6 +754,8 @@ func (p *pp) fmtString(arg any, value value, v string, verb rune) {
 	}
 }
 
+// vet:borrow v
+// vet:borrow typeString
 func (p *pp) fmtBytes(v []byte, verb rune, typeString string) {
 	switch verb {
 	case 'v', 'd':
@@ -1224,6 +1269,8 @@ func (p *pp) printPlace(value value, verb rune) {
 }
 
 // intFromArg gets the argNumth element of a. On return, isInt reports whether the argument has integer type.
+//
+// vet:borrow a
 func intFromArg(a []any, argNum int) (num int, isInt bool, newArgNum int) {
 	newArgNum = argNum
 	if argNum < len(a) {
@@ -1262,6 +1309,8 @@ func intFromArg(a []any, argNum int) (num int, isInt bool, newArgNum int) {
 // The returned values are the index, the number of bytes to consume
 // up to the closing paren, if present, and whether the number parsed
 // ok. The bytes to consume will be 1 if no closing paren is present.
+//
+// vet:borrow format
 func parseArgNumber(format string) (index int, wid int, ok bool) {
 	// There must be at least 3 bytes: [n].
 	if len(format) < 3 {
@@ -1284,6 +1333,8 @@ func parseArgNumber(format string) (index int, wid int, ok bool) {
 // argNumber returns the next argument to evaluate, which is either the value of the passed-in
 // argNum or the value of the bracketed integer that begins format[i:]. It also returns
 // the new value of i, that is, the index of the next byte of the format to process.
+//
+// vet:borrow format
 func (p *pp) argNumber(argNum int, format string, i int, numArgs int) (newArgNum, newi int, found bool) {
 	if len(format) <= i || format[i] != '[' {
 		return argNum, i, false
@@ -1309,6 +1360,8 @@ func (p *pp) missingArg(verb rune) {
 	p.buf.writeString(missingString)
 }
 
+// vet:borrow format
+// vet:borrow a
 func (p *pp) doPrintf(format string, a []any) {
 	end := len(format)
 	argNum := 0         // we process one argument per non-trivial format
@@ -1481,6 +1534,7 @@ formatLoop:
 	}
 }
 
+// vet:borrow a
 func (p *pp) doPrint(a []any) {
 	prevString := false
 	for argNum, arg := range a {
@@ -1497,6 +1551,8 @@ func (p *pp) doPrint(a []any) {
 
 // doPrintln is like doPrint but always adds a space between arguments
 // and a newline after the last argument.
+//
+// vet:borrow a
 func (p *pp) doPrintln(a []any) {
 	for argNum, arg := range a {
 		if argNum > 0 {

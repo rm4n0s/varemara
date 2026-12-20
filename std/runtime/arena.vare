@@ -63,6 +63,8 @@ func (c *arenaChunk) show(from, to uintptr) {
 // NewArena returns a new arena that takes chunks of at least chunkSize
 // bytes from backing. Allocates: Destroy gives everything back. It
 // returns nil when backing has no memory for the arena itself.
+//
+// vet:result 1 own
 func NewArena(chunkSize uintptr, backing Allocator) *Arena {
 	if backing == nil {
 		return nil

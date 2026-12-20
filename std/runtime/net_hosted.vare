@@ -145,6 +145,8 @@ func (s *SockAddr) SetInet6(addr [16]byte, port int, scope uint32) {
 // SetUnix makes s the address of the socket with the path given. A path that
 // starts with @, or with a zero byte, is a name that is in no directory. It
 // reports false for a path that is too long.
+//
+// vet:borrow path
 func (s *SockAddr) SetUnix(path string) bool {
 	*s = SockAddr{}
 	u := (*SockaddrUnix)(unsafe.Pointer(&s.data))
@@ -185,6 +187,8 @@ func (s *SockAddr) Inet6() (addr [16]byte, port int, scope uint32) {
 // Unix writes the path of the address of a Unix socket into buf and returns
 // its length: 0 for a socket without a name. A name that is in no directory
 // starts with @.
+//
+// vet:borrow buf
 func (s *SockAddr) Unix(buf *[108]byte) int {
 	u := (*SockaddrUnix)(unsafe.Pointer(&s.data))
 	n := int(s.Len) - 2
@@ -223,11 +227,15 @@ func Socket(family, kind, proto int) (fd, errno int) {
 
 // Connect starts to connect the socket: EINPROGRESS says that it has not ended
 // yet. When the socket can be written it has, and SO_ERROR says how.
+//
+// vet:borrow addr
 func Connect(fd int, addr *SockAddr) (errno int) {
 	return osConnect(int32(fd), unsafe.Pointer(&addr.data), addr.Len)
 }
 
 // Bind gives the socket the address.
+//
+// vet:borrow addr
 func Bind(fd int, addr *SockAddr) (errno int) {
 	return osBind(int32(fd), unsafe.Pointer(&addr.data), addr.Len)
 }
@@ -237,6 +245,8 @@ func Listen(fd, backlog int) (errno int) { return osListen(int32(fd), int32(back
 
 // Accept takes a connection that waits, or returns EAGAIN. The new socket does
 // not block. from gets the address of the other side.
+//
+// vet:borrow from
 func Accept(fd int, from *SockAddr) (conn, errno int) {
 	*from = SockAddr{Len: sockAddrSize}
 	conn, errno = osAccept(int32(fd), unsafe.Pointer(&from.data), &from.Len)
@@ -253,6 +263,8 @@ func (s *SockAddr) cut() {
 
 // Getsockname returns the address of the socket itself, and Getpeername the one
 // of the other side.
+//
+// vet:borrow addr
 func Getsockname(fd int, addr *SockAddr) (errno int) {
 	*addr = SockAddr{Len: sockAddrSize}
 	errno = osGetsockname(int32(fd), unsafe.Pointer(&addr.data), &addr.Len)
@@ -260,6 +272,7 @@ func Getsockname(fd int, addr *SockAddr) (errno int) {
 	return errno
 }
 
+// vet:borrow addr
 func Getpeername(fd int, addr *SockAddr) (errno int) {
 	*addr = SockAddr{Len: sockAddrSize}
 	errno = osGetpeername(int32(fd), unsafe.Pointer(&addr.data), &addr.Len)
@@ -292,6 +305,9 @@ func Shutdown(fd, how int) (errno int) { return osShutdown(int32(fd), int32(how)
 // Send writes to the socket, to the address to, or to the other side of the
 // connection when to is nil. A connection that is gone is EPIPE, without the
 // signal.
+//
+// vet:borrow p
+// vet:borrow to
 func Send(fd int, p []byte, to *SockAddr) (n, errno int) {
 	var at unsafe.Pointer
 	if len(p) > 0 {
@@ -305,6 +321,9 @@ func Send(fd int, p []byte, to *SockAddr) (n, errno int) {
 
 // Recv reads from the socket; from, unless it is nil, gets the address of who
 // sent it.
+//
+// vet:borrow p
+// vet:borrow from
 func Recv(fd int, p []byte, from *SockAddr) (n, errno int) {
 	var at unsafe.Pointer
 	if len(p) > 0 {
@@ -337,6 +356,10 @@ type Msghdr struct {
 }
 
 // Sendmsg is Send for a message of several parts, with the control data oob.
+//
+// vet:borrow parts
+// vet:borrow oob
+// vet:borrow to
 func Sendmsg(fd int, parts []Iovec, oob []byte, to *SockAddr) (n, errno int) {
 	var m Msghdr
 	if to != nil {
@@ -353,6 +376,10 @@ func Sendmsg(fd int, parts []Iovec, oob []byte, to *SockAddr) (n, errno int) {
 
 // Recvmsg is Recv that takes the control data of the message into oob, and
 // returns the flags of the message. flags are those of the call.
+//
+// vet:borrow p
+// vet:borrow oob
+// vet:borrow from
 func Recvmsg(fd int, p, oob []byte, from *SockAddr, flags int) (n, oobn, got, errno int) {
 	var m Msghdr
 	var part Iovec
@@ -413,6 +440,8 @@ type ifreq struct {
 // InterfaceIndex returns the number of the network interface with the name
 // given, and InterfaceName writes the name of the one with the number into buf
 // and returns its length. fd is any socket.
+//
+// vet:borrow name
 func InterfaceIndex(fd int, name string) (index, errno int) {
 	const getIndex = 0x8933
 	var r ifreq
@@ -426,6 +455,7 @@ func InterfaceIndex(fd int, name string) (index, errno int) {
 	return int(r.index), e
 }
 
+// vet:borrow buf
 func InterfaceName(fd, index int, buf *[16]byte) (n, errno int) {
 	const getName = 0x8910
 	r := ifreq{index: int32(index)}

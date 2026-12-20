@@ -132,6 +132,8 @@ func same[T string | []byte](a, b T) bool {
 // Allocates: the slice is one block of a, which the caller frees. In Go
 // the function is a part of the runtime; here the bytes are zero, as
 // every block of an allocator is (SPEC §11.2).
+//
+// vet:result 1 own
 func MakeNoZero(n int, a mem.Allocator = context.allocator) []byte {
 	return make([]byte, n, a)
 }
@@ -151,6 +153,9 @@ var hasAVX2 = cpu.Has(cpu.AVX2)
 // bytesOf returns the bytes of s as a slice, without a copy. s is not empty,
 // and the slice is only read. The slice stays where it was made: the functions
 // with vectors take the string and call bytesOf themselves (indexbyte.vare).
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))

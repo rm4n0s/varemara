@@ -43,6 +43,9 @@ type onePassInst struct {
 // EmptyBeginText.
 //
 // Allocates: the prefix is new memory of a.
+//
+// vet:borrow p
+// vet:result 1 own
 func onePassPrefix(p *syntax.Prog, a mem.Allocator) (prefix string, complete bool, pc uint32) {
 	i := &p.Inst[p.Start]
 	if i.Op != syntax.InstEmptyWidth || (syntax.EmptyOp(i.Arg))&syntax.EmptyBeginText == 0 {
@@ -77,6 +80,8 @@ func onePassPrefix(p *syntax.Prog, a mem.Allocator) (prefix string, complete boo
 // It should only be called when i.Op == InstAlt or InstAltMatch, and from the one-pass machine.
 // One of the alternates may ultimately lead without input to end of line. If the instruction
 // is InstAltMatch the path to the InstMatch is in i.Out, the normal node in i.Next.
+//
+// vet:borrow i
 func onePassNext(i *onePassInst, r rune) uint32 {
 	next := i.Inst.MatchRunePos(r)
 	if next >= 0 {
@@ -88,6 +93,7 @@ func onePassNext(i *onePassInst, r rune) uint32 {
 	return 0
 }
 
+// vet:borrow i
 func iop(i *syntax.Inst) syntax.InstOp {
 	op := i.Op
 	switch op {
@@ -162,6 +168,9 @@ var (
 
 //
 // Allocates: the two lists are new memory of a, unless the merge failed.
+//
+// vet:borrow leftRunes
+// vet:borrow rightRunes
 func mergeRuneSets(leftRunes, rightRunes *[]rune, leftPC, rightPC uint32, a mem.Allocator) ([]rune, []uint32) {
 	leftLen := len(*leftRunes)
 	rightLen := len(*rightRunes)
@@ -211,6 +220,9 @@ func mergeRuneSets(leftRunes, rightRunes *[]rune, leftPC, rightPC uint32, a mem.
 }
 
 // cleanupOnePass drops working memory, and restores certain shortcut instructions.
+//
+// vet:borrow prog
+// vet:borrow original
 func cleanupOnePass(prog *onePassProg, original *syntax.Prog) {
 	for ix, instOriginal := range original.Inst {
 		switch instOriginal.Op {
@@ -227,6 +239,9 @@ func cleanupOnePass(prog *onePassProg, original *syntax.Prog) {
 // onePassCopy creates a copy of the original Prog, as we'll be modifying it.
 //
 // Allocates: the copy is new memory of a. Its runes are the ones of prog.
+//
+// vet:borrow prog
+// vet:result 1 own
 func onePassCopy(prog *syntax.Prog, a mem.Allocator) *onePassProg {
 	p := new(onePassProg, a)
 	*p = onePassProg{
@@ -462,6 +477,8 @@ func makeOnePass(p *onePassProg, a mem.Allocator) *onePassProg {
 // equivalent to it under case folding, sorted.
 //
 // Allocates: the list is new memory of a.
+//
+// vet:result 1 own
 func foldedRunes(r0 rune, a mem.Allocator) []rune {
 	n := 2
 	for r1 := unicode.SimpleFold(r0); r1 != r0; r1 = unicode.SimpleFold(r1) {
@@ -486,6 +503,8 @@ func foldedRunes(r0 rune, a mem.Allocator) []rune {
 // Its instructions that are the ones of prog have the runes of prog. What is
 // needed only to make it comes from backing, and is given back before this
 // returns: backing is not the arena a, which would keep it.
+//
+// vet:borrow prog
 func compileOnePass(prog *syntax.Prog, a mem.Allocator, backing mem.Allocator = context.allocator) (p *onePassProg) {
 	if prog.Start == 0 {
 		return nil

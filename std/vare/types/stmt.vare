@@ -52,6 +52,8 @@ type labelScope struct {
 
 // funcBody checks the body of a function with the signature sig. decl is
 // the package-level declaration it belongs to, for the dependencies.
+//
+// vet:borrow body
 func (check *Checker) funcBody(decl *declInfo, sig *Signature, body *ast.BlockStmt) {
 	saved := check.checkContext
 	savedLabels := check.labels
@@ -90,6 +92,8 @@ func (check *Checker) funcBody(decl *declInfo, sig *Signature, body *ast.BlockSt
 
 // usage reports the variables of scope and of the scopes inside it that
 // are declared and never used.
+//
+// vet:borrow scope
 func (check *Checker) usage(scope *Scope) {
 	var unused []*Var
 	unused = collectUnused(scope, unused)
@@ -102,6 +106,8 @@ func (check *Checker) usage(scope *Scope) {
 // collectUnused adds to list the variables of s and of the scopes inside it
 // that are not used. (Go's usage has a closure that calls itself.) The list is
 // for one call: memory of context.temp.
+//
+// vet:borrow s
 func collectUnused(s *Scope, list []*Var) []*Var {
 	for _, obj := range s.elems {
 		if v, ok := obj.(*Var); ok && !v.used {
@@ -125,6 +131,8 @@ func (check *Checker) simpleStmt(s ast.Stmt) {
 	}
 }
 
+// vet:borrow list
+// vet:result 1 borrow list
 func trimTrailingEmptyStmts(list []ast.Stmt) []ast.Stmt {
 	for i := len(list); i > 0; i-- {
 		if _, ok := list[i-1].(*ast.EmptyStmt); !ok {
@@ -134,6 +142,7 @@ func trimTrailingEmptyStmts(list []ast.Stmt) []ast.Stmt {
 	return nil
 }
 
+// vet:borrow list
 func (check *Checker) stmtList(ctxt stmtContext, list []ast.Stmt) {
 	ok := ctxt&fallthroughOk != 0
 	inner := ctxt &^ fallthroughOk
@@ -309,6 +318,8 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 
 // finishCondition gives a condition without a type, such as "a < b", the
 // type bool.
+//
+// vet:borrow x
 func (check *Checker) finishCondition(x *operand) {
 	if x.mode != invalid && isUntyped(x.typ) && isBoolean(x.typ) {
 		check.updateExprType(x.expr, Typ[Bool], true)
@@ -346,6 +357,8 @@ func assignOp(tok token.Kind) token.Kind {
 
 // labeledStmt checks a statement with a label. A label is for break and
 // continue only (SPEC §7), so it stands on a for or a switch.
+//
+// vet:borrow s
 func (check *Checker) labeledStmt(ctxt stmtContext, s *ast.LabeledStmt) {
 	name := s.Label.Name
 	isLoop, isSwitch := false, false
@@ -386,6 +399,7 @@ func (check *Checker) labeledStmt(ctxt stmtContext, s *ast.LabeledStmt) {
 	check.stmt(ctxt, s.Stmt)
 }
 
+// vet:borrow s
 func (check *Checker) branchStmt(ctxt stmtContext, s *ast.BranchStmt) {
 	if s.Label != nil {
 		name := s.Label.Name
@@ -439,6 +453,8 @@ func (check *Checker) branchStmt(ctxt stmtContext, s *ast.BranchStmt) {
 }
 
 // switchStmt checks a switch on a value, or on true when it has none.
+//
+// vet:borrow s
 func (check *Checker) switchStmt(inner stmtContext, s *ast.SwitchStmt) {
 	inner |= breakOk // continue stays allowed when a loop is around
 	check.openScope(s, "switch")
@@ -517,6 +533,9 @@ type seenCase struct {
 
 // caseValues checks the values of one case against the value x of the
 // switch, and reports a constant that the switch has twice.
+//
+// vet:borrow x
+// vet:borrow values
 func (check *Checker) caseValues(x *operand, values []ast.Expr, seen map[string][]seenCase) {
 	for _, e := range values {
 		var v operand
@@ -556,6 +575,9 @@ func (check *Checker) caseValues(x *operand, values []ast.Expr, seen map[string]
 
 // switchComparison checks that the case value v can be compared with the
 // value x of its switch.
+//
+// vet:borrow v
+// vet:borrow x
 func (check *Checker) switchComparison(v, x *operand) {
 	ok, _ := check.assignableTo(v, x.typ)
 	if !ok {
@@ -590,6 +612,8 @@ func (check *Checker) switchComparison(v, x *operand) {
 
 // returnStmt checks a return statement against the results of the
 // function around it.
+//
+// vet:borrow s
 func (check *Checker) returnStmt(s *ast.ReturnStmt) {
 	if check.sig == nil {
 		check.use(s.Results...)

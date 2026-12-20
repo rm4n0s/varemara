@@ -71,6 +71,8 @@ func MakeTable(poly uint64, a mem.Allocator = context.allocator) *Table {
 // makeTable allocates and constructs a Table for the specified polynomial.
 //
 // Allocates: the table is new memory of a, and is freed with free(t, a).
+//
+// vet:result 1 own
 func makeTable(poly uint64, a mem.Allocator = context.allocator) *Table {
 	t := new(Table, a)
 	populateTable(poly, t)
@@ -79,6 +81,8 @@ func makeTable(poly uint64, a mem.Allocator = context.allocator) *Table {
 
 // populateTable constructs a Table for the specified polynomial in memory
 // that is there: the loop of Go's makeTable.
+//
+// vet:borrow t
 func populateTable(poly uint64, t *Table) {
 	for i := 0; i < 256; i++ {
 		crc := uint64(i)
@@ -96,6 +100,9 @@ func populateTable(poly uint64, t *Table) {
 // makeSlicingBy8Table fills helperTable, the tables of the slicing-by-8
 // algorithm, from the table t, which may be its first one. Go's returns new
 // memory.
+//
+// vet:borrow t
+// vet:borrow helperTable
 func makeSlicingBy8Table(t *Table, helperTable *[8]Table) {
 	helperTable[0] = *t
 	for i := 0; i < 256; i++ {
@@ -152,6 +159,8 @@ func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
 	return b[:]
@@ -165,6 +174,8 @@ func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize, TableMismatch {
 	if !hasMagic(b) {
 		fail InvalidIdentifier("hash/crc64: invalid hash state identifier")
@@ -179,6 +190,8 @@ func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 }
 
 // hasMagic reports whether b starts with magic.
+//
+// vet:borrow b
 func hasMagic(b []byte) bool {
 	if len(b) < len(magic) {
 		return false
@@ -203,6 +216,8 @@ func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	return r
 }
 
+// vet:borrow tab
+// vet:borrow p
 func update(crc uint64, tab *Table, p []byte) uint64 {
 	buildSlicing8TablesOnce()
 	crc = ^crc
@@ -228,6 +243,10 @@ func update(crc uint64, tab *Table, p []byte) uint64 {
 
 // slicingUpdate adds the bytes of p to crc, eight at a time, until at most
 // eight are left, and returns them. In Go it is a loop inside of update.
+//
+// vet:borrow helperTable
+// vet:borrow p
+// vet:result 2 borrow p
 func slicingUpdate(crc uint64, helperTable *[8]Table, p []byte) (uint64, []byte) {
 	// Update using slicing-by-8
 	for len(p) > 8 {
@@ -248,6 +267,10 @@ func slicingUpdate(crc uint64, helperTable *[8]Table, p []byte) (uint64, []byte)
 // extendedUpdate is slicingUpdate for a table that is none of the package's:
 // the eight tables are made for this call, 16 KB on the stack. It is a
 // function of its own so that no other call has them in its frame.
+//
+// vet:borrow tab
+// vet:borrow p
+// vet:result 2 borrow p
 func extendedUpdate(crc uint64, tab *Table, p []byte) (uint64, []byte) {
 	var helperTable [8]Table
 	makeSlicingBy8Table(tab, &helperTable)
@@ -255,11 +278,16 @@ func extendedUpdate(crc uint64, tab *Table, p []byte) (uint64, []byte) {
 }
 
 // Update returns the result of adding the bytes in p to the crc.
+//
+// vet:borrow tab
+// vet:borrow p
 func Update(crc uint64, tab *Table, p []byte) uint64 {
 	return update(crc, tab, p)
 }
 
 // Write adds p to the checksum. It returns len(p) and never fails.
+//
+// vet:borrow p
 func (d *Digest) Write(p []byte) int {
 	d.crc = update(d.crc, d.tab, p)
 	return len(p)
@@ -280,9 +308,14 @@ func (d *Digest) Sum(in [dynamic]byte) [dynamic]byte {
 
 // Checksum returns the CRC-64 checksum of data
 // using the polynomial represented by the [Table].
+//
+// vet:borrow data
+// vet:borrow tab
 func Checksum(data []byte, tab *Table) uint64 { return update(0, tab, data) }
 
 // tableSum returns the ISO checksum of table t.
+//
+// vet:borrow t
 func tableSum(t *Table) uint64 {
 	var a [2048]byte
 	b := a[:0]

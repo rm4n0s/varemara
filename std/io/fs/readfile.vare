@@ -34,6 +34,9 @@ type ReadFileFS interface {
 // Allocates: the contents are new memory of a, which the caller frees with
 // free(data, a). The contents of an empty file are no memory. Nothing is
 // allocated when ReadFile fails.
+//
+// vet:borrow name
+// vet:result 1 own
 func ReadFile(fsys FS, name string, a mem.Allocator = context.allocator) []byte cant {
 	if fsys, ok := fsys.(ReadFileFS); ok {
 		return try fsys.ReadFile(name, a)

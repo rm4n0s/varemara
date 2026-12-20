@@ -64,6 +64,8 @@ type IPNet struct {
 
 // IPFromSlice returns the IP with the bytes of b, which must be 4 or 16: Go's
 // net.IP(b). ok is false for another length.
+//
+// vet:borrow b
 func IPFromSlice(b []byte) (ip IP, ok bool) {
 	if len(b) != IPv4len && len(b) != IPv6len {
 		return IP{}, false
@@ -80,6 +82,8 @@ func (ip IP) Len() int { return int(ip.n) }
 func (ip *IP) Bytes() []byte { return ip.b[:ip.n] }
 
 // IPMaskFromSlice is [IPFromSlice] for a mask.
+//
+// vet:borrow b
 func IPMaskFromSlice(b []byte) (m IPMask, ok bool) {
 	ip, ok := IPFromSlice(b)
 	return IPMask{ip.n, ip.b}, ok
@@ -283,6 +287,7 @@ func (ip IP) DefaultMask() IPMask {
 	return IPv4Mask(0xff, 0xff, 0xff, 0)
 }
 
+// vet:borrow b
 func allFF(b []byte) bool {
 	for _, c := range b {
 		if c != 0xff {
@@ -323,6 +328,8 @@ func (ip IP) Mask(mask IPMask) IP {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (ip IP) String(a mem.Allocator = context.allocator) string {
 	if ip.n == 0 {
 		return strings.Clone("<nil>", a)
@@ -332,6 +339,8 @@ func (ip IP) String(a mem.Allocator = context.allocator) string {
 
 const hexDigit = "0123456789abcdef"
 
+// vet:borrow b
+// vet:result 1 own
 func hexString(b []byte, a mem.Allocator) string {
 	buf := make([dynamic]byte, 0, len(b)*2, a)
 	for _, tn := range b {
@@ -365,6 +374,8 @@ func (ip IP) AppendText(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the text is one block of a, which the caller frees with
 // free(text, a).
+//
+// vet:result 1 own
 func (ip IP) MarshalText(a mem.Allocator = context.allocator) []byte {
 	// 24 is satisfied with all IPv4 addresses and short IPv6 addresses
 	b := ip.AppendText(make([dynamic]byte, 0, 24, a))
@@ -374,6 +385,8 @@ func (ip IP) MarshalText(a mem.Allocator = context.allocator) []byte {
 // UnmarshalText implements the [encoding.TextUnmarshaler] interface.
 // The IP address is expected in a form accepted by [ParseIP]. Anything else is
 // InvalidIP, whose metadata is "text". It needs no memory.
+//
+// vet:borrow text
 func (ip *IP) UnmarshalText(text []byte, _ mem.Allocator = context.allocator) cant InvalidIP {
 	if len(text) == 0 {
 		*ip = IP{}
@@ -446,6 +459,8 @@ func (m IPMask) Size() (ones, bits int) {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (m IPMask) String(a mem.Allocator = context.allocator) string {
 	if m.n == 0 {
 		return strings.Clone("<nil>", a)
@@ -453,6 +468,7 @@ func (m IPMask) String(a mem.Allocator = context.allocator) string {
 	return hexString(m.Bytes(), a)
 }
 
+// vet:borrow n
 func networkNumberAndMask(n *IPNet) (ip IP, m IPMask) {
 	ip = n.IP.To4()
 	if ip.n == 0 {
@@ -501,6 +517,8 @@ func (n *IPNet) Network() string { return "ip+net" }
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (n *IPNet) String(a mem.Allocator = context.allocator) string {
 	if n == nil {
 		return strings.Clone("<nil>", a)
@@ -527,6 +545,8 @@ func (n *IPNet) String(a mem.Allocator = context.allocator) string {
 // If s is not a valid textual representation of an IP address,
 // ParseIP returns the zero IP. The returned address is always 16 bytes,
 // IPv4 addresses are returned in IPv4-mapped IPv6 form.
+//
+// vet:borrow s
 func ParseIP(s string) IP {
 	ip, err := netip.ParseAddr(s)
 	if err != nil || ip.Zone() != "" {
@@ -545,6 +565,8 @@ func ParseIP(s string) IP {
 // 192.0.2.1 and the network 192.0.2.0/24.
 //
 // Anything else is InvalidCIDR, whose metadata is "text".
+//
+// vet:borrow s
 func ParseCIDR(s string) (IP, IPNet) cant InvalidCIDR {
 	addr, mask, found := stringslite.Cut(s, "/")
 	if !found {

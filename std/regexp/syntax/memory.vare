@@ -16,6 +16,8 @@ const maxChunk = 64 * mem.KB
 
 // newArena returns an arena over a for a tree or a program of about size
 // bytes.
+//
+// vet:result 1 own
 func newArena(size int, a mem.Allocator) *mem.Arena {
 	chunk := uintptr(1 * mem.KB)
 	for chunk < uintptr(size) && chunk < maxChunk {
@@ -80,6 +82,9 @@ func appendSubs(s []*Regexp, a mem.Allocator, x ...*Regexp) []*Regexp {
 
 // trimRunes returns r without the room behind it, which goes back to the
 // arena a when r is its last block.
+//
+// vet:own r
+// vet:result 1 own
 func trimRunes(r []rune, a mem.Allocator) []rune {
 	if len(r) == 0 || len(r) == cap(r) {
 		return r
@@ -94,6 +99,8 @@ func trimRunes(r []rune, a mem.Allocator) []rune {
 // cloneRunes returns a copy of r: in short when it has the room, and
 // otherwise in a block of a. The copy of nil is nil, and the one of a class
 // without runes is not.
+//
+// vet:borrow r
 func cloneRunes(r, short []rune, a mem.Allocator) []rune {
 	if r == nil {
 		return nil
@@ -109,6 +116,8 @@ func cloneRunes(r, short []rune, a mem.Allocator) []rune {
 
 // bw writes the strings to b. (It is Go's, of prog.go; the methods of a
 // Builder never fail.)
+//
+// vet:borrow b
 func bw(b *strings.Builder, args ...string) {
 	for _, s := range args {
 		b.WriteString(s)
@@ -116,6 +125,8 @@ func bw(b *strings.Builder, args ...string) {
 }
 
 // br writes the character r to b.
+//
+// vet:borrow b
 func br(b *strings.Builder, r rune) {
 	b.WriteRune(r)
 }

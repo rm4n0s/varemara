@@ -9,6 +9,8 @@ import (
 )
 
 // newArena returns an arena over a for about size bytes.
+//
+// vet:result 1 own
 func newArena(size int, a mem.Allocator) *mem.Arena {
 	chunk := uintptr(512)
 	if uintptr(size) > chunk {
@@ -33,6 +35,9 @@ type sliceHeader struct {
 //
 // Allocates: the list and the elements behind it are one block of a, which
 // the caller frees with free(list, a).
+//
+// vet:borrow flat
+// vet:result 1 own
 func rows[E any](flat []E, n int, a mem.Allocator) [][]E {
 	if len(flat) == 0 {
 		return nil

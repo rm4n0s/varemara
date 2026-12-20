@@ -94,6 +94,8 @@ type writeSettings struct {
 // newWriteSettings returns a writer of a SETTINGS frame with settings.
 //
 // Allocates: the writer and its list are blocks of a, which release gives back.
+//
+// vet:result 1 own
 func newWriteSettings(a mem.Allocator, settings ...Setting) *writeSettings {
 	w := new(writeSettings, a)
 	w.s = make([dynamic]Setting, 0, len(settings), a)
@@ -140,6 +142,8 @@ type writeData struct {
 // String is for debugging only.
 //
 // Allocates: the string is new memory of a.
+//
+// vet:result 1 own
 func (w *writeData) String(a mem.Allocator = context.allocator) string {
 	return fmt.SprintfIn(a, "writeData(stream=%d, p=%d, endStream=%v)", w.streamID, len(w.p), w.endStream)
 }
@@ -261,6 +265,7 @@ type writeResHeaders struct {
 	contentLength string
 }
 
+// vet:borrow enc
 func encKV(enc *hpack.Encoder, k, v string) {
 	if VerboseLogs {
 		log.Printf("http2: server encoding header %q = %q", k, v)
@@ -421,6 +426,9 @@ func (wu *writeWindowUpdate) release(a mem.Allocator) { free(wu, a) }
 
 // encodeHeaders encodes an http.Header. If keys is not nil, then (k, h[k])
 // is encoded only if k is in keys.
+//
+// vet:borrow enc
+// vet:borrow keys
 func encodeHeaders(enc *hpack.Encoder, h Header, keys []string) {
 	var s sorter
 	// Go takes a sorter from a pool; the keys are only good until the
@@ -439,6 +447,9 @@ func encodeHeaders(enc *hpack.Encoder, h Header, keys []string) {
 // encodeHeaderValues is the body of the loop of encodeHeaders: the values vv of
 // the header k. The lower case name is a block of context.allocator, which it gives
 // back.
+//
+// vet:borrow enc
+// vet:borrow vv
 func encodeHeaderValues(enc *hpack.Encoder, k string, vv []string) {
 	a := context.allocator
 	k, ascii := httpcommon.LowerHeader(k, a)

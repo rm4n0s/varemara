@@ -68,6 +68,8 @@ func Prime(_ io.Reader, bits int, a mem.Allocator = context.allocator) big.Int c
 //
 // Allocates: the words of the number are memory of a, which the caller gives back
 // with n.Free().
+//
+// vet:borrow max
 func Int(rand io.Reader, max *big.Int, a mem.Allocator = context.allocator) big.Int cant {
 	if max.Sign() <= 0 {
 		panic("crypto/rand: argument to Int is <= 0")

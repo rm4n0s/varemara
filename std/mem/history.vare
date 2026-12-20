@@ -551,6 +551,8 @@ func (t *Tracking) dropHistory() {
 // none, so the ring is what it was before the call. (An allocator of
 // another kind that takes its memory from the Tracking has no such
 // promise: its blocks are the program's.)
+//
+// vet:result 1 own
 func (t *Tracking) Released(a Allocator = context.allocator) []Release {
 	n := t.ringN
 	if n == 0 {
@@ -589,6 +591,8 @@ func (t *Tracking) Released(a Allocator = context.allocator) []Release {
 // none, and when a has no memory. When a is the Tracking itself the block
 // is one of its blocks in use, no part of the history, as that of
 // Released is.
+//
+// vet:result 1 own
 func (t *Tracking) Incidents(a Allocator = context.allocator) []Incident {
 	n := len(t.incidents)
 	if n == 0 {

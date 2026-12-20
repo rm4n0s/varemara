@@ -15,6 +15,8 @@ import (
 // give the memory and whether there was any; none of them ends the
 // program then.
 // It returns the two values, or nil when rhs is something else.
+//
+// vet:borrow rhs
 func (check *Checker) commaOk(places int, rhs []ast.Expr) []*operand {
 	if places != 2 || len(rhs) != 1 || !check.isCommaOk(rhs[0]) {
 		return nil
@@ -62,6 +64,9 @@ func (check *Checker) isCommaOk(e ast.Expr) bool {
 
 // typeAssertion checks "x.(T)": x is a value of an interface type, and T
 // is a type whose values x can hold, or another interface type.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) typeAssertion(x *operand, e *ast.TypeAssertExpr) {
 	check.expr(x, e.X)
 	if e.Type == nil {
@@ -144,6 +149,8 @@ type seenType struct {
 // when the switch has one, is a new variable in every case: of the type
 // of the case when the case names one type, and of the type of x in any
 // other.
+//
+// vet:borrow s
 func (check *Checker) typeSwitchStmt(inner stmtContext, s *ast.TypeSwitchStmt) {
 	inner |= breakOk | inTypeSwitch
 	check.openScope(s, "switch")
@@ -241,6 +248,10 @@ func (check *Checker) typeSwitchStmt(inner stmtContext, s *ast.TypeSwitchStmt) {
 // x and returns the last of them: nil for the case nil, and the invalid
 // type after a mistake. A type that the switch has twice, and a type that x can never
 // hold, are reported.
+//
+// vet:borrow x
+// vet:borrow list
+// vet:borrow seen
 func (check *Checker) caseTypes(x *operand, list []ast.Expr, seen *[]seenType) Type {
 	var T Type
 	for _, e := range list {

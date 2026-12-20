@@ -14,6 +14,9 @@ import (
 
 // argCount checks that the call e of the builtin name has between min and
 // max arguments and no "...".
+//
+// vet:borrow e
+// vet:borrow name
 func (check *Checker) argCount(e *ast.CallExpr, name string, min, max int) bool {
 	if e.Ellipsis.IsValid() {
 		check.use(e.Args...)
@@ -39,6 +42,9 @@ func (check *Checker) argCount(e *ast.CallExpr, name string, min, max int) bool 
 
 // allocatorArg checks x, the argument of the builtin name that names the
 // allocator: a value that can be assigned to mem.Allocator.
+//
+// vet:borrow x
+// vet:borrow name
 func (check *Checker) allocatorArg(x *operand, name string) bool {
 	if x.mode == invalid {
 		return false
@@ -54,6 +60,8 @@ func (check *Checker) allocatorArg(x *operand, name string) bool {
 // isSize reports whether x is the capacity of a make and not its
 // allocator: a number. An argument that is wrong in itself counts as one,
 // so that it is not reported twice.
+//
+// vet:borrow x
 func isSize(x *operand) bool {
 	if x.mode == invalid {
 		return true
@@ -73,6 +81,8 @@ func (check *Checker) isReturned(e ast.Expr) bool {
 }
 
 // literalType writes the type of the composite literal lit for a message.
+//
+// vet:borrow lit
 func (check *Checker) literalType(lit *ast.CompositeLit) string {
 	if tv, ok := check.info.Types[lit]; ok && tv.Type != nil && isValid(tv.Type) {
 		return TypeString(tv.Type, check.qualifier)
@@ -100,6 +110,9 @@ func (check *Checker) allocates(e ast.Expr) *ast.CallExpr {
 
 // builtinNew checks "new(T)" and "new(T, a)": a pointer to a new T, whose
 // memory comes from a, or from context.allocator.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinNew(x *operand, e *ast.CallExpr) exprKind {
 	x.mode = invalid
 	if !check.argCount(e, "new", 1, 2) {
@@ -124,6 +137,9 @@ func (check *Checker) builtinNew(x *operand, e *ast.CallExpr) exprKind {
 // builtinMake checks "make([]T, n)", "make([]T, n, cap)" and both with an
 // allocator as the last argument. An argument after the length is the
 // capacity when it is a number, and the allocator otherwise.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinMake(x *operand, e *ast.CallExpr) exprKind {
 	x.mode = invalid
 	if e.Ellipsis.IsValid() {
@@ -206,6 +222,9 @@ func (check *Checker) builtinMake(x *operand, e *ast.CallExpr) exprKind {
 // a slice from make or a string, whose memory goes back to a, or to
 // context.allocator, or a value that holds its allocator (SPEC §11.2).
 // "free(nil)" does nothing.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 	x.mode = invalid
 	if !check.argCount(e, "free", 1, 2) {
@@ -303,6 +322,9 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 
 // builtinFreeAll checks "freeAll(a)": everything that the allocator a
 // gave out goes back at once.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinFreeAll(x *operand, e *ast.CallExpr) exprKind {
 	x.mode = invalid
 	if !check.argCount(e, "freeAll", 1, 1) {
@@ -321,6 +343,9 @@ func (check *Checker) builtinFreeAll(x *operand, e *ast.CallExpr) exprKind {
 // function value of the type of f that has its own copies of the
 // variables that f uses of the place that made it, in one block of a, or
 // of context.allocator.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinClone(x *operand, e *ast.CallExpr) exprKind {
 	x.mode = invalid
 	if !check.argCount(e, "clone", 1, 2) {
@@ -352,6 +377,8 @@ func (check *Checker) builtinClone(x *operand, e *ast.CallExpr) exprKind {
 // deferStmt checks "defer f(x)" (SPEC §7): a call, of a function, a
 // method, a function value or a builtin that can stand as a statement.
 // The call runs when the block around the statement ends.
+//
+// vet:borrow s
 func (check *Checker) deferStmt(s *ast.DeferStmt) {
 	call, ok := s.Call.(*ast.CallExpr)
 	if !ok {
@@ -381,6 +408,8 @@ func (check *Checker) deferStmt(s *ast.DeferStmt) {
 // Only what the return statement itself writes is seen; a pointer or a
 // slice that leaves the function another way is not. A slice of a literal
 // of an array is reported by sliceExpr, which finds it without an address.
+//
+// vet:borrow s
 func (check *Checker) returnedAddress(s *ast.ReturnStmt) {
 	if check.sig == nil {
 		return
@@ -412,6 +441,8 @@ func (check *Checker) returnedAddress(s *ast.ReturnStmt) {
 // expression x, when it is a view of an array of the function being
 // checked: of a variable or a literal that is sliced itself, or through
 // the address of it that is written in front, "(&a)[:]".
+//
+// vet:borrow x
 func (check *Checker) returnedSlice(e ast.Expr, x *ast.SliceExpr) {
 	operand := x.X
 	switch t := check.underlyingOf(x.X).(type) {

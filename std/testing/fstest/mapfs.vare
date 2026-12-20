@@ -54,6 +54,8 @@ func (f *MapFile) info(name string) fs.FileInfo {
 }
 
 // entryInfo is the [fs.InfoFunc] of the entries of a MapFS.
+//
+// vet:borrow dir
 func entryInfo(name, dir string, src any) fs.FileInfo cant {
 	return src.(*MapFile).info(name)
 }
@@ -64,6 +66,8 @@ func (f *MapFile) text() string { return viewOf(f.Data) }
 // Open opens the named file after following any symbolic links.
 //
 // Allocates: the file is memory of a, which its Close gives back.
+//
+// vet:borrow name
 func (fsys MapFS) Open(name string, a mem.Allocator = context.allocator) fs.File cant NotExist {
 	realName, ok := "", false
 	if fs.ValidPath(name) {
@@ -141,6 +145,9 @@ func (fsys MapFS) Open(name string, a mem.Allocator = context.allocator) fs.File
 // resolveSymlinks returns the name that name leads to, in memory of
 // context.allocator that the caller frees, and false without memory when it
 // leads nowhere.
+//
+// vet:borrow name
+// vet:result 1 own
 func (fsys MapFS) resolveSymlinks(name string) (string, bool) {
 	// Fast path: if a symlink is in the map, resolve it.
 	if file := fsys[name]; file != nil && file.Mode.Type() == fs.ModeSymlink {
@@ -171,6 +178,11 @@ func (fsys MapFS) resolveSymlinks(name string) (string, bool) {
 
 // follow resolves the name that the symbolic link file at the path link leads
 // to, with rest behind it.
+//
+// vet:borrow link
+// vet:borrow file
+// vet:borrow rest
+// vet:result 1 own
 func (fsys MapFS) follow(link string, file *MapFile, rest string) (string, bool) {
 	target := file.text()
 	if path.IsAbs(target) {
@@ -190,6 +202,9 @@ func (fsys MapFS) follow(link string, file *MapFile, rest string) (string, bool)
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(target, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func (fsys MapFS) ReadLink(name string, a mem.Allocator = context.allocator) string cant NotExist, Invalid {
 	file := fsys.lstat(name)
 	if file == nil {
@@ -215,6 +230,8 @@ func (fsys MapFS) Lstat(name string) fs.FileInfo cant NotExist {
 
 // lstat returns the file with the name given, &synthesized for a directory
 // that is not in the map, and nil when there is none.
+//
+// vet:borrow name
 func (fsys MapFS) lstat(name string) *MapFile {
 	if !fs.ValidPath(name) {
 		return nil
@@ -255,11 +272,14 @@ func (fsys MapFS) lstat(name string) *MapFile {
 // MapFS exercise more code paths when used in tests.)
 type fsOnly struct{ fs MapFS }
 
+// vet:borrow name
 func (f fsOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
 	return try f.fs.Open(name, a)
 }
 
 // ReadFile reads the named file, as [fs.ReadFile] does.
+//
+// vet:borrow name
 func (fsys MapFS) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
 	return try fs.ReadFile(fsOnly{fsys}, name, a)
 }
@@ -270,11 +290,15 @@ func (fsys MapFS) Stat(name string) fs.FileInfo cant {
 }
 
 // ReadDir reads the named directory, as [fs.ReadDir] does.
+//
+// vet:borrow name
 func (fsys MapFS) ReadDir(name string, a mem.Allocator = context.allocator) []fs.DirEntry cant {
 	return try fs.ReadDir(fsOnly{fsys}, name, a)
 }
 
 // Glob returns the names of the files that match pattern, as [fs.Glob] does.
+//
+// vet:borrow pattern
 func (fsys MapFS) Glob(pattern string, a mem.Allocator = context.allocator) []string cant {
 	return try fs.Glob(fsOnly{fsys}, pattern, a)
 }
@@ -295,6 +319,7 @@ func (f *openMapFile) Close() {
 	free(f, f.alloc)
 }
 
+// vet:borrow b
 func (f *openMapFile) Read(b []byte) int cant EOF {
 	if f.offset >= int64(len(f.f.Data)) {
 		fail EOF("EOF")
@@ -322,6 +347,8 @@ func (f *openMapFile) Seek(offset int64, whence int) int64 cant Invalid {
 
 // ReadAt fails with EOF only when there is no byte at offset, as every
 // io.ReaderAt here.
+//
+// vet:borrow b
 func (f *openMapFile) ReadAt(b []byte, offset int64) int cant EOF, Invalid {
 	if offset < 0 || offset > int64(len(f.f.Data)) {
 		fail Invalid("invalid argument", op: "read", path: f.path)
@@ -351,10 +378,12 @@ func (d *mapDir) Close() {
 	free(d, d.alloc)
 }
 
+// vet:borrow b
 func (d *mapDir) Read(b []byte) int cant Invalid {
 	fail Invalid("invalid argument", op: "read", path: d.path)
 }
 
+// vet:result 1 own
 func (d *mapDir) ReadDir(count int, a mem.Allocator = context.allocator) []fs.DirEntry cant EOF {
 	n := len(d.entry) - d.offset
 	if n == 0 {

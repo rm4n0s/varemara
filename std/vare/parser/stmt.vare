@@ -213,6 +213,8 @@ func (p *parser) parseSimpleStmt(mode int) (s ast.Stmt, isRange bool) {
 
 // makeExpr returns the expression of the statement s, which stands where
 // want is expected (a condition, the value of a switch).
+//
+// vet:borrow want
 func (p *parser) makeExpr(s ast.Stmt, want string) ast.Expr {
 	if s == nil {
 		return nil
@@ -545,6 +547,8 @@ func (p *parser) parseTagArgs() (lparen scanner.Pos, args []ast.Expr, ellipsis, 
 
 // metaPairs turns the arguments after the message of a tag call into
 // pairs. An argument that is not "name: value" is reported and left out.
+//
+// vet:borrow args
 func (p *parser) metaPairs(args []ast.Expr) []*ast.MetaPair {
 	var pairs []*ast.MetaPair
 	for _, arg := range args {
@@ -564,6 +568,8 @@ func (p *parser) metaPairs(args []ast.Expr) []*ast.MetaPair {
 }
 
 // hasPair reports whether one of args is a pair.
+//
+// vet:borrow args
 func hasPair(args []ast.Expr) bool {
 	for _, arg := range args {
 		if _, ok := arg.(*ast.KeyValueExpr); ok {
@@ -688,6 +694,8 @@ func (p *parser) reportTypeGuards() {
 // dropTypeGuard takes the "x.(type)" guard, which is the header of a type
 // switch, out of the guards that are not. It is nearly always the last one
 // that was put in.
+//
+// vet:borrow guard
 func (p *parser) dropTypeGuard(guard *ast.TypeAssertExpr) {
 	for i := len(p.typeGuards) - 1; i >= 0; i-- {
 		if p.typeGuards[i] == guard {

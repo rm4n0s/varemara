@@ -27,6 +27,10 @@ import (
 // trace is changed, as Go's is, and it must live as long as the request. A hook that
 // is composed is a clone, which [ClientTrace.Free] gives back; parent is not
 // changed, and must live as long as trace does.
+//
+// vet:borrow parent
+// vet:borrow trace
+// vet:result 1 borrow trace
 func WithClientTrace(parent *ClientTrace, trace *ClientTrace) *ClientTrace {
 	if trace == nil {
 		panic("nil trace")
@@ -231,6 +235,8 @@ func (t *ClientTrace) Free() {
 //
 // A hook that is made of two is a clone (C1 of the AI guide) and the bit of its hook is
 // set in t.composed: Free gives it back. A trace is composed once.
+//
+// vet:borrow old
 func (t *ClientTrace) compose(old *ClientTrace) {
 	if old == nil {
 		return

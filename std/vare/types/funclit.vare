@@ -12,6 +12,8 @@ import (
 // declares, for every function literal that the use stands in and that
 // does not declare v itself: the literal uses a variable of a function
 // around it (SPEC §5.2). A variable of the package is no such variable.
+//
+// vet:borrow declared
 func (check *Checker) capture(v *Var, declared *Scope) {
 	if len(check.lits) == 0 || v.isField {
 		return
@@ -50,6 +52,9 @@ func funcScope(s *Scope) *Scope {
 
 // methodExpr checks "T.m": the method m of the type T as a function
 // whose first parameter is the receiver. x is the type T.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 	T := x.typ
 	sel := e.Sel.Name
@@ -136,6 +141,8 @@ func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 // sees what the source before it declares, and the variables of the
 // functions around it that it uses are known when the statement that
 // holds it ends.
+//
+// vet:borrow x
 func (check *Checker) funcLit(x *operand, e *ast.FuncLit) {
 	sig := check.funcType(nil, e.Type)
 	tags := check.newTags(e.Type.Cant, check.pkg, "", e)
@@ -158,6 +165,8 @@ func (check *Checker) funcLit(x *operand, e *ast.FuncLit) {
 // the function being checked returns and that uses a variable of that
 // function: the variable is gone when the function has returned (SPEC
 // §5.2). Nothing else about the life of a closure is checked.
+//
+// vet:borrow s
 func (check *Checker) returnedClosures(s *ast.ReturnStmt) {
 	if check.sig == nil {
 		return

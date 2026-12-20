@@ -235,6 +235,9 @@ func parseRFC2821Mailbox(in string, a mem.Allocator) (mailbox rfc2821Mailbox, ok
 
 // isValid performs validity checks on c given that it is a candidate to append
 // to the chain in currentChain. It fails with the tag that says what is wrong.
+//
+// vet:borrow currentChain
+// vet:borrow opts
 func (c *Certificate) isValid(certType int, currentChain []*Certificate, opts *VerifyOptions) cant UnhandledCriticalExtension, NameMismatch, Expired, NotAuthorizedToSign, TooManyIntermediates {
 	if len(c.UnhandledCriticalExtensions) > 0 {
 		id := c.UnhandledCriticalExtensions[0].String()
@@ -350,6 +353,8 @@ func (c *Certificate) isValid(certType int, currentChain []*Certificate, opts *V
 // Allocates: the chains are one block of a, which the caller frees with
 // free(chains, a). The certificates in them are c and the ones of the two pools, which
 // must live as long.
+//
+// vet:result 1 own
 func (c *Certificate) Verify(opts VerifyOptions, a mem.Allocator = context.allocator) [][]*Certificate cant NotParsed, NoSystemRoots, IncompatibleUsage, CANotAuthorizedForThisName, NoValidChains grows Verified {
 	if len(c.Raw) == 0 {
 		fail NotParsed(textNotParsed)
@@ -455,6 +460,9 @@ var serverAuthOnly = [1]ExtKeyUsage{ExtKeyUsageServerAuth}
 
 // packChains returns a copy of chains that is one block of a: the list, and behind it
 // the chains.
+//
+// vet:borrow chains
+// vet:result 1 own
 func packChains(chains [][]*Certificate, a mem.Allocator) [][]*Certificate {
 	total := 0
 	for _, chain := range chains {
@@ -476,6 +484,8 @@ func packChains(chains [][]*Certificate, a mem.Allocator) [][]*Certificate {
 	return list[:len(chains)]
 }
 
+// vet:borrow chain
+// vet:result 1 own
 func appendToFreshChain(chain []*Certificate, cert *Certificate, a mem.Allocator) []*Certificate {
 	n := make([]*Certificate, len(chain)+1, a)
 	copy(n, chain)
@@ -499,6 +509,9 @@ func (c *Certificate) getSANExtension() *pkix.Extension {
 // subject, public key, and SAN, if present, are equal. This prevents loops that
 // are created by mutual cross-signatures, or other cross-signature bridge
 // oddities.
+//
+// vet:borrow candidate
+// vet:borrow chain
 func alreadyInChain(candidate *Certificate, chain []*Certificate) bool {
 	candidateSAN := candidate.getSANExtension()
 
@@ -536,6 +549,10 @@ const maxChainSignatureChecks = 100
 //
 // Without one it fails with SignatureLimit, with what is wrong with the last
 // certificate that has signed the one before it, or with UnknownAuthority.
+//
+// vet:borrow sigChecks
+// vet:borrow opts
+// vet:result 1 own
 func (c *Certificate) buildChains(currentChain []*Certificate, sigChecks *int, opts *VerifyOptions, a mem.Allocator) [][]*Certificate cant SignatureLimit, UnknownAuthority {
 	chains := make([dynamic][]*Certificate, a)
 	var err error // of the last candidate that signed c
@@ -616,6 +633,8 @@ candidateLoop:
 
 // reasonText returns what Go's error of the same kind says: two kinds say values that
 // are in the metadata here. What it makes is memory of a.
+//
+// vet:result 1 own
 func reasonText(err error, a mem.Allocator) string {
 	if name, ok := err.String("algorithm"); ok && err.Tag == checkSignature.InsecureAlgorithm {
 		return strings.Concat(a, err.Message, " ", name)
@@ -642,12 +661,17 @@ func (c *Certificate) displayName(a mem.Allocator) string {
 	return strings.Concat(a, "serial:", c.SerialNumber.String(a))
 }
 
+// vet:borrow host
 func validHostnamePattern(host string) bool { return validHostname(host, true) }
-func validHostnameInput(host string) bool   { return validHostname(host, false) }
+
+// vet:borrow host
+func validHostnameInput(host string) bool { return validHostname(host, false) }
 
 // validHostname reports whether host is a valid hostname that can be matched or
 // matched against according to RFC 6125 2.2, with some leniency to accommodate
 // legacy values.
+//
+// vet:borrow host
 func validHostname(host string, isPattern bool) bool {
 	if !isPattern {
 		host = strings.TrimSuffix(host, ".")
@@ -700,6 +724,8 @@ func validHostname(host string, isPattern bool) bool {
 	return true
 }
 
+// vet:borrow hostA
+// vet:borrow hostB
 func matchExactly(hostA, hostB string) bool {
 	if hostA == "" || hostA == "." || hostB == "" || hostB == "." {
 		return false
@@ -710,6 +736,9 @@ func matchExactly(hostA, hostB string) bool {
 // matchHostnames reports whether the labels of host are the ones of pattern, whose
 // first may be a "*". A dot at the end of host does not count. (Go splits both into
 // their labels first.)
+//
+// vet:borrow pattern
+// vet:borrow host
 func matchHostnames(pattern, host string) bool {
 	host = strings.TrimSuffix(host, ".")
 	if len(pattern) == 0 {
@@ -738,6 +767,9 @@ func matchHostnames(pattern, host string) bool {
 // equalASCII reports whether a and b are equal when the letters A to Z are the same as
 // a to z. See RFC 6125 6.4.1. We use an explicitly ASCII function to avoid any sharp
 // corners resulting from performing Unicode operations on DNS labels.
+//
+// vet:borrow a
+// vet:borrow b
 func equalASCII(a, b string) bool {
 	if len(a) != len(b) {
 		return false
@@ -766,6 +798,8 @@ func lowerASCII(c byte) byte {
 // fields can have a wildcard as the complete left-most label (e.g. *.example.com).
 //
 // Note that the legacy Common Name field is ignored.
+//
+// vet:borrow h
 func (c *Certificate) VerifyHostname(h string) cant HostnameMismatch {
 	// IP addresses may be written in [ ].
 	candidateIP := h
@@ -824,6 +858,9 @@ const textHostnameMismatch = "x509: certificate is not valid for this host"
 
 // hostnameDetail says why c is no certificate for host. It is the text of Go's
 // HostnameError, in memory of context.allocator.
+//
+// vet:borrow host
+// vet:result 1 own
 func (c *Certificate) hostnameDetail(host string) string {
 	const maxNamesIncluded = 100
 
@@ -867,6 +904,8 @@ func (c *Certificate) hostnameDetail(host string) string {
 	return fmt.Sprintf("certificate is valid for %s, not %s", valid.String(), host)
 }
 
+// vet:borrow chain
+// vet:borrow keyUsages
 func checkChainForKeyUsage(chain []*Certificate, keyUsages []ExtKeyUsage, a mem.Allocator) bool {
 	usages := make([]ExtKeyUsage, len(keyUsages), a)
 	copy(usages, keyUsages)
@@ -933,6 +972,8 @@ type policyGraphNode struct {
 // The graph lives in the arena of one verification: the functions here take their
 // memory from context.allocator, which [policiesValid] has set to it, and free nothing.
 
+// vet:borrow parents
+// vet:result 1 own
 func newPolicyGraphNode(valid OID, parents []*policyGraphNode) *policyGraphNode {
 	n := new(policyGraphNode)
 	n.validPolicy = valid
@@ -957,6 +998,7 @@ var anyPolicyOID = OID{der: []byte{0x55, 0x1d, 0x20, 0x00}} // 2.5.29.32.0
 // key returns the encoding of the OID, as the key of a map.
 func (o OID) key() string { return viewOf(o.der) }
 
+// vet:result 1 own
 func newPolicyGraph() *policyGraph {
 	pg := new(policyGraph)
 	pg.newStratum()
@@ -1070,6 +1112,9 @@ func (pg *policyGraph) incrDepth() {
 
 // policiesValid reports whether the policies of the chain allow it. What it needs is
 // memory of a, the arena of the verification.
+//
+// vet:borrow chain
+// vet:borrow opts
 func policiesValid(chain []*Certificate, opts *VerifyOptions, a mem.Allocator) bool {
 	context.allocator = a
 
@@ -1311,6 +1356,8 @@ var distrustedSPKIHashes = [...]string{
 
 // containsDistrustedSPKIHash checks if any of the certificates in the chain
 // have an SPKI whose hash is present in distrustedSPKIHashes.
+//
+// vet:borrow chain
 func containsDistrustedSPKIHash(chain []*Certificate) bool {
 	for _, c := range chain {
 		h := sha256.Sum256(c.RawSubjectPublicKeyInfo)

@@ -55,6 +55,9 @@ func shiftRightBy51(a uint128) uint64 {
 	return (a.hi << (64 - 51)) | (a.lo >> 51)
 }
 
+// vet:borrow v
+// vet:borrow a
+// vet:borrow b
 func feMulGeneric(v, a, b *Element) {
 	a0 := a.l0
 	a1 := a.l1
@@ -185,6 +188,8 @@ func feMulGeneric(v, a, b *Element) {
 	v.l4 = rr4&maskLow51Bits + rr3>>51
 }
 
+// vet:borrow v
+// vet:borrow a
 func feSquare(v, a *Element) {
 	l0 := a.l0
 	l1 := a.l1
@@ -260,6 +265,9 @@ func feSquare(v, a *Element) {
 
 // feSquareN squares a n times and writes the result to v.
 // It uses local variables to keep limbs in registers.
+//
+// vet:borrow v
+// vet:borrow a
 func feSquareN(v, a *Element, n int) {
 	l0 := a.l0
 	l1 := a.l1

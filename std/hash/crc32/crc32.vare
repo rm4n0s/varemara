@@ -207,6 +207,8 @@ func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
 	return b[:]
@@ -220,6 +222,8 @@ func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize, TableMismatch {
 	if !hasMagic(b) {
 		fail InvalidIdentifier("hash/crc32: invalid hash state identifier")
@@ -234,6 +238,8 @@ func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 }
 
 // hasMagic reports whether b starts with magic.
+//
+// vet:borrow b
 func hasMagic(b []byte) bool {
 	if len(b) < len(magic) {
 		return false
@@ -258,6 +264,7 @@ func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 	return r
 }
 
+// vet:borrow tab
 func update(crc uint32, tab *Table, p []byte, checkInitIEEE bool) uint32 {
 	switch {
 	case haveCastagnoli.Load() && tab == castagnoliTable:
@@ -273,6 +280,9 @@ func update(crc uint32, tab *Table, p []byte, checkInitIEEE bool) uint32 {
 }
 
 // Update returns the result of adding the bytes in p to the crc.
+//
+// vet:borrow tab
+// vet:borrow p
 func Update(crc uint32, tab *Table, p []byte) uint32 {
 	// Unfortunately, because IEEETable is exported, IEEE may be used without a
 	// call to MakeTable. We have to make sure it gets initialized in that case.
@@ -280,6 +290,8 @@ func Update(crc uint32, tab *Table, p []byte) uint32 {
 }
 
 // Write adds p to the checksum. It returns len(p) and never fails.
+//
+// vet:borrow p
 func (d *Digest) Write(p []byte) int {
 	// A Digest is only made by New() which takes care of
 	// initialization in this case.
@@ -302,16 +314,23 @@ func (d *Digest) Sum(in [dynamic]byte) [dynamic]byte {
 
 // Checksum returns the CRC-32 checksum of data
 // using the polynomial represented by the [Table].
+//
+// vet:borrow data
+// vet:borrow tab
 func Checksum(data []byte, tab *Table) uint32 { return Update(0, tab, data) }
 
 // ChecksumIEEE returns the CRC-32 checksum of data
 // using the [IEEE] polynomial.
+//
+// vet:borrow data
 func ChecksumIEEE(data []byte) uint32 {
 	ieeeInitOnce()
 	return updateIEEE(0, data)
 }
 
 // tableSum returns the IEEE checksum of table t.
+//
+// vet:borrow t
 func tableSum(t *Table) uint32 {
 	var a [1024]byte
 	b := a[:0]

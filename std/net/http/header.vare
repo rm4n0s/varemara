@@ -38,6 +38,9 @@ type Header map[string][dynamic]string
 // [CanonicalHeaderKey].
 // h has copies of key and value. A variable that holds no map yet gets one,
 // with context.allocator.
+//
+// vet:borrow key
+// vet:borrow value
 func (h *Header) Add(key, value string) {
 	(*textproto.MIMEHeader)(h).Add(key, value)
 }
@@ -49,12 +52,17 @@ func (h *Header) Add(key, value string) {
 // To use non-canonical keys, assign to the map directly.
 // h has copies of key and value. A variable that holds no map yet gets one,
 // with context.allocator.
+//
+// vet:borrow key
+// vet:borrow value
 func (h *Header) Set(key, value string) {
 	(*textproto.MIMEHeader)(h).Set(key, value)
 }
 
 // setNone gives h the key with no value: a header with it is not written, and a
 // server does not add one of its own.
+//
+// vet:borrow key
 func (h *Header) setNone(key string) {
 	h.Set(key, "")
 	var s scratch
@@ -69,6 +77,8 @@ func (h *Header) setNone(key string) {
 // keys are stored in canonical form. To use non-canonical keys,
 // access the map directly.
 // The string belongs to h.
+//
+// vet:borrow key
 func (h Header) Get(key string) string {
 	return textproto.MIMEHeader(h).Get(key)
 }
@@ -78,11 +88,15 @@ func (h Header) Get(key string) string {
 // used to canonicalize the provided key. To use non-canonical
 // keys, access the map directly.
 // The returned slice is not a copy.
+//
+// vet:borrow key
 func (h Header) Values(key string) []string {
 	return textproto.MIMEHeader(h).Values(key)
 }
 
 // get is like Get, but key must already be in CanonicalHeaderKey form.
+//
+// vet:borrow key
 func (h Header) get(key string) string {
 	if v := h[key]; len(v) > 0 {
 		return v[0]
@@ -91,6 +105,8 @@ func (h Header) get(key string) string {
 }
 
 // values is like Values, but key must already be in CanonicalHeaderKey form.
+//
+// vet:borrow key
 func (h Header) values(key string) []string {
 	v := h[key]
 	return v[:]
@@ -98,6 +114,8 @@ func (h Header) values(key string) []string {
 
 // has reports whether h has the provided key defined, even if it's
 // set to 0-length slice.
+//
+// vet:borrow key
 func (h Header) has(key string) bool {
 	_, ok := h[key]
 	return ok
@@ -106,6 +124,8 @@ func (h Header) has(key string) bool {
 // Del deletes the values associated with key.
 // The key is case insensitive; it is canonicalized by
 // [CanonicalHeaderKey].
+//
+// vet:borrow key
 func (h Header) Del(key string) {
 	textproto.MIMEHeader(h).Del(key)
 }
@@ -182,6 +202,9 @@ type keyValues struct {
 
 // sortedKeyValues returns h's keys sorted, in memory of a, without the ones that
 // exclude or names has. (Go keeps the slices in a sync.Pool.)
+//
+// vet:borrow names
+// vet:result 1 own
 func (h Header) sortedKeyValues(exclude map[string]bool, names []string, a mem.Allocator) []keyValues {
 	kvs := make([dynamic]keyValues, 0, len(h), a)
 	for k, vv := range h {
@@ -202,6 +225,8 @@ func (h Header) WriteSubset(w io.Writer, exclude map[string]bool) cant {
 
 // writeSubset is WriteSubset that leaves out the keys in names too: the fixed
 // lists of this package are no maps.
+//
+// vet:borrow names
 func (h Header) writeSubset(w io.Writer, exclude map[string]bool, names []string) cant {
 	var s scratch
 	a := s.allocator()
@@ -234,6 +259,9 @@ func (h Header) writeSubset(w io.Writer, exclude map[string]bool, names []string
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func CanonicalHeaderKey(s string, a mem.Allocator = context.allocator) string {
 	return textproto.CanonicalMIMEHeaderKey(s, a)
 }
@@ -242,6 +270,9 @@ func CanonicalHeaderKey(s string, a mem.Allocator = context.allocator) string {
 // case-insensitive, with space or comma boundaries.
 // token must be all lowercase.
 // v may contain mixed cased.
+//
+// vet:borrow v
+// vet:borrow token
 func hasToken(v, token string) bool {
 	if len(token) > len(v) || token == "" {
 		return false

@@ -8,6 +8,8 @@ import "unsafe"
 // destiny names them.
 
 // EvidenceGrow does nothing in a freestanding program.
+//
+// vet:borrow site
 func EvidenceGrow(site *Site, leaf unsafe.Pointer) {}
 
 // EvidenceCopy does nothing in a freestanding program.
@@ -20,4 +22,6 @@ func EvidenceLoaded(leaf unsafe.Pointer) {}
 func EvidenceQuery() unsafe.Pointer { return nil }
 
 // EvidenceCheckLeaf does nothing in a freestanding program.
+//
+// vet:borrow r
 func EvidenceCheckLeaf(site unsafe.Pointer, r string, leaf unsafe.Pointer) {}

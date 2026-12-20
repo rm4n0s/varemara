@@ -19,6 +19,9 @@ import (
 // character and the character, a rune decoded from UTF-8; an integer n
 // gives the numbers from 0 to n-1, of the type of n, and has no second
 // variable. For any other basic type it returns nil and nil.
+//
+// vet:borrow x
+// vet:borrow s
 func (check *Checker) rangeBasic(x *operand, s *ast.RangeStmt) (key, val Type) {
 	u, _ := x.typ.Underlying().(*Basic)
 	switch {
@@ -55,6 +58,8 @@ func (check *Checker) rangeBasic(x *operand, s *ast.RangeStmt) (key, val Type) {
 // an integer, and the result is the string of the n bytes at p. Nothing
 // is copied, and nothing checks that the bytes are there and stay as
 // they are (SPEC §14.4).
+//
+// vet:borrow x
 func (check *Checker) unsafeString(x *operand, e *ast.CallExpr) {
 	var p, n operand
 	check.expr(&p, e.Args[0])
@@ -81,6 +86,8 @@ func (check *Checker) unsafeString(x *operand, e *ast.CallExpr) {
 
 // unsafeStringData checks unsafe.StringData(s): the address of the first
 // byte of the string s, which nothing may write to.
+//
+// vet:borrow x
 func (check *Checker) unsafeStringData(x *operand, e *ast.CallExpr) {
 	var s operand
 	check.expr(&s, e.Args[0])
@@ -99,6 +106,8 @@ func (check *Checker) unsafeStringData(x *operand, e *ast.CallExpr) {
 
 // unsafeLoad checks unsafe.Load(p): the integer or the pointer at p, read
 // with one instruction that no backend leaves out (SPEC §14.4).
+//
+// vet:borrow x
 func (check *Checker) unsafeLoad(x *operand, e *ast.CallExpr) {
 	elem := check.registerAt(e.Args[0], "unsafe.Load")
 	x.mode = invalid
@@ -112,6 +121,8 @@ func (check *Checker) unsafeLoad(x *operand, e *ast.CallExpr) {
 }
 
 // unsafeStore checks unsafe.Store(p, v), which writes as unsafeLoad reads.
+//
+// vet:borrow x
 func (check *Checker) unsafeStore(x *operand, e *ast.CallExpr) {
 	elem := check.registerAt(e.Args[0], "unsafe.Store")
 	var v operand
@@ -125,6 +136,8 @@ func (check *Checker) unsafeStore(x *operand, e *ast.CallExpr) {
 
 // registerAt checks the pointer p that the function fn reads or writes
 // through, and returns the type of what it points to, or nil.
+//
+// vet:borrow fn
 func (check *Checker) registerAt(e ast.Expr, fn string) Type {
 	check.hasCall = true
 	var p operand

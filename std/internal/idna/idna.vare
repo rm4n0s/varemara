@@ -27,6 +27,9 @@ import (
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func ToASCII(s string, a mem.Allocator = context.allocator) string cant InvalidLabel {
 	out := make([dynamic]byte, 0, len(s)+len(acePrefix), a)
 	for rest, more := s, true; more; {
@@ -51,6 +54,9 @@ const acePrefix = "xn--"
 
 // appendLabel puts the Punycode of label behind out, and reports whether it has
 // one. (Go's Profile.process goes over the labels twice.)
+//
+// vet:borrow out
+// vet:borrow label
 func appendLabel(out *[dynamic]byte, label string) bool {
 	if strings.HasPrefix(label, acePrefix) {
 		enc := label[len(acePrefix):]
@@ -67,6 +73,8 @@ func appendLabel(out *[dynamic]byte, label string) bool {
 	return appendASCII(out, label)
 }
 
+// vet:borrow out
+// vet:borrow label
 func appendASCII(out *[dynamic]byte, label string) bool {
 	if ascii(label) {
 		*out = append(*out, label...)
@@ -76,6 +84,8 @@ func appendASCII(out *[dynamic]byte, label string) bool {
 }
 
 // ascii reports whether s has ASCII only.
+//
+// vet:borrow s
 func ascii(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {

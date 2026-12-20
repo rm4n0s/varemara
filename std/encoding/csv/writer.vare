@@ -64,6 +64,8 @@ func (w *Writer) Free() {
 // A record is a slice of strings with each string being one field.
 // Writes are buffered, so [Writer.Flush] must eventually be called to ensure
 // that the record is written to the underlying [io.Writer].
+//
+// vet:borrow record
 func (w *Writer) Write(record []string) cant InvalidDelim {
 	if !validDelim(w.Comma) {
 		fail InvalidDelim("csv: invalid field or comment delimiter")
@@ -138,6 +140,8 @@ func (w *Writer) Error() error {
 
 // WriteAll writes multiple CSV records to w using [Writer.Write] and
 // then calls [Writer.Flush], failing with any error from the Flush.
+//
+// vet:borrow records
 func (w *Writer) WriteAll(records [][]string) cant {
 	for _, record := range records {
 		try w.Write(record)
@@ -157,6 +161,8 @@ func (w *Writer) WriteAll(records [][]string) cant {
 // Not quoting the empty string also makes this package match the behavior
 // of Microsoft Excel and Google Drive.
 // For Postgres, quote the data terminating string `\.`.
+//
+// vet:borrow field
 func (w *Writer) fieldNeedsQuotes(field string) bool {
 	if field == "" {
 		return false

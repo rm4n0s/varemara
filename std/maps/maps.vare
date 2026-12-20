@@ -93,6 +93,8 @@ func DeleteFunc[M ~map[K]V, K comparable, V any](m M, del func(K, V) bool) {
 // Allocates: the slice is one block of a, which the caller frees with
 // free(keys, a). The keys of a map without entries take no memory, and
 // are not nil.
+//
+// vet:result 1 own
 func Keys[Map ~map[K]V, K comparable, V any](m Map, a mem.Allocator = context.allocator) []K {
 	keys := make([]K, len(m), a)
 	i := 0
@@ -111,6 +113,8 @@ func Keys[Map ~map[K]V, K comparable, V any](m Map, a mem.Allocator = context.al
 // Allocates: the slice is one block of a, which the caller frees with
 // free(values, a). The values of a map without entries take no memory,
 // and are not nil.
+//
+// vet:result 1 own
 func Values[Map ~map[K]V, K comparable, V any](m Map, a mem.Allocator = context.allocator) []V {
 	values := make([]V, len(m), a)
 	i := 0

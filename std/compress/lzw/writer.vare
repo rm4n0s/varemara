@@ -171,6 +171,8 @@ func (w *encoder) incHi() hiStatus {
 // Writer was made or reset with an order or a litWidth that there is not;
 // and with the error of the underlying writer as it is. Every later Write and
 // the Close fail in the same way. After Close it fails with Closed.
+//
+// vet:borrow p
 func (w *Writer) Write(p []byte) (n int) cant ByteTooLarge, BadOrder, BadLitWidth, Closed {
 	if w.e == nil {
 		fail Closed("lzw: reader/writer is closed")
@@ -190,6 +192,8 @@ func (w *Writer) Write(p []byte) (n int) cant ByteTooLarge, BadOrder, BadLitWidt
 }
 
 // encode is Go's Write: w.end says whether it wrote.
+//
+// vet:borrow p
 func (w *encoder) encode(p []byte) {
 	if w.end != writeOK {
 		return

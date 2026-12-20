@@ -56,6 +56,7 @@ var theTransport = Transport{
 	ExpectContinueTimeout: 1 * time.Second,
 }
 
+// vet:borrow network
 func defaultDial(network, addr string, a mem.Allocator) net.Conn cant {
 	d := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	return try d.Dial(network, addr, a)
@@ -361,6 +362,8 @@ func (t *Transport) maxHeaderResponseSize() int64 {
 // t.
 //
 // Allocates: the copy is memory of a, which its [Transport.Free] gives back.
+//
+// vet:result 1 own
 func (t *Transport) Clone(a mem.Allocator = context.allocator) *Transport {
 	t.nextProtoOnce.Do(func() { t.onceSetNextProtoDefaults() })
 	t2 := new(Transport, a)
@@ -460,6 +463,8 @@ var (
 // a port number), then a nil URL will be returned.
 //
 // The environment is read once. The URL belongs to this package and stays.
+//
+// vet:borrow req
 func ProxyFromEnvironment(req *Request) *url.URL cant {
 	envProxyMu.Lock()
 	defer envProxyMu.Unlock()
@@ -485,6 +490,8 @@ func resetProxyConfig() {
 //
 // Allocates: the function is memory of a, which the caller frees with free(f). The
 // URL stays the caller's.
+//
+// vet:borrow fixedURL
 func ProxyURL(fixedURL *url.URL, a mem.Allocator = context.allocator) func(*Request) *url.URL cant {
 	return clone(func(*Request) *url.URL cant {
 		return fixedURL
@@ -503,6 +510,8 @@ func ProxyURL(fixedURL *url.URL, a mem.Allocator = context.allocator) func(*Requ
 // protocol were not registered.
 //
 // Registering a scheme twice is a panic. The Transport does not free rt.
+//
+// vet:borrow scheme
 func (t *Transport) RegisterProtocol(scheme string, rt RoundTripper) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -518,6 +527,8 @@ func (t *Transport) RegisterProtocol(scheme string, rt RoundTripper) {
 // alternateRoundTripper returns the alternate RoundTripper to use
 // for this request if the Request's URL scheme requires one,
 // or nil for the normal case of using the Transport.
+//
+// vet:borrow req
 func (t *Transport) alternateRoundTripper(req *Request) RoundTripper {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -551,6 +562,8 @@ func (t *Transport) alternateRoundTripper(req *Request) RoundTripper {
 //
 // Allocates: the response is memory of a, which [Response.Free] gives back. It has
 // to be freed before the Request is, and before the Transport.
+//
+// vet:result 1 own
 func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, InvalidHeader, InvalidTrailer, UnsupportedScheme, InvalidMethod, NoHost, UnsupportedProxy, CannotRewind, ServerClosed, HeaderTooLarge, Timeout grows Sent, Received, Reused {
 	t.nextProtoOnce.Do(func() { t.onceSetNextProtoDefaults() })
 	if req.URL == nil {
@@ -722,6 +735,7 @@ type readTrackingBody struct {
 	didClose bool
 }
 
+// vet:borrow data
 func (r *readTrackingBody) Read(data []byte) int cant {
 	r.didRead = true
 	return try r.rc.Read(data)
@@ -734,6 +748,8 @@ func (r *readTrackingBody) Close() cant {
 
 // rewindBody gives req a new Body from GetBody, since the one that it has was
 // read or closed.
+//
+// vet:borrow req
 func rewindBody(req *Request, closed bool) cant CannotRewind {
 	if !closed {
 		_ = req.closeBody()
@@ -822,6 +838,8 @@ const (
 // connection there's no reason the server should've hung up on us. Also, if we
 // retried then, we could loop forever creating new connections and retrying if
 // the server is just hanging up on us because it doesn't like our request.
+//
+// vet:borrow req
 func shouldRetryRequest(req *Request, how failure) bool {
 	switch how {
 	case nothingWritten:
@@ -885,6 +903,8 @@ type connectMethod struct {
 }
 
 // setAddr fills in the addresses and the key, in memory of a.
+//
+// vet:borrow u
 func (cm *connectMethod) setAddr(u *url.URL, a mem.Allocator) {
 	cm.target = canonicalAddr(u, a)
 	cm.first = cm.target
@@ -911,6 +931,8 @@ func (cm *connectMethod) firstScheme() string {
 
 // proxyAuth returns the Proxy-Authorization header to set
 // on requests, if applicable.
+//
+// vet:result 1 own
 func (cm *connectMethod) proxyAuth(a mem.Allocator) string {
 	if cm.proxy == nil || cm.proxy.User == nil {
 		return ""
@@ -921,6 +943,7 @@ func (cm *connectMethod) proxyAuth(a mem.Allocator) string {
 	return strings.Concat(a, "Basic ", basicAuth(username, password, s.allocator()))
 }
 
+// vet:borrow scheme
 func schemePort(scheme string) string {
 	switch scheme {
 	case "http", "":
@@ -934,6 +957,9 @@ func schemePort(scheme string) string {
 // canonicalAddr returns url.Host but always with a ":port" suffix, in memory of a.
 // A name that is not ASCII is written as Punycode. (Go folds it to small letters
 // too, see std/internal/idna/PORT.md.)
+//
+// vet:borrow u
+// vet:result 1 own
 func canonicalAddr(u *url.URL, a mem.Allocator) string {
 	host := u.Hostname()
 	if !ascii.Is(host) {
@@ -950,6 +976,8 @@ func canonicalAddr(u *url.URL, a mem.Allocator) string {
 
 // hostLocked returns the hostPool of a key, a new one when there is none. t.mu is
 // held.
+//
+// vet:borrow key
 func (t *Transport) hostLocked(key string) *hostPool {
 	if h, ok := t.hosts[key]; ok {
 		return h
@@ -964,6 +992,8 @@ func (t *Transport) hostLocked(key string) *hostPool {
 }
 
 // removeIdleLocked takes pc out of the idle connections. t.mu is held.
+//
+// vet:borrow pc
 func (t *Transport) removeIdleLocked(pc *persistConn) {
 	if pc.newer != nil {
 		pc.newer.older = pc.older
@@ -1094,6 +1124,8 @@ func (t *Transport) closeOldConns() {
 // (In Go a request that dials takes an idle connection if one comes first, and the
 // dialing goes on for the next request. Here the thread dials itself, and waits
 // for nothing else.)
+//
+// vet:borrow cm
 func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 	for {
 		t.mu.Lock()
@@ -1159,6 +1191,9 @@ func (t *Transport) getConn(cm *connectMethod) *persistConn cant {
 
 // wait waits until w got what it waits for, or fails with the error of
 // cancel.Check.
+//
+// vet:borrow h
+// vet:borrow w
 func (t *Transport) wait(h *hostPool, w *waiter) cant {
 	// context.cancel cannot wake the thread, so it looks.
 	const slice = 50 * time.Millisecond
@@ -1202,6 +1237,8 @@ func (t *Transport) wait(h *hostPool, w *waiter) cant {
 }
 
 // forgetH2 notes that the pool of HTTP/2 has no connection for the host of key.
+//
+// vet:borrow key
 func (t *Transport) forgetH2(key string) {
 	t.mu.Lock()
 	if h := t.hosts[key]; h != nil {
@@ -1308,6 +1345,8 @@ func (s *secured) free(a mem.Allocator) {
 // persistConn, so the Transport keeps one session for each name, and every connection
 // to it shares it (a Config is read by many connections), until Free. Without, each
 // connection has its own, which goes with it.
+//
+// vet:borrow addr
 func (t *Transport) secured(addr string) *secured {
 	a := t.memory()
 	name := removePort(addr)
@@ -1329,6 +1368,9 @@ func (t *Transport) secured(addr string) *secured {
 }
 
 // newSecured makes the session for a connection to the host name.
+//
+// vet:borrow name
+// vet:result 1 own
 func (t *Transport) newSecured(name string) *secured {
 	a := t.memory()
 	s := new(secured, a)
@@ -1361,6 +1403,9 @@ func (t *Transport) newSecured(name string) *secured {
 }
 
 // dialConn makes a connection for cm, which is counted in h already.
+//
+// vet:borrow cm
+// vet:result 1 own
 func (t *Transport) dialConn(cm *connectMethod, h *hostPool) *persistConn cant {
 	a := t.memory()
 	pc := new(persistConn, a)
@@ -1441,6 +1486,10 @@ func (t *Transport) dialConn(cm *connectMethod, h *hostPool) *persistConn cant {
 // one. addr has the name of the other side. It fails with Timeout when the
 // handshake takes longer than TLSHandshakeTimeout, and as the handshake of
 // [tls.Conn] does.
+//
+// vet:borrow pc
+// vet:borrow addr
+// vet:borrow trace
 func (t *Transport) addTLS(pc *persistConn, addr string, trace *httptrace.ClientTrace) cant Timeout {
 	a := t.memory()
 	s := t.secured(addr)
@@ -1516,6 +1565,8 @@ func (pc *persistConn) release() {
 
 // connectProxy asks the proxy at the other side of conn for a connection to the
 // target.
+//
+// vet:borrow cm
 func (t *Transport) connectProxy(conn net.Conn, cm *connectMethod) cant ProxyRefused {
 	var s scratch
 	a := s.allocator()
@@ -1612,6 +1663,8 @@ type persistConn struct {
 }
 
 // Read is what pc.br reads with. It stops at the limit for the header.
+//
+// vet:borrow p
 func (pc *persistConn) Read(p []byte) (n int) cant Limit {
 	if pc.readLimit <= 0 {
 		fail Limit("read limit of bytes exhausted")
@@ -1631,6 +1684,8 @@ func (pc *persistConn) Read(p []byte) (n int) cant Limit {
 // Write is what pc.bw writes with. It accumulates the number of bytes written to
 // the underlying conn, so the retry logic can determine whether any bytes made it
 // across the wire.
+//
+// vet:borrow p
 func (pc *persistConn) Write(p []byte) (n int) cant {
 	n, err := pc.conn.Write(p)
 	if err != nil {
@@ -1936,6 +1991,7 @@ type trackedBody struct {
 	closed uint32
 }
 
+// vet:borrow p
 func (b *trackedBody) Read(p []byte) int cant         { return try b.rc.Read(p) }
 func (b *trackedBody) WriteTo(w io.Writer) int64 cant { return try copyBody(w, b.rc) }
 
@@ -1948,6 +2004,8 @@ func (b *trackedBody) Close() cant {
 // send writes a request on pc, or starts the thread that writes it, and
 // roundTrip then reads the response. It reports whether the request is written
 // already. When it fails, the connection is closed.
+//
+// vet:borrow req
 func (pc *persistConn) send(req *Request, rewind bool) (sent bool) cant {
 	t := pc.t
 	out := &pc.out
@@ -2025,6 +2083,9 @@ func (pc *persistConn) send(req *Request, rewind bool) (sent bool) cant {
 // written, or is writing. The connection goes with the Body of the response, and
 // is closed when roundTrip fails: how then says whether another attempt makes
 // sense.
+//
+// vet:borrow how
+// vet:result 1 own
 func (pc *persistConn) roundTrip(req *Request, how *failure, a mem.Allocator) *Response cant {
 	*how = otherFailure
 	t := pc.t
@@ -2153,6 +2214,9 @@ func (pc *persistConn) roundTrip(req *Request, how *failure, a mem.Allocator) *R
 }
 
 // setExtra sets a header that the Request of the caller does not have.
+//
+// vet:borrow key
+// vet:borrow value
 func (o *outgoing) setExtra(key, value string) {
 	if o.extra == nil {
 		o.extra = make(Header, o.pc.memory)
@@ -2168,6 +2232,9 @@ func isCancelled(err error) bool {
 // readResponse reads an HTTP response (or two, in the case of "Expect:
 // 100-continue") from the server. It returns the final non-100 one.
 // nothing becomes true when it fails before the first byte.
+//
+// vet:borrow nothing
+// vet:result 1 own
 func (pc *persistConn) readResponse(req *Request, nothing *bool, a mem.Allocator) (resp *Response) cant {
 	var err error
 	if pc.watcher != nil {
@@ -2226,6 +2293,7 @@ type upgradedBody struct {
 	closed uint32
 }
 
+// vet:borrow p
 func (b *upgradedBody) Read(p []byte) (n int) cant {
 	br := &b.pc.br // used until empty
 	if buffered := br.Buffered(); buffered > 0 {
@@ -2237,6 +2305,7 @@ func (b *upgradedBody) Read(p []byte) (n int) cant {
 	return try b.pc.conn.Read(p)
 }
 
+// vet:borrow p
 func (b *upgradedBody) Write(p []byte) (n int) cant { return try b.pc.conn.Write(p) }
 
 func (b *upgradedBody) Close() cant {
@@ -2289,6 +2358,7 @@ type bodyEOFSignal struct {
 	returned   uint32 // atomic
 }
 
+// vet:borrow p
 func (es *bodyEOFSignal) Read(p []byte) (n int) cant EOF, ReadAfterClose, ConcurrentRead {
 	es.mu.Lock()
 	defer es.mu.Unlock()

@@ -65,6 +65,8 @@ func errCodeName(e ErrCode) (string, bool) {
 // one that has none.
 //
 // Allocates: the string is new memory of a, in every case.
+//
+// vet:result 1 own
 func (e ErrCode) String(a mem.Allocator = context.allocator) string {
 	if s, ok := errCodeName(e); ok {
 		return strings.Clone(s, a)
@@ -76,6 +78,8 @@ func (e ErrCode) String(a mem.Allocator = context.allocator) string {
 // "ERR_UNKNOWN_<n>" for an unknown code.
 //
 // Allocates: the string is new memory of a.
+//
+// vet:result 1 own
 func (e ErrCode) stringToken(a mem.Allocator = context.allocator) string {
 	if s, ok := errCodeName(e); ok {
 		return strings.Clone(s, a)
@@ -183,6 +187,9 @@ const (
 // it (empty for the problems that have none), as Go's Error methods write it.
 //
 // Allocates: the string is new memory of a.
+//
+// vet:borrow name
+// vet:result 1 own
 func (p headerProblem) describe(name string, a mem.Allocator = context.allocator) string {
 	switch p {
 	case problemPseudoHeader:

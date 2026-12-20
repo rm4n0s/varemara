@@ -14,6 +14,8 @@ import "simd"
 //
 // Below 128 bytes the loop is as fast (docs/SIMD.md): the loop is written out here
 // and not called, which costs a call for the short rows that a small image has.
+//
+// vet:borrow s
 func opaqueRow4(s []byte) bool {
 	if simd.Enabled() && len(s) >= 128 {
 		m := simd.SplatU32x4(0x00ffffff).AsU8x16() // bytes ff ff ff 00
@@ -28,6 +30,8 @@ func opaqueRow4(s []byte) bool {
 }
 
 // opaqueRow4Generic is the loop of Go's [RGBA.Opaque] over one row.
+//
+// vet:borrow s
 func opaqueRow4Generic(s []byte) bool {
 	for i := 3; i < len(s); i += 4 {
 		if s[i] != 0xff {
@@ -42,6 +46,8 @@ func opaqueRow4Generic(s []byte) bool {
 // length of s is a multiple of 8.
 //
 // Below 128 bytes the loop is as fast, and is written out here.
+//
+// vet:borrow s
 func opaqueRow8(s []byte) bool {
 	if simd.Enabled() && len(s) >= 128 {
 		m := simd.SplatU64x2(0x0000ffffffffffff).AsU8x16() // bytes ff ff ff ff ff ff 00 00
@@ -56,6 +62,8 @@ func opaqueRow8(s []byte) bool {
 }
 
 // opaqueRow8Generic is the loop of Go's [RGBA64.Opaque] over one row.
+//
+// vet:borrow s
 func opaqueRow8Generic(s []byte) bool {
 	for i := 6; i < len(s); i += 8 {
 		if s[i+0] != 0xff || s[i+1] != 0xff {
@@ -69,6 +77,8 @@ func opaqueRow8Generic(s []byte) bool {
 // [Alpha16].
 //
 // The loop is written out here for the short rows.
+//
+// vet:borrow s
 func opaqueRow1(s []byte) bool {
 	if simd.Enabled() && len(s) >= 32 {
 		return allFF16(s, simd.SplatU8x16(0))
@@ -82,6 +92,8 @@ func opaqueRow1(s []byte) bool {
 }
 
 // opaqueRow1Generic is the loop of Go's [Alpha.Opaque] over one row.
+//
+// vet:borrow s
 func opaqueRow1Generic(s []byte) bool {
 	for _, c := range s {
 		if c != 0xff {
@@ -95,6 +107,8 @@ func opaqueRow1Generic(s []byte) bool {
 // repeats every 4 or 8 bytes) is 0xff. s has 32 bytes or more, and a length
 // that is a multiple of the period of m, so that the last 16 bytes begin at the
 // start of a period and may be read again after the others.
+//
+// vet:borrow s
 func allFF16(s []byte, m simd.U8x16) bool {
 	ff := simd.SplatU8x16(0xff)
 	i := 0

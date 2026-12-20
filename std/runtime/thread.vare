@@ -68,24 +68,31 @@ func CondDestroy(c unsafe.Pointer) { osCondDestroy(c) }
 // a wake-up, so it is called in a loop that looks at the word. This is
 // what the locks of the package sync wait with: a lock is a word, and a
 // thread that finds it free never comes here.
+//
+// vet:borrow addr
 func Wait(addr *uint32, expect uint32) { osWait(addr, expect) }
 
 // Wake wakes the threads that sleep in Wait for the word at addr, all of
 // them. The caller has changed the word before.
+//
+// vet:borrow addr
 func Wake(addr *uint32) { osWake(addr) }
 
 // The atomic operations that the runtime needs itself. The compiler
 // writes their bodies, as it does for the functions of sync/atomic (SPEC
 // §12.2): what stands here says what each does.
 
+// vet:borrow addr
 func atomicLoadUint32(addr *uint32) uint32 {
 	return *addr
 }
 
+// vet:borrow addr
 func atomicStoreUint32(addr *uint32, val uint32) {
 	*addr = val
 }
 
+// vet:borrow addr
 func atomicCompareAndSwapUint32(addr *uint32, old, new uint32) bool {
 	if *addr == old {
 		*addr = new
@@ -95,6 +102,8 @@ func atomicCompareAndSwapUint32(addr *uint32, old, new uint32) bool {
 }
 
 // atomicSwapUint32 writes val and returns the value from before.
+//
+// vet:borrow addr
 func atomicSwapUint32(addr *uint32, val uint32) uint32 {
 	old := *addr
 	*addr = val
@@ -102,6 +111,8 @@ func atomicSwapUint32(addr *uint32, val uint32) uint32 {
 }
 
 // atomicAddUint32 adds delta and returns the new value.
+//
+// vet:borrow addr
 func atomicAddUint32(addr *uint32, delta uint32) uint32 {
 	*addr += delta
 	return *addr

@@ -43,6 +43,8 @@ import (
 //
 // Allocates: the Conn and what it needs, from a, which has to be safe for
 // several threads when several use the connection. Free frees them and conn.
+//
+// vet:result 1 own
 func Server(conn net.Conn, config *Config, a mem.Allocator = context.allocator) *Conn {
 	return newConn(conn, config, false, (*Conn).serverHandshake, a)
 }
@@ -57,6 +59,8 @@ func Server(conn net.Conn, config *Config, a mem.Allocator = context.allocator) 
 //
 // Allocates: the Conn and what it needs, from a, which has to be safe for
 // several threads when several use the connection. Free frees them and conn.
+//
+// vet:result 1 own
 func Client(conn net.Conn, config *Config, a mem.Allocator = context.allocator) *Conn {
 	return newConn(conn, config, true, (*Conn).clientHandshake, a)
 }
@@ -120,6 +124,8 @@ func NewListener(inner net.Listener, config *Config, a mem.Allocator = context.a
 // does.
 //
 // Allocates: the listener from a, which its Free gives back.
+//
+// vet:borrow network
 func Listen(network, laddr string, config *Config, a mem.Allocator = context.allocator) net.Listener cant NoCertificates {
 	// If this condition changes, consider updating http.Server.ServeTLS too.
 	if config == nil || len(config.Certificates) == 0 &&
@@ -144,10 +150,17 @@ func Listen(network, laddr string, config *Config, a mem.Allocator = context.all
 // [net.IsTimeout] asks.
 //
 // Allocates: the connection from a, as [Client] does. Its Free gives it back.
+//
+// vet:borrow dialer
+// vet:borrow network
+// vet:result 1 own
 func DialWithDialer(dialer *net.Dialer, network, addr string, config *Config, a mem.Allocator = context.allocator) *Conn cant {
 	return try dial(dialer, network, addr, config, a)
 }
 
+// vet:borrow netDialer
+// vet:borrow network
+// vet:result 1 own
 func dial(netDialer *net.Dialer, network, addr string, config *Config, a mem.Allocator) *Conn cant {
 	// The timeout and the deadline of the dialer are one token for the
 	// connecting and the handshake.
@@ -210,6 +223,9 @@ func dial(netDialer *net.Dialer, network, addr string, config *Config, a mem.All
 // It fails as [DialWithDialer] does.
 //
 // Allocates: the connection from a, as [Client] does. Its Free gives it back.
+//
+// vet:borrow network
+// vet:result 1 own
 func Dial(network, addr string, config *Config, a mem.Allocator = context.allocator) *Conn cant {
 	var d net.Dialer
 	return try DialWithDialer(&d, network, addr, config, a)
@@ -237,6 +253,8 @@ type Dialer struct {
 // The returned connection, if any, will always be of type *[Conn].
 //
 // Allocates: the connection from a, as [Client] does. Its Free gives it back.
+//
+// vet:borrow network
 func (d *Dialer) Dial(network, addr string, a mem.Allocator = context.allocator) net.Conn cant {
 	var zero net.Dialer
 	netDialer := d.NetDialer
@@ -254,6 +272,9 @@ func (d *Dialer) Dial(network, addr string, a mem.Allocator = context.allocator)
 // It fails as [os.ReadFile] and [X509KeyPair] do.
 //
 // Allocates: from a, and [Certificate.Free] gives it back.
+//
+// vet:borrow certFile
+// vet:borrow keyFile
 func LoadX509KeyPair(certFile, keyFile string, a mem.Allocator = context.allocator) Certificate cant {
 	certPEMBlock := try os.ReadFile(certFile)
 	defer free(certPEMBlock)
@@ -275,6 +296,9 @@ func LoadX509KeyPair(certFile, keyFile string, a mem.Allocator = context.allocat
 //
 // Allocates: the chain, the leaf and the key are memory of a, and
 // [Certificate.Free] gives them back. The inputs may go before them.
+//
+// vet:borrow certPEMBlock
+// vet:borrow keyPEMBlock
 func X509KeyPair(certPEMBlock, keyPEMBlock []byte, a mem.Allocator = context.allocator) Certificate cant NoPEMData, KeyAsCertificate, NoCertificateBlock, CertificateAsKey, NoKeyBlock, KeyTypeMismatch, KeyMismatch, UnknownPublicKeyAlgorithm {
 	// All that the Certificate has is memory of one arena.
 	arena := mem.NewArena(0, a)
@@ -386,6 +410,8 @@ func X509KeyPair(certPEMBlock, keyPEMBlock []byte, a mem.Allocator = context.all
 // The key is memory of a, which is an arena. When none of the three reads it,
 // it fails as [x509.ParsePKCS8PrivateKey] did, and with UnknownKeyType for a
 // key that TLS cannot sign with.
+//
+// vet:borrow der
 func parsePrivateKey(der []byte, a mem.Allocator) crypto.PrivateKey cant UnknownKeyType {
 	key, pkcs8Err := x509.ParsePKCS8PrivateKey(der, a)
 	if pkcs8Err == nil {

@@ -70,6 +70,8 @@ import (
 
 // SwapInt32 atomically stores new into *addr and returns the previous *addr value.
 // Consider using the more ergonomic and less error-prone [Int32.Swap] instead.
+//
+// vet:borrow addr
 func SwapInt32(addr *int32, new int32) (old int32) {
 	old = *addr
 	*addr = new
@@ -78,6 +80,8 @@ func SwapInt32(addr *int32, new int32) (old int32) {
 
 // SwapUint32 atomically stores new into *addr and returns the previous *addr value.
 // Consider using the more ergonomic and less error-prone [Uint32.Swap] instead.
+//
+// vet:borrow addr
 func SwapUint32(addr *uint32, new uint32) (old uint32) {
 	old = *addr
 	*addr = new
@@ -87,6 +91,8 @@ func SwapUint32(addr *uint32, new uint32) (old uint32) {
 // SwapUintptr atomically stores new into *addr and returns the previous *addr value.
 // Consider using the more ergonomic and less error-prone [Uintptr.Swap] instead.
 //go:linknamestd SwapUintptr
+//
+// vet:borrow addr
 func SwapUintptr(addr *uintptr, new uintptr) (old uintptr) {
 	old = *addr
 	*addr = new
@@ -95,6 +101,8 @@ func SwapUintptr(addr *uintptr, new uintptr) (old uintptr) {
 
 // SwapPointer atomically stores new into *addr and returns the previous *addr value.
 // Consider using the more ergonomic and less error-prone [Pointer.Swap] instead.
+//
+// vet:borrow addr
 func SwapPointer(addr *unsafe.Pointer, new unsafe.Pointer) (old unsafe.Pointer) {
 	old = *addr
 	*addr = new
@@ -103,6 +111,8 @@ func SwapPointer(addr *unsafe.Pointer, new unsafe.Pointer) (old unsafe.Pointer) 
 
 // CompareAndSwapInt32 executes the compare-and-swap operation for an int32 value.
 // Consider using the more ergonomic and less error-prone [Int32.CompareAndSwap] instead.
+//
+// vet:borrow addr
 func CompareAndSwapInt32(addr *int32, old, new int32) (swapped bool) {
 	if *addr == old {
 		*addr = new
@@ -113,6 +123,8 @@ func CompareAndSwapInt32(addr *int32, old, new int32) (swapped bool) {
 
 // CompareAndSwapUint32 executes the compare-and-swap operation for a uint32 value.
 // Consider using the more ergonomic and less error-prone [Uint32.CompareAndSwap] instead.
+//
+// vet:borrow addr
 func CompareAndSwapUint32(addr *uint32, old, new uint32) (swapped bool) {
 	if *addr == old {
 		*addr = new
@@ -124,6 +136,8 @@ func CompareAndSwapUint32(addr *uint32, old, new uint32) (swapped bool) {
 // CompareAndSwapUintptr executes the compare-and-swap operation for a uintptr value.
 // Consider using the more ergonomic and less error-prone [Uintptr.CompareAndSwap] instead.
 //go:linknamestd CompareAndSwapUintptr
+//
+// vet:borrow addr
 func CompareAndSwapUintptr(addr *uintptr, old, new uintptr) (swapped bool) {
 	if *addr == old {
 		*addr = new
@@ -134,6 +148,8 @@ func CompareAndSwapUintptr(addr *uintptr, old, new uintptr) (swapped bool) {
 
 // CompareAndSwapPointer executes the compare-and-swap operation for a unsafe.Pointer value.
 // Consider using the more ergonomic and less error-prone [Pointer.CompareAndSwap] instead.
+//
+// vet:borrow addr
 func CompareAndSwapPointer(addr *unsafe.Pointer, old, new unsafe.Pointer) (swapped bool) {
 	if *addr == old {
 		*addr = new
@@ -144,6 +160,8 @@ func CompareAndSwapPointer(addr *unsafe.Pointer, old, new unsafe.Pointer) (swapp
 
 // AddInt32 atomically adds delta to *addr and returns the new value.
 // Consider using the more ergonomic and less error-prone [Int32.Add] instead.
+//
+// vet:borrow addr
 func AddInt32(addr *int32, delta int32) (new int32) {
 	*addr += delta
 	return *addr
@@ -153,6 +171,8 @@ func AddInt32(addr *int32, delta int32) (new int32) {
 // To subtract a signed positive constant value c from x, do AddUint32(&x, ^uint32(c-1)).
 // In particular, to decrement x, do AddUint32(&x, ^uint32(0)).
 // Consider using the more ergonomic and less error-prone [Uint32.Add] instead.
+//
+// vet:borrow addr
 func AddUint32(addr *uint32, delta uint32) (new uint32) {
 	*addr += delta
 	return *addr
@@ -160,6 +180,8 @@ func AddUint32(addr *uint32, delta uint32) (new uint32) {
 
 // AddUintptr atomically adds delta to *addr and returns the new value.
 // Consider using the more ergonomic and less error-prone [Uintptr.Add] instead.
+//
+// vet:borrow addr
 func AddUintptr(addr *uintptr, delta uintptr) (new uintptr) {
 	*addr += delta
 	return *addr
@@ -168,6 +190,8 @@ func AddUintptr(addr *uintptr, delta uintptr) (new uintptr) {
 // AndInt32 atomically performs a bitwise AND operation on *addr using the bitmask provided as mask
 // and returns the old value.
 // Consider using the more ergonomic and less error-prone [Int32.And] instead.
+//
+// vet:borrow addr
 func AndInt32(addr *int32, mask int32) (old int32) {
 	old = *addr
 	*addr &= mask
@@ -177,6 +201,8 @@ func AndInt32(addr *int32, mask int32) (old int32) {
 // AndUint32 atomically performs a bitwise AND operation on *addr using the bitmask provided as mask
 // and returns the old value.
 // Consider using the more ergonomic and less error-prone [Uint32.And] instead.
+//
+// vet:borrow addr
 func AndUint32(addr *uint32, mask uint32) (old uint32) {
 	old = *addr
 	*addr &= mask
@@ -186,6 +212,8 @@ func AndUint32(addr *uint32, mask uint32) (old uint32) {
 // AndUintptr atomically performs a bitwise AND operation on *addr using the bitmask provided as mask
 // and returns the old value.
 // Consider using the more ergonomic and less error-prone [Uintptr.And] instead.
+//
+// vet:borrow addr
 func AndUintptr(addr *uintptr, mask uintptr) (old uintptr) {
 	old = *addr
 	*addr &= mask
@@ -195,6 +223,8 @@ func AndUintptr(addr *uintptr, mask uintptr) (old uintptr) {
 // OrInt32 atomically performs a bitwise OR operation on *addr using the bitmask provided as mask
 // and returns the old value.
 // Consider using the more ergonomic and less error-prone [Int32.Or] instead.
+//
+// vet:borrow addr
 func OrInt32(addr *int32, mask int32) (old int32) {
 	old = *addr
 	*addr |= mask
@@ -204,6 +234,8 @@ func OrInt32(addr *int32, mask int32) (old int32) {
 // OrUint32 atomically performs a bitwise OR operation on *addr using the bitmask provided as mask
 // and returns the old value.
 // Consider using the more ergonomic and less error-prone [Uint32.Or] instead.
+//
+// vet:borrow addr
 func OrUint32(addr *uint32, mask uint32) (old uint32) {
 	old = *addr
 	*addr |= mask
@@ -213,6 +245,8 @@ func OrUint32(addr *uint32, mask uint32) (old uint32) {
 // OrUintptr atomically performs a bitwise OR operation on *addr using the bitmask provided as mask
 // and returns the old value.
 // Consider using the more ergonomic and less error-prone [Uintptr.Or] instead.
+//
+// vet:borrow addr
 func OrUintptr(addr *uintptr, mask uintptr) (old uintptr) {
 	old = *addr
 	*addr |= mask
@@ -221,36 +255,48 @@ func OrUintptr(addr *uintptr, mask uintptr) (old uintptr) {
 
 // LoadInt32 atomically loads *addr.
 // Consider using the more ergonomic and less error-prone [Int32.Load] instead.
+//
+// vet:borrow addr
 func LoadInt32(addr *int32) (val int32) {
 	return *addr
 }
 
 // LoadUint32 atomically loads *addr.
 // Consider using the more ergonomic and less error-prone [Uint32.Load] instead.
+//
+// vet:borrow addr
 func LoadUint32(addr *uint32) (val uint32) {
 	return *addr
 }
 
 // LoadUintptr atomically loads *addr.
 // Consider using the more ergonomic and less error-prone [Uintptr.Load] instead.
+//
+// vet:borrow addr
 func LoadUintptr(addr *uintptr) (val uintptr) {
 	return *addr
 }
 
 // LoadPointer atomically loads *addr.
 // Consider using the more ergonomic and less error-prone [Pointer.Load] instead.
+//
+// vet:borrow addr
 func LoadPointer(addr *unsafe.Pointer) (val unsafe.Pointer) {
 	return *addr
 }
 
 // StoreInt32 atomically stores val into *addr.
 // Consider using the more ergonomic and less error-prone [Int32.Store] instead.
+//
+// vet:borrow addr
 func StoreInt32(addr *int32, val int32) {
 	*addr = val
 }
 
 // StoreUint32 atomically stores val into *addr.
 // Consider using the more ergonomic and less error-prone [Uint32.Store] instead.
+//
+// vet:borrow addr
 func StoreUint32(addr *uint32, val uint32) {
 	*addr = val
 }
@@ -258,12 +304,16 @@ func StoreUint32(addr *uint32, val uint32) {
 // StoreUintptr atomically stores val into *addr.
 // Consider using the more ergonomic and less error-prone [Uintptr.Store] instead.
 //go:linknamestd StoreUintptr
+//
+// vet:borrow addr
 func StoreUintptr(addr *uintptr, val uintptr) {
 	*addr = val
 }
 
 // StorePointer atomically stores val into *addr.
 // Consider using the more ergonomic and less error-prone [Pointer.Store] instead.
+//
+// vet:borrow addr
 func StorePointer(addr *unsafe.Pointer, val unsafe.Pointer) {
 	*addr = val
 }

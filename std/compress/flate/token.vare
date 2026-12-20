@@ -153,6 +153,8 @@ func (t *tokens) Reset() {
 }
 
 // indexTokens creates tokens from a slice of unindexed tokens.
+//
+// vet:borrow in
 func indexTokens(in []token) tokens {
 	var t tokens
 	t.indexTokens(in)
@@ -160,6 +162,8 @@ func indexTokens(in []token) tokens {
 }
 
 // indexTokens clears and sets t from a slice of unindexed tokens.
+//
+// vet:borrow in
 func (t *tokens) indexTokens(in []token) {
 	t.Reset()
 	for _, tok := range in {
@@ -172,6 +176,9 @@ func (t *tokens) indexTokens(in []token) {
 }
 
 // emitLiterals writes a literal chunk and returns the number of bytes written.
+//
+// vet:borrow dst
+// vet:borrow lit
 func emitLiterals(dst *tokens, lit []byte) {
 	for _, v := range lit {
 		dst.tokens[dst.n] = token(v)

@@ -59,6 +59,10 @@ func nlz(x Word) uint {
 }
 
 // The resulting carry c is either 0 or 1.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func addVV_g(z, x, y []Word) (c Word) {
 	if len(x) != len(z) || len(y) != len(z) {
 		panic("addVV len")
@@ -73,6 +77,10 @@ func addVV_g(z, x, y []Word) (c Word) {
 }
 
 // The resulting carry c is either 0 or 1.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func subVV_g(z, x, y []Word) (c Word) {
 	if len(x) != len(z) || len(y) != len(z) {
 		panic("subVV len")
@@ -89,6 +97,9 @@ func subVV_g(z, x, y []Word) (c Word) {
 // addVW sets z = x + y, returning the final carry c.
 // The behavior is undefined if len(x) != len(z).
 // If len(z) == 0, c = y; otherwise, c is 0 or 1.
+//
+// vet:borrow z
+// vet:borrow x
 func addVW(z, x []Word, y Word) (c Word) {
 	if len(x) != len(z) {
 		panic("addVW len")
@@ -120,6 +131,9 @@ func addVW(z, x []Word, y Word) (c Word) {
 }
 
 // addVW_ref is the reference implementation for addVW, used only for testing.
+//
+// vet:borrow z
+// vet:borrow x
 func addVW_ref(z, x []Word, y Word) (c Word) {
 	c = y
 	for i := range z {
@@ -133,6 +147,9 @@ func addVW_ref(z, x []Word, y Word) (c Word) {
 // subVW sets z = x - y, returning the final carry c.
 // The behavior is undefined if len(x) != len(z).
 // If len(z) == 0, c = y; otherwise, c is 0 or 1.
+//
+// vet:borrow z
+// vet:borrow x
 func subVW(z, x []Word, y Word) (c Word) {
 	if len(x) != len(z) {
 		panic("subVW len")
@@ -164,6 +181,9 @@ func subVW(z, x []Word, y Word) (c Word) {
 }
 
 // subVW_ref is the reference implementation for subVW, used only for testing.
+//
+// vet:borrow z
+// vet:borrow x
 func subVW_ref(z, x []Word, y Word) (c Word) {
 	c = y
 	for i := range z {
@@ -174,6 +194,8 @@ func subVW_ref(z, x []Word, y Word) (c Word) {
 	return c
 }
 
+// vet:borrow z
+// vet:borrow x
 func lshVU_g(z, x []Word, s uint) (c Word) {
 	if len(x) != len(z) {
 		panic("lshVU len")
@@ -197,6 +219,8 @@ func lshVU_g(z, x []Word, s uint) (c Word) {
 	return
 }
 
+// vet:borrow z
+// vet:borrow x
 func rshVU_g(z, x []Word, s uint) (c Word) {
 	if len(x) != len(z) {
 		panic("rshVU len")
@@ -220,6 +244,8 @@ func rshVU_g(z, x []Word, s uint) (c Word) {
 	return
 }
 
+// vet:borrow z
+// vet:borrow x
 func mulAddVWW_g(z, x []Word, y, r Word) (c Word) {
 	if len(x) != len(z) {
 		panic("mulAddVWW len")
@@ -231,6 +257,9 @@ func mulAddVWW_g(z, x []Word, y, r Word) (c Word) {
 	return
 }
 
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func addMulVVWW_g(z, x, y []Word, m, a Word) (c Word) {
 	if len(x) != len(z) || len(y) != len(z) {
 		panic("addMulVVWW len")

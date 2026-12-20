@@ -23,6 +23,8 @@ const (
 // overflow checks the constant x after an operation: a typed constant must
 // fit its type, and an untyped integer must not grow without end. opPos is
 // the position of the operator.
+//
+// vet:borrow x
 func (check *Checker) overflow(x *operand, opPos scanner.Pos) {
 	if x.val.Kind() == constant.Unknown {
 		check.errorf(opPos, "constant result is not representable")
@@ -80,6 +82,9 @@ func opName(e ast.Expr) string {
 // representable checks that the constant x can have the type typ and
 // rounds its value to it. Otherwise it reports why not and makes x
 // invalid.
+//
+// vet:borrow x
+// vet:borrow typ
 func (check *Checker) representable(x *operand, typ *Basic) {
 	v, code := check.representation(x, typ)
 	if code != convOK {
@@ -92,6 +97,9 @@ func (check *Checker) representable(x *operand, typ *Basic) {
 
 // representation returns the value of the constant x as a value of the
 // type typ, or why it has none.
+//
+// vet:borrow x
+// vet:borrow typ
 func (check *Checker) representation(x *operand, typ *Basic) (constant.Value, convError) {
 	v := x.val
 	if !representableConst(x.val, check, typ, &v) {
@@ -113,6 +121,7 @@ func (check *Checker) representation(x *operand, typ *Basic) (constant.Value, co
 	return v, convOK
 }
 
+// vet:borrow x
 func (check *Checker) invalidConversion(code convError, x *operand, target Type) {
 	msg := "cannot convert %s to type %s"
 	switch code {
@@ -140,6 +149,10 @@ func roundFloat64(v constant.Value) (constant.Value, bool) {
 // representableConst reports whether the constant x can have the type
 // typ. When rounded is not nil, it gets the value as that type holds it
 // (a float rounded to float32, an integer written as 1.0 as 1).
+//
+// vet:borrow check
+// vet:borrow typ
+// vet:borrow rounded
 func representableConst(x constant.Value, check *Checker, typ *Basic, rounded *constant.Value) bool {
 	if x.Kind() == constant.Unknown {
 		return true // a mistake that was reported

@@ -50,17 +50,23 @@ func (l *Leaf) HasRoute(r route) bool {
 
 // Int returns an integer of the metadata of the leaf, and whether the
 // key has one.
+//
+// vet:borrow key
 func (l *Leaf) Int(key string) (int64, bool) {
 	return runtime.RecordInt(l.rec, key)
 }
 
 // Float returns a float of the metadata, or an integer as a float, and
 // whether the key has one of the two.
+//
+// vet:borrow key
 func (l *Leaf) Float(key string) (float64, bool) {
 	return runtime.RecordFloat(l.rec, key)
 }
 
 // Bool returns a bool of the metadata, and whether the key has one.
+//
+// vet:borrow key
 func (l *Leaf) Bool(key string) (bool, bool) {
 	return runtime.RecordBool(l.rec, key)
 }
@@ -70,6 +76,8 @@ func (l *Leaf) Bool(key string) (bool, bool) {
 //
 // A value of a recording that metadata cannot hold, an object, an array
 // or null, is the string of its JSON.
+//
+// vet:borrow key
 func (l *Leaf) String(key string) (string, bool) {
 	s, ok := runtime.RecordString(l.rec, key)
 	if raw, isRaw := rawValue(s); isRaw {
@@ -79,6 +87,8 @@ func (l *Leaf) String(key string) (string, bool) {
 }
 
 // TagOf returns a tag of the metadata, and whether the key has one.
+//
+// vet:borrow key
 func (l *Leaf) TagOf(key string) (tag, bool) {
 	return runtime.RecordTag(l.rec, key)
 }

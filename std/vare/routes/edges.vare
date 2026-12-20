@@ -30,6 +30,8 @@ type Edge struct {
 // an open call are not there, nor those with no step. The order is that of the program.
 //
 // The list is in context.temp.
+//
+// vet:borrow n
 func (g *Graph) Edges(n *Node) []Edge {
 	_, index := g.growth()
 	sure := make(map[*Node]bool, context.temp)
@@ -99,6 +101,8 @@ type OpenCall struct {
 // is up to what is passed in.
 //
 // The list and its texts are in context.temp.
+//
+// vet:borrow n
 func (g *Graph) OpenGrows(n *Node) []OpenCall {
 	reach, _ := g.growth()
 	_, opens := g.sureBelow(n, nil, reach)
@@ -149,6 +153,11 @@ func (g *Graph) sureGrowth() map[*Node]bool {
 // passedBy notes in out the functions whose errors the pass p, at the places at in the body of the
 // step n, passes on, with those places; a function with no step stands for what it passes on
 // itself. way are those of them that it stands below.
+//
+// vet:borrow n
+// vet:borrow p
+// vet:borrow at
+// vet:borrow way
 func (g *Graph) passedBy(n *Node, p *pass, at []scanner.Pos, out map[*Node][]scanner.Pos, way []*Node) {
 	list := one(context.temp, p.to)
 	if p.to == nil {

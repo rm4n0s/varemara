@@ -32,6 +32,8 @@ import (
 // outside the data.
 
 // IndexByte returns the index of the first byte of b that is c, or -1.
+//
+// vet:borrow b
 func IndexByte(b []byte, c byte) int {
 	if simd.Enabled() {
 		if len(b) < 16 {
@@ -54,6 +56,8 @@ func IndexByte(b []byte, c byte) int {
 }
 
 // IndexByteString is IndexByte for a string.
+//
+// vet:borrow s
 func IndexByteString(s string, c byte) int {
 	if simd.Enabled() {
 		if len(s) < 16 {
@@ -81,6 +85,8 @@ func IndexByteString(s string, c byte) int {
 // indexByteRest searches 16 bytes and more, whose first 16 have no c, in the
 // function for their length. It is a function of its own so that IndexByte and
 // IndexByteString stay small, and a byte that is found early costs little.
+//
+// vet:borrow s
 func indexByteRest(s string, c byte) int {
 	switch {
 	case len(s) < 64:
@@ -97,6 +103,8 @@ func indexByteRest(s string, c byte) int {
 //
 // The last load is of the last 16 bytes: it may meet bytes again that were
 // looked at and are not c.
+//
+// vet:borrow s
 func indexByte16(s string, c byte) int {
 	b := bytesOf(s)
 	want := simd.SplatU8x16(c)
@@ -116,6 +124,8 @@ func indexByte16(s string, c byte) int {
 // indexByte64 looks at 64 bytes in each turn, and finds the place in them when
 // one is c. s has 64 bytes or more. The last turn, for the bytes that are
 // left, takes the last 64.
+//
+// vet:borrow s
 func indexByte64(s string, c byte) int {
 	b := bytesOf(s)
 	want := simd.SplatU8x16(c)
@@ -143,6 +153,9 @@ func bits64(m0, m1, m2, m3 simd.Mask8x16) uint64 {
 
 // indexByteAVX2 has 32 bytes in a vector and 128 in a turn. s has 32 bytes or
 // more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func indexByteAVX2(s string, c byte) int {
 	b := bytesOf(s)

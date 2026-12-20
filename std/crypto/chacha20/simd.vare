@@ -37,6 +37,9 @@ const vectorFrom = 256
 // text nothing is paid for their variables.
 //
 // Constant time: the branches are on the length of the text.
+//
+// vet:borrow dst
+// vet:borrow src
 func (s *Cipher) xorKeyStreamBlocks(dst, src []byte) {
 	if simd.Enabled() {
 		if len(src) >= vectorFrom && len(dst) == len(src) && len(src)%blockSize == 0 {
@@ -51,6 +54,9 @@ func (s *Cipher) xorKeyStreamBlocks(dst, src []byte) {
 //
 // Constant time: the branches are on the length of the text and on what the
 // processor has.
+//
+// vet:borrow dst
+// vet:borrow src
 func (s *Cipher) xorKeyStreamVectors(dst, src []byte) {
 	done := 0
 	if len(src) >= 512 && cpu.Has(cpu.AVX2) {
@@ -78,6 +84,9 @@ func (s *Cipher) xorKeyStreamVectors(dst, src []byte) {
 // that each has four words of one block.
 //
 // Constant time: no branch; the places are fixed.
+//
+// vet:borrow dst
+// vet:borrow src
 func xorWords4(dst, src []byte, a, b, c, d simd.U32x4) {
 	low := simd.SplatU64x2(0x00000000FFFFFFFF)
 	high := simd.SplatU64x2(0xFFFFFFFF00000000)
@@ -109,6 +118,9 @@ func xorWords4(dst, src []byte, a, b, c, d simd.U32x4) {
 //
 // Constant time: the loops count the length and the rounds; the state is only
 // added, xored and shifted.
+//
+// vet:borrow dst
+// vet:borrow src
 func (s *Cipher) xorBlocks4(dst, src []byte) int {
 	c0, c1, c2, c3 := simd.SplatU32x4(j0), simd.SplatU32x4(j1), simd.SplatU32x4(j2), simd.SplatU32x4(j3)
 	c4, c5, c6, c7 := simd.SplatU32x4(s.key[0]), simd.SplatU32x4(s.key[1]), simd.SplatU32x4(s.key[2]), simd.SplatU32x4(s.key[3])
@@ -239,6 +251,14 @@ func (s *Cipher) xorBlocks4(dst, src []byte) int {
 // the block four further.
 //
 // Constant time: no branch; the places are fixed.
+//
+// vet:borrow dst
+// vet:borrow src
+// vet:borrow a
+// vet:borrow b
+// vet:borrow c
+// vet:borrow d
+//
 //vare:cpu avx2
 func xorWords8(dst, src []byte, a, b, c, d *simd.U32x8) {
 	low := simd.SplatU64x4(0x00000000FFFFFFFF)
@@ -269,6 +289,10 @@ func xorWords8(dst, src []byte, a, b, c, d *simd.U32x8) {
 //
 // Constant time: as xorBlocks4; the shuffles have constant indexes, which do
 // not come from the state.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu avx2
 func (s *Cipher) xorBlocks8(dst, src []byte) int {
 	// The rotations by 16 and by 8 are shuffles of the bytes.

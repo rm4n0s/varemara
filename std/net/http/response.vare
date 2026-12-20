@@ -196,6 +196,8 @@ func (r *Response) Allocator() mem.Allocator {
 //
 // Allocates: the list with its cookies and their texts is one block of a, which
 // the caller frees with free(cookies, a). A list without a cookie is nil.
+//
+// vet:result 1 own
 func (r *Response) Cookies(a mem.Allocator = context.allocator) []*Cookie {
 	return readSetCookies(r.Header, a)
 }
@@ -206,6 +208,8 @@ func (r *Response) Cookies(a mem.Allocator = context.allocator) []*Cookie {
 // Location header is present (Go's ErrNoLocation), and otherwise as [url.Parse].
 //
 // Allocates: the URL is memory of a, which its Free gives back.
+//
+// vet:result 1 own
 func (r *Response) Location(a mem.Allocator = context.allocator) *url.URL cant NoLocation {
 	lv := r.Header.Get("Location")
 	if lv == "" {
@@ -233,6 +237,8 @@ func (r *Response) Location(a mem.Allocator = context.allocator) *url.URL cant N
 //
 // Allocates: the response and everything in it are memory of a, which
 // [Response.Free] gives back.
+//
+// vet:result 1 own
 func ReadResponse(r *bufio.Reader, req *Request, a mem.Allocator = context.allocator) *Response cant UnexpectedEOF, MalformedResponse, MalformedStatusCode, MalformedVersion {
 	memory := newMemory(a)
 	resp := new(Response, memory)
@@ -317,6 +323,8 @@ func ReadResponse(r *bufio.Reader, req *Request, a mem.Allocator = context.alloc
 // like
 //
 //	Cache-Control: no-cache
+//
+// vet:borrow header
 func fixPragmaCacheControl(header *Header) {
 	if hp := header.values("Pragma"); len(hp) > 0 && hp[0] == "no-cache" {
 		if !header.has("Cache-Control") {

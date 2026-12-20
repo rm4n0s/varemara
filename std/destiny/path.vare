@@ -70,6 +70,8 @@ func (t *Tree) lineOf(p *Path, tag *runtime.Tag) *line {
 // text returns the route of the line as text, which it writes into
 // memory of the tree the first time: every leaf of the line and every
 // later question share it. The mutex is held.
+//
+// vet:borrow ln
 func (t *Tree) text(ln *line) route {
 	if ln.route == route("") {
 		ln.route = runtime.StepsRoute(ln.path.steps, ln.tag, t.alloc)
@@ -100,6 +102,8 @@ const (
 
 // hashSteps returns a hash of the steps: of the address of the function
 // of each, and of the bytes of its name when branch made it.
+//
+// vet:borrow steps
 func hashSteps(steps []runtime.Step) uint64 {
 	h := uint64(fnvOffset)
 	for i := range steps {
@@ -121,6 +125,9 @@ func hashSteps(steps []runtime.Step) uint64 {
 }
 
 // sameSteps reports whether the two lists are the same steps.
+//
+// vet:borrow a
+// vet:borrow b
 func sameSteps(a, b []runtime.Step) bool {
 	if len(a) != len(b) {
 		return false
@@ -136,6 +143,8 @@ func sameSteps(a, b []runtime.Step) bool {
 // intern returns the path of the tree with the steps given, which it
 // makes, with a copy of the steps, when the tree has none yet. The mutex
 // is held. No memory is a panic, as for new.
+//
+// vet:borrow steps
 func (t *Tree) intern(steps []runtime.Step) *Path {
 	h := hashSteps(steps)
 	first := t.paths[h]

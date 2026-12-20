@@ -39,6 +39,11 @@ func (s *secret) view() []byte { return s.bytes[:s.hash.Size()] }
 //
 // Allocates: the result is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow secret
+// vet:borrow label
+// vet:borrow ctx
+// vet:result 1 own
 func ExpandLabel(h crypto.Hash, secret []byte, label string, ctx []byte, length int, a mem.Allocator = context.allocator) []byte {
 	const prefix = "tls13 "
 	if len(prefix)+len(label) > 255 || len(ctx) > 255 {
@@ -70,6 +75,7 @@ func ExpandLabel(h crypto.Hash, secret []byte, label string, ctx []byte, length 
 	panic("tls13: unsupported hash")
 }
 
+// vet:borrow currentSecret
 func extract(h crypto.Hash, newSecret, currentSecret []byte) (s secret) {
 	s.hash = h
 	var zero [MaxHashSize]byte
@@ -92,6 +98,9 @@ func extract(h crypto.Hash, newSecret, currentSecret []byte) (s secret) {
 
 // deriveSecret is Derive-Secret of RFC 8446, Section 7.1. A nil transcript is the
 // hash of no messages.
+//
+// vet:borrow label
+// vet:result 1 own
 func (s *secret) derive(label string, transcript hash.Hash, a mem.Allocator) []byte {
 	if transcript == nil {
 		empty := sumOf(s.hash, nil)
@@ -110,6 +119,8 @@ func (s *secret) next(newSecret []byte) secret {
 }
 
 // sumOf returns the hash of b.
+//
+// vet:borrow b
 func sumOf(h crypto.Hash, b []byte) (sum [MaxHashSize]byte) {
 	switch h {
 	case crypto.SHA256:
@@ -152,12 +163,16 @@ func NewEarlySecret(h crypto.Hash, psk []byte) EarlySecret {
 //
 // Allocates: it and the secrets that the other methods return are new memory of
 // a, which the caller frees with free(b, a).
+//
+// vet:result 1 own
 func (s *EarlySecret) ResumptionBinderKey(a mem.Allocator = context.allocator) []byte {
 	return s.secret.derive(resumptionBinderLabel, nil, a)
 }
 
 // ClientEarlyTrafficSecret derives the client_early_traffic_secret from the
 // early secret and the transcript up to the ClientHello.
+//
+// vet:result 1 own
 func (s *EarlySecret) ClientEarlyTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
 	return s.secret.derive(clientEarlyTrafficLabel, transcript, a)
 }
@@ -172,12 +187,16 @@ func (s *EarlySecret) HandshakeSecret(sharedSecret []byte) HandshakeSecret {
 
 // ClientHandshakeTrafficSecret derives the client_handshake_traffic_secret from
 // the handshake secret and the transcript up to the ServerHello.
+//
+// vet:result 1 own
 func (s *HandshakeSecret) ClientHandshakeTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
 	return s.secret.derive(clientHandshakeTrafficLabel, transcript, a)
 }
 
 // ServerHandshakeTrafficSecret derives the server_handshake_traffic_secret from
 // the handshake secret and the transcript up to the ServerHello.
+//
+// vet:result 1 own
 func (s *HandshakeSecret) ServerHandshakeTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
 	return s.secret.derive(serverHandshakeTrafficLabel, transcript, a)
 }
@@ -192,18 +211,24 @@ func (s *HandshakeSecret) MasterSecret() MasterSecret {
 
 // ClientApplicationTrafficSecret derives the client_application_traffic_secret_0
 // from the master secret and the transcript up to the server Finished.
+//
+// vet:result 1 own
 func (s *MasterSecret) ClientApplicationTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
 	return s.secret.derive(clientApplicationTrafficLabel, transcript, a)
 }
 
 // ServerApplicationTrafficSecret derives the server_application_traffic_secret_0
 // from the master secret and the transcript up to the server Finished.
+//
+// vet:result 1 own
 func (s *MasterSecret) ServerApplicationTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
 	return s.secret.derive(serverApplicationTrafficLabel, transcript, a)
 }
 
 // ResumptionMasterSecret derives the resumption_master_secret from the master secret
 // and the transcript up to the client Finished.
+//
+// vet:result 1 own
 func (s *MasterSecret) ResumptionMasterSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
 	return s.secret.derive(resumptionLabel, transcript, a)
 }
@@ -213,6 +238,8 @@ type ExporterMasterSecret struct {
 }
 
 // exporter makes an ExporterMasterSecret of the secret that label derives.
+//
+// vet:borrow label
 func (s *secret) exporter(label string, transcript hash.Hash) (e ExporterMasterSecret) {
 	b := s.derive(label, transcript, context.allocator)
 	defer free(b)
@@ -237,6 +264,10 @@ func (s *EarlySecret) EarlyExporterMasterSecret(transcript hash.Hash) ExporterMa
 // Section 7.5 says.
 //
 // Allocates: they are new memory of a, which the caller frees with free(b, a).
+//
+// vet:borrow label
+// vet:borrow ctx
+// vet:result 1 own
 func (s *ExporterMasterSecret) Exporter(label string, ctx []byte, length int, a mem.Allocator = context.allocator) []byte {
 	secret := s.secret.derive(label, nil, context.allocator)
 	defer free(secret)
@@ -245,6 +276,9 @@ func (s *ExporterMasterSecret) Exporter(label string, ctx []byte, length int, a 
 }
 
 // TestingOnlyExporterSecret returns the secret itself, a view of s.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func TestingOnlyExporterSecret(s *ExporterMasterSecret) []byte {
 	return s.secret.view()
 }

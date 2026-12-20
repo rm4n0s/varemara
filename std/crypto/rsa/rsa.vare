@@ -169,6 +169,9 @@ func (priv *PrivateKey) Equal(x crypto.PrivateKey) bool {
 
 // bigIntEqual reports whether a and b are equal leaking only their length in words
 // through timing side-channels.
+//
+// vet:borrow a
+// vet:borrow b
 func bigIntEqual(a, b *big.Int) bool {
 	x, y := a.Bits(), b.Bits()
 	if len(x) != len(y) {
@@ -192,6 +195,9 @@ func bigIntEqual(a, b *big.Int) bool {
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(sig, a).
+//
+// vet:borrow digest
+// vet:result 1 own
 func (priv *PrivateKey) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant {
 	if pssOpts, ok := opts.(*PSSOptions); ok {
 		return try SignPSS(rand, priv, pssOpts.Hash, digest, pssOpts, a)
@@ -210,6 +216,9 @@ func (priv *PrivateKey) Sign(rand io.Reader, digest []byte, opts crypto.SignerOp
 //
 // Allocates: the plaintext is new memory of a, which the caller frees with
 // free(plaintext, a).
+//
+// vet:borrow ciphertext
+// vet:result 1 own
 func (priv *PrivateKey) Decrypt(rand io.Reader, ciphertext []byte, opts crypto.DecrypterOpts, a mem.Allocator = context.allocator) []byte cant Decryption, HashUnavailable, InvalidOptions {
 	var plaintext []byte
 	var ok bool
@@ -354,6 +363,9 @@ func (priv *PrivateKey) precomputedIsConsistent() bool {
 
 // bigIntEqual reports whether a and b are equal, ignoring leading zero bytes in
 // b, and leaking only their bit length through timing side-channels.
+//
+// vet:borrow a
+// vet:borrow b
 func bigIntEqualToBytes(a *big.Int, b []byte) bool {
 	if b == nil || a.BitLen() > len(b)*8 {
 		return false
@@ -372,6 +384,7 @@ func checkKeySize(size int) cant InsecureKeySize {
 	}
 }
 
+// vet:borrow k
 func checkPublicKeySize(k *PublicKey) cant MissingModulus {
 	if k.N.Sign() == 0 {
 		fail MissingModulus("crypto/rsa: missing public modulus")
@@ -436,6 +449,8 @@ func newKey(k rsa.PrivateKey, a mem.Allocator) PrivateKey {
 }
 
 // setFIPS sets v to k, which then belongs to it, and to the numbers of k.
+//
+// vet:borrow numbers
 func (v *PrecomputedValues) setFIPS(k rsa.PrivateKey, numbers *rsa.Parameters) {
 	v.fips = k
 	v.hasFIPS = true
@@ -619,6 +634,7 @@ func (priv *PrivateKey) precompute(a mem.Allocator) PrecomputedValues cant {
 	return values
 }
 
+// vet:borrow precomputed
 func (priv *PrivateKey) precomputeTo(precomputed *PrecomputedValues, a mem.Allocator) cant MissingModulus, MissingPrivateExponent {
 	if priv.PublicKey.N.Sign() == 0 {
 		fail MissingModulus("crypto/rsa: missing public modulus")
@@ -656,6 +672,7 @@ func (priv *PrivateKey) precomputeTo(precomputed *PrecomputedValues, a mem.Alloc
 	precomputed.setFIPS(k, &numbers)
 }
 
+// vet:borrow precomputed
 func (priv *PrivateKey) precomputeLegacy(precomputed *PrecomputedValues, a mem.Allocator) cant PrimeTooSmall, PrimesNotCoprime {
 	N, D := priv.PublicKey.N.Bytes(), priv.D.Bytes()
 	defer free(N)
@@ -710,6 +727,8 @@ func (priv *PrivateKey) precomputeLegacy(precomputed *PrecomputedValues, a mem.A
 
 // fipsPublicKey returns the rsa.PublicKey corresponding to pub, in memory of
 // context.allocator, which the caller frees.
+//
+// vet:borrow pub
 func fipsPublicKey(pub *PublicKey) rsa.PublicKey cant {
 	N := pub.N.Bytes()
 	defer free(N)

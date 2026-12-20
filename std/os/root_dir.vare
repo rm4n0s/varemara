@@ -28,6 +28,9 @@ func useRootDirs() {
 // information of the entries is in the block of the list, after the names.
 // It returns the list (nil when there is nothing) and the error number of a
 // failure of the system.
+//
+// vet:borrow f
+// vet:result 1 own
 func readDirInRoot(f *File, n int, a mem.Allocator) ([]DirEntry, int) {
 	var buf [8192]byte
 	recs := make([dynamic]dirRec, 0, 0, a)
@@ -116,6 +119,9 @@ func readDirInRoot(f *File, n int, a mem.Allocator) ([]DirEntry, int) {
 
 // entryInfoOfRoot is the Info of an entry of a directory that a Root opened:
 // what the system said when the directory was read.
+//
+// vet:borrow name
+// vet:borrow dir
 func entryInfoOfRoot(name, dir string, src any) FileInfo cant {
 	return *src.(*FileInfo)
 }

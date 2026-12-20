@@ -30,6 +30,8 @@ func Arg(i int) string {
 
 // Output writes s to the standard output. What cannot be written is
 // dropped.
+//
+// vet:borrow s
 func Output(s string) {
 	writeString(stdout, s)
 }

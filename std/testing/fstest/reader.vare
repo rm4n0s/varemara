@@ -39,6 +39,9 @@ func readAll(r fs.File, small int) []byte cant {
 // It does reads of different sizes, until EOF.
 // If r implements [io.ReaderAt] or [io.Seeker], it also checks
 // that those operations behave as they should.
+//
+// vet:borrow file
+// vet:borrow content
 func (t *fsTester) checkReader(file string, r fs.File, content []byte) {
 	if len(content) > 0 {
 		n, err := r.Read(nil)
@@ -67,6 +70,8 @@ func (t *fsTester) checkReader(file string, r fs.File, content []byte) {
 	}
 }
 
+// vet:borrow file
+// vet:borrow content
 func (t *fsTester) checkSeeker(file string, r fs.File, s io.Seeker, content []byte) {
 	size := len(content)
 	// seek reports whether a Seek ends at want.
@@ -116,6 +121,8 @@ func (t *fsTester) checkSeeker(file string, r fs.File, s io.Seeker, content []by
 	_ = seek(middle/2, 0, middle/2) && rest(0, middle/2)
 }
 
+// vet:borrow file
+// vet:borrow content
 func (t *fsTester) checkReaderAt(file string, r io.ReaderAt, content []byte) {
 	size := len(content)
 	buf := make([]byte, size+1, context.temp)

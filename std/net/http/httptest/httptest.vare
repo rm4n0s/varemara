@@ -46,6 +46,10 @@ import (
 //
 // Allocates: the request is memory of a, which [http.Request.Free] gives back.
 // The body stays the caller's.
+//
+// vet:borrow method
+// vet:borrow target
+// vet:result 1 own
 func NewRequest(method, target string, body io.Reader, a mem.Allocator = context.allocator) *http.Request {
 	if method == "" {
 		method = "GET"

@@ -88,6 +88,8 @@ func (c *Uniform) Opaque() bool {
 // Allocates: the image and a copy of c (an interface that is a value points
 // into the function that made it, SPEC §5.1), two blocks of a. [Uniform.Free]
 // gives both back.
+//
+// vet:result 1 own
 func NewUniform(c color.Color, a mem.Allocator = context.allocator) *Uniform {
 	u := new(Uniform, a)
 	u.C = color.Copy(c, a)

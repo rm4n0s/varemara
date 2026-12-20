@@ -20,6 +20,8 @@ import (
 // ValidTrailerHeader reports whether name is a valid header field name to appear
 // in trailers.
 // See RFC 7230, Section 4.1.2
+//
+// vet:borrow name
 func ValidTrailerHeader(name string) bool {
 	name = textproto.CanonicalMIMEHeaderKey(name)
 	defer strings.Free(name)

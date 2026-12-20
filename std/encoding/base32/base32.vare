@@ -70,6 +70,8 @@ const (
 // The Encoding is returned as a value, where Go returns a pointer to new
 // memory: nothing is allocated. Its methods are called on the variable
 // that holds it.
+//
+// vet:borrow encoder
 func NewEncoding(encoder string) Encoding {
 	if len(encoder) != 32 {
 		panic("encoding alphabet is not 32-bytes long")
@@ -132,6 +134,9 @@ func (enc Encoding) WithPadding(padding rune) Encoding {
 // The encoding pads the output to a multiple of 8 bytes,
 // so Encode is not appropriate for use on individual blocks
 // of a large data stream. Use [NewEncoder] instead.
+//
+// vet:borrow dst
+// vet:borrow src
 func (enc *Encoding) Encode(dst, src []byte) {
 	if len(src) == 0 {
 		return
@@ -206,6 +211,8 @@ func (enc *Encoding) Encode(dst, src []byte) {
 //
 // dst is a dynamic array, which grows through the allocator that it holds:
 // dst = enc.AppendEncode(dst, src).
+//
+// vet:borrow src
 func (enc *Encoding) AppendEncode(dst [dynamic]byte, src []byte) [dynamic]byte {
 	n := enc.EncodedLen(len(src))
 	dst = slices.Grow(dst, n)
@@ -219,6 +226,9 @@ func (enc *Encoding) AppendEncode(dst [dynamic]byte, src []byte) [dynamic]byte {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a). For a src without bytes it is "" and no memory.
+//
+// vet:borrow src
+// vet:result 1 own
 func (enc *Encoding) EncodeToString(src []byte, a mem.Allocator = context.allocator) string {
 	if len(src) == 0 {
 		return ""
@@ -242,6 +252,8 @@ type Encoder struct {
 }
 
 // Write encodes p and writes what is complete to the writer under e.
+//
+// vet:borrow p
 func (e *Encoder) Write(p []byte) (n int) cant {
 	if e.err != nil {
 		fail e.err.Clone()
@@ -327,6 +339,8 @@ func (e *Encoder) Free() {
 //
 // Allocates: the encoder is one block of a, and is given back with its
 // method Free, after Close.
+//
+// vet:result 1 own
 func NewEncoder(enc *Encoding, w io.Writer, a mem.Allocator = context.allocator) *Encoder {
 	e := new(Encoder, a)
 	e.enc = enc
@@ -366,6 +380,9 @@ const noCorruption = -1
 // additional data is an error. This method assumes that src has been
 // stripped of all supported whitespace ('\r' and '\n').
 // The error of Go's is the place of the corruption, or noCorruption.
+//
+// vet:borrow dst
+// vet:borrow src
 func (enc *Encoding) decode(dst, src []byte) (n int, end bool, corrupt int) {
 	dsti := 0
 	olen := len(src)
@@ -471,6 +488,9 @@ func (enc *Encoding) decode(dst, src []byte) (n int, end bool, corrupt int) {
 //
 // A src with newline characters is copied without them: the copy is memory
 // of context.allocator, which is given back before Decode returns.
+//
+// vet:borrow dst
+// vet:borrow src
 func (enc *Encoding) Decode(dst, src []byte) (n int) cant CorruptInput {
 	n, corrupt := enc.decodeLines(dst, src)
 	if corrupt != noCorruption {
@@ -483,6 +503,9 @@ func (enc *Encoding) Decode(dst, src []byte) (n int) cant CorruptInput {
 // characters, and returns the place of the corruption, or noCorruption.
 // Go's always makes a copy of src; here a src without newline characters
 // is decoded where it is.
+//
+// vet:borrow dst
+// vet:borrow src
 func (enc *Encoding) decodeLines(dst, src []byte) (n, corrupt int) {
 	if !hasNewlines(src) {
 		n, _, corrupt = enc.decode(dst, src)
@@ -504,6 +527,9 @@ func (enc *Encoding) decodeLines(dst, src []byte) (n, corrupt int) {
 // number is the metadata "n". Go's returns the extended buffer beside the
 // error; a function that fails returns nothing here, and the caller would
 // lose the array, so this one changes the array of the caller.
+//
+// vet:borrow dst
+// vet:borrow src
 func (enc *Encoding) AppendDecode(dst *[dynamic]byte, src []byte) cant CorruptInput {
 	// Compute the output size without padding to avoid over allocating.
 	n := len(src)
@@ -532,6 +558,9 @@ func (enc *Encoding) AppendDecode(dst *[dynamic]byte, src []byte) cant CorruptIn
 // Allocates: the slice is the start of one block of a, as long as s, which
 // the caller frees with free(b, a). Nothing stays allocated when it fails,
 // nor for an s that decodes to no bytes.
+//
+// vet:borrow s
+// vet:result 1 own
 func (enc *Encoding) DecodeString(s string, a mem.Allocator = context.allocator) []byte cant CorruptInput {
 	buf := make([]byte, len(s), a)
 	l := stripNewlines(buf, bytesOf(s))
@@ -578,6 +607,8 @@ type Decoder struct {
 
 // readEncodedData reads at least min bytes into buf, and returns with them
 // what stopped it before it had so many: for readError, the error of r.
+//
+// vet:borrow buf
 func readEncodedData(r io.Reader, buf []byte, min int, expectsPadding bool) (n int, end readEnd, err error) {
 	for n < min && end == readOK {
 		var nn int
@@ -605,6 +636,8 @@ func readEncodedData(r io.Reader, buf []byte, min int, expectsPadding bool) (n i
 }
 
 // Read reads up to len(p) decoded bytes into p.
+//
+// vet:borrow p
 func (d *Decoder) Read(p []byte) int cant EOF, UnexpectedEOF, CorruptInput {
 	n := d.read(p)
 	if n > 0 || len(d.out) > 0 {
@@ -624,6 +657,8 @@ func (d *Decoder) Read(p []byte) int cant EOF, UnexpectedEOF, CorruptInput {
 }
 
 // read is Go's Read, which keeps what stopped it in the decoder.
+//
+// vet:borrow p
 func (d *Decoder) read(p []byte) (n int) {
 	// Use leftover decoded output from last read.
 	if len(d.out) > 0 {
@@ -711,6 +746,8 @@ type newlineFilteringReader struct {
 }
 
 // hasNewlines reports whether src has a newline character.
+//
+// vet:borrow src
 func hasNewlines(src []byte) bool {
 	if simd.Enabled() {
 		if len(src) >= linesFrom && hasSSSE3 {
@@ -731,6 +768,9 @@ func hasNewlines(src []byte) bool {
 
 // stripNewlines removes newline characters and returns the number
 // of non-newline characters copied to dst.
+//
+// vet:borrow dst
+// vet:borrow src
 func stripNewlines(dst, src []byte) int {
 	offset := 0
 	if simd.Enabled() {
@@ -749,6 +789,7 @@ func stripNewlines(dst, src []byte) int {
 	return offset
 }
 
+// vet:borrow p
 func (r *newlineFilteringReader) Read(p []byte) int cant {
 	n := try r.wrapped.Read(p)
 	for n > 0 {
@@ -776,6 +817,8 @@ func (r *newlineFilteringReader) Read(p []byte) int cant {
 //
 // Allocates: the decoder is one block of a, and is given back with its
 // method Free.
+//
+// vet:result 1 own
 func NewDecoder(enc *Encoding, r io.Reader, a mem.Allocator = context.allocator) *Decoder {
 	d := new(Decoder, a)
 	d.enc = enc
@@ -799,6 +842,9 @@ func decodedLen(n int, padChar rune) int {
 
 // bytesOf returns the bytes of s without a copy. They are only read: a
 // string is never written to.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data unsafe.Pointer

@@ -10,6 +10,8 @@ import (
 
 // asserted reports whether x is the error that a type assertion found in an
 // interface, v.(error), which still holds it.
+//
+// vet:borrow x
 func asserted(x *operand) bool {
 	if x.mode == invalid || x.expr == nil || x.typ == nil || !HoldsError(x.typ) {
 		return false
@@ -54,6 +56,8 @@ func (check *Checker) lentError(e ast.Expr) *Var {
 // kept reports a variable e that is lent and would be kept: verb says
 // how ("store", "return", "pass on", "free", "assign to"). It returns
 // false after a diagnostic.
+//
+// vet:borrow verb
 func (check *Checker) kept(e ast.Expr, verb string) bool {
 	v := check.lentError(e)
 	if v == nil {
@@ -92,6 +96,9 @@ func (check *Checker) unconverted(e ast.Expr) ast.Expr {
 
 // keptValue is kept for the value x, which may also be an assertion, and
 // either of the two under conversions.
+//
+// vet:borrow x
+// vet:borrow verb
 func (check *Checker) keptValue(x *operand, verb string) bool {
 	if x.mode == invalid || x.expr == nil {
 		return true
@@ -116,6 +123,8 @@ func (check *Checker) keptValue(x *operand, verb string) bool {
 // keeps returns how the value of an assignment in the context given is
 // kept, or "" when it is only looked at: the argument of a call is lent
 // (SPEC §9.6), but what append adds is stored.
+//
+// vet:borrow where
 func keeps(where string) string {
 	switch {
 	case where == "return statement":
@@ -132,6 +141,8 @@ func keeps(where string) string {
 // failError checks "fail e" (SPEC §9.2, P5): e is an error, which leaves
 // through the function when it is not nil. "fail f()" passes on the
 // error of a function f that can fail and has no results.
+//
+// vet:borrow s
 func (check *Checker) failError(s *ast.FailStmt) {
 	if check.sig == nil || !check.sig.cant_ {
 		check.errorf(s.Pos(), "fail in a function without cant: the function cannot fail (SPEC §9.1)")

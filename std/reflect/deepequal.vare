@@ -62,6 +62,8 @@ func (st *deepState) seen(v visit) bool {
 // Tests for deep equality using reflected types. The map argument tracks
 // comparisons that have already been seen, which allows short circuiting on
 // recursive types.
+//
+// vet:borrow st
 func deepValueEqual(v1, v2 Value, st *deepState) bool {
 	if !v1.IsValid() || !v2.IsValid() {
 		return v1.IsValid() == v2.IsValid()

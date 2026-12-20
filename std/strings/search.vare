@@ -49,6 +49,7 @@ type stringFinder struct {
 	goodSuffixSkip []int
 }
 
+// vet:result 1 own
 func makeStringFinder(pattern string, a mem.Allocator) *stringFinder {
 	f := new(stringFinder, a)
 	f.pattern = pattern
@@ -91,6 +92,8 @@ func makeStringFinder(pattern string, a mem.Allocator) *stringFinder {
 	return f
 }
 
+// vet:borrow a
+// vet:borrow b
 func longestCommonSuffix(a, b string) (i int) {
 	for ; i < len(a) && i < len(b); i++ {
 		if a[len(a)-1-i] != b[len(b)-1-i] {
@@ -102,6 +105,8 @@ func longestCommonSuffix(a, b string) (i int) {
 
 // next returns the index in text of the first occurrence of the pattern. If
 // the pattern is not found, it returns -1.
+//
+// vet:borrow text
 func (f *stringFinder) next(text string) int {
 	i := len(f.pattern) - 1
 	for i < len(text) {

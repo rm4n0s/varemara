@@ -66,6 +66,8 @@ type huffmanEncoder struct {
 //
 // Allocates: the encoder and its codes are two blocks of a, which its
 // method free gives back.
+//
+// vet:result 1 own
 func newHuffmanEncoder(size int, a mem.Allocator) *huffmanEncoder {
 	// Make capacity to next power of two.
 	c := uint(bits.Len32(uint32(size - 1)))
@@ -177,6 +179,8 @@ func fixedOffsetEncoding() *huffmanEncoder {
 }
 
 // bitLength returns the number of bits needed to encode freq.
+//
+// vet:borrow freq
 func (h *huffmanEncoder) bitLength(freq []uint16) int {
 	if simd.Enabled() && len(freq) >= sumsFrom {
 		return bitLengthVector(freq, words(h.codes))
@@ -185,6 +189,8 @@ func (h *huffmanEncoder) bitLength(freq []uint16) int {
 }
 
 // bitLengthGeneric is Go's bitLength.
+//
+// vet:borrow freq
 func (h *huffmanEncoder) bitLengthGeneric(freq []uint16) int {
 	var total int
 	for i, f := range freq {
@@ -197,6 +203,8 @@ func (h *huffmanEncoder) bitLengthGeneric(freq []uint16) int {
 
 // bitLengthRaw will return the number of bits needed to encode b.
 // For unset codes 1 bit/entry will be added.
+//
+// vet:borrow b
 func (h *huffmanEncoder) bitLengthRaw(b []byte) int {
 	var total int
 	for _, f := range b {
@@ -207,6 +215,8 @@ func (h *huffmanEncoder) bitLengthRaw(b []byte) int {
 
 // canEncodeLen returns the number of bits to encode freq.
 // It returns math.MaxInt32 if freq cannot be encoded.
+//
+// vet:borrow freq
 func (h *huffmanEncoder) canEncodeLen(freq []uint16) int {
 	if simd.Enabled() && len(freq) >= sumsFrom {
 		return canEncodeLenVector(freq, words(h.codes))
@@ -215,6 +225,8 @@ func (h *huffmanEncoder) canEncodeLen(freq []uint16) int {
 }
 
 // canEncodeLenGeneric is Go's canEncodeLen.
+//
+// vet:borrow freq
 func (h *huffmanEncoder) canEncodeLenGeneric(freq []uint16) int {
 	var total int
 	for i, f := range freq {
@@ -242,6 +254,8 @@ func (h *huffmanEncoder) canEncodeLenGeneric(freq []uint16) int {
 //
 // maxBits is the maximum number of bits that should be used to encode any literal.
 // It must be less than 16.
+//
+// vet:borrow list
 func (h *huffmanEncoder) bitCounts(list []literalNode, maxBits int32) []int32 {
 	if maxBits >= maxBitsLimit {
 		panic("flate: maxBits too large")
@@ -364,6 +378,9 @@ func (h *huffmanEncoder) bitCounts(list []literalNode, maxBits int32) []int32 {
 
 // assignEncodingAndSize assigns bit counts and encodings to the leaves
 // as specified in RFC 1951 3.2.2.
+//
+// vet:borrow bitCount
+// vet:borrow list
 func (h *huffmanEncoder) assignEncodingAndSize(bitCount []int32, list []literalNode) {
 	code := uint16(0)
 	for n, bits := range bitCount {
@@ -391,6 +408,8 @@ func (h *huffmanEncoder) assignEncodingAndSize(bitCount []int32, list []literalN
 // generate rewrites h to be the Huffman code for the given frequency count.
 // freq[i] is the frequency of literal i, and maxBits is the maximum number
 // of bits to use for any literal.
+//
+// vet:borrow freq
 func (h *huffmanEncoder) generate(freq []uint16, maxBits int32) {
 	list := h.freqcache[:len(freq)+1]
 	codes := h.codes[:len(freq)]
@@ -428,6 +447,8 @@ func (h *huffmanEncoder) generate(freq []uint16, maxBits int32) {
 	h.assignEncodingAndSize(bitCount, list)
 }
 
+// vet:borrow b
+// vet:borrow h
 func histogram(b []byte, h []uint16) {
 	if len(b) >= 8<<10 {
 		histogramSplit(b, h)
@@ -439,6 +460,8 @@ func histogram(b []byte, h []uint16) {
 	}
 }
 
+// vet:borrow b
+// vet:borrow h
 func histogramSplit(b []byte, h []uint16) {
 	// Walk four quarters in parallel.
 	// Tested to be faster than walking halves.

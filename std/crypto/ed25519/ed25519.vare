@@ -94,6 +94,8 @@ func (priv *PrivateKey) Equal(x crypto.PrivateKey) bool {
 //
 // Allocates: the seed is new memory of a, which the caller frees with
 // free(seed, a). priv[:SeedSize] is a view of the same bytes.
+//
+// vet:result 1 own
 func (priv *PrivateKey) Seed(a mem.Allocator = context.allocator) []byte {
 	seed := make([]byte, SeedSize, a)
 	copy(seed, priv[:SeedSize])
@@ -116,6 +118,9 @@ func (priv *PrivateKey) Seed(a mem.Allocator = context.allocator) []byte {
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(signature, a).
+//
+// vet:borrow message
+// vet:result 1 own
 func (priv *PrivateKey) Sign(rand io.Reader, message []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant BadHashLength, BadContextLength, UnsupportedHash {
 	hash := opts.HashFunc()
 	ctx := ""
@@ -177,6 +182,8 @@ func GenerateKey(random io.Reader) (PublicKey, PrivateKey) cant {
 // len(seed) is not [SeedSize]. This function is provided for interoperability
 // with RFC 8032. RFC 8032's private keys correspond to seeds in this
 // package.
+//
+// vet:borrow seed
 func NewKeyFromSeed(seed []byte) PrivateKey {
 	if len(seed) != SeedSize {
 		panic(strings.Concat(context.temp, "ed25519: bad seed length: ", strconv.Itoa(len(seed), context.temp)))
@@ -191,6 +198,9 @@ func NewKeyFromSeed(seed []byte) PrivateKey {
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(signature, a).
+//
+// vet:borrow message
+// vet:result 1 own
 func Sign(privateKey PrivateKey, message []byte, a mem.Allocator = context.allocator) []byte {
 	k := newExpandedKey(&privateKey)
 	signature := make([]byte, SignatureSize, a)
@@ -202,6 +212,9 @@ func Sign(privateKey PrivateKey, message []byte, a mem.Allocator = context.alloc
 //
 // The inputs are not considered confidential, and may leak through timing side
 // channels, or if an attacker has control of part of the inputs.
+//
+// vet:borrow message
+// vet:borrow sig
 func Verify(publicKey PublicKey, message, sig []byte) bool {
 	var k decodedKey
 	return k.decode(&publicKey) && len(sig) == SignatureSize && verifyWithDom(&k, message, sig, domPrefixPure, "")
@@ -222,6 +235,10 @@ func Verify(publicKey PublicKey, message, sig []byte) bool {
 // publicKey, with BadSignatureLength when it does not have [SignatureSize] bytes,
 // with BadPublicKey when publicKey is no point of the curve, and with
 // BadHashLength, BadContextLength and UnsupportedHash as PrivateKey.Sign does.
+//
+// vet:borrow message
+// vet:borrow sig
+// vet:borrow opts
 func VerifyWithOptions(publicKey PublicKey, message, sig []byte, opts *Options) cant BadPublicKey, UnsupportedHash, BadHashLength, BadContextLength, BadSignatureLength, InvalidSignature {
 	var k decodedKey
 	if !k.decode(&publicKey) {

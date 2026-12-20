@@ -70,6 +70,11 @@ func freeHash(h hash.Hash) { hash.Free(h) }
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(sig, a).
+//
+// vet:borrow priv
+// vet:borrow digest
+// vet:borrow opts
+// vet:result 1 own
 func SignPSS(random io.Reader, priv *PrivateKey, hash crypto.Hash, digest []byte, opts *PSSOptions, a mem.Allocator = context.allocator) []byte cant HashUnavailable, InvalidSaltLength, MessageTooLong, Decryption {
 	try checkPublicKeySize(&priv.PublicKey)
 
@@ -129,6 +134,11 @@ func SignPSS(random io.Reader, priv *PrivateKey, hash crypto.Hash, digest []byte
 //
 // The inputs are not considered confidential, and may leak through timing side
 // channels, or if an attacker has control of part of the inputs.
+//
+// vet:borrow pub
+// vet:borrow digest
+// vet:borrow sig
+// vet:borrow opts
 func VerifyPSS(pub *PublicKey, hash crypto.Hash, digest []byte, sig []byte, opts *PSSOptions) cant HashUnavailable, Verification {
 	try checkPublicKeySize(pub)
 
@@ -180,6 +190,11 @@ func VerifyPSS(pub *PublicKey, hash crypto.Hash, digest []byte, sig []byte, opts
 //
 // Allocates: the ciphertext is new memory of a, which the caller frees with
 // free(ciphertext, a).
+//
+// vet:borrow pub
+// vet:borrow msg
+// vet:borrow label
+// vet:result 1 own
 func EncryptOAEP(hash hash.Hash, random io.Reader, pub *PublicKey, msg []byte, label []byte, a mem.Allocator = context.allocator) []byte cant MessageTooLong {
 	ciphertext, ok := try encryptOAEP(hash, hash, random, pub, msg, label, a)
 	if !ok {
@@ -200,6 +215,11 @@ func EncryptOAEP(hash hash.Hash, random io.Reader, pub *PublicKey, msg []byte, l
 // ([crypto.Hash.Available]).
 //
 // Allocates: as [EncryptOAEP].
+//
+// vet:borrow pub
+// vet:borrow msg
+// vet:borrow opts
+// vet:result 1 own
 func EncryptOAEPWithOptions(random io.Reader, pub *PublicKey, msg []byte, opts *OAEPOptions, a mem.Allocator = context.allocator) []byte cant HashUnavailable, MessageTooLong {
 	if h, ok := opts.available(); !ok {
 		fail HashUnavailable("crypto/rsa: requested hash function unavailable", hash: h.String(context.temp))
@@ -236,6 +256,11 @@ func (opts *OAEPOptions) newHashes() (h, mgfHash hash.Hash) {
 }
 
 // encryptOAEP returns false when the message is too long.
+//
+// vet:borrow pub
+// vet:borrow msg
+// vet:borrow label
+// vet:result 1 own
 func encryptOAEP(hash hash.Hash, mgfHash hash.Hash, random io.Reader, pub *PublicKey, msg []byte, label []byte, a mem.Allocator) ([]byte, bool) cant {
 	try checkPublicKeySize(pub)
 
@@ -267,6 +292,11 @@ func encryptOAEP(hash hash.Hash, mgfHash hash.Hash, random io.Reader, pub *Publi
 //
 // Allocates: the plaintext is new memory of a, which the caller frees with
 // free(plaintext, a).
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:borrow label
+// vet:result 1 own
 func DecryptOAEP(hash hash.Hash, random io.Reader, priv *PrivateKey, ciphertext []byte, label []byte, a mem.Allocator = context.allocator) []byte cant Decryption {
 	defer hash.Reset()
 	plaintext, ok := try decryptOAEP(hash, hash, priv, ciphertext, label, a)
@@ -278,6 +308,11 @@ func DecryptOAEP(hash hash.Hash, random io.Reader, priv *PrivateKey, ciphertext 
 
 // decryptOAEP returns false when there is no plaintext. It fails when the key is
 // wrong, which the ciphertext has nothing to do with.
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:borrow label
+// vet:result 1 own
 func decryptOAEP(hash, mgfHash hash.Hash, priv *PrivateKey, ciphertext []byte, label []byte, a mem.Allocator) ([]byte, bool) cant {
 	try checkPublicKeySize(&priv.PublicKey)
 
@@ -291,6 +326,8 @@ func decryptOAEP(hash, mgfHash hash.Hash, priv *PrivateKey, ciphertext []byte, l
 
 // hashName returns the name of the hash function for the functions of PKCS #1 v1.5,
 // in memory of context.allocator: no name for 0.
+//
+// vet:result 1 own
 func hashName(h crypto.Hash) string {
 	if h == 0 {
 		return ""
@@ -317,6 +354,10 @@ func hashName(h crypto.Hash) string {
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(sig, a).
+//
+// vet:borrow priv
+// vet:borrow hashed
+// vet:result 1 own
 func SignPKCS1v15(random io.Reader, priv *PrivateKey, hash crypto.Hash, hashed []byte, a mem.Allocator = context.allocator) []byte cant WrongHashLength, MessageTooLong, Decryption {
 	if hash != 0 && len(hashed) != hash.Size() {
 		fail WrongHashLength("crypto/rsa: input must be hashed message", size: len(hashed), want: hash.Size())
@@ -351,6 +392,10 @@ func SignPKCS1v15(random io.Reader, priv *PrivateKey, hash crypto.Hash, hashed [
 //
 // The inputs are not considered confidential, and may leak through timing side
 // channels, or if an attacker has control of part of the inputs.
+//
+// vet:borrow pub
+// vet:borrow hashed
+// vet:borrow sig
 func VerifyPKCS1v15(pub *PublicKey, hash crypto.Hash, hashed []byte, sig []byte) cant WrongHashLength, Verification {
 	if hash != 0 && len(hashed) != hash.Size() {
 		fail WrongHashLength("crypto/rsa: input must be hashed message", size: len(hashed), want: hash.Size())

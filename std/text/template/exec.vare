@@ -76,6 +76,8 @@ func (s *state) pop(mark int) {
 
 // setVar overwrites the last declared variable with the given name.
 // Used by variable assignments.
+//
+// vet:borrow name
 func (s *state) setVar(name string, value reflect.Value) cant {
 	for i := s.mark() - 1; i >= 0; i-- {
 		if s.vars[i].name == name {
@@ -92,6 +94,8 @@ func (s *state) setTopVar(n int, value reflect.Value) {
 }
 
 // varValue returns the value of the named variable.
+//
+// vet:borrow name
 func (s *state) varValue(name string) reflect.Value cant {
 	for i := s.mark() - 1; i >= 0; i-- {
 		if s.vars[i].name == name {
@@ -171,6 +175,8 @@ func showValue(v reflect.Value) string {
 // template failed the metadata cause is the tag of its failure.
 
 // errorf records an error of the execution and terminates processing.
+//
+// vet:borrow format
 func (s *state) errorf(format string, args ...any) cant {
 	try s.errorfCause(nil, format, args...)
 }
@@ -178,6 +184,8 @@ func (s *state) errorf(format string, args ...any) cant {
 // errorfCause is errorf for the failure of a function, whose error is cause.
 // The error is a block of the allocator of the caller of Execute, since the
 // memory of the execution is gone when Execute returns.
+//
+// vet:borrow format
 func (s *state) errorfCause(cause error, format string, args ...any) cant Exec {
 	name := s.tmpl.Name()
 	msg := fmt.SprintfIn(context.temp, format, args...)
@@ -199,6 +207,8 @@ func (s *state) errorfCause(cause error, format string, args ...any) cant Exec {
 }
 
 // lineOf returns the line of a location "name:line:col" that ErrorContext made.
+//
+// vet:borrow location
 func lineOf(location string) int {
 	i := strings.LastIndex(location, ":")
 	if i < 0 {
@@ -217,6 +227,8 @@ func lineOf(location string) int {
 
 // write writes p to the output of the template. The writer runs with the
 // allocator of the caller of Execute, not the memory of the execution.
+//
+// vet:borrow p
 func (s *state) write(p []byte) cant {
 	context.allocator = s.base
 	_ = try s.wr.Write(p)
@@ -229,6 +241,8 @@ func (s *state) write(p []byte) cant {
 // the output writer.
 // A template may be executed safely in parallel, although if parallel
 // executions share a Writer the output may be interleaved.
+//
+// vet:borrow name
 func (t *Template) ExecuteTemplate(wr io.Writer, name string, data any) cant Exec {
 	// The template that Lookup finds is not given back before it runs.
 	c := t.common
@@ -286,6 +300,8 @@ func (t *Template) Execute(wr io.Writer, data any) cant Exec {
 	}
 }
 
+// vet:borrow arena
+// vet:borrow scratch
 func (t *Template) execute(wr io.Writer, data any, arena, scratch *mem.Arena) cant {
 	state := &state{
 		tmpl:    t,
@@ -312,6 +328,8 @@ func (t *Template) execute(wr io.Writer, data any, arena, scratch *mem.Arena) ca
 // it returns the empty string. For generating an error message here
 // and in [html/template]. Allocates: the caller frees the result with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (t *Template) DefinedTemplates(a mem.Allocator = context.allocator) string {
 	if t.common == nil {
 		return ""
@@ -456,6 +474,8 @@ func isTrue(val reflect.Value) (truth, ok bool) {
 // variables of the pipeline, walks the list, and takes the variables off the
 // stack again. It reports the flow of the body, where Go's recovers the panic
 // of {{continue}} and lets the loop recover that of {{break}}.
+//
+// vet:borrow r
 func (s *state) oneIteration(r *parse.RangeNode, mark int, index, elem reflect.Value) flow cant {
 	if len(r.Pipe.Decl) > 0 {
 		if r.Pipe.IsAssign {
@@ -647,6 +667,7 @@ func (s *state) evalPipeline(dot reflect.Value, pipe *parse.PipeNode) (value ref
 	return value
 }
 
+// vet:borrow args
 func (s *state) notAFunction(args []parse.Node, final reflect.Value) cant {
 	if len(args) > 1 || !isMissing(final) {
 		try s.errorf("can't give argument to non-function %s", args[0])
@@ -719,19 +740,23 @@ func (s *state) idealConstant(constant *parse.NumberNode) reflect.Value cant {
 	return zero
 }
 
+// vet:borrow s
 func isRuneInt(s string) bool {
 	return len(s) > 0 && s[0] == '\''
 }
 
+// vet:borrow s
 func isHexInt(s string) bool {
 	return len(s) > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') && !strings.ContainsAny(s, "pP")
 }
 
+// vet:borrow args
 func (s *state) evalFieldNode(dot reflect.Value, field *parse.FieldNode, args []parse.Node, final reflect.Value) reflect.Value cant {
 	s.at(field)
 	return try s.evalFieldChain(dot, dot, field, field.Ident, args, final)
 }
 
+// vet:borrow args
 func (s *state) evalChainNode(dot reflect.Value, chain *parse.ChainNode, args []parse.Node, final reflect.Value) reflect.Value cant {
 	s.at(chain)
 	if len(chain.Field) == 0 {
@@ -745,6 +770,7 @@ func (s *state) evalChainNode(dot reflect.Value, chain *parse.ChainNode, args []
 	return try s.evalFieldChain(dot, pipe, chain, chain.Field, args, final)
 }
 
+// vet:borrow args
 func (s *state) evalVariableNode(dot reflect.Value, variable *parse.VariableNode, args []parse.Node, final reflect.Value) reflect.Value cant {
 	// $x.Field has $x as the first ident, Field as the second. Eval the var, then the fields.
 	s.at(variable)
@@ -759,6 +785,9 @@ func (s *state) evalVariableNode(dot reflect.Value, variable *parse.VariableNode
 // evalFieldChain evaluates .X.Y.Z possibly followed by arguments.
 // dot is the environment in which to evaluate arguments, while
 // receiver is the value being walked along the chain.
+//
+// vet:borrow ident
+// vet:borrow args
 func (s *state) evalFieldChain(dot, receiver reflect.Value, node parse.Node, ident []string, args []parse.Node, final reflect.Value) reflect.Value cant {
 	n := len(ident)
 	for i := 0; i < n-1; i++ {
@@ -768,6 +797,7 @@ func (s *state) evalFieldChain(dot, receiver reflect.Value, node parse.Node, ide
 	return try s.evalField(dot, ident[n-1], node, args, final, receiver)
 }
 
+// vet:borrow args
 func (s *state) evalFunction(dot reflect.Value, node *parse.IdentifierNode, cmd parse.Node, args []parse.Node, final reflect.Value) reflect.Value cant {
 	s.at(node)
 	name := node.Ident
@@ -781,6 +811,8 @@ func (s *state) evalFunction(dot reflect.Value, node *parse.IdentifierNode, cmd 
 // evalField evaluates an expression like (.Field) or (.Field arg1 arg2).
 // The 'final' argument represents the return value from the preceding
 // value of the pipeline, if any.
+//
+// vet:borrow args
 func (s *state) evalField(dot reflect.Value, fieldName string, node parse.Node, args []parse.Node, final, receiver reflect.Value) reflect.Value cant {
 	if !receiver.IsValid() {
 		if s.tmpl.option.missingKey == mapError { // Treat invalid value as missing map key.
@@ -876,6 +908,8 @@ func (s *state) evalField(dot reflect.Value, fieldName string, node parse.Node, 
 // hasValueMethod reports whether the method set of the type typ has the method
 // called name: a method that takes its receiver by value, which a pointer to
 // the type has through a function that reads what the pointer points to.
+//
+// vet:borrow name
 func hasValueMethod(typ reflect.Type, name string) bool {
 	_, ok := typ.MethodByName(name)
 	return ok
@@ -891,6 +925,9 @@ var (
 // evalCall executes a function or method call. If it's a method, fun already has the receiver bound, so
 // it looks just like a function call. The arg list, if non-nil, includes (in the manner of the shell), arg[0]
 // as the function itself.
+//
+// vet:borrow name
+// vet:borrow args
 func (s *state) evalCall(dot, fun reflect.Value, isBuiltin bool, node parse.Node, name string, args []parse.Node, final reflect.Value) reflect.Value cant {
 	if args != nil {
 		args = args[1:] // Zeroth arg is function name/node; not passed to function.
@@ -1012,6 +1049,9 @@ func (s *state) evalCall(dot, fun reflect.Value, isBuiltin bool, node parse.Node
 }
 
 // appendValue returns argv with v behind it: a new slice of a.
+//
+// vet:borrow argv
+// vet:result 1 own
 func appendValue(argv []reflect.Value, v reflect.Value, a mem.Allocator) []reflect.Value {
 	r := make([]reflect.Value, len(argv)+1, a)
 	copy(r, argv)

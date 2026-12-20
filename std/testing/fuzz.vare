@@ -152,6 +152,8 @@ func (f *F) Helper() {}
 
 // Logf notes a line of the report of the fuzz function: see T.Logf.
 //
+// vet:borrow format
+//
 //vare:caller
 func (f *F) Logf(format string, args ...any) {
 	file, line := runtime.Caller()
@@ -167,6 +169,8 @@ func (f *F) Log(args ...any) {
 }
 
 // Errorf is Logf, and the fuzz function has failed. It goes on.
+//
+// vet:borrow format
 //
 //vare:caller
 func (f *F) Errorf(format string, args ...any) {
@@ -185,6 +189,8 @@ func (f *F) Error(args ...any) {
 }
 
 // Fatalf is Logf, and the fuzz function has failed and ends at once.
+//
+// vet:borrow format
 //
 //vare:caller
 func (f *F) Fatalf(format string, args ...any) {
@@ -266,6 +272,8 @@ func fuzzValueOf(a any) (FuzzValue, bool) {
 }
 
 // cloneBytes returns a copy of p in memory of context.temp.
+//
+// vet:borrow p
 func cloneBytes(p []byte) []byte {
 	out := make([]byte, len(p), context.temp)
 	copy(out, p)
@@ -273,6 +281,8 @@ func cloneBytes(p []byte) []byte {
 }
 
 // cloneString returns the bytes of s in memory of context.temp.
+//
+// vet:borrow s
 func cloneString(s string) []byte {
 	out := make([]byte, len(s), context.temp)
 	for i := 0; i < len(s); i++ {
@@ -344,6 +354,9 @@ func (f *F) Fuzz(ff any) {
 }
 
 // joinName returns a and b in one string of context.temp.
+//
+// vet:borrow a
+// vet:borrow b
 func joinName(a, b string) string {
 	out := make([]byte, len(a)+len(b), context.temp)
 	for i := 0; i < len(a); i++ {
@@ -356,6 +369,9 @@ func joinName(a, b string) string {
 }
 
 // mismatch returns "" when the values have the kinds, and what differs otherwise.
+//
+// vet:borrow kinds
+// vet:borrow args
 func mismatch(kinds []FuzzKind, args []FuzzValue) string {
 	if len(args) != len(kinds) {
 		var b buffer

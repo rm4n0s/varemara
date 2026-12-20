@@ -13,6 +13,8 @@ import (
 // declare puts obj into scope under the name of ident and records the
 // definition. A name that the scope has already is a mistake. pos is where
 // the name starts to be visible in a function; NoPos means everywhere.
+//
+// vet:borrow ident
 func (check *Checker) declare(scope *Scope, ident *ast.Ident, obj Object, pos scanner.Pos) {
 	// "_" declares nothing, and may be declared any number of times.
 	if obj.Name() != "_" {
@@ -70,6 +72,8 @@ func (check *Checker) collectInit(obj *Func, info *declInfo) {
 
 // declarePkgObj declares a package-level object and remembers its
 // declaration.
+//
+// vet:borrow ident
 func (check *Checker) declarePkgObj(ident *ast.Ident, obj Object, d *declInfo) {
 	if ident.Name == "init" {
 		// The name is of the functions init alone, as in Go.
@@ -115,6 +119,7 @@ func (check *Checker) collectObjects() {
 	}
 }
 
+// vet:borrow d
 func (check *Checker) collectGenDecl(fileScope *Scope, d *ast.GenDecl) {
 	pkg := check.pkg
 	a := context.allocator
@@ -211,6 +216,9 @@ func (check *Checker) collectFuncDecl(fileScope *Scope, d *ast.FuncDecl) {
 
 // arityMatch checks that a const or var declaration has as many values as
 // names. For a constant that repeats the one before, init is that one.
+//
+// vet:borrow s
+// vet:borrow init
 func (check *Checker) arityMatch(s, init *ast.ValueSpec) {
 	l := len(s.Names)
 	r := len(s.Values)
@@ -358,6 +366,8 @@ func (check *Checker) validCycle(obj Object) bool {
 
 // firstInSrc returns the index of the object of path that comes first in
 // the source.
+//
+// vet:borrow path
 func firstInSrc(path []Object) int {
 	first, pos := 0, path[0].Pos()
 	for i, o := range path[1:] {
@@ -370,6 +380,8 @@ func firstInSrc(path []Object) int {
 
 // cycleError reports a cycle of declarations, starting with the object
 // that comes first in the source.
+//
+// vet:borrow cycle
 func (check *Checker) cycleError(cycle []Object) {
 	start := firstInSrc(cycle)
 	obj := cycle[start]
@@ -445,6 +457,8 @@ func (check *Checker) validType(t Type, path []*Named) bool {
 }
 
 // constDecl resolves the declaration of a constant.
+//
+// vet:borrow obj
 func (check *Checker) constDecl(obj *Const, typ, init ast.Expr, inherited bool) {
 	// The value of iota is the index of the constant in its group, which
 	// collectObjects left in obj.val.
@@ -478,6 +492,9 @@ func (check *Checker) constDecl(obj *Const, typ, init ast.Expr, inherited bool) 
 }
 
 // initConst gives the constant lhs the value of x.
+//
+// vet:borrow lhs
+// vet:borrow x
 func (check *Checker) initConst(lhs *Const, x *operand) {
 	if x.mode == invalid || !isValid(x.typ) || lhs.typ != nil && !isValid(lhs.typ) {
 		if lhs.typ == nil {
@@ -504,6 +521,9 @@ func (check *Checker) initConst(lhs *Const, x *operand) {
 
 // varDecl resolves the declaration of a package-level variable. lhs is not
 // nil when several variables share one value.
+//
+// vet:borrow obj
+// vet:borrow lhs
 func (check *Checker) varDecl(obj *Var, lhs []*Var, typ, init ast.Expr) {
 	if typ != nil {
 		obj.typ = check.varType(typ)
@@ -549,6 +569,10 @@ func (check *Checker) varDecl(obj *Var, lhs []*Var, typ, init ast.Expr) {
 // initVar gives the variable lhs the value of x. A variable without a
 // declared type takes the type of x. where says what is being done, for the
 // messages.
+//
+// vet:borrow lhs
+// vet:borrow x
+// vet:borrow where
 func (check *Checker) initVar(lhs *Var, x *operand, where string) {
 	check.noIfaceTag(x) // no value, and no type for the variable
 	if x.mode == invalid || !isValid(x.typ) || lhs.typ != nil && !isValid(lhs.typ) {
@@ -582,6 +606,8 @@ func (check *Checker) initVar(lhs *Var, x *operand, where string) {
 }
 
 // typeDecl resolves the declaration of a type.
+//
+// vet:borrow obj
 func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 	tdecl := d.tdecl
 	if tdecl.TypeParams != nil {
@@ -619,6 +645,8 @@ func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 
 // notPacked reports //vare:packed above a declaration that is no type:
 // the directive is for a struct type and would be lost here.
+//
+// vet:borrow list
 func (check *Checker) notPacked(list []*ast.Directive, pos scanner.Pos) {
 	if directive(list, "packed") != nil {
 		check.errorf(pos, "//vare:packed is for a struct type")
@@ -627,6 +655,8 @@ func (check *Checker) notPacked(list []*ast.Directive, pos scanner.Pos) {
 
 // notCPU reports //vare:cpu above a declaration that is no function: the
 // directive says what a function may use and would be lost here.
+//
+// vet:borrow list
 func (check *Checker) notCPU(list []*ast.Directive, pos scanner.Pos) {
 	if directive(list, "cpu") != nil {
 		check.errorf(pos, "//vare:cpu is for a function or a method")

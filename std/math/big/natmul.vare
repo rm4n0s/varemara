@@ -17,6 +17,10 @@ var karatsubaThreshold = 40 // see calibrate_test.go
 
 // mul sets z = x*y, using stk for temporary storage.
 // The caller may pass stk == nil to request that mul obtain and release one itself.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func (z nat) mul(stk *stack, x, y []Word) nat {
 	m := len(x)
 	n := len(y)
@@ -69,6 +73,11 @@ func mulStack(n int) int {
 
 // mulTo sets z = x*y. z has len(x) + len(y) words and is no alias for x or
 // y. The result is not normalized.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func mulTo(stk *stack, z, x, y []Word) {
 	if len(x) < len(y) {
 		x, y = y, x
@@ -118,6 +127,9 @@ var karatsubaSqrThreshold = 80 // see calibrate_test.go
 
 // sqr sets z = x*x, using stk for temporary storage.
 // The caller may pass stk == nil to request that sqr obtain and release one itself.
+//
+// vet:borrow stk
+// vet:borrow x
 func (z nat) sqr(stk *stack, x []Word) nat {
 	n := len(x)
 	switch {
@@ -160,6 +172,10 @@ func (z nat) sqr(stk *stack, x []Word) nat {
 
 // sqrTo sets z = x*x. z has 2*len(x) words and is no alias for x. The
 // result is not normalized.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow x
 func sqrTo(stk *stack, z, x []Word) {
 	n := len(x)
 	if n == 0 {
@@ -176,6 +192,10 @@ func sqrTo(stk *stack, z, x []Word) {
 // by about a factor of 2, but slower for small arguments due to overhead.
 // Requirements: len(x) > 0, len(z) == 2*len(x)
 // The (non-normalized) result is placed in z.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow x
 func basicSqr(stk *stack, z, x []Word) {
 	n := len(x)
 	if n < basicSqrThreshold {
@@ -199,6 +219,8 @@ func basicSqr(stk *stack, z, x []Word) {
 }
 
 // mulAddWW returns z = x*y + r.
+//
+// vet:borrow x
 func (z nat) mulAddWW(x []Word, y, r Word) nat {
 	m := len(x)
 	if m == 0 || y == 0 {
@@ -214,6 +236,10 @@ func (z nat) mulAddWW(x []Word, y, r Word) nat {
 
 // basicMul multiplies x and y and leaves the result in z.
 // The (non-normalized) result is placed in z[0 : len(x) + len(y)].
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func basicMul(z, x, y []Word) {
 	clear(z[0 : len(x)+len(y)]) // initialize z
 	for i, d := range y {
@@ -227,6 +253,11 @@ func basicMul(z, x, y []Word) {
 // writing the (non-normalized) result to z.
 // x and y must have the same length n,
 // and z must have length twice that.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func karatsuba(stk *stack, z, x, y []Word) {
 	n := len(y)
 	if len(x) != n || len(z) != 2*n {
@@ -288,6 +319,8 @@ func karatsuba(stk *stack, z, x, y []Word) {
 }
 
 // negate sets z to -z, in two's complement.
+//
+// vet:borrow z
 func negate(z []Word) {
 	for i, d := range z {
 		z[i] = ^d
@@ -300,6 +333,10 @@ func negate(z []Word) {
 // z must have length 2*len(x).
 // It is analogous to [karatsuba] but can run faster
 // knowing both multiplicands are the same value.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow x
 func karatsubaSqr(stk *stack, z, x []Word) {
 	n := len(x)
 	if len(z) != 2*n {

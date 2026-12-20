@@ -16,6 +16,9 @@ import (
 // Allocates: the slice is one block of a, which the caller frees with
 // free(b, a). For the empty string the slice is empty, not nil, and no
 // memory.
+//
+// vet:borrow s
+// vet:result 1 own
 func Bytes(s string, a mem.Allocator = context.allocator) []byte {
 	b := make([]byte, len(s), a)
 	copy(b, bytesOf(s))
@@ -26,6 +29,9 @@ func Bytes(s string, a mem.Allocator = context.allocator) []byte {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // Free(s, a). For a slice without bytes it is "" and no memory.
+//
+// vet:borrow b
+// vet:result 1 own
 func FromBytes(b []byte, a mem.Allocator = context.allocator) string {
 	if len(b) == 0 {
 		return ""
@@ -40,6 +46,9 @@ func FromBytes(b []byte, a mem.Allocator = context.allocator) string {
 //
 // Allocates: the slice is one block of a, which the caller frees with
 // free(runes, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func Runes(s string, a mem.Allocator = context.allocator) []rune {
 	t := make([]rune, utf8.RuneCountInString(s), a)
 	i := 0
@@ -55,6 +64,9 @@ func Runes(s string, a mem.Allocator = context.allocator) []rune {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // Free(s, a). For no runes it is "" and no memory.
+//
+// vet:borrow runes
+// vet:result 1 own
 func FromRunes(runes []rune, a mem.Allocator = context.allocator) string {
 	n := 0
 	for _, r := range runes {
@@ -81,6 +93,8 @@ func FromRunes(runes []rune, a mem.Allocator = context.allocator) string {
 //
 // Allocates: the string is one block of a, of one to four bytes, which
 // the caller frees with Free(s, a).
+//
+// vet:result 1 own
 func FromRune(r rune, a mem.Allocator = context.allocator) string {
 	var buf [utf8.UTFMax]byte
 	n := utf8.EncodeRune(buf[:], r)

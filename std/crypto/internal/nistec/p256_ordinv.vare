@@ -11,6 +11,8 @@ import "math/bits"
 // P256OrdInverse sets k to the inverse of k modulo ord(G). k is encoded as four
 // uint64 limbs in little-endian order, and must be reduced. If k is zero, the
 // result is zero.
+//
+// vet:borrow k
 func P256OrdInverse(k *[4]uint64) {
 	// Inversion is implemented as exponentiation by n - 2, per Fermat's little theorem.
 	//
@@ -106,6 +108,10 @@ func P256OrdInverse(k *[4]uint64) {
 type p256OrdMontElement [4]uint64
 
 // p256OrdMul multiplies two field elements in the Montgomery domain.
+//
+// vet:borrow out1
+// vet:borrow arg1
+// vet:borrow arg2
 func p256OrdMul(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, arg2 *p256OrdMontElement) {
 	x1 := arg1[1]
 	x2 := arg1[2]
@@ -240,6 +246,9 @@ func p256OrdMul(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, arg2 *p256Or
 }
 
 // p256OrdSqr squares n times a field element in the Montgomery domain.
+//
+// vet:borrow out1
+// vet:borrow arg1
 func p256OrdSqr(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, n int) {
 	x1 := arg1[1]
 	x2 := arg1[2]
@@ -378,6 +387,9 @@ func p256OrdSqr(out1 *p256OrdMontElement, arg1 *p256OrdMontElement, n int) {
 }
 
 // p256OrdFromMontgomery translates a field element out of the Montgomery domain.
+//
+// vet:borrow out1
+// vet:borrow arg1
 func p256OrdFromMontgomery(out1 *p256OrdElement, arg1 *p256OrdMontElement) {
 	x1 := arg1[0]
 	_, x2 := bits.Mul64(x1, 0xccd1c8aaee00bc4f)
@@ -450,6 +462,9 @@ func p256OrdFromMontgomery(out1 *p256OrdElement, arg1 *p256OrdMontElement) {
 }
 
 // p256OrdToMontgomery translates a field element into the Montgomery domain.
+//
+// vet:borrow out1
+// vet:borrow arg1
 func p256OrdToMontgomery(out1 *p256OrdMontElement, arg1 *p256OrdElement) {
 	x1 := arg1[1]
 	x2 := arg1[2]

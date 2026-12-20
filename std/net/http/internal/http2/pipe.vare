@@ -118,6 +118,8 @@ func (p *pipe) Len() int {
 // from the buffer into p. When the pipe was closed (CloseWithError,
 // BreakWithError) and there is no data to give, Read fails with a copy of the error
 // that closed it, or with its tag EOF when it was closed with the end.
+//
+// vet:borrow d
 func (p *pipe) Read(d []byte) (n int) cant EOF {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -155,6 +157,8 @@ func (p *pipe) Read(d []byte) (n int) cant EOF {
 
 // Write copies bytes from p into the buffer and wakes a reader.
 // It is an error to write more data than the buffer can hold.
+//
+// vet:borrow d
 func (p *pipe) Write(d []byte) (n int) cant ClosedPipeWrite, UninitializedPipeWrite {
 	p.mu.Lock()
 	defer p.mu.Unlock()

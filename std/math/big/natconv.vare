@@ -302,11 +302,15 @@ func (z *nat) scan(r io.ByteScanner, base int, fracOk bool) (b, count int) cant 
 //
 // Allocates: the bytes are the start of one block of a, which the caller
 // frees with free(b, a).
+//
+// vet:result 1 own
 func (x nat) utoa(base int, a mem.Allocator = context.allocator) []byte {
 	return x.itoa(false, base, a)
 }
 
 // itoa is like utoa but it prepends a '-' if neg && x != 0.
+//
+// vet:result 1 own
 func (x nat) itoa(neg bool, base int, a mem.Allocator = context.allocator) []byte {
 	var stk stack
 	defer stk.free()
@@ -325,6 +329,9 @@ func stringOf(b [dynamic]byte) string {
 }
 
 // appendItoa appends to b what itoa returns.
+//
+// vet:borrow stk
+// vet:borrow x
 func appendItoa(stk *stack, b [dynamic]byte, neg bool, x []Word, base int) [dynamic]byte {
 	// The digits are written from the right into the room behind b, and
 	// moved to its start.
@@ -339,6 +346,8 @@ func appendItoa(stk *stack, b [dynamic]byte, neg bool, x []Word, base int) [dyna
 }
 
 // itoaLen returns how many bytes itoaTo needs.
+//
+// vet:borrow x
 func itoaLen(neg bool, x []Word, base int) int {
 	if base < 2 || base > MaxBase {
 		panic("invalid base")
@@ -359,6 +368,10 @@ func itoaLen(neg bool, x []Word, base int) int {
 
 // itoaTo writes what itoa returns to the end of s, which has
 // itoaLen(neg, x, base) bytes, and returns where it starts.
+//
+// vet:borrow stk
+// vet:borrow s
+// vet:borrow x
 func itoaTo(stk *stack, s []byte, neg bool, x []Word, base int) int {
 	// x == 0
 	if len(x) == 0 {
@@ -458,6 +471,11 @@ func itoaTo(stk *stack, s []byte, neg bool, x []Word, base int) int {
 // range 2..64 shows that values of 8 and 16 work well, with a 4x speedup at medium lengths and
 // ~30x for 20000 digits. Use nat_test.go's BenchmarkLeafSize tests to optimize leafSize for
 // specific hardware.
+//
+// vet:borrow stk
+// vet:borrow s
+// vet:borrow q
+// vet:borrow table
 func convertWords(stk *stack, s []byte, q []Word, b Word, ndigits int, bb Word, table []divisor) {
 	// split larger blocks recursively
 	if table != nil {
@@ -543,6 +561,10 @@ type divisor struct {
 
 // convertLarge converts a q of more than leafSize words. The table stands
 // in a function of its own, so that a short number does not pay for it.
+//
+// vet:borrow stk
+// vet:borrow s
+// vet:borrow q
 func convertLarge(stk *stack, s []byte, q []Word, b Word, ndigits int, bb Word) {
 	var table [64]divisor
 	// construct table of successive squares of bb*leafSize to use in subdivisions
@@ -556,6 +578,9 @@ func convertLarge(stk *stack, s []byte, q []Word, b Word, ndigits int, bb Word) 
 //
 // Go keeps the table for base 10 from one conversion to the next, under a
 // mutex. Here nothing stays behind: the table is made for each conversion.
+//
+// vet:borrow stk
+// vet:borrow table
 func divisors(stk *stack, table []divisor, m int, b Word, ndigits int, bb Word) int {
 	// determine k where (bb**leafSize)**(2**k) >= sqrt(x)
 	k := 1
@@ -596,6 +621,9 @@ func divisors(stk *stack, table []divisor, m int, b Word, ndigits int, bb Word) 
 }
 
 // expWW computes x**y for numbers of one word, on the stack.
+//
+// vet:borrow stk
+// vet:borrow y
 func expWW(stk *stack, x, y []Word) []Word {
 	if y[0] == 1 {
 		return x

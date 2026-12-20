@@ -25,6 +25,8 @@ var vectors = simd.Enabled()
 // plainRun returns how many bytes at the start of p the loop of Write passes
 // without a turn of their own: '!' to '~' but '=', space and tab, and, unless
 // binary, '\r' and '\n'.
+//
+// vet:borrow p
 func plainRun(p []byte, binary bool) int {
 	low, width := simd.SplatU8x16(' '), simd.SplatU8x16('~'-' '+1)
 	equals, tab := simd.SplatU8x16('='), simd.SplatU8x16('\t')
@@ -47,6 +49,8 @@ func plainRun(p []byte, binary bool) int {
 
 // lineRun returns how many bytes at the start of p end no line: the bytes that
 // write puts into the line one after the other.
+//
+// vet:borrow p
 func lineRun(p []byte) int {
 	cr, lf := simd.SplatU8x16('\r'), simd.SplatU8x16('\n')
 	i := 0

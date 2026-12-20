@@ -30,6 +30,9 @@ const vectorFrom = 512
 // (cpu.Hide).
 //
 // Constant time: the branches are on the length and the processor.
+//
+// vet:borrow state
+// vet:borrow msg
 func update(state *macState, msg []byte) {
 	if simd.Enabled() {
 		if len(msg) >= vectorFrom && cpu.Has(cpu.AVX2) {
@@ -81,6 +84,10 @@ func mul26(a, b [5]uint64) [5]uint64 {
 //
 // Constant time: the branches are on the length alone, the choice of the
 // powers for the last group among them.
+//
+// vet:borrow state
+// vet:borrow msg
+//
 //vare:cpu avx2
 func updateAVX2(state *macState, msg []byte) {
 	r := limbs(state.r[0], state.r[1], 0)

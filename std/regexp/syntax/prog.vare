@@ -143,6 +143,8 @@ type Inst struct {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (p *Prog) String(a mem.Allocator = context.allocator) string {
 	b := strings.NewBuilder(a)
 	dumpProg(&b, p)
@@ -174,6 +176,8 @@ func (i *Inst) op() InstOp {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (p *Prog) Prefix(a mem.Allocator = context.allocator) (prefix string, complete bool) {
 	i := p.skipNop(uint32(p.Start))
 
@@ -312,12 +316,16 @@ func (i *Inst) MatchEmptyWidth(before rune, after rune) bool {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (i *Inst) String(a mem.Allocator = context.allocator) string {
 	b := strings.NewBuilder(a)
 	dumpInst(&b, i)
 	return b.String()
 }
 
+// vet:borrow b
+// vet:borrow p
 func dumpProg(b *strings.Builder, p *Prog) {
 	for j := range p.Inst {
 		i := &p.Inst[j]
@@ -337,12 +345,16 @@ func dumpProg(b *strings.Builder, p *Prog) {
 }
 
 // wu writes the strings and the number i behind them to b.
+//
+// vet:borrow b
 func wu(b *strings.Builder, i uint32, args ...string) {
 	bw(b, args...)
 	writeInt(b, int(i), 10)
 }
 
 // writeInt writes the number i to b, in base.
+//
+// vet:borrow b
 func writeInt(b *strings.Builder, i int, base int) {
 	s := strconv.FormatInt(int64(i), base)
 	defer strings.Free(s)
@@ -350,6 +362,9 @@ func writeInt(b *strings.Builder, i int, base int) {
 }
 
 // writeRunes writes the runes as a quoted string to b.
+//
+// vet:borrow b
+// vet:borrow r
 func writeRunes(b *strings.Builder, r []rune) {
 	s := strings.FromRunes(r)
 	defer strings.Free(s)
@@ -358,6 +373,8 @@ func writeRunes(b *strings.Builder, r []rune) {
 	bw(b, q)
 }
 
+// vet:borrow b
+// vet:borrow i
 func dumpInst(b *strings.Builder, i *Inst) {
 	switch i.Op {
 	case InstAlt:

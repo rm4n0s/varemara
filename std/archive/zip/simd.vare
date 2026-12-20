@@ -15,6 +15,8 @@ import (
 // findSignatureInBlock looks from the end of b for the record that ends an
 // archive. A short block has Go's loop here: a call of
 // findSignatureInBlockGeneric would cost a part of what the loop does.
+//
+// vet:borrow b
 func findSignatureInBlock(b []byte) int {
 	if simd.Enabled() {
 		if len(b) >= 128 {
@@ -54,6 +56,8 @@ func findSignatureInBlock(b []byte) int {
 // detectUTF8 reports whether s is a valid UTF-8 string, and whether the string
 // must be considered UTF-8 encoding (i.e., not compatible with CP-437, ASCII,
 // or any other common encoding).
+//
+// vet:borrow s
 func detectUTF8(s string) (valid, require bool) {
 	// The blocks of plain text at the start of a long string (plainPrefix),
 	// and behind them Go's loop, which stands here so that a short string
@@ -80,6 +84,8 @@ func detectUTF8(s string) (valid, require bool) {
 // plainPrefix is how many bytes at the start of s, in blocks of 16, are from
 // 0x20 to 0x7d and no backslash: the characters that detectUTF8 passes without
 // a note.
+//
+// vet:borrow s
 func plainPrefix(s string) int {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	p := *(*[]byte)(unsafe.Pointer(&h))

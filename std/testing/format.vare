@@ -43,12 +43,14 @@ func (b *buffer) char(c byte) {
 	b.data = append(b.data, c)
 }
 
+// vet:borrow s
 func (b *buffer) text(s string) {
 	for i := 0; i < len(s); i++ {
 		b.data = append(b.data, s[i])
 	}
 }
 
+// vet:borrow p
 func (b *buffer) bytes(p []byte) {
 	for _, c := range p {
 		b.data = append(b.data, c)
@@ -142,6 +144,8 @@ func (b *buffer) float(v float64, digits int, trim bool) {
 }
 
 // quoted writes s between double quotes, as the source would have it.
+//
+// vet:borrow s
 func (b *buffer) quoted(s string) {
 	b.char('"')
 	for i := 0; i < len(s); i++ {
@@ -170,6 +174,9 @@ func (b *buffer) quoted(s string) {
 // verbs. A verb without an argument, an argument without a verb and a
 // verb that a value cannot be shown with are written out as such, the
 // way Go's fmt does: %!d(MISSING), %!(EXTRA 2), %!d(string=x).
+//
+// vet:borrow format
+// vet:borrow args
 func (b *buffer) format(format string, args []any) {
 	next := 0
 	for i := 0; i < len(format); i++ {
@@ -226,6 +233,8 @@ type boxed struct {
 }
 
 // tag writes the tag t as a route ends with it: Func.Tag.
+//
+// vet:borrow t
 func (b *buffer) tag(t *runtime.Tag) {
 	if t == nil {
 		b.text("<nil>")
@@ -239,6 +248,8 @@ func (b *buffer) tag(t *runtime.Tag) {
 // value writes the value in a with the verb given; sharp is the flag
 // "#" of the verb x. The kind of the value is read from the description
 // of its type, so a type with a name is shown as the type under it.
+//
+// vet:borrow a
 func (b *buffer) value(verb byte, sharp bool, a *any) {
 	box := (*boxed)(unsafe.Pointer(a))
 	if box.tab == nil {

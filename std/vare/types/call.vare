@@ -12,6 +12,8 @@ import (
 )
 
 // paramsOf returns the parameters of sig, which may have none.
+//
+// vet:borrow sig
 func paramsOf(sig *Signature) []*Var {
 	if sig.params == nil {
 		return nil
@@ -22,6 +24,8 @@ func paramsOf(sig *Signature) []*Var {
 // noDefaults reports the default values in the type of a function value:
 // only a declared function or method has them, because the caller works
 // them out and must know which function it calls (SPEC §6).
+//
+// vet:borrow sig
 func (check *Checker) noDefaults(sig *Signature) {
 	for _, p := range paramsOf(sig) {
 		if p.dflt != nil {
@@ -136,6 +140,8 @@ func (check *Checker) defaultCycles() {
 
 // call checks a call expression: a conversion "T(x)", a call of a builtin
 // or a call of a function. It says what the call is as a statement.
+//
+// vet:borrow x
 func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 	if fn, name, written, ok := check.genericCallee(e.Fun); ok {
 		// A generic function without all of its type arguments: the
@@ -205,6 +211,11 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 // callFunc checks the call e of the function callee, whose type is sig,
 // and leaves its result in x. args are the arguments when they were
 // checked already, and nil otherwise.
+//
+// vet:borrow x
+// vet:borrow callee
+// vet:borrow sig
+// vet:borrow args
 func (check *Checker) callFunc(x *operand, e *ast.CallExpr, callee *operand, sig *Signature, args []*operand) exprKind {
 	check.hasCall = true
 	if args == nil {
@@ -242,6 +253,8 @@ func (check *Checker) callFunc(x *operand, e *ast.CallExpr, callee *operand, sig
 }
 
 // calleeName names the function of a call for a message.
+//
+// vet:borrow e
 func calleeName(e *ast.CallExpr) string {
 	return ExprString(e.Fun, context.temp)
 }
@@ -279,6 +292,8 @@ func (check *Checker) calledFunc(fun ast.Expr) *Func {
 // paramsSummary writes the types of the parameters of sig in
 // parentheses, the last one as "...T" for a function that takes any
 // number of arguments.
+//
+// vet:borrow sig
 func (check *Checker) paramsSummary(sig *Signature) string {
 	var params []Type
 	for _, p := range paramsOf(sig) {
@@ -304,6 +319,11 @@ func (check *Checker) paramsSummary(sig *Signature) string {
 // last parameters with a default value may be left out, from the right,
 // in a call that names a declared function or method; a function value
 // has no default values.
+//
+// vet:borrow e
+// vet:borrow callee
+// vet:borrow sig
+// vet:borrow args
 func (check *Checker) arguments(e *ast.CallExpr, callee *operand, sig *Signature, args []*operand) {
 	for _, a := range args {
 		if a.mode == invalid {
@@ -368,6 +388,8 @@ func (check *Checker) arguments(e *ast.CallExpr, callee *operand, sig *Signature
 
 // exprList checks a list of expressions that are the values of something:
 // one value each, or one call whose results are the values ("f(g())").
+//
+// vet:borrow list
 func (check *Checker) exprList(list []ast.Expr) []*operand {
 	if len(list) == 1 {
 		return check.multiExpr(list[0])
@@ -380,6 +402,9 @@ func (check *Checker) exprList(list []ast.Expr) []*operand {
 // one function, method or tag is a route of one step (SPEC §8.6), also
 // when the name could not stand there as a value: a generic function, a
 // method with a pointer receiver.
+//
+// vet:borrow list
+// vet:borrow sig
 func (check *Checker) argList(list []ast.Expr, sig *Signature) []*operand {
 	n := sig.params.Len()
 	var out []*operand
@@ -405,6 +430,8 @@ func (check *Checker) argList(list []ast.Expr, sig *Signature) []*operand {
 }
 
 // operandsOf checks every expression of list as one value.
+//
+// vet:borrow list
 func (check *Checker) operandsOf(list []ast.Expr) []*operand {
 	out := make([]*operand, len(list), context.temp)
 	for i, e := range list {
@@ -461,6 +488,8 @@ func (check *Checker) use(args ...ast.Expr) bool {
 }
 
 // conversion checks the conversion of x to the type T.
+//
+// vet:borrow x
 func (check *Checker) conversion(x *operand, T Type) {
 	if check.noIfaceTag(x) {
 		return
@@ -541,6 +570,8 @@ func (check *Checker) conversion(x *operand, T Type) {
 
 // convertibleTo reports whether the value x, which is not a constant that
 // the type T can hold, can be converted to T, and may say why not.
+//
+// vet:borrow x
 func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 	ok, cause := check.assignableTo(x, T)
 	if ok {
@@ -630,6 +661,8 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 // complexConversion says why a number of type V does not convert to the
 // type T when one of them is a complex type and the other is not, or
 // returns "" for any other pair.
+//
+// vet:borrow x
 func complexConversion(x *operand, V, T Type) string {
 	arg := ExprString(x.expr, context.temp)
 	switch {

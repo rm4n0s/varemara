@@ -18,6 +18,9 @@ const (
 //
 // (The rotations are written out: the native backend would make a call of
 // each bits.RotateLeft, and the hash would take twice the time.)
+//
+// vet:borrow dig
+// vet:borrow p
 func blockGeneric(dig *Digest, p []byte) {
 	var w [16]uint32
 

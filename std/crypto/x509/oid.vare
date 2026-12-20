@@ -35,6 +35,8 @@ func (o OID) Free(a mem.Allocator = context.allocator) {
 // by dots. It fails with InvalidOID.
 //
 // Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
+//
+// vet:borrow oid
 func ParseOID(oid string, a mem.Allocator = context.allocator) OID cant InvalidOID {
 	o, ok := parseOIDText(oid, a)
 	if !ok {
@@ -68,6 +70,8 @@ func newOIDFromDER(der []byte) (OID, bool) {
 // fails with InvalidOID.
 //
 // Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
+//
+// vet:borrow oid
 func OIDFromInts(oid []uint64, a mem.Allocator = context.allocator) OID cant InvalidOID {
 	if len(oid) < 2 || oid[0] > 2 || (oid[0] < 2 && oid[1] >= 40) {
 		fail InvalidOID("invalid oid", components: len(oid))
@@ -94,6 +98,8 @@ func base128IntLength(n uint64) int {
 }
 
 // putBase128Int writes n to the start of dst and returns how many bytes it has.
+//
+// vet:borrow dst
 func putBase128Int(dst []byte, n uint64) int {
 	length := base128IntLength(n)
 	for i := length - 1; i >= 0; i-- {
@@ -107,6 +113,7 @@ func putBase128Int(dst []byte, n uint64) int {
 	return length
 }
 
+// vet:borrow n
 func appendBase128BigInt(dst [dynamic]byte, n *big.Int) [dynamic]byte {
 	if n.Sign() == 0 {
 		dst = append(dst, 0)
@@ -135,6 +142,8 @@ func (o OID) AppendText(b [dynamic]byte) [dynamic]byte {
 // MarshalText implements [encoding.TextMarshaler]
 //
 // Allocates: the text is new memory of a, which the caller frees with free(b, a).
+//
+// vet:result 1 own
 func (o OID) MarshalText(a mem.Allocator = context.allocator) []byte {
 	text := o.String()
 	defer strings.Free(text)
@@ -145,6 +154,8 @@ func (o OID) MarshalText(a mem.Allocator = context.allocator) []byte {
 //
 // Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
 // The one that o had is not freed.
+//
+// vet:borrow text
 func (o *OID) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant InvalidOID {
 	s := strings.FromBytes(text)
 	defer strings.Free(s)
@@ -156,6 +167,8 @@ func (o *OID) UnmarshalText(text []byte, a mem.Allocator = context.allocator) ca
 }
 
 // parseOIDText returns the OID that is written in oid, in memory of a.
+//
+// vet:borrow oid
 func parseOIDText(oid string, a mem.Allocator) (OID, bool) {
 	var none OID
 	// (*big.Int).SetString allows +/- signs, but we don't want
@@ -227,6 +240,8 @@ func (o OID) AppendBinary(b [dynamic]byte) [dynamic]byte {
 // MarshalBinary implements [encoding.BinaryMarshaler]
 //
 // Allocates: the bytes are new memory of a, which the caller frees with free(b, a).
+//
+// vet:result 1 own
 func (o OID) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	return bytes.Clone(o.der, a)
 }
@@ -235,6 +250,8 @@ func (o OID) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 //
 // Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
 // The one that o had is not freed.
+//
+// vet:borrow b
 func (o *OID) UnmarshalBinary(b []byte, a mem.Allocator = context.allocator) cant InvalidOID {
 	if _, ok := newOIDFromDER(b); !ok {
 		fail InvalidOID("invalid oid", size: len(b))
@@ -249,6 +266,7 @@ func (oid OID) Equal(other OID) bool {
 	return bytes.Equal(oid.der, other.der)
 }
 
+// vet:borrow bytes
 func parseBase128Int(bytes []byte, initOffset int) (ret, offset int, failed bool) {
 	offset = initOffset
 	var ret64 int64
@@ -285,6 +303,8 @@ func parseBase128Int(bytes []byte, initOffset int) (ret, offset int, failed bool
 // EqualASN1OID returns whether an OID equals an asn1.ObjectIdentifier. If
 // asn1.ObjectIdentifier cannot represent the OID specified by oid, because
 // a component of OID requires more than 31 bits, it returns false.
+//
+// vet:borrow other
 func (oid OID) EqualASN1OID(other asn1.ObjectIdentifier) bool {
 	if len(other) < 2 {
 		return false
@@ -327,6 +347,8 @@ func (oid OID) EqualASN1OID(other asn1.ObjectIdentifier) bool {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (oid OID) String(a mem.Allocator = context.allocator) string {
 	var room [128]byte
 	scratch := mem.NewStackFallback(room[:])
@@ -403,6 +425,8 @@ func (oid OID) appendTo(b [dynamic]byte) [dynamic]byte {
 
 // toASN1OID returns oid in the other form, in memory of a, and whether every number
 // of it has at most 31 bits.
+//
+// vet:result 1 own
 func (oid OID) toASN1OID(a mem.Allocator) (asn1.ObjectIdentifier, bool) {
 	const (
 		valSize         = 31 // amount of usable bits of val for OIDs.
@@ -454,6 +478,8 @@ func (oid OID) toASN1OID(a mem.Allocator) (asn1.ObjectIdentifier, bool) {
 // as [OIDFromInts] does.
 //
 // Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
+//
+// vet:borrow asn1OID
 func OIDFromASN1OID(asn1OID asn1.ObjectIdentifier, a mem.Allocator = context.allocator) OID cant NegativeComponent {
 	uint64OID := make([]uint64, len(asn1OID))
 	defer free(uint64OID)

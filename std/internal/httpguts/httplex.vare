@@ -101,6 +101,9 @@ func IsTokenRune(r rune) bool {
 
 // HeaderValuesContainsToken reports whether any string in values
 // contains the provided token, ASCII case-insensitively.
+//
+// vet:borrow values
+// vet:borrow token
 func HeaderValuesContainsToken(values []string, token string) bool {
 	for _, v := range values {
 		if headerValueContainsToken(v, token) {
@@ -116,6 +119,9 @@ func isOWS(b byte) bool { return b == ' ' || b == '\t' }
 
 // trimOWS returns x with all optional whitespace removes from the
 // beginning and end.
+//
+// vet:borrow x
+// vet:result 1 borrow x
 func trimOWS(x string) string {
 	// TODO: consider using strings.Trim(x, " \t") instead,
 	// if and when it's fast enough. See issue 10292.
@@ -134,6 +140,9 @@ func trimOWS(x string) string {
 // 0#element, in the ABNF extension described in RFC 7230 section 7)
 // contains token amongst its comma-separated tokens, ASCII
 // case-insensitively.
+//
+// vet:borrow v
+// vet:borrow token
 func headerValueContainsToken(v string, token string) bool {
 	for comma := strings.IndexByte(v, ','); comma != -1; comma = strings.IndexByte(v, ',') {
 		if tokenEqual(trimOWS(v[:comma]), token) {
@@ -153,6 +162,9 @@ func lowerASCII(b byte) byte {
 }
 
 // tokenEqual reports whether t1 and t2 are equal, ASCII case-insensitively.
+//
+// vet:borrow t1
+// vet:borrow t2
 func tokenEqual(t1, t2 string) bool {
 	if len(t1) != len(t2) {
 		return false
@@ -196,6 +208,8 @@ func isCTL(b byte) bool {
 //	token          = 1*tchar
 //	tchar = "!" / "#" / "$" / "%" / "&" / "'" / "*" / "+" / "-" / "." /
 //	        "^" / "_" / "`" / "|" / "~" / DIGIT / ALPHA
+//
+// vet:borrow v
 func ValidHeaderFieldName(v string) bool {
 	if len(v) == 0 {
 		return false
@@ -209,6 +223,8 @@ func ValidHeaderFieldName(v string) bool {
 }
 
 // ValidHostHeader reports whether h is a valid host header.
+//
+// vet:borrow h
 func ValidHostHeader(h string) bool {
 	// The latest spec is actually this:
 	//
@@ -303,6 +319,8 @@ var validHostByte = [256]bool{
 //
 // This function does not (yet?) properly handle the rejection of
 // strings that begin or end with SP or HTAB.
+//
+// vet:borrow v
 func ValidHeaderFieldValue(v string) bool {
 	// The blocks at the start with no control character with vectors
 	// (simd.vare).
@@ -321,6 +339,7 @@ func ValidHeaderFieldValue(v string) bool {
 	return true
 }
 
+// vet:borrow s
 func isASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= utf8.RuneSelf {
@@ -338,6 +357,9 @@ func isASCII(s string) bool {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow v
+// vet:result 1 own
 func PunycodeHostPort(v string, a mem.Allocator = context.allocator) string cant {
 	if isASCII(v) {
 		return strings.Clone(v, a)

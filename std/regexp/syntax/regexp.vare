@@ -81,6 +81,8 @@ const (
 const opPseudo Op = 128 // where pseudo-ops start
 
 // Equal reports whether x and y have identical structure.
+//
+// vet:borrow y
 func (x *Regexp) Equal(y *Regexp) bool {
 	if x == nil || y == nil {
 		return x == y
@@ -133,6 +135,10 @@ const (
 
 // addSpan enables the flags f around start..last,
 // by setting flags[start] = f and flags[last] = flagOff.
+//
+// vet:borrow start
+// vet:borrow last
+// vet:borrow flags
 func addSpan(start, last *Regexp, f printFlags, flags *map[*Regexp]printFlags) {
 	if *flags == nil {
 		*flags = make(map[*Regexp]printFlags)
@@ -146,6 +152,9 @@ func addSpan(start, last *Regexp, f printFlags, flags *map[*Regexp]printFlags) {
 // The first time an entry needs to be written to *flags, calcFlags allocates the map.
 // calcFlags also calculates the flags that must be active or can't be active
 // around re and returns those flags. (Go's cant is a keyword here: mustNot.)
+//
+// vet:borrow re
+// vet:borrow flags
 func calcFlags(re *Regexp, flags *map[*Regexp]printFlags) (must, mustNot printFlags) {
 	switch re.Op {
 	default:
@@ -247,6 +256,9 @@ func calcFlags(re *Regexp, flags *map[*Regexp]printFlags) (must, mustNot printFl
 }
 
 // writeRegexp writes the Perl syntax for the regular expression re to b.
+//
+// vet:borrow b
+// vet:borrow re
 func writeRegexp(b *strings.Builder, re *Regexp, f printFlags, flags map[*Regexp]printFlags) {
 	f |= flags[re]
 	if f&flagPrec != 0 && f&^(flagOff|flagPrec) != 0 && f&flagOff != 0 {
@@ -416,6 +428,8 @@ func writeRegexp(b *strings.Builder, re *Regexp, f printFlags, flags map[*Regexp
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (re *Regexp) String(a mem.Allocator = context.allocator) string {
 	b := strings.NewBuilder(a)
 	var flags map[*Regexp]printFlags
@@ -431,6 +445,7 @@ func (re *Regexp) String(a mem.Allocator = context.allocator) string {
 
 const meta = `\.+*?()|[]{}^$`
 
+// vet:borrow b
 func escape(b *strings.Builder, r rune, force bool) {
 	if unicode.IsPrint(r) {
 		if strings.ContainsRune(meta, r) || force {
@@ -486,12 +501,15 @@ func (re *Regexp) MaxCap() int {
 //
 // Allocates: the list is a block of a, which the caller frees with
 // free(names, a). The names in it are views of the tree.
+//
+// vet:result 1 own
 func (re *Regexp) CapNames(a mem.Allocator = context.allocator) []string {
 	names := make([]string, re.MaxCap()+1, a)
 	re.capNames(names)
 	return names
 }
 
+// vet:borrow names
 func (re *Regexp) capNames(names []string) {
 	if re.Op == OpCapture {
 		names[re.Cap] = re.Name

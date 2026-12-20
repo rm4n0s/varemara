@@ -168,6 +168,9 @@ type ipConstraints struct {
 }
 
 // newIPNetConstraints returns the set of the networks l, nil when there are none.
+//
+// vet:borrow l
+// vet:result 1 own
 func newIPNetConstraints(l []net.IPNet) *ipConstraints {
 	if len(l) == 0 {
 		return nil
@@ -211,6 +214,9 @@ func (ipc *ipConstraints) query(ip net.IP) (net.IPNet, bool) {
 // itself.
 //
 // a and b must both be non-empty strings representing (mostly) valid DNS names.
+//
+// vet:borrow a
+// vet:borrow b
 func dnsHasSuffix(a, b string) bool {
 	lenA := len(a)
 	lenB := len(b)
@@ -268,6 +274,9 @@ func dnsCompareByte(c byte) byte {
 // NOTE: this function treats the period character ('.') as sorting above every
 // other character, which is necessary for us to properly sort names into their
 // correct order. This is further discussed in dnsCompareByte.
+//
+// vet:borrow a
+// vet:borrow b
 func dnsCompare(a, b string) int {
 	idxA := len(a) - 1
 	idxB := len(b) - 1
@@ -315,6 +324,9 @@ type dnsConstraints struct {
 }
 
 // newDNSConstraints returns the set of the names l, nil when there are none.
+//
+// vet:borrow l
+// vet:result 1 own
 func newDNSConstraints(l []string, permitted bool) *dnsConstraints {
 	if len(l) == 0 {
 		return nil
@@ -379,6 +391,9 @@ type emailConstraints struct {
 
 // newEmailConstraints returns the set of the addresses and domains l, nil when there
 // are none.
+//
+// vet:borrow l
+// vet:result 1 own
 func newEmailConstraints(l []string, permitted bool) *emailConstraints {
 	if len(l) == 0 {
 		return nil
@@ -422,16 +437,30 @@ func (ec *emailConstraints) query(s rfc2821Mailbox) (string, bool) {
 
 // notPermitted and excludedBy are the two texts of a name that the constraints do not
 // allow. name is the way %q writes it.
+//
+// vet:borrow constraintType
+// vet:borrow name
+// vet:result 1 own
 func notPermitted(constraintType, name string) string {
 	return fmt.Sprintf("%s %s is not permitted by any constraint", constraintType, name)
 }
 
+// vet:borrow constraintType
+// vet:borrow name
+// vet:borrow constraint
+// vet:result 1 own
 func excludedBy(constraintType, name, constraint string) string {
 	return fmt.Sprintf("%s %s is excluded by constraint %q", constraintType, name, constraint)
 }
 
 // checkDNSConstraints checks the domain s against two sets of names. name is what the
 // text calls it. (Go has one generic function for the four kinds of names.)
+//
+// vet:borrow constraintType
+// vet:borrow permitted
+// vet:borrow excluded
+// vet:borrow name
+// vet:result 1 own
 func checkDNSConstraints(constraintType string, permitted, excluded *dnsConstraints, s string, name string) string {
 	if permitted != nil {
 		if _, found := permitted.query(s); !found {
@@ -446,6 +475,9 @@ func checkDNSConstraints(constraintType string, permitted, excluded *dnsConstrai
 	return ""
 }
 
+// vet:borrow permitted
+// vet:borrow excluded
+// vet:result 1 own
 func checkIPConstraints(permitted, excluded *ipConstraints, ip net.IP) string {
 	if permitted != nil {
 		if _, found := permitted.query(ip); !found {
@@ -460,6 +492,9 @@ func checkIPConstraints(permitted, excluded *ipConstraints, ip net.IP) string {
 	return ""
 }
 
+// vet:borrow permitted
+// vet:borrow excluded
+// vet:result 1 own
 func checkEmailConstraints(permitted, excluded *emailConstraints, e rfc2821Mailbox) string {
 	if permitted != nil {
 		if _, found := permitted.query(e); !found {
@@ -475,6 +510,8 @@ func checkEmailConstraints(permitted, excluded *emailConstraints, e rfc2821Mailb
 }
 
 // quoted returns the mailbox the way Go's %q writes it.
+//
+// vet:result 1 own
 func (s rfc2821Mailbox) quoted() string {
 	return strconv.Quote(strings.Concat(context.allocator, s.local, "@", s.domain))
 }
@@ -490,6 +527,11 @@ type chainConstraints struct {
 	next  *chainConstraints
 }
 
+// vet:borrow dns
+// vet:borrow uris
+// vet:borrow emails
+// vet:borrow ips
+// vet:result 1 own
 func (cc *chainConstraints) check(dns []string, uris []parsedURI, emails []rfc2821Mailbox, ips []net.IP) string {
 	for _, ip := range ips {
 		if hint := checkIPConstraints(cc.permittedIPs, cc.excludedIPs, ip); hint != "" {
@@ -526,6 +568,9 @@ func (cc *chainConstraints) check(dns []string, uris []parsedURI, emails []rfc28
 // checkChainConstraints returns "" when the names in the certificates of the chain are
 // allowed by the constraints of the ones above them, and else a text that says which is
 // not. What it needs, and the text, is memory of a.
+//
+// vet:borrow chain
+// vet:result 1 own
 func checkChainConstraints(chain []*Certificate, a mem.Allocator) string {
 	context.allocator = a
 
@@ -590,6 +635,8 @@ type parsedURI struct {
 	domain string
 }
 
+// vet:borrow uris
+// vet:result 2 own
 func parseURIs(uris []*url.URL) (parsed [dynamic]parsedURI, hint string) {
 	parsed = make([dynamic]parsedURI, 0, len(uris))
 	for _, uri := range uris {
@@ -617,6 +664,8 @@ func parseURIs(uris []*url.URL) (parsed [dynamic]parsedURI, hint string) {
 	return parsed, ""
 }
 
+// vet:borrow emails
+// vet:result 2 own
 func parseMailboxes(emails []string) (parsed [dynamic]rfc2821Mailbox, hint string) {
 	parsed = make([dynamic]rfc2821Mailbox, 0, len(emails))
 	for _, email := range emails {
@@ -630,6 +679,8 @@ func parseMailboxes(emails []string) (parsed [dynamic]rfc2821Mailbox, hint strin
 	return parsed, ""
 }
 
+// vet:borrow dnsName
+// vet:result 1 borrow dnsName
 func trimFirstLabel(dnsName string) string {
 	firstDotInd := strings.IndexByte(dnsName, '.')
 	if firstDotInd < 0 {

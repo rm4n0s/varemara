@@ -18,11 +18,15 @@ func inside(b image.Rectangle, p image.Point) bool {
 }
 
 // load8 is the eight bytes of s as two vectors of four numbers.
+//
+// vet:borrow s
 func load8(s []byte) (simd.I32x4, simd.I32x4) {
 	w := simd.LoadPartU8x16(s[:8]).WidenLo()
 	return w.WidenLo().AsI32x4(), w.WidenHi().AsI32x4()
 }
 
+// vet:borrow m
+// vet:borrow yBlock
 func grayToYSIMD(m *image.Gray, p image.Point, yBlock *block) {
 	for j := 0; j < 8; j++ {
 		lo, hi := load8(m.Pix[m.PixOffset(p.X, p.Y+j):])
@@ -35,6 +39,8 @@ func grayToYSIMD(m *image.Gray, p image.Point, yBlock *block) {
 // with a number of Cb and Cr for each pixel of a row (444 and 440) or for each
 // two (422 and 420), when the columns are not negative, where Go's sx/2 rounds
 // towards 0.
+//
+// vet:borrow m
 func yCbCrSIMDRatio(m *image.YCbCr) bool {
 	switch m.SubsampleRatio {
 	case image.YCbCrSubsampleRatio444, image.YCbCrSubsampleRatio440:
@@ -45,6 +51,10 @@ func yCbCrSIMDRatio(m *image.YCbCr) bool {
 	return false
 }
 
+// vet:borrow m
+// vet:borrow yBlock
+// vet:borrow cbBlock
+// vet:borrow crBlock
 func yCbCrToYCbCrSIMD(m *image.YCbCr, p image.Point, yBlock, cbBlock, crBlock *block) {
 	half := m.SubsampleRatio == image.YCbCrSubsampleRatio422 || m.SubsampleRatio == image.YCbCrSubsampleRatio420
 	for j := 0; j < 8; j++ {
@@ -75,6 +85,11 @@ func yCbCrToYCbCrSIMD(m *image.YCbCr, p image.Point, yBlock, cbBlock, crBlock *b
 // rgbaToYCbCrSIMD does the four pixels of a vector at a time: the numbers of
 // color.RGBToYCbCr, and the cut of Cb and Cr to 0 and 255 that its branches
 // make.
+//
+// vet:borrow m
+// vet:borrow yBlock
+// vet:borrow cbBlock
+// vet:borrow crBlock
 func rgbaToYCbCrSIMD(m *image.RGBA, p image.Point, yBlock, cbBlock, crBlock *block) {
 	ff := simd.SplatU32x4(0xff)
 	zero, top := simd.SplatI32x4(0), simd.SplatI32x4(255)
@@ -99,6 +114,9 @@ func rgbaToYCbCrSIMD(m *image.RGBA, p image.Point, yBlock, cbBlock, crBlock *blo
 
 // scaleSIMD adds the two rows and then the neighbours of a pair of columns, for
 // the four rows of numbers that a block of src gives to dst.
+//
+// vet:borrow dst
+// vet:borrow src
 func scaleSIMD(dst *block, src *[4]block) {
 	two := simd.SplatI32x4(2)
 	lane := simd.I32x4{0, 1, 2, 3}
@@ -120,6 +138,9 @@ func scaleSIMD(dst *block, src *[4]block) {
 // 32-bit floats and cut: the quotient of floats is rounded to the nearest, and
 // a quotient that is not a whole number is farther from the next whole number
 // than the rounding goes.
+//
+// vet:borrow b
+// vet:borrow qt
 func quantizeSIMD(b *block, qt *block) {
 	zero := simd.SplatI32x4(0)
 	for i := 0; i < blockSize; i += 4 {

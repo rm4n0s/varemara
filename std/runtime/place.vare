@@ -50,6 +50,8 @@ func tryHerePlace(a Allocator) place {
 // is the one that set the fate (SPEC §10.3): the step of the frame
 // c.FateRoot; or, when the route goes on in a place and nothing set the
 // fate since, the one that the place has; or -1.
+//
+// vet:borrow c
 func rootIndex(c *Context, n int) int {
 	inner := 0 // the steps from the innermost one up to the frame looked at
 	for fr := c.Route; fr != nil; fr = fr.Parent {

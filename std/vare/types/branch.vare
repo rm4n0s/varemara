@@ -12,6 +12,8 @@ import (
 // with the name branch. It is asked before the bodies are checked, and
 // may say yes for a function of the program with that name: the answer
 // only makes the checker leave a name to the check of the whole program.
+//
+// vet:borrow files
 func callsBranch(files []*ast.File) bool {
 	found := false
 	for _, f := range files {
@@ -66,6 +68,8 @@ func (check *Checker) branchCall(e ast.Expr) *ast.CallExpr {
 // string. Every call has one hidden frame in its function, so a call
 // that could run twice in one call of the function is refused: branch
 // may not stand in a loop. ctxt is what the statements around it allow.
+//
+// vet:borrow e
 func (check *Checker) branchName(ctxt stmtContext, e *ast.CallExpr) {
 	id := unparenExpr(e.Fun).(*ast.Ident)
 	check.recordUse(id, check.lookup(id))

@@ -38,6 +38,9 @@ func samePlace(a, b ast.Expr) bool {
 // builtinAppend checks "append(a, x, y)" and "append(a, s...)", which
 // stand on the right of "a = ". dst is that left side, or nil when the
 // call stands anywhere else.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinAppend(x *operand, e *ast.CallExpr, dst ast.Expr) exprKind {
 	x.mode = invalid
 	check.hasCall = true
@@ -151,6 +154,9 @@ func (check *Checker) setsLength(lhs, rhs ast.Expr, T Type) bool {
 // makeDynamic checks the arguments of "make([dynamic]T, ...)" after the
 // type: a length, a capacity and an allocator, each of which may be left
 // out from the left: no length means none of the two numbers.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) makeDynamic(x *operand, e *ast.CallExpr, T Type) exprKind {
 	rest := e.Args[1:]
 	if len(rest) > 3 {

@@ -61,6 +61,8 @@ func IsPrint(r rune) bool {
 
 // IsOneOf reports whether the rune is a member of one of the ranges.
 // The function "In" provides a nicer signature and should be used in preference to IsOneOf.
+//
+// vet:borrow ranges
 func IsOneOf(ranges []*RangeTable, r rune) bool {
 	for _, inside := range ranges {
 		if Is(inside, r) {

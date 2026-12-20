@@ -27,6 +27,8 @@ type stepWalk struct {
 
 // next gives the next step outwards in s and reports whether there was
 // one.
+//
+// vet:borrow s
 func (w *stepWalk) next(s *Step) bool {
 	if w.place != nil {
 		if w.left == 0 {
@@ -61,11 +63,17 @@ func (w *stepWalk) next(s *Step) bool {
 
 // sameStep reports whether a and b are one step: the same function, and
 // the same name when branch made them.
+//
+// vet:borrow a
+// vet:borrow b
 func sameStep(a, b *Step) bool {
 	return a.Fn == b.Fn && stringEqual(a.Name, b.Name)
 }
 
 // stepAt returns the address of the i'th step after first.
+//
+// vet:borrow first
+// vet:result 1 borrow first
 func stepAt(first *Step, i int) *Step {
 	return (*Step)(unsafe.Add(unsafe.Pointer(first), uintptr(i)*unsafe.Sizeof(Step{})))
 }
@@ -82,6 +90,8 @@ func stepAt(first *Step, i int) *Step {
 // see NOTICE), which cuts the stack of the error at the function that
 // reads it; here the two routes are compared step by step, so that a
 // reader that is not on the route of the error cuts it too.
+//
+// vet:borrow reader
 func (v *routeView) of(e error, reader *Frame) {
 	v.site = errorSite(e)
 	v.tag = v.site.Tag
@@ -155,6 +165,8 @@ type routeAt struct {
 
 // byteAt returns the byte of the text at the place at, moves at one byte
 // on, and reports false at the end of the text.
+//
+// vet:borrow at
 func (v *routeView) byteAt(at *routeAt) (byte, bool) {
 	for at.piece < v.pieces() {
 		p := v.piece(at.piece)
@@ -192,6 +204,8 @@ func (v *routeView) separatorAt(at routeAt) bool {
 // Ported from matchRoute of github.com/rm4n0s/destiny v0.6.2 (utils.go,
 // BSD 3-Clause, see NOTICE), which looks in a string: here the text is
 // never made, and is read piece by piece.
+//
+// vet:borrow part
 func (v *routeView) has(part string) bool {
 	n := len(part)
 	if n == 0 {
@@ -237,6 +251,7 @@ type textBuf struct {
 	n int
 }
 
+// vet:borrow s
 func (b *textBuf) str(s string) {
 	if b.p != nil && len(s) > 0 {
 		memMove(unsafe.Add(b.p, uintptr(b.n)), unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)))
@@ -261,6 +276,7 @@ func (b *textBuf) num(v int) {
 	b.n += 21 - i
 }
 
+// vet:borrow v
 func (b *textBuf) route(v *routeView) {
 	for i := 0; i < v.pieces(); i++ {
 		b.str(v.piece(i))
@@ -271,6 +287,9 @@ func (b *textBuf) route(v *routeView) {
 // is asked for, in memory of the allocator a: the text is written once
 // to count its bytes and once into the block. No memory is a panic, as
 // for new.
+//
+// vet:borrow v
+// vet:result 1 own
 func textFrom(a Allocator, v *routeView, trace bool) string {
 	var count textBuf
 	writeRoute(&count, v, trace)
@@ -292,6 +311,9 @@ func textFrom(a Allocator, v *routeView, trace bool) string {
 // writeRoute writes the route, and with trace a line for each of its
 // steps after it: the name, the file and the line of the function, and
 // for the last step where its fail statement stands (P19).
+//
+// vet:borrow b
+// vet:borrow v
 func writeRoute(b *textBuf, v *routeView, trace bool) {
 	b.route(v)
 	if !trace {
@@ -392,6 +414,8 @@ func Watching() bool {
 // the route says more than the tag: it ends with the name of the tag
 // and names the function before it, Orc.hurt.Damaged (SPEC §15). The
 // package destiny calls it for the questions that take a route.
+//
+// vet:borrow t
 func MarkOutcome(t *Tag, r route) {
 	if ledgerSeen == nil || t == nil {
 		return
@@ -416,6 +440,8 @@ func MarkOutcome(t *Tag, r route) {
 
 // markTag marks the tag t in the ledger, and reports whether it is a
 // tag of the list.
+//
+// vet:borrow t
 func markTag(t *Tag) bool {
 	for i := 0; i < ledgerLen && i < len(ledgerSeen); i++ {
 		if *(**Tag)(unsafe.Add(ledgerTags, uintptr(i)*unsafe.Sizeof(t))) == t {
@@ -427,6 +453,8 @@ func markTag(t *Tag) bool {
 }
 
 // hasArrow reports whether the route r has more than one step.
+//
+// vet:borrow r
 func hasArrow(r string) bool {
 	for i := 0; i+1 < len(r); i++ {
 		if r[i] == '-' && r[i+1] == '>' {
@@ -439,6 +467,8 @@ func hasArrow(r string) bool {
 // errTrace is "err.Trace(a)": the route, and under it a line for each
 // step with where its function stands, the last one with where its fail
 // statement stands.
+//
+// vet:result 1 own
 func errTrace(e error, a Allocator) string {
 	var v routeView
 	v.of(e, currentContext().Route)

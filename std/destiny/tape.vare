@@ -95,6 +95,8 @@ func (t *Tree) setStart(s tapeStart) {
 
 // runAt returns the index of the run that holds the input of a tick,
 // and whether there is one.
+//
+// vet:borrow runs
 func runAt(runs []tapeRun, tick int) (int, bool) {
 	lo, hi := 0, len(runs)
 	for lo < hi {
@@ -147,6 +149,9 @@ func (t *Tree) clearInputs(first, last int) {
 }
 
 // sameBytes reports whether the two are the same bytes.
+//
+// vet:borrow a
+// vet:borrow b
 func sameBytes(a, b []byte) bool {
 	// The comparison of the runtime, which has vectors (SPEC §17.4).
 	return bytealg.Equal(a, b)
@@ -154,6 +159,9 @@ func sameBytes(a, b []byte) bool {
 
 // copyValue returns a copy of the JSON as a block of the tree. No
 // memory is a panic, as for new.
+//
+// vet:borrow v
+// vet:result 1 own
 func (t *Tree) copyValue(v []byte) []byte {
 	if v == nil {
 		return nil
@@ -226,6 +234,8 @@ func (t *Tree) failInput(tick int) {
 
 // joinTape puts a tape that was recorded later behind the tape of the
 // tree, and takes its values and its lists as the tree's own.
+//
+// vet:borrow later
 func (t *Tree) joinTape(later *tape) {
 	for _, s := range later.starts {
 		t.setStart(s)
@@ -257,6 +267,8 @@ func (tp *tape) failure() int {
 }
 
 // freeTape gives back the values and the lists of a tape.
+//
+// vet:borrow tp
 func (t *Tree) freeTape(tp *tape) {
 	for _, s := range tp.starts {
 		t.freeValue(s.value)
@@ -368,6 +380,8 @@ func (k *Take) Free() {
 
 // FreeTakes frees every take of the list, and the list, which Takes
 // returned with the allocator a.
+//
+// vet:own takes
 func FreeTakes(takes []*Take, a mem.Allocator = context.allocator) {
 	if takes == nil {
 		return
@@ -383,6 +397,8 @@ const takeChunk = 1 * mem.KB
 
 // takeOf returns the take of the list that a tick belongs to: the one
 // that began last at or before it, or nil.
+//
+// vet:borrow takes
 func takeOf(takes []*Take, tick int) *Take {
 	var found *Take
 	for _, k := range takes {
@@ -395,6 +411,9 @@ func takeOf(takes []*Take, tick int) *Take {
 }
 
 // arenaBytes returns a copy of the bytes in memory of the arena.
+//
+// vet:borrow v
+// vet:borrow arena
 func arenaBytes(v []byte, arena *mem.Arena) []byte {
 	if v == nil {
 		return nil
@@ -413,6 +432,8 @@ func arenaBytes(v []byte, arena *mem.Arena) []byte {
 // the list is one block of a. FreeTakes frees both. A tree without a
 // tape gives nil, and so does one that was just dumped: its takes are in
 // the file.
+//
+// vet:result 1 own
 func (t *Tree) Takes(a mem.Allocator = context.allocator) []*Take {
 	if t == nil {
 		return nil
@@ -496,6 +517,8 @@ func (t *Tree) Takes(a mem.Allocator = context.allocator) []*Take {
 // last at or before it. Give it the tick of a leaf to find the take in
 // which the leaf grew. It returns nil when no take had begun. Allocates:
 // the take is memory of a, which its Free gives back.
+//
+// vet:result 1 own
 func (t *Tree) TakeAt(tick int, a mem.Allocator = context.allocator) *Take {
 	takes := t.Takes(a)
 	if takes == nil {
@@ -613,6 +636,9 @@ type tickRoute struct {
 // Allocates: the divergence and its routes are memory of a, which its
 // Free gives back; it needs neither tree. What the comparison needs
 // besides is taken from a and given back.
+//
+// vet:borrow replay
+// vet:result 1 own
 func (k *Take) Diverged(replay *Tree, a mem.Allocator = context.allocator) *Divergence {
 	if k == nil || replay == nil {
 		return nil
@@ -692,6 +718,8 @@ func (k *Take) Diverged(replay *Tree, a mem.Allocator = context.allocator) *Dive
 }
 
 // sortRoutes sorts a few routes, by insertion.
+//
+// vet:borrow list
 func sortRoutes(list []route) {
 	for i := 1; i < len(list); i++ {
 		for j := i; j > 0 && list[j] < list[j-1]; j-- {

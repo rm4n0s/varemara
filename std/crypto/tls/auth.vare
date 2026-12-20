@@ -22,6 +22,9 @@ import (
 // verifyHandshakeSignature verifies a signature against unhashed handshake contents.
 //
 // What it needs while it runs is memory of a.
+//
+// vet:borrow signed
+// vet:borrow sig
 func verifyHandshakeSignature(sigType uint8, pubkey crypto.PublicKey, hashFunc crypto.Hash, signed, sig []byte, a mem.Allocator) cant HashUnavailable, WrongKeyType, Verification, UnknownSignatureType {
 	if hashFunc != directSigning {
 		if !hashFunc.Available() {
@@ -79,6 +82,9 @@ const signaturePaddingLen = 64
 
 // signedMessage returns the (unhashed) message to be signed by certificate keys
 // in TLS 1.3. See RFC 8446, Section 4.4.3. It is new memory of a.
+//
+// vet:borrow purpose
+// vet:result 1 own
 func signedMessage(purpose string, transcript hash.Hash, a mem.Allocator) []byte {
 	const maxSize = signaturePaddingLen + len(serverSignatureContext) + sha512.Size
 	b := make([dynamic]byte, 0, maxSize, a)
@@ -144,6 +150,8 @@ var rsaSignatureSchemes = []rsaSignatureScheme{
 
 // signatureSchemesForPublicKey returns the schemes that a key can sign with, as
 // new memory of a.
+//
+// vet:result 1 own
 func signatureSchemesForPublicKey(version uint16, pub crypto.PublicKey, a mem.Allocator) []SignatureScheme {
 	switch pub := pub.(type) {
 	case *ecdsa.PublicKey:
@@ -186,6 +194,9 @@ func signatureSchemesForPublicKey(version uint16, pub crypto.PublicKey, a mem.Al
 // versions that support signature algorithms, so TLS 1.2 and 1.3.
 //
 // What it needs while it runs is memory of a.
+//
+// vet:borrow c
+// vet:borrow peerAlgs
 func selectSignatureScheme(vers uint16, c *Certificate, peerAlgs []SignatureScheme, a mem.Allocator) SignatureScheme cant UnsupportedCertificate, MissingSignatureAlgorithms, NoSignatureAlgorithm {
 	priv, ok := c.PrivateKey.(crypto.Signer)
 	if !ok {
@@ -229,6 +240,8 @@ func selectSignatureScheme(vers uint16, c *Certificate, peerAlgs []SignatureSche
 // unsupportedCertificateReason says what is wrong with the private key of a
 // certificate. (It is Go's unsupportedCertificateError: here the error is made
 // where it fails, and this is its text.)
+//
+// vet:borrow cert
 func unsupportedCertificateReason(cert *Certificate) string {
 	switch cert.PrivateKey.(type) {
 	case rsa.PrivateKey, ecdsa.PrivateKey, ed25519.PrivateKey:

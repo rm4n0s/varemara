@@ -21,6 +21,9 @@ type CBCEncrypter struct {
 
 // NewCBCEncrypter returns a CBCEncrypter with the given Block, of which it has a copy,
 // and the given initialization vector, which has the length of a block.
+//
+// vet:borrow b
+// vet:borrow iv
 func NewCBCEncrypter(b *Block, iv []byte) CBCEncrypter {
 	CheckMade(b)
 	c := CBCEncrypter{b: *b}
@@ -32,6 +35,9 @@ func NewCBCEncrypter(b *Block, iv []byte) CBCEncrypter {
 func (c *CBCEncrypter) BlockSize() int { return BlockSize }
 
 // CryptBlocks encrypts a number of blocks, as [crypto/cipher.BlockMode] says.
+//
+// vet:borrow dst
+// vet:borrow src
 func (c *CBCEncrypter) CryptBlocks(dst, src []byte) {
 	CheckMade(&c.b)
 	if len(src)%BlockSize != 0 {
@@ -50,6 +56,8 @@ func (c *CBCEncrypter) CryptBlocks(dst, src []byte) {
 }
 
 // SetIV begins another chain with the given initialization vector.
+//
+// vet:borrow iv
 func (x *CBCEncrypter) SetIV(iv []byte) {
 	if len(iv) != len(x.iv) {
 		panic("cipher: incorrect length IV")
@@ -57,6 +65,10 @@ func (x *CBCEncrypter) SetIV(iv []byte) {
 	copy(x.iv[:], iv)
 }
 
+// vet:borrow b
+// vet:borrow civ
+// vet:borrow dst
+// vet:borrow src
 func cryptBlocksEncGeneric(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 	iv := civ[:]
 	for len(src) > 0 {
@@ -84,6 +96,9 @@ type CBCDecrypter struct {
 
 // NewCBCDecrypter returns a CBCDecrypter with the given Block, of which it has a copy,
 // and the given initialization vector, which has the length of a block.
+//
+// vet:borrow b
+// vet:borrow iv
 func NewCBCDecrypter(b *Block, iv []byte) CBCDecrypter {
 	CheckMade(b)
 	c := CBCDecrypter{b: *b}
@@ -95,6 +110,9 @@ func NewCBCDecrypter(b *Block, iv []byte) CBCDecrypter {
 func (c *CBCDecrypter) BlockSize() int { return BlockSize }
 
 // CryptBlocks decrypts a number of blocks, as [crypto/cipher.BlockMode] says.
+//
+// vet:borrow dst
+// vet:borrow src
 func (c *CBCDecrypter) CryptBlocks(dst, src []byte) {
 	CheckMade(&c.b)
 	if len(src)%BlockSize != 0 {
@@ -113,6 +131,8 @@ func (c *CBCDecrypter) CryptBlocks(dst, src []byte) {
 }
 
 // SetIV begins another chain with the given initialization vector.
+//
+// vet:borrow iv
 func (x *CBCDecrypter) SetIV(iv []byte) {
 	if len(iv) != len(x.iv) {
 		panic("cipher: incorrect length IV")
@@ -120,6 +140,10 @@ func (x *CBCDecrypter) SetIV(iv []byte) {
 	copy(x.iv[:], iv)
 }
 
+// vet:borrow b
+// vet:borrow civ
+// vet:borrow dst
+// vet:borrow src
 func cryptBlocksDecGeneric(b *Block, civ *[BlockSize]byte, dst, src []byte) {
 	// For each block, we need to xor the decrypted data with the previous
 	// block's ciphertext (the iv). To avoid making a copy each time, we loop

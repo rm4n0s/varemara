@@ -17,6 +17,9 @@ const rawMark = "\x00json:"
 
 // rawValue returns the JSON of a value that was kept as its text, and
 // whether s is such a value.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func rawValue(s string) (string, bool) {
 	if len(s) > len(rawMark) && s[:len(rawMark)] == rawMark && oneValue(s[len(rawMark):]) {
 		return s[len(rawMark):], true
@@ -26,6 +29,8 @@ func rawValue(s string) (string, bool) {
 
 // oneValue reports whether s is one object, one array or null, from its
 // first byte to its last.
+//
+// vet:borrow s
 func oneValue(s string) bool {
 	if c := s[0]; c != '{' && c != '[' && c != 'n' {
 		return false

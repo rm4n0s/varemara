@@ -25,6 +25,10 @@ func (t *TagName) Interface() (*Interface, string) { return t.iface, t.method }
 
 // interfaceTags makes the tags of the method with the name given of the
 // interface ityp, which is being made.
+//
+// vet:borrow clause
+// vet:borrow ityp
+// vet:borrow method
 func (check *Checker) interfaceTags(clause *ast.CantClause, ityp *Interface, method string) []*TagName {
 	tags := check.newTags(clause, check.pkg, "", nil)
 	for _, t := range tags {
@@ -36,12 +40,16 @@ func (check *Checker) interfaceTags(clause *ast.CantClause, ityp *Interface, met
 
 // ifaceTagOf returns the tag of an interface method that x names, or
 // nil.
+//
+// vet:borrow x
 func ifaceTagOf(x *operand) bool {
 	return x.mode != invalid && x.typ == typeIfaceTag
 }
 
 // noIfaceTag reports the use of a tag of an interface method as a
 // value, and reports whether x was one.
+//
+// vet:borrow x
 func (check *Checker) noIfaceTag(x *operand) bool {
 	if !ifaceTagOf(x) {
 		return false

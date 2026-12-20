@@ -29,6 +29,9 @@ func asanInit() {}
 func SnapEnable(n int) {}
 
 // SnapRetire does nothing in a program that is not built through C.
+//
+// vet:borrow alloc
+// vet:borrow freed
 func SnapRetire(base, size uintptr, reason int, alloc, freed []Step) {}
 
 // SnapForget does nothing in a program that is not built through C.

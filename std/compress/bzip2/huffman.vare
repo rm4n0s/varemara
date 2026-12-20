@@ -46,6 +46,8 @@ const invalidNodeValue = 0xffff
 
 // Decode reads bits from the given bitReader and navigates the tree until a
 // symbol is found.
+//
+// vet:borrow br
 func (t *huffmanTree) Decode(br *bitReader) (v uint16) {
 	nodeIndex := uint16(0) // node 0 is the root of the tree.
 
@@ -92,6 +94,8 @@ func (t *huffmanTree) Decode(br *bitReader) (v uint16) {
 // lengths of each symbol. The maximum code length is 32 bits.
 // It returns "", or the text of Go's StructuralError. It is Go's
 // newHuffmanTree.
+//
+// vet:borrow lengths
 func (t *huffmanTree) init(lengths []uint8) (why string) {
 	// There are many possible trees that assign the same code length to
 	// each symbol (consider reflecting a tree down the middle, for
@@ -170,6 +174,9 @@ type huffmanCode struct {
 // buildHuffmanNode takes a slice of sorted huffmanCodes and builds a node in
 // the Huffman tree at the given level. It returns the index of the newly
 // constructed node, and "" or the text of Go's StructuralError.
+//
+// vet:borrow t
+// vet:borrow codes
 func buildHuffmanNode(t *huffmanTree, codes []huffmanCode, level uint32) (nodeIndex uint16, why string) {
 	test := uint32(1) << (31 - level)
 

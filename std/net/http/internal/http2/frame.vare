@@ -72,6 +72,8 @@ func frameTypeName(t FrameType) (string, bool) {
 // String returns the name of the type, or "UNKNOWN_FRAME_TYPE_<n>".
 //
 // Allocates: the string is new memory of a, in every case.
+//
+// vet:result 1 own
 func (t FrameType) String(a mem.Allocator = context.allocator) string {
 	if s, ok := frameTypeName(t); ok {
 		return strings.Clone(s, a)
@@ -196,6 +198,8 @@ func (h FrameHeader) Header() FrameHeader { return h }
 // String returns the header as "[FrameHeader DATA flags=END_STREAM stream=1 len=3]".
 //
 // Allocates: the string is new memory of a.
+//
+// vet:result 1 own
 func (h FrameHeader) String(a mem.Allocator = context.allocator) string {
 	var buf bytes.Buffer
 	defer buf.Free()
@@ -206,6 +210,8 @@ func (h FrameHeader) String(a mem.Allocator = context.allocator) string {
 }
 
 // writeUint writes v in the base 10 or 16, as Fprintf's %d and %x do.
+//
+// vet:borrow buf
 func writeUint(buf *bytes.Buffer, v uint64, base uint64) {
 	var digits [20]byte
 	i := len(digits)
@@ -220,6 +226,7 @@ func writeUint(buf *bytes.Buffer, v uint64, base uint64) {
 	buf.Write(digits[i:])
 }
 
+// vet:borrow buf
 func (h FrameHeader) writeDebug(buf *bytes.Buffer) {
 	if name, ok := frameTypeName(h.Type); ok {
 		buf.WriteString(name)
@@ -279,12 +286,15 @@ func ReadFrameHeader(r io.Reader) FrameHeader cant {
 	return try readFrameHeader(buf[:], r)
 }
 
+// vet:borrow buf
 func readFrameHeader(buf []byte, r io.Reader) FrameHeader cant {
 	try io.ReadFull(r, buf[:frameHeaderLen])
 	return decodeFrameHeader(buf)
 }
 
 // decodeFrameHeader makes the header of the 9 bytes of buf.
+//
+// vet:borrow buf
 func decodeFrameHeader(buf []byte) FrameHeader {
 	return FrameHeader{
 		Length:   (uint32(buf[0])<<16 | uint32(buf[1])<<8 | uint32(buf[2])),
@@ -485,7 +495,9 @@ func (f *Framer) logWrite() {
 	strings.Free(s, f.alloc)
 }
 
-func (f *Framer) writeByte(v byte)     { f.wbuf = append(f.wbuf, v) }
+func (f *Framer) writeByte(v byte) { f.wbuf = append(f.wbuf, v) }
+
+// vet:borrow v
 func (f *Framer) writeBytes(v []byte)  { f.wbuf = append(f.wbuf, v...) }
 func (f *Framer) writeUint16(v uint16) { f.wbuf = append(f.wbuf, byte(v>>8), byte(v)) }
 func (f *Framer) writeUint32(v uint32) {
@@ -509,6 +521,8 @@ func noCountError(string) {}
 // NewFramer returns a Framer that writes frames to w and reads them from r.
 //
 // Allocates: the Framer and its buffers are blocks of a, which Free gives back.
+//
+// vet:result 1 own
 func NewFramer(w io.Writer, r io.Reader, a mem.Allocator = context.allocator) *Framer {
 	fr := new(Framer, a)
 	fr.alloc = a
@@ -571,6 +585,8 @@ func (fr *Framer) ErrorDetail() string {
 }
 
 // setErrDetail keeps a copy of the text of detail.
+//
+// vet:borrow detail
 func (fr *Framer) setErrDetail(detail string) {
 	strings.Free(fr.errDetail, fr.alloc)
 	if detail == "" {
@@ -848,6 +864,8 @@ func (fr *Framer) parseDataFrame(fh FrameHeader, payload []byte) Frame cant Conn
 
 // allZero reports whether every byte of pad is zero. (Go's loop over pad; a padding is
 // 255 bytes at most.)
+//
+// vet:borrow pad
 func allZero(pad []byte) bool {
 	if simd.Enabled() && len(pad) >= 16 {
 		return allZero16(pad)
@@ -873,6 +891,8 @@ func validStreamID(streamID uint32) bool {
 // It will perform exactly one Write to the underlying Writer.
 // It is the caller's responsibility not to violate the maximum frame size
 // and to not call other Write methods concurrently.
+//
+// vet:borrow data
 func (f *Framer) WriteData(streamID uint32, endStream bool, data []byte) cant {
 	try f.WriteDataPadded(streamID, endStream, data, nil)
 }
@@ -886,6 +906,9 @@ func (f *Framer) WriteData(streamID uint32, endStream bool, data []byte) cant {
 // It will perform exactly one Write to the underlying Writer.
 // It is the caller's responsibility not to violate the maximum frame size
 // and to not call other Write methods concurrently.
+//
+// vet:borrow data
+// vet:borrow pad
 func (f *Framer) WriteDataPadded(streamID uint32, endStream bool, data, pad []byte) cant {
 	try f.startWriteDataPadded(streamID, endStream, data, pad)
 	try f.endWrite()
@@ -893,6 +916,9 @@ func (f *Framer) WriteDataPadded(streamID uint32, endStream bool, data, pad []by
 
 // startWriteDataPadded is WriteDataPadded, but only writes the frame to the Framer's internal buffer.
 // The caller should call endWrite to flush the frame to the underlying writer.
+//
+// vet:borrow data
+// vet:borrow pad
 func (f *Framer) startWriteDataPadded(streamID uint32, endStream bool, data, pad []byte) cant StreamID, PadLength, PadBytes {
 	if !validStreamID(streamID) && !f.AllowIllegalWrites {
 		fail StreamID("invalid stream ID", streamID: int64(streamID))
@@ -1074,6 +1100,7 @@ type PingFrame struct {
 
 func (f *PingFrame) IsAck() bool { return f.Flags.Has(FlagPingAck) }
 
+// vet:borrow payload
 func (fr *Framer) parsePingFrame(fh FrameHeader, payload []byte) Frame cant ConnectionError {
 	if len(payload) != 8 {
 		fr.countError("frame_ping_length")
@@ -1136,6 +1163,7 @@ func (fr *Framer) parseGoAwayFrame(fh FrameHeader, p []byte) Frame cant Connecti
 	return f
 }
 
+// vet:borrow debugData
 func (f *Framer) WriteGoAway(maxStreamID uint32, code ErrCode, debugData []byte) cant {
 	f.startWrite(FrameGoAway, 0, 0)
 	f.writeUint32(maxStreamID & (1<<31 - 1))
@@ -1174,6 +1202,7 @@ type WindowUpdateFrame struct {
 	Increment uint32 // never read with high bit set
 }
 
+// vet:borrow p
 func (fr *Framer) parseWindowUpdateFrame(fh FrameHeader, p []byte) Frame cant ConnectionError, StreamError {
 	if len(p) != 4 {
 		fr.countError("frame_windowupdate_bad_len")
@@ -1436,6 +1465,7 @@ func (p PriorityParam) IsZero() bool {
 	return p == PriorityParam{}
 }
 
+// vet:borrow payload
 func (fr *Framer) parsePriorityFrame(fh FrameHeader, payload []byte) Frame cant ConnectionError {
 	if fh.StreamID == 0 {
 		fr.countError("frame_priority_zero_stream")
@@ -1545,6 +1575,8 @@ func (fr *Framer) parsePriorityUpdateFrame(fh FrameHeader, payload []byte) Frame
 //
 // It will perform exactly one Write to the underlying Writer.
 // It is the caller's responsibility to not call other Write methods concurrently.
+//
+// vet:borrow priority
 func (f *Framer) WritePriorityUpdate(streamID uint32, priority string) cant StreamID {
 	if !validStreamID(streamID) && !f.AllowIllegalWrites {
 		fail StreamID("invalid stream ID", streamID: int64(streamID))
@@ -1562,6 +1594,7 @@ type RSTStreamFrame struct {
 	ErrCode ErrCode
 }
 
+// vet:borrow p
 func (fr *Framer) parseRSTStreamFrame(fh FrameHeader, p []byte) Frame cant ConnectionError {
 	if len(p) != 4 {
 		fr.countError("frame_rststream_bad_len")
@@ -1619,6 +1652,8 @@ func (f *ContinuationFrame) HeadersEnded() bool {
 //
 // It will perform exactly one Write to the underlying Writer.
 // It is the caller's responsibility to not call other Write methods concurrently.
+//
+// vet:borrow headerBlockFragment
 func (f *Framer) WriteContinuation(streamID uint32, endHeaders bool, headerBlockFragment []byte) cant StreamID {
 	if !validStreamID(streamID) && !f.AllowIllegalWrites {
 		fail StreamID("invalid stream ID", streamID: int64(streamID))
@@ -1746,6 +1781,8 @@ func (f *Framer) WritePushPromise(p PushPromiseParam) cant StreamID {
 
 // WriteRawFrame writes a raw frame. This can be used to write
 // extension frames unknown to this package.
+//
+// vet:borrow payload
 func (f *Framer) WriteRawFrame(t FrameType, flags Flags, streamID uint32, payload []byte) cant {
 	f.startWrite(t, flags, streamID)
 	f.writeBytes(payload)
@@ -1754,6 +1791,9 @@ func (f *Framer) WriteRawFrame(t FrameType, flags Flags, streamID uint32, payloa
 
 // readByte reads the first byte of p. It fails with the tag UnexpectedEOF
 // (Go's io.ErrUnexpectedEOF) when p is empty; the frame parsers pass it on.
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func readByte(p []byte) (remain []byte, b byte) cant UnexpectedEOF {
 	if len(p) == 0 {
 		fail UnexpectedEOF("unexpected EOF")
@@ -1763,6 +1803,9 @@ func readByte(p []byte) (remain []byte, b byte) cant UnexpectedEOF {
 
 // readUint32 reads the first four bytes of p as a number. It fails with the tag
 // UnexpectedEOF when p has fewer.
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func readUint32(p []byte) (remain []byte, v uint32) cant UnexpectedEOF {
 	if len(p) < 4 {
 		fail UnexpectedEOF("unexpected EOF")
@@ -1772,6 +1815,9 @@ func readUint32(p []byte) (remain []byte, v uint32) cant UnexpectedEOF {
 
 // viewString is the bytes of p as a string, without a copy. It is read only, and good
 // as long as p.
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func viewString(p []byte) string {
 	if len(p) == 0 {
 		return ""
@@ -1821,6 +1867,8 @@ type MetaHeadersFrame struct {
 
 // PseudoValue returns the given pseudo header field's value.
 // The provided pseudo field should not contain the leading colon.
+//
+// vet:borrow pseudo
 func (mh *MetaHeadersFrame) PseudoValue(pseudo string) string {
 	for _, hf := range mh.Fields {
 		if !hf.IsPseudo() {
@@ -2093,6 +2141,8 @@ func (fr *Framer) readMetaFrame(hf *HeadersFrame) Frame cant IllegalReads, Conne
 // summarizeFrame returns a line that describes f, for the logs.
 //
 // Allocates: the string is new memory of a.
+//
+// vet:result 1 own
 func summarizeFrame(f Frame, a mem.Allocator = context.allocator) string {
 	var buf bytes.Buffer
 	defer buf.Free()

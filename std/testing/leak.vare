@@ -60,6 +60,9 @@ type leftBehind struct {
 // from the function of the test on (the first base steps are left out). A
 // tracker that could not tell them (list is nil and it holds blocks) is noted
 // as one block of all its bytes, with no route.
+//
+// vet:borrow list
+// vet:borrow track
 func (l *leftBehind) keep(list []mem.Leak, track *mem.Tracking, base int) {
 	if list == nil {
 		if track.Live() > 0 {
@@ -74,6 +77,9 @@ func (l *leftBehind) keep(list []mem.Leak, track *mem.Tracking, base int) {
 
 // copyText returns a copy of s in memory of the heap; the empty string for one
 // that there is no memory for.
+//
+// vet:borrow s
+// vet:result 1 own
 func copyText(s string) string {
 	if s == "" {
 		return ""
@@ -151,6 +157,8 @@ func (t *T) guarded(f func(t *T)) {
 // it runs with the memory of the program, as before the history existed,
 // or, when a history was asked for, it fails with a line that says what could
 // not be made, and does not run.
+//
+// vet:borrow what
 func (t *T) unguarded(f func(t *T), what string) {
 	if t.history == 0 {
 		t.run(f)
@@ -167,6 +175,9 @@ func (t *T) unguarded(f func(t *T), what string) {
 
 // within runs the function of the test with track as the allocator of
 // the context and temp as its temporary one.
+//
+// vet:borrow track
+// vet:borrow temp
 func (t *T) within(f func(t *T), track *mem.Tracking, temp *mem.Arena) {
 	context.allocator = track
 	context.temp = temp
@@ -191,6 +202,8 @@ type leaked struct {
 // With a history the free of an address that was no block in use is
 // explained (invalid), and the counts of the tracker fail the test when the
 // memory for the lines is not there.
+//
+// vet:borrow track
 func (t *T) leaks(track *mem.Tracking, heap mem.Allocator) {
 	own := mem.Heap()
 	list := track.Leaks(heap)
@@ -290,6 +303,8 @@ func (t *T) leaks(track *mem.Tracking, heap mem.Allocator) {
 // no more. The last lines say how many of the invalid operations have no
 // details: the first n of them have, and so have none that found no memory
 // for them.
+//
+// vet:borrow track
 func (t *T) invalid(track *mem.Tracking, heap mem.Allocator) {
 	total := track.DoubleFrees()
 	if total == 0 {
@@ -325,6 +340,8 @@ func (t *T) invalid(track *mem.Tracking, heap mem.Allocator) {
 //	    allocated    TestBuffer           buffer_test.vare:8:7
 //	    first freed  TestBuffer->discard  buffer_test.vare:3:2
 //	    freed again  TestBuffer->discard  buffer_test.vare:4:2
+//
+// vet:borrow in
 func (t *T) incident(in *mem.Incident) {
 	if t.sited {
 		t.sitedIncident(in)
@@ -361,6 +378,8 @@ func (t *T) incident(in *mem.Incident) {
 // writeName writes what the invalid operation is called: "double free",
 // "free after resize", "free after freeAll", "bad resize after free" (also
 // after resize and freeAll), "bad resize" and "bad free".
+//
+// vet:borrow in
 func (t *T) writeName(in *mem.Incident) {
 	switch {
 	case in.Relation == mem.AfterRelease && in.Op == mem.OpFree && in.Reason == mem.ByFree:
@@ -385,6 +404,8 @@ func (t *T) writeName(in *mem.Incident) {
 // freed", "moved by resize" or "released by freeAll", and last the operation
 // that was wrong: "freed again" after a release, "freed" or "resized" in the
 // other cases.
+//
+// vet:borrow in
 func (t *T) sitedIncident(in *mem.Incident) {
 	t.out.indent(t.depth + 1)
 	t.writeName(in)
@@ -434,6 +455,8 @@ type siteRow struct {
 }
 
 // siteRows writes the rows with the labels and the routes in columns.
+//
+// vet:borrow rows
 func (t *T) siteRows(rows []siteRow) {
 	labels, routes := 0, 0
 	for i := range rows {
@@ -498,11 +521,15 @@ func (t *T) routeText(at route) {
 // memHistory reads the count of "-mem-history": decimal digits and nothing
 // else, from 0 to 2147483647 (the command checks the same). It reports
 // false for anything else.
+//
+// vet:borrow s
 func memHistory(s string) (int, bool) { return memCount[int](s) }
 
 // memCount is memHistory for an integer of any width that holds
 // 2147483647: the 32 bits of an int on a target of 32 bits, where the
 // number must not be multiplied by ten before it is known to fit.
+//
+// vet:borrow s
 func memCount[T int | int32](s string) (T, bool) {
 	const limit = 1<<31 - 1
 	if len(s) == 0 {
@@ -524,6 +551,9 @@ func memCount[T int | int32](s string) (T, bool) {
 
 // below returns the route at without its first n steps: the route from
 // the function of the test on.
+//
+// vet:borrow at
+// vet:result 1 borrow at
 func below(at string, n int) string {
 	for i := 0; n > 0 && i+1 < len(at); i++ {
 		if at[i] == '-' && at[i+1] == '>' {

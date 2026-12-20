@@ -57,6 +57,8 @@ func (idx *routingIndex) addPattern(pat *pattern) {
 // For instance, an implementation that returns all registered patterns is correct.
 // We use this fact throughout, simplifying the implementation by returning more
 // patterns that we might need to.
+//
+// vet:borrow pat
 func (idx *routingIndex) possiblyConflictingPatterns(pat *pattern, f func(*pattern) bool) {
 	// Terminology:
 	//   dollar pattern: one ending in "{$}"
@@ -126,6 +128,8 @@ func (idx *routingIndex) possiblyConflictingPatterns(pat *pattern, f func(*patte
 }
 
 // at returns the patterns with s in a position.
+//
+// vet:borrow s
 func (idx *routingIndex) at(pos int, s string) []*pattern {
 	pats := idx.segments[routingIndexKey{pos: pos, s: s}]
 	return pats[:]

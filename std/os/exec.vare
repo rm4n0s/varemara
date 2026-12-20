@@ -154,6 +154,9 @@ func FindProcess(pid int) Process {
 // cstrings returns the strings of list, each with a zero byte behind it, as
 // the system wants them: a list of pointers that ends in nil, in one block of
 // context.allocator. It is nil when a string has a zero byte.
+//
+// vet:borrow list
+// vet:result 1 own
 func cstrings(list []string) **byte {
 	size := unsafe.Sizeof(uintptr(0)) * uintptr(len(list)+1)
 	at := size
@@ -194,6 +197,9 @@ func cstrings(list []string) **byte {
 // A tree that records gets the outcome Started. The Process keeps name as a
 // view: it must live as long as the Process is waited for, killed or
 // signalled by a function that records.
+//
+// vet:borrow argv
+// vet:borrow attr
 func StartProcess(name string, argv []string, attr *ProcAttr) Process cant NotExist, Permission, Invalid, Failed grows Started {
 	var nameBuf, dirBuf pathBuf
 	var env []string
@@ -238,6 +244,8 @@ func StartProcess(name string, argv []string, attr *ProcAttr) Process cant NotEx
 
 // changedEnviron is Environ when Setenv, Unsetenv or Clearenv was called, and
 // nil otherwise.
+//
+// vet:result 1 own
 func changedEnviron() []string {
 	environment.mutex.RLock()
 	defer environment.mutex.RUnlock()
@@ -251,6 +259,12 @@ func changedEnviron() []string {
 
 // startProcess hands the lists to the layer to the system, in memory of
 // context.allocator that it frees.
+//
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow env
+// vet:borrow dir
+// vet:borrow files
 func startProcess(path *byte, argv, env []string, dir *byte, files []*File) (pid, e int) {
 	cargv := cstrings(argv)
 	if cargv == nil {
@@ -467,6 +481,8 @@ func (p ProcessState) Signal() Signal {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (p ProcessState) String(a mem.Allocator = context.allocator) string {
 	if p.pid == 0 {
 		return strings.Clone("<nil>", a)

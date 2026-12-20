@@ -30,6 +30,7 @@ func (c *nistCurve[H]) GenerateKey(_ io.Reader) PrivateKey cant {
 	return c.privateKey(try ecdh.GenerateKey[H](c.curve, rand.Reader))
 }
 
+// vet:borrow key
 func (c *nistCurve[H]) NewPrivateKey(key []byte) PrivateKey cant InvalidPrivateKey {
 	fk, err := ecdh.NewPrivateKey[H](c.curve, key)
 	if err != nil {
@@ -47,6 +48,7 @@ func (c *nistCurve[H]) privateKey(fk ecdh.PrivateKey) PrivateKey {
 	}
 }
 
+// vet:borrow key
 func (c *nistCurve[H]) NewPublicKey(key []byte) PublicKey cant InvalidPublicKey {
 	fk, err := ecdh.NewPublicKey[H](c.curve, key)
 	if err != nil {
@@ -55,6 +57,9 @@ func (c *nistCurve[H]) NewPublicKey(key []byte) PublicKey cant InvalidPublicKey 
 	return PublicKey{curve: c, fips: fk}
 }
 
+// vet:borrow local
+// vet:borrow remote
+// vet:result 1 own
 func (c *nistCurve[H]) ecdh(local *PrivateKey, remote *PublicKey, a mem.Allocator) ([]byte, bool) {
 	// Note that this function can't fail, as NewPublicKey rejects
 	// invalid points and the point at infinity, and NewPrivateKey rejects

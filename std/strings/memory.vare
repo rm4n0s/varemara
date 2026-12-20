@@ -14,6 +14,8 @@ import (
 // Allocates: the string is one block of a, which the caller frees with
 // Free(s, a). When all the parts are empty the string is "" and no
 // memory.
+//
+// vet:result 1 own
 func Concat(a mem.Allocator, parts ...string) string {
 	n := 0
 	for _, p := range parts {
@@ -43,6 +45,8 @@ func Concat(a mem.Allocator, parts ...string) string {
 //
 // Free must not be given a part of another string (the result of Trim, of
 // Cut, of an element of Split, of s[i:j]), nor a constant.
+//
+// vet:own s
 func Free(s string, a mem.Allocator = context.allocator) {
 	free(s, a)
 }

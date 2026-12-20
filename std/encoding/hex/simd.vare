@@ -24,6 +24,9 @@ var (
 )
 
 // overlap reports whether x and y share a byte.
+//
+// vet:borrow x
+// vet:borrow y
 func overlap(x, y []byte) bool {
 	return len(x) > 0 && len(y) > 0 &&
 		uintptr(unsafe.Pointer(&x[0])) <= uintptr(unsafe.Pointer(&y[len(y)-1])) &&
@@ -32,6 +35,9 @@ func overlap(x, y []byte) bool {
 
 // encodeVector is encodeGeneric with vectors. src has 16 bytes or more, dst
 // has room for twice as many and shares nothing with src.
+//
+// vet:borrow dst
+// vet:borrow src
 func encodeVector(dst, src []byte) {
 	switch {
 	case len(src) >= 32 && hasAVX2:
@@ -45,6 +51,9 @@ func encodeVector(dst, src []byte) {
 
 // encodeSSE2 encodes 16 bytes in each turn. The last turn, for the bytes that
 // are left, takes the last 16 and writes characters again that are there.
+//
+// vet:borrow dst
+// vet:borrow src
 func encodeSSE2(dst, src []byte) {
 	nine := simd.SplatI8x16(9)
 	digit, letter := simd.SplatU8x16('0'), simd.SplatU8x16('a'-10)
@@ -69,6 +78,10 @@ func encodeSSE2(dst, src []byte) {
 }
 
 // encodeSSSE3 is encodeSSE2 with the characters out of a table.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu ssse3
 func encodeSSSE3(dst, src []byte) {
 	table := simd.LoadU8x16(bytesOf(hextable))
@@ -89,6 +102,10 @@ func encodeSSSE3(dst, src []byte) {
 }
 
 // encodeAVX2 encodes 32 bytes in each turn, for 32 bytes or more.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu avx2
 func encodeAVX2(dst, src []byte) {
 	half := simd.LoadU8x16(bytesOf(hextable))
@@ -115,6 +132,9 @@ func encodeAVX2(dst, src []byte) {
 // from twice as many characters.
 
 // decode16 decodes 32 characters into 16 bytes in each turn.
+//
+// vet:borrow dst
+// vet:borrow src
 func decode16(dst, src []byte) int {
 	beforeDigit, afterDigit := simd.SplatI8x16('0'-1), simd.SplatI8x16('9'+1)
 	beforeLetter, afterLetter := simd.SplatI8x16('a'-1), simd.SplatI8x16('f'+1)
@@ -143,6 +163,10 @@ func decode16(dst, src []byte) int {
 }
 
 // decodeAVX2 decodes 64 characters into 32 bytes in each turn.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu avx2
 func decodeAVX2(dst, src []byte) int {
 	beforeDigit, afterDigit := simd.SplatI8x32('0'-1), simd.SplatI8x32('9'+1)
@@ -185,6 +209,9 @@ const (
 // dumpVector is dumpGeneric, which gives a writer a few bytes at a time, with
 // each line made whole in the memory of the result: 16 bytes are turned into
 // characters at once, and so are the characters of the right column.
+//
+// vet:borrow data
+// vet:result 1 own
 func dumpVector(data []byte, a mem.Allocator) string {
 	full, rest := len(data)/16, len(data)%16
 	size := full * lineLen
@@ -204,6 +231,8 @@ func dumpVector(data []byte, a mem.Allocator) string {
 }
 
 // lineHead writes the offset of a line and the two spaces behind it.
+//
+// vet:borrow line
 func lineHead(line []byte, offset uint) {
 	at := [4]byte{byte(offset >> 24), byte(offset >> 16), byte(offset >> 8), byte(offset)}
 	encodeGeneric(line, at[:])
@@ -212,6 +241,9 @@ func lineHead(line []byte, offset uint) {
 }
 
 // lastLine writes the line of fewer than 16 bytes.
+//
+// vet:borrow line
+// vet:borrow data
 func lastLine(line, data []byte, offset uint) {
 	lineHead(line, offset)
 	p := 10
@@ -253,6 +285,10 @@ func printable(v simd.U8x16) simd.U8x16 {
 // takes the first 16 of them out of the 16 characters, another one the rest,
 // and the places that stay empty get their space. The parts overlap where the
 // one behind writes over what the one before left.
+//
+// vet:borrow out
+// vet:borrow data
+//
 //vare:cpu ssse3
 func dumpLinesSSSE3(out, data []byte) {
 	const none = 0x80
@@ -282,6 +318,9 @@ func dumpLinesSSSE3(out, data []byte) {
 
 // dumpLinesSSE2 is dumpLinesSSSE3 for a processor without a shuffle: the
 // characters are put in their places one pair at a time.
+//
+// vet:borrow out
+// vet:borrow data
 func dumpLinesSSE2(out, data []byte) {
 	nine := simd.SplatI8x16(9)
 	digit, letter := simd.SplatU8x16('0'), simd.SplatU8x16('a'-10)

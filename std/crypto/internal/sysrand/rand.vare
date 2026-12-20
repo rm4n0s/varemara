@@ -15,4 +15,6 @@ package sysrand
 //
 // Note that Read is not affected by SetTestingReader of crypto/internal/rand, and
 // it should not be used directly by algorithm implementations.
+//
+// vet:borrow b
 func Read(b []byte) { read(b) }

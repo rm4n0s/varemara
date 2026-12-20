@@ -203,6 +203,8 @@ func (b *Builder) AddUint64(v uint64) {
 }
 
 // AddBytes appends a sequence of bytes to the byte string.
+//
+// vet:borrow v
 func (b *Builder) AddBytes(v []byte) {
 	b.add(v...)
 }

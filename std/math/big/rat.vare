@@ -106,6 +106,10 @@ func quotStack(m, n int) int {
 // nearest to the quotient a/b, using round-to-even in
 // halfway cases. It does not mutate its arguments.
 // Preconditions: b is non-zero; a and b have no common factors.
+//
+// vet:borrow stk
+// vet:borrow a
+// vet:borrow b
 func quotToFloat32(stk *stack, a, b []Word) (f float32, exact bool) {
 	const (
 		// float size in bits
@@ -202,6 +206,10 @@ func quotToFloat32(stk *stack, a, b []Word) (f float32, exact bool) {
 // nearest to the quotient a/b, using round-to-even in
 // halfway cases. It does not mutate its arguments.
 // Preconditions: b is non-zero; a and b have no common factors.
+//
+// vet:borrow stk
+// vet:borrow a
+// vet:borrow b
 func quotToFloat64(stk *stack, a, b []Word) (f float64, exact bool) {
 	const (
 		// float size in bits
@@ -324,6 +332,9 @@ func (x *Rat) Float64() (f float64, exact bool) {
 
 // SetFrac sets z to a/b and returns z.
 // If b == 0, SetFrac panics.
+//
+// vet:borrow a
+// vet:borrow b
 func (z *Rat) SetFrac(a, b *Int) *Rat {
 	z.a.neg = a.neg != b.neg
 	var stk stack
@@ -360,6 +371,8 @@ func (z *Rat) SetFrac64(a, b int64) *Rat {
 }
 
 // SetInt sets z to x (by making a copy of x) and returns z.
+//
+// vet:borrow x
 func (z *Rat) SetInt(x *Int) *Rat {
 	z.a.Set(x)
 	z.b.abs = z.b.abs.setWord(1)
@@ -381,6 +394,8 @@ func (z *Rat) SetUint64(x uint64) *Rat {
 }
 
 // Set sets z to x (by making a copy of x) and returns z.
+//
+// vet:borrow x
 func (z *Rat) Set(x *Rat) *Rat {
 	if z != x {
 		z.a.Set(&x.a)
@@ -393,6 +408,8 @@ func (z *Rat) Set(x *Rat) *Rat {
 }
 
 // Abs sets z to |x| (the absolute value of x) and returns z.
+//
+// vet:borrow x
 func (z *Rat) Abs(x *Rat) *Rat {
 	z.Set(x)
 	z.a.neg = false
@@ -400,6 +417,8 @@ func (z *Rat) Abs(x *Rat) *Rat {
 }
 
 // Neg sets z to -x and returns z.
+//
+// vet:borrow x
 func (z *Rat) Neg(x *Rat) *Rat {
 	z.Set(x)
 	z.a.neg = len(z.a.abs) > 0 && !z.a.neg // 0 has no sign
@@ -408,6 +427,8 @@ func (z *Rat) Neg(x *Rat) *Rat {
 
 // Inv sets z to 1/x and returns z.
 // If x == 0, Inv panics.
+//
+// vet:borrow x
 func (z *Rat) Inv(x *Rat) *Rat {
 	if len(x.a.abs) == 0 {
 		panic("division by zero")
@@ -464,6 +485,8 @@ func (x *Rat) denom() []Word {
 }
 
 // norm brings z to lowest terms. stk is empty.
+//
+// vet:borrow stk
 func (z *Rat) norm(stk *stack) *Rat {
 	switch {
 	case len(z.a.abs) == 0:
@@ -482,6 +505,8 @@ func (z *Rat) norm(stk *stack) *Rat {
 
 // reduce divides the numerator and the denominator of z by what they have in
 // common. (In Go it is a part of norm.)
+//
+// vet:borrow stk
 func (z *Rat) reduce(stk *stack) {
 	neg := z.a.neg
 	z.a.neg = false
@@ -501,6 +526,10 @@ func (z *Rat) reduce(stk *stack) {
 // mulDenom sets z to the denominator product x*y (by taking into
 // account that 0 values for x or y must be interpreted as 1) and
 // returns z.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func mulDenom(stk *stack, z nat, x, y []Word) nat {
 	switch {
 	case len(x) == 0 && len(y) == 0:
@@ -515,6 +544,10 @@ func mulDenom(stk *stack, z nat, x, y []Word) nat {
 
 // scaleDenom sets z to the product x*f.
 // If f == 0 (zero value of denominator), z is set to (a copy of) x.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow f
 func (z *Int) scaleDenom(stk *stack, x *Int, f []Word) {
 	if len(f) == 0 {
 		z.Set(x)
@@ -528,6 +561,8 @@ func (z *Int) scaleDenom(stk *stack, x *Int, f []Word) {
 //   - -1 if x < y;
 //   - 0 if x == y;
 //   - +1 if x > y.
+//
+// vet:borrow y
 func (x *Rat) Cmp(y *Rat) int {
 	var a, b Int
 	defer a.Free()
@@ -540,6 +575,9 @@ func (x *Rat) Cmp(y *Rat) int {
 }
 
 // Add sets z to the sum x+y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Rat) Add(x, y *Rat) *Rat {
 	var stk stack
 	defer stk.free()
@@ -555,6 +593,9 @@ func (z *Rat) Add(x, y *Rat) *Rat {
 }
 
 // Sub sets z to the difference x-y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Rat) Sub(x, y *Rat) *Rat {
 	var stk stack
 	defer stk.free()
@@ -570,6 +611,9 @@ func (z *Rat) Sub(x, y *Rat) *Rat {
 }
 
 // Mul sets z to the product x*y and returns z.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Rat) Mul(x, y *Rat) *Rat {
 	var stk stack
 	defer stk.free()
@@ -593,6 +637,9 @@ func (z *Rat) Mul(x, y *Rat) *Rat {
 
 // Quo sets z to the quotient x/y and returns z.
 // If y == 0, Quo panics.
+//
+// vet:borrow x
+// vet:borrow y
 func (z *Rat) Quo(x, y *Rat) *Rat {
 	var stk stack
 	defer stk.free()

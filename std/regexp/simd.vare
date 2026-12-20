@@ -11,6 +11,8 @@ import (
 // metaPrefix returns where the first byte of s is that special accepts, or
 // len(s); on a processor without a shuffle of bytes it returns 0, and the
 // loop of QuoteMeta looks from there.
+//
+// vet:borrow s
 func metaPrefix(s string) int {
 	if bytealg.HasShuffle {
 		h := struct {

@@ -37,6 +37,8 @@ var hasAVX2 = cpu.Has(cpu.AVX2)
 // without quote and the backslash.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func QuotedRun(s []byte, quote byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainQuotedRun(s[0], quote) && plainQuotedRun(s[1], quote) {
@@ -56,6 +58,8 @@ func plainQuotedRun(c byte, quote byte) bool {
 }
 
 // quotedRun16 is QuotedRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func quotedRun16(s []byte, quote byte) int {
 	space := simd.SplatI8x16(0x20)
 	del := simd.SplatU8x16(0x7f)
@@ -83,6 +87,9 @@ func quotedRun16(s []byte, quote byte) int {
 }
 
 // quotedRunAVX2 is QuotedRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func quotedRunAVX2(s []byte, quote byte) int {
 	space := simd.SplatI8x32(0x20)
@@ -110,6 +117,8 @@ func quotedRunAVX2(s []byte, quote byte) int {
 // ASCII and the tab, without the backquote.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func BackquoteRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainBackquoteRun(s[0]) && plainBackquoteRun(s[1]) {
@@ -129,6 +138,8 @@ func plainBackquoteRun(c byte) bool {
 }
 
 // backquoteRun16 is BackquoteRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func backquoteRun16(s []byte) int {
 	space := simd.SplatI8x16(0x20)
 	tab := simd.SplatU8x16('\t')
@@ -156,6 +167,9 @@ func backquoteRun16(s []byte) int {
 }
 
 // backquoteRunAVX2 is BackquoteRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func backquoteRunAVX2(s []byte) int {
 	space := simd.SplatI8x32(0x20)
@@ -183,6 +197,8 @@ func backquoteRunAVX2(s []byte) int {
 // without the quote and the backslash.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func JSONRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainJSONRun(s[0]) && plainJSONRun(s[1]) {
@@ -202,6 +218,8 @@ func plainJSONRun(c byte) bool {
 }
 
 // jsonRun16 is JSONRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func jsonRun16(s []byte) int {
 	space := simd.SplatI8x16(0x20)
 	q := simd.SplatU8x16('"')
@@ -228,6 +246,9 @@ func jsonRun16(s []byte) int {
 }
 
 // jsonRunAVX2 is JSONRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func jsonRunAVX2(s []byte) int {
 	space := simd.SplatI8x32(0x20)
@@ -254,6 +275,8 @@ func jsonRunAVX2(s []byte) int {
 // HTML.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func JSONHTMLRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainJSONHTMLRun(s[0]) && plainJSONHTMLRun(s[1]) {
@@ -273,6 +296,8 @@ func plainJSONHTMLRun(c byte) bool {
 }
 
 // jsonHTMLRun16 is JSONHTMLRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func jsonHTMLRun16(s []byte) int {
 	space := simd.SplatI8x16(0x20)
 	four := simd.SplatU8x16(4)
@@ -302,6 +327,9 @@ func jsonHTMLRun16(s []byte) int {
 }
 
 // jsonHTMLRunAVX2 is JSONHTMLRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func jsonHTMLRunAVX2(s []byte) int {
 	space := simd.SplatI8x32(0x20)
@@ -331,6 +359,8 @@ func jsonHTMLRunAVX2(s []byte) int {
 // and ".
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func HTMLRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainHTMLRun(s[0]) && plainHTMLRun(s[1]) {
@@ -350,6 +380,8 @@ func plainHTMLRun(c byte) bool {
 }
 
 // htmlRun16 is HTMLRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func htmlRun16(s []byte) int {
 	four := simd.SplatU8x16(4)
 	amp := simd.SplatU8x16('&')
@@ -378,6 +410,9 @@ func htmlRun16(s []byte) int {
 }
 
 // htmlRunAVX2 is HTMLRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func htmlRunAVX2(s []byte) int {
 	four := simd.SplatU8x32(4)
@@ -406,6 +441,8 @@ func htmlRunAVX2(s []byte) int {
 // ends of Unicode: what JSON for HTML looks at.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func MarkRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainMarkRun(s[0]) && plainMarkRun(s[1]) {
@@ -425,6 +462,8 @@ func plainMarkRun(c byte) bool {
 }
 
 // markRun16 is MarkRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func markRun16(s []byte) int {
 	amp := simd.SplatU8x16('&')
 	two := simd.SplatU8x16(2)
@@ -452,6 +491,9 @@ func markRun16(s []byte) int {
 }
 
 // markRunAVX2 is MarkRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func markRunAVX2(s []byte) int {
 	amp := simd.SplatU8x32('&')
@@ -479,6 +521,8 @@ func markRunAVX2(s []byte) int {
 // newline.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func SpaceRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainSpaceRun(s[0]) && plainSpaceRun(s[1]) {
@@ -498,6 +542,8 @@ func plainSpaceRun(c byte) bool {
 }
 
 // spaceRun16 is SpaceRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func spaceRun16(s []byte) int {
 	space := simd.SplatU8x16(' ')
 	nl := simd.SplatU8x16('\n')
@@ -525,6 +571,9 @@ func spaceRun16(s []byte) int {
 }
 
 // spaceRunAVX2 is SpaceRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func spaceRunAVX2(s []byte) int {
 	space := simd.SplatU8x32(' ')
@@ -552,6 +601,8 @@ func spaceRunAVX2(s []byte) int {
 // end it: every byte but the quote and the backslash.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func QuoteRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainQuoteRun(s[0]) && plainQuoteRun(s[1]) {
@@ -571,6 +622,8 @@ func plainQuoteRun(c byte) bool {
 }
 
 // quoteRun16 is QuoteRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func quoteRun16(s []byte) int {
 	q := simd.SplatU8x16('"')
 	bs := simd.SplatU8x16('\\')
@@ -596,6 +649,9 @@ func quoteRun16(s []byte) int {
 }
 
 // quoteRunAVX2 is QuoteRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func quoteRunAVX2(s []byte) int {
 	q := simd.SplatU8x32('"')
@@ -621,6 +677,8 @@ func quoteRunAVX2(s []byte) int {
 // and digits of ASCII, -, ., _ and ~.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func UnreservedRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainUnreservedRun(s[0]) && plainUnreservedRun(s[1]) {
@@ -640,6 +698,8 @@ func plainUnreservedRun(c byte) bool {
 }
 
 // unreservedRun16 is UnreservedRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func unreservedRun16(s []byte) int {
 	lower := simd.SplatU8x16(0x20)
 	toLetter := simd.SplatU8x16(0x80 - 'a')
@@ -671,6 +731,9 @@ func unreservedRun16(s []byte) int {
 }
 
 // unreservedRunAVX2 is UnreservedRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func unreservedRunAVX2(s []byte) int {
 	lower := simd.SplatU8x32(0x20)
@@ -701,6 +764,8 @@ func unreservedRunAVX2(s []byte) int {
 // CTLFreeRun is every byte but the control characters of ASCII.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func CTLFreeRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainCTLFreeRun(s[0]) && plainCTLFreeRun(s[1]) {
@@ -720,6 +785,8 @@ func plainCTLFreeRun(c byte) bool {
 }
 
 // ctlFreeRun16 is CTLFreeRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func ctlFreeRun16(s []byte) int {
 	space := simd.SplatU8x16(' ')
 	del := simd.SplatU8x16(0x7f)
@@ -745,6 +812,9 @@ func ctlFreeRun16(s []byte) int {
 }
 
 // ctlFreeRunAVX2 is CTLFreeRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func ctlFreeRunAVX2(s []byte) int {
 	space := simd.SplatU8x32(' ')
@@ -769,6 +839,8 @@ func ctlFreeRunAVX2(s []byte) int {
 // PercentRun is every byte but % and +, which unescaping a URL changes.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func PercentRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainPercentRun(s[0]) && plainPercentRun(s[1]) {
@@ -788,6 +860,8 @@ func plainPercentRun(c byte) bool {
 }
 
 // percentRun16 is PercentRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func percentRun16(s []byte) int {
 	percent := simd.SplatU8x16('%')
 	plus := simd.SplatU8x16('+')
@@ -813,6 +887,9 @@ func percentRun16(s []byte) int {
 }
 
 // percentRunAVX2 is PercentRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func percentRunAVX2(s []byte) int {
 	percent := simd.SplatU8x32('%')
@@ -840,6 +917,8 @@ func percentRunAVX2(s []byte) int {
 // (the last are characters that have to be decoded).
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func XMLRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainXMLRun(s[0]) && plainXMLRun(s[1]) {
@@ -859,6 +938,8 @@ func plainXMLRun(c byte) bool {
 }
 
 // xmlRun16 is XMLRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func xmlRun16(s []byte) int {
 	space := simd.SplatI8x16(0x20)
 	four := simd.SplatU8x16(4)
@@ -887,6 +968,8 @@ func xmlRun16(s []byte) int {
 // element is not written with a newline escaped.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func XMLTextRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainXMLTextRun(s[0]) && plainXMLTextRun(s[1]) {
@@ -906,6 +989,8 @@ func plainXMLTextRun(c byte) bool {
 }
 
 // xmlTextRun16 is XMLTextRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func xmlTextRun16(s []byte) int {
 	space := simd.SplatI8x16(0x20)
 	nl := simd.SplatU8x16('\n')
@@ -936,6 +1021,8 @@ func xmlTextRun16(s []byte) int {
 // the text (a quote that is no byte of the text, 0 for none, does not stop it).
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func XMLDataRun(s []byte, quote byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainXMLDataRun(s[0], quote) && plainXMLDataRun(s[1], quote) {
@@ -955,6 +1042,8 @@ func plainXMLDataRun(c, quote byte) bool {
 }
 
 // xmlDataRun16 is XMLDataRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func xmlDataRun16(s []byte, quote byte) int {
 	two := simd.SplatU8x16(2)
 	lt := simd.SplatU8x16('>')
@@ -985,6 +1074,8 @@ func xmlDataRun16(s []byte, quote byte) int {
 // first other control character and at the first byte of 0x80 and above.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func XMLCharRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainXMLCharRun(s[0]) && plainXMLCharRun(s[1]) {
@@ -1004,6 +1095,8 @@ func plainXMLCharRun(c byte) bool {
 }
 
 // xmlCharRun16 is XMLCharRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func xmlCharRun16(s []byte) int {
 	space := simd.SplatI8x16(0x20)
 	tab := simd.SplatU8x16('\t')
@@ -1030,6 +1123,8 @@ func xmlCharRun16(s []byte) int {
 // the digits, and _ : . and -.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func XMLNameRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainXMLNameRun(s[0]) && plainXMLNameRun(s[1]) {
@@ -1049,6 +1144,8 @@ func plainXMLNameRun(c byte) bool {
 }
 
 // xmlNameRun16 is XMLNameRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func xmlNameRun16(s []byte) int {
 	lower := simd.SplatU8x16(0x20)
 	a := simd.SplatU8x16('a')
@@ -1084,6 +1181,8 @@ func xmlNameRun16(s []byte) int {
 // replaced there).
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func HTMLAttrRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainHTMLAttrRun(s[0]) && plainHTMLAttrRun(s[1]) {
@@ -1103,6 +1202,8 @@ func plainHTMLAttrRun(c byte) bool {
 }
 
 // htmlAttrRun16 is HTMLAttrRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func htmlAttrRun16(s []byte) int {
 	c00 := simd.SplatU8x16(0x00)
 	c04 := simd.SplatU8x16(0x04)
@@ -1132,6 +1233,8 @@ func htmlAttrRun16(s []byte) int {
 // entities already: every byte but NUL, ", ', +, < and >.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func HTMLAttrNormRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainHTMLAttrNormRun(s[0]) && plainHTMLAttrNormRun(s[1]) {
@@ -1151,6 +1254,8 @@ func plainHTMLAttrNormRun(c byte) bool {
 }
 
 // htmlAttrNormRun16 is HTMLAttrNormRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func htmlAttrNormRun16(s []byte) int {
 	c00 := simd.SplatU8x16(0x00)
 	c22 := simd.SplatU8x16('"')
@@ -1182,6 +1287,8 @@ func htmlAttrNormRun16(s []byte) int {
 // U+FFF0 to U+FFFF, and a byte that is no rune, are replaced there).
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func HTMLNospaceRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainHTMLNospaceRun(s[0]) && plainHTMLNospaceRun(s[1]) {
@@ -1201,6 +1308,8 @@ func plainHTMLNospaceRun(c byte) bool {
 }
 
 // htmlNospaceRun16 is HTMLNospaceRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func htmlNospaceRun16(s []byte) int {
 	c00 := simd.SplatU8x16(0x00)
 	c09 := simd.SplatU8x16(0x09)
@@ -1233,6 +1342,8 @@ func htmlNospaceRun16(s []byte) int {
 // HTMLNospaceNormRun is HTMLNospaceRun without &.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func HTMLNospaceNormRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainHTMLNospaceNormRun(s[0]) && plainHTMLNospaceNormRun(s[1]) {
@@ -1252,6 +1363,8 @@ func plainHTMLNospaceNormRun(c byte) bool {
 }
 
 // htmlNospaceNormRun16 is HTMLNospaceNormRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func htmlNospaceNormRun16(s []byte) int {
 	c00 := simd.SplatU8x16(0x00)
 	c09 := simd.SplatU8x16(0x09)
@@ -1286,6 +1399,8 @@ func htmlNospaceNormRun16(s []byte) int {
 // U+2029).
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func JSStrRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainJSStrRun(s[0]) && plainJSStrRun(s[1]) {
@@ -1305,6 +1420,8 @@ func plainJSStrRun(c byte) bool {
 }
 
 // jsStrRun16 is JSStrRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func jsStrRun16(s []byte) int {
 	c20 := simd.SplatU8x16(0x20)
 	c04 := simd.SplatU8x16(0x04)
@@ -1337,6 +1454,8 @@ func jsStrRun16(s []byte) int {
 // JSStrNormRun is JSStrRun without the backslash.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func JSStrNormRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainJSStrNormRun(s[0]) && plainJSStrNormRun(s[1]) {
@@ -1356,6 +1475,8 @@ func plainJSStrNormRun(c byte) bool {
 }
 
 // jsStrNormRun16 is JSStrNormRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func jsStrNormRun16(s []byte) int {
 	c20 := simd.SplatU8x16(0x20)
 	c04 := simd.SplatU8x16(0x04)
@@ -1388,6 +1509,8 @@ func jsStrNormRun16(s []byte) int {
 // literal of JavaScript.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func JSTmplRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainJSTmplRun(s[0]) && plainJSTmplRun(s[1]) {
@@ -1407,6 +1530,8 @@ func plainJSTmplRun(c byte) bool {
 }
 
 // jsTmplRun16 is JSTmplRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func jsTmplRun16(s []byte) int {
 	c20 := simd.SplatU8x16(0x20)
 	c04 := simd.SplatU8x16(0x04)
@@ -1444,6 +1569,8 @@ func jsTmplRun16(s []byte) int {
 // /, <, > and ?, [ to ^, { to }, and 0xe2.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func JSRegexpRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainJSRegexpRun(s[0]) && plainJSRegexpRun(s[1]) {
@@ -1463,6 +1590,8 @@ func plainJSRegexpRun(c byte) bool {
 }
 
 // jsRegexpRun16 is JSRegexpRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func jsRegexpRun16(s []byte) int {
 	c20 := simd.SplatU8x16(0x20)
 	c22 := simd.SplatU8x16('"')
@@ -1500,6 +1629,8 @@ func jsRegexpRun16(s []byte) int {
 // >, the backslash, { and }.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func CSSRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainCSSRun(s[0]) && plainCSSRun(s[1]) {
@@ -1519,6 +1650,8 @@ func plainCSSRun(c byte) bool {
 }
 
 // cssRun16 is CSSRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func cssRun16(s []byte) int {
 	c00 := simd.SplatU8x16(0x00)
 	c09 := simd.SplatU8x16(0x09)
@@ -1558,6 +1691,8 @@ func cssRun16(s []byte) int {
 // other byte end a run.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func URLNormRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainURLNormRun(s[0]) && plainURLNormRun(s[1]) {
@@ -1577,6 +1712,8 @@ func plainURLNormRun(c byte) bool {
 }
 
 // urlNormRun16 is URLNormRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func urlNormRun16(s []byte) int {
 	c20 := simd.SplatU8x16(0x20)
 	c61 := simd.SplatU8x16('a')
@@ -1614,6 +1751,8 @@ func urlNormRun16(s []byte) int {
 // text/template leaves as it is: every byte but NUL, ", &, ', < and >.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func TemplateHTMLRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainTemplateHTMLRun(s[0]) && plainTemplateHTMLRun(s[1]) {
@@ -1633,6 +1772,8 @@ func plainTemplateHTMLRun(c byte) bool {
 }
 
 // templateHTMLRun16 is TemplateHTMLRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func templateHTMLRun16(s []byte) int {
 	c00 := simd.SplatU8x16(0x00)
 	c04 := simd.SplatU8x16(0x04)
@@ -1662,6 +1803,8 @@ func templateHTMLRun16(s []byte) int {
 // &, ', <, =, > and the backslash. A byte of 0x80 and above ends a run.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func TemplateJSRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainTemplateJSRun(s[0]) && plainTemplateJSRun(s[1]) {
@@ -1681,6 +1824,8 @@ func plainTemplateJSRun(c byte) bool {
 }
 
 // templateJSRun16 is TemplateJSRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func templateJSRun16(s []byte) int {
 	s20 := simd.SplatI8x16(32)
 	c04 := simd.SplatU8x16(0x04)
@@ -1711,6 +1856,8 @@ func templateJSRun16(s []byte) int {
 // the carriage return and the space.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func HTMLNonSpaceRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainHTMLNonSpaceRun(s[0]) && plainHTMLNonSpaceRun(s[1]) {
@@ -1730,6 +1877,8 @@ func plainHTMLNonSpaceRun(c byte) bool {
 }
 
 // htmlNonSpaceRun16 is HTMLNonSpaceRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func htmlNonSpaceRun16(s []byte) int {
 	c09 := simd.SplatU8x16(0x09)
 	c01 := simd.SplatU8x16(0x01)
@@ -1758,6 +1907,8 @@ func htmlNonSpaceRun16(s []byte) int {
 // Every other byte ends a run.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func HTMLSpaceAlnumRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainHTMLSpaceAlnumRun(s[0]) && plainHTMLSpaceAlnumRun(s[1]) {
@@ -1777,6 +1928,8 @@ func plainHTMLSpaceAlnumRun(c byte) bool {
 }
 
 // htmlSpaceAlnumRun16 is HTMLSpaceAlnumRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func htmlSpaceAlnumRun16(s []byte) int {
 	c20 := simd.SplatU8x16(0x20)
 	c61 := simd.SplatU8x16('a')
@@ -1806,6 +1959,8 @@ func htmlSpaceAlnumRun16(s []byte) int {
 // letters, the digits and the underscore.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func IdentRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainIdentRun(s[0]) && plainIdentRun(s[1]) {
@@ -1825,6 +1980,8 @@ func plainIdentRun(c byte) bool {
 }
 
 // identRun16 is IdentRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func identRun16(s []byte) int {
 	lower := simd.SplatU8x16(0x20)
 	a := simd.SplatU8x16('a')
@@ -1854,6 +2011,9 @@ func identRun16(s []byte) int {
 }
 
 // identRunAVX2 is IdentRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func identRunAVX2(s []byte) int {
 	lower := simd.SplatU8x32(0x20)
@@ -1883,6 +2043,8 @@ func identRunAVX2(s []byte) int {
 // ASCII byte but NUL and the newline.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func LineCommentRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainLineCommentRun(s[0]) && plainLineCommentRun(s[1]) {
@@ -1902,6 +2064,8 @@ func plainLineCommentRun(c byte) bool {
 }
 
 // lineCommentRun16 is LineCommentRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func lineCommentRun16(s []byte) int {
 	one := simd.SplatU8x16(1)
 	c7e := simd.SplatU8x16(0x7e)
@@ -1928,6 +2092,9 @@ func lineCommentRun16(s []byte) int {
 }
 
 // lineCommentRunAVX2 is LineCommentRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func lineCommentRunAVX2(s []byte) int {
 	one := simd.SplatU8x32(1)
@@ -1954,6 +2121,8 @@ func lineCommentRunAVX2(s []byte) int {
 // byte but NUL and the star.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func BlockCommentRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainBlockCommentRun(s[0]) && plainBlockCommentRun(s[1]) {
@@ -1973,6 +2142,8 @@ func plainBlockCommentRun(c byte) bool {
 }
 
 // blockCommentRun16 is BlockCommentRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func blockCommentRun16(s []byte) int {
 	one := simd.SplatU8x16(1)
 	c7e := simd.SplatU8x16(0x7e)
@@ -1999,6 +2170,9 @@ func blockCommentRun16(s []byte) int {
 }
 
 // blockCommentRunAVX2 is BlockCommentRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func blockCommentRunAVX2(s []byte) int {
 	one := simd.SplatU8x32(1)
@@ -2025,6 +2199,8 @@ func blockCommentRunAVX2(s []byte) int {
 // dropped: every ASCII byte but NUL, the backquote and the carriage return.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func RawStringRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainRawStringRun(s[0]) && plainRawStringRun(s[1]) {
@@ -2044,6 +2220,8 @@ func plainRawStringRun(c byte) bool {
 }
 
 // rawStringRun16 is RawStringRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func rawStringRun16(s []byte) int {
 	one := simd.SplatU8x16(1)
 	c7e := simd.SplatU8x16(0x7e)
@@ -2071,6 +2249,9 @@ func rawStringRun16(s []byte) int {
 }
 
 // rawStringRunAVX2 is RawStringRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func rawStringRunAVX2(s []byte) int {
 	one := simd.SplatU8x32(1)
@@ -2099,6 +2280,8 @@ func rawStringRunAVX2(s []byte) int {
 // the quote that is given.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func StringRun(s []byte, quote byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainStringRun(s[0], quote) && plainStringRun(s[1], quote) {
@@ -2118,6 +2301,8 @@ func plainStringRun(c byte, quote byte) bool {
 }
 
 // stringRun16 is StringRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func stringRun16(s []byte, quote byte) int {
 	one := simd.SplatU8x16(1)
 	c7e := simd.SplatU8x16(0x7e)
@@ -2146,6 +2331,9 @@ func stringRun16(s []byte, quote byte) int {
 }
 
 // stringRunAVX2 is StringRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func stringRunAVX2(s []byte, quote byte) int {
 	one := simd.SplatU8x32(1)
@@ -2174,6 +2362,8 @@ func stringRunAVX2(s []byte, quote byte) int {
 // between them: the digits of ASCII and the underscore.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func DigitRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainDigitRun(s[0]) && plainDigitRun(s[1]) {
@@ -2193,6 +2383,8 @@ func plainDigitRun(c byte) bool {
 }
 
 // digitRun16 is DigitRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func digitRun16(s []byte) int {
 	zero := simd.SplatU8x16('0')
 	nine := simd.SplatU8x16(9)
@@ -2219,6 +2411,9 @@ func digitRun16(s []byte) int {
 }
 
 // digitRunAVX2 is DigitRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func digitRunAVX2(s []byte) int {
 	zero := simd.SplatU8x32('0')
@@ -2245,6 +2440,8 @@ func digitRunAVX2(s []byte) int {
 // digits of ASCII, the letters from a to f in both cases, and the underscore.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func HexDigitRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainHexDigitRun(s[0]) && plainHexDigitRun(s[1]) {
@@ -2264,6 +2461,8 @@ func plainHexDigitRun(c byte) bool {
 }
 
 // hexDigitRun16 is HexDigitRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func hexDigitRun16(s []byte) int {
 	lower := simd.SplatU8x16(0x20)
 	a := simd.SplatU8x16('a')
@@ -2293,6 +2492,9 @@ func hexDigitRun16(s []byte) int {
 }
 
 // hexDigitRunAVX2 is HexDigitRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func hexDigitRunAVX2(s []byte) int {
 	lower := simd.SplatU8x32(0x20)
@@ -2322,6 +2524,8 @@ func hexDigitRunAVX2(s []byte) int {
 // return.
 //
 // It returns how many bytes at the start of s are of this set.
+//
+// vet:borrow s
 func BlankRun(s []byte) int {
 	if simd.Enabled() {
 		if len(s) >= 16 && plainBlankRun(s[0]) && plainBlankRun(s[1]) {
@@ -2341,6 +2545,8 @@ func plainBlankRun(c byte) bool {
 }
 
 // blankRun16 is BlankRun with vectors. s has 16 bytes or more.
+//
+// vet:borrow s
 func blankRun16(s []byte) int {
 	space := simd.SplatU8x16(' ')
 	tab := simd.SplatU8x16('\t')
@@ -2367,6 +2573,9 @@ func blankRun16(s []byte) int {
 }
 
 // blankRunAVX2 is BlankRun with 32 bytes in a vector. s has 32 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func blankRunAVX2(s []byte) int {
 	space := simd.SplatU8x32(' ')

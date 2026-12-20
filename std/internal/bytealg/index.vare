@@ -25,6 +25,9 @@ func fastIndexLen() int {
 
 // Index returns the index of the first instance of b in a, or -1 if b is not present in a.
 // Requires 2 <= len(b) <= MaxLen.
+//
+// vet:borrow a
+// vet:borrow b
 func Index(a, b []byte) int {
 	if simd.Enabled() {
 		// The number of places where b may start, less one.
@@ -40,6 +43,9 @@ func Index(a, b []byte) int {
 
 // IndexString returns the index of the first instance of b in a, or -1 if b is not present in a.
 // Requires 2 <= len(b) <= MaxLen.
+//
+// vet:borrow a
+// vet:borrow b
 func IndexString(a, b string) int {
 	if simd.Enabled() {
 		if last := len(a) - len(b); last >= 15 {
@@ -69,6 +75,9 @@ func Cutover(n int) int {
 // looked at and are not the answer. Where the two bytes match often and b
 // seldom does, the search of Rabin and Karp takes over, as in bytes.Index, so
 // that the time stays in proportion to the length of a.
+//
+// vet:borrow a
+// vet:borrow b
 func index16(a, b string) int {
 	n := len(b)
 	places := len(a) - n + 1
@@ -99,6 +108,9 @@ func index16(a, b string) int {
 
 // indexRest goes on with the search of Rabin and Karp from the place i on,
 // none before it being the answer.
+//
+// vet:borrow a
+// vet:borrow b
 func indexRest(a, b string, i int) int {
 	if i > len(a)-len(b) {
 		return -1
@@ -111,6 +123,10 @@ func indexRest(a, b string, i int) int {
 }
 
 // indexAVX2 is index16 with 64 places in each turn, for 64 places or more.
+//
+// vet:borrow a
+// vet:borrow b
+//
 //vare:cpu avx2
 func indexAVX2(a, b string) int {
 	n := len(b)

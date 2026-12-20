@@ -15,6 +15,9 @@ import (
 
 // EqualFold is [strings.EqualFold], ASCII only. It reports whether s and t
 // are equal, ASCII-case-insensitively.
+//
+// vet:borrow s
+// vet:borrow t
 func EqualFold(s, t string) bool {
 	if len(s) != len(t) {
 		return false
@@ -37,6 +40,8 @@ func lower(b byte) byte {
 
 // IsPrint returns whether s is ASCII and printable according to
 // https://tools.ietf.org/html/rfc20#section-4.2.
+//
+// vet:borrow s
 func IsPrint(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] < ' ' || s[i] > '~' {
@@ -47,6 +52,8 @@ func IsPrint(s string) bool {
 }
 
 // Is returns whether s is ASCII.
+//
+// vet:borrow s
 func Is(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] > unicode.MaxASCII {
@@ -60,6 +67,9 @@ func Is(s string) bool {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(lower, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func ToLower(s string, a mem.Allocator = context.allocator) (lower string, ok bool) {
 	if !IsPrint(s) {
 		return "", false

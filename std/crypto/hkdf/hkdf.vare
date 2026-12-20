@@ -29,6 +29,10 @@ import (
 // [crypto/hmac.New].
 //
 // Allocates: the key is new memory of a, which the caller frees with free(key, a).
+//
+// vet:borrow secret
+// vet:borrow salt
+// vet:result 1 own
 func Extract[H any, P interface {
 	*H
 	hash.Hash
@@ -48,6 +52,10 @@ func Extract[H any, P interface {
 // of the hash.
 //
 // Allocates: the key is new memory of a, which the caller frees with free(key, a).
+//
+// vet:borrow pseudorandomKey
+// vet:borrow info
+// vet:result 1 own
 func Expand[H any, P interface {
 	*H
 	hash.Hash
@@ -67,6 +75,11 @@ func Expand[H any, P interface {
 // of the hash.
 //
 // Allocates: the key is new memory of a, which the caller frees with free(key, a).
+//
+// vet:borrow secret
+// vet:borrow salt
+// vet:borrow info
+// vet:result 1 own
 func Key[H any, P interface {
 	*H
 	hash.Hash

@@ -142,6 +142,8 @@ func (t *Transport) disableCompression() bool {
 //
 // Allocates: the Transport, its pool and, later, its connections are memory of a,
 // which Free gives back; a must be safe for several threads.
+//
+// vet:result 1 own
 func NewTransport(t1 TransportConfig, a mem.Allocator = context.allocator) *Transport {
 	connPool := new(clientConnPool, a)
 	t2 := new(Transport, a)
@@ -210,6 +212,9 @@ func (t *Transport) reap() {
 // h2 was negotiated. The Transport owns c from then on: when it does not use it
 // (there is a connection for the address that can take requests), or when it cannot
 // make a ClientConn of it, AddConn closes and frees it.
+//
+// vet:borrow scheme
+// vet:borrow authority
 func (t *Transport) AddConn(scheme, authority string, c net.Conn) cant {
 	t.reap()
 	addr := authorityAddr(scheme, authority)
@@ -547,6 +552,8 @@ type RoundTripOpt struct {
 // stays the caller's: see ClientConn.RoundTrip for how long the transport uses it.
 // It fails with NoCachedConn when no connection of the pool can take the request
 // (net/http then dials), and as ClientConn.RoundTrip does.
+//
+// vet:borrow req
 func (t *Transport) RoundTrip(req *ClientRequest) *ClientResponse cant {
 	return try t.RoundTripOpt(req, RoundTripOpt{})
 }
@@ -555,6 +562,10 @@ func (t *Transport) RoundTrip(req *ClientRequest) *ClientResponse cant {
 // and returns a host:port. The port 443 is added if needed.
 //
 // Allocates: the string is new memory of a.
+//
+// vet:borrow scheme
+// vet:borrow authority
+// vet:result 1 own
 func authorityAddr(scheme string, authority string, a mem.Allocator = context.allocator) string {
 	host, port, err := net.SplitHostPort(authority)
 	if err != nil { // authority didn't have a port
@@ -578,6 +589,8 @@ func authorityAddr(scheme string, authority string, a mem.Allocator = context.al
 }
 
 // RoundTripOpt is like RoundTrip, but takes options.
+//
+// vet:borrow req
 func (t *Transport) RoundTripOpt(req *ClientRequest, opt RoundTripOpt) *ClientResponse cant UnsupportedScheme {
 	switch req.URL.Scheme {
 	case "https":
@@ -665,6 +678,8 @@ func (t *Transport) RoundTripOpt(req *ClientRequest, opt RoundTripOpt) *ClientRe
 // tokenError returns the error of the token tok, which is done: Cancelled or
 // DeadlineExceeded of cancel.Check (Go: Context.Err(), or errRequestCanceled).
 // It returns nil when the token is not done.
+//
+// vet:borrow tok
 func tokenError(tok *cancel.Token) error {
 	context.cancel = tok
 	err := cancel.Check()
@@ -719,6 +734,9 @@ func errClientConnForceClosed() cant ClientConnForceClosed {
 // If the request is retried, it always clones the request (since requests
 // contain an unreusable clientStream). The clone is a block of a, which the caller
 // frees; the body of it, when GetBody made one, is the transport's to close.
+//
+// vet:borrow req
+// vet:result 1 own
 func shouldRetryRequest(req *ClientRequest, err error, a mem.Allocator = context.allocator) *ClientRequest cant CannotRetry {
 	if !canRetryError(err) {
 		fail err.Clone()
@@ -756,6 +774,8 @@ func canRetryError(err error) bool {
 	return false
 }
 
+// vet:borrow tok
+// vet:result 1 own
 func (t *Transport) dialClientConn(tok *cancel.Token, addr string, singleUse bool) *ClientConn cant {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -782,6 +802,8 @@ func (t *Transport) newTLSConfig() tls.Config {
 	return cfg
 }
 
+// vet:borrow tok
+// vet:borrow network
 func (t *Transport) dialTLS(tok *cancel.Token, network, addr string) net.Conn cant UnexpectedProtocol {
 	context.cancel = tok
 	var tlsCn net.Conn
@@ -835,6 +857,8 @@ func (t *Transport) NewClientConn(c net.Conn, internalStateHook func()) NetHTTPC
 // newClientConn makes the connection and starts its reader: from then on cc owns c,
 // and gives it back (closed, and freed) when it is given back itself. When it
 // fails c stays the caller's, closed.
+//
+// vet:result 1 own
 func (t *Transport) newClientConn(c net.Conn, singleUse bool, internalStateHook func()) *ClientConn cant {
 	a := t.allocator()
 	conf := configFromTransport(t.t1)
@@ -948,16 +972,22 @@ func (cc *ClientConn) startReader() cant {
 // newIdleTimer makes the timer of onIdleTimeout. The function of the timer is made
 // here, in a frame of its own (a function that is made inside a function that runs
 // as a clone cannot be cloned again).
+//
+// vet:result 1 own
 func (cc *ClientConn) newIdleTimer(d time.Duration) *time.Timer {
 	return time.AfterFunc(d, func() { cc.onIdleTimeout() }, cc.alloc)
 }
 
 // newPingTimer makes the timer of the health check.
+//
+// vet:result 1 own
 func (cc *ClientConn) newPingTimer(d time.Duration) *time.Timer {
 	return time.AfterFunc(d, func() { cc.healthCheck() }, cc.alloc)
 }
 
 // newUnusedTimer makes the timer that takes the conn out of the pool.
+//
+// vet:result 1 own
 func (cc *ClientConn) newUnusedTimer(d time.Duration) *time.Timer {
 	return time.AfterFunc(d, func() { cc.t.connPool.MarkDead(cc) }, cc.alloc)
 }
@@ -1188,6 +1218,8 @@ func (cc *ClientConn) closeConn() {
 }
 
 // newForceCloseTimer makes the timer of forceCloseConn.
+//
+// vet:result 1 own
 func (cc *ClientConn) newForceCloseTimer(d time.Duration) *time.Timer {
 	return time.AfterFunc(d, func() { cc.forceCloseConn() }, cc.alloc)
 }
@@ -1231,6 +1263,8 @@ func (cc *ClientConn) isDoNotReuseAndIdle() bool {
 // Shutdown gracefully closes the client connection, waiting for running streams to
 // complete. The token tok (nil for none) stops the waiting: Shutdown then fails with
 // its error, and the connection stays as it was (GOAWAY sent, streams running).
+//
+// vet:borrow tok
 func (cc *ClientConn) Shutdown(tok *cancel.Token) cant {
 	try cc.sendGoAway()
 	// Wait for all in-flight streams to complete or connection to close
@@ -1253,6 +1287,8 @@ func (cc *ClientConn) Shutdown(tok *cancel.Token) cant {
 }
 
 // tokenErrorOf fails with the error of the token tok, which is done.
+//
+// vet:borrow tok
 func tokenErrorOf(tok *cancel.Token) cant {
 	context.cancel = tok
 	try cancel.Check()
@@ -1361,6 +1397,8 @@ func (cc *ClientConn) responseHeaderTimeout() time.Duration {
 // actualContentLength returns a sanitized version of
 // req.ContentLength, where 0 actually means zero (not unknown) and -1
 // means unknown.
+//
+// vet:borrow req
 func actualContentLength(req *ClientRequest) int64 {
 	if req.Body == nil || req.Body == NoBody {
 		return 0
@@ -1395,6 +1433,8 @@ func (cc *ClientConn) broadcast() {
 // a token cannot wake the thread, so the caller looks at it, and at the clock, again;
 // and until deadline, when that is not zero), and takes the lock back. It may return
 // without a cause: the caller looks at what it waits for in a loop.
+//
+// vet:borrow tok
 func (cc *ClientConn) waitLocked(tok *cancel.Token, deadline time.Time) {
 	gen := atomic.LoadUint32(&cc.gen)
 	cc.mu.Unlock()
@@ -1433,12 +1473,17 @@ func (cc *ClientConn) waitLocked(tok *cancel.Token, deadline time.Time) {
 // until the Body has been closed. The token req.Cancel stops the request: RoundTrip
 // fails with its error (Cancelled or DeadlineExceeded), at most cancelPollInterval after
 // the token is done.
+//
+// vet:borrow req
 func (cc *ClientConn) RoundTrip(req *ClientRequest) *ClientResponse cant {
 	return try cc.roundTrip(req)
 }
 
 // newClientStream makes the stream of a request: the caller of RoundTrip holds it,
 // and the thread of the request will (startRequest).
+//
+// vet:borrow req
+// vet:result 1 own
 func (cc *ClientConn) newClientStream(req *ClientRequest) *clientStream {
 	cs := new(clientStream, cc.alloc)
 	cs.cc = cc
@@ -1479,11 +1524,15 @@ func (cs *clientStream) free() {
 }
 
 // holdLocked makes the caller hold cs (cs.cc.mu is held).
+//
+// vet:borrow cs
 func (cc *ClientConn) holdLocked(cs *clientStream) {
 	cs.holds++
 }
 
 // unholdLocked lets go of cs (cc.mu is held); it must not be the last hold.
+//
+// vet:borrow cs
 func (cc *ClientConn) unholdLocked(cs *clientStream) {
 	cs.holds--
 	if cs.holds == 0 {
@@ -1512,6 +1561,8 @@ func (cs *clientStream) unhold() {
 // is started here when the headers are written: the caller then never leaves the
 // request behind it with a thread that still reads it (Go's request is kept alive
 // by the collector, which a request here is not).
+//
+// vet:borrow req
 func (cc *ClientConn) roundTrip(req *ClientRequest) *ClientResponse cant {
 	cs := cc.newClientStream(req)
 	tok := cs.cancelTok
@@ -1590,6 +1641,8 @@ func (cs *clientStream) takeStrayLocked() *ClientResponse {
 
 // waitDoneLocked is Go's waitDone: it waits until the stream is closed (donec) or the
 // token is done, and reports which. cc.mu is held.
+//
+// vet:borrow tok
 func (cs *clientStream) waitDoneLocked(tok *cancel.Token) bool {
 	cc := cs.cc
 	for !cs.donec {
@@ -1664,6 +1717,8 @@ func (cs *clientStream) cancelRequest() {
 
 // handleResponseHeaders is the closure of Go's roundTrip of the same name: the response
 // headers have been read (cs.res).
+//
+// vet:borrow req
 func (cs *clientStream) handleResponseHeaders(req *ClientRequest) *ClientResponse cant {
 	cc := cs.cc
 	tok := cs.cancelTok
@@ -1719,6 +1774,8 @@ func (cs *clientStream) handleResponseHeaders(req *ClientRequest) *ClientRespons
 // doRequest runs for the duration of the request lifetime.
 //
 // It sends the request and performs post-request cleanup (closing Request.Body, etc.).
+//
+// vet:borrow req
 func (cs *clientStream) doRequest(req *ClientRequest) {
 	err := cs.writeRequestRest(req)
 	cs.cleanupWriteRequest(err)
@@ -1726,6 +1783,9 @@ func (cs *clientStream) doRequest(req *ClientRequest) {
 
 // startRequest starts the thread of the request. The thread holds cs: the hold that
 // newClientStream gave it.
+//
+// vet:own cs
+// vet:borrow req
 func (cc *ClientConn) startRequest(cs *clientStream, req *ClientRequest) cant {
 	rec := cc.newBg()
 	cc.mu.Lock()
@@ -1763,6 +1823,8 @@ func errRequestCanceled() cant RequestCanceled {
 //
 // It returns non-nil if the request ends otherwise.
 // If the returned error is StreamError, the error Code may be used in resetting the stream.
+//
+// vet:borrow req
 func (cs *clientStream) writeRequestHeaders(req *ClientRequest) cant {
 	cc := cs.cc
 	tok := cs.cancelTok
@@ -1853,6 +1915,8 @@ func (cs *clientStream) writeRequestHeaders(req *ClientRequest) cant {
 // and the request stream is half-closed by the peer.
 //
 // It returns non-nil if the request ends otherwise.
+//
+// vet:borrow req
 func (cs *clientStream) writeRequestRest(req *ClientRequest) cant Timeout {
 	cc := cs.cc
 	tok := cs.cancelTok
@@ -1940,6 +2004,7 @@ func (cs *clientStream) writeRequestRest(req *ClientRequest) cant Timeout {
 	}
 }
 
+// vet:borrow req
 func (cs *clientStream) encodeAndWriteHeaders(req *ClientRequest) cant {
 	cc := cs.cc
 	tok := cs.cancelTok
@@ -1978,6 +2043,7 @@ func (cs *clientStream) encodeAndWriteHeaders(req *ClientRequest) cant {
 	fail err
 }
 
+// vet:borrow req
 func encodeRequestHeaders(req *ClientRequest, addGzipHeader bool, peerMaxHeaderListSize uint64, headerf func(name, value string)) httpcommon.EncodeHeadersResult cant {
 	return try httpcommon.EncodeHeaders(httpcommon.EncodeHeadersParam{
 		Request: httpcommon.Request{
@@ -2109,6 +2175,8 @@ func (cs *clientStream) cleanupWriteRequest(err error) {
 
 // awaitOpenSlotForStreamLocked waits until len(streams) < maxConcurrentStreams.
 // Must hold cc.mu.
+//
+// vet:borrow cs
 func (cc *ClientConn) awaitOpenSlotForStreamLocked(cs *clientStream) cant {
 	for {
 		if cc.closed && cc.nextStreamID == 1 && cc.streamsReserved == 0 {
@@ -2211,6 +2279,7 @@ func (cs *clientStream) frameScratchBufferLen(maxFrameSize int) int {
 // Go's seven bufPools (sync.Pools of scratch buffers by size) are one buffer that
 // writeRequestBody takes from cc.alloc and gives back when it returns.
 
+// vet:borrow req
 func (cs *clientStream) writeRequestBody(req *ClientRequest) cant ReqBodyTooLong {
 	cc := cs.cc
 	body := cs.reqBody
@@ -2486,6 +2555,8 @@ func (cc *ClientConn) stopTimers() {
 // The bookkeeping of the threads that a connection (or the pool) starts besides its reader.
 
 // newBg makes the record of a thread that is about to start.
+//
+// vet:result 1 own
 func (s *bgSet) newBg(a mem.Allocator) *bgThread {
 	b := new(bgThread, a)
 	b.set = s
@@ -2517,6 +2588,8 @@ func (s *bgSet) add(rec *bgThread, th *thread.Thread, a mem.Allocator) {
 }
 
 // finish is the last step of the function of a thread of the record.
+//
+// vet:borrow rec
 func (s *bgSet) finish(rec *bgThread) {
 	s.mu.Lock()
 	rec.done = true
@@ -2539,10 +2612,12 @@ func (s *bgSet) joinAll(a mem.Allocator) {
 	free(all)
 }
 
+// vet:result 1 own
 func (cc *ClientConn) newBg() *bgThread { return cc.bgs.newBg(cc.alloc) }
 
 func (cc *ClientConn) bgAdd(rec *bgThread, th *thread.Thread) { cc.bgs.add(rec, th, cc.alloc) }
 
+// vet:borrow rec
 func (cc *ClientConn) bgFinish(rec *bgThread) {
 	cc.bgs.finish(rec)
 	cc.broadcast()
@@ -2641,6 +2716,8 @@ func (cc *ClientConn) goAwayBounded(code ErrCode) {
 // TCP connection after sending a GOAWAY frame. Here it is the tag GoAway of
 // errGoAway, with the metadata lastStreamID, errCode and debugData; IsGoAwayError
 // reads them.
+//
+// vet:borrow debug
 func errGoAway(lastStreamID uint32, code ErrCode, debug string) cant GoAway {
 	fail GoAway("http2: server sent GOAWAY and closed the connection", lastStreamID: int64(lastStreamID), errCode: int64(code), debugData: debug)
 }
@@ -2844,6 +2921,7 @@ func (rl *clientConnReadLoop) loop() cant {
 	}
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processHeaders(f *MetaHeadersFrame) cant {
 	cs := rl.streamByID(f.StreamID, headerOrDataFrame)
 	if cs == nil {
@@ -2908,6 +2986,9 @@ func (rl *clientConnReadLoop) processHeaders(f *MetaHeadersFrame) cant {
 // is to be reset, and (nil, "") to skip the frame (currently only used for 1xx
 // responses). The response owns an arena, in which its headers, its strings and its
 // body are.
+//
+// vet:borrow f
+// vet:result 1 own
 func (rl *clientConnReadLoop) handleResponse(cs *clientStream, f *MetaHeadersFrame) (res *ClientResponse, cause string) {
 	if f.Truncated {
 		return nil, errResponseHeaderListSize
@@ -3084,6 +3165,8 @@ func (rl *clientConnReadLoop) handleResponse(cs *clientStream, f *MetaHeadersFra
 	return res, ""
 }
 
+// vet:own cs
+// vet:borrow f
 func (rl *clientConnReadLoop) processTrailers(cs *clientStream, f *MetaHeadersFrame) cant {
 	if cs.pastTrailers {
 		// Too many HEADERS frames for this stream.
@@ -3139,6 +3222,7 @@ func (b *transportResponseBody) acquire() *clientStream {
 	return cs
 }
 
+// vet:borrow p
 func (b *transportResponseBody) Read(p []byte) (n int) cant {
 	cs := b.acquire()
 	if cs == nil {
@@ -3270,6 +3354,7 @@ type endedBody struct {
 	missing bool          // the response had a Content-Length and no data
 }
 
+// vet:borrow p
 func (b *endedBody) Read(p []byte) (n int) cant EOF {
 	if b.missing {
 		try errUnexpectedEOF()
@@ -3297,6 +3382,7 @@ func (b *endedBody) Close() cant {
 	cs.unhold()
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processData(f *DataFrame) cant {
 	cc := rl.cc
 	cs := rl.streamByID(f.StreamID, headerOrDataFrame)
@@ -3491,6 +3577,7 @@ func (cs *clientStream) copyTrailers() {
 	}
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processGoAway(f *GoAwayFrame) cant {
 	cc := rl.cc
 	cc.t.connPool.MarkDead(cc)
@@ -3546,6 +3633,7 @@ func errGoAwayReceived(code ErrCode) cant GoAwayReceived {
 	fail GoAwayReceived("http2: Transport received GOAWAY from server", errCode: int64(code))
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processSettings(f *SettingsFrame) cant {
 	cc := rl.cc
 	// Locking both mu and wmu here allows frame encoding to read settings with only wmu held.
@@ -3560,6 +3648,7 @@ func (rl *clientConnReadLoop) processSettings(f *SettingsFrame) cant {
 	}
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processSettingsNoWrite(f *SettingsFrame) cant {
 	cc := rl.cc
 	defer cc.maybeCallStateHook()
@@ -3624,6 +3713,7 @@ func (rl *clientConnReadLoop) processSettingsNoWrite(f *SettingsFrame) cant {
 	}
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processWindowUpdate(f *WindowUpdateFrame) cant {
 	cc := rl.cc
 	cc.mu.Lock()
@@ -3652,6 +3742,7 @@ func (rl *clientConnReadLoop) processWindowUpdate(f *WindowUpdateFrame) cant {
 	cc.broadcast()
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processResetStream(f *RSTStreamFrame) cant {
 	cs := rl.streamByID(f.StreamID, notHeaderOrDataFrame)
 	if cs == nil {
@@ -3675,6 +3766,8 @@ func (rl *clientConnReadLoop) processResetStream(f *RSTStreamFrame) cant {
 // none) stops the wait: Ping then fails with its error. It fails with the error that
 // ended the connection when the reader is over, and with that of the write when the
 // PING cannot be written.
+//
+// vet:borrow tok
 func (cc *ClientConn) Ping(tok *cancel.Token) cant {
 	pc := new(pingCall, cc.alloc)
 	pc.refs = 2 // Ping, and the thread that writes
@@ -3773,6 +3866,7 @@ func (cc *ClientConn) startPingWriter(p [8]byte, pc *pingCall) bool {
 	return true
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processPing(f *PingFrame) cant {
 	cc := rl.cc
 	if f.IsAck() {
@@ -3799,6 +3893,7 @@ func (rl *clientConnReadLoop) processPing(f *PingFrame) cant {
 	try cc.flushLocked()
 }
 
+// vet:borrow f
 func (rl *clientConnReadLoop) processPushPromise(f *PushPromiseFrame) cant {
 	// We told the peer we don't want them.
 	// Spec says:
@@ -3828,20 +3923,24 @@ func (cc *ClientConn) writeStreamReset(streamID uint32, code ErrCode, ping bool,
 	cc.wmu.Unlock()
 }
 
+// vet:borrow format
 func (cc *ClientConn) logf(format string, args ...any) {
 	cc.t.logf(format, args...)
 }
 
+// vet:borrow format
 func (cc *ClientConn) vlogf(format string, args ...any) {
 	cc.t.vlogf(format, args...)
 }
 
+// vet:borrow format
 func (t *Transport) vlogf(format string, args ...any) {
 	if VerboseLogs {
 		t.logf(format, args...)
 	}
 }
 
+// vet:borrow format
 func (t *Transport) logf(format string, args ...any) {
 	log.Printf(format, args...)
 }
@@ -3937,6 +4036,8 @@ func (gz *gzipReader) Close() cant {
 
 // isConnectionCloseRequest reports whether req should use its own
 // connection for a single request and then close the connection.
+//
+// vet:borrow req
 func isConnectionCloseRequest(req *ClientRequest) bool {
 	return req.Close || httpguts.HeaderValuesContainsToken(req.Header["Connection"][:], "close")
 }
@@ -3947,6 +4048,7 @@ type NetHTTPClientConn struct {
 	cc *ClientConn
 }
 
+// vet:borrow req
 func (cc NetHTTPClientConn) RoundTrip(req *ClientRequest) *ClientResponse cant {
 	return try cc.cc.RoundTrip(req)
 }
@@ -4009,6 +4111,7 @@ func (cc NetHTTPClientConn) InFlight() int {
 	return cc.cc.currentRequestCountLocked()
 }
 
+// vet:borrow tok
 func (cc NetHTTPClientConn) Ping(tok *cancel.Token) cant {
 	try cc.cc.Ping(tok)
 }
@@ -4037,6 +4140,7 @@ func (t *Transport) idleConnTimeout() time.Duration {
 	return 0
 }
 
+// vet:borrow req
 func traceGetConn(req *ClientRequest, hostPort string) {
 	trace := req.Trace
 	if trace == nil || trace.GetConn == nil {
@@ -4045,6 +4149,8 @@ func traceGetConn(req *ClientRequest, hostPort string) {
 	trace.GetConn(hostPort)
 }
 
+// vet:borrow req
+// vet:borrow cc
 func traceGotConn(req *ClientRequest, cc *ClientConn, reused bool) {
 	trace := req.Trace
 	if trace == nil || trace.GotConn == nil {
@@ -4062,18 +4168,21 @@ func traceGotConn(req *ClientRequest, cc *ClientConn, reused bool) {
 	trace.GotConn(ci)
 }
 
+// vet:borrow trace
 func traceWroteHeaders(trace *httptrace.ClientTrace) {
 	if trace != nil && trace.WroteHeaders != nil {
 		trace.WroteHeaders()
 	}
 }
 
+// vet:borrow trace
 func traceGot100Continue(trace *httptrace.ClientTrace) {
 	if trace != nil && trace.Got100Continue != nil {
 		trace.Got100Continue()
 	}
 }
 
+// vet:borrow trace
 func traceWait100Continue(trace *httptrace.ClientTrace) {
 	if trace != nil && trace.Wait100Continue != nil {
 		trace.Wait100Continue()
@@ -4081,6 +4190,8 @@ func traceWait100Continue(trace *httptrace.ClientTrace) {
 }
 
 // traceWroteRequest calls the hook with err (which is lent, and may be nil).
+//
+// vet:borrow trace
 func traceWroteRequest(trace *httptrace.ClientTrace, err error) {
 	if trace != nil && trace.WroteRequest != nil {
 		if err == nil {
@@ -4092,12 +4203,14 @@ func traceWroteRequest(trace *httptrace.ClientTrace, err error) {
 	}
 }
 
+// vet:borrow trace
 func traceFirstResponseByte(trace *httptrace.ClientTrace) {
 	if trace != nil && trace.GotFirstResponseByte != nil {
 		trace.GotFirstResponseByte()
 	}
 }
 
+// vet:borrow trace
 func traceGot1xxResponseFunc(trace *httptrace.ClientTrace) func(int, textproto.MIMEHeader) error {
 	if trace != nil {
 		return trace.Got1xxResponse
@@ -4107,6 +4220,8 @@ func traceGot1xxResponseFunc(trace *httptrace.ClientTrace) func(int, textproto.M
 
 // dialTLSWithContext opens a TLS connection with ALPN h2, as Go's uses tls.Dialer
 // (Go 1.15). The token of context.cancel stops it.
+//
+// vet:borrow network
 func (t *Transport) dialTLSWithContext(network, addr string) net.Conn cant {
 	cfg := t.newTLSConfig()
 	dialer := tls.Dialer{Config: &cfg}

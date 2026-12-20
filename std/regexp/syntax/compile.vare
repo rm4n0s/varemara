@@ -29,6 +29,7 @@ func makePatchList(n uint32) patchList {
 	return patchList{n, n}
 }
 
+// vet:borrow p
 func (l patchList) patch(p *Prog, val uint32) {
 	head := l.head
 	for head != 0 {
@@ -43,6 +44,7 @@ func (l patchList) patch(p *Prog, val uint32) {
 	}
 }
 
+// vet:borrow p
 func (l1 patchList) append(p *Prog, l2 patchList) patchList {
 	if l1.head == 0 {
 		return l2
@@ -82,6 +84,9 @@ type compiler struct {
 // Allocates: the program is one arena over a, which the caller gives back
 // with [Prog.Free]. It has no part of re. (Go's returns an error too, which is
 // always nil.)
+//
+// vet:borrow re
+// vet:result 1 own
 func Compile(re *Regexp, a mem.Allocator = context.allocator) *Prog {
 	var c compiler
 	c.init(a)
@@ -109,6 +114,8 @@ func (c *compiler) init(a mem.Allocator) {
 // runesOf returns a copy of the runes of re that belongs to the program. (In
 // Go the program has the slice of re itself.) The copies of x in x{1000} are
 // one regexp: when it has many runes the program has them once.
+//
+// vet:borrow re
 func (c *compiler) runesOf(re *Regexp) []rune {
 	if len(re.Rune) <= 8 {
 		return cloneRunes(re.Rune, nil, c.a)
@@ -124,6 +131,7 @@ func (c *compiler) runesOf(re *Regexp) []rune {
 var anyRuneNotNL = []rune{0, '\n' - 1, '\n' + 1, unicode.MaxRune}
 var anyRune = []rune{0, unicode.MaxRune}
 
+// vet:borrow re
 func (c *compiler) compile(re *Regexp) frag {
 	switch re.Op {
 	case OpNoMatch:

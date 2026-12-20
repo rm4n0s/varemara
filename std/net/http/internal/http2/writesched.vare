@@ -182,6 +182,8 @@ func (wr FrameWriteRequest) Consume(n int32) (FrameWriteRequest, FrameWriteReque
 // String is for debugging only.
 //
 // Allocates: the string is new memory of a.
+//
+// vet:result 1 own
 func (wr FrameWriteRequest) String(a mem.Allocator = context.allocator) string {
 	var des string
 	if wd, ok := wr.write.(*writeData); ok {

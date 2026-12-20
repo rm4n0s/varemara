@@ -15,6 +15,9 @@ import (
 // This function assumes that r is entirely within dst's bounds and the
 // translation of r from dst coordinate space to src coordinate space is
 // entirely within src's bounds.
+//
+// vet:borrow dst
+// vet:borrow src
 func DrawYCbCr(dst *image.RGBA, r image.Rectangle, src *image.YCbCr, sp image.Point) (ok bool) {
 	// This function exists in the image/internal/imageutil package because it
 	// is needed by both the image/draw and image/jpeg packages, but it doesn't
@@ -32,6 +35,9 @@ func DrawYCbCr(dst *image.RGBA, r image.Rectangle, src *image.YCbCr, sp image.Po
 }
 
 // drawYCbCrRows is DrawYCbCr for a row of 32 pixels or more, with vectors.
+//
+// vet:borrow dst
+// vet:borrow src
 func drawYCbCrRows(dst *image.RGBA, r image.Rectangle, src *image.YCbCr, sp image.Point) (ok bool) {
 	x0 := (r.Min.X - dst.Rect.Min.X) * 4
 	x1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -80,6 +86,9 @@ func drawYCbCrRows(dst *image.RGBA, r image.Rectangle, src *image.YCbCr, sp imag
 
 // drawYCbCrGeneric is DrawYCbCr as Go has it, with a loop for each of the
 // subsampling ratios.
+//
+// vet:borrow dst
+// vet:borrow src
 func drawYCbCrGeneric(dst *image.RGBA, r image.Rectangle, src *image.YCbCr, sp image.Point) (ok bool) {
 	// This function exists in the image/internal/imageutil package because it
 	// is needed by both the image/draw and image/jpeg packages, but it doesn't

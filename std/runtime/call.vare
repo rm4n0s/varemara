@@ -50,6 +50,8 @@ const CallMaxWords = 1 << 16
 // words of fr, and stores what the function returned into fr.Ret and
 // fr.RetF.
 //
+// vet:borrow fr
+//
 //vare:extern vr_reflect_call
 func reflectCall(ctx unsafe.Pointer, fr *CallFrame)
 
@@ -58,6 +60,8 @@ func reflectCall(ctx unsafe.Pointer, fr *CallFrame)
 // allocator. It does not check that the words fit the function: that is for
 // the library that made the frame. A function that fails returns its error in
 // fr.Ret, as the function itself does (CallError).
+//
+// vet:borrow fr
 func CallFunc(fr *CallFrame) {
 	reflectCall(unsafe.Pointer(currentContext()), fr)
 }
@@ -65,6 +69,8 @@ func CallFunc(fr *CallFrame) {
 // CallError returns the error that a function that can fail returned, as
 // CallFunc stored it in fr.Ret: nil for none. It is the one pointer that
 // the function gave, so whoever fails with it, or frees it, owns it.
+//
+// vet:borrow fr
 func CallError(fr *CallFrame) error {
 	var err error
 	*(*uint64)(unsafe.Pointer(&err)) = fr.Ret

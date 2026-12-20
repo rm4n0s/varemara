@@ -20,6 +20,8 @@ import "mem"
 //
 // Allocates: the slice, and the Index of each field, which are blocks
 // of a. FreeFields gives them back.
+//
+// vet:result 1 own
 func VisibleFields(t Type, a mem.Allocator = context.allocator) []StructField {
 	if t == nil {
 		panic("reflect: VisibleFields(nil)")
@@ -61,6 +63,8 @@ func VisibleFields(t Type, a mem.Allocator = context.allocator) []StructField {
 
 // FreeFields gives back what VisibleFields made: the Index of each field,
 // and the slice.
+//
+// vet:own fields
 func FreeFields(fields []StructField, a mem.Allocator = context.allocator) {
 	for i := range fields {
 		free(fields[i].Index, a)

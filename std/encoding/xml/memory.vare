@@ -31,6 +31,9 @@ func sliceAt[T any](p unsafe.Pointer, n int) []T {
 
 // bytesOf returns the bytes of s as a slice, without a copy: copy does not
 // take a string here. The slice is only read.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	h := sliceHeader{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))
@@ -38,6 +41,9 @@ func bytesOf(s string) []byte {
 
 // stringOf returns the bytes of b as a string: nothing is copied. The string
 // is good until the bytes change.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func stringOf(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -88,6 +94,8 @@ func (in *interner) free() {
 }
 
 // get returns the copy of s that the interner keeps.
+//
+// vet:borrow s
 func (in *interner) get(s string) string {
 	if s == "" {
 		return ""
@@ -112,6 +120,8 @@ type strWriter struct {
 }
 
 // str returns a copy of s that lies at the writer.
+//
+// vet:borrow s
 func (w *strWriter) str(s string) string {
 	if len(s) == 0 {
 		return ""
@@ -123,6 +133,8 @@ func (w *strWriter) str(s string) string {
 }
 
 // bytes returns a copy of b that lies at the writer, nil for nil.
+//
+// vet:borrow b
 func (w *strWriter) bytes(b []byte) []byte {
 	if b == nil {
 		return nil

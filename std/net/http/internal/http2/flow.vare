@@ -70,6 +70,9 @@ func (f *inflow) take(n uint32) bool {
 // takeInflows attempts to take n bytes from two inflows,
 // typically connection-level and stream-level flows.
 // It reports whether both windows have available capacity.
+//
+// vet:borrow f1
+// vet:borrow f2
 func takeInflows(f1, f2 *inflow, n uint32) bool {
 	if n > uint32(f1.avail) || n > uint32(f2.avail) {
 		return false

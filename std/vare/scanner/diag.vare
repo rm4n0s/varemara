@@ -74,6 +74,8 @@ func (d *Diagnostics) room() {
 
 // Add records a mistake at pos. The message follows fmt.Sprintf, and is new
 // memory of the diagnostics.
+//
+// vet:borrow format
 func (d *Diagnostics) Add(pos Pos, format string, args ...any) {
 	d.room()
 	a := d.allocator()
@@ -82,6 +84,8 @@ func (d *Diagnostics) Add(pos Pos, format string, args ...any) {
 
 // Append adds the mistakes of other behind those of d. The texts are copied:
 // d and other each own theirs.
+//
+// vet:borrow other
 func (d *Diagnostics) Append(other *Diagnostics) {
 	d.room()
 	a := d.allocator()
@@ -118,6 +122,8 @@ func compareKeyed(a, b keyed) int {
 
 // Sort orders the diagnostics by file, line, column and then message, and
 // removes those that are equal to the one before.
+//
+// vet:borrow set
 func (d *Diagnostics) Sort(set *Set) {
 	keys := make([]keyed, len(d.list), context.temp)
 	for i, diag := range d.list {
@@ -141,6 +147,8 @@ func (d *Diagnostics) Sort(set *Set) {
 // in their current order. After MaxPrinted of them it writes "too many
 // errors" and stops. It fails with the tag DiagnosticsWriteFailed when w
 // does.
+//
+// vet:borrow set
 func (d *Diagnostics) Print(w io.Writer, set *Set) cant DiagnosticsWriteFailed {
 	for i, diag := range d.list {
 		if i == MaxPrinted {

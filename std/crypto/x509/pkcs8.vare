@@ -30,6 +30,9 @@ type pkcs8 struct {
 }
 
 // readPKCS8 reads such a structure. The caller frees key.Algo.Algorithm.
+//
+// vet:borrow der
+// vet:borrow key
 func readPKCS8(der cryptobyte.String, key *pkcs8) bool {
 	var seq cryptobyte.String
 	return der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) &&
@@ -39,6 +42,8 @@ func readPKCS8(der cryptobyte.String, key *pkcs8) bool {
 }
 
 // isPKCS8 reports whether der is such a key.
+//
+// vet:borrow der
 func isPKCS8(der []byte) bool {
 	var key pkcs8
 	defer func() { free(key.Algo.Algorithm) }()
@@ -59,6 +64,8 @@ func isPKCS8(der []byte) bool {
 //
 // Allocates: the key is a block of a, and an RSA key has more. The caller gives it
 // back with [FreePrivateKey].
+//
+// vet:borrow der
 func ParsePKCS8PrivateKey(der []byte, a mem.Allocator = context.allocator) crypto.PrivateKey cant OtherFormat, Malformed, UnknownAlgorithm {
 	var privKey pkcs8
 	defer func() { free(privKey.Algo.Algorithm) }()
@@ -157,6 +164,8 @@ func FreePrivateKey(key crypto.PrivateKey, a mem.Allocator = context.allocator) 
 //
 // Allocates: the key is a block of a, and an RSA key has one more. The caller gives it
 // back with [FreePublicKey].
+//
+// vet:borrow derBytes
 func ParsePKIXPublicKey(derBytes []byte, a mem.Allocator = context.allocator) crypto.PublicKey cant OtherFormat, Malformed, TrailingData, UnsupportedKey {
 	var pki publicKeyInfo
 	defer func() { free(pki.Algorithm.Algorithm) }()
@@ -179,6 +188,9 @@ func ParsePKIXPublicKey(derBytes []byte, a mem.Allocator = context.allocator) cr
 
 // readPublicKeyInfo reads a SubjectPublicKeyInfo. The caller frees
 // pki.Algorithm.Algorithm.
+//
+// vet:borrow der
+// vet:borrow pki
 func readPublicKeyInfo(der *cryptobyte.String, pki *publicKeyInfo) bool {
 	var seq cryptobyte.String
 	return der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) &&
@@ -187,6 +199,8 @@ func readPublicKeyInfo(der *cryptobyte.String, pki *publicKeyInfo) bool {
 }
 
 // isPKIXPublicKey reports whether der is such a structure.
+//
+// vet:borrow der
 func isPKIXPublicKey(der []byte) bool {
 	var pki publicKeyInfo
 	defer func() { free(pki.Algorithm.Algorithm) }()

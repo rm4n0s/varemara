@@ -22,13 +22,19 @@ var shortLengths = []int{0, 156, 161}
 //
 // Go's test also looks for the panics of Seal and Open when a text overlaps the
 // result in part. A panic ends the program here: see testdata/run/21.4-panic-*.
+//
+// vet:borrow t
 func TestAEAD(t *testing.T, aead cipher.AEAD) { testAEAD(t, aead, lengths) }
 
 // TestAEADShort is TestAEAD with short texts, for another key or another size of
 // the nonce or the tag of an implementation that TestAEAD has seen. (It is not in
 // Go, whose tests run optimized code.)
+//
+// vet:borrow t
 func TestAEADShort(t *testing.T, aead cipher.AEAD) { testAEAD(t, aead, shortLengths) }
 
+// vet:borrow t
+// vet:borrow lengths
 func testAEAD(t *testing.T, aead cipher.AEAD, lengths []int) {
 	t.Run("Roundtrip", func(t *testing.T) {
 		rng := NewRand(t)
@@ -221,6 +227,12 @@ func testAEAD(t *testing.T, aead cipher.AEAD, lengths []int) {
 // Helper function to Seal a plaintext with additional data behind a copy of
 // prefix, in memory of context.temp. Checks that
 // ciphertext isn't bigger than the plaintext length plus Overhead()
+//
+// vet:borrow t
+// vet:borrow prefix
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow addData
 func sealMsg(t *testing.T, aead cipher.AEAD, prefix, nonce, plaintext, addData []byte) []byte {
 	ciphertext := make([dynamic]byte, 0, len(prefix), context.temp)
 	ciphertext = append(ciphertext, prefix...)
@@ -254,6 +266,12 @@ func isDeterministic(aead cipher.AEAD) bool {
 // memory of context.temp. Checks that Open
 // doesn't error (assuming ciphertext was well-formed with corresponding nonce
 // and additional data).
+//
+// vet:borrow t
+// vet:borrow prefix
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow addData
 func openWithoutError(t *testing.T, aead cipher.AEAD, prefix, nonce, ciphertext, addData []byte) []byte {
 	plaintext := make([dynamic]byte, 0, len(prefix), context.temp)
 	plaintext = append(plaintext, prefix...)

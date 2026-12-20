@@ -24,6 +24,8 @@ type GCM struct {
 // nonceSize bytes and tags of tagSize bytes. It panics for a tag that is not 12 to
 // 16 bytes long and for a nonce without bytes: crypto/cipher, which fails then,
 // looks before.
+//
+// vet:borrow cipher
 func New(cipher *aes.Block, nonceSize, tagSize int) GCM {
 	if tagSize < gcmMinimumTagSize || tagSize > gcmBlockSize {
 		panic("cipher: incorrect tag size given to GCM")
@@ -44,6 +46,8 @@ const (
 
 // CheckMade panics for a GCM that [New] did not make, the zero value among them, which
 // is also what a function of crypto/cipher that failed returns.
+//
+// vet:borrow g
 func CheckMade(g *GCM) {
 	aes.CheckMade(&g.cipher)
 }
@@ -62,6 +66,10 @@ func (g *GCM) Overhead() int {
 
 // Seal encrypts and authenticates plaintext and authenticates data, as
 // [crypto/cipher.AEAD] says.
+//
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow data
 func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, data []byte) [dynamic]byte {
 	CheckMade(g)
 	if len(nonce) != g.nonceSize {
@@ -92,6 +100,11 @@ func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, data []byte) [dynamic]by
 // Open decrypts and authenticates ciphertext and authenticates data, as
 // [crypto/cipher.AEAD] says, but for the failure: it reports whether the tag is
 // the right one.
+//
+// vet:borrow dst
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow data
 func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, data []byte) bool {
 	CheckMade(g)
 	if len(nonce) != g.nonceSize {
@@ -122,6 +135,11 @@ func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, data []byte) bool {
 
 // OpenTo is Open into out, which has the length of the text: the ciphertext is
 // longer by the tag, and the nonce has the length that the GCM has.
+//
+// vet:borrow out
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow data
 func (g *GCM) OpenTo(out, nonce, ciphertext, data []byte) bool {
 	CheckMade(g)
 	if alias.InexactOverlap(out, ciphertext) {

@@ -13,6 +13,7 @@ import (
 
 type eofReader struct{}
 
+// vet:borrow p
 func (*eofReader) Read(p []byte) int cant EOF {
 	fail EOF("EOF")
 }
@@ -25,6 +26,7 @@ type multiReader struct {
 	readers []Reader
 }
 
+// vet:borrow p
 func (mr *multiReader) Read(p []byte) int cant EOF {
 	for len(mr.readers) > 0 {
 		// Optimization to flatten nested multiReaders (Issue 13558).
@@ -67,6 +69,7 @@ func (mr *multiReader) WriteTo(w Writer) int64 cant ShortWrite, InvalidWrite {
 	return sum
 }
 
+// vet:borrow buf
 func (mr *multiReader) writeToWithBuffer(w Writer, buf []byte) (sum int64, why failure, err error) {
 	for i, r := range mr.readers {
 		var n int64
@@ -114,12 +117,16 @@ type listHeader struct {
 //
 // Allocates: the reader and its list are one block of context.allocator,
 // which is freed with free(mr). MultiReaderIn takes the allocator.
+//
+// vet:result 1 own
 func MultiReader(readers ...Reader) *multiReader {
 	return MultiReaderIn(context.allocator, readers...)
 }
 
 // MultiReaderIn is [MultiReader] with the memory of a: one block, which
 // is freed with free(mr, a).
+//
+// vet:result 1 own
 func MultiReaderIn(a mem.Allocator, readers ...Reader) *multiReader {
 	var m multiReader
 	block, list := listBlock(a, unsafe.Sizeof(m), len(readers))
@@ -137,6 +144,8 @@ type multiWriter struct {
 // Write fails with its tag ShortWrite when a listed writer accepted fewer
 // bytes than it was given and did not fail; the metadata n is the number
 // that it accepted. The error of a listed writer is passed on as it is.
+//
+// vet:borrow p
 func (t *multiWriter) Write(p []byte) int cant ShortWrite {
 	for _, w := range t.writers {
 		n := try w.Write(p)
@@ -149,6 +158,8 @@ func (t *multiWriter) Write(p []byte) int cant ShortWrite {
 
 // WriteString is Write for a string: a listed writer that has a
 // WriteString gets the string, any other its bytes, without a copy.
+//
+// vet:borrow s
 func (t *multiWriter) WriteString(s string) int cant ShortWrite {
 	var p []byte // lazily initialized if/when needed
 	for _, w := range t.writers {
@@ -177,12 +188,16 @@ func (t *multiWriter) WriteString(s string) int cant ShortWrite {
 //
 // Allocates: the writer and its list are one block of context.allocator,
 // which is freed with free(mw). MultiWriterIn takes the allocator.
+//
+// vet:result 1 own
 func MultiWriter(writers ...Writer) *multiWriter {
 	return MultiWriterIn(context.allocator, writers...)
 }
 
 // MultiWriterIn is [MultiWriter] with the memory of a: one block, which
 // is freed with free(mw, a).
+//
+// vet:result 1 own
 func MultiWriterIn(a mem.Allocator, writers ...Writer) *multiWriter {
 	// In Go the list is appended to. Here it is counted first, for one
 	// block: a MultiWriter among the writers gives its own writers.

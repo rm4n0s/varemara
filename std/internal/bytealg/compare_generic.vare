@@ -6,6 +6,8 @@
 
 package bytealg
 
+// vet:borrow a
+// vet:borrow b
 func CompareGeneric(a, b []byte) int {
 	l := len(a)
 	if len(b) < l {
@@ -33,6 +35,8 @@ func CompareGeneric(a, b []byte) int {
 	return 0
 }
 
+// vet:borrow a
+// vet:borrow b
 func CompareStringGeneric(a, b string) int {
 	return runtime_cmpstring(a, b)
 }
@@ -40,6 +44,9 @@ func CompareStringGeneric(a, b string) int {
 // In Go the function is the runtime's cmpstring, which the compiler
 // calls for a comparison of two strings, reached here by its name. Here
 // it is a function of this package with Go's body.
+//
+// vet:borrow a
+// vet:borrow b
 func runtime_cmpstring(a, b string) int {
 	l := len(a)
 	if len(b) < l {

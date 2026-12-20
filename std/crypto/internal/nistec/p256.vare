@@ -43,6 +43,8 @@ func (p *P256Point) SetGenerator() *P256Point {
 }
 
 // Set sets p = q and returns p.
+//
+// vet:borrow q
 func (p *P256Point) Set(q *P256Point) *P256Point {
 	p.x.Set(&q.x)
 	p.y.Set(&q.y)
@@ -59,6 +61,8 @@ const p256CompressedLength = 1 + p256ElementLength
 // the curve, it fails, and the receiver is unchanged: with InvalidEncoding, with
 // NotOnCurve, or with the InvalidEncoding of a coordinate.
 // Otherwise, it returns p.
+//
+// vet:borrow b
 func (p *P256Point) SetBytes(b []byte) *P256Point cant InvalidEncoding, NotOnCurve {
 	switch {
 	// Point at infinity.
@@ -119,6 +123,10 @@ func p256B() *fiat.P256Element {
 }
 
 // p256Polynomial sets y2 to x³ - 3x + b, and returns y2.
+//
+// vet:borrow y2
+// vet:borrow x
+// vet:result 1 borrow y2
 func p256Polynomial(y2, x *fiat.P256Element) *fiat.P256Element {
 	y2.Square(x)
 	y2.Mul(y2, x)
@@ -131,6 +139,8 @@ func p256Polynomial(y2, x *fiat.P256Element) *fiat.P256Element {
 	return y2.Add(y2, p256B())
 }
 
+// vet:borrow x
+// vet:borrow y
 func p256IsOnCurve(x, y *fiat.P256Element) bool {
 	// y² = x³ - 3x + b
 	var rhs, lhs fiat.P256Element
@@ -145,6 +155,8 @@ func p256IsOnCurve(x, y *fiat.P256Element) bool {
 //
 // Allocates: the encoding is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p *P256Point) Bytes(a mem.Allocator = context.allocator) []byte {
 	if p.z.IsZero() == 1 {
 		return make([]byte, 1, a)
@@ -169,6 +181,8 @@ func (p *P256Point) Bytes(a mem.Allocator = context.allocator) []byte {
 //
 // Allocates: the encoding is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p *P256Point) BytesX(a mem.Allocator = context.allocator) []byte cant PointAtInfinity {
 	if p.z.IsZero() == 1 {
 		fail PointAtInfinity("P256 point is the point at infinity")
@@ -190,6 +204,8 @@ func (p *P256Point) BytesX(a mem.Allocator = context.allocator) []byte cant Poin
 //
 // Allocates: the encoding is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p *P256Point) BytesCompressed(a mem.Allocator = context.allocator) []byte {
 	if p.z.IsZero() == 1 {
 		return make([]byte, 1, a)
@@ -210,6 +226,9 @@ func (p *P256Point) BytesCompressed(a mem.Allocator = context.allocator) []byte 
 }
 
 // Add sets q = p1 + p2, and returns q. The points may overlap.
+//
+// vet:borrow p1
+// vet:borrow p2
 func (q *P256Point) Add(p1, p2 *P256Point) *P256Point {
 	// Complete addition formula for a = -3 from "Complete addition formulas for
 	// prime order elliptic curves" (https://eprint.iacr.org/2015/1060), §A.2.
@@ -266,6 +285,8 @@ func (q *P256Point) Add(p1, p2 *P256Point) *P256Point {
 }
 
 // Double sets q = p + p, and returns q. The points may overlap.
+//
+// vet:borrow p
 func (q *P256Point) Double(p *P256Point) *P256Point {
 	// Complete addition formula for a = -3 from "Complete addition formulas for
 	// prime order elliptic curves" (https://eprint.iacr.org/2015/1060), §A.2.
@@ -328,6 +349,9 @@ func (p *p256AffinePoint) Projective() P256Point {
 // p2 can't be the point at infinity as it can't be represented in affine
 // coordinates, instead callers can set p2 to an arbitrary point and set
 // infinity to 1.
+//
+// vet:borrow p1
+// vet:borrow p2
 func (q *P256Point) AddAffine(p1 *P256Point, p2 *p256AffinePoint, infinity int) *P256Point {
 	// Complete mixed addition formula for a = -3 from "Complete addition
 	// formulas for prime order elliptic curves"
@@ -378,6 +402,9 @@ func (q *P256Point) AddAffine(p1 *P256Point, p2 *p256AffinePoint, infinity int) 
 }
 
 // Select sets q to p1 if cond == 1, and to p2 if cond == 0.
+//
+// vet:borrow p1
+// vet:borrow p2
 func (q *P256Point) Select(p1, p2 *P256Point, cond int) *P256Point {
 	q.x.Select(&p1.x, &p2.x, cond)
 	q.y.Select(&p1.y, &p2.y, cond)
@@ -390,6 +417,8 @@ func (q *P256Point) Select(p1, p2 *P256Point, cond int) *P256Point {
 type p256OrdElement [4]uint64
 
 // SetBytes sets s to the big-endian value of x, reducing it as necessary.
+//
+// vet:borrow x
 func (s *p256OrdElement) SetBytes(x []byte) *p256OrdElement cant InvalidScalarLength {
 	if len(x) != 32 {
 		fail InvalidScalarLength("invalid scalar length", size: len(x))
@@ -445,6 +474,8 @@ type p256Table [16]P256Point
 
 // Select selects the n-th multiple of the table base point into p. It works in
 // constant time. n must be in [0, 16]. If n is 0, p is set to the identity point.
+//
+// vet:borrow p
 func (table *p256Table) Select(p *P256Point, n uint8) {
 	if n > 16 {
 		panic("nistec: internal error: p256Table called with out-of-bounds value")
@@ -457,6 +488,8 @@ func (table *p256Table) Select(p *P256Point, n uint8) {
 }
 
 // Compute populates the table to the first 16 multiples of q.
+//
+// vet:borrow q
 func (table *p256Table) Compute(q *P256Point) *p256Table {
 	table[0].Set(q)
 	for i := 1; i < 16; i += 2 {
@@ -479,6 +512,9 @@ func boothW5(in uint64) (uint8, int) {
 // ScalarMult sets r = scalar * q, where scalar is a 32-byte big endian value,
 // and returns r. If scalar is not 32 bytes long, ScalarMult fails with the
 // InvalidScalarLength of p256OrdElement.SetBytes and the receiver is unchanged.
+//
+// vet:borrow q
+// vet:borrow scalar
 func (p *P256Point) ScalarMult(q *P256Point, scalar []byte) *P256Point cant {
 	var s p256OrdElement
 	_ = try s.SetBytes(scalar)
@@ -540,6 +576,8 @@ type p256AffineTable [32]p256AffinePoint
 // Select selects the n-th multiple of the table base point into p. It works in
 // constant time. n can be in [0, 32], but (unlike p256Table.Select) if n is 0,
 // p is set to an undefined value.
+//
+// vet:borrow p
 func (table *p256AffineTable) Select(p *p256AffinePoint, n uint8) {
 	if n > 32 {
 		panic("nistec: internal error: p256AffineTable.Select called with out-of-bounds value")
@@ -574,6 +612,8 @@ func boothW6(in uint64) (uint8, int) {
 // endian value, and returns r. If scalar is not 32 bytes long, ScalarBaseMult
 // fails with the InvalidScalarLength of p256OrdElement.SetBytes and the receiver
 // is unchanged.
+//
+// vet:borrow scalar
 func (p *P256Point) ScalarBaseMult(scalar []byte) *P256Point cant {
 	// This function works like ScalarMult above, but the table is fixed and
 	// "pre-doubled" for each iteration, so instead of doubling we move to the
@@ -634,6 +674,9 @@ func (p *p256AffinePoint) Negate(cond int) *p256AffinePoint {
 
 // p256Sqrt sets e to a square root of x. If x is not a square, p256Sqrt returns
 // false and e is unchanged. e and x can overlap.
+//
+// vet:borrow e
+// vet:borrow x
 func p256Sqrt(e, x *fiat.P256Element) (isSquare bool) {
 	var t0, t1 fiat.P256Element
 
@@ -678,6 +721,9 @@ func p256Sqrt(e, x *fiat.P256Element) (isSquare bool) {
 }
 
 // p256Square sets e to the square of x, repeated n times > 1.
+//
+// vet:borrow e
+// vet:borrow x
 func p256Square(e, x *fiat.P256Element, n int) {
 	e.Square(x)
 	for i := 1; i < n; i++ {

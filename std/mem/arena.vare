@@ -21,6 +21,8 @@ type Arena = runtime.Arena
 // bytes from backing. Allocates: the arena itself is a block of backing,
 // and Destroy gives it back with its chunks. It returns nil when backing
 // has no memory.
+//
+// vet:result 1 own
 func NewArena(chunkSize uintptr, backing Allocator = context.allocator) *Arena {
 	return runtime.NewArena(chunkSize, backing)
 }

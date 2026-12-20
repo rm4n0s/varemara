@@ -75,6 +75,8 @@ func hasNonDirectory(originalErr error, name string, stat func(string) fs.FileIn
 // [os.Open] does.
 //
 // Allocates: the file is memory of a, which its Close gives back.
+//
+// vet:borrow name
 func (d Dir) Open(name string, a mem.Allocator = context.allocator) File cant NotExist, InvalidPath {
 	rooted := strings.Concat(context.temp, "/", name)
 	local := path.Clean(rooted, context.temp)[1:]
@@ -111,6 +113,7 @@ type osFile struct {
 	alloc mem.Allocator
 }
 
+// vet:borrow b
 func (f *osFile) Read(b []byte) int cant                   { return try f.f.Read(b) }
 func (f *osFile) Seek(offset int64, whence int) int64 cant { return try f.f.Seek(offset, whence) }
 func (f *osFile) Stat() fs.FileInfo cant                   { return try f.f.Stat() }
@@ -120,6 +123,8 @@ func (f *osFile) ReadDir(n int, a mem.Allocator = context.allocator) []fs.DirEnt
 
 // Readdir reads the directory as [os.File.ReadDir] does, and gives what
 // [os.Lstat] says of each entry.
+//
+// vet:result 1 own
 func (f *osFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant {
 	entries := try f.f.ReadDir(count, context.temp)
 	infos := make([dynamic]fs.FileInfo, 0, len(entries), context.temp)
@@ -148,6 +153,9 @@ func (f *osFile) Close() cant {
 
 // infoList returns a copy of infos that is one block of a: the values, and behind
 // them their names.
+//
+// vet:borrow infos
+// vet:result 1 own
 func infoList(infos []fs.FileInfo, a mem.Allocator) []fs.FileInfo {
 	if len(infos) == 0 {
 		return nil
@@ -215,6 +223,7 @@ type dirEntry struct {
 	isDir bool
 }
 
+// vet:borrow r
 func dirList(w ResponseWriter, r *Request, f File) {
 	// Prefer to use ReadDir instead of Readdir,
 	// because the former doesn't require calling
@@ -271,6 +280,8 @@ func writeText(w ResponseWriter, parts ...string) {
 // Because those can all be configured by the caller by setting headers like
 // Etag, Last-Modified, and Cache-Control to send on a successful response,
 // the error path needs to clear them, since they may not be meant for errors.
+//
+// vet:borrow text
 func serveError(w ResponseWriter, text string, code int) {
 	h := w.Header()
 
@@ -318,6 +329,9 @@ func serveError(w ResponseWriter, text string, code int) {
 // handling an invalid range request), ServeContent responds with an
 // error message. By default, ServeContent strips the Cache-Control,
 // Content-Encoding, ETag, and Last-Modified headers from error responses.
+//
+// vet:borrow req
+// vet:borrow name
 func ServeContent(w ResponseWriter, req *Request, name string, modtime time.Time, content io.ReadSeeker) {
 	sizeFunc := func() int64 cant { return try seekSize(content) }
 	serveContent(w, req, name, modtime, sizeFunc, content)
@@ -342,6 +356,9 @@ func seekSize(content io.ReadSeeker) int64 cant CannotSeek {
 // if modtime.IsZero(), modtime is unknown.
 // content must be seeked to the beginning of the file.
 // The sizeFunc is called at most once. Its error, if any, is sent in the HTTP response.
+//
+// vet:borrow r
+// vet:borrow name
 func serveContent(w ResponseWriter, r *Request, name string, modtime time.Time, sizeFunc func() int64 cant, content io.ReadSeeker) {
 	setLastModified(w, modtime)
 	done, rangeReq := checkPreconditions(w, r, modtime)
@@ -499,6 +516,10 @@ func serveContent(w ResponseWriter, r *Request, name string, modtime time.Time, 
 
 // writeRanges writes the parts of an answer with several ranges. It stops at the
 // first failure, and the client gets less than the Content-Length.
+//
+// vet:borrow mw
+// vet:borrow ranges
+// vet:borrow ctype
 func writeRanges(mw *multipart.Writer, ranges []httpRange, ctype string, size int64, content io.ReadSeeker) cant {
 	for _, ra := range ranges {
 		header := ra.mimeHeader(ctype, size, context.temp)
@@ -512,6 +533,10 @@ func writeRanges(mw *multipart.Writer, ranges []httpRange, ctype string, size in
 // scanETag determines if a syntactically valid ETag is present at s. If so,
 // the ETag and remaining text after consuming ETag is returned. Otherwise,
 // it returns "", "".
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func scanETag(s string) (etag string, remain string) {
 	s = textproto.TrimString(s)
 	start := 0
@@ -539,12 +564,18 @@ func scanETag(s string) (etag string, remain string) {
 
 // etagStrongMatch reports whether a and b match using strong ETag comparison.
 // Assumes a and b are valid ETags.
+//
+// vet:borrow a
+// vet:borrow b
 func etagStrongMatch(a, b string) bool {
 	return a == b && a != "" && a[0] == '"'
 }
 
 // etagWeakMatch reports whether a and b match using weak ETag comparison.
 // Assumes a and b are valid ETags.
+//
+// vet:borrow a
+// vet:borrow b
 func etagWeakMatch(a, b string) bool {
 	return strings.TrimPrefix(a, "W/") == strings.TrimPrefix(b, "W/")
 }
@@ -559,6 +590,7 @@ const (
 	condFalse
 )
 
+// vet:borrow r
 func checkIfMatch(w ResponseWriter, r *Request) condResult {
 	im := r.Header.Get("If-Match")
 	if im == "" {
@@ -589,6 +621,7 @@ func checkIfMatch(w ResponseWriter, r *Request) condResult {
 	return condFalse
 }
 
+// vet:borrow r
 func checkIfUnmodifiedSince(r *Request, modtime time.Time) condResult {
 	ius := r.Header.Get("If-Unmodified-Since")
 	if ius == "" || isZeroTime(modtime) {
@@ -608,6 +641,7 @@ func checkIfUnmodifiedSince(r *Request, modtime time.Time) condResult {
 	return condFalse
 }
 
+// vet:borrow r
 func checkIfNoneMatch(w ResponseWriter, r *Request) condResult {
 	inm := r.Header.get("If-None-Match")
 	if inm == "" {
@@ -638,6 +672,7 @@ func checkIfNoneMatch(w ResponseWriter, r *Request) condResult {
 	return condTrue
 }
 
+// vet:borrow r
 func checkIfModifiedSince(r *Request, modtime time.Time) condResult {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		return condNone
@@ -659,6 +694,7 @@ func checkIfModifiedSince(r *Request, modtime time.Time) condResult {
 	return condTrue
 }
 
+// vet:borrow r
 func checkIfRange(w ResponseWriter, r *Request, modtime time.Time) condResult {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		return condNone
@@ -719,6 +755,8 @@ func writeNotModified(w ResponseWriter) {
 
 // checkPreconditions evaluates request preconditions and reports whether a precondition
 // resulted in sending StatusNotModified or StatusPreconditionFailed.
+//
+// vet:borrow r
 func checkPreconditions(w ResponseWriter, r *Request, modtime time.Time) (done bool, rangeHeader string) {
 	// This function carefully follows RFC 7232 section 6.
 	ch := checkIfMatch(w, r)
@@ -753,6 +791,9 @@ func checkPreconditions(w ResponseWriter, r *Request, modtime time.Time) (done b
 }
 
 // name is '/'-separated, not filepath.Separator.
+//
+// vet:borrow r
+// vet:borrow name
 func serveFile(w ResponseWriter, r *Request, fsys FileSystem, name string, redirect bool) {
 	const indexPage = "/index.html"
 
@@ -869,6 +910,9 @@ func toHTTPError(err error) (msg string, httpStatus int) {
 
 // localRedirect gives a Moved Permanently response.
 // It does not convert relative paths to absolute paths like Redirect does.
+//
+// vet:borrow r
+// vet:borrow newPath
 func localRedirect(w ResponseWriter, r *Request, newPath string) {
 	// There is no reliable way for us to redirect correctly when the path has
 	// escaped slashes, since StripPrefix might be in use. Just return 404.
@@ -904,6 +948,9 @@ func localRedirect(w ResponseWriter, r *Request, newPath string) {
 // Outside of those two special cases, ServeFile does not use
 // r.URL.Path for selecting the file or directory to serve; only the
 // file or directory provided in the name argument is used.
+//
+// vet:borrow r
+// vet:borrow name
 func ServeFile(w ResponseWriter, r *Request, name string) {
 	if containsDotDot(r.URL.Path) {
 		// Too many programs use r.URL.Path to construct the argument to
@@ -939,6 +986,9 @@ func ServeFile(w ResponseWriter, r *Request, name string) {
 // Outside of those two special cases, ServeFileFS does not use
 // r.URL.Path for selecting the file or directory to serve; only the
 // file or directory provided in the name argument is used.
+//
+// vet:borrow r
+// vet:borrow name
 func ServeFileFS(w ResponseWriter, r *Request, fsys fs.FS, name string) {
 	if containsDotDot(r.URL.Path) {
 		// Too many programs use r.URL.Path to construct the argument to
@@ -953,6 +1003,7 @@ func ServeFileFS(w ResponseWriter, r *Request, fsys fs.FS, name string) {
 	serveFile(w, r, &root, name, false)
 }
 
+// vet:borrow v
 func containsDotDot(v string) bool {
 	if !strings.Contains(v, "..") {
 		return false
@@ -1012,6 +1063,7 @@ func (f *ioFile) Close() cant {
 	try file.Close()
 }
 
+// vet:borrow b
 func (f *ioFile) Read(b []byte) int cant { return try f.file.Read(b) }
 func (f *ioFile) Stat() fs.FileInfo cant { return try f.file.Stat() }
 
@@ -1031,6 +1083,7 @@ func (f *ioFile) ReadDir(count int, a mem.Allocator = context.allocator) []fs.Di
 	return try d.ReadDir(count, a)
 }
 
+// vet:result 1 own
 func (f *ioFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant MissingReadDir {
 	d, ok := f.file.(fs.ReadDirFile)
 	if !ok {
@@ -1083,6 +1136,8 @@ func FS(fsys fs.FS) ioFS {
 // lives that long. The string of a Dir has to live that long too.
 //
 // Allocates: the handler is one block of a, which free(h, a) gives back.
+//
+// vet:result 1 own
 func FileServer(root FileSystem, a mem.Allocator = context.allocator) *fileHandler {
 	h := new(fileHandler, a)
 	h.root = root
@@ -1108,6 +1163,8 @@ func FileServer(root FileSystem, a mem.Allocator = context.allocator) *fileHandl
 //	http.Handle("/", http.FileServerFS(fsys))
 //
 // Allocates: the handler is one block of a, which free(h, a) gives back.
+//
+// vet:result 1 own
 func FileServerFS(root fs.FS, a mem.Allocator = context.allocator) *fileHandler {
 	h := new(fileHandler, a)
 	h.fsys = FS(root)
@@ -1115,6 +1172,7 @@ func FileServerFS(root fs.FS, a mem.Allocator = context.allocator) *fileHandler 
 	return h
 }
 
+// vet:borrow r
 func (f *fileHandler) ServeHTTP(w ResponseWriter, r *Request) {
 	upath := r.URL.Path
 	if !strings.HasPrefix(upath, "/") {
@@ -1132,12 +1190,15 @@ type httpRange struct {
 	start, length int64
 }
 
+// vet:result 1 own
 func (r httpRange) contentRange(size int64, a mem.Allocator) string {
 	return strings.Concat(a, "bytes ", strconv.FormatInt(r.start, 10, context.temp), "-",
 		strconv.FormatInt(r.start+r.length-1, 10, context.temp), "/", strconv.FormatInt(size, 10, context.temp))
 }
 
 // mimeHeader returns the header of a part. a is an arena.
+//
+// vet:borrow contentType
 func (r httpRange) mimeHeader(contentType string, size int64, a mem.Allocator) textproto.MIMEHeader {
 	h := make(textproto.MIMEHeader, a)
 	h.Set("Content-Range", r.contentRange(size, a))
@@ -1150,6 +1211,9 @@ const defaultMaxContentRanges = 200
 // parseRange parses a Range header string as per RFC 7233.
 // It fails with NoOverlap if none of the ranges overlap, and with InvalidRange
 // for a header that is none. The list is memory of a.
+//
+// vet:borrow s
+// vet:result 1 own
 func parseRange(s string, size int64, a mem.Allocator) []httpRange cant InvalidRange, NoOverlap {
 	if s == "" {
 		return nil // header not present
@@ -1241,6 +1305,7 @@ func parseRange(s string, size int64, a mem.Allocator) []httpRange cant InvalidR
 // countingWriter counts how many bytes have been written to it.
 type countingWriter int64
 
+// vet:borrow p
 func (w *countingWriter) Write(p []byte) int {
 	*w += countingWriter(len(p))
 	return len(p)
@@ -1248,6 +1313,9 @@ func (w *countingWriter) Write(p []byte) int {
 
 // rangesMIMESize returns the number of bytes it takes to encode the
 // provided ranges as a multipart response.
+//
+// vet:borrow ranges
+// vet:borrow contentType
 func rangesMIMESize(ranges []httpRange, contentType string, contentSize int64) (encSize int64) {
 	var w countingWriter
 	mw := multipart.NewWriter(&w)
@@ -1263,6 +1331,7 @@ func rangesMIMESize(ranges []httpRange, contentType string, contentSize int64) (
 	return
 }
 
+// vet:borrow ranges
 func sumRangesSize(ranges []httpRange) (size int64) {
 	for _, ra := range ranges {
 		size += ra.length

@@ -37,6 +37,8 @@ func (l *ledger) open() {
 // close ends the ledger and writes into b the tags that no test
 // marked, "untested tags:" and a line for each, sorted by their names.
 // It reports whether there is one.
+//
+// vet:borrow b
 func (l *ledger) close(b *buffer) bool {
 	runtime.WatchTags(nil)
 	missing := 0
@@ -79,6 +81,9 @@ func (l *ledger) close(b *buffer) bool {
 // tagLess reports whether the tag a comes before b: by the function,
 // then by the name, then by the package. Two tags are never equal in
 // this order: a function has a tag once.
+//
+// vet:borrow a
+// vet:borrow b
 func tagLess(a, b *runtime.Tag) bool {
 	if a.Func != b.Func {
 		return a.Func < b.Func

@@ -108,6 +108,8 @@ type fastGen struct {
 }
 
 // addBlock appends src to the history and returns the offset where src starts in e.hist.
+//
+// vet:borrow src
 func (e *fastGen) addBlock(src []byte) int32 {
 	// check if we have space already
 	if len(e.hist)+len(src) > cap(e.hist) {
@@ -133,6 +135,8 @@ func (e *fastGen) addBlock(src []byte) int32 {
 // matchLenLimited returns the match length between offsets s and t in src.
 // The maximum length returned is maxMatchLength - 4.
 // It is assumed that s > t, that t >= 0 and s < len(src).
+//
+// vet:borrow src
 func (e *fastGen) matchLenLimited(s, t int, src []byte) int32 {
 	a := src[s:min(s+maxMatchLength-4, len(src))]
 	b := src[t:]
@@ -141,6 +145,8 @@ func (e *fastGen) matchLenLimited(s, t int, src []byte) int32 {
 
 // matchLenLong returns the match length between offsets s and t in src.
 // It is assumed that s > t, that t >= 0 and s < len(src).
+//
+// vet:borrow src
 func (e *fastGen) matchLenLong(s, t int, src []byte) int32 {
 	return int32(matchLen(src[s:], src[t:]))
 }
@@ -213,6 +219,8 @@ func hashLen(u uint64, b, n uint8) uint32 {
 
 // shiftTable moves the entries of one offset. It has no version with vectors:
 // clang makes vectors of this loop itself (docs/SIMD.md).
+//
+// vet:borrow table
 func shiftTable(table []tableEntry, minOff, cur int32) {
 	for i := range table {
 		v := table[i].offset
@@ -226,6 +234,8 @@ func shiftTable(table []tableEntry, minOff, cur int32) {
 }
 
 // shiftPrevTable moves the entries of level 3, each offset for itself.
+//
+// vet:borrow table
 func shiftPrevTable(table []tableEntryPrev, minOff, cur int32) {
 	if simd.Enabled() && len(table) >= shiftFrom {
 		if hasAVX2 {
@@ -238,6 +248,7 @@ func shiftPrevTable(table []tableEntryPrev, minOff, cur int32) {
 	shiftPrevTableGeneric(table, minOff, cur)
 }
 
+// vet:borrow table
 func shiftPrevTableGeneric(table []tableEntryPrev, minOff, cur int32) {
 	for i := range table {
 		v := table[i]
@@ -257,6 +268,8 @@ func shiftPrevTableGeneric(table []tableEntryPrev, minOff, cur int32) {
 
 // shiftPairTable moves the entries of the levels 5 and 6, where the previous
 // offset goes when the current one does.
+//
+// vet:borrow table
 func shiftPairTable(table []tableEntryPrev, minOff, cur int32) {
 	if simd.Enabled() && len(table) >= shiftFrom {
 		if hasAVX2 {
@@ -269,6 +282,7 @@ func shiftPairTable(table []tableEntryPrev, minOff, cur int32) {
 	shiftPairTableGeneric(table, minOff, cur)
 }
 
+// vet:borrow table
 func shiftPairTableGeneric(table []tableEntryPrev, minOff, cur int32) {
 	for i := range table {
 		v := table[i]
@@ -289,6 +303,9 @@ func shiftPairTableGeneric(table []tableEntryPrev, minOff, cur int32) {
 
 // matchLen returns the maximum common prefix length of a and b.
 // a must be the shortest of the two.
+//
+// vet:borrow a
+// vet:borrow b
 func matchLen(a, b []byte) (n int) {
 	if !simd.Enabled() {
 		return matchLenGeneric(a, b)
@@ -350,6 +367,9 @@ func matchLen(a, b []byte) (n int) {
 }
 
 // matchLenGeneric is Go's matchLen.
+//
+// vet:borrow a
+// vet:borrow b
 func matchLenGeneric(a, b []byte) (n int) {
 	left := len(a)
 	for left >= 8 {

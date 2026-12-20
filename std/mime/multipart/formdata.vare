@@ -36,6 +36,8 @@ import (
 // Allocates: the form and everything in it are memory of a, which [Form.Free]
 // gives back. The files are removed with [Form.RemoveAll]. When ReadForm fails
 // there is neither.
+//
+// vet:result 1 own
 func (r *Reader) ReadForm(maxMemory int64, a mem.Allocator = context.allocator) *Form cant EmptyBoundary, UnexpectedEOF, UnexpectedLine, MessageTooLarge {
 	form := new(Form, a)
 	form.alloc = a
@@ -78,6 +80,8 @@ func (r *Reader) ReadForm(maxMemory int64, a mem.Allocator = context.allocator) 
 // maxParts is the number of parts that a form can have.
 const maxFormParts = 1000
 
+// vet:borrow form
+// vet:borrow file
 func (r *Reader) readForm(form *Form, file *os.File, maxMemory int64, a mem.Allocator) wrong cant {
 	var fileOff int64
 	maxParts := maxFormParts
@@ -211,6 +215,10 @@ func (r *Reader) readForm(form *Form, file *os.File, maxMemory int64, a mem.Allo
 
 // add puts a new FileHeader into the form, with copies of the two names and the
 // header of p, which belongs to the form from then on.
+//
+// vet:borrow name
+// vet:borrow filename
+// vet:borrow p
 func (f *Form) add(name, filename string, p *Part) *FileHeader {
 	a := f.alloc
 	fh := new(FileHeader, a)
@@ -229,6 +237,8 @@ func (f *Form) add(name, filename string, p *Part) *FileHeader {
 
 // readUpTo reads p until it has one byte more than limit, or p is at its end.
 // (Go calls io.CopyN with a bytes.Buffer.)
+//
+// vet:borrow p
 func readUpTo(p *Part, limit int64, a mem.Allocator) [dynamic]byte cant {
 	b := make([dynamic]byte, a)
 	var buf [4096]byte
@@ -251,6 +261,10 @@ func readUpTo(p *Part, limit int64, a mem.Allocator) [dynamic]byte cant {
 }
 
 // copyRest writes the rest of p to file. (Go calls io.CopyBuffer.)
+//
+// vet:borrow file
+// vet:borrow p
+// vet:borrow buf
 func copyRest(file *os.File, p *Part, buf []byte) (written int64) cant {
 	for {
 		n, err := p.Read(buf)
@@ -388,7 +402,11 @@ type openFile struct {
 }
 
 // Each method but Close is the one of the [io.SectionReader].
-func (f *openFile) Read(p []byte) int cant              { return try f.section.Read(p) }
+//
+// vet:borrow p
+func (f *openFile) Read(p []byte) int cant { return try f.section.Read(p) }
+
+// vet:borrow p
 func (f *openFile) ReadAt(p []byte, off int64) int cant { return try f.section.ReadAt(p, off) }
 func (f *openFile) Seek(offset int64, whence int) int64 cant {
 	return try f.section.Seek(offset, whence)

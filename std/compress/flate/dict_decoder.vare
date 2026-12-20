@@ -45,6 +45,8 @@ type dictDecoder struct {
 //
 // Allocates: the window is one block of the allocator alloc of dd, which
 // the method free gives back. A window that is there is used again.
+//
+// vet:borrow dict
 func (dd *dictDecoder) init(size int, dict []byte) {
 	*dd = dictDecoder{hist: dd.hist, alloc: dd.alloc}
 

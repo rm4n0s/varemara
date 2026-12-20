@@ -24,6 +24,9 @@ type CTR struct {
 
 // NewCTR returns the key stream of the given Block from the counter iv, which
 // has the length of a block. It panics when it has not.
+//
+// vet:borrow b
+// vet:borrow iv
 func NewCTR(b *Block, iv []byte) CTR {
 	CheckMade(b)
 	if len(iv) != BlockSize {
@@ -40,6 +43,9 @@ func NewCTR(b *Block, iv []byte) CTR {
 
 // XORKeyStream XORs each byte of src with the next byte of the key stream into
 // dst, as [crypto/cipher.Stream] says.
+//
+// vet:borrow dst
+// vet:borrow src
 func (c *CTR) XORKeyStream(dst, src []byte) {
 	c.XORKeyStreamAt(dst, src, c.offset)
 
@@ -52,6 +58,8 @@ func (c *CTR) XORKeyStream(dst, src []byte) {
 
 // RoundToBlock is used by CTR_DRBG, which discards the rightmost unused bits at
 // each request. It rounds the offset up to the next block boundary.
+//
+// vet:borrow c
 func RoundToBlock(c *CTR) {
 	if remainder := c.offset % BlockSize; remainder != 0 {
 		var carry uint64
@@ -66,6 +74,9 @@ func RoundToBlock(c *CTR) {
 // seeks into the keystream by the given bytes offset from the start (ignoring
 // any XORKetStream calls). This allows for random access into the keystream, up
 // to 16 EiB from the start.
+//
+// vet:borrow dst
+// vet:borrow src
 func (c *CTR) XORKeyStreamAt(dst, src []byte, offset uint64) {
 	CheckMade(&c.b)
 	if len(dst) < len(src) {
@@ -117,6 +128,10 @@ func (c *CTR) XORKeyStreamAt(dst, src []byte, offset uint64) {
 // stores it in dst. src is loaded in full before storing dst, so they can overlap
 // even inexactly. The starting counter value is passed in as a pair of
 // little-endian 64-bit integers.
+//
+// vet:borrow b
+// vet:borrow dst
+// vet:borrow src
 func ctrBlocksGeneric(b *Block, dst, src []byte, ivlo, ivhi uint64) {
 	var blocks [8 * BlockSize]byte
 	buf := blocks[:len(src)]

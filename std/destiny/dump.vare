@@ -36,18 +36,26 @@ type sliceHeader struct {
 
 // bytesOf returns the bytes of the string as a view: nothing writes to
 // them.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	h := sliceHeader{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))
 }
 
 // str writes the string as JSON.
+//
+// vet:borrow s
 func (w *lineWriter) str(s string) {
 	w.out = jsonwire.AppendString(w.out, bytesOf(s))
 }
 
 // lastName returns the last part of an import path: the name of the
 // package, as the Go package writes it.
+//
+// vet:borrow path
+// vet:result 1 borrow path
 func lastName(path string) string {
 	for i := len(path) - 1; i >= 0; i-- {
 		if path[i] == '/' {
@@ -60,6 +68,8 @@ func lastName(path string) string {
 // frameNames returns the three names of the step as a StackFrame has
 // them: the type that the function is a method of, the function, and
 // the name of its package.
+//
+// vet:borrow s
 func frameNames(s *runtime.Step) (structName, funcName, pkg string) {
 	fd := s.Fn
 	if s.Name != "" || fd == nil {
@@ -89,6 +99,8 @@ func frameNames(s *runtime.Step) (structName, funcName, pkg string) {
 // frame writes the step as a StackFrame: the function, the type it is a
 // method of, and the name of its package. A step that branch made has
 // its name alone.
+//
+// vet:borrow s
 func (w *lineWriter) frame(s *runtime.Step) {
 	structName, funcName, pkg := frameNames(s)
 	w.out = append(w.out, `{"FuncName":`...)
@@ -106,6 +118,8 @@ func (w *lineWriter) frame(s *runtime.Step) {
 
 // path writes the path as a PathJson: its steps as text, for whoever
 // reads the file, and as frames.
+//
+// vet:borrow p
 func (w *lineWriter) path(p *Path) {
 	w.out = append(w.out, '{')
 	if len(p.steps) > 0 {
@@ -130,6 +144,8 @@ func (w *lineWriter) path(p *Path) {
 
 // leaf writes the leaf as a LeafJson, with the number of its path in
 // the line.
+//
+// vet:borrow l
 func (w *lineWriter) leaf(l *Leaf) {
 	w.out = append(w.out, `{"Tag":`...)
 	w.str(l.Tag)
@@ -141,6 +157,8 @@ func (w *lineWriter) leaf(l *Leaf) {
 
 // tickAndMetadata writes the members Tick and Metadata of a leaf, each
 // left out when there is none.
+//
+// vet:borrow l
 func (w *lineWriter) tickAndMetadata(l *Leaf) {
 	if l.Tick != 0 {
 		w.out = append(w.out, `,"Tick":`...)
@@ -172,6 +190,9 @@ func (w *lineWriter) tickAndMetadata(l *Leaf) {
 // number as JSON has it, a float that JSON has no form for as the word
 // for it, a tag as the string that names it, and a value of a recording
 // that metadata cannot hold as the JSON that it was read as.
+//
+// vet:borrow l
+// vet:borrow key
 func (w *lineWriter) value(l *Leaf, key string) {
 	if s, ok := runtime.RecordString(l.rec, key); ok {
 		if raw, isRaw := rawValue(s); isRaw {
@@ -221,6 +242,10 @@ func (w *lineWriter) value(l *Leaf, key string) {
 // order in which the leaves first use them, then the leaves, then the
 // starts and the inputs of the tape when it has any. The mutex of Dump
 // is held, which guards the numbers of the paths.
+//
+// vet:borrow w
+// vet:borrow leaves
+// vet:borrow tp
 func (t *Tree) line(w *lineWriter, leaves []*Leaf, tp *tape) {
 	t.dumps++
 	w.out = append(w.out, `{"Paths":[`...)
@@ -250,6 +275,8 @@ func (t *Tree) line(w *lineWriter, leaves []*Leaf, tp *tape) {
 }
 
 // raw writes a value of the tape, which is JSON: null for none.
+//
+// vet:borrow value
 func (w *lineWriter) raw(value []byte) {
 	if len(value) == 0 {
 		w.out = append(w.out, "null"...)
@@ -263,6 +290,8 @@ func (w *lineWriter) raw(value []byte) {
 // without a start value has no Value; a tick 0 and a repeat 0 are left
 // out, as Go's encoding/json leaves them out of a StartJson and an
 // InputJson.
+//
+// vet:borrow tp
 func (w *lineWriter) tape(tp *tape) {
 	if len(tp.starts) > 0 {
 		w.out = append(w.out, `,"Starts":[`...)

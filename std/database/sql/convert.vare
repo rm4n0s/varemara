@@ -24,6 +24,8 @@ import (
 
 // validName reports whether name, the name of an argument, is empty or begins
 // with a letter.
+//
+// vet:borrow name
 func validName(name string) bool {
 	if len(name) == 0 {
 		return true
@@ -50,6 +52,8 @@ type checker struct {
 }
 
 // check lets one function check nv and puts the value for the driver into it.
+//
+// vet:borrow nv
 func (c *checker) check(which int, nv *driver.NamedValue) cant {
 	context.allocator = c.scratch
 	switch which {
@@ -64,6 +68,8 @@ func (c *checker) check(which int, nv *driver.NamedValue) cant {
 
 // checkColumn uses the driver.ColumnConverter as if it were a
 // NamedValueChecker.
+//
+// vet:borrow nv
 func (c *checker) checkColumn(nv *driver.NamedValue) cant Unsupported {
 	// The column converter shouldn't be called on any index
 	// it isn't expecting. The final error will be thrown
@@ -113,6 +119,9 @@ func (c *checker) checkColumn(nv *driver.NamedValue) cant Unsupported {
 //
 // The list is memory of scratch, and so is what the converters need for the
 // values: the caller frees all of it at once, when the driver has returned.
+//
+// vet:borrow args
+// vet:result 1 own
 func driverArgsConnLocked(ci driver.Conn, si driver.Stmt, args []any, scratch mem.Allocator) []driver.NamedValue cant BadName, UnsupportedArgument, ArgumentCount {
 	if len(args) == 0 && si == nil {
 		return nil
@@ -311,6 +320,8 @@ const (
 // dest should be a pointer type. If rows is passed in, the rows will
 // be used as the parent for any cursor values converted from a
 // driver.Rows to a *Rows.
+//
+// vet:borrow foreign
 func assign(dest any, src driver.Value, rows *Rows, foreign *error) int {
 	if dest == nil {
 		return notPointer
@@ -502,6 +513,8 @@ func assign(dest any, src driver.Value, rows *Rows, foreign *error) int {
 
 // assignNull is assign for one of the Null types: valid and v point to its two
 // fields.
+//
+// vet:borrow valid
 func assignNull[T any](src driver.Value, valid *bool, v *T) int {
 	if src.IsNull() {
 		var zero T
@@ -545,6 +558,9 @@ func unsupportedOrNull(src driver.Value) int {
 }
 
 // bytesOf returns the bytes of s as a slice, without a copy.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data     unsafe.Pointer
@@ -555,6 +571,8 @@ func bytesOf(s string) []byte {
 }
 
 // asBytes returns the text of src, which is plain, as new memory of a.
+//
+// vet:result 1 own
 func asBytes(src driver.Value, a mem.Allocator) []byte {
 	if src.Kind() == driver.KindBytes {
 		return bytes.Clone(src.Bytes(), a)
@@ -566,6 +584,7 @@ func asBytes(src driver.Value, a mem.Allocator) []byte {
 	return strings.Bytes(s, a)
 }
 
+// vet:borrow d
 func assignBool(d *bool, src driver.Value) int {
 	switch src.Kind() {
 	case driver.KindBool:
@@ -698,6 +717,8 @@ func newAny(src driver.Value, a mem.Allocator) (v any, ok bool) {
 
 // block returns a block of a that has head bytes for the value and then a copy
 // of b.
+//
+// vet:borrow b
 func block(head uintptr, b []byte, a mem.Allocator) unsafe.Pointer {
 	p := a.Alloc(head+uintptr(len(b)), unsafe.Alignof(uintptr(0)))
 	if p == nil {

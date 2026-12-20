@@ -11,6 +11,9 @@ import (
 
 // builtinHere checks "here()" and "here(a)": a place with the route of
 // the function, whose memory comes from a, or from context.allocator.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinHere(x *operand, e *ast.CallExpr) exprKind {
 	x.mode = invalid
 	if !check.argCount(e, "here", 0, 1) {
@@ -42,6 +45,8 @@ func isPlaceType(t Type) bool {
 // block of the function it stands in, which a break, a continue and a
 // return leave as they leave any block. ctxt is what the statement
 // around it allows.
+//
+// vet:borrow s
 func (check *Checker) resumeStmt(ctxt stmtContext, s *ast.ResumeStmt) {
 	var x operand
 	check.expr(&x, s.Place)

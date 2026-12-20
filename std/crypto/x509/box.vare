@@ -23,6 +23,9 @@ func boxed[T any](v T, a mem.Allocator) any {
 }
 
 // viewOf returns the bytes b as a string, which is a view.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func viewOf(b []byte) string {
 	if len(b) == 0 {
 		return ""

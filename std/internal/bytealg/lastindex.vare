@@ -12,6 +12,9 @@ import (
 
 // LastIndex returns the index of the last instance of b in a, or -1 if b is
 // not present in a. Requires 2 <= len(b) <= 64.
+//
+// vet:borrow a
+// vet:borrow b
 func LastIndex(a, b []byte) int {
 	if simd.Enabled() {
 		// The number of places where b may start, less one.
@@ -29,6 +32,9 @@ func LastIndex(a, b []byte) int {
 }
 
 // LastIndexString is LastIndex for strings.
+//
+// vet:borrow a
+// vet:borrow b
 func LastIndexString(a, b string) int {
 	if simd.Enabled() {
 		if last := len(a) - len(b); last >= 15 {
@@ -50,6 +56,9 @@ func LastIndexString(a, b string) int {
 // The last turn takes the first 16 places: it may meet some again, which were
 // looked at and are not the answer. Where the two bytes match often and b
 // seldom does, the search of Rabin and Karp takes over.
+//
+// vet:borrow a
+// vet:borrow b
 func lastIndex16(a, b string) int {
 	n := len(b)
 	places := len(a) - n + 1
@@ -82,6 +91,9 @@ func lastIndex16(a, b string) int {
 
 // lastIndexRest goes on with the search of Rabin and Karp before the place i,
 // none from it on being the answer.
+//
+// vet:borrow a
+// vet:borrow b
 func lastIndexRest(a, b string, i int) int {
 	if i <= 0 {
 		return -1
@@ -91,6 +103,10 @@ func lastIndexRest(a, b string, i int) int {
 
 // lastIndexAVX2 is lastIndex16 with 64 places in each turn, for 64 places or
 // more.
+//
+// vet:borrow a
+// vet:borrow b
+//
 //vare:cpu avx2
 func lastIndexAVX2(a, b string) int {
 	n := len(b)

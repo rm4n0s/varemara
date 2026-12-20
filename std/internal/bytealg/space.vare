@@ -14,6 +14,8 @@ import (
 func isSpace(c byte) bool { return c == ' ' || c-'\t' < 5 }
 
 // spaces16 has the bit of each of the first 16 bytes of p that is white space.
+//
+// vet:borrow p
 func spaces16(p []byte) uint16 {
 	v := simd.LoadU8x16(p)
 	return v.Eq(simd.SplatU8x16(' ')).Or((v - simd.SplatU8x16('\t')).Lt(simd.SplatU8x16(5))).Bits()
@@ -22,6 +24,8 @@ func spaces16(p []byte) uint16 {
 // SpaceBits returns the bits of the 64 bytes of s from base on: bit i is set
 // when s[base+i] is white space, or behind the end of s. Requires
 // 64 <= len(s) and 0 <= base < len(s).
+//
+// vet:borrow s
 func SpaceBits(s []byte, base int) uint64 {
 	if base+64 <= len(s) {
 		p := s[base : base+64]
@@ -38,6 +42,8 @@ func SpaceBits(s []byte, base int) uint64 {
 // whether every byte of s is below 0x80. The number is that of the runes of
 // Go's loop in Fields: for bytes that are not ASCII it means nothing. Requires
 // 64 <= len(s).
+//
+// vet:borrow s
 func CountFields(s []byte) (n int, ascii bool) {
 	if hasAVX2 {
 		return countFieldsAVX2(s)
@@ -46,6 +52,8 @@ func CountFields(s []byte) (n int, ascii bool) {
 }
 
 // countFields16 is CountFields with 16 bytes in a vector.
+//
+// vet:borrow s
 func countFields16(s []byte) (n int, ascii bool) {
 	all := simd.U8x16{}
 	// Whether the byte before the block is white space, as the bit 0.
@@ -68,6 +76,8 @@ func countFields16(s []byte) (n int, ascii bool) {
 	return n, !all.Ge(simd.SplatU8x16(0x80)).Any()
 }
 
+// vet:borrow s
+//
 //vare:cpu avx2
 func countFieldsAVX2(s []byte) (n int, ascii bool) {
 	space, tab, five := simd.SplatU8x32(' '), simd.SplatU8x32('\t'), simd.SplatU8x32(5)

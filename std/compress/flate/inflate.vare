@@ -99,6 +99,8 @@ func (h *huffmanDecoder) free() {
 // block of the allocator of h, which is used again by the next init and
 // which the method free gives back. In Go every link table is a slice of its
 // own, and all of them are made again for every block of the input.
+//
+// vet:borrow lengths
 func (h *huffmanDecoder) init(lengths []int) bool {
 	// Sanity enables additional runtime tests during Huffman
 	// table construction. It's intended to be used during
@@ -345,6 +347,8 @@ func (f *decompressor) nextBlock() {
 
 // read is Go's Read: it returns bytes, or 0 when f.end says why there are
 // none. Go returns the end beside the last bytes.
+//
+// vet:borrow b
 func (f *decompressor) read(b []byte) int {
 	for {
 		if len(f.toRead) > 0 {
@@ -701,6 +705,8 @@ func (f *decompressor) readFailed(err error) {
 // bytes and whether buf is full; when it is not, f.end says why. It is
 // io.ReadFull, which gives no number when the input fails with an error of
 // its own.
+//
+// vet:borrow buf
 func (f *decompressor) readSome(buf []byte) (n int, ok bool) {
 	for n < len(buf) {
 		nn, err := f.r.Read(buf[n:])
@@ -728,6 +734,8 @@ func (f *decompressor) moreBits() bool {
 
 // Read the next Huffman-encoded symbol from f according to h. When there is
 // none, huffSym returns false, and f.end says why.
+//
+// vet:borrow h
 func (f *decompressor) huffSym(h *huffmanDecoder) (int, bool) {
 	// Since a huffmanDecoder can be empty or be composed of a degenerate tree
 	// with single element, huffSym must error on these two edge cases. In both
@@ -805,6 +813,7 @@ func fixedHuffmanDecoderInit() {
 	})
 }
 
+// vet:borrow dict
 func (f *decompressor) reset(r io.Reader, dict []byte) {
 	free(f.err)
 	f.roffset = 0
@@ -828,6 +837,9 @@ func (f *decompressor) reset(r io.Reader, dict []byte) {
 // Allocates: the decompressor, its window, its buffer when r has no
 // ReadByte, and the larger one of the Huffman tables are blocks of a, which
 // its method free gives back.
+//
+// vet:borrow dict
+// vet:result 1 own
 func newDecompressor(r io.Reader, dict []byte, a mem.Allocator) *decompressor {
 	fixedHuffmanDecoderInit()
 
@@ -871,6 +883,8 @@ type Decompressor struct {
 // CorruptInput, whose metadata "offset" is the number of bytes of the input
 // that were read; with the error of the input as it is; and with Closed
 // after Close. Every later Read fails in the same way.
+//
+// vet:borrow b
 func (f *Decompressor) Read(b []byte) int cant EOF, UnexpectedEOF, CorruptInput, Closed {
 	if f.d == nil {
 		fail Closed("flate: closed reader")
@@ -918,6 +932,8 @@ func (f *Decompressor) Close() cant UnexpectedEOF, CorruptInput {
 //
 // Allocates: after Close the memory is taken again, from the allocator of
 // NewReader, and Close gives it back.
+//
+// vet:borrow dict
 func (f *Decompressor) Reset(r io.Reader, dict []byte) {
 	if f.d == nil {
 		if f.alloc == nil {
@@ -956,6 +972,8 @@ func NewReader(r io.Reader, a mem.Allocator = context.allocator) Decompressor {
 // not keep dict.
 //
 // Allocates: as NewReader does.
+//
+// vet:borrow dict
 func NewReaderDict(r io.Reader, dict []byte, a mem.Allocator = context.allocator) Decompressor {
 	return Decompressor{d: newDecompressor(r, dict, a), alloc: a}
 }

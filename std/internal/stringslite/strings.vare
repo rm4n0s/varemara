@@ -16,18 +16,25 @@ import (
 	"unsafe"
 )
 
+// vet:borrow s
+// vet:borrow prefix
 func HasPrefix(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
 }
 
+// vet:borrow s
+// vet:borrow suffix
 func HasSuffix(s, suffix string) bool {
 	return len(s) >= len(suffix) && s[len(s)-len(suffix):] == suffix
 }
 
+// vet:borrow s
 func IndexByte(s string, c byte) int {
 	return bytealg.IndexByteString(s, c)
 }
 
+// vet:borrow s
+// vet:borrow substr
 func Index(s, substr string) int {
 	n := len(substr)
 	switch {
@@ -80,6 +87,10 @@ func Index(s, substr string) int {
 	return -1
 }
 
+// vet:borrow s
+// vet:borrow sep
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func Cut(s, sep string) (before, after string, found bool) {
 	if i := Index(s, sep); i >= 0 {
 		return s[:i], s[i+len(sep):], true
@@ -87,6 +98,9 @@ func Cut(s, sep string) (before, after string, found bool) {
 	return s, "", false
 }
 
+// vet:borrow s
+// vet:borrow prefix
+// vet:result 1 borrow s
 func CutPrefix(s, prefix string) (after string, found bool) {
 	if !HasPrefix(s, prefix) {
 		return s, false
@@ -94,6 +108,9 @@ func CutPrefix(s, prefix string) (after string, found bool) {
 	return s[len(prefix):], true
 }
 
+// vet:borrow s
+// vet:borrow suffix
+// vet:result 1 borrow s
 func CutSuffix(s, suffix string) (before string, found bool) {
 	if !HasSuffix(s, suffix) {
 		return s, false
@@ -101,6 +118,9 @@ func CutSuffix(s, suffix string) (before string, found bool) {
 	return s[:len(s)-len(suffix)], true
 }
 
+// vet:borrow s
+// vet:borrow prefix
+// vet:result 1 borrow s
 func TrimPrefix(s, prefix string) string {
 	if HasPrefix(s, prefix) {
 		return s[len(prefix):]
@@ -108,6 +128,9 @@ func TrimPrefix(s, prefix string) string {
 	return s
 }
 
+// vet:borrow s
+// vet:borrow suffix
+// vet:result 1 borrow s
 func TrimSuffix(s, suffix string) string {
 	if HasSuffix(s, suffix) {
 		return s[:len(s)-len(suffix)]
@@ -119,6 +142,9 @@ func TrimSuffix(s, suffix string) string {
 //
 // Allocates: the string is one block of a, which the caller frees (with
 // strings.Free). The empty string is no memory.
+//
+// vet:borrow s
+// vet:result 1 own
 func Clone(s string, a mem.Allocator = context.allocator) string {
 	if len(s) == 0 {
 		return ""

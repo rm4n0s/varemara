@@ -26,12 +26,14 @@ type cbc struct {
 	iv        [maxBlockSize]byte
 }
 
+// vet:borrow iv
 func newCBC(b Block, iv []byte) cbc {
 	c := cbc{b: b, blockSize: len(iv)}
 	copy(c.iv[:], iv)
 	return c
 }
 
+// vet:borrow iv
 func (x *cbc) setIV(iv []byte) {
 	if len(iv) != x.blockSize {
 		panic("cipher: incorrect length IV")
@@ -53,6 +55,8 @@ type CBCEncrypter struct {
 //
 // An AES block is copied. Any other block must stay where it is for as long as
 // the CBCEncrypter is used.
+//
+// vet:borrow iv
 func NewCBCEncrypter(b Block, iv []byte) CBCEncrypter {
 	if len(iv) != sizeOf(b) {
 		panic("cipher.NewCBCEncrypter: IV length must equal block size")
@@ -72,6 +76,9 @@ func (x *CBCEncrypter) BlockSize() int {
 }
 
 // CryptBlocks encrypts a number of blocks, as [BlockMode] says.
+//
+// vet:borrow dst
+// vet:borrow src
 func (x *CBCEncrypter) CryptBlocks(dst, src []byte) {
 	if x.other.b == nil {
 		x.aes.CryptBlocks(dst, src)
@@ -80,6 +87,8 @@ func (x *CBCEncrypter) CryptBlocks(dst, src []byte) {
 	x.other.encrypt(dst, src)
 }
 
+// vet:borrow dst
+// vet:borrow src
 func (x *cbc) encrypt(dst, src []byte) {
 	if len(src)%x.blockSize != 0 {
 		panic("crypto/cipher: input not full blocks")
@@ -109,6 +118,8 @@ func (x *cbc) encrypt(dst, src []byte) {
 }
 
 // SetIV begins another chain with the given initialization vector.
+//
+// vet:borrow iv
 func (x *CBCEncrypter) SetIV(iv []byte) {
 	if x.other.b == nil {
 		x.aes.SetIV(iv)
@@ -131,6 +142,8 @@ type CBCDecrypter struct {
 //
 // An AES block is copied. Any other block must stay where it is for as long as
 // the CBCDecrypter is used.
+//
+// vet:borrow iv
 func NewCBCDecrypter(b Block, iv []byte) CBCDecrypter {
 	if len(iv) != sizeOf(b) {
 		panic("cipher.NewCBCDecrypter: IV length must equal block size")
@@ -150,6 +163,9 @@ func (x *CBCDecrypter) BlockSize() int {
 }
 
 // CryptBlocks decrypts a number of blocks, as [BlockMode] says.
+//
+// vet:borrow dst
+// vet:borrow src
 func (x *CBCDecrypter) CryptBlocks(dst, src []byte) {
 	if x.other.b == nil {
 		x.aes.CryptBlocks(dst, src)
@@ -158,6 +174,8 @@ func (x *CBCDecrypter) CryptBlocks(dst, src []byte) {
 	x.other.decrypt(dst, src)
 }
 
+// vet:borrow dst
+// vet:borrow src
 func (x *cbc) decrypt(dst, src []byte) {
 	if len(src)%x.blockSize != 0 {
 		panic("crypto/cipher: input not full blocks")
@@ -201,6 +219,8 @@ func (x *cbc) decrypt(dst, src []byte) {
 }
 
 // SetIV begins another chain with the given initialization vector.
+//
+// vet:borrow iv
 func (x *CBCDecrypter) SetIV(iv []byte) {
 	if x.other.b == nil {
 		x.aes.SetIV(iv)

@@ -181,6 +181,8 @@ func (z *Writer) writeHeader() cant {
 // The first Write writes the header. When the underlying writer fails, Write
 // fails with its error, and every later Write and Flush with a copy of it.
 // After Close it fails with Closed.
+//
+// vet:borrow p
 func (z *Writer) Write(p []byte) (n int) cant Closed {
 	if z.closed {
 		fail Closed("zlib: closed writer")

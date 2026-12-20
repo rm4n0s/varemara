@@ -20,6 +20,8 @@ var hasAVX2 = cpu.Has(cpu.AVX2)
 // place in a block, those of even and of odd places in two vectors of 16 bits:
 // a column of 16 bytes times its weight, 16 at most, fits. before is the sum of
 // the bytes in front of each block of the chunk.
+//
+// vet:borrow p
 func updateSIMD(d Digest, p []byte) Digest {
 	if len(p) >= 256 && hasAVX2 {
 		return updateAVX2(d, p)
@@ -70,6 +72,8 @@ func updateSIMD(d Digest, p []byte) Digest {
 // updateAVX2 takes blocks of 32 bytes, in chunks of 128 at most: a column of 16
 // bits holds 128 bytes and more. The columns are widened to 32 bits before they
 // are weighted.
+//
+// vet:borrow p
 //
 //vare:cpu avx2
 func updateAVX2(d Digest, p []byte) Digest {

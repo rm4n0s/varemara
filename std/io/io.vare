@@ -77,6 +77,9 @@ const (
 
 // bytesOf returns the bytes of s as a slice, without a copy: Go's
 // []byte(s), for a Write, which must not modify them.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data unsafe.Pointer
@@ -367,6 +370,8 @@ type StringWriter interface {
 // Otherwise, [Writer.Write] is called exactly once.
 //
 // The bytes of s are given to Write as they are, without a copy.
+//
+// vet:borrow s
 func WriteString(w Writer, s string) int cant {
 	if sw, ok := w.(StringWriter); ok {
 		return try sw.WriteString(s)
@@ -388,6 +393,8 @@ func WriteString(w Writer, s string) int cant {
 // UnexpectedEOF when fewer than min were, and with its tag ShortBuffer;
 // any other error of r is passed on as it is. The number of bytes that
 // were read is the metadata n of UnexpectedEOF.
+//
+// vet:borrow buf
 func ReadAtLeast(r Reader, buf []byte, min int) int cant UnexpectedEOF, ShortBuffer {
 	n, why, err := readAtLeast(r, buf, min)
 	fail err
@@ -402,6 +409,8 @@ func ReadAtLeast(r Reader, buf []byte, min int) int cant UnexpectedEOF, ShortBuf
 
 // readAtLeast is the body of Go's ReadAtLeast, for ReadAtLeast and
 // ReadFull: it returns what it could not do, or the error of r.
+//
+// vet:borrow buf
 func readAtLeast(r Reader, buf []byte, min int) (n int, why failure, err error) {
 	if len(buf) < min {
 		return 0, shortBuffer, nil
@@ -430,6 +439,8 @@ func readAtLeast(r Reader, buf []byte, min int) (n int, why failure, err error) 
 // Here ReadFull returns len(buf), or fails: with the EOF of r as it is
 // when no bytes were read, and with its tag UnexpectedEOF, whose metadata
 // n is the number of bytes that were read, when some were.
+//
+// vet:borrow buf
 func ReadFull(r Reader, buf []byte) int cant UnexpectedEOF {
 	n, why, err := readAtLeast(r, buf, len(buf))
 	fail err
@@ -511,6 +522,8 @@ func Copy(dst Writer, src Reader) int64 cant ShortWrite, InvalidWrite {
 // buf will not be used to perform the copy.
 //
 // CopyBuffer fails as [Copy] does, with tags of its own.
+//
+// vet:borrow buf
 func CopyBuffer(dst Writer, src Reader, buf []byte) int64 cant ShortWrite, InvalidWrite {
 	if buf != nil && len(buf) == 0 {
 		panic("empty buffer in CopyBuffer")
@@ -531,6 +544,8 @@ func CopyBuffer(dst Writer, src Reader, buf []byte) int64 cant ShortWrite, Inval
 //
 // It returns the number of bytes copied, and what it could not do or the
 // error of src or of dst, for the function that called it to fail with.
+//
+// vet:borrow buf
 func copyBuffer(dst Writer, src Reader, buf []byte) (written int64, why failure, err error) {
 	// If the reader has a WriteTo method, use it to do the copy.
 	// Avoids an allocation and a copy.
@@ -587,6 +602,8 @@ func copyBuffer(dst Writer, src Reader, buf []byte) (written int64, why failure,
 //
 // Allocates: the reader is one block of a, and is freed with free(l, a).
 // A LimitedReader{R: r, N: n} is such a reader too, and needs no memory.
+//
+// vet:result 1 own
 func LimitReader(r Reader, n int64, a mem.Allocator = context.allocator) *LimitedReader {
 	l := new(LimitedReader, a)
 	l.R = r
@@ -604,6 +621,7 @@ type LimitedReader struct {
 	N int64  // max bytes remaining
 }
 
+// vet:borrow p
 func (l *LimitedReader) Read(p []byte) int cant EOF {
 	if l.N <= 0 {
 		fail EOF("EOF")
@@ -620,6 +638,8 @@ func (l *LimitedReader) Read(p []byte) int cant EOF {
 // starting at offset off and stops with EOF after n bytes.
 //
 // Allocates: the reader is one block of a, and is freed with free(s, a).
+//
+// vet:result 1 own
 func NewSectionReader(r ReaderAt, off int64, n int64, a mem.Allocator = context.allocator) *SectionReader {
 	var remaining int64
 	const maxint64 = 1<<63 - 1
@@ -648,6 +668,8 @@ type SectionReader struct {
 // Read reads from the section. At its end it fails with its tag EOF; the
 // end of the underlying ReaderAt before the end of the section is that
 // tag too, so that a caller finds it through the interface Reader.
+//
+// vet:borrow p
 func (s *SectionReader) Read(p []byte) int cant EOF {
 	if s.off >= s.limit {
 		fail EOF("EOF")
@@ -693,6 +715,8 @@ func (s *SectionReader) Seek(offset int64, whence int) int64 cant Whence, Offset
 // ReadAt reads from the section at off, as [ReaderAt] says: fewer bytes
 // than len(p) when the section ends there, and its tag EOF for an off
 // that is not in the section.
+//
+// vet:borrow p
 func (s *SectionReader) ReadAt(p []byte, off int64) int cant EOF {
 	if off < 0 || off >= s.Size() {
 		fail EOF("EOF")
@@ -729,6 +753,8 @@ type OffsetWriter struct {
 // starting at offset off.
 //
 // Allocates: the writer is one block of a, and is freed with free(o, a).
+//
+// vet:result 1 own
 func NewOffsetWriter(w WriterAt, off int64, a mem.Allocator = context.allocator) *OffsetWriter {
 	o := new(OffsetWriter, a)
 	*o = OffsetWriter{w, off, off}
@@ -736,6 +762,8 @@ func NewOffsetWriter(w WriterAt, off int64, a mem.Allocator = context.allocator)
 }
 
 // Write writes p at the current offset, and moves the offset behind it.
+//
+// vet:borrow p
 func (o *OffsetWriter) Write(p []byte) int cant {
 	n := try o.w.WriteAt(p, o.off)
 	o.off += int64(n)
@@ -744,6 +772,8 @@ func (o *OffsetWriter) Write(p []byte) int cant {
 
 // WriteAt writes p at off, counted from the offset that the writer was
 // made with. It fails with its tag Offset for a negative off.
+//
+// vet:borrow p
 func (o *OffsetWriter) WriteAt(p []byte, off int64) int cant Offset {
 	if off < 0 {
 		fail Offset("Seek: invalid offset", offset: off)
@@ -779,6 +809,8 @@ func (o *OffsetWriter) Seek(offset int64, whence int) int64 cant Whence, Offset 
 // Any error encountered while writing is reported as a read error.
 //
 // Allocates: the reader is one block of a, and is freed with free(t, a).
+//
+// vet:result 1 own
 func TeeReader(r Reader, w Writer, a mem.Allocator = context.allocator) *teeReader {
 	t := new(teeReader, a)
 	*t = teeReader{r, w}
@@ -790,6 +822,7 @@ type teeReader struct {
 	w Writer
 }
 
+// vet:borrow p
 func (t *teeReader) Read(p []byte) int cant {
 	n := try t.r.Read(p)
 	if n > 0 {
@@ -811,10 +844,12 @@ type discard struct{}
 // discard implements ReaderFrom as an optimization so Copy to
 // io.Discard can avoid doing unnecessary work.
 
+// vet:borrow p
 func (*discard) Write(p []byte) int {
 	return len(p)
 }
 
+// vet:borrow s
 func (*discard) WriteString(s string) int {
 	return len(s)
 }
@@ -848,6 +883,8 @@ func (*discard) ReadFrom(r Reader) int64 cant {
 // without.
 //
 // Allocates: the reader is one block of a, and is freed with free(c, a).
+//
+// vet:result 1 own
 func NopCloser(r Reader, a mem.Allocator = context.allocator) *nopCloser {
 	c := new(nopCloser, a)
 	c.r = r
@@ -859,6 +896,7 @@ type nopCloser struct {
 	r Reader
 }
 
+// vet:borrow p
 func (c *nopCloser) Read(p []byte) int cant {
 	return try c.r.Read(p)
 }
@@ -881,6 +919,8 @@ func (c *nopCloser) WriteTo(w Writer) int64 cant {
 // empty, and is freed with free(data, a). In Go the data is gathered in
 // pieces of growing size and copied once; here it is read into a dynamic
 // array of a, which grows by half when it is nearly full.
+//
+// vet:result 1 own
 func ReadAll(r Reader, a mem.Allocator = context.allocator) []byte cant {
 	b := make([dynamic]byte, 0, 512, a)
 	for {

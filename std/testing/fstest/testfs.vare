@@ -70,6 +70,8 @@ func TestFS(fsys fs.FS, expected ...string) cant Misbehaves {
 }
 
 // run is Go's testFS.
+//
+// vet:borrow expected
 func (t *fsTester) run(expected []string) {
 	t.files = make([dynamic]string, context.temp)
 	t.checkDir(".")
@@ -99,6 +101,8 @@ type fsTester struct {
 }
 
 // errorf adds an error to the list of errors.
+//
+// vet:borrow format
 func (t *fsTester) errorf(format string, args ...any) {
 	if t.count > 0 {
 		t.report.WriteByte('\n')
@@ -108,6 +112,8 @@ func (t *fsTester) errorf(format string, args ...any) {
 }
 
 // sprintf is fmt.Sprintf in temporary memory.
+//
+// vet:borrow format
 func sprintf(format string, args ...any) string {
 	return fmt.SprintfIn(context.temp, format, args...)
 }
@@ -118,6 +124,9 @@ func concat(parts ...string) string {
 }
 
 // viewOf returns the bytes b as a string, which is a view.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func viewOf(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -125,6 +134,7 @@ func viewOf(b []byte) string {
 	return unsafe.String(&b[0], len(b))
 }
 
+// vet:borrow dir
 func (t *fsTester) openDir(dir string) (fs.File, fs.ReadDirFile) {
 	f, err := t.fsys.Open(dir)
 	if err != nil {
@@ -262,6 +272,9 @@ func (t *fsTester) checkDir(dir string) {
 }
 
 // checkPieces reads the directory with one entry and then two at a time.
+//
+// vet:borrow dir
+// vet:borrow list
 func (t *fsTester) checkPieces(dir string, list []fs.DirEntry) bool {
 	f, d := t.openDir(dir)
 	if d == nil {
@@ -297,6 +310,9 @@ func (t *fsTester) checkPieces(dir string, list []fs.DirEntry) bool {
 	return true
 }
 
+// vet:borrow dir
+// vet:borrow desc
+// vet:borrow list
 func (t *fsTester) checkSorted(dir, desc string, list []fs.DirEntry) {
 	for i := 0; i+1 < len(list); i++ {
 		if list[i].Name() >= list[i+1].Name() {
@@ -321,6 +337,9 @@ func formatInfo(info fs.FileInfo) string {
 }
 
 // checkGlob checks that various glob patterns work if the file system implements GlobFS.
+//
+// vet:borrow dir
+// vet:borrow list
 func (t *fsTester) checkGlob(dir string, list []fs.DirEntry) {
 	fsys, ok := t.fsys.(fs.GlobFS)
 	if !ok {
@@ -431,6 +450,8 @@ func (t *fsTester) checkGlob(dir string, list []fs.DirEntry) {
 
 // checkStat checks that a direct stat of path matches entry,
 // which was found in the parent's directory listing.
+//
+// vet:borrow path
 func (t *fsTester) checkStat(path string, entry fs.DirEntry) {
 	file, err := t.fsys.Open(path)
 	if err != nil {
@@ -514,6 +535,11 @@ func (t *fsTester) checkStat(path string, entry fs.DirEntry) {
 
 // checkDirList checks that two directory lists contain the same files and file info.
 // The order of the lists need not match.
+//
+// vet:borrow dir
+// vet:borrow desc
+// vet:borrow list1
+// vet:borrow list2
 func (t *fsTester) checkDirList(dir, desc string, list1, list2 []fs.DirEntry) {
 	// Go builds a map of list1. The lists are compared in the order of their
 	// names here, the first before the second.
@@ -637,6 +663,10 @@ func (t *fsTester) checkFile(file string) {
 	t.checkReader(file, f, data)
 }
 
+// vet:borrow file
+// vet:borrow desc
+// vet:borrow data1
+// vet:borrow data2
 func (t *fsTester) checkFileRead(file, desc string, data1, data2 []byte) {
 	if viewOf(data1) != viewOf(data2) {
 		t.errorf("%s: %s: different data returned\n\t%q\n\t%q", file, desc, viewOf(data1), viewOf(data2))
@@ -644,6 +674,8 @@ func (t *fsTester) checkFileRead(file, desc string, data1, data2 []byte) {
 }
 
 // checkOpen validates file opening behavior by attempting to open and then close the given file path.
+//
+// vet:borrow file
 func (t *fsTester) checkOpen(file string) {
 	t.checkBadPath(file, "Open", func(file string) bool {
 		f, err := t.fsys.Open(file)
@@ -656,6 +688,9 @@ func (t *fsTester) checkOpen(file string) {
 
 // checkBadPath checks that various invalid forms of file's name cannot be
 // opened using open, which reports whether it could.
+//
+// vet:borrow file
+// vet:borrow desc
 func (t *fsTester) checkBadPath(file string, desc string, open func(string) bool) {
 	check := func(bad string) {
 		if open(bad) {

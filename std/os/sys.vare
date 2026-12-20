@@ -19,6 +19,8 @@ import (
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(name, a).
+//
+// vet:result 1 own
 func Hostname(a mem.Allocator = context.allocator) (name string) cant Failed {
 	// Try uname first, as it's only one system call.
 	var buf [512]byte // Enough for a DNS name.
@@ -57,6 +59,8 @@ func Hostname(a mem.Allocator = context.allocator) (name string) cant Failed {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(path, a).
+//
+// vet:result 1 own
 func Executable(a mem.Allocator = context.allocator) string cant {
 	path := try Readlink("/proc/self/exe", context.temp)
 	// When the executable has been deleted then Readlink returns a

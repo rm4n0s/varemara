@@ -62,6 +62,7 @@ type rmErr struct {
 	path  string
 }
 
+// vet:borrow path
 func newRmErr(op string, errno int, path string) rmErr {
 	return rmErr{op: op, errno: errno, path: strings.Clone(path)}
 }
@@ -76,6 +77,8 @@ func (e *rmErr) free() {
 
 // prefix puts the name of a directory and a slash in front of the path (Go
 // sets pathErr.Path = dir + "/" + pathErr.Path).
+//
+// vet:borrow dir
 func (e *rmErr) prefix(dir string) {
 	p := strings.Concat(context.allocator, dir, "/", e.path)
 	strings.Free(e.path)
@@ -84,6 +87,8 @@ func (e *rmErr) prefix(dir string) {
 
 // removePathErrno removes the file at p, a file or a directory that is empty,
 // and returns the error number, as [Remove] chooses it.
+//
+// vet:borrow p
 func removePathErrno(p *byte) int {
 	// System call interface forces us to know
 	// whether name is a file or directory.
@@ -127,6 +132,8 @@ func removePathErrno(p *byte) int {
 // removeAllPath is Go's removeAll, for the path as the program gave it; it adds
 // to removed what it removes. It records nothing: RemoveAll grows one leaf for
 // all of it.
+//
+// vet:borrow removed
 func removeAllPath(path string, removed *int) rmErr {
 	context.fate = nil
 
@@ -182,6 +189,9 @@ func removeAllPath(path string, removed *int) rmErr {
 // directory parentFd: it removes the file if it is no directory. It reports
 // descend, with the error number uErr of the removal, when base is a directory
 // whose entries must go first.
+//
+// vet:borrow base
+// vet:borrow removed
 func removeEnter(parentFd int, base string, removed *int) (res rmErr, uErr int, descend bool) {
 	// Simple case: if Unlink (aka remove) works, we're done.
 	err := removefileat(parentFd, base)
@@ -255,6 +265,9 @@ func (f *rmFrame) deliver(r rmErr) {
 // and ".." are not among them. The names are views of text; both are memory of
 // context.allocator, which the caller frees. It returns the error number of a
 // failure of the system.
+//
+// vet:result 1 own
+// vet:result 2 own
 func readNames(fd int, n int) (text []byte, names []string, errno int) {
 	var buf [8192]byte
 	blob := make([dynamic]byte, 0, 0, context.allocator)
@@ -315,6 +328,8 @@ func readNames(fd int, n int) (text []byte, names []string, errno int) {
 // and returns the first failure. It is Go's removeAllFrom, which calls itself
 // for every directory that it finds below; here the calls are the frames of a
 // dynamic array.
+//
+// vet:borrow removed
 func removeAllFrom(parentFd int, base string, removed *int) (result rmErr) {
 	res, uErr, descend := removeEnter(parentFd, base, removed)
 	if !descend {

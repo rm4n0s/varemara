@@ -302,6 +302,8 @@ func (p *parser) dropDirectives() {
 
 // error reports a syntax error, at most one for a line. A token in which
 // the lexer found a mistake was reported by the scanner.
+//
+// vet:borrow msg
 func (p *parser) error(pos scanner.Pos, msg string) {
 	line := p.line(pos)
 	if p.reported[line] {
@@ -320,6 +322,8 @@ func (p *parser) error(pos scanner.Pos, msg string) {
 }
 
 // errorExpected reports that something else was expected at pos.
+//
+// vet:borrow what
 func (p *parser) errorExpected(pos scanner.Pos, what string) {
 	msg := cat("expected ", what)
 	if pos == p.pos {
@@ -359,6 +363,8 @@ func (p *parser) expect(tok token.Kind) scanner.Pos {
 
 // expectClosing is expect for a closing bracket of a list. When a newline
 // stands where the bracket should, the message says what is usually wrong.
+//
+// vet:borrow where
 func (p *parser) expectClosing(tok token.Kind, where string) scanner.Pos {
 	if p.tok != tok && p.tok == token.Semicolon && p.lit == "\n" {
 		p.error(p.pos, cat("missing ',' before newline in ", where))
@@ -403,6 +409,8 @@ func (p *parser) expectSemi() {
 // atComma reports whether a list goes on: at a comma, or at something that
 // is neither the closing token nor the end of the file, in which case a
 // comma is missing and is reported.
+//
+// vet:borrow where
 func (p *parser) atComma(where string, follow token.Kind) bool {
 	if p.tok == token.Comma {
 		return true
@@ -423,6 +431,8 @@ func (p *parser) atComma(where string, follow token.Kind) bool {
 // missing comma is reported and taken as written: the newline that stands
 // where it should be is read, and so is a token that the entry did not get
 // past, so that the list always moves on.
+//
+// vet:borrow where
 func (p *parser) listGoesOn(where string, follow token.Kind, start scanner.Pos) bool {
 	if !p.atComma(where, follow) {
 		return false

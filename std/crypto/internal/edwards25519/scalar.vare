@@ -62,6 +62,10 @@ func NewScalar() Scalar {
 
 // MultiplyAdd sets s = x * y + z mod l, and returns s. It is equivalent to
 // using Multiply and then Add.
+//
+// vet:borrow x
+// vet:borrow y
+// vet:borrow z
 func (s *Scalar) MultiplyAdd(x, y, z *Scalar) *Scalar {
 	// Make a copy of z in case it aliases s.
 	zCopy := *z
@@ -69,6 +73,9 @@ func (s *Scalar) MultiplyAdd(x, y, z *Scalar) *Scalar {
 }
 
 // Add sets s = x + y mod l, and returns s.
+//
+// vet:borrow x
+// vet:borrow y
 func (s *Scalar) Add(x, y *Scalar) *Scalar {
 	// s = 1 * x + y mod l
 	fiatScalarAdd(&s.s, &x.s, &y.s)
@@ -76,6 +83,9 @@ func (s *Scalar) Add(x, y *Scalar) *Scalar {
 }
 
 // Subtract sets s = x - y mod l, and returns s.
+//
+// vet:borrow x
+// vet:borrow y
 func (s *Scalar) Subtract(x, y *Scalar) *Scalar {
 	// s = -1 * y + x mod l
 	fiatScalarSub(&s.s, &x.s, &y.s)
@@ -83,6 +93,8 @@ func (s *Scalar) Subtract(x, y *Scalar) *Scalar {
 }
 
 // Negate sets s = -x mod l, and returns s.
+//
+// vet:borrow x
 func (s *Scalar) Negate(x *Scalar) *Scalar {
 	// s = -1 * x + 0 mod l
 	fiatScalarOpp(&s.s, &x.s)
@@ -90,6 +102,9 @@ func (s *Scalar) Negate(x *Scalar) *Scalar {
 }
 
 // Multiply sets s = x * y mod l, and returns s.
+//
+// vet:borrow x
+// vet:borrow y
 func (s *Scalar) Multiply(x, y *Scalar) *Scalar {
 	// s = x * y + 0 mod l
 	fiatScalarMul(&s.s, &x.s, &y.s)
@@ -97,6 +112,8 @@ func (s *Scalar) Multiply(x, y *Scalar) *Scalar {
 }
 
 // Set sets s = x, and returns s.
+//
+// vet:borrow x
 func (s *Scalar) Set(x *Scalar) *Scalar {
 	*s = *x
 	return s
@@ -108,6 +125,8 @@ func (s *Scalar) Set(x *Scalar) *Scalar {
 //
 // SetUniformBytes can be used to set s to a uniformly distributed value given
 // 64 uniformly distributed random bytes.
+//
+// vet:borrow x
 func (s *Scalar) SetUniformBytes(x []byte) *Scalar cant InvalidInputLength {
 	if len(x) != 64 {
 		fail InvalidInputLength("edwards25519: invalid SetUniformBytes input length", size: len(x))
@@ -144,6 +163,8 @@ var scalarTwo336 = Scalar{s: fiatScalarMontgomeryDomainFieldElement{0xbd3d108e2b
 
 // setShortBytes sets s = x mod l, where x is a little-endian integer shorter
 // than 32 bytes.
+//
+// vet:borrow x
 func (s *Scalar) setShortBytes(x []byte) *Scalar {
 	if len(x) >= 32 {
 		panic("edwards25519: internal error: setShortBytes called with a long string")
@@ -158,6 +179,8 @@ func (s *Scalar) setShortBytes(x []byte) *Scalar {
 // SetCanonicalBytes sets s = x, where x is a 32-byte little-endian encoding of
 // s, and returns s. If x is not a canonical encoding of s, SetCanonicalBytes
 // fails with InvalidLength or InvalidEncoding, and the receiver is unchanged.
+//
+// vet:borrow x
 func (s *Scalar) SetCanonicalBytes(x []byte) *Scalar cant InvalidLength, InvalidEncoding {
 	if len(x) != 32 {
 		fail InvalidLength("invalid scalar length", size: len(x))
@@ -179,6 +202,8 @@ var scalarMinusOneBytes = [32]byte{236, 211, 245, 92, 26, 99, 18, 88, 214, 156, 
 
 // isReduced returns whether the given scalar in 32-byte little endian encoded
 // form is reduced modulo l.
+//
+// vet:borrow s
 func isReduced(s []byte) bool {
 	if len(s) != 32 {
 		return false
@@ -215,6 +240,8 @@ func isReduced(s []byte) bool {
 // expected as long as it is applied to points on the prime order subgroup, like
 // in Ed25519. In fact, it is lost to history why RFC 8032 adopted the
 // irrelevant RFC 7748 clamping, but it is now required for compatibility.
+//
+// vet:borrow x
 func (s *Scalar) SetBytesWithClamping(x []byte) *Scalar cant InvalidInputLength {
 	// The description above omits the purpose of the high bits of the clamping
 	// for brevity, but those are also lost to reductions, and are also
@@ -244,6 +271,8 @@ func (s *Scalar) Bytes() [32]byte {
 }
 
 // Equal returns 1 if s and t are equal, and 0 otherwise.
+//
+// vet:borrow t
 func (s *Scalar) Equal(t *Scalar) int {
 	var diff fiatScalarMontgomeryDomainFieldElement
 	fiatScalarSub(&diff, &s.s, &t.s)

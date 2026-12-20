@@ -66,12 +66,18 @@ type answer struct {
 //
 // Allocates: the list is one block of context.allocator, which the
 // caller frees with free(sequels). No leaf along from gives nil.
+//
+// vet:borrow same
+// vet:result 1 own
 func (t *Tree) Sequels(from route, same string, to ...route) []Sequel {
 	return t.SequelsIn(context.allocator, from, same, to...)
 }
 
 // SequelsIn is Sequels with the allocator of the list, which the caller
 // frees with free(sequels, a).
+//
+// vet:borrow same
+// vet:result 1 own
 func (t *Tree) SequelsIn(a mem.Allocator, from route, same string, to ...route) []Sequel {
 	if t == nil {
 		return nil
@@ -159,11 +165,15 @@ func (t *Tree) SequelsIn(a mem.Allocator, from route, same string, to ...route) 
 // Allocates: the map is memory of context.allocator, which the caller
 // frees with free(counts). Its keys are the routes that were given. No
 // leaf along from gives nil.
+//
+// vet:borrow same
 func (t *Tree) SequelCounts(from route, same string, to ...route) map[route]int {
 	return t.SequelCountsIn(context.allocator, from, same, to...)
 }
 
 // SequelCountsIn is SequelCounts with the allocator of the map.
+//
+// vet:borrow same
 func (t *Tree) SequelCountsIn(a mem.Allocator, from route, same string, to ...route) map[route]int {
 	sequels := t.SequelsIn(a, from, same, to...)
 	if sequels == nil {
@@ -192,12 +202,16 @@ func (t *Tree) SequelCountsIn(a mem.Allocator, from route, same string, to ...ro
 // Allocates: the list is one block of context.allocator, which the
 // caller frees with free(never). The routes in it are the ones that
 // were given, or constants of the program. Nothing to report gives nil.
+//
+// vet:result 1 own
 func (t *Tree) Never(routes ...route) []route {
 	return t.NeverIn(context.allocator, routes...)
 }
 
 // NeverIn is Never with the allocator of the list, which the caller
 // frees with free(never, a).
+//
+// vet:result 1 own
 func (t *Tree) NeverIn(a mem.Allocator, routes ...route) []route {
 	if len(routes) == 0 {
 		return t.neverGrown(a)
@@ -219,6 +233,8 @@ func (t *Tree) NeverIn(a mem.Allocator, routes ...route) []route {
 
 // neverGrown returns the outcomes of the program that the tree has no
 // leaf of.
+//
+// vet:result 1 own
 func (t *Tree) neverGrown(a mem.Allocator) []route {
 	all := runtime.Outcomes()
 	if len(all) == 0 {
@@ -293,12 +309,18 @@ func (t *Tree) neverGrown(a mem.Allocator) []route {
 // which the caller frees with free(missing) and free(extra). The routes
 // of missing are the ones that were given; those of extra are memory of
 // the tree, as the routes of Routes are.
+//
+// vet:result 1 own
+// vet:result 2 own
 func (t *Tree) Ends(ends ...route) (missing, extra []route) {
 	missing, extra = t.EndsIn(context.allocator, ends...)
 	return missing, extra
 }
 
 // EndsIn is Ends with the allocator of the two lists.
+//
+// vet:result 1 own
+// vet:result 2 own
 func (t *Tree) EndsIn(a mem.Allocator, ends ...route) (missing, extra []route) {
 	at := unsafe.Pointer(nil)
 	if runtime.EvidenceBuild() {
@@ -387,6 +409,9 @@ func (t *Tree) EndsIn(a mem.Allocator, ends ...route) (missing, extra []route) {
 
 // endsRoute reports whether the route ends with end at the start of a
 // name.
+//
+// vet:borrow r
+// vet:borrow end
 func endsRoute(r, end string) bool {
 	if end == "" || len(end) > len(r) || r[len(r)-len(end):] != end {
 		return false
@@ -397,6 +422,8 @@ func endsRoute(r, end string) bool {
 }
 
 // startsWithArrow reports whether s starts with what joins two steps.
+//
+// vet:borrow s
 func startsWithArrow(s string) bool {
 	return len(s) >= 2 && s[:2] == "->"
 }

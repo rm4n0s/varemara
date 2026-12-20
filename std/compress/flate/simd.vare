@@ -22,6 +22,10 @@ var (
 
 // matchLenAVX2 is matchLen with 32 bytes at a time, for a whose length is 32
 // or more.
+//
+// vet:borrow a
+// vet:borrow b
+//
 //vare:cpu avx2
 func matchLenAVX2(a, b []byte) int {
 	b = b[:len(a)]
@@ -45,6 +49,10 @@ func matchLenAVX2(a, b []byte) int {
 // bulkHash4SSE41 writes the hashes of the 4 bytes at the places of b from the
 // front into dst and returns their number. A shuffle makes the 4 numbers of 4
 // places out of 16 bytes, so one load serves 12 places.
+//
+// vet:borrow b
+// vet:borrow dst
+//
 //vare:cpu sse4.1
 func bulkHash4SSE41(b []byte, dst []uint32) int {
 	first := simd.U8x16{0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6}
@@ -65,6 +73,10 @@ func bulkHash4SSE41(b []byte, dst []uint32) int {
 // bulkHash4AVX2 is bulkHash4SSE41 with the 8 numbers of 8 places in a vector,
 // 16 places from one load: a permute puts the same 16 bytes in both halves of
 // a vector, out of which each half takes its 4 places.
+//
+// vet:borrow b
+// vet:borrow dst
+//
 //vare:cpu avx2
 func bulkHash4AVX2(b []byte, dst []uint32) int {
 	windows := simd.U8x32{
@@ -89,11 +101,17 @@ func bulkHash4AVX2(b []byte, dst []uint32) int {
 const sumsFrom = 128
 
 // words returns codes as the numbers that they are, in the same memory.
+//
+// vet:borrow codes
+// vet:result 1 borrow codes
 func words(codes []hcode) []uint32 {
 	return *(*[]uint32)(unsafe.Pointer(&codes))
 }
 
 // bitLengthVector is bitLengthGeneric with 8 symbols at a time.
+//
+// vet:borrow freq
+// vet:borrow codes
 func bitLengthVector(freq []uint16, codes []uint32) int {
 	length := simd.SplatU32x4(0xff)
 	var total simd.U32x4
@@ -115,6 +133,9 @@ func bitLengthVector(freq []uint16, codes []uint32) int {
 
 // canEncodeLenVector is canEncodeLenGeneric with 8 symbols at a time. A symbol
 // that occurs and has no code is looked for in all of them at once.
+//
+// vet:borrow freq
+// vet:borrow codes
 func canEncodeLenVector(freq []uint16, codes []uint32) int {
 	length := simd.SplatU32x4(0xff)
 	var zero, total, missing simd.U32x4
@@ -143,6 +164,9 @@ func canEncodeLenVector(freq []uint16, codes []uint32) int {
 
 // allCoded reports whether every symbol that hist counts has a code. codes is
 // at least as long as hist.
+//
+// vet:borrow hist
+// vet:borrow codes
 func allCoded(hist []uint16, codes []uint32) bool {
 	var zero, missing simd.U32x4
 	codes = codes[:len(hist)]
@@ -173,6 +197,9 @@ const shiftFrom = 1024
 // pairOffsets returns a table of entries of two offsets as the offsets that they
 // are, in the same memory: the current one of an entry and then the previous
 // one.
+//
+// vet:borrow table
+// vet:result 1 borrow table
 func pairOffsets(table []tableEntryPrev) []int32 {
 	h := *(*sliceHeader)(unsafe.Pointer(&table))
 	h.len *= 2
@@ -188,6 +215,8 @@ type sliceHeader struct {
 
 // shiftOffsets sets an offset that is at most minOff to 0 and takes sub from
 // every other one.
+//
+// vet:borrow t
 func shiftOffsets(t []int32, minOff, sub int32) {
 	low, less := simd.SplatI32x4(minOff), simd.SplatI32x4(sub)
 	var zero simd.I32x4
@@ -205,6 +234,9 @@ func shiftOffsets(t []int32, minOff, sub int32) {
 }
 
 // shiftOffsetsAVX2 is shiftOffsets with 32 entries in a turn.
+//
+// vet:borrow t
+//
 //vare:cpu avx2
 func shiftOffsetsAVX2(t []int32, minOff, sub int32) {
 	low, less := simd.SplatI32x8(minOff), simd.SplatI32x8(sub)
@@ -222,6 +254,7 @@ func shiftOffsetsAVX2(t []int32, minOff, sub int32) {
 	shiftOffsetsTail(t[i:], minOff, sub)
 }
 
+// vet:borrow t
 func shiftOffsetsTail(t []int32, minOff, sub int32) {
 	for i, v := range t {
 		if v <= minOff {
@@ -236,6 +269,8 @@ func shiftOffsetsTail(t []int32, minOff, sub int32) {
 // where the previous one goes to 0 too when the current one does. t has an
 // even length. The smaller of an offset and the current one of its pair is
 // above minOff when both of them are.
+//
+// vet:borrow t
 func shiftPairs(t []int32, minOff, sub int32) {
 	low, less := simd.SplatI32x4(minOff), simd.SplatI32x4(sub)
 	var zero simd.I32x4
@@ -253,6 +288,9 @@ func shiftPairs(t []int32, minOff, sub int32) {
 }
 
 // shiftPairsAVX2 is shiftPairs with 16 pairs in a turn.
+//
+// vet:borrow t
+//
 //vare:cpu avx2
 func shiftPairsAVX2(t []int32, minOff, sub int32) {
 	low, less := simd.SplatI32x8(minOff), simd.SplatI32x8(sub)
@@ -270,6 +308,7 @@ func shiftPairsAVX2(t []int32, minOff, sub int32) {
 	shiftPairsTail(t[i:], minOff, sub)
 }
 
+// vet:borrow t
 func shiftPairsTail(t []int32, minOff, sub int32) {
 	for i := 0; i < len(t); i += 2 {
 		if t[i] <= minOff {

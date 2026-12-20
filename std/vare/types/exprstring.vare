@@ -13,6 +13,8 @@ import (
 // bodies of function literals and the elements of composite literals are
 // left out.
 // Allocates: the text, in memory of a.
+//
+// vet:result 1 own
 func ExprString(x ast.Expr, a mem.Allocator = context.allocator) string {
 	context.allocator = context.temp
 	var b strings.Builder
@@ -20,6 +22,8 @@ func ExprString(x ast.Expr, a mem.Allocator = context.allocator) string {
 	return strings.Clone(b.String(), a)
 }
 
+// vet:borrow b
+// vet:borrow list
 func writeExprList(b *strings.Builder, list []ast.Expr) {
 	for i, x := range list {
 		if i > 0 {
@@ -29,6 +33,9 @@ func writeExprList(b *strings.Builder, list []ast.Expr) {
 	}
 }
 
+// vet:borrow b
+// vet:borrow list
+// vet:borrow sep
 func writeFields(b *strings.Builder, list *ast.FieldList, sep string) {
 	if list == nil {
 		return
@@ -64,6 +71,8 @@ func writeFields(b *strings.Builder, list *ast.FieldList, sep string) {
 	}
 }
 
+// vet:borrow b
+// vet:borrow sig
 func writeSigExpr(b *strings.Builder, sig *ast.FuncType) {
 	b.WriteByte('(')
 	writeFields(b, sig.Params, ", ")
@@ -100,6 +109,7 @@ func writeSigExpr(b *strings.Builder, sig *ast.FuncType) {
 	}
 }
 
+// vet:borrow b
 func writeExpr(b *strings.Builder, x ast.Expr) {
 	switch x := x.(type) {
 	case nil:

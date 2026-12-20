@@ -26,6 +26,10 @@ import (
 //
 // Allocates: the result is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow secret
+// vet:borrow label
+// vet:result 1 own
 func PRF(h crypto.Hash, secret []byte, label string, seed []byte, keyLen int, a mem.Allocator = context.allocator) []byte {
 	result := make([]byte, keyLen, a)
 	switch h {
@@ -41,6 +45,10 @@ func PRF(h crypto.Hash, secret []byte, label string, seed []byte, keyLen int, a 
 
 // pHash implements the P_hash function, as defined in RFC 5246, Section 5. The
 // seed is the label and the seed of PRF, one after the other.
+//
+// vet:borrow result
+// vet:borrow secret
+// vet:borrow label
 func pHash[H any, P interface {
 	*H
 	hash.Hash
@@ -81,6 +89,9 @@ const extendedMasterSecretLabel = "extended master secret"
 //
 // Allocates: the secret is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow preMasterSecret
+// vet:result 1 own
 func MasterSecret(h crypto.Hash, preMasterSecret, transcript []byte, a mem.Allocator = context.allocator) []byte {
 	return PRF(h, preMasterSecret, extendedMasterSecretLabel, transcript, masterSecretLength, a)
 }

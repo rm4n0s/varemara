@@ -21,6 +21,8 @@ func (check *Checker) fateType(pos scanner.Pos) Type {
 }
 
 // growStmt checks a grow statement.
+//
+// vet:borrow s
 func (check *Checker) growStmt(s *ast.GrowStmt) {
 	call := s.Call
 	if call == nil {

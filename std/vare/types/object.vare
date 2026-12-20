@@ -76,6 +76,7 @@ func (o *object) scopePos() scanner.Pos     { return o.scopeFrom }
 func (o *object) color() color              { return o.col }
 func (o *object) setColor(c color)          { o.col = c }
 
+// vet:borrow name
 func isExported(name string) bool {
 	r, _ := utf8.DecodeRuneInString(name)
 	return unicode.IsUpper(r)
@@ -106,6 +107,8 @@ func NewConst(pos scanner.Pos, pkg *Package, name string, typ Type, val constant
 func (c *Const) Val() constant.Value { return c.val }
 
 // String describes the constant for a message.
+//
+// vet:result 1 own
 func (c *Const) String(a mem.Allocator) string { return strings.Concat(a, "constant ", c.name) }
 
 // A TypeName is the name of a type: declared, predeclared, or an alias.
@@ -128,6 +131,8 @@ func NewTypeName(pos scanner.Pos, pkg *Package, name string, typ Type, a mem.All
 func (t *TypeName) IsAlias() bool { return t.alias }
 
 // String describes the type name for a message.
+//
+// vet:result 1 own
 func (t *TypeName) String(a mem.Allocator) string { return strings.Concat(a, "type ", t.name) }
 
 // A Var is a variable: of a package, of a function, a parameter, a result
@@ -203,6 +208,8 @@ func (v *Var) IsResult() bool { return v.result }
 func (v *Var) Default() ast.Expr { return v.dflt }
 
 // String describes the variable for a message.
+//
+// vet:result 1 own
 func (v *Var) String(a mem.Allocator) string {
 	if v.isField {
 		return strings.Concat(a, "field ", v.name)
@@ -263,6 +270,8 @@ func (f *Func) Export() string { return f.export }
 func (f *Func) NotesCaller() bool { return f.caller }
 
 // String describes the function for a message.
+//
+// vet:result 1 own
 func (f *Func) String(a mem.Allocator) string { return strings.Concat(a, "function ", f.name) }
 
 // id returns the name by which two methods are the same method: a
@@ -291,6 +300,8 @@ func NewPkgName(pos scanner.Pos, pkg *Package, name string, imported *Package, a
 func (p *PkgName) Imported() *Package { return p.imported }
 
 // String describes the package name for a message.
+//
+// vet:result 1 own
 func (p *PkgName) String(a mem.Allocator) string { return strings.Concat(a, "package ", p.name) }
 
 // A Builtin is a predeclared function (SPEC §4.4).
@@ -305,10 +316,14 @@ type Builtin struct {
 func (b *Builtin) Vector() *VectorFunc { return b.vec }
 
 // String describes the builtin for a message.
+//
+// vet:result 1 own
 func (b *Builtin) String(a mem.Allocator) string { return strings.Concat(a, "builtin ", b.name) }
 
 // Nil is the predeclared nil.
 type Nil struct{ object }
 
 // String describes nil for a message.
+//
+// vet:result 1 own
 func (*Nil) String(a mem.Allocator) string { return strings.Clone("nil", a) }

@@ -26,6 +26,8 @@ type Generic struct {
 func (g *Generic) Underlying() Type { return g }
 
 // String writes the type as a message shows it.
+//
+// vet:result 1 own
 func (g *Generic) String(a mem.Allocator) string { return TypeString(g, nil, a) }
 
 // Func returns the function that the type is the type of.
@@ -121,6 +123,8 @@ func (f *Func) Instances() []*Func {
 
 // instanceName writes an instance as a program writes it: "Max[int]",
 // and "Stack[int].Push" for a method.
+//
+// vet:borrow inst
 func instanceName(inst *Func, qf Qualifier) string {
 	if inst.inst.Recv != nil {
 		return cat(TypeString(inst.inst.Recv, qf, context.temp), ".", inst.name)
@@ -129,6 +133,8 @@ func instanceName(inst *Func, qf Qualifier) string {
 }
 
 // typeArgsString writes type arguments in their brackets: "[int, string]".
+//
+// vet:borrow targs
 func typeArgsString(targs []Type, qf Qualifier) string {
 	context.allocator = context.temp
 	var b strings.Builder

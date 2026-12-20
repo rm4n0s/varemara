@@ -41,6 +41,8 @@ type Cond struct {
 // NewCond returns a new Cond with Locker l.
 //
 // Allocates: the Cond is one block of a, and is freed with free(c, a).
+//
+// vet:result 1 own
 func NewCond(l Locker, a mem.Allocator = context.allocator) *Cond {
 	c := new(Cond, a)
 	c.L = l

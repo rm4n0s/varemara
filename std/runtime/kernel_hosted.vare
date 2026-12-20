@@ -47,6 +47,9 @@ const (
 )
 
 // fillStat writes what statx said as a FileStat.
+//
+// vet:borrow st
+// vet:borrow x
 func fillStat(st *FileStat, x *statx) {
 	st.Mode = uint32(x.mode)
 	st.Size = int64(x.size)

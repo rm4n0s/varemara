@@ -116,6 +116,8 @@ func unescapeRuns(s string, mode encoding, a mem.Allocator) (string, wrong) {
 // validEncoded reports whether s is a valid encoded path or fragment,
 // according to mode.
 // It must not contain any bytes that require escaping during encoding.
+//
+// vet:borrow s
 func validEncoded(s string, mode encoding) bool {
 	if simd.Enabled() && len(s) >= 16 {
 		s = s[bytescan.UnreservedRun(bytescan.Bytes(s)):]
@@ -132,6 +134,8 @@ func validEncoded(s string, mode encoding) bool {
 //	              / "*" / "+" / "," / ";" / "="
 //
 // It doesn't validate pct-encoded. The caller does that via func unescape.
+//
+// vet:borrow s
 func validUserinfo(s string) bool {
 	if simd.Enabled() && len(s) >= 16 {
 		s = s[bytescan.UnreservedRun(bytescan.Bytes(s)):]
@@ -140,6 +144,8 @@ func validUserinfo(s string) bool {
 }
 
 // stringContainsCTLByte reports whether s contains any ASCII control character.
+//
+// vet:borrow s
 func stringContainsCTLByte(s string) bool {
 	if simd.Enabled() && len(s) >= 16 {
 		return bytescan.CTLFreeRun(bytescan.Bytes(s)) < len(s)

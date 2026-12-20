@@ -18,6 +18,10 @@ import (
 // Extract is the function of crypto/hkdf.
 //
 // Allocates: the key is new memory of a, which the caller frees with free(key, a).
+//
+// vet:borrow secret
+// vet:borrow salt
+// vet:result 1 own
 func Extract[H any, P interface {
 	*H
 	hash.Hash
@@ -34,6 +38,10 @@ func Extract[H any, P interface {
 // times the size of the hash.
 //
 // Allocates: the key is new memory of a, which the caller frees with free(key, a).
+//
+// vet:borrow pseudorandomKey
+// vet:borrow info
+// vet:result 1 own
 func Expand[H any, P interface {
 	*H
 	hash.Hash
@@ -44,6 +52,10 @@ func Expand[H any, P interface {
 }
 
 // expandTo is Expand into memory of the caller.
+//
+// vet:borrow pseudorandomKey
+// vet:borrow info
+// vet:borrow out
 func expandTo[H any](h func() H, pseudorandomKey []byte, info string, out []byte) {
 	expander := hmac.New(h, pseudorandomKey)
 	var counter uint8
@@ -71,6 +83,11 @@ func expandTo[H any](h func() H, pseudorandomKey []byte, info string, out []byte
 // the size of the hash.
 //
 // Allocates: the key is new memory of a, which the caller frees with free(key, a).
+//
+// vet:borrow secret
+// vet:borrow salt
+// vet:borrow info
+// vet:result 1 own
 func Key[H any, P interface {
 	*H
 	hash.Hash

@@ -14,6 +14,8 @@ import (
 )
 
 // sortByRFC6724 sorts addresses, the best to dial first.
+//
+// vet:borrow addrs
 func sortByRFC6724(addrs []IPAddr) {
 	if len(addrs) < 2 {
 		return
@@ -28,6 +30,9 @@ func sortByRFC6724(addrs []IPAddr) {
 
 // sortByRFC6724withSrcs sorts addrs; src of each info is the address that this
 // machine uses for the address at its place.
+//
+// vet:borrow addrs
+// vet:borrow infos
 func sortByRFC6724withSrcs(addrs []IPAddr, infos []byRFC6724Info) {
 	for i := range addrs {
 		in := &infos[i]
@@ -56,6 +61,8 @@ func (ip IP) netipAddr() netip.Addr {
 // srcAddr tries to UDP-connect to the address to see if it has a
 // route. (This doesn't send any packets). The destination port
 // number is irrelevant. It returns the address of this machine, or none.
+//
+// vet:borrow to
 func srcAddr(to *IPAddr) netip.Addr {
 	var fd netfd.FD
 	dst := endpoint{IP: to.IP, Zone: to.Zone, Port: 53}
@@ -97,6 +104,9 @@ type byRFC6724Info struct {
 // indicating the order. It follows the algorithm and variable names from
 // RFC 6724 section 6. Returns -1 if a is preferred, 1 if b is preferred,
 // and 0 if they are equal.
+//
+// vet:borrow a
+// vet:borrow b
 func compareByRFC6724(a, b *byRFC6724Info) int {
 	DA := &a.addr.IP
 	DB := &b.addr.IP

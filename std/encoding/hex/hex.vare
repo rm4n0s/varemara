@@ -45,6 +45,9 @@ func EncodedLen(n int) int { return n * 2 }
 // bytes of dst. As a convenience, it returns the number
 // of bytes written to dst, but this value is always [EncodedLen](len(src)).
 // Encode implements hexadecimal encoding.
+//
+// vet:borrow dst
+// vet:borrow src
 func Encode(dst, src []byte) int {
 	if simd.Enabled() {
 		if len(src) < 16 {
@@ -67,6 +70,9 @@ func Encode(dst, src []byte) int {
 }
 
 // encodeGeneric is Go's Encode.
+//
+// vet:borrow dst
+// vet:borrow src
 func encodeGeneric(dst, src []byte) int {
 	j := 0
 	for _, v := range src {
@@ -82,6 +88,8 @@ func encodeGeneric(dst, src []byte) int {
 //
 // dst is a dynamic array, which grows through the allocator that it holds:
 // dst = hex.AppendEncode(dst, src).
+//
+// vet:borrow src
 func AppendEncode(dst [dynamic]byte, src []byte) [dynamic]byte {
 	n := EncodedLen(len(src))
 	dst = slices.Grow(dst, n)
@@ -130,6 +138,9 @@ func DecodedLen(x int) int { return x / 2 }
 // byte that is no hexadecimal character, and with Length when there is
 // none and the length is odd. The bytes that were decoded before are in
 // dst, and their number is the metadata "n".
+//
+// vet:borrow dst
+// vet:borrow src
 func Decode(dst, src []byte) int cant InvalidByte, Length {
 	n, at, end := decode(dst, src)
 	switch end {
@@ -143,6 +154,9 @@ func Decode(dst, src []byte) int cant InvalidByte, Length {
 
 // decode is Go's Decode: it returns the number of bytes written to dst and
 // how the decoding ended, with the place of an invalid byte in src.
+//
+// vet:borrow dst
+// vet:borrow src
 func decode(dst, src []byte) (n, at int, end decodeEnd) {
 	if simd.Enabled() {
 		if len(src) < 128 {
@@ -183,6 +197,9 @@ func decode(dst, src []byte) (n, at int, end decodeEnd) {
 // decodeLong takes with vectors the blocks from the front that have
 // hexadecimal characters only, and Go's loop goes on behind them: it finds
 // the character that is wrong.
+//
+// vet:borrow dst
+// vet:borrow src
 func decodeLong(dst, src []byte) (n, at int, end decodeEnd) {
 	var done int
 	if hasAVX2 {
@@ -201,6 +218,9 @@ func decodeLong(dst, src []byte) (n, at int, end decodeEnd) {
 }
 
 // decodeGeneric is Go's Decode.
+//
+// vet:borrow dst
+// vet:borrow src
 func decodeGeneric(dst, src []byte) (n, at int, end decodeEnd) {
 	i, j := 0, 0
 	for ; j < len(src)-1; j += 2 {
@@ -237,6 +257,9 @@ func decodeGeneric(dst, src []byte) (n, at int, end decodeEnd) {
 // is the metadata "n". Go's returns the extended buffer beside the error;
 // a function that fails returns nothing here, and the caller would lose
 // the array, so this one changes the array of the caller.
+//
+// vet:borrow dst
+// vet:borrow src
 func AppendDecode(dst *[dynamic]byte, src []byte) cant InvalidByte, Length {
 	old := len(*dst)
 	n := DecodedLen(len(src))
@@ -256,6 +279,9 @@ func AppendDecode(dst *[dynamic]byte, src []byte) cant InvalidByte, Length {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a). For a src without bytes it is "" and no memory.
+//
+// vet:borrow src
+// vet:result 1 own
 func EncodeToString(src []byte, a mem.Allocator = context.allocator) string {
 	if len(src) == 0 {
 		return ""
@@ -275,6 +301,9 @@ func EncodeToString(src []byte, a mem.Allocator = context.allocator) string {
 //
 // Allocates: the slice is one block of a, which the caller frees with
 // free(b, a). Nothing stays allocated when it fails.
+//
+// vet:borrow s
+// vet:result 1 own
 func DecodeString(s string, a mem.Allocator = context.allocator) []byte cant InvalidByte, Length {
 	dst := make([]byte, DecodedLen(len(s)), a)
 	n, at, end := decode(dst, bytesOf(s))
@@ -294,6 +323,9 @@ func DecodeString(s string, a mem.Allocator = context.allocator) []byte cant Inv
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a). For data without bytes it is "" and no memory.
+//
+// vet:borrow data
+// vet:result 1 own
 func Dump(data []byte, a mem.Allocator = context.allocator) string {
 	if len(data) == 0 {
 		return ""
@@ -305,6 +337,9 @@ func Dump(data []byte, a mem.Allocator = context.allocator) string {
 }
 
 // dumpGeneric is Go's Dump of data that has bytes.
+//
+// vet:borrow data
+// vet:result 1 own
 func dumpGeneric(data []byte, a mem.Allocator) string {
 	buf := strings.NewBuilder(a)
 	// Dumper will write 79 bytes per complete 16 byte chunk, and at least
@@ -340,6 +375,8 @@ type Encoder struct {
 //
 // Allocates: the encoder is one block of a, and is given back with its
 // method Free.
+//
+// vet:result 1 own
 func NewEncoder(w io.Writer, a mem.Allocator = context.allocator) *Encoder {
 	e := new(Encoder, a)
 	e.w = w
@@ -357,6 +394,8 @@ func (e *Encoder) Free() {
 }
 
 // Write writes the hexadecimal encoding of p to the writer under e.
+//
+// vet:borrow p
 func (e *Encoder) Write(p []byte) (n int) cant {
 	for len(p) > 0 && e.err == nil {
 		chunkSize := bufferSize / 2
@@ -404,6 +443,8 @@ type Decoder struct {
 //
 // Allocates: the decoder is one block of a, and is given back with its
 // method Free.
+//
+// vet:result 1 own
 func NewDecoder(r io.Reader, a mem.Allocator = context.allocator) *Decoder {
 	d := new(Decoder, a)
 	d.r = r
@@ -421,6 +462,8 @@ func (d *Decoder) Free() {
 }
 
 // Read reads up to len(p) decoded bytes into p.
+//
+// vet:borrow p
 func (d *Decoder) Read(p []byte) int cant EOF, UnexpectedEOF, InvalidByte {
 	n := d.read(p)
 	if n > 0 || len(d.in) >= 2 {
@@ -440,6 +483,8 @@ func (d *Decoder) Read(p []byte) int cant EOF, UnexpectedEOF, InvalidByte {
 }
 
 // read is Go's Read, which keeps what stopped it in the decoder.
+//
+// vet:borrow p
 func (d *Decoder) read(p []byte) int {
 	// Fill internal buffer with sufficient bytes to decode
 	if len(d.in) < 2 && d.end == decodeOK {
@@ -490,6 +535,8 @@ func (d *Decoder) read(p []byte) int {
 //
 // Allocates: the dumper is one block of a, and is given back with its
 // method Free.
+//
+// vet:result 1 own
 func Dumper(w io.Writer, a mem.Allocator = context.allocator) *dumper {
 	h := new(dumper, a)
 	h.w = w
@@ -523,6 +570,8 @@ func toChar(b byte) byte {
 }
 
 // Write writes the dump of data to the writer under h.
+//
+// vet:borrow data
 func (h *dumper) Write(data []byte) (n int) cant Closed {
 	if h.closed {
 		fail Closed("encoding/hex: dumper closed")
@@ -606,6 +655,9 @@ func (h *dumper) Close() cant {
 
 // bytesOf returns the bytes of s without a copy. They are only read: a
 // string is never written to.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data unsafe.Pointer

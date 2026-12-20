@@ -28,6 +28,8 @@ func (e *P384Element) One() *P384Element {
 }
 
 // Equal returns 1 if e == t, and zero otherwise.
+//
+// vet:borrow t
 func (e *P384Element) Equal(t *P384Element) int {
 	eBytes := e.Bytes()
 	tBytes := t.Bytes()
@@ -42,6 +44,8 @@ func (e *P384Element) IsZero() int {
 }
 
 // Set sets e = t, and returns e.
+//
+// vet:borrow t
 func (e *P384Element) Set(t *P384Element) *P384Element {
 	e.x = t.x
 	return e
@@ -60,6 +64,8 @@ func (e *P384Element) Bytes() [p384ElementLen]byte {
 // SetBytes sets e = v, where v is a big-endian 48-byte encoding, and returns e.
 // If v is not 48 bytes or it encodes a value higher than 2^384 - 2^128 - 2^96 + 2^32 - 1,
 // SetBytes fails with InvalidEncoding, and e is unchanged.
+//
+// vet:borrow v
 func (e *P384Element) SetBytes(v []byte) *P384Element cant InvalidEncoding {
 	if len(v) != p384ElementLen {
 		fail InvalidEncoding("invalid P384Element encoding", size: len(v))
@@ -83,36 +89,51 @@ func (e *P384Element) SetBytes(v []byte) *P384Element cant InvalidEncoding {
 }
 
 // Add sets e = t1 + t2, and returns e.
+//
+// vet:borrow t1
+// vet:borrow t2
 func (e *P384Element) Add(t1, t2 *P384Element) *P384Element {
 	p384Add(&e.x, &t1.x, &t2.x)
 	return e
 }
 
 // Sub sets e = t1 - t2, and returns e.
+//
+// vet:borrow t1
+// vet:borrow t2
 func (e *P384Element) Sub(t1, t2 *P384Element) *P384Element {
 	p384Sub(&e.x, &t1.x, &t2.x)
 	return e
 }
 
 // Mul sets e = t1 * t2, and returns e.
+//
+// vet:borrow t1
+// vet:borrow t2
 func (e *P384Element) Mul(t1, t2 *P384Element) *P384Element {
 	p384Mul(&e.x, &t1.x, &t2.x)
 	return e
 }
 
 // Square sets e = t * t, and returns e.
+//
+// vet:borrow t
 func (e *P384Element) Square(t *P384Element) *P384Element {
 	p384Square(&e.x, &t.x)
 	return e
 }
 
 // Select sets v to a if cond == 1, and to b if cond == 0.
+//
+// vet:borrow a
+// vet:borrow b
 func (v *P384Element) Select(a, b *P384Element, cond int) *P384Element {
 	p384Selectznz((*p384UntypedFieldElement)(&v.x), p384Uint1(cond),
 		(*p384UntypedFieldElement)(&b.x), (*p384UntypedFieldElement)(&a.x))
 	return v
 }
 
+// vet:borrow v
 func p384InvertEndianness(v []byte) {
 	for i := 0; i < len(v)/2; i++ {
 		v[i], v[len(v)-1-i] = v[len(v)-1-i], v[i]

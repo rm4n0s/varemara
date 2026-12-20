@@ -84,6 +84,8 @@ const (
 // key is a map in Go. Here it is a function, so that the package has no table
 // that is built when a program starts. It returns 0 (itemError, which is no
 // keyword) for a word that is not one.
+//
+// vet:borrow word
 func key(word string) itemType {
 	switch word {
 	case ".":
@@ -220,6 +222,8 @@ func (l *lexer) ignore() {
 }
 
 // accept consumes the next rune if it's from the valid set.
+//
+// vet:borrow valid
 func (l *lexer) accept(valid string) bool {
 	if strings.ContainsRune(valid, l.next()) {
 		return true
@@ -229,6 +233,8 @@ func (l *lexer) accept(valid string) bool {
 }
 
 // acceptRun consumes a run of runes from the valid set.
+//
+// vet:borrow valid
 func (l *lexer) acceptRun(valid string) {
 	for strings.ContainsRune(valid, l.next()) {
 	}
@@ -237,6 +243,8 @@ func (l *lexer) acceptRun(valid string) {
 
 // errorf returns an error token and terminates the scan by passing
 // back a nil pointer that will be the next state, terminating l.nextItem.
+//
+// vet:borrow format
 func (l *lexer) errorf(format string, args ...any) stateFn {
 	l.item = item{itemError, l.start, fmt.Sprintf(format, args...), l.startLine}
 	l.start = 0
@@ -292,6 +300,8 @@ const (
 )
 
 // lexText scans until an opening action delimiter, "{{".
+//
+// vet:borrow l
 func lexText(l *lexer) stateFn {
 	if x := strings.Index(l.input[l.pos:], l.leftDelim); x >= 0 {
 		if x > 0 {
@@ -323,6 +333,8 @@ func lexText(l *lexer) stateFn {
 }
 
 // rightTrimLength returns the length of the spaces at the end of the string.
+//
+// vet:borrow s
 func rightTrimLength(s string) Pos {
 	return Pos(len(s) - len(strings.TrimRight(s, spaceChars)))
 }
@@ -339,12 +351,16 @@ func (l *lexer) atRightDelim() (delim, trimSpaces bool) {
 }
 
 // leftTrimLength returns the length of the spaces at the beginning of the string.
+//
+// vet:borrow s
 func leftTrimLength(s string) Pos {
 	return Pos(len(s) - len(strings.TrimLeft(s, spaceChars)))
 }
 
 // lexLeftDelim scans the left delimiter, which is known to be present, possibly with a trim marker.
 // (The text to be trimmed has already been emitted.)
+//
+// vet:borrow l
 func lexLeftDelim(l *lexer) stateFn {
 	l.pos += Pos(len(l.leftDelim))
 	trimSpace := hasLeftTrimMarker(l.input[l.pos:])
@@ -366,6 +382,8 @@ func lexLeftDelim(l *lexer) stateFn {
 }
 
 // lexComment scans a comment. The left comment marker is known to be present.
+//
+// vet:borrow l
 func lexComment(l *lexer) stateFn {
 	l.pos += Pos(len(leftComment))
 	x := strings.Index(l.input[l.pos:], rightComment)
@@ -394,6 +412,8 @@ func lexComment(l *lexer) stateFn {
 }
 
 // lexRightDelim scans the right delimiter, which is known to be present, possibly with a trim marker.
+//
+// vet:borrow l
 func lexRightDelim(l *lexer) stateFn {
 	_, trimSpace := l.atRightDelim()
 	if trimSpace {
@@ -411,6 +431,8 @@ func lexRightDelim(l *lexer) stateFn {
 }
 
 // lexInsideAction scans the elements inside action delimiters.
+//
+// vet:borrow l
 func lexInsideAction(l *lexer) stateFn {
 	// Either number, quoted string, or identifier.
 	// Spaces separate arguments; runs of spaces turn into itemSpace.
@@ -479,6 +501,8 @@ func lexInsideAction(l *lexer) stateFn {
 // lexSpace scans a run of space characters.
 // We have not consumed the first space, which is known to be present.
 // Take care if there is a trim-marked right delimiter, which starts with a space.
+//
+// vet:borrow l
 func lexSpace(l *lexer) stateFn {
 	var r rune
 	var numSpaces int
@@ -502,6 +526,8 @@ func lexSpace(l *lexer) stateFn {
 }
 
 // lexIdentifier scans an alphanumeric.
+//
+// vet:borrow l
 func lexIdentifier(l *lexer) stateFn {
 	for {
 		switch r := l.next(); {
@@ -533,12 +559,16 @@ func lexIdentifier(l *lexer) stateFn {
 
 // lexField scans a field: .Alphanumeric.
 // The . has been scanned.
+//
+// vet:borrow l
 func lexField(l *lexer) stateFn {
 	return lexFieldOrVariable(l, itemField)
 }
 
 // lexVariable scans a Variable: $Alphanumeric.
 // The $ has been scanned.
+//
+// vet:borrow l
 func lexVariable(l *lexer) stateFn {
 	if l.atTerminator() { // Nothing interesting follows -> "$".
 		return l.emit(itemVariable)
@@ -548,6 +578,8 @@ func lexVariable(l *lexer) stateFn {
 
 // lexFieldOrVariable scans a field or variable: [.$]Alphanumeric.
 // The . or $ has been scanned.
+//
+// vet:borrow l
 func lexFieldOrVariable(l *lexer, typ itemType) stateFn {
 	if l.atTerminator() { // Nothing interesting follows -> "." or "$".
 		if typ == itemVariable {
@@ -587,6 +619,8 @@ func (l *lexer) atTerminator() bool {
 
 // lexChar scans a character constant. The initial quote is already
 // scanned. Syntax checking is done by the parser.
+//
+// vet:borrow l
 func lexChar(l *lexer) stateFn {
 Loop:
 	for {
@@ -609,6 +643,8 @@ Loop:
 // isn't a perfect number scanner - for instance it accepts "." and "0x0.2"
 // and "089" - but when it's wrong the input is invalid and the parser (via
 // strconv) will notice.
+//
+// vet:borrow l
 func lexNumber(l *lexer) stateFn {
 	if !l.scanNumber() {
 		return l.errorf("bad number syntax: %q", l.input[l.start:l.pos])
@@ -661,6 +697,8 @@ func (l *lexer) scanNumber() bool {
 }
 
 // lexQuote scans a quoted string.
+//
+// vet:borrow l
 func lexQuote(l *lexer) stateFn {
 Loop:
 	for {
@@ -680,6 +718,8 @@ Loop:
 }
 
 // lexRawQuote scans a raw quoted string.
+//
+// vet:borrow l
 func lexRawQuote(l *lexer) stateFn {
 Loop:
 	for {
@@ -703,10 +743,12 @@ func isAlphaNumeric(r rune) bool {
 	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
+// vet:borrow s
 func hasLeftTrimMarker(s string) bool {
 	return len(s) >= 2 && s[0] == trimMarker && isSpace(rune(s[1]))
 }
 
+// vet:borrow s
 func hasRightTrimMarker(s string) bool {
 	return len(s) >= 2 && isSpace(rune(s[0])) && s[1] == trimMarker
 }

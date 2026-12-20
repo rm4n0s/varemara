@@ -45,6 +45,8 @@ func (z *Zipf) hinv(x float64) float64 {
 // Allocates: the Zipf is one block of a, which the caller frees with
 // free(z, a). It keeps the pointer r: the Rand must live as long as the
 // Zipf is used, and is not freed with it.
+//
+// vet:result 1 own
 func NewZipf(r *Rand, s float64, v float64, imax uint64, a mem.Allocator = context.allocator) *Zipf {
 	if s <= 1.0 || v < 1 {
 		return nil

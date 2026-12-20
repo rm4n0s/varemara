@@ -83,6 +83,8 @@ func (k *PublicKey) publicKey() []byte {
 // Bytes returns a copy of the encoding of the public key.
 //
 // Allocates: the copy is new memory of a, which the caller frees with free(b, a).
+//
+// vet:result 1 own
 func (k *PublicKey) Bytes(a mem.Allocator = context.allocator) []byte {
 	return bytes.Clone(k.publicKey(), a)
 }
@@ -156,6 +158,9 @@ func (k *PrivateKey) privateKey() []byte {
 //
 // Allocates: the secret is new memory of a, which the caller frees with
 // free(secret, a).
+//
+// vet:borrow remote
+// vet:result 1 own
 func (k *PrivateKey) ECDH(remote *PublicKey, a mem.Allocator = context.allocator) []byte cant MismatchedCurves, LowOrderPoint {
 	if k.curve != remote.curve {
 		fail MismatchedCurves("crypto/ecdh: private key and public key curves do not match")
@@ -170,6 +175,8 @@ func (k *PrivateKey) ECDH(remote *PublicKey, a mem.Allocator = context.allocator
 // Bytes returns a copy of the encoding of the private key.
 //
 // Allocates: the copy is new memory of a, which the caller frees with free(b, a).
+//
+// vet:result 1 own
 func (k *PrivateKey) Bytes(a mem.Allocator = context.allocator) []byte {
 	return bytes.Clone(k.privateKey(), a)
 }

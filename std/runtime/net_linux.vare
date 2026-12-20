@@ -46,14 +46,17 @@ func osListen(fd, backlog int32) int {
 	return errnoOf(rawSyscall(sysListen, uintptr(fd), uintptr(backlog), 0, 0, 0, 0))
 }
 
+// vet:borrow n
 func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
 	return sized(rawSyscall(sysAccept4, uintptr(fd), uintptr(addr), uintptr(unsafe.Pointer(n)), sockNonblock|sockCloexec, 0, 0))
 }
 
+// vet:borrow n
 func osGetsockname(fd int32, addr unsafe.Pointer, n *uint32) int {
 	return errnoOf(rawSyscall(sysGetsockname, uintptr(fd), uintptr(addr), uintptr(unsafe.Pointer(n)), 0, 0, 0))
 }
 
+// vet:borrow n
 func osGetpeername(fd int32, addr unsafe.Pointer, n *uint32) int {
 	return errnoOf(rawSyscall(sysGetpeername, uintptr(fd), uintptr(addr), uintptr(unsafe.Pointer(n)), 0, 0, 0))
 }
@@ -62,6 +65,7 @@ func osSetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int 
 	return errnoOf(rawSyscall(sysSetsockopt, uintptr(fd), uintptr(level), uintptr(name), uintptr(value), uintptr(size), 0))
 }
 
+// vet:borrow size
 func osGetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int {
 	return errnoOf(rawSyscall(sysGetsockopt, uintptr(fd), uintptr(level), uintptr(name), uintptr(value), uintptr(unsafe.Pointer(size)), 0))
 }
@@ -74,14 +78,17 @@ func osSendto(fd int32, p unsafe.Pointer, n int, flags int32, to unsafe.Pointer,
 	return sized(rawSyscall(sysSendto, uintptr(fd), uintptr(p), uintptr(n), uintptr(flags), uintptr(to), uintptr(size)))
 }
 
+// vet:borrow size
 func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Pointer, size *uint32) (int, int) {
 	return sized(rawSyscall(sysRecvfrom, uintptr(fd), uintptr(p), uintptr(n), uintptr(flags), uintptr(from), uintptr(unsafe.Pointer(size))))
 }
 
+// vet:borrow m
 func osSendmsg(fd int32, m *Msghdr, flags int32) (int, int) {
 	return sized(rawSyscall(sysSendmsg, uintptr(fd), uintptr(unsafe.Pointer(m)), uintptr(flags), 0, 0, 0))
 }
 
+// vet:borrow m
 func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) {
 	return sized(rawSyscall(sysRecvmsg, uintptr(fd), uintptr(unsafe.Pointer(m)), uintptr(flags), 0, 0, 0))
 }

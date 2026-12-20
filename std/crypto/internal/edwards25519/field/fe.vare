@@ -85,6 +85,9 @@ func (v *Element) reduce() *Element {
 }
 
 // Add sets v = a + b, and returns v.
+//
+// vet:borrow a
+// vet:borrow b
 func (v *Element) Add(a, b *Element) *Element {
 	v.l0 = a.l0 + b.l0
 	v.l1 = a.l1 + b.l1
@@ -95,6 +98,9 @@ func (v *Element) Add(a, b *Element) *Element {
 }
 
 // Subtract sets v = a - b, and returns v.
+//
+// vet:borrow a
+// vet:borrow b
 func (v *Element) Subtract(a, b *Element) *Element {
 	// We first add 2 * p, to guarantee the subtraction won't underflow, and
 	// then subtract b (which can be up to 2^255 + 2^13 * 19).
@@ -107,6 +113,8 @@ func (v *Element) Subtract(a, b *Element) *Element {
 }
 
 // Negate sets v = -a, and returns v.
+//
+// vet:borrow a
 func (v *Element) Negate(a *Element) *Element {
 	return v.Subtract(&feZero, a)
 }
@@ -114,6 +122,8 @@ func (v *Element) Negate(a *Element) *Element {
 // Invert sets v = 1/z mod p, and returns v.
 //
 // If z == 0, Invert returns v = 0.
+//
+// vet:borrow z
 func (v *Element) Invert(z *Element) *Element {
 	// Inversion is implemented as exponentiation with exponent p − 2.
 	// It uses 254 squarings and 11 multiplications, grouping squarings to use SquareN.
@@ -154,6 +164,8 @@ func (v *Element) Invert(z *Element) *Element {
 }
 
 // Set sets v = a, and returns v.
+//
+// vet:borrow a
 func (v *Element) Set(a *Element) *Element {
 	*v = *a
 	return v
@@ -167,6 +179,8 @@ func (v *Element) Set(a *Element) *Element {
 // last byte) is ignored, and non-canonical values (2^255-19 through 2^255-1)
 // are accepted. Note that this is laxer than specified by RFC 8032, but
 // consistent with most Ed25519 implementations.
+//
+// vet:borrow x
 func (v *Element) SetBytes(x []byte) *Element cant InvalidInputSize {
 	if len(x) != 32 {
 		fail InvalidInputSize("edwards25519: invalid field element input size", size: len(x))
@@ -219,6 +233,8 @@ func (v *Element) Bytes() [32]byte {
 }
 
 // Equal returns 1 if v and u are equal, and 0 otherwise.
+//
+// vet:borrow u
 func (v *Element) Equal(u *Element) int {
 	sa, sv := u.Bytes(), v.Bytes()
 	return subtle.ConstantTimeCompare(sa[:], sv[:])
@@ -228,6 +244,9 @@ func (v *Element) Equal(u *Element) int {
 func mask64Bits(cond int) uint64 { return ^(uint64(cond) - 1) }
 
 // Select sets v to a if cond == 1, and to b if cond == 0.
+//
+// vet:borrow a
+// vet:borrow b
 func (v *Element) Select(a, b *Element, cond int) *Element {
 	m := mask64Bits(cond)
 	v.l0 = (m & a.l0) | (^m & b.l0)
@@ -239,6 +258,8 @@ func (v *Element) Select(a, b *Element, cond int) *Element {
 }
 
 // Swap swaps v and u if cond == 1 or leaves them unchanged if cond == 0, and returns v.
+//
+// vet:borrow u
 func (v *Element) Swap(u *Element, cond int) {
 	m := mask64Bits(cond)
 	t := m & (v.l0 ^ u.l0)
@@ -265,30 +286,41 @@ func (v *Element) IsNegative() int {
 }
 
 // Absolute sets v to |u|, and returns v.
+//
+// vet:borrow u
 func (v *Element) Absolute(u *Element) *Element {
 	var neg Element
 	return v.Select(neg.Negate(u), u, u.IsNegative())
 }
 
 // Multiply sets v = x * y, and returns v.
+//
+// vet:borrow x
+// vet:borrow y
 func (v *Element) Multiply(x, y *Element) *Element {
 	feMul(v, x, y)
 	return v
 }
 
 // Square sets v = x * x, and returns v.
+//
+// vet:borrow x
 func (v *Element) Square(x *Element) *Element {
 	feSquare(v, x)
 	return v
 }
 
 // SquareN sets v = x^(2^n), and returns v. n must be positive.
+//
+// vet:borrow x
 func (v *Element) SquareN(x *Element, n int) *Element {
 	feSquareN(v, x, n)
 	return v
 }
 
 // Mult32 sets v = x * y, and returns v.
+//
+// vet:borrow x
 func (v *Element) Mult32(x *Element, y uint32) *Element {
 	x0lo, x0hi := mul51(x.l0, y)
 	x1lo, x1hi := mul51(x.l1, y)
@@ -314,6 +346,8 @@ func mul51(a uint64, b uint32) (lo uint64, hi uint64) {
 }
 
 // Pow22523 set v = x^((p-5)/8), and returns v. (p-5)/8 is 2^252-3.
+//
+// vet:borrow x
 func (v *Element) Pow22523(x *Element) *Element {
 	var t0, t1, t2 Element
 
@@ -359,6 +393,9 @@ var sqrtM1 = Element{1718705420411056, 234908883556509,
 // If u/v is square, SqrtRatio returns r and 1. If u/v is not square, SqrtRatio
 // sets r according to Section 4.3 of draft-irtf-cfrg-ristretto255-decaf448-00,
 // and returns r and 0.
+//
+// vet:borrow u
+// vet:borrow v
 func (r *Element) SqrtRatio(u, v *Element) (R *Element, wasSquare int) {
 	var t0, v2, uv3, uv7, rr, check, uNeg, rPrime Element
 

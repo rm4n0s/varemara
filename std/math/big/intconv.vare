@@ -24,6 +24,8 @@ import (
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (x *Int) Text(base int, a mem.Allocator = context.allocator) string {
 	size := len("<nil>")
 	if x != nil {
@@ -49,11 +51,15 @@ func (x *Int) Append(buf [dynamic]byte, base int) [dynamic]byte {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (x *Int) String(a mem.Allocator = context.allocator) string {
 	return x.Text(10, a)
 }
 
 // write count copies of text to s.
+//
+// vet:borrow text
 func writeMultiple(s fmt.State, text string, count int) {
 	if len(text) <= 0 || count <= 0 {
 		return

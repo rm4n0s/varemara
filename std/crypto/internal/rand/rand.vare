@@ -14,6 +14,8 @@ import (
 
 // Read fills b with cryptographically secure random bytes from the operating
 // system's random number generator.
+//
+// vet:borrow b
 func Read(b []byte) {
 	if testingReader != nil {
 		if _, err := io.ReadFull(testingReader, b); err != nil {
@@ -29,6 +31,8 @@ func Read(b []byte) {
 type reader struct{}
 
 // Read fills b. It never fails.
+//
+// vet:borrow b
 func (r *reader) Read(b []byte) int {
 	Read(b)
 	return len(b)

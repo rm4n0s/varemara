@@ -109,12 +109,14 @@ func (l *ListNode) tree() *Tree {
 	return l.tr
 }
 
+// vet:result 1 own
 func (l *ListNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	l.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (l *ListNode) writeTo(sb *strings.Builder) {
 	for _, n := range l.Nodes {
 		n.writeTo(sb)
@@ -156,14 +158,17 @@ type TextNode struct {
 	Text []byte // The text; may span newlines.
 }
 
+// vet:borrow text
 func (t *Tree) newText(pos Pos, text string) *TextNode {
 	return ptr(t.allocator(), TextNode{tr: t, NodeType: NodeText, Pos: pos, Text: strings.Bytes(text, t.allocator())})
 }
 
+// vet:result 1 own
 func (t *TextNode) String(a mem.Allocator = context.allocator) string {
 	return fmt.SprintfIn(a, textFormat, t.Text)
 }
 
+// vet:borrow sb
 func (t *TextNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(fmt.SprintfIn(context.temp, textFormat, t.Text))
 }
@@ -192,12 +197,14 @@ func (t *Tree) newComment(pos Pos, text string) *CommentNode {
 	return ptr(t.allocator(), CommentNode{tr: t, NodeType: NodeComment, Pos: pos, Text: text})
 }
 
+// vet:result 1 own
 func (c *CommentNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	c.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (c *CommentNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(c.tr.leftDelim)
 	sb.WriteString(c.Text)
@@ -235,12 +242,14 @@ func (p *PipeNode) append(command *CommandNode) {
 	p.Cmds = appendTo(p.Cmds, p.tr.allocator(), command)
 }
 
+// vet:result 1 own
 func (p *PipeNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	p.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (p *PipeNode) writeTo(sb *strings.Builder) {
 	if len(p.Decl) > 0 {
 		for i, v := range p.Decl {
@@ -314,12 +323,14 @@ func (t *Tree) newAction(pos Pos, line int, pipe *PipeNode) *ActionNode {
 	return ptr(t.allocator(), ActionNode{tr: t, NodeType: NodeAction, Pos: pos, Line: line, Pipe: pipe})
 }
 
+// vet:result 1 own
 func (a *ActionNode) String(al mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(al)
 	a.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (a *ActionNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(a.tr.leftDelim)
 	a.Pipe.writeTo(sb)
@@ -354,12 +365,14 @@ func (c *CommandNode) append(arg Node) {
 	c.Args = appendTo(c.Args, c.tr.allocator(), arg)
 }
 
+// vet:result 1 own
 func (c *CommandNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	c.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (c *CommandNode) writeTo(sb *strings.Builder) {
 	for i, arg := range c.Args {
 		if i > 0 {
@@ -426,10 +439,12 @@ func (i *IdentifierNode) SetTree(t *Tree) *IdentifierNode {
 	return i
 }
 
+// vet:result 1 own
 func (i *IdentifierNode) String(a mem.Allocator = context.allocator) string {
 	return strings.Clone(i.Ident, a)
 }
 
+// vet:borrow sb
 func (i *IdentifierNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(i.Ident)
 }
@@ -459,12 +474,14 @@ func (t *Tree) newVariable(pos Pos, ident string) *VariableNode {
 	return ptr(t.allocator(), VariableNode{tr: t, NodeType: NodeVariable, Pos: pos, Ident: strings.Split(ident, ".", t.allocator())})
 }
 
+// vet:result 1 own
 func (v *VariableNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	v.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (v *VariableNode) writeTo(sb *strings.Builder) {
 	for i, id := range v.Ident {
 		if i > 0 {
@@ -504,10 +521,12 @@ func (d *DotNode) Type() NodeType {
 	return NodeDot
 }
 
+// vet:result 1 own
 func (d *DotNode) String(a mem.Allocator = context.allocator) string {
 	return strings.Clone(".", a)
 }
 
+// vet:borrow sb
 func (d *DotNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(".")
 }
@@ -542,10 +561,12 @@ func (n *NilNode) Type() NodeType {
 	return NodeNil
 }
 
+// vet:result 1 own
 func (n *NilNode) String(a mem.Allocator = context.allocator) string {
 	return strings.Clone("nil", a)
 }
 
+// vet:borrow sb
 func (n *NilNode) writeTo(sb *strings.Builder) {
 	sb.WriteString("nil")
 }
@@ -576,12 +597,14 @@ func (t *Tree) newField(pos Pos, ident string) *FieldNode {
 	return ptr(t.allocator(), FieldNode{tr: t, NodeType: NodeField, Pos: pos, Ident: strings.Split(ident[1:], ".", t.allocator())}) // [1:] to drop leading period
 }
 
+// vet:result 1 own
 func (f *FieldNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	f.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (f *FieldNode) writeTo(sb *strings.Builder) {
 	for _, id := range f.Ident {
 		sb.WriteByte('.')
@@ -628,12 +651,14 @@ func (c *ChainNode) Add(field string) {
 	c.Field = appendTo(c.Field, c.tr.allocator(), field)
 }
 
+// vet:result 1 own
 func (c *ChainNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	c.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (c *ChainNode) writeTo(sb *strings.Builder) {
 	if _, ok := c.Node.(*PipeNode); ok {
 		sb.WriteByte('(')
@@ -672,6 +697,7 @@ func (t *Tree) newBool(pos Pos, val bool) *BoolNode {
 	return ptr(t.allocator(), BoolNode{tr: t, NodeType: NodeBool, Pos: pos, True: val})
 }
 
+// vet:result 1 own
 func (b *BoolNode) String(a mem.Allocator = context.allocator) string {
 	if b.True {
 		return strings.Clone("true", a)
@@ -679,6 +705,7 @@ func (b *BoolNode) String(a mem.Allocator = context.allocator) string {
 	return strings.Clone("false", a)
 }
 
+// vet:borrow sb
 func (b *BoolNode) writeTo(sb *strings.Builder) {
 	if b.True {
 		sb.WriteString("true")
@@ -822,10 +849,12 @@ func (n *NumberNode) simplifyComplex() {
 	}
 }
 
+// vet:result 1 own
 func (n *NumberNode) String(a mem.Allocator = context.allocator) string {
 	return strings.Clone(n.Text, a)
 }
 
+// vet:borrow sb
 func (n *NumberNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(n.Text)
 }
@@ -859,10 +888,12 @@ func (t *Tree) newString(pos Pos, orig, text string) *StringNode {
 	return ptr(t.allocator(), StringNode{tr: t, NodeType: NodeString, Pos: pos, Quoted: orig, Text: text})
 }
 
+// vet:result 1 own
 func (s *StringNode) String(a mem.Allocator = context.allocator) string {
 	return strings.Clone(s.Quoted, a)
 }
 
+// vet:borrow sb
 func (s *StringNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(s.Quoted)
 }
@@ -891,12 +922,14 @@ func (t *Tree) newEnd(pos Pos) *endNode {
 	return ptr(t.allocator(), endNode{tr: t, NodeType: nodeEnd, Pos: pos})
 }
 
+// vet:result 1 own
 func (e *endNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	e.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (e *endNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(e.tr.leftDelim)
 	sb.WriteString("end")
@@ -931,12 +964,14 @@ func (e *elseNode) Type() NodeType {
 	return nodeElse
 }
 
+// vet:result 1 own
 func (e *elseNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	e.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (e *elseNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(e.tr.leftDelim)
 	sb.WriteString("else")
@@ -966,12 +1001,14 @@ type BranchNode struct {
 	ElseList *ListNode // What to execute if the value is empty (nil if absent).
 }
 
+// vet:result 1 own
 func (b *BranchNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	b.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (b *BranchNode) writeTo(sb *strings.Builder) {
 	name := ""
 	switch b.NodeType {
@@ -1055,12 +1092,16 @@ func (b *BreakNode) Copy() Node { return b.copyTo(b.tr) }
 func (b *BreakNode) copyTo(tr *Tree) Node {
 	return tr.newBreak(b.Pos, b.Line)
 }
+
+// vet:result 1 own
 func (b *BreakNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	b.writeTo(&sb)
 	return sb.String()
 }
 func (b *BreakNode) tree() *Tree { return b.tr }
+
+// vet:borrow sb
 func (b *BreakNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(b.tr.leftDelim)
 	sb.WriteString("break")
@@ -1083,12 +1124,16 @@ func (c *ContinueNode) Copy() Node { return c.copyTo(c.tr) }
 func (c *ContinueNode) copyTo(tr *Tree) Node {
 	return tr.newContinue(c.Pos, c.Line)
 }
+
+// vet:result 1 own
 func (c *ContinueNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	c.writeTo(&sb)
 	return sb.String()
 }
 func (c *ContinueNode) tree() *Tree { return c.tr }
+
+// vet:borrow sb
 func (c *ContinueNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(c.tr.leftDelim)
 	sb.WriteString("continue")
@@ -1143,12 +1188,14 @@ func (t *Tree) newTemplate(pos Pos, line int, name string, pipe *PipeNode) *Temp
 	return ptr(t.allocator(), TemplateNode{tr: t, NodeType: NodeTemplate, Pos: pos, Line: line, Name: name, Pipe: pipe})
 }
 
+// vet:result 1 own
 func (t *TemplateNode) String(a mem.Allocator = context.allocator) string {
 	sb := strings.NewBuilder(a)
 	t.writeTo(&sb)
 	return sb.String()
 }
 
+// vet:borrow sb
 func (t *TemplateNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(t.tr.leftDelim)
 	sb.WriteString("template ")

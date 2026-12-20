@@ -91,6 +91,8 @@ var drivers map[string]driver.Driver
 // The driver, which is a pointer, and the name must stay as long as the program
 // runs. A driver has a function that registers it, which the program calls: the
 // package does not register a driver in an init.
+//
+// vet:borrow name
 func Register(name string, d driver.Driver) {
 	driversMu.Lock()
 	defer driversMu.Unlock()
@@ -118,6 +120,8 @@ func unregisterAllDrivers() {
 //
 // Allocates: the list is one block of a, which the caller frees. The names in
 // it are the ones that Register was given.
+//
+// vet:result 1 own
 func Drivers(a mem.Allocator = context.allocator) []string {
 	driversMu.RLock()
 	defer driversMu.RUnlock()
@@ -190,6 +194,8 @@ const (
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free.
+//
+// vet:result 1 own
 func (i IsolationLevel) String(a mem.Allocator = context.allocator) string {
 	name := ""
 	switch i {
@@ -656,6 +662,8 @@ type driverConn struct {
 }
 
 // newDriverConn returns the driverConn of a connection that was just opened.
+//
+// vet:result 1 own
 func (db *DB) newDriverConn(ci driver.Conn) *driverConn {
 	dc := new(driverConn, db.alloc)
 	dc.db = db
@@ -731,6 +739,9 @@ func (dc *driverConn) validateConnection(needsReset bool) bool {
 
 // prepare prepares the query on dc. The statement is the caller's, for a query
 // that closes it before the connection is released.
+//
+// vet:borrow query
+// vet:result 1 own
 func (dc *driverConn) prepare(query string) *driverStmt cant {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
@@ -740,6 +751,9 @@ func (dc *driverConn) prepare(query string) *driverStmt cant {
 // prepareOpen prepares the query on dc, and lists the statement in
 // dc.openStmt: it may be open for longer than the connection, which closes it
 // then before it is closed itself.
+//
+// vet:borrow query
+// vet:result 1 own
 func (dc *driverConn) prepareOpen(query string) *driverStmt cant {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
@@ -840,6 +854,7 @@ type driverStmt struct {
 	refs atomic.Int32
 }
 
+// vet:result 1 own
 func newDriverStmt(dc *driverConn, si driver.Stmt) *driverStmt {
 	ds := new(driverStmt, dc.db.alloc)
 	ds.dc = dc
@@ -933,6 +948,8 @@ func (t *dsnConnector) Driver() driver.Driver {
 //
 // Allocates: the DB and everything that is made from it is memory of a;
 // [DB.Free] gives back the DB.
+//
+// vet:result 1 own
 func OpenDB(c driver.Connector, a mem.Allocator = context.allocator) *DB {
 	db := new(DB, a)
 	db.alloc = a
@@ -961,6 +978,10 @@ func OpenDB(c driver.Connector, a mem.Allocator = context.allocator) *DB {
 // close a [DB].
 //
 // Allocates: as [OpenDB]. The DB has a copy of dataSourceName.
+//
+// vet:borrow driverName
+// vet:borrow dataSourceName
+// vet:result 1 own
 func Open(driverName, dataSourceName string, a mem.Allocator = context.allocator) *DB cant UnknownDriver {
 	driversMu.RLock()
 	driveri, ok := drivers[driverName]
@@ -1537,6 +1558,8 @@ var putConnHook func(*DB, *driverConn)
 // noteUnusedDriverStatement notes that ds is no longer used and should
 // be closed whenever possible (when its connection is next not in use), unless
 // the connection is already closed.
+//
+// vet:borrow ds
 func (db *DB) noteUnusedDriverStatement(ds *driverStmt) {
 	c := ds.dc
 	db.mu.Lock()
@@ -1655,6 +1678,9 @@ func (db *DB) retry(fn func(strategy connReuseStrategy) cant) cant {
 //
 // The token of context.cancel is used for the preparation of the statement, not for the
 // execution of the statement.
+//
+// vet:borrow query
+// vet:result 1 own
 func (db *DB) Prepare(query string) *Stmt cant {
 	var stmt *Stmt
 	try db.retry(func(strategy connReuseStrategy) cant {
@@ -1667,6 +1693,9 @@ func (db *DB) Prepare(query string) *Stmt cant {
 // prepareDC prepares a query on the driverConn of h and releases it. When
 // h has a Conn or a Tx the prepared statement will be bound to the single
 // driverConn represented by it.
+//
+// vet:borrow query
+// vet:result 1 own
 func (db *DB) prepareDC(h held, query string) *Stmt cant {
 	ds, err := h.dc.prepareOpen(query)
 	if err != nil {
@@ -1686,6 +1715,9 @@ func (db *DB) prepareDC(h held, query string) *Stmt cant {
 
 // newStmt returns a Stmt that is open, and bound to the Conn or the Tx of h
 // when there is one.
+//
+// vet:borrow query
+// vet:result 1 own
 func (db *DB) newStmt(h held, query string) *Stmt {
 	s := new(Stmt, db.alloc)
 	s.db = db
@@ -1708,6 +1740,8 @@ func (db *DB) newStmt(h held, query string) *Stmt {
 
 // Exec executes a query without returning any rows.
 // The args are for any placeholder parameters in the query.
+//
+// vet:borrow query
 func (db *DB) Exec(query string, args ...any) Result cant {
 	var res Result
 	try db.retry(func(strategy connReuseStrategy) cant {
@@ -1718,6 +1752,9 @@ func (db *DB) Exec(query string, args ...any) Result cant {
 }
 
 // execDC executes the query on the connection of h, and releases it.
+//
+// vet:borrow query
+// vet:borrow args
 func (db *DB) execDC(h held, query string, args []any) Result cant {
 	res, err := db.execOn(h.dc, query, args)
 	h.release(err)
@@ -1725,6 +1762,9 @@ func (db *DB) execDC(h held, query string, args []any) Result cant {
 	return res
 }
 
+// vet:borrow dc
+// vet:borrow query
+// vet:borrow args
 func (db *DB) execOn(dc *driverConn, query string, args []any) Result cant {
 	if execer, ok := dc.ci.(driver.Execer); ok {
 		res, err := dc.execFast(execer, query, args)
@@ -1748,6 +1788,8 @@ func (db *DB) execOn(dc *driverConn, query string, args []any) Result cant {
 // of a query before the allocator of the DB is asked.
 const scratchSize = 1024
 
+// vet:borrow query
+// vet:borrow args
 func (dc *driverConn) execFast(execer driver.Execer, query string, args []any) Result cant {
 	var stack [scratchSize]byte
 	first := mem.NewStackFallback(stack[:], dc.db.alloc)
@@ -1760,6 +1802,8 @@ func (dc *driverConn) execFast(execer driver.Execer, query string, args []any) R
 	return try ctxDriverExec(dc, execer, query, nvdargs)
 }
 
+// vet:borrow query
+// vet:borrow args
 func (dc *driverConn) queryFast(queryer driver.Queryer, query string, args []any) driver.Rows cant {
 	var stack [scratchSize]byte
 	first := mem.NewStackFallback(stack[:], dc.db.alloc)
@@ -1776,6 +1820,9 @@ func (dc *driverConn) queryFast(queryer driver.Queryer, query string, args []any
 // The args are for any placeholder parameters in the query.
 //
 // The caller frees the Rows with [Rows.Free].
+//
+// vet:borrow query
+// vet:result 1 own
 func (db *DB) Query(query string, args ...any) *Rows cant {
 	var rows *Rows
 	try db.retry(func(strategy connReuseStrategy) cant {
@@ -1788,6 +1835,10 @@ func (db *DB) Query(query string, args ...any) *Rows cant {
 // queryDC executes a query on the connection of h.
 // The connection gets released when the Rows is closed, or here when there is
 // none.
+//
+// vet:borrow query
+// vet:borrow args
+// vet:result 1 own
 func (db *DB) queryDC(h held, query string, args []any) *Rows cant {
 	dc := h.dc
 	if queryer, ok := dc.ci.(driver.Queryer); ok {
@@ -1828,6 +1879,8 @@ func (db *DB) queryDC(h held, query string, args []any) *Rows cant {
 // the rest.
 //
 // The Row is given back by Scan, or by [Row.Free] when there is no Scan.
+//
+// vet:borrow query
 func (db *DB) QueryRow(query string, args ...any) *Row {
 	rows, err := db.Query(query, args...)
 	return db.newRow(rows, err)
@@ -1857,6 +1910,9 @@ func (db *DB) newRow(rows *Rows, err error) *Row {
 // the driver fails.
 //
 // The caller frees the Tx with [Tx.Free].
+//
+// vet:borrow opts
+// vet:result 1 own
 func (db *DB) BeginTx(opts *TxOptions) *Tx cant {
 	var tx *Tx
 	try db.retry(func(strategy connReuseStrategy) cant {
@@ -1870,12 +1926,17 @@ func (db *DB) BeginTx(opts *TxOptions) *Tx cant {
 // the driver.
 //
 // Begin is [DB.BeginTx] without options.
+//
+// vet:result 1 own
 func (db *DB) Begin() *Tx cant {
 	return try db.BeginTx(nil)
 }
 
 // beginDC starts a transaction. The connection of h gets released when the
 // transaction ends.
+//
+// vet:borrow opts
+// vet:result 1 own
 func (db *DB) beginDC(h held, opts *TxOptions) *Tx cant {
 	dc := h.dc
 	dc.mu.Lock()
@@ -1922,6 +1983,8 @@ func (db *DB) Driver() driver.Driver {
 //
 // Every Conn must be returned to the database pool after use by
 // calling [Conn.Close], and its memory with [Conn.Free], which closes it too.
+//
+// vet:result 1 own
 func (db *DB) Conn() *Conn cant {
 	dc := try db.connRetry()
 	conn := new(Conn, db.alloc)
@@ -1995,6 +2058,8 @@ func (c *Conn) Ping() cant ConnDone {
 
 // Exec executes a query without returning any rows.
 // The args are for any placeholder parameters in the query.
+//
+// vet:borrow query
 func (c *Conn) Exec(query string, args ...any) Result cant ConnDone {
 	h, state := c.grabConn()
 	if state != usable {
@@ -2007,6 +2072,9 @@ func (c *Conn) Exec(query string, args ...any) Result cant ConnDone {
 // The args are for any placeholder parameters in the query.
 //
 // The caller frees the Rows with [Rows.Free].
+//
+// vet:borrow query
+// vet:result 1 own
 func (c *Conn) Query(query string, args ...any) *Rows cant ConnDone {
 	h, state := c.grabConn()
 	if state != usable {
@@ -2017,6 +2085,8 @@ func (c *Conn) Query(query string, args ...any) *Rows cant ConnDone {
 
 // QueryRow executes a query that is expected to return at most one row.
 // It is as [DB.QueryRow].
+//
+// vet:borrow query
 func (c *Conn) QueryRow(query string, args ...any) *Row {
 	rows, err := c.Query(query, args...)
 	return c.db.newRow(rows, err)
@@ -2030,6 +2100,9 @@ func (c *Conn) QueryRow(query string, args ...any) *Row {
 //
 // The token of context.cancel is used for the preparation of the statement, not for the
 // execution of the statement.
+//
+// vet:borrow query
+// vet:result 1 own
 func (c *Conn) Prepare(query string) *Stmt cant ConnDone {
 	h, state := c.grabConn()
 	if state != usable {
@@ -2057,6 +2130,9 @@ func (c *Conn) Raw(f func(driverConn any) cant) cant ConnDone {
 }
 
 // BeginTx starts a transaction. It is as [DB.BeginTx].
+//
+// vet:borrow opts
+// vet:result 1 own
 func (c *Conn) BeginTx(opts *TxOptions) *Tx cant ConnDone {
 	h, state := c.grabConn()
 	if state != usable {
@@ -2246,6 +2322,7 @@ func (tx *Tx) addRows(rs *Rows) bool {
 	return true
 }
 
+// vet:borrow rs
 func (tx *Tx) removeRows(rs *Rows) {
 	tx.rowsMu.Lock()
 	defer tx.rowsMu.Unlock()
@@ -2414,6 +2491,8 @@ func (tx *Tx) addStmt(stmt *Stmt) {
 // The token of context.cancel will be used for the preparation of the statement,
 // not for the execution of the returned statement. The returned statement
 // will run in the transaction.
+//
+// vet:borrow query
 func (tx *Tx) Prepare(query string) *Stmt cant TxDone {
 	h, state := try tx.grabConn()
 	if state != usable {
@@ -2529,6 +2608,8 @@ func (tx *Tx) stickyStmt(sticky int, err error) *Stmt {
 
 // Exec executes a query that doesn't return rows.
 // For example: an INSERT and UPDATE.
+//
+// vet:borrow query
 func (tx *Tx) Exec(query string, args ...any) Result cant TxDone {
 	h, state := try tx.grabConn()
 	if state != usable {
@@ -2541,6 +2622,9 @@ func (tx *Tx) Exec(query string, args ...any) Result cant TxDone {
 //
 // The caller frees the Rows with [Rows.Free]. The end of the transaction closes
 // it.
+//
+// vet:borrow query
+// vet:result 1 own
 func (tx *Tx) Query(query string, args ...any) *Rows cant TxDone {
 	h, state := try tx.grabConn()
 	if state != usable {
@@ -2551,6 +2635,8 @@ func (tx *Tx) Query(query string, args ...any) *Rows cant TxDone {
 
 // QueryRow executes a query that is expected to return at most one row.
 // It is as [DB.QueryRow].
+//
+// vet:borrow query
 func (tx *Tx) QueryRow(query string, args ...any) *Row {
 	rows, err := tx.Query(query, args...)
 	return tx.db.newRow(rows, err)
@@ -2686,6 +2772,8 @@ func (s *Stmt) Exec(args ...any) Result cant TxDone, ConnDone, OtherDatabase {
 	return res
 }
 
+// vet:borrow ds
+// vet:borrow args
 func resultFromStatement(ds *driverStmt, args []any) Result cant {
 	var stack [scratchSize]byte
 	first := mem.NewStackFallback(stack[:], ds.dc.db.alloc)
@@ -2798,6 +2886,8 @@ func (s *Stmt) prepareOnConn(dc *driverConn) *driverStmt cant {
 // and returns the query results as a [*Rows].
 //
 // The caller frees the Rows with [Rows.Free].
+//
+// vet:result 1 own
 func (s *Stmt) Query(args ...any) *Rows cant TxDone, ConnDone, OtherDatabase {
 	s.closemu.RLock()
 	defer s.closemu.RUnlock()
@@ -2832,6 +2922,8 @@ func (s *Stmt) Query(args ...any) *Rows cant TxDone, ConnDone, OtherDatabase {
 	return rows
 }
 
+// vet:borrow ds
+// vet:borrow args
 func rowsiFromStatement(ds *driverStmt, args []any) driver.Rows cant {
 	var stack [scratchSize]byte
 	first := mem.NewStackFallback(stack[:], ds.dc.db.alloc)
@@ -3019,6 +3111,8 @@ func (rs *Rows) unref() {
 }
 
 // newRows returns the Rows of a query that was made on the connection of h.
+//
+// vet:result 1 own
 func (db *DB) newRows(h held, rowsi driver.Rows, closeStmt *driverStmt, stmt *Stmt) *Rows cant {
 	rs := new(Rows, db.alloc)
 	rs.db = db
@@ -3297,6 +3391,8 @@ func (rs *Rows) Columns() []string cant RowsClosed, NotAvailable {
 //
 // Allocates: the list is one block of a, which the caller frees. The names in
 // it are the driver's, and are good until Close.
+//
+// vet:result 1 own
 func (rs *Rows) ColumnTypes(a mem.Allocator = context.allocator) []ColumnType cant RowsClosed, NotAvailable {
 	rs.closemu.RLock()
 	defer rs.closemu.RUnlock()
@@ -3367,6 +3463,7 @@ func (ci *ColumnType) DatabaseTypeName() string {
 	return ci.databaseType
 }
 
+// vet:result 1 own
 func rowsColumnInfoSetupConnLocked(rowsi driver.Rows, a mem.Allocator) []ColumnType {
 	names := rowsi.Columns()
 
@@ -3505,6 +3602,7 @@ const (
 	scanWrongCount
 )
 
+// vet:borrow dest
 func (rs *Rows) scanLocked(dest []any) (int, error) {
 	if rs.lasterr != nil {
 		return scanDone, rs.lasterrLocked()
@@ -3558,6 +3656,7 @@ func (rs *Rows) closemuRUnlockIfHeldByScan() {
 	}
 }
 
+// vet:borrow args
 func scanArgsContainRawBytes(args []any) bool {
 	for _, a := range args {
 		if _, ok := a.(*RawBytes); ok {
@@ -3664,6 +3763,8 @@ func (rs *Rows) Free() {
 // close closes the Rows, once. cause is why, when it is a token. cursors says
 // that the caller holds db.cursors, and locked is the connection that it has
 // locked, or nil. It returns the error of the driver.
+//
+// vet:borrow locked
 func (rs *Rows) close(cause error, cursors bool, locked *driverConn) error {
 	rs.closemu.Lock()
 	defer rs.closemu.Unlock()
@@ -3844,6 +3945,8 @@ func (s *connRequestSet) Add(v *connRequest) {
 //
 // It reports whether the element was deleted. (It can return false if a caller
 // of TakeRandom took it meanwhile, or upon the second call to Delete)
+//
+// vet:borrow v
 func (s *connRequestSet) Delete(v *connRequest) bool {
 	if v.curIdx < 0 {
 		return false

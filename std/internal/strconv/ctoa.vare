@@ -22,6 +22,8 @@ import (
 // Allocates: the string is the start of one block of a, which the caller gives
 // back with free(s, a); the block holds 64 bytes at first and grows when the
 // string is longer.
+//
+// vet:result 1 own
 func FormatComplex(c complex128, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string {
 	dst := make([dynamic]byte, 0, 64, a)
 	dst = AppendComplex(dst, c, fmt, prec, bitSize)

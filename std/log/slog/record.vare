@@ -188,6 +188,8 @@ func (r *Record) enlarge(more int) {
 }
 
 // countAttrs returns the number of Attrs that would be created from args.
+//
+// vet:borrow args
 func countAttrs(args []any) int {
 	n := 0
 	for i := 0; i < len(args); i++ {
@@ -207,6 +209,9 @@ const badKey = "!BADKEY"
 // If args[0] is a string, it treats the first two elements as
 // a key-value pair.
 // Otherwise, it treats args[0] as a value with a missing key.
+//
+// vet:borrow args
+// vet:result 2 borrow args
 func argsToAttr(args []any) (Attr, []any) {
 	switch x := args[0].(type) {
 	case string:
@@ -239,6 +244,9 @@ type Source struct {
 // It is similar to a LogValue method, but we don't want Source
 // to implement LogValuer because it would be resolved before
 // the ReplaceAttr function was called.
+//
+// vet:borrow as
+// vet:result 1 borrow as
 func (s *Source) group(as *[3]Attr) []Attr {
 	n := 0
 	if s.Function != "" {
@@ -265,6 +273,8 @@ func (s *Source) isEmpty() bool { return s == nil || *s == Source{} }
 //
 // Allocates: the Source and the name of its function are one block of a,
 // which the caller frees with free(s, a).
+//
+// vet:result 1 own
 func (r Record) Source(a mem.Allocator = context.temp) *Source {
 	if r.Site == (Site{}) {
 		return nil

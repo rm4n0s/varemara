@@ -103,6 +103,8 @@ func (b *Basic) Name() string { return b.name }
 func (b *Basic) Underlying() Type { return b }
 
 // String returns the name of b.
+//
+// vet:result 1 own
 func (b *Basic) String(a mem.Allocator) string { return strings.Clone(b.name, a) }
 
 // Typ holds the predeclared types, indexed by their kind. Like the universe, it is
@@ -251,6 +253,8 @@ func (t *Named) AddMethod(m *Func) { t.methods = appendTo(t.methods, context.all
 
 // String returns the name of t, with the name of its package when it has
 // one.
+//
+// vet:result 1 own
 func (t *Named) String(a mem.Allocator) string { return TypeString(t, nil, a) }
 
 // A Pointer is the type *T.
@@ -269,6 +273,8 @@ func (p *Pointer) Elem() Type { return p.base }
 func (p *Pointer) Underlying() Type { return p }
 
 // String returns the type as the source writes it.
+//
+// vet:result 1 own
 func (p *Pointer) String(a mem.Allocator) string { return TypeString(p, nil, a) }
 
 // An Array is the type [N]T.
@@ -295,6 +301,8 @@ func (a *Array) Elem() Type { return a.elem }
 func (a *Array) Underlying() Type { return a }
 
 // String returns the type as the source writes it.
+//
+// vet:result 1 own
 func (a *Array) String(m mem.Allocator) string { return TypeString(a, nil, m) }
 
 // A Slice is the type []T: a view of elements (SPEC §5).
@@ -313,6 +321,8 @@ func (s *Slice) Elem() Type { return s.elem }
 func (s *Slice) Underlying() Type { return s }
 
 // String returns the type as the source writes it.
+//
+// vet:result 1 own
 func (s *Slice) String(a mem.Allocator) string { return TypeString(s, nil, a) }
 
 // A Dynamic is the type [dynamic]T: an array that grows (SPEC §5).
@@ -331,6 +341,8 @@ func (d *Dynamic) Elem() Type { return d.elem }
 func (d *Dynamic) Underlying() Type { return d }
 
 // String returns the type as the source writes it.
+//
+// vet:result 1 own
 func (d *Dynamic) String(a mem.Allocator) string { return TypeString(d, nil, a) }
 
 // A Map is the type map[K]V.
@@ -352,6 +364,8 @@ func (m *Map) Elem() Type { return m.elem }
 func (m *Map) Underlying() Type { return m }
 
 // String returns the type as the source writes it.
+//
+// vet:result 1 own
 func (m *Map) String(a mem.Allocator) string { return TypeString(m, nil, a) }
 
 // A Struct is a struct type.
@@ -390,6 +404,8 @@ func (s *Struct) Packed() bool { return s.packed }
 func (s *Struct) Underlying() Type { return s }
 
 // String returns the type as the source writes it.
+//
+// vet:result 1 own
 func (s *Struct) String(a mem.Allocator) string { return TypeString(s, nil, a) }
 
 // A Tuple is a list of variables: the parameters or the results of a
@@ -422,6 +438,8 @@ func (t *Tuple) At(i int) *Var { return t.vars[i] }
 func (t *Tuple) Underlying() Type { return t }
 
 // String returns the types as the source writes them.
+//
+// vet:result 1 own
 func (t *Tuple) String(a mem.Allocator) string { return TypeString(t, nil, a) }
 
 // A Signature is the type of a function or of a method (SPEC §6).
@@ -474,6 +492,8 @@ func (s *Signature) Grows() []string { return s.grows_ }
 func (s *Signature) Underlying() Type { return s }
 
 // String returns the type as the source writes it.
+//
+// vet:result 1 own
 func (s *Signature) String(a mem.Allocator) string { return TypeString(s, nil, a) }
 
 // An Interface is an interface type: a set of methods (SPEC §5.1).
@@ -513,6 +533,8 @@ func (i *Interface) Empty() bool {
 func (i *Interface) Underlying() Type { return i }
 
 // String returns the type as the source writes it.
+//
+// vet:result 1 own
 func (i *Interface) String(a mem.Allocator) string { return TypeString(i, nil, a) }
 
 // A TypeParam is a type parameter of a function or of a type (SPEC §5.3).
@@ -536,6 +558,8 @@ func (t *TypeParam) Constraint() Type { return t.constraint }
 func (t *TypeParam) Underlying() Type { return t }
 
 // String returns the name of t.
+//
+// vet:result 1 own
 func (t *TypeParam) String(a mem.Allocator) string { return strings.Clone(t.obj.name, a) }
 
 // ----------------------------------------------------------------------------
@@ -549,6 +573,8 @@ type Qualifier func(*Package) string
 // TypeString writes t as the source writes it. A named type of a package
 // gets the name of its package unless qf, when not nil, says otherwise.
 // Allocates: the text, in memory of a.
+//
+// vet:result 1 own
 func TypeString(t Type, qf Qualifier, a mem.Allocator = context.allocator) string {
 	context.allocator = context.temp
 	var b typeWriter
@@ -568,6 +594,8 @@ func TypeString(t Type, qf Qualifier, a mem.Allocator = context.allocator) strin
 // the name of its package, where Go's reflect writes its import path. What Go does not have is
 // written as the source writes it.
 // Allocates: the text, in memory of a.
+//
+// vet:result 1 own
 func ReflectString(t Type, qf Qualifier, a mem.Allocator = context.allocator) string {
 	context.allocator = context.temp
 	b := typeWriter{reflect: true}
@@ -584,6 +612,8 @@ type typeWriter struct {
 // writeType writes t to b. visited holds the struct and interface types
 // being written, so that a type that contains itself ends. (The list and the
 // text are memory of context.allocator, which the callers made context.temp.)
+//
+// vet:borrow b
 func writeType(b *typeWriter, t Type, qf Qualifier, visited []Type) {
 	for _, v := range visited {
 		if v == t {
@@ -769,6 +799,9 @@ func writeType(b *typeWriter, t Type, qf Qualifier, visited []Type) {
 
 // writeQualified writes the name of obj, with its package before it when
 // it has one and qf does not say otherwise.
+//
+// vet:borrow b
+// vet:borrow obj
 func writeQualified(b *typeWriter, obj *TypeName, qf Qualifier) {
 	if obj.pkg != nil {
 		q := obj.pkg.name
@@ -785,6 +818,9 @@ func writeQualified(b *typeWriter, obj *TypeName, qf Qualifier) {
 
 // writeTuple writes the variables of t in parentheses, the last one as
 // "...T" when variadic.
+//
+// vet:borrow b
+// vet:borrow t
 func writeTuple(b *typeWriter, t *Tuple, variadic bool, qf Qualifier, visited []Type) {
 	b.WriteByte('(')
 	for i := 0; i < t.Len(); i++ {
@@ -809,6 +845,9 @@ func writeTuple(b *typeWriter, t *Tuple, variadic bool, qf Qualifier, visited []
 }
 
 // writeSignature writes what follows "func" or the name of a method.
+//
+// vet:borrow b
+// vet:borrow sig
 func writeSignature(b *typeWriter, sig *Signature, qf Qualifier, visited []Type) {
 	writeTuple(b, sig.params, sig.variadic, qf, visited)
 	switch n := sig.results.Len(); {
@@ -855,6 +894,8 @@ func IdenticalIgnoreTags(a, b Type) bool {
 // name is its name, the tags and the packages of fields are left out), and
 // two types that are not identical may share it.
 // Allocates: the text, in memory of a.
+//
+// vet:result 1 own
 func IdentityKey(t Type, a mem.Allocator = context.allocator) string {
 	context.allocator = context.temp
 	var b strings.Builder
@@ -862,6 +903,7 @@ func IdentityKey(t Type, a mem.Allocator = context.allocator) string {
 	return strings.Clone(b.String(), a)
 }
 
+// vet:borrow b
 func writeIdentityKey(b *strings.Builder, t Type) {
 	switch t := t.(type) {
 	case *Basic:
@@ -919,6 +961,8 @@ func writeIdentityKey(b *strings.Builder, t Type) {
 	}
 }
 
+// vet:borrow b
+// vet:borrow t
 func writeIdentityTuple(b *strings.Builder, t *Tuple) {
 	for i := 0; i < t.Len(); i++ {
 		writeIdentityKey(b, t.vars[i].typ)
@@ -1035,6 +1079,8 @@ func (i *Interface) allMethods() []*Func {
 	return list
 }
 
+// vet:borrow a
+// vet:borrow b
 func identicalInterfaces(a, b *Interface) bool {
 	if a.comparable != b.comparable {
 		return false

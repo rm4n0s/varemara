@@ -141,6 +141,8 @@ func parseASN1String(tag cryptobyte_asn1.Tag, value []byte, a mem.Allocator) str
 }
 
 // readASN1Any parses types documented at [pkix.AttributeTypeAndValue].
+//
+// vet:borrow der
 func readASN1Any(der *cryptobyte.String, a mem.Allocator) any cant InvalidValue {
 	var fullValue cryptobyte.String
 	var valueTag cryptobyte_asn1.Tag
@@ -206,6 +208,9 @@ func readASN1Any(der *cryptobyte.String, a mem.Allocator) any cant InvalidValue 
 
 // parseName parses a DER encoded Name as defined in RFC 5280. We may
 // want to export this function in the future for use in crypto/tls.
+//
+// vet:borrow raw
+// vet:result 1 own
 func parseName(raw cryptobyte.String, a mem.Allocator) pkix.RDNSequence cant InvalidName {
 	if !raw.ReadASN1(&raw, cryptobyte_asn1.SEQUENCE) {
 		fail InvalidName("x509: invalid RDNSequence")
@@ -237,6 +242,7 @@ func parseName(raw cryptobyte.String, a mem.Allocator) pkix.RDNSequence cant Inv
 	return pkix.RDNSequence(rdnSeq[:])
 }
 
+// vet:borrow der
 func parseAI(der cryptobyte.String, a mem.Allocator) pkix.AlgorithmIdentifier cant MalformedAlgorithm {
 	var ai pkix.AlgorithmIdentifier
 	if !der.ReadASN1ObjectIdentifier(&ai.Algorithm, a) {
@@ -255,6 +261,7 @@ func parseAI(der cryptobyte.String, a mem.Allocator) pkix.AlgorithmIdentifier ca
 	return ai
 }
 
+// vet:borrow der
 func readASN1Time(der *cryptobyte.String) time.Time cant MalformedTime {
 	var t time.Time
 	switch {
@@ -272,12 +279,14 @@ func readASN1Time(der *cryptobyte.String) time.Time cant MalformedTime {
 	return t
 }
 
+// vet:borrow der
 func parseValidity(der cryptobyte.String) (time.Time, time.Time) cant {
 	notBefore := try readASN1Time(&der)
 	notAfter := try readASN1Time(&der)
 	return notBefore, notAfter
 }
 
+// vet:borrow der
 func parseExtension(der cryptobyte.String, a mem.Allocator) pkix.Extension cant MalformedExtension {
 	var ext pkix.Extension
 	if !der.ReadASN1ObjectIdentifier(&ext.Id, a) {
@@ -305,6 +314,8 @@ type publicKeyInfo struct {
 // a *rsa.PublicKey, whose number is one more block, an *ecdsa.PublicKey, an
 // *ed25519.PublicKey or, for X25519, an *ecdh.PublicKey. It returns nil for a DSA key,
 // which it only looks at: the library has no type for one.
+//
+// vet:borrow keyData
 func parsePublicKey(keyData *publicKeyInfo, a mem.Allocator) any cant InvalidPublicKey, UnknownAlgorithm {
 	oid := keyData.Algorithm.Algorithm
 	params := keyData.Algorithm.Parameters
@@ -410,6 +421,7 @@ func parsePublicKey(keyData *publicKeyInfo, a mem.Allocator) any cant InvalidPub
 	fail UnknownAlgorithm("x509: unknown public key algorithm")
 }
 
+// vet:borrow der
 func parseKeyUsageExtension(der cryptobyte.String) KeyUsage cant InvalidExtension {
 	var usageBits asn1.BitString
 	if !der.ReadASN1BitString(&usageBits) {
@@ -425,6 +437,7 @@ func parseKeyUsageExtension(der cryptobyte.String) KeyUsage cant InvalidExtensio
 	return KeyUsage(usage)
 }
 
+// vet:borrow der
 func parseBasicConstraintsExtension(der cryptobyte.String) (bool, int) cant InvalidExtension {
 	var isCA bool
 	if !der.ReadASN1(&der, cryptobyte_asn1.SEQUENCE) {
@@ -449,6 +462,9 @@ func parseBasicConstraintsExtension(der cryptobyte.String) (bool, int) cant Inva
 }
 
 // parseSANExtension puts the names of the extension into out.
+//
+// vet:borrow der
+// vet:borrow out
 func parseSANExtension(der cryptobyte.String, out *Certificate, a mem.Allocator) cant InvalidSAN {
 	dnsNames := make([dynamic]string, a)
 	emailAddresses := make([dynamic]string, a)
@@ -506,6 +522,7 @@ func parseSANExtension(der cryptobyte.String, out *Certificate, a mem.Allocator)
 	out.URIs = uris[:]
 }
 
+// vet:borrow e
 func parseAuthorityKeyIdentifier(e *pkix.Extension) []byte cant InvalidExtension {
 	// RFC 5280, Section 4.2.1.1
 	if e.Critical {
@@ -526,6 +543,9 @@ func parseAuthorityKeyIdentifier(e *pkix.Extension) []byte cant InvalidExtension
 	return nil
 }
 
+// vet:borrow der
+// vet:result 1 own
+// vet:result 2 own
 func parseExtKeyUsageExtension(der cryptobyte.String, a mem.Allocator) ([]ExtKeyUsage, []asn1.ObjectIdentifier) cant InvalidExtension {
 	extKeyUsages := make([dynamic]ExtKeyUsage, a)
 	unknownUsages := make([dynamic]asn1.ObjectIdentifier, a)
@@ -546,6 +566,8 @@ func parseExtKeyUsageExtension(der cryptobyte.String, a mem.Allocator) ([]ExtKey
 	return extKeyUsages[:], unknownUsages[:]
 }
 
+// vet:borrow der
+// vet:result 1 own
 func parseCertificatePoliciesExtension(der cryptobyte.String, a mem.Allocator) []OID cant InvalidExtension {
 	oids := make([dynamic]OID, a)
 	var seenOIDs map[string]bool
@@ -573,6 +595,8 @@ func parseCertificatePoliciesExtension(der cryptobyte.String, a mem.Allocator) [
 }
 
 // isValidIPMask reports whether mask consists of zero or more 1 bits, followed by zero bits.
+//
+// vet:borrow mask
 func isValidIPMask(mask []byte) bool {
 	seenZero := false
 
@@ -606,6 +630,8 @@ type subtrees struct {
 	unhandled  bool // there are names of another kind
 }
 
+// vet:borrow out
+// vet:borrow e
 func parseNameConstraintsExtension(out *Certificate, e *pkix.Extension, a mem.Allocator) bool cant InvalidExtension {
 	// RFC 5280, 4.2.1.10
 
@@ -652,6 +678,7 @@ func parseNameConstraintsExtension(out *Certificate, e *pkix.Extension, a mem.Al
 	return p.unhandled || x.unhandled
 }
 
+// vet:borrow der
 func parseSubtrees(der cryptobyte.String, a mem.Allocator) subtrees cant InvalidConstraint {
 	dnsNames := make([dynamic]string, a)
 	ips := make([dynamic]net.IPNet, a)
@@ -736,6 +763,7 @@ func parseSubtrees(der cryptobyte.String, a mem.Allocator) subtrees cant Invalid
 	return subtrees{dnsNames[:], ips[:], emails[:], uriDomains[:], unhandled}
 }
 
+// vet:borrow out
 func processExtensions(out *Certificate, a mem.Allocator) cant InvalidExtension {
 	unhandledExtensions := make([dynamic]asn1.ObjectIdentifier, a)
 	for i := range out.Extensions {
@@ -855,6 +883,8 @@ func processExtensions(out *Certificate, a mem.Allocator) cant InvalidExtension 
 	out.UnhandledCriticalExtensions = unhandledExtensions[:]
 }
 
+// vet:borrow val
+// vet:result 1 own
 func parseCRLDistributionPoints(val cryptobyte.String, a mem.Allocator) []string cant InvalidExtension {
 	// RFC 5280, 4.2.1.13
 
@@ -902,6 +932,8 @@ func parseCRLDistributionPoints(val cryptobyte.String, a mem.Allocator) []string
 	return points[:]
 }
 
+// vet:borrow out
+// vet:borrow e
 func parseAuthorityInfoAccess(out *Certificate, e *pkix.Extension, a mem.Allocator) cant InvalidExtension {
 	// RFC 5280 4.2.2.1: Authority Information Access
 	if e.Critical {
@@ -943,11 +975,16 @@ func parseAuthorityInfoAccess(out *Certificate, e *pkix.Extension, a mem.Allocat
 // newArena returns the arena of a certificate or a list whose DER has size bytes. Its
 // first chunk is enough for 9 of 10 certificates: for a Certificate, the copy of the DER
 // and what is parsed from it. One with many names or extensions takes another chunk.
+//
+// vet:result 1 own
 func newArena(size int, a mem.Allocator) *mem.Arena {
 	return mem.NewArena(uintptr(3072+size*3), a)
 }
 
 // parseCertificate parses the certificate at the start of der into an arena of its own.
+//
+// vet:borrow der
+// vet:result 1 own
 func parseCertificate(der []byte, a mem.Allocator) *Certificate cant Malformed {
 	input := cryptobyte.String(der)
 	// we read the SEQUENCE including length and tag bytes so that
@@ -968,6 +1005,9 @@ func parseCertificate(der []byte, a mem.Allocator) *Certificate cant Malformed {
 
 // parseCertificateInto returns the certificate whose whole DER is raw. It is memory
 // of a, with a copy of raw.
+//
+// vet:borrow raw
+// vet:result 1 own
 func parseCertificateInto(raw []byte, a mem.Allocator) *Certificate cant Malformed, UnsupportedVersion, NegativeSerialNumber, AlgorithmMismatch, DuplicateExtension {
 	cert := new(Certificate, a)
 	cert.Raw = bytes.Clone(raw, a)
@@ -1140,6 +1180,9 @@ func rightAligned(b asn1.BitString, a mem.Allocator) []byte {
 // Allocates: the certificate owns an arena over a with a copy of its bytes and
 // everything that was parsed from them. The caller gives it back with
 // [Certificate.Free].
+//
+// vet:borrow der
+// vet:result 1 own
 func ParseCertificate(der []byte, a mem.Allocator = context.allocator) *Certificate cant TrailingData {
 	cert := try parseCertificate(der, a)
 	if len(der) != len(cert.Raw) {
@@ -1157,6 +1200,9 @@ func ParseCertificate(der []byte, a mem.Allocator = context.allocator) *Certific
 // Allocates: the list is one block of a, which the caller frees with free(list, a),
 // after each certificate in it with [Certificate.Free]. There is no list when it
 // fails.
+//
+// vet:borrow der
+// vet:result 1 own
 func ParseCertificates(der []byte, a mem.Allocator = context.allocator) []*Certificate cant {
 	var certs [dynamic]*Certificate
 	defer func() { free(certs) }()
@@ -1188,6 +1234,9 @@ const x509v2Version = 1
 //
 // Allocates: the list owns an arena over a with a copy of its bytes and everything
 // that was parsed from them. The caller gives it back with [RevocationList.Free].
+//
+// vet:borrow der
+// vet:result 1 own
 func ParseRevocationList(der []byte, a mem.Allocator = context.allocator) *RevocationList cant MalformedCRL {
 	input := cryptobyte.String(der)
 	// we read the SEQUENCE including length and tag bytes so that
@@ -1206,6 +1255,8 @@ func ParseRevocationList(der []byte, a mem.Allocator = context.allocator) *Revoc
 	return rl
 }
 
+// vet:borrow raw
+// vet:result 1 own
 func parseRevocationListInto(raw []byte, a mem.Allocator) *RevocationList cant MalformedCRL, UnsupportedCRLVersion, AlgorithmMismatch {
 	rl := new(RevocationList, a)
 	rl.Raw = bytes.Clone(raw, a)
@@ -1322,6 +1373,8 @@ func parseRevocationListInto(raw []byte, a mem.Allocator) *RevocationList cant M
 }
 
 // parseRevocationListEntry reads the next entry of revokedSeq.
+//
+// vet:borrow revokedSeq
 func parseRevocationListEntry(revokedSeq *cryptobyte.String, a mem.Allocator) RevocationListEntry cant MalformedCRL {
 	var rce RevocationListEntry
 
@@ -1367,6 +1420,8 @@ func parseRevocationListEntry(revokedSeq *cryptobyte.String, a mem.Allocator) Re
 
 // domainNameValid is an alloc-less version of the checks that
 // domainToReverseLabels does.
+//
+// vet:borrow s
 func domainNameValid(s string, constraint bool) bool {
 	// TODO(#75835): This function omits a number of checks which we
 	// really should be doing to enforce that domain names are valid names per

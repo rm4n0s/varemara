@@ -24,6 +24,8 @@ type entityRunes struct {
 }
 
 // findEntity returns the value of the entity with the name given, or 0.
+//
+// vet:borrow name
 func findEntity(name string) rune {
 	i, j := 0, len(entity)
 	for i < j {
@@ -42,6 +44,8 @@ func findEntity(name string) rune {
 }
 
 // findEntity2 is findEntity for the entities of two codepoints.
+//
+// vet:borrow name
 func findEntity2(name string) [2]rune {
 	i, j := 0, len(entity2)
 	for i < j {

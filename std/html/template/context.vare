@@ -40,6 +40,8 @@ type ctx struct {
 
 // String returns the text of the context. Allocates: the caller frees it with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (c ctx) String(a mem.Allocator = context.allocator) string {
 	text := "<nil>"
 	if c.err != nil {
@@ -66,6 +68,9 @@ func (c ctx) eq(d ctx) bool {
 // Allocates: when the context is not the default one the name is new memory
 // of the allocator of the context; the default context gives templateName
 // itself.
+//
+// vet:borrow templateName
+// vet:result 1 borrow templateName
 func (c ctx) mangle(templateName string) string {
 	// The mangled name for the default context is the input templateName.
 	if c.state == stateText {

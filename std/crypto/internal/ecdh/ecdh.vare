@@ -133,6 +133,8 @@ var P521 = Curve[nistec.P521Point]{
 // GenerateKey generates a new ECDSA private key pair for the specified curve. The
 // random bytes are those of rand, or of the system when rand is nil. It fails as
 // rand does.
+//
+// vet:borrow c
 func GenerateKey[H any, P interface {
 	*H
 	Point[H]
@@ -166,6 +168,9 @@ func GenerateKey[H any, P interface {
 // NewPrivateKey returns the private key with the bytes key. It fails with
 // InvalidPrivateKey when key has not the length of the order of the curve, is zero,
 // or is not below the order.
+//
+// vet:borrow c
+// vet:borrow key
 func NewPrivateKey[H any, P interface {
 	*H
 	Point[H]
@@ -202,6 +207,9 @@ func NewPrivateKey[H any, P interface {
 // NewPublicKey returns the public key with the encoding key. It fails with
 // InvalidPublicKey when key is the point at infinity or a compressed encoding, and
 // as SetBytes of the point does when it is no point of the curve.
+//
+// vet:borrow c
+// vet:borrow key
 func NewPublicKey[H any, P interface {
 	*H
 	Point[H]
@@ -228,6 +236,11 @@ func NewPublicKey[H any, P interface {
 //
 // Allocates: the secret is new memory of a, which the caller frees with
 // free(secret, a).
+//
+// vet:borrow c
+// vet:borrow k
+// vet:borrow peer
+// vet:result 1 own
 func ECDH[H any, P interface {
 	*H
 	Point[H]
@@ -256,6 +269,8 @@ func ECDH[H any, P interface {
 }
 
 // isZero reports whether x is all zeroes in constant time.
+//
+// vet:borrow x
 func isZero(x []byte) bool {
 	var acc byte
 	for _, b := range x {
@@ -266,6 +281,9 @@ func isZero(x []byte) bool {
 
 // isLess reports whether a < b, where a and b are big-endian buffers of the
 // same length and shorter than 72 bytes.
+//
+// vet:borrow a
+// vet:borrow b
 func isLess(a, b []byte) bool {
 	if len(a) != len(b) {
 		panic("crypto/ecdh: internal error: mismatched isLess inputs")

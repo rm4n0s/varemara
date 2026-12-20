@@ -14,6 +14,9 @@ import (
 
 // directive returns the directive with the name given among those above
 // a declaration, or nil.
+//
+// vet:borrow list
+// vet:borrow name
 func directive(list []*ast.Directive, name string) *ast.Directive {
 	for _, d := range list {
 		if d.Name == name {
@@ -26,6 +29,8 @@ func directive(list []*ast.Directive, name string) *ast.Directive {
 // notExported reports a use of the function obj at pos when it has
 // //vare:export: it has the calling convention of C and starts with an empty
 // context, so the program does not call it.
+//
+// vet:borrow obj
 func (check *Checker) notExported(obj *Func, pos scanner.Pos) {
 	if obj.export != "" && !check.takesAddr {
 		check.errorf(pos, "%s has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here (SPEC §13.2); move what it does into another function, and call that from both", obj.name)
@@ -46,6 +51,8 @@ func isCValue(t Type) bool {
 }
 
 // isCName reports whether s is an identifier of C.
+//
+// vet:borrow s
 func isCName(s string) bool {
 	for i, r := range s {
 		switch {
@@ -83,6 +90,11 @@ func (check *Checker) packageDirectives() {
 // externDecl checks the declaration of obj, a function with the directive
 // dir, "//vare:extern [name]": a function of C or of an assembly file
 // (SPEC §14.1). It has no body.
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow sig
+// vet:borrow dir
 func (check *Checker) externDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
 	obj.extern = check.cName(obj, fdecl, dir)
 	if fdecl.Recv != nil {
@@ -103,6 +115,11 @@ func (check *Checker) externDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature,
 // exportDecl checks the declaration of obj, a function with the directive
 // dir, "//vare:export [name]": one that C, assembly or the start of a machine
 // calls by that name (SPEC §13.2).
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow sig
+// vet:borrow dir
 func (check *Checker) exportDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
 	obj.export = check.cName(obj, fdecl, dir)
 	if obj.export == "main" {
@@ -122,6 +139,10 @@ func (check *Checker) exportDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature,
 
 // cName returns the name in C that the directive dir gives the function obj,
 // or the function's own.
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow dir
 func (check *Checker) cName(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) string {
 	// The mistakes of the directive are reported at the name of the
 	// function: the line of a directive is a comment as a whole.
@@ -142,6 +163,11 @@ func (check *Checker) cName(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) 
 // cSignature checks what a function that C calls, or that is one of C, takes
 // and returns: numbers and pointers alone (SPEC P23), since how C passes
 // anything else differs from system to system.
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow sig
+// vet:borrow name
 func (check *Checker) cSignature(obj *Func, fdecl *ast.FuncDecl, sig *Signature, name string) {
 	if len(sig.grows_) > 0 {
 		check.errorf(fdecl.Name.Pos(), "the //vare:%s function %s cannot grow an outcome", name, obj.name)
@@ -184,6 +210,8 @@ func (check *Checker) cSignature(obj *Func, fdecl *ast.FuncDecl, sig *Signature,
 // funcAddr checks unsafe.FuncAddr(f): the address of the function f as an
 // unsafe.Pointer, for C. f is a function with //vare:export, or one of C: any
 // other function wants a context, which C does not pass.
+//
+// vet:borrow x
 func (check *Checker) funcAddr(x *operand, e *ast.CallExpr) {
 	arg := unparenExpr(e.Args[0])
 	check.takesAddr = true
@@ -217,6 +245,10 @@ func (check *Checker) funcAddr(x *operand, e *ast.CallExpr) {
 // callerDecl checks the declaration of obj, a function or a method with
 // the directive dir, "//vare:caller" (SPEC §4.5): a function with a body
 // of its own, which every call by its name tells where the call stands.
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow dir
 func (check *Checker) callerDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) {
 	at := fdecl.Name.Pos()
 	if strings.TrimSpace(dir.Args) != "" {
@@ -235,6 +267,8 @@ func (check *Checker) callerDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Direct
 // CPUFeatures returns the features that //vare:cpu above the declaration of a
 // function names (SPEC §5.4): the function, and the literals in it, may use
 // their instructions. d may be nil.
+//
+// vet:borrow d
 func CPUFeatures(d *ast.FuncDecl) CPUSet {
 	if d == nil {
 		return 0
@@ -250,6 +284,9 @@ func CPUFeatures(d *ast.FuncDecl) CPUSet {
 // cpuDecl checks the directive dir, "//vare:cpu", above the function or the
 // method of fdecl. It is the first one there, and the only one that counts,
 // so a second one is a mistake.
+//
+// vet:borrow fdecl
+// vet:borrow dir
 func (check *Checker) cpuDecl(fdecl *ast.FuncDecl, dir *ast.Directive) {
 	at := fdecl.Name.Pos()
 	for _, d := range fdecl.Directives {

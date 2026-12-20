@@ -78,6 +78,8 @@ func (v Value) MapIndex(key Value) Value {
 // string key shares its text with the map), good after the map changes: the
 // idiom of Go, to walk MapKeys() and add entries to the map, is no use of a
 // block that the map has given back when it grew (M40 review, finding 13).
+//
+// vet:result 1 own
 func (v Value) MapKeys(a mem.Allocator = context.allocator) []Value {
 	v.mustBe(Map, "reflect.Value.MapKeys")
 	shape := v.mapShape()
@@ -131,6 +133,8 @@ type MapIter struct {
 // entry, as they are now: the map may have grown since Next gave them, and
 // then the entries are somewhere else (runtime.MapCurrent). It panics when
 // the entry was deleted from the map since.
+//
+// vet:borrow method
 func (iter *MapIter) entry(method string) (key, elem unsafe.Pointer) {
 	k, e := runtime.MapCurrent(iter.m.mapShape().Map, iter.m.pointer(), &iter.it)
 	if k == nil {
@@ -231,6 +235,8 @@ func (v Value) MapRange() MapIter {
 // As in Go, the key must be assignable to v's type and
 // must not be derived from an unexported field.
 // It panics if [Value.CanSet] returns false.
+//
+// vet:borrow iter
 func (v Value) SetIterKey(iter *MapIter) {
 	if iter.state == 0 {
 		panic("reflect: Value.SetIterKey called before Next")
@@ -251,6 +257,8 @@ func (v Value) SetIterKey(iter *MapIter) {
 // As in Go, the value must be assignable to v's type and
 // must not be derived from an unexported field.
 // It panics if [Value.CanSet] returns false.
+//
+// vet:borrow iter
 func (v Value) SetIterValue(iter *MapIter) {
 	if iter.state == 0 {
 		panic("reflect: Value.SetIterValue called before Next")

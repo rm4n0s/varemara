@@ -98,6 +98,9 @@ type File struct {
 //
 // Allocates: the ReadCloser and its Reader are memory of a, which
 // [ReadCloser.Close] gives back. Nothing stays allocated when it fails.
+//
+// vet:borrow name
+// vet:result 1 own
 func OpenReader(name string, a mem.Allocator = context.allocator) *ReadCloser cant {
 	rc := new(ReadCloser, a)
 	rc.alloc = a
@@ -147,6 +150,8 @@ func (rc *ReadCloser) free() {
 // Allocates: the Reader is memory of a: 4.3 KB with some files, and 0.2 KB for
 // each file more. [Reader.Free] gives it back. Nothing stays allocated when it
 // fails.
+//
+// vet:result 1 own
 func NewReader(r io.ReaderAt, size int64, a mem.Allocator = context.allocator) *Reader cant Format, EOF, UnexpectedEOF, NegativeSize {
 	if size < 0 {
 		fail NegativeSize("zip: size cannot be negative", size: size)
@@ -302,6 +307,8 @@ func (f *File) DataOffset() (offset int64) cant Format, UnexpectedEOF {
 //
 // Allocates: the FileReader is memory of a, which its Close gives back: 0.2 KB,
 // and for a compressed file the decompressor, 44 KB (see [flate.NewReader]).
+//
+// vet:result 1 own
 func (f *File) Open(a mem.Allocator = context.allocator) *FileReader cant Algorithm {
 	offset := try f.DataOffset()
 	fh := &f.FileHeader
@@ -356,6 +363,8 @@ func (f *File) Open(a mem.Allocator = context.allocator) *FileReader cant Algori
 //
 // Allocates: the reader is one block of a, which the caller frees with
 // free(r, a).
+//
+// vet:result 1 own
 func (f *File) OpenRaw(a mem.Allocator = context.allocator) *io.SectionReader cant {
 	offset := try f.DataOffset()
 	return io.NewSectionReader(f.zipr, offset, int64(f.FileHeader.CompressedSize64), a)
@@ -377,6 +386,7 @@ func newSection(r io.ReaderAt, off, n int64) section {
 	return section{r, off, limit}
 }
 
+// vet:borrow p
 func (s *section) Read(p []byte) (n int) cant EOF {
 	if s.off >= s.limit {
 		fail EOF("EOF")
@@ -395,6 +405,8 @@ func (s *section) Read(p []byte) (n int) cant EOF {
 
 // readAt reads len(p) bytes of r from off on. It returns statusEOF when there
 // are none, and statusUnexpectedEOF when there are less.
+//
+// vet:borrow p
 func readAt(r io.ReaderAt, p []byte, off int64) (status, error) {
 	for n := 0; n < len(p); {
 		m, err := r.ReadAt(p[n:], off+int64(n))
@@ -413,6 +425,8 @@ func readAt(r io.ReaderAt, p []byte, off int64) (status, error) {
 }
 
 // readFull is [io.ReadFull] with a status.
+//
+// vet:borrow p
 func readFull(r io.Reader, p []byte) (status, error) {
 	_, err := io.ReadFull(r, p)
 	if err == nil {
@@ -459,6 +473,8 @@ func (r *FileReader) Stat() fs.FileInfo {
 // there is more; with Checksum; and with the error of the input, or of the
 // decompressor ([flate.Decompressor.Read]), as it is. Every later Read fails in
 // the same way. A directory is at its end at once.
+//
+// vet:borrow b
 func (r *FileReader) Read(b []byte) int cant EOF, UnexpectedEOF, Format, Checksum {
 	if r.end == statusOK && r.err == nil {
 		n := r.read(b)
@@ -565,6 +581,9 @@ func (f *File) findBodyOffset() (int64, status, error) {
 }
 
 // viewOf returns the bytes b as a string, which is a view.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func viewOf(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -578,6 +597,8 @@ func viewOf(b []byte) string {
 //
 // Allocates: the name, the comment and the extra data are one block of a,
 // which is an arena: nobody frees it.
+//
+// vet:borrow file
 func readDirectoryHeader(file *File, r io.Reader, a mem.Allocator) (status, error) {
 	var buf [directoryHeaderLen]byte
 	if why, err := readFull(r, buf[:]); err != nil || why != statusOK {
@@ -729,6 +750,8 @@ parseExtras:
 }
 
 // readDataDescriptor reads the data descriptor of f at the offset off of r.
+//
+// vet:borrow f
 func readDataDescriptor(r io.ReaderAt, off int64, f *File) (status, error) {
 	var buf [dataDescriptorLen]byte
 	// The spec says: "Although not originally assigned a
@@ -885,6 +908,8 @@ func findDirectory64End(r io.ReaderAt, directoryEndOffset int64) (int64, status,
 
 // readDirectory64End reads the zip64 directory end and updates the
 // directory end with the zip64 directory end values.
+//
+// vet:borrow d
 func readDirectory64End(r io.ReaderAt, offset int64, d *directoryEnd) (status, error) {
 	var buf [directory64EndLen]byte
 	if why, err := readAt(r, buf[:], offset); err != nil || why != statusOK {
@@ -909,6 +934,8 @@ func readDirectory64End(r io.ReaderAt, offset int64, d *directoryEnd) (status, e
 
 // findSignatureInBlockGeneric is Go's findSignatureInBlock:
 // findSignatureInBlock (simd.vare) calls it for a short block.
+//
+// vet:borrow b
 func findSignatureInBlockGeneric(b []byte) int {
 	for i := len(b) - directoryEndLen; i >= 0; i-- {
 		// defined from directoryEndSignature in struct.go
@@ -970,6 +997,9 @@ type fileListEntry struct {
 
 // entryInfo is the [fs.InfoFunc] of the entries of a directory: src is the
 // entry in fileList.
+//
+// vet:borrow name
+// vet:borrow dir
 func entryInfo(name, dir string, src any) fs.FileInfo cant {
 	return src.(*fileListEntry).info()
 }
@@ -991,6 +1021,8 @@ func (f *fileListEntry) info() fs.FileInfo {
 //
 // Allocates: the string is a view of memory of a, which is an arena: nobody
 // frees it.
+//
+// vet:borrow name
 func toValidName(name string, a mem.Allocator) string {
 	p := path.Clean(strings.ReplaceAll(name, `\`, `/`, a), a)
 
@@ -1084,6 +1116,8 @@ func (r *Reader) initFileList() {
 	})
 }
 
+// vet:borrow x
+// vet:borrow y
 func fileEntryCompare(x, y string) int {
 	xdir, xelem, _ := split(x)
 	ydir, yelem, _ := split(y)
@@ -1103,6 +1137,8 @@ func fileEntryCompare(x, y string) int {
 //
 // Allocates: the file is memory of a, which its Close gives back. The first
 // Open takes memory of the Reader for the list of the names: 0.1 KB for each.
+//
+// vet:borrow name
 func (r *Reader) Open(name string, a mem.Allocator = context.allocator) fs.File cant NotExist, Invalid {
 	r.initFileList()
 
@@ -1133,6 +1169,7 @@ func split(name string) (dir, elem string, isDir bool) {
 // dotFile is the directory of the archive itself.
 var dotFile = fileListEntry{name: "./", isDir: true}
 
+// vet:borrow name
 func (r *Reader) openLookup(name string) *fileListEntry {
 	if name == "." {
 		return &dotFile
@@ -1156,6 +1193,7 @@ func (r *Reader) openLookup(name string) *fileListEntry {
 	return nil
 }
 
+// vet:borrow dir
 func (r *Reader) openReadDir(dir string) []fileListEntry {
 	files := r.fileList[:]
 	i, _ := slices.BinarySearchFunc(files, dir, func(a fileListEntry, dir string) int {
@@ -1199,12 +1237,15 @@ func (d *openDir) Stat() fs.FileInfo cant Duplicate {
 	return d.e.info()
 }
 
+// vet:borrow p
 func (d *openDir) Read(p []byte) int cant IsDirectory {
 	fail IsDirectory("is a directory", op: "read", path: d.e.name)
 }
 
 // ReadDir fails with Duplicate for a name that the archive has twice, and with
 // InvalidName for one that is no name of a file: the metadata "name" has it.
+//
+// vet:result 1 own
 func (d *openDir) ReadDir(count int, a mem.Allocator = context.allocator) []fs.DirEntry cant EOF, Duplicate, InvalidName {
 	n := len(d.files) - d.offset
 	if count > 0 && n > count {

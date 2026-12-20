@@ -74,6 +74,8 @@ func isTokenChar(c byte) bool {
 
 // isToken reports whether s is a 'token' as defined by RFC 1521
 // and RFC 2045.
+//
+// vet:borrow s
 func isToken(s string) bool {
 	if s == "" {
 		return false

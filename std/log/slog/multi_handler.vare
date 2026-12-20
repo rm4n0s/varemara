@@ -13,11 +13,15 @@ import "mem"
 // Allocates: the MultiHandler and its list are memory of
 // context.allocator, or of a in [NewMultiHandlerIn], which its Free gives
 // back. The Handlers stay the caller's, who frees them after it.
+//
+// vet:result 1 own
 func NewMultiHandler(handlers ...Handler) *MultiHandler {
 	return NewMultiHandlerIn(context.allocator, handlers...)
 }
 
 // NewMultiHandlerIn is [NewMultiHandler] with memory of a. It is not in Go.
+//
+// vet:result 1 own
 func NewMultiHandlerIn(a mem.Allocator, handlers ...Handler) *MultiHandler {
 	h := new(MultiHandler, a)
 	h.alloc = a
@@ -67,6 +71,8 @@ func (h *MultiHandler) Handle(r Record) cant {
 // returns.
 //
 // Allocates: the new handler is memory of a, which its Free gives back.
+//
+// vet:borrow attrs
 func (h *MultiHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
 	h2 := h.owner(a)
 	for i := range h.multi {
@@ -79,6 +85,8 @@ func (h *MultiHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocat
 // returns.
 //
 // Allocates: the new handler is memory of a, which its Free gives back.
+//
+// vet:borrow name
 func (h *MultiHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
 	h2 := h.owner(a)
 	for i := range h.multi {
@@ -89,6 +97,8 @@ func (h *MultiHandler) WithGroup(name string, a mem.Allocator = context.allocato
 
 // owner returns a MultiHandler with room for as many handlers as h has,
 // which will be its own.
+//
+// vet:result 1 own
 func (h *MultiHandler) owner(a mem.Allocator) *MultiHandler {
 	h2 := new(MultiHandler, a)
 	h2.alloc = a

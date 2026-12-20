@@ -28,6 +28,9 @@ const maxInstanceDepth = 100
 
 // instantiate checks "f[T1, T2]" for the generic function fn: x holds f,
 // and becomes the instance as a value of its function type.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) instantiate(x *operand, e *ast.IndexExpr, fn *Func) {
 	x.mode = invalid
 	g := fn.generic
@@ -204,6 +207,7 @@ type instanceBody struct {
 	fits bool // the type arguments fit their constraints
 }
 
+// vet:borrow check
 func (b *instanceBody) run(check *Checker) {
 	c := b.c
 	c.inInstance(b.ctx, func() {
@@ -223,6 +227,8 @@ func (b *instanceBody) run(check *Checker) {
 
 // genericBody checks the body of a copy of a generic function, or of a
 // method of a generic type.
+//
+// vet:borrow body
 func (check *Checker) genericBody(decl *declInfo, sig *Signature, body *ast.BlockStmt) {
 	saved := check.generic
 	check.generic = true
@@ -276,6 +282,8 @@ func (check *Checker) depth() int {
 // name stand inside one another without an end. The diagnostic names the
 // outermost of them, the one that the program wrote: the innermost has a
 // hundred type arguments inside one another.
+//
+// vet:borrow name
 func (check *Checker) tooDeep(pos scanner.Pos, name string) {
 	first := check.inst
 	for first.outer != nil {
@@ -299,6 +307,9 @@ func (check *Checker) instanceNote() string {
 
 // inferRest works out the type arguments that "f[A]" does not write,
 // where f is not called: only the constraints can say them.
+//
+// vet:borrow fn
+// vet:borrow targs
 func (check *Checker) inferRest(fn *Func, targs []Type, pos scanner.Pos) bool {
 	return check.infer(fn, targs, nil, false, pos)
 }

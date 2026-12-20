@@ -36,6 +36,8 @@ import (
 )
 
 // nonSpace reports whether b has a byte that is no white space.
+//
+// vet:borrow b
 func nonSpace(b []byte) bool {
 	if !simd.Enabled() {
 		return nonSpaceGeneric(b)
@@ -84,6 +86,8 @@ func (dec *Decoder) peek() (byte, streamEnd) {
 // A string is mostly short: its first bytes are read here as stringEndGeneric
 // reads them, and the runs after them are found with vectors. (7 of them: with
 // 8, a string of 64 bytes was not 1.5 times as fast with gcc.)
+//
+// vet:borrow data
 func stringEnd(data []byte, i int) int {
 	if !simd.Enabled() {
 		return stringEndGeneric(data, i)
@@ -195,6 +199,8 @@ func (d *decodeState) scanWhile(op int) {
 	d.opcode = d.scan.eof()
 }
 
+// vet:borrow dst
+// vet:borrow src
 func appendHTMLEscape(dst *[dynamic]byte, src []byte) {
 	if !simd.Enabled() {
 		appendHTMLEscapeGeneric(dst, src)
@@ -241,6 +247,9 @@ func appendHTMLEscape(dst *[dynamic]byte, src []byte) {
 // With vectors, 16 bytes of ASCII of each name are compared at once; from the
 // first block with another byte on, and for the end of the names, it is
 // equalFoldGeneric.
+//
+// vet:borrow a
+// vet:borrow b
 func equalFold(a, b string) bool {
 	if !simd.Enabled() || len(a) < 16 || len(b) < 16 {
 		return equalFoldGeneric(a, b)

@@ -128,6 +128,8 @@ type compressor struct {
 }
 
 // fillDeflate will add b to the current window for levels 7-9.
+//
+// vet:borrow b
 func (d *compressor) fillDeflate(b []byte) int {
 	s := d.state
 	if s.index >= 2*windowSize-(minMatchLength+maxMatchLength) {
@@ -158,6 +160,8 @@ func (d *compressor) fillDeflate(b []byte) int {
 // shiftChain moves the places of a hash table or of its chain down by delta;
 // one below that becomes 0. It has no version with vectors: clang makes vectors
 // of this loop itself (docs/SIMD.md).
+//
+// vet:borrow t
 func shiftChain(t []int32, delta int32) {
 	for i, v := range t {
 		t[i] = max(v-delta, 0)
@@ -168,6 +172,8 @@ func shiftChain(t []int32, delta int32) {
 // The provided index is where the block starts in d.window.
 // An error is in d.w.err afterwards, as in every method of a compressor: Go
 // has it also in a field of the compressor, and an error has one holder.
+//
+// vet:borrow tok
 func (d *compressor) writeBlock(tok *tokens, index int32, eof bool) {
 	if index > 0 || eof {
 		var window []byte
@@ -182,6 +188,8 @@ func (d *compressor) writeBlock(tok *tokens, index int32, eof bool) {
 // writeBlockSkip writes the current block and uses the number of tokens
 // to determine if the block should be stored when there are no matches, or
 // only Huffman encoded.
+//
+// vet:borrow tok
 func (d *compressor) writeBlockSkip(tok *tokens, index int32, eof bool) {
 	if index > 0 || eof {
 		if d.blockStart <= index {
@@ -205,6 +213,8 @@ func (d *compressor) writeBlockSkip(tok *tokens, index int32, eof bool) {
 // dictionary and calculate all hashes.
 // This is much faster than doing a full encode.
 // Should only be used after a start/reset.
+//
+// vet:borrow b
 func (d *compressor) fillWindow(b []byte) {
 	// Do not fill window if we are in store-only or huffman mode.
 	if d.lv.level <= 0 {
@@ -325,6 +335,8 @@ func (d *compressor) findMatch(pos int32, prevHead int32, lookahead int32) (leng
 }
 
 // writeStoredBlock writes an uncompressed block to the stream.
+//
+// vet:borrow buf
 func (d *compressor) writeStoredBlock(buf []byte) {
 	if d.w.writeStoredHeader(len(buf), false); d.w.err != nil {
 		return
@@ -335,6 +347,8 @@ func (d *compressor) writeStoredBlock(buf []byte) {
 // hash4 returns a hash representation of the first 4 bytes
 // of the supplied slice.
 // The caller must ensure that len(b) >= 4.
+//
+// vet:borrow b
 func hash4(b []byte) uint32 {
 	return hash4u(loadLE32(b, 0), hashBits)
 }
@@ -350,6 +364,9 @@ func hash4u(u uint32, h uint8) uint32 {
 const vectorHashFrom = 128
 
 // bulkHash4 sets dst[i] = hash4(b[i:i+4]) for all i <= len(b)-4.
+//
+// vet:borrow b
+// vet:borrow dst
 func bulkHash4(b []byte, dst []uint32) {
 	// The vectors take the places from the front, and Go's loop the ones that
 	// are left.
@@ -366,6 +383,9 @@ func bulkHash4(b []byte, dst []uint32) {
 }
 
 // bulkHash4Generic is Go's bulkHash4.
+//
+// vet:borrow b
+// vet:borrow dst
 func bulkHash4Generic(b []byte, dst []uint32) {
 	if len(b) < 4 {
 		return
@@ -647,6 +667,8 @@ func (d *compressor) store() {
 
 // fillBlock appends b to d.window, returning the number of bytes copied.
 // If n < len(b), the window is filled.
+//
+// vet:borrow b
 func (d *compressor) fillBlock(b []byte) int {
 	n := copy(d.window[d.windowEnd:], b)
 	d.windowEnd += int32(n)
@@ -777,6 +799,8 @@ func (d *compressor) init(w io.Writer, level int) {
 //
 // Allocates: the compressor, its window, its tables and its encodings are
 // blocks of a, which its method free gives back.
+//
+// vet:result 1 own
 func newCompressor(w io.Writer, level int, a mem.Allocator) *compressor {
 	d := new(compressor, a)
 	d.alloc = a
@@ -912,6 +936,8 @@ type Writer struct {
 // It returns len(data) or fails: with the error of the underlying writer,
 // and then every later Write and Flush fails with a copy of it, or with
 // Closed after Close.
+//
+// vet:borrow data
 func (w *Writer) Write(data []byte) (n int) cant Closed {
 	if w.d == nil {
 		fail Closed("flate: closed writer")

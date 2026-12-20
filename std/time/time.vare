@@ -955,6 +955,8 @@ const (
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (d Duration) String(a mem.Allocator = context.allocator) string {
 	var arr [32]byte
 	n := d.format(&arr)
@@ -976,6 +978,8 @@ func (d Duration) AppendString(b [dynamic]byte) [dynamic]byte {
 
 // format formats the representation of d into the end of buf and
 // returns the offset of the first character.
+//
+// vet:borrow buf
 func (d Duration) format(buf *[32]byte) int {
 	// Largest time is 2540400h10m10.000000000s
 	w := len(buf)
@@ -1053,6 +1057,8 @@ func (d Duration) format(buf *[32]byte) int {
 // tail of buf, omitting trailing zeros. It omits the decimal
 // point too when the fraction is 0. It returns the index where the
 // output bytes begin and the value v/10**prec.
+//
+// vet:borrow buf
 func fmtFrac(buf []byte, v uint64, prec int) (nw int, nv uint64) {
 	// Omit trailing zeros up to and including decimal point.
 	w := len(buf)
@@ -1075,6 +1081,8 @@ func fmtFrac(buf []byte, v uint64, prec int) (nw int, nv uint64) {
 
 // fmtInt formats v into the tail of buf.
 // It returns the index where the output begins.
+//
+// vet:borrow buf
 func fmtInt(buf []byte, v uint64) int {
 	w := len(buf)
 	if v == 0 {
@@ -1520,6 +1528,8 @@ func (t Time) AppendBinary(b [dynamic]byte) [dynamic]byte cant UnexpectedZoneOff
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a). Nothing stays allocated when it fails.
+//
+// vet:result 1 own
 func (t Time) MarshalBinary(a mem.Allocator = context.allocator) []byte cant UnexpectedZoneOffset {
 	buf := make([dynamic]byte, 0, 16, a)
 	b, err := t.AppendBinary(buf)
@@ -1537,6 +1547,8 @@ func (t Time) MarshalBinary(a mem.Allocator = context.allocator) []byte cant Une
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow data
 func (t *Time) UnmarshalBinary(data []byte, _ mem.Allocator = context.allocator) cant NoData, UnsupportedVersion, InvalidLength {
 	buf := data
 	if len(buf) == 0 {
@@ -1598,6 +1610,8 @@ func (t *Time) UnmarshalBinary(data []byte, _ mem.Allocator = context.allocator)
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a). Nothing stays allocated when it fails.
+//
+// vet:result 1 own
 func (t Time) MarshalJSON(a mem.Allocator = context.allocator) []byte cant YearOutOfRange, ZoneHourOutOfRange {
 	b := make([dynamic]byte, 0, len(RFC3339Nano)+len(`""`), a)
 	b = append(b, '"')
@@ -1623,6 +1637,8 @@ func (t Time) MarshalJSON(a mem.Allocator = context.allocator) []byte cant YearO
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of json.Unmarshaler.
+//
+// vet:borrow data
 func (t *Time) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) cant NotJSONString, BadValue, ExtraText, OutOfRange {
 	if len(data) == 4 && data[0] == 'n' && data[1] == 'u' && data[2] == 'l' && data[3] == 'l' {
 		return
@@ -1648,6 +1664,9 @@ func (t *Time) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) c
 
 // bytesView returns the bytes as a string, without a copy: for the
 // metadata of an error, which copies it.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func bytesView(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -1689,6 +1708,8 @@ func (t Time) AppendText(b [dynamic]byte) [dynamic]byte cant YearOutOfRange, Zon
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a). Nothing stays allocated when it fails.
+//
+// vet:result 1 own
 func (t Time) MarshalText(a mem.Allocator = context.allocator) []byte cant YearOutOfRange, ZoneHourOutOfRange {
 	b := make([dynamic]byte, 0, len(RFC3339Nano), a)
 	b, why := t.appendStrictRFC3339(b)
@@ -1711,6 +1732,8 @@ func (t Time) MarshalText(a mem.Allocator = context.allocator) []byte cant YearO
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.TextUnmarshaler.
+//
+// vet:borrow data
 func (t *Time) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant BadValue, ExtraText, OutOfRange {
 	u, f := parseStrictRFC3339(data)
 	switch f.kind {

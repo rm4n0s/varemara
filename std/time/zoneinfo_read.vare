@@ -87,6 +87,9 @@ func (d *dataIO) rest() []byte {
 // Make a string by stopping at the first NUL
 //
 // The string is a view of p: Go's is a copy.
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func byteString(p []byte) string {
 	if i := bytealg.IndexByte(p, 0); i != -1 {
 		p = p[:i]
@@ -110,6 +113,10 @@ func byteString(p []byte) string {
 // Allocates: the Location is new memory of a (two blocks: the Location,
 // and its zones with their names), which the caller frees with l.Free()
 // when no Time is in that Location any more. Nothing of data is kept.
+//
+// vet:borrow name
+// vet:borrow data
+// vet:result 1 own
 func LoadLocationFromTZData(name string, data []byte, a mem.Allocator = context.allocator) *Location cant BadData {
 	l := new(Location, a)
 	if !l.load(name, data, a) {
@@ -137,6 +144,8 @@ func sliceAt[T any](p unsafe.Pointer, n int) []T {
 // the Location. It reports whether the data was well formed; when it was
 // not, nothing stays allocated. It is the body of Go's
 // LoadLocationFromTZData.
+//
+// vet:borrow data
 func (l *Location) load(name string, data []byte, a mem.Allocator) bool {
 	d := dataIO{data, false}
 
@@ -412,6 +421,8 @@ func (l *Location) load(name string, data []byte, a mem.Allocator) bool {
 	return true
 }
 
+// vet:borrow zones
+// vet:borrow name
 func findZone(zones []zone, name string, offset int, isDST bool) int {
 	for i, z := range zones {
 		if z.name == name && z.offset == offset && z.isDST == isDST {
@@ -447,6 +458,9 @@ const (
 // timezone database directory.
 //
 // The data is memory of context.allocator, which the caller frees.
+//
+// vet:borrow name
+// vet:borrow source
 func loadTzinfo(name string, source string) ([dynamic]byte, loadFail) {
 	var path pathBuf
 	n := 0
@@ -484,6 +498,8 @@ type pathBuf [4096]byte
 // and parsed is the Location.
 //
 // The Location is memory of a.
+//
+// vet:borrow sources
 func (l *Location) loadLocation(name string, sources []string, a mem.Allocator) (firstErr loadFail) {
 	for _, source := range sources {
 		zoneData, err := loadTzinfo(name, source)
@@ -512,6 +528,8 @@ func (l *Location) loadLocation(name string, sources []string, a mem.Allocator) 
 // It fails with loadTooLarge if name exceeds maxFileSize bytes.
 //
 // The content is memory of context.allocator, which the caller frees.
+//
+// vet:borrow path
 func readFile(path *pathBuf) ([dynamic]byte, loadFail) {
 	var fd, e int
 	for {

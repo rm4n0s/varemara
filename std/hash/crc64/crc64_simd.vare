@@ -36,6 +36,10 @@ func supportsCLMul() bool {
 // foldUpdate is slicingUpdate, which it takes the place of from 128 bytes on:
 // it adds the bytes of p to crc until at most eight are left, and returns
 // them. helperTable is the tables of ISO or of ECMA.
+//
+// vet:borrow helperTable
+// vet:borrow p
+// vet:result 2 borrow p
 func foldUpdate(crc uint64, helperTable *[8]Table, p []byte) (uint64, []byte) {
 	if len(p) >= 128 {
 		if supportsCLMul() {
@@ -58,6 +62,8 @@ func foldUpdate(crc uint64, helperTable *[8]Table, p []byte) (uint64, []byte) {
 
 // sliceWord is one turn of slicingUpdate: w is the sum with the next eight
 // bytes added to it.
+//
+// vet:borrow helperTable
 func sliceWord(helperTable *[8]Table, w uint64) uint64 {
 	return helperTable[7][w&0xff] ^
 		helperTable[6][(w>>8)&0xff] ^
@@ -72,6 +78,9 @@ func sliceWord(helperTable *[8]Table, w uint64) uint64 {
 // foldCLMUL folds p, which has 64 bytes or more and a multiple of 16, into 16
 // bytes. crc is the sum before p, without its inversion. k512 are the
 // constants of a fold over 512 bits and k128 of one over 128.
+//
+// vet:borrow p
+//
 //vare:cpu pclmul,pmull
 func foldCLMUL(crc uint64, p []byte, k512, k128 simd.U64x2) simd.U64x2 {
 	x1 := simd.LoadU8x16(p).AsU64x2() ^ simd.U64x2{crc, 0}

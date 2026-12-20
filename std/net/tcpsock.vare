@@ -48,6 +48,8 @@ func (a *TCPAddr) Network() string { return "tcp" }
 //
 // Allocates: the string is new memory of al, which the caller frees with
 // strings.Free(s, al).
+//
+// vet:result 1 own
 func (a *TCPAddr) String(al mem.Allocator = context.allocator) string {
 	if a == nil {
 		return strings.Clone("<nil>", al)
@@ -56,6 +58,9 @@ func (a *TCPAddr) String(al mem.Allocator = context.allocator) string {
 }
 
 // hostPortText returns the text of an address and a port.
+//
+// vet:borrow zone
+// vet:result 1 own
 func hostPortText(ip IP, zone string, port int, a mem.Allocator) string {
 	buf := make([dynamic]byte, 0, 24, a)
 	// As JoinHostPort, which Go calls: brackets for a host that has a colon.
@@ -94,6 +99,8 @@ func (a *TCPAddr) endpoint() endpoint { return endpoint{IP: a.IP, Port: a.Port, 
 //
 // See func [Dial] for a description of the network and address
 // parameters. The zone of the result is a part of address.
+//
+// vet:borrow network
 func ResolveTCPAddr(network, address string) TCPAddr cant {
 	if network == "" { // a hint wildcard for Go 1.0 undocumented behavior
 		network = "tcp"
@@ -167,6 +174,8 @@ const (
 )
 
 // Read implements the Conn Read method.
+//
+// vet:borrow b
 func (c *TCPConn) Read(b []byte) (n int) cant grows Read {
 	n = try c.conn.Read(b)
 	// An empty b asks the system for nothing.
@@ -179,6 +188,8 @@ func (c *TCPConn) Read(b []byte) (n int) cant grows Read {
 }
 
 // Write implements the Conn Write method.
+//
+// vet:borrow b
 func (c *TCPConn) Write(b []byte) (n int) cant grows Written {
 	n = try c.conn.Write(b)
 	if context.fate != nil && c.conn.written(n) {
@@ -190,6 +201,8 @@ func (c *TCPConn) Write(b []byte) (n int) cant grows Written {
 }
 
 // writeBuffers is for [Buffers.WriteTo].
+//
+// vet:borrow v
 func (c *TCPConn) writeBuffers(v *Buffers) int64 cant { return try c.conn.writeBuffers(v) }
 
 // Close closes the connection.
@@ -342,6 +355,9 @@ func (c *TCPConn) SetNoDelay(noDelay bool) cant {
 }
 
 // newTCPConn makes the connection that stands around a socket.
+//
+// vet:borrow fd
+// vet:result 1 own
 func newTCPConn(fd *netfd.FD, net string, keepAliveIdle time.Duration, keepAliveCfg KeepAliveConfig, a mem.Allocator) *TCPConn {
 	c := new(TCPConn, a)
 	c.conn.alloc = a
@@ -364,6 +380,8 @@ func newTCPConn(fd *netfd.FD, net string, keepAliveIdle time.Duration, keepAlive
 }
 
 // tcpAddrs asks the system for the addresses of the two sides.
+//
+// vet:borrow fd
 func tcpAddrs(fd *netfd.FD) (local, remote TCPAddr) {
 	var s runtime.SockAddr
 	if why, _ := fd.LocalAddr(&s); why == netfd.OK {
@@ -386,6 +404,11 @@ func tcpAddrs(fd *netfd.FD) (local, remote TCPAddr) {
 // local system is assumed.
 //
 // The connection is memory of a, which [TCPConn.Free] gives back.
+//
+// vet:borrow network
+// vet:borrow laddr
+// vet:borrow raddr
+// vet:result 1 own
 func DialTCP(network string, laddr, raddr *TCPAddr, a mem.Allocator = context.allocator) *TCPConn cant MissingAddress grows Dialed {
 	net := try parseNetwork(network, kindTCP)
 	if raddr == nil {
@@ -410,6 +433,7 @@ func DialTCP(network string, laddr, raddr *TCPAddr, a mem.Allocator = context.al
 	return c
 }
 
+// vet:result 1 own
 func (d *Dialer) dialTCP(net network, laddr, raddr *endpoint, address string, deadline time.Time, a mem.Allocator) *TCPConn cant {
 	r := request{net: net, laddr: laddr, raddr: raddr, deadline: deadline, control: d.Control, address: address}
 	var fd netfd.FD
@@ -451,6 +475,7 @@ func (d *Dialer) dialTCP(net network, laddr, raddr *endpoint, address string, de
 	return newTCPConn(&fd, net.name, d.KeepAlive, d.KeepAliveConfig, a)
 }
 
+// vet:borrow fd
 func selfConnect(fd *netfd.FD) bool {
 	// The socket constructor can return an fd with raddr nil under certain
 	// unknown conditions. The errors in the calls there to Getpeername
@@ -483,6 +508,8 @@ type TCPListener struct {
 
 // AcceptTCP accepts the next incoming call and returns the new
 // connection, in memory of a. Its failures are those of [TCPListener.Accept].
+//
+// vet:result 1 own
 func (l *TCPListener) AcceptTCP(a mem.Allocator = context.allocator) *TCPConn cant grows Accepted {
 	accepted := try l.listener.Accept(a)
 	c := accepted.(*TCPConn)
@@ -546,6 +573,10 @@ func (l *TCPListener) SetDeadline(t time.Time) cant { try l.listener.SetDeadline
 // chosen.
 //
 // The listener is memory of a, which [TCPListener.Free] gives back.
+//
+// vet:borrow network
+// vet:borrow laddr
+// vet:result 1 own
 func ListenTCP(network string, laddr *TCPAddr, a mem.Allocator = context.allocator) *TCPListener cant grows Listening {
 	net := try parseNetwork(network, kindTCP)
 	var lc ListenConfig
@@ -565,6 +596,7 @@ func ListenTCP(network string, laddr *TCPAddr, a mem.Allocator = context.allocat
 	return l
 }
 
+// vet:result 1 own
 func (lc *ListenConfig) listenTCP(net network, laddr *endpoint, address string, a mem.Allocator) *TCPListener cant {
 	var fd netfd.FD
 	try openSocket(&fd, request{net: net, laddr: laddr, control: lc.Control, address: address})

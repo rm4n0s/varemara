@@ -113,6 +113,8 @@ func (v *affineCached) Zero() *affineCached {
 // Assignments.
 
 // Set sets v = u, and returns v.
+//
+// vet:borrow u
 func (v *Point) Set(u *Point) *Point {
 	*v = *u
 	return v
@@ -142,6 +144,8 @@ func (v *Point) Bytes() [32]byte {
 // Note that SetBytes accepts all non-canonical encodings of valid points.
 // That is, it follows decoding rules that match most implementations in
 // the ecosystem rather than RFC 8032.
+//
+// vet:borrow x
 func (v *Point) SetBytes(x []byte) *Point cant InvalidLength, InvalidEncoding {
 	// Specifically, the non-canonical encodings that are accepted are
 	//   1) the ones where the field element is not reduced (see the
@@ -189,6 +193,7 @@ func (v *Point) SetBytes(x []byte) *Point cant InvalidLength, InvalidEncoding {
 
 // Conversions.
 
+// vet:borrow p
 func (v *projP2) FromP1xP1(p *projP1xP1) *projP2 {
 	v.X.Multiply(&p.X, &p.T)
 	v.Y.Multiply(&p.Y, &p.Z)
@@ -196,6 +201,7 @@ func (v *projP2) FromP1xP1(p *projP1xP1) *projP2 {
 	return v
 }
 
+// vet:borrow p
 func (v *projP2) FromP3(p *Point) *projP2 {
 	v.X.Set(&p.x)
 	v.Y.Set(&p.y)
@@ -203,6 +209,7 @@ func (v *projP2) FromP3(p *Point) *projP2 {
 	return v
 }
 
+// vet:borrow p
 func (v *Point) fromP1xP1(p *projP1xP1) *Point {
 	v.x.Multiply(&p.X, &p.T)
 	v.y.Multiply(&p.Y, &p.Z)
@@ -211,6 +218,7 @@ func (v *Point) fromP1xP1(p *projP1xP1) *Point {
 	return v
 }
 
+// vet:borrow p
 func (v *Point) fromP2(p *projP2) *Point {
 	v.x.Multiply(&p.X, &p.Z)
 	v.y.Multiply(&p.Y, &p.Z)
@@ -228,6 +236,7 @@ func d2() *field.Element { return (*field.Element)(unsafe.Pointer(&d2Limbs)) }
 var dLimbs = [5]uint64{929955233495203, 466365720129213, 1662059464998953, 2033849074728123, 1442794654840575}
 var d2Limbs = [5]uint64{1859910466990425, 932731440258426, 1072319116312658, 1815898335770999, 633789495995903}
 
+// vet:borrow p
 func (v *projCached) FromP3(p *Point) *projCached {
 	v.YplusX.Add(&p.y, &p.x)
 	v.YminusX.Subtract(&p.y, &p.x)
@@ -236,6 +245,7 @@ func (v *projCached) FromP3(p *Point) *projCached {
 	return v
 }
 
+// vet:borrow p
 func (v *affineCached) FromP3(p *Point) *affineCached {
 	v.YplusX.Add(&p.y, &p.x)
 	v.YminusX.Subtract(&p.y, &p.x)
@@ -252,6 +262,9 @@ func (v *affineCached) FromP3(p *Point) *affineCached {
 // (Re)addition and subtraction.
 
 // Add sets v = p + q, and returns v.
+//
+// vet:borrow p
+// vet:borrow q
 func (v *Point) Add(p, q *Point) *Point {
 	checkInitialized(p, q)
 	var qCached projCached
@@ -260,6 +273,9 @@ func (v *Point) Add(p, q *Point) *Point {
 }
 
 // Subtract sets v = p - q, and returns v.
+//
+// vet:borrow p
+// vet:borrow q
 func (v *Point) Subtract(p, q *Point) *Point {
 	checkInitialized(p, q)
 	var qCached projCached
@@ -267,6 +283,8 @@ func (v *Point) Subtract(p, q *Point) *Point {
 	return v.fromP1xP1(result.Sub(p, qCached.FromP3(q)))
 }
 
+// vet:borrow p
+// vet:borrow q
 func (v *projP1xP1) Add(p *Point, q *projCached) *projP1xP1 {
 	var YplusX, YminusX, PP, MM, TT2d, ZZ2 field.Element
 
@@ -287,6 +305,8 @@ func (v *projP1xP1) Add(p *Point, q *projCached) *projP1xP1 {
 	return v
 }
 
+// vet:borrow p
+// vet:borrow q
 func (v *projP1xP1) Sub(p *Point, q *projCached) *projP1xP1 {
 	var YplusX, YminusX, PP, MM, TT2d, ZZ2 field.Element
 
@@ -307,6 +327,8 @@ func (v *projP1xP1) Sub(p *Point, q *projCached) *projP1xP1 {
 	return v
 }
 
+// vet:borrow p
+// vet:borrow q
 func (v *projP1xP1) AddAffine(p *Point, q *affineCached) *projP1xP1 {
 	var YplusX, YminusX, PP, MM, TT2d, Z2 field.Element
 
@@ -326,6 +348,8 @@ func (v *projP1xP1) AddAffine(p *Point, q *affineCached) *projP1xP1 {
 	return v
 }
 
+// vet:borrow p
+// vet:borrow q
 func (v *projP1xP1) SubAffine(p *Point, q *affineCached) *projP1xP1 {
 	var YplusX, YminusX, PP, MM, TT2d, Z2 field.Element
 
@@ -347,6 +371,7 @@ func (v *projP1xP1) SubAffine(p *Point, q *affineCached) *projP1xP1 {
 
 // Doubling.
 
+// vet:borrow p
 func (v *projP1xP1) Double(p *projP2) *projP1xP1 {
 	var XX, YY, ZZ2, XplusYsq field.Element
 
@@ -368,6 +393,8 @@ func (v *projP1xP1) Double(p *projP2) *projP1xP1 {
 // Negation.
 
 // Negate sets v = -p, and returns v.
+//
+// vet:borrow p
 func (v *Point) Negate(p *Point) *Point {
 	checkInitialized(p)
 	v.x.Negate(&p.x)
@@ -378,6 +405,8 @@ func (v *Point) Negate(p *Point) *Point {
 }
 
 // Equal returns 1 if v is equivalent to u, and 0 otherwise.
+//
+// vet:borrow u
 func (v *Point) Equal(u *Point) int {
 	checkInitialized(v, u)
 
@@ -393,6 +422,9 @@ func (v *Point) Equal(u *Point) int {
 // Constant-time operations
 
 // Select sets v to a if cond == 1 and to b if cond == 0.
+//
+// vet:borrow a
+// vet:borrow b
 func (v *projCached) Select(a, b *projCached, cond int) *projCached {
 	v.YplusX.Select(&a.YplusX, &b.YplusX, cond)
 	v.YminusX.Select(&a.YminusX, &b.YminusX, cond)
@@ -402,6 +434,9 @@ func (v *projCached) Select(a, b *projCached, cond int) *projCached {
 }
 
 // Select sets v to a if cond == 1 and to b if cond == 0.
+//
+// vet:borrow a
+// vet:borrow b
 func (v *affineCached) Select(a, b *affineCached, cond int) *affineCached {
 	v.YplusX.Select(&a.YplusX, &b.YplusX, cond)
 	v.YminusX.Select(&a.YminusX, &b.YminusX, cond)

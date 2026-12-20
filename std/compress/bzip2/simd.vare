@@ -32,6 +32,8 @@ func supportsCLMul() bool {
 
 // updateCRC updates the crc value to incorporate the data in b.
 // The initial value is 0.
+//
+// vet:borrow b
 func updateCRC(val uint32, b []byte) uint32 {
 	if len(b) >= 64 {
 		if supportsCLMul() {
@@ -53,6 +55,10 @@ func updateCRC(val uint32, b []byte) uint32 {
 
 // foldCRC folds b, which has 64 bytes or more and a multiple of 16, into the
 // 16 bytes of out. crc is the sum before b, without its inversion.
+//
+// vet:borrow b
+// vet:borrow out
+//
 //vare:cpu ssse3,pclmul,pmull
 func foldCRC(crc uint32, b, out []byte) {
 	other := simd.U8x16{15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0}

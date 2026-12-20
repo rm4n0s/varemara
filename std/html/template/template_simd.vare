@@ -35,6 +35,8 @@ const (
 // runNone for a table that is not one of the four of html.vare. The tables
 // are told apart by the address of their first element: they are variables
 // of the package that nobody changes.
+//
+// vet:borrow table
 func htmlRunOf(table []string, badRunes bool) int {
 	if len(table) == 0 {
 		return runNone
@@ -60,6 +62,8 @@ func htmlRunOf(table []string, badRunes bool) int {
 
 // jsRunOf returns the run of replace for a table, or runNone for a table that
 // is not one of the four of js.vare.
+//
+// vet:borrow table
 func jsRunOf(table []string) int {
 	if len(table) == 0 {
 		return runNone
@@ -80,6 +84,8 @@ func jsRunOf(table []string) int {
 
 // runOf returns how many bytes at the start of s the run kind leaves as they
 // are. kind is not runNone.
+//
+// vet:borrow s
 func runOf(kind int, s []byte) int {
 	switch kind {
 	case runHTMLAttr:

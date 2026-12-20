@@ -23,6 +23,8 @@ func unparenExpr(x ast.Expr) ast.Expr {
 // stands in, in the sense of Go's specification ("terminating
 // statements"): a function with results must end with one. label is the
 // label of s, or "".
+//
+// vet:borrow label
 func (check *Checker) isTerminating(s ast.Stmt, label string) bool {
 	switch s := s.(type) {
 	case *ast.LabeledStmt:
@@ -64,6 +66,8 @@ func (check *Checker) isTerminating(s ast.Stmt, label string) bool {
 	return false
 }
 
+// vet:borrow list
+// vet:borrow label
 func (check *Checker) isTerminatingList(list []ast.Stmt, label string) bool {
 	// Empty statements at the end do not count.
 	for i := len(list) - 1; i >= 0; i-- {
@@ -74,6 +78,8 @@ func (check *Checker) isTerminatingList(list []ast.Stmt, label string) bool {
 	return false
 }
 
+// vet:borrow body
+// vet:borrow label
 func (check *Checker) isTerminatingSwitch(body *ast.BlockStmt, label string) bool {
 	hasDefault := false
 	for _, s := range body.List {
@@ -94,6 +100,8 @@ func (check *Checker) isTerminatingSwitch(body *ast.BlockStmt, label string) boo
 // hasBreak reports whether s has a break that leaves the statement with
 // the given label: a break with that label, or, when implicit is set, a
 // break without a label that is not inside another loop or switch.
+//
+// vet:borrow label
 func hasBreak(s ast.Stmt, label string, implicit bool) bool {
 	switch s := s.(type) {
 	case *ast.LabeledStmt:
@@ -134,6 +142,8 @@ func hasBreak(s ast.Stmt, label string, implicit bool) bool {
 	return false
 }
 
+// vet:borrow list
+// vet:borrow label
 func hasBreakList(list []ast.Stmt, label string, implicit bool) bool {
 	for _, s := range list {
 		if hasBreak(s, label, implicit) {

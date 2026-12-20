@@ -85,6 +85,8 @@ func (f *passing) varOf(e ast.Expr) *types.Var {
 // results notes the results of the function type typ that have a name
 // and the type error: what they hold when the function returns leaves
 // it, with a plain "return" too.
+//
+// vet:borrow typ
 func (f *passing) results(typ *ast.FuncType) {
 	if typ == nil || typ.Results == nil {
 		return
@@ -152,6 +154,9 @@ func (f *passing) out(e ast.Expr) {
 
 // assign notes which variables get the error of a call, or of another
 // variable.
+//
+// vet:borrow lhs
+// vet:borrow rhs
 func (f *passing) assign(lhs, rhs []ast.Expr) {
 	if len(rhs) == 1 {
 		if call, ok := unparen(rhs[0]).(*ast.CallExpr); ok {
@@ -182,6 +187,9 @@ func (f *passing) assign(lhs, rhs []ast.Expr) {
 
 // passOn gives the function cur what the body that f looked at passes
 // on, in the order of the source.
+//
+// vet:borrow cur
+// vet:borrow f
 func (g *Graph) passOn(cur *Node, f *passing) {
 	// An error that moves from one variable to another before it leaves.
 	for changed := true; changed; {
@@ -237,6 +245,8 @@ func (g *Graph) passOn(cur *Node, f *passing) {
 }
 
 // hasSite reports whether list has t.
+//
+// vet:borrow list
 func hasSite(list []tagSite, t tagSite) bool {
 	for _, x := range list {
 		if x == t {
@@ -247,6 +257,8 @@ func hasSite(list []tagSite, t tagSite) bool {
 }
 
 // hasPos reports whether list has p.
+//
+// vet:borrow list
 func hasPos(list []scanner.Pos, p scanner.Pos) bool {
 	for _, x := range list {
 		if x == p {
@@ -260,6 +272,9 @@ func hasPos(list []scanner.Pos, p scanner.Pos) bool {
 // an error: what it calls can fail, or has a result of the type error. It
 // is false for a method that cannot fail which generic code writes as a
 // call that can (SPEC §5.3).
+//
+// vet:borrow call
+// vet:borrow info
 func mayPassOn(call *ast.CallExpr, info *types.Info) bool {
 	t := info.TypeOf(call.Fun)
 	if t == nil {
@@ -279,6 +294,9 @@ func mayPassOn(call *ast.CallExpr, info *types.Info) bool {
 
 // canFail reports whether the method with the name given of the interface
 // can fail.
+//
+// vet:borrow iface
+// vet:borrow method
 func canFail(iface *types.Interface, method string) bool {
 	for i := 0; i < iface.NumMethods(); i++ {
 		if m := iface.Method(i); m.Name() == method {
@@ -290,6 +308,8 @@ func canFail(iface *types.Interface, method string) bool {
 
 // behind returns the functions that a call through an interface or
 // through a function value may run, each once (in context.temp).
+//
+// vet:borrow p
 func (g *Graph) behind(p *pass) []*Node {
 	var out []*Node
 	seen := make(map[*Node]bool, context.temp)
@@ -332,6 +352,8 @@ type treeDrawer struct {
 	drawn map[*Node]bool
 }
 
+// vet:borrow elbow
+// vet:borrow indent
 func (d *treeDrawer) draw(l treeLine, path []*Node, elbow, indent string) {
 	d.sb.WriteString(elbow)
 	d.sb.WriteString(l.text)
@@ -401,6 +423,8 @@ func (d *treeDrawer) draw(l treeLine, path []*Node, elbow, indent string) {
 // is drawn once more with "(drawn above)", and not again below, as for
 // GrowsTree: the drawing is as long as the call graph, and not as long
 // as the number of ways through it. The text is in context.temp.
+//
+// vet:borrow root
 func (g *Graph) Tree(root *Node) string {
 	d := ptr(context.temp, treeDrawer{g: g, sb: strings.NewBuilder(context.temp), drawn: make(map[*Node]bool, context.temp)})
 	d.draw(treeLine{text: root.Name, node: root}, nil, "", "")
@@ -480,6 +504,8 @@ func (s *routeSearch) visit(n *Node, path []*Node, names []string) {
 // then only the first limit of them. The search itself is bounded too, by a
 // number of steps that is a multiple of the limit (TooLong). The list and
 // its texts are in context.temp.
+//
+// vet:borrow root
 func (g *Graph) Routes(root *Node, limit int) (out []string, end End) {
 	s := ptr(context.temp, routeSearch{g: g, limit: limit, seen: make(map[string]bool, context.temp), budget: searchBudget(limit)})
 	s.visit(root, nil, nil)
@@ -556,6 +582,8 @@ func (g *Graph) growers(a mem.Allocator) map[*Node]bool {
 // what a resume block calls under a place of n), in the order of the
 // program. A function that is no step is left out: what it calls is
 // called by its callers.
+//
+// vet:borrow n
 func (g *Graph) grown(n *Node, reach map[*Node]bool, index map[*Node]int) []*Node {
 	var out []*Node
 	named := make(map[*Node]bool, context.temp)
@@ -610,6 +638,8 @@ func (g *Graph) indexes(a mem.Allocator) map[*Node]int {
 // branchNote says, for a function that names its step with branch (SPEC
 // §8.3), which names it gives: in a route they stand where the function
 // would.
+//
+// vet:borrow n
 func branchNote(n *Node) string {
 	switch {
 	case len(n.names) > 0 && n.anyName:
@@ -657,6 +687,8 @@ type growsDrawer struct {
 	index map[*Node]int
 }
 
+// vet:borrow elbow
+// vet:borrow indent
 func (d *growsDrawer) draw(n *Node, path []*Node, elbow, indent string) {
 	d.sb.WriteString(elbow)
 	d.sb.WriteString(n.Name)
@@ -712,6 +744,8 @@ func (d *growsDrawer) draw(n *Node, path []*Node, elbow, indent string) {
 // every function of that type that is a value somewhere, and below a
 // function that keeps a place with here() stands whatever a resume
 // block calls. The text is in context.temp.
+//
+// vet:borrow root
 func (g *Graph) GrowsTree(root *Node) string {
 	reach, index := g.growth()
 	d := ptr(context.temp, growsDrawer{g: g, sb: strings.NewBuilder(context.temp), drawn: make(map[*Node]bool, context.temp), reach: reach, index: index})
@@ -731,6 +765,7 @@ type growsSearch struct {
 	index  map[*Node]int
 }
 
+// vet:borrow names
 func (s *growsSearch) visit(n *Node, path []*Node, names []string) {
 	if s.end != Complete {
 		return
@@ -780,6 +815,8 @@ func (s *growsSearch) visit(n *Node, path []*Node, names []string) {
 // then only the first limit of them. The search itself is bounded too, by a
 // number of steps that is a multiple of the limit (TooLong). The list and
 // its texts are in context.temp.
+//
+// vet:borrow root
 func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, end End) {
 	reach, index := g.growth()
 	s := ptr(context.temp, growsSearch{g: g, limit: limit, seen: make(map[string]bool, context.temp), budget: searchBudget(limit), reach: reach, index: index})
@@ -791,6 +828,8 @@ func (g *Graph) GrowsRoutes(root *Node, limit int) (out []string, end End) {
 // as a route has it, of every package; or, with a package in front,
 // "pkg.Func" or "example.com/bank/pkg.Type.Method", of that package.
 // Functions that are no steps are left out. The list is in context.temp.
+//
+// vet:borrow name
 func (g *Graph) Find(name string) []*Node {
 	var out []*Node
 	for _, n := range g.byName[name] {

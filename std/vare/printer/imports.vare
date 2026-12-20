@@ -28,6 +28,9 @@ import (
 //
 // Allocates: its own work is memory of an arena over a, which SortImports
 // destroys before it returns.
+//
+// vet:borrow file
+// vet:borrow tree
 func SortImports(file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) {
 	arena := newArena(16*mem.KB, a)
 	defer arena.Destroy()
@@ -84,6 +87,10 @@ func SortImports(file *scanner.File, tree *ast.File, a mem.Allocator = context.a
 
 // appendAll adds the elements of more to list, which is the beginning of the
 // array that more is in or an array that has the room.
+//
+// vet:borrow list
+// vet:borrow more
+// vet:result 1 borrow list
 func appendAll(list, more []ast.Spec) []ast.Spec {
 	n := len(list)
 	list = list[:n+len(more)]
@@ -156,6 +163,8 @@ type cgPos struct {
 
 // commentText returns the text of the comments that stand to the right of the
 // spec, which is part of what the specs are sorted by.
+//
+// vet:borrow list
 func commentText(list []cgPos) string {
 	text := ""
 	for _, g := range list {
@@ -169,6 +178,9 @@ func commentText(list []cgPos) string {
 	return text
 }
 
+// vet:borrow d
+// vet:borrow specs
+// vet:result 1 borrow specs
 func (s *sorter) sortSpecs(d *ast.GenDecl, specs []ast.Spec) []ast.Spec {
 	// Can't short-circuit here even if specs are already sorted,
 	// since they might yet need deduplication.

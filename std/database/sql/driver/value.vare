@@ -97,6 +97,8 @@ func RowsValue(v Rows) Value { return Value{kind: KindRows, any: v} }
 func AnyValue(v any) Value { return Value{kind: KindAny, any: v} }
 
 // view returns the bytes of s, which nobody writes to.
+//
+// vet:borrow s
 func view(s string) []byte {
 	type slice struct {
 		data     unsafe.Pointer
@@ -107,6 +109,9 @@ func view(s string) []byte {
 }
 
 // text returns b as a string over the same bytes.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func text(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -209,6 +214,8 @@ func (v Value) Free(a mem.Allocator = context.allocator) {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free.
+//
+// vet:result 1 own
 func (v Value) String(a mem.Allocator = context.allocator) string {
 	switch v.kind {
 	case KindInt64:

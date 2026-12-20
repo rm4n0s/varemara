@@ -42,6 +42,8 @@ func Dump(w io.Writer, node Node, a mem.Allocator = context.allocator) cant Dump
 
 // DumpPositions is Dump with the position of every node after it, as
 // "@line:col".
+//
+// vet:borrow set
 func DumpPositions(w io.Writer, node Node, set *scanner.Set, a mem.Allocator = context.allocator) cant DumpWriteFailed {
 	sb := strings.NewBuilder(a)
 	defer sb.Free()
@@ -51,6 +53,9 @@ func DumpPositions(w io.Writer, node Node, set *scanner.Set, a mem.Allocator = c
 	}
 }
 
+// vet:borrow sb
+// vet:borrow label
+// vet:borrow set
 func dump(sb *strings.Builder, n Node, label string, depth int, set *scanner.Set, a mem.Allocator) {
 	writeIndent(sb, depth)
 	if label != "" {
@@ -85,6 +90,8 @@ const indentation = "                                                           
 // bytes (32 levels) on this writes the bytes from indentation, 64 at a time, one
 // write of a block that the library copies with its vector moves for each 32
 // levels (step 42.2, docs/SIMD.md). A shallower line is the loop of the port.
+//
+// vet:borrow sb
 func writeIndent(sb *strings.Builder, depth int) {
 	if 2*depth >= len(indentation) && simd.Enabled() {
 		for n := 2 * depth; n > 0; {
@@ -100,6 +107,8 @@ func writeIndent(sb *strings.Builder, depth int) {
 }
 
 // writeIndentGeneric is the loop of the port: two spaces for each level.
+//
+// vet:borrow sb
 func writeIndentGeneric(sb *strings.Builder, depth int) {
 	for range depth {
 		sb.WriteString("  ")
@@ -107,6 +116,8 @@ func writeIndentGeneric(sb *strings.Builder, depth int) {
 }
 
 // write writes the parts to sb.
+//
+// vet:borrow sb
 func write(sb *strings.Builder, parts ...string) {
 	for _, s := range parts {
 		sb.WriteString(s)
@@ -114,6 +125,8 @@ func write(sb *strings.Builder, parts ...string) {
 }
 
 // writeInt writes the decimal number n to sb.
+//
+// vet:borrow sb
 func writeInt(sb *strings.Builder, n int) {
 	if n >= 10 {
 		writeInt(sb, n/10)
@@ -129,6 +142,8 @@ func kindText(k token.Kind) string {
 
 // describe writes the kind of a node followed by the values that its
 // children do not show.
+//
+// vet:borrow sb
 func describe(sb *strings.Builder, n Node) {
 	switch n := n.(type) {
 	case *Comment:
@@ -384,6 +399,9 @@ func describe(sb *strings.Builder, n Node) {
 }
 
 // writeStep writes the names of a step of a route, with a period between them.
+//
+// vet:borrow sb
+// vet:borrow s
 func writeStep(sb *strings.Builder, s *RouteStep) {
 	for i, id := range s.Names {
 		if i > 0 {
@@ -395,6 +413,9 @@ func writeStep(sb *strings.Builder, s *RouteStep) {
 
 // writeFirstLine writes the first line of a comment, followed by "..." when
 // there are more.
+//
+// vet:borrow sb
+// vet:borrow text
 func writeFirstLine(sb *strings.Builder, text string) {
 	if i := strings.IndexByte(text, '\n'); i >= 0 {
 		write(sb, text[:i], "...")

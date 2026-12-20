@@ -60,6 +60,8 @@ func workerName() string {
 // say writes the text to the descriptor of the protocol, which is the pipe to the
 // tool. What cannot be written (the tool is gone) is dropped, as runtime.Output
 // does.
+//
+// vet:borrow text
 func say(text string) {
 	type slice struct {
 		data unsafe.Pointer
@@ -81,6 +83,8 @@ func say(text string) {
 }
 
 // runWorker runs the fuzz function name as a worker and does not return.
+//
+// vet:borrow pkg
 func runWorker(pkg, name string) {
 	var fz *Fuzzer
 	for i := range fuzzers {
@@ -118,6 +122,8 @@ func runWorker(pkg, name string) {
 }
 
 // work is F.Fuzz in a worker: the handshake, and then the inputs.
+//
+// vet:borrow kinds
 func (f *F) work(ff any, kinds []FuzzKind) {
 	var line buffer
 	line.init()
@@ -194,6 +200,8 @@ func (f *F) work(ff any, kinds []FuzzKind) {
 
 // readFull fills p from the standard input, and reports false when the input
 // ended before it was full.
+//
+// vet:borrow p
 func readFull(p []byte) bool {
 	for len(p) > 0 {
 		n, errno := runtime.FileRead(0, p)
@@ -209,6 +217,9 @@ func readFull(p []byte) bool {
 }
 
 // hexInto writes the bytes in hexadecimal.
+//
+// vet:borrow b
+// vet:borrow p
 func hexInto(b *buffer, p []byte) {
 	const digits = "0123456789abcdef"
 	for _, c := range p {
@@ -219,6 +230,8 @@ func hexInto(b *buffer, p []byte) {
 
 // escape returns the text on one line: "\n" for an end of line and "\\" for a
 // backslash. It is memory of context.temp.
+//
+// vet:borrow s
 func escape(s string) string {
 	out := make([dynamic]byte, 0, len(s)+16, context.temp)
 	for i := 0; i < len(s); i++ {

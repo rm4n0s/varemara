@@ -57,6 +57,8 @@ const IntSize = intSize
 //
 // ParseUint returns its Error beside the result, and noError (0) when
 // there is none. It allocates nothing.
+//
+// vet:borrow s
 func ParseUint(s string, base int, bitSize int) (uint64, Error) {
 	const fnParseUint = "ParseUint"
 
@@ -187,6 +189,8 @@ func ParseUint(s string, base int, bitSize int) (uint64, Error) {
 // allocates nothing.)
 //
 // [integer literals]: https://go.dev/ref/spec#Integer_literals
+//
+// vet:borrow s
 func ParseInt(s string, base int, bitSize int) (i int64, err Error) {
 	const fnParseInt = "ParseInt"
 
@@ -230,6 +234,8 @@ func ParseInt(s string, base int, bitSize int) (i int64, err Error) {
 }
 
 // Atoi is equivalent to ParseInt(s, 10, 0), converted to type int.
+//
+// vet:borrow s
 func Atoi(s string) (int, Error) {
 	const fnAtoi = "Atoi"
 
@@ -268,6 +274,8 @@ func Atoi(s string) (int, Error) {
 // underscoreOK reports whether the underscores in s are allowed.
 // Checking them in this one function lets all the parsers skip over them simply.
 // Underscore must appear only between digits or between a base prefix and a digit.
+//
+// vet:borrow s
 func underscoreOK(s string) bool {
 	// saw tracks the last character (class) we saw:
 	// ^ for beginning of number,

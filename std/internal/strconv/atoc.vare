@@ -30,6 +30,8 @@ package strconv
 // (The package strconv makes these errors; this function returns the
 // Error beside the result, and noError (0) when there is none. It
 // allocates nothing.)
+//
+// vet:borrow s
 func ParseComplex(s string, bitSize int) (complex128, Error) {
 	size := 64
 	if bitSize == 64 {

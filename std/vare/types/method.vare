@@ -10,6 +10,8 @@ import (
 // receiver checks the receiver of a method declaration and declares its
 // name in the scope of the method. It returns the receiver as a variable;
 // whether its type can have methods is looked at by addMethod.
+//
+// vet:borrow list
 func (check *Checker) receiver(scope *Scope, list *ast.FieldList) *Var {
 	if len(list.List) == 0 {
 		check.errorf(list.Pos(), "method has no receiver")
@@ -59,6 +61,8 @@ func receiverBase(t Type) (*Named, bool) {
 // to the type of its receiver (SPEC §6): a type that this package
 // declares, or a pointer to it. A second method with the name of one that
 // is there is reported and left out.
+//
+// vet:borrow sig
 func (check *Checker) addMethod(m *Func, fdecl *ast.FuncDecl, sig *Signature) {
 	recv := sig.recv.typ
 	if p, ok := recv.(*Pointer); ok && !isValid(p.base) {
@@ -111,6 +115,7 @@ type receiverCheck struct {
 	fdecl *ast.FuncDecl
 }
 
+// vet:borrow check
 func (c *receiverCheck) run(check *Checker) {
 	switch u := c.named.Underlying().(type) {
 	case *Pointer, *Interface:
@@ -175,6 +180,9 @@ func (check *Checker) declaringMethod() bool {
 // pointer is followed for a method with a value receiver (SPEC §6: as in
 // Go). x becomes the method as a value that can be called: its type is the
 // signature.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, hit memberHit) {
 	m := hit.method
 	sel := e.Sel.Name

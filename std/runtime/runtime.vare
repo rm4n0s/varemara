@@ -15,6 +15,9 @@ type stringHeader struct {
 
 // stringEqual reports whether a and b are the same text. The compiler
 // calls it for "a == b".
+//
+// vet:borrow a
+// vet:borrow b
 func stringEqual(a, b string) bool {
 	x := (*stringHeader)(unsafe.Pointer(&a))
 	y := (*stringHeader)(unsafe.Pointer(&b))
@@ -31,6 +34,9 @@ func stringEqual(a, b string) bool {
 // order of their bytes, zero when they are the same text, and a number
 // above zero when a comes after b. The compiler calls it for "a < b" and
 // the like.
+//
+// vet:borrow a
+// vet:borrow b
 func stringCompare(a, b string) int {
 	x := (*stringHeader)(unsafe.Pointer(&a))
 	y := (*stringHeader)(unsafe.Pointer(&b))

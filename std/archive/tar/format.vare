@@ -123,6 +123,8 @@ var formatNames = [...]string{"V7", "USTAR", "PAX", "GNU", "STAR"}
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (f Format) String(a mem.Allocator = context.allocator) string {
 	var ss [len(formatNames)]string
 	n := 0

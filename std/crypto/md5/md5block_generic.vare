@@ -6,6 +6,8 @@
 
 package md5
 
+// vet:borrow dig
+// vet:borrow p
 func block(dig *Digest, p []byte) {
 	blockGeneric(dig, p)
 }

@@ -180,6 +180,7 @@ func (err parseAddrError) text() string {
 	return strings.Concat(a, "ParseAddr(", strconv.Quote(err.in, a), "): ", err.msg)
 }
 
+// vet:borrow fields
 func parseIPv4Fields(in string, off, end int, fields []uint8) parseAddrError {
 	var val, pos int
 	var digLen int // number of digits in current octet
@@ -376,6 +377,8 @@ func parseIPv6(in string) (Addr, parseAddrError) {
 // AddrFromSlice parses the 4- or 16-byte byte slice as an IPv4 or IPv6 address.
 // Note that a [net.IP] can be passed directly as the []byte argument.
 // If slice's length is not 4 or 16, AddrFromSlice returns [Addr]{}, false.
+//
+// vet:borrow slice
 func AddrFromSlice(slice []byte) (ip Addr, ok bool) {
 	switch len(slice) {
 	case 4:
@@ -387,11 +390,14 @@ func AddrFromSlice(slice []byte) (ip Addr, ok bool) {
 }
 
 // array4 is Go's [4]byte(b), and array16 its [16]byte(b).
+//
+// vet:borrow b
 func array4(b []byte) (a [4]byte) {
 	copy(a[:], b)
 	return a
 }
 
+// vet:borrow b
 func array16(b []byte) (a [16]byte) {
 	copy(a[:], b)
 	return a
@@ -768,6 +774,8 @@ func (ip Addr) As4() (a4 [4]byte) {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (ip Addr) AsSlice(a mem.Allocator = context.allocator) []byte {
 	switch ip.z {
 	case z0:
@@ -831,6 +839,8 @@ func (ip Addr) Prev() Addr {
 //
 // Allocates: the text is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (ip Addr) String(a mem.Allocator = context.allocator) string {
 	if !ip.IsValid() {
 		return strings.Clone("invalid IP", a)
@@ -988,6 +998,8 @@ func (ip Addr) appendTo6(ret [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the text is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (ip Addr) StringExpanded(a mem.Allocator = context.allocator) string {
 	switch ip.z {
 	case z0, z4:
@@ -1028,6 +1040,8 @@ func (ip Addr) AppendText(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (ip Addr) MarshalText(a mem.Allocator = context.allocator) []byte {
 	if ip.z == z0 {
 		return nil
@@ -1046,6 +1060,8 @@ func (ip Addr) MarshalText(a mem.Allocator = context.allocator) []byte {
 // and [Addr.Free] gives it back. The zone that *ip had is given back to a too,
 // so *ip is the zero Addr before, or one that was read in this way. When the
 // text cannot be parsed *ip is as it was. (Go's is the zero Addr then.)
+//
+// vet:borrow text
 func (ip *Addr) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant {
 	var got Addr
 	if len(text) != 0 {
@@ -1110,6 +1126,8 @@ func (ip Addr) marshalBinarySize() int {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (ip Addr) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := ip.appendBinary(make([dynamic]byte, 0, ip.marshalBinarySize(), a))
 	return b[:]
@@ -1121,6 +1139,8 @@ func (ip Addr) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 // Data of a length that no address has is an InvalidLength with the metadata
 // "length". The zone, if there is one, is memory of a, as for
 // [Addr.UnmarshalText].
+//
+// vet:borrow b
 func (ip *Addr) UnmarshalBinary(b []byte, a mem.Allocator = context.allocator) cant InvalidLength {
 	got, ok := addrFromBinary(b)
 	if !ok {
@@ -1168,6 +1188,10 @@ func (p AddrPort) Port() uint16 { return p.port }
 // ip string should parse as an IPv6 address or an IPv4 address, in
 // order for s to be a valid ip:port string. msg says what is wrong with s,
 // and is "" when nothing is.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func splitAddrPort(s string) (ip, port string, v6 bool, msg string) {
 	i := bytealg.LastIndexByteString(s, ':')
 	if i == -1 {
@@ -1286,6 +1310,8 @@ func (p AddrPort) Compare(p2 AddrPort) int {
 //
 // Allocates: the text is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (p AddrPort) String(a mem.Allocator = context.allocator) string {
 	if p.ip.z == z0 {
 		return strings.Clone("invalid AddrPort", a)
@@ -1330,6 +1356,8 @@ func (p AddrPort) AppendText(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p AddrPort) MarshalText(a mem.Allocator = context.allocator) []byte {
 	if p.ip.z == z0 {
 		return nil
@@ -1345,6 +1373,8 @@ func (p AddrPort) MarshalText(a mem.Allocator = context.allocator) []byte {
 // The zone of the address, if there is one, is memory of a, as for
 // [Addr.UnmarshalText], and [AddrPort.Free] gives it back. When the text cannot
 // be parsed *p is as it was.
+//
+// vet:borrow text
 func (p *AddrPort) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant {
 	var got AddrPort
 	if len(text) != 0 {
@@ -1376,6 +1406,8 @@ func (p AddrPort) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p AddrPort) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := make([dynamic]byte, 0, p.Addr().marshalBinarySize()+2, a)
 	b = byteorder.LEAppendUint16(p.ip.appendBinary(b), p.Port())
@@ -1387,6 +1419,8 @@ func (p AddrPort) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 //
 // Data of another length is an InvalidLength with the metadata "length". The
 // zone, if there is one, is memory of a, as for [Addr.UnmarshalText].
+//
+// vet:borrow b
 func (p *AddrPort) UnmarshalBinary(b []byte, a mem.Allocator = context.allocator) cant InvalidLength {
 	var addr Addr
 	ok := len(b) >= 2
@@ -1663,6 +1697,8 @@ func (p Prefix) AppendText(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p Prefix) MarshalText(a mem.Allocator = context.allocator) []byte {
 	if p.isZero() {
 		return nil
@@ -1678,6 +1714,8 @@ func (p Prefix) MarshalText(a mem.Allocator = context.allocator) []byte {
 // When the text cannot be parsed *p is as it was. It takes no memory of the
 // allocator, which is a parameter of the method of encoding.TextUnmarshaler: a
 // Prefix has no zone.
+//
+// vet:borrow text
 func (p *Prefix) UnmarshalText(text []byte, _ mem.Allocator = context.allocator) cant {
 	if len(text) == 0 {
 		*p = Prefix{}
@@ -1703,6 +1741,8 @@ func (p Prefix) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p Prefix) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	// without the zone the max length is 16, plus an additional byte is 17
 	b := make([dynamic]byte, 0, p.Addr().withoutZone().marshalBinarySize()+1, a)
@@ -1717,6 +1757,8 @@ func (p Prefix) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 // Data of another length is an InvalidLength with the metadata "length". It
 // takes no memory of the allocator, which is a parameter of the method of
 // encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (p *Prefix) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidLength {
 	var addr Addr
 	ok := len(b) >= 1
@@ -1734,6 +1776,8 @@ func (p *Prefix) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 //
 // Allocates: the text is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (p Prefix) String(a mem.Allocator = context.allocator) string {
 	if !p.IsValid() {
 		return strings.Clone("invalid Prefix", a)

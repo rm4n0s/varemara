@@ -114,6 +114,8 @@ func NewReader(r io.Reader, a mem.Allocator = context.allocator) Reader cant {
 // The reader returned by NewReaderDict also implements [Resetter].
 //
 // Allocates: as NewReader does.
+//
+// vet:borrow dict
 func NewReaderDict(r io.Reader, dict []byte, a mem.Allocator = context.allocator) Reader cant {
 	z := Reader{alloc: a}
 	if err := z.Reset(r, dict); err != nil {
@@ -132,6 +134,8 @@ func NewReaderDict(r io.Reader, dict []byte, a mem.Allocator = context.allocator
 // Dictionary after a Reset that failed with it; with the error of the
 // decompressor or of the input as it is; and with Closed after Close. Every
 // later Read fails in the same way.
+//
+// vet:borrow p
 func (z *Reader) Read(p []byte) int cant EOF, UnexpectedEOF, Header, Dictionary, Checksum, Closed {
 	if !z.open {
 		fail Closed("zlib: closed reader")
@@ -156,6 +160,8 @@ func (z *Reader) Read(p []byte) int cant EOF, UnexpectedEOF, Header, Dictionary,
 
 // read is Go's Read: it returns bytes, or 0 when z.end says why there are
 // none.
+//
+// vet:borrow p
 func (z *Reader) read(p []byte) int {
 	if z.end != readOK {
 		return 0
@@ -195,6 +201,8 @@ func (z *Reader) read(p []byte) int {
 // readFull reads from z.r until buf is full. When it can't, it returns what
 // stopped it, with the error of z.r in z.err. The end of the input is an
 // unexpected one everywhere in this package.
+//
+// vet:borrow buf
 func (z *Reader) readFull(buf []byte) readEnd {
 	_, err := io.ReadFull(z.r, buf)
 	switch err {
@@ -257,6 +265,8 @@ func (z *Reader) Close() cant UnexpectedEOF, Header, Dictionary, Checksum {
 //
 // Allocates: after Close the memory is taken again, from the allocator of
 // NewReader, and Close gives it back.
+//
+// vet:borrow dict
 func (z *Reader) Reset(r io.Reader, dict []byte) cant UnexpectedEOF, Header, Dictionary {
 	if z.alloc == nil {
 		z.alloc = context.allocator // a Reader that was never made
@@ -291,6 +301,8 @@ func (z *Reader) Reset(r io.Reader, dict []byte) cant UnexpectedEOF, Header, Dic
 
 // readHeader is the part of Go's Reset that reads the header and starts the
 // decompressor.
+//
+// vet:borrow dict
 func (z *Reader) readHeader(dict []byte) readEnd {
 	if end := z.readFull(z.scratch[0:2]); end != readOK {
 		return end

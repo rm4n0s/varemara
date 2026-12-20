@@ -50,12 +50,16 @@ type dirFile struct {
 	alloc mem.Allocator
 }
 
-func (d *dirFile) Stat() FileInfo cant                      { return try d.f.Stat() }
+func (d *dirFile) Stat() FileInfo cant { return try d.f.Stat() }
+
+// vet:borrow b
 func (d *dirFile) ReadAt(b []byte, off int64) int cant      { return try d.f.ReadAt(b, off) }
 func (d *dirFile) Seek(offset int64, whence int) int64 cant { return try d.f.Seek(offset, whence) }
 
 // Read is File.Read, with an EOF of its own, which the one of fs.File stands
 // for.
+//
+// vet:borrow b
 func (d *dirFile) Read(b []byte) int cant { return try d.f.Read(b) }
 
 // ReadDir makes a directory an [fs.ReadDirFile].
@@ -77,6 +81,8 @@ func (d *dirFile) Close() cant {
 // "path", not the one that the system saw.
 //
 // Allocates: the file is memory of a, which its Close gives back.
+//
+// vet:borrow name
 func (dir DirTree) Open(name string, a mem.Allocator = context.allocator) fs.File cant NotExist, Permission, Invalid {
 	fullname := dir.join(name, a)
 	if fullname == "" {
@@ -103,6 +109,9 @@ func (dir DirTree) Open(name string, a mem.Allocator = context.allocator) fs.Fil
 // with the given name in the directory. The function provides
 // robust handling for small files and special file systems.
 // Through this method, DirTree implements [fs.ReadFileFS].
+//
+// vet:borrow name
+// vet:result 1 own
 func (dir DirTree) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Invalid {
 	fullname := dir.join(name, context.allocator)
 	if fullname == "" {
@@ -114,6 +123,8 @@ func (dir DirTree) ReadFile(name string, a mem.Allocator = context.allocator) []
 
 // ReadDir reads the named directory, returning all its directory entries sorted
 // by filename. Through this method, DirTree implements [fs.ReadDirFS].
+//
+// vet:borrow name
 func (dir DirTree) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Invalid {
 	fullname := dir.join(name, context.allocator)
 	if fullname == "" {
@@ -148,6 +159,9 @@ func (dir DirTree) Lstat(name string) FileInfo cant Invalid {
 
 // ReadLink returns the destination of the named symbolic link, as [Readlink]
 // does. Through this method and Lstat, DirTree implements [fs.ReadLinkFS].
+//
+// vet:borrow name
+// vet:result 1 own
 func (dir DirTree) ReadLink(name string, a mem.Allocator = context.allocator) string cant Invalid {
 	fullname := dir.join(name, context.allocator)
 	if fullname == "" {
@@ -159,6 +173,9 @@ func (dir DirTree) ReadLink(name string, a mem.Allocator = context.allocator) st
 
 // join returns the path for name in dir, in memory of a, and "" for a name
 // that is not valid or an empty dir.
+//
+// vet:borrow name
+// vet:result 1 own
 func (dir DirTree) join(name string, a mem.Allocator) string {
 	if dir.dir == "" || !fs.ValidPath(name) || strings.IndexByte(name, 0) >= 0 {
 		return ""
@@ -188,6 +205,8 @@ func (dir DirTree) join(name string, a mem.Allocator) string {
 // while CopyFS is running are not guaranteed to be copied.
 //
 // Copying stops at and fails with the first error encountered.
+//
+// vet:borrow dir
 func CopyFS(dir string, fsys fs.FS) cant Invalid, InvalidPath {
 	// Go fails in the function of the walk. Here a tag of that function
 	// would be one that no program can name: the walk notes what cannot be
@@ -227,6 +246,9 @@ const (
 )
 
 // copyEntry copies the file d of fsys, whose path is path, into dir.
+//
+// vet:borrow dir
+// vet:borrow path
 func copyEntry(dir string, fsys fs.FS, path string, d fs.DirEntry) copyRefusal cant {
 	local, bad := filepathlite.Localize(path)
 	if bad != nil {

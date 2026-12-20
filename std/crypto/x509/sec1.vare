@@ -38,6 +38,9 @@ type ecPrivateKey struct {
 //		publicKey [1] EXPLICIT BIT STRING OPTIONAL }
 //
 // The public key is not used: the private key gives it.
+//
+// vet:borrow der
+// vet:borrow key
 func readECPrivateKey(der cryptobyte.String, key *ecPrivateKey) bool {
 	var seq, params, public cryptobyte.String
 	var hasParams, hasPublic bool
@@ -63,6 +66,10 @@ func readECPrivateKey(der cryptobyte.String, key *ecPrivateKey) bool {
 // asn1.Unmarshal does with an optional field: one with something else in it is not there,
 // and it is false for what is no header of an element and for one with nothing behind
 // its header. Nothing may follow the element inside the wrapper.
+//
+// vet:borrow seq
+// vet:borrow out
+// vet:borrow present
 func readOptionalExplicit(seq, out *cryptobyte.String, present *bool, number uint8, tag cryptobyte_asn1.Tag) bool {
 	*present = false
 	if seq.Empty() {
@@ -93,6 +100,8 @@ func readOptionalExplicit(seq, out *cryptobyte.String, present *bool, number uin
 // nextIsElement reports whether der is empty or begins with the header of an element.
 // asn1.Unmarshal reads the header of the next element to see whether an optional field
 // is there, and fails when that is none.
+//
+// vet:borrow der
 func nextIsElement(der cryptobyte.String) bool {
 	if der.Empty() {
 		return true
@@ -106,6 +115,8 @@ func nextIsElement(der cryptobyte.String) bool {
 // may be longer than der and its tag number above 30: of an element that is not the one
 // of an optional field asn1.Unmarshal looks at the header only, and cryptobyte reads
 // neither.
+//
+// vet:borrow der
 func elementHeader(der []byte) (n int, ok bool) {
 	if len(der) == 0 {
 		return 0, false
@@ -157,6 +168,8 @@ func elementHeader(der []byte) (n int, ok bool) {
 
 // readNamedCurve returns the curve of the OBJECT IDENTIFIER in der, nil when it is
 // another one, and whether there is an OBJECT IDENTIFIER.
+//
+// vet:borrow der
 func readNamedCurve(der cryptobyte.String) (elliptic.Curve, bool) {
 	var oid asn1.ObjectIdentifier
 	if !der.ReadASN1ObjectIdentifier(&oid) {
@@ -167,6 +180,8 @@ func readNamedCurve(der cryptobyte.String) (elliptic.Curve, bool) {
 }
 
 // isECPrivateKey reports whether der is such a key.
+//
+// vet:borrow der
 func isECPrivateKey(der []byte) bool {
 	var key ecPrivateKey
 	return readECPrivateKey(der, &key)
@@ -179,6 +194,8 @@ func isECPrivateKey(der []byte) bool {
 // It fails with the tags of parseECPrivateKey: OtherFormat when the key is for another
 // function of this package, Malformed, UnsupportedVersion, UnknownCurve and
 // InvalidLength; and as [ecdsa.ParseRawPrivateKey] does.
+//
+// vet:borrow der
 func ParseECPrivateKey(der []byte) ecdsa.PrivateKey cant {
 	return try parseECPrivateKey(false, nil, der)
 }
@@ -187,6 +204,8 @@ func ParseECPrivateKey(der []byte) ecdsa.PrivateKey cant {
 // The named curve may be provided from another source (such as
 // the PKCS8 container) - if hasCurve is true then use this instead of the OID
 // that may exist in the EC private key structure.
+//
+// vet:borrow der
 func parseECPrivateKey(hasCurve bool, curve elliptic.Curve, der []byte) ecdsa.PrivateKey cant OtherFormat, Malformed, UnsupportedVersion, UnknownCurve, InvalidLength {
 	var privKey ecPrivateKey
 	if !readECPrivateKey(der, &privKey) {

@@ -29,6 +29,8 @@ type AEADX struct {
 // nonces are randomly generated.
 //
 // It fails with BadKeyLength for a key that is not 32 bytes long.
+//
+// vet:borrow key
 func NewX(key []byte) AEADX cant BadKeyLength {
 	if len(key) != KeySize {
 		fail BadKeyLength("chacha20poly1305: bad key length", size: len(key))
@@ -60,6 +62,10 @@ func (x *AEADX) Overhead() int {
 
 // Seal encrypts and authenticates plaintext and authenticates additionalData, as
 // [crypto/cipher.AEAD] says.
+//
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func (x *AEADX) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
 	x.checkMade()
 	if len(nonce) != NonceSizeX {
@@ -81,6 +87,11 @@ func (x *AEADX) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte)
 
 // Open decrypts and authenticates ciphertext and authenticates additionalData, as
 // [crypto/cipher.AEAD] says.
+//
+// vet:borrow dst
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func (x *AEADX) Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed {
 	x.checkMade()
 	if len(nonce) != NonceSizeX {
@@ -98,6 +109,8 @@ func (x *AEADX) Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byt
 
 // derive returns the key and the nonce of ChaCha20-Poly1305 for a nonce of 24
 // bytes.
+//
+// vet:borrow nonce
 func (x *AEADX) derive(nonce []byte) (key [KeySize]byte, cNonce [NonceSize]byte) {
 	key, _ = chacha20.HChaCha20(x.key[:], nonce[0:16])
 

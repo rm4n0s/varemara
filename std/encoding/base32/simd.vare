@@ -35,6 +35,9 @@ const (
 // --- encoding ---
 
 // overlaps reports whether x and y share a byte.
+//
+// vet:borrow x
+// vet:borrow y
 func overlaps(x, y []byte) bool {
 	return len(x) > 0 && len(y) > 0 &&
 		uintptr(unsafe.Pointer(&x[0])) <= uintptr(unsafe.Pointer(&y[len(y)-1])) &&
@@ -44,6 +47,10 @@ func overlaps(x, y []byte) bool {
 // encodeVector encodes 10 bytes into 16 characters in each turn, while 16
 // bytes are there to read and dst has room for 16. It returns the number of
 // bytes that it took, a multiple of 10. dst shares nothing with src.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu ssse3
 func (enc *Encoding) encodeVector(dst, src []byte) int {
 	// The place k of a group of 5 bytes has its number from the bit 5*k on:
@@ -70,6 +77,8 @@ func (enc *Encoding) encodeVector(dst, src []byte) int {
 // --- decoding ---
 
 // standard reports whether the alphabet is that of name.
+//
+// vet:borrow name
 func (enc *Encoding) standard(name string) bool {
 	a := bytesOf(name)
 	return simd.LoadU8x16(enc.encode[:]).Eq(simd.LoadU8x16(a)).And(simd.LoadU8x16(enc.encode[16:]).Eq(simd.LoadU8x16(a[16:]))).All()
@@ -79,6 +88,10 @@ func (enc *Encoding) standard(name string) bool {
 // src, while dst has room for them. It returns the number of characters that
 // it took and of bytes that it wrote. A block with a character that is no
 // symbol, padding among them, and every block of another alphabet are left.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu ssse3
 func (enc *Encoding) decodeVector(dst, src []byte) (used, done int) {
 	// The first range of the alphabet, and how many symbols it has; the
@@ -121,6 +134,8 @@ func (enc *Encoding) decodeVector(dst, src []byte) (used, done int) {
 
 // newlineBlocks looks at blocks of 64 bytes for '\r' and '\n'. It returns -1
 // when one has either, and else where the blocks end.
+//
+// vet:borrow src
 func newlineBlocks(src []byte) int {
 	cr, lf := simd.SplatU8x16('\r'), simd.SplatU8x16('\n')
 	i := 0
@@ -140,6 +155,9 @@ func newlineBlocks(src []byte) int {
 // block without a new line is moved as a whole. dst may be src itself: a block
 // is read before it is written, and nothing behind it is written over. It
 // returns how many bytes it took and how many it wrote.
+//
+// vet:borrow dst
+// vet:borrow src
 func stripBlocks(dst, src []byte) (used, done int) {
 	cr, lf := simd.SplatU8x16('\r'), simd.SplatU8x16('\n')
 	i, offset := 0, 0

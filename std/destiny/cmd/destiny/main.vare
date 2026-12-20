@@ -82,6 +82,8 @@ func main() {
 // explain writes an error of run for a person, in memory of a. (The
 // message of an error is a constant here: what Go's has besides is in the
 // metadata.)
+//
+// vet:result 1 own
 func explain(err error, a mem.Allocator) string {
 	why, _ := err.String("why")
 	switch err {
@@ -108,11 +110,14 @@ type list struct{ values [dynamic]string }
 
 func newList(a mem.Allocator) list { return list{make([dynamic]string, 0, 0, a)} }
 
+// vet:result 1 own
 func (l *list) String(a mem.Allocator) string { return strings.Join(l.values[:], ",", a) }
 
 func (l *list) Set(v string) { l.values = append(l.values, v) }
 
 // routes returns the values as routes, in memory of a.
+//
+// vet:result 1 own
 func (l *list) routes(a mem.Allocator) []route {
 	routes := make([]route, len(l.values), a)
 	for i, v := range l.values {
@@ -272,6 +277,9 @@ func parse(args []string, a mem.Allocator) (*options, []string) cant Usage {
 
 // canonical returns the JSON of an array or an object with its keys in order and without white space, so that equal values have
 // equal texts; "" for a text that is neither. It is memory of a.
+//
+// vet:borrow text
+// vet:result 1 own
 func canonical(text string, a mem.Allocator) string {
 	if text == "" || text[0] != '[' && text[0] != '{' {
 		return ""
@@ -336,6 +344,9 @@ type count struct {
 }
 
 // counter returns the count with the name given. The map and what is in it are memory of a, the name too.
+//
+// vet:borrow counts
+// vet:borrow name
 func counter(counts *map[string]*count, name string, a mem.Allocator) *count {
 	if c, ok := (*counts)[name]; ok {
 		return c
@@ -437,6 +448,8 @@ func reason(err error) string {
 
 // read reads a file, which may be packed with gzip, into the tree. With a broken line the tree has the leaves of the lines before
 // it, and the error is the one of destiny.Tree.Load. What it needs is memory of a, which is an arena.
+//
+// vet:borrow tree
 func read(name string, tree *destiny.Tree, a mem.Allocator) cant OpenFailed {
 	f, err := os.Open(name)
 	if err != nil {
@@ -463,6 +476,7 @@ type ending struct {
 	last [4]byte
 }
 
+// vet:borrow p
 func (e *ending) Read(p []byte) int cant {
 	n := try e.r.Read(p)
 	if n >= len(e.last) {
@@ -484,6 +498,7 @@ type unfinished struct {
 	file *ending
 }
 
+// vet:borrow p
 func (u *unfinished) Read(p []byte) int cant EOF {
 	n, err := u.r.Read(p)
 	if err != nil && err.Tag == gzip.Reader.Read.UnexpectedEOF && u.file.last == flushed {
@@ -494,6 +509,8 @@ func (u *unfinished) Read(p []byte) int cant EOF {
 }
 
 // leaves appends a line for each leaf, in the order they grew.
+//
+// vet:borrow tree
 func leaves(out [dynamic]byte, tree *destiny.Tree) [dynamic]byte {
 	arena := mem.NewArena(4 << 10)
 	defer arena.Destroy()
@@ -521,6 +538,8 @@ func leaves(out [dynamic]byte, tree *destiny.Tree) [dynamic]byte {
 }
 
 // byCount returns the names, the most frequent first, in memory of a.
+//
+// vet:result 1 own
 func byCount(counts map[string]*count, a mem.Allocator) []string {
 	names := maps.Keys(counts, a)
 	slices.SortFunc(names, func(x, y string) int {
@@ -555,6 +574,7 @@ func followed(out [dynamic]byte, counts map[string]*count, a mem.Allocator) [dyn
 // A line is what a FlagSet prints: the text of a mistake.
 type line struct{ text [dynamic]byte }
 
+// vet:borrow p
 func (l *line) Write(p []byte) int {
 	l.text = append(l.text, p...)
 	return len(p)

@@ -18,6 +18,8 @@ import (
 //
 // Go's test also looks whether a block that is too short, and two that overlap in
 // part, are a panic. A panic ends the program here: see testdata/run/21.4-panic-*.
+//
+// vet:borrow t
 func TestBlock(t *testing.T, block cipher.Block) {
 	blockSize := block.BlockSize()
 
@@ -58,6 +60,7 @@ func TestBlock(t *testing.T, block cipher.Block) {
 	})
 }
 
+// vet:borrow t
 func testCipher(t *testing.T, cipher func(dst, src []byte), blockSize int) {
 	t.Run("AlterInput", func(t *testing.T) {
 		rng := NewRand(t)

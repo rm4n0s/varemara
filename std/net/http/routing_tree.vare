@@ -57,6 +57,8 @@ func (root *routingNode) addPattern(p *pattern, h Handler) {
 // addSegments adds the given segments to the tree rooted at n.
 // If there are no segments, then n is a leaf node that holds
 // the given pattern and handler.
+//
+// vet:borrow segs
 func (n *routingNode) addSegments(segs []segment, p *pattern, h Handler) {
 	if len(segs) == 0 {
 		n.set(p, h)
@@ -120,6 +122,8 @@ func (n *routingNode) findChild(key string) *routingNode {
 // then matches will have "a" and "c", behind what it had. They are parts of path,
 // or memory of a when they were escaped. matches may be nil. (In Go they are the
 // second return value.)
+//
+// vet:borrow matches
 func (root *routingNode) match(host, method, path string, matches *[dynamic]string, a mem.Allocator) *routingNode {
 	if host != "" {
 		// There is a host. If there is a pattern that specifies that host and it
@@ -135,6 +139,8 @@ func (root *routingNode) match(host, method, path string, matches *[dynamic]stri
 // matchMethodAndPath matches the method and path.
 // Its return values are the same as [routingNode.match].
 // The receiver should be a child of the root.
+//
+// vet:borrow matches
 func (n *routingNode) matchMethodAndPath(method, path string, matches *[dynamic]string, a mem.Allocator) *routingNode {
 	if n == nil {
 		return nil
@@ -157,6 +163,8 @@ func (n *routingNode) matchMethodAndPath(method, path string, matches *[dynamic]
 // Its return values are the same as [routingNode.match].
 // matchPath calls itself recursively. The matches argument holds the wildcard matches
 // found so far. When there is no match, it is left as it was.
+//
+// vet:borrow matches
 func (n *routingNode) matchPath(path string, matches *[dynamic]string, a mem.Allocator) *routingNode {
 	if n == nil {
 		return nil
@@ -245,6 +253,7 @@ func (root *routingNode) matchingMethods(host, path string, methodSet *[dynamic]
 	}
 }
 
+// vet:borrow set
 func addMethod(set *[dynamic]string, method string) {
 	if !slices.Contains((*set)[:], method) {
 		*set = append(*set, method)

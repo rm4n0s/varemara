@@ -17,6 +17,8 @@ import "unsafe"
 // and the whole route when nothing set the fate. It returns how many
 // steps that are. They are written to out from the outermost inwards;
 // when out has room for fewer, it gets the innermost ones.
+//
+// vet:borrow out
 func LeafSteps(out []Step) int {
 	c := currentContext()
 	n := routeLen(c.Route)
@@ -38,6 +40,9 @@ func LeafSteps(out []Step) int {
 // that the leaf depends on nothing else. It has no steps: a leaf has its
 // route from its tree. It returns nil when a is nil or has no memory.
 // FreeRecord gives the block back.
+//
+// vet:borrow site
+// vet:borrow metas
 func NewRecord(site *Site, metas *Meta, n int, a Allocator) unsafe.Pointer {
 	if a == nil {
 		return nil
@@ -114,6 +119,9 @@ func Outcomes() []Outcome {
 // StepsRoute returns the text of the route with the steps given and the
 // tag t at its end, "World.Step->Orc.hurt.Damaged", in memory of the
 // allocator a. No memory is a panic, as for new.
+//
+// vet:borrow steps
+// vet:borrow t
 func StepsRoute(steps []Step, t *Tag, a Allocator) route {
 	if len(steps) == 0 || t == nil {
 		return route("")
@@ -125,6 +133,9 @@ func StepsRoute(steps []Step, t *Tag, a Allocator) route {
 // StepsHas reports whether the route with the steps given and the tag t
 // at its end has the route part (SPEC §8.5), as errHasRoute does for an
 // error. It allocates nothing.
+//
+// vet:borrow steps
+// vet:borrow t
 func StepsHas(steps []Step, t *Tag, part route) bool {
 	if len(steps) == 0 || t == nil {
 		return false
@@ -139,6 +150,8 @@ func StepsHas(steps []Step, t *Tag, part route) bool {
 
 // RecordInt returns an integer of the metadata, and whether the key has
 // one.
+//
+// vet:borrow key
 func RecordInt(rec unsafe.Pointer, key string) (int64, bool) {
 	if rec == nil {
 		return 0, false
@@ -148,6 +161,8 @@ func RecordInt(rec unsafe.Pointer, key string) (int64, bool) {
 
 // RecordFloat returns a float of the metadata, or an integer as a
 // float, and whether the key has one of the two.
+//
+// vet:borrow key
 func RecordFloat(rec unsafe.Pointer, key string) (float64, bool) {
 	if rec == nil {
 		return 0, false
@@ -157,6 +172,8 @@ func RecordFloat(rec unsafe.Pointer, key string) (float64, bool) {
 
 // RecordBool returns a bool of the metadata, and whether the key has
 // one.
+//
+// vet:borrow key
 func RecordBool(rec unsafe.Pointer, key string) (bool, bool) {
 	if rec == nil {
 		return false, false
@@ -166,6 +183,8 @@ func RecordBool(rec unsafe.Pointer, key string) (bool, bool) {
 
 // RecordString returns a string of the metadata, whose bytes are in the
 // record and live as long as it, and whether the key has one.
+//
+// vet:borrow key
 func RecordString(rec unsafe.Pointer, key string) (string, bool) {
 	if rec == nil {
 		return "", false
@@ -174,6 +193,8 @@ func RecordString(rec unsafe.Pointer, key string) (string, bool) {
 }
 
 // RecordTag returns a tag of the metadata, and whether the key has one.
+//
+// vet:borrow key
 func RecordTag(rec unsafe.Pointer, key string) (tag, bool) {
 	if rec == nil {
 		var none tag

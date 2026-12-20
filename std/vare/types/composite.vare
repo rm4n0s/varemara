@@ -9,6 +9,8 @@ import (
 )
 
 // constInt64 returns the value of the integer constant x, or -1.
+//
+// vet:borrow x
 func constInt64(x *operand) int64 {
 	if x.mode != constant_ {
 		return -1
@@ -20,6 +22,9 @@ func constInt64(x *operand) int64 {
 }
 
 // addressOf checks "&x". x holds the operand already.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) addressOf(x *operand, e *ast.UnaryExpr) {
 	// Something with an address, or a composite literal: SPEC §11.3 lets
 	// no operator allocate, so the literal is a hidden variable of the
@@ -49,6 +54,9 @@ func (check *Checker) addressOf(x *operand, e *ast.UnaryExpr) {
 }
 
 // indirect checks "*x" for a value x.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) indirect(x *operand, e *ast.StarExpr) {
 	if x.isNil() {
 		check.errorf(x.Pos(), invalidOp+"cannot indirect nil")
@@ -68,6 +76,8 @@ func (check *Checker) indirect(x *operand, e *ast.StarExpr) {
 
 // rangeStmt checks "for key, value := range x" over an array, a pointer
 // to an array or a slice.
+//
+// vet:borrow s
 func (check *Checker) rangeStmt(inner stmtContext, s *ast.RangeStmt) {
 	check.openScope(s, "range")
 	defer check.closeScope()

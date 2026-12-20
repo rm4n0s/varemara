@@ -32,6 +32,9 @@ const nan64 = 0x7FF8000000000001
 
 // Marshal returns the file of the input in Go's format: the line "go test fuzz
 // v1" and a line for each argument. It is memory of a.
+//
+// vet:borrow args
+// vet:result 1 own
 func Marshal(args []testing.FuzzValue, a mem.Allocator = context.allocator) []byte {
 	var b strings.Builder
 	defer b.Free()
@@ -45,6 +48,8 @@ func Marshal(args []testing.FuzzValue, a mem.Allocator = context.allocator) []by
 }
 
 // writeValue writes one argument in the form of a line.
+//
+// vet:borrow b
 func writeValue(b *strings.Builder, v testing.FuzzValue) {
 	switch v.Kind {
 	case testing.FuzzBytes:
@@ -96,6 +101,8 @@ func writeValue(b *strings.Builder, v testing.FuzzValue) {
 }
 
 // writeNumber writes an integer or a float as "type(value)".
+//
+// vet:borrow b
 func writeNumber(b *strings.Builder, v testing.FuzzValue) {
 	b.WriteString(v.Kind.String())
 	b.WriteString("(")
@@ -115,6 +122,9 @@ func writeNumber(b *strings.Builder, v testing.FuzzValue) {
 // Unmarshal reads the file of an input. The bytes of its values are memory of
 // a. It returns what is wrong with the file, and no values, when it is not one
 // of Go's.
+//
+// vet:borrow data
+// vet:result 1 own
 func Unmarshal(data []byte, a mem.Allocator = context.allocator) ([]testing.FuzzValue, string) {
 	if len(data) == 0 {
 		return nil, "cannot unmarshal empty string"
@@ -144,6 +154,8 @@ func Unmarshal(data []byte, a mem.Allocator = context.allocator) ([]testing.Fuzz
 }
 
 // parseValue reads one line, "type(value)".
+//
+// vet:borrow line
 func parseValue(line string, a mem.Allocator) (testing.FuzzValue, string) {
 	var none testing.FuzzValue
 	open := strings.IndexByte(line, '(')
@@ -236,6 +248,8 @@ func parseValue(line string, a mem.Allocator) (testing.FuzzValue, string) {
 }
 
 // unquote reads the literal of a string.
+//
+// vet:borrow typ
 func unquote(arg, typ string) (string, string) {
 	if arg == "" || arg[0] != '"' && arg[0] != '`' {
 		return "", strings.Concat(context.temp, "string literal required for type ", typ)
@@ -248,6 +262,8 @@ func unquote(arg, typ string) (string, string) {
 }
 
 // integer reads a signed integer of the width.
+//
+// vet:borrow arg
 func integer(arg string, kind testing.FuzzKind, bits int) (testing.FuzzValue, string) {
 	n, err := strconv.ParseInt(arg, 0, bits)
 	if err != nil {
@@ -257,6 +273,8 @@ func integer(arg string, kind testing.FuzzKind, bits int) (testing.FuzzValue, st
 }
 
 // unsigned reads an unsigned integer of the width.
+//
+// vet:borrow arg
 func unsigned(arg string, kind testing.FuzzKind, bits int) (testing.FuzzValue, string) {
 	n, err := strconv.ParseUint(arg, 0, bits)
 	if err != nil {
@@ -266,6 +284,8 @@ func unsigned(arg string, kind testing.FuzzKind, bits int) (testing.FuzzValue, s
 }
 
 // float reads a float of the width: a literal, an integer, +Inf, -Inf or NaN.
+//
+// vet:borrow arg
 func float(arg string, bits int) (testing.FuzzValue, string) {
 	f, err := strconv.ParseFloat(arg, bits)
 	if err != nil {

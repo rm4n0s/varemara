@@ -34,6 +34,9 @@ const (
 // the other when it is false.
 //
 // It keeps h, and the caller frees the DRBG with Free.
+//
+// vet:borrow entropy
+// vet:borrow nonce
 func newDRBG(h hash.Hash, entropy, nonce []byte, aligned bool, s ...[]byte) hmacDRBG {
 	// HMAC_DRBG_Instantiate_algorithm, per Section 10.1.2.3.
 	d := hmacDRBG{hK: mac{h: h}}
@@ -78,6 +81,10 @@ func newDRBG(h hash.Hash, entropy, nonce []byte, aligned bool, s ...[]byte) hmac
 //
 // This should only be used for tests. hmacDRBG is not intended to be
 // used directly.
+//
+// vet:borrow entropy
+// vet:borrow nonce
+// vet:borrow s
 func TestingOnlyNewDRBG(h hash.Hash, entropy, nonce []byte, s []byte) hmacDRBG {
 	return newDRBG(h, entropy, nonce, false, s)
 }
@@ -95,6 +102,7 @@ func (d *hmacDRBG) nextV() {
 	d.V = d.hK.Sum(d.V)
 }
 
+// vet:borrow h
 func pad000(h *mac, writtenSoFar int) {
 	var zeros [64]byte
 	blockSize := h.h.BlockSize()
@@ -110,6 +118,8 @@ func pad000(h *mac, writtenSoFar int) {
 }
 
 // Generate produces at most maxRequestSize bytes of random data in out.
+//
+// vet:borrow out
 func (d *hmacDRBG) Generate(out []byte) {
 	// HMAC_DRBG_Generate_algorithm, per Section 10.1.2.5.
 	if len(out) > maxRequestSize {
@@ -175,6 +185,7 @@ func (m *mac) start(pad byte) {
 	}
 }
 
+// vet:borrow p
 func (m *mac) Write(p []byte) {
 	// A hash never fails.
 	_, _ = m.h.Write(p)

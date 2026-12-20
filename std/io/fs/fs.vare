@@ -77,6 +77,8 @@ type FS interface {
 // See the [Path Names] section for more details.
 //
 // [Path Names]: https://pkg.go.dev/io/fs#hdr-Path_Names
+//
+// vet:borrow name
 func ValidPath(name string) bool {
 	if !utf8.ValidString(name) {
 		return false
@@ -296,6 +298,8 @@ const (
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (m FileMode) String(a mem.Allocator = context.allocator) string {
 	const str = "dalTLDpSugct?"
 	var buf [32]byte // Mode is uint32.

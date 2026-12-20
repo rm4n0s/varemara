@@ -116,6 +116,8 @@ type PalettedImage interface {
 //
 // This panics instead of returning an error because of backwards
 // compatibility. The NewXxx functions do not return an error.
+//
+// vet:borrow imageTypeName
 func pixelBufferLength(bytesPerPixel int, r Rectangle, imageTypeName string) int {
 	totalLength := mul3NonNeg(bytesPerPixel, r.Dx(), r.Dy())
 	if totalLength < 0 {
@@ -286,6 +288,8 @@ func (p *RGBA) opaqueGeneric() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [RGBA.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewRGBA(r Rectangle, a mem.Allocator = context.allocator) *RGBA {
 	m := new(RGBA, a)
 	m.Pix = make([]uint8, pixelBufferLength(4, r, "RGBA"), a)
@@ -454,6 +458,8 @@ func (p *RGBA64) opaqueGeneric() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [RGBA64.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewRGBA64(r Rectangle, a mem.Allocator = context.allocator) *RGBA64 {
 	m := new(RGBA64, a)
 	m.Pix = make([]uint8, pixelBufferLength(8, r, "RGBA64"), a)
@@ -632,6 +638,8 @@ func (p *NRGBA) opaqueGeneric() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [NRGBA.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewNRGBA(r Rectangle, a mem.Allocator = context.allocator) *NRGBA {
 	m := new(NRGBA, a)
 	m.Pix = make([]uint8, pixelBufferLength(4, r, "NRGBA"), a)
@@ -827,6 +835,8 @@ func (p *NRGBA64) opaqueGeneric() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [NRGBA64.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewNRGBA64(r Rectangle, a mem.Allocator = context.allocator) *NRGBA64 {
 	m := new(NRGBA64, a)
 	m.Pix = make([]uint8, pixelBufferLength(8, r, "NRGBA64"), a)
@@ -986,6 +996,8 @@ func (p *Alpha) opaqueGeneric() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [Alpha.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewAlpha(r Rectangle, a mem.Allocator = context.allocator) *Alpha {
 	m := new(Alpha, a)
 	m.Pix = make([]uint8, pixelBufferLength(1, r, "Alpha"), a)
@@ -1148,6 +1160,8 @@ func (p *Alpha16) opaqueGeneric() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [Alpha16.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewAlpha16(r Rectangle, a mem.Allocator = context.allocator) *Alpha16 {
 	m := new(Alpha16, a)
 	m.Pix = make([]uint8, pixelBufferLength(2, r, "Alpha16"), a)
@@ -1277,6 +1291,8 @@ func (p *Gray) Opaque() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [Gray.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewGray(r Rectangle, a mem.Allocator = context.allocator) *Gray {
 	m := new(Gray, a)
 	m.Pix = make([]uint8, pixelBufferLength(1, r, "Gray"), a)
@@ -1409,6 +1425,8 @@ func (p *Gray16) Opaque() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [Gray16.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewGray16(r Rectangle, a mem.Allocator = context.allocator) *Gray16 {
 	m := new(Gray16, a)
 	m.Pix = make([]uint8, pixelBufferLength(2, r, "Gray16"), a)
@@ -1550,6 +1568,8 @@ func (p *CMYK) Opaque() bool {
 //
 // Allocates: the image and its pixels, two blocks of a. [CMYK.Free] gives
 // both back.
+//
+// vet:result 1 own
 func NewCMYK(r Rectangle, a mem.Allocator = context.allocator) *CMYK {
 	m := new(CMYK, a)
 	m.Pix = make([]uint8, pixelBufferLength(4, r, "CMYK"), a)
@@ -1741,6 +1761,8 @@ func (p *Paletted) Opaque() bool {
 // Allocates: the image and its pixels, two blocks of a. [Paletted.Free] gives
 // both back. The palette is not copied and not owned: it must live as long as
 // the image does, and whoever made it frees it ([color.Palette.Free]).
+//
+// vet:result 1 own
 func NewPaletted(r Rectangle, p color.Palette, a mem.Allocator = context.allocator) *Paletted {
 	m := new(Paletted, a)
 	m.Pix = make([]uint8, pixelBufferLength(1, r, "Paletted"), a)

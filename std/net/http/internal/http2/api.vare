@@ -81,6 +81,8 @@ type ClientRequest struct {
 // We can drop it if we ever get rid of or rework that function.
 //
 // Allocates: the copy is a block of a.
+//
+// vet:result 1 own
 func (req *ClientRequest) Clone(a mem.Allocator = context.allocator) *ClientRequest {
 	c := new(ClientRequest, a)
 	*c = ClientRequest{

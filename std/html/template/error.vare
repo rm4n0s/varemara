@@ -240,6 +240,8 @@ const (
 
 // Error returns the text of the error: Go's Error method. Allocates: the
 // caller frees it with strings.Free(s, a).
+//
+// vet:result 1 own
 func (e *escError) Error(a mem.Allocator = context.allocator) string {
 	switch {
 	case e.Node != nil:
@@ -258,6 +260,9 @@ func (e *escError) Error(a mem.Allocator = context.allocator) string {
 //
 // Allocates: the error and its description are new memory of the allocator of
 // the context (the arena of the name space while a template is escaped).
+//
+// vet:borrow f
+// vet:result 1 own
 func errorf(k ErrorCode, node parse.Node, line int, f string, args ...any) *escError {
 	return ptr(context.allocator, escError{k, node, "", line, fmt.SprintfIn(context.allocator, f, args...)})
 }

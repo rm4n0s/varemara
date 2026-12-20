@@ -158,6 +158,8 @@ import (
 // free(b, a). While it works Marshal takes more blocks of a, also for what
 // the methods of the program return, and gives them back; when it fails,
 // it has given back every block.
+//
+// vet:result 1 own
 func Marshal(v any, a mem.Allocator = context.allocator) []byte cant Unsupported {
 	var e encodeState
 	e.init(a)
@@ -204,6 +206,10 @@ func Marshal(v any, a mem.Allocator = context.allocator) []byte cant Unsupported
 //
 // Allocates: the result is one block of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow prefix
+// vet:borrow indent
+// vet:result 1 own
 func MarshalIndent(v any, prefix, indent string, a mem.Allocator = context.allocator) []byte cant Syntax {
 	b := try Marshal(v, a)
 	defer free(b, a)
@@ -249,12 +255,18 @@ type stringHeader struct {
 
 // bytesOf returns the bytes of s as a slice that must not be written to:
 // nothing is copied.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	h := sliceHeader{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))
 }
 
 // stringOf returns the bytes of b as a string: nothing is copied.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func stringOf(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -337,6 +349,8 @@ func (e *encodeState) marshal(v any) bool {
 }
 
 // string writes s as a JSON string.
+//
+// vet:borrow s
 func (e *encodeState) string(s []byte) {
 	e.buf = appendString(e.buf, s, e.escapeHTML)
 }
@@ -345,6 +359,8 @@ func (e *encodeState) string(s []byte) {
 // jsonwire.AppendString, which escapes '<', '>' and '&' too; without, the
 // text between these characters goes through the same function, and they
 // stay as they are.
+//
+// vet:borrow src
 func appendString(dst [dynamic]byte, src []byte, escapeHTML bool) [dynamic]byte {
 	if escapeHTML {
 		return jsonwire.AppendString(dst, src)
@@ -365,6 +381,8 @@ func appendString(dst [dynamic]byte, src []byte, escapeHTML bool) [dynamic]byte 
 
 // compact writes the JSON src without its white space. It returns false
 // when src is no JSON.
+//
+// vet:borrow src
 func (e *encodeState) compact(src []byte) bool {
 	if e.scan == nil {
 		e.scan = new(scanner, e.a)
@@ -374,6 +392,8 @@ func (e *encodeState) compact(src []byte) bool {
 
 // unsupported notes that a value of the type typ cannot be encoded, and
 // returns false.
+//
+// vet:borrow typ
 func (e *encodeState) unsupported(kind int, typ *runtime.Type) bool {
 	e.errKind = kind
 	e.errType = typ.Name
@@ -420,6 +440,8 @@ func (e *encodeState) leave() {
 
 // isEmptyValue reports whether the value of the type typ at p is one that
 // the option omitempty leaves out.
+//
+// vet:borrow typ
 func isEmptyValue(typ *runtime.Type, p unsafe.Pointer) bool {
 	switch typ.Kind {
 	case runtime.KindArray:
@@ -454,6 +476,8 @@ type isZeroer interface {
 // isZeroField reports whether the option omitzero leaves the field of the
 // type typ at p out: what its method IsZero says when it has one, and
 // whether it is the zero value of its type otherwise.
+//
+// vet:borrow typ
 func isZeroField(typ *runtime.Type, p unsafe.Pointer) bool {
 	if typ.Methods {
 		var tab runtime.Itab
@@ -490,6 +514,8 @@ func isZeroField(typ *runtime.Type, p unsafe.Pointer) bool {
 // value of its type, as the option omitzero asks: Go's reflect.Value.IsZero.
 // A float is zero when it compares equal to 0, so -0 is, and a string when
 // it has no bytes.
+//
+// vet:borrow typ
 func isZeroValue(typ *runtime.Type, p unsafe.Pointer) bool {
 	switch typ.Kind {
 	case runtime.KindBool:
@@ -529,6 +555,8 @@ func isZeroValue(typ *runtime.Type, p unsafe.Pointer) bool {
 
 // readUint returns the integer of the type typ at p as it lies in
 // memory, without its sign.
+//
+// vet:borrow typ
 func readUint(typ *runtime.Type, p unsafe.Pointer) uint64 {
 	switch typ.Size {
 	case 1:
@@ -542,6 +570,8 @@ func readUint(typ *runtime.Type, p unsafe.Pointer) uint64 {
 }
 
 // readInt returns the integer of the type typ at p, with its sign.
+//
+// vet:borrow typ
 func readInt(typ *runtime.Type, p unsafe.Pointer) int64 {
 	switch typ.Size {
 	case 1:
@@ -558,6 +588,8 @@ func readInt(typ *runtime.Type, p unsafe.Pointer) int64 {
 // is asked for its methods, or, with addr set, the pointer to it when that
 // has methods which the value has not: Go's v.Addr(). tab is a variable of
 // the caller (runtime.InterfaceOf).
+//
+// vet:borrow tab
 func methodsOf(tab *runtime.Itab, typ *runtime.Type, p unsafe.Pointer, addr bool) any {
 	if addr && typ.Shape != nil && typ.Shape.Ptr != nil {
 		return runtime.InterfaceOf(tab, typ.Shape.Ptr, p)
@@ -580,6 +612,8 @@ type tried struct {
 // its MarshalText. With textOnly set, the value was held by an interface type
 // that has a MarshalText and no MarshalJSON: Go then calls MarshalText, also
 // for a value that has both.
+//
+// vet:borrow typ
 func (e *encodeState) marshaler(typ *runtime.Type, p unsafe.Pointer, addr, textOnly bool) tried {
 	var tab runtime.Itab
 	v := methodsOf(&tab, typ, p, addr)
@@ -710,12 +744,16 @@ func (e *encodeState) value(typ *runtime.Type, p unsafe.Pointer, quoted, addr bo
 // isBytes reports whether the type typ, a slice or a dynamic array, is
 // written as a base64 string. Byte slices get special treatment; arrays
 // don't.
+//
+// vet:borrow typ
 func isBytes(typ *runtime.Type) bool {
 	elem := typ.Shape.Elem
 	return elem.Kind == runtime.KindUint8 && !hasMarshaler(elem)
 }
 
 // leaf is value for a value that has no others in it.
+//
+// vet:borrow typ
 func (e *encodeState) leaf(typ *runtime.Type, p unsafe.Pointer, quoted bool) bool {
 	if typ == e.rawType {
 		return e.raw(typ, p)
@@ -806,6 +844,8 @@ func (e *encodeState) leaf(typ *runtime.Type, p unsafe.Pointer, quoted bool) boo
 
 // hasMarshaler reports whether a value of the type typ, or its address,
 // has a MarshalJSON or a MarshalText.
+//
+// vet:borrow typ
 func hasMarshaler(typ *runtime.Type) bool {
 	if !typ.Methods {
 		return false
@@ -823,6 +863,8 @@ func hasMarshaler(typ *runtime.Type) bool {
 // hasTextOnly reports whether the interface type typ has a MarshalText and no
 // MarshalJSON. Go picks the method by the type of a field or an element, and
 // for one of such a type it is MarshalText.
+//
+// vet:borrow typ
 func hasTextOnly(typ *runtime.Type) bool {
 	if !typ.Methods {
 		return false
@@ -839,6 +881,8 @@ func hasTextOnly(typ *runtime.Type) bool {
 
 // float writes a number of bits bits as Go writes it: the shortest text
 // that reads back as the same number, in the form of ES6.
+//
+// vet:borrow typ
 func (e *encodeState) float(typ *runtime.Type, f float64, bits int, quoted bool) bool {
 	if f != f || f > maxFloat64 || f < -maxFloat64 {
 		switch {
@@ -887,6 +931,7 @@ func (e *encodeState) float(typ *runtime.Type, f float64, bits int, quoted bool)
 
 const maxFloat64 = 0x1p1023 * (1 + (1 - 0x1p-52))
 
+// vet:borrow s
 func isValidNumber(s string) bool {
 	// This function implements the JSON numbers grammar.
 	// See https://tools.ietf.org/html/rfc7159#section-6
@@ -949,6 +994,8 @@ func isValidNumber(s string) bool {
 // jsonFields returns the fields that JSON has for the struct that sh is the
 // shape of: its own fields, or for a struct with embedded fields the list
 // that the compiler made from them (SPEC §21, Go's typeFields).
+//
+// vet:borrow sh
 func jsonFields(sh *runtime.Shape) []runtime.ShapeField {
 	if sh.JSON != nil {
 		return sh.JSON
@@ -985,6 +1032,8 @@ func storePointer(at unsafe.Pointer, q unsafe.Pointer) {
 // the way are followed, and a pointer among them that is nil makes the
 // result nil (Go skips such a field when it writes). The second result says
 // whether a pointer was followed: what lies behind one has an address.
+//
+// vet:borrow f
 func throughEmbedded(f *runtime.ShapeField, p unsafe.Pointer) (inner unsafe.Pointer, pointed bool) {
 	for i := range f.Via {
 		step := &f.Via[i]
@@ -1000,6 +1049,8 @@ func throughEmbedded(f *runtime.ShapeField, p unsafe.Pointer) (inner unsafe.Poin
 }
 
 // structValue writes a struct as an object: its fields in their order.
+//
+// vet:borrow typ
 func (e *encodeState) structValue(typ *runtime.Type, p unsafe.Pointer, addr bool) bool {
 	var next byte = '{'
 	outer := e.field
@@ -1094,6 +1145,8 @@ func (e *encodeState) mapValue(typ *runtime.Type, p unsafe.Pointer) bool {
 // their keys, and the block with the text of integer keys. It writes a nil
 // map itself. It returns false when the map cannot be written, and has
 // given back everything then.
+//
+// vet:result 1 own
 func (e *encodeState) mapKeys(typ *runtime.Type, m unsafe.Pointer) (sv []keyed, digits [dynamic]byte, ok bool) {
 	kt := typ.Shape.Key
 	isText := false // the keys have a MarshalText
@@ -1159,6 +1212,8 @@ func (e *encodeState) mapKeys(typ *runtime.Type, m unsafe.Pointer) (sv []keyed, 
 }
 
 // freeKeys gives back what mapKeys returned.
+//
+// vet:own sv
 func (e *encodeState) freeKeys(sv []keyed, digits [dynamic]byte) {
 	for i := range sv {
 		free(sv[i].b, e.a)
@@ -1169,6 +1224,8 @@ func (e *encodeState) freeKeys(sv []keyed, digits [dynamic]byte) {
 
 // hasMarshalText reports whether a value of the type typ has a MarshalText
 // by itself.
+//
+// vet:borrow typ
 func hasMarshalText(typ *runtime.Type) bool {
 	if !typ.Methods {
 		return false
@@ -1181,6 +1238,8 @@ func hasMarshalText(typ *runtime.Type) bool {
 // textKey returns the text of the key of the type kt at k, from its
 // MarshalText, and false when that failed. It is Go's resolveKeyName for
 // such a key.
+//
+// vet:borrow kt
 func (e *encodeState) textKey(kt *runtime.Type, k unsafe.Pointer) ([]byte, bool) {
 	if kt.Kind == runtime.KindPointer && *(*unsafe.Pointer)(k) == nil {
 		return nil, true
@@ -1208,6 +1267,8 @@ func (e *encodeState) textKey(kt *runtime.Type, k unsafe.Pointer) ([]byte, bool)
 
 // sortKeyed sorts the entries by their keys, compared byte by byte: a
 // heap sort, which needs no memory and no order to start from.
+//
+// vet:borrow sv
 func sortKeyed(sv []keyed) {
 	n := len(sv)
 	for i := n/2 - 1; i >= 0; i-- {
@@ -1219,6 +1280,7 @@ func sortKeyed(sv []keyed) {
 	}
 }
 
+// vet:borrow sv
 func siftDown(sv []keyed, root, n int) {
 	for {
 		child := 2*root + 1
@@ -1238,6 +1300,8 @@ func siftDown(sv []keyed, root, n int) {
 
 // raw writes a RawMessage: the JSON that it holds, compacted, with the
 // characters escaped that a string has escaped.
+//
+// vet:borrow typ
 func (e *encodeState) raw(typ *runtime.Type, p unsafe.Pointer) bool {
 	m := *(*[]byte)(p)
 	if m == nil {

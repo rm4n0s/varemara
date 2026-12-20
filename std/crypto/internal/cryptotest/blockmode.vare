@@ -22,6 +22,8 @@ type MakeBlockMode func(b cipher.Block, iv []byte) cipher.BlockMode
 //
 // Go's test also looks for the panics of CryptBlocks and of a wrong iv. A panic
 // ends the program here: see testdata/run/21.4-panic-*.
+//
+// vet:borrow t
 func TestBlockMode(t *testing.T, block cipher.Block, makeEncrypter, makeDecrypter MakeBlockMode) {
 	rng := NewRand(t)
 	iv := rng.Bytes(block.BlockSize())
@@ -29,6 +31,7 @@ func TestBlockMode(t *testing.T, block cipher.Block, makeEncrypter, makeDecrypte
 	testBlockModePair(t, block, makeEncrypter, makeDecrypter, iv)
 }
 
+// vet:borrow t
 func testBlockModePair(t *testing.T, b cipher.Block, enc, dec MakeBlockMode, iv []byte) {
 	t.Run("Encryption", func(t *testing.T) {
 		testBlockMode(t, enc, b, iv)
@@ -56,6 +59,7 @@ func testBlockModePair(t *testing.T, b cipher.Block, enc, dec MakeBlockMode, iv 
 	})
 }
 
+// vet:borrow t
 func testBlockMode(t *testing.T, bm MakeBlockMode, b cipher.Block, iv []byte) {
 	blockSize := bm(b, iv).BlockSize()
 

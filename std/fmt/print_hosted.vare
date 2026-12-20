@@ -14,6 +14,8 @@ import "os"
 // Printf formats according to a format specifier and writes to standard output.
 // It returns the number of bytes written. A write error is not reported:
 // [Fprintf] to [os.Stdout] gives it.
+//
+// vet:borrow format
 func Printf(format string, a ...any) (n int) {
 	n, _ = Fprintf(os.Stdout, format, a...)
 	return n

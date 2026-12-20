@@ -6,4 +6,5 @@
 
 package filepathlite
 
+// vet:borrow out
 func postClean(out *lazybuf) {}

@@ -65,6 +65,7 @@ func (p *clientConnPool) waitLocked() {
 	p.mu.Lock()
 }
 
+// vet:borrow req
 func (p *clientConnPool) GetClientConn(req *ClientRequest, addr string) *ClientConn cant {
 	return try p.getClientConn(req, addr, dialOnMiss)
 }
@@ -74,6 +75,7 @@ const (
 	noDialOnMiss = false
 )
 
+// vet:borrow req
 func (p *clientConnPool) getClientConn(req *ClientRequest, addr string, dialOnMiss bool) *ClientConn cant NoCachedConn {
 	// TODO(dneil): Dial a new connection when t.DisableKeepAlives is set?
 	if isConnectionCloseRequest(req) && dialOnMiss {
@@ -159,6 +161,8 @@ func (p *clientConnPool) releaseCallLocked(call *dialCall) {
 
 // requires p.mu is held. The returned call is held for the thread that dials (and for
 // the caller of the function, whose hold is made by it).
+//
+// vet:borrow addr
 func (p *clientConnPool) getStartDialLocked(tok *cancel.Token, addr string) *dialCall {
 	if call, ok := p.dialing[addr]; ok {
 		// A dial is already in-flight. Don't start another.
@@ -220,6 +224,8 @@ func (c *dialCall) dial() {
 // This code decides which ones live or die.
 // The return value used is whether c was used; when it fails, c was not used. The
 // caller closes and frees c when it was not used.
+//
+// vet:borrow key
 func (p *clientConnPool) addConnIfNeeded(key string, t *Transport, c net.Conn) (used bool) cant {
 	p.mu.Lock()
 	if l := p.conns[key]; l != nil {
@@ -307,6 +313,8 @@ func (c *addConnCall) run(t *Transport, nc net.Conn) {
 }
 
 // p.mu must be held
+//
+// vet:borrow key
 func (p *clientConnPool) addConnLocked(key string, cc *ClientConn) {
 	a := p.alloc()
 	if l := p.conns[key]; l != nil {
@@ -337,6 +345,7 @@ func (p *clientConnPool) addConnLocked(key string, cc *ClientConn) {
 	cc.mu.Unlock()
 }
 
+// vet:borrow cc
 func (p *clientConnPool) MarkDead(cc *ClientConn) {
 	a := p.alloc()
 	p.mu.Lock()
@@ -424,6 +433,8 @@ func (p *clientConnPool) free() {
 }
 
 // remove takes cc out of the list, if it is there.
+//
+// vet:borrow cc
 func (l *connList) remove(cc *ClientConn) {
 	for i, v := range l.ccs {
 		if v == cc {
@@ -440,6 +451,7 @@ func (l *connList) remove(cc *ClientConn) {
 // connection instead.
 type noDialClientConnPool struct{ *clientConnPool }
 
+// vet:borrow req
 func (p noDialClientConnPool) GetClientConn(req *ClientRequest, addr string) *ClientConn cant {
 	return try p.getClientConn(req, addr, noDialOnMiss)
 }
@@ -448,6 +460,9 @@ func (p noDialClientConnPool) GetClientConn(req *ClientRequest, addr string) *Cl
 // retry dialing after the call finished unsuccessfully, for example
 // if the dial was canceled because of a token cancellation or
 // deadline expiry.
+//
+// vet:borrow call
+// vet:borrow req
 func shouldRetryDial(call *dialCall, req *ClientRequest) bool {
 	if call.err == nil {
 		// No error, no need to retry

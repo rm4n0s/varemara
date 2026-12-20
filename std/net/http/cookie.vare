@@ -130,6 +130,8 @@ func newCookieList(n, attributes, bytes int, a mem.Allocator) cookieList {
 }
 
 // own returns a copy of s in the block.
+//
+// vet:borrow s
 func (l *cookieList) own(s string) string {
 	b := l.text[:len(s)]
 	for i := range b {
@@ -145,6 +147,9 @@ func (l *cookieList) own(s string) string {
 //
 // Allocates: the list with its cookies and their texts is one block of a, which
 // the caller frees with free(cookies, a).
+//
+// vet:borrow line
+// vet:result 1 own
 func ParseCookie(line string, a mem.Allocator = context.allocator) []*Cookie cant TooManyCookies, BlankCookie, EqualNotFound, InvalidName, InvalidValue {
 	nparts := strings.Count(line, ";") + 1
 	why := cookieRight
@@ -176,6 +181,7 @@ func ParseCookie(line string, a mem.Allocator = context.allocator) []*Cookie can
 	return l.list
 }
 
+// vet:borrow line
 func (l *cookieList) parseCookie(line string) cookieWrong {
 	rest := l.own(line)
 	for _, c := range l.list {
@@ -203,6 +209,8 @@ func (l *cookieList) parseCookie(line string) cookieWrong {
 //
 // Allocates: the cookie with its texts is one block of a, which the caller frees
 // with free(c, a).
+//
+// vet:result 1 own
 func ParseSetCookie(line string, a mem.Allocator = context.allocator) *Cookie cant BlankCookie, EqualNotFound, InvalidName, InvalidValue {
 	// The cookie stands in front, then its Unparsed, then the text.
 	var (
@@ -242,6 +250,8 @@ func ParseSetCookie(line string, a mem.Allocator = context.allocator) *Cookie ca
 }
 
 // parseSetCookie fills c, whose texts are parts of a copy of line in l.
+//
+// vet:borrow c
 func (l *cookieList) parseSetCookie(line string, c *Cookie) cookieWrong {
 	line = l.own(line)
 	part, rest, more := strings.Cut(textproto.TrimString(line), ";")
@@ -353,6 +363,8 @@ func (l *cookieList) parseSetCookie(line string, c *Cookie) cookieWrong {
 //
 // If the amount of cookies exceeds the limit, this function will silently
 // fail and return an empty slice.
+//
+// vet:result 1 own
 func readSetCookies(h Header, a mem.Allocator) []*Cookie {
 	lines := h["Set-Cookie"]
 	// Cookie limit was unfortunately introduced at a later point in time.
@@ -383,6 +395,8 @@ func readSetCookies(h Header, a mem.Allocator) []*Cookie {
 // SetCookie adds a Set-Cookie header to the provided [ResponseWriter]'s headers.
 // The provided cookie must have a valid Name. Invalid cookies may be
 // silently dropped.
+//
+// vet:borrow cookie
 func SetCookie(w ResponseWriter, cookie *Cookie) {
 	var s scratch
 	if v := cookie.String(s.allocator()); v != "" {
@@ -397,6 +411,8 @@ func SetCookie(w ResponseWriter, cookie *Cookie) {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (c *Cookie) String(a mem.Allocator = context.allocator) string {
 	if c == nil || !isToken(c.Name) {
 		return ""
@@ -504,6 +520,9 @@ func (c *Cookie) Valid() cant NilCookie, InvalidName, InvalidExpires, InvalidVal
 //
 // If the amount of cookies exceeds the limit, this function will silently
 // fail and return an empty slice.
+//
+// vet:borrow filter
+// vet:result 1 own
 func readCookies(h Header, filter string, a mem.Allocator) []*Cookie {
 	lines := h["Cookie"]
 
@@ -548,6 +567,8 @@ type cookieScanner struct {
 
 // next puts the next cookie into c, whose texts are parts of the line, and
 // reports whether there was one.
+//
+// vet:borrow c
 func (s *cookieScanner) next(c *Cookie) bool {
 	for {
 		for len(s.line) == 0 {
@@ -581,6 +602,8 @@ func (s *cookieScanner) next(c *Cookie) bool {
 }
 
 // validCookieDomain reports whether v is a valid cookie domain-value.
+//
+// vet:borrow v
 func validCookieDomain(v string) bool {
 	if isCookieDomainName(v) {
 		return true
@@ -600,6 +623,8 @@ func validCookieExpires(t time.Time) bool {
 // isCookieDomainName reports whether s is a valid domain name or a valid
 // domain name with a leading dot '.'.  It is almost a direct copy of
 // package net's isDomainName.
+//
+// vet:borrow s
 func isCookieDomainName(s string) bool {
 	if len(s) == 0 {
 		return false
@@ -653,6 +678,8 @@ func isCookieDomainName(s string) bool {
 	return ok
 }
 
+// vet:borrow b
+// vet:borrow n
 func sanitizeCookieName(b *strings.Builder, n string) {
 	for i := 0; i < len(n); i++ {
 		c := n[i]
@@ -677,6 +704,9 @@ func sanitizeCookieName(b *strings.Builder, n string) {
 // We loosen this as spaces and commas are common in cookie values
 // thus we produce a quoted cookie-value if v contains commas or spaces.
 // See https://golang.org/issue/7243 for the discussion.
+//
+// vet:borrow b
+// vet:borrow v
 func sanitizeCookieValue(b *strings.Builder, v string, quoted bool) {
 	quoted = quoted || strings.ContainsAny(v, " ,") // both are valid, and stay
 	if quoted {
@@ -694,6 +724,9 @@ func validCookieValueByte(b byte) bool {
 
 // path-av           = "Path=" path-value
 // path-value        = <any CHAR except CTLs or ";">
+//
+// vet:borrow b
+// vet:borrow v
 func sanitizeCookiePath(b *strings.Builder, v string) {
 	sanitizeOrWarn(b, "Cookie.Path", validCookiePathByte, v)
 }
@@ -703,6 +736,10 @@ func validCookiePathByte(b byte) bool {
 }
 
 // sanitizeOrWarn writes the valid bytes of v to b.
+//
+// vet:borrow b
+// vet:borrow fieldName
+// vet:borrow v
 func sanitizeOrWarn(b *strings.Builder, fieldName string, valid func(byte) bool, v string) {
 	ok := true
 	for i := 0; i < len(v); i++ {
@@ -733,6 +770,9 @@ func sanitizeOrWarn(b *strings.Builder, fieldName string, valid func(byte) bool,
 // It returns the parsed cookie value, a boolean indicating whether the
 // parsing was successful, and a boolean indicating whether the parsed
 // value was enclosed in double quotes.
+//
+// vet:borrow raw
+// vet:result 1 borrow raw
 func parseCookieValue(raw string, allowDoubleQuote bool) (value string, quoted, ok bool) {
 	// Strip the quotes, if present.
 	if allowDoubleQuote && len(raw) > 1 && raw[0] == '"' && raw[len(raw)-1] == '"' {

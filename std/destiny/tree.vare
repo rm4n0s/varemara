@@ -71,6 +71,8 @@ type Tree struct {
 // every leaf that grows on it are blocks of a, which Free gives back. A
 // tree that several threads grow on has an allocator that is safe for
 // them (SPEC §12.1).
+//
+// vet:result 1 own
 func NewTree(a mem.Allocator = context.allocator) *Tree {
 	t := new(Tree, a)
 	t.alloc = a
@@ -174,6 +176,8 @@ func (t *Tree) At(i int) *Leaf {
 // block of a, which the caller frees with free(leaves, a); the leaves
 // themselves belong to the tree. It returns nil for a tree without
 // leaves.
+//
+// vet:result 1 own
 func (t *Tree) Leaves(a mem.Allocator = context.allocator) []*Leaf {
 	if t == nil {
 		return nil

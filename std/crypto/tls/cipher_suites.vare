@@ -69,6 +69,8 @@ func CipherSuites() []CipherSuite { return allCipherSuites }
 //
 // Allocates: the name is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func CipherSuiteName(id uint16, a mem.Allocator = context.allocator) string {
 	for i := range allCipherSuites {
 		if c := &allCipherSuites[i]; c.ID == id {
@@ -133,6 +135,9 @@ var cipherSuites = []cipherSuite{ // TODO: replace with a map, since the order d
 
 // selectCipherSuite returns the first TLS 1.2 cipher suite from ids which
 // is also in supportedIDs and passes the ok filter.
+//
+// vet:borrow ids
+// vet:borrow supportedIDs
 func selectCipherSuite(ids, supportedIDs []uint16, ok func(*cipherSuite) bool) *cipherSuite {
 	for _, id := range ids {
 		candidate := cipherSuiteByID(id)
@@ -238,12 +243,16 @@ func isAESGCM(id uint16) bool {
 // isAESGCMPreferred returns whether we have hardware support for AES-GCM, and the
 // first known cipher in the peer's preference list is an AES-GCM cipher,
 // implying the peer also has hardware support for it.
+//
+// vet:borrow ciphers
 func isAESGCMPreferred(ciphers []uint16) bool {
 	return hasAESGCMHardwareSupport && beginsWithAESGCM(ciphers)
 }
 
 // beginsWithAESGCM reports whether the first known cipher of the list is an
 // AES-GCM cipher.
+//
+// vet:borrow ciphers
 func beginsWithAESGCM(ciphers []uint16) bool {
 	for _, cID := range ciphers {
 		if cipherSuiteByID(cID) != nil || cipherSuiteTLS13ByID(cID) != nil {
@@ -286,11 +295,18 @@ func (f *prefixNonceAEAD[A]) Overhead() int           { return f.aead.Overhead()
 func (f *prefixNonceAEAD[A]) explicitNonceLen() int   { return f.NonceSize() }
 func (f *prefixNonceAEAD[A]) release(a mem.Allocator) { free(f, a) }
 
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func (f *prefixNonceAEAD[A]) Seal(out [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
 	copy(f.nonce[4:], nonce)
 	return f.aead.Seal(out, f.nonce[:], plaintext, additionalData)
 }
 
+// vet:borrow out
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func (f *prefixNonceAEAD[A]) Open(out *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant {
 	copy(f.nonce[4:], nonce)
 	try f.aead.Open(out, f.nonce[:], ciphertext, additionalData)
@@ -308,6 +324,9 @@ func (f *xorNonceAEAD[A]) Overhead() int           { return f.aead.Overhead() }
 func (f *xorNonceAEAD[A]) explicitNonceLen() int   { return 0 }
 func (f *xorNonceAEAD[A]) release(a mem.Allocator) { free(f, a) }
 
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func (f *xorNonceAEAD[A]) Seal(out [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
 	for i, b := range nonce {
 		f.nonceMask[4+i] ^= b
@@ -320,6 +339,10 @@ func (f *xorNonceAEAD[A]) Seal(out [dynamic]byte, nonce, plaintext, additionalDa
 	return result
 }
 
+// vet:borrow out
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func (f *xorNonceAEAD[A]) Open(out *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant {
 	for i, b := range nonce {
 		f.nonceMask[4+i] ^= b
@@ -334,6 +357,8 @@ func (f *xorNonceAEAD[A]) Open(out *[dynamic]byte, nonce, ciphertext, additional
 
 // newGCM returns AES-GCM with the key, which has the length that the table of the
 // suites gives.
+//
+// vet:borrow key
 func newGCM(key []byte) cipher.GCM {
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -346,6 +371,8 @@ func newGCM(key []byte) cipher.GCM {
 	return gcm
 }
 
+// vet:borrow key
+// vet:borrow noncePrefix
 func aeadAESGCM(key, noncePrefix []byte, a mem.Allocator) aead {
 	if len(noncePrefix) != noncePrefixLength {
 		panic("tls: internal error: wrong nonce length")
@@ -356,6 +383,8 @@ func aeadAESGCM(key, noncePrefix []byte, a mem.Allocator) aead {
 	return ret
 }
 
+// vet:borrow key
+// vet:borrow nonceMask
 func aeadAESGCMTLS13(key, nonceMask []byte, a mem.Allocator) aead {
 	if len(nonceMask) != aeadNonceLength {
 		panic("tls: internal error: wrong nonce length")
@@ -366,6 +395,8 @@ func aeadAESGCMTLS13(key, nonceMask []byte, a mem.Allocator) aead {
 	return ret
 }
 
+// vet:borrow key
+// vet:borrow nonceMask
 func aeadChaCha20Poly1305(key, nonceMask []byte, a mem.Allocator) aead {
 	if len(nonceMask) != aeadNonceLength {
 		panic("tls: internal error: wrong nonce length")
@@ -391,6 +422,8 @@ func ecdheRSAKA() ecdheKeyAgreement {
 
 // mutualCipherSuite returns a cipherSuite given a list of supported
 // ciphersuites and the id requested by the peer.
+//
+// vet:borrow have
 func mutualCipherSuite(have []uint16, want uint16) *cipherSuite {
 	for _, id := range have {
 		if id == want {
@@ -409,6 +442,7 @@ func cipherSuiteByID(id uint16) *cipherSuite {
 	return nil
 }
 
+// vet:borrow have
 func mutualCipherSuiteTLS13(have []uint16, want uint16) *cipherSuiteTLS13 {
 	for _, id := range have {
 		if id == want {

@@ -49,6 +49,8 @@ func urlFilter(args ...any) string {
 
 // isSafeURL is true if s is a relative URL or if URL has a protocol in
 // (http, https, mailto).
+//
+// vet:borrow s
 func isSafeURL(s string) bool {
 	if protocol, _, ok := strings.Cut(s, ":"); ok && !strings.Contains(protocol, "/") {
 		if !strings.EqualFold(protocol, "http") && !strings.EqualFold(protocol, "https") && !strings.EqualFold(protocol, "mailto") {
@@ -92,6 +94,9 @@ func urlProcessor(norm bool, args ...any) string {
 // or more has its runs of bytes that are written as they are found with vectors
 // (SPEC §17.4, processURLOntoRuns); Go's loop is processURLOntoGeneric in
 // simd_test.vare.
+//
+// vet:borrow s
+// vet:borrow b
 func processURLOnto(s string, norm bool, b *strings.Builder) bool {
 	if simd.Enabled() && len(s) >= bytescan.Lead {
 		return processURLOntoRuns(s, norm, b)
@@ -156,6 +161,9 @@ func processURLOnto(s string, norm bool, b *strings.Builder) bool {
 // the runs of bytes that are written as they are found with vectors (SPEC
 // §17.4). A short string takes the loop of Go (processURLOnto): a call of a
 // function that holds the runs costs a short string more than its bytes.
+//
+// vet:borrow s
+// vet:borrow b
 func processURLOntoRuns(s string, norm bool, b *strings.Builder) bool {
 	b.Grow(len(s) + 16)
 	written := 0
@@ -268,6 +276,8 @@ func isHTMLSpaceOrASCIIAlnum(c byte) bool {
 	return (c < 0x80) && 0 != (htmlSpaceAndASCIIAlnumBytes[c>>3]&(1<<uint(c&0x7)))
 }
 
+// vet:borrow s
+// vet:borrow b
 func filterSrcsetElement(s string, left int, right int, b *strings.Builder) {
 	start := left
 	for start < right && isHTMLSpace(s[start]) {

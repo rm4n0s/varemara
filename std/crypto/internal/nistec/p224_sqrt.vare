@@ -15,6 +15,9 @@ var p224GG [96]fiat.P224Element
 var p224GGOnce sync.Once
 
 // p224SqrtCandidate sets r to a square root candidate for x. r and x must not overlap.
+//
+// vet:borrow r
+// vet:borrow x
 func p224SqrtCandidate(r, x *fiat.P224Element) {
 	// Since p = 1 mod 4, we can't use the exponentiation by (p + 1) / 4 like
 	// for the other primes. Instead, implement a variation of Tonelli–Shanks.

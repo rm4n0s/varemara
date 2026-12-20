@@ -70,6 +70,9 @@ type KeyValue struct {
 // Allocates: the pairs are one block of a, which the caller frees with
 // free(sorted, a). A map without entries, and a type that is not a map,
 // give nil and no memory.
+//
+// vet:borrow mapType
+// vet:result 1 own
 func Sort(mapType *runtime.Type, m unsafe.Pointer, a mem.Allocator = context.allocator) SortedMap {
 	if mapType.Kind != runtime.KindMap || mapType.Shape == nil {
 		return nil
@@ -216,6 +219,8 @@ func nilCompare(aNil, bNil bool) (int, bool) {
 }
 
 // readInt returns the signed integer of the type t at p.
+//
+// vet:borrow t
 func readInt(t *runtime.Type, p unsafe.Pointer) int64 {
 	switch t.Size {
 	case 1:
@@ -229,6 +234,8 @@ func readInt(t *runtime.Type, p unsafe.Pointer) int64 {
 }
 
 // readUint returns the unsigned integer of the type t at p.
+//
+// vet:borrow t
 func readUint(t *runtime.Type, p unsafe.Pointer) uint64 {
 	switch t.Size {
 	case 1:

@@ -13,6 +13,7 @@ import (
 	"strings"
 )
 
+// vet:borrow b
 func read(b []byte) {
 	// Note that Linux returns "a maximum of 32Mi-1 bytes", but that will only
 	// result in a short read, not an error. Short reads can also happen above
@@ -50,6 +51,8 @@ func read(b []byte) {
 // The urandom fallback is only used on Linux kernels before 3.17.
 //
 // Go opens the file once and keeps it. Here each call opens it and closes it.
+//
+// vet:borrow b
 func urandomRead(b []byte) {
 	var path = [...]byte{'/', 'd', 'e', 'v', '/', 'u', 'r', 'a', 'n', 'd', 'o', 'm', 0}
 	fd, errno := runtime.FileOpen(&path[0], runtime.O_RDONLY|runtime.O_CLOEXEC, 0)

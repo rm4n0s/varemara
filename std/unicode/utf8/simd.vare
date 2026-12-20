@@ -30,6 +30,9 @@ import (
 
 // sliceOf returns the bytes of s as a slice, without a copy. s is not empty,
 // and the slice is only read.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func sliceOf(s string) []byte {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))
@@ -103,6 +106,8 @@ var secondHigh = [16]uint8{
 }
 
 // complete reports whether the bytes before s[i] leave no rune unfinished.
+//
+// vet:borrow s
 func complete(s []byte, i int) bool {
 	return s[i-1] < t2 && s[i-2] < t3 && s[i-3] < t4
 }
@@ -110,6 +115,8 @@ func complete(s []byte, i int) bool {
 // asciiPrefix returns a place before which every byte of s is ASCII, and behind
 // which there is one that is not: the start of the first 64 bytes that have
 // one; or len(s) when all of s is ASCII. s has 64 bytes or more.
+//
+// vet:borrow s
 func asciiPrefix(s []byte) int {
 	if hasAVX2 && len(s) >= 1024 {
 		return asciiPrefixAVX2(s)
@@ -118,6 +125,8 @@ func asciiPrefix(s []byte) int {
 }
 
 // asciiPrefix16 is asciiPrefix with 16 bytes in a vector.
+//
+// vet:borrow s
 func asciiPrefix16(s []byte) int {
 	high := simd.SplatU8x16(0x80)
 	i := 0
@@ -140,6 +149,9 @@ func asciiPrefix16(s []byte) int {
 
 // asciiPrefixAVX2 is asciiPrefix with 32 bytes in a vector, 128 bytes a turn,
 // for 128 bytes or more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func asciiPrefixAVX2(s []byte) int {
 	high := simd.SplatU8x32(0x80)
@@ -194,6 +206,9 @@ func before16(v simd.U8x16) (p1, p2, p3 simd.U8x16) {
 
 // valid16 reports whether s is UTF-8 from i on. The bytes before i are ASCII,
 // and s has 32 bytes or more from i.
+//
+// vet:borrow s
+//
 //vare:cpu ssse3
 func valid16(s []byte, i int) bool {
 	high1, low1, high2 := simd.LoadU8x16(firstHigh[:]), simd.LoadU8x16(firstLow[:]), simd.LoadU8x16(secondHigh[:])
@@ -230,6 +245,9 @@ func valid16(s []byte, i int) bool {
 
 // before32 is before16 for the first 32 bytes of s from i on, which are v: the
 // upper half has its bytes before it in s.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func before32(s []byte, i int, v simd.U8x32) (p1, p2, p3 simd.U8x32) {
 	a, b, c := before16(v.Lo())
@@ -238,6 +256,9 @@ func before32(s []byte, i int, v simd.U8x32) (p1, p2, p3 simd.U8x32) {
 
 // valid32 is valid16 with 32 bytes in a vector, for 64 bytes or more from i.
 // Below 256 the 16 bytes are as fast, and much faster through gcc.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func valid32(s []byte, i int) bool {
 	a, b, c := simd.LoadU8x16(firstHigh[:]), simd.LoadU8x16(firstLow[:]), simd.LoadU8x16(secondHigh[:])
@@ -276,6 +297,8 @@ func valid32(s []byte, i int) bool {
 const long = 128
 
 // validSIMD is Valid: s has 128 bytes or more.
+//
+// vet:borrow s
 func validSIMD(s []byte) bool {
 	i := asciiPrefix(s)
 	switch {
@@ -293,6 +316,8 @@ func validSIMD(s []byte) bool {
 // the data before i is UTF-8 but for a rune that may not be finished, and
 // conts of its bytes are continuations. The ported code goes on from the start
 // of the last rune before i.
+//
+// vet:borrow s
 func countRest(s []byte, i, conts int) int {
 	j := i - 1
 	for !RuneStart(s[j]) {
@@ -306,6 +331,9 @@ func countRest(s []byte, i, conts int) int {
 // the data is validated as in valid16, and the continuation bytes are counted,
 // which every rune of valid data has all but one of its bytes. s has 32 bytes
 // or more from i.
+//
+// vet:borrow s
+//
 //vare:cpu ssse3
 func runeCount16(s []byte, i int) int {
 	high1, low1, high2 := simd.LoadU8x16(firstHigh[:]), simd.LoadU8x16(firstLow[:]), simd.LoadU8x16(secondHigh[:])
@@ -373,6 +401,9 @@ func runeCount16(s []byte, i int) int {
 
 // runeCount32 is runeCount16 with 32 bytes in a vector, for 64 bytes or more
 // from i.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func runeCount32(s []byte, i int) int {
 	a, b, c := simd.LoadU8x16(firstHigh[:]), simd.LoadU8x16(firstLow[:]), simd.LoadU8x16(secondHigh[:])
@@ -430,6 +461,8 @@ func runeCount32(s []byte, i int) int {
 }
 
 // runeCountSIMD is RuneCount: s has 128 bytes or more.
+//
+// vet:borrow s
 func runeCountSIMD(s []byte) int {
 	i := asciiPrefix(s)
 	switch {

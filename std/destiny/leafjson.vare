@@ -27,6 +27,8 @@ const (
 // caller frees with free(data, a).
 //
 // A value of the tape that JSON could not hold is not on it; Dump says so.
+//
+// vet:result 1 own
 func (t *Tree) Json(a mem.Allocator = context.allocator) []byte {
 	context.fate = nil // the allocator must not grow on the tree that is read
 	var w lineWriter
@@ -56,6 +58,9 @@ func (t *Tree) Json(a mem.Allocator = context.allocator) []byte {
 // under "why"), or one with more than 1 MB of text, a path of more than
 // 1024 steps or a leaf with more than 1024 values (TooLarge, with "what").
 // There is no tree then.
+//
+// vet:borrow data
+// vet:result 1 own
 func TreeFromJson(data []byte, a mem.Allocator = context.allocator) *Tree cant Malformed, TooLarge {
 	context.fate = nil
 	if len(data) > maxText {
@@ -92,6 +97,8 @@ func TreeFromJson(data []byte, a mem.Allocator = context.allocator) *Tree cant M
 // its tree, as Dump writes them; a tick 0 and metadata without a key are
 // left out. LeafFromJson grows it on another tree. Allocates: the text is
 // one block of a, which the caller frees with free(data, a).
+//
+// vet:result 1 own
 func (l *Leaf) Json(a mem.Allocator = context.allocator) []byte {
 	context.fate = nil
 	var w lineWriter
@@ -268,6 +275,8 @@ func (r *lineReader) count() int {
 // leafText checks the kinds of the members of the leaf that the text is,
 // and notes where they stand: all that could be wrong with it, so that
 // grown cannot fail. Of two members with one name the last one counts.
+//
+// vet:borrow m
 func (r *lineReader) leafText(m *leafText) {
 	m.tag, m.metadata, m.frames = -1, -1, -1
 	r.at = 0
@@ -326,6 +335,8 @@ func (r *lineReader) leafText(m *leafText) {
 
 // checkMetadata checks the Metadata of a leaf, an object or null, and
 // counts its values.
+//
+// vet:borrow m
 func (r *lineReader) checkMetadata(m *leafText) {
 	if r.peek() == 'n' {
 		return
@@ -353,6 +364,8 @@ func (r *lineReader) checkMetadata(m *leafText) {
 
 // checkFrames checks the StackFrames of a leaf, an array of objects and
 // nulls whose names are strings, or null, and counts its steps.
+//
+// vet:borrow m
 func (r *lineReader) checkFrames(m *leafText) {
 	if r.peek() == 'n' {
 		return
@@ -389,6 +402,8 @@ func (r *lineReader) checkFrames(m *leafText) {
 
 // grown puts the leaf that was checked on the tree of the reader. The
 // mutex is held.
+//
+// vet:borrow m
 func (r *lineReader) grown(m *leafText) *Leaf {
 	t := r.t
 	// The steps first: reading them gives back the strings that were

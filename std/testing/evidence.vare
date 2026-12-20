@@ -34,6 +34,9 @@ func SetEvidence(limit int, header string) {
 
 // openEvidence opens the stream for the tests of the package pkg, run with
 // the filter only ("" for all of them), when SetEvidence was called.
+//
+// vet:borrow pkg
+// vet:borrow only
 func openEvidence(pkg, only string) {
 	if evidenceOn {
 		evidenceOn = runtime.EvidenceOpen(evidenceLimit, evidenceHeader, pkg, only)
@@ -50,6 +53,10 @@ func closeEvidence() {
 // occurrence returns how many of the tests before, that the filter only
 // lets run, have the name: a test of the package and one of its outer test
 // package can have the same.
+//
+// vet:borrow before
+// vet:borrow name
+// vet:borrow only
 func occurrence(before []Test, name, only string) int {
 	n := 0
 	for i := range before {
@@ -63,6 +70,8 @@ func occurrence(before []Test, name, only string) int {
 // startCase starts the run of the case of t with the full name: its
 // occurrence is the number of the cases that t started before with the same
 // name. It returns nil without evidence.
+//
+// vet:borrow full
 func (t *T) startCase(full string) *runtime.TestRun {
 	if !evidenceOn || t.evidence == nil {
 		return nil

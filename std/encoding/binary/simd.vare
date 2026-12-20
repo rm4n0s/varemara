@@ -25,6 +25,9 @@ const bulkFrom = 64
 // which has the length of src, one of them in the order of the processor and
 // the other one in order. It reports false, and writes nothing, for an order
 // that is none of the package and for memory that src and dst share.
+//
+// vet:borrow dst
+// vet:borrow src
 func copyValues(dst, src []byte, order ByteOrder, size uintptr) bool {
 	if !hasSSSE3 || uintptr(unsafe.Pointer(&dst[0])) <= uintptr(unsafe.Pointer(&src[len(src)-1])) &&
 		uintptr(unsafe.Pointer(&src[0])) <= uintptr(unsafe.Pointer(&dst[len(dst)-1])) {
@@ -44,6 +47,10 @@ func copyValues(dst, src []byte, order ByteOrder, size uintptr) bool {
 // swapBytes writes src into dst with the bytes of each number of size bytes in
 // the other order. Both have the same length, a multiple of size, of 16 bytes
 // or more.
+//
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu ssse3
 func swapBytes(dst, src []byte, size uintptr) {
 	var turned simd.U8x16

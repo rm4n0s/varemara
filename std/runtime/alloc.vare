@@ -91,6 +91,8 @@ func panicNoMemory(noAllocator bool) {
 
 // panicMake ends the program for a make with a length or a capacity that
 // no slice can have.
+//
+// vet:borrow what
 func panicMake(what string, n int) {
 	errorString("panic: make: ")
 	errorString(what)

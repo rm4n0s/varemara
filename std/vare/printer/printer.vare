@@ -161,6 +161,8 @@ func (p *printer) init(file *scanner.File, all []*ast.CommentGroup, sizes map[as
 // commentsHaveNewline reports whether a list of comments belonging to
 // an *ast.CommentGroup contains newlines. Because the position information
 // may only be partially correct, we also have to read the comment text.
+//
+// vet:borrow list
 func (p *printer) commentsHaveNewline(list []*ast.Comment) bool {
 	// len(list) > 0
 	line := p.lineFor(list[0].Pos())
@@ -316,6 +318,8 @@ func (p *printer) writeByte(ch byte, n int) {
 // isLit = true. However, setting it explicitly only when needed (i.e., when
 // we don't know that s contains no tabs or line breaks) avoids processing
 // extra escape characters and reduces run time.
+//
+// vet:borrow s
 func (p *printer) writeString(pos position, s string, isLit bool) {
 	if p.out.column == 1 {
 		p.writeIndent()
@@ -643,6 +647,8 @@ func (p *trimmer) resetSpace() {
 }
 
 // emit passes data on.
+//
+// vet:borrow data
 func (p *trimmer) emit(data []byte) {
 	if p.count {
 		p.size += len(data)
@@ -665,6 +671,8 @@ func (p *trimmer) emitNewline() {
 }
 
 // Write filters data. It cannot fail.
+//
+// vet:borrow data
 func (p *trimmer) Write(data []byte) int {
 	// invariants:
 	// p.state == inSpace:
@@ -746,6 +754,9 @@ func (p *trimmer) Write(data []byte) int {
 //
 // Allocates: everything that the printer needs is memory of an arena over a,
 // which Fprint destroys before it returns; nothing of a is kept.
+//
+// vet:borrow file
+// vet:borrow tree
 func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = context.allocator) cant PrintWriteFailed, TooDeep {
 	arena := newArena(64*mem.KB, a)
 	defer arena.Destroy()
@@ -839,6 +850,8 @@ func appendTo[E any](s []E, a mem.Allocator, x E) []E {
 // ptr returns a pointer to a new variable of the allocator a that holds v:
 // what Go's &T{...} is. (The address of a literal in Varemara is that of a
 // variable of the function that wrote it, which is gone when it returns.)
+//
+// vet:result 1 own
 func ptr[T any](a mem.Allocator, v T) *T {
 	p := new(T, a)
 	*p = v
@@ -847,6 +860,8 @@ func ptr[T any](a mem.Allocator, v T) *T {
 
 // one returns a list of the one element x, in memory of a: what Go's
 // []T{x} is.
+//
+// vet:result 1 own
 func one[E any](a mem.Allocator, x E) []E {
 	return appendTo[E](nil, a, x)
 }
@@ -854,6 +869,8 @@ func one[E any](a mem.Allocator, x E) []E {
 // newArena makes an arena over a. A request that a refuses is the panic that
 // out of memory is everywhere in the library (SPEC §11): the printer does not go
 // on with text that has a hole in it.
+//
+// vet:result 1 own
 func newArena(chunk uintptr, a mem.Allocator) *mem.Arena {
 	arena := mem.NewArena(chunk, a)
 	if arena == nil {

@@ -278,6 +278,9 @@ func sliceAt[T any](p unsafe.Pointer, off, n int) []T {
 
 // sliceFields makes the fields of a record slices of text: field i ends at
 // ends[i], and starts where the one before it ended.
+//
+// vet:borrow record
+// vet:borrow ends
 func sliceFields(record []string, text []byte, ends []int) {
 	preIdx := 0
 	for i, idx := range ends {
@@ -325,6 +328,8 @@ type position struct {
 // of a, which the caller frees with one free(records, a). It is nil when there
 // is no record. What was read waits in memory of the allocator of the Reader
 // until the end is found. ReuseRecord changes nothing here, as in Go.
+//
+// vet:result 1 own
 func (r *Reader) ReadAll(a mem.Allocator = context.allocator) (records [][]string) cant InvalidDelim, BareQuote, Quote, FieldCount {
 	text := make([dynamic]byte, r.alloc)
 	defer free(text)
@@ -442,6 +447,8 @@ func (r *Reader) readSlice() (line []byte, end readEnd) {
 }
 
 // lengthNL reports the number of bytes for the trailing \n.
+//
+// vet:borrow b
 func lengthNL(b []byte) int {
 	if len(b) > 0 && b[len(b)-1] == '\n' {
 		return 1
@@ -450,6 +457,8 @@ func lengthNL(b []byte) int {
 }
 
 // nextRune returns the next rune in b or utf8.RuneError.
+//
+// vet:borrow b
 func nextRune(b []byte) rune {
 	r, _ := utf8.DecodeRune(b)
 	return r

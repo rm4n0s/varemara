@@ -141,6 +141,9 @@ func snapAt(i int) *snapRecord {
 // retired (1 a free, 2 a resize that moved it, 3 a freeAll), and the routes of
 // its allocation and of its release as CaptureSited gives them. The oldest
 // record goes when the ring is full. It does nothing when the snapshot is off.
+//
+// vet:borrow alloc
+// vet:borrow freed
 func SnapRetire(base, size uintptr, reason int, alloc, freed []Step) {
 	if !snap.on {
 		return
@@ -167,6 +170,10 @@ func SnapRetire(base, size uintptr, reason int, alloc, freed []Step) {
 // innermost step of the package testing (the route of a test starts at the
 // function of the test, as its report has it), at most snapSteps of the
 // innermost of them, and the site of the operation.
+//
+// vet:borrow r
+// vet:borrow out
+// vet:borrow steps
 func snapCopy(r *snapRecord, out *snapRoute, steps []Step) {
 	first := 0
 	for i := range steps {
@@ -257,6 +264,9 @@ func SnapReuse(p unsafe.Pointer, n uintptr) {
 // the one retired block whose range holds the address, and the access, from the
 // stack of the report. A block that is not known, or not known alone, reads
 // unavailable. Any other report gets nothing.
+//
+// vet:borrow text
+// vet:borrow kind
 func asanExplain(text *byte, addr uintptr, kind *byte) {
 	if !cEquals(kind, "heap-use-after-free") && !cEquals(kind, "use-after-poison") {
 		return
@@ -289,6 +299,8 @@ func asanExplain(text *byte, addr uintptr, kind *byte) {
 // snapMatch copies into out the one record whose range holds addr, and
 // reports whether there is exactly one. A record that changes while it is
 // copied is no match.
+//
+// vet:borrow out
 func snapMatch(addr uintptr, out *snapRecord) bool {
 	if !snap.on {
 		return false
@@ -321,6 +333,10 @@ func snapMatch(addr uintptr, out *snapRecord) bool {
 
 // snapLine writes one line of a record: its label padded to "allocated" and
 // two blanks, the route, two blanks and the position of the site.
+//
+// vet:borrow label
+// vet:borrow r
+// vet:borrow route
 func snapLine(label string, r *snapRecord, route *snapRoute) {
 	asanWrite("    ")
 	asanWrite(label)
@@ -368,6 +384,8 @@ func snapLine(label string, r *snapRecord, route *snapRoute) {
 // report gives. The column of a report is one of the C that the compiler wrote
 // (a #line directive carries no column), so it is left out. With no frame that
 // is a step, the route and the position read unavailable.
+//
+// vet:borrow text
 func accessLine(text *byte) {
 	var steps [snapSteps]*FuncDesc
 	n := 0
@@ -430,6 +448,8 @@ func accessLine(text *byte) {
 // n bytes at sym, from the table of the functions, or nil. A name that a C
 // compiler gave a suffix of its own (".constprop.0", ".isra.0") is matched
 // without it.
+//
+// vet:borrow sym
 func stepByName(sym *byte, n int) *FuncDesc {
 	for i := 0; i < n; i++ {
 		if *(*byte)(unsafe.Add(unsafe.Pointer(sym), i)) == '.' {
@@ -452,6 +472,11 @@ func stepByName(sym *byte, n int) *FuncDesc {
 // frameParts finds, in the line of a frame from at to end, "#N 0xADDR in NAME
 // LOCATION": the name and the location, each as an address and a length. A line
 // that is not a frame has a name of no bytes.
+//
+// vet:borrow at
+// vet:borrow end
+// vet:result 1 borrow at
+// vet:result 3 borrow at
 func frameParts(at, end *byte) (sym *byte, symLen int, loc *byte, locLen int) {
 	limit := cDistance(at, end)
 	i := 0
@@ -488,6 +513,8 @@ func frameParts(at, end *byte) (sym *byte, symLen int, loc *byte, locLen int) {
 // locLine reads the line of a location "file:line:col" or "file:line": the
 // number before the last colon when two numbers end it, else the last number;
 // 0 when there is none.
+//
+// vet:borrow loc
 func locLine(loc *byte, n int) int {
 	var nums [2]int
 	k := 0
@@ -518,17 +545,25 @@ func locLine(loc *byte, n int) int {
 }
 
 // cAt returns the byte at offset i of the text at p.
+//
+// vet:borrow p
 func cAt(p *byte, i int) byte {
 	return *(*byte)(unsafe.Add(unsafe.Pointer(p), i))
 }
 
 // cDistance returns how many bytes lie from a to b.
+//
+// vet:borrow a
+// vet:borrow b
 func cDistance(a, b *byte) int {
 	return int(uintptr(unsafe.Pointer(b)) - uintptr(unsafe.Pointer(a)))
 }
 
 // cNextLine returns the start of the line after the one at p: after its end of
 // line, or at the end of the text.
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func cNextLine(p *byte) *byte {
 	i := 0
 	for cAt(p, i) != 0 && cAt(p, i) != '\n' {
@@ -542,6 +577,10 @@ func cNextLine(p *byte) *byte {
 
 // cLineAfter returns the start of the line after the first line of the text at
 // p that has s in it, or nil.
+//
+// vet:borrow p
+// vet:borrow s
+// vet:result 1 borrow p
 func cLineAfter(p *byte, s string) *byte {
 	if p == nil {
 		return nil
@@ -559,6 +598,9 @@ func cLineAfter(p *byte, s string) *byte {
 }
 
 // cEquals reports whether the text at p, which ends with a zero byte, is s.
+//
+// vet:borrow p
+// vet:borrow s
 func cEquals(p *byte, s string) bool {
 	if p == nil {
 		return false
@@ -572,6 +614,8 @@ func cEquals(p *byte, s string) bool {
 }
 
 // asanWrite writes s to the standard error output.
+//
+// vet:borrow s
 func asanWrite(s string) {
 	if len(s) > 0 {
 		osWrite(2, unsafe.Pointer(unsafe.StringData(s)), len(s))

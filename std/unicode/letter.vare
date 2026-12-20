@@ -90,6 +90,8 @@ const (
 const linearMax = 18
 
 // is16 reports whether r is in the sorted slice of 16-bit ranges.
+//
+// vet:borrow ranges
 func is16(ranges []Range16, r uint16) bool {
 	if len(ranges) <= linearMax || r <= MaxLatin1 {
 		for i := range ranges {
@@ -123,6 +125,8 @@ func is16(ranges []Range16, r uint16) bool {
 }
 
 // is32 reports whether r is in the sorted slice of 32-bit ranges.
+//
+// vet:borrow ranges
 func is32(ranges []Range32, r uint32) bool {
 	if len(ranges) <= linearMax {
 		for i := range ranges {
@@ -156,6 +160,8 @@ func is32(ranges []Range32, r uint32) bool {
 }
 
 // Is reports whether the rune is in the specified table of ranges.
+//
+// vet:borrow rangeTab
 func Is(rangeTab *RangeTable, r rune) bool {
 	r16 := rangeTab.R16
 	// Compare as uint32 to correctly handle negative runes.
@@ -169,6 +175,7 @@ func Is(rangeTab *RangeTable, r rune) bool {
 	return false
 }
 
+// vet:borrow rangeTab
 func isExcludingLatin(rangeTab *RangeTable, r rune) bool {
 	r16 := rangeTab.R16
 	// Compare as uint32 to correctly handle negative runes.
@@ -210,6 +217,9 @@ func IsTitle(r rune) bool {
 
 // lookupCaseRange returns the CaseRange mapping for rune r or nil if no
 // mapping exists for r.
+//
+// vet:borrow caseRange
+// vet:result 1 borrow caseRange
 func lookupCaseRange(r rune, caseRange []CaseRange) *CaseRange {
 	// binary search over ranges
 	lo := 0
@@ -230,6 +240,8 @@ func lookupCaseRange(r rune, caseRange []CaseRange) *CaseRange {
 }
 
 // convertCase converts r to _case using CaseRange cr.
+//
+// vet:borrow cr
 func convertCase(_case int, r rune, cr *CaseRange) rune {
 	delta := cr.Delta[_case]
 	if delta > MaxRune {
@@ -250,6 +262,8 @@ func convertCase(_case int, r rune, cr *CaseRange) rune {
 
 // to maps the rune using the specified case mapping.
 // It additionally reports whether caseRange contained a mapping for r.
+//
+// vet:borrow caseRange
 func to(_case int, r rune, caseRange []CaseRange) (mappedRune rune, foundMapping bool) {
 	if _case < 0 || MaxCase <= _case {
 		return ReplacementChar, false // as reasonable an error as any

@@ -43,6 +43,9 @@ func (b *keyBuffer) canonical(key string) string {
 // It appends to any existing values associated with key.
 // h has copies of key and value. A variable that holds no map yet gets one,
 // with context.allocator.
+//
+// vet:borrow key
+// vet:borrow value
 func (h *MIMEHeader) Add(key, value string) {
 	var b keyBuffer
 	multimap.Add((*map[string][dynamic]string)(h), b.canonical(key), value)
@@ -53,6 +56,9 @@ func (h *MIMEHeader) Add(key, value string) {
 // values associated with key, which are given back.
 // h has copies of key and value. A variable that holds no map yet gets one,
 // with context.allocator.
+//
+// vet:borrow key
+// vet:borrow value
 func (h *MIMEHeader) Set(key, value string) {
 	var b keyBuffer
 	multimap.Set((*map[string][dynamic]string)(h), b.canonical(key), value)
@@ -64,6 +70,8 @@ func (h *MIMEHeader) Set(key, value string) {
 // If there are no values associated with the key, Get returns "".
 // To use non-canonical keys, access the map directly.
 // The string belongs to h.
+//
+// vet:borrow key
 func (h MIMEHeader) Get(key string) string {
 	if h == nil {
 		return ""
@@ -81,6 +89,8 @@ func (h MIMEHeader) Get(key string) string {
 // used to canonicalize the provided key. To use non-canonical
 // keys, access the map directly.
 // The returned slice is not a copy.
+//
+// vet:borrow key
 func (h MIMEHeader) Values(key string) []string {
 	if h == nil {
 		return nil
@@ -91,6 +101,8 @@ func (h MIMEHeader) Values(key string) []string {
 }
 
 // Del deletes the values associated with key, and gives them back.
+//
+// vet:borrow key
 func (h MIMEHeader) Del(key string) {
 	var b keyBuffer
 	multimap.Del(h, b.canonical(key))

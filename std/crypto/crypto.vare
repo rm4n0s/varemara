@@ -33,6 +33,8 @@ func (h Hash) HashFunc() Hash {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (h Hash) String(a mem.Allocator = context.allocator) string {
 	if name := h.name(); name != "" {
 		return strings.Clone(name, a)
@@ -355,6 +357,9 @@ type DecrypterOpts any
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(signature, a).
+//
+// vet:borrow msg
+// vet:result 1 own
 func SignMessage(signer Signer, rand io.Reader, msg []byte, opts SignerOpts, a mem.Allocator = context.allocator) []byte cant HashUnavailable {
 	if ms, ok := signer.(MessageSigner); ok {
 		return try ms.SignMessage(rand, msg, opts, a)

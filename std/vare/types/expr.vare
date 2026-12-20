@@ -21,6 +21,8 @@ const (
 
 // expr checks the expression e, which must be a single value, and puts the
 // result into x.
+//
+// vet:borrow x
 func (check *Checker) expr(x *operand, e ast.Expr) {
 	check.rawExpr(x, e)
 	check.singleValue(x)
@@ -41,6 +43,8 @@ func (check *Checker) expr(x *operand, e ast.Expr) {
 
 // nonGeneric reports a generic function that stands where a value is
 // expected: it is one only with its type arguments (SPEC §5.3).
+//
+// vet:borrow x
 func (check *Checker) nonGeneric(x *operand) {
 	if g, ok := x.typ.(*Generic); ok {
 		check.errorf(x.Pos(), "cannot use the generic function %s without its type arguments: %s[...]", g.fn.name, x.expr)
@@ -49,6 +53,8 @@ func (check *Checker) nonGeneric(x *operand) {
 }
 
 // exprOrType checks e, which may be a value or a type.
+//
+// vet:borrow x
 func (check *Checker) exprOrType(x *operand, e ast.Expr) {
 	check.rawExpr(x, e)
 	check.singleValue(x)
@@ -60,6 +66,8 @@ func (check *Checker) exprOrType(x *operand, e ast.Expr) {
 
 // singleValue reports a call with several results where one value is
 // expected.
+//
+// vet:borrow x
 func (check *Checker) singleValue(x *operand) {
 	if x.mode == value {
 		if t, ok := x.typ.(*Tuple); ok && t.Len() != 1 {
@@ -71,6 +79,8 @@ func (check *Checker) singleValue(x *operand) {
 
 // rawExpr checks e and records what it is. An expression without a type
 // yet is remembered until it gets one.
+//
+// vet:borrow x
 func (check *Checker) rawExpr(x *operand, e ast.Expr) exprKind {
 	kind := check.exprInternal(x, e)
 	x.expr = e
@@ -80,6 +90,8 @@ func (check *Checker) rawExpr(x *operand, e ast.Expr) exprKind {
 
 // record notes the type and the value of the expression e, whose operand
 // is x.
+//
+// vet:borrow x
 func (check *Checker) record(x *operand, e ast.Expr) {
 	switch x.mode {
 	case invalid:
@@ -99,6 +111,7 @@ func (check *Checker) record(x *operand, e ast.Expr) {
 	}
 }
 
+// vet:borrow x
 func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 	x.mode = invalid
 	x.typ = Typ[Invalid]
@@ -178,12 +191,16 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 
 // lookup returns the object that the name id stands for where it is
 // written: in a function a name is visible after its declaration only.
+//
+// vet:borrow id
 func (check *Checker) lookup(id *ast.Ident) Object {
 	_, obj := check.lookupScope(id)
 	return obj
 }
 
 // lookupScope is lookup with the scope that declares the object.
+//
+// vet:borrow id
 func (check *Checker) lookupScope(id *ast.Ident) (*Scope, Object) {
 	pos := check.pos
 	if !pos.IsValid() {
@@ -194,6 +211,8 @@ func (check *Checker) lookupScope(id *ast.Ident) (*Scope, Object) {
 
 // ident checks the use of a name. wantType says that a type is expected,
 // which matters for the message when the name stands for nothing.
+//
+// vet:borrow x
 func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 	x.mode = invalid
 	x.expr = e
@@ -286,6 +305,9 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 }
 
 // basicLit checks a literal: an untyped constant.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) basicLit(x *operand, e *ast.BasicLit) {
 	val := constant.MakeFromLiteral(e.Value, e.Kind, 0)
 	if val.Kind() == constant.Unknown {
@@ -366,6 +388,8 @@ func isBooleanOrInvalid(t Type) bool { return isBoolean(t) || !isValid(t.Underly
 
 // opDefined reports whether the operator op is defined on the operand x,
 // and says so when it is not.
+//
+// vet:borrow x
 func (check *Checker) opDefined(pred func(Type) bool, x *operand, op token.Kind) bool {
 	if pred == nil {
 		check.errorf(x.Pos(), "unknown operator %s", op.String(context.temp))
@@ -379,6 +403,8 @@ func (check *Checker) opDefined(pred func(Type) bool, x *operand, op token.Kind)
 }
 
 // unary checks "op x".
+//
+// vet:borrow x
 func (check *Checker) unary(x *operand, e *ast.UnaryExpr) {
 	check.expr(x, e.X)
 	if x.mode == invalid {
@@ -418,6 +444,9 @@ func (check *Checker) unary(x *operand, e *ast.UnaryExpr) {
 
 // mayConvert reports whether the untyped one of the operands x and y may
 // get the type of the other.
+//
+// vet:borrow x
+// vet:borrow y
 func mayConvert(x, y *operand) bool {
 	// Two typed operands need no conversion.
 	if isTyped(x.typ) && isTyped(y.typ) {
@@ -450,6 +479,9 @@ func mayConvert(x, y *operand) bool {
 
 // matchTypes gives the untyped one of two operands the type of the other.
 // It reports whether the operands can stand in one operation.
+//
+// vet:borrow x
+// vet:borrow y
 func (check *Checker) matchTypes(x, y *operand) bool {
 	if mayConvert(x, y) {
 		xtyp, ytyp := x.typ, y.typ
@@ -471,6 +503,8 @@ func (check *Checker) matchTypes(x, y *operand) bool {
 // implicitlyConvertible reports whether the untyped operand x could get
 // the type target. A constant that does not fit is convertible here: that
 // is reported as an overflow, not as a mismatch of types.
+//
+// vet:borrow x
 func (check *Checker) implicitlyConvertible(x *operand, target Type) bool {
 	_, _, code := check.implicitTypeAndValue(x, target)
 	return code != convInvalid
@@ -498,6 +532,9 @@ func opText(e ast.Expr, lhs, rhs ast.Expr, op token.Kind) (scanner.Pos, string) 
 
 // mismatch reports the operands of an operation that have types that do not
 // go together.
+//
+// vet:borrow x
+// vet:borrow y
 func (check *Checker) mismatch(x, y *operand, e ast.Expr, lhs, rhs ast.Expr, op token.Kind) {
 	if isValid(x.typ) && isValid(y.typ) {
 		pos, text := opText(e, lhs, rhs, op)
@@ -507,6 +544,8 @@ func (check *Checker) mismatch(x, y *operand, e ast.Expr, lhs, rhs ast.Expr, op 
 }
 
 // binary checks "lhs op rhs", the expression e.
+//
+// vet:borrow x
 func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token.Kind, opPos scanner.Pos) {
 	var y operand
 	check.expr(x, lhs)
@@ -602,6 +641,8 @@ func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token
 }
 
 // nilOrType describes an operand in a "mismatched types" message.
+//
+// vet:borrow x
 func (check *Checker) nilOrType(x *operand) string {
 	if x.isNil() {
 		return "untyped nil"
@@ -610,6 +651,9 @@ func (check *Checker) nilOrType(x *operand) string {
 }
 
 // comparison checks "x op y" for a comparison operator.
+//
+// vet:borrow x
+// vet:borrow y
 func (check *Checker) comparison(x, y *operand, op token.Kind) {
 	if !isValid(x.typ) || !isValid(y.typ) {
 		x.mode = invalid
@@ -746,6 +790,9 @@ func (check *Checker) kindString(t Type) string {
 }
 
 // shift checks "x op y" for << and >>, the expression e.
+//
+// vet:borrow x
+// vet:borrow y
 func (check *Checker) shift(x, y *operand, e ast.Expr, op token.Kind, opPos scanner.Pos) {
 	// The left operand is an integer, or an untyped constant that can be
 	// written as one.
@@ -953,6 +1000,8 @@ func (check *Checker) updateExprVal(x ast.Expr, val constant.Value) {
 
 // convertUntyped gives the untyped operand x the type target, or reports
 // why it cannot have it.
+//
+// vet:borrow x
 func (check *Checker) convertUntyped(x *operand, target Type) {
 	newType, val, code := check.implicitTypeAndValue(x, target)
 	if code != convOK {
@@ -977,6 +1026,8 @@ func (check *Checker) convertUntyped(x *operand, target Type) {
 // implicitTypeAndValue returns the type that the untyped operand x gets
 // when it is used as a value of type target, and for a constant its value
 // as that type holds it. A typed operand keeps its type.
+//
+// vet:borrow x
 func (check *Checker) implicitTypeAndValue(x *operand, target Type) (Type, constant.Value, convError) {
 	if x.mode == invalid || isTyped(x.typ) || !isValid(target) {
 		return x.typ, nil, convOK

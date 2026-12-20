@@ -19,6 +19,9 @@ import (
 // complexArgs checks the arguments of a call of complex, real or imag, which
 // must be want values, and returns them. It returns nil after a diagnostic
 // for any of them, or for their number.
+//
+// vet:borrow e
+// vet:borrow name
 func (check *Checker) complexArgs(e *ast.CallExpr, name string, want int) []*operand {
 	if e.Ellipsis.IsValid() {
 		check.use(e.Args...)
@@ -51,6 +54,8 @@ func (check *Checker) complexArgs(e *ast.CallExpr, name string, want int) []*ope
 
 // toUntypedFloat makes the type of x untyped float when x is a number
 // without an imaginary part: the argument of complex that is a constant.
+//
+// vet:borrow x
 func toUntypedFloat(x *operand) {
 	if isNumeric(x.typ) && constant.Sign(constant.Imag(x.val)) == 0 {
 		x.typ = Typ[UntypedFloat]
@@ -60,6 +65,8 @@ func toUntypedFloat(x *operand) {
 // builtinComplex checks "complex(r, i)": a complex number made of two
 // floats of one type. complex64 is made of float32, complex128 of float64,
 // and an untyped complex constant of untyped floats.
+//
+// vet:borrow x
 func (check *Checker) builtinComplex(x *operand, e *ast.CallExpr) {
 	args := check.complexArgs(e, "complex", 2)
 	if args == nil {
@@ -135,6 +142,8 @@ func (check *Checker) builtinComplex(x *operand, e *ast.CallExpr) {
 // builtinRealImag checks "real(z)" and "imag(z)": the real or the
 // imaginary part of a complex number, a float of half its size. The part
 // of an untyped constant is an untyped float.
+//
+// vet:borrow x
 func (check *Checker) builtinRealImag(x *operand, e *ast.CallExpr, id builtinID) {
 	args := check.complexArgs(e, builtins[id].name, 1)
 	if args == nil {

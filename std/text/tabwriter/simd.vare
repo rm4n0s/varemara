@@ -24,6 +24,8 @@ var vectors = simd.Enabled()
 
 // cellRun returns how many bytes at the start of p are none of '\t', '\v',
 // '\n', '\f', Escape, '<' and '&'.
+//
+// vet:borrow p
 func cellRun(p []byte) int {
 	// '\t', '\n', '\v' and '\f' are 9 to 12.
 	tab, four := simd.SplatU8x16('\t'), simd.SplatU8x16(4)

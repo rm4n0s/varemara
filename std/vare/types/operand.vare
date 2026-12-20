@@ -68,6 +68,8 @@ func (x *operand) isNil() bool { return x.mode == nilvalue }
 //
 // Allocates: the text, in memory of context.temp (a message is added to the
 // diagnostics, which copy it).
+//
+// vet:borrow x
 func (check *Checker) operandString(x *operand) string {
 	return operandString(x, check.qualifier, context.temp)
 }
@@ -78,6 +80,7 @@ func (x *operand) String(a mem.Allocator = context.allocator) string {
 	return operandString(x, nil, a)
 }
 
+// vet:borrow x
 func operandString(x *operand, qf Qualifier, a mem.Allocator) string {
 	if x.mode == nilvalue {
 		return "nil"

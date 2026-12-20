@@ -39,6 +39,8 @@ func (s *Scope) Len() int { return len(s.elems) }
 
 // Names returns the names declared in s, sorted.
 // Allocates: the list, in memory of a.
+//
+// vet:result 1 own
 func (s *Scope) Names(a mem.Allocator = context.allocator) []string {
 	names := make([]string, len(s.elems), a)
 	i := 0
@@ -63,12 +65,16 @@ func (s *Scope) Pos() scanner.Pos { return s.pos }
 func (s *Scope) End() scanner.Pos { return s.end }
 
 // Lookup returns the object that name stands for in s itself, or nil.
+//
+// vet:borrow name
 func (s *Scope) Lookup(name string) Object { return s.elems[name] }
 
 // LookupParent looks for name in s and then in the scopes around it, and
 // returns the scope it was found in with the object, or nil and nil. When
 // pos is valid, an object of a function that is declared after pos is not
 // seen: a name can be used only after its declaration there.
+//
+// vet:borrow name
 func (s *Scope) LookupParent(name string, pos scanner.Pos) (*Scope, Object) {
 	for ; s != nil; s = s.parent {
 		if obj := s.elems[name]; obj != nil && (!pos.IsValid() || obj.scopePos() <= pos) {
@@ -98,6 +104,8 @@ func (s *Scope) Insert(obj Object) Object {
 }
 
 // String describes the scope for debugging.
+//
+// vet:result 1 own
 func (s *Scope) String(a mem.Allocator = context.allocator) string {
 	return strings.Concat(a, s.comment, " scope")
 }

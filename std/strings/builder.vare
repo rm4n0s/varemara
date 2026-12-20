@@ -122,6 +122,8 @@ func (b *Builder) Grow(n int) {
 
 // Write appends the contents of p to b's buffer.
 // Write always returns len(p); it never fails.
+//
+// vet:borrow p
 func (b *Builder) Write(p []byte) int {
 	b.copyCheck()
 	b.buf = append(b.buf, p...)
@@ -146,6 +148,8 @@ func (b *Builder) WriteRune(r rune) int {
 
 // WriteString appends the contents of s to b's buffer.
 // It returns the length of s; it never fails.
+//
+// vet:borrow s
 func (b *Builder) WriteString(s string) int {
 	b.copyCheck()
 	b.buf = append(b.buf, s...)

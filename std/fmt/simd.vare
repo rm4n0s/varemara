@@ -27,6 +27,11 @@ func hasLookup() bool {
 // writeHex writes the digits of the whole blocks of 16 bytes of the first
 // length bytes of b, or of s when b is nil, and returns how many bytes those
 // are.
+//
+// vet:borrow s
+// vet:borrow b
+// vet:borrow digits
+//
 //vare:cpu ssse3
 func (f *fmt) writeHex(s string, b []byte, length int, digits string) int {
 	data := b
@@ -51,6 +56,9 @@ func (f *fmt) writeHex(s string, b []byte, length int, digits string) int {
 }
 
 // readOnly is the memory of s as a slice, to read it only.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func readOnly(s string) []byte {
 	h := struct {
 		data     unsafe.Pointer

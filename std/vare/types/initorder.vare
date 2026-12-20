@@ -97,6 +97,8 @@ func sortedDeps(deps map[Object]bool, order map[Object]int) []Object {
 
 // reportCycle reports an initialization cycle. cycle is the path that
 // findPath returned: it ends where it starts, in reverse order.
+//
+// vet:borrow cycle
 func (check *Checker) reportCycle(cycle []Object) {
 	obj := cycle[0]
 	if len(cycle) == 1 {

@@ -375,6 +375,9 @@ func (s *Scanner) Split(split SplitFunc) {
 // Split functions
 
 // ScanBytes is a split function for a [Scanner] that returns each byte as a token.
+//
+// vet:borrow data
+// vet:result 2 borrow data
 func ScanBytes(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
 	if atEOF && len(data) == 0 {
 		return 0, nil, false
@@ -423,6 +426,9 @@ func ScanRunes(data []byte, atEOF bool) (advance int, token []byte, final bool) 
 }
 
 // dropCR drops a terminal \r from the data.
+//
+// vet:borrow data
+// vet:result 1 borrow data
 func dropCR(data []byte) []byte {
 	if len(data) > 0 && data[len(data)-1] == '\r' {
 		return data[0 : len(data)-1]
@@ -436,6 +442,9 @@ func dropCR(data []byte) []byte {
 // by one mandatory newline. In regular expression notation, it is `\r?\n`.
 // The last non-empty line of input will be returned even if it has no
 // newline.
+//
+// vet:borrow data
+// vet:result 2 borrow data
 func ScanLines(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
 	if atEOF && len(data) == 0 {
 		return 0, nil, false
@@ -481,6 +490,9 @@ func isSpace(r rune) bool {
 // space-separated word of text, with surrounding spaces deleted. It will
 // never return an empty string. The definition of space is set by
 // unicode.IsSpace.
+//
+// vet:borrow data
+// vet:result 2 borrow data
 func ScanWords(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
 	// Skip leading spaces.
 	start := 0

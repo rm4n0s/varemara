@@ -48,11 +48,15 @@ func (t *TagName) Lit() *ast.FuncLit { return t.lit }
 func (t *TagName) Outcome() bool { return t.outcome }
 
 // String describes the tag for a message.
+//
+// vet:result 1 own
 func (t *TagName) String(a mem.Allocator) string { return strings.Concat(a, "tag ", t.name) }
 
 // newTags makes the tags of the cant clause of a function whose name in
 // a route is owner, or of the function literal lit. A name that stands
 // twice was reported with the signature.
+//
+// vet:borrow clause
 func (check *Checker) newTags(clause *ast.CantClause, pkg *Package, owner string, lit *ast.FuncLit) []*TagName {
 	if clause == nil {
 		return nil
@@ -75,6 +79,9 @@ func (check *Checker) newTags(clause *ast.CantClause, pkg *Package, owner string
 // newOutcomes makes the tags of the grows clause of a function, as
 // newTags makes those of its cant clause, which are tags. One name
 // cannot stand in both lists: inside the function it is one thing.
+//
+// vet:borrow clause
+// vet:borrow tags
 func (check *Checker) newOutcomes(clause *ast.GrowsClause, pkg *Package, owner string, lit *ast.FuncLit, tags []*TagName) []*TagName {
 	if clause == nil {
 		return nil
@@ -101,6 +108,9 @@ func (check *Checker) newOutcomes(clause *ast.GrowsClause, pkg *Package, owner s
 // ownTags gives the function with the signature sig its tags, those
 // after cant and those after grows: inside it each is used by its name,
 // which no parameter and no result may have.
+//
+// vet:borrow sig
+// vet:borrow outcomes
 func (check *Checker) ownTags(sig *Signature, tags, outcomes []*TagName) {
 	if len(outcomes) > 0 {
 		tags = joined(context.allocator, tags, outcomes)
@@ -131,6 +141,8 @@ func (check *Checker) ownTags(sig *Signature, tags, outcomes []*TagName) {
 // declared by fdecl (SPEC §8.1): Func, or Type.Method without the star
 // of a pointer receiver and without type parameters.
 // Allocates: the name of a method, in memory of context.temp.
+//
+// vet:borrow fdecl
 func stepName(fdecl *ast.FuncDecl) string {
 	name := fdecl.Name.Name
 	if fdecl.Recv == nil || len(fdecl.Recv.List) == 0 || fdecl.Recv.List[0].Type == nil {
@@ -152,6 +164,8 @@ func stepName(fdecl *ast.FuncDecl) string {
 // unusedTags reports the tags of a function that no fail statement of
 // its body uses, and the outcomes that no grow statement uses: the
 // signature promises what the function never does.
+//
+// vet:borrow sig
 func (check *Checker) unusedTags(sig *Signature) {
 	for _, t := range sig.own {
 		if !t.failed && !t.told {
@@ -163,6 +177,9 @@ func (check *Checker) unusedTags(sig *Signature) {
 
 // hasTag reports whether the list has a tag with the name given. (It is in
 // route.go in the compiler, which step 42.6 ports.)
+//
+// vet:borrow tags
+// vet:borrow name
 func hasTag(tags []*TagName, name string) bool {
 	for _, t := range tags {
 		if t.name == name {
@@ -242,6 +259,8 @@ func (check *Checker) tagOwner(e ast.Expr) (tags, outcomes []*TagName, name stri
 }
 
 // usedFunc notes that the identifier id names the function fn.
+//
+// vet:borrow id
 func (check *Checker) usedFunc(id *ast.Ident, fn *Func) {
 	check.recordUse(id, fn)
 	check.addDeclDep(fn)
@@ -288,6 +307,8 @@ func (check *Checker) typeNameOf(e ast.Expr) *TypeName {
 // can fail: the value is the tag of that name. It reports whether e is
 // such an expression; when it is not, nothing was said and e is checked
 // as any selector.
+//
+// vet:borrow x
 func (check *Checker) tagSelector(x *operand, e *ast.SelectorExpr) bool {
 	tags, outcomes, name, isFunc := check.tagOwner(e.X)
 	if !isFunc {
@@ -333,6 +354,9 @@ func (check *Checker) tagSelector(x *operand, e *ast.SelectorExpr) bool {
 // tagMember checks "t.Name" and "t.Func" for a value t of the type tag
 // (SPEC §9.3): the name of the tag, and the function it belongs to as a
 // route names it. It reports whether sel is one of the two.
+//
+// vet:borrow x
+// vet:borrow sel
 func (check *Checker) tagMember(x *operand, sel string) bool {
 	if sel != "Name" && sel != "Func" {
 		return false

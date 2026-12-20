@@ -10,6 +10,8 @@ import "unsafe"
 // gathered enough to start from, soon after the start of the machine. It is not
 // repeated here: the caller repeats it for the rest, and after EINTR.
 // A Linux before 3.17 has no such call, and answers ENOSYS.
+//
+// vet:borrow p
 func Getrandom(p []byte) (n int, errno int) {
 	if len(p) == 0 {
 		return 0, 0

@@ -160,6 +160,8 @@ type huffmanBitWriter struct {
 //
 // Allocates: the writer and its four encodings are blocks of a, which its
 // method free gives back.
+//
+// vet:result 1 own
 func newHuffmanBitWriter(writer io.Writer, a mem.Allocator = context.allocator) *huffmanBitWriter {
 	w := new(huffmanBitWriter, a)
 	w.writer = writer
@@ -193,6 +195,8 @@ func (w *huffmanBitWriter) reset(writer io.Writer) {
 
 // canReuse checks if the current generated tables can be
 // reused for the provided tokens.
+//
+// vet:borrow t
 func (w *huffmanBitWriter) canReuse(t *tokens) (ok bool) {
 	if simd.Enabled() {
 		literals := words(w.literalEncoding.codes[:literalCount])
@@ -204,6 +208,8 @@ func (w *huffmanBitWriter) canReuse(t *tokens) (ok bool) {
 }
 
 // canReuseGeneric is Go's canReuse.
+//
+// vet:borrow t
 func (w *huffmanBitWriter) canReuseGeneric(t *tokens) (ok bool) {
 	a := t.offHist[:offsetCodeCount]
 	b := w.offsetEncoding.codes
@@ -265,6 +271,8 @@ func (w *huffmanBitWriter) flush() {
 
 // write writes the provided bytes directly to the output,
 // ignoring all queued bytes.
+//
+// vet:borrow b
 func (w *huffmanBitWriter) write(b []byte) {
 	if w.err != nil {
 		return
@@ -282,6 +290,8 @@ func (w *huffmanBitWriter) writeBits(b int32, nb uint8) {
 }
 
 // writeBytes writes the provided bytes to the stream.
+//
+// vet:borrow bytes
 func (w *huffmanBitWriter) writeBytes(bytes []byte) {
 	if w.err != nil {
 		return
@@ -293,6 +303,8 @@ func (w *huffmanBitWriter) writeBytes(bytes []byte) {
 
 // putBytes is the body of Go's writeBytes: an error is made by a function
 // that can fail, and writeBytes keeps it.
+//
+// vet:borrow bytes
 func (w *huffmanBitWriter) putBytes(bytes []byte) cant Internal {
 	n := w.nbytes
 	if w.nbits&7 != 0 {
@@ -323,6 +335,9 @@ func (w *huffmanBitWriter) putBytes(bytes []byte) cant Internal {
 //	numLiterals      The number of literals in literalEncoding
 //	numOffsets       The number of offsets in offsetEncoding
 //	litenc, offenc   The literal and offset encoder to use
+//
+// vet:borrow litEnc
+// vet:borrow offEnc
 func (w *huffmanBitWriter) generateCodegen(numLiterals int, numOffsets int, litEnc, offEnc *huffmanEncoder) {
 	clear(w.codegenFreq[:])
 	// Note that we are using codegen both as a temporary variable for holding
@@ -425,6 +440,9 @@ func (w *huffmanBitWriter) headerSize() (size, numCodegens int) {
 }
 
 // dynamicSize returns the size of dynamically encoded data in bits.
+//
+// vet:borrow litEnc
+// vet:borrow offEnc
 func (w *huffmanBitWriter) dynamicReuseSize(litEnc, offEnc *huffmanEncoder) (size int) {
 	size = litEnc.bitLength(w.literalFreq[:]) +
 		offEnc.bitLength(w.offsetFreq[:])
@@ -432,6 +450,9 @@ func (w *huffmanBitWriter) dynamicReuseSize(litEnc, offEnc *huffmanEncoder) (siz
 }
 
 // dynamicSize returns the size of dynamically encoded data in bits.
+//
+// vet:borrow litEnc
+// vet:borrow offEnc
 func (w *huffmanBitWriter) dynamicSize(litEnc, offEnc *huffmanEncoder, extraBits int) (size, numCodegens int) {
 	header, numCodegens := w.headerSize()
 	size = header +
@@ -465,6 +486,8 @@ func (w *huffmanBitWriter) fixedSize(extraBits int) int {
 // storedSize calculates the stored size, including header.
 // The function returns the size in bits and whether the block
 // fits inside a single block.
+//
+// vet:borrow in
 func (w *huffmanBitWriter) storedSize(in []byte) (int, bool) {
 	if in == nil {
 		return 0, false
@@ -609,6 +632,9 @@ func (w *huffmanBitWriter) writeFixedHeader(isEof bool) {
 // is larger than the original bytes, the data will be written as a
 // stored block.
 // If the input is nil, the tokens will always be Huffman encoded.
+//
+// vet:borrow tokens
+// vet:borrow input
 func (w *huffmanBitWriter) writeBlock(tokens *tokens, eof bool, input []byte) {
 	if w.err != nil {
 		return
@@ -673,6 +699,9 @@ func (w *huffmanBitWriter) writeBlock(tokens *tokens, eof bool, input []byte) {
 // writeBlockDynamic encodes a block using a dynamic Huffman table.
 // This should be used if the symbols used have a disproportionate
 // histogram distribution.
+//
+// vet:borrow tokens
+// vet:borrow input
 func (w *huffmanBitWriter) writeBlockDynamic(tokens *tokens, eof bool, input []byte, sync bool) {
 	if w.err != nil {
 		return
@@ -814,6 +843,8 @@ func (w *huffmanBitWriter) writeBlockDynamic(tokens *tokens, eof bool, input []b
 // indexTokens indexes a slice of tokens, updates literalFreq and offsetFreq,
 // and generates literalEncoding and offsetEncoding.
 // It returns the number of literal and offset tokens.
+//
+// vet:borrow t
 func (w *huffmanBitWriter) indexTokens(t *tokens) (numLiterals, numOffsets int) {
 	copy(w.literalFreq[:256], t.litHist[:])
 	copy(w.literalFreq[256:288], t.extraHist[:])
@@ -849,6 +880,10 @@ func (w *huffmanBitWriter) generate() {
 
 // writeTokens writes a slice of tokens to the output.
 // Codes for literal and offset encoding must be supplied.
+//
+// vet:borrow tokens
+// vet:borrow lenCodes
+// vet:borrow offCodes
 func (w *huffmanBitWriter) writeTokens(tokens []token, lenCodes, offCodes []hcode) {
 	if w.err != nil {
 		return
@@ -1012,6 +1047,8 @@ func huffOffset() *huffmanEncoder {
 // writeBlockHuff encodes a block of bytes as either
 // Huffman-encoded literals or uncompressed bytes if the
 // results gain very little from compression.
+//
+// vet:borrow input
 func (w *huffmanBitWriter) writeBlockHuff(eof bool, input []byte, sync bool) {
 	if w.err != nil {
 		return

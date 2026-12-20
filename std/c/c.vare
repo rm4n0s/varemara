@@ -17,6 +17,9 @@ import (
 // Allocates: the copy is a block of len(s)+1 bytes of a. From
 // context.temp, as it is without another allocator, it lives until that is
 // reset; from another one the caller frees it, a.Free(unsafe.Pointer(p)).
+//
+// vet:borrow s
+// vet:result 1 own
 func String(s string, a mem.Allocator = context.temp) *byte {
 	b := make([]byte, len(s)+1, a)
 	for i := range len(s) {
@@ -31,6 +34,9 @@ func String(s string, a mem.Allocator = context.temp) *byte {
 // string.
 //
 // It does not allocate.
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func GoString(p *byte) string {
 	if p == nil {
 		return ""
@@ -53,6 +59,8 @@ func Free(p unsafe.Pointer) { free_(p) }
 // right after a function that reported a failure.
 func Errno() int32 { return *errnoLocation() }
 
+// vet:borrow p
+//
 //vare:extern strlen
 func strlen(p *byte) uintptr
 

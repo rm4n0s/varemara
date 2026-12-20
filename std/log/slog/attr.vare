@@ -88,6 +88,9 @@ func GroupAttrs(key string, attrs ...Attr) Attr {
 
 // argsToAttrSlice returns the Attrs that args stand for, without empty
 // groups: one block of a.
+//
+// vet:borrow args
+// vet:result 1 own
 func argsToAttrSlice(args []any, a mem.Allocator) []Attr {
 	if len(args) == 0 {
 		return nil
@@ -117,6 +120,8 @@ func (a Attr) Equal(b Attr) bool {
 // String returns the Attr in the form "key=value".
 //
 // Allocates: the string is one block of al, freed with strings.Free.
+//
+// vet:result 1 own
 func (a Attr) String(al mem.Allocator = context.allocator) string {
 	var room [valueBytes]byte
 	scratch := mem.NewStackFallback(room[:], context.temp)

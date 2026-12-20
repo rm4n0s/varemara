@@ -88,6 +88,8 @@ var nameType = reflect.TypeFor[Name]()
 //
 // Allocates: the typeInfo is memory of the arena of c, which c.free gives
 // back.
+//
+// vet:borrow c
 func getTypeInfo(c *typeCache, typ reflect.Type) *typeInfo cant {
 	mm := c.memory()
 	if ti, ok := c.m[typ]; ok {
@@ -147,6 +149,9 @@ func getTypeInfo(c *typeCache, typ reflect.Type) *typeInfo cant {
 // Allocates: the fieldInfo, its parents and what is behind them are memory of
 // the arena of c. The failures are tags of this function: InvalidTag,
 // NoName, TrailingGT, ChainFlag and NameConflict.
+//
+// vet:borrow c
+// vet:borrow f
 func structFieldInfo(c *typeCache, typ reflect.Type, f *reflect.StructField) *fieldInfo cant InvalidTag, NoName, TrailingGT, ChainFlag, NameConflict {
 	mm := c.memory()
 	finfo := new(fieldInfo, mm)
@@ -264,6 +269,8 @@ func structFieldInfo(c *typeCache, typ reflect.Type, f *reflect.StructField) *fi
 // lookupXMLName returns the fieldInfo for typ's XMLName field
 // in case it exists and has a valid xml field tag, otherwise
 // it returns nil.
+//
+// vet:borrow c
 func lookupXMLName(c *typeCache, typ reflect.Type) (xmlname *fieldInfo) {
 	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
@@ -297,6 +304,10 @@ func lookupXMLName(c *typeCache, typ reflect.Type) (xmlname *fieldInfo) {
 //
 // A conflict at one depth is the failure TagPath: Go's TagPathError, with the
 // two fields and their tags as its metadata.
+//
+// vet:borrow c
+// vet:borrow tinfo
+// vet:borrow newf
 func addFieldInfo(c *typeCache, typ reflect.Type, tinfo *typeInfo, newf *fieldInfo) cant TagPath {
 	mm := c.memory()
 	conflicts := make([dynamic]int, 0, 0, context.temp)

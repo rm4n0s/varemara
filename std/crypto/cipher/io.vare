@@ -19,6 +19,8 @@ type StreamReader struct {
 }
 
 // Read reads from R into dst and deciphers what it read. It fails as R does.
+//
+// vet:borrow dst
 func (r StreamReader) Read(dst []byte) int cant {
 	n := try r.R.Read(dst)
 	r.S.XORKeyStream(dst[:n], dst[:n])
@@ -40,6 +42,8 @@ type StreamWriter struct {
 //
 // It takes len(src) bytes of context.allocator and gives them back before it
 // returns.
+//
+// vet:borrow src
 func (w StreamWriter) Write(src []byte) int cant ShortWrite {
 	c := make([]byte, len(src))
 	defer free(c)

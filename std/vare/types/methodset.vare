@@ -32,11 +32,15 @@ type memberHit struct {
 
 // copyPath returns a copy of the path p, in memory of context.allocator: a selection
 // keeps the path of a hit.
+//
+// vet:borrow p
 func copyPath(p []int) []int {
 	return joined(context.allocator, p, nil)
 }
 
 // pathWith returns a copy of the path p with the index i behind it.
+//
+// vet:borrow p
 func pathWith(p []int, i int) []int {
 	return joined(context.allocator, p, one(context.temp, i))
 }
@@ -48,6 +52,9 @@ func pathWith(p []int, i int) []int {
 // interface. With exact a name that is not exported counts only in the
 // package pkg; without it every member of that name is one. resolve is
 // called before the methods of a type with a name are read.
+//
+// vet:borrow name
+// vet:borrow pkg
 func lookupMember(typ Type, name string, pkg *Package, exact bool, resolve func(*Named)) memberHit {
 	holder := typ
 	indirect := false
@@ -188,6 +195,8 @@ func consolidateMultiples(list []embeddedType) []embeddedType {
 // it, as in Go: the result has no field then. With exact a name that is not
 // exported counts only in the package that is being checked; without it
 // every field of that name is one.
+//
+// vet:borrow name
 func (check *Checker) lookupField(typ Type, name string, exact bool) memberHit {
 	hit := check.lookupMember(typ, name, exact)
 	if hit.method != nil {
@@ -199,6 +208,8 @@ func (check *Checker) lookupField(typ Type, name string, exact bool) memberHit {
 // lookupMember is lookupMember for the checker: the methods of the package
 // that is being checked are resolved before they are read, when one of them
 // has the name.
+//
+// vet:borrow name
 func (check *Checker) lookupMember(typ Type, name string, exact bool) memberHit {
 	return lookupMember(typ, name, check.pkg, exact, func(n *Named) {
 		if n.obj.pkg == check.pkg && check.declaresMethod(name) {
@@ -210,6 +221,8 @@ func (check *Checker) lookupMember(typ Type, name string, exact bool) memberHit 
 // declaresMethod reports whether a method of the package that is being
 // checked has the name. The methods are known by name before they are
 // resolved, so that a search for a field need not resolve any.
+//
+// vet:borrow name
 func (check *Checker) declaresMethod(name string) bool {
 	if check.methodsResolved {
 		return true
@@ -246,6 +259,8 @@ type Promotion struct {
 // that stands for m: none has its name, a field of that name is nearer, or two
 // of one depth have the name. The type of the method is not compared, nor is
 // the pointer receiver looked at.
+//
+// vet:borrow m
 func LookupPromoted(t Type, m *Func) *Promotion {
 	p, _ := promotion(t, m)
 	return p
@@ -253,6 +268,8 @@ func LookupPromoted(t Type, m *Func) *Promotion {
 
 // promotion is LookupPromoted, and says whether it found none because two
 // methods or fields of one depth have the name.
+//
+// vet:borrow m
 func promotion(t Type, m *Func) (p *Promotion, ambiguous bool) {
 	hit := lookupMember(t, m.name, m.pkg, true, nil)
 	if hit.method == nil {
@@ -265,6 +282,8 @@ func promotion(t Type, m *Func) (p *Promotion, ambiguous bool) {
 // m of an interface: the method with that name of t, or of a type that t
 // embeds. It returns nil when there is none. The type of the method is not
 // compared.
+//
+// vet:borrow m
 func LookupMethod(t Type, m *Func) *Func {
 	if p := LookupPromoted(t, m); p != nil {
 		return p.Method

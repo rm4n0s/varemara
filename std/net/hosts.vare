@@ -37,11 +37,17 @@ func (f *file) nextHost() (addr netip.Addr, names string, ok bool) {
 
 // isHost reports whether two names are the same host, in whatever case, with a
 // dot at the end or without one.
+//
+// vet:borrow a
+// vet:borrow b
 func isHost(a, b string) bool { return stringsEqualFold(dotless(a), dotless(b)) }
 
 // dotless returns s without the dot at its end, unless that is its only one: "."
 // and "localhost." are other names than "" and "localhost" (see absDomainName of
 // Go).
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func dotless(s string) string {
 	if n := len(s) - 1; n > 0 && s[n] == '.' && bytealg.IndexByteString(s[:n], '.') >= 0 {
 		return s[:n]
@@ -58,6 +64,8 @@ func dotless(s string) string {
 // It's hard to tell so we settle on the heuristic that names without dots
 // (like "localhost" or "myhost") do not get trailing dots, but any other
 // names do. In Go it is absDomainName.
+//
+// vet:borrow s
 func needsDot(s string) bool {
 	return bytealg.IndexByteString(s, '.') != -1 && s[len(s)-1] != '.'
 }
@@ -66,6 +74,10 @@ func needsDot(s string) bool {
 // host in the file of hosts: it appends the addresses to addrs, in the order of
 // the file, with zones that stay. The canonical name is written into canonical,
 // in the form of absDomainName.
+//
+// vet:borrow path
+// vet:borrow host
+// vet:borrow canonical
 func lookupStaticHost(path, host string, addrs [dynamic]netip.Addr, canonical *[254]byte) (found [dynamic]netip.Addr, size int) {
 	f, err := open(path)
 	if err != nil {
@@ -110,6 +122,8 @@ func lookupStaticHost(path, host string, addrs [dynamic]netip.Addr, canonical *[
 }
 
 // lookupStaticAddr calls found with each host that the file has for the address.
+//
+// vet:borrow path
 func lookupStaticAddr(path string, want netip.Addr, found func(name string)) {
 	f, err := open(path)
 	if err != nil {

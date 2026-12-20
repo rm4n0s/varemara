@@ -10,6 +10,8 @@ import (
 
 // plainPrefix is how many bytes at the start of s, in blocks of 16, are ASCII
 // that needsQuoting passes: above the space, and neither '=' nor '"'.
+//
+// vet:borrow s
 func plainPrefix(s string) int {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	p := *(*[]byte)(unsafe.Pointer(&h))

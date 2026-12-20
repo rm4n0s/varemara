@@ -12,6 +12,9 @@ import (
 const invalidArg = "invalid argument: "
 
 // indexExpr checks "x[i]".
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) indexExpr(x *operand, e *ast.IndexExpr) {
 	check.exprOrType(x, e.X)
 	switch x.mode {
@@ -144,6 +147,9 @@ func (check *Checker) index(index ast.Expr, max int64) int64 {
 
 // isValidIndex checks that x can be an index: an integer, and when it is a
 // constant not negative and an int.
+//
+// vet:borrow x
+// vet:borrow what
 func (check *Checker) isValidIndex(x *operand, what string) bool {
 	if x.mode == invalid {
 		return false
@@ -171,6 +177,9 @@ func (check *Checker) isValidIndex(x *operand, what string) bool {
 }
 
 // sliceExpr checks "x[lo:hi]" and "x[lo:hi:max]".
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) sliceExpr(x *operand, e *ast.SliceExpr) {
 	check.expr(x, e.X)
 	if x.mode == invalid {

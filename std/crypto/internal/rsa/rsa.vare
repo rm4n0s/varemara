@@ -87,6 +87,11 @@ func (priv *PrivateKey) PublicKey() *PublicKey {
 //
 // Allocates: the numbers of the key are memory of a, and [PrivateKey.Free] gives
 // them back.
+//
+// vet:borrow N
+// vet:borrow d
+// vet:borrow P
+// vet:borrow Q
 func NewPrivateKey(N []byte, e int, d, P, Q []byte, a mem.Allocator = context.allocator) PrivateKey cant {
 	priv := newKey(a)
 	err := priv.set(N, e, d, P, Q)
@@ -101,6 +106,11 @@ func NewPrivateKey(N []byte, e int, d, P, Q []byte, a mem.Allocator = context.al
 }
 
 // set sets the numbers that every key of two primes is given with.
+//
+// vet:borrow N
+// vet:borrow d
+// vet:borrow P
+// vet:borrow Q
 func (priv *PrivateKey) set(N []byte, e int, d, P, Q []byte) cant {
 	priv.pub.E = e
 	priv.pub.N = try bigmod.NewModulus(N, priv.a)
@@ -110,6 +120,8 @@ func (priv *PrivateKey) set(N []byte, e int, d, P, Q []byte) cant {
 }
 
 // minusOne returns the modulus p - 1, in memory of context.allocator.
+//
+// vet:borrow p
 func minusOne(p *bigmod.Modulus) bigmod.Modulus cant {
 	n := p.Nat()
 	defer n.Free()
@@ -155,6 +167,14 @@ func (priv *PrivateKey) precompute() cant EvenPrime {
 // parameters, which include precomputed CRT values.
 //
 // Allocates: as [NewPrivateKey]. The key has copies of dP and dQ.
+//
+// vet:borrow N
+// vet:borrow d
+// vet:borrow P
+// vet:borrow Q
+// vet:borrow dP
+// vet:borrow dQ
+// vet:borrow qInv
 func NewPrivateKeyWithPrecomputation(N []byte, e int, d, P, Q, dP, dQ, qInv []byte, a mem.Allocator = context.allocator) PrivateKey cant {
 	priv := newKey(a)
 	err := priv.set(N, e, d, P, Q)
@@ -179,6 +199,9 @@ func NewPrivateKeyWithPrecomputation(N []byte, e int, d, P, Q, dP, dQ, qInv []by
 // This is meant for deprecated multi-prime keys, and is not FIPS 140 compliant.
 //
 // Allocates: as [NewPrivateKey].
+//
+// vet:borrow N
+// vet:borrow d
 func NewPrivateKeyWithoutCRT(N []byte, e int, d []byte, a mem.Allocator = context.allocator) PrivateKey cant {
 	n := try bigmod.NewModulus(N, a)
 	priv := newKey(a)
@@ -240,6 +263,8 @@ func (priv *PrivateKey) Export(a mem.Allocator = context.allocator) Parameters {
 }
 
 // checkPrivateKey is called by the NewPrivateKey and GenerateKey functions.
+//
+// vet:borrow priv
 func checkPrivateKey(priv *PrivateKey) cant InvalidPrime, WrongProduct, InvalidCRTExponent, InvalidCRTCoefficient, ExponentMismatch, PrimesTooClose, PrivateExponentTooSmall {
 	try checkPublicKey(&priv.pub)
 
@@ -367,6 +392,7 @@ func checkPrivateKey(priv *PrivateKey) cant InvalidPrime, WrongProduct, InvalidC
 	}
 }
 
+// vet:borrow pub
 func checkPublicKey(pub *PublicKey) cant MissingModulus, EvenModulus, ExponentTooSmall, EvenExponent, ExponentTooLarge {
 	if pub.N.BitLen() == 0 {
 		fail MissingModulus("crypto/rsa: missing public modulus")
@@ -397,11 +423,18 @@ func checkPublicKey(pub *PublicKey) cant MissingModulus, EvenModulus, ExponentTo
 //
 // Allocates: the result is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow pub
+// vet:borrow plaintext
+// vet:result 1 own
 func Encrypt(pub *PublicKey, plaintext []byte, a mem.Allocator = context.allocator) []byte cant {
 	try checkPublicKey(pub)
 	return try encrypt(pub, plaintext, a)
 }
 
+// vet:borrow pub
+// vet:borrow plaintext
+// vet:result 1 own
 func encrypt(pub *PublicKey, plaintext []byte, a mem.Allocator) []byte cant {
 	var m, c bigmod.Nat
 	defer m.Free()
@@ -418,6 +451,10 @@ const noCheck = false
 //
 // Allocates: the result is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:result 1 own
 func DecryptWithoutCheck(priv *PrivateKey, ciphertext []byte, a mem.Allocator = context.allocator) []byte cant Decryption {
 	m, ok := decrypt(priv, ciphertext, noCheck, a)
 	if !ok {
@@ -430,6 +467,10 @@ func DecryptWithoutCheck(priv *PrivateKey, ciphertext []byte, a mem.Allocator = 
 // result to defend against errors in the CRT computation.
 //
 // Allocates: as [DecryptWithoutCheck].
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:result 1 own
 func DecryptWithCheck(priv *PrivateKey, ciphertext []byte, a mem.Allocator = context.allocator) []byte cant Decryption {
 	m, ok := decrypt(priv, ciphertext, withCheck, a)
 	if !ok {
@@ -444,6 +485,10 @@ func DecryptWithCheck(priv *PrivateKey, ciphertext []byte, a mem.Allocator = con
 //
 // It does not fail but returns false when there is no result: what could not be
 // done is the same for whoever asks, and an error from here would say where.
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:result 1 own
 func decrypt(priv *PrivateKey, ciphertext []byte, check bool, a mem.Allocator) ([]byte, bool) {
 	N, E := &priv.pub.N, priv.pub.E
 

@@ -144,6 +144,8 @@ type Setting struct {
 // String returns the setting as "[NAME = value]".
 //
 // Allocates: the string is new memory of a.
+//
+// vet:result 1 own
 func (s Setting) String(a mem.Allocator = context.allocator) string {
 	name := s.ID.String(a)
 	defer strings.Free(name, a)
@@ -216,6 +218,8 @@ func settingName(s SettingID) (string, bool) {
 // String returns the name of the setting, or "UNKNOWN_SETTING_<n>".
 //
 // Allocates: the string is new memory of a, in every case.
+//
+// vet:result 1 own
 func (s SettingID) String(a mem.Allocator = context.allocator) string {
 	if v, ok := settingName(s); ok {
 		return strings.Clone(v, a)
@@ -232,6 +236,8 @@ func (s SettingID) String(a mem.Allocator = context.allocator) string {
 //	characters that are compared in a case-insensitive
 //	fashion. However, header field names MUST be converted to
 //	lowercase prior to their encoding in HTTP/2. "
+//
+// vet:borrow v
 func validWireHeaderFieldName(v string) bool {
 	if len(v) == 0 {
 		return false
@@ -337,6 +343,8 @@ type bufferedWriter struct {
 // a block of a, which it takes at the first Write and gives back at Flush.
 //
 // Allocates: the writer is a block of a, which Free gives back.
+//
+// vet:result 1 own
 func newBufferedWriter(conn net.Conn, timeout time.Duration, a mem.Allocator = context.allocator) *bufferedWriter {
 	w := new(bufferedWriter, a)
 	w.conn = conn
@@ -375,6 +383,7 @@ func (w *bufferedWriter) Available() int {
 	return w.bw.Available()
 }
 
+// vet:borrow p
 func (w *bufferedWriter) Write(p []byte) (n int) cant {
 	if w.werr != nil {
 		fail w.werr.Clone()
@@ -409,6 +418,7 @@ func (w *bufferedWriter) Flush() cant {
 
 type bufferedWriterTimeoutWriter struct{ w *bufferedWriter }
 
+// vet:borrow p
 func (tw *bufferedWriterTimeoutWriter) Write(p []byte) (n int) cant {
 	return try writeWithByteTimeout(tw.w.conn, tw.w.byteTimeout, p)
 }
@@ -416,6 +426,8 @@ func (tw *bufferedWriterTimeoutWriter) Write(p []byte) (n int) cant {
 // writeWithByteTimeout writes to conn.
 // If more than timeout passes without any bytes being written to the connection,
 // the write fails.
+//
+// vet:borrow p
 func writeWithByteTimeout(conn net.Conn, timeout time.Duration, p []byte) (n int) cant {
 	if timeout <= 0 {
 		return try conn.Write(p)

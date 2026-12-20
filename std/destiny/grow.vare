@@ -16,6 +16,9 @@ const stackSteps = 64
 // statement stands in. The leaf copies its metadata into memory of the
 // tree. A path that the tree has already takes no memory. No memory for
 // the leaf is a panic, as for new.
+//
+// vet:borrow site
+// vet:borrow metas
 func growLeaf(fate unsafe.Pointer, site *runtime.Site, metas *runtime.Meta, n int) {
 	t := (*Tree)(fate)
 	a := t.alloc

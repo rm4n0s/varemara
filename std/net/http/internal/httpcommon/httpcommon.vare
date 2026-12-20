@@ -26,6 +26,9 @@ import (
 
 // asciiEqualFold is strings.EqualFold, ASCII only. It reports whether s and t
 // are equal, ASCII-case-insensitively.
+//
+// vet:borrow s
+// vet:borrow t
 func asciiEqualFold(s, t string) bool {
 	if len(s) != len(t) {
 		return false
@@ -48,6 +51,8 @@ func lower(b byte) byte {
 
 // isASCIIPrint returns whether s is ASCII and printable according to
 // https://tools.ietf.org/html/rfc20#section-4.2.
+//
+// vet:borrow s
 func isASCIIPrint(s string) bool {
 	if simd.Enabled() && len(s) >= simdMin {
 		return printPrefix16(view(s)) == len(s)
@@ -63,6 +68,9 @@ func isASCIIPrint(s string) bool {
 // asciiToLower returns the lowercase version of s if s is ASCII and printable,
 // and whether or not it was. Allocates: the result is one block of a, also when s
 // has no capital letters.
+//
+// vet:borrow s
+// vet:result 1 own
 func asciiToLower(s string, a mem.Allocator = context.allocator) (lower string, ok bool) {
 	if !isASCIIPrint(s) {
 		return "", false
@@ -78,6 +86,9 @@ type headerName struct {
 }
 
 // searchHeaders finds name in a table that is sorted by name.
+//
+// vet:borrow table
+// vet:borrow name
 func searchHeaders(table []headerName, name string) (other string, ok bool) {
 	lo, hi := 0, len(table)
 	for lo < hi {
@@ -101,6 +112,9 @@ func searchHeaders(table []headerName, name string) (other string, ok bool) {
 // copied too: the result is new memory in every case, as the library's rule is),
 // which the caller frees with strings.Free(lower, a). The transport uses lowerView,
 // which does not allocate.
+//
+// vet:borrow v
+// vet:result 1 own
 func LowerHeader(v string, a mem.Allocator = context.allocator) (lower string, ascii bool) {
 	if s, ok := searchHeaders(commonCanon[:], v); ok {
 		return strings.Concat(a, s), true
@@ -110,6 +124,8 @@ func LowerHeader(v string, a mem.Allocator = context.allocator) (lower string, a
 
 // lowerView is LowerHeader without a new string for the names of the table, and with
 // the bytes of the other ones made in the scratch buffer when they fit in it.
+//
+// vet:borrow v
 func lowerView(v string, scratch []byte) (low string, ascii bool) {
 	if s, ok := searchHeaders(commonCanon[:], v); ok {
 		return s, true
@@ -141,6 +157,9 @@ func lowerView(v string, scratch []byte) (low string, ascii bool) {
 
 // CanonicalHeader canonicalizes a header name. (For example, "host" becomes "Host".)
 // Allocates: the result is one block of a, strings.Free(s, a).
+//
+// vet:borrow v
+// vet:result 1 own
 func CanonicalHeader(v string, a mem.Allocator = context.allocator) string {
 	if s, ok := searchHeaders(commonLower[:], v); ok {
 		return strings.Concat(a, s)
@@ -150,6 +169,8 @@ func CanonicalHeader(v string, a mem.Allocator = context.allocator) string {
 
 // CachedCanonicalHeader returns the canonical form of a well-known header name.
 // The string is a constant: nothing is allocated.
+//
+// vet:borrow v
 func CachedCanonicalHeader(v string) (string, bool) {
 	return searchHeaders(commonLower[:], v)
 }
@@ -413,6 +434,9 @@ func (e *headerEnumerator) enumerate(f func(name, value string)) {
 }
 
 // formatInt is strconv.FormatInt(n, 10) for n >= 0, in the buffer, which has 20 bytes.
+//
+// vet:borrow buf
+// vet:result 1 borrow buf
 func formatInt(buf []byte, n int64) string {
 	i := len(buf)
 	u := uint64(n)
@@ -429,6 +453,8 @@ func formatInt(buf []byte, n int64) string {
 
 // IsRequestGzip reports whether we should add an Accept-Encoding: gzip header
 // for a request.
+//
+// vet:borrow method
 func IsRequestGzip(method string, header map[string][dynamic]string, disableCompression bool) bool {
 	// TODO(bradfitz): this is a copy of the logic in net/http. Unify somewhere?
 	if !disableCompression &&
@@ -513,6 +539,8 @@ func commaSeparatedTrailers(trailer map[string][dynamic]string) string cant Inva
 // We used to enforce that the path also didn't start with "//", but
 // Google's GFE accepts such paths and Chrome sends them, so ignore
 // that part of the spec. See golang.org/issue/19103.
+//
+// vet:borrow v
 func validPseudoPath(v string) bool {
 	return (len(v) > 0 && v[0] == '/') || v == "*"
 }
@@ -520,6 +548,8 @@ func validPseudoPath(v string) bool {
 // validateHeaders checks the names and the values of hdrs; what is "header" or
 // "trailer", as Go's text for the error says ("invalid HTTP header name"). Go
 // returns the text of the error as a string.
+//
+// vet:borrow what
 func validateHeaders(hdrs map[string][dynamic]string, what string) cant InvalidName, InvalidValue {
 	for k, vv := range hdrs {
 		if !httpguts.ValidHeaderFieldName(k) && k != ":protocol" {
@@ -541,6 +571,8 @@ func validateHeaders(hdrs map[string][dynamic]string, what string) cant InvalidN
 // transferWriter.shouldSendContentLength.
 // The contentLength is the corrected contentLength (so 0 means actually 0, not unknown).
 // -1 means unknown.
+//
+// vet:borrow method
 func shouldSendReqContentLength(method string, contentLength int64) bool {
 	if contentLength > 0 {
 		return true

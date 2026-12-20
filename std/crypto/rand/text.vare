@@ -21,6 +21,8 @@ const base32alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func Text(a mem.Allocator = context.allocator) string {
 	// ⌈log₃₂ 2¹²⁸⌉ = 26 chars
 	var src [26]byte

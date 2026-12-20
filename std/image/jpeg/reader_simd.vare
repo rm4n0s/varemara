@@ -10,6 +10,8 @@ import "simd"
 
 // pack16 writes the 16 pixels with the bytes a, b, c and d, in this order, to
 // dst.
+//
+// vet:borrow dst
 func pack16(dst []byte, a, b, c, d simd.U8x16) {
 	al, ah := a.WidenLo(), a.WidenHi()
 	bl, bh := b.WidenLo(), b.WidenHi()
@@ -22,6 +24,11 @@ func pack16(dst []byte, a, b, c, d simd.U8x16) {
 }
 
 // rgbRow makes n pixels with the bytes of y, cb and cr, and 255 for the fourth.
+//
+// vet:borrow dst
+// vet:borrow y
+// vet:borrow cb
+// vet:borrow cr
 func rgbRow(dst, y, cb, cr []byte, n int) {
 	if simd.Enabled() && n >= 16 {
 		rgbRowSIMD(dst, y, cb, cr, n)
@@ -31,6 +38,11 @@ func rgbRow(dst, y, cb, cr []byte, n int) {
 }
 
 // rgbRowSIMD does 16 pixels at a time, and the rest with rgbRowGeneric.
+//
+// vet:borrow dst
+// vet:borrow y
+// vet:borrow cb
+// vet:borrow cr
 func rgbRowSIMD(dst, y, cb, cr []byte, n int) {
 	opaque := simd.SplatU8x16(255)
 	i := 0
@@ -41,6 +53,11 @@ func rgbRowSIMD(dst, y, cb, cr []byte, n int) {
 }
 
 // rgbRowGeneric is the loop of Go's convertToRGB for a ratio of 1.
+//
+// vet:borrow dst
+// vet:borrow y
+// vet:borrow cb
+// vet:borrow cr
 func rgbRowGeneric(dst, y, cb, cr []byte, n int) {
 	for i := 0; i < n; i++ {
 		dst[4*i+0] = y[i]
@@ -51,6 +68,12 @@ func rgbRowGeneric(dst, y, cb, cr []byte, n int) {
 }
 
 // cmykRow makes n pixels with the complements of the bytes of the four planes.
+//
+// vet:borrow dst
+// vet:borrow c
+// vet:borrow m
+// vet:borrow y
+// vet:borrow k
 func cmykRow(dst, c, m, y, k []byte, n int) {
 	if simd.Enabled() && n >= 16 {
 		cmykRowSIMD(dst, c, m, y, k, n)
@@ -60,6 +83,12 @@ func cmykRow(dst, c, m, y, k []byte, n int) {
 }
 
 // cmykRowSIMD does 16 pixels at a time, and the rest with cmykRowGeneric.
+//
+// vet:borrow dst
+// vet:borrow c
+// vet:borrow m
+// vet:borrow y
+// vet:borrow k
 func cmykRowSIMD(dst, c, m, y, k []byte, n int) {
 	full := simd.SplatU8x16(255)
 	i := 0
@@ -71,6 +100,12 @@ func cmykRowSIMD(dst, c, m, y, k []byte, n int) {
 
 // cmykRowGeneric is the loop of Go's applyBlack that goes over the four planes
 // of a row, with planes that are not subsampled.
+//
+// vet:borrow dst
+// vet:borrow c
+// vet:borrow m
+// vet:borrow y
+// vet:borrow k
 func cmykRowGeneric(dst, c, m, y, k []byte, n int) {
 	for i := 0; i < n; i++ {
 		dst[4*i+0] = 255 - c[i]
@@ -82,6 +117,9 @@ func cmykRowGeneric(dst, c, m, y, k []byte, n int) {
 
 // blackRow sets the fourth byte of n pixels of dst to the complement of the bytes
 // of black.
+//
+// vet:borrow dst
+// vet:borrow black
 func blackRow(dst, black []byte, n int) {
 	if simd.Enabled() && n >= 16 {
 		blackRowSIMD(dst, black, n)
@@ -91,6 +129,9 @@ func blackRow(dst, black []byte, n int) {
 }
 
 // blackRowSIMD does 16 pixels at a time, and the rest with blackRowGeneric.
+//
+// vet:borrow dst
+// vet:borrow black
 func blackRowSIMD(dst, black []byte, n int) {
 	full := simd.SplatU8x16(255)
 	keep := simd.SplatU32x4(0x00ffffff)
@@ -108,6 +149,9 @@ func blackRowSIMD(dst, black []byte, n int) {
 }
 
 // blackRowGeneric is the loop of Go's applyBlack for a YCbCrK image.
+//
+// vet:borrow dst
+// vet:borrow black
 func blackRowGeneric(dst, black []byte, n int) {
 	for i := 0; i < n; i++ {
 		dst[4*i+3] = 255 - black[i]

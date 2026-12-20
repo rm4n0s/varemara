@@ -64,6 +64,8 @@ func (hf HeaderField) IsPseudo() bool {
 }
 
 // String returns the text of the field. Allocates.
+//
+// vet:result 1 own
 func (hf HeaderField) String(a mem.Allocator = context.allocator) string {
 	var suffix string
 	if hf.Sensitive {
@@ -128,6 +130,8 @@ type Decoder struct {
 //
 // Allocates: the decoder and its dynamic table are blocks of a, which
 // [Decoder.Free] gives back.
+//
+// vet:result 1 own
 func NewDecoder(maxDynamicTableSize uint32, emitFunc func(f HeaderField), a mem.Allocator = context.allocator) *Decoder {
 	d := new(Decoder, a)
 	d.alloc = a
@@ -274,6 +278,8 @@ func (d *Decoder) at(i uint64) (hf HeaderField, ok bool) {
 //
 // TODO: remove this method and make it incremental later? This is
 // easier for debugging now.
+//
+// vet:result 1 own
 func (d *Decoder) DecodeFull(p []byte, a mem.Allocator = context.allocator) []HeaderField cant {
 	saveFunc := d.emit
 	defer func() { d.emit = saveFunc }()
@@ -318,6 +324,8 @@ func (l *fieldList) add(f HeaderField) {
 }
 
 // result makes the block: the fields first, the texts behind them.
+//
+// vet:result 1 own
 func (l *fieldList) result(a mem.Allocator) []HeaderField {
 	if len(l.fields) == 0 {
 		return nil
@@ -566,6 +574,9 @@ func (d *Decoder) parseDynamicTableSizeUpdate() (more bool) cant TableSizeUpdate
 //
 // The returned remain buffer is either a smaller suffix of p, or it is p. ok is
 // false (Go's errNeedMore) if p doesn't contain a complete integer.
+//
+// vet:borrow p
+// vet:result 2 borrow p
 func readVarInt(n byte, p []byte) (i uint64, remain []byte, ok bool) cant VarintOverflow {
 	if n < 1 || n > 8 {
 		panic("bad n")
@@ -664,6 +675,8 @@ func (d *Decoder) decodeString(u undecodedString) string cant {
 }
 
 // view is the bytes of p as a string, without a copy.
+//
+// vet:borrow p
 func view(p []byte) string {
 	if len(p) == 0 {
 		return ""

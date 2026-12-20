@@ -11,6 +11,10 @@ import "simd"
 // dequantize multiplies the coefficients of b, which are in natural order, by
 // the quantization table: qt is the table in zig-zag order, qnat the same in
 // natural order.
+//
+// vet:borrow b
+// vet:borrow qt
+// vet:borrow qnat
 func dequantize(b *block, qt, qnat *block) {
 	if simd.Enabled() {
 		dequantizeSIMD(b, qnat)
@@ -20,6 +24,9 @@ func dequantize(b *block, qt, qnat *block) {
 }
 
 // dequantizeGeneric is the loop of Go's reconstructBlock.
+//
+// vet:borrow b
+// vet:borrow qt
 func dequantizeGeneric(b *block, qt *block) {
 	for zig := 0; zig < blockSize; zig++ {
 		b[unzig[zig]] *= qt[zig]
@@ -28,6 +35,9 @@ func dequantizeGeneric(b *block, qt *block) {
 
 // dequantizeSIMD multiplies sixteen vectors of four coefficients: the products
 // wrap around as the int32 products of Go do.
+//
+// vet:borrow b
+// vet:borrow qnat
 func dequantizeSIMD(b *block, qnat *block) {
 	for i := 0; i < blockSize; i += 8 {
 		(simd.LoadI32x4(b[i:]) * simd.LoadI32x4(qnat[i:])).Store(b[i:])
@@ -37,6 +47,9 @@ func dequantizeSIMD(b *block, qnat *block) {
 
 // storeBlock writes the samples of b, level shifted by +128 and clipped to
 // [0, 255], to the rows of dst that are stride bytes apart.
+//
+// vet:borrow b
+// vet:borrow dst
 func storeBlock(b *block, dst []byte, stride int) {
 	if simd.Enabled() {
 		storeBlockSIMD(b, dst, stride)
@@ -46,6 +59,9 @@ func storeBlock(b *block, dst []byte, stride int) {
 }
 
 // storeBlockGeneric is the loop of Go's reconstructBlock.
+//
+// vet:borrow b
+// vet:borrow dst
 func storeBlockGeneric(b *block, dst []byte, stride int) {
 	for y := 0; y < 8; y++ {
 		y8 := y * 8
@@ -58,6 +74,9 @@ func storeBlockGeneric(b *block, dst []byte, stride int) {
 
 // storeBlockSIMD does a row of eight samples with two vectors of four: the
 // numbers are cut to 0 and 255 as 32 bits, and their low bytes are the bytes.
+//
+// vet:borrow b
+// vet:borrow dst
 func storeBlockSIMD(b *block, dst []byte, stride int) {
 	shift, lo, hi := simd.SplatI32x4(128), simd.SplatI32x4(0), simd.SplatI32x4(255)
 	for y := 0; y < 8; y++ {

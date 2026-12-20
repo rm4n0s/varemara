@@ -94,6 +94,9 @@ func (b *lazybuf) free() {
 //
 // Allocates: the path is new memory of a, also when it is equal to the
 // argument, which the caller frees with strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Clean(path string, a mem.Allocator = context.allocator) string {
 	originalPath := path
 	volLen := volumeNameLen(path)
@@ -172,10 +175,13 @@ func Clean(path string, a mem.Allocator = context.allocator) string {
 }
 
 // IsLocal is filepath.IsLocal.
+//
+// vet:borrow path
 func IsLocal(path string) bool {
 	return isLocal(path)
 }
 
+// vet:borrow path
 func unixIsLocal(path string) bool {
 	if IsAbs(path) || path == "" {
 		return false
@@ -206,6 +212,9 @@ func unixIsLocal(path string) bool {
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Localize(path string, a mem.Allocator = context.allocator) string cant InvalidPath {
 	if !fs.ValidPath(path) || !localize(path) {
 		fail InvalidPath("invalid path", path: path)
@@ -218,6 +227,9 @@ func Localize(path string, a mem.Allocator = context.allocator) string cant Inva
 // Allocates: the path is new memory of a, also when it is equal to the
 // argument (it always is where Separator is the slash), which the caller
 // frees with strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func ToSlash(path string, a mem.Allocator = context.allocator) string {
 	return replaceStringByte(path, Separator, '/', a)
 }
@@ -227,12 +239,18 @@ func ToSlash(path string, a mem.Allocator = context.allocator) string {
 // Allocates: the path is new memory of a, also when it is equal to the
 // argument (it always is where Separator is the slash), which the caller
 // frees with strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func FromSlash(path string, a mem.Allocator = context.allocator) string {
 	return replaceStringByte(path, '/', Separator, a)
 }
 
 // replaceStringByte returns a copy of s in memory of a, with new for
 // every byte old.
+//
+// vet:borrow s
+// vet:result 1 own
 func replaceStringByte(s string, old, new byte, a mem.Allocator) string {
 	if len(s) == 0 {
 		return ""
@@ -251,6 +269,10 @@ func replaceStringByte(s string, old, new byte, a mem.Allocator) string {
 // Split is filepath.Split.
 //
 // The two strings are parts of path.
+//
+// vet:borrow path
+// vet:result 1 borrow path
+// vet:result 2 borrow path
 func Split(path string) (dir, file string) {
 	vol := VolumeName(path)
 	i := len(path) - 1
@@ -263,6 +285,9 @@ func Split(path string) (dir, file string) {
 // Ext is filepath.Ext.
 //
 // The extension is a part of path.
+//
+// vet:borrow path
+// vet:result 1 borrow path
 func Ext(path string) string {
 	for i := len(path) - 1; i >= 0 && !IsPathSeparator(path[i]); i-- {
 		if path[i] == '.' {
@@ -307,6 +332,9 @@ const separatorString = "/"
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(dir, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Dir(path string, a mem.Allocator = context.allocator) string {
 	vol := VolumeName(path)
 	i := len(path) - 1
@@ -329,12 +357,17 @@ func Dir(path string, a mem.Allocator = context.allocator) string {
 //
 // The name is a part of path: where a path has a volume, Go passes it
 // through FromSlash, and no system of this library has one.
+//
+// vet:borrow path
+// vet:result 1 borrow path
 func VolumeName(path string) string {
 	return path[:volumeNameLen(path)]
 }
 
 // VolumeNameLen returns the length of the leading volume name on Windows.
 // It returns 0 elsewhere.
+//
+// vet:borrow path
 func VolumeNameLen(path string) int {
 	return volumeNameLen(path)
 }

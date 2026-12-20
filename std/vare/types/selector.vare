@@ -56,6 +56,8 @@ func (s *Selection) Path() []int { return s.path }
 func (s *Selection) Indirect() bool { return s.indirect }
 
 // selector checks "x.f".
+//
+// vet:borrow x
 func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 	// What stands before the period may be something that is not a value.
 	switch lhs := e.X.(type) {

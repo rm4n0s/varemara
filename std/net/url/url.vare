@@ -62,6 +62,9 @@ func (s *scratch) allocator() mem.Allocator {
 
 // own returns t as new memory of a. t is the result of escape or unescape for
 // s: s itself, or memory of a already.
+//
+// vet:borrow s
+// vet:result 1 own
 func own(t, s string, a mem.Allocator) string {
 	if unsafe.StringData(t) == unsafe.StringData(s) {
 		return strings.Clone(t, a)
@@ -103,6 +106,9 @@ func shouldEscape(c byte, mode encoding) bool {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func QueryUnescape(s string, a mem.Allocator = context.allocator) string cant InvalidEscape {
 	t, err := unescape(s, encodeQueryComponent, a)
 	if err.kind != nothing {
@@ -121,6 +127,9 @@ func QueryUnescape(s string, a mem.Allocator = context.allocator) string cant In
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func PathUnescape(s string, a mem.Allocator = context.allocator) string cant InvalidEscape {
 	t, err := unescape(s, encodePathSegment, a)
 	if err.kind != nothing {
@@ -218,6 +227,9 @@ func invalidEscape(s string) wrong {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func QueryEscape(s string, a mem.Allocator = context.allocator) string {
 	return own(escape(s, encodeQueryComponent, a), s, a)
 }
@@ -227,6 +239,9 @@ func QueryEscape(s string, a mem.Allocator = context.allocator) string {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func PathEscape(s string, a mem.Allocator = context.allocator) string {
 	return own(escape(s, encodePathSegment, a), s, a)
 }
@@ -351,6 +366,8 @@ type packed struct {
 }
 
 // pack returns a copy of u in one block of a, with copies of all its texts.
+//
+// vet:result 1 own
 func (u *URL) pack(a mem.Allocator) *URL {
 	n := len(u.Scheme) + len(u.Opaque) + len(u.Host) + len(u.Path) + len(u.Fragment) + len(u.RawQuery) + len(u.RawPath) + len(u.RawFragment)
 	if u.User != nil {
@@ -412,6 +429,8 @@ func (u *URL) Free() {
 //
 // Allocates: the Userinfo is new memory of a, which the caller frees with
 // free(u, a). It has username as it is, not a copy.
+//
+// vet:result 1 own
 func User(username string, a mem.Allocator = context.allocator) *Userinfo {
 	u := new(Userinfo, a)
 	*u = Userinfo{username, "", false}
@@ -428,6 +447,8 @@ func User(username string, a mem.Allocator = context.allocator) *Userinfo {
 // security risk in almost every case where it has been used.”
 //
 // Allocates: the Userinfo is new memory of a, as for [User].
+//
+// vet:result 1 own
 func UserPassword(username, password string, a mem.Allocator = context.allocator) *Userinfo {
 	u := new(Userinfo, a)
 	*u = Userinfo{username, password, true}
@@ -465,6 +486,8 @@ func (u *Userinfo) Password() (string, bool) {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (u *Userinfo) String(a mem.Allocator = context.allocator) string {
 	if u == nil {
 		return ""
@@ -487,6 +510,10 @@ func (u *Userinfo) appendTo(b [dynamic]byte) [dynamic]byte {
 // Maybe rawURL is of the form scheme:path.
 // (Scheme must be [a-zA-Z][a-zA-Z0-9+.-]*)
 // If so, return scheme, path; else return "", rawURL.
+//
+// vet:borrow rawURL
+// vet:result 1 borrow rawURL
+// vet:result 2 borrow rawURL
 func getScheme(rawURL string) (scheme, path string, err wrong) {
 	for i := 0; i < len(rawURL); i++ {
 		c := rawURL[i]
@@ -530,6 +557,9 @@ func getScheme(rawURL string) (scheme, path string, err wrong) {
 //
 // Allocates: the URL and its texts are one block of a, which the caller gives
 // back with [URL.Free]. Nothing of it refers to rawURL.
+//
+// vet:borrow rawURL
+// vet:result 1 own
 func Parse(rawURL string, a mem.Allocator = context.allocator) *URL cant InvalidEscape, InvalidHost, InvalidURL {
 	// Cut off #frag
 	u, frag, _ := strings.Cut(rawURL, "#")
@@ -564,6 +594,9 @@ func Parse(rawURL string, a mem.Allocator = context.allocator) *URL cant Invalid
 // (Web browsers strip #fragment before sending the URL to a web server.)
 //
 // The errors and the memory are the ones of [Parse].
+//
+// vet:borrow rawURL
+// vet:result 1 own
 func ParseRequestURI(rawURL string, a mem.Allocator = context.allocator) *URL cant InvalidEscape, InvalidHost, InvalidURL {
 	var (
 		s  scratch
@@ -666,6 +699,10 @@ func (p *packed) parse(rawURL string, viaRequest bool, a mem.Allocator) wrong {
 }
 
 // parseAuthority returns place as the user when there is one.
+//
+// vet:borrow scheme
+// vet:borrow place
+// vet:result 1 borrow place
 func parseAuthority(scheme, authority string, place *Userinfo, a mem.Allocator) (user *Userinfo, host string, err wrong) {
 	i := strings.LastIndex(authority, "@")
 	if i < 0 {
@@ -705,6 +742,8 @@ func parseAuthority(scheme, authority string, place *Userinfo, a mem.Allocator) 
 // information. That is, as host[:port].
 //
 // The result is a part of host, or memory of a.
+//
+// vet:borrow scheme
 func parseHost(scheme, host string, a mem.Allocator) (string, wrong) {
 	if openBracketIdx := strings.LastIndex(host, "["); openBracketIdx > 0 {
 		return "", wrong{badHost, "invalid IP-literal", ""}
@@ -825,6 +864,8 @@ func (u *URL) setPath(p string, a mem.Allocator) wrong {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (u *URL) EscapedPath(a mem.Allocator = context.allocator) string {
 	var s scratch
 	return strings.Clone(u.escapedPath(s.allocator()), a)
@@ -847,6 +888,8 @@ func (u *URL) escapedPath(a mem.Allocator) string {
 
 // validEncodedGeneric is validEncoded as it was ported, one byte at a time:
 // the reference of the version with vectors in url_simd.vare.
+//
+// vet:borrow s
 func validEncodedGeneric(s string, mode encoding) bool {
 	for i := 0; i < len(s); i++ {
 		// RFC 3986, Appendix A.
@@ -897,6 +940,8 @@ func (u *URL) setFragment(f string, a mem.Allocator) wrong {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (u *URL) EscapedFragment(a mem.Allocator = context.allocator) string {
 	var s scratch
 	return strings.Clone(u.escapedFragment(s.allocator()), a)
@@ -916,6 +961,8 @@ func (u *URL) escapedFragment(a mem.Allocator) string {
 
 // validOptionalPort reports whether port is either an empty string
 // or matches /^:\d*$/
+//
+// vet:borrow port
 func validOptionalPort(port string) bool {
 	if port == "" {
 		return true
@@ -955,6 +1002,8 @@ func validOptionalPort(port string) bool {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (u *URL) String(a mem.Allocator = context.allocator) string {
 	return text(u.appendTo(make([dynamic]byte, 0, u.size(), a)))
 }
@@ -1046,6 +1095,8 @@ func (u *URL) appendTo(buf [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (u *URL) Redacted(a mem.Allocator = context.allocator) string {
 	if u == nil {
 		return ""
@@ -1078,6 +1129,8 @@ type Values map[string][dynamic]string
 // If there are no values associated with the key, Get returns
 // the empty string. To access multiple values, use the map
 // directly. The string belongs to v.
+//
+// vet:borrow key
 func (v Values) Get(key string) string {
 	vs := v[key]
 	if len(vs) == 0 {
@@ -1089,6 +1142,9 @@ func (v Values) Get(key string) string {
 // Set sets the key to value. It replaces any existing
 // values, which are given back. v has copies of key and value. A variable that
 // holds no map yet gets one, with context.allocator.
+//
+// vet:borrow key
+// vet:borrow value
 func (v *Values) Set(key, value string) {
 	multimap.Set((*map[string][dynamic]string)(v), key, value)
 }
@@ -1096,16 +1152,23 @@ func (v *Values) Set(key, value string) {
 // Add adds the value to key. It appends to any existing
 // values associated with key. v has copies of key and value. A variable that
 // holds no map yet gets one, with context.allocator.
+//
+// vet:borrow key
+// vet:borrow value
 func (v *Values) Add(key, value string) {
 	multimap.Add((*map[string][dynamic]string)(v), key, value)
 }
 
 // Del deletes the values associated with key, and gives them back.
+//
+// vet:borrow key
 func (v Values) Del(key string) {
 	multimap.Del(v, key)
 }
 
 // Has checks whether a given key is set.
+//
+// vet:borrow key
 func (v Values) Has(key string) bool {
 	_, ok := v[key]
 	return ok
@@ -1139,6 +1202,8 @@ func (vs Values) Free() {
 //
 // Allocates: the map, its keys and its values are new memory of a, which
 // [Values.Free] gives back. The map is not nil, also when the query is empty.
+//
+// vet:borrow query
 func ParseQuery(query string, a mem.Allocator = context.allocator) Values cant {
 	m := make(Values, a)
 	if err := m.AddQuery(query); err != nil {
@@ -1164,6 +1229,8 @@ func urlParamsWithinMax(params int) bool {
 //
 // Go has this function unexported, as parseQuery. A variable that holds no map
 // yet gets one, with context.allocator.
+//
+// vet:borrow query
 func (v *Values) AddQuery(query string) cant InvalidEscape, InvalidSemicolon, TooManyParams {
 	err := v.parseQuery(query)
 	switch err.kind {
@@ -1221,6 +1288,8 @@ func (m *Values) parseQuery(query string) (err wrong) {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (v Values) Encode(a mem.Allocator = context.allocator) string {
 	if len(v) == 0 {
 		return ""
@@ -1254,6 +1323,9 @@ func (v Values) Encode(a mem.Allocator = context.allocator) string {
 
 // resolvePath applies special path segments from refs and applies
 // them to base, per RFC 3986. The path is memory of a, or a constant.
+//
+// vet:borrow base
+// vet:borrow ref
 func resolvePath(base, ref string, a mem.Allocator) string {
 	var full string
 	if ref == "" {
@@ -1319,6 +1391,9 @@ func (u *URL) IsAbs() bool {
 //
 // Allocates: the result is a URL of its own in memory of a, which the caller
 // gives back with [URL.Free].
+//
+// vet:borrow ref
+// vet:result 1 own
 func (u *URL) Parse(ref string, a mem.Allocator = context.allocator) *URL cant {
 	refURL := try Parse(ref, a)
 	defer refURL.Free()
@@ -1334,6 +1409,9 @@ func (u *URL) Parse(ref string, a mem.Allocator = context.allocator) *URL cant {
 //
 // Allocates: the result is a URL of its own in memory of a, which the caller
 // gives back with [URL.Free]. Nothing of it refers to u or ref.
+//
+// vet:borrow ref
+// vet:result 1 own
 func (u *URL) ResolveReference(ref *URL, a mem.Allocator = context.allocator) *URL {
 	var s scratch
 	url := u.resolve(ref, s.allocator())
@@ -1342,6 +1420,8 @@ func (u *URL) ResolveReference(ref *URL, a mem.Allocator = context.allocator) *U
 
 // resolve is ResolveReference whose result has texts of u and ref, and memory
 // of a.
+//
+// vet:borrow ref
 func (u *URL) resolve(ref *URL, a mem.Allocator) URL {
 	url := *ref
 	if ref.Scheme == "" {
@@ -1398,6 +1478,8 @@ func (u *URL) Query(a mem.Allocator = context.allocator) Values {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (u *URL) RequestURI(a mem.Allocator = context.allocator) string {
 	var s scratch
 	scheme, colon := "", ""
@@ -1439,6 +1521,10 @@ func (u *URL) Port() string {
 // splitHostPort separates host and port. If the port is not valid, it returns
 // the entire input as host, and it doesn't check the validity of the host.
 // Unlike net.SplitHostPort, but per RFC 3986, it requires ports to be numeric.
+//
+// vet:borrow hostPort
+// vet:result 1 borrow hostPort
+// vet:result 2 borrow hostPort
 func splitHostPort(hostPort string) (host, port string) {
 	host = hostPort
 
@@ -1461,6 +1547,8 @@ func splitHostPort(hostPort string) (host, port string) {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(text, a).
+//
+// vet:result 1 own
 func (u *URL) MarshalBinary(a mem.Allocator = context.allocator) (text []byte) {
 	b := u.appendTo(make([dynamic]byte, 0, u.size(), a))
 	return b[:]
@@ -1478,6 +1566,8 @@ func (u *URL) AppendBinary(b [dynamic]byte) [dynamic]byte {
 // back. A block that u had from an UnmarshalBinary before is given back. A URL
 // that [Parse] returned cannot be filled: it lies in the block that would go,
 // and that is a panic.
+//
+// vet:borrow text
 func (u *URL) UnmarshalBinary(text []byte, a mem.Allocator = context.allocator) cant {
 	if u.block == unsafe.Pointer(u) {
 		panic("url: UnmarshalBinary into a URL that Parse returned")
@@ -1498,11 +1588,15 @@ func (u *URL) UnmarshalBinary(text []byte, a mem.Allocator = context.allocator) 
 //
 // Allocates: the result is a URL of its own in memory of context.allocator,
 // which the caller gives back with [URL.Free].
+//
+// vet:result 1 own
 func (u *URL) JoinPath(elem ...string) *URL {
 	return u.JoinPathIn(context.allocator, elem...)
 }
 
 // JoinPathIn is [URL.JoinPath] with the memory of a.
+//
+// vet:result 1 own
 func (u *URL) JoinPathIn(a mem.Allocator, elem ...string) *URL {
 	var s scratch
 	url, _ := u.joinPath(s.allocator(), elem)
@@ -1510,6 +1604,8 @@ func (u *URL) JoinPathIn(a mem.Allocator, elem ...string) *URL {
 }
 
 // joinPath is JoinPath whose result has texts of u and memory of a.
+//
+// vet:borrow elems
 func (u *URL) joinPath(a mem.Allocator, elems []string) (URL, wrong) {
 	elem := make([]string, 1+len(elems), a)
 	elem[0] = u.escapedPath(a)
@@ -1535,6 +1631,8 @@ func (u *URL) joinPath(a mem.Allocator, elems []string) (URL, wrong) {
 
 // validUserinfoGeneric is validUserinfo as it was ported, one byte at a time:
 // the reference of the version with vectors in url_simd.vare.
+//
+// vet:borrow s
 func validUserinfoGeneric(s string) bool {
 	for _, r := range s {
 		if 'A' <= r && r <= 'Z' {
@@ -1570,6 +1668,8 @@ func validUserinfoGeneric(s string) bool {
 
 // stringContainsCTLByteGeneric is stringContainsCTLByte as it was ported, one
 // byte at a time: the reference of the version with vectors in url_simd.vare.
+//
+// vet:borrow s
 func stringContainsCTLByteGeneric(s string) bool {
 	for i := 0; i < len(s); i++ {
 		b := s[i]
@@ -1590,11 +1690,17 @@ func stringContainsCTLByteGeneric(s string) bool {
 //
 // Allocates: the string is new memory of context.allocator, which the caller
 // frees with strings.Free(s).
+//
+// vet:borrow base
+// vet:result 1 own
 func JoinPath(base string, elem ...string) string cant {
 	return try JoinPathIn(context.allocator, base, elem...)
 }
 
 // JoinPathIn is [JoinPath] with the memory of a.
+//
+// vet:borrow base
+// vet:result 1 own
 func JoinPathIn(a mem.Allocator, base string, elem ...string) string cant InvalidEscape {
 	url := try Parse(base, a)
 	defer url.Free()
@@ -1610,6 +1716,8 @@ func JoinPathIn(a mem.Allocator, base string, elem ...string) string cant Invali
 //
 // Allocates: the copy is one block of a, which the caller gives back with
 // [URL.Free].
+//
+// vet:result 1 own
 func (u *URL) Clone(a mem.Allocator = context.allocator) *URL {
 	if u == nil {
 		return nil

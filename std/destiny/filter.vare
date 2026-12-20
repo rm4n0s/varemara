@@ -33,6 +33,8 @@ import (
 
 // held returns the leaves that the tree holds as a list in memory of a,
 // and nil for a tree without leaves. The mutex is held.
+//
+// vet:result 1 own
 func (t *Tree) held(a mem.Allocator) []*Leaf {
 	if len(t.leaves) == 0 {
 		return nil
@@ -43,6 +45,8 @@ func (t *Tree) held(a mem.Allocator) []*Leaf {
 }
 
 // snapshot returns held and the tick of the tree, as they are now.
+//
+// vet:result 1 own
 func (t *Tree) snapshot(a mem.Allocator) ([]*Leaf, int) {
 	t.mu.Lock()
 	list := t.held(a)
@@ -54,6 +58,9 @@ func (t *Tree) snapshot(a mem.Allocator) ([]*Leaf, int) {
 // part returns a tree in memory of a with a copy of each of the first n
 // leaves of the list, in their order, that goes on from the tick given.
 // It gives the list back to a. No memory is a panic, as for new.
+//
+// vet:own list
+// vet:result 1 own
 func part(list []*Leaf, n int, tick int, a mem.Allocator) *Tree {
 	p := new(Tree, a)
 	p.alloc = a
@@ -113,6 +120,8 @@ func part(list []*Leaf, n int, tick int, a mem.Allocator) *Tree {
 // keep is called without the mutex of the tree, on the leaves that the
 // tree had when Filter was called. A nil keep accepts every leaf: the
 // part is a copy of the tree.
+//
+// vet:result 1 own
 func (t *Tree) Filter(keep func(*Leaf) bool, a mem.Allocator = context.allocator) *Tree {
 	if t == nil {
 		return nil
@@ -133,6 +142,8 @@ func (t *Tree) Filter(keep func(*Leaf) bool, a mem.Allocator = context.allocator
 
 // During returns a tree with the leaves that grew in the ticks from
 // first to last, both included.
+//
+// vet:result 1 own
 func (t *Tree) During(first, last int, a mem.Allocator = context.allocator) *Tree {
 	if t == nil {
 		return nil
@@ -151,6 +162,8 @@ func (t *Tree) During(first, last int, a mem.Allocator = context.allocator) *Tre
 // along notes for the line of each leaf of the list whether its route
 // has the route r (line.hit), working it out once for each line. The
 // mutex is held.
+//
+// vet:borrow list
 func (t *Tree) along(list []*Leaf, r route) {
 	t.walk++
 	for _, l := range list {
@@ -164,6 +177,8 @@ func (t *Tree) along(list []*Leaf, r route) {
 
 // cutRoute returns a tree with the leaves whose route has the route r,
 // or with the others.
+//
+// vet:result 1 own
 func (t *Tree) cutRoute(r route, has bool, a mem.Allocator) *Tree {
 	if t == nil {
 		return nil
@@ -198,6 +213,8 @@ func (t *Tree) cutRoute(r route, has bool, a mem.Allocator) *Tree {
 // Only returns a tree with the leaves whose route has the given route
 // (see Leaf.HasRoute). Use it to look at one part of a tree: the routes
 // below one function, or the leaves with one tag.
+//
+// vet:result 1 own
 func (t *Tree) Only(r route, a mem.Allocator = context.allocator) *Tree {
 	return t.cutRoute(r, true, a)
 }
@@ -205,6 +222,8 @@ func (t *Tree) Only(r route, a mem.Allocator = context.allocator) *Tree {
 // Without returns a tree without the leaves whose route has the given
 // route: the opposite of Only. Use it to take the noise out of a tree
 // before reading it.
+//
+// vet:result 1 own
 func (t *Tree) Without(r route, a mem.Allocator = context.allocator) *Tree {
 	return t.cutRoute(r, false, a)
 }
@@ -218,6 +237,8 @@ func (t *Tree) Without(r route, a mem.Allocator = context.allocator) *Tree {
 //
 // Around(r, 0, 0) is everything that grew in the same ticks as the
 // route. A number below zero counts as zero.
+//
+// vet:result 1 own
 func (t *Tree) Around(r route, before, after int, a mem.Allocator = context.allocator) *Tree {
 	if t == nil {
 		return nil
@@ -269,6 +290,8 @@ func (t *Tree) Around(r route, before, after int, a mem.Allocator = context.allo
 // sortInts sorts the numbers. The ticks of a tree that recorded are in
 // order already, which is seen in one pass; any others are sorted on a
 // heap.
+//
+// vet:borrow x
 func sortInts(x []int) {
 	sorted := true
 	for i := 1; i < len(x); i++ {
@@ -291,6 +314,8 @@ func sortInts(x []int) {
 
 // siftDown puts x[root] in its place in the heap x[:end], whose largest
 // number is first.
+//
+// vet:borrow x
 func siftDown(x []int, root, end int) {
 	for {
 		child := 2*root + 1
@@ -310,6 +335,8 @@ func siftDown(x []int, root, end int) {
 
 // searchInts returns the place of the first number of the sorted list
 // that is not below v: len(x) when all are.
+//
+// vet:borrow x
 func searchInts(x []int, v int) int {
 	lo, hi := 0, len(x)
 	for lo < hi {
@@ -331,11 +358,15 @@ func searchInts(x []int, v int) int {
 //	tree.Tagged("Latched", "Unlatched", "Escaped")
 //
 // Allocates: the part is memory of context.allocator.
+//
+// vet:result 1 own
 func (t *Tree) Tagged(tags ...string) *Tree {
 	return t.TaggedIn(context.allocator, tags...)
 }
 
 // TaggedIn is Tagged with the allocator of the part.
+//
+// vet:result 1 own
 func (t *Tree) TaggedIn(a mem.Allocator, tags ...string) *Tree {
 	if t == nil {
 		return nil
@@ -370,11 +401,17 @@ func (t *Tree) TaggedIn(a mem.Allocator, tags ...string) *Tree {
 // that metadata cannot hold, a slice for one, equals nothing.
 //
 // Allocates: the part is memory of context.allocator.
+//
+// vet:borrow key
+// vet:result 1 own
 func (t *Tree) Where(key string, values ...any) *Tree {
 	return t.WhereIn(context.allocator, key, values...)
 }
 
 // WhereIn is Where with the allocator of the part.
+//
+// vet:borrow key
+// vet:result 1 own
 func (t *Tree) WhereIn(a mem.Allocator, key string, values ...any) *Tree {
 	if t == nil {
 		return nil
@@ -399,6 +436,8 @@ func (t *Tree) WhereIn(a mem.Allocator, key string, values ...any) *Tree {
 }
 
 // First returns a tree with the first n leaves.
+//
+// vet:result 1 own
 func (t *Tree) First(n int, a mem.Allocator = context.allocator) *Tree {
 	if t == nil {
 		return nil
@@ -415,6 +454,8 @@ func (t *Tree) First(n int, a mem.Allocator = context.allocator) *Tree {
 
 // Last returns a tree with the last n leaves: how a game that went
 // wrong ended.
+//
+// vet:result 1 own
 func (t *Tree) Last(n int, a mem.Allocator = context.allocator) *Tree {
 	if t == nil {
 		return nil
@@ -466,6 +507,8 @@ func number(f float64) value {
 
 // value returns the value under the key of the metadata of the leaf,
 // and whether the leaf has the key.
+//
+// vet:borrow key
 func (l *Leaf) value(key string) (value, bool) {
 	if s, ok := runtime.RecordString(l.rec, key); ok {
 		if raw, is := rawValue(s); is {
@@ -579,6 +622,9 @@ type valueKey struct {
 
 // valueKey returns the key of the value under the key of the metadata
 // of the leaf, and whether the leaf has it. The mutex is held.
+//
+// vet:borrow l
+// vet:borrow key
 func (t *Tree) valueKey(l *Leaf, key string) (valueKey, bool) {
 	v, ok := l.value(key)
 	if !ok {

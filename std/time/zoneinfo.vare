@@ -163,6 +163,8 @@ type fixedLocation struct {
 //
 // The Location lives as long as the program, and holds a copy of the
 // name. Two calls with the same name and offset return the same Location.
+//
+// vet:borrow name
 func FixedZone(name string, offset int) *Location {
 	return keptZone(name, offset, false)
 }
@@ -441,6 +443,10 @@ func tzset(s string, lastTxSec, sec int64) (name string, offset int, start, end 
 
 // tzsetName returns the timezone name at the start of the tzset string s,
 // and the remainder of s, and reports whether the parsing is OK.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func tzsetName(s string) (string, string, bool) {
 	if len(s) == 0 {
 		return "", "", false
@@ -472,6 +478,9 @@ func tzsetName(s string) (string, string, bool) {
 // tzsetOffset returns the timezone offset at the start of the tzset string s,
 // and the remainder of s, and reports whether the parsing is OK.
 // The timezone offset is returned as a number of seconds.
+//
+// vet:borrow s
+// vet:result 2 borrow s
 func tzsetOffset(s string) (offset int, rest string, ok bool) {
 	if len(s) == 0 {
 		return 0, "", false
@@ -545,6 +554,9 @@ type rule struct {
 
 // tzsetRule parses a rule from a tzset string.
 // It returns the rule, and the remainder of the string, and reports success.
+//
+// vet:borrow s
+// vet:result 2 borrow s
 func tzsetRule(s string) (rule, string, bool) {
 	var r rule
 	if len(s) == 0 {
@@ -607,6 +619,9 @@ func tzsetRule(s string) (rule, string, bool) {
 // tzsetNum parses a number from a tzset string.
 // It returns the number, and the remainder of the string, and reports success.
 // The number must be between min and max.
+//
+// vet:borrow s
+// vet:result 2 borrow s
 func tzsetNum(s string, min, max int) (num int, rest string, ok bool) {
 	if len(s) == 0 {
 		return 0, "", false
@@ -682,6 +697,8 @@ func tzruleTime(year int, r rule, off int) int {
 // lookupName returns information about the time zone with
 // the given name (such as "EST") at the given pseudo-Unix time
 // (what the given time of day would be in UTC).
+//
+// vet:borrow name
 func (l *Location) lookupName(name string, unix int64) (offset int, ok bool) {
 	l = l.get()
 
@@ -815,6 +832,8 @@ func LoadLocation(name string) *Location cant InvalidName, UnknownZone, BadData,
 // getenv returns the value of the environment variable key and whether
 // it is set: os.LookupEnv, which this package cannot call, since os
 // imports it. The value is a view of the environment of the process.
+//
+// vet:borrow key
 func getenv(key string) (string, bool) {
 	for i := 0; i < runtime.NumEnv(); i++ {
 		s := runtime.Env(i)
@@ -826,6 +845,8 @@ func getenv(key string) (string, bool) {
 }
 
 // containsDotDot reports whether s contains "..".
+//
+// vet:borrow s
 func containsDotDot(s string) bool {
 	if len(s) < 2 {
 		return false

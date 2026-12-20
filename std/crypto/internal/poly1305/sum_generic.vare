@@ -50,6 +50,8 @@ type macGeneric struct {
 
 // write splits the incoming message into TagSize chunks, and passes them to
 // update. It buffers incomplete chunks.
+//
+// vet:borrow p
 func (h *macGeneric) write(p []byte) {
 	if h.offset > 0 {
 		n := copy(h.buffer[h.offset:], p)
@@ -73,6 +75,8 @@ func (h *macGeneric) write(p []byte) {
 // sum flushes the last incomplete chunk from the buffer, if any, and generates
 // the MAC output. It does not modify its state, in order to allow for multiple
 // calls to Sum, even if no Write is allowed after Sum.
+//
+// vet:borrow out
 func (h *macGeneric) sum(out *[TagSize]byte) {
 	state := h.state
 	if h.offset > 0 {
@@ -90,6 +94,9 @@ const (
 )
 
 // initialize loads the 256-bit key into the two 128-bit secret values r and s.
+//
+// vet:borrow key
+// vet:borrow m
 func initialize(key *[32]byte, m *macState) {
 	m.r[0] = byteorder.LEUint64(key[0:8]) & rMask0
 	m.r[1] = byteorder.LEUint64(key[8:16]) & rMask1
@@ -130,6 +137,9 @@ func shiftRightBy2(a uint128) uint128 {
 //
 // If the msg length is not a multiple of TagSize, it assumes the last
 // incomplete chunk is the final one.
+//
+// vet:borrow state
+// vet:borrow msg
 func updateGeneric(state *macState, msg []byte) {
 	h0, h1, h2 := state.h[0], state.h[1], state.h[2]
 	r0, r1 := state.r[0], state.r[1]
@@ -269,6 +279,10 @@ const (
 // finalize completes the modular reduction of h and computes
 //
 //	out = h + s  mod  2¹²⁸
+//
+// vet:borrow out
+// vet:borrow h
+// vet:borrow s
 func finalize(out *[TagSize]byte, h *[3]uint64, s *[2]uint64) {
 	h0, h1, h2 := h[0], h[1], h[2]
 

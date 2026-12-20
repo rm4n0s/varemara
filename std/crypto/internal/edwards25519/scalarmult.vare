@@ -32,6 +32,8 @@ var basepointTablePrecomp struct {
 // returns v.
 //
 // The scalar multiplication is done in constant time.
+//
+// vet:borrow x
 func (v *Point) ScalarBaseMult(x *Scalar) *Point {
 	table := basepointTable()
 
@@ -84,6 +86,9 @@ func (v *Point) ScalarBaseMult(x *Scalar) *Point {
 // ScalarMult sets v = x * q, and returns v.
 //
 // The scalar multiplication is done in constant time.
+//
+// vet:borrow x
+// vet:borrow q
 func (v *Point) ScalarMult(x *Scalar, q *Point) *Point {
 	checkInitialized(q)
 
@@ -142,6 +147,10 @@ var basepointNafTablePrecomp struct {
 // generator, and returns v.
 //
 // Execution time depends on the inputs.
+//
+// vet:borrow a
+// vet:borrow A
+// vet:borrow b
 func (v *Point) VarTimeDoubleScalarBaseMult(a *Scalar, A *Point, b *Scalar) *Point {
 	checkInitialized(A)
 

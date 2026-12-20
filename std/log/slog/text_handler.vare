@@ -31,6 +31,9 @@ type TextHandler struct {
 // Allocates: the handler is one block of a, which its Free gives back.
 // The handlers that its WithAttrs and WithGroup make share its writer and
 // its mutex, so that it is freed after them.
+//
+// vet:borrow opts
+// vet:result 1 own
 func NewTextHandler(w io.Writer, opts *HandlerOptions, a mem.Allocator = context.allocator) *TextHandler {
 	h := new(TextHandler, a)
 	h.ch.init(false, w, opts, a)
@@ -47,6 +50,8 @@ func (h *TextHandler) Enabled(level Level) bool {
 // of h's attributes followed by attrs.
 //
 // Allocates: the new handler is memory of a, which its Free gives back.
+//
+// vet:borrow attrs
 func (h *TextHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
 	h2 := new(TextHandler, a)
 	h.ch.withAttrs(&h2.ch, attrs, a)
@@ -57,6 +62,8 @@ func (h *TextHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocato
 // group name.
 //
 // Allocates: the new handler is memory of a, which its Free gives back.
+//
+// vet:borrow name
 func (h *TextHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
 	h2 := new(TextHandler, a)
 	h.ch.withGroup(&h2.ch, name, a)
@@ -111,6 +118,7 @@ func (h *TextHandler) Handle(r Record) cant {
 	return
 }
 
+// vet:borrow s
 func appendTextValue(s *handleState, v Value) {
 	switch v.Kind() {
 	case KindString:
@@ -125,6 +133,8 @@ func appendTextValue(s *handleState, v Value) {
 }
 
 // appendTextAny appends a value of no other kind.
+//
+// vet:borrow s
 func appendTextAny(s *handleState, v any) {
 	// Go recovers from the panic of a method that does not expect a nil
 	// pointer, and writes this. Here the method is not called.
@@ -195,6 +205,7 @@ func byteSlice(a any) ([]byte, bool) {
 	return nil, false
 }
 
+// vet:borrow s
 func needsQuoting(s string) bool {
 	if len(s) == 0 {
 		return true

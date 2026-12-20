@@ -23,6 +23,8 @@ var readDirOfRoot func(f *File, n int, a mem.Allocator) ([]DirEntry, int)
 // entryInfo is what an entry of [File.ReadDir] returns for Info: what the
 // system says of the file now, with the name of the entry. It joins the two
 // names in memory of context.allocator, which it frees.
+//
+// vet:borrow dir
 func entryInfo(name, dir string, src any) FileInfo cant {
 	path := strings.Concat(context.allocator, dir, "/", name)
 	defer strings.Free(path)
@@ -74,6 +76,8 @@ func direntType(typ uint8) (FileMode, bool) {
 // are one block of a,
 // which the caller frees with free(entries, a). Nothing is allocated when
 // ReadDir fails or the list is empty.
+//
+// vet:result 1 own
 func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry cant EOF, Closed, Invalid, Failed grows Listed {
 	switch f.state {
 	case fileNone:
@@ -182,6 +186,9 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 
 // statEntry asks the system about the entry name of the directory f,
 // without following a link, and reports whether the file is there.
+//
+// vet:borrow name
+// vet:borrow st
 func (f *File) statEntry(name string, st *runtime.FileStat) bool {
 	var buf pathBuf
 	if len(f.name)+1+len(name) >= pathMax {
@@ -203,6 +210,9 @@ func (f *File) statEntry(name string, st *runtime.FileStat) bool {
 // are one block of a,
 // which the caller frees with free(entries, a). Nothing is allocated when
 // ReadDir fails or the directory is empty.
+//
+// vet:borrow name
+// vet:result 1 own
 func ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant {
 	f := try Open(name)
 	defer func() { _ = f.Close() }()

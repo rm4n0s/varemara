@@ -83,6 +83,8 @@ func view(b []byte) string {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (r *Reader) ReadLine(a mem.Allocator = context.allocator) string cant {
 	line, _ := try r.readLineSlice(-1)
 	return strings.FromBytes(line, a)
@@ -92,6 +94,8 @@ func (r *Reader) ReadLine(a mem.Allocator = context.allocator) string cant {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (r *Reader) ReadLineBytes(a mem.Allocator = context.allocator) []byte cant {
 	line, _ := try r.readLineSlice(-1)
 	return bytes.Clone(line, a)
@@ -142,6 +146,8 @@ func (r *Reader) readLineSlice(lim int64) ([]byte, wrong) cant {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (r *Reader) ReadContinuedLine(a mem.Allocator = context.allocator) string cant {
 	line, _ := try r.readContinuedLineSlice(-1, false)
 	return strings.FromBytes(line, a)
@@ -149,6 +155,9 @@ func (r *Reader) ReadContinuedLine(a mem.Allocator = context.allocator) string c
 
 // trim returns s with leading and trailing spaces and tabs removed.
 // It does not assume Unicode or UTF-8.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func trim(s []byte) []byte {
 	i := 0
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
@@ -167,6 +176,8 @@ func trim(s []byte) []byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (r *Reader) ReadContinuedLineBytes(a mem.Allocator = context.allocator) []byte cant {
 	line, _ := try r.readContinuedLineSlice(-1, false)
 	return bytes.Clone(line, a)
@@ -294,6 +305,8 @@ func parseCodeLine(line string, expectCode int) (code int, continued bool, messa
 //
 // Allocates: the message is new memory of a, which the caller frees with
 // strings.Free(message, a).
+//
+// vet:result 2 own
 func (r *Reader) ReadCodeLine(expectCode int, a mem.Allocator = context.allocator) (code int, message string) cant UnexpectedCode, Protocol {
 	code, continued, message, why := try r.readCodeLine(expectCode)
 	if why.kind == nothing && continued {
@@ -340,6 +353,8 @@ func (r *Reader) ReadCodeLine(expectCode int, a mem.Allocator = context.allocato
 //
 // Allocates: the message is new memory of a, which the caller frees with
 // strings.Free(message, a).
+//
+// vet:result 2 own
 func (r *Reader) ReadResponse(expectCode int, a mem.Allocator = context.allocator) (code int, message string) cant UnexpectedCode, Protocol {
 	code, continued, first, why := try r.readCodeLine(expectCode)
 	if why.kind == badLine {
@@ -405,6 +420,8 @@ type DotReader struct {
 // Read satisfies reads by decoding dot-encoded data read from d.r.
 // It fails with EOF after the end-of-sequence line, and with UnexpectedEOF when
 // the input ends before that.
+//
+// vet:borrow b
 func (d *DotReader) Read(b []byte) (n int) cant EOF, UnexpectedEOF {
 	// Run data through a simple state machine to
 	// elide leading dots, rewrite trailing \r\n into \n,
@@ -529,6 +546,8 @@ func (r *Reader) closeDot() {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (r *Reader) ReadDotBytes(a mem.Allocator = context.allocator) []byte cant {
 	return try io.ReadAll(r.DotReader(), a)
 }
@@ -543,6 +562,8 @@ func (r *Reader) ReadDotBytes(a mem.Allocator = context.allocator) []byte cant {
 //
 // Allocates: the list and the lines in it are one block of a, which the caller
 // frees with free(list, a).
+//
+// vet:result 1 own
 func (r *Reader) ReadDotLines(a mem.Allocator = context.allocator) []string cant UnexpectedEOF {
 	// We could use ReadDotBytes and then Split it,
 	// but reading a line at a time is simpler.
@@ -581,6 +602,10 @@ type sliceHeader struct {
 
 // lines returns the parts of text that end at ends, as one block of a: the list,
 // and the text behind it.
+//
+// vet:borrow text
+// vet:borrow ends
+// vet:result 1 own
 func lines(text []byte, ends []int, a mem.Allocator) []string {
 	if len(ends) == 0 {
 		return nil
@@ -654,6 +679,8 @@ func (r *Reader) ReadMIMEHeader(a mem.Allocator = context.allocator, maxMemory i
 
 // readMIMEHeader is a version of ReadMIMEHeader which takes a limit on the header size.
 // It adds to the map at m, which is the caller's also when it fails.
+//
+// vet:borrow m
 func (r *Reader) readMIMEHeader(m *MIMEHeader, maxMemory, maxHeaders int64) wrong cant {
 	if maxMemory < 0 {
 		return wrong{kind: tooLarge}
@@ -761,6 +788,9 @@ func (r *Reader) upcomingHeaderKeys() (n int) {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func CanonicalMIMEHeaderKey(s string, a mem.Allocator = context.allocator) string {
 	b := strings.Bytes(s, a)
 	if isHeaderKey(b) {
@@ -770,6 +800,8 @@ func CanonicalMIMEHeaderKey(s string, a mem.Allocator = context.allocator) strin
 }
 
 // isCanonical reports whether CanonicalMIMEHeaderKey leaves s as it is.
+//
+// vet:borrow s
 func isCanonical(s string) bool {
 	// Quick check for canonical encoding.
 	upper, changes := true, false
@@ -853,6 +885,8 @@ func validHeaderValueByte(c byte) bool {
 // isHeaderKey reports whether a contains only valid characters and spaces, and
 // is not empty. ReadMIMEHeader accepts header keys containing spaces, but does
 // not canonicalize them. (In Go this is the ok of canonicalMIMEHeaderKey.)
+//
+// vet:borrow a
 func isHeaderKey(a []byte) bool {
 	for _, c := range a {
 		if !validHeaderFieldByte(c) && c != ' ' {
@@ -867,6 +901,8 @@ func isHeaderKey(a []byte) bool {
 //
 // Go returns the common keys as constants, from a map, so that they take no
 // memory. Here a key belongs to its map, and each is a copy.
+//
+// vet:borrow a
 func canonicalMIMEHeaderKey(a []byte) {
 	for _, c := range a {
 		// We accept invalid headers with a space before the

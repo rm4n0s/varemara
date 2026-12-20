@@ -41,6 +41,13 @@ type SpawnOp struct {
 //
 // An error of the new process, such as a program that is not there, is
 // returned as one of the call: the process is gone then.
+//
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow fds
+// vet:borrow ops
 func ProcessStart(path *byte, argv, envp **byte, dir *byte, fds []int32, ops []SpawnOp) (pid, errno int) {
 	// As in Go's syscall.forkAndExecInChild: first every descriptor that a
 	// copy to a lower number would write over moves to a number that nobody
@@ -100,6 +107,8 @@ func ProcessAwait(pid int) (errno int) { return osAwait(int32(pid)) }
 // ProcessWait waits until the process pid, a child of this one, has ended, and
 // returns how: the status as waitpid gives it. The number may belong to
 // another process afterwards.
+//
+// vet:borrow usage
 func ProcessWait(pid int, usage *Usage) (status int32, errno int) {
 	errno = osWait4(int32(pid), &status, usage)
 	return status, errno
@@ -122,6 +131,8 @@ func Pipe() (r, w, errno int) {
 // writes to a pipe that nobody reads, which ends the program; here the write
 // fails with EPIPE and nothing more: the signal is held back while it runs and
 // taken away after it.
+//
+// vet:borrow p
 func PipeWrite(fd int, p []byte) (n int, errno int) {
 	if len(p) == 0 {
 		return 0, 0
@@ -153,6 +164,8 @@ const (
 // Poll waits until one of the descriptors is ready, or until ms milliseconds
 // have passed; it waits for ever when ms is below 0. It returns how many are
 // ready.
+//
+// vet:borrow fds
 func Poll(fds []PollFD, ms int) (n, errno int) {
 	if len(fds) == 0 {
 		return 0, EINVAL
@@ -162,6 +175,8 @@ func Poll(fds []PollFD, ms int) (n, errno int) {
 
 // FileExecutable returns 0 when the program may run the file at path, and
 // ENOSYS when the system has no such question.
+//
+// vet:borrow path
 func FileExecutable(path *byte) (errno int) { return osExecutable(path) }
 
 // Getuid returns the number of the user of the process, Geteuid the one whose
@@ -173,6 +188,8 @@ func Getegid() int { return osUserID(3) }
 
 // Getgroups writes the numbers of the other groups of the process into list
 // and returns how many there are; with an empty list it only returns that.
+//
+// vet:borrow list
 func Getgroups(list []uint32) (n, errno int) {
 	if len(list) == 0 {
 		return osGetgroups(nil, 0)
@@ -186,6 +203,8 @@ type utsname struct {
 }
 
 // Hostname writes the name of the machine into buf and returns its length.
+//
+// vet:borrow buf
 func Hostname(buf []byte) (n, errno int) {
 	var name utsname
 	if errno = osUname(&name); errno != 0 {

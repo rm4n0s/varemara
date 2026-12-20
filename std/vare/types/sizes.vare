@@ -29,6 +29,9 @@ func Alignof(t Type) int64 {
 // Offsetsof returns where each field of the struct type starts in a
 // value of it: what unsafe.Offsetof gives.
 // Allocates: the list, in memory of a.
+//
+// vet:borrow s
+// vet:result 1 own
 func Offsetsof(s *Struct, a mem.Allocator = context.allocator) []int64 {
 	var z sizes
 	defer z.free()
@@ -136,6 +139,8 @@ func (s *sizes) alignof(t Type) int64 {
 	return 1
 }
 
+// vet:borrow u
+// vet:result 1 own
 func (s *sizes) offsetsof(u *Struct, a mem.Allocator) []int64 {
 	offsets := make([]int64, len(u.fields), a)
 	var offset int64

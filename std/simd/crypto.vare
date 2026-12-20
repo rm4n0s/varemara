@@ -55,6 +55,8 @@ func timesX(b uint8) uint8 { return b<<1 ^ b>>7*0x1b }
 
 // substituted moves the rows of the state, step places further for each row,
 // and takes every byte through the table.
+//
+// vet:borrow table
 func substituted(state U8x16, table *[256]uint8, step int) U8x16 {
 	var out U8x16
 	for i := range 16 {

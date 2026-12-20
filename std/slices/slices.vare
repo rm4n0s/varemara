@@ -478,16 +478,23 @@ func Clip[S ~[]E, E any](s S) S {
 
 // rotateLeft rotates s left by r spaces.
 // s_final[i] = s_orig[i+r], wrapping around.
+//
+// vet:borrow s
 func rotateLeft[E any](s []E, r int) {
 	Reverse(s[:r])
 	Reverse(s[r:])
 	Reverse(s)
 }
+
+// vet:borrow s
 func rotateRight[E any](s []E, r int) {
 	rotateLeft(s, len(s)-r)
 }
 
 // overlaps reports whether the memory ranges a[:len(a)] and b[:len(b)] overlap.
+//
+// vet:borrow a
+// vet:borrow b
 func overlaps[E any](a, b []E) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return false
@@ -504,6 +511,9 @@ func overlaps[E any](a, b []E) bool {
 
 // startIdx returns the index in haystack where the needle starts.
 // prerequisite: the needle must be aliased entirely inside the haystack.
+//
+// vet:borrow haystack
+// vet:borrow needle
 func startIdx[E any](haystack, needle []E) int {
 	p := &needle[0]
 	for i := range haystack {

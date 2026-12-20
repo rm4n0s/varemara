@@ -69,6 +69,8 @@ func transpose4(r0, r1, r2, r3 simd.I32x4) (c0, c1, c2, c3 simd.I32x4) {
 // two groups of four, and then the eight columns in two groups of four. A group
 // is read from the block and written to it again, so that the block is the
 // only store.
+//
+// vet:borrow b
 func idctSIMD(b *block) {
 	lane := simd.I32x4{0, 1, 2, 3}
 	odd := (lane & k(1)).Ne(k(0))
@@ -241,6 +243,8 @@ var (
 
 // fdctSIMD is fdct of dct.vare with vectors of four numbers, written as idctSIMD
 // is: the four columns of a group, and then the eight rows in two groups of four.
+//
+// vet:borrow b
 func fdctSIMD(b *block) {
 	lane := simd.I32x4{0, 1, 2, 3}
 	odd := (lane & k(1)).Ne(k(0))

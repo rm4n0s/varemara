@@ -70,6 +70,8 @@ func (z *bigFloat) isInt() bool {
 }
 
 // set makes z a copy of x.
+//
+// vet:borrow x
 func (z *bigFloat) set(x *bigFloat) *bigFloat {
 	z.neg, z.inf, z.exp = x.neg, x.inf, x.exp
 	z.mant.Set(&x.mant)
@@ -111,6 +113,8 @@ func (z *bigFloat) norm() *bigFloat {
 
 // setMant makes z the number with the sign, the mantissa m (not negative) and the
 // exponent e, rounded to prec bits.
+//
+// vet:borrow m
 func (z *bigFloat) setMant(neg bool, m *big.Int, e int) *bigFloat {
 	z.neg, z.inf, z.exp = neg, false, e
 	z.mant.Set(m)
@@ -165,6 +169,7 @@ func (z *bigFloat) setInt64(x int64) *bigFloat {
 	return z.setMant(neg, &m, 0)
 }
 
+// vet:borrow x
 func (z *bigFloat) setInt(x *big.Int) *bigFloat {
 	var m big.Int
 	m.Abs(x)
@@ -188,6 +193,8 @@ func (z *bigFloat) setFloat64(x float64) *bigFloat {
 }
 
 // setRat makes z the quotient of the fraction x, rounded.
+//
+// vet:borrow x
 func (z *bigFloat) setRat(x *big.Rat) *bigFloat {
 	var num, den big.Int
 	num.Abs(x.Num())
@@ -197,6 +204,9 @@ func (z *bigFloat) setRat(x *big.Rat) *bigFloat {
 
 // setQuo makes z the quotient (num * 2**ne) / (den * 2**de), with the sign,
 // rounded to nearest even.
+//
+// vet:borrow num
+// vet:borrow den
 func (z *bigFloat) setQuo(neg bool, num *big.Int, ne int, den *big.Int, de int) *bigFloat {
 	if num.Sign() == 0 {
 		return z.setZero()
@@ -222,6 +232,7 @@ func (z *bigFloat) setQuo(neg bool, num *big.Int, ne int, den *big.Int, de int) 
 	return z.setMant(neg, &q, e)
 }
 
+// vet:borrow x
 func (z *bigFloat) negate(x *bigFloat) *bigFloat {
 	z.set(x)
 	if z.inf || z.mant.Sign() != 0 {
@@ -241,6 +252,8 @@ func (x *bigFloat) signed(e int) big.Int {
 	return m
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z *bigFloat) add(x, y *bigFloat) *bigFloat {
 	if x.inf || y.inf {
 		neg := x.neg
@@ -266,12 +279,16 @@ func (z *bigFloat) add(x, y *bigFloat) *bigFloat {
 	return z.setMant(s.Sign() < 0, &abs, e)
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z *bigFloat) sub(x, y *bigFloat) *bigFloat {
 	var t bigFloat
 	t.negate(y)
 	return z.add(x, &t)
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z *bigFloat) mul(x, y *bigFloat) *bigFloat {
 	neg := x.neg != y.neg
 	if x.inf || y.inf {
@@ -285,6 +302,8 @@ func (z *bigFloat) mul(x, y *bigFloat) *bigFloat {
 	return z.setMant(neg, &m, x.exp+y.exp)
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z *bigFloat) quo(x, y *bigFloat) *bigFloat {
 	neg := x.neg != y.neg
 	if x.inf || y.mant.Sign() == 0 && !y.inf {
@@ -297,6 +316,8 @@ func (z *bigFloat) quo(x, y *bigFloat) *bigFloat {
 }
 
 // cmp returns -1, 0 or +1 as x is below, equal to or above y.
+//
+// vet:borrow y
 func (x *bigFloat) cmp(y *bigFloat) int {
 	sx, sy := x.sign(), y.sign()
 	switch {
@@ -467,6 +488,8 @@ func (x *bigFloat) float32() (float32, bool) {
 }
 
 // toInt sets z to x truncated to an integer and says whether that is x.
+//
+// vet:borrow z
 func (x *bigFloat) toInt(z *big.Int) bool {
 	if x.inf {
 		return false
@@ -489,6 +512,9 @@ func (x *bigFloat) toInt(z *big.Int) bool {
 }
 
 // toRat returns x as the fraction that it is, which is x.isInf() == false.
+//
+// vet:borrow z
+// vet:result 1 borrow z
 func (x *bigFloat) toRat(z *big.Rat) *big.Rat {
 	var n, d big.Int
 	n.Set(&x.mant)
@@ -508,6 +534,8 @@ func (x *bigFloat) toRat(z *big.Rat) *big.Rat {
 // with the prefix 0x, 0b or 0o (digits of base 16, 2 or 8), and for any of them an
 // exponent of 2 that "p" gives, as big.Float.SetString reads it (base 0). The digits may
 // be separated by underscores. It reports whether the text is one.
+//
+// vet:borrow lit
 func (z *bigFloat) setString(lit string) bool {
 	s := strings.ReplaceAll(lit, "_", "", context.temp)
 	neg := false
@@ -654,6 +682,8 @@ func digitValue(c byte) int {
 
 // textP returns x in the format 'p' of big.Float, "0x.8p+1" for 1: the binary
 // fraction as hexadecimal digits without the trailing zeros, and the exponent of 2.
+//
+// vet:result 1 own
 func (x *bigFloat) textP(a mem.Allocator) string {
 	if x.inf {
 		if x.neg {

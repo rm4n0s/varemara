@@ -24,6 +24,9 @@ import (
 //
 // Allocates: the string is new memory of a, also when nothing is escaped. The
 // caller frees it with strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func EscapeString(s string, a mem.Allocator = context.allocator) string {
 	// With clang a text of 64 bytes is not 1.5 times as fast with the
 	// vectors (docs/SIMD.md).

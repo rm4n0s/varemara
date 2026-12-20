@@ -93,6 +93,8 @@ func (t *Template) empty(arena *mem.Arena) {
 // Templates returns a slice of the templates associated with t, including t
 // itself. Allocates: the caller frees the slice with free(s, a), and not the
 // templates.
+//
+// vet:result 1 own
 func (t *Template) Templates(a mem.Allocator = context.allocator) []*Template {
 	t.live()
 	ns := t.nameSpace
@@ -229,6 +231,8 @@ func (t *Template) lookupAndEscapeTemplate(name string) *Template cant Undefined
 // prefixed by the string "; defined templates are: ". If there are none,
 // it returns the empty string. Used to generate an error message.
 // Allocates: the caller frees the string with strings.Free(s, a).
+//
+// vet:result 1 own
 func (t *Template) DefinedTemplates(a mem.Allocator = context.allocator) string {
 	t.live()
 	return t.text.DefinedTemplates(a)
@@ -250,6 +254,8 @@ func (t *Template) DefinedTemplates(a mem.Allocator = context.allocator) string 
 // of [template.Template.Parse]. What a parse made is memory of the template
 // until Free, also when it failed: a Parse that fails returns no template, so
 // the program holds the template and defers its Free before it calls Parse.
+//
+// vet:borrow text
 func (t *Template) Parse(text string) *Template cant {
 	try t.checkCanParse()
 	t.live()
@@ -282,6 +288,9 @@ func (t *Template) Parse(text string) *Template cant {
 //
 // It fails with the tag Executed if t or any associated template has already
 // been executed.
+//
+// vet:borrow name
+// vet:borrow tree
 func (t *Template) AddParseTree(name string, tree *parse.Tree) *Template cant {
 	try t.checkCanParse()
 	t.live()
@@ -326,6 +335,8 @@ func (t *Template) AddParseTree(name string, tree *parse.Tree) *Template cant {
 // trees of the text templates are copied: Go shares them), which
 // [Template.Free] gives back; the original and the clone are freed in any
 // order.
+//
+// vet:result 1 own
 func (t *Template) Clone(a mem.Allocator = context.allocator) *Template cant Executed {
 	t.live()
 	t.nameSpace.mu.Lock()
@@ -384,12 +395,18 @@ func (t *Template) Clone(a mem.Allocator = context.allocator) *Template cant Exe
 // template and every template that is associated with it, with their text
 // templates and everything that escaping them makes, are memory of an arena
 // over a, which [Template.Free] gives back.
+//
+// vet:borrow name
+// vet:result 1 own
 func New(name string, a mem.Allocator = context.allocator) *Template {
 	return newTemplate(name, a, false)
 }
 
 // newTemplate is New: the name space of a template that [Template.New]
 // replaced is inner, memory of the one that replaced it.
+//
+// vet:borrow name
+// vet:result 1 own
 func newTemplate(name string, a mem.Allocator, inner bool) *Template {
 	arena := mem.NewArena(8*mem.KB, a)
 	if arena == nil {
@@ -452,6 +469,8 @@ func (t *Template) Free() {
 // of the base set, which has its own memory) for each reload and gives the old
 // one back with Free once no thread uses it. The replaced template must not be
 // used by a thread while another thread replaces it, as in Go.
+//
+// vet:borrow name
 func (t *Template) New(name string) *Template {
 	t.live()
 	t.nameSpace.mu.Lock()
@@ -460,6 +479,8 @@ func (t *Template) New(name string) *Template {
 }
 
 // new is the implementation of New, without the lock.
+//
+// vet:borrow name
 func (t *Template) new(name string) *Template {
 	al := t.nameSpace.arena.Allocator()
 	context.allocator = al
@@ -507,6 +528,9 @@ func (t *Template) Funcs(funcMap FuncMap) *Template {
 // definitions will inherit the settings. An empty delimiter stands for the
 // corresponding default: {{ or }}.
 // The return value is the template, so calls can be chained.
+//
+// vet:borrow left
+// vet:borrow right
 func (t *Template) Delims(left, right string) *Template {
 	t.live()
 	t.text.Delims(left, right)
@@ -515,6 +539,8 @@ func (t *Template) Delims(left, right string) *Template {
 
 // Lookup returns the template with the given name that is associated with t,
 // or nil if there is no such template.
+//
+// vet:borrow name
 func (t *Template) Lookup(name string) *Template {
 	t.live()
 	t.nameSpace.mu.Lock()
@@ -528,6 +554,9 @@ func (t *Template) Lookup(name string) *Template {
 //
 //	t, err := template.New("name").Parse("html")
 //	t = template.Must(t, err)
+//
+// vet:borrow t
+// vet:result 1 borrow t
 func Must(t *Template, err error) *Template {
 	if err != nil {
 		panic(errText(err))
@@ -556,11 +585,15 @@ func errText(err error) string {
 // named "foo", while "a/foo" is unavailable.
 //
 // Allocates from context.allocator, as [New] does: see [ParseFilesIn].
+//
+// vet:result 1 own
 func ParseFiles(filenames ...string) *Template cant {
 	return try parseFiles(context.allocator, nil, nil, filenames)
 }
 
 // ParseFilesIn is ParseFiles with the allocator first.
+//
+// vet:result 1 own
 func ParseFilesIn(a mem.Allocator, filenames ...string) *Template cant {
 	return try parseFiles(a, nil, nil, filenames)
 }
@@ -582,6 +615,8 @@ func (t *Template) ParseFiles(filenames ...string) *Template cant {
 // template is nil, it is created from the first file. The files are read from
 // fsys, and from the operating system when it is nil. It fails with the tag
 // NoFiles when there is no file name.
+//
+// vet:borrow filenames
 func parseFiles(a mem.Allocator, t *Template, fsys fs.FS, filenames []string) *Template cant NoFiles {
 	try t.checkCanParse()
 
@@ -644,6 +679,9 @@ func parseFiles(a mem.Allocator, t *Template, fsys fs.FS, filenames []string) *T
 // the last one mentioned will be the one that results.
 //
 // Allocates: see [New].
+//
+// vet:borrow pattern
+// vet:result 1 own
 func ParseGlob(pattern string, a mem.Allocator = context.allocator) *Template cant {
 	return try parseGlob(a, nil, pattern)
 }
@@ -659,6 +697,8 @@ func ParseGlob(pattern string, a mem.Allocator = context.allocator) *Template ca
 //
 // ParseGlob fails with the tag Executed if t or any associated template has
 // already been executed.
+//
+// vet:borrow pattern
 func (t *Template) ParseGlob(pattern string) *Template cant {
 	return try parseGlob(context.allocator, t, pattern)
 }
@@ -687,11 +727,15 @@ func IsTrue(val any) (truth, ok bool) {
 // (Note that most file names serve as glob patterns matching only themselves.)
 //
 // Allocates from context.allocator: see [ParseFSIn].
+//
+// vet:result 1 own
 func ParseFS(fs fs.FS, patterns ...string) *Template cant {
 	return try parseFS(context.allocator, nil, fs, patterns)
 }
 
 // ParseFSIn is ParseFS with the allocator first.
+//
+// vet:result 1 own
 func ParseFSIn(a mem.Allocator, fs fs.FS, patterns ...string) *Template cant {
 	return try parseFS(a, nil, fs, patterns)
 }
@@ -705,6 +749,8 @@ func (t *Template) ParseFS(fs fs.FS, patterns ...string) *Template cant {
 }
 
 // parseFS fails with the tag NoMatch when a pattern matches no file.
+//
+// vet:borrow patterns
 func parseFS(a mem.Allocator, t *Template, fsys fs.FS, patterns []string) *Template cant NoMatch {
 	var filenames [dynamic]string
 	defer free(filenames)

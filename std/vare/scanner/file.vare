@@ -165,6 +165,9 @@ func (f *File) position(offset int) (line, col int) {
 // Allocates: the file, its name and its bytes are blocks of a, which the
 // caller frees with File.Free, or all of a at once. A call that fails
 // allocates nothing that stays.
+//
+// vet:borrow name
+// vet:result 1 own
 func ReadFile(name string, a mem.Allocator = context.allocator) *File cant SourceReadFailed, SourceNotUTF8 {
 	content, err := os.ReadFile(name, a)
 	if err != nil {

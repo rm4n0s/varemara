@@ -10,6 +10,8 @@ import (
 )
 
 // LastIndexByte returns the index of the last byte of s that is c, or -1.
+//
+// vet:borrow s
 func LastIndexByte(s []byte, c byte) int {
 	if simd.Enabled() {
 		if len(s) < 16 {
@@ -32,6 +34,8 @@ func LastIndexByte(s []byte, c byte) int {
 }
 
 // LastIndexByteString is LastIndexByte for a string.
+//
+// vet:borrow s
 func LastIndexByteString(s string, c byte) int {
 	if simd.Enabled() {
 		if len(s) < 16 {
@@ -57,6 +61,8 @@ func LastIndexByteString(s string, c byte) int {
 
 // lastIndexByteRest is indexByteRest for the search from the end: the last 16
 // bytes of s have no c.
+//
+// vet:borrow s
 func lastIndexByteRest(s string, c byte) int {
 	switch {
 	case len(s) < 64:
@@ -73,6 +79,8 @@ func lastIndexByteRest(s string, c byte) int {
 //
 // i is the end of what is left. The last load is of the first 16 bytes: it
 // may meet bytes again that were looked at and are not c.
+//
+// vet:borrow t
 func lastIndexByte16(t string, c byte) int {
 	s := bytesOf(t)
 	want := simd.SplatU8x16(c)
@@ -86,6 +94,8 @@ func lastIndexByte16(t string, c byte) int {
 
 // lastIndexByte64 looks at 64 bytes in each turn. t has 64 bytes or more. The
 // last turn, for the bytes that are left at the front, takes the first 64.
+//
+// vet:borrow t
 func lastIndexByte64(t string, c byte) int {
 	s := bytesOf(t)
 	want := simd.SplatU8x16(c)
@@ -107,6 +117,9 @@ func lastIndexByte64(t string, c byte) int {
 
 // lastIndexByteAVX2 has 32 bytes in a vector and 128 in a turn. t has 32 bytes
 // or more.
+//
+// vet:borrow t
+//
 //vare:cpu avx2
 func lastIndexByteAVX2(t string, c byte) int {
 	s := bytesOf(t)

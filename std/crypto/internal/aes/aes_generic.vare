@@ -41,6 +41,10 @@ package aes
 import "internal/byteorder"
 
 // Encrypt one block from src into dst, using the expanded key xk.
+//
+// vet:borrow c
+// vet:borrow dst
+// vet:borrow src
 func encryptBlockGeneric(c *Block, dst, src []byte) {
 	xk := c.enc[:]
 
@@ -87,6 +91,10 @@ func encryptBlockGeneric(c *Block, dst, src []byte) {
 }
 
 // Decrypt one block from src into dst, using the expanded key xk.
+//
+// vet:borrow c
+// vet:borrow dst
+// vet:borrow src
 func decryptBlockGeneric(c *Block, dst, src []byte) {
 	xk := c.dec[:]
 
@@ -145,6 +153,9 @@ func rotw(w uint32) uint32 { return w<<8 | w>>24 }
 
 // Key expansion algorithm. See FIPS-197, Figure 11.
 // Their rcon[i] is our powx[i-1] << 24.
+//
+// vet:borrow c
+// vet:borrow key
 func expandKeyGeneric(c *Block, key []byte) {
 	// Encryption key setup.
 	var i int

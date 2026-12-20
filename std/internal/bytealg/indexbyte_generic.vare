@@ -6,6 +6,7 @@
 
 package bytealg
 
+// vet:borrow b
 func IndexByteGeneric(b []byte, c byte) int {
 	for i, x := range b {
 		if x == c {
@@ -15,6 +16,7 @@ func IndexByteGeneric(b []byte, c byte) int {
 	return -1
 }
 
+// vet:borrow s
 func IndexByteStringGeneric(s string, c byte) int {
 	for i := 0; i < len(s); i++ {
 		if s[i] == c {

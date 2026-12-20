@@ -151,6 +151,8 @@ var htmlNospaceNormReplacementTable = []string{
 // and more, as far as the table is one of the four of this file; Go's loop is
 // htmlReplacerGeneric in simd_test.vare, which the tests and the benchmarks
 // compare it with.
+//
+// vet:borrow replacementTable
 func htmlReplacer(s string, replacementTable []string, badRunes bool) string {
 	run := runNone
 	if simd.Enabled() && len(s) >= bytescan.Lead {

@@ -8,6 +8,9 @@ package chacha20
 
 // addXor reads a little endian uint32 from src, XORs it with (a + b) and
 // places the result in little endian byte order in dst.
+//
+// vet:borrow dst
+// vet:borrow src
 func addXor(dst, src []byte, a, b uint32) {
 	_, _ = src[3], dst[3] // bounds check elimination hint
 	a += b

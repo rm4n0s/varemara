@@ -58,6 +58,8 @@ type machine struct {
 
 // newMachine returns a machine for re in memory of the allocator of re. It
 // has queues for the program, and no thread yet.
+//
+// vet:result 1 own
 func newMachine(re *Regexp) *machine {
 	n := len(re.prog.Inst)
 	arena := newArena(40*n+1024, re.a)
@@ -277,6 +279,8 @@ func (m *machine) match(i input, pos int) bool {
 }
 
 // clear frees all threads on the thread queue.
+//
+// vet:borrow q
 func (m *machine) clear(q *queue) {
 	for _, d := range q.dense {
 		if d.t != nil {
@@ -291,6 +295,10 @@ func (m *machine) clear(q *queue) {
 // The step processes the rune c (which may be endOfText),
 // which starts at position pos and ends at nextPos.
 // nextCond gives the setting for the empty-width flags after c.
+//
+// vet:borrow runq
+// vet:borrow nextq
+// vet:borrow nextCond
 func (m *machine) step(runq, nextq *queue, pos, nextPos int, c rune, nextCond *lazyFlag) {
 	longest := m.re.longest
 	for j := 0; j < len(runq.dense); j++ {
@@ -354,6 +362,10 @@ func (m *machine) step(runq, nextq *queue, pos, nextPos int, c rune, nextCond *l
 // rest. A stack of a thread does not grow here, so what is left to do after
 // such a call is a list of the machine: an entry for the second way of a
 // branch, and one that restores a capture.
+//
+// vet:borrow q
+// vet:borrow cap
+// vet:borrow cond
 func (m *machine) add(q *queue, pc uint32, pos int, cap []int, cond *lazyFlag, t *thread) *thread {
 	for {
 		// Follow pc until a way ends.
@@ -473,6 +485,8 @@ func (re *Regexp) freeOnePassMachine(m *onePassMachine) {
 }
 
 // doOnePass implements r.find using the one-pass execution engine.
+//
+// vet:borrow dstCap
 func (re *Regexp) doOnePass(ir io.RuneReader, ib []byte, is string, pos, ncap int, dstCap []int) bool {
 	startCond := re.cond
 	if startCond == ^syntax.EmptyOp(0) { // impossible
@@ -492,6 +506,8 @@ func (re *Regexp) doOnePass(ir io.RuneReader, ib []byte, is string, pos, ncap in
 
 // runOnePass is the part of Go's doOnePass that runs the machine: where Go
 // has a goto to its end, with matched set or not, this returns.
+//
+// vet:borrow m
 func (re *Regexp) runOnePass(m *onePassMachine, ir io.RuneReader, ib []byte, is string, pos int) bool {
 	for i := range m.matchcap {
 		m.matchcap[i] = -1
@@ -593,6 +609,8 @@ func (re *Regexp) doMatch(r io.RuneReader, b []byte, s string) bool {
 // one. It puts the positions of the first ncap/2 subexpressions into dstCap,
 // which has room for ncap numbers at least; when there is no match, dstCap is
 // as it was. (Go's appends them to dstCap, and returns nil for no match.)
+//
+// vet:borrow dstCap
 func (re *Regexp) find(r io.RuneReader, b []byte, s string, pos int, ncap int, dstCap []int) bool {
 	if r == nil && len(b)+len(s) < re.minInputLen {
 		return false

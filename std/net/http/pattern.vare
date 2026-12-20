@@ -88,6 +88,8 @@ type segment struct {
 // What is wrong with a pattern is a tag, with "offset", the place in the string.
 // The pattern with its strings is memory of a, which is an arena: an error leaves
 // what was made.
+//
+// vet:borrow pat
 func parsePattern(pat string, a mem.Allocator) *pattern cant EmptyPattern, InvalidMethod, MissingSlash, HostWithWildcard, UncleanPath, BadWildcardStart, BadWildcardEnd, DollarNotAtEnd, MultiNotAtEnd, EmptyWildcard, BadWildcardName, DuplicateWildcardName {
 	if len(pat) == 0 {
 		fail EmptyPattern("empty pattern", offset: 0)
@@ -189,6 +191,7 @@ func parsePattern(pat string, a mem.Allocator) *pattern cant EmptyPattern, Inval
 	return p
 }
 
+// vet:borrow s
 func isValidWildcardName(s string) bool {
 	if s == "" {
 		return false
@@ -241,6 +244,8 @@ const (
 // If rule 1 doesn't apply, then two patterns conflict if their relationship
 // is either equivalence (they match the same set of requests) or overlap
 // (they both match some requests, but neither is more specific than the other).
+//
+// vet:borrow p2
 func (p1 *pattern) conflictsWith(p2 *pattern) bool {
 	if p1.host != p2.host {
 		// Either one host is empty and the other isn't, in which case the
@@ -252,6 +257,7 @@ func (p1 *pattern) conflictsWith(p2 *pattern) bool {
 	return rel == equivalent || rel == overlaps
 }
 
+// vet:borrow p2
 func (p1 *pattern) comparePathsAndMethods(p2 *pattern) relationship {
 	mrel := p1.compareMethods(p2)
 	// Optimization: avoid a call to comparePaths.
@@ -269,6 +275,8 @@ func (p1 *pattern) comparePathsAndMethods(p2 *pattern) relationship {
 // The empty string matches any method, so it is the most general.
 // "GET" matches both GET and HEAD.
 // Anything else matches only itself.
+//
+// vet:borrow p2
 func (p1 *pattern) compareMethods(p2 *pattern) relationship {
 	if p1.method == p2.method {
 		return equivalent
@@ -292,6 +300,8 @@ func (p1 *pattern) compareMethods(p2 *pattern) relationship {
 
 // comparePaths determines the relationship between the path
 // part of two patterns.
+//
+// vet:borrow p2
 func (p1 *pattern) comparePaths(p2 *pattern) relationship {
 	// Optimization: if a path pattern doesn't end in a multi ("...") wildcard, then it
 	// can only match paths with the same number of segments.
@@ -408,6 +418,10 @@ func inverseRelationship(r relationship) relationship {
 
 // describeConflict returns an explanation of why two patterns conflict, in memory
 // of a.
+//
+// vet:borrow p1
+// vet:borrow p2
+// vet:result 1 own
 func describeConflict(p1, p2 *pattern, a mem.Allocator) string {
 	mrel := p1.compareMethods(p2)
 	prel := p1.comparePaths(p2)
@@ -434,12 +448,16 @@ But neither is more specific than the other.
 }
 
 // writeMatchingPath writes to b a path that matches the segments.
+//
+// vet:borrow b
+// vet:borrow segs
 func writeMatchingPath(b *strings.Builder, segs []segment) {
 	for _, s := range segs {
 		writeSegment(b, s)
 	}
 }
 
+// vet:borrow b
 func writeSegment(b *strings.Builder, s segment) {
 	b.WriteByte('/')
 	if !s.multi && s.s != "/" {
@@ -449,6 +467,10 @@ func writeSegment(b *strings.Builder, s segment) {
 
 // commonPath returns a path that both p1 and p2 match.
 // It assumes there is such a path, which is memory of a.
+//
+// vet:borrow p1
+// vet:borrow p2
+// vet:result 1 own
 func commonPath(p1, p2 *pattern, a mem.Allocator) string {
 	b := strings.NewBuilder(a)
 	var segs1, segs2 []segment
@@ -469,6 +491,10 @@ func commonPath(p1, p2 *pattern, a mem.Allocator) string {
 
 // differencePath returns a path that p1 matches and p2 doesn't.
 // It assumes there is such a path, which is memory of a.
+//
+// vet:borrow p1
+// vet:borrow p2
+// vet:result 1 own
 func differencePath(p1, p2 *pattern, a mem.Allocator) string {
 	b := strings.NewBuilder(a)
 

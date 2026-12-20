@@ -38,6 +38,8 @@ type Block = aes.Block
 // AES-128, AES-192, or AES-256.
 //
 // It fails with InvalidKeySize for a key of another length. It allocates nothing.
+//
+// vet:borrow key
 func NewCipher(key []byte) Block cant InvalidKeySize {
 	switch len(key) {
 	case 16, 24, 32:

@@ -22,6 +22,10 @@ import "simd"
 // blockSHANI is blockGeneric.
 //
 // Constant time: the loop counts the blocks; the places in p are fixed.
+//
+// vet:borrow dig
+// vet:borrow p
+//
 //vare:cpu sha,ssse3
 func blockSHANI(dig *Digest, p []byte) {
 	// In the vectors of the instructions the first word has the index 3.

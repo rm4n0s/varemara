@@ -192,6 +192,8 @@ func (re *Regexp) String() string {
 //
 // Allocates: the copy is a Regexp of its own over a, which the caller gives
 // back with [Regexp.Free]. It is compiled again; in Go it shares the program.
+//
+// vet:result 1 own
 func (re *Regexp) Copy(a mem.Allocator = context.allocator) *Regexp {
 	re2, _ := compile(re.expr, re.mode, re.longest, a) // it was compiled before
 	return re2
@@ -214,6 +216,9 @@ func (re *Regexp) Copy(a mem.Allocator = context.allocator) *Regexp {
 //
 // An expression that cannot be parsed is an error of [syntax.Parse], whose
 // tags say what is wrong.
+//
+// vet:borrow expr
+// vet:result 1 own
 func Compile(expr string, a mem.Allocator = context.allocator) *Regexp cant {
 	return try compile(expr, syntax.Perl, false, a)
 }
@@ -239,6 +244,9 @@ func Compile(expr string, a mem.Allocator = context.allocator) *Regexp cant {
 // See https://swtch.com/~rsc/regexp/regexp2.html#posix for details.
 //
 // Allocates and fails as Compile.
+//
+// vet:borrow expr
+// vet:result 1 own
 func CompilePOSIX(expr string, a mem.Allocator = context.allocator) *Regexp cant {
 	return try compile(expr, syntax.POSIX, true, a)
 }
@@ -253,6 +261,8 @@ func (re *Regexp) Longest() {
 	re.longest = true
 }
 
+// vet:borrow expr
+// vet:result 1 own
 func compile(expr string, mode syntax.Flags, longest bool, a mem.Allocator) *Regexp cant {
 	parsed := try syntax.Parse(expr, mode, a)
 	defer parsed.Free()
@@ -330,6 +340,8 @@ func (re *Regexp) put(m *machine) {
 }
 
 // minInputLen walks the regexp to find the minimum length of any matchable input.
+//
+// vet:borrow re
 func minInputLen(re *syntax.Regexp) int {
 	switch re.Op {
 	default:
@@ -375,6 +387,9 @@ func minInputLen(re *syntax.Regexp) int {
 //
 // Allocates as [Compile]. A variable of a package that starts with it is never
 // freed.
+//
+// vet:borrow str
+// vet:result 1 own
 func MustCompile(str string, a mem.Allocator = context.allocator) *Regexp {
 	regexp, err := Compile(str, a)
 	if err != nil {
@@ -390,6 +405,9 @@ func MustCompile(str string, a mem.Allocator = context.allocator) *Regexp {
 //
 // Allocates as [Compile]. A variable of a package that starts with it is never
 // freed.
+//
+// vet:borrow str
+// vet:result 1 own
 func MustCompilePOSIX(str string, a mem.Allocator = context.allocator) *Regexp {
 	regexp, err := CompilePOSIX(str, a)
 	if err != nil {
@@ -399,6 +417,8 @@ func MustCompilePOSIX(str string, a mem.Allocator = context.allocator) *Regexp {
 	return regexp
 }
 
+// vet:borrow s
+// vet:result 1 own
 func quote(s string, a mem.Allocator) string {
 	if strconv.CanBackquote(s) {
 		return strings.Concat(a, "`", s, "`")
@@ -428,6 +448,8 @@ func (re *Regexp) SubexpNames() []string {
 // (?P<bob>a+)(?P<bob>b+), which declares two subexpressions named "bob".
 // In this case, SubexpIndex returns the index of the leftmost such subexpression
 // in the regular expression.
+//
+// vet:borrow name
 func (re *Regexp) SubexpIndex(name string) int {
 	if name != "" {
 		for i, s := range re.subexpNames {
@@ -467,10 +489,12 @@ func (i *inputString) canCheckPrefix() bool {
 	return true
 }
 
+// vet:borrow re
 func (i *inputString) hasPrefix(re *Regexp) bool {
 	return strings.HasPrefix(i.str, re.prefix)
 }
 
+// vet:borrow re
 func (i *inputString) index(re *Regexp, pos int) int {
 	return strings.Index(i.str[pos:], re.prefix)
 }
@@ -504,10 +528,12 @@ func (i *inputBytes) canCheckPrefix() bool {
 	return true
 }
 
+// vet:borrow re
 func (i *inputBytes) hasPrefix(re *Regexp) bool {
 	return bytes.HasPrefix(i.str, re.prefixBytes)
 }
 
+// vet:borrow re
 func (i *inputBytes) index(re *Regexp, pos int) int {
 	return bytes.Index(i.str[pos:], re.prefixBytes)
 }
@@ -550,10 +576,12 @@ func (i *inputReader) canCheckPrefix() bool {
 	return false
 }
 
+// vet:borrow re
 func (i *inputReader) hasPrefix(re *Regexp) bool {
 	return false
 }
 
+// vet:borrow re
 func (i *inputReader) index(re *Regexp, pos int) int {
 	return -1
 }
@@ -578,12 +606,16 @@ func (re *Regexp) MatchReader(r io.RuneReader) bool {
 
 // MatchString reports whether the string s
 // contains any match of the regular expression re.
+//
+// vet:borrow s
 func (re *Regexp) MatchString(s string) bool {
 	return re.doMatch(nil, nil, s)
 }
 
 // Match reports whether the byte slice b
 // contains any match of the regular expression re.
+//
+// vet:borrow b
 func (re *Regexp) Match(b []byte) bool {
 	return re.doMatch(nil, b, "")
 }
@@ -593,6 +625,8 @@ func (re *Regexp) Match(b []byte) bool {
 // More complicated queries need to use [Compile] and the full [Regexp] interface.
 // It compiles the pattern and frees it again, in memory of context.allocator,
 // and fails as [Compile].
+//
+// vet:borrow pattern
 func MatchReader(pattern string, r io.RuneReader) (matched bool) cant {
 	re := try Compile(pattern)
 	defer re.Free()
@@ -604,6 +638,9 @@ func MatchReader(pattern string, r io.RuneReader) (matched bool) cant {
 // More complicated queries need to use [Compile] and the full [Regexp] interface.
 // It compiles the pattern and frees it again, in memory of context.allocator,
 // and fails as [Compile].
+//
+// vet:borrow pattern
+// vet:borrow s
 func MatchString(pattern string, s string) (matched bool) cant {
 	re := try Compile(pattern)
 	defer re.Free()
@@ -615,6 +652,9 @@ func MatchString(pattern string, s string) (matched bool) cant {
 // More complicated queries need to use [Compile] and the full [Regexp] interface.
 // It compiles the pattern and frees it again, in memory of context.allocator,
 // and fails as [Compile].
+//
+// vet:borrow pattern
+// vet:borrow b
 func Match(pattern string, b []byte) (matched bool) cant {
 	re := try Compile(pattern)
 	defer re.Free()
@@ -627,6 +667,10 @@ func Match(pattern string, b []byte) (matched bool) cant {
 //
 // Allocates: the string is new memory of a, also when nothing matches, which
 // the caller frees with strings.Free(s, a).
+//
+// vet:borrow src
+// vet:borrow repl
+// vet:result 1 own
 func (re *Regexp) ReplaceAllString(src, repl string, a mem.Allocator = context.allocator) string {
 	n := 2
 	if strings.Contains(repl, "$") {
@@ -643,6 +687,10 @@ func (re *Regexp) ReplaceAllString(src, repl string, a mem.Allocator = context.a
 //
 // Allocates: the string is new memory of a, also when nothing matches, which
 // the caller frees with strings.Free(s, a).
+//
+// vet:borrow src
+// vet:borrow repl
+// vet:result 1 own
 func (re *Regexp) ReplaceAllLiteralString(src, repl string, a mem.Allocator = context.allocator) string {
 	return view(re.replaceAll(nil, src, 2, a, func(dst *[dynamic]byte, match []int) {
 		*dst = append(*dst, repl...)
@@ -659,6 +707,8 @@ func (re *Regexp) ReplaceAllLiteralString(src, repl string, a mem.Allocator = co
 //
 // What repl returns is copied, and not freed: when it is new memory, repl
 // takes it from context.temp, or from an arena that the caller frees.
+//
+// vet:result 1 own
 func (re *Regexp) ReplaceAllStringFunc(src string, repl func(string) string, a mem.Allocator = context.allocator) string {
 	return view(re.replaceAll(nil, src, 2, a, func(dst *[dynamic]byte, match []int) {
 		*dst = append(*dst, repl(src[match[0]:match[1]])...)
@@ -669,6 +719,8 @@ func (re *Regexp) ReplaceAllStringFunc(src string, repl func(string) string, a m
 // repl appends to dst what stands in place of the match m.
 //
 // Allocates: the bytes are one block of al, and nil when there are none.
+//
+// vet:result 1 own
 func (re *Regexp) replaceAll(bsrc []byte, src string, nmatch int, al mem.Allocator, repl func(dst *[dynamic]byte, m []int)) []byte {
 	lastMatchEnd := 0 // end position of the most recent match
 	searchPos := 0    // position where we next look for a match
@@ -745,6 +797,10 @@ func (re *Regexp) replaceAll(bsrc []byte, src string, nmatch int, al mem.Allocat
 //
 // Allocates: the slice is new memory of a, also when nothing matches, which
 // the caller frees with free(b, a).
+//
+// vet:borrow src
+// vet:borrow repl
+// vet:result 1 own
 func (re *Regexp) ReplaceAll(src, repl []byte, a mem.Allocator = context.allocator) []byte {
 	n := 2
 	if bytes.IndexByte(repl, '$') >= 0 {
@@ -761,6 +817,10 @@ func (re *Regexp) ReplaceAll(src, repl []byte, a mem.Allocator = context.allocat
 //
 // Allocates: the slice is new memory of a, also when nothing matches, which
 // the caller frees with free(b, a).
+//
+// vet:borrow src
+// vet:borrow repl
+// vet:result 1 own
 func (re *Regexp) ReplaceAllLiteral(src, repl []byte, a mem.Allocator = context.allocator) []byte {
 	return re.replaceAll(src, "", 2, a, func(dst *[dynamic]byte, match []int) {
 		*dst = append(*dst, repl...)
@@ -777,6 +837,8 @@ func (re *Regexp) ReplaceAllLiteral(src, repl []byte, a mem.Allocator = context.
 //
 // What repl returns is copied, and not freed: when it is new memory, repl
 // takes it from context.temp, or from an arena that the caller frees.
+//
+// vet:result 1 own
 func (re *Regexp) ReplaceAllFunc(src []byte, repl func([]byte) []byte, a mem.Allocator = context.allocator) []byte {
 	return re.replaceAll(src, "", 2, a, func(dst *[dynamic]byte, match []int) {
 		*dst = append(*dst, repl(src[match[0]:match[1]])...)
@@ -799,6 +861,9 @@ func special(b byte) bool {
 //
 // Allocates: the string is new memory of a, also when nothing is escaped,
 // which the caller frees with strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func QuoteMeta(s string, a mem.Allocator = context.allocator) string {
 	// A byte loop is correct because all metacharacters are ASCII.
 	var i int
@@ -913,6 +978,9 @@ func (re *Regexp) matches(s string, b []byte, max, ncap int, a mem.Allocator, yi
 // Find returns the text of the leftmost match for re in b.
 // The return value is nil for no match.
 // It is a part of b: nothing is allocated.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func (re *Regexp) Find(b []byte) []byte {
 	var a [2]int
 	if !re.find(nil, b, "", 0, 2, a[:]) {
@@ -925,6 +993,9 @@ func (re *Regexp) Find(b []byte) []byte {
 // The return value is the empty string both for an empty match and for no match.
 // To distinguish those two cases, use [Regexp.FindStringIndex] or [Regexp.FindStringSubmatch].
 // The text is a part of s: nothing is allocated.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func (re *Regexp) FindString(s string) string {
 	var a [2]int
 	if !re.find(nil, nil, s, 0, 2, a[:]) {
@@ -939,6 +1010,9 @@ func (re *Regexp) FindString(s string) string {
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(m, a).
+//
+// vet:borrow b
+// vet:result 1 own
 func (re *Regexp) FindIndex(b []byte, a mem.Allocator = context.allocator) (m []int) {
 	var dstCap [2]int
 	if !re.find(nil, b, "", 0, 2, dstCap[:]) {
@@ -955,6 +1029,9 @@ func (re *Regexp) FindIndex(b []byte, a mem.Allocator = context.allocator) (m []
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(m, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func (re *Regexp) FindStringIndex(s string, a mem.Allocator = context.allocator) (m []int) {
 	var dstCap [2]int
 	if !re.find(nil, nil, s, 0, 2, dstCap[:]) {
@@ -974,6 +1051,8 @@ func (re *Regexp) FindStringIndex(s string, a mem.Allocator = context.allocator)
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(m, a).
+//
+// vet:result 1 own
 func (re *Regexp) FindReaderIndex(r io.RuneReader, a mem.Allocator = context.allocator) (m []int) {
 	var dstCap [2]int
 	if !re.find(r, nil, "", 0, 2, dstCap[:]) {
@@ -990,6 +1069,8 @@ func (re *Regexp) FindReaderIndex(r io.RuneReader, a mem.Allocator = context.all
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(m, a). The texts in it are parts of b.
+//
+// vet:result 1 own
 func (re *Regexp) FindSubmatch(b []byte, a mem.Allocator = context.allocator) [][]byte {
 	var caps capList
 	defer caps.Free()
@@ -1013,6 +1094,8 @@ func (re *Regexp) FindSubmatch(b []byte, a mem.Allocator = context.allocator) []
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(m, a). The texts in it are parts of s.
+//
+// vet:result 1 own
 func (re *Regexp) FindStringSubmatch(s string, a mem.Allocator = context.allocator) []string {
 	var caps capList
 	defer caps.Free()
@@ -1036,6 +1119,9 @@ func (re *Regexp) FindStringSubmatch(s string, a mem.Allocator = context.allocat
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(m, a).
+//
+// vet:borrow b
+// vet:result 1 own
 func (re *Regexp) FindSubmatchIndex(b []byte, a mem.Allocator = context.allocator) []int {
 	return re.submatchIndex(nil, b, "", a)
 }
@@ -1046,6 +1132,9 @@ func (re *Regexp) FindSubmatchIndex(b []byte, a mem.Allocator = context.allocato
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(m, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func (re *Regexp) FindStringSubmatchIndex(s string, a mem.Allocator = context.allocator) []int {
 	return re.submatchIndex(nil, nil, s, a)
 }
@@ -1060,11 +1149,15 @@ func (re *Regexp) FindStringSubmatchIndex(s string, a mem.Allocator = context.al
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(m, a).
+//
+// vet:result 1 own
 func (re *Regexp) FindReaderSubmatchIndex(r io.RuneReader, a mem.Allocator = context.allocator) []int {
 	return re.submatchIndex(r, nil, "", a)
 }
 
 // submatchIndex is what the three functions above have in common.
+//
+// vet:result 1 own
 func (re *Regexp) submatchIndex(r io.RuneReader, b []byte, s string, a mem.Allocator) []int {
 	m := make([]int, re.numPos(), a)
 	if !re.find(r, b, s, 0, re.prog.NumCap, m) {
@@ -1081,6 +1174,8 @@ func (re *Regexp) submatchIndex(r io.RuneReader, b []byte, s string, a mem.Alloc
 // Allocates: the list with its lists is one block of a. (In Go there are eight
 // functions, which return iterators over the matches, and the FindAll methods
 // gather what those give.)
+//
+// vet:result 1 own
 func (re *Regexp) allIndex(s string, b []byte, n, ncap, size int, a mem.Allocator) [][]int {
 	flat := make([dynamic]int, a)
 	defer free(flat)
@@ -1093,6 +1188,8 @@ func (re *Regexp) allIndex(s string, b []byte, n, ncap, size int, a mem.Allocato
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The texts in it are parts of b.
+//
+// vet:result 1 own
 func (re *Regexp) FindAll(b []byte, n int, a mem.Allocator = context.allocator) [][]byte {
 	list := make([dynamic][]byte, a)
 	re.matches("", b, n, 2, a, func(m []int) { list = append(list, b[m[0]:m[1]:m[1]]) })
@@ -1107,6 +1204,8 @@ func (re *Regexp) FindAll(b []byte, n int, a mem.Allocator = context.allocator) 
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The texts in it are parts of s.
+//
+// vet:result 1 own
 func (re *Regexp) FindAllString(s string, n int, a mem.Allocator = context.allocator) []string {
 	list := make([dynamic]string, a)
 	re.matches(s, nil, n, 2, a, func(m []int) { list = append(list, s[m[0]:m[1]]) })
@@ -1121,6 +1220,9 @@ func (re *Regexp) FindAllString(s string, n int, a mem.Allocator = context.alloc
 //
 // Allocates: the list and its lists are one block of a, which the caller frees
 // with free(list, a).
+//
+// vet:borrow b
+// vet:result 1 own
 func (re *Regexp) FindAllIndex(b []byte, n int, a mem.Allocator = context.allocator) [][]int {
 	return re.allIndex("", b, n, 2, 2, a)
 }
@@ -1130,6 +1232,9 @@ func (re *Regexp) FindAllIndex(b []byte, n int, a mem.Allocator = context.alloca
 //
 // Allocates: the list and its lists are one block of a, which the caller frees
 // with free(list, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func (re *Regexp) FindAllStringIndex(s string, n int, a mem.Allocator = context.allocator) [][]int {
 	return re.allIndex(s, nil, n, 2, 2, a)
 }
@@ -1142,6 +1247,8 @@ func (re *Regexp) FindAllStringIndex(s string, n int, a mem.Allocator = context.
 //
 // Allocates: the list and its lists are one block of a, which the caller frees
 // with free(list, a). The texts in them are parts of b.
+//
+// vet:result 1 own
 func (re *Regexp) FindAllSubmatch(b []byte, n int, a mem.Allocator = context.allocator) [][][]byte {
 	flat := make([dynamic][]byte, a)
 	defer free(flat)
@@ -1165,6 +1272,8 @@ func (re *Regexp) FindAllSubmatch(b []byte, n int, a mem.Allocator = context.all
 //
 // Allocates: the list and its lists are one block of a, which the caller frees
 // with free(list, a). The texts in them are parts of s.
+//
+// vet:result 1 own
 func (re *Regexp) FindAllStringSubmatch(s string, n int, a mem.Allocator = context.allocator) [][]string {
 	flat := make([dynamic]string, a)
 	defer free(flat)
@@ -1188,6 +1297,9 @@ func (re *Regexp) FindAllStringSubmatch(s string, n int, a mem.Allocator = conte
 //
 // Allocates: the list and its lists are one block of a, which the caller frees
 // with free(list, a).
+//
+// vet:borrow b
+// vet:result 1 own
 func (re *Regexp) FindAllSubmatchIndex(b []byte, n int, a mem.Allocator = context.allocator) [][]int {
 	return re.allIndex("", b, n, re.prog.NumCap, re.numPos(), a)
 }
@@ -1200,6 +1312,9 @@ func (re *Regexp) FindAllSubmatchIndex(b []byte, n int, a mem.Allocator = contex
 //
 // Allocates: the list and its lists are one block of a, which the caller frees
 // with free(list, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func (re *Regexp) FindAllStringSubmatchIndex(s string, n int, a mem.Allocator = context.allocator) [][]int {
 	return re.allIndex(s, nil, n, re.prog.NumCap, re.numPos(), a)
 }
@@ -1221,6 +1336,10 @@ func (re *Regexp) FindAllStringSubmatchIndex(s string, n int, a mem.Allocator = 
 // equivalent to ${1x}, not ${1}x, and, $10 is equivalent to ${10}, not ${1}0.
 //
 // To insert a literal $ in the output, use $$ in the template.
+//
+// vet:borrow template
+// vet:borrow src
+// vet:borrow match
 func (re *Regexp) Expand(dst [dynamic]byte, template []byte, src []byte, match []int) [dynamic]byte {
 	re.expand(&dst, view(template), src, "", match)
 	return dst
@@ -1229,11 +1348,20 @@ func (re *Regexp) Expand(dst [dynamic]byte, template []byte, src []byte, match [
 // ExpandString is like [Regexp.Expand] but the template and source are strings.
 // It appends to and returns a dynamic array of bytes in order to give the calling
 // code control over allocation.
+//
+// vet:borrow template
+// vet:borrow src
+// vet:borrow match
 func (re *Regexp) ExpandString(dst [dynamic]byte, template string, src string, match []int) [dynamic]byte {
 	re.expand(&dst, template, nil, src, match)
 	return dst
 }
 
+// vet:borrow dst
+// vet:borrow template
+// vet:borrow bsrc
+// vet:borrow src
+// vet:borrow match
 func (re *Regexp) expand(dst *[dynamic]byte, template string, bsrc []byte, src string, match []int) {
 	for len(template) > 0 {
 		before, after, ok := strings.Cut(template, "$")
@@ -1282,6 +1410,10 @@ func (re *Regexp) expand(dst *[dynamic]byte, template string, bsrc []byte, src s
 // extract returns the name from a leading "name" or "{name}" in str.
 // (The $ has already been removed by the caller.)
 // If it is a number, extract returns num set to that number; otherwise num = -1.
+//
+// vet:borrow str
+// vet:result 1 borrow str
+// vet:result 3 borrow str
 func extract(str string) (name string, num int, rest string, ok bool) {
 	if str == "" {
 		return
@@ -1350,6 +1482,8 @@ func extract(str string) (name string, num int, rest string, ok bool) {
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The strings in it are parts of s.
+//
+// vet:result 1 own
 func (re *Regexp) Split(s string, n int, a mem.Allocator = context.allocator) []string {
 	if n == 0 {
 		return nil
@@ -1408,6 +1542,8 @@ func (re *Regexp) AppendText(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the text is new memory of a, which the caller frees with
 // free(text, a).
+//
+// vet:result 1 own
 func (re *Regexp) MarshalText(a mem.Allocator = context.allocator) []byte {
 	return strings.Bytes(re.String(), a)
 }
@@ -1419,6 +1555,8 @@ func (re *Regexp) MarshalText(a mem.Allocator = context.allocator) []byte {
 // back with [Regexp.Free]. What re had before is given back here,
 // and when the text cannot be parsed re stays as it is. So re is the zero
 // value or a Regexp that was compiled or unmarshaled before.
+//
+// vet:borrow text
 func (re *Regexp) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant {
 	newRE := try Compile(view(text), a)
 	home := re.home

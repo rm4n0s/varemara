@@ -17,10 +17,14 @@ func Host() testing.FuzzHost {
 }
 
 // marshalTemp is Marshal in memory of context.temp.
+//
+// vet:borrow args
 func marshalTemp(args []testing.FuzzValue) []byte { return Marshal(args, context.temp) }
 
 // unmarshalTemp is Unmarshal in memory of context.temp, with the text of its
 // failure.
+//
+// vet:borrow data
 func unmarshalTemp(data []byte) ([]testing.FuzzValue, string) {
 	return Unmarshal(data, context.temp)
 }
@@ -115,6 +119,9 @@ func valueOf(typ reflect.Type, v testing.FuzzValue) reflect.Value {
 
 // Call calls the function ff of f.Fuzz with t and the values, which must have
 // the kinds that kindsOf gave for it. A panic of ff is the panic of Call.
+//
+// vet:borrow t
+// vet:borrow args
 func Call(ff any, t *testing.T, args []testing.FuzzValue) {
 	fn := reflect.ValueOf(ff)
 	typ := fn.Type()

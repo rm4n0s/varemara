@@ -14,6 +14,9 @@ package bytealg
 // of Rabin and Karp when too many places were wrong.
 //
 // Requires 2 <= len(b).
+//
+// vet:borrow a
+// vet:borrow b
 func IndexGeneric(a, b []byte) int {
 	n := len(b)
 	if n > len(a) {
@@ -52,6 +55,9 @@ func IndexGeneric(a, b []byte) int {
 // IndexStringGeneric is IndexGeneric for strings.
 //
 // Requires 2 <= len(b).
+//
+// vet:borrow a
+// vet:borrow b
 func IndexStringGeneric(a, b string) int {
 	n := len(b)
 	if n > len(a) {

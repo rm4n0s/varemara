@@ -48,6 +48,7 @@ func archInitIEEE() {
 	slicingPopulateTable(IEEE, &ieeeTable8)
 }
 
+// vet:borrow p
 func archUpdateIEEE(crc uint32, p []byte) uint32 {
 	if len(p) >= 64 {
 		if supportsCLMul() {
@@ -74,6 +75,7 @@ func archInitCastagnoli() {
 	slicingPopulateTable(Castagnoli, &castagnoliTable8)
 }
 
+// vet:borrow p
 func archUpdateCastagnoli(crc uint32, p []byte) uint32 {
 	if len(p) >= 64 {
 		if supportsCLMul() {
@@ -92,6 +94,9 @@ func archUpdateCastagnoli(crc uint32, p []byte) uint32 {
 
 // fold moves the 128 bits of x forward over the distance of the constants k,
 // and adds the data that stands there.
+//
+// vet:borrow data
+//
 //vare:cpu pclmul,pmull
 func fold(x, k simd.U64x2, data []byte) simd.U64x2 {
 	return simd.CLMul(x, k, 0) ^ simd.CLMul(x, k, 3) ^ simd.LoadU8x16(data).AsU64x2()
@@ -100,6 +105,9 @@ func fold(x, k simd.U64x2, data []byte) simd.U64x2 {
 // foldCLMUL returns the CRC, without the inversion at its start and its end,
 // of p, which has 64 bytes or more, a multiple of 16. It is Go's ieeeCLMUL
 // with the constants of the polynomial as parameters.
+//
+// vet:borrow p
+//
 //vare:cpu pclmul,pmull
 func foldCLMUL(crc uint32, p []byte, r2r1, r4r3 simd.U64x2, r5 uint64, upoly simd.U64x2) uint32 {
 	x1 := simd.LoadU8x16(p).AsU64x2()

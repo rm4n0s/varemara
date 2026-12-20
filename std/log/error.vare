@@ -30,12 +30,16 @@ import (
 //
 // [ErrorJson] reads the value of "err" back, for a test that replays the
 // failure.
+//
+// vet:borrow msg
 func Error(msg string, err error) {
 	std.Error(msg, err)
 }
 
 // Error writes err as one line of JSON to the logger, as the function
 // [Error] does.
+//
+// vet:borrow msg
 func (l *Logger) Error(msg string, err error) {
 	if atomic.LoadUint32(&l.isDiscard) != 0 {
 		return
@@ -152,6 +156,8 @@ func appendValue(b [dynamic]byte, err error, key string) [dynamic]byte {
 }
 
 // frameOf returns the step s as a StackFrame: views of its names.
+//
+// vet:borrow s
 func frameOf(s *runtime.Step) StackFrame {
 	f := StackFrame{FuncName: runtime.StepName(s)}
 	if s.Fn != nil {
@@ -170,6 +176,8 @@ func frameOf(s *runtime.Step) StackFrame {
 
 // isLiteral reports whether name is the one of a function literal, func
 // and a number, with what is inside it.
+//
+// vet:borrow name
 func isLiteral(name string) bool {
 	return strings.HasPrefix(name, "func") && len(name) > 4 && '0' <= name[4] && name[4] <= '9'
 }
@@ -249,6 +257,9 @@ func (e *ErrorJson) HasRoute(r route) bool {
 //
 // Ported from matchRoute of github.com/rm4n0s/destiny v0.6.2 (utils.go,
 // BSD 3-Clause, see NOTICE).
+//
+// vet:borrow whole
+// vet:borrow part
 func matchRoute(whole, part string) bool {
 	if part == "" {
 		return false
@@ -278,6 +289,8 @@ func matchRoute(whole, part string) bool {
 
 // raw returns the JSON of the value of key, empty when there is none. It
 // is a view.
+//
+// vet:borrow key
 func (e *ErrorJson) raw(key string) string {
 	v := e.Metadata[key]
 	if len(v) == 0 {
@@ -288,6 +301,8 @@ func (e *ErrorJson) raw(key string) string {
 
 // Int returns the integer that the metadata has for key, and whether it
 // has one, as err.Int(key) does.
+//
+// vet:borrow key
 func (e *ErrorJson) Int(key string) (int64, bool) {
 	i, err := strconv.ParseInt(e.raw(key), 10, 64)
 	return i, err == nil
@@ -296,6 +311,8 @@ func (e *ErrorJson) Int(key string) (int64, bool) {
 // Float returns the float that the metadata has for key, or an integer as
 // a float, and whether it has one of the two. A NaN and an infinity are
 // logged as strings, and are read too.
+//
+// vet:borrow key
 func (e *ErrorJson) Float(key string) (float64, bool) {
 	s := e.raw(key)
 	switch s {
@@ -311,6 +328,8 @@ func (e *ErrorJson) Float(key string) (float64, bool) {
 
 // Bool returns the truth value that the metadata has for key, and whether
 // it has one.
+//
+// vet:borrow key
 func (e *ErrorJson) Bool(key string) (bool, bool) {
 	s := e.raw(key)
 	return s == "true", s == "true" || s == "false"
@@ -321,6 +340,8 @@ func (e *ErrorJson) Bool(key string) (bool, bool) {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow key
 func (e *ErrorJson) String(key string, a mem.Allocator = context.allocator) (string, bool) {
 	v := e.Metadata[key]
 	if len(v) == 0 || v[0] != '"' {
@@ -332,6 +353,8 @@ func (e *ErrorJson) String(key string, a mem.Allocator = context.allocator) (str
 }
 
 // appendString appends s as a string of JSON.
+//
+// vet:borrow s
 func appendString(b [dynamic]byte, s string) [dynamic]byte {
 	b = append(b, '"')
 	b = jsonwire.AppendPlain(b, s)

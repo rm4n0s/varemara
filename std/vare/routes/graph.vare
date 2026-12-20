@@ -110,6 +110,8 @@ func (n *Node) below(b *Node, pos scanner.Pos, kind EdgeKind) {
 // Calls reports whether b may stand directly below n in a route: n calls
 // b, may call it through an interface or a function value, or uses it as
 // a value.
+//
+// vet:borrow b
 func (n *Node) Calls(b *Node) bool {
 	if n.calls[b] || b.callback {
 		return true
@@ -202,6 +204,8 @@ func (g *Graph) AddBranch(from *Node, name string) {
 }
 
 // Nodes returns the functions with the name given, of every package.
+//
+// vet:borrow name
 func (g *Graph) Nodes(name string) []*Node { return g.byName[name] }
 
 // Functions returns every function of the program, in the order they
@@ -245,6 +249,8 @@ func (g *Graph) node(pkg, name string, pos scanner.Pos) *Node {
 // stepName returns the name that a route has for the function that decl
 // declares: "f", or "T.m" for a method, without the * of a pointer
 // receiver and without type arguments.
+//
+// vet:borrow decl
 func stepName(decl *ast.FuncDecl) string {
 	if decl.Recv == nil || len(decl.Recv.List) == 0 {
 		return decl.Name.Name
@@ -270,6 +276,8 @@ func stepName(decl *ast.FuncDecl) string {
 
 // isGeneric reports whether decl declares a generic function, or a
 // method of a generic type: its body is checked for each instance.
+//
+// vet:borrow decl
 func isGeneric(decl *ast.FuncDecl) bool {
 	if decl.TypeParams != nil && len(decl.TypeParams.List) > 0 {
 		return true
@@ -294,6 +302,8 @@ func isGeneric(decl *ast.FuncDecl) bool {
 }
 
 // Build makes the call graph of the program that the packages are.
+//
+// vet:borrow pkgs
 func Build(pkgs []Package) *Graph {
 	a := context.allocator
 	g := ptr(a, Graph{
@@ -444,6 +454,8 @@ func (g *Graph) addType(named *types.Named) {
 // that the package writes (SPEC §8.6, §24.3): such a type has the methods of
 // its embedded fields, may be put into an interface, and is in no declaration.
 // A type is noted once, however often it is written.
+//
+// vet:borrow info
 func (g *Graph) addStructs(info *types.Info) {
 	var found []ast.Expr
 	for e, tv := range info.Types {
@@ -470,6 +482,8 @@ func (g *Graph) addStructs(info *types.Info) {
 }
 
 // embeds reports whether the struct type st has a field without a name.
+//
+// vet:borrow st
 func embeds(st *types.Struct) bool {
 	for i := 0; i < st.NumFields(); i++ {
 		if st.Field(i).Embedded() {
@@ -483,6 +497,8 @@ func embeds(st *types.Struct) bool {
 // for an instance of the generic function or method that it is one of.
 // The body of an instance is looked at when it is first met. It returns
 // nil for a method of an interface.
+//
+// vet:borrow fn
 func (g *Graph) funcNode(fn *types.Func) *Node {
 	if fn == nil {
 		return nil
@@ -499,6 +515,8 @@ func (g *Graph) funcNode(fn *types.Func) *Node {
 // instance returns the node of the generic function or method that fn
 // is an instance of, and looks at the body of the instance: what a
 // generic function calls is what its instances call.
+//
+// vet:borrow fn
 func (g *Graph) instance(fn *types.Func) *Node {
 	inst := fn.Instance()
 	if inst == nil || inst.Decl == nil || fn.Pkg() == nil {
@@ -523,6 +541,11 @@ func (g *Graph) instance(fn *types.Func) *Node {
 // function literals in it their names; lits counts them, in the order
 // of the source. When node is the body of a function, typ is its type,
 // and nil otherwise.
+//
+// vet:borrow typ
+// vet:borrow info
+// vet:borrow root
+// vet:borrow lits
 func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, root *Node, lits *int) {
 	callees := make(map[ast.Node]bool, context.temp) // the names that stand where a call names its function
 	// The function literals that are called where they stand, "defer
@@ -626,6 +649,8 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 }
 
 // inResume reports whether pos stands in one of the blocks of resume statements.
+//
+// vet:borrow resumes
 func inResume(resumes [][2]scanner.Pos, pos scanner.Pos) bool {
 	for _, r := range resumes {
 		if r[0] <= pos && pos < r[1] {
@@ -640,6 +665,9 @@ func inResume(resumes [][2]scanner.Pos, pos scanner.Pos) bool {
 // conversion, a builtin, and a call that the checker gave no type. The
 // names that stand where the call names its function are noted in
 // callees, when it is not nil.
+//
+// vet:borrow e
+// vet:borrow info
 func (g *Graph) callee(e *ast.CallExpr, info *types.Info, callees map[ast.Node]bool) *pass {
 	if tv, ok := info.Types[e.Fun]; ok && tv.IsType() {
 		return nil // a conversion
@@ -717,6 +745,9 @@ func note(callees map[ast.Node]bool, n ast.Node) {
 
 // call notes what the call e of the function cur calls; pkg is the package
 // that it stands in.
+//
+// vet:borrow e
+// vet:borrow info
 func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[ast.Node]bool, pkg string) {
 	c := g.callee(e, info, callees)
 	switch {
@@ -737,6 +768,9 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 // used notes that the function cur uses fn as a value of the type t.
 // Whoever gets the value may call it, also a function that is no step:
 // in a route fn then stands below cur.
+//
+// vet:borrow cur
+// vet:borrow fn
 func (g *Graph) used(cur *Node, fn *types.Func, t types.Type, pos scanner.Pos) {
 	n := g.funcNode(fn)
 	if n == nil {
@@ -761,6 +795,9 @@ func (g *Graph) usedInterface(cur *Node, iface *types.Interface, method string, 
 // method of that field: the small function of its Itab is no step. When the
 // field is an interface, the methods behind that one are what the call may
 // reach.
+//
+// vet:borrow iface
+// vet:borrow method
 func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
 	if g.impl == nil || g.implTypes != len(g.types) {
 		g.impl, g.implTypes = make(map[ifaceMethod][]*Node, context.allocator), len(g.types)
@@ -780,6 +817,8 @@ func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
 // once for each method that a program calls through iface, so the answer is
 // kept: a program with many types and a package that calls many methods
 // through one interface (reflect.Type) spent most of its time here.
+//
+// vet:borrow iface
 func (g *Graph) implementing(iface *types.Interface) []types.Type {
 	if list, known := g.implOf[iface]; known {
 		return list
@@ -799,6 +838,9 @@ func (g *Graph) implementing(iface *types.Interface) []types.Type {
 // collect collects the methods that implementers returns. seen holds the
 // interfaces that are being looked at: a struct may embed the interface that
 // it satisfies.
+//
+// vet:borrow iface
+// vet:borrow method
 func (g *Graph) collect(iface *types.Interface, method string, seen map[ifaceMethod]bool) []*Node {
 	key := ifaceMethod{iface, method}
 	if seen[key] {
@@ -988,6 +1030,9 @@ func (g *Graph) resolve() {
 }
 
 // hasString reports whether list has s.
+//
+// vet:borrow list
+// vet:borrow s
 func hasString(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {

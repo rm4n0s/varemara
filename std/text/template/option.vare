@@ -47,6 +47,7 @@ func (t *Template) Option(opt ...string) *Template {
 	return t
 }
 
+// vet:borrow opt
 func (t *Template) setOption(opt string) {
 	if opt == "" {
 		panic("empty option string")

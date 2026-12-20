@@ -25,6 +25,8 @@ func coverCounters() unsafe.Pointer { return nil }
 func coverPositions() unsafe.Pointer { return nil }
 
 // atomicLoadUint64 reads a counter. The compiler writes the body.
+//
+// vet:borrow addr
 func atomicLoadUint64(addr *uint64) uint64 {
 	return *addr
 }

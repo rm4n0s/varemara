@@ -27,6 +27,9 @@ type Alias struct {
 // FoldScript are, and nil when the list has no such name. What is
 // unicode.Scripts["Greek"] in Go is unicode.Lookup(unicode.Scripts[:],
 // "Greek"). It allocates nothing.
+//
+// vet:borrow tables
+// vet:borrow name
 func Lookup(tables []NamedTable, name string) *RangeTable {
 	lo, hi := 0, len(tables)
 	for lo < hi {
@@ -46,6 +49,9 @@ func Lookup(tables []NamedTable, name string) *RangeTable {
 // LookupAlias returns the name of the category that the alias given
 // stands for, from a list that is sorted by name, as CategoryAliases
 // is, and "" when the list has no such alias. It allocates nothing.
+//
+// vet:borrow aliases
+// vet:borrow name
 func LookupAlias(aliases []Alias, name string) string {
 	lo, hi := 0, len(aliases)
 	for lo < hi {

@@ -16,6 +16,8 @@ import (
 
 // errorMethodID returns the builtin of the method of an error with the name given, and
 // whether there is one. (Go has a map of the package for it.)
+//
+// vet:borrow name
 func errorMethodID(name string) (builtinID, bool) {
 	switch name {
 	case "Int":
@@ -48,6 +50,9 @@ func errorMethodID(name string) (builtinID, bool) {
 
 // errorMember checks "x.sel" for an error x, and reports whether sel is
 // something that an error has.
+//
+// vet:borrow x
+// vet:borrow sel
 func (check *Checker) errorMember(x *operand, sel string) bool {
 	switch sel {
 	case "Tag":
@@ -70,6 +75,8 @@ func (check *Checker) errorMember(x *operand, sel string) bool {
 
 // errorMethod checks the call e of the method id of an error, whose
 // receiver the selector checked. x is the result.
+//
+// vet:borrow x
 func (check *Checker) errorMethod(x *operand, e *ast.CallExpr, id builtinID) exprKind {
 	name := cat("the ", builtins[id].name, " of an error")
 	x.mode = invalid

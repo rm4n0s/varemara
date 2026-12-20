@@ -41,6 +41,8 @@ type Encoder struct {
 //
 // Allocates: the encoder, its table and its buffer are blocks of a, which
 // [Encoder.Free] gives back.
+//
+// vet:result 1 own
 func NewEncoder(w io.Writer, a mem.Allocator = context.allocator) *Encoder {
 	e := new(Encoder, a)
 	e.alloc = a
@@ -238,6 +240,8 @@ func appendVarInt(dst [dynamic]byte, n byte, i uint64) [dynamic]byte {
 //
 // s will be encoded in Huffman codes only when it produces strictly
 // shorter byte string.
+//
+// vet:borrow s
 func appendHpackString(dst [dynamic]byte, s string) [dynamic]byte {
 	huffmanLength := HuffmanEncodeLength(s)
 	if huffmanLength < uint64(len(s)) {

@@ -43,6 +43,8 @@ type AEAD struct {
 // New returns a ChaCha20-Poly1305 AEAD that uses the given 256-bit key.
 //
 // It fails with BadKeyLength for a key that is not 32 bytes long.
+//
+// vet:borrow key
 func New(key []byte) AEAD cant BadKeyLength {
 	if len(key) != KeySize {
 		fail BadKeyLength("chacha20poly1305: bad key length", size: len(key))
@@ -74,6 +76,10 @@ func (c *AEAD) Overhead() int {
 
 // Seal encrypts and authenticates plaintext and authenticates additionalData, as
 // [crypto/cipher.AEAD] says.
+//
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func (c *AEAD) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
 	c.checkMade()
 	if len(nonce) != NonceSize {
@@ -89,6 +95,11 @@ func (c *AEAD) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) 
 
 // Open decrypts and authenticates ciphertext and authenticates additionalData, as
 // [crypto/cipher.AEAD] says.
+//
+// vet:borrow dst
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func (c *AEAD) Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed {
 	c.checkMade()
 	if len(nonce) != NonceSize {

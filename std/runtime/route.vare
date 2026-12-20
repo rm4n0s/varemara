@@ -61,12 +61,17 @@ var (
 func currentContext() *Context { return nil }
 
 // placeStep returns the address of the step i of the place p.
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func placeStep(p *Place, i int) *Step {
 	first := unsafe.Add(unsafe.Pointer(p), unsafe.Sizeof(*p))
 	return (*Step)(unsafe.Add(first, uintptr(i)*unsafe.Sizeof(Step{})))
 }
 
 // isFuncFrame reports whether fr is the frame of a function.
+//
+// vet:borrow fr
 func isFuncFrame(fr *Frame) bool {
 	return fr != nil && fr.Fn != &branchDesc && fr.Fn != &placeDesc
 }
@@ -74,6 +79,8 @@ func isFuncFrame(fr *Frame) bool {
 // frameOwner returns the description of the function that the frame fr,
 // or the nearest frame of a function outside it, belongs to: nil when
 // there is none before the route ends or goes on in a place.
+//
+// vet:borrow fr
 func frameOwner(fr *Frame) *FuncDesc {
 	for fr != nil && fr.Fn != &placeDesc {
 		if fr.Fn != &branchDesc {
@@ -103,6 +110,8 @@ func pushBranch(frame unsafe.Pointer, name string, own unsafe.Pointer) {
 
 // routeLen returns the number of steps of the route whose innermost
 // frame is fr.
+//
+// vet:borrow fr
 func routeLen(fr *Frame) int {
 	n := 0
 	for fr != nil {
@@ -123,6 +132,9 @@ func routeLen(fr *Frame) int {
 // out has room for fewer, it gets the innermost ones. Nothing is
 // allocated: the frames are walked from the inside, and each step is
 // written at its place from the end of out.
+//
+// vet:borrow fr
+// vet:borrow out
 func routeSteps(fr *Frame, out []Step) int {
 	n := routeLen(fr)
 	i := n // the next step goes to out[i-1]
@@ -157,9 +169,13 @@ func routeSteps(fr *Frame, out []Step) int {
 // StepName returns the name of the step s as a route has it: the name
 // that branch gave, or the function with its type, "Orc.hurt". It is a
 // view of constant data, or of the name as the step holds it.
+//
+// vet:borrow s
 func StepName(s *Step) string { return stepName(s) }
 
 // stepName returns the name of the step s as a route has it.
+//
+// vet:borrow s
 func stepName(s *Step) string {
 	if s.Name != "" || s.Fn == nil {
 		return s.Name
@@ -207,6 +223,8 @@ func RouteLen() int {
 // a, which the caller frees. It returns nil when no step is left, and
 // when a is nil or has no memory. A tracking allocator keeps the route
 // of every block in this way (SPEC §15).
+//
+// vet:result 1 own
 func CaptureRoute(a Allocator, skip int) []Step {
 	fr := currentContext().Route
 	for ; skip > 0 && fr != nil && fr.Fn != &placeDesc; skip-- {
@@ -242,6 +260,9 @@ func CaptureRoute(a Allocator, skip int) []Step {
 // Allocates: the steps and the texts are one block of a, which the caller
 // frees with the slice. It returns nil when steps is empty, and when a is
 // nil or has no memory.
+//
+// vet:borrow steps
+// vet:result 1 own
 func CopyRoute(a Allocator, steps []Step) []Step {
 	n := len(steps)
 	if n == 0 || a == nil {
@@ -355,6 +376,8 @@ func siteWord() uintptr {
 // word. It returns 0 when there is no frame of a function before the
 // route ends or goes on in a place. Only a program with a table has the
 // word: the caller asks siteWord first.
+//
+// vet:borrow fr
 func frameSite(fr *Frame) int {
 	for fr != nil && fr.Fn != &placeDesc {
 		if fr.Fn != &branchDesc {
@@ -372,6 +395,8 @@ func frameSite(fr *Frame) int {
 // everything is one block of a, which the caller frees with the slice. It
 // returns nil when no step is left, and when a is nil or has no memory.
 // CopySited copies such a route.
+//
+// vet:result 1 own
 func CaptureSited(a Allocator, skip int) []Step {
 	fr := currentContext().Route
 	for ; skip > 0 && fr != nil && fr.Fn != &placeDesc; skip-- {
@@ -410,6 +435,9 @@ func CaptureSited(a Allocator, skip int) []Step {
 // with the texts of the names and the word of the site. Allocates: one block
 // of a, which the caller frees with the slice. It returns nil when steps is
 // empty, and when a is nil or has no memory.
+//
+// vet:borrow steps
+// vet:result 1 own
 func CopySited(a Allocator, steps []Step) []Step {
 	n := len(steps)
 	if n == 0 || a == nil {
@@ -450,6 +478,8 @@ func CopySited(a Allocator, steps []Step) []Step {
 // CopySited has: of the operation that its innermost step was asking for
 // (SiteAt gives the position). It is 0 for an empty route, in a program
 // without a table, and when the step was no operation of the source.
+//
+// vet:borrow steps
 func SiteOf(steps []Step) int {
 	if len(steps) == 0 || siteWord() == 0 {
 		return 0

@@ -14,12 +14,17 @@ import (
 )
 
 // isByte reports whether a cutset or a set of characters is one byte of ASCII.
+//
+// vet:borrow chars
 func isByte(chars string) bool {
 	return len(chars) == 1 && chars[0] < utf8.RuneSelf
 }
 
 // splitByte is genSplit for a separator of one byte c: the places of c in 64
 // bytes of s are the bits of one number. n is not 0.
+//
+// vet:borrow sep
+// vet:result 1 own
 func splitByte(s, sep []byte, sepSave, n int, al mem.Allocator) [][]byte {
 	c := sep[0]
 	if n < 0 {
@@ -64,6 +69,8 @@ func splitByte(s, sep []byte, sepSave, n int, al mem.Allocator) [][]byte {
 
 // fieldsSIMD is Fields. The white space of 64 bytes is the bits of one number:
 // a field starts and ends where a bit differs from the one before it.
+//
+// vet:result 1 own
 func fieldsSIMD(s []byte, al mem.Allocator) [][]byte {
 	// Up to 128 bytes the white space is found once, and two numbers hold it
 	// for the count of the fields and for their ends.
@@ -120,6 +127,9 @@ func fieldsSIMD(s []byte, al mem.Allocator) [][]byte {
 
 // toUpperSIMD is ToUpper, and toLowerSIMD ToLower: the scan for the letters
 // and the change of their case take 16 or 32 bytes at once.
+//
+// vet:borrow s
+// vet:result 1 own
 func toUpperSIMD(s []byte, a mem.Allocator) []byte {
 	isASCII, hasLower := bytealg.ScanLetters(s, 'a')
 	if isASCII {
@@ -134,6 +144,8 @@ func toUpperSIMD(s []byte, a mem.Allocator) []byte {
 	return Map(unicode.ToUpper, s, a)
 }
 
+// vet:borrow s
+// vet:result 1 own
 func toLowerSIMD(s []byte, a mem.Allocator) []byte {
 	isASCII, hasUpper := bytealg.ScanLetters(s, 'A')
 	if isASCII {
@@ -150,6 +162,9 @@ func toLowerSIMD(s []byte, a mem.Allocator) []byte {
 // runesSIMD is Runes, which widens runs of ASCII 16 bytes at once. Behind a
 // run, the runes of the next 64 bytes are decoded one after the other: so text
 // with much else asks for a run once in 64 bytes.
+//
+// vet:borrow s
+// vet:result 1 own
 func runesSIMD(s []byte, a mem.Allocator) []rune {
 	t := make([]rune, utf8.RuneCount(s), a)
 	i := 0
@@ -175,6 +190,9 @@ func runesSIMD(s []byte, a mem.Allocator) []rune {
 }
 
 // indexAnySIMD is IndexAny for 16 bytes and more.
+//
+// vet:borrow s
+// vet:borrow chars
 func indexAnySIMD(s []byte, chars string) int {
 	if bytealg.HasShuffle {
 		if i, ascii := bytealg.IndexAnyOf(s, chars); ascii {
@@ -185,6 +203,9 @@ func indexAnySIMD(s []byte, chars string) int {
 }
 
 // lastIndexAnySIMD is LastIndexAny for 16 bytes and more.
+//
+// vet:borrow s
+// vet:borrow chars
 func lastIndexAnySIMD(s []byte, chars string) int {
 	if isByte(chars) {
 		return bytealg.LastIndexByte(s, chars[0])
@@ -198,6 +219,9 @@ func lastIndexAnySIMD(s []byte, chars string) int {
 }
 
 // toTitleSIMD is ToTitle: the title case of an ASCII letter is its upper case.
+//
+// vet:borrow s
+// vet:result 1 own
 func toTitleSIMD(s []byte, a mem.Allocator) []byte {
 	if isASCII, _ := bytealg.ScanLetters(s, 'a'); !isASCII {
 		return toTitleGeneric(s, a)
@@ -210,6 +234,10 @@ func toTitleSIMD(s []byte, a mem.Allocator) []byte {
 // first that is not ASCII. The rest is the ported code's, which looks at every
 // rune and is as fast as a check that does the same. The block is the one that
 // the ported code makes.
+//
+// vet:borrow s
+// vet:borrow replacement
+// vet:result 1 own
 func toValidUTF8SIMD(s, replacement []byte, a mem.Allocator) []byte {
 	i := bytealg.IndexNonASCII(s)
 	if i < len(s) && (len(s)-i < 128 || !utf8.Valid(s[i:])) {
@@ -222,6 +250,9 @@ func toValidUTF8SIMD(s, replacement []byte, a mem.Allocator) []byte {
 
 // equalFoldSIMD is EqualFold for 64 bytes and more: what is ASCII and the same
 // at the start is left out, and the ported code goes on where that ends.
+//
+// vet:borrow s
+// vet:borrow t
 func equalFoldSIMD(s, t []byte) bool {
 	n := min(len(s), len(t))
 	i := bytealg.IndexNotFold(view(s[:n]), view(t[:n]))

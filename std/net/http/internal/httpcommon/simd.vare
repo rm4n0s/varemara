@@ -15,6 +15,8 @@ import (
 const simdMin = 32
 
 // view is the bytes of s as a slice, without a copy. It is read only.
+//
+// vet:borrow s
 func view(s string) []byte {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))
@@ -28,6 +30,8 @@ type sliceHeader struct {
 
 // printPrefix is how many bytes at the start of p are printable ASCII (0x20 to 0x7e), taken
 // 16 at a time, with the last 16 bytes read again for the end: p has 16 bytes or more.
+//
+// vet:borrow p
 func printPrefix16(p []byte) int {
 	space, tilde := simd.SplatU8x16(' '), simd.SplatU8x16('~')
 	i := 0
@@ -50,6 +54,9 @@ func printPrefix16(p []byte) int {
 // lowerPrint16 writes s in lower case to dst and reports whether s was printable ASCII
 // (0x20 to 0x7e) from end to end; when it was not, dst is garbage. s has 16 bytes or more, and
 // dst as many.
+//
+// vet:borrow dst
+// vet:borrow s
 func lowerPrint16(dst []byte, s string) bool {
 	p := view(s)
 	space, tilde := simd.SplatU8x16(' '), simd.SplatU8x16('~')

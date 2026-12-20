@@ -25,6 +25,8 @@ type source struct {
 }
 
 // Read reads from s.r.
+//
+// vet:borrow b
 func (s *source) Read(b []byte) (int, status) {
 	n, err := s.r.Read(b)
 	if err != nil {
@@ -89,6 +91,8 @@ type fileReader interface {
 // memory: 74,000 short records take 12 MB, and as many as 1 MB holds, some
 // 150,000, take 22 MB, in blocks of up to 10 MB. [Reader.Free] gives
 // everything back.
+//
+// vet:result 1 own
 func NewReader(r io.Reader, a mem.Allocator = context.allocator) *Reader {
 	tr := new(Reader, a)
 	tr.alloc = a
@@ -274,6 +278,8 @@ func (tr *Reader) next() status {
 // handleRegularFile sets up the current file reader and padding such that it
 // can only read the following logical data section. It will properly handle
 // special headers that contain no data section.
+//
+// vet:borrow hdr
 func (tr *Reader) handleRegularFile(hdr *Header) status {
 	nb := hdr.Size
 	if isHeaderOnlyType(hdr.Typeflag) {
@@ -291,6 +297,9 @@ func (tr *Reader) handleRegularFile(hdr *Header) status {
 
 // handleSparseFile checks if the current file is a sparse format of any type
 // and sets the curr reader appropriately.
+//
+// vet:borrow hdr
+// vet:borrow rawHdr
 func (tr *Reader) handleSparseFile(hdr *Header, rawHdr *block) status {
 	var sparse bool
 	var end status
@@ -318,6 +327,8 @@ func (tr *Reader) handleSparseFile(hdr *Header, rawHdr *block) status {
 // returns true.
 // This assumes that 0.0 headers have already been converted to 0.1 headers
 // by the PAX header parsing logic.
+//
+// vet:borrow hdr
 func (tr *Reader) readGNUSparsePAXHeaders(hdr *Header) (sparse bool, end status) {
 	tr.spd = tr.spd[:0]
 	// Identify the version of GNU headers.
@@ -364,6 +375,8 @@ func (tr *Reader) readGNUSparsePAXHeaders(hdr *Header) (sparse bool, end status)
 //
 // Allocates: the strings are views of those of paxHdrs, and Xattrs is a map in
 // memory of a, an arena.
+//
+// vet:borrow hdr
 func mergePAX(hdr *Header, paxHdrs map[string]string, a mem.Allocator) status {
 	for k, v := range paxHdrs {
 		if v == "" {
@@ -412,6 +425,8 @@ func mergePAX(hdr *Header, paxHdrs map[string]string, a mem.Allocator) status {
 }
 
 // parseInt returns the decimal number s, and false when it is none.
+//
+// vet:borrow s
 func parseInt(s string) (int64, bool) {
 	n, err := strconv.ParseInt(s, 10, 64)
 	return n, err == nil
@@ -607,6 +622,9 @@ func (tr *Reader) keep(parts ...string) string {
 // The Header.Size does not reflect the size of any extended headers used.
 // Thus, this function will read from the raw io.Reader to fetch extra headers.
 // This method mutates blk in the process. The map is in tr.spd.
+//
+// vet:borrow hdr
+// vet:borrow blk
 func (tr *Reader) readOldGNUSparseMap(hdr *Header, blk *block) status {
 	tr.spd = tr.spd[:0]
 	// Make sure that the input format is GNU.
@@ -790,6 +808,8 @@ func (tr *Reader) appendSparseEntry(ent sparseEntry) bool {
 //
 // It returns bytes or fails, never both. The other failures are those of Next,
 // with the same meaning, and every later Read and Next fails in the same way.
+//
+// vet:borrow b
 func (tr *Reader) Read(b []byte) int cant EOF, UnexpectedEOF, Header, FieldTooLong, Sparse {
 	end := tr.end
 	if end == statusOK {
@@ -827,6 +847,7 @@ type regFileReader struct {
 	nb  int64   // Number of remaining bytes to read
 }
 
+// vet:borrow b
 func (fr *regFileReader) Read(b []byte) (n int, end status) {
 	if int64(len(b)) > fr.nb {
 		b = b[:fr.nb]
@@ -862,6 +883,7 @@ type sparseFileReader struct {
 	pos int64       // Current position in sparse file
 }
 
+// vet:borrow b
 func (sr *sparseFileReader) Read(b []byte) (n int, end status) {
 	finished := int64(len(b)) >= sr.logicalRemaining()
 	if finished {
@@ -924,6 +946,8 @@ type statusReader interface {
 
 // readFull is like mustReadFull except it returns statusEOF when the input
 // ends before the first byte, as io.ReadFull does.
+//
+// vet:borrow b
 func readFull(r statusReader, b []byte) status {
 	n, end := tryReadFull(r, b)
 	if end == statusEOF && n > 0 {
@@ -934,6 +958,8 @@ func readFull(r statusReader, b []byte) status {
 
 // mustReadFull is like io.ReadFull except it returns
 // statusUnexpectedEOF when statusEOF is hit before len(b) bytes are read.
+//
+// vet:borrow b
 func mustReadFull(r statusReader, b []byte) status {
 	_, end := tryReadFull(r, b)
 	if end == statusEOF {
@@ -944,6 +970,8 @@ func mustReadFull(r statusReader, b []byte) status {
 
 // tryReadFull is like io.ReadFull except it returns
 // statusEOF when it is hit before len(b) bytes are read.
+//
+// vet:borrow b
 func tryReadFull(r statusReader, b []byte) (n int, end status) {
 	for len(b) > n && end == statusOK {
 		var nn int
@@ -959,6 +987,8 @@ func tryReadFull(r statusReader, b []byte) (n int, end status) {
 // readSpecialFile is like io.ReadAll except it returns
 // statusFieldTooLong if more than maxSpecialFileSize is read. The data is in
 // buf, whose contents it replaces.
+//
+// vet:borrow buf
 func readSpecialFile(r fileReader, buf *[dynamic]byte) status {
 	*buf = (*buf)[:0]
 	end := statusOK
@@ -983,6 +1013,8 @@ func readSpecialFile(r fileReader, buf *[dynamic]byte) status {
 }
 
 // discard skips n bytes in s, reporting an error if unable to do so.
+//
+// vet:borrow s
 func discard(s *source, n int64) status {
 	// If possible, Seek to the last byte before the end of the data section.
 	// Do this because Seek is often lazy about reporting errors; this will mask

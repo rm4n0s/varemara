@@ -9,31 +9,52 @@
 package big
 
 // addVV sets z = x+y, returning the final carry c, which is 0 or 1.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func addVV(z, x, y []Word) (c Word) {
 	return addVV_g(z, x, y)
 }
 
 // subVV sets z = x-y, returning the final borrow c, which is 0 or 1.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func subVV(z, x, y []Word) (c Word) {
 	return subVV_g(z, x, y)
 }
 
 // lshVU sets z = x<<s, returning the high bits c. 1 ≤ s ≤ _B-1.
+//
+// vet:borrow z
+// vet:borrow x
 func lshVU(z, x []Word, s uint) (c Word) {
 	return lshVU_g(z, x, s)
 }
 
 // rshVU sets z = x>>s, returning the low bits c. 1 ≤ s ≤ _B-1.
+//
+// vet:borrow z
+// vet:borrow x
 func rshVU(z, x []Word, s uint) (c Word) {
 	return rshVU_g(z, x, s)
 }
 
 // mulAddVWW sets z = x*y+r, returning the high word c.
+//
+// vet:borrow z
+// vet:borrow x
 func mulAddVWW(z, x []Word, y, r Word) (c Word) {
 	return mulAddVWW_g(z, x, y, r)
 }
 
 // addMulVVWW sets z = x+y*m+a.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
 func addMulVVWW(z, x, y []Word, m, a Word) (c Word) {
 	return addMulVVWW_g(z, x, y, m, a)
 }

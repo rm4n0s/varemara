@@ -110,6 +110,9 @@ func (r *Replacer) Free() {
 //
 // Allocates: the string is new memory of a, also when nothing was replaced,
 // which the caller frees with Free(s, a). The empty string is no memory.
+//
+// vet:borrow s
+// vet:result 1 own
 func (r *Replacer) Replace(s string, a mem.Allocator = context.allocator) string {
 	switch {
 	case r.single != nil:
@@ -126,6 +129,8 @@ func (r *Replacer) Replace(s string, a mem.Allocator = context.allocator) string
 
 // WriteString writes s to w with all replacements performed. It returns the
 // number of bytes that were written. An error of w is passed on.
+//
+// vet:borrow s
 func (r *Replacer) WriteString(w io.Writer, s string) (n int) cant {
 	switch {
 	case r.single != nil:
@@ -193,6 +198,7 @@ type trieNode struct {
 	table []*trieNode
 }
 
+// vet:borrow r
 func (t *trieNode) add(key, val string, priority int, r *genericReplacer, a mem.Allocator) {
 	if key == "" {
 		if t.priority == 0 {
@@ -254,6 +260,7 @@ func (t *trieNode) add(key, val string, priority int, r *genericReplacer, a mem.
 	}
 }
 
+// vet:borrow s
 func (r *genericReplacer) lookup(s string, ignoreRoot bool) (val string, keylen int, found bool) {
 	// Iterate down the trie to the end, and grab the value and keylen with
 	// the highest priority.
@@ -305,6 +312,8 @@ type genericReplacer struct {
 	skips bool
 }
 
+// vet:borrow oldnew
+// vet:result 1 own
 func makeGenericReplacer(oldnew []string, a mem.Allocator) *genericReplacer {
 	r := new(genericReplacer, a)
 	// Find each byte used, then assign them each an index.
@@ -338,6 +347,8 @@ func makeGenericReplacer(oldnew []string, a mem.Allocator) *genericReplacer {
 	return r
 }
 
+// vet:borrow s
+// vet:result 1 own
 func (r *genericReplacer) Replace(s string, a mem.Allocator) string {
 	b := NewBuilder(a)
 	b.Grow(len(s))
@@ -353,6 +364,8 @@ func (r *genericReplacer) Replace(s string, a mem.Allocator) string {
 // that start no old string are found 16 or 32 at once. It is Go's loop written
 // once more, and not a call of another function: the calls of w stand here in
 // every build, so the route of an error of w names the same functions.
+//
+// vet:borrow s
 func (r *genericReplacer) WriteString(w io.Writer, s string) (n int) cant {
 	vectors := false
 	if simd.Enabled() {
@@ -398,6 +411,8 @@ func (r *genericReplacer) WriteString(w io.Writer, s string) (n int) cant {
 
 // writeStringGeneric is WriteString as it is ported from Go: the reference of
 // the tests.
+//
+// vet:borrow s
 func (r *genericReplacer) writeStringGeneric(w io.Writer, s string) (n int) cant {
 	last := 0
 	prevMatchEmpty := false
@@ -437,6 +452,7 @@ type singleStringReplacer struct {
 	value string
 }
 
+// vet:result 1 own
 func makeSingleStringReplacer(pattern string, value string, a mem.Allocator) *singleStringReplacer {
 	r := new(singleStringReplacer, a)
 	r.finder = makeStringFinder(pattern, a)
@@ -444,6 +460,8 @@ func makeSingleStringReplacer(pattern string, value string, a mem.Allocator) *si
 	return r
 }
 
+// vet:borrow s
+// vet:result 1 own
 func (r *singleStringReplacer) Replace(s string, a mem.Allocator) string {
 	b := NewBuilder(a)
 	i, matched := 0, false
@@ -469,6 +487,7 @@ func (r *singleStringReplacer) Replace(s string, a mem.Allocator) string {
 	return b.String()
 }
 
+// vet:borrow s
 func (r *singleStringReplacer) WriteString(w io.Writer, s string) (n int) cant {
 	i := 0
 	for {
@@ -491,6 +510,8 @@ type byteReplacer struct {
 	to [256]byte
 }
 
+// vet:borrow s
+// vet:result 1 own
 func (r *byteReplacer) Replace(s string, a mem.Allocator) string {
 	if s == "" {
 		return ""
@@ -502,6 +523,7 @@ func (r *byteReplacer) Replace(s string, a mem.Allocator) string {
 	return unsafe.String(&b[0], len(b))
 }
 
+// vet:borrow s
 func (r *byteReplacer) WriteString(w io.Writer, s string) (n int) cant {
 	last := 0
 	for i := 0; i < len(s); i++ {
@@ -547,6 +569,8 @@ type byteStringReplacer struct {
 // countCutOff is an empirically determined overhead multiplier.
 const countCutOff = 8
 
+// vet:borrow s
+// vet:result 1 own
 func (r *byteStringReplacer) Replace(s string, a mem.Allocator) string {
 	newSize := len(s)
 	// Is it faster to use Count?
@@ -586,6 +610,8 @@ func (r *byteStringReplacer) Replace(s string, a mem.Allocator) string {
 // of those bytes must be ASCII). Both loops stand here, and
 // not in functions of their own: the calls of w are in this function in every
 // build, so the route of an error of w names the same functions.
+//
+// vet:borrow s
 func (r *byteStringReplacer) WriteString(w io.Writer, s string) (n int) cant {
 	last := 0
 	if simd.Enabled() {
@@ -629,6 +655,8 @@ func (r *byteStringReplacer) WriteString(w io.Writer, s string) (n int) cant {
 
 // writeStringGeneric is WriteString as it is ported from Go: the reference of
 // the tests.
+//
+// vet:borrow s
 func (r *byteStringReplacer) writeStringGeneric(w io.Writer, s string) (n int) cant {
 	last := 0
 	for i := 0; i < len(s); i++ {

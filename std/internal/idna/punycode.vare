@@ -33,6 +33,9 @@ const (
 // is no Punycode.
 //
 // Allocates: the string is new memory of context.allocator.
+//
+// vet:borrow encoded
+// vet:result 1 own
 func decode(encoded string) (string, bool) {
 	if encoded == "" {
 		return "", true
@@ -106,6 +109,10 @@ func decode(encoded string) (string, bool) {
 //
 // The "while h < length(input)" line in the specification becomes "for
 // remaining != 0" in the Go code, because len(s) in Go is in bytes, not runes.
+//
+// vet:borrow output
+// vet:borrow prefix
+// vet:borrow s
 func encode(output *[dynamic]byte, prefix, s string) bool {
 	*output = append(*output, prefix...)
 	delta, n, bias := int32(0), initialN, initialBias

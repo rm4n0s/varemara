@@ -118,16 +118,19 @@ func profileFuncCount() int { return 0 }
 // profileFuncs returns the address of the table of profileFuncCount.
 func profileFuncs() unsafe.Pointer { return nil }
 
+// vet:borrow addr
 func atomicLoadUintptr(addr *uintptr) uintptr {
 	return *addr
 }
 
+// vet:borrow addr
 func atomicStoreUintptr(addr *uintptr, val uintptr) {
 	*addr = val
 }
 
 // atomicLoadUint64 is declared in cover.vare, which every layer has.
 
+// vet:borrow addr
 func atomicCompareAndSwapUint64(addr *uint64, old, new uint64) bool {
 	if *addr == old {
 		*addr = new
@@ -207,6 +210,8 @@ func ProfileStart(hz int, handler unsafe.Pointer, words int) int {
 }
 
 // profDrop gives the memory of a profile back and lets another one start.
+//
+// vet:own b
 func profDrop(b *profBlock) {
 	a := b.alloc
 	atomicStoreUintptr(&prof.block, 0)
@@ -321,6 +326,8 @@ func ProfileNote(uc unsafe.Pointer) {
 }
 
 // profSample walks the frames of the thread and stores the record.
+//
+// vet:borrow b
 func profSample(b *profBlock, uc unsafe.Pointer) {
 	var pcs [ProfileMaxDepth]uintptr
 	n := profWalk(b, uc, &pcs)
@@ -344,6 +351,8 @@ func profSample(b *profBlock, uc unsafe.Pointer) {
 
 // profFind returns the index of the function that an address belongs to: the one
 // with the nearest address below it, or -1 when the address is below the first.
+//
+// vet:borrow funcs
 func profFind(funcs []ProfileFunc, pc uintptr) int {
 	lo, hi := 0, len(funcs)
 	for lo < hi {
@@ -360,6 +369,8 @@ func profFind(funcs []ProfileFunc, pc uintptr) int {
 // profInTable reports whether the address is in the code of the program: from
 // the first function of the table to the farthest that a function reaches
 // behind the last.
+//
+// vet:borrow funcs
 func profInTable(funcs []ProfileFunc, pc uintptr) bool {
 	return len(funcs) > 0 && pc >= uintptr(funcs[0].Addr) && pc-uintptr(funcs[len(funcs)-1].Addr) < profMaxFunc
 }
@@ -386,6 +397,9 @@ func profFrame(start uintptr) (prologue uintptr, wide bool) {
 
 // profRead2 reads the two words at addr, which may be an address that is not
 // there.
+//
+// vet:borrow b
+// vet:borrow out
 func profRead2(b *profBlock, addr uintptr, out *[2]uintptr) bool {
 	return osProfRead(b.pid, addr, unsafe.Pointer(out), unsafe.Sizeof(*out))
 }
@@ -393,6 +407,8 @@ func profRead2(b *profBlock, addr uintptr, out *[2]uintptr) bool {
 // profCaller returns the address that the function at pc returns to and the
 // frame pointer of its caller, for a function that is past its prologue and has
 // not begun its epilogue, with the frame pointer fp.
+//
+// vet:borrow b
 func profCaller(b *profBlock, pc, fp uintptr) (ra, cfp uintptr, ok bool) {
 	var rec [2]uintptr
 	if i := profFind(b.funcs, pc); i >= 0 && pc-uintptr(b.funcs[i].Addr) < profMaxFunc {
@@ -420,6 +436,8 @@ func profCaller(b *profBlock, pc, fp uintptr) (ra, cfp uintptr, ok bool) {
 // profFirst returns the address that the function that was interrupted returns
 // to and the frame pointer of its caller. The function may be anywhere in its
 // code, also where its frame is not made yet or not there any more.
+//
+// vet:borrow b
 func profFirst(b *profBlock, pc, rbp, rsp, r11 uintptr) (ra, cfp uintptr, ok bool) {
 	i := profFind(b.funcs, pc)
 	if i >= 0 && pc-uintptr(b.funcs[i].Addr) >= profMaxFunc {
@@ -492,6 +510,9 @@ func profFirst(b *profBlock, pc, rbp, rsp, r11 uintptr) (ra, cfp uintptr, ok boo
 // addresses into pcs. It returns how many, at most the length of pcs and
 // ProfileMaxDepth. It is the function that the tests of the walk call with a
 // stack and registers that they made; a program has no other use for it.
+//
+// vet:borrow funcs
+// vet:borrow pcs
 func ProfileWalk(funcs []ProfileFunc, uc unsafe.Pointer, pcs []uintptr) int {
 	b := profBlock{funcs: funcs, pid: osGetpid()}
 	var out [ProfileMaxDepth]uintptr
@@ -505,6 +526,9 @@ func ProfileWalk(funcs []ProfileFunc, uc unsafe.Pointer, pcs []uintptr) int {
 // function that it was in returns to. It stops at the end of the stack (the
 // first frame has the frame pointer 0), at a frame that cannot be read, and at
 // one that is not above the one before.
+//
+// vet:borrow b
+// vet:borrow pcs
 func profWalk(b *profBlock, uc unsafe.Pointer, pcs *[ProfileMaxDepth]uintptr) int {
 	pc := *(*uintptr)(unsafe.Add(uc, ucRIP))
 	rbp := *(*uintptr)(unsafe.Add(uc, ucRBP))
@@ -531,6 +555,8 @@ func profWalk(b *profBlock, uc unsafe.Pointer, pcs *[ProfileMaxDepth]uintptr) in
 // profSort sorts the table by address, with a heap sort: it does not recurse,
 // allocates nothing and does not slow down on the order that the C compiler may
 // give the functions.
+//
+// vet:borrow f
 func profSort(f []ProfileFunc) {
 	n := len(f)
 	for i := n/2 - 1; i >= 0; i-- {
@@ -542,6 +568,7 @@ func profSort(f []ProfileFunc) {
 	}
 }
 
+// vet:borrow f
 func profSift(f []ProfileFunc, root, n int) {
 	for {
 		child := 2*root + 1

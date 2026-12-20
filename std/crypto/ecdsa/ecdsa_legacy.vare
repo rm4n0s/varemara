@@ -24,6 +24,9 @@ import (
 //
 // Allocates: the numbers have words of a, which the caller frees with r.Free() and
 // s.Free().
+//
+// vet:borrow priv
+// vet:borrow hash
 func Sign(_ io.Reader, priv *PrivateKey, hash []byte, a mem.Allocator = context.allocator) (r, s big.Int) cant {
 	h := sha512.New()
 	sig := try sign(priv, &h, rand.Reader, false, hash)
@@ -39,6 +42,11 @@ func Sign(_ io.Reader, priv *PrivateKey, hash []byte, a mem.Allocator = context.
 //
 // The inputs are not considered confidential, and may leak through timing side
 // channels, or if an attacker has control of part of the inputs.
+//
+// vet:borrow pub
+// vet:borrow hash
+// vet:borrow r
+// vet:borrow s
 func Verify(pub *PublicKey, hash []byte, r, s *big.Int) bool {
 	if r.Sign() <= 0 || s.Sign() <= 0 {
 		return false

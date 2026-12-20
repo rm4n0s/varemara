@@ -47,6 +47,8 @@ func (b *block) computeChecksumVector() (unsigned, signed int64) {
 }
 
 // isASCII reports whether the input is an ASCII C-style string.
+//
+// vet:borrow s
 func isASCII(s string) bool {
 	if simd.Enabled() {
 		if len(s) >= 64 {
@@ -58,6 +60,9 @@ func isASCII(s string) bool {
 }
 
 // bytesView is the memory of s as a slice, to read it only.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesView(s string) []byte {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))

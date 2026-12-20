@@ -28,6 +28,9 @@ type JSONHandler struct {
 // Allocates: the handler is one block of a, which its Free gives back.
 // The handlers that its WithAttrs and WithGroup make share its writer and
 // its mutex, so that it is freed after them.
+//
+// vet:borrow opts
+// vet:result 1 own
 func NewJSONHandler(w io.Writer, opts *HandlerOptions, a mem.Allocator = context.allocator) *JSONHandler {
 	h := new(JSONHandler, a)
 	h.ch.init(true, w, opts, a)
@@ -44,6 +47,8 @@ func (h *JSONHandler) Enabled(level Level) bool {
 // of h's attributes followed by attrs.
 //
 // Allocates: the new handler is memory of a, which its Free gives back.
+//
+// vet:borrow attrs
 func (h *JSONHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
 	h2 := new(JSONHandler, a)
 	h.ch.withAttrs(&h2.ch, attrs, a)
@@ -54,6 +59,8 @@ func (h *JSONHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocato
 // group name.
 //
 // Allocates: the new handler is memory of a, which its Free gives back.
+//
+// vet:borrow name
 func (h *JSONHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
 	h2 := new(JSONHandler, a)
 	h.ch.withGroup(&h2.ch, name, a)
@@ -108,6 +115,8 @@ func (h *JSONHandler) Handle(r Record) cant {
 }
 
 // Adapted from time.Time.MarshalJSON to avoid allocation.
+//
+// vet:borrow s
 func appendJSONTime(s *handleState, t time.Time) {
 	if y := t.Year(); y < 0 || y >= 10000 {
 		// RFC 3339 is clear that years are 4 digits exactly.
@@ -120,6 +129,7 @@ func appendJSONTime(s *handleState, t time.Time) {
 	s.buf = append(s.buf, '"')
 }
 
+// vet:borrow s
 func appendJSONValue(s *handleState, v Value) {
 	switch v.Kind() {
 	case KindString:
@@ -156,6 +166,8 @@ func appendJSONValue(s *handleState, v Value) {
 // appendJSONFloat writes f as encoding/json does: the shortest text that
 // reads back as the same number, in the form of ES6. Go calls json.Marshal
 // for it. The code is that of floatEncoder in src/encoding/json/encode.go.
+//
+// vet:borrow s
 func appendJSONFloat(s *handleState, f float64) {
 	abs := f
 	if abs < 0 {
@@ -188,6 +200,7 @@ type lineWriter struct {
 	s *handleState
 }
 
+// vet:borrow p
 func (w *lineWriter) Write(p []byte) int {
 	w.s.buf = append(w.s.buf, p...)
 	return len(p)
@@ -196,6 +209,8 @@ func (w *lineWriter) Write(p []byte) int {
 // appendJSONMarshal appends v as an Encoder writes it, which does not
 // escape HTML. Nothing is written when the encoding fails: the text of
 // the failure stands for the value then.
+//
+// vet:borrow s
 func appendJSONMarshal(s *handleState, v any) {
 	w := lineWriter{s}
 	enc := json.NewEncoder(&w, context.temp)

@@ -24,6 +24,8 @@ import (
 // comment that it is, which puts it directly above its declaration and keeps
 // what is between it and the declaration. When the file has no directive the
 // result is comments itself.
+//
+// vet:borrow tree
 func withDirectives(tree *ast.File, comments []*ast.CommentGroup, a mem.Allocator) []*ast.CommentGroup {
 	var found []*ast.CommentGroup
 	add := func(list []*ast.Directive) {
@@ -132,6 +134,8 @@ func (p *printer) setComment(g *ast.CommentGroup) {
 // pos is the comment position, next the position of the item
 // after all pending comments, prev is the previous comment in
 // a group of comments (or nil), and tok is the next token.
+//
+// vet:borrow prev
 func (p *printer) writeCommentPrefix(pos, next position, prev *ast.Comment, tok token.Kind) {
 	if len(p.output) == 0 {
 		// the comment is the first item to be printed - don't write any whitespace
@@ -251,6 +255,8 @@ func (p *printer) writeCommentPrefix(pos, next position, prev *ast.Comment, tok 
 
 // Returns true if s contains only white space
 // (only tabs and blanks can appear in the printer's context).
+//
+// vet:borrow s
 func isBlank(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] > ' ' {
@@ -261,6 +267,10 @@ func isBlank(s string) bool {
 }
 
 // commonPrefix returns the common prefix of a and b.
+//
+// vet:borrow a
+// vet:borrow b
+// vet:result 1 borrow a
 func commonPrefix(a, b string) string {
 	i := 0
 	for i < len(a) && i < len(b) && a[i] == b[i] && (a[i] <= ' ' || a[i] == '*') {
@@ -270,6 +280,9 @@ func commonPrefix(a, b string) string {
 }
 
 // trimRight returns s with trailing whitespace removed.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func trimRight(s string) string {
 	return strings.TrimRightFunc(s, isSpace)
 }
@@ -279,6 +292,8 @@ func trimRight(s string) string {
 // The prefix is computed using heuristics such that is likely that the comment
 // contents are nicely laid out after re-printing each line using the printer's
 // current indentation.
+//
+// vet:borrow lines
 func stripCommonPrefix(lines []string) {
 	if len(lines) <= 1 {
 		return // at most one line - nothing to do
@@ -403,6 +418,7 @@ func stripCommonPrefix(lines []string) {
 	}
 }
 
+// vet:borrow comment
 func (p *printer) writeComment(comment *ast.Comment) {
 	text := comment.Text
 	pos := p.posFor(comment.Pos())

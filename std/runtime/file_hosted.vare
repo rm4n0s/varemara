@@ -108,6 +108,8 @@ type FileStat struct {
 
 // FileOpen opens the file at path with the flags O_... and, when it
 // creates the file, the permissions perm. It returns the file descriptor.
+//
+// vet:borrow path
 func FileOpen(path *byte, flags int, perm uint32) (fd int, errno int) {
 	f, e := osOpen(path, int32(flags), perm)
 	return int(f), e
@@ -118,6 +120,8 @@ func FileClose(fd int) (errno int) { return osClose(int32(fd)) }
 
 // FileRead reads up to len(p) bytes and returns how many: 0 at the end of
 // the file.
+//
+// vet:borrow p
 func FileRead(fd int, p []byte) (n int, errno int) {
 	if len(p) == 0 {
 		return 0, 0
@@ -126,6 +130,8 @@ func FileRead(fd int, p []byte) (n int, errno int) {
 }
 
 // FileWrite writes up to len(p) bytes and returns how many it wrote.
+//
+// vet:borrow p
 func FileWrite(fd int, p []byte) (n int, errno int) {
 	if len(p) == 0 {
 		return 0, 0
@@ -135,6 +141,8 @@ func FileWrite(fd int, p []byte) (n int, errno int) {
 
 // FileReadAt is FileRead at the offset off, without moving the position
 // of the file.
+//
+// vet:borrow p
 func FileReadAt(fd int, p []byte, off int64) (n int, errno int) {
 	if len(p) == 0 {
 		return 0, 0
@@ -144,6 +152,8 @@ func FileReadAt(fd int, p []byte, off int64) (n int, errno int) {
 
 // FileWriteAt is FileWrite at the offset off, without moving the position
 // of the file.
+//
+// vet:borrow p
 func FileWriteAt(fd int, p []byte, off int64) (n int, errno int) {
 	if len(p) == 0 {
 		return 0, 0
@@ -160,11 +170,16 @@ func FileSeek(fd int, off int64, whence int) (at int64, errno int) {
 
 // FileStatAt asks about the file at path: about the file that a symbolic
 // link names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
 func FileStatAt(path *byte, follow bool, st *FileStat) (errno int) {
 	return osStat(path, follow, st)
 }
 
 // FileStatOf asks about the open file fd.
+//
+// vet:borrow st
 func FileStatOf(fd int, st *FileStat) (errno int) { return osFstat(int32(fd), st) }
 
 // FileTruncate gives the open file the size given.
@@ -172,6 +187,8 @@ func FileTruncate(fd int, size int64) (errno int) { return osFtruncate(int32(fd)
 
 // Truncate gives the file at path the size given. It follows a symbolic
 // link.
+//
+// vet:borrow path
 func Truncate(path *byte, size int64) (errno int) { return osTruncate(path, size) }
 
 // FileSync has the system write what it holds of the file to its disk.
@@ -183,33 +200,55 @@ func FileChmod(fd int, mode uint32) (errno int) { return osFchmod(int32(fd), mod
 
 // Chmod gives the file at path the permissions mode, and the three bits
 // above them. It follows a symbolic link.
+//
+// vet:borrow path
 func Chmod(path *byte, mode uint32) (errno int) { return osChmod(path, mode) }
 
 // Mkdir makes a directory with the permissions perm.
+//
+// vet:borrow path
 func Mkdir(path *byte, perm uint32) (errno int) { return osMkdir(path, perm) }
 
 // Rmdir removes a directory that is empty.
+//
+// vet:borrow path
 func Rmdir(path *byte) (errno int) { return osRmdir(path) }
 
 // Unlink removes a file that is no directory.
+//
+// vet:borrow path
 func Unlink(path *byte) (errno int) { return osUnlink(path) }
 
 // Rename gives the file at from the name to.
+//
+// vet:borrow from
+// vet:borrow to
 func Rename(from, to *byte) (errno int) { return osRename(from, to) }
 
 // Symlink makes a symbolic link at the path link that says target.
+//
+// vet:borrow target
+// vet:borrow link
 func Symlink(target, link *byte) (errno int) { return osSymlink(target, link) }
 
 // Readlink writes what the symbolic link at path says into the n bytes at
 // buf, without a zero, and returns how many bytes it wrote: n when there may
 // be more.
+//
+// vet:borrow path
+// vet:borrow buf
 func Readlink(path, buf *byte, n int) (length, errno int) { return osReadlink(path, buf, n) }
 
 // Link gives the file at from a second name, a hard link.
+//
+// vet:borrow from
+// vet:borrow to
 func Link(from, to *byte) (errno int) { return osLink(from, to) }
 
 // Chown gives the file at path an owner and a group; -1 leaves one as it is.
 // When follow is false and path is a symbolic link, the link itself gets them.
+//
+// vet:borrow path
 func Chown(path *byte, uid, gid int, follow bool) (errno int) {
 	return osChown(path, int32(uid), int32(gid), follow)
 }
@@ -222,17 +261,24 @@ const UTIME_OMIT = 1<<30 - 2
 
 // Utimes sets the time of the last access and the one of the last change of
 // the file at path: seconds and nanoseconds of the one, then of the other.
+//
+// vet:borrow path
+// vet:borrow times
 func Utimes(path *byte, times *[4]int64) (errno int) { return osUtimes(path, times) }
 
 // FileChdir makes the open directory fd the current one.
 func FileChdir(fd int) (errno int) { return osFchdir(int32(fd)) }
 
 // Chdir makes the directory at path the current one.
+//
+// vet:borrow path
 func Chdir(path *byte) (errno int) { return osChdir(path) }
 
 // Getcwd writes the path of the current directory into buf, with a zero
 // behind it, and returns its length without the zero. It is ERANGE when
 // buf is too small.
+//
+// vet:borrow buf
 func Getcwd(buf []byte) (n int, errno int) {
 	if len(buf) == 0 {
 		return 0, ERANGE
@@ -251,23 +297,32 @@ func Getcwd(buf []byte) (n int, errno int) {
 
 // Openat is FileOpen for a path relative to the open directory dirfd. It
 // returns the file descriptor.
+//
+// vet:borrow path
 func Openat(dirfd int, path *byte, flags int, perm uint32) (fd int, errno int) {
 	f, e := osOpenat(int32(dirfd), path, int32(flags), perm)
 	return int(f), e
 }
 
 // Mkdirat is Mkdir for a path relative to the open directory dirfd.
+//
+// vet:borrow path
 func Mkdirat(dirfd int, path *byte, perm uint32) (errno int) {
 	return osMkdirat(int32(dirfd), path, perm)
 }
 
 // Unlinkat removes the file at path, relative to the open directory dirfd:
 // a file that is no directory, or with dir a directory that is empty.
+//
+// vet:borrow path
 func Unlinkat(dirfd int, path *byte, dir bool) (errno int) {
 	return osUnlinkat(int32(dirfd), path, dir)
 }
 
 // Renameat is Rename for two paths, each relative to a directory of its own.
+//
+// vet:borrow from
+// vet:borrow to
 func Renameat(olddirfd int, from *byte, newdirfd int, to *byte) (errno int) {
 	return osRenameat(int32(olddirfd), from, int32(newdirfd), to)
 }
@@ -275,17 +330,26 @@ func Renameat(olddirfd int, from *byte, newdirfd int, to *byte) (errno int) {
 // Fstatat is FileStatAt for a path relative to the open directory dirfd:
 // about the file that a symbolic link names when follow is set, about the link
 // itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
 func Fstatat(dirfd int, path *byte, follow bool, st *FileStat) (errno int) {
 	return osFstatat(int32(dirfd), path, follow, st)
 }
 
 // Readlinkat is Readlink for a path relative to the open directory dirfd.
+//
+// vet:borrow path
+// vet:borrow buf
 func Readlinkat(dirfd int, path, buf *byte, n int) (length, errno int) {
 	return osReadlinkat(int32(dirfd), path, buf, n)
 }
 
 // Symlinkat is Symlink for a link at a path relative to the open directory
 // dirfd. The target is what the link says: it is not looked up.
+//
+// vet:borrow target
+// vet:borrow link
 func Symlinkat(target *byte, dirfd int, link *byte) (errno int) {
 	return osSymlinkat(target, int32(dirfd), link)
 }
@@ -293,6 +357,9 @@ func Symlinkat(target *byte, dirfd int, link *byte) (errno int) {
 // Linkat is Link for two paths, each relative to a directory of its own. When
 // from is a symbolic link the new name is a link to the link, not to what it
 // names.
+//
+// vet:borrow from
+// vet:borrow to
 func Linkat(olddirfd int, from *byte, newdirfd int, to *byte) (errno int) {
 	return osLinkat(int32(olddirfd), from, int32(newdirfd), to)
 }
@@ -301,6 +368,8 @@ func Linkat(olddirfd int, from *byte, newdirfd int, to *byte) (errno int) {
 // follow false the permissions of a symbolic link that is the last element are
 // the ones asked for, which Linux cannot give (EOPNOTSUPP): the call is then
 // good for everything that is no link, and does not follow one.
+//
+// vet:borrow path
 func Fchmodat(dirfd int, path *byte, mode uint32, follow bool) (errno int) {
 	return osFchmodat(int32(dirfd), path, mode, follow)
 }
@@ -308,12 +377,17 @@ func Fchmodat(dirfd int, path *byte, mode uint32, follow bool) (errno int) {
 // Fchownat is Chown for a path relative to the open directory dirfd; -1 leaves
 // the owner or the group as it is. With follow false a symbolic link that is
 // the last element gets them itself.
+//
+// vet:borrow path
 func Fchownat(dirfd int, path *byte, uid, gid int, follow bool) (errno int) {
 	return osFchownat(int32(dirfd), path, int32(uid), int32(gid), follow)
 }
 
 // Utimensat is Utimes for a path relative to the open directory dirfd. With
 // follow false a symbolic link that is the last element gets the times itself.
+//
+// vet:borrow path
+// vet:borrow times
 func Utimensat(dirfd int, path *byte, times *[4]int64, follow bool) (errno int) {
 	return osUtimensat(int32(dirfd), path, times, follow)
 }
@@ -324,6 +398,8 @@ func Getpid() int { return osGetpid() }
 // DirRead reads entries of the open directory fd into buf and returns how
 // many bytes it wrote: 0 at the end of the directory. DirentAt reads the
 // entries.
+//
+// vet:borrow buf
 func DirRead(fd int, buf []byte) (n int, errno int) {
 	if len(buf) == 0 {
 		return 0, EINVAL

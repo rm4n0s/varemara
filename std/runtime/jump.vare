@@ -28,6 +28,8 @@ func Route() *Frame {
 
 // SetRoute makes fr the route of the function that asks: a frame that
 // Route gave it earlier.
+//
+// vet:borrow fr
 func SetRoute(fr *Frame) {
 	currentContext().Route = fr
 }

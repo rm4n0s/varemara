@@ -97,11 +97,14 @@ func (d *Digest) padAndPermute() {
 
 // Write absorbs more data into the hash's state.
 // It returns len(p) and never fails.
+//
+// vet:borrow p
 func (d *Digest) Write(p []byte) int {
 	d.write(p)
 	return len(p)
 }
 
+// vet:borrow p
 func (d *Digest) writeGeneric(p []byte) {
 	if d.state != spongeAbsorbing {
 		panic("sha3: Write after Read")
@@ -120,6 +123,8 @@ func (d *Digest) writeGeneric(p []byte) {
 }
 
 // readGeneric squeezes an arbitrary number of bytes from the sponge.
+//
+// vet:borrow out
 func (d *Digest) readGeneric(out []byte) {
 	// If we're still absorbing, pad and apply the permutation.
 	if d.state == spongeAbsorbing {
@@ -152,6 +157,9 @@ func (d *Digest) Sum(b [dynamic]byte) [dynamic]byte {
 // PutSum writes the hash of what was written to d into out, which has room for
 // it. It does not change d. (It is not in Go, whose Sum appends to a slice of an
 // array. It is for the packages of the library.)
+//
+// vet:borrow d
+// vet:borrow out
 func PutSum(d *Digest, out []byte) {
 	if d.state != spongeAbsorbing {
 		panic("sha3: Sum after Read")
@@ -176,6 +184,8 @@ const (
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
 	return b[:]
@@ -209,6 +219,8 @@ func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte {
 // InvalidFunction when it is of one with another rate, and with InvalidState
 // when it is no state that a hash can have; the hash is then as before. It takes
 // no memory: the allocator is there for encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidSize, InvalidIdentifier, InvalidFunction, InvalidState {
 	if len(b) != marshaledSize {
 		fail InvalidSize("sha3: invalid hash state size", size: len(b), want: marshaledSize)
@@ -248,6 +260,9 @@ func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 }
 
 // hasMagic reports whether b starts with magic.
+//
+// vet:borrow b
+// vet:borrow magic
 func hasMagic(b []byte, magic string) bool {
 	if len(b) < len(magic) {
 		return false

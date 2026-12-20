@@ -17,6 +17,8 @@ import (
 // ScanLetters reports whether every byte of s is below 0x80, and, when so,
 // whether one of them is one of the 26 letters from first on. Requires
 // 16 <= len(s).
+//
+// vet:borrow s
 func ScanLetters(s []byte, first byte) (ascii, found bool) {
 	if len(s) >= 64 && hasAVX2 {
 		return scanLettersAVX2(s, first)
@@ -25,6 +27,8 @@ func ScanLetters(s []byte, first byte) (ascii, found bool) {
 }
 
 // scanLetters16 is ScanLetters with 16 bytes in a vector.
+//
+// vet:borrow s
 func scanLetters16(s []byte, first byte) (ascii, found bool) {
 	base, letters := simd.SplatU8x16(first), simd.SplatU8x16(26)
 	high := simd.SplatU8x16(0x80)
@@ -61,6 +65,9 @@ func scanLetters16(s []byte, first byte) (ascii, found bool) {
 
 // scanLettersAVX2 is ScanLetters with 32 bytes in a vector, for 64 bytes or
 // more.
+//
+// vet:borrow s
+//
 //vare:cpu avx2
 func scanLettersAVX2(s []byte, first byte) (ascii, found bool) {
 	base, letters := simd.SplatU8x32(first), simd.SplatU8x32(26)
@@ -82,6 +89,9 @@ func scanLettersAVX2(s []byte, first byte) (ascii, found bool) {
 
 // FlipCase writes src to dst, with the 26 letters from first on in their other
 // case: the bit 0x20 is turned round. Requires 16 <= len(src) <= len(dst).
+//
+// vet:borrow dst
+// vet:borrow src
 func FlipCase(dst, src []byte, first byte) {
 	if len(src) >= 64 && hasAVX2 {
 		flipCaseAVX2(dst, src, first)
@@ -91,6 +101,9 @@ func FlipCase(dst, src []byte, first byte) {
 }
 
 // flipCase16 is FlipCase with 16 bytes in a vector.
+//
+// vet:borrow dst
+// vet:borrow src
 func flipCase16(dst, src []byte, first byte) {
 	base, letters := simd.SplatU8x16(first), simd.SplatU8x16(26)
 	flip, none := simd.SplatU8x16(0x20), simd.U8x16{}
@@ -105,6 +118,9 @@ func flipCase16(dst, src []byte, first byte) {
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
+//
 //vare:cpu avx2
 func flipCaseAVX2(dst, src []byte, first byte) {
 	base, letters := simd.SplatU8x32(first), simd.SplatU8x32(26)
@@ -123,6 +139,9 @@ func flipCaseAVX2(dst, src []byte, first byte) {
 // place where they are not, or len(s). Requires 16 <= len(s) == len(t). It
 // takes strings, which bytes views its slices as: two slices that were just
 // cut off cost a wait of the processor on the way (indexbyte.vare).
+//
+// vet:borrow s
+// vet:borrow t
 func IndexNotFold(s, t string) int {
 	if len(s) >= 64 && hasAVX2 {
 		return indexNotFoldAVX2(s, t)
@@ -131,6 +150,9 @@ func IndexNotFold(s, t string) int {
 }
 
 // indexNotFold16 is IndexNotFold with 16 bytes in a vector.
+//
+// vet:borrow a
+// vet:borrow b
 func indexNotFold16(a, b string) int {
 	s, t := bytesOf(a), bytesOf(b)
 	base, letters := simd.SplatU8x16('A'), simd.SplatU8x16(26)
@@ -150,6 +172,9 @@ func indexNotFold16(a, b string) int {
 	return len(s)
 }
 
+// vet:borrow a
+// vet:borrow b
+//
 //vare:cpu avx2
 func indexNotFoldAVX2(a, b string) int {
 	s, t := bytesOf(a), bytesOf(b)
@@ -174,6 +199,8 @@ func indexNotFoldAVX2(a, b string) int {
 // or len(s). Callers that are no version with vectors themselves call it too
 // (archive/tar), so it asks simd.Enabled: with -no-simd every byte is looked
 // at by the loop.
+//
+// vet:borrow s
 func IndexNonASCII(s []byte) int {
 	if !simd.Enabled() || len(s) < 16 {
 		for i, c := range s {
@@ -191,6 +218,8 @@ func IndexNonASCII(s []byte) int {
 
 // indexNonASCII16 is IndexNonASCII with 16 bytes in a vector, for 16 bytes or
 // more.
+//
+// vet:borrow s
 func indexNonASCII16(s []byte) int {
 	high := simd.SplatU8x16(0x80)
 	for i := 0; i < len(s); i += 16 {
@@ -204,6 +233,8 @@ func indexNonASCII16(s []byte) int {
 	return len(s)
 }
 
+// vet:borrow s
+//
 //vare:cpu avx2
 func indexNonASCIIAVX2(s []byte) int {
 	high := simd.SplatU8x32(0x80)
@@ -222,6 +253,9 @@ func indexNonASCIIAVX2(s []byte) int {
 // rune for each byte, and returns how many bytes that were. It stops before
 // the first block that has a byte of 0x80 or more, or that s or r has no room
 // for.
+//
+// vet:borrow r
+// vet:borrow s
 func WidenASCII(r []rune, s []byte) int {
 	i := 0
 	for ; i+16 <= len(s) && i+16 <= len(r); i += 16 {

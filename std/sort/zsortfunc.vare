@@ -297,6 +297,8 @@ func choosePivot_func(data lessSwap, a, b int) (pivot int, hint sortedHint) {
 }
 
 // order2_func returns x,y where data[x] <= data[y], where x,y=a,b or x,y=b,a.
+//
+// vet:borrow swaps
 func order2_func(data lessSwap, a, b int, swaps *int) (int, int) {
 	if data.Less(b, a) {
 		*swaps++
@@ -306,6 +308,8 @@ func order2_func(data lessSwap, a, b int, swaps *int) (int, int) {
 }
 
 // median_func returns x where data[x] is the median of data[a],data[b],data[c], where x is a, b, or c.
+//
+// vet:borrow swaps
 func median_func(data lessSwap, a, b, c int, swaps *int) int {
 	a, b = order2_func(data, a, b, swaps)
 	b, c = order2_func(data, b, c, swaps)
@@ -314,6 +318,8 @@ func median_func(data lessSwap, a, b, c int, swaps *int) int {
 }
 
 // medianAdjacent_func finds the median of data[a - 1], data[a], data[a + 1] and stores the index into a.
+//
+// vet:borrow swaps
 func medianAdjacent_func(data lessSwap, a int, swaps *int) int {
 	return median_func(data, a-1, a, a+1, swaps)
 }

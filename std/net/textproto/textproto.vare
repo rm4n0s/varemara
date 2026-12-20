@@ -65,6 +65,8 @@ type Conn struct {
 //
 // Allocates: the Conn and its buffers are memory of a, which [Conn.Free] gives
 // back.
+//
+// vet:result 1 own
 func NewConn(conn io.ReadWriteCloser, a mem.Allocator = context.allocator) *Conn {
 	c := new(Conn, a)
 	c.conn = conn
@@ -98,6 +100,9 @@ func (c *Conn) Close() cant {
 //
 // Allocates: the Conn, its buffers and the connection are memory of a, which
 // [Conn.Free] gives back, after [Conn.Close].
+//
+// vet:borrow network
+// vet:result 1 own
 func Dial(network, addr string, a mem.Allocator = context.allocator) *Conn cant {
 	conn := try net.Dial(network, addr, a)
 	c := NewConn(conn, a)
@@ -121,6 +126,8 @@ func Dial(network, addr string, a mem.Allocator = context.allocator) *Conn cant 
 //	_, message := try c.ReadCodeLine(110)
 //	strings.Free(message)
 //	text := try c.ReadDotBytes()
+//
+// vet:borrow format
 func (c *Conn) Cmd(format string, args ...any) (id uint) cant {
 	id = c.Next()
 	c.StartRequest(id)
@@ -132,6 +139,9 @@ func (c *Conn) Cmd(format string, args ...any) (id uint) cant {
 
 // TrimString returns s without leading and trailing ASCII space.
 // The result is a part of s.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func TrimString(s string) string {
 	for len(s) > 0 && isASCIISpace(s[0]) {
 		s = s[1:]
@@ -144,6 +154,9 @@ func TrimString(s string) string {
 
 // TrimBytes returns b without leading and trailing ASCII space.
 // The result is a part of b.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func TrimBytes(b []byte) []byte {
 	for len(b) > 0 && isASCIISpace(b[0]) {
 		b = b[1:]

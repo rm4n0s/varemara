@@ -23,6 +23,9 @@ func supportsSHA() bool {
 }
 
 // Constant time: the branch is on the processor.
+//
+// vet:borrow dig
+// vet:borrow p
 func block(dig *Digest, p []byte) {
 	if simd.Enabled() {
 		if supportsSHA() {

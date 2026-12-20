@@ -34,6 +34,8 @@ func Scanln(a ...any) (n int) cant {
 // Newlines in the input must match newlines in the format.
 // The one exception: the verb %c always scans the next rune in the
 // input, even if it is a space (or tab etc.) or newline.
+//
+// vet:borrow format
 func Scanf(format string, a ...any) (n int) cant {
 	return try Fscanf(os.Stdin, format, a...)
 }

@@ -157,6 +157,8 @@ func c(x uint64, bits int) int32 {
 //
 // Its work is done on four columns and then on four rows at once with vectors
 // (dct_simd.vare), where the program has them; fdctGeneric is Go's function.
+//
+// vet:borrow b
 func fdct(b *block) {
 	if simd.Enabled() {
 		fdctSIMD(b)
@@ -166,6 +168,8 @@ func fdct(b *block) {
 }
 
 // fdctGeneric is Go's fdct.
+//
+// vet:borrow b
 func fdctGeneric(b *block) {
 	fdctCols(b)
 	fdctRows(b)
@@ -174,6 +178,8 @@ func fdctGeneric(b *block) {
 // fdctCols applies the 1D DCT to the columns of b.
 // Inputs are UQ8.0 in [0,255] but interpreted as [-128,127].
 // Outputs are Q10.18.
+//
+// vet:borrow b
 func fdctCols(b *block) {
 	for i := range 8 {
 		x0 := b[0*8+i]
@@ -256,6 +262,8 @@ func fdctCols(b *block) {
 
 // fdctRows applies the 1D DCT to the rows of b.
 // Inputs are Q10.18; outputs are Q13.0.
+//
+// vet:borrow b
 func fdctRows(b *block) {
 	for i := range 8 {
 		x := b[8*i : 8*i+8 : 8*i+8]
@@ -371,6 +379,8 @@ func fdctRows(b *block) {
 // Its work is done on eight rows and then on eight columns at once with
 // vectors (dct_simd.vare), where the program has them; idctGeneric is Go's
 // function.
+//
+// vet:borrow b
 func idct(b *block) {
 	if simd.Enabled() {
 		idctSIMD(b)
@@ -380,6 +390,8 @@ func idct(b *block) {
 }
 
 // idctGeneric is Go's idct.
+//
+// vet:borrow b
 func idctGeneric(b *block) {
 	// A 2D IDCT is a 1D IDCT on rows followed by columns.
 	idctRows(b)
@@ -388,6 +400,8 @@ func idctGeneric(b *block) {
 
 // idctRows applies the 1D IDCT to the rows of b.
 // Inputs are UQ8.0; outputs are Q9.20.
+//
+// vet:borrow b
 func idctRows(b *block) {
 	for i := range 8 {
 		x := b[8*i : 8*i+8 : 8*i+8]
@@ -475,6 +489,8 @@ func idctRows(b *block) {
 // idctCols applies the 1D IDCT to the columns of b.
 // Inputs are Q9.20.
 // Outputs are Q10.3. That is, the result is the IDCT*8.
+//
+// vet:borrow b
 func idctCols(b *block) {
 	for i := range 8 {
 		x0 := b[0*8+i]

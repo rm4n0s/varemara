@@ -36,6 +36,8 @@ type OFB struct {
 //
 // An AES block is copied. Any other block must stay where it is for as long as
 // the OFB is used.
+//
+// vet:borrow iv
 func NewOFB(b Block, iv []byte) OFB {
 	blockSize := sizeOf(b)
 	if len(iv) != blockSize {
@@ -65,6 +67,9 @@ func (x *OFB) refill() {
 
 // XORKeyStream XORs each byte of src with the next byte of the key stream into
 // dst, as [Stream] says.
+//
+// vet:borrow dst
+// vet:borrow src
 func (x *OFB) XORKeyStream(dst, src []byte) {
 	if len(dst) < len(src) {
 		panic("crypto/cipher: output smaller than input")

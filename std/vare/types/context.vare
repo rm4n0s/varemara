@@ -26,6 +26,9 @@ const contextFields = "context.allocator, context.temp, context.fate and context
 // contextField checks "context.f": a field of the context, which can be
 // read and assigned to. Its address cannot be taken: a function that
 // assigns to a field works on a copy of the context of its own.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) contextField(x *operand, e *ast.SelectorExpr) {
 	x.mode = invalid
 	switch e.Sel.Name {
@@ -60,6 +63,8 @@ func (check *Checker) contextField(x *operand, e *ast.SelectorExpr) {
 // as mem.Allocator. It returns nil, after a diagnostic at pos that names
 // what needs the type, for a package that was checked without the
 // runtime.
+//
+// vet:borrow what
 func (check *Checker) allocatorType(pos scanner.Pos, what string) Type {
 	pkg := check.conf.Runtime
 	if check.pkg.path == RuntimePath {
@@ -88,6 +93,10 @@ func (check *Checker) allocatorType(pos scanner.Pos, what string) Type {
 // library: *destiny.Tree and *cancel.Token. It returns nil, after a
 // diagnostic at pos that names what needs the type, for a package that was
 // checked without that package.
+//
+// vet:borrow what
+// vet:borrow path
+// vet:borrow name
 func (check *Checker) libraryPointer(pos scanner.Pos, what, path, name string) Type {
 	pkg := check.conf.Imports[path]
 	if check.pkg.path == path {

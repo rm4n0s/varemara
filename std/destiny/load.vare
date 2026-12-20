@@ -126,6 +126,8 @@ func (r *lineReader) eat(c byte) bool {
 }
 
 // word passes the letters of w, which are next.
+//
+// vet:borrow w
 func (r *lineReader) word(w string) {
 	if len(r.data)-r.at < len(w) || unsafe.String(&r.data[r.at], len(w)) != w {
 		r.wrong("a recording is not JSON")
@@ -291,6 +293,8 @@ func (r *lineReader) null() bool {
 // member passes to the next member of the object that is read and
 // returns its key, with its quotes; false at the end of the object.
 // first is true before the first member.
+//
+// vet:borrow first
 func (r *lineReader) member(first *bool) ([]byte, bool) {
 	if r.eat('}') {
 		return nil, false
@@ -306,6 +310,8 @@ func (r *lineReader) member(first *bool) ([]byte, bool) {
 
 // element passes to the next element of the list that is read; false at
 // its end.
+//
+// vet:borrow first
 func (r *lineReader) element(first *bool) bool {
 	if r.eat(']') {
 		return false
@@ -319,6 +325,9 @@ func (r *lineReader) element(first *bool) bool {
 
 // keyIs reports whether the key is the name, whatever the case of its
 // letters: Go's encoding/json takes a key so.
+//
+// vet:borrow key
+// vet:borrow name
 func keyIs(key []byte, name string) bool {
 	if len(key) != len(name)+2 {
 		return false
@@ -462,6 +471,8 @@ func (r *lineReader) tree() {
 // value into the list given: for each its tick, how often it repeats,
 // and where its value stands. They go on the tape when all of the value
 // is read (record).
+//
+// vet:borrow list
 func (r *lineReader) tapeList(list *[dynamic]taped, noList, noObject string) {
 	if r.null() {
 		return
@@ -769,6 +780,9 @@ func (r *lineReader) metadata() {
 
 // raw returns the JSON of a value behind the mark of such a value, as a
 // block that release gives back.
+//
+// vet:borrow json
+// vet:result 1 own
 func (r *lineReader) raw(json []byte) string {
 	n := len(rawMark) + len(json)
 	block := r.t.alloc.Alloc(uintptr(n), 1)
@@ -946,6 +960,8 @@ func (t *Tree) read(src io.Reader) (int, string) {
 // Load records nothing below itself (SPEC §17.5): a reader that grows
 // outcomes, as a file of the package os does, grows none while it reads
 // a recording.
+//
+// vet:result 1 own
 func Load(r io.Reader, a mem.Allocator = context.allocator) *Tree cant LoadDecodeFailed {
 	context.fate = nil // the reader must not grow while a tree is read
 	t := NewTree(a)

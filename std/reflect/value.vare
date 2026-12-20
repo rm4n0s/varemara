@@ -98,6 +98,8 @@ func (f flag) ro() flag {
 }
 
 // kindFlag returns the kind of a description as the bits of a flag.
+//
+// vet:borrow t
 func kindFlag(t *runtime.Type) flag {
 	return flag(kindOf(t))
 }
@@ -133,6 +135,8 @@ func load[T any](p unsafe.Pointer) T {
 // misalignedAt reports whether the address p is no multiple of the alignment
 // of the type t: a value of the type that lies there is a field of a packed
 // struct (SPEC §5), and no address of it is handed out (SPEC §24.6).
+//
+// vet:borrow t
 func misalignedAt(t *runtime.Type, p unsafe.Pointer) bool {
 	return t.Align > 1 && uintptr(p)%t.Align != 0
 }
@@ -159,6 +163,8 @@ type sliceHeader struct {
 //
 // valueErrorText returns the text of a call of the method on a Value of the
 // kind k, in the scratch memory.
+//
+// vet:borrow method
 func valueErrorText(method string, k Kind) string {
 	if k == Invalid {
 		return cat("reflect: call of ", method, " on zero Value")
@@ -167,6 +173,8 @@ func valueErrorText(method string, k Kind) string {
 }
 
 // mustBe panics if f's kind is not expected.
+//
+// vet:borrow method
 func (f flag) mustBe(expected Kind, method string) {
 	if f.kind() != expected {
 		panic(valueErrorText(method, f.kind()))
@@ -241,6 +249,8 @@ func (v Value) Bytes() []byte {
 
 // elemKind returns the kind of what a pointer, an array, a slice, a dynamic
 // array, a map, a vector or a mask is made of, Invalid for none.
+//
+// vet:borrow t
 func elemKind(t *runtime.Type) Kind {
 	if e := elemOf(t); e != nil {
 		return kindOf(e)
@@ -376,6 +386,8 @@ func (v Value) Field(i int) Value {
 // FieldByIndex returns the nested field corresponding to index.
 // It panics if evaluation requires stepping through a nil
 // pointer or a field that is not a struct.
+//
+// vet:borrow index
 func (v Value) FieldByIndex(index []int) Value {
 	if len(index) == 1 {
 		return v.Field(index[0])
@@ -400,6 +412,8 @@ func (v Value) FieldByIndex(index []int) Value {
 // stepping through a nil pointer, with the name of the struct type as the
 // metadata typ, but panics if it must step through a field that is not a
 // struct.
+//
+// vet:borrow index
 func (v Value) FieldByIndexErr(index []int) Value cant NilEmbedded {
 	if len(index) == 1 {
 		return v.Field(index[0])
@@ -422,6 +436,8 @@ func (v Value) FieldByIndexErr(index []int) Value cant NilEmbedded {
 // FieldByName returns the struct field with the given name.
 // It returns the zero Value if no field was found.
 // It panics if v's Kind is not [Struct].
+//
+// vet:borrow name
 func (v Value) FieldByName(name string) Value {
 	v.mustBe(Struct, "reflect.Value.FieldByName")
 	a := context.allocator
@@ -600,6 +616,8 @@ func valueInterface(v Value, safe bool, a mem.Allocator) any {
 // type t whose data word is data: the word itself for a value that is one
 // pointer, and the address of a copy, a block of a, for any other. A nil
 // error is a nil interface.
+//
+// vet:borrow t
 func packEface(t *runtime.Type, data unsafe.Pointer, a mem.Allocator) any {
 	if runtime.OnePointer(t) {
 		if t.Kind == runtime.KindError && data == nil {
@@ -689,6 +707,8 @@ func TypeAssert[T any](v Value) (T, bool) {
 
 // viewOf returns an interface of the type any that looks at the value of the
 // type t whose data word is data, and owns nothing.
+//
+// vet:borrow t
 func viewOf(t *runtime.Type, data unsafe.Pointer) any {
 	if t.Kind == runtime.KindError && data == nil {
 		return nil
@@ -779,6 +799,8 @@ func (v Value) IsZero() bool {
 // memoryIsZeroOrNot reports whether a value of the type t is zero exactly when
 // all its bytes are: the kinds whose bits mean the value. A float is not one
 // (-0 is zero), and neither is a type with padding between its parts.
+//
+// vet:borrow t
 func memoryIsZeroOrNot(t *runtime.Type) bool {
 	switch kindOf(t) {
 	case Bool, Int, Int8, Int16, Int32, Int64, Uint, Uint8, Uint16, Uint32, Uint64, Uintptr,
@@ -799,6 +821,8 @@ func bytesAt(p unsafe.Pointer, n int) []byte {
 
 // isZero reports whether every byte of b is zero. It counts the zero bytes
 // with the function of the library that has vectors (PORT.md, SIMD).
+//
+// vet:borrow b
 func isZero(b []byte) bool {
 	if len(b) == 0 {
 		return true
@@ -893,6 +917,8 @@ func (v Value) Method(i int) Value {
 // The arguments to a Call on the returned function should not include
 // a receiver; the returned function will always use v as the receiver.
 // It returns the zero Value if no method was found.
+//
+// vet:borrow name
 func (v Value) MethodByName(name string) Value {
 	if v.typ_ == nil {
 		panic(valueErrorText("reflect.Value.MethodByName", Invalid))
@@ -1025,6 +1051,8 @@ func (v Value) UnsafePointer() unsafe.Pointer {
 
 // addressOf is Pointer and UnsafePointer: the panic says which of them it
 // was.
+//
+// vet:borrow method
 func (v Value) addressOf(method string) unsafe.Pointer {
 	k := v.kind()
 	switch k {
@@ -1135,6 +1163,9 @@ func Indirect(v Value) Value {
 // sl.always is set (a call: the function may change the memory that v looks at
 // while it reads its argument), and when the address is no multiple of the
 // alignment.
+//
+// vet:borrow what
+// vet:borrow sl
 func (v Value) assignTo(what string, dst *runtime.Type, target unsafe.Pointer, sl *scratchList) Value {
 	vt := v.valueType()
 	if v.flag&(flagMethod|flagMethodFn) != 0 && (directlyAssignable(dst, vt) || implements(dst, vt)) {
@@ -1208,6 +1239,8 @@ func (v Value) valueType() *runtime.Type {
 // the program has no code for: [Value.Set], [Value.SetMapIndex], [Append],
 // [Value.Convert] and an argument of [Value.Call] (SPEC §24.6). A method is
 // called through [Value.Call] and read through [Value.Type] and [Value.Kind].
+//
+// vet:borrow what
 func (v Value) mustNotBeMethod(what string) {
 	if v.flag&(flagMethod|flagMethodFn) != 0 {
 		panic(cat(what, ": cannot use the value of a method as a function value: the program has no function that closes over its receiver or takes it first (SPEC §24.6)"))
@@ -1359,6 +1392,8 @@ const maxAlloc = ^uintptr(0) >> 1
 
 // mustBeExported panics if f records that the value was obtained using an
 // unexported field, or that there is no value.
+//
+// vet:borrow method
 func (f flag) mustBeExported(method string) {
 	if f == 0 {
 		panic(valueErrorText(method, Invalid))
@@ -1371,6 +1406,8 @@ func (f flag) mustBeExported(method string) {
 // mustBeAssignable panics if f records that the value is not assignable,
 // which is to say that either it was obtained using an unexported field or
 // it is not addressable.
+//
+// vet:borrow method
 func (f flag) mustBeAssignable(method string) {
 	if f == 0 {
 		panic(valueErrorText(method, Invalid))
@@ -1388,6 +1425,8 @@ func (f flag) mustBeAssignable(method string) {
 // compiler writes with the description of t (SPEC §21, Refl.PtrTo): a
 // program cannot make a type while it runs, and a pointer to a pointer has
 // none.
+//
+// vet:borrow t
 func ptrTo(t *runtime.Type) *runtime.Type {
 	if p := runtime.PtrOf(t); p != nil {
 		return p
@@ -1462,6 +1501,9 @@ func (v Value) Addr() Value {
 
 // assignInto assigns x to the variable of the type dst at at, as Set does,
 // with what at the start of the text of the panic. The two may overlap.
+//
+// vet:borrow what
+// vet:borrow sl
 func assignInto(dst *runtime.Type, at unsafe.Pointer, x Value, what string, sl *scratchList) {
 	var target unsafe.Pointer
 	if kindOf(dst) == Interface {
@@ -1783,6 +1825,8 @@ func sliceValue(v Value, typ *runtime.Type, base unsafe.Pointer, i, j, k int, a 
 
 // sliceTypeOf returns the description of the slice of the elements of the
 // array or dynamic array type t (SPEC §21, Refl.Slice).
+//
+// vet:borrow t
 func sliceTypeOf(t *runtime.Type) *runtime.Type {
 	if s := toRType(t).refl().Slice; s != nil {
 		return s
@@ -2067,6 +2111,8 @@ func growAt(v Value, p unsafe.Pointer, n int, a mem.Allocator) {
 // growSlice makes room for n more elements in the slice whose header is at
 // p, as Go's growslice does: the block grows by Go's rule for the capacity
 // (nextslicecap) without its rounding to the sizes of the allocator of Go.
+//
+// vet:borrow elem
 func growSlice(p unsafe.Pointer, n int, elem *runtime.Type, a mem.Allocator) {
 	h := load[sliceHeader](p)
 	switch {
@@ -2231,6 +2277,10 @@ func AppendSlice(s, t Value, a mem.Allocator = context.allocator) Value {
 }
 
 // typesMustMatch panics if t1 and t2 are not the same type.
+//
+// vet:borrow what
+// vet:borrow t1
+// vet:borrow t2
 func typesMustMatch(what string, t1, t2 *runtime.Type) {
 	if t1 != t2 {
 		panic(cat(what, ": ", toRType(t1).String(), " != ", toRType(t2).String()))

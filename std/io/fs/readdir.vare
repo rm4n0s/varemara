@@ -35,6 +35,9 @@ type ReadDirFS interface {
 //
 // Allocates: the list is one block of a, which the caller frees with
 // free(list, a). The names are in that block or in the file system.
+//
+// vet:borrow name
+// vet:result 1 own
 func ReadDir(fsys FS, name string, a mem.Allocator = context.allocator) []DirEntry cant NotImplemented {
 	if fsys, ok := fsys.(ReadDirFS); ok {
 		return try fsys.ReadDir(name, a)
@@ -68,6 +71,9 @@ func FileInfoToDirEntry(info *FileInfo) DirEntry {
 }
 
 // infoItself is the InfoFunc of an entry that has its FileInfo.
+//
+// vet:borrow name
+// vet:borrow dir
 func infoItself(name, dir string, src any) FileInfo cant {
 	return *src.(*FileInfo)
 }

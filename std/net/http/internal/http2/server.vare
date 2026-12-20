@@ -104,12 +104,16 @@ func errHandlerPanicked() cant HandlerPanicked {
 // errStreamCause is the error that a stream was closed with when the reason was a
 // stream error with a cause: the text of the cause (Go keeps the error that was
 // the cause, for instance os.ErrDeadlineExceeded).
+//
+// vet:borrow cause
 func errStreamCause(cause string) cant StreamCause {
 	fail StreamCause("http2: stream closed", cause: cause)
 }
 
 // errStreamError makes the error that Go's StreamError{id, code, nil} is, for the
 // places that pass it to closeStream as a value.
+//
+// vet:borrow cause
 func errStreamError(id uint32, code ErrCode, cause string) cant StreamError {
 	fail StreamError("stream error", streamID: int64(id), code: int64(code), cause: cause)
 }
@@ -141,6 +145,7 @@ func (s *Server) allocator() mem.Allocator {
 	return s.alloc
 }
 
+// vet:borrow sc
 func (s *Server) registerConn(sc *serverConn) {
 	if s == nil {
 		return // if the Server was used without calling ConfigureServer
@@ -153,6 +158,7 @@ func (s *Server) registerConn(sc *serverConn) {
 	s.mu.Unlock()
 }
 
+// vet:borrow sc
 func (s *Server) unregisterConn(sc *serverConn) {
 	if s == nil {
 		return // if the Server was used without calling ConfigureServer
@@ -180,6 +186,8 @@ func (s *Server) startGracefulShutdown() {
 //
 // Allocates: the table of the connections, a block of context.allocator, which
 // Free gives back.
+//
+// vet:borrow tcfg
 func (s *Server) Configure(conf ServerConfig, tcfg *tls.Config) cant MissingRequiredCipher {
 	s.alloc = context.allocator
 	s.activeConns = make(map[*serverConn]struct{}, s.alloc)
@@ -265,6 +273,8 @@ type ServeConnOpts struct {
 // threads use (the heap is safe for them), and is given back when ServeConn
 // returns, with the threads that it started. context.cancel is the token of the
 // connection: the token of each stream is below it.
+//
+// vet:borrow opts
 func (s *Server) ServeConn(c net.Conn, opts *ServeConnOpts) {
 	var o ServeConnOpts
 	if opts != nil {
@@ -293,12 +303,15 @@ var noServerConfig serverConfigDefaults
 // notFoundHandler is the handler of a connection that was given none.
 type notFoundHandler struct{}
 
+// vet:borrow w
+// vet:borrow r
 func (*notFoundHandler) ServeHTTP(w *responseWriter, r *ServerRequest) {
 	w.WriteHeader(404)
 }
 
 var noHandler notFoundHandler
 
+// vet:borrow opts
 func (s *Server) serveConn(c net.Conn, opts *ServeConnOpts, newf func(*serverConn)) {
 	a := context.allocator
 	// The serve loop empties its scratch memory at every turn, and nobody else
@@ -426,6 +439,7 @@ func (s *Server) serveConn(c net.Conn, opts *ServeConnOpts, newf func(*serverCon
 	sc.serve(conf)
 }
 
+// vet:borrow debug
 func (sc *serverConn) rejectConn(err ErrCode, debug string) {
 	sc.vlogf("http2: server rejecting conn: %v, %s", err, debug)
 	// ignoring errors. hanging up anyway.
@@ -648,12 +662,15 @@ func (sc *serverConn) setConnState(state ConnState) {
 
 // vlogf and logf write to the error log of the server (log.Printf when it has
 // none). The format is Go's; the arguments are what fmt prints.
+//
+// vet:borrow format
 func (sc *serverConn) vlogf(format string, args ...any) {
 	if VerboseLogs {
 		sc.logf(format, args...)
 	}
 }
 
+// vet:borrow format
 func (sc *serverConn) logf(format string, args ...any) {
 	if lg := sc.hs.ErrorLog(); lg != nil {
 		lg.Printf(format, args...)
@@ -671,6 +688,7 @@ func isClosedConnError(err error) bool {
 	return err.Tag.Name == "Closed"
 }
 
+// vet:borrow format
 func (sc *serverConn) condlogf(err error, format string, args ...any) {
 	if err == nil {
 		return
@@ -694,6 +712,8 @@ const maxCachedCanonicalHeadersKeysSize = 2048
 // a constant or memory of the connection (the cache), and good until the connection
 // is freed; a name that does not fit in the cache is made in context.temp, which the
 // serve loop empties.
+//
+// vet:borrow v
 func (sc *serverConn) canonicalHeader(v string) string {
 	cv, ok := httpcommon.CachedCanonicalHeader(v)
 	if ok {
@@ -812,6 +832,8 @@ func (q *serveQueue) close() {
 }
 
 // drain gives back what the messages that were never read own, and the array.
+//
+// vet:borrow sc
 func (q *serveQueue) drain(sc *serverConn) {
 	q.mu.Lock()
 	for i := q.head; i < len(q.items); i++ {
@@ -1190,6 +1212,8 @@ func (sc *serverConn) writeDataFromHandler(st *stream, data []byte, endStream bo
 // result. Otherwise this might just be us successfully closing the stream. The
 // writeFrameAsync and serve goroutines guarantee that the ch send will happen
 // before the stream.cw close."
+//
+// vet:borrow st
 func (sc *serverConn) waitForWrite(st *stream, ch *sync.Chan[error], preferWrite bool) cant {
 	var res error
 	var gone, closed struct{}
@@ -1210,6 +1234,8 @@ func (sc *serverConn) waitForWrite(st *stream, ch *sync.Chan[error], preferWrite
 
 // freeErrChan gives back a channel of the answers of writes, and the answer that it
 // still holds: the serve loop may have sent one after the writer stopped waiting.
+//
+// vet:borrow ch
 func freeErrChan(ch *sync.Chan[error]) {
 	var res error
 	if sync.TrySelect(ch.RecvCase(&res)) == 0 {
@@ -1707,6 +1733,7 @@ func (sc *serverConn) processFrame(f Frame) cant ConnectionError, StreamError {
 	}
 }
 
+// vet:borrow f
 func (sc *serverConn) processPing(f *PingFrame) cant ConnectionError {
 	if f.IsAck() {
 		if sc.pingSent && sc.sentPingData == f.Data {
@@ -1732,6 +1759,7 @@ func (sc *serverConn) processPing(f *PingFrame) cant ConnectionError {
 	sc.writeFrame(FrameWriteRequest{write: w})
 }
 
+// vet:borrow f
 func (sc *serverConn) processWindowUpdate(f *WindowUpdateFrame) cant ConnectionError, StreamError, GoAwayFlow {
 	switch {
 	case f.StreamID != 0: // stream-level flow control
@@ -1769,6 +1797,7 @@ func (sc *serverConn) processWindowUpdate(f *WindowUpdateFrame) cant ConnectionE
 	sc.scheduleFrameWrite()
 }
 
+// vet:borrow f
 func (sc *serverConn) processResetStream(f *RSTStreamFrame) cant ConnectionError {
 	state, st := sc.state(f.StreamID)
 	if state == stateIdle {
@@ -1839,6 +1868,7 @@ func (sc *serverConn) closeStream(st *stream, err error) {
 	sc.maybeFreeStream(st)
 }
 
+// vet:borrow f
 func (sc *serverConn) processSettings(f *SettingsFrame) cant ConnectionError {
 	if f.IsAck() {
 		sc.unackedSettings--
@@ -1932,6 +1962,7 @@ func errBodyTooShort(declared, wrote int64) cant ContentLengthShort {
 	fail ContentLengthShort("request declared a Content-Length but wrote fewer bytes", declared: declared, wrote: wrote)
 }
 
+// vet:borrow f
 func (sc *serverConn) processData(f *DataFrame) cant ConnectionError, StreamError {
 	id := f.Header().StreamID
 
@@ -2034,6 +2065,7 @@ func (sc *serverConn) processData(f *DataFrame) cant ConnectionError, StreamErro
 	}
 }
 
+// vet:borrow f
 func (sc *serverConn) processGoAway(f *GoAwayFrame) {
 	if f.ErrCode != ErrCodeNo {
 		sc.logf("http2: received GOAWAY %v, starting graceful shutdown", f.Header().String(context.temp))
@@ -2108,6 +2140,7 @@ func (st *stream) onWriteTimeout() {
 	}
 }
 
+// vet:borrow f
 func (sc *serverConn) processHeaders(f *MetaHeadersFrame) cant ConnectionError, StreamError {
 	id := f.StreamID
 	// http://tools.ietf.org/html/rfc7540#section-5.1.1
@@ -2234,6 +2267,7 @@ func (sc *serverConn) processHeaders(f *MetaHeadersFrame) cant ConnectionError, 
 	try sc.scheduleHandler(st, kind, msg)
 }
 
+// vet:borrow f
 func (st *stream) processTrailerHeaders(f *MetaHeadersFrame) cant ConnectionError, StreamError {
 	sc := st.sc
 	if st.gotTrailerHeader {
@@ -2281,6 +2315,7 @@ func (sc *serverConn) checkPriority(streamID uint32, p PriorityParam) cant Strea
 	}
 }
 
+// vet:borrow f
 func (sc *serverConn) processPriority(f *PriorityFrame) cant {
 	try sc.checkPriority(f.StreamID, f.PriorityParam)
 	// We need to avoid calling AdjustStream when using the RFC 9218 write
@@ -2294,6 +2329,7 @@ func (sc *serverConn) processPriority(f *PriorityFrame) cant {
 	sc.writeSched.AdjustStream(f.StreamID, f.PriorityParam)
 }
 
+// vet:borrow f
 func (sc *serverConn) processPriorityUpdate(f *PriorityUpdateFrame) cant StreamError {
 	sc.priorityAware = true
 	if _, ok := sc.writeSched.(*priorityWriteSchedulerRFC9218); !ok {
@@ -2346,6 +2382,8 @@ func (sc *serverConn) newStream(id, pusherID uint32, state streamState, priority
 
 // newWriterAndRequest makes the response writer and the request of the stream st
 // (st.rws and st.reqBody), from the header block f.
+//
+// vet:borrow f
 func (sc *serverConn) newWriterAndRequest(st *stream, f *MetaHeadersFrame) cant StreamError {
 	a := st.arena
 	// The strings of the frame are views that the next ReadFrame invalidates: the
@@ -2516,6 +2554,8 @@ func (sc *serverConn) scheduleHandler(st *stream, kind handlerKind, msg string) 
 }
 
 // startHandler runs the handler of st on a thread of its own.
+//
+// vet:borrow msg
 func (sc *serverConn) startHandler(st *stream, kind handlerKind, msg string) {
 	sc.curHandlers++
 	st.handlerStarted = true
@@ -2582,6 +2622,8 @@ func (sc *serverConn) handlerDone(st *stream) {
 }
 
 // Run on its own thread.
+//
+// vet:borrow msg
 func (sc *serverConn) runHandler(st *stream, kind handlerKind, msg string) {
 	// The token of the handler: it is done when the stream is closed.
 	context.cancel = st.cancelSrc.Token()
@@ -2622,6 +2664,8 @@ func (sc *serverConn) runHandler(st *stream, kind handlerKind, msg string) {
 	_ = sc.q.push(m)
 }
 
+// vet:borrow w
+// vet:borrow r
 func handleHeaderListTooLong(w *responseWriter, r *ServerRequest) {
 	// 10.5.1 Limits on Header Block Size:
 	// .. "A server that receives a larger header block than it is
@@ -2756,6 +2800,7 @@ func (b *requestBody) Close() {
 	}
 }
 
+// vet:borrow p
 func (b *requestBody) Read(p []byte) (n int) cant EOF {
 	if b.needsContinue {
 		b.needsContinue = false
@@ -3033,10 +3078,13 @@ func (rws *responseWriterState) promoteUndeclaredTrailers() {
 // newReadTimer and newWriteTimer start the timers of the deadlines. The function of a
 // timer is made here, in a frame of its own: a closure that has been made inside
 // another closure, which the serve loop runs as a clone, has no frame to be cloned from.
+//
+// vet:result 1 own
 func (st *stream) newReadTimer(d time.Duration, a mem.Allocator) *time.Timer {
 	return time.AfterFunc(d, func() { st.onReadTimeout() }, a)
 }
 
+// vet:result 1 own
 func (st *stream) newWriteTimer(d time.Duration, a mem.Allocator) *time.Timer {
 	return time.AfterFunc(d, func() { st.onWriteTimeout() }, a)
 }
@@ -3229,15 +3277,21 @@ func cloneHeader(h Header, a mem.Allocator) Header {
 // * -> chunkWriter{rws}
 // * -> responseWriterState.writeChunk(p []byte)
 // * -> responseWriterState.writeChunk (most of the magic; see comment there)
+//
+// vet:borrow p
 func (w *responseWriter) Write(p []byte) (n int) cant {
 	return try w.write(len(p), p, "")
 }
 
+// vet:borrow s
 func (w *responseWriter) WriteString(s string) (n int) cant {
 	return try w.write(len(s), nil, s)
 }
 
 // either dataB or dataS is non-zero.
+//
+// vet:borrow dataB
+// vet:borrow dataS
 func (w *responseWriter) write(lenData int, dataB []byte, dataS string) (n int) cant BodyNotAllowed, ContentLength {
 	rws := w.rws
 	if rws == nil {
@@ -3292,6 +3346,9 @@ func IsNotSupported(err error) bool     { return err != nil && err.Tag.Name == "
 // (ErrPushLimitReached) and NotSupported (ErrNotSupported, from the serve loop),
 // with one of the tags below for a wrong argument, and with ClientDisconnected or
 // StreamClosed when the connection or the stream has ended.
+//
+// vet:borrow target
+// vet:borrow method
 func (w *responseWriter) Push(target, method string, header Header) cant RecursivePush, InvalidTarget, SchemeMismatch, NoHost, PseudoHeader, ForbiddenHeader, BadMethod {
 	st := w.rws.stream
 	sc := st.sc
@@ -3408,6 +3465,7 @@ func errNotSupported() cant NotSupported {
 	fail NotSupported("feature not supported")
 }
 
+// vet:borrow msg
 func (sc *serverConn) startPush(msg *startPushRequest) {
 	reply := FrameWriteRequest{done: msg.done}
 
@@ -3448,6 +3506,8 @@ func (sc *serverConn) startPush(msg *startPushRequest) {
 
 // allocatePromisedID creates the promised stream, when the PUSH_PROMISE is written,
 // and starts its handler.
+//
+// vet:borrow msg
 func (sc *serverConn) allocatePromisedID(msg *startPushRequest) uint32 cant NotSupported, PushLimitReached {
 	// Check this again, just in case. Technically, we might have received
 	// an updated SETTINGS by the time we got around to writing this frame.
@@ -3548,6 +3608,8 @@ func checkValidHTTP2RequestHeaders(h Header) cant ConnectionHeader, InvalidTE {
 // made, as Go's error says it.
 //
 // Allocates: the string is new memory of a.
+//
+// vet:result 1 own
 func describeBadHeaders(err error, a mem.Allocator) string {
 	if err.Tag == checkValidHTTP2RequestHeaders.ConnectionHeader {
 		name, _ := err.String("name")
@@ -3557,6 +3619,9 @@ func describeBadHeaders(err error, a mem.Allocator) string {
 }
 
 // serve400 is Go's serve400Handler{err}.ServeHTTP: it answers 400 with the text.
+//
+// vet:borrow w
+// vet:borrow text
 func serve400(w *responseWriter, text string) {
 	const statusBadRequest = 400
 
@@ -3580,6 +3645,9 @@ func h1ServerKeepAlivesDisabled(hs ServerConfig) bool {
 // countError tells the function CountError of the configuration about an error of
 // the kind typ ("conn" or "stream") with the code, and the name of the place. Go
 // returns the error, and wraps it in this call; here the caller makes the error.
+//
+// vet:borrow name
+// vet:borrow typ
 func (sc *serverConn) countError(name string, typ string, code ErrCode) {
 	if sc == nil || sc.srv == nil {
 		return

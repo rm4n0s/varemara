@@ -20,6 +20,7 @@ import (
 	"unsafe"
 )
 
+// vet:borrow s
 func appendQuotedWith(buf [dynamic]byte, s string, quote byte, ASCIIonly, graphicOnly bool) [dynamic]byte {
 	if !simd.Enabled() {
 		return appendQuotedWithGeneric(buf, s, quote, ASCIIonly, graphicOnly)
@@ -66,6 +67,8 @@ func appendQuotedWith(buf [dynamic]byte, s string, quote byte, ASCIIonly, graphi
 //
 // It reads s by runes, as canBackquoteGeneric does, from each place where a run
 // of ASCII ends.
+//
+// vet:borrow s
 func CanBackquote(s string) bool {
 	if !simd.Enabled() {
 		return canBackquoteGeneric(s)

@@ -92,6 +92,8 @@ func (t *Tree) HasRoute(r route) bool {
 // Allocates: the list is one block of a, which the caller frees with
 // free(routes, a). The routes themselves are memory of the tree, good
 // until the tree is freed. A tree without leaves gives nil.
+//
+// vet:result 1 own
 func (t *Tree) Routes(a mem.Allocator = context.allocator) []route {
 	if t == nil {
 		return nil
@@ -203,6 +205,8 @@ func (t *Tree) TagCounts(a mem.Allocator = context.allocator) map[string]int {
 // free(counts). Its keys are memory of the tree, good until the tree is
 // freed: the text of a value that is no string is written into the tree
 // the first time it is asked for. No leaf with the key gives nil.
+//
+// vet:borrow key
 func (t *Tree) CountsBy(key string, a mem.Allocator = context.allocator) map[string]int {
 	if t == nil {
 		return nil
@@ -230,6 +234,8 @@ func (t *Tree) CountsBy(key string, a mem.Allocator = context.allocator) map[str
 // Allocates: the list is one block of a, which the caller frees with
 // free(leaves, a). The leaves belong to the tree. No such leaf gives
 // nil.
+//
+// vet:result 1 own
 func (t *Tree) Find(r route, a mem.Allocator = context.allocator) []*Leaf {
 	if t == nil {
 		return nil
@@ -277,6 +283,9 @@ func (t *Tree) Find(r route, a mem.Allocator = context.allocator) []*Leaf {
 // as text, and whether the leaf has the key. The text of a string is the
 // string in the leaf; any other is memory of the tree, written once for
 // each different text. The mutex is held.
+//
+// vet:borrow l
+// vet:borrow key
 func (t *Tree) valueText(l *Leaf, key string) (string, bool) {
 	if s, ok := l.String(key); ok {
 		return s, true

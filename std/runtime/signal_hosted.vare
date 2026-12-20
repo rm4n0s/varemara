@@ -87,6 +87,8 @@ func signalBit(s int) (int, uint32) {
 }
 
 // signalHas reports whether the bit of the signal is in the words w.
+//
+// vet:borrow w
 func signalHas(w *[3]uint32, s int) bool {
 	i, bit := signalBit(s)
 	return atomicLoadUint32(&w[i])&bit != 0
@@ -94,6 +96,8 @@ func signalHas(w *[3]uint32, s int) bool {
 
 // signalPut sets or clears the bit of the signal in w. The functions that call
 // it are ordered by the lock of the package, so one writer at a time.
+//
+// vet:borrow w
 func signalPut(w *[3]uint32, s int, on bool) {
 	i, bit := signalBit(s)
 	v := atomicLoadUint32(&w[i])

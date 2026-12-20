@@ -31,6 +31,8 @@ func NewWriter(w io.Writer) Writer {
 // Write encodes p using quoted-printable encoding and writes it to the
 // underlying [io.Writer]. It limits line length to 76 characters. The encoded
 // bytes are not necessarily flushed until the [Writer] is closed.
+//
+// vet:borrow p
 func (w *Writer) Write(p []byte) (n int) cant {
 	plain := 0 // where the last bytes that need nothing begin
 	for i := 0; i < len(p); i++ {
@@ -80,6 +82,8 @@ func (w *Writer) Close() cant {
 }
 
 // write limits text encoded in quoted-printable to 76 characters per line.
+//
+// vet:borrow p
 func (w *Writer) write(p []byte) cant {
 	for i := 0; i < len(p); i++ {
 		b := p[i]

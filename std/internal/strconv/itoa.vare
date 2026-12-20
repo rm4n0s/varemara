@@ -21,6 +21,8 @@ import (
 // The block may be a few bytes longer than the string. (In Go a number
 // below 100 in base 10 is a part of a constant; here every result is a
 // block, so that every result is freed the same way.)
+//
+// vet:result 1 own
 func FormatUint(i uint64, base int, a mem.Allocator = context.allocator) string {
 	dst := make([dynamic]byte, 0, formatRoom(base), a)
 	appendUint(&dst, i, base)
@@ -32,6 +34,8 @@ func FormatUint(i uint64, base int, a mem.Allocator = context.allocator) string 
 // for digit values >= 10.
 //
 // FormatInt allocates as [FormatUint] does.
+//
+// vet:result 1 own
 func FormatInt(i int64, base int, a mem.Allocator = context.allocator) string {
 	dst := make([dynamic]byte, 0, formatRoom(base), a)
 	appendInt(&dst, i, base)
@@ -48,6 +52,8 @@ func formatRoom(base int) int {
 }
 
 // Itoa is equivalent to [FormatInt](int64(i), 10).
+//
+// vet:result 1 own
 func Itoa(i int, a mem.Allocator = context.allocator) string {
 	return FormatInt(int64(i), 10, a)
 }
@@ -62,6 +68,8 @@ func AppendInt(dst [dynamic]byte, i int64, base int) [dynamic]byte {
 }
 
 // appendInt is AppendInt for an array that the caller has a pointer to.
+//
+// vet:borrow dst
 func appendInt(dst *[dynamic]byte, i int64, base int) {
 	u := uint64(i)
 	if i < 0 {
@@ -81,6 +89,8 @@ func AppendUint(dst [dynamic]byte, i uint64, base int) [dynamic]byte {
 
 // appendUint is AppendUint for an array that the caller has a pointer
 // to.
+//
+// vet:borrow dst
 func appendUint(dst *[dynamic]byte, i uint64, base int) {
 	if base == 10 {
 		if i < nSmalls {
@@ -108,6 +118,8 @@ const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
 // Here formatBits has only the form with append_ set: it appends to dst.
 // FormatUint and FormatInt, which call the other form in Go, append to
 // an array of their own.
+//
+// vet:borrow dst
 func formatBits(dst *[dynamic]byte, u uint64, base int, neg bool) {
 	if base < 2 || base == 10 || base > len(digits) {
 		panic("strconv: illegal AppendInt/FormatInt base")
@@ -198,6 +210,8 @@ func small(i int) string {
 // (The runtime of Varemara cannot import this package, since every
 // package needs the runtime, and prints its numbers itself. The
 // function is here because Go's package has it.)
+//
+// vet:borrow a
 func RuntimeFormatBase10(a []byte, u uint64) int {
 	// Note: numDigits requires an argument ≥ 1.
 	// The |1 changes 0 to 1 without adding an extra digit
@@ -210,6 +224,8 @@ func RuntimeFormatBase10(a []byte, u uint64) int {
 // formatBase10 formats the decimal representation of u into a.
 // The caller is responsible for ensuring that a is big enough to hold u.
 // If a is too big, leading zeros will be filled in as needed.
+//
+// vet:borrow a
 func formatBase10(a []byte, u uint64) {
 	nd := len(a)
 	for nd >= 8 {

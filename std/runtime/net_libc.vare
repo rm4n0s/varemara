@@ -16,18 +16,26 @@ func cbind(fd int32, addr unsafe.Pointer, n uint32) int32
 //vare:extern listen
 func clisten(fd, backlog int32) int32
 
+// vet:borrow n
+//
 //vare:extern accept4
 func caccept4(fd int32, addr unsafe.Pointer, n *uint32, flags int32) int32
 
+// vet:borrow n
+//
 //vare:extern getsockname
 func cgetsockname(fd int32, addr unsafe.Pointer, n *uint32) int32
 
+// vet:borrow n
+//
 //vare:extern getpeername
 func cgetpeername(fd int32, addr unsafe.Pointer, n *uint32) int32
 
 //vare:extern setsockopt
 func csetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int32
 
+// vet:borrow size
+//
 //vare:extern getsockopt
 func cgetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int32
 
@@ -37,6 +45,8 @@ func cshutdown(fd, how int32) int32
 //vare:extern sendto
 func csendto(fd int32, p unsafe.Pointer, n uintptr, flags int32, to unsafe.Pointer, size uint32) int
 
+// vet:borrow size
+//
 //vare:extern recvfrom
 func crecvfrom(fd int32, p unsafe.Pointer, n uintptr, flags int32, from unsafe.Pointer, size *uint32) int
 
@@ -79,14 +89,17 @@ func osBind(fd int32, addr unsafe.Pointer, n uint32) int { return zeroed(cbind(f
 
 func osListen(fd, backlog int32) int { return zeroed(clisten(fd, backlog)) }
 
+// vet:borrow n
 func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
 	return sized(int(caccept4(fd, addr, n, sockNonblock|sockCloexec)))
 }
 
+// vet:borrow n
 func osGetsockname(fd int32, addr unsafe.Pointer, n *uint32) int {
 	return zeroed(cgetsockname(fd, addr, n))
 }
 
+// vet:borrow n
 func osGetpeername(fd int32, addr unsafe.Pointer, n *uint32) int {
 	return zeroed(cgetpeername(fd, addr, n))
 }
@@ -95,6 +108,7 @@ func osSetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int 
 	return zeroed(csetsockopt(fd, level, name, value, size))
 }
 
+// vet:borrow size
 func osGetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int {
 	return zeroed(cgetsockopt(fd, level, name, value, size))
 }
@@ -105,14 +119,17 @@ func osSendto(fd int32, p unsafe.Pointer, n int, flags int32, to unsafe.Pointer,
 	return sized(csendto(fd, p, uintptr(n), flags, to, size))
 }
 
+// vet:borrow size
 func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Pointer, size *uint32) (int, int) {
 	return sized(crecvfrom(fd, p, uintptr(n), flags, from, size))
 }
 
+// vet:borrow m
 func osSendmsg(fd int32, m *Msghdr, flags int32) (int, int) {
 	return sized(csendmsg(fd, unsafe.Pointer(m), flags))
 }
 
+// vet:borrow m
 func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) {
 	return sized(crecvmsg(fd, unsafe.Pointer(m), flags))
 }

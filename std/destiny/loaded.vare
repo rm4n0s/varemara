@@ -31,6 +31,8 @@ const loadedLine = -1
 
 // keep returns the text s as memory of the tree, which holds each
 // different text once. The mutex is held.
+//
+// vet:borrow s
 func (t *Tree) keep(s string) string {
 	if s == "" {
 		return ""
@@ -46,6 +48,10 @@ func (t *Tree) keep(s string) string {
 // package, and, where a description of the program has its file, the
 // name of the type alone, so that the frame is written back as it was
 // read. The mutex is held. No memory is a panic, as for new.
+//
+// vet:borrow pkg
+// vet:borrow structName
+// vet:borrow funcName
 func (t *Tree) desc(pkg, structName, funcName string) *runtime.FuncDesc {
 	key := descKey{pkg: t.keep(pkg), structName: t.keep(structName), funcName: t.keep(funcName)}
 	if fd, ok := t.descs[key]; ok {
@@ -74,6 +80,9 @@ func (t *Tree) desc(pkg, structName, funcName string) *runtime.FuncDesc {
 // ownTag returns the tag that the tree has for the name of a tag of a
 // recording at a step, which it makes when it has none. The mutex is
 // held.
+//
+// vet:borrow fn
+// vet:borrow name
 func (t *Tree) ownTag(fn, name string) *runtime.Tag {
 	key := tagKey{fn: t.keep(fn), name: t.keep(name)}
 	if tg, ok := t.owned[key]; ok {
@@ -91,6 +100,8 @@ func (t *Tree) ownTag(fn, name string) *runtime.Tag {
 
 // loadedPath returns the path of the tree with the steps given, each a
 // description of the tree, and marks it as read back.
+//
+// vet:borrow steps
 func (t *Tree) loadedPath(steps []runtime.Step) *Path {
 	p := t.intern(steps)
 	p.loaded = true
@@ -99,6 +110,8 @@ func (t *Tree) loadedPath(steps []runtime.Step) *Path {
 
 // loadedLineOf returns the line of the tag with the name given at a
 // path that was read back.
+//
+// vet:borrow name
 func (t *Tree) loadedLineOf(p *Path, name string) *line {
 	fn := ""
 	if n := len(p.steps); n > 0 {
@@ -110,6 +123,8 @@ func (t *Tree) loadedLineOf(p *Path, name string) *line {
 // adopt returns the line of this tree for a line of another tree that
 // was read back: the same steps and the same tag, as descriptions of
 // this tree. Nobody else has the tree yet.
+//
+// vet:borrow ln
 func (t *Tree) adopt(ln *line) *line {
 	from := ln.path.steps
 	var buf [stackSteps]runtime.Step
@@ -137,6 +152,9 @@ func (t *Tree) adopt(ln *line) *line {
 // the name given at the path, the tick, and the n pairs of metadata at
 // metas, whose keys are texts of the tree. The mutex is held. No memory
 // is a panic, as for new.
+//
+// vet:borrow name
+// vet:borrow metas
 func (t *Tree) addLoaded(p *Path, name string, tick int, metas *runtime.Meta, n int) {
 	ln := t.loadedLineOf(p, name)
 	l := new(Leaf, t.alloc)
@@ -162,6 +180,8 @@ func (t *Tree) addLoaded(p *Path, name string, tick int, metas *runtime.Meta, n 
 
 // stringBits returns the address of the string variable as a Meta has
 // it for a string value.
+//
+// vet:borrow s
 func stringBits(s *string) uint64 {
 	return uint64(uintptr(unsafe.Pointer(s)))
 }

@@ -50,6 +50,7 @@ func isTChar(b byte) bool {
 	return false
 }
 
+// vet:borrow s
 func countLeftWhitespace(s string) int {
 	i := 0
 	for i < len(s) {
@@ -311,6 +312,10 @@ func ParseParameter(s string, f func(key, val string)) (ok bool) {
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-key.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeKey(s string) (consumed, rest string, ok bool) {
 	if len(s) == 0 || (!isLCAlpha(s[0]) && s[0] != '*') {
 		return "", s, false
@@ -326,6 +331,10 @@ func consumeKey(s string) (consumed, rest string, ok bool) {
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-an-integer-or-decim.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeIntegerOrDecimal(s string) (consumed, rest string, ok bool) {
 	var i, signOffset, periodIndex int
 	var isDecimal bool
@@ -379,6 +388,8 @@ func consumeIntegerOrDecimal(s string) (consumed, rest string, ok bool) {
 // parsed integer and an ok boolean value, indicating success or not.
 //
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-an-integer-or-decim.
+//
+// vet:borrow s
 func ParseInteger(s string) (parsed int64, ok bool) {
 	if _, rest, ok := consumeIntegerOrDecimal(s); !ok || rest != "" {
 		return 0, false
@@ -396,6 +407,8 @@ func ParseInteger(s string) (parsed int64, ok bool) {
 // parsed decimal and an ok boolean value, indicating success or not.
 //
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-an-integer-or-decim.
+//
+// vet:borrow s
 func ParseDecimal(s string) (parsed float64, ok bool) {
 	if _, rest, ok := consumeIntegerOrDecimal(s); !ok || rest != "" {
 		return 0, false
@@ -411,6 +424,10 @@ func ParseDecimal(s string) (parsed float64, ok bool) {
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-string.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeString(s string) (consumed, rest string, ok bool) {
 	if len(s) == 0 || s[0] != '"' {
 		return "", s, false
@@ -447,6 +464,9 @@ func consumeString(s string) (consumed, rest string, ok bool) {
 // parsed string and an ok boolean value, indicating success or not.
 //
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-string.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func ParseString(s string) (parsed string, ok bool) {
 	if _, rest, ok := consumeString(s); !ok || rest != "" {
 		return "", false
@@ -455,6 +475,10 @@ func ParseString(s string) (parsed string, ok bool) {
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-token
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeToken(s string) (consumed, rest string, ok bool) {
 	if len(s) == 0 || (!isAlpha(s[0]) && s[0] != '*') {
 		return "", s, false
@@ -475,6 +499,9 @@ func consumeToken(s string) (consumed, rest string, ok bool) {
 // parsed token and an ok boolean value, indicating success or not.
 //
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-token
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func ParseToken(s string) (parsed string, ok bool) {
 	if _, rest, ok := consumeToken(s); !ok || rest != "" {
 		return "", false
@@ -483,6 +510,10 @@ func ParseToken(s string) (parsed string, ok bool) {
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-byte-sequence.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeByteSequence(s string) (consumed, rest string, ok bool) {
 	if len(s) == 0 || s[0] != ':' {
 		return "", s, false
@@ -507,6 +538,9 @@ func consumeByteSequence(s string) (consumed, rest string, ok bool) {
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-byte-sequence.
 //
 // Allocates: the bytes are one block of a, which the caller frees with free(parsed, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func ParseByteSequence(s string, a mem.Allocator = context.allocator) (parsed []byte, ok bool) {
 	if _, rest, ok := consumeByteSequence(s); !ok || rest != "" {
 		return nil, false
@@ -515,6 +549,10 @@ func ParseByteSequence(s string, a mem.Allocator = context.allocator) (parsed []
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-boolean.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeBoolean(s string) (consumed, rest string, ok bool) {
 	if len(s) >= 2 && (s[:2] == "?0" || s[:2] == "?1") {
 		return s[:2], s[2:], true
@@ -528,6 +566,8 @@ func consumeBoolean(s string) (consumed, rest string, ok bool) {
 // parsed boolean and an ok boolean value, indicating success or not.
 //
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-boolean.
+//
+// vet:borrow s
 func ParseBoolean(s string) (parsed bool, ok bool) {
 	if _, rest, ok := consumeBoolean(s); !ok || rest != "" {
 		return false, false
@@ -536,6 +576,10 @@ func ParseBoolean(s string) (parsed bool, ok bool) {
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-date.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeDate(s string) (consumed, rest string, ok bool) {
 	if len(s) == 0 || s[0] != '@' {
 		return "", s, false
@@ -556,6 +600,8 @@ func consumeDate(s string) (consumed, rest string, ok bool) {
 // parsed date and an ok boolean value, indicating success or not.
 //
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-date.
+//
+// vet:borrow s
 func ParseDate(s string) (parsed time.Time, ok bool) {
 	if _, rest, ok := consumeDate(s); !ok || rest != "" {
 		return time.Time{}, false
@@ -568,6 +614,10 @@ func ParseDate(s string) (parsed time.Time, ok bool) {
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#name-parsing-a-display-string.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeDisplayString(s string) (consumed, rest string, ok bool) {
 	// To prevent excessive allocation, especially when input is large, we
 	// maintain a buffer of 4 bytes to keep track of the last rune we
@@ -637,6 +687,9 @@ func consumeDisplayString(s string) (consumed, rest string, ok bool) {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(parsed, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func ParseDisplayString(s string, a mem.Allocator = context.allocator) (parsed string, ok bool) {
 	if _, rest, ok := consumeDisplayString(s); !ok || rest != "" {
 		return "", false
@@ -668,6 +721,10 @@ func ParseDisplayString(s string, a mem.Allocator = context.allocator) (parsed s
 }
 
 // https://www.rfc-editor.org/rfc/rfc9651.html#parse-bare-item.
+//
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func consumeBareItem(s string) (consumed, rest string, ok bool) {
 	if len(s) == 0 {
 		return "", s, false

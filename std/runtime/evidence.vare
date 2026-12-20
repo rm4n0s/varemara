@@ -26,6 +26,8 @@ type TestRun struct {
 // testOf returns the run that the work of the context c is done for: the
 // one of the innermost place that its route goes on in, or the one of the
 // context; nil outside the tests.
+//
+// vet:borrow c
 func testOf(c *Context) *TestRun {
 	for fr := c.Route; fr != nil; fr = fr.Parent {
 		if fr.Fn == &placeDesc {

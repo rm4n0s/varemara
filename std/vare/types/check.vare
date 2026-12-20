@@ -176,6 +176,8 @@ func (info *Info) TypeOf(e ast.Expr) Type {
 }
 
 // ObjectOf returns the object that id declares or uses, or nil.
+//
+// vet:borrow id
 func (info *Info) ObjectOf(id *ast.Ident) Object {
 	if obj := info.Defs[id]; obj != nil {
 		return obj
@@ -375,6 +377,8 @@ func (check *Checker) processDelayed() {
 
 // qualifier leaves out the name of the package being checked: in a message
 // its types are written as its source writes them.
+//
+// vet:borrow pkg
 func (check *Checker) qualifier(pkg *Package) string {
 	if pkg == check.pkg {
 		return ""
@@ -390,6 +394,8 @@ func (check *Checker) typeString(t Type) string {
 // sprintf is fmt.Sprintf for messages: an operand, a type, an expression
 // and an object are written as a message shows them. The text is memory of
 // context.temp: a message is added to the diagnostics, which copy it.
+//
+// vet:borrow format
 func (check *Checker) sprintf(format string, args ...any) string {
 	// An interface value that holds a string refers to a variable that holds it, made
 	// where the conversion is written: in a loop, one for all the iterations. Each text
@@ -424,10 +430,14 @@ func (check *Checker) sprintf(format string, args ...any) string {
 type msgText string
 
 // String returns the text, in memory of a.
+//
+// vet:result 1 own
 func (m *msgText) String(a mem.Allocator) string { return strings.Clone(string(*m), a) }
 
 // errorf reports a mistake at pos. Inside a repeated constant expression
 // the position is the one of the constant that repeats it.
+//
+// vet:borrow format
 func (check *Checker) errorf(pos scanner.Pos, format string, args ...any) {
 	if check.errpos.IsValid() {
 		pos = check.errpos
@@ -468,6 +478,9 @@ func (check *Checker) skip(node ast.Node) {
 
 // notYet reports the use of something that a later step of
 // docs/IMPLEMENTATION.md implements.
+//
+// vet:borrow what
+// vet:borrow step
 func (check *Checker) notYet(pos scanner.Pos, what, step string) {
 	check.errorf(pos, "%s: not implemented yet (step %s)", what, step)
 }
@@ -489,10 +502,12 @@ func (check *Checker) recordTypeAndValue(x ast.Expr, mode operandMode, typ Type,
 	check.info.Types[x] = TypeAndValue{mode, typ, val}
 }
 
+// vet:borrow id
 func (check *Checker) recordDef(id *ast.Ident, obj Object) {
 	check.info.Defs[id] = obj
 }
 
+// vet:borrow id
 func (check *Checker) recordUse(id *ast.Ident, obj Object) {
 	check.info.Uses[id] = obj
 }
@@ -516,6 +531,8 @@ func (check *Checker) recordUntyped() {
 }
 
 // bitsOf returns the size in bits of the integer type t.
+//
+// vet:borrow t
 func (check *Checker) bitsOf(t *Basic) uint {
 	switch t.kind {
 	case Int8, Uint8:

@@ -17,6 +17,8 @@ type sliceReader struct {
 }
 
 // Read implements io.Reader.
+//
+// vet:borrow p
 func (r *sliceReader) Read(p []byte) int cant EOF {
 	if r.pos >= len(r.data) {
 		fail EOF("EOF")

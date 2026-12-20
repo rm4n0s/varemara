@@ -14,6 +14,8 @@ import "simd"
 // From 32 pixels on the maximum of the bytes is taken 16 at a time, four
 // vectors before each step; below it the loop of Go is as fast, and is
 // written out here, so that no call is made for a short frame.
+//
+// vet:borrow pix
 func pixelsBelow(pix []byte, n int) bool {
 	if simd.Enabled() && len(pix) >= 32 && n > 0 && n < 256 {
 		return maxBelow(pix, n)
@@ -29,6 +31,8 @@ func pixelsBelow(pix []byte, n int) bool {
 // maxBelow is the vector version of pixelsBelow for 32 pixels or more and a
 // limit of 1 to 255, a function of its own so that the short rows do not pay
 // for the frame of the vectors.
+//
+// vet:borrow pix
 func maxBelow(pix []byte, n int) bool {
 	var m0, m1, m2, m3 simd.U8x16
 	i := 0
@@ -52,6 +56,8 @@ func maxBelow(pix []byte, n int) bool {
 
 // pixelsBelowGeneric is the loop of Go's readImageDescriptor that checks the
 // color indexes.
+//
+// vet:borrow pix
 func pixelsBelowGeneric(pix []byte, n int) bool {
 	for _, pixel := range pix {
 		if int(pixel) >= n {

@@ -244,6 +244,8 @@ func groupView(as []Attr) Value {
 }
 
 // countEmptyGroups returns the number of empty group values in its argument.
+//
+// vet:borrow as
 func countEmptyGroups(as []Attr) int {
 	n := 0
 	for i := range as {
@@ -378,6 +380,8 @@ const valueBytes = 128
 //
 // Allocates: the string is one block of a, freed with strings.Free, for a
 // Value of kind String too. [Value.AppendString] needs no string.
+//
+// vet:result 1 own
 func (v Value) String(a mem.Allocator = context.allocator) string {
 	if v.Kind() == KindString {
 		return strings.Clone(v.str(), a)
@@ -391,11 +395,17 @@ func (v Value) String(a mem.Allocator = context.allocator) string {
 }
 
 // cloneString returns the bytes of b as a string of a.
+//
+// vet:borrow b
+// vet:result 1 own
 func cloneString(b []byte, a mem.Allocator) string {
 	return strings.Clone(textOf(b), a)
 }
 
 // cloneBytes returns a copy of b, one block of a.
+//
+// vet:borrow b
+// vet:result 1 own
 func cloneBytes(b []byte, a mem.Allocator) []byte {
 	c := make([]byte, len(b), a)
 	copy(c, b)
@@ -403,6 +413,9 @@ func cloneBytes(b []byte, a mem.Allocator) []byte {
 }
 
 // textOf returns the bytes of b as a string that is a view of them.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func textOf(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -419,6 +432,9 @@ type sliceHeader struct {
 
 // viewOf returns the slice of the n values at p, which is nil when there
 // are none. It is Go's unsafe.Slice.
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func viewOf[T any](p *T, n int) []T {
 	h := sliceHeader{data: unsafe.Pointer(p), len: n, cap: n}
 	return *(*[]T)(unsafe.Pointer(&h))

@@ -15,17 +15,25 @@ import (
 )
 
 // isByte reports whether a cutset or a set of characters is one byte of ASCII.
+//
+// vet:borrow chars
 func isByte(chars string) bool {
 	return len(chars) == 1 && chars[0] < utf8.RuneSelf
 }
 
 // stringOf returns the bytes of b, which is not empty, as a string.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func stringOf(b []byte) string {
 	return unsafe.String(&b[0], len(b))
 }
 
 // splitByte is genSplit for a separator of one byte c: the places of c in 64
 // bytes of s are the bits of one number. n is not 0, and s is not empty.
+//
+// vet:borrow sep
+// vet:result 1 own
 func splitByte(s, sep string, sepSave, n int, al mem.Allocator) []string {
 	c := sep[0]
 	b := bytesOf(s)
@@ -71,6 +79,8 @@ func splitByte(s, sep string, sepSave, n int, al mem.Allocator) []string {
 
 // fieldsSIMD is Fields. The white space of 64 bytes is the bits of one number:
 // a field starts and ends where a bit differs from the one before it.
+//
+// vet:result 1 own
 func fieldsSIMD(s string, al mem.Allocator) []string {
 	b := bytesOf(s)
 	// Up to 128 bytes the white space is found once, and two numbers hold it
@@ -129,6 +139,9 @@ func fieldsSIMD(s string, al mem.Allocator) []string {
 // toUpperSIMD is ToUpper, and toLowerSIMD ToLower: the scan for the letters
 // and the change of their case take 16 or 32 bytes at once. s has 16 bytes or
 // more.
+//
+// vet:borrow s
+// vet:result 1 own
 func toUpperSIMD(s string, a mem.Allocator) string {
 	isASCII, hasLower := bytealg.ScanLetters(bytesOf(s), 'a')
 	if isASCII {
@@ -143,6 +156,8 @@ func toUpperSIMD(s string, a mem.Allocator) string {
 	return Map(unicode.ToUpper, s, a)
 }
 
+// vet:borrow s
+// vet:result 1 own
 func toLowerSIMD(s string, a mem.Allocator) string {
 	isASCII, hasUpper := bytealg.ScanLetters(bytesOf(s), 'A')
 	if isASCII {
@@ -175,6 +190,8 @@ func (r *byteStringReplacer) prepare() {
 // prepare notes what the version with vectors of a genericReplacer needs: the
 // set of the bytes that an old string starts with. Without an empty old string
 // no match starts anywhere else.
+//
+// vet:borrow oldnew
 func (r *genericReplacer) prepare(oldnew []string) {
 	if r.root.priority != 0 {
 		return
@@ -190,6 +207,9 @@ func (r *genericReplacer) prepare(oldnew []string) {
 }
 
 // indexAnySIMD is IndexAny for 32 bytes and more.
+//
+// vet:borrow s
+// vet:borrow chars
 func indexAnySIMD(s string, chars string) int {
 	if bytealg.HasShuffle {
 		if i, ascii := bytealg.IndexAnyOf(bytesOf(s), chars); ascii {
@@ -200,6 +220,9 @@ func indexAnySIMD(s string, chars string) int {
 }
 
 // lastIndexAnySIMD is LastIndexAny for 32 bytes and more.
+//
+// vet:borrow s
+// vet:borrow chars
 func lastIndexAnySIMD(s string, chars string) int {
 	if isByte(chars) {
 		return bytealg.LastIndexByteString(s, chars[0])
@@ -213,6 +236,9 @@ func lastIndexAnySIMD(s string, chars string) int {
 }
 
 // toTitleSIMD is ToTitle: the title case of an ASCII letter is its upper case.
+//
+// vet:borrow s
+// vet:result 1 own
 func toTitleSIMD(s string, a mem.Allocator) string {
 	if isASCII, _ := bytealg.ScanLetters(bytesOf(s), 'a'); !isASCII {
 		return toTitleGeneric(s, a)
@@ -224,6 +250,10 @@ func toTitleSIMD(s string, a mem.Allocator) string {
 // or UTF-8 that utf8.ValidString checks with vectors: from 128 bytes behind its
 // first that is not ASCII. The rest is the ported code's, which looks at every
 // rune and is as fast as a check that does the same.
+//
+// vet:borrow s
+// vet:borrow replacement
+// vet:result 1 own
 func toValidUTF8SIMD(s, replacement string, a mem.Allocator) string {
 	i := bytealg.IndexNonASCII(bytesOf(s))
 	if i < len(s) && (len(s)-i < 128 || !utf8.ValidString(s[i:])) {
@@ -235,6 +265,9 @@ func toValidUTF8SIMD(s, replacement string, a mem.Allocator) string {
 
 // equalFoldSIMD is EqualFold for 64 bytes and more: what is ASCII and the same
 // at the start is left out, and the ported code goes on where that ends.
+//
+// vet:borrow s
+// vet:borrow t
 func equalFoldSIMD(s, t string) bool {
 	n := min(len(s), len(t))
 	i := bytealg.IndexNotFold(s[:n], t[:n])

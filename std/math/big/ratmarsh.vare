@@ -30,6 +30,8 @@ func (x *Rat) AppendText(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are one block of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (x *Rat) MarshalText(a mem.Allocator = context.allocator) []byte {
 	s := x.RatString(a)
 	return bytesAt(unsafe.Pointer(unsafe.StringData(s)), len(s))
@@ -41,6 +43,8 @@ func (x *Rat) MarshalText(a mem.Allocator = context.allocator) []byte {
 //
 // The words of a number that has none yet are memory of a; a number that has
 // some keeps its allocator. [Rat.Free] gives them back.
+//
+// vet:borrow text
 func (z *Rat) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant CannotUnmarshal {
 	// The words come from a, and the error from the caller: a may be an
 	// arena that goes before the error does.

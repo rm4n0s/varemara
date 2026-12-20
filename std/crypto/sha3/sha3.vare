@@ -15,6 +15,8 @@ import (
 )
 
 // Sum224 returns the SHA3-224 hash of data.
+//
+// vet:borrow data
 func Sum224(data []byte) [28]byte {
 	var out [28]byte
 	h := sha3.New224()
@@ -24,6 +26,8 @@ func Sum224(data []byte) [28]byte {
 }
 
 // Sum256 returns the SHA3-256 hash of data.
+//
+// vet:borrow data
 func Sum256(data []byte) [32]byte {
 	var out [32]byte
 	h := sha3.New256()
@@ -33,6 +37,8 @@ func Sum256(data []byte) [32]byte {
 }
 
 // Sum384 returns the SHA3-384 hash of data.
+//
+// vet:borrow data
 func Sum384(data []byte) [48]byte {
 	var out [48]byte
 	h := sha3.New384()
@@ -42,6 +48,8 @@ func Sum384(data []byte) [48]byte {
 }
 
 // Sum512 returns the SHA3-512 hash of data.
+//
+// vet:borrow data
 func Sum512(data []byte) [64]byte {
 	var out [64]byte
 	h := sha3.New512()
@@ -55,6 +63,9 @@ func Sum512(data []byte) [64]byte {
 //
 // Allocates: the output is new memory of a, which the caller frees with
 // free(out, a).
+//
+// vet:borrow data
+// vet:result 1 own
 func SumSHAKE128(data []byte, length int, a mem.Allocator = context.allocator) []byte {
 	out := make([]byte, length, a)
 	h := sha3.NewShake128()
@@ -68,6 +79,9 @@ func SumSHAKE128(data []byte, length int, a mem.Allocator = context.allocator) [
 //
 // Allocates: the output is new memory of a, which the caller frees with
 // free(out, a).
+//
+// vet:borrow data
+// vet:result 1 own
 func SumSHAKE256(data []byte, length int, a mem.Allocator = context.allocator) []byte {
 	out := make([]byte, length, a)
 	h := sha3.NewShake256()
@@ -113,6 +127,8 @@ func (s *SHA3) init() {
 
 // Write absorbs more data into the hash's state. It returns len(p) and never
 // fails.
+//
+// vet:borrow p
 func (s *SHA3) Write(p []byte) int {
 	s.init()
 	return s.s.Write(p)
@@ -148,6 +164,8 @@ func (s *SHA3) BlockSize() int {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *SHA3) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	s.init()
 	return s.s.MarshalBinary(a)
@@ -165,6 +183,8 @@ func (s *SHA3) AppendBinary(p [dynamic]byte) [dynamic]byte {
 // sha3.Digest.UnmarshalBinary of crypto/internal/sha3, InvalidSize,
 // InvalidIdentifier, InvalidFunction and InvalidState; the hash is then as before.
 // It takes no memory: the allocator is there for encoding.BinaryUnmarshaler.
+//
+// vet:borrow data
 func (s *SHA3) UnmarshalBinary(data []byte, _ mem.Allocator = context.allocator) cant {
 	s.init()
 	try s.s.UnmarshalBinary(data)
@@ -220,6 +240,9 @@ func NewSHAKE256() SHAKE {
 // separation. When N and S are both empty, this is equivalent to NewSHAKE128.
 //
 // Allocates: N and S are copied into memory of a, which Free gives back.
+//
+// vet:borrow N
+// vet:borrow S
 func NewCSHAKE128(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
 	return SHAKE{sha3.NewCShake128(N, S, a)}
 }
@@ -231,6 +254,9 @@ func NewCSHAKE128(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
 // separation. When N and S are both empty, this is equivalent to NewSHAKE256.
 //
 // Allocates: N and S are copied into memory of a, which Free gives back.
+//
+// vet:borrow N
+// vet:borrow S
 func NewCSHAKE256(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
 	return SHAKE{sha3.NewCShake256(N, S, a)}
 }
@@ -239,6 +265,8 @@ func NewCSHAKE256(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
 //
 // It panics if any output has already been read. It returns len(p) and never
 // fails.
+//
+// vet:borrow p
 func (s *SHAKE) Write(p []byte) int {
 	s.init()
 	return s.s.Write(p)
@@ -247,6 +275,8 @@ func (s *SHAKE) Write(p []byte) int {
 // Read squeezes more output from the XOF.
 //
 // Any call to Write after a call to Read will panic. It fills p and never fails.
+//
+// vet:borrow p
 func (s *SHAKE) Read(p []byte) int {
 	s.init()
 	return s.s.Read(p)
@@ -268,6 +298,8 @@ func (s *SHAKE) BlockSize() int {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *SHAKE) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	s.init()
 	return s.s.MarshalBinary(a)
@@ -285,6 +317,8 @@ func (s *SHAKE) AppendBinary(p [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the N and the S of a cSHAKE are kept, in the memory that s has, or in
 // new memory of a when it has none. Free gives it back.
+//
+// vet:borrow data
 func (s *SHAKE) UnmarshalBinary(data []byte, a mem.Allocator = context.allocator) cant {
 	s.init()
 	try s.s.UnmarshalBinary(data, a)

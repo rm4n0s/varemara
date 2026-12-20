@@ -107,6 +107,8 @@ func (r *Root) decref() {
 }
 
 // modeAt asks about the mode of the name below the directory parent.
+//
+// vet:borrow name
 func modeAt(parent int, name string) (mode FileMode, code int) {
 	var st runtime.FileStat
 	if code = lstatat(parent, name, &st); code != 0 {
@@ -126,6 +128,10 @@ func modeAt(parent int, name string) (mode FileMode, code int) {
 // endsInSlash reports whether the path ends in one or more slashes. The parts
 // are memory of context.allocator, which the caller frees; they are views of
 // s, of the prefix and of the suffix, which must live as long.
+//
+// vet:borrow prefix
+// vet:borrow suffix
+// vet:result 1 own
 func splitPathInRoot(s string, prefix, suffix []string) (parts []string, endsInSlash bool, code int) {
 	if len(s) == 0 {
 		return nil, false, rootErrEmpty
@@ -180,6 +186,9 @@ func splitPathInRoot(s string, prefix, suffix []string) (parts []string, endsInS
 }
 
 // equalParts reports whether two lists of parts are alike.
+//
+// vet:borrow a
+// vet:borrow b
 func equalParts(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -193,6 +202,9 @@ func equalParts(a, b []string) bool {
 }
 
 // joinParts joins the parts with the separator, in memory of context.allocator.
+//
+// vet:borrow parts
+// vet:result 1 own
 func joinParts(parts []string) string { return strings.Join(parts, "/") }
 
 // doInRoot performs an operation on a path in a Root.
@@ -223,6 +235,8 @@ func joinParts(parts []string) string { return strings.Join(parts, "/") }
 //
 // The result is 0, an error number, or one of the rootErr... numbers. The
 // walk is the caller's: it frees it.
+//
+// vet:borrow w
 func (r *Root) doInRoot(w *rootWalk, name string, flags int, openDirFunc func(parent int, name string) (int, int), f func(parent int, name string, endsInSlash bool) int) (code int) {
 	if code = r.incref(); code != 0 {
 		return code

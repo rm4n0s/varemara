@@ -23,6 +23,10 @@ import "simd"
 //
 // Constant time: the loop counts the blocks; the places in _K and in p are
 // fixed.
+//
+// vet:borrow dig
+// vet:borrow p
+//
 //vare:cpu sha,ssse3
 func blockSHANI(dig *Digest, p []byte) {
 	// The state as the instructions take it: the words a, b, e, f from the

@@ -30,6 +30,8 @@ func isUnion(e ast.Expr) bool {
 
 // constraintOnly reports whether i can be used only as a constraint: it
 // has a list of types or needs comparable.
+//
+// vet:borrow i
 func constraintOnly(i *Interface) bool {
 	return needsComparable(i, nil) || len(allUnions(i, nil, nil)) > 0
 }
@@ -56,6 +58,9 @@ func allUnions(i *Interface, seen []*Interface, list [][]*term) [][]*term {
 
 // unionString writes a list of types, T | ~U.
 // Allocates: the text, in memory of a.
+//
+// vet:borrow terms
+// vet:result 1 own
 func unionString(terms []*term, qf Qualifier, a mem.Allocator = context.allocator) string {
 	context.allocator = context.temp
 	var b typeWriter
@@ -63,6 +68,8 @@ func unionString(terms []*term, qf Qualifier, a mem.Allocator = context.allocato
 	return strings.Clone(b.String(), a)
 }
 
+// vet:borrow b
+// vet:borrow terms
 func writeUnion(b *typeWriter, terms []*term, qf Qualifier, visited []Type) {
 	for i, tm := range terms {
 		if i > 0 {
@@ -113,6 +120,7 @@ type termCheck struct {
 	single bool
 }
 
+// vet:borrow check
 func (c *termCheck) run(check *Checker) {
 	t, pos := c.t, c.pos
 	if !isValid(t.typ) {
@@ -132,6 +140,8 @@ func (c *termCheck) run(check *Checker) {
 }
 
 // inUnion reports whether the type t is in the list of types.
+//
+// vet:borrow terms
 func (check *Checker) inUnion(t Type, terms []*term) bool {
 	for _, tm := range terms {
 		if !isValid(tm.typ) {
@@ -152,6 +162,8 @@ func (check *Checker) inUnion(t Type, terms []*term) bool {
 
 // notInUnion says why the type t is not in the list of types: which the
 // list is, or that a "~" seems to be missing.
+//
+// vet:borrow terms
 func (check *Checker) notInUnion(t Type, terms []*term) string {
 	for _, tm := range terms {
 		if !tm.tilde && isValid(tm.typ) && Identical(t.Underlying(), tm.typ) {

@@ -290,6 +290,8 @@ func (d *decoder) readByteStuffedByte() byte cant Format {
 
 // readFull reads exactly len(p) bytes into p. It does not care about byte
 // stuffing.
+//
+// vet:borrow p
 func (d *decoder) readFull(p []byte) cant {
 	// Unread the overshot bytes, if any.
 	if d.bytes.nUnreadable != 0 {

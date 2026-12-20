@@ -59,6 +59,9 @@ const (
 //
 // Allocates: the path is new memory of a, also when it is equal to the
 // argument, which the caller frees with strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Clean(path string, a mem.Allocator = context.allocator) string {
 	return filepathlite.Clean(path, a)
 }
@@ -77,6 +80,8 @@ func Clean(path string, a mem.Allocator = context.allocator) string {
 // IsLocal is a purely lexical operation.
 // In particular, it does not account for the effect of any symbolic links
 // that may exist in the filesystem.
+//
+// vet:borrow path
 func IsLocal(path string) bool {
 	return filepathlite.IsLocal(path)
 }
@@ -94,6 +99,9 @@ func IsLocal(path string) bool {
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Localize(path string, a mem.Allocator = context.allocator) string cant InvalidPath {
 	// The function below has the same tag, which a program cannot name:
 	// it is of a package of the library alone.
@@ -111,6 +119,9 @@ func Localize(path string, a mem.Allocator = context.allocator) string cant Inva
 // Allocates: the path is new memory of a, also when it is equal to the
 // argument (it always is where Separator is the slash), which the caller
 // frees with strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func ToSlash(path string, a mem.Allocator = context.allocator) string {
 	return filepathlite.ToSlash(path, a)
 }
@@ -125,6 +136,9 @@ func ToSlash(path string, a mem.Allocator = context.allocator) string {
 // Allocates: the path is new memory of a, also when it is equal to the
 // argument (it always is where Separator is the slash), which the caller
 // frees with strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func FromSlash(path string, a mem.Allocator = context.allocator) string {
 	return filepathlite.FromSlash(path, a)
 }
@@ -137,6 +151,8 @@ func FromSlash(path string, a mem.Allocator = context.allocator) string {
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a); the strings in it are parts of path. The empty list is
 // no memory.
+//
+// vet:result 1 own
 func SplitList(path string, a mem.Allocator = context.allocator) []string {
 	return splitList(path, a)
 }
@@ -148,6 +164,10 @@ func SplitList(path string, a mem.Allocator = context.allocator) []string {
 // The returned values have the property that path = dir+file.
 //
 // The two strings are parts of path.
+//
+// vet:borrow path
+// vet:result 1 borrow path
+// vet:result 2 borrow path
 func Split(path string) (dir, file string) {
 	return filepathlite.Split(path)
 }
@@ -162,6 +182,8 @@ func Split(path string) (dir, file string) {
 //
 // Allocates: the path is new memory of context.allocator, which the
 // caller frees with strings.Free(path). JoinIn takes another allocator.
+//
+// vet:result 1 own
 func Join(elem ...string) string {
 	return join(elem, context.allocator)
 }
@@ -172,6 +194,8 @@ func Join(elem ...string) string {
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(path, a). What it joins before it cleans is memory of a
 // too, which it frees.
+//
+// vet:result 1 own
 func JoinIn(a mem.Allocator, elem ...string) string {
 	return join(elem, a)
 }
@@ -182,6 +206,9 @@ func JoinIn(a mem.Allocator, elem ...string) string {
 // no dot.
 //
 // The extension is a part of path.
+//
+// vet:borrow path
+// vet:result 1 borrow path
 func Ext(path string) string {
 	return filepathlite.Ext(path)
 }
@@ -189,6 +216,8 @@ func Ext(path string) string {
 // Go has EvalSymlinks here; it is in symlink.vare, with what it does.
 
 // IsAbs reports whether the path is absolute.
+//
+// vet:borrow path
 func IsAbs(path string) bool {
 	return filepathlite.IsAbs(path)
 }
@@ -204,6 +233,9 @@ func IsAbs(path string) bool {
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(path, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Abs(path string, a mem.Allocator = context.allocator) string cant {
 	return try abs(path, a)
 }
@@ -231,6 +263,10 @@ func unixAbs(path string, a mem.Allocator) string cant {
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(path, a). The two paths that Rel cleans are memory of
 // context.allocator, which it frees.
+//
+// vet:borrow basePath
+// vet:borrow targPath
+// vet:result 1 own
 func Rel(basePath, targPath string, a mem.Allocator = context.allocator) string cant CantMakeRelative {
 	baseVol := VolumeName(basePath)
 	targVol := VolumeName(targPath)
@@ -503,6 +539,9 @@ func Base(path string) string {
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(dir, a).
+//
+// vet:borrow path
+// vet:result 1 own
 func Dir(path string, a mem.Allocator = context.allocator) string {
 	return filepathlite.Dir(path, a)
 }
@@ -513,6 +552,9 @@ func Dir(path string, a mem.Allocator = context.allocator) string {
 // On other platforms it returns "".
 //
 // The name is a part of path.
+//
+// vet:borrow path
+// vet:result 1 borrow path
 func VolumeName(path string) string {
 	return filepathlite.VolumeName(path)
 }

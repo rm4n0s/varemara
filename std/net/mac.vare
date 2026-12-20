@@ -17,6 +17,8 @@ type HardwareAddr struct {
 
 // HardwareAddrFromSlice returns the address with the bytes of b: Go's
 // net.HardwareAddr(b). ok is false for more than 20 bytes.
+//
+// vet:borrow b
 func HardwareAddrFromSlice(b []byte) (hw HardwareAddr, ok bool) {
 	if len(b) > len(hw.b) {
 		return hw, false
@@ -36,6 +38,8 @@ func (a *HardwareAddr) Bytes() []byte { return a.b[:a.n] }
 //
 // Allocates: the string is new memory of al, which the caller frees with
 // strings.Free(s, al).
+//
+// vet:result 1 own
 func (a HardwareAddr) String(al mem.Allocator = context.allocator) string {
 	if a.n == 0 {
 		return ""
@@ -66,6 +70,8 @@ func (a HardwareAddr) String(al mem.Allocator = context.allocator) string {
 //
 // Anything else is InvalidMAC, whose metadata is "addr" (the field Addr of Go's
 // AddrError).
+//
+// vet:borrow s
 func ParseMAC(s string) (hw HardwareAddr) cant InvalidMAC {
 	hw, ok := parseMAC(s)
 	if !ok {
@@ -74,6 +80,7 @@ func ParseMAC(s string) (hw HardwareAddr) cant InvalidMAC {
 	return hw
 }
 
+// vet:borrow s
 func parseMAC(s string) (hw HardwareAddr, ok bool) {
 	if len(s) < 12 {
 		return hw, false

@@ -40,6 +40,8 @@ var rc = [24]uint64{
 //
 // (The rotations are written out: the native backend would make a call of
 // each bits.RotateLeft, and the hash would take twice the time.)
+//
+// vet:borrow da
 func keccakF1600Generic(da *[200]byte) {
 	// (Go goes another way on a big-endian processor, which Varemara has none of.)
 	a := (*[25]uint64)(unsafe.Pointer(da))

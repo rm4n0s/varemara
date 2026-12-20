@@ -12,6 +12,8 @@ const textFrom = 256
 // textPrefix is how many bytes at the start of data, in blocks of 16, are none
 // that binary data has (section 5, step 4 of the standard): 0x00 to 0x08, 0x0B,
 // 0x0E to 0x1A and 0x1C to 0x1F.
+//
+// vet:borrow data
 func textPrefix(data []byte) int {
 	c9, c11 := simd.SplatU8x16(0x09), simd.SplatU8x16(0x0B)
 	c14, c13 := simd.SplatU8x16(0x0E), simd.SplatU8x16(0x1B-0x0E)

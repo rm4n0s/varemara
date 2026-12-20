@@ -11,6 +11,8 @@ import (
 
 // hidden reports whether the field f belongs to another package and is
 // not exported: the package being checked cannot name it (SPEC §4.1).
+//
+// vet:borrow f
 func (check *Checker) hidden(f *Var) bool {
 	return f.pkg != nil && f.pkg != check.pkg && !f.Exported()
 }
@@ -136,6 +138,9 @@ func (check *Checker) unusedImports() {
 // qualified checks "pkg.Name", the name sel of the package that pn stands
 // for, and puts what it names into x: a constant, a variable, a function
 // or a type.
+//
+// vet:borrow x
+// vet:borrow pn
 func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 	pn.used = true
 	x.mode = invalid
@@ -202,6 +207,8 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 // functions that read a value through it (SPEC P17, std/runtime/shape.vare). A
 // program has no reflection. (Go has a map for this; a package of the library
 // builds no table when a program starts, so this is a switch.)
+//
+// vet:borrow name
 func isStdOnly(name string) bool {
 	switch name {
 	case "Shape", "ShapeField", "ShapeVia", "TypeOf", "DataOf", "IfaceOf", "OnePointer", "ZeroBlock", "InterfaceOf",
@@ -219,6 +226,8 @@ func isStdOnly(name string) bool {
 // package of the standard library may write, since with them an error is made of
 // parts (std/runtime/errjson.vare): the one way to an error other than fail is
 // errors.FromJson (SPEC §9.8).
+//
+// vet:borrow name
 func isErrorPart(name string) bool {
 	switch name {
 	case "OutsideError", "NewOutsideError", "NoMemoryOutsideError", "ErrorRecordSteps":

@@ -8,6 +8,8 @@ import (
 
 // exprWithHint checks e as expr does. A composite literal without a type,
 // an element of another literal, has the type hint.
+//
+// vet:borrow x
 func (check *Checker) exprWithHint(x *operand, e ast.Expr, hint Type) {
 	if lit, ok := e.(*ast.CompositeLit); ok && lit.Type == nil {
 		check.compositeLit(x, lit, hint)
@@ -22,6 +24,8 @@ func (check *Checker) exprWithHint(x *operand, e ast.Expr, hint Type) {
 // route, an expression that names one function, method or tag is a route
 // of one step (SPEC §8.6), also when the name could not stand there as a
 // value: a generic function, a method with a pointer receiver.
+//
+// vet:borrow x
 func (check *Checker) exprFor(x *operand, e ast.Expr, T Type) {
 	if T != nil && isRoute(T) && check.oneStepRoute(x, e) {
 		return
@@ -32,6 +36,9 @@ func (check *Checker) exprFor(x *operand, e ast.Expr, T Type) {
 // compositeLit checks a composite literal. hint is the type of a literal
 // that has none written: it is an element of a literal of an array, a
 // slice or a map.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 	x.mode = invalid
 
@@ -121,6 +128,8 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 }
 
 // useElts checks the elements of a literal that has a mistake already.
+//
+// vet:borrow elts
 func (check *Checker) useElts(elts []ast.Expr) {
 	for _, e := range elts {
 		if kv, _ := e.(*ast.KeyValueExpr); kv != nil {
@@ -136,6 +145,9 @@ func (check *Checker) useElts(elts []ast.Expr) {
 
 // structLit checks the elements of a literal of the struct type utyp,
 // whose type as written is base.
+//
+// vet:borrow e
+// vet:borrow utyp
 func (check *Checker) structLit(e *ast.CompositeLit, base Type, utyp *Struct) {
 	if len(e.Elts) == 0 {
 		return
@@ -223,6 +235,8 @@ func (check *Checker) structLit(e *ast.CompositeLit, base Type, utyp *Struct) {
 // with the element type typ. length is the length of the array, or
 // negative when the literal decides it. It returns the length the
 // elements need: one more than the largest index.
+//
+// vet:borrow elts
 func (check *Checker) indexedElts(elts []ast.Expr, typ Type, length int64) int64 {
 	visited := make(map[int64]bool, context.temp)
 	var index, max int64

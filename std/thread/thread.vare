@@ -59,6 +59,8 @@ func roundUp(n uintptr) uintptr {
 //
 // A tree that records gets the outcome Started of the thread that calls
 // Start, before f runs.
+//
+// vet:result 1 own
 func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant StartFailed grows Started {
 	if f == nil {
 		panic("thread: Start of a nil function")

@@ -147,6 +147,8 @@ func (s *Signature) WithoutReceiver() *Signature {
 }
 
 // pkgPath is the import path of a package, empty for none.
+//
+// vet:borrow p
 func pkgPath(p *Package) string {
 	if p == nil {
 		return ""

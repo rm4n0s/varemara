@@ -31,6 +31,8 @@ const valueFrom = 128
 var vectors = simd.Enabled()
 
 // lineEnd returns the index of the first '\r' or '\n' of p, or len(p).
+//
+// vet:borrow p
 func lineEnd(p []byte) int {
 	cr, lf := simd.SplatU8x16('\r'), simd.SplatU8x16('\n')
 	i := 0
@@ -51,6 +53,8 @@ func lineEnd(p []byte) int {
 // copyRun writes the bytes at the start of p that end no line into the buffer
 // of the bufio.Writer, as far as it has room, and returns their number. The
 // DotWriter is in the middle of a line, so that they are written as they are.
+//
+// vet:borrow p
 func (d *DotWriter) copyRun(p []byte) int {
 	bw := d.w.W
 	room := bw.Available()
@@ -69,6 +73,8 @@ func (d *DotWriter) copyRun(p []byte) int {
 // no line, and returns their number. The DotReader is in the middle of a line,
 // so that they are read as they are. The last of them is left to the loop,
 // whose ReadByte the UnreadByte of the bufio.Reader can take back.
+//
+// vet:borrow b
 func (d *DotReader) readRun(b []byte) int {
 	br := d.r.R
 	have := br.Buffered()
@@ -94,6 +100,8 @@ func (d *DotReader) readRun(b []byte) int {
 // valuePrefix is how many bytes at the start of v, in blocks of 16, are valid in
 // a header value for certain: no control character and no DEL. A block with a
 // tab, which a value may have, is left to the loop as well.
+//
+// vet:borrow v
 func valuePrefix(v []byte) int {
 	space, del := simd.SplatU8x16(' '), simd.SplatU8x16(0x7f)
 	i := 0

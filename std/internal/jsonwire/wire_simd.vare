@@ -23,6 +23,8 @@ import (
 // AppendEscaped appends src to dst as the inside of a JSON string, without
 // the quotes around it: a string that is put together from several
 // pieces is written piece by piece.
+//
+// vet:borrow src
 func AppendEscaped(dst [dynamic]byte, src []byte) [dynamic]byte {
 	if !simd.Enabled() {
 		return AppendEscapedGeneric(dst, src)
@@ -105,6 +107,8 @@ func AppendEscaped(dst [dynamic]byte, src []byte) [dynamic]byte {
 //
 // Ported from Go 1.27.3, src/log/slog/json_handler.go
 // (appendEscapedJSONString).
+//
+// vet:borrow s
 func AppendPlain(b [dynamic]byte, s string) [dynamic]byte {
 	if !simd.Enabled() {
 		return AppendPlainGeneric(b, s)
@@ -184,6 +188,9 @@ func AppendPlain(b [dynamic]byte, s string) [dynamic]byte {
 // whether s is such a literal. With a nil b it only counts, so that the
 // caller can take a block of exactly that size: Go's function grows a
 // buffer as it goes.
+//
+// vet:borrow b
+// vet:borrow s
 func Unquote(b []byte, s []byte) (int, bool) {
 	if !simd.Enabled() {
 		return UnquoteGeneric(b, s)

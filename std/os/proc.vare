@@ -20,6 +20,7 @@ import (
 // strings are views of the memory that the system gave the program.
 var Args = runtimeArgs()
 
+// vet:result 1 own
 func runtimeArgs() []string {
 	n := runtime.NumArgs()
 	if n == 0 {
@@ -61,6 +62,8 @@ func Getegid() int { return runtime.Getegid() }
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a).
+//
+// vet:result 1 own
 func Getgroups(a mem.Allocator = context.allocator) []int cant Failed {
 	var ids []uint32
 	n, e := runtime.Getgroups(nil)

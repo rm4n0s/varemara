@@ -10,6 +10,8 @@ import (
 
 // builtinCall checks a call of the predeclared function id. x is the
 // result. It says what the call is as a statement.
+//
+// vet:borrow x
 func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exprKind {
 	name := builtins[id].name
 	x.mode = invalid
@@ -366,6 +368,8 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 // builtinMinMax checks "min(a, b, ...)" and "max(a, b, ...)": one or more
 // values of one ordered type, as Go's (SPEC §4.4). Of constants the result
 // is a constant.
+//
+// vet:borrow x
 func (check *Checker) builtinMinMax(x *operand, e *ast.CallExpr, id builtinID) {
 	name := builtins[id].name
 	if e.Ellipsis.IsValid() {
@@ -448,6 +452,9 @@ func (check *Checker) builtinMinMax(x *operand, e *ast.CallExpr, id builtinID) {
 
 // builtinClear checks "clear(x)", of a map, a slice or a dynamic array
 // (SPEC §4.4).
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinClear(x *operand, e *ast.CallExpr) {
 	check.hasCall = true
 	check.expr(x, e.Args[0])

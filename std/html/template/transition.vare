@@ -52,6 +52,8 @@ var commentStart = bytesOf("<!--")
 var commentEnd = bytesOf("-->")
 
 // tText is the context transition function for the text state.
+//
+// vet:borrow s
 func tText(c ctx, s []byte) (ctx, int) {
 	k := 0
 	for {
@@ -91,6 +93,8 @@ var elementContentType = [...]state{
 }
 
 // tTag is the context transition function for the tag state.
+//
+// vet:borrow s
 func tTag(c ctx, s []byte) (ctx, int) {
 	// Find the attribute name.
 	i := eatWhiteSpace(s, 0)
@@ -148,6 +152,8 @@ func tTag(c ctx, s []byte) (ctx, int) {
 }
 
 // tAttrName is the context transition function for stateAttrName.
+//
+// vet:borrow s
 func tAttrName(c ctx, s []byte) (ctx, int) {
 	i, err := eatAttrName(s, 0)
 	if err != nil {
@@ -159,6 +165,8 @@ func tAttrName(c ctx, s []byte) (ctx, int) {
 }
 
 // tAfterName is the context transition function for stateAfterName.
+//
+// vet:borrow s
 func tAfterName(c ctx, s []byte) (ctx, int) {
 	// Look for the start of the value.
 	i := eatWhiteSpace(s, 0)
@@ -185,6 +193,8 @@ var attrStartStates = [...]state{
 }
 
 // tBeforeValue is the context transition function for stateBeforeValue.
+//
+// vet:borrow s
 func tBeforeValue(c ctx, s []byte) (ctx, int) {
 	i := eatWhiteSpace(s, 0)
 	if i == len(s) {
@@ -203,6 +213,8 @@ func tBeforeValue(c ctx, s []byte) (ctx, int) {
 }
 
 // tHTMLCmt is the context transition function for stateHTMLCmt.
+//
+// vet:borrow s
 func tHTMLCmt(c ctx, s []byte) (ctx, int) {
 	if i := bytes.Index(s, commentEnd); i != -1 {
 		return ctx{}, i + 3
@@ -227,6 +239,8 @@ var (
 
 // tSpecialTagEnd is the context transition function for raw text and RCDATA
 // element states.
+//
+// vet:borrow s
 func tSpecialTagEnd(c ctx, s []byte) (ctx, int) {
 	if c.element != elementNone {
 		// script end tags ("</script") within script literals are ignored, so that
@@ -242,6 +256,9 @@ func tSpecialTagEnd(c ctx, s []byte) (ctx, int) {
 }
 
 // indexTagEnd finds the index of a special tag end in a case insensitive way, or returns -1
+//
+// vet:borrow s
+// vet:borrow tag
 func indexTagEnd(s []byte, tag []byte) int {
 	res := 0
 	plen := len(specialTagEndPrefix)
@@ -267,11 +284,15 @@ func indexTagEnd(s []byte, tag []byte) int {
 }
 
 // tAttr is the context transition function for the attribute state.
+//
+// vet:borrow s
 func tAttr(c ctx, s []byte) (ctx, int) {
 	return c, len(s)
 }
 
 // tURL is the context transition function for the URL state.
+//
+// vet:borrow s
 func tURL(c ctx, s []byte) (ctx, int) {
 	if bytes.ContainsAny(s, "#?") {
 		c.urlPart = urlPartQueryOrFrag
@@ -284,6 +305,8 @@ func tURL(c ctx, s []byte) (ctx, int) {
 }
 
 // tJS is the context transition function for the JS state.
+//
+// vet:borrow s
 func tJS(c ctx, s []byte) (ctx, int) {
 	i := bytes.IndexAny(s, "\"`'/{}<-#")
 	if i == -1 {
@@ -373,6 +396,7 @@ func tJS(c ctx, s []byte) (ctx, int) {
 	return c, i + 1
 }
 
+// vet:borrow s
 func tJSTmpl(c ctx, s []byte) (ctx, int) {
 	var k int
 	for {
@@ -408,6 +432,8 @@ func tJSTmpl(c ctx, s []byte) (ctx, int) {
 
 // tJSDelimited is the context transition function for the JS string and regexp
 // states.
+//
+// vet:borrow s
 func tJSDelimited(c ctx, s []byte) (ctx, int) {
 	specials := `\"`
 	switch c.state {
@@ -471,6 +497,8 @@ func tJSDelimited(c ctx, s []byte) (ctx, int) {
 var blockCommentEnd = bytesOf("*/")
 
 // tBlockCmt is the context transition function for /*comment*/ states.
+//
+// vet:borrow s
 func tBlockCmt(c ctx, s []byte) (ctx, int) {
 	i := bytes.Index(s, blockCommentEnd)
 	if i == -1 {
@@ -488,6 +516,8 @@ func tBlockCmt(c ctx, s []byte) (ctx, int) {
 }
 
 // tLineCmt is the context transition function for //comment states, and the JS HTML-like comment state.
+//
+// vet:borrow s
 func tLineCmt(c ctx, s []byte) (ctx, int) {
 	var lineTerminators string
 	var endState state
@@ -521,6 +551,8 @@ func tLineCmt(c ctx, s []byte) (ctx, int) {
 }
 
 // tCSS is the context transition function for the CSS state.
+//
+// vet:borrow s
 func tCSS(c ctx, s []byte) (ctx, int) {
 	// CSS quoted strings are almost never used except for:
 	// (1) URLs as in background: "/foo.png"
@@ -594,6 +626,8 @@ func tCSS(c ctx, s []byte) (ctx, int) {
 }
 
 // tCSSStr is the context transition function for the CSS string and URL states.
+//
+// vet:borrow s
 func tCSSStr(c ctx, s []byte) (ctx, int) {
 	var endAndEsc string
 	switch c.state {
@@ -634,11 +668,15 @@ func tCSSStr(c ctx, s []byte) (ctx, int) {
 }
 
 // tError is the context transition function for the error state.
+//
+// vet:borrow s
 func tError(c ctx, s []byte) (ctx, int) {
 	return c, len(s)
 }
 
 // tMetaContent is the context transition function for the meta content attribute state.
+//
+// vet:borrow s
 func tMetaContent(c ctx, s []byte) (ctx, int) {
 	for i := range len(s) {
 		if i+3 <= len(s)-1 && bytes.EqualFold(s[i:i+3], bytesOf("url")) {
@@ -652,6 +690,8 @@ func tMetaContent(c ctx, s []byte) (ctx, int) {
 }
 
 // tMetaContentURL is the context transition function for the "url=" part of a meta content attribute state.
+//
+// vet:borrow s
 func tMetaContentURL(c ctx, s []byte) (ctx, int) {
 	for i := range len(s) {
 		if s[i] == ';' {
@@ -666,6 +706,9 @@ func tMetaContentURL(c ctx, s []byte) (ctx, int) {
 // It returns an error if s[i:] does not look like it begins with an
 // attribute name, such as encountering a quote mark without a preceding
 // equals sign.
+//
+// vet:borrow s
+// vet:result 2 own
 func eatAttrName(s []byte, i int) (int, *escError) {
 	for j := i; j < len(s); j++ {
 		switch s[j] {
@@ -702,6 +745,8 @@ func asciiAlphaNum(c byte) bool {
 }
 
 // eatTagName returns the largest j such that s[i:j] is a tag name and the tag type.
+//
+// vet:borrow s
 func eatTagName(s []byte, i int) (int, element) {
 	if i == len(s) || !asciiAlpha(s[i]) {
 		return i, elementNone
@@ -724,6 +769,8 @@ func eatTagName(s []byte, i int) (int, element) {
 }
 
 // eatWhiteSpace returns the largest j such that s[i:j] is white space.
+//
+// vet:borrow s
 func eatWhiteSpace(s []byte, i int) int {
 	for j := i; j < len(s); j++ {
 		switch s[j] {

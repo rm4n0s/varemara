@@ -42,6 +42,8 @@ func hashInt(x uint64) uint64 {
 // hashString is the hash of a string: memHashFallback of Go 1.27.3
 // (src/internal/runtime/maps/runtime_hash64.go), Copyright (c) 2014 The
 // Go Authors.
+//
+// vet:borrow str
 func hashString(str string) uint64 {
 	h := (*stringHeader)(unsafe.Pointer(&str))
 	p := unsafe.Pointer(h.data)

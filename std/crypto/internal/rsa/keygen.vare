@@ -132,6 +132,9 @@ func (priv *PrivateKey) generate(rand io.Reader, bits int) bool cant EqualPrimes
 // totient fails with DivisorTooLarge if GCD(p-1, q-1) is larger than 2³²-1.
 //
 // Allocates: the Modulus is memory of context.allocator, which the caller frees.
+//
+// vet:borrow p
+// vet:borrow q
 func totient(p, q *bigmod.Modulus) bigmod.Modulus cant NotSevenMod8, DivisorTooLarge {
 	a, b := p.Nat(), q.Nat()
 	defer a.Free()
@@ -186,6 +189,8 @@ func totient(p, q *bigmod.Modulus) bigmod.Modulus cant NotSevenMod8, DivisorTooL
 // less than 16, and as rand does.
 //
 // Allocates: the number is memory of context.allocator, which the caller frees.
+//
+// vet:result 1 own
 func randomPrime(rand io.Reader, bits int) []byte cant PrimeTooSmall {
 	if bits < 16 {
 		fail PrimeTooSmall("rsa: prime size must be at least 16 bits", bits: bits)
@@ -248,6 +253,8 @@ func randomPrime(rand io.Reader, bits int) []byte cant PrimeTooSmall {
 // isPrime might return false positives for adversarially chosen values.
 //
 // isPrime is not constant-time.
+//
+// vet:borrow w
 func isPrime(w []byte) bool {
 	mr, err := millerRabinSetup(w)
 	if err != nil {
@@ -375,6 +382,8 @@ func (mr *millerRabin) Free() {
 //
 // Allocates: the state is memory of context.allocator, and [millerRabin.Free] gives
 // it back.
+//
+// vet:borrow w
 func millerRabinSetup(w []byte) millerRabin cant NotThreeMod4 {
 	// Check that w is 3 mod 4, and precompute Montgomery parameters.
 	if len(w) == 0 || w[len(w)-1]&0b11 != 0b11 {
@@ -404,6 +413,9 @@ const millerRabinPOSSIBLYPRIME = true
 
 // millerRabinIteration fails with IncorrectLength when bb has not the size of w,
 // and with OutOfRange when b ≤ 1 or b = w − 1, and as SetBytes does when b ≥ w.
+//
+// vet:borrow mr
+// vet:borrow bb
 func millerRabinIteration(mr *millerRabin, bb []byte) bool cant IncorrectLength, OutOfRange {
 	// Reject b ≤ 1 or b ≥ w − 1.
 	if len(bb) != (mr.w.BitLen()+7)/8 {

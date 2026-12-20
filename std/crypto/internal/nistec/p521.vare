@@ -40,6 +40,8 @@ func (p *P521Point) SetGenerator() *P521Point {
 }
 
 // Set sets p = q and returns p.
+//
+// vet:borrow q
 func (p *P521Point) Set(q *P521Point) *P521Point {
 	p.x.Set(&q.x)
 	p.y.Set(&q.y)
@@ -52,6 +54,8 @@ func (p *P521Point) Set(q *P521Point) *P521Point {
 // the curve, it fails, and the receiver is unchanged: with InvalidEncoding, with
 // NotOnCurve, or with the InvalidEncoding of a coordinate.
 // Otherwise, it returns p.
+//
+// vet:borrow b
 func (p *P521Point) SetBytes(b []byte) *P521Point cant InvalidEncoding, NotOnCurve {
 	switch {
 	// Point at infinity.
@@ -112,6 +116,10 @@ func p521B() *fiat.P521Element {
 }
 
 // p521Polynomial sets y2 to x³ - 3x + b, and returns y2.
+//
+// vet:borrow y2
+// vet:borrow x
+// vet:result 1 borrow y2
 func p521Polynomial(y2, x *fiat.P521Element) *fiat.P521Element {
 	y2.Square(x)
 	y2.Mul(y2, x)
@@ -124,6 +132,8 @@ func p521Polynomial(y2, x *fiat.P521Element) *fiat.P521Element {
 	return y2.Add(y2, p521B())
 }
 
+// vet:borrow x
+// vet:borrow y
 func p521IsOnCurve(x, y *fiat.P521Element) bool {
 	// y² = x³ - 3x + b
 	var rhs, lhs fiat.P521Element
@@ -138,6 +148,8 @@ func p521IsOnCurve(x, y *fiat.P521Element) bool {
 //
 // Allocates: the encoding is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p *P521Point) Bytes(a mem.Allocator = context.allocator) []byte {
 	if p.z.IsZero() == 1 {
 		return make([]byte, 1, a)
@@ -162,6 +174,8 @@ func (p *P521Point) Bytes(a mem.Allocator = context.allocator) []byte {
 //
 // Allocates: the encoding is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p *P521Point) BytesX(a mem.Allocator = context.allocator) []byte cant PointAtInfinity {
 	if p.z.IsZero() == 1 {
 		fail PointAtInfinity("P521 point is the point at infinity")
@@ -183,6 +197,8 @@ func (p *P521Point) BytesX(a mem.Allocator = context.allocator) []byte cant Poin
 //
 // Allocates: the encoding is new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (p *P521Point) BytesCompressed(a mem.Allocator = context.allocator) []byte {
 	if p.z.IsZero() == 1 {
 		return make([]byte, 1, a)
@@ -203,6 +219,9 @@ func (p *P521Point) BytesCompressed(a mem.Allocator = context.allocator) []byte 
 }
 
 // Add sets q = p1 + p2, and returns q. The points may overlap.
+//
+// vet:borrow p1
+// vet:borrow p2
 func (q *P521Point) Add(p1, p2 *P521Point) *P521Point {
 	// Complete addition formula for a = -3 from "Complete addition formulas for
 	// prime order elliptic curves" (https://eprint.iacr.org/2015/1060), §A.2.
@@ -259,6 +278,8 @@ func (q *P521Point) Add(p1, p2 *P521Point) *P521Point {
 }
 
 // Double sets q = p + p, and returns q. The points may overlap.
+//
+// vet:borrow p
 func (q *P521Point) Double(p *P521Point) *P521Point {
 	// Complete addition formula for a = -3 from "Complete addition formulas for
 	// prime order elliptic curves" (https://eprint.iacr.org/2015/1060), §A.2.
@@ -306,6 +327,9 @@ func (q *P521Point) Double(p *P521Point) *P521Point {
 }
 
 // Select sets q to p1 if cond == 1, and to p2 if cond == 0.
+//
+// vet:borrow p1
+// vet:borrow p2
 func (q *P521Point) Select(p1, p2 *P521Point, cond int) *P521Point {
 	q.x.Select(&p1.x, &p2.x, cond)
 	q.y.Select(&p1.y, &p2.y, cond)
@@ -320,6 +344,8 @@ type p521Table [15]P521Point
 
 // Select selects the n-th multiple of the table base point into p. It works in
 // constant time by iterating over every entry of the table. n must be in [0, 15].
+//
+// vet:borrow p
 func (table *p521Table) Select(p *P521Point, n uint8) {
 	if n >= 16 {
 		panic("nistec: internal error: p521Table called with out-of-bounds value")
@@ -332,6 +358,9 @@ func (table *p521Table) Select(p *P521Point, n uint8) {
 }
 
 // ScalarMult sets p = scalar * q, and returns p. It never fails.
+//
+// vet:borrow q
+// vet:borrow scalar
 func (p *P521Point) ScalarMult(q *P521Point, scalar []byte) *P521Point {
 	// Compute a p521Table for the base point q.
 	var table p521Table
@@ -398,6 +427,8 @@ func (p *P521Point) generatorTable() *[p521ElementLength * 2]p521Table {
 
 // ScalarBaseMult sets p = scalar * B, where B is the canonical generator, and
 // returns p. It fails with InvalidScalarLength if scalar does not have 66 bytes.
+//
+// vet:borrow scalar
 func (p *P521Point) ScalarBaseMult(scalar []byte) *P521Point cant InvalidScalarLength {
 	if len(scalar) != p521ElementLength {
 		fail InvalidScalarLength("invalid scalar length", size: len(scalar))
@@ -430,6 +461,9 @@ func (p *P521Point) ScalarBaseMult(scalar []byte) *P521Point cant InvalidScalarL
 
 // p521Sqrt sets e to a square root of x. If x is not a square, p521Sqrt returns
 // false and e is unchanged. e and x can overlap.
+//
+// vet:borrow e
+// vet:borrow x
 func p521Sqrt(e, x *fiat.P521Element) (isSquare bool) {
 	var candidate, square fiat.P521Element
 	p521SqrtCandidate(&candidate, x)
@@ -442,6 +476,9 @@ func p521Sqrt(e, x *fiat.P521Element) (isSquare bool) {
 }
 
 // p521SqrtCandidate sets z to a square root candidate for x. z and x must not overlap.
+//
+// vet:borrow z
+// vet:borrow x
 func p521SqrtCandidate(z, x *fiat.P521Element) {
 	// Since p = 3 mod 4, exponentiation by (p + 1) / 4 yields a square root candidate.
 	//

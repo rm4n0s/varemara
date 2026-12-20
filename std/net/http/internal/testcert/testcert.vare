@@ -41,6 +41,8 @@ rF7r4gUnKeC7mYIH1zypY7laskopiLFAfe96Kg==
 //
 // Allocates: the key is memory of a, which the caller frees with free(key, a).
 // (In Go it is a variable.)
+//
+// vet:result 1 own
 func LocalhostKey(a mem.Allocator = context.allocator) []byte {
 	return testingKey(`-----BEGIN RSA TESTING KEY-----
 MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDFyXr1E4l3GM34
@@ -72,6 +74,8 @@ jel6uj2FOP9g54s+GzlSVg/T
 -----END RSA TESTING KEY-----`, a)
 }
 
+// vet:borrow s
+// vet:result 1 own
 func testingKey(s string, a mem.Allocator) []byte {
 	replaced := strings.ReplaceAll(s, "TESTING KEY", "PRIVATE KEY", context.temp)
 	return strings.Bytes(replaced, a)

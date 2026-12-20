@@ -70,6 +70,8 @@ func (c *common) builtins() {
 
 // addBuiltin adds the function fn, in the memory of c, to the maps of the
 // builtin functions.
+//
+// vet:borrow name
 func (c *common) addBuiltin(name string, fn any) {
 	v := reflect.ValueOf(fn)
 	copied := copyFunc(v, c.arena.Allocator())
@@ -110,6 +112,8 @@ func addValueFuncs(out map[string]reflect.Value, names FuncMap, in FuncMap, a me
 
 // goodFunc reports why the function or method does not have the right result
 // signature: the text of the reason, or "" when it does.
+//
+// vet:borrow name
 func goodFunc(name string, typ reflect.Type) string {
 	// We allow functions with 1 result, and functions that can fail with 1 result.
 	switch numOut := typ.NumOut(); {
@@ -121,6 +125,8 @@ func goodFunc(name string, typ reflect.Type) string {
 }
 
 // goodName reports whether the function name is a valid identifier.
+//
+// vet:borrow name
 func goodName(name string) bool {
 	if name == "" {
 		return false
@@ -138,6 +144,9 @@ func goodName(name string) bool {
 }
 
 // findFunction looks for a function in the template, and global map.
+//
+// vet:borrow name
+// vet:borrow tmpl
 func findFunction(name string, tmpl *Template) (v reflect.Value, isBuiltin, ok bool) {
 	if tmpl != nil && tmpl.common != nil {
 		tmpl.muFuncs.RLock()
@@ -155,6 +164,8 @@ func findFunction(name string, tmpl *Template) (v reflect.Value, isBuiltin, ok b
 // failed is how every function of this file fails: with the tag Failed, whose
 // message is constant and whose metadata text says what went wrong. Go's
 // errors of these functions are values of fmt.Errorf; the text is theirs.
+//
+// vet:borrow text
 func failed(text string) cant Failed {
 	fail Failed("template function failed", text: text)
 }
@@ -387,6 +398,8 @@ func emptyCall(fn reflect.Value, args ...reflect.Value) reflect.Value {
 
 // call returns the result of evaluating the first argument as a function.
 // The function must return 1 result, which it fails to give when it can fail.
+//
+// vet:borrow name
 func call(name string, fn reflect.Value, args ...reflect.Value) reflect.Value cant {
 	fn = indirectInterface(fn)
 	if !fn.IsValid() {
@@ -448,6 +461,8 @@ func errText(err error) string {
 // safeCall runs fun.Call(args), and returns the resulting value and its error,
 // if it fails. Go's recovers a panic of the function and returns it as an
 // error: there is no recover here, and a panic ends the program.
+//
+// vet:borrow args
 func safeCall(fun reflect.Value, args []reflect.Value) reflect.Value cant {
 	ret := try fun.Call(args)
 	return ret[0]
@@ -733,6 +748,8 @@ const (
 //
 // The runs of bytes that are written as they are are found with vectors (SPEC
 // §17.4); Go's loop is htmlEscapeGeneric in simd_test.vare.
+//
+// vet:borrow b
 func HTMLEscape(w io.Writer, b []byte) {
 	last := 0
 	for i := 0; i < len(b); i++ {
@@ -770,6 +787,9 @@ func HTMLEscape(w io.Writer, b []byte) {
 
 // HTMLEscapeString returns the escaped HTML equivalent of the plain text data s.
 // Allocates: the caller frees the result with strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func HTMLEscapeString(s string, a mem.Allocator = context.allocator) string {
 	// Avoid allocation if we can.
 	if !strings.ContainsAny(s, "'\"&<>\000") {
@@ -783,12 +803,16 @@ func HTMLEscapeString(s string, a mem.Allocator = context.allocator) string {
 // HTMLEscaper returns the escaped HTML equivalent of the textual
 // representation of its arguments. Allocates from context.allocator: see
 // [HTMLEscaperIn].
+//
+// vet:result 1 own
 func HTMLEscaper(args ...any) string {
 	return HTMLEscapeString(evalArgs(args), context.allocator)
 }
 
 // HTMLEscaperIn is HTMLEscaper with the allocator first. Allocates: the caller
 // frees the result with strings.Free(s, a).
+//
+// vet:result 1 own
 func HTMLEscaperIn(a mem.Allocator, args ...any) string {
 	return HTMLEscapeString(evalArgs(args), a)
 }
@@ -813,6 +837,8 @@ const (
 //
 // The runs of bytes that are written as they are are found with vectors (SPEC
 // §17.4); Go's loop is jsEscapeGeneric in simd_test.vare.
+//
+// vet:borrow b
 func JSEscape(w io.Writer, b []byte) {
 	last := 0
 	for i := 0; i < len(b); i++ {
@@ -871,6 +897,8 @@ func JSEscape(w io.Writer, b []byte) {
 }
 
 // jsIsPlain reports whether no rune of s is special for JSEscape.
+//
+// vet:borrow s
 func jsIsPlain(s string) bool {
 	if simd.Enabled() {
 		// A byte of 0x80 and above is part of a rune that is special (or no
@@ -882,6 +910,9 @@ func jsIsPlain(s string) bool {
 
 // JSEscapeString returns the escaped JavaScript equivalent of the plain text data s.
 // Allocates: the caller frees the result with strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func JSEscapeString(s string, a mem.Allocator = context.allocator) string {
 	// Avoid allocation if we can.
 	if jsIsPlain(s) {
@@ -903,12 +934,16 @@ func jsIsSpecial(r rune) bool {
 // JSEscaper returns the escaped JavaScript equivalent of the textual
 // representation of its arguments. Allocates from context.allocator: see
 // [JSEscaperIn].
+//
+// vet:result 1 own
 func JSEscaper(args ...any) string {
 	return JSEscapeString(evalArgs(args), context.allocator)
 }
 
 // JSEscaperIn is JSEscaper with the allocator first. Allocates: the caller
 // frees the result with strings.Free(s, a).
+//
+// vet:result 1 own
 func JSEscaperIn(a mem.Allocator, args ...any) string {
 	return JSEscapeString(evalArgs(args), a)
 }
@@ -922,6 +957,8 @@ func URLQueryEscaper(args ...any) string {
 
 // URLQueryEscaperIn is URLQueryEscaper with the allocator first. Allocates:
 // the caller frees the result with strings.Free(s, a).
+//
+// vet:result 1 own
 func URLQueryEscaperIn(a mem.Allocator, args ...any) string {
 	return url.QueryEscape(evalArgs(args), a)
 }
@@ -933,6 +970,8 @@ func URLQueryEscaperIn(a mem.Allocator, args ...any) string {
 // except that each argument is indirected (if a pointer), as required,
 // using the same rules as the default string evaluation during template
 // execution. The string is in context.temp.
+//
+// vet:borrow args
 func evalArgs(args []any) string {
 	ok := false
 	var s string

@@ -69,6 +69,9 @@ func (g *Graph) NoFail(p Package) []NoFail {
 // bodyCanFail reports whether the body of a function, with the types of
 // info, has a fail, a try or a call of a function that can fail. info is
 // nil for a body that was not checked.
+//
+// vet:borrow body
+// vet:borrow info
 func bodyCanFail(body *ast.BlockStmt, info *types.Info) bool {
 	found := false
 	ast.Inspect(body, func(x ast.Node) bool {
@@ -89,6 +92,9 @@ func bodyCanFail(body *ast.BlockStmt, info *types.Info) bool {
 // can fail: it is false for a conversion, a builtin, and a function whose
 // type has no cant. A call whose function info does not say counts as one
 // that can.
+//
+// vet:borrow e
+// vet:borrow info
 func callCanFail(e *ast.CallExpr, info *types.Info) bool {
 	fun := unparen(e.Fun)
 	if index, ok := fun.(*ast.IndexExpr); ok && isName(unparen(index.X)) {

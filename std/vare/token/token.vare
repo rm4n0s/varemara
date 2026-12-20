@@ -239,6 +239,8 @@ func (k Kind) String(a mem.Allocator = context.allocator) string {
 // keyword returns the kind of the keyword ident, or Illegal. It is Go's map
 // of the keywords, as a function: a package of the library has no table that
 // is built when a program starts.
+//
+// vet:borrow ident
 func keyword(ident string) Kind {
 	switch ident {
 	case "break":
@@ -303,6 +305,8 @@ func keyword(ident string) Kind {
 
 // Lookup returns the keyword that ident is, or Ident. Go's go, chan, select
 // and goto are identifiers.
+//
+// vet:borrow ident
 func Lookup(ident string) Kind {
 	if k := keyword(ident); k != Illegal {
 		return k
@@ -314,6 +318,8 @@ func Lookup(ident string) Kind {
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a).
+//
+// vet:result 1 own
 func Keywords(a mem.Allocator = context.allocator) []Kind {
 	list := make([]Kind, int(keywordEnd-keywordBegin-1), a)
 	for i := range list {
@@ -327,6 +333,8 @@ func Keywords(a mem.Allocator = context.allocator) []Kind {
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a).
+//
+// vet:result 1 own
 func Operators(a mem.Allocator = context.allocator) []Kind {
 	list := make([]Kind, int(operatorEnd-operatorBegin-1), a)
 	for i := range list {

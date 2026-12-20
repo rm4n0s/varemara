@@ -47,6 +47,8 @@ func (a *UDPAddr) Network() string { return "udp" }
 //
 // Allocates: the string is new memory of al, which the caller frees with
 // strings.Free(s, al).
+//
+// vet:result 1 own
 func (a *UDPAddr) String(al mem.Allocator = context.allocator) string {
 	if a == nil {
 		return strings.Clone("<nil>", al)
@@ -71,6 +73,8 @@ func (a *UDPAddr) endpoint() endpoint { return endpoint{IP: a.IP, Port: a.Port, 
 //
 // See func [Dial] for a description of the network and address
 // parameters. The zone of the result is a part of address.
+//
+// vet:borrow network
 func ResolveUDPAddr(network, address string) UDPAddr cant {
 	if network == "" { // a hint wildcard for Go 1.0 undocumented behavior
 		network = "udp"
@@ -98,6 +102,8 @@ type UDPConn struct {
 }
 
 // Read implements the Conn Read method.
+//
+// vet:borrow b
 func (c *UDPConn) Read(b []byte) (n int) cant grows Read {
 	n = try c.conn.Read(b)
 	// An empty b asks the system for nothing.
@@ -110,6 +116,8 @@ func (c *UDPConn) Read(b []byte) (n int) cant grows Read {
 }
 
 // Write implements the Conn Write method.
+//
+// vet:borrow b
 func (c *UDPConn) Write(b []byte) (n int) cant grows Written {
 	n = try c.conn.Write(b)
 	if context.fate != nil && c.conn.written(n) {
@@ -176,6 +184,8 @@ func (c *UDPConn) Control(do func(fd int)) cant { try c.conn.control(do) }
 // ReadFrom implements the [PacketConn] ReadFrom method. The address belongs to
 // the connection and is good until the next call that reads: threads that read at
 // once call [UDPConn.ReadFromUDP].
+//
+// vet:borrow b
 func (c *UDPConn) ReadFrom(b []byte) (n int, addr Addr) cant {
 	n, addr = try c.conn.ReadFrom(b)
 	return n, addr
@@ -183,6 +193,8 @@ func (c *UDPConn) ReadFrom(b []byte) (n int, addr Addr) cant {
 
 // ReadFromUDP acts like [UDPConn.ReadFrom] but returns a UDPAddr, which is a
 // value.
+//
+// vet:borrow b
 func (c *UDPConn) ReadFromUDP(b []byte) (n int, addr UDPAddr) cant {
 	var d datagram
 	one := conn{of: &c.conn, call: &d}
@@ -195,6 +207,8 @@ func (c *UDPConn) ReadFromUDP(b []byte) (n int, addr UDPAddr) cant {
 // If c is bound to an unspecified address, the returned
 // netip.AddrPort's address might be an IPv4-mapped IPv6 address.
 // Use [netip.Addr.Unmap] to get the address without the IPv6 prefix.
+//
+// vet:borrow b
 func (c *UDPConn) ReadFromUDPAddrPort(b []byte) (n int, addr netip.AddrPort) cant {
 	n, from := try c.ReadFromUDP(b)
 	return n, from.AddrPort()
@@ -204,6 +218,9 @@ func (c *UDPConn) ReadFromUDPAddrPort(b []byte) (n int, addr netip.AddrPort) can
 // the associated out-of-band data into oob. It returns the number of
 // bytes copied into b, the number of bytes copied into oob, the flags
 // that were set on the message and the source address of the message.
+//
+// vet:borrow b
+// vet:borrow oob
 func (c *UDPConn) ReadMsgUDP(b, oob []byte) (n, oobn, flags int, addr UDPAddr) cant {
 	d := datagram{message: true, oob: oob}
 	one := conn{of: &c.conn, call: &d}
@@ -212,17 +229,25 @@ func (c *UDPConn) ReadMsgUDP(b, oob []byte) (n, oobn, flags int, addr UDPAddr) c
 }
 
 // ReadMsgUDPAddrPort is like [UDPConn.ReadMsgUDP] but returns an [netip.AddrPort] instead of a [UDPAddr].
+//
+// vet:borrow b
+// vet:borrow oob
 func (c *UDPConn) ReadMsgUDPAddrPort(b, oob []byte) (n, oobn, flags int, addr netip.AddrPort) cant {
 	n, oobn, flags, from := try c.ReadMsgUDP(b, oob)
 	return n, oobn, flags, from.AddrPort()
 }
 
 // WriteTo implements the [PacketConn] WriteTo method.
+//
+// vet:borrow b
 func (c *UDPConn) WriteTo(b []byte, addr Addr) (n int) cant {
 	return try c.conn.WriteTo(b, addr)
 }
 
 // WriteToUDP acts like [UDPConn.WriteTo] but takes a [UDPAddr].
+//
+// vet:borrow b
+// vet:borrow addr
 func (c *UDPConn) WriteToUDP(b []byte, addr *UDPAddr) (n int) cant {
 	return try c.WriteTo(b, addr.orNone())
 }
@@ -237,6 +262,8 @@ func (a *UDPAddr) orNone() Addr {
 }
 
 // WriteToUDPAddrPort acts like [UDPConn.WriteTo] but takes a [netip.AddrPort].
+//
+// vet:borrow b
 func (c *UDPConn) WriteToUDPAddrPort(b []byte, addr netip.AddrPort) (n int) cant {
 	to := UDPAddrFromAddrPort(addr)
 	if !addr.IsValid() {
@@ -250,6 +277,10 @@ func (c *UDPConn) WriteToUDPAddrPort(b []byte, addr netip.AddrPort) (n int) cant
 // nil). The payload is copied from b and the associated out-of-band
 // data is copied from oob. It returns the number of payload and
 // out-of-band bytes written.
+//
+// vet:borrow b
+// vet:borrow oob
+// vet:borrow addr
 func (c *UDPConn) WriteMsgUDP(b, oob []byte, addr *UDPAddr) (n, oobn int) cant {
 	d := datagram{message: true, oob: oob}
 	one := conn{of: &c.conn, call: &d}
@@ -258,6 +289,9 @@ func (c *UDPConn) WriteMsgUDP(b, oob []byte, addr *UDPAddr) (n, oobn int) cant {
 }
 
 // WriteMsgUDPAddrPort is like [UDPConn.WriteMsgUDP] but takes a [netip.AddrPort] instead of a [UDPAddr].
+//
+// vet:borrow b
+// vet:borrow oob
 func (c *UDPConn) WriteMsgUDPAddrPort(b, oob []byte, addr netip.AddrPort) (n, oobn int) cant {
 	to := UDPAddrFromAddrPort(addr)
 	at := &to
@@ -269,6 +303,9 @@ func (c *UDPConn) WriteMsgUDPAddrPort(b, oob []byte, addr netip.AddrPort) (n, oo
 }
 
 // newUDPConn makes the connection that stands around a socket.
+//
+// vet:borrow fd
+// vet:result 1 own
 func newUDPConn(fd *netfd.FD, net string, connected bool, a mem.Allocator) *UDPConn {
 	c := new(UDPConn, a)
 	c.conn.alloc, c.conn.net, c.conn.connected = a, net, connected
@@ -292,6 +329,11 @@ func newUDPConn(fd *netfd.FD, net string, connected bool, a mem.Allocator) *UDPC
 // local system is assumed.
 //
 // The connection is memory of a, which [UDPConn.Free] gives back.
+//
+// vet:borrow network
+// vet:borrow laddr
+// vet:borrow raddr
+// vet:result 1 own
 func DialUDP(network string, laddr, raddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant MissingAddress grows Dialed {
 	net := try parseNetwork(network, kindUDP)
 	if raddr == nil {
@@ -316,6 +358,7 @@ func DialUDP(network string, laddr, raddr *UDPAddr, a mem.Allocator = context.al
 	return c
 }
 
+// vet:result 1 own
 func (d *Dialer) dialUDP(net network, laddr, raddr *endpoint, address string, a mem.Allocator) *UDPConn cant {
 	var fd netfd.FD
 	try openSocket(&fd, request{net: net, laddr: laddr, raddr: raddr, control: d.Control, address: address})
@@ -333,6 +376,10 @@ func (d *Dialer) dialUDP(net network, laddr, raddr *endpoint, address string, a 
 // chosen.
 //
 // The connection is memory of a, which [UDPConn.Free] gives back.
+//
+// vet:borrow network
+// vet:borrow laddr
+// vet:result 1 own
 func ListenUDP(network string, laddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant grows Listening {
 	net := try parseNetwork(network, kindUDP)
 	at := UDPAddr{}
@@ -352,6 +399,7 @@ func ListenUDP(network string, laddr *UDPAddr, a mem.Allocator = context.allocat
 	return c
 }
 
+// vet:result 1 own
 func (lc *ListenConfig) listenUDP(net network, laddr *endpoint, address string, a mem.Allocator) *UDPConn cant {
 	var fd netfd.FD
 	try openSocket(&fd, request{net: net, laddr: laddr, control: lc.Control, address: address})
@@ -377,6 +425,11 @@ func (lc *ListenConfig) listenUDP(net network, laddr *endpoint, address string, 
 //
 // Note that ListenMulticastUDP will set the IP_MULTICAST_LOOP socket option
 // to 0 under IPPROTO_IP, to disable loopback of multicast packets.
+//
+// vet:borrow network
+// vet:borrow ifi
+// vet:borrow gaddr
+// vet:result 1 own
 func ListenMulticastUDP(network, ifi string, gaddr *UDPAddr, a mem.Allocator = context.allocator) *UDPConn cant MissingAddress, UnknownInterface grows Listening {
 	net := try parseNetwork(network, kindUDP)
 	if gaddr == nil || gaddr.IP.n == 0 {

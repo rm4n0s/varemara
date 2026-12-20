@@ -117,6 +117,8 @@ func (h *defaultHandler) Enabled(l Level) bool {
 }
 
 // defaultOutput gives line to the default Logger of log.
+//
+// vet:borrow line
 func defaultOutput(site Site, line string) cant {
 	try log.Default().OutputAt(site.File, site.Line, line)
 	return
@@ -138,6 +140,7 @@ func (h *defaultHandler) Handle(r Record) cant {
 	return
 }
 
+// vet:borrow attrs
 func (h *defaultHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
 	h2 := new(defaultHandler, a)
 	h2.output = h.output
@@ -145,6 +148,7 @@ func (h *defaultHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.alloc
 	return h2
 }
 
+// vet:borrow name
 func (h *defaultHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
 	h2 := new(defaultHandler, a)
 	h2.output = h.output
@@ -256,6 +260,8 @@ type commonHandler struct {
 
 // init makes h the handler for w with the options opts, which may be nil.
 // The memory of h is memory of a.
+//
+// vet:borrow opts
 func (h *commonHandler) init(json bool, w io.Writer, opts *HandlerOptions, a mem.Allocator) {
 	h.json = json
 	h.w = w
@@ -272,6 +278,8 @@ func (h *commonHandler) init(json bool, w io.Writer, opts *HandlerOptions, a mem
 
 // cloneTo makes h2, which is zero, a handler that does what h does, with
 // copies of its strings in memory of a.
+//
+// vet:borrow h2
 func (h *commonHandler) cloneTo(h2 *commonHandler, a mem.Allocator) {
 	h2.json = h.json
 	h2.opts = h.opts
@@ -286,6 +294,8 @@ func (h *commonHandler) cloneTo(h2 *commonHandler, a mem.Allocator) {
 
 // cloneGroups gives h2 copies of the names of the groups of h, with room
 // for more names after them.
+//
+// vet:borrow h2
 func (h *commonHandler) cloneGroups(h2 *commonHandler, more int, a mem.Allocator) {
 	if len(h.groups)+more == 0 {
 		return
@@ -316,6 +326,8 @@ func (h *commonHandler) enabled(l Level) bool {
 	return l >= minLevel
 }
 
+// vet:borrow h2
+// vet:borrow as
 func (h *commonHandler) withAttrs(h2 *commonHandler, as []Attr, a mem.Allocator) {
 	h.cloneTo(h2, a)
 	h.cloneGroups(h2, 0, a)
@@ -355,6 +367,8 @@ func (h *commonHandler) withAttrs(h2 *commonHandler, as []Attr, a mem.Allocator)
 	}
 }
 
+// vet:borrow h2
+// vet:borrow name
 func (h *commonHandler) withGroup(h2 *commonHandler, name string, a mem.Allocator) {
 	h.cloneTo(h2, a)
 	if name == "" {
@@ -443,6 +457,7 @@ func (h *commonHandler) appendRecord(buf [dynamic]byte, r *Record, builtIns bool
 	return state.buf
 }
 
+// vet:borrow r
 func (s *handleState) appendNonBuiltIns(r *Record) {
 	// preformatted Attrs
 	if pfa := s.h.preformattedAttrs; len(pfa) > 0 {
@@ -555,6 +570,8 @@ func (s *handleState) openGroup(name string) {
 }
 
 // closeGroup ends the group with the given name.
+//
+// vet:borrow name
 func (s *handleState) closeGroup(name string) {
 	if s.h.json {
 		s.buf = append(s.buf, '}')
@@ -569,6 +586,8 @@ func (s *handleState) closeGroup(name string) {
 
 // appendAttrs appends the slice of Attrs.
 // It reports whether something was appended.
+//
+// vet:borrow as
 func (s *handleState) appendAttrs(as []Attr) bool {
 	nonEmpty := false
 	for i := range as {
@@ -611,6 +630,8 @@ func (s *handleState) appendAttr(a Attr) bool {
 }
 
 // appendSource appends src as a group in JSON, and as FILE:LINE in text.
+//
+// vet:borrow src
 func (s *handleState) appendSource(key string, src *Source) bool {
 	if src.isEmpty() {
 		return false
@@ -625,6 +646,8 @@ func (s *handleState) appendSource(key string, src *Source) bool {
 }
 
 // appendGroup appends the group attrs with the name key.
+//
+// vet:borrow attrs
 func (s *handleState) appendGroup(key string, attrs []Attr) bool {
 	// Output only non-empty groups.
 	if len(attrs) > 0 {
@@ -677,6 +700,7 @@ func (s *handleState) appendFailure(err error) {
 	}
 }
 
+// vet:borrow key
 func (s *handleState) appendKey(key string) {
 	s.buf = append(s.buf, s.sep...)
 	if len(s.prefix) > 0 {
@@ -693,6 +717,9 @@ func (s *handleState) appendKey(key string) {
 }
 
 // appendTwoStrings implements appendString(prefix + key), but faster.
+//
+// vet:borrow x
+// vet:borrow y
 func (s *handleState) appendTwoStrings(x, y string) {
 	switch {
 	case s.h.json:
@@ -708,6 +735,7 @@ func (s *handleState) appendTwoStrings(x, y string) {
 	}
 }
 
+// vet:borrow str
 func (s *handleState) appendString(str string) {
 	if s.h.json {
 		s.buf = append(s.buf, '"')
@@ -777,9 +805,13 @@ type discardHandler struct{}
 
 func (dh *discardHandler) Enabled(level Level) bool { return false }
 func (dh *discardHandler) Handle(r Record)          { return }
+
+// vet:borrow attrs
 func (dh *discardHandler) WithAttrs(attrs []Attr, a mem.Allocator = context.allocator) Handler {
 	return dh
 }
+
+// vet:borrow name
 func (dh *discardHandler) WithGroup(name string, a mem.Allocator = context.allocator) Handler {
 	return dh
 }

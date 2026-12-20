@@ -45,6 +45,8 @@ func (n *Node) addOpen(o openCall) bool {
 // addSure notes that the function b stands below n by a name: n names it,
 // or a function with no step that n calls by its name does. It reports
 // whether that is new.
+//
+// vet:borrow b
 func (n *Node) addSure(b *Node) bool {
 	if n.sure[b] {
 		return false
@@ -59,6 +61,9 @@ func (n *Node) addSure(b *Node) bool {
 // liftOpens gives n what the function t with no step, which n calls at
 // the places via, has: its open calls stand at those places, and what it
 // names is named by n. It reports whether something was new.
+//
+// vet:borrow t
+// vet:borrow via
 func (n *Node) liftOpens(t *Node, via []edgeSite) bool {
 	if n == t {
 		return false
@@ -80,6 +85,8 @@ func (n *Node) liftOpens(t *Node, via []edgeSite) bool {
 // declOf returns the name of the declared function that n is, or that the
 // function literal n stands in: "Outer" for "Outer.func1" and
 // "Outer.func1.func2". It is a part of the name of n.
+//
+// vet:borrow n
 func declOf(n *Node) string {
 	const mark = ".func"
 	name := n.Name
@@ -109,6 +116,9 @@ type namedKey struct {
 
 // named notes that the declaration that cur stands in names the function
 // n as a value of the type of the set s.
+//
+// vet:borrow cur
+// vet:borrow s
 func (g *Graph) named(cur, n *Node, s *funcSet) {
 	if g.namedIn == nil {
 		g.namedIn = make(map[namedKey][]*Node, context.allocator)
@@ -120,6 +130,9 @@ func (g *Graph) named(cur, n *Node, s *funcSet) {
 }
 
 // hasNode reports whether the list has n.
+//
+// vet:borrow list
+// vet:borrow n
 func hasNode(list []*Node, n *Node) bool {
 	for _, x := range list {
 		if x == n {
@@ -135,6 +148,11 @@ func hasNode(list []*Node, n *Node) bool {
 // declaration that it stands in, that of the step from, names functions of
 // that type, which are then the candidates. Otherwise the call is open:
 // what it runs is what somebody passed. The list may be in context.temp.
+//
+// vet:borrow from
+// vet:borrow iface
+// vet:borrow method
+// vet:borrow set
 func (g *Graph) candidates(from *Node, iface *types.Interface, method string, set *funcSet) ([]*Node, bool) {
 	var list []*Node
 	if set != nil {
@@ -155,6 +173,9 @@ func (g *Graph) candidates(from *Node, iface *types.Interface, method string, se
 // openPass reports whether the call of the pass of the step from is open
 // and one of the functions behind it can fail; the functions behind it are
 // the second result when it is not open.
+//
+// vet:borrow from
+// vet:borrow p
 func (g *Graph) openPass(from *Node, p *pass, behind []*Node) (bool, []*Node) {
 	var set *funcSet
 	method := p.name[strings.LastIndex(p.name, ".")+1:]
@@ -180,6 +201,9 @@ func (g *Graph) openPass(from *Node, p *pass, behind []*Node) (bool, []*Node) {
 // outcome, that the source says stand there, and the open calls of n behind
 // which a function leads to one, in the order of the source. Both lists are
 // in context.temp.
+//
+// vet:borrow n
+// vet:borrow below
 func (g *Graph) sureBelow(n *Node, below []*Node, reach map[*Node]bool) ([]*Node, []openCall) {
 	sure := make(map[*Node]bool, context.temp)
 	var opens []openCall

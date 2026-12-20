@@ -89,6 +89,10 @@ func (floydSteinberg) Draw(dst Image, r image.Rectangle, src image.Image, sp ima
 // clip clips r against each image's bounds (after translating into the
 // destination image's coordinate space) and shifts the points sp and mp by
 // the same amount as the change in r.Min.
+//
+// vet:borrow r
+// vet:borrow sp
+// vet:borrow mp
 func clip(dst Image, r *image.Rectangle, src image.Image, sp *image.Point, mask image.Image, mp *image.Point) {
 	orig := r.Min
 	*r = r.Intersect(dst.Bounds())
@@ -402,6 +406,7 @@ func DrawMask(dst Image, r image.Rectangle, src image.Image, sp image.Point, mas
 	}
 }
 
+// vet:borrow dst
 func drawFillOver(dst *image.RGBA, r image.Rectangle, sr, sg, sb, sa uint32) {
 	// The 0x101 is here for the same reason as in drawRGBA.
 	a := (m - sa) * 0x101
@@ -416,6 +421,8 @@ func drawFillOver(dst *image.RGBA, r image.Rectangle, sr, sg, sb, sa uint32) {
 
 // drawFillOverGeneric is drawFillOver as Go has it, with the loops over the pixels of each
 // row: the tests and the benchmarks compare drawFillOver with it.
+//
+// vet:borrow dst
 func drawFillOverGeneric(dst *image.RGBA, r image.Rectangle, sr, sg, sb, sa uint32) {
 	// The 0x101 is here for the same reason as in drawRGBA.
 	a := (m - sa) * 0x101
@@ -438,6 +445,7 @@ func drawFillOverGeneric(dst *image.RGBA, r image.Rectangle, sr, sg, sb, sa uint
 	}
 }
 
+// vet:borrow dst
 func drawFillSrc(dst *image.RGBA, r image.Rectangle, sr, sg, sb, sa uint32) {
 	sr8 := uint8(sr >> 8)
 	sg8 := uint8(sg >> 8)
@@ -459,6 +467,8 @@ func drawFillSrc(dst *image.RGBA, r image.Rectangle, sr, sg, sb, sa uint32) {
 
 // drawFillSrcGeneric is drawFillSrc as Go has it, with the loops over the pixels of each
 // row: the tests and the benchmarks compare drawFillSrc with it.
+//
+// vet:borrow dst
 func drawFillSrcGeneric(dst *image.RGBA, r image.Rectangle, sr, sg, sb, sa uint32) {
 	sr8 := uint8(sr >> 8)
 	sg8 := uint8(sg >> 8)
@@ -483,6 +493,8 @@ func drawFillSrcGeneric(dst *image.RGBA, r image.Rectangle, sr, sg, sb, sa uint3
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func drawCopyOver(dst *image.RGBA, r image.Rectangle, src *image.RGBA, sp image.Point) {
 	if !(r.Min.Y < sp.Y || r.Min.Y == sp.Y && r.Min.X <= sp.X) {
 		// If the source start point is higher than the destination start point, or equal height but to the left,
@@ -503,6 +515,9 @@ func drawCopyOver(dst *image.RGBA, r image.Rectangle, src *image.RGBA, sp image.
 
 // drawCopyOverGeneric is drawCopyOver as Go has it, with the loops over the pixels of each
 // row: the tests and the benchmarks compare drawCopyOver with it.
+//
+// vet:borrow dst
+// vet:borrow src
 func drawCopyOverGeneric(dst *image.RGBA, r image.Rectangle, src *image.RGBA, sp image.Point) {
 	dx, dy := r.Dx(), r.Dy()
 	d0 := dst.PixOffset(r.Min.X, r.Min.Y)
@@ -551,6 +566,9 @@ func drawCopyOverGeneric(dst *image.RGBA, r image.Rectangle, src *image.RGBA, sp
 // drawCopySrc copies bytes to dstPix from srcPix. These arguments roughly
 // correspond to the Pix fields of the image package's concrete image.Image
 // implementations, but are offset (dstPix is dst.Pix[dpOffset:] not dst.Pix).
+//
+// vet:borrow dstPix
+// vet:borrow srcPix
 func drawCopySrc(
 	dstPix []byte, dstStride int, r image.Rectangle,
 	srcPix []byte, srcStride int, sp image.Point,
@@ -575,6 +593,8 @@ func drawCopySrc(
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func drawNRGBAOver(dst *image.RGBA, r image.Rectangle, src *image.NRGBA, sp image.Point) {
 	i0 := (r.Min.X - dst.Rect.Min.X) * 4
 	i1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -593,6 +613,9 @@ func drawNRGBAOver(dst *image.RGBA, r image.Rectangle, src *image.NRGBA, sp imag
 
 // drawNRGBAOverGeneric is drawNRGBAOver as Go has it, with the loops over the pixels of each
 // row: the tests and the benchmarks compare drawNRGBAOver with it.
+//
+// vet:borrow dst
+// vet:borrow src
 func drawNRGBAOverGeneric(dst *image.RGBA, r image.Rectangle, src *image.NRGBA, sp image.Point) {
 	i0 := (r.Min.X - dst.Rect.Min.X) * 4
 	i1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -630,6 +653,8 @@ func drawNRGBAOverGeneric(dst *image.RGBA, r image.Rectangle, src *image.NRGBA, 
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func drawNRGBASrc(dst *image.RGBA, r image.Rectangle, src *image.NRGBA, sp image.Point) {
 	i0 := (r.Min.X - dst.Rect.Min.X) * 4
 	i1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -648,6 +673,9 @@ func drawNRGBASrc(dst *image.RGBA, r image.Rectangle, src *image.NRGBA, sp image
 
 // drawNRGBASrcGeneric is drawNRGBASrc as Go has it, with the loops over the pixels of each
 // row: the tests and the benchmarks compare drawNRGBASrc with it.
+//
+// vet:borrow dst
+// vet:borrow src
 func drawNRGBASrcGeneric(dst *image.RGBA, r image.Rectangle, src *image.NRGBA, sp image.Point) {
 	i0 := (r.Min.X - dst.Rect.Min.X) * 4
 	i1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -677,6 +705,8 @@ func drawNRGBASrcGeneric(dst *image.RGBA, r image.Rectangle, src *image.NRGBA, s
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func drawGray(dst *image.RGBA, r image.Rectangle, src *image.Gray, sp image.Point) {
 	i0 := (r.Min.X - dst.Rect.Min.X) * 4
 	i1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -695,6 +725,9 @@ func drawGray(dst *image.RGBA, r image.Rectangle, src *image.Gray, sp image.Poin
 
 // drawGrayGeneric is drawGray as Go has it, with the loops over the pixels of each
 // row: the tests and the benchmarks compare drawGray with it.
+//
+// vet:borrow dst
+// vet:borrow src
 func drawGrayGeneric(dst *image.RGBA, r image.Rectangle, src *image.Gray, sp image.Point) {
 	i0 := (r.Min.X - dst.Rect.Min.X) * 4
 	i1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -718,6 +751,8 @@ func drawGrayGeneric(dst *image.RGBA, r image.Rectangle, src *image.Gray, sp ima
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func drawCMYK(dst *image.RGBA, r image.Rectangle, src *image.CMYK, sp image.Point) {
 	i0 := (r.Min.X - dst.Rect.Min.X) * 4
 	i1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -736,6 +771,9 @@ func drawCMYK(dst *image.RGBA, r image.Rectangle, src *image.CMYK, sp image.Poin
 
 // drawCMYKGeneric is drawCMYK as Go has it, with the loops over the pixels of each
 // row: the tests and the benchmarks compare drawCMYK with it.
+//
+// vet:borrow dst
+// vet:borrow src
 func drawCMYKGeneric(dst *image.RGBA, r image.Rectangle, src *image.CMYK, sp image.Point) {
 	i0 := (r.Min.X - dst.Rect.Min.X) * 4
 	i1 := (r.Max.X - dst.Rect.Min.X) * 4
@@ -757,6 +795,9 @@ func drawCMYKGeneric(dst *image.RGBA, r image.Rectangle, src *image.CMYK, sp ima
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
+// vet:borrow mask
 func drawGlyphOver(dst *image.RGBA, r image.Rectangle, src *image.Uniform, mask *image.Alpha, mp image.Point) {
 	i0 := dst.PixOffset(r.Min.X, r.Min.Y)
 	i1 := i0 + r.Dx()*4
@@ -785,6 +826,9 @@ func drawGlyphOver(dst *image.RGBA, r image.Rectangle, src *image.Uniform, mask 
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
+// vet:borrow mask
 func drawGrayMaskOver(dst *image.RGBA, r image.Rectangle, src *image.Gray, sp image.Point, mask *image.Alpha, mp image.Point) {
 	x0, x1, dx := r.Min.X, r.Max.X, 1
 	y0, y1, dy := r.Min.Y, r.Max.Y, 1
@@ -835,6 +879,9 @@ func drawGrayMaskOver(dst *image.RGBA, r image.Rectangle, src *image.Gray, sp im
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
+// vet:borrow mask
 func drawRGBAMaskOver(dst *image.RGBA, r image.Rectangle, src *image.RGBA, sp image.Point, mask *image.Alpha, mp image.Point) {
 	x0, x1, dx := r.Min.X, r.Max.X, 1
 	y0, y1, dy := r.Min.Y, r.Max.Y, 1
@@ -889,6 +936,8 @@ func drawRGBAMaskOver(dst *image.RGBA, r image.Rectangle, src *image.RGBA, sp im
 	}
 }
 
+// vet:borrow dst
+// vet:borrow mask
 func drawRGBA64ImageMaskOver(dst *image.RGBA, r image.Rectangle, src image.RGBA64Image, sp image.Point, mask *image.Alpha, mp image.Point) {
 	x0, x1, dx := r.Min.X, r.Max.X, 1
 	y0, y1, dy := r.Min.Y, r.Max.Y, 1
@@ -935,6 +984,7 @@ func drawRGBA64ImageMaskOver(dst *image.RGBA, r image.Rectangle, src image.RGBA6
 	}
 }
 
+// vet:borrow dst
 func drawRGBA(dst *image.RGBA, r image.Rectangle, src image.Image, sp image.Point, mask image.Image, mp image.Point, op Op) {
 	x0, x1, dx := r.Min.X, r.Max.X, 1
 	y0, y1, dy := r.Min.Y, r.Max.Y, 1

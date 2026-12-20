@@ -110,6 +110,10 @@ func (g *GCM) Overhead() int {
 
 // Seal encrypts and authenticates plaintext and authenticates additionalData, as
 // [AEAD] says.
+//
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
 	if g.other.cipher == nil {
 		return g.aes.Seal(dst, nonce, plaintext, additionalData)
@@ -119,6 +123,11 @@ func (g *GCM) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [
 
 // Open decrypts and authenticates ciphertext and authenticates additionalData, as
 // [AEAD] says.
+//
+// vet:borrow dst
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed {
 	ok := false
 	if g.other.cipher == nil {
@@ -173,6 +182,10 @@ func (g *GCMWithRandomNonce) Overhead() int {
 
 // Seal encrypts and authenticates plaintext and authenticates additionalData, as
 // [AEAD] says. The nonce has no bytes.
+//
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func (g *GCMWithRandomNonce) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
 	if len(nonce) != 0 {
 		panic("crypto/cipher: non-empty nonce passed to GCMWithRandomNonce")
@@ -225,6 +238,11 @@ func (g *GCMWithRandomNonce) Seal(dst [dynamic]byte, nonce, plaintext, additiona
 
 // Open decrypts and authenticates ciphertext and authenticates additionalData, as
 // [AEAD] says. The nonce has no bytes: it is at the start of the ciphertext.
+//
+// vet:borrow dst
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func (g *GCMWithRandomNonce) Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed {
 	if len(nonce) != 0 {
 		panic("crypto/cipher: non-empty nonce passed to GCMWithRandomNonce")
@@ -273,6 +291,9 @@ type gcmFallback struct {
 	tagSize   int
 }
 
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func (g *gcmFallback) seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
 	if len(nonce) != g.nonceSize {
 		panic("crypto/cipher: incorrect nonce length given to GCM")
@@ -310,6 +331,11 @@ func (g *gcmFallback) seal(dst [dynamic]byte, nonce, plaintext, additionalData [
 }
 
 // open is Open. It reports whether the tag is the right one.
+//
+// vet:borrow dst
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func (g *gcmFallback) open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) bool {
 	if len(nonce) != g.nonceSize {
 		panic("crypto/cipher: incorrect nonce length given to GCM")
@@ -365,6 +391,9 @@ func (g *gcmFallback) open(dst *[dynamic]byte, nonce, ciphertext, additionalData
 	return true
 }
 
+// vet:borrow H
+// vet:borrow counter
+// vet:borrow nonce
 func deriveCounter(H, counter *[gcmBlockSize]byte, nonce []byte) {
 	if len(nonce) == gcmStandardNonceSize {
 		copy(counter[:], nonce)
@@ -376,6 +405,9 @@ func deriveCounter(H, counter *[gcmBlockSize]byte, nonce []byte) {
 	}
 }
 
+// vet:borrow out
+// vet:borrow src
+// vet:borrow counter
 func gcmCounterCryptGeneric(b Block, out, src []byte, counter *[gcmBlockSize]byte) {
 	var mask [gcmBlockSize]byte
 	for len(src) >= gcmBlockSize {
@@ -393,11 +425,17 @@ func gcmCounterCryptGeneric(b Block, out, src []byte, counter *[gcmBlockSize]byt
 	}
 }
 
+// vet:borrow counterBlock
 func gcmInc32(counterBlock *[gcmBlockSize]byte) {
 	ctr := counterBlock[len(counterBlock)-4:]
 	byteorder.BEPutUint32(ctr, byteorder.BEUint32(ctr)+1)
 }
 
+// vet:borrow out
+// vet:borrow H
+// vet:borrow tagMask
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func gcmAuth(out []byte, H, tagMask *[gcmBlockSize]byte, ciphertext, additionalData []byte) {
 	var lenBlock [gcmBlockSize]byte
 	byteorder.BEPutUint64(lenBlock[:8], uint64(len(additionalData))*8)

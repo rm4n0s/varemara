@@ -14,6 +14,8 @@ package bytescan
 import "unsafe"
 
 // QuotedRunGeneric is QuotedRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func QuotedRunGeneric(s []byte, quote byte) int {
 	for i, c := range s {
 		if !(c >= ' ' && c < 0x7f && c != quote && c != '\\') {
@@ -24,6 +26,8 @@ func QuotedRunGeneric(s []byte, quote byte) int {
 }
 
 // BackquoteRunGeneric is BackquoteRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func BackquoteRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !((c >= ' ' && c < 0x7f && c != '`') || c == '\t') {
@@ -34,6 +38,8 @@ func BackquoteRunGeneric(s []byte) int {
 }
 
 // JSONRunGeneric is JSONRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func JSONRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= ' ' && c < 0x80 && c != '"' && c != '\\') {
@@ -44,6 +50,8 @@ func JSONRunGeneric(s []byte) int {
 }
 
 // JSONHTMLRunGeneric is JSONHTMLRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func JSONHTMLRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= ' ' && c < 0x80 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&') {
@@ -54,6 +62,8 @@ func JSONHTMLRunGeneric(s []byte) int {
 }
 
 // HTMLRunGeneric is HTMLRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func HTMLRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c != '<' && c != '>' && c != '&' && c != '\'' && c != '"') {
@@ -64,6 +74,8 @@ func HTMLRunGeneric(s []byte) int {
 }
 
 // MarkRunGeneric is MarkRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func MarkRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c != '<' && c != '>' && c != '&' && c != 0xe2) {
@@ -74,6 +86,8 @@ func MarkRunGeneric(s []byte) int {
 }
 
 // SpaceRunGeneric is SpaceRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func SpaceRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c == ' ' || c == '\n' || c == '\t' || c == '\r') {
@@ -84,6 +98,8 @@ func SpaceRunGeneric(s []byte) int {
 }
 
 // QuoteRunGeneric is QuoteRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func QuoteRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c != '"' && c != '\\') {
@@ -94,6 +110,8 @@ func QuoteRunGeneric(s []byte) int {
 }
 
 // UnreservedRunGeneric is UnreservedRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func UnreservedRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !('a' <= c|0x20 && c|0x20 <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~') {
@@ -104,6 +122,8 @@ func UnreservedRunGeneric(s []byte) int {
 }
 
 // CTLFreeRunGeneric is CTLFreeRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func CTLFreeRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= ' ' && c != 0x7f) {
@@ -114,6 +134,8 @@ func CTLFreeRunGeneric(s []byte) int {
 }
 
 // PercentRunGeneric is PercentRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func PercentRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c != '%' && c != '+') {
@@ -125,6 +147,9 @@ func PercentRunGeneric(s []byte) int {
 
 // Bytes returns the bytes of s as a slice, without a copy, for a caller of
 // the functions of this package that has a string. The slice is only read.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func Bytes(s string) []byte {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
 	return *(*[]byte)(unsafe.Pointer(&h))
@@ -137,6 +162,8 @@ type sliceHeader struct {
 }
 
 // XMLRunGeneric is XMLRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func XMLRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= ' ' && c < 0x80 && c != '"' && c != '\'' && c != '&' && c != '<' && c != '>') {
@@ -147,6 +174,8 @@ func XMLRunGeneric(s []byte) int {
 }
 
 // XMLTextRunGeneric is XMLTextRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func XMLTextRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !((c >= ' ' || c == '\n') && c < 0x80 && c != '"' && c != '\'' && c != '&' && c != '<' && c != '>') {
@@ -157,6 +186,8 @@ func XMLTextRunGeneric(s []byte) int {
 }
 
 // XMLDataRunGeneric is XMLDataRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func XMLDataRunGeneric(s []byte, quote byte) int {
 	for i, c := range s {
 		if c == '<' || c == '&' || c == ']' || c == '>' || c == '\r' || c == '\n' || c == quote {
@@ -167,6 +198,8 @@ func XMLDataRunGeneric(s []byte, quote byte) int {
 }
 
 // XMLCharRunGeneric is XMLCharRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func XMLCharRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= ' ' && c < 0x80 || c == '\t' || c == '\n' || c == '\r') {
@@ -177,6 +210,8 @@ func XMLCharRunGeneric(s []byte) int {
 }
 
 // XMLNameRunGeneric is XMLNameRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func XMLNameRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_' || c == ':' || c == '.' || c == '-') {
@@ -187,6 +222,8 @@ func XMLNameRunGeneric(s []byte) int {
 }
 
 // HTMLAttrRunGeneric is HTMLAttrRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func HTMLAttrRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c == 0 || c == '"' || c == '&' || c == '\'' || c == '+' || c == '<' || c == '>' {
@@ -197,6 +234,8 @@ func HTMLAttrRunGeneric(s []byte) int {
 }
 
 // HTMLAttrNormRunGeneric is HTMLAttrNormRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func HTMLAttrNormRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c == 0 || c == '"' || c == '\'' || c == '+' || c == '<' || c == '>' {
@@ -207,6 +246,8 @@ func HTMLAttrNormRunGeneric(s []byte) int {
 }
 
 // HTMLNospaceRunGeneric is HTMLNospaceRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func HTMLNospaceRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c == 0 || c >= 0x09 && c <= 0x0d || c == ' ' || c == '"' || c == '&' || c == '\'' || c == '+' || c == '<' || c == '=' || c == '>' || c == '`' || c >= 0x80 {
@@ -217,6 +258,8 @@ func HTMLNospaceRunGeneric(s []byte) int {
 }
 
 // HTMLNospaceNormRunGeneric is HTMLNospaceNormRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func HTMLNospaceNormRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c == 0 || c >= 0x09 && c <= 0x0d || c == ' ' || c == '"' || c == '\'' || c == '+' || c == '<' || c == '=' || c == '>' || c == '`' || c >= 0x80 {
@@ -227,6 +270,8 @@ func HTMLNospaceNormRunGeneric(s []byte) int {
 }
 
 // JSStrRunGeneric is JSStrRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func JSStrRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 || c == '\\' {
@@ -237,6 +282,8 @@ func JSStrRunGeneric(s []byte) int {
 }
 
 // JSStrNormRunGeneric is JSStrNormRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func JSStrNormRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 {
@@ -247,6 +294,8 @@ func JSStrNormRunGeneric(s []byte) int {
 }
 
 // JSTmplRunGeneric is JSTmplRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func JSTmplRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c == '+' || c == '/' || c == '<' || c == '>' || c == '`' || c == 0xe2 || c == '\\' || c == '$' || c == '{' || c == '}' {
@@ -257,6 +306,8 @@ func JSTmplRunGeneric(s []byte) int {
 }
 
 // JSRegexpRunGeneric is JSRegexpRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func JSRegexpRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c <= 0x1f || c == '"' || c == '$' || c >= '&' && c <= '+' || c >= '-' && c <= '/' || c == '<' || c >= '>' && c <= '?' || c >= '[' && c <= '^' || c >= '{' && c <= '}' || c == 0xe2 {
@@ -267,6 +318,8 @@ func JSRegexpRunGeneric(s []byte) int {
 }
 
 // CSSRunGeneric is CSSRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func CSSRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c == 0 || c >= 0x09 && c <= 0x0a || c >= 0x0c && c <= 0x0d || c == '"' || c >= '&' && c <= ')' || c == '+' || c == '/' || c >= ':' && c <= '<' || c == '>' || c == '\\' || c == '{' || c == '}' {
@@ -277,6 +330,8 @@ func CSSRunGeneric(s []byte) int {
 }
 
 // URLNormRunGeneric is URLNormRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func URLNormRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' || c == '!' || c == '#' || c == '$' || c == '&' || c == '*' || c == '+' || c == ',' || c == '/' || c == ':' || c == ';' || c == '=' || c == '?' || c == '@' || c == '[' || c == ']') {
@@ -287,6 +342,8 @@ func URLNormRunGeneric(s []byte) int {
 }
 
 // TemplateHTMLRunGeneric is TemplateHTMLRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func TemplateHTMLRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c == 0 || c == '"' || c == '&' || c == '\'' || c == '<' || c == '>' {
@@ -297,6 +354,8 @@ func TemplateHTMLRunGeneric(s []byte) int {
 }
 
 // TemplateJSRunGeneric is TemplateJSRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func TemplateJSRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c <= 0x1f || c == '"' || c == '&' || c == '\'' || c >= '<' && c <= '>' || c == '\\' || c >= 0x80 {
@@ -307,6 +366,8 @@ func TemplateJSRunGeneric(s []byte) int {
 }
 
 // HTMLNonSpaceRunGeneric is HTMLNonSpaceRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func HTMLNonSpaceRunGeneric(s []byte) int {
 	for i, c := range s {
 		if c >= 0x09 && c <= 0x0a || c >= 0x0c && c <= 0x0d || c == ' ' {
@@ -317,6 +378,8 @@ func HTMLNonSpaceRunGeneric(s []byte) int {
 }
 
 // HTMLSpaceAlnumRunGeneric is HTMLSpaceAlnumRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func HTMLSpaceAlnumRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= 0x09 && c <= 0x0a || c >= 0x0c && c <= 0x0d || c == ' ' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
@@ -327,6 +390,8 @@ func HTMLSpaceAlnumRunGeneric(s []byte) int {
 }
 
 // IdentRunGeneric is IdentRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func IdentRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
@@ -337,6 +402,8 @@ func IdentRunGeneric(s []byte) int {
 }
 
 // LineCommentRunGeneric is LineCommentRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func LineCommentRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= 0x01 && c < 0x80 && c != '\n') {
@@ -347,6 +414,8 @@ func LineCommentRunGeneric(s []byte) int {
 }
 
 // BlockCommentRunGeneric is BlockCommentRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func BlockCommentRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= 0x01 && c < 0x80 && c != '*') {
@@ -357,6 +426,8 @@ func BlockCommentRunGeneric(s []byte) int {
 }
 
 // RawStringRunGeneric is RawStringRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func RawStringRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= 0x01 && c < 0x80 && c != '`' && c != '\r') {
@@ -367,6 +438,8 @@ func RawStringRunGeneric(s []byte) int {
 }
 
 // StringRunGeneric is StringRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func StringRunGeneric(s []byte, quote byte) int {
 	for i, c := range s {
 		if !(c >= 0x01 && c < 0x80 && c != '\n' && c != quote && c != '\\') {
@@ -377,6 +450,8 @@ func StringRunGeneric(s []byte, quote byte) int {
 }
 
 // DigitRunGeneric is DigitRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func DigitRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= '0' && c <= '9' || c == '_') {
@@ -387,6 +462,8 @@ func DigitRunGeneric(s []byte) int {
 }
 
 // HexDigitRunGeneric is HexDigitRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func HexDigitRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == '_') {
@@ -397,6 +474,8 @@ func HexDigitRunGeneric(s []byte) int {
 }
 
 // BlankRunGeneric is BlankRun as a loop, one byte at a time.
+//
+// vet:borrow s
 func BlankRunGeneric(s []byte) int {
 	for i, c := range s {
 		if !(c == ' ' || c == '\t' || c == '\r') {

@@ -32,6 +32,8 @@ func (a *UnixAddr) Network() string { return a.Net }
 //
 // Allocates: the string is new memory of al, which the caller frees with
 // strings.Free(s, al).
+//
+// vet:result 1 own
 func (a *UnixAddr) String(al mem.Allocator = context.allocator) string {
 	if a == nil {
 		return strings.Clone("<nil>", al)
@@ -55,6 +57,8 @@ func (a *UnixAddr) orNone() Addr {
 //
 // See func [Dial] for a description of the network and address
 // parameters.
+//
+// vet:borrow network
 func ResolveUnixAddr(network, address string) UnixAddr cant {
 	net := try parseNetwork(network, kindUnix, kindUnixgram, kindUnixpacket)
 	return UnixAddr{Name: address, Net: net.name}
@@ -72,6 +76,8 @@ type UnixConn struct {
 }
 
 // Read implements the Conn Read method.
+//
+// vet:borrow b
 func (c *UnixConn) Read(b []byte) (n int) cant grows Read {
 	n = try c.conn.Read(b)
 	// An empty b asks the system for nothing.
@@ -84,6 +90,8 @@ func (c *UnixConn) Read(b []byte) (n int) cant grows Read {
 }
 
 // Write implements the Conn Write method.
+//
+// vet:borrow b
 func (c *UnixConn) Write(b []byte) (n int) cant grows Written {
 	n = try c.conn.Write(b)
 	if context.fate != nil && c.conn.written(n) {
@@ -95,6 +103,8 @@ func (c *UnixConn) Write(b []byte) (n int) cant grows Written {
 }
 
 // writeBuffers is for [Buffers.WriteTo].
+//
+// vet:borrow v
 func (c *UnixConn) writeBuffers(v *Buffers) int64 cant { return try c.conn.writeBuffers(v) }
 
 // Close closes the connection.
@@ -161,6 +171,8 @@ func (c *UnixConn) CloseWrite() cant { try c.conn.option(c.conn.fd.Shutdown(runt
 // ReadFrom implements the [PacketConn] ReadFrom method. The address is nil when
 // the socket of the other side has no name; it belongs to the connection and is
 // good until the next call that reads.
+//
+// vet:borrow b
 func (c *UnixConn) ReadFrom(b []byte) (n int, addr Addr) cant {
 	n, addr = try c.conn.ReadFrom(b)
 	return n, addr
@@ -168,6 +180,8 @@ func (c *UnixConn) ReadFrom(b []byte) (n int, addr Addr) cant {
 
 // ReadFromUnix acts like [UnixConn.ReadFrom] but returns a [UnixAddr], which is
 // nil when the socket of the other side has no name.
+//
+// vet:borrow b
 func (c *UnixConn) ReadFromUnix(b []byte) (n int, addr *UnixAddr) cant {
 	n, from := try c.ReadFrom(b)
 	if from == nil {
@@ -184,6 +198,9 @@ func (c *UnixConn) ReadFromUnix(b []byte) (n int, addr *UnixAddr) cant {
 //
 // Note that if len(b) == 0 and len(oob) > 0, this function will still read (and
 // discard) 1 byte from the connection.
+//
+// vet:borrow b
+// vet:borrow oob
 func (c *UnixConn) ReadMsgUnix(b, oob []byte) (n, oobn, flags int, addr *UnixAddr) cant {
 	d := datagram{message: true, oob: oob}
 	one := conn{of: &c.conn, call: &d}
@@ -195,11 +212,16 @@ func (c *UnixConn) ReadMsgUnix(b, oob []byte) (n, oobn, flags int, addr *UnixAdd
 }
 
 // WriteTo implements the [PacketConn] WriteTo method.
+//
+// vet:borrow b
 func (c *UnixConn) WriteTo(b []byte, addr Addr) (n int) cant {
 	return try c.conn.WriteTo(b, addr)
 }
 
 // WriteToUnix acts like [UnixConn.WriteTo] but takes a [UnixAddr].
+//
+// vet:borrow b
+// vet:borrow addr
 func (c *UnixConn) WriteToUnix(b []byte, addr *UnixAddr) (n int) cant {
 	return try c.WriteTo(b, addr.orNone())
 }
@@ -210,6 +232,10 @@ func (c *UnixConn) WriteToUnix(b []byte, addr *UnixAddr) (n int) cant {
 //
 // Note that if len(b) == 0 and len(oob) > 0, this function will still write 1
 // byte to the connection.
+//
+// vet:borrow b
+// vet:borrow oob
+// vet:borrow addr
 func (c *UnixConn) WriteMsgUnix(b, oob []byte, addr *UnixAddr) (n, oobn int) cant {
 	d := datagram{message: true, oob: oob}
 	one := conn{of: &c.conn, call: &d}
@@ -218,6 +244,9 @@ func (c *UnixConn) WriteMsgUnix(b, oob []byte, addr *UnixAddr) (n, oobn int) can
 }
 
 // newUnixConn makes the connection that stands around a socket.
+//
+// vet:borrow fd
+// vet:result 1 own
 func newUnixConn(fd *netfd.FD, net string, connected bool, a mem.Allocator) *UnixConn {
 	c := new(UnixConn, a)
 	c.conn.alloc, c.conn.net, c.conn.connected = a, net, connected
@@ -246,6 +275,11 @@ func newUnixConn(fd *netfd.FD, net string, connected bool, a mem.Allocator) *Uni
 // connection.
 //
 // The connection is memory of a, which [UnixConn.Free] gives back.
+//
+// vet:borrow network
+// vet:borrow laddr
+// vet:borrow raddr
+// vet:result 1 own
 func DialUnix(network string, laddr, raddr *UnixAddr, a mem.Allocator = context.allocator) *UnixConn cant grows Dialed, Listening {
 	net := try parseNetwork(network, kindUnix, kindUnixgram, kindUnixpacket)
 	var d Dialer
@@ -260,6 +294,9 @@ func DialUnix(network string, laddr, raddr *UnixAddr, a mem.Allocator = context.
 	return c
 }
 
+// vet:borrow laddr
+// vet:borrow raddr
+// vet:result 1 own
 func (d *Dialer) dialUnix(net network, laddr, raddr *UnixAddr, deadline time.Time, a mem.Allocator) *UnixConn cant MissingAddress {
 	var local, remote endpoint
 	r := request{net: net, deadline: deadline, control: d.Control}
@@ -293,6 +330,8 @@ type UnixListener struct {
 
 // AcceptUnix accepts the next incoming call and returns the new
 // connection, in memory of a.
+//
+// vet:result 1 own
 func (l *UnixListener) AcceptUnix(a mem.Allocator = context.allocator) *UnixConn cant grows Accepted {
 	accepted := try l.listener.Accept(a)
 	c := accepted.(*UnixConn)
@@ -377,6 +416,10 @@ func (l *UnixListener) SetUnlinkOnClose(unlink bool) { l.keep = !unlink }
 // The network must be "unix" or "unixpacket".
 //
 // The listener is memory of a, which [UnixListener.Free] gives back.
+//
+// vet:borrow network
+// vet:borrow laddr
+// vet:result 1 own
 func ListenUnix(network string, laddr *UnixAddr, a mem.Allocator = context.allocator) *UnixListener cant MissingAddress grows Listening {
 	net := try parseNetwork(network, kindUnix, kindUnixpacket)
 	if laddr == nil {
@@ -388,6 +431,7 @@ func ListenUnix(network string, laddr *UnixAddr, a mem.Allocator = context.alloc
 	return l
 }
 
+// vet:result 1 own
 func (lc *ListenConfig) listenUnix(net network, path string, a mem.Allocator) *UnixListener cant {
 	var fd netfd.FD
 	local := endpoint{path: path}
@@ -410,6 +454,10 @@ func (lc *ListenConfig) listenUnix(net network, path string, a mem.Allocator) *U
 //
 // The connection is memory of a, which [UnixConn.Free] gives back. The file of
 // the socket stays when it is closed.
+//
+// vet:borrow network
+// vet:borrow laddr
+// vet:result 1 own
 func ListenUnixgram(network string, laddr *UnixAddr, a mem.Allocator = context.allocator) *UnixConn cant MissingAddress grows Listening {
 	net := try parseNetwork(network, kindUnixgram)
 	if laddr == nil {
@@ -421,6 +469,7 @@ func ListenUnixgram(network string, laddr *UnixAddr, a mem.Allocator = context.a
 	return c
 }
 
+// vet:result 1 own
 func (lc *ListenConfig) listenUnixgram(net network, path string, a mem.Allocator) *UnixConn cant {
 	var fd netfd.FD
 	local := endpoint{path: path}

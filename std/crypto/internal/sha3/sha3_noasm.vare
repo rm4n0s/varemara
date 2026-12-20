@@ -6,10 +6,13 @@
 
 package sha3
 
+// vet:borrow a
 func keccakF1600(a *[200]byte) {
 	keccakF1600Generic(a)
 }
 
+// vet:borrow p
 func (d *Digest) write(p []byte) { d.writeGeneric(p) }
 
+// vet:borrow out
 func (d *Digest) read(out []byte) { d.readGeneric(out) }

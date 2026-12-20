@@ -91,6 +91,9 @@ func (ld *loader) loadUntested() cant {
 // and in a directory of test files alone the one of its first file, without "_test" behind it.
 // outer are the test files with "package <name>_test", and own the other files, those with a wrong
 // name too, which the checker reports. The lists are blocks of the allocator of the context.
+//
+// vet:borrow files
+// vet:borrow set
 func splitTests(files []*ast.File, set *scanner.Set) (name string, own, outer []*ast.File) {
 	a := context.allocator
 	for _, f := range files {
@@ -117,6 +120,9 @@ func splitTests(files []*ast.File, set *scanner.Set) (name string, own, outer []
 }
 
 // IsTestFile reports whether the file of set is a test file: its name ends with TestSuffix.
+//
+// vet:borrow set
+// vet:borrow f
 func IsTestFile(set *scanner.Set, f *ast.File) bool {
 	return strings.HasSuffix(set.Position(f.FileStart).File, TestSuffix)
 }
@@ -127,6 +133,9 @@ func IsTestFile(set *scanner.Set, f *ast.File) bool {
 // mistake that the build of the tests reports, and not this function.
 //
 // Allocates: the list is one block of a.
+//
+// vet:borrow set
+// vet:result 1 own
 func (p *Package) Tests(set *scanner.Set, a mem.Allocator = context.allocator) []*ast.FuncDecl {
 	var list []*ast.FuncDecl
 	for _, f := range p.Files {
@@ -145,6 +154,9 @@ func (p *Package) Tests(set *scanner.Set, a mem.Allocator = context.allocator) [
 
 // isTestName reports whether name is prefix, or prefix and a name that does not start with a small
 // letter.
+//
+// vet:borrow name
+// vet:borrow prefix
 func isTestName(name, prefix string) bool {
 	rest, ok := strings.CutPrefix(name, prefix)
 	if !ok {

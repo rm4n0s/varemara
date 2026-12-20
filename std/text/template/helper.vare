@@ -25,6 +25,9 @@ import (
 //
 //	t, err := template.New("name").Parse("text")
 //	t = template.Must(t, err)
+//
+// vet:borrow t
+// vet:result 1 borrow t
 func Must(t *Template, err error) *Template {
 	if err != nil {
 		panic(errText(err))
@@ -44,11 +47,15 @@ func Must(t *Template, err error) *Template {
 // named "foo", while "a/foo" is unavailable.
 //
 // Allocates from context.allocator, as [New] does: see [ParseFilesIn].
+//
+// vet:result 1 own
 func ParseFiles(filenames ...string) *Template cant {
 	return try parseFiles(context.allocator, nil, nil, filenames)
 }
 
 // ParseFilesIn is ParseFiles with the allocator first.
+//
+// vet:result 1 own
 func ParseFilesIn(a mem.Allocator, filenames ...string) *Template cant {
 	return try parseFiles(a, nil, nil, filenames)
 }
@@ -74,6 +81,8 @@ func (t *Template) ParseFiles(filenames ...string) *Template cant {
 // fsys, and from the operating system when it is nil. It fails with the tag
 // NoFiles when there is no file name: only a program of this package can name
 // the tag.
+//
+// vet:borrow filenames
 func parseFiles(a mem.Allocator, t *Template, fsys fs.FS, filenames []string) *Template cant NoFiles {
 	if len(filenames) == 0 {
 		// Not really a problem, but be consistent.
@@ -127,6 +136,9 @@ func parseFiles(a mem.Allocator, t *Template, fsys fs.FS, filenames []string) *T
 // the last one mentioned will be the one that results.
 //
 // Allocates: see [New].
+//
+// vet:borrow pattern
+// vet:result 1 own
 func ParseGlob(pattern string, a mem.Allocator = context.allocator) *Template cant {
 	return try parseGlob(a, nil, pattern)
 }
@@ -139,6 +151,8 @@ func ParseGlob(pattern string, a mem.Allocator = context.allocator) *Template ca
 //
 // When parsing multiple files with the same name in different directories,
 // the last one mentioned will be the one that results.
+//
+// vet:borrow pattern
 func (t *Template) ParseGlob(pattern string) *Template cant {
 	t.init()
 	return try parseGlob(context.allocator, t, pattern)
@@ -160,11 +174,15 @@ func parseGlob(a mem.Allocator, t *Template, pattern string) *Template cant NoMa
 // (Note that most file names serve as glob patterns matching only themselves.)
 //
 // Allocates from context.allocator: see [ParseFSIn].
+//
+// vet:result 1 own
 func ParseFS(fsys fs.FS, patterns ...string) *Template cant {
 	return try parseFS(context.allocator, nil, fsys, patterns)
 }
 
 // ParseFSIn is ParseFS with the allocator first.
+//
+// vet:result 1 own
 func ParseFSIn(a mem.Allocator, fsys fs.FS, patterns ...string) *Template cant {
 	return try parseFS(a, nil, fsys, patterns)
 }
@@ -179,6 +197,8 @@ func (t *Template) ParseFS(fsys fs.FS, patterns ...string) *Template cant {
 }
 
 // parseFS fails with the tag NoMatch when a pattern matches no file.
+//
+// vet:borrow patterns
 func parseFS(a mem.Allocator, t *Template, fsys fs.FS, patterns []string) *Template cant NoMatch {
 	var filenames [dynamic]string
 	defer free(filenames)

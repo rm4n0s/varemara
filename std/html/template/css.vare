@@ -18,6 +18,9 @@ import (
 
 // endsWithCSSKeyword reports whether b ends with an ident that
 // case-insensitively matches the lower-case kw.
+//
+// vet:borrow b
+// vet:borrow kw
 func endsWithCSSKeyword(b []byte, kw string) bool {
 	i := len(b) - len(kw)
 	if i < 0 {
@@ -114,6 +117,8 @@ func isHex(c byte) bool {
 }
 
 // hexDecode decodes a short hex digit sequence: "10" -> 16.
+//
+// vet:borrow s
 func hexDecode(s []byte) rune {
 	n := '\x00'
 	for _, c := range s {
@@ -133,6 +138,9 @@ func hexDecode(s []byte) rune {
 }
 
 // skipCSSSpace returns a suffix of c, skipping over a single space.
+//
+// vet:borrow c
+// vet:result 1 borrow c
 func skipCSSSpace(c []byte) []byte {
 	if len(c) == 0 {
 		return c

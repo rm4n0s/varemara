@@ -172,6 +172,8 @@ func (r *decoder) readMSB() (uint16, bool) {
 // Reader was made or reset with an order or a litWidth that there is not,
 // which is the metadata "order" or "litWidth"; with the error of the input as
 // it is; and with Closed after Close. Every later Read fails in the same way.
+//
+// vet:borrow b
 func (r *Reader) Read(b []byte) int cant EOF, UnexpectedEOF, InvalidCode, BadOrder, BadLitWidth, Closed {
 	if r.d == nil {
 		fail Closed("lzw: reader/writer is closed")

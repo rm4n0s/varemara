@@ -86,6 +86,8 @@ const jsonChunk = 16 * mem.KB
 // in it, the names too, are memory of one arena over a, which Free of
 // the TreeJson gives back; it does not need the tree. A nil tree gives a
 // TreeJson without paths and leaves.
+//
+// vet:result 1 own
 func (t *Tree) ToJson(a mem.Allocator = context.allocator) *TreeJson {
 	arena := mem.NewArena(jsonChunk, a)
 	tj := new(TreeJson, arena)
@@ -149,6 +151,9 @@ func (t *Tree) ToJson(a mem.Allocator = context.allocator) *TreeJson {
 }
 
 // copyText returns a copy of the text in memory of the arena.
+//
+// vet:borrow s
+// vet:borrow arena
 func copyText(s string, arena *mem.Arena) string {
 	if s == "" {
 		return ""
@@ -162,6 +167,9 @@ func copyText(s string, arena *mem.Arena) string {
 }
 
 // pathJson returns the path as a PathJson in memory of the arena.
+//
+// vet:borrow p
+// vet:borrow arena
 func pathJson(p *Path, arena *mem.Arena) PathJson {
 	var pj PathJson
 	if len(p.steps) == 0 {
@@ -194,6 +202,10 @@ func pathJson(p *Path, arena *mem.Arena) PathJson {
 
 // boxed returns the value under the key of the metadata of the leaf as
 // a pointer to a copy of it in memory of the arena.
+//
+// vet:borrow l
+// vet:borrow key
+// vet:borrow arena
 func boxed(l *Leaf, key string, arena *mem.Arena) any {
 	if s, ok := l.String(key); ok {
 		box := new(string, arena)
@@ -251,6 +263,9 @@ func boxed(l *Leaf, key string, arena *mem.Arena) any {
 // or one past 1<<62.
 //
 // The leaves of the tree are read as those of a tree that Load returned.
+//
+// vet:borrow tj
+// vet:result 1 own
 func FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree {
 	t := NewTree(a)
 	if tj == nil {
@@ -333,6 +348,9 @@ func FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree {
 // metaOf writes what the interface holds into the Meta, and reports
 // whether metadata can hold it. A string goes to the list of the
 // strings, and the Meta has its number there.
+//
+// vet:borrow m
+// vet:borrow texts
 func (t *Tree) metaOf(m *runtime.Meta, texts *[dynamic]string, v any) bool {
 	// What ToJson makes: a pointer to the value.
 	switch p := v.(type) {
@@ -414,6 +432,8 @@ func (t *Tree) metaOf(m *runtime.Meta, texts *[dynamic]string, v any) bool {
 }
 
 // floatMeta writes the float into the Meta.
+//
+// vet:borrow m
 func floatMeta(m *runtime.Meta, f float64) bool {
 	m.Kind = runtime.MetaFloat
 	m.Bits = *(*uint64)(unsafe.Pointer(&f))

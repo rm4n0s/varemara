@@ -26,6 +26,9 @@ func (i *Interface) methodSet() []*Func {
 // parameters and results, and either both can fail or neither can, or
 // only want can: a method that cannot fail does all that one which may
 // fail promises (SPEC §6). The text is memory of context.temp.
+//
+// vet:borrow have
+// vet:borrow want
 func wrongMethod(have, want *Func) string {
 	h, w := have.Signature(), want.Signature()
 	if h == nil || w == nil {
@@ -45,6 +48,8 @@ func wrongMethod(have, want *Func) string {
 
 // signatureString writes a signature without its receiver. The text is memory of
 // context.temp.
+//
+// vet:borrow sig
 func signatureString(sig *Signature) string {
 	return TypeString(sig, nil, context.temp)
 }
@@ -55,6 +60,8 @@ func signatureString(sig *Signature) string {
 // variable of the function that makes the interface (SPEC P29): that
 // variable is gone when the function returns, so the caller would get an
 // interface that points to nothing.
+//
+// vet:borrow x
 func (check *Checker) returnedInterface(x *operand, from, to Type) {
 	if from == nil || to == nil || !isValid(from) || !isInterface(to) || isInterface(from) {
 		return
@@ -94,6 +101,8 @@ func (i *Interface) Method(n int) *Func { return i.methodSet()[n] }
 // MethodIndex returns the place of the method m of the interface among
 // all its methods sorted by name, or -1 when the interface has no such
 // method.
+//
+// vet:borrow m
 func (i *Interface) MethodIndex(m *Func) int {
 	for n, other := range i.methodSet() {
 		if other.id() == m.id() {
@@ -110,6 +119,8 @@ func (i *Interface) MethodIndex(m *Func) int {
 // methods with a value receiver; a pointer to it has all of them. The
 // methods of the packages involved must be resolved, as they are once
 // their packages are checked.
+//
+// vet:borrow t
 func Implements(v Type, t *Interface) bool {
 	return missingMethod(v, t, nil) == ""
 }
@@ -120,6 +131,8 @@ func Implements(v Type, t *Interface) bool {
 // §24.3): the nearest of the name, and with a pointer receiver only when v
 // is a pointer or a pointer is embedded on the way. q writes the name of a
 // type that a cause names.
+//
+// vet:borrow t
 func missingMethod(v Type, t *Interface, q Qualifier) string {
 	methods := t.methodSet()
 	if len(methods) == 0 {
@@ -192,6 +205,8 @@ func (check *Checker) implements(v Type, t Type) (bool, string) {
 // interfaceMethods looks at the interfaces that the interface type ityp,
 // written at pos, embeds: it reports an interface that embeds itself, and
 // a method that it gets twice with different types.
+//
+// vet:borrow ityp
 func (check *Checker) interfaceMethods(ityp *Interface, pos scanner.Pos) {
 	first := map[string]*Func{}
 	var visit func(t *Interface, path []*Interface)

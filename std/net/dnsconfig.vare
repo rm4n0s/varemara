@@ -55,6 +55,9 @@ func (c *dnsConfig) serverOffset() int {
 // dnsReadConfig reads a file as resolv.conf(5) of Linux describes it. hostname is
 // the name of this machine, whose domain is searched when the file says nothing.
 // The caller frees the configuration.
+//
+// vet:borrow filename
+// vet:borrow hostname
 func dnsReadConfig(filename, hostname string) dnsConfig {
 	arena := mem.NewArena(1024)
 	a := arena.Allocator()
@@ -95,6 +98,8 @@ func dnsReadConfig(filename, hostname string) dnsConfig {
 }
 
 // line takes a line of the file in, and reports whether it says where to search.
+//
+// vet:borrow line
 func (conf *dnsConfig) line(line string) bool {
 	a := conf.arena.Allocator()
 	first, rest := nextField(line)
@@ -189,6 +194,8 @@ func (conf *dnsConfig) line(line string) bool {
 }
 
 // hostname returns the name of this machine, or "".
+//
+// vet:result 1 own
 func hostname() string {
 	name, err := os.Hostname()
 	if err != nil {
@@ -198,6 +205,8 @@ func hostname() string {
 	return name
 }
 
+// vet:borrow s
+// vet:result 1 own
 func ensureRooted(s string, a mem.Allocator) string {
 	if len(s) > 0 && s[len(s)-1] == '.' {
 		return strings.Clone(s, a)
@@ -211,6 +220,8 @@ func ensureRooted(s string, a mem.Allocator) string {
 // use DNS. Currently this includes only .onion, per RFC 7686. See
 // golang.org/issue/13705. Does not cover .local names (RFC 6762),
 // see golang.org/issue/16739.
+//
+// vet:borrow name
 func avoidDNS(name string) bool {
 	if name == "" {
 		return true

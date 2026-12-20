@@ -245,6 +245,8 @@ type scaler struct {
 // In practice, pre.s < 0 would indicate a buggy caller
 // and pre.s >= 64 can only happen for parsing and is
 // picked off at those call sites.
+//
+// vet:borrow pre
 func prescale(pre *scaler, e, p, lp int) {
 	pre.pmHi = pow10Tab[p-pow10Min].hi
 	pre.pmLo = pow10Tab[p-pow10Min].lo
@@ -257,6 +259,8 @@ func prescale(pre *scaler, e, p, lp int) {
 // The caller is also responsible for checking that c.s < 64.
 // For formatting, that's always true.
 // For parsing, the caller needs to pick it off early and return a signed 0.
+//
+// vet:borrow c
 func uscale(x uint64, c *scaler) unrounded {
 	hi, mid := bits.Mul64(x, c.pmHi)
 	s := c.s & 63 // make shifts cheaper
@@ -269,6 +273,8 @@ func uscale(x uint64, c *scaler) unrounded {
 }
 
 // setDigits sets digs to the nd digits described by d, p.
+//
+// vet:borrow s
 func setDigits(s []byte, d uint64, p, nd int) (dp, nzd int) {
 	// Note: nd <= len(s) is guaranteed by caller,
 	// but writing it explicitly here lets the compiler know,

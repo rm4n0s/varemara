@@ -18,6 +18,8 @@ const IntSize = strconv.IntSize
 // It accepts 1, t, T, TRUE, true, True, 0, f, F, FALSE, false, False.
 // Any other value fails with the tag Syntax (Go's ErrSyntax in a
 // NumError), whose metadata is fn, "ParseBool", and num, a copy of str.
+//
+// vet:borrow str
 func ParseBool(str string) bool cant Syntax {
 	x, err := strconv.ParseBool(str)
 	if err != 0 {
@@ -66,6 +68,8 @@ func AppendBool(dst [dynamic]byte, b bool) [dynamic]byte {
 // err.Float("real") and err.Float("imag").
 //
 // ParseComplex allocates nothing, except the error when it fails.
+//
+// vet:borrow s
 func ParseComplex(s string, bitSize int) complex128 cant Syntax, Range {
 	x, err := strconv.ParseComplex(s, bitSize)
 	switch err {
@@ -110,6 +114,8 @@ func ParseComplex(s string, bitSize int) complex128 cant Syntax, Range {
 // ParseFloat allocates nothing, except the error when it fails.
 //
 // [floating-point literals]: https://go.dev/ref/spec#Floating-point_literals
+//
+// vet:borrow s
 func ParseFloat(s string, bitSize int) float64 cant Syntax, Range {
 	x, err := strconv.ParseFloat(s, bitSize)
 	switch err {
@@ -128,6 +134,8 @@ func ParseFloat(s string, bitSize int) float64 cant Syntax, Range {
 // The metadata value of an error with the tag Range is the largest
 // number of bitSize bits, with the bits of the uint64 that Go returns:
 // uint64(v) of the v that err.Int("value") gives.
+//
+// vet:borrow s
 func ParseUint(s string, base int, bitSize int) uint64 cant Syntax, Range, Base, BitSize {
 	x, err := strconv.ParseUint(s, base, bitSize)
 	switch err {
@@ -176,6 +184,8 @@ func ParseUint(s string, base int, bitSize int) uint64 cant Syntax, Range, Base,
 // ParseInt allocates nothing, except the error when it fails.
 //
 // [integer literals]: https://go.dev/ref/spec#Integer_literals
+//
+// vet:borrow s
 func ParseInt(s string, base int, bitSize int) int64 cant Syntax, Range, Base, BitSize {
 	x, err := strconv.ParseInt(s, base, bitSize)
 	switch err {
@@ -194,6 +204,8 @@ func ParseInt(s string, base int, bitSize int) int64 cant Syntax, Range, Base, B
 // Atoi is equivalent to ParseInt(s, 10, 0), converted to type int.
 // Its errors have its own tags, Syntax and Range, and "Atoi" as their
 // metadata fn.
+//
+// vet:borrow s
 func Atoi(s string) int cant Syntax, Range {
 	x, err := strconv.Atoi(s)
 	switch err {
@@ -215,6 +227,8 @@ func Atoi(s string) int cant Syntax, Range {
 //
 // Allocates: the string is the start of one block of a, which the caller
 // frees.
+//
+// vet:result 1 own
 func FormatComplex(c complex128, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string {
 	return strconv.FormatComplex(c, fmt, prec, bitSize, a)
 }
@@ -246,6 +260,8 @@ func FormatComplex(c complex128, fmt byte, prec, bitSize int, a mem.Allocator = 
 //
 // Allocates: the string is the start of one block of a, which the caller
 // frees.
+//
+// vet:result 1 own
 func FormatFloat(f float64, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string {
 	return strconv.FormatFloat(f, fmt, prec, bitSize, a)
 }
@@ -263,6 +279,8 @@ func AppendFloat(dst [dynamic]byte, f float64, fmt byte, prec, bitSize int) [dyn
 //
 // Allocates: the string is the start of one block of a, which the caller
 // frees.
+//
+// vet:result 1 own
 func FormatUint(i uint64, base int, a mem.Allocator = context.allocator) string {
 	return strconv.FormatUint(i, base, a)
 }
@@ -273,6 +291,8 @@ func FormatUint(i uint64, base int, a mem.Allocator = context.allocator) string 
 //
 // Allocates: the string is the start of one block of a, which the caller
 // frees.
+//
+// vet:result 1 own
 func FormatInt(i int64, base int, a mem.Allocator = context.allocator) string {
 	return strconv.FormatInt(i, base, a)
 }
@@ -281,6 +301,8 @@ func FormatInt(i int64, base int, a mem.Allocator = context.allocator) string {
 //
 // Allocates: the string is the start of one block of a, which the caller
 // frees.
+//
+// vet:result 1 own
 func Itoa(i int, a mem.Allocator = context.allocator) string {
 	return strconv.Itoa(i, a)
 }

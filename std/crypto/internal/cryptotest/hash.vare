@@ -21,6 +21,8 @@ type MakeHash func() hash.Hash
 
 // TestHash performs a set of tests on hash.Hash implementations, checking the
 // documented requirements of Write, Sum, Reset, Size, and BlockSize.
+//
+// vet:borrow t
 func TestHash(t *testing.T, mh MakeHash) {
 	// Go's slices end at pages that cannot be read. Here they are blocks of
 	// the heap of exactly their length: the address sanitizer finds a read

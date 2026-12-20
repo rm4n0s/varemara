@@ -27,6 +27,8 @@ func NewWriter(w *bufio.Writer) Writer {
 }
 
 // PrintfLine writes the formatted output followed by \r\n.
+//
+// vet:borrow format
 func (w *Writer) PrintfLine(format string, args ...any) cant {
 	w.closeDot()
 	// An error stays in the bufio.Writer, and Flush reports it.
@@ -72,6 +74,8 @@ const (
 )
 
 // Write writes b with the dots and the line endings of the encoding.
+//
+// vet:borrow b
 func (d *DotWriter) Write(b []byte) (n int) cant {
 	bw := d.w.W
 	line := 0 // bytes of this line that the loop took

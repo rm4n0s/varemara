@@ -99,6 +99,9 @@ func (b *builder) pbValueType(tag int, typ, unit string) {
 }
 
 // pbSample encodes a Sample message to b.pb.
+//
+// vet:borrow values
+// vet:borrow locs
 func (b *builder) pbSample(values []int64, locs []uint64) {
 	start := b.pb.startMessage()
 	b.pb.int64s(tagSample_Value, values)
@@ -111,6 +114,8 @@ func (b *builder) pbSample(values []int64, locs []uint64) {
 // address that its function returns to, which may be the first of the next
 // function when the call was the last instruction, so the function is found for
 // the address before it.
+//
+// vet:borrow funcs
 func (b *builder) location(funcs []runtime.ProfileFunc, pc uintptr, leaf bool) uint64 {
 	if id, ok := b.locIDs[pc]; ok {
 		return id
@@ -135,6 +140,8 @@ func (b *builder) location(funcs []runtime.ProfileFunc, pc uintptr, leaf bool) u
 // (runtime.rt0 for the main thread, runtime.threadMain for the others): the
 // frames above it are the code of the start of the program, which the C library
 // has, whose addresses are in none of the functions of the table.
+//
+// vet:borrow funcs
 func (b *builder) entry(funcs []runtime.ProfileFunc, id uint64) bool {
 	fn := b.locs[id-1].fn
 	return fn >= 0 && (funcs[fn].Name == "runtime.rt0" || funcs[fn].Name == "runtime.threadMain")
@@ -149,6 +156,8 @@ func (b *builder) lostLocation() uint64 {
 
 // find returns the row of the function that the address belongs to: the one
 // with the nearest address below it, or -1 when the address is below the first.
+//
+// vet:borrow funcs
 func find(funcs []runtime.ProfileFunc, pc uintptr) int {
 	lo, hi := 0, len(funcs)
 	for lo < hi {
@@ -172,6 +181,9 @@ func writeCPUProfile(w io.Writer, start time.Time, dur time.Duration) cant {
 // addresses and the addresses), of the functions given, which are sorted by
 // address, taken hz times a second, with lost samples that did not fit, to w,
 // packed with gzip.
+//
+// vet:borrow samples
+// vet:borrow funcs
 func encodeCPUProfile(w io.Writer, start time.Time, dur time.Duration, samples []uintptr, funcs []runtime.ProfileFunc, hz, lost int) cant {
 	period := int64(1000000000 / hz)
 

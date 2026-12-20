@@ -74,6 +74,9 @@ type Template struct {
 // New allocates a new, undefined template with the given name. Allocates: the
 // template and its associated templates are memory of an arena over a, which
 // the caller gives back with [Template.Free].
+//
+// vet:borrow name
+// vet:result 1 own
 func New(name string, a mem.Allocator = context.allocator) *Template {
 	c := newCommon(a)
 	t := ptr(c.arena.Allocator(), Template{
@@ -85,6 +88,8 @@ func New(name string, a mem.Allocator = context.allocator) *Template {
 
 // ptr returns a pointer to a new variable of the allocator a that holds v:
 // what Go's &T{...} is.
+//
+// vet:result 1 own
 func ptr[T any](a mem.Allocator, v T) *T { //vare:vet-ignore copylock the argument of ptr is a new value at every call, and copying it into its new memory is how a value is made
 	p := new(T, a)
 	*p = v //vare:vet-ignore copylock the argument of ptr is a new value at every call, and copying it into its new memory is how a value is made
@@ -93,6 +98,8 @@ func ptr[T any](a mem.Allocator, v T) *T { //vare:vet-ignore copylock the argume
 
 // newCommon makes a common structure, with its arena over a and its builtin
 // functions.
+//
+// vet:result 1 own
 func newCommon(a mem.Allocator) *common {
 	arena := mem.NewArena(8*mem.KB, a)
 	if arena == nil {
@@ -121,6 +128,8 @@ func (t *Template) Name() string {
 // Because associated templates share underlying data, template construction
 // cannot be done safely in parallel. Once the templates are constructed, they
 // can be executed in parallel.
+//
+// vet:borrow name
 func (t *Template) New(name string) *Template {
 	t.init()
 	al := t.arena.Allocator()
@@ -175,6 +184,8 @@ func (t *Template) Free() {
 // after the clone is made. Allocates: the copy has an arena of its own over a,
 // and the trees are copied into it (Go's Clone shares the trees); the
 // caller gives the copy back with [Template.Free].
+//
+// vet:result 1 own
 func (t *Template) Clone(a mem.Allocator = context.allocator) *Template {
 	nc := newCommon(a)
 	al := nc.arena.Allocator()
@@ -228,6 +239,9 @@ func (t *Template) Clone(a mem.Allocator = context.allocator) *Template {
 // its definition. If it has been defined and already has that name, the existing
 // definition is replaced; otherwise a new template is created, defined, and returned.
 // The tree is copied into the memory of the template: the caller keeps its own.
+//
+// vet:borrow name
+// vet:borrow tree
 func (t *Template) AddParseTree(name string, tree *parse.Tree) *Template {
 	t.init()
 	t.muTmpl.Lock()
@@ -242,6 +256,8 @@ func (t *Template) AddParseTree(name string, tree *parse.Tree) *Template {
 // addTree is AddParseTree for a tree that is already memory of tm, with the lock
 // held. The tree is not memory of the set, and when no template takes it, the
 // caller gives tm back with finishMem.
+//
+// vet:borrow name
 func (t *Template) addTree(name string, tree *parse.Tree, tm *treeMem) *Template {
 	nt := t
 	if name != t.name {
@@ -256,6 +272,8 @@ func (t *Template) addTree(name string, tree *parse.Tree, tm *treeMem) *Template
 
 // Templates returns a slice of defined templates associated with t. Allocates:
 // the caller frees the slice with free(s, a), and not the templates.
+//
+// vet:result 1 own
 func (t *Template) Templates(a mem.Allocator = context.allocator) []*Template {
 	if t.common == nil {
 		return nil
@@ -277,6 +295,9 @@ func (t *Template) Templates(a mem.Allocator = context.allocator) []*Template {
 // definitions will inherit the settings. An empty delimiter stands for the
 // corresponding default: {{ or }}.
 // The return value is the template, so calls can be chained.
+//
+// vet:borrow left
+// vet:borrow right
 func (t *Template) Delims(left, right string) *Template {
 	t.init()
 	t.leftDelim = strings.Clone(left, t.arena.Allocator())
@@ -302,6 +323,8 @@ func (t *Template) Funcs(funcMap FuncMap) *Template {
 
 // Lookup returns the template with the given name that is associated with t.
 // It returns nil if there is no such template or the template has no definition.
+//
+// vet:borrow name
 func (t *Template) Lookup(name string) *Template {
 	if t.common == nil {
 		return nil
@@ -332,6 +355,8 @@ func (t *Template) Lookup(name string) *Template {
 // incomplete or empty template", and a *parse.Tree that was taken from it
 // (its Tree field, or from Lookup) is not to be used any more. A parse that
 // fails gives back what it made.
+//
+// vet:borrow text
 func (t *Template) Parse(text string) *Template cant {
 	t.init()
 	// The trees of a parse are memory of an arena of their own, so that they
@@ -358,6 +383,8 @@ func (t *Template) Parse(text string) *Template cant {
 // associate installs the new template into the group of templates associated
 // with t. The two are already known to share the common structure.
 // The boolean return value reports whether to store this tree as t.Tree.
+//
+// vet:borrow tree
 func (t *Template) associate(new *Template, tree *parse.Tree) bool {
 	if new.common != t.common {
 		panic("internal error: associate not common")

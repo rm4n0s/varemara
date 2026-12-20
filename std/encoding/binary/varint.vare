@@ -48,6 +48,8 @@ func AppendUvarint(buf [dynamic]byte, x uint64) [dynamic]byte {
 
 // PutUvarint encodes a uint64 into buf and returns the number of bytes written.
 // If the buffer is too small, PutUvarint will panic.
+//
+// vet:borrow buf
 func PutUvarint(buf []byte, x uint64) int {
 	i := 0
 	for x >= 0x80 {
@@ -65,6 +67,8 @@ func PutUvarint(buf []byte, x uint64) int {
 //   - n == 0: buf too small;
 //   - n < 0: value larger than 64 bits (overflow) and -n is the number of
 //     bytes read.
+//
+// vet:borrow buf
 func Uvarint(buf []byte) (uint64, int) {
 	var x uint64
 	var s uint
@@ -98,6 +102,8 @@ func AppendVarint(buf [dynamic]byte, x int64) [dynamic]byte {
 
 // PutVarint encodes an int64 into buf and returns the number of bytes written.
 // If the buffer is too small, PutVarint will panic.
+//
+// vet:borrow buf
 func PutVarint(buf []byte, x int64) int {
 	ux := uint64(x) << 1
 	if x < 0 {
@@ -112,6 +118,8 @@ func PutVarint(buf []byte, x int64) int {
 //   - n == 0: buf too small;
 //   - n < 0: value larger than 64 bits (overflow)
 //     and -n is the number of bytes read.
+//
+// vet:borrow buf
 func Varint(buf []byte) (int64, int) {
 	ux, n := Uvarint(buf) // ok to continue in presence of error
 	x := int64(ux >> 1)

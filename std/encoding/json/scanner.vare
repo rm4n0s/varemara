@@ -22,6 +22,8 @@ import (
 
 // Valid reports whether data is a valid JSON encoding. It allocates
 // nothing.
+//
+// vet:borrow data
 func Valid(data []byte) bool {
 	var scan scanner
 	scan.reset()
@@ -31,6 +33,8 @@ func Valid(data []byte) bool {
 // checkValid verifies that data is valid JSON-encoded data.
 // scan is passed in for use by checkValid to avoid an allocation.
 // checkValid returns true, or false with the syntax error in scan.
+//
+// vet:borrow data
 func checkValid(data []byte, scan *scanner) bool {
 	scan.reset()
 	for _, c := range data {
@@ -184,6 +188,8 @@ func isSpace(c byte) bool {
 }
 
 // stateBeginValueOrEmpty is the state after reading `[`.
+//
+// vet:borrow s
 func stateBeginValueOrEmpty(s *scanner, c byte) int {
 	if isSpace(c) {
 		return scanSkipSpace
@@ -195,6 +201,8 @@ func stateBeginValueOrEmpty(s *scanner, c byte) int {
 }
 
 // stateBeginValue is the state at the beginning of the input.
+//
+// vet:borrow s
 func stateBeginValue(s *scanner, c byte) int {
 	if isSpace(c) {
 		return scanSkipSpace
@@ -233,6 +241,8 @@ func stateBeginValue(s *scanner, c byte) int {
 }
 
 // stateBeginStringOrEmpty is the state after reading `{`.
+//
+// vet:borrow s
 func stateBeginStringOrEmpty(s *scanner, c byte) int {
 	if isSpace(c) {
 		return scanSkipSpace
@@ -245,6 +255,8 @@ func stateBeginStringOrEmpty(s *scanner, c byte) int {
 }
 
 // stateBeginString is the state after reading `{"key": value,`.
+//
+// vet:borrow s
 func stateBeginString(s *scanner, c byte) int {
 	if isSpace(c) {
 		return scanSkipSpace
@@ -258,6 +270,8 @@ func stateBeginString(s *scanner, c byte) int {
 
 // stateEndValue is the state after completing a value,
 // such as after reading `{}` or `true` or `["x"`.
+//
+// vet:borrow s
 func stateEndValue(s *scanner, c byte) int {
 	n := s.depth
 	if n == 0 {
@@ -307,6 +321,8 @@ func stateEndValue(s *scanner, c byte) int {
 // stateEndTop is the state after finishing the top-level value,
 // such as after reading `{}` or `[1,2,3]`.
 // Only space characters should be seen now.
+//
+// vet:borrow s
 func stateEndTop(s *scanner, c byte) int {
 	if !isSpace(c) {
 		// Complain about non-space byte on next call.
@@ -316,6 +332,8 @@ func stateEndTop(s *scanner, c byte) int {
 }
 
 // stateInString is the state after reading `"`.
+//
+// vet:borrow s
 func stateInString(s *scanner, c byte) int {
 	if c == '"' {
 		s.step = stateEndValue
@@ -332,6 +350,8 @@ func stateInString(s *scanner, c byte) int {
 }
 
 // stateInStringEsc is the state after reading `"\` during a quoted string.
+//
+// vet:borrow s
 func stateInStringEsc(s *scanner, c byte) int {
 	switch c {
 	case 'b', 'f', 'n', 'r', 't', '\\', '/', '"':
@@ -345,6 +365,8 @@ func stateInStringEsc(s *scanner, c byte) int {
 }
 
 // stateInStringEscU is the state after reading `"\u` during a quoted string.
+//
+// vet:borrow s
 func stateInStringEscU(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F' {
 		s.step = stateInStringEscU1
@@ -355,6 +377,8 @@ func stateInStringEscU(s *scanner, c byte) int {
 }
 
 // stateInStringEscU1 is the state after reading `"\u1` during a quoted string.
+//
+// vet:borrow s
 func stateInStringEscU1(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F' {
 		s.step = stateInStringEscU12
@@ -365,6 +389,8 @@ func stateInStringEscU1(s *scanner, c byte) int {
 }
 
 // stateInStringEscU12 is the state after reading `"\u12` during a quoted string.
+//
+// vet:borrow s
 func stateInStringEscU12(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F' {
 		s.step = stateInStringEscU123
@@ -375,6 +401,8 @@ func stateInStringEscU12(s *scanner, c byte) int {
 }
 
 // stateInStringEscU123 is the state after reading `"\u123` during a quoted string.
+//
+// vet:borrow s
 func stateInStringEscU123(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F' {
 		s.step = stateInString
@@ -385,6 +413,8 @@ func stateInStringEscU123(s *scanner, c byte) int {
 }
 
 // stateNeg is the state after reading `-` during a number.
+//
+// vet:borrow s
 func stateNeg(s *scanner, c byte) int {
 	if c == '0' {
 		s.step = state0
@@ -399,6 +429,8 @@ func stateNeg(s *scanner, c byte) int {
 
 // state1 is the state after reading a non-zero integer during a number,
 // such as after reading `1` or `100` but not `0`.
+//
+// vet:borrow s
 func state1(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' {
 		s.step = state1
@@ -408,6 +440,8 @@ func state1(s *scanner, c byte) int {
 }
 
 // state0 is the state after reading `0` during a number.
+//
+// vet:borrow s
 func state0(s *scanner, c byte) int {
 	if c == '.' {
 		s.step = stateDot
@@ -422,6 +456,8 @@ func state0(s *scanner, c byte) int {
 
 // stateDot is the state after reading the integer and decimal point in a number,
 // such as after reading `1.`.
+//
+// vet:borrow s
 func stateDot(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' {
 		s.step = stateDot0
@@ -432,6 +468,8 @@ func stateDot(s *scanner, c byte) int {
 
 // stateDot0 is the state after reading the integer, decimal point, and subsequent
 // digits of a number, such as after reading `3.14`.
+//
+// vet:borrow s
 func stateDot0(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' {
 		return scanContinue
@@ -445,6 +483,8 @@ func stateDot0(s *scanner, c byte) int {
 
 // stateE is the state after reading the mantissa and e in a number,
 // such as after reading `314e` or `0.314e`.
+//
+// vet:borrow s
 func stateE(s *scanner, c byte) int {
 	if c == '+' || c == '-' {
 		s.step = stateESign
@@ -455,6 +495,8 @@ func stateE(s *scanner, c byte) int {
 
 // stateESign is the state after reading the mantissa, e, and sign in a number,
 // such as after reading `314e-` or `0.314e+`.
+//
+// vet:borrow s
 func stateESign(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' {
 		s.step = stateE0
@@ -466,6 +508,8 @@ func stateESign(s *scanner, c byte) int {
 // stateE0 is the state after reading the mantissa, e, optional sign,
 // and at least one digit of the exponent in a number,
 // such as after reading `314e-2` or `0.314e+1` or `3.14e0`.
+//
+// vet:borrow s
 func stateE0(s *scanner, c byte) int {
 	if '0' <= c && c <= '9' {
 		return scanContinue
@@ -474,6 +518,8 @@ func stateE0(s *scanner, c byte) int {
 }
 
 // stateT is the state after reading `t`.
+//
+// vet:borrow s
 func stateT(s *scanner, c byte) int {
 	if c == 'r' {
 		s.step = stateTr
@@ -483,6 +529,8 @@ func stateT(s *scanner, c byte) int {
 }
 
 // stateTr is the state after reading `tr`.
+//
+// vet:borrow s
 func stateTr(s *scanner, c byte) int {
 	if c == 'u' {
 		s.step = stateTru
@@ -492,6 +540,8 @@ func stateTr(s *scanner, c byte) int {
 }
 
 // stateTru is the state after reading `tru`.
+//
+// vet:borrow s
 func stateTru(s *scanner, c byte) int {
 	if c == 'e' {
 		s.step = stateEndValue
@@ -501,6 +551,8 @@ func stateTru(s *scanner, c byte) int {
 }
 
 // stateF is the state after reading `f`.
+//
+// vet:borrow s
 func stateF(s *scanner, c byte) int {
 	if c == 'a' {
 		s.step = stateFa
@@ -510,6 +562,8 @@ func stateF(s *scanner, c byte) int {
 }
 
 // stateFa is the state after reading `fa`.
+//
+// vet:borrow s
 func stateFa(s *scanner, c byte) int {
 	if c == 'l' {
 		s.step = stateFal
@@ -519,6 +573,8 @@ func stateFa(s *scanner, c byte) int {
 }
 
 // stateFal is the state after reading `fal`.
+//
+// vet:borrow s
 func stateFal(s *scanner, c byte) int {
 	if c == 's' {
 		s.step = stateFals
@@ -528,6 +584,8 @@ func stateFal(s *scanner, c byte) int {
 }
 
 // stateFals is the state after reading `fals`.
+//
+// vet:borrow s
 func stateFals(s *scanner, c byte) int {
 	if c == 'e' {
 		s.step = stateEndValue
@@ -537,6 +595,8 @@ func stateFals(s *scanner, c byte) int {
 }
 
 // stateN is the state after reading `n`.
+//
+// vet:borrow s
 func stateN(s *scanner, c byte) int {
 	if c == 'u' {
 		s.step = stateNu
@@ -546,6 +606,8 @@ func stateN(s *scanner, c byte) int {
 }
 
 // stateNu is the state after reading `nu`.
+//
+// vet:borrow s
 func stateNu(s *scanner, c byte) int {
 	if c == 'l' {
 		s.step = stateNul
@@ -555,6 +617,8 @@ func stateNu(s *scanner, c byte) int {
 }
 
 // stateNul is the state after reading `nul`.
+//
+// vet:borrow s
 func stateNul(s *scanner, c byte) int {
 	if c == 'l' {
 		s.step = stateEndValue
@@ -565,6 +629,8 @@ func stateNul(s *scanner, c byte) int {
 
 // stateError is the state after reaching a syntax error,
 // such as after reading `[1}` or `5.1.2`.
+//
+// vet:borrow s
 func stateError(s *scanner, c byte) int {
 	return scanError
 }
@@ -584,12 +650,17 @@ func (s *scanner) syntaxError(c byte, where string) int {
 
 // char returns the character of the error as quoteChar writes it, a view
 // of q: for the metadata of a failure, which copies it.
+//
+// vet:borrow q
+// vet:result 1 borrow q
 func (s *scanner) char(q *[10]byte) string {
 	return unsafe.String(&q[0], quoteChar(q[:], s.errChar))
 }
 
 // quoteChar formats c as a quoted character literal into dst, which has
 // room for ten bytes, and returns how many bytes it wrote.
+//
+// vet:borrow dst
 func quoteChar(dst []byte, c byte) int {
 	// special cases - different from quoted strings
 	if c == '\'' {

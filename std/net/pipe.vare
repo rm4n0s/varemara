@@ -21,6 +21,7 @@ type pipeAddr struct{}
 
 func (a *pipeAddr) Network() string { return "pipe" }
 
+// vet:result 1 own
 func (a *pipeAddr) String(al mem.Allocator = context.allocator) string {
 	return strings.Clone("pipe", al)
 }
@@ -116,6 +117,7 @@ func (p *pipe) LocalAddr() Addr { return &p.both.addr }
 // RemoteAddr returns the address "pipe".
 func (p *pipe) RemoteAddr() Addr { return &p.both.addr }
 
+// vet:borrow b
 func (p *pipe) Read(b []byte) (n int) cant EOF, Timeout, Closed {
 	p.both.mutex.Lock()
 	defer p.both.mutex.Unlock()

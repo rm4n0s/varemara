@@ -20,23 +20,30 @@ func IsPathSeparator(c uint8) bool {
 	return Separator == c
 }
 
+// vet:borrow path
 func isLocal(path string) bool {
 	return unixIsLocal(path)
 }
 
 // localize reports whether path is a path of this system: Go's function
 // returns the path, or errInvalidPath.
+//
+// vet:borrow path
 func localize(path string) bool {
 	return bytealg.IndexByteString(path, 0) < 0
 }
 
 // IsAbs reports whether the path is absolute.
+//
+// vet:borrow path
 func IsAbs(path string) bool {
 	return stringslite.HasPrefix(path, "/")
 }
 
 // volumeNameLen returns length of the leading volume name on Windows.
 // It returns 0 elsewhere.
+//
+// vet:borrow path
 func volumeNameLen(path string) int {
 	return 0
 }

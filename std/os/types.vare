@@ -59,6 +59,8 @@ const (
 // fileInfo is the FileInfo of what the system says of a file
 // (fillFileStatFromSys in Go). The modification time is in the local time
 // zone.
+//
+// vet:borrow sys
 func fileInfo(name string, sys *runtime.FileStat) FileInfo {
 	return fs.NewFileInfo(name, sys.Size, fileMode(sys.Mode), time.Unix(sys.MtimeSec, sys.MtimeNsec), nil).WithFileID(sys.Dev, sys.Ino)
 }

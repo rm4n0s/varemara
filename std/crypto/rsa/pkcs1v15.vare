@@ -52,6 +52,10 @@ type PKCS1v15DecryptOptions struct {
 // [EncryptOAEP] and [DecryptOAEP] instead.
 //
 // [draft-irtf-cfrg-rsa-guidance-05]: https://www.ietf.org/archive/id/draft-irtf-cfrg-rsa-guidance-05.html#name-rationale
+//
+// vet:borrow pub
+// vet:borrow msg
+// vet:result 1 own
 func EncryptPKCS1v15(_ io.Reader, pub *PublicKey, msg []byte, a mem.Allocator = context.allocator) []byte cant MessageTooLong {
 	try checkPublicKeySize(pub)
 
@@ -90,6 +94,10 @@ func EncryptPKCS1v15(_ io.Reader, pub *PublicKey, msg []byte, a mem.Allocator = 
 // information. Use [EncryptOAEP] and [DecryptOAEP] instead.
 //
 // [draft-irtf-cfrg-rsa-guidance-05]: https://www.ietf.org/archive/id/draft-irtf-cfrg-rsa-guidance-05.html#name-rationale
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:result 1 own
 func DecryptPKCS1v15(random io.Reader, priv *PrivateKey, ciphertext []byte, a mem.Allocator = context.allocator) []byte cant Decryption {
 	plaintext, ok := try openPKCS1v15(priv, ciphertext, a)
 	if !ok {
@@ -100,6 +108,10 @@ func DecryptPKCS1v15(random io.Reader, priv *PrivateKey, ciphertext []byte, a me
 
 // openPKCS1v15 is DecryptPKCS1v15, and returns false when there is no plaintext. It
 // fails when the key is wrong, which the ciphertext has nothing to do with.
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:result 1 own
 func openPKCS1v15(priv *PrivateKey, ciphertext []byte, a mem.Allocator) ([]byte, bool) cant {
 	try checkPublicKeySize(&priv.PublicKey)
 
@@ -153,6 +165,10 @@ func openPKCS1v15(priv *PrivateKey, ciphertext []byte, a mem.Allocator) ([]byte,
 // Use [EncryptOAEP] and [DecryptOAEP] instead.
 //
 // [draft-irtf-cfrg-rsa-guidance-05]: https://www.ietf.org/archive/id/draft-irtf-cfrg-rsa-guidance-05.html#name-rationale
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:borrow key
 func DecryptPKCS1v15SessionKey(random io.Reader, priv *PrivateKey, ciphertext []byte, key []byte) cant Decryption {
 	try checkPublicKeySize(&priv.PublicKey)
 
@@ -182,6 +198,10 @@ func DecryptPKCS1v15SessionKey(random io.Reader, priv *PrivateKey, ciphertext []
 // em is nil when the ciphertext is larger than the modulus, or the key is too small
 // for the padding. (Go returns ErrDecryption then.) Otherwise it is memory of
 // context.allocator, which the caller frees.
+//
+// vet:borrow priv
+// vet:borrow ciphertext
+// vet:result 2 own
 func decryptPKCS1v15(priv *PrivateKey, ciphertext []byte) (valid int, em []byte, index int) cant {
 	k := priv.Size()
 	if k < 11 {
@@ -222,6 +242,8 @@ func decryptPKCS1v15(priv *PrivateKey, ciphertext []byte) (valid int, em []byte,
 
 // nonZeroRandomBytes fills the given slice with non-zero random octets. It fails as
 // random does.
+//
+// vet:borrow s
 func nonZeroRandomBytes(s []byte, random io.Reader) cant {
 	try io.ReadFull(random, s)
 

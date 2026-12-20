@@ -14,6 +14,8 @@ package net
 // over 65536 (see https://golang.org/issues/11715). Alas, the parser
 // can't bail early on numbers > 65536. Therefore reasonably large/small
 // numbers are parsed in full and rejected if invalid.
+//
+// vet:borrow service
 func parsePort(service string) (port int, needsLookup bool) {
 	if service == "" {
 		// Lock in the legacy behavior that an empty string

@@ -181,6 +181,8 @@ func partialDeadline(now, deadline time.Time, addrsRemaining int) (partial time.
 //
 // The connection is memory of a, which its Free gives back. Dial stops when the
 // token of context.cancel is done: it is DialContext of Go, too.
+//
+// vet:borrow network
 func Dial(network, address string, a mem.Allocator = context.allocator) Conn cant {
 	var d Dialer
 	return try d.Dial(network, address, a)
@@ -196,6 +198,8 @@ func Dial(network, address string, a mem.Allocator = context.allocator) Conn can
 //
 // See func Dial for a description of the network and address
 // parameters.
+//
+// vet:borrow network
 func DialTimeout(network, address string, timeout time.Duration, a mem.Allocator = context.allocator) Conn cant {
 	d := Dialer{Timeout: timeout}
 	return try d.Dial(network, address, a)
@@ -216,6 +220,8 @@ func DialTimeout(network, address string, timeout time.Duration, a mem.Allocator
 // and "call", which is "lookup". The failures of the connecting are those
 // of openSocket: Refused, Timeout, Unreachable and others, for which
 // [IsRefused] and [IsTimeout] ask.
+//
+// vet:borrow network
 func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocator) Conn cant MissingAddress, MismatchedLocalAddr, NoSuitableAddress, Timeout grows Dialed {
 	net := try parseNetwork(network, kindTCP, kindUDP, kindUnix, kindUnixgram, kindUnixpacket)
 	if address == "" {
@@ -357,6 +363,8 @@ type ListenConfig struct {
 //
 // See func Listen for a description of the network and address
 // parameters.
+//
+// vet:borrow network
 func (lc *ListenConfig) Listen(network, address string, a mem.Allocator = context.allocator) Listener cant grows Listening {
 	net := try parseNetwork(network, kindTCP, kindUnix, kindUnixpacket)
 	var l Listener
@@ -378,6 +386,8 @@ func (lc *ListenConfig) Listen(network, address string, a mem.Allocator = contex
 //
 // See func ListenPacket for a description of the network and address
 // parameters.
+//
+// vet:borrow network
 func (lc *ListenConfig) ListenPacket(network, address string, a mem.Allocator = context.allocator) PacketConn cant grows Listening {
 	net := try parseNetwork(network, kindUDP, kindUnixgram)
 	var c PacketConn
@@ -418,6 +428,8 @@ func (lc *ListenConfig) ListenPacket(network, address string, a mem.Allocator = 
 // [ListenConfig.Listen].
 //
 // The listener is memory of a, which its Free gives back.
+//
+// vet:borrow network
 func Listen(network, address string, a mem.Allocator = context.allocator) Listener cant {
 	var lc ListenConfig
 	return try lc.Listen(network, address, a)
@@ -444,6 +456,8 @@ func Listen(network, address string, a mem.Allocator = context.allocator) Listen
 // parameters.
 //
 // The connection is memory of a, which its Free gives back.
+//
+// vet:borrow network
 func ListenPacket(network, address string, a mem.Allocator = context.allocator) PacketConn cant {
 	var lc ListenConfig
 	return try lc.ListenPacket(network, address, a)

@@ -336,6 +336,9 @@ func (d *decoder) processSOS(n int) cant Format, Unsupported {
 
 // refine decodes a successive approximation refinement block, as specified in
 // section G.1.2.
+//
+// vet:borrow b
+// vet:borrow h
 func (d *decoder) refine(b *block, h *huffman, zigStart, zigEnd, delta int32) cant Format {
 	// Refining a DC component is trivial.
 	if zigStart == 0 {
@@ -396,6 +399,8 @@ func (d *decoder) refine(b *block, h *huffman, zigStart, zigEnd, delta int32) ca
 
 // refineNonZeroes refines non-zero entries of b in zig-zag order. If nz >= 0,
 // the first nz zero entries are skipped over.
+//
+// vet:borrow b
 func (d *decoder) refineNonZeroes(b *block, zig, zigEnd, nz, delta int32) int32 cant {
 	for ; zig <= zigEnd; zig++ {
 		u := unzig[zig]
@@ -440,6 +445,8 @@ func (d *decoder) reconstructProgressiveImage() {
 
 // reconstructBlock dequantizes, performs the inverse DCT and stores the block
 // to the image.
+//
+// vet:borrow b
 func (d *decoder) reconstructBlock(b *block, bx, by, compIndex int) {
 	tq := d.comp[compIndex].tq
 	dequantize(b, &d.quant[tq], &d.quantNat[tq])

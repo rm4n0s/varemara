@@ -246,6 +246,8 @@ func (b *Writer) Free() {
 // write0 writes buf to the output. Go leaves the work with a panic when that
 // fails, and Write and Flush recover it; here the functions between pass the
 // failure on.
+//
+// vet:borrow buf
 func (b *Writer) write0(buf []byte) cant shortWrite {
 	n := try b.output.Write(buf)
 	if n != len(buf) {
@@ -253,6 +255,7 @@ func (b *Writer) write0(buf []byte) cant shortWrite {
 	}
 }
 
+// vet:borrow src
 func (b *Writer) writeN(src []byte, n int) cant {
 	for n > len(src) {
 		try b.write0(src)
@@ -402,6 +405,8 @@ func (b *Writer) format(pos0 int, line0, line1 int) (pos int) cant {
 }
 
 // Append text to current cell.
+//
+// vet:borrow text
 func (b *Writer) append(text []byte) {
 	b.buf = append(b.buf, text...)
 	b.cell.size += len(text)
@@ -502,6 +507,8 @@ var hbar = [4]byte{'-', '-', '-', '\n'}
 // It fails only with errors encountered while writing to the underlying
 // output stream, and with ShortWrite when that took fewer bytes than it was
 // given.
+//
+// vet:borrow buf
 func (b *Writer) Write(buf []byte) (n int) cant ShortWrite {
 	if err := b.split(buf); err != nil {
 		if err.Tag == Writer.write0.shortWrite {
@@ -513,6 +520,8 @@ func (b *Writer) Write(buf []byte) (n int) cant ShortWrite {
 }
 
 // split is the body of Go's Write.
+//
+// vet:borrow buf
 func (b *Writer) split(buf []byte) cant {
 	// split text into cells
 	n := 0

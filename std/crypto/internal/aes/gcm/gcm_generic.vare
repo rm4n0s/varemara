@@ -12,6 +12,11 @@ import (
 	"internal/byteorder"
 )
 
+// vet:borrow out
+// vet:borrow g
+// vet:borrow nonce
+// vet:borrow plaintext
+// vet:borrow additionalData
 func sealGeneric(out []byte, g *GCM, nonce, plaintext, additionalData []byte) {
 	var H, counter, tagMask [gcmBlockSize]byte
 	aes.EncryptBlockInternal(&g.cipher, H[:], H[:])
@@ -27,6 +32,12 @@ func sealGeneric(out []byte, g *GCM, nonce, plaintext, additionalData []byte) {
 
 // openGeneric reports whether the tag is the right one. It writes nothing to out
 // when it is not.
+//
+// vet:borrow out
+// vet:borrow g
+// vet:borrow nonce
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func openGeneric(out []byte, g *GCM, nonce, ciphertext, additionalData []byte) bool {
 	var H, counter, tagMask [gcmBlockSize]byte
 	aes.EncryptBlockInternal(&g.cipher, H[:], H[:])
@@ -50,6 +61,10 @@ func openGeneric(out []byte, g *GCM, nonce, ciphertext, additionalData []byte) b
 // deriveCounterGeneric computes the initial GCM counter state from the given nonce.
 // See NIST SP 800-38D, section 7.1. This assumes that counter is filled with
 // zeros on entry.
+//
+// vet:borrow H
+// vet:borrow counter
+// vet:borrow nonce
 func deriveCounterGeneric(H, counter *[gcmBlockSize]byte, nonce []byte) {
 	// GCM has two modes of operation with respect to the initial counter
 	// state: a "fast path" for 96-bit (12-byte) nonces, and a "slow path"
@@ -70,6 +85,11 @@ func deriveCounterGeneric(H, counter *[gcmBlockSize]byte, nonce []byte) {
 // gcmCounterCryptGeneric encrypts src using AES in counter mode with 32-bit
 // wrapping (which is different from AES-CTR) and places the result into out.
 // counter is the initial value and will be updated with the next value.
+//
+// vet:borrow b
+// vet:borrow out
+// vet:borrow src
+// vet:borrow counter
 func gcmCounterCryptGeneric(b *aes.Block, out, src []byte, counter *[gcmBlockSize]byte) {
 	var mask [gcmBlockSize]byte
 
@@ -91,6 +111,8 @@ func gcmCounterCryptGeneric(b *aes.Block, out, src []byte, counter *[gcmBlockSiz
 
 // gcmInc32 treats the final four bytes of counterBlock as a big-endian value
 // and increments it.
+//
+// vet:borrow counterBlock
 func gcmInc32(counterBlock *[gcmBlockSize]byte) {
 	ctr := counterBlock[len(counterBlock)-4:]
 	byteorder.BEPutUint32(ctr, byteorder.BEUint32(ctr)+1)
@@ -98,6 +120,12 @@ func gcmInc32(counterBlock *[gcmBlockSize]byte) {
 
 // gcmAuthGeneric calculates GHASH(additionalData, ciphertext), masks the result
 // with tagMask and writes the result to out.
+//
+// vet:borrow out
+// vet:borrow H
+// vet:borrow tagMask
+// vet:borrow ciphertext
+// vet:borrow additionalData
 func gcmAuthGeneric(out []byte, H, tagMask *[gcmBlockSize]byte, ciphertext, additionalData []byte) {
 	var lenBlock [gcmBlockSize]byte
 	byteorder.BEPutUint64(lenBlock[:8], uint64(len(additionalData))*8)

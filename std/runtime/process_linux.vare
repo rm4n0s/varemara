@@ -37,12 +37,20 @@ type spawnCall struct {
 	n, a, b, c, d uintptr
 }
 
+// vet:borrow calls
+//
 //vare:extern vr_spawn
 func spawn0(calls *spawnCall, n uintptr) int
 
 // osSpawn starts a process that does the operations and runs the program. The
 // calls that it makes are written down before: between its start and the other
 // program there is nothing but system calls.
+//
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow ops
 func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
 	calls := make([]spawnCall, len(ops)+2)
 	defer free(calls)
@@ -88,6 +96,8 @@ func osAwait(pid int32) int {
 	return errnoOf(rawSyscall(sysWaitid, 1, uintptr(pid), uintptr(unsafe.Pointer(&info)), 0x1000004, 0, 0))
 }
 
+// vet:borrow status
+// vet:borrow usage
 func osWait4(pid int32, status *int32, usage *Usage) int {
 	return errnoOf(rawSyscall(sysWait4, uintptr(pid), uintptr(unsafe.Pointer(status)), 0, uintptr(unsafe.Pointer(usage)), 0, 0))
 }
@@ -98,6 +108,7 @@ func osKill(pid, signal int32) int {
 
 func osGetppid() int { return rawSyscall(sysGetppid, 0, 0, 0, 0, 0, 0) }
 
+// vet:borrow fds
 func osPipe(fds *[2]int32) int {
 	return errnoOf(rawSyscall(sysPipe2, uintptr(unsafe.Pointer(fds)), O_CLOEXEC, 0, 0, 0, 0))
 }
@@ -119,10 +130,13 @@ func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 
 // osExecutable asks for X_OK with the rights that the program has now
 // (AT_EACCESS).
+//
+// vet:borrow path
 func osExecutable(path *byte) int {
 	return errnoOf(rawSyscall(sysFaccessat2, cwd(), address(path), 1, 0x200, 0, 0))
 }
 
+// vet:borrow fds
 func osPoll(fds *PollFD, n int, ms int32) (int, int) {
 	done := rawSyscall(sysPoll, uintptr(unsafe.Pointer(fds)), uintptr(n), uintptr(ms), 0, 0, 0)
 	if e := errnoOf(done); e != 0 {
@@ -143,6 +157,7 @@ func osUserID(which int) int {
 	return rawSyscall(sysGetegid, 0, 0, 0, 0, 0, 0)
 }
 
+// vet:borrow list
 func osGetgroups(list *uint32, n int32) (int, int) {
 	done := rawSyscall(sysGetgroups, uintptr(n), uintptr(unsafe.Pointer(list)), 0, 0, 0, 0)
 	if e := errnoOf(done); e != 0 {
@@ -151,14 +166,18 @@ func osGetgroups(list *uint32, n int32) (int, int) {
 	return done, 0
 }
 
+// vet:borrow name
 func osUname(name *utsname) int {
 	return errnoOf(rawSyscall(sysUname, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0))
 }
 
+// vet:borrow from
+// vet:borrow to
 func osLink(from, to *byte) int {
 	return errnoOf(rawSyscall(sysLink, address(from), address(to), 0, 0, 0, 0))
 }
 
+// vet:borrow path
 func osChown(path *byte, uid, gid int32, follow bool) int {
 	call := uintptr(sysChown)
 	if !follow {
@@ -171,6 +190,8 @@ func osFchown(fd, uid, gid int32) int {
 	return errnoOf(rawSyscall(sysFchown, uintptr(fd), uintptr(uid), uintptr(gid), 0, 0, 0))
 }
 
+// vet:borrow path
+// vet:borrow times
 func osUtimes(path *byte, times *[4]int64) int {
 	return errnoOf(rawSyscall(sysUtimensat, cwd(), address(path), uintptr(unsafe.Pointer(times)), 0, 0, 0))
 }

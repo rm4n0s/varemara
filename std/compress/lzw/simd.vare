@@ -7,6 +7,8 @@ import "simd"
 
 // indexAbove returns the index of the first byte of p that is above max, or -1:
 // the check that is a loop in Go's Write.
+//
+// vet:borrow p
 func indexAbove(p []byte, max byte) int {
 	if simd.Enabled() {
 		if len(p) >= 32 {
@@ -42,6 +44,8 @@ func indexAbove(p []byte, max byte) int {
 }
 
 // indexAboveGeneric is Go's loop.
+//
+// vet:borrow p
 func indexAboveGeneric(p []byte, max byte) int {
 	for i, x := range p {
 		if x > max {

@@ -72,6 +72,8 @@ type p256NonMontgomeryDomainFieldElement [4]uint64
 // Output Bounds:
 //
 //	out1: [0x0 ~> 0xffffffffffffffff]
+//
+// vet:borrow out1
 func p256CmovznzU64(out1 *uint64, arg1 p256Uint1, arg2 uint64, arg3 uint64) {
 	x1 := (uint64(arg1) * 0xffffffffffffffff)
 	x2 := ((x1 & arg3) | ((^x1) & arg2))
@@ -89,6 +91,10 @@ func p256CmovznzU64(out1 *uint64, arg1 p256Uint1, arg2 uint64, arg3 uint64) {
 //
 //	eval (from_montgomery out1) mod m = (eval (from_montgomery arg1) * eval (from_montgomery arg2)) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
+// vet:borrow arg2
 func p256Mul(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement) {
 	x1 := arg1[1]
 	x2 := arg1[2]
@@ -213,6 +219,9 @@ func p256Mul(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainF
 //
 //	eval (from_montgomery out1) mod m = (eval (from_montgomery arg1) * eval (from_montgomery arg1)) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
 func p256Square(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement) {
 	x1 := arg1[1]
 	x2 := arg1[2]
@@ -338,6 +347,10 @@ func p256Square(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDoma
 //
 //	eval (from_montgomery out1) mod m = (eval (from_montgomery arg1) + eval (from_montgomery arg2)) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
+// vet:borrow arg2
 func p256Add(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement) {
 	x1, x2 := bits.Add64(arg1[0], arg2[0], uint64(0x0))
 	x3, x4 := bits.Add64(arg1[1], arg2[1], uint64(p256Uint1(x2)))
@@ -373,6 +386,10 @@ func p256Add(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainF
 //
 //	eval (from_montgomery out1) mod m = (eval (from_montgomery arg1) - eval (from_montgomery arg2)) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
+// vet:borrow arg2
 func p256Sub(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement, arg2 *p256MontgomeryDomainFieldElement) {
 	x1, x2 := bits.Sub64(arg1[0], arg2[0], uint64(0x0))
 	x3, x4 := bits.Sub64(arg1[1], arg2[1], uint64(p256Uint1(x2)))
@@ -396,6 +413,8 @@ func p256Sub(out1 *p256MontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainF
 //
 //	eval (from_montgomery out1) mod m = 1 mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
 func p256SetOne(out1 *p256MontgomeryDomainFieldElement) {
 	out1[0] = uint64(0x1)
 	out1[1] = 0xffffffff00000000
@@ -413,6 +432,9 @@ func p256SetOne(out1 *p256MontgomeryDomainFieldElement) {
 //
 //	eval out1 mod m = (eval arg1 * ((2^64)⁻¹ mod m)^4) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
 func p256FromMontgomery(out1 *p256NonMontgomeryDomainFieldElement, arg1 *p256MontgomeryDomainFieldElement) {
 	x1 := arg1[0]
 	x3, x2 := bits.Mul64(x1, 0xffffffff00000001)
@@ -482,6 +504,9 @@ func p256FromMontgomery(out1 *p256NonMontgomeryDomainFieldElement, arg1 *p256Mon
 //
 //	eval (from_montgomery out1) mod m = eval arg1 mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
 func p256ToMontgomery(out1 *p256MontgomeryDomainFieldElement, arg1 *p256NonMontgomeryDomainFieldElement) {
 	x1 := arg1[1]
 	x2 := arg1[2]
@@ -597,6 +622,10 @@ func p256ToMontgomery(out1 *p256MontgomeryDomainFieldElement, arg1 *p256NonMontg
 // Output Bounds:
 //
 //	out1: [[0x0 ~> 0xffffffffffffffff], [0x0 ~> 0xffffffffffffffff], [0x0 ~> 0xffffffffffffffff], [0x0 ~> 0xffffffffffffffff]]
+//
+// vet:borrow out1
+// vet:borrow arg2
+// vet:borrow arg3
 func p256Selectznz(out1 *[4]uint64, arg1 p256Uint1, arg2 *[4]uint64, arg3 *[4]uint64) {
 	var x1 uint64
 	p256CmovznzU64(&x1, arg1, arg2[0], arg3[0])
@@ -629,6 +658,9 @@ func p256Selectznz(out1 *[4]uint64, arg1 p256Uint1, arg2 *[4]uint64, arg3 *[4]ui
 // Output Bounds:
 //
 //	out1: [[0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff]]
+//
+// vet:borrow out1
+// vet:borrow arg1
 func p256ToBytes(out1 *[32]uint8, arg1 *[4]uint64) {
 	x1 := arg1[3]
 	x2 := arg1[2]
@@ -742,6 +774,9 @@ func p256ToBytes(out1 *[32]uint8, arg1 *[4]uint64) {
 // Output Bounds:
 //
 //	out1: [[0x0 ~> 0xffffffffffffffff], [0x0 ~> 0xffffffffffffffff], [0x0 ~> 0xffffffffffffffff], [0x0 ~> 0xffffffffffffffff]]
+//
+// vet:borrow out1
+// vet:borrow arg1
 func p256FromBytes(out1 *[4]uint64, arg1 *[32]uint8) {
 	x1 := (uint64(arg1[31]) << 56)
 	x2 := (uint64(arg1[30]) << 48)

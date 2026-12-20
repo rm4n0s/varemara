@@ -26,6 +26,9 @@ func div(a, b int32) int32 {
 // quantize divides each coefficient of b by the number of qt at its place, with
 // div: qt is 8 times a table in natural order. Go's loop does it for each
 // coefficient as it writes the coefficient.
+//
+// vet:borrow b
+// vet:borrow qt
 func quantize(b *block, qt *block) {
 	if simd.Enabled() {
 		quantizeSIMD(b, qt)
@@ -35,6 +38,9 @@ func quantize(b *block, qt *block) {
 }
 
 // quantizeGeneric is the divisions of Go's writeBlock.
+//
+// vet:borrow b
+// vet:borrow qt
 func quantizeGeneric(b *block, qt *block) {
 	for i := range b {
 		b[i] = div(b[i], qt[i])
@@ -256,6 +262,7 @@ func (e *encoder) flush() cant {
 	try e.w.Flush()
 }
 
+// vet:borrow p
 func (e *encoder) write(p []byte) cant {
 	_ = try e.w.Write(p)
 }
@@ -374,6 +381,8 @@ func (e *encoder) writeDHT(nComponent int) cant {
 // writeBlock writes a block of pixel data using the given quantization table,
 // returning the post-quantized DC value of the DCT-transformed block. b is in
 // natural (not zig-zag) order.
+//
+// vet:borrow b
 func (e *encoder) writeBlock(b *block, q quantIndex, prevDC int32) int32 cant {
 	fdct(b)
 	// The quotients of all the coefficients are made at once; Go's code divides
@@ -409,6 +418,10 @@ func (e *encoder) writeBlock(b *block, q quantIndex, prevDC int32) int32 cant {
 // A color of m is read with RGBA64At when the image has it (every image of the
 // package image has, and it gives what At(x, y).RGBA() gives), and with At,
 // whose block of a is given back, when it has not.
+//
+// vet:borrow yBlock
+// vet:borrow cbBlock
+// vet:borrow crBlock
 func (e *encoder) toYCbCr(m image.Image, p image.Point, yBlock, cbBlock, crBlock *block) {
 	b := m.Bounds()
 	xmax := b.Max.X - 1
@@ -434,6 +447,9 @@ func (e *encoder) toYCbCr(m image.Image, p image.Point, yBlock, cbBlock, crBlock
 }
 
 // grayToY stores the 8x8 region of m whose top-left corner is p in yBlock.
+//
+// vet:borrow m
+// vet:borrow yBlock
 func grayToY(m *image.Gray, p image.Point, yBlock *block) {
 	if simd.Enabled() && inside(m.Bounds(), p) {
 		grayToYSIMD(m, p, yBlock)
@@ -443,6 +459,9 @@ func grayToY(m *image.Gray, p image.Point, yBlock *block) {
 }
 
 // grayToYGeneric is Go's grayToY.
+//
+// vet:borrow m
+// vet:borrow yBlock
 func grayToYGeneric(m *image.Gray, p image.Point, yBlock *block) {
 	b := m.Bounds()
 	xmax := b.Max.X - 1
@@ -457,6 +476,11 @@ func grayToYGeneric(m *image.Gray, p image.Point, yBlock *block) {
 }
 
 // rgbaToYCbCr is a specialized version of toYCbCr for image.RGBA images.
+//
+// vet:borrow m
+// vet:borrow yBlock
+// vet:borrow cbBlock
+// vet:borrow crBlock
 func rgbaToYCbCr(m *image.RGBA, p image.Point, yBlock, cbBlock, crBlock *block) {
 	if simd.Enabled() && inside(m.Bounds(), p) {
 		rgbaToYCbCrSIMD(m, p, yBlock, cbBlock, crBlock)
@@ -466,6 +490,11 @@ func rgbaToYCbCr(m *image.RGBA, p image.Point, yBlock, cbBlock, crBlock *block) 
 }
 
 // rgbaToYCbCrGeneric is Go's rgbaToYCbCr.
+//
+// vet:borrow m
+// vet:borrow yBlock
+// vet:borrow cbBlock
+// vet:borrow crBlock
 func rgbaToYCbCrGeneric(m *image.RGBA, p image.Point, yBlock, cbBlock, crBlock *block) {
 	b := m.Bounds()
 	xmax := b.Max.X - 1
@@ -491,6 +520,11 @@ func rgbaToYCbCrGeneric(m *image.RGBA, p image.Point, yBlock, cbBlock, crBlock *
 }
 
 // yCbCrToYCbCr is a specialized version of toYCbCr for image.YCbCr images.
+//
+// vet:borrow m
+// vet:borrow yBlock
+// vet:borrow cbBlock
+// vet:borrow crBlock
 func yCbCrToYCbCr(m *image.YCbCr, p image.Point, yBlock, cbBlock, crBlock *block) {
 	if simd.Enabled() && inside(m.Bounds(), p) && yCbCrSIMDRatio(m) {
 		yCbCrToYCbCrSIMD(m, p, yBlock, cbBlock, crBlock)
@@ -500,6 +534,11 @@ func yCbCrToYCbCr(m *image.YCbCr, p image.Point, yBlock, cbBlock, crBlock *block
 }
 
 // yCbCrToYCbCrGeneric is Go's yCbCrToYCbCr.
+//
+// vet:borrow m
+// vet:borrow yBlock
+// vet:borrow cbBlock
+// vet:borrow crBlock
 func yCbCrToYCbCrGeneric(m *image.YCbCr, p image.Point, yBlock, cbBlock, crBlock *block) {
 	b := m.Bounds()
 	xmax := b.Max.X - 1
@@ -525,6 +564,9 @@ func yCbCrToYCbCrGeneric(m *image.YCbCr, p image.Point, yBlock, cbBlock, crBlock
 
 // scale scales the 16x16 region represented by the 4 src blocks to the 8x8
 // dst block.
+//
+// vet:borrow dst
+// vet:borrow src
 func scale(dst *block, src *[4]block) {
 	if simd.Enabled() {
 		scaleSIMD(dst, src)
@@ -534,6 +576,9 @@ func scale(dst *block, src *[4]block) {
 }
 
 // scaleGeneric is Go's scale.
+//
+// vet:borrow dst
+// vet:borrow src
 func scaleGeneric(dst *block, src *[4]block) {
 	for i := 0; i < 4; i++ {
 		dstOff := (i&2)<<4 | (i&1)<<2
@@ -645,6 +690,8 @@ type Options struct {
 // are those of Go 1.27.3. An image of 65536 pixels or more on a side is the
 // failure TooLarge (metadata width and height); the failures of w are passed on
 // as they are.
+//
+// vet:borrow o
 func Encode(w io.Writer, m image.Image, o *Options, a mem.Allocator = context.allocator) cant TooLarge {
 	b := m.Bounds()
 	if b.Dx() >= 1<<16 || b.Dy() >= 1<<16 {

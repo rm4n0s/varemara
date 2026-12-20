@@ -503,6 +503,10 @@ package big
 import "math/bits"
 
 // rem sets z to u%v.
+//
+// vet:borrow stk
+// vet:borrow u
+// vet:borrow v
 func (z nat) rem(stk *stack, u, v []Word) nat {
 	defer stk.restore(stk.save())
 	_, r := divWords(stk, stk.natFor(divLen(u, v), divLen(u, v)+divStack(len(u), len(v))), u, v)
@@ -512,6 +516,10 @@ func (z nat) rem(stk *stack, u, v []Word) nat {
 // quo sets z to ⌊u/v⌋ and returns it, and u%v, on the stack. (It is not in
 // Go, whose callers give div a nil nat for the remainder that they do not
 // keep.)
+//
+// vet:borrow stk
+// vet:borrow u
+// vet:borrow v
 func (z nat) quo(stk *stack, u, v []Word) (q nat, r []Word) {
 	z, u, v = z.makeFor(divLen(u, v), u, v)
 	q0, r := divWords(stk, z[:], u, v)
@@ -523,6 +531,10 @@ func (z nat) quo(stk *stack, u, v []Word) (q nat, r []Word) {
 // It uses z and z2 as the storage for q and r, which are two numbers: z and
 // z2 do not share memory. Each may share its memory with u or v.
 // The caller may pass stk == nil to request that div obtain and release one itself.
+//
+// vet:borrow stk
+// vet:borrow u
+// vet:borrow v
 func (z nat) div(stk *stack, z2 nat, u, v []Word) (q, r nat) {
 	var own stack
 	defer own.free()
@@ -535,6 +547,9 @@ func (z nat) div(stk *stack, z2 nat, u, v []Word) (q, r nat) {
 }
 
 // divLen returns how many words divWords needs for the quotient of u and v.
+//
+// vet:borrow u
+// vet:borrow v
 func divLen(u, v []Word) int {
 	if n := len(u) - len(v) + 1; n > 0 {
 		return n
@@ -554,6 +569,12 @@ func divStack(m, n int) int {
 // the stack, where it stays until the caller restores the stack.
 // z may be a part of u or v: it is written when they are not needed any
 // more.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow u
+// vet:borrow v
+// vet:result 1 borrow z
 func divWords(stk *stack, z, u, v []Word) (q, r []Word) {
 	if len(v) == 0 {
 		panic("division by zero")
@@ -584,6 +605,10 @@ func divWords(stk *stack, z, u, v []Word) (q, r []Word) {
 // divW returns q, r such that q = ⌊x/y⌋ and r = x%y = x - q·y.
 // It uses z as the storage for q, which has as many words as x. z may be x.
 // Note that y is a single digit (Word), not a big number.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:result 1 borrow z
 func divW(z, x []Word, y Word) (q []Word, r Word) {
 	m := len(x)
 	switch {
@@ -604,6 +629,9 @@ func divW(z, x []Word, y Word) (q []Word, r Word) {
 }
 
 // modW returns x % d.
+//
+// vet:borrow stk
+// vet:borrow x
 func modW(stk *stack, x []Word, d Word) (r Word) {
 	if len(x) == 0 {
 		return 0
@@ -615,6 +643,9 @@ func modW(stk *stack, x []Word, d Word) (r Word) {
 
 // divWVW overwrites z with ⌊x/y⌋, returning the remainder r.
 // The caller must ensure that len(z) = len(x).
+//
+// vet:borrow z
+// vet:borrow x
 func divWVW(z []Word, xn Word, x []Word, y Word) (r Word) {
 	r = xn
 	if len(x) == 1 {
@@ -633,6 +664,12 @@ func divWVW(z []Word, xn Word, x []Word, y Word) (r Word) {
 // It uses z as the storage for q and the stack for r.
 // The caller must ensure that len(vIn) ≥ 2 (use divW otherwise)
 // and that len(uIn) ≥ len(vIn) (the answer is 0, uIn otherwise).
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow uIn
+// vet:borrow vIn
+// vet:result 1 borrow z
 func divLarge(stk *stack, z, uIn, vIn []Word) (q, r []Word) {
 	n := len(vIn)
 	m := len(uIn) - n
@@ -678,6 +715,11 @@ func divLarge(stk *stack, z, uIn, vIn []Word) (q, r []Word) {
 // divBasic implements long division as described above.
 // It overwrites q with ⌊u/v⌋ and overwrites u with the remainder r.
 // q must be large enough to hold ⌊u/v⌋.
+//
+// vet:borrow stk
+// vet:borrow q
+// vet:borrow u
+// vet:borrow v
 func divBasic(stk *stack, q, u, v []Word) {
 	n := len(v)
 	m := len(u) - n
@@ -775,6 +817,11 @@ var divRecursiveThreshold = 40 // see calibrate_test.go
 // z must be large enough to hold ⌊u/v⌋.
 // This function is just for allocating and freeing temporaries
 // around divRecursiveStep, the real implementation.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow u
+// vet:borrow v
 func divRecursive(stk *stack, z, u, v []Word) {
 	clear(z)
 	divRecursiveStep(stk, z, u, v, 0)
@@ -785,6 +832,11 @@ func divRecursive(stk *stack, z, u, v []Word) {
 // z must be large enough to hold ⌊u/v⌋.
 // It uses temps[depth] (allocating if needed) as a temporary live across
 // the recursive call. It also uses tmp, but not live across the recursion.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow u
+// vet:borrow v
 func divRecursiveStep(stk *stack, z, u, v []Word, depth int) {
 	// u is a subsection of the original and may have leading zeros.
 	// TODO(rsc): The v = norm(v) is useless and should be removed.

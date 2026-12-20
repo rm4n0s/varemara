@@ -89,6 +89,8 @@ type textOwner interface {
 // freeOwn gives back what the value of the type typ at p took in its
 // UnmarshalJSON or its UnmarshalText, with its method Free when it has one.
 // It returns false for a value that has neither of the two.
+//
+// vet:borrow typ
 func freeOwn(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) bool {
 	if typ.Kind == runtime.KindPointer || typ.Kind == runtime.KindInterface || typ == rawMessageType() {
 		return false
@@ -111,6 +113,8 @@ func freeOwn(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) bool {
 }
 
 // plain reports whether no value of the type typ has memory of its own.
+//
+// vet:borrow typ
 func plain(typ *runtime.Type) bool {
 	if typ.Methods {
 		return false
@@ -127,6 +131,8 @@ func plain(typ *runtime.Type) bool {
 // holds. The value itself is left as it is: the caller zeroes it or
 // writes a new one. (It calls itself for each level of the value, and has
 // little on the stack for that: see target in decode.vare.)
+//
+// vet:borrow typ
 func freeValue(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 	if typ.Methods && freeOwn(typ, p, a) {
 		return
@@ -176,6 +182,8 @@ func freeValue(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 // its value cannot be read, and a method Free may write it: it is given back
 // from a copy, in a function of its own since no other field needs the room on
 // the stack.
+//
+// vet:borrow typ
 func freeField(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 	if typ.Align < 2 || uintptr(p)%typ.Align == 0 {
 		freeValue(typ, p, a)
@@ -193,6 +201,8 @@ func freeField(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 // alone. The embedded pointers on the way to a field are blocks that
 // Unmarshal made (embeddedPlace in decode.vare), and are given back once
 // the fields behind them are.
+//
+// vet:borrow sh
 func freeEmbedding(sh *runtime.Shape, p unsafe.Pointer, a mem.Allocator) {
 	fields := sh.JSON
 	longest := 0
@@ -231,6 +241,8 @@ func freeEmbedding(sh *runtime.Shape, p unsafe.Pointer, a mem.Allocator) {
 // viaSlot returns the address of the embedded pointer that is the step
 // number depth (counted from 1) on the way to the field f of the struct at p,
 // or nil when that step is no pointer or a pointer on the way to it is nil.
+//
+// vet:borrow f
 func viaSlot(f *runtime.ShapeField, p unsafe.Pointer, depth int) unsafe.Pointer {
 	for i := 0; i < depth; i++ {
 		step := &f.Via[i]
@@ -250,6 +262,8 @@ func viaSlot(f *runtime.ShapeField, p unsafe.Pointer, depth int) unsafe.Pointer 
 
 // freeBlock gives back the block of the string, the slice or the dynamic
 // array of the type typ at p.
+//
+// vet:borrow typ
 func freeBlock(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 	h := (*sliceHeader)(p)
 	switch typ.Kind {
@@ -269,6 +283,8 @@ func freeBlock(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
 }
 
 // freeElems is freeValue for n values of the type elem at p.
+//
+// vet:borrow elem
 func freeElems(elem *runtime.Type, p unsafe.Pointer, n int, a mem.Allocator) {
 	if plain(elem) {
 		return
@@ -279,6 +295,8 @@ func freeElems(elem *runtime.Type, p unsafe.Pointer, n int, a mem.Allocator) {
 }
 
 // freeMap gives the map m of the type typ back, with its keys and values.
+//
+// vet:borrow typ
 func freeMap(typ *runtime.Type, m unsafe.Pointer, a mem.Allocator) {
 	if m == nil {
 		return

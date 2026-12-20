@@ -144,6 +144,8 @@ func (l *Lexer) peek() byte {
 
 // badChar reports the character at l.offset and remembers that it did, so
 // that Next does not report the same character again.
+//
+// vet:borrow msg
 func (l *Lexer) badChar(msg string) {
 	if l.quiet {
 		return
@@ -153,6 +155,8 @@ func (l *Lexer) badChar(msg string) {
 }
 
 // errorf reports a mistake at offset, unless that position has one already.
+//
+// vet:borrow format
 func (l *Lexer) errorf(offset int, format string, args ...any) {
 	if l.quiet || l.reported[offset] {
 		return
@@ -166,6 +170,9 @@ func (l *Lexer) errorf(offset int, format string, args ...any) {
 
 // reportOnce reports a mistake at offset, unless *reported says that the
 // literal that is being scanned has had its diagnostic.
+//
+// vet:borrow reported
+// vet:borrow format
 func (l *Lexer) reportOnce(reported *bool, offset int, format string, args ...any) {
 	if !*reported {
 		*reported = true
@@ -231,6 +238,8 @@ func (l *Lexer) scanIdentifier() string {
 // digits accepts the digits of a number in base, and '_'. It returns bit 0
 // set when a digit was seen and bit 1 set when a '_' was. The offset of the
 // first digit that base does not have is stored in *invalid.
+//
+// vet:borrow invalid
 func (l *Lexer) digits(base int, invalid *int) (digsep int) {
 	ask := l.offset + lead // the offset from which the vectors are asked for the rest
 	if base <= 10 {
@@ -304,6 +313,8 @@ func litname(prefix rune) string {
 
 // invalidSep returns the index of the first '_' in the number x that does
 // not separate two digits, or -1.
+//
+// vet:borrow x
 func invalidSep(x string) int {
 	x1 := ' ' // the prefix character; only 'x' matters
 	d := '.'  // the previous character: '_', '0' (a digit) or '.' (anything else)

@@ -15,6 +15,8 @@ type Rand struct {
 
 // NewRand returns a Rand with another seed at every run, which a test that fails
 // prints.
+//
+// vet:borrow t
 func NewRand(t *testing.T) Rand {
 	seed := time.Now().UnixNano()
 	t.Logf("Deterministic RNG seed: 0x%x", seed)
@@ -22,6 +24,8 @@ func NewRand(t *testing.T) Rand {
 }
 
 // Read fills p.
+//
+// vet:borrow p
 func (r *Rand) Read(p []byte) {
 	for i := range p {
 		r.state += 0x9e3779b97f4a7c15

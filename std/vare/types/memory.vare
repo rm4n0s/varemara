@@ -57,6 +57,8 @@ func appendTo[E any](s []E, a mem.Allocator, x E) []E {
 // ptr returns a pointer to a new variable of the allocator a that holds v:
 // what Go's &T{...} is. (The address of a literal in Varemara is that of a
 // variable of the function that wrote it, which is gone when it returns.)
+//
+// vet:result 1 own
 func ptr[T any](a mem.Allocator, v T) *T {
 	p := new(T, a)
 	*p = v
@@ -71,11 +73,15 @@ func cat(parts ...string) string {
 
 // one returns a list of the one element x, in memory of a: what Go's
 // []T{x} is.
+//
+// vet:result 1 own
 func one[E any](a mem.Allocator, x E) []E {
 	return appendTo[E](nil, a, x)
 }
 
 // appendAll is Go's append(s, more...) for a slice whose memory is a's.
+//
+// vet:borrow more
 func appendAll[E any](s []E, a mem.Allocator, more []E) []E {
 	for _, x := range more {
 		s = appendTo(s, a, x)
@@ -85,6 +91,10 @@ func appendAll[E any](s []E, a mem.Allocator, more []E) []E {
 
 // joined returns the elements of the two lists in a new list of a: what
 // Go's append(x[:len(x):len(x)], y...) makes, a copy that leaves x alone.
+//
+// vet:borrow x
+// vet:borrow y
+// vet:result 1 own
 func joined[E any](a mem.Allocator, x, y []E) []E {
 	var list []E
 	list = appendAll(list, a, x)

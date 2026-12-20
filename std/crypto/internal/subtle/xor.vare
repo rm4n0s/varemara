@@ -19,6 +19,10 @@ import (
 //
 // dst and x or y may overlap exactly or not at all,
 // otherwise XORBytes may panic.
+//
+// vet:borrow dst
+// vet:borrow x
+// vet:borrow y
 func XORBytes(dst, x, y []byte) int {
 	n := len(x)
 	if len(y) < n {

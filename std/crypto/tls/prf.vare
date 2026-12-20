@@ -35,6 +35,12 @@ func (c *cipherSuite) hash() crypto.Hash {
 
 // masterFromPreMasterSecret generates the master secret from the pre-master
 // secret, in new memory of a. See RFC 5246, Section 8.1.
+//
+// vet:borrow suite
+// vet:borrow preMasterSecret
+// vet:borrow clientRandom
+// vet:borrow serverRandom
+// vet:result 1 own
 func masterFromPreMasterSecret(suite *cipherSuite, preMasterSecret, clientRandom, serverRandom []byte, a mem.Allocator) []byte {
 	seed := concat(clientRandom, serverRandom)
 	defer free(seed)
@@ -42,6 +48,10 @@ func masterFromPreMasterSecret(suite *cipherSuite, preMasterSecret, clientRandom
 }
 
 // concat returns x and y in one block of context.allocator.
+//
+// vet:borrow x
+// vet:borrow y
+// vet:result 1 own
 func concat(x, y []byte) []byte {
 	b := make([]byte, len(x)+len(y))
 	copy(b[copy(b, x):], y)
@@ -50,6 +60,10 @@ func concat(x, y []byte) []byte {
 
 // extMasterFromPreMasterSecret generates the extended master secret from the
 // pre-master secret, in new memory of a. See RFC 7627.
+//
+// vet:borrow suite
+// vet:borrow preMasterSecret
+// vet:result 1 own
 func extMasterFromPreMasterSecret(suite *cipherSuite, preMasterSecret, transcript []byte, a mem.Allocator) []byte {
 	return tls12.MasterSecret(suite.hash(), preMasterSecret, transcript, a)
 }
@@ -58,6 +72,12 @@ func extMasterFromPreMasterSecret(suite *cipherSuite, preMasterSecret, transcrip
 // secret, given the lengths of the cipher key and IV, as defined in
 // RFC 5246, Section 6.3. The four are parts of one block of a, which begins with
 // clientKey.
+//
+// vet:borrow suite
+// vet:borrow masterSecret
+// vet:borrow clientRandom
+// vet:borrow serverRandom
+// vet:result 1 own
 func keysFromMasterSecret(suite *cipherSuite, masterSecret, clientRandom, serverRandom []byte, keyLen, ivLen int, a mem.Allocator) (clientKey, serverKey, clientIV, serverIV []byte) {
 	seed := concat(serverRandom, clientRandom)
 	defer free(seed)
@@ -97,6 +117,7 @@ type finishedHash struct {
 	suite *cipherSuite
 }
 
+// vet:borrow msg
 func (h *finishedHash) Write(msg []byte) int cant {
 	_ = try h.hash.Write(msg)
 
@@ -108,6 +129,8 @@ func (h *finishedHash) Write(msg []byte) int cant {
 }
 
 // Sum returns the hash of the messages so far, in new memory of a.
+//
+// vet:result 1 own
 func (h *finishedHash) Sum(a mem.Allocator) []byte {
 	sum := h.hash.Sum(make([dynamic]byte, 0, h.hash.Size(), a))
 	return sum[:]
@@ -115,16 +138,25 @@ func (h *finishedHash) Sum(a mem.Allocator) []byte {
 
 // clientSum returns the contents of the verify_data member of a client's
 // Finished message, in new memory of a.
+//
+// vet:borrow masterSecret
+// vet:result 1 own
 func (h *finishedHash) clientSum(masterSecret []byte, a mem.Allocator) []byte {
 	return h.verifyData(masterSecret, clientFinishedLabel, a)
 }
 
 // serverSum returns the contents of the verify_data member of a server's
 // Finished message, in new memory of a.
+//
+// vet:borrow masterSecret
+// vet:result 1 own
 func (h *finishedHash) serverSum(masterSecret []byte, a mem.Allocator) []byte {
 	return h.verifyData(masterSecret, serverFinishedLabel, a)
 }
 
+// vet:borrow masterSecret
+// vet:borrow label
+// vet:result 1 own
 func (h *finishedHash) verifyData(masterSecret []byte, label string, a mem.Allocator) []byte {
 	sum := h.Sum(context.allocator)
 	defer free(sum)
@@ -164,6 +196,11 @@ const (
 )
 
 // ekmFromMasterSecret generates exported keying material as defined in RFC 5705.
+//
+// vet:borrow suite
+// vet:borrow masterSecret
+// vet:borrow clientRandom
+// vet:borrow serverRandom
 func ekmFromMasterSecret(suite *cipherSuite, masterSecret, clientRandom, serverRandom []byte) exporter {
 	e := exporter{kind: ekmTLS12, hash: suite.hash()}
 	copy(e.masterSecret[:], masterSecret)
@@ -173,6 +210,10 @@ func ekmFromMasterSecret(suite *cipherSuite, masterSecret, clientRandom, serverR
 }
 
 // export is [ConnectionState.ExportKeyingMaterial].
+//
+// vet:borrow label
+// vet:borrow ctx
+// vet:result 1 own
 func (e *exporter) export(label string, ctx []byte, length int, a mem.Allocator) []byte cant Unavailable, ReservedLabel, ContextTooLong {
 	switch e.kind {
 	case noEKMBecauseNoHandshake:

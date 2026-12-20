@@ -281,6 +281,8 @@ func (b *Reader) Discard(n int) (discarded int) cant NegativeCount, EOF, NoProgr
 // At the end of the input Read fails with EOF, which is [io.Reader]'s:
 // err.Tag == io.Reader.Read.EOF. An error of the underlying reader is
 // passed on as it is.
+//
+// vet:borrow p
 func (b *Reader) Read(p []byte) (n int) cant EOF, NoProgress {
 	n = len(p)
 	if n == 0 {
@@ -607,6 +609,8 @@ func (b *Reader) collectFragments(delim byte, a mem.Allocator) [dynamic]byte {
 // For simple uses, a Scanner may be more convenient.
 //
 // The slice is new memory of a, which the caller frees with free(line, a).
+//
+// vet:result 1 own
 func (b *Reader) ReadBytes(delim byte, a mem.Allocator = context.allocator) []byte cant EOF, NoProgress {
 	buf := b.collectFragments(delim, a)
 	if len(buf) == 0 {
@@ -632,6 +636,8 @@ func (b *Reader) ReadBytes(delim byte, a mem.Allocator = context.allocator) []by
 //
 // The string is new memory of a, which the caller frees with
 // strings.Free(line, a).
+//
+// vet:result 1 own
 func (b *Reader) ReadString(delim byte, a mem.Allocator = context.allocator) string cant EOF, NoProgress {
 	buf := b.collectFragments(delim, a)
 	if len(buf) == 0 {
@@ -858,6 +864,8 @@ func (b *Writer) Buffered() int { return b.n }
 
 // Write writes the contents of p into the buffer.
 // It returns the number of bytes written, len(p), or fails.
+//
+// vet:borrow p
 func (b *Writer) Write(p []byte) (nn int) cant ShortWrite {
 	for len(p) > b.Available() && b.end == writeOK {
 		var n int
@@ -978,6 +986,8 @@ func (b *Writer) WriteRune(r rune) (size int) cant ShortWrite {
 
 // WriteString writes a string.
 // It returns the number of bytes written, len(s), or fails.
+//
+// vet:borrow s
 func (b *Writer) WriteString(s string) int cant ShortWrite {
 	var sw io.StringWriter
 	tryStringWriter := true
@@ -1024,6 +1034,9 @@ func (b *Writer) WriteString(s string) int cant ShortWrite {
 
 // bytesOf returns the bytes of s as a slice, without a copy: copy does not
 // take a string here. The slice is only read.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data unsafe.Pointer

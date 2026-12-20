@@ -59,6 +59,8 @@ type ResponseRecorder struct {
 //
 // Allocates: the recorder and what it records are memory of a, which
 // [ResponseRecorder.Free] gives back. (Go has no Free.)
+//
+// vet:result 1 own
 func NewRecorder(a mem.Allocator = context.allocator) *ResponseRecorder {
 	arena := mem.NewArena(0, a)
 	if arena == nil {
@@ -121,6 +123,9 @@ func (rw *ResponseRecorder) Header() *http.Header {
 //
 // b or str are the beginning of the response body.
 // Non-nil bytes win.
+//
+// vet:borrow b
+// vet:borrow str
 func (rw *ResponseRecorder) writeHeader(b []byte, str string) {
 	if rw.wroteHeader {
 		return
@@ -146,6 +151,8 @@ func (rw *ResponseRecorder) writeHeader(b []byte, str string) {
 // Write implements http.ResponseWriter. The data in buf is written to
 // rw.Body, if not nil. It fails with BodyNotAllowed when the status allows no
 // body (Go's http.ErrBodyNotAllowed).
+//
+// vet:borrow buf
 func (rw *ResponseRecorder) Write(buf []byte) int cant BodyNotAllowed {
 	// Record the write, even if we're going to return an error.
 	rw.writeHeader(buf, "")
@@ -160,6 +167,8 @@ func (rw *ResponseRecorder) Write(buf []byte) int cant BodyNotAllowed {
 
 // WriteString implements [io.StringWriter]. The data in str is written
 // to rw.Body, if not nil. It fails as [ResponseRecorder.Write] does.
+//
+// vet:borrow str
 func (rw *ResponseRecorder) WriteString(str string) int cant BodyNotAllowed {
 	// Record the write, even if we're going to return an error.
 	rw.writeHeader(nil, str)
@@ -316,6 +325,8 @@ func (rw *ResponseRecorder) Result() *http.Response {
 //
 // This a modified version of same function found in net/http/transfer.go. This
 // one just ignores an invalid header.
+//
+// vet:borrow cl
 func parseContentLength(cl string) int64 {
 	cl = textproto.TrimString(cl)
 	if cl == "" {

@@ -22,6 +22,9 @@ import (
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow t
+// vet:result 1 own
 func FormatMediaType(t string, param map[string]string, a mem.Allocator = context.allocator) string {
 	b := make([dynamic]byte, a)
 	if !formatMediaType(&b, t, param) {
@@ -33,6 +36,9 @@ func FormatMediaType(t string, param map[string]string, a mem.Allocator = contex
 
 // formatMediaType is FormatMediaType that appends to the array at b, and reports
 // whether the arguments are right.
+//
+// vet:borrow b
+// vet:borrow t
 func formatMediaType(b *[dynamic]byte, t string, param map[string]string) bool {
 	if major, sub, ok := strings.Cut(t, "/"); !ok {
 		if !isToken(t) {
@@ -116,6 +122,8 @@ func formatMediaType(b *[dynamic]byte, t string, param map[string]string) bool {
 }
 
 // appendLower appends s, which has only token characters, in lower case.
+//
+// vet:borrow s
 func appendLower(b [dynamic]byte, s string) [dynamic]byte {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -141,6 +149,7 @@ const (
 	duplicateParamName
 )
 
+// vet:borrow s
 func checkMediaTypeDisposition(s string) typeError {
 	typ, rest := consumeToken(s)
 	if typ == "" {
@@ -179,6 +188,9 @@ func checkMediaTypeDisposition(s string) typeError {
 // the caller frees with strings.Free(mediatype, a), and the map is memory of a
 // too, which the caller frees with free(params). mediatype is never empty, and
 // the strings of params are good until it is freed.
+//
+// vet:borrow v
+// vet:result 1 own
 func ParseMediaType(v string, a mem.Allocator = context.allocator) (mediatype string, params map[string]string) cant NoMediaType, NoSlashAfterFirstToken, NoTokenAfterSlash, UnexpectedContentAfterMediaSubtype, InvalidMediaParameter, DuplicateParamName {
 	var (
 		s scratch
@@ -210,6 +222,8 @@ type mediaType struct {
 }
 
 // pack returns copies of the texts of m in one block of a, and a map of them.
+//
+// vet:result 1 own
 func (m *mediaType) pack(a mem.Allocator) (mediatype string, params map[string]string) {
 	n := len(m.name)
 	for k, v := range m.params {
@@ -334,6 +348,9 @@ func (m *mediaType) parse(v string, a mem.Allocator) typeError {
 }
 
 // digitsOf returns n in decimal, as a part of buf.
+//
+// vet:borrow buf
+// vet:result 1 borrow buf
 func digitsOf(buf *[20]byte, n int) string {
 	i := len(buf)
 	for {
@@ -371,6 +388,10 @@ func decode2231Enc(v string, a mem.Allocator) (string, bool) {
 // string, per RFC 2045 section 5.1 (referenced from 2183), and return
 // the token consumed and the rest of the string. Returns ("", v) on
 // failure to consume at least one character.
+//
+// vet:borrow v
+// vet:result 1 borrow v
+// vet:result 2 borrow v
 func consumeToken(v string) (token, rest string) {
 	for i := range len(v) {
 		if !isTokenChar(v[i]) {

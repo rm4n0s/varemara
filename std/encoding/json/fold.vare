@@ -13,6 +13,9 @@ import (
 
 // equalFoldGeneric is equalFold as it was ported, one byte at a time: the
 // reference of the version with vectors in scan_simd.vare.
+//
+// vet:borrow a
+// vet:borrow b
 func equalFoldGeneric(a, b string) bool {
 	i, j := 0, 0
 	for i < len(a) && j < len(b) {

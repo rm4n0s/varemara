@@ -72,6 +72,9 @@ func (h *handler) empty() bool {
 
 // find returns the handler of the channel c, or of the Stopper stop, that is
 // not being stopped.
+//
+// vet:borrow c
+// vet:borrow stop
 func find(c *sync.Chan[os.Signal], stop *Stopper) *handler {
 	for h := handlers.m; h != nil; h = h.next {
 		if !h.stopping && h.c == c && h.stop == stop {
@@ -83,6 +86,8 @@ func find(c *sync.Chan[os.Signal], stop *Stopper) *handler {
 
 // removeHandler takes the handler out of the list (Go's delete from the map),
 // and gives it back to its allocator. The caller holds handlers.
+//
+// vet:own h
 func removeHandler(h *handler) {
 	pp := &handlers.m
 	for *pp != h {
@@ -92,6 +97,7 @@ func removeHandler(h *handler) {
 	free(h, h.alloc)
 }
 
+// vet:borrow sigs
 func cancel(sigs []os.Signal, action func(int)) {
 	handlers.Lock()
 	defer handlers.Unlock()
@@ -173,6 +179,8 @@ func Notify(c *sync.Chan[os.Signal], sig ...os.Signal) {
 
 // register is Notify, and NotifyCancel's: the channel c, or the Stopper
 // stop, wants the signals.
+//
+// vet:borrow sig
 func register(c *sync.Chan[os.Signal], stop *Stopper, sig []os.Signal, a mem.Allocator) {
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
@@ -240,11 +248,16 @@ func Reset(sig ...os.Signal) {
 // It undoes the effect of all prior calls to [Notify] using c.
 // When Stop returns, it is guaranteed that c will receive no more signals.
 // It gives the registration back; c is no longer used and may be freed.
+//
+// vet:borrow c
 func Stop(c *sync.Chan[os.Signal]) {
 	stopHandler(c, nil)
 }
 
 // stopHandler is Stop, and the Stop of a Stopper.
+//
+// vet:borrow c
+// vet:borrow stop
 func stopHandler(c *sync.Chan[os.Signal], stop *Stopper) {
 	handlers.Lock()
 
@@ -344,11 +357,15 @@ func (s *Stopper) signalled(sig os.Signal) {
 //
 // Allocates: the Stopper, its Source and its registration are blocks of
 // context.allocator, which Stop gives back; NotifyCancelIn takes another.
+//
+// vet:result 1 own
 func NotifyCancel(signals ...os.Signal) *Stopper {
 	return NotifyCancelIn(context.allocator, signals...)
 }
 
 // NotifyCancelIn is [NotifyCancel] with the memory of the allocator a.
+//
+// vet:result 1 own
 func NotifyCancelIn(a mem.Allocator, signals ...os.Signal) *Stopper {
 	s := new(Stopper, a)
 	s.alloc = a

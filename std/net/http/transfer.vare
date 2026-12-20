@@ -54,6 +54,7 @@ func (b *probedBody) probe(body io.Reader) bool {
 	return true
 }
 
+// vet:borrow p
 func (b *probedBody) Read(p []byte) (n int) cant {
 	fail b.err
 	if b.have && len(p) > 0 {
@@ -114,6 +115,8 @@ var chunkedCoding = [1]string{"chunked"}
 
 // request extracts the relevant fields of a Request. (Go's newTransferWriter
 // takes either of the two.)
+//
+// vet:borrow rr
 func (t *transferWriter) request(rr *Request) cant NilBody {
 	if rr.ContentLength != 0 && rr.Body == nil {
 		fail NilBody("http: Request.ContentLength with nil Body", length: rr.ContentLength)
@@ -146,6 +149,8 @@ func (t *transferWriter) request(rr *Request) cant NilBody {
 }
 
 // response extracts the relevant fields of a Response.
+//
+// vet:borrow rr
 func (t *transferWriter) response(rr *Response) cant {
 	t.IsResponse = true
 	if rr.Request != nil {
@@ -279,6 +284,7 @@ func (t *transferWriter) probeRequestBody() {
 	t.Body = &t.probed
 }
 
+// vet:borrow requestMethod
 func noResponseBodyExpected(requestMethod string) bool {
 	return requestMethod == "HEAD"
 }
@@ -552,6 +558,8 @@ func (t *transferReader) readTransfer(isResponse bool, r *bufio.Reader, maxTrail
 }
 
 // transferEncoding returns the TransferEncoding of the message, in memory of a.
+//
+// vet:result 1 own
 func (t *transferReader) transferEncoding(a mem.Allocator) []string {
 	if !t.Chunked {
 		return nil
@@ -562,9 +570,13 @@ func (t *transferReader) transferEncoding(a mem.Allocator) []string {
 }
 
 // Checks whether chunked is part of the encodings stack.
+//
+// vet:borrow te
 func chunked(te []string) bool { return len(te) > 0 && te[0] == "chunked" }
 
 // Checks whether the encoding is explicitly "identity".
+//
+// vet:borrow te
 func isIdentity(te []string) bool { return len(te) == 1 && te[0] == "identity" }
 
 // isUnsupportedTEError checks if the error says that the Transfer-Encoding of a
@@ -606,6 +618,9 @@ func (t *transferReader) parseTransferEncoding() cant TooManyTransferEncodings, 
 // Determine the expected body length, using RFC 7230 Section 3.3. This
 // function is not a method, because ultimately it should be shared by
 // ReadResponse and ReadRequest.
+//
+// vet:borrow requestMethod
+// vet:borrow header
 func fixLength(isResponse bool, status int, requestMethod string, header *Header, chunked bool) (n int64) cant MultipleContentLength {
 	isRequest := !isResponse
 	contentLens := header.values("Content-Length")
@@ -840,6 +855,8 @@ func IsBodyReadAfterClose(err error) bool {
 // Read fails with EOF at the end of the body, and with UnexpectedEOF when the
 // connection ended before the Content-Length. The other errors are the ones of
 // reading the connection, of the "chunked" encoding and of the trailer.
+//
+// vet:borrow p
 func (b *body) Read(p []byte) (n int) cant EOF, ReadAfterClose {
 	if b == nil {
 		fail EOF("EOF")
@@ -858,6 +875,8 @@ func (b *body) Read(p []byte) (n int) cant EOF, ReadAfterClose {
 
 // Must hold b.mu. (The EOF of a reader is the tag of a method Read: so this
 // returns whether there is one.)
+//
+// vet:borrow p
 func (b *body) readLocked(p []byte) (n int, atEOF bool) cant UnexpectedEOF {
 	if b.late != nil {
 		b.closed = true
@@ -920,6 +939,7 @@ func (b *body) hitEOF() error {
 	return nil
 }
 
+// vet:borrow r
 func seeUpcomingDoubleCRLF(r *bufio.Reader) bool {
 	for peekSize := 4; ; peekSize++ {
 		// This loop stops when Peek returns an error,
@@ -982,6 +1002,8 @@ func (b *body) readTrailer() cant UnexpectedEOF, TooLong {
 
 // mergeSetHeader puts the keys and values of src into the map at dst. They are
 // memory of the same allocator, and src is gone afterwards.
+//
+// vet:borrow dst
 func mergeSetHeader(dst *Header, src Header) {
 	if *dst == nil {
 		*dst = src
@@ -1104,6 +1126,7 @@ type bodyLocked struct {
 	b *body
 }
 
+// vet:borrow p
 func (bl *bodyLocked) Read(p []byte) (n int) cant EOF, ReadAfterClose {
 	if bl.b.closed {
 		fail ReadAfterClose("http: invalid Read on closed Body")
@@ -1118,6 +1141,8 @@ func (bl *bodyLocked) Read(p []byte) (n int) cant EOF, ReadAfterClose {
 // parseContentLength checks that the header is valid and then trims
 // whitespace. It returns -1 if no value is set otherwise the value
 // if it's >= 0.
+//
+// vet:borrow clHeaders
 func parseContentLength(clHeaders []string) int64 cant EmptyContentLength, BadContentLength {
 	if len(clHeaders) == 0 {
 		return -1
@@ -1144,6 +1169,7 @@ type nopCloser struct {
 	r io.Reader
 }
 
+// vet:borrow p
 func (c *nopCloser) Read(p []byte) int cant         { return try c.r.Read(p) }
 func (c *nopCloser) Close()                         {}
 func (c *nopCloser) WriteTo(w io.Writer) int64 cant { return try copyBody(w, c.r) }
@@ -1169,6 +1195,7 @@ func isKnownInMemoryReader(r io.Reader) bool {
 // on its wrapped writer if it's a *bufio.Writer.
 type bufioFlushWriter struct{ w io.Writer }
 
+// vet:borrow p
 func (fw *bufioFlushWriter) Write(p []byte) (n int) cant {
 	n = try fw.w.Write(p)
 	if bw, ok := fw.w.(*bufio.Writer); n > 0 && ok {

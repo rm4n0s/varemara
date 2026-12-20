@@ -30,6 +30,8 @@ const poolAlign = 16
 // buf. The address of every block is a multiple of align, a power of two,
 // and at least of 16; the size is rounded up to a multiple of it too. A
 // vector of 256 bits needs blocks with an alignment of 32.
+//
+// vet:borrow buf
 func NewPool(buf []byte, blockSize uintptr, align uintptr = poolAlign) Pool {
 	var p Pool
 	p.align = align

@@ -74,6 +74,8 @@ type Pos struct {
 // that links the package, and a Pos would change the program of a test that
 // keeps no history. For the same reason Pos has no method; its Line is 0
 // when the position is unavailable, and above 0 when it is known.
+//
+// vet:borrow steps
 func siteOf(steps []runtime.Step) (file string, line, col int) {
 	return runtime.SiteAt(runtime.SiteOf(steps))
 }
@@ -97,6 +99,8 @@ type dynamicHeader struct {
 // and keeps count; with routes, it keeps the route of every block too.
 // Allocates: Destroy gives its own memory back. It returns nil when
 // backing has no memory.
+//
+// vet:result 1 own
 func NewTracking(backing Allocator = context.allocator, routes bool = false) *Tracking {
 	t, ok := new(Tracking, backing)
 	if !ok {
@@ -376,6 +380,8 @@ func (t *Tracking) DoubleFrees() int {
 
 // routeBytes returns how many bytes the route of the steps has as text:
 // the names with "->" between them.
+//
+// vet:borrow steps
 func routeBytes(steps []runtime.Step) uintptr {
 	n := uintptr(0)
 	for i := range steps {
@@ -388,6 +394,8 @@ func routeBytes(steps []runtime.Step) uintptr {
 }
 
 // stepName returns the name of the step as a route has it.
+//
+// vet:borrow s
 func stepName(s *runtime.Step) string {
 	if s.Name != "" || s.Fn == nil {
 		return s.Name
@@ -397,6 +405,8 @@ func stepName(s *runtime.Step) string {
 
 // writeRoute writes the route of the steps as text at p and returns it
 // as a view of those bytes, and the address after them.
+//
+// vet:borrow steps
 func writeRoute(p unsafe.Pointer, steps []runtime.Step) (route, unsafe.Pointer) {
 	n := 0
 	put := func(s string) {
@@ -424,6 +434,8 @@ func writeRoute(p unsafe.Pointer, steps []runtime.Step) (route, unsafe.Pointer) 
 // that block is not one of its own leaks, and it is no part of the
 // history (readoutAlloc). It returns nil when nothing is in use, and when
 // a has no memory.
+//
+// vet:result 1 own
 func (t *Tracking) Leaks(a Allocator = context.allocator) []Leak {
 	n := len(t.blocks)
 	if n == 0 {
@@ -464,6 +476,8 @@ func (t *Tracking) Leaks(a Allocator = context.allocator) []Leak {
 // asked is the last step. A Tracking without routes has none.
 // Allocates: the slice and the texts are one block of a, which the
 // caller frees with the slice.
+//
+// vet:result 1 own
 func (t *Tracking) BadFrees(a Allocator = context.allocator) []route {
 	n := len(t.bad)
 	if n == 0 {
@@ -494,6 +508,8 @@ func (t *Tracking) BadFrees(a Allocator = context.allocator) []route {
 // the unavailable position for each. Allocates: the slice is one block of a,
 // which the caller frees. It returns nil when there is none, and when a has
 // no memory.
+//
+// vet:result 1 own
 func (t *Tracking) BadSites(a Allocator = context.allocator) []Pos {
 	n := len(t.bad)
 	if n == 0 {

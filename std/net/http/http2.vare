@@ -40,6 +40,9 @@ func init() {
 
 // h2NextProtoStub is the value of TLSNextProto["h2"] that a Server makes: the
 // presence of the key is the signal that HTTP/2 is on. It is never called.
+//
+// vet:borrow hs
+// vet:borrow c
 func h2NextProtoStub(hs *Server, c *tls.Conn, h Handler) {
 	_ = c.Close()
 }
@@ -216,6 +219,8 @@ func (s *Server) protocols() Protocols {
 // validNextProto reports whether the proto is a valid ALPN protocol name.
 // Everything is valid except the empty string and built-in protocol types,
 // so that those can't be overridden with alternate implementations.
+//
+// vet:borrow proto
 func validNextProto(proto string) bool {
 	switch proto {
 	case "", "http/1.1", "http/1.0":
@@ -284,6 +289,8 @@ type initALPNRequest struct {
 
 // ServeHTTP calls the handler of the Server, with the TLS state of the connection in
 // the request when it has none.
+//
+// vet:borrow req
 func (h *initALPNRequest) ServeHTTP(rw ResponseWriter, req *Request) {
 	if req.TLS == nil {
 		req.TLS = new(tls.ConnectionState, req.Allocator())
@@ -309,6 +316,8 @@ type http2Handler struct {
 
 // ServeHTTP runs on the thread of the stream. The Request and everything in it is
 // good until it returns, as the one of the HTTP/1 server is.
+//
+// vet:borrow req
 func (h *http2Handler) ServeHTTP(w *http2.ResponseWriter, req *http2.ServerRequest) grows Received, Sent {
 	var r Request
 	r.Proto = "HTTP/2.0"
@@ -375,6 +384,7 @@ func (w *http2ResponseWriter) WriteHeader(code int) {
 	w.w.WriteHeader(code)
 }
 
+// vet:borrow p
 func (w *http2ResponseWriter) Write(p []byte) (n int) cant BodyNotAllowed, ContentLength, Timeout {
 	n, err := w.w.Write(p)
 	if w.status == 0 {
@@ -405,6 +415,7 @@ func (w *http2ResponseWriter) Write(p []byte) (n int) cant BodyNotAllowed, Conte
 	return n
 }
 
+// vet:borrow s
 func (w *http2ResponseWriter) WriteString(s string) (n int) cant {
 	return try w.Write(bytesOf(s))
 }
@@ -425,6 +436,8 @@ func (w *http2ResponseWriter) SetReadDeadline(deadline time.Time)  { w.w.SetRead
 func (w *http2ResponseWriter) SetWriteDeadline(deadline time.Time) { w.w.SetWriteDeadline(deadline) }
 func (w *http2ResponseWriter) EnableFullDuplex()                   { w.w.EnableFullDuplex() }
 
+// vet:borrow target
+// vet:borrow opts
 func (w *http2ResponseWriter) Push(target string, opts *PushOptions) cant NotSupported {
 	var (
 		method string
@@ -478,6 +491,8 @@ func (s http2ServerConfig) HTTP2Config() http2.Config {
 // mergeHTTP2Config makes the configuration of the HTTP/2 package of the one of
 // net/http, field by field (Go converts one type to the other). Go merges the
 // configuration of an x/net transport or server too: there is none here.
+//
+// vet:borrow c1
 func mergeHTTP2Config(c1 *HTTP2Config) http2.Config {
 	if c1 == nil {
 		return http2.Config{}
@@ -565,6 +580,9 @@ func (t *Transport) configureHTTP2(protocols Protocols) {
 
 // h2NextProtoStubClient is the value of TLSNextProto["h2"] of a Transport. It is never
 // called.
+//
+// vet:borrow authority
+// vet:borrow c
 func h2NextProtoStubClient(authority string, c *tls.Conn) RoundTripper {
 	return nil
 }
@@ -595,6 +613,9 @@ func (t *Transport) freeHTTP2() {
 // handOverH2 gives the connection of pc, whose TLS handshake chose "h2", to the pool
 // of the HTTP/2 transport, under the address of the target of cm. The pool has it
 // whatever happens (when it fails it has closed and freed it).
+//
+// vet:borrow pc
+// vet:borrow cm
 func (t *Transport) handOverH2(pc *persistConn, cm *connectMethod) cant {
 	conn := pc.conn
 	pc.conn = nil
@@ -614,6 +635,7 @@ type h2RoundTripper struct {
 	dialed bool
 }
 
+// vet:result 1 own
 func (rt *h2RoundTripper) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant SkipAltProtocol {
 	resp, err := rt.t.roundTripH2(req, a)
 	if err != nil && !rt.dialed && http2.IsNoCachedConn(err) {
@@ -627,6 +649,8 @@ func (rt *h2RoundTripper) RoundTrip(req *Request, a mem.Allocator = context.allo
 // roundTripH2 sends the request over a connection of the pool of HTTP/2, in the
 // time of the token of context.cancel, and makes the Response of what it gets. The
 // request, and the Body of the response, are good until the response is freed.
+//
+// vet:result 1 own
 func (t *Transport) roundTripH2(req *Request, a mem.Allocator) *Response cant {
 	memory := newMemory(a)
 	resp := new(Response, memory)

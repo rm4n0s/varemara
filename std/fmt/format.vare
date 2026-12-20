@@ -103,6 +103,8 @@ func (f *fmt) writePadding(n int) {
 }
 
 // pad appends b to f.buf, padded on left (!f.minus) or right (f.minus).
+//
+// vet:borrow b
 func (f *fmt) pad(b []byte) {
 	if !f.widPresent || f.wid == 0 {
 		f.buf.write(b)
@@ -121,6 +123,8 @@ func (f *fmt) pad(b []byte) {
 }
 
 // padString appends s to f.buf, padded on left (!f.minus) or right (f.minus).
+//
+// vet:borrow s
 func (f *fmt) padString(s string) {
 	if !f.widPresent || f.wid == 0 {
 		f.buf.writeString(s)
@@ -207,6 +211,8 @@ func (f *fmt) fmtUnicode(u uint64) {
 }
 
 // fmtInteger formats signed and unsigned integers.
+//
+// vet:borrow digits
 func (f *fmt) fmtInteger(u uint64, base int, isSigned bool, verb rune, digits string) {
 	negative := isSigned && int64(u) < 0
 	if negative {
@@ -337,6 +343,9 @@ func (f *fmt) fmtInteger(u uint64, base int, isSigned bool, verb rune, digits st
 }
 
 // truncateString truncates the string s to the specified precision, if present.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func (f *fmt) truncateString(s string) string {
 	if f.precPresent {
 		n := f.prec
@@ -351,6 +360,9 @@ func (f *fmt) truncateString(s string) string {
 }
 
 // truncate truncates the byte slice b as a string of the specified precision, if present.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func (f *fmt) truncate(b []byte) []byte {
 	if f.precPresent {
 		n := f.prec
@@ -367,18 +379,26 @@ func (f *fmt) truncate(b []byte) []byte {
 }
 
 // fmtS formats a string.
+//
+// vet:borrow s
 func (f *fmt) fmtS(s string) {
 	s = f.truncateString(s)
 	f.padString(s)
 }
 
 // fmtBs formats the byte slice b as if it was formatted as string with fmtS.
+//
+// vet:borrow b
 func (f *fmt) fmtBs(b []byte) {
 	b = f.truncate(b)
 	f.pad(b)
 }
 
 // fmtSbx formats a string or byte slice as a hexadecimal encoding of its bytes.
+//
+// vet:borrow s
+// vet:borrow b
+// vet:borrow digits
 func (f *fmt) fmtSbx(s string, b []byte, digits string) {
 	length := len(b)
 	if b == nil {
@@ -451,11 +471,17 @@ func (f *fmt) fmtSbx(s string, b []byte, digits string) {
 }
 
 // fmtSx formats a string as a hexadecimal encoding of its bytes.
+//
+// vet:borrow s
+// vet:borrow digits
 func (f *fmt) fmtSx(s, digits string) {
 	f.fmtSbx(s, nil, digits)
 }
 
 // fmtBx formats a byte slice as a hexadecimal encoding of its bytes.
+//
+// vet:borrow b
+// vet:borrow digits
 func (f *fmt) fmtBx(b []byte, digits string) {
 	f.fmtSbx("", b, digits)
 }
@@ -463,6 +489,8 @@ func (f *fmt) fmtBx(b []byte, digits string) {
 // fmtQ formats a string as a double-quoted, escaped Go string constant.
 // If f.sharp is set a raw (backquoted) string may be returned instead
 // if the string does not contain any control characters other than tab.
+//
+// vet:borrow s
 func (f *fmt) fmtQ(s string) {
 	s = f.truncateString(s)
 	buf := *f.tmp

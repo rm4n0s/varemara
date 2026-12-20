@@ -63,6 +63,8 @@ const (
 // FormatFloat allocates: the string is the start of one block of a,
 // which the caller gives back with free(s, a).
 // The block may be a few bytes longer than the string.
+//
+// vet:result 1 own
 func FormatFloat(f float64, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string {
 	if bitSize == 32 {
 		dst := make([dynamic]byte, 0, max(prec+4, 24), a)
@@ -99,6 +101,7 @@ func AppendFloat(dst [dynamic]byte, f float64, fmt byte, prec, bitSize int) [dyn
 // TestAbstractOriginSanity. See go.dev/issue/79547.
 // For now we make two manual specializations ftoa32 and ftoa64 instead.
 
+// vet:borrow dst
 func ftoa32(dst *[dynamic]byte, val float32, fmt byte, prec int) {
 	type F = float32
 	var b uint64
@@ -237,6 +240,7 @@ func ftoa32(dst *[dynamic]byte, val float32, fmt byte, prec int) {
 	fmtEFG(dst, neg, d.d[:], d.dp, d.nd, prec, fmt, false)
 }
 
+// vet:borrow dst
 func ftoa64(dst *[dynamic]byte, val float64, fmt byte, prec int) {
 	type F = float64
 	var b uint64
@@ -375,6 +379,8 @@ func ftoa64(dst *[dynamic]byte, val float64, fmt byte, prec int) {
 	fmtEFG(dst, neg, d.d[:], d.dp, d.nd, prec, fmt, false)
 }
 
+// vet:borrow dst
+// vet:borrow s
 func fmtEFG(dst *[dynamic]byte, neg bool, s []byte, dp, nd, prec int, fmt byte, shortest bool) {
 	if fmt == 'g' || fmt == 'G' {
 		// trailing fractional zeros in 'e' form will be trimmed.
@@ -501,6 +507,8 @@ func fmtEFG(dst *[dynamic]byte, neg bool, s []byte, dp, nd, prec int, fmt byte, 
 }
 
 // %b: -ddddddddp±ddd
+//
+// vet:borrow dst
 func fmtB(dst *[dynamic]byte, neg bool, mant uint64, exp int) {
 	if neg {
 		*dst = append(*dst, '-')
@@ -514,6 +522,8 @@ func fmtB(dst *[dynamic]byte, neg bool, mant uint64, exp int) {
 }
 
 // %x: -0x1.yyyyyyyyp±ddd or -0x0p+0. (y is hex digit, d is decimal digit)
+//
+// vet:borrow dst
 func fmtX(dst *[dynamic]byte, prec int, fmt byte, neg bool, mant uint64, exp, mantBits int) {
 	if mant == 0 {
 		exp = 0

@@ -11,6 +11,8 @@ import (
 // fieldPrefix is how many bytes at the start of v, in blocks of 16, have no
 // control character: none below the space and no DEL. A block with a tab,
 // which a value may have, is left to the loop as well.
+//
+// vet:borrow v
 func fieldPrefix(v string) int {
 	h := sliceHeader{unsafe.Pointer(unsafe.StringData(v)), len(v), len(v)}
 	p := *(*[]byte)(unsafe.Pointer(&h))

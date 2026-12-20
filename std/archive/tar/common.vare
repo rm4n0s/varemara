@@ -138,6 +138,8 @@ const (
 // so adding them as first-class features of Header is unlikely.
 // Users can use the PAXRecords field to set it themselves.
 // It is a map in Go.
+//
+// vet:borrow key
 func basicKeys(key string) bool {
 	switch key {
 	case paxPath, paxLinkpath, paxSize, paxUid, paxGid,
@@ -268,6 +270,8 @@ type (
 
 // validateSparseEntries reports whether sp is a valid sparse map.
 // It does not matter whether sp represents data fragments or hole fragments.
+//
+// vet:borrow sp
 func validateSparseEntries(sp []sparseEntry, size int64) bool {
 	// Validate all sparse entries. These are the same checks as performed by
 	// the BSD tar utility.
@@ -649,6 +653,8 @@ const (
 // Allocates: the Header and its Name are one block of a, which the caller
 // frees with free(h, a). Its other strings and its maps are those of fi, of
 // the Header that fi came from, and link. (In Go the maps are cloned.)
+//
+// vet:result 1 own
 func FileInfoHeader(fi fs.FileInfo, link string, a mem.Allocator = context.allocator) *Header cant Socket, UnknownMode {
 	fm := fi.Mode()
 	hdr := Header{

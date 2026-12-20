@@ -6,4 +6,7 @@
 
 package field
 
+// vet:borrow v
+// vet:borrow x
+// vet:borrow y
 func feMul(v, x, y *Element) { feMulGeneric(v, x, y) }

@@ -43,6 +43,8 @@ type Generator interface {
 }
 
 // randFloat32 generates a random float taking the full range of a float32.
+//
+// vet:borrow rand
 func randFloat32(rand *rand.Rand) float32 {
 	f := rand.Float64() * math.MaxFloat32
 	if rand.Int()&1 == 1 {
@@ -52,6 +54,8 @@ func randFloat32(rand *rand.Rand) float32 {
 }
 
 // randFloat64 generates a random float taking the full range of a float64.
+//
+// vet:borrow rand
 func randFloat64(rand *rand.Rand) float64 {
 	f := rand.Float64() * math.MaxFloat64
 	if rand.Int()&1 == 1 {
@@ -61,6 +65,8 @@ func randFloat64(rand *rand.Rand) float64 {
 }
 
 // randInt64 returns a random int64.
+//
+// vet:borrow rand
 func randInt64(rand *rand.Rand) int64 {
 	return int64(rand.Uint64())
 }
@@ -79,6 +85,8 @@ const complexSize = 50
 // (mem.NewArena) and free it, or reset it, when the value is no longer used.
 // A type that has no arbitrary value (a dynamic array, a function, an
 // interface, a vector, an error, ...) gives ok == false.
+//
+// vet:borrow rand
 func Value(t reflect.Type, rand *rand.Rand, a mem.Allocator = context.allocator) (value reflect.Value, ok bool) {
 	return sizedValue(t, rand, complexSize, a)
 }
@@ -86,6 +94,8 @@ func Value(t reflect.Type, rand *rand.Rand, a mem.Allocator = context.allocator)
 // sizedValue returns an arbitrary value of the given type. The size
 // hint is used for shrinking as a function of indirection level so
 // that recursive data structures will terminate.
+//
+// vet:borrow rand
 func sizedValue(t reflect.Type, rand *rand.Rand, size int, a mem.Allocator) (value reflect.Value, ok bool) {
 	zero := reflect.Zero(t, a)
 	m, isGenerator := reflect.TypeAssert[Generator](zero)
@@ -272,6 +282,8 @@ func (c *Config) getMaxCount() (maxCount int) {
 // values of each iteration are made in an arena of the allocator of the
 // context and given back before the next iteration, so f must not keep
 // what it is given.
+//
+// vet:borrow config
 func Check(f any, config *Config) cant SetupError, CheckError {
 	var none Config
 	if config == nil {
@@ -330,6 +342,8 @@ func Check(f any, config *Config) cant SetupError, CheckError {
 // the input (in) and the two outputs (out1 and out2), each as text.
 // It fails with the tag SetupError when f or g is no function, or when they
 // have different types.
+//
+// vet:borrow config
 func CheckEqual(f, g any, config *Config) cant SetupError, CheckEqualError {
 	var none Config
 	if config == nil {
@@ -393,6 +407,8 @@ func CheckEqual(f, g any, config *Config) cant SetupError, CheckEqualError {
 // arbitraryValues writes Values to args such that args contains Values
 // suitable for calling f, in memory of a. It returns -1, or the index of
 // the argument that has no arbitrary value (Go's SetupError).
+//
+// vet:borrow config
 func arbitraryValues(args []reflect.Value, f reflect.Type, config *Config, rand *rand.Rand, a mem.Allocator) int {
 	if config.Values != nil {
 		config.Values(args, rand, a)
@@ -421,6 +437,9 @@ func functionAndType(f any) (v reflect.Value, t reflect.Type, ok bool) {
 }
 
 // toInterfaces returns the values as interfaces: copies in memory of a.
+//
+// vet:borrow values
+// vet:result 1 own
 func toInterfaces(values []reflect.Value, a mem.Allocator) []any {
 	ret := make([]any, len(values), a)
 	for i, v := range values {
@@ -431,6 +450,9 @@ func toInterfaces(values []reflect.Value, a mem.Allocator) []any {
 
 // toString writes the interfaces as %#v does, with ", " between them, in
 // memory of a.
+//
+// vet:borrow interfaces
+// vet:result 1 own
 func toString(interfaces []any, a mem.Allocator) string {
 	s := make([]string, len(interfaces), a)
 	for i, v := range interfaces {

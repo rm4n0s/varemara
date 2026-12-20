@@ -392,6 +392,8 @@ func (c *Cmd) Free() {
 // closeAll closes the files. Their memory stays until [Cmd.Free]: the program
 // has those that StdinPipe, StdoutPipe and StderrPipe returned, also after a
 // Start that failed.
+//
+// vet:borrow files
 func closeAll(files []*os.File) {
 	for _, f := range files {
 		_ = f.Close()
@@ -399,6 +401,8 @@ func closeAll(files []*os.File) {
 }
 
 // freeFiles closes the files, frees them, and empties the list.
+//
+// vet:borrow files
 func freeFiles(files *[dynamic]*os.File, a mem.Allocator) {
 	closeAll((*files)[:])
 	for _, f := range *files {
@@ -427,6 +431,8 @@ func (c *Cmd) closeReturned() {
 }
 
 // keep puts a file into memory of the Cmd and into the list given.
+//
+// vet:borrow list
 func (c *Cmd) keep(f os.File, list *[dynamic]*os.File) *os.File {
 	if c.alloc == nil {
 		c.alloc = context.allocator // a Cmd that Command did not make
@@ -446,6 +452,8 @@ func (c *Cmd) keep(f os.File, list *[dynamic]*os.File) *os.File {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (c *Cmd) String(a mem.Allocator = context.allocator) string {
 	if c.Err != nil {
 		// failed to resolve path; report the original requested path (plus args)
@@ -542,6 +550,8 @@ func isOwn(w io.Writer) bool {
 
 // Write passes b on to a writer of the program. Two writers of one Cmd may
 // take memory from one allocator, so their threads do not call them at once.
+//
+// vet:borrow b
 func (p *copying) Write(b []byte) int cant {
 	context.allocator = p.alloc
 	p.writes.Lock()
@@ -568,11 +578,13 @@ func (e *pipeEnd) ready(events int16) cant Stopped {
 	}
 }
 
+// vet:borrow p
 func (e *pipeEnd) Read(p []byte) int cant {
 	try e.ready(runtime.POLLIN)
 	return try e.p.end.Read(p)
 }
 
+// vet:borrow p
 func (e *pipeEnd) Write(p []byte) (n int) cant {
 	// A pipe that can be written takes so many bytes without waiting
 	// (PIPE_BUF).
@@ -654,6 +666,8 @@ func (w *watcher) run() cant {
 
 // waitWord waits until the word is not 0, which it reports, or until the time
 // end of the clock of the runtime.
+//
+// vet:borrow word
 func waitWord(word *uint32, end int64) bool {
 	for atomic.LoadUint32(word) == 0 {
 		left := end - runtime.Nanotime()
@@ -975,6 +989,7 @@ type gather struct {
 	data [dynamic]byte
 }
 
+// vet:borrow p
 func (g *gather) Write(p []byte) int {
 	g.data = append(g.data, p...)
 	return len(p)
@@ -990,6 +1005,8 @@ func (g *gather) Write(p []byte) int {
 //
 // Allocates: the output is one block of a, which the caller frees with
 // free(out, a).
+//
+// vet:result 1 own
 func (c *Cmd) Output(a mem.Allocator = context.allocator) []byte cant StdoutSet, Exit {
 	if c.Stdout != nil {
 		fail StdoutSet("exec: Stdout already set")
@@ -1036,6 +1053,8 @@ func (c *Cmd) Output(a mem.Allocator = context.allocator) []byte cant StdoutSet,
 //
 // Allocates: the output is one block of a, which the caller frees with
 // free(out, a).
+//
+// vet:result 1 own
 func (c *Cmd) CombinedOutput(a mem.Allocator = context.allocator) []byte cant StdoutSet, StderrSet, Exit {
 	if c.Stdout != nil {
 		fail StdoutSet("exec: Stdout already set")
@@ -1147,6 +1166,7 @@ type prefixSuffixSaver struct {
 	skipped   int64
 }
 
+// vet:borrow p
 func (w *prefixSuffixSaver) Write(p []byte) int {
 	lenp := len(p)
 	p = w.fill(&w.prefix, p)
@@ -1173,6 +1193,10 @@ func (w *prefixSuffixSaver) Write(p []byte) int {
 
 // fill appends up to len(p) bytes of p to *dst, such that *dst does not
 // grow larger than w.N. It returns the un-appended suffix of p.
+//
+// vet:borrow dst
+// vet:borrow p
+// vet:result 1 borrow p
 func (w *prefixSuffixSaver) fill(dst *[dynamic]byte, p []byte) (pRemain []byte) {
 	if remain := w.N - len(*dst); remain > 0 {
 		add := len(p)
@@ -1187,6 +1211,8 @@ func (w *prefixSuffixSaver) fill(dst *[dynamic]byte, p []byte) (pRemain []byte) 
 
 // String is Go's Bytes: what was written, in memory of context.allocator that
 // the caller frees.
+//
+// vet:result 1 own
 func (w *prefixSuffixSaver) String() string {
 	if w.skipped == 0 {
 		return strings.Concat(context.allocator, view(w.prefix[:]), view(w.suffix[:]))
@@ -1215,6 +1241,8 @@ func view(b []byte) string {
 //
 // The list is one block of a, with the text of PWD behind it; its other
 // strings are views.
+//
+// vet:result 1 own
 func (c *Cmd) environ(a mem.Allocator) (env []string, ok bool) {
 	all := make([dynamic]string)
 	defer free(all)
@@ -1270,6 +1298,8 @@ func (c *Cmd) environ(a mem.Allocator) (env []string, ok bool) {
 // Allocates: the list is one block of a, which the caller frees with
 // free(env, a). Its strings are views of c.Env or of the environment of the
 // program.
+//
+// vet:result 1 own
 func (c *Cmd) Environ(a mem.Allocator = context.allocator) []string {
 	//  Intentionally ignore errors: environ returns a best-effort environment no matter what.
 	env, _ := c.environ(a)
@@ -1281,6 +1311,8 @@ func (c *Cmd) Environ(a mem.Allocator = context.allocator) []string {
 // Items not of the normal environment "key=value" form are preserved unchanged.
 // Items containing NUL characters are removed, and
 // ok is false then.
+//
+// vet:borrow env
 func dedupEnv(env []string) (n int, ok bool) {
 	// The output is constructed in reverse order, at the end of env, to
 	// preserve the last occurrence of each key.

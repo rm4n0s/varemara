@@ -16,6 +16,9 @@ import (
 
 // ConstantTimeCompareGeneric is ConstantTimeCompare a byte at a time, as it was
 // ported: the reference of the version with vectors in simd.vare.
+//
+// vet:borrow x
+// vet:borrow y
 func ConstantTimeCompareGeneric(x, y []byte) int {
 	if len(x) != len(y) {
 		return 0
@@ -34,6 +37,9 @@ func ConstantTimeCompareGeneric(x, y []byte) int {
 // is lexicographical, or big-endian. The time taken is a function of the length of
 // the slices and is independent of the contents. If the lengths of x and y do not
 // match it returns 0 immediately.
+//
+// vet:borrow x
+// vet:borrow y
 func ConstantTimeLessOrEqBytes(x, y []byte) int {
 	if len(x) != len(y) {
 		return 0
@@ -62,6 +68,9 @@ func ConstantTimeLessOrEqBytes(x, y []byte) int {
 
 // ConstantTimeCopyGeneric is ConstantTimeCopy a byte at a time, as it was
 // ported: the reference of the version with vectors in simd.vare.
+//
+// vet:borrow x
+// vet:borrow y
 func ConstantTimeCopyGeneric(v int, x, y []byte) {
 	if len(x) != len(y) {
 		panic("subtle: slices have different lengths")

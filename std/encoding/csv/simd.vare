@@ -10,6 +10,8 @@ import (
 
 // plainPrefix is how many bytes at the start of field, in blocks of 16, are
 // none of '\n', '\r', '"' and comma.
+//
+// vet:borrow field
 func plainPrefix(field string, comma byte) int {
 	h := struct {
 		data     unsafe.Pointer

@@ -18,6 +18,8 @@ import (
 // Semacquire waits until *s > 0 and then atomically decrements it.
 // It is intended as a simple sleep primitive for use by the synchronization
 // library and should not be used directly.
+//
+// vet:borrow s
 func runtime_Semacquire(s *uint32) {
 	for {
 		v := atomic.LoadUint32(s)
@@ -35,6 +37,8 @@ func runtime_Semacquire(s *uint32) {
 // if one is blocked in Semacquire.
 // It is intended as a simple wakeup primitive for use by the synchronization
 // library and should not be used directly.
+//
+// vet:borrow s
 func runtime_Semrelease(s *uint32) {
 	atomic.AddUint32(s, 1)
 	runtime.Wake(s)
@@ -58,12 +62,16 @@ func less(a, b uint32) bool {
 // notifyListAdd adds the caller to a notify list such that it can receive
 // notifications. The caller must eventually call notifyListWait to wait for
 // such a notification, passing the returned ticket number.
+//
+// vet:borrow l
 func runtime_notifyListAdd(l *notifyList) uint32 {
 	return atomic.AddUint32(&l.wait, 1) - 1
 }
 
 // notifyListWait waits for a notification. If one has been sent since
 // notifyListAdd was called, it returns immediately. Otherwise, it blocks.
+//
+// vet:borrow l
 func runtime_notifyListWait(l *notifyList, t uint32) {
 	for {
 		n := atomic.LoadUint32(&l.notify)
@@ -75,6 +83,8 @@ func runtime_notifyListWait(l *notifyList, t uint32) {
 }
 
 // notifyListNotifyAll notifies all entries in the list.
+//
+// vet:borrow l
 func runtime_notifyListNotifyAll(l *notifyList) {
 	for {
 		n := atomic.LoadUint32(&l.notify)
@@ -91,6 +101,8 @@ func runtime_notifyListNotifyAll(l *notifyList) {
 
 // notifyListNotifyOne notifies one entry in the list: the one that has
 // waited longest.
+//
+// vet:borrow l
 func runtime_notifyListNotifyOne(l *notifyList) {
 	for {
 		n := atomic.LoadUint32(&l.notify)

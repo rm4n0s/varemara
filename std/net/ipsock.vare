@@ -25,6 +25,10 @@ import (
 // The two strings are parts of hostport. It fails with MissingPort,
 // TooManyColons, MissingBracket (a '[' without a ']') or UnexpectedBracket,
 // whose metadata is "addr" (the field Addr of Go's AddrError).
+//
+// vet:borrow hostport
+// vet:result 1 borrow hostport
+// vet:result 2 borrow hostport
 func SplitHostPort(hostport string) (host, port string) cant MissingPort, TooManyColons, MissingBracket, UnexpectedBracket {
 	j, k := 0, 0
 
@@ -72,6 +76,9 @@ func SplitHostPort(hostport string) (host, port string) cant MissingPort, TooMan
 	return host, hostport[i+1:]
 }
 
+// vet:borrow s
+// vet:result 1 borrow s
+// vet:result 2 borrow s
 func splitHostZone(s string) (host, zone string) {
 	// The IPv6 scoped addressing zone identifier starts after the
 	// last percent sign.
@@ -89,6 +96,10 @@ func splitHostZone(s string) (host, zone string) {
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:borrow host
+// vet:borrow port
+// vet:result 1 own
 func JoinHostPort(host, port string, a mem.Allocator = context.allocator) string {
 	// We assume that host is a literal IPv6 address if host has
 	// colons.

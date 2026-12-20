@@ -134,6 +134,8 @@ func keep(b Block) keptBlock {
 	return keptBlock{other: b}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func (k *keptBlock) encrypt(dst, src []byte) {
 	if k.other == nil {
 		k.aes.Encrypt(dst, src)

@@ -122,6 +122,8 @@ import (
 // slice held that null makes nil. So the value that v points to is zero
 // when Unmarshal starts, or holds memory of a, which an earlier Unmarshal
 // put there. No memory is a panic.
+//
+// vet:borrow data
 func Unmarshal(data []byte, v any, a mem.Allocator = context.allocator) cant Syntax, UnmarshalType, NotAPointer {
 	// Check for well-formedness.
 	// Avoids filling out half a data structure
@@ -310,6 +312,10 @@ func (d *decodeState) alloc(size, align uintptr) unsafe.Pointer {
 // saveError saves the first error it is called with, for reporting at
 // the end of the unmarshal: the value of JSON, value followed by the text
 // item, that does not go into the type typ.
+//
+// vet:borrow value
+// vet:borrow item
+// vet:borrow typ
 func (d *decodeState) saveError(value string, item []byte, typ *runtime.Type, offset int) {
 	if d.saved {
 		return
@@ -331,6 +337,9 @@ func (d *decodeState) saveError(value string, item []byte, typ *runtime.Type, of
 }
 
 // saveOther saves an error of another kind, if it is the first.
+//
+// vet:borrow item
+// vet:borrow typ
 func (d *decodeState) saveOther(kind int, item []byte, typ *runtime.Type, offset int) {
 	if !d.saved {
 		d.record(kind, "", item, typ, offset)
@@ -340,6 +349,10 @@ func (d *decodeState) saveOther(kind int, item []byte, typ *runtime.Type, offset
 // record stores an error, over the one that is there. An error that
 // ends the unmarshal is stored so, as in Go, where it is returned in
 // place of the saved one.
+//
+// vet:borrow value
+// vet:borrow item
+// vet:borrow typ
 func (d *decodeState) record(kind int, value string, item []byte, typ *runtime.Type, offset int) {
 	d.saved = true
 	d.errKind = kind
@@ -410,6 +423,8 @@ func (d *decodeState) rescanLiteral() {
 
 // stringEndGeneric is stringEnd as it was ported, one byte at a time: the
 // reference of the version with vectors in scan_simd.vare.
+//
+// vet:borrow data
 func stringEndGeneric(data []byte, i int) int {
 	for ; i < len(data); i++ {
 		switch data[i] {
@@ -423,6 +438,8 @@ func stringEndGeneric(data []byte, i int) int {
 }
 
 // numberEnd returns the index after the number that data[i-1] starts.
+//
+// vet:borrow data
 func numberEnd(data []byte, i int) int {
 	for ; i < len(data); i++ {
 		switch data[i] {
@@ -439,6 +456,8 @@ func numberEnd(data []byte, i int) int {
 // first byte after the opening bracket is data[i]. The data is valid
 // JSON. A slice has no room to grow into as in Go, so its elements are
 // counted before its block is taken.
+//
+// vet:borrow data
 func countArray(data []byte, i int) int {
 	n := 0
 	depth := 0
@@ -529,6 +548,8 @@ func (d *decodeState) literal() []byte {
 // quoted string literal or literal null into the value of a field with
 // the option string. If it finds anything other than a quoted string
 // literal or null, it saves an error.
+//
+// vet:borrow typ
 func (d *decodeState) valueQuoted(typ *runtime.Type, p unsafe.Pointer) bool {
 	switch d.opcode {
 	default:
@@ -638,6 +659,8 @@ func (d *decodeState) named(typ *runtime.Type, p unsafe.Pointer) *runtime.Type {
 
 // setRaw stores the JSON src in the RawMessage at p, in a block of its
 // own.
+//
+// vet:borrow src
 func (d *decodeState) setRaw(p unsafe.Pointer, src []byte) {
 	h := (*sliceHeader)(p)
 	release(d.a, h.data)
@@ -671,6 +694,8 @@ type place struct {
 // d.data[d.off-1] goes into. The type is nil when there is nothing left to
 // do: the value went to a method, into a RawMessage or into an interface
 // without methods, or a TextUnmarshaler does not take it.
+//
+// vet:borrow kind
 func (d *decodeState) target(outer *runtime.Type, at unsafe.Pointer, kind string) place {
 	// Check for unmarshaler.
 	u, ut, typ, p := d.indirect(outer, at, false)
@@ -769,6 +794,8 @@ func (d *decodeState) array(outer *runtime.Type, at unsafe.Pointer) bool {
 // for: those of the array at p itself, or for a slice and a dynamic array as
 // many as the JSON array has, in a new block, which takes the place of the
 // one that the value held.
+//
+// vet:borrow typ
 func (d *decodeState) room(typ *runtime.Type, p unsafe.Pointer) int {
 	if typ.Kind == runtime.KindArray {
 		return typ.Shape.Len
@@ -790,6 +817,8 @@ func (d *decodeState) room(typ *runtime.Type, p unsafe.Pointer) int {
 
 // zeroRest zeroes the elements of the array at base from the one with the
 // index i on, and gives back what they held.
+//
+// vet:borrow elem
 func (d *decodeState) zeroRest(elem *runtime.Type, base unsafe.Pointer, i, n int) {
 	if !plain(elem) {
 		for j := i; j < n; j++ {
@@ -869,6 +898,8 @@ func (d *decodeState) object(outer *runtime.Type, at unsafe.Pointer) bool {
 
 // checkMap reports whether the type typ is a map that an object can be
 // decoded into, and makes the map of the variable at p when it has none.
+//
+// vet:borrow typ
 func (d *decodeState) checkMap(typ *runtime.Type, p unsafe.Pointer) bool {
 	if typ.Kind != runtime.KindMap {
 		return false
@@ -910,6 +941,9 @@ func (m *member) realign() { m.at, m.moved = runtime.Realign(m.p, m.typ) }
 // objectKey reads the key of an object and the colon behind it, up to the
 // first byte of the value, and writes into m, which is zero, where the value
 // goes in the struct or the map of the type typ at p.
+//
+// vet:borrow typ
+// vet:borrow m
 func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer, m *member) {
 	if d.opcode != scanBeginLiteral {
 		panic(phasePanicMsg)
@@ -993,6 +1027,9 @@ type badKey struct {
 
 // dropEntry saves the error of the key bad, and gives back the value of the
 // type typ at p that was read for it.
+//
+// vet:own bad
+// vet:borrow typ
 func (d *decodeState) dropEntry(bad *badKey, typ *runtime.Type, p unsafe.Pointer) {
 	d.saveError("number ", bad.text, bad.typ, bad.offset)
 	freeValue(typ, p, d.a)
@@ -1009,6 +1046,8 @@ func (d *decodeState) dropEntry(bad *badKey, typ *runtime.Type, p unsafe.Pointer
 // the allocator, as Go's decoder makes it. The second result is the
 // embedded field of such a pointer that cannot be set since its name is
 // not exported, and the result is then nil.
+//
+// vet:borrow f
 func (d *decodeState) embeddedPlace(f *runtime.ShapeField, p unsafe.Pointer) (unsafe.Pointer, *runtime.ShapeVia) {
 	for i := range f.Via {
 		step := &f.Via[i]
@@ -1033,6 +1072,10 @@ func (d *decodeState) embeddedPlace(f *runtime.ShapeField, p unsafe.Pointer) (un
 // findField returns the field that the key of an object names: the one
 // with exactly that name, or else the first whose name differs only in
 // the case of its letters.
+//
+// vet:borrow fields
+// vet:borrow key
+// vet:result 1 borrow fields
 func findField(fields []runtime.ShapeField, key []byte) *runtime.ShapeField {
 	name := stringOf(key)
 	for i := range fields {
@@ -1052,6 +1095,8 @@ func findField(fields []runtime.ShapeField, key []byte) *runtime.ShapeField {
 
 // hasUnmarshalText reports whether the address of a value of the type typ
 // has an UnmarshalText.
+//
+// vet:borrow typ
 func hasUnmarshalText(typ *runtime.Type) bool {
 	if typ.Kind == runtime.KindPointer || typ.Kind == runtime.KindInterface || !typ.Methods {
 		return false
@@ -1066,6 +1111,9 @@ func hasUnmarshalText(typ *runtime.Type) bool {
 // is given the string that the literal item stands for. It returns the
 // address of the value of the key, zeroed. When the method fails, the
 // failure is d.err and there is no entry.
+//
+// vet:borrow typ
+// vet:borrow item
 func (d *decodeState) textEntry(typ *runtime.Type, p unsafe.Pointer, item []byte) unsafe.Pointer {
 	sh := typ.Shape
 	kt := sh.Key
@@ -1097,6 +1145,9 @@ func (d *decodeState) textEntry(typ *runtime.Type, p unsafe.Pointer, item []byte
 // Go decodes the value first and stores it in the map afterwards. Here
 // the key goes in first, since nothing that the value is decoded into
 // can change this map.
+//
+// vet:borrow typ
+// vet:borrow key
 func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte) (unsafe.Pointer, bool) {
 	sh := typ.Shape
 	kt := sh.Key
@@ -1140,6 +1191,8 @@ func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte) 
 
 // overflowInt reports whether the type typ, an integer type with a sign,
 // cannot hold n.
+//
+// vet:borrow typ
 func overflowInt(typ *runtime.Type, n int64) bool {
 	shift := 64 - uint(typ.Size)*8
 	return n<<shift>>shift != n
@@ -1147,6 +1200,8 @@ func overflowInt(typ *runtime.Type, n int64) bool {
 
 // overflowUint reports whether the type typ, an integer type without a
 // sign, cannot hold n.
+//
+// vet:borrow typ
 func overflowUint(typ *runtime.Type, n uint64) bool {
 	shift := 64 - uint(typ.Size)*8
 	return n<<shift>>shift != n
@@ -1154,6 +1209,8 @@ func overflowUint(typ *runtime.Type, n uint64) bool {
 
 // writeUint stores the low bytes of v in the integer of the type typ at
 // p.
+//
+// vet:borrow typ
 func writeUint(typ *runtime.Type, p unsafe.Pointer, v uint64) {
 	switch typ.Size {
 	case 1:
@@ -1171,6 +1228,8 @@ func writeUint(typ *runtime.Type, p unsafe.Pointer, v uint64) {
 // depending on the setting of d.useNumber, in an interface that holds a
 // block of the allocator. The second result is false for a number that a
 // float64 cannot hold, which is saved as an error.
+//
+// vet:borrow item
 func (d *decodeState) convertNumber(item []byte) (any, bool) {
 	if d.useNumber {
 		return d.anyString(d.numberType, item, len(item), false), true
@@ -1194,6 +1253,9 @@ func (d *decodeState) convertNumber(item []byte) (any, bool) {
 // fromQuoted indicates whether this literal came from unwrapping a
 // string from the ",string" struct tag option. this is used only to
 // produce more helpful error messages.
+//
+// vet:borrow item
+// vet:borrow outer
 func (d *decodeState) literalStore(item []byte, outer *runtime.Type, at unsafe.Pointer, fromQuoted bool) bool {
 	// Check for unmarshaler.
 	if len(item) == 0 {
@@ -1403,6 +1465,9 @@ func (d *decodeState) setString(p, block unsafe.Pointer, n int) {
 
 // bytesStore stores the bytes that the JSON string item is the base64
 // of in the []byte or [dynamic]byte of the type typ at p.
+//
+// vet:borrow item
+// vet:borrow typ
 func (d *decodeState) bytesStore(item []byte, typ *runtime.Type, p unsafe.Pointer) {
 	s, scratch := d.unquote(item)
 	room := base64.StdEncoding.DecodedLen(len(s))
@@ -1441,6 +1506,8 @@ type ifaceWords struct {
 }
 
 // isAny reports whether the type typ is an interface type without methods.
+//
+// vet:borrow typ
 func isAny(typ *runtime.Type) bool {
 	// The shape of an interface type has the number of its methods.
 	return typ.Kind == runtime.KindInterface && (typ.Shape == nil || typ.Shape.Len == 0)
@@ -1468,6 +1535,9 @@ func anyBool(value bool) any {
 // anyString returns an interface that holds a string of n bytes, or a
 // Number when typ is the type Number: the bytes of item, or with quoted set
 // those that the literal item stands for.
+//
+// vet:borrow typ
+// vet:borrow item
 func (d *decodeState) anyString(typ *runtime.Type, item []byte, n int, quoted bool) any {
 	const words = unsafe.Sizeof(stringHeader{})
 	block := d.alloc(words+uintptr(n), unsafe.Alignof(stringHeader{}))
@@ -1596,6 +1666,8 @@ func (d *decodeState) objectInterface() any {
 // byte of the value, and returns where the value goes in the map m of the type
 // typ, a map[string]any. It is a function of its own for the stack of a deep
 // value, as objectKey is.
+//
+// vet:borrow typ
 func (d *decodeState) anyKey(typ *runtime.Type, m unsafe.Pointer) unsafe.Pointer {
 	// Read string key.
 	key, scratch := d.unquote(d.literal())

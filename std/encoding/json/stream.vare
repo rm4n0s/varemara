@@ -57,6 +57,8 @@ const (
 //
 // Allocates: the decoder is one block of a, its buffer is another, and
 // [Decoder.Free] gives them back.
+//
+// vet:result 1 own
 func NewDecoder(r io.Reader, a mem.Allocator = context.allocator) *Decoder {
 	dec := new(Decoder, a)
 	dec.r = r
@@ -294,6 +296,8 @@ func (dec *Decoder) refill() streamEnd {
 
 // nonSpaceGeneric is nonSpace as it was ported, one byte at a time: the
 // reference of the version with vectors in scan_simd.vare.
+//
+// vet:borrow b
 func nonSpaceGeneric(b []byte) bool {
 	for _, c := range b {
 		if !isSpace(c) {
@@ -322,6 +326,8 @@ type Encoder struct {
 //
 // Allocates: the encoder is one block of a, its buffers are others, and
 // [Encoder.Free] gives them back.
+//
+// vet:result 1 own
 func NewEncoder(w io.Writer, a mem.Allocator = context.allocator) *Encoder {
 	enc := new(Encoder, a)
 	enc.w = w
@@ -444,6 +450,8 @@ type RawMessage []byte
 //
 // Allocates: the result is a copy in memory of a, which the caller frees
 // with free(b, a). (Marshal itself does not need the copy.)
+//
+// vet:result 1 own
 func (m RawMessage) MarshalJSON(a mem.Allocator = context.allocator) []byte {
 	src := []byte(m)
 	if m == nil {
@@ -456,6 +464,8 @@ func (m RawMessage) MarshalJSON(a mem.Allocator = context.allocator) []byte {
 
 // UnmarshalJSON sets *m to a copy of data, in memory of a, and gives back
 // to a what *m was.
+//
+// vet:borrow data
 func (m *RawMessage) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant NilPointer {
 	if m == nil {
 		fail NilPointer("json.RawMessage: UnmarshalJSON on nil pointer")
@@ -545,6 +555,8 @@ type Delim rune
 //
 // Allocates: the string is new memory of a, which the caller frees with
 // strings.Free(s, a). To ask which delimiter it is, compare: d == '['.
+//
+// vet:result 1 own
 func (d Delim) String(a mem.Allocator = context.allocator) string {
 	return strings.FromRune(rune(d), a)
 }

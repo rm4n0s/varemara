@@ -47,6 +47,12 @@ type ecdheKeyAgreement struct {
 // the key of cert. It fails with HandshakeFailure when there is no such curve or
 // the certificate is of another kind than the suite, and as
 // selectSignatureScheme, the random stream and the key of cert do.
+//
+// vet:borrow config
+// vet:borrow cert
+// vet:borrow clientHello
+// vet:borrow hello
+// vet:result 1 own
 func (ka *ecdheKeyAgreement) generateServerKeyExchange(config *Config, cert *Certificate, clientHello *clientHelloMsg, hello *serverHelloMsg, a mem.Allocator) *serverKeyExchangeMsg cant HandshakeFailure {
 	for _, c := range clientHello.supportedCurves {
 		if config.supportsCurve(c) {
@@ -105,6 +111,8 @@ func (ka *ecdheKeyAgreement) generateServerKeyExchange(config *Config, cert *Cer
 
 // processClientKeyExchange returns the pre-master secret that the client's
 // ClientKeyExchange gives.
+//
+// vet:borrow ckx
 func (ka *ecdheKeyAgreement) processClientKeyExchange(ckx *clientKeyExchangeMsg, a mem.Allocator) []byte cant IllegalParameter {
 	if len(ckx.ciphertext) == 0 || int(ckx.ciphertext[0]) != len(ckx.ciphertext)-1 {
 		fail IllegalParameter("tls: invalid ClientKeyExchange message", length: len(ckx.ciphertext))
@@ -125,6 +133,12 @@ func (ka *ecdheKeyAgreement) processClientKeyExchange(ckx *clientKeyExchangeMsg,
 // processServerKeyExchange checks the ServerKeyExchange of a server, whose
 // signature has to be one of cert, makes the key of the client, and works out the
 // pre-master secret and the ClientKeyExchange.
+//
+// vet:borrow config
+// vet:borrow clientHello
+// vet:borrow serverHello
+// vet:borrow cert
+// vet:borrow skx
 func (ka *ecdheKeyAgreement) processServerKeyExchange(config *Config, clientHello *clientHelloMsg, serverHello *serverHelloMsg, cert *x509.Certificate, skx *serverKeyExchangeMsg, a mem.Allocator) cant IllegalParameter {
 	if len(skx.key) < 4 {
 		fail IllegalParameter("tls: invalid ServerKeyExchange message", length: len(skx.key))
@@ -209,6 +223,11 @@ func (ka *ecdheKeyAgreement) generateClientKeyExchange() (preMasterSecret []byte
 }
 
 // concatIn returns x, y and z one after the other, in new memory of a.
+//
+// vet:borrow x
+// vet:borrow y
+// vet:borrow z
+// vet:result 1 own
 func concatIn(a mem.Allocator, x, y, z []byte) []byte {
 	b := make([]byte, len(x)+len(y)+len(z), a)
 	n := copy(b, x)

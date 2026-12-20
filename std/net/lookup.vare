@@ -103,10 +103,15 @@ func newGather() gather {
 func (g *gather) free() { g.arena.Destroy() }
 
 // name keeps a name until the list is made.
+//
+// vet:borrow n
 func (g *gather) name(n *dnsmessage.Name) string { return strings.FromBytes(n.Bytes(), g.a) }
 
 // oneBlock makes a list of n elements with room for size bytes behind it. The
 // caller frees the list.
+//
+// vet:result 1 own
+// vet:result 2 own
 func oneBlock[T any](n, size int, a mem.Allocator) (list []T, room []byte) {
 	if n == 0 {
 		return nil, nil
@@ -131,6 +136,9 @@ func sliceAt[T any](p unsafe.Pointer, n int) []T {
 }
 
 // put copies s to the start of the room and returns the copy.
+//
+// vet:borrow room
+// vet:borrow s
 func put(room *[]byte, s string) string {
 	n := len(s)
 	for i := range n {
@@ -141,6 +149,8 @@ func put(room *[]byte, s string) string {
 	return kept
 }
 
+// vet:borrow names
+// vet:result 1 own
 func listOf(names []string, a mem.Allocator) []string {
 	size := 0
 	for _, s := range names {
@@ -154,6 +164,8 @@ func listOf(names []string, a mem.Allocator) []string {
 }
 
 // someLeft fails when every record had to be left out, since its name is none.
+//
+// vet:borrow name
 func someLeft(left, dropped int, name string) cant InvalidNames {
 	if left == 0 && dropped > 0 {
 		fail InvalidNames("DNS response contained records which contain invalid names", name: name)
@@ -165,6 +177,9 @@ func someLeft(left, dropped int, name string) cant InvalidNames {
 //
 // LookupHost uses [context.Background] internally; to specify the context, use
 // [Resolver.LookupHost].
+//
+// vet:borrow host
+// vet:result 1 own
 func LookupHost(host string, a mem.Allocator = context.allocator) (addrs []string) cant {
 	return try DefaultResolver.LookupHost(host, a)
 }
@@ -176,6 +191,9 @@ func LookupHost(host string, a mem.Allocator = context.allocator) (addrs []strin
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(addrs, a).
+//
+// vet:borrow host
+// vet:result 1 own
 func (r *Resolver) LookupHost(host string, a mem.Allocator = context.allocator) (addrs []string) cant grows Resolved {
 	var one [1]string
 	if _, err := netip.ParseAddr(host); err == nil {
@@ -214,6 +232,9 @@ func (r *Resolver) LookupHost(host string, a mem.Allocator = context.allocator) 
 // It returns a slice of that host's IPv4 and IPv6 addresses.
 //
 // Allocates: the list is memory of a, which the caller frees with free(ips, a).
+//
+// vet:borrow host
+// vet:result 1 own
 func LookupIP(host string, a mem.Allocator = context.allocator) []IP cant {
 	return try DefaultResolver.LookupIP("ip", host, a)
 }
@@ -223,6 +244,9 @@ func LookupIP(host string, a mem.Allocator = context.allocator) []IP cant {
 // first (RFC 6724).
 //
 // Allocates: the list is memory of a, which the caller frees with free(addrs, a).
+//
+// vet:borrow host
+// vet:result 1 own
 func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator) []IPAddr cant grows Resolved {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		// The zone is in the block of the list: it is whatever the caller's
@@ -246,6 +270,10 @@ func (r *Resolver) LookupIPAddr(host string, a mem.Allocator = context.allocator
 // network must be one of "ip", "ip4" or "ip6".
 //
 // Allocates: the list is memory of a, which the caller frees with free(ips, a).
+//
+// vet:borrow network
+// vet:borrow host
+// vet:result 1 own
 func (r *Resolver) LookupIP(network, host string, a mem.Allocator = context.allocator) []IP cant grows Resolved {
 	ends := try r.lookupNetwork(network, host)
 	defer func() { free(ends) }()
@@ -270,6 +298,10 @@ func (r *Resolver) LookupIP(network, host string, a mem.Allocator = context.allo
 // answered is not. [netip.Addr.Unmap] makes them alike.
 //
 // Allocates: the list is memory of a, which the caller frees with free(ips, a).
+//
+// vet:borrow network
+// vet:borrow host
+// vet:result 1 own
 func (r *Resolver) LookupNetIP(network, host string, a mem.Allocator = context.allocator) []netip.Addr cant grows Resolved {
 	ends := try r.lookupNetwork(network, host)
 	defer func() { free(ends) }()
@@ -285,11 +317,14 @@ func (r *Resolver) LookupNetIP(network, host string, a mem.Allocator = context.a
 
 // isLiteral reports whether host is an address already, so that nothing is
 // looked up for it.
+//
+// vet:borrow host
 func isLiteral(host string) bool {
 	name, _ := splitHostZone(host)
 	return ParseIP(name).n != 0
 }
 
+// vet:borrow network
 func (r *Resolver) lookupNetwork(network, host string) [dynamic]endpoint cant NoSuchHost {
 	net := try parseNetwork(network, kindIP)
 	if host == "" {
@@ -346,6 +381,9 @@ var services = [...]struct {
 
 // lookupService returns the port of a service of "tcp" or "udp", 0 for none. The
 // case of the letters does not matter.
+//
+// vet:borrow net
+// vet:borrow service
 func lookupService(net, service string) int {
 	for i := range services {
 		if s := &services[i]; s.net == net && stringsEqualFold(s.name, service) {
@@ -360,6 +398,9 @@ func lookupService(net, service string) int {
 // UnknownPort for a name that nobody knows.
 //
 // The network must be one of "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6" or "ip".
+//
+// vet:borrow network
+// vet:borrow service
 func LookupPort(network, service string) (port int) cant InvalidPort, UnknownPort, UnknownNetwork {
 	port, needsLookup := parsePort(service)
 	if needsLookup {
@@ -392,6 +433,10 @@ func LookupPort(network, service string) (port int) cant InvalidPort, UnknownPor
 
 // lookupServiceFile returns the port of a service of "tcp" or "udp" in a file
 // such as /etc/services, 0 for none.
+//
+// vet:borrow path
+// vet:borrow net
+// vet:borrow service
 func lookupServiceFile(path, net, service string) int {
 	f, err := open(path)
 	if err != nil {
@@ -424,12 +469,18 @@ func lookupServiceFile(path, net, service string) int {
 
 // LookupPort looks up the port for the given network and service: see the
 // function LookupPort.
+//
+// vet:borrow network
+// vet:borrow service
 func (r *Resolver) LookupPort(network, service string) (port int) cant {
 	return try LookupPort(network, service)
 }
 
 // LookupCNAME returns the canonical name for the given host, as
 // [Resolver.LookupCNAME] does.
+//
+// vet:borrow host
+// vet:result 1 own
 func LookupCNAME(host string, a mem.Allocator = context.allocator) (cname string) cant {
 	return try DefaultResolver.LookupCNAME(host, a)
 }
@@ -450,6 +501,9 @@ func LookupCNAME(host string, a mem.Allocator = context.allocator) (cname string
 //
 // Allocates: the name is new memory of a, which the caller frees with
 // strings.Free(cname, a).
+//
+// vet:borrow host
+// vet:result 1 own
 func (r *Resolver) LookupCNAME(host string, a mem.Allocator = context.allocator) string cant grows Resolved {
 	ips, cname := try r.lookupIPs(0, true, host)
 	free(ips)
@@ -470,6 +524,8 @@ type SRV struct {
 
 // shuffleByWeight shuffles SRV records by weight using the algorithm
 // described in RFC 2782.
+//
+// vet:borrow addrs
 func shuffleByWeight(addrs []SRV) {
 	sum := 0
 	for i := range addrs {
@@ -493,6 +549,8 @@ func shuffleByWeight(addrs []SRV) {
 }
 
 // sortSRV reorders SRV records as specified in RFC 2782.
+//
+// vet:borrow addrs
 func sortSRV(addrs []SRV) {
 	slices.SortFunc(addrs, func(a, b SRV) int {
 		if r := cmp.Compare(a.Priority, b.Priority); r != 0 {
@@ -511,6 +569,12 @@ func sortSRV(addrs []SRV) {
 }
 
 // LookupSRV tries to resolve an [SRV] query, as [Resolver.LookupSRV] does.
+//
+// vet:borrow service
+// vet:borrow proto
+// vet:borrow name
+// vet:result 1 own
+// vet:result 2 own
 func LookupSRV(service, proto, name string, a mem.Allocator = context.allocator) (cname string, addrs []SRV) cant {
 	cname, addrs = try DefaultResolver.LookupSRV(service, proto, name, a)
 	return cname, addrs
@@ -533,6 +597,12 @@ func LookupSRV(service, proto, name string, a mem.Allocator = context.allocator)
 //
 // Allocates: cname is new memory of a, and the list with its strings is one block
 // of it. The caller frees them with strings.Free(cname, a) and free(addrs, a).
+//
+// vet:borrow service
+// vet:borrow proto
+// vet:borrow name
+// vet:result 1 own
+// vet:result 2 own
 func (r *Resolver) LookupSRV(service, proto, name string, a mem.Allocator = context.allocator) (cname string, addrs []SRV) cant grows Resolved {
 	g := newGather()
 	defer g.free()
@@ -590,6 +660,8 @@ type MX struct {
 }
 
 // sortMX reorders MX records as specified in RFC 5321.
+//
+// vet:borrow s
 func sortMX(s []MX) {
 	for i := range s {
 		j := randIntn(i + 1)
@@ -600,6 +672,9 @@ func sortMX(s []MX) {
 
 // LookupMX returns the DNS MX records for the given domain name sorted by
 // preference, as [Resolver.LookupMX] does.
+//
+// vet:borrow name
+// vet:result 1 own
 func LookupMX(name string, a mem.Allocator = context.allocator) []MX cant {
 	return try DefaultResolver.LookupMX(name, a)
 }
@@ -613,6 +688,9 @@ func LookupMX(name string, a mem.Allocator = context.allocator) []MX cant {
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(list, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func (r *Resolver) LookupMX(name string, a mem.Allocator = context.allocator) []MX cant grows Resolved {
 	var ans answer
 	defer func() { ans.free() }()
@@ -664,6 +742,9 @@ type NS struct {
 
 // LookupNS returns the DNS NS records for the given domain name, as
 // [Resolver.LookupNS] does.
+//
+// vet:borrow name
+// vet:result 1 own
 func LookupNS(name string, a mem.Allocator = context.allocator) []NS cant {
 	return try DefaultResolver.LookupNS(name, a)
 }
@@ -677,6 +758,9 @@ func LookupNS(name string, a mem.Allocator = context.allocator) []NS cant {
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(list, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func (r *Resolver) LookupNS(name string, a mem.Allocator = context.allocator) []NS cant grows Resolved {
 	var ans answer
 	defer func() { ans.free() }()
@@ -716,6 +800,9 @@ func (r *Resolver) LookupNS(name string, a mem.Allocator = context.allocator) []
 
 // LookupTXT returns the DNS TXT records for the given domain name, as
 // [Resolver.LookupTXT] does.
+//
+// vet:borrow name
+// vet:result 1 own
 func LookupTXT(name string, a mem.Allocator = context.allocator) []string cant {
 	return try DefaultResolver.LookupTXT(name, a)
 }
@@ -727,6 +814,9 @@ func LookupTXT(name string, a mem.Allocator = context.allocator) []string cant {
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(list, a).
+//
+// vet:borrow name
+// vet:result 1 own
 func (r *Resolver) LookupTXT(name string, a mem.Allocator = context.allocator) []string cant grows Resolved {
 	var ans answer
 	defer func() { ans.free() }()
@@ -766,6 +856,9 @@ func (r *Resolver) LookupTXT(name string, a mem.Allocator = context.allocator) [
 
 // LookupAddr performs a reverse lookup for the given address, as
 // [Resolver.LookupAddr] does.
+//
+// vet:borrow addr
+// vet:result 1 own
 func LookupAddr(addr string, a mem.Allocator = context.allocator) (names []string) cant {
 	return try DefaultResolver.LookupAddr(addr, a)
 }
@@ -781,6 +874,9 @@ func LookupAddr(addr string, a mem.Allocator = context.allocator) (names []strin
 //
 // Allocates: the list and its strings are one block of a, which the caller frees
 // with free(names, a).
+//
+// vet:borrow addr
+// vet:result 1 own
 func (r *Resolver) LookupAddr(addr string, a mem.Allocator = context.allocator) (names []string) cant InvalidIP grows Resolved {
 	g := newGather()
 	defer g.free()
@@ -838,6 +934,8 @@ func (r *Resolver) LookupAddr(addr string, a mem.Allocator = context.allocator) 
 
 // reverseaddr returns the in-addr.arpa. or ip6.arpa. hostname of the IP
 // address addr suitable for rDNS (PTR) record lookup.
+//
+// vet:result 1 own
 func reverseaddr(ip IP, a mem.Allocator) string {
 	buf := make([dynamic]byte, 0, 80, a)
 	if ip4 := ip.To4(); ip4.n != 0 {

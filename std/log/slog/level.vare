@@ -59,6 +59,8 @@ const (
 //	(LevelInfo+2).String() => "INFO+2"
 //
 // Allocates: the string is one block of a, freed with strings.Free.
+//
+// vet:result 1 own
 func (l Level) String(a mem.Allocator = context.allocator) string {
 	var room [levelBytes]byte
 	fixed := mem.NewFixed(room[:])
@@ -97,6 +99,8 @@ func (l Level) AppendString(b [dynamic]byte) [dynamic]byte {
 // by quoting the output of [Level.String].
 //
 // Allocates: the bytes are one block of a, which the caller frees.
+//
+// vet:result 1 own
 func (l Level) MarshalJSON(a mem.Allocator = context.allocator) []byte {
 	// Quotes are sufficient for JSON-encoding all Level strings.
 	// They don't contain any runes that would produce invalid JSON
@@ -118,6 +122,8 @@ func (l Level) MarshalJSON(a mem.Allocator = context.allocator) []byte {
 //
 // It fails as [Level.UnmarshalText] does, and with Syntax when data is no
 // string.
+//
+// vet:borrow data
 func (l *Level) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) cant {
 	s := try strconv.Unquote(textOf(data), context.temp)
 	try l.parse(s)
@@ -134,6 +140,8 @@ func (l Level) AppendText(b [dynamic]byte) [dynamic]byte {
 // by calling [Level.AppendText].
 //
 // Allocates: the text is one block of a, which the caller frees.
+//
+// vet:result 1 own
 func (l Level) MarshalText(a mem.Allocator = context.allocator) []byte {
 	var room [levelBytes]byte
 	fixed := mem.NewFixed(room[:])
@@ -151,11 +159,14 @@ func (l Level) MarshalText(a mem.Allocator = context.allocator) []byte {
 // It fails with UnknownName when the text does not start with the name of
 // a level, and with Syntax or Range of [strconv.Atoi] when what follows
 // the name is no number. l is then as it was.
+//
+// vet:borrow data
 func (l *Level) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant {
 	try l.parse(textOf(data))
 	return
 }
 
+// vet:borrow s
 func (l *Level) parse(s string) cant UnknownName {
 	name := s
 	offset := 0
@@ -206,6 +217,8 @@ func (v *LevelVar) Set(l Level) {
 // String returns the level in the form "LevelVar(INFO)".
 //
 // Allocates: the string is one block of a, freed with strings.Free.
+//
+// vet:result 1 own
 func (v *LevelVar) String(a mem.Allocator = context.allocator) string {
 	var room [2 * levelBytes]byte
 	fixed := mem.NewFixed(room[:])
@@ -226,6 +239,8 @@ func (v *LevelVar) AppendText(b [dynamic]byte) [dynamic]byte {
 // by calling [LevelVar.AppendText].
 //
 // Allocates: the text is one block of a, which the caller frees.
+//
+// vet:result 1 own
 func (v *LevelVar) MarshalText(a mem.Allocator = context.allocator) []byte {
 	text := v.Level().MarshalText(a)
 	return text
@@ -233,6 +248,8 @@ func (v *LevelVar) MarshalText(a mem.Allocator = context.allocator) []byte {
 
 // UnmarshalText implements [encoding.TextUnmarshaler]
 // by calling [Level.UnmarshalText]. It fails as that method does.
+//
+// vet:borrow data
 func (v *LevelVar) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant {
 	var l Level
 	try l.parse(textOf(data))

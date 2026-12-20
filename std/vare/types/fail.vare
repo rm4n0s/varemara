@@ -12,6 +12,8 @@ import (
 // function makes the error of another: the tag is one of its own.
 
 // failStmt checks a fail statement.
+//
+// vet:borrow s
 func (check *Checker) failStmt(s *ast.FailStmt) {
 	check.tagCall(s)
 	if s.Call == nil {
@@ -74,6 +76,8 @@ func (check *Checker) failStmt(s *ast.FailStmt) {
 
 // metaPairs checks the metadata of a fail or a grow statement: each key
 // once, and each value of a kind that an error and a leaf can hold.
+//
+// vet:borrow pairs
 func (check *Checker) metaPairs(pairs []*ast.MetaPair) {
 	seen := make(map[string]bool, context.temp)
 	for _, pair := range pairs {
@@ -108,6 +112,8 @@ func (check *Checker) metaPairs(pairs []*ast.MetaPair) {
 // "fail Tag(message)", and is made that form here, so that a message
 // that is a named constant is as good as a literal, and one that is no
 // constant is said to be the mistake it is.
+//
+// vet:borrow s
 func (check *Checker) tagCall(s *ast.FailStmt) {
 	if s.Call != nil {
 		return

@@ -80,6 +80,8 @@ func (r *Ring[T]) Move(n int) *Ring[T] {
 // is not above zero.
 //
 // Allocates: every element is a block of a. [Ring.Free] gives them back.
+//
+// vet:result 1 own
 func New[T any](n int, a mem.Allocator = context.allocator) *Ring[T] {
 	if n <= 0 {
 		return nil

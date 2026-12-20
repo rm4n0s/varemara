@@ -99,6 +99,8 @@ type CharData []byte
 //
 // Allocates: the bytes are one block of a, which the caller frees with
 // free(c, a).
+//
+// vet:result 1 own
 func (c CharData) Copy(a mem.Allocator = context.allocator) CharData {
 	return CharData(bytes.Clone(c, a))
 }
@@ -111,6 +113,8 @@ type Comment []byte
 //
 // Allocates: the bytes are one block of a, which the caller frees with
 // free(c, a).
+//
+// vet:result 1 own
 func (c Comment) Copy(a mem.Allocator = context.allocator) Comment {
 	return Comment(bytes.Clone(c, a))
 }
@@ -138,6 +142,8 @@ type Directive []byte
 //
 // Allocates: the bytes are one block of a, which the caller frees with
 // free(d, a).
+//
+// vet:result 1 own
 func (d Directive) Copy(a mem.Allocator = context.allocator) Directive {
 	return Directive(bytes.Clone(d, a))
 }
@@ -286,6 +292,8 @@ type Decoder struct {
 //
 // Allocates: the decoder is one block of a, its buffers are others, and
 // [Decoder.Free] gives them back. It does not touch the reader.
+//
+// vet:result 1 own
 func NewDecoder(r io.Reader, a mem.Allocator = context.allocator) *Decoder {
 	d := new(Decoder, a)
 	d.init(a)
@@ -364,12 +372,16 @@ func (d *Decoder) Free() {
 
 // intern returns a copy of s that lasts as long as the Decoder: the same one
 // for every s that has the same bytes.
+//
+// vet:borrow s
 func (d *Decoder) intern(s string) string {
 	return d.names.get(s)
 }
 
 // scratchString returns the bytes of b as a string of the memory of the
 // token that is being read.
+//
+// vet:borrow b
 func (d *Decoder) scratchString(b []byte) string {
 	return strings.FromBytes(b, d.scratch.Allocator())
 }
@@ -521,6 +533,8 @@ const (
 // Apply name space translation to name n.
 // The default name space (for Space=="")
 // applies only to element names, not to attribute names.
+//
+// vet:borrow n
 func (d *Decoder) translate(n *Name, isElementName bool) {
 	switch {
 	case n.Space == xmlnsPrefix:
@@ -613,6 +627,8 @@ func (d *Decoder) pop() *stack {
 // release gives back the URL that a translation entry still owns. The
 // entries that popElement undoes hand it back to the name spaces, so pop does
 // not release: whoever pops an entry and drops it releases it.
+//
+// vet:borrow s
 func (d *Decoder) release(s *stack) {
 	if s.kind == stkNs && s.ok {
 		free(s.name.Space, d.alloc)
@@ -666,6 +682,8 @@ func (d *Decoder) pushElement(name Name) {
 // Record that we are changing the value of ns[local].
 // The old value is url, ok. The entry takes the string url: it is a block of
 // the Decoder that the name spaces held.
+//
+// vet:borrow local
 func (d *Decoder) pushNs(local string, url string, ok bool) {
 	s := d.push(stkNs)
 	s.name.Local = d.intern(local)
@@ -676,17 +694,23 @@ func (d *Decoder) pushNs(local string, url string, ok bool) {
 // Creates a SyntaxError with the current line number: the error of the tag
 // Syntax, with the text that Go has as its metadata msg and the line as
 // line. It is made here for every place that has one, as Go's is.
+//
+// vet:borrow msg
 func (d *Decoder) syntaxError(msg string) cant Syntax {
 	fail Syntax("XML syntax error", msg: msg, line: d.line)
 }
 
 // version is the failure of a version of XML that is not 1.0.
+//
+// vet:borrow version
 func (d *Decoder) versionError(version string) cant Version {
 	fail Version("xml: unsupported version; only version 1.0 is supported", version: version)
 }
 
 // charsetError is the failure of an encoding that is not UTF-8 and has no
 // CharsetReader to read it.
+//
+// vet:borrow encoding
 func (d *Decoder) charsetError(encoding string) cant Charset {
 	fail Charset("xml: encoding declared but Decoder.CharsetReader is nil", encoding: encoding)
 }
@@ -697,6 +721,8 @@ func (d *Decoder) charsetError(encoding string) cant Charset {
 // After popping the element, apply any undo records from
 // the stack to restore the name translations that existed
 // before we saw this element.
+//
+// vet:borrow t
 func (d *Decoder) popElement(t *EndElement) bool {
 	s := d.pop()
 	name := t.Name
@@ -1464,6 +1490,8 @@ Input:
 }
 
 // unicodeText writes r as fmt writes it with %U: U+0000.
+//
+// vet:result 1 own
 func unicodeText(r rune, a mem.Allocator) string {
 	const digits = "0123456789ABCDEF"
 	var b [12]byte
@@ -1514,6 +1542,8 @@ func (d *Decoder) nsname() (name Name, ok bool) {
 // Get name: /first(first|second)*/
 // Do not set d.err if the name is missing (unless unexpected EOF is received):
 // let the caller provide better context.
+//
+// vet:result 1 own
 func (d *Decoder) name() (s string, ok bool) {
 	d.buf.Reset()
 	if !d.readName() {
@@ -1578,6 +1608,7 @@ func isNameFirstByte(c byte) bool {
 	return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || c == '_' || c == ':'
 }
 
+// vet:borrow s
 func isName(s []byte) bool {
 	if len(s) == 0 {
 		return false
@@ -1606,6 +1637,7 @@ func isName(s []byte) bool {
 	return true
 }
 
+// vet:borrow s
 func isNameString(s string) bool {
 	if len(s) == 0 {
 		return false
@@ -2264,6 +2296,8 @@ const (
 // of the plain text data s.
 //
 // It fails with the error of w.
+//
+// vet:borrow s
 func EscapeText(w io.Writer, s []byte) cant {
 	try escapeText(w, s, true)
 }
@@ -2275,6 +2309,8 @@ func EscapeText(w io.Writer, s []byte) cant {
 // The runs of bytes that are not escaped are found with vectors, as far as the
 // text has them (xml_simd.vare, simd_test.vare has Go's loop as
 // escapeTextGeneric).
+//
+// vet:borrow s
 func escapeText(w io.Writer, s []byte, escapeNewline bool) cant {
 	var esc string
 	last := 0
@@ -2331,6 +2367,8 @@ func escapeText(w io.Writer, s []byte, escapeNewline bool) cant {
 //
 // The runs of bytes that are not escaped are found with vectors, as far as the
 // text has them (simd_test.vare has Go's loop as escapeStringGeneric).
+//
+// vet:borrow s
 func (p *printer) EscapeString(s string) {
 	var esc string
 	last := 0
@@ -2378,6 +2416,8 @@ func (p *printer) EscapeString(s string) {
 // Escape is like [EscapeText] but omits the error return value.
 // It is provided for backwards compatibility with Go 1.0.
 // Code targeting Go 1.1 or later should use [EscapeText].
+//
+// vet:borrow s
 func Escape(w io.Writer, s []byte) {
 	_ = EscapeText(w, s)
 }
@@ -2390,6 +2430,8 @@ const (
 
 // emitCDATA writes to w the CDATA-wrapped plain text data s.
 // It escapes CDATA directives nested in s.
+//
+// vet:borrow s
 func emitCDATA(w io.Writer, s []byte) cant {
 	if len(s) == 0 {
 		return
@@ -2414,6 +2456,10 @@ func emitCDATA(w io.Writer, s []byte) cant {
 
 // procInst parses the `param="..."` or `param='...'`
 // value out of the provided string, returning "" if not found.
+//
+// vet:borrow param
+// vet:borrow s
+// vet:result 1 borrow s
 func procInst(param, s string) string {
 	// TODO: this parsing is somewhat lame and not exact.
 	// It works for all actual cases, though.

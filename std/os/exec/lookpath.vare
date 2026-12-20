@@ -27,6 +27,8 @@ const (
 
 // findExecutable asks whether the program may run file. err is the error of
 // os.Stat with noSuchFile.
+//
+// vet:borrow file
 func findExecutable(file string) (what finding, err error) {
 	info, err := os.Stat(file)
 	if err != nil {
@@ -63,6 +65,9 @@ func findExecutable(file string) (what finding, err error) {
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(path, a).
+//
+// vet:borrow file
+// vet:result 1 own
 func LookPath(file string, a mem.Allocator = context.allocator) string cant NotFound, Dot, Directory, Permission {
 	if strings.IndexByte(file, '/') >= 0 {
 		what, err := findExecutable(file)

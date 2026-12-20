@@ -33,6 +33,8 @@ func panicEnd() {
 // panicMessage is the builtin panic (SPEC §7): it writes "panic: " and
 // the message to the standard error output, then the route, and ends the
 // program with the exit code 2.
+//
+// vet:borrow msg
 func panicMessage(msg string) {
 	errorString("panic: ")
 	errorString(msg)
@@ -112,6 +114,8 @@ func panicAssert(have, want unsafe.Pointer) {
 
 // panicUncomparable ends the program for a comparison of two interface
 // values that hold the type typ, whose values cannot be compared.
+//
+// vet:borrow typ
 func panicUncomparable(typ *Type) {
 	errorString("panic: comparing uncomparable type ")
 	errorString(typ.Name)

@@ -143,6 +143,8 @@ func (z *Writer) Reset(w io.Writer) {
 
 // output writes b to z.w, and keeps the error in z.err. It reports whether
 // there was none.
+//
+// vet:borrow b
 func (z *Writer) output(b []byte) bool {
 	if _, err := z.w.Write(b); err != nil {
 		z.end = writeError
@@ -153,6 +155,8 @@ func (z *Writer) output(b []byte) bool {
 }
 
 // writeBytes writes a length-prefixed byte slice to z.w.
+//
+// vet:borrow b
 func (z *Writer) writeBytes(b []byte) bool {
 	if len(b) > 0xffff {
 		z.end = writeExtraTooLarge
@@ -164,6 +168,8 @@ func (z *Writer) writeBytes(b []byte) bool {
 
 // writeString writes a UTF-8 string s in GZIP's format to z.w.
 // GZIP (RFC 1952) specifies that strings are NUL-terminated ISO 8859-1 (Latin-1).
+//
+// vet:borrow s
 func (z *Writer) writeString(s string) bool {
 	// GZIP stores Latin-1 strings; error if non-Latin-1; convert if non-ASCII.
 	needconv := false
@@ -204,6 +210,8 @@ func (z *Writer) writeString(s string) bool {
 // metadata "size"; and with the error of the underlying writer as it is.
 // Every later Write and Flush fails in the same way. After Close it fails
 // with Closed.
+//
+// vet:borrow p
 func (z *Writer) Write(p []byte) int cant NotLatin1, ExtraTooLarge, Closed {
 	if z.closed {
 		fail Closed("gzip: closed writer")

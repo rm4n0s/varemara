@@ -25,6 +25,8 @@ func Allocator(m map[string][dynamic]string) mem.Allocator {
 
 // hold makes the map when the variable at m holds none, with context.allocator,
 // as an assignment to an element does, and returns the allocator of the map.
+//
+// vet:borrow m
 func hold(m *map[string][dynamic]string) mem.Allocator {
 	if *m == nil {
 		*m = make(map[string][dynamic]string)
@@ -34,6 +36,10 @@ func hold(m *map[string][dynamic]string) mem.Allocator {
 
 // Set makes a copy of value the only string of key. What the key had is given
 // back. The variable at m gets a map when it has none.
+//
+// vet:borrow m
+// vet:borrow key
+// vet:borrow value
 func Set(m *map[string][dynamic]string, key, value string) {
 	a := hold(m)
 	list := make([dynamic]string, 0, 1, a)
@@ -49,6 +55,10 @@ func Set(m *map[string][dynamic]string, key, value string) {
 
 // Add puts a copy of value behind the strings of key. The variable at m gets a
 // map when it has none.
+//
+// vet:borrow m
+// vet:borrow key
+// vet:borrow value
 func Add(m *map[string][dynamic]string, key, value string) {
 	a := hold(m)
 	AddOwned(m, strings.Clone(key, a), strings.Clone(value, a))
@@ -56,6 +66,9 @@ func Add(m *map[string][dynamic]string, key, value string) {
 
 // AddOwned is Add for a key and a value that are memory of the allocator of the
 // map already, each a block of its own. They belong to the map from then on.
+//
+// vet:borrow m
+// vet:own key
 func AddOwned(m *map[string][dynamic]string, key, value string) {
 	a := hold(m)
 	list, ok := (*m)[key]
@@ -71,6 +84,8 @@ func AddOwned(m *map[string][dynamic]string, key, value string) {
 
 // Del removes key and gives back its strings. It looks at the keys one after
 // the other, since the key that the map holds has to be given back.
+//
+// vet:borrow key
 func Del(m map[string][dynamic]string, key string) {
 	list, ok := m[key]
 	if !ok {

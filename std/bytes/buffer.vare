@@ -216,6 +216,8 @@ func (b *Buffer) Grow(n int) {
 // Write appends the contents of p to the buffer, growing the buffer as
 // needed. The return value n is the length of p. It never fails. If the
 // buffer becomes too large, Write will panic with [ErrTooLarge].
+//
+// vet:borrow p
 func (b *Buffer) Write(p []byte) int {
 	b.lastRead = opInvalid
 	m, ok := b.tryGrowByReslice(len(p))
@@ -228,6 +230,8 @@ func (b *Buffer) Write(p []byte) int {
 // WriteString appends the contents of s to the buffer, growing the buffer as
 // needed. The return value n is the length of s. It never fails. If the
 // buffer becomes too large, WriteString will panic with [ErrTooLarge].
+//
+// vet:borrow s
 func (b *Buffer) WriteString(s string) int {
 	b.lastRead = opInvalid
 	m, ok := b.tryGrowByReslice(len(s))
@@ -276,6 +280,8 @@ func (b *Buffer) ReadFrom(r io.Reader) int64 cant {
 // In Go it returns a new slice and turns the panic of an allocation that
 // fails into ErrTooLarge with recover, which Varemara does not have: no
 // memory is the panic of the runtime.
+//
+// vet:borrow b
 func growSlice(b *[dynamic]byte, n int) {
 	c := len(*b) + n // ensure enough space for n elements
 	if c < 2*cap(*b) {
@@ -350,6 +356,8 @@ func (b *Buffer) WriteRune(r rune) int {
 // is drained. The return value n is the number of bytes read. If the
 // buffer has no data to return, Read fails with EOF ([io.EOF] in Go),
 // unless len(p) is zero.
+//
+// vet:borrow p
 func (b *Buffer) Read(p []byte) int cant EOF {
 	b.lastRead = opInvalid
 	if b.empty() {
@@ -461,6 +469,8 @@ func (b *Buffer) UnreadByte() cant NotRead {
 // beside them. A buffer with nothing left is the failure EOF.
 //
 // The slice is new memory of a, which the caller frees with free(line, a).
+//
+// vet:result 1 own
 func (b *Buffer) ReadBytes(delim byte, a mem.Allocator = context.allocator) []byte cant EOF {
 	slice, ok := b.readSlice(delim)
 	if !ok && len(slice) == 0 {
@@ -495,6 +505,8 @@ func (b *Buffer) readSlice(delim byte) (line []byte, ok bool) {
 //
 // The string is new memory of a: one block, which the caller frees with
 // strings.Free(line, a).
+//
+// vet:result 1 own
 func (b *Buffer) ReadString(delim byte, a mem.Allocator = context.allocator) string cant EOF {
 	slice, ok := b.readSlice(delim)
 	if !ok && len(slice) == 0 {
@@ -527,6 +539,8 @@ func NewBuffer(buf [dynamic]byte) Buffer { return Buffer{buf: buf} }
 // sufficient to initialize a [Buffer].
 //
 // The bytes of s are copied to new memory of a, which [Buffer.Free] frees.
+//
+// vet:borrow s
 func NewBufferString(s string, a mem.Allocator = context.allocator) Buffer {
 	buf := make([dynamic]byte, 0, len(s), a)
 	buf = append(buf, s...)
@@ -545,6 +559,9 @@ func (b *Buffer) Free() {
 
 // bytesOf returns the bytes of s as a slice, without a copy: copy does not
 // take a string here.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	type slice struct {
 		data unsafe.Pointer

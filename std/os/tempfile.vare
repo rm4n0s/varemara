@@ -22,6 +22,9 @@ var randomCount atomic.Uint64
 // of the calls and the address of a variable of the stack with SplitMix64
 // (Steele, Lea and Flood). A name that exists is tried again with the
 // next number.
+//
+// vet:borrow buf
+// vet:result 1 borrow buf
 func nextRandom(buf *[20]byte) string {
 	var here int
 	z := uint64(Getpid())<<32 ^ uint64(uintptr(unsafe.Pointer(&here)))
@@ -57,6 +60,9 @@ func nextRandom(buf *[20]byte) string {
 //
 // Allocates: the name of the file is new memory of a, which the caller
 // frees with strings.Free(f.Name(), a) when it has closed the file.
+//
+// vet:borrow dir
+// vet:borrow pattern
 func CreateTemp(dir, pattern string, a mem.Allocator = context.allocator) File cant PatternHasSeparator {
 	if dir == "" {
 		dir = TempDir()
@@ -93,6 +99,10 @@ func CreateTemp(dir, pattern string, a mem.Allocator = context.allocator) File c
 // returning prefix as the part before "*" and suffix as the part after "*".
 // It reports false for a pattern that has a path separator
 // (errPatternHasSeparator in Go).
+//
+// vet:borrow pattern
+// vet:result 1 borrow pattern
+// vet:result 2 borrow pattern
 func prefixAndSuffix(pattern string) (prefix, suffix string, ok bool) {
 	for i := 0; i < len(pattern); i++ {
 		if IsPathSeparator(pattern[i]) {
@@ -122,6 +132,10 @@ func prefixAndSuffix(pattern string) (prefix, suffix string, ok bool) {
 //
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(name, a).
+//
+// vet:borrow dir
+// vet:borrow pattern
+// vet:result 1 own
 func MkdirTemp(dir, pattern string, a mem.Allocator = context.allocator) string cant PatternHasSeparator {
 	if dir == "" {
 		dir = TempDir()

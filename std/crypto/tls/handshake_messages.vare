@@ -21,6 +21,7 @@ type sizedBytes struct {
 	n int
 }
 
+// vet:borrow b
 func (s sizedBytes) Marshal(b *cryptobyte.Builder) cant InvalidLength {
 	if len(s.v) != s.n {
 		fail InvalidLength("tls: invalid value length", want: s.n, got: len(s.v))
@@ -30,6 +31,9 @@ func (s sizedBytes) Marshal(b *cryptobyte.Builder) cant InvalidLength {
 
 // addBytesWithLength appends a sequence of bytes to the cryptobyte.Builder. If
 // the length of the sequence is not the value specified, it produces an error.
+//
+// vet:borrow b
+// vet:borrow v
 func addBytesWithLength(b *cryptobyte.Builder, v []byte, n int) {
 	b.AddValue(sizedBytes{v, n})
 }
@@ -41,6 +45,8 @@ func newBuilder(a mem.Allocator) cryptobyte.Builder {
 
 // finish returns what b has written, which is the memory of b: the Builder is not
 // used any more. One that has failed is freed.
+//
+// vet:borrow b
 func finish(b *cryptobyte.Builder) []byte cant {
 	written, err := b.Bytes()
 	if err != nil {
@@ -51,6 +57,9 @@ func finish(b *cryptobyte.Builder) []byte cant {
 }
 
 // bytesOf returns the bytes of s, without a copy. They are only read.
+//
+// vet:borrow s
+// vet:result 1 borrow s
 func bytesOf(s string) []byte {
 	if len(s) == 0 {
 		return nil
@@ -74,6 +83,9 @@ func view(b []byte) string {
 }
 
 // addUint16s appends the values of a list.
+//
+// vet:borrow b
+// vet:borrow list
 func addUint16s[T ~uint16](b *cryptobyte.Builder, list []T) {
 	for _, v := range list {
 		b.AddUint16(uint16(v))
@@ -108,6 +120,9 @@ func newMessageLists(a mem.Allocator) messageLists {
 
 // readUint16s reads everything that is left of s as 16-bit values, which it appends
 // to list. It reports whether there are no bytes left over.
+//
+// vet:borrow s
+// vet:borrow list
 func readUint16s[T ~uint16](s *cryptobyte.String, list *[dynamic]T) bool {
 	for !s.Empty() {
 		var v uint16
@@ -122,6 +137,9 @@ func readUint16s[T ~uint16](s *cryptobyte.String, list *[dynamic]T) bool {
 // readLists reads everything that is left of s as byte sequences with a length of
 // 16 bits before each, or of 8 bits, and appends them to list. The sequences are
 // views of s, and none of them may be empty.
+//
+// vet:borrow s
+// vet:borrow list
 func readLists(s *cryptobyte.String, bits int, list *[dynamic][]byte) bool {
 	for !s.Empty() {
 		var v cryptobyte.String
@@ -141,18 +159,27 @@ func readLists(s *cryptobyte.String, bits int, list *[dynamic][]byte) bool {
 
 // readUint8LengthPrefixed acts like s.ReadUint8LengthPrefixed, but targets a
 // []byte instead of a cryptobyte.String.
+//
+// vet:borrow s
+// vet:borrow out
 func readUint8LengthPrefixed(s *cryptobyte.String, out *[]byte) bool {
 	return s.ReadUint8LengthPrefixed((*cryptobyte.String)(out))
 }
 
 // readUint16LengthPrefixed acts like s.ReadUint16LengthPrefixed, but targets a
 // []byte instead of a cryptobyte.String.
+//
+// vet:borrow s
+// vet:borrow out
 func readUint16LengthPrefixed(s *cryptobyte.String, out *[]byte) bool {
 	return s.ReadUint16LengthPrefixed((*cryptobyte.String)(out))
 }
 
 // readUint24LengthPrefixed acts like s.ReadUint24LengthPrefixed, but targets a
 // []byte instead of a cryptobyte.String.
+//
+// vet:borrow s
+// vet:borrow out
 func readUint24LengthPrefixed(s *cryptobyte.String, out *[]byte) bool {
 	return s.ReadUint24LengthPrefixed((*cryptobyte.String)(out))
 }
@@ -192,6 +219,7 @@ type clientHelloMsg struct {
 	extensions []uint16
 }
 
+// vet:result 1 own
 func (m *clientHelloMsg) marshal(a mem.Allocator) []byte cant {
 	exts := newBuilder(a)
 	if len(m.serverName) > 0 {
@@ -648,6 +676,7 @@ type serverHelloMsg struct {
 	selectedGroup CurveID
 }
 
+// vet:result 1 own
 func (m *serverHelloMsg) marshal(a mem.Allocator) []byte cant {
 	exts := newBuilder(a)
 	if m.ocspStapling {
@@ -894,6 +923,7 @@ type encryptedExtensionsMsg struct {
 	serverNameAck bool
 }
 
+// vet:result 1 own
 func (m *encryptedExtensionsMsg) marshal(a mem.Allocator) []byte cant {
 	b := newBuilder(a)
 	b.AddUint8(typeEncryptedExtensions)
@@ -924,6 +954,7 @@ func (m *encryptedExtensionsMsg) marshal(a mem.Allocator) []byte cant {
 	return try finish(&b)
 }
 
+// vet:borrow data
 func (m *encryptedExtensionsMsg) unmarshal(data []byte, a mem.Allocator) bool {
 	*m = encryptedExtensionsMsg{}
 	s := cryptobyte.String(data)
@@ -985,6 +1016,7 @@ type keyUpdateMsg struct {
 	updateRequested bool
 }
 
+// vet:result 1 own
 func (m *keyUpdateMsg) marshal(a mem.Allocator) []byte cant {
 	b := newBuilder(a)
 	b.AddUint8(typeKeyUpdate)
@@ -999,6 +1031,7 @@ func (m *keyUpdateMsg) marshal(a mem.Allocator) []byte cant {
 	return try finish(&b)
 }
 
+// vet:borrow data
 func (m *keyUpdateMsg) unmarshal(data []byte, a mem.Allocator) bool {
 	s := cryptobyte.String(data)
 
@@ -1026,6 +1059,7 @@ type newSessionTicketMsgTLS13 struct {
 	maxEarlyData uint32
 }
 
+// vet:result 1 own
 func (m *newSessionTicketMsgTLS13) marshal(a mem.Allocator) []byte cant {
 	b := newBuilder(a)
 	b.AddUint8(typeNewSessionTicket)
@@ -1052,6 +1086,7 @@ func (m *newSessionTicketMsgTLS13) marshal(a mem.Allocator) []byte cant {
 	return try finish(&b)
 }
 
+// vet:borrow data
 func (m *newSessionTicketMsgTLS13) unmarshal(data []byte, a mem.Allocator) bool {
 	*m = newSessionTicketMsgTLS13{}
 	s := cryptobyte.String(data)
@@ -1101,6 +1136,7 @@ type certificateRequestMsgTLS13 struct {
 	certificateAuthorities           [][]byte
 }
 
+// vet:result 1 own
 func (m *certificateRequestMsgTLS13) marshal(a mem.Allocator) []byte cant {
 	b := newBuilder(a)
 	b.AddUint8(typeCertificateRequest)
@@ -1157,6 +1193,7 @@ func (m *certificateRequestMsgTLS13) marshal(a mem.Allocator) []byte cant {
 	return try finish(&b)
 }
 
+// vet:borrow data
 func (m *certificateRequestMsgTLS13) unmarshal(data []byte, a mem.Allocator) bool {
 	*m = certificateRequestMsgTLS13{}
 	s := cryptobyte.String(data)
@@ -1222,6 +1259,7 @@ type certificateMsg struct {
 	certificates [][]byte
 }
 
+// vet:result 1 own
 func (m *certificateMsg) marshal(a mem.Allocator) []byte {
 	var i int
 	for _, slice := range m.certificates {
@@ -1294,6 +1332,7 @@ type certificateMsgTLS13 struct {
 	scts         bool
 }
 
+// vet:result 1 own
 func (m *certificateMsgTLS13) marshal(a mem.Allocator) []byte cant {
 	b := newBuilder(a)
 	b.AddUint8(typeCertificate)
@@ -1313,6 +1352,7 @@ func (m *certificateMsgTLS13) marshal(a mem.Allocator) []byte cant {
 	return try finish(&b)
 }
 
+// vet:borrow b
 func marshalCertificate(b *cryptobyte.Builder, certificate Certificate) {
 	b.AddUint24LengthPrefixed(func(b *cryptobyte.Builder) {
 		for i, cert := range certificate.Certificate {
@@ -1350,6 +1390,7 @@ func marshalCertificate(b *cryptobyte.Builder, certificate Certificate) {
 	})
 }
 
+// vet:borrow data
 func (m *certificateMsgTLS13) unmarshal(data []byte, a mem.Allocator) bool {
 	*m = certificateMsgTLS13{}
 	s := cryptobyte.String(data)
@@ -1368,6 +1409,8 @@ func (m *certificateMsgTLS13) unmarshal(data []byte, a mem.Allocator) bool {
 	return true
 }
 
+// vet:borrow s
+// vet:borrow certificate
 func unmarshalCertificate(s *cryptobyte.String, certificate *Certificate, a mem.Allocator) bool {
 	var certList cryptobyte.String
 	if !s.ReadUint24LengthPrefixed(&certList) {
@@ -1431,6 +1474,7 @@ type serverKeyExchangeMsg struct {
 	key []byte
 }
 
+// vet:result 1 own
 func (m *serverKeyExchangeMsg) marshal(a mem.Allocator) []byte {
 	length := len(m.key)
 	x := make([]byte, length+4, a)
@@ -1455,6 +1499,7 @@ type certificateStatusMsg struct {
 	response []byte
 }
 
+// vet:result 1 own
 func (m *certificateStatusMsg) marshal(a mem.Allocator) []byte cant {
 	b := newBuilder(a)
 	b.AddUint8(typeCertificateStatus)
@@ -1468,6 +1513,7 @@ func (m *certificateStatusMsg) marshal(a mem.Allocator) []byte cant {
 	return try finish(&b)
 }
 
+// vet:borrow data
 func (m *certificateStatusMsg) unmarshal(data []byte, a mem.Allocator) bool {
 	s := cryptobyte.String(data)
 
@@ -1483,12 +1529,14 @@ func (m *certificateStatusMsg) unmarshal(data []byte, a mem.Allocator) bool {
 
 type serverHelloDoneMsg struct{}
 
+// vet:result 1 own
 func (m *serverHelloDoneMsg) marshal(a mem.Allocator) []byte {
 	x := make([]byte, 4, a)
 	x[0] = typeServerHelloDone
 	return x
 }
 
+// vet:borrow data
 func (m *serverHelloDoneMsg) unmarshal(data []byte, a mem.Allocator) bool {
 	return len(data) == 4
 }
@@ -1497,6 +1545,7 @@ type clientKeyExchangeMsg struct {
 	ciphertext []byte
 }
 
+// vet:result 1 own
 func (m *clientKeyExchangeMsg) marshal(a mem.Allocator) []byte {
 	length := len(m.ciphertext)
 	x := make([]byte, length+4, a)
@@ -1525,6 +1574,7 @@ type finishedMsg struct {
 	verifyData []byte
 }
 
+// vet:result 1 own
 func (m *finishedMsg) marshal(a mem.Allocator) []byte cant {
 	b := newBuilder(a)
 	b.AddUint8(typeFinished)
@@ -1535,6 +1585,7 @@ func (m *finishedMsg) marshal(a mem.Allocator) []byte cant {
 	return try finish(&b)
 }
 
+// vet:borrow data
 func (m *finishedMsg) unmarshal(data []byte, a mem.Allocator) bool {
 	s := cryptobyte.String(data)
 	return s.Skip(1) &&
@@ -1548,6 +1599,7 @@ type certificateRequestMsg struct {
 	certificateAuthorities       [][]byte
 }
 
+// vet:result 1 own
 func (m *certificateRequestMsg) marshal(a mem.Allocator) []byte {
 	// See RFC 4346, Section 7.4.4.
 	length := 1 + len(m.certificateTypes) + 2
@@ -1668,6 +1720,7 @@ type certificateVerifyMsg struct {
 	signature          []byte
 }
 
+// vet:result 1 own
 func (m *certificateVerifyMsg) marshal(a mem.Allocator) []byte cant {
 	b := newBuilder(a)
 	b.AddUint8(typeCertificateVerify)
@@ -1681,6 +1734,7 @@ func (m *certificateVerifyMsg) marshal(a mem.Allocator) []byte cant {
 	return try finish(&b)
 }
 
+// vet:borrow data
 func (m *certificateVerifyMsg) unmarshal(data []byte, a mem.Allocator) bool {
 	s := cryptobyte.String(data)
 
@@ -1697,6 +1751,7 @@ type newSessionTicketMsg struct {
 	ticket []byte
 }
 
+// vet:result 1 own
 func (m *newSessionTicketMsg) marshal(a mem.Allocator) []byte {
 	// See RFC 5077, Section 3.3.
 	ticketLen := len(m.ticket)
@@ -1736,12 +1791,14 @@ func (m *newSessionTicketMsg) unmarshal(data []byte, a mem.Allocator) bool {
 type helloRequestMsg struct {
 }
 
+// vet:result 1 own
 func (m *helloRequestMsg) marshal(a mem.Allocator) []byte {
 	x := make([]byte, 4, a)
 	x[0] = typeHelloRequest
 	return x
 }
 
+// vet:borrow data
 func (m *helloRequestMsg) unmarshal(data []byte, a mem.Allocator) bool {
 	return len(data) == 4
 }

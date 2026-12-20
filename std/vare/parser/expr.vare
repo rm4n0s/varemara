@@ -394,6 +394,8 @@ func (p *parser) routeNames(x ast.Expr) []*ast.Ident {
 
 // isLitName reports whether name is the name that a function literal
 // has in a route: func1, func2 (SPEC §8.1).
+//
+// vet:borrow name
 func isLitName(name string) bool {
 	digits := strings.TrimPrefix(name, "func")
 	if digits == name || digits == "" || digits[0] == '0' {

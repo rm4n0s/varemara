@@ -139,6 +139,8 @@ var attrTypeMap = map[string]contentType{
 
 // attrType returns a conservative (upper-bound on authority) guess at the
 // type of the lowercase named attribute.
+//
+// vet:borrow name
 func attrType(name string) contentType {
 	if strings.HasPrefix(name, "data-") {
 		// Strip data- so that custom attribute heuristics below are

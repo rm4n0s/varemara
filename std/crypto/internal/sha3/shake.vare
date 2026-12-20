@@ -33,6 +33,8 @@ type SHAKE struct {
 // SHAKE128 or a SHAKE256 it does nothing.
 func (s *SHAKE) Free() { free(s.initBlock) }
 
+// vet:borrow c
+// vet:borrow data
 func bytepadWrite(c *SHAKE, data []byte, rate int) {
 	var buf [9]byte
 	rateEnc := leftEncode(&buf, uint64(rate))
@@ -46,6 +48,9 @@ func bytepadWrite(c *SHAKE, data []byte, rate int) {
 }
 
 // leftEncode writes into b, and returns the part of b that it needed.
+//
+// vet:borrow b
+// vet:result 1 borrow b
 func leftEncode(b *[9]byte, x uint64) []byte {
 	// Let n be the smallest positive integer for which 2^(8n) > x.
 	n := (bits.Len64(x) + 7) / 8
@@ -58,6 +63,8 @@ func leftEncode(b *[9]byte, x uint64) []byte {
 	return b[9-n-1:]
 }
 
+// vet:borrow N
+// vet:borrow S
 func newCShake(N, S []byte, rate, outputLen int, dsbyte byte, a mem.Allocator) SHAKE {
 	c := SHAKE{d: Digest{rate: rate, outputLen: outputLen, dsbyte: dsbyte}}
 	c.initBlock = make([dynamic]byte, 0, 9+len(N)+9+len(S), a) // leftEncode returns max 9 bytes
@@ -88,12 +95,16 @@ func (s *SHAKE) Sum(in [dynamic]byte) [dynamic]byte {
 // Write absorbs more data into the hash's state.
 // It panics if any output has already been read.
 // It returns len(p) and never fails.
+//
+// vet:borrow p
 func (s *SHAKE) Write(p []byte) int {
 	s.d.write(p)
 	return len(p)
 }
 
 // Read squeezes more output from the XOF. It fills out and never fails.
+//
+// vet:borrow out
 func (s *SHAKE) Read(out []byte) int {
 	// Note that read is not exposed on Digest since SHA-3 does not offer
 	// variable output length. It is only used internally by Sum.
@@ -114,6 +125,8 @@ func (s *SHAKE) Reset() {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (s *SHAKE) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := s.AppendBinary(make([dynamic]byte, 0, marshaledSize+len(s.initBlock), a))
 	return b[:]
@@ -133,6 +146,8 @@ func (s *SHAKE) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the N and the S of a cSHAKE are kept, in the memory that the SHAKE
 // has, or in new memory of a when it has none. Free gives it back.
+//
+// vet:borrow b
 func (s *SHAKE) UnmarshalBinary(b []byte, a mem.Allocator = context.allocator) cant InvalidSize {
 	if len(b) < marshaledSize {
 		fail InvalidSize("sha3: invalid hash state size", size: len(b), want: marshaledSize)
@@ -163,6 +178,9 @@ func NewShake256() SHAKE {
 // separation. When N and S are both empty, this is equivalent to NewShake128.
 //
 // Allocates: N and S are copied into memory of a, which Free gives back.
+//
+// vet:borrow N
+// vet:borrow S
 func NewCShake128(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
 	if len(N) == 0 && len(S) == 0 {
 		return NewShake128()
@@ -177,6 +195,9 @@ func NewCShake128(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
 // separation. When N and S are both empty, this is equivalent to NewShake256.
 //
 // Allocates: N and S are copied into memory of a, which Free gives back.
+//
+// vet:borrow N
+// vet:borrow S
 func NewCShake256(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
 	if len(N) == 0 && len(S) == 0 {
 		return NewShake256()

@@ -36,6 +36,9 @@ import (
 // Match requires pattern to match all of name, not just a substring.
 // The only possible failure is BadPattern, when pattern
 // is malformed.
+//
+// vet:borrow pattern
+// vet:borrow name
 func Match(pattern, name string) (matched bool) cant BadPattern {
 	whole := pattern
 Pattern:
@@ -92,6 +95,10 @@ Pattern:
 
 // scanChunk gets the next segment of pattern, which is a non-star string
 // possibly preceded by a star.
+//
+// vet:borrow pattern
+// vet:result 2 borrow pattern
+// vet:result 3 borrow pattern
 func scanChunk(pattern string) (star bool, chunk, rest string) {
 	for len(pattern) > 0 && pattern[0] == '*' {
 		pattern = pattern[1:]
@@ -124,6 +131,10 @@ func scanChunk(pattern string) (star bool, chunk, rest string) {
 //
 // bad says that the chunk is malformed: Go returns ErrBadPattern there,
 // and Match fails with its tag. An error would be memory for a helper.
+//
+// vet:borrow chunk
+// vet:borrow s
+// vet:result 1 borrow s
 func matchChunk(chunk, s string) (rest string, ok bool, bad bool) {
 	// failed records whether the match has failed.
 	// After the match fails, the loop continues on processing chunk,
@@ -200,6 +211,9 @@ func matchChunk(chunk, s string) (rest string, ok bool, bad bool) {
 }
 
 // getEsc gets a possibly-escaped character from chunk, for a character class.
+//
+// vet:borrow chunk
+// vet:result 2 borrow chunk
 func getEsc(chunk string) (r rune, nchunk string, bad bool) {
 	if len(chunk) == 0 || chunk[0] == '-' || chunk[0] == ']' {
 		bad = true

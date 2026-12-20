@@ -332,6 +332,8 @@ func (t *Timer) Free() {
 // Allocates: the Timer and its channel are memory of a, which
 // [Timer.Free] gives back. The allocator is used by the thread of the
 // caller only.
+//
+// vet:result 1 own
 func NewTimer(d Duration, a mem.Allocator = context.allocator) *Timer {
 	t := new(Timer, a)
 	t.C = sync.NewChan[Time](1, a)
@@ -381,6 +383,8 @@ func (t *Timer) Reset(d Duration) bool {
 }
 
 // sendTime does a non-blocking send of the current time on c.
+//
+// vet:borrow c
 func sendTime(c *sync.Chan[Time], delta int64) {
 	// delta is how long ago the channel send was supposed to happen.
 	// Subtract delta to go back to the old time that we
@@ -399,6 +403,8 @@ func sendTime(c *sync.Chan[Time], delta int64) {
 // (a select with another case) uses [NewTimer], whose Timer it can stop
 // and free at any moment. What the timer itself needs is memory of the
 // heap of the program, freed when it has fired.
+//
+// vet:result 1 own
 func After(d Duration, a mem.Allocator = context.allocator) *sync.Chan[Time] {
 	c := sync.NewChan[Time](1, a)
 	t := new(timer, mem.Heap())
@@ -423,6 +429,8 @@ func After(d Duration, a mem.Allocator = context.allocator) *sync.Chan[Time] {
 //
 // Allocates: the Timer, the clone of f and the route are memory of a,
 // which [Timer.Free] gives back.
+//
+// vet:result 1 own
 func AfterFunc(d Duration, f func(), a mem.Allocator = context.allocator) *Timer {
 	t := new(Timer, a)
 	g, ok := clone(f, a)

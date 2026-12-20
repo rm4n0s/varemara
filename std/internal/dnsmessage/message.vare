@@ -99,6 +99,8 @@ const (
 
 // wellFormed fails when something is wrong: the tag of every function of a
 // [Parser].
+//
+// vet:borrow r
 func wellFormed(r reason) cant Malformed {
 	if r != fine {
 		fail Malformed("the DNS message is malformed", why: string(r))
@@ -192,6 +194,7 @@ type header struct {
 
 func (h *header) count(sec section) *uint16 { return &h.counts[sec-sectionQuestions] }
 
+// vet:borrow msg
 func (h *header) unpack(msg []byte) reason {
 	if len(msg) < headerLen {
 		return baseLen
@@ -452,6 +455,9 @@ func (p *Parser) body(t Type) (off int, r reason) {
 
 // parsed goes on behind the body of the resource, unless something is wrong with
 // it.
+//
+// vet:borrow r
+// vet:result 1 borrow r
 func (p *Parser) parsed(r reason) reason {
 	if r == fine {
 		p.off += int(p.resHeaderLength)
@@ -489,6 +495,8 @@ func (p *Parser) PTRResource() (res PTRResource) cant {
 }
 
 // name parses a body that is a name.
+//
+// vet:borrow n
 func (p *Parser) name(t Type, n *Name) reason {
 	off, r := p.body(t)
 	if r == fine {
@@ -570,6 +578,8 @@ func (p *Parser) AAAAResource() (res AAAAResource) cant {
 }
 
 // bytes parses a body that is as many bytes as to has.
+//
+// vet:borrow to
 func (p *Parser) bytes(t Type, to []byte) reason {
 	off, r := p.body(t)
 	if r == fine {
@@ -669,6 +679,7 @@ type ResourceHeader struct {
 	Length uint16
 }
 
+// vet:borrow msg
 func (h *ResourceHeader) unpack(msg []byte, off int) (int, reason) {
 	newOff, r := h.Name.unpack(msg, off)
 	if r != fine {
@@ -720,6 +731,7 @@ func (h *ResourceHeader) ExtendedRCode(rcode RCode) RCode {
 	return rcode
 }
 
+// vet:borrow msg
 func skipResource(msg []byte, off int) (int, reason) {
 	newOff, r := skipName(msg, off)
 	if r != fine {
@@ -735,8 +747,10 @@ func skipResource(msg []byte, off int) (int, reason) {
 	return newOff, fine
 }
 
+// vet:borrow msg
 func uint16At(msg []byte, off int) uint16 { return uint16(msg[off])<<8 | uint16(msg[off+1]) }
 
+// vet:borrow msg
 func unpackUint16(msg []byte, off int) (uint16, int, reason) {
 	if off+uint16Len > len(msg) {
 		return 0, off, baseLen
@@ -744,6 +758,7 @@ func unpackUint16(msg []byte, off int) (uint16, int, reason) {
 	return uint16At(msg, off), off + uint16Len, fine
 }
 
+// vet:borrow msg
 func unpackUint32(msg []byte, off int) (uint32, int, reason) {
 	if off+uint32Len > len(msg) {
 		return 0, off, baseLen
@@ -762,6 +777,8 @@ type Name struct {
 
 // NewName creates a new Name from a string. ok is false for a name that is too
 // long.
+//
+// vet:borrow name
 func NewName(name string) (n Name, ok bool) {
 	if len(name) > len(n.Data) {
 		return Name{}, false
@@ -779,6 +796,8 @@ func NewName(name string) (n Name, ok bool) {
 func (n *Name) Bytes() []byte { return n.Data[:n.Length] }
 
 // unpack unpacks a domain name.
+//
+// vet:borrow msg
 func (n *Name) unpack(msg []byte, off int) (int, reason) {
 	// currOff is the current working offset.
 	currOff := off
@@ -859,6 +878,7 @@ Loop:
 	return newOff, fine
 }
 
+// vet:borrow msg
 func skipName(msg []byte, off int) (int, reason) {
 	// newOff is the offset where the next record will start. Pointers lead
 	// to data that belongs to other names and thus doesn't count towards to

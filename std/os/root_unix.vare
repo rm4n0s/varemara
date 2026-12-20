@@ -26,6 +26,10 @@ const (
 // rootCpath is cpath for a name below a directory: a name with a zero byte is
 // rootErrNul, which is Go's EINVAL of BytePtrFromString, and not an error
 // number of the system.
+//
+// vet:borrow name
+// vet:borrow buf
+// vet:result 1 borrow buf
 func rootCpath(name string, buf *pathBuf) (p *byte, code int) {
 	p, code = cpath(name, buf)
 	if code == runtime.EINVAL {
@@ -46,6 +50,8 @@ func rootClose(fd int) { _ = runtime.FileClose(fd) }
 // rootOpen opens name below the directory parent, with the flags and the
 // permissions, as Go's unix.Openat does, and returns the descriptor or the
 // error number.
+//
+// vet:borrow name
 func rootOpen(parent int, name string, flags int, perm uint32) (fd int, code int) {
 	var buf pathBuf
 	p, e := rootCpath(name, &buf)
@@ -65,6 +71,9 @@ func rootOpen(parent int, name string, flags int, perm uint32) (fd int, code int
 // rootOpenDir opens the directory name below parent, without following a link
 // (Go's rootOpenDir). A name that is a link is rootErrSymlink, with its text in
 // w when there is one. Used to open every element of a path but the last.
+//
+// vet:borrow w
+// vet:borrow name
 func rootOpenDir(w *rootWalk, parent int, name string) (fd int, code int) {
 	fd, code = rootOpen(parent, name, runtime.O_NOFOLLOW|runtime.O_CLOEXEC|runtime.O_DIRECTORY, 0)
 	if isNoFollowErr(code) || code == runtime.ENOTDIR {
@@ -81,6 +90,9 @@ func rootOpenDir(w *rootWalk, parent int, name string) (fd int, code int) {
 // checkSymlink resolves the symlink name in parent, and returns rootErrSymlink
 // with the link text in w.pending; with no w it only finds out that the name is
 // a link. If name is not a symlink, it returns orig.
+//
+// vet:borrow w
+// vet:borrow name
 func checkSymlink(w *rootWalk, parent int, name string, orig int) int {
 	var buf pathBuf
 	p, e := rootCpath(name, &buf)
@@ -111,6 +123,9 @@ func checkSymlink(w *rootWalk, parent int, name string, orig int) int {
 // readlinkat writes what the link name in the directory fd says into buf and
 // returns how many bytes it wrote, or the error number. A link is never longer
 // than a path of the system.
+//
+// vet:borrow name
+// vet:borrow buf
 func readlinkat(fd int, name string, buf *pathBuf) (n int, code int) {
 	var path pathBuf
 	p, e := rootCpath(name, &path)
@@ -147,6 +162,9 @@ func readlinkat(fd int, name string, buf *pathBuf) (n int, code int) {
 //
 // This race condition is unfortunate, but does not permit escaping a root: We
 // may act on the wrong file, but that file will be contained within the root.
+//
+// vet:borrow w
+// vet:borrow name
 func afterResolvingSymlink(w *rootWalk, parent int, name string) int {
 	return checkSymlink(w, parent, name, 0)
 }
@@ -154,6 +172,8 @@ func afterResolvingSymlink(w *rootWalk, parent int, name string) int {
 // The calls of the layer below a directory, as Go's package os names them
 // (root_unix.go). Each returns the error number, 0 for none.
 
+// vet:borrow w
+// vet:borrow name
 func chmodat(w *rootWalk, parent int, name string, mode FileMode) int {
 	if code := afterResolvingSymlink(w, parent, name); code != 0 {
 		return code
@@ -170,6 +190,8 @@ func chmodat(w *rootWalk, parent int, name string, mode FileMode) int {
 	return e
 }
 
+// vet:borrow w
+// vet:borrow name
 func chownat(w *rootWalk, parent int, name string, uid, gid int) int {
 	if code := afterResolvingSymlink(w, parent, name); code != 0 {
 		return code
@@ -177,6 +199,7 @@ func chownat(w *rootWalk, parent int, name string, uid, gid int) int {
 	return lchownat(parent, name, uid, gid)
 }
 
+// vet:borrow name
 func lchownat(parent int, name string, uid, gid int) int {
 	var buf pathBuf
 	p, e := rootCpath(name, &buf)
@@ -190,6 +213,9 @@ func lchownat(parent int, name string, uid, gid int) int {
 	return e
 }
 
+// vet:borrow w
+// vet:borrow name
+// vet:borrow times
 func chtimesat(w *rootWalk, parent int, name string, times *[4]int64) int {
 	if code := afterResolvingSymlink(w, parent, name); code != 0 {
 		return code
@@ -206,6 +232,7 @@ func chtimesat(w *rootWalk, parent int, name string, times *[4]int64) int {
 	return e
 }
 
+// vet:borrow name
 func mkdirat(fd int, name string, perm FileMode) int {
 	var buf pathBuf
 	p, e := rootCpath(name, &buf)
@@ -219,6 +246,7 @@ func mkdirat(fd int, name string, perm FileMode) int {
 	return e
 }
 
+// vet:borrow name
 func unlinkat(fd int, name string, dir bool) int {
 	var buf pathBuf
 	p, e := rootCpath(name, &buf)
@@ -232,6 +260,7 @@ func unlinkat(fd int, name string, dir bool) int {
 	return e
 }
 
+// vet:borrow name
 func removeat(fd int, name string) int {
 	// The system call interface forces us to know whether
 	// we are removing a file or directory. Try both.
@@ -250,10 +279,14 @@ func removeat(fd int, name string) int {
 	return e
 }
 
+// vet:borrow name
 func removefileat(fd int, name string) int { return unlinkat(fd, name, false) }
 
+// vet:borrow name
 func removedirat(fd int, name string) int { return unlinkat(fd, name, true) }
 
+// vet:borrow oldname
+// vet:borrow newname
 func renameat(oldfd int, oldname string, newfd int, newname string) int {
 	var oldBuf, newBuf pathBuf
 	from, e := rootCpath(oldname, &oldBuf)
@@ -267,6 +300,8 @@ func renameat(oldfd int, oldname string, newfd int, newname string) int {
 	return runtime.Renameat(oldfd, from, newfd, to)
 }
 
+// vet:borrow oldname
+// vet:borrow newname
 func linkat(oldfd int, oldname string, newfd int, newname string) int {
 	var oldBuf, newBuf pathBuf
 	from, e := rootCpath(oldname, &oldBuf)
@@ -280,6 +315,8 @@ func linkat(oldfd int, oldname string, newfd int, newname string) int {
 	return runtime.Linkat(oldfd, from, newfd, to)
 }
 
+// vet:borrow oldname
+// vet:borrow newname
 func symlinkat(oldname string, newfd int, newname string) int {
 	var oldBuf, newBuf pathBuf
 	target, e := rootCpath(oldname, &oldBuf)
@@ -295,6 +332,9 @@ func symlinkat(oldname string, newfd int, newname string) int {
 
 // lstatat asks about the name below the directory parent, without following a
 // link, and returns the error number.
+//
+// vet:borrow name
+// vet:borrow st
 func lstatat(parent int, name string, st *runtime.FileStat) int {
 	var buf pathBuf
 	p, e := rootCpath(name, &buf)
@@ -308,6 +348,8 @@ func lstatat(parent int, name string, st *runtime.FileStat) int {
 	return e
 }
 
+// vet:borrow st
 func isLink(st *runtime.FileStat) bool { return st.Mode&runtime.S_IFMT == runtime.S_IFLNK }
 
+// vet:borrow st
 func isDirectory(st *runtime.FileStat) bool { return st.Mode&runtime.S_IFMT == runtime.S_IFDIR }

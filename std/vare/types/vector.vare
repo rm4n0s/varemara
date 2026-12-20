@@ -124,6 +124,8 @@ func (v *Vector) Mask() *Mask { return v.mask }
 func (v *Vector) Underlying() Type { return v }
 
 // String returns the name of v with its package.
+//
+// vet:result 1 own
 func (v *Vector) String(a mem.Allocator) string { return strings.Concat(a, "simd.", v.name) }
 
 // bits returns the size of an element in bits.
@@ -164,6 +166,8 @@ func (m *Mask) Name() string { return m.name }
 func (m *Mask) Underlying() Type { return m }
 
 // String returns the name of m with its package.
+//
+// vet:result 1 own
 func (m *Mask) String(a mem.Allocator) string { return strings.Concat(a, "simd.", m.name) }
 
 // vectorElems has the types that an element can have, in the order of SPEC
@@ -209,6 +213,8 @@ func Vectors() []*Vector { return joined(context.allocator, nil, vectorTypes) }
 func Masks() []*Mask { return joined(context.allocator, nil, maskTypes) }
 
 // vectorNamed returns the vector type with the name given, or nil.
+//
+// vet:borrow name
 func vectorNamed(name string) *Vector {
 	for _, v := range vectorTypes {
 		if v.name == name {
@@ -328,6 +334,8 @@ func (f *VectorFunc) Pure() bool { return f.op != VecStore && f.op != VecStorePa
 // methodOp returns what the method with the name given does, for the methods whose names
 // are the same for every type; false for another name. (Go has a map; a package of the
 // library builds no table when a program starts.)
+//
+// vet:borrow name
 func methodOp(name string) (VectorOp, bool) {
 	switch name {
 	case "Store":
@@ -484,6 +492,8 @@ func vectorMethod(t Type, name string) (*VectorFunc, string) {
 
 // convertsTo returns the vector type T of the name of a method "As<T>" or
 // "To<T>", or nil for another name.
+//
+// vet:borrow name
 func convertsTo(name string) *Vector {
 	if len(name) < 3 || name[:2] != "As" && name[:2] != "To" {
 		return nil
@@ -602,6 +612,9 @@ func declareVectors(pkg *Package) {
 
 // needsFeature reports the call e of an instruction for cryptography in a
 // function that may not use it.
+//
+// vet:borrow e
+// vet:borrow f
 func (check *Checker) needsFeature(e *ast.CallExpr, f *VectorFunc) {
 	if check.sig != nil && check.decl != nil && CPUFeatures(check.decl.fdecl)&f.needs != 0 {
 		return
@@ -611,6 +624,9 @@ func (check *Checker) needsFeature(e *ast.CallExpr, f *VectorFunc) {
 
 // choice checks an argument that says which form of an instruction is meant:
 // a constant from 0 to 3, which is a part of the instruction.
+//
+// vet:borrow a
+// vet:borrow f
 func (check *Checker) choice(a *operand, f *VectorFunc) bool {
 	if a.mode != constant_ {
 		check.errorf(a.Pos(), invalidArg+"%s of simd.%s must be constant, from 0 to 3", a.expr, f.name)
@@ -625,6 +641,9 @@ func (check *Checker) choice(a *operand, f *VectorFunc) bool {
 
 // vectorSelector checks "x.sel" for a vector or a mask x, or a pointer to
 // one, whose type is t: a method, which can only be called.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) vectorSelector(x *operand, e *ast.SelectorExpr, t Type) {
 	sel := e.Sel.Name
 	f, why := vectorMethod(t, sel)
@@ -646,6 +665,9 @@ func (check *Checker) vectorSelector(x *operand, e *ast.SelectorExpr, t Type) {
 
 // vectorCall checks the call e of the function or the method f of the
 // package simd. x is the result. It says what the call is as a statement.
+//
+// vet:borrow x
+// vet:borrow f
 func (check *Checker) vectorCall(x *operand, e *ast.CallExpr, f *VectorFunc) exprKind {
 	x.mode = invalid
 	x.expr = e
@@ -738,6 +760,11 @@ func (check *Checker) permuteIndex(arg ast.Expr, n int64) bool {
 
 // vectorPair checks a call of simd.Join or of the method Select, which takes
 // two vectors of one type.
+//
+// vet:borrow x
+// vet:borrow e
+// vet:borrow f
+// vet:borrow name
 func (check *Checker) vectorPair(x *operand, e *ast.CallExpr, f *VectorFunc, name string) {
 	var a, b operand
 	check.expr(&a, e.Args[0])
@@ -776,6 +803,9 @@ func (check *Checker) vectorPair(x *operand, e *ast.CallExpr, f *VectorFunc, nam
 
 // vectorLit checks the elements of a literal of the vector type v, written
 // as base: all of them, or none.
+//
+// vet:borrow e
+// vet:borrow v
 func (check *Checker) vectorLit(e *ast.CompositeLit, base Type, v *Vector) {
 	for _, elt := range e.Elts {
 		if kv, _ := elt.(*ast.KeyValueExpr); kv != nil {
@@ -795,6 +825,8 @@ func (check *Checker) vectorLit(e *ast.CompositeLit, base Type, v *Vector) {
 }
 
 // vectorUnary checks "op x" for a vector or a mask x.
+//
+// vet:borrow x
 func (check *Checker) vectorUnary(x *operand, op token.Kind) {
 	v := asVector(x.typ)
 	switch {
@@ -838,6 +870,10 @@ func vectorMethodOf(op token.Kind) string {
 // vectorBinary checks "x op y" where x or y is a vector or a mask, and op is
 // no shift. text is the operation as the source has it, and pos where it
 // stands. The result is in x.
+//
+// vet:borrow x
+// vet:borrow y
+// vet:borrow text
 func (check *Checker) vectorBinary(x, y *operand, op token.Kind, pos scanner.Pos, text string) {
 	failed := func(format string, args ...any) {
 		check.errorf(pos, invalidOp+"%s (%s)", text, check.sprintf(format, args...))

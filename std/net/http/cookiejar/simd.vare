@@ -15,6 +15,8 @@ import (
 )
 
 // isASCII is ascii.Is(s), which toASCII calls in Go.
+//
+// vet:borrow s
 func isASCII(s string) bool {
 	if simd.Enabled() && len(s) >= asciiFrom {
 		return isASCIIRuns(s)
@@ -34,6 +36,8 @@ func isASCII(s string) bool {
 const asciiFrom = 64
 
 // isASCIIRuns is isASCII for a text of asciiFrom bytes or more.
+//
+// vet:borrow s
 func isASCIIRuns(s string) bool {
 	return bytealg.IndexNonASCII(bytesOf(s)) == len(s)
 }
@@ -41,6 +45,8 @@ func isASCIIRuns(s string) bool {
 // digitsAndDots reports whether s is made of digits and dots, and not empty: the
 // text of an IPv4 address that has no colon and no zone is, and no other text
 // that net.ParseIP takes. Go has no such function.
+//
+// vet:borrow s
 func digitsAndDots(s string) bool {
 	if simd.Enabled() && len(s) >= digitsFrom {
 		return digitsAndDots16(s)
@@ -61,6 +67,8 @@ func digitsAndDots(s string) bool {
 const digitsFrom = 16
 
 // digitsAndDotsGeneric is digitsAndDots with a loop over the bytes.
+//
+// vet:borrow s
 func digitsAndDotsGeneric(s string) bool {
 	if len(s) == 0 {
 		return false
@@ -75,6 +83,8 @@ func digitsAndDotsGeneric(s string) bool {
 
 // digitsAndDots16 is digitsAndDots for 16 bytes or more. The last load is of
 // the last 16 bytes, which may meet bytes again that were looked at.
+//
+// vet:borrow text
 func digitsAndDots16(text string) bool {
 	s := bytesOf(text)
 	zero, ten, dot := simd.SplatU8x16('0'), simd.SplatU8x16(10), simd.SplatU8x16('.')
@@ -99,6 +109,8 @@ func digitsAndDots16(text string) bool {
 const encodeFrom = 64
 
 // asciiRun returns how many bytes at the start of s are ASCII.
+//
+// vet:borrow s
 func asciiRun(s string) int {
 	return bytealg.IndexNonASCII(bytesOf(s))
 }

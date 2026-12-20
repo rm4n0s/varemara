@@ -26,6 +26,8 @@ const (
 )
 
 // classOf returns the class of a value of the type t.
+//
+// vet:borrow t
 func classOf(t *runtime.Type) int {
 	switch kindOf(t) {
 	case Float32, Float64:
@@ -216,6 +218,9 @@ func (sl *scratchList) done() {
 // struct: the callee writes through its address), which [Free] gives back and
 // never what the result holds; [FreeResults] gives back all of them. A call
 // that fails makes no result and leaves no block.
+//
+// vet:borrow in
+// vet:result 1 own
 func (v Value) Call(in []Value, a mem.Allocator = context.allocator) []Value cant {
 	v.mustBeFunc("reflect.Value.Call")
 	v.flag.mustBeExported("reflect.Value.Call")
@@ -235,6 +240,9 @@ func (v Value) Call(in []Value, a mem.Allocator = context.allocator) []Value can
 // It panics if the Value was obtained by accessing unexported struct fields.
 //
 // Allocates and fails as [Value.Call] does.
+//
+// vet:borrow in
+// vet:result 1 own
 func (v Value) CallSlice(in []Value, a mem.Allocator = context.allocator) []Value cant {
 	v.mustBeFunc("reflect.Value.CallSlice")
 	v.flag.mustBeExported("reflect.Value.CallSlice")
@@ -248,6 +256,8 @@ func (v Value) CallSlice(in []Value, a mem.Allocator = context.allocator) []Valu
 // result, and the slice of them, which must be the one that the call returned,
 // with the allocator that the call was given. It is no function of Go's: a
 // program of Go has a collector.
+//
+// vet:own out
 func FreeResults(out []Value, a mem.Allocator = context.allocator) {
 	for _, x := range out {
 		Free(x, a)
@@ -258,6 +268,8 @@ func FreeResults(out []Value, a mem.Allocator = context.allocator) {
 }
 
 // mustBeFunc panics if v is not a function.
+//
+// vet:borrow method
 func (v Value) mustBeFunc(method string) {
 	if k := v.kind(); k != Func && k != CantFunc {
 		panic(valueErrorText(method, k))
@@ -275,6 +287,9 @@ func (v Value) sig() *runtime.Type {
 // prepare checks the arguments in of the call of v, as Go does, and puts
 // them into the frame of st, with an address for each result that the
 // function writes through. It panics for a call that is wrong.
+//
+// vet:borrow op
+// vet:borrow in
 func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
 	st.always = true
 	c := v.resolve()
@@ -471,6 +486,8 @@ func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
 // wordOf returns the word that a value x of the type t, whose class is
 // classInt or classFloat, is handed over in, and its class: a number is
 // extended to a word, as its kind says.
+//
+// vet:borrow t
 func wordOf(x Value, t *runtime.Type) (word uint64, class uint8) {
 	p := x.ptr
 	switch kindOf(t) {
@@ -502,6 +519,9 @@ func wordOf(x Value, t *runtime.Type) (word uint64, class uint8) {
 // finish takes what the function returned: its error, which is the error of
 // the call (the results are given back then), and otherwise the results as
 // the Values of the slice that it returns.
+//
+// vet:borrow sig
+// vet:result 1 own
 func (st *callState) finish(sig *runtime.Type, a mem.Allocator) []Value cant {
 	t := toRType(sig).refl().Func
 	nout := len(t.Out)

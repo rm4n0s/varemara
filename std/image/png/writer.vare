@@ -113,6 +113,7 @@ func abs8(d uint8) int {
 	return 256 - int(d)
 }
 
+// vet:borrow name
 func (e *encoder) writeChunk(b []byte, name string) cant Unsupported {
 	n := uint32(len(b))
 	if int(n) != len(b) {
@@ -176,6 +177,7 @@ func (e *encoder) writeIHDR() cant {
 	try e.writeChunk(e.tmp[:13], "IHDR")
 }
 
+// vet:borrow p
 func (e *encoder) writePLTEAndTRNS(p color.Palette) cant Format {
 	if len(p) < 1 || len(p) > 256 {
 		fail Format("png: invalid format", msg: "bad palette length", length: len(p))
@@ -214,6 +216,9 @@ func (e *encoder) Write(b []byte) int cant {
 // It has no version with vectors (docs/SIMD.md, "tried and not kept"): the five
 // rows made whole, with the sums of their bytes, were 0.4 to 0.9 times as fast as
 // this function, which stops a row as soon as its sum is not less than the best.
+//
+// vet:borrow cr
+// vet:borrow pr
 func filter(cr *[nFilter][]byte, pr []byte, bpp int) int {
 	// We try all five filter types, and pick the one that minimizes the sum of absolute differences.
 	// This is the same heuristic that libpng uses, although the filters are attempted in order of

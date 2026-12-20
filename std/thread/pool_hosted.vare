@@ -70,6 +70,8 @@ type poolTask struct {
 // (SPEC §12.1). When a thread cannot be started, the ones that run are
 // ended and joined, the block is freed, and NewPool passes the error of
 // Start on; with no memory for the block, it fails with StartFailed.
+//
+// vet:result 1 own
 func NewPool(threads int, a mem.Allocator = context.allocator) *Pool cant StartFailed {
 	if threads < 1 {
 		panic("thread: NewPool with no threads")
@@ -256,6 +258,8 @@ func (p *Pool) work() cant {
 
 // run runs a task under its place with the three fields of its context,
 // empties the temporary arena of the thread and gives back what Go took.
+//
+// vet:own task
 func (p *Pool) run(task *poolTask) error {
 	var err error
 	resume task.at {

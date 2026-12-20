@@ -57,6 +57,8 @@ var replacementTable = [...]rune{
 // unescapeEntity reads an entity like "&lt;" from b[src:] and writes the
 // corresponding "<" to b[dst:], returning the incremented dst and src cursors.
 // Precondition: b[src] == '&' && dst <= src.
+//
+// vet:borrow b
 func unescapeEntity(b []byte, dst, src int) (dst1, src1 int) {
 	const attribute = false
 
@@ -196,6 +198,9 @@ func escaped(c byte) string {
 // escapeStringGeneric is Go's EscapeString, in two passes over s, as it was
 // ported. EscapeString, in escape_simd.vare, skips the runs without one of the
 // five characters with vectors.
+//
+// vet:borrow s
+// vet:result 1 own
 func escapeStringGeneric(s string, a mem.Allocator) string {
 	n := len(s)
 	for i := 0; i < len(s); i++ {
@@ -231,6 +236,9 @@ func escapeStringGeneric(s string, a mem.Allocator) string {
 //
 // Allocates: the string is new memory of a, as large as s, also when nothing is
 // unescaped. The caller frees it with strings.Free(s, a).
+//
+// vet:borrow s
+// vet:result 1 own
 func UnescapeString(s string, a mem.Allocator = context.allocator) string {
 	i := strings.IndexByte(s, '&')
 

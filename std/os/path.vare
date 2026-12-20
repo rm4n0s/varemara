@@ -31,6 +31,8 @@ func IsPathSeparator(c uint8) bool {
 //
 // MkdirAll fails with Failed and the error number ENOTDIR when path is a
 // file that is no directory; any other error is the one of [Mkdir].
+//
+// vet:borrow path
 func MkdirAll(path string, perm FileMode) cant Failed {
 	// Fast path: if we can tell whether path is a directory or file, stop with success or error.
 	dir, err := Stat(path)
@@ -100,6 +102,8 @@ func MkdirAll(path string, perm FileMode) cant Failed {
 // "name", the path as it was given, and "entries", the number of files and
 // directories that are gone. What it opens, reads and removes on the way
 // grows nothing.
+//
+// vet:borrow path
 func RemoveAll(path string) cant Invalid, Exist, Permission, Failed grows Removed {
 	if path == "" {
 		// fail silently to retain compatibility with previous behavior
@@ -135,6 +139,8 @@ func RemoveAll(path string) cant Invalid, Exist, Permission, Failed grows Remove
 }
 
 // endsWithDot reports whether the final component of path is ".".
+//
+// vet:borrow path
 func endsWithDot(path string) bool {
 	if path == "." {
 		return true

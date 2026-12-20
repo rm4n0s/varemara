@@ -85,6 +85,8 @@ func (w *Writer) Flush() cant Closed {
 // SetComment sets the end-of-central-directory comment field.
 // It can only be called before [Writer.Close]: it fails with Closed afterwards,
 // and with CommentTooLong for more than 65535 bytes. The Writer keeps a copy.
+//
+// vet:borrow comment
 func (w *Writer) SetComment(comment string) cant CommentTooLong, Closed {
 	if len(comment) > uint16max {
 		fail CommentTooLong("zip: Writer.Comment too long")
@@ -278,6 +280,8 @@ func clip16(v uint64) uint16 {
 // call to [Writer.Create], [Writer.CreateHeader], or [Writer.Close].
 //
 // It fails as [Writer.CreateHeader].
+//
+// vet:borrow name
 func (w *Writer) Create(name string) *FileWriter cant {
 	header := FileHeader{
 		Name:   name,
@@ -288,6 +292,8 @@ func (w *Writer) Create(name string) *FileWriter cant {
 
 // detectUTF8Generic is Go's detectUTF8: detectUTF8 (simd.vare) calls it, for a
 // long string behind the plain text at its start.
+//
+// vet:borrow s
 func detectUTF8Generic(s string) (valid, require bool) {
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
@@ -324,6 +330,8 @@ func (w *Writer) prepare() cant {
 // still the one of the caller.
 //
 // Allocates: it is memory of w.names.
+//
+// vet:borrow fh
 func (w *Writer) newHeader(fh *FileHeader) *header {
 	a := w.names.Allocator()
 	h := new(header, a)
@@ -337,6 +345,8 @@ func (w *Writer) newHeader(fh *FileHeader) *header {
 // copyExtra returns a copy of extra with room for more bytes behind it.
 //
 // Allocates: it is memory of w.names.
+//
+// vet:borrow extra
 func (w *Writer) copyExtra(extra []byte, more int) []byte {
 	b := make([]byte, len(extra)+more, w.names.Allocator())
 	copy(b, extra)
@@ -359,6 +369,8 @@ func (w *Writer) copyExtra(extra []byte, more int) []byte {
 // archive that is broken; and after Close with Closed. There is no new file then.
 // An error of the underlying writer, or of a compressor, is passed on as it is,
 // also the one of finishing the file before.
+//
+// vet:borrow fh
 func (w *Writer) CreateHeader(fh *FileHeader) *FileWriter cant Algorithm, NameTooLong, ExtraTooLong, CommentTooLong, Closed {
 	if w.closed {
 		fail Closed("zip: write to closed writer")
@@ -492,6 +504,9 @@ func (w *Writer) create(h *header, comp Compressor, isDir bool) *FileWriter cant
 
 // writeHeader writes the local header of h. The caller has looked at the
 // lengths of its name and of its extra data.
+//
+// vet:borrow w
+// vet:borrow h
 func writeHeader(w *output, h *header) cant {
 	fh := &h.FileHeader
 
@@ -574,6 +589,8 @@ func writeHeader(w *output, h *header) cant {
 // copies.
 //
 // It fails as CreateHeader, but never with Algorithm.
+//
+// vet:borrow fh
 func (w *Writer) CreateRaw(fh *FileHeader) *FileWriter cant NameTooLong, ExtraTooLong, CommentTooLong, Closed {
 	if w.closed {
 		fail Closed("zip: write to closed writer")
@@ -613,6 +630,8 @@ func (w *Writer) CreateRaw(fh *FileHeader) *FileWriter cant NameTooLong, ExtraTo
 //
 // It fails as [File.OpenRaw], as [Writer.CreateRaw], and with the errors of
 // the two streams.
+//
+// vet:borrow f
 func (w *Writer) Copy(f *File) cant {
 	r := try f.OpenRaw(w.alloc)
 	defer free(r, w.alloc)
@@ -674,6 +693,9 @@ func (w *Writer) AddFS(fsys fs.FS) cant NotRegular {
 
 // addEntry adds the file of fsys that info describes, whose path is name, and
 // copies through buf.
+//
+// vet:borrow name
+// vet:borrow buf
 func (w *Writer) addEntry(fsys fs.FS, name string, info fs.FileInfo, isDir bool, buf []byte) cant {
 	h := FileInfoHeader(info)
 	slash := ""
@@ -720,6 +742,8 @@ type FileWriter struct {
 // Write fails with Closed when the next file is begun, and with Directory when
 // the file is a directory and p is not empty. An error of the underlying writer,
 // or of the compressor, is passed on as it is.
+//
+// vet:borrow p
 func (w *FileWriter) Write(p []byte) (n int) cant Closed, Directory {
 	if w.isDir {
 		if len(p) == 0 {
@@ -804,14 +828,17 @@ type output struct {
 	count int64
 }
 
+// vet:borrow p
 func (w *output) Write(p []byte) (n int) cant {
 	n = try w.w.Write(p)
 	w.count += int64(n)
 	return n
 }
 
+// vet:borrow p
 func (w *output) write(p []byte) cant { _ = try w.Write(p) }
 
+// vet:borrow s
 func (w *output) writeString(s string) cant {
 	w.count += int64(try w.w.WriteString(s))
 }
@@ -821,6 +848,7 @@ type countWriter struct {
 	count int64
 }
 
+// vet:borrow p
 func (w *countWriter) Write(p []byte) (n int) cant {
 	n = try w.w.Write(p)
 	w.count += int64(n)

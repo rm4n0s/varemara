@@ -38,6 +38,8 @@ func cloneMultipartForm(f *multipart.Form, a mem.Allocator) *multipart.Form {
 	return f2
 }
 
+// vet:borrow fh
+// vet:result 1 own
 func cloneMultipartFileHeader(fh *multipart.FileHeader, a mem.Allocator) *multipart.FileHeader {
 	if fh == nil {
 		return nil

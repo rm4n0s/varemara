@@ -105,6 +105,9 @@ type bucket struct {
 // Allocates: the Jar is one block of a, and so are the entries that it will
 // keep (SetCookies has no allocator of its own, as it is a method of the
 // interface [http.CookieJar]). [Jar.Free] gives back all of it.
+//
+// vet:borrow o
+// vet:result 1 own
 func New(o *Options, a mem.Allocator = context.allocator) *Jar {
 	jar := new(Jar, a)
 	jar.alloc, jar.memory = a, a
@@ -171,6 +174,8 @@ type entry struct {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(id, a).
+//
+// vet:result 1 own
 func (e *entry) id(a mem.Allocator) string {
 	return strings.Concat(a, e.Domain, ";", e.Path, ";", e.Name)
 }
@@ -178,6 +183,9 @@ func (e *entry) id(a mem.Allocator) string {
 // shouldSend determines whether e's cookie qualifies to be included in a
 // request to host/path. It is the caller's responsibility to check if the
 // cookie is expired.
+//
+// vet:borrow host
+// vet:borrow path
 func (e *entry) shouldSend(https bool, host, path string) bool {
 	return e.domainMatch(host) && e.pathMatch(path) && e.secureMatch(https)
 }
@@ -185,6 +193,8 @@ func (e *entry) shouldSend(https bool, host, path string) bool {
 // domainMatch checks whether e's Domain allows sending e back to host.
 // It differs from "domain-match" of RFC 6265 section 5.1.3 because we treat
 // a cookie with an IP address in the Domain always as a host cookie.
+//
+// vet:borrow host
 func (e *entry) domainMatch(host string) bool {
 	if e.Domain == host {
 		return true
@@ -193,6 +203,8 @@ func (e *entry) domainMatch(host string) bool {
 }
 
 // pathMatch implements "path-match" according to RFC 6265 section 5.1.4.
+//
+// vet:borrow requestPath
 func (e *entry) pathMatch(requestPath string) bool {
 	if requestPath == e.Path {
 		return true
@@ -234,6 +246,7 @@ func (e *entry) secureMatch(https bool) bool {
 	return false
 }
 
+// vet:borrow host
 func isLocalhost(host string) bool {
 	host = strings.TrimSuffix(host, ".")
 	if idx := strings.LastIndex(host, "."); idx >= 0 {
@@ -243,6 +256,9 @@ func isLocalhost(host string) bool {
 }
 
 // hasDotSuffix reports whether s ends in "."+suffix.
+//
+// vet:borrow s
+// vet:borrow suffix
 func hasDotSuffix(s, suffix string) bool {
 	return len(s) > len(suffix) && s[len(s)-len(suffix)-1] == '.' && s[len(s)-len(suffix):] == suffix
 }
@@ -254,11 +270,17 @@ func hasDotSuffix(s, suffix string) bool {
 // Allocates: the list with its cookies and their texts is one block of a, which
 // the caller frees with free(cookies, a); a list without a cookie is nil. The
 // texts are copies, so the cookies are good when the jar changes or is freed.
+//
+// vet:borrow u
+// vet:result 1 own
 func (j *Jar) Cookies(u *url.URL, a mem.Allocator = context.allocator) (cookies []*http.Cookie) {
 	return j.cookies(u, time.Now(), a)
 }
 
 // cookies is like Cookies but takes the current time as a parameter.
+//
+// vet:borrow u
+// vet:result 1 own
 func (j *Jar) cookies(u *url.URL, now time.Time, a mem.Allocator) (cookies []*http.Cookie) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return cookies
@@ -350,11 +372,17 @@ func (j *Jar) cookies(u *url.URL, now time.Time, a mem.Allocator) (cookies []*ht
 // Allocates: the jar copies what it keeps, into blocks of the allocator that
 // [New] was given, and [Jar.Free] gives them back. The URL and the cookies are
 // the caller's, and stay so.
+//
+// vet:borrow u
+// vet:borrow cookies
 func (j *Jar) SetCookies(u *url.URL, cookies []*http.Cookie) {
 	j.setCookies(u, cookies, time.Now())
 }
 
 // setCookies is like SetCookies but takes the current time as parameter.
+//
+// vet:borrow u
+// vet:borrow cookies
 func (j *Jar) setCookies(u *url.URL, cookies []*http.Cookie, now time.Time) {
 	if len(cookies) == 0 {
 		return
@@ -436,6 +464,9 @@ func (j *Jar) setCookies(u *url.URL, cookies []*http.Cookie, now time.Time) {
 // own makes the texts of e the jar's: one block of j.memory that holds the id
 // of the entry, domain;path;name, which Domain, Path and Name are parts of, and
 // the value. It returns the id in the block, the key of the entry in its map.
+//
+// vet:borrow e
+// vet:borrow id
 func (j *Jar) own(e *entry, id string) string {
 	block := make([]byte, len(id)+len(e.Value), j.memory)
 	t := textBlock{block}
@@ -456,6 +487,9 @@ func (j *Jar) own(e *entry, id string) string {
 //
 // Allocates: the string is one block of a, or "" with no memory, which the caller
 // frees with strings.Free(host, a).
+//
+// vet:borrow host
+// vet:result 1 own
 func canonicalHost(host string, a mem.Allocator = context.allocator) string cant {
 	if hasPort(host) {
 		h, _ := try net.SplitHostPort(host)
@@ -474,6 +508,8 @@ func canonicalHost(host string, a mem.Allocator = context.allocator) string cant
 
 // hasPort reports whether host contains a port number. host may be a host
 // name, an IPv4 or an IPv6 address.
+//
+// vet:borrow host
 func hasPort(host string) bool {
 	colons := strings.Count(host, ":")
 	if colons == 0 {
@@ -486,6 +522,9 @@ func hasPort(host string) bool {
 }
 
 // jarKey returns the key to use for a jar. It is a part of host.
+//
+// vet:borrow host
+// vet:result 1 borrow host
 func jarKey(host string, psl PublicSuffixList) string {
 	if isIP(host) {
 		return host
@@ -517,6 +556,8 @@ func jarKey(host string, psl PublicSuffixList) string {
 }
 
 // isIP reports whether host is an IP address.
+//
+// vet:borrow host
 func isIP(host string) bool {
 	if strings.ContainsAny(host, ":%") {
 		// Probable IPv6 address.
@@ -535,6 +576,8 @@ func isIP(host string) bool {
 // or it is made of digits and dots. It is false for a name, where
 // netip.ParseAddr would only make an error to say so (and an error is memory
 // of the thread's allocator). Go has no such function.
+//
+// vet:borrow s
 func mayBeIP(s string) bool {
 	return strings.Contains(s, ":") || digitsAndDots(s)
 }
@@ -566,6 +609,9 @@ func defaultPath(path string) string {
 // Allocates: e.Domain is one block of a, which the caller frees with
 // strings.Free(e.Domain, a). The other texts of e are those of c, defPath and
 // host.
+//
+// vet:borrow c
+// vet:borrow host
 func (j *Jar) newEntry(c *http.Cookie, now time.Time, defPath, host string, a mem.Allocator) (e entry, remove bool) cant {
 	e.Name = c.Name
 
@@ -626,6 +672,10 @@ var endOfTime = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 //
 // Allocates: the domain is one block of a, which the caller frees with
 // strings.Free(domain, a), also when it is host.
+//
+// vet:borrow host
+// vet:borrow domain
+// vet:result 1 own
 func (j *Jar) domainAndType(host, domain string, a mem.Allocator = context.allocator) (string, bool) cant IllegalDomain, MalformedDomain {
 	if domain == "" {
 		// No domain attribute in the SetCookie header indicates a

@@ -38,6 +38,9 @@ func (check *Checker) genericCallee(fun ast.Expr) (fn *Func, name ast.Expr, writ
 // genericCall checks the call e of the generic function fn, whose type
 // arguments are worked out from the arguments, all of them or the ones
 // after those that the call writes.
+//
+// vet:borrow x
+// vet:borrow written
 func (check *Checker) genericCall(x *operand, e *ast.CallExpr, fn *Func, name ast.Expr, written []ast.Expr) exprKind {
 	g := fn.generic
 	failed := func() exprKind {
@@ -118,6 +121,8 @@ type param struct {
 
 // paramsOfDecl returns the parameters of a function type, one for each
 // name.
+//
+// vet:borrow list
 func paramsOfDecl(list *ast.FieldList) []param {
 	var out []param
 	if list == nil {
@@ -151,6 +156,10 @@ type inference struct {
 // parameters when spread is set ("f(xs...)"), and from the constraints.
 // It reports whether it found all of them, after a diagnostic at pos when
 // not.
+//
+// vet:borrow fn
+// vet:borrow targs
+// vet:borrow args
 func (check *Checker) infer(fn *Func, targs []Type, args []*operand, spread bool, pos scanner.Pos) bool {
 	g := fn.generic
 	inf := ptr(context.temp, inference{check: check, fn: fn, index: make(map[string]int, context.temp), targs: targs, ok: true, given: make([]bool, len(targs), context.temp)})
@@ -272,6 +281,8 @@ func untypedRank(t Type) int {
 // bind notes that the type parameter with the index i is t. A second
 // type for the same parameter that is another type is a diagnostic at
 // the argument arg.
+//
+// vet:borrow arg
 func (inf *inference) bind(i int, t Type, arg *operand) {
 	if !isValid(t) {
 		return
@@ -308,6 +319,8 @@ func (inf *inference) fits(have, t Type) bool {
 // and binds the type parameters that p names. Where the two have another
 // shape nothing is bound: the call is checked against the instance
 // afterwards, and says what does not fit.
+//
+// vet:borrow arg
 func (inf *inference) unify(p ast.Expr, t Type, arg *operand) {
 	if t == nil || !isValid(t) {
 		return
@@ -380,6 +393,8 @@ func (inf *inference) unify(p ast.Expr, t Type, arg *operand) {
 
 // names reports whether the expression e of the declaration, "T" or
 // "pkg.T", names the generic type tn.
+//
+// vet:borrow tn
 func (inf *inference) names(e ast.Expr, tn *TypeName) bool {
 	file := inf.fn.generic.file
 	switch e := unparenExpr(e).(type) {

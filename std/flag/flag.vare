@@ -112,11 +112,14 @@ import (
 // -- bool Value
 type boolValue bool
 
+// vet:borrow p
+// vet:result 1 borrow p
 func newBoolValue(val bool, p *bool) *boolValue {
 	*p = val
 	return (*boolValue)(p)
 }
 
+// vet:borrow s
 func (b *boolValue) Set(s string) cant NotParsed {
 	v, err := strconv.ParseBool(s)
 	if err != nil {
@@ -128,6 +131,7 @@ func (b *boolValue) Set(s string) cant NotParsed {
 
 func (b *boolValue) Get() any { return (*bool)(b) }
 
+// vet:result 1 own
 func (b *boolValue) String(a mem.Allocator) string {
 	return strings.Clone(strconv.FormatBool(bool(*b)), a)
 }
@@ -144,11 +148,14 @@ type boolFlag interface {
 // -- int Value
 type intValue int
 
+// vet:borrow p
+// vet:result 1 borrow p
 func newIntValue(val int, p *int) *intValue {
 	*p = val
 	return (*intValue)(p)
 }
 
+// vet:borrow s
 func (i *intValue) Set(s string) cant NotParsed, OutOfRange {
 	v, err := strconv.ParseInt(s, 0, strconv.IntSize)
 	if err != nil {
@@ -165,16 +172,20 @@ func (i *intValue) Set(s string) cant NotParsed, OutOfRange {
 
 func (i *intValue) Get() any { return (*int)(i) }
 
+// vet:result 1 own
 func (i *intValue) String(a mem.Allocator) string { return strconv.Itoa(int(*i), a) }
 
 // -- int64 Value
 type int64Value int64
 
+// vet:borrow p
+// vet:result 1 borrow p
 func newInt64Value(val int64, p *int64) *int64Value {
 	*p = val
 	return (*int64Value)(p)
 }
 
+// vet:borrow s
 func (i *int64Value) Set(s string) cant NotParsed, OutOfRange {
 	v, err := strconv.ParseInt(s, 0, 64)
 	if err != nil {
@@ -191,16 +202,20 @@ func (i *int64Value) Set(s string) cant NotParsed, OutOfRange {
 
 func (i *int64Value) Get() any { return (*int64)(i) }
 
+// vet:result 1 own
 func (i *int64Value) String(a mem.Allocator) string { return strconv.FormatInt(int64(*i), 10, a) }
 
 // -- uint Value
 type uintValue uint
 
+// vet:borrow p
+// vet:result 1 borrow p
 func newUintValue(val uint, p *uint) *uintValue {
 	*p = val
 	return (*uintValue)(p)
 }
 
+// vet:borrow s
 func (i *uintValue) Set(s string) cant NotParsed, OutOfRange {
 	v, err := strconv.ParseUint(s, 0, strconv.IntSize)
 	if err != nil {
@@ -217,16 +232,20 @@ func (i *uintValue) Set(s string) cant NotParsed, OutOfRange {
 
 func (i *uintValue) Get() any { return (*uint)(i) }
 
+// vet:result 1 own
 func (i *uintValue) String(a mem.Allocator) string { return strconv.FormatUint(uint64(*i), 10, a) }
 
 // -- uint64 Value
 type uint64Value uint64
 
+// vet:borrow p
+// vet:result 1 borrow p
 func newUint64Value(val uint64, p *uint64) *uint64Value {
 	*p = val
 	return (*uint64Value)(p)
 }
 
+// vet:borrow s
 func (i *uint64Value) Set(s string) cant NotParsed, OutOfRange {
 	v, err := strconv.ParseUint(s, 0, 64)
 	if err != nil {
@@ -243,11 +262,14 @@ func (i *uint64Value) Set(s string) cant NotParsed, OutOfRange {
 
 func (i *uint64Value) Get() any { return (*uint64)(i) }
 
+// vet:result 1 own
 func (i *uint64Value) String(a mem.Allocator) string { return strconv.FormatUint(uint64(*i), 10, a) }
 
 // -- string Value
 type stringValue string
 
+// vet:borrow p
+// vet:result 1 borrow p
 func newStringValue(val string, p *string) *stringValue {
 	*p = val
 	return (*stringValue)(p)
@@ -259,16 +281,20 @@ func (s *stringValue) Set(val string) {
 
 func (s *stringValue) Get() any { return (*string)(s) }
 
+// vet:result 1 own
 func (s *stringValue) String(a mem.Allocator) string { return strings.Clone(string(*s), a) }
 
 // -- float64 Value
 type float64Value float64
 
+// vet:borrow p
+// vet:result 1 borrow p
 func newFloat64Value(val float64, p *float64) *float64Value {
 	*p = val
 	return (*float64Value)(p)
 }
 
+// vet:borrow s
 func (f *float64Value) Set(s string) cant NotParsed, OutOfRange {
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil {
@@ -285,6 +311,7 @@ func (f *float64Value) Set(s string) cant NotParsed, OutOfRange {
 
 func (f *float64Value) Get() any { return (*float64)(f) }
 
+// vet:result 1 own
 func (f *float64Value) String(a mem.Allocator) string {
 	return strconv.FormatFloat(float64(*f), 'g', -1, 64, a)
 }
@@ -292,11 +319,14 @@ func (f *float64Value) String(a mem.Allocator) string {
 // -- time.Duration Value
 type durationValue time.Duration
 
+// vet:borrow p
+// vet:result 1 borrow p
 func newDurationValue(val time.Duration, p *time.Duration) *durationValue {
 	*p = val
 	return (*durationValue)(p)
 }
 
+// vet:borrow s
 func (d *durationValue) Set(s string) cant NotParsed {
 	v, err := time.ParseDuration(s)
 	if err != nil {
@@ -308,6 +338,7 @@ func (d *durationValue) Set(s string) cant NotParsed {
 
 func (d *durationValue) Get() any { return (*time.Duration)(d) }
 
+// vet:result 1 own
 func (d *durationValue) String(a mem.Allocator) string { return (*time.Duration)(d).String(a) }
 
 // -- encoding.TextUnmarshaler Value
@@ -319,6 +350,7 @@ type textValue struct {
 	a mem.Allocator
 }
 
+// vet:result 1 own
 func (f *FlagSet) newTextValue(val encoding.TextMarshaler, p encoding.TextUnmarshaler) *textValue {
 	ptrType, ptr := runtime.IfaceOf(unsafe.Pointer(&p))
 	if ptrType == nil || ptrType.Kind != runtime.KindPointer {
@@ -346,6 +378,7 @@ func (f *FlagSet) newTextValue(val encoding.TextMarshaler, p encoding.TextUnmars
 	return v
 }
 
+// vet:borrow s
 func (v *textValue) Set(s string) cant { try v.p.UnmarshalText(strings.Bytes(s, context.temp), v.a) }
 
 func (v *textValue) Get() any { return v.p }
@@ -570,12 +603,16 @@ func Visit(fn func(*Flag)) {
 }
 
 // Lookup returns the [Flag] structure of the named flag, returning nil if none exists.
+//
+// vet:borrow name
 func (f *FlagSet) Lookup(name string) *Flag {
 	return f.formal[name]
 }
 
 // Lookup returns the [Flag] structure of the named command-line flag,
 // returning nil if none exists.
+//
+// vet:borrow name
 func Lookup(name string) *Flag {
 	return CommandLine.formal[name]
 }
@@ -585,12 +622,18 @@ func Lookup(name string) *Flag {
 // fails with. A number that is out of range leaves the flag at the nearest
 // one that is not, and a text that is no value leaves it at zero, as in Go.
 //
+// vet:borrow name
+// vet:borrow value
+//
 //vare:caller
 func (f *FlagSet) Set(name, value string) cant {
 	file, line := runtime.Caller()
 	try f.set(name, value, file, line)
 }
 
+// vet:borrow name
+// vet:borrow value
+// vet:borrow file
 func (f *FlagSet) set(name, value string, file string, line int) cant NotDefined {
 	flag, ok := f.formal[name]
 	if !ok {
@@ -626,6 +669,9 @@ func (f *FlagSet) setActual(flag *Flag) {
 
 // Set sets the value of the named command-line flag, as [FlagSet.Set] does.
 //
+// vet:borrow name
+// vet:borrow value
+//
 //vare:caller
 func Set(name, value string) cant {
 	file, line := runtime.Caller()
@@ -634,6 +680,9 @@ func Set(name, value string) cant {
 
 // isZeroValue determines whether the string represents the zero
 // value for a flag.
+//
+// vet:borrow flag
+// vet:borrow value
 func isZeroValue(flag *Flag, value string) bool {
 	// Build a zero value of what the flag's Value points to, and see if the
 	// result of calling its String method equals the value passed in. The
@@ -664,6 +713,9 @@ func isZeroValue(flag *Flag, value string) bool {
 // Allocates: usage is one block of a, which the caller frees with
 // strings.Free(usage, a); name is a part of flag.Usage or a constant, and is
 // not freed.
+//
+// vet:borrow flag
+// vet:result 2 own
 func UnquoteUsage(flag *Flag, a mem.Allocator = context.allocator) (name string, usage string) {
 	// Look for a back-quoted name, but avoid the strings package.
 	usage = flag.Usage
@@ -1157,6 +1209,8 @@ func Var(value Value, name string, usage string) {
 
 // sprintf formats the message, prints it to output, and returns it, in memory
 // of context.temp.
+//
+// vet:borrow format
 func (f *FlagSet) sprintf(format string, a ...any) string {
 	msg := fmt.SprintfIn(context.temp, format, a...)
 	_, _ = fmt.Fprintln(f.Output(), msg)
@@ -1198,6 +1252,8 @@ type parseFailure struct {
 
 // parseOne parses one flag and returns what it found. The message of a
 // failure has been printed then, and the usage after it.
+//
+// vet:borrow p
 func (f *FlagSet) parseOne(p *parseFailure) int {
 	if len(f.args) == 0 {
 		return parseEnd
@@ -1397,6 +1453,8 @@ func commandLineUsage() {
 //
 // Allocates: the set is a block of a, and what it owns comes from a too. The
 // method [FlagSet.Free] gives all of it back, the set included.
+//
+// vet:result 1 own
 func NewFlagSet(name string, errorHandling ErrorHandling, a mem.Allocator = context.allocator) *FlagSet {
 	f := new(FlagSet, a)
 	f.name = name

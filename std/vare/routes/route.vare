@@ -98,6 +98,8 @@ type edgeSite struct {
 
 // addAt notes places of the edge from n to b, each once, and reports
 // whether one was new. The places are in the allocator of the context.
+//
+// vet:borrow b
 func (n *Node) addAt(b *Node, sites ...edgeSite) bool {
 	if n.at == nil {
 		n.at = make(map[*Node][]edgeSite, context.allocator)
@@ -114,6 +116,8 @@ func (n *Node) addAt(b *Node, sites ...edgeSite) bool {
 
 // addSetAt notes places of the calls of the function values of s, each
 // once, and reports whether one was new.
+//
+// vet:borrow s
 func (n *Node) addSetAt(s *funcSet, sites ...edgeSite) bool {
 	if n.setAt == nil {
 		n.setAt = make(map[*funcSet][]edgeSite, context.allocator)
@@ -131,6 +135,8 @@ func (n *Node) addSetAt(s *funcSet, sites ...edgeSite) bool {
 // hasEdgeSite reports whether list has a place at the position of e: a
 // place has the kind that it was first noted with, the one of the call
 // in the body, and not those of the ways that reach it again.
+//
+// vet:borrow list
 func hasEdgeSite(list []edgeSite, e edgeSite) bool {
 	for _, x := range list {
 		if x.pos == e.pos {
@@ -144,6 +150,8 @@ func hasEdgeSite(list []edgeSite, e edgeSite) bool {
 // through the function values that n calls, in the order of the source;
 // with a kind other than EdgeCall, every place has that kind. The list is
 // in context.temp.
+//
+// vet:borrow b
 func (n *Node) sitesTo(b *Node, kind EdgeKind) []edgeSite {
 	out := joined(context.temp, nil, n.at[b])
 	for _, s := range n.sets {
@@ -164,6 +172,8 @@ func (n *Node) sitesTo(b *Node, kind EdgeKind) []edgeSite {
 
 // kindOf returns the places with the kind given, each once, in
 // context.temp.
+//
+// vet:borrow sites
 func kindOf(sites []edgeSite, kind EdgeKind) []edgeSite {
 	var out []edgeSite
 	for _, e := range sites {
@@ -177,6 +187,8 @@ func kindOf(sites []edgeSite, kind EdgeKind) []edgeSite {
 
 // lend notes that the function with no step l declares the outcome tag
 // that n lends from it, and reports whether that is new.
+//
+// vet:borrow tag
 func (n *Node) lend(tag string, l *Node) bool {
 	if n.lentBy == nil {
 		n.lentBy = make(map[string][]*Node, context.allocator)
@@ -192,6 +204,8 @@ func (n *Node) lend(tag string, l *Node) bool {
 
 // GrowSites returns the places where the function grows its own outcome,
 // in the order of the source. The list is in context.temp.
+//
+// vet:borrow tag
 func (n *Node) GrowSites(tag string) []scanner.Pos {
 	var out []scanner.Pos
 	for _, f := range n.growAt {
@@ -229,6 +243,8 @@ func (r *Route) String() string {
 
 // FailSites returns the places where the function fails with its own tag,
 // in the order of the source. The list is in context.temp.
+//
+// vet:borrow tag
 func (n *Node) FailSites(tag string) []scanner.Pos {
 	var out []scanner.Pos
 	for _, f := range n.fails {
@@ -384,6 +400,8 @@ type reportKey struct {
 }
 
 // newWay returns an empty way of a search of the graph, in context.temp.
+//
+// vet:borrow g
 func newWay(g *Graph) *way {
 	_, index := g.growth()
 	w := ptr(context.temp, way{
@@ -488,6 +506,8 @@ func (w *way) once(k reportKey) bool {
 }
 
 // first returns the first of the places, or no position.
+//
+// vet:borrow at
 func first(at []scanner.Pos) scanner.Pos {
 	if len(at) == 0 {
 		return scanner.NoPos
@@ -509,6 +529,9 @@ func (s *eachSearch) report(to func(*Route), at []scanner.Pos, kind EdgeKind, de
 }
 
 // failsOf returns the fails of n with the tag, which the search keeps.
+//
+// vet:borrow n
+// vet:borrow tag
 func (s *eachSearch) failsOf(n *Node, tag string) []scanner.Pos {
 	k := declTag{n, tag}
 	f, ok := s.fails[k]
@@ -521,6 +544,8 @@ func (s *eachSearch) failsOf(n *Node, tag string) []scanner.Pos {
 
 // behindOf returns what stands behind the call of the pass, which the
 // search keeps.
+//
+// vet:borrow p
 func (s *eachSearch) behindOf(p *pass) []*Node {
 	b, ok := s.behinds[p]
 	if !ok {
@@ -645,6 +670,8 @@ func (n *Node) noteUnresolved(at edgeSite, callee string) {
 // a function value of a type that no function is a value of. (A method
 // that cannot fail, behind a method that can, is a method behind it: the
 // call is resolved, and passes nothing on from it.)
+//
+// vet:borrow p
 func (g *Graph) unresolvedPass(p *pass) bool {
 	switch {
 	case p.iface != nil:
@@ -758,6 +785,8 @@ type lentKey struct {
 }
 
 // viewOf returns the places and kinds of the sites, in context.temp.
+//
+// vet:borrow at
 func viewOf(at []edgeSite) edgeView {
 	v := edgeView{pos: make([]scanner.Pos, len(at), context.temp), kinds: make([]EdgeKind, len(at), context.temp)}
 	for i, e := range at {
@@ -768,6 +797,8 @@ func viewOf(at []edgeSite) edgeView {
 
 // view returns the places of the edge from n to b and their kinds, which
 // the search keeps.
+//
+// vet:borrow n
 func (s *eachGrowsSearch) view(n, b *Node) edgeView {
 	k := edgeNodes{n, b}
 	v, ok := s.views[k]
@@ -781,6 +812,8 @@ func (s *eachGrowsSearch) view(n, b *Node) edgeView {
 // declsOf returns the declarations of the outcome tag of n: n itself when
 // its grows list has it, then the functions with no step that it lends
 // it from, in the order of the program; the search keeps them.
+//
+// vet:borrow tag
 func (s *eachGrowsSearch) declsOf(n *Node, tag string) []*Node {
 	k := declTag{n, tag}
 	d, ok := s.decls[k]
@@ -903,6 +936,10 @@ func (s *eachGrowsSearch) inside(n *Node) {
 // of d itself, or of a function with no step that lends it from d, with
 // the kinds of those calls (a call of thread.Start by its name is a
 // call). The list is in context.temp.
+//
+// vet:borrow n
+// vet:borrow d
+// vet:borrow tag
 func lentAt(n, d *Node, tag string) []edgeSite {
 	var out []edgeSite
 	for _, t := range n.through() {

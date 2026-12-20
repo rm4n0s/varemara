@@ -49,6 +49,8 @@ func (b BitString) At(i int) int {
 // Allocates: the slice is one block of a, which the caller frees with
 // free(s, a), also when there are no padding bits. (Go returns Bytes itself
 // then.) It is nil when the bit string is empty.
+//
+// vet:result 1 own
 func (b BitString) RightAlign(a mem.Allocator = context.allocator) []byte {
 	if len(b.Bytes) == 0 {
 		return nil
@@ -84,6 +86,8 @@ var NullBytes = []byte{TagNull, 0}
 type ObjectIdentifier []int
 
 // Equal reports whether oi and other represent the same identifier.
+//
+// vet:borrow other
 func (oi ObjectIdentifier) Equal(other ObjectIdentifier) bool {
 	return slices.Equal(oi, other)
 }
@@ -92,6 +96,8 @@ func (oi ObjectIdentifier) Equal(other ObjectIdentifier) bool {
 //
 // Allocates: the string is memory of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (oi ObjectIdentifier) String(a mem.Allocator = context.allocator) string {
 	var room [128]byte
 	stack := mem.NewStackFallback(room[:])

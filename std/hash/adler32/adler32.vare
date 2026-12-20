@@ -79,6 +79,8 @@ func (d *Digest) AppendBinary(b [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the bytes are new memory of a, which the caller frees with
 // free(b, a).
+//
+// vet:result 1 own
 func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 	b := d.AppendBinary(make([dynamic]byte, 0, marshaledSize, a))
 	return b[:]
@@ -91,6 +93,8 @@ func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte {
 //
 // It takes no memory of the allocator, which is a parameter of the method
 // of encoding.BinaryUnmarshaler.
+//
+// vet:borrow b
 func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b) {
 		fail InvalidIdentifier("hash/adler32: invalid hash state identifier")
@@ -102,6 +106,8 @@ func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) 
 }
 
 // hasMagic reports whether b starts with magic.
+//
+// vet:borrow b
 func hasMagic(b []byte) bool {
 	if len(b) < len(magic) {
 		return false
@@ -131,6 +137,8 @@ func (d *Digest) Clone(a mem.Allocator = context.allocator) hash.Cloner {
 // From 128 bytes on it is taken with vectors, in adler32_simd.vare. Below that
 // Go's loop runs here: in a function of its own it cost a call, which doubled
 // the time of 8 bytes through clang.
+//
+// vet:borrow p
 func update(d Digest, p []byte) Digest {
 	if simd.Enabled() && len(p) >= 128 {
 		return updateSIMD(d, p)
@@ -164,6 +172,8 @@ func update(d Digest, p []byte) Digest {
 }
 
 // Write adds p to the checksum. It returns len(p) and never fails.
+//
+// vet:borrow p
 func (d *Digest) Write(p []byte) int {
 	*d = update(*d, p)
 	return len(p)
@@ -183,4 +193,6 @@ func (d *Digest) Sum(in [dynamic]byte) [dynamic]byte {
 }
 
 // Checksum returns the Adler-32 checksum of data.
+//
+// vet:borrow data
 func Checksum(data []byte) uint32 { return uint32(update(1, data)) }

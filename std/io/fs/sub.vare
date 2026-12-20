@@ -68,6 +68,9 @@ type Subtree struct {
 // context.allocator that the caller frees, and "" for a name that is not
 // valid. In Go it is fullName, which makes the error: here each method does,
 // since a program can name the tags of an exported one only.
+//
+// vet:borrow name
+// vet:result 1 own
 func (f Subtree) join(name string) string {
 	if !ValidPath(name) {
 		return ""
@@ -90,6 +93,8 @@ func (f Subtree) shorten(name string) (rel string, ok bool) {
 }
 
 // Open opens the named file of the subtree.
+//
+// vet:borrow name
 func (f Subtree) Open(name string, a mem.Allocator = context.allocator) File cant Invalid {
 	if !ValidPath(name) {
 		fail Invalid("invalid argument", op: "open", path: name)
@@ -100,6 +105,8 @@ func (f Subtree) Open(name string, a mem.Allocator = context.allocator) File can
 }
 
 // ReadDir reads the named directory, as the function [ReadDir] does.
+//
+// vet:borrow name
 func (f Subtree) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Invalid {
 	full := f.join(name)
 	if full == "" {
@@ -110,6 +117,8 @@ func (f Subtree) ReadDir(name string, a mem.Allocator = context.allocator) []Dir
 }
 
 // ReadFile reads the named file, as the function [ReadFile] does.
+//
+// vet:borrow name
 func (f Subtree) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Invalid {
 	full := f.join(name)
 	if full == "" {
@@ -121,6 +130,8 @@ func (f Subtree) ReadFile(name string, a mem.Allocator = context.allocator) []by
 
 // ReadLink returns the destination of the named symbolic link, as the function
 // [ReadLink] does.
+//
+// vet:borrow name
 func (f Subtree) ReadLink(name string, a mem.Allocator = context.allocator) string cant Invalid {
 	full := f.join(name)
 	if full == "" {
@@ -144,6 +155,8 @@ func (f Subtree) Lstat(name string) FileInfo cant Invalid {
 // Glob returns the names of the files of the subtree that match pattern, as
 // the function [Glob] does. It fails with InvalidResult when the file system
 // behind it gives a name that is not in the subtree.
+//
+// vet:borrow pattern
 func (f Subtree) Glob(pattern string, a mem.Allocator = context.allocator) []string cant InvalidResult {
 	// Check pattern is well-formed. A bad one is refused by Glob, so that
 	// its tag is the one of a Glob of every file system, Glob.BadPattern.
@@ -178,4 +191,5 @@ func (f Subtree) Glob(pattern string, a mem.Allocator = context.allocator) []str
 // pattern before it opens a file.
 type noFiles struct{}
 
+// vet:borrow name
 func (noFiles) Open(name string, a mem.Allocator = context.allocator) File { return nil }

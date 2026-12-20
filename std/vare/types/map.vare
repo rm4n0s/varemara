@@ -30,6 +30,10 @@ func (check *Checker) isMapIndex(e ast.Expr) bool {
 // mapIndex checks "m[k]" for the map m in x: the key can be assigned to
 // the type of the keys, and the result is a value of the type of the
 // elements, the zero value for a key that the map does not have.
+//
+// vet:borrow x
+// vet:borrow e
+// vet:borrow m
 func (check *Checker) mapIndex(x *operand, e *ast.IndexExpr, m *Map) {
 	x.mode = invalid
 	if len(e.Indices) != 1 {
@@ -48,6 +52,9 @@ func (check *Checker) mapIndex(x *operand, e *ast.IndexExpr, m *Map) {
 }
 
 // builtinDelete checks "delete(m, k)".
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) builtinDelete(x *operand, e *ast.CallExpr) exprKind {
 	x.mode = invalid
 	if !check.argCount(e, "delete", 2, 2) {
@@ -82,6 +89,9 @@ func (check *Checker) builtinDelete(x *operand, e *ast.CallExpr) exprKind {
 // makeMap checks the arguments of "make(map[K]V, ...)" after the type: a
 // number of entries to have room for and an allocator, each of which may
 // be left out.
+//
+// vet:borrow x
+// vet:borrow e
 func (check *Checker) makeMap(x *operand, e *ast.CallExpr, T Type) exprKind {
 	rest := e.Args[1:]
 	if len(rest) > 2 {
@@ -118,6 +128,9 @@ func (check *Checker) makeMap(x *operand, e *ast.CallExpr, T Type) exprKind {
 // "key: value", and a constant key stands once. A literal with elements
 // is the assignments that it stands for, so it takes its memory from the
 // allocator of the context (SPEC §11.3); an empty one is a nil map.
+//
+// vet:borrow e
+// vet:borrow m
 func (check *Checker) mapLit(e *ast.CompositeLit, m *Map) {
 	seen := make(map[string]bool, context.temp)
 	for _, elt := range e.Elts {

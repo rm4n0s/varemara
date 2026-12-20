@@ -46,6 +46,8 @@ func rgbLanes() simd.Mask16x8 {
 
 // fillOverRow does the pixels of one row of drawFillOver: row has four bytes
 // for each, and a is (m - sa) * 0x101.
+//
+// vet:borrow row
 func fillOverRow(row []byte, a, sr, sg, sb, sa uint32) {
 	// The version with vectors is for a source whose alpha has 8 bits (a color
 	// of 8 bits and the images of this package have): (m-sa)*0x101/m is then
@@ -69,6 +71,8 @@ func fillOverRow(row []byte, a, sr, sg, sb, sa uint32) {
 }
 
 // fillOverRowGeneric is the loop of drawFillOver of Go's code over one row.
+//
+// vet:borrow row
 func fillOverRowGeneric(row []byte, a, sr, sg, sb, sa uint32) {
 	for i := 0; i < len(row); i += 4 {
 		dr := &row[i+0]
@@ -84,6 +88,8 @@ func fillOverRowGeneric(row []byte, a, sr, sg, sb, sa uint32) {
 }
 
 // fillOverRowSIMD is fillOverRow for a row of whole vectors: inv is 0xff - sa8.
+//
+// vet:borrow row
 func fillOverRowSIMD(row []byte, inv, sr, sg, sb, sa uint32) {
 	iv := simd.SplatU16x8(uint16(inv))
 	s := simd.U16x8{uint16(sr), uint16(sg), uint16(sb), uint16(sa), uint16(sr), uint16(sg), uint16(sb), uint16(sa)}
@@ -98,6 +104,8 @@ func fillOverRowSIMD(row []byte, inv, sr, sg, sb, sa uint32) {
 // ---- drawFillSrc
 
 // fillSrcRow writes the pixel (r, g, b, a) to each of the pixels of row.
+//
+// vet:borrow row
 func fillSrcRow(row []byte, sr8, sg8, sb8, sa8 uint8) {
 	if simd.Enabled() && len(row) >= 16 {
 		n := len(row) &^ 15
@@ -116,6 +124,8 @@ func fillSrcRow(row []byte, sr8, sg8, sb8, sa8 uint8) {
 }
 
 // fillSrcRowGeneric is the loop of drawFillSrc of Go's code over its first row.
+//
+// vet:borrow row
 func fillSrcRowGeneric(row []byte, sr8, sg8, sb8, sa8 uint8) {
 	for i := 0; i < len(row); i += 4 {
 		row[i+0] = sr8
@@ -131,6 +141,9 @@ func fillSrcRowGeneric(row []byte, sr8, sg8, sb8, sa8 uint8) {
 // right: dst and src have four bytes for each. A vector is read before its
 // destination is written, so a source that is behind the destination in the
 // same memory is read before it is changed.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func copyOverRow(dpix, spix []byte) {
 	if simd.Enabled() && len(dpix) >= 16 {
 		n := len(dpix) &^ 15
@@ -156,6 +169,9 @@ func copyOverRow(dpix, spix []byte) {
 }
 
 // copyOverRowGeneric is the loop of drawCopyOver of Go's code over one row, left to right.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func copyOverRowGeneric(dpix, spix []byte) {
 	for i := 0; i < len(dpix); i += 4 {
 		s := spix[i : i+4]
@@ -175,6 +191,8 @@ func copyOverRowGeneric(dpix, spix []byte) {
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func copyOverRowSIMD(dst, src []byte) {
 	ff := simd.SplatU16x8(0xff)
 	for i := 0; i < len(dst); i += 16 {
@@ -190,6 +208,9 @@ func copyOverRowSIMD(dst, src []byte) {
 // ---- drawNRGBAOver and drawNRGBASrc
 
 // nrgbaOverRow does the pixels of one row of drawNRGBAOver.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func nrgbaOverRow(dpix, spix []byte) {
 	if simd.Enabled() && len(dpix) >= 16 {
 		n := len(dpix) &^ 15
@@ -221,6 +242,9 @@ func nrgbaOverRow(dpix, spix []byte) {
 }
 
 // nrgbaOverRowGeneric is the loop of drawNRGBAOver of Go's code over one row.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func nrgbaOverRowGeneric(dpix, spix []byte) {
 	for i := 0; i < len(dpix); i += 4 {
 		// Convert from non-premultiplied color to pre-multiplied color.
@@ -255,6 +279,8 @@ func nrgbaSource(s simd.U16x8) simd.U16x8 {
 	return rgbLanes().Select(q16(s*a), a<<8+a)
 }
 
+// vet:borrow dst
+// vet:borrow src
 func nrgbaOverRowSIMD(dst, src []byte) {
 	ff := simd.SplatU16x8(0xff)
 	for i := 0; i < len(dst); i += 16 {
@@ -268,6 +294,9 @@ func nrgbaOverRowSIMD(dst, src []byte) {
 }
 
 // nrgbaSrcRow does the pixels of one row of drawNRGBASrc.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func nrgbaSrcRow(dpix, spix []byte) {
 	if simd.Enabled() && len(dpix) >= 16 {
 		n := len(dpix) &^ 15
@@ -291,6 +320,9 @@ func nrgbaSrcRow(dpix, spix []byte) {
 }
 
 // nrgbaSrcRowGeneric is the loop of drawNRGBASrc of Go's code over one row.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func nrgbaSrcRowGeneric(dpix, spix []byte) {
 	for i := 0; i < len(dpix); i += 4 {
 		// Convert from non-premultiplied color to pre-multiplied color.
@@ -308,6 +340,8 @@ func nrgbaSrcRowGeneric(dpix, spix []byte) {
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func nrgbaSrcRowSIMD(dst, src []byte) {
 	rgb := rgbLanes()
 	k := simd.SplatU16x8(1)
@@ -328,6 +362,9 @@ func nrgbaSrcRowSIMD(dst, src []byte) {
 
 // grayRow does the pixels of one row of drawGray: dst has four bytes for
 // each, src one.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func grayRow(dpix, spix []byte) {
 	// Below 32 pixels the loop is as fast: the vectors are for the rows that
 	// are longer (docs/SIMD.md).
@@ -347,6 +384,9 @@ func grayRow(dpix, spix []byte) {
 }
 
 // grayRowGeneric is the loop of drawGray of Go's code over one row.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func grayRowGeneric(dpix, spix []byte) {
 	for i, si := 0, 0; i < len(dpix); i, si = i+4, si+1 {
 		p := spix[si]
@@ -358,6 +398,8 @@ func grayRowGeneric(dpix, spix []byte) {
 	}
 }
 
+// vet:borrow dst
+// vet:borrow src
 func grayRowSIMD(dst, src []byte) {
 	alpha := simd.SplatU32x4(0xff000000)
 	for si := 0; si < len(src); si += 16 {
@@ -376,6 +418,9 @@ func grayRowSIMD(dst, src []byte) {
 
 // cmykRow does the pixels of one row of drawCMYK: dst and src have four bytes
 // for each.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func cmykRow(dpix, spix []byte) {
 	if simd.Enabled() && len(dpix) >= 16 {
 		n := len(dpix) &^ 15
@@ -391,6 +436,9 @@ func cmykRow(dpix, spix []byte) {
 }
 
 // cmykRowGeneric is the loop of drawCMYK of Go's code over one row.
+//
+// vet:borrow dpix
+// vet:borrow spix
 func cmykRowGeneric(dpix, spix []byte) {
 	for i := 0; i < len(dpix); i += 4 {
 		s := spix[i : i+4]
@@ -408,6 +456,8 @@ func cmykPixel(s simd.U16x8) simd.U16x8 {
 	return rgbLanes().Select(q16((ff-s)*(ff-alpha(s)))>>8, ff)
 }
 
+// vet:borrow dst
+// vet:borrow src
 func cmykRowSIMD(dst, src []byte) {
 	rgb := rgbLanes()
 	ff := simd.SplatU16x8(0xff)
@@ -428,6 +478,8 @@ func cmykRowSIMD(dst, src []byte) {
 
 // fillByteRow writes v to every byte of row: the first row of a rectangle of a
 // Paletted image that is filled with one color.
+//
+// vet:borrow row
 func fillByteRow(row []byte, v uint8) {
 	if simd.Enabled() && len(row) >= 16 {
 		n := len(row) &^ 15
@@ -444,6 +496,8 @@ func fillByteRow(row []byte, v uint8) {
 
 // fillByteRowGeneric is the loop of DrawMask of Go's code that fills a row of a
 // Paletted image.
+//
+// vet:borrow row
 func fillByteRowGeneric(row []byte, colorIndex uint8) {
 	for i := range row {
 		row[i] = colorIndex

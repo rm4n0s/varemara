@@ -53,6 +53,8 @@ func (check *Checker) cDirectives() {
 }
 
 // isHeader reports whether s is a header as C's #include has it.
+//
+// vet:borrow s
 func isHeader(s string) bool {
 	if len(s) < 3 {
 		return false
@@ -65,6 +67,10 @@ func isHeader(s string) bool {
 // the directive dir, "//vare:extern [NAME]": a constant or a macro of a C
 // header, whose value the variable has when the program starts (SPEC
 // §14.5). It has a type and no value, and nothing assigns to it.
+//
+// vet:borrow obj
+// vet:borrow d
+// vet:borrow dir
 func (check *Checker) externVar(obj *Var, d *declInfo, dir *ast.Directive) {
 	at := obj.Pos()
 	name := obj.name

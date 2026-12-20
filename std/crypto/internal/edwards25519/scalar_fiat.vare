@@ -72,6 +72,8 @@ type fiatScalarNonMontgomeryDomainFieldElement [4]uint64
 // Output Bounds:
 //
 //	out1: [0x0 ~> 0xffffffffffffffff]
+//
+// vet:borrow out1
 func fiatScalarCmovznzU64(out1 *uint64, arg1 fiatScalarUint1, arg2 uint64, arg3 uint64) {
 	x1 := (uint64(arg1) * 0xffffffffffffffff)
 	x2 := ((x1 & arg3) | ((^x1) & arg2))
@@ -89,6 +91,10 @@ func fiatScalarCmovznzU64(out1 *uint64, arg1 fiatScalarUint1, arg2 uint64, arg3 
 //
 //	eval (from_montgomery out1) mod m = (eval (from_montgomery arg1) * eval (from_montgomery arg2)) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
+// vet:borrow arg2
 func fiatScalarMul(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScalarMontgomeryDomainFieldElement, arg2 *fiatScalarMontgomeryDomainFieldElement) {
 	x1 := arg1[1]
 	x2 := arg1[2]
@@ -218,6 +224,10 @@ func fiatScalarMul(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScala
 //
 //	eval (from_montgomery out1) mod m = (eval (from_montgomery arg1) + eval (from_montgomery arg2)) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
+// vet:borrow arg2
 func fiatScalarAdd(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScalarMontgomeryDomainFieldElement, arg2 *fiatScalarMontgomeryDomainFieldElement) {
 	x1, x2 := bits.Add64(arg1[0], arg2[0], uint64(0x0))
 	x3, x4 := bits.Add64(arg1[1], arg2[1], uint64(fiatScalarUint1(x2)))
@@ -253,6 +263,10 @@ func fiatScalarAdd(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScala
 //
 //	eval (from_montgomery out1) mod m = (eval (from_montgomery arg1) - eval (from_montgomery arg2)) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
+// vet:borrow arg2
 func fiatScalarSub(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScalarMontgomeryDomainFieldElement, arg2 *fiatScalarMontgomeryDomainFieldElement) {
 	x1, x2 := bits.Sub64(arg1[0], arg2[0], uint64(0x0))
 	x3, x4 := bits.Sub64(arg1[1], arg2[1], uint64(fiatScalarUint1(x2)))
@@ -280,6 +294,9 @@ func fiatScalarSub(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScala
 //
 //	eval (from_montgomery out1) mod m = -eval (from_montgomery arg1) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
 func fiatScalarOpp(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScalarMontgomeryDomainFieldElement) {
 	x1, x2 := bits.Sub64(uint64(0x0), arg1[0], uint64(0x0))
 	x3, x4 := bits.Sub64(uint64(0x0), arg1[1], uint64(fiatScalarUint1(x2)))
@@ -314,6 +331,9 @@ func fiatScalarOpp(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScala
 // Output Bounds:
 //
 //	out1: [0x0 ~> 0xffffffffffffffff]
+//
+// vet:borrow out1
+// vet:borrow arg1
 func fiatScalarNonzero(out1 *uint64, arg1 *[4]uint64) {
 	x1 := (arg1[0] | (arg1[1] | (arg1[2] | arg1[3])))
 	*out1 = x1
@@ -329,6 +349,9 @@ func fiatScalarNonzero(out1 *uint64, arg1 *[4]uint64) {
 //
 //	eval out1 mod m = (eval arg1 * ((2^64)⁻¹ mod m)^4) mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
 func fiatScalarFromMontgomery(out1 *fiatScalarNonMontgomeryDomainFieldElement, arg1 *fiatScalarMontgomeryDomainFieldElement) {
 	x1 := arg1[0]
 	_, x2 := bits.Mul64(x1, 0xd2b51da312547e1b)
@@ -402,6 +425,9 @@ func fiatScalarFromMontgomery(out1 *fiatScalarNonMontgomeryDomainFieldElement, a
 //
 //	eval (from_montgomery out1) mod m = eval arg1 mod m
 //	0 ≤ eval out1 < m
+//
+// vet:borrow out1
+// vet:borrow arg1
 func fiatScalarToMontgomery(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *fiatScalarNonMontgomeryDomainFieldElement) {
 	x1 := arg1[1]
 	x2 := arg1[2]
@@ -520,6 +546,9 @@ func fiatScalarToMontgomery(out1 *fiatScalarMontgomeryDomainFieldElement, arg1 *
 // Output Bounds:
 //
 //	out1: [[0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0xff], [0x0 ~> 0x1f]]
+//
+// vet:borrow out1
+// vet:borrow arg1
 func fiatScalarToBytes(out1 *[32]uint8, arg1 *[4]uint64) {
 	x1 := arg1[3]
 	x2 := arg1[2]
@@ -633,6 +662,9 @@ func fiatScalarToBytes(out1 *[32]uint8, arg1 *[4]uint64) {
 // Output Bounds:
 //
 //	out1: [[0x0 ~> 0xffffffffffffffff], [0x0 ~> 0xffffffffffffffff], [0x0 ~> 0xffffffffffffffff], [0x0 ~> 0x1fffffffffffffff]]
+//
+// vet:borrow out1
+// vet:borrow arg1
 func fiatScalarFromBytes(out1 *[4]uint64, arg1 *[32]uint8) {
 	x1 := (uint64(arg1[31]) << 56)
 	x2 := (uint64(arg1[30]) << 48)

@@ -59,6 +59,8 @@ var (
 
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (z nat) String(a mem.Allocator = context.allocator) string {
 	var stk stack
 	defer stk.free()
@@ -69,6 +71,9 @@ func (z nat) String(a mem.Allocator = context.allocator) string {
 }
 
 // norm returns x without its leading 0 digits.
+//
+// vet:borrow x
+// vet:result 1 borrow x
 func norm(x []Word) []Word {
 	i := len(x)
 	for i > 0 && x[i-1] == 0 {
@@ -101,6 +106,8 @@ func (z nat) make(n int) nat {
 
 // offset returns at which word of the memory of z the slice x starts, or -1
 // when x is not in it.
+//
+// vet:borrow x
 func (z nat) offset(x []Word) int {
 	if cap(z) == 0 || len(x) == 0 {
 		return -1
@@ -115,6 +122,8 @@ func (z nat) offset(x []Word) int {
 }
 
 // alias reports whether x is a part of the memory of z.
+//
+// vet:borrow x
 func alias(z nat, x []Word) bool {
 	return z.offset(x) >= 0
 }
@@ -159,12 +168,15 @@ func (z nat) setUint64(x uint64) nat {
 	return z
 }
 
+// vet:borrow x
 func (z nat) set(x []Word) nat {
 	z, x, _ = z.makeFor(len(x), x, nil)
 	copy(z[:], x)
 	return z
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z nat) add(x, y []Word) nat {
 	m := len(x)
 	n := len(y)
@@ -189,6 +201,11 @@ func (z nat) add(x, y []Word) nat {
 
 // sumTo sets z to x + y. It needs one word more than the longer of the two
 // has. z may be x or y.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
+// vet:result 1 borrow z
 func sumTo(z, x, y []Word) []Word {
 	if len(x) < len(y) {
 		x, y = y, x
@@ -205,6 +222,8 @@ func sumTo(z, x, y []Word) []Word {
 	return norm(z[:m+1])
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z nat) sub(x, y []Word) nat {
 	z, x, y = z.makeFor(len(x), x, y)
 	z = z[:len(subTo(z[:], x, y))]
@@ -212,6 +231,11 @@ func (z nat) sub(x, y []Word) nat {
 }
 
 // subTo sets z to x - y. It needs as many words as x has. z may be x or y.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
+// vet:result 1 borrow z
 func subTo(z, x, y []Word) []Word {
 	m := len(x)
 	n := len(y)
@@ -232,6 +256,11 @@ func subTo(z, x, y []Word) []Word {
 
 // diffTo sets z to |x - y| and reports whether x < y. It needs as many
 // words as the longer of the two has.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
+// vet:result 1 borrow z
 func diffTo(z, x, y []Word) (d []Word, neg bool) {
 	if cmp(x, y) < 0 {
 		return subTo(z, y, x), true
@@ -239,9 +268,13 @@ func diffTo(z, x, y []Word) (d []Word, neg bool) {
 	return subTo(z, x, y), false
 }
 
+// vet:borrow y
 func (x nat) cmp(y []Word) (r int) { return cmp(x[:], y) }
 
 // cmp compares x and y, which are both normalized.
+//
+// vet:borrow x
+// vet:borrow y
 func cmp(x, y []Word) (r int) {
 	m := len(x)
 	n := len(y)
@@ -278,6 +311,12 @@ func cmp(x, y []Word) (r int) {
 // In the terminology of that paper, this is an "Almost Montgomery Multiplication":
 // x and y are required to satisfy 0 <= z < 2**(n*_W) and then the result
 // z is guaranteed to satisfy 0 <= z < 2**(n*_W), but it may not be < m.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
+// vet:result 1 borrow z
 func montgomery(z, x, y, m []Word, k Word, n int) []Word {
 	// This code assumes x, y, m are all the same length, n.
 	// (required by addMulVVW and the for loop).
@@ -314,6 +353,9 @@ func montgomery(z, x, y, m []Word, k Word, n int) []Word {
 // addTo implements z += x; z must be long enough.
 // (we don't use nat.add because we need z to stay the same
 // slice, and we don't need to normalize z after each addition)
+//
+// vet:borrow z
+// vet:borrow x
 func addTo(z, x []Word) {
 	if n := len(x); n > 0 {
 		if c := addVV(z[:n], z[:n], x[:n]); c != 0 {
@@ -327,6 +369,8 @@ func addTo(z, x []Word) {
 // mulRange computes the product of all the unsigned integers in the
 // range [a, b] inclusively. If a > b (empty range), the result is 1.
 // The caller may pass stk == nil to request that mulRange obtain and release one itself.
+//
+// vet:borrow stk
 func (z nat) mulRange(stk *stack, a, b uint64) nat {
 	switch {
 	case a == 0:
@@ -524,6 +568,8 @@ func (s *stack) nat(n int) []Word {
 }
 
 // copy returns a copy of x, allocated on the stack.
+//
+// vet:borrow x
 func (s *stack) copy(x []Word) []Word {
 	z := s.nat(len(x))
 	copy(z, x)
@@ -531,6 +577,8 @@ func (s *stack) copy(x []Word) []Word {
 }
 
 // pred returns x - 1 for an x > 0, allocated on the stack.
+//
+// vet:borrow x
 func (s *stack) pred(x []Word) []Word {
 	return subTo(s.nat(len(x)), x, natOne[:])
 }
@@ -558,6 +606,8 @@ func (x nat) bitLen() int { return bitLen(x[:]) }
 
 // bitLen returns the length of x in bits.
 // Unlike most functions, it works even if x is not normalized.
+//
+// vet:borrow x
 func bitLen(x []Word) int {
 	// This function is used in cryptographic operations. It must not leak
 	// anything but the Int's sign and bit size through side-channels. Any
@@ -582,6 +632,8 @@ func (x nat) trailingZeroBits() uint { return trailingZeroBits(x[:]) }
 
 // trailingZeroBits returns the number of consecutive least significant zero
 // bits of x.
+//
+// vet:borrow x
 func trailingZeroBits(x []Word) uint {
 	if len(x) == 0 {
 		return 0
@@ -595,6 +647,8 @@ func trailingZeroBits(x []Word) uint {
 }
 
 // isPow2 returns i, true when x == 2**i and 0, false otherwise.
+//
+// vet:borrow x
 func isPow2(x []Word) (uint, bool) {
 	var i uint
 	for x[i] == 0 {
@@ -607,6 +661,8 @@ func isPow2(x []Word) (uint, bool) {
 }
 
 // z = x << s
+//
+// vet:borrow x
 func (z nat) lsh(x []Word, s uint) nat {
 	if s == 0 {
 		return z.set(x)
@@ -621,6 +677,8 @@ func (z nat) lsh(x []Word, s uint) nat {
 }
 
 // lshLen returns how many words lshTo needs.
+//
+// vet:borrow x
 func lshLen(x []Word, s uint) int {
 	if s/_W > uint(maxInt-len(x)-1) {
 		panic("math/big: number too large")
@@ -629,6 +687,10 @@ func lshLen(x []Word, s uint) int {
 }
 
 // lshTo sets z to x << s. It needs lshLen(x, s) words. z may be x.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:result 1 borrow z
 func lshTo(z, x []Word, s uint) []Word {
 	m := len(x)
 	if m == 0 {
@@ -650,6 +712,8 @@ func lshTo(z, x []Word, s uint) []Word {
 }
 
 // z = x >> s
+//
+// vet:borrow x
 func (z nat) rsh(x []Word, s uint) nat {
 	if s == 0 {
 		return z.set(x)
@@ -664,6 +728,10 @@ func (z nat) rsh(x []Word, s uint) nat {
 }
 
 // rshTo sets z to x >> s. It needs len(x) - s/_W words. z may be x.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:result 1 borrow z
 func rshTo(z, x []Word, s uint) []Word {
 	m := len(x)
 	if s/_W >= uint(m) {
@@ -682,6 +750,7 @@ func rshTo(z, x []Word, s uint) []Word {
 	return norm(z)
 }
 
+// vet:borrow x
 func (z nat) setBit(x []Word, i uint, b uint) nat {
 	j := int(i / _W)
 	m := Word(1) << (i % _W)
@@ -713,6 +782,8 @@ func (z nat) setBit(x []Word, i uint, b uint) nat {
 func (x nat) bit(i uint) uint { return bit(x[:], i) }
 
 // bit returns the value of the i'th bit, with lsb == bit 0.
+//
+// vet:borrow x
 func bit(x []Word, i uint) uint {
 	j := i / _W
 	if j >= uint(len(x)) {
@@ -724,6 +795,8 @@ func bit(x []Word, i uint) uint {
 
 // sticky returns 1 if there's a 1 bit within the
 // i least significant bits, otherwise it returns 0.
+//
+// vet:borrow x
 func sticky(x []Word, i uint) uint {
 	j := i / _W
 	if j >= uint(len(x)) {
@@ -744,6 +817,8 @@ func sticky(x []Word, i uint) uint {
 	return 0
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z nat) and(x, y []Word) nat {
 	m := len(x)
 	n := len(y)
@@ -761,6 +836,8 @@ func (z nat) and(x, y []Word) nat {
 }
 
 // trunc returns z = x mod 2ⁿ.
+//
+// vet:borrow x
 func (z nat) trunc(x []Word, n uint) nat {
 	z, x, _ = z.makeFor(truncLen(x, n), x, nil)
 	z = z[:len(truncTo(z[:], x, n))]
@@ -768,6 +845,8 @@ func (z nat) trunc(x []Word, n uint) nat {
 }
 
 // truncLen returns how many words truncTo needs.
+//
+// vet:borrow x
 func truncLen(x []Word, n uint) int {
 	w := n / _W
 	if n%_W != 0 {
@@ -780,6 +859,10 @@ func truncLen(x []Word, n uint) int {
 }
 
 // truncTo sets z to x mod 2ⁿ. It needs truncLen(x, n) words. z may be x.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:result 1 borrow z
 func truncTo(z, x []Word, n uint) []Word {
 	w := truncLen(x, n)
 	z = z[:w]
@@ -790,6 +873,8 @@ func truncTo(z, x []Word, n uint) []Word {
 	return norm(z)
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z nat) andNot(x, y []Word) nat {
 	m := len(x)
 	n := len(y)
@@ -807,6 +892,8 @@ func (z nat) andNot(x, y []Word) nat {
 	return z.norm()
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z nat) or(x, y []Word) nat {
 	if len(x) < len(y) {
 		x, y = y, x
@@ -824,6 +911,8 @@ func (z nat) or(x, y []Word) nat {
 	return z.norm()
 }
 
+// vet:borrow x
+// vet:borrow y
 func (z nat) xor(x, y []Word) nat {
 	if len(x) < len(y) {
 		x, y = y, x
@@ -843,6 +932,9 @@ func (z nat) xor(x, y []Word) nat {
 
 // random creates a random integer in [0..limit), using the space in z if
 // possible. n is the bit length of limit.
+//
+// vet:borrow rand
+// vet:borrow limit
 func (z nat) random(rand *rand.Rand, limit []Word, n int) nat {
 	var stk stack
 	defer stk.free()
@@ -856,6 +948,11 @@ func (z nat) random(rand *rand.Rand, limit []Word, n int) nat {
 
 // randomTo is random. It needs as many words as limit has, and z is no
 // alias for limit.
+//
+// vet:borrow z
+// vet:borrow rand
+// vet:borrow limit
+// vet:result 1 borrow z
 func randomTo(z []Word, rand *rand.Rand, limit []Word, n int) []Word {
 	z = z[:len(limit)]
 	bitLengthOfMSW := uint(n % _W)
@@ -892,6 +989,11 @@ func randomTo(z []Word, rand *rand.Rand, limit []Word, n int) []Word {
 //
 // The whole calculation is done on the stack, and z is set at its end: x, y
 // and m may be the words of z.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
 func (z nat) expNN(stk *stack, x, y, m []Word, slow bool) nat {
 	// x**y mod 1 == 0
 	if len(m) == 1 && m[0] == 1 {
@@ -940,6 +1042,11 @@ func (z nat) expNN(stk *stack, x, y, m []Word, slow bool) nat {
 }
 
 // expMod returns x**y mod m for x, y > 0 and m > 1, on the stack.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
 func expMod(stk *stack, x, y, m []Word, slow bool) []Word {
 	// If the exponent is large, we use the Montgomery method for odd values,
 	// and a 4-bit, windowed exponentiation for powers of two,
@@ -1002,6 +1109,10 @@ func (s *stack) natFor(n, want int) []Word {
 }
 
 // pow returns x**y for x, y > 1, on the stack.
+//
+// vet:borrow stk
+// vet:borrow x
+// vet:borrow y
 func pow(stk *stack, x, y []Word) []Word {
 	// The result has at most bitLen(x)*y bits. A number beside it needs one
 	// word more than its value does: the product of two numbers has as many
@@ -1037,6 +1148,13 @@ func pow(stk *stack, x, y []Word) []Word {
 // For more details, see Ç. K. Koç, “Montgomery Reduction with Even Modulus”,
 // IEE Proceedings: Computers and Digital Techniques, 141(5) 314-316, September 1994.
 // http://www.people.vcu.edu/~jwang3/CMSC691/j34monex.pdf
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
+// vet:result 1 borrow z
 func expNNMontgomeryEven(stk *stack, z, x, y, m []Word) []Word {
 	// Split m = m₁ × m₂ where m₁ = 2ⁿ
 	n := trailingZeroBits(m)
@@ -1084,6 +1202,12 @@ func expNNMontgomeryEven(stk *stack, z, x, y, m []Word) []Word {
 
 // expNNWindowed calculates x**y mod m using a fixed, 4-bit window,
 // where m = 2**logM.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
+// vet:result 1 borrow z
 func expNNWindowed(stk *stack, z, x, y []Word, logM uint) []Word {
 	if len(y) <= 1 {
 		panic("big: misuse of expNNWindowed")
@@ -1159,6 +1283,12 @@ func expNNWindowed(stk *stack, z, x, y []Word, logM uint) []Word {
 }
 
 // sqrTruncTo sets z to x*x mod 2ⁿ, with the product in zz. z may be x.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow zz
+// vet:borrow x
+// vet:result 1 borrow z
 func sqrTruncTo(stk *stack, z, zz, x []Word, n uint) []Word {
 	p := zz[:2*len(x)]
 	sqrTo(stk, p, x)
@@ -1166,6 +1296,13 @@ func sqrTruncTo(stk *stack, z, zz, x []Word, n uint) []Word {
 }
 
 // mulTruncTo sets z to x*y mod 2ⁿ, with the product in zz. z may be x or y.
+//
+// vet:borrow stk
+// vet:borrow z
+// vet:borrow zz
+// vet:borrow x
+// vet:borrow y
+// vet:result 1 borrow z
 func mulTruncTo(stk *stack, z, zz, x, y []Word, n uint) []Word {
 	p := zz[:len(x)+len(y)]
 	mulTo(stk, p, x, y)
@@ -1174,6 +1311,13 @@ func mulTruncTo(stk *stack, z, zz, x, y []Word, n uint) []Word {
 
 // expNNMontgomery calculates x**y mod m using a fixed, 4-bit window.
 // Uses Montgomery representation.
+//
+// vet:borrow stk
+// vet:borrow res
+// vet:borrow x
+// vet:borrow y
+// vet:borrow m
+// vet:result 1 borrow res
 func expNNMontgomery(stk *stack, res, x, y, m []Word) []Word {
 	numWords := len(m)
 
@@ -1264,6 +1408,9 @@ func expNNMontgomery(stk *stack, res, x, y, m []Word) []Word {
 }
 
 // extend returns x with leading 0 digits, n words in all, on the stack.
+//
+// vet:borrow stk
+// vet:borrow x
 func extend(stk *stack, x []Word, n int) []Word {
 	z := stk.nat(n)
 	clear(z[copy(z, x):])
@@ -1274,6 +1421,9 @@ func extend(stk *stack, x []Word, n int) []Word {
 // The value of z is encoded in the slice buf[i:]. If the value of z
 // cannot be represented in buf, bytesTo panics. The number i of unused
 // bytes at the beginning of buf is returned as result.
+//
+// vet:borrow buf
+// vet:borrow z
 func bytesTo(buf []byte, z []Word) (i int) {
 	// This function is used in cryptographic operations. It must not leak
 	// anything but the Int's sign and bit size through side-channels. Any
@@ -1302,6 +1452,8 @@ func bytesTo(buf []byte, z []Word) (i int) {
 }
 
 // bigEndianWord returns the contents of buf interpreted as a big-endian encoded Word value.
+//
+// vet:borrow buf
 func bigEndianWord(buf []byte) Word {
 	if _W == 64 {
 		return Word(byteorder.BEUint64(buf))
@@ -1311,6 +1463,8 @@ func bigEndianWord(buf []byte) Word {
 
 // setBytes interprets buf as the bytes of a big-endian unsigned
 // integer, sets z to that value, and returns z.
+//
+// vet:borrow buf
 func (z nat) setBytes(buf []byte) nat {
 	z = z.make((len(buf) + _S - 1) / _S)
 
@@ -1333,6 +1487,9 @@ func (z nat) setBytes(buf []byte) nat {
 
 // sqrt sets z = ⌊√x⌋
 // The caller may pass stk == nil to request that sqrt obtain and release one itself.
+//
+// vet:borrow stk
+// vet:borrow x
 func (z nat) sqrt(stk *stack, x []Word) nat {
 	var own stack
 	defer own.free()
@@ -1344,6 +1501,8 @@ func (z nat) sqrt(stk *stack, x []Word) nat {
 }
 
 // sqrt returns ⌊√x⌋, on the stack.
+//
+// vet:borrow stk
 func sqrt(stk *stack, x []Word) []Word {
 	if cmp(x, natOne[:]) <= 0 {
 		return x
@@ -1375,6 +1534,9 @@ func sqrt(stk *stack, x []Word) []Word {
 }
 
 // subMod2N returns z = (x - y) mod 2ⁿ.
+//
+// vet:borrow x
+// vet:borrow y
 func (z nat) subMod2N(x, y []Word, n uint) nat {
 	var stk stack
 	defer stk.free()
@@ -1383,6 +1545,11 @@ func (z nat) subMod2N(x, y []Word, n uint) nat {
 
 // subMod2NTo sets z to (x - y) mod 2ⁿ. It needs as many words as n bits
 // have.
+//
+// vet:borrow z
+// vet:borrow x
+// vet:borrow y
+// vet:result 1 borrow z
 func subMod2NTo(z, x, y []Word, n uint) []Word {
 	// Go calculates 1 + ^(y - x) when x - y < 0; x - y with a borrow that is
 	// dropped is that number.

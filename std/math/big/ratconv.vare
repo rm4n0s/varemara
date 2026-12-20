@@ -55,6 +55,8 @@ func (z *Rat) Scan(s fmt.ScanState, ch rune) cant InvalidVerb, InvalidSyntax {
 // is too large, the operation may fail.
 // The entire string, not just a prefix, must be valid for success. If the
 // operation failed, the value of z is undefined but the returned value is nil.
+//
+// vet:borrow s
 func (z *Rat) SetString(s string) (*Rat, bool) {
 	if len(s) == 0 {
 		return nil, false
@@ -305,6 +307,8 @@ func scanExponent(r io.ByteScanner, base2ok, sepOk bool) (exp int64, base int) c
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (x *Rat) String(a mem.Allocator = context.allocator) string {
 	return stringOf(x.marshal(make([dynamic]byte, 0, x.textLen(), a)))
 }
@@ -333,6 +337,8 @@ func (x *Rat) marshal(buf [dynamic]byte) [dynamic]byte {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (x *Rat) RatString(a mem.Allocator = context.allocator) string {
 	if x.IsInt() {
 		return x.a.String(a)
@@ -346,6 +352,8 @@ func (x *Rat) RatString(a mem.Allocator = context.allocator) string {
 //
 // Allocates: the string is one block of a, which the caller frees with
 // strings.Free(s, a).
+//
+// vet:result 1 own
 func (x *Rat) FloatString(prec int, a mem.Allocator = context.allocator) string {
 	var stk stack
 	defer stk.free()

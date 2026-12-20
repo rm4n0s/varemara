@@ -49,6 +49,8 @@ var networks = [...]network{
 
 // parseNetwork returns the network of a name, for a function that takes the
 // networks of some kinds. It fails with UnknownNetwork.
+//
+// vet:borrow name
 func parseNetwork(name string, want ...kind) network cant UnknownNetwork {
 	for i := range networks {
 		if networks[i].name != name {
@@ -110,6 +112,8 @@ func (e *endpoint) sockaddr(family int) (s runtime.SockAddr) cant WrongFamily, P
 }
 
 // endpointOf returns the address that the system gave.
+//
+// vet:borrow s
 func endpointOf(s *runtime.SockAddr) (e endpoint) {
 	switch s.Family() {
 	case runtime.AF_INET:
@@ -171,6 +175,8 @@ func zoneName(index uint32) string {
 
 // keepZone returns a name that stays for as long as the program runs: a zone that
 // stands in a file, whose text goes.
+//
+// vet:borrow zone
 func keepZone(zone string) string {
 	if zone == "" {
 		return ""
@@ -189,6 +195,8 @@ func keepZone(zone string) string {
 }
 
 // zoneIndex returns the number of the interface that zone names, 0 for none.
+//
+// vet:borrow zone
 func zoneIndex(zone string) uint32 {
 	if zone == "" {
 		return 0
@@ -273,6 +281,9 @@ func supportsIPv4map() bool { ipStack.once.Do(probeIPStack); return ipStack.both
 // Otherwise guess: If the addresses are IPv4 then returns AF_INET,
 // or else returns AF_INET6. It also returns a boolean value what
 // designates IPV6_V6ONLY option.
+//
+// vet:borrow laddr
+// vet:borrow raddr
 func favoriteAddrFamily(net network, laddr, raddr *endpoint, listen bool) (family int, ipv6only bool) {
 	switch net.only {
 	case '4':
@@ -320,6 +331,8 @@ type request struct {
 //
 // Their metadata is "op" ("dial" or "listen"), "net", "addr", "call" (the one that
 // failed, "connect"), "errno" and "text".
+//
+// vet:borrow fd
 func openSocket(fd *netfd.FD, r request) cant Timeout, Refused, Unreachable, AddrInUse, Permission, NotExist, Failed {
 	family, kind, v6only, listen := runtime.AF_UNIX, runtime.SOCK_STREAM, false, r.raddr == nil
 	switch r.net.kind {
@@ -509,6 +522,8 @@ func (c *conn) socket(own *datagram) (*conn, *datagram) {
 
 // where returns the address for the metadata of an error, which the caller
 // frees: the one of the other side when there is one.
+//
+// vet:result 1 own
 func (c *conn) where() string {
 	if c.remote != nil {
 		return c.remote.String()
@@ -542,6 +557,8 @@ func (c *conn) ends() (local, remote string) {
 
 // sender is the address that a packet came from: the other side of the
 // connection where the system names none, as on a stream.
+//
+// vet:borrow from
 func (c *conn) sender(from *runtime.SockAddr) string {
 	switch from.Family() {
 	case runtime.AF_INET, runtime.AF_INET6:
@@ -560,6 +577,7 @@ func (c *conn) sender(from *runtime.SockAddr) string {
 // of no bytes is sent, and nothing of a stream.
 func (c *conn) written(n int) bool { return n > 0 || c.fd.Kind != runtime.SOCK_STREAM }
 
+// vet:borrow b
 func (c *conn) Read(b []byte) (n int) cant EOF, Timeout, Closed, Reset, Failed {
 	n, why, e := c.fd.Read(b)
 	switch why {
@@ -583,6 +601,7 @@ func (c *conn) Read(b []byte) (n int) cant EOF, Timeout, Closed, Reset, Failed {
 	fail Failed("system error", op: "read", net: c.net, addr: at, errno: e, text: errno.Text(e))
 }
 
+// vet:borrow b
 func (c *conn) Write(b []byte) (n int) cant Timeout, Closed, Reset, Failed {
 	n, why, e := c.fd.Write(b)
 	switch why {
@@ -605,6 +624,8 @@ func (c *conn) Write(b []byte) (n int) cant Timeout, Closed, Reset, Failed {
 }
 
 // writeBuffers is Write for several runs of bytes.
+//
+// vet:borrow v
 func (c *conn) writeBuffers(v *Buffers) int64 cant Timeout, Closed, Reset, Failed grows Written {
 	n, why, e := c.fd.WriteBuffers([][]byte(*v))
 	v.consume(int64(n))
@@ -696,6 +717,8 @@ func (c *conn) control(do func(fd int)) cant Closed {
 
 // ReadFrom takes the next datagram. The address is kept in the connection; for a
 // call that has a datagram of its own it is nil, and the call has who sent it.
+//
+// vet:borrow p
 func (c *conn) ReadFrom(p []byte) (n int, addr Addr) cant EOF, Timeout, Closed, Failed grows Read {
 	var own datagram
 	s, d := c.socket(&own)
@@ -735,6 +758,8 @@ func (c *conn) ReadFrom(p []byte) (n int, addr Addr) cant EOF, Timeout, Closed, 
 }
 
 // udpAddrOf returns who sent a datagram of IP, and no address for another one.
+//
+// vet:borrow from
 func udpAddrOf(from *runtime.SockAddr) UDPAddr {
 	switch from.Family() {
 	case runtime.AF_INET, runtime.AF_INET6:
@@ -746,6 +771,8 @@ func udpAddrOf(from *runtime.SockAddr) UDPAddr {
 
 // keep writes the address that a datagram came from into the memory of the
 // connection, and returns it; nil for a socket without a name.
+//
+// vet:borrow from
 func (m *packets) keep(from *runtime.SockAddr, net string) Addr {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
@@ -768,6 +795,8 @@ func (m *packets) keep(from *runtime.SockAddr, net string) Addr {
 // It fails with WriteToConnected for an address when the connection has another
 // side, with MissingAddress when it has none, and with WrongAddress for the
 // address of another network.
+//
+// vet:borrow p
 func (c *conn) WriteTo(p []byte, addr Addr) (n int) cant WriteToConnected, MissingAddress, WrongAddress, Timeout, Closed, Failed grows Written {
 	var own datagram
 	s, d := c.socket(&own)
@@ -849,6 +878,8 @@ type listener struct {
 
 // where returns the address for the metadata of an error, which the caller frees;
 // "" for a listener that the program made, which listens nowhere.
+//
+// vet:result 1 own
 func (l *listener) where() string {
 	if l.local == nil {
 		return ""

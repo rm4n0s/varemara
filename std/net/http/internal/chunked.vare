@@ -158,6 +158,8 @@ func (cr *ChunkedReader) chunkHeaderAvailable() bool {
 // Read reads the data of the chunks. It fails with EOF after the last chunk, and
 // with UnexpectedEOF when the input ends before it. The error of the reader is
 // passed on. Every later Read fails as the first did.
+//
+// vet:borrow b
 func (cr *ChunkedReader) Read(b []uint8) (n int) cant EOF, UnexpectedEOF, LineTooLong, BareLF, InvalidCR, Malformed, TooMuchNonData, EmptyLength, InvalidByte, LengthTooLarge {
 	n = cr.read(b)
 	if n > 0 {
@@ -192,6 +194,8 @@ func (cr *ChunkedReader) Read(b []uint8) (n int) cant EOF, UnexpectedEOF, LineTo
 
 // read is Go's Read. It returns the number of bytes, and cr.end says why there
 // are no more.
+//
+// vet:borrow b
 func (cr *ChunkedReader) read(b []uint8) (n int) {
 	for cr.end == readOK {
 		if cr.checkEnd {
@@ -249,6 +253,8 @@ func (cr *ChunkedReader) read(b []uint8) (n int) {
 // Give up if the line exceeds maxLineLength.
 // The returned bytes are owned by the bufio.Reader
 // so they are only valid until the next bufio read.
+//
+// vet:borrow b
 func readChunkLine(b *bufio.Reader) ([]byte, readEnd, error) {
 	p, err := b.ReadSlice('\n')
 	if err == nil && (len(p) == 0 || p[len(p)-1] != '\n') {
@@ -286,6 +292,8 @@ func readChunkLine(b *bufio.Reader) ([]byte, readEnd, error) {
 	return p, readOK, nil
 }
 
+// vet:borrow b
+// vet:result 1 borrow b
 func trimTrailingWhitespace(b []byte) []byte {
 	for len(b) > 0 && isOWS(b[len(b)-1]) {
 		b = b[:len(b)-1]
@@ -304,6 +312,9 @@ func isOWS(b byte) bool {
 //	"0;token" => "0"
 //	"0;token=val" => "0"
 //	`0;token="quoted string"` => "0"
+//
+// vet:borrow p
+// vet:result 1 borrow p
 func removeChunkExtension(p []byte) []byte {
 	// TODO: care about exact syntax of chunk extensions? We're
 	// ignoring and stripping them anyway. For now just never
@@ -342,6 +353,8 @@ type ChunkedWriter struct {
 // Write the contents of data as one chunk to Wire.
 // NOTE: Note that the corresponding chunk-writing procedure in Conn.Write has
 // a bug since it does not check for success of [io.WriteString]
+//
+// vet:borrow data
 func (cw *ChunkedWriter) Write(data []byte) (n int) cant ShortWrite {
 	// Don't send 0-length data. It looks like EOF for chunked encoding.
 	if len(data) == 0 {
@@ -362,6 +375,9 @@ func (cw *ChunkedWriter) Write(data []byte) (n int) cant ShortWrite {
 }
 
 // chunkLine writes n in base 16 and CRLF to the end of line, and returns them.
+//
+// vet:borrow line
+// vet:result 1 borrow line
 func chunkLine(line *[18]byte, n uint64) []byte {
 	line[16], line[17] = '\r', '\n'
 	at := 16
@@ -388,6 +404,7 @@ type FlushAfterChunkWriter struct {
 	*bufio.Writer
 }
 
+// vet:borrow v
 func parseHexUint(v []byte) (n uint64, end readEnd) {
 	if len(v) == 0 {
 		return 0, emptyLength
