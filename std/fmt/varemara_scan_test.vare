@@ -5,6 +5,7 @@ package fmt
 // vs.
 
 import (
+	"internal/testroutes"
 	"strings"
 	"testing"
 )
@@ -355,4 +356,81 @@ func TestScanMemory(t *testing.T) {
 	if err == nil || s1 != "" {
 		t.Errorf("Sscanf of a broken quote: %v %q", err, s1)
 	}
+}
+
+// Fscan, Fscanln and Fscanf themselves: the functions with an S in front add a step to these routes.
+func TestRoutesOfFscan(t *testing.T) {
+	context.allocator = context.temp // where the strings go
+	list := testroutes.Of(t,
+		Fscan.BadBool,
+		Fscan.BadComplex,
+		Fscan.BadType,
+		Fscan.EOF,
+		Fscan.ExpectedInteger,
+		Fscan.IntegerOverflow,
+		Fscan.NotAPointer,
+		Fscan.Range,
+		Fscan.Syntax,
+		Fscanf.BadBool,
+		Fscanf.BadComplex,
+		Fscanf.BadType,
+		Fscanf.CharOverflow,
+		Fscanf.EOF,
+		Fscanf.ExpectedInteger,
+		Fscanf.ExpectedQuotedString,
+		Fscanf.IllegalHexDigit,
+		Fscanf.InputMismatch,
+		Fscanf.IntegerOverflow,
+		Fscanf.NoHexData,
+		Fscanf.NotAPointer,
+		Fscanf.Range,
+		Fscanf.Syntax,
+		Fscanf.TooManyOperands,
+		Fscanf.UnexpectedEOF,
+		Fscanln.BadBool,
+		Fscanln.BadComplex,
+		Fscanln.BadType,
+		Fscanln.EOF,
+		Fscanln.ExpectedInteger,
+		Fscanln.ExpectedNewline,
+		Fscanln.IntegerOverflow,
+		Fscanln.NotAPointer,
+		Fscanln.Range,
+		Fscanln.Syntax,
+		Fscanln.UnexpectedNewline)
+	var (
+		i  int
+		i8 int8
+		f  float64
+		b  bool
+		c  complex128
+		s  string
+		is []int
+	)
+	inputs := []struct {
+		in, format string
+		dest       any
+	}{
+		{"", "%d", &i}, {"x", "%d", &i}, {"1_", "%v", &i}, {"99999999999999999999", "%d", &i}, {"300", "%d", &i8}, {"trx", "%t", &b}, {"3+2", "%v", &c},
+		{"1e999", "%g", &f}, {"1", "%d", &is}, {"1", "%d", i}, {"x", "%q", &s}, {"4", "%x", &s}, {"4g", "%x", &s}, {"g", "%x", &s}, {"\xe4\xb8\x96", "%c", &i8},
+		{"1\n2", "%d %d", &i}, {"1 2", "%d\n", &i}, {"1 x", "%d", &i}, {"U+110000", "%U", &i},
+	}
+	for _, c := range inputs {
+		r := strings.NewReader(c.in)
+		_, err := Fscan(&r, c.dest, c.dest)
+		list.Look(err)
+		r = strings.NewReader(c.in)
+		_, err = Fscanln(&r, c.dest)
+		list.Look(err)
+		r = strings.NewReader(c.in)
+		_, err = Fscanln(&r, c.dest, c.dest)
+		list.Look(err)
+		r = strings.NewReader(c.in)
+		_, err = Fscanf(&r, c.format, c.dest)
+		list.Look(err)
+		r = strings.NewReader(c.in)
+		_, err = Fscanf(&r, c.format, c.dest, c.dest)
+		list.Look(err)
+	}
+	list.Done()
 }

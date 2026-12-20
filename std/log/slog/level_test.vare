@@ -8,6 +8,7 @@ package slog
 
 import (
 	"flag"
+	"internal/testroutes"
 	"strings"
 	"testing"
 )
@@ -224,4 +225,48 @@ func TestLevelVarString(t *testing.T) {
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
+}
+
+// Each way to a level from a text passes on what parse says.
+func TestRoutesOfALevel(t *testing.T) {
+	list := testroutes.Of(t,
+		Level.UnmarshalJSON->Level.parse->Atoi.Range,
+		Level.UnmarshalJSON->Level.parse->Atoi.Syntax,
+		Level.UnmarshalJSON->Level.parse.UnknownName,
+		Level.UnmarshalJSON->Unquote.Syntax,
+		Level.UnmarshalText->Level.parse->Atoi.Range,
+		Level.UnmarshalText->Level.parse->Atoi.Syntax,
+		Level.UnmarshalText->Level.parse.UnknownName,
+		Level.parse->Atoi.Range,
+		Level.parse->Atoi.Syntax,
+		Level.parse.UnknownName,
+		LevelVar.UnmarshalText->Level.parse->Atoi.Range,
+		LevelVar.UnmarshalText->Level.parse->Atoi.Syntax,
+		LevelVar.UnmarshalText->Level.parse.UnknownName)
+	for _, text := range []string{"dbg", "INFO+", "INFO+99999999999999999999"} {
+		var l Level
+		var v LevelVar
+		err := l.parse(text)
+		if !list.Fails(err) {
+			t.Errorf("parse of %q: no error", text)
+		}
+		err = l.UnmarshalText(strings.Bytes(text, context.temp))
+		if !list.Fails(err) {
+			t.Errorf("UnmarshalText of %q: no error", text)
+		}
+		err = v.UnmarshalText(strings.Bytes(text, context.temp))
+		if !list.Fails(err) {
+			t.Errorf("LevelVar.UnmarshalText of %q: no error", text)
+		}
+		err = l.UnmarshalJSON(strings.Bytes(strings.Concat(context.temp, `"`, text, `"`), context.temp))
+		if !list.Fails(err) {
+			t.Errorf("UnmarshalJSON of %q: no error", text)
+		}
+	}
+	var l Level
+	err := l.UnmarshalJSON(strings.Bytes("INFO", context.temp))
+	if !list.Fails(err) {
+		t.Error("UnmarshalJSON without quotes: no error")
+	}
+	list.Done()
 }

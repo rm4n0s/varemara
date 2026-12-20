@@ -5,6 +5,7 @@ package hpack
 
 import (
 	"bytes"
+	"internal/testroutes"
 	"mem"
 	"strconv"
 	"strings"
@@ -598,3 +599,66 @@ func TestEveryPrefix(t *testing.T) {
 func rep(s string, n int) string { return strings.Repeat(s, n, context.temp) }
 
 func itoa(i int) string { return strconv.Itoa(i, context.temp) }
+
+// DecodeFull passes on what Write says, and Write what each part of a block is wrong with.
+func TestRoutesOfDecodeFull(t *testing.T) {
+	context.allocator = context.temp
+	list := testroutes.Of(t,
+		Decoder.DecodeFull->Decoder.Close.Truncated,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseDynamicTableSizeUpdate->readVarInt.VarintOverflow,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseDynamicTableSizeUpdate.TableSizeUpdateTooLarge,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed->Decoder.callEmit.StringLength,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed->readVarInt.VarintOverflow,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed.InvalidIndex,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.callEmit.StringLength,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.decodeString->huffmanDecode.InvalidHuffman,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.readString->readVarInt.VarintOverflow,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.readString.StringLength,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->readVarInt.VarintOverflow,
+		Decoder.DecodeFull->Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral.InvalidIndex,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseDynamicTableSizeUpdate->readVarInt.VarintOverflow,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseDynamicTableSizeUpdate.TableSizeUpdateTooLarge,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed->Decoder.callEmit.StringLength,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed->readVarInt.VarintOverflow,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldIndexed.InvalidIndex,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.callEmit.StringLength,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.decodeString->huffmanDecode.InvalidHuffman,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.readString->readVarInt.VarintOverflow,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->Decoder.readString.StringLength,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral->readVarInt.VarintOverflow,
+		Decoder.Write->Decoder.parseHeaderFieldRepr->Decoder.parseFieldLiteral.InvalidIndex)
+	long := []byte{0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80}
+	join := func(parts ...[]byte) []byte {
+		b := make([dynamic]byte, context.temp)
+		for _, p := range parts {
+			b = append(b, p...)
+		}
+		return b[:]
+	}
+	for _, tt := range []struct {
+		block []byte
+		limit int
+	}{
+		{[]byte{0x80}, 0}, {[]byte{0x7f, 0x40, 0x01, 'a'}, 0}, {[]byte{0x3f, 0xe2, 0x1f}, 0}, {[]byte{0x82, 0x20}, 0},
+		{join([]byte{0xff}, long), 0}, {join([]byte{0x3f}, long), 0}, {join([]byte{0x7f}, long), 0}, {join([]byte{0x00, 0x7f}, long), 0},
+		{[]byte{0x00, 0x04, 'a', 'b', 'c', 'd', 0x00}, 3}, {[]byte{0x00, 0x81, 0x00, 0x00}, 0}, {[]byte{0x00, 0x83, 0xff, 0xff, 0xff, 0x00}, 0},
+		{[]byte{0x82}, 3}, {[]byte{0x02, 0x00}, 3}, {[]byte{0x00, 0x82, 0x1c, 0x64, 0x00}, 1}, {[]byte{0x00, 0x05, 'a'}, 0}, {[]byte{0x00, 0x02, 'a'}, 1},
+		{join([]byte{0x00, 0x7f, 0x70}, make([]byte, 100, context.temp)), 3}, {join([]byte{0x00, 0x03}, make([]byte, 2, context.temp)), 0},
+	} {
+		for full := range 2 {
+			d := NewDecoder(4096, func(HeaderField) {})
+			if tt.limit != 0 {
+				d.SetMaxStringLength(tt.limit)
+			}
+			var err error
+			if full == 0 {
+				_, err = d.Write(tt.block)
+			} else {
+				_, err = d.DecodeFull(tt.block)
+			}
+			list.Look(err)
+			d.Free()
+		}
+	}
+	list.Done()
+}
