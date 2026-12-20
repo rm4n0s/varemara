@@ -1431,7 +1431,7 @@ func (f *flow) emptyTest(c *ast.BinaryExpr, truth bool) (*ast.Ident, bool) {
 			return nil, false
 		}
 		x = unparen(call.Args[0])
-	} else if lit, ok := unparen(c.Y).(*ast.BasicLit); !ok || c.Op == token.Gtr || lit.Value != "\"\"" && lit.Value != "``" {
+	} else if lit, ok := unparen(c.Y).(*ast.BasicLit); !ok || lit.Value != "\"\"" && lit.Value != "``" {
 		return nil, false
 	}
 	id, ok := x.(*ast.Ident)

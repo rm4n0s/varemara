@@ -1,0 +1,3 @@
+// Package lifetimes shows, for each kind of parameter and result of the library that no contract of
+// ownership can describe (SPEC §27.5), whose the memory is (docs/STD_AUDIT.md lists the kinds).
+package lifetimes

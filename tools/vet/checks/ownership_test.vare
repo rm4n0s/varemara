@@ -130,6 +130,7 @@ func TestOwnershipCaller(t *testing.T) { checkDirOf(t, Ownership, "testdata", "o
 func TestOwnershipAllocators(t *testing.T) {
 	checkDirOf(t, Ownership, "testdata", "ownership", "allocators")
 	checkDirOf(t, LostMemory, "testdata", "ownership", "dropped")
+	checkDirOf(t, UseAfterFree, "testdata", "ownership", "spread")
 }
 
 // TestOwnershipNils: a block that is freed behind "if p != nil" is gone on both ways, and one that is only

@@ -1,0 +1,75 @@
+Step 64.3: who owns what over the standard library.
+
+BEFORE (step 64.1, revision 5e2df9811b4f): 12,046 parameters and results without a declaration, none broken.
+
+AFTER:
+$ varemara vet std/...
+exit 0
+$ varemara vet -checks ownership std/...
+exit 0
+$ varemara vet -checks missingownership std/... | wc -l
+3136
+
+Clauses that the step added:
+   7527 // vet:borrow
+     18 // vet:own
+    310 // vet:result N borrow
+   1145 // vet:result N own
+
+The slots left, by the group of docs/STD_AUDIT.md (each with its reason in 64.3-gaps.tsv):
+    632 A
+    444 B
+    196 C
+     28 D
+    644 E
+    246 F
+     58 G
+    300 H
+    292 I
+    186 J
+    114 K
+
+$ varemara test testdata/vtest/64.3-lifetimes
+backend: native
+=== RUN   TestViewOfTheReceiver
+--- PASS: TestViewOfTheReceiver (0.00s)
+=== RUN   TestKeptByTheSet
+--- PASS: TestKeptByTheSet (0.00s)
+=== RUN   TestNewOnSomeWays
+--- PASS: TestNewOnSomeWays (0.00s)
+=== RUN   TestWhatABlockHolds
+--- PASS: TestWhatABlockHolds (0.00s)
+=== RUN   TestOneOfManyBlocks
+--- PASS: TestOneOfManyBlocks (0.00s)
+=== RUN   TestNobodyFrees
+--- PASS: TestNobodyFrees (0.00s)
+=== RUN   TestHeldByTheResult
+--- PASS: TestHeldByTheResult (0.00s)
+=== RUN   TestLinkedByTheReceiver
+--- PASS: TestLinkedByTheReceiver (0.00s)
+=== RUN   TestGivenToAFunction
+--- PASS: TestGivenToAFunction (0.00s)
+PASS
+ok  	64.3-lifetimes
+
+The programs built with and without the declarations (the compilers of the two commits), native and
+with gcc -release: sections whose bytes differ, and the output.
+19.4-regexp            .rodata: 575 of 79000 bytes     output the same
+19.4-regexp (C)        .rodata: 575 of 105024 bytes    output the same
+41.4-newxxx-overflow   .rodata: 12 of 9480 bytes       output the same
+41.4-newxxx-overflow (C) .rodata: 12 of 11680 bytes    output the same
+38.1-embedded          .rodata: 39 of 14184 bytes      output the same
+38.1-embedded (C)      .rodata: 39 of 20192 bytes      output the same
+26.8-tree-json         .rodata: 200 of 34160 bytes     output the same
+26.8-tree-json (C)     .rodata: 200 of 46656 bytes     output the same
+.text and .data are the same byte for byte in all eight: what differs is the numbers of the lines.
+
+vet of the programs of testdata/run and of the examples: the findings of ownership that the declarations give
+testdata/run/11.22-perm/main.vare:13:1: vet(ownership): p holds the block that r.Perm gave it, allocated at testdata/run/11.22-perm/main.vare:11:6
+testdata/run/19.4-regexp/main.vare:251:1: vet(ownership): matches holds the block that re.FindStringSubmatch gave it, allocated at testdata/run/19.4-regexp/main.vare:247:13
+testdata/run/19.4-regexp/main.vare:295:1: vet(ownership): template holds the block that strings.Bytes gave it, allocated at testdata/run/19.4-regexp/main.vare:284:14
+testdata/run/19.4-regexp/main.vare:357:1: vet(ownership): allIndexes holds the block that pattern.FindAllSubmatchIndex gave it, allocated at testdata/run/19.4-regexp/main.vare:350:16
+testdata/run/41.4-newnycbcra-overflow/main.vare:20:1: vet(ownership): b holds the block that image.NewNYCbCrA gave it, allocated at testdata/run/41.4-newnycbcra-overflow/main.vare:18:7
+testdata/run/41.4-newxxx-negative-size/main.vare:25:1: vet(ownership): c holds the block that image.NewRGBA gave it, allocated at testdata/run/41.4-newxxx-negative-size/main.vare:23:7
+testdata/run/41.4-newxxx-overflow/main.vare:21:1: vet(ownership): h holds the block that image.NewGray16 gave it, allocated at testdata/run/41.4-newxxx-overflow/main.vare:19:7
+testdata/run/41.4-newycbcr-negative-size/main.vare:19:1: vet(ownership): b holds the block that image.NewYCbCr gave it, allocated at testdata/run/41.4-newycbcr-negative-size/main.vare:17:7

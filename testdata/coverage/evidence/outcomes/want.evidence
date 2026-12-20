@@ -22,10 +22,10 @@ mark 3 the%20metadata%20of%20Hit
 grow 3 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #5 example.org/evidence/outcomes:Nested example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
 end 3 pass
 start 4 0 0 TestThread
-grow 4 thread:Start:Started std/thread/thread.vare:108 #6 example.org/evidence/outcomes:TestThread example.org/evidence/outcomes:Spawn
+grow 4 thread:Start:Started std/thread/thread.vare:110 #6 example.org/evidence/outcomes:TestThread example.org/evidence/outcomes:Spawn
 mark 4 the%20metadata%20of%20Hit
 grow 4 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #7 example.org/evidence/outcomes:TestThread example.org/evidence/outcomes:Spawn example.org/evidence/outcomes:Spawn.func1 example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
-grow 4 thread:Thread.Join:Joined std/thread/thread.vare:183 #8 example.org/evidence/outcomes:TestThread example.org/evidence/outcomes:Spawn
+grow 4 thread:Thread.Join:Joined std/thread/thread.vare:185 #8 example.org/evidence/outcomes:TestThread example.org/evidence/outcomes:Spawn
 end 4 pass
 start 5 0 0 TestCopy
 mark 5 the%20metadata%20of%20Hit
@@ -36,8 +36,8 @@ start 6 0 0 TestLoaded
 mark 6 the%20metadata%20of%20Hit
 grow 6 example.org/evidence/outcomes:Hit:Hit example.org/evidence/outcomes/outcomes.vare:22 #11 example.org/evidence/outcomes:TestLoaded example.org/evidence/outcomes:Attack example.org/evidence/outcomes:Hit
 loaded 6 #12
-fail 6 bytes:Buffer.Read:EOF std/bytes/buffer.vare:361 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/outcomes:TestLoaded bytes:Buffer.Read
-exit 6 bytes:Buffer.Read:EOF std/bytes/buffer.vare:361 bytes:Buffer.Read
+fail 6 bytes:Buffer.Read:EOF std/bytes/buffer.vare:369 main:main testing:Main testing:T.guarded testing:T.within testing:T.run example.org/evidence/outcomes:TestLoaded bytes:Buffer.Read
+exit 6 bytes:Buffer.Read:EOF std/bytes/buffer.vare:369 bytes:Buffer.Read
 end 6 pass
 start 7 0 0 TestKeep
 end 7 pass

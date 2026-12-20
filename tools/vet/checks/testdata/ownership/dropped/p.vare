@@ -33,3 +33,16 @@ func spread(parts ...[]byte) {
 	_ = all(context.temp, parts...)
 	_ = all(context.allocator, parts...) // VET "the result of all is new memory and is dropped (vet:result 1 own)"
 }
+
+// raw has no contract: what it makes is guessed from its allocator.
+func raw(a mem.Allocator, parts ...[]byte) []byte { return make([]byte, 8+len(parts), a) }
+
+func guessed(parts ...[]byte) {
+	_ = raw(context.temp, parts...)
+	_ = raw(context.allocator, parts...) // VET "the result of raw is new memory and is dropped"
+}
+
+func statement(s []byte) {
+	join(s, context.temp)
+	join(s) // VET "the result of join is new memory and is dropped (vet:result 1 own)"
+}

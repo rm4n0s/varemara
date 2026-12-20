@@ -57,13 +57,33 @@ Every package has a result for every mode: 188 in each line. The routes are thos
 | 3 | `runtime` | `tools/routes/main.vare`, `loadSelection` | `varemara routes -backend native` refuses the evidence as one of other files: the tool reads the files of the C library's layer for every backend | the tool | 64.2 | repaired in 64.2: the tool reads the files of the layer that the backend has (`layers` in the tests of `tools/routes`) |
 | 4 | `text/template`, `text/template/parse` | `evidenceExit` of the runtime and `Merge.openOf` of `tools/routes` | `varemara routes` goes past 8 GB, and does not end in 1800 s: a test nests 5000 levels deep, and each function that the error leaves writes the rest of its route | the runtime and the tool | 64.2 | repaired in 64.2: a route of more than 64 steps is written once, and what follows says how much of it is left (`TestEvidenceOfARecursion`); 40 s and 0.8 GB, and 17 s and 0.6 GB |
 | 5 | 16 packages | the column "Tests" below | no test of their own | the library | 64.2 | 64.2: six have tests now (`cpu`, `crypto/cryptobyte/asn1`, `crypto/internal/constanttime`, `crypto/internal/hkdf`, `database/sql/internal`, `net/http/internal/testcert`); the other ten are run by the tests named in its entry |
-| 6 | 173 packages | the column "Ownership" below | 12,046 parameters and results without a declaration of ownership: 8,752 parameters and 3,294 results. No declaration that there is is broken, and the default checks of `vet` find nothing | the library | 64.3 | open |
+| 6 | 173 packages | the column "Ownership" below | 12,046 parameters and results without a declaration of ownership: 8,752 parameters and 3,294 results. No declaration that there is is broken, and the default checks of `vet` find nothing | the library | 64.3 | 64.3: 9,000 declared, 3,136 listed with a reason (below) |
 | 7 | 70 packages | the columns "Errors" and "Outcomes" below | 1,067 routes of errors and 98 of outcomes that a test ran and none checked; 11,565 and 18,343 that none ran | the library | 64.4 | open |
 | 8 | 30 packages | `unmatched` of their JSON | 174 routes that ran and that no search found | to be found out: the library or `vare/routes` | 64.4 | open |
 | 9 | `encoding/xml`, `net/textproto` | the limit of a stream, 1,048,576 records | 3,214,163 and 1,849,094 records left out: their evidence is partial | the options of the audit | 64.4 | open |
 | 10 | `crypto/tls`, `log`, `maps`, `net/http`, `net/http/httptest`, `net/http/httputil`, `net/http/internal/http2`, `net/textproto`, `testing`, `testing/fstest` | `limitations` of their JSON | 116 calls whose function the source does not say, so the count of the possible routes is partial | to be found out, for each call | 64.4 | open |
 | 11 | `database/sql`, `net`, `net/http`, `net/http/internal/http2` | 56 routes | they ran with one backend and not with another. The checked routes are the same with all five builds: what differs is which of two threads was first | the tests, where a route can be made certain | 64.4 | open |
 | 12 | the 45 packages with threads | gcc | the thread sanitizer of gcc is not installed on this machine; clang's ran | the machine | none | recorded |
+
+## Ownership after step 64.3
+
+Every parameter and result of the baseline was decided from its body and its documentation: 9,000 have a declaration now, which `vet` holds the library and its callers to (`ownership`: no finding), and 3,136 stay on the list of `varemara vet -checks missingownership std/...` (3,140 with the files of the layers that this command does not read). Each of these has its reason in `docs/implemented-proofs/64.3-gaps.tsv`, and each group a test of `testdata/vtest/64.3-lifetimes` that shows whose the memory is.
+
+| Group | Slots | Why there is no clause | For example | Test |
+|---|---|---|---|---|
+| A | 632 parameters | the result is the argument, a view of it or holds it, on some ways or in a field: a borrow would say that nothing of it is kept | `os.Open(name)`: the `File` has the name; `strings.Split(s)`: the parts are parts of `s` | `TestHeldByTheResult`, `TestWhatABlockHolds` |
+| B | 444 parameters | it is kept: by the receiver, by what another argument leads to, or by a variable of the package | `flag.IntVar(p)`, `bytes.Reader.Reset(b)`, `list.List.Remove(e)` | `TestLinkedByTheReceiver` |
+| C | 196 parameters | it is given to a function value or to a method of an interface, whose contract nobody can read | `slog.Info(msg)`, `os.Expand(s)` | `TestGivenToAFunction` |
+| D | 28 parameters | it is given back on some ways only: when it grows, or by the last of those who count on it | the streams of `net/http/internal/http2` | `TestNewOnSomeWays` |
+| E | 644 results | a view of the receiver or a part of it, and a contract has no name for the receiver | `bytes.Buffer.Bytes` | `TestViewOfTheReceiver` |
+| F | 246 results | one of many blocks of an arena, which are given back all at once | the nodes of `text/template/parse`, the types of `vare/types` | `TestOneOfManyBlocks` |
+| G | 58 results | it belongs to something else, which gives it back | `flag.Int`, `Template.New`, `Request.BasicAuth`, `Tx.Prepare` | `TestKeptByTheSet` |
+| H | 300 results | new memory on some ways only | `csv.Reader.Read` with `ReuseRecord`, the `append` of a slice | `TestNewOnSomeWays` |
+| I | 292 results | nobody frees it: a constant, a variable of the package, `context.temp` | `time.Month.String` | `TestNobodyFrees` |
+| J | 186 results | a part of an argument that has no clause, or a value that holds one | `mime`'s rest of a text | `TestWhatABlockHolds` |
+| K | 114 results | the body does not say: it comes from an interface, a function value or the system | `reflect`, `runtime` | `TestGivenToAFunction` |
+
+What the declarations found: ten functions dropped a block on a way out (`html/template`: the filters of CSS and of names and the context of a tag; `text/template/parse.useVar`; `vare/{doc,printer,types}`), all of them in memory that an arena takes back, so nothing grew. They give it back now, or do not make it. In `tools`, one name of a file was not freed. Of 584 programs of `testdata/run` and the examples, `vet` names eight results that a test program never frees, and all eight are right.
 
 ## The packages
 

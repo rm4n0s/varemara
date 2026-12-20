@@ -1,0 +1,21 @@
+// Package spread calls a function with a borrowed result and a list that is handed on with "..." (step 64.3).
+package spread
+
+// part returns a part of b.
+//
+// vet:borrow b
+// vet:result 1 borrow b
+func part(b []byte, more ...int) []byte { return b[:len(more)] }
+
+func afterFree(more ...int) byte {
+	b := make([]byte, 8)
+	p := part(b, more...)
+	free(b)
+	return p[0] // VET "p aliases b"
+}
+
+func before(more ...int) byte {
+	b := make([]byte, 8)
+	defer free(b)
+	return part(b, more...)[0]
+}

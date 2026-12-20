@@ -1,0 +1,184 @@
+package lifetimes
+
+import (
+	"bytes"
+	"container/list"
+	"encoding/csv"
+	"flag"
+	"math/rand"
+	"mem"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"text/template/parse"
+	"time"
+	"unsafe"
+)
+
+// blocks fails the test when the number of blocks in use is not want.
+func blocks(t *testing.T, tr *mem.Tracking, want int, what string) {
+	if n := tr.Live(); n != want {
+		t.Errorf("%s: %d blocks, want %d", what, n, want)
+	}
+	if n := tr.DoubleFrees(); n != 0 {
+		t.Errorf("%s: %d wrong frees", what, n)
+	}
+}
+
+// TestViewOfTheReceiver: what Bytes returns is the memory of the buffer, which the next write changes
+// and Free gives back. A contract has no name for the receiver.
+func TestViewOfTheReceiver(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	context.allocator = tr.Allocator()
+	var b bytes.Buffer
+	_ = b.WriteString("abc")
+	blocks(t, tr, 1, "a buffer")
+	v := b.Bytes()
+	blocks(t, tr, 1, "and its bytes")
+	b.Reset()
+	_ = b.WriteString("xyz")
+	if !bytes.Equal(v, strings.Bytes("xyz", context.temp)) {
+		t.Errorf("the view has %q", v)
+	}
+	b.Free()
+	blocks(t, tr, 0, "after Free")
+}
+
+// TestKeptByTheSet: the variable of a flag is the flag set's, which gives it back.
+func TestKeptByTheSet(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	f := flag.NewFlagSet("x", flag.ContinueOnError, tr.Allocator())
+	n := f.Int("n", 7, "a number")
+	if *n != 7 {
+		t.Errorf("n is %d", *n)
+	}
+	f.Free()
+	blocks(t, tr, 0, "after Free of the set alone")
+}
+
+// TestNewOnSomeWays: the same method gives the caller a block, or memory of the reader, by a field.
+func TestNewOnSomeWays(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	for _, reuse := range []bool{false, true} {
+		in := strings.NewReader("a,b\nc,d\n")
+		r := csv.NewReader(&in)
+		r.ReuseRecord = reuse
+		rec, err := r.Read(tr.Allocator())
+		if err != nil || len(rec) != 2 {
+			t.Fatalf("Read: %q, %v", rec, err)
+		}
+		if reuse {
+			blocks(t, tr, 0, "a record of the reader")
+		} else {
+			blocks(t, tr, 1, "a record of the caller")
+			free(rec, tr.Allocator())
+		}
+		r.Free()
+	}
+	blocks(t, tr, 0, "at the end")
+}
+
+// TestWhatABlockHolds: the contract of Split speaks of the list. Its elements are parts of the argument.
+func TestWhatABlockHolds(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	s := "one,two"
+	parts := strings.Split(s, ",", tr.Allocator())
+	blocks(t, tr, 1, "a list of two strings")
+	if unsafe.StringData(parts[1]) != unsafe.StringData(s[4:]) {
+		t.Error("the second part is no part of s")
+	}
+	free(parts, tr.Allocator())
+	blocks(t, tr, 0, "after the free of the list")
+}
+
+// TestOneOfManyBlocks: a tree is many blocks of its allocator, and no function frees a node: the
+// caller gives an arena, and takes everything back at once.
+func TestOneOfManyBlocks(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	ar := mem.NewArena(4096, tr.Allocator())
+	tree := parse.NewIn(ar.Allocator(), "t")
+	trees := make(map[string]*parse.Tree, ar.Allocator())
+	if _, err := tree.Parse("a{{.X}}b", "", "", trees); err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(tree.Root.Nodes) != 3 {
+		t.Errorf("%d nodes", len(tree.Root.Nodes))
+	}
+	ar.Destroy()
+	blocks(t, tr, 0, "after Destroy")
+}
+
+// TestNobodyFrees: a constant and a variable of the package are no memory to free.
+func TestNobodyFrees(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	context.allocator = tr.Allocator()
+	if s := time.March.String(); s != "March" || unsafe.StringData(s) != unsafe.StringData(time.March.String()) {
+		t.Errorf("the month is %q", s)
+	}
+	blocks(t, tr, 0, "the name of a month")
+}
+
+// TestHeldByTheResult: the result is a block of its own that keeps the argument, so the argument must
+// live as long, and the free of one is not the free of the other.
+func TestHeldByTheResult(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	src := rand.NewSource(1, tr.Allocator())
+	r := rand.New(src)
+	z := rand.NewZipf(&r, 1.5, 2, 100, tr.Allocator())
+	blocks(t, tr, 2, "a source and a Zipf that uses it")
+	if n := z.Uint64(); n > 100 {
+		t.Errorf("a number of %d", n)
+	}
+	free(z, tr.Allocator())
+	blocks(t, tr, 1, "the source is left")
+	free(src, tr.Allocator())
+	blocks(t, tr, 0, "at the end")
+}
+
+// TestLinkedByTheReceiver: an element that PushBack returns belongs to the list: Remove frees it.
+func TestLinkedByTheReceiver(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	l := list.New[int](tr.Allocator())
+	e := l.PushBack(1)
+	_ = l.PushBack(2)
+	blocks(t, tr, 3, "a list of two elements")
+	if v := l.Remove(e); v != 1 {
+		t.Errorf("Remove gives %d", v)
+	}
+	blocks(t, tr, 2, "after Remove")
+	l.Free()
+	blocks(t, tr, 0, "after Free")
+}
+
+// TestGivenToAFunction: what a function value does with its argument is the program's to say: here it
+// keeps the parts of the text, which are good as long as the text is.
+func TestGivenToAFunction(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	re := regexp.MustCompile("[0-9]+")
+	defer re.Free()
+	text := "a1b22"
+	var found []string
+	room := [2]string{}
+	found = room[:0]
+	out := re.ReplaceAllStringFunc(text, func(s string) string {
+		found = room[:len(found)+1]
+		found[len(found)-1] = s
+		return "#"
+	}, tr.Allocator())
+	if out != "a#b#" || !slices.Equal(found, []string{"1", "22"}) || unsafe.StringData(found[1]) != unsafe.StringData(text[3:]) {
+		t.Errorf("%q, found %q", out, found)
+	}
+	blocks(t, tr, 1, "the new text")
+	strings.Free(out, tr.Allocator())
+	blocks(t, tr, 0, "at the end")
+}

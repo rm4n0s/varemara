@@ -251,3 +251,40 @@ func spreadTwice(more ...int) {
 	keep(b, more...)
 	keep(b, more...) // VET "b"
 }
+
+// look only reads b.
+//
+// vet:borrow b
+func look(b []byte, more ...int) int { return len(b) + len(more) }
+
+func spreadBorrowed(more ...int) int {
+	b := fixed()
+	return look(b, more...) // VET "b holds the block that fixed gave it"
+}
+
+// twoTrackings takes back every block of one allocator: the block of the other is still somebody's to free.
+func twoTrackings(s []byte) int {
+	one := mem.NewTracking(context.allocator)
+	two := mem.NewTracking(context.allocator)
+	b := join(s, one.Allocator())
+	c := len(b)
+	d := join(s, two.Allocator())
+	one.FreeAll()
+	return c + len(d) // VET "d holds the block that join gave it"
+}
+
+// firstMade takes back the blocks of the first object of the function, which has none.
+func firstMade() int {
+	tr := mem.NewTracking(context.allocator)
+	b := fixed()
+	tr.FreeAll()
+	return len(b) // VET "b holds the block that fixed gave it"
+}
+
+func greater(n int) int {
+	s := name(n)
+	if s > "" {
+		return 1 // VET "s holds the block that name gave it"
+	}
+	return 0
+}
