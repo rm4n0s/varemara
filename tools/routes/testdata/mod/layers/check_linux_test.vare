@@ -1,0 +1,9 @@
+package layers
+
+import "testing"
+
+func check(t *testing.T, err error) {
+	if err == nil || !err.HasRoute(Open->open.NoKernel) {
+		t.Errorf("an empty name: %v", err)
+	}
+}

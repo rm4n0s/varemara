@@ -84,7 +84,7 @@ func evidenceUnlock() {
 
 // EvidenceOpen opens the channel of a program that was built with evidence,
 // and reports whether it is open: false in every other program, and when the
-// file descriptor 3 cannot be written. limit is the most records of what the
+// file descriptor 3 is not the channel (evidenceClaim) or cannot be written. limit is the most records of what the
 // runs do, beyond which they are counted and left out (0 for no limit),
 // header the lines that follow the first one, each with its end of line, pkg
 // the import path of the package under test and filter the text of -run, ""
@@ -103,6 +103,10 @@ func EvidenceOpen(limit int, header, pkg, filter string) bool {
 	if evidence.records > limit && limit > 0 {
 		evidence.dropped += evidence.records - limit
 		evidence.records = limit
+	}
+	if !evidenceClaim() {
+		evidence.broken = true
+		return false
 	}
 	// What came before waits behind the header.
 	before, n := evidence.buf, evidence.n
@@ -123,6 +127,27 @@ func EvidenceOpen(limit int, header, pkg, filter string) bool {
 		osFree(before)
 	}
 	return !evidence.broken
+}
+
+// evidenceClaim reports whether the file descriptor 3 is the channel that the
+// compiler opened for this program: a file that nothing was written to. A
+// program that a test starts may be the program of the tests itself (a test
+// runs os.Args[0] again), and has the channel of the tests when it gets the
+// descriptor, or another file of its own there: neither is its to write, and
+// what it does is no evidence of the test. So the descriptor is closed, too, in
+// every program that this one starts.
+func evidenceClaim() bool {
+	const (
+		current   = 1 // SEEK_CUR
+		setFlags  = 2 // F_SETFD
+		closeExec = 1 // FD_CLOEXEC
+	)
+	at, err := osSeek(evidenceFD, 0, current)
+	if err != 0 || at != 0 {
+		return false
+	}
+	_, err = osFcntl(evidenceFD, setFlags, closeExec)
+	return err == 0
 }
 
 // EvidenceStart notes that the run of a test, or of a case of the run

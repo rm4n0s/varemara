@@ -63,6 +63,8 @@ func TestReports(t *testing.T) {
 		{"filtered", []string{"-run", "TestCreate", "testdata/mod/ok"}, exitOK, "ok  \texample.org/covtool/ok"},
 		{"tree", []string{"testdata/mod/tree/..."}, exitOK, "ok  \texample.org/covtool/tree/b"},
 		{"passed", []string{"testdata/mod/passed"}, exitOK, "ok  \texample.org/covtool/passed"},
+		{"layers", []string{"testdata/mod/layers"}, exitOK, "ok  \texample.org/covtool/layers"},
+		{"layers-c", []string{"-backend", "c", "testdata/mod/layers"}, exitOK, "ok  \texample.org/covtool/layers"},
 	} {
 		code, out, errOut := call(t, tt.args...)
 		if code != tt.code {

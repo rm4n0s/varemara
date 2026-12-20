@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -125,6 +126,58 @@ func TestEvidenceOfATree(t *testing.T) {
 // directory evidence: the Varemara tests of tools/routes/internal/evidence
 // merge them into its inventory (SPEC §28.3, step 61.5).
 const coverageBasic = "../../testdata/coverage/basic"
+
+// childrenDir has a package whose tests start the program of the tests again.
+const childrenDir = "../../testdata/coverage/children"
+
+// TestEvidenceOfChildren: a test that starts its own program does not give it the
+// channel. The stream has one header, the two tests and what they did, and nothing
+// of the children, which were given the file descriptor 3 and wrote a stream into
+// the middle of it (step 64.2); and the child that has a pipe there writes nothing
+// into it. The package checks that and the closed descriptor itself.
+func TestEvidenceOfChildren(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c", "-cc", "gcc"}, {"-backend", "c", "-cc", "clang", "-sanitize"}} {
+		v := testutil.Variant{Name: strings.TrimLeft(strings.Join(flags[1:], ""), "-"), Flags: flags, Native: flags[1] == "native"}
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			if !v.Native {
+				if _, err := exec.LookPath(flags[3]); err != nil {
+					t.Skip("no " + flags[3])
+				}
+			}
+			file := filepath.Join(t.TempDir(), "tests.evidence")
+			got := testutil.TestPackageWith(t, compiler, childrenDir, v, "-evidence", file)
+			if got.Exit != 0 {
+				t.Fatalf("exit code %d, want 0:\n%s%s", got.Exit, got.Output, got.Stderr)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// What the library did in the tests is left out: it has lines of the
+			// files of std.
+			var lines []string
+			for line := range strings.Lines(string(data)) {
+				kind := strings.Fields(line)[0]
+				if kind == "build" || kind == "source" || strings.Contains(line, " std/") {
+					continue
+				}
+				if kind == "fail" || kind == "exit" || kind == "check" {
+					line = strings.Join(strings.Fields(line)[:3], " ") + "\n"
+				}
+				lines = append(lines, line)
+			}
+			run := func(id, name string) string {
+				return "start " + id + " 0 0 " + name + "\nfail " + id + " example.org/children:Half:Odd\nexit " + id + " example.org/children:Half:Odd\ncheck " + id + " example.org/children/children_test.vare:15:20\nend " + id + " pass\n"
+			}
+			want := "varemara-evidence 1\npackage example.org/children\n" + run("1", "TestChild") + run("2", "TestPipe") + "dropped 0\ndone\n"
+			if stream := strings.Join(lines, ""); stream != want {
+				t.Errorf("the stream is\n%s--- want\n%s", stream, want)
+			}
+		})
+	}
+}
 
 // TestEvidenceOfBasic keeps those streams true: in every variant the module
 // writes them, with "build *", the leaves numbered, and the line "source" as it

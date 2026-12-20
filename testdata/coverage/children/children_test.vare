@@ -1,0 +1,81 @@
+package children
+
+import (
+	"io"
+	"os"
+	"os/exec"
+	"testing"
+)
+
+const isChild = "CHILDREN_TEST_IS_CHILD"
+
+// check is what the tests and their children do: an error of Half by its route.
+func check(t *testing.T) {
+	_, err := Half(3)
+	if err == nil || !err.HasRoute(Half.Odd) {
+		t.Errorf("Half(3): %v", err)
+	}
+}
+
+// command is the program of the tests again, for one test.
+func command(t *testing.T, run string) exec.Cmd {
+	exe, err := os.Executable(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := make([dynamic]string, context.temp)
+	env = append(env, os.Environ(context.temp)...)
+	env = append(env, isChild+"=1")
+	cmd := exec.Command(exe, "-run", run)
+	cmd.Env = env[:]
+	return cmd
+}
+
+// TestChild starts itself: what the child does is no evidence of this test, and
+// the child has no channel.
+func TestChild(t *testing.T) {
+	check(t)
+	if os.Getenv(isChild) != "" {
+		f := os.NewFile(3, "channel")
+		if _, err := f.Stat(); err == nil {
+			t.Errorf("the file descriptor 3 is open in the child")
+		}
+		return
+	}
+	cmd := command(t, "TestChild")
+	defer cmd.Free()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("the child: %v\n%s", err, out)
+		free(out)
+	} else {
+		free(out)
+	}
+}
+
+// TestPipe gives its child a pipe as the file descriptor 3: the child writes
+// nothing into it.
+func TestPipe(t *testing.T) {
+	check(t)
+	if os.Getenv(isChild) != "" {
+		return
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	cmd := command(t, "TestPipe")
+	defer cmd.Free()
+	extra := [...]*os.File{&w}
+	cmd.ExtraFiles = extra[:]
+	err = cmd.Run()
+	_ = w.Close()
+	if err != nil {
+		t.Errorf("the child: %v", err)
+	}
+	got, err := io.ReadAll(&r)
+	defer free(got)
+	if err != nil || len(got) != 0 {
+		t.Errorf("the child wrote %q into the pipe: %v", got, err)
+	}
+}

@@ -101,6 +101,7 @@ func say(w io.Writer, s string) {
 // A config is what the flags ask for.
 type config struct {
 	test   []string // the flags that go to "varemara test"
+	layer  string   // the layer to the system that the tests are built for (layerOf)
 	run    string   // the filter of the tests
 	limit  int
 	detail text.Detail
@@ -144,13 +145,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	inv := model.NewInventory()
 	defer inv.Free()
 	sources := make(map[string]string)
-	list, ok := loadSelection(inv, patterns, sources, conf.limit, stderr)
+	list, ok := loadSelection(inv, patterns, sources, conf.layer, conf.limit, stderr)
 	if !ok {
 		return exitError
 	}
 	// The program of the tests of each package, and the routes that start at them.
 	for _, p := range list {
-		if p.tests && !loadTests(inv, p.dir, conf.limit, nil, stderr) {
+		if p.tests && !loadTests(inv, p.dir, conf.layer, conf.limit, nil, stderr) {
 			say(stderr, strings.Concat(context.temp, "routes: the tests of ", p.path, " did not run\n"))
 			return exitError
 		}
@@ -232,7 +233,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		streams = append(streams, s)
 		failed = failed || code != exitOK
 		// What the tests entered through a call that does not say its function starts routes too.
-		if found := evidence.Entered(inv, s); len(found) > 0 && !loadTests(inv, p.dir, conf.limit, found, stderr) {
+		if found := evidence.Entered(inv, s); len(found) > 0 && !loadTests(inv, p.dir, conf.layer, conf.limit, found, stderr) {
 			return exitError
 		}
 	}
@@ -450,7 +451,7 @@ func inside(dir, root string) bool {
 // and the routes of their functions main to inv, and the hash of the source of each to sources, and
 // returns them in the order of their import paths. A mistake is written to stderr, and false
 // returned. What was loaded goes with the function.
-func loadSelection(inv *model.Inventory, patterns []string, sources map[string]string, limit int, stderr io.Writer) ([]pkg, bool) {
+func loadSelection(inv *model.Inventory, patterns []string, sources map[string]string, layer string, limit int, stderr io.Writer) ([]pkg, bool) {
 	keep := context.allocator
 	arena := mem.NewArena(arenaChunk, keep)
 	if arena == nil {
@@ -469,7 +470,7 @@ func loadSelection(inv *model.Inventory, patterns []string, sources map[string]s
 	context.allocator, context.temp = arena.Allocator(), scratch.Allocator()
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
-	var lc load.Config
+	lc := load.Config{Layer: layer}
 	programs, err := lc.LoadPatterns(patterns, set, diags)
 	// What is written to stderr may stay longer than what was loaded.
 	context.allocator = keep
@@ -506,7 +507,7 @@ func loadSelection(inv *model.Inventory, patterns []string, sources map[string]s
 // loadTests loads the program of the tests of the package in dir and adds the routes that start at
 // them to inv, or, when found is not nil, those of the functions that the tests ran as entries. A
 // mistake is written to stderr, and false returned. What was loaded goes with the function.
-func loadTests(inv *model.Inventory, dir string, limit int, found []model.Found, stderr io.Writer) bool {
+func loadTests(inv *model.Inventory, dir, layer string, limit int, found []model.Found, stderr io.Writer) bool {
 	keep := context.allocator
 	arena := mem.NewArena(arenaChunk, keep)
 	if arena == nil {
@@ -525,7 +526,7 @@ func loadTests(inv *model.Inventory, dir string, limit int, found []model.Found,
 	context.allocator, context.temp = arena.Allocator(), scratch.Allocator()
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
-	var lc load.Config
+	lc := load.Config{Layer: layer}
 	program, err := lc.LoadTest(dir, set, diags)
 	context.allocator = keep // as in loadSelection
 	if !loadedWell(set, diags, err, stderr) {
@@ -562,6 +563,26 @@ func loadedWell(set *scanner.Set, diags *scanner.Diagnostics, err error, stderr 
 		return false
 	}
 	return true
+}
+
+// layerOf returns the layer to the system of the program that "varemara test"
+// builds with the flags test: it has the files whose names end with "_linux" with
+// the native backend, and those with "_libc" with the C backend. Without -backend
+// the flags of the C compiler ask for the C backend, as in "varemara test".
+func layerOf(test []string) string {
+	layer := load.LayerLinux
+	for i, f := range test {
+		switch f {
+		case "-backend":
+			if test[i+1] == "native" {
+				return load.LayerLinux
+			}
+			return load.LayerLibc
+		case "-cc", "-sanitize", "-sanitize-threads":
+			layer = load.LayerLibc
+		}
+	}
+	return layer
 }
 
 // parseFlags reads the flags, and returns what they ask for and the patterns; a mistake is written
@@ -677,6 +698,7 @@ flags:
 		}
 	}
 	conf.test = test[:]
+	conf.layer = layerOf(conf.test)
 	var gates [dynamic]policy.Gate
 	if minErrors >= 0 {
 		gates = append(gates, policy.Errors(minErrors))

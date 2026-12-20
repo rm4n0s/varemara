@@ -1,0 +1,6 @@
+// Package layers has a file for each layer to the system (SPEC §28.4): the
+// routes are those of the files that the tests were built with.
+package layers
+
+// Open opens nothing, in the way of the layer.
+func Open(name string) int cant { return try open(name) }

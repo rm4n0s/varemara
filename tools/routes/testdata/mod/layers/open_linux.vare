@@ -1,0 +1,8 @@
+package layers
+
+func open(name string) int cant NoKernel {
+	if name == "" {
+		fail NoKernel("no name")
+	}
+	return 1
+}

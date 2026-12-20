@@ -1,0 +1,10 @@
+// Package children has tests that start the program of the tests again.
+package children
+
+// Half returns the half of n, which is even.
+func Half(n int) int cant Odd {
+	if n%2 != 0 {
+		fail Odd("an odd number", n: n)
+	}
+	return n / 2
+}
