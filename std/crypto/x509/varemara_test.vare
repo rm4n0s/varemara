@@ -267,7 +267,9 @@ func TestKeyRoutes(t *testing.T) {
 		_, err = ParsePKCS8PrivateKey(pkcs8DER(oid, nil, nothing))
 		fails(t, "PKCS #8 without a key", err, ParsePKCS8PrivateKey.Malformed)
 		_, err = ParsePKCS8PrivateKey(pkcs8DER(oid, nil, []byte{4, 1, 1}))
-		if err == nil {
+		if oid.Equal(oidPublicKeyX25519) {
+			fails(t, "PKCS #8 with a short key", err, ParsePKCS8PrivateKey->x25519Curve.NewPrivateKey.InvalidPrivateKey)
+		} else if err == nil {
 			t.Error("PKCS #8 with a short key")
 		}
 		key, err := ParsePKCS8PrivateKey(pkcs8DER(oid, nil, seed))
@@ -436,6 +438,10 @@ func TestVerifyRoutes(t *testing.T) {
 	fails(t, "DSA root", err, Certificate.Verify->Certificate.buildChains.UnknownAuthority)
 	meta(err, "reason", "x509: cannot verify signature: algorithm unimplemented")
 
+	// Verify makes a reason of these errors.
+	direct := leaf.CheckSignatureFrom(dsa)
+	fails(t, "signed by a DSA key", direct, Certificate.CheckSignatureFrom->checkSignature.UnsupportedAlgorithm)
+
 	// The text of a signature that is wrong is Go's for its kind of key.
 	wrong := *leaf
 	bad := bytes.Clone(leaf.Signature)
@@ -444,6 +450,8 @@ func TestVerifyRoutes(t *testing.T) {
 	wrong.Signature = bad
 	_, err = wrong.Verify(VerifyOptions{Roots: &roots, CurrentTime: now})
 	fails(t, "bad signature", err, Certificate.Verify->Certificate.buildChains.UnknownAuthority)
+	direct = wrong.CheckSignatureFrom(root)
+	fails(t, "bad signature", direct, Certificate.CheckSignatureFrom->checkSignature.Verification)
 	meta(err, "reason", "x509: ECDSA verification failure")
 
 	// What a reason says of an error with values is what Go's error says.

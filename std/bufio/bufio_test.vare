@@ -8,6 +8,7 @@ package bufio
 
 import (
 	"bytes"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"strconv"
@@ -1323,13 +1324,20 @@ var errorWriterToTests = []errorWriterToTest{
 }
 
 func TestReaderWriteToErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		Reader.WriteTo->Reader.fill->errorWriterToTest.Read.ClosedPipe,
+		Reader.WriteTo->Reader.fill->errorWriterToTest.Read.UnexpectedEOF,
+		Reader.WriteTo->Reader.writeBuf->errorWriterToTest.Write.ClosedPipe)
 	for i, rw := range errorWriterToTests {
 		r := NewReader(rw)
 		defer r.Free()
-		if _, err := r.WriteTo(rw); msg(err) != rw.expected {
+		_, err := r.WriteTo(rw)
+		list.Look(err)
+		if msg(err) != rw.expected {
 			t.Errorf("r.WriteTo(errorWriterToTests[%d]) = _, %s, want _,%s", i, msg(err), rw.expected)
 		}
 	}
+	list.Done()
 }
 
 func TestWriterReadFrom(t *testing.T) {
@@ -1404,13 +1412,19 @@ var errorReaderFromTests = []errorReaderFromTest{
 }
 
 func TestWriterReadFromErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		Writer.ReadFrom->Writer.flush->errorReaderFromTest.Write.ShortWrite,
+		Writer.ReadFrom->errorReaderFromTest.Read.ClosedPipe)
 	for i, rw := range errorReaderFromTests {
 		w := NewWriter(rw)
 		defer w.Free()
-		if _, err := w.ReadFrom(rw); msg(err) != rw.expected {
+		_, err := w.ReadFrom(rw)
+		list.Look(err)
+		if msg(err) != rw.expected {
 			t.Errorf("w.ReadFrom(errorReaderFromTests[%d]) = _, %s, want _,%s", i, msg(err), rw.expected)
 		}
 	}
+	list.Done()
 }
 
 // TestWriterReadFromCounts tests that using io.Copy to copy into a

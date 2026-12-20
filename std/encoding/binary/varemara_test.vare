@@ -31,7 +31,7 @@ func TestTags(t *testing.T) {
 		t.Error(err.Route())
 	}
 	err = Read(&r, BigEndian, &x)
-	if err.Tag != io.Reader.Read.EOF {
+	if !err.HasRoute(Read->ReadFull->readAtLeast->Reader.Read.EOF) {
 		t.Error(err.Route())
 	}
 

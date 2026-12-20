@@ -8,7 +8,6 @@ package binary
 
 import (
 	"bytes"
-	"io"
 	"math"
 	"strings"
 	"testing"
@@ -139,7 +138,7 @@ func TestBufferTooSmall(t *testing.T) {
 		r := bytes.NewReader(buf)
 		_, err := ReadUvarint(&r)
 		if i == 0 {
-			if err.Tag != io.ByteReader.ReadByte.EOF {
+			if !err.HasRoute(ReadUvarint->Reader.ReadByte.EOF) {
 				t.Errorf("ReadUvarint(%v): got err = %s", buf, err)
 			}
 			continue

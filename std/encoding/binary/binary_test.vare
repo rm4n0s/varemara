@@ -13,6 +13,7 @@ package binary
 import (
 	"bytes"
 	"fmt"
+	"internal/testroutes"
 	"math"
 	"mem"
 	"slices"
@@ -440,6 +441,9 @@ func TestReadErrorMsg(t *testing.T) {
 }
 
 func TestReadTruncated(t *testing.T) {
+	list := testroutes.Of(t,
+		Read->ReadFull->readAtLeast->Reader.Read.EOF,
+		Read->ReadFull.UnexpectedEOF)
 	const data = "0123456789abcdef"
 
 	var b1 = make([]int32, 4, context.temp)
@@ -458,7 +462,7 @@ func TestReadTruncated(t *testing.T) {
 			errWant = ""
 		}
 		tag := func(err error) string {
-			if err == nil {
+			if !list.Fails(err) {
 				return ""
 			}
 			return err.Tag.Name
@@ -475,6 +479,7 @@ func TestReadTruncated(t *testing.T) {
 			t.Errorf("Read(%d) with struct: got %v, want %v", i, got, errWant)
 		}
 	}
+	list.Done()
 }
 
 func TestByteOrder(t *testing.T) {

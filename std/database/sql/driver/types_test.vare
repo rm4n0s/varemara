@@ -8,6 +8,7 @@ package driver
 
 import (
 	"fmt"
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"testing"
@@ -41,6 +42,16 @@ func describe(v Value) string {
 }
 
 func TestValueConverters(t0 *testing.T) {
+	list := testroutes.Of(t0,
+		NotNull.ConvertValue.IsNull,
+		Null.ConvertValue->int32Type.ConvertValue.Overflow,
+		boolType.ConvertValue.NotBool,
+		defaultConverter.ConvertValue.HighBit,
+		defaultConverter.ConvertValue.NotValue,
+		defaultConverter.ConvertValue.Unsupported,
+		int32Type.ConvertValue.NotInt32,
+		int32Type.ConvertValue.Overflow,
+		stringType.ConvertValue.Unsupported)
 	context.allocator = context.temp
 	null := Null{Converter: &Int32}
 	notNull := NotNull{Converter: &Int32}
@@ -129,7 +140,7 @@ func TestValueConverters(t0 *testing.T) {
 	for i, tt := range tests {
 		out, err := tt.c.ConvertValue(tt.in)
 		got := ""
-		if err != nil {
+		if list.Fails(err) {
 			got = strings.Clone(err.Tag.Name)
 			if v, ok := err.String("value"); ok {
 				got = strings.Concat(context.temp, got, " ", v)
@@ -144,6 +155,7 @@ func TestValueConverters(t0 *testing.T) {
 			t0.Errorf("test %d: got %s, want %s", i, got, tt.want)
 		}
 	}
+	list.Done()
 }
 
 // Every tag by its route.

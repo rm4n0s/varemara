@@ -13,6 +13,7 @@ package flag
 import (
 	"bytes"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"os"
@@ -271,13 +272,15 @@ func TestUserDefined(t *testing.T) {
 }
 
 func TestUserDefinedFunc(t *testing.T) {
+	list := testroutes.Of(t,
+		FlagSet.Parse.BadValue)
 	flags := NewFlagSet("test", ContinueOnError, context.temp)
 	flags.SetOutput(io.Discard)
 	ss := make([dynamic]string, 0, 4, context.temp)
 	flags.Func("v", "usage", func(s string) cant {
 		ss = append(ss, s)
 	})
-	if err := flags.Parse([]string{"-v", "1", "-v", "2", "-v=3"}); err != nil {
+	if err := flags.Parse([]string{"-v", "1", "-v", "2", "-v=3"}); list.Fails(err) {
 		t.Error(err)
 	}
 	if len(ss) != 3 {
@@ -302,15 +305,21 @@ func TestUserDefinedFunc(t *testing.T) {
 		fail TestError("test error")
 	})
 	// flag not set, so no error
-	if err := flags.Parse(nil); err != nil {
+	if err := flags.Parse(nil); list.Fails(err) {
 		t.Error(err)
 	}
 	// flag set, expect error
-	if err := flags.Parse([]string{"-v", "1"}); err == nil {
+	if err := flags.Parse([]string{"-v", "1"}); !list.Fails(err) {
 		t.Error("expected error; got none")
 	} else if errMsg, _ := err.String("why"); !strings.Contains(errMsg, "test error") {
 		t.Errorf(`error should contain "test error"; got %q`, errMsg)
 	}
+	// The value itself passes the error of the function on.
+	v := funcValue{fn: func(s string) cant TestError { fail TestError("test error") }}
+	if err := v.Set("1"); err == nil || !err.HasRoute(funcValue.Set->TestUserDefinedFunc.func3.TestError) {
+		t.Errorf("funcValue.Set: %v", err)
+	}
+	list.Done()
 }
 
 func TestUserDefinedForCommandLine(t *testing.T) {
@@ -645,13 +654,15 @@ func TestRangeError(t *testing.T) {
 }
 
 func TestUserDefinedBoolFunc(t *testing.T) {
+	list := testroutes.Of(t,
+		FlagSet.Parse.BadValue)
 	flags := NewFlagSet("test", ContinueOnError, context.temp)
 	flags.SetOutput(io.Discard)
 	ss := make([dynamic]string, 0, 4, context.temp)
 	flags.BoolFunc("v", "usage", func(s string) cant {
 		ss = append(ss, s)
 	})
-	if err := flags.Parse([]string{"-v", "", "-v", "1", "-v=2"}); err != nil {
+	if err := flags.Parse([]string{"-v", "", "-v", "1", "-v=2"}); list.Fails(err) {
 		t.Error(err)
 	}
 	if len(ss) != 1 {
@@ -676,13 +687,19 @@ func TestUserDefinedBoolFunc(t *testing.T) {
 		fail TestError("test error")
 	})
 	// flag not set, so no error
-	if err := flags.Parse(nil); err != nil {
+	if err := flags.Parse(nil); list.Fails(err) {
 		t.Error(err)
 	}
 	// flag set, expect error
-	if err := flags.Parse([]string{"-v", ""}); err == nil {
+	if err := flags.Parse([]string{"-v", ""}); !list.Fails(err) {
 		t.Error("got err == nil; want err != nil")
 	} else if errMsg, _ := err.String("why"); !strings.Contains(errMsg, "test error") {
 		t.Errorf(`got %q; error should contain "test error"`, errMsg)
 	}
+	// The value itself passes the error of the function on.
+	v := boolFuncValue{fn: func(s string) cant TestError { fail TestError("test error") }}
+	if err := v.Set("1"); err == nil || !err.HasRoute(boolFuncValue.Set->TestUserDefinedBoolFunc.func3.TestError) {
+		t.Errorf("boolFuncValue.Set: %v", err)
+	}
+	list.Done()
 }

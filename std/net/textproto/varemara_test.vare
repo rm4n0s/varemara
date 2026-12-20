@@ -44,7 +44,7 @@ func TestTags(t *testing.T) {
 	_, _, err = reader("220-x\n").ReadResponse(0, a)
 	is(t, err, Reader.ReadResponse->Reader.readLineSlice->Reader.ReadLine.EOF, "", "")
 
-	_, err = reader("").readLineSlice(-1)
+	_, _, err = reader("").readLineSlice(-1)
 	is(t, err, Reader.readLineSlice->Reader.ReadLine.EOF, "", "")
 	_, err = reader("x\ny").ReadDotLines(a)
 	is(t, err, Reader.ReadDotLines.UnexpectedEOF, "", "")

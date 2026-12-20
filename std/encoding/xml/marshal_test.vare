@@ -2671,8 +2671,16 @@ func TestInvalidXMLName(t *testing.T) {
 		t.Error("unexpected success")
 	} else if want := "invalid tag"; !strings.Contains(marshalErrorText(err), want) {
 		t.Errorf("error %q does not contain %q", marshalErrorText(err), want)
-	} else if !err.HasRoute(structFieldInfo.InvalidTag) {
-		t.Errorf("unexpected path: %s", err.Route())
+	}
+	// lookupXMLName drops the error of the name.
+	var c typeCache
+	c.init(context.temp)
+	outer := reflect.TypeOf(InvalidXMLName{}).Field(1)
+	defer free(outer.Index)
+	field := outer.Type.Field(0)
+	defer free(field.Index)
+	if _, err := structFieldInfo(&c, outer.Type, &field); err == nil || !err.HasRoute(structFieldInfo.InvalidTag) {
+		t.Errorf("structFieldInfo: %v", err)
 	}
 	list.Done()
 }

@@ -740,15 +740,15 @@ func seldom(data []byte) {
 // Generic one: the routes of a program are the same in every build. It asks for
 // the whole route, of every write, for texts on both sides of 64 and 128 bytes.
 func TestReplacerWriteRoute(t *testing.T) {
-	const text = "Replacer.WriteString->byteStringReplacer.WriteString->WriteString->errWriter.Write.Unwritable"
-	const value = "Replacer.WriteString->byteStringReplacer.WriteString->errWriter.Write.Unwritable"
-	const generic = "Replacer.WriteString->genericReplacer.WriteString->WriteString->errWriter.Write.Unwritable"
+	text := Replacer.WriteString->byteStringReplacer.WriteString->WriteString->errWriter.Write.Unwritable
+	value := Replacer.WriteString->byteStringReplacer.WriteString->errWriter.Write.Unwritable
+	generic := Replacer.WriteString->genericReplacer.WriteString->WriteString->errWriter.Write.Unwritable
 	single := Concat(context.temp, Repeat("abcdefghijklmnopqrstuvwxyz<", 5, context.temp), "end")
 	double := Concat(context.temp, Repeat("abcdefghijklmnopqrstuvwxyz<<", 5, context.temp), "end")
 	for _, tt := range []struct {
 		oldnew    []string
 		s         string
-		even, odd string // the routes of the writes with an even and an odd number
+		even, odd route // the routes of the writes with an even and an odd number
 		writes    int
 	}{
 		{[]string{"<", "&lt;"}, "ab<cd<ef", text, value, 5},
@@ -768,8 +768,8 @@ func TestReplacerWriteRoute(t *testing.T) {
 			if left%2 == 1 {
 				want = tt.odd
 			}
-			if string(err.Route()) != want {
-				t.Errorf("%d bytes, write %d: route %s, want %s", len(tt.s), left, err.Route(), want)
+			if string(err.Route()) != string(want) || !err.HasRoute(want) {
+				t.Errorf("%d bytes, write %d: route %s, want %s", len(tt.s), left, err.Route(), string(want))
 			}
 		}
 		if left != tt.writes {

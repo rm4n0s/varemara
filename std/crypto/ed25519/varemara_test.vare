@@ -10,6 +10,7 @@ package ed25519
 import (
 	"bytes"
 	"crypto"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"strings"
@@ -50,6 +51,8 @@ func TestKnownAnswer(t *testing.T) {
 
 // TestErrors asks for every tag by its route.
 func TestErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		GenerateKey->ReadWithReader->ReadFull->readAtLeast->Reader.Read.EOF)
 	public, private := zeroKey()
 	long := strings.Repeat("x", 256, context.temp)
 	longest := long[:255]
@@ -77,11 +80,11 @@ func TestErrors(t *testing.T) {
 	}
 
 	sig, err := private.Sign(nil, hash[:], &Options{Hash: crypto.SHA512, Context: longest})
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("the longest context: %v", err)
 	}
 	defer free(sig)
-	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA512, Context: longest}); err != nil {
+	if err := VerifyWithOptions(public, hash[:], sig, &Options{Hash: crypto.SHA512, Context: longest}); list.Fails(err) {
 		t.Errorf("the longest context: %v", err)
 	}
 	if err := VerifyWithOptions(public, hash[:], sig[:63], &Options{Hash: crypto.SHA512}); !err.HasRoute(VerifyWithOptions.BadSignatureLength) {
@@ -106,9 +109,10 @@ func TestErrors(t *testing.T) {
 	}
 
 	empty := bytes.NewReader(nil)
-	if _, _, err := GenerateKey(&empty); err == nil || err.Tag != io.Reader.Read.EOF {
+	if _, _, err := GenerateKey(&empty); !list.Fails(err) || err.Tag != io.Reader.Read.EOF {
 		t.Errorf("GenerateKey with a reader at its end: %v", err)
 	}
+	list.Done()
 }
 
 // TestMemory: only the signature and the seed are memory.

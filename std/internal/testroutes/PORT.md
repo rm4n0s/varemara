@@ -1,6 +1,6 @@
 # `internal/testroutes`
 
-Varemara's own (step 64.4), no package of Go: a list of the routes on which the errors of one test may come, and `Grown` for the routes of outcomes, for the test files of the library.
+Varemara's own (step 64.4), no package of Go: a list of the routes on which the errors of one test may come, for the test files of the library.
 
 Only the packages of the library can import it (SPEC §4.1).
 
@@ -14,7 +14,7 @@ None: no function of the package fails.
 
 ## Memory
 
-Everything comes from `context.temp`, which the test runner gives back after each test.
+Everything comes from the heap (`mem.Heap()`), and `Done` gives it back: a test may free its `context.temp` on the way, and may count the blocks of its allocator. A test that ends before `Done` (`Fatal`) leaves the list, which no tracking allocator counts.
 
 ## SIMD
 

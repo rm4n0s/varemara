@@ -1,0 +1,22 @@
+// Package testoutcomes asks a tree of outcomes for many whole routes at once. It is for the test files of the
+// library, and stands apart from internal/testroutes since package destiny, whose trees these are, is made of
+// packages whose tests use that one.
+package testoutcomes
+
+import (
+	"destiny"
+	"testing"
+)
+
+// Grown fails the test for each route that has no leaf in the tree. Each of them is a whole route.
+//
+// vet:borrow t
+// vet:borrow tree
+// vet:borrow want
+func Grown(t *testing.T, tree *destiny.Tree, want ...route) {
+	for _, r := range want {
+		if !tree.HasRoute(r) {
+			t.Errorf("no leaf has the route %s:\n%s", string(r), tree.String(context.temp))
+		}
+	}
+}

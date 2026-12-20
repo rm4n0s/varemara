@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"testing"
@@ -81,60 +82,76 @@ func (o oddFS) Glob(pattern string, a mem.Allocator = context.allocator) []strin
 func (o oddFS) Sub(dir string) FS cant { return o.sub }
 
 func TestTags(t *testing.T) {
+	list := testroutes.Of(t,
+		DirEntry.Info.NotExist,
+		Glob->Subtree.Glob->Glob.BadPattern,
+		Glob.BadPattern,
+		ReadDir.NotImplemented,
+		ReadLink.Invalid,
+		Sub.Invalid,
+		Subtree.Glob->Glob.BadPattern,
+		Subtree.Glob.InvalidResult,
+		Subtree.Lstat.Invalid,
+		Subtree.Open->one.Open.NotExist,
+		Subtree.Open.Invalid,
+		Subtree.ReadDir.Invalid,
+		Subtree.ReadFile.Invalid,
+		Subtree.ReadLink.Invalid,
+		one.Open.NotExist)
 	opened := 0
 	fsys := one{&opened}
 
-	if _, err := fsys.Open("gone"); err == nil || err.Tag != FS.Open.NotExist {
+	if _, err := fsys.Open("gone"); !list.Fails(err) || err.Tag != FS.Open.NotExist {
 		t.Errorf("Open: %v", err)
 	}
-	if _, err := ReadDir(fsys, "dir"); err == nil || !err.HasRoute(ReadDir.NotImplemented) {
+	if _, err := ReadDir(fsys, "dir"); !list.Fails(err) || !err.HasRoute(ReadDir.NotImplemented) {
 		t.Errorf("ReadDir: %v", err)
 	}
-	if _, err := ReadLink(fsys, "dir/file"); err == nil || !err.HasRoute(ReadLink.Invalid) {
+	if _, err := ReadLink(fsys, "dir/file"); !list.Fails(err) || !err.HasRoute(ReadLink.Invalid) {
 		t.Errorf("ReadLink: %v", err)
 	}
-	if _, err := Glob(fsys, "dir/[]"); err == nil || !err.HasRoute(Glob.BadPattern) {
+	if _, err := Glob(fsys, "dir/[]"); !list.Fails(err) || !err.HasRoute(Glob.BadPattern) {
 		t.Errorf("Glob: %v", err)
 	}
-	if _, err := Sub(fsys, "../x"); err == nil || !err.HasRoute(Sub.Invalid) {
+	if _, err := Sub(fsys, "../x"); !list.Fails(err) || !err.HasRoute(Sub.Invalid) {
 		t.Errorf("Sub: %v", err)
 	}
 	var none DirEntry
-	if _, err := none.Info(); err == nil || !err.HasRoute(DirEntry.Info.NotExist) {
+	if _, err := none.Info(); !list.Fails(err) || !err.HasRoute(DirEntry.Info.NotExist) {
 		t.Errorf("Info of the zero DirEntry: %v", err)
 	}
 
 	sub, err := Sub(fsys, "dir")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
-	if _, err := sub.Open("./"); err == nil || !err.HasRoute(Subtree.Open.Invalid) || err.Tag != FS.Open.Invalid {
+	if _, err := sub.Open("./"); !list.Fails(err) || !err.HasRoute(Subtree.Open.Invalid) || err.Tag != FS.Open.Invalid {
 		t.Errorf("Subtree.Open: %v", err)
 	}
-	if _, err := sub.ReadFile("a/"); err == nil || !err.HasRoute(Subtree.ReadFile.Invalid) {
+	if _, err := sub.ReadFile("a/"); !list.Fails(err) || !err.HasRoute(Subtree.ReadFile.Invalid) {
 		t.Errorf("Subtree.ReadFile: %v", err)
 	}
-	if _, err := sub.ReadDir("a/"); err == nil || !err.HasRoute(Subtree.ReadDir.Invalid) {
+	if _, err := sub.ReadDir("a/"); !list.Fails(err) || !err.HasRoute(Subtree.ReadDir.Invalid) {
 		t.Errorf("Subtree.ReadDir: %v", err)
 	}
-	if _, err := sub.ReadLink("a/"); err == nil || !err.HasRoute(Subtree.ReadLink.Invalid) {
+	if _, err := sub.ReadLink("a/"); !list.Fails(err) || !err.HasRoute(Subtree.ReadLink.Invalid) {
 		t.Errorf("Subtree.ReadLink: %v", err)
 	}
-	if _, err := sub.Lstat("a/"); err == nil || !err.HasRoute(Subtree.Lstat.Invalid) {
+	if _, err := sub.Lstat("a/"); !list.Fails(err) || !err.HasRoute(Subtree.Lstat.Invalid) {
 		t.Errorf("Subtree.Lstat: %v", err)
 	}
 	// A bad pattern is the Glob.BadPattern of every file system.
 	for _, pattern := range []string{"[", "a/[", "[]"} {
-		if _, err := Glob(sub, pattern); err == nil || !err.HasRoute(Subtree.Glob->Glob.BadPattern) || err.Tag != Glob.BadPattern {
+		if _, err := Glob(sub, pattern); !list.Fails(err) || !err.HasRoute(Subtree.Glob->Glob.BadPattern) || err.Tag != Glob.BadPattern {
 			t.Errorf("Glob(sub, %q): %v", pattern, err)
 		}
-		if _, err := sub.Glob(pattern); err == nil || err.Tag != Glob.BadPattern {
+		if _, err := sub.Glob(pattern); !list.Fails(err) || err.Tag != Glob.BadPattern {
 			t.Errorf("Subtree.Glob(%q): %v", pattern, err)
 		}
 	}
 	// An error of the file system behind it has the path there.
 	_, err = sub.Open("gone")
-	if err == nil || !err.HasRoute(Subtree.Open->one.Open.NotExist) {
+	if !list.Fails(err) || !err.HasRoute(Subtree.Open->one.Open.NotExist) {
 		t.Fatalf("Subtree.Open: %v", err)
 	}
 	if p, _ := err.String("path"); p != "dir/gone" {
@@ -143,62 +160,66 @@ func TestTags(t *testing.T) {
 
 	strange := oddFS{fsys, &fsys}
 	tree := Subtree{strange, "dir"}
-	if _, err := tree.Glob("*"); err == nil || !err.HasRoute(Subtree.Glob.InvalidResult) {
+	if _, err := tree.Glob("*"); !list.Fails(err) || !err.HasRoute(Subtree.Glob.InvalidResult) {
 		t.Errorf("Subtree.Glob: %v", err)
 	}
 	if opened != 0 {
 		t.Errorf("%d files are open", opened)
 	}
+	list.Done()
 }
 
 // TestOpenOnly calls the functions with a file system that has only Open.
 func TestOpenOnly(t *testing.T) {
+	list := testroutes.Of(t,
+		ReadFile->oneFile.Read.Broken)
 	opened := 0
 	fsys := one{&opened}
 	data, err := ReadFile(fsys, "dir/file")
-	if err != nil || len(data) != 1 || data[0] != 'x' {
+	if list.Fails(err) || len(data) != 1 || data[0] != 'x' {
 		t.Errorf("ReadFile: %d bytes, %v", len(data), err)
 	}
 	free(data)
-	if _, err := ReadFile(fsys, "dir"); err == nil || err.Tag != oneFile.Read.Broken {
+	if _, err := ReadFile(fsys, "dir"); !list.Fails(err) || err.Tag != oneFile.Read.Broken {
 		t.Errorf("ReadFile of a directory: %v", err)
 	}
 
 	// The name is the one that the caller gave, and not memory of the file.
 	for _, name := range []string{"dir/file", "dir"} {
 		info, err := Stat(fsys, name)
-		if err != nil || info.Name() != name[strings.LastIndexByte(name, '/')+1:] {
+		if list.Fails(err) || info.Name() != name[strings.LastIndexByte(name, '/')+1:] {
 			t.Errorf("Stat(%s): %q, %v", name, info.Name(), err)
 		}
 		info, err = Lstat(fsys, name)
-		if err != nil || info.IsDir() != (name == "dir") {
+		if list.Fails(err) || info.IsDir() != (name == "dir") {
 			t.Errorf("Lstat(%s): %v", name, err)
 		}
 	}
 
 	// A Subtree of a Subtree, and the one that the file system has itself.
 	a, err := Sub(fsys, ".")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	b, err := Sub(a, "dir")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
-	if data, err = ReadFile(b, "file"); err != nil || len(data) != 1 {
+	if data, err = ReadFile(b, "file"); list.Fails(err) || len(data) != 1 {
 		t.Errorf("ReadFile of the Subtree: %d bytes, %v", len(data), err)
 	}
 	free(data)
 	own, err := Sub(oddFS{fsys, &fsys}, "any")
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
-	if info, err := Stat(own, "dir/file"); err != nil || info.Name() != "file" {
+	if info, err := Stat(own, "dir/file"); list.Fails(err) || info.Name() != "file" {
 		t.Errorf("Stat of the Subtree: %q, %v", info.Name(), err)
 	}
 	if opened != 0 {
 		t.Errorf("%d files are open", opened)
 	}
+	list.Done()
 }
 
 // TestFileInfo asks a FileInfo and its entry for what they were given.
@@ -307,24 +328,28 @@ func TestWalkDirReadError(t *testing.T) {
 // the zero DirEntry and the error, and the walk fails only when the function
 // does.
 func TestWalkDirRootError(t *testing.T) {
+	list := testroutes.Of(t,
+		Stat->locked.Stat.NotExist,
+		WalkDir->Stat->locked.Stat.NotExist)
 	calls := 0
 	err := WalkDir(locked{gone: true}, ".", func(path string, d DirEntry, err error) bool cant {
 		calls++
-		if path != "." || d.Name() != "" || d.IsDir() || err == nil || err.Tag != locked.Stat.NotExist {
+		if path != "." || d.Name() != "" || d.IsDir() || !list.Fails(err) || err.Tag != locked.Stat.NotExist {
 			t.Errorf("the walk handed %v for %q, the entry %q", err, path, d.Name())
 		}
 		return true
 	})
-	if err != nil || calls != 1 {
+	if list.Fails(err) || calls != 1 {
 		t.Errorf("after %d calls the walk ended with %v", calls, err)
 	}
 	err = WalkDir(locked{gone: true}, ".", func(path string, d DirEntry, err error) bool cant {
-		if err != nil {
+		if list.Fails(err) {
 			fail err.Clone()
 		}
 		return true
 	})
-	if err == nil || err.Tag != locked.Stat.NotExist || !err.HasRoute(Stat->locked.Stat.NotExist) {
+	if !list.Fails(err) || err.Tag != locked.Stat.NotExist || !err.HasRoute(Stat->locked.Stat.NotExist) {
 		t.Errorf("the walk ended with %v", err)
 	}
+	list.Done()
 }

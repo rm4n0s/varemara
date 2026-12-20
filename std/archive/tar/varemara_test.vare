@@ -5,6 +5,7 @@ import (
 	"compress/bzip2"
 	"fmt"
 	"hash/crc32"
+	"internal/testroutes"
 	"io"
 	"io/fs"
 	"maps"
@@ -308,6 +309,23 @@ func TestReaderPassesOn(t *testing.T) {
 // TestWriterPassesOn stops a writer at each write of an archive in each
 // format.
 func TestWriterPassesOn(t *testing.T) {
+	list := testroutes.Of(t,
+		Writer.Close->Writer.Flush->Writer.write->fullWriter.Write.Full,
+		Writer.Close->Writer.write->fullWriter.Write.Full,
+		Writer.Write->regFileWriter.Write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.Flush->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writeGNUHeader->Writer.writeRawFile->WriteString->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writeGNUHeader->Writer.writeRawFile->Writer.writeRawHeader->Writer.Flush->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writeGNUHeader->Writer.writeRawFile->Writer.writeRawHeader->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writeGNUHeader->Writer.writeRawHeader->Writer.Flush->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writeGNUHeader->Writer.writeRawHeader->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writePAXHeader->Writer.writeRawFile->WriteString->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writePAXHeader->Writer.writeRawFile->Writer.writeRawHeader->Writer.Flush->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writePAXHeader->Writer.writeRawFile->Writer.writeRawHeader->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writePAXHeader->Writer.writeRawHeader->Writer.Flush->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writePAXHeader->Writer.writeRawHeader->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.Flush->Writer.write->fullWriter.Write.Full,
+		Writer.WriteHeader->Writer.writeUSTARHeader->Writer.writeRawHeader->Writer.write->fullWriter.Write.Full)
 	long := strings.Repeat("long/", 60, context.temp)
 	for _, format := range []Format{FormatUSTAR, FormatPAX, FormatGNU} {
 		name := long
@@ -319,28 +337,28 @@ func TestWriterPassesOn(t *testing.T) {
 			full := fullWriter{good}
 			tw := NewWriter(&full)
 			err := tw.WriteHeader(&Header{Name: cat(name, "file"), Size: 600, Format: format})
-			if err == nil {
+			if !list.Fails(err) {
 				_, err = tw.Write(zeroBlock[:])
 			}
-			if err == nil {
+			if !list.Fails(err) {
 				_, err = tw.Write(zeroBlock[:600-blockSize])
 			}
-			if err != nil {
+			if list.Fails(err) {
 				if err.Tag != fullWriter.Write.Full {
 					t.Errorf("%d, %d writes: %s", int(format), good, err.Route())
 				}
 				_, err = tw.Write(nil)
-				if err == nil || err.Tag != fullWriter.Write.Full {
+				if !list.Fails(err) || err.Tag != fullWriter.Write.Full {
 					t.Errorf("%d, %d writes: Write after it: %v", int(format), good, err)
 				}
 				err = tw.Flush()
-				if err == nil || err.Tag != fullWriter.Write.Full {
+				if !list.Fails(err) || err.Tag != fullWriter.Write.Full {
 					t.Errorf("%d, %d writes: Flush after it: %v", int(format), good, err)
 				}
 			}
 			err = tw.Close()
-			passed = err == nil
-			if err != nil && err.Tag != fullWriter.Write.Full {
+			passed = !list.Fails(err)
+			if list.Fails(err) && err.Tag != fullWriter.Write.Full {
 				t.Errorf("%d, %d writes: Close: %s", int(format), good, err.Route())
 			}
 			if good > 20 {
@@ -348,6 +366,7 @@ func TestWriterPassesOn(t *testing.T) {
 			}
 		}
 	}
+	list.Done()
 }
 
 // A lostNames does not know the name of the user.
@@ -360,6 +379,8 @@ func (*lostNames) Uname() string cant Lost { fail Lost("connection lost") }
 // TestFileInfoTags: what has no place in an archive, and the names of an owner
 // that cannot be found out.
 func TestFileInfoTags(t *testing.T) {
+	list := testroutes.Of(t,
+		FileInfoHeader->lostNames.Uname.Lost)
 	_, err := FileInfoHeader(fs.NewFileInfo("s", 0, fs.ModeSocket, time.Time{}, nil), "")
 	if !err.HasRoute(FileInfoHeader.Socket) {
 		t.Errorf("a socket: %s", err.Route())
@@ -372,9 +393,10 @@ func TestFileInfoTags(t *testing.T) {
 		t.Errorf("mode = %#x", mode)
 	}
 	_, err = FileInfoHeader(fs.NewFileInfo("s", 0, 0, time.Time{}, &lostNames{}), "")
-	if err == nil || err.Tag != lostNames.Uname.Lost {
+	if !list.Fails(err) || err.Tag != lostNames.Uname.Lost {
 		t.Errorf("no name: %v", err)
 	}
+	list.Done()
 }
 
 // TestFileInfoName: the name is a part of the name in the header, with the

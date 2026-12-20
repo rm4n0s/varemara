@@ -7,6 +7,7 @@
 package fs_test
 
 import (
+	"internal/testroutes"
 	"io/fs"
 	"os"
 	"path"
@@ -89,6 +90,10 @@ func TestWalkDirSymlink(t *testing.T) {
 // TestWalkDirSkip is not in Go's walk_test.go: what false skips, and how a
 // failure ends the walk.
 func TestWalkDirSkip(t *testing.T) {
+	list := testroutes.Of(t,
+		Stat->MapFS.Stat->Stat->fsOnly.Open->MapFS.Open.NotExist,
+		WalkDir->Stat->MapFS.Stat->Stat->fsOnly.Open->MapFS.Open.NotExist,
+		WalkDir->walkDir->walkDir->walkDir->TestWalkDirSkip.func2.Enough)
 	m := newMap()
 	for _, name := range []string{"a/1", "a/2", "b/1", "b/2", "b/3", "c"} {
 		put(m, name, "")
@@ -100,12 +105,12 @@ func TestWalkDirSkip(t *testing.T) {
 		// The directory a, and what comes after b/2.
 		return name != "a" && path.Base(name) != "2"
 	})
-	if err != nil || saw.String() != ". a b b/1 b/2 c " {
+	if list.Fails(err) || saw.String() != ". a b b/1 b/2 c " {
 		t.Errorf("the walk saw %q, %v", saw.String(), err)
 	}
 
 	enough := func(name string, d fs.DirEntry, err error) bool cant Enough {
-		if err != nil {
+		if list.Fails(err) {
 			fail err.Clone()
 		}
 		if name == "b/1" {
@@ -113,12 +118,13 @@ func TestWalkDirSkip(t *testing.T) {
 		}
 		return true
 	}
-	if err := fs.WalkDir(m, ".", enough); err == nil || err.Message != "enough" {
+	if err := fs.WalkDir(m, ".", enough); !list.Fails(err) || err.Message != "enough" {
 		t.Errorf("the walk ended with %v", err)
 	}
-	if err := fs.WalkDir(m, "gone", enough); err == nil || err.Tag != fstest.MapFS.Open.NotExist {
+	if err := fs.WalkDir(m, "gone", enough); !list.Fails(err) || err.Tag != fstest.MapFS.Open.NotExist {
 		t.Errorf("the walk from a file that is not there: %v", err)
 	}
+	list.Done()
 }
 
 // TestIssue51617 is in Go's walk_test.go: the function skips the directory

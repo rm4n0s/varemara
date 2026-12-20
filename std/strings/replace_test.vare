@@ -351,6 +351,23 @@ func (w *errWriter) Write(p []byte) int cant Unwritable {
 // TestWriteStringError tests that WriteString returns an error
 // received from the underlying io.Writer. Here it is the error of every write
 // of each algorithm, and not only of the first one.
+// onARoute reports whether the error of a writer came through one of the algorithms. (internal/testroutes has lists of
+// routes for other packages: it is made with this one.)
+func onARoute(err error) bool {
+	switch err {
+	case Replacer.WriteString->WriteString->errWriter.Write.Unwritable:
+	case Replacer.WriteString->byteReplacer.WriteString->WriteString->errWriter.Write.Unwritable:
+	case Replacer.WriteString->byteReplacer.WriteString->errWriter.Write.Unwritable:
+	case Replacer.WriteString->byteStringReplacer.WriteString->WriteString->errWriter.Write.Unwritable:
+	case Replacer.WriteString->byteStringReplacer.WriteString->errWriter.Write.Unwritable:
+	case Replacer.WriteString->genericReplacer.WriteString->WriteString->errWriter.Write.Unwritable:
+	case Replacer.WriteString->singleStringReplacer.WriteString->WriteString->errWriter.Write.Unwritable:
+	default:
+		return false
+	}
+	return true
+}
+
 func TestWriteStringError(t *testing.T) {
 	for i, tc := range algorithmTestCases() {
 		for left := 0; ; left++ {
@@ -362,7 +379,7 @@ func TestWriteStringError(t *testing.T) {
 				}
 				break
 			}
-			if err.Tag != errWriter.Write.Unwritable || err.Message != "unwritable" {
+			if !onARoute(err) || err.Message != "unwritable" {
 				t.Errorf("%d. WriteStringError = %v, want unwritable", i, err)
 			}
 		}

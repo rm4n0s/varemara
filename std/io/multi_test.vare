@@ -7,6 +7,7 @@
 package io
 
 import (
+	"internal/testroutes"
 	"mem"
 	"testing"
 )
@@ -320,6 +321,8 @@ func (*irrelevantReader) Read(p []byte) int cant Irrelevant {
 // Here the route of the error says how deep its Read was called: through
 // one multiReader, not through a hundred and one.
 func TestMultiReaderFlatten(t *testing.T) {
+	list := testroutes.Of(t,
+		multiReader.Read->irrelevantReader.Read.Irrelevant)
 	var fakeReader irrelevantReader
 	r := MultiReaderIn(context.temp, &fakeReader)
 
@@ -330,9 +333,11 @@ func TestMultiReaderFlatten(t *testing.T) {
 
 	_, err := r.Read(nil) // don't care about errors, just want to check the call-depth for Read
 
+	list.Look(err)
 	if route := err.Route(); string(route) != "multiReader.Read->irrelevantReader.Read.Irrelevant" {
 		t.Errorf("multiReader did not flatten chained multiReaders: the route of its error is %s", route)
 	}
+	list.Done()
 }
 
 // byteThenEOFReader is a Reader which reads one byte (the underlying
@@ -368,6 +373,10 @@ func TestMultiReaderSingleByteWithEOF(t *testing.T) {
 	const want = "ab"
 	if text(got) != want {
 		t.Errorf("got %q; want %q", text(got), want)
+	}
+	var one [1]byte
+	if _, err := limited.Read(one[:]); err == nil || !err.HasRoute(LimitedReader.Read->multiReader.Read.EOF) {
+		t.Errorf("after the end: %v", err)
 	}
 }
 
@@ -441,9 +450,15 @@ func TestInterleavedMultiReader(t *testing.T) {
 // TestMultiTags is not in Go: the route of the tags of multi.vare that
 // the tests of Go do not reach.
 func TestMultiTags(t *testing.T) {
+	routes := testroutes.Of(t,
+		eofReader.Read.EOF,
+		multiReader.WriteTo->multiReader.writeToWithBuffer->copyBuffer->dataAndErrorBuffer.Read->fake.Fake,
+		multiReader.WriteTo.InvalidWrite,
+		multiReader.WriteTo.ShortWrite)
 	// The reader that stands in a place of the list which was read to
 	// its end.
 	n, err := atEOF.Read(nil)
+	routes.Look(err)
 	if !err.HasRoute(eofReader.Read.EOF) || n != 0 {
 		t.Errorf("eofReader.Read = %d, %v; want its tag EOF", n, err)
 	}
@@ -451,6 +466,7 @@ func TestMultiTags(t *testing.T) {
 	short, large := shortWriter{}, largeWriter{}
 	mr := MultiReaderIn(context.temp, newBuffer(bytesOf("hello")), newBuffer(bytesOf(" world")))
 	w, werr := mr.WriteTo(&short)
+	routes.Look(werr)
 	if !werr.HasRoute(multiReader.WriteTo.ShortWrite) || w != 0 {
 		t.Errorf("multiReader.WriteTo a short writer = %d, %v; want its tag ShortWrite", w, werr)
 	} else if written, _ := werr.Int("written"); written != 4 {
@@ -458,6 +474,7 @@ func TestMultiTags(t *testing.T) {
 	}
 	mr = MultiReaderIn(context.temp, newBuffer(bytesOf("hello")))
 	w, werr = mr.WriteTo(&large)
+	routes.Look(werr)
 	if !werr.HasRoute(multiReader.WriteTo.InvalidWrite) || w != 0 {
 		t.Errorf("multiReader.WriteTo a large writer = %d, %v; want its tag InvalidWrite", w, werr)
 	}
@@ -466,7 +483,9 @@ func TestMultiTags(t *testing.T) {
 	failing := dataAndErrorBuffer{}
 	mr = MultiReaderIn(context.temp, newBuffer(bytesOf("hello")), &failing, newBuffer(bytesOf("!")))
 	w, werr = mr.WriteTo(new(Buffer, context.temp))
+	routes.Look(werr)
 	if werr == nil || werr.Tag != fake.Fake || len(mr.readers) != 2 {
 		t.Errorf("multiReader.WriteTo with a reader that fails = %d, %v, and %d readers left; want its error and 2", w, werr, len(mr.readers))
 	}
+	routes.Done()
 }

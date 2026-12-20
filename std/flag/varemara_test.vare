@@ -33,40 +33,40 @@ func vtSet() *FlagSet {
 // Set passes on what the Value of the flag can't take.
 func TestSetTags(t *testing.T) {
 	fs := vtSet()
-	if err := fs.Set("bool", "x"); !err.HasRoute(FlagSet.set->boolValue.Set.NotParsed) {
+	if err := fs.Set("bool", "x"); !err.HasRoute(FlagSet.Set->FlagSet.set->boolValue.Set.NotParsed) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("int", "x"); !err.HasRoute(FlagSet.set->intValue.Set.NotParsed) {
+	if err := fs.Set("int", "x"); !err.HasRoute(FlagSet.Set->FlagSet.set->intValue.Set.NotParsed) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("int", "123456789012345678901"); !err.HasRoute(FlagSet.set->intValue.Set.OutOfRange) {
+	if err := fs.Set("int", "123456789012345678901"); !err.HasRoute(FlagSet.Set->FlagSet.set->intValue.Set.OutOfRange) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("int64", "x"); !err.HasRoute(FlagSet.set->int64Value.Set.NotParsed) {
+	if err := fs.Set("int64", "x"); !err.HasRoute(FlagSet.Set->FlagSet.set->int64Value.Set.NotParsed) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("int64", "-123456789012345678901"); !err.HasRoute(FlagSet.set->int64Value.Set.OutOfRange) {
+	if err := fs.Set("int64", "-123456789012345678901"); !err.HasRoute(FlagSet.Set->FlagSet.set->int64Value.Set.OutOfRange) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("uint", "-1"); !err.HasRoute(FlagSet.set->uintValue.Set.NotParsed) {
+	if err := fs.Set("uint", "-1"); !err.HasRoute(FlagSet.Set->FlagSet.set->uintValue.Set.NotParsed) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("uint", "123456789012345678901"); !err.HasRoute(FlagSet.set->uintValue.Set.OutOfRange) {
+	if err := fs.Set("uint", "123456789012345678901"); !err.HasRoute(FlagSet.Set->FlagSet.set->uintValue.Set.OutOfRange) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("uint64", "x"); !err.HasRoute(FlagSet.set->uint64Value.Set.NotParsed) {
+	if err := fs.Set("uint64", "x"); !err.HasRoute(FlagSet.Set->FlagSet.set->uint64Value.Set.NotParsed) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("uint64", "123456789012345678901"); !err.HasRoute(FlagSet.set->uint64Value.Set.OutOfRange) {
+	if err := fs.Set("uint64", "123456789012345678901"); !err.HasRoute(FlagSet.Set->FlagSet.set->uint64Value.Set.OutOfRange) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("float64", "x"); !err.HasRoute(FlagSet.set->float64Value.Set.NotParsed) {
+	if err := fs.Set("float64", "x"); !err.HasRoute(FlagSet.Set->FlagSet.set->float64Value.Set.NotParsed) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("float64", "1e1000"); !err.HasRoute(FlagSet.set->float64Value.Set.OutOfRange) {
+	if err := fs.Set("float64", "1e1000"); !err.HasRoute(FlagSet.Set->FlagSet.set->float64Value.Set.OutOfRange) {
 		t.Error(err.Route())
 	}
-	if err := fs.Set("duration", "5"); !err.HasRoute(FlagSet.set->durationValue.Set.NotParsed) {
+	if err := fs.Set("duration", "5"); !err.HasRoute(FlagSet.Set->FlagSet.set->durationValue.Set.NotParsed) {
 		t.Error(err.Route())
 	}
 	err := fs.Set("nosuch", "x")
@@ -452,6 +452,9 @@ func TestTextVar(t *testing.T) {
 	}
 	if cause, _ := err.TagOf("cause"); cause != level.UnmarshalText.NoWord {
 		t.Errorf("the cause is %v", cause)
+	}
+	if err := fs.Lookup("level").Value.Set("7"); !err.HasRoute(textValue.Set->level.UnmarshalText.NoWord) {
+		t.Errorf("Set: %s", err.Route())
 	}
 	const want = `invalid value "7" for flag -level: no word
 Usage of TestTextVar:

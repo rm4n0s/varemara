@@ -2,6 +2,7 @@ package pem
 
 import (
 	"bytes"
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"testing"
@@ -22,13 +23,19 @@ func (w *fullWriter) Write(p []byte) int cant Full {
 
 // TestWriterPassesOn stops Encode at each of its writes.
 func TestWriterPassesOn(t *testing.T) {
+	list := testroutes.Of(t,
+		Encode->Encoder.Write->lineBreaker.Write->fullWriter.Write.Full,
+		Encode->WriteString->fullWriter.Write.Full,
+		Encode->fullWriter.Write.Full,
+		Encode->lineBreaker.Close->fullWriter.Write.Full,
+		Encode->writeHeader->WriteString->fullWriter.Write.Full)
 	headers := map[string]string{"b": "1", "a": "2", "Proc-Type": "3"}
 	defer free(headers)
 	b := Block{Type: "X", Headers: headers, Bytes: make([]byte, 200, context.temp)}
 	for good := 0; ; good++ {
 		full := fullWriter{good}
 		err := Encode(&full, &b)
-		if err == nil {
+		if !list.Fails(err) {
 			if good < 20 {
 				t.Errorf("only %d writes", good)
 			}
@@ -41,6 +48,7 @@ func TestWriterPassesOn(t *testing.T) {
 			t.Fatal("too many writes")
 		}
 	}
+	list.Done()
 }
 
 // TestHeaders: spaces around a key and a value are no part of them, a key that

@@ -1,9 +1,6 @@
 package testroutes
 
-import (
-	"destiny"
-	"testing"
-)
+import "testing"
 
 func low(n int) cant Low, Lower {
 	if n == 1 {
@@ -32,10 +29,10 @@ func TestList(t *testing.T) {
 	}
 	err = low(1)
 	l.Look(err)
-	l.Done()
 	if len(l.odd) != 0 {
 		t.Errorf("not expected: %q", l.odd[:])
 	}
+	l.Done()
 }
 
 // TestListFails: an error that came on another route and a route without an error fail the test.
@@ -52,29 +49,11 @@ func TestListFails(t *testing.T) {
 	if len(l.odd) != 1 {
 		t.Errorf("the route is said %d times", len(l.odd))
 	}
+	l.Done()
 	var third testing.T
 	l = Of(&third, high->low.Low)
 	l.Done()
 	if !third.Failed() {
 		t.Error("a route without an error does not fail the test")
-	}
-}
-
-func grown() grows Done { grow Done() }
-
-func caller() { grown() }
-
-func TestGrown(t *testing.T) {
-	tree := destiny.NewTree()
-	defer tree.Free()
-	context.fate = tree
-	caller()
-	context.fate = nil
-	Grown(t, tree, caller->grown.Done, grown.Done)
-	context.allocator = context.temp
-	var other testing.T
-	Grown(&other, tree, low.Low)
-	if !other.Failed() {
-		t.Error("a route without a leaf does not fail the test")
 	}
 }

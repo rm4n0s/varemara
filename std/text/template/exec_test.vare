@@ -1124,8 +1124,20 @@ func TestExecuteOnNewTemplate(t *testing.T) {
 	defer z3.Free()
 	_, _ = z3.New("abc").Parse("")
 	var z4 Template
-	_ = z4.Execute(nil, nil)                // returns an error (but does not crash)
-	_ = z4.ExecuteTemplate(nil, "XXX", nil) // returns an error (but does not crash)
+	// Both return an error (but do not crash).
+	if err := z4.Execute(nil, nil); err == nil || !err.HasRoute(Template.Execute.Exec) {
+		t.Errorf("Execute of an empty template: %v", err)
+	}
+	if err := z4.ExecuteTemplate(nil, "XXX", nil); err == nil || !err.HasRoute(Template.ExecuteTemplate.Exec) {
+		t.Errorf("ExecuteTemplate of an empty template: %v", err)
+	}
+	// Execute and ExecuteTemplate make their own error of the one of execute.
+	arena, scratch := mem.NewArena(1*mem.KB), mem.NewArena(1*mem.KB)
+	defer arena.Destroy()
+	defer scratch.Destroy()
+	if err := z4.execute(nil, nil, arena, scratch); err == nil || !err.HasRoute(Template.execute->state.errorf->state.errorfCause.Exec) {
+		t.Errorf("execute of an empty template: %v", err)
+	}
 	z4.Free()
 }
 

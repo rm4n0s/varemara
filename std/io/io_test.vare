@@ -7,6 +7,7 @@
 package io
 
 import (
+	"internal/testroutes"
 	"mem"
 	"sync"
 	"sync/atomic"
@@ -136,9 +137,12 @@ func (*errWriter) Write(p []byte) int cant {
 // Here a Read returns its byte or its error. The Write of the byte fails
 // before the Read fails: the error of the Write is returned.
 func TestCopyReadErrWriteErr(t *testing.T) {
+	list := testroutes.Of(t,
+		Copy->copyBuffer->discard.ReadFrom->failReader.Read->fake.Fake,
+		Copy->copyBuffer->errWriter.Write->other.Other)
 	r, w := failReader{}, errWriter{}
 	n, err := Copy(&w, &r)
-	if n != 0 || err == nil || err.Tag != other.Other {
+	if n != 0 || !list.Fails(err) || err.Tag != other.Other {
 		t.Errorf("Copy(failReader, errWriter) = %d, %v; want 0, the error of the writer", n, err)
 	}
 	if !err.HasRoute(Copy->copyBuffer->errWriter.Write->other.Other) {
@@ -147,9 +151,10 @@ func TestCopyReadErrWriteErr(t *testing.T) {
 	// And the error of a Read is passed on when the Write does not fail.
 	r2 := failReader{}
 	n, err = Copy(Discard, &r2)
-	if n != 0 || err == nil || err.Tag != fake.Fake {
+	if n != 0 || !list.Fails(err) || err.Tag != fake.Fake {
 		t.Errorf("Copy(Discard, failReader) = %d, %v; want 0, the error of the reader", n, err)
 	}
+	list.Done()
 }
 
 func TestCopyN(t *testing.T) {
@@ -200,13 +205,14 @@ func (*wantedReader) Read(p []byte) int cant {
 }
 
 func TestCopyNEOF(t *testing.T) {
+	list := testroutes.Of(t)
 	// Test that EOF behavior is the same regardless of whether
 	// argument to CopyN has ReadFrom.
 
 	b := new(fullBuffer, context.temp)
 
 	n, err := CopyN(&noReadFrom{b}, newReader("foo"), 3)
-	if n != 3 || err != nil {
+	if n != 3 || list.Fails(err) {
 		t.Errorf("CopyN(noReadFrom, foo, 3) = %d, %v; want 3, nil", n, err)
 	}
 
@@ -219,7 +225,7 @@ func TestCopyNEOF(t *testing.T) {
 	}
 
 	n, err = CopyN(b, newReader("foo"), 3) // b has read from
-	if n != 3 || err != nil {
+	if n != 3 || list.Fails(err) {
 		t.Errorf("CopyN(bytes.Buffer, foo, 3) = %d, %v; want 3, nil", n, err)
 	}
 
@@ -232,14 +238,15 @@ func TestCopyNEOF(t *testing.T) {
 
 	wanted := wantedReader{}
 	n, err = CopyN(b, &wanted, 5)
-	if n != 5 || err != nil {
+	if n != 5 || list.Fails(err) {
 		t.Errorf("CopyN(bytes.Buffer, wantedReader, 5) = %d, %v; want 5, nil", n, err)
 	}
 
 	n, err = CopyN(&noReadFrom{b}, &wanted, 5)
-	if n != 5 || err != nil {
+	if n != 5 || list.Fails(err) {
 		t.Errorf("CopyN(noReadFrom, wantedReader, 5) = %d, %v; want 5, nil", n, err)
 	}
+	list.Done()
 }
 
 func TestReadAtLeast(t *testing.T) {
@@ -331,12 +338,14 @@ func testReadAtLeast(t *testing.T, rb ReadWriter, fakes bool) {
 }
 
 func TestTeeReader(t *testing.T) {
+	list := testroutes.Of(t,
+		teeReader.Read->Buffer.Read.EOF)
 	src := bytesOf("hello, world")
 	dst := make([]byte, len(src), context.temp)
 	rb := newBuffer(src)
 	wb := new(Buffer, context.temp)
 	r := TeeReader(rb, wb, context.temp)
-	if n, err := ReadFull(r, dst); err != nil || n != len(src) {
+	if n, err := ReadFull(r, dst); list.Fails(err) || n != len(src) {
 		t.Fatalf("ReadFull(r, dst) = %d, %v; want %d, nil", n, err, len(src))
 	}
 	if text(dst) != text(src) {
@@ -345,7 +354,7 @@ func TestTeeReader(t *testing.T) {
 	if wb.String() != text(src) {
 		t.Errorf("bytes written = %q want %q", wb.String(), text(src))
 	}
-	if n, err := r.Read(dst); n != 0 || err == nil || err.Tag != Reader.Read.EOF {
+	if n, err := r.Read(dst); n != 0 || !list.Fails(err) || err.Tag != Reader.Read.EOF {
 		t.Errorf("r.Read at EOF = %d, %v want 0, EOF", n, err)
 	}
 	rb = newBuffer(src)
@@ -356,9 +365,13 @@ func TestTeeReader(t *testing.T) {
 	if n, err := ReadFull(r, dst); n != 0 || !err.HasRoute(ReadFull->readAtLeast->teeReader.Read->PipeWriter.Write.ClosedPipe) {
 		t.Errorf("closed tee: ReadFull(r, dst) = %d, %v; want 0, EPIPE", n, err)
 	}
+	list.Done()
 }
 
 func TestSectionReader_ReadAt(t *testing.T) {
+	list := testroutes.Of(t,
+		SectionReader.ReadAt->stringReader.ReadAt.EOF,
+		SectionReader.ReadAt.EOF)
 	dat := "a long sample data, 1234567890"
 	tests := []struct {
 		data   string
@@ -389,14 +402,15 @@ func TestSectionReader_ReadAt(t *testing.T) {
 		s := NewSectionReader(r, int64(tt.off), int64(tt.n), context.temp)
 		buf := make([]byte, tt.bufLen, context.temp)
 		n, err := s.ReadAt(buf, int64(tt.at))
-		eof := err != nil && err.Tag == ReaderAt.ReadAt.EOF
-		if n != len(tt.exp) || text(buf[:n]) != tt.exp || eof != tt.eof || (err != nil) != tt.eof {
+		eof := list.Fails(err) && err.Tag == ReaderAt.ReadAt.EOF
+		if n != len(tt.exp) || text(buf[:n]) != tt.exp || eof != tt.eof || (list.Fails(err)) != tt.eof {
 			t.Fatalf("%d: ReadAt(%d) = %q, %v; expected %q, EOF: %v", i, tt.at, text(buf[:n]), err, tt.exp, tt.eof)
 		}
 		if _r, off, n := s.Outer(); _r != r || off != int64(tt.off) || n != int64(tt.n) {
 			t.Fatalf("%d: Outer() = %d, %d; expected the reader and %d, %d", i, off, n, tt.off, tt.n)
 		}
 	}
+	list.Done()
 }
 
 func TestSectionReader_Seek(t *testing.T) {
@@ -803,6 +817,8 @@ func TestTags(t *testing.T) {
 // package os): the data of readers of several sizes, in one block that
 // free gives back, and nothing left when the reader fails.
 func TestReadAll(t *testing.T) {
+	list := testroutes.Of(t,
+		ReadAll->dataAndErrorBuffer.Read->fake.Fake)
 	for _, size := range []int{0, 1, 511, 512, 513, 4096, 100000} {
 		src := make([]byte, size, context.temp)
 		for i := range src {
@@ -811,7 +827,7 @@ func TestReadAll(t *testing.T) {
 		count := mem.NewFailing(-1) // counts the allocations, refuses none
 		a := count.Allocator()
 		data, err := ReadAll(newBuffer(src), a)
-		if err != nil || len(data) != size || text(data) != text(src) {
+		if list.Fails(err) || len(data) != size || text(data) != text(src) {
 			t.Errorf("ReadAll of %d bytes = %d bytes, %v", size, len(data), err)
 		}
 		free(data, a)
@@ -819,7 +835,7 @@ func TestReadAll(t *testing.T) {
 
 	// With the allocator of the test, which reports what is left.
 	data, err := ReadAll(newReader("hello world"))
-	if err != nil || text(data) != "hello world" {
+	if list.Fails(err) || text(data) != "hello world" {
 		t.Errorf("ReadAll = %q, %v", text(data), err)
 	}
 	free(data)
@@ -827,9 +843,10 @@ func TestReadAll(t *testing.T) {
 	failing := dataAndErrorBuffer{}
 	_, _ = failing.Write(bytesOf("some bytes, and then the reader fails"))
 	data, err = ReadAll(&failing)
-	if err == nil || err.Tag != fake.Fake || data != nil {
+	if !list.Fails(err) || err.Tag != fake.Fake || data != nil {
 		t.Errorf("ReadAll of a reader that fails = %d bytes, %v; want its error", len(data), err)
 	}
+	list.Done()
 }
 
 // TestMemory is not in Go: a function that makes a reader or a writer

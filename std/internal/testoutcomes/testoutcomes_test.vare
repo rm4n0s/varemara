@@ -1,0 +1,27 @@
+package testoutcomes
+
+import (
+	"destiny"
+	"testing"
+)
+
+func grown() grows Done { grow Done() }
+
+func caller() { grown() }
+
+func TestGrown(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	caller()
+	context.fate = nil
+	Grown(t, tree, caller->grown.Done, grown.Done)
+	context.allocator = context.temp
+	var other testing.T
+	Grown(&other, tree, absent.Absent)
+	if !other.Failed() {
+		t.Error("a route without a leaf does not fail the test")
+	}
+}
+
+func absent() grows Absent { grow Absent() }

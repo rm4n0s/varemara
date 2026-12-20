@@ -440,11 +440,16 @@ func TestGoodTinyFile(t *testing.T) {
 // The end of the input: the failure UnexpectedEOF of Decode and of DecodeConfig,
 // for a reader that ends at every place of a file, and not for another cause.
 func TestUnexpectedEOF(t *testing.T) {
+	list := testroutes.Of(t,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode->decoder.readImagePass.Format,
+		Decode->decoder.parseChunk->decoder.parseIDAT->decoder.decode.Format,
+		Decode.UnexpectedEOF,
+		DecodeConfig.UnexpectedEOF)
 	data := gray1(nil, nil)
 	for n := 0; n < len(data); n++ {
 		sr := bytes.NewReader(data[:n])
 		img, err := Decode(&sr)
-		if err == nil {
+		if !list.Fails(err) {
 			freeImage(img)
 			t.Fatalf("Decode of %d bytes of %d: no error", n, len(data))
 		}
@@ -456,11 +461,33 @@ func TestUnexpectedEOF(t *testing.T) {
 			t.Fatalf("Decode of %d bytes of %d: %s", n, len(data), err.Route())
 		}
 	}
+	// A cut just before the checksum of the IDAT chunk and before the one of the IEND chunk: the function that reads it
+	// meets the end, and Decode makes UnexpectedEOF of it.
+	sr := bytes.NewReader(data[:len(data)-16])
+	err := decodeInside(&sr, context.temp)
+	if err == nil || !err.HasRoute(decoder.parseChunk->decoder.parseIDAT->decoder.verifyChecksum->ReadFull->readAtLeast->Reader.Read.EOF) {
+		t.Errorf("no checksum of IDAT: %v", err)
+	}
+	sr = bytes.NewReader(data[:len(data)-4])
+	err = decodeInside(&sr, context.temp)
+	if err == nil || !err.HasRoute(decoder.parseChunk->decoder.parseIEND->decoder.verifyChecksum->ReadFull->readAtLeast->Reader.Read.EOF) {
+		t.Errorf("no checksum of IEND: %v", err)
+	}
+	// A wrong checksum of the IHDR chunk, which is at 29 to 33.
+	wrong := bytes.Clone(data, context.temp)
+	wrong[30] ^= 1
+	cfg, err := decodeConfigBytes(wrong)
+	if err == nil {
+		image.FreeConfig(cfg)
+	}
+	if err == nil || !err.HasRoute(DecodeConfig->decoder.parseChunk->decoder.parseIHDR->decoder.verifyChecksum.Format) {
+		t.Errorf("a wrong checksum of IHDR: %v", err)
+	}
 	// The configuration is known after the IHDR chunk (here: after the IDAT).
 	for n := 0; n < 33; n++ {
 		sr := bytes.NewReader(data[:n])
 		cfg, err := DecodeConfig(&sr)
-		if err == nil {
+		if !list.Fails(err) {
 			image.FreeConfig(cfg)
 			t.Fatalf("DecodeConfig of %d bytes: no error", n)
 		}
@@ -468,14 +495,15 @@ func TestUnexpectedEOF(t *testing.T) {
 			t.Fatalf("DecodeConfig of %d bytes: %s", n, err.Route())
 		}
 	}
-	sr := bytes.NewReader(data[:33])
-	cfg, err := DecodeConfig(&sr)
-	if err != nil {
+	sr = bytes.NewReader(data[:33])
+	cfg, err = DecodeConfig(&sr)
+	if list.Fails(err) {
 		t.Fatal(err.Route())
 	}
 	if cfg.Width != 1 || cfg.Height != 1 || cfg.ColorModel != color.GrayModel {
 		t.Errorf("%v", cfg)
 	}
+	list.Done()
 }
 
 func TestNotAPNG(t *testing.T) {

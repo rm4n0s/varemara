@@ -9,6 +9,7 @@ package x509
 import (
 	cryptobyte_asn1 "crypto/cryptobyte/asn1"
 	"encoding/asn1"
+	"internal/testroutes"
 	"math/rand"
 	"os"
 	"strings"
@@ -17,6 +18,8 @@ import (
 )
 
 func TestParseASN1String(t *testing.T) {
+	list := testroutes.Of(t,
+		parseASN1String.InvalidString)
 	tests := []struct {
 		name        string
 		tag         cryptobyte_asn1.Tag
@@ -119,6 +122,7 @@ func TestParseASN1String(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := parseASN1String(tc.tag, tc.value, context.temp)
+			list.Look(err)
 			if err != nil && goText(err) != tc.expectedErr {
 				t.Fatalf("parseASN1String returned unexpected error: got %v, want %q", err, tc.expectedErr)
 			} else if err == nil && tc.expectedErr != "" {
@@ -129,6 +133,7 @@ func TestParseASN1String(t *testing.T) {
 			}
 		})
 	}
+	list.Done()
 }
 
 func TestPolicyParse(t *testing.T) {

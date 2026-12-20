@@ -174,7 +174,7 @@ func TestMismatchedSignatureAlgorithm(t *testing.T) {
 	if err == nil {
 		t.Fatal("CheckSignature unexpectedly return no error")
 	}
-	if key, _ := err.String("key"); err.Tag.Name != "WrongKeyType" || key != "RSA" {
+	if key, _ := err.String("key"); !err.HasRoute(Certificate.CheckSignature->checkSignature.WrongKeyType) || key != "RSA" {
 		t.Errorf("Expected WrongKeyType for an RSA key, but got %v", err)
 	}
 }
@@ -339,7 +339,8 @@ func TestCreateSelfSignedCertificate(t *testing.T) {
 			t.Errorf("%s: didn't find extra extension", test.name)
 		}
 
-		if err := cert.CheckSignatureFrom(cert); (err == nil) != test.checkSig {
+		err := cert.CheckSignatureFrom(cert)
+		if (err == nil) != test.checkSig || err != nil && !err.HasRoute(Certificate.CheckSignatureFrom->checkSignature.WrongKeyType) {
 			t.Errorf("%s: signature verification: %v", test.name, err)
 		}
 	}
@@ -526,7 +527,10 @@ func TestReadRevocationList(t *testing.T) {
 }
 
 func TestRevocationListCheckSignatureFrom(t *testing.T) {
-	list := testroutes.Of(t)
+	list := testroutes.Of(t,
+		RevocationList.CheckSignatureFrom->Certificate.CheckSignature->checkSignature.Verification,
+		RevocationList.CheckSignatureFrom.ConstraintViolation,
+		RevocationList.CheckSignatureFrom.UnsupportedAlgorithm)
 	cases := readTestParses(t)
 	good, bad := parsedCert(t, cases, "self-signed ECDSA"), certificateFromPEM(t, ecdsaSHA256p256CertPem)
 	defer good.Free()
@@ -556,6 +560,7 @@ func TestRevocationListCheckSignatureFrom(t *testing.T) {
 		{"wrong key", Certificate{Version: 3, BasicConstraintsValid: true, IsCA: true, PublicKeyAlgorithm: ECDSA, PublicKey: bad.PublicKey}, "Verification"},
 	} {
 		err := crl.CheckSignatureFrom(&tc.issuer)
+		list.Look(err)
 		got := ""
 		if err != nil {
 			got = err.Tag.Name

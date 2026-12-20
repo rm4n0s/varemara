@@ -3,6 +3,7 @@ package cipher
 import (
 	"bytes"
 	"crypto/aes"
+	"internal/testroutes"
 	"io"
 	"math/rand"
 	"mem"
@@ -172,6 +173,8 @@ func (w *shortWriter) Close() cant { w.closed = true }
 
 // TestStreamReaderWriter: what a StreamWriter writes, a StreamReader reads.
 func TestStreamReaderWriter(t *testing.T) {
+	list := testroutes.Of(t,
+		StreamWriter.Write.ShortWrite)
 	const text = "some text that is longer than a block of the cipher"
 	block := newAES(t, make([]byte, 32, context.temp))
 	iv := make([]byte, 16, context.temp)
@@ -185,11 +188,11 @@ func TestStreamReaderWriter(t *testing.T) {
 		if end > len(text) {
 			end = len(text)
 		}
-		if n, err := io.WriteString(w, text[i:end]); n != end-i || err != nil {
+		if n, err := io.WriteString(w, text[i:end]); n != end-i || list.Fails(err) {
 			t.Fatalf("Write: %d, %v", n, err)
 		}
 	}
-	if err := w.Close(); err != nil { // a Buffer is no Closer
+	if err := w.Close(); list.Fails(err) { // a Buffer is no Closer
 		t.Errorf("Close: %v", err)
 	}
 	if bytes.Equal(sealed.Bytes(), strings.Bytes(text, context.temp)) {
@@ -198,18 +201,19 @@ func TestStreamReaderWriter(t *testing.T) {
 
 	in := NewCTR(&block, iv)
 	got, err := io.ReadAll(StreamReader{S: &in, R: &sealed}, context.temp)
-	if err != nil || strings.FromBytes(got, context.temp) != text {
+	if list.Fails(err) || strings.FromBytes(got, context.temp) != text {
 		t.Errorf("got %q, %v", got, err)
 	}
 
 	var short shortWriter
 	w.W = &short
-	if _, err := w.Write(iv); err == nil || !err.HasRoute(StreamWriter.Write.ShortWrite) {
+	if _, err := w.Write(iv); !list.Fails(err) || !err.HasRoute(StreamWriter.Write.ShortWrite) {
 		t.Errorf("a short Write: %v", err)
 	}
-	if err := w.Close(); err != nil || !short.closed {
+	if err := w.Close(); list.Fails(err) || !short.closed {
 		t.Errorf("Close: %v, closed: %v", err, short.closed)
 	}
+	list.Done()
 }
 
 // TestNoMemory: a mode needs no memory, has a copy of an AES block, and a copy of

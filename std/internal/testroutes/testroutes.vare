@@ -4,11 +4,13 @@
 package testroutes
 
 import (
-	"destiny"
+	"mem"
 	"testing"
 )
 
-// A List has the routes that a test expects, and which of them it has seen. Its memory is of context.temp.
+// A List has the routes that a test expects, and which of them it has seen. Its memory is of the
+// heap, since a test may free its context.temp on the way and count the blocks of its allocator, and Done gives it
+// back.
 type List struct {
 	t    *testing.T
 	want []route
@@ -22,8 +24,11 @@ type List struct {
 // vet:borrow t
 // vet:borrow want
 func Of(t *testing.T, want ...route) *List {
-	l := new(List, context.temp)
-	*l = List{t: t, want: want, seen: make([]bool, len(want), context.temp), odd: make([dynamic]string, context.temp)}
+	heap := mem.Heap()
+	l := new(List, heap)
+	own := make([]route, len(want), heap)
+	copy(own, want)
+	*l = List{t: t, want: own, seen: make([]bool, len(want), heap), odd: make([dynamic]string, heap)}
 	return l
 }
 
@@ -45,9 +50,11 @@ func (l *List) Look(err error) {
 		l.seen[found] = true
 		return
 	}
-	at := string(err.Route(context.temp))
+	heap := mem.Heap()
+	at := string(err.Route(heap))
 	for _, s := range l.odd {
 		if s == at {
+			free(at, heap)
 			return
 		}
 	}
@@ -63,24 +70,19 @@ func (l *List) Fails(err error) bool {
 	return err != nil
 }
 
-// Done fails the test for each route on which no error came.
+// Done fails the test for each route on which no error came, and gives back the memory of l. It is the last call.
 func (l *List) Done() {
 	for i, r := range l.want {
 		if !l.seen[i] {
 			l.t.Errorf("no error came on the route %s", string(r))
 		}
 	}
-}
-
-// Grown fails the test for each route that has no leaf in the tree. Each of them is a whole route.
-//
-// vet:borrow t
-// vet:borrow tree
-// vet:borrow want
-func Grown(t *testing.T, tree *destiny.Tree, want ...route) {
-	for _, r := range want {
-		if !tree.HasRoute(r) {
-			t.Errorf("no leaf has the route %s:\n%s", string(r), tree.String(context.temp))
-		}
+	heap := mem.Heap()
+	for _, s := range l.odd {
+		free(s, heap)
 	}
+	free(l.odd)
+	free(l.seen, heap)
+	free(l.want, heap)
+	free(l, heap)
 }

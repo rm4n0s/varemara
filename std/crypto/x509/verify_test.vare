@@ -8,6 +8,7 @@ package x509
 
 import (
 	"fmt"
+	"internal/testroutes"
 	"net"
 	"os"
 	"slices"
@@ -327,7 +328,7 @@ var verifyTests = []verifyTest{
 	},
 }
 
-func testVerify(t *testing.T, test *verifyTest) {
+func testVerify(t *testing.T, list *testroutes.List, test *verifyTest) {
 	intermediates, roots := NewCertPool(), NewCertPool()
 	defer intermediates.Free()
 	defer roots.Free()
@@ -352,6 +353,7 @@ func testVerify(t *testing.T, test *verifyTest) {
 		KeyUsages:     test.keyUsages,
 	})
 	defer free(chains)
+	list.Look(err)
 
 	switch {
 	case err == nil && test.wantErr != "":
@@ -395,11 +397,21 @@ func testVerify(t *testing.T, test *verifyTest) {
 }
 
 func TestGoVerify(t *testing.T) {
+	list := testroutes.Of(t,
+		Certificate.Verify->Certificate.VerifyHostname.HostnameMismatch,
+		Certificate.Verify->Certificate.buildChains->Certificate.isValid.NotAuthorizedToSign,
+		Certificate.Verify->Certificate.buildChains->Certificate.isValid.UnhandledCriticalExtension,
+		Certificate.Verify->Certificate.buildChains.UnknownAuthority,
+		Certificate.Verify->Certificate.isValid.Expired,
+		Certificate.Verify->Certificate.isValid.UnhandledCriticalExtension,
+		Certificate.Verify.CANotAuthorizedForThisName,
+		Certificate.Verify.IncompatibleUsage)
 	for i := range verifyTests {
 		t.Run(verifyTests[i].name, func(t *testing.T) {
-			testVerify(t, &verifyTests[i])
+			testVerify(t, list, &verifyTests[i])
 		})
 	}
+	list.Done()
 }
 
 // The two tests of Go's table with a certificate that is made in the test, with one name

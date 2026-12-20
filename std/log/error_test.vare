@@ -46,6 +46,9 @@ func TestOutputError(t *testing.T) {
 	if !err.HasRoute(Logger.Output->Logger.output->Logger.write->brokenWriter.Write.Broken) {
 		t.Errorf("Output to a broken writer: %v", err)
 	}
+	if err := l.output("f", 1, func(b [dynamic]byte) [dynamic]byte { return b }); !err.HasRoute(Logger.output->Logger.write->brokenWriter.Write.Broken) {
+		t.Errorf("output to a broken writer: %v", err)
+	}
 	l.Print("the error is dropped")
 	old := Writer()
 	SetOutput(&w)

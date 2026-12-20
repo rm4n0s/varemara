@@ -5,6 +5,7 @@ package quotedprintable
 
 import (
 	"bufio"
+	"internal/testroutes"
 	"io"
 	"strings"
 	"testing"
@@ -91,25 +92,30 @@ func (b *broken) Read(p []byte) int cant Broken {
 func (b *broken) Write(p []byte) int cant Broken { fail Broken("broken") }
 
 func TestBroken(t *testing.T) {
+	list := testroutes.Of(t,
+		Reader.Read->Reader.readSlice->Reader.ReadSlice->Reader.readSlice->Reader.fill->broken.Read.Broken,
+		Writer.Close->Writer.flush->broken.Write.Broken,
+		Writer.Write->Writer.write->Writer.insertSoftLineBreak->Writer.insertCRLF->Writer.flush->broken.Write.Broken)
 	var b broken
 	r := NewReader(&b)
 	defer r.Free()
 	var buf [8]byte
 	n, err := r.Read(buf[:])
-	if err != nil || view(buf[:n]) != "abA" {
+	if list.Fails(err) || view(buf[:n]) != "abA" {
 		t.Errorf("Read = %q, %v", buf[:n], err)
 	}
 	for range 2 {
-		if _, err := r.Read(buf[:]); err == nil || err.Tag != broken.Read.Broken {
+		if _, err := r.Read(buf[:]); !list.Fails(err) || err.Tag != broken.Read.Broken {
 			t.Errorf("Read: %v", err)
 		}
 	}
 	w := NewWriter(&b)
 	long := strings.Repeat("x", 80, context.temp)
-	if _, err := w.Write(strings.Bytes(long, context.temp)); err == nil || err.Tag != broken.Write.Broken {
+	if _, err := w.Write(strings.Bytes(long, context.temp)); !list.Fails(err) || err.Tag != broken.Write.Broken {
 		t.Errorf("Write: %v", err)
 	}
-	if err := w.Close(); err == nil || err.Tag != broken.Write.Broken {
+	if err := w.Close(); !list.Fails(err) || err.Tag != broken.Write.Broken {
 		t.Errorf("Close: %v", err)
 	}
+	list.Done()
 }

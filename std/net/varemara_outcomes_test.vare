@@ -9,7 +9,7 @@ import (
 	"cancel"
 	"destiny"
 	"internal/dnsmessage"
-	"internal/testroutes"
+	"internal/testoutcomes"
 	"strings"
 	"testing"
 	"time"
@@ -297,7 +297,7 @@ func TestOutcomesUnix(t *testing.T) {
 	freed, err := ListenUnix("unix", &UnixAddr{in(dir, "f"), "unix"})
 	check(t, "ListenUnix", err)
 	freed.Free()
-	testroutes.Grown(t, tree,
+	testoutcomes.Grown(t, tree,
 		UnixListener.Free->UnixListener.unlink.Removed)
 }
 
@@ -460,7 +460,7 @@ func TestOutcomesLookups(t *testing.T) {
 	if after.Len() != before.Len() {
 		t.Errorf("an address was looked up:\n%s", after.String())
 	}
-	testroutes.Grown(t, tree,
+	testoutcomes.Grown(t, tree,
 		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
 		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
 		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
@@ -527,7 +527,7 @@ func TestOutcomesLocalhost(t *testing.T) {
 	leaf := onlyLeaf(t, tree, LookupHost->Resolver.LookupHost.Resolved)
 	wantText(t, leaf, "name", "localhost")
 	wantNumber(t, leaf, "answers", n)
-	testroutes.Grown(t, tree,
+	testoutcomes.Grown(t, tree,
 		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->File.Read.Read,
 		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
 		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut)

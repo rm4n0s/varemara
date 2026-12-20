@@ -2,6 +2,7 @@ package drbg
 
 import (
 	"bytes"
+	"internal/testroutes"
 	"io"
 	"testing"
 )
@@ -19,15 +20,18 @@ func TestRead(t *testing.T) {
 }
 
 func TestReadWithReader(t *testing.T) {
+	list := testroutes.Of(t,
+		ReadWithReader->ReadFull->readAtLeast->Reader.Read.EOF)
 	r := bytes.NewReader([]byte{1, 2, 3, 4, 5})
 	var b [3]byte
-	if err := ReadWithReader(&r, b[:]); err != nil || b != [3]byte{1, 2, 3} {
+	if err := ReadWithReader(&r, b[:]); list.Fails(err) || b != [3]byte{1, 2, 3} {
 		t.Errorf("%v, %v", b, err)
 	}
 	if err := ReadWithReader(&r, b[:]); !err.HasRoute(ReadWithReader->ReadFull.UnexpectedEOF) {
 		t.Errorf("a reader that ends: %s", err.Route())
 	}
-	if err := ReadWithReader(&r, b[:]); err == nil || err.Tag != io.Reader.Read.EOF {
+	if err := ReadWithReader(&r, b[:]); !list.Fails(err) || err.Tag != io.Reader.Read.EOF {
 		t.Errorf("a reader that is at its end: %v", err)
 	}
+	list.Done()
 }

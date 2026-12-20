@@ -314,7 +314,7 @@ func TestEmbeddedNames(t *testing.T) {
 		}
 		var tw Twin
 		err = Unmarshal(bytesOf(`<Twin><label>x</label></Twin>`), &tw, a)
-		if err == nil || !err.HasRoute(Marshal->Encoder.Encode->printer.marshalValue->getTypeInfo->addFieldInfo.TagPath) {
+		if err == nil || !err.HasRoute(Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->getTypeInfo->addFieldInfo.TagPath) {
 			t.Errorf("Unmarshal of Twin: %v", err)
 		}
 
@@ -580,6 +580,9 @@ func TestTagsOfTheDecoder(t *testing.T) {
 	err = d4.Skip()
 	if err == nil || !err.HasRoute(Decoder.Skip->Decoder.token->Decoder.eofError.EOF) {
 		t.Errorf("Skip at the end of the element: %v", err)
+	}
+	if _, err := d4.token(); err == nil || !err.HasRoute(Decoder.token->Decoder.eofError.EOF) {
+		t.Errorf("token at the end of the element: %v", err)
 	}
 }
 
@@ -973,21 +976,21 @@ type lkOwns struct {
 
 // lkRunAs unmarshals doc into a T, gives the value back with Free, and
 // reports whether Unmarshal failed.
-func lkRunAs[T any](doc string, a mem.Allocator) bool {
+func lkRunAs[T any](doc string, list *testroutes.List, a mem.Allocator) bool {
 	var v T
 	err := Unmarshal(bytesOf(doc), &v, a)
 	Free(&v, a)
-	return err != nil
+	return list.Fails(err)
 }
 
 // lkRunIface unmarshals into an interface that holds a pointer to a value of
 // the program, which the program gives back.
-func lkRunIface(doc string, a mem.Allocator) bool {
+func lkRunIface(doc string, list *testroutes.List, a mem.Allocator) bool {
 	var inner lkSlice
 	var v any = &inner
 	err := Unmarshal(bytesOf(doc), &v, a)
 	Free(&inner, a)
-	return err != nil
+	return list.Fails(err)
 }
 
 // lkEach calls f with every document that comes of s by one change at one
@@ -1007,9 +1010,182 @@ func lkEach(s string, f func(doc string)) {
 }
 
 func TestUnmarshalFailureLeavesNothing(t *testing.T) {
+	list := testroutes.Of(t,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.text->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.text->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal.ElementType,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->Decoder.unmarshalAttr->copyValue->ParseInt.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->Decoder.unmarshalAttr->lkOwnAttr.UnmarshalXMLAttr->Atoi.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseInt.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->recursiveNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalAttr->copyValue->ParseInt.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Atoi.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Decoder.Skip->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Decoder.Skip->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Decoder.Skip->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.attrval->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->copyValue->ParseInt.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalTextInterface->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.unmarshalTextInterface->lkOwnText.UnmarshalText->Atoi.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->lkOwn.UnmarshalXML->Atoi.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->customUnmarshalerNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.popElement->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->customUnmarshalerNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->customUnmarshalerNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.readName->Decoder.mustgetc->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->customUnmarshalerNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.nsname->Decoder.name->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->customUnmarshalerNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->customUnmarshalerNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.rawToken->Decoder.text->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal->Decoder.unmarshalInterface->customUnmarshalerNode.UnmarshalXML->Decoder.DecodeElement->Decoder.unmarshal->Decoder.token->Decoder.syntaxError.Syntax,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal->Decoder.unmarshalPath->Decoder.unmarshal.UnknownType,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.ElementType,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement->Decoder.unmarshal.UnknownType,
+		Unmarshal->Decoder.Decode->Decoder.DecodeElement.EOF)
 	type target struct {
 		name string
-		run  func(doc string, a mem.Allocator) bool
+		run  func(doc string, list *testroutes.List, a mem.Allocator) bool
 		// docs fill the target; each is changed at every place by lkEach.
 		docs []string
 		// bad are documents that fail for what they say, as they are.
@@ -1080,7 +1256,7 @@ func TestUnmarshalFailureLeavesNothing(t *testing.T) {
 		failed, reported := 0, 0
 		check := func(doc string) {
 			before := tr.Live()
-			if tg.run(doc, a) {
+			if tg.run(doc, list, a) {
 				failed++
 			}
 			if n := tr.Live() - before; n != 0 && reported < 3 {
@@ -1110,6 +1286,7 @@ func TestUnmarshalFailureLeavesNothing(t *testing.T) {
 		}
 		tr.Destroy()
 	}
+	list.Done()
 }
 
 func TestUnmarshalFailureState(t *testing.T) {

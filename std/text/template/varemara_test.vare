@@ -102,7 +102,7 @@ func TestBuiltinFailure(t *testing.T) {
 	defer tmpl.Free()
 	err = tmpl.Execute(io.Discard, nil)
 	cause, ok := err.TagOf("cause")
-	if !ok || cause != length->failed.Failed {
+	if !ok || cause != failed.Failed {
 		t.Errorf("cause: %v", ok)
 	}
 }

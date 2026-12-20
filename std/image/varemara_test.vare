@@ -3,6 +3,7 @@ package image
 import (
 	"bufio"
 	"image/color"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"strings"
@@ -499,6 +500,8 @@ func TestDecodeUnknownFormat(t *testing.T) {
 }
 
 func TestRegisterFormatAndDecode(t *testing.T) {
+	list := testroutes.Of(t,
+		Decode->fakeDecode->ReadFull.UnexpectedEOF)
 	RegisterFormat("fake", fakeMagic, fakeDecode, fakeConfig)
 	tr, a := tracked()
 	defer tr.Destroy()
@@ -507,7 +510,7 @@ func TestRegisterFormatAndDecode(t *testing.T) {
 	// peek is wrapped in a buffer, which is given back.
 	sr := strings.NewReader("fkQx\x07rest")
 	m, name, err := Decode(&sr, a)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatalf("Decode: %v", err)
 	}
 	if name != "fake" || m.Bounds() != Rect(0, 0, 7, 1) {
@@ -522,10 +525,10 @@ func TestRegisterFormatAndDecode(t *testing.T) {
 	sr = strings.NewReader("fkZx\x03")
 	br := bufio.NewReader(&sr, a)
 	m, name, err = Decode(&br, a)
-	if err != nil || name != "fake" || m.Bounds().Dx() != 3 {
+	if list.Fails(err) || name != "fake" || m.Bounds().Dx() != 3 {
 		t.Errorf("Decode over a bufio.Reader: %v, %q", err, name)
 	}
-	if err == nil {
+	if !list.Fails(err) {
 		m.(*RGBA).Free()
 	}
 	br.Free()
@@ -535,7 +538,7 @@ func TestRegisterFormatAndDecode(t *testing.T) {
 
 	sr = strings.NewReader("fkQx\x09")
 	cfg, name, err := DecodeConfig(&sr, a)
-	if err != nil || name != "fake" || cfg.Width != 9 || cfg.Height != 1 || cfg.ColorModel != color.RGBAModel {
+	if list.Fails(err) || name != "fake" || cfg.Width != 9 || cfg.Height != 1 || cfg.ColorModel != color.RGBAModel {
 		t.Errorf("DecodeConfig: %v %q %v", err, name, cfg)
 	}
 	if tr.Live() != 0 {
@@ -545,12 +548,13 @@ func TestRegisterFormatAndDecode(t *testing.T) {
 	// The decoder's own failure is passed on as it is, and nothing is left.
 	sr = strings.NewReader("fkQx")
 	_, _, err = Decode(&sr, a)
-	if err == nil || err.HasRoute(Decode.UnknownFormat) {
+	if !list.Fails(err) || err.HasRoute(Decode.UnknownFormat) {
 		t.Errorf("Decode of a short image: %v", err)
 	}
 	if tr.Live() != 0 {
 		t.Errorf("a failed Decode left %d blocks", tr.Live())
 	}
+	list.Done()
 }
 
 // A registration is one block that stays: the list of formats is not replaced
