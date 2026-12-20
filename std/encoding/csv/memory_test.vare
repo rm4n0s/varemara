@@ -2,6 +2,7 @@ package csv
 
 import (
 	"bytes"
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"testing"
@@ -198,4 +199,44 @@ func TestRoundTrip(t *testing.T) {
 			t.Errorf("record %d is %q, want %q", i, got[i], records[i])
 		}
 	}
+}
+
+// shortWriter takes one byte less than it is given.
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) int cant { return max(len(p)-1, 0) }
+
+// Each part of a record that is longer than the buffer of the Writer, and the delimiter that is none.
+func TestRoutesOfWrite(t *testing.T) {
+	list := testroutes.Of(t,
+		Writer.Error->Writer.Write.ShortWrite,
+		Writer.Write->Writer.WriteByte.ShortWrite,
+		Writer.Write->Writer.WriteRune.ShortWrite,
+		Writer.Write->Writer.WriteString.ShortWrite,
+		Writer.Write.InvalidDelim,
+		Writer.WriteAll->Writer.Write->Writer.WriteByte.ShortWrite,
+		Writer.WriteAll->Writer.Write->Writer.WriteRune.ShortWrite,
+		Writer.WriteAll->Writer.Write->Writer.WriteString.ShortWrite)
+	a := context.temp
+	long := strings.Repeat("x", 4096, a)
+	almost := strings.Repeat("x", 4095, a)
+	for _, record := range [][]string{{long, "y"}, {almost, "y", "z"}, {strings.Concat(a, long, "x")}, {strings.Concat(a, "\"", long)}, {strings.Concat(a, almost, "\n")}} {
+		w := NewWriter(shortWriter{}, a)
+		err := w.Write(record)
+		list.Look(err)
+		w.Flush()
+		err = w.Error()
+		list.Look(err)
+		w = NewWriter(shortWriter{}, a)
+		err = w.WriteAll([][]string{record})
+		if !list.Fails(err) {
+			t.Error("WriteAll to a short writer: no error")
+		}
+	}
+	w := NewWriter(shortWriter{}, a)
+	w.Comma = '"'
+	if err := w.Write([]string{"a"}); !list.Fails(err) {
+		t.Error("a quote between the fields: no error")
+	}
+	list.Done()
 }

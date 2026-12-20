@@ -10,6 +10,7 @@ package ecdh
 import (
 	"bytes"
 	"encoding/hex"
+	"internal/testroutes"
 	"testing"
 )
 
@@ -147,4 +148,70 @@ func TestIsLess(t *testing.T) {
 			t.Errorf("isLess(%x, %x) = %t", tt.a, tt.b, got)
 		}
 	}
+}
+
+// Keys that no function of the package makes: the points are checked when they are used.
+func TestRoutesOfBadPoints(t *testing.T) {
+	list := testroutes.Of(t,
+		ECDH->P224Point.SetBytes->P224Element.SetBytes.InvalidEncoding,
+		ECDH->P224Point.SetBytes.InvalidEncoding,
+		ECDH->P224Point.SetBytes.NotOnCurve,
+		ECDH->P256Point.SetBytes->P256Element.SetBytes.InvalidEncoding,
+		ECDH->P256Point.SetBytes.InvalidEncoding,
+		ECDH->P256Point.SetBytes.NotOnCurve,
+		ECDH->P384Point.SetBytes->P384Element.SetBytes.InvalidEncoding,
+		ECDH->P384Point.SetBytes.InvalidEncoding,
+		ECDH->P384Point.SetBytes.NotOnCurve,
+		GenerateKey->ReadWithReader->ReadFull.UnexpectedEOF,
+		NewPublicKey->P256Point.SetBytes->P256Element.SetBytes.InvalidEncoding,
+		NewPublicKey->P256Point.SetBytes.InvalidEncoding,
+		NewPublicKey->P256Point.SetBytes.NotOnCurve)
+	bad := func(pub *PublicKey, what int) PublicKey {
+		k := *pub
+		switch what {
+		case 0: // not on the curve
+			k.q[k.n-1] ^= 1
+		case 1: // an x that is no element of the field
+			for i := 1; i < k.n; i++ {
+				k.q[i] = 0xff
+			}
+		case 2:
+			k.n--
+		}
+		return k
+	}
+	for what := range 3 {
+		a, err := GenerateKey(&P224, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := bad(a.PublicKey(), what)
+		if _, err := ECDH(&P224, &a, &k); !list.Fails(err) {
+			t.Errorf("P-224, %d: no error", what)
+		}
+		a, err = GenerateKey(&P256, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k = bad(a.PublicKey(), what)
+		if _, err := ECDH(&P256, &a, &k); !list.Fails(err) {
+			t.Errorf("P-256, %d: no error", what)
+		}
+		if _, err := NewPublicKey(&P256, k.Bytes()); !list.Fails(err) {
+			t.Errorf("P-256, %d, a new key: no error", what)
+		}
+		a, err = GenerateKey(&P384, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k = bad(a.PublicKey(), what)
+		if _, err := ECDH(&P384, &a, &k); !list.Fails(err) {
+			t.Errorf("P-384, %d: no error", what)
+		}
+	}
+	short := bytes.NewReader([]byte{1, 2, 3})
+	if _, err := GenerateKey(&P256, &short); !list.Fails(err) {
+		t.Error("a reader that ends: no error")
+	}
+	list.Done()
 }

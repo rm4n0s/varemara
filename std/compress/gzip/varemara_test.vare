@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"hash/crc32"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"os"
@@ -458,4 +459,40 @@ func TestEmbeddedHeader(t *testing.T) {
 	if h.Name != "a.txt" {
 		t.Errorf("the Header of the Reader: %q", h.Name)
 	}
+}
+
+// What NewReader and Reset say of the start of a file, and a Writer whose header cannot be written.
+func TestRoutesOfTheHeader(t *testing.T) {
+	list := testroutes.Of(t,
+		NewReader->Reader.Reset.EOF,
+		NewReader->Reader.Reset.Header,
+		NewReader->Reader.Reset.UnexpectedEOF,
+		Reader.Reset.EOF,
+		Reader.Reset.Header,
+		Reader.Reset.UnexpectedEOF,
+		Writer.Flush->Writer.Write.NotLatin1)
+	for _, in := range []string{"", "\x1f", "not a gzip file", "\x1f\x8b\x08\x00"} {
+		src := strings.NewReader(in)
+		_, err := NewReader(&src)
+		if !list.Fails(err) {
+			t.Errorf("NewReader of %q: no error", in)
+		}
+		src = strings.NewReader(in)
+		var z Reader
+		err = z.Reset(&src)
+		if !list.Fails(err) {
+			t.Errorf("Reset to %q: no error", in)
+		}
+		_ = z.Close()
+	}
+	var out bytes.Buffer
+	defer out.Free()
+	w := NewWriter(&out)
+	w.Name = "\u4e16"
+	err := w.Flush()
+	if !list.Fails(err) {
+		t.Error("Flush with a name that is not Latin 1: no error")
+	}
+	_ = w.Close()
+	list.Done()
 }

@@ -139,3 +139,11 @@ func TestMemory(t *testing.T) {
 		t.Error("Public returns a copy")
 	}
 }
+
+// A source of random bytes that ends in the middle of a key.
+func TestGenerateKeyOfAShortReader(t *testing.T) {
+	r := bytes.NewReader([]byte{1, 2, 3})
+	if _, _, err := GenerateKey(&r); err == nil || !err.HasRoute(GenerateKey->ReadWithReader->ReadFull.UnexpectedEOF) {
+		t.Errorf("a reader that ends: %v", err)
+	}
+}

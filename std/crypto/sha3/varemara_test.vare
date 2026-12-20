@@ -3,6 +3,7 @@ package sha3
 import (
 	"bytes"
 	"hash"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"testing"
@@ -148,4 +149,28 @@ func TestInterfaces(t *testing.T) {
 	if b := SumSHAKE128(data, 0); len(b) != 0 {
 		t.Errorf("no bytes are %d", len(b))
 	}
+}
+
+// The state of a SHAKE that is none: the errors of the package below come out as they are.
+func TestRoutesOfTheState(t *testing.T) {
+	list := testroutes.Of(t,
+		SHAKE.UnmarshalBinary->SHAKE.UnmarshalBinary->Digest.UnmarshalBinary.InvalidFunction,
+		SHAKE.UnmarshalBinary->SHAKE.UnmarshalBinary->Digest.UnmarshalBinary.InvalidIdentifier,
+		SHAKE.UnmarshalBinary->SHAKE.UnmarshalBinary->Digest.UnmarshalBinary.InvalidState,
+		SHAKE.UnmarshalBinary->SHAKE.UnmarshalBinary.InvalidSize)
+	s := NewSHAKE128()
+	state := s.MarshalBinary()
+	defer free(state)
+	if err := s.UnmarshalBinary(state[:9]); !list.Fails(err) {
+		t.Error("a short state: no error")
+	}
+	for _, at := range []int{0, 4, len(state) - 1} {
+		old := state[at]
+		state[at] = 7
+		if err := s.UnmarshalBinary(state); !list.Fails(err) {
+			t.Errorf("the byte %d is wrong: no error", at)
+		}
+		state[at] = old
+	}
+	list.Done()
 }

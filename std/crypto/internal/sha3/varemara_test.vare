@@ -93,3 +93,24 @@ func TestUnmarshalErrors(t *testing.T) {
 		t.Errorf("another direction: %v", err)
 	}
 }
+
+// A SHAKE reads the state of its Digest, and fails as it does.
+func TestUnmarshalErrorsOfSHAKE(t *testing.T) {
+	s := NewShake128()
+	for _, c := range []struct {
+		at   int
+		b    byte
+		want route
+	}{
+		{0, 'x', SHAKE.UnmarshalBinary->Digest.UnmarshalBinary.InvalidIdentifier},
+		{4, 136, SHAKE.UnmarshalBinary->Digest.UnmarshalBinary.InvalidFunction},
+		{marshaledSize - 1, 7, SHAKE.UnmarshalBinary->Digest.UnmarshalBinary.InvalidState},
+	} {
+		state := s.MarshalBinary()
+		state[c.at] = c.b
+		if err := s.UnmarshalBinary(state); err == nil || !err.HasRoute(c.want) {
+			t.Errorf("the byte %d: %v", c.at, err)
+		}
+		free(state)
+	}
+}

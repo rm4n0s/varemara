@@ -1,6 +1,7 @@
 package json
 
 import (
+	"internal/testroutes"
 	"mem"
 	"strings"
 	"testing"
@@ -504,4 +505,46 @@ func TestComplexUnmarshal(t *testing.T) {
 	}
 	free(err)
 	free(w.B)
+}
+
+// The errors that Token, MarshalIndent and Number pass on.
+func TestRoutesThatPassOn(t *testing.T) {
+	list := testroutes.Of(t,
+		Decoder.Decode.Syntax,
+		Decoder.Decode.UnexpectedEOF,
+		Decoder.Token->Decoder.Decode.Syntax,
+		Decoder.Token->Decoder.Decode.UnexpectedEOF,
+		Decoder.Token.EOF,
+		MarshalIndent->Marshal.Unsupported,
+		Number.Float64->ParseFloat.Range,
+		Number.Float64->ParseFloat.Syntax,
+		Number.Int64->ParseInt.Range,
+		Number.Int64->ParseInt.Syntax)
+	a := context.temp
+	for _, in := range []string{"[1 ", `["a`, `[1, tru`, `{"a":nope}`} {
+		src := strings.NewReader(in)
+		dec := NewDecoder(&src, a)
+		var err error
+		for err == nil {
+			_, err = dec.Token(a)
+		}
+		list.Look(err)
+		src = strings.NewReader(in)
+		dec = NewDecoder(&src, a)
+		var v any
+		err = dec.Decode(&v, a)
+		if !list.Fails(err) {
+			t.Errorf("Decode of %q: no error", in)
+		}
+	}
+	if _, err := MarshalIndent(func() {}, "", " ", a); !list.Fails(err) {
+		t.Error("MarshalIndent of a function: no error")
+	}
+	for _, n := range []Number{"x", "99999999999999999999", "1e999"} {
+		_, err := n.Int64()
+		list.Look(err)
+		_, err = n.Float64()
+		list.Look(err)
+	}
+	list.Done()
 }

@@ -256,6 +256,10 @@ func TestReadVarintFails(t *testing.T) {
 	if x, _ := err.Int("x"); x != 1 {
 		t.Errorf("x = %d", x)
 	}
+	r = bytes.NewReader([]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f})
+	if _, err := ReadVarint(&r); err == nil || !err.HasRoute(ReadVarint->ReadUvarint.Overflow) {
+		t.Errorf("more than 64 bits: %v", err)
+	}
 }
 
 // An embedded struct whose type is not exported: its exported fields are fields of

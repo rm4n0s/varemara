@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"hash/crc32"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"os"
@@ -386,4 +387,20 @@ func TestZeroWriter(t *testing.T) {
 	if n := track.Live(); n != 0 {
 		t.Errorf("%d blocks are in use after Close", n)
 	}
+}
+
+// What NewReader says of the start of a stream, and Close of one that broke off.
+func TestRoutesOfTheStart(t *testing.T) {
+	list := testroutes.Of(t,
+		NewReader->NewReaderDict->Reader.Reset.Dictionary,
+		NewReader->NewReaderDict->Reader.Reset.Header,
+		NewReader->NewReaderDict->Reader.Reset.UnexpectedEOF)
+	for _, in := range []string{"", "x", "\x78\x9d", "\x78\xbb\x00\x00\x00\x02"} {
+		src := strings.NewReader(in)
+		_, err := NewReader(&src)
+		if !list.Fails(err) {
+			t.Errorf("NewReader of %q: no error", in)
+		}
+	}
+	list.Done()
 }

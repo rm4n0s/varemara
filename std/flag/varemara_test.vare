@@ -467,3 +467,12 @@ Usage of TestTextVar:
 		t.Errorf("got:\n%s\nwant:\n%s", buf.String(), want)
 	}
 }
+
+// Set of the flags of the command line.
+func TestSetOfTheCommandLine(t *testing.T) {
+	ResetForTesting(nil)
+	if err := Set("none", "1"); err == nil || !err.HasRoute(Set->FlagSet.set.NotDefined) {
+		t.Errorf("a flag that is not there: %v", err)
+	}
+	ResetForTesting(nil)
+}

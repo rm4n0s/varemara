@@ -17,6 +17,7 @@ import (
 	"crypto/sha3"
 	"crypto/sha512"
 	"hash"
+	"internal/testroutes"
 	"math/big"
 	"testing"
 )
@@ -265,4 +266,64 @@ func TestInfinity(t *testing.T) {
 	if err := Verify[nistec.P256Point](&P256, &pub, hash, []byte{5}, []byte{1}); err == nil || !err.HasRoute(Verify->P256Point.BytesX.PointAtInfinity) {
 		t.Errorf("the point at infinity: %v", err)
 	}
+}
+
+// Points that are none, in a key that is made and in one that the package did not make.
+func TestRoutesOfBadPoints(t *testing.T) {
+	list := testroutes.Of(t,
+		NewPrivateKey->NewPublicKey->P256Point.SetBytes->P256Element.SetBytes.InvalidEncoding,
+		NewPrivateKey->NewPublicKey->P256Point.SetBytes.InvalidEncoding,
+		NewPrivateKey->NewPublicKey->P256Point.SetBytes.NotOnCurve,
+		NewPrivateKey->NewPublicKey.InvalidPublicKeyEncoding,
+		NewPublicKey->P256Point.SetBytes->P256Element.SetBytes.InvalidEncoding,
+		NewPublicKey->P256Point.SetBytes.InvalidEncoding,
+		NewPublicKey->P256Point.SetBytes.NotOnCurve,
+		NewPublicKey.InvalidPublicKeyEncoding,
+		Verify->P256Point.SetBytes->P256Element.SetBytes.InvalidEncoding,
+		Verify->P256Point.SetBytes.InvalidEncoding,
+		Verify->P256Point.SetBytes.NotOnCurve,
+		Verify->P384Point.SetBytes->P384Element.SetBytes.InvalidEncoding,
+		Verify->P384Point.SetBytes.InvalidEncoding,
+		Verify->P384Point.SetBytes.NotOnCurve)
+	k := testPrivateKey(t)
+	one := []byte{1}
+	k384, err := GenerateKey[nistec.P384Point](&P384, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what := range 4 {
+		spoil := func(pub *PublicKey) PublicKey {
+			p := *pub
+			switch what {
+			case 0: // not on the curve
+				p.q[p.n-1] ^= 1
+			case 1: // an x that is no element of the field
+				for i := 1; i < p.n; i++ {
+					p.q[i] = 0xff
+				}
+			case 2:
+				p.n--
+			case 3: // the point at infinity
+				p.q[0], p.n = 0, 1
+			}
+			return p
+		}
+		pub, pub384 := spoil(k.PublicKey()), spoil(k384.PublicKey())
+		if _, err := NewPublicKey[nistec.P256Point](&P256, pub.Bytes()); !list.Fails(err) {
+			t.Errorf("%d: NewPublicKey: no error", what)
+		}
+		if _, err := NewPrivateKey[nistec.P256Point](&P256, k.Bytes(), pub.Bytes()); !list.Fails(err) {
+			t.Errorf("%d: NewPrivateKey: no error", what)
+		}
+		if what == 3 {
+			continue
+		}
+		if err := Verify[nistec.P256Point](&P256, &pub, testHash[:], one, one); !list.Fails(err) {
+			t.Errorf("%d: Verify: no error", what)
+		}
+		if err := Verify[nistec.P384Point](&P384, &pub384, testHash[:], one, one); !list.Fails(err) {
+			t.Errorf("%d: Verify with P-384: no error", what)
+		}
+	}
+	list.Done()
 }

@@ -11,6 +11,7 @@ import (
 	"compress/gzip"
 	"destiny"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"os"
@@ -419,4 +420,22 @@ func TestUnfinished(t *testing.T) {
 			break
 		}
 	}
+}
+
+// parse itself, whose mistakes run passes on, and the file that is not there.
+func TestWhatParseRefuses(t *testing.T) {
+	list := testroutes.Of(t,
+		parse->FlagSet.Parse.Help,
+		parse.Usage,
+		read.OpenFailed)
+	for _, args := range [][]string{nil, {"-h"}, {"-nothing", "a"}, {"-first=x", "a"}, {"-=", "a"}, {"-where", "=3", "a"}} {
+		_, _, err := parse(args, context.temp)
+		if !list.Fails(err) {
+			t.Errorf("%q: no error", args)
+		}
+	}
+	if err := read("testdata/none", destiny.NewTree(context.temp), context.temp); !list.Fails(err) {
+		t.Error("a file that is not there: no error")
+	}
+	list.Done()
 }
