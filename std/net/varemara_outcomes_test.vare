@@ -10,6 +10,9 @@ import (
 	"destiny"
 	"internal/dnsmessage"
 	"internal/testoutcomes"
+	"internal/testroutes"
+	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -586,4 +589,469 @@ func TestOutcomesOfFailures(t *testing.T) {
 	if tree.Len() != 0 {
 		t.Errorf("leaves of calls that failed:\n%s", tree.String())
 	}
+}
+
+// Every function that looks something up, with the files of the test and a name server that is not there: nobody
+// listens at its address, which is one of this machine. The files are opened, read and closed for each question, and
+// a socket is made for each.
+func TestWholeOfEveryLookup(t *testing.T) {
+	if _, err := os.Stat(servicesPath); err != nil {
+		return // the names of ports that the package does not know are looked up in a file of the machine
+	}
+	context.allocator = context.temp
+	dir := testDir(t)
+	defer removeDir(dir)
+	writeHosts(t, dir)
+	r := Resolver{hosts: in(dir, "hosts"), config: write(t, dir, "resolv.conf", "nameserver 127.1.2.3\noptions timeout:1 attempts:1")}
+	was := DefaultResolver
+	DefaultResolver = &r
+	defer func() { DefaultResolver = was }()
+	var other testing.T // everything fails here, which is not what this test is about
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	everyLookup(testroutes.Of(&other), &r, "www.example.test")
+	conf := r.readConfig()
+	q := dnsmessage.Question{Name: dnsName("www.example.test."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}
+	var first, second answer
+	if _, err := r.exchange(&first, &conf, "127.1.2.3:53", &q); err == nil {
+		t.Error("nobody has answered")
+	}
+	if err := r.tryOneName(&second, &conf, "www.example.test.", "www.example.test", dnsmessage.TypeA); err == nil {
+		t.Error("nobody has answered")
+	}
+	context.fate = nil
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		Dialer.Dial->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		LookupAddr->Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->File.Read.Read,
+		LookupAddr->Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->Open->OpenFile.Opened,
+		LookupAddr->Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->File.Read.Read,
+		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->File.Read.Read,
+		Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupAddr->lookupStaticAddr->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupCNAME->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupHost->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupHost->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupHost->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupHost->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupMX->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupNS->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->File.Read.Read,
+		Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.internetAddrs->LookupPort->lookupServiceFile->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.readConfig->dnsReadConfig->open->ReadFile->File.Read.Read,
+		Resolver.readConfig->dnsReadConfig->open->ReadFile->Open->OpenFile.Opened,
+		Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Resolver.tryOneName->Resolver.exchange->Resolver.dial->Dialer.Dial.Dialed,
+		Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->UDPConn.Write.Written)
+}
+
+// A name of the file of the hosts is as good as its address, for each function that opens a socket.
+func TestWholeOfSocketsByName(t *testing.T) {
+	context.allocator = context.temp
+	dir := testDir(t)
+	defer removeDir(dir)
+	writeHosts(t, dir)
+	r := Resolver{hosts: in(dir, "hosts"), config: write(t, dir, "resolv.conf", "search test\nnameserver 127.1.2.3")}
+	was := DefaultResolver
+	DefaultResolver = &r
+	defer func() { DefaultResolver = was }()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	for how := range 2 {
+		var lc ListenConfig
+		l, err := Listen("tcp", "thor:0")
+		if how == 1 {
+			l.Free()
+			l, err = lc.Listen("tcp", "thor:0")
+		}
+		check(t, "Listen", err)
+		_, port, err := SplitHostPort(l.Addr().String())
+		check(t, "SplitHostPort", err)
+		address := JoinHostPort("thor", port)
+		d := Dialer{Resolver: &r}
+		c, err := Dial("tcp", address)
+		check(t, "Dial", err)
+		c.Free()
+		c, err = DialTimeout("tcp", address, time.Minute)
+		check(t, "DialTimeout", err)
+		c.Free()
+		c, err = d.Dial("tcp", address)
+		check(t, "Dialer.Dial", err)
+		c.Free()
+		l.Free()
+		pc, err := ListenPacket("udp", "thor:0")
+		check(t, "ListenPacket", err)
+		pc.Free()
+	}
+	context.fate = nil
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Dial->Dialer.Dial.Dialed,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		DialTimeout->Dialer.Dial.Dialed,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Dialer.Dial.Dialed,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		Listen->ListenConfig.Listen.Listening,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenConfig.Listen.Listening,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->File.Read.Read,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->lookupStaticHost->open->ReadFile->ReadFile.func1->File.Close.Shut,
+		ListenPacket->ListenConfig.ListenPacket.Listening)
+}
+
+// Each way to send and to receive a packet is one leaf of the socket.
+func TestWholeOfPackets(t *testing.T) {
+	context.allocator = context.temp
+	tree := destiny.NewTree()
+	defer tree.Free()
+	at := UDPAddr{IP: IPv4(127, 0, 0, 1)}
+	server, err := ListenUDP("udp", &at)
+	check(t, "ListenUDP", err)
+	defer server.Free()
+	client, err := ListenUDP("udp", &at)
+	check(t, "ListenUDP", err)
+	defer client.Free()
+	to := server.LocalAddr().(*UDPAddr)
+	var buf [16]byte
+	context.fate = tree
+	for how := range 5 {
+		var n int
+		var err error
+		switch how {
+		case 0:
+			n, err = client.WriteTo(temp("abc"), to)
+		case 1:
+			n, err = client.WriteToUDP(temp("abc"), to)
+		case 2:
+			n, err = client.WriteToUDPAddrPort(temp("abc"), to.AddrPort())
+		case 3:
+			n, _, err = client.WriteMsgUDP(temp("abc"), nil, to)
+		case 4:
+			n, _, err = client.WriteMsgUDPAddrPort(temp("abc"), nil, to.AddrPort())
+		}
+		check(t, "a write", err)
+		if n != 3 {
+			t.Errorf("way %d: %d bytes written", how, n)
+		}
+		var from netip.AddrPort
+		switch how {
+		case 0:
+			n, _, err = server.ReadFrom(buf[:])
+		case 1:
+			n, _, err = server.ReadFromUDP(buf[:])
+		case 2:
+			n, from, err = server.ReadFromUDPAddrPort(buf[:])
+		case 3:
+			n, _, _, _, err = server.ReadMsgUDP(buf[:], nil)
+		case 4:
+			n, _, _, from, err = server.ReadMsgUDPAddrPort(buf[:], nil)
+		}
+		check(t, "a read", err)
+		if n != 3 || (how == 2 || how == 4) != from.IsValid() {
+			t.Errorf("way %d: %d bytes read from %s", how, n, from.String())
+		}
+	}
+	context.fate = nil
+
+	dir := testDir(t)
+	defer removeDir(dir)
+	path, own := UnixAddr{in(dir, "r"), "unixgram"}, UnixAddr{in(dir, "w"), "unixgram"}
+	receiver, err := ListenUnixgram("unixgram", &path)
+	check(t, "ListenUnixgram", err)
+	defer receiver.Free()
+	sender, err := ListenUnixgram("unixgram", &own)
+	check(t, "ListenUnixgram", err)
+	defer sender.Free()
+	context.fate = tree
+	for how := range 3 {
+		var n int
+		var err error
+		switch how {
+		case 0:
+			n, err = sender.WriteTo(temp("xy"), &path)
+		case 1:
+			n, err = sender.WriteToUnix(temp("xy"), &path)
+		case 2:
+			n, _, err = sender.WriteMsgUnix(temp("xy"), nil, &path)
+		}
+		check(t, "a write", err)
+		if n != 2 {
+			t.Errorf("way %d: %d bytes written", how, n)
+		}
+		switch how {
+		case 0:
+			n, _, err = receiver.ReadFrom(buf[:])
+		case 1:
+			n, _, err = receiver.ReadFromUnix(buf[:])
+		case 2:
+			n, _, _, _, err = receiver.ReadMsgUnix(buf[:], nil)
+		}
+		check(t, "a read", err)
+		if n != 2 {
+			t.Errorf("way %d: %d bytes read", how, n)
+		}
+	}
+	context.fate = nil
+	testoutcomes.Whole(t, tree,
+		UDPConn.ReadFrom->conn.ReadFrom.Read,
+		UDPConn.ReadFromUDP->conn.ReadFrom.Read,
+		UDPConn.ReadFromUDPAddrPort->UDPConn.ReadFromUDP->conn.ReadFrom.Read,
+		UDPConn.ReadMsgUDP->conn.ReadFrom.Read,
+		UDPConn.ReadMsgUDPAddrPort->UDPConn.ReadMsgUDP->conn.ReadFrom.Read,
+		UDPConn.WriteMsgUDP->conn.WriteTo.Written,
+		UDPConn.WriteMsgUDPAddrPort->UDPConn.WriteMsgUDP->conn.WriteTo.Written,
+		UDPConn.WriteTo->conn.WriteTo.Written,
+		UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Written,
+		UDPConn.WriteToUDPAddrPort->UDPConn.WriteTo->conn.WriteTo.Written,
+		UnixConn.ReadFrom->conn.ReadFrom.Read,
+		UnixConn.ReadFromUnix->UnixConn.ReadFrom->conn.ReadFrom.Read,
+		UnixConn.ReadMsgUnix->conn.ReadFrom.Read,
+		UnixConn.WriteMsgUnix->conn.WriteTo.Written,
+		UnixConn.WriteTo->conn.WriteTo.Written,
+		UnixConn.WriteToUnix->UnixConn.WriteTo->conn.WriteTo.Written)
 }

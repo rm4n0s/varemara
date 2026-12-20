@@ -68,7 +68,8 @@ type Dialer struct {
 	// keep-alive probes are disabled.
 	KeepAliveConfig KeepAliveConfig
 
-	// Resolver optionally specifies an alternate resolver to use.
+	// Resolver optionally specifies an alternate resolver to use. Without one
+	// it is DefaultResolver.
 	Resolver *Resolver
 
 	// If Control is not nil, it is called after creating the network
@@ -205,6 +206,14 @@ func DialTimeout(network, address string, timeout time.Duration, a mem.Allocator
 	return try d.Dial(network, address, a)
 }
 
+// resolver returns the resolver of the Dialer, or DefaultResolver as it is now.
+func (d *Dialer) resolver() *Resolver {
+	if d.Resolver != nil {
+		return d.Resolver
+	}
+	return DefaultResolver
+}
+
 // Dial connects to the address on the named network.
 //
 // See func Dial for a description of the network and address
@@ -261,13 +270,13 @@ func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocat
 	var addrs [dynamic]endpoint
 	defer func() { free(addrs) }()
 	if deadline.IsZero() {
-		addrs = try d.Resolver.internetAddrs(net, address)
+		addrs = try d.resolver().internetAddrs(net, address)
 	} else {
 		outer := context.cancel
 		source := cancel.WithDeadline(deadline)
 		defer source.Free()
 		context.cancel = source.Token()
-		found, err := d.Resolver.internetAddrs(net, address)
+		found, err := d.resolver().internetAddrs(net, address)
 		context.cancel = outer
 		// Unless the token of the caller ended it, whose error says so.
 		if err != nil && source.Token().Done() && !outer.Done() {
