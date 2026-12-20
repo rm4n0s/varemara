@@ -22,6 +22,7 @@ import (
 	"crypto/internal/rand"
 	"crypto/x509"
 	"encoding/hex"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"net"
@@ -397,7 +398,7 @@ type pairFailure struct {
 	told alert
 }
 
-func runPairFailure(t *testing.T, test pairFailure) {
+func runPairFailure(t *testing.T, list *testroutes.List, test pairFailure) {
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -422,7 +423,8 @@ func runPairFailure(t *testing.T, test pairFailure) {
 		}
 	}
 	clientErr, err := p.handshake(t)
-	if err == nil {
+	list.Look(clientErr)
+	if !list.Fails(err) {
 		t.Errorf("%s: the server has succeeded", test.name)
 		return
 	}
@@ -440,9 +442,9 @@ func runPairFailure(t *testing.T, test pairFailure) {
 	}
 }
 
-func runPairFailures(t *testing.T, tests []pairFailure) {
+func runPairFailures(t *testing.T, list *testroutes.List, tests []pairFailure) {
 	for _, test := range tests {
-		runPairFailure(t, test)
+		runPairFailure(t, list, test)
 	}
 }
 
@@ -693,7 +695,51 @@ func (s *brokenSigner) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpt
 }
 
 func TestServerClientHelloFailures(t *testing.T) {
-	runPairFailures(t, clientHelloTests)
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.MissingExtension,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.NoApplicationProtocol,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.ProtocolVersion,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnrecognizedName,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnsupportedExtension,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerParameters->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError,
+		Conn.Handshake->Conn.serverHandshake->Conn.readClientHello->refuseConfig.Refused,
+		Conn.Handshake->Conn.serverHandshake->Conn.readClientHello.ProtocolVersion,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.pickCertificate->Config.getCertificate->refuseCertificate.Refused,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.pickCertificate->Config.getCertificate.NoCertificates,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.pickCertificate->selectSignatureScheme.UnsupportedCertificate,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.pickCertificate.MissingExtension,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello.HandshakeFailure,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello.NoApplicationProtocol,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello.UnsupportedExtension,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.sendServerCertificate->SignMessage->brokenSigner.Sign.Refused,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.sendServerParameters->Config.writeKeyLog->failingWriter.Write.Refused)
+	list.Inside(
+		Config.getCertificate->refuseCertificate.Refused,
+		Conn.readClientHello->refuseConfig.Refused,
+		Conn.readClientHello.ProtocolVersion,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.MissingExtension,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.NoApplicationProtocol,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnrecognizedName,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnsupportedExtension,
+		remoteAlert.HandshakeFailure,
+		remoteAlert.IllegalParameter,
+		remoteAlert.InternalError,
+		remoteAlert.MissingExtension,
+		remoteAlert.NoApplicationProtocol,
+		remoteAlert.ProtocolVersion,
+		remoteAlert.UnrecognizedName,
+		remoteAlert.UnsupportedExtension,
+		serverHandshakeStateTLS13.processClientHello.HandshakeFailure,
+		serverHandshakeStateTLS13.processClientHello.NoApplicationProtocol,
+		serverHandshakeStateTLS13.processClientHello.UnsupportedExtension)
+	runPairFailures(t, list, clientHelloTests)
+	list.Done()
 }
 
 var secondHelloTests = []pairFailure{
@@ -752,14 +798,20 @@ var secondHelloTests = []pairFailure{
 }
 
 func TestServerSecondClientHelloFailures(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processHelloRetryRequest->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.IllegalParameter)
+	list.Inside(
+		serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.IllegalParameter)
 	for _, base := range secondHelloTests {
 		test := base
 		// The server takes a curve of which the client sends no key share.
 		test.server = func(config *Config, a mem.Allocator) {
 			config.CurvePreferences = onlyP384
 		}
-		runPairFailure(t, test)
+		runPairFailure(t, list, test)
 	}
+	list.Done()
 }
 
 // What the tests of the second flight of a client put into its messages.
@@ -944,6 +996,42 @@ func farFuture() time.Time { return time.Unix(1<<34, 0) }
 // TestServerClientFlightFailures: what a server does with a second flight of a
 // client that it cannot take.
 func TestServerClientFlightFailures(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate->Conn.processCertsFromClient->Certificate.Verify->Certificate.buildChains.UnknownAuthority,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate->Conn.processCertsFromClient->Certificate.Verify->Certificate.isValid.Expired,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate->Conn.processCertsFromClient->refusePeer.Refused,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate->Conn.processCertsFromClient.CertificateRequired,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate->Conn.processCertsFromClient.UnsupportedCertificate,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate->refuseConnection.Refused,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate.DecryptError,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate.UnexpectedMessage,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientFinished.DecryptError,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientFinished.UnexpectedMessage,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificate,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateExpired,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateRequired,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptError,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnknownCA,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnsupportedCertificate)
+	list.Inside(
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificate,
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateExpired,
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.CertificateRequired,
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptError,
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage,
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnknownCA,
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnsupportedCertificate,
+		remoteAlert.BadCertificate,
+		remoteAlert.CertificateExpired,
+		remoteAlert.CertificateRequired,
+		remoteAlert.DecryptError,
+		remoteAlert.UnexpectedMessage,
+		remoteAlert.UnknownCA,
+		remoteAlert.UnsupportedCertificate)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -959,9 +1047,10 @@ func TestServerClientFlightFailures(t *testing.T) {
 		if test.told == alertUnsupportedCertificate {
 			borrowedChain = mldsa
 		}
-		runPairFailure(t, test)
+		runPairFailure(t, list, test)
 	}
 	borrowedChain = nil
+	list.Done()
 }
 
 // scripted runs the handshake of a server against what script sends, and returns
@@ -989,9 +1078,10 @@ func scripted(t *testing.T, serverConfig *Config, script func(client *Conn, a me
 
 // expectScripted fails the test unless the server has failed as failed says and
 // the client has read the alert told.
-func expectScripted(t *testing.T, name string, serverConfig *Config, script func(client *Conn, a mem.Allocator) cant, failed func(err error) bool, told alert) {
+func expectScripted(t *testing.T, list *testroutes.List, name string, serverConfig *Config, script func(client *Conn, a mem.Allocator) cant, failed func(err error) bool, told alert) {
 	err, clientErr := scripted(t, serverConfig, script)
-	if err == nil || !failed(err) {
+	list.Look(clientErr)
+	if !list.Fails(err) || !failed(err) {
 		t.Errorf("%s: the server: %v", name, err)
 		return
 	}
@@ -1016,6 +1106,9 @@ var badProtocolVersions = []uint16{0x0000, 0x0005, 0x0100, 0x0105, 0x0200, 0x020
 
 // TestRejectBadProtocolVersion is Go's test.
 func TestRejectBadProtocolVersion(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.serverHandshake->Conn.readClientHello.ProtocolVersion,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.ProtocolVersion)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	config := testConfigServer(arena.Allocator())
@@ -1024,7 +1117,7 @@ func TestRejectBadProtocolVersion(t *testing.T) {
 		return err.HasRoute(Conn.serverHandshake->Conn.readClientHello.ProtocolVersion)
 	}
 	for i := range len(badProtocolVersions) + 1 {
-		expectScripted(t, "a bad version", config, func(client *Conn, a mem.Allocator) cant {
+		expectScripted(t, list, "a bad version", config, func(client *Conn, a mem.Allocator) cant {
 			hello := new(clientHelloMsg, a)
 			hello.random = make([]byte, 32, a)
 			if i < len(badProtocolVersions) {
@@ -1036,6 +1129,7 @@ func TestRejectBadProtocolVersion(t *testing.T) {
 			try client.writeHandshakeRecord(hello, nil, a)
 		}, failed, alertProtocolVersion)
 	}
+	list.Done()
 }
 
 var dottedName = "foo.com."
@@ -1043,17 +1137,32 @@ var dottedName = "foo.com."
 // TestServerScriptedFailures has Go's TestSimpleError, TestRejectSNIWithTrailingDot,
 // TestDoubleClientHelloHRR and TestClientHelloTrailingMessage.
 func TestServerScriptedFailures(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.serverHandshake->Conn.readClientHello->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError,
+		Conn.Handshake->Conn.serverHandshake->Conn.readClientHello.UnexpectedMessage,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.UnexpectedMessage,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.sendServerParameters->Conn.setReadTrafficSecret.UnexpectedMessage,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecodeError,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS)
+	list.Inside(
+		Conn.readClientHello->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError,
+		Conn.readClientHello.UnexpectedMessage,
+		Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError,
+		Conn.setReadTrafficSecret.UnexpectedMessage,
+		remoteAlert.DecodeError,
+		serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.UnexpectedMessage)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	config := testConfigServer(arena.Allocator())
 
-	expectScripted(t, "a ServerHelloDone", config, func(client *Conn, a mem.Allocator) cant {
+	expectScripted(t, list, "a ServerHelloDone", config, func(client *Conn, a mem.Allocator) cant {
 		try client.writeHandshakeRecord(new(serverHelloDoneMsg, a), nil, a)
 	}, func(err error) bool {
 		return err.HasRoute(Conn.serverHandshake->Conn.readClientHello.UnexpectedMessage)
 	}, alertUnexpectedMessage)
 
-	expectScripted(t, "a name with a dot at its end", config, func(client *Conn, a mem.Allocator) cant {
+	expectScripted(t, list, "a name with a dot at its end", config, func(client *Conn, a mem.Allocator) cant {
 		hello := new(clientHelloMsg, a)
 		hello.vers = VersionTLS12
 		hello.random = make([]byte, 32, a)
@@ -1063,7 +1172,7 @@ func TestServerScriptedFailures(t *testing.T) {
 		return err.HasRoute(Conn.serverHandshake->Conn.readClientHello->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError)
 	}, alertDecodeError)
 
-	expectScripted(t, "two ClientHellos in one record", config, func(client *Conn, a mem.Allocator) cant {
+	expectScripted(t, list, "two ClientHellos in one record", config, func(client *Conn, a mem.Allocator) cant {
 		hello, _ := try client.makeClientHello(a)
 		hello.keyShares = nil
 		try sendTogether(client, a, hello, hello)
@@ -1072,7 +1181,7 @@ func TestServerScriptedFailures(t *testing.T) {
 			strings.Contains(err.Message, "handshake buffer not empty before HelloRetryRequest")
 	}, 0)
 
-	expectScripted(t, "a message behind the ClientHello", config, func(client *Conn, a mem.Allocator) cant {
+	expectScripted(t, list, "a message behind the ClientHello", config, func(client *Conn, a mem.Allocator) cant {
 		hello, _ := try client.makeClientHello(a)
 		try sendTogether(client, a, hello, new(certificateMsgTLS13, a))
 	}, func(err error) bool {
@@ -1080,7 +1189,7 @@ func TestServerScriptedFailures(t *testing.T) {
 			strings.Contains(err.Message, "handshake buffer not empty")
 	}, 0)
 
-	expectScripted(t, "a Finished in the place of the second ClientHello", config, func(client *Conn, a mem.Allocator) cant {
+	expectScripted(t, list, "a Finished in the place of the second ClientHello", config, func(client *Conn, a mem.Allocator) cant {
 		client.vers, client.haveVers = VersionTLS13, true
 		hello, _ := try client.makeClientHello(a)
 		hello.keyShares = nil
@@ -1093,6 +1202,7 @@ func TestServerScriptedFailures(t *testing.T) {
 		return err.HasRoute(Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.processClientHello->serverHandshakeStateTLS13.doHelloRetryRequest.UnexpectedMessage) &&
 			strings.Contains(err.Message, "unexpected handshake message")
 	}, alertUnexpectedMessage)
+	list.Done()
 }
 
 // TestServerHelloTrailingMessage is Go's test.
@@ -1172,6 +1282,16 @@ func TestServerHandshakeChecks(t *testing.T) {
 // TestSupportsCertificate asks for every reason for which a certificate is not
 // one for a client.
 func TestSupportsCertificate(t *testing.T) {
+	list := testroutes.Of(t,
+		ClientHelloInfo.SupportsCertificate->Certificate.VerifyHostname.HostnameMismatch,
+		ClientHelloInfo.SupportsCertificate->Certificate.leaf->ParseCertificate->parseCertificate.Malformed,
+		ClientHelloInfo.SupportsCertificate.NoCipherSuite,
+		ClientHelloInfo.SupportsCertificate.NoECDHE,
+		ClientHelloInfo.SupportsCertificate.NoMutualVersion,
+		ClientHelloInfo.SupportsCertificate.UnsupportedCertificate,
+		ClientHelloInfo.SupportsCertificate.UnsupportedCurve)
+	list.Inside(
+		Certificate.leaf->ParseCertificate->parseCertificate.Malformed)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -1188,54 +1308,55 @@ func TestSupportsCertificate(t *testing.T) {
 	points := []uint8{pointFormatUncompressed}
 	old := ClientHelloInfo{SupportedVersions: versionLists[0]}
 	err := old.SupportsCertificate(&rsaCert)
-	if !err.HasRoute(ClientHelloInfo.SupportsCertificate.NoMutualVersion) {
+	if !list.Fails(err) || !err.HasRoute(ClientHelloInfo.SupportsCertificate.NoMutualVersion) {
 		t.Errorf("an old version: %v", err)
 	}
 
 	modern := ClientHelloInfo{SupportedVersions: versionLists[2], ServerName: "test.golang.example"}
 	err = modern.SupportsCertificate(&rsaCert)
-	if err != nil {
+	if list.Fails(err) {
 		t.Errorf("RSA: %v", err)
 	}
 	modern.ServerName = "other.example"
 	err = modern.SupportsCertificate(&rsaCert)
-	if !err.HasRoute(ClientHelloInfo.SupportsCertificate->Certificate.VerifyHostname.HostnameMismatch) {
+	if !list.Fails(err) || !err.HasRoute(ClientHelloInfo.SupportsCertificate->Certificate.VerifyHostname.HostnameMismatch) {
 		t.Errorf("another name: %v", err)
 	}
 	err = modern.SupportsCertificate(&broken)
-	if !err.HasRoute(ClientHelloInfo.SupportsCertificate->Certificate.leaf->ParseCertificate) {
+	if !list.Fails(err) || !err.HasRoute(ClientHelloInfo.SupportsCertificate->Certificate.leaf->ParseCertificate) {
 		t.Errorf("a broken certificate: %v", err)
 	}
 
 	hello := ClientHelloInfo{SupportedVersions: versionLists[1], CipherSuites: suites, SupportedPoints: points}
 	err = hello.SupportsCertificate(&rsaCert)
-	if !err.HasRoute(ClientHelloInfo.SupportsCertificate.NoECDHE) {
+	if !list.Fails(err) || !err.HasRoute(ClientHelloInfo.SupportsCertificate.NoECDHE) {
 		t.Errorf("no curves: %v", err)
 	}
 	hello.SupportedCurves = onlyP256
 	err = hello.SupportsCertificate(&ecdsaCert)
-	if err != nil {
+	if list.Fails(err) {
 		t.Errorf("ECDSA with TLS 1.2: %v", err)
 	}
 	err = hello.SupportsCertificate(&keyless)
-	if !err.HasRoute(ClientHelloInfo.SupportsCertificate.UnsupportedCertificate) {
+	if !list.Fails(err) || !err.HasRoute(ClientHelloInfo.SupportsCertificate.UnsupportedCertificate) {
 		t.Errorf("no key: %v", err)
 	}
 	err = hello.SupportsCertificate(&edCert)
-	if !err.HasRoute(ClientHelloInfo.SupportsCertificate.UnsupportedCertificate) {
+	if !list.Fails(err) || !err.HasRoute(ClientHelloInfo.SupportsCertificate.UnsupportedCertificate) {
 		t.Errorf("Ed25519 without schemes: %v", err)
 	}
 	hello.SupportedCurves = onlyP384
 	err = hello.SupportsCertificate(&ecdsaCert)
-	if !err.HasRoute(ClientHelloInfo.SupportsCertificate.UnsupportedCurve) {
+	if !list.Fails(err) || !err.HasRoute(ClientHelloInfo.SupportsCertificate.UnsupportedCurve) {
 		t.Errorf("another curve: %v", err)
 	}
 	hello.SupportedCurves = onlyP256
 	hello.CipherSuites = unknownSuites
 	err = hello.SupportsCertificate(&rsaCert)
-	if !err.HasRoute(ClientHelloInfo.SupportsCertificate.NoCipherSuite) {
+	if !list.Fails(err) || !err.HasRoute(ClientHelloInfo.SupportsCertificate.NoCipherSuite) {
 		t.Errorf("no suite: %v", err)
 	}
+	list.Done()
 }
 
 // The calls of VerifyConnection and VerifyPeerCertificate: one variable for each
@@ -1480,6 +1601,14 @@ func TestAlertFlushing(t *testing.T) {
 
 // TestFailedWrite is Go's test: a write that fails ends the handshake.
 func TestFailedWrite(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->Conn.writeHandshakeRecord->Conn.writeRecordLocked->Conn.write->countingConn.Write.Broken,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->Conn.flush->countingConn.Write.Broken,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->Conn.flush->countingConn.Write.Broken)
+	list.Inside(
+		Conn.flush->countingConn.Write.Broken,
+		Conn.writeHandshakeRecord->Conn.writeRecordLocked->Conn.write->countingConn.Write.Broken,
+		Conn.writeRecordLocked->Conn.write->countingConn.Write.Broken)
 	for i := range 4 {
 		breakAfter := i / 2
 		arena := mem.NewArena(0)
@@ -1490,10 +1619,11 @@ func TestFailedWrite(t *testing.T) {
 		clientConfig := testConfigClient(a)
 		clientConfig.MaxVersion = supportedVersions[i%2]
 		clientErr, _ := countedHandshake(t, clientConfig, testConfigServer(a), &clientConn, &serverConn)
-		if !clientErr.HasRoute(countingConn.Write.Broken) {
+		if !list.Fails(clientErr) || !clientErr.HasRoute(countingConn.Write.Broken) {
 			t.Errorf("#%d: expected the error of the connection, got %v", breakAfter, clientErr)
 		}
 	}
+	list.Done()
 }
 
 // TestAlertForwarding is Go's test.
@@ -1677,12 +1807,19 @@ var (
 
 // TestHandshakeServerGetCertificateExtensions is Go's test.
 func TestHandshakeServerGetCertificateExtensions(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello->Config.getCertificate->checkExtensions.Refused,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.pickCertificate->Config.getCertificate->checkExtensions.Refused,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError)
+	list.Inside(
+		Config.getCertificate->checkExtensions.Refused)
 	for _, version := range supportedVersions {
-		testGetCertificateExtensions(t, version)
+		testGetCertificateExtensions(t, list, version)
 	}
+	list.Done()
 }
 
-func testGetCertificateExtensions(t *testing.T, version uint16) {
+func testGetCertificateExtensions(t *testing.T, list *testroutes.List, version uint16) {
 	sawExtensions = 0
 	// A ClientHello of TLS 1.2 has no supported_versions, the last one of the
 	// list.
@@ -1692,7 +1829,7 @@ func testGetCertificateExtensions(t *testing.T, version uint16) {
 	config := testConfigServer(arena.Allocator())
 	config.GetCertificate = checkExtensions
 
-	expectScripted(t, "the extensions", config, func(client *Conn, a mem.Allocator) cant {
+	expectScripted(t, list, "the extensions", config, func(client *Conn, a mem.Allocator) cant {
 		key := try ecdh.P256().GenerateKey(rand.Reader)
 		shares := make([]keyShare, 1, a)
 		shares[0] = keyShare{group: CurveP256, data: key.PublicKey().Bytes(a)}

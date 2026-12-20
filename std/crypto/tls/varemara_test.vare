@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"internal/testroutes"
 	"io"
 	"math/rand"
 	"mem"
@@ -710,6 +711,28 @@ func TestIgnoredRecords(t *testing.T) {
 
 // Before the version is known the first record must look like TLS.
 func TestFirstRecord(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.CloseWrite.EarlyCloseWrite,
+		Conn.Handshake->TestFirstRecord.func2->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS,
+		Conn.Read->Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil->memConn.Read.EOF,
+		Conn.Read->Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil.UnexpectedEOF,
+		Conn.Read->Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.Read->Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS,
+		Conn.Read->Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.ProtocolVersion,
+		Conn.Read->Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow,
+		Conn.Read->Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake.InternalError)
+	list.Inside(
+		Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil->memConn.Read.EOF,
+		Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil.UnexpectedEOF,
+		Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS,
+		Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.ProtocolVersion,
+		Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow,
+		Conn.Handshake->TestFirstRecord.func1->Conn.readHandshake.InternalError,
+		Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil->memConn.Read.EOF,
+		Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil.UnexpectedEOF,
+		Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.ProtocolVersion,
+		Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow)
 	for _, tt := range []struct {
 		in     []byte
 		want   route
@@ -730,7 +753,7 @@ func TestFirstRecord(t *testing.T) {
 		conn.in = append(conn.in, tt.in...)
 		c := newConn(&conn, nil, false, func(c *Conn, a mem.Allocator) cant { _ = try c.readHandshake(nil, a) }, context.allocator)
 		_, err := c.Read(make([]byte, 1, context.temp))
-		if err == nil || !err.HasRoute(tt.want) {
+		if !list.Fails(err) || !err.HasRoute(tt.want) {
 			t.Errorf("%x: %v at %s", tt.in, err, string(err.Route()))
 		}
 		if header, ok := err.String("recordHeader"); ok && header != view(tt.in[:5]) {
@@ -741,13 +764,13 @@ func TestFirstRecord(t *testing.T) {
 			t.Errorf("%x: the alert is %x", tt.in, conn.out[:])
 		}
 		// The handshake is over: every call says so.
-		if err := c.Handshake(); err == nil || !err.HasRoute(tt.want) {
+		if err := c.Handshake(); !list.Fails(err) || !err.HasRoute(tt.want) {
 			t.Errorf("%x: the second Handshake: %v at %s", tt.in, err, string(err.Route()))
 		}
-		if _, err := c.Write([]byte{1}); err == nil || !err.HasRoute(tt.want) {
+		if _, err := c.Write([]byte{1}); !list.Fails(err) || !err.HasRoute(tt.want) {
 			t.Errorf("%x: Write: %v at %s", tt.in, err, string(err.Route()))
 		}
-		if err := c.CloseWrite(); err == nil || !err.HasRoute(Conn.CloseWrite.EarlyCloseWrite) {
+		if err := c.CloseWrite(); !list.Fails(err) || !err.HasRoute(Conn.CloseWrite.EarlyCloseWrite) {
 			t.Error(err)
 		}
 		c.Free()
@@ -759,10 +782,11 @@ func TestFirstRecord(t *testing.T) {
 	conn := memConn{}
 	conn.in = append(conn.in, "GET / HTTP/1.1"...)
 	c := newConn(&conn, nil, false, func(c *Conn, a mem.Allocator) cant { try c.readRecord() }, context.allocator)
-	if err := c.Handshake(); err == nil || !err.HasRoute(Conn.Handshake->TestFirstRecord.func2->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS) {
+	if err := c.Handshake(); !list.Fails(err) || !err.HasRoute(Conn.Handshake->TestFirstRecord.func2->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS) {
 		t.Errorf("%v %s", err, err.Route())
 	}
 	c.Free()
+	list.Done()
 }
 
 // A Read that timed out goes on where it was: in the header, in the record, and in
@@ -814,19 +838,22 @@ func TestReadAfterTimeout(t *testing.T) {
 
 // The connection below ends without a close_notify.
 func TestEndWithoutAlert(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil->memConn.Read.EOF)
 	conn := memConn{}
 	c, p := newPeer(t, &conn, suite13)
 	p.send(recordTypeApplicationData, 1)
 	var b [1]byte
-	if _, err := c.Read(b[:]); err != nil {
+	if _, err := c.Read(b[:]); list.Fails(err) {
 		t.Error(err)
 	}
 	for range 2 {
-		if _, err := c.Read(b[:]); err == nil || err.Tag != io.Reader.Read.EOF {
+		if _, err := c.Read(b[:]); !list.Fails(err) || err.Tag != io.Reader.Read.EOF {
 			t.Error(err)
 		}
 	}
 	freePeer(c, &p)
+	list.Done()
 }
 
 // Every alert of the other side.
@@ -1204,19 +1231,24 @@ func TestChangeCipherSpec(t *testing.T) {
 
 // A message that cannot be written.
 func TestMarshalErrors(t *testing.T) {
+	list := testroutes.Of(t,
+		clientHelloMsg.marshal->Builder.AddUint24LengthPrefixed->Builder.addLengthPrefixed->clientHelloMsg.marshal.func33->addBytesWithLength->Builder.AddValue->sizedBytes.Marshal.InvalidLength,
+		clientHelloMsg.marshal->finish->Builder.Bytes.PrefixTooShort,
+		sizedBytes.Marshal.InvalidLength)
 	m := clientHelloMsg{random: []byte{1, 2, 3}}
 	_, err := m.marshal(context.temp)
-	if err == nil || err.Tag != sizedBytes.Marshal.InvalidLength {
+	if !list.Fails(err) || err.Tag != sizedBytes.Marshal.InvalidLength {
 		t.Error(err)
 	}
-	if err := (sizedBytes{m.random, 32}).Marshal(nil); err == nil || !err.HasRoute(sizedBytes.Marshal.InvalidLength) {
+	if err := (sizedBytes{m.random, 32}).Marshal(nil); !list.Fails(err) || !err.HasRoute(sizedBytes.Marshal.InvalidLength) {
 		t.Error(err)
 	}
 	m.random = fill(32, 1)
 	m.sessionId = fill(256, 1)
-	if _, err := m.marshal(context.temp); err == nil || err.Tag.Name != "PrefixTooShort" {
+	if _, err := m.marshal(context.temp); !list.Fails(err) || err.Tag.Name != "PrefixTooShort" {
 		t.Error(err)
 	}
+	list.Done()
 }
 
 // A message that has an extension more than once, where Go does not refuse that: the
@@ -1382,44 +1414,52 @@ func TestConnectionStateFields(t *testing.T) {
 }
 
 func TestKeyExchange(t *testing.T) {
+	list := testroutes.Of(t,
+		ecdhKeyExchange.clientSharedSecret->nistCurve.NewPublicKey.InvalidPublicKey,
+		ecdhKeyExchange.clientSharedSecret->x25519Curve.NewPublicKey.InvalidPublicKey,
+		ecdhKeyExchange.serverSharedSecret->PrivateKey.ECDH.LowOrderPoint,
+		ecdhKeyExchange.serverSharedSecret->nistCurve.NewPublicKey.InvalidPublicKey,
+		ecdhKeyExchange.serverSharedSecret->x25519Curve.NewPublicKey.InvalidPublicKey,
+		keyExchangeForCurveID.UnsupportedKeyExchange)
 	a := context.temp
 	config := Config{}
 	for _, id := range config.curvePreferences(a) {
 		ke, err := keyExchangeForCurveID(id)
-		if err != nil {
+		if list.Fails(err) {
 			t.Fatal(err)
 		}
 		priv, share, err := ke.keyShares(config.rand(), a)
-		if err != nil || share.group != id {
+		if list.Fails(err) || share.group != id {
 			t.Fatal(err)
 		}
 		secret, serverShare, err := ke.serverSharedSecret(config.rand(), share.data, a)
-		if err != nil || serverShare.group != id {
+		if list.Fails(err) || serverShare.group != id {
 			t.Fatal(err)
 		}
 		got, err := ke.clientSharedSecret(&priv, serverShare.data, a)
-		if err != nil || !bytes.Equal(got, secret) || len(got) < 32 {
+		if list.Fails(err) || !bytes.Equal(got, secret) || len(got) < 32 {
 			t.Errorf("%v: two secrets: %v", id, err)
 		}
 		// A share that is none.
-		if _, _, err := ke.serverSharedSecret(config.rand(), share.data[1:], a); err == nil || err.Tag != ecdh.Curve.NewPublicKey.InvalidPublicKey {
+		if _, _, err := ke.serverSharedSecret(config.rand(), share.data[1:], a); !list.Fails(err) || err.Tag != ecdh.Curve.NewPublicKey.InvalidPublicKey {
 			t.Errorf("%v: %v", id, err)
 		}
-		if _, err := ke.clientSharedSecret(&priv, nil, a); err == nil || err.Tag != ecdh.Curve.NewPublicKey.InvalidPublicKey {
+		if _, err := ke.clientSharedSecret(&priv, nil, a); !list.Fails(err) || err.Tag != ecdh.Curve.NewPublicKey.InvalidPublicKey {
 			t.Errorf("%v: %v", id, err)
 		}
 	}
 	// A point of small order, which would make the secret known.
 	ke, err := keyExchangeForCurveID(X25519)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
-	if _, _, err := ke.serverSharedSecret(config.rand(), make([]byte, 32, a), a); err == nil || err.Tag.Name != "LowOrderPoint" {
+	if _, _, err := ke.serverSharedSecret(config.rand(), make([]byte, 32, a), a); !list.Fails(err) || err.Tag.Name != "LowOrderPoint" {
 		t.Error(err)
 	}
-	if _, err := keyExchangeForCurveID(4588); err == nil || !err.HasRoute(keyExchangeForCurveID.UnsupportedKeyExchange) {
+	if _, err := keyExchangeForCurveID(4588); !list.Fails(err) || !err.HasRoute(keyExchangeForCurveID.UnsupportedKeyExchange) {
 		t.Error(err)
 	}
+	list.Done()
 }
 
 func TestConfig(t *testing.T) {
@@ -1698,4 +1738,28 @@ var keyScheduleVectors = []struct {
 		finished: "3d9d924b3690dd8d310beaf200fd3f506a4cc4f269a587f18fce1aff8ebffb65",
 		exported: "7886bc9d481f8ef221b4cd3d9344d628180ef17f9d80e0aeef4c1e9afd73b073f74fc59c00ae9b46fe206716ddb99754942477b68f9f94683f95258bb0c794f86b935b44bc4b",
 	},
+}
+
+// The errors that a Conn and a handshake make another one of: the seals and the signatures are asked themselves.
+func TestSealsAndSignatures(t *testing.T) {
+	a := context.temp
+	key, prefix, mask, nonce := make([]byte, 16, a), make([]byte, noncePrefixLength, a), make([]byte, aeadNonceLength, a), make([]byte, 8, a)
+	data := make([]byte, 32, a)
+	out := make([dynamic]byte, a)
+	if err := aeadAESGCM(key, prefix, a).Open(&out, nonce, data, nil); err == nil || !err.HasRoute(prefixNonceAEAD.Open->GCM.Open.AuthenticationFailed) {
+		t.Errorf("AES-GCM of TLS 1.2: %v", err)
+	}
+	if err := aeadAESGCMTLS13(key, mask, a).Open(&out, nonce, data, nil); err == nil || !err.HasRoute(xorNonceAEAD.Open->GCM.Open.AuthenticationFailed) {
+		t.Errorf("AES-GCM of TLS 1.3: %v", err)
+	}
+	if err := aeadChaCha20Poly1305(make([]byte, 32, a), mask, a).Open(&out, nonce, data, nil); err == nil || !err.HasRoute(xorNonceAEAD.Open->AEAD.Open.AuthenticationFailed) {
+		t.Errorf("ChaCha20-Poly1305: %v", err)
+	}
+
+	certificate := testCertificate(testRSA2048CertPEM, testRSA2048KeyPEM, a)
+	public := certificate.PrivateKey.(crypto.Signer).Public()
+	err := verifyHandshakeSignature(signatureRSAPSS, public, crypto.SHA256, data, make([]byte, 256, a), a)
+	if err == nil || !err.HasRoute(verifyHandshakeSignature->VerifyPSS.Verification) {
+		t.Errorf("a signature of nothing: %v", err)
+	}
 }

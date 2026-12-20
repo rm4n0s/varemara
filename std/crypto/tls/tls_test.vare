@@ -18,6 +18,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"hash"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"net"
@@ -218,13 +219,17 @@ func ofX25519(a mem.Allocator) []byte {
 }
 
 func TestX509KeyPairWithBrokenInput(t *testing.T) {
+	list := testroutes.Of(t,
+		X509KeyPair->ParseCertificate->parseCertificate.Malformed,
+		X509KeyPair->parsePrivateKey->ParsePKCS8PrivateKey.Malformed,
+		X509KeyPair->parsePrivateKey.UnknownKeyType)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
 
 	// A key that TLS cannot sign with.
 	cert := strings.Bytes(testECDSAP256CertPEM, a)
-	if _, err := X509KeyPair(cert, ofX25519(a)); err == nil || !err.HasRoute(X509KeyPair->parsePrivateKey.UnknownKeyType) {
+	if _, err := X509KeyPair(cert, ofX25519(a)); !list.Fails(err) || !err.HasRoute(X509KeyPair->parsePrivateKey.UnknownKeyType) {
 		t.Errorf("a key of X25519: %v", err)
 	}
 	// What is not DER fails as the parsers of x509 do.
@@ -232,21 +237,24 @@ func TestX509KeyPairWithBrokenInput(t *testing.T) {
 	brokenCert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: broken}, a)
 	brokenKey := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: broken}, a)
 	key := testingKey(testECDSAP256KeyPEM, a)
-	if _, err := X509KeyPair(brokenCert, key); err == nil {
+	if _, err := X509KeyPair(brokenCert, key); !list.Fails(err) {
 		t.Errorf("a broken certificate was taken")
 	}
-	if _, err := X509KeyPair(cert, brokenKey); err == nil {
+	if _, err := X509KeyPair(cert, brokenKey); !list.Fails(err) {
 		t.Errorf("a broken key was taken")
 	}
+	list.Done()
 }
 
 func TestLoadX509KeyPair(t *testing.T) {
+	list := testroutes.Of(t,
+		LoadX509KeyPair->ReadFile->Open->OpenFile.NotExist)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
 
 	dir, err := os.MkdirTemp("", "tls-test-*", a)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer func() {
@@ -254,15 +262,15 @@ func TestLoadX509KeyPair(t *testing.T) {
 	}()
 	certFile := filepath.JoinIn(a, dir, "cert.pem")
 	keyFile := filepath.JoinIn(a, dir, "key.pem")
-	if err := os.WriteFile(certFile, strings.Bytes(testECDSAP256CertPEM, a), 0o600); err != nil {
+	if err := os.WriteFile(certFile, strings.Bytes(testECDSAP256CertPEM, a), 0o600); list.Fails(err) {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(keyFile, testingKey(testECDSAP256KeyPEM, a), 0o600); err != nil {
+	if err := os.WriteFile(keyFile, testingKey(testECDSAP256KeyPEM, a), 0o600); list.Fails(err) {
 		t.Fatal(err)
 	}
 
 	cert, err := LoadX509KeyPair(certFile, keyFile)
-	if err != nil {
+	if list.Fails(err) {
 		t.Fatal(err)
 	}
 	defer cert.Free()
@@ -270,12 +278,13 @@ func TestLoadX509KeyPair(t *testing.T) {
 		t.Errorf("not the certificate of the file")
 	}
 	missing := filepath.JoinIn(a, dir, "missing.pem")
-	if _, err := LoadX509KeyPair(missing, keyFile); err == nil {
+	if _, err := LoadX509KeyPair(missing, keyFile); !list.Fails(err) {
 		t.Errorf("a missing certificate file was read")
 	}
-	if _, err := LoadX509KeyPair(certFile, missing); err == nil {
+	if _, err := LoadX509KeyPair(certFile, missing); !list.Fails(err) {
 		t.Errorf("a missing key file was read")
 	}
+	list.Done()
 }
 
 // localListener returns a TLS listener on the loopback address (Go's
@@ -834,6 +843,14 @@ func noKeyAgreement(err error) bool {
 // Without the cases of ML-DSA, of TLS 1.0, and of a key exchange with RSA that
 // succeeds, which this package does not have.
 func TestClientHelloInfo_SupportsCertificate(t *testing.T) {
+	list := testroutes.Of(t,
+		ClientHelloInfo.SupportsCertificate->Certificate.VerifyHostname.HostnameMismatch,
+		ClientHelloInfo.SupportsCertificate->selectSignatureScheme.NoSignatureAlgorithm,
+		ClientHelloInfo.SupportsCertificate->selectSignatureScheme.UnsupportedCertificate,
+		ClientHelloInfo.SupportsCertificate->supportsECDHE.IncompatiblePointFormats,
+		ClientHelloInfo.SupportsCertificate.NoCipherSuite,
+		ClientHelloInfo.SupportsCertificate.NoECDHE,
+		ClientHelloInfo.SupportsCertificate.UnsupportedCurve)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -899,14 +916,15 @@ func TestClientHelloInfo_SupportsCertificate(t *testing.T) {
 		tt := &tests[i]
 		err := tt.chi.SupportsCertificate(tt.c)
 		switch {
-		case tt.failed == nil && err != nil:
+		case tt.failed == nil && list.Fails(err):
 			t.Errorf("%d: unexpected error: %v", i, err)
-		case tt.failed != nil && err == nil:
+		case tt.failed != nil && !list.Fails(err):
 			t.Errorf("%d: unexpected success", i)
 		case tt.failed != nil && !tt.failed(err):
 			t.Errorf("%d: another error: %v", i, err)
 		}
 	}
+	list.Done()
 }
 
 type verifyTest struct {
@@ -1346,6 +1364,16 @@ func invalidSignatureHandshake(t *testing.T, clientConfig, serverConfig *Config)
 // even when InsecureSkipVerify or RequireAnyClientCert are used (which disable
 // certificate chain verification, but not signature verification).
 func TestInvalidHandshakeSignature(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->ecdheKeyAgreement.processServerKeyExchange.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished->Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.DecryptError,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake.DecryptError,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate.DecryptError,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientFinished->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptError)
+	list.Inside(
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptError)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -1364,7 +1392,8 @@ func TestInvalidHandshakeSignature(t *testing.T) {
 			ofClient := *clientConfig
 			ofClient.Certificates = bitFlippingCertificate(testClientECDSAP256CertPEM, testClientECDSAP256KeyPEM, a)
 			clientErr, serverErr := invalidSignatureHandshake(t, &ofClient, &ofServer)
-			if serverErr == nil {
+			list.Look(clientErr)
+			if !list.Fails(serverErr) {
 				t.Fatalf("expected server to reject invalid client signature; client err = %v", clientErr)
 			}
 			if !strings.Contains(serverErr.Message, "invalid signature") {
@@ -1380,7 +1409,8 @@ func TestInvalidHandshakeSignature(t *testing.T) {
 			ofServer := *serverConfig
 			ofServer.Certificates = bitFlippingCertificate(testRSA2048CertPEM, testRSA2048KeyPEM, a)
 			clientErr, serverErr := invalidSignatureHandshake(t, &ofClient, &ofServer)
-			if clientErr == nil {
+			list.Look(serverErr)
+			if !list.Fails(clientErr) {
 				t.Fatalf("expected client to reject invalid server signature; server err = %v", serverErr)
 			}
 			if !strings.Contains(clientErr.Message, "invalid signature") {
@@ -1388,6 +1418,7 @@ func TestInvalidHandshakeSignature(t *testing.T) {
 			}
 		}
 	}
+	list.Done()
 }
 
 // Go's test gives a nil *os.File; here it is a File that was never opened.
@@ -1468,10 +1499,13 @@ func TestLocalCertificate(t *testing.T) {
 }
 
 func TestListenFailures(t *testing.T) {
+	list := testroutes.Of(t,
+		Listen->Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort,
+		Listen.NoCertificates)
 	var empty Config
 	for _, config := range []*Config{nil, &empty} {
 		l, err := Listen("tcp", "127.0.0.1:0", config)
-		if err == nil {
+		if !list.Fails(err) {
 			l.Free()
 			t.Errorf("Listen without a certificate has succeeded")
 		} else if !err.HasRoute(Listen.NoCertificates) {
@@ -1480,14 +1514,18 @@ func TestListenFailures(t *testing.T) {
 	}
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
-	if l, err := Listen("tcp", "127.0.0.1:99999", testConfigServer(arena.Allocator())); err == nil {
+	if l, err := Listen("tcp", "127.0.0.1:99999", testConfigServer(arena.Allocator())); !list.Fails(err) {
 		l.Free()
 		t.Errorf("Listen on a port that is none has succeeded")
 	}
+	list.Done()
 }
 
 // What a listener accepts and what it fails with when it is closed.
 func TestListener(t *testing.T) {
+	list := testroutes.Of(t,
+		Dial->DialWithDialer->dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Refused,
+		listener.Accept->TCPListener.Accept->listener.Accept.Closed)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -1497,19 +1535,20 @@ func TestListener(t *testing.T) {
 	if !strings.HasPrefix(address, "127.0.0.1:") {
 		t.Errorf("the address is %s", address)
 	}
-	if err := l.Close(); err != nil {
+	if err := l.Close(); list.Fails(err) {
 		t.Errorf("Close: %v", err)
 	}
-	if conn, err := l.Accept(); err == nil {
+	if conn, err := l.Accept(); !list.Fails(err) {
 		conn.Free()
 		t.Errorf("Accept of a closed listener has succeeded")
-	} else if !net.IsClosed(err) {
+	} else if !(list.Fails(err) && net.IsClosed(err)) {
 		t.Errorf("Accept: %v", err)
 	}
-	if conn, err := Dial("tcp", address, testConfigClient(a)); err == nil {
+	if conn, err := Dial("tcp", address, testConfigClient(a)); !list.Fails(err) {
 		conn.Free()
 		t.Errorf("Dial of a closed port has succeeded")
 	}
+	list.Done()
 }
 
 // Without a ServerName the Config is copied, and the copy has the host of the
@@ -1568,11 +1607,11 @@ func TestDialServerName(t *testing.T) {
 		try srv.Handshake()
 	})
 	conn, err := Dial("tcp", address, nil)
-	if err == nil {
+	if err == nil || !err.HasRoute(Dial->DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.isValid.Expired) {
 		conn.Free()
 		t.Errorf("a certificate of the tests was taken for one of the system")
 	}
-	if serverErr := th.Join(); serverErr == nil {
+	if serverErr := th.Join(); serverErr == nil || !serverErr.HasRoute(Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientFinished->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificate) {
 		t.Errorf("the server was not told")
 	}
 }

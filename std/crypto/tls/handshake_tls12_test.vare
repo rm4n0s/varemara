@@ -18,6 +18,7 @@ package tls
 
 import (
 	"crypto/x509"
+	"internal/testroutes"
 	"io"
 	"mem"
 	"net"
@@ -106,8 +107,9 @@ func endOfSide(c *Conn) {
 
 // expect12 fails the test unless err, the error of one side, is the failure of the
 // case, and the other one, other, has read its alert.
-func expect12(t *testing.T, test case12, err, other error) {
-	if err == nil {
+func expect12(t *testing.T, list *testroutes.List, test case12, err, other error) {
+	list.Look(other)
+	if !list.Fails(err) {
 		t.Errorf("%s: the handshake has succeeded", test.name)
 		return
 	}
@@ -472,6 +474,39 @@ func answerWithoutKey(info *CertificateRequestInfo) *Certificate cant {
 var withoutKey Certificate
 
 func TestClientFailuresTLS12(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->Config.writeKeyLog->failingWriter.Write.Refused,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->Conn.getClientCertificate->refuseRequest.Refused,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->Conn.verifyServerCertificate->refuseConnection.Refused,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->ecdheKeyAgreement.processServerKeyExchange.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->selectSignatureScheme.NoSignatureAlgorithm,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake.InternalError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake.UnexpectedMessage,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.processServerHello->clientHandshakeState.pickCipherSuite.HandshakeFailure,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.processServerHello.HandshakeFailure,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.processServerHello.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.processServerHello.IncompatiblePointFormats,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.processServerHello.UnsupportedExtension,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished.HandshakeFailure,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished.UnexpectedMessage,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readSessionTicket.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil->TCPConn.Read->conn.Read.EOF,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificate,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnsupportedExtension,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.readFinished->Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		ReadFull->readAtLeast->Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage)
+	list.Inside(
+		Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil->TCPConn.Read->conn.Read.EOF,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificate,
+		Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil->TCPConn.Read->conn.Read.EOF)
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -479,8 +514,9 @@ func TestClientFailuresTLS12(t *testing.T) {
 	withoutKey = Certificate{Certificate: insisted.Certificate, PrivateKey: &notAKey}
 	for _, test := range clientCases12 {
 		clientErr, serverErr := run12(t, test)
-		expect12(t, test, clientErr, serverErr)
+		expect12(t, list, test, clientErr, serverErr)
 	}
+	list.Done()
 }
 
 // scriptedServer12 runs a client against a server that writes what script gives
@@ -884,10 +920,56 @@ func onlySuite(id uint16, a mem.Allocator) []uint16 {
 }
 
 func TestServerFailuresTLS12(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InappropriateFallback,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.MissingExtension,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.NoApplicationProtocol,
+		Conn.Handshake->Conn.clientHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnrecognizedName,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished->Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificate,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished->Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished->Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished->Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished->Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InternalError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.readFinished->Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Config.writeKeyLog->failingWriter.Write.Refused,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.processCertsFromClient.CertificateRequired,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->ecdheKeyAgreement.generateServerKeyExchange->selectSignatureScheme.MissingSignatureAlgorithms,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->ecdheKeyAgreement.processClientKeyExchange.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->refuseConnection.Refused,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake.DecryptError,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake.UnexpectedMessage,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.pickCipherSuite.HandshakeFailure,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.pickCipherSuite.InappropriateFallback,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello->Config.getCertificate->refuseCertificate.Refused,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello->Config.getCertificate.NoCertificates,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello->supportsECDHE.IncompatiblePointFormats,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello.HandshakeFailure,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello.InternalError,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.processClientHello.NoApplicationProtocol,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.readFinished.HandshakeFailure,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.readFinished.UnexpectedMessage)
+	list.Inside(
+		Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.BadCertificate,
+		Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.DecryptError,
+		Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.HandshakeFailure,
+		Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter,
+		Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.UnexpectedMessage,
+		Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.InappropriateFallback,
+		ecdheKeyAgreement.generateServerKeyExchange->selectSignatureScheme.MissingSignatureAlgorithms,
+		remoteAlert.InappropriateFallback,
+		serverHandshakeState.pickCipherSuite.HandshakeFailure,
+		serverHandshakeState.pickCipherSuite.InappropriateFallback)
 	for _, test := range serverCases12 {
 		clientErr, serverErr := run12(t, test)
-		expect12(t, test, serverErr, clientErr)
+		expect12(t, list, test, serverErr, clientErr)
 	}
+	list.Done()
 }
 
 // TestKeyAgreementChecks calls the key exchange with what a handshake does not
@@ -1029,6 +1111,9 @@ func watchCanary(c *Conn, msg handshakeMessage) {
 
 // TestDowngradeCanary is Go's test, without TLS 1.1 and 1.0.
 func TestDowngradeCanary(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake.IllegalParameter,
+		Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.readHandshake->Conn.readHandshakeBytes->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.IllegalParameter)
 	// A server of TLS 1.2 alone writes no canary, and one of TLS 1.3 that
 	// speaks TLS 1.2 with a client writes it.
 	forcedCanary = false
@@ -1057,8 +1142,9 @@ func TestDowngradeCanary(t *testing.T) {
 		told: alertIllegalParameter,
 	}
 	clientErr, serverErr = run12(t, test)
-	expect12(t, test, clientErr, serverErr)
+	expect12(t, list, test, clientErr, serverErr)
 	forcedCanary = false
+	list.Done()
 }
 
 var echoed bool

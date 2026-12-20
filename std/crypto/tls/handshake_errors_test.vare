@@ -10,6 +10,7 @@ package tls
 import (
 	"crypto/internal/rand"
 	"crypto/x509"
+	"internal/testroutes"
 	"mem"
 	"net"
 	"strings"
@@ -196,7 +197,7 @@ func recordedSecret(t *testing.T, recording string, a mem.Allocator) [dynamic]by
 
 // handshakeWith runs the handshake of a client with such a server and checks its
 // error.
-func handshakeWith(t *testing.T, test tampering) {
+func handshakeWith(t *testing.T, list *testroutes.List, test tampering) {
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -245,7 +246,7 @@ func handshakeWith(t *testing.T, test tampering) {
 	}
 
 	err := client.Handshake()
-	if err == nil {
+	if !list.Fails(err) {
 		t.Errorf("%s: the handshake succeeded", test.name)
 		return
 	}
@@ -870,27 +871,80 @@ func (w *failingWriter) Write(b []byte) int cant Refused {
 }
 
 func TestClientServerHelloFailures(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->Conn.pickTLSVersion.ProtocolVersion,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.checkServerHelloOrHRR.DecodeError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.checkServerHelloOrHRR.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.checkServerHelloOrHRR.MissingExtension,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.checkServerHelloOrHRR.UnsupportedExtension,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.establishHandshakeKeys.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.DecodeError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.UnexpectedMessage,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processServerHello.UnsupportedExtension,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake.InternalError,
+		Conn.Handshake->Conn.clientHandshake.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake.UnexpectedMessage)
 	for _, test := range serverHelloTests {
-		handshakeWith(t, test)
+		handshakeWith(t, list, test)
 	}
+	list.Done()
 }
 
 func TestClientHelloRetryRequestFailures(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processHelloRetryRequest->clientHandshakeStateTLS13.checkServerHelloOrHRR.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processHelloRetryRequest.DecodeError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processHelloRetryRequest.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.processHelloRetryRequest.UnexpectedMessage)
 	for _, test := range helloRetryTests {
-		handshakeWith(t, test)
+		handshakeWith(t, list, test)
 	}
+	list.Done()
 }
 
 func TestClientServerFlightFailures(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.VerifyHostname.HostnameMismatch,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Conn.parsePeerCertificates.DecodeError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate.UnsupportedCertificate,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.DecodeError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.DecryptError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.IllegalParameter,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate.UnexpectedMessage,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerFinished.DecryptError,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerFinished.UnexpectedMessage,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerParameters.NoApplicationProtocol,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerParameters.UnexpectedMessage,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerParameters.UnsupportedExtension)
+	list.Inside(
+		Conn.verifyServerCertificate->Certificate.Verify->Certificate.VerifyHostname.HostnameMismatch,
+		Conn.verifyServerCertificate->Certificate.Verify->Certificate.buildChains.UnknownAuthority,
+		Conn.verifyServerCertificate->Conn.parsePeerCertificates.DecodeError,
+		Conn.verifyServerCertificate.UnsupportedCertificate)
 	for _, test := range serverFlightTests {
-		handshakeWith(t, test)
+		handshakeWith(t, list, test)
 	}
+	list.Done()
 }
 
 func TestClientCallbackFailures(t *testing.T) {
+	list := testroutes.Of(t,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.establishHandshakeKeys->Config.writeKeyLog->failingWriter.Write.Refused,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->refuseConnection.Refused,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->refusePeer.Refused,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.sendClientCertificate->Conn.getClientCertificate->refuseRequest.Refused,
+		Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.sendClientCertificate->selectSignatureScheme.UnsupportedCertificate)
+	list.Inside(
+		Config.writeKeyLog->failingWriter.Write.Refused,
+		Conn.verifyServerCertificate->refuseConnection.Refused,
+		Conn.verifyServerCertificate->refusePeer.Refused)
 	for _, test := range callbackTests {
-		handshakeWith(t, test)
+		handshakeWith(t, list, test)
 	}
+	list.Done()
 }
 
 // failedHello returns the error of a client with such a Config, which fails
