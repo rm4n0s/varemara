@@ -533,6 +533,108 @@ error-tag example.org/cov/store.Save : DiskFull (reduced) example.org/cov/servic
 	}
 }
 
+// longRoute returns the records of an error of store.Save that rises through all the steps: the one of
+// its "fail", and an "exit" for each function that it leaves, whole, or with short set as the runtime
+// writes those of more than 64 steps, "+K/N". A step with a further name of branch is no function.
+func longRoute(run int, steps []string, short bool) string {
+	const of = " example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10"
+	b := strings.NewBuilder(context.temp)
+	id := itoa(run)
+	b.WriteString(strings.Concat(context.temp, "fail ", id, of, " ", strings.Join(steps, " ", context.temp), "\n"))
+	for k := 1; k < len(steps); k++ {
+		from := len(steps) - k
+		if strings.HasSuffix(steps[from], "@second") {
+			continue
+		}
+		b.WriteString(strings.Concat(context.temp, "exit ", id, of, " "))
+		if short && k > maxShort {
+			b.WriteString(strings.Concat(context.temp, "+", itoa(k), "/", itoa(len(steps))))
+		} else {
+			b.WriteString(strings.Join(steps[from:], " ", context.temp))
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// The route of a deep recursion is in the stream once, with its "fail": an "exit" of more than 64
+// steps that names the end of it is the same evidence as one that has the steps (step 64.2).
+func TestLongRoutes(t *testing.T) {
+	ar := arena(t)
+	defer ar.Destroy()
+	context.allocator = ar.Allocator()
+	const service = "example.org/cov/service:"
+	route := func(n int, above, more string, below ...string) []string {
+		steps := make([dynamic]string)
+		steps = append(steps, "main:main", above)
+		for range n {
+			steps = append(steps, more)
+		}
+		steps = append(steps, below...)
+		return steps[:]
+	}
+	save := "example.org/cov/store:Save"
+	routes := [...][]string{
+		// The steps above the entry are those of a test: a route of the inventory.
+		route(80, "testing:Main", service+"TestCreate", service+"UserService.CreateUser", save),
+		// A recursion of a function of the package: none of the inventory, with all of its steps.
+		route(90, service+"TestUpdate", service+"UserService.UpdateUser", save),
+		// Names of branch, of which the second ones are no steps: an end can start at each first one.
+		route(70, service+"TestCreate", service+"UserService.CreateUser", service+"UserService.UpdateUser@first", service+"UserService.UpdateUser@second", save),
+		// As many steps as the one before, in another order.
+		route(70, service+"TestCreate", service+"UserService.UpdateUser", service+"UserService.CreateUser@first", service+"UserService.CreateUser@second", save),
+		// 64 steps and 65 steps behind the first one.
+		route(61, service+"TestCreate", service+"UserService.UpdateUser", service+"UserService.CreateUser", save),
+		route(62, service+"TestCreate", service+"UserService.UpdateUser", service+"UserService.CreateUser", save),
+	}
+	result := func(short bool) string {
+		text := strings.NewBuilder()
+		for _, r := range routes {
+			text.WriteString(longRoute(1, r, short))
+		}
+		text.WriteString("end 1 pass\n")
+		f := loadBasic(t)
+		stream := strings.Replace(read(t, serviceStream), "end 1 pass\n", text.String(), 1)
+		if strings.Contains(stream, " +") != short {
+			t.Fatalf("the stream with short records: %t", !short)
+		}
+		found := strings.NewBuilder()
+		for _, e := range Entered(f.inv, parse(t, stream)) {
+			found.WriteString(strings.Concat(context.temp, "entered ", e.Decl.String(context.temp), " ", e.Test, "\n"))
+		}
+		m := merge(t, f, read(t, storeStream), stream)
+		defer m.Free()
+		for _, u := range m.Unmatched {
+			found.WriteString(strings.Concat(context.temp, u.Key, " (", u.Reason, ") ", strings.Join(u.Tests[:], " ", context.temp), "\n"))
+		}
+		return strings.Concat(context.allocator, evidenceOf(f.inv), found.String())
+	}
+	want, got := result(false), result(true)
+	if got != want {
+		t.Errorf("with short records the evidence is\n%s\nwant\n%s", got, want)
+	}
+	// The five routes that go through a function twice are there with every step.
+	if n := strings.Count(want, "(not-in-inventory)"); n != 5 {
+		t.Errorf("%d routes are not in the inventory, want 5:\n%s", n, want)
+	}
+
+	// A short record without its "fail", which the limit of the stream left out, or with a number that
+	// cannot be, is no evidence, and no mistake.
+	f := loadBasic(t)
+	lost := strings.Replace(read(t, serviceStream), "end 1 pass\n", `exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 +70/900
+exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 +0/83
+exit 1 example.org/cov/store:Save:DiskFull example.org/cov/store/store.vare:10 +x
+end 1 pass
+`, 1)
+	m := merge(t, f, read(t, storeStream), lost)
+	defer m.Free()
+	plain := loadBasic(t)
+	merge(t, plain, read(t, storeStream), read(t, serviceStream)).Free()
+	if got, want := evidenceOf(f.inv), evidenceOf(plain.inv); got != want || len(m.Unmatched) != 0 {
+		t.Errorf("the evidence is\n%s\nwant\n%s (%d unmatched)", got, want, len(m.Unmatched))
+	}
+}
+
 // Each row of each package and of each function has no more asserted items than executed ones,
 // and no more executed than possible.
 func TestRowsAreSubsets(t *testing.T) {

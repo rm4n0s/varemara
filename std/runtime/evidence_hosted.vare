@@ -17,6 +17,7 @@ import "unsafe"
 //	fail ID TAG SITE STEP...          a fail statement made an error: the tag, the statement and the route it was made under
 //	fail ID TAG SITE reduced          ... the reduced error of a program without memory, which has no route
 //	exit ID TAG SITE STEP...          a function returned an error that was made below it: the route from the function to the tag
+//	exit ID TAG SITE +K/N             ... of more than evidenceLong steps: the last K of the N steps that the record "fail" of the error has
 //	exit ID TAG SITE reduced|imported ... a reduced error, or one that errors.FromJson made, which says nothing of a route
 //	grow ID TAG SITE LEAF STEP...     a grow statement added a leaf to a tree: the leaf and its path from the root of its tree
 //	copy ID LEAF FROM                 a filter of a tree made the leaf as a copy of the leaf FROM
@@ -54,6 +55,11 @@ const evidenceFD = 3
 // evidenceChunk is the size of the buffer: when a record does not fit, what
 // the buffer holds is written to the channel first.
 const evidenceChunk = 64 << 10
+
+// evidenceLong is the most steps that a record "exit" has. An error of a
+// recursion 5000 calls deep leaves each of them, and the routes of all these
+// records would be 12 million steps, when the one of "fail" has them all.
+const evidenceLong = 64
 
 // The state of the channel. The lock guards every other field.
 var evidence struct {
@@ -351,6 +357,14 @@ func evidenceError(e error, from int) {
 		return
 	}
 	evidenceSite(site)
+	if from > 0 && rec.NSteps-from > evidenceLong {
+		evidenceText(" +")
+		evidenceInt(rec.NSteps - from)
+		evidenceText("/")
+		evidenceInt(rec.NSteps)
+		evidenceText("\n")
+		return
+	}
 	for i := from; i < rec.NSteps; i++ {
 		evidenceStep((*Step)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(i)*unsafe.Sizeof(Step{}))))
 	}
@@ -400,7 +414,7 @@ func evidenceErrorSize(e error, from int) int {
 	site := errorSite(e)
 	n := len(site.Tag.Pkg) + len(site.Tag.Func) + len(site.Tag.Name) + len(site.File) + 32
 	rec := errorRecord(e)
-	if rec == nil || site.Line == outsideLine {
+	if rec == nil || site.Line == outsideLine || from > 0 && rec.NSteps-from > evidenceLong {
 		return n
 	}
 	for i := from; i < rec.NSteps; i++ {

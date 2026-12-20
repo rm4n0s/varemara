@@ -197,14 +197,13 @@ func (inv *Inventory) Select(path string) {
 // AddTestCode notes that the function is in a test file: it is no step of a route (§28.9).
 func (inv *Inventory) AddTestCode(d Decl) {
 	context.allocator = inv.alloc
-	key := d.String(context.temp)
-	if !inv.testCode[key] {
-		inv.testCode[strings.Clone(key)] = true
+	if !inv.testCode[d] {
+		inv.testCode[Decl{Path: inv.text(d.Path), Name: inv.text(d.Name)}] = true
 	}
 }
 
 // InTest reports whether the function is in a test file.
-func (inv *Inventory) InTest(d Decl) bool { return inv.testCode[d.String(context.temp)] }
+func (inv *Inventory) InTest(d Decl) bool { return inv.testCode[d] }
 
 // IsStep reports whether a route can start at the function: it is one of a selected package, and
 // not in a test file.

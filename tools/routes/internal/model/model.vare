@@ -392,7 +392,7 @@ type Inventory struct {
 	starts    map[string]*Start
 	entries   map[string]*Entry
 	functions map[string]*Function
-	testCode  map[string]bool
+	testCode  map[Decl]bool
 	selected  map[string]bool
 	programs  map[string]bool
 	known     map[string]bool   // the functions of the selected packages
@@ -421,7 +421,7 @@ func NewInventory(a mem.Allocator = context.allocator) *Inventory {
 	inv.starts = make(map[string]*Start)
 	inv.entries = make(map[string]*Entry)
 	inv.functions = make(map[string]*Function)
-	inv.testCode = make(map[string]bool)
+	inv.testCode = make(map[Decl]bool)
 	inv.selected = make(map[string]bool)
 	inv.programs = make(map[string]bool)
 	inv.known = make(map[string]bool)

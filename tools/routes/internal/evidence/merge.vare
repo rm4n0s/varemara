@@ -33,6 +33,7 @@ type Merge struct {
 	sources map[string]string
 	tags    map[string]bool          // the packages that declare a tag of the inventory
 	opens   map[string][]*model.Item // the open error routes, by their kind and steps (openKey)
+	longest int                      // the most steps that one of them has
 	// Labelled is the evidence of the runs that credit nothing, by test and status, in the order
 	// of their tests.
 	Labelled [dynamic]*Labelled
@@ -111,6 +112,7 @@ func NewMerge(inv *model.Inventory, build string, sources map[string]string, a m
 			copy(more, list)
 			more[len(list)] = it
 			m.opens[k] = more
+			m.longest = max(m.longest, len(it.Steps))
 		}
 		if !it.Kind.IsRoute() {
 			m.tags[strings.Clone(it.Steps[0].Path)] = true
@@ -146,11 +148,13 @@ func (m *Merge) openOf(k model.Kind, steps []step, next []string) (*model.Item, 
 	if k.IsOutcome() {
 		return m.passedOf(steps, next)
 	}
-	decls := make([]model.Decl, len(steps), context.temp)
-	for i, s := range steps {
+	// The route of a recursion can have thousands of steps more than any open route.
+	most := min(len(steps), m.longest)
+	decls := make([]model.Decl, most, context.temp)
+	for i, s := range steps[:most] {
 		decls[i] = s.decl
 	}
-	for n := len(steps); n > 0; n-- {
+	for n := most; n > 0; n-- {
 		for _, it := range m.opens[openKey(k, decls[:n], context.temp)] {
 			if strings.HasPrefix(it.Open, "func(") || methodOf(it.Open) == methodOf(next[n-1]) {
 				return it, n
@@ -283,6 +287,7 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 	late, outside := 0, 0
 	chains := newTrail()
 	made := newTrail() // the fails, with the whole route of each, for a program with a function main
+	longs := make(map[string]*long, context.temp)
 	for _, r := range s.Records {
 		rec.Reset()
 		context.temp = rec.Allocator()
@@ -300,6 +305,9 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			if tag, name, ok := parseTag(r.Words, 0); ok {
 				key := tagKey(model.ErrorTag, tag, name)
 				m.execute(test, st, r.Run, executed, key, model.ErrorTag, tag)
+				context.temp = hold
+				noteLong(longs, r)
+				context.temp = rec.Allocator()
 				if steps, ok := parseSteps(r.Words[2:]); ok {
 					m.ran(steps)
 					if m.inv.HasProgram() {
@@ -323,7 +331,7 @@ func (m *Merge) Add(s *Stream) cant WrongBuild, NotSelected, WrongSource {
 			if r.Words[2] == "imported" {
 				continue // it ran in no program here
 			}
-			steps, ok := parseSteps(r.Words[2:])
+			steps, ok := exitSteps(longs, r)
 			if !ok || len(steps) == 0 {
 				continue
 			}
@@ -496,6 +504,7 @@ func Entered(inv *model.Inventory, s *Stream, a mem.Allocator = context.allocato
 	}()
 	context.temp = work.Allocator()
 	chains, made := newTrail(), newTrail()
+	longs := make(map[string]*long, context.temp)
 	for _, r := range s.Records {
 		tag, name, ok := parseTag(r.Words, 0)
 		if r.Run == 0 || !ok || len(r.Words) < 3 {
@@ -503,6 +512,7 @@ func Entered(inv *model.Inventory, s *Stream, a mem.Allocator = context.allocato
 		}
 		switch r.Kind {
 		case "fail":
+			noteLong(longs, r)
 			if steps, ok := parseSteps(r.Words[2:]); ok {
 				made.add(newChain(r, "", "", tag, name, steps))
 			}
@@ -510,7 +520,7 @@ func Entered(inv *model.Inventory, s *Stream, a mem.Allocator = context.allocato
 			if r.Words[2] == "reduced" || r.Words[2] == "imported" {
 				continue
 			}
-			if steps, ok := parseSteps(r.Words[2:]); ok {
+			if steps, ok := exitSteps(longs, r); ok && len(steps) > 0 {
 				c := newChain(r, "", "", tag, name, steps)
 				c = chains.follow(c)
 				c.fromMain(inv, made)
@@ -1059,6 +1069,76 @@ func parseSteps(f []string) ([]step, bool) {
 		out = append(out, s)
 	}
 	return out[:], true
+}
+
+// maxShort is the most steps that a record "exit" writes itself (evidenceLong of the package
+// runtime): for more it names the end of the route of the record "fail" of the error.
+const maxShort = 64
+
+// A long is the route of a record "fail" with more steps than maxShort.
+type long struct {
+	words []string // as the stream has them
+	steps []step
+	first []int // for each word the step that it is the first of, or -1 for a further name of branch
+}
+
+// longKey is what a record "exit" says of the "fail" that it goes on from: the tag, the statement and
+// the number of the steps.
+func longKey(r Record, n string) string {
+	return strings.Concat(context.temp, r.Words[0], " ", r.Words[1], " ", n)
+}
+
+// noteLong keeps the route of a record "fail" when it is a long one, in context.temp: the last of those
+// with the same tag, statement and number of steps.
+func noteLong(longs map[string]*long, r Record) {
+	if len(r.Words)-2 <= maxShort {
+		return
+	}
+	words := r.Words[2:]
+	steps, ok := parseSteps(words)
+	if !ok {
+		return
+	}
+	l := new(long, context.temp)
+	l.words, l.steps, l.first = words, steps, make([]int, len(words), context.temp)
+	n := 0
+	for i := range words {
+		// parseSteps makes one step of a step and the further names that branch gives it.
+		l.first[i] = -1
+		if i == 0 || strings.Index(words[i], "@") < 0 || declWord(words[i]) != declWord(words[i-1]) {
+			l.first[i] = n
+			n++
+		}
+	}
+	if n == len(steps) {
+		longs[longKey(r, itoa(len(words)))] = l
+	}
+}
+
+// declWord is the declaration of a step of the stream, "path:Name", without a name of branch.
+func declWord(w string) string {
+	decl, _, _ := strings.Cut(w, "@")
+	return decl
+}
+
+// exitSteps returns the steps of a record "exit": those that it has, or for "+K/N" the last K of the N
+// that the "fail" of its error has. They are none when the stream has no such "fail": its limit left
+// it out, which is said of the whole stream.
+func exitSteps(longs map[string]*long, r Record) ([]step, bool) {
+	if !strings.HasPrefix(r.Words[2], "+") {
+		return parseSteps(r.Words[2:])
+	}
+	count, all, ok := strings.Cut(r.Words[2][1:], "/")
+	l := longs[longKey(r, all)]
+	k := atoi([]string{count}, 0)
+	if !ok || l == nil || k < 1 || k > len(l.words) {
+		return nil, false
+	}
+	from := len(l.words) - k
+	if l.first[from] < 0 {
+		return parseSteps(l.words[from:])
+	}
+	return l.steps[l.first[from]:], true
 }
 
 // parsePlace reads the place of a check, "file:line:col" with the file escaped: the import path,
