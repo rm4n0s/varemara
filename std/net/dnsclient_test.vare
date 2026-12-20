@@ -1362,3 +1362,601 @@ func TestErrorsThatASearchReplaces(t *testing.T) {
 		t.Errorf("internetAddrs: %v", err)
 	}
 }
+
+// everyLookup asks for a name in every way, with the resolver itself and through the functions of the package.
+func everyLookup(routes *testroutes.List, r *Resolver, name string) {
+	_, err := r.LookupHost(name)
+	routes.Look(err)
+	_, err = LookupHost(name)
+	routes.Look(err)
+	_, err = r.LookupIPAddr(name)
+	routes.Look(err)
+	_, err = LookupIP(name)
+	routes.Look(err)
+	for _, network := range []string{"ip", "ip4", "ip6", "tcp"} {
+		_, err = r.LookupIP(network, name)
+		routes.Look(err)
+		_, err = r.LookupNetIP(network, name)
+		routes.Look(err)
+		_, err = ResolveIPAddr(network, name)
+		routes.Look(err)
+	}
+	_, err = r.LookupCNAME(name)
+	routes.Look(err)
+	_, err = LookupCNAME(name)
+	routes.Look(err)
+	_, _, err = r.LookupSRV("", "", name)
+	routes.Look(err)
+	_, _, err = LookupSRV("", "", name)
+	routes.Look(err)
+	_, err = r.LookupMX(name)
+	routes.Look(err)
+	_, err = LookupMX(name)
+	routes.Look(err)
+	_, err = r.LookupNS(name)
+	routes.Look(err)
+	_, err = LookupNS(name)
+	routes.Look(err)
+	_, err = r.LookupTXT(name)
+	routes.Look(err)
+	_, err = LookupTXT(name)
+	routes.Look(err)
+	for _, addr := range []string{"192.0.2.9", name} {
+		_, err = r.LookupAddr(addr)
+		routes.Look(err)
+		_, err = LookupAddr(addr)
+		routes.Look(err)
+	}
+	for _, port := range []string{":53", ":none", ":99999", "", "]:53"} {
+		address := strings.Concat(context.temp, name, port)
+		_, err = ResolveTCPAddr("tcp", address)
+		routes.Look(err)
+		_, err = ResolveUDPAddr("udp", address)
+		routes.Look(err)
+		for _, network := range []string{"tcp", "udp", "tcp4", "ip", "unix"} {
+			_, err = r.internetAddrs(network0(network), address)
+			routes.Look(err)
+			_, err = Listen(network, address)
+			routes.Look(err)
+			_, err = ListenPacket(network, address)
+			routes.Look(err)
+			_, err = Dial(network, address)
+			routes.Look(err)
+			_, err = DialTimeout(network, address, time.Nanosecond)
+			routes.Look(err)
+			var lc ListenConfig
+			_, err = lc.Listen(network, address)
+			routes.Look(err)
+			_, err = lc.ListenPacket(network, address)
+			routes.Look(err)
+			var d Dialer
+			_, err = d.Dial(network, address)
+			routes.Look(err)
+		}
+	}
+}
+
+func network0(name string) network {
+	n, _ := parseNetwork(name)
+	return n
+}
+
+// What a server may do wrong, met by each function that asks one.
+func TestRoutesOfEveryLookup(t *testing.T) {
+	context.allocator = context.temp
+	routes := testroutes.Of(t,
+		Dial->Dialer.Dial->Dialer.dialUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		Dial->Dialer.Dial->Dialer.dialUnix->openSocket.Refused,
+		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort.InvalidPort,
+		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort.UnknownPort,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Dial->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		Dial->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		Dial->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		Dial->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		Dial->Dialer.Dial->parseNetwork.UnknownNetwork,
+		DialTimeout->Dialer.Dial->Dialer.dialUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		DialTimeout->Dialer.Dial->Dialer.dialUnix->openSocket.Timeout,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->LookupPort.InvalidPort,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->LookupPort.UnknownPort,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		DialTimeout->Dialer.Dial->parseNetwork.UnknownNetwork,
+		DialTimeout->Dialer.Dial.Timeout,
+		Dialer.Dial->Dialer.dialUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		Dialer.Dial->Dialer.dialUnix->openSocket.Refused,
+		Dialer.Dial->Resolver.internetAddrs->LookupPort.InvalidPort,
+		Dialer.Dial->Resolver.internetAddrs->LookupPort.UnknownPort,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Dialer.Dial->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		Dialer.Dial->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		Dialer.Dial->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		Dialer.Dial->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		Dialer.Dial->parseNetwork.UnknownNetwork,
+		Listen->ListenConfig.Listen->ListenConfig.listenUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		Listen->ListenConfig.Listen->ListenConfig.listenUnix->openSocket.AddrInUse,
+		Listen->ListenConfig.Listen->parseNetwork.UnknownNetwork,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		ListenConfig.Listen->ListenConfig.listenUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		ListenConfig.Listen->ListenConfig.listenUnix->openSocket.AddrInUse,
+		ListenConfig.Listen->parseNetwork.UnknownNetwork,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		ListenConfig.ListenPacket->parseNetwork.UnknownNetwork,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		ListenPacket->ListenConfig.ListenPacket->parseNetwork.UnknownNetwork,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		LookupAddr->Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		LookupAddr->Resolver.LookupAddr->answer.read.BadAnswer,
+		LookupAddr->Resolver.LookupAddr->someLeft.InvalidNames,
+		LookupAddr->Resolver.LookupAddr.InvalidIP,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Check.Cancelled,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Check.DeadlineExceeded,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		LookupCNAME->Resolver.LookupCNAME->Resolver.lookupIPs.NoSuchHost,
+		LookupCNAME->Resolver.LookupCNAME->someLeft.InvalidNames,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Check.Cancelled,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Check.DeadlineExceeded,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		LookupHost->Resolver.LookupHost->Resolver.lookupIPs.NoSuchHost,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		LookupIP->Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		LookupMX->Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		LookupMX->Resolver.LookupMX->Resolver.lookup.NoSuchHost,
+		LookupMX->Resolver.LookupMX->answer.read.BadAnswer,
+		LookupMX->Resolver.LookupMX->someLeft.InvalidNames,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		LookupNS->Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		LookupNS->Resolver.LookupNS->Resolver.lookup.NoSuchHost,
+		LookupNS->Resolver.LookupNS->answer.read.BadAnswer,
+		LookupNS->Resolver.LookupNS->someLeft.InvalidNames,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		LookupSRV->Resolver.LookupSRV->Resolver.lookup.NoSuchHost,
+		LookupSRV->Resolver.LookupSRV->answer.read.BadAnswer,
+		LookupSRV->Resolver.LookupSRV->someLeft.InvalidNames,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		LookupTXT->Resolver.LookupTXT->Resolver.lookup.NoSuchHost,
+		ResolveIPAddr->parseNetwork.UnknownNetwork,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		ResolveIPAddr->resolveOne->Resolver.internetAddrs.NoSuitableAddress,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		ResolveTCPAddr->resolveOne->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->LookupPort.InvalidPort,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		ResolveUDPAddr->resolveOne->Resolver.internetAddrs->SplitHostPort.UnexpectedBracket,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupAddr->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupAddr->answer.read.BadAnswer,
+		Resolver.LookupAddr->someLeft.InvalidNames,
+		Resolver.LookupAddr.InvalidIP,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Check.Cancelled,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupCNAME->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupCNAME->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Resolver.LookupCNAME->Resolver.lookupIPs.NoSuchHost,
+		Resolver.LookupCNAME->someLeft.InvalidNames,
+		Resolver.LookupHost->Resolver.lookupIPs->Check.Cancelled,
+		Resolver.LookupHost->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupHost->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupHost->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Resolver.LookupHost->Resolver.lookupIPs.NoSuchHost,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		Resolver.LookupIP->Resolver.lookupNetwork->Resolver.internetAddrs.NoSuitableAddress,
+		Resolver.LookupIP->Resolver.lookupNetwork->parseNetwork.UnknownNetwork,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Check.Cancelled,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupIPAddr->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Resolver.LookupIPAddr->Resolver.lookupIPs.NoSuchHost,
+		Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupMX->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupMX->Resolver.lookup.NoSuchHost,
+		Resolver.LookupMX->answer.read.BadAnswer,
+		Resolver.LookupMX->someLeft.InvalidNames,
+		Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupNS->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupNS->Resolver.lookup.NoSuchHost,
+		Resolver.LookupNS->answer.read.BadAnswer,
+		Resolver.LookupNS->someLeft.InvalidNames,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->Resolver.internetAddrs.NoSuitableAddress,
+		Resolver.LookupNetIP->Resolver.lookupNetwork->parseNetwork.UnknownNetwork,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupSRV->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupSRV->Resolver.lookup.NoSuchHost,
+		Resolver.LookupSRV->answer.read.BadAnswer,
+		Resolver.LookupSRV->someLeft.InvalidNames,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.LookupTXT->Resolver.lookup->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.LookupTXT->Resolver.lookup.NoSuchHost,
+		Resolver.internetAddrs->LookupPort.InvalidPort,
+		Resolver.internetAddrs->LookupPort.UnknownPort,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.Cancelled,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Check.DeadlineExceeded,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->Resolver.dial->TestRoutesOfEveryLookup.func3.Unreachable,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->Resolver.exchange->answer.packetRoundTrip->fakePacketConn.Read->fakeConn.answer->TestRoutesOfEveryLookup.func1->timeout.Timeout,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.BadAnswer,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.NoSuchHost,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->Resolver.tryOneName->answer.check.ServerFailure,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs->answer.addresses->answer.read.BadAnswer,
+		Resolver.internetAddrs->Resolver.lookupEndpoints->Resolver.lookupIPs.NoSuchHost,
+		Resolver.internetAddrs->SplitHostPort.MissingPort,
+		Resolver.internetAddrs->SplitHostPort.TooManyColons,
+		Resolver.internetAddrs->SplitHostPort.UnexpectedBracket)
+	var s fakeDNSServer
+	which := 0
+	w := &which
+	s.handle = func(q *query) dnsmessage.Builder cant {
+		h := recursive
+		switch *w {
+		case 0: // no record
+		case 1:
+			h.RCode = dnsmessage.RCodeRefused
+		case 2:
+			h.RCode = dnsmessage.RCodeServerFailure
+		case 3:
+			h.RCode = dnsmessage.RCodeNameError
+		case 4:
+			return try timeout()
+		case 5: // a record that is too short for its type
+			b := q.reply(h)
+			b.UnknownResource(q.head(q.name), dnsmessage.UnknownResource{Type: q.q.Type})
+			return b
+		case 6: // names that are none
+			b := q.reply(h)
+			switch q.q.Type {
+			case dnsmessage.TypeMX:
+				b.MXResource(q.head(q.name), dnsmessage.MXResource{MX: dnsName("a b.")})
+			case dnsmessage.TypeNS:
+				b.NSResource(q.head(q.name), dnsmessage.NSResource{dnsName("a b.")})
+			case dnsmessage.TypeSRV:
+				b.SRVResource(q.head(q.name), dnsmessage.SRVResource{Target: dnsName("a b.")})
+			case dnsmessage.TypePTR:
+				b.PTRResource(q.head(q.name), dnsmessage.PTRResource{dnsName("a b.")})
+			case dnsmessage.TypeCNAME:
+				b.CNAMEResource(q.head(q.name), dnsmessage.CNAMEResource{dnsName("a b.")})
+			}
+			return b
+		case 7: // the answer of another question
+			h.Truncated = true
+		}
+		return q.reply(h)
+	}
+	r := s.start(t, "nameserver 192.0.2.1\noptions attempts:1")
+	defer s.stop()
+	was := DefaultResolver
+	DefaultResolver = &r
+	defer func() { DefaultResolver = was }()
+	for _, strict := range []bool{false, true} {
+		r.StrictErrors = strict
+		for which = 0; which < 8; which++ {
+			everyLookup(routes, &r, "www.example.test")
+		}
+	}
+	for _, name := range []string{"", "a b", "a..b", strings.Repeat("x", 300, context.temp), "fe80::1%lo0", "192.0.2.9", "localhost"} {
+		which = 3
+		if name == "192.0.2.9" || name == "localhost" || name == "" {
+			continue // nothing here leaves this machine
+		}
+		everyLookup(routes, &r, name)
+	}
+
+	// A connection to the server that cannot be had.
+	r.Dial = func(network, address string) Conn cant Unreachable { fail Unreachable("no way to the server") }
+	everyLookup(routes, &r, "www.example.test")
+
+	// A token that is done before.
+	source := cancel.New()
+	defer source.Free()
+	source.Cancel()
+	late := cancel.WithDeadline(time.Now().Add(-time.Second))
+	defer late.Free()
+	for _, token := range []*cancel.Token{source.Token(), late.Token()} {
+		context.cancel = token
+		everyLookup(routes, &r, "www.example.test")
+	}
+	routes.Done()
+}
+
+// Every function that opens a socket, with a token that is done and with addresses that cannot be used.
+func TestRoutesOfEveryAddress(t *testing.T) {
+	context.allocator = context.temp
+	routes := testroutes.Of(t,
+		Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.Cancelled,
+		Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.DeadlineExceeded,
+		Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Refused,
+		Dial->Dialer.Dial->Dialer.dialUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist,
+		Dial->Dialer.Dial->Dialer.dialUnix->openSocket.Refused,
+		Dial->Dialer.Dial->Resolver.internetAddrs->LookupPort.UnknownPort,
+		Dial->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		Dial->Dialer.Dial->Resolver.internetAddrs.NoSuitableAddress,
+		Dial->Dialer.Dial->parseNetwork.UnknownNetwork,
+		Dial->Dialer.Dial.MissingAddress,
+		DialTimeout->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.Cancelled,
+		DialTimeout->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.DeadlineExceeded,
+		DialTimeout->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Refused,
+		DialTimeout->Dialer.Dial->Dialer.dialUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		DialTimeout->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist,
+		DialTimeout->Dialer.Dial->Dialer.dialUnix->openSocket.Refused,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->LookupPort.UnknownPort,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		DialTimeout->Dialer.Dial->Resolver.internetAddrs.NoSuitableAddress,
+		DialTimeout->Dialer.Dial->parseNetwork.UnknownNetwork,
+		DialTimeout->Dialer.Dial.MissingAddress,
+		Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.Cancelled,
+		Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.DeadlineExceeded,
+		Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Failed,
+		Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket.Refused,
+		Dialer.Dial->Dialer.dialOne->Dialer.dialUDP->openSocket.Failed,
+		Dialer.Dial->Dialer.dialUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		Dialer.Dial->Dialer.dialUnix->openSocket.NotExist,
+		Dialer.Dial->Dialer.dialUnix->openSocket.Refused,
+		Dialer.Dial->Resolver.internetAddrs->LookupPort.UnknownPort,
+		Dialer.Dial->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		Dialer.Dial->Resolver.internetAddrs.NoSuitableAddress,
+		Dialer.Dial->parseNetwork.UnknownNetwork,
+		Dialer.Dial.MismatchedLocalAddr,
+		Dialer.Dial.MissingAddress,
+		Dialer.Dial.NoSuitableAddress,
+		Listen->ListenConfig.Listen->ListenConfig.listenTCP->openSocket.Failed,
+		Listen->ListenConfig.Listen->ListenConfig.listenUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		Listen->ListenConfig.Listen->ListenConfig.listenUnix->openSocket.AddrInUse,
+		Listen->ListenConfig.Listen->ListenConfig.listenUnix->openSocket.NotExist,
+		Listen->ListenConfig.Listen->parseNetwork.UnknownNetwork,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs.NoSuitableAddress,
+		ListenConfig.Listen->ListenConfig.listenTCP->openSocket.Failed,
+		ListenConfig.Listen->ListenConfig.listenUnix->openSocket->endpoint.sockaddr.PathTooLong,
+		ListenConfig.Listen->ListenConfig.listenUnix->openSocket.AddrInUse,
+		ListenConfig.Listen->ListenConfig.listenUnix->openSocket.NotExist,
+		ListenConfig.Listen->parseNetwork.UnknownNetwork,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs->SplitHostPort.MissingPort,
+		ListenConfig.Listen->resolveOne->Resolver.internetAddrs.NoSuitableAddress,
+		ListenConfig.ListenPacket->ListenConfig.listenUDP->openSocket.Failed,
+		ListenConfig.ListenPacket->ListenConfig.listenUnixgram->openSocket->endpoint.sockaddr.PathTooLong,
+		ListenConfig.ListenPacket->ListenConfig.listenUnixgram->openSocket.AddrInUse,
+		ListenConfig.ListenPacket->ListenConfig.listenUnixgram->openSocket.NotExist,
+		ListenConfig.ListenPacket->parseNetwork.UnknownNetwork,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs.NoSuitableAddress,
+		ListenPacket->ListenConfig.ListenPacket->ListenConfig.listenUDP->openSocket.Failed,
+		ListenPacket->ListenConfig.ListenPacket->ListenConfig.listenUnixgram->openSocket->endpoint.sockaddr.PathTooLong,
+		ListenPacket->ListenConfig.ListenPacket->ListenConfig.listenUnixgram->openSocket.AddrInUse,
+		ListenPacket->ListenConfig.ListenPacket->ListenConfig.listenUnixgram->openSocket.NotExist,
+		ListenPacket->ListenConfig.ListenPacket->parseNetwork.UnknownNetwork,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,
+		ListenPacket->ListenConfig.ListenPacket->resolveOne->Resolver.internetAddrs.NoSuitableAddress)
+	source := cancel.New()
+	defer source.Free()
+	source.Cancel()
+	late := cancel.WithDeadline(time.Now().Add(-time.Second))
+	defer late.Free()
+	none := context.cancel
+	long := strings.Repeat("x", 200, context.temp)
+	for _, token := range []*cancel.Token{none, source.Token(), late.Token()} {
+		context.cancel = token
+		for _, at := range [][2]string{{"tcp", "127.0.0.1:0"}, {"udp", "127.0.0.1:0"}, {"tcp4", "[::1]:0"}, {"tcp6", "127.0.0.1:0"}, {"udp4", "[::1]:0"}, {"udp6", "127.0.0.1:0"}, {"tcp", "192.0.2.1:0"}, {"udp", "192.0.2.1:0"},
+			{"unix", "/none/socket"}, {"unix", long}, {"unix", ""}, {"unixgram", "/none/socket"}, {"unixgram", long}, {"unixgram", ""}, {"unixpacket", "/none/socket"}, {"unixpacket", long}, {"unix", "/tmp"}, {"unixgram", "/tmp"},
+			{"none", "127.0.0.1:0"}, {"tcp", ""}, {"tcp", "127.0.0.1"}, {"udp", "127.0.0.1:x"}} {
+			network, address := at[0], at[1]
+			ln, err := Listen(network, address)
+			routes.Look(err)
+			if err == nil {
+				_ = ln.Close()
+			}
+			pc, err := ListenPacket(network, address)
+			routes.Look(err)
+			if err == nil {
+				_ = pc.Close()
+			}
+			var lc ListenConfig
+			ln, err = lc.Listen(network, address)
+			routes.Look(err)
+			if err == nil {
+				_ = ln.Close()
+			}
+			pc, err = lc.ListenPacket(network, address)
+			routes.Look(err)
+			if err == nil {
+				_ = pc.Close()
+			}
+			if address == "192.0.2.1:0" {
+				continue // Dial would leave this machine
+			}
+			for how := range 3 {
+				var c Conn
+				switch how {
+				case 0:
+					c, err = Dial(network, address)
+				case 1:
+					c, err = DialTimeout(network, address, time.Minute)
+				case 2:
+					var d Dialer
+					c, err = d.Dial(network, address)
+				}
+				routes.Look(err)
+				if err == nil {
+					_ = c.Close()
+				}
+			}
+			// A local address that is not of this machine, or of another kind.
+			for _, local := range []Addr{&TCPAddr{IP: IPv4(192, 0, 2, 1)}, &UDPAddr{IP: IPv4(192, 0, 2, 1)}, &TCPAddr{IP: ParseIP("::1")}, &UnixAddr{Name: long, Net: network}, &UnixAddr{Name: "/none/socket", Net: network}} {
+				d := Dialer{LocalAddr: local}
+				c, err := d.Dial(network, address)
+				routes.Look(err)
+				if err == nil {
+					_ = c.Close()
+				}
+			}
+		}
+	}
+	routes.Done()
+}
