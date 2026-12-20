@@ -219,3 +219,35 @@ func slice(s []byte) int {
 	free(b)
 	return 1
 }
+
+// all joins the parts in new memory of a, its first parameter.
+//
+// vet:result 1 own
+func all(a mem.Allocator, parts ...[]byte) []byte {
+	b := make([]byte, 8, a)
+	for _, p := range parts {
+		copy(b, p)
+	}
+	return b
+}
+
+// spread hands a list on with "...", which says nothing of the arguments before it.
+func spread(parts ...[]byte) int {
+	b := all(context.temp, parts...)
+	c := all(context.allocator, parts...)
+	return len(b) + len(c) // VET "c holds the block that all gave it"
+}
+
+// keep owns b.
+//
+// vet:own b
+func keep(b []byte, more ...int) { free(b) }
+
+// vet:own b
+func spreadOwned(b []byte, more ...int) { keep(b, more...) }
+
+func spreadTwice(more ...int) {
+	b := fixed()
+	keep(b, more...)
+	keep(b, more...) // VET "b"
+}

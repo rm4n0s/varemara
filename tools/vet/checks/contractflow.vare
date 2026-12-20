@@ -98,7 +98,7 @@ func (p *pass) checkFunc(typ *ast.FuncType, body *ast.BlockStmt, decl *ast.FuncD
 			}
 			callee := p.callee(call)
 			cc := p.contracts.of(callee)
-			if cc == nil || callee.Signature() == nil || call.Ellipsis.IsValid() {
+			if cc == nil || callee.Signature() == nil {
 				return
 			}
 			if sel, ok := unparen(call.Fun).(*ast.SelectorExpr); ok && callee.Signature().Recv() != nil && p.info.Selections[sel] == nil {
@@ -536,7 +536,7 @@ func (p *pass) keptByCall(call *ast.CallExpr, held map[types.Object]bool) bool {
 		if !p.carries(a, held) {
 			continue
 		}
-		if cc == nil || callee.Signature() == nil || call.Ellipsis.IsValid() || i >= callee.Signature().Params().Len() {
+		if cc == nil || callee.Signature() == nil || i >= callee.Signature().Params().Len() {
 			return true
 		}
 		sig := callee.Signature()

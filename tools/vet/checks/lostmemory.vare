@@ -134,7 +134,7 @@ func (p *pass) ownsMemory(call *ast.CallExpr) *types.Signature {
 		}
 		// What is made in context.temp is emptied by the caller, and an allocator that is
 		// nil makes nothing: neither is memory that is lost.
-		if i < len(call.Args) && !call.Ellipsis.IsValid() && isTempOrNil(call.Args[i]) {
+		if i < len(call.Args) && isTempOrNil(call.Args[i]) {
 			return nil
 		}
 		return sig

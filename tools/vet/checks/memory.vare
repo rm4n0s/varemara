@@ -2272,7 +2272,7 @@ func (f *flow) givenAllocator(call *ast.CallExpr, sig *types.Signature) allocID 
 		if !isAllocator(v.Type()) {
 			continue
 		}
-		if i < len(call.Args) && !call.Ellipsis.IsValid() {
+		if i < len(call.Args) {
 			if isTempOrNil(call.Args[i]) {
 				return f.tmp
 			}
@@ -2317,7 +2317,7 @@ func (f *flow) contractResult(call *ast.CallExpr) origin {
 	case ownBorrow:
 		lent := strings.Concat(context.temp, "the result of ", text(call.Fun), ", a view of its argument ", rc.source, " (vet:result 1 borrow ", rc.source, ")")
 		sig := fn.Signature()
-		for i := 0; i < sig.Params().Len() && i < len(call.Args) && !call.Ellipsis.IsValid(); i++ {
+		for i := 0; i < sig.Params().Len() && i < len(call.Args); i++ {
 			if sig.Params().At(i).Name() != rc.source {
 				continue
 			}

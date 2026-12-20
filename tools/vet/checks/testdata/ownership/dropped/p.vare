@@ -24,3 +24,12 @@ func drops(s []byte) {
 	_ = join(s, ar.Allocator())
 	_ = join(s, mem.Heap()) // VET "the result of join is new memory and is dropped (vet:result 1 own)"
 }
+
+// vet:result 1 own
+func all(a mem.Allocator, parts ...[]byte) []byte { return make([]byte, 8+len(parts), a) }
+
+// spread hands a list on with "...", which says nothing of the arguments before it.
+func spread(parts ...[]byte) {
+	_ = all(context.temp, parts...)
+	_ = all(context.allocator, parts...) // VET "the result of all is new memory and is dropped (vet:result 1 own)"
+}
