@@ -1,0 +1,44 @@
+package repeats
+
+import "testing"
+
+const times = 2000
+
+// TestLoop makes two errors thousands of times, and checks one of them in every turn.
+func TestLoop(t *testing.T) {
+	for i := range times {
+		err := Load(i)
+		if i%2 == 0 && !err.HasRoute(Load->read.Empty) {
+			t.Errorf("Load: %v", err)
+		}
+	}
+	for range times {
+		err := Reload(1)
+		_ = err
+	}
+	err := Reload(1)
+	if !err.HasRoute(Reload->Load->read.Broken) {
+		t.Errorf("Reload: %v", err)
+	}
+}
+
+// TestGoesOn: the error of write has the same start every time, and only the last one leaves Save and Store,
+// after the deferred call of Save has made another error.
+func TestGoesOn(t *testing.T) {
+	for range times {
+		if err := Store(true); err != nil {
+			t.Errorf("Store: %v", err)
+		}
+	}
+	err := Store(false)
+	if !err.HasRoute(Store->Save->write.Full) {
+		t.Errorf("Store: %v", err)
+	}
+}
+
+func TestShut(t *testing.T) {
+	err := shut()
+	if !err.HasRoute(shut.Closed) {
+		t.Errorf("shut: %v", err)
+	}
+}

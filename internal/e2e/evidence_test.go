@@ -249,6 +249,69 @@ func TestEvidenceOfARecursion(t *testing.T) {
 	}
 }
 
+// repeatsDir is a package whose tests make the same errors thousands of times.
+const repeatsDir = "../../testdata/coverage/repeats"
+
+// TestEvidenceOfALoop: what a run does again, an error with the same ways out of the same functions, is in
+// the stream once, so that a loop does not fill it (step 64.4), and no route is lost: an error that was like
+// an earlier one, and then leaves one function more, has its records after all.
+func TestEvidenceOfALoop(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c", "-cc", "gcc"}} {
+		t.Run(flags[1], func(t *testing.T) {
+			t.Parallel()
+			native := flags[1] == "native"
+			if !native {
+				testutil.NeedCC(t)
+			}
+			file := filepath.Join(t.TempDir(), "tests.evidence")
+			got := testutil.TestPackageWith(t, compiler, repeatsDir, testutil.Variant{Name: flags[1], Flags: flags, Native: native}, "-evidence", file, "-evidence-limit", "100")
+			if got.Exit != 0 {
+				t.Fatalf("exit code %d, want 0:\n%s%s", got.Exit, got.Output, got.Stderr)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var kinds []string
+			for line := range strings.Lines(string(data)) {
+				f := strings.Fields(line)
+				switch f[0] {
+				case "fail":
+					kinds = append(kinds, "fail "+f[2][strings.LastIndex(f[2], ":")+1:])
+				case "exit":
+					kinds = append(kinds, strconv.Itoa(len(f)-4))
+				case "check", "start", "dropped":
+					kinds = append(kinds, strings.Join(f[:2], " "))
+				}
+			}
+			// After "fail": how many functions the error had left at each "exit".
+			want := []string{
+				"start 1", "fail Empty", "1", "2", "check 1", "fail Broken", "1", "2",
+				"fail Broken", "1", "2", "3", "fail Broken", "1", "2", "3", "check 1",
+				"start 2", "fail Full", "1", "fail Closed", "1", "fail Full", "1", "2", "3", "check 2",
+				"start 3", "fail Closed", "1", "check 3", "dropped 0",
+			}
+			if !slices.Equal(kinds, want) {
+				t.Errorf("the stream has\n%q, want\n%q", kinds, want)
+			}
+			cmd := exec.Command(compiler, append(append([]string{"routes"}, flags...), repeatsDir)...)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("routes: %v\n%s", err, out)
+			}
+			for _, want := range []string{
+				"checked   Load->read.Empty ", "ran       Load->read.Broken ", "checked   Reload->Load->read.Broken ",
+				"checked   Store->Save->write.Full ", "ran       write.Full ", "checked   shut.Closed ",
+			} {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("the report has no %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
 // TestEvidenceOfBasic keeps those streams true: in every variant the module
 // writes them, with "build *", the leaves numbered, and the line "source" as it
 // is, which the merge checks against the hashes that tools/routes works out.

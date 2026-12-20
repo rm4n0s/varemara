@@ -1,0 +1,36 @@
+// Package repeats has functions that a test calls in a loop, with the same errors every time (step 64.4).
+package repeats
+
+func read(n int) cant Broken, Empty {
+	if n%2 == 0 {
+		fail Empty("nothing is there")
+	}
+	fail Broken("it cannot be read")
+}
+
+// Load fails as read does.
+func Load(n int) cant { try read(n) }
+
+// Reload is Load again, from one function further out.
+func Reload(n int) cant { try Load(n) }
+
+func write() cant Full { fail Full("no room") }
+
+func shut() cant Closed { fail Closed("it is closed already") }
+
+// Save fails as write does, unless keep is true. In both cases its deferred call makes and handles another
+// error before Save has returned.
+func Save(keep bool) cant {
+	defer func() {
+		err := shut()
+		_ = err
+	}()
+	err := write()
+	if keep {
+		return
+	}
+	fail err
+}
+
+// Store fails as Save does.
+func Store(keep bool) cant { try Save(keep) }
