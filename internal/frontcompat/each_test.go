@@ -3,6 +3,7 @@ package frontcompat
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,7 +23,8 @@ import (
 // order, with the same places and kinds of their calls and the same fails; and for every one of
 // them whose signature has grows, and six functions of testdata/coverage/outcomes (a thread, a
 // function value, two outcomes spelled alike, a kept place, an interface, a computed branch),
-// "dump each -grows" writes what EachGrowsRoute gives.
+// "dump each -grows" writes what EachGrowsRoute gives. Each of them is compared once more with -open,
+// where a route ends at a call that several functions may stand behind (step 63.6).
 func TestEachRouteOfPrograms(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)
@@ -39,18 +41,26 @@ func TestEachRouteOfPrograms(t *testing.T) {
 			}
 		}
 	}
-	keys = append(keys, "cant internal/routes/testdata/each all", "grows testdata/coverage/outcomes/game Spawn", "grows testdata/coverage/outcomes/game UseValue", "grows testdata/coverage/outcomes/game Same", "grows testdata/coverage/outcomes/game Keep", "grows testdata/coverage/outcomes/game Via", "grows testdata/coverage/outcomes/game Computed", "cant internal/routes/testdata/bounds all", "grows internal/routes/testdata/bounds all", "cant internal/routes/testdata/densecant main")
+	keys = append(keys, "cant internal/routes/testdata/each all", "grows testdata/coverage/outcomes/game Spawn", "grows testdata/coverage/outcomes/game UseValue", "grows testdata/coverage/outcomes/game Same", "grows testdata/coverage/outcomes/game Keep", "grows testdata/coverage/outcomes/game Via", "grows testdata/coverage/outcomes/game Computed", "cant internal/routes/testdata/bounds all", "grows internal/routes/testdata/bounds all", "cant internal/routes/testdata/densecant main", "cant internal/routes/testdata/open all", "grows internal/routes/testdata/open all")
+	for _, key := range slices.Clone(keys) {
+		keys = append(keys, "open "+key)
+	}
 	if len(keys) < 60 {
 		t.Fatalf("%d functions, want 60 or more", len(keys))
 	}
 	forEach(t, keys, func(key string) string {
+		key, open := strings.CutPrefix(key, "open ")
 		kind, rest, _ := strings.Cut(key, " ")
 		dir, name, _ := strings.Cut(rest, " ")
-		want, fails := eachText(dir, name, kind == "grows")
-		args := []string{"each", dir, name}
+		want, fails := eachText(dir, name, kind == "grows", open)
+		args := []string{"each"}
 		if kind == "grows" {
-			args = []string{"each", "-grows", dir, name}
+			args = append(args, "-grows")
 		}
+		if open {
+			args = append(args, "-open")
+		}
+		args = append(args, dir, name)
 		got, rerr := run(env, repoRoot, dump, args...)
 		if rerr != nil {
 			return rerr.Error()
@@ -85,7 +95,7 @@ func cantOf(t *testing.T, dir, name string) bool {
 // (from the root of the repository) is loaded, and the function is the one of the package that was
 // asked for when several have the name. When that cannot be done, it returns the part of the
 // message that dump writes for it instead.
-func eachText(dir, name string, grows bool) (string, string) {
+func eachText(dir, name string, grows, open bool) (string, string) {
 	set := source.NewSet()
 	var diags source.Diagnostics
 	pkgs, err := build.Load(filepath.Join(repoRoot, dir), set, &diags)
@@ -141,6 +151,9 @@ func eachText(dir, name string, grows bool) (string, string) {
 		Route:      func(r *routes.Route) { write("route", r) },
 		Recursion:  func(r *routes.Route) { write("recursion", r) },
 		Unresolved: func(r *routes.Route) { write("unresolved", r) },
+	}
+	if open {
+		w.Open = func(r *routes.Route) { write("open", r) }
 	}
 	var end routes.End
 	if grows {

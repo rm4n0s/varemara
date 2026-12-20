@@ -66,6 +66,8 @@ type Node struct {
 	lentBy map[string][]*Node      // for each outcome of lentOut, the functions with no step that declare it
 
 	unresolved []unresolvedCall // the calls of its body through an interface or a function value that nothing stands behind (route.go)
+	opens      []openCall       // the calls of its body that do not name their function (open.go)
+	sure       map[*Node]bool   // the functions that its body names, or that a function with no step that it calls names (open.go)
 	noCant     bool             // a declared function without cant: behind a method that can fail it adds nothing (tree.go)
 }
 
@@ -96,6 +98,7 @@ func (n *Node) below(b *Node, pos source.Pos, kind EdgeKind) {
 		n.calls[b] = true
 		n.order = append(n.order, b)
 	}
+	n.addSure(b)
 	n.addAt(b, edgeSite{pos, kind})
 }
 
@@ -129,6 +132,7 @@ type Graph struct {
 	impl      map[ifaceMethod][]*Node           // what implementers returned, while types has implTypes types
 	implOf    map[*types.Interface][]types.Type // the types that implement an interface, in the order of types, for as long as impl stands
 	implTypes int
+	namedIn   map[namedKey][]*Node     // the functions that each declaration names as values, by their type (open.go)
 	infos     map[*types.Info]bool     // every Info that has a part of the program
 	seen      map[*types.Func]bool     // the instances whose bodies were looked at
 	alloc     *types.Interface         // the allocator of the runtime, or nil
@@ -533,7 +537,9 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 				lit.Tags = sig.Tags()
 				lit.Grows = sig.Grows()
 				if !direct[x] {
-					g.valuesOf(sig).add(lit)
+					set := g.valuesOf(sig)
+					set.add(lit)
+					g.named(cur, lit, set)
 				}
 			}
 			cur.below(lit, x.Pos(), EdgeLiteral)
@@ -578,7 +584,7 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 			if inResume(x.Pos()) {
 				from = g.resumed
 			}
-			g.call(x, info, from, callees)
+			g.call(x, info, from, callees, root.Pkg)
 
 		case *ast.Ident:
 			if callees[x] {
@@ -693,8 +699,9 @@ func (g *Graph) callee(e *ast.CallExpr, info *types.Info, callees map[ast.Node]b
 	return nil
 }
 
-// call notes what the call e of the function cur calls.
-func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[ast.Node]bool) {
+// call notes what the call e of the function cur calls; pkg is the package
+// that it stands in.
+func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[ast.Node]bool, pkg string) {
 	c := g.callee(e, info, callees)
 	switch {
 	case c == nil:
@@ -702,10 +709,12 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 		cur.below(c.to, e.Pos(), EdgeCall)
 	case c.iface != nil:
 		g.iface = append(g.iface, ifaceCall{from: cur, iface: c.iface, method: c.name[strings.LastIndex(c.name, ".")+1:], pos: e.Pos(), called: c.name})
+		cur.addOpen(openCall{at: edgeSite{e.Pos(), EdgeInterface}, iface: c.iface, method: c.name[strings.LastIndex(c.name, ".")+1:], called: c.name, pkg: pkg})
 	case c.sig != nil:
 		set := g.valuesOf(c.sig)
 		cur.reads(set)
 		cur.addSetAt(set, edgeSite{e.Pos(), EdgeValue})
+		cur.addOpen(openCall{at: edgeSite{e.Pos(), EdgeValue}, set: set, pkg: pkg})
 	}
 }
 
@@ -720,6 +729,7 @@ func (g *Graph) used(cur *Node, fn *types.Func, t types.Type, pos source.Pos) {
 	cur.below(n, pos, EdgeValue)
 	if s := g.valuesOfType(t); s != nil {
 		s.add(n)
+		g.named(cur, n, s)
 	}
 }
 
@@ -834,6 +844,22 @@ func (g *Graph) resolve() {
 		}
 	}
 
+	// An open call in a resume block is one of the functions of its own
+	// package that keep a place, as thread.Start keeps the place that
+	// its thread resumes: a block of another package may resume any
+	// place, and says nothing of this one (SPEC §28.9).
+	for _, n := range g.list {
+		if !n.here {
+			continue
+		}
+		for _, o := range g.resumed.opens {
+			if o.pkg == n.Pkg {
+				o.at.kind = EdgeResume
+				n.addOpen(o)
+			}
+		}
+	}
+
 	// A route goes through a function that is no step (Through): what
 	// such a function calls is called by its callers, its tags end
 	// their routes, and its place is theirs. A function that is no step
@@ -845,6 +871,9 @@ func (g *Graph) resolve() {
 			for _, t := range n.through() {
 				// The places of what t calls are those of the calls of t.
 				via := n.sitesTo(t, EdgeThrough)
+				if n.liftOpens(t, via) {
+					changed = true
+				}
 				for b := range t.calls {
 					if !n.calls[b] {
 						n.calls[b] = true
@@ -905,6 +934,9 @@ func (g *Graph) resolve() {
 			for _, s := range g.resumed.sets {
 				n.reads(s)
 				n.addSetAt(s, kindOf(g.resumed.setAt[s], EdgeResume)...)
+			}
+			for b := range g.resumed.sure {
+				n.addSure(b)
 			}
 		}
 	}

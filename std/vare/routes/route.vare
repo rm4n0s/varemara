@@ -285,6 +285,19 @@ type Walk struct {
 	// call of a function that is a step.
 	Unresolved func(*Route)
 
+	// Open, when it is not nil, ends a route at a call that several
+	// functions may stand behind (SPEC §28.9): a method of an interface
+	// that several types have, or a function value when the declaration
+	// that calls it names no function of its type. Open is called for it
+	// when one of the functions behind it can fail (for the routes of
+	// outcomes: leads to an outcome), and the search does not go into
+	// them: Steps end at the function that makes the call, the last entry
+	// of Calls has its places, Decl is that function and Callee says what
+	// is called. It is a route: it counts for Limit, and is given once
+	// for each place. When Open is nil the search goes into every function
+	// behind the call, as Routes does.
+	Open func(*Route)
+
 	// Steps counts the steps that the search took: the calls of its
 	// step, each a function entered on a way from the root.
 	Steps int
@@ -582,7 +595,23 @@ func (s *eachSearch) inside(n *Node, kind EdgeKind, at []scanner.Pos) {
 			}
 			continue
 		}
-		for _, b := range s.behindOf(p) {
+		behind := s.behindOf(p)
+		if s.walk.Open != nil {
+			from := n
+			if n.Through && len(w.steps) > 0 {
+				from = w.steps[len(w.steps)-1]
+			}
+			open, list := s.g.openPass(from, p, behind)
+			if open {
+				if _, full := w.note(from, strings.Concat(context.temp, "* ", p.name), s.limit); full {
+					s.end = TooMany
+					return
+				}
+				s.report(s.walk.Open, sites, k, from, p.name)
+			}
+			behind = list
+		}
+		for _, b := range behind {
 			s.step(b, k, sites)
 		}
 	}
@@ -667,6 +696,7 @@ func (g *Graph) WalkGrowsRoutes(root *Node, w *Walk) End {
 		g: g, limit: w.Limit, budget: searchBudget(w.Limit), walk: w, reach: reach, index: index, way: newWay(g),
 		views:  make(map[edgeNodes]edgeView, context.temp),
 		below:  make(map[*Node][]*Node, context.temp),
+		opens:  make(map[*Node][]openCall, context.temp),
 		outs:   make(map[*Node][]string, context.temp),
 		decls:  make(map[declTag][]*Node, context.temp),
 		growAt: make(map[declTag][]scanner.Pos, context.temp),
@@ -689,7 +719,8 @@ type eachGrowsSearch struct {
 	way    *way
 
 	views  map[edgeNodes]edgeView    // the places of each edge and their kinds
-	below  map[*Node][]*Node         // grown of each function
+	below  map[*Node][]*Node         // grown of each function, or of it what sureBelow leaves
+	opens  map[*Node][]openCall      // the open calls of each function, when the walk has Open
 	outs   map[*Node][]string        // outcomes of each function
 	decls  map[declTag][]*Node       // the declarations of each outcome of a function
 	growAt map[declTag][]scanner.Pos // the grows of each declaration and outcome
@@ -832,7 +863,23 @@ func (s *eachGrowsSearch) inside(n *Node) {
 	below, ok := s.below[n]
 	if !ok {
 		below = s.g.grown(n, s.reach, s.index)
+		if s.walk.Open != nil {
+			var opens []openCall
+			below, opens = s.g.sureBelow(n, below, s.reach)
+			s.opens[n] = opens
+		}
 		s.below[n] = below
+	}
+	for _, o := range s.opens[n] {
+		callee := o.callee()
+		if _, full := w.note(n, strings.Concat(context.temp, "* ", callee), s.limit); full {
+			s.end = TooMany
+			return
+		}
+		w.pushCall(one(context.temp, o.at.pos), one(context.temp, o.at.kind))
+		s.r = Route{Steps: w.steps[:], Calls: w.calls[:], Kinds: w.kinds[:], Decl: n, Callee: callee}
+		s.walk.Open(&s.r)
+		w.popCall()
 	}
 	for _, b := range below {
 		s.step(b, s.view(n, b))

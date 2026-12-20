@@ -1,0 +1,214 @@
+// The calls that do not name their function, and where a walk ends at one
+// (SPEC §28.9, step 63.6), as in internal/routes/open.go.
+
+package routes
+
+import (
+	"sort"
+	"strings"
+	"vare/types"
+)
+
+// An openCall is a call of a body that does not name its function: a
+// method of an interface, or a function value. What stands behind it is
+// asked for when the graph is finished (Graph.candidates).
+type openCall struct {
+	at     edgeSite
+	iface  *types.Interface // a method of an interface
+	method string
+	called string   // "Reader.Read" for it
+	set    *funcSet // or a function value
+	pkg    string   // the package that the call stands in
+}
+
+// callee returns what the call calls, as Route.Callee has it; the text of
+// a function type is in context.temp.
+func (o openCall) callee() string {
+	if o.set != nil {
+		return types.TypeString(o.set.sig, nil, context.temp)
+	}
+	return o.called
+}
+
+// addOpen notes the open call of the body of n, once for each place and
+// callee, and reports whether it is new.
+func (n *Node) addOpen(o openCall) bool {
+	for _, x := range n.opens {
+		if x.at.pos == o.at.pos && x.set == o.set && x.iface == o.iface && x.method == o.method {
+			return false
+		}
+	}
+	n.opens = appendTo(n.opens, context.allocator, o)
+	return true
+}
+
+// addSure notes that the function b stands below n by a name: n names it,
+// or a function with no step that n calls by its name does. It reports
+// whether that is new.
+func (n *Node) addSure(b *Node) bool {
+	if n.sure[b] {
+		return false
+	}
+	if n.sure == nil {
+		n.sure = make(map[*Node]bool, context.allocator)
+	}
+	n.sure[b] = true
+	return true
+}
+
+// liftOpens gives n what the function t with no step, which n calls at
+// the places via, has: its open calls stand at those places, and what it
+// names is named by n. It reports whether something was new.
+func (n *Node) liftOpens(t *Node, via []edgeSite) bool {
+	if n == t {
+		return false
+	}
+	changed := false
+	for _, o := range t.opens {
+		lifted := o
+		for _, e := range via {
+			lifted.at = e
+			changed = n.addOpen(lifted) || changed
+		}
+	}
+	for b := range t.sure {
+		changed = n.addSure(b) || changed
+	}
+	return changed
+}
+
+// declOf returns the name of the declared function that n is, or that the
+// function literal n stands in: "Outer" for "Outer.func1" and
+// "Outer.func1.func2". It is a part of the name of n.
+func declOf(n *Node) string {
+	const mark = ".func"
+	name := n.Name
+	for from := 0; ; {
+		i := strings.Index(name[from:], mark)
+		if i < 0 {
+			return name
+		}
+		i += from
+		end := i + len(mark)
+		for end < len(name) && name[end] >= '0' && name[end] <= '9' {
+			end++
+		}
+		if end > i+len(mark) && (end == len(name) || name[end] == '.') {
+			return name[:i]
+		}
+		from = i + 1
+	}
+}
+
+// A namedKey is a declaration and a type of functions.
+type namedKey struct {
+	pkg  string
+	decl string
+	set  *funcSet
+}
+
+// named notes that the declaration that cur stands in names the function
+// n as a value of the type of the set s.
+func (g *Graph) named(cur, n *Node, s *funcSet) {
+	if g.namedIn == nil {
+		g.namedIn = make(map[namedKey][]*Node, context.allocator)
+	}
+	k := namedKey{cur.Pkg, declOf(cur), s}
+	if !hasNode(g.namedIn[k], n) {
+		g.namedIn[k] = appendTo(g.namedIn[k], context.allocator, n)
+	}
+}
+
+// hasNode reports whether the list has n.
+func hasNode(list []*Node, n *Node) bool {
+	for _, x := range list {
+		if x == n {
+			return true
+		}
+	}
+	return false
+}
+
+// candidates returns the functions that a call that does not name its
+// function can run, each once, and whether the source says which they are
+// (SPEC §28.9): there is one, or the call is of a function value and the
+// declaration that it stands in, that of the step from, names functions of
+// that type, which are then the candidates. Otherwise the call is open:
+// what it runs is what somebody passed. The list may be in context.temp.
+func (g *Graph) candidates(from *Node, iface *types.Interface, method string, set *funcSet) ([]*Node, bool) {
+	var list []*Node
+	if set != nil {
+		if named := g.namedIn[namedKey{from.Pkg, declOf(from), set}]; len(named) > 0 {
+			return named, true
+		}
+		list = set.list
+	} else {
+		for _, n := range g.implementers(iface, method) {
+			if !hasNode(list, n) {
+				list = appendTo(list, context.temp, n)
+			}
+		}
+	}
+	return list, len(list) == 1
+}
+
+// openPass reports whether the call of the pass of the step from is open
+// and one of the functions behind it can fail; the functions behind it are
+// the second result when it is not open.
+func (g *Graph) openPass(from *Node, p *pass, behind []*Node) (bool, []*Node) {
+	var set *funcSet
+	method := p.name[strings.LastIndex(p.name, ".")+1:]
+	if p.sig != nil {
+		set = g.valuesOf(p.sig)
+	}
+	list, sure := g.candidates(from, p.iface, method, set)
+	if sure {
+		if p.sig != nil {
+			return false, list
+		}
+		return false, behind
+	}
+	for _, b := range behind {
+		if len(b.Tags) > 0 || len(b.passes) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// sureBelow returns those of the functions below n, which lead to an
+// outcome, that the source says stand there, and the open calls of n behind
+// which a function leads to one, in the order of the source. Both lists are
+// in context.temp.
+func (g *Graph) sureBelow(n *Node, below []*Node, reach map[*Node]bool) ([]*Node, []openCall) {
+	sure := make(map[*Node]bool, context.temp)
+	var opens []openCall
+	for _, o := range n.opens {
+		list, known := g.candidates(n, o.iface, o.method, o.set)
+		if known {
+			for _, b := range list {
+				sure[b] = true
+			}
+			continue
+		}
+		for _, b := range list {
+			if reach[b] {
+				opens = appendTo(opens, context.temp, o)
+				break
+			}
+		}
+	}
+	sort.Slice(opens, func(i, j int) bool {
+		if opens[i].at.pos != opens[j].at.pos {
+			return opens[i].at.pos < opens[j].at.pos
+		}
+		return opens[i].callee() < opens[j].callee()
+	})
+	var out []*Node
+	for _, b := range below {
+		if sure[b] || n.sure[b] {
+			out = appendTo(out, context.temp, b)
+		}
+	}
+	return out, opens
+}

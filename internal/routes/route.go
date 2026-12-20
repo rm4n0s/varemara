@@ -282,6 +282,19 @@ type Walk struct {
 	// call, as Recursion is.
 	Unresolved func(*Route)
 
+	// Open, when it is not nil, ends a route at a call that several
+	// functions may stand behind (SPEC §28.9): a method of an interface
+	// that several types have, or a function value when the declaration
+	// that calls it names no function of its type. Open is called for it
+	// when one of the functions behind it can fail (for the routes of
+	// outcomes: leads to an outcome), and the search does not go into
+	// them: Steps end at the function that makes the call, the last entry
+	// of Calls has its places, Decl is that function and Callee says what
+	// is called. It is a route: it counts for Limit, and is given once
+	// for each place. When Open is nil the search goes into every function
+	// behind the call, as Routes does.
+	Open func(*Route)
+
 	// Steps counts the steps that the search took: the calls of its
 	// step, each a function entered on a way from the root.
 	Steps int
@@ -422,10 +435,38 @@ func (s *eachSearch) step(n *Node, path, steps []*Node, calls [][]source.Pos, ki
 			}
 			continue
 		}
-		for _, b := range s.g.behind(p) {
+		behind := s.g.behind(p)
+		if s.walk.Open != nil {
+			from := n
+			if n.Through && len(steps) > 0 {
+				from = steps[len(steps)-1]
+			}
+			var open bool
+			if open, behind = s.g.openPass(from, p); open {
+				if !s.noteOpen(steps, from, p.name) {
+					return
+				}
+				s.report(s.walk.Open, steps, calls, kinds, sites, k, from, p.name)
+			}
+		}
+		for _, b := range behind {
 			s.step(b, path, steps, calls, kinds, k, sites...)
 		}
 	}
+}
+
+// noteOpen counts the route that ends at the open call of callee in from,
+// and reports whether the search goes on.
+func (s *eachSearch) noteOpen(steps []*Node, from *Node, callee string) bool {
+	key := s.key(steps, from, "* "+callee)
+	if !s.seen[key] {
+		if len(s.seen) == s.limit {
+			s.end = TooMany
+			return false
+		}
+		s.seen[key] = true
+	}
+	return true
 }
 
 // An unresolvedCall is a call of a body that nothing stands behind.
@@ -593,7 +634,20 @@ func (s *growsSearch) step(n *Node, path []*Node, calls [][]source.Pos, kinds []
 			s.walk.Unresolved(&s.r)
 		}
 	}
-	for _, b := range s.g.grown(n, s.reach, s.index) {
+	below := s.g.grown(n, s.reach, s.index)
+	if s.walk.Open != nil {
+		var opens []openCall
+		below, opens = s.g.sureBelow(n, below, s.reach)
+		for _, o := range opens {
+			if !s.noteOpen(path, n, o.callee()) {
+				return
+			}
+			c, k := s.edge(calls, kinds, []edgeSite{o.at})
+			s.r = Route{Steps: path, Calls: c, Kinds: k, Decl: n, Callee: o.callee()}
+			s.walk.Open(&s.r)
+		}
+	}
+	for _, b := range below {
 		s.step(b, path, calls, kinds, n.sitesTo(b, EdgeCall))
 	}
 }

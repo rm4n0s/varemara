@@ -1,0 +1,146 @@
+// The calls that do not name their function, for step 63.6 (SPEC §28.9): a
+// method of an interface with several types, with one and with none, wrappers
+// that hold the interface that they satisfy, function values, and literals that
+// are called through a variable or given to a thread.
+package main
+
+import "thread"
+
+// A Reader has several types below: a call of Read is open.
+type Reader interface {
+	Read() int cant
+}
+
+type file struct{}
+
+func (f *file) Read() int cant Broken grows Got {
+	grow Got()
+	fail Broken("the disk")
+}
+
+// The three wrappers hold any Reader: followed into, they stand inside each
+// another in every order.
+type limited struct{ r Reader }
+
+func (l *limited) Read() int cant { return try l.r.Read() }
+
+type tee struct{ r Reader }
+
+func (t *tee) Read() int cant { return try t.r.Read() }
+
+type filter struct{ r Reader }
+
+func (f *filter) Read() int cant Odd {
+	n := try f.r.Read()
+	if n%2 == 1 {
+		fail Odd("an odd number")
+	}
+	return n
+}
+
+// fetch reads from whatever it is given.
+func fetch(r Reader) int cant {
+	return try r.Read()
+}
+
+// fetchTwice calls it at two places: one route with both.
+func fetchTwice(r Reader) int cant {
+	a := try r.Read()
+	return a + try r.Read()
+}
+
+// A Latch has one type: the call is followed.
+type Latch interface {
+	Latch() cant
+}
+
+func (f *file) Latch() cant Stuck grows Shut {
+	grow Shut()
+	fail Stuck("the door")
+}
+
+func shutIt(c Latch) cant { try c.Latch() }
+
+// Nothing has the method of a Lost: the call is unresolved.
+type Lost interface {
+	Find() int cant
+}
+
+func seek(l Lost) int cant { return try l.Find() }
+
+// No Quiet can fail, and one has an outcome: a route of outcomes alone.
+type Quiet interface {
+	Tell()
+}
+
+type loud struct{}
+
+func (l loud) Tell() grows Told { grow Told() }
+
+type mute struct{}
+
+func (m mute) Tell() {}
+
+func hear(q Quiet) { q.Tell() }
+
+// Two functions are values of one type: a parameter is open.
+func one(n int) cant One { fail One("one") }
+
+func two(n int) cant Two { fail Two("two") }
+
+func applyTo(f func(int) cant) cant { try f(1) }
+
+func pair() cant {
+	try applyTo(one)
+	try applyTo(two)
+}
+
+// A literal that is called through a variable is written here: it is followed.
+func nearby() cant {
+	f := func(n int) cant Near { fail Near("near") }
+	try f(1)
+}
+
+// A thread runs the literal that it is given.
+func background() cant {
+	t := try thread.Start(func() cant Dropped grows Began {
+		grow Began()
+		fail Dropped("dropped")
+	})
+	fail t.Join()
+}
+
+// Another thread runs something else, so that a function given to
+// thread.Start has two candidates.
+func another() cant {
+	t := try thread.Start(func() cant Other { fail Other("other") })
+	fail t.Join()
+}
+
+// launch gives a thread what it was given: that is open.
+func launch(f func() cant) cant {
+	t := try thread.Start(f)
+	fail t.Join()
+}
+
+func all(r Reader, c Latch, l Lost, q Quiet) cant {
+	_ = try fetch(r)
+	_ = try fetchTwice(r)
+	try shutIt(c)
+	_ = try seek(l)
+	hear(q)
+	try pair()
+	try nearby()
+	try background()
+	try another()
+	try launch(func() cant {})
+}
+
+func main() {
+	f := &file{}
+	r := &limited{&tee{&filter{f}}}
+	hear(loud{})
+	hear(mute{})
+	err := all(r, f, nil, loud{})
+	free(err)
+}

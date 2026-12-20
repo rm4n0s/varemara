@@ -59,7 +59,7 @@ func cantOf(dir, name string, tree bool, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// eachOf is "dump each [-grows] <dir> <Func>" (steps 60.2 to 60.4): the program is loaded as for
+// eachOf is "dump each [-grows] [-open] <dir> <Func>" (steps 60.2 to 60.4): the program is loaded as for
 // "dump cant", and the standard output has a line for each route, recursion and unresolved call
 // that WalkRoutes of vare/routes gives for the function (with -grows, WalkGrowsRoutes), in its
 // order: "route", "recursion" or "unresolved", the steps ("path.Name", joined by " -> "), " |",
@@ -68,8 +68,9 @@ func cantOf(dir, name string, tree bool, stdout, stderr io.Writer) int {
 // the tag, " | " and the places of its fails or grows, and " | " and what an unresolved call calls;
 // then "steps" and the steps that the search took, also when it stopped at the limit or at its
 // budget. internal/frontcompat writes the same lines from the compiler's internal/routes. The exit
-// codes are those of cantOf.
-func eachOf(dir, name string, outcomes bool, stdout, stderr io.Writer) int {
+// codes are those of cantOf. With -open the walk ends at an open call (step 63.6), which is a line
+// "open" as an unresolved call is.
+func eachOf(dir, name string, outcomes, open bool, stdout, stderr io.Writer) int {
 	pkgs, set, diags, code := loadProgram(dir, stderr)
 	if code != exitOK {
 		return code
@@ -130,6 +131,9 @@ func eachOf(dir, name string, outcomes bool, stdout, stderr io.Writer) int {
 	w.Route = func(r *routes.Route) { write("route", r) }
 	w.Recursion = func(r *routes.Route) { write("recursion", r) }
 	w.Unresolved = func(r *routes.Route) { write("unresolved", r) }
+	if open {
+		w.Open = func(r *routes.Route) { write("open", r) }
+	}
 	var end routes.End
 	if outcomes {
 		end = g.WalkGrowsRoutes(node, w)
