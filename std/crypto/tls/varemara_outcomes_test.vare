@@ -7,9 +7,11 @@ package tls
 import (
 	"crypto/x509"
 	"destiny"
+	"internal/testoutcomes"
 	"io"
 	"mem"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -256,4 +258,133 @@ func TestOutcomesClose(t *testing.T) {
 	if n := leaves(tree, Conn.Close.Shut); n != 1 {
 		t.Errorf("%d connections of TLS closed, want 1:\n%s", n, tree.String())
 	}
+}
+
+// A certificate and its key are two files, each of them read once and closed.
+func TestWholeOfKeyPair(t *testing.T) {
+	dir, err := os.MkdirTemp("", "varemara-tls-", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	cert, key := strings.Concat(context.temp, dir, "/cert.pem"), strings.Concat(context.temp, dir, "/key.pem")
+	if err := os.WriteFile(cert, strings.Bytes(testECDSAP256CertPEM, context.temp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(key, strings.Bytes(strings.ReplaceAll(testECDSAP256KeyPEM, "TESTING KEY", "PRIVATE KEY", context.temp), context.temp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	pair, err := LoadX509KeyPair(cert, key)
+	context.fate = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair.Free()
+	testoutcomes.Closed(t, tree)
+	testoutcomes.Whole(t, tree,
+		LoadX509KeyPair->ReadFile->File.Read.Read,
+		LoadX509KeyPair->ReadFile->Open->OpenFile.Opened,
+		LoadX509KeyPair->ReadFile->ReadFile.func1->File.Close.Shut)
+}
+
+// Each way to connect, with both versions, where each side verifies the certificate of the other one. How often the
+// connection below is read differs from run to run, so the test asks for the ways that every run takes.
+func TestWaysOfDialing(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	for _, version := range [...]uint16{VersionTLS12, VersionTLS13} {
+		client, server := testConfigClient(a), testConfigServer(a)
+		client.MaxVersion = version
+		server.ClientAuth = RequireAndVerifyClientCert
+		server.ClientCAs = testCertPool(testClientRootCertPEM, a)
+		for how := range 3 {
+			dialOnce(t, tree, how, client, server)
+		}
+	}
+	testoutcomes.Grown(t, tree,
+		Conn.Close->Conn.closeNotify->Conn.sendAlertLocked->Conn.writeRecordLocked->Conn.write->TCPConn.Write.Written,
+		Conn.Close->TCPConn.Close.Shut,
+		Conn.Close.Shut,
+		Conn.Write->Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->Conn.flush->TCPConn.Write.Written,
+		Conn.Write->Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.flush->TCPConn.Write.Written,
+		Conn.Write->Conn.Handshake->Conn.serverHandshake->serverHandshakeState.handshake->serverHandshakeState.doFullHandshake->Conn.processCertsFromClient->Certificate.Verify.Verified,
+		Conn.Write->Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->Conn.flush->TCPConn.Write.Written,
+		Conn.Write->Conn.Handshake->Conn.serverHandshake->serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.readClientCertificate->Conn.processCertsFromClient->Certificate.Verify.Verified,
+		Conn.Write->Conn.Handshake.Done,
+		Conn.Write->Conn.writeRecordLocked->Conn.write->TCPConn.Write.Written,
+		Dial->DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->Conn.writeHandshakeRecord->Conn.writeRecordLocked->Conn.write->TCPConn.Write.Written,
+		Dial->DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->Conn.flush->TCPConn.Write.Written,
+		Dial->DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->Conn.verifyServerCertificate->Certificate.Verify.Verified,
+		Dial->DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->Conn.flush->TCPConn.Write.Written,
+		Dial->DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify.Verified,
+		Dial->DialWithDialer->dial->Conn.Handshake.Done,
+		Dial->DialWithDialer->dial->Dialer.Dial.Dialed,
+		DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->Conn.writeHandshakeRecord->Conn.writeRecordLocked->Conn.write->TCPConn.Write.Written,
+		DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->Conn.flush->TCPConn.Write.Written,
+		DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->Conn.verifyServerCertificate->Certificate.Verify.Verified,
+		DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->Conn.flush->TCPConn.Write.Written,
+		DialWithDialer->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify.Verified,
+		DialWithDialer->dial->Conn.Handshake.Done,
+		DialWithDialer->dial->Dialer.Dial.Dialed,
+		Dialer.Dial->dial->Conn.Handshake->Conn.clientHandshake->Conn.writeHandshakeRecord->Conn.writeRecordLocked->Conn.write->TCPConn.Write.Written,
+		Dialer.Dial->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->Conn.flush->TCPConn.Write.Written,
+		Dialer.Dial->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeState.handshake->clientHandshakeState.doFullHandshake->Conn.verifyServerCertificate->Certificate.Verify.Verified,
+		Dialer.Dial->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->Conn.flush->TCPConn.Write.Written,
+		Dialer.Dial->dial->Conn.Handshake->Conn.clientHandshake->clientHandshakeStateTLS13.handshake->clientHandshakeStateTLS13.readServerCertificate->Conn.verifyServerCertificate->Certificate.Verify.Verified,
+		Dialer.Dial->dial->Conn.Handshake.Done,
+		Dialer.Dial->dial->Dialer.Dial.Dialed,
+		Listen->Listen->ListenConfig.Listen.Listening,
+		dialOnce.Joined,
+		listener.Accept->TCPListener.Accept.Accepted,
+		start.Started)
+}
+
+// dialOnce connects in the way given, and lets both sides say a word. The server writes first, so that its Write does
+// the handshake.
+func dialOnce(t *testing.T, tree *destiny.Tree, how int, clientConfig, serverConfig *Config) {
+	context.fate = tree
+	l, err := Listen("tcp", "127.0.0.1:0", serverConfig)
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	defer l.Free()
+	address := l.Addr().String(context.temp)
+	th := start(t, func() cant {
+		c := try l.Accept()
+		defer c.Free()
+		try c.SetDeadline(time.Now().Add(30 * time.Second))
+		_ = try c.Write([]byte{'a', 'b'})
+		var word [2]byte
+		_ = try io.ReadFull(c, word[:])
+		try c.Close()
+	})
+	var c net.Conn
+	var err1 error
+	switch how {
+	case 0:
+		c, err1 = Dial("tcp", address, clientConfig)
+	case 1:
+		var d net.Dialer
+		c, err1 = DialWithDialer(&d, "tcp", address, clientConfig)
+	case 2:
+		d := Dialer{Config: clientConfig}
+		c, err1 = d.Dial("tcp", address)
+	}
+	if err1 != nil {
+		t.Fatalf("way %d: %v", how, err1)
+	}
+	var word [2]byte
+	_, err2 := io.ReadFull(c, word[:])
+	_, err3 := c.Write(word[:])
+	if err := th.Join(); err != nil || err2 != nil || err3 != nil || word[1] != 'b' {
+		t.Errorf("way %d: the server %v, the client %v and %v", how, err, err2, err3)
+	}
+	_ = c.Close()
+	c.Free()
 }
