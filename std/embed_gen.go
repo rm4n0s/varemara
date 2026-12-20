@@ -124,7 +124,10 @@ import "embed"
 //go:embed internal/netfd/netfd.vare
 //go:embed internal/strconv/atob.vare internal/strconv/atoc.vare internal/strconv/atof.vare internal/strconv/atoi.vare internal/strconv/ctoa.vare internal/strconv/decimal.vare internal/strconv/deps.vare internal/strconv/ftoa.vare internal/strconv/itoa.vare internal/strconv/pow10tab.vare internal/strconv/print.vare internal/strconv/uscale.vare
 //go:embed internal/stringslite/strings.vare
+//go:embed internal/testfaults/testfaults.vare internal/testfaults/threads.vare
 //go:embed internal/testhash/hash.vare
+//go:embed internal/testoutcomes/testoutcomes.vare
+//go:embed internal/testroutes/testroutes.vare
 //go:embed io/io.vare io/multi.vare io/pipe.vare
 //go:embed io/fs/format.vare io/fs/fs.vare io/fs/glob.vare io/fs/readdir.vare io/fs/readfile.vare io/fs/readlink.vare io/fs/stat.vare io/fs/sub.vare io/fs/walk.vare
 //go:embed log/error.vare log/log.vare
