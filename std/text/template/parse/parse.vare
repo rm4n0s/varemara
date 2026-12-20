@@ -913,12 +913,14 @@ func (t *Tree) popVars(n int) {
 // useVar returns a node for a variable reference. It errors if the
 // variable is not defined.
 func (t *Tree) useVar(pos Pos, name string) Node cant {
-	v := t.newVariable(pos, name)
+	// In Go the node is made first. It is memory of the tree, so it is made
+	// only when the variable is defined.
+	first, _, _ := strings.Cut(name, ".")
 	for _, varName := range t.vars {
-		if varName == v.Ident[0] {
-			return v
+		if varName == first {
+			return t.newVariable(pos, name)
 		}
 	}
-	fail t.errorf("undefined variable %q", v.Ident[0])
+	fail t.errorf("undefined variable %q", first)
 	return nil
 }

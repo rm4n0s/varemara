@@ -851,3 +851,34 @@ func TestReloadWithClones(t *testing.T) {
 		t.Errorf("%d blocks left, %d freed twice", tr.Live(), tr.DoubleFrees())
 	}
 }
+
+// TestFiltersGiveBack: what a filter and the context of a tag need while they work is given back (step
+// 64.3). The results are constants, or the argument itself.
+func TestFiltersGiveBack(t *testing.T) {
+	tr := mem.NewTracking(context.allocator)
+	defer tr.Destroy()
+	context.allocator = tr.Allocator()
+	for _, c := range []struct {
+		filter    func(args ...any) string
+		arg, want string
+	}{
+		{cssValueFilter, "10px", "10px"},
+		{cssValueFilter, "EXPRESSION", filterFailsafe},
+		{cssValueFilter, "a--b", filterFailsafe},
+		{htmlNameFilter, "onClick", filterFailsafe}, // an attribute with a script
+		{htmlNameFilter, "a b", filterFailsafe},
+	} {
+		if got := c.filter(c.arg); got != c.want {
+			t.Errorf("the filter gives %q for %q, want %q", got, c.arg, c.want)
+		}
+		if n := tr.Live(); n != 0 {
+			t.Errorf("%q: %d blocks are left", c.arg, n)
+		}
+	}
+	if c, n := tTag(ctx{state: stateTag}, bytesOf(" onClick=x")); c.attr != attrScript || n != len(" onClick") {
+		t.Errorf("tTag: attr %d after %d bytes", int(c.attr), n)
+	}
+	if n := tr.Live(); n != 0 {
+		t.Errorf("tTag: %d blocks are left", n)
+	}
+}

@@ -416,6 +416,7 @@ func (p *printer) writeComment(comment *ast.Comment) {
 	// for /*-style comments, print line by line and let the
 	// write function take care of the proper indentation
 	lines := strings.Split(text, "\n")
+	defer free(lines)
 
 	// The comment started in the first column but is going
 	// to be indented. For an idempotent result, add indentation

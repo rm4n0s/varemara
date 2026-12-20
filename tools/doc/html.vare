@@ -102,7 +102,7 @@ func pageFile(path string) string {
 
 // writeFile writes the text to dir/name. It returns "" or what went wrong.
 func writeFile(dir, name, text string) string {
-	path := filepath.Join(dir, name)
+	path := filepath.JoinIn(context.temp, dir, name)
 	if err := os.WriteFile(path, strings.Bytes(text, context.temp), 0o644); err != nil {
 		return err.Message
 	}

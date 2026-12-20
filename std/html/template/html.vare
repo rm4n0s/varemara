@@ -269,6 +269,7 @@ func htmlNameFilter(args ...any) string {
 	s = strings.ToLower(s)
 	if t := attrType(s); t != contentTypePlain {
 		// TODO: Split attr and element name part filters so we can recognize known attributes.
+		strings.Free(s)
 		return filterFailsafe
 	}
 	for _, r := range s {
@@ -276,6 +277,7 @@ func htmlNameFilter(args ...any) string {
 		case '0' <= r && r <= '9':
 		case 'a' <= r && r <= 'z':
 		default:
+			strings.Free(s)
 			return filterFailsafe
 		}
 	}

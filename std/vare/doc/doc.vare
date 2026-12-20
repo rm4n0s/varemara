@@ -304,7 +304,7 @@ func (r *reader) valueDecl(pkg *Package, g *ast.GenDecl) {
 
 // value returns the Value of the specs that have an exported name, or nil.
 func (r *reader) value(g *ast.GenDecl, specs []ast.Spec) *Value {
-	v := ptr(context.allocator, Value{})
+	var v Value
 	var keep []ast.Spec
 	for _, spec := range specs {
 		vs := spec.(*ast.ValueSpec)
@@ -330,7 +330,7 @@ func (r *reader) value(g *ast.GenDecl, specs []ast.Spec) *Value {
 	}
 	v.Doc = Text(doc, context.allocator)
 	v.Decl = r.valueText(g, keep)
-	return v
+	return ptr(context.allocator, v)
 }
 
 // funcDecl adds the function or method if it is exported: a method of an exported type to its

@@ -241,6 +241,7 @@ func cssValueFilter(args ...any) string {
 		return s
 	}
 	b, id := decodeCSS(bytesOf(s)), make([dynamic]byte, 0, 64)
+	defer free(id)
 
 	// CSS3 error handling is specified as honoring string boundaries per
 	// https://www.w3.org/TR/css3-syntax/#error-handling :
@@ -270,6 +271,7 @@ func cssValueFilter(args ...any) string {
 		}
 	}
 	lower := bytes.ToLower(id[:])
+	defer free(lower)
 	if bytes.Contains(lower, expressionBytes) || bytes.Contains(lower, mozBindingBytes) {
 		return filterFailsafe
 	}

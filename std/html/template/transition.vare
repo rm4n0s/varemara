@@ -121,6 +121,7 @@ func tTag(c ctx, s []byte) (ctx, int) {
 	}
 
 	attrName := strings.ToLower(view(s[i:j]))
+	defer strings.Free(attrName)
 	if c.element == elementScript && attrName == "type" {
 		attr = attrScriptType
 	} else if c.element == elementMeta && attrName == "content" {

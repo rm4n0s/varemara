@@ -422,7 +422,7 @@ func vectorMethod(t Type, name string) (*VectorFunc, string) {
 		return nil, cat(name, " is for masks")
 	}
 
-	f := ptr(context.allocator, VectorFunc{op: op, name: name, recv: v, result: v})
+	f := VectorFunc{op: op, name: name, recv: v, result: v}
 	isInt := v.elem.info&IsInteger != 0
 	switch op {
 	case VecStore, VecStorePart:
@@ -476,10 +476,10 @@ func vectorMethod(t Type, name string) (*VectorFunc, string) {
 		}
 		f.result = vectorOf(kind, v.n*2)
 		f.params = one[Type](context.allocator, v)
-		return f, "" // the argument may be left out
+		return ptr(context.allocator, f), "" // the argument may be left out
 	}
 	f.least = len(f.params)
-	return f, ""
+	return ptr(context.allocator, f), ""
 }
 
 // convertsTo returns the vector type T of the name of a method "As<T>" or
@@ -498,7 +498,7 @@ func conversionMethod(v *Vector, name string) (*VectorFunc, string) {
 	if to == nil {
 		return nil, ""
 	}
-	f := ptr(context.allocator, VectorFunc{op: VecAs, name: name, recv: v, result: to})
+	f := VectorFunc{op: VecAs, name: name, recv: v, result: to}
 	if name[:2] == "To" {
 		f.op = VecTo
 	}
@@ -510,7 +510,7 @@ func conversionMethod(v *Vector, name string) (*VectorFunc, string) {
 	case f.op == VecTo && to.n != v.n:
 		return nil, cat(name, " is for vectors of ", strconv.Itoa(to.n, context.temp), " elements")
 	}
-	return f, ""
+	return ptr(context.allocator, f), ""
 }
 
 // maskMethod returns the method of the mask type m that op says.

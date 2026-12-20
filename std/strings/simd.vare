@@ -138,7 +138,7 @@ func toUpperSIMD(s string, a mem.Allocator) string {
 		}
 		b := make([]byte, len(s), a)
 		bytealg.FlipCase(b, bytesOf(s), 'a')
-		return stringOf(b)
+		return unsafe.String(&b[0], len(b))
 	}
 	return Map(unicode.ToUpper, s, a)
 }
@@ -152,7 +152,7 @@ func toLowerSIMD(s string, a mem.Allocator) string {
 		}
 		b := make([]byte, len(s), a)
 		bytealg.FlipCase(b, bytesOf(s), 'A')
-		return stringOf(b)
+		return unsafe.String(&b[0], len(b))
 	}
 	return Map(unicode.ToLower, s, a)
 }

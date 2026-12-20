@@ -126,7 +126,7 @@ func (check *Checker) cName(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) 
 	// The mistakes of the directive are reported at the name of the
 	// function: the line of a directive is a comment as a whole.
 	at := fdecl.Name.Pos()
-	switch words := strings.Fields(dir.Args); {
+	switch words := strings.Fields(dir.Args, context.temp); {
 	case len(words) > 1:
 		check.errorf(at, "//vare:%s takes one name, the name of the function in C; found %d", dir.Name, len(words))
 	case len(words) == 1 && !isCName(words[0]):

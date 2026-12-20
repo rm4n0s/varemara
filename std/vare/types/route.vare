@@ -413,7 +413,7 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 	}
 
 	var tags []*TagName
-	r := ptr(context.allocator, SourceRoute{})
+	var r SourceRoute
 	switch obj := scope.Lookup(names[0].Name).(type) {
 	case *Func:
 		if scope != check.pkg.scope && !obj.Exported() {
@@ -466,7 +466,7 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 	default:
 		return nil
 	}
-	return r
+	return ptr(context.allocator, r)
 }
 
 // initOutcome returns the route "init.Name", of an outcome of a function
