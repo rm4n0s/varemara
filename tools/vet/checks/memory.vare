@@ -41,6 +41,7 @@ const (
 	originNothing                   // no memory: nil, an empty string, a value of no bytes
 	originObject                    // an allocator object that this function made (an arena, a tracker)
 	originFlag                      // a bool that says whether the allocation id took memory ("p, ok := new(T)")
+	originErrFlag                   // the error of "v, err := f()": when it is not nil, v (allocation id) is no block
 )
 
 // An origin is what is known about where a value came from.
@@ -1402,6 +1403,14 @@ func (f *flow) refineNil(c *ast.BinaryExpr, truth, apply bool) bool {
 	}
 	obj := f.p.info.ObjectOf(id)
 	o, ok := f.facts[obj]
+	if ok && o.kind == originErrFlag {
+		// The error of "v, err := f()": where it is not nil, v is nil. Where it is nil, v may
+		// still be (a nil result carries no block), so nothing is learnt.
+		if (c.Op == token.Eql) != truth && apply {
+			f.setNilness(o.id, false)
+		}
+		return true
+	}
 	if !ok || o.kind != originAlloc || o.container {
 		return true
 	}
@@ -1647,6 +1656,13 @@ func (f *flow) stmt(s ast.Stmt) {
 	case *ast.FailStmt:
 		f.forgetIn(s)
 		f.calls(s)
+		if id, ok := unparen(s.X).(*ast.Ident); ok && s.X != nil {
+			// "fail err" leaves where err is not nil: the result that came with err is none
+			// there ("v, err := f()").
+			if o, known := f.facts[f.p.info.ObjectOf(id)]; known && o.kind == originErrFlag {
+				f.setNilness(o.id, false)
+			}
+		}
 		f.leave(s.Pos(), exitFail)
 	case *ast.BlockStmt:
 		f.frames = appendTo(f.frames, context.temp, []pending(nil))
@@ -1781,6 +1797,25 @@ func (f *flow) assign(s *ast.AssignStmt) {
 			if obj := f.p.info.ObjectOf(id); obj != nil {
 				f.forget(obj)
 				f.set(obj, origin{kind: originFlag, id: o.id, site: call.Pos()})
+			}
+		}
+		return
+	}
+	if call, ok := unparen(s.Rhs[0]).(*ast.CallExpr); ok && len(s.Rhs) == 1 && len(s.Lhs) == 2 && f.canFail(call) {
+		// "v, err := f()" of a function that can fail: v is its one result, as in "v := try
+		// f()", and nil when err is not (SPEC §27.5: an owned result is the caller's on success).
+		o := f.originOf(call)
+		if o.kind == originAlloc {
+			o.maybeNil = true
+		}
+		f.give(s.Lhs[0], o)
+		f.store(s.Lhs[0], o)
+		f.forgetTarget(s.Lhs[1])
+		if id, isIdent := unparen(s.Lhs[1]).(*ast.Ident); isIdent && id.Name != "_" && o.kind == originAlloc {
+			// "if err != nil" tells the arm that v is nil there.
+			if obj := f.p.info.ObjectOf(id); obj != nil {
+				f.forget(obj)
+				f.set(obj, origin{kind: originErrFlag, id: o.id, site: call.Pos()})
 			}
 		}
 		return
@@ -2050,6 +2085,13 @@ func (f *flow) allocating(call *ast.CallExpr) bool {
 	return false
 }
 
+// canFail reports whether the call is of a function with one result and a "cant": its
+// second value in an assignment is the error.
+func (f *flow) canFail(call *ast.CallExpr) bool {
+	fn := f.p.callee(call)
+	return fn != nil && fn.Signature() != nil && fn.Signature().Results().Len() == 1 && fn.Signature().Cant()
+}
+
 // originOf returns what is known about where the value of the expression came from.
 func (f *flow) originOf(e ast.Expr) origin {
 	switch e := unparen(e).(type) {
@@ -2089,6 +2131,10 @@ func (f *flow) originOf(e ast.Expr) origin {
 		return f.sliceOrigin(e)
 	case *ast.CallExpr:
 		return f.allocation(e)
+	case *ast.TryExpr:
+		// The value of "try f()" is the result of the call on the way on: the way out is the
+		// one of the failure, where nothing was given (onTry).
+		return f.originOf(e.X)
 	}
 	return origin{}
 }

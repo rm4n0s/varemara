@@ -191,3 +191,44 @@ func paramView(data []byte) {
 	t := store.Tail(data)
 	free(t)
 }
+
+// The result of a call that can fail (step 64.5): through try, and with the error as a value.
+
+// triedTwice gives it to an owner twice.
+func triedTwice() cant {
+	b := try store.MayCreate(1)
+	store.Destroy(b)
+	store.Destroy(b) // VET "b is given to store.Destroy, which owns it (vet:own b), but b was given to store.Destroy, which owns it, at"
+}
+
+// checkedTwice does the same after it looked at the error.
+func checkedTwice() {
+	b, err := store.MayCreate(1)
+	if err != nil {
+		return // b is nil here: nothing is lost
+	}
+	store.Destroy(b)
+	store.Destroy(b) // VET "b is given to store.Destroy, which owns it (vet:own b), but b was given to store.Destroy, which owns it, at"
+}
+
+// checkedLost keeps it on the way where there was no error.
+func checkedLost() int {
+	b, err := store.MayCreate(1)
+	if err != nil {
+		return 0
+	}
+	return store.Inspect(b) // VET "b holds the block that store.MayCreate gave it"
+}
+
+// failedOn passes the error on: where it fails, b is nil.
+func failedOn() cant {
+	b, err := store.MayCreate(1)
+	fail err
+	store.Destroy(b)
+}
+
+// triedLost keeps it.
+func triedLost() int cant {
+	b := try store.MayCreate(1)
+	return store.Inspect(b) // VET "b holds the block that store.MayCreate gave it"
+}

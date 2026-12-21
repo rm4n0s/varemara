@@ -52,3 +52,13 @@ func Release(data []byte) { free(data) }
 // vet:borrow data
 // vet:result 1 borrow data
 func Clone(data []byte, a mem.Allocator = context.allocator) []byte { return data }
+
+// MayCreate is Create that can fail (step 64.5).
+//
+// vet:result 1 own
+func MayCreate(n int) *Blob cant Refused {
+	if n < 0 {
+		fail Refused("no")
+	}
+	return Create(n)
+}

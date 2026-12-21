@@ -465,7 +465,9 @@ func errText(err error) string {
 // vet:borrow args
 func safeCall(fun reflect.Value, args []reflect.Value) reflect.Value cant {
 	ret := try fun.Call(args)
-	return ret[0]
+	v := ret[0]
+	free(ret) // the slice; the value is a block of its own (reflect.Value.Call)
+	return v
 }
 
 // Boolean logic.
