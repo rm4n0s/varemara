@@ -1,9 +1,9 @@
-    simdtest.vare:217: length 200, offset 0, content 0, byte 0x61: the fast version says 0, the slow one 1
-    simdtest.vare:217: length 2142, offset 24, content 0, byte 0x2e: the fast version says 0, the slow one 1
-    simdtest.vare:217: length 40, offset 63, content 3, byte 0x61: the fast version says 0, the slow one 1
-    simdtest.vare:172: length 3, offset 0, content 3: the fast version left 0x7 at the index 2, the slow one 0x8
-    simdtest.vare:217: length 2, offset 2, content 2, byte 0x61: the fast version says 1, the slow one 0
-    simdtest.vare:270: lengths 0 and 5, offsets 2 and 10, content 3: the fast version says 0, the slow one 5
-    simdtest.vare:217: length 16500, offset 0, content 0, byte 0xaf: the fast version says 0, the slow one 1
+    simdtest.vare:233: length 200, offset 0, content 0, byte 0x61: the fast version says 0, the slow one 1
+    simdtest.vare:233: length 2142, offset 24, content 0, byte 0x2e: the fast version says 0, the slow one 1
+    simdtest.vare:233: length 40, offset 63, content 3, byte 0x61: the fast version says 0, the slow one 1
+    simdtest.vare:184: length 3, offset 0, content 3: the fast version left 0x7 at the index 2, the slow one 0x8
+    simdtest.vare:233: length 2, offset 2, content 2, byte 0x61: the fast version says 1, the slow one 0
+    simdtest.vare:288: lengths 0 and 5, offsets 2 and 10, content 3: the fast version says 0, the slow one 5
+    simdtest.vare:233: length 16500, offset 0, content 0, byte 0xaf: the fast version says 0, the slow one 1
 FAIL
 FAIL	25.2-simdtest
