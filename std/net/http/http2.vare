@@ -119,9 +119,19 @@ func (s *Server) freeHTTP2() {
 // not configured for policy reasons, it does not fail.
 func (s *Server) setupHTTP2_ServeTLS() cant {
 	s.nextProtoOnce.Do(func() { s.onceSetNextProtoDefaults() })
-	if s.nextProtoErr != nil {
-		fail s.nextProtoErr.Clone()
+	fail s.nextProtoFailure()
+}
+
+// nextProtoFailure returns a copy of the error of the configuration of HTTP/2,
+// or nil. It is read under the lock that freeHTTP2 takes to give it back: a
+// thread of Serve or ServeTLS may still be here when the Server is freed.
+func (s *Server) nextProtoFailure() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.nextProtoErr == nil {
+		return nil
 	}
+	return s.nextProtoErr.Clone()
 }
 
 // setupHTTP2_Serve is called from (*Server).Serve and conditionally
@@ -130,9 +140,7 @@ func (s *Server) setupHTTP2_ServeTLS() cant {
 // and may be called concurrently. See shouldConfigureHTTP2ForServe.
 func (s *Server) setupHTTP2_Serve() cant {
 	s.nextProtoOnce.Do(func() { s.onceSetNextProtoDefaults_Serve() })
-	if s.nextProtoErr != nil {
-		fail s.nextProtoErr.Clone()
-	}
+	fail s.nextProtoFailure()
 }
 
 func (s *Server) onceSetNextProtoDefaults_Serve() {

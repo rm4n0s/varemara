@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"thread"
 	"time"
 )
 
@@ -281,5 +282,46 @@ func TestServeTLSFreedAtOnce(t *testing.T) {
 	for range 100 {
 		cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
 		cs.Free()
+	}
+}
+
+// The error of the configuration of HTTP/2 is read under the lock that freeHTTP2 takes to give it
+// back (M64 fix): a thread that is in setupHTTP2_ServeTLS or setupHTTP2_Serve while the Server is
+// freed reads what the free writes, which the thread sanitizer reports in whatever order the two
+// come. The final run of step 64.5 found it in TestServeTLSFreedAtOnce, in one run of many: the
+// thread of ServeTLS was still in setupHTTP2_ServeTLS when the test freed the Server.
+func TestSetupHTTP2WhileFreed(t *testing.T) {
+	for _, tls := range []bool{true, false} {
+		s := new(Server)
+		if tls {
+			_ = s.setupHTTP2_ServeTLS()
+		} else {
+			_ = s.setupHTTP2_Serve()
+		}
+		// The thread runs before the Server is freed: a thread that has not started yet takes,
+		// on its way in, the mutex that Join has let go of, and is then ordered after all that
+		// this thread did, which hides the race (it showed in one run of many).
+		started := new(uint32)
+		th, err := thread.Start(func() cant {
+			atomic.StoreUint32(started, 1)
+			if tls {
+				try s.setupHTTP2_ServeTLS()
+			} else {
+				try s.setupHTTP2_Serve()
+			}
+		})
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		for atomic.LoadUint32(started) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		s.freeHTTP2()
+		if err := th.Join(); err != nil {
+			t.Errorf("tls %v: %s", tls, err.Route())
+		}
+		s.Free()
+		free(s)
+		free(started)
 	}
 }
