@@ -1,0 +1,230 @@
+Step 27.1: identifiers for the rules of the specification, and the test of claims
+=================================================================================
+
+1. Before: the commit of step 44.4 (370095f0) has no command reqtrace, no marks and no list.
+
+$ git show 370095f0:cmd/reqtrace/main.go
+fatal: path 'cmd/reqtrace/main.go' exists on disk, but not in '370095f0'
+(exit 128)
+$ git show 370095f0:docs/SPEC.md | grep -o '<!--VR-[0-9]*[^>]*-->' | wc -l   (the one there is `<!--VR-0412-->` between backquotes in §22.2, which is text)
+1
+
+2. After: the list that the command writes from the specification.
+
+$ go run ./cmd/reqtrace list && git diff --stat -- docs/qualification/requirements.tsv
+(exit 0)
+$ grep -o '<!--VR-[0-9]*[^>]*-->' docs/SPEC.md | wc -l
+527
+$ wc -l docs/qualification/requirements.tsv
+527 docs/qualification/requirements.tsv
+$ tail -n +2 docs/qualification/requirements.tsv | cut -f3 | sort | uniq -c
+    309 both
+      1 c
+    216 front
+$ tail -n +2 docs/qualification/requirements.tsv | cut -f2 | sed 's/\..*//' | sort -n | uniq -c   (rules by chapter)
+     75 4
+    342 5
+     62 6
+     47 7
+$ sed -n '2,12p;100,104p;520,527p' docs/qualification/requirements.tsv
+VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8.
+VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
+VR-0003	4.1	front	in force	A directory is a package, as in Go.
+VR-0004	4.1	front	in force	The files of a package start with `package name`.
+VR-0005	4.1	both	in force	The package `main` has the function `main` and makes a program.
+VR-0006	4.1	front	in force	The root of a module holds a file `vare.mod` with the line `module <path>`.
+VR-0007	4.1	front	in force	An import path is the module path followed by the directory, or the name of a package of the standard library.
+VR-0008	4.1	front	in force	`module <path>`, once;
+VR-0009	4.1	front	in force	`require <path> <version>`, or a block `require ( ... )` with one `<path> <version>` in each line, a module once;
+VR-0010	4.1	front	in force	`replace <path> => <directory>`, or a block, which takes the module at that path, in every version, from a directory (one that is not absolute is taken from the root of the module that has the line);
+VR-0011	4.1	front	in force	`unsafe <import path> [<import path> ...]` and `profile <name>`, the two lines of the safety profile (§22.8), which are read and kept, and which nothing acts on before the steps 31.1 and 31.3.
+VR-0099	5	both	in force	A slice of an array, of a slice or of a dynamic array is a view of the same memory and is never freed.
+VR-0100	5	both	in force	They hold the allocator they were first given memory by.
+VR-0101	5	both	in force	`a = append(a, x)` grows `a` through that allocator, which frees or reuses the old block.
+VR-0102	5	front	in force	`append` works only on a dynamic array, and its result is assigned back to it.
+VR-0103	5	both	in force	`a = a[:n]`, with the same dynamic array on both sides and no lower bound, sets its length and keeps its memory.
+VR-0519	7.1	both	in force	This holds for `+ - * /`, a square root, a sum and a conversion between `float32` and `float64`, of single numbers and of vectors alike;
+VR-0520	7.1	both	in force	Copying a float keeps its bits.
+VR-0521	7.1	both	in force	Every variable, field and element starts as zero.
+VR-0522	7.1	both	in force	A map is read in the order its keys were added (P16).
+VR-0523	7.1	both	in force	The padding of a struct is zero after `new` and `make`, and is not compared by `==`.
+VR-0524	7.1	both	in force	Neither is a field with the name `_`.
+VR-0525	7.1	both	in force	The fields of a struct and the elements of an array are compared in their order, and the first difference ends the comparison.
+VR-0526	7.1	both	in force	that panic then does not happen.
+$ go run ./cmd/reqtrace mark -next
+VR-0527
+(exit 0)
+
+A line of the specification with its marks (§5, maps):
+$ grep -n 'delete(m, k)`\*\* needs' docs/SPEC.md
+529:  - **`delete(m, k)`** needs no memory and never fails.<!--VR-0154--> The other entries keep their order.<!--VR-0155--> A key that is added again is added at the end.<!--VR-0156-->
+
+3. The tests.
+
+$ go test -race -v ./cmd/reqtrace 2>&1 | grep -E '^(=== RUN|--- |ok|FAIL)' | grep -v '=== RUN'
+--- PASS: TestReadSpec (0.00s)
+    --- PASS: TestReadSpec/a_sentence_of_a_paragraph (0.00s)
+    --- PASS: TestReadSpec/the_first_sentence_of_a_paragraph,_and_the_section_of_a_subheading (0.00s)
+    --- PASS: TestReadSpec/a_colon_starts_the_sentence (0.00s)
+    --- PASS: TestReadSpec/a_stop_between_backquotes_is_no_end_of_a_sentence (0.00s)
+    --- PASS: TestReadSpec/the_one_mark_at_the_end_of_a_list_item_takes_the_item (0.00s)
+    --- PASS: TestReadSpec/marks_inside_an_item_take_their_sentences,_and_a_mark_ends_the_text_of_the_next (0.00s)
+    --- PASS: TestReadSpec/a_semicolon_split_by_a_mark (0.00s)
+    --- PASS: TestReadSpec/a_table_row_takes_the_whole_row (0.00s)
+    --- PASS: TestReadSpec/marks_between_backquotes,_in_a_block_of_code_and_in_an_indented_block_are_text (0.00s)
+    --- PASS: TestReadSpec/a_line_that_goes_on_joins_its_paragraph,_and_no_rule_is_no_rule (0.00s)
+    --- PASS: TestReadSpec/a_question_mark_ends_a_sentence (0.00s)
+--- PASS: TestReadSpecErrors (0.00s)
+    --- PASS: TestReadSpecErrors/a_mark_twice (0.00s)
+    --- PASS: TestReadSpecErrors/a_mark_without_text (0.00s)
+    --- PASS: TestReadSpecErrors/a_mark_behind_a_mark (0.00s)
+    --- PASS: TestReadSpecErrors/a_need_that_is_no_need (0.00s)
+    --- PASS: TestReadSpecErrors/a_number_of_three_digits (0.00s)
+    --- PASS: TestReadSpecErrors/two_marks_in_a_row (0.00s)
+--- PASS: TestMerge (0.00s)
+--- PASS: TestTheList (0.07s)
+--- PASS: TestNoMarkOutsideTheRules (0.08s)
+--- PASS: TestCommand (0.00s)
+--- PASS: TestCommandErrors (0.00s)
+    --- PASS: TestCommandErrors/no_subcommand (0.00s)
+    --- PASS: TestCommandErrors/an_unknown_subcommand (0.00s)
+    --- PASS: TestCommandErrors/mark_without_-next (0.00s)
+    --- PASS: TestCommandErrors/an_unknown_flag (0.00s)
+    --- PASS: TestCommandErrors/an_argument (0.00s)
+    --- PASS: TestCommandErrors/no_specification (0.00s)
+    --- PASS: TestCommandErrors/a_list_that_is_a_directory (0.00s)
+    --- PASS: TestCommandErrors/a_list_that_cannot_be_written (0.00s)
+    --- PASS: TestCommandErrors/a_mark_that_is_wrong (0.00s)
+    --- PASS: TestCommandErrors/a_line_of_the_list_that_is_wrong (0.00s)
+ok  	github.com/rm4n0s/varemara/cmd/reqtrace	1.177s
+$ go test -count=1 -v ./docs -run 'TestClaims|TestIsClaim'
+--- PASS: TestIsClaim (0.00s)
+--- PASS: TestClaims (0.64s)
+ok  	github.com/rm4n0s/varemara/docs	0.644s
+$ wc -l docs/qualification/claims-allowed.tsv
+30 docs/qualification/claims-allowed.tsv
+
+4. Deliberate breakages, each made, its test run, and taken back (the files compared with
+   their copy afterwards).
+
+--- breakage: a mark between backquotes counts (cmd/reqtrace/spec.go)
+$ go test ./cmd/reqtrace -run 'TestReadSpec$'
+--- FAIL: TestReadSpec (0.00s)
+    --- FAIL: TestReadSpec/marks_between_backquotes,_in_a_block_of_code_and_in_an_indented_block_are_text (0.00s)
+        spec_test.go:100: got 2 rules, want 1: [{ID:VR-0412 Section:22.2 Need:both State:in force Text:A mark is ` Line:2} {ID:VR-0015 Section:22.2 Need:both State:in force Text:The end. Line:10}]
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.004s
+FAIL
+
+--- breakage: a colon does not start a sentence (cmd/reqtrace/spec.go)
+$ go test ./cmd/reqtrace -run 'TestReadSpec$'
+--- FAIL: TestReadSpec (0.00s)
+    --- FAIL: TestReadSpec/a_colon_starts_the_sentence (0.00s)
+        spec_test.go:105: rule 0:
+             got {ID:VR-0003 Section:5.1 Need:both State:in force Text:The types: `int` and `uint`. Line:2}
+            want {ID:VR-0003 Section:5.1 Need:both State: Text:`int` and `uint`. Line:0}
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.004s
+FAIL
+
+--- breakage: the one mark of an item takes only its sentence (cmd/reqtrace/spec.go)
+$ go test ./cmd/reqtrace -run 'TestReadSpec$|TestTheList'
+--- FAIL: TestReadSpec (0.00s)
+    --- FAIL: TestReadSpec/the_one_mark_at_the_end_of_a_list_item_takes_the_item (0.00s)
+        spec_test.go:105: rule 0:
+             got {ID:VR-0005 Section:5.1 Need:c State:in force Text:It is never freed. Line:2}
+            want {ID:VR-0005 Section:5.1 Need:c State: Text:A slice is a view. It is never freed. Line:0}
+--- FAIL: TestTheList (0.01s)
+    spec_test.go:201: ../../docs/qualification/requirements.tsv is not what the command writes from ../../docs/SPEC.md: run go run ./cmd/reqtrace list
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.010s
+FAIL
+
+--- breakage: a mark twice is not seen (cmd/reqtrace/spec.go)
+$ go test ./cmd/reqtrace -run 'TestReadSpecErrors'
+--- FAIL: TestReadSpecErrors (0.00s)
+    --- FAIL: TestReadSpecErrors/a_mark_twice (0.00s)
+        spec_test.go:129: expected *errors.Error, got <nil>: <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.004s
+FAIL
+
+--- breakage: withdrawn rows are dropped (cmd/reqtrace/list.go)
+$ go test ./cmd/reqtrace -run 'TestMerge|TestCommand$'
+--- FAIL: TestMerge (0.00s)
+    spec_test.go:154: got
+        identifier	section	need	state	text
+        VR-0001	4	front	in force	A, new text.
+        VR-0003	4	both	in force	C.
+        want
+        identifier	section	need	state	text
+        VR-0001	4	front	in force	A, new text.
+        VR-0002	5	both	withdrawn 0.11.0	B.
+        VR-0003	4	both	in force	C.
+--- FAIL: TestCommand (0.00s)
+    spec_test.go:275: list wrote
+
+--- breakage: a rule gone is not an error (cmd/reqtrace/list.go)
+$ go test ./cmd/reqtrace -run 'TestMerge|TestCommand$'
+--- FAIL: TestMerge (0.00s)
+    spec_test.go:168: expected *errors.Error, got <nil>: <nil>
+--- FAIL: TestCommand (0.00s)
+    spec_test.go:286: exit 0, want 2
+    spec_test.go:289: stderr:
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.004s
+FAIL
+
+--- breakage: a mark added to the spec, the list not written again (docs/SPEC.md)
+$ go test ./cmd/reqtrace -run 'TestTheList'
+--- FAIL: TestTheList (0.01s)
+    spec_test.go:201: ../../docs/qualification/requirements.tsv is not what the command writes from ../../docs/SPEC.md: run go run ./cmd/reqtrace list
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.010s
+FAIL
+
+--- breakage: a mark in §19 (docs/SPEC.md)
+$ go test ./cmd/reqtrace -run 'TestNoMarkOutsideTheRules'
+--- FAIL: TestNoMarkOutsideTheRules (0.01s)
+    spec_test.go:229: VR-0527 at line 1956 is in §19, which has no rules
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.011s
+FAIL
+
+--- breakage: isClaim without the second list of words (docs/claims_test.go)
+$ go test ./docs -run 'TestIsClaim'
+--- FAIL: TestIsClaim (0.00s)
+    claims_test.go:59: isClaim("A map is safe for several threads.") = true, want false
+    claims_test.go:59: isClaim("The tool is qualified by the ones who use it.") = true, want false
+FAIL
+FAIL	github.com/rm4n0s/varemara/docs	0.004s
+FAIL
+
+--- breakage: a claim written into the guide (docs/GUIDE.md)
+$ go test ./docs -run 'TestClaims'
+--- FAIL: TestClaims (0.65s)
+    claims_test.go:103: docs/GUIDE.md: a sentence says what SPEC §22.1 does not let it say (write what was checked and by what, or list it in qualification/claims-allowed.tsv with the reason):
+        	# The compiler is qualified for every use
+FAIL
+FAIL	github.com/rm4n0s/varemara/docs	0.654s
+FAIL
+
+--- breakage: a line of the allowed list taken out (docs/qualification/claims-allowed.tsv)
+$ go test ./docs -run 'TestClaims'
+--- FAIL: TestClaims (0.64s)
+    claims_test.go:103: docs/SPEC.md: a sentence says what SPEC §22.1 does not let it say (write what was checked and by what, or list it in qualification/claims-allowed.tsv with the reason):
+        	The flag is named after what it does, because a build that was made with it is not a qualified build (§22.1)
+    claims_test.go:108: qualification/claims-allowed.tsv: a line names a sentence that docs/SPEC.md no longer has:
+        	The flag was named after what it does, because a build that was made with it is not a qualified build (§22.1)
+FAIL
+FAIL	github.com/rm4n0s/varemara/docs	0.644s
+FAIL
+
+$ git status --short   (after the breakages)
+ M docs/QUESTIONS.md
+ M docs/SPEC.md
+ M scripts/README.md
+?? cmd/reqtrace/
+?? docs/claims_test.go
+?? docs/implemented-proofs/27.1-requirements.txt
+?? docs/qualification/

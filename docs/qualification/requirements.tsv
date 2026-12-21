@@ -1,0 +1,527 @@
+identifier	section	need	state	text
+VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8.
+VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
+VR-0003	4.1	front	in force	A directory is a package, as in Go.
+VR-0004	4.1	front	in force	The files of a package start with `package name`.
+VR-0005	4.1	both	in force	The package `main` has the function `main` and makes a program.
+VR-0006	4.1	front	in force	The root of a module holds a file `vare.mod` with the line `module <path>`.
+VR-0007	4.1	front	in force	An import path is the module path followed by the directory, or the name of a package of the standard library.
+VR-0008	4.1	front	in force	`module <path>`, once;
+VR-0009	4.1	front	in force	`require <path> <version>`, or a block `require ( ... )` with one `<path> <version>` in each line, a module once;
+VR-0010	4.1	front	in force	`replace <path> => <directory>`, or a block, which takes the module at that path, in every version, from a directory (one that is not absolute is taken from the root of the module that has the line);
+VR-0011	4.1	front	in force	`unsafe <import path> [<import path> ...]` and `profile <name>`, the two lines of the safety profile (§22.8), which are read and kept, and which nothing acts on before the steps 31.1 and 31.3.
+VR-0012	4.1	front	in force	A line that is none of these is a diagnostic at its line, and so is every other that is wrong (a path that is no path, a version that is none, a module required or replaced twice, a block that is not closed);
+VR-0013	4.1	front	in force	the file is read to its end, and the module is then the directory of the file under its own name.
+VR-0014	4.1	front	in force	A version is `vMAJOR.MINOR.PATCH`, numbers without a leading zero, with an optional `-` and dot-separated parts of letters, digits and `-`;
+VR-0015	4.1	front	in force	`v1.2.3-rc.1` is lower than `v1.2.3`, and the order is that of semantic versioning (the build metadata `+...` is not a part of a version here).
+VR-0016	4.1	front	in force	A name that starts with an upper-case letter is exported, as in Go.
+VR-0017	4.1	both	in force	A file that ends in `.s` in a package directory is assembly in Varemara's own syntax (§14.3) and is part of the package.
+VR-0018	4.1	front	in force	`stubs_amd64.s`.
+VR-0019	4.1	front	in force	(From M34 on the names of §23.2 hold.) A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6).
+VR-0020	4.1	front	in force	The standard library uses this; a program may.
+VR-0021	4.1	both	in force	the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build.
+VR-0022	4.1	front	in force	A file whose name ends in `_hosted.vare` belongs to every build but a freestanding one (§13).
+VR-0023	4.1	front	in force	An assembly file belongs only to a build for its processor, `_amd64.s`, and one whose name ends in `_linux_amd64.s` only to one with that layer besides.
+VR-0024	4.1	front	in force	A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go.
+VR-0025	4.1	front	in force	a program that imports one of its packages gets a diagnostic at the import.
+VR-0026	4.1	both	in force	Files that end in `.c` and `.h` in a package directory are C, built by the C compiler and linked with the package.
+VR-0027	4.1	front	in force	A program with such a package needs a C compiler (§14.2).
+VR-0028	4.2	front	in force	comments, semicolons that the lexer inserts at the end of a line, identifiers, integer, floating-point, rune and string literals, and the operators.
+VR-0029	4.2	front	in force	an integer or a floating-point literal followed by `i` (`2i`, `0.5i`, `1e3i`, `0x1p-2i`; a leading `0` without a prefix is decimal in one, so `0123i` is `123i`), whose type is an untyped complex constant (§24.5).
+VR-0030	4.2	front	in force	the operator `<-`.
+VR-0031	4.3	front	in force	28, none of which can be used as a name:
+VR-0032	4.3	front	in force	Go's `go`, `chan`, `select` and `goto` are not keywords and have no meaning.
+VR-0033	4.4	front	in force	Types: `bool byte rune int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 complex64 complex128 string any comparable error tag route place`
+VR-0034	4.4	front	in force	Constants: `true false nil iota`
+VR-0035	4.4	front	in force	Functions: `new make free freeAll clone append len cap copy delete min max clear complex real imag panic print println here branch`
+VR-0036	4.4	front	in force	`min` and `max` take one or more values of one ordered type (integers, floats, strings), untyped constants among them taking that type;
+VR-0037	4.4	both	in force	one call with several results gives all of them, `min(f())`.
+VR-0038	4.4	front	in force	Of constants the result is a constant.
+VR-0039	4.4	both	in force	a constant `-0.0` is plain zero, as in Go).
+VR-0040	4.4	both	in force	nothing is allocated.
+VR-0041	4.4	front	in force	`clear` takes a map, a slice or a dynamic array;
+VR-0042	4.4	both	in force	an array is cleared as `a[:]`.
+VR-0043	4.4	both	in force	what an element or an entry pointed to is still there, and an error in one is not freed (§9.6).
+VR-0044	4.4	both	in force	A nil map, slice or array is fine.
+VR-0045	4.4	both	in force	A key of a map that is not equal to itself, a NaN, goes with the others, and a `range` over a map that is cleared goes on with the keys that are added behind the `clear`.
+VR-0046	4.4	both	in force	`print` and `println` write their arguments to the standard error output without allocating, as in Go;
+VR-0047	4.4	both	in force	`println` puts a space between its arguments and a new line after them;
+VR-0048	4.4	both	in force	one call with several results gives all of them, `println(f())`.
+VR-0049	4.4	both	in force	`(1+2i)`, `(-0-0i)`, `(+Inf-Infi)`, `(1+NaNi)`, the two parts as floats, the second always with its sign, the parts of a `complex64` as `float32`), a slice (`[len/cap]` and the address of its elements), an interface (its two words in base 16, `(0x0,0x0)` for one that holds nothing), a function value (the address of its code), an error (its route for the function that prints it, then `: ` and its message; `nil` for no error), a tag (its function and its name, `UserRepo.Save.UserAlreadyExists`; nothing for the zero value), a route (its text) and a place (its route, `World.Step->Quest.onKill`; `nil` for none); a struct or an array is written field by field by the program.
+VR-0050	4.4	both	in force	`1.5`, `0.1`, `1e+21`, `-0`, `+Inf`, `NaN`.
+VR-0051	4.4	both	in force	When the variable `VAREMARA_PRINT_FD` of the environment is `1` at the start of the program, `print` and `println` write to the standard output.
+VR-0052	4.4	both	in force	The runtime reads it once.
+VR-0053	4.4	both	in force	It is for the tests of the compiler, which compare one stream; the message of a `panic` goes to the standard error output either way.
+VR-0054	4.5	both	in force	`//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2)
+VR-0055	4.5	both	in force	`//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14)
+VR-0056	4.5	both	in force	`//vare:variadic <n>` | a function with `//vare:extern` (from M50 on) | the C function takes a variable number of arguments behind its first n parameters (§14.1)
+VR-0057	4.5	both	in force	`//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§23.1)
+VR-0058	4.5	both	in force	`//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3`
+VR-0059	4.5	front	in force	`//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5)
+VR-0060	4.5	front	in force	`//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1)
+VR-0061	4.5	both	in force	`//vare:packed` | a struct type | no padding between the fields
+VR-0062	4.5	both	in force	`//vare:nostep` | a package clause, in the standard library only | the functions of the package are not steps of a route (P30)
+VR-0063	4.5	both	in force	`//vare:cpu <features>` | a function | the function may use instructions that only some processors of the target have, e.g. `avx2` (§5.4)
+VR-0064	4.5	both	in force	`//vare:caller` | a function or a method with a body, without type parameters | a call of it by its name tells it where the call stands: `runtime.Caller()` gives the file and the line, once (below)
+VR-0065	4.5	front	in force	`//vare:startup` | a function | the function runs while the program starts: only such a function names the heap or starts a thread in the safety profile (§22.8)
+VR-0066	4.5	front	in force	`//vare:stack <bytes>` | a function without a body | how much stack the function of C or assembly uses, for `varemara stack` (§22.9)
+VR-0067	4.5	both	in force	`//vare:noreturn` | a function without a body | the function does not return (§22.10)
+VR-0068	4.5	both	in force	`//vare:panic` | a function of the package `main` | the function is the panic handler of the program (§22.10)
+VR-0069	4.5	both	in force	every call of it by its name stores the address of a `runtime.CallSite`, constant data with the file and the line of the call, in the context first (§21), and `runtime.Caller() (file string, line int)` reads it and takes it away.
+VR-0070	4.5	both	in force	The file is named as a trace names it (§9.3).
+VR-0071	4.5	both	in force	A deferred call is told the place of its `defer` statement.
+VR-0072	4.5	both	in force	A call through a function value, a method value or an interface tells nothing, and `Caller` then gives `""` and 0.
+VR-0073	4.5	both	in force	A function with the directive asks before it calls another one that has it.
+VR-0074	4.5	both	in force	`runtime.CallerFunc(skip int) *FuncDesc` gives the function that asks for 0, the one that called it for 1, and so on, and nil when the route has no such function or goes on in a place (§8.4), as the route of a thread and of a `resume` block does;
+VR-0075	4.5	both	in force	`log/slog` writes its name.
+VR-0076	5	both	in force	**Numbers.** `int` and `uint` have the size of a pointer.
+VR-0077	5	both	in force	Integer arithmetic wraps around.
+VR-0078	5	both	in force	two floats of 32 or 64 bits.
+VR-0079	5	both	in force	an unchangeable view of UTF-8 bytes.
+VR-0080	5	front	in force	`a + b` is allowed only between constants;
+VR-0081	5	both	in force	`len(s)` is the number of bytes, a constant for a constant string.
+VR-0082	5	front	in force	`s[i]` is the byte `i`, a `byte` value that cannot be assigned to and has no address;
+VR-0083	5	both	in force	an index outside the string is a panic.
+VR-0084	5	both	in force	`s[a:b]` is a string of the bytes from `a` to `b`, the same bytes and no copy;
+VR-0085	5	both	in force	it may cut a character in two;
+VR-0086	5	both	in force	`0 <= a <= b <= len(s)` or it is a panic (`slice bounds out of range [4:2] with length 5`).
+VR-0087	5	front	in force	A string has no third index and no `cap`.
+VR-0088	5	both	in force	Strings are compared with `==`, `!=`, `<`, `<=`, `>`, `>=` by their bytes;
+VR-0089	5	both	in force	a string that is the start of another comes first.
+VR-0090	5	both	in force	`for i, r := range s` gives the index of the first byte of every character and the character, a `rune` decoded from UTF-8.
+VR-0091	5	both	in force	Bytes that are no UTF-8 (a wrong first byte, a character that is cut off or written longer than needed, half of a UTF-16 pair, a character past U+10FFFF) are the character U+FFFD, one for each byte, as in Go.
+VR-0092	5	front	in force	`byte` is `uint8` and `rune` is `int32`.
+VR-0093	5	front	in force	`string(r)` exists for a constant number only;
+VR-0094	5	front	in force	`string(n)` of a variable, `[]byte(s)`, `string(b)` and the same with `[]rune` do not exist, because each would need memory.
+VR-0095	5	front	in force	`strings.Bytes(s, a)`, `strings.FromBytes(b, a)`, `strings.Runes(s, a)`, `strings.FromRunes(r, a)` and `strings.FromRune(r, a)`; the diagnostic of a conversion names the one to use.
+VR-0096	5	both	in force	**Arrays** `[N]T` are values, as in Go.
+VR-0097	5	both	in force	a view.
+VR-0098	5	both	in force	`make([]T, n)` allocates one and `free(s)` frees it.
+VR-0099	5	both	in force	A slice of an array, of a slice or of a dynamic array is a view of the same memory and is never freed.
+VR-0100	5	both	in force	They hold the allocator they were first given memory by.
+VR-0101	5	both	in force	`a = append(a, x)` grows `a` through that allocator, which frees or reuses the old block.
+VR-0102	5	front	in force	`append` works only on a dynamic array, and its result is assigned back to it.
+VR-0103	5	both	in force	`a = a[:n]`, with the same dynamic array on both sides and no lower bound, sets its length and keeps its memory.
+VR-0104	5	both	in force	The zero value is empty and takes `context.allocator` at the first `append`.
+VR-0105	5	both	in force	`free(a)` frees it.
+VR-0106	5	front	in force	`a = append(a, x)`, `w.orcs = append(w.orcs, o)`.
+VR-0107	5	both	in force	The array is worked out once and changed where it is.
+VR-0108	5	both	in force	`append(a, x, y)` adds several values, and `append(a, s...)` the elements of a slice or of a dynamic array with the same element type, of `a` itself too, or the bytes of a string when the elements are bytes.
+VR-0109	5	both	in force	The values are worked out before the array grows, so one of them can be an element of it.
+VR-0110	5	front	in force	`append` of one is a diagnostic.
+VR-0111	5	both	in force	**Growth.** When the array is full its capacity doubles;
+VR-0112	5	both	in force	it starts at four and is never less than what is needed.
+VR-0113	5	both	in force	The first block is one `Alloc` of the allocator, every later one a `Resize`.
+VR-0114	5	both	in force	No memory is a panic (`out of memory`).
+VR-0115	5	both	in force	`a[i]` is an element with an address, checked against the length (§11.5);
+VR-0116	5	both	in force	`len`, `cap`, `range` and `copy` work;
+VR-0117	5	both	in force	`a[i:j]` is a `[]T`, a view of the array's memory that is good until the array grows or is freed.
+VR-0118	5	front	in force	`a[:]` is the view of all of it.
+VR-0119	5	both	in force	**The length.** `a = a[:n]` sets the length to `n`, which is at most the capacity (otherwise a panic).
+VR-0120	5	both	in force	The elements between an old shorter length and `n` are what the memory held.
+VR-0121	5	front	in force	No other slice expression is assigned to a dynamic array.
+VR-0122	5	both	in force	`make([dynamic]T)`, `make([dynamic]T, n)`, `make([dynamic]T, n, cap)`, and each with an allocator as the last argument.
+VR-0123	5	both	in force	The array holds that allocator, or the one of the context, from then on.
+VR-0124	5	both	in force	no memory and no allocator.
+VR-0125	5	front	in force	A dynamic array is compared with nil only.
+VR-0126	5	both	in force	An array from `make` is not nil, also when it is empty.
+VR-0127	5	both	in force	**`free(a)`** gives the memory back to the allocator that the array holds and leaves `a` as its zero value, so `a` is a variable or a field, and `free` takes no allocator for it.
+VR-0128	5	both	in force	A deferred `free(a)` frees the array as it is when the block ends, not as it was at the `defer` statement.
+VR-0129	5	both	in force	**A copy** of a dynamic array (an assignment, an argument) has the same memory and a length of its own, as a copy of a Go slice has.
+VR-0130	5	both	in force	**A literal** `[dynamic]T{x, y}` is the array with those elements, in memory from `context.allocator` (see maps, below);
+VR-0131	5	both	in force	an empty one is nil.
+VR-0132	5	both	in force	**Maps** `map[K]V` hold their allocator like a dynamic array.
+VR-0133	5	both	in force	`range` reads the keys in the order they were added (P16).
+VR-0134	5	front	in force	numbers, strings, bools, pointers, arrays and structs of those, and interfaces.
+VR-0135	5	both	in force	`+0` and `-0` are one key, and a NaN is never found again.
+VR-0136	5	both	in force	A key of an interface type that holds a value without `==` (a slice) is a panic, `hash of unhashable type []int`, as the comparison is (§5.1).
+VR-0137	5	both	in force	it is read (`m[k]` is the zero value), measured, ranged over and deleted from like an empty one.
+VR-0138	5	both	in force	`var m map[string]int; m["a"] = 1` works.
+VR-0139	5	both	in force	assigning to its element is a panic.
+VR-0140	5	both	in force	**A parameter is no place to keep it either:** when the map is written as the name of a parameter or of a receiver and is nil, the assignment is a panic, `assignment to entry in nil map`, as in Go.
+VR-0141	5	both	in force	A function literal has parameters of its own, and those of the functions around it are parameters in it too.
+VR-0142	5	both	in force	the map that is made goes back to the caller.
+VR-0143	5	both	in force	A field of a parameter and `(*p)[k]` make the map.
+VR-0144	5	both	in force	The rule holds for every assignment to an element (`m[k] = v`, `m[k] += v`, `m[k]++`, `append` to an element, one side of an assignment of several values or of a `range` with `=`), and it looks at the map when the element is stored, after what stands on the right has run.
+VR-0145	5	front	in force	A map is compared with nil only.
+VR-0146	5	both	in force	**`make(map[K]V)`** takes a number of entries to have room for and an allocator after the type, each of which can be left out.
+VR-0147	5	both	in force	The map holds that allocator, or the one of the context, and grows through it.
+VR-0148	5	both	in force	a copy (an assignment, an argument) is the same map.
+VR-0149	5	both	in force	the caller does not see it.
+VR-0150	5	both	in force	the zero value when the map does not have the key.
+VR-0151	5	front	in force	It is assigned as a whole (`m[k] = v`, `m[k] += 1`, `m[k]++`) and has no address;
+VR-0152	5	front	in force	`m[k].f = v` is a diagnostic.
+VR-0153	5	both	in force	`m[k] = append(m[k], x)` grows a dynamic array that is an element.
+VR-0154	5	both	in force	**`delete(m, k)`** needs no memory and never fails.
+VR-0155	5	both	in force	The other entries keep their order.
+VR-0156	5	both	in force	A key that is added again is added at the end.
+VR-0157	5	both	in force	whoever chooses the keys of a map, the bytes of a certificate or of a message, cannot choose keys that all have one place in its index table.
+VR-0158	5	both	in force	Nothing that a program does depends on a hash, since the order of a map is the order of its keys.
+VR-0159	5	both	in force	A freestanding program has a fixed seed, and so has a program whose system gives no random bytes when it starts.
+VR-0160	5	both	in force	an entry that is added comes in its turn, and one that is deleted before its turn does not come.
+VR-0161	5	both	in force	The order is the same in every run and with every backend.
+VR-0162	5	both	in force	**`free(m)`** gives the memory back to the allocator that the map holds, and takes no other.
+VR-0163	5	both	in force	A variable is left nil.
+VR-0164	5	both	in force	A deferred `free(m)` of a variable frees the map that the variable holds when the block ends.
+VR-0165	5	both	in force	a literal with elements takes its memory from `context.allocator`, and is freed like any map;
+VR-0166	5	both	in force	an empty one is nil.
+VR-0167	5	front	in force	A constant key stands once.
+VR-0168	5	both	in force	`[dynamic]T{x, y}` has its elements in memory from `context.allocator`, and `[dynamic]T{}` is nil.
+VR-0169	5	both	in force	**Structs** have the layout of a C struct with the fields in the order written.
+VR-0170	5	front	in force	A field may have a tag (P34).
+VR-0171	5	front	in force	A field without a name is written as a type name `T` or a pointer `*T` to one, `T` of a package (`pkg.T`) or with type arguments (`T[A]`) as any type name is, and may have a tag.
+VR-0172	5	front	in force	It has the name of the type (`T`), which no other field of the struct has.
+VR-0173	5	front	in force	`embedded field type cannot be a pointer`, `... a pointer to an interface`, `... a (pointer to a) type parameter`, `... unsafe.Pointer`);
+VR-0174	5	front	in force	a type of the language (`int`) and an interface may be embedded.
+VR-0175	5	front	in force	A struct that holds itself by value is the mistake that it is without embedding, `invalid recursive type`;
+VR-0176	5	front	in force	`*T` of itself is fine.
+VR-0177	5	both	in force	the fields of the struct that `x` is, or points to, and the methods of its type come first; then the fields and the methods of the types that it embeds (an embedded pointer is followed), then those of the types that these embed, depth by depth, and the nearest one wins.
+VR-0178	5	both	in force	A field and a method are found together, so a method of a type nearer than a field of the same name hides the field, and the other way round.
+VR-0179	5	front	in force	A name that two members of the nearest depth have (two fields, two methods, or a field and a method), also when one type is reached by two paths, is the diagnostic `ambiguous selector x.f`;
+VR-0180	5	front	in force	naming the embedded field first (`x.A.f`) is fine.
+VR-0181	5	both	in force	A pointer to a pointer is not followed.
+VR-0182	5	front	in force	the exported fields and methods of an embedded type that is not exported can be reached from another package, the type itself and what is not exported cannot.
+VR-0183	5	both	in force	the method set of `S` has the methods of `T` with a value receiver, and with a pointer receiver only when a pointer is on the way (the embedded field is `*T`); the method set of `*S` has all of them.
+VR-0184	5	both	in force	`x.m()` is the call of `m` on the embedded field, `x.A.B.m()` written out, so a method with a pointer receiver needs `x` to have an address or a pointer to stand on the way (`cannot call pointer method m on S: the value has no address`); a method with a value receiver gets a copy of the field, or what an embedded pointer points to.
+VR-0185	5	both	in force	A method value `x.m` and a deferred `x.m()` work out the receiver (the field or its address) where they stand, as for any method; `S.m` and `(*S).m` are the method expressions, and the function takes an `S` or an `*S` first.
+VR-0186	5	both	in force	A method of the outer type with the name hides the promoted one, and a struct type without a name has the promoted methods too.
+VR-0187	5	both	in force	`S` satisfies an interface by its promoted methods, and an Itab (§21) holds, for each of them, a small function that finds the field and calls on.
+VR-0188	5	both	in force	**A literal** names the embedded field by the name of its type (`Meter{Counter: Counter{n: 1}}`, `Meter{Counter{n: 1}, "kWh"}`);
+VR-0189	5	front	in force	a promoted field is no key (`cannot use promoted field Counter.n in struct literal of type Meter`).
+VR-0190	5	both	in force	**The layout** of an embedded field is that of a field with a name, `unsafe.Sizeof`, `Alignof` and `Offsetof` of the struct give the same numbers as for the struct with the field written with its name, and the same holds for `//vare:packed`.
+VR-0191	5	both	in force	`unsafe.Offsetof(x.f)` of a promoted field is the sum of the offsets along the path, and follows no pointer (`field f is embedded via a pointer in x`).
+VR-0192	5	both	in force	The place of `x.f` is the place of `x.A.B.f`, so a field of an embedded struct has an address when `x` has one, and always behind a pointer;
+VR-0193	5	front	in force	a packed struct refuses the address of what lies in it, in an embedded struct too.
+VR-0194	5	front	in force	Two struct types with an embedded field are the same type when their fields have the same names and types and the same fields are embedded;
+VR-0195	5	front	in force	a struct with an embedded `A` is not the type of one with a field `A A`.
+VR-0196	5	both	in force	`unsafe.Sizeof`, `unsafe.Alignof` and `unsafe.Offsetof` give the numbers of that layout.
+VR-0197	5	c	in force	one that would lay a struct out in another way stops the build.
+VR-0198	5	both	in force	every field follows the one before it, and the struct may lie at any address.
+VR-0199	5	both	in force	A field of it is read and assigned like any field, but it need not lie at a multiple of its alignment, and a pointer must (§7.1).
+VR-0200	5	front	in force	not `&e.offset`, not a method with a pointer receiver on a field, not a slice of an array in it, not `append`, an assignment to a map element or `free` on a dynamic array or a map in it.
+VR-0201	5	front	in force	Each is a diagnostic that says to copy the value to a variable first.
+VR-0202	5	front	in force	a byte, an array of bytes, another packed struct.
+VR-0203	5	front	in force	The packed struct as a whole has an address.
+VR-0204	5	front	in force	Two struct types are the same type when they have the same fields with the same names, types and tags, in the same order, and both are packed or neither is.
+VR-0205	5	front	in force	A struct type without a name is assigned to and from a named type with the same underlying type, as in Go.
+VR-0206	5	front	in force	A conversion between two struct types does not look at the tags.
+VR-0207	5	both	in force	`&T{...}` is the address of a hidden variable of the function (§11.3), as `&x` is the address of `x`.
+VR-0208	5	both	in force	a pointer to it is for that pass.
+VR-0209	5	front	in force	`h := &IntHeap{2, 1, 5}`.
+VR-0210	5	front	in force	**Pointers** `*T`. No pointer arithmetic outside the package `unsafe` (§14).
+VR-0211	5	both	in force	the code and the variables it uses (§5.2).
+VR-0212	5	both	in force	In a route a function literal is `Outer.func1`, numbered in the order of the source.
+VR-0213	5	both	in force	**Interfaces** are sets of methods, satisfied without a declaration, as in Go.
+VR-0214	5	front	in force	`any` is the interface without methods (§5.1).
+VR-0215	5	both	in force	**Zero values** as in Go: every variable starts as zero.
+VR-0216	5	both	in force	No conversion allocates.
+VR-0217	5	front	in force	`[]byte(s)` and `string(b)` do not exist;
+VR-0218	5.1	both	in force	A value of an interface type is two words: a pointer to the description of the type it holds, and a pointer to the value.
+VR-0219	5.1	both	in force	Putting a pointer into an interface keeps the pointer.
+VR-0220	5.1	both	in force	Putting any other value into it copies the value to a hidden variable of the function that does so, and the interface points to that copy (P29).
+VR-0221	5.1	both	in force	The interface is therefore valid while that function runs;
+VR-0222	5.1	both	in force	Each place in the source that puts a value into an interface has one hidden variable.
+VR-0223	5.1	both	in force	an interface that the place made in an earlier pass sees the new value.
+VR-0224	5.1	front	in force	A `return` cannot put a value that is no pointer into a result of an interface type: the copy would be gone. That is a diagnostic. A function returns a pointer in the interface, or an interface that it was given.
+VR-0225	5.1	both	in force	A variable of a package that starts with such a value has its copy in a hidden variable of the package, which lives as long as the program.
+VR-0226	5.1	front	in force	A method of an interface is called as `x.m(...)`;
+VR-0227	5.1	both	in force	on an interface that holds nothing it is a panic.
+VR-0228	5.1	front	in force	An interface is compared with `nil`.
+VR-0229	5.1	front	in force	A value of an interface type can be assigned to another interface type that asks for no more methods.
+VR-0230	5.1	front	in force	its methods are the ones that it lists and those of the interfaces it embeds, each name once; a method that two of them have must have the same type, and an interface that embeds itself is a diagnostic.
+VR-0231	5.1	both	in force	its methods are methods of the struct, and a call of one is the call of the method of the value that the field holds, a panic when it holds nothing.
+VR-0232	5.1	both	in force	`v` is then the zero value of `T` and `ok` is false.
+VR-0233	5.1	front	in force	`T` is a type or an interface.
+VR-0234	5.1	both	in force	an `int` is no `int8`, and a `Celsius` is no `float64`.
+VR-0235	5.1	both	in force	The value is a copy;
+VR-0236	5.1	both	in force	a pointer is the pointer that went in.
+VR-0237	5.1	both	in force	For an interface type `T`, `x` must hold a type that has the methods of `T`.
+VR-0238	5.1	both	in force	An `x` that holds nothing never passes, also when the type of `x` has every method of `T`.
+VR-0239	5.1	both	in force	The panic says what `x` holds and what was asked for, with the types as the source writes them and their packages: `interface conversion: int is not string`, `interface conversion: *main.Rect is not main.Named`, `interface conversion: nil is not *main.Rect`.
+VR-0240	5.1	front	in force	An assertion that can never pass is a diagnostic: a type that does not have the methods of the type of `x`, and an interface type that asks for a method of `x` with other parameters or results.
+VR-0241	5.1	both	in force	the first case that fits is taken; a case may name a type, an interface type or `nil`, and several of them.
+VR-0242	5.1	front	in force	of the type of the case when the case names one type, and of the type of `x` in any other.
+VR-0243	5.1	front	in force	There is no `fallthrough`.
+VR-0244	5.1	both	in force	Two values of interface types are equal (`==`) when both hold nothing, or when they hold the same type and equal values of it; the interface types themselves do not count.
+VR-0245	5.1	both	in force	A value of another type that is compared with an interface goes into one first, so `x == 5` is true when `x` holds the `int` 5.
+VR-0246	5.1	both	in force	`comparing uncomparable type []int`.
+VR-0247	5.1	both	in force	A `switch` on a value of an interface type compares in this way.
+VR-0248	5.1	front	in force	The description of a type holds its name, its size and, for a type that is printed or encoded, its shape (P17, §21). The package `reflect` (§24.6) lists the fields and methods of a type, over these descriptions: a program reads them through it and through nothing else, and the names of the package `runtime` that reach a shape (`Shape`, `ShapeField`, `ShapeVia`, `TypeOf`, `DataOf`, `IfaceOf`, `OnePointer`, `ZeroBlock`, `MapIter`, `MapLen`, `MapAllocator`, `MapNext`, `MapGet`, `MapMake`, `MapSet`, `MapFree`, `MapDelete`, `MapClear`, `MapCurrent`, and `InterfaceOf`, `ErrorMessage`, `ErrorTag`, `ErrorTrace`, `ErrorSteps`, `PlaceSteps`, `PlaceStep`, with which `fmt` hands a part of a value to its methods and prints an error or a place that is a part of one, and `log` writes the steps of an error, and `Refl`, `ReflMethod`, `ReflField`, `ReflFunc`, `ReflOf`, `MethodFunc`, `PtrOf`, `AnyOf`, `ItabOf` and their flags, and `CallFrame`, `CallFunc`, `CallError`, `CallInt`, `CallFloat` and `CallMaxWords`, with which `reflect` calls a function by its address (§16.4), which are what `reflect` reads of a description and what it makes of a value, §21 and §24.6) are for the packages of the standard library, and in any other package each is a diagnostic, `runtime.TypeOf is for the standard library: a program has no reflection (SPEC §5.1)`.
+VR-0249	5.2	front	in force	A function literal may use the variables of the functions around it.
+VR-0250	5.2	both	in force	it holds a pointer to them and copies nothing, so making a closure allocates nothing.
+VR-0251	5.2	both	in force	until the block that declares them ends.
+VR-0252	5.2	both	in force	Calling it later is undefined, like using a pointer to a local variable of a function that returned.
+VR-0253	5.2	front	in force	Returning a closure from the function whose variables it uses is a compile error.
+VR-0254	5.2	both	in force	`clone(f)` returns a function of the type of `f` that has its own copies of those variables, as they are at that moment, in one block from `context.allocator`, or from `a` in `clone(f, a)`.
+VR-0255	5.2	both	in force	the block holds the one that gave it.
+VR-0256	5.2	both	in force	`free` of a function value that is no clone does nothing.
+VR-0257	5.2	both	in force	what one assigns, the other does not see.
+VR-0258	5.2	both	in force	A clone of a clone has the variables as they are then.
+VR-0259	5.2	both	in force	a pointer, a slice, a dynamic array and a map still point where they did.
+VR-0260	5.2	both	in force	The elements of a slice literal are a hidden variable of the function that wrote it (§11.3), so a clone that outlives that function gets its slice from `make`.
+VR-0261	5.2	both	in force	A function value that uses nothing around it (a named function, a literal without such variables, `T.m`, nil) is its own clone and takes no memory.
+VR-0262	5.2	both	in force	A method value (below) is cloned with its receiver: the address for a method with a pointer receiver, the copy of the value for one with a value receiver.
+VR-0263	5.2	both	in force	A literal inside the cloned one sees the copies when it also uses a variable of the cloned literal itself.
+VR-0264	5.2	both	in force	made by the clone, it still sees the originals and is valid as long as they are.
+VR-0265	5.2	both	in force	No memory is a panic (`out of memory`).
+VR-0266	5.2	both	in force	With a second value, `g, ok := clone(f)`, it is a nil function and false (P12).
+VR-0267	5.2	both	in force	A function literal that uses no variable around it, and a named function, are valid for ever.
+VR-0268	5.2	both	in force	The variables that a literal uses may belong to several functions around it, when literals stand inside literals.
+VR-0269	5.2	both	in force	a literal that a literal inside `f` makes and that uses only variables of `f` can be returned to `f` and called there.
+VR-0270	5.2	both	in force	A variable declared in the body of a loop starts again in every pass;
+VR-0271	5.2	both	in force	a literal made in a pass is for that pass.
+VR-0272	5.2	front	in force	`cannot return a closure that uses local variables (use clone)`.
+VR-0273	5.2	front	in force	Nothing else about the life of a closure is checked.
+VR-0274	5.2	both	in force	A **method value** `x.m` is a function value that calls the method with `x`.
+VR-0275	5.2	both	in force	a method with a pointer receiver gets the address of `x`, a method with a value receiver a copy of `x` as it is then, and for an `x` of an interface type the value inside it, which must be there (a panic otherwise).
+VR-0276	5.2	both	in force	The value is valid while the function that made it runs, like a closure.
+VR-0277	5.2	both	in force	A **method of a type** `T.m`, or `(*T).m`, is a function whose first parameter is the receiver, valid for ever.
+VR-0278	5.2	both	in force	`I.m` for an interface type `I` takes a value of `I` first.
+VR-0279	5.2	both	in force	`call of a nil function value`.
+VR-0280	5.2	front	in force	A function value is compared with `nil` only.
+VR-0281	5.3	front	in force	`func Map[T, U any](...)`, `type Stack[T any] struct{...}`.
+VR-0282	5.3	front	in force	A method has those of its type and none of its own.
+VR-0283	5.3	front	in force	A constraint is an interface, as in Go: `any`, `comparable`, a set of methods, or a list of types such as `~int | ~float64`.
+VR-0284	5.3	front	in force	A list of types in an interface, `int | string`, lets those types stand for the type parameter;
+VR-0285	5.3	front	in force	`~int` stands for every type that is made of `int` (`type Meters int`).
+VR-0286	5.3	front	in force	A type argument must be in every list of the constraint and have every method of it.
+VR-0287	5.3	front	in force	`[T ~int | ~float64]`.
+VR-0288	5.3	front	in force	`~` stands only before a type that is made of itself (`~Celsius` is a diagnostic), never before an interface.
+VR-0289	5.3	front	in force	An interface that has a list of types, or `comparable`, is a constraint and nothing else: it is not the type of a variable, a field, a parameter or an element, not a type argument, and nothing is converted to it or asserted to be it.
+VR-0290	5.3	front	in force	`a < b` in `Max[T Ordered]` is checked for `int` in `Max[int]`.
+VR-0291	5.3	front	in force	A constraint is what a caller is told;
+VR-0292	5.3	front	in force	it does not widen or narrow what the body is checked against.
+VR-0293	5.3	front	in force	The type arguments of a call are worked out from its arguments where Go works them out;
+VR-0294	5.3	front	in force	`sync.NewChan[int](8)`.
+VR-0295	5.3	front	in force	`[]T` over `[]string` gives `T`, through pointers, slices, arrays, dynamic arrays, maps and function types, and through the name of a type to what it is made of (`Names` for `[]T`).
+VR-0296	5.3	front	in force	An argument for a `...T` parameter gives `T`, and `xs...` gives it from the elements.
+VR-0297	5.3	front	in force	its own (`int` for `1`), and for several numbers the widest of integer, rune and float (`Max(1, 2.5)` is `Max[float64]`).
+VR-0298	5.3	front	in force	`nil` gives none.
+VR-0299	5.3	front	in force	`Convert[string](42, f)`.
+VR-0300	5.3	front	in force	`f[any](v, v)` with `func f[T comparable, V any](val V, want T)` takes any `want`, and the call is checked against the instance (step 40.4);
+VR-0301	5.3	front	in force	one that is another type is matched with what the arguments give.
+VR-0302	5.3	front	in force	in `Index[S ~[]E, E comparable](s S, x E)`, `S` from the argument gives `E`.
+VR-0303	5.3	front	in force	That also completes `Index[[]int]` where nothing is called.
+VR-0304	5.3	front	in force	in `New[H any, P interface{ *H; hash.Hash }](h func() H) H`, `H` from the argument gives `P`.
+VR-0305	5.3	front	in force	That is how a function takes a type whose methods have a pointer receiver, `P(&v).Reset()` for a variable `v` of type `H`;
+VR-0306	5.3	front	in force	what was worked out is checked against the whole constraint.
+VR-0307	5.3	front	in force	Nothing is worked out from the results or from where the call stands.
+VR-0308	5.3	front	in force	`in call to Make, cannot infer T`.
+VR-0309	5.3	front	in force	Two arguments that give two types for one type parameter are one too.
+VR-0310	5.3	both	in force	The compiler makes one copy of the function or type for each set of type arguments that the program uses, and checks each copy with the type arguments in place (P31).
+VR-0311	5.3	front	in force	A type argument must satisfy its constraint.
+VR-0312	5.3	front	in force	a mistake in its body is not found until something uses it.
+VR-0313	5.3	front	in force	`invalid operation: a < b (operator < not defined on struct) (in Max[Point], used at main.vare:12:10)`.
+VR-0314	5.3	front	in force	`Point does not satisfy Stringer (missing method String)`.
+VR-0315	5.3	front	in force	The body of such a copy is not checked.
+VR-0316	5.3	front	in force	`func Max[T interface{ Less(T) bool }](a, b T) T`.
+VR-0317	5.3	front	in force	It is read with the type arguments in place, like the rest of the declaration.
+VR-0318	5.3	front	in force	not by a slice, a map, a function, or a struct or an array that holds one.
+VR-0319	5.3	front	in force	An interface type satisfies it;
+VR-0320	5.3	both	in force	comparing two of its values can panic (§5.1).
+VR-0321	5.3	front	in force	its body names what that package has, also what is not exported, whoever writes the type arguments.
+VR-0322	5.3	both	in force	The same type arguments give the same copy, also from two packages.
+VR-0323	5.3	front	in force	`Max[int]` is called, assigned and passed.
+VR-0324	5.3	front	in force	Without them it is neither a value nor a type.
+VR-0325	5.3	front	in force	A constraint whose method has `cant` is satisfied by a type whose method has none (§6), and a copy is checked with its type arguments, so a call `h.Write(p)` in it is the method of the type argument, with `cant` or without.
+VR-0326	5.3	front	in force	in the body of a generic function, of a method of a generic type and of a function literal in one, a call of a method that cannot fail may be written in the forms of a call that can (§9.1).
+VR-0327	5.3	both	in force	`try h.Write(p)` calls it, in a function with `cant`.
+VR-0328	5.3	both	in force	`n, err := h.Write(p)` gives a nil `err`.
+VR-0329	5.3	both	in force	`_, _ = h.Write(p)` and `_ = h.Close()` drop nothing, and `fail h.Close()` goes on.
+VR-0330	5.3	front	in force	of a type, of an interface or a method expression `T.m(x)`.
+VR-0331	5.3	front	in force	A call of a function or of a function value that cannot fail stays as it is outside generic code, where each of these forms is a diagnostic.
+VR-0332	5.3	front	in force	A generic function or type that uses itself with a larger type each time (`f[*T]` in `f[T]`, `next *Deep[*T]` in `Deep[T]`) is cut off after 100 copies inside one another, with a diagnostic that names the first of them and where the program wrote it.
+VR-0333	5.3	front	in force	A generic type with its type arguments is a type: `Stack[int]`, `Pair[string, int]`, `map[string]Stack[int]`.
+VR-0334	5.3	front	in force	The same type arguments give the same type, also from two packages;
+VR-0335	5.3	front	in force	other type arguments give another type, and no value of the one is a value of the other.
+VR-0336	5.3	front	in force	`var s Stack` is a diagnostic.
+VR-0337	5.3	front	in force	a struct, a slice, a map, a function type, an interface, an array, a pointer.
+VR-0338	5.3	front	in force	A declaration with type parameters is never an alias (`type A[T any] = []T` is a diagnostic).
+VR-0339	5.3	front	in force	A generic type may name itself with its own type parameters where a type without them could name itself: `next *Node[T]`.
+VR-0340	5.3	front	in force	A type argument that does not satisfy its constraint is reported at every place that writes it, and the type is not made.
+VR-0341	5.3	front	in force	The type arguments of a call are worked out through a generic type too: `Fill[T any](s *Stack[T], v T)` called with a `*Stack[int]` gives `T`.
+VR-0342	5.3	front	in force	The copy is a type of the package that declares the generic type, whatever its type arguments are: its fields and methods that are not exported stay with that package.
+VR-0343	5.3	front	in force	`func (s *Stack[T]) Push(v T)`.
+VR-0344	5.3	front	in force	It has none of its own.
+VR-0345	5.3	front	in force	`func (p Pair[A, B]) First() A`.
+VR-0346	5.3	front	in force	A name there is a type parameter, whatever else has that name.
+VR-0347	5.3	front	in force	The signature of every method is made with the type.
+VR-0348	5.3	front	in force	where the method is called or taken as a value, a mistake in it is reported with that first use (`(in Stack[Point].Sum, used at main.vare:40:13)`).
+VR-0349	5.3	front	in force	through an interface a program reaches a method that it never names (`v.(interface{ Sum() int })`).
+VR-0350	5.3	front	in force	A `Stack[Point]` with that `Sum` cannot go into an interface, not even into `any`.
+VR-0351	5.3	both	in force	In a route a generic function has its name without the type arguments.
+VR-0352	5.4	both	in force	both backends turn an operation on a vector into the instructions of the target (SSE2 and, where allowed, AVX2 on x86-64; NEON on arm64), and into a loop over the elements for a target or an operation that has none.
+VR-0353	5.4	both	in force	only its speed differs.
+VR-0354	5.4	front	in force	`U8x16`, `I16x8`, `I32x4`, `I64x2`, `F32x4`, `F64x2`, and `U8x32`, `I16x16`, `I32x8`, `I64x4`, `F32x8`, `F64x4`, with the unsigned ones alike.
+VR-0355	5.4	both	in force	The types are the same on every target.
+VR-0356	5.4	both	in force	it is assigned, passed and returned as a copy.
+VR-0357	5.4	both	in force	Its size is 16 or 32 bytes, and its address is a multiple of its size.
+VR-0358	5.4	front	in force	all the elements or none (zero).
+VR-0359	5.4	front	in force	A mask has the literal without elements alone.
+VR-0360	5.4	both	in force	`v[i]` reads an element and, for a variable, assigns one;
+VR-0361	5.4	both	in force	the index is checked like that of an array (§11.5).
+VR-0362	5.4	front	in force	An element has no address.
+VR-0363	5.4	front	in force	Vectors are not compared with `==` and are not keys of a map: a comparison gives a mask (below).
+VR-0364	5.4	front	in force	A vector is not a parameter or a result of a `//vare:extern` or `//vare:export` function (P23);
+VR-0365	5.4	front	in force	a pointer to one is.
+VR-0366	5.4	both	in force	`+ - *` for every element type, `/` for floats, `& | ^ &^` for integers, `<<` and `>>` by one integer count for all elements, and the unary `-` and `^`.
+VR-0367	5.4	both	in force	Integers wrap, as everywhere (§7.1).
+VR-0368	5.4	front	in force	`v * simd.SplatF32x4(2)`.
+VR-0369	5.4	front	in force	Integer division has no operator, because no processor has the instruction.
+VR-0370	5.4	both	in force	**Masks.** `a.Eq(b)`, `Ne`, `Lt`, `Le`, `Gt`, `Ge` compare element by element and return a mask, of the type `simd.Mask<bits>x<N>` that matches the vector (`Mask8x16` for `U8x16` and `I8x16`).
+VR-0371	5.4	both	in force	the elements of `a` where the mask is set and of `b` elsewhere.
+VR-0372	5.4	front	in force	none of them is a value, and the method of an interface is never one of them.
+VR-0373	5.4	both	in force	A pointer to a vector is followed, as Go does for methods:
+VR-0374	5.4	both	in force	`simd.Splat<T>(x)` | every element is `x`
+VR-0375	5.4	both	in force	`simd.Load<T>(s []E)`, `v.Store(s []E)` | reads and writes the first `N` elements of `s`, which must have them: otherwise it is the panic of `s[N-1]` (§11.5), and `Store` writes nothing. The slice needs no alignment
+VR-0376	5.4	both	in force	`simd.LoadPart<T>(s []E)`, `v.StorePart(s []E)` | for the end of the data: as many elements as `s` has, at most `N`; the others are zero, or stay unwritten. Nothing outside `s` is read or written
+VR-0377	5.4	both	in force	`Min`, `Max`, `Abs`, `Sqrt` (floats), `AddSat`, `SubSat` (integers of 8 and 16 bits) | element by element. `a.Min(b)` is `a[i] < b[i] ? a[i] : b[i]`: with a NaN the result is `b[i]`, on every target
+VR-0378	5.4	both	in force	`Sum()`, `MinOf()`, `MaxOf()` | one number out of all elements. Floats are added in pairs of neighbours, then the pairs: `(v0+v1)+(v2+v3)`, the same on every target
+VR-0379	5.4	both	in force	`Lookup(index)` on `U8x16` and `U8x32` | each element of the result is the element of the table that the lowest four bits of `index` name, or zero when its highest bit is set; in a 256-bit vector each half is a table of its own
+VR-0380	5.4	both	in force	`Permute(i0, i1, ...)` | the elements in another order, with constant indexes
+VR-0381	5.4	both	in force	`Lo()`, `Hi()`, `simd.Join(lo, hi)` | the halves of a 256-bit vector, and back
+VR-0382	5.4	both	in force	`As<T>()` | the same bits as another vector type of the same size
+VR-0383	5.4	both	in force	`To<T>()` | each element converted, between types with the same number of elements, as a conversion of numbers does (§7.1)
+VR-0384	5.4	both	in force	`WidenLo()`, `WidenHi()` | the first and the second half of the elements, each converted to the type of twice the size: a `U8x16` gives two `U16x8`
+VR-0385	5.4	both	in force	`Narrow(hi)`, `NarrowSat(hi)` | the elements of the vector and then those of `hi`, each converted to the type of half the size: two `U16x8` give a `U8x16`. `hi` may be left out: the second half is zero. `Narrow` keeps the low bits of an integer, `NarrowSat` (integers) gives the nearest value that fits
+VR-0386	5.4	both	in force	SSE2 on x86-64, NEON on arm64.
+VR-0387	5.4	both	in force	A 256-bit vector works there too, as two halves.
+VR-0388	5.4	both	in force	`//vare:cpu avx2` above a function lets the compiler use those instructions in it, and in the function literals inside it.
+VR-0389	5.4	front	in force	The features are `ssse3`, `sse4.1`, `sse4.2`, `avx`, `avx2`, `bmi2`, `aes`, `pclmul` and `sha` of x86-64, and `aes`, `pmull` and `sha2` of arm64;
+VR-0390	5.4	front	in force	a second one above the same function is a diagnostic, and so is one above what is no function.
+VR-0391	5.4	both	in force	`avx2` brings `avx`, the SSE 4 ones and `ssse3`.
+VR-0392	5.4	front	in force	A function, a method and a generic function can have it, and one of C (§14.1) cannot.
+VR-0393	5.4	front	in force	A feature of another kind of processor than the target is accepted and does nothing, so one source is for all targets.
+VR-0394	5.4	both	in force	Calling such a function on a processor without the features is undefined (§7.1), and calls between functions with and without it need nothing special.
+VR-0395	5.4	both	in force	`if cpu.Has(cpu.AVX2) { ... }`.
+VR-0396	5.4	both	in force	Its constants are on every target, and `Has` says no for those of another one;
+VR-0397	5.4	both	in force	AVX counts only when the operating system saves its registers.
+VR-0398	5.4	both	in force	For the tests of a function that has a version for some processors, `saved := cpu.Hide(cpu.AES)` takes features out of what `Has` says until `cpu.Restore(saved)`.
+VR-0399	5.4	both	in force	A feature that `-cpu` names cannot be hidden (below), and no other thread may call `Has` while one of the two runs.
+VR-0400	5.4	both	in force	`-cpu avx2` (or a list, or `native` for the machine of the compiler) raises what the whole program assumes.
+VR-0401	5.4	both	in force	before anything of the program runs it writes `this program needs a processor with avx2` to the standard error output and ends with the exit code 2.
+VR-0402	5.4	both	in force	its boot code does.
+VR-0403	5.4	front	in force	The features are those above, and `native` means the ones of them that the machine has.
+VR-0404	5.4	both	in force	`cpu.Has` says no for it, and the program starts without looking for it.
+VR-0405	5.4	both	in force	An operation that the allowed instructions do not have (a `Lookup` without `ssse3`, a 256-bit vector without `avx2`) is done with the ones that are allowed, or as a loop.
+VR-0406	5.4	both	in force	The result is the same.
+VR-0407	5.4	both	in force	`-no-simd` builds every vector operation as a loop over its elements.
+VR-0408	5.4	both	in force	`false` with `-no-simd`, so that a function that has a plain version beside the one with vectors takes the plain one (§17.4).
+VR-0409	5.4	both	in force	A call of it is a constant, and of an `if` with nothing but the call as its condition only one side is in the program.
+VR-0410	5.4	both	in force	`AESEnc(state, key)`, `AESEncLast`, `AESDec`, `AESDecLast` | `aes` | one round of AES on a `U8x16`, with the key added at its end. `AESDec` is the round of the equivalent inverse cipher of FIPS 197: its keys went through InvMixColumns
+VR-0411	5.4	both	in force	`CLMul(a, b, which)` | `pclmul` or `pmull` | the product without carries of two numbers of 64 bits, as a `U64x2`, the lower half first. `which` is a constant: its lowest bit chooses the element of `a`, the next one that of `b`
+VR-0412	5.4	both	in force	`SHA1Rounds4(abcd, w, f)`, `SHA1NextE`, `SHA1Msg1`, `SHA1Msg2` | `sha` | on `U32x4`: four rounds of SHA-1, with the constant `f` from 0 to 3 for the twenty that they belong to, and the next words of the message
+VR-0413	5.4	both	in force	`SHA256Rounds2(cdgh, abef, wk)`, `SHA256Msg1`, `SHA256Msg2` | `sha` | on `U32x4`: two rounds of SHA-256, and the next words
+VR-0414	5.4	front	in force	what a source means does not depend on a flag.
+VR-0415	5.4	both	in force	The ones for SHA are the instructions of x86-64, with their order of the words;
+VR-0416	5.4	both	in force	With `-no-simd` the functions are code of the package that gives the same results slowly, and not in the same time for every key.
+VR-0417	5.4	both	in force	**Printing.** `fmt` prints a vector like an array of its elements.
+VR-0418	6	front	in force	Parameters, results, methods and receivers are Go's.
+VR-0419	6	front	in force	Several results are allowed.
+VR-0420	6	front	in force	A method is used as a value in Go's two ways, `x.m` and `T.m` (§5.2).
+VR-0421	6	both	in force	**`...T`** on the last parameter takes any number of arguments as a `[]T`.
+VR-0422	6	both	in force	each call has its own array, which the function that is called may change but not keep.
+VR-0423	6	both	in force	`f(s...)` passes a slice as it is, `f()` passes `nil`, and `f(g())` passes the results of `g`.
+VR-0424	6	both	in force	Every argument of a `...any` parameter goes into an interface first (§5.1).
+VR-0425	6	front	in force	A function type may have a `...T` parameter, and it is part of the type.
+VR-0426	6	front	in force	The last parameters may each have a default value.
+VR-0427	6	front	in force	A call may leave them out, from the right.
+VR-0428	6	both	in force	The value is evaluated by the caller at each call, so `a mem.Allocator = context.allocator` is the caller's allocator.
+VR-0429	6	front	in force	A function with a `...` parameter has no default values.
+VR-0430	6	front	in force	A call through a function value gives every argument.
+VR-0431	6	front	in force	it sees the names of that package and of the imports of its file, also the ones that are not exported, and nothing of the function, so not the other parameters.
+VR-0432	6	front	in force	A caller in another package need not see or import what it names.
+VR-0433	6	both	in force	It is worked out after the arguments that the call gives, and the default values of one call in the order of their parameters.
+VR-0434	6	both	in force	A default value that calls a function calls it once for each call that leaves the argument out.
+VR-0435	6	front	in force	`a, b int = 7` gives both parameters the default value;
+VR-0436	6	both	in force	the expression is worked out for each of them.
+VR-0437	6	front	in force	Functions, methods and the methods of an interface have default values.
+VR-0438	6	both	in force	A call through an interface uses the default values that the interface declares for the method, whatever the method of the type inside declares.
+VR-0439	6	front	in force	`func(a int = 1)` as a type is a diagnostic, and a call of a function value that leaves an argument out says so.
+VR-0440	6	front	in force	Two functions whose default values call each other without the argument would never finish working them out: a diagnostic.
+VR-0441	6	both	in force	A variable of a package that a default value reads counts as used by the function, for the order in which the variables of the package get their values.
+VR-0442	6	front	in force	A function with `cant` is a **cant function** (§9).
+VR-0443	6	front	in force	The tags after `cant` are declared by this signature and belong to this function.
+VR-0444	6	front	in force	The tags after `grows` are the outcomes that this function itself grows (§10).
+VR-0445	6	front	in force	They too belong to this function.
+VR-0446	6	both	in force	`f1.AccountIsEmpty`, `UserRepo.Save.UserAlreadyExists`, and from another package `repo.UserRepo.Save.UserAlreadyExists`.
+VR-0447	6	front	in force	Two functions may each have a tag `NotFound`;
+VR-0448	6	both	in force	they are different tags.
+VR-0449	6	front	in force	Inside its function a tag is used by its own name, as a parameter is;
+VR-0450	6	front	in force	so it cannot have the name of a parameter, of a result or of a type parameter of that function, and a name stands once in the list.
+VR-0451	6	both	in force	`Repo.Save.Exists`.
+VR-0452	6	both	in force	`Find.Missing`, `Stack.Pop.Empty`.
+VR-0453	6	front	in force	A function literal may list tags too.
+VR-0454	6	front	in force	They are named inside the literal only;
+VR-0455	6	both	in force	the function of such a tag is the literal as a route names it, `Outer.func1`.
+VR-0456	6	front	in force	`tag X is declared and never used`.
+VR-0457	6	front	in force	A method of an interface type may have `cant`, with or without tags (§9.2).
+VR-0458	6	front	in force	a method that cannot fail does all that one which may fail promises (O43).
+VR-0459	6	front	in force	a method that can fail does not satisfy a method of an interface that cannot.
+VR-0460	6	front	in force	a value of an interface whose method has no `cant` is assignable to one whose method has it.
+VR-0461	6	front	in force	`b.Write` as a value is a `func([]byte) int`, and is not a `func([]byte) int cant`.
+VR-0462	6	both	in force	a call through the interface is written in one of the forms of §9.1, and its error is nil when the method behind it cannot fail.
+VR-0463	6	front	in force	`cant` is part of a function type: `func() cant` and `func()` are different types.
+VR-0464	6	both	in force	Every function has a hidden first parameter, the context (§11.1), except a function with `//vare:export` or `//vare:extern`.
+VR-0465	6	front	in force	an error that it meets is handled in it, and a panic ends the program.
+VR-0466	6	front	in force	It may have `grows`, like any function;
+VR-0467	6	both	in force	an outcome of it is named `init.Name`, also where a route of one step is expected (§8.6).
+VR-0468	6	front	in force	Written alone, `init.Name` is an outcome of a function `init` of the package of the file, and `lib.init.Name` one of the package `lib`;
+VR-0469	6	both	in force	a function literal of `init` is the step `init.func<n>` (§21).
+VR-0470	6	front	in force	A package may have several, also in one file.
+VR-0471	6	front	in force	the name is declared nowhere, and no other declaration of a package and no import has it (`cannot declare init - must be func`).
+VR-0472	6	front	in force	A local variable, a field and a method may.
+VR-0473	6	front	in force	the start of the program calls it and nothing else does.
+VR-0474	6	both	in force	the files in the order of their names, the functions of a file from top to bottom, and a package after the packages that it imports.
+VR-0475	6	both	in force	`import _ "path"` imports a package for what its `init` does.
+VR-0476	6	both	in force	A package of the program has its `init` functions in it, whether anything else of it is used or not.
+VR-0477	6	both	in force	A freestanding program runs them in `vr_init()` (§13.1).
+VR-0478	6	both	in force	Each starts with the context that `main` starts with, as a function that is called does (§11.1): what it assigns to the context ends when it returns.
+VR-0479	6	both	in force	In a route each is the step `init` (§8.1).
+VR-0480	7	both	in force	**`defer`** runs its call when the block that contains it ends, in the reverse order of the `defer` statements of that block (P11).
+VR-0481	7	both	in force	`return`, `fail`, `try`, `break` and `continue` run the deferred calls of every block they leave.
+VR-0482	7	both	in force	The arguments are evaluated when the `defer` statement runs.
+VR-0483	7	both	in force	the body of a function, of an `if`, an `else`, a loop, a case of a `switch`, or braces alone.
+VR-0484	7	both	in force	A `defer` in the body of a loop runs at the end of every turn;
+VR-0485	7	both	in force	one in a case runs before a `fallthrough` goes on.
+VR-0486	7	front	in force	The call is of a function, a method, a function value, or a builtin that can stand as a statement (`free`, `freeAll`, `println`, `panic`, `copy`, `clear`).
+VR-0487	7	both	in force	Its results are dropped.
+VR-0488	7	both	in force	the function value (a nil one is a panic there), the receiver of a method (the address of `x` for `defer x.Close()` with a pointer receiver, a copy of `x` with a value receiver), the arguments, the default values of parameters that the call leaves out, and for `defer free(p)` the allocator of the context.
+VR-0489	7	both	in force	For a dynamic array variable, `defer free(d)` and `defer clear(d)` take the array the variable holds when the block ends, since it may grow.
+VR-0490	7	both	in force	A deferred `free` of an addressable map or error variable likewise uses its contents at block exit (§9.6, §27.3).
+VR-0491	7	both	in force	A `return` works out its values first, then the deferred calls run, then the function returns.
+VR-0492	7	both	in force	As in Go, the values are stored in the results when those have names, and a deferred function literal can still change them.
+VR-0493	7	both	in force	A way out that stands before a `defer` statement does not run its call.
+VR-0494	7	both	in force	the program ends where it is.
+VR-0495	7	front	in force	**`for`** has Go's four forms.
+VR-0496	7	both	in force	Every iteration has its own variables.
+VR-0497	7	both	in force	`for i := range n` gives the numbers from 0 to `n-1`, of the type of `n`, and nothing for an `n` that is zero or negative.
+VR-0498	7	both	in force	`n` is worked out once, and what the body does to `i` does not change the loop.
+VR-0499	7	both	in force	A constant `n` without a type takes the type of a variable that the loop assigns to, and `int` otherwise (`rune` when it is written as a character).
+VR-0500	7	front	in force	No `goto`, no labels except for `break` and `continue`, no `recover`.
+VR-0501	7	both	in force	**`panic(message)`** writes the message and the current route and ends the program.
+VR-0502	7	both	in force	`panic: too many orcs`, then `route: main->Game.run->World.Step`.
+VR-0503	7	both	in force	Every panic of the runtime (a check of §11.5, a failed assertion, no memory) has the second line too.
+VR-0504	7	both	in force	It is the whole route, from `main` or `init` on, unlike the route of an error (§8.5);
+VR-0505	7	both	in force	of a route with more than 64 steps it is the innermost 64 after `...->`.
+VR-0506	7	both	in force	Writing it allocates nothing.
+VR-0507	7.1	both	in force	A program does the same whichever backend built it.
+VR-0508	7.1	both	in force	Operands, arguments and the parts of an assignment are evaluated from left to right.
+VR-0509	7.1	both	in force	where each value goes is fixed before one is stored, so `for i, a[i] = range x` writes to the element of the `i` of before, and an element of a map, `for _, m["a"] = range x`, is stored in the map.
+VR-0510	7.1	both	in force	Integer arithmetic wraps around.
+VR-0511	7.1	both	in force	A division by zero is a panic.
+VR-0512	7.1	both	in force	A shift by the width of the type or more gives 0, or -1 for a negative signed number shifted right.
+VR-0513	7.1	both	in force	A negative shift count is a panic.
+VR-0514	7.1	both	in force	A conversion of a float to an integer cuts the fraction;
+VR-0515	7.1	both	in force	when the value does not fit, the result is the nearest value of the integer type, and 0 for NaN.
+VR-0516	7.1	both	in force	Every operation on floats is the IEEE 754 operation of its type, rounded by itself: `a*b + c` is a product and then a sum, never one fused operation, also on a machine that has one.
+VR-0517	7.1	both	in force	which of the NaNs it is, its sign included, may differ between the backends, between C compilers, and between a value that the compiler worked out and one that the program did.
+VR-0518	7.1	both	in force	That the result is a NaN is defined.
+VR-0519	7.1	both	in force	This holds for `+ - * /`, a square root, a sum and a conversion between `float32` and `float64`, of single numbers and of vectors alike;
+VR-0520	7.1	both	in force	Copying a float keeps its bits.
+VR-0521	7.1	both	in force	Every variable, field and element starts as zero.
+VR-0522	7.1	both	in force	A map is read in the order its keys were added (P16).
+VR-0523	7.1	both	in force	The padding of a struct is zero after `new` and `make`, and is not compared by `==`.
+VR-0524	7.1	both	in force	Neither is a field with the name `_`.
+VR-0525	7.1	both	in force	The fields of a struct and the elements of an array are compared in their order, and the first difference ends the comparison.
+VR-0526	7.1	both	in force	that panic then does not happen.
