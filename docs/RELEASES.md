@@ -2,6 +2,22 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.9.0 (2026-12-21)
+
+Dependencies, SPEC §25.7 (milestone M44): a program uses modules of others, at versions that it names, and every machine builds it from the same files.
+
+**What is new**
+
+- **Modules** (step 44.1). `vare.mod` has `require <path> <version>` (a line or a block) and `replace <path> => <directory>`; a build takes, for each module, the highest version that the program or any of its modules asks for (Go's minimal version selection), reads its files from `varemara/mod` of the cache directory of the user, and checks their hash against `vare.sum`. A build never fetches anything and never starts `git`: a module that is not on the machine is an error that names the command to run. A module of version 2 or more ends its path with `/v2`.
+- **`varemara get`, `varemara mod download`, `tidy`, `verify` and `vendor`** (steps 44.2 and 44.3), tools written in Varemara: `get` adds or changes a `require` and fetches the module with `git`, `download` fetches every module of the build that is missing, `tidy` makes `vare.mod` and `vare.sum` fit the imports, `verify` checks the hashes, and `vendor` copies the modules into `vendor/`, which a build then reads. `vare/mod` is the package that they are written with.
+- **`varemara doc` and `varemara vet` read the modules of a build** (step 44.4): `varemara doc <path>.<Name>` of a package of a module, and `vet` of a program that imports one. `vare/load` asks the compiler where each module lies (`varemara dev modgraph`).
+- `docs/GUIDE.md` has a section "Dependencies".
+
+**What changes**
+
+- **`varemara version` prints `0.9.0`.**
+- `vare.mod` takes the lines `require` and `replace`, and keeps `unsafe` and `profile` for the safety profile, which nothing acts on yet; 0.8.13 refused every line but `module`. Programs without `require` build as in 0.8.13.
+
 ## 0.8.13 (2026-12-21)
 
 The audit of the standard library, SPEC §28.8 (milestone M64): every package was tested with every backend, with the history of memory, with each sanitizer, under `vet` and its audit of ownership, and through `varemara routes`, before and after the repairs. `docs/STD_AUDIT.md` has every result, every issue and what became of it.

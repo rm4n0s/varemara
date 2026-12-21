@@ -1,0 +1,158 @@
+Step 44.4: varemara doc and varemara vet over the modules of a build
+======================================================================
+
+1. From the outside: a program that requires example.org/m44lib v1.0.0, which requires
+   example.org/m44base v1.2.0, both in the directory of modules (XDG_CACHE_HOME of a temporary
+   directory, $TMP); vare.sum from the hashes of 'varemara dev modgraph'. At the end the
+   directory of base is removed.
+
+1a. The compiler of step 44.3 (db785553, built from git archive):
+
+$ varemara run .
+hello
+(exit 0)
+
+$ varemara vet ./...
+$TMP/app/vare.mod:3:1: expected the line: module <path>
+main.vare:3:8: package example.org/m44lib not found: it is not in the module app and not in the standard library
+main.vare:6:10: undefined: lib
+(exit 2)
+
+$ varemara vet $TMP/cache/varemara/mod/example.org/m44lib@v1.0.0
+-: invalid import path "m44lib@v1.0.0"
+$TMP/cache/varemara/mod/example.org/m44lib@v1.0.0/vare.mod:3:1: expected the line: module <path>
+(exit 2)
+
+$ varemara doc example.org/m44lib
+doc: no such name: example.org/m44lib
+(exit 1)
+
+$ varemara doc example.org/m44base.Word
+doc: no such name: example.org/m44base.Word
+(exit 1)
+
+$ varemara vet ./...
+$TMP/app/vare.mod:3:1: expected the line: module <path>
+main.vare:3:8: package example.org/m44lib not found: it is not in the module app and not in the standard library
+main.vare:6:10: undefined: lib
+(exit 2)
+
+$ varemara doc example.org/m44base.Word
+doc: no such name: example.org/m44base.Word
+(exit 1)
+
+1b. This step:
+
+$ varemara run .
+hello
+(exit 0)
+
+$ varemara vet ./...
+(exit 0)
+
+$ varemara vet $TMP/cache/varemara/mod/example.org/m44lib@v1.0.0
+$TMP/cache/varemara/mod/example.org/m44lib@v1.0.0/lib.vare:12:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function
+(exit 1)
+
+$ varemara doc example.org/m44lib
+package lib // import "example.org/m44lib"
+
+Package lib greets.
+
+func Each(n int, f func())
+func Greeting() string
+(exit 0)
+
+$ varemara doc example.org/m44base.Word
+package base // import "example.org/m44base"
+
+func Word() string
+    Word returns the word.
+(exit 0)
+
+$ varemara vet ./...
+../cache/varemara/mod/example.org/m44lib@v1.0.0/lib.vare:4:8: module example.org/m44base v1.2.0 is not on this machine: run varemara mod download
+../cache/varemara/mod/example.org/m44lib@v1.0.0/lib.vare:7:33: undefined: base
+(exit 2)
+
+$ varemara doc example.org/m44base.Word
+doc: no such name: example.org/m44base.Word
+(exit 1)
+
+2. internal/frontcompat.TestModulesDocAndVet before the change of vare/load and tools/doc
+   (the test of this step on the code of step 44.3):
+
+--- FAIL: TestModulesDocAndVet (3.16s)
+    modtools_test.go:62: vet of the program: exit code 2, stdout "", stderr "<tmp>/002/vare.mod:3:1: expected the line: module <path>\nmain.vare:3:8: package example.org/m44lib not found: it is not in the module 002 and not in the standard library ..."
+    modtools_test.go:70: vet of lib: exit code 2, stdout "", stderr "-: invalid import path \"m44lib@v1.0.0\"\n<tmp>/001/cache/varemara/mod/example.org/m44lib@v1.0.0/vare.mod:3:1: expected the line: module <path>\n"
+    modtools_test.go:79: doc of lib: exit code 1, stdout:
+    modtools_test.go:86: doc of base.Word: exit code 1, stdout:
+    modtools_test.go:97: vet without base: exit code 2, stdout "", stderr "<tmp>/002/vare.mod:3:1: expected the line: module <path>\nmain.vare:3:8: package example.org/m44lib not found ..."
+FAIL
+
+   and now:
+
+=== RUN   TestModulesDocAndVet
+--- PASS: TestModulesDocAndVet (10.88s)
+PASS
+
+3. Deliberate breakages, each in a copy of its own, with TestModulesDocAndVet and the tests
+   TestLoadModules* of vare/load run on it:
+
+== longest: std/vare/load/load.vare: (best == nil || len(d.Path) > len(best.Path)) -> best == nil
+ok  	github.com/rm4n0s/varemara/internal/frontcompat	16.030s
+--- FAIL: TestLoadModules (0.00s)
+    modules_test.vare:67: diagnostic: undefined: sub.S
+    modules_test.vare:83: example.org/b/sub: the directory is $DIR/cache/varemara/mod/example.org/b@v1.0.0/sub (std false), want $DIR/cache/varemara/mod/example.org/b/sub@v1.1.0
+FAIL
+FAIL	vare/load
+
+== replace: std/vare/load/load.vare: len(f.Require) > 0 || len(f.Replace) > 0 -> len(f.Require) > 0
+ok  	github.com/rm4n0s/varemara/internal/frontcompat	14.495s
+ok  	vare/load
+
+== missing: std/vare/load/load.vare: if d.Missing { -> if false && d.Missing {
+--- FAIL: TestModulesDocAndVet (15.13s)
+    modtools_test.go:97: vet without base: exit code 2, stdout "", stderr "../001/cache/varemara/mod/example.org/m44lib@v1.0.0/lib.vare:4:8: package example.org/m44base not found: the module example.org/m44base has no directory ../001/cache/varemara/mod/exampl
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/frontcompat	15.145s
+FAIL
+--- FAIL: TestLoadModules (0.00s)
+    modules_test.vare:102: the diagnostics are [package example.org/b not found: the module example.org/b has no directory $DIR/cache/varemara/mod/example.org/b@v1.0.0 package example.org/b/x not found: the module example.org/b has no directory $DIR/cache/vare
+FAIL
+FAIL	vare/load
+
+== env: std/vare/load/load.vare: ld.compiler = os.Getenv(EnvCompiler) -> ld.compiler = ""
+ok  	github.com/rm4n0s/varemara/internal/frontcompat	14.340s
+--- FAIL: TestLoadModules (0.00s)
+    modules_test.vare:64: Load: Config.Load->loader.imports->loader.load->loader.depOf->modGraph.NoCompiler
+FAIL
+FAIL	vare/load
+
+== docdeps: tools/doc/main.vare: for _, d := range deps { -> for _, d := range deps[:0] {
+--- FAIL: TestModulesDocAndVet (15.15s)
+    modtools_test.go:79: doc of lib: exit code 1, stdout:
+    modtools_test.go:86: doc of base.Word: exit code 1, stdout:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/frontcompat	15.169s
+FAIL
+ok  	vare/load
+
+   The breakage "replace" changes nothing that can be seen: as in Go, a line replace without a line
+   require adds no module to the build, so the compiler, asked, lists none, and the import is not
+   found either way (a program with only "replace example.org/b => ../b": varemara run and
+   varemara vet both say "package example.org/b not found: it is not in the module app and not in
+   the standard library", and dev modgraph lists the program alone). It is an equivalent change.
+   The breakage "env" passes TestModulesDocAndVet because it is the line of Config.Load, which
+   TestLoadModules calls; the tools load with Config.LoadPatterns, which reads the variable on a
+   line of its own (patterns.vare). The same breakage there ("env2"):
+
+== env2: std/vare/load/patterns.vare: ld.compiler = os.Getenv(EnvCompiler) -> ld.compiler = ""
+--- FAIL: TestModulesDocAndVet (11.78s)
+    modtools_test.go:62: vet of the program: exit code 2, stdout "", stderr "vet: the module requires others, and no compiler says where they lie: the variable VAREMARA is not set\n"
+    modtools_test.go:70: vet of lib: exit code 2, stdout "", stderr "vet: the module requires others, and no compiler says where they lie: the variable VAREMARA is not set\n", want "<tmp>/001/cache/varemara/mod/example.org/m44lib@
+    modtools_test.go:79: doc of lib: exit code 2, stdout:
+    modtools_test.go:97: vet without base: exit code 2, stdout "", stderr "vet: the module requires others, and no compiler says where they lie: the variable VAREMARA is not set\n"
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/frontcompat	11.794s
+FAIL
