@@ -65,3 +65,20 @@ func MajorSuffix(path string) string {
 func RepoPath(path string) string {
 	return path[:len(path)-len(MajorSuffix(path))]
 }
+
+// PathForVersion returns the path that the module at path must have at the version (SPEC
+// §25.7): the path of its repository with "/vN" behind it for a major version N of 2 or more,
+// and without it for 0 and 1. A version that is none leaves the path as it is.
+//
+// Allocates: for a major version of 2 or more, the path is one block of a; otherwise it is path or
+// a part of it.
+func PathForVersion(path, version string, a mem.Allocator = context.allocator) string {
+	major := Major(version)
+	if major == "" {
+		return path
+	}
+	if major == "v0" || major == "v1" {
+		return RepoPath(path)
+	}
+	return strings.Concat(a, RepoPath(path), "/", major)
+}

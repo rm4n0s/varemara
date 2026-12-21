@@ -201,6 +201,8 @@ func (f *File) readLine(l *line, lineNo, start int, block *string, haveMod *bool
 			f.bad(lineNo, start, "invalid module path ", args[0])
 		case !IsVersion(args[1]):
 			f.bad(lineNo, start, "invalid version ", args[1], ": a version is vMAJOR.MINOR.PATCH, with an optional - and a part")
+		case PathForVersion(args[0], args[1], context.temp) != args[0]:
+			f.bad(lineNo, start, "the version ", args[1], " of ", args[0], " needs the path ", PathForVersion(args[0], args[1], context.temp), ": a module of version 2 or more ends its path with /v2, /v3 and so on")
 		case f.required(args[0]):
 			f.bad(lineNo, start, "the module ", args[0], " is required twice")
 		default:

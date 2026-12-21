@@ -1,0 +1,54 @@
+package main
+
+import (
+	"io"
+	"mem"
+	"strings"
+	"vare/mod"
+)
+
+// verify is "varemara mod verify": the hash of the files of every module of the build, worked out
+// here (vare/mod.HashDir), is compared with its line of vare.sum. Each module that differs, that
+// has no line, or that is not on the machine is a line on stdout; it reports whether there was
+// none, and then writes "all modules verified". A module that a line replace takes from a
+// directory has no line and is not looked at.
+func verify(h host, dir string, stdout io.Writer) bool cant {
+	arena := mem.NewArena(64 * mem.KB)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	a := arena.Allocator()
+	list := try graph(h, dir, a)
+	root := list[0].Dir
+	file := try readModFile(root, a)
+	defer file.Free()
+	sum := try readSum(root, a)
+	defer sum.Free()
+	ok := true
+	for _, m := range list[1:] {
+		if _, replaced := file.Replacement(m.Path); replaced {
+			continue
+		}
+		name := strings.Concat(a, m.Path, " ", m.Version, ": ")
+		if m.Missing {
+			say(stdout, strings.Concat(context.temp, name, "not on this machine: run varemara mod download\n"))
+			ok = false
+			continue
+		}
+		got := try mod.HashDir(m.Dir, a)
+		want, known := sum.Lookup(m.Path, m.Version)
+		switch {
+		case !known:
+			say(stdout, strings.Concat(context.temp, name, "no line in vare.sum: run varemara mod tidy\n"))
+			ok = false
+		case got != want:
+			say(stdout, strings.Concat(context.temp, name, "the files have the hash ", got, " and vare.sum has ", want, "\n"))
+			ok = false
+		}
+	}
+	if ok {
+		say(stdout, "all modules verified\n")
+	}
+	return ok
+}

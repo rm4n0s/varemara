@@ -1,0 +1,128 @@
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"vare/mod"
+)
+
+// get is "varemara get <path>[@<version>]": the module at path, at the version, or at the latest
+// one (latest) without a version or with "@latest", becomes a line require of the program's
+// vare.mod (added, or changed); the modules of the build are downloaded, and the module's line
+// of vare.sum is there (the download adds it for a module that it fetches, and get for one that was
+// on the machine already). It writes the line of SPEC §25.7 to stdout. When the download fails,
+// vare.mod is written back as it was.
+func get(h host, dir, arg string, stdout io.Writer) cant BadArgument, NoVersion, BadVersionPath {
+	arena := mem.NewArena(64 * mem.KB)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	a := arena.Allocator()
+	path, version, _ := strings.Cut(arg, "@")
+	if !mod.ValidPath(path) || strings.Contains(version, "@") {
+		fail BadArgument("the argument is no module path with an optional @version", arg: arg)
+	}
+	if version == "" || version == "latest" {
+		list := try versions(h, path, a)
+		version = latest(path, list)
+		if version == "" {
+			fail NoVersion("the repository has no tag that is a version of the major number of the path", module: path)
+		}
+	} else if !mod.IsVersion(version) {
+		fail BadArgument("the version is no version: vMAJOR.MINOR.PATCH, with an optional - and a part", arg: arg)
+	}
+	if want := mod.PathForVersion(path, version, a); want != path {
+		fail BadVersionPath("a module of version 2 or more ends its path with /v2, /v3 and so on", module: path, version: version, want: want)
+	}
+
+	list := try graph(h, dir, a)
+	root := list[0].Dir
+	first := try readSum(root, a)
+	_, knownBefore := first.Lookup(path, version)
+	first.Free()
+	name := filepath.JoinIn(a, root, mod.FileName)
+	before := try readFile(name, a)
+	file := mod.ParseModFile(before, a)
+	defer file.Free()
+	was, required := file.Required(path)
+	was = strings.Clone(was, a) // a view of the file, which SetRequire changes
+	file.SetRequire(path, version)
+	try writeFile(name, file.Format(a))
+	if err := download(h, dir, nil); err != nil {
+		if back := writeFile(name, before); back != nil {
+			free(back)
+		}
+		fail err
+	}
+	sum := try readSum(root, a)
+	defer sum.Free()
+	hash, known := sum.Lookup(path, version)
+	if !known {
+		hash = try hashOf(h, dir, path, version, a)
+		sum.Add(path, version, hash)
+		try writeSum(root, sum)
+	}
+	added := !knownBefore
+	say(stdout, strings.Concat(context.temp, "get: ", path, " ", version, " (sha256 ", hash[:4], "…): ", getResult(was, required, version, added), "\n"))
+}
+
+// getResult says what get did to vare.mod and vare.sum: the module was required at was, or not
+// at all, and is now at version; its line of vare.sum was added or was there.
+func getResult(was string, required bool, version string, added bool) string {
+	modPart := "added to vare.mod"
+	switch {
+	case required && was == version:
+		modPart = "already in vare.mod"
+	case required:
+		modPart = strings.Concat(context.temp, "changed in vare.mod from ", was)
+	}
+	switch {
+	case !required && added:
+		return "added to vare.mod and vare.sum"
+	case added:
+		return strings.Concat(context.temp, modPart, ", added to vare.sum")
+	}
+	return strings.Concat(context.temp, modPart, ", already in vare.sum")
+}
+
+// hashOf returns the hash of the files of the module at the version as the compiler sees them
+// (the field hash of "dev modgraph"): for a module that was on the machine already and that
+// vare.sum had no line for. It fails with NotInBuild when the build has no such module.
+func hashOf(h host, dir, path, version string, a mem.Allocator) string cant NotInBuild {
+	list := try graph(h, dir, a)
+	for _, m := range list {
+		if m.Path == path && m.Version == version && m.Hash != "" {
+			return m.Hash
+		}
+	}
+	fail NotInBuild("the module is not in the build at the version: another module asks for a higher one, or a line replace takes it", module: path, version: version)
+}
+
+// readFile returns the content of the file name, in memory of a.
+func readFile(name string, a mem.Allocator) []byte cant FileUnreadable {
+	data, err := os.ReadFile(name, a)
+	if err != nil {
+		defer free(err)
+		fail FileUnreadable("the file cannot be read", file: name, text: err.Message)
+	}
+	return data
+}
+
+// writeFile writes data to the file name: to a file beside it, which is then renamed, so that a
+// reader finds the old file or the new one.
+func writeFile(name string, data []byte) cant FileNotWritten {
+	part := strings.Concat(context.temp, name, ".part")
+	if err := os.WriteFile(part, data, 0o644); err != nil {
+		defer free(err)
+		fail FileNotWritten("the file cannot be written", file: name, text: err.Message)
+	}
+	if err := os.Rename(part, name); err != nil {
+		defer free(err)
+		_ = os.Remove(part)
+		fail FileNotWritten("the file cannot be written", file: name, text: err.Message)
+	}
+}

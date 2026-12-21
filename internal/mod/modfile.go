@@ -130,6 +130,8 @@ func ParseModFile(content []byte) (*File, []SyntaxError) {
 				bad(lineNo, start, "invalid module path %s", args[0])
 			case !IsVersion(args[1]):
 				bad(lineNo, start, "invalid version %s: a version is vMAJOR.MINOR.PATCH, with an optional - and a part", args[1])
+			case PathForVersion(args[0], args[1]) != args[0]:
+				bad(lineNo, start, "the version %s of %s needs the path %s: a module of version 2 or more ends its path with /v2, /v3 and so on", args[1], args[0], PathForVersion(args[0], args[1]))
 			case f.required(args[0]):
 				bad(lineNo, start, "the module %s is required twice", args[0])
 			default:

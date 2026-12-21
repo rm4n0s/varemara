@@ -145,21 +145,9 @@ func readSum(root string, a mem.Allocator) *mod.Sum cant SumUnreadable, BadSumFi
 	return sum
 }
 
-// writeSum writes the vare.sum of the program's module, in the directory root: to a file beside
-// it, which is then renamed, so that a reader finds the old file or the new one.
-func writeSum(root string, sum *mod.Sum) cant SumNotWritten {
-	name := filepath.JoinIn(context.temp, root, mod.SumFileName)
-	part := strings.Concat(context.temp, name, ".part")
-	data := sum.Format(context.temp)
-	if err := os.WriteFile(part, data, 0o644); err != nil {
-		defer free(err)
-		fail SumNotWritten("vare.sum cannot be written", file: name, text: err.Message)
-	}
-	if err := os.Rename(part, name); err != nil {
-		defer free(err)
-		_ = os.Remove(part)
-		fail SumNotWritten("vare.sum cannot be written", file: name, text: err.Message)
-	}
+// writeSum writes the vare.sum of the program's module, in the directory root (writeFile).
+func writeSum(root string, sum *mod.Sum) cant {
+	try writeFile(filepath.JoinIn(context.temp, root, mod.SumFileName), sum.Format(context.temp))
 }
 
 // fetch puts the files of the module m, at its version, into its place m.Dir: git takes the
@@ -224,9 +212,20 @@ func message(err error) string {
 			line = strings.Concat(context.temp, m, ": ", err.Message)
 		}
 	}
+	if imp, ok := err.String("imported"); ok {
+		line = strings.Concat(context.temp, "the import ", imp, ": ", line)
+	}
 	if got, ok := err.String("got"); ok {
 		want, _ := err.String("want")
 		line = strings.Concat(context.temp, line, ": the files have the hash ", got, " and vare.sum has ", want)
+	}
+	if want, ok := err.String("want"); ok {
+		if _, hashes := err.String("got"); !hashes {
+			line = strings.Concat(context.temp, line, ": the path is ", want)
+		}
+	}
+	if arg, ok := err.String("arg"); ok {
+		line = strings.Concat(context.temp, line, ": ", arg)
 	}
 	for _, key := range []string{"dir", "file"} {
 		if v, ok := err.String(key); ok {

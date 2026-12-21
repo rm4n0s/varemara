@@ -36,3 +36,97 @@ func clone(h host, path, version, dir string, a mem.Allocator) cant GitFailed {
 		fail GitFailed("git cannot fetch the tag of the version", module: path, version: version, repo: repo, text: strings.TrimSpace(said))
 	}
 }
+
+// versions returns the tags of the repository of the module at path that are versions, in the
+// order of versions, as blocks of a; nil when the repository has none. It fails with GitFailed
+// when git cannot list them (a repository that is not there among them).
+func versions(h host, path string, a mem.Allocator) []string cant GitFailed {
+	repo := repository(h, path, a)
+	cmd := exec.CommandIn(a, "git", "ls-remote", "--tags", "--", repo)
+	cmd.Env = childEnv(a)
+	out, err := cmd.Output(a)
+	if err != nil {
+		defer free(err)
+		said, _ := err.String("stderr")
+		if said == "" {
+			said = err.Message
+		}
+		fail GitFailed("git cannot list the tags of the repository", module: path, repo: repo, text: strings.TrimSpace(said))
+	}
+	var list [dynamic]string = make([dynamic]string, a)
+	text := strings.FromBytes(out, a)
+	for len(text) > 0 {
+		line := text
+		if i := strings.IndexByte(text, '\n'); i >= 0 {
+			line, text = text[:i], text[i+1:]
+		} else {
+			text = ""
+		}
+		_, ref, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		tag, ok := strings.CutPrefix(ref, "refs/tags/")
+		if !ok {
+			continue
+		}
+		tag, _ = strings.CutSuffix(tag, "^{}")
+		if !mod.IsVersion(tag) || contains(list[:], tag) {
+			continue
+		}
+		list = append(list, tag)
+	}
+	mod.SortVersions(list[:])
+	return list[:]
+}
+
+// contains reports whether list has s.
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// repoExists reports whether git finds a repository for the module at path ("git ls-remote"):
+// what "varemara mod tidy" asks of each path that an import may be the module of.
+func repoExists(h host, path string, a mem.Allocator) bool {
+	repo := repository(h, path, a)
+	cmd := exec.CommandIn(a, "git", "ls-remote", "--heads", "--", repo)
+	cmd.Env = childEnv(a)
+	out, err := cmd.Output(a)
+	if err != nil {
+		free(err)
+		return false
+	}
+	free(out, a)
+	return true
+}
+
+// latest returns the version of the module at path that "get" and "tidy" take when none is
+// asked for (Go's rule): of the versions of the major number of the path (v0 and v1 for a path
+// without a part /vN, vN for one with it), the highest without a part after "-", or, when there
+// is none, the highest of all; and "" when the list has none of that major number.
+func latest(path string, list []string) string {
+	suffix := mod.MajorSuffix(path)
+	best, pre := "", ""
+	for _, v := range list {
+		major := mod.Major(v)
+		if suffix == "" && major != "v0" && major != "v1" || suffix != "" && suffix[1:] != major {
+			continue
+		}
+		if mod.Prerelease(v) == "" {
+			if best == "" || mod.CompareVersions(v, best) > 0 {
+				best = v
+			}
+		} else if pre == "" || mod.CompareVersions(v, pre) > 0 {
+			pre = v
+		}
+	}
+	if best != "" {
+		return best
+	}
+	return pre
+}

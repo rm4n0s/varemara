@@ -1,0 +1,105 @@
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// vendor is "varemara mod vendor": the modules of the build are downloaded, and the files of each
+// (without a directory .git) are copied to vendor/<path>/ of the program, with vendor/modules.txt,
+// a line "# <path> <version>" for each module. The new directory vendor is made beside the old
+// one and takes its place when it is whole. A build reads a module from vendor/<path> and checks
+// it against vare.sum (SPEC §25.7). A module that a line replace takes from a directory is not
+// copied: the build reads it from there. A build without modules has no directory vendor.
+func vendor(h host, dir string, stdout io.Writer) cant VendorUnwritable {
+	try download(h, dir, nil)
+	arena := mem.NewArena(64 * mem.KB)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	a := arena.Allocator()
+	list := try graph(h, dir, a)
+	root := list[0].Dir
+	file := try readModFile(root, a)
+	defer file.Free()
+	target := filepath.JoinIn(a, root, "vendor")
+	tmp, err := os.MkdirTemp(root, ".vendor-*", a)
+	if err != nil {
+		defer free(err)
+		fail VendorUnwritable("the directory vendor cannot be made", dir: root, text: err.Message)
+	}
+	done := false
+	defer removeUnless(&done, tmp)
+	var txt strings.Builder
+	txt = strings.NewBuilder(a)
+	n := 0
+	for _, m := range list[1:] {
+		if _, replaced := file.Replacement(m.Path); replaced {
+			continue
+		}
+		try copyTree(m.Dir, filepath.JoinIn(a, tmp, filepath.FromSlash(m.Path, a)), a)
+		txt.WriteString(strings.Concat(a, "# ", m.Path, " ", m.Version, "\n"))
+		n++
+	}
+	if err := os.RemoveAll(target); err != nil {
+		defer free(err)
+		fail VendorUnwritable("the directory vendor cannot be removed", dir: target, text: err.Message)
+	}
+	if n == 0 {
+		say(stdout, "vendor: no modules to vendor\n")
+		return
+	}
+	try writeFile(filepath.JoinIn(a, tmp, "modules.txt"), strings.Bytes(txt.String(), a))
+	if err := os.Rename(tmp, target); err != nil {
+		defer free(err)
+		fail VendorUnwritable("the directory vendor cannot be put in its place", dir: target, text: err.Message)
+	}
+	done = true
+}
+
+// copyTree copies the files below the directory src, without the directories named .git, to the
+// directory dst, which it makes. It fails with NotRegular for a link or another file that is no
+// regular file, as the hash does.
+func copyTree(src, dst string, a mem.Allocator) cant CopyFailed, NotRegular {
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		defer free(err)
+		fail CopyFailed("a directory cannot be made", dir: dst, text: err.Message)
+	}
+	entries, err := os.ReadDir(src, a)
+	if err != nil {
+		defer free(err)
+		fail CopyFailed("a directory of a module cannot be read", dir: src, text: err.Message)
+	}
+	for _, e := range entries {
+		from := filepath.JoinIn(a, src, e.Name())
+		to := filepath.JoinIn(a, dst, e.Name())
+		if e.IsDir() {
+			if e.Name() != ".git" {
+				try copyTree(from, to, a)
+			}
+			continue
+		}
+		if !e.Type().IsRegular() {
+			fail NotRegular("not a regular file: a module has files and directories only", file: from)
+		}
+		try copyFile(from, to)
+	}
+}
+
+// copyFile copies the file from to the file to.
+func copyFile(from, to string) cant CopyFailed {
+	data, err := os.ReadFile(from, mem.Heap())
+	if err != nil {
+		defer free(err)
+		fail CopyFailed("a file of a module cannot be read", file: from, text: err.Message)
+	}
+	defer free(data, mem.Heap())
+	if err := os.WriteFile(to, data, 0o644); err != nil {
+		defer free(err)
+		fail CopyFailed("a file cannot be written", file: to, text: err.Message)
+	}
+}

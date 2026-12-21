@@ -7,7 +7,7 @@ Source: the compiler's own `internal/mod` (step 44.1), in Go: `semver.go` (itsel
 - **`vare.mod`.** `ParseModFile(content, a)` reads the file as the compiler does, with the same messages for the lines that are wrong (`File.Errors`), and keeps every line of the text: `File.Format(a)` writes it again byte for byte, and `SetRequire` and `DropRequire` change only the line of the module (a new line goes into the last block `require`, after the last line `require`, or at the end after an empty line; a block whose last line goes is removed unless a comment is left in it). The compiler's `Format` writes the file from what it means and forgets the comments: a tool that changes a user's file keeps them (step 44.2, task 1).
 - **Versions.** `IsVersion`, `Major`, `Prerelease`, `CompareVersions` and `SortVersions`, as in the compiler.
 - **Hash and `vare.sum`.** `HashDir(dir, a)` is the hash of the compiler's `HashDir`; `ParseSum`, `NewSum`, `Sum.Lookup`, `Sum.Add`, `Sum.Remove`, `Sum.Len` and `Sum.Format` the file.
-- **Where a module lies.** `CacheDir`, `ModuleDir`; and, for the tools that fetch, `MajorSuffix` and `RepoPath` (the path of the repository of a module: its path without the last part `/vN`, SPEC §25.7).
+- **Where a module lies.** `CacheDir`, `ModuleDir`; and, for the tools that fetch, `MajorSuffix` and `RepoPath` (the path of the repository of a module: its path without the last part `/vN`, SPEC §25.7), and `PathForVersion` (step 44.3, with the compiler's: a line `require` whose path and version disagree is a mistake of the file).
 
 ## The exported names
 
@@ -26,6 +26,7 @@ Source: the compiler's own `internal/mod` (step 44.1), in Go: `semver.go` (itsel
 | `Sum.Lookup`, `Sum.Add`, `Sum.Remove`, `Sum.Len`, `Sum.Format`, `Sum.Free` | | its lines |
 | `CacheDir`, `ModuleDir` | `func CacheDir(a mem.Allocator = context.allocator) string cant NoModuleDir` | the directory of modules, and a module's place in it |
 | `MajorSuffix`, `RepoPath` | `func RepoPath(path string) string` | the part `/vN` of a path, and the path of the repository |
+| `PathForVersion` | `func PathForVersion(path, version string, a mem.Allocator = context.allocator) string` | the path that a module must have at a version (step 44.3): with `/vN` for a version of 2 or more |
 
 ## Changed
 

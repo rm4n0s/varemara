@@ -2,6 +2,7 @@ package mod
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -98,6 +99,13 @@ func TestMajorSuffix(t *testing.T) {
 		}
 		if got := RepoPath(tt.path); got != tt.repo {
 			t.Errorf("RepoPath(%q) = %q, want %q", tt.path, got, tt.repo)
+		}
+		for _, v := range []struct{ version, want string }{
+			{"v1.2.3", tt.repo}, {"v0.1.0", tt.repo}, {"v2.0.0-rc.1", strings.Concat(context.temp, tt.repo, "/v2")}, {"v10.0.0", strings.Concat(context.temp, tt.repo, "/v10")}, {"bad", tt.path},
+		} {
+			if got := PathForVersion(tt.path, v.version, context.temp); got != v.want {
+				t.Errorf("PathForVersion(%q, %q) = %q, want %q", tt.path, v.version, got, v.want)
+			}
 		}
 	}
 }

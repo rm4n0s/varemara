@@ -1,0 +1,196 @@
+package main
+
+import (
+	"io"
+	"mem"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"vare/mod"
+	"vare/parser"
+	"vare/scanner"
+)
+
+// tidy is "varemara mod tidy": the program's vare.mod gets a line require for every module that
+// an import of the program needs and that it does not name (at the version of the build when
+// the build has the module through another, or at the latest otherwise), and loses the lines of
+// the modules that nothing of the program imports; then the modules are downloaded, and vare.sum
+// is written with exactly the modules of the build. It writes a line for each line that it adds
+// or removes to stdout. When the download fails, vare.mod is written back as it was.
+func tidy(h host, dir string, stdout io.Writer) cant NoVersion {
+	arena := mem.NewArena(64 * mem.KB)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	a := arena.Allocator()
+	list := try graph(h, dir, a)
+	root := list[0].Dir
+	name := filepath.JoinIn(a, root, mod.FileName)
+	before := try readFile(name, a)
+	file := mod.ParseModFile(before, a)
+	defer file.Free()
+	imports := try programImports(h, root, file.Module, a)
+
+	var used [dynamic]string = make([dynamic]string, a)
+	for _, imp := range imports {
+		owner, version := ownerIn(list, imp)
+		if owner == "" {
+			owner = try findModule(h, imp, a)
+			vs := try versions(h, owner, a)
+			version = latest(owner, vs)
+			if version == "" {
+				fail NoVersion("the repository has no tag that is a version of the major number of the path", module: owner, imported: imp)
+			}
+		}
+		if contains(used[:], owner) {
+			continue
+		}
+		used = append(used, owner)
+		if _, ok := file.Required(owner); !ok {
+			owner = strings.Clone(owner, a)
+			version = strings.Clone(version, a)
+			file.SetRequire(owner, version)
+			say(stdout, strings.Concat(context.temp, "tidy: added ", owner, " ", version, "\n"))
+		}
+	}
+	var unused [dynamic]mod.Require = make([dynamic]mod.Require, a)
+	for _, r := range file.Require {
+		if !contains(used[:], r.Path) {
+			unused = append(unused, mod.Require{Path: strings.Clone(r.Path, a), Version: strings.Clone(r.Version, a)})
+		}
+	}
+	for _, r := range unused {
+		file.DropRequire(r.Path)
+		say(stdout, strings.Concat(context.temp, "tidy: removed ", r.Path, " ", r.Version, "\n"))
+	}
+	after := file.Format(a)
+	if !slices.Equal(after, before) {
+		try writeFile(name, after)
+	}
+	if err := download(h, dir, nil); err != nil {
+		if back := writeFile(name, before); back != nil {
+			free(back)
+		}
+		fail err
+	}
+
+	// vare.sum: exactly the modules of the build, with the hash that it had for each, or the one
+	// of the files on the disk for a module that it had no line for.
+	list = try graph(h, dir, a)
+	old := try readSum(root, a)
+	defer old.Free()
+	sum := mod.NewSum(a)
+	defer sum.Free()
+	for _, m := range list[1:] {
+		if _, replaced := file.Replacement(m.Path); replaced || m.Missing {
+			continue
+		}
+		hash, ok := old.Lookup(m.Path, m.Version)
+		if !ok {
+			hash = m.Hash
+		}
+		sum.Add(m.Path, m.Version, hash)
+	}
+	try writeSum(root, sum)
+}
+
+// ownerIn returns the module of the build list that has the package imp (the longest module path
+// that is imp or a start of it up to a "/"), and its version; "" when none has it. The program's
+// own module, the first of the list, is not looked at.
+func ownerIn(list []module, imp string) (string, string) {
+	best, version := "", ""
+	for _, m := range list[1:] {
+		if (imp == m.Path || strings.HasPrefix(imp, m.Path) && imp[len(m.Path)] == '/') && len(m.Path) > len(best) {
+			best, version = m.Path, m.Version
+		}
+	}
+	return best, version
+}
+
+// findModule returns the module that has the package imp, which no module of the build has: the
+// longest of imp, imp without its last part, and so on, that git finds a repository for (Go's
+// way). It fails with ImportNotFound when there is none.
+func findModule(h host, imp string, a mem.Allocator) string cant ImportNotFound {
+	p := imp
+	for {
+		if repoExists(h, p, a) {
+			return p
+		}
+		i := strings.LastIndexByte(p, '/')
+		if i < 0 {
+			fail ImportNotFound("no repository has the module of the import", imported: imp)
+		}
+		p = p[:i]
+	}
+}
+
+// programImports returns the import paths of the program's module in root, sorted, each once,
+// without those of the standard library (a directory of VAREMARA_STD) and those of the module
+// itself (the path module, or one that starts with it and a "/"): the imports of every .vare
+// file, the test files among them, below root, without the directories vendor and testdata, the
+// ones whose name starts with "." or "_", and the ones that are another module (a vare.mod).
+func programImports(h host, root, module string, a mem.Allocator) []string cant NoStd {
+	if h.std == "" {
+		fail NoStd("the variable VAREMARA_STD is not set: run the tool as varemara mod")
+	}
+	var found [dynamic]string = make([dynamic]string, a)
+	try importsIn(h, root, root, module, &found, a)
+	slices.Sort(found[:])
+	return slices.Compact(found[:])
+}
+
+// importsIn adds to found the imports of the .vare files of the directory dir of the module in
+// root, and of the directories below it, as programImports says.
+func importsIn(h host, root, dir, module string, found *[dynamic]string, a mem.Allocator) cant DirUnreadable {
+	entries, err := os.ReadDir(dir, a)
+	if err != nil {
+		defer free(err)
+		fail DirUnreadable("a directory of the program cannot be read", dir: dir, text: err.Message)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		path := filepath.JoinIn(a, dir, name)
+		if e.IsDir() {
+			if name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || isFile(filepath.JoinIn(a, path, mod.FileName)) {
+				continue
+			}
+			try importsIn(h, root, path, module, found, a)
+			continue
+		}
+		if !strings.HasSuffix(name, ".vare") {
+			continue
+		}
+		file := try scanner.ReadFile(path, a)
+		for _, imp := range parser.ParseImports(file, a) {
+			if imp == module || strings.HasPrefix(imp, module) && len(imp) > len(module) && imp[len(module)] == '/' {
+				continue
+			}
+			if isDir(filepath.JoinIn(a, h.std, filepath.FromSlash(imp, a))) {
+				continue
+			}
+			*found = append(*found, imp)
+		}
+	}
+}
+
+// isFile reports whether path is a file.
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		free(err)
+		return false
+	}
+	return !info.IsDir()
+}
+
+// isDir reports whether path is a directory.
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		free(err)
+		return false
+	}
+	return info.IsDir()
+}

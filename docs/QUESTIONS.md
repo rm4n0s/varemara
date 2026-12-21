@@ -7318,6 +7318,8 @@ They also make the report of `net/http` 1.6 GB and its process 5.7 GB.
 
 **If you choose otherwise.** Accepting `v1.2` as `v1.2.0` is one change in `parseVersion`; the tags of a repository are what decides it.
 
+**Done (2026-12-21, step 44.3).** A line `require` whose path and version disagree is a mistake of `vare.mod` now, in the compiler and in `vare/mod` (`PathForVersion`).
+
 ## 803. The choice of versions: Go's, with the requirements read in order (2026-12-18, step 44.1)
 
 **The question.** `mvs.go` is a port of Go's package for the choice. Go reads the requirements on ten threads and wraps an error in a `BuildListError` that prints the chain of the requirements.
@@ -7389,3 +7391,35 @@ They also make the report of `net/http` 1.6 GB and its process 5.7 GB.
 **What I chose.** The checks stay, since the tool must not write a `vare.sum` that drops lines it could not read, and `TestFailures` reaches each with a shell script in place of the compiler, which writes the list that the case needs. `TestChildEnv` runs the tool with `VAREMARA_RECORD` set and a script in place of the compiler that fails when the variable reaches it or when `GIT_TERMINAL_PROMPT` is not `0`.
 
 **If you choose otherwise.** The tests could stand on the compiler alone and leave these tags without a route; the rule of the tags would then have exceptions.
+
+## 920. What `varemara get` prints, and what it does when it cannot (2026-12-21, step 44.3)
+
+**The question.** SPEC §25.7 shows `get: github.com/rm4n0s/units v1.2.0 (sha256 9b1d…): added to vare.mod and vare.sum` and says nothing of a module that the file has already, or of a call that fails.
+
+**What I chose.** The line of the spec, with the first four digits of the hash as it shows them, for a module that is new to both files; otherwise what was done to each: `changed in vare.mod from v1.0.0`, `already in vare.mod`, and `added to vare.sum` or `already in vare.sum`. `vare.mod` is written before the download (the compiler reads the requirements from it), and written back as it was when the download fails, so a call that fails changes nothing; `vare.sum` keeps the lines of other versions (as `go.sum` does: `tidy` removes them). A version that the build does not take because another module asks for a higher one, and that is not on the machine, is the error `NotInBuild`: the line `require` is written, the build takes the higher version, and there is no hash of the lower one to give. Go's `go get` would downgrade the module that asks for more; that is a choice of versions that the tools do not make (QUESTIONS 803).
+
+**If you choose otherwise.** Fetching the lower version all the same would give `vare.sum` a line for a module that no build reads.
+
+## 921. How `varemara mod tidy` finds the imports and their modules (2026-12-21, step 44.3)
+
+**The question.** The step says: a `require` for every import that no module of `vare.mod` owns, the module found as Go finds it, then remove what nothing imports and write `vare.sum` with exactly the modules of the build.
+
+**What I chose.** The imports are those of every `.vare` file of the program's module, the test files too (Go's `tidy` keeps the modules of the tests), read with `vare/parser.ParseImports`, without the directories `vendor` and `testdata`, those whose name starts with `.` or `_`, and those with a `vare.mod` of their own. An import is of the library when `VAREMARA_STD` has its directory, and of the program when it is the module's path or starts with it. A module of the build that has the package (the longest path) owns it, at the version of the build; otherwise the module is the longest of the path and its shorter forms for which `git ls-remote --heads` finds a repository (a directory under the root of the tests is a repository only when git says so: a directory inside another repository is not), at its latest version. A module that the program's files do not import is removed, also when the build needs it through another module: that module's own `vare.mod` brings it, and Go's lines `// indirect` are not written. A comment above a line that is removed stays where it was. `vare.sum` gets exactly the modules of the build, each with the hash that it had in the file or, for one that it had no line for, the hash of the files on the disk. Each line added or removed is printed (`tidy: added <path> <version>`); a second run prints nothing and changes nothing.
+
+**If you choose otherwise.** Lines `// indirect` for the modules that the build takes through others would let `vare.mod` say every version of the build; the choice of versions reads them already.
+
+## 922. What `varemara mod verify` counts as a failure (2026-12-21, step 44.3)
+
+**The question.** Go's `go mod verify` checks what is in its cache. Here a module of the build can also be missing, or have no line.
+
+**What I chose.** Every module of the build but those of a line `replace`: one whose hash differs (with both hashes), one that has no line in `vare.sum`, and one that is not on the machine are each a line and the exit code 1; when there is none, `all modules verified`. The hash is worked out by the tool (`vare/mod.HashDir`), not taken from the compiler's list, so the check does not trust the program that it checks. A vendored module is verified where the build reads it, in `vendor/`.
+
+**If you choose otherwise.** A module that is not on the machine could be left out, as Go leaves out what it has not downloaded.
+
+## 923. What `varemara mod vendor` copies, and a module inside another (2026-12-21, step 44.3)
+
+**The question.** Go's `go mod vendor` copies the packages that the program imports, with `modules.txt` that lists them; the build of step 44.1 reads a whole module from `vendor/<path>` and checks its hash.
+
+**What I chose.** Every module of the build is copied whole (its hash is then the one of `vare.sum`), without directories `.git`, into a new directory beside `vendor`, which takes the old one's place when it is whole, so that `vendor` made again from itself works and a failure leaves the old one. `modules.txt` has a line `# <path> <version>` for each module; the build does not read it. A module of a line `replace` is not copied: the build reads it from its directory, before `vendor` (QUESTIONS 805). A program without modules has its directory `vendor` removed. **Not done:** a module whose path is a directory of another's (`example.org/c` and `example.org/c/v2` in one build) lies inside the other in `vendor`, and the hash of the outer one then counts the files of the inner one: such a build from `vendor` fails with `HashMismatch`. The hash would have to leave out the directories of the other modules of the build, in the compiler and in `vare/mod` alike.
+
+**If you choose otherwise.** Copying only the packages that are imported, as Go does, would need a hash of each package, not of the module.

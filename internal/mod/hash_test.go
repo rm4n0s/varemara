@@ -181,6 +181,31 @@ func TestCacheDir(t *testing.T) {
 	}
 }
 
+// The part of a path that is its major version, the path of the repository, and the path that a
+// version needs (SPEC §25.7).
+func TestMajorPaths(t *testing.T) {
+	for _, tt := range []struct{ path, suffix, repo, v1, v2, v10 string }{
+		{"github.com/rm4n0s/units", "", "github.com/rm4n0s/units", "github.com/rm4n0s/units", "github.com/rm4n0s/units/v2", "github.com/rm4n0s/units/v10"},
+		{"github.com/rm4n0s/units/v2", "/v2", "github.com/rm4n0s/units", "github.com/rm4n0s/units", "github.com/rm4n0s/units/v2", "github.com/rm4n0s/units/v10"},
+		{"a.org/x/v10", "/v10", "a.org/x", "a.org/x", "a.org/x/v2", "a.org/x/v10"},
+		{"a.org/x/v1", "", "a.org/x/v1", "a.org/x/v1", "a.org/x/v1/v2", "a.org/x/v1/v10"},
+		{"a.org/x/v02", "", "a.org/x/v02", "a.org/x/v02", "a.org/x/v02/v2", "a.org/x/v02/v10"},
+		{"v2", "", "v2", "v2", "v2/v2", "v2/v10"},
+	} {
+		if got := MajorSuffix(tt.path); got != tt.suffix {
+			t.Errorf("MajorSuffix(%q) = %q, want %q", tt.path, got, tt.suffix)
+		}
+		if got := RepoPath(tt.path); got != tt.repo {
+			t.Errorf("RepoPath(%q) = %q, want %q", tt.path, got, tt.repo)
+		}
+		for v, want := range map[string]string{"v1.2.3": tt.v1, "v0.1.0": tt.v1, "v2.0.0-rc.1": tt.v2, "v10.0.0": tt.v10, "bad": tt.path} {
+			if got := PathForVersion(tt.path, v); got != want {
+				t.Errorf("PathForVersion(%q, %q) = %q, want %q", tt.path, v, got, want)
+			}
+		}
+	}
+}
+
 func TestModuleDir(t *testing.T) {
 	if got := ModuleDir("/m", "github.com/rm4n0s/units", "v1.2.0"); got != filepath.FromSlash("/m/github.com/rm4n0s/units@v1.2.0") {
 		t.Errorf("ModuleDir = %q", got)

@@ -37,7 +37,7 @@ const (
 	exitUsage  = 2 // the call is wrong
 )
 
-const usage = "usage: varemara mod download"
+const usage = "usage: varemara mod download|tidy|verify|vendor, or varemara get <path>[@<version>]"
 
 // EnvTestRoot is the variable of the environment that the tests set: the repository of the path
 // p is the directory <root>/p.
@@ -45,6 +45,9 @@ const EnvTestRoot = "VAREMARA_MOD_TEST_ROOT"
 
 // EnvCompiler is the variable that names the compiler that started the tool (SPEC §25).
 const EnvCompiler = "VAREMARA"
+
+// EnvStd is the variable that names the directory of the source files of the library (SPEC §25).
+const EnvStd = "VAREMARA_STD"
 
 func main() {
 	rec := record.Start()
@@ -61,32 +64,60 @@ func say(w io.Writer, line string) {
 	_, _ = io.WriteString(w, line)
 }
 
-// run does the work of the command, with the arguments after "mod", for the program in the
-// directory dir, writing to stdout and stderr, and returns the exit code.
+// run does the work of the command, with the arguments after "mod" (or "get" and its argument),
+// for the program in the directory dir, writing to stdout and stderr, and returns the exit code.
 func run(args []string, dir string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "download" {
-		host := host{
-			compiler: os.Getenv(EnvCompiler),
-			testRoot: os.Getenv(EnvTestRoot),
-		}
-		if host.compiler == "" {
-			say(stderr, strings.Concat(context.temp, "mod: the variable ", EnvCompiler, " is not set: run the tool as varemara mod\n"))
-			return exitFailed
-		}
-		err := download(host, dir, stderr)
-		if err != nil {
-			defer free(err)
-			say(stderr, strings.Concat(context.temp, "mod: ", message(err), "\n"))
-			return exitFailed
-		}
-		return exitOK
+	command := ""
+	switch {
+	case len(args) == 1 && (args[0] == "download" || args[0] == "tidy" || args[0] == "verify" || args[0] == "vendor"):
+		command = args[0]
+	case len(args) == 2 && args[0] == "get":
+		command = "get"
+	default:
+		say(stderr, strings.Concat(context.temp, usage, "\n"))
+		return exitUsage
 	}
-	say(stderr, strings.Concat(context.temp, usage, "\n"))
-	return exitUsage
+	h := host{
+		compiler: os.Getenv(EnvCompiler),
+		testRoot: os.Getenv(EnvTestRoot),
+		std:      os.Getenv(EnvStd),
+	}
+	if h.compiler == "" {
+		say(stderr, strings.Concat(context.temp, command, ": the variable ", EnvCompiler, " is not set: run the tool as varemara ", command, "\n"))
+		return exitFailed
+	}
+	var err error
+	verified := true
+	switch command {
+	case "download":
+		err = download(h, dir, stderr)
+	case "get":
+		err = get(h, dir, args[1], stdout)
+	case "tidy":
+		err = tidy(h, dir, stdout)
+	case "verify":
+		verified, err = verify(h, dir, stdout)
+	case "vendor":
+		err = vendor(h, dir, stdout)
+	}
+	if err != nil {
+		defer free(err)
+		prefix := "mod: "
+		if command == "get" {
+			prefix = "get: "
+		}
+		say(stderr, strings.Concat(context.temp, prefix, message(err), "\n"))
+		return exitFailed
+	}
+	if !verified {
+		return exitFailed
+	}
+	return exitOK
 }
 
 // A host is what the tool is told by its environment.
 type host struct {
 	compiler string // the compiler, which knows the modules of a build
 	testRoot string // the directory of the repositories of the tests; "" for the network
+	std      string // the directory of the library, whose packages tidy does not look for
 }

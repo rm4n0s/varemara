@@ -1,0 +1,436 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"vare/mod"
+)
+
+// The tests of "varemara get", "mod tidy", "mod verify" and "mod vendor" (step 44.3), over the
+// repositories of main_test.vare. What vare.mod and vare.sum are after a command is compared with
+// a golden file of testdata/golden; MOD_UPDATE=1 in the environment writes the golden files.
+
+// golden compares got with the file testdata/golden/<name>, or writes it with MOD_UPDATE=1.
+func golden(t *testing.T, name, got string) {
+	path := filepath.JoinIn(context.temp, "testdata", "golden", name)
+	if os.Getenv("MOD_UPDATE") == "1" {
+		if err := os.WriteFile(path, strings.Bytes(got, context.temp), 0o644); err != nil {
+			t.Fatal(err.Route())
+		}
+		return
+	}
+	if want := read(path); got != want {
+		t.Errorf("%s is\n%s\nthe golden file has\n%s", name, got, want)
+	}
+}
+
+// files returns the vare.mod and vare.sum of the program.
+func (w *world) files() (string, string) {
+	return read(filepath.JoinIn(context.temp, w.app, mod.FileName)), read(filepath.JoinIn(context.temp, w.app, mod.SumFileName))
+}
+
+// out runs the command, and returns its exit code and what it wrote to stdout and stderr.
+func (w *world) out(args ...string) (int, string, string) {
+	var stdout, stderr strings.Builder
+	stdout, stderr = strings.NewBuilder(context.temp), strings.NewBuilder(context.temp)
+	code := run(args, w.app, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+// hashPrefix returns the first four digits of the hash of the module at the version, as get
+// writes them.
+func (w *world) hashPrefix(path, version string) string {
+	h, err := mod.HashDir(w.placed(path, version), context.temp)
+	if err != nil {
+		w.t.Fatalf("HashDir: %s", err.Message)
+	}
+	return h[:4]
+}
+
+// TestGet: get adds a line require at the latest version (not a prerelease, and of the major
+// number of the path), changes it to the version asked for, and leaves a line that is there; a
+// module with only prereleases gets the highest of them; vare.mod keeps its comments. A call that
+// fails leaves vare.mod as it was.
+func TestGet(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app, "vare.mod", "// the program\nmodule app // here\n")
+	for _, tt := range []struct {
+		arg, path, version, result string
+	}{
+		{"example.org/b", "example.org/b", "v1.2.0", "added to vare.mod and vare.sum"},
+		{"example.org/b@v1.0.0", "example.org/b", "v1.0.0", "changed in vare.mod from v1.2.0, added to vare.sum"},
+		{"example.org/b@v1.0.0", "example.org/b", "v1.0.0", "already in vare.mod, already in vare.sum"},
+		{"example.org/b@latest", "example.org/b", "v1.2.0", "changed in vare.mod from v1.0.0, already in vare.sum"},
+		{"example.org/c", "example.org/c", "v1.0.0", "added to vare.mod and vare.sum"},
+		{"example.org/c/v2", "example.org/c/v2", "v2.0.0", "added to vare.mod and vare.sum"},
+		{"example.org/d", "example.org/d", "v0.1.0-pre", "added to vare.mod and vare.sum"},
+	} {
+		code, stdout, stderr := w.out("get", tt.arg)
+		if code != exitOK {
+			t.Fatalf("get %s: exit code %d: %s", tt.arg, code, stderr)
+		}
+		want := strings.Concat(context.temp, "get: ", tt.path, " ", tt.version, " (sha256 ", w.hashPrefix(tt.path, tt.version), "…): ", tt.result, "\n")
+		if stdout != want {
+			t.Errorf("get %s wrote %q, want %q", tt.arg, stdout, want)
+		}
+	}
+	modText, sumText := w.files()
+	golden(t, "get.mod", modText)
+	golden(t, "get.sum", sumText)
+
+	// What fails, and leaves vare.mod and vare.sum as they were.
+	h := host{compiler: os.Getenv(EnvCompiler), testRoot: w.repos, std: os.Getenv(EnvStd)}
+	for _, tt := range []struct {
+		arg, line string
+		check     func(err error) bool
+	}{
+		{"example.org/c@v2.0.0", "get: example.org/c v2.0.0: a module of version 2 or more ends its path with /v2, /v3 and so on: the path is example.org/c/v2\n",
+			func(err error) bool { return err.HasRoute(get.BadVersionPath) }},
+		{"example.org/b@v1.9.0", "get: example.org/b v1.9.0: git cannot fetch the tag of the version",
+			func(err error) bool { return err.HasRoute(get->download->round->fetch->clone.GitFailed) }},
+		{"example.org/nothere", "get: example.org/nothere: git cannot list the tags of the repository",
+			func(err error) bool { return err.HasRoute(get->versions.GitFailed) }},
+		{"example.org/e", "get: example.org/e: the repository has no tag that is a version of the major number of the path\n",
+			func(err error) bool { return err.HasRoute(get.NoVersion) }},
+		{"a//b", "get: the argument is no module path with an optional @version: a//b\n",
+			func(err error) bool { return err.HasRoute(get.BadArgument) }},
+		{"example.org/b@1.0", "get: the version is no version: vMAJOR.MINOR.PATCH, with an optional - and a part: example.org/b@1.0\n",
+			func(err error) bool { return err.HasRoute(get.BadArgument) }},
+	} {
+		code, stdout, stderr := w.out("get", tt.arg)
+		if code != exitFailed || stdout != "" || !strings.HasPrefix(stderr, tt.line) {
+			t.Errorf("get %s: exit code %d, %q, %q", tt.arg, code, stdout, stderr)
+		}
+		if after, sumAfter := w.files(); after != modText || sumAfter != sumText {
+			t.Errorf("get %s changed the files:\n%s\n%s", tt.arg, after, sumAfter)
+		}
+		err := get(h, w.app, tt.arg, nil)
+		if !tt.check(err) {
+			t.Errorf("get %s: %v", tt.arg, err)
+		}
+		free(err)
+	}
+}
+
+// TestGetNotInBuild: a version that the build does not take, since another module asks for a
+// higher one, and that is not on the machine, has no line of vare.sum to give.
+func TestGetNotInBuild(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/a v1.0.0\n")
+	if code, _, stderr := w.out("download"); code != exitOK {
+		t.Fatalf("download: %s", stderr)
+	}
+	h := host{compiler: os.Getenv(EnvCompiler), testRoot: w.repos, std: os.Getenv(EnvStd)}
+	var out strings.Builder
+	out = strings.NewBuilder(context.temp)
+	err := get(h, w.app, "example.org/b@v1.0.0", &out)
+	if !err.HasRoute(get->hashOf.NotInBuild) {
+		t.Errorf("%v", err)
+	}
+	free(err)
+}
+
+// TestTidy: tidy adds the modules that the imports of the program need (of the test files too), of
+// every directory but vendor, testdata, those whose name starts with . or _, and another module,
+// each at its latest version (the path /v2 at the latest of version 2); it removes a module
+// that nothing imports, keeps the comments, and writes vare.sum with the modules of the build. A
+// second run changes nothing.
+func TestTidy(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app,
+		"vare.mod", "module app\n\n// d is not used\nrequire example.org/d v0.1.0-pre\n",
+		"main.vare", "package main\n\nimport (\n\t\"example.org/a\"\n\t\"strings\"\n\t\"app/inner\"\n)\n\nfunc main() {\n\tprintln(a.Hello(), strings.ToUpper(\"x\"), inner.X)\n}\n",
+		"inner/inner.vare", "package inner\n\nimport \"example.org/c/v2\"\n\nconst X = 1\n",
+		"inner/inner_test.vare", "package inner\n\nimport \"example.org/b/sub\"\n",
+		"testdata/t.vare", "package t\n\nimport \"example.org/nothere\"\n",
+		"vendor/v.vare", "package v\n\nimport \"example.org/nothere\"\n",
+		".hidden/h.vare", "package h\n\nimport \"example.org/nothere\"\n",
+		"_skip/s.vare", "package s\n\nimport \"example.org/nothere\"\n",
+		"nested/vare.mod", "module nested\n",
+		"nested/n.vare", "package n\n\nimport \"example.org/nothere\"\n")
+	code, stdout, stderr := w.out("tidy")
+	if code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr)
+	}
+	if want := "tidy: added example.org/a v1.0.0\ntidy: added example.org/b v1.2.0\ntidy: added example.org/c/v2 v2.0.0\ntidy: removed example.org/d v0.1.0-pre\n"; stdout != want {
+		t.Errorf("tidy wrote\n%s", stdout)
+	}
+	modText, sumText := w.files()
+	golden(t, "tidy.mod", modText)
+	golden(t, "tidy.sum", sumText)
+	code, stdout, stderr = w.out("tidy")
+	if after, sumAfter := w.files(); code != exitOK || stdout != "" || after != modText || sumAfter != sumText {
+		t.Errorf("the second run: exit code %d, %q, %q:\n%s\n%s", code, stdout, stderr, after, sumAfter)
+	}
+
+	// A line of vare.sum of a module that the build no longer has goes.
+	w.write(w.app, "vare.sum", strings.Concat(context.temp, sumText, "example.org/d v0.1.0-pre 0000000000000000000000000000000000000000000000000000000000000000\n"))
+	if code, _, stderr := w.out("tidy"); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr)
+	}
+	if _, after := w.files(); after != sumText {
+		t.Errorf("vare.sum is\n%s", after)
+	}
+}
+
+// TestTidyErrors: an import that no repository has, a module without versions, no library, and a
+// directory that cannot be read.
+func TestTidyErrors(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	h := host{compiler: os.Getenv(EnvCompiler), testRoot: w.repos, std: os.Getenv(EnvStd)}
+	w.write(w.app, "vare.mod", "module app\n", "main.vare", "package main\n\nimport \"example.org/nothere/pkg\"\n")
+	code, _, stderr := w.out("tidy")
+	if code != exitFailed || stderr != "mod: the import example.org/nothere/pkg: no repository has the module of the import\n" {
+		t.Errorf("exit code %d: %q", code, stderr)
+	}
+	err := tidy(h, w.app, nil)
+	if !err.HasRoute(tidy->findModule.ImportNotFound) {
+		t.Errorf("not found: %v", err)
+	}
+	free(err)
+
+	w.write(w.app, "main.vare", "package main\n\nimport \"example.org/e\"\n")
+	err = tidy(h, w.app, nil)
+	if !err.HasRoute(tidy.NoVersion) {
+		t.Errorf("no version: %v", err)
+	}
+	free(err)
+
+	err = tidy(host{compiler: h.compiler, testRoot: w.repos}, w.app, nil)
+	if !err.HasRoute(tidy->programImports.NoStd) {
+		t.Errorf("no library: %v", err)
+	}
+	free(err)
+
+	if os.Getuid() != 0 {
+		locked := filepath.JoinIn(context.temp, w.app, "locked")
+		if err := os.MkdirAll(locked, 0o755); err != nil {
+			t.Fatal(err.Route())
+		}
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err.Route())
+		}
+		err = tidy(h, w.app, nil)
+		if !err.HasRoute(tidy->programImports->importsIn->importsIn.DirUnreadable) {
+			t.Errorf("a directory that cannot be read: %v", err)
+		}
+		free(err)
+		if err := os.Chmod(locked, 0o755); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+}
+
+// TestVerify: every module of the build checked against vare.sum: all of them verified; a file
+// that changed, a module that is not there, and one that has no line, each told.
+func TestVerify(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app, "vare.mod", "module app\n\nrequire (\n\texample.org/a v1.0.0\n\texample.org/c/v2 v2.0.0\n)\n")
+	if code, _, stderr := w.out("download"); code != exitOK {
+		t.Fatalf("download: %s", stderr)
+	}
+	if code, stdout, stderr := w.out("verify"); code != exitOK || stdout != "all modules verified\n" {
+		t.Errorf("exit code %d: %q, %q", code, stdout, stderr)
+	}
+	b := w.placed("example.org/b", "v1.2.0")
+	before, err := mod.HashDir(b, context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	w.write(b, "b.vare", "package b // changed\n")
+	after, err := mod.HashDir(b, context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.RemoveAll(w.placed("example.org/c/v2", "v2.0.0")); err != nil {
+		t.Fatal(err.Route())
+	}
+	_, sumText := w.files()
+	lines := strings.Split(sumText, "\n", context.temp)
+	w.write(w.app, "vare.sum", strings.Concat(context.temp, lines[1], "\n", lines[2], "\n"))
+	code, stdout, _ := w.out("verify")
+	want := strings.Concat(context.temp,
+		"example.org/a v1.0.0: no line in vare.sum: run varemara mod tidy\n",
+		"example.org/b v1.2.0: the files have the hash ", after, " and vare.sum has ", before, "\n",
+		"example.org/c/v2 v2.0.0: not on this machine: run varemara mod download\n")
+	if code != exitFailed || stdout != want {
+		t.Errorf("exit code %d:\n%s\nwant\n%s", code, stdout, want)
+	}
+}
+
+// TestVendor: the modules of the build (b, which the program imports, through a) are copied to
+// vendor with modules.txt, without .git; with
+// the directory of modules gone the program builds from vendor and runs; vendor made again from
+// itself is the same; a file of vendor that changed is the error of the hash in the build; a module
+// of a line replace is not copied; and a program without modules has no directory vendor.
+func TestVendor(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/a v1.0.0\n",
+		"main.vare", "package main\n\nimport \"example.org/b\"\n\nfunc main() {\n\tprintln(b.Version())\n}\n")
+	if code, stdout, stderr := w.out("vendor"); code != exitOK || stdout != "" {
+		t.Fatalf("exit code %d: %q, %q", code, stdout, stderr)
+	}
+	vendorDir := filepath.JoinIn(context.temp, w.app, "vendor")
+	golden(t, "vendor-modules.txt", read(filepath.JoinIn(context.temp, vendorDir, "modules.txt")))
+	for _, f := range []string{"example.org/a/a.vare", "example.org/a/vare.mod", "example.org/b/b.vare", "example.org/b/sub/x.vare"} {
+		if !exists(filepath.JoinIn(context.temp, vendorDir, filepath.FromSlash(f, context.temp))) {
+			t.Errorf("vendor has no %s", f)
+		}
+	}
+	if exists(filepath.JoinIn(context.temp, vendorDir, "example.org", "a", ".git")) {
+		t.Error("vendor has a directory .git")
+	}
+	if left := leftovers(w.app); left != "" || exists(filepath.JoinIn(context.temp, w.app, "vendor.part")) {
+		t.Errorf("left: %s", left)
+	}
+	if err := os.RemoveAll(w.modules()); err != nil {
+		t.Fatal(err.Route())
+	}
+	if out := w.runProgram(); out != "b v1.2.0\n" {
+		t.Errorf("the program built from vendor printed %q", out)
+	}
+	if code, stdout, stderr := w.out("verify"); code != exitOK || stdout != "all modules verified\n" {
+		t.Errorf("verify of vendor: exit code %d: %q, %q", code, stdout, stderr)
+	}
+	if code, _, stderr := w.out("vendor"); code != exitOK {
+		t.Fatalf("vendor again: exit code %d: %s", code, stderr)
+	}
+	if out := w.runProgram(); out != "b v1.2.0\n" {
+		t.Errorf("after vendor again the program printed %q", out)
+	}
+	w.write(vendorDir, "example.org/b/b.vare", "package b\n\nfunc Version() string { return \"changed\" }\n")
+	if out := w.runProgram(); !strings.Contains(out, "module example.org/b v1.2.0: the files on the disk have the hash") {
+		t.Errorf("a changed file of vendor: %q", out)
+	}
+
+	// A module of a line replace is not copied: the build reads it from its directory.
+	w.write(w.dir, "local/vare.mod", "module example.org/b\n", "local/b.vare", "package b\n\nfunc Version() string { return \"b local\" }\n")
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v1.2.0\n\nreplace example.org/b => ../local\n")
+	if code, stdout, stderr := w.out("vendor"); code != exitOK || stdout != "vendor: no modules to vendor\n" || exists(vendorDir) {
+		t.Errorf("a replaced module: exit code %d: %q, %q", code, stdout, stderr)
+	}
+	if out := w.runProgram(); out != "b local\n" {
+		t.Errorf("with a line replace the program printed %q", out)
+	}
+
+	w.write(w.app, "vare.mod", "module app\n", "main.vare", "package main\n\nfunc main() {}\n")
+	if code, stdout, stderr := w.out("vendor"); code != exitOK || stdout != "vendor: no modules to vendor\n" || exists(vendorDir) {
+		t.Errorf("no modules: exit code %d: %q, %q", code, stdout, stderr)
+	}
+}
+
+// runProgram runs the program of the world with the compiler, and returns what it wrote to
+// stdout, or what the compiler said when it could not build it.
+func (w *world) runProgram() string {
+	cmd := exec.CommandIn(context.temp, os.Getenv(EnvCompiler), "run", ".")
+	cmd.Dir = w.app
+	out, err := cmd.CombinedOutput(context.temp)
+	if err != nil {
+		said, _ := err.String("output")
+		said = strings.Clone(said, context.temp) // the metadata goes with the error
+		free(err)
+		return said
+	}
+	return strings.FromBytes(out, context.temp)
+}
+
+// TestVendorErrors: what stops vendor and the reading of the files, each with its route; a
+// program in place of the compiler gives modules that cannot be copied.
+func TestVendorErrors(t *testing.T) {
+	if os.Getuid() == 0 {
+		return // root reads and writes every file
+	}
+	w := newWorld(t)
+	defer w.end()
+	w.write(w.app, "vare.mod", "module app\n")
+	h := host{testRoot: w.repos, std: os.Getenv(EnvStd)}
+	bad := filepath.JoinIn(context.temp, w.dir, "bad")
+	listed := strings.Concat(context.temp, `[{"path": "app", "version": "", "dir": "`, w.app, `", "hash": "", "missing": false},`,
+		`{"path": "example.org/b", "version": "v1.0.0", "dir": "`, bad, `", "hash": "", "missing": false}]`)
+	h.compiler = w.fakeCompiler(listed)
+	for _, tt := range []struct {
+		name    string
+		prepare func()
+		check   func(err error) bool
+		undo    func()
+	}{
+		{"a link", func() {
+			w.write(bad, "a", "x")
+			if err := os.Symlink("a", filepath.JoinIn(context.temp, bad, "link")); err != nil {
+				t.Fatal(err.Route())
+			}
+		}, func(err error) bool { return err.HasRoute(vendor->copyTree.NotRegular) }, func() {
+			if err := os.Remove(filepath.JoinIn(context.temp, bad, "link")); err != nil {
+				t.Fatal(err.Route())
+			}
+		}},
+		{"a file that cannot be read", func() {
+			if err := os.Chmod(filepath.JoinIn(context.temp, bad, "a"), 0); err != nil {
+				t.Fatal(err.Route())
+			}
+		}, func(err error) bool { return err.HasRoute(vendor->copyTree->copyFile.CopyFailed) }, func() {
+			if err := os.Chmod(filepath.JoinIn(context.temp, bad, "a"), 0o644); err != nil {
+				t.Fatal(err.Route())
+			}
+		}},
+		{"a directory that cannot be read", func() {
+			w.write(bad, "sub/x", "x")
+			if err := os.Chmod(filepath.JoinIn(context.temp, bad, "sub"), 0); err != nil {
+				t.Fatal(err.Route())
+			}
+		}, func(err error) bool { return err.HasRoute(vendor->copyTree->copyTree.CopyFailed) }, func() {
+			if err := os.Chmod(filepath.JoinIn(context.temp, bad, "sub"), 0o755); err != nil {
+				t.Fatal(err.Route())
+			}
+		}},
+		{"the program's directory cannot be written", func() {
+			if err := os.Chmod(w.app, 0o555); err != nil {
+				t.Fatal(err.Route())
+			}
+		}, func(err error) bool { return err.HasRoute(vendor.VendorUnwritable) }, func() {
+			if err := os.Chmod(w.app, 0o755); err != nil {
+				t.Fatal(err.Route())
+			}
+		}},
+	} {
+		tt.prepare()
+		err := vendor(h, w.app, nil)
+		if !tt.check(err) {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+		free(err)
+		tt.undo()
+	}
+
+	// get with no vare.mod, and with a vare.mod that cannot be written.
+	h.compiler = w.fakeCompiler(listed)
+	if err := os.Remove(filepath.JoinIn(context.temp, w.app, mod.FileName)); err != nil {
+		t.Fatal(err.Route())
+	}
+	err := get(h, w.app, "example.org/b@v1.0.0", nil)
+	if !err.HasRoute(get->readFile.FileUnreadable) {
+		t.Errorf("no vare.mod: %v", err)
+	}
+	free(err)
+	w.write(w.app, "vare.mod", "module app\n", "vare.mod.part/x", "")
+	err = get(h, w.app, "example.org/b@v1.0.0", nil)
+	if !err.HasRoute(get->writeFile.FileNotWritten) {
+		t.Errorf("vare.mod cannot be written: %v", err)
+	}
+	free(err)
+}

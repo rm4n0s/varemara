@@ -1,0 +1,230 @@
+Step 44.3: get, tidy, verify, vendor
+Base: step 44.2 (ee78cb2e). Compiler built from the worktree (go build ./cmd/varemara).
+
+== 1. The goal from the outside: the script makes git repositories under a temporary root
+   (VAREMARA_MOD_TEST_ROOT) and a temporary XDG_CACHE_HOME; paths written <tmp>, the compiler $V.
+   a v1.0.0 needs b v1.2.0; b has v1.0.0, v1.2.0 and v1.3.0-rc.1; c has v1.0.0 and v2.0.0 (module example.org/c/v2).
+   The program imports example.org/a and example.org/c/v2 and prints a.Hello() (b's version) and c.Name.
+
+$ $V get example.org/b
+get: example.org/b v1.2.0 (sha256 308a…): added to vare.mod and vare.sum
+exit 0
+$ $V get example.org/c@v2.0.0
+get: example.org/c v2.0.0: a module of version 2 or more ends its path with /v2, /v3 and so on: the path is example.org/c/v2
+exit 1
+$ $V get example.org/c/v2@v2.0.0
+get: example.org/c/v2 v2.0.0 (sha256 cfa8…): added to vare.mod and vare.sum
+exit 0
+$ cat vare.mod
+module app
+
+// the modules of the program
+
+require example.org/b v1.2.0
+require example.org/c/v2 v2.0.0
+$ $V mod tidy
+tidy: added example.org/a v1.0.0
+tidy: removed example.org/b v1.2.0
+exit 0
+$ cat vare.mod
+module app
+
+// the modules of the program
+
+require example.org/c/v2 v2.0.0
+require example.org/a v1.0.0
+$ cat vare.sum
+example.org/a v1.0.0 811c180c0efc6895825a3db2b8413034b4ae626949b805125b51354b16ce9c4b
+example.org/b v1.2.0 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb
+example.org/c/v2 v2.0.0 cfa81f05bb8d50f53a7e9aa9c30f0b3a894c5d82f9d1d1716906fb17bcef450b
+$ $V run .
+b v1.2.0 c v2
+exit 0
+$ $V mod verify
+all modules verified
+exit 0
+# a file of a module changes
+$ $V mod verify
+example.org/b v1.2.0: the files have the hash 59a204e1bc82ee4833577ca82f6c6bf23dfd830c4b2ebaa1a70ca0f195c78a21 and vare.sum has 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb
+exit 1
+$ $V mod download
+exit 0
+$ $V mod vendor
+exit 0
+$ cat vendor/modules.txt
+# example.org/a v1.0.0
+# example.org/b v1.2.0
+# example.org/c/v2 v2.0.0
+# the directory of modules removed
+$ $V run .
+b v1.2.0 c v2
+exit 0
+$ $V mod verify
+all modules verified
+exit 0
+
+The first run of this script found that the files of the tool were not in the list that the compiler
+carries (tools/embed_gen.go, "go generate ./tools"): every command was "a tool has a mistake in its
+source ... undefined: get". The tests of tools/mod read the files from the disk and passed; go test ./tools
+(TestEmbedList) holds the list to the files and is among the checks.
+
+== 2. Breakages: each made, its test run, and the file put back (gobrk: go test of the compiler)
+
+=== [1] vare/mod: a path and a version that disagree are a line
+    std/vare/mod/modfile.vare: 		case PathForVersion(args[0], args[1], context.temp) != args[0]: -> 		case false && PathForVersion(args[0], args[1], context.temp) != args[0]:
+    --- FAIL: TestParseModFileErrors (0.00s)
+        modfile_test.vare:116: major: 0 errors, want 3
+    FAIL
+    FAIL	vare/mod
+=== [2] vare/mod: a version 1 needs /v1
+    std/vare/mod/dir.vare: 	if major == "v0" || major == "v1" { 		return RepoPath(path) 	} -> 
+    --- FAIL: TestMajorSuffix (0.00s)
+        semver_test.vare:107: PathForVersion("github.com/rm4n0s/units", "v1.2.3") = "github.com/rm4n0s/units/v1", want "github.com/rm4n0s/units"
+        semver_test.vare:107: PathForVersion("github.com/rm4n0s/units", "v0.1.0") = "github.com/rm4n0s/units/v0", want "github.com/rm4n0s/units"
+        semver_test.vare:107: PathForVersion("github.com/rm4n0s/units/v2", "v1.2.3") = "github.com/rm4n0s/units/v1", want "github.com/rm4n0s/units"
+        semver_test.vare:107: PathForVersion("github.com/rm4n0s/units/v2", "v0.1.0") = "github.com/rm4n0s/units/v0", want "github.com/rm4n0s/units"
+        semver_test.vare:107: PathForVersion("a.org/x/v10", "v1.2.3") = "a.org/x/v1", want "a.org/x"
+=== [3] the compiler: a path and a version that disagree are a line
+    internal/mod/modfile.go: 			case PathForVersion(args[0], args[1]) != args[0]: -> 			case false && PathForVersion(args[0], args[1]) != args[0]:
+    --- FAIL: TestParseModFileErrors (0.00s)
+        --- FAIL: TestParseModFileErrors/major (0.00s)
+            modfile_test.go:73: errors [], want ["2: the version v2.0.0 of a needs the path a/v2: a module of version 2 or more ends its path with /v2, /v3 and so on" "3: the version v1.0.0 of b/v2 needs the path b:" "4: the version v2.1.0 of c/v3 needs the path c/v2:"]
+    FAIL
+=== [4] latest takes a prerelease
+    tools/mod/git.vare: 		if mod.Prerelease(v) == "" { -> 		if true {
+    --- FAIL: TestGet (0.00s)
+        get_test.vare:48: HashDir: a directory of the module cannot be read
+    FAIL
+    FAIL	tools/mod
+=== [5] latest takes another major number
+    tools/mod/git.vare: 		if suffix == "" && major != "v0" && major != "v1" || suffix != "" && suffix[1: -> 
+=== [6] get leaves vare.mod changed when the download fails
+    tools/mod/get.vare: 		if back := writeFile(name, before); back != nil { 			free(back) 		} 		fail err -> 		fail err 	} 	sum := try readSum(root, a)
+    --- FAIL: TestGet (0.00s)
+        get_test.vare:110: get example.org/b@v1.9.0 changed the files:
+        get_test.vare:110: get example.org/nothere changed the files:
+        get_test.vare:110: get example.org/e changed the files:
+        get_test.vare:110: get a//b changed the files:
+        get_test.vare:110: get example.org/b@1.0 changed the files:
+=== [7] get says already in vare.sum for a line that the download added
+    tools/mod/get.vare: 	added := !knownBefore -> 	added := !known
+=== [8] get takes a version 2 for a path without /v2
+    tools/mod/get.vare: 	if want := mod.PathForVersion(path, version, a); want != path { -> 	if want := mod.PathForVersion(path, version, a); false && want != path {
+    --- FAIL: TestGet (0.00s)
+        get_test.vare:107: get example.org/c@v2.0.0: exit code 1, "", "get: the compiler cannot list the modules of the program: /tmp/varemara-mod-59035722/app/vare.mod:5:1: the version v2.0.0 of example.org/c needs the path example.org/c/v2: a module of version 2 or more ends its path with /v2, /v3 and so on\n"
+        get_test.vare:114: get example.org/c@v2.0.0: the compiler cannot list the modules of the program
+    FAIL
+    FAIL	tools/mod
+=== [9] tidy reads testdata
+    tools/mod/tidy.vare: 			if name == "vendor" || name == "testdata" || -> 			if name == "vendor" ||
+    --- FAIL: TestTidy (0.00s)
+        get_test.vare:162: exit code 1: mod: the import example.org/nothere: no repository has the module of the import
+    FAIL
+    FAIL	tools/mod
+=== [10] tidy leaves out the test files
+    tools/mod/tidy.vare: 		if !strings.HasSuffix(name, ".vare") { -> 		if !strings.HasSuffix(name, ".vare") || strings.HasSuffix(name, "_test.vare") 
+    --- FAIL: TestTidy (0.00s)
+        get_test.vare:165: tidy wrote
+        get_test.vare:26: tidy.mod is
+    FAIL
+    FAIL	tools/mod
+=== [11] tidy keeps a module that nothing imports
+    tools/mod/tidy.vare: 	for _, r := range unused { 		file.DropRequire(r.Path) -> 	for _, r := range unused[:0] { 		file.DropRequire(r.Path)
+    --- FAIL: TestTidy (0.00s)
+        get_test.vare:165: tidy wrote
+        get_test.vare:26: tidy.mod is
+        get_test.vare:26: tidy.sum is
+        get_test.vare:178: exit code 1: mod: the compiler cannot list the modules of the program: /tmp/varemara-mod-4154146026/app/vare.sum:5:1: the module example.org/d@v0.1.0-pre has a line already
+    FAIL
+=== [12] tidy keeps the lines of vare.sum of modules that the build does not have
+    tools/mod/tidy.vare: 	sum := mod.NewSum(a) 	defer sum.Free() -> 	sum := old
+    --- FAIL: TestTidy (0.00s)
+        get_test.vare:181: vare.sum is
+    FAIL
+    FAIL	tools/mod
+=== [13] tidy looks for a module of a package of the library
+    tools/mod/tidy.vare: 			if isDir(filepath.JoinIn(a, h.std, filepath.FromSlash(imp, a))) { -> 			if false && isDir(filepath.JoinIn(a, h.std, filepath.FromSlash(imp, a))) {
+    --- FAIL: TestTidy (0.00s)
+        get_test.vare:162: exit code 1: mod: the import strings: no repository has the module of the import
+    FAIL
+    FAIL	tools/mod
+=== [14] tidy looks for a module of a package of the program
+    tools/mod/tidy.vare: 			if imp == module || strings.HasPrefix(imp, module) && len(imp) > len(module)  -> 			if imp == module {
+    --- FAIL: TestTidy (0.00s)
+        get_test.vare:162: exit code 1: mod: the import app/inner: no repository has the module of the import
+    FAIL
+    FAIL	tools/mod
+=== [15] tidy takes the shortest path that is a repository (example.org/c for example.org/c/v2)
+    tools/mod/tidy.vare: 	p := imp 	for { -> 	p := imp[:strings.IndexByte(imp, '/')+1+strings.IndexByte(imp[strings.IndexByte
+    --- FAIL: TestTidy (0.00s)
+        get_test.vare:165: tidy wrote
+        get_test.vare:26: tidy.mod is
+        get_test.vare:26: tidy.sum is
+    FAIL
+    FAIL	tools/mod
+=== [16] verify passes a module without a line
+    tools/mod/verify.vare: 		case !known: -> 		case false && !known:
+    --- FAIL: TestVerify (0.00s)
+        get_test.vare:270: exit code 1:
+    FAIL
+    FAIL	tools/mod
+=== [17] verify passes a module that is not there
+    tools/mod/verify.vare: 		if m.Missing { -> 		if false && m.Missing {
+    --- FAIL: TestVerify (0.00s)
+        get_test.vare:270: exit code 1:
+    FAIL
+    FAIL	tools/mod
+=== [18] vendor writes no modules.txt
+    tools/mod/vendor.vare: 	try writeFile(filepath.JoinIn(a, tmp, "modules.txt"), strings.Bytes(txt.String( -> 
+    --- FAIL: TestVendor (0.00s)
+        get_test.vare:26: vendor-modules.txt is
+    FAIL
+    FAIL	tools/mod
+=== [19] vendor leaves out a directory of a module
+    tools/mod/vendor.vare: 			if e.Name() != ".git" { -> 			if e.Name() != ".git" && e.Name() != "sub" {
+    --- FAIL: TestVendor (0.00s)
+        get_test.vare:292: vendor has no example.org/b/sub/x.vare
+        get_test.vare:305: the program built from vendor printed "varemara: module example.org/b v1.2.0: the files on the disk have the hash 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb and vare.sum has 1cae7ecc16642c7a16b583be9d3c930c31fd131ccb9170f9a15b7d47a9af3ec1\n  route: dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.imports->loader.load->deps.owner->Check.HashMismatch\n  dir: /tmp/varemara-mod-3552464484/app/vendor/example.org/b\n  got: 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb\n  module: example.org/b\n  version: v1.2.0\n  want: 1cae7ecc16642c7a16b583be9d3c930c31fd131ccb9170f9a15b7d47a9af3ec1\n"
+        get_test.vare:308: verify of vendor: exit code 1: "example.org/b v1.2.0: the files have the hash 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb and vare.sum has 1cae7ecc16642c7a16b583be9d3c930c31fd131ccb9170f9a15b7d47a9af3ec1\n", ""
+        get_test.vare:314: after vendor again the program printed "varemara: module example.org/b v1.2.0: the files on the disk have the hash 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb and vare.sum has 1cae7ecc16642c7a16b583be9d3c930c31fd131ccb9170f9a15b7d47a9af3ec1\n  route: dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.imports->loader.load->deps.owner->Check.HashMismatch\n  dir: /tmp/varemara-mod-3552464484/app/vendor/example.org/b\n  got: 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb\n  module: example.org/b\n  version: v1.2.0\n  want: 1cae7ecc16642c7a16b583be9d3c930c31fd131ccb9170f9a15b7d47a9af3ec1\n"
+    panic: nil error
+=== [20] vendor copies a module of a line replace
+    tools/mod/vendor.vare: 		if _, replaced := file.Replacement(m.Path); replaced { 			continue 		} 		try c -> 		try copyTree
+    --- FAIL: TestVendor (0.00s)
+        get_test.vare:325: a replaced module: exit code 0: "", ""
+    FAIL
+    FAIL	tools/mod
+
+20 breakages, 0 not caught
+
+Breakages [5] and [7] above were caught only because the change left a variable unused (the
+test did not build). Made again so that they build:
+
+=== [5] latest takes another major number
+    tools/mod/git.vare: 		if suffix == "" && major != "v0" && major != "v1" || suffix != "" && suffix[1: -> 		if false && (suffix == "" && major != "v0" && major != "v1" || suffix != "" &&
+    --- FAIL: TestGet (0.00s)
+        get_test.vare:75: get example.org/c: exit code 1: get: example.org/c v2.0.0: a module of version 2 or more ends its path with /v2, /v3 and so on: the path is example.org/c/v2
+    FAIL
+    FAIL	tools/mod
+=== [7] get says already in vare.sum for a line that the download added
+    tools/mod/get.vare: 	added := !knownBefore -> 	added := !known 	_ = knownBefore
+    --- FAIL: TestGet (0.00s)
+        get_test.vare:79: get example.org/b wrote "get: example.org/b v1.2.0 (sha256 1cae…): added to vare.mod, already in vare.sum\n", want "get: example.org/b v1.2.0 (sha256 1cae…): added to vare.mod and vare.sum\n"
+        get_test.vare:79: get example.org/b@v1.0.0 wrote "get: example.org/b v1.0.0 (sha256 3c21…): changed in vare.mod from v1.2.0, already in vare.sum\n", want "get: example.org/b v1.0.0 (sha256 3c21…): changed in vare.mod from v1.2.0, added to vare.sum\n"
+        get_test.vare:79: get example.org/c wrote "get: example.org/c v1.0.0 (sha256 f44d…): added to vare.mod, already in vare.sum\n", want "get: example.org/c v1.0.0 (sha256 f44d…): added to vare.mod and vare.sum\n"
+        get_test.vare:79: get example.org/c/v2 wrote "get: example.org/c/v2 v2.0.0 (sha256 d1c2…): added to vare.mod, already in vare.sum\n", want "get: example.org/c/v2 v2.0.0 (sha256 d1c2…): added to vare.mod and vare.sum\n"
+        get_test.vare:79: get example.org/d wrote "get: example.org/d v0.1.0-pre (sha256 dc63…): added to vare.mod, already in vare.sum\n", want "get: example.org/d v0.1.0-pre (sha256 dc63…): added to vare.mod and vare.sum\n"
+
+== 3. Checks
+
+cd tools && varemara test ./mod: ok (16 tests); -backend c -sanitize: ok (the first sanitized run found a
+  use of freed memory in the test's own runProgram: the output of the compiler, a view of the error's
+  metadata, was returned after the error was freed; it is a copy now)
+cd std && varemara test vare/mod: ok; varemara vet ./mod and varemara fmt -l tools/mod std/vare/mod: nothing
+go test ./internal/e2e -run TestVaremaraTests/packages/tools/mod$: ok (120 s, every variant)
+go test ./internal/e2e -run TestVaremaraTests/packages/std/vare/mod$: ok (56 s)
+go test -race ./internal/mod: ok;  go test -race -timeout 45m ./internal/build: ok (620 s)
+go test -race ./cmd/varemara: ok (292 s)
+go test ./std ./tools ./docs: ok (after go generate ./tools)
+go test -run TestModHash ./internal/frontcompat: ok
+go vet ./...: ok;  golangci-lint run: 0 issues;  gofmt -l: nothing

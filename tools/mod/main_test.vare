@@ -184,13 +184,18 @@ func (w *world) do(tree *destiny.Tree, args ...string) (int, string) {
 	return code, errOut.String()
 }
 
-// The modules of the tests: b has two versions, a needs b v1.2.0, and c is a module of a major
-// version 2, whose repository is example.org/c.
+// The modules of the tests: b has two versions and a prerelease, a needs b v1.2.0, c has a
+// version 1 and a version 2 (example.org/c/v2, in the same repository), d has only a prerelease,
+// and e has a tag that is no version.
 func (w *world) releaseAll() {
 	w.release("example.org/b", "v1.0.0", "vare.mod", "module example.org/b\n", "b.vare", "package b\n\nfunc Version() string { return \"b v1.0.0\" }\n")
 	w.release("example.org/b", "v1.2.0", "b.vare", "package b\n\nfunc Version() string { return \"b v1.2.0\" }\n", "sub/x.vare", "package sub\n")
 	w.release("example.org/a", "v1.0.0", "vare.mod", "module example.org/a\n\nrequire example.org/b v1.2.0\n", "a.vare", "package a\n")
-	w.release("example.org/c", "v2.0.0", "vare.mod", "module example.org/c/v2\n", "c.vare", "package c\n")
+	w.release("example.org/c", "v1.0.0", "vare.mod", "module example.org/c\n", "c.vare", "package c\n")
+	w.release("example.org/c", "v2.0.0", "vare.mod", "module example.org/c/v2\n")
+	w.release("example.org/b", "v1.3.0-rc.1", "b.vare", "package b\n\nfunc Version() string { return \"b v1.3.0-rc.1\" }\n")
+	w.release("example.org/d", "v0.1.0-pre", "vare.mod", "module example.org/d\n", "d.vare", "package d\n")
+	w.release("example.org/e", "release", "vare.mod", "module example.org/e\n")
 }
 
 // TestDownload: the program needs a and c/v2, and a needs b, which the tool knows only once a
@@ -299,9 +304,9 @@ func TestTagNotThere(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
 	w.releaseAll()
-	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v9.0.0\n")
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v1.9.0\n")
 	code, stderr := w.do(nil, "download")
-	if code != exitFailed || !strings.Contains(stderr, "mod: example.org/b v9.0.0: git cannot fetch the tag of the version") || !strings.Contains(stderr, "v9.0.0") {
+	if code != exitFailed || !strings.Contains(stderr, "mod: example.org/b v1.9.0: git cannot fetch the tag of the version") || !strings.Contains(stderr, "v1.9.0") {
 		t.Errorf("exit code %d: %s", code, stderr)
 	}
 	err := download(host{compiler: os.Getenv(EnvCompiler), testRoot: w.repos}, w.app, nil)
@@ -309,7 +314,7 @@ func TestTagNotThere(t *testing.T) {
 		t.Errorf("the route is %s", err.Route())
 	}
 	free(err)
-	if exists(w.placed("example.org/b", "v9.0.0")) || exists(filepath.JoinIn(context.temp, w.app, mod.SumFileName)) {
+	if exists(w.placed("example.org/b", "v1.9.0")) || exists(filepath.JoinIn(context.temp, w.app, mod.SumFileName)) {
 		t.Error("the module or vare.sum is there")
 	}
 	if left := leftovers(w.modules()); left != "" {
@@ -492,7 +497,7 @@ func TestFailures(t *testing.T) {
 			if err := os.MkdirAll(filepath.JoinIn(context.temp, w.app, "vare.sum.part"), 0o755); err != nil {
 				t.Fatal(err.Route())
 			}
-		}, func(err error) bool { return err.HasRoute(download->round->writeSum.SumNotWritten) }},
+		}, func(err error) bool { return err.HasRoute(download->round->writeSum->writeFile.FileNotWritten) }},
 	} {
 		if tt.prepare != nil {
 			tt.prepare()
