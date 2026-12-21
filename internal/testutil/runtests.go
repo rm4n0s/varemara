@@ -104,13 +104,18 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 // command about eighty times, which loads the library each time. It takes 189 s
 // with clang and 320 to 327 s with the sanitizers on a machine that is not busy,
 // and at a load average of 25 (the full run of M60 to M63) it was stopped at 300 s
-// in three variants. Its limit is 1200.
+// in three variants. Its limit is 1200. The tests of tools/routes/internal/evidence
+// load a module of the library about twenty times: with gcc and the sanitizers the
+// whole variant, its build included, takes 143 s and 138 s of processor time on a
+// machine that is not busy, and at a load average of 53 (the full run of M64) the
+// program was stopped at 300 s with 116 s of processor time, still loading. Its
+// limit is 600.
 func timeLimit(dir string) string {
 	dir = filepath.ToSlash(filepath.Clean(dir))
 	if strings.HasSuffix(dir, "/std/net/http") || strings.HasSuffix(dir, "/tools/routes") {
 		return "1200"
 	}
-	if largePackage(dir) || strings.HasSuffix(dir, "/std/vare/routes") {
+	if largePackage(dir) || strings.HasSuffix(dir, "/std/vare/routes") || strings.HasSuffix(dir, "/tools/routes/internal/evidence") {
 		return "600"
 	}
 	return "300"
