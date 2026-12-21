@@ -109,13 +109,21 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 // whole variant, its build included, takes 143 s and 138 s of processor time on a
 // machine that is not busy, and at a load average of 53 (the full run of M64) the
 // program was stopped at 300 s with 116 s of processor time, still loading. Its
-// limit is 600.
+// limit is 600. In the full run of M44 (load averages of 47 to 56, the machine
+// shared with the checks of the next milestone) three more were stopped: std/vare/routes
+// with clang and the sanitizers at 600 s (215 s of user time; 183 s of wall time
+// alone, its build included), std/encoding/xml with gcc and the sanitizers at 600 s,
+// inside TestHuge (220 s of user time; 169 s alone), and std/text/template with clang
+// and the thread sanitizer at 300 s (115 s of user time; 80 s alone). The first two
+// have the 1200 of std/net/http, the third 600: six to seven times the time alone.
 func timeLimit(dir string) string {
 	dir = filepath.ToSlash(filepath.Clean(dir))
-	if strings.HasSuffix(dir, "/std/net/http") || strings.HasSuffix(dir, "/tools/routes") {
-		return "1200"
+	for _, slow := range []string{"/std/net/http", "/tools/routes", "/std/vare/routes", "/std/encoding/xml"} {
+		if strings.HasSuffix(dir, slow) {
+			return "1200"
+		}
 	}
-	if largePackage(dir) || strings.HasSuffix(dir, "/std/vare/routes") || strings.HasSuffix(dir, "/tools/routes/internal/evidence") {
+	if largePackage(dir) || strings.HasSuffix(dir, "/tools/routes/internal/evidence") || strings.HasSuffix(dir, "/std/text/template") {
 		return "600"
 	}
 	return "300"
