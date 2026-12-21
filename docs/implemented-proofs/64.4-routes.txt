@@ -1,0 +1,309 @@
+Step 64.4: the routes of the standard library, checked whole.
+
+== The recount (revision 054f4016aed0, the compiler built from it)
+$ scripts/audit-std.sh -out <dir> -modes routes-native,routes-gcc,routes-clang -memory 8 -jobs 4 -timeout 900
+routes-native        pass 179 fail 2 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+routes-gcc           pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+routes-clang         pass 180 fail 1 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+The three that failed were tests of this step, repaired in c55dc305 (a test of lookups that listened on sockets of unix in the
+directory of the package, and a server without threads that may end before the preface of the client). net and
+net/http/internal/http2 ran again on that commit, and net/http on 6a71f889 (three new tests):
+  net, http2: routes-native        pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+  net, http2: routes-gcc           pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+  net, http2: routes-clang         pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+  net/http:   routes-native        pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+  net/http:   routes-gcc           pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+  net/http:   routes-clang         pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+
+== scripts/audit-routes.py -std std <baseline>/routes-native   (step 64.1, revision 210c7033c3fe)
+168 packages, 3 of them with partial evidence
+
+errors
+  routes: 1890 checked, 1067 ran and not checked, 11565 not run, 0 of functions that no test reaches
+  ends:   1609 checked, 165 ran and not checked, 35 not run, 168 that a test makes itself
+  routes that no test checks and whose end one does: 7951
+
+outcomes
+  routes: 109 checked, 98 ran and not checked, 18343 not run, 0 of functions that no test reaches
+  ends:   96 checked, 20 ran and not checked, 20 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 5790
+
+ran and not in the inventory: 174, 39 of them repeat a function
+limitations: 122 recursion (error), 338 recursion (outcome), 28 unresolved (error), 88 unresolved (outcome)
+
+== scripts/audit-routes.py -std std <after>/routes-native
+181 packages, 0 of them with partial evidence
+
+errors
+  routes: 5285 checked, 124 ran and not checked, 11143 not run, 0 of functions that no test reaches
+  ends:   2001 checked, 4 ran and not checked, 7 not run, 64 that a test makes itself
+  routes that no test checks and whose end one does: 10873
+
+outcomes
+  routes: 746 checked, 25 ran and not checked, 17904 not run, 0 of functions that no test reaches
+  ends:   126 checked, 8 ran and not checked, 7 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 10327
+
+ran and not in the inventory: 1144, 943 of them repeat a function
+limitations: 166 recursion (error), 349 recursion (outcome), 28 unresolved (error), 90 unresolved (outcome)
+
+== scripts/audit-routes.py -std std <baseline>/routes-gcc   (step 64.1, revision 210c7033c3fe)
+169 packages, 3 of them with partial evidence
+
+errors
+  routes: 1890 checked, 1061 ran and not checked, 11558 not run, 0 of functions that no test reaches
+  ends:   1609 checked, 165 ran and not checked, 35 not run, 168 that a test makes itself
+  routes that no test checks and whose end one does: 7941
+
+outcomes
+  routes: 109 checked, 98 ran and not checked, 18343 not run, 0 of functions that no test reaches
+  ends:   96 checked, 19 ran and not checked, 21 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 5790
+
+ran and not in the inventory: 175, 39 of them repeat a function
+limitations: 122 recursion (error), 338 recursion (outcome), 28 unresolved (error), 88 unresolved (outcome)
+
+== scripts/audit-routes.py -std std <after>/routes-gcc
+181 packages, 0 of them with partial evidence
+
+errors
+  routes: 5285 checked, 124 ran and not checked, 11176 not run, 0 of functions that no test reaches
+  ends:   2001 checked, 4 ran and not checked, 7 not run, 64 that a test makes itself
+  routes that no test checks and whose end one does: 10881
+
+outcomes
+  routes: 746 checked, 25 ran and not checked, 17904 not run, 0 of functions that no test reaches
+  ends:   126 checked, 8 ran and not checked, 7 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 10327
+
+ran and not in the inventory: 1144, 943 of them repeat a function
+limitations: 166 recursion (error), 349 recursion (outcome), 28 unresolved (error), 90 unresolved (outcome)
+
+== scripts/audit-routes.py -std std <baseline>/routes-clang   (step 64.1, revision 210c7033c3fe)
+169 packages, 3 of them with partial evidence
+
+errors
+  routes: 1890 checked, 1066 ran and not checked, 11552 not run, 0 of functions that no test reaches
+  ends:   1609 checked, 165 ran and not checked, 35 not run, 168 that a test makes itself
+  routes that no test checks and whose end one does: 7942
+
+outcomes
+  routes: 109 checked, 99 ran and not checked, 18342 not run, 0 of functions that no test reaches
+  ends:   96 checked, 20 ran and not checked, 20 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 5789
+
+ran and not in the inventory: 174, 39 of them repeat a function
+limitations: 122 recursion (error), 338 recursion (outcome), 28 unresolved (error), 88 unresolved (outcome)
+
+== scripts/audit-routes.py -std std <after>/routes-clang
+181 packages, 0 of them with partial evidence
+
+errors
+  routes: 5285 checked, 127 ran and not checked, 11212 not run, 0 of functions that no test reaches
+  ends:   2001 checked, 4 ran and not checked, 7 not run, 64 that a test makes itself
+  routes that no test checks and whose end one does: 10933
+
+outcomes
+  routes: 746 checked, 25 ran and not checked, 17904 not run, 0 of functions that no test reaches
+  ends:   126 checked, 8 ran and not checked, 7 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 10327
+
+ran and not in the inventory: 1146, 944 of them repeat a function
+limitations: 166 recursion (error), 349 recursion (outcome), 28 unresolved (error), 90 unresolved (outcome)
+
+== scripts/audit-routes.py -list -std std <after>/routes-native: the ends that no test checks
+    not run      7  -  Certificate.buildChains.SignatureLimit
+    ran        610  -  Decoder.unmarshal.Depth
+    not run      1  -  StartCPUProfile.NoMemory
+    not run      6  -  Transport.dialClientConn->Transport.dialTLS.UnexpectedProtocol
+    not run      1  -  WriteHeapProfile->WriteHeapBlocks.NoMemory
+    not run      4  -  Encoder.Encode->printer.marshalValue->printer.marshalAttr.Depth
+    ran        505  -  Encoder.Encode->printer.marshalValue.Depth
+    ran          1  net/http  Server.Serve.Failed
+    not run      4  thread  Cmd.Start.StartFailed
+    not run      1  thread  DumpRequestOut.StartFailed
+    ran          1  thread  startHandler.StartFailed
+    not run      1  -  Ignore->ignoreSignal.Silenced
+    ran        142  thread  ClientConn.Close->ClientConn.closeForError->clientStream.abortStreamLocked->clientStream.closeReqBodyLocked->ClientConn.startCloseReqBody.Started
+    ran         18  thread  ClientConn.RoundTrip->ClientConn.roundTrip->clientStream.cleanupWriteRequest->ClientConn.goAwayAndClose->ClientConn.startGoAwayWriter.Started
+    not run      4  thread  clientConnPool.GetClientConn->clientConnPool.getClientConn->clientConnPool.getStartDialLocked.Started
+    ran          4  thread  Transport.RoundTrip->persistConn.send->outgoing.start.Started
+    not run      2  thread  Transport.RoundTrip->persistConn.roundTrip->persistConn.settle->persistConn.rest.Started
+    ran          1  thread  Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler.Started
+    ran        183  thread  Transport.AddConn->clientConnPool.addConnIfNeeded->bgSet.add.Joined
+    ran         55  thread  persistConn.close->outgoing.stop.Joined
+    not run      4  thread  Transport.RoundTrip->persistConn.roundTrip->outgoing.wroteRequest.Joined
+    not run      2  thread  Transport.RoundTrip->persistConn.roundTrip->persistConn.readResponse->persistConn.awaitWatcher.Joined
+    not run     52  thread  persistConn.close.Joined
+    ran          3  thread  Transport.RoundTrip->persistConn.roundTrip.Joined
+    not run   7439  thread  serverConn.free->serverConn.freeStream.Joined
+    ran          1  thread  Server.serveConn->serverConn.serve->serverConn.processFrameFromReader->serverConn.processFrame->serverConn.processHeaders->serverConn.scheduleHandler->serverConn.startHandler->serverConn.startHandler.func1->serverConn.runHandler.Joined
+
+== What became of each route of the baseline (native), by package: routes that are checked now
+package	not run->checked	ran->checked	new->checked	checked->other
+archive/tar	2	17	57	0
+archive/zip	22	12	48	0
+bufio	0	2	0	0
+compress/gzip	3	3	0	0
+compress/lzw	0	1	0	0
+compress/zlib	3	5	0	0
+crypto/ed25519	1	1	0	0
+crypto/internal/bigmod	0	2	0	0
+crypto/internal/drbg	0	1	0	0
+crypto/internal/ecdh	13	0	0	0
+crypto/internal/ecdsa	12	1	0	0
+crypto/internal/nistec	0	4	0	0
+crypto/internal/rsa	0	19	0	0
+crypto/internal/sha3	3	0	0	0
+crypto/rand	0	2	0	0
+crypto/rsa	347	30	0	0
+crypto/sha3	2	0	0	0
+crypto/tls	516	371	575	0
+crypto/x509	141	67	0	0
+database/sql	156	128	196	0
+database/sql/driver	0	1	0	0
+destiny/cmd/destiny	4	2	5	0
+encoding/binary	1	2	0	0
+encoding/csv	7	0	0	0
+encoding/json	4	1	0	0
+encoding/pem	0	6	0	0
+encoding/xml	110	22	82	0
+flag	1	15	0	0
+fmt	29	4	0	0
+html/template	38	3	17	0
+image	0	1	0	0
+image/gif	10	31	35	0
+image/jpeg	5	16	16	0
+image/png	9	43	33	0
+internal/dnsmessage	0	13	0	0
+internal/hpack	16	4	0	0
+internal/testfaults	0	0	4	0
+io	0	7	14	0
+io/fs	2	6	34	0
+log	1	1	1	0
+log/slog	10	0	0	0
+math/big	0	4	0	0
+mime	37	5	12	0
+mime/multipart	26	13	2	0
+mime/quotedprintable	0	2	4	0
+net	383	153	124	0
+net/http	101	129	70	0
+net/http/cookiejar	2	2	0	0
+net/http/httptest	32	2	11	0
+net/http/httputil	4	1	0	0
+net/http/internal	1	0	3	0
+net/http/internal/http2	17	56	3	0
+net/http/internal/httpcommon	0	1	0	0
+net/textproto	23	12	2	0
+net/url	0	2	0	0
+os	116	30	32	0
+os/exec	68	25	15	0
+os/signal	0	0	5	0
+path/filepath	9	9	0	0
+regexp	73	10	0	0
+strings	0	7	0	0
+testing/fstest	0	2	0	0
+testing/fuzzhost	6	0	0	0
+text/tabwriter	0	1	0	0
+text/template	0	0	76	0
+text/template/parse	0	0	94	0
+vare/load	87	1	0	0
+vare/scanner	3	0	0	0
+total {'absent->checked': 1570, 'absent->not run': 3220, 'absent->ran': 313, 'checked->checked': 2014, 'not run->checked': 2456, 'not run->not run': 26397, 'not run->ran': 36, 'ran->checked': 1311, 'ran->not run': 9, 'ran->ran': 351}
+
+== An assertion taken away for a moment (mime): the route goes back from checked to ran
+## mime, mime/varemara_outcomes_test.vare
+  with the assertions:
+    errors checked 39 ran 0 not run 12
+    outcomes checked 20 ran 0 not run 0
+    checked initMime->initMimeUnix->loadMimeGlobsFile->Open->OpenFile.Opened
+    checked loadMimeFile->Open->OpenFile.Opened
+  without them:
+    errors checked 39 ran 0 not run 12
+    outcomes checked 0 ran 20 not run 0
+    ran initMime->initMimeUnix->loadMimeGlobsFile->Open->OpenFile.Opened
+    ran loadMimeFile->Open->OpenFile.Opened
+## mime, mime/varemara_test.vare
+  with the assertions:
+    errors checked 39 ran 0 not run 12
+    outcomes checked 20 ran 0 not run 0
+    checked AddExtensionType->setExtensionType->ParseMediaType.DuplicateParamName
+  without them:
+    errors checked 19 ran 20 not run 12
+    outcomes checked 20 ran 0 not run 0
+    ran AddExtensionType->setExtensionType->ParseMediaType.DuplicateParamName
+
+== The sanitizers on the packages that this step changed (gcc -sanitize; clang -sanitize-threads for those with threads)
+pass archive/tar gcc -sanitize
+pass bufio gcc -sanitize
+pass compress/gzip gcc -sanitize
+pass compress/lzw gcc -sanitize
+pass compress/lzw clang -sanitize-threads
+pass compress/zlib gcc -sanitize
+pass compress/zlib clang -sanitize-threads
+pass crypto/cipher gcc -sanitize
+pass crypto/ed25519 gcc -sanitize
+pass crypto/internal/bigmod gcc -sanitize
+pass crypto/internal/drbg gcc -sanitize
+pass crypto/internal/ecdh gcc -sanitize
+pass crypto/internal/ecdsa gcc -sanitize
+pass crypto/internal/nistec gcc -sanitize
+pass crypto/internal/rsa gcc -sanitize
+pass crypto/internal/sha3 gcc -sanitize
+pass crypto/rand gcc -sanitize
+pass crypto/rand clang -sanitize-threads
+pass crypto/rsa gcc -sanitize
+pass crypto/sha3 gcc -sanitize
+pass crypto/tls gcc -sanitize
+pass crypto/tls clang -sanitize-threads
+pass database/sql/driver gcc -sanitize
+pass encoding/binary gcc -sanitize
+pass encoding/csv gcc -sanitize
+pass encoding/json gcc -sanitize
+pass encoding/pem gcc -sanitize
+pass encoding/xml gcc -sanitize
+pass encoding/xml clang -sanitize-threads
+pass flag gcc -sanitize
+pass fmt gcc -sanitize
+pass image gcc -sanitize
+pass image clang -sanitize-threads
+pass image/gif gcc -sanitize
+pass image/jpeg gcc -sanitize
+pass image/png gcc -sanitize
+pass image/png clang -sanitize-threads
+pass internal/dnsmessage gcc -sanitize
+pass internal/hpack gcc -sanitize
+pass internal/testfaults gcc -sanitize
+pass internal/testfaults clang -sanitize-threads
+pass internal/testroutes gcc -sanitize
+pass io gcc -sanitize
+pass io/fs gcc -sanitize
+pass log gcc -sanitize
+pass log/slog gcc -sanitize
+pass log/slog clang -sanitize-threads
+pass math/big gcc -sanitize
+pass mime/quotedprintable gcc -sanitize
+pass net/http gcc -sanitize
+pass net/http clang -sanitize-threads
+pass net/http/cookiejar gcc -sanitize
+pass net/http/httptest gcc -sanitize
+pass net/http/httptest clang -sanitize-threads
+pass net/http/httputil gcc -sanitize
+pass net/http/httputil clang -sanitize-threads
+pass net/http/internal gcc -sanitize
+pass net/http/internal clang -sanitize-threads
+pass net/http/internal/http2 gcc -sanitize
+FAIL net/http/internal/http2 clang -sanitize-threads ThreadSanitizer: reported 3 warnings
+pass net/http/internal/httpcommon gcc -sanitize
+pass net/url gcc -sanitize
+pass regexp gcc -sanitize
+pass runtime gcc -sanitize
+pass strings gcc -sanitize
+pass testing/fstest gcc -sanitize
+pass text/tabwriter gcc -sanitize
+pass text/template/parse gcc -sanitize
+net/http/internal/http2 clang -sanitize-threads: three reports of a race in TestOwnRoutesOfProcessFrame (a handler thread and
+the test took blocks of the same arena), repaired in 1804950c; the package then passes.
+Earlier in the step, with the same commands: internal/testoutcomes, path/filepath, mime, archive/zip, mime/multipart,
+testing/fuzzhost, vare/scanner, destiny/cmd/destiny, text/template, html/template, crypto/x509, net/textproto, vare/load,
+os, os/exec, os/signal, net, database/sql: pass.

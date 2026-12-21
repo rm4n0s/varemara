@@ -81,12 +81,14 @@ func TestEvidenceBuildIsConstant(t *testing.T) {
 // TestEvidenceChecks lowers the tests of testdata/coverage/evidence/checks
 // with and without Options.Evidence (SPEC §28.3, step 61.4). With it, each
 // check of the route of an error that the test file makes (eight: HasRoute,
-// the route cases of a switch, the one of the helper) hands the error to
+// the route cases of a switch, the one of the helper), and the one of the
+// helper of package asserts, whose file imports testing (step 64.4), hands the error to
 // runtime.evidenceCheckError when it finds its route, and each question of
 // destiny that the file asks (nine) has the address of its place in the
 // context during the call, and nothing after it. The table has the places of
-// both, seventeen. The functions of the package that ask the same have none
-// of this, and neither has the program without evidence.
+// both, eighteen. The functions of the package that ask the same have none
+// of this, and neither has the program without evidence, nor the helper of
+// asserts in a file that does not import testing.
 func TestEvidenceChecks(t *testing.T) {
 	dump := func(opts lower.Options) string {
 		t.Helper()
@@ -121,10 +123,10 @@ func TestEvidenceChecks(t *testing.T) {
 		re         *regexp.Regexp
 		plain, got int
 	}{
-		{"checks of errors", checkCall, 0, 8},
+		{"checks of errors", checkCall, 0, 9},
 		{"questions of destiny", query, 0, 9},
-		{"places in the table", regexp.MustCompile(`&@runtime_evidence_sites\[`), 0, 17},
-		{"tables", regexp.MustCompile(`global runtime_evidence_sites \[17\]`), 0, 1},
+		{"places in the table", regexp.MustCompile(`&@runtime_evidence_sites\[`), 0, 18},
+		{"tables", regexp.MustCompile(`global runtime_evidence_sites \[18\]`), 0, 1},
 	} {
 		if n := len(tt.re.FindAllString(plain, -1)); n != tt.plain {
 			t.Errorf("%s: %d in the program without evidence, want %d", tt.name, n, tt.plain)

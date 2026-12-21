@@ -58,11 +58,11 @@ Every package has a result for every mode: 188 in each line. The routes are thos
 | 4 | `text/template`, `text/template/parse` | `evidenceExit` of the runtime and `Merge.openOf` of `tools/routes` | `varemara routes` goes past 8 GB, and does not end in 1800 s: a test nests 5000 levels deep, and each function that the error leaves writes the rest of its route | the runtime and the tool | 64.2 | repaired in 64.2: a route of more than 64 steps is written once, and what follows says how much of it is left (`TestEvidenceOfARecursion`); 40 s and 0.8 GB, and 17 s and 0.6 GB |
 | 5 | 16 packages | the column "Tests" below | no test of their own | the library | 64.2 | 64.2: six have tests now (`cpu`, `crypto/cryptobyte/asn1`, `crypto/internal/constanttime`, `crypto/internal/hkdf`, `database/sql/internal`, `net/http/internal/testcert`); the other ten are run by the tests named in its entry |
 | 6 | 173 packages | the column "Ownership" below | 12,046 parameters and results without a declaration of ownership: 8,752 parameters and 3,294 results. No declaration that there is is broken, and the default checks of `vet` find nothing | the library | 64.3 | 64.3: 9,000 declared, 3,136 listed with a reason (below) |
-| 7 | 70 packages | the columns "Errors" and "Outcomes" below | 1,067 routes of errors and 98 of outcomes that a test ran and none checked; 11,565 and 18,343 that none ran | the library | 64.4 | open |
-| 8 | 30 packages | `unmatched` of their JSON | 174 routes that ran and that no search found | to be found out: the library or `vare/routes` | 64.4 | open |
-| 9 | `encoding/xml`, `net/textproto` | the limit of a stream, 1,048,576 records | 3,214,163 and 1,849,094 records left out: their evidence is partial | the options of the audit | 64.4 | open |
-| 10 | `crypto/tls`, `log`, `maps`, `net/http`, `net/http/httptest`, `net/http/httputil`, `net/http/internal/http2`, `net/textproto`, `testing`, `testing/fstest` | `limitations` of their JSON | 116 calls whose function the source does not say, so the count of the possible routes is partial | to be found out, for each call | 64.4 | open |
-| 11 | `database/sql`, `net`, `net/http`, `net/http/internal/http2` | 56 routes | they ran with one backend and not with another. The checked routes are the same with all five builds: what differs is which of two threads was first | the tests, where a route can be made certain | 64.4 | open |
+| 7 | 70 packages | the columns "Errors" and "Outcomes" below | 1,067 routes of errors and 98 of outcomes that a test ran and none checked; 11,565 and 18,343 that none ran | the library | 64.4 | 64.4: 5,285 routes of errors and 746 of outcomes checked, and every end that a test can make but six (below, "Routes after step 64.4"); two bugs found and repaired |
+| 8 | 30 packages | `unmatched` of their JSON | 174 routes that ran and that no search found | to be found out: the library or `vare/routes` | 64.4 | 64.4: neither is wrong. Of the 1,144 now, 943 go through a function a second time (a recursion, which the inventory cuts at its first repetition), and the others end in a type of a test or a function that a test passes in |
+| 9 | `encoding/xml`, `net/textproto` | the limit of a stream, 1,048,576 records | 3,214,163 and 1,849,094 records left out: their evidence is partial | the options of the audit | 64.4 | repaired in 64.4: a record that a run repeats is written once, and no package has partial evidence |
+| 10 | `crypto/tls`, `log`, `maps`, `net/http`, `net/http/httptest`, `net/http/httputil`, `net/http/internal/http2`, `net/textproto`, `testing`, `testing/fstest` | `limitations` of their JSON | 116 calls whose function the source does not say, so the count of the possible routes is partial | to be found out, for each call | 64.4 | 64.4: each is a function that the program gives (a hook of a `Dialer`, of a `Server` or of a TLS `Config`, a function of `maps` or `testing`), whose errors are the program's: a limitation of the count, recorded (118 now) |
+| 11 | `database/sql`, `net`, `net/http`, `net/http/internal/http2` | 56 routes | they ran with one backend and not with another. The checked routes are the same with all five builds: what differs is which of two threads was first | the tests, where a route can be made certain | 64.4 | 64.4: the checked routes are the same with the three builds (5,285); what ran without a check differs by up to three routes, in the order of threads. A route that depends on that order is asked for through what holds in every order (below) |
 | 12 | the 45 packages with threads | gcc | the thread sanitizer of gcc is not installed on this machine; clang's ran | the machine | none | recorded |
 
 ## Ownership after step 64.3
@@ -84,6 +84,35 @@ Every parameter and result of the baseline was decided from its body and its doc
 | K | 114 results | the body does not say: it comes from an interface, a function value or the system | `reflect`, `runtime` | `TestGivenToAFunction` |
 
 What the declarations found: ten functions dropped a block on a way out (`html/template`: the filters of CSS and of names and the context of a tag; `text/template/parse.useVar`; `vare/{doc,printer,types}`), all of them in memory that an arena takes back, so nothing grew. They give it back now, or do not make it. In `tools`, one name of a file was not freed. Of 584 programs of `testdata/run` and the examples, `vet` names eight results that a test program never frees, and all eight are right.
+
+## Routes after step 64.4
+
+Every route that a test ran is checked whole where it can be, and every end that a test can reach has a test that checks it whole: the function that fails or grows, with its tag, through at least one of its callers. The numbers are those of `scripts/audit-routes.py` over the reports of `varemara routes -json` of every package (`scripts/audit-std.sh -modes routes-native,routes-gcc,routes-clang -memory 8 -jobs 4 -timeout 900`), with the native backend; gcc and clang check the same routes.
+
+| | Baseline (64.1) | After 64.4 |
+|---|---|---|
+| Packages with a report | 168, 3 of them partial | 181, none partial |
+| Routes of errors: checked / ran, not checked / not run | 1,890 / 1,067 / 11,565 | 5,285 / 124 / 11,143 |
+| Ends of errors: checked / ran, not checked / not run | 1,609 / 165 / 35 | 2,001 / 4 / 7 |
+| Routes of outcomes: checked / ran, not checked / not run | 109 / 98 / 18,343 | 746 / 25 / 17,904 |
+| Ends of outcomes: checked / ran, not checked / not run | 96 / 20 / 20 | 126 / 8 / 7 |
+| Ran and in no route of the inventory | 174 | 1,144, 943 of them through a recursion |
+
+**What is left, and why.** A route that is not checked and whose end is checked is a way to the same statement through another caller, a loop of the library that catches the error, a recursion that the inventory cuts, or an order of two threads: 10,873 of errors and 10,327 of outcomes. `net/http/internal/http2` alone has 7,439 routes to the one `Join` of a stream that the server frees, one for every frame after which the stream may end. A test asks for the ways that its every run takes, and for what holds in every order: each thread that was started is joined, each file that was opened is closed (`internal/testoutcomes`: `Grown`, `Whole`, `Joined`, `Closed`); the harnesses of `net/http` and of its HTTP/2 ask that in every test. The ends that no test checks:
+
+| End | State | Why |
+|---|---|---|
+| `crypto/x509` `Certificate.buildChains.SignatureLimit` | not run | a recursion: a test makes it (`Certificate.buildChains->Certificate.buildChains.SignatureLimit`, in Go's chains of the same subject and key) and checks it, on a route that the inventory cuts at its first repetition |
+| `encoding/xml` `Decoder.unmarshal.Depth`, `printer.marshalValue.Depth`, `printer.marshalAttr.Depth` | ran or not run | a recursion: the tests make each one, at a depth that the inventory does not follow, and check its tag and the function that fails |
+| `runtime/pprof` `StartCPUProfile.NoMemory`, `WriteHeapBlocks.NoMemory` | not run | memory of the system, which no allocator of a test gives |
+| `net/http/internal/http2` `Transport.dialTLS.UnexpectedProtocol` | not run | it fails in the thread of a dial (`getStartDialLocked.func1`), which the inventory does not follow: `TestPoolDialUnexpectedProtocol` makes it and checks it there |
+| `os/exec` `Cmd.Start.StartFailed`, `net/http/httputil` `DumpRequestOut.StartFailed` | not run | the threads take their blocks from the heap on purpose (others still write when the caller gives its memory back), and a test cannot make the heap refuse them |
+| `net/http` `startHandler.StartFailed` | ran | `TimeoutHandler` answers 503 and keeps the error to itself: `TestNoThreadForTheTimeoutHandler` checks the answer |
+| `net/http` `Server.Serve.Failed` | ran | the error of a listener of a test, which `Serve` passes on; checked for the listeners of the library |
+| `os/signal` `Ignore->ignoreSignal.Silenced` | not run | not a way: `Ignore` gives `ignoreSignal` to `cancel` as a value, and the route that a program takes (`Ignore->cancel->cancel.func1->ignoreSignal.Silenced`) is checked |
+| the starts and joins of threads of `net/http` and `net/http/internal/http2` (15) | ran or not run | which thread ends first, or whether a connection is still there for the next request; `Joined` checks that each one is joined |
+
+**What it found.** A `Dialer` without a resolver, and so `net.Dial`, ignored a `DefaultResolver` that the program had replaced (repaired, `TestWholeOfSocketsByName`). The thread that reads a connection of the HTTP/2 client, and those that write its PING and GOAWAY, recorded on the tree of the request that started them, which the program frees before the connection ends: a use after free (repaired, `TestConnectionOutlivesTheTree`). The whole run of M63 had found a third, in HTTP/2 as well (`docs/QUESTIONS.md`, 914). The new tests made mistakes of their own, which the sanitizers found: a race on an arena, two frees of the same block, a block on the stack that outlived its test; and one test asked for routes that only files of earlier runs made. All are repaired.
 
 ## The packages
 

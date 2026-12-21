@@ -73,6 +73,10 @@ var threadPackages = map[string]bool{
 	"std/net/http/httptest": true,
 	"std/net/http/httputil": true,
 	"std/net/http/internal": true,
+	// The helpers of the tests (step 64.4): threads that are started and joined,
+	// and an allocator that refuses the blocks of threads.
+	"std/internal/testfaults":   true,
+	"std/internal/testoutcomes": true,
 	// Threads that share one jar.
 	"std/net/http/cookiejar": true,
 	// A connection has a thread that reads, one that writes and one for each stream (step 41.8).
