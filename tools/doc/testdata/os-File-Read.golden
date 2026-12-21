@@ -6,4 +6,6 @@ func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed grows Re
     At end of file, Read fails with EOF, which is [io.Reader]'s:
     err.Tag == io.Reader.Read.EOF.
 
+    vet:borrow b
+
 can't: File.Read.Closed, File.Read.EOF, File.Read.Failed, File.Read.Invalid

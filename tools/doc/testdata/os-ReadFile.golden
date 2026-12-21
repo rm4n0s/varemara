@@ -11,4 +11,7 @@ func ReadFile(name string, a mem.Allocator = context.allocator) []byte cant
     with free(data, a). The contents of an empty file are no memory. Nothing is
     allocated when ReadFile fails.
 
+    vet:borrow name
+    vet:result 1 own
+
 can't: File.Read.Closed, File.Read.EOF, File.Read.Failed, File.Read.Invalid, OpenFile.Exist, OpenFile.Failed, OpenFile.Invalid, OpenFile.NotExist, OpenFile.Permission
