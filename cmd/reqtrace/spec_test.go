@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,8 +14,10 @@ import (
 )
 
 const (
-	specFile = "../../docs/SPEC.md"
-	listFile = "../../docs/qualification/requirements.tsv"
+	specFile   = "../../docs/SPEC.md"
+	listFile   = "../../docs/qualification/requirements.tsv"
+	readmeFile = "../../std/README.md"
+	stdDir     = "../../std"
 )
 
 // TestReadSpec reads small documents: where a mark stands decides what
@@ -190,11 +194,19 @@ func TestTheList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	table, err := os.ReadFile(readmeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	library, err := readLibrary(string(table))
+	if err != nil {
+		t.Fatal(err)
+	}
 	old, err := readList(string(text))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rules, err := merge(old, spec)
+	rules, err := merge(old, append(spec, library...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,13 +214,16 @@ func TestTheList(t *testing.T) {
 		t.Errorf("%s is not what the command writes from %s: run go run ./cmd/reqtrace list", listFile, specFile)
 	}
 	seen := map[string]bool{}
-	for i, r := range old {
+	count := map[string]int{}
+	for _, r := range old {
 		if seen[r.ID] {
 			t.Errorf("%s stands twice in the list", r.ID)
 		}
 		seen[r.ID] = true
-		if idNumber(r.ID) != i+1 {
-			t.Errorf("row %d is %s: the numbers have a gap", i+1, r.ID)
+		prefix := r.ID[:3]
+		count[prefix]++
+		if idNumber(r.ID) != count[prefix] {
+			t.Errorf("%s is the rule number %d of its kind: the numbers have a gap", r.ID, count[prefix])
 		}
 	}
 }
@@ -245,7 +260,12 @@ func TestNoMarkOutsideTheRules(t *testing.T) {
 // markedChapters are the chapters of the specification whose rules are
 // marked: each of their list items and table rows has a mark or says
 // that it has no rule.
-var markedChapters = map[string]bool{"4": true, "5": true, "6": true, "7": true, "8": true, "9": true, "10": true, "11": true, "12": true}
+// §23 is marked by the steps that build its targets (step 34.6 on).
+var markedChapters = map[string]bool{
+	"4": true, "5": true, "6": true, "7": true, "8": true, "9": true, "10": true, "11": true, "12": true,
+	"13": true, "14": true, "15": true, "16": true, "17": true, "21": true, "22": true,
+	"24": true, "25": true, "26": true, "27": true, "28": true,
+}
 
 // TestEveryItemHasAMark: every list item and table row of the marked
 // chapters is a rule or says that it is none (<!--no rule-->), so that no
@@ -282,6 +302,97 @@ func TestUnmarked(t *testing.T) {
 	}
 }
 
+// TestReadLibrary reads a small table of packages.
+func TestReadLibrary(t *testing.T) {
+	head := "# The library\n\n| Package | Tier | From | Rule |\n|---|---|---|---|\n"
+	doc := head + "| `runtime` | 0 | Varemara's own (SPEC §16.6) | `VL-0001`: does what SPEC §16.6 says |\n" +
+		"| `strings` | 1 | Go 1.27.3 | `VL-0002`: does what Go's package does, but for what its `PORT.md` lists |\n" +
+		"\n| Not ported | Why |\n|---|---|\n| `plugin` | no |\n"
+	rules, err := readLibrary(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Rule{
+		{ID: "VL-0001", Section: "16.6", Need: needBoth, State: stateInForce, Text: "`runtime`: does what SPEC §16.6 says", Line: 5},
+		{ID: "VL-0002", Section: "17.1", Need: needBoth, State: stateInForce, Text: "`strings`: does what Go's package does, but for what its `PORT.md` lists", Line: 6},
+	}
+	if len(rules) != len(want) {
+		t.Fatalf("got %+v", rules)
+	}
+	for i := range want {
+		if rules[i] != want[i] {
+			t.Errorf("rule %d:\n got %+v\nwant %+v", i, rules[i], want[i])
+		}
+	}
+	_, err = readLibrary(head + "| `strings` | 1 | Go 1.27.3 | no rule here |\n")
+	assertRoute(t, err, "readLibrary."+tagLibraryRowWithoutRule)
+	_, err = readLibrary(head + "| `a` | 1 | Go | `VL-0001`: x |\n| `b` | 1 | Go | `VL-0001`: y |\n")
+	assertRoute(t, err, "readLibrary."+tagMarkTwice)
+}
+
+// TestLibraryRules: every package of std that a program can import has its
+// VL- rule, and every VL- rule names a package of std.
+func TestLibraryRules(t *testing.T) {
+	table, err := os.ReadFile(readmeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := readLibrary(string(table))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruled := map[string]bool{}
+	for _, r := range rules {
+		pkg := strings.Trim(strings.SplitN(r.Text, ":", 2)[0], "`")
+		ruled[pkg] = true
+		if !hasSource(t, filepath.Join(stdDir, filepath.FromSlash(pkg))) {
+			t.Errorf("%s names %s, which is no package of std", r.ID, pkg)
+		}
+	}
+	err = filepath.WalkDir(stdDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(stdDir, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".") && rel != "." {
+			return filepath.SkipDir
+		}
+		importable := rel != "." && !slices.Contains(strings.Split(rel, "/"), "internal")
+		if importable && hasSource(t, path) && !ruled[rel] {
+			t.Errorf("the package %s has no VL- rule in the table of std/README.md", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) < 100 {
+		t.Errorf("only %d rules of packages", len(rules))
+	}
+}
+
+// hasSource says whether a directory has a .vare file that is no test file.
+func hasSource(t *testing.T, dir string) bool {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".vare") && !strings.HasSuffix(e.Name(), "_test.vare") {
+			return true
+		}
+	}
+	return false
+}
+
 // TestCommand runs the command on files of a temporary directory.
 func TestCommand(t *testing.T) {
 	dir := t.TempDir()
@@ -303,6 +414,15 @@ func TestCommand(t *testing.T) {
 	out.Reset()
 	if code := run([]string{"mark", "-next", "-spec", spec, "-list", list}, &out, io.Discard); code != exitOK || out.String() != "VR-0003\n" {
 		t.Errorf("mark -next: exit %d, %q", code, out.String())
+	}
+
+	// The rules of the packages come from the README of the library.
+	readme := write(t, filepath.Join(dir, "README.md"), "| Package | From | Rule |\n|---|---|---|\n| `strings` | Go 1.27.3 | `VL-0001`: does what Go's package does, but for what its `PORT.md` lists |\n")
+	if code := run([]string{"list", "-spec", spec, "-readme", readme, "-list", list}, &out, &out); code != exitOK {
+		t.Fatalf("list: exit %d: %s", code, out.String())
+	}
+	if got, _ := os.ReadFile(list); string(got) != listHeader+"\nVL-0001\t17.1\tboth\tin force\t`strings`: does what Go's package does, but for what its `PORT.md` lists\n"+want[len(listHeader)+1:] {
+		t.Errorf("list with a README wrote\n%s", got)
 	}
 
 	// A rule taken away by hand: its line says withdrawn, and the next
@@ -354,6 +474,8 @@ func TestCommandErrors(t *testing.T) {
 		{"a list that is a directory", []string{"list", "-spec", spec, "-list", dir}, "command->list->load." + tagListReadFailed},
 		{"a list that cannot be written", []string{"list", "-spec", spec, "-list", filepath.Join(readOnly, "r.tsv")}, "command->list." + tagListWriteFailed},
 		{"a mark that is wrong", []string{"mark", "-next", "-spec", write(t, filepath.Join(dir, "bad.md"), "## 4\nA.<!--VR-1-->\n")}, "command->markNext->load->readSpec->marksOf." + tagBadMark},
+		{"a README that is a directory", []string{"list", "-spec", spec, "-readme", dir}, "command->list->load." + tagReadmeReadFailed},
+		{"a table of packages with a row without a rule", []string{"list", "-spec", spec, "-readme", write(t, filepath.Join(dir, "README.md"), "| Package | From | Rule |\n|---|---|---|\n| `x` | Go | none |\n")}, "command->list->load->readLibrary." + tagLibraryRowWithoutRule},
 		{"a line of the list that is wrong", []string{"mark", "-next", "-spec", spec, "-list", write(t, filepath.Join(dir, "bad.tsv"), "x\n")}, "command->markNext->load->readList." + tagBadListLine},
 	}
 	for _, tt := range tests {

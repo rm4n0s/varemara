@@ -2,11 +2,15 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/rm4n0s/errors"
 )
+
+// idRe is an identifier of a rule of the specification or of a package.
+var idRe = regexp.MustCompile(`^V[RL]-[0-9]{4}$`)
 
 // listHeader is the first line of requirements.tsv.
 const listHeader = "identifier\tsection\tneed\tstate\ttext"
@@ -23,7 +27,7 @@ func readList(text string) ([]Rule, error) {
 			continue
 		}
 		f := strings.Split(line, "\t")
-		if len(f) != 5 || !markFullRe.MatchString("<!--"+f[0]+"-->") {
+		if len(f) != 5 || !idRe.MatchString(f[0]) {
 			return nil, errors.New(tagBadListLine, "a line of the list is not identifier, section, need, state and text", "line", i+1)
 		}
 		switch f[2] {
@@ -75,12 +79,15 @@ func formatList(rules []Rule) string {
 	return b.String()
 }
 
-// nextID is the first number that neither the specification nor the
-// list has used.
+// nextID is the first number of a rule of the specification (VR-) that
+// neither the specification nor the list has used.
 func nextID(old, spec []Rule) string {
 	top := 0
 	for _, list := range [][]Rule{old, spec} {
 		for _, r := range list {
+			if !strings.HasPrefix(r.ID, "VR-") {
+				continue
+			}
 			if n := idNumber(r.ID); n > top {
 				top = n
 			}

@@ -4,20 +4,22 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 
 | Document | What it is | The command that writes it again |
 |---|---|---|
-| `requirements.tsv` | the rules of `docs/SPEC.md` with their identifiers (SPEC §22.2) | `go run ./cmd/reqtrace list` |
+| `requirements.tsv` | the rules of `docs/SPEC.md` and the packages of the library with their identifiers (SPEC §22.2) | `go run ./cmd/reqtrace list` |
 | `claims-allowed.tsv` | the sentences that have one of the words of SPEC §22.1 and claim nothing, each with its reason | by hand: `go test ./docs -run TestClaims` lists the sentences that it lacks |
 
 ## `requirements.tsv`
 
 A line for each rule, after a line with the names of the columns, sorted by identifier, the columns separated by a tab:
 
-1. **identifier**: `VR-` and four digits. It means nothing and is never used again.
+1. **identifier**: `VR-` and four digits for a rule of the specification, `VL-` and four digits for a package of the library. It means nothing and is never used again.
 2. **section**: the number of the heading above the mark, `11.5`.
 3. **need**: which backends the rule needs a test with: `front` for a rule about a diagnostic or a tool, `native` or `c` for a rule of one backend, `both` for a rule about what a program does.
 4. **state**: `in force`, or `withdrawn` and the version that took the rule away (`withdrawn 0.13.0`).
 5. **text**: the text that the mark ends, with the marks taken out and the spaces made one.
 
 `go run ./cmd/reqtrace mark -next` prints the next free identifier. `go test ./cmd/reqtrace` fails when the file is not what the command writes, when an identifier stands twice, and when a rule of the file is gone from the specification without being withdrawn.
+
+The rules `VL-` stand in the last column of the table of the packages of `std/README.md`, `` `VL-0042`: does what Go's package does, but for what its `PORT.md` lists `` or `` `VL-0001`: does what SPEC §16.6 says ``, numbered in the order of the table. Their section is the one that the text names, and 17.1 for a port of Go's; their need is `both`; their text is the package and what the column says. A row of that table without a rule is an error (`LibraryRowWithoutRule`), and `go test ./cmd/reqtrace` fails when a package of `std` that a program can import has no rule or a rule names no package (`TestLibraryRules`).
 
 ### How a mark is read
 

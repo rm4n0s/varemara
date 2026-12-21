@@ -1,0 +1,167 @@
+Step 27.3: marks for §13 to §17, §21, §22 and §24 to §28, and the rules of the packages
+========================================================================================
+
+1. Before: step 27.2 (d3aa862c) marks §4 to §12, and std/README.md has no rules of packages.
+
+$ git show d3aa862c:docs/qualification/requirements.tsv | tail -n +2 | wc -l
+1123
+$ git show d3aa862c:std/README.md | grep -c 'VL-'
+0
+
+The tests of this step on the specification and the README of step 27.2:
+$ go test ./cmd/reqtrace -run 'TestEveryItemHasAMark|TestLibraryRules' 2>&1 | grep -c 'neither a mark'; ... | grep -c 'has no VL- rule'
+618
+137
+    spec_test.go:283: SPEC.md:1286 (§13.1): an item or a row with neither a mark nor <!--no rule-->: The program calls nothing of a C library, with either backend. The runtime is Va
+    spec_test.go:283: SPEC.md:1287 (§13.1): an item or a row with neither a mark nor <!--no rule-->: Packages that need an operating system cannot be imported: `os`, `time`, `cancel
+    spec_test.go:283: SPEC.md:1288 (§13.1): an item or a row with neither a mark nor <!--no rule-->: There is no `main` and no start-up code: the program is entered through its expo
+    spec_test.go:369: the package archive/tar has no VL- rule in the table of std/README.md
+    spec_test.go:369: the package archive/zip has no VL- rule in the table of std/README.md
+    spec_test.go:369: the package bufio has no VL- rule in the table of std/README.md
+
+2. After.
+
+$ go run ./cmd/reqtrace list && git diff --stat -- docs/qualification/requirements.tsv
+(exit 0)
+ docs/qualification/requirements.tsv | 2154 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 2154 insertions(+)
+$ tail -n +2 docs/qualification/requirements.tsv | cut -f1 | cut -c1-2 | sort | uniq -c
+    165 VL
+   3112 VR
+$ tail -n +2 docs/qualification/requirements.tsv | grep '^VR' | cut -f2 | sed 's/\..*//' | sort -n | uniq -c
+     75 4
+    342 5
+     62 6
+     47 7
+    115 8
+    167 9
+    121 10
+    106 11
+     88 12
+     34 13
+     95 14
+    102 15
+    309 16
+     89 17
+    156 21
+    203 22
+    119 24
+    247 25
+     22 26
+    231 27
+    382 28
+$ tail -n +2 docs/qualification/requirements.tsv | cut -f3 | sort | uniq -c
+   1649 both
+    132 c
+   1416 front
+     80 native
+$ grep -P '^(VL-0001|VL-0002|VL-0165|VR-1124|VR-1400|VR-1700|VR-1760|VR-1950|VR-2200|VR-2500|VR-2800|VR-3112)\t' docs/qualification/requirements.tsv | cut -c1-180
+VL-0001	16.6	both	in force	`runtime`: does what SPEC §16.6 says
+VL-0002	17.1	both	in force	`runtime/pprof`: does what Go's package does, but for what its `PORT.md` lists
+VL-0165	25.7	both	in force	`vare/mod`: does what SPEC §25.7 says
+VR-1124	13	both	in force	`-target freestanding/amd64` builds a program for a machine without an operating system.
+VR-1400	16.1	front	in force	`-strict-c` | through C, written by the rules of strict C (§22.11)
+VR-1700	17.3	both	in force	A function sets `context.cancel = src.Token()`;
+VR-1760	21	both	in force	a function value | `code unsafe.Pointer`, `env unsafe.Pointer`
+VR-1950	22.3	front	in force	`varemara cover [-uncovered] [-func] <file>...` | reads profiles, adds them up, and prints the shares or what is not covered
+VR-2200	24.6	both	in force	a method that cannot fail stands for a method of an interface that can (§6), `AssignableTo` has Go's rules, and `ConvertibleTo` the conversions that the 
+VR-2500	27.1	front	in force	`varemara test -mem-history N dir/...` keeps up to N recent releases in each test's guarded tracking allocator (§15), shared by its subtests.
+VR-2800	28.2	front	in force	With no usable denominator show `n/a` and JSON `null`.
+VR-3112	28.9	front	in force	each tag of a function that no test reaches counts there as one route that did not run, so that taking away the test of such a function does not raise t
+$ grep -c '<!--no rule-->' docs/SPEC.md
+63
+$ go run ./cmd/reqtrace mark -next
+VR-3113
+
+3. The tests.
+
+$ go test -race -v ./cmd/reqtrace
+--- PASS: TestReadSpec (0.00s)
+--- PASS: TestReadSpecErrors (0.00s)
+--- PASS: TestMerge (0.00s)
+--- PASS: TestTheList (0.24s)
+--- PASS: TestNoMarkOutsideTheRules (0.19s)
+--- PASS: TestEveryItemHasAMark (0.09s)
+--- PASS: TestUnmarked (0.00s)
+--- PASS: TestReadLibrary (0.00s)
+--- PASS: TestLibraryRules (0.03s)
+--- PASS: TestCommand (0.00s)
+--- PASS: TestCommandErrors (0.00s)
+ok  	github.com/rm4n0s/varemara/cmd/reqtrace	1.583s
+$ go test ./cmd/portcheck ./docs
+ok  	github.com/rm4n0s/varemara/cmd/portcheck	7.959s
+ok  	github.com/rm4n0s/varemara/docs	50.614s
+
+4. Deliberate breakages, each made, its test run, and taken back.
+
+--- breakage: the rule of a package taken out of its row (std/README.md)
+$ go test ./cmd/reqtrace -run 'TestTheList|TestLibraryRules'
+--- FAIL: TestTheList (0.02s)
+    spec_test.go:203: a row of the table of the packages has no rule `VL-nnnn`: <text> in its last column
+--- FAIL: TestLibraryRules (0.00s)
+    spec_test.go:342: a row of the table of the packages has no rule `VL-nnnn`: <text> in its last column
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.019s
+FAIL
+
+--- breakage: a rule that names no package (std/README.md)
+$ go test ./cmd/reqtrace -run 'TestLibraryRules'
+--- FAIL: TestLibraryRules (0.01s)
+    spec_test.go:349: VL-0087 names strings2, which is no package of std
+    spec_test.go:369: the package strings has no VL- rule in the table of std/README.md
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.013s
+FAIL
+
+--- breakage: two numbers of packages swapped (std/README.md)
+$ go test ./cmd/reqtrace -run 'TestTheList'
+--- FAIL: TestTheList (0.02s)
+    spec_test.go:203: a rule of a package stands twice
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.021s
+FAIL
+
+--- breakage: the section of a rule of a package not read from its text (cmd/reqtrace/library.go)
+$ go test ./cmd/reqtrace -run 'TestReadLibrary|TestTheList'
+--- FAIL: TestTheList (0.02s)
+    spec_test.go:214: ../../docs/qualification/requirements.tsv is not what the command writes from ../../docs/SPEC.md: run go run ./cmd/reqtrace list
+--- FAIL: TestReadLibrary (0.00s)
+    spec_test.go:324: rule 0:
+         got {ID:VL-0001 Section:17.1 Need:both State:in force Text:`runtime`: does what SPEC §16.6 says Line:5}
+        want {ID:VL-0001 Section:16.6 Need:both State:in force Text:`runtime`: does what SPEC §16.6 says Line:5}
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.027s
+FAIL
+
+--- breakage: the README not read by list (cmd/reqtrace/main.go)
+$ go test ./cmd/reqtrace -run 'TestCommand$'
+--- FAIL: TestCommand (0.00s)
+    spec_test.go:425: list with a README wrote
+        identifier	section	need	state	text
+        VR-0001	4	both	in force	A.
+        VR-0002	4	front	in force	B.
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.005s
+FAIL
+
+--- breakage: a mark of §25 taken out (docs/SPEC.md)
+$ go test ./cmd/reqtrace -run 'TestTheList|TestEveryItemHasAMark'
+--- FAIL: TestTheList (0.02s)
+    spec_test.go:211: a rule in force is gone from the specification without being withdrawn: write "withdrawn <version>" as its state
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.027s
+FAIL
+
+$ git status --short   (after the breakages)
+ M cmd/portcheck/readme_test.go
+ M cmd/reqtrace/list.go
+ M cmd/reqtrace/main.go
+ M cmd/reqtrace/spec_test.go
+ M docs/IMPLEMENTED.md
+ M docs/QUESTIONS.md
+ M docs/SPEC.md
+ M docs/qualification/README.md
+ M docs/qualification/requirements.tsv
+ M std/README.md
+?? cmd/reqtrace/library.go
+?? docs/implemented-proofs/27.3-marks-rest.txt
