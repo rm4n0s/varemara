@@ -1,0 +1,33 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+)
+
+// textDocument/signatureHelp (step 45.4): inside the parentheses of a call, the function and the
+// parameter that the place is at (ide.Signature).
+
+// signatureHelp answers textDocument/signatureHelp, or null outside a call.
+func (s *server) signatureHelp(p TextDocumentPositionParams) any {
+	path := pathOf(p.TextDocument.URI)
+	d := s.docs[path]
+	prog := s.programs[filepath.Dir(path, context.temp)]
+	if d == nil || prog == nil || prog.snap == nil {
+		return nil
+	}
+	line, col := fromProtocol(d.text, p.Position)
+	sig, ok := prog.snap.Signature(path, line, col)
+	if !ok {
+		return nil
+	}
+	a := context.allocator
+	info := SignatureInformation{Label: sig.Label, Documentation: sig.Doc, Parameters: make([]ParameterInformation, 0, len(sig.Params), a)}
+	for _, span := range sig.Params {
+		// The offsets of the protocol count units of UTF-16 of the label.
+		start := units(strings.Bytes(sig.Label[:span[0]], context.temp))
+		end := start + units(strings.Bytes(sig.Label[span[0]:span[1]], context.temp))
+		info.Parameters = appendTo(info.Parameters, a, ParameterInformation{Label: [2]int{start, end}})
+	}
+	return ptr(a, SignatureHelp{Signatures: one(a, info), ActiveParameter: sig.Active})
+}

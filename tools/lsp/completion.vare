@@ -1,0 +1,56 @@
+package main
+
+import "path/filepath"
+
+// textDocument/completion (step 45.4): the names that may be written at the place, with their kind
+// and their type as detail (ide.Complete).
+
+// completion answers textDocument/completion with the list of the names, in the order of
+// ide.Complete.
+func (s *server) completion(p TextDocumentPositionParams) []CompletionItem {
+	list := make([]CompletionItem, 0)
+	path := pathOf(p.TextDocument.URI)
+	d := s.docs[path]
+	prog := s.programs[filepath.Dir(path, context.temp)]
+	if d == nil || prog == nil || prog.snap == nil {
+		return list
+	}
+	line, col := fromProtocol(d.text, p.Position)
+	for _, it := range prog.snap.Complete(path, line, col) {
+		list = appendTo(list, context.allocator, CompletionItem{Label: it.Label, Kind: completionKind(it.Kind, it.Detail), Detail: it.Detail})
+	}
+	return list
+}
+
+// completionKind returns the CompletionItemKind of a kind of ide.Item; a type is a struct, an
+// interface or a class by its detail.
+//
+// vet:borrow kind
+// vet:borrow detail
+func completionKind(kind, detail string) int {
+	switch kind {
+	case "field":
+		return completionField
+	case "method":
+		return completionMethod
+	case "func", "builtin":
+		return completionFunction
+	case "const":
+		return completionConstant
+	case "package":
+		return completionModule
+	case "keyword":
+		return completionKeyword
+	case "tag":
+		return completionEnumMember
+	case "type":
+		switch detail {
+		case "struct":
+			return completionStruct
+		case "interface":
+			return completionInterface
+		}
+		return completionClass
+	}
+	return completionVariable
+}

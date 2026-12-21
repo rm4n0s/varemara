@@ -1,0 +1,637 @@
+package ide
+
+import (
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+	"vare/ast"
+	"vare/load"
+	"vare/scanner"
+	"vare/token"
+	"vare/types"
+)
+
+// What the language server asks while a program is written (step 45.4): the names that may be
+// written at a place (Complete), the function whose call the place is in (Signature), and whether
+// a declaration may be given a new name (RenameProblem).
+
+// An Item is a name that may be written at a place.
+type Item struct {
+	Label  string
+	Kind   string // "var", "const", "type", "func", "method", "field", "package", "builtin", "tag" or "keyword"
+	Detail string // its type, or "" for a keyword
+}
+
+// Complete returns the names that may be written at the line and the column given (from 1, the
+// column in bytes) of the file, which start with what is written before the place: after a dot,
+// the fields and methods of the type in front of it, or the exported names of the package;
+// elsewhere, the names of the scopes from the innermost outward (a local name only when it is
+// declared before the place) and then the keywords. The list is memory of context.temp.
+//
+// vet:borrow file
+func (snap *Snapshot) Complete(file string, line, col int) []Item {
+	tree, e := snap.file(file)
+	if tree == nil || e.pkg.Result == nil || e.pkg.Result.Info == nil {
+		return nil
+	}
+	sf := snap.s.set.File(tree.FileStart)
+	offset := offsetOf(sf.Content, line, col)
+	if offset < 0 {
+		return nil
+	}
+	start := offset
+	for start > 0 && identByte(sf.Content[start-1]) {
+		start--
+	}
+	prefix := strings.FromBytes(sf.Content[start:offset], context.temp)
+	info := e.pkg.Result.Info
+	from := e.pkg.Result.Pkg
+	var items []Item
+	if start > 0 && sf.Content[start-1] == '.' {
+		items = selectorItems(tree, info, from, sf.Pos(start-1))
+	} else {
+		items = scopeItems(tree, info, from, sf.Pos(offset))
+	}
+	var kept []Item
+	for _, it := range items {
+		if strings.HasPrefix(it.Label, prefix) {
+			kept = appendTo(kept, context.temp, it)
+		}
+	}
+	return kept
+}
+
+// identByte reports whether b may be part of an identifier: a letter, a digit, "_", or a byte of a
+// character that is not ASCII.
+func identByte(b byte) bool {
+	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= utf8.RuneSelf
+}
+
+// selectorItems returns what may follow the dot at the position dot: the exported names of a
+// package, or the fields and methods of the type of the expression in front of it.
+//
+// vet:borrow tree
+// vet:borrow info
+// vet:borrow from
+func selectorItems(tree *ast.File, info *types.Info, from *types.Package, dot scanner.Pos) []Item {
+	var sel *ast.SelectorExpr
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if n == nil || sel != nil || dot < n.Pos() || dot > n.End() {
+			return false
+		}
+		if s, ok := n.(*ast.SelectorExpr); ok && s.X != nil && s.X.End() == dot {
+			sel = s
+			return false
+		}
+		return true
+	})
+	if sel == nil {
+		return nil
+	}
+	if id, ok := sel.X.(*ast.Ident); ok {
+		if pn, isPkg := info.Uses[id].(*types.PkgName); isPkg && pn.Imported() != nil {
+			var items []Item
+			scope := pn.Imported().Scope()
+			for _, name := range scope.Names(context.temp) {
+				if obj := scope.Lookup(name); obj != nil && obj.Exported() {
+					items = appendTo(items, context.temp, item(obj, from))
+				}
+			}
+			return items
+		}
+	}
+	tv, recorded := info.Types[sel.X]
+	if !recorded || tv.Type == nil || invalid(tv.Type) {
+		return nil
+	}
+	return typeMembers(tv.Type, from)
+}
+
+// typeMembers returns the fields of t, its own and those of its embedded fields, in the order of the
+// struct, and then its methods and those of *t, by name; a name that is not exported only when
+// its package is from.
+//
+// vet:borrow from
+func typeMembers(t types.Type, from *types.Package) []Item {
+	ta := context.temp
+	saved := context.allocator
+	context.allocator = ta // what the method sets are made of
+	defer func() { context.allocator = saved }()
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	seen := make(map[string]bool, ta)
+	var items []Item
+	visible := func(obj types.Object) bool {
+		return obj.Exported() || obj.Pkg() == from
+	}
+	if iface, ok := t.Underlying().(*types.Interface); ok {
+		for i := 0; i < iface.NumMethods(); i++ {
+			m := iface.Method(i)
+			if visible(m) && !seen[m.Name()] {
+				seen[m.Name()] = true
+				it := item(m, from)
+				it.Kind = "method" // its signature has no receiver
+				items = appendTo(items, ta, it)
+			}
+		}
+		return items
+	}
+	// The fields, level by level: a field of an embedded struct is behind the fields of the
+	// struct that has it.
+	level := []types.Type{t}
+	for depth := 0; len(level) > 0 && depth < 8; depth++ {
+		var next []types.Type
+		for _, lt := range level {
+			if p, ok := lt.(*types.Pointer); ok {
+				lt = p.Elem()
+			}
+			st, ok := lt.Underlying().(*types.Struct)
+			if !ok {
+				continue
+			}
+			for i := 0; i < st.NumFields(); i++ {
+				f := st.Field(i)
+				if f.Embedded() {
+					next = appendTo(next, ta, f.Type())
+				}
+				if visible(f) && !seen[f.Name()] {
+					seen[f.Name()] = true
+					items = appendTo(items, ta, item(f, from))
+				}
+			}
+		}
+		level = next
+	}
+	var methods []Item
+	for _, set := range [2][]*types.Promotion{types.MethodSet(t), types.MethodSet(types.NewPointer(t, ta))} {
+		for _, pr := range set {
+			m := pr.Method
+			if visible(m) && !seen[m.Name()] {
+				seen[m.Name()] = true
+				methods = appendTo(methods, ta, item(m, from))
+			}
+		}
+	}
+	sort.SliceStable(methods, func(i, j int) bool { return methods[i].Label < methods[j].Label })
+	for _, m := range methods {
+		items = appendTo(items, ta, m)
+	}
+	return items
+}
+
+// scopeItems returns the names of the scopes at the position pos, from the innermost outward,
+// each name once, then the keywords.
+//
+// vet:borrow tree
+// vet:borrow info
+// vet:borrow from
+func scopeItems(tree *ast.File, info *types.Info, from *types.Package, pos scanner.Pos) []Item {
+	ta := context.temp
+	inner := innermost(tree, info, pos)
+	if inner == nil {
+		return nil
+	}
+	fileScope := info.Scopes[tree]
+	seen := make(map[string]bool, ta)
+	var items []Item
+	for s := inner; s != nil; s = s.Parent() {
+		local := s != fileScope && s != from.Scope() && s != types.Universe
+		for _, name := range s.Names(ta) {
+			obj := s.Lookup(name)
+			if obj == nil || seen[name] || name == "_" {
+				continue
+			}
+			if local && obj.Pos().IsValid() && obj.Pos() > pos {
+				continue // declared after the place
+			}
+			seen[name] = true
+			items = appendTo(items, ta, item(obj, from))
+		}
+	}
+	for _, k := range token.Keywords(ta) {
+		items = appendTo(items, ta, Item{Label: k.String(ta), Kind: "keyword"})
+	}
+	return items
+}
+
+// item returns the item of an object, with its kind and its type as detail, the names of the
+// package from left out.
+//
+// vet:borrow from
+func item(obj types.Object, from *types.Package) Item {
+	ta := context.temp
+	qf := func(p *types.Package) string {
+		if p == from {
+			return ""
+		}
+		return p.Name()
+	}
+	it := Item{Label: obj.Name(), Kind: "var"}
+	switch obj := obj.(type) {
+	case *types.Var:
+		if obj.IsField() {
+			it.Kind = "field"
+		}
+	case *types.Const:
+		it.Kind = "const"
+	case *types.TypeName:
+		it.Kind = "type"
+		if obj.Type() != nil {
+			switch u := obj.Type().Underlying().(type) {
+			case *types.Struct:
+				it.Detail = "struct"
+			case *types.Interface:
+				it.Detail = "interface"
+			default:
+				it.Detail = types.TypeString(u, qf, ta)
+			}
+		}
+		return it
+	case *types.Func:
+		it.Kind = "func"
+		if sig, ok := obj.Type().(*types.Signature); ok && sig.Recv() != nil {
+			it.Kind = "method"
+		}
+	case *types.PkgName:
+		it.Kind = "package"
+		if obj.Imported() != nil {
+			it.Detail = strings.Concat(ta, "\"", obj.Imported().Path(), "\"")
+		}
+		return it
+	case *types.Builtin:
+		it.Kind = "builtin"
+		return it
+	case *types.TagName:
+		it.Kind = "tag"
+		return it
+	}
+	if obj.Type() != nil && !invalid(obj.Type()) {
+		it.Detail = types.TypeString(obj.Type(), qf, ta)
+	}
+	return it
+}
+
+// A Sig is the function whose call a place is in (Signature).
+type Sig struct {
+	Label  string   // "CreateUser(email string) int cant NoEmail"
+	Doc    string   // the comment of the function, or ""
+	Params [][2]int // the bytes of the label that each parameter is
+	Active int      // the parameter that the place is at
+}
+
+// Signature returns the function of the innermost call whose parentheses hold the place at the
+// line and the column given, and the parameter that the place is at: one more for each argument
+// that ends before it, the last for the arguments of a variadic parameter. It reports false
+// when the place is in no call, or the checker did not say what is called. The strings are memory
+// of context.temp.
+//
+// vet:borrow file
+func (snap *Snapshot) Signature(file string, line, col int) (Sig, bool) {
+	ta := context.temp
+	spot := snap.At(file, line, col)
+	if spot.Call == nil || spot.Pkg == nil || spot.Pkg.Result == nil {
+		return Sig{}, false
+	}
+	call := spot.Call
+	info := spot.Pkg.Result.Info
+	tv, recorded := info.Types[call.Fun]
+	if !recorded || tv.Type == nil || invalid(tv.Type) {
+		return Sig{}, false
+	}
+	sig, ok := tv.Type.Underlying().(*types.Signature)
+	if !ok {
+		return Sig{}, false
+	}
+	var name *ast.Ident
+	switch fun := call.Fun.(type) {
+	case *ast.Ident:
+		name = fun
+	case *ast.SelectorExpr:
+		name = fun.Sel
+	case *ast.IndexExpr:
+		if id, isIdent := fun.X.(*ast.Ident); isIdent {
+			name = id
+		}
+	}
+	var out Sig
+	b := strings.NewBuilder(ta)
+	if name != nil {
+		b.WriteString(name.Name)
+		if obj := info.Uses[name]; obj != nil {
+			out.Doc = snap.Declaration(obj).Doc
+		}
+	} else {
+		b.WriteString("func")
+	}
+	from := spot.Pkg.Result.Pkg
+	qf := func(p *types.Package) string {
+		if p == from {
+			return ""
+		}
+		return p.Name()
+	}
+	b.WriteString("(")
+	params := sig.Params()
+	n := 0
+	if params != nil {
+		n = params.Len()
+	}
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		p := params.At(i)
+		begin := b.Len()
+		if p.Name() != "" {
+			b.WriteString(p.Name())
+			b.WriteString(" ")
+		}
+		if sig.Variadic() && i == n-1 {
+			b.WriteString("...")
+			if s, isSlice := p.Type().(*types.Slice); isSlice {
+				b.WriteString(types.TypeString(s.Elem(), qf, ta))
+			} else {
+				b.WriteString(types.TypeString(p.Type(), qf, ta))
+			}
+		} else {
+			b.WriteString(types.TypeString(p.Type(), qf, ta))
+		}
+		out.Params = appendTo(out.Params, ta, [2]int{begin, b.Len()})
+	}
+	b.WriteString(")")
+	if results := sig.Results(); results != nil && results.Len() > 0 {
+		b.WriteString(" ")
+		if results.Len() == 1 && results.At(0).Name() == "" {
+			b.WriteString(types.TypeString(results.At(0).Type(), qf, ta))
+		} else {
+			b.WriteString(types.TypeString(results, qf, ta))
+		}
+	}
+	if sig.Cant() {
+		b.WriteString(" cant")
+		for i, tag := range sig.Tags() {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(" ")
+			b.WriteString(tag)
+		}
+	}
+	out.Label = b.String()
+	pos := snap.Pos(file, line, col)
+	for _, arg := range call.Args {
+		if arg.End() < pos {
+			out.Active++
+		}
+	}
+	if n == 0 {
+		out.Active = 0
+	} else if out.Active >= n {
+		out.Active = n - 1
+		if !sig.Variadic() {
+			out.Active = n // past the last parameter: none is the active one
+		}
+	}
+	return out, true
+}
+
+// ObjectAt returns the object declared by the identifier at the position decl, or nil.
+func (snap *Snapshot) ObjectAt(decl scanner.Pos) types.Object {
+	for _, p := range snap.program() {
+		for id, obj := range p.Result.Info.Defs {
+			if id.Pos() == decl && obj != nil {
+				return obj
+			}
+		}
+	}
+	return nil
+}
+
+// RenameProblem says why what is declared at the position decl cannot be called name, or "" when
+// it can in this snapshot: name is no identifier; it is a package name, a name of the language or
+// a declaration of the standard library; name is declared already in the scope of the
+// declaration, or in a scope of one of its uses; or the type of a field or method has a member
+// called name already. A declaration that the snapshot does not have has no problem here. The
+// text is memory of context.temp.
+//
+// vet:borrow name
+func (snap *Snapshot) RenameProblem(decl scanner.Pos, name string) string {
+	ta := context.temp
+	if !isIdentifier(name) {
+		return strings.Concat(ta, "\"", name, "\" is no identifier")
+	}
+	obj := snap.ObjectAt(decl)
+	if obj == nil {
+		return ""
+	}
+	if why := snap.Renamable(obj); why != "" {
+		return why
+	}
+	if obj.Name() == name {
+		return ""
+	}
+	if parent := obj.Parent(); parent != nil {
+		if other := parent.Lookup(name); other != nil {
+			return strings.Concat(ta, name, " is declared already in the scope of ", obj.Name(), " at ", snap.place(other.Pos()))
+		}
+	} else if snap.hasMember(obj, name) {
+		return strings.Concat(ta, "the type of ", obj.Name(), " has a field or method ", name, " already")
+	}
+	for _, use := range snap.References(decl) {
+		tree, _ := snap.fileAt(use)
+		if tree == nil {
+			continue
+		}
+		p := snap.packageOf(tree)
+		if p == nil {
+			continue
+		}
+		info := p.Result.Info
+		if obj.Parent() == nil {
+			// A field or a method: the type in front of the dot of the use has the name.
+			if sel := selectorAt(tree, use); sel != nil {
+				if tv, recorded := info.Types[sel.X]; recorded && tv.Type != nil && hasItem(typeMembers(tv.Type, p.Result.Pkg), name) {
+					return strings.Concat(ta, "the type at ", snap.place(use), " has a field or method ", name, " already")
+				}
+			}
+			continue
+		}
+		if scope := innermost(tree, info, use); scope != nil {
+			if _, other := scope.LookupParent(name, use); other != nil {
+				return strings.Concat(ta, name, " is declared already in a scope of the use at ", snap.place(use))
+			}
+		}
+	}
+	return ""
+}
+
+// Renamable says why obj cannot be renamed whatever the name, or "": a package name, a name of the
+// language, a declaration of the standard library.
+func (snap *Snapshot) Renamable(obj types.Object) string {
+	ta := context.temp
+	if _, isPkg := obj.(*types.PkgName); isPkg {
+		return strings.Concat(ta, obj.Name(), " is the name of a package")
+	}
+	if !obj.Pos().IsValid() || obj.Pkg() == nil {
+		return strings.Concat(ta, obj.Name(), " is declared by the language")
+	}
+	if tree, _ := snap.fileAt(obj.Pos()); tree != nil {
+		if p := snap.packageOf(tree); p != nil && p.Std {
+			return strings.Concat(ta, obj.Name(), " is declared in the standard library")
+		}
+	}
+	return ""
+}
+
+// hasMember reports whether the type that the field or method obj belongs to has a member called
+// name: the receiver of a method, the struct of a field.
+//
+// vet:borrow name
+func (snap *Snapshot) hasMember(obj types.Object, name string) bool {
+	if fn, ok := obj.(*types.Func); ok {
+		if sig, isSig := fn.Type().(*types.Signature); isSig && sig.Recv() != nil {
+			return hasItem(typeMembers(sig.Recv().Type(), obj.Pkg()), name)
+		}
+		return false
+	}
+	tree, _ := snap.fileAt(obj.Pos())
+	if tree == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if found || n == nil || obj.Pos() < n.Pos() || obj.Pos() > n.End() {
+			return false
+		}
+		if st, ok := n.(*ast.StructType); ok && st.Fields != nil {
+			for _, f := range st.Fields.List {
+				for _, id := range f.Names {
+					if id.Pos() == obj.Pos() {
+						for _, g := range st.Fields.List {
+							for _, other := range g.Names {
+								if other.Name == name {
+									found = true
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// hasItem reports whether the list has an item called name.
+//
+// vet:borrow items
+// vet:borrow name
+func hasItem(items []Item, name string) bool {
+	for _, it := range items {
+		if it.Label == name {
+			return true
+		}
+	}
+	return false
+}
+
+// selectorAt returns the selector whose name is at the position pos, or nil.
+//
+// vet:borrow tree
+func selectorAt(tree *ast.File, pos scanner.Pos) *ast.SelectorExpr {
+	var sel *ast.SelectorExpr
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if sel != nil || n == nil || pos < n.Pos() || pos > n.End() {
+			return false
+		}
+		if s, ok := n.(*ast.SelectorExpr); ok && s.Sel != nil && s.Sel.Pos() == pos {
+			sel = s
+			return false
+		}
+		return true
+	})
+	return sel
+}
+
+// innermost returns the innermost scope of the file that holds the position pos. The scope of a
+// function ends with its signature though the names of its body are in it, so the search starts
+// at the innermost function or function literal that holds the place, and goes down the blocks
+// of its body.
+//
+// vet:borrow tree
+// vet:borrow info
+func innermost(tree *ast.File, info *types.Info, pos scanner.Pos) *types.Scope {
+	s := info.Scopes[tree]
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if n == nil || pos < n.Pos() || pos > n.End() {
+			return false
+		}
+		var ft *ast.FuncType
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			ft = n.Type
+		case *ast.FuncLit:
+			ft = n.Type
+		}
+		if ft != nil {
+			if fs := info.Scopes[ft]; fs != nil {
+				s = fs
+			}
+		}
+		return true
+	})
+	for s != nil {
+		var child *types.Scope
+		for i := 0; i < s.NumChildren(); i++ {
+			if c := s.Child(i); c.Pos() <= pos && pos <= c.End() {
+				child = c
+				break
+			}
+		}
+		if child == nil {
+			return s
+		}
+		s = child
+	}
+	return s
+}
+
+// packageOf returns the package that has the tree, or nil.
+//
+// vet:borrow tree
+func (snap *Snapshot) packageOf(tree *ast.File) *load.Package {
+	for _, p := range snap.program() {
+		for _, f := range p.Files {
+			if f == tree {
+				return p
+			}
+		}
+	}
+	return nil
+}
+
+// place returns "file:line:col" of a position, in memory of context.temp.
+func (snap *Snapshot) place(p scanner.Pos) string {
+	pos := snap.s.set.Position(p)
+	ta := context.temp
+	return strings.Concat(ta, pos.File, ":", itoa(pos.Line), ":", itoa(pos.Col))
+}
+
+// isIdentifier reports whether name is an identifier that is no keyword.
+//
+// vet:borrow name
+func isIdentifier(name string) bool {
+	if name == "" || token.Lookup(name) != token.Ident {
+		return false
+	}
+	for i, r := range name {
+		letter := r == '_' || unicode.IsLetter(r)
+		if !letter && (i == 0 || !unicode.IsDigit(r)) {
+			return false
+		}
+	}
+	return true
+}

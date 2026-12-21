@@ -457,3 +457,88 @@ func TestCantLine(t *testing.T) {
 		t.Errorf("a program with a mistake has a line can't")
 	}
 }
+
+// TestComplete: what follows a dot (the fields of an embedded struct after the struct's own, the
+// methods of the type and of its pointer, the methods of an interface, the exported names of
+// another package and not the others), the names of the scopes without those declared after the
+// place, the signature of a variadic call and of a call past its last parameter, and the checks of
+// a rename of a field, a method and a tag.
+func TestComplete(t *testing.T) {
+	dir := writeProgram(t,
+		"main.vare", "package main\n\nimport \"m/b\"\n\ntype Inner struct{ Deep int }\n\n// Outer has Inner in it.\ntype Outer struct {\n\tInner\n\tOwn  string\n\tlate int\n}\n\nfunc (o Outer) Get() int { return o.late }\n\nfunc (o *Outer) Set(n int) { o.late = n }\n\ntype Getter interface{ Get() int }\n\nfunc sum(base int, rest ...int) int { return base }\n\nfunc main() {\n\tvar o Outer\n\tvar g Getter = o\n\tfirst := sum(1, 2, 3)\n\tprintln(o.Own, g.Get(), b.Pub, first)\n\tafter := 2\n\tprintln(after)\n\tif err := risky(); err != nil && err.HasRoute(main->risky.Oops) {\n\t\tprintln(\"oops\")\n\t}\n}\n\nfunc risky() cant Oops {\n\tfail Oops(\"x\")\n}\n",
+		"b/b.vare", "package b\n\n// Pub is exported.\nvar Pub = 1\n\nvar hidden = 2\n\n// Fails can fail.\nfunc Fails() cant Broken {\n\tif hidden > 1 {\n\t\tfail Broken(\"x\")\n\t}\n}\n")
+	defer removeProgram(t, dir)
+	snap, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer snap.Free()
+	if !snap.Clean() {
+		t.Fatalf("the program has a mistake")
+	}
+	labels := func(items []Item, max int) string {
+		var got []string
+		for i, it := range items {
+			if i == max {
+				break
+			}
+			got = appendTo(got, context.temp, strings.Concat(context.temp, it.Label, ":", it.Kind))
+		}
+		return strings.Join(got, " ", context.temp)
+	}
+	tests := []struct {
+		line, col int
+		want      string
+		prefix    bool // the list starts with want; else it is want
+	}{
+		{26, 12, "Inner:field Own:field late:field Deep:field Get:method Set:method", false}, // after "o."
+		{26, 19, "Get:method", false},         // after "g."
+		{26, 28, "Fails:func Pub:var", false}, // after "b.", without hidden
+		{26, 29, "Pub:var", false},            // after "b.P"
+		// The scopes from the innermost, the file's before the package's; after is not declared yet.
+		{25, 2, "first:var g:var o:var b:package Getter:type Inner:type Outer:type main:func", true},
+	}
+	for _, tt := range tests {
+		got := labels(snap.Complete("main.vare", tt.line, tt.col), -1)
+		if tt.prefix && !strings.HasPrefix(got, strings.Concat(context.temp, tt.want, " ")) || !tt.prefix && got != tt.want {
+			t.Errorf("%d:%d: %s, want %s", tt.line, tt.col, got, tt.want)
+		}
+	}
+	if items := snap.Complete("main.vare", 25, 3); len(items) == 0 || items[0].Label != "first" {
+		t.Errorf("after \"f\": %s", labels(items, 5))
+	}
+	sig, ok := snap.Signature("main.vare", 25, 21)
+	if !ok || sig.Label != "sum(base int, rest ...int) int" || len(sig.Params) != 2 || sig.Active != 1 {
+		t.Errorf("sum at its third argument: %v %q %v %d", ok, sig.Label, sig.Params, sig.Active)
+	}
+	if sig, _ := snap.Signature("main.vare", 25, 16); sig.Active != 0 {
+		t.Errorf("sum right after its first argument: the parameter %d, want 0", sig.Active)
+	}
+	if sig.Label[sig.Params[1][0]:sig.Params[1][1]] != "rest ...int" {
+		t.Errorf("the second parameter: %q", sig.Label[sig.Params[1][0]:sig.Params[1][1]])
+	}
+	renames := []struct {
+		file      string
+		line, col int
+		name      string
+		want      string // the start of the problem, or ""
+	}{
+		{"main.vare", 10, 2, "Name", ""},
+		{"main.vare", 10, 2, "late", "the type of Own has a field or method late already"},
+		{"main.vare", 14, 16, "Set", "the type of Get has a field or method Set already"},
+		{"main.vare", 10, 2, "Deep", "the type at "},
+		{"b/b.vare", 9, 19, "Cracked", ""},
+		{"main.vare", 23, 6, "after", "after is declared already in the scope of o at "},
+		{"main.vare", 23, 6, "println", "println is declared already in a scope of the use at "},
+	}
+	// A name of a route is a use of what it names.
+	if uses := snap.References(snap.Pos("main.vare", 34, 6)); len(uses) != 2 {
+		t.Errorf("risky has %d uses, want 2 (a call and a step of a route)", len(uses))
+	}
+	for _, tt := range renames {
+		at := snap.Pos(tt.file, tt.line, tt.col)
+		if got := snap.RenameProblem(at, tt.name); (tt.want == "") != (got == "") || !strings.HasPrefix(got, tt.want) {
+			t.Errorf("%s:%d:%d to %s: %q, want %q", tt.file, tt.line, tt.col, tt.name, got, tt.want)
+		}
+	}
+}

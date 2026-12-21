@@ -1,0 +1,91 @@
+package main
+
+import (
+	"strings"
+	"vare/scanner"
+)
+
+// textDocument/prepareRename and textDocument/rename (step 45.4): every use is changed, in every
+// program of the module; the rename is refused with a message when the new name is no identifier,
+// is declared already in a scope of the declaration or of a use, or the thing is declared in the
+// library (ide.RenameProblem).
+
+// prepareRename answers textDocument/prepareRename: the range of the name at the place and the
+// name, or why it cannot be renamed; null when there is no name there.
+func (s *server) prepareRename(p TextDocumentPositionParams) (any, string) {
+	prog, spot := s.spotAt(p.TextDocument.URI, p.Position)
+	if spot.Ident == nil || spot.Object == nil {
+		return nil, ""
+	}
+	if why := prog.snap.Renamable(spot.Object); why != "" {
+		return nil, why
+	}
+	set := prog.snap.Set()
+	return ptr(context.allocator, PrepareRenameResult{Range: rangeOf(set, spot.Ident.Pos(), spot.Ident.End()), Placeholder: spot.Ident.Name}), ""
+}
+
+// rename answers textDocument/rename: the edits of the declaration and of every use in the
+// programs of the module, by file, or why the rename is refused.
+func (s *server) rename(p RenameParams) (any, string) {
+	a := context.allocator
+	prog, spot := s.spotAt(p.TextDocument.URI, p.Position)
+	if spot.Ident == nil || spot.Object == nil {
+		return nil, "there is no name to rename at the place"
+	}
+	obj := spot.Object
+	if why := prog.snap.Renamable(obj); why != "" {
+		return nil, why
+	}
+	set := prog.snap.Set()
+	decl := set.Position(obj.Pos())
+	size := scanner.Pos(len(obj.Name()))
+	edits := make(map[string][]TextEdit, a)
+	add := func(loc Location) {
+		for _, e := range edits[loc.URI] {
+			if e.Range == loc.Range {
+				return
+			}
+		}
+		edits[loc.URI] = appendTo(edits[loc.URI], a, TextEdit{Range: loc.Range, NewText: strings.Clone(p.NewName, a)})
+	}
+	add(s.location(set, obj.Pos(), obj.Pos()+size))
+	for _, other := range s.programsOf(prog.module) {
+		if other.snap == nil {
+			continue
+		}
+		at := other.snap.Pos(decl.File, decl.Line, decl.Col)
+		if !at.IsValid() {
+			continue
+		}
+		if why := other.snap.RenameProblem(at, p.NewName); why != "" {
+			return nil, why
+		}
+		oset := other.snap.Set()
+		for _, use := range other.snap.References(at) {
+			add(s.location(oset, use, use+size))
+		}
+	}
+	for uri, list := range edits {
+		sorted := list
+		sortEdits(sorted)
+		edits[uri] = sorted
+	}
+	return ptr(a, WorkspaceEdit{Changes: edits}), ""
+}
+
+// sortEdits sorts the edits of a file by their place.
+func sortEdits(list []TextEdit) {
+	for i := 1; i < len(list); i++ {
+		for j := i; j > 0 && editBefore(list[j], list[j-1]); j-- {
+			list[j], list[j-1] = list[j-1], list[j]
+		}
+	}
+}
+
+// editBefore reports whether the edit a starts before b.
+func editBefore(a, b TextEdit) bool {
+	if a.Range.Start.Line != b.Range.Start.Line {
+		return a.Range.Start.Line < b.Range.Start.Line
+	}
+	return a.Range.Start.Character < b.Range.Start.Character
+}

@@ -247,13 +247,48 @@ func (snap *Snapshot) References(decl scanner.Pos) []scanner.Pos {
 func (snap *Snapshot) index() {
 	sa := snap.arena.Allocator()
 	uses := make(map[scanner.Pos][]scanner.Pos, sa)
-	for _, p := range snap.program() {
+	routed := make(map[*ast.Ident]types.Object, sa)
+	program := snap.program()
+	for _, p := range program {
 		for id, obj := range p.Result.Info.Uses {
 			if obj != nil && obj.Pos().IsValid() {
 				uses[obj.Pos()] = appendTo(uses[obj.Pos()], sa, id.Pos())
 			}
 		}
+		// The names of a route are no uses for the checker, which keeps the route as text
+		// (types.SourceRoute), and in a tag "T.m.Tag" only the tag is one: they are resolved
+		// here as the checker resolves them.
+		record := func(id *ast.Ident, obj types.Object) {
+			if _, known := p.Result.Info.Uses[id]; known {
+				return
+			}
+			routed[id] = obj
+			if obj.Pos().IsValid() {
+				uses[obj.Pos()] = appendTo(uses[obj.Pos()], sa, id.Pos())
+			}
+		}
+		for e := range p.Result.Info.Routes {
+			for _, step := range routeSteps(e) {
+				resolveStep(step, p, program, record)
+			}
+		}
+		for _, f := range p.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok || sel.Sel == nil {
+					return true
+				}
+				if _, isTag := p.Result.Info.Uses[sel.Sel].(*types.TagName); isTag {
+					for _, step := range routeSteps(sel) {
+						resolveStep(step, p, program, record)
+					}
+					return false
+				}
+				return true
+			})
+		}
 	}
+	snap.routed = routed
 	for key, list := range uses {
 		sort.Slice(list, func(i, j int) bool { return list[i] < list[j] })
 		n := 0
@@ -266,6 +301,104 @@ func (snap *Snapshot) index() {
 		uses[key] = list[:n]
 	}
 	snap.uses = uses
+}
+
+// routeSteps returns the names of each step of a route as the source has them: the steps of a
+// route literal, or the one step that an identifier or a selector names ("UserRepo.Save.Tag").
+func routeSteps(e ast.Expr) [][]*ast.Ident {
+	ta := context.temp
+	var steps [][]*ast.Ident
+	if lit, ok := e.(*ast.RouteLit); ok {
+		for _, s := range lit.Steps {
+			steps = appendTo(steps, ta, s.Names)
+		}
+		return steps
+	}
+	var names []*ast.Ident
+	var walk func(x ast.Expr) bool
+	walk = func(x ast.Expr) bool {
+		switch x := x.(type) {
+		case *ast.Ident:
+			names = appendTo(names, ta, x)
+			return true
+		case *ast.SelectorExpr:
+			if x.Sel == nil || !walk(x.X) {
+				return false
+			}
+			names = appendTo(names, ta, x.Sel)
+			return true
+		case *ast.ParenExpr:
+			return walk(x.X)
+		}
+		return false
+	}
+	if walk(e) && len(names) > 0 && len(names) <= 3 {
+		steps = appendTo(steps, ta, names)
+	}
+	return steps
+}
+
+// resolveStep tells record what the names of one step of a route stand for: a function and its
+// tag, or a type, its method and the method's tag (SPEC §8.6). A step names a function or a type
+// of the program without its package: it is looked for in the package of the route, then in the
+// other packages of the program that are not of the library.
+//
+// vet:borrow names
+// vet:borrow home
+// vet:borrow program
+func resolveStep(names []*ast.Ident, home *load.Package, program []*load.Package, record func(id *ast.Ident, obj types.Object)) {
+	var first types.Object
+	if obj := home.Result.Pkg.Scope().Lookup(names[0].Name); obj != nil {
+		first = obj
+	}
+	for _, p := range program {
+		if first != nil {
+			break
+		}
+		if p != home && !p.Std {
+			first = p.Result.Pkg.Scope().Lookup(names[0].Name)
+		}
+	}
+	tagOf := func(fn *types.Func, id *ast.Ident) {
+		for _, tag := range fn.Tags() {
+			if tag.Name() == id.Name {
+				record(id, tag)
+				return
+			}
+		}
+	}
+	switch obj := first.(type) {
+	case *types.Func:
+		record(names[0], obj)
+		if len(names) == 2 {
+			tagOf(obj, names[1])
+		}
+	case *types.TypeName:
+		record(names[0], obj)
+		named, ok := obj.Type().(*types.Named)
+		if !ok || len(names) < 2 {
+			return
+		}
+		for i := 0; i < named.NumMethods(); i++ {
+			if m := named.Method(i); m.Name() == names[1].Name {
+				record(names[1], m)
+				if len(names) == 3 {
+					tagOf(m, names[2])
+				}
+				return
+			}
+		}
+	}
+}
+
+// routeObject returns what a name of a route stands for, or nil.
+//
+// vet:borrow id
+func (snap *Snapshot) routeObject(id *ast.Ident) types.Object {
+	if snap.uses == nil {
+		snap.index()
+	}
+	return snap.routed[id]
 }
 
 // A Symbol is a declaration of a file: a function, a type and what it has (its methods, the fields

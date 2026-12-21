@@ -115,6 +115,9 @@ type ServerCapabilities struct {
 	ReferencesProvider         bool                    `json:"referencesProvider"`
 	DocumentSymbolProvider     bool                    `json:"documentSymbolProvider"`
 	WorkspaceSymbolProvider    bool                    `json:"workspaceSymbolProvider"`
+	CompletionProvider         CompletionOptions       `json:"completionProvider"`
+	SignatureHelpProvider      SignatureHelpOptions    `json:"signatureHelpProvider"`
+	RenameProvider             RenameOptions           `json:"renameProvider"`
 }
 
 // ServerInfo names the server.
@@ -260,4 +263,83 @@ const (
 	symbolVariable  = 13
 	symbolConstant  = 14
 	symbolStruct    = 23
+)
+
+// CompletionOptions says when the editor asks for completion by itself.
+type CompletionOptions struct {
+	TriggerCharacters []string `json:"triggerCharacters"`
+}
+
+// SignatureHelpOptions says when the editor asks for the signature by itself.
+type SignatureHelpOptions struct {
+	TriggerCharacters []string `json:"triggerCharacters"`
+}
+
+// RenameOptions says that the server answers prepareRename.
+type RenameOptions struct {
+	PrepareProvider bool `json:"prepareProvider"`
+}
+
+// CompletionItem is a name that may be written.
+type CompletionItem struct {
+	Label  string `json:"label"`
+	Kind   int    `json:"kind"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// ParameterInformation is a parameter of a signature, as the bytes of the label that it is, counted
+// in units of UTF-16.
+type ParameterInformation struct {
+	Label [2]int `json:"label"`
+}
+
+// SignatureInformation is the signature of a function.
+type SignatureInformation struct {
+	Label         string                 `json:"label"`
+	Documentation string                 `json:"documentation,omitempty"`
+	Parameters    []ParameterInformation `json:"parameters"`
+}
+
+// SignatureHelp is the answer to textDocument/signatureHelp.
+type SignatureHelp struct {
+	Signatures      []SignatureInformation `json:"signatures"`
+	ActiveSignature int                    `json:"activeSignature"`
+	ActiveParameter int                    `json:"activeParameter"`
+}
+
+// RenameParams are the parameters of textDocument/rename.
+type RenameParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Position     Position               `json:"position"`
+	NewName      string                 `json:"newName"`
+}
+
+// PrepareRenameResult is the range of the name that a rename would change, and the name.
+type PrepareRenameResult struct {
+	Range       Range  `json:"range"`
+	Placeholder string `json:"placeholder"`
+}
+
+// WorkspaceEdit is the edits of a rename, by the URI of each file.
+type WorkspaceEdit struct {
+	Changes map[string][]TextEdit `json:"changes"`
+}
+
+// codeRequestFailed is the error of a request that the server understood and refuses: a rename
+// that cannot be made.
+const codeRequestFailed = -32803
+
+// The kinds of a completion item (CompletionItemKind).
+const (
+	completionMethod     = 2
+	completionFunction   = 3
+	completionField      = 5
+	completionVariable   = 6
+	completionClass      = 7
+	completionInterface  = 8
+	completionModule     = 9
+	completionKeyword    = 14
+	completionEnumMember = 20
+	completionConstant   = 21
+	completionStruct     = 22
 )

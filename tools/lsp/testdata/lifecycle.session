@@ -5,7 +5,7 @@
 < {"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"the server is not initialized"}}
 > {"jsonrpc":"2.0","method":"initialized","params":{}}
 > {"jsonrpc":"2.0","id":2,"method":"initialize","params":{"processId":null,"rootUri":"file://$ROOT","capabilities":{}}}
-< {"jsonrpc":"2.0","id":2,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true},"serverInfo":{"name":"varemara"}}}
+< {"jsonrpc":"2.0","id":2,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true,"completionProvider":{"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"renameProvider":{"prepareProvider":true}},"serverInfo":{"name":"varemara"}}}
 > {"jsonrpc":"2.0","method":"initialized","params":{}}
 > {"jsonrpc":"2.0","id":3,"method":
 < {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the message is not JSON"}}

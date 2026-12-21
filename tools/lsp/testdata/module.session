@@ -1,7 +1,7 @@
 # Two packages of one module: a change of b that breaks main gives the diagnostics of both files,
 # and so does the change back.
 > {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://$ROOT","capabilities":{}}}
-< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true},"serverInfo":{"name":"varemara"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true,"completionProvider":{"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"renameProvider":{"prepareProvider":true}},"serverInfo":{"name":"varemara"}}}
 > {"jsonrpc":"2.0","method":"initialized","params":{}}
 > {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/main.vare","languageId":"varemara","version":1,"text":"package main\n\nimport \"m/b\"\n\nfunc main() {\n\tprintln(b.V() + 1)\n}\n"}}}
 < {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":1,"diagnostics":[]}}

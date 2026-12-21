@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -340,5 +342,141 @@ func TestRecording(t *testing.T) {
 	}
 	if got := strings.Join(methods, " ", context.temp); got != "initialize shutdown exit" {
 		t.Errorf("the methods of the recording: %q", got)
+	}
+}
+
+// TestRenameBuilds: each rename of a program, applied to its files, gives a program that the
+// compiler (VAREMARA, which "varemara test" sets) builds without a diagnostic, and changes as many
+// places as the name has: the declaration and its uses, in the routes and tags of the program
+// too, and in every package of the module.
+func TestRenameBuilds(t *testing.T) {
+	compiler := os.Getenv("VAREMARA")
+	if compiler == "" {
+		t.Fatalf("the variable VAREMARA names no compiler: \"varemara test\" sets it")
+	}
+	tests := []struct {
+		program, file string
+		line, char    int
+		name          string
+		places        int
+	}{
+		{"../../examples/service", "service.vare", 47, 20, "Store", 3},
+		{"../../examples/service", "service.vare", 3, 5, "Person", 6},
+		{"../../examples/service", "service.vare", 5, 1, "Address", 5},
+		{"../../examples/service", "service.vare", 68, 1, "user", 3},
+		{"../../examples/service", "service.vare", 64, 23, "AddUser", 3},
+		{"../../examples/generics", "generics.vare", 54, 5, "Pile", 7},
+		{"../../examples/generics", "generics.vare", 59, 19, "Put", 2},
+		{"testdata/module", "b/b.vare", 3, 5, "Value", 2},
+	}
+	for _, tt := range tests {
+		root, merr := os.MkdirTemp("", "lsp-rename-", context.temp)
+		if merr != nil {
+			t.Fatal(merr.Route())
+		}
+		copyDir(t, tt.program, root)
+		send := []string{strings.Concat(context.temp, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://`, root, `","capabilities":{}}}`)}
+		for _, name := range sourceFiles(t, root, "") {
+			text, rerr := os.ReadFile(filepath.JoinIn(context.temp, root, name), context.temp)
+			if rerr != nil {
+				t.Fatal(rerr.Route())
+			}
+			quoted, jerr := json.Marshal(strings.FromBytes(text, context.temp), context.temp)
+			if jerr != nil {
+				t.Fatal(jerr.Route())
+			}
+			send = appendTo(send, context.temp, strings.Concat(context.temp, `{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://`, root, "/", name, `","languageId":"varemara","version":1,"text":`, strings.FromBytes(quoted, context.temp), `}}}`))
+		}
+		send = appendTo(send, context.temp, strings.Concat(context.temp, `{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://`, root, "/", tt.file, `"},"position":{"line":`, strconv.Itoa(tt.line, context.temp), `,"character":`, strconv.Itoa(tt.char, context.temp), `},"newName":"`, tt.name, `"}}`))
+		send = appendTo(send, context.temp, `{"jsonrpc":"2.0","id":3,"method":"shutdown"}`)
+		send = appendTo(send, context.temp, `{"jsonrpc":"2.0","method":"exit"}`)
+		got, code := talk(t, send)
+		if code != 0 {
+			t.Errorf("%s: exit code %d", tt.name, code)
+		}
+		var answer struct {
+			ID     int            `json:"id"`
+			Result *WorkspaceEdit `json:"result"`
+			Error  *responseError `json:"error"`
+		}
+		for _, m := range got {
+			if strings.Contains(m, `"id":2`) {
+				if err := json.Unmarshal(strings.Bytes(m, context.temp), &answer, context.temp); err != nil {
+					t.Fatal(err.Route())
+				}
+			}
+		}
+		if answer.Result == nil {
+			t.Errorf("%s: no edits: %v", tt.name, answer.Error)
+			continue
+		}
+		places := 0
+		for uri, edits := range answer.Result.Changes {
+			places += len(edits)
+			saved := context.allocator
+			context.allocator = context.temp
+			path := pathOf(uri)
+			context.allocator = saved
+			applyEdits(t, path, edits)
+		}
+		if tt.places != 0 && places != tt.places {
+			t.Errorf("%s: %d places, want %d", tt.name, places, tt.places)
+		}
+		cmd := exec.Command(compiler, "build", "-o", filepath.JoinIn(context.temp, root, "program"), root)
+		out, err := cmd.CombinedOutput()
+		cmd.Free()
+		if err != nil || len(out) != 0 {
+			t.Errorf("%s: the program does not build after the rename: %v\n%s", tt.name, err, strings.FromBytes(out, context.temp))
+		}
+		if err := os.RemoveAll(root); err != nil {
+			t.Error(err.Route())
+		}
+	}
+}
+
+// sourceFiles returns the names of the source files of dir and of the directories in it, from
+// dir, without the files of tests, sorted.
+func sourceFiles(t *testing.T, root, rel string) []string {
+	entries, err := os.ReadDir(filepath.JoinIn(context.temp, root, rel), context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	var names []string
+	for _, e := range entries {
+		name := e.Name()
+		if rel != "" {
+			name = strings.Concat(context.temp, rel, "/", name)
+		}
+		switch {
+		case e.IsDir():
+			for _, n := range sourceFiles(t, root, name) {
+				names = appendTo(names, context.temp, n)
+			}
+		case strings.HasSuffix(name, ".vare") && !strings.HasSuffix(name, "_test.vare"):
+			names = appendTo(names, context.temp, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// applyEdits applies the edits of a rename to the file at path: from the last to the first, so
+// that the places of the others stay.
+func applyEdits(t *testing.T, path string, edits []TextEdit) {
+	data, err := os.ReadFile(path, context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	text := strings.FromBytes(data, context.temp)
+	sortEdits(edits)
+	for i := len(edits) - 1; i >= 0; i-- {
+		e := edits[i]
+		sl, sc := fromProtocol(text, e.Range.Start)
+		el, ec := fromProtocol(text, e.Range.End)
+		start, end := offsetOf(text, sl, sc), offsetOf(text, el, ec)
+		text = strings.Concat(context.temp, text[:start], e.NewText, text[end:])
+	}
+	if err := os.WriteFile(path, strings.Bytes(text, context.temp), 0o644); err != nil {
+		t.Fatal(err.Route())
 	}
 }

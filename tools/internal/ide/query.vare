@@ -67,6 +67,8 @@ func (snap *Snapshot) At(file string, line, col int) Spot {
 		spot.Object = obj
 	} else if obj := info.Uses[spot.Ident]; obj != nil {
 		spot.Object = obj
+	} else if obj := snap.routeObject(spot.Ident); obj != nil {
+		spot.Object = obj // a name of a route (step 45.4)
 	}
 	if tv, recorded := info.Types[spot.Ident]; recorded && tv.Type != nil && !invalid(tv.Type) {
 		spot.Type = tv.Type

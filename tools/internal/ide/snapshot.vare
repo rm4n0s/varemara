@@ -67,8 +67,9 @@ type Snapshot struct {
 	failed  []Diagnostic      // the diagnostics of the load that lie in no package (vare.mod, or no position)
 	extra   []*scanner.File   // the files that the load added to the set outside the packages (vare.mod)
 
-	uses  map[scanner.Pos][]scanner.Pos // the index of References, made at its first call, or nil
-	graph *routes.Graph                 // the call graph of Declaration, made at its first need, or nil
+	uses   map[scanner.Pos][]scanner.Pos // the index of References, made at its first call, or nil
+	routed map[*ast.Ident]types.Object   // what the names of the routes stand for, made with uses
+	graph  *routes.Graph                 // the call graph of Declaration, made at its first need, or nil
 }
 
 // Open loads the program in the directory dir in the mode of an editor and returns its first

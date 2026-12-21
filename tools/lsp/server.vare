@@ -244,6 +244,38 @@ func (s *server) handle(content []byte) bool cant {
 		} else {
 			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
 		}
+	case "textDocument/completion":
+		var p TextDocumentPositionParams
+		if s.params(msg, &p) {
+			try s.answer(msg.ID, s.completion(p))
+		} else {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		}
+	case "textDocument/signatureHelp":
+		var p TextDocumentPositionParams
+		if s.params(msg, &p) {
+			try s.answer(msg.ID, s.signatureHelp(p))
+		} else {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		}
+	case "textDocument/prepareRename":
+		var p TextDocumentPositionParams
+		if !s.params(msg, &p) {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		} else if result, why := s.prepareRename(p); why != "" {
+			try s.answerError(msg.ID, codeRequestFailed, why)
+		} else {
+			try s.answer(msg.ID, result)
+		}
+	case "textDocument/rename":
+		var p RenameParams
+		if !s.params(msg, &p) {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		} else if edit, why := s.rename(p); why != "" {
+			try s.answerError(msg.ID, codeRequestFailed, why)
+		} else {
+			try s.answer(msg.ID, edit)
+		}
 	default:
 		if request {
 			try s.answerError(msg.ID, codeMethodNotFound, strings.Concat(context.allocator, "the method is not known: ", msg.Method))
@@ -294,6 +326,9 @@ func (s *server) initialize(msg message) cant {
 			ReferencesProvider:         true,
 			DocumentSymbolProvider:     true,
 			WorkspaceSymbolProvider:    true,
+			CompletionProvider:         CompletionOptions{TriggerCharacters: []string{"."}},
+			SignatureHelpProvider:      SignatureHelpOptions{TriggerCharacters: []string{"(", ","}},
+			RenameProvider:             RenameOptions{PrepareProvider: true},
 		},
 		ServerInfo: ServerInfo{Name: "varemara"},
 	})

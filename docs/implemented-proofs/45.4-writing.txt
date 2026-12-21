@@ -1,0 +1,154 @@
+Step 45.4: varemara lsp, writing: completion, the signature of a call, renaming
+==============================================================================
+
+1. Before: the compiler of step 45.3 (ee34e2de). The demo script copies examples/service, opens
+   its two files in "varemara lsp", types "svc." in main.vare and asks for completion there, asks
+   for the signature at the second argument of fmt.Printf, renames the method Save to Store and
+   to EmailExists; then it applies the edits of the first rename to the files and runs the program
+   (the diagnostics are left out of what is shown):
+
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true},"serverInfo":{"name":"varemara"}}}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"the method is not known: textDocument/completion"}}
+{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"the method is not known: textDocument/signatureHelp"}}
+{"jsonrpc":"2.0","id":4,"error":{"code":-32601,"message":"the method is not known: textDocument/rename"}}
+{"jsonrpc":"2.0","id":5,"error":{"code":-32601,"message":"the method is not known: textDocument/rename"}}
+{"jsonrpc":"2.0","id":6,"result":null}
+
+exit code of varemara lsp: 0
+"ann@example.com": 201 created
+    user 1
+"bob@example.com": 201 created
+    user 2
+exit code of varemara run: 0
+
+2. Now, with the compiler of this step ($DIR is the copy of the program):
+
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true,"completionProvider":{"triggerCharacters":["."]},"signatureHelpProvider":{"triggerCharacters":["(",","]},"renameProvider":{"prepareProvider":true}},"serverInfo":{"name":"varemara"}}}
+{"jsonrpc":"2.0","id":2,"result":[{"label":"repo","kind":5,"detail":"UserRepo"},{"label":"CreateUser","kind":2,"detail":"func(email string) int cant NoEmail"}]}
+{"jsonrpc":"2.0","id":3,"result":{"signatures":[{"label":"Printf(format string, a ...any) (n int)","documentation":"Printf formats according to a format specifier and writes to standard output.\nIt returns the number of bytes written. A write error is not reported:\n[Fprintf] to [os.Stdout] gives it.\n\nvet:borrow format","parameters":[{"label":[7,20]},{"label":[22,30]}]}],"activeSignature":0,"activeParameter":1}}
+{"jsonrpc":"2.0","id":4,"result":{"changes":{"file://$DIR/main.vare":[{"range":{"start":{"line":21,"character":15},"end":{"line":21,"character":19}},"newText":"Store"}],"file://$DIR/service.vare":[{"range":{"start":{"line":47,"character":19},"end":{"line":47,"character":23}},"newText":"Store"},{"range":{"start":{"line":69,"character":12},"end":{"line":69,"character":16}},"newText":"Store"}]}}}
+{"jsonrpc":"2.0","id":5,"error":{"code":-32803,"message":"the type of Save has a field or method EmailExists already"}}
+{"jsonrpc":"2.0","id":6,"result":null}
+
+exit code of varemara lsp: 0
+applied 1 edits to $DIR/main.vare
+applied 2 edits to $DIR/service.vare
+$DIR/main.vare:22:	case UserRepo.Store.UserAlreadyExists:
+$DIR/service.vare:48:func (r *UserRepo) Store(u *User) cant UserAlreadyExists, InsertFailed {
+$DIR/service.vare:70:	try s.repo.Store(&u)
+"ann@example.com": 201 created
+    user 1
+"bob@example.com": 201 created
+    user 2
+exit code of varemara run: 0
+
+3. The tests, natively (varemara test -v ./lsp, then ./internal/ide):
+
+backend: native
+=== RUN   TestSessions
+=== RUN   TestSessions/diagnostics
+=== RUN   TestSessions/formatting
+=== RUN   TestSessions/generics
+=== RUN   TestSessions/input-ends
+=== RUN   TestSessions/lifecycle
+=== RUN   TestSessions/module
+=== RUN   TestSessions/no-shutdown
+=== RUN   TestSessions/root
+=== RUN   TestSessions/service
+=== RUN   TestSessions/unicode
+=== RUN   TestSessions/vet
+=== RUN   TestSessions/writing
+--- PASS: TestSessions (0.00s)
+    --- PASS: TestSessions/diagnostics (0.00s)
+    --- PASS: TestSessions/formatting (0.00s)
+    --- PASS: TestSessions/generics (0.00s)
+    --- PASS: TestSessions/input-ends (0.00s)
+    --- PASS: TestSessions/lifecycle (0.00s)
+    --- PASS: TestSessions/module (0.00s)
+    --- PASS: TestSessions/no-shutdown (0.00s)
+    --- PASS: TestSessions/root (0.00s)
+    --- PASS: TestSessions/service (0.00s)
+    --- PASS: TestSessions/unicode (0.00s)
+    --- PASS: TestSessions/vet (0.00s)
+    --- PASS: TestSessions/writing (0.00s)
+=== RUN   TestPositions
+--- PASS: TestPositions (0.00s)
+=== RUN   TestReadMessage
+--- PASS: TestReadMessage (0.00s)
+=== RUN   TestOutputFails
+--- PASS: TestOutputFails (0.00s)
+=== RUN   TestRecording
+--- PASS: TestRecording (0.00s)
+=== RUN   TestRenameBuilds
+--- PASS: TestRenameBuilds (0.00s)
+PASS
+ok  	tools/lsp
+
+backend: native
+=== RUN   TestAtWithMistakes
+--- PASS: TestAtWithMistakes (0.00s)
+    ide_test.vare:138: a missing brace: 15:1: expected '}', found end of file
+    ide_test.vare:138: an unknown name: 5:7: undefined: missing
+    ide_test.vare:138: a wrong type: 5:17: cannot use n (variable of type int) as string value in variable declaration
+    ide_test.vare:138: a selector with no name: 9:1: expected selector or type assertion, found '}'
+    ide_test.vare:138: mistakes in the headers of statements: 4:9: range over 5 (constant of type int) permits only one iteration variable
+    ide_test.vare:138: mistakes in the headers of statements: 7:14: undefined: missing
+    ide_test.vare:138: mistakes in the headers of statements: 11:8: undefined: Missing
+    ide_test.vare:138: mistakes in the headers of statements: 13:7: try in a function without cant: the error of missing2 has nowhere to go (SPEC §9.1)
+    ide_test.vare:138: mistakes in the headers of statements: 13:11: undefined: missing2
+=== RUN   TestCheckedAgain
+--- PASS: TestCheckedAgain (0.00s)
+    ide_test.vare:187: open: 12 packages checked in 487.720126ms
+    ide_test.vare:198: a line of main: 1 packages checked in 494.97µs
+    ide_test.vare:210: a line of c: 3 packages checked in 702.459µs
+=== RUN   TestFreeLeavesNothing
+--- PASS: TestFreeLeavesNothing (0.00s)
+=== RUN   TestModFileDiagnostics
+--- PASS: TestModFileDiagnostics (0.00s)
+    ide_test.vare:290: vare.mod:2: unknown directive what: expected module, require, replace, unsafe or profile
+=== RUN   TestWithoutAndClean
+--- PASS: TestWithoutAndClean (0.00s)
+=== RUN   TestDeclarations
+--- PASS: TestDeclarations (0.00s)
+=== RUN   TestCantLine
+--- PASS: TestCantLine (0.00s)
+=== RUN   TestComplete
+--- PASS: TestComplete (0.00s)
+PASS
+ok  	tools/internal/ide
+
+4. Breakages: each change is made in a copy of tools and examples, the tests of the package named
+   run natively, four copies at a time; each one makes a test fail.
+
+== iface-kind: a method of an interface is a function
+   ./internal/ide exit 1: ide_test.vare:504: 26:19: Get:func, want Get:method
+== scope-from-file: the search of the scope starts at the file
+   ./internal/ide exit 1: ide_test.vare:504: 25:2: b:package Getter:type Inner:type Outer:type main:func risky:func sum:func any:type append:builtin bool:type branch: | ide_test.vare:508: after "f": false:const float32:type float64:type free:builtin freeAll:builtin || ./lsp exit 1: --- FAIL: TestSessions/writing (0.00s) | lsp_test.vare:197: message 11:
+== after-included: a local name declared after the place is offered
+   ./internal/ide exit 1: ide_test.vare:504: 25:2: after:var first:var g:var o:var b:package Getter:type Inner:type Outer:type main:func risky:func sum:func any:type 
+== no-prefix: the names are not filtered by what is written
+   ./lsp exit 1: --- FAIL: TestSessions/writing (0.00s) | lsp_test.vare:197: message 10:
+== no-promoted: the fields of an embedded struct are left out
+   ./internal/ide exit 1: ide_test.vare:504: 26:12: Inner:field Own:field late:field Get:method Set:method, want Inner:field Own:field late:field Deep:field Get:metho | ide_test.vare:541: main.vare:10:2 to Deep: "", want "the type at "
+== pkg-unexported: after a package, the names that it does not export
+   ./internal/ide exit 1: ide_test.vare:504: 26:28: Fails:func Pub:var hidden:var, want Fails:func Pub:var
+== active-at-end: an argument that ends at the place counts
+   ./internal/ide exit 1: ide_test.vare:515: sum right after its first argument: the parameter 1, want 0
+== variadic-past: the arguments of a variadic parameter go past it
+   ./internal/ide exit 1: ide_test.vare:512: sum at its third argument: true "sum(base int, rest ...int) int" [[4 12] [14 25]] 2
+== tag-names: the names in front of a tag are not resolved
+   ./lsp exit 1: --- FAIL: TestSessions/writing (0.00s) | lsp_test.vare:197: message 20:
+== rename-library: a declaration of the library may be renamed
+   ./lsp exit 1: --- FAIL: TestSessions/writing (0.00s) | lsp_test.vare:197: message 18:
+== rename-use-scope: the scopes of the uses are not asked
+   ./internal/ide exit 1: ide_test.vare:541: main.vare:23:6 to println: "", want "println is declared already in a scope of the use at "
+== rename-member: the members of the type are not asked
+   ./lsp exit 1: --- FAIL: TestSessions/writing (0.00s) | lsp_test.vare:197: message 23:
+== rename-ident: any text is a name
+   ./lsp exit 1: --- FAIL: TestSessions/writing (0.00s) | lsp_test.vare:197: message 21:
+== rename-one-program: a rename changes the program of the file only
+   ./lsp exit 1: lsp_test.vare:423: Value: 1 places, want 2 | lsp_test.vare:429: Value: the program does not build after the rename: the command failed
+== kind-field: a field is offered as a variable
+   ./lsp exit 1: --- FAIL: TestSessions/writing (0.00s) | lsp_test.vare:197: message 7:
+== route-names: the names of a route are no references
+   ./internal/ide exit 1: ide_test.vare:536: risky has 1 uses, want 2 (a call and a step of a route)
