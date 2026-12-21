@@ -1,0 +1,107 @@
+package main
+
+import (
+	"path/filepath"
+	"sort"
+	"tools/internal/ide"
+	"vare/scanner"
+)
+
+// textDocument/documentSymbol and workspace/symbol (step 45.3): the declarations of a file, the
+// methods and fields under their type, and the names of the programs that contain a text.
+
+// documentSymbols answers textDocument/documentSymbol: the declarations of the file at the level of
+// its package, in the order of the source.
+func (s *server) documentSymbols(p DocumentSymbolParams) []DocumentSymbol {
+	list := make([]DocumentSymbol, 0)
+	path := pathOf(p.TextDocument.URI)
+	prog := s.programs[filepath.Dir(path, context.temp)]
+	if s.docs[path] == nil || prog == nil || prog.snap == nil {
+		return list
+	}
+	set := prog.snap.Set()
+	for _, sym := range prog.snap.Symbols(path) {
+		list = appendTo(list, context.allocator, documentSymbol(set, sym))
+	}
+	return list
+}
+
+// documentSymbol returns the symbol of the protocol for sym, with its children.
+//
+// vet:borrow set
+func documentSymbol(set *scanner.Set, sym ide.Symbol) DocumentSymbol {
+	d := DocumentSymbol{
+		Name:           sym.Name,
+		Kind:           symbolKind(sym.Kind),
+		Range:          rangeOf(set, sym.Pos, sym.End),
+		SelectionRange: rangeOf(set, sym.NamePos, sym.NamePos+scanner.Pos(len(sym.Name))),
+	}
+	for _, child := range sym.Children {
+		d.Children = appendTo(d.Children, context.allocator, documentSymbol(set, child))
+	}
+	return d
+}
+
+// workspaceSymbols answers workspace/symbol: the declarations of the packages of every program
+// that are not of the standard library and whose names contain the text asked, without regard to
+// case, sorted by name and then by place, each once.
+func (s *server) workspaceSymbols(p WorkspaceSymbolParams) []SymbolInformation {
+	list := make([]SymbolInformation, 0)
+	var dirs []string
+	for dir := range s.programs {
+		dirs = appendTo(dirs, context.temp, dir)
+	}
+	sort.Strings(dirs)
+	for _, dir := range dirs {
+		prog := s.programs[dir]
+		if prog.snap == nil {
+			continue
+		}
+		set := prog.snap.Set()
+		for _, sym := range prog.snap.Search(p.Query) {
+			list = appendTo(list, context.allocator, SymbolInformation{
+				Name:          sym.Name,
+				Kind:          symbolKind(sym.Kind),
+				Location:      s.location(set, sym.NamePos, sym.NamePos+scanner.Pos(len(sym.Name))),
+				ContainerName: sym.Parent,
+			})
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].Name != list[j].Name {
+			return list[i].Name < list[j].Name
+		}
+		return before(list[i].Location, list[j].Location)
+	})
+	n := 0
+	for i := range list {
+		if i == 0 || list[i] != list[n-1] {
+			list[n] = list[i]
+			n++
+		}
+	}
+	return list[:n]
+}
+
+// symbolKind returns the SymbolKind of a kind of ide.Symbol.
+//
+// vet:borrow kind
+func symbolKind(kind string) int {
+	switch kind {
+	case "func":
+		return symbolFunction
+	case "method":
+		return symbolMethod
+	case "struct":
+		return symbolStruct
+	case "interface":
+		return symbolInterface
+	case "field":
+		return symbolField
+	case "const":
+		return symbolConstant
+	case "var":
+		return symbolVariable
+	}
+	return symbolClass
+}

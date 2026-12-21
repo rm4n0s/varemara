@@ -1,0 +1,79 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"tools/internal/ide"
+	"vare/scanner"
+)
+
+// textDocument/hover (step 45.3): the declaration of the name at the place, as text, its comment,
+// and for a function or a method the line "can't:" of varemara doc.
+
+// hover answers textDocument/hover: the declaration of what the identifier at the place stands for,
+// or null when there is no identifier there or the checker did not say what it is.
+func (s *server) hover(p TextDocumentPositionParams) any {
+	prog, spot := s.spotAt(p.TextDocument.URI, p.Position)
+	if spot.Object == nil {
+		return nil
+	}
+	decl := prog.snap.Declaration(spot.Object)
+	a := context.allocator
+	value := strings.Concat(a, "```varemara\n", decl.Text, "\n```")
+	if decl.Doc != "" {
+		value = strings.Concat(a, value, "\n\n", decl.Doc)
+	}
+	if decl.Cant != "" {
+		value = strings.Concat(a, value, "\n\n", decl.Cant)
+	}
+	set := prog.snap.Set()
+	return ptr(a, Hover{
+		Contents: MarkupContent{Kind: "markdown", Value: value},
+		Range:    rangeOf(set, spot.Ident.Pos(), spot.Ident.End()),
+	})
+}
+
+// spotAt returns the program of the file of the URI and what stands at the place of the protocol
+// in it; the zero Spot when the editor does not hold the file or its program could not be loaded.
+//
+// vet:borrow uri
+func (s *server) spotAt(uri string, at Position) (*program, ide.Spot) {
+	path := pathOf(uri)
+	d := s.docs[path]
+	if d == nil {
+		return nil, ide.Spot{}
+	}
+	prog := s.programs[filepath.Dir(path, context.temp)]
+	if prog == nil || prog.snap == nil {
+		return nil, ide.Spot{}
+	}
+	line, col := fromProtocol(d.text, at)
+	return prog, prog.snap.At(path, line, col)
+}
+
+// rangeOf returns the range of the protocol from one position of a file of the set to another.
+//
+// vet:borrow set
+func rangeOf(set *scanner.Set, from, to scanner.Pos) Range {
+	return Range{Start: positionOf(set, from), End: positionOf(set, to)}
+}
+
+// positionOf returns the position of the protocol of a position of a file of the set: its line,
+// and the units of UTF-16 of its line before it.
+//
+// vet:borrow set
+func positionOf(set *scanner.Set, p scanner.Pos) Position {
+	sf := set.File(p)
+	if sf == nil {
+		return Position{}
+	}
+	offset := int(p) - sf.Base() - 1 // a position is the base of its file, the offset and 1
+	if offset > len(sf.Content) {
+		offset = len(sf.Content)
+	}
+	start := offset
+	for start > 0 && sf.Content[start-1] != '\n' {
+		start--
+	}
+	return Position{Line: sf.Line(p) - 1, Character: units(sf.Content[start:offset])}
+}

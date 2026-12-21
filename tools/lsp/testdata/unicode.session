@@ -1,0 +1,17 @@
+# Places after characters of two units of UTF-16 (step 45.3): on line 6, smile is at the character
+# 15 and the byte column 18, n at 22 and 25.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://$ROOT","capabilities":{}}}
+< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true},"serverInfo":{"name":"varemara"}}}
+> {"jsonrpc":"2.0","method":"initialized","params":{}}
+> {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/main.vare","languageId":"varemara","version":1,"text":"package main\n\nfunc main() {\n\tsmile := \"😀é\"\n\tn := len(smile)\n\tprintln(\"😀\", smile, n)\n}\n"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":1,"diagnostics":[]}}
+# the definition and the uses of smile, and hover on n, from line 6
+> {"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$ROOT/main.vare"},"position":{"line":5,"character":16}}}
+< {"jsonrpc":"2.0","id":3,"result":{"uri":"file://$ROOT/main.vare","range":{"start":{"line":3,"character":1},"end":{"line":3,"character":6}}}}
+> {"jsonrpc":"2.0","id":4,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$ROOT/main.vare"},"position":{"line":5,"character":16},"context":{"includeDeclaration":true}}}
+< {"jsonrpc":"2.0","id":4,"result":[{"uri":"file://$ROOT/main.vare","range":{"start":{"line":3,"character":1},"end":{"line":3,"character":6}}},{"uri":"file://$ROOT/main.vare","range":{"start":{"line":4,"character":10},"end":{"line":4,"character":15}}},{"uri":"file://$ROOT/main.vare","range":{"start":{"line":5,"character":15},"end":{"line":5,"character":20}}}]}
+> {"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$ROOT/main.vare"},"position":{"line":5,"character":22}}}
+< {"jsonrpc":"2.0","id":5,"result":{"contents":{"kind":"markdown","value":"```varemara\nvar n int\n```"},"range":{"start":{"line":5,"character":22},"end":{"line":5,"character":23}}}}
+> {"jsonrpc":"2.0","id":99,"method":"shutdown"}
+< {"jsonrpc":"2.0","id":99,"result":null}
+> {"jsonrpc":"2.0","method":"exit"}

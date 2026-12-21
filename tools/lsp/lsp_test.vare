@@ -18,11 +18,15 @@ import (
 // of JSON, sent as it is, without being read), the ones that the server must answer ("< "), in
 // their order, and the exit code of the server ("exit N"; 0 when there is no such line). Other
 // lines are comments. "$ROOT" is the directory of the session's program: a copy of the directory
-// of testdata with the name of the session, in a new temporary directory, or an empty one.
+// of testdata with the name of the session, or of the directory that a line "program <dir>"
+// names (from the directory of this package: ../../examples/service, step 45.3), in a new
+// temporary directory, or an empty one. "$STD" is the directory of the standard library
+// (VAREMARA_STD).
 type session struct {
-	send []string
-	want []string
-	exit int
+	send    []string
+	want    []string
+	exit    int
+	program string
 }
 
 // readSession reads the session file name with root for $ROOT, in memory of context.temp.
@@ -34,7 +38,10 @@ func readSession(t *testing.T, name, root string) session {
 	var s session
 	for _, line := range strings.Split(strings.FromBytes(content, context.temp), "\n", context.temp) {
 		line = strings.ReplaceAll(line, "$ROOT", root, context.temp)
+		line = strings.ReplaceAll(line, "$STD", stdDir(t), context.temp)
 		switch {
+		case strings.HasPrefix(line, "program "):
+			s.program = line[len("program "):]
 		case strings.HasPrefix(line, "> "):
 			s.send = appendTo(s.send, context.temp, line[2:])
 		case strings.HasPrefix(line, "< "):
@@ -48,6 +55,16 @@ func readSession(t *testing.T, name, root string) session {
 		}
 	}
 	return s
+}
+
+// stdDir returns the absolute name of the directory of the standard library, in memory of
+// context.temp.
+func stdDir(t *testing.T) string {
+	dir, err := filepath.Abs(os.Getenv("VAREMARA_STD"), context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	return dir
 }
 
 // copyDir copies the files of the directory from, and of the directories in it, into to.
@@ -152,11 +169,16 @@ func TestSessions(t *testing.T) {
 					t.Error(err.Route())
 				}
 			}()
+			s := readSession(t, filepath.JoinIn(context.temp, "testdata", e.Name()), root)
 			program := filepath.JoinIn(context.temp, "testdata", name)
+			if s.program != "" {
+				program = s.program
+			}
 			if info, serr := os.Stat(program); serr == nil && info.IsDir() {
 				copyDir(t, program, root)
+			} else if s.program != "" {
+				t.Fatalf("the program %s is not there", s.program)
 			}
-			s := readSession(t, filepath.JoinIn(context.temp, "testdata", e.Name()), root)
 			got, code := talk(t, s.send)
 			for i := 0; i < len(s.want) || i < len(got); i++ {
 				switch {

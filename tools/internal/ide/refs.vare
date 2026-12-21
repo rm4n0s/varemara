@@ -1,0 +1,480 @@
+package ide
+
+import (
+	"sort"
+	"strings"
+	"vare/ast"
+	"vare/doc"
+	"vare/load"
+	"vare/routes"
+	"vare/scanner"
+	"vare/token"
+	"vare/types"
+)
+
+// What the language server asks of a declaration (step 45.3): its text, its comment and what a
+// function can't do (Declaration), its uses (References), and the declarations of a file and of
+// the program (Symbols, Search).
+
+// A Decl is what the source says of a declared thing.
+type Decl struct {
+	Pos  scanner.Pos // its name where it is declared; NoPos for what the language declares
+	Text string      // the declaration as text: a signature, a type, "var x int"
+	Doc  string      // its comment, without the markers of a comment, or ""
+	Cant string      // for a function or a method: the line "can't: ..." of varemara doc, or ""
+}
+
+// Declaration returns what the source says of obj. The text of a function, a method, a type and a
+// constant or variable of a package is the source of its declaration, without the body of a
+// function; that of a field, a parameter and a local variable is made from its type. The line
+// can't is there when the program has no mistake, as varemara doc has it (step 42.10). The
+// strings are memory of context.temp.
+func (snap *Snapshot) Declaration(obj types.Object) Decl {
+	ta := context.temp
+	d := Decl{Pos: obj.Pos()}
+	tree, sf := snap.fileAt(d.Pos)
+	if tree == nil {
+		d.Text = obj.String(ta)
+		return d
+	}
+	src := func(from, to scanner.Pos) string {
+		return strings.TrimSpace(strings.FromBytes(sf.Content[int(from)-sf.Base()-1:int(to)-sf.Base()-1], ta)) // a position is the base, the offset and 1
+	}
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if d.Text != "" || n == nil || d.Pos < n.Pos() || d.Pos > n.End() {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			if n.Name != nil && n.Name.Pos() == d.Pos {
+				d.Text = src(n.Pos(), n.Type.End())
+				d.Doc = docText(n.Doc)
+			}
+		case *ast.GenDecl:
+			for _, spec := range n.Specs {
+				var group *ast.CommentGroup
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					if spec.Name != nil && spec.Name.Pos() == d.Pos {
+						d.Text = strings.Concat(ta, "type ", src(spec.Pos(), spec.End()))
+						group = spec.Doc
+					}
+				case *ast.ValueSpec:
+					for _, name := range spec.Names {
+						if name.Pos() == d.Pos {
+							d.Text = strings.Concat(ta, n.Tok.String(ta), " ", src(spec.Pos(), spec.End()))
+							group = spec.Doc
+						}
+					}
+				}
+				if d.Text != "" {
+					if group == nil && len(n.Specs) == 1 {
+						group = n.Doc
+					}
+					d.Doc = docText(group)
+					return false
+				}
+			}
+		case *ast.Field:
+			for _, name := range n.Names {
+				if name.Pos() == d.Pos {
+					d.Text = typed(obj)
+					d.Doc = docText(n.Doc)
+				}
+			}
+		}
+		return d.Text == ""
+	})
+	if d.Text == "" {
+		d.Text = typed(obj)
+	}
+	if fn, ok := obj.(*types.Func); ok {
+		d.Cant = snap.cantLine(fn)
+	}
+	return d
+}
+
+// docText returns the text of a comment, or "".
+func docText(group *ast.CommentGroup) string {
+	if group == nil {
+		return ""
+	}
+	return strings.TrimSpace(doc.Text(group, context.temp))
+}
+
+// typed returns the declaration of obj made from its type: "var x int", "field Name string",
+// "const N untyped int", in memory of context.temp.
+func typed(obj types.Object) string {
+	ta := context.temp
+	kind := "var "
+	switch obj := obj.(type) {
+	case *types.Var:
+		if obj.IsField() {
+			kind = "field "
+		}
+	case *types.Const:
+		kind = "const "
+	case *types.TypeName:
+		kind = "type "
+	case *types.Func:
+		kind = "func "
+	case *types.PkgName:
+		if obj.Imported() != nil {
+			return strings.Concat(ta, "package ", obj.Name(), " (\"", obj.Imported().Path(), "\")")
+		}
+		return strings.Concat(ta, "package ", obj.Name())
+	default:
+		return obj.String(ta)
+	}
+	if obj.Type() == nil {
+		return strings.Concat(ta, kind, obj.Name())
+	}
+	pkg := obj.Pkg()
+	qf := func(p *types.Package) string {
+		if p == pkg {
+			return ""
+		}
+		return p.Name()
+	}
+	return strings.Concat(ta, kind, obj.Name(), " ", types.TypeString(obj.Type(), qf, ta))
+}
+
+// cantLine returns the line "can't: ..." of fn: the last steps of the routes of its errors, sorted,
+// at most ten and then how many more, as varemara doc writes it; "" when it can't fail or the
+// program has a mistake.
+//
+// vet:borrow fn
+func (snap *Snapshot) cantLine(fn *types.Func) string {
+	if !snap.Clean() {
+		return ""
+	}
+	g := snap.callGraph()
+	ta := context.temp
+	var ends []string
+	for _, n := range g.Functions() {
+		if n.Pos != fn.Pos() || n.NoStep != "" {
+			continue
+		}
+		list, _ := g.Routes(n, 10000)
+		for _, route := range list {
+			end := route
+			if at := strings.LastIndex(route, "->"); at >= 0 {
+				end = route[at+2:]
+			}
+			ends = appendTo(ends, ta, end)
+		}
+	}
+	if len(ends) == 0 {
+		return ""
+	}
+	sort.Strings(ends)
+	var unique []string
+	for _, e := range ends {
+		if len(unique) == 0 || unique[len(unique)-1] != e {
+			unique = appendTo(unique, ta, e)
+		}
+	}
+	more := len(unique) - 10
+	if more > 0 {
+		unique = unique[:10]
+	}
+	line := strings.Concat(ta, "can't: ", strings.Join(unique, ", ", ta))
+	if more > 0 {
+		line = strings.Concat(ta, line, " and ", itoa(more), " more")
+	}
+	return line
+}
+
+// callGraph returns the call graph of the program, made once, in memory of the snapshot.
+func (snap *Snapshot) callGraph() *routes.Graph {
+	if snap.graph == nil {
+		saved := context.allocator
+		context.allocator = snap.arena.Allocator()
+		snap.graph = load.CallGraph(snap.program())
+		context.allocator = saved
+	}
+	return snap.graph
+}
+
+// program returns the packages of the program that the checker looked at, in the order of their
+// import paths, in memory of context.temp.
+func (snap *Snapshot) program() []*load.Package {
+	var list []*load.Package
+	for _, e := range snap.pkgs {
+		if e.ok && e.pkg != nil && e.pkg.Result != nil && e.pkg.Result.Info != nil {
+			list = appendTo(list, context.temp, e.pkg)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Path < list[j].Path })
+	return list
+}
+
+// Pos returns the position of the line and the column given (from 1, the column in bytes) of a
+// file of the program, or NoPos.
+//
+// vet:borrow file
+func (snap *Snapshot) Pos(file string, line, col int) scanner.Pos {
+	tree, _ := snap.file(file)
+	if tree == nil {
+		return scanner.NoPos
+	}
+	sf := snap.s.set.File(tree.FileStart)
+	offset := offsetOf(sf.Content, line, col)
+	if offset < 0 {
+		return scanner.NoPos
+	}
+	return sf.Pos(offset)
+}
+
+// References returns the places of the program that use what is declared at the position decl,
+// the name of a declaration, in the order of the positions: the identifiers that the checker
+// found to stand for it, in every package of the program. A method or a function of a generic
+// type or function is found by the place of its declaration, so the uses of its instances are its
+// uses too. The list is memory of context.temp.
+func (snap *Snapshot) References(decl scanner.Pos) []scanner.Pos {
+	if snap.uses == nil {
+		snap.index()
+	}
+	var list []scanner.Pos
+	for _, p := range snap.uses[decl] {
+		list = appendTo(list, context.temp, p)
+	}
+	return list
+}
+
+// index makes the index of References: for the place of each declaration, the places of its uses,
+// sorted and each once, in memory of the snapshot.
+func (snap *Snapshot) index() {
+	sa := snap.arena.Allocator()
+	uses := make(map[scanner.Pos][]scanner.Pos, sa)
+	for _, p := range snap.program() {
+		for id, obj := range p.Result.Info.Uses {
+			if obj != nil && obj.Pos().IsValid() {
+				uses[obj.Pos()] = appendTo(uses[obj.Pos()], sa, id.Pos())
+			}
+		}
+	}
+	for key, list := range uses {
+		sort.Slice(list, func(i, j int) bool { return list[i] < list[j] })
+		n := 0
+		for i, p := range list {
+			if i == 0 || p != list[n-1] {
+				list[n] = p
+				n++
+			}
+		}
+		uses[key] = list[:n]
+	}
+	snap.uses = uses
+}
+
+// A Symbol is a declaration of a file: a function, a type and what it has (its methods, the fields
+// of a struct, the methods of an interface), a constant or a variable of the package.
+type Symbol struct {
+	Name     string
+	Kind     string      // "func", "method", "struct", "interface", "type", "field", "const" or "var"
+	Pos, End scanner.Pos // the declaration, from its keyword or name to its end
+	NamePos  scanner.Pos
+	Parent   string   // the type of a method or a field, or ""
+	Children []Symbol // the methods and the fields of a type
+}
+
+// Symbols returns the declarations of the file at the level of its package, in the order of the
+// source; the methods of a type of the file are under the type, after its fields. A method whose
+// type is declared in another file is at the level of the file, with its type as Parent. The list
+// is memory of context.temp.
+//
+// vet:borrow file
+func (snap *Snapshot) Symbols(file string) []Symbol {
+	tree, _ := snap.file(file)
+	if tree == nil {
+		return nil
+	}
+	return fileSymbols(tree)
+}
+
+// fileSymbols returns the symbols of a tree (Symbols).
+//
+// vet:borrow tree
+func fileSymbols(tree *ast.File) []Symbol {
+	ta := context.temp
+	var list []Symbol
+	types := make(map[string]int, ta) // the index in list of each type, by its name
+	var methods []Symbol
+	for _, decl := range tree.Decls {
+		switch decl := decl.(type) {
+		case *ast.FuncDecl:
+			if decl.Name == nil {
+				continue
+			}
+			sym := Symbol{Name: decl.Name.Name, Kind: "func", Pos: decl.Pos(), End: decl.End(), NamePos: decl.Name.Pos()}
+			if decl.Recv != nil && len(decl.Recv.List) > 0 {
+				sym.Kind = "method"
+				sym.Parent = recvName(decl.Recv.List[0].Type)
+				methods = appendTo(methods, ta, sym)
+				continue
+			}
+			list = appendTo(list, ta, sym)
+		case *ast.GenDecl:
+			for _, spec := range decl.Specs {
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					if spec.Name == nil {
+						continue
+					}
+					sym := Symbol{Name: spec.Name.Name, Kind: "type", Pos: spec.Pos(), End: spec.End(), NamePos: spec.Name.Pos()}
+					switch t := spec.Type.(type) {
+					case *ast.StructType:
+						sym.Kind = "struct"
+						sym.Children = members(t.Fields, "field", sym.Name)
+					case *ast.InterfaceType:
+						sym.Kind = "interface"
+						sym.Children = members(t.Methods, "method", sym.Name)
+					}
+					if len(decl.Specs) == 1 {
+						sym.Pos = decl.Pos()
+					}
+					types[sym.Name] = len(list)
+					list = appendTo(list, ta, sym)
+				case *ast.ValueSpec:
+					kind := "var"
+					if decl.Tok == token.Const {
+						kind = "const"
+					}
+					for _, name := range spec.Names {
+						if name.Name == "_" {
+							continue
+						}
+						sym := Symbol{Name: name.Name, Kind: kind, Pos: spec.Pos(), End: spec.End(), NamePos: name.Pos()}
+						if len(decl.Specs) == 1 {
+							sym.Pos, sym.End = decl.Pos(), decl.End()
+						}
+						list = appendTo(list, ta, sym)
+					}
+				}
+			}
+		}
+	}
+	for _, m := range methods {
+		if i, found := types[m.Parent]; found {
+			list[i].Children = appendTo(list[i].Children, ta, m)
+			continue
+		}
+		list = appendTo(list, ta, m)
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Pos < list[j].Pos })
+	return list
+}
+
+// members returns the fields of a struct or the methods of an interface, as symbols of the kind
+// given under the type named; an embedded one has the name of its type.
+//
+// vet:borrow fields
+// vet:borrow parent
+func members(fields *ast.FieldList, kind, parent string) []Symbol {
+	var list []Symbol
+	if fields == nil {
+		return list
+	}
+	for _, f := range fields.List {
+		if len(f.Names) == 0 {
+			if name := recvName(f.Type); name != "" {
+				list = appendTo(list, context.temp, Symbol{Name: name, Kind: kind, Pos: f.Pos(), End: f.End(), NamePos: f.Type.Pos(), Parent: parent})
+			}
+			continue
+		}
+		for _, name := range f.Names {
+			list = appendTo(list, context.temp, Symbol{Name: name.Name, Kind: kind, Pos: f.Pos(), End: f.End(), NamePos: name.Pos(), Parent: parent})
+		}
+	}
+	return list
+}
+
+// recvName returns the name of the type of a receiver or of an embedded field: T of T, *T, T[P],
+// p.T; "" for anything else.
+func recvName(x ast.Expr) string {
+	for {
+		switch t := x.(type) {
+		case *ast.Ident:
+			return t.Name
+		case *ast.StarExpr:
+			x = t.X
+		case *ast.IndexExpr:
+			x = t.X
+		case *ast.SelectorExpr:
+			if t.Sel == nil {
+				return ""
+			}
+			return t.Sel.Name
+		case *ast.ParenExpr:
+			x = t.X
+		default:
+			return ""
+		}
+	}
+}
+
+// Search returns the symbols of the packages of the program that are not of the standard library
+// whose names have the text given in them, without regard to case: every symbol, those under a
+// type too, each without its children, in the order of their positions. The list is memory of
+// context.temp.
+//
+// vet:borrow text
+func (snap *Snapshot) Search(text string) []Symbol {
+	ta := context.temp
+	want := strings.ToLower(text, ta)
+	var found []Symbol
+	var add func(list []Symbol)
+	add = func(list []Symbol) {
+		for _, sym := range list {
+			if strings.Contains(strings.ToLower(sym.Name, ta), want) {
+				child := sym
+				child.Children = nil
+				found = appendTo(found, ta, child)
+			}
+			add(sym.Children)
+		}
+	}
+	for _, p := range snap.program() {
+		if p.Std {
+			continue
+		}
+		for _, f := range p.Files {
+			add(fileSymbols(f))
+		}
+	}
+	sort.SliceStable(found, func(i, j int) bool { return found[i].NamePos < found[j].NamePos })
+	return found
+}
+
+// fileAt returns the tree of the file that has the position p, and its file of the set, or nil.
+func (snap *Snapshot) fileAt(p scanner.Pos) (*ast.File, *scanner.File) {
+	if !p.IsValid() {
+		return nil, nil
+	}
+	for _, e := range snap.pkgs {
+		if e.pkg == nil {
+			continue
+		}
+		for _, f := range e.pkg.Files {
+			if f.FileStart <= p && p <= f.FileEnd {
+				return f, snap.s.set.File(f.FileStart)
+			}
+		}
+	}
+	return nil, nil
+}
+
+// itoa returns the decimal text of n, in memory of context.temp.
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for ; n > 0; n /= 10 {
+		i--
+		buf[i] = byte('0' + n%10)
+	}
+	return strings.FromBytes(buf[i:], context.temp)
+}

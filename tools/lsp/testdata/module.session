@@ -1,7 +1,7 @@
 # Two packages of one module: a change of b that breaks main gives the diagnostics of both files,
 # and so does the change back.
 > {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://$ROOT","capabilities":{}}}
-< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true},"serverInfo":{"name":"varemara"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true},"serverInfo":{"name":"varemara"}}}
 > {"jsonrpc":"2.0","method":"initialized","params":{}}
 > {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/main.vare","languageId":"varemara","version":1,"text":"package main\n\nimport \"m/b\"\n\nfunc main() {\n\tprintln(b.V() + 1)\n}\n"}}}
 < {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":1,"diagnostics":[]}}
@@ -14,6 +14,10 @@
 > {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$ROOT/b/b.vare","version":3},"contentChanges":[{"text":"package b\n\n// V is the value of the package.\nfunc V() int { return 1 }\n"}]}}
 < {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/b/b.vare","version":3,"diagnostics":[]}}
 < {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":1,"diagnostics":[]}}
+# references of V from b/b.vare (step 45.3): the program of b does not import main, the program of
+# main has the use
+> {"jsonrpc":"2.0","id":7,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$ROOT/b/b.vare"},"position":{"line":3,"character":5},"context":{"includeDeclaration":false}}}
+< {"jsonrpc":"2.0","id":7,"result":[{"uri":"file://$ROOT/main.vare","range":{"start":{"line":5,"character":11},"end":{"line":5,"character":12}}}]}
 > {"jsonrpc":"2.0","id":99,"method":"shutdown"}
 < {"jsonrpc":"2.0","id":99,"result":null}
 > {"jsonrpc":"2.0","method":"exit"}

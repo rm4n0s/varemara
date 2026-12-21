@@ -1,0 +1,56 @@
+package main
+
+import (
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"vare/scanner"
+)
+
+// textDocument/definition (step 45.3): the file and the range of the name in the declaration of
+// what the identifier at the place stands for, also in the standard library.
+
+// definition answers textDocument/definition: the location of the declaration, or null when there
+// is none (no identifier, or a name that the language declares).
+func (s *server) definition(p TextDocumentPositionParams) any {
+	prog, spot := s.spotAt(p.TextDocument.URI, p.Position)
+	if spot.Object == nil || !spot.Object.Pos().IsValid() {
+		return nil
+	}
+	pos := spot.Object.Pos()
+	return ptr(context.allocator, s.location(prog.snap.Set(), pos, pos+scanner.Pos(len(spot.Object.Name()))))
+}
+
+// location returns the location of the protocol of a range of a file of the set.
+//
+// vet:borrow set
+func (s *server) location(set *scanner.Set, from, to scanner.Pos) Location {
+	name := ""
+	if sf := set.File(from); sf != nil {
+		name = sf.Name
+	}
+	return Location{URI: s.uriOf(name), Range: rangeOf(set, from, to)}
+}
+
+// uriOf returns the URI of the scheme file of a file of a snapshot: the loader names a file of the
+// standard library "std/<import path>/<file>", which lies in the directory of the library.
+//
+// vet:borrow name
+func (s *server) uriOf(name string) string {
+	a := context.allocator
+	if !filepath.IsAbs(name) {
+		if rest, found := strings.CutPrefix(name, "std/"); found {
+			std := s.std
+			if std == "" {
+				std = os.Getenv("VAREMARA_STD")
+			}
+			abs, err := filepath.Abs(filepath.JoinIn(context.temp, std, filepath.FromSlash(rest, context.temp)), a)
+			if err == nil {
+				name = abs
+			}
+		}
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(name, a)}
+	return u.String(a)
+}

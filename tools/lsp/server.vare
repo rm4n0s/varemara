@@ -209,6 +209,41 @@ func (s *server) handle(content []byte) bool cant {
 		} else {
 			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
 		}
+	case "textDocument/hover":
+		var p TextDocumentPositionParams
+		if s.params(msg, &p) {
+			try s.answer(msg.ID, s.hover(p))
+		} else {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		}
+	case "textDocument/definition":
+		var p TextDocumentPositionParams
+		if s.params(msg, &p) {
+			try s.answer(msg.ID, s.definition(p))
+		} else {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		}
+	case "textDocument/references":
+		var p ReferenceParams
+		if s.params(msg, &p) {
+			try s.answer(msg.ID, s.references(p))
+		} else {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		}
+	case "textDocument/documentSymbol":
+		var p DocumentSymbolParams
+		if s.params(msg, &p) {
+			try s.answer(msg.ID, s.documentSymbols(p))
+		} else {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		}
+	case "workspace/symbol":
+		var p WorkspaceSymbolParams
+		if s.params(msg, &p) {
+			try s.answer(msg.ID, s.workspaceSymbols(p))
+		} else {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		}
 	default:
 		if request {
 			try s.answerError(msg.ID, codeMethodNotFound, strings.Concat(context.allocator, "the method is not known: ", msg.Method))
@@ -254,6 +289,11 @@ func (s *server) initialize(msg message) cant {
 		Capabilities: ServerCapabilities{
 			TextDocumentSync:           TextDocumentSyncOptions{OpenClose: true, Change: textDocumentSyncFull},
 			DocumentFormattingProvider: true,
+			HoverProvider:              true,
+			DefinitionProvider:         true,
+			ReferencesProvider:         true,
+			DocumentSymbolProvider:     true,
+			WorkspaceSymbolProvider:    true,
 		},
 		ServerInfo: ServerInfo{Name: "varemara"},
 	})

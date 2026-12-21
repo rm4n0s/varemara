@@ -340,3 +340,120 @@ func TestWithoutAndClean(t *testing.T) {
 		t.Errorf("Without checked %d packages, want 2 (b and main)", third.Checked())
 	}
 }
+
+// TestDeclarations: the text and the comment of each kind of declaration, the uses of a name in two
+// packages, the symbols of a file (a method whose type is in another file is at the level of the
+// file), the search of the program without the library, and a position in a file of the library.
+func TestDeclarations(t *testing.T) {
+	dir := writeProgram(t,
+		"main.vare", "package main\n\nimport \"m/b\"\n\n// Limits of the program.\nconst (\n\t// Low is the least.\n\tLow = 1\n\tHigh = 9\n)\n\n// A Shape has an area.\ntype Shape interface {\n\tArea() int\n}\n\nfunc main() {\n\tn := b.V() + Low\n\tvar sq b.Square\n\tprintln(n, High, sq.Area(), Quad(2).Twice())\n}\n\n// A Quad is a number.\ntype Quad int\n",
+		"more.vare", "package main\n\nimport \"m/b\"\n\n// Twice is two of a value.\nfunc (q Quad) Twice() int { return 2 * int(q) }\n\n// A Square2 is a square.\ntype Square2 struct{ b.Square }\n\nvar _ = b.V\nvar _ Square2\n",
+		"b/b.vare", "package b\n\n// V is the value of the package.\nfunc V() int { return 1 }\n\n// A Square has a side.\ntype Square struct {\n\t// Side is its length.\n\tSide int\n}\n\n// Area is the area.\nfunc (s Square) Area() int { return s.Side * s.Side }\n")
+	defer removeProgram(t, dir)
+	snap, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer snap.Free()
+	if !snap.Clean() {
+		t.Fatalf("the program has a mistake")
+	}
+	tests := []struct {
+		file      string
+		line, col int
+		text, doc string
+		uses      int
+	}{
+		{"main.vare", 8, 2, "const Low = 1", "Low is the least.", 1},
+		{"main.vare", 9, 2, "const High = 9", "", 1},
+		{"main.vare", 13, 6, "type Shape interface {\n\tArea() int\n}", "A Shape has an area.", 0},
+		{"main.vare", 18, 2, "var n int", "", 1},
+		{"main.vare", 18, 9, "func V() int", "V is the value of the package.", 2},
+		{"main.vare", 18, 7, "package b (\"m/b\")", "", 2},
+		{"main.vare", 19, 11, "type Square struct {\n\t// Side is its length.\n\tSide int\n}", "A Square has a side.", 3},
+		{"main.vare", 20, 31, "type Quad int", "A Quad is a number.", 2},
+		{"b/b.vare", 9, 2, "field Side int", "Side is its length.", 2},
+		{"main.vare", 20, 22, "func (s Square) Area() int", "Area is the area.", 1},
+	}
+	for _, tt := range tests {
+		spot := snap.At(tt.file, tt.line, tt.col)
+		if spot.Object == nil {
+			t.Errorf("%s:%d:%d: no object", tt.file, tt.line, tt.col)
+			continue
+		}
+		d := snap.Declaration(spot.Object)
+		if d.Text != tt.text || d.Doc != tt.doc || d.Cant != "" {
+			t.Errorf("%s:%d:%d: %q %q %q, want %q %q", tt.file, tt.line, tt.col, d.Text, d.Doc, d.Cant, tt.text, tt.doc)
+		}
+		if uses := snap.References(d.Pos); len(uses) != tt.uses {
+			t.Errorf("%s:%d:%d: %d uses, want %d", tt.file, tt.line, tt.col, len(uses), tt.uses)
+		}
+	}
+	var got []string
+	for _, sym := range snap.Symbols("more.vare") {
+		got = appendTo(got, context.temp, strings.Concat(context.temp, sym.Kind, " ", sym.Name, " ", sym.Parent, " ", itoa(len(sym.Children))))
+		for _, c := range sym.Children {
+			got = appendTo(got, context.temp, strings.Concat(context.temp, "- ", c.Kind, " ", c.Name, " ", c.Parent))
+		}
+	}
+	if have := strings.Join(got, "; ", context.temp); have != "method Twice Quad 0; struct Square2  1; - field Square Square2" {
+		t.Errorf("the symbols of more.vare: %s", have)
+	}
+	got = nil
+	for _, sym := range snap.Search("SQUARE") {
+		got = appendTo(got, context.temp, strings.Concat(context.temp, sym.Kind, " ", sym.Name))
+	}
+	if have := strings.Join(got, "; ", context.temp); have != "struct Square2; field Square; struct Square" {
+		t.Errorf("the search: %s", have)
+	}
+	if len(snap.Search("Heap")) != 0 { // runtime.Heap, of a package of the program that is the library's
+		t.Errorf("the search found a name of the library")
+	}
+	// A name of the library as the loader gives it.
+	printFile := ""
+	for _, f := range snap.Set().Files() {
+		if strings.HasPrefix(f.Name, "std/runtime/") {
+			printFile = f.Name
+			break
+		}
+	}
+	if printFile == "" || !snap.Pos(printFile, 1, 1).IsValid() {
+		t.Errorf("no position in %q", printFile)
+	}
+	if snap.Pos("none.vare", 1, 1).IsValid() {
+		t.Errorf("a position in a file that is not there")
+	}
+}
+
+// TestCantLine: the line can't of a function as varemara doc writes it, ten tags and how many more,
+// each once; none when the program has a mistake.
+func TestCantLine(t *testing.T) {
+	many := "package main\n\n// Many fails with twelve tags.\nfunc Many(n int) cant T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12 {\n"
+	for i := 1; i <= 12; i++ {
+		many = strings.Concat(context.temp, many, "\tif n == ", itoa(i), " {\n\t\tfail T", itoa(i), "(\"\")\n\t}\n")
+	}
+	many = strings.Concat(context.temp, many, "\tif n == 13 {\n\t\tfail T1(\"again\")\n\t}\n}\n\nfunc main() {\n\tif err := Many(1); err != nil {\n\t\tprintln(err.Message)\n\t}\n}\n")
+	dir := writeProgram(t, "main.vare", many)
+	defer removeProgram(t, dir)
+	snap, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer snap.Free()
+	spot := snap.At("main.vare", 4, 6)
+	if spot.Object == nil {
+		t.Fatalf("no object at Many")
+	}
+	want := "can't: Many.T1, Many.T10, Many.T11, Many.T12, Many.T2, Many.T3, Many.T4, Many.T5, Many.T6, Many.T7 and 2 more"
+	if got := snap.Declaration(spot.Object).Cant; got != want {
+		t.Errorf("the line: %q, want %q", got, want)
+	}
+	broken, err2 := snap.With("main.vare", strings.Concat(context.temp, many, "\nvar x int = \"s\"\n"))
+	if err2 != nil {
+		t.Fatal(err2.Route())
+	}
+	defer broken.Free()
+	if spot := broken.At("main.vare", 4, 6); spot.Object == nil || broken.Declaration(spot.Object).Cant != "" {
+		t.Errorf("a program with a mistake has a line can't")
+	}
+}

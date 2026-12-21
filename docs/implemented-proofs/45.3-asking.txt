@@ -1,0 +1,131 @@
+Step 45.3: varemara lsp, asking: hover, definition, references, symbols
+=======================================================================
+
+1. Before: the compiler of step 45.2 (4e7a0c42). The demo script copies examples/service, opens its
+   two files in "varemara lsp" and asks hover on CreateUser (service.vare 65:25), the definition of
+   fmt.Printf (main.vare 36:7), the references of the type User (service.vare 4:6) and the symbols
+   of the program with "repo"; the diagnostics are left out of what is shown:
+
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true},"serverInfo":{"name":"varemara"}}}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"the method is not known: textDocument/hover"}}
+{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"the method is not known: textDocument/definition"}}
+{"jsonrpc":"2.0","id":4,"error":{"code":-32601,"message":"the method is not known: textDocument/references"}}
+{"jsonrpc":"2.0","id":5,"error":{"code":-32601,"message":"the method is not known: workspace/symbol"}}
+{"jsonrpc":"2.0","id":6,"result":null}
+
+exit code of varemara lsp: 0
+
+2. Now, with the compiler of this step. $DIR is the copy of the program and $STD the copy of the
+   library that the compiler gives its tools:
+
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true,"hoverProvider":true,"definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,"workspaceSymbolProvider":true},"serverInfo":{"name":"varemara"}}}
+{"jsonrpc":"2.0","id":2,"result":{"contents":{"kind":"markdown","value":"```varemara\nfunc (s *UserService) CreateUser(email string) int cant NoEmail\n```\n\nCreateUser returns the number of the new user. It adds one error of its\nown; the ones of Save pass through with \"try\".\n\ncan't: UserRepo.Save.InsertFailed, UserRepo.Save.UserAlreadyExists, UserService.CreateUser.NoEmail"},"range":{"start":{"line":64,"character":22},"end":{"line":64,"character":32}}}}
+{"jsonrpc":"2.0","id":3,"result":{"uri":"file://$STD/fmt/print_hosted.vare","range":{"start":{"line":18,"character":5},"end":{"line":18,"character":11}}}}
+{"jsonrpc":"2.0","id":4,"result":[{"uri":"file://$DIR/main.vare","range":{"start":{"line":30,"character":13},"end":{"line":30,"character":17}}},{"uri":"file://$DIR/service.vare","range":{"start":{"line":17,"character":9},"end":{"line":17,"character":13}}},{"uri":"file://$DIR/service.vare","range":{"start":{"line":21,"character":25},"end":{"line":21,"character":29}}},{"uri":"file://$DIR/service.vare","range":{"start":{"line":47,"character":27},"end":{"line":47,"character":31}}},{"uri":"file://$DIR/service.vare","range":{"start":{"line":68,"character":6},"end":{"line":68,"character":10}}}]}
+{"jsonrpc":"2.0","id":5,"result":[{"name":"UserRepo","kind":23,"location":{"uri":"file://$DIR/service.vare","range":{"start":{"line":31,"character":5},"end":{"line":31,"character":13}}}},{"name":"repo","kind":8,"location":{"uri":"file://$DIR/service.vare","range":{"start":{"line":59,"character":1},"end":{"line":59,"character":5}}},"containerName":"UserService"}]}
+{"jsonrpc":"2.0","id":6,"result":null}
+
+exit code of varemara lsp: 0
+
+3. The tests, natively (varemara test -v ./lsp, then ./internal/ide):
+
+backend: native
+=== RUN   TestSessions
+=== RUN   TestSessions/diagnostics
+=== RUN   TestSessions/formatting
+=== RUN   TestSessions/generics
+=== RUN   TestSessions/input-ends
+=== RUN   TestSessions/lifecycle
+=== RUN   TestSessions/module
+=== RUN   TestSessions/no-shutdown
+=== RUN   TestSessions/root
+=== RUN   TestSessions/service
+=== RUN   TestSessions/unicode
+=== RUN   TestSessions/vet
+--- PASS: TestSessions (0.00s)
+    --- PASS: TestSessions/diagnostics (0.00s)
+    --- PASS: TestSessions/formatting (0.00s)
+    --- PASS: TestSessions/generics (0.00s)
+    --- PASS: TestSessions/input-ends (0.00s)
+    --- PASS: TestSessions/lifecycle (0.00s)
+    --- PASS: TestSessions/module (0.00s)
+    --- PASS: TestSessions/no-shutdown (0.00s)
+    --- PASS: TestSessions/root (0.00s)
+    --- PASS: TestSessions/service (0.00s)
+    --- PASS: TestSessions/unicode (0.00s)
+    --- PASS: TestSessions/vet (0.00s)
+=== RUN   TestPositions
+--- PASS: TestPositions (0.00s)
+=== RUN   TestReadMessage
+--- PASS: TestReadMessage (0.00s)
+=== RUN   TestOutputFails
+--- PASS: TestOutputFails (0.00s)
+=== RUN   TestRecording
+--- PASS: TestRecording (0.00s)
+PASS
+ok  	tools/lsp
+
+backend: native
+=== RUN   TestAtWithMistakes
+--- PASS: TestAtWithMistakes (0.00s)
+    ide_test.vare:138: a missing brace: 15:1: expected '}', found end of file
+    ide_test.vare:138: an unknown name: 5:7: undefined: missing
+    ide_test.vare:138: a wrong type: 5:17: cannot use n (variable of type int) as string value in variable declaration
+    ide_test.vare:138: a selector with no name: 9:1: expected selector or type assertion, found '}'
+    ide_test.vare:138: mistakes in the headers of statements: 4:9: range over 5 (constant of type int) permits only one iteration variable
+    ide_test.vare:138: mistakes in the headers of statements: 7:14: undefined: missing
+    ide_test.vare:138: mistakes in the headers of statements: 11:8: undefined: Missing
+    ide_test.vare:138: mistakes in the headers of statements: 13:7: try in a function without cant: the error of missing2 has nowhere to go (SPEC §9.1)
+    ide_test.vare:138: mistakes in the headers of statements: 13:11: undefined: missing2
+=== RUN   TestCheckedAgain
+--- PASS: TestCheckedAgain (0.00s)
+    ide_test.vare:187: open: 12 packages checked in 136.529426ms
+    ide_test.vare:198: a line of main: 1 packages checked in 454.544µs
+    ide_test.vare:210: a line of c: 3 packages checked in 608.603µs
+=== RUN   TestFreeLeavesNothing
+--- PASS: TestFreeLeavesNothing (0.00s)
+=== RUN   TestModFileDiagnostics
+--- PASS: TestModFileDiagnostics (0.00s)
+    ide_test.vare:290: vare.mod:2: unknown directive what: expected module, require, replace, unsafe or profile
+=== RUN   TestWithoutAndClean
+--- PASS: TestWithoutAndClean (0.00s)
+=== RUN   TestDeclarations
+--- PASS: TestDeclarations (0.00s)
+=== RUN   TestCantLine
+--- PASS: TestCantLine (0.00s)
+PASS
+ok  	tools/internal/ide
+
+4. Breakages: each change is made in a copy of tools and examples, the tests of the package named
+   run natively, four copies at a time; each one makes a test fail.
+
+== decl-offset: Declaration takes the source one byte late
+   ./internal/ide exit 1: ide_test.vare:386: main.vare:8:2: "const ow = 1" "Low is the least." "", want "const Low = 1" "Low is the least." | ide_test.vare:386: main.vare:9:2: "const igh = 9" "" "", want "const High = 9" "" || ./lsp exit 1: --- FAIL: TestSessions/generics (0.00s) | lsp_test.vare:195: message 5:
+== cant-all: the line can't has every tag
+   ./internal/ide exit 1: ide_test.vare:449: the line: "can't: Many.T1, Many.T10, Many.T11, Many.T12, Many.T2, Many.T3, Many.T4, Many.T5, Many.T6, Many.T7, Many.T8, M
+== cant-mistakes: the line can't of a program with a mistake
+   ./internal/ide exit 1: ide_test.vare:457: a program with a mistake has a line can't
+== index-main: the index has the uses of the package main only
+   ./internal/ide exit 1: ide_test.vare:389: main.vare:19:11: 2 uses, want 3 | ide_test.vare:389: b/b.vare:9:2: 0 uses, want 2
+== methods-top: the methods stay at the level of the file
+   ./internal/ide exit 0: PASS | ok  	tools/internal/ide || ./lsp exit 1: --- FAIL: TestSessions/generics (0.00s) | lsp_test.vare:195: message 11:
+== search-std: Search has the library
+   ./internal/ide exit 1: ide_test.vare:410: the search found a name of the library
+== search-case: Search minds the case
+   ./internal/ide exit 1: ide_test.vare:407: the search:
+== raw-name: a file of the library is not found by its name
+   ./internal/ide exit 1: ide_test.vare:421: no position in "std/runtime/alloc.vare"
+== std-uri: the URI of a file of the library is not in its directory
+   ./lsp exit 1: --- FAIL: TestSessions/service (0.00s) | lsp_test.vare:195: message 11:
+== refs-one-program: references asks the program of the file only
+   ./lsp exit 1: --- FAIL: TestSessions/module (0.00s) | lsp_test.vare:195: message 9:
+== refs-no-decl: references leaves out the declaration
+   ./lsp exit 1: --- FAIL: TestSessions/generics (0.00s) | lsp_test.vare:195: message 9:
+== units-bytes: a range counts bytes
+   ./lsp exit 1: --- FAIL: TestSessions/unicode (0.00s) | lsp_test.vare:195: message 4:
+== hover-no-cant: hover has no line can't
+   ./lsp exit 1: --- FAIL: TestSessions/service (0.00s) | lsp_test.vare:195: message 5:
+== hover-no-doc: hover has no comment
+   ./lsp exit 1: --- FAIL: TestSessions/generics (0.00s) | lsp_test.vare:195: message 5:
+== workspace-unsorted: workspace/symbol is not sorted by name
+   ./lsp exit 1: --- FAIL: TestSessions/service (0.00s) | lsp_test.vare:195: message 16:

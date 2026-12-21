@@ -21,6 +21,7 @@ import (
 	"strings"
 	"vare/ast"
 	"vare/load"
+	"vare/routes"
 	"vare/scanner"
 	"vare/types"
 )
@@ -65,6 +66,9 @@ type Snapshot struct {
 	checked int               // how many packages this snapshot loaded and checked anew
 	failed  []Diagnostic      // the diagnostics of the load that lie in no package (vare.mod, or no position)
 	extra   []*scanner.File   // the files that the load added to the set outside the packages (vare.mod)
+
+	uses  map[scanner.Pos][]scanner.Pos // the index of References, made at its first call, or nil
+	graph *routes.Graph                 // the call graph of Declaration, made at its first need, or nil
 }
 
 // Open loads the program in the directory dir in the mode of an editor and returns its first
@@ -453,17 +457,20 @@ func (snap *Snapshot) abs(name string) string {
 	return filepath.JoinIn(context.temp, snap.s.dir, name)
 }
 
-// file returns the tree of the file with the name given, and its package, or nil.
+// file returns the tree of the file with the name given, and its package, or nil: an absolute
+// name, one in the directory of the program, or the name of a file of the standard library as
+// the loader gives it.
 //
 // vet:borrow name
 func (snap *Snapshot) file(name string) (*ast.File, *entry) {
+	raw := name // a file of the standard library is named "std/<import path>/<file>"
 	name = snap.abs(name)
 	for _, e := range snap.pkgs {
 		if e.pkg == nil {
 			continue
 		}
 		for _, f := range e.pkg.Files {
-			if sf := snap.s.set.File(f.FileStart); sf != nil && sf.Name == name {
+			if sf := snap.s.set.File(f.FileStart); sf != nil && (sf.Name == name || sf.Name == raw) {
 				return f, e
 			}
 		}

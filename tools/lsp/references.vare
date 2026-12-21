@@ -1,0 +1,58 @@
+package main
+
+import (
+	"sort"
+	"vare/scanner"
+)
+
+// textDocument/references (step 45.3): every use of the declared thing in the programs of the
+// module of the file, each program asked by the place of the declaration (ide.References).
+
+// references answers textDocument/references: the uses of what the identifier at the place stands
+// for, and its declaration when the context asks for it, sorted by URI and position, each once.
+func (s *server) references(p ReferenceParams) []Location {
+	list := make([]Location, 0)
+	prog, spot := s.spotAt(p.TextDocument.URI, p.Position)
+	if spot.Object == nil || !spot.Object.Pos().IsValid() {
+		return list
+	}
+	set := prog.snap.Set()
+	decl := set.Position(spot.Object.Pos())
+	size := scanner.Pos(len(spot.Object.Name()))
+	if p.Context.IncludeDeclaration {
+		list = appendTo(list, context.allocator, s.location(set, spot.Object.Pos(), spot.Object.Pos()+size))
+	}
+	for _, other := range s.programsOf(prog.module) {
+		if other.snap == nil {
+			continue
+		}
+		at := other.snap.Pos(decl.File, decl.Line, decl.Col)
+		if !at.IsValid() {
+			continue
+		}
+		oset := other.snap.Set()
+		for _, use := range other.snap.References(at) {
+			list = appendTo(list, context.allocator, s.location(oset, use, use+size))
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return before(list[i], list[j]) })
+	n := 0
+	for i := range list {
+		if i == 0 || list[i] != list[n-1] {
+			list[n] = list[i]
+			n++
+		}
+	}
+	return list[:n]
+}
+
+// before reports whether the location a comes before b: by URI, then by its start.
+func before(a, b Location) bool {
+	if a.URI != b.URI {
+		return a.URI < b.URI
+	}
+	if a.Range.Start.Line != b.Range.Start.Line {
+		return a.Range.Start.Line < b.Range.Start.Line
+	}
+	return a.Range.Start.Character < b.Range.Start.Character
+}
