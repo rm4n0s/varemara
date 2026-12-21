@@ -5,6 +5,8 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 | Document | What it is | The command that writes it again |
 |---|---|---|
 | `requirements.tsv` | the rules of `docs/SPEC.md` and the packages of the library with their identifiers (SPEC §22.2) | `go run ./cmd/reqtrace list` |
+| `open.tsv` | the rules in force that have no test yet for a backend that they need, each with the reason (SPEC §22.2) | by hand; `scripts/trace.sh` fails for a line whose rule has a test |
+| `TRACE.md` | each rule with the tests that cover it with the front end, the native backend and the C backend | `scripts/trace.sh` |
 | `claims-allowed.tsv` | the sentences that have one of the words of SPEC §22.1 and claim nothing, each with its reason | by hand: `go test ./docs -run TestClaims` lists the sentences that it lacks |
 
 ## `requirements.tsv`
@@ -33,6 +35,25 @@ The rules `VL-` stand in the last column of the table of the packages of `std/RE
 - A rule is withdrawn by hand: its mark is taken out of the specification and the state of its line becomes `withdrawn <version>`. `list` keeps that line as it is and writes every other one anew.
 
 Errors of the command, each with its tag: a mark that stands twice (`MarkTwice`), a mark without text before it (`MarkWithoutText`), a comment that starts like a mark and is none (`BadMark`), two marks in a row (`TwoMarksInRow`), a mark in the first row of a table (`MarkInHeader`), a rule of the list that is gone from the specification without being withdrawn (`RuleGone`), a withdrawn rule whose mark stands again (`WithdrawnMarkBack`), and a line of the list that is not five columns (`BadListLine`).
+
+## Tests that name their rules: `scripts/trace.sh`
+
+A test names the rules that it covers in a line `// covers: VR-0733 VR-0734` (one or more such lines): in the first comment of `main.vare` of a program of `testdata/run`; in the first comment of a file of `testdata/errors`, or of the first `.vare` file by name of a directory there; and in the comment above a function `Test...` of a `_test.vare` file of a package of `testdata/vtest`, of `std` and of `tools`, and of a Go test file. A test covers a rule when it would fail if the compiler broke that rule; a rule that it merely uses is not covered by it. A rule that is not in the list, or is withdrawn, is an error of the command (`UnknownRule`), and so is a word that is no identifier (`BadCovers`).
+
+`scripts/trace.sh [-from FILE] [go test flags and packages...]` runs `go test -json` (`./...` by default) and gives its output to `go run ./cmd/reqtrace report`, which reads the list, `open.tsv` and the comments, prints the report of SPEC §22.2 and writes `TRACE.md`. What a test counts for, and how its result is found in the output of `go test -json`:
+
+| Test | Its result | Counts for |
+|---|---|---|
+| a program of `testdata/run` | the subtests `TestRun/programs/<name>/<variant>` of `internal/e2e` | `native` (unless the directory has a file `skip-native`) and `c` |
+| a function `Test...` of a package of `testdata/vtest` | the subtests `TestVaremaraTests/packages/<name>/<variant>` that ran its package | the same |
+| a function `Test...` of a package of `std`, and the rule `VL-` of the package | the subtests `TestVaremaraTests/packages/std/<path>/<variant>` | the same |
+| a function `Test...` of a package of `tools` | the subtests `TestVaremaraTests/packages/tools/<path>/<variant>` | `front` |
+| a program of `testdata/errors` | `TestErrorFiles/errors/<name>` of `internal/types` | `front` |
+| a function `Test...` of Go | the test of its package | `native` for `internal/native`, `internal/asm` and `internal/obj` and the packages below them, `c` for `internal/cgen`, `front` for any other |
+
+A variant whose name starts with `native` is of the native backend, one whose name starts with `gcc` or `clang` of the C backend. A test with variants covers its rules for a backend when at least one variant of that backend passed and none of them failed; a skipped variant is neither; for a test of `front` every variant counts. A test that failed, was skipped or did not run covers nothing. A rule `both` needs a test for `native` and one for `c`, a rule `front`, `native` or `c` one for that backend.
+
+`open.tsv`: `identifier`, `backend` (`front`, `native` or `c`; a rule open for two has two lines), `reason`, after a line with these names. The report has the numbers of §22.2 and a line for each rule in force that lacks a test that passed for a backend that it needs and is not in `open.tsv`, and for each rule of `open.tsv` that has one; its exit code is then 1. `TRACE.md` has a row for each rule, the tests in three columns.
 
 ## `claims-allowed.tsv`
 

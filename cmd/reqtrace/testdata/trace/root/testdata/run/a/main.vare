@@ -1,0 +1,3 @@
+// A program that both backends build.
+// covers: VR-0001
+package main

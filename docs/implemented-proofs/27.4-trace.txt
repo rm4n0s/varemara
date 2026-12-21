@@ -1,0 +1,212 @@
+Step 27.4: tests name their rules, and the report
+=================================================
+
+1. Before: step 27.3 (c7163ade) has no report and no scripts/trace.sh.
+
+$ git show c7163ade:scripts/trace.sh
+fatal: path 'scripts/trace.sh' exists on disk, but not in 'c7163ade'
+$ (at c7163ade) go run ./cmd/reqtrace report
+reqtrace: flag provided but not defined: -json
+  route: command.ReqtraceUsage
+exit status 2
+(exit 1)
+
+2. After: the small tree of cmd/reqtrace/testdata/trace (the rules, open.tsv, the comments // covers:
+   and the output of go test -json that its test uses):
+
+$ grep -rn 'covers:' cmd/reqtrace/testdata/trace/root
+cmd/reqtrace/testdata/trace/root/internal/cgen/y_test.go:5:// covers: VR-0007
+cmd/reqtrace/testdata/trace/root/internal/native/x_test.go:6:// covers: VR-0006
+cmd/reqtrace/testdata/trace/root/testdata/errors/e.vare:2:// covers: VR-0008 VR-0004
+cmd/reqtrace/testdata/trace/root/testdata/run/a/main.vare:2:// covers: VR-0001
+cmd/reqtrace/testdata/trace/root/testdata/run/b/main.vare:2:// covers: VR-0002
+cmd/reqtrace/testdata/trace/root/testdata/run/c/main.vare:2:// covers: VR-0005
+cmd/reqtrace/testdata/trace/root/testdata/vtest/v/v_test.vare:5:// covers: VR-0011
+cmd/reqtrace/testdata/trace/root/tools/fmt/f_test.vare:6:// covers: VR-0010
+$ cat cmd/reqtrace/testdata/trace/open.tsv
+identifier	backend	reason
+VR-0003	front	waits for step 27.6
+VR-0004	front	waits for step 27.6
+$ grep -v '"Action": "\(run\|output\)"' cmd/reqtrace/testdata/trace/test.json | sed 's/, "Elapsed": [0-9.]*//'
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native-nosimd"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/gcc"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/gcc-sanitize"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/clang-release"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/gcc"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/clang"}
+{"Action": "skip", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/c/native"}
+{"Action": "skip", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/c/gcc"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun"}
+{"Action": "pass", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/e.vare"}
+{"Action": "pass", "Package": "example.org/m/internal/native", "Test": "TestX"}
+{"Action": "pass", "Package": "example.org/m/internal/native", "Test": "TestNone"}
+{"Action": "pass", "Package": "example.org/m/internal/cgen", "Test": "TestY"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/native"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/gcc"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/clang"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/tools/fmt/native"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/tools/fmt/gcc"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/native"}
+{"Action": "fail", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/gcc"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/clang"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e"}
+$ go run ./cmd/reqtrace report -root cmd/reqtrace/testdata/trace/root -list cmd/reqtrace/testdata/trace/requirements.tsv -open cmd/reqtrace/testdata/trace/open.tsv -trace $S/TRACE.md -json cmd/reqtrace/testdata/trace/test.json
+rules: 12 (11 in force, 1 withdrawn)
+front end: 3 of 4 have a test
+native:    4 of 6
+C:         4 of 6
+open (cmd/reqtrace/testdata/trace/open.tsv): 1: 1 of the front end, 0 native, 0 C
+VR-0002 (§4) native: no test that passed, and not in the list of open ones
+VR-0004 (§4) front end: in the list of open ones (waits for step 27.6), and covered by testdata/errors/e.vare
+VR-0005 (§5) native: no test that passed, and not in the list of open ones
+VR-0005 (§5) C: no test that passed, and not in the list of open ones
+VR-0011 (§9) C: no test that passed, and not in the list of open ones
+exit status 1
+(exit 1)
+$ tail -n 13 $S/TRACE.md
+|---|---|---|---|---|---|
+| VL-0001 | 17.1 | both |  | `std/strings` | `std/strings` |
+| VR-0001 | 4 | both |  | `testdata/run/a` | `testdata/run/a` |
+| VR-0002 | 4 | both |  | **none** | `testdata/run/b` |
+| VR-0003 | 4 | front | open: waits for step 27.6 |  |  |
+| VR-0004 | 4 | front | `testdata/errors/e.vare`, open: waits for step 27.6 |  |  |
+| VR-0005 | 5 | both |  | **none** | **none** |
+| VR-0006 | 16.4 | native |  | `internal/native.TestX` |  |
+| VR-0007 | 16.5 | c |  |  | `internal/cgen.TestY` |
+| VR-0008 | 4 | front | `testdata/errors/e.vare` |  |  |
+| VR-0009 | 5 | both | withdrawn 0.11.0 | | |
+| VR-0010 | 25 | front | `tools/fmt.TestFmt` |  |  |
+| VR-0011 | 9 | both |  | `testdata/vtest/v.TestV` | **none** |
+
+3. On the repository: scripts/trace.sh ./cmd/reqtrace (no test names a rule yet: step 27.5).
+
+$ scripts/trace.sh ./cmd/reqtrace | head -7
+rules: 3277 (3277 in force, 0 withdrawn)
+front end: 0 of 1416 have a test
+native:    0 of 1729
+C:         0 of 1781
+open (docs/qualification/open.tsv): 0: 0 of the front end, 0 native, 0 C
+VL-0001 (§16.6) native: no test that passed, and not in the list of open ones
+VL-0001 (§16.6) C: no test that passed, and not in the list of open ones
+... (4931 lines; exit 1)
+$ sed -n '5,8p' docs/qualification/TRACE.md
+| Rule | § | Need | Front end | Native | C |
+|---|---|---|---|---|---|
+| VL-0001 | 16.6 | both |  | **none** | **none** |
+| VL-0002 | 17.1 | both |  | **none** | **none** |
+
+4. The tests.
+
+$ go test -race -v ./cmd/reqtrace
+--- PASS: TestReport (0.04s)
+--- PASS: TestCoveredFor (0.00s)
+--- PASS: TestReportErrors (0.05s)
+--- PASS: TestReportReadsStdin (0.02s)
+--- PASS: TestReadSpec (0.02s)
+--- PASS: TestReadSpecErrors (0.01s)
+--- PASS: TestMerge (0.00s)
+--- PASS: TestTheList (0.89s)
+--- PASS: TestNoMarkOutsideTheRules (0.92s)
+--- PASS: TestEveryItemHasAMark (0.56s)
+--- PASS: TestUnmarked (0.00s)
+--- PASS: TestReadLibrary (0.00s)
+--- PASS: TestLibraryRules (0.09s)
+--- PASS: TestCommand (0.01s)
+--- PASS: TestCommandErrors (0.00s)
+ok  	github.com/rm4n0s/varemara/cmd/reqtrace	3.710s
+
+5. Deliberate breakages, each made, its test run, and taken back.
+
+--- breakage: a failed variant does not count (cmd/reqtrace/report.go)
+$ go test ./cmd/reqtrace -run 'TestReport$|TestCoveredFor'
+--- FAIL: TestReport (0.01s)
+    --- FAIL: TestReport/the_tree_as_it_is (0.00s)
+        report_test.go:66: got
+            rules: 12 (11 in force, 1 withdrawn)
+            front end: 3 of 4 have a test
+            native:    4 of 6
+            C:         5 of 6
+            open (OPEN): 1: 1 of the front end, 0 native, 0 C
+            VR-0002 (§4) native: no test that passed, and not in the list of open ones
+            VR-0004 (§4) front end: in the list of open ones (waits for step 27.6), and covered by testdata/errors/e.vare
+            VR-0005 (§5) native: no test that passed, and not in the list of open ones
+            VR-0005 (§5) C: no test that passed, and not in the list of open ones
+
+--- breakage: skip-native not looked at (cmd/reqtrace/report.go)
+$ go test ./cmd/reqtrace -run 'TestReport$|TestCoveredFor'
+--- FAIL: TestCoveredFor (0.00s)
+    --- FAIL: TestCoveredFor/skip-native_counts_no_native_variant (0.00s)
+        report_test.go:122: coveredFor = "native c", want "c"
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.022s
+FAIL
+
+--- breakage: a skipped test counts (cmd/reqtrace/report.go)
+$ go test ./cmd/reqtrace -run 'TestReport$|TestCoveredFor'
+--- FAIL: TestReport (0.01s)
+    --- FAIL: TestReport/the_tree_as_it_is (0.01s)
+        report_test.go:66: got
+            rules: 12 (11 in force, 1 withdrawn)
+            front end: 3 of 4 have a test
+            native:    5 of 6
+            C:         5 of 6
+            open (OPEN): 1: 1 of the front end, 0 native, 0 C
+            VR-0002 (§4) native: no test that passed, and not in the list of open ones
+            VR-0004 (§4) front end: in the list of open ones (waits for step 27.6), and covered by testdata/errors/e.vare
+            VR-0011 (§9) C: no test that passed, and not in the list of open ones
+            want
+
+--- breakage: a rule of open.tsv that has a test is not told (cmd/reqtrace/report.go)
+$ go test ./cmd/reqtrace -run 'TestReport$'
+--- FAIL: TestReport (0.01s)
+    --- FAIL: TestReport/the_tree_as_it_is (0.01s)
+        report_test.go:66: got
+            rules: 12 (11 in force, 1 withdrawn)
+            front end: 3 of 4 have a test
+            native:    4 of 6
+            C:         4 of 6
+            open (OPEN): 1: 1 of the front end, 0 native, 0 C
+            VR-0002 (§4) native: no test that passed, and not in the list of open ones
+            VR-0005 (§5) native: no test that passed, and not in the list of open ones
+            VR-0005 (§5) C: no test that passed, and not in the list of open ones
+            VR-0011 (§9) C: no test that passed, and not in the list of open ones
+
+--- breakage: a rule that is not in the list is taken (cmd/reqtrace/tests.go)
+$ go test ./cmd/reqtrace -run 'TestReportErrors'
+--- FAIL: TestReportErrors (0.02s)
+    --- FAIL: TestReportErrors/a_test_that_names_a_rule_that_is_not_in_the_list (0.00s)
+        report_test.go:170: expected *errors.Error, got <nil>: <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.061s
+FAIL
+
+--- breakage: the Go tests of the C backend count for the front end (cmd/reqtrace/tests.go)
+$ go test ./cmd/reqtrace -run 'TestReport$'
+--- FAIL: TestReport (0.01s)
+    --- FAIL: TestReport/the_tree_as_it_is (0.00s)
+        report_test.go:66: got
+            rules: 12 (11 in force, 1 withdrawn)
+            front end: 3 of 4 have a test
+            native:    4 of 6
+            C:         3 of 6
+            open (OPEN): 1: 1 of the front end, 0 native, 0 C
+            VR-0002 (§4) native: no test that passed, and not in the list of open ones
+            VR-0004 (§4) front end: in the list of open ones (waits for step 27.6), and covered by testdata/errors/e.vare
+            VR-0005 (§5) native: no test that passed, and not in the list of open ones
+            VR-0005 (§5) C: no test that passed, and not in the list of open ones
+
+$ git status --short   (after the breakages)
+ M cmd/reqtrace/main.go
+ M docs/QUESTIONS.md
+ M docs/qualification/README.md
+ M scripts/README.md
+?? cmd/reqtrace/report.go
+?? cmd/reqtrace/report_test.go
+?? cmd/reqtrace/testdata/
+?? cmd/reqtrace/tests.go
+?? docs/implemented-proofs/27.4-trace.txt
+?? docs/qualification/TRACE.md
+?? docs/qualification/open.tsv
+?? scripts/trace.sh

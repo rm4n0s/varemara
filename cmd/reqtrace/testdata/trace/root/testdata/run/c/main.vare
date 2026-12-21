@@ -1,0 +1,3 @@
+// A program whose variants were skipped.
+// covers: VR-0005
+package main

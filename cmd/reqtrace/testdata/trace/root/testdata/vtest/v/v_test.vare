@@ -1,0 +1,6 @@
+package v
+
+import "testing"
+
+// covers: VR-0011
+func TestV(t *testing.T) {}

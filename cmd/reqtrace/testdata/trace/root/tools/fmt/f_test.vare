@@ -1,0 +1,7 @@
+package main
+
+import "testing"
+
+// A test of a tool.
+// covers: VR-0010
+func TestFmt(t *testing.T) {}

@@ -1,0 +1,70 @@
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native-nosimd"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native-nosimd", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/native-nosimd", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/gcc"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/gcc", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/gcc", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/gcc-sanitize"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/gcc-sanitize", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/gcc-sanitize", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/clang-release"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/clang-release", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/a/clang-release", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/gcc"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/gcc", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/gcc", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/clang"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/clang", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/b/clang", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/c/native"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/c/native", "Output": "=== RUN\n"}
+{"Action": "skip", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/c/native", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/c/gcc"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/c/gcc", "Output": "=== RUN\n"}
+{"Action": "skip", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/c/gcc", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestRun", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/e.vare"}
+{"Action": "output", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/e.vare", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/e.vare", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/native", "Test": "TestX"}
+{"Action": "output", "Package": "example.org/m/internal/native", "Test": "TestX", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/native", "Test": "TestX", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/native", "Test": "TestNone"}
+{"Action": "output", "Package": "example.org/m/internal/native", "Test": "TestNone", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/native", "Test": "TestNone", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/cgen", "Test": "TestY"}
+{"Action": "output", "Package": "example.org/m/internal/cgen", "Test": "TestY", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/cgen", "Test": "TestY", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/native"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/native", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/native", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/gcc"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/gcc", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/gcc", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/clang"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/clang", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/std/strings/clang", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/tools/fmt/native"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/tools/fmt/native", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/tools/fmt/native", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/tools/fmt/gcc"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/tools/fmt/gcc", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/tools/fmt/gcc", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/native"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/native", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/native", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/gcc"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/gcc", "Output": "=== RUN\n"}
+{"Action": "fail", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/gcc", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/clang"}
+{"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/clang", "Output": "=== RUN\n"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/clang", "Elapsed": 0.1}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Elapsed": 1}

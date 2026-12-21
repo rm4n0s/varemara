@@ -27,6 +27,13 @@
 // mark -next prints the next free identifier, so that two steps never give
 // the same one.
 //
+// report reads the list, open.tsv, the comments // covers: of the tests
+// under -root (tests.go) and the output of go test -json (-json, a file or
+// - for the standard input), prints the report of SPEC §22.2 and writes
+// TRACE.md (report.go). Its exit code is 1 when a rule in force lacks a
+// test that passed for a backend that it needs and is not in open.tsv, or
+// is in open.tsv and has such a test.
+//
 // The exit code is 0, and 2 when the command could not do its work: a
 // mark that stands twice, a mark without text before it, a rule of the
 // list that is gone from the specification without being withdrawn.
@@ -38,17 +45,20 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 )
 
 const (
-	exitOK    = 0
-	exitError = 2
+	exitOK      = 0
+	exitMissing = 1
+	exitError   = 2
 )
 
-const usage = "usage: reqtrace list [-spec file] [-readme file] [-list file]\n       reqtrace mark -next [-spec file] [-readme file] [-list file]"
+const usage = "usage: reqtrace list [-spec file] [-readme file] [-list file]\n       reqtrace mark -next [-spec file] [-readme file] [-list file]\n       reqtrace report [-root dir] [-list file] [-open file] [-trace file] -json file|-"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -57,9 +67,14 @@ func main() {
 // run runs the command and returns its exit code. An error of the command
 // goes to stderr with its route and its metadata.
 func run(args []string, stdout, stderr io.Writer) int {
-	err := command(args, stdout)
+	code, err := exitOK, error(nil)
+	if len(args) > 0 && args[0] == "report" {
+		code, err = reportCommand(args[1:], os.Stdin, stdout)
+	} else {
+		err = command(args, stdout)
+	}
 	if err == nil {
-		return exitOK
+		return code
 	}
 	if _, werr := fmt.Fprintf(stderr, "reqtrace: %v\n", err); werr != nil {
 		return exitError
@@ -107,6 +122,89 @@ func command(args []string, stdout io.Writer) error {
 	}
 	return errors.New(tagUsage, usage)
 }
+
+// reportCommand runs report and returns its exit code.
+func reportCommand(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
+	fs := flag.NewFlagSet("reqtrace report", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	root := fs.String("root", ".", "")
+	listFile := fs.String("list", filepath.Join("docs", "qualification", "requirements.tsv"), "")
+	openFile := fs.String("open", filepath.Join("docs", "qualification", "open.tsv"), "")
+	traceFile := fs.String("trace", filepath.Join("docs", "qualification", "TRACE.md"), "")
+	jsonFile := fs.String("json", "", "")
+	if err := fs.Parse(args); err != nil {
+		return exitError, errors.NewErr(tagUsage, err)
+	}
+	if fs.NArg() != 0 || *jsonFile == "" {
+		return exitError, errors.New(tagUsage, usage)
+	}
+	text, err := os.ReadFile(*listFile)
+	if err != nil {
+		return exitError, errors.NewErr(tagListReadFailed, err).SetMetadata("file", *listFile)
+	}
+	rules, err := readList(string(text))
+	if err != nil {
+		return exitError, err
+	}
+	byID := map[string]Rule{}
+	known := map[string]bool{}
+	library := map[string]string{}
+	for _, r := range rules {
+		byID[r.ID] = r
+		known[r.ID] = r.State == stateInForce
+		if strings.HasPrefix(r.ID, "VL-") {
+			library[strings.Trim(strings.SplitN(r.Text, ":", 2)[0], "`")] = r.ID
+		}
+	}
+	openText, err := os.ReadFile(*openFile)
+	if err != nil && !os.IsNotExist(err) {
+		return exitError, errors.NewErr(tagOpenReadFailed, err).SetMetadata("file", *openFile)
+	}
+	open, err := readOpen(string(openText), byID)
+	if err != nil {
+		return exitError, err
+	}
+	module := ""
+	if mod, err := os.ReadFile(filepath.Join(*root, "go.mod")); err == nil {
+		if m := moduleRe.FindSubmatch(mod); m != nil {
+			module = string(m[1])
+		}
+	}
+	units, err := findTests(*root, known, library)
+	if err != nil {
+		return exitError, err
+	}
+	in := stdin
+	if *jsonFile != "-" {
+		f, err := os.Open(*jsonFile)
+		if err != nil {
+			return exitError, errors.NewErr(tagTestOutputReadFailed, err).SetMetadata("file", *jsonFile)
+		}
+		defer func() { _ = f.Close() }()
+		in = f
+	}
+	res, err := readResults(in, module)
+	if err != nil {
+		return exitError, err
+	}
+	tr := makeTrace(rules, units, res, open)
+	ok, err := tr.write(stdout, *openFile)
+	if err != nil {
+		return exitError, err
+	}
+	if *traceFile != "" {
+		if err := os.WriteFile(*traceFile, []byte(tr.markdown()), 0o644); err != nil {
+			return exitError, errors.NewErr(tagTraceWriteFailed, err).SetMetadata("file", *traceFile)
+		}
+	}
+	if !ok {
+		return exitMissing, nil
+	}
+	return exitOK, nil
+}
+
+// moduleRe is the line module of a go.mod.
+var moduleRe = regexp.MustCompile(`(?m)^module\s+(\S+)`)
 
 // list writes the list of the rules from the specification.
 func list(specFile, readme, listFile string) error {
@@ -169,10 +267,13 @@ func load(specFile, readme, listFile string) (old, spec []Rule, err error) {
 }
 
 const (
-	tagUsage             = "ReqtraceUsage"
-	tagSpecReadFailed    = "SpecReadFailed"
-	tagReadmeReadFailed  = "ReadmeReadFailed"
-	tagListReadFailed    = "ListReadFailed"
-	tagListWriteFailed   = "ListWriteFailed"
-	tagOutputWriteFailed = "OutputWriteFailed"
+	tagUsage                = "ReqtraceUsage"
+	tagSpecReadFailed       = "SpecReadFailed"
+	tagReadmeReadFailed     = "ReadmeReadFailed"
+	tagOpenReadFailed       = "OpenReadFailed"
+	tagTraceWriteFailed     = "TraceWriteFailed"
+	tagTestOutputReadFailed = "TestOutputReadFailed"
+	tagListReadFailed       = "ListReadFailed"
+	tagListWriteFailed      = "ListWriteFailed"
+	tagOutputWriteFailed    = "OutputWriteFailed"
 )

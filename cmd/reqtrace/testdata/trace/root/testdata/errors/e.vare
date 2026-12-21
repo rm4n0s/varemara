@@ -1,0 +1,3 @@
+// A program that must not compile.
+// covers: VR-0008 VR-0004
+package main

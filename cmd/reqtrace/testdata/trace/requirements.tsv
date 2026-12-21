@@ -1,0 +1,13 @@
+identifier	section	need	state	text
+VL-0001	17.1	both	in force	`strings`: does what Go's package does, but for what its `PORT.md` lists
+VR-0001	4	both	in force	A.
+VR-0002	4	both	in force	B.
+VR-0003	4	front	in force	C.
+VR-0004	4	front	in force	D.
+VR-0005	5	both	in force	E.
+VR-0006	16.4	native	in force	F.
+VR-0007	16.5	c	in force	G.
+VR-0008	4	front	in force	H.
+VR-0009	5	both	withdrawn 0.11.0	I.
+VR-0010	25	front	in force	J.
+VR-0011	9	both	in force	K.

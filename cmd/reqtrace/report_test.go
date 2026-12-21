@@ -1,0 +1,189 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const traceData = "testdata/trace"
+
+// TestReport runs report over the small tree of testdata/trace: a rule
+// with tests for both backends (VR-0001), one with a program that only C
+// builds (VR-0002), one that is open (VR-0003), one that is open and
+// covered (VR-0004), one whose test was skipped (VR-0005), a Go test of the
+// native backend and one of the C backend (VR-0006, VR-0007), a program of
+// testdata/errors (VR-0008), a withdrawn rule (VR-0009), a test of a tool
+// (VR-0010), a package of testdata/vtest that failed with gcc (VR-0011),
+// and the rule of a package of std that its tests cover (VL-0001).
+func TestReport(t *testing.T) {
+	tests := []struct {
+		name     string
+		open     string
+		wantCode int
+		want     string
+	}{
+		{
+			"the tree as it is",
+			"identifier\tbackend\treason\nVR-0003\tfront\twaits for step 27.6\nVR-0004\tfront\twaits for step 27.6\n",
+			exitMissing,
+			"rules: 12 (11 in force, 1 withdrawn)\n" +
+				"front end: 3 of 4 have a test\n" +
+				"native:    4 of 6\n" +
+				"C:         4 of 6\n" +
+				"open (OPEN): 1: 1 of the front end, 0 native, 0 C\n" +
+				"VR-0002 (§4) native: no test that passed, and not in the list of open ones\n" +
+				"VR-0004 (§4) front end: in the list of open ones (waits for step 27.6), and covered by testdata/errors/e.vare\n" +
+				"VR-0005 (§5) native: no test that passed, and not in the list of open ones\n" +
+				"VR-0005 (§5) C: no test that passed, and not in the list of open ones\n" +
+				"VR-0011 (§9) C: no test that passed, and not in the list of open ones\n",
+		},
+		{
+			"every gap open, and nothing open that is covered",
+			"identifier\tbackend\treason\nVR-0002\tnative\tthe native backend lacks it\nVR-0003\tfront\twaits\nVR-0005\tnative\twaits\nVR-0005\tc\twaits\nVR-0011\tc\twaits\n",
+			exitOK,
+			"rules: 12 (11 in force, 1 withdrawn)\n" +
+				"front end: 3 of 4 have a test\n" +
+				"native:    4 of 6\n" +
+				"C:         4 of 6\n" +
+				"open (OPEN): 5: 1 of the front end, 2 native, 2 C\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			open := write(t, filepath.Join(dir, "open.tsv"), tt.open)
+			traceFile := filepath.Join(dir, "TRACE.md")
+			var out, stderr bytes.Buffer
+			code := run([]string{"report", "-root", filepath.Join(traceData, "root"), "-list", filepath.Join(traceData, "requirements.tsv"), "-open", open, "-trace", traceFile, "-json", filepath.Join(traceData, "test.json")}, &out, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code %d, want %d\n%s", code, tt.wantCode, stderr.String())
+			}
+			if got := strings.ReplaceAll(out.String(), open, "OPEN"); got != tt.want {
+				t.Errorf("got\n%s\nwant\n%s", got, tt.want)
+			}
+			md, err := os.ReadFile(traceFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantCode != exitMissing {
+				return
+			}
+			for _, row := range []string{
+				"| VL-0001 | 17.1 | both |  | `std/strings` | `std/strings` |",
+				"| VR-0001 | 4 | both |  | `testdata/run/a` | `testdata/run/a` |",
+				"| VR-0002 | 4 | both |  | ",
+				"| VR-0006 | 16.4 | native |  | `internal/native.TestX` |  |",
+				"| VR-0007 | 16.5 | c |  |  | `internal/cgen.TestY` |",
+				"| VR-0009 | 5 | both | withdrawn 0.11.0 | | |",
+				"| VR-0010 | 25 | front | `tools/fmt.TestFmt` |  |  |",
+				"| VR-0011 | 9 | both |  | `testdata/vtest/v.TestV` | **none** |",
+			} {
+				if !strings.Contains(string(md), "\n"+row) {
+					t.Errorf("TRACE.md has no row %q:\n%s", row, md)
+				}
+			}
+		})
+	}
+}
+
+// TestCoveredFor: which backends a test counts for, by its variants.
+func TestCoveredFor(t *testing.T) {
+	res := results{"internal/e2e": {
+		"TestRun/programs/p/native":         "pass",
+		"TestRun/programs/p/native-nosimd":  "fail",
+		"TestRun/programs/p/gcc":            "pass",
+		"TestRun/programs/p/clang-sanitize": "pass",
+		"TestRun/programs/p/gcc-strict":     "skip",
+		"TestRun/programs/q/clang":          "pass",
+		"TestRun/programs/q/native":         "pass",
+		"TestRun/programs/pq/gcc":           "pass",
+	}, "internal/obj": {"TestELF": "pass", "TestMachO": "skip"}}
+	tests := []struct {
+		name string
+		u    unit
+		want string
+	}{
+		{"a native variant failed", unit{pkg: "internal/e2e", test: "TestRun/programs/p/", native: true}, "c"},
+		{"skip-native counts no native variant", unit{pkg: "internal/e2e", test: "TestRun/programs/q/"}, "c"},
+		{"both", unit{pkg: "internal/e2e", test: "TestRun/programs/q/", native: true}, "native c"},
+		{"a name that only starts like another", unit{pkg: "internal/e2e", test: "TestRun/programs/p", native: true}, ""},
+		{"a Go test that passed", unit{pkg: "internal/obj", test: "TestELF", backend: needNative}, "native"},
+		{"a Go test that was skipped", unit{pkg: "internal/obj", test: "TestMachO", backend: needNative}, ""},
+		{"a Go test that did not run", unit{pkg: "internal/obj", test: "TestPE", backend: needNative}, ""},
+		{"the variants of a test of the front end", unit{pkg: "internal/e2e", test: "TestRun/programs/q/", backend: needFront}, "front"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := strings.Join(coveredFor(tt.u, res), " "); got != tt.want {
+				t.Errorf("coveredFor = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestReportErrors: the errors of report with their routes.
+func TestReportErrors(t *testing.T) {
+	dir := t.TempDir()
+	list := filepath.Join(traceData, "requirements.tsv")
+	root := filepath.Join(traceData, "root")
+	json := filepath.Join(traceData, "test.json")
+	unknown := filepath.Join(dir, "unknown")
+	write(t, filepath.Join(unknown, "testdata", "run", "x", "main.vare"), "// covers: VR-0099\npackage main\n")
+	badWord := filepath.Join(dir, "badword")
+	write(t, filepath.Join(badWord, "std", "a", "a_test.vare"), "package a\n\n// covers: VR-12\nfunc TestA(t *testing.T) {}\n")
+	noMain := filepath.Join(dir, "nomain")
+	if err := os.MkdirAll(filepath.Join(noMain, "testdata", "run", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name  string
+		args  []string
+		route string
+	}{
+		{"no output of the tests", []string{"-list", list}, "reportCommand." + tagUsage},
+		{"an unknown flag", []string{"-x"}, "reportCommand." + tagUsage},
+		{"no list", []string{"-list", filepath.Join(dir, "none.tsv"), "-json", json}, "reportCommand." + tagListReadFailed},
+		{"a list that is wrong", []string{"-list", write(t, filepath.Join(dir, "bad.tsv"), "x\n"), "-json", json}, "reportCommand->readList." + tagBadListLine},
+		{"an open.tsv that is a directory", []string{"-list", list, "-open", dir, "-json", json}, "reportCommand." + tagOpenReadFailed},
+		{"a line of open.tsv without a reason", []string{"-list", list, "-open", write(t, filepath.Join(dir, "o1.tsv"), "VR-0003\tfront\n"), "-json", json}, "reportCommand->readOpen." + tagBadOpenLine},
+		{"open.tsv with a backend that the rule does not need", []string{"-list", list, "-open", write(t, filepath.Join(dir, "o2.tsv"), "VR-0003\tnative\tx\n"), "-json", json}, "reportCommand->readOpen." + tagBadOpenLine},
+		{"open.tsv with a line twice", []string{"-list", list, "-open", write(t, filepath.Join(dir, "o3.tsv"), "VR-0003\tfront\tx\nVR-0003\tfront\ty\n"), "-json", json}, "reportCommand->readOpen." + tagBadOpenLine},
+		{"open.tsv with a rule that is not in the list", []string{"-list", list, "-open", write(t, filepath.Join(dir, "o4.tsv"), "VR-0099\tfront\tx\n"), "-json", json}, "reportCommand->readOpen." + tagUnknownRule},
+		{"a test that names a rule that is not in the list", []string{"-root", unknown, "-list", list, "-json", json}, "reportCommand->findTests->findTests.func1." + tagUnknownRule},
+		{"a comment covers: with a word that is no identifier", []string{"-root", badWord, "-list", list, "-json", json}, "reportCommand->findTests->testFunctions->findTests.func1." + tagBadCovers},
+		{"a program without its main.vare", []string{"-root", noMain, "-list", list, "-json", json}, "reportCommand->findTests->firstComment." + tagTestsReadFailed},
+		{"no output of go test", []string{"-root", root, "-list", list, "-json", filepath.Join(dir, "none.json")}, "reportCommand." + tagTestOutputReadFailed},
+		{"output of go test that is no JSON", []string{"-root", root, "-list", list, "-json", write(t, filepath.Join(dir, "bad.json"), "{\"Action\":\"pass\"}\nPASS\n")}, "reportCommand->readResults." + tagBadTestOutput},
+		{"TRACE.md that cannot be written", []string{"-root", root, "-list", list, "-json", json, "-trace", filepath.Join(dir, "no", "TRACE.md")}, "reportCommand." + tagTraceWriteFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := tt.args
+			if !slices.Contains(args, "-trace") {
+				args = append(slices.Clone(args), "-trace", filepath.Join(dir, "TRACE.md"))
+			}
+			_, err := reportCommand(args, strings.NewReader(""), &bytes.Buffer{})
+			assertRoute(t, err, tt.route)
+		})
+	}
+	_, err := reportCommand([]string{"-root", root, "-list", list, "-json", json, "-trace", ""}, nil, failingWriter{})
+	assertRoute(t, err, "reportCommand->trace.write."+tagOutputWriteFailed)
+}
+
+// TestReportReadsStdin: -json - reads the output of go test from the
+// standard input.
+func TestReportReadsStdin(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(traceData, "test.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	code, err := reportCommand([]string{"-root", filepath.Join(traceData, "root"), "-list", filepath.Join(traceData, "requirements.tsv"), "-open", filepath.Join(traceData, "open.tsv"), "-trace", "", "-json", "-"}, bytes.NewReader(data), &out)
+	if err != nil || code != exitMissing || !strings.HasPrefix(out.String(), "rules: 12 (11 in force, 1 withdrawn)\n") {
+		t.Errorf("exit code %d, error %v, output\n%s", code, err, out.String())
+	}
+}
