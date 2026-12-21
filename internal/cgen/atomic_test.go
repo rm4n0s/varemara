@@ -118,7 +118,7 @@ int main(void) {
 	}
 	for _, cc := range []string{"gcc", "clang"} {
 		bin := filepath.Join(work, cc)
-		args := append(append([]string{}, baseFlags...), "-O2", "-o", bin, src)
+		args := append(append([]string{}, cgen.Flags(false)...), "-O2", "-o", bin, src)
 		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", cc, err, out)
 		}

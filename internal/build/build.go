@@ -191,7 +191,10 @@ func Build(opts Options) (*Result, error) {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
 	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
-	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD, opts.CPU.All(), runtime.GOARCH
+	// What the C compilers do with a sum of two vectors of signed numbers
+	// depends on -fwrapv, which strict C is built without: there an operation
+	// on a vector is a loop too (SPEC §22.11).
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), runtime.GOARCH
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
@@ -315,7 +318,7 @@ func Build(opts Options) (*Result, error) {
 	// What the native backend wrote has its own debug information; the C of
 	// the program beside it is the glue that the compiler wrote, which has
 	// none, and the files of the packages, which are compiled one by one.
-	flags := ccFlags(cc, mode, opts.Debug && !isNative)
+	flags := ccFlags(cc, mode, opts.Debug && !isNative, opts.StrictC)
 	if opts.Debug && !isNative {
 		flags = append(flags, debugPaths(work)...)
 	}

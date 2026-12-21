@@ -125,9 +125,13 @@ func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) 
 			case *lower.Ptr, *lower.FuncPtr:
 				args = append(args, "("+g.typeName(p)+")(uintptr_t)"+word)
 			case *lower.Bool:
-				args = append(args, "(bool)(("+word+" & 0xff) != 0)")
+				args = append(args, "(bool)(("+word+" & UINT64_C(0xff)) != UINT64_C(0))")
 			default:
-				args = append(args, "("+g.typeName(p)+")"+word)
+				text := "(" + g.typeName(p) + ")" + word
+				if t, ok := p.(*lower.Int); ok && t.Signed && g.strict {
+					text = g.signedWord(t, "uint64_t", word)
+				}
+				args = append(args, text)
 			}
 			at++
 		case callFloat:
@@ -155,7 +159,7 @@ func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) 
 		}
 		g.printf("    fr->%s = %s%s;\n", field(frameRet), conv, call)
 	case callFloat:
-		g.printf("    %s r = %s;\n    uint64_t bits = 0;\n    __builtin_memcpy(&bits, &r, sizeof r);\n    fr->%s = bits;\n", g.typeName(result), call, field(frameRetF))
+		g.printf("    %s r = %s;\n    uint64_t bits = UINT64_C(0);\n    __builtin_memcpy(&bits, &r, sizeof r);\n    fr->%s = bits;\n", g.typeName(result), call, field(frameRetF))
 	case callMem:
 		if wide(result) {
 			call = "VR_TAKE(" + g.typeName(result) + ", " + arg(call) + ")"

@@ -94,7 +94,11 @@ func (g *generator) function(f *lower.Func) {
 		case *lower.Ptr, *lower.FuncPtr:
 			g.linef("%s = NULL;", decl)
 		default:
-			g.linef("%s = 0;", decl)
+			zero := "0"
+			if g.strict {
+				zero = g.constant(&lower.Const{Typ: l.Type})
+			}
+			g.linef("%s = %s;", decl, zero)
 		}
 	}
 	// A C compiler warns about what is never read; the program may well
@@ -359,14 +363,18 @@ func (g *generator) stmt(s lower.Stmt) {
 		}
 
 	case *lower.Panic:
-		args := []string{"0", "0", "0"}
+		zero := "0"
+		if g.strict {
+			zero = "INT64_C(0)"
+		}
+		args := []string{zero, zero, zero}
 		for i, a := range s.Args {
 			if i >= len(args) {
 				break
 			}
 			args[i] = g.value(a)
 			if !lower.Same(a.Type(), lower.Int64Type) {
-				args[i] = "(int64_t)" + g.expr(a)
+				args[i] = g.value(&lower.Convert{To: lower.Int64Type, X: a})
 			}
 		}
 		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, int(s.Kind), strings.Join(args, ", "), s.Kind)

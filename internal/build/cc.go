@@ -65,16 +65,17 @@ const (
 // stops with an illegal instruction of the usual loop that fills the table
 // of one (testdata/run/11.24-crc-loop).
 func CCFlags(cc, mode string) []string {
-	return ccFlags(cc, mode, mode == ModePlain || mode == "")
+	return ccFlags(cc, mode, mode == ModePlain || mode == "", false)
 }
 
 // ccFlags is CCFlags for a build with or without debug information (SPEC
 // §25.5): the flag -g, with the lines of the Varemara source that the
 // directives #line give. A sanitizer needs the lines for its reports, so a
 // build with it has them whichever is asked, and never the whole -g, which
-// costs the C compiler several times as long.
-func ccFlags(cc, mode string, debug bool) []string {
-	flags := append(cgen.Flags(), "-pthread")
+// costs the C compiler several times as long. With strict they are the flags
+// for the C of -strict-c (SPEC §22.11).
+func ccFlags(cc, mode string, debug, strict bool) []string {
+	flags := append(cgen.Flags(strict), "-pthread")
 	switch mode {
 	case ModeRelease:
 		flags = append(flags, "-O2")

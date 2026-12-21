@@ -13,6 +13,9 @@ import (
 //go:embed prelude_cpu.h
 var preludeCPU string
 
+// cpuFeatures is the function of preludeCPU that a program calls.
+const cpuFeatures = "vr_cpu_features"
+
 // targets has the two macros for the attributes of the functions with
 // //vare:cpu: the one for another processor than that of the C compiler is
 // nothing.

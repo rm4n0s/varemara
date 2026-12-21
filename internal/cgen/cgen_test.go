@@ -91,8 +91,7 @@ func compare(t *testing.T, golden, got string) {
 // The flags of SPEC §16.5 and the three ways in which the tests build:
 // plain, with the sanitizers, and with the optimizer of a release.
 var (
-	baseFlags = cgen.Flags()
-	modes     = []struct {
+	modes = []struct {
 		name  string
 		flags []string
 	}{
@@ -109,7 +108,9 @@ var (
 // the program and compares what it prints, and its exit code, with
 // <name>.out. The C of -strict-c is built with the same driver and prints the
 // same; for the program flow it is compared with flow_strict.c, which has it
-// without the prelude and the #line directives.
+// without the prelude and the #line directives. (The program vectors has no
+// strict C here: with -strict-c the lowering makes loops of the operations, and
+// the driver knows the vector types of C.)
 func TestPrograms(t *testing.T) {
 	needCCs(t)
 	dir, err := filepath.Abs("../../testdata/cgen")
@@ -147,6 +148,14 @@ func TestPrograms(t *testing.T) {
 			work := t.TempDir()
 			var first string
 			for _, kind := range []struct{ name, code string }{{"", code}, {"strict-", strict}} {
+				isStrict := kind.name != ""
+				if isStrict && name == "vectors" {
+					continue
+				}
+				if isStrict {
+					// The driver is no strict C.
+					kind.code += "#pragma GCC diagnostic ignored \"-Wconversion\"\n#pragma GCC diagnostic ignored \"-Wsign-conversion\"\n"
+				}
 				src := filepath.Join(work, kind.name+"program.c")
 				whole := kind.code + "\n#line 1 \"driver_" + name + ".c\"\n" + string(driver)
 				if err := os.WriteFile(src, []byte(whole), 0o600); err != nil {
@@ -155,7 +164,7 @@ func TestPrograms(t *testing.T) {
 				for _, mode := range modes {
 					for _, cc := range []string{"gcc", "clang"} {
 						bin := filepath.Join(work, kind.name+cc+"-"+mode.name)
-						args := append(append([]string{}, baseFlags...), mode.flags...)
+						args := append(cgen.Flags(isStrict), mode.flags...)
 						if mode.name == "sanitize" {
 							args = append(args, trapFlags(t, cc)...)
 						}
@@ -338,7 +347,7 @@ int main(void) {
 	}
 	for _, cc := range []string{"gcc", "clang"} {
 		bin := filepath.Join(work, cc)
-		args := append(append([]string{}, baseFlags...), "-O2", "-o", bin, src)
+		args := append(append([]string{}, cgen.Flags(false)...), "-O2", "-o", bin, src)
 		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", cc, err, out)
 		}

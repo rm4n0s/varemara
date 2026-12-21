@@ -61,9 +61,11 @@ func TestStrictC(t *testing.T) {
 // steps of M28 add theirs.
 func strictChecks() map[string]func([]testutil.CToken) []testutil.Finding {
 	return map[string]func([]testutil.CToken) []testutil.Finding{
+		"SC-2": testutil.CheckArithmetic,
 		"SC-3": testutil.CheckReturns,
 		"SC-4": testutil.CheckJumps,
 		"SC-5": testutil.CheckBraces,
+		"SC-7": testutil.CheckConversions,
 	}
 }
 
@@ -176,5 +178,38 @@ func TestReadStrictC(t *testing.T) {
 				t.Errorf("the C has no function main_main")
 			}
 		})
+	}
+}
+
+// TestStrictRelease: strict C is also built with the optimizer, by gcc and by
+// clang, in a program with a file crypto.c, which has helper functions of its
+// own, and in one that takes the arithmetic to its limits; it prints what it
+// prints otherwise. (TestRun builds every program as strict C without the
+// optimizer.)
+func TestStrictRelease(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	for _, name := range []string{"21.10-rsa", "28.3-limits"} {
+		for _, cc := range []string{"gcc", "clang"} {
+			t.Run(name+"/"+cc, func(t *testing.T) {
+				testutil.NeedCC(t, cc)
+				t.Parallel()
+				dir := filepath.Join(runDir, name)
+				program := filepath.Join(t.TempDir(), "program")
+				if out, err := exec.Command("timeout", "-k", "5", "300", compiler, "build", "-strict-c", "-release", "-no-cache", "-cc", cc, "-o", program, dir).CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				got, err := exec.Command("timeout", "-k", "5", "60", program).Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := os.ReadFile(filepath.Join(dir, "want.txt"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got) != string(want) {
+					t.Errorf("the program prints something else than want.txt:\n%.2000s", got)
+				}
+			})
+		}
 	}
 }

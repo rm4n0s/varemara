@@ -160,7 +160,7 @@ const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 // freestandingC builds the program through C into one object file: program.c
 // in the directory work, joined with the object files of its assembly.
 func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string) error {
-	flags := append(ccFlags(cc, mode, opts.Debug), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
+	flags := append(ccFlags(cc, mode, opts.Debug, opts.StrictC), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
 	flags = without(flags, "-pthread")
 	// No check that the processor has them: the program has no system to say it
 	// to, and starts in code of its own.

@@ -1,14 +1,14 @@
 rule	kind	check	state	reason
 SC-1	compiler	gcc and clang: -std=c11 -pedantic-errors -Wall -Wextra -Werror	open	
 SC-1	test	TestStrictC/SC-1	open	
-SC-2	sanitizer	undefined, over the strict variants, built without -fwrapv	open	
-SC-2	test	TestStrictC/SC-2	open	
+SC-2	sanitizer	undefined, over the strict variants, built without -fwrapv	kept	
+SC-2	test	TestStrictC/SC-2	kept	
 SC-3	test	TestStrictC/SC-3	kept	
 SC-4	test	TestStrictC/SC-4	kept	
 SC-5	test	TestStrictC/SC-5	kept	
 SC-6	test	TestStrictC/SC-6	open	
-SC-7	test	TestStrictC/SC-7	open	
-SC-7	compiler	gcc and clang: -Wconversion -Wsign-conversion	open	
+SC-7	test	TestStrictC/SC-7	kept	
+SC-7	compiler	gcc and clang: -Wconversion -Wsign-conversion	kept	
 SC-8	test	TestStrictC/SC-8	open	
 SC-9	compiler	gcc and clang: -Wmissing-prototypes -Wuninitialized	open	
 SC-9	test	TestStrictC/SC-9	open	

@@ -98,7 +98,7 @@ func (g *generator) expr(e lower.Expr) string {
 	case lower.VecExpr:
 		return g.vector(e)
 	case *lower.CPUFeatures:
-		return "vr_cpu_features()"
+		return g.use(cpuFeatures) + "()"
 	}
 	return "/* ? */"
 }
@@ -106,6 +106,14 @@ func (g *generator) expr(e lower.Expr) string {
 // constant writes a constant with the C type of its lowered type. An int
 // that fits C's int is written as it is: C widens it where it is used.
 func (g *generator) constant(c *lower.Const) string {
+	if g.strict {
+		return g.strictConstant(c)
+	}
+	return g.typedConstant(c)
+}
+
+// typedConstant is constant without strict C.
+func (g *generator) typedConstant(c *lower.Const) string {
 	switch t := c.Typ.(type) {
 	case *lower.Bool:
 		if c.Bits != 0 {
@@ -172,9 +180,15 @@ func (g *generator) narrow(t lower.Type) string {
 
 // The arithmetic of signed integers wraps around because the file is
 // built with -fwrapv (SPEC §16.5), so "+", "-", "*" and the negation are
-// C's own. What -fwrapv does not define has a helper in the prelude.
+// C's own. What -fwrapv does not define has a helper in the prelude. Strict C
+// is built without that flag (strict_arith.go).
 
 func (g *generator) unary(e *lower.Unary) string {
+	if g.strict {
+		if s, ok := g.strictUnary(e); ok {
+			return s
+		}
+	}
 	x := g.expr(e.X)
 	switch e.Op {
 	case lower.Not:
@@ -205,6 +219,11 @@ var cOps = map[lower.Op]string{
 }
 
 func (g *generator) binary(e *lower.Binary) string {
+	if g.strict {
+		if s, ok := g.strictBinary(e); ok {
+			return s
+		}
+	}
 	x, y := g.expr(e.X), g.expr(e.Y)
 	it, isInt := e.X.Type().(*lower.Int)
 	suffix := ""
@@ -260,13 +279,22 @@ func (g *generator) binary(e *lower.Binary) string {
 }
 
 func (g *generator) convert(e *lower.Convert) string {
+	if g.strict {
+		if s, ok := g.strictConvert(e); ok {
+			return s
+		}
+	}
 	x := g.expr(e.X)
 	if it, ok := e.To.(*lower.Int); ok && e.Saturating {
 		name := "vr_float_to_u"
 		if it.Signed {
 			name = "vr_float_to_s"
 		}
-		return name + strconv.Itoa(it.Bits) + "((double)" + x + ")"
+		name += strconv.Itoa(it.Bits)
+		if g.strict {
+			return g.use(name) + "(" + unwrap(castTo("double", g.typeName(e.X.Type()), x)) + ")"
+		}
+		return name + "((double)" + x + ")"
 	}
 	return "(" + g.typeName(e.To) + ")" + x
 }

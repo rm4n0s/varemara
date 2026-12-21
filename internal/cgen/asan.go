@@ -92,8 +92,8 @@ var asanBodies = map[string]string{
 void vr_asan_poison(void *p, uintptr_t n) {
 #if defined(VR_ASAN_HOOKS)
     uintptr_t a = (uintptr_t)p;
-    if (n <= UINTPTR_MAX - a - 7) {
-        uintptr_t lo = (a + 7) & ~(uintptr_t)7, hi = (a + n) & ~(uintptr_t)7;
+    if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
+        uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7, hi = (a + n) & ~(uintptr_t)7;
         if (hi > lo) {
             __asan_poison_memory_region((void *)lo, (size_t)(hi - lo));
         }
@@ -107,7 +107,7 @@ void vr_asan_poison(void *p, uintptr_t n) {
 	lower.UnpoisonExtern: `void vr_asan_unpoison(void *p, uintptr_t n);
 void vr_asan_unpoison(void *p, uintptr_t n) {
 #if defined(VR_ASAN_HOOKS)
-    if (n > 0) {
+    if (n > (uintptr_t)0) {
         __asan_unpoison_memory_region(p, (size_t)n);
     }
 #else

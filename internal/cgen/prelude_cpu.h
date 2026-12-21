@@ -5,29 +5,29 @@
  */
 #if defined(__x86_64__)
 VR_HELPER void vr_cpuid(uint32_t leaf, uint32_t r[4]) {
-    __asm__("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(0));
+    __asm__("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"((uint32_t)0));
 }
 VR_HELPER uint32_t vr_cpu_features(void) {
-    uint32_t r[4], have = 0, last, lo = 0, hi = 0;
-    vr_cpuid(0, r);
+    uint32_t r[4], have = (uint32_t)0, last, lo = (uint32_t)0, hi = (uint32_t)0;
+    vr_cpuid((uint32_t)0, r);
     last = r[0];
-    vr_cpuid(1, r);
-    if ((r[2] >> 27 & 1) != 0) { /* xgetbv is there */
-        __asm__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+    vr_cpuid((uint32_t)1, r);
+    if ((r[2] >> 27 & (uint32_t)1) != (uint32_t)0) { /* xgetbv is there */
+        __asm__("xgetbv" : "=a"(lo), "=d"(hi) : "c"((uint32_t)0));
     }
     (void)hi;
-    const bool ymm = (lo & 6) == 6;
-    have |= (r[2] >> 9 & 1) << 0;         /* ssse3 */
-    have |= (r[2] >> 19 & 1) << 1;        /* sse4.1 */
-    have |= (r[2] >> 20 & 1) << 2;        /* sse4.2 */
-    have |= (ymm ? r[2] >> 28 & 1 : 0) << 3; /* avx */
-    have |= (r[2] >> 25 & 1) << 6;        /* aes */
-    have |= (r[2] >> 1 & 1) << 7;         /* pclmul */
-    if (last >= 7) {
-        vr_cpuid(7, r);
-        have |= (ymm ? r[1] >> 5 & 1 : 0) << 4; /* avx2 */
-        have |= (r[1] >> 8 & 1) << 5;     /* bmi2 */
-        have |= (r[1] >> 29 & 1) << 8;    /* sha */
+    const bool ymm = (lo & (uint32_t)6) == (uint32_t)6;
+    have |= (r[2] >> 9 & (uint32_t)1) << 0;         /* ssse3 */
+    have |= (r[2] >> 19 & (uint32_t)1) << 1;        /* sse4.1 */
+    have |= (r[2] >> 20 & (uint32_t)1) << 2;        /* sse4.2 */
+    have |= (ymm ? r[2] >> 28 & (uint32_t)1 : (uint32_t)0) << 3; /* avx */
+    have |= (r[2] >> 25 & (uint32_t)1) << 6;        /* aes */
+    have |= (r[2] >> 1 & (uint32_t)1) << 7;         /* pclmul */
+    if (last >= (uint32_t)7) {
+        vr_cpuid((uint32_t)7, r);
+        have |= (ymm ? r[1] >> 5 & (uint32_t)1 : (uint32_t)0) << 4; /* avx2 */
+        have |= (r[1] >> 8 & (uint32_t)1) << 5;     /* bmi2 */
+        have |= (r[1] >> 29 & (uint32_t)1) << 8;    /* sha */
     }
     return have;
 }
@@ -35,11 +35,11 @@ VR_HELPER uint32_t vr_cpu_features(void) {
 unsigned long vr_getauxval(unsigned long) __asm__("getauxval");
 VR_HELPER uint32_t vr_cpu_features(void) {
     const unsigned long has = vr_getauxval(16); /* AT_HWCAP */
-    uint32_t have = 0;
-    have |= (uint32_t)(has >> 3 & 1) << 6;  /* aes */
-    have |= (uint32_t)(has >> 1 & 1) << 9;  /* asimd: NEON */
-    have |= (uint32_t)(has >> 4 & 1) << 10; /* pmull */
-    have |= (uint32_t)(has >> 6 & 1) << 11; /* sha2 */
+    uint32_t have = (uint32_t)0;
+    have |= (uint32_t)(has >> 3 & 1UL) << 6;  /* aes */
+    have |= (uint32_t)(has >> 1 & 1UL) << 9;  /* asimd: NEON */
+    have |= (uint32_t)(has >> 4 & 1UL) << 10; /* pmull */
+    have |= (uint32_t)(has >> 6 & 1UL) << 11; /* sha2 */
     return have;
 }
 #elif defined(__aarch64__)
@@ -52,5 +52,5 @@ VR_HELPER uint32_t vr_cpu_features(void) {
     return have;
 }
 #else
-VR_HELPER uint32_t vr_cpu_features(void) { return 0; }
+VR_HELPER uint32_t vr_cpu_features(void) { return (uint32_t)0; }
 #endif

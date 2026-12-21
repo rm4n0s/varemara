@@ -7617,3 +7617,19 @@ They also make the report of `net/http` 1.6 GB and its process 5.7 GB.
 SC-3 and SC-4 say now exactly what the test reads: a function without a result has no `return` (a `_Noreturn` one may not have it), `continue` is a jump, and `break` stands only in a `switch`. The helper functions, `threads.c`, the hooks of the sanitizers and the switch of `reflect` keep the three rules in the normal C too. The test reads both branches of every `#if` and the text of every macro.
 
 **If you choose otherwise.** The lowering could write each deferred call once at the end of its block for `-strict-c`, as a statement that is never passed over; the lowered form would then differ between the two kinds of build.
+
+## 940. What strict C calls a helper function, and what the test of SC-2 and SC-7 reads (2026-12-22, step 28.3)
+
+**The question.** The step asks for a helper function for "every addition, subtraction, multiplication, negation and shift of signed numbers", for "every conversion written out" and for constants "with the type of their use". It does not say what happens to small numbers without a sign, which C widens to a signed `int` before any operation (the product of two `uint16`, and a `uint16` shifted by 15, can overflow it), to the conversion to a signed type that does not fit (C11 leaves the result to the compiler), or to vectors. SC-2 and SC-7 say "a test reads the C", which needs the types of the expressions.
+
+**What I chose.**
+- Signed arithmetic works with the unsigned type of the same width, or `uint32_t` below 32 bits, and `vr_s8` to `vr_s64` give the signed number with the same bits: `x <= INT32_MAX ? (int32_t)x : -1 - (int32_t)~x`. gcc and clang make no instruction of it from `-O1` on, so the code of `std/crypto` gets no branch. The same four functions are the conversion to a signed type that may not fit. `>>` of a negative number is `~(~x >> n)`.
+- Small numbers without a sign are worked with in `uint32_t` and cast back, in place. Unsigned numbers of 32 and 64 bits keep C's operators.
+- A file has the helper functions that it calls and no other, so none needs the attribute `unused`.
+- With `-strict-c` a program is lowered as with `-no-simd`. The plan had that in step 28.5, for SC-1; a sum of two vectors of signed numbers needs `-fwrapv` as well, so it is needed here.
+- `testutil.CheckArithmetic` and `CheckConversions` read the C with a small reader of declarations and expressions, which works out types as C11 does. It knows the C that the backend writes; what it does not know is a finding, so nothing passes unread. A cast to a signed type of a number that may not fit is a finding too. `CheckArithmetic` passes over the helper functions for arithmetic, shifts and conversions by their names, and `TestStrictHelpers` runs those with every pair of numbers of 8 bits and the limits of the others against Go. The values in the braces of a list are left to the C compilers, which warn about one that does not fit.
+- The step takes `-Wconversion -Wsign-conversion` into the flags of every strict build, with `-Werror`, not only into the tests.
+
+What stays C's and the machine's: a float that becomes a smaller float outside its range, and a division of floats by 0, are infinite by IEEE 754 (Annex F of C11), which both compilers follow; the undefined-behaviour sanitizers have no finding for them in their usual set.
+
+**If you choose otherwise.** The conversion that may not fit could stay a cast: gcc and clang both document that it keeps the lowest bits.

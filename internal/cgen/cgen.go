@@ -2,8 +2,10 @@ package cgen
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,7 +38,8 @@ type Options struct {
 
 	// StrictC asks for the C of -strict-c, which keeps the rules SC-1 to
 	// SC-12 of SPEC §22.11. The steps of M28 make the backend write it; until
-	// a rule is kept, the C is what it is without the flag.
+	// a rule is kept, the C is what it is without the flag. The program was
+	// lowered with lower.Options.NoSIMD, and the C is built with Flags(true).
 	StrictC bool
 }
 
@@ -93,11 +96,19 @@ func (g *generator) defines(f *lower.Func) bool {
 // that give out memory called as any other function, so that a call is
 // never left out and taken as done: an allocator returns nil when there
 // is no memory (SPEC §11.4), also for a block that nothing uses.
-func Flags() []string {
-	return []string{
-		"-std=c11", "-Wall", "-Wextra", "-Werror", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off", "-fno-math-errno",
-		"-fno-builtin-malloc", "-fno-builtin-calloc", "-fno-builtin-realloc", "-fno-builtin-aligned_alloc", "-fno-builtin-free",
+//
+// The C of Options.StrictC says itself how numbers wrap around, and is built
+// without that flag and with the warnings about a conversion that is not
+// written out (SPEC §22.11, SC-2 and SC-7).
+func Flags(strict bool) []string {
+	numbers := []string{"-fwrapv"}
+	if strict {
+		numbers = []string{"-Wconversion", "-Wsign-conversion"}
 	}
+	return slices.Concat([]string{"-std=c11", "-Wall", "-Wextra", "-Werror"}, numbers, []string{
+		"-fno-strict-aliasing", "-ffp-contract=off", "-fno-math-errno",
+		"-fno-builtin-malloc", "-fno-builtin-calloc", "-fno-builtin-realloc", "-fno-builtin-aligned_alloc", "-fno-builtin-free",
+	})
 }
 
 // returnsTwice has the functions of the C library that return once
@@ -132,6 +143,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		part:      opts.Part,
 		cpu:       opts.CPU,
 		strict:    opts.StrictC,
+		helpers:   map[string]bool{},
 		structs:   map[*lower.Struct]string{},
 		fields:    map[*lower.Struct][]string{},
 		arrays:    map[string]*arrayType{},
@@ -156,7 +168,8 @@ type generator struct {
 	part Part
 	cpu  cpu.Features // what every function may use
 
-	strict bool // the C keeps the rules of strict C (Options.StrictC)
+	strict  bool            // the C keeps the rules of strict C (Options.StrictC)
+	helpers map[string]bool // the helper functions of strict C that the file calls
 
 	structs   map[*lower.Struct]string   // the C name of every struct type
 	fields    map[*lower.Struct][]string // the C names of its fields
@@ -455,16 +468,38 @@ func (g *generator) visitExpr(e lower.Expr) {
 // file writes the whole C file.
 func (g *generator) file() {
 	g.printf("%s", prelude)
+	if !g.strict {
+		g.printf("%s", preludeInt)
+		g.program()
+		return
+	}
+	// The helper functions of strict C stand before the program, which says
+	// which ones it calls.
+	w := g.w
+	var body bytes.Buffer
+	g.w = bufio.NewWriter(&body)
+	g.program()
+	_ = g.w.Flush() // a bytes.Buffer takes everything
+	g.w = w
+	g.printf("%s", StrictHelpers(slices.Collect(maps.Keys(g.helpers))...))
+	if g.helpers[cpuFeatures] {
+		g.printf("%s", strings.ReplaceAll(preludeCPU, "VR_HELPER", "static inline"))
+	}
+	_, _ = g.w.Write(body.Bytes())
+}
+
+// program writes what stands behind the prelude.
+func (g *generator) program() {
 	if g.vectors || slices.ContainsFunc(g.prog.Types, func(s *lower.Struct) bool { return s.Vec != nil }) {
 		g.printf("%s", psabi)
 	}
 	if g.vectors {
 		g.printf("%s", preludeSimd)
 	}
-	if slices.ContainsFunc(g.prog.Funcs, func(f *lower.Func) bool { return f.CPU != 0 }) {
+	if !g.strict && slices.ContainsFunc(g.prog.Funcs, func(f *lower.Func) bool { return f.CPU != 0 }) {
 		g.printf("%s", targets)
 	}
-	if g.asksCPU {
+	if g.asksCPU && !g.strict {
 		g.printf("%s", preludeCPU)
 	}
 
@@ -560,9 +595,9 @@ func (g *generator) file() {
 // (At -O1 gcc puts a function inline only when it is said to be so.)
 func (g *generator) storage(f *lower.Func) string {
 	if g.copied(f) {
-		return "__attribute__((unused)) static inline " + target(f.CPU)
+		return "__attribute__((unused)) static inline " + g.target(f.CPU)
 	}
-	return target(f.CPU)
+	return g.target(f.CPU)
 }
 
 // declareData declares the constant bytes and the variables, which the part

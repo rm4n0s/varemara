@@ -1,0 +1,247 @@
+Step 28.3: strict C without -fwrapv, and with every conversion written out (SC-2 and SC-7)
+==========================================================================================
+
+1. The example of SPEC §22.11 with -strict-c: the helper functions of its arithmetic, and the function
+   (without its #line directives):
+
+static inline int32_t vr_s32(uint32_t x) {
+    return x <= (uint32_t)INT32_MAX ? (int32_t)x : -1 - (int32_t)~x;
+}
+static inline int32_t vr_add_s32(int32_t x, int32_t y) {
+    return vr_s32((uint32_t)x + (uint32_t)y);
+}
+static inline int32_t vr_neg_s32(int32_t x) {
+    return vr_s32((uint32_t)0 - (uint32_t)x);
+}
+static inline int32_t vr_div_s32(int32_t x, int32_t y) {
+    return y == -1 ? vr_neg_s32(x) : x / y;
+}
+
+int32_t main_average(vr_ctx *ctx, vr_slice xs) {
+    vr_frame frame = {0};
+    int32_t sum = (int32_t)0;
+    int32_t n = (int32_t)0;
+    vr_slice t = {0};
+    int64_t t_1 = INT64_C(0);
+    int64_t index = INT64_C(0);
+    int32_t x = (int32_t)0;
+    int32_t t_2 = (int32_t)0;
+    int32_t result = (int32_t)0;
+    bool left_L2 = false;
+    bool done = false;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_average_step);
+    (*ctx).route = &frame;
+    sum = (int32_t)0;
+    n = (int32_t)0;
+    t = xs;
+    t_1 = t.len;
+    index = INT64_C(0);
+    while (index < t_1) {
+        x = *((int32_t *)t.data + index);
+        left_L2 = false;
+        {
+            if (x < (int32_t)0) {
+                left_L2 = true;
+            }
+            if (!left_L2) {
+                sum = vr_add_s32(sum, x);
+                n = vr_add_s32(n, (int32_t)1);
+            }
+        }
+        index = vr_add_s64(index, INT64_C(1));
+    }
+    if (n == (int32_t)0) {
+        result = (int32_t)-1;
+        done = true;
+    }
+    if (!done) {
+        if (n == (int32_t)0) {
+            vr_panic(ctx, 1, INT64_C(0), INT64_C(0), INT64_C(0)); /* DivideByZero */
+        }
+        t_2 = vr_div_s32(sum, n);
+        result = t_2;
+    }
+    (*ctx).route = frame.parent;
+    return result;
+}
+
+2. testdata/run/28.3-limits: every operation of the eleven integer types at their limits. Go runs the
+   same source; each line compares the output with Go's:
+
+Go: 198 lines, the same bytes as want.txt
+varemara run -backend native: exit 0, the same bytes
+varemara run -backend c: exit 0, the same bytes
+varemara run -strict-c -cc gcc: exit 0, the same bytes
+varemara run -strict-c -cc clang: exit 0, the same bytes
+varemara run -strict-c -cc gcc -sanitize: exit 0, the same bytes
+varemara run -strict-c -cc clang -sanitize: exit 0, the same bytes
+varemara run -strict-c -cc gcc -release: exit 0, the same bytes
+varemara run -strict-c -cc clang -release: exit 0, the same bytes
+
+3. What gcc and clang make of the helper functions at -O1:
+
+gcc -O1:
+add:
+	movl	%edi, %eax
+	addl	%esi, %eax
+	ret
+clang -O1:
+add:                                    # @add
+	leal	(%rdi,%rsi), %eax
+	retq
+
+4. The tests of the step:
+
+--- PASS: TestPrograms
+    --- PASS: TestPrograms/vectors
+    --- PASS: TestPrograms/odd
+    --- PASS: TestPrograms/extern
+    --- PASS: TestPrograms/shifts
+    --- PASS: TestPrograms/iface
+    --- PASS: TestPrograms/checks
+    --- PASS: TestPrograms/convert
+    --- PASS: TestPrograms/flow
+    --- PASS: TestPrograms/control
+    --- PASS: TestPrograms/arith
+    --- PASS: TestPrograms/closure
+    --- PASS: TestPrograms/assert
+    --- PASS: TestPrograms/data
+--- PASS: TestStrictHelpers
+    --- PASS: TestStrictHelpers/gcc-plain
+    --- PASS: TestStrictHelpers/clang-release
+    --- PASS: TestStrictHelpers/clang-plain
+    --- PASS: TestStrictHelpers/gcc-release
+    --- PASS: TestStrictHelpers/clang-sanitize
+    --- PASS: TestStrictHelpers/gcc-sanitize
+--- PASS: TestStrictHelpersNeeded
+--- PASS: TestStrictNesting
+ok  	github.com/rm4n0s/varemara/internal/cgen
+--- PASS: TestCheckTypes
+    --- PASS: TestCheckTypes/right
+    --- PASS: TestCheckTypes/signed_sum
+    --- PASS: TestCheckTypes/signed_product
+    --- PASS: TestCheckTypes/signed_division
+    --- PASS: TestCheckTypes/signed_shift
+    --- PASS: TestCheckTypes/signed_negation
+    --- PASS: TestCheckTypes/signed_step
+    --- PASS: TestCheckTypes/signed_assignment
+    --- PASS: TestCheckTypes/a_small_number_is_widened_to_an_int
+    --- PASS: TestCheckTypes/in_an_index
+    --- PASS: TestCheckTypes/in_a_condition
+    --- PASS: TestCheckTypes/in_an_argument
+    --- PASS: TestCheckTypes/cast_to_a_smaller_type
+    --- PASS: TestCheckTypes/cast_of_a_number_without_a_sign
+    --- PASS: TestCheckTypes/cast_of_a_float
+    --- PASS: TestCheckTypes/cast_of_a_pointer
+    --- PASS: TestCheckTypes/cast_of_a_widened_sum
+    --- PASS: TestCheckTypes/assignment
+    --- PASS: TestCheckTypes/start_value
+    --- PASS: TestCheckTypes/constant
+    --- PASS: TestCheckTypes/small_constant
+    --- PASS: TestCheckTypes/float
+    --- PASS: TestCheckTypes/integer_to_float
+    --- PASS: TestCheckTypes/argument
+    --- PASS: TestCheckTypes/argument_of_a_pointer
+    --- PASS: TestCheckTypes/too_few_arguments
+    --- PASS: TestCheckTypes/result
+    --- PASS: TestCheckTypes/comparison
+    --- PASS: TestCheckTypes/small_comparison
+    --- PASS: TestCheckTypes/two_kinds
+    --- PASS: TestCheckTypes/widened_result
+    --- PASS: TestCheckTypes/widened_choice
+    --- PASS: TestCheckTypes/two_choices
+    --- PASS: TestCheckTypes/number_as_condition
+    --- PASS: TestCheckTypes/truth_value_as_number
+    --- PASS: TestCheckTypes/numbers_of_truth_values
+    --- PASS: TestCheckTypes/element
+    --- PASS: TestCheckTypes/atomic
+    --- PASS: TestCheckTypes/number_as_pointer
+    --- PASS: TestCheckTypes/unknown_name
+    --- PASS: TestCheckTypes/unknown_field
+    --- PASS: TestCheckTypes/unknown_builtin
+    --- PASS: TestCheckTypes/no_C
+    --- PASS: TestCheckTypes/C_that_is_not_read
+--- PASS: TestNumberType
+ok  	github.com/rm4n0s/varemara/internal/testutil
+--- PASS: TestCCFlags
+ok  	github.com/rm4n0s/varemara/internal/build
+--- PASS: TestStrictRelease
+    --- PASS: TestStrictRelease/28.3-limits/clang
+    --- PASS: TestStrictRelease/21.10-rsa/clang
+    --- PASS: TestStrictRelease/28.3-limits/gcc
+    --- PASS: TestStrictRelease/21.10-rsa/gcc
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+5. TestStrictC: the C of every test program and example, held to the rules that are kept:
+
+    strictc_test.go:55: the C of 601 programs
+    strictc_test.go:55: the C of 601 programs
+    strictc_test.go:55: the C of 601 programs
+    strictc_test.go:55: the C of 601 programs
+    strictc_test.go:55: the C of 601 programs
+    --- PASS: TestStrictC/programs
+    --- SKIP: TestStrictC/SC-1
+    --- PASS: TestStrictC/SC-2
+    --- PASS: TestStrictC/SC-3
+    --- PASS: TestStrictC/SC-4
+    --- PASS: TestStrictC/SC-5
+    --- SKIP: TestStrictC/SC-6
+    --- PASS: TestStrictC/SC-7
+    --- SKIP: TestStrictC/SC-8
+    --- SKIP: TestStrictC/SC-9
+    --- SKIP: TestStrictC/SC-10
+    --- SKIP: TestStrictC/SC-11
+    --- SKIP: TestStrictC/SC-12
+
+6. scripts/strict-c.sh over the run of every test program in every variant:
+
+gcc 16.2.1 and clang 23.1.6 with -strict-c: 601 programs built and run, 0 differences
+rules checked by a test: 4 of 12; by the C compilers: 1 of 12; exceptions: 0; still open: 7
+clang-tidy 23.1.6: no check in RULES.tsv yet
+
+7. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== cast: the signed number of large bits is off by one
+   exit 1: --- FAIL: TestStrictHelpers (0.02s) | strict_arith_test.go:57: line 1: -127, want -128
+== signed-sum: a helper function adds signed numbers
+   exit 1: --- FAIL: TestStrictHelpers (0.02s) | strict_arith_test.go:48: exit status 1
+== small-product: numbers below 32 bits are multiplied as ints
+   exit 1: --- FAIL: TestStrictHelpers (0.02s) | strict_arith_test.go:29: line 100: uint8_t ?: int32_t
+== division: the smallest number is divided by -1
+   exit 1: --- FAIL: TestStrictHelpers (0.02s) | strict_arith_test.go:48: signal: floating point exception
+== shift-count: a shift by the width is left to C
+   exit 1: --- FAIL: TestStrictHelpers (0.02s) | strict_arith_test.go:57: line 72341: -2147483648, want 0
+== shift-right: a negative number is shifted to the right as a positive one
+   exit 1: --- FAIL: TestStrictHelpers (0.02s) | strict_arith_test.go:57: line 259: -128 127 128 128, want -128 -128 128 128
+== float-limit: a float at the upper limit is converted by C
+   exit 1: --- FAIL: TestStrictHelpers (0.02s) | strict_arith_test.go:57: line 75636: -9223372036854775808, want 9223372036854775807
+== all-helpers: a file has every helper function
+   exit 1: --- FAIL: TestStrictHelpersNeeded (0.00s) | strict_arith_test.go:87: StrictHelpers([]) has [vr_s8 vr_s16 vr_s32 vr_s64 vr_add_s8 vr_add_s16 vr_add_s32 vr_add_s64 vr_sub_s8 vr_sub_s16 vr_sub_s32 vr_sub_s64 vr_mul_s8
+== twice: both sides are written before it is known who writes them
+   exit 124: stopped after 300 s, with the work doubled at each of 60 levels
+== plain-sum: the C has its own "+"
+   exit 1: --- FAIL: TestRun (10.39s) | ../../testdata/run/28.3-limits/main.vare:106:14: runtime error: signed integer overflow: -2147483648 + -2147483648 cannot be represented in type 'int'
+== plain-convert: a conversion that may not fit is a cast
+   exit 1: --- FAIL: TestStrictC (80.38s) | strictc_test.go:53: 10.1-no-fate: program.c:2946: a cast of uint64_t to int64_t in runtime_Arena_Resize
+== plain-constant: a constant of 64 bits is an int
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:139: the output differs from /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-28/testdata/cgen/flow_strict.c:
+== small-and-not: "~y" of a small number is not cast
+   exit 1: --- FAIL: TestStrictC (82.00s) | strictc_test.go:53: 10.4-json: program.c:47576: uint8_t & int32_t
+== vectors: a strict program keeps its vectors
+   exit 1: --- FAIL: TestStrictC (81.45s) | strictc_test.go:53: 10.4-json: program.c:44306: + on int64_t in encoding__base64_Encoding_encodeAVX2
+== threads-number: threads.c makes a number of a truth value
+   exit 1: --- FAIL: TestStrictC (78.72s) | strictc_test.go:53: 10.1-no-fate: threads.c:36: bool becomes int32_t without a cast
+== fwrapv: the strict C is built with -fwrapv
+   exit 1: --- FAIL: TestCCFlags (0.18s) | build_test.go:1040: the flags of -strict-c = "-std=c11 -Wall -Wextra -Werror -fwrapv -Wconversion -Wsign-conversion -fno-strict-aliasing -ffp-contract=off -fno-math-errno
+== check-small: the check takes a small number for one without a sign
+   exit 1: --- FAIL: TestCheckTypes (0.01s) | strictexpr_test.go:119: found "", want "SC-2 1: * on uint8_t in f"
+== check-choice: the check forgets that C widens "?:"
+   exit 1: --- FAIL: TestCheckTypes (0.01s) | strictexpr_test.go:119: found "", want "SC-7 1: int32_t becomes int8_t without a cast"
+== check-cast: the check passes over a cast that may not fit
+   exit 1: --- FAIL: TestCheckTypes (0.01s) | strictexpr_test.go:127: found "", want "SC-2 1: a cast of int64_t to int32_t in f"
+== check-sides: the check does not compare the sides
+   exit 1: --- FAIL: TestCheckTypes (0.01s) | strictexpr_test.go:119: found "", want "SC-7 1: int64_t == int32_t"
+== check-unknown: the check passes over a name that it does not know
+   exit 1: --- FAIL: TestCheckTypes (0.01s) | strictexpr_test.go:119: found "", want "SC-7 1: the check does not know the name nobody"

@@ -2,11 +2,18 @@ package cgen
 
 import _ "embed"
 
-// prelude is the start of every C file that Generate writes: the headers,
-// and the helpers for what C leaves undefined (SPEC §7.1).
+// prelude is the start of every C file that Generate writes: the headers
+// and the warnings that are off.
 //
 //go:embed prelude.h
 var prelude string
+
+// preludeInt has the helpers for what C leaves undefined (SPEC §7.1), as
+// macros that write them for each type. Strict C has its own, written one by
+// one (StrictHelpers).
+//
+//go:embed prelude_int.h
+var preludeInt string
 
 // Threads is a C file that is built with the C of a program that has a
 // Thread (lower.Program): the start of a thread with pthreads and the

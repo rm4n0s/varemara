@@ -16,15 +16,16 @@ func (g *generator) atomic(s *lower.Atomic) {
 		dst = unwrap(g.place(s.Dst)) + " = "
 	}
 	arg := func(i int) string { return g.value(s.Args[i]) }
+	elem := s.Addr.Type().(*lower.Ptr).Elem
 	switch s.Op {
 	case lower.AtomicLoad:
 		g.linef("%s__atomic_load_n(%s, %s);", dst, addr, order)
 	case lower.AtomicStore:
 		g.linef("__atomic_store_n(%s, %s, %s);", addr, arg(0), order)
 	case lower.RegisterLoad:
-		g.linef("%s*(volatile __typeof__(*(%s)) *)(%s);", dst, addr, addr)
+		g.linef("%s*(%s volatile *)(%s);", dst, g.typeName(elem), addr)
 	case lower.RegisterStore:
-		g.linef("*(volatile __typeof__(*(%s)) *)(%s) = %s;", addr, addr, arg(0))
+		g.linef("*(%s volatile *)(%s) = %s;", g.typeName(elem), addr, arg(0))
 	case lower.AtomicSwap:
 		g.linef("%s__atomic_exchange_n(%s, %s, %s);", dst, addr, arg(0), order)
 	case lower.AtomicAdd:
@@ -36,7 +37,6 @@ func (g *generator) atomic(s *lower.Atomic) {
 	case lower.AtomicCompareAndSwap:
 		// The builtin takes the address of the value that is expected,
 		// and writes there what it found.
-		elem := s.Addr.Type().(*lower.Ptr).Elem
 		g.linef("{")
 		g.depth++
 		g.linef("%s = %s;", g.decl(elem, "vr_old"), arg(0))

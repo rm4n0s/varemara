@@ -1660,7 +1660,7 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 ```
 
 - A function that assigns to a field of `context` works on a copy of it: when it starts, it copies the context that it was given into a variable of its own and uses that one from then on, for itself and for what it calls.<!--VR-1535--> The copy is made by every such function, whether or not the path that is taken reaches the assignment.<!--VR-1536--> A function literal is a function here too.
-- The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno`.<!--VR-1537 c--> A release (`-O2`) also has `-fno-optimize-crc` where the compiler knows the flag: the pass that it turns off makes a wrong program of a loop that works out a CRC (gcc 16.2).<!--VR-1538 c-->
+- The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno`; with `-strict-c` (§22.11) it is built with `-Wconversion -Wsign-conversion` in place of `-fwrapv`.<!--VR-1537 c--> A release (`-O2`) also has `-fno-optimize-crc` where the compiler knows the flag: the pass that it turns off makes a wrong program of a loop that works out a CRC (gcc 16.2).<!--VR-1538 c-->
 - **The packages under `std/crypto` are built with `-O1` in a release**, and without the passes that write vectors (`-fno-tree-vectorize -fno-tree-slp-vectorize`).<!--VR-1539 c--> Their code has no branch and no index that depends on a secret, and the passes of `-O2` are the ones that look for a condition in such a calculation and write a jump for it. A C file has one set of flags, so a release of a program that reaches a function of `crypto` or of a package under it is written as two: `program.c`, and `crypto.c` with the bodies of those functions.<!--VR-1540 c--> Both have every type and declare everything;<!--VR-1541 c--> the variables are in `program.c`.<!--VR-1542 c--> `crypto.c` has its own copies, `static inline`, of the functions of `math/bits` and `internal/byteorder` that the program reaches, which would otherwise be a call for every rotation and every load.<!--VR-1543 c--> A build that is no release is one file: `-O0`, or `-O1` with a sanitizer.<!--VR-1544 c--> This lowers a risk and is no promise: C says nothing about time, and a newer compiler may find the condition at `-O1` too. The native backend has no such passes: a calculation stays the calculation that the source has, a comparison whose result is a value is a `setcc`, and a shift by a variable number has no jump.<!--VR-1545 native--> It jumps for `if`, `for`, `switch`, `&&`, `||` and the checks of §11.5, for a signed division (the divisor -1), for an atomic operation that tries again, and for some operations on floats;<!--VR-1546 native--> code with secrets has none of the last three.<!--VR-1547 native-->
 - **A function of the library that is one instruction.** `math.Sqrt` has a body in the source, Go's, that works the root out bit by bit. Every processor that Varemara knows has the instruction, IEEE 754 asks the same correctly rounded result of both, and the instruction is some sixty times faster: the compiler writes the function as that instruction, as Go's compiler does, in the lowered form, so for both backends (the C backend writes `__builtin_sqrt`, which with `-fno-math-errno` is the instruction and calls no library).<!--VR-1548--> The body of the source stays as the function `sqrt`, which the tests of the package compare with.<!--VR-1549--> The functions that need a processor newer than the first of its kind (`FMA`, `Floor` with SSE4.1) are not written this way.<!--VR-1550-->
 - **A call that is a few instructions.** A call of `bits.Mul64`, `Add64`, `Sub64`, `Len64`, `LeadingZeros64`, `TrailingZeros64`, of the same functions for `uint`, and of `Len32` and `TrailingZeros32`, is written where it stands, as operations of the lowered form, and no function is called: the processor multiplies two words to the full width in one instruction, and Go's code does it with four multiplications.<!--VR-1551--> Cryptography and `math/big` are made of these calls. The functions keep Go's bodies, and whoever uses one as a value calls the body;<!--VR-1552--> the tests of the package compare the two.<!--VR-1553--> The time of `Mul64`, `Add64` and `Sub64` does not depend on the numbers, as Go promises it.<!--VR-1554-->
@@ -2434,18 +2434,19 @@ The rules hold for the whole C file: the program, the library, the runtime, the 
 | | Rule | How it is checked |
 |---|---|---|
 | SC-1 | Plain C11: nothing that only gcc or clang knows, and no warning turned off in the file | both compilers build the file with `-std=c11 -pedantic-errors -Wall -Wextra -Werror` <!--VR-2074 c--> |
-| SC-2 | The meaning of integer arithmetic does not depend on a flag of the C compiler: arithmetic that wraps around (§7.1), shifts and divisions are helper functions that C11 defines for every value | the file is built without `-fwrapv`, and the test programs run under the undefined-behaviour sanitizer <!--VR-2075 c--> |
+| SC-2 | The meaning of integer arithmetic does not depend on a flag of the C compiler: arithmetic on signed numbers that wraps around (§7.1), their shifts and divisions, and a conversion to a signed type that may not fit are helper functions that C11 defines for every value; arithmetic on a number below 32 bits without a sign, which C would do with an `int`, is done with `uint32_t` | the file is built without `-fwrapv`, the test programs run under the undefined-behaviour sanitizer, and a test works out the type of every expression of the C <!--VR-2075 c--> |
 | SC-3 | A function with a result has one `return`, its last statement; one without a result has none | a test reads the C of every test program <!--VR-2076 c--> |
 | SC-4 | No `goto`, no label and no `continue`, and `break` only in a `switch`. A loop is left through its condition | the same <!--VR-2077 c--> |
 | SC-5 | Every `if`, `else` and loop has braces; every `switch` has a `default`, and every case ends with `break` | the same <!--VR-2078 c--> |
 | SC-6 | A pointer is not converted to a pointer of another type where the type is known: a slice has a C type of its own for each type of element | the same, with the list of exceptions <!--VR-2079 c--> |
-| SC-7 | Every conversion between numbers of different kinds or sizes is written out | the same, and `-Wconversion -Wsign-conversion` of both compilers <!--VR-2080 c--> |
+| SC-7 | Every conversion between numbers of different kinds or sizes is written out, a constant has the type of its use, and a truth value is no number | the same, and `-Wconversion -Wsign-conversion` of both compilers <!--VR-2080 c--> |
 | SC-8 | No macro makes code. The preprocessor is used for three headers of C11 (`stdbool.h`, `stddef.h`, `stdint.h`, and `stdatomic.h` in a program with threads) and for `#line` | a test reads the C <!--VR-2081 c--> |
 | SC-9 | Every variable has a value before it is read, every object is defined once and is `static` when one file uses it, and every function has a prototype before it is used | both compilers (`-Wmissing-prototypes`, `-Wuninitialized`), and a test <!--VR-2082 c--> |
 | SC-10 | The result of a function is used, or dropped with `(void)` | a test reads the C <!--VR-2083 c--> |
 | SC-11 | A freestanding program calls no function of a C library. A hosted one calls the ones that the document lists, and no other | a test reads the C for every name that it does not define <!--VR-2084 c--> |
 | SC-12 | Two names that the linker sees differ in their first 31 characters, the number that C11 promises | a test reads the C <!--VR-2085 c--> |
 
+- A program built with `-strict-c` has no vectors: each operation on one is a loop, as with `-no-simd` (§5.4). The vector types belong to gcc and clang, and what a sum of two of them means for signed numbers depends on `-fwrapv` (SC-1, SC-2). `simd.Enabled()` is false, and `//vare:cpu` changes nothing in the C.
 - `docs/qualification/strict-c/RULES.tsv` has each rule with the test or the flag that checks it, and `EXCEPTIONS.md` every place where the C does not keep a rule, with the reason: the word of an interface that holds values of many types (SC-6), and `-fno-strict-aliasing`, which stays, because the runtime looks at memory as bytes and as values.<!--VR-2086 front-->
 - When `clang-tidy` is installed, the tests also run it over the C of every test program, with the checks that `RULES.tsv` lists;<!--VR-2087 c--> a finding fails the test.<!--VR-2088 c--> Without it that test is skipped with a message that names the tool.<!--VR-2089 c-->
 - Every test program is built with `-strict-c` by gcc and by clang, run, and its output compared with that of the normal build.<!--VR-2090 c-->
@@ -2516,19 +2517,28 @@ L1:;
 }
 ```
 
-The same function with `-strict-c`, after step 28.2 (the steps after it write the arithmetic, the constants and the types of SC-2, SC-6 and SC-7):
+The same function with `-strict-c`, after step 28.3 (the steps after it write the types of SC-6); the helper functions that it calls stand at the start of the file:
+
+```c
+static inline int32_t vr_s32(uint32_t x) {
+    return x <= (uint32_t)INT32_MAX ? (int32_t)x : -1 - (int32_t)~x;
+}
+static inline int32_t vr_add_s32(int32_t x, int32_t y) {
+    return vr_s32((uint32_t)x + (uint32_t)y);
+}
+```
 
 ```c
 int32_t main_average(vr_ctx *ctx, vr_slice xs) {
     vr_frame frame = {0};
-    int32_t sum = 0;
-    int32_t n = 0;
+    int32_t sum = (int32_t)0;
+    int32_t n = (int32_t)0;
     vr_slice t = {0};
-    int64_t t_1 = 0;
-    int64_t index = 0;
-    int32_t x = 0;
-    int32_t t_2 = 0;
-    int32_t result = 0;
+    int64_t t_1 = INT64_C(0);
+    int64_t index = INT64_C(0);
+    int32_t x = (int32_t)0;
+    int32_t t_2 = (int32_t)0;
+    int32_t result = (int32_t)0;
     bool left_L2 = false;
     bool done = false;
     frame.parent = (*ctx).route;
@@ -2538,7 +2548,7 @@ int32_t main_average(vr_ctx *ctx, vr_slice xs) {
     n = (int32_t)0;
     t = xs;
     t_1 = t.len;
-    index = 0;
+    index = INT64_C(0);
     while (index < t_1) {
         x = *((int32_t *)t.data + index);
         left_L2 = false;
@@ -2547,11 +2557,11 @@ int32_t main_average(vr_ctx *ctx, vr_slice xs) {
                 left_L2 = true;
             }
             if (!left_L2) {
-                sum = sum + x;
-                n = n + (int32_t)1;
+                sum = vr_add_s32(sum, x);
+                n = vr_add_s32(n, (int32_t)1);
             }
         }
-        index = index + 1;
+        index = vr_add_s64(index, INT64_C(1));
     }
     if (n == (int32_t)0) {
         result = (int32_t)-1;
@@ -2559,7 +2569,7 @@ int32_t main_average(vr_ctx *ctx, vr_slice xs) {
     }
     if (!done) {
         if (n == (int32_t)0) {
-            vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
+            vr_panic(ctx, 1, INT64_C(0), INT64_C(0), INT64_C(0)); /* DivideByZero */
         }
         t_2 = vr_div_s32(sum, n);
         result = t_2;
@@ -2573,7 +2583,8 @@ int32_t main_average(vr_ctx *ctx, vr_slice xs) {
 |---|---|
 | a `continue`, a `break` and a jump out of a block set the flag of what they leave (`left_L2`), which the statements after them ask, one stretch after the other and not one inside the other, and which the condition of a loop asks first | SC-4 <!--VR-2091 c--> |
 | an early `return` sets the result and the flag `done`; the one `return` is at the end, and what every way out does last, the leaving of the frame and the deferred calls that all of them run, stands once before it | SC-3 <!--VR-2092 c--> |
-| `sum + x` is a helper function that works with unsigned numbers and gives the signed result back by a way that C11 defines for every value | SC-2 <!--VR-2093 c--> |
+| `sum + x` is a helper function that works with unsigned numbers and gives the signed result back by a way that C11 defines for every value. (gcc and clang write the one instruction for it that they write for `sum + x`, from `-O1` on.) A file has the helper functions that it calls | SC-2 <!--VR-2093 c--> |
+| a constant says its type, `INT64_C(1)` and `(int32_t)1` | SC-7 |
 | the slice has the type of its elements, so an element is reached without a conversion of a pointer | SC-6 <!--VR-2094 c--> |
 
 ```

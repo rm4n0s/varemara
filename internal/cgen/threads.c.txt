@@ -8,6 +8,7 @@
  * the program never meet.
  */
 #include <pthread.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* In the file of the program: the runtime, on the new thread. */
@@ -19,7 +20,7 @@ uintptr_t vr_sizeof_cond(void);
 
 static void *vr_thread_entry(void *arg) {
     vr_thread_main(arg);
-    return 0;
+    return NULL;
 }
 
 /*
@@ -32,7 +33,7 @@ int32_t vr_thread_start(void *arg) {
     int32_t ok = 0;
     if (pthread_attr_init(&attr) == 0) {
         if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0) {
-            ok = pthread_create(&thread, &attr, vr_thread_entry, arg) == 0;
+            ok = pthread_create(&thread, &attr, vr_thread_entry, arg) == 0 ? 1 : 0;
         }
         pthread_attr_destroy(&attr);
     }

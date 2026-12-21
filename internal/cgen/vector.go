@@ -221,8 +221,12 @@ func (g *generator) newer(t lower.Type, need cpu.Features, name string) string {
 }
 
 // target returns the attribute of a function that may use the instructions
-// of f, for the processors that have such a feature.
-func target(f cpu.Features) string {
+// of f, for the processors that have such a feature. Strict C has none: with
+// every vector a loop, no function uses one.
+func (g *generator) target(f cpu.Features) string {
+	if g.strict {
+		return ""
+	}
 	s := ""
 	if x86 := f.On("amd64"); x86 != 0 {
 		s = "VR_X86(__attribute__((target(\"" + strings.Join(x86.Names(), ",") + "\")))) "

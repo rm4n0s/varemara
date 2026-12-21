@@ -1033,6 +1033,12 @@ func TestCCFlags(t *testing.T) {
 			t.Errorf("CCFlags(%q) = %q, want %q", tt.mode, got, tt.want)
 		}
 	}
+	// The C of -strict-c wraps around by itself, and says every conversion
+	// (SPEC §22.11, SC-2 and SC-7).
+	strict := strings.Replace(base, "-fwrapv", "-Wconversion -Wsign-conversion", 1)
+	if got := strings.Join(ccFlags("gcc", ModePlain, true, true), " "); got != strict+" -O0 -g" {
+		t.Errorf("the flags of -strict-c = %q", got)
+	}
 	// A release: without the CRC loops of gcc, where the compiler has them.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeRelease), " ")
