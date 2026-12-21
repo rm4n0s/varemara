@@ -1,5 +1,5 @@
-// The zero Addr is no address: As4 panics with Go's message, and the program
-// ends with the exit code 2.
+// The zero Addr is no address: As4 panics with Go's message, and the program ends with the exit code 2.
+// covers: VL-0105 VR-0501 VR-1595
 package main
 
 import "net/netip"

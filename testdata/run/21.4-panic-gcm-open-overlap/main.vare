@@ -1,7 +1,7 @@
 package main
 
-// BufferOverlap of cryptotest/aead.go: the additional data is in the room of the
-// array.
+// BufferOverlap of cryptotest/aead.go: the additional data is in the room of the array.
+// covers: VL-0054 VR-0501 VR-1595
 import (
 	"crypto/aes"
 	"crypto/cipher"

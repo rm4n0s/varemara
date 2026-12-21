@@ -1,5 +1,5 @@
-// Datagrams over UDP and over a Unix socket, a stream over a Unix socket with
-// several buffers at once, and a pipe in memory.
+// Datagrams over UDP and over a Unix socket, a stream over a Unix socket with several buffers at once, and a pipe in memory.
+// covers: VL-0104 VR-1638
 package main
 
 import (

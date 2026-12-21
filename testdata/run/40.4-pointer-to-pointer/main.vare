@@ -1,7 +1,7 @@
 // A program cannot make a type while it runs (SPEC §24.6): the description of
 // a pointer to a pointer to a pointer is not there, so New of such a type
-// panics, where Go makes the type. A pointer to a pointer that the program has
-// is New's to make. Varemara's own difference, with its own text.
+// panics, where Go makes the type. A pointer to a pointer that the program has is New's to make. Varemara's own difference, with its own text.
+// covers: VR-2195 VR-2203 VR-0501 VR-1595
 package main
 
 import (

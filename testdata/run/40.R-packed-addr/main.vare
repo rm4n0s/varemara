@@ -1,6 +1,6 @@
 // The address of a field of a packed struct that does not lie at a multiple of its
-// alignment is not handed out: CanAddr is false (CanSet is still true, the field
-// is written by copying its bytes) and Addr is a panic (M40 review, finding 5).
+// alignment is not handed out: CanAddr is false (CanSet is still true, the field is written by copying its bytes) and Addr is a panic (M40 review, finding 5).
+// covers: VR-2167 VR-0199 VR-0501 VR-1595
 package main
 
 import (

@@ -3,8 +3,8 @@ package main
 // A reader of a small configuration: the defaults, then a file with lines
 // "key = value", then the flags of the command line: flag, os, bufio,
 // strings, strconv, time and fmt together. The output is the one of the
-// same program in Go, where the text of an error is the one that is
-// written out here.
+// same program in Go, where the text of an error is the one that is written out here.
+// covers: VL-0101 VL-0089 VL-0084
 
 import (
 	"bufio"

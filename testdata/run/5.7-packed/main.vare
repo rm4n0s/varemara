@@ -1,8 +1,8 @@
 // A packed struct in use (SPEC §5): its fields are read and assigned like
 // those of any struct, wherever they lie. Only their address is not to be
 // had, which the checker says (testdata/errors/5.7-structs.vare). The
-// sanitized builds would report a field that is read through a pointer
-// that is not a multiple of its alignment.
+// sanitized builds would report a field that is read through a pointer that is not a multiple of its alignment.
+// covers: VR-0198 VR-0199
 package main
 
 import "unsafe"

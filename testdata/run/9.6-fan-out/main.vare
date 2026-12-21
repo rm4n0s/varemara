@@ -1,8 +1,8 @@
 // Errors of several threads (SPEC §12.1, O9): six pages are fetched on
 // six threads, what they could not do is collected in one list under a
 // mutex, and the main thread reads the route of each error. Every route
-// continues the route of Crawl, which started the thread. The errors of
-// a second crawl come back through a channel, each as a copy.
+// continues the route of Crawl, which started the thread. The errors of a second crawl come back through a channel, each as a copy.
+// covers: VR-1046 VR-1052
 package main
 
 import (

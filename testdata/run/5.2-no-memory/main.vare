@@ -1,5 +1,5 @@
-// new and make with a second value do not end the program when there is
-// no memory (SPEC §11.2, P12): the value is nil and the second one false.
+// new and make with a second value do not end the program when there is no memory (SPEC §11.2, P12): the value is nil and the second one false.
+// covers: VR-0966 VR-0266
 package main
 
 import (

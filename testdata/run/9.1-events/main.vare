@@ -1,8 +1,8 @@
 // Places (step 9.1, SPEC §3.5, §8.4): the event queue of the
 // specification. A quest notes where it was completed with here(), and
 // the door is told in a later frame, inside "resume": what fails there
-// has the route of the place followed by the handler, and the function
-// that empties the queue is not in it.
+// has the route of the place followed by the handler, and the function that empties the queue is not in it.
+// covers: VR-0554 VR-0555 VR-0560 VR-0562 VR-0563 VR-0564 VR-0569 VR-0571
 package main
 
 import "mem"

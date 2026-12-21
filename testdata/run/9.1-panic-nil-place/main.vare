@@ -1,4 +1,5 @@
 // "resume" of a place that is nil (step 9.1, SPEC §8.4): a panic.
+// covers: VR-0572 VR-0501 VR-1595
 package main
 
 type event struct {

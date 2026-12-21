@@ -1,7 +1,7 @@
 // bytes.Repeat panics when the length of its result does not fit an
 // int, as in Go, whose TestRepeatCatchesOverflow recovers from it. A
-// panic ends a program here (SPEC §7): this program must end with the
-// message of the panic and the exit code 2.
+// panic ends a program here (SPEC §7): this program must end with the message of the panic and the exit code 2.
+// covers: VL-0086 VR-0501 VR-1595
 package main
 
 import "bytes"

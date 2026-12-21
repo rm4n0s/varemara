@@ -1,5 +1,6 @@
 package main
 
+// covers: VL-0065
 import (
 	"crypto/tls"
 	"fmt"

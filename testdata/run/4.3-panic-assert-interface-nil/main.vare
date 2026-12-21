@@ -1,5 +1,5 @@
-// x.(I) ends the program when x holds nothing, even when the type of x
-// has every method of I.
+// x.(I) ends the program when x holds nothing, even when the type of x has every method of I.
+// covers: VR-0238 VR-0501 VR-1595
 package main
 
 type Shape interface {

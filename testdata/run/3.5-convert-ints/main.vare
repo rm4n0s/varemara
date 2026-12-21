@@ -1,6 +1,6 @@
 // Conversions between integer types (SPEC §7.1): a narrower type keeps
-// the low bits, a wider one keeps the value, with the sign of a signed
-// source; the same width keeps the bits.
+// the low bits, a wider one keeps the value, with the sign of a signed source; the same width keeps the bits.
+// covers: VR-0510
 package main
 
 func int8_to_int8(x int8) int8           { return int8(x) }

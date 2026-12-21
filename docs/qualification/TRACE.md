@@ -6,7 +6,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 |---|---|---|---|---|---|
 | VL-0001 | 16.6 | both |  | **none** | **none** |
 | VL-0002 | 17.1 | both |  | **none** | **none** |
-| VL-0003 | 14 | both |  | **none** | **none** |
+| VL-0003 | 14 | both |  | `testdata/run/3.4-unsafe` | `testdata/run/3.4-unsafe` |
 | VL-0004 | 5.4 | both |  | **none** | **none** |
 | VL-0005 | 5.4 | both |  | **none** | **none** |
 | VL-0006 | 17.4 | both |  | **none** | **none** |
@@ -104,12 +104,12 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VL-0098 | 17.1 | both |  | **none** | **none** |
 | VL-0099 | 17.1 | both |  | **none** | **none** |
 | VL-0100 | 17.1 | both |  | **none** | **none** |
-| VL-0101 | 17.1 | both |  | **none** | **none** |
+| VL-0101 | 17.1 | both |  | `testdata/run/11.21-after-set` | `testdata/run/11.21-after-set` |
 | VL-0102 | 17.1 | both |  | **none** | **none** |
 | VL-0103 | 17.1 | both |  | **none** | **none** |
 | VL-0104 | 17.1 | both |  | **none** | **none** |
 | VL-0105 | 17.1 | both |  | **none** | **none** |
-| VL-0106 | 17.1 | both |  | **none** | **none** |
+| VL-0106 | 17.1 | both |  | `testdata/run/20.8-url` | `testdata/run/20.8-url` |
 | VL-0107 | 17.1 | both |  | **none** | **none** |
 | VL-0108 | 17.1 | both |  | **none** | **none** |
 | VL-0109 | 17.1 | both |  | **none** | **none** |
@@ -171,11 +171,11 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VL-0165 | 25.7 | both |  | **none** | **none** |
 | VR-0001 | 4.1 | front | **none** |  |  |
 | VR-0002 | 4.1 | front | **none** |  |  |
-| VR-0003 | 4.1 | front | **none** |  |  |
-| VR-0004 | 4.1 | front | **none** |  |  |
+| VR-0003 | 4.1 | front | `testdata/errors/2.1-package` |  |  |
+| VR-0004 | 4.1 | front | `testdata/errors/2.1-package` |  |  |
 | VR-0005 | 4.1 | both |  | **none** | **none** |
 | VR-0006 | 4.1 | front | **none** |  |  |
-| VR-0007 | 4.1 | front | **none** |  |  |
+| VR-0007 | 4.1 | front | `testdata/errors/3.3-cycle`, `testdata/errors/3.3-imports` |  |  |
 | VR-0008 | 4.1 | front | **none** |  |  |
 | VR-0009 | 4.1 | front | **none** |  |  |
 | VR-0010 | 4.1 | front | **none** |  |  |
@@ -184,7 +184,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0013 | 4.1 | front | **none** |  |  |
 | VR-0014 | 4.1 | front | **none** |  |  |
 | VR-0015 | 4.1 | front | **none** |  |  |
-| VR-0016 | 4.1 | front | **none** |  |  |
+| VR-0016 | 4.1 | front | `testdata/errors/3.3-imports` |  |  |
 | VR-0017 | 4.1 | both |  | **none** | **none** |
 | VR-0018 | 4.1 | front | **none** |  |  |
 | VR-0019 | 4.1 | front | **none** |  |  |
@@ -192,33 +192,33 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0021 | 4.1 | both |  | **none** | **none** |
 | VR-0022 | 4.1 | front | **none** |  |  |
 | VR-0023 | 4.1 | front | **none** |  |  |
-| VR-0024 | 4.1 | front | **none** |  |  |
-| VR-0025 | 4.1 | front | **none** |  |  |
+| VR-0024 | 4.1 | front | `testdata/errors/3.3-internal` |  |  |
+| VR-0025 | 4.1 | front | `testdata/errors/3.3-internal` |  |  |
 | VR-0026 | 4.1 | both |  | **none** | **none** |
 | VR-0027 | 4.1 | front | **none** |  |  |
 | VR-0028 | 4.2 | front | **none** |  |  |
 | VR-0029 | 4.2 | front | **none** |  |  |
 | VR-0030 | 4.2 | front | **none** |  |  |
-| VR-0031 | 4.3 | front | **none** |  |  |
+| VR-0031 | 4.3 | front | `testdata/errors/2.5-notyet-calls.vare`, `testdata/errors/2.5-notyet-statements.vare` |  |  |
 | VR-0032 | 4.3 | front | **none** |  |  |
 | VR-0033 | 4.4 | front | **none** |  |  |
 | VR-0034 | 4.4 | front | **none** |  |  |
-| VR-0035 | 4.4 | front | **none** |  |  |
-| VR-0036 | 4.4 | front | **none** |  |  |
+| VR-0035 | 4.4 | front | `testdata/errors/2.4-builtins.vare`, `testdata/errors/3.4-builtins.vare` |  |  |
+| VR-0036 | 4.4 | front | `testdata/errors/37.1-go-builtins.vare`, `testdata/errors/37.1-minmax.vare` |  |  |
 | VR-0037 | 4.4 | both |  | **none** | **none** |
-| VR-0038 | 4.4 | front | **none** |  |  |
+| VR-0038 | 4.4 | front | `testdata/errors/2.1-decls.vare`, `testdata/errors/2.2-constants.vare`, `testdata/errors/39.1-complex-operators.vare` |  |  |
 | VR-0039 | 4.4 | both |  | **none** | **none** |
 | VR-0040 | 4.4 | both |  | **none** | **none** |
-| VR-0041 | 4.4 | front | **none** |  |  |
+| VR-0041 | 4.4 | front | `testdata/errors/37.1-clear.vare`, `testdata/errors/37.1-go-builtins.vare` |  |  |
 | VR-0042 | 4.4 | both |  | **none** | **none** |
 | VR-0043 | 4.4 | both |  | **none** | **none** |
 | VR-0044 | 4.4 | both |  | **none** | **none** |
 | VR-0045 | 4.4 | both |  | **none** | **none** |
-| VR-0046 | 4.4 | both |  | **none** | **none** |
-| VR-0047 | 4.4 | both |  | **none** | **none** |
+| VR-0046 | 4.4 | both |  | `testdata/run/3.4-print-kinds` | `testdata/run/3.4-print-kinds` |
+| VR-0047 | 4.4 | both |  | `testdata/run/3.4-hello`, `testdata/run/3.4-print-kinds` | `testdata/run/3.4-hello`, `testdata/run/3.4-print-kinds` |
 | VR-0048 | 4.4 | both |  | **none** | **none** |
 | VR-0049 | 4.4 | both |  | **none** | **none** |
-| VR-0050 | 4.4 | both |  | **none** | **none** |
+| VR-0050 | 4.4 | both |  | `testdata/run/3.4-print-kinds` | `testdata/run/3.4-print-kinds` |
 | VR-0051 | 4.4 | both |  | **none** | **none** |
 | VR-0052 | 4.4 | both |  | **none** | **none** |
 | VR-0053 | 4.4 | both |  | **none** | **none** |
@@ -227,7 +227,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0056 | 4.5 | both |  | **none** | **none** |
 | VR-0057 | 4.5 | both |  | **none** | **none** |
 | VR-0058 | 4.5 | both |  | **none** | **none** |
-| VR-0059 | 4.5 | front | **none** |  |  |
+| VR-0059 | 4.5 | front | `testdata/errors/12.1-include.vare`, `testdata/errors/12.1-noinclude.vare` |  |  |
 | VR-0060 | 4.5 | front | **none** |  |  |
 | VR-0061 | 4.5 | both |  | **none** | **none** |
 | VR-0062 | 4.5 | both |  | **none** | **none** |
@@ -248,21 +248,21 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0077 | 5 | both |  | **none** | **none** |
 | VR-0078 | 5 | both |  | **none** | **none** |
 | VR-0079 | 5 | both |  | **none** | **none** |
-| VR-0080 | 5 | front | **none** |  |  |
+| VR-0080 | 5 | front | `testdata/errors/2.2-operators.vare` |  |  |
 | VR-0081 | 5 | both |  | **none** | **none** |
-| VR-0082 | 5 | front | **none** |  |  |
+| VR-0082 | 5 | front | `testdata/errors/2.5-more.vare`, `testdata/errors/4.6-strings.vare` |  |  |
 | VR-0083 | 5 | both |  | **none** | **none** |
 | VR-0084 | 5 | both |  | **none** | **none** |
 | VR-0085 | 5 | both |  | **none** | **none** |
 | VR-0086 | 5 | both |  | **none** | **none** |
-| VR-0087 | 5 | front | **none** |  |  |
+| VR-0087 | 5 | front | `testdata/errors/2.4-arrays.vare`, `testdata/errors/4.6-strings.vare` |  |  |
 | VR-0088 | 5 | both |  | **none** | **none** |
 | VR-0089 | 5 | both |  | **none** | **none** |
 | VR-0090 | 5 | both |  | **none** | **none** |
 | VR-0091 | 5 | both |  | **none** | **none** |
 | VR-0092 | 5 | front | **none** |  |  |
-| VR-0093 | 5 | front | **none** |  |  |
-| VR-0094 | 5 | front | **none** |  |  |
+| VR-0093 | 5 | front | `testdata/errors/2.2-conversions.vare`, `testdata/errors/4.6-strings.vare` |  |  |
+| VR-0094 | 5 | front | `testdata/errors/2.2-conversions.vare`, `testdata/errors/4.6-strings.vare` |  |  |
 | VR-0095 | 5 | front | **none** |  |  |
 | VR-0096 | 5 | both |  | **none** | **none** |
 | VR-0097 | 5 | both |  | **none** | **none** |
@@ -270,7 +270,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0099 | 5 | both |  | **none** | **none** |
 | VR-0100 | 5 | both |  | **none** | **none** |
 | VR-0101 | 5 | both |  | **none** | **none** |
-| VR-0102 | 5 | front | **none** |  |  |
+| VR-0102 | 5 | front | `testdata/errors/5.3-dynamic.vare` |  |  |
 | VR-0103 | 5 | both |  | **none** | **none** |
 | VR-0104 | 5 | both |  | **none** | **none** |
 | VR-0105 | 5 | both |  | **none** | **none** |
@@ -278,7 +278,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0107 | 5 | both |  | **none** | **none** |
 | VR-0108 | 5 | both |  | **none** | **none** |
 | VR-0109 | 5 | both |  | **none** | **none** |
-| VR-0110 | 5 | front | **none** |  |  |
+| VR-0110 | 5 | front | `testdata/errors/5.3-dynamic.vare` |  |  |
 | VR-0111 | 5 | both |  | **none** | **none** |
 | VR-0112 | 5 | both |  | **none** | **none** |
 | VR-0113 | 5 | both |  | **none** | **none** |
@@ -289,11 +289,11 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0118 | 5 | front | **none** |  |  |
 | VR-0119 | 5 | both |  | **none** | **none** |
 | VR-0120 | 5 | both |  | **none** | **none** |
-| VR-0121 | 5 | front | **none** |  |  |
+| VR-0121 | 5 | front | `testdata/errors/5.3-dynamic.vare` |  |  |
 | VR-0122 | 5 | both |  | **none** | **none** |
 | VR-0123 | 5 | both |  | **none** | **none** |
 | VR-0124 | 5 | both |  | **none** | **none** |
-| VR-0125 | 5 | front | **none** |  |  |
+| VR-0125 | 5 | front | `testdata/errors/2.2-comparisons.vare`, `testdata/errors/5.3-dynamic.vare` |  |  |
 | VR-0126 | 5 | both |  | **none** | **none** |
 | VR-0127 | 5 | both |  | **none** | **none** |
 | VR-0128 | 5 | both |  | **none** | **none** |
@@ -302,7 +302,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0131 | 5 | both |  | **none** | **none** |
 | VR-0132 | 5 | both |  | **none** | **none** |
 | VR-0133 | 5 | both |  | **none** | **none** |
-| VR-0134 | 5 | front | **none** |  |  |
+| VR-0134 | 5 | front | `testdata/errors/5.4-maps.vare` |  |  |
 | VR-0135 | 5 | both |  | **none** | **none** |
 | VR-0136 | 5 | both |  | **none** | **none** |
 | VR-0137 | 5 | both |  | **none** | **none** |
@@ -313,14 +313,14 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0142 | 5 | both |  | **none** | **none** |
 | VR-0143 | 5 | both |  | **none** | **none** |
 | VR-0144 | 5 | both |  | **none** | **none** |
-| VR-0145 | 5 | front | **none** |  |  |
+| VR-0145 | 5 | front | `testdata/errors/2.2-comparisons.vare`, `testdata/errors/5.4-maps.vare` |  |  |
 | VR-0146 | 5 | both |  | **none** | **none** |
 | VR-0147 | 5 | both |  | **none** | **none** |
 | VR-0148 | 5 | both |  | **none** | **none** |
 | VR-0149 | 5 | both |  | **none** | **none** |
 | VR-0150 | 5 | both |  | **none** | **none** |
-| VR-0151 | 5 | front | **none** |  |  |
-| VR-0152 | 5 | front | **none** |  |  |
+| VR-0151 | 5 | front | `testdata/errors/5.4-maps.vare` |  |  |
+| VR-0152 | 5 | front | `testdata/errors/5.4-maps.vare` |  |  |
 | VR-0153 | 5 | both |  | **none** | **none** |
 | VR-0154 | 5 | both |  | **none** | **none** |
 | VR-0155 | 5 | both |  | **none** | **none** |
@@ -335,50 +335,50 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0164 | 5 | both |  | **none** | **none** |
 | VR-0165 | 5 | both |  | **none** | **none** |
 | VR-0166 | 5 | both |  | **none** | **none** |
-| VR-0167 | 5 | front | **none** |  |  |
+| VR-0167 | 5 | front | `testdata/errors/5.4-maps.vare` |  |  |
 | VR-0168 | 5 | both |  | **none** | **none** |
 | VR-0169 | 5 | both |  | **none** | **none** |
 | VR-0170 | 5 | front | **none** |  |  |
-| VR-0171 | 5 | front | **none** |  |  |
-| VR-0172 | 5 | front | **none** |  |  |
-| VR-0173 | 5 | front | **none** |  |  |
-| VR-0174 | 5 | front | **none** |  |  |
+| VR-0171 | 5 | front | `testdata/errors/38.1-embedded.vare` |  |  |
+| VR-0172 | 5 | front | `testdata/errors/38.1-embedded.vare` |  |  |
+| VR-0173 | 5 | front | `testdata/errors/38.1-embedded.vare` |  |  |
+| VR-0174 | 5 | front | `testdata/errors/38.1-embedded.vare` |  |  |
 | VR-0175 | 5 | front | **none** |  |  |
 | VR-0176 | 5 | front | **none** |  |  |
 | VR-0177 | 5 | both |  | **none** | **none** |
 | VR-0178 | 5 | both |  | **none** | **none** |
-| VR-0179 | 5 | front | **none** |  |  |
+| VR-0179 | 5 | front | `testdata/errors/38.1-embedded.vare`, `testdata/errors/38.2-promoted.vare` |  |  |
 | VR-0180 | 5 | front | **none** |  |  |
 | VR-0181 | 5 | both |  | **none** | **none** |
-| VR-0182 | 5 | front | **none** |  |  |
+| VR-0182 | 5 | front | `testdata/errors/38.1-embedded-pkg`, `testdata/errors/38.2-promoted-pkg` |  |  |
 | VR-0183 | 5 | both |  | **none** | **none** |
 | VR-0184 | 5 | both |  | **none** | **none** |
 | VR-0185 | 5 | both |  | **none** | **none** |
 | VR-0186 | 5 | both |  | **none** | **none** |
 | VR-0187 | 5 | both |  | **none** | **none** |
 | VR-0188 | 5 | both |  | **none** | **none** |
-| VR-0189 | 5 | front | **none** |  |  |
+| VR-0189 | 5 | front | `testdata/errors/38.1-embedded.vare` |  |  |
 | VR-0190 | 5 | both |  | **none** | **none** |
 | VR-0191 | 5 | both |  | **none** | **none** |
 | VR-0192 | 5 | both |  | **none** | **none** |
-| VR-0193 | 5 | front | **none** |  |  |
+| VR-0193 | 5 | front | `testdata/errors/5.7-structs.vare` |  |  |
 | VR-0194 | 5 | front | **none** |  |  |
 | VR-0195 | 5 | front | **none** |  |  |
-| VR-0196 | 5 | both |  | **none** | **none** |
+| VR-0196 | 5 | both |  | `testdata/run/3.4-unsafe` | `testdata/run/3.4-unsafe` |
 | VR-0197 | 5 | c |  |  | **none** |
 | VR-0198 | 5 | both |  | **none** | **none** |
 | VR-0199 | 5 | both |  | **none** | **none** |
-| VR-0200 | 5 | front | **none** |  |  |
-| VR-0201 | 5 | front | **none** |  |  |
+| VR-0200 | 5 | front | `testdata/errors/5.7-structs.vare` |  |  |
+| VR-0201 | 5 | front | `testdata/errors/5.7-structs.vare` |  |  |
 | VR-0202 | 5 | front | **none** |  |  |
-| VR-0203 | 5 | front | **none** |  |  |
-| VR-0204 | 5 | front | **none** |  |  |
-| VR-0205 | 5 | front | **none** |  |  |
-| VR-0206 | 5 | front | **none** |  |  |
+| VR-0203 | 5 | front | `testdata/errors/5.7-structs.vare` |  |  |
+| VR-0204 | 5 | front | `testdata/errors/2.1-types.vare`, `testdata/errors/2.4-structs.vare` |  |  |
+| VR-0205 | 5 | front | `testdata/errors/2.2-assign.vare` |  |  |
+| VR-0206 | 5 | front | `testdata/errors/2.2-conversions.vare` |  |  |
 | VR-0207 | 5 | both |  | **none** | **none** |
 | VR-0208 | 5 | both |  | **none** | **none** |
 | VR-0209 | 5 | front | **none** |  |  |
-| VR-0210 | 5 | front | **none** |  |  |
+| VR-0210 | 5 | front | `testdata/errors/2.4-pointers.vare`, `testdata/errors/3.4-unsafe.vare` |  |  |
 | VR-0211 | 5 | both |  | **none** | **none** |
 | VR-0212 | 5 | both |  | **none** | **none** |
 | VR-0213 | 5 | both |  | **none** | **none** |
@@ -392,36 +392,36 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0221 | 5.1 | both |  | **none** | **none** |
 | VR-0222 | 5.1 | both |  | **none** | **none** |
 | VR-0223 | 5.1 | both |  | **none** | **none** |
-| VR-0224 | 5.1 | front | **none** |  |  |
+| VR-0224 | 5.1 | front | `testdata/errors/4.2-interfaces.vare` |  |  |
 | VR-0225 | 5.1 | both |  | **none** | **none** |
 | VR-0226 | 5.1 | front | **none** |  |  |
 | VR-0227 | 5.1 | both |  | **none** | **none** |
 | VR-0228 | 5.1 | front | **none** |  |  |
-| VR-0229 | 5.1 | front | **none** |  |  |
-| VR-0230 | 5.1 | front | **none** |  |  |
+| VR-0229 | 5.1 | front | `testdata/errors/4.2-packages` |  |  |
+| VR-0230 | 5.1 | front | `testdata/errors/4.2-interfaces.vare` |  |  |
 | VR-0231 | 5.1 | both |  | **none** | **none** |
 | VR-0232 | 5.1 | both |  | **none** | **none** |
-| VR-0233 | 5.1 | front | **none** |  |  |
+| VR-0233 | 5.1 | front | `testdata/errors/4.2-interfaces.vare`, `testdata/errors/4.3-assertions.vare` |  |  |
 | VR-0234 | 5.1 | both |  | **none** | **none** |
 | VR-0235 | 5.1 | both |  | **none** | **none** |
 | VR-0236 | 5.1 | both |  | **none** | **none** |
 | VR-0237 | 5.1 | both |  | **none** | **none** |
 | VR-0238 | 5.1 | both |  | **none** | **none** |
 | VR-0239 | 5.1 | both |  | **none** | **none** |
-| VR-0240 | 5.1 | front | **none** |  |  |
+| VR-0240 | 5.1 | front | `testdata/errors/4.3-assertions.vare` |  |  |
 | VR-0241 | 5.1 | both |  | **none** | **none** |
-| VR-0242 | 5.1 | front | **none** |  |  |
-| VR-0243 | 5.1 | front | **none** |  |  |
+| VR-0242 | 5.1 | front | `testdata/errors/4.3-assertions.vare` |  |  |
+| VR-0243 | 5.1 | front | `testdata/errors/2.3-statements.vare`, `testdata/errors/4.3-assertions.vare` |  |  |
 | VR-0244 | 5.1 | both |  | **none** | **none** |
 | VR-0245 | 5.1 | both |  | **none** | **none** |
 | VR-0246 | 5.1 | both |  | **none** | **none** |
 | VR-0247 | 5.1 | both |  | **none** | **none** |
-| VR-0248 | 5.1 | front | **none** |  |  |
-| VR-0249 | 5.2 | front | **none** |  |  |
+| VR-0248 | 5.1 | front | `testdata/errors/10.4-shape.vare` |  |  |
+| VR-0249 | 5.2 | front | `testdata/errors/4.5-functions.vare` |  |  |
 | VR-0250 | 5.2 | both |  | **none** | **none** |
 | VR-0251 | 5.2 | both |  | **none** | **none** |
 | VR-0252 | 5.2 | both |  | **none** | **none** |
-| VR-0253 | 5.2 | front | **none** |  |  |
+| VR-0253 | 5.2 | front | `testdata/errors/4.5-functions.vare` |  |  |
 | VR-0254 | 5.2 | both |  | **none** | **none** |
 | VR-0255 | 5.2 | both |  | **none** | **none** |
 | VR-0256 | 5.2 | both |  | **none** | **none** |
@@ -440,7 +440,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0269 | 5.2 | both |  | **none** | **none** |
 | VR-0270 | 5.2 | both |  | **none** | **none** |
 | VR-0271 | 5.2 | both |  | **none** | **none** |
-| VR-0272 | 5.2 | front | **none** |  |  |
+| VR-0272 | 5.2 | front | `testdata/errors/4.5-functions.vare` |  |  |
 | VR-0273 | 5.2 | front | **none** |  |  |
 | VR-0274 | 5.2 | both |  | **none** | **none** |
 | VR-0275 | 5.2 | both |  | **none** | **none** |
@@ -448,44 +448,44 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0277 | 5.2 | both |  | **none** | **none** |
 | VR-0278 | 5.2 | both |  | **none** | **none** |
 | VR-0279 | 5.2 | both |  | **none** | **none** |
-| VR-0280 | 5.2 | front | **none** |  |  |
+| VR-0280 | 5.2 | front | `testdata/errors/2.2-comparisons.vare`, `testdata/errors/4.5-functions.vare` |  |  |
 | VR-0281 | 5.3 | front | **none** |  |  |
 | VR-0282 | 5.3 | front | **none** |  |  |
 | VR-0283 | 5.3 | front | **none** |  |  |
-| VR-0284 | 5.3 | front | **none** |  |  |
-| VR-0285 | 5.3 | front | **none** |  |  |
+| VR-0284 | 5.3 | front | `testdata/errors/6.2-generics.vare` |  |  |
+| VR-0285 | 5.3 | front | `testdata/errors/6.2-generics.vare` |  |  |
 | VR-0286 | 5.3 | front | **none** |  |  |
 | VR-0287 | 5.3 | front | **none** |  |  |
-| VR-0288 | 5.3 | front | **none** |  |  |
+| VR-0288 | 5.3 | front | `testdata/errors/6.2-generics.vare` |  |  |
 | VR-0289 | 5.3 | front | **none** |  |  |
 | VR-0290 | 5.3 | front | **none** |  |  |
 | VR-0291 | 5.3 | front | **none** |  |  |
 | VR-0292 | 5.3 | front | **none** |  |  |
-| VR-0293 | 5.3 | front | **none** |  |  |
+| VR-0293 | 5.3 | front | `testdata/errors/6.2-generics.vare` |  |  |
 | VR-0294 | 5.3 | front | **none** |  |  |
 | VR-0295 | 5.3 | front | **none** |  |  |
 | VR-0296 | 5.3 | front | **none** |  |  |
 | VR-0297 | 5.3 | front | **none** |  |  |
 | VR-0298 | 5.3 | front | **none** |  |  |
 | VR-0299 | 5.3 | front | **none** |  |  |
-| VR-0300 | 5.3 | front | **none** |  |  |
-| VR-0301 | 5.3 | front | **none** |  |  |
+| VR-0300 | 5.3 | front | `testdata/errors/40.4-explicit-type-argument.vare` |  |  |
+| VR-0301 | 5.3 | front | `testdata/errors/40.4-explicit-type-argument.vare` |  |  |
 | VR-0302 | 5.3 | front | **none** |  |  |
 | VR-0303 | 5.3 | front | **none** |  |  |
 | VR-0304 | 5.3 | front | **none** |  |  |
 | VR-0305 | 5.3 | front | **none** |  |  |
-| VR-0306 | 5.3 | front | **none** |  |  |
+| VR-0306 | 5.3 | front | `testdata/errors/21.3-constraint.vare` |  |  |
 | VR-0307 | 5.3 | front | **none** |  |  |
-| VR-0308 | 5.3 | front | **none** |  |  |
-| VR-0309 | 5.3 | front | **none** |  |  |
+| VR-0308 | 5.3 | front | `testdata/errors/6.2-generics.vare` |  |  |
+| VR-0309 | 5.3 | front | `testdata/errors/6.2-generics.vare` |  |  |
 | VR-0310 | 5.3 | both |  | **none** | **none** |
-| VR-0311 | 5.3 | front | **none** |  |  |
-| VR-0312 | 5.3 | front | **none** |  |  |
-| VR-0313 | 5.3 | front | **none** |  |  |
+| VR-0311 | 5.3 | front | `testdata/errors/21.3-constraint.vare` |  |  |
+| VR-0312 | 5.3 | front | `testdata/errors/6.1-generics.vare` |  |  |
+| VR-0313 | 5.3 | front | `testdata/errors/6.1-generics.vare` |  |  |
 | VR-0314 | 5.3 | front | **none** |  |  |
-| VR-0315 | 5.3 | front | **none** |  |  |
+| VR-0315 | 5.3 | front | `testdata/errors/6.1-generics.vare` |  |  |
 | VR-0316 | 5.3 | front | **none** |  |  |
-| VR-0317 | 5.3 | front | **none** |  |  |
+| VR-0317 | 5.3 | front | `testdata/errors/6.1-generics.vare` |  |  |
 | VR-0318 | 5.3 | front | **none** |  |  |
 | VR-0319 | 5.3 | front | **none** |  |  |
 | VR-0320 | 5.3 | both |  | **none** | **none** |
@@ -501,22 +501,22 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0330 | 5.3 | front | **none** |  |  |
 | VR-0331 | 5.3 | front | **none** |  |  |
 | VR-0332 | 5.3 | front | **none** |  |  |
-| VR-0333 | 5.3 | front | **none** |  |  |
+| VR-0333 | 5.3 | front | `testdata/errors/6.3-generics.vare` |  |  |
 | VR-0334 | 5.3 | front | **none** |  |  |
 | VR-0335 | 5.3 | front | **none** |  |  |
-| VR-0336 | 5.3 | front | **none** |  |  |
+| VR-0336 | 5.3 | front | `testdata/errors/6.3-generics.vare` |  |  |
 | VR-0337 | 5.3 | front | **none** |  |  |
-| VR-0338 | 5.3 | front | **none** |  |  |
+| VR-0338 | 5.3 | front | `testdata/errors/6.3-generics.vare` |  |  |
 | VR-0339 | 5.3 | front | **none** |  |  |
 | VR-0340 | 5.3 | front | **none** |  |  |
 | VR-0341 | 5.3 | front | **none** |  |  |
-| VR-0342 | 5.3 | front | **none** |  |  |
-| VR-0343 | 5.3 | front | **none** |  |  |
-| VR-0344 | 5.3 | front | **none** |  |  |
+| VR-0342 | 5.3 | front | `testdata/errors/6.3-packages` |  |  |
+| VR-0343 | 5.3 | front | `testdata/errors/6.3-generics.vare` |  |  |
+| VR-0344 | 5.3 | front | `testdata/errors/6.3-generics.vare` |  |  |
 | VR-0345 | 5.3 | front | **none** |  |  |
 | VR-0346 | 5.3 | front | **none** |  |  |
-| VR-0347 | 5.3 | front | **none** |  |  |
-| VR-0348 | 5.3 | front | **none** |  |  |
+| VR-0347 | 5.3 | front | `testdata/errors/9.6-method-instances.vare` |  |  |
+| VR-0348 | 5.3 | front | `testdata/errors/6.3-packages` |  |  |
 | VR-0349 | 5.3 | front | **none** |  |  |
 | VR-0350 | 5.3 | front | **none** |  |  |
 | VR-0351 | 5.3 | both |  | **none** | **none** |
@@ -530,14 +530,14 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0359 | 5.4 | front | **none** |  |  |
 | VR-0360 | 5.4 | both |  | **none** | **none** |
 | VR-0361 | 5.4 | both |  | **none** | **none** |
-| VR-0362 | 5.4 | front | **none** |  |  |
-| VR-0363 | 5.4 | front | **none** |  |  |
-| VR-0364 | 5.4 | front | **none** |  |  |
+| VR-0362 | 5.4 | front | `testdata/errors/24.1-vectors.vare` |  |  |
+| VR-0363 | 5.4 | front | `testdata/errors/24.1-vectors.vare` |  |  |
+| VR-0364 | 5.4 | front | `testdata/errors/17.1-export.vare` |  |  |
 | VR-0365 | 5.4 | front | **none** |  |  |
 | VR-0366 | 5.4 | both |  | **none** | **none** |
 | VR-0367 | 5.4 | both |  | **none** | **none** |
 | VR-0368 | 5.4 | front | **none** |  |  |
-| VR-0369 | 5.4 | front | **none** |  |  |
+| VR-0369 | 5.4 | front | `testdata/errors/24.1-vectors.vare` |  |  |
 | VR-0370 | 5.4 | both |  | **none** | **none** |
 | VR-0371 | 5.4 | both |  | **none** | **none** |
 | VR-0372 | 5.4 | front | **none** |  |  |
@@ -557,10 +557,10 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0386 | 5.4 | both |  | **none** | **none** |
 | VR-0387 | 5.4 | both |  | **none** | **none** |
 | VR-0388 | 5.4 | both |  | **none** | **none** |
-| VR-0389 | 5.4 | front | **none** |  |  |
-| VR-0390 | 5.4 | front | **none** |  |  |
+| VR-0389 | 5.4 | front | `testdata/errors/24.5-cpu.vare` |  |  |
+| VR-0390 | 5.4 | front | `testdata/errors/24.5-cpu.vare` |  |  |
 | VR-0391 | 5.4 | both |  | **none** | **none** |
-| VR-0392 | 5.4 | front | **none** |  |  |
+| VR-0392 | 5.4 | front | `testdata/errors/24.5-cpu.vare` |  |  |
 | VR-0393 | 5.4 | front | **none** |  |  |
 | VR-0394 | 5.4 | both |  | **none** | **none** |
 | VR-0395 | 5.4 | both |  | **none** | **none** |
@@ -586,19 +586,19 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0415 | 5.4 | both |  | **none** | **none** |
 | VR-0416 | 5.4 | both |  | **none** | **none** |
 | VR-0417 | 5.4 | both |  | **none** | **none** |
-| VR-0418 | 6 | front | **none** |  |  |
-| VR-0419 | 6 | front | **none** |  |  |
+| VR-0418 | 6 | front | `testdata/errors/2.1-funcs.vare`, `testdata/errors/2.3-calls.vare`, `testdata/errors/4.1-methods.vare`, `testdata/errors/4.1-packages` |  |  |
+| VR-0419 | 6 | front | `testdata/errors/2.1-funcs.vare`, `testdata/errors/2.3-calls.vare` |  |  |
 | VR-0420 | 6 | front | **none** |  |  |
 | VR-0421 | 6 | both |  | **none** | **none** |
 | VR-0422 | 6 | both |  | **none** | **none** |
 | VR-0423 | 6 | both |  | **none** | **none** |
 | VR-0424 | 6 | both |  | **none** | **none** |
-| VR-0425 | 6 | front | **none** |  |  |
+| VR-0425 | 6 | front | `testdata/errors/4.4-calls.vare` |  |  |
 | VR-0426 | 6 | front | **none** |  |  |
-| VR-0427 | 6 | front | **none** |  |  |
+| VR-0427 | 6 | front | `testdata/errors/4.4-calls.vare` |  |  |
 | VR-0428 | 6 | both |  | **none** | **none** |
-| VR-0429 | 6 | front | **none** |  |  |
-| VR-0430 | 6 | front | **none** |  |  |
+| VR-0429 | 6 | front | `testdata/errors/4.4-calls.vare` |  |  |
+| VR-0430 | 6 | front | `testdata/errors/4.4-calls.vare` |  |  |
 | VR-0431 | 6 | front | **none** |  |  |
 | VR-0432 | 6 | front | **none** |  |  |
 | VR-0433 | 6 | both |  | **none** | **none** |
@@ -607,41 +607,41 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0436 | 6 | both |  | **none** | **none** |
 | VR-0437 | 6 | front | **none** |  |  |
 | VR-0438 | 6 | both |  | **none** | **none** |
-| VR-0439 | 6 | front | **none** |  |  |
+| VR-0439 | 6 | front | `testdata/errors/4.4-calls.vare` |  |  |
 | VR-0440 | 6 | front | **none** |  |  |
 | VR-0441 | 6 | both |  | **none** | **none** |
 | VR-0442 | 6 | front | **none** |  |  |
-| VR-0443 | 6 | front | **none** |  |  |
+| VR-0443 | 6 | front | `testdata/errors/7.3-fail.vare` |  |  |
 | VR-0444 | 6 | front | **none** |  |  |
 | VR-0445 | 6 | front | **none** |  |  |
 | VR-0446 | 6 | both |  | **none** | **none** |
 | VR-0447 | 6 | front | **none** |  |  |
 | VR-0448 | 6 | both |  | **none** | **none** |
-| VR-0449 | 6 | front | **none** |  |  |
+| VR-0449 | 6 | front | `testdata/errors/7.3-fail.vare` |  |  |
 | VR-0450 | 6 | front | **none** |  |  |
 | VR-0451 | 6 | both |  | **none** | **none** |
 | VR-0452 | 6 | both |  | **none** | **none** |
 | VR-0453 | 6 | front | **none** |  |  |
 | VR-0454 | 6 | front | **none** |  |  |
 | VR-0455 | 6 | both |  | **none** | **none** |
-| VR-0456 | 6 | front | **none** |  |  |
+| VR-0456 | 6 | front | `testdata/errors/7.3-fail.vare` |  |  |
 | VR-0457 | 6 | front | **none** |  |  |
 | VR-0458 | 6 | front | **none** |  |  |
-| VR-0459 | 6 | front | **none** |  |  |
+| VR-0459 | 6 | front | `testdata/errors/53.3-cant.vare` |  |  |
 | VR-0460 | 6 | front | **none** |  |  |
-| VR-0461 | 6 | front | **none** |  |  |
+| VR-0461 | 6 | front | `testdata/errors/53.3-cant.vare` |  |  |
 | VR-0462 | 6 | both |  | **none** | **none** |
-| VR-0463 | 6 | front | **none** |  |  |
-| VR-0464 | 6 | both |  | **none** | **none** |
+| VR-0463 | 6 | front | `testdata/errors/53.3-cant.vare` |  |  |
+| VR-0464 | 6 | both |  | `testdata/run/3.4-extern` | `testdata/run/3.4-extern` |
 | VR-0465 | 6 | front | **none** |  |  |
 | VR-0466 | 6 | front | **none** |  |  |
 | VR-0467 | 6 | both |  | **none** | **none** |
-| VR-0468 | 6 | front | **none** |  |  |
+| VR-0468 | 6 | front | `testdata/errors/37.2-init-one-step` |  |  |
 | VR-0469 | 6 | both |  | **none** | **none** |
 | VR-0470 | 6 | front | **none** |  |  |
-| VR-0471 | 6 | front | **none** |  |  |
-| VR-0472 | 6 | front | **none** |  |  |
-| VR-0473 | 6 | front | **none** |  |  |
+| VR-0471 | 6 | front | `testdata/errors/37.2-init.vare` |  |  |
+| VR-0472 | 6 | front | `testdata/errors/2.3-assign.vare` |  |  |
+| VR-0473 | 6 | front | `testdata/errors/37.2-init.vare` |  |  |
 | VR-0474 | 6 | both |  | **none** | **none** |
 | VR-0475 | 6 | both |  | **none** | **none** |
 | VR-0476 | 6 | both |  | **none** | **none** |
@@ -654,7 +654,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0483 | 7 | both |  | **none** | **none** |
 | VR-0484 | 7 | both |  | **none** | **none** |
 | VR-0485 | 7 | both |  | **none** | **none** |
-| VR-0486 | 7 | front | **none** |  |  |
+| VR-0486 | 7 | front | `testdata/errors/3.4-builtins.vare`, `testdata/errors/5.2-defer.vare` |  |  |
 | VR-0487 | 7 | both |  | **none** | **none** |
 | VR-0488 | 7 | both |  | **none** | **none** |
 | VR-0489 | 7 | both |  | **none** | **none** |
@@ -662,14 +662,14 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0491 | 7 | both |  | **none** | **none** |
 | VR-0492 | 7 | both |  | **none** | **none** |
 | VR-0493 | 7 | both |  | **none** | **none** |
-| VR-0494 | 7 | both |  | **none** | **none** |
-| VR-0495 | 7 | front | **none** |  |  |
+| VR-0494 | 7 | both |  | `testdata/run/3.4-panic` | `testdata/run/3.4-panic` |
+| VR-0495 | 7 | front | `testdata/errors/2.3-statements.vare` |  |  |
 | VR-0496 | 7 | both |  | **none** | **none** |
 | VR-0497 | 7 | both |  | **none** | **none** |
 | VR-0498 | 7 | both |  | **none** | **none** |
 | VR-0499 | 7 | both |  | **none** | **none** |
-| VR-0500 | 7 | front | **none** |  |  |
-| VR-0501 | 7 | both |  | **none** | **none** |
+| VR-0500 | 7 | front | `testdata/errors/2.3-statements.vare` |  |  |
+| VR-0501 | 7 | both |  | `testdata/run/11.21-after-set`, `testdata/run/3.4-divide`, `testdata/run/3.4-index`, `testdata/run/3.4-panic` | `testdata/run/11.21-after-set`, `testdata/run/3.4-divide`, `testdata/run/3.4-index`, `testdata/run/3.4-panic` |
 | VR-0502 | 7 | both |  | **none** | **none** |
 | VR-0503 | 7 | both |  | **none** | **none** |
 | VR-0504 | 7 | both |  | **none** | **none** |
@@ -679,7 +679,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0508 | 7.1 | both |  | **none** | **none** |
 | VR-0509 | 7.1 | both |  | **none** | **none** |
 | VR-0510 | 7.1 | both |  | **none** | **none** |
-| VR-0511 | 7.1 | both |  | **none** | **none** |
+| VR-0511 | 7.1 | both |  | `testdata/run/3.4-divide` | `testdata/run/3.4-divide` |
 | VR-0512 | 7.1 | both |  | **none** | **none** |
 | VR-0513 | 7.1 | both |  | **none** | **none** |
 | VR-0514 | 7.1 | both |  | **none** | **none** |
@@ -711,20 +711,20 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0540 | 8.2 | both |  | **none** | **none** |
 | VR-0541 | 8.3 | both |  | **none** | **none** |
 | VR-0542 | 8.3 | both |  | **none** | **none** |
-| VR-0543 | 8.3 | front | **none** |  |  |
-| VR-0544 | 8.3 | front | **none** |  |  |
+| VR-0543 | 8.3 | front | `testdata/errors/10.2-branch.vare` |  |  |
+| VR-0544 | 8.3 | front | `testdata/errors/10.2-branch.vare` |  |  |
 | VR-0545 | 8.3 | front | **none** |  |  |
 | VR-0546 | 8.3 | front | **none** |  |  |
 | VR-0547 | 8.3 | both |  | **none** | **none** |
 | VR-0548 | 8.3 | both |  | **none** | **none** |
-| VR-0549 | 8.3 | front | **none** |  |  |
+| VR-0549 | 8.3 | front | `testdata/errors/10.2-branch.vare` |  |  |
 | VR-0550 | 8.3 | both |  | **none** | **none** |
 | VR-0551 | 8.3 | both |  | **none** | **none** |
 | VR-0552 | 8.3 | both |  | **none** | **none** |
-| VR-0553 | 8.3 | front | **none** |  |  |
+| VR-0553 | 8.3 | front | `testdata/errors/10.2-branch.vare` |  |  |
 | VR-0554 | 8.4 | both |  | **none** | **none** |
 | VR-0555 | 8.4 | both |  | **none** | **none** |
-| VR-0556 | 8.4 | front | **none** |  |  |
+| VR-0556 | 8.4 | front | `testdata/errors/9.1-places.vare` |  |  |
 | VR-0557 | 8.4 | both |  | **none** | **none** |
 | VR-0558 | 8.4 | both |  | **none** | **none** |
 | VR-0559 | 8.4 | both |  | **none** | **none** |
@@ -762,11 +762,11 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0591 | 8.5 | both |  | **none** | **none** |
 | VR-0592 | 8.5 | both |  | **none** | **none** |
 | VR-0593 | 8.5 | both |  | **none** | **none** |
-| VR-0594 | 8.6 | front | **none** |  |  |
+| VR-0594 | 8.6 | front | `testdata/errors/10.3-routes.vare` |  |  |
 | VR-0595 | 8.6 | front | **none** |  |  |
 | VR-0596 | 8.6 | front | **none** |  |  |
 | VR-0597 | 8.6 | front | **none** |  |  |
-| VR-0598 | 8.6 | front | **none** |  |  |
+| VR-0598 | 8.6 | front | `testdata/errors/37.2-init-route.vare`, `testdata/errors/37.2-init-tag.vare` |  |  |
 | VR-0599 | 8.6 | front | **none** |  |  |
 | VR-0600 | 8.6 | front | **none** |  |  |
 | VR-0601 | 8.6 | front | **none** |  |  |
@@ -780,33 +780,33 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0609 | 8.6 | front | **none** |  |  |
 | VR-0610 | 8.6 | both |  | **none** | **none** |
 | VR-0611 | 8.6 | front | **none** |  |  |
-| VR-0612 | 8.6 | front | **none** |  |  |
-| VR-0613 | 8.6 | front | **none** |  |  |
-| VR-0614 | 8.6 | front | **none** |  |  |
+| VR-0612 | 8.6 | front | `testdata/errors/38.4-forwarding-routes.vare`, `testdata/errors/7.6-routes.vare` |  |  |
+| VR-0613 | 8.6 | front | `testdata/errors/7.7-routes.vare` |  |  |
+| VR-0614 | 8.6 | front | `testdata/errors/38.4-forwarding-routes.vare`, `testdata/errors/7.7-routes.vare` |  |  |
 | VR-0615 | 8.6 | front | **none** |  |  |
-| VR-0616 | 8.6 | front | **none** |  |  |
+| VR-0616 | 8.6 | front | `testdata/errors/7.7-routes.vare` |  |  |
 | VR-0617 | 8.6 | front | **none** |  |  |
 | VR-0618 | 8.6 | front | **none** |  |  |
 | VR-0619 | 8.6 | front | **none** |  |  |
 | VR-0620 | 8.6 | front | **none** |  |  |
 | VR-0621 | 8.6 | front | **none** |  |  |
-| VR-0622 | 8.6 | front | **none** |  |  |
+| VR-0622 | 8.6 | front | `testdata/errors/9.1-routes.vare` |  |  |
 | VR-0623 | 8.6 | front | **none** |  |  |
 | VR-0624 | 8.6 | front | **none** |  |  |
 | VR-0625 | 8.6 | front | **none** |  |  |
 | VR-0626 | 8.6 | front | **none** |  |  |
-| VR-0627 | 8.6 | front | **none** |  |  |
+| VR-0627 | 8.6 | front | `testdata/errors/10.2-routes.vare` |  |  |
 | VR-0628 | 8.6 | front | **none** |  |  |
-| VR-0629 | 8.6 | front | **none** |  |  |
-| VR-0630 | 8.6 | front | **none** |  |  |
-| VR-0631 | 8.6 | front | **none** |  |  |
+| VR-0629 | 8.6 | front | `testdata/errors/10.2-routes.vare` |  |  |
+| VR-0630 | 8.6 | front | `testdata/errors/10.2-routes.vare` |  |  |
+| VR-0631 | 8.6 | front | `testdata/errors/10.2-routes.vare` |  |  |
 | VR-0632 | 8.6 | front | **none** |  |  |
 | VR-0633 | 8.6 | front | **none** |  |  |
-| VR-0634 | 8.6 | front | **none** |  |  |
-| VR-0635 | 8.6 | front | **none** |  |  |
+| VR-0634 | 8.6 | front | `testdata/errors/10.2-route-names.vare` |  |  |
+| VR-0635 | 8.6 | front | `testdata/errors/10.2-route-names.vare` |  |  |
 | VR-0636 | 8.6 | front | **none** |  |  |
-| VR-0637 | 8.6 | front | **none** |  |  |
-| VR-0638 | 8.6 | front | **none** |  |  |
+| VR-0637 | 8.6 | front | `testdata/errors/7.7-routes.vare` |  |  |
+| VR-0638 | 8.6 | front | `testdata/errors/10.3-outcomes.vare`, `testdata/errors/37.2-init-tag.vare` |  |  |
 | VR-0639 | 8.6 | front | **none** |  |  |
 | VR-0640 | 8.6 | front | **none** |  |  |
 | VR-0641 | 8.6 | front | **none** |  |  |
@@ -817,32 +817,32 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0646 | 9.1 | both |  | **none** | **none** |
 | VR-0647 | 9.1 | both |  | **none** | **none** |
 | VR-0648 | 9.1 | both |  | **none** | **none** |
-| VR-0649 | 9.1 | front | **none** |  |  |
-| VR-0650 | 9.1 | front | **none** |  |  |
+| VR-0649 | 9.1 | front | `testdata/errors/26.7-read`, `testdata/errors/7.2-cant.vare` |  |  |
+| VR-0650 | 9.1 | front | `testdata/errors/7.2-cant.vare` |  |  |
 | VR-0651 | 9.1 | front | **none** |  |  |
-| VR-0652 | 9.1 | front | **none** |  |  |
+| VR-0652 | 9.1 | front | `testdata/errors/7.2-cant.vare` |  |  |
 | VR-0653 | 9.1 | front | **none** |  |  |
 | VR-0654 | 9.1 | both |  | **none** | **none** |
 | VR-0655 | 9.1 | both |  | **none** | **none** |
 | VR-0656 | 9.1 | both |  | **none** | **none** |
 | VR-0657 | 9.1 | both |  | **none** | **none** |
 | VR-0658 | 9.1 | both |  | **none** | **none** |
-| VR-0659 | 9.1 | front | **none** |  |  |
-| VR-0660 | 9.1 | front | **none** |  |  |
+| VR-0659 | 9.1 | front | `testdata/errors/7.2-cant.vare` |  |  |
+| VR-0660 | 9.1 | front | `testdata/errors/7.2-cant.vare` |  |  |
 | VR-0661 | 9.1 | both |  | **none** | **none** |
 | VR-0662 | 9.1 | both |  | **none** | **none** |
 | VR-0663 | 9.1 | both |  | **none** | **none** |
 | VR-0664 | 9.1 | both |  | **none** | **none** |
 | VR-0665 | 9.1 | both |  | **none** | **none** |
-| VR-0666 | 9.1 | front | **none** |  |  |
+| VR-0666 | 9.1 | front | `testdata/errors/5.2-defer.vare` |  |  |
 | VR-0667 | 9.2 | both |  | **none** | **none** |
-| VR-0668 | 9.2 | front | **none** |  |  |
-| VR-0669 | 9.2 | front | **none** |  |  |
-| VR-0670 | 9.2 | front | **none** |  |  |
+| VR-0668 | 9.2 | front | `testdata/errors/7.3-fail.vare` |  |  |
+| VR-0669 | 9.2 | front | `testdata/errors/7.3-fail.vare` |  |  |
+| VR-0670 | 9.2 | front | `testdata/errors/7.3-fail.vare` |  |  |
 | VR-0671 | 9.2 | front | **none** |  |  |
-| VR-0672 | 9.2 | front | **none** |  |  |
-| VR-0673 | 9.2 | front | **none** |  |  |
-| VR-0674 | 9.2 | front | **none** |  |  |
+| VR-0672 | 9.2 | front | `testdata/errors/7.3-fail.vare` |  |  |
+| VR-0673 | 9.2 | front | `testdata/errors/7.3-fail.vare` |  |  |
+| VR-0674 | 9.2 | front | `testdata/errors/7.3-fail.vare` |  |  |
 | VR-0675 | 9.2 | both |  | **none** | **none** |
 | VR-0676 | 9.2 | both |  | **none** | **none** |
 | VR-0677 | 9.2 | both |  | **none** | **none** |
@@ -852,15 +852,15 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0681 | 9.2 | both |  | **none** | **none** |
 | VR-0682 | 9.2 | front | **none** |  |  |
 | VR-0683 | 9.2 | front | **none** |  |  |
-| VR-0684 | 9.2 | front | **none** |  |  |
+| VR-0684 | 9.2 | front | `testdata/errors/7.8-interface-tags.vare` |  |  |
 | VR-0685 | 9.2 | both |  | **none** | **none** |
 | VR-0686 | 9.2 | both |  | **none** | **none** |
 | VR-0687 | 9.2 | front | **none** |  |  |
-| VR-0688 | 9.2 | front | **none** |  |  |
+| VR-0688 | 9.2 | front | `testdata/errors/7.8-interface-tags.vare` |  |  |
 | VR-0689 | 9.2 | both |  | **none** | **none** |
 | VR-0690 | 9.2 | both |  | **none** | **none** |
-| VR-0691 | 9.2 | front | **none** |  |  |
-| VR-0692 | 9.2 | front | **none** |  |  |
+| VR-0691 | 9.2 | front | `testdata/errors/7.8-interface-tags.vare` |  |  |
+| VR-0692 | 9.2 | front | `testdata/errors/7.8-interface-tags.vare` |  |  |
 | VR-0693 | 9.2 | both |  | **none** | **none** |
 | VR-0694 | 9.3 | both |  | **none** | **none** |
 | VR-0695 | 9.3 | both |  | **none** | **none** |
@@ -875,11 +875,11 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0704 | 9.3 | both |  | **none** | **none** |
 | VR-0705 | 9.3 | both |  | **none** | **none** |
 | VR-0706 | 9.3 | both |  | **none** | **none** |
-| VR-0707 | 9.3 | front | **none** |  |  |
+| VR-0707 | 9.3 | front | `testdata/errors/7.4-errors.vare` |  |  |
 | VR-0708 | 9.3 | both |  | **none** | **none** |
-| VR-0709 | 9.3 | front | **none** |  |  |
-| VR-0710 | 9.3 | front | **none** |  |  |
-| VR-0711 | 9.3 | front | **none** |  |  |
+| VR-0709 | 9.3 | front | `testdata/errors/7.4-errors.vare` |  |  |
+| VR-0710 | 9.3 | front | `testdata/errors/7.4-errors.vare` |  |  |
+| VR-0711 | 9.3 | front | `testdata/errors/7.4-errors.vare` |  |  |
 | VR-0712 | 9.3 | both |  | **none** | **none** |
 | VR-0713 | 9.3 | both |  | **none** | **none** |
 | VR-0714 | 9.3 | both |  | **none** | **none** |
@@ -895,8 +895,8 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0724 | 9.4 | both |  | **none** | **none** |
 | VR-0725 | 9.4 | both |  | **none** | **none** |
 | VR-0726 | 9.4 | both |  | **none** | **none** |
-| VR-0727 | 9.5 | front | **none** |  |  |
-| VR-0728 | 9.5 | front | **none** |  |  |
+| VR-0727 | 9.5 | front | `testdata/errors/7.6-routes.vare` |  |  |
+| VR-0728 | 9.5 | front | `testdata/errors/7.6-routes.vare` |  |  |
 | VR-0729 | 9.5 | front | **none** |  |  |
 | VR-0730 | 9.5 | both |  | **none** | **none** |
 | VR-0731 | 9.5 | both |  | **none** | **none** |
@@ -904,7 +904,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0733 | 9.5 | both |  | **none** | **none** |
 | VR-0734 | 9.5 | both |  | **none** | **none** |
 | VR-0735 | 9.5 | both |  | **none** | **none** |
-| VR-0736 | 9.5 | front | **none** |  |  |
+| VR-0736 | 9.5 | front | `testdata/errors/7.6-routes.vare` |  |  |
 | VR-0737 | 9.6 | both |  | **none** | **none** |
 | VR-0738 | 9.6 | both |  | **none** | **none** |
 | VR-0739 | 9.6 | both |  | **none** | **none** |
@@ -919,10 +919,10 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0748 | 9.6 | both |  | **none** | **none** |
 | VR-0749 | 9.6 | both |  | **none** | **none** |
 | VR-0750 | 9.6 | both |  | **none** | **none** |
-| VR-0751 | 9.6 | front | **none** |  |  |
+| VR-0751 | 9.6 | front | `testdata/errors/53.6-fail-lent.vare`, `testdata/errors/7.5-life.vare` |  |  |
 | VR-0752 | 9.6 | both |  | **none** | **none** |
-| VR-0753 | 9.6 | front | **none** |  |  |
-| VR-0754 | 9.6 | front | **none** |  |  |
+| VR-0753 | 9.6 | front | `testdata/errors/23.1-lent.vare`, `testdata/errors/53.2-range-errors.vare` |  |  |
+| VR-0754 | 9.6 | front | `testdata/errors/23.1-lent.vare`, `testdata/errors/7.5-life.vare` |  |  |
 | VR-0755 | 9.6 | both |  | **none** | **none** |
 | VR-0756 | 9.6 | both |  | **none** | **none** |
 | VR-0757 | 9.6 | both |  | **none** | **none** |
@@ -948,7 +948,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0777 | 9.8 | both |  | **none** | **none** |
 | VR-0778 | 9.8 | both |  | **none** | **none** |
 | VR-0779 | 9.8 | both |  | **none** | **none** |
-| VR-0780 | 9.8 | front | **none** |  |  |
+| VR-0780 | 9.8 | front | `testdata/errors/26.7-read` |  |  |
 | VR-0781 | 9.8 | both |  | **none** | **none** |
 | VR-0782 | 9.8 | both |  | **none** | **none** |
 | VR-0783 | 9.8 | both |  | **none** | **none** |
@@ -978,15 +978,15 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0807 | 9.8 | both |  | **none** | **none** |
 | VR-0808 | 9.8 | both |  | **none** | **none** |
 | VR-0809 | 10.1 | both |  | **none** | **none** |
-| VR-0810 | 10.1 | front | **none** |  |  |
+| VR-0810 | 10.1 | front | `testdata/errors/10.1-grow.vare` |  |  |
 | VR-0811 | 10.1 | both |  | **none** | **none** |
 | VR-0812 | 10.1 | both |  | **none** | **none** |
-| VR-0813 | 10.1 | front | **none** |  |  |
-| VR-0814 | 10.1 | front | **none** |  |  |
-| VR-0815 | 10.1 | front | **none** |  |  |
-| VR-0816 | 10.1 | front | **none** |  |  |
-| VR-0817 | 10.1 | front | **none** |  |  |
-| VR-0818 | 10.1 | front | **none** |  |  |
+| VR-0813 | 10.1 | front | `testdata/errors/10.1-grow.vare` |  |  |
+| VR-0814 | 10.1 | front | `testdata/errors/10.1-grow.vare` |  |  |
+| VR-0815 | 10.1 | front | `testdata/errors/10.1-grow.vare` |  |  |
+| VR-0816 | 10.1 | front | `testdata/errors/10.1-grow.vare` |  |  |
+| VR-0817 | 10.1 | front | `testdata/errors/10.1-grow.vare` |  |  |
+| VR-0818 | 10.1 | front | `testdata/errors/10.1-grow.vare` |  |  |
 | VR-0819 | 10.1 | front | **none** |  |  |
 | VR-0820 | 10.1 | front | **none** |  |  |
 | VR-0821 | 10.1 | both |  | **none** | **none** |
@@ -1106,9 +1106,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0935 | 11.1 | both |  | **none** | **none** |
 | VR-0936 | 11.1 | both |  | **none** | **none** |
 | VR-0937 | 11.1 | both |  | **none** | **none** |
-| VR-0938 | 11.1 | front | **none** |  |  |
-| VR-0939 | 11.1 | front | **none** |  |  |
-| VR-0940 | 11.1 | front | **none** |  |  |
+| VR-0938 | 11.1 | front | `testdata/errors/5.1-context.vare` |  |  |
+| VR-0939 | 11.1 | front | `testdata/errors/5.1-context.vare` |  |  |
+| VR-0940 | 11.1 | front | `testdata/errors/5.1-context.vare` |  |  |
 | VR-0941 | 11.1 | both |  | **none** | **none** |
 | VR-0942 | 11.1 | both |  | **none** | **none** |
 | VR-0943 | 11.1 | both |  | **none** | **none** |
@@ -1118,7 +1118,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0947 | 11.2 | both |  | **none** | **none** |
 | VR-0948 | 11.2 | both |  | **none** | **none** |
 | VR-0949 | 11.2 | both |  | **none** | **none** |
-| VR-0950 | 11.2 | front | **none** |  |  |
+| VR-0950 | 11.2 | front | `testdata/errors/5.2-new-make.vare`, `testdata/errors/5.6-clone.vare` |  |  |
 | VR-0951 | 11.2 | both |  | **none** | **none** |
 | VR-0952 | 11.2 | both |  | **none** | **none** |
 | VR-0953 | 11.2 | both |  | **none** | **none** |
@@ -1130,21 +1130,21 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-0959 | 11.2 | both |  | **none** | **none** |
 | VR-0960 | 11.2 | both |  | **none** | **none** |
 | VR-0961 | 11.2 | front | **none** |  |  |
-| VR-0962 | 11.2 | front | **none** |  |  |
+| VR-0962 | 11.2 | front | `testdata/errors/5.2-free.vare`, `testdata/errors/53.8-free.vare` |  |  |
 | VR-0963 | 11.2 | both |  | **none** | **none** |
 | VR-0964 | 11.2 | both |  | **none** | **none** |
 | VR-0965 | 11.2 | both |  | **none** | **none** |
 | VR-0966 | 11.2 | both |  | **none** | **none** |
 | VR-0967 | 11.2 | both |  | **none** | **none** |
 | VR-0968 | 11.2 | both |  | **none** | **none** |
-| VR-0969 | 11.2 | front | **none** |  |  |
-| VR-0970 | 11.2 | front | **none** |  |  |
-| VR-0971 | 11.2 | front | **none** |  |  |
-| VR-0972 | 11.2 | front | **none** |  |  |
-| VR-0973 | 11.2 | front | **none** |  |  |
+| VR-0969 | 11.2 | front | `testdata/errors/5.2-new-make.vare` |  |  |
+| VR-0970 | 11.2 | front | `testdata/errors/5.2-defer.vare` |  |  |
+| VR-0971 | 11.2 | front | `testdata/errors/5.2-defer.vare` |  |  |
+| VR-0972 | 11.2 | front | `testdata/errors/53.7-view.vare` |  |  |
+| VR-0973 | 11.2 | front | `testdata/errors/53.7-view.vare` |  |  |
 | VR-0974 | 11.2 | front | **none** |  |  |
 | VR-0975 | 11.2 | front | **none** |  |  |
-| VR-0976 | 11.2 | front | **none** |  |  |
+| VR-0976 | 11.2 | front | `testdata/errors/53.7-view.vare` |  |  |
 | VR-0977 | 11.2 | front | **none** |  |  |
 | VR-0978 | 11.3 | both |  | **none** | **none** |
 | VR-0979 | 11.3 | both |  | **none** | **none** |
@@ -1197,9 +1197,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1026 | 11.4 | both |  | **none** | **none** |
 | VR-1027 | 11.4 | both |  | **none** | **none** |
 | VR-1028 | 11.4 | both |  | **none** | **none** |
-| VR-1029 | 11.4 | front | **none** |  |  |
+| VR-1029 | 11.4 | front | `testdata/errors/5.5-mem.vare` |  |  |
 | VR-1030 | 11.4 | both |  | **none** | **none** |
-| VR-1031 | 11.5 | both |  | **none** | **none** |
+| VR-1031 | 11.5 | both |  | `testdata/run/3.4-index` | `testdata/run/3.4-index` |
 | VR-1032 | 11.5 | both |  | **none** | **none** |
 | VR-1033 | 11.5 | both |  | **none** | **none** |
 | VR-1034 | 11.5 | both |  | **none** | **none** |
@@ -1278,7 +1278,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1107 | 12.2 | both |  | **none** | **none** |
 | VR-1108 | 12.2 | both |  | **none** | **none** |
 | VR-1109 | 12.3 | both |  | **none** | **none** |
-| VR-1110 | 12.3 | front | **none** |  |  |
+| VR-1110 | 12.3 | front | `testdata/errors/9.2-nostep.vare` |  |  |
 | VR-1111 | 12.3 | both |  | **none** | **none** |
 | VR-1112 | 12.3 | both |  | **none** | **none** |
 | VR-1113 | 12.3 | both |  | **none** | **none** |
@@ -1320,17 +1320,17 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1149 | 13.1 | both |  | **none** | **none** |
 | VR-1150 | 13.1 | both |  | **none** | **none** |
 | VR-1151 | 13.2 | both |  | **none** | **none** |
-| VR-1152 | 13.2 | front | **none** |  |  |
+| VR-1152 | 13.2 | front | `testdata/errors/17.1-export.vare` |  |  |
 | VR-1153 | 13.2 | front | **none** |  |  |
 | VR-1154 | 13.2 | front | **none** |  |  |
 | VR-1155 | 13.2 | front | **none** |  |  |
 | VR-1156 | 13.2 | both |  | **none** | **none** |
 | VR-1157 | 13.2 | both |  | **none** | **none** |
-| VR-1158 | 14.1 | front | **none** |  |  |
-| VR-1159 | 14.1 | both |  | **none** | **none** |
-| VR-1160 | 14.1 | both |  | **none** | **none** |
+| VR-1158 | 14.1 | front | `testdata/errors/3.4-extern.vare` |  |  |
+| VR-1159 | 14.1 | both |  | `testdata/run/3.4-extern` | `testdata/run/3.4-extern` |
+| VR-1160 | 14.1 | both |  | `testdata/run/3.4-extern` | `testdata/run/3.4-extern` |
 | VR-1161 | 14.1 | front | **none** |  |  |
-| VR-1162 | 14.1 | front | **none** |  |  |
+| VR-1162 | 14.1 | front | `testdata/errors/3.4-extern.vare` |  |  |
 | VR-1163 | 14.1 | both |  | **none** | **none** |
 | VR-1164 | 14.1 | both |  | **none** | **none** |
 | VR-1165 | 14.1 | front | **none** |  |  |
@@ -1403,9 +1403,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1232 | 14.4 | both |  | **none** | **none** |
 | VR-1233 | 14.4 | both |  | **none** | **none** |
 | VR-1234 | 14.4 | front | **none** |  |  |
-| VR-1235 | 14.4 | front | **none** |  |  |
+| VR-1235 | 14.4 | front | `testdata/errors/3.4-unsafe.vare` |  |  |
 | VR-1236 | 14.4 | front | **none** |  |  |
-| VR-1237 | 14.5 | front | **none** |  |  |
+| VR-1237 | 14.5 | front | `testdata/errors/12.1-include.vare` |  |  |
 | VR-1238 | 14.5 | front | **none** |  |  |
 | VR-1239 | 14.5 | front | **none** |  |  |
 | VR-1240 | 14.5 | both |  | **none** | **none** |
@@ -1416,9 +1416,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1245 | 14.5 | front | **none** |  |  |
 | VR-1246 | 14.5 | front | **none** |  |  |
 | VR-1247 | 14.5 | front | **none** |  |  |
-| VR-1248 | 14.5 | front | **none** |  |  |
+| VR-1248 | 14.5 | front | `testdata/errors/12.1-include-fit` |  |  |
 | VR-1249 | 14.5 | both |  | **none** | **none** |
-| VR-1250 | 14.5 | front | **none** |  |  |
+| VR-1250 | 14.5 | front | `testdata/errors/12.1-include-fit` |  |  |
 | VR-1251 | 14.5 | front | **none** |  |  |
 | VR-1252 | 14.5 | front | **none** |  |  |
 | VR-1253 | 15 | front | **none** |  |  |
@@ -1427,8 +1427,8 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1256 | 15 | front | **none** |  |  |
 | VR-1257 | 15 | front | **none** |  |  |
 | VR-1258 | 15 | front | **none** |  |  |
-| VR-1259 | 15 | front | **none** |  |  |
-| VR-1260 | 15 | front | **none** |  |  |
+| VR-1259 | 15 | front | `testdata/errors/37.3-taken` |  |  |
+| VR-1260 | 15 | front | `testdata/errors/37.3-unexported` |  |  |
 | VR-1261 | 15 | both |  | **none** | **none** |
 | VR-1262 | 15 | front | **none** |  |  |
 | VR-1263 | 15 | front | **none** |  |  |
@@ -1440,9 +1440,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1269 | 15 | front | **none** |  |  |
 | VR-1270 | 15 | front | **none** |  |  |
 | VR-1271 | 15 | both |  | **none** | **none** |
-| VR-1272 | 15 | front | **none** |  |  |
-| VR-1273 | 15 | front | **none** |  |  |
-| VR-1274 | 15 | front | **none** |  |  |
+| VR-1272 | 15 | front | `testdata/errors/37.3-nontest` |  |  |
+| VR-1273 | 15 | front | `testdata/errors/37.3-third-name` |  |  |
+| VR-1274 | 15 | front | `testdata/errors/37.3-taken` |  |  |
 | VR-1275 | 15 | front | **none** |  |  |
 | VR-1276 | 15 | front | **none** |  |  |
 | VR-1277 | 15 | front | **none** |  |  |
@@ -1763,7 +1763,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1592 | 16.6 | both |  | **none** | **none** |
 | VR-1593 | 16.6 | both |  | **none** | **none** |
 | VR-1594 | 16.6 | both |  | **none** | **none** |
-| VR-1595 | 16.6 | both |  | **none** | **none** |
+| VR-1595 | 16.6 | both |  | `testdata/run/11.21-after-set`, `testdata/run/3.4-divide`, `testdata/run/3.4-index`, `testdata/run/3.4-panic` | `testdata/run/11.21-after-set`, `testdata/run/3.4-divide`, `testdata/run/3.4-index`, `testdata/run/3.4-panic` |
 | VR-1596 | 16.6 | both |  | **none** | **none** |
 | VR-1597 | 16.6 | both |  | **none** | **none** |
 | VR-1598 | 16.6 | both |  | **none** | **none** |
@@ -2286,7 +2286,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-2115 | 24.2 | front | **none** |  |  |
 | VR-2116 | 24.3 | front | **none** |  |  |
 | VR-2117 | 24.3 | both |  | **none** | **none** |
-| VR-2118 | 24.3 | front | **none** |  |  |
+| VR-2118 | 24.3 | front | `testdata/errors/38.1-embedded.vare`, `testdata/errors/38.2-promoted.vare` |  |  |
 | VR-2119 | 24.3 | front | **none** |  |  |
 | VR-2120 | 24.3 | front | **none** |  |  |
 | VR-2121 | 24.3 | both |  | **none** | **none** |
@@ -2306,9 +2306,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-2135 | 24.4 | front | **none** |  |  |
 | VR-2136 | 24.5 | both |  | **none** | **none** |
 | VR-2137 | 24.5 | front | **none** |  |  |
-| VR-2138 | 24.5 | front | **none** |  |  |
+| VR-2138 | 24.5 | front | `testdata/errors/39.1-complex-builtins.vare`, `testdata/errors/39.1-complex-operators.vare` |  |  |
 | VR-2139 | 24.5 | both |  | **none** | **none** |
-| VR-2140 | 24.5 | front | **none** |  |  |
+| VR-2140 | 24.5 | front | `testdata/errors/39.1-complex-order.vare` |  |  |
 | VR-2141 | 24.5 | both |  | **none** | **none** |
 | VR-2142 | 24.5 | both |  | **none** | **none** |
 | VR-2143 | 24.5 | both |  | **none** | **none** |
@@ -2549,13 +2549,13 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-2378 | 25.6 | front | **none** |  |  |
 | VR-2379 | 25.6 | both |  | **none** | **none** |
 | VR-2380 | 25.6 | both |  | **none** | **none** |
-| VR-2381 | 25.6 | both |  | **none** | **none** |
+| VR-2381 | 25.6 | both |  | `testdata/run/43.4-thread-profile` | `testdata/run/43.4-thread-profile` |
 | VR-2382 | 25.6 | both |  | **none** | **none** |
 | VR-2383 | 25.6 | both |  | **none** | **none** |
 | VR-2384 | 25.6 | both |  | **none** | **none** |
 | VR-2385 | 25.6 | both |  | **none** | **none** |
 | VR-2386 | 25.6 | both |  | **none** | **none** |
-| VR-2387 | 25.6 | both |  | **none** | **none** |
+| VR-2387 | 25.6 | both |  | `testdata/run/43.4-thread-profile` | `testdata/run/43.4-thread-profile` |
 | VR-2388 | 25.6 | both |  | **none** | **none** |
 | VR-2389 | 25.6 | both |  | **none** | **none** |
 | VR-2390 | 25.6 | both |  | **none** | **none** |
@@ -2567,7 +2567,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-2396 | 25.6 | front | **none** |  |  |
 | VR-2397 | 25.6 | both |  | **none** | **none** |
 | VR-2398 | 25.6 | both |  | **none** | **none** |
-| VR-2399 | 25.6 | both |  | **none** | **none** |
+| VR-2399 | 25.6 | both |  | `testdata/run/43.4-thread-profile` | `testdata/run/43.4-thread-profile` |
 | VR-2400 | 25.6 | both |  | **none** | **none** |
 | VR-2401 | 25.6 | both |  | **none** | **none** |
 | VR-2402 | 25.6 | both |  | **none** | **none** |
@@ -3281,3 +3281,5 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-3110 | 28.9 | front | **none** |  |  |
 | VR-3111 | 28.9 | front | **none** |  |  |
 | VR-3112 | 28.9 | front | **none** |  |  |
+| VR-3134 | 5 | front | `testdata/errors/2.1-decls.vare`, `testdata/errors/2.1-types.vare`, `testdata/errors/2.2-assign.vare`, `testdata/errors/2.2-constants.vare`, `testdata/errors/2.4-arrays.vare`, `testdata/errors/2.4-pointers.vare`, `testdata/errors/2.4-structs.vare`, `testdata/errors/4.1-methods.vare` |  |  |
+| VR-3135 | 7 | front | `testdata/errors/2.2-comparisons.vare`, `testdata/errors/2.2-operators.vare`, `testdata/errors/2.2-shifts.vare`, `testdata/errors/2.3-assign.vare`, `testdata/errors/2.3-calls.vare`, `testdata/errors/2.3-statements.vare`, `testdata/errors/2.4-builtins.vare`, `testdata/errors/2.5-more.vare` |  |  |

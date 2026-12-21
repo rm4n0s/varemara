@@ -1,6 +1,6 @@
 // A program with a library of C in a package of its own: a struct, numbers,
-// pointers and strings of C, constants of its header, and a code that the
-// wrapper turns into an error (SPEC §14.1, §14.2, §14.5).
+// pointers and strings of C, constants of its header, and a code that the wrapper turns into an error (SPEC §14.1, §14.2, §14.5).
+// covers: VL-0014 VR-1159 VR-1160 VR-1163 VR-1166
 package main
 
 import (

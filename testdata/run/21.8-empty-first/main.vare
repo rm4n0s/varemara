@@ -1,6 +1,6 @@
 // A struct that starts with a field without a size, as the Point of
-// crypto/internal/edwards25519, which cannot be compared because of it: its zero
-// value in C is not "{0}", since that zero has no place there.
+// crypto/internal/edwards25519, which cannot be compared because of it: its zero value in C is not "{0}", since that zero has no place there.
+// covers: VR-0521 VR-1556
 package main
 
 type incomparable [0]func()

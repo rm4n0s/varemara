@@ -1,6 +1,6 @@
 // A function literal may use the variables of the functions around it
-// (SPEC §5.2). It uses them where they are and copies nothing, and it is
-// valid while they are.
+// (SPEC §5.2). It uses them where they are and copies nothing, and it is valid while they are.
+// covers: VR-0250 VR-0251 VR-0268
 package main
 
 func apply(f func(int) int, n int) int { return f(n) }

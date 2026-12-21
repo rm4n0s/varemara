@@ -1,8 +1,8 @@
-// A type argument that the call writes is put into the types of the
-// parameters before the arguments are looked at, as Go does (step 40.4,
+// A type argument that the call writes is put into the types of the parameters before the arguments are looked at, as Go does (step 40.4,
 // QUESTIONS 342): f[any](x, y) with "y T" takes any y, since T is then any,
 // and is not matched with the type of y. Without that, the call was refused
 // with "type W of vv does not match any, which T of f is already".
+// covers: VL-0140
 package main
 
 type W struct{ val string }

@@ -1,5 +1,5 @@
-// An assignment that needs a larger block ends the program when the
-// allocator of the map has none (SPEC §5).
+// An assignment that needs a larger block ends the program when the allocator of the map has none (SPEC §5).
+// covers: VR-0147 VR-0501 VR-1595
 package main
 
 import (

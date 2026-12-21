@@ -9,8 +9,8 @@
 // *sync.Chan[Time], and a Timer and a Ticker are freed.
 //
 // No line depends on the time of the run, on how long a sleep takes, or
-// on the time zone of the machine; the zone America/New_York is read from
-// the database of the system.
+// on the time zone of the machine; the zone America/New_York is read from the database of the system.
+// covers: VL-0097
 package main
 
 import (

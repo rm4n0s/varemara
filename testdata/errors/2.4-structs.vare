@@ -1,6 +1,6 @@
 // Structs: fields, composite literals, comparison.
 package p
-
+// covers: VR-3134 VR-0204
 type Point struct{ X, Y int }
 
 type Line struct {

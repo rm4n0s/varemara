@@ -1,5 +1,5 @@
-// A case of Go's TestCallDepth: the line has the place of the call, and
-// the program ends with exit code 2. The deferred call does not run.
+// A case of Go's TestCallDepth: the line has the place of the call, and the program ends with exit code 2. The deferred call does not run.
+// covers: VL-0100 VR-0069 VR-1595
 package main
 
 import "log"

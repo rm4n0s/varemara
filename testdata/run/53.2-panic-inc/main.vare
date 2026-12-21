@@ -1,5 +1,5 @@
-// "m[k]++" assigns to an entry: for a nil map that is a parameter it is
-// a panic (SPEC §5).
+// "m[k]++" assigns to an entry: for a nil map that is a parameter it is a panic (SPEC §5).
+// covers: VR-0140 VR-0144 VR-0501 VR-1595
 package main
 
 func count(m map[string]int) { m["a"]++ }

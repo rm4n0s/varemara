@@ -1,6 +1,6 @@
 // What the checker says about reading an error (step 7.4, SPEC §9.3).
 package main
-
+// covers: VR-0707 VR-0709 VR-0710 VR-0711
 import "mem"
 
 func broken() cant Broken {

@@ -2,8 +2,8 @@
 // place is a copy of the route in memory of an allocator; it is used as
 // often as wanted, by any function, until it is freed; a resume block
 // inside another runs under the place of the inner one; every way out of
-// the block gives the function its own route back; and the block has a
-// copy of the context, as a function that is called has.
+// the block gives the function its own route back; and the block has a copy of the context, as a function that is called has.
+// covers: VR-0559 VR-0561 VR-0565 VR-0566 VR-0567 VR-0568
 package main
 
 import "mem"

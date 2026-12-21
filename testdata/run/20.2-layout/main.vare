@@ -1,4 +1,5 @@
 // The structures and the numbers of the sockets of the runtime are those of C.
+// covers: VR-0169 VR-1164
 package main
 
 import (

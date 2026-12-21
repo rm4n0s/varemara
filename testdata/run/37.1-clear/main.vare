@@ -1,6 +1,6 @@
 // clear (SPEC §4.4): a map is left without a key, the elements of a slice
-// and of a dynamic array are zero and the length stays. clear frees
-// nothing and allocates nothing.
+// and of a dynamic array are zero and the length stays. clear frees nothing and allocates nothing.
+// covers: VR-0042 VR-0043 VR-0044 VR-0045
 package main
 
 import (

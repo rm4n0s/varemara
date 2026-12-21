@@ -1,6 +1,6 @@
 // What the checker refuses of places (step 9.1, SPEC §8.4): here takes
-// at most an allocator, resume takes a place, and a place is a value
-// that is kept, compared and freed, and nothing else.
+// at most an allocator, resume takes a place, and a place is a value that is kept, compared and freed, and nothing else.
+// covers: VR-0556
 package main
 
 import "mem"

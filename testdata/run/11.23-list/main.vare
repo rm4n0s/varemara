@@ -1,7 +1,7 @@
 // The package container/list from a program: Go's example of the package
 // (example_test.go), the other methods, and a cache that forgets what was
-// not used for the longest time. The lines of this program are the lines
-// that the same program prints in Go 1.27.3.
+// not used for the longest time. The lines of this program are the lines that the same program prints in Go 1.27.3.
+// covers: VL-0067
 package main
 
 import (

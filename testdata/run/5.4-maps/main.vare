@@ -1,6 +1,6 @@
 // Maps (SPEC §5): map[K]V is read in the order in which its keys were
-// added (P16), holds its allocator, and makes itself at the first
-// assignment to an element of a variable that is nil.
+// added (P16), holds its allocator, and makes itself at the first assignment to an element of a variable that is nil.
+// covers: VR-0132 VR-0133 VR-0138
 package main
 
 import (

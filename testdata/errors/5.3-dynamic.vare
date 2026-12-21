@@ -1,6 +1,6 @@
 // What the checker refuses of dynamic arrays (step 5.3, SPEC §5): append
-// stands where its result goes back into its first argument, a slice is
-// not a dynamic array.
+// stands where its result goes back into its first argument, a slice is not a dynamic array.
+// covers: VR-0102 VR-0110 VR-0121 VR-0125
 package main
 
 import "mem"

@@ -1,7 +1,7 @@
 // A method that cannot fail satisfies a method of an interface that can
 // (SPEC §6). The function that the Itab holds calls it and returns no
-// error. The method as a value, and called on the value itself, stays a
-// function that cannot fail.
+// error. The method as a value, and called on the value itself, stays a function that cannot fail.
+// covers: VR-0462 VR-1672
 package main
 
 import "fmt"

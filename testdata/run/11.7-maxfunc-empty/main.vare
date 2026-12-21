@@ -1,8 +1,8 @@
 // TestMinMaxPanics of Go's package slices (sort_test.go) recovers a
 // panic: MaxFunc of a slice without elements. A panic ends a program of
 // Varemara, so the case is this program: it must end with the message of
-// the panic and the exit code 2, after the line of a call that does not
-// panic and without the line after the call that does.
+// the panic and the exit code 2, after the line of a call that does not panic and without the line after the call that does.
+// covers: VL-0082 VR-0501 VR-1595
 package main
 
 import "slices"

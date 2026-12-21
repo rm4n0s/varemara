@@ -3,8 +3,8 @@
 // separator, "." or "->", so that a type name, a function name and a tag
 // each count as one name. The rows are those of the table in SPEC.md of
 // rm4n0s/destiny ("Reading"), of TestHasRoute_MatchesWholeNamesOnly
-// (destiny_test.go) and of TestMatchRoute (utils_test.go). Nothing here
-// takes memory: the program runs the rows without an allocator.
+// (destiny_test.go) and of TestMatchRoute (utils_test.go). Nothing here takes memory: the program runs the rows without an allocator.
+// covers: VR-0584 VR-0585 VR-0586 VR-0587 VR-0588 VR-0589 VR-0590 VR-0591 VR-0592
 package main
 
 import "mem"

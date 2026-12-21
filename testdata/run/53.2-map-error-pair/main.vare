@@ -1,6 +1,6 @@
 // "e, ok := m[k]" of a map of errors moves the error, as "e := m[k]"
-// does: the map has nil under the key, and one holder frees the error
-// (SPEC §9.6). "_, ok" takes nothing.
+// does: the map has nil under the key, and one holder frees the error (SPEC §9.6). "_, ok" takes nothing.
+// covers: VR-0745 VR-0752
 package main
 
 import "mem"

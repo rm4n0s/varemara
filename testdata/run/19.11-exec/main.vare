@@ -1,5 +1,5 @@
-// Other programs: their output, their input, their exit code, their
-// environment and directory, a pipe to talk through, and a signal.
+// Other programs: their output, their input, their exit code, their environment and directory, a pipe to talk through, and a signal.
+// covers: VL-0094 VR-1633
 package main
 
 import (

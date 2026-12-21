@@ -1,5 +1,5 @@
-// An argument of Call that was obtained through an unexported field is a panic,
-// as in Go (M40 review, finding 11).
+// An argument of Call that was obtained through an unexported field is a panic, as in Go (M40 review, finding 11).
+// covers: VL-0140 VR-2181 VR-0501 VR-1595
 package main
 
 import (

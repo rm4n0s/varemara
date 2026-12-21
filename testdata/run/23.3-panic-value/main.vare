@@ -1,6 +1,7 @@
 package main
 
 // A Value is read as what it is.
+// covers: VL-0139 VR-0501 VR-1595
 import "database/sql/driver"
 
 func main() {

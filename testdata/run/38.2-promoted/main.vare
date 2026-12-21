@@ -4,9 +4,9 @@
 // the inner method on the inner field; an Itab gets a small function that
 // finds the field and calls on. This program shows calls, the method sets of
 // S and *S with T and *T embedded, the method that is nearer than another,
-// calls through interfaces, method values and method expressions, deferred
-// calls, a struct that embeds an interface, an interface that embeds
+// calls through interfaces, method values and method expressions, deferred calls, a struct that embeds an interface, an interface that embeds
 // interfaces, methods that can fail, generic and imported types, and memory.
+// covers: VR-0183 VR-0184 VR-0187 VR-0231 VR-1873
 package main
 
 import (

@@ -1,6 +1,6 @@
 // Scanner.Buffer panics when the scanning has started, as in Go. This
-// program must end with the message of the panic and the exit code 2,
-// after the first token.
+// program must end with the message of the panic and the exit code 2, after the first token.
+// covers: VL-0089 VR-0501 VR-1595
 package main
 
 import (

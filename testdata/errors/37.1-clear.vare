@@ -1,6 +1,6 @@
 // clear (SPEC §4.4) takes a map, a slice or a dynamic array.
 package main
-
+// covers: VR-0041
 type point struct{ x int }
 
 func f(arr [3]int, p *[3]int, n int, s string, v []int, m map[int]int) {

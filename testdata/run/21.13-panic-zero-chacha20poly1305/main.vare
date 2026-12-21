@@ -1,5 +1,5 @@
-// The AEAD of a chacha20poly1305.New that failed seals nothing: it sealed as with the
-// key of zeros.
+// The AEAD of a chacha20poly1305.New that failed seals nothing: it sealed as with the key of zeros.
+// covers: VL-0056 VR-0501 VR-1595
 package main
 
 import "crypto/chacha20poly1305"

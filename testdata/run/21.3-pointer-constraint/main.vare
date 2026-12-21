@@ -1,8 +1,8 @@
 package main
 
 // A constraint that says what a type parameter is made of, and which methods it
-// has besides: P is worked out from T (SPEC §5.3). So a function takes a type
-// whose methods have a pointer receiver.
+// has besides: P is worked out from T (SPEC §5.3). So a function takes a type whose methods have a pointer receiver.
+// covers: VR-0183
 
 import "io"
 

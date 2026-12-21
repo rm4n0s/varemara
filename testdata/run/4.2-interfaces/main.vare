@@ -1,6 +1,6 @@
-// Interfaces (SPEC §5.1): several types behind one interface, interfaces
-// that embed others, a value of one interface type as a value of another,
+// Interfaces (SPEC §5.1): several types behind one interface, interfaces that embed others, a value of one interface type as a value of another,
 // and what an interface holds: a copy of a value, or a pointer as it is.
+// covers: VR-0218 VR-0219 VR-0220 VR-0235 VR-0236
 package main
 
 type Shape interface {

@@ -1,8 +1,8 @@
 // "for k, v = range x" assigns to what exists as any assignment does
 // (SPEC §7.1): an element of a map is stored in the map, where each value
 // goes is fixed before one is stored, and a value becomes one of the type
-// of its side. So do the other assignments of two values to an element of
-// a map.
+// of its side. So do the other assignments of two values to an element of a map.
+// covers: VR-0509 VR-0144
 package main
 
 import "sync"

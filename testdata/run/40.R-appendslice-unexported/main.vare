@@ -1,6 +1,6 @@
 // AppendSlice of a slice that was obtained through an unexported field is a
-// panic, as in Go, whose AppendSlice copies it with Copy and says "unknown
-// method" (M40 review, finding 9).
+// panic, as in Go, whose AppendSlice copies it with Copy and says "unknown method" (M40 review, finding 9).
+// covers: VL-0140 VR-2180 VR-0501 VR-1595
 package main
 
 import (

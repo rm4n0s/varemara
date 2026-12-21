@@ -1,7 +1,7 @@
 // Filters and questions about whole games (SPEC §10.3): a museum is
 // played for a few ticks, and the program cuts the tree into parts,
-// asks what came of each sighting, which outcomes of the program never
-// happened, and whether the guards took the ways they should.
+// asks what came of each sighting, which outcomes of the program never happened, and whether the guards took the ways they should.
+// covers: VR-0853 VL-0022
 package main
 
 import "destiny"

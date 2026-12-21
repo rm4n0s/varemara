@@ -1,6 +1,6 @@
 // The signatures of functions.
 package funcs
-
+// covers: VR-0418 VR-0419
 func v1(a ...int, b int) {} // ERROR "can only use ... with the last parameter of a function"
 
 func v3(a int = 1, b int) {} // ERROR "a parameter without a default value follows one with a default value"

@@ -1,6 +1,7 @@
 package main
 
 // BufferOverlap of cryptotest/block.go: the two share fifteen bytes.
+// covers: VL-0053 VR-0501 VR-1595
 import "crypto/aes"
 
 func main() {

@@ -1,6 +1,6 @@
 // What was worked out from a constraint is checked against all of it.
 package main
-
+// covers: VR-0306 VR-0311
 type namer interface{ Name() string }
 
 type dog struct{}

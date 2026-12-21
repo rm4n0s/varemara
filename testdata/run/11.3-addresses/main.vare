@@ -1,8 +1,8 @@
 // The address of a variable of a package is known before the program
 // runs (SPEC §16.5): a variable that starts with "&table", and a
 // literal that has such an address among its parts, are constant data,
-// and nothing fills them when the program starts. The tables of the
-// package unicode are written this way (step 11.3).
+// and nothing fills them when the program starts. The tables of the package unicode are written this way (step 11.3).
+// covers: VR-1526 VR-1527 VR-1528
 package main
 
 type Range struct {

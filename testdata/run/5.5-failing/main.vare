@@ -1,6 +1,6 @@
 // A failing allocator (SPEC §11.4, O26): the test of every path on which
-// memory runs out. A tracking allocator under it shows that no path
-// leaves a block behind.
+// memory runs out. A tracking allocator under it shows that no path leaves a block behind.
+// covers: VR-1005
 package main
 
 import "mem"

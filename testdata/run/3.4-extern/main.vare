@@ -1,5 +1,5 @@
-// Functions of C, declared with //vare:extern (SPEC §14.1): numbers and
-// pointers go in and come out, and no context is passed.
+// Functions of C, declared with //vare:extern (SPEC §14.1): numbers and pointers go in and come out, and no context is passed.
+// covers: VR-0464 VR-1159 VR-1160
 package main
 
 import "unsafe"

@@ -1,8 +1,8 @@
-// image.NewRGBA panics for a rectangle with a negative width, as Go's
-// TestNewXxxBadRectangle expects of every New function: the check is one
+// image.NewRGBA panics for a rectangle with a negative width, as Go's TestNewXxxBadRectangle expects of every New function: the check is one
 // function, pixelBufferLength, which the ten New functions of the pixels share.
 // A panic ends a program here (SPEC §7): this program ends with the message of
 // the panic and the exit code 2, after the lines of the sizes that are legal.
+// covers: VL-0146 VR-0501 VR-1595
 package main
 
 import "image"

@@ -1,8 +1,8 @@
 // The package log from a program: the standard logger and one of its
 // own, the flags that do not depend on the time, prefixes, the line of
 // each call, and a message that has its newline. The lines of this
-// program are the lines that the same program prints in Go 1.27.3, with
-// the name of its file there.
+// program are the lines that the same program prints in Go 1.27.3, with the name of its file there.
+// covers: VL-0100 VR-0069
 package main
 
 import (

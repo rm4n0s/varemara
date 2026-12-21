@@ -1,7 +1,7 @@
-// Complex numbers in generic code, in a dynamic array and under the
-// functions of the library (SPEC §5.3, §24.5, step 39.2). Varemara's own
+// Complex numbers in generic code, in a dynamic array and under the functions of the library (SPEC §5.3, §24.5, step 39.2). Varemara's own
 // program (it has a dynamic array): its golden output was worked out by hand
 // from the language, line by line, and the program printed the same.
+// covers: VR-2150 VR-2153
 package main
 
 import "slices"

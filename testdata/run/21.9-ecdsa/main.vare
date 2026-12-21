@@ -1,6 +1,6 @@
-// Keys and signatures over the four curves. The golden output is what the same
-// program prints in Go. Of the random signatures, which no program can print the
+// Keys and signatures over the four curves. The golden output is what the same program prints in Go. Of the random signatures, which no program can print the
 // same twice, only what a verification says is printed; so is it of a generated key.
+// covers: VL-0059 VL-0060
 package main
 
 import (

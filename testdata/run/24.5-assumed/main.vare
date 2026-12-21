@@ -1,6 +1,6 @@
 // A program that is built with -cpu avx2 (SPEC §5.4): cpu.Has is the constant
-// true for what the flag names and for what comes with it, and every function
-// may use the instructions.
+// true for what the flag names and for what comes with it, and every function may use the instructions.
+// covers: VR-0400 VR-0401
 package main
 
 import (

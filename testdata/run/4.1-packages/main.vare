@@ -1,6 +1,6 @@
 // Methods of the types of another package: the exported ones are called
-// like those of the package itself, and a type of this package may have a
-// method with the same name.
+// like those of the package itself, and a type of this package may have a method with the same name.
+// covers: VR-0183
 package main
 
 import "example.com/drawing/shapes"

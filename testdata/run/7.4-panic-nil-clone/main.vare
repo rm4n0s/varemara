@@ -1,5 +1,5 @@
-// A copy of a nil error is a panic too (step 7.4, SPEC §9.3): there is
-// nothing to copy.
+// A copy of a nil error is a panic too (step 7.4, SPEC §9.3): there is nothing to copy.
+// covers: VR-0708 VR-0501 VR-1595
 package main
 
 func keep(err error) error {

@@ -1,7 +1,7 @@
 // The temporary allocator (SPEC §11.1): every program starts with an
 // arena in context.temp, and freeAll(context.temp) empties it. A tracking
-// allocator under an arena of the program shows that a loop that frees
-// its scratch memory every round does not take more and more.
+// allocator under an arena of the program shows that a loop that frees its scratch memory every round does not take more and more.
+// covers: VR-0932
 package main
 
 import "mem"

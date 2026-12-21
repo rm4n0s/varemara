@@ -1,7 +1,7 @@
 // An entry of a map that is nil is set only through the variable that holds
 // it, which is then made (as m[k] = v makes it, SPEC §5); the Value of a nil
-// map that is no variable has nowhere to keep one, and Go's panic text
-// "assignment to entry in nil map" ends the program (step 40.4).
+// map that is no variable has nowhere to keep one, and Go's panic text "assignment to entry in nil map" ends the program (step 40.4).
+// covers: VL-0140 VR-2184 VR-0501 VR-1595
 package main
 
 import (

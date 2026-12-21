@@ -1,9 +1,9 @@
 // Complex numbers as values (SPEC §24.5, step 39.2): variables, parameters
-// and results, fields of structs, arrays, slices, maps with complex keys
-// and values, interfaces, closures, deferred calls, methods, pointers,
+// and results, fields of structs, arrays, slices, maps with complex keys and values, interfaces, closures, deferred calls, methods, pointers,
 // package variables and a switch. Every number is written as the bits of
 // its parts. The program is Go as well (internal/complexcompat runs it with
 // Go, where free does nothing), and its golden output is what Go prints.
+// covers: VR-2150 VR-2153
 package main
 
 import "math"

@@ -1,6 +1,6 @@
-// What the checker says about the allocators of the package mem (step
-// 5.5, SPEC §11.4). An allocator over a buffer is a value, and it is its
+// What the checker says about the allocators of the package mem (step 5.5, SPEC §11.4). An allocator over a buffer is a value, and it is its
 // address that has the methods of mem.Allocator: Allocator() returns it.
+// covers: VR-1029
 package main
 
 import "mem"

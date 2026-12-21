@@ -1,5 +1,5 @@
-// A type argument that the call writes still has to fit the arguments: the
-// call is checked against the instance (step 40.4, QUESTIONS 342).
+// A type argument that the call writes still has to fit the arguments: the call is checked against the instance (step 40.4, QUESTIONS 342).
+// covers: VR-0300 VR-0301
 package main
 
 type W struct{ val string }

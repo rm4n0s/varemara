@@ -2,8 +2,8 @@
 // the receiver as its first argument, Value.Method and Value.MethodByName
 // with the receiver bound, methods with value and pointer receivers, methods
 // that an embedded field gives (SPEC §24.3), a method of a type that is a
-// map (its receiver is one pointer), a variadic method, and a method of an
-// interface value. What it prints is what the same program prints in Go.
+// map (its receiver is one pointer), a variadic method, and a method of an interface value. What it prints is what the same program prints in Go.
+// covers: VR-2201 VR-2208
 package main
 
 import (

@@ -1,6 +1,7 @@
 package main
 
 // BytesOrPanic panics with the text of the error.
+// covers: VL-0039 VR-0501 VR-1595
 import "crypto/cryptobyte"
 
 func main() {

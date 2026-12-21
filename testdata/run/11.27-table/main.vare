@@ -1,8 +1,8 @@
 package main
 
 // A table printer: strconv, the widths of fmt, strings and time together,
-// with times that are fixed. The output is the one of the same program in
-// Go.
+// with times that are fixed. The output is the one of the same program in Go.
+// covers: VL-0084 VL-0099
 
 import (
 	"fmt"

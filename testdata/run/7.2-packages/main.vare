@@ -1,6 +1,6 @@
 // Functions that can fail in another package (step 7.2, SPEC §9.1): a
-// method, a generic function that takes a function that can fail, and an
-// interface with such a method, called from main with its own types.
+// method, a generic function that takes a function that can fail, and an interface with such a method, called from main with its own types.
+// covers: VR-0662 VR-0663
 package main
 
 import (

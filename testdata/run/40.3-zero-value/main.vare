@@ -1,6 +1,6 @@
 // The zero Value asked for its type: a panic with Go's text (step 40.3,
-// SPEC §24.6). reflect.ValueOf(nil) is the zero Value; its String is
-// "<invalid Value>" and every other method panics.
+// SPEC §24.6). reflect.ValueOf(nil) is the zero Value; its String is "<invalid Value>" and every other method panics.
+// covers: VL-0140 VR-2164 VR-0501 VR-1595
 package main
 
 import (

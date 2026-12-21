@@ -1,5 +1,5 @@
-// Intn of a number that is not positive is a panic, also in the function
-// of the package.
+// Intn of a number that is not positive is a panic, also in the function of the package.
+// covers: VL-0037 VR-0501 VR-1595
 package main
 
 import "math/rand"

@@ -1,7 +1,7 @@
-// Free and FreeResults give back the block of each result of a call, and never
-// the map that a result holds: the callee's map is the callee's. A call that
+// Free and FreeResults give back the block of each result of a call, and never the map that a result holds: the callee's map is the callee's. A call that
 // fails leaves nothing, even when its results are a map and a number (M40 review,
 // finding 2). The address sanitizer finds the map that was freed and used again.
+// covers: VR-2211 VR-2213
 package main
 
 import (

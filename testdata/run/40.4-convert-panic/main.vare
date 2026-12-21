@@ -1,6 +1,6 @@
 // Convert panics for a value that cannot be converted, with Go's text (step
-// 40.4, SPEC §24.6). The conversions are those of the language: a number does
-// not convert to a string here (QUESTIONS 334), where Go makes the rune.
+// 40.4, SPEC §24.6). The conversions are those of the language: a number does not convert to a string here (QUESTIONS 334), where Go makes the rune.
+// covers: VL-0140 VR-2188 VR-0501 VR-1595
 package main
 
 import (

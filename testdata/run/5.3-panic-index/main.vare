@@ -1,5 +1,5 @@
-// An index of a dynamic array that is not below its length ends the
-// program (SPEC §11.5), also when the array has the memory for it.
+// An index of a dynamic array that is not below its length ends the program (SPEC §11.5), also when the array has the memory for it.
+// covers: VR-0115 VR-1031 VR-0501 VR-1595
 package main
 
 func at(a [dynamic]int, i int) int { return a[i] }

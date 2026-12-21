@@ -1,6 +1,7 @@
 package main
 
 // A key and a nonce from the system, and what two parties do with them.
+// covers: VL-0063 VR-1650
 import (
 	"crypto/aes"
 	"crypto/chacha20poly1305"

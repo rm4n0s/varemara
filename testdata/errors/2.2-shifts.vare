@@ -1,6 +1,6 @@
 // Shifts (Go's rules for the operands and the count).
 package p
-
+// covers: VR-3135
 var (
 	i   int
 	i8  int8

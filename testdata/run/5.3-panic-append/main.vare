@@ -1,5 +1,5 @@
-// append without memory ends the program (SPEC §5): the allocator of the
-// array gives it one block and refuses to make it longer.
+// append without memory ends the program (SPEC §5): the allocator of the array gives it one block and refuses to make it longer.
+// covers: VR-0114 VR-0501 VR-1595
 package main
 
 import (

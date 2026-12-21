@@ -1,7 +1,7 @@
 // Expressions that the package regexp/syntax parses, simplifies and compiles:
 // for each, in Perl's and in POSIX syntax, the tree, its simple form, the
-// groups, the prefix and the program, or why it cannot be parsed. The output
-// is what the same program prints in Go (step 19.3).
+// groups, the prefix and the program, or why it cannot be parsed. The output is what the same program prints in Go (step 19.3).
+// covers: VL-0126
 package main
 
 import (

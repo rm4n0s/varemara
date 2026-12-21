@@ -1,7 +1,7 @@
 // Every variable, field and element starts as zero (SPEC §7.1): variables
 // of a package and of a function, the fields of a struct and the elements
-// of an array that a literal leaves out, results with a name, and a
-// variable of a loop body, each time the body starts.
+// of an array that a literal leaves out, results with a name, and a variable of a loop body, each time the body starts.
+// covers: VR-0215 VR-0521
 package main
 
 import "unsafe"

@@ -1,5 +1,5 @@
-// Call of a function that was read from a field that is not exported (step 40.5):
-// reflect refuses, as Go's does.
+// Call of a function that was read from a field that is not exported (step 40.5): reflect refuses, as Go's does.
+// covers: VL-0140 VR-2181 VR-0501 VR-1595
 package main
 
 import (

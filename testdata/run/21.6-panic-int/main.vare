@@ -1,6 +1,7 @@
 package main
 
 // TestIntEmptyMaxPanics of util_test.go of crypto/rand: there is no number below 0.
+// covers: VL-0063 VR-0501 VR-1595
 import (
 	"crypto/rand"
 	"math/big"

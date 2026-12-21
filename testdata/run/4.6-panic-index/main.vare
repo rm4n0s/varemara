@@ -1,4 +1,5 @@
 // An index of a string that is not below its length ends the program.
+// covers: VR-0083 VR-0501 VR-1595
 package main
 
 func at(s string, i int) byte { return s[i] }

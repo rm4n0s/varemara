@@ -1,7 +1,7 @@
-// The packages under crypto together, with fixed inputs: hashes, codes that
-// authenticate, keys that are derived and agreed on, sealed messages, and the
+// The packages under crypto together, with fixed inputs: hashes, codes that authenticate, keys that are derived and agreed on, sealed messages, and the
 // three kinds of signatures. Every result is fixed, so the output is what the same
 // program prints in Go (internal/cryptocompat, whose test compares the two).
+// covers: VL-0043 VL-0053 VL-0056 VL-0054 VL-0057 VL-0059 VL-0058 VL-0060 VL-0051 VL-0050 VL-0048 VL-0052 VL-0064 VL-0047 VL-0045 VL-0049 VL-0046 VL-0038
 package main
 
 import (

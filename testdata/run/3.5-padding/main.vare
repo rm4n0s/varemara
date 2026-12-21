@@ -1,6 +1,6 @@
 // The padding of a struct is not compared by == (SPEC §7.1): two values
-// with the same fields are equal whatever the bytes between the fields
-// hold.
+// with the same fields are equal whatever the bytes between the fields hold.
+// covers: VR-0523
 package main
 
 import "unsafe"

@@ -1,6 +1,6 @@
 // Constants and functions of headers of the system, checked against their
-// declarations here (SPEC §14.5). A number may be wider for C than for
-// Varemara: it is passed as C passes it.
+// declarations here (SPEC §14.5). A number may be wider for C than for Varemara: it is passed as C passes it.
+// covers: VR-1240
 //
 //vare:include <limits.h>
 //vare:include <stdlib.h>

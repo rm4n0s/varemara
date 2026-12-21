@@ -1,5 +1,5 @@
-// What the checker refuses of the context (step 5.1, SPEC §11.1): it is
-// not a value, it has four fields, and two of them are allocators.
+// What the checker refuses of the context (step 5.1, SPEC §11.1): it is not a value, it has four fields, and two of them are allocators.
+// covers: VR-0938 VR-0939 VR-0940
 package main
 
 import (

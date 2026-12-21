@@ -1,6 +1,6 @@
-// The address of a variable of another package is known before the program runs,
-// as the one of a variable of the same package is: a table with it is data
+// The address of a variable of another package is known before the program runs, as the one of a variable of the same package is: a table with it is data
 // (SPEC §16.5), and the names of crypto/ecdh cost a program nothing when it starts.
+// covers: VR-1526 VR-1528
 package main
 
 import "example.com/table/curves"

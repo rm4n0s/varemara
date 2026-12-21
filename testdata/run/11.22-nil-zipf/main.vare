@@ -1,5 +1,5 @@
-// NewZipf returns nil for numbers that make no distribution, and a nil
-// Zipf gives no number.
+// NewZipf returns nil for numbers that make no distribution, and a nil Zipf gives no number.
+// covers: VL-0037 VR-0501 VR-1595
 package main
 
 import "math/rand"

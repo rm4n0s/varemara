@@ -1,8 +1,8 @@
 // maps.Copy into a nil map panics when there is an entry to copy, as
 // in Go: the map is a parameter of Copy, and an assignment to an entry
 // of a nil map that is one is a panic (SPEC §5). This program must end
-// with the message of the panic and the exit code 2, after the lines of
-// the copies that do not panic.
+// with the message of the panic and the exit code 2, after the lines of the copies that do not panic.
+// covers: VL-0083 VR-0140 VR-0501 VR-1595
 package main
 
 import "maps"

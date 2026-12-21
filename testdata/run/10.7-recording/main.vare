@@ -1,7 +1,7 @@
 // A recording (SPEC §10.3): a small battle is played, and the program
 // writes it with Dump, twice, to its standard output. What it prints is
-// a recording in the format of the Go package github.com/rm4n0s/destiny,
-// which the test of internal/destinycompat loads with that package.
+// a recording in the format of the Go package github.com/rm4n0s/destiny, which the test of internal/destinycompat loads with that package.
+// covers: VR-0881 VR-0891 VL-0022
 package main
 
 import (

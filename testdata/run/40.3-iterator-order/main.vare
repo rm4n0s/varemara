@@ -1,7 +1,7 @@
 // The entries of a map come in the order in which their keys were added
 // (P16), and the key of a map iterator asked for before Next is a panic
-// with Go's text (step 40.3, SPEC §24.6): after Reset the iterator starts
-// again.
+// with Go's text (step 40.3, SPEC §24.6): after Reset the iterator starts again.
+// covers: VR-2174 VR-2175 VR-0501 VR-1595
 package main
 
 import (

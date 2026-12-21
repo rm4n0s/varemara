@@ -1,6 +1,6 @@
 // "for _, context.fate = range trees" assigns to context.fate, so the
-// function is the root of the routes of what grows from then on (SPEC
-// §10.2), as with any assignment to it.
+// function is the root of the routes of what grows from then on (SPEC §10.2), as with any assignment to it.
+// covers: VR-0825 VR-0832
 package main
 
 import "destiny"

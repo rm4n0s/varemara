@@ -1,7 +1,7 @@
 // The copying, clearing and comparing of memory, for every small size, the
 // sizes around each limit at which a layer changes its way, and every way in
-// which two blocks can lie over each other. The bytes around a block show
-// what goes too far.
+// which two blocks can lie over each other. The bytes around a block show what goes too far.
+// covers: VR-0116 VR-0042
 package main
 
 import "unsafe"

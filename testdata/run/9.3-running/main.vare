@@ -1,5 +1,5 @@
-// The program ends when main returns (SPEC §12.1), whatever its threads
-// are doing: this one would run for ever.
+// The program ends when main returns (SPEC §12.1), whatever its threads are doing: this one would run for ever.
+// covers: VR-1056
 package main
 
 import (

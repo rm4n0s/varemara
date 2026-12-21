@@ -1,7 +1,7 @@
 package main
 
-// The examples of Go's math/big for Int and Rat, with Go's output, and a
-// small RSA.
+// The examples of Go's math/big for Int and Rat, with Go's output, and a small RSA.
+// covers: VL-0038
 
 import (
 	"fmt"

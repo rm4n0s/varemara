@@ -1,5 +1,5 @@
-// A route of one step may name its type by an alias: the step has the name that
-// the type was declared with (SPEC §8.6).
+// A route of one step may name its type by an alias: the step has the name that the type was declared with (SPEC §8.6).
+// covers: VR-0610
 package main
 
 type thing struct{ n int }

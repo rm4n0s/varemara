@@ -1,6 +1,6 @@
 // A program built with -no-fate (SPEC §10.4): its grow statements are
-// checked and then left out, values included. The tree is still made,
-// and the context still holds it; it never gets a leaf.
+// checked and then left out, values included. The tree is still made, and the context still holds it; it never gets a leaf.
+// covers: VR-0925 VR-0927 VR-1742
 package main
 
 import "destiny"

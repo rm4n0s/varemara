@@ -1,5 +1,6 @@
 package main
 
+// covers: VR-0667 VR-0695
 import "fmt"
 
 // The message of an error is a literal or the name of a constant (SPEC §9.2),

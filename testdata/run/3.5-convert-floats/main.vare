@@ -1,8 +1,8 @@
 // A float as an integer (SPEC §7.1): the fraction is cut; a value that
 // does not fit gives the nearest value of the integer type, and NaN gives
 // 0. Every integer type, for values inside it, above it, below it, the
-// infinities and NaN; and integers as floats, and one float type as the
-// other.
+// infinities and NaN; and integers as floats, and one float type as the other.
+// covers: VR-0514 VR-0515
 package main
 
 func i8(f float64) int8    { return int8(f) }

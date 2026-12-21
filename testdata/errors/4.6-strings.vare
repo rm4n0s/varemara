@@ -1,5 +1,5 @@
-// What the checker refuses of strings and of range over a string or an
-// integer (step 4.6, SPEC §5).
+// What the checker refuses of strings and of range over a string or an integer (step 4.6, SPEC §5).
+// covers: VR-0082 VR-0087 VR-0093 VR-0094
 package main
 
 import "unsafe"

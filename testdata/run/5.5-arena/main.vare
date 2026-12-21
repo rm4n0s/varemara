@@ -1,6 +1,6 @@
 // An arena (SPEC §11.4): blocks one after the other from chunks of
-// another allocator, all given back together. A tracking allocator under
-// it shows what the arena takes and gives back.
+// another allocator, all given back together. A tracking allocator under it shows what the arena takes and gives back.
+// covers: VR-0994 VR-1000
 package main
 
 import (

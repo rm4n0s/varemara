@@ -1,5 +1,5 @@
-// The package unsafe (SPEC §14.4): what converts to what, and the
-// arguments of its functions.
+// The package unsafe (SPEC §14.4): what converts to what, and the arguments of its functions.
+// covers: VR-0210 VR-1235
 package p
 
 import "unsafe"

@@ -1,7 +1,7 @@
 // The package strconv from a program: the lines of this program are the
-// lines that the same calls print in Go 1.27.3, where an error is a
-// NumError and here a tag with metadata (std/strconv/PORT.md). println
+// lines that the same calls print in Go 1.27.3, where an error is a NumError and here a tag with metadata (std/strconv/PORT.md). println
 // writes a float as Go's does: the shortest text that reads back as it.
+// covers: VL-0084 VR-1671
 package main
 
 import (

@@ -1,6 +1,6 @@
 // A server and a client on the loopback address are on the tree (SPEC §17.5):
-// listening, dialing, accepting, the writes and reads with their numbers of
-// bytes, and the ends. The port is not printed: it differs from run to run.
+// listening, dialing, accepting, the writes and reads with their numbers of bytes, and the ends. The port is not printed: it differs from run to run.
+// covers: VR-1719 VR-1732 VR-1736
 package main
 
 import (

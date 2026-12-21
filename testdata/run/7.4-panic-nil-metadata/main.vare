@@ -1,5 +1,5 @@
-// Asking a nil error for a value of its metadata is a panic (step 7.4,
-// SPEC §9.3).
+// Asking a nil error for a value of its metadata is a panic (step 7.4, SPEC §9.3).
+// covers: VR-0708 VR-0501 VR-1595
 package main
 
 type Reader struct{ err error }

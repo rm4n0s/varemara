@@ -1,6 +1,6 @@
-// The last parameters of a function may have default values (SPEC §6,
-// P27). A call may leave them out, from the right. The caller works a
+// The last parameters of a function may have default values (SPEC §6, P27). A call may leave them out, from the right. The caller works a
 // default value out, at each call, after the arguments that it gives.
+// covers: VR-0428 VR-0433 VR-0434
 package main
 
 var counter int

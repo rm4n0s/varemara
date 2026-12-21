@@ -1,6 +1,6 @@
-// Floats of 32 bits widened to 64 and then chosen by a mask. gcc 16 ends
-// with an error of its own on the C of "__builtin_convertvector" there,
+// Floats of 32 bits widened to 64 and then chosen by a mask. gcc 16 ends with an error of its own on the C of "__builtin_convertvector" there,
 // where no AVX may be used, so the C backend converts the halves one by one.
+// covers: VR-0383 VR-0371
 package main
 
 import (

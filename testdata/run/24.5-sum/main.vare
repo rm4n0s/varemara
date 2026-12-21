@@ -1,7 +1,7 @@
 // A function for processors with AVX2 (SPEC §5.4), which the program calls
 // when cpu.Has says that this one is such: it adds the same numbers in the
-// same order as the one for every processor, so the sums are the same. What
-// Has answers depends on the machine and is not printed.
+// same order as the one for every processor, so the sums are the same. What Has answers depends on the machine and is not printed.
+// covers: VR-0388 VR-0395
 package main
 
 import (

@@ -1,7 +1,7 @@
 // Integer arithmetic wraps around (SPEC §7.1): every integer type at both
 // ends, with +, -, *, the unary -, ++, -- and the assignments with an
-// operator, in a loop, and for constants that the compiler works out
-// against the same computation while the program runs.
+// operator, in a loop, and for constants that the compiler works out against the same computation while the program runs.
+// covers: VR-0510 VR-0077
 package main
 
 func add_int8(a, b int8) int8 { return a + b }

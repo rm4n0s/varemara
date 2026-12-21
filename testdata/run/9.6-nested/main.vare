@@ -1,8 +1,8 @@
 // A thread that starts a thread (SPEC §12.1, O9): the route of an error
 // has both parents, and a third when there are three, whichever way the
 // error comes back: through Join, in a variable of the starter, through
-// a channel that passes the starter by, or from a pool that ran the work
-// on a thread of its own.
+// a channel that passes the starter by, or from a pool that ran the work on a thread of its own.
+// covers: VR-1046 VR-1040
 package main
 
 import (

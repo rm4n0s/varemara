@@ -3,8 +3,8 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/mime/example_test.go,
-// src/mime/quotedprintable/example_test.go and
-// src/mime/multipart/example_test.go.
+// src/mime/quotedprintable/example_test.go and src/mime/multipart/example_test.go.
+// covers: VL-0122 VL-0123 VL-0124
 
 // The examples of Go's packages mime, mime/quotedprintable and mime/multipart,
 // one after the other, and behind them the types of extensions and a form. They

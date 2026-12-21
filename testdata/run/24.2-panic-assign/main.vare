@@ -1,5 +1,5 @@
-// Assigning to an element that a vector does not have is a panic, also
-// with a negative index.
+// Assigning to an element that a vector does not have is a panic, also with a negative index.
+// covers: VR-0360 VR-0501 VR-1595
 package main
 
 import "simd"

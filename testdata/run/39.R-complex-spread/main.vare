@@ -3,8 +3,8 @@
 // min, max and print. Two float64, two float32, a defined float type, a call
 // that is worked out once, and a call with try that fails and one that does
 // not. The same program in Go is go.txt (it differs where a function fails
-// with a tag, which is an error there), and the golden output is what it
-// prints (internal/complexcompat).
+// with a tag, which is an error there), and the golden output is what it prints (internal/complexcompat).
+// covers: VR-0037
 package main
 
 type F float64

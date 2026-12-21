@@ -1,6 +1,6 @@
 // TypeAssert to an interface type of a field of a packed struct that does not lie
-// at a multiple of its alignment is a panic: the interface would hold its address.
-// To the type of the field it reads a copy (M40 review, finding 5).
+// at a multiple of its alignment is a panic: the interface would hold its address. To the type of the field it reads a copy (M40 review, finding 5).
+// covers: VR-2167 VR-0501 VR-1595
 package main
 
 import (

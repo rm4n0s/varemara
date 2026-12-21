@@ -1,6 +1,6 @@
 // Structs as values (SPEC §5, §7.1): zero values, literals inside
-// literals, structs without a name, copies, and "==", which compares the
-// fields and never the padding between them.
+// literals, structs without a name, copies, and "==", which compares the fields and never the padding between them.
+// covers: VR-0096 VR-0169 VR-0523 VR-0525
 package main
 
 import "unsafe"

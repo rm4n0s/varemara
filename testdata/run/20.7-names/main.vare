@@ -1,5 +1,5 @@
-// A DNS server on the loopback address, over UDP and over TCP, and a resolver
-// that asks it. Nothing leaves the machine.
+// A DNS server on the loopback address, over UDP and over TCP, and a resolver that asks it. Nothing leaves the machine.
+// covers: VL-0104
 package main
 
 import (

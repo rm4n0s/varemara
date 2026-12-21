@@ -1,5 +1,5 @@
-// panic can be deferred like any call: it ends the program when the
-// block ends, and what stands after the block does not run.
+// panic can be deferred like any call: it ends the program when the block ends, and what stands after the block does not run.
+// covers: VR-0480 VR-0501 VR-1595
 package main
 
 func main() {

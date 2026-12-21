@@ -2,8 +2,8 @@
 // SPEC §8.2): a return in the middle of a loop, in a switch, in an if,
 // with one result, with several, with named ones, after a deferred call,
 // from a function that works on a copy of the context, and the end of a
-// function without results. After all of them the route of the panic is
-// main->last, with nothing left over.
+// function without results. After all of them the route of the panic is main->last, with nothing left over.
+// covers: VR-0539 VR-0540 VR-0501 VR-1595
 package main
 
 import "mem"

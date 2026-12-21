@@ -1,5 +1,5 @@
-// A call of a method of an interface value that holds nothing is a panic
-// (SPEC §5.1).
+// A call of a method of an interface value that holds nothing is a panic (SPEC §5.1).
+// covers: VR-0227 VR-0501 VR-1595
 package main
 
 type Speaker interface {

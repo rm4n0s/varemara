@@ -1,5 +1,5 @@
-// err.Json() of no error is the panic of a program that reads a nil
-// error (step 26.7, SPEC §9.3, §9.8).
+// err.Json() of no error is the panic of a program that reads a nil error (step 26.7, SPEC §9.3, §9.8).
+// covers: VR-0771 VR-0501 VR-1595
 package main
 
 func check(err error) {

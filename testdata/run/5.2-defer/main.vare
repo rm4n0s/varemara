@@ -1,6 +1,6 @@
-// defer (SPEC §7): the call runs when the block around the statement
-// ends, the calls of one block in the reverse order of their statements.
+// defer (SPEC §7): the call runs when the block around the statement ends, the calls of one block in the reverse order of their statements.
 // What is called and its arguments are worked out at the defer statement.
+// covers: VR-0480 VR-0482 VR-0483 VR-0491
 package main
 
 import (

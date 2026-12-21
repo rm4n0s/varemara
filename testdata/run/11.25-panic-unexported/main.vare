@@ -1,7 +1,7 @@
 package main
 
-// TestUnexportedRead of binary_test.go: a struct with a field that is not
-// exported can be written, and reading into it is a panic.
+// TestUnexportedRead of binary_test.go: a struct with a field that is not exported can be written, and reading into it is a panic.
+// covers: VL-0074 VR-0501 VR-1595
 import (
 	"bytes"
 	"encoding/binary"

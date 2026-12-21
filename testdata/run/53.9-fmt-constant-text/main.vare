@@ -1,8 +1,8 @@
 // A String(a) or GoString(a) method may return a constant: fmt gives it
 // memory on which a free does nothing, and takes the memory back whole. A
 // free of the constant on the heap ends a program that is built through C,
-// and puts the constant into the list of free blocks of the native heap.
-// The threads print at the same time, each with its own memory.
+// and puts the constant into the list of free blocks of the native heap. The threads print at the same time, each with its own memory.
+// covers: VL-0099
 package main
 
 import (

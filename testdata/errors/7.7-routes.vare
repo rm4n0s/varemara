@@ -1,7 +1,7 @@
 // A route that the program can never take is a mistake (step 7.7, SPEC
 // §8.6): every step of a route literal must be able to stand directly
-// below the one before it. The file has no other mistake: the calls of a
-// program are looked at when the checker has accepted it.
+// below the one before it. The file has no other mistake: the calls of a program are looked at when the checker has accepted it.
+// covers: VR-0613 VR-0614 VR-0616 VR-0637
 package main
 
 func f1() cant AccountIsEmpty {

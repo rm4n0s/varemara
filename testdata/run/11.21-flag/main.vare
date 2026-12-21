@@ -1,8 +1,8 @@
 package main
 
 // Program of step 11.21: package flag. The output is the one of the same
-// program in Go (the parts after Go's example tests ExampleFlagSet,
-// ExampleFunc, ExampleBoolFunc and the interval of example_test.go).
+// program in Go (the parts after Go's example tests ExampleFlagSet, ExampleFunc, ExampleBoolFunc and the interval of example_test.go).
+// covers: VL-0101
 
 import (
 	"flag"

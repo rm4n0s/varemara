@@ -1,7 +1,7 @@
 // testing/quick (step 40.6): Check and CheckEqual with the values that Config
 // gives, so that the output is the same on every run: the tag, the route, the
-// number of the iteration and the input and outputs as %#v writes them, and
-// the setup errors.
+// number of the iteration and the input and outputs as %#v writes them, and the setup errors.
+// covers: VL-0141 VR-2226 VR-2228
 package main
 
 import (

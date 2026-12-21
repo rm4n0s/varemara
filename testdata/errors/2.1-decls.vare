@@ -1,6 +1,6 @@
 // The names of a package, and the values of its constants and variables.
 package decls
-
+// covers: VR-3134 VR-0038
 // One name, one thing.
 var a int
 var a string // ERROR "a redeclared in this block (the other declaration is at "

@@ -1,8 +1,8 @@
 // A program reads its settings from JSON, changes them and writes them
 // again (SPEC §17, P17, P34): Unmarshal fills a struct through the shape
 // that the compiler wrote for its type, Marshal writes it the way Go's
-// package does, and Free gives back what Unmarshal took. The program
-// counts its blocks: none is left.
+// package does, and Free gives back what Unmarshal took. The program counts its blocks: none is left.
+// covers: VR-1684 VR-1686 VL-0128
 package main
 
 import (

@@ -1,6 +1,6 @@
 // Twenty-five instances of one function (step 6.4, SPEC §5.3, §16.5):
-// each set of type arguments is a function of its own, also the ones
-// whose type arguments cannot be written into a symbol.
+// each set of type arguments is a function of its own, also the ones whose type arguments cannot be written into a symbol.
+// covers: VR-0310
 package main
 
 type Celsius float64

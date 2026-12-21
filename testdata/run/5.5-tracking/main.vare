@@ -1,5 +1,5 @@
-// A tracking allocator (SPEC §11.4): it knows every block in use, so a
-// leak and a double free can be counted.
+// A tracking allocator (SPEC §11.4): it knows every block in use, so a leak and a double free can be counted.
+// covers: VR-1004 VR-1021
 package main
 
 import (

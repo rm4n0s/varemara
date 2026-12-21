@@ -2,8 +2,8 @@
 // type error holds its error: a local variable frees it when its block
 // ends, and an error moves, leaving its variable nil, when it is
 // assigned, stored, returned or passed on with fail. Every case runs
-// with a tracking allocator, and says how many blocks are in use when it
-// is over: none, unless the case keeps an error on purpose.
+// with a tracking allocator, and says how many blocks are in use when it is over: none, unless the case keeps an error on purpose.
+// covers: VR-0738 VR-0739 VR-0745 VR-0747 VR-0748 VR-0758 VR-0760
 package main
 
 import "mem"

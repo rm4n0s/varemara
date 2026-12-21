@@ -1,5 +1,5 @@
-// An index past the end of a slice: a panic with Go's text (step 40.3, SPEC
-// §24.6).
+// An index past the end of a slice: a panic with Go's text (step 40.3, SPEC §24.6).
+// covers: VR-2164 VR-0501 VR-1595
 package main
 
 import (

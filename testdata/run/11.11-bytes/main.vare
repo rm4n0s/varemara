@@ -1,7 +1,7 @@
 // The package bytes from a program: the lines of this program are the
 // lines that the same calls print in Go 1.27.3. What differs is who owns
-// the memory (std/bytes/PORT.md): a function that returns new bytes takes
-// an allocator, and the program frees what it asked for.
+// the memory (std/bytes/PORT.md): a function that returns new bytes takes an allocator, and the program frees what it asked for.
+// covers: VL-0086
 package main
 
 import (

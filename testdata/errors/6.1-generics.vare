@@ -1,7 +1,7 @@
 // What the checker says about generic functions (step 6.1, SPEC §5.3). A
-// function with type parameters is only parsed until it is used: then
-// the copy for those type arguments is checked like any function, and a
+// function with type parameters is only parsed until it is used: then the copy for those type arguments is checked like any function, and a
 // mistake in it is shown once, with the instance and where it is used.
+// covers: VR-0312 VR-0313 VR-0315 VR-0317
 package main
 
 import (

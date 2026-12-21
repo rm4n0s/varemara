@@ -1,8 +1,8 @@
 // The signature of a method may name an instance of a generic type, also
 // when it is the first thing of the package that the checker resolves: the
 // type arguments are compared with their constraints, which asks for the
-// methods of the package, and the method that is being declared is one of
-// them. (It was once reported as a declaration that refers to itself.)
+// methods of the package, and the method that is being declared is one of them. (It was once reported as a declaration that refers to itself.)
+// covers: VR-0347
 package main
 
 type Crawler struct{}

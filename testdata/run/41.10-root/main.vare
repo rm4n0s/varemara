@@ -1,4 +1,5 @@
 // 41.10: os.Root keeps a program inside one directory: it makes a tree, writes and reads a file in it, and a name that leaves the directory fails with PathEscapes.
+// covers: VL-0090
 package main
 
 import (

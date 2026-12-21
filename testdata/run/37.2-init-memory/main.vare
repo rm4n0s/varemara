@@ -1,8 +1,8 @@
 // What the functions init take and give back, counted by a tracking
 // allocator: the first init sets context.allocator to it, takes blocks and an
 // error and frees them, and keeps one block for main; what it assigns to the
-// context ends with it, so the second init and main work with the heap of the
-// program, and the tracker sees none of their memory.
+// context ends with it, so the second init and main work with the heap of the program, and the tracker sees none of their memory.
+// covers: VR-0942
 package main
 
 import "mem"

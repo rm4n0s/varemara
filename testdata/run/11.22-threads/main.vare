@@ -1,8 +1,8 @@
 // Threads that use the functions of the package together, at the start of a
 // program and while another one calls Seed (the cases of Go's
 // TestDefaultRace, which each need a program that did not call the package
-// yet): no number comes twice. Then the numbers after Seed, shared by
-// eight threads, are the ones that one thread gets.
+// yet): no number comes twice. Then the numbers after Seed, shared by eight threads, are the ones that one thread gets.
+// covers: VL-0037
 package main
 
 import (

@@ -2,8 +2,8 @@
 // §16.5): a method through an interface, a method that only an assertion
 // at run time finds, a function as a value, in a default value, in the
 // value of a variable of the package, in a deferred call and in a
-// function literal. Each of them is a part of the program; the functions
-// that nothing reaches are not, whatever they would do.
+// function literal. Each of them is a part of the program; the functions that nothing reaches are not, whatever they would do.
+// covers: VR-1513 VR-1515
 package main
 
 type Stack[T any] struct {

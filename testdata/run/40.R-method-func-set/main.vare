@@ -1,7 +1,7 @@
 // The Func of a Method is no function value that the program has: its code takes the
 // receiver as its first parameter, and no function value has such a code. Set of it
-// into a variable of a function type is a panic, and not a jump into data (M40
-// review, finding 1).
+// into a variable of a function type is a panic, and not a jump into data (M40 review, finding 1).
+// covers: VL-0140 VR-0501 VR-1595
 package main
 
 import (

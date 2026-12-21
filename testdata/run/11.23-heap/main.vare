@@ -1,7 +1,7 @@
 // The package container/heap from a program: Go's two examples of the
 // package (example_intheap_test.go and example_pq_test.go), and the k
-// smallest of many numbers. The lines of this program are the lines that the
-// same program prints in Go 1.27.3.
+// smallest of many numbers. The lines of this program are the lines that the same program prints in Go 1.27.3.
+// covers: VL-0066
 package main
 
 import (

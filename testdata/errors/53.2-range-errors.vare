@@ -1,5 +1,5 @@
-// The element that a range looks at holds its error: "=" would give it a
-// second holder, which "err := range" is not (SPEC §9.6).
+// The element that a range looks at holds its error: "=" would give it a second holder, which "err := range" is not (SPEC §9.6).
+// covers: VR-0753
 package main
 
 type box struct{ err error }

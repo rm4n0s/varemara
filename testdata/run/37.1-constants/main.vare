@@ -1,7 +1,7 @@
 // min and max of constants (SPEC §4.4): the result is a constant, untyped
 // constants of different kinds take the larger kind, a typed constant keeps
-// its type, and an untyped constant next to a value takes the type of the
-// value. The same source gives the same output in Go.
+// its type, and an untyped constant next to a value takes the type of the value. The same source gives the same output in Go.
+// covers: VR-0039 VR-0040
 package main
 
 import "cmp"

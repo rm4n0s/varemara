@@ -1,5 +1,5 @@
-// A buffer first, another allocator after (SPEC §11.4, O26). A tracking
-// allocator under it shows what leaves the buffer.
+// A buffer first, another allocator after (SPEC §11.4, O26). A tracking allocator under it shows what leaves the buffer.
+// covers: VR-1002 VR-1019
 package main
 
 import (

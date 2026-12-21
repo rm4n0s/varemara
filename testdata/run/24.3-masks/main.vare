@@ -1,6 +1,6 @@
 // The masks (SPEC §5.4): every method for every mask type, with each element
-// set alone, with none, with all, and with all but one; and the search for a
-// byte that the specification has as its example.
+// set alone, with none, with all, and with all but one; and the search for a byte that the specification has as its example.
+// covers: VR-0370 VR-0371
 package main
 
 import (

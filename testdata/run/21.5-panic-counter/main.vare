@@ -1,7 +1,7 @@
 package main
 
-// The counter of ChaCha20 has 32 bits: behind the last block there is no more key
-// stream.
+// The counter of ChaCha20 has 32 bits: behind the last block there is no more key stream.
+// covers: VL-0055 VR-0501 VR-1595
 import "crypto/chacha20"
 
 func main() {

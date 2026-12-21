@@ -1,7 +1,7 @@
 // A pool of threads (step 41.11, SPEC §26.12): 4 threads run 100 tasks that
 // each add their number to a counter, one task fails, and the error of the
-// first task that failed is what Wait returns, with the route of the
-// function that gave the task to the pool.
+// first task that failed is what Wait returns, with the route of the function that gave the task to the pool.
+// covers: VR-1059 VR-1070 VR-1075
 package main
 
 import (

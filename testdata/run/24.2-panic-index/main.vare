@@ -1,5 +1,5 @@
-// Reading an element that a vector does not have is a panic, as for an
-// array.
+// Reading an element that a vector does not have is a panic, as for an array.
+// covers: VR-0360 VR-0501 VR-1595
 package main
 
 import "simd"

@@ -1,5 +1,5 @@
-// What the checker says about generic types and their methods (step 6.3,
-// SPEC §5.3).
+// What the checker says about generic types and their methods (step 6.3, SPEC §5.3).
+// covers: VR-0333 VR-0336 VR-0338 VR-0343 VR-0344
 package main
 
 type Stringer interface{ String() string }

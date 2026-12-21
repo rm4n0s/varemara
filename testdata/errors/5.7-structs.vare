@@ -1,7 +1,7 @@
 // What the checker says about structs (step 5.7, SPEC §5): a packed
 // struct has fields that lie anywhere, so nothing takes their address;
-// "==" needs fields that can be compared; tags belong to the type but not
-// to a conversion.
+// "==" needs fields that can be compared; tags belong to the type but not to a conversion.
+// covers: VR-0193 VR-0200 VR-0201 VR-0203
 package main
 
 import "unsafe"

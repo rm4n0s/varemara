@@ -1,6 +1,6 @@
 // A Shuffle of more elements than 31 bits can number takes its first
-// indexes from Int63n: the first five swaps, which are Go's, and then the
-// program ends.
+// indexes from Int63n: the first five swaps, which are Go's, and then the program ends.
+// covers: VL-0037
 package main
 
 import (

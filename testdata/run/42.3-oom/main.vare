@@ -5,8 +5,8 @@
 // test internal/e2e.TestFprintOutOfMemory runs this program once for each
 // request that SortImports and Fprint make, with the number of the one that is
 // refused in the environment variable PRINT_OOM, and expects the panic every time
-// (with PRINT_OOM=count it prints how many requests there are). Without the
-// variable the file is printed and the program prints what it printed.
+// (with PRINT_OOM=count it prints how many requests there are). Without the variable the file is printed and the program prints what it printed.
+// covers: VR-0966 VL-0160
 package main
 
 import (

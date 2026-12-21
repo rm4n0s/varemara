@@ -6,8 +6,8 @@
 // a field of its own, an embedded pointer is followed when it is written and
 // made when it is read, and the exported fields of an embedded struct that
 // is not exported are there too. A type that is no struct has methods that
-// the struct which embeds it has as well (String, MarshalText). The program
-// counts its blocks: none is left.
+// the struct which embeds it has as well (String, MarshalText). The program counts its blocks: none is left.
+// covers: VR-1793 VR-2124 VR-2126
 package main
 
 import (

@@ -1,8 +1,8 @@
 // TestDivPanicOverflow of Go's math/bits (bits_test.go), which recovers
 // the panic of bits.Div for y <= hi: the quotient does not fit. A panic
 // ends a program of Varemara, so the test is this program: it must end
-// with the message of the panic and the exit code 2, and never print the
-// line after the call.
+// with the message of the panic and the exit code 2, and never print the line after the call.
+// covers: VL-0034 VR-0501 VR-1595
 package main
 
 import "math/bits"

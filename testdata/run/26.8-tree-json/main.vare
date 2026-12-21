@@ -1,8 +1,8 @@
 // A leaf and a tree as JSON, and back (step 26.8, SPEC §10.3): tree.Json()
 // writes a tree in one call and destiny.TreeFromJson makes one of it;
 // leaf.Json() and tree.LeafFromJson send the leaves of one tree to another
-// one by one. The test of internal/destinycompat hands the lines that are
-// printed here to the Go package github.com/rm4n0s/destiny.
+// one by one. The test of internal/destinycompat hands the lines that are printed here to the Go package github.com/rm4n0s/destiny.
+// covers: VR-0881
 package main
 
 import (

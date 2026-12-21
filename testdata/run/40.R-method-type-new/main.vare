@@ -1,5 +1,5 @@
-// New of the type of a method is a panic for the same reason as PointerTo of it:
-// the program has no description of the pointer to it (M40 review, finding 6).
+// New of the type of a method is a panic for the same reason as PointerTo of it: the program has no description of the pointer to it (M40 review, finding 6).
+// covers: VR-1810 VR-1833 VR-0501 VR-1595
 package main
 
 import (

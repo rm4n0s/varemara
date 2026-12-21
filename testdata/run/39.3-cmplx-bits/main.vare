@@ -4,8 +4,8 @@
 // answers go into a hash, one line for a function. The same program in
 // Go, with the bodies of Go's packages math and math/cmplx that are
 // written in Go (and not the assembly that Go has for some processors),
-// prints want.txt: a line that differs is a function that does not give
-// Go's result somewhere.
+// prints want.txt: a line that differs is a function that does not give Go's result somewhere.
+// covers: VL-0036 VR-2142
 package main
 
 import (

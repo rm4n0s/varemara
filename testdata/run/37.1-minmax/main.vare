@@ -1,6 +1,6 @@
 // min and max (SPEC §4.4): every ordered type, constants, NaN and the two
-// zeros, the order in which the arguments are worked out, and copies of a
-// generic function.
+// zeros, the order in which the arguments are worked out, and copies of a generic function.
+// covers: VR-0037 VR-0039 VR-0040
 package main
 
 import "mem"

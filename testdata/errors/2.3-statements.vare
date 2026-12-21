@@ -1,5 +1,5 @@
-// Statements: conditions, switch, labels, break, continue, fallthrough,
-// and expressions that are not used.
+// Statements: conditions, switch, labels, break, continue, fallthrough, and expressions that are not used.
+// covers: VR-3135 VR-0243 VR-0495 VR-0500
 package p
 
 func one() int           { return 1 }

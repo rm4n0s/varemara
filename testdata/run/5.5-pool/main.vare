@@ -1,5 +1,5 @@
-// A pool (SPEC §11.4): blocks of one size from memory that the program
-// gives, and a freed block is used again.
+// A pool (SPEC §11.4): blocks of one size from memory that the program gives, and a freed block is used again.
+// covers: VR-1003 VR-1020
 package main
 
 import (

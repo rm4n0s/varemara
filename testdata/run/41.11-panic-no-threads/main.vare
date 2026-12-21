@@ -1,5 +1,5 @@
-// A pool needs a thread (step 41.11, SPEC §26.12): NewPool with fewer than
-// one is a panic.
+// A pool needs a thread (step 41.11, SPEC §26.12): NewPool with fewer than one is a panic.
+// covers: VR-1060 VR-0501 VR-1595
 package main
 
 import "thread"

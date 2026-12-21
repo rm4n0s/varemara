@@ -1,7 +1,7 @@
 // The pointer to a type that the program holds has its Itabs too: what
 // AssignableTo and Implements say of it, Set, Interface and TypeAssert do (M40 review,
-// finding 8). Inner has its String on the pointer, and is only a field of a struct
-// that the program holds; its output is Go's.
+// finding 8). Inner has its String on the pointer, and is only a field of a struct that the program holds; its output is Go's.
+// covers: VR-1811
 package main
 
 import (

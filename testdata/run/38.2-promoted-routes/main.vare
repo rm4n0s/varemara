@@ -2,8 +2,8 @@
 // §8.1): the step is the method of the embedded type, Purse.Take, whether it
 // is called by its name through the outer type, through the pointer in the
 // middle of two embedded fields, as a method value, or through an interface;
-// the small function of an Itab is no step. `varemara cant` over a function
-// that calls one draws the method of the embedded type.
+// the small function of an Itab is no step. `varemara cant` over a function that calls one draws the method of the embedded type.
+// covers: VR-2122 VR-2123
 package main
 
 import "mem"

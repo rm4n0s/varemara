@@ -1,7 +1,7 @@
 // An expression that cannot be parsed is a mistake of the program when it is
 // given to regexp.MustCompile, which panics with Go's message. A panic ends a
-// program (SPEC §7): this one must end with the message and the exit code 2,
-// after the line of an expression that is right.
+// program (SPEC §7): this one must end with the message and the exit code 2, after the line of an expression that is right.
+// covers: VL-0103 VR-0501 VR-1595
 package main
 
 import "regexp"

@@ -1,5 +1,5 @@
-// Calls with a "...T" parameter and with default values that the checker
-// refuses (step 4.4, SPEC §6).
+// Calls with a "...T" parameter and with default values that the checker refuses (step 4.4, SPEC §6).
+// covers: VR-0425 VR-0427 VR-0429 VR-0430 VR-0439
 package main
 
 func sum(nums ...int) int { return 0 }

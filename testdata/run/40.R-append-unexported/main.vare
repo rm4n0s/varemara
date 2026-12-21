@@ -1,5 +1,5 @@
-// Append of a value that was obtained through an unexported field is a panic,
-// as in Go, which sets the element with Value.Set (M40 review, finding 9).
+// Append of a value that was obtained through an unexported field is a panic, as in Go, which sets the element with Value.Set (M40 review, finding 9).
+// covers: VL-0140 VR-2180 VR-0501 VR-1595
 package main
 
 import (

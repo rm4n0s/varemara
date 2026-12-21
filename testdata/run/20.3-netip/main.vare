@@ -1,6 +1,6 @@
 // The package net/netip: addresses, addresses with a port and prefixes are read
-// from text, compared, sorted and written again. Nothing of this allocates but
-// the texts. Go prints the same lines, with its own words for the errors.
+// from text, compared, sorted and written again. Nothing of this allocates but the texts. Go prints the same lines, with its own words for the errors.
+// covers: VL-0105
 package main
 
 import (

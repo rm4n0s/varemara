@@ -1,6 +1,6 @@
 // The import path of the outer test package of this package is the one of
-// a directory beside it: a program of its tests cannot have both (SPEC §15).
-// The file "tested" of the directory above names the package to test.
+// a directory beside it: a program of its tests cannot have both (SPEC §15). The file "tested" of the directory above names the package to test.
+// covers: VR-1259 VR-1274
 package stack
 
 func Depth() int { return 0 }

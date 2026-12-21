@@ -1,8 +1,8 @@
 package main
 
 // A method of an interface that is used as a value: whoever calls the value
-// may run the method of any type behind the interface, so the route has the
-// edge (SPEC §8.6).
+// may run the method of any type behind the interface, so the route has the edge (SPEC §8.6).
+// covers: VR-0274 VR-1517
 
 type Reader interface {
 	Read() int cant

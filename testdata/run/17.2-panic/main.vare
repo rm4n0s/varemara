@@ -1,6 +1,6 @@
 // A check that fails in an exported function itself, which has neither a
-// parameter nor another use of its context (SPEC §13.2): the message and the
-// route are those of any function. Its caller is in assembly.
+// parameter nor another use of its context (SPEC §13.2): the message and the route are those of any function. Its caller is in assembly.
+// covers: VR-0501 VR-1151 VR-1595
 package main
 
 import "unsafe"

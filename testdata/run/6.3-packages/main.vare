@@ -1,6 +1,6 @@
 // Generic types of another package (SPEC §5.3), with the types of this
-// one as their type arguments: the instance is a type of the package
-// that declares the generic type, so its own fields stay its own.
+// one as their type arguments: the instance is a type of the package that declares the generic type, so its own fields stay its own.
+// covers: VR-0322 VR-0689
 package main
 
 import (

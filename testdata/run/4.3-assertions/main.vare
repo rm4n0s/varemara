@@ -1,6 +1,6 @@
 // Type assertions (SPEC §5.1): x.(T) gives the value inside an interface
-// back as a T. With two values on the left it also says whether x held a
-// T, and gives the zero value when it did not.
+// back as a T. With two values on the left it also says whether x held a T, and gives the zero value when it did not.
+// covers: VR-0232 VR-0234 VR-0235
 package main
 
 type Shape interface {

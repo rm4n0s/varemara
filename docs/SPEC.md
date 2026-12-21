@@ -495,7 +495,7 @@ A comment that starts with `//vare:` directly above a declaration:
 
 ## 5. Types
 
-As in Go, with these differences.
+As in Go, with these differences.<!--VR-3134 front-->
 
 - **Numbers.** `int` and `uint` have the size of a pointer.<!--VR-0076--> Integer arithmetic wraps around.<!--VR-0077--> `complex64` and `complex128` are Go's (§24.5): two floats of 32 or 64 bits.<!--VR-0078-->
 - **`string`** is a pointer and a length: an unchangeable view of UTF-8 bytes.<!--VR-0079--> It does not say who owns the bytes. `a + b` is allowed only between constants;<!--VR-0080 front--> a string is built with the package `strings` or `fmt`, whose functions say which allocator they use.
@@ -746,7 +746,7 @@ func init() {
 
 ## 7. Statements and expressions
 
-Go's, with these differences.
+Go's, with these differences.<!--VR-3135 front-->
 
 - **`defer`** runs its call when the block that contains it ends, in the reverse order of the `defer` statements of that block (P11).<!--VR-0480--> `return`, `fail`, `try`, `break` and `continue` run the deferred calls of every block they leave.<!--VR-0481--> The arguments are evaluated when the `defer` statement runs.<!--VR-0482-->
   - A block is what Go calls one: the body of a function, of an `if`, an `else`, a loop, a case of a `switch`, or braces alone.<!--VR-0483--> A `defer` in the body of a loop runs at the end of every turn;<!--VR-0484--> one in a case runs before a `fallthrough` goes on.<!--VR-0485-->

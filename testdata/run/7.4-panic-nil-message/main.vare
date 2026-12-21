@@ -1,5 +1,5 @@
-// Reading what a nil error holds is a mistake of the program (step 7.4,
-// SPEC §9.3): a panic.
+// Reading what a nil error holds is a mistake of the program (step 7.4, SPEC §9.3): a panic.
+// covers: VR-0708 VR-0501 VR-1595
 package main
 
 func work(really bool) cant Broken {

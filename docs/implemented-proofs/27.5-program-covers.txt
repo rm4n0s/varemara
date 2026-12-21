@@ -1,0 +1,198 @@
+Step 27.5: the test programs name their rules
+=============================================
+
+1. Before: step 27.4 (494eb617). No program names a rule.
+
+$ git grep -l '// covers:' 494eb617 -- testdata/run testdata/errors | wc -l
+0
+$ (at 494eb617) go test ./cmd/reqtrace -run TestProgramsNameTheirRules
+the test is new in this step: at 494eb617 there is nothing that asks for the line.
+
+2. After: every program has the line.
+
+$ ls -d testdata/run/*/ | wc -l; ls testdata/errors | wc -l
+584
+101
+$ git grep -l '// covers:' -- testdata/run testdata/errors | wc -l
+685
+$ git grep -h '// covers:' -- testdata/run testdata/errors | tr ' ' '\n' | grep -c '^V[RL]-'   (names, with repeats)
+1850
+$ git grep -h '// covers:' -- testdata/run testdata/errors | tr ' ' '\n' | grep '^V[RL]-' | sort -u | wc -l   (rules)
+786
+
+Four of them, as the diff shows them (a program whose two shortest lines of prose became one,
+one whose comment stands under its package clause, one of testdata/errors with its line in place
+of the empty line under the package clause, and one of a single line of comment):
+
+$ git diff 494eb617 -- testdata/run/9.3-panic-join/main.vare testdata/run/11.21-after-set/main.vare testdata/errors/2.1-decls.vare testdata/run/3.4-hello/main.vare
+diff --git a/testdata/errors/2.1-decls.vare b/testdata/errors/2.1-decls.vare
+index 6de813ac..25f63c66 100644
+--- a/testdata/errors/2.1-decls.vare
++++ b/testdata/errors/2.1-decls.vare
+@@ -1,6 +1,6 @@
+ // The names of a package, and the values of its constants and variables.
+ package decls
+-
++// covers: VR-3134 VR-0038
+ // One name, one thing.
+ var a int
+ var a string // ERROR "a redeclared in this block (the other declaration is at "
+diff --git a/testdata/run/11.21-after-set/main.vare b/testdata/run/11.21-after-set/main.vare
+index 4b96483f..8f03ec05 100644
+--- a/testdata/run/11.21-after-set/main.vare
++++ b/testdata/run/11.21-after-set/main.vare
+@@ -1,7 +1,7 @@
+ package main
+ 
+-// TestDefineAfterSet of flag_test.go: a flag is defined after Set was called
+-// for it, and the panic says where that was.
++// TestDefineAfterSet of flag_test.go: a flag is defined after Set was called for it, and the panic says where that was.
++// covers: VL-0101 VR-0501 VR-1595
+ import (
+ 	"flag"
+ )
+diff --git a/testdata/run/3.4-hello/main.vare b/testdata/run/3.4-hello/main.vare
+index aa7f06e4..009a4c0e 100644
+--- a/testdata/run/3.4-hello/main.vare
++++ b/testdata/run/3.4-hello/main.vare
+@@ -1,4 +1,5 @@
+ // The first program: println writes a line.
++// covers: VR-0047
+ package main
+ 
+ func main() {
+diff --git a/testdata/run/9.3-panic-join/main.vare b/testdata/run/9.3-panic-join/main.vare
+index cb940dd5..c74f10d9 100644
+--- a/testdata/run/9.3-panic-join/main.vare
++++ b/testdata/run/9.3-panic-join/main.vare
+@@ -1,6 +1,6 @@
+ // A thread is given up once (SPEC §12.1): Join after Detach is a panic.
+-// The thread of this program never ends, so that it is still there when
+-// the second call looks at it.
++// The thread of this program never ends, so that it is still there when the second call looks at it.
++// covers: VR-1053 VR-1054 VR-0501 VR-1595
+ package main
+ 
+ import (
+
+3. No golden file changed, and no line moved but in programs of testdata/run whose golden
+   files hold no line number of them.
+
+$ git diff --stat 494eb617 -- testdata | tail -1
+ 685 files changed, 1246 insertions(+), 1151 deletions(-)
+$ git diff --name-only 494eb617 -- testdata | grep -v '\.vare$' | wc -l   (files that are no program)
+0
+$ git diff -U0 494eb617 -- testdata | grep '^[-+]' | grep -v '^+++\|^---' | grep -v '^[-+]//' | sort | uniq -c   (lines that are no comment)
+     29 -
+(the empty lines under the package clause of programs of testdata/errors, which the line took)
+$ for each program: the number of its lines before and after
+the same: 590; one line more: 95, of which in testdata/errors: 1
+$ for each of the 95: a golden file with a line number of a .vare file
+found: 0
+
+4. The tests.
+
+$ go test -race -v ./cmd/reqtrace | grep -E '^(--- |ok|FAIL)'
+--- PASS: TestReport (0.02s)
+--- PASS: TestCoveredFor (0.00s)
+--- PASS: TestReportErrors (0.04s)
+--- PASS: TestReportReadsStdin (0.01s)
+--- PASS: TestReadSpec (0.01s)
+--- PASS: TestReadSpecErrors (0.00s)
+--- PASS: TestMerge (0.00s)
+--- PASS: TestTheList (0.63s)
+--- PASS: TestNoMarkOutsideTheRules (0.62s)
+--- PASS: TestEveryItemHasAMark (0.31s)
+--- PASS: TestUnmarked (0.00s)
+--- PASS: TestReadLibrary (0.00s)
+--- PASS: TestLibraryRules (0.06s)
+--- PASS: TestCommand (0.00s)
+--- PASS: TestCommandErrors (0.00s)
+--- PASS: TestProgramsNameTheirRules (0.21s)
+ok  	github.com/rm4n0s/varemara/cmd/reqtrace	2.973s
+$ go test -race -v -run TestProgramsNameTheirRules ./cmd/reqtrace | grep -c -- '--- PASS: TestProgramsNameTheirRules/'
+685
+$ varemara fmt -l testdata/run/...   (the formatter takes the comments as they are)
+(exit 0)
+
+5. Deliberate breakages, each made, its test run, and taken back.
+
+--- breakage: a program without the line (testdata/run/3.4-hello/main.vare)
+$ go test ./cmd/reqtrace -run 'TestProgramsNameTheirRules'
+--- FAIL: TestProgramsNameTheirRules (0.04s)
+    --- FAIL: TestProgramsNameTheirRules/testdata/run/3.4-hello/main.vare (0.00s)
+        tests_test.go:66: testdata/run/3.4-hello/main.vare has no line // covers: in its first comment
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.049s
+FAIL
+
+--- breakage: a program that names a rule that is not in force (testdata/run/3.4-hello/main.vare)
+$ go test ./cmd/reqtrace -run 'TestProgramsNameTheirRules'
+--- FAIL: TestProgramsNameTheirRules (0.05s)
+    --- FAIL: TestProgramsNameTheirRules/testdata/run/3.4-hello/main.vare (0.00s)
+        tests_test.go:70: testdata/run/3.4-hello/main.vare:2 names VR-9999, which is not a rule in force
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.055s
+FAIL
+
+--- breakage: the first comment only above the package clause (cmd/reqtrace/tests.go)
+$ go test ./cmd/reqtrace -run 'TestProgramsNameTheirRules|TestReport$'
+--- FAIL: TestReport (0.00s)
+    --- FAIL: TestReport/the_tree_as_it_is (0.00s)
+        report_test.go:70: got
+            rules: 15 (14 in force, 1 withdrawn)
+            front end: 4 of 6 have a test
+            native:    4 of 7
+            C:         4 of 7
+            open (OPEN): 1: 1 of the front end, 0 native, 0 C
+            VR-0002 (§4) native: no test that passed, and not in the list of open ones
+            VR-0004 (§4) front end: in the list of open ones (waits for step 27.6), and covered by testdata/errors/e.vare
+            VR-0005 (§5) native: no test that passed, and not in the list of open ones
+            VR-0005 (§5) C: no test that passed, and not in the list of open ones
+
+--- breakage: no walk below a directory without a .vare file (cmd/reqtrace/tests.go)
+$ go test ./cmd/reqtrace -run 'TestProgramsNameTheirRules|TestReport$'
+--- FAIL: TestReport (0.00s)
+    --- FAIL: TestReport/the_tree_as_it_is (0.00s)
+        report_test.go:70: got
+            rules: 15 (14 in force, 1 withdrawn)
+            front end: 4 of 6 have a test
+            native:    5 of 7
+            C:         5 of 7
+            open (OPEN): 1: 1 of the front end, 0 native, 0 C
+            VR-0002 (§4) native: no test that passed, and not in the list of open ones
+            VR-0004 (§4) front end: in the list of open ones (waits for step 27.6), and covered by testdata/errors/e.vare
+            VR-0005 (§5) native: no test that passed, and not in the list of open ones
+            VR-0005 (§5) C: no test that passed, and not in the list of open ones
+
+--- breakage: a line more in the comment of a program whose golden output has its line numbers (testdata/run/11.20-fatal/main.vare)
+$ go test ./internal/e2e -run 'TestRun/programs/11.20-fatal$'
+--- FAIL: TestRun (50.86s)
+    --- FAIL: TestRun/programs (0.01s)
+        --- FAIL: TestRun/programs/11.20-fatal (49.38s)
+            --- FAIL: TestRun/programs/11.20-fatal/native (0.81s)
+                runprog.go:480: standard error output: no line "main.vare:10: Fatal 1 2" in
+                    main.vare:11: Fatal 1 2
+                    ---
+            --- FAIL: TestRun/programs/11.20-fatal/gcc (2.80s)
+                runprog.go:480: standard error output: no line "main.vare:10: Fatal 1 2" in
+                    main.vare:11: Fatal 1 2
+                    ---
+            --- FAIL: TestRun/programs/11.20-fatal/gcc-sanitize (13.00s)
+
+$ git status --short | grep -v ' testdata/'   (after the breakages; and the programs: $(git status --short testdata | wc -l))
+ M cmd/reqtrace/report_test.go
+ M cmd/reqtrace/testdata/trace/requirements.tsv
+ M cmd/reqtrace/testdata/trace/test.json
+ M cmd/reqtrace/tests.go
+ M docs/QUESTIONS.md
+ M docs/SPEC.md
+ M docs/qualification/README.md
+ M docs/qualification/TRACE.md
+ M docs/qualification/requirements.tsv
+?? cmd/reqtrace/testdata/trace/root/testdata/errors/f.vare
+?? cmd/reqtrace/testdata/trace/root/testdata/errors/m/
+?? cmd/reqtrace/testdata/trace/root/testdata/run/d/
+?? cmd/reqtrace/tests_test.go
+?? docs/implemented-proofs/27.5-program-covers.txt
+programs: 685

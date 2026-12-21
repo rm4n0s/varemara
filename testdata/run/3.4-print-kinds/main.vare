@@ -1,5 +1,5 @@
-// Every kind of value that print and println write, with the edge values
-// of each integer type and of float64.
+// Every kind of value that print and println write, with the edge values of each integer type and of float64.
+// covers: VR-0046 VR-0047 VR-0050
 package main
 
 type celsius float64

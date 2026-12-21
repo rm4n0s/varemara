@@ -1,6 +1,6 @@
 // Functions are values (SPEC §5): a named function, a method of a value
-// and a method of a type can be assigned, passed, returned and kept, and
-// called through the value.
+// and a method of a type can be assigned, passed, returned and kept, and called through the value.
+// covers: VR-0274 VR-0277
 package main
 
 func double(n int) int { return 2 * n }

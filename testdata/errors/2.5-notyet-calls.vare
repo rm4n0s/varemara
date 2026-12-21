@@ -1,6 +1,6 @@
 // What later steps implement: the checker names the step, once, and says
-// nothing else of the line. A variable that is used only in such a place
-// counts as used.
+// nothing else of the line. A variable that is used only in such a place counts as used.
+// covers: VR-0031
 package notyet
 
 import "fmtx"  // ERROR "package fmtx not found: it is not in the module errors and not in the standard library"

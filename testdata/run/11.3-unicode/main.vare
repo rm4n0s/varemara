@@ -1,8 +1,8 @@
 // The package unicode (step 11.3): what kind of character a rune is,
 // its other cases, and the tables of the Unicode Character Database by
 // their names. The tables are constant data of the program: nothing
-// builds them when it starts, and a search by name is a search in a
-// sorted array, where Go has a map.
+// builds them when it starts, and a search by name is a search in a sorted array, where Go has a map.
+// covers: VL-0032 VR-1532
 package main
 
 import "unicode"

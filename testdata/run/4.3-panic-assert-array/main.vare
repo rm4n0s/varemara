@@ -1,5 +1,5 @@
-// The message of a failed assertion names the types as the source
-// writes them, with the package.
+// The message of a failed assertion names the types as the source writes them, with the package.
+// covers: VR-0239 VR-0503 VR-0501 VR-1595
 package main
 
 type Celsius float64

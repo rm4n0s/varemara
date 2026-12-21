@@ -1,8 +1,8 @@
 // A program that the rules of Varemara allow is built, whatever the C
 // compiler thinks of it (SPEC §16.5): comparisons that are always true,
-// assignments of a variable to itself, a function that calls itself on
-// every path, code that is never reached, a block of the heap that is
+// assignments of a variable to itself, a function that calls itself on every path, code that is never reached, a block of the heap that is
 // used without asking whether it is nil. None of the doubtful paths runs.
+// covers: VR-1557 VR-1558
 package main
 
 import (

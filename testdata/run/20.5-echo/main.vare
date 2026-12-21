@@ -1,5 +1,5 @@
-// A server on the loopback address that answers each line with the line in
-// capitals, ten clients at once, and the ways that a connection fails.
+// A server on the loopback address that answers each line with the line in capitals, ten clients at once, and the ways that a connection fails.
+// covers: VL-0104
 package main
 
 import (

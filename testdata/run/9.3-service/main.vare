@@ -1,7 +1,7 @@
 // The first example of SPEC §3.5: work on another thread, and an error
 // that reads as if the work had been called. The route of the thread
-// continues the route of the function that started it (SPEC §12.1), and
-// the functions of the package thread are no steps (SPEC §12.3).
+// continues the route of the function that started it (SPEC §12.1), and the functions of the package thread are no steps (SPEC §12.3).
+// covers: VR-1046 VR-1112
 package main
 
 import "thread"

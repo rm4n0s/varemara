@@ -1,5 +1,5 @@
-// Storing a vector in a slice that has no room for it is a panic, and
-// nothing is written.
+// Storing a vector in a slice that has no room for it is a panic, and nothing is written.
+// covers: VR-0375 VR-0501 VR-1595
 package main
 
 import "simd"

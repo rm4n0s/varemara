@@ -292,7 +292,9 @@ func commentedTests(root, file string) ([]commentedTest, error) {
 }
 
 // firstComment returns the rules that the first comment of a file names:
-// the lines of // at its start.
+// the lines of // at its head, which may stand above its package clause,
+// under it, or both, up to the first line that is neither a comment, nor
+// empty, nor the package clause.
 func firstComment(root, file string) ([]string, int, error) {
 	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
 	if err != nil {
@@ -301,7 +303,11 @@ func firstComment(root, file string) ([]string, int, error) {
 	var rules []string
 	line := 0
 	for i, l := range strings.Split(string(data), "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(l), "//") {
+		t := strings.TrimSpace(l)
+		if t == "" || strings.HasPrefix(l, "package ") {
+			continue
+		}
+		if !strings.HasPrefix(t, "//") {
 			break
 		}
 		if c := coversRe.FindStringSubmatch(l); c != nil {
@@ -342,7 +348,9 @@ func readDir(dir string) ([]os.DirEntry, error) {
 	return entries, nil
 }
 
-// firstVare is the first .vare file of a directory by name, or "".
+// firstVare is the first .vare file of a directory by name, or, when it
+// has none, the first one below it in the order of a walk (a program that is
+// a module of several packages), as a path from dir with slashes; or "".
 func firstVare(dir string) (string, error) {
 	entries, err := readDir(dir)
 	if err != nil {
@@ -353,7 +361,25 @@ func firstVare(dir string) (string, error) {
 			return e.Name(), nil
 		}
 	}
-	return "", nil
+	first := ""
+	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if first == "" && !d.IsDir() && strings.HasSuffix(d.Name(), ".vare") {
+			rel, err := filepath.Rel(dir, p)
+			if err != nil {
+				return err
+			}
+			first = filepath.ToSlash(rel)
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if err != nil {
+		return "", errors.NewErr(tagTestsWalkFailed, err).SetMetadata("dir", dir)
+	}
+	return first, nil
 }
 
 // packageDirs returns the directories below a tree that have a test file of
@@ -394,4 +420,5 @@ const (
 	tagUnknownRule     = "UnknownRule"
 	tagBadCovers       = "BadCovers"
 	tagTestsReadFailed = "TestsReadFailed"
+	tagTestsWalkFailed = "TestsWalkFailed"
 )

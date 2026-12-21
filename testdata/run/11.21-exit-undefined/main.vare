@@ -1,7 +1,7 @@
 package main
 
-// A case of TestExitCode of flag_test.go: a flag that is not defined ends
-// the program with 2.
+// A case of TestExitCode of flag_test.go: a flag that is not defined ends the program with 2.
+// covers: VL-0101
 import (
 	"flag"
 	"os"

@@ -1,8 +1,8 @@
 // The hashes of the keys of a map have a seed of random bytes, which a program gets
 // when it starts, as Go's have: two runs of one program place the same keys in
 // different places of the index table. The program looks into that table, which no
-// program does, and starts itself for the second and the third run. What a map is
-// read in does not change: it is the order of the keys (SPEC §5).
+// program does, and starts itself for the second and the third run. What a map is read in does not change: it is the order of the keys (SPEC §5).
+// covers: VR-0157
 package main
 
 import (

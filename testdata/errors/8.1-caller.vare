@@ -1,6 +1,6 @@
 // What the checker refuses of //vare:caller (step 8.1, SPEC §4.5): the
-// directive is for a function with a body and without type parameters,
-// and takes no argument.
+// directive is for a function with a body and without type parameters, and takes no argument.
+// covers: VR-0064
 package main
 
 import "runtime"

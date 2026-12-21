@@ -1,7 +1,7 @@
 // Generic functions (SPEC §5.3): a function with type parameters is
 // used with its type arguments written out, and the compiler makes one
-// copy for each set of them. A type argument must satisfy its constraint:
-// any, comparable, or an interface with methods.
+// copy for each set of them. A type argument must satisfy its constraint: any, comparable, or an interface with methods.
+// covers: VR-0310 VR-0351
 package main
 
 import "mem"

@@ -1,7 +1,7 @@
 // Threads that are given up (SPEC §12.1): a detached thread frees what
-// Start took when its function returns, and its error is freed unread.
-// The program waits for the threads with a mutex and a condition
+// Start took when its function returns, and its error is freed unread. The program waits for the threads with a mutex and a condition
 // variable of the runtime, which the package sync has from step 9.4 on.
+// covers: VR-1051 VR-1052
 package main
 
 import (

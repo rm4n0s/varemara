@@ -1,6 +1,6 @@
 // What free refuses of a string (step 53.8, SPEC §11.2).
 package main
-
+// covers: VR-0962
 import "mem"
 
 type Name string

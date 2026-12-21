@@ -1,8 +1,8 @@
 // A struct that has complex numbers, seen by encoding/json through its
 // shape (SPEC §21, step 39.2): the two kinds of a complex number are known
 // to the library, which has no JSON for them, as Go's package has none: the
-// error Unsupported names the type and the field. The program counts its
-// blocks: none is left.
+// error Unsupported names the type and the field. The program counts its blocks: none is left.
+// covers: VR-2157
 package main
 
 import (

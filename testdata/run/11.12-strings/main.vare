@@ -3,8 +3,8 @@
 // the memory (std/strings/PORT.md): a function that returns a new string
 // takes an allocator, and the program frees what it asked for with
 // strings.Free; a part of a string (Trim, Cut, an element of Split) is
-// never freed. Go's "+" of strings is strings.Concat, and its conversions
-// are functions.
+// never freed. Go's "+" of strings is strings.Concat, and its conversions are functions.
+// covers: VL-0087 VR-0958
 package main
 
 import (

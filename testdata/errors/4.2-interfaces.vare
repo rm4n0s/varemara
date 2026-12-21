@@ -1,6 +1,6 @@
 // Interface types and what can be put into them (SPEC §5.1, §6).
 package p
-
+// covers: VR-0224 VR-0230 VR-0233
 type Shape interface {
 	Area() int
 	Name() string

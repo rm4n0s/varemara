@@ -1,8 +1,8 @@
 // What a build with -no-simd has the same as a default one (SPEC §17.4): the
 // results of the functions of the library, the cases in which they fail and
 // the routes of their errors. The texts are long enough for the versions with
-// vectors. What stands below a function, the route that an allocator reads and
-// the sizes that it is asked for, is not asked here.
+// vectors. What stands below a function, the route that an allocator reads and the sizes that it is asked for, is not asked here.
+// covers: VR-1713 VR-1714
 package main
 
 import (

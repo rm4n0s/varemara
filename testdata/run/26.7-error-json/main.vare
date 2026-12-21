@@ -1,8 +1,8 @@
 // An error as JSON, and back (step 26.7, SPEC §9.8): err.Json() writes it
 // and errors.FromJson makes an error of it again, which is asked, copied
 // and passed on as any other. The error that comes back has the program's
-// tag when the program has one tag with the name at the function of the
-// step that failed, and a tag from outside otherwise.
+// tag when the program has one tag with the name at the function of the step that failed, and a tag from outside otherwise.
+// covers: VR-0770 VR-0789 VR-0795
 package main
 
 import (

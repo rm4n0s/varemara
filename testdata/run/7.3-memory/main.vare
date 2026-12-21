@@ -3,8 +3,8 @@
 // record (40 bytes), a step for each function of the route (24 each),
 // a pair for each key (32 each) and the bytes of the strings among the
 // values. Nothing else is asked of the allocator. Without an allocator,
-// or when it has no memory, the error is the fail statement itself: it
-// still has its tag.
+// or when it has no memory, the error is the fail statement itself: it still has its tag.
+// covers: VR-0720 VR-0721 VR-0722 VR-0723
 package main
 
 import "mem"

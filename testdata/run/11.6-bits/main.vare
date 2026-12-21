@@ -3,8 +3,8 @@
 // numbers of a generator), and the bits of what it answers go into a
 // hash, one line for a function. The same program in Go, with the
 // bodies of Go's package that are written in Go (and not the assembly
-// that Go has for some processors), prints want.txt: a line that
-// differs is a function that does not give Go's result somewhere.
+// that Go has for some processors), prints want.txt: a line that differs is a function that does not give Go's result somewhere.
+// covers: VL-0035 VR-0516
 package main
 
 import m "math"

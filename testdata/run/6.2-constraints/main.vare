@@ -1,7 +1,7 @@
 // Constraints with lists of types (SPEC §5.3): "int | string" lets those
 // two types stand for the type parameter, "~int" every type that is made
-// of int. Inside the copy for a type argument the operators of that type
-// work, because the copy is checked with the type in place.
+// of int. Inside the copy for a type argument the operators of that type work, because the copy is checked with the type in place.
+// covers: VR-0310
 package main
 
 type Signed interface {

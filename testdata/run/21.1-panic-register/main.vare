@@ -1,6 +1,7 @@
 package main
 
 // RegisterHash for a number that is no hash function.
+// covers: VL-0043 VR-0501 VR-1595
 import "crypto"
 
 func main() { crypto.RegisterHash(crypto.Hash(0), nil) }

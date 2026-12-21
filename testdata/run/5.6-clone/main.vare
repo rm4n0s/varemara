@@ -1,6 +1,6 @@
 // clone (SPEC §5.2): a function value with its own copies of the
-// variables that it uses, in one block of an allocator, which lives until
-// it is freed. A tracking allocator counts the blocks.
+// variables that it uses, in one block of an allocator, which lives until it is freed. A tracking allocator counts the blocks.
+// covers: VR-0254 VR-0255 VR-0257 VR-0258 VR-0259
 package main
 
 import "mem"

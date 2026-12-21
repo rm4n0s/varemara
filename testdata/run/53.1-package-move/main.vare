@@ -1,7 +1,7 @@
 // A variable of a package that is given an error from a place takes it,
 // as a variable of a function does: the place is left nil (SPEC §9.6).
-// Each error here is freed through its new holder and then through the
-// place that it came from, which must be a free of nil.
+// Each error here is freed through its new holder and then through the place that it came from, which must be a free of nil.
+// covers: VR-0738 VR-0745
 package main
 
 func broken(key string) cant Broken {

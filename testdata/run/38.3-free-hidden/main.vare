@@ -3,8 +3,8 @@
 // or two of one depth) is never written by Unmarshal, so it may hold a
 // constant string or memory of another allocator, and Free leaves it alone.
 // Before, Free gave it back: the abort of the C library for a block that the
-// heap does not have, and a count of frees of what is no block under the
-// tracking allocator.
+// heap does not have, and a count of frees of what is no block under the tracking allocator.
+// covers: VR-1798 VL-0128
 package main
 
 import (

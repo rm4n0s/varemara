@@ -1,6 +1,6 @@
 // What an import, and a name of another package, can do wrong.
 package main
-
+// covers: VR-0007 VR-0016
 import (
 	"example.com/imports/shapes"
 	"example.com/imports/missing"       // ERROR "package example.com/imports/missing not found: the module example.com/imports has no directory "

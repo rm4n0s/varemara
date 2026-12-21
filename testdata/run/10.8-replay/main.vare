@@ -3,8 +3,8 @@
 // read back. Then the program plays the take again from the tape alone:
 // to the end with the rules of the recording (the replay follows it), to
 // the tick before the second jump (a test stands in that moment), and
-// with a rule that has changed since, which Diverged finds with the tick
-// and the routes.
+// with a rule that has changed since, which Diverged finds with the tick and the routes.
+// covers: VR-0896 VR-0901 VR-0911
 package main
 
 import "destiny"

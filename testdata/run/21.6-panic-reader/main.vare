@@ -1,7 +1,7 @@
 package main
 
-// TestReadError of rand_test.go of crypto/rand: a Reader that fails ends the
-// program. Nobody goes on with a key of zeros.
+// TestReadError of rand_test.go of crypto/rand: a Reader that fails ends the program. Nobody goes on with a key of zeros.
+// covers: VL-0063 VR-0501 VR-1595
 import "crypto/rand"
 
 type broken struct{}

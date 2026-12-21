@@ -1,7 +1,7 @@
-// An exported function starts with an empty context (SPEC §13.2): no
-// allocator, no temporary one, and a route that starts with itself. A failure
+// An exported function starts with an empty context (SPEC §13.2): no allocator, no temporary one, and a route that starts with itself. A failure
 // in it has the reduced form of SPEC §9.4. Once it sets an allocator over a
 // buffer of its own, the same failure has its whole route and its metadata.
+// covers: VR-1151
 package main
 
 import (

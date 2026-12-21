@@ -1,8 +1,8 @@
 // The layout of structs (SPEC §5): that of C, with the fields in the
 // order written, and no padding with //vare:packed. unsafe.Sizeof,
 // Alignof and Offsetof print what the compiler worked out, and the C that
-// it writes asks the C compiler for the same numbers in a static check
-// for every struct: a different answer would stop the build.
+// it writes asks the C compiler for the same numbers in a static check for every struct: a different answer would stop the build.
+// covers: VR-0169 VR-0196 VR-0198
 package main
 
 import "unsafe"

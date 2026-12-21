@@ -1,5 +1,5 @@
-// A division of zero by zero is a panic like any other: nothing is worked
-// out before the program runs.
+// A division of zero by zero is a panic like any other: nothing is worked out before the program runs.
+// covers: VR-0511 VR-0501 VR-1595
 package main
 
 func div(a, b int16) int16 { return a / b }

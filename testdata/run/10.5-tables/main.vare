@@ -1,8 +1,8 @@
 // Tables of a package (SPEC §16.5): a variable whose value is a literal
 // of constants is constant data of the program, in place before anything
 // runs. It reads as any variable does, and it can still be written to.
-// A literal with a part that is worked out is filled when the program
-// starts, as before.
+// A literal with a part that is worked out is filled when the program starts, as before.
+// covers: VR-1526 VR-1531
 package main
 
 type pair struct {

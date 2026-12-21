@@ -3,8 +3,8 @@
 // program prints in Go 1.27.3. What differs is written in
 // std/math/rand/PORT.md: a Rand is a value with Free, which gives back the
 // source that NewSource made; NewZipf and Perm take an allocator and their
-// results are freed; and Seed works, where Go's does nothing unless the
-// environment asks for it.
+// results are freed; and Seed works, where Go's does nothing unless the environment asks for it.
+// covers: VL-0037
 package main
 
 import (

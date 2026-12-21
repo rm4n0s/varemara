@@ -1,6 +1,6 @@
 // The program prints what crypto/x509 reads from certificates of the web, from one with
-// every field, from a revocation list and from keys, and what Verify and VerifyHostname
-// say of a chain. The same program in Go prints the same.
+// every field, from a revocation list and from keys, and what Verify and VerifyHostname say of a chain. The same program in Go prints the same.
+// covers: VL-0057 VL-0059 VL-0058 VL-0064 VL-0061 VL-0062 VL-0077 VL-0075 VL-0041
 package main
 
 import (

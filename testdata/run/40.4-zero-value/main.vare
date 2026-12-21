@@ -1,5 +1,5 @@
-// The Elem of a nil pointer is the zero Value, and every setter of it panics
-// with Go's text (step 40.4, SPEC §24.6).
+// The Elem of a nil pointer is the zero Value, and every setter of it panics with Go's text (step 40.4, SPEC §24.6).
+// covers: VL-0140 VR-2180 VR-0501 VR-1595
 package main
 
 import (

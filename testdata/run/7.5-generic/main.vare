@@ -3,8 +3,8 @@
 // parameter is copied like any other, never moved and never freed. So an
 // error that is given to a type parameter is handed over, and leaves its
 // variable; and what comes back through a type parameter is held by
-// nothing, until it is put into a variable that is declared as an error
-// or freed by hand.
+// nothing, until it is put into a variable that is declared as an error or freed by hand.
+// covers: VR-0764 VR-0765 VR-0766 VR-0767
 package main
 
 import "mem"

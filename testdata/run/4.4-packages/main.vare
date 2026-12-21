@@ -1,6 +1,6 @@
 // A default value is an expression of the package that declares the
-// function, worked out in the function that calls it: the caller need
-// not see the names it uses.
+// function, worked out in the function that calls it: the caller need not see the names it uses.
+// covers: VR-0436 VR-0441
 package main
 
 import "example.com/shop/store"

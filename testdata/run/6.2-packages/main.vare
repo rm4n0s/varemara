@@ -1,6 +1,6 @@
 // Constraints and generic functions of another package (SPEC §5.3): the
-// type arguments are worked out where the call stands, and the copy is
-// checked in the package that declares the function.
+// type arguments are worked out where the call stands, and the copy is checked in the package that declares the function.
+// covers: VR-0322
 package main
 
 import "example.com/calc/num"

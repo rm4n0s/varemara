@@ -1,6 +1,6 @@
 // Calls of functions with fixed parameters, and return statements.
 package p
-
+// covers: VR-3135 VR-0418 VR-0419
 type Celsius float64
 
 func none()                    {}

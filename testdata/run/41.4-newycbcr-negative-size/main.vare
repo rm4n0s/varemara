@@ -1,5 +1,5 @@
-// image.NewYCbCr panics for a rectangle with a negative height: its own check,
-// beside the one of the other New functions, because it has three planes.
+// image.NewYCbCr panics for a rectangle with a negative height: its own check, beside the one of the other New functions, because it has three planes.
+// covers: VL-0146 VR-0501 VR-1595
 package main
 
 import "image"

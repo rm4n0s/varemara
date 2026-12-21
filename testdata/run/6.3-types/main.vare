@@ -1,6 +1,6 @@
 // Generic types (SPEC §5.3): a type with type parameters is a type of
-// its own for every set of type arguments, with its own copy of each
-// method that the program uses.
+// its own for every set of type arguments, with its own copy of each method that the program uses.
+// covers: VR-0310
 package main
 
 import (

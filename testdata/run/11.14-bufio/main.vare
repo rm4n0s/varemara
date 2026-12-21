@@ -4,8 +4,8 @@
 // std/bufio/PORT.md: a Reader, a Writer and a Scanner are values with
 // Free; a method returns its bytes or fails, so that the last line of a
 // text comes without an error and the end at the call after it; a split
-// function has a third result where Go's returns ErrFinalToken; and the
-// text of a Scanner is a view.
+// function has a third result where Go's returns ErrFinalToken; and the text of a Scanner is a view.
+// covers: VL-0089
 package main
 
 import (

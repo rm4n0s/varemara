@@ -1,10 +1,10 @@
 // print and println write a float as Go 1.27 does (SPEC §4.4): the
 // shortest text that reads back as the same value of its type, with an
-// exponent below 1e-4 and from 1e21 on. The lines of this program are
-// the lines that the same program prints in Go 1.27.3.
+// exponent below 1e-4 and from 1e21 on. The lines of this program are the lines that the same program prints in Go 1.27.3.
 //
 // The program imports nothing: the compiler gives it the package that
 // formats a float, internal/strconv, because it prints one.
+// covers: VR-0046 VR-0047 VR-0050
 package main
 
 type Celsius float32

@@ -1,8 +1,8 @@
 // The csv package against Go's: what the Reader makes of every text of up to
 // six characters of `a`, a comma, a quote, a new line and a carriage return,
 // with four sets of its options. A line of the output is a hash of the records,
-// of the positions of their fields, of the offsets and of the errors with their
-// positions, and want.txt is what the same program written in Go prints.
+// of the positions of their fields, of the offsets and of the errors with their positions, and want.txt is what the same program written in Go prints.
+// covers: VL-0076
 package main
 
 import (

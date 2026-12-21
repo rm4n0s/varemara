@@ -1,8 +1,8 @@
 // The operators of vectors (SPEC §5.4), each for every element type at its
-// edges, against the same operation on single numbers: the result of a
-// vector is that of its elements, with any backend, with vector
+// edges, against the same operation on single numbers: the result of a vector is that of its elements, with any backend, with vector
 // instructions and with -no-simd. A line has the number of elements that
 // were compared, how many were different, and a sum over all results.
+// covers: VR-1559 VR-0406
 package main
 
 import (

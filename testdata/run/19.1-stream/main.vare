@@ -1,8 +1,8 @@
 // JSON from a stream and to one (SPEC §17): a Decoder reads one value
 // after the other, as a struct, into an interface, or token by token; an
 // Encoder writes them. What goes into an interface is memory of the
-// allocator, and Free gives it back. The program counts its blocks: none
-// is left.
+// allocator, and Free gives it back. The program counts its blocks: none is left.
+// covers: VL-0128 VR-1686
 package main
 
 import (

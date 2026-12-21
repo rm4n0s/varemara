@@ -1,8 +1,8 @@
 // The type of a method (Method.Type, with the receiver first) is a type that no
 // variable has, and the program has no description of the pointer to it, as a
 // program cannot make a type while it runs: its name, its parameters and what
-// Implements says of the methods stay, and PointerTo of it is a panic (M40
-// review, finding 6).
+// Implements says of the methods stay, and PointerTo of it is a panic (M40 review, finding 6).
+// covers: VR-1810 VR-1833 VR-0501 VR-1595
 package main
 
 import (

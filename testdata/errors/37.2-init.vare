@@ -1,6 +1,6 @@
 // A function init (SPEC §6) has no parameters, no results and no cant, and the
-// program cannot call it or name it. No other declaration of a package has the
-// name.
+// program cannot call it or name it. No other declaration of a package has the name.
+// covers: VR-0471 VR-0473
 package main
 
 import init "mem" // ERROR "cannot import package as init - init must be a func"

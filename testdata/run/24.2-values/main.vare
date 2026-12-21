@@ -1,7 +1,7 @@
 // A vector is a value (SPEC §5.4): a parameter, a result, a field, an
 // element, a value of a map, a variable of a closure and of its clone, a
-// value in an interface, a type argument. Its address is a multiple of its
-// size, with the memory of every allocator too.
+// value in an interface, a type argument. Its address is a multiple of its size, with the memory of every allocator too.
+// covers: VR-0357
 package main
 
 import (

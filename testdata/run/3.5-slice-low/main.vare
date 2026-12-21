@@ -1,4 +1,5 @@
 // The lower bound of a slice expression may not be above the upper one.
+// covers: VR-1032 VR-0501 VR-1595
 package main
 
 func cut(s []int, lo, hi int) []int { return s[lo:hi] }

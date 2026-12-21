@@ -1,6 +1,7 @@
 package main
 
 // ConstantTimeCopy of two slices that have not the same length.
+// covers: VL-0044 VR-0501 VR-1595
 import "crypto/subtle"
 
 func main() {

@@ -1,8 +1,8 @@
 // A program for "varemara cant" (step 7.9, SPEC §16.1): functions that
 // call each other in a circle, an error that is looked at and passed on
 // with fail, one that is returned as a result, one that is handled and
-// goes nowhere, and a function value. The command draws what each
-// function can't do; the program itself walks a small tree.
+// goes nowhere, and a function value. The command draws what each function can't do; the program itself walks a small tree.
+// covers: VR-0642 VR-0645
 package main
 
 import "mem"

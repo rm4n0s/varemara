@@ -1,5 +1,5 @@
-// An index is checked against the length of a slice, not against its
-// capacity.
+// An index is checked against the length of a slice, not against its capacity.
+// covers: VR-0115 VR-1031 VR-0501 VR-1595
 package main
 
 func at(s []int, i int) int { return s[i] }

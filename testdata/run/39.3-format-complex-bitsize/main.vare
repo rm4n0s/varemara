@@ -1,8 +1,8 @@
 // strconv.FormatComplex panics for a bit size that is neither 64 nor 128,
 // as in Go, whose TestFormatComplexInvalidBitSize recovers from it. A
 // panic ends a program here (SPEC §7): this program must end with the
-// message of the panic and the exit code 2, after the lines of the
-// sizes that are legal.
+// message of the panic and the exit code 2, after the lines of the sizes that are legal.
+// covers: VL-0084 VR-0501 VR-1595
 package main
 
 import "strconv"

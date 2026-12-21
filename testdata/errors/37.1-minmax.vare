@@ -1,6 +1,6 @@
 // min and max (SPEC §4.4) take one or more values of one ordered type.
 package main
-
+// covers: VR-0036
 type point struct{ x, y int }
 
 type meters int

@@ -1,6 +1,6 @@
 // The checks of indexes and of slice bounds let through everything that
-// is allowed (SPEC §11.5): the first and the last element, an empty slice
-// at every place, a slice up to its capacity.
+// is allowed (SPEC §11.5): the first and the last element, an empty slice at every place, a slice up to its capacity.
+// covers: VR-0086 VR-0115 VR-1031 VR-1032
 package main
 
 func at(s []int, i int) int { return s[i] }

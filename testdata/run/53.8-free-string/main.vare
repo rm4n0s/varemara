@@ -1,8 +1,8 @@
 // free of a string (step 53.8, SPEC §11.2): free(s) and free(s, a) give
 // the bytes of s back as they give back a slice. The empty string is
 // nobody's block, and a deferred free uses the allocator that the context
-// has at the defer statement. Every block is counted by a tracking
-// allocator, which holds nothing at the end.
+// has at the defer statement. Every block is counted by a tracking allocator, which holds nothing at the end.
+// covers: VR-0963
 package main
 
 import (

@@ -1,6 +1,7 @@
 package main
 
 // A counter that goes back would use the key stream twice.
+// covers: VL-0055 VR-0501 VR-1595
 import "crypto/chacha20"
 
 func main() {

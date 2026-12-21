@@ -1,6 +1,6 @@
 // A route in the source may end with an outcome (SPEC §8.6, §10.1): the
-// route of a leaf. The tag at the end is one of the last step, of its
-// cant list or of its grows list.
+// route of a leaf. The tag at the end is one of the last step, of its cant list or of its grows list.
+// covers: VR-0638
 package main
 
 import "destiny"

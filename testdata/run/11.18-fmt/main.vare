@@ -3,8 +3,8 @@
 // Go has without complex numbers and channels (structs, pointers,
 // arrays, slices, maps in the order of their keys, interfaces), and the
 // methods String, GoString and Format. The lines of this program are the
-// lines that the same program prints in Go 1.27.3, written there without
-// the lines that free memory and with Sprintf for Tprintf.
+// lines that the same program prints in Go 1.27.3, written there without the lines that free memory and with Sprintf for Tprintf.
+// covers: VL-0099 VR-1804 VR-1678
 package main
 
 import (

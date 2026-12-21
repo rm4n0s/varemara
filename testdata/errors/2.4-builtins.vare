@@ -1,6 +1,6 @@
 // len, cap and copy on arrays and slices, and range.
 package p
-
+// covers: VR-3135 VR-0035
 type Point struct{ X, Y int }
 
 func arr() [3]int { return [3]int{} }

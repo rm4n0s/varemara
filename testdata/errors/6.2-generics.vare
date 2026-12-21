@@ -1,5 +1,5 @@
-// What the checker says about constraints with lists of types and about
-// type arguments that are worked out from a call (step 6.2, SPEC §5.3).
+// What the checker says about constraints with lists of types and about type arguments that are worked out from a call (step 6.2, SPEC §5.3).
+// covers: VR-0284 VR-0285 VR-0288 VR-0293 VR-0308 VR-0309
 package main
 
 type Integer interface {

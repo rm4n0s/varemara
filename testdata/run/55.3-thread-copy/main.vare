@@ -2,8 +2,8 @@
 // AI_GUIDE T1): the variables that the literal uses are copies, and so is the
 // variable that &x names inside it. What a thread shall change for others it
 // gets as a pointer made outside the literal. A closure that is not cloned
-// uses the variables where they are (SPEC §5.2). This is the rule, not a bug
-// (QUESTIONS 522); the program holds the rule.
+// uses the variables where they are (SPEC §5.2). This is the rule, not a bug (QUESTIONS 522); the program holds the rule.
+// covers: VR-0254 VL-0013
 package main
 
 import (

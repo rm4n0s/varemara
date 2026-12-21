@@ -2,8 +2,8 @@
 // right behind its own variables and behind the packages that it imports,
 // which come in the order of the import declarations (zed before alpha here,
 // not the order of their names), each once; the files of a package come in
-// the order of their names, the functions of a file from top to bottom, and
-// the variables of every file before the first init of the package.
+// the order of their names, the functions of a file from top to bottom, and the variables of every file before the first init of the package.
+// covers: VR-0474 VR-1514
 package main
 
 import (

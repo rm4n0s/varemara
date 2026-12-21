@@ -4,8 +4,8 @@
 // slices, structs of every size (the small ones in registers and the big ones
 // in memory), interfaces, complex numbers, several results, and more
 // arguments than the registers of the processor have. What it prints is what
-// the same program prints in Go, but for the lines that free the results,
-// which Go has no memory for.
+// the same program prints in Go, but for the lines that free the results, which Go has no memory for.
+// covers: VR-1488 VR-2208
 package main
 
 import (

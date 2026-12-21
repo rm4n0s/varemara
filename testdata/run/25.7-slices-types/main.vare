@@ -1,7 +1,7 @@
 // The functions of slices that have versions with vectors, used by a program
 // with element types of its own: a generic function of the standard library
-// asks what its element type is with runtime.TypeOf, which a program may not
-// call itself.
+// asks what its element type is with runtime.TypeOf, which a program may not call itself.
+// covers: VL-0082
 package main
 
 import "slices"

@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/html/example_test.go.
+// covers: VL-0125
 
 // The two examples of Go's package html, and some entities behind them.
 package main

@@ -1,5 +1,5 @@
-// The rules of //vare:extern (SPEC §14.1, P23): a function of C has no
-// body, cannot fail, and takes and returns only numbers and pointers.
+// The rules of //vare:extern (SPEC §14.1, P23): a function of C has no body, cannot fail, and takes and returns only numbers and pointers.
+// covers: VR-1158 VR-1162
 package p
 
 import "unsafe"

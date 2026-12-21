@@ -1,5 +1,5 @@
-// A value is assigned to a variable only when its type is assignable: Set of
-// a string to an int panics with Go's text (step 40.4, SPEC §24.6).
+// A value is assigned to a variable only when its type is assignable: Set of a string to an int panics with Go's text (step 40.4, SPEC §24.6).
+// covers: VL-0140 VR-2180 VR-0501 VR-1595
 package main
 
 import (

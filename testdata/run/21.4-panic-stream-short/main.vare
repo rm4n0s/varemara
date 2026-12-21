@@ -1,7 +1,7 @@
 package main
 
-// OutOfBoundsWrite of cryptotest/stream.go and issue21104_test.go of crypto: dst
-// is shorter than src, whatever is behind it.
+// OutOfBoundsWrite of cryptotest/stream.go and issue21104_test.go of crypto: dst is shorter than src, whatever is behind it.
+// covers: VL-0054 VR-0501 VR-1595
 import (
 	"crypto/aes"
 	"crypto/cipher"

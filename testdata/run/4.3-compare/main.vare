@@ -1,6 +1,6 @@
 // Two values of interface types are equal when both hold nothing, or
-// when they hold the same type and equal values of it (SPEC §5.1). A
-// value that is compared with an interface goes into one first.
+// when they hold the same type and equal values of it (SPEC §5.1). A value that is compared with an interface goes into one first.
+// covers: VR-0244 VR-0245
 package main
 
 import "unsafe"

@@ -1,7 +1,7 @@
 package main
 
-// TestRegisterHashLimits of crypto_test.go: MLDSAMu is a number of a hash
-// function, and no hash function.
+// TestRegisterHashLimits of crypto_test.go: MLDSAMu is a number of a hash function, and no hash function.
+// covers: VL-0043 VR-0501 VR-1595
 import "crypto"
 
 func main() {

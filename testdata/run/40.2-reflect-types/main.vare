@@ -4,8 +4,8 @@
 // Comparable and PointerTo, for the types of one program. What it prints is
 // what the same program prints in Go (its golden output was compared with it,
 // after the lines that free the index of a field, which Go has no memory
-// for, were dropped), but for the size of a function value, which is two
-// words here (SPEC §21) and one in Go.
+// for, were dropped), but for the size of a function value, which is two words here (SPEC §21) and one in Go.
+// covers: VL-0140
 package main
 
 import (

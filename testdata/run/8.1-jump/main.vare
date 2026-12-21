@@ -1,8 +1,8 @@
 // Jumping back (step 8.1, SPEC §15): runtime.JumpSave notes where a
 // function stands, and runtime.Jump, three calls below, goes back there.
 // The deferred calls of the functions in between do not run, and the
-// route is put back by hand. It is how t.Fatalf of the package testing
-// ends a test; a program has fail and try.
+// route is put back by hand. It is how t.Fatalf of the package testing ends a test; a program has fail and try.
+// covers: VL-0001
 package main
 
 import "runtime"

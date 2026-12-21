@@ -7,11 +7,11 @@
 // function that returns a new path takes an allocator (here the temporary
 // one, which the program never frees, and for a few the allocator of the
 // context, to show the free); Match, Glob, Rel and Localize fail with a
-// tag; the function of a walk returns false where Go's returns SkipDir,
-// and gets no error.
+// tag; the function of a walk returns false where Go's returns SkipDir, and gets no error.
 //
 // The program works in a directory of its own under the directory for
 // temporary files, which it removes; its name is in no line.
+// covers: VL-0091 VL-0093
 package main
 
 import (

@@ -1,8 +1,8 @@
 // A function that an error leaves through takes its step off the route
 // like one that returns (step 7.2, SPEC §8.2, §9.1): after errors that
 // passed through three functions, through a function with a copy of the
-// context and through deferred calls, the route of a panic has only the
-// steps that run.
+// context and through deferred calls, the route of a panic has only the steps that run.
+// covers: VR-0658 VR-0678 VR-0501 VR-1595
 package main
 
 import "mem"

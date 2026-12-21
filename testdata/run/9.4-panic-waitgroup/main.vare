@@ -1,5 +1,5 @@
-// A WaitGroup counts down to zero and not below (SPEC §12.2): one Done
-// too many is a panic, as in Go.
+// A WaitGroup counts down to zero and not below (SPEC §12.2): one Done too many is a panic, as in Go.
+// covers: VR-1092 VR-0501 VR-1595
 package main
 
 import "sync"

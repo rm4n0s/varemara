@@ -1,5 +1,5 @@
-// The messages of net/http, without its client and its server: one thread writes
-// requests and reads the responses, another one answers. io.Pipe joins them.
+// The messages of net/http, without its client and its server: one thread writes requests and reads the responses, another one answers. io.Pipe joins them.
+// covers: VL-0108
 package main
 
 import (

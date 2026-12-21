@@ -1,5 +1,5 @@
-// new without an allocator ends the program (SPEC §11.2): a context
-// without one has no memory.
+// new without an allocator ends the program (SPEC §11.2): a context without one has no memory.
+// covers: VR-0968 VR-0966 VR-0501 VR-1595
 package main
 
 func main() {

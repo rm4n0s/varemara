@@ -1,5 +1,5 @@
-// Methods and other packages: a method is declared in the package of its
-// type, and one that is not exported stays there.
+// Methods and other packages: a method is declared in the package of its type, and one that is not exported stays there.
+// covers: VR-0418
 package main
 
 import "methods/shapes"

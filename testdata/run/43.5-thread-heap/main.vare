@@ -2,8 +2,8 @@
 // and writes the memory profile of it when they have ended (step 43.5, SPEC
 // §25.6). The threads share context.allocator (SPEC §12.1), so the tracker is
 // guarded; the profile reads it when no thread uses it any more. The program is
-// run with the thread sanitizer (the file tsan), which finds a read of the notes
-// of the tracker that is not ordered after the writes of the threads.
+// run with the thread sanitizer (the file tsan), which finds a read of the notes of the tracker that is not ordered after the writes of the threads.
+// covers: VR-2379 VR-2399
 package main
 
 import (

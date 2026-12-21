@@ -1,5 +1,5 @@
-// What the checker says about functions that can fail and about try
-// (step 7.2, SPEC §9.1).
+// What the checker says about functions that can fail and about try (step 7.2, SPEC §9.1).
+// covers: VR-0649 VR-0650 VR-0652 VR-0659 VR-0660
 package main
 
 type Reader interface {

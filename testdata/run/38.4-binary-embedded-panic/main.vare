@@ -1,8 +1,8 @@
 package main
 
 // Step 38.4, question 304: Read goes into an embedded struct that is not exported
-// (its exported fields can be set), and is a panic for an embedded type that is no
-// struct and not exported, as it is in Go: reflect cannot set it.
+// (its exported fields can be set), and is a panic for an embedded type that is no struct and not exported, as it is in Go: reflect cannot set it.
+// covers: VR-2125 VL-0074 VR-0501 VR-1595
 import (
 	"bytes"
 	"encoding/binary"

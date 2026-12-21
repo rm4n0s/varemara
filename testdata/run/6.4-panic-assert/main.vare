@@ -1,6 +1,6 @@
 // The name of an instance of a generic type is the type as a program
-// writes it, with the package of every name (step 6.4, SPEC §21): the
-// message of a failed assertion has both.
+// writes it, with the package of every name (step 6.4, SPEC §21): the message of a failed assertion has both.
+// covers: VR-0239 VR-1837 VR-0501 VR-1595
 package main
 
 import "example.com/names/box"

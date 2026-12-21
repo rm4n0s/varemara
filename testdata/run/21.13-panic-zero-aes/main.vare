@@ -1,5 +1,5 @@
-// A program that drops the error of aes.NewCipher has a Block without a key. In Go it
-// has nil, and the first use panics; here it did encrypt, with no key.
+// A program that drops the error of aes.NewCipher has a Block without a key. In Go it has nil, and the first use panics; here it did encrypt, with no key.
+// covers: VL-0053 VR-0501 VR-1595
 package main
 
 import "crypto/aes"

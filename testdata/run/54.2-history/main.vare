@@ -2,8 +2,8 @@
 // (step 54.2, SPEC §11.4 and §27.1): the evidence of an address is that of
 // its latest life, FreeAll and a Resize that moves retire the old
 // addresses with their reasons, and several threads share one guarded
-// tracker. Nothing here prints an address or depends on the order of
-// threads.
+// tracker. Nothing here prints an address or depends on the order of threads.
+// covers: VR-2520 VR-1021
 package main
 
 import (

@@ -1,6 +1,6 @@
 // What later steps implement, continued: the forms of range, of an index
-// and of a literal, the expressions and the statements. A variable that is
-// used only in such a place counts as used.
+// and of a literal, the expressions and the statements. A variable that is used only in such a place counts as used.
+// covers: VR-0031
 package notyet
 
 var dyn [dynamic]int

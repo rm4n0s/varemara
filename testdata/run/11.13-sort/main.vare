@@ -2,8 +2,8 @@
 // (example_test.go, example_interface_test.go, example_keys_test.go,
 // example_search_test.go): the lines of this program are the lines that
 // the same calls print in Go 1.27.3. Nothing here takes memory but the
-// lines that are printed: the sorting is in place, the closures are those
-// of main (SPEC §5.2), and Reverse returns a value.
+// lines that are printed: the sorting is in place, the closures are those of main (SPEC §5.2), and Reverse returns a value.
+// covers: VL-0088
 package main
 
 import (

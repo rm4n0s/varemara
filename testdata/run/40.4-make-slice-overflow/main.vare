@@ -1,7 +1,7 @@
 // MakeSlice checks its arguments: a negative length, a length above the
 // capacity, and a size that does not fit in memory (step 40.4, SPEC §24.6).
-// Go panics for the last too, with the text of its runtime ("allocation size
-// out of range"); here the text is that of MakeSlice.
+// Go panics for the last too, with the text of its runtime ("allocation size out of range"); here the text is that of MakeSlice.
+// covers: VL-0140 VR-2180 VR-2190 VR-0501 VR-1595
 package main
 
 import (

@@ -1,6 +1,7 @@
 package main
 
 // TestFillBytes of int_test.go of math/big: a slice that is too short.
+// covers: VL-0038 VR-0501 VR-1595
 import "math/big"
 
 func main() {

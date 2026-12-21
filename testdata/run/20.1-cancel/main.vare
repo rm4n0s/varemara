@@ -1,5 +1,5 @@
-// Work that is stopped: by a deadline, by another thread, by the token of the
-// caller, and a part of it that must not be stopped.
+// Work that is stopped: by a deadline, by another thread, by the token of the caller, and a part of it that must not be stopped.
+// covers: VL-0017 VR-1694 VR-1700 VR-1703
 package main
 
 import (

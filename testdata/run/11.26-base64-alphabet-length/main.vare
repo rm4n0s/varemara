@@ -1,7 +1,7 @@
 // An alphabet that is one byte short is a mistake of the program:
 // base64.NewEncoding panics, as in Go. A panic ends a program (SPEC §7):
-// this one must end with the message of the panic and the exit code 2,
-// after the line of an encoding that is right.
+// this one must end with the message of the panic and the exit code 2, after the line of an encoding that is right.
+// covers: VL-0077 VR-0501 VR-1595
 package main
 
 import "encoding/base64"

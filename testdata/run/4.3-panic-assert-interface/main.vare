@@ -1,5 +1,5 @@
-// x.(I) ends the program when the type of the value in x does not have
-// the methods of the interface type I.
+// x.(I) ends the program when the type of the value in x does not have the methods of the interface type I.
+// covers: VR-0237 VR-0239 VR-0501 VR-1595
 package main
 
 type Shape interface {

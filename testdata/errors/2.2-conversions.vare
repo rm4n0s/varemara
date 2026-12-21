@@ -1,5 +1,5 @@
-// Conversions T(x) (SPEC §5): between numbers, between types with the
-// same underlying type, of constants. No conversion allocates.
+// Conversions T(x) (SPEC §5): between numbers, between types with the same underlying type, of constants. No conversion allocates.
+// covers: VR-0093 VR-0094 VR-0206
 package p
 
 type Celsius float64

@@ -1,6 +1,6 @@
 // A method value of Value.Method into a variable of its own function type: Go
-// makes a closure over the receiver, the program has no function that does, so it
-// is a panic and not a copy of the receiver (M40 review, finding 1).
+// makes a closure over the receiver, the program has no function that does, so it is a panic and not a copy of the receiver (M40 review, finding 1).
+// covers: VL-0140 VR-0501 VR-1595
 package main
 
 import (

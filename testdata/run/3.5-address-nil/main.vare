@@ -1,7 +1,7 @@
 // The address of a variable, of a field or of an element compared with nil.
 // The answer is known before the program runs, and gcc says so
-// (-Waddress): the program is one that the rules allow all the same, and is
-// built (SPEC §16.5).
+// (-Waddress): the program is one that the rules allow all the same, and is built (SPEC §16.5).
+// covers: VR-1557 VR-1558
 package main
 
 import "unsafe"

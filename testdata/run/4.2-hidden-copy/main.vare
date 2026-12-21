@@ -2,8 +2,8 @@
 // variable of the function that puts it there, one for each place in the
 // source that does so. The interface is valid while that function runs.
 // A place that runs again, in a loop, writes the same hidden variable
-// again: an interface that it made before sees the new value. A program
-// that keeps such interfaces puts pointers into them.
+// again: an interface that it made before sees the new value. A program that keeps such interfaces puts pointers into them.
+// covers: VR-0220 VR-0221 VR-0222 VR-0223 VR-0225
 package main
 
 type Value interface {

@@ -1,7 +1,7 @@
 // A type switch (SPEC §5.1) chooses a case by the type of the value in an
 // interface. Its variable is a new variable in every case: of the type of
-// the case when the case names one type, and the value of the switch in
-// any other.
+// the case when the case names one type, and the value of the switch in any other.
+// covers: VR-0241 VR-0247
 package main
 
 type Shape interface {

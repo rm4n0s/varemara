@@ -1,6 +1,6 @@
 // What the checker refuses of new and make (step 5.2, SPEC §11.2).
 package main
-
+// covers: VR-0950 VR-0969
 import (
 	"mem"
 	"unsafe"

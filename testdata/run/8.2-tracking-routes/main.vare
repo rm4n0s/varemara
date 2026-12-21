@@ -1,8 +1,8 @@
 // A tracking allocator that keeps routes (step 8.2, SPEC §11.4, §15):
 // mem.NewTracking(backing, true) remembers for every block the route
 // that allocated it, with the function that asked for the memory as its
-// last step, and for every free of an address that is no block in use
-// the route of that free. "varemara test" finds leaks with it.
+// last step, and for every free of an address that is no block in use the route of that free. "varemara test" finds leaks with it.
+// covers: VR-1004 VR-1589
 package main
 
 import (

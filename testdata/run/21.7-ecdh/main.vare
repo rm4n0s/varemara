@@ -1,6 +1,6 @@
 // Key exchanges over the four curves of crypto/ecdh, with keys that are made of
-// numbers that everybody can work out: the output is the one of the same program in
-// Go.
+// numbers that everybody can work out: the output is the one of the same program in Go.
+// covers: VL-0057
 package main
 
 import (

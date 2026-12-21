@@ -1,6 +1,6 @@
 // The package container/ring from a program: Go's seven examples of the
-// package (example_test.go), and the last lines of a text. The lines of this
-// program are the lines that the same program prints in Go 1.27.3.
+// package (example_test.go), and the last lines of a text. The lines of this program are the lines that the same program prints in Go 1.27.3.
+// covers: VL-0068
 package main
 
 import (

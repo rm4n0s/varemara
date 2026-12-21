@@ -1,6 +1,6 @@
 // init.Name is an outcome of an init of the package itself (SPEC §8.6): the
-// outcome of an init of another package is written with that package, and a
-// name that no init of the package has is no route.
+// outcome of an init of another package is written with that package, and a name that no init of the package has is no route.
+// covers: VR-0468
 package main
 
 import "example.com/onestepbad/lib"

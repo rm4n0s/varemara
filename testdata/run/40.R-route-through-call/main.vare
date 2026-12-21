@@ -1,8 +1,8 @@
 // An error of a function that was called through reflect.Value.Call has the
 // route mid->Value.Call->half.Odd, and a route literal may say so: the call
 // graph cannot see which function Value.Call calls, so it accepts any below it,
-// as it does for a call through a function value (M40 review, finding 13). The
-// tag Odd is still checked against the last step.
+// as it does for a call through a function value (M40 review, finding 13). The tag Odd is still checked against the last step.
+// covers: VR-1487
 package main
 
 import (

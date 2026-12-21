@@ -1,5 +1,5 @@
-// panic writes its message to the standard error output and ends the
-// program with the exit code 2. What stands after it does not run.
+// panic writes its message to the standard error output and ends the program with the exit code 2. What stands after it does not run.
+// covers: VR-0501 VR-0494 VR-1595
 package main
 
 func check(n int) int {

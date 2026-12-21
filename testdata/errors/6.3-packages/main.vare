@@ -1,6 +1,6 @@
 // A generic type of another package (step 6.3, SPEC §5.3): an instance
-// is a type of the package that declares the generic type, whatever its
-// type arguments are, and a method is checked there.
+// is a type of the package that declares the generic type, whatever its type arguments are, and a method is checked there.
+// covers: VR-0342 VR-0348
 package main
 
 import "generics/box"

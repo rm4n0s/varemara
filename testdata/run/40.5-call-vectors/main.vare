@@ -1,8 +1,8 @@
 // Vectors through reflect's Call (step 40.5, SPEC §5.4, §16.4): a vector is
 // passed and returned through its address by the native backend, and as a
 // struct of numbers by C when it has 256 bits. Parameters and results of 128
-// and of 256 bits, a struct that holds one, a mask, and a method whose
-// receiver is a vector type.
+// and of 256 bits, a struct that holds one, a mask, and a method whose receiver is a vector type.
+// covers: VR-1492 VR-2208
 package main
 
 import (

@@ -1,6 +1,6 @@
 // Set of a value that was obtained through an unexported field is a panic, as
-// in Go: the field's value must not leak out of its package (M40 review,
-// finding 9 and 11).
+// in Go: the field's value must not leak out of its package (M40 review, finding 9 and 11).
+// covers: VR-2181 VR-0501 VR-1595
 package main
 
 import (

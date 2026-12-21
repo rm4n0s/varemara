@@ -1,5 +1,5 @@
-// Comparisons (SPEC §7): the operands must go together, == needs types
-// that can be compared, < needs ordered types.
+// Comparisons (SPEC §7): the operands must go together, == needs types that can be compared, < needs ordered types.
+// covers: VR-3135 VR-0125 VR-0145 VR-0280
 package p
 
 type Celsius float64

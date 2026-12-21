@@ -1,6 +1,6 @@
 // new, make and free (SPEC §11.2): the memory comes from the allocator
-// that the call names, or from context.allocator, and goes back to the
-// one that free names, or to context.allocator.
+// that the call names, or from context.allocator, and goes back to the one that free names, or to context.allocator.
+// covers: VR-0945 VR-0946 VR-0963
 package main
 
 import (

@@ -1,8 +1,8 @@
-// A program whose indexes are all in range does the same with and
-// without the checks (SPEC §11.5): this one is built with
+// A program whose indexes are all in range does the same with and without the checks (SPEC §11.5): this one is built with
 // -no-bounds-check (the file flags), and the indexes of arrays, slices,
 // dynamic arrays and strings, the slice expressions and the statement
 // that sets a length are lowered without a comparison.
+// covers: VR-1034
 package main
 
 func main() {

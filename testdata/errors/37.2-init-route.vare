@@ -1,5 +1,5 @@
-// init is a step of a route (SPEC §8.1), and a route literal that has it is
-// checked like any other.
+// init is a step of a route (SPEC §8.1), and a route literal that has it is checked like any other.
+// covers: VR-0598
 package main
 
 func load() cant NoFile { fail NoFile("no file") }

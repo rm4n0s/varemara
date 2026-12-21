@@ -1,6 +1,6 @@
 // What the checker refuses of defer, and of a return statement that
-// returns the address of a variable of its function (step 5.2, SPEC §7,
-// §11.2).
+// returns the address of a variable of its function (step 5.2, SPEC §7, §11.2).
+// covers: VR-0486 VR-0666 VR-0970 VR-0971
 package main
 
 import (

@@ -1,6 +1,6 @@
 // Call with fewer arguments than the function has parameters: the panic of
-// Go's reflect, with its text (step 40.5). Go tests it with recover (TestCallPanic),
-// which is not there. What was called before the mistake is written.
+// Go's reflect, with its text (step 40.5). Go tests it with recover (TestCallPanic), which is not there. What was called before the mistake is written.
+// covers: VL-0140 VR-0501 VR-1595
 package main
 
 import (

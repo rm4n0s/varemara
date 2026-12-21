@@ -1,4 +1,4 @@
 // The files of a directory are one package: they have one name.
 package one
-
+// covers: VR-0003 VR-0004
 var a = b

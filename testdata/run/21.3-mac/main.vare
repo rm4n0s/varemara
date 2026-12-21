@@ -1,7 +1,7 @@
 package main
 
-// HMAC, HKDF and PBKDF2 over every hash of the library: the output is what the
-// same program prints in Go.
+// HMAC, HKDF and PBKDF2 over every hash of the library: the output is what the same program prints in Go.
+// covers: VL-0051 VL-0050 VL-0048 VL-0052 VL-0047 VL-0045 VL-0049 VL-0046 VL-0069
 
 import (
 	"crypto/hkdf"

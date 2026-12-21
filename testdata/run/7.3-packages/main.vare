@@ -1,7 +1,7 @@
 // Tags of another package (step 7.3, SPEC §6, §9.2): the full name of a
 // tag from outside its package starts with the package, then its
-// function and its own name. What a function passes on with try keeps
-// the tag that it was made with.
+// function and its own name. What a function passes on with try keeps the tag that it was made with.
+// covers: VR-0704 VR-0679
 package main
 
 import (

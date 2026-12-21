@@ -3,8 +3,8 @@
 // threads add to one number under a mutex of the system; the main
 // thread waits for them on a condition variable. Each thread runs a
 // block under the place that the main thread made, keeps the route that
-// it finds there, and the main thread prints them afterwards: nothing
-// here depends on which thread runs first.
+// it finds there, and the main thread prints them afterwards: nothing here depends on which thread runs first.
+// covers: VR-1600 VL-0001
 package main
 
 import (

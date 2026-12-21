@@ -1,8 +1,8 @@
 // Go's examples of the package regexp (the file example_test.go), one after
 // the other: the lines are the ones that Go's documentation promises. What
 // differs is written in std/regexp/PORT.md: a Regexp is freed, and a list, or
-// a text that is put together, is new memory, here of an arena for each
-// example.
+// a text that is put together, is new memory, here of an arena for each example.
+// covers: VL-0103
 package main
 
 import (

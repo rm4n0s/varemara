@@ -1,7 +1,7 @@
 // strings.Repeat panics for a negative count, as in Go, whose
 // TestRepeatCatchesOverflow recovers from it. A panic ends a program here
-// (SPEC §7): this program must end with the message of the panic and the
-// exit code 2, after the lines of the counts that are legal.
+// (SPEC §7): this program must end with the message of the panic and the exit code 2, after the lines of the counts that are legal.
+// covers: VL-0087 VR-0501 VR-1595
 package main
 
 import "strings"

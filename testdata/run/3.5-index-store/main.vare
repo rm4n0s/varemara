@@ -1,4 +1,5 @@
 // A store through an index that is out of range does not happen.
+// covers: VR-1031 VR-0501 VR-1595
 package main
 
 func set(s []int, i, v int) { s[i] = v }

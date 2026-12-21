@@ -1,5 +1,5 @@
-// A bump allocator over a buffer (SPEC §11.4, O26): blocks of any size
-// from memory that the program gives, with no other allocator under it.
+// A bump allocator over a buffer (SPEC §11.4, O26): blocks of any size from memory that the program gives, with no other allocator under it.
+// covers: VR-1001 VR-1028
 package main
 
 import (

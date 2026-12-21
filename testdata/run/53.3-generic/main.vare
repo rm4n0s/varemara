@@ -1,6 +1,6 @@
 // One generic body serves a type argument whose method can fail and one
-// whose method cannot (SPEC §5.3): a call of a method that cannot fail
-// may be written there as a call of one that can.
+// whose method cannot (SPEC §5.3): a call of a method that cannot fail may be written there as a call of one that can.
+// covers: VR-0462
 package main
 
 import "fmt"

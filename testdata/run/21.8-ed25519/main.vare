@@ -1,6 +1,6 @@
 // Signatures with keys that are made of numbers that everybody can work out, in the
-// three variants of Ed25519, and what Verify says of changed signatures and of
-// random public keys: the output is the one of the same program in Go.
+// three variants of Ed25519, and what Verify says of changed signatures and of random public keys: the output is the one of the same program in Go.
+// covers: VL-0058
 package main
 
 import (

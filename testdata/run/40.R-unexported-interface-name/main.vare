@@ -1,8 +1,8 @@
 // The name of an interface type that has a method that is not exported has the
 // package in front of the method, as Go writes it: %T and the text of a failed
 // assertion say `*interface { main.hidden() int }`. Before the review of M40 a
-// program that did not reach reflect printed it without the package (finding
-// 7): the text is Go's now, for every program.
+// program that did not reach reflect printed it without the package (finding 7): the text is Go's now, for every program.
+// covers: VR-0239 VR-0501 VR-1595
 package main
 
 import "fmt"

@@ -1,6 +1,6 @@
 // Operands, arguments and the parts of an assignment are worked out from
-// left to right (SPEC §7.1). Every function here prints its name when it
-// runs, so the output is the order.
+// left to right (SPEC §7.1). Every function here prints its name when it runs, so the output is the order.
+// covers: VR-0508
 package main
 
 type point struct{ x, y int }

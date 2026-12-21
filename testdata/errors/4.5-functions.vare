@@ -1,5 +1,5 @@
-// Function values, function literals and methods as values that the
-// checker refuses (step 4.5, SPEC §5.2).
+// Function values, function literals and methods as values that the checker refuses (step 4.5, SPEC §5.2).
+// covers: VR-0249 VR-0253 VR-0272 VR-0280
 package main
 
 func double(n int) int { return 2 * n }

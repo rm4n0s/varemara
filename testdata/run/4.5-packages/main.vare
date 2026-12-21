@@ -1,7 +1,7 @@
 // Function values go from one package to another: a function of another
 // package as a value, a method of its type, a literal of this package
-// that the other one calls, and a literal that is the default value of a
-// parameter there.
+// that the other one calls, and a literal that is the default value of a parameter there.
+// covers: VR-0261 VR-0274
 package main
 
 import "example.com/pipeline/steps"

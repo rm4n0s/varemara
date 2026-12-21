@@ -1,6 +1,7 @@
 package main
 
 // PartialBlocks of cryptotest/blockmode.go: CBC is for whole blocks.
+// covers: VL-0054 VR-0501 VR-1595
 import (
 	"crypto/aes"
 	"crypto/cipher"

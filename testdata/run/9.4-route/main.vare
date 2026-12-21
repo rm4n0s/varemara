@@ -1,6 +1,6 @@
 // The functions of sync are no steps of a route (SPEC §12.3, P30):
-// wg.Go(f) gives the same route as calling f, on another thread, and
-// once.Do(f) the same as calling f here.
+// wg.Go(f) gives the same route as calling f, on another thread, and once.Do(f) the same as calling f here.
+// covers: VR-1109 VR-1117
 package main
 
 import "sync"

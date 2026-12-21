@@ -2,8 +2,8 @@
 // function that runs is a step, named as a route names it. A method is
 // Type.Method, with a value or a pointer as its receiver; a function
 // literal is Outer.func1; a generic function has no type arguments. A
-// function that the compiler writes around another (for a method value,
-// for a method behind an interface) is no step.
+// function that the compiler writes around another (for a method value, for a method behind an interface) is no step.
+// covers: VR-0527 VR-0528 VR-0529 VR-0530 VR-0531 VR-0532 VR-0536 VR-0501 VR-1595
 package main
 
 type Game struct {

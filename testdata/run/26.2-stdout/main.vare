@@ -1,7 +1,7 @@
 // The standard streams are files like any other (SPEC §17.5): a write to
 // os.Stdout or os.Stderr, by fmt too, is an outcome of File.Write with the
-// name of the stream and the number of bytes. The builtin println is of the
-// runtime and grows nothing, and a write of nothing reaches no file.
+// name of the stream and the number of bytes. The builtin println is of the runtime and grows nothing, and a write of nothing reaches no file.
+// covers: VR-1719 VR-1726 VR-1736
 package main
 
 import (

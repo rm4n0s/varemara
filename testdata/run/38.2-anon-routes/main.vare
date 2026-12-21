@@ -1,8 +1,8 @@
-// Review of M38: a struct type without a name that embeds a type with a
-// method that can fail, put into an interface, is a type that the call graph
+// Review of M38: a struct type without a name that embeds a type with a method that can fail, put into an interface, is a type that the call graph
 // knows (SPEC §8.6, §24.3): the route of an error through the interface goes
 // to Purse.Take, and the route literal and `varemara cant` see it. The type
 // stands in a variable, in the field of a declared struct, and in a slice.
+// covers: VR-2122 VR-1517
 package main
 
 import "mem"

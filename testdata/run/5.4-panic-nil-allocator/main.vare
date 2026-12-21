@@ -1,5 +1,5 @@
-// A map that is nil is made with the allocator of the context, and a
-// context without one has no memory.
+// A map that is nil is made with the allocator of the context, and a context without one has no memory.
+// covers: VR-0138 VR-0968 VR-0501 VR-1595
 package main
 
 func main() {

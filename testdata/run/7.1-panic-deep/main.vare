@@ -1,5 +1,5 @@
-// A route that is longer than the message of a panic shows (step 7.1,
-// SPEC §7): the innermost 64 steps, after "...->".
+// A route that is longer than the message of a panic shows (step 7.1, SPEC §7): the innermost 64 steps, after "...->".
+// covers: VR-0505 VR-0501 VR-1595
 package main
 
 func down(n int) int {

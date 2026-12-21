@@ -1,8 +1,8 @@
 // The heap under load: blocks of random sizes, each filled with a pattern
 // of its own that is checked before the block is freed or made larger, from
 // one thread and then from eight. A block that the heap gives out twice, a
-// byte that is not zero at the start, and a byte that a Resize loses end the
-// program.
+// byte that is not zero at the start, and a byte that a Resize loses end the program.
+// covers: VR-0998 VR-1007
 package main
 
 import (

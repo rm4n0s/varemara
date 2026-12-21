@@ -1,6 +1,7 @@
 package main
 
 // The modes have room for blocks of 128 bytes.
+// covers: VL-0054 VR-0501 VR-1595
 import "crypto/cipher"
 
 type noopBlock int

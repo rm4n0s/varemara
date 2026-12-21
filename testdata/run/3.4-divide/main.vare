@@ -1,4 +1,5 @@
 // A division by zero while the program runs is a panic (SPEC §7.1).
+// covers: VR-0511 VR-0501 VR-1595
 package main
 
 func divide(a, b int) int {

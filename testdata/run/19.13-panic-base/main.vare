@@ -1,6 +1,7 @@
 package main
 
 // TestString of natconv_test.go of math/big: a base that there is not.
+// covers: VL-0038 VR-0501 VR-1595
 import "math/big"
 
 func main() {

@@ -1,6 +1,6 @@
 // A URL that url.Parse returned lies in the block that has its texts.
-// UnmarshalBinary would give that block back and write into it, so it is a
-// panic. A URL of the program is filled again and again.
+// UnmarshalBinary would give that block back and write into it, so it is a panic. A URL of the program is filled again and again.
+// covers: VL-0106 VR-0501 VR-1595
 package main
 
 import (

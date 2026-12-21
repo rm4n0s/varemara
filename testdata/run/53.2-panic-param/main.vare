@@ -1,7 +1,7 @@
 // An assignment to an entry of a nil map that is a parameter is a panic,
 // as in Go: the map would be made in the copy that the function has, the
-// caller would never see it, and nobody would free it (SPEC §5). A map
-// that is there is assigned to.
+// caller would never see it, and nobody would free it (SPEC §5). A map that is there is assigned to.
+// covers: VR-0140 VR-0501 VR-1595
 package main
 
 func add(m map[string]int) { m["a"] = 1 }

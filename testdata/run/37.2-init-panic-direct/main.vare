@@ -1,5 +1,5 @@
-// A panic in an init: the second of two, after the first has run. main and
-// what is deferred do not run.
+// A panic in an init: the second of two, after the first has run. main and what is deferred do not run.
+// covers: VR-0479 VR-0494 VR-0501 VR-1595
 package main
 
 var table []int

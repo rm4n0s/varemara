@@ -1,4 +1,4 @@
 // Only a test file can be of the outer test package (SPEC §15).
 package stack
-
+// covers: VR-1272
 func Depth() int { return 0 }

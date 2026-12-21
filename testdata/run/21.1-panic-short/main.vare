@@ -1,6 +1,7 @@
 package main
 
 // TestXorBytesPanic of xor_test.go of crypto/subtle: no room for the result.
+// covers: VL-0044 VR-0501 VR-1595
 import "crypto/subtle"
 
 func main() {

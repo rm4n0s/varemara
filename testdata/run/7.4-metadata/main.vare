@@ -1,7 +1,7 @@
 // The metadata of an error, read back (step 7.4, SPEC §9.2, §9.3): each
 // method gives the value under a key and whether the key has a value of
-// that type. The first cases are TestNew_WithMetadataPairs and
-// TestNew_NoMetadataYieldsEmptyMap of rm4n0s/errors.
+// that type. The first cases are TestNew_WithMetadataPairs and TestNew_NoMetadataYieldsEmptyMap of rm4n0s/errors.
+// covers: VR-0698 VR-0699 VR-0676
 package main
 
 import (

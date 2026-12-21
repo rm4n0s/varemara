@@ -1,5 +1,5 @@
-// The method value of an interface that holds nothing ends the program
-// where the value is made, not where it is called.
+// The method value of an interface that holds nothing ends the program where the value is made, not where it is called.
+// covers: VR-0274 VR-0227 VR-0501 VR-1595
 package main
 
 type Getter interface {

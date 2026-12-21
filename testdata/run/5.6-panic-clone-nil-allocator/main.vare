@@ -1,5 +1,5 @@
-// clone in a context without an allocator ends the program, but not for
-// a function that uses nothing: that one needs no memory (SPEC §5.2).
+// clone in a context without an allocator ends the program, but not for a function that uses nothing: that one needs no memory (SPEC §5.2).
+// covers: VR-0261 VR-0265 VR-0501 VR-1595
 package main
 
 func double(n int) int { return 2 * n }

@@ -3,8 +3,8 @@
 // it has, also when the program never puts such a pointer into an
 // interface. The shape of a type T has the description of *T for that. The
 // errors of the methods come out of Marshal and Unmarshal as they were
-// made, and Free calls the method Free of a value that took memory. The
-// program counts its blocks: none is left.
+// made, and Free calls the method Free of a value that took memory. The program counts its blocks: none is left.
+// covers: VL-0128 VR-1802 VR-1816
 package main
 
 import (

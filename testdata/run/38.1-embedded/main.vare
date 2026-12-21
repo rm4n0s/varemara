@@ -4,8 +4,8 @@
 // This program shows fields three deep, fields through pointers, a name that
 // an outer field shadows, a name that two fields of one depth have and that
 // is only named through one of them, literals, copies, places in arrays,
-// slices and maps, the sizes and offsets against the same structs with named
-// fields, types of other packages, generic types and memory.
+// slices and maps, the sizes and offsets against the same structs with named fields, types of other packages, generic types and memory.
+// covers: VR-2117 VR-2121 VR-2126 VR-0190 VR-0191
 package main
 
 import (

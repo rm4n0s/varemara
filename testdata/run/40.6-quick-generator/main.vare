@@ -2,8 +2,8 @@
 // quick.Generator is found through the description of the parameter of the
 // function that Check is given (step 40.6): the types of the parameters and
 // the results of a function type that is put into an interface are held with
-// it, so they have their Itabs. The values of every iteration are made in an
-// arena and given back; the number of calls is as asked.
+// it, so they have their Itabs. The values of every iteration are made in an arena and given back; the number of calls is as asked.
+// covers: VL-0141 VR-2223
 package main
 
 import (

@@ -1,5 +1,5 @@
-// A library of the system without a header: the declaration is the
-// contract (SPEC §14.1).
+// A library of the system without a header: the declaration is the contract (SPEC §14.1).
+// covers: VR-0058
 //
 //vare:link -lm
 package main

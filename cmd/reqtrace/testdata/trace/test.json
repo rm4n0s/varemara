@@ -68,3 +68,11 @@
 {"Action": "output", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/clang", "Output": "=== RUN\n"}
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestVaremaraTests/packages/v/clang", "Elapsed": 0.1}
 {"Action": "pass", "Package": "example.org/m/internal/e2e", "Elapsed": 1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/native"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/native", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/gcc"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestRun/programs/d/gcc", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/m"}
+{"Action": "pass", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/m", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/f.vare"}
+{"Action": "pass", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/f.vare", "Elapsed": 0.1}

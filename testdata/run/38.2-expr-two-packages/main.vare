@@ -1,7 +1,7 @@
 // Review of M38: two packages of one name, each with a type Wrap that embeds
 // the Purse of a third package behind a field of another size, give two
-// different functions for the method expressions (*Wrap).Add and Wrap.Get,
-// though both types print as "x.Wrap".
+// different functions for the method expressions (*Wrap).Add and Wrap.Get, though both types print as "x.Wrap".
+// covers: VR-0185
 package main
 
 import (

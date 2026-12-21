@@ -2,8 +2,8 @@
 // exactly and the program only has their parts, which are floats. A complex
 // number that is a value of the program is step 39.2 (testdata/errors has
 // its diagnostic from the lowering until then): here every complex number is
-// a constant that real, imag, a conversion or a comparison turns into a
-// float, an integer or a bool.
+// a constant that real, imag, a conversion or a comparison turns into a float, an integer or a bool.
+// covers: VR-2136 VR-2151
 package main
 
 import "fmt"

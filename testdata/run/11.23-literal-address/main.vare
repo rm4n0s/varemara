@@ -1,8 +1,8 @@
 package main
 
 // The address of a literal of a slice, a dynamic array and a map: a hidden
-// variable of the function, or of the package, as for a struct (SPEC §11.3).
-// Until step 11.23 the compiler could not lower it.
+// variable of the function, or of the package, as for a struct (SPEC §11.3). Until step 11.23 the compiler could not lower it.
+// covers: VR-0207 VR-0980
 
 type numbers []int
 

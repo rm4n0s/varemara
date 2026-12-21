@@ -1,8 +1,8 @@
 // The instructions for cryptography (SPEC §5.4): AES-128 with the example of
 // FIPS 197, the product without carries against one bit after the other, and
 // SHA-1 and SHA-256 against the packages of the library on every length from 0
-// to 200. The processor must have the instructions (the file cpu); with
-// -no-simd and natively the same functions are code of the package simd.
+// to 200. The processor must have the instructions (the file cpu); with -no-simd and natively the same functions are code of the package simd.
+// covers: VR-0410 VR-0411 VR-0413 VR-0415
 package main
 
 import (

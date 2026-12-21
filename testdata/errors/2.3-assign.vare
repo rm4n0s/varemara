@@ -1,6 +1,6 @@
 // Assignments, short variable declarations and local declarations.
 package p
-
+// covers: VR-3135 VR-0472
 type Celsius float64
 
 const limit = 10

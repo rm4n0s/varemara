@@ -1,6 +1,6 @@
 // A struct that embeds an interface that holds nothing: a call of a method
-// that it promotes is a call of a method of a nil interface value, which is a
-// panic (SPEC §5.1, §24.3).
+// that it promotes is a call of a method of a nil interface value, which is a panic (SPEC §5.1, §24.3).
+// covers: VR-0227 VR-0231 VR-0501 VR-1595
 package main
 
 type Writer interface {

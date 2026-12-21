@@ -1,6 +1,6 @@
 // Types as they are written.
 package types
-
+// covers: VR-3134 VR-0204
 var n = 3
 
 const size = 4

@@ -1,5 +1,5 @@
-// A package under a directory named internal is for the tree that holds
-// that directory (SPEC §4.1).
+// A package under a directory named internal is for the tree that holds that directory (SPEC §4.1).
+// covers: VR-0024 VR-0025
 package main
 
 import (

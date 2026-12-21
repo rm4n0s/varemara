@@ -1,6 +1,7 @@
 package main
 
 // PanicOnError: what Parse can't do is a panic with the message of it.
+// covers: VL-0101 VR-0501 VR-1595
 import (
 	"flag"
 )

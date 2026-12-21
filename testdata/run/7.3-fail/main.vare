@@ -1,7 +1,7 @@
 // fail makes an error with one of the tags of its function (step 7.3,
 // SPEC §9.2, §9.4): a tag is a value, named from outside by its function
-// and its own name; an error is one block of the allocator of the
-// context, with the route, the metadata and a copy of its strings.
+// and its own name; an error is one block of the allocator of the context, with the route, the metadata and a copy of its strings.
+// covers: VR-0667 VR-0675 VR-0677 VR-0704 VR-0705
 package main
 
 import "mem"

@@ -1,5 +1,5 @@
-// The package unsafe (SPEC §14.4): sizes and places as constants, a
-// pointer without a type, and the address a number of bytes further.
+// The package unsafe (SPEC §14.4): sizes and places as constants, a pointer without a type, and the address a number of bytes further.
+// covers: VL-0003 VR-0196
 package main
 
 import "unsafe"

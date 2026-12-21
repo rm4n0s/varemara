@@ -1,4 +1,5 @@
 // A panic in a function that an init calls: the route starts with init.
+// covers: VR-0479 VR-0504 VR-0501 VR-1595
 package main
 
 var size = 3

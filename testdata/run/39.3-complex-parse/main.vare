@@ -3,8 +3,8 @@
 // signs, hexadecimal parts, NaN and infinities, and each way that it fails):
 // what is parsed, as the bits of its parts, and how it fails. The same
 // program in Go is go.txt (it differs where a function returns an error and
-// here it fails with a tag), and the golden output is what it prints
-// (internal/complexcompat).
+// here it fails with a tag), and the golden output is what it prints (internal/complexcompat).
+// covers: VR-2154 VR-2156
 package main
 
 import (

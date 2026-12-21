@@ -1,5 +1,5 @@
-// image.NewNYCbCrA panics when the size of its planes does not fit an int, as
-// Go's TestNewXxxBadRectangle expects.
+// image.NewNYCbCrA panics when the size of its planes does not fit an int, as Go's TestNewXxxBadRectangle expects.
+// covers: VL-0146 VR-0501 VR-1595
 package main
 
 import "image"

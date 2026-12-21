@@ -1,8 +1,8 @@
 // A map type with methods of its own, and a function type with one, in an
 // interface. An interface holds a map itself and a pointer to any other value
 // (SPEC §21): the method called through the interface must get the right one,
-// for the map, for a pointer to the variable that holds it, and after a change
-// of the interface.
+// for the map, for a pointer to the variable that holds it, and after a change of the interface.
+// covers: VR-1758 VR-1808
 package main
 
 import "fmt"

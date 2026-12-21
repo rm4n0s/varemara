@@ -1,7 +1,7 @@
 // Type arguments that the compiler works out (SPEC §5.3): from the
 // arguments of the call, from the type arguments that the call writes,
-// from untyped constants, and from a constraint that says what a type
-// parameter is made of.
+// from untyped constants, and from a constraint that says what a type parameter is made of.
+// covers: VR-0310
 package main
 
 import "mem"

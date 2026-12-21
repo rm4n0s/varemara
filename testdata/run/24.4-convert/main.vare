@@ -1,8 +1,8 @@
 // The conversions of vectors (SPEC §5.4), each against the conversion of
 // single numbers, at the edges of every type: a float that does not fit an
 // integer, a NaN, an integer that a float has to round. A line has the number
-// of results that were compared, how many were different, and a sum over all
-// results.
+// of results that were compared, how many were different, and a sum over all results.
+// covers: VR-0383
 package main
 
 import (

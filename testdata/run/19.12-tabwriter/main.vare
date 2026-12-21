@@ -1,7 +1,7 @@
 // The examples of Go's text/tabwriter, and then the package against Go's: a
 // line at the end is a hash of what a Writer makes of every text of up to five
-// characters of seven, with the settings of that line. want.txt is what the
-// same program written in Go prints.
+// characters of seven, with the settings of that line. want.txt is what the same program written in Go prints.
+// covers: VL-0102
 package main
 
 import (

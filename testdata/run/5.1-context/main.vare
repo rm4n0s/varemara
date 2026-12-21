@@ -1,6 +1,6 @@
 // The context (SPEC §11.1): a function reads the allocators that its
-// caller has, and what it assigns holds for itself and for what it calls,
-// never for its caller.
+// caller has, and what it assigns holds for itself and for what it calls, never for its caller.
+// covers: VR-0937 VR-0941
 package main
 
 import (

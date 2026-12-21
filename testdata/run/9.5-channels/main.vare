@@ -1,7 +1,7 @@
-// Channels (SPEC §12.2): producers and consumers over a channel with
-// room and over one without, a channel that is closed while a receiver
+// Channels (SPEC §12.2): producers and consumers over a channel with room and over one without, a channel that is closed while a receiver
 // waits, a select over two channels of different types, and a game of
 // ping-pong. What is printed does not depend on which thread ran when.
+// covers: VR-1095 VR-1096 VR-1103 VR-1104 VR-1105
 package main
 
 import "sync"

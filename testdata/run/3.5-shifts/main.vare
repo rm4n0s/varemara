@@ -1,7 +1,7 @@
 // Shifts (SPEC §7.1): a shift by the width of the type or more gives 0,
 // or -1 for a negative number shifted right. Every width, with and
-// without a sign, by 0, by 1, by the width less one, by the width and by
-// more; the count in types of every kind.
+// without a sign, by 0, by 1, by the width less one, by the width and by more; the count in types of every kind.
+// covers: VR-0512
 package main
 
 func shl_int8(x int8, n uint) int8 { return x << n }

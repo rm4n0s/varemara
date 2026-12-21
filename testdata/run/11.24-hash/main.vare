@@ -1,7 +1,7 @@
 // The packages hash/crc32, hash/crc64, hash/adler32 and hash/fnv from a
 // program: the checksums of data of many lengths, a hash as the writer of
-// io.Copy, and a state that is saved and read again. The lines of this
-// program are the lines that the same program prints in Go 1.27.3.
+// io.Copy, and a state that is saved and read again. The lines of this program are the lines that the same program prints in Go 1.27.3.
+// covers: VL-0069 VL-0070 VL-0071 VL-0072 VL-0073
 package main
 
 import (

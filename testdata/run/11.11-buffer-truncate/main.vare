@@ -1,8 +1,8 @@
-// bytes.Buffer.Truncate panics for a length that is negative or more
-// than the buffer has, as in Go, whose TestBufferTruncateNegative and
+// bytes.Buffer.Truncate panics for a length that is negative or more than the buffer has, as in Go, whose TestBufferTruncateNegative and
 // TestBufferTruncateOutOfRange recover from it. A panic ends a program
 // here (SPEC §7): this program must end with the message of the panic
 // and the exit code 2, after the line of the Truncate that is legal.
+// covers: VL-0086 VR-0501 VR-1595
 package main
 
 import "bytes"

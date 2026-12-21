@@ -1,4 +1,5 @@
 // The remainder of a division by zero is a panic (SPEC §7.1).
+// covers: VR-0511 VR-0501 VR-1595
 package main
 
 func rem(a, b int64) int64 { return a % b }

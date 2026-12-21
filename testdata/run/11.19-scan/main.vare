@@ -2,8 +2,8 @@
 // formats with their spaces and newlines, widths, Scanln, a Scan method,
 // a reader of the program's own, and the items that were scanned before
 // a failure. The lines of this program are the lines that the same
-// program prints in Go 1.27.3, where the number of items comes beside
-// the error; here it is the metadata scanned of the error.
+// program prints in Go 1.27.3, where the number of items comes beside the error; here it is the metadata scanned of the error.
+// covers: VL-0099 VR-1804
 package main
 
 import (

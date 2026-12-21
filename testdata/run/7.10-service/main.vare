@@ -3,8 +3,8 @@
 // behind an interface, in place of the C library; the repository fails
 // with a tag and metadata, the service passes the failure on with try,
 // and main prints all that each error holds: its route, its tag, its
-// message, its metadata and its trace. The test of the specification is
-// the function rejectsDuplicateEmail.
+// message, its metadata and its trace. The test of the specification is the function rejectsDuplicateEmail.
+// covers: VR-1112 VR-1113
 package main
 
 import "mem"

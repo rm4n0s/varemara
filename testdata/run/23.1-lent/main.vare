@@ -3,8 +3,8 @@
 // to the new holder and leaves its place nil, as without the conversion,
 // and the variable of "var err error = v.(error)" is lent as that of
 // "err, ok := v.(error)" is. Every case runs with a tracking allocator, and
-// says how many blocks are in use when it is over and how often one was
-// freed twice.
+// says how many blocks are in use when it is over and how often one was freed twice.
+// covers: VR-0748 VR-0755 VR-0756
 package main
 
 import "mem"

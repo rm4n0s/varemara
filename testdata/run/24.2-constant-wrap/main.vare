@@ -1,6 +1,6 @@
 // "+", "-" and "*" of two vectors that the C compiler knows when it builds the
-// program, with a result that wraps around (SPEC §7.1): the program is like
-// any other, and both backends build it (§16.5).
+// program, with a result that wraps around (SPEC §7.1): the program is like any other, and both backends build it (§16.5).
+// covers: VR-0510
 package main
 
 import (

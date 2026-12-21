@@ -2,8 +2,8 @@
 // it a line for each step with the file and the line of its function;
 // the last one also has the file and the line of the fail statement. A
 // file is named by the import path of its package, which is the same
-// wherever the program was built. Route and Trace write their text with
-// context.temp, or with the allocator that the call names.
+// wherever the program was built. Route and Trace write their text with context.temp, or with the allocator that the call names.
+// covers: VR-0700 VR-0712 VR-0713 VR-0714 VR-0715
 package main
 
 import (

@@ -1,6 +1,6 @@
 // A return statement that returns a view of a stack that is gone (step
-// 53.7, SPEC §11.2): a slice literal, and a slice of an array of the
-// function.
+// 53.7, SPEC §11.2): a slice literal, and a slice of an array of the function.
+// covers: VR-0972 VR-0973 VR-0976
 package main
 
 type List []int

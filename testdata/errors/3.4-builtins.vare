@@ -1,6 +1,6 @@
 // The arguments of print, println and panic (SPEC §4.4, §7).
 package p
-
+// covers: VR-0035 VR-0486
 type point struct{ x, y int }
 
 func nothing() {}

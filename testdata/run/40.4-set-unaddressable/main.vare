@@ -1,6 +1,6 @@
 // A value that is not addressable cannot be set: ValueOf(x) looks at a copy,
-// and only ValueOf(&x).Elem() is the variable (step 40.4, SPEC §24.6). Go's
-// panic text.
+// and only ValueOf(&x).Elem() is the variable (step 40.4, SPEC §24.6). Go's panic text.
+// covers: VR-2165 VR-2181 VR-0501 VR-1595
 package main
 
 import (

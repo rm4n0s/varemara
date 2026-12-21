@@ -1,5 +1,5 @@
-// The operators that complex numbers do not have, the division by a
-// constant zero, and the overflow of typed constants (SPEC §24.5).
+// The operators that complex numbers do not have, the division by a constant zero, and the overflow of typed constants (SPEC §24.5).
+// covers: VR-2138 VR-0038
 package main
 
 const C complex128 = 1 + 2i

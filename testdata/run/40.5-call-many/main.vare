@@ -1,9 +1,9 @@
-// More arguments than the registers have, and more results than one
-// (step 40.5, SPEC §16.4, §24.6): a function of ninety-six parameters of ten
+// More arguments than the registers have, and more results than one (step 40.5, SPEC §16.4, §24.6): a function of ninety-six parameters of ten
 // kinds (numbers of several widths, floats, strings, structs, an array, a complex number, a
 // truth value), whose first six integers and eight floats go to registers
 // and the rest to the stack, and one of twenty results, all of which are
 // written through pointers. The function is generated: it adds what it is given.
+// covers: VR-1488 VR-2221
 package main
 
 import (

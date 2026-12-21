@@ -1,5 +1,5 @@
-// An index that is out of range is found by ++ and by an assignment with
-// an operator too.
+// An index that is out of range is found by ++ and by an assignment with an operator too.
+// covers: VR-1031 VR-0501 VR-1595
 package main
 
 func bump(s []int, i int) { s[i]++ }

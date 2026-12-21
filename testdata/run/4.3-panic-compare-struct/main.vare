@@ -1,6 +1,6 @@
 // The same for an interface inside a struct, and for a struct with a
-// field that cannot be compared. The fields of a struct are compared in
-// order, and the first difference ends the comparison.
+// field that cannot be compared. The fields of a struct are compared in order, and the first difference ends the comparison.
+// covers: VR-0246 VR-0525 VR-0501 VR-1595
 package main
 
 type Bag struct{ items []int }

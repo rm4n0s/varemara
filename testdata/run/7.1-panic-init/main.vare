@@ -1,5 +1,5 @@
-// A panic while the variables of a package get their values (step 7.1,
-// SPEC §8.1): the step that runs then is init, and main has not started.
+// A panic while the variables of a package get their values (step 7.1, SPEC §8.1): the step that runs then is init, and main has not started.
+// covers: VR-0533 VR-0501 VR-1595
 package main
 
 import "example.com/start/data"

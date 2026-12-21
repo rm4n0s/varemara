@@ -1,6 +1,6 @@
 // Pointers: what has an address, what can be followed.
 package p
-
+// covers: VR-3134 VR-0210
 type Point struct{ X, Y int }
 
 const limit = 10

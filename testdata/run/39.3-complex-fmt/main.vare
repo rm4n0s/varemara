@@ -3,8 +3,8 @@
 // infinities and NaN, in a slice, a struct, a map (sorted by its keys, real
 // part first) and behind a type of its own, with Sprint and Sprintln and
 // with %T and %#v. This is also a Go program: the golden output is what Go
-// prints for it (internal/complexcompat), and fmt of Varemara must print
-// the same bytes.
+// prints for it (internal/complexcompat), and fmt of Varemara must print the same bytes.
+// covers: VR-2155
 package main
 
 import (

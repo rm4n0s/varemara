@@ -1,8 +1,8 @@
 // The outcome of a function init is named init.Name where a route of one step
 // is expected (SPEC §6, §8.6): in a declaration of a variable, in a default
 // value and in the other places where the name of a function is one. Written
-// alone it is an outcome of an init of the package itself; another package's
-// is written with the package.
+// alone it is an outcome of an init of the package itself; another package's is written with the package.
+// covers: VR-0467
 package main
 
 import "example.com/onestep/lib"

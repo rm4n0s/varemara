@@ -1,6 +1,6 @@
 // The outcomes of a program (SPEC §10.3): Never without a route asks
-// about every tag that the program grows, the packages in the order of
-// the imports and the tags of each in the order of its source.
+// about every tag that the program grows, the packages in the order of the imports and the tags of each in the order of its source.
+// covers: VR-0840 VR-0841
 package main
 
 import (

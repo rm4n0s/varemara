@@ -1,7 +1,7 @@
 // Every operation on floats is the IEEE 754 operation of its type, rounded
 // by itself (SPEC §7.1): a product and a sum are never fused, float32 is
-// worked out as float32, and NaN, the infinities and the two zeros behave
-// as the standard says.
+// worked out as float32, and NaN, the infinities and the two zeros behave as the standard says.
+// covers: VR-0516 VR-0518 VR-0519
 package main
 
 func mulAdd(a, b, c float64) float64 { return a*b + c }

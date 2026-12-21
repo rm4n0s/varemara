@@ -1,5 +1,5 @@
-// A task that panics ends the program, as a panic does everywhere (step
-// 41.11, SPEC §26.12): the pool does not catch it, there is no recover.
+// A task that panics ends the program, as a panic does everywhere (step 41.11, SPEC §26.12): the pool does not catch it, there is no recover.
+// covers: VR-1080 VR-0501 VR-1595
 package main
 
 import "thread"

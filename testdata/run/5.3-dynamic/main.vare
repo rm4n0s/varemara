@@ -1,5 +1,5 @@
-// Dynamic arrays (SPEC §5): [dynamic]T grows with append, through the
-// allocator that it holds, and is read like a slice.
+// Dynamic arrays (SPEC §5): [dynamic]T grows with append, through the allocator that it holds, and is read like a slice.
+// covers: VR-0100 VR-0101 VR-0104 VR-0111 VR-0112 VR-0116
 package main
 
 import (

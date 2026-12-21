@@ -2,8 +2,8 @@
 // every place that keeps it: a named result, the variable that a pointer
 // parameter points at, a variable of a function, a field, a variable of
 // a package, the variable of a range. A parameter that is nil is such a
-// place for none: the programs 53.2-panic-* show the panic. A parameter
-// that holds a map by the time of the assignment is assigned to.
+// place for none: the programs 53.2-panic-* show the panic. A parameter that holds a map by the time of the assignment is assigned to.
+// covers: VR-0141 VR-0142 VR-0143 VR-0144
 package main
 
 type Set map[string]bool

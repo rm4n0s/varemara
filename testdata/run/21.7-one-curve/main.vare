@@ -1,5 +1,5 @@
-// Go's test program of TestLinker in crypto/ecdh: a program that uses P-256 only.
-// TestOneCurve in internal/lower asks that it has no code of the other curves.
+// Go's test program of TestLinker in crypto/ecdh: a program that uses P-256 only. TestOneCurve in internal/lower asks that it has no code of the other curves.
+// covers: VL-0057
 package main
 
 import "crypto/ecdh"

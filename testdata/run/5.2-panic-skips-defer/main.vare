@@ -1,4 +1,5 @@
 // A panic runs no deferred call (SPEC §7): the program ends where it is.
+// covers: VR-0494 VR-1595 VR-0501
 package main
 
 func main() {

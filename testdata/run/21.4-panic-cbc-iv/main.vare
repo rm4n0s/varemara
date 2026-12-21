@@ -1,6 +1,7 @@
 package main
 
 // WrongIVLen of cryptotest/blockmode.go.
+// covers: VL-0054 VR-0501 VR-1595
 import (
 	"crypto/aes"
 	"crypto/cipher"

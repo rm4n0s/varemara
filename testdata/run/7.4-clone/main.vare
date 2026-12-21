@@ -1,9 +1,9 @@
 // A copy of an error and the reduced error (step 7.4, SPEC §9.3, §9.4,
 // O23): Clone makes one block in the allocator that it is given, with
 // everything that the error has, so that the copy lives on when the
-// memory of the original is gone. Like fail it always gives an error:
-// without memory the copy is the reduced one, which is the fail
+// memory of the original is gone. Like fail it always gives an error: without memory the copy is the reduced one, which is the fail
 // statement itself, has one step and no metadata, and says so with Full.
+// covers: VR-0701 VR-0717 VR-0718 VR-0719 VR-0725
 package main
 
 import "mem"

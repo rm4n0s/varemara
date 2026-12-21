@@ -1,6 +1,6 @@
 // unsafe.Load and unsafe.Store (SPEC §14.4) on every size of an integer and
-// on pointers, and a packed struct with the layout of a table of the
-// processor: an entry of the interrupt table of x86-64, of 16 bytes.
+// on pointers, and a packed struct with the layout of a table of the processor: an entry of the interrupt table of x86-64, of 16 bytes.
+// covers: VL-0003 VR-1231 VR-0196
 package main
 
 import "unsafe"

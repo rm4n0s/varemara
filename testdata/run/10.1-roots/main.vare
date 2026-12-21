@@ -1,8 +1,8 @@
 // Where the route of a leaf starts (SPEC §8.5, §10.2): with the function
 // that set context.fate, whoever called that function; with a function
 // further in that sets it again; on a thread and under a place, with
-// the root of the function that started the thread or kept the place;
-// and with the whole route where nothing set the fate.
+// the root of the function that started the thread or kept the place; and with the whole route where nothing set the fate.
+// covers: VR-0824 VR-0825 VR-0830 VR-0831 VR-0832 VR-0834
 package main
 
 import (

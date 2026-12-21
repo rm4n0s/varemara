@@ -7,8 +7,8 @@
 // calling the division of the runtime and narrowing the result.
 //
 // A NaN is written as one number whatever its sign and its payload: which
-// of two NaN operands an instruction gives back is the processor's, and the
-// order in which a compiler writes a sum is its own.
+// of two NaN operands an instruction gives back is the processor's, and the order in which a compiler writes a sum is its own.
+// covers: VR-2139 VR-2141 VR-2142 VR-2143 VR-2144 VR-2145 VR-2146 VR-2147 VR-2148
 package main
 
 import "math"

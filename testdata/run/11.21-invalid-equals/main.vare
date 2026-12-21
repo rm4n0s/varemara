@@ -1,6 +1,7 @@
 package main
 
 // A case of TestInvalidFlags of flag_test.go.
+// covers: VL-0101
 import (
 	"flag"
 )

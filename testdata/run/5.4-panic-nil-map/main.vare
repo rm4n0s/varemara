@@ -1,6 +1,6 @@
 // An assignment to an element makes a map that is nil, in the variable
-// that holds it. A nil map that is no variable, the result of a function
-// here, cannot be made: there is nowhere to keep it.
+// that holds it. A nil map that is no variable, the result of a function here, cannot be made: there is nowhere to keep it.
+// covers: VR-0139 VR-0140 VR-0501 VR-1595
 package main
 
 func none() map[string]int { return nil }

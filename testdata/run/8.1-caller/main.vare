@@ -1,8 +1,8 @@
 // A function that is told where it was called (step 8.1, SPEC §4.5):
 // with //vare:caller above it, every call of the function by its name
 // notes its file and its line in the context, and runtime.Caller gives
-// them out, once. t.Errorf of the package testing knows the line of the
-// test in this way.
+// them out, once. t.Errorf of the package testing knows the line of the test in this way.
+// covers: VR-0064 VR-0069 VR-0070 VR-0071 VR-0072 VR-0073
 package main
 
 import "runtime"

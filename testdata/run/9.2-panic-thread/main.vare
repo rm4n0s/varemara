@@ -1,6 +1,6 @@
 // A panic on a thread ends the program, and its route is the route of
-// the thread at that moment: here the place that the thread resumed,
-// then the function that the block called (SPEC §7, §8.4).
+// the thread at that moment: here the place that the thread resumed, then the function that the block called (SPEC §7, §8.4).
+// covers: VR-1609 VR-0501 VR-1595
 package main
 
 import (

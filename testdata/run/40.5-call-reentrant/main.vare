@@ -1,8 +1,8 @@
 // Call that calls Call (step 40.5, SPEC §24.6): a function that is called
 // through reflect calls itself through reflect, a thousand levels deep, each
 // level with arguments in registers and in memory, and a result that is the
-// sum of what the levels return. The assembly that makes the call keeps its
-// state on the stack of the thread, so the levels do not meet.
+// sum of what the levels return. The assembly that makes the call keeps its state on the stack of the thread, so the levels do not meet.
+// covers: VR-2208 VR-2216
 package main
 
 import (

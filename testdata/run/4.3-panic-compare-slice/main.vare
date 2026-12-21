@@ -1,5 +1,5 @@
-// Comparing two interfaces that hold values of one type that cannot be
-// compared ends the program.
+// Comparing two interfaces that hold values of one type that cannot be compared ends the program.
+// covers: VR-0246 VR-0501 VR-1595
 package main
 
 func main() {

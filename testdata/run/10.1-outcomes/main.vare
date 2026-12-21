@@ -1,8 +1,8 @@
 // Outcomes (SPEC §3.4, §10): a function says what it grows, the
 // statement grow adds a leaf to the tree of the context, and the route
 // of a leaf starts with the function that set context.fate. Nothing is
-// recorded, and no value of a grow statement is worked out, while the
-// context has no tree.
+// recorded, and no value of a grow statement is worked out, while the context has no tree.
+// covers: VR-0809 VR-0812 VR-0823 VR-0824
 package main
 
 import "destiny"

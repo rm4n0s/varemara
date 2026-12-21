@@ -1,6 +1,6 @@
 // What the checker says about tags and fail (step 7.3, SPEC §6, §9.2).
 package main
-
+// covers: VR-0443 VR-0449 VR-0456 VR-0668 VR-0669 VR-0670 VR-0672 VR-0673 VR-0674
 type Repo struct{}
 
 func (r *Repo) Save(name string) int cant Exists, Invalid {

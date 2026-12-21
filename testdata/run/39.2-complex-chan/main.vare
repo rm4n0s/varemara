@@ -1,7 +1,7 @@
 // A channel of complex numbers (SPEC §12.2, §24.5, step 39.2): one thread,
 // a channel with room for four, then a closed one. The channel is the
-// library's, so the program is not Go: go.txt is the same program with
-// Go's channel, and the golden output is what that prints.
+// library's, so the program is not Go: go.txt is the same program with Go's channel, and the golden output is what that prints.
+// covers: VR-2150
 package main
 
 import (

@@ -1,8 +1,8 @@
 // The comparisons and the methods of vectors that work element by element,
 // and those that make one number of all elements (SPEC §5.4), each for every
 // element type at its edges, against the same on single numbers. A line has
-// the number of results that were compared, how many were different, and a
-// sum over all results.
+// the number of results that were compared, how many were different, and a sum over all results.
+// covers: VR-0360 VR-0374 VR-0406
 package main
 
 import (

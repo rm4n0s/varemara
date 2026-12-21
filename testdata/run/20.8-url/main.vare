@@ -3,6 +3,7 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/net/url/example_test.go.
+// covers: VL-0106
 
 // The examples of Go's package net/url, one after the other. They run with
 // context.temp as their allocator, which is emptied after each, so nothing is

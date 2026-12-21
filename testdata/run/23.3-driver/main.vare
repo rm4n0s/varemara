@@ -1,7 +1,7 @@
 package main
 
-// A driver that a program writes for itself: its database is a list of words.
-// "words" selects them with their numbers, "add ?" adds one.
+// A driver that a program writes for itself: its database is a list of words. "words" selects them with their numbers, "add ?" adds one.
+// covers: VL-0138 VL-0139
 import (
 	"cancel"
 	"database/sql"

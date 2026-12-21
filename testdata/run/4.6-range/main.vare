@@ -1,6 +1,6 @@
 // The forms of range that step 4.6 adds: over a string, which gives the
-// index of every character and the character, decoded from UTF-8; and
-// over an integer n, which gives the numbers from 0 to n-1.
+// index of every character and the character, decoded from UTF-8; and over an integer n, which gives the numbers from 0 to n-1.
+// covers: VR-0090 VR-0091 VR-0497
 package main
 
 func characters(s string) {

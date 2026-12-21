@@ -1,9 +1,9 @@
-// What complex numbers take from the heap, counted by the tracking
-// allocator (SPEC §11, §24.5, step 39.2): a complex number is two floats and
+// What complex numbers take from the heap, counted by the tracking allocator (SPEC §11, §24.5, step 39.2): a complex number is two floats and
 // takes nothing itself, and a map with complex keys, a slice and a channel
 // of them take blocks that free gives back. Nothing is left at the end, and
 // a number in an interface, a division and a comparison take nothing at all, and neither does
 // complex(f()) with a call that fails, once its error is freed.
+// covers: VR-2149 VR-2153
 package main
 
 import (

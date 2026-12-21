@@ -1,6 +1,7 @@
 package main
 
 // A hash function that the library does not have and nothing registered.
+// covers: VL-0043 VR-0501 VR-1595
 import "crypto"
 
 func main() {

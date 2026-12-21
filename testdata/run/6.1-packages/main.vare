@@ -1,6 +1,6 @@
 // Generic functions of another package (SPEC §5.3): the instance that
-// main asks for and the one that the package shapes asks for are the
-// same function when their type arguments are the same.
+// main asks for and the one that the package shapes asks for are the same function when their type arguments are the same.
+// covers: VR-0322
 package main
 
 import (

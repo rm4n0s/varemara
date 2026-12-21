@@ -1,7 +1,7 @@
 // Loading and storing vectors (SPEC §5.4): at every address, from slices
 // that end where their memory ends, and parts of a vector for the end of
-// the data. Nothing outside the slice is read or written: the address
-// sanitizer looks on.
+// the data. Nothing outside the slice is read or written: the address sanitizer looks on.
+// covers: VR-0375 VR-0376
 package main
 
 import (

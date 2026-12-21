@@ -1,5 +1,5 @@
-// A key of an interface type that holds a value which cannot be compared
-// ends the program (SPEC §5), as comparing two such values does.
+// A key of an interface type that holds a value which cannot be compared ends the program (SPEC §5), as comparing two such values does.
+// covers: VR-0136 VR-0501 VR-1595
 package main
 
 func main() {

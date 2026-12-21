@@ -1,8 +1,8 @@
 package main
 
 // log/slog: what the same program prints in Go, and after it an error as
-// an attribute and what a handler of a program can ask for, which Go does
-// not have.
+// an attribute and what a handler of a program can ask for, which Go does not have.
+// covers: VL-0129 VR-0075
 
 import (
 	"fmt"

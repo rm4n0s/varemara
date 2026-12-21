@@ -1,7 +1,7 @@
 // The hashes take no memory, also at the first use of a table of the package:
 // this program gives them an allocator that refuses everything. A table of
-// another polynomial, a sum, a saved state and a clone are the four things
-// that do, and the program frees them.
+// another polynomial, a sum, a saved state and a clone are the four things that do, and the program frees them.
+// covers: VL-0070 VL-0071 VL-0072 VL-0073
 package main
 
 import (

@@ -1,5 +1,5 @@
-// free without an allocator ends the program (SPEC §11.2): the block
-// cannot go back.
+// free without an allocator ends the program (SPEC §11.2): the block cannot go back.
+// covers: VR-0963 VR-0968 VR-0501 VR-1595
 package main
 
 func drop(p *int) {

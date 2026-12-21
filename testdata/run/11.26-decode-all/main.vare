@@ -2,8 +2,8 @@
 // encoding of encoding/hex, encoding/base64 and encoding/base32, in one
 // call and as a stream that comes in pieces; and random data of many
 // lengths, encoded, decoded, and decoded with one byte changed. A line is a
-// hash of what came out: the bytes, their number, and the failure with its
-// place. The lines are those of the same program in Go 1.27.3.
+// hash of what came out: the bytes, their number, and the failure with its place. The lines are those of the same program in Go 1.27.3.
+// covers: VL-0075 VL-0077 VL-0078
 package main
 
 import (

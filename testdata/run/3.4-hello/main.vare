@@ -1,4 +1,5 @@
 // The first program: println writes a line.
+// covers: VR-0047
 package main
 
 func main() {

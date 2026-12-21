@@ -2,8 +2,8 @@
 // copies of the variables that its function uses, joined in the order
 // they were started; the error of a thread, read on the main thread with
 // its whole route; a thread that starts a thread; nothing left in the
-// allocator when every thread is joined; and an arena that four threads
-// share, behind a lock.
+// allocator when every thread is joined; and an arena that four threads share, behind a lock.
+// covers: VR-1037 VR-1039 VR-1040 VR-1049 VR-1050
 package main
 
 import (

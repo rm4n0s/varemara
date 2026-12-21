@@ -1,5 +1,5 @@
-// An index above the largest int is out of range: it does not come back as
-// a small number.
+// An index above the largest int is out of range: it does not come back as a small number.
+// covers: VR-1031 VR-0501 VR-1595
 package main
 
 func at(s []int, i uint64) int { return s[i] }

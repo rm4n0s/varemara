@@ -1,8 +1,8 @@
 // The Error Handling Challenge (step 7.6, SPEC §3.1, §8.6, §9.5): the
 // program of the specification, with a counter in place of the random
-// choices, so that every run takes every way: a switch on an error has
-// routes as its cases, written in the source and looked up by the
+// choices, so that every run takes every way: a switch on an error has routes as its cases, written in the source and looked up by the
 // compiler, and the first case that the route of the error has is taken.
+// covers: VR-0731 VR-0734 VR-0735
 package main
 
 // The choices of a run: one bit for each of the two that the program

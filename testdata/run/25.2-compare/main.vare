@@ -1,8 +1,8 @@
 // The comparison of strings, which the runtime makes a vector at a time (step
 // 25.2): every length up to 200 and some longer ones, with a difference at
 // every place, with both bytes above and below 128. The strings end where a
-// page starts that must not be read, so a comparison that reads further ends
-// the program.
+// page starts that must not be read, so a comparison that reads further ends the program.
+// covers: VR-0088
 package main
 
 import (

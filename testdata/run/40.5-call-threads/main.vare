@@ -2,8 +2,8 @@
 // §12): each thread calls a function of every shape (numbers in registers, a
 // struct in memory, floats, a method, more arguments than the registers have)
 // a thousand times with its own numbers, and gets what a direct call gives.
-// The call keeps no state of its own, so nothing is shared but the allocator,
-// which the threads guard; every block of the results goes back.
+// The call keeps no state of its own, so nothing is shared but the allocator, which the threads guard; every block of the results goes back.
+// covers: VR-2208 VR-2209
 package main
 
 import (

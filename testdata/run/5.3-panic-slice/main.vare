@@ -1,5 +1,5 @@
-// A slice expression of a dynamic array is checked against its capacity
-// (SPEC §11.5).
+// A slice expression of a dynamic array is checked against its capacity (SPEC §11.5).
+// covers: VR-0117 VR-1032 VR-0501 VR-1595
 package main
 
 func part(a [dynamic]int, i, j int) []int { return a[i:j] }

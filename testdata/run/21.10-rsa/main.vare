@@ -1,7 +1,7 @@
 package main
 
-// Signatures and encryptions of crypto/rsa with a fixed key and a fixed source of
-// random bytes: the output is what the same program prints in Go.
+// Signatures and encryptions of crypto/rsa with a fixed key and a fixed source of random bytes: the output is what the same program prints in Go.
+// covers: VL-0064
 
 import (
 	"bytes"

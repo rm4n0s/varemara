@@ -1,8 +1,8 @@
 // One tree and several threads (SPEC §10.3): four workers grow five
 // hundred leaves each while a fifth thread ends the ticks and the main
 // thread reads. No leaf is lost, the leaves of one thread keep their
-// order, the two routes are one path with two tags that all their leaves
-// share, and the memory of the tree goes back whole.
+// order, the two routes are one path with two tags that all their leaves share, and the memory of the tree goes back whole.
+// covers: VR-0915 VL-0022
 package main
 
 import (

@@ -1,8 +1,8 @@
 // Functions with vectors of 256 bits among everything else that a function
 // can have: more arguments than the registers hold, floats on the stack,
 // large parameters that it changes, recursion, calls of functions with other
-// instructions. The address of such a vector is a multiple of 32 in every
-// frame, whatever the stack was like when the function was called.
+// instructions. The address of such a vector is a multiple of 32 in every frame, whatever the stack was like when the function was called.
+// covers: VR-1491
 package main
 
 import (

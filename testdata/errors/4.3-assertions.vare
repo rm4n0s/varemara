@@ -1,6 +1,6 @@
 // Type assertions and type switches that the checker refuses (step 4.3).
 package main
-
+// covers: VR-0233 VR-0240 VR-0242 VR-0243
 type Shape interface {
 	Area() int
 }

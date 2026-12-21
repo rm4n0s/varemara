@@ -1,5 +1,5 @@
-// Complex numbers have no order, and no conversion goes to or from a float
-// or an integer (SPEC §24.5).
+// Complex numbers have no order, and no conversion goes to or from a float or an integer (SPEC §24.5).
+// covers: VR-2140
 package main
 
 type Cx complex128

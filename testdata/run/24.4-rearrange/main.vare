@@ -1,7 +1,7 @@
 // The methods of vectors that put elements in other places, and the bits of a
 // vector as another type (SPEC §5.4): Lookup with every index, Permute, the
-// halves, and a round trip of every As. A line has the number of results that
-// were compared and how many were different.
+// halves, and a round trip of every As. A line has the number of results that were compared and how many were different.
+// covers: VR-0379 VR-0380 VR-0382
 package main
 
 import (

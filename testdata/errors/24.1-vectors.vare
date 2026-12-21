@@ -1,6 +1,6 @@
 // Vectors (SPEC §5.4): what the types of the package simd do not allow.
 package main
-
+// covers: VR-0362 VR-0363 VR-0369
 import "simd"
 
 type Four simd.F32x4

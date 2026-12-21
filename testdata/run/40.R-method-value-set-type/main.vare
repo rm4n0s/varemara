@@ -1,6 +1,6 @@
 // A method value is a function of its type, not of the type of its receiver: Set
-// of one into a variable of the receiver's type is the panic of Go (M40 review,
-// finding 1; the text is Go's, and Go has the same behaviour).
+// of one into a variable of the receiver's type is the panic of Go (M40 review, finding 1; the text is Go's, and Go has the same behaviour).
+// covers: VL-0140 VR-0501 VR-1595
 package main
 
 import (

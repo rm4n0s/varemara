@@ -1,6 +1,6 @@
 // An interface of one package, implemented by types of another: nothing
-// declares that a type implements an interface; having the methods is
-// enough.
+// declares that a type implements an interface; having the methods is enough.
+// covers: VR-0213
 package main
 
 import "example.com/shop/store"

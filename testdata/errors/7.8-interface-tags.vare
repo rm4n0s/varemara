@@ -1,7 +1,7 @@
 // What the checker says about tags of interface methods (step 7.8, SPEC
 // §9.2, O5): such a tag stands for the tags of the methods behind the
-// interface. It is compared with a tag and is a case of a switch; it is
-// no value, and nothing fails with it.
+// interface. It is compared with a tag and is a case of a switch; it is no value, and nothing fails with it.
+// covers: VR-0684 VR-0688 VR-0691 VR-0692
 package main
 
 type Reader interface {

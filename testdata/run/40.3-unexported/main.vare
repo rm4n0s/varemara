@@ -1,6 +1,6 @@
 // A field that is not exported can be read but not handed out as an
-// interface: Go's rule (CanInterface), and its panic text (step 40.3, SPEC
-// §24.6).
+// interface: Go's rule (CanInterface), and its panic text (step 40.3, SPEC §24.6).
+// covers: VR-2181 VR-0501 VR-1595
 package main
 
 import (

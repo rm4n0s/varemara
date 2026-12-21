@@ -1,8 +1,8 @@
 // Tags of interface methods across packages (step 7.8, SPEC §9.2): the
 // interface is in one package, a type that satisfies it in another, and
 // neither knows the other. The tag of the interface stands for the tags
-// of every type of the whole program: of the package disk, of main, and
-// of an instance of a generic type.
+// of every type of the whole program: of the package disk, of main, and of an instance of a generic type.
+// covers: VR-0689 VR-0690
 package main
 
 import (

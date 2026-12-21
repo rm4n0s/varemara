@@ -1,6 +1,6 @@
 // The error that a walk hands to its function is lent to it (step 53.6, SPEC
-// §9.6): the walk holds it. The function cannot pass it on; it ends the walk
-// with a copy.
+// §9.6): the walk holds it. The function cannot pass it on; it ends the walk with a copy.
+// covers: VR-0751
 package main
 
 import (

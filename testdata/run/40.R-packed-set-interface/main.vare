@@ -1,6 +1,6 @@
 // Set of a field of a packed struct that does not lie at a multiple of its alignment
-// into an interface is a panic: the interface would hold its address, and Set
-// takes no allocator for a copy (M40 review, finding 5). Interface() copies.
+// into an interface is a panic: the interface would hold its address, and Set takes no allocator for a copy (M40 review, finding 5). Interface() copies.
+// covers: VR-2167 VR-0501 VR-1595
 package main
 
 import (

@@ -1,5 +1,5 @@
-// The outer test package sees what the package under test exports, and no
-// more (SPEC §15).
+// The outer test package sees what the package under test exports, and no more (SPEC §15).
+// covers: VR-1260
 package stack
 
 type Stack struct{ items [dynamic]int }

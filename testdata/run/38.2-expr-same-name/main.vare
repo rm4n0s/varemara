@@ -2,8 +2,8 @@
 // for each type that has the method, not one for each name that a type is
 // printed with. Two local types of one name in two functions have a field
 // that comes before the embedded one in one of them and not in the other:
-// the function of the first, which looks at its offsets, must not be the one
-// of the second.
+// the function of the first, which looks at its offsets, must not be the one of the second.
+// covers: VR-0186 VR-0185
 package main
 
 type Purse struct{ coins int }

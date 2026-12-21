@@ -1,7 +1,7 @@
 package main
 
-// The last two cases of TestExitCode of flag_test.go: -h and -help that are
-// defined are flags as any other.
+// The last two cases of TestExitCode of flag_test.go: -h and -help that are defined are flags as any other.
+// covers: VL-0101
 import (
 	"flag"
 	"os"

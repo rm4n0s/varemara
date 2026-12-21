@@ -1,6 +1,6 @@
 // The shape of a type is for the standard library (SPEC P17, §5.1): a
-// program cannot name it, nor the functions that read a value through
-// it. What else the package runtime exports stays in reach.
+// program cannot name it, nor the functions that read a value through it. What else the package runtime exports stays in reach.
+// covers: VR-0248
 package main
 
 import (

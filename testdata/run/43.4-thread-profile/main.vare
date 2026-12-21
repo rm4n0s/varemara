@@ -2,8 +2,8 @@
 // processor (step 43.4, SPEC §25.6): the handler of the signal runs on whichever
 // thread the system chooses, so this program is run with the thread sanitizer
 // (the file tsan), which finds a use of the memory of the profile that is not
-// ordered. The profile is read back: it is gzip, and has the functions of
-// the threads and of the main one.
+// ordered. The profile is read back: it is gzip, and has the functions of the threads and of the main one.
+// covers: VR-2381 VR-2387 VR-2399
 package main
 
 import (

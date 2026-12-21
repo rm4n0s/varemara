@@ -1,8 +1,8 @@
 // branch (SPEC §8.3): a name in place of a function that calls itself.
 // The cases are those of branch_test.go of github.com/rm4n0s/destiny: a
 // scene graph and a behaviour tree, each walked by one function, a state
-// machine that names two steps in one function, and a function called
-// below a name; then an error made under names, and a place kept there.
+// machine that names two steps in one function, and a function called below a name; then an error made under names, and a place kept there.
+// covers: VR-0541 VR-0551 VR-0577
 package main
 
 import "destiny"

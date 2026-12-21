@@ -1,0 +1,4 @@
+// A program of testdata/errors whose line covers: stands under its package clause.
+package f
+// covers: VR-0014
+var x int = "x" // ERROR "cannot use"

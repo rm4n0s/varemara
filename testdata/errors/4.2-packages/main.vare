@@ -1,6 +1,6 @@
 // A method that is not exported belongs to its package: a type of
-// another package cannot have it, and so cannot implement an interface
-// that asks for it.
+// another package cannot have it, and so cannot implement an interface that asks for it.
+// covers: VR-0229
 package main
 
 import "ifaces/store"

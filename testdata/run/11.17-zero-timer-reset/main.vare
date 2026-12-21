@@ -1,6 +1,6 @@
 // Go's TestZeroTimerResetPanics (sleep_test.go), which recovers the
-// panic: Reset of a Timer that NewTimer or AfterFunc did not make is a
-// panic with Go's text.
+// panic: Reset of a Timer that NewTimer or AfterFunc did not make is a panic with Go's text.
+// covers: VL-0097 VR-0501 VR-1595
 package main
 
 import "time"

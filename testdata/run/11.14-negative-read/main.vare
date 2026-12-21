@@ -1,8 +1,8 @@
 // A reader that returns a negative count is a mistake of that reader, and
 // bufio.Reader panics with a message that says so, as in Go, whose
 // TestNegativeRead recovers from it. A panic ends a program here (SPEC
-// §7): this program must end with the message of the panic and the exit
-// code 2, after the line of the read that is legal.
+// §7): this program must end with the message of the panic and the exit code 2, after the line of the read that is legal.
+// covers: VL-0089 VR-0501 VR-1595
 package main
 
 import (

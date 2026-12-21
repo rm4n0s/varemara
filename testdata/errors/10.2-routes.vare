@@ -1,7 +1,7 @@
 // A route in the source may have the names that branch gives (SPEC §8.3,
 // §8.6), where the program gives them: a name stands below what calls
-// the function that gives it, or below another name of that function,
-// and what the function calls stands below the name.
+// the function that gives it, or below another name of that function, and what the function calls stands below the name.
+// covers: VR-0627 VR-0629 VR-0630 VR-0631
 package main
 
 func load(door string) cant Locked {

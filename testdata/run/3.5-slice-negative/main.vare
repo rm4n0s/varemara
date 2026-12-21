@@ -1,4 +1,5 @@
 // A negative bound of a slice expression is out of range.
+// covers: VR-1032 VR-0501 VR-1595
 package main
 
 func cut(s []int, lo int) []int { return s[lo:] }

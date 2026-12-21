@@ -1,5 +1,5 @@
-// Packages that import each other in a circle, and one that imports
-// itself.
+// Packages that import each other in a circle, and one that imports itself.
+// covers: VR-0007
 package main
 
 import (

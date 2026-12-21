@@ -1,5 +1,5 @@
-// Go's TestNewTickerLtZeroDuration (tick_test.go), which recovers the
-// panic: a Ticker needs an interval above zero.
+// Go's TestNewTickerLtZeroDuration (tick_test.go), which recovers the panic: a Ticker needs an interval above zero.
+// covers: VL-0097 VR-0501 VR-1595
 package main
 
 import "time"

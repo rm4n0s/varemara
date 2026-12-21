@@ -1,5 +1,5 @@
-// Convert of the Func of a Method, even to its own type, is a panic: the result
-// would be a function value (M40 review, finding 1).
+// Convert of the Func of a Method, even to its own type, is a panic: the result would be a function value (M40 review, finding 1).
+// covers: VL-0140 VR-0501 VR-1595
 package main
 
 import (

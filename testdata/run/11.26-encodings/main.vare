@@ -1,10 +1,10 @@
-// The packages encoding/hex, encoding/base64 and encoding/base32 from a
-// program, with the cases of Go's examples (the files example_test.go):
+// The packages encoding/hex, encoding/base64 and encoding/base32 from a program, with the cases of Go's examples (the files example_test.go):
 // the lines of this program are the lines that the same program prints in
 // Go 1.27.3. What differs is written in the PORT.md of each package: new
 // memory is freed, a stream is given back with Free, an encoding that the
 // program makes is a value, and an error has the offset and the number of
 // bytes as metadata where Go has a number in its text and a second result.
+// covers: VL-0075 VL-0077 VL-0078
 package main
 
 import (

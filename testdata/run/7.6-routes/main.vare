@@ -3,8 +3,8 @@
 // functions and methods of the program, without their packages, also of
 // packages that this one does not import itself. Where a route is
 // expected, the name of one function, method or tag is a route of one
-// step. A switch on an error tries its cases in order: tags, routes and
-// nil.
+// step. A switch on an error tries its cases in order: tags, routes and nil.
+// covers: VR-0731 VR-0732 VR-0733
 package main
 
 import (

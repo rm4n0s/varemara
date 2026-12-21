@@ -1,5 +1,5 @@
-// A method that is not exported is not there for reflect (step 40.5, as in Go):
-// MethodByName gives the zero Value, and calling it is the panic that Go has.
+// A method that is not exported is not there for reflect (step 40.5, as in Go): MethodByName gives the zero Value, and calling it is the panic that Go has.
+// covers: VL-0140 VR-2201 VR-0501 VR-1595
 package main
 
 import (

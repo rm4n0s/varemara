@@ -2,8 +2,8 @@
 // §9.1): under try, which gives the results and passes a failure on
 // through the function around it; with the error as the last value of an
 // assignment; and with the error thrown away. The errors come from an
-// arena, which the program gives back at its end: an error that a
-// variable holds is freed by itself from step 7.5 on.
+// arena, which the program gives back at its end: an error that a variable holds is freed by itself from step 7.5 on.
+// covers: VR-0643 VR-0646 VR-0647 VR-0648 VR-0656 VR-0657 VR-0658 VR-0661
 package main
 
 import "mem"

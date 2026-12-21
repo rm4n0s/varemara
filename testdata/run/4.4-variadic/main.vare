@@ -1,6 +1,6 @@
 // A "...T" parameter takes any number of arguments as a []T (SPEC §6).
-// The slice is made in the caller and is valid during the call; f(s...)
-// passes a slice as it is, and a call without arguments passes nil.
+// The slice is made in the caller and is valid during the call; f(s...) passes a slice as it is, and a call without arguments passes nil.
+// covers: VR-0421 VR-0422 VR-0423
 package main
 
 func sum(nums ...int) int {

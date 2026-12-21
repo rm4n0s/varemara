@@ -1,6 +1,6 @@
 // Embedded fields (SPEC §24.3): what may stand in a field without a name, the
-// name that two fields of one depth have, and the places where a promoted
-// field cannot be named.
+// name that two fields of one depth have, and the places where a promoted field cannot be named.
+// covers: VR-0171 VR-0172 VR-0173 VR-0174 VR-0179 VR-0189 VR-2118
 package p
 
 import "unsafe"

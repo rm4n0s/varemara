@@ -1,7 +1,7 @@
 package main
 
-// A case of TestRedefinedFlags of flag_test.go: the message has the name of
-// the set.
+// A case of TestRedefinedFlags of flag_test.go: the message has the name of the set.
+// covers: VL-0101 VR-0501 VR-1595
 import (
 	"flag"
 )

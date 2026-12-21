@@ -2,8 +2,8 @@
 // §8.1): new asks the allocator of the context, which is a type of the
 // program. The functions of the runtime between them are no steps, and
 // neither is the function that the compiler writes for the method in the
-// Itab. work has a context of its own, and fill a deferred call that has
-// run and gone.
+// Itab. work has a context of its own, and fill a deferred call that has run and gone.
+// covers: VR-0534 VR-0536 VR-0501 VR-1595
 package main
 
 import (

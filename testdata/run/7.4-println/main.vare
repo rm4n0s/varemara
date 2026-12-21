@@ -1,7 +1,7 @@
 // println of an error, of a tag and of a route (step 7.4, SPEC §4.4):
 // an error is its route, for the function that prints it, and its
-// message; no error is nil; a tag is its function and its name; a route
-// is its text. None of them takes memory.
+// message; no error is nil; a tag is its function and its name; a route is its text. None of them takes memory.
+// covers: VR-0560 VR-0573
 package main
 
 import "mem"

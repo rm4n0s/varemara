@@ -1,6 +1,6 @@
 // Division and remainder of integers (SPEC §7.1): the quotient is cut
-// towards zero and the remainder has the sign of the dividend, and the
-// smallest value divided by -1 is itself, with the remainder 0.
+// towards zero and the remainder has the sign of the dividend, and the smallest value divided by -1 is itself, with the remainder 0.
+// covers: VR-0510 VR-0511
 package main
 
 func div_int8(a, b int8) int8 { return a / b }

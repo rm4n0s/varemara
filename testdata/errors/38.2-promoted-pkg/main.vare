@@ -1,6 +1,6 @@
 // A method that is not exported, promoted from a type that is not exported
-// (SPEC §24.3): the exported methods can be called, the others only in their
-// own package, and no interface of another package has them.
+// (SPEC §24.3): the exported methods can be called, the others only in their own package, and no interface of another package has them.
+// covers: VR-0182
 package main
 
 import "example.com/promotedbad/lib"

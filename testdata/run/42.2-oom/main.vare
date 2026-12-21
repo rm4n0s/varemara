@@ -5,8 +5,8 @@
 // test internal/e2e.TestParseFileOutOfMemory runs this program once for each
 // request that the parse makes, with the number of the one that is refused in
 // the environment variable PARSE_OOM, and expects the panic every time (with
-// PARSE_OOM=count it prints how many requests there are). Without the variable
-// the parse succeeds and the program prints what it parsed.
+// PARSE_OOM=count it prints how many requests there are). Without the variable the parse succeeds and the program prints what it parsed.
+// covers: VR-0966 VL-0159
 package main
 
 import (

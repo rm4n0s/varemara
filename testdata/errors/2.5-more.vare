@@ -1,5 +1,5 @@
-// Diagnostics of steps 2.2 to 2.4 that had no line in the files of their
-// own steps.
+// Diagnostics of steps 2.2 to 2.4 that had no line in the files of their own steps.
+// covers: VR-3135 VR-0082
 package more
 
 func nothing() {}

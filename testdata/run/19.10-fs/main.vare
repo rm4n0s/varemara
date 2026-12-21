@@ -1,6 +1,6 @@
 // File systems: the same functions over a map in memory and over a directory
-// of the system. The output is that of the same program in Go, but for the
-// errors, which are tags here.
+// of the system. The output is that of the same program in Go, but for the errors, which are tags here.
+// covers: VL-0095 VL-0096
 package main
 
 import (

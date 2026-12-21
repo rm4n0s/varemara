@@ -1,7 +1,7 @@
 // C calls functions of the program (SPEC §13.2): qsort of the C library gets
 // the address of a comparison, and a C file of the package walk calls one
-// through a pointer, with a pointer of the program that it only carries, and
-// by its name.
+// through a pointer, with a pointer of the program that it only carries, and by its name.
+// covers: VR-1156 VR-1167
 //vare:include <stdlib.h>
 package main
 

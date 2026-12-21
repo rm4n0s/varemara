@@ -1,5 +1,5 @@
-// The pages (SPEC §11.4, O26): every block is a run of whole pages from
-// the system, and free gives exactly that run back.
+// The pages (SPEC §11.4, O26): every block is a run of whole pages from the system, and free gives exactly that run back.
+// covers: VR-0999 VR-1026
 package main
 
 import (

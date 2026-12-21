@@ -1,5 +1,5 @@
-// The keys of a map (SPEC §5): any type whose values can be compared.
-// Two keys are the same key when "==" says so.
+// The keys of a map (SPEC §5): any type whose values can be compared. Two keys are the same key when "==" says so.
+// covers: VR-0135 VR-0158
 package main
 
 import "unsafe"

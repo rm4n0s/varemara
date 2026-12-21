@@ -1,6 +1,7 @@
 package main
 
 // A SHAKE takes no more data once output was read.
+// covers: VL-0049 VR-0501 VR-1595
 import "crypto/sha3"
 
 func main() {

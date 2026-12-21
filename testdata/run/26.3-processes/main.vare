@@ -1,6 +1,6 @@
 // A thread and a program that are started, and their ends, are on the tree
-// (SPEC §17.5). A route names the function that called thread.Start and Join,
-// which are no steps (SPEC §12.3).
+// (SPEC §17.5). A route names the function that called thread.Start and Join, which are no steps (SPEC §12.3).
+// covers: VR-1109 VR-1116 VR-1732
 package main
 
 import (

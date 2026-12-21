@@ -1,6 +1,6 @@
 // The functions init (SPEC §6): they run when the variables of their package
-// have their values, the files in the order of their names, the functions of
-// a file from top to bottom, and a package after the ones it imports.
+// have their values, the files in the order of their names, the functions of a file from top to bottom, and a package after the ones it imports.
+// covers: VR-0474 VR-0476
 package main
 
 import (

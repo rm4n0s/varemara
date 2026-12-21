@@ -1,5 +1,5 @@
-// make with a length below zero ends the program (SPEC §11.2), also with
-// a second value: that one is about memory.
+// make with a length below zero ends the program (SPEC §11.2), also with a second value: that one is about memory.
+// covers: VR-0948 VR-0501 VR-1595
 package main
 
 func length() int { return -1 }

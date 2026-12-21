@@ -1,5 +1,5 @@
-// Append takes values that are assignable to the element type of the slice;
-// AppendSlice takes a slice of the same type (step 40.4, SPEC §24.6).
+// Append takes values that are assignable to the element type of the slice; AppendSlice takes a slice of the same type (step 40.4, SPEC §24.6).
+// covers: VL-0140 VR-2180 VR-0501 VR-1595
 package main
 
 import (

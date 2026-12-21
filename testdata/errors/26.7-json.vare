@@ -1,7 +1,7 @@
 // err.Json() is a method of an error as Route is (step 26.7, SPEC §9.8):
 // it takes an allocator or nothing, it is called and is no value, and
-// what it gives is bytes. The parts of an error are for the standard
-// library: a program makes an error with fail.
+// what it gives is bytes. The parts of an error are for the standard library: a program makes an error with fail.
+// covers: VR-0703
 package main
 
 import (

@@ -1,7 +1,7 @@
 // The context goes from one package to another with every call: a
 // function of a library reads the allocator that the program set, and an
-// allocator of the library is set by the library for a function of the
-// program.
+// allocator of the library is set by the library for a function of the program.
+// covers: VR-0937 VR-0951
 package main
 
 import (

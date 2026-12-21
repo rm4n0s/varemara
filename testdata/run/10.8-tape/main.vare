@@ -2,8 +2,8 @@
 // begun with Start, with the input of every tick. The program writes it
 // with Dump, twice, to its standard output. What it prints is a
 // recording in the format of the Go package github.com/rm4n0s/destiny,
-// which the test of internal/destinycompat loads with that package, and
-// whose takes that package reads.
+// which the test of internal/destinycompat loads with that package, and whose takes that package reads.
+// covers: VR-0895 VR-0896 VR-0899
 package main
 
 import (

@@ -1,7 +1,7 @@
 // The route of a leaf in the source (SPEC §8.6, §10.1) is checked
 // against the calls of the program as the route of an error is: every
-// step can stand below the one before it, whether the call is one with
-// try or any other.
+// step can stand below the one before it, whether the call is one with try or any other.
+// covers: VR-0594
 package main
 
 import "destiny"

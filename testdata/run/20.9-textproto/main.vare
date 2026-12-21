@@ -1,5 +1,5 @@
-// The package net/textproto: a program that talks to a small server of mail over
-// a Conn. The server is another thread, and the two are joined by io.Pipe.
+// The package net/textproto: a program that talks to a small server of mail over a Conn. The server is another thread, and the two are joined by io.Pipe.
+// covers: VL-0107
 package main
 
 import (

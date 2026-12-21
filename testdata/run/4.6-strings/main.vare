@@ -1,6 +1,6 @@
 // A string is a view of bytes that nothing changes (SPEC §5): its
-// length, its bytes and its parts are read where they are, and nothing
-// is copied.
+// length, its bytes and its parts are read where they are, and nothing is copied.
+// covers: VR-0079 VR-0081 VR-0084 VR-0088 VR-0089
 package main
 
 import "unsafe"

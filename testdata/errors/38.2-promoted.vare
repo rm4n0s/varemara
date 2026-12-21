@@ -1,7 +1,7 @@
 // Promoted methods (SPEC §24.3): the method sets of S and *S with T and *T
 // embedded, the places where a pointer method cannot be called, the name
-// that two embedded types of one depth have, a method against a field of
-// another depth, and what an interface cannot take.
+// that two embedded types of one depth have, a method against a field of another depth, and what an interface cannot take.
+// covers: VR-0179 VR-2118
 package p
 
 type Counter struct{ n int }

@@ -1,5 +1,5 @@
-// A function init has no tags: a route that ends at init names none (SPEC
-// §8.6).
+// A function init has no tags: a route that ends at init names none (SPEC §8.6).
+// covers: VR-0598 VR-0638
 package main
 
 func load() cant NoFile { fail NoFile("no file") }

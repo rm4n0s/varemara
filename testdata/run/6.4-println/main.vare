@@ -1,7 +1,7 @@
 // println of values that come through generic containers (step 6.4,
 // SPEC §4.4, §5.3): every kind of value that println writes, kept in an
-// instance, handed through generic functions and printed as its own
-// type.
+// instance, handed through generic functions and printed as its own type.
+// covers: VR-0046 VR-0047
 package main
 
 import "mem"

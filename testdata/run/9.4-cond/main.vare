@@ -1,6 +1,6 @@
 // A queue of four places between three producers and two consumers,
-// with a mutex and two condition variables (SPEC §12.2). What comes out
-// is added up: the sum does not depend on which thread ran when.
+// with a mutex and two condition variables (SPEC §12.2). What comes out is added up: the sum does not depend on which thread ran when.
+// covers: VR-1083 VR-1086
 package main
 
 import "sync"

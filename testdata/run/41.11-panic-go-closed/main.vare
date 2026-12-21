@@ -1,7 +1,7 @@
 // Go on a pool that was closed is a panic (step 41.11, SPEC §26.12). The
 // pool is freed by Close, and a program must not use it afterwards; the
-// panic is certain only where the memory was not given back, so the pool
-// here takes its block from an arena, whose Free does nothing.
+// panic is certain only where the memory was not given back, so the pool here takes its block from an arena, whose Free does nothing.
+// covers: VR-1069 VR-1079 VR-0501 VR-1595
 package main
 
 import (

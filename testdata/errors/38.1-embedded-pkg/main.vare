@@ -1,7 +1,7 @@
 // An unexported embedded type and the fields of another package (SPEC
 // §24.3): the exported fields of an embedded type that is not exported can
-// be reached, the type and its unexported fields cannot, and a literal cannot
-// name them.
+// be reached, the type and its unexported fields cannot, and a literal cannot name them.
+// covers: VR-0182
 package main
 
 import "example.com/embedbad/lib"

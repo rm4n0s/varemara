@@ -1,5 +1,5 @@
-// A receiver is a parameter: an assignment to an entry of one that is a
-// nil map is a panic (SPEC §5), as in Go.
+// A receiver is a parameter: an assignment to an entry of one that is a nil map is a panic (SPEC §5), as in Go.
+// covers: VR-0140 VR-0501 VR-1595
 package main
 
 type Set map[string]bool

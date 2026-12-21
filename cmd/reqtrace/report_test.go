@@ -18,7 +18,11 @@ const traceData = "testdata/trace"
 // native backend and one of the C backend (VR-0006, VR-0007), a program of
 // testdata/errors (VR-0008), a withdrawn rule (VR-0009), a test of a tool
 // (VR-0010), a package of testdata/vtest that failed with gcc (VR-0011),
-// and the rule of a package of std that its tests cover (VL-0001).
+// a program whose first comment stands under its package clause (VR-0012),
+// a program of testdata/errors whose files are all in a directory below it
+// (VR-0013), one whose line covers: stands under its package clause
+// (VR-0014), and the rule of a package of std that its tests cover
+// (VL-0001).
 func TestReport(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -30,10 +34,10 @@ func TestReport(t *testing.T) {
 			"the tree as it is",
 			"identifier\tbackend\treason\nVR-0003\tfront\twaits for step 27.6\nVR-0004\tfront\twaits for step 27.6\n",
 			exitMissing,
-			"rules: 12 (11 in force, 1 withdrawn)\n" +
-				"front end: 3 of 4 have a test\n" +
-				"native:    4 of 6\n" +
-				"C:         4 of 6\n" +
+			"rules: 15 (14 in force, 1 withdrawn)\n" +
+				"front end: 5 of 6 have a test\n" +
+				"native:    5 of 7\n" +
+				"C:         5 of 7\n" +
 				"open (OPEN): 1: 1 of the front end, 0 native, 0 C\n" +
 				"VR-0002 (§4) native: no test that passed, and not in the list of open ones\n" +
 				"VR-0004 (§4) front end: in the list of open ones (waits for step 27.6), and covered by testdata/errors/e.vare\n" +
@@ -45,10 +49,10 @@ func TestReport(t *testing.T) {
 			"every gap open, and nothing open that is covered",
 			"identifier\tbackend\treason\nVR-0002\tnative\tthe native backend lacks it\nVR-0003\tfront\twaits\nVR-0005\tnative\twaits\nVR-0005\tc\twaits\nVR-0011\tc\twaits\n",
 			exitOK,
-			"rules: 12 (11 in force, 1 withdrawn)\n" +
-				"front end: 3 of 4 have a test\n" +
-				"native:    4 of 6\n" +
-				"C:         4 of 6\n" +
+			"rules: 15 (14 in force, 1 withdrawn)\n" +
+				"front end: 5 of 6 have a test\n" +
+				"native:    5 of 7\n" +
+				"C:         5 of 7\n" +
 				"open (OPEN): 5: 1 of the front end, 2 native, 2 C\n",
 		},
 	}
@@ -81,6 +85,9 @@ func TestReport(t *testing.T) {
 				"| VR-0009 | 5 | both | withdrawn 0.11.0 | | |",
 				"| VR-0010 | 25 | front | `tools/fmt.TestFmt` |  |  |",
 				"| VR-0011 | 9 | both |  | `testdata/vtest/v.TestV` | **none** |",
+				"| VR-0012 | 4 | both |  | `testdata/run/d` | `testdata/run/d` |",
+				"| VR-0013 | 4 | front | `testdata/errors/m` |  |  |",
+				"| VR-0014 | 4 | front | `testdata/errors/f.vare` |  |  |",
 			} {
 				if !strings.Contains(string(md), "\n"+row) {
 					t.Errorf("TRACE.md has no row %q:\n%s", row, md)
@@ -135,6 +142,15 @@ func TestReportErrors(t *testing.T) {
 	write(t, filepath.Join(unknown, "testdata", "run", "x", "main.vare"), "// covers: VR-0099\npackage main\n")
 	badWord := filepath.Join(dir, "badword")
 	write(t, filepath.Join(badWord, "std", "a", "a_test.vare"), "package a\n\n// covers: VR-12\nfunc TestA(t *testing.T) {}\n")
+	noWalk := filepath.Join(dir, "nowalk")
+	shut := filepath.Join(noWalk, "testdata", "errors", "x", "shut")
+	if err := os.MkdirAll(shut, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(shut, 0o755) })
 	noMain := filepath.Join(dir, "nomain")
 	if err := os.MkdirAll(filepath.Join(noMain, "testdata", "run", "x"), 0o755); err != nil {
 		t.Fatal(err)
@@ -156,6 +172,7 @@ func TestReportErrors(t *testing.T) {
 		{"a test that names a rule that is not in the list", []string{"-root", unknown, "-list", list, "-json", json}, "reportCommand->findTests->findTests.func1." + tagUnknownRule},
 		{"a comment covers: with a word that is no identifier", []string{"-root", badWord, "-list", list, "-json", json}, "reportCommand->findTests->testFunctions->findTests.func1." + tagBadCovers},
 		{"a program without its main.vare", []string{"-root", noMain, "-list", list, "-json", json}, "reportCommand->findTests->firstComment." + tagTestsReadFailed},
+		{"a program of testdata/errors with a directory that cannot be read", []string{"-root", noWalk, "-list", list, "-json", json}, "reportCommand->findTests->firstVare." + tagTestsWalkFailed},
 		{"no output of go test", []string{"-root", root, "-list", list, "-json", filepath.Join(dir, "none.json")}, "reportCommand." + tagTestOutputReadFailed},
 		{"output of go test that is no JSON", []string{"-root", root, "-list", list, "-json", write(t, filepath.Join(dir, "bad.json"), "{\"Action\":\"pass\"}\nPASS\n")}, "reportCommand->readResults." + tagBadTestOutput},
 		{"TRACE.md that cannot be written", []string{"-root", root, "-list", list, "-json", json, "-trace", filepath.Join(dir, "no", "TRACE.md")}, "reportCommand." + tagTraceWriteFailed},
@@ -183,7 +200,7 @@ func TestReportReadsStdin(t *testing.T) {
 	}
 	var out bytes.Buffer
 	code, err := reportCommand([]string{"-root", filepath.Join(traceData, "root"), "-list", filepath.Join(traceData, "requirements.tsv"), "-open", filepath.Join(traceData, "open.tsv"), "-trace", "", "-json", "-"}, bytes.NewReader(data), &out)
-	if err != nil || code != exitMissing || !strings.HasPrefix(out.String(), "rules: 12 (11 in force, 1 withdrawn)\n") {
+	if err != nil || code != exitMissing || !strings.HasPrefix(out.String(), "rules: 15 (14 in force, 1 withdrawn)\n") {
 		t.Errorf("exit code %d, error %v, output\n%s", code, err, out.String())
 	}
 }

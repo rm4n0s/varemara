@@ -1,5 +1,5 @@
-// The heap of the runtime (SPEC §11.4): what mem.Heap returns and what
-// context.allocator is when main starts.
+// The heap of the runtime (SPEC §11.4): what mem.Heap returns and what context.allocator is when main starts.
+// covers: VR-0998
 package main
 
 import (

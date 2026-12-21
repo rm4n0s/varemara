@@ -1,7 +1,7 @@
 package main
 
-// TestWriteWithPendingChild of cryptobyte_test.go: a write to the parent while
-// its child is not done.
+// TestWriteWithPendingChild of cryptobyte_test.go: a write to the parent while its child is not done.
+// covers: VL-0039 VR-0501 VR-1595
 import "crypto/cryptobyte"
 
 func main() {

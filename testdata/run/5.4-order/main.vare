@@ -1,7 +1,7 @@
 // A map is read in the order in which its keys were added (P16), through
 // growth and deletion, and also when the loop that reads it changes it:
-// an entry that is added while the loop runs comes in its turn, and one
-// that is deleted before its turn does not come.
+// an entry that is added while the loop runs comes in its turn, and one that is deleted before its turn does not come.
+// covers: VR-0155 VR-0156 VR-0160 VR-0522
 package main
 
 import "unsafe"

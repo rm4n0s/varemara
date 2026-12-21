@@ -3,11 +3,11 @@
 // the same program prints in Go 1.27.3, written there with Go's
 // signatures. What differs is in std/os/PORT.md: a File is a value, which
 // is closed and never collected; an error is a tag of the function that
-// failed, with what Go's PathError has as its metadata; and what a
-// function returns in new memory is freed by the program.
+// failed, with what Go's PathError has as its metadata; and what a function returns in new memory is freed by the program.
 //
 // The program works in a directory of its own under the directory for
 // temporary files, which it removes; its name is in no line.
+// covers: VL-0090
 package main
 
 import (

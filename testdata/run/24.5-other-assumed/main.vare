@@ -1,6 +1,6 @@
 // -cpu takes every feature of SPEC §5.4, and one of another kind of processor
-// than the target's does nothing: the program assumes nothing more, starts on
-// every processor of its target, and cpu.Has says no.
+// than the target's does nothing: the program assumes nothing more, starts on every processor of its target, and cpu.Has says no.
+// covers: VR-0404
 package main
 
 import (

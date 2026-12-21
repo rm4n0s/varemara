@@ -1,6 +1,6 @@
 // Outcomes (SPEC §10.1): a grow statement names a tag of the grows list
-// of its own function, with the values of a fail statement and without a
-// message; and context.fate is a *destiny.Tree.
+// of its own function, with the values of a fail statement and without a message; and context.fate is a *destiny.Tree.
+// covers: VR-0810 VR-0811 VR-0813 VR-0814 VR-0815 VR-0816 VR-0817 VR-0818
 package main
 
 import "destiny"

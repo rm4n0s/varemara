@@ -1,8 +1,8 @@
 // The route of an error (step 7.4, SPEC §8.5, §9.3): the steps that the
 // error was made under, without the beginning that they share with the
 // route of the function that reads it, then "." and the tag. The first
-// cases are those of tests/path_test.go and tests/errors_test.go of
-// rm4n0s/errors.
+// cases are those of tests/path_test.go and tests/errors_test.go of rm4n0s/errors.
+// covers: VR-0573 VR-0574 VR-0575 VR-0576 VR-0577 VR-0578 VR-0579 VR-0580 VR-0581
 package main
 
 import (

@@ -1,7 +1,7 @@
 package main
 
-// A case of TestExitCode of flag_test.go: -h that is not defined prints the
-// usage and ends the program with 0.
+// A case of TestExitCode of flag_test.go: -h that is not defined prints the usage and ends the program with 0.
+// covers: VL-0101
 import (
 	"flag"
 	"os"

@@ -1,6 +1,6 @@
 // What the checker refuses of free and freeAll (step 5.2, SPEC §11.2).
 package main
-
+// covers: VR-0962
 import (
 	"mem"
 	"unsafe"

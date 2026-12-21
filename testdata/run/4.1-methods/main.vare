@@ -1,6 +1,6 @@
-// Methods (SPEC §6): a receiver that is a value is a copy, a receiver
-// that is a pointer changes what it points to; "x.m()" takes the address
+// Methods (SPEC §6): a receiver that is a value is a copy, a receiver that is a pointer changes what it points to; "x.m()" takes the address
 // of x for a pointer receiver and follows a pointer for a value receiver.
+// covers: VR-0183 VR-0184 VR-0275
 package main
 
 type Point struct{ x, y int }

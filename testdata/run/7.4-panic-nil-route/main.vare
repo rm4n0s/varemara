@@ -1,5 +1,5 @@
-// Asking a nil error for its route is a panic (step 7.4, SPEC §9.3),
-// before anything is allocated.
+// Asking a nil error for its route is a panic (step 7.4, SPEC §9.3), before anything is allocated.
+// covers: VR-0708 VR-0501 VR-1595
 package main
 
 func check(err error) bool {

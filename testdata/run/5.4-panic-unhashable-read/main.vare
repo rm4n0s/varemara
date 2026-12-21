@@ -1,5 +1,5 @@
-// Reading with such a key ends the program too, also from a map that is
-// empty.
+// Reading with such a key ends the program too, also from a map that is empty.
+// covers: VR-0136 VR-0501 VR-1595
 package main
 
 type Bag struct {

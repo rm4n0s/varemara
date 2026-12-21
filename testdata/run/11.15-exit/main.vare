@@ -1,6 +1,6 @@
 // os.Exit ends the program at once with its code: the deferred call does
-// not run, and nothing after Exit does. This program must end with the
-// exit code 3 after its first line.
+// not run, and nothing after Exit does. This program must end with the exit code 3 after its first line.
+// covers: VL-0090
 package main
 
 import "os"

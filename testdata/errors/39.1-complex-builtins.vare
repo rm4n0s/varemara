@@ -1,8 +1,8 @@
 // The cases of Go's type checker for complex, real and imag, ported from
 // src/internal/types/testdata/check/builtins0.go (complex1, complex2, imag1,
 // imag2, real1, real2) of Go 1.27.3: the diagnostics that Varemara must give
-// too (SPEC §24.5). The messages are Varemara's; where a line of the original
-// had a mark inside the call, the mark is at the end of the line.
+// too (SPEC §24.5). The messages are Varemara's; where a line of the original had a mark inside the call, the mark is at the end of the line.
+// covers: VR-2138
 package main
 
 func f0() {}

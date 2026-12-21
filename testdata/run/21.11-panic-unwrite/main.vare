@@ -1,6 +1,7 @@
 package main
 
 // TestUnwrite of cryptobyte_test.go: more than the child has written.
+// covers: VL-0039 VR-0501 VR-1595
 import "crypto/cryptobyte"
 
 func main() {

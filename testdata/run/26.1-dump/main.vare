@@ -1,7 +1,7 @@
 // Dump and Load record nothing below themselves (SPEC §17.5): a tree that
 // records is written to a file and read back through a writer and a reader
-// that grow an outcome for each call, and neither the tree that records nor
-// the file has a leaf of the writing or of the reading.
+// that grow an outcome for each call, and neither the tree that records nor the file has a leaf of the writing or of the reading.
+// covers: VR-1748
 package main
 
 import (

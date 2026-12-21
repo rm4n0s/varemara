@@ -2,8 +2,8 @@
 // without advancing, time after time, would keep a Scanner scanning for
 // ever: Scan panics after a hundred of them, as in Go, whose
 // TestDontLoopForever recovers from it. A panic ends a program here (SPEC
-// §7): this program must end with the message of the panic and the exit
-// code 2, after the three tokens that are right.
+// §7): this program must end with the message of the panic and the exit code 2, after the three tokens that are right.
+// covers: VL-0089 VR-0501 VR-1595
 package main
 
 import (

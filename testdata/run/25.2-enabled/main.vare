@@ -1,7 +1,7 @@
 // simd.Enabled (step 25.2): a function with a version that uses vectors and a
-// plain one takes the plain one with -no-simd. A call is a constant of the
-// program, and of an if with nothing but the call as its condition only one
+// plain one takes the plain one with -no-simd. A call is a constant of the program, and of an if with nothing but the call as its condition only one
 // side is in it. Both sides give the same here, so every build prints the same.
+// covers: VR-0408 VR-0409
 package main
 
 import "simd"

@@ -1,5 +1,5 @@
-// Call with an argument that is not assignable to the type of the parameter
-// (step 40.5): the panic names both types.
+// Call with an argument that is not assignable to the type of the parameter (step 40.5): the panic names both types.
+// covers: VL-0140 VR-0501 VR-1595
 package main
 
 import (

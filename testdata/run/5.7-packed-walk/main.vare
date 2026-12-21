@@ -1,7 +1,7 @@
 // The fields of a packed struct lie at any address (SPEC §5). The packages
 // that walk a value by its shape, fmt, encoding/json and encoding/binary,
-// read and write them all the same, also under the sanitizers, which report
-// a number that is read where it cannot lie.
+// read and write them all the same, also under the sanitizers, which report a number that is read where it cannot lie.
+// covers: VR-0198 VR-0199
 package main
 
 import (

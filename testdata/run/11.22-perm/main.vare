@@ -1,4 +1,5 @@
 // Perm of less than no numbers is a panic of make, as in Go.
+// covers: VL-0037 VR-0501 VR-1595
 package main
 
 import "math/rand"

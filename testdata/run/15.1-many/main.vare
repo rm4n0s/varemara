@@ -1,6 +1,6 @@
 // A program that starts 2,000 threads one after the other: a thread that has
-// ended leaves nothing behind, neither its stack nor what the runtime keeps of
-// it. The memory of the process is read before and after from the system.
+// ended leaves nothing behind, neither its stack nor what the runtime keeps of it. The memory of the process is read before and after from the system.
+// covers: VL-0013 VR-1049
 package main
 
 import (

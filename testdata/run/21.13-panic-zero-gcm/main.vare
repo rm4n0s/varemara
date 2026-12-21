@@ -1,5 +1,5 @@
-// A GCM that a function of crypto/cipher failed to make seals nothing: it has no key
-// and no tag.
+// A GCM that a function of crypto/cipher failed to make seals nothing: it has no key and no tag.
+// covers: VL-0054 VR-0501 VR-1595
 package main
 
 import (

@@ -1,6 +1,6 @@
 // What tier 1 left for later: strings.Replacer, the variables in a text, hard
-// links, times, symbolic links, the directories of the user, and the path of a
-// program that removes itself.
+// links, times, symbolic links, the directories of the user, and the path of a program that removes itself.
+// covers: VL-0090 VL-0087 VR-1636
 package main
 
 import (

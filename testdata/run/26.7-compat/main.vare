@@ -3,8 +3,8 @@
 // what that package writes, and the program reads it; the program writes
 // errors of its own, and the test of internal/errorscompat hands them to
 // the Go package. Both print what each error answers, and must agree. The
-// functions have the names of the ones in the Go program, so that the tags
-// of its errors are found here.
+// functions have the names of the ones in the Go program, so that the tags of its errors are found here.
+// covers: VL-0018 VR-0770
 package main
 
 import (

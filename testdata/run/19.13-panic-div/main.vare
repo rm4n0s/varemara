@@ -1,6 +1,7 @@
 package main
 
 // A division of an Int by zero, with numbers that have memory.
+// covers: VL-0038 VR-0501 VR-1595
 import "math/big"
 
 func main() {

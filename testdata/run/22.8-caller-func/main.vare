@@ -1,8 +1,8 @@
 // runtime.CallerFunc (SPEC §4.5) says which function a function was called by:
 // 0 is the one that asks, 1 the one that called it, and nil is the end of the
 // route. The server of net/http names a handler in its warnings with it (step
-// 22.8). The route counts however the functions were called: by name, as a
-// value, as a method, as a literal, deferred and on another thread.
+// 22.8). The route counts however the functions were called: by name, as a value, as a method, as a literal, deferred and on another thread.
+// covers: VR-0074
 package main
 
 import (

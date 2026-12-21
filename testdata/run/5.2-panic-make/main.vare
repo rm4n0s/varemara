@@ -1,5 +1,5 @@
-// make without memory ends the program (SPEC §11.2, P12): here the
-// allocator of the context has none.
+// make without memory ends the program (SPEC §11.2, P12): here the allocator of the context has none.
+// covers: VR-0966 VR-0501 VR-1595
 package main
 
 import "unsafe"

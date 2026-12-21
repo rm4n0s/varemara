@@ -1,5 +1,5 @@
-// A channel is closed once (SPEC §12.2): the second Close is a panic, as
-// in Go.
+// A channel is closed once (SPEC §12.2): the second Close is a panic, as in Go.
+// covers: VR-1097 VR-0501 VR-1595
 package main
 
 import "sync"

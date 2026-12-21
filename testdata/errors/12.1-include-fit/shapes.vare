@@ -1,5 +1,5 @@
-// Declarations that do not fit their C header (SPEC §14.5): each is told at
-// the declaration, with the words of the C compiler behind it.
+// Declarations that do not fit their C header (SPEC §14.5): each is told at the declaration, with the words of the C compiler behind it.
+// covers: VR-1248 VR-1250
 //
 //vare:include "shapes.h"
 package shapes

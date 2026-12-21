@@ -2,8 +2,8 @@
 // (step 40.5, SPEC §21, §24.6): a literal that holds variables of the function
 // around it, a method value that holds its receiver, and a function that
 // reads the context (its allocator and its temporary allocator), which it gets
-// from Call as it would from any caller. The results of the call are memory of
-// the allocator that Call is given, and the program frees them.
+// from Call as it would from any caller. The results of the call are memory of the allocator that Call is given, and the program frees them.
+// covers: VR-2208 VR-2216
 package main
 
 import (

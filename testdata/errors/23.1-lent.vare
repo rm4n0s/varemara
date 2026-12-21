@@ -1,6 +1,6 @@
 // What the checker says about an error that an interface holds, or that is
-// lent, when it would get a second holder (step 23.1 and the review of M23,
-// SPEC §9.6): a type assertion and a conversion are no way to one.
+// lent, when it would get a second holder (step 23.1 and the review of M23, SPEC §9.6): a type assertion and a conversion are no way to one.
+// covers: VR-0753 VR-0754
 package main
 
 type Box struct {

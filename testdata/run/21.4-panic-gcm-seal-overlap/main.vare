@@ -1,7 +1,7 @@
 package main
 
-// BufferOverlap of cryptotest/aead.go: the text is in the room of the array, one
-// byte behind its place.
+// BufferOverlap of cryptotest/aead.go: the text is in the room of the array, one byte behind its place.
+// covers: VL-0054 VR-0501 VR-1595
 import (
 	"crypto/aes"
 	"crypto/cipher"

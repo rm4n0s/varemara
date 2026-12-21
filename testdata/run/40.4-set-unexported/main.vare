@@ -1,6 +1,6 @@
 // A field that is not exported cannot be set through reflect, though it can
-// be read: Go's rule (flagRO) and its panic text (step 40.4, SPEC §24.6).
-// What is printed before the panic is what the same program prints in Go.
+// be read: Go's rule (flagRO) and its panic text (step 40.4, SPEC §24.6). What is printed before the panic is what the same program prints in Go.
+// covers: VR-2181 VR-0501 VR-1595
 package main
 
 import (

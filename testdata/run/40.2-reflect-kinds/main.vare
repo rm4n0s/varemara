@@ -1,8 +1,8 @@
 // The kinds that only Varemara has, behind Go's (step 40.2, SPEC §21,
 // §24.6): a dynamic array, a function that can fail, a vector, a mask,
 // error, tag, route and place; what each of them answers to Elem, Len, In
-// and Comparable, and the memory that Field makes, counted by the tracking
-// allocator: nothing is left at the end.
+// and Comparable, and the memory that Field makes, counted by the tracking allocator: nothing is left at the end.
+// covers: VR-1840 VR-2169
 package main
 
 import (

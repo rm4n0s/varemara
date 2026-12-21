@@ -1,6 +1,6 @@
 // Arrays and slices: indexes, slice expressions, literals.
 package p
-
+// covers: VR-3134 VR-0087
 type Point struct{ X, Y int }
 
 const limit = 3

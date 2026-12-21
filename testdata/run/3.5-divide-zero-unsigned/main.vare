@@ -1,5 +1,5 @@
-// A division by zero of numbers without a sign is a panic, in an
-// assignment with an operator too.
+// A division by zero of numbers without a sign is a panic, in an assignment with an operator too.
+// covers: VR-0511 VR-0501 VR-1595
 package main
 
 func div(a, b uint8) uint8 {

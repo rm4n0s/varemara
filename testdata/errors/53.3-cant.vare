@@ -1,5 +1,5 @@
-// The other direction of SPEC §6 stays a mistake, and so does everything
-// that a method that cannot fail is not.
+// The other direction of SPEC §6 stays a mistake, and so does everything that a method that cannot fail is not.
+// covers: VR-0459 VR-0461 VR-0463
 package main
 
 type Sink interface {

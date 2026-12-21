@@ -1,7 +1,7 @@
 package main
 
-// TestDefineAfterSet of flag_test.go: a flag is defined after Set was called
-// for it, and the panic says where that was.
+// TestDefineAfterSet of flag_test.go: a flag is defined after Set was called for it, and the panic says where that was.
+// covers: VL-0101 VR-0501 VR-1595
 import (
 	"flag"
 )

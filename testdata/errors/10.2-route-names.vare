@@ -1,6 +1,6 @@
 // A function that calls branch with a name that is no constant may give
-// any name (SPEC §8.3, §8.6): a route in the source may have any name
-// where a step of that function can stand, and nowhere else.
+// any name (SPEC §8.3, §8.6): a route in the source may have any name where a step of that function can stand, and nowhere else.
+// covers: VR-0634 VR-0635
 package main
 
 type node struct {

@@ -1,5 +1,5 @@
-// The third number of a slice expression may be the capacity, not more,
-// and not below the second.
+// The third number of a slice expression may be the capacity, not more, and not below the second.
+// covers: VR-1033 VR-0501 VR-1595
 package main
 
 func cut(s []int, hi, max int) []int { return s[1:hi:max] }

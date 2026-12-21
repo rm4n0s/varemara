@@ -1,5 +1,5 @@
-// A part of a string cannot start after the string, with the end left
-// out too.
+// A part of a string cannot start after the string, with the end left out too.
+// covers: VR-0086 VR-0501 VR-1595
 package main
 
 func main() {

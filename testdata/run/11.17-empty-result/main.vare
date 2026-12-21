@@ -2,8 +2,8 @@
 // struct. The C backend hands each result back through a pointer
 // parameter and stores nothing through the one of the empty struct, so
 // the C compiler saw a parameter that is never used, which is an error
-// with the flags that the compiler builds with. A channel of empty
-// structs, whose Recv returns (T, bool), did not build.
+// with the flags that the compiler builds with. A channel of empty structs, whose Recv returns (T, bool), did not build.
+// covers: VR-1534 VR-1556
 package main
 
 import "sync"

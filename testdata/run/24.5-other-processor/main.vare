@@ -1,7 +1,7 @@
 // A feature of another kind of processor is accepted and does nothing (SPEC
 // §5.4). CLMul is for "pclmul" of x86-64 and "pmull" of arm64: in a function
-// that has only the one of the other processor it is the plain function, and
-// the program builds for either.
+// that has only the one of the other processor it is the plain function, and the program builds for either.
+// covers: VR-0404 VR-0411
 package main
 
 import (

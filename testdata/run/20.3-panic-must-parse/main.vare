@@ -1,5 +1,5 @@
-// A text that is no prefix is a mistake of the program when it is given to
-// netip.MustParsePrefix, which panics with Go's message.
+// A text that is no prefix is a mistake of the program when it is given to netip.MustParsePrefix, which panics with Go's message.
+// covers: VL-0105 VR-0501 VR-1595
 package main
 
 import (

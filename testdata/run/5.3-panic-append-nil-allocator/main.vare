@@ -1,5 +1,5 @@
-// append to an array without an allocator, in a context without one, ends
-// the program (SPEC §5).
+// append to an array without an allocator, in a context without one, ends the program (SPEC §5).
+// covers: VR-0104 VR-0968 VR-0501 VR-1595
 package main
 
 func main() {

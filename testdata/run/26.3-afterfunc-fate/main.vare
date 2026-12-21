@@ -1,6 +1,6 @@
 // A function of time.AfterFunc records with the tree of the function that
-// called AfterFunc, and has its token (none), not those of the function
-// that made the first timer of the program.
+// called AfterFunc, and has its token (none), not those of the function that made the first timer of the program.
+// covers: VR-1725 VR-1743
 package main
 
 import (

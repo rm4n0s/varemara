@@ -3,8 +3,8 @@
 // value, a method as a value, a function literal, generic code, a
 // function kept in a field or returned by another, and an allocator
 // that the runtime calls. Each route is written in the source, which the
-// compiler accepts only when the call graph has it, and each is the
-// route of an error that the program then makes.
+// compiler accepts only when the call graph has it, and each is the route of an error that the program then makes.
+// covers: VR-0662
 package main
 
 import (

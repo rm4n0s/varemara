@@ -1,5 +1,5 @@
-// What can be given to a variable of a type (Go's rules of assignability)
-// and the type a constant without a type takes.
+// What can be given to a variable of a type (Go's rules of assignability) and the type a constant without a type takes.
+// covers: VR-3134 VR-0205
 package p
 
 type Celsius float64

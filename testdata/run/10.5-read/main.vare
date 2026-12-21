@@ -1,7 +1,7 @@
 // Reading a tree (SPEC §10.3): a small battle is played, and the
 // program asks the tree what happened: its routes, how often each was
-// taken, what stands under a key of the metadata, the leaves of one
-// route, and the drawing.
+// taken, what stands under a key of the metadata, the leaves of one route, and the drawing.
+// covers: VR-0862 VR-0866 VL-0022
 package main
 
 import "destiny"

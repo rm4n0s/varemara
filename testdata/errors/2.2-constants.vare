@@ -1,6 +1,6 @@
 // Constant expressions: a typed constant must fit its type after every
-// operation, an untyped integer has 512 bits, and a constant is made of
-// constants only.
+// operation, an untyped integer has 512 bits, and a constant is made of constants only.
+// covers: VR-3134 VR-0038
 package p
 
 type Small int8

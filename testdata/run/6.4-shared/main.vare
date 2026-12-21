@@ -1,7 +1,7 @@
 // One instance for the same type arguments, whichever package writes
 // them (step 6.4, SPEC §5.3, §16.5): Max[int] is used by three packages
-// and Counter[int] by three, and the program has each once. A function
-// that nothing reaches from main is no part of the program.
+// and Counter[int] by three, and the program has each once. A function that nothing reaches from main is no part of the program.
+// covers: VR-0322 VR-1516
 package main
 
 import (

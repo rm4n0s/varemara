@@ -1,5 +1,5 @@
-// Unlocking a mutex that is not locked is a mistake of the program
-// (SPEC §12.2): a panic, as in Go.
+// Unlocking a mutex that is not locked is a mistake of the program (SPEC §12.2): a panic, as in Go.
+// covers: VR-1092 VR-0501 VR-1595
 package main
 
 import "sync"

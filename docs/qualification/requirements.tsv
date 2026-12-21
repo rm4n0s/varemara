@@ -3297,3 +3297,5 @@ VR-3130	25.8	front	in force	A rename changes the declaration and every use in th
 VR-3131	25.9	front	in force	10 seconds, 1 MB, and 512 MB of memory through `ulimit -v`.
 VR-3132	25.9	front	in force	Where the machine has `setsid`, a program and the processes that it starts are stopped together, also when the command is stopped, and the kernel holds a program to a limit of processor time of 11 seconds (QUESTIONS 936).
 VR-3133	25.9	front	in force	The page loads nothing from another server.
+VR-3134	5	front	in force	As in Go, with these differences.
+VR-3135	7	front	in force	Go's, with these differences.

@@ -1,8 +1,8 @@
-// A tag of an interface method (step 7.8, SPEC §3.8, §9.2, O5): Read of
-// the interface Reader can't go past the end, EOF. Reader.Read.EOF
+// A tag of an interface method (step 7.8, SPEC §3.8, §9.2, O5): Read of the interface Reader can't go past the end, EOF. Reader.Read.EOF
 // stands for the tag EOF of the method Read of every type that satisfies
 // Reader: Copy stops at the end of whatever it reads from, without
 // knowing the type. A method behind the interface need not have the tag.
+// covers: VR-0685 VR-0686 VR-0693
 package main
 
 import (

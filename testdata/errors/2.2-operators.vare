@@ -1,6 +1,6 @@
 // Operators on values of the basic types (SPEC §5, §7.1): what they are
-// not defined on, operands of different types, constants that do not fit
-// the other operand, strings added at run time, division by zero.
+// not defined on, operands of different types, constants that do not fit the other operand, strings added at run time, division by zero.
+// covers: VR-3135 VR-0080
 package p
 
 type Celsius float64

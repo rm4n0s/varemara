@@ -1,5 +1,5 @@
 // A constant of C comes from a header.
 package cdecls
-
+// covers: VR-0059
 //vare:extern M_PI
 var Pi float64 // ERROR "the variable Pi has //vare:extern, and the package has no //vare:include"

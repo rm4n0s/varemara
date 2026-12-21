@@ -1,6 +1,6 @@
 // The same through an interface: the Itab of a struct that embeds an
-// interface holds a function that calls the method of the field, and the
-// field holds nothing (SPEC §5.1, §21, §24.3).
+// interface holds a function that calls the method of the field, and the field holds nothing (SPEC §5.1, §21, §24.3).
+// covers: VR-1874 VR-0227 VR-0501 VR-1595
 package main
 
 type Writer interface {

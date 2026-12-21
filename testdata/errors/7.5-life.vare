@@ -1,6 +1,6 @@
-// What the checker says about the life of an error (step 7.5, SPEC
-// §9.2, §9.6): an error has one holder, so a variable that only looks at
+// What the checker says about the life of an error (step 7.5, SPEC §9.2, §9.6): an error has one holder, so a variable that only looks at
 // an error cannot give it away; and what fail passes on is an error.
+// covers: VR-0751 VR-0754
 package main
 
 func broken() cant Broken {

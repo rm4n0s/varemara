@@ -1,6 +1,6 @@
 // What the checker refuses of maps (step 5.4, SPEC §5): a key can be
-// compared, an element is assigned as a whole and has no address, and a
-// map is compared with nil only.
+// compared, an element is assigned as a whole and has no address, and a map is compared with nil only.
+// covers: VR-0134 VR-0145 VR-0151 VR-0152 VR-0167
 package main
 
 import "mem"

@@ -1,5 +1,5 @@
-// One counter and eight threads (SPEC §12.2): with a mutex, with an
-// atomic number, and with no care at all taken behind a reader's lock.
+// One counter and eight threads (SPEC §12.2): with a mutex, with an atomic number, and with no care at all taken behind a reader's lock.
+// covers: VR-1083 VR-1093
 package main
 
 import (

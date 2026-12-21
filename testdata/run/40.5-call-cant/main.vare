@@ -2,8 +2,8 @@
 // §24.6): its error is the error of Call, untouched, with the route that it
 // has: the function that called Call, Call, the function, and its tag. A call
 // that fails makes no result, and a call that does not has them. The error is
-// freed by the program as any other, and nothing is left (the sanitizers of
-// the test and the leak check of `varemara test` see to that).
+// freed by the program as any other, and nothing is left (the sanitizers of the test and the leak check of `varemara test` see to that).
+// covers: VR-2215 VR-2216
 package main
 
 import (

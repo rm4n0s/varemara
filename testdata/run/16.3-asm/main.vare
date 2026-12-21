@@ -1,5 +1,5 @@
-// Assembly files in a program (SPEC §14.3): functions of two packages that
-// are written in the assembler of Varemara, called as functions of C are.
+// Assembly files in a program (SPEC §14.3): functions of two packages that are written in the assembler of Varemara, called as functions of C are.
+// covers: VR-1139 VR-1179 VR-1183
 package main
 
 import "example.com/wide/wide"

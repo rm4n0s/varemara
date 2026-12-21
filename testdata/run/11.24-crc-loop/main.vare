@@ -2,8 +2,8 @@ package main
 
 // The usual loops that fill the table of a CRC, of 32 and of 64 bits. gcc
 // 16.2 knows such a loop at -O2 (its pass -foptimize-crc) and wrote a
-// function for it that stops with an illegal instruction: a release is built
-// without that pass.
+// function for it that stops with an illegal instruction: a release is built without that pass.
+// covers: VR-1538
 
 var table32 [256]uint32
 var table64 [256]uint64

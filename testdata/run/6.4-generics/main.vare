@@ -1,5 +1,5 @@
-// The program of SPEC §3.10, with a world of orcs and a main that prints
-// the names that Map gives (step 6.4).
+// The program of SPEC §3.10, with a world of orcs and a main that prints the names that Map gives (step 6.4).
+// covers: VR-0310 VR-0537
 package main
 
 import "mem"
