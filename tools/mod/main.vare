@@ -1,0 +1,92 @@
+// Command mod is "varemara mod" (SPEC §25.7, steps 44.2 and 44.3): the modules that a program
+// needs, fetched with git into the directory of modules, and the file vare.sum.
+//
+//	varemara mod download
+//
+// download asks the compiler for the modules of the build of the program in the current
+// directory ("$VAREMARA dev modgraph"), fetches every one that is not on the machine, and asks
+// again until none is missing: what a module needs is known only when the module is there. A
+// module is fetched by git from the repository that its path names (https://<path>, without a
+// last part /v2, /v3 and so on), as the files of the tag of its version, into a temporary
+// directory beside its place in the directory of modules; its hash is worked out (vare/mod), and
+// the directory is renamed to its place. When vare.sum has the module, the hash must be the
+// same, or the files are removed again and the command fails with both hashes; when it has not,
+// the line is added. A module that is there is not touched, and a module that a line replace
+// takes from a directory is never fetched.
+//
+// The variable VAREMARA_MOD_TEST_ROOT is for the tests: when it is set, the repository of a path
+// is the directory <root>/<path> on the disk, and nothing is fetched from the network.
+//
+// What goes wrong is a line "mod: ..." on the standard error output and the exit code 1; a call
+// that is wrong is the exit code 2. The tool is recorded when the variable VAREMARA_RECORD names
+// a file (SPEC §25, tools/internal/record): each module that it fetches is a Downloaded, whose
+// leaf holds no path and no content.
+package main
+
+import (
+	"io"
+	"os"
+	"strings"
+	"tools/internal/record"
+)
+
+// The exit codes are those of the compiler (cmd/varemara).
+const (
+	exitOK     = 0
+	exitFailed = 1 // a module could not be fetched or checked
+	exitUsage  = 2 // the call is wrong
+)
+
+const usage = "usage: varemara mod download"
+
+// EnvTestRoot is the variable of the environment that the tests set: the repository of the path
+// p is the directory <root>/p.
+const EnvTestRoot = "VAREMARA_MOD_TEST_ROOT"
+
+// EnvCompiler is the variable that names the compiler that started the tool (SPEC §25).
+const EnvCompiler = "VAREMARA"
+
+func main() {
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := run(os.Args[1:], ".", os.Stdout, os.Stderr)
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
+}
+
+// say writes the line to w. A line that cannot be written is lost: the command has no other
+// place to say so.
+func say(w io.Writer, line string) {
+	_, _ = io.WriteString(w, line)
+}
+
+// run does the work of the command, with the arguments after "mod", for the program in the
+// directory dir, writing to stdout and stderr, and returns the exit code.
+func run(args []string, dir string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "download" {
+		host := host{
+			compiler: os.Getenv(EnvCompiler),
+			testRoot: os.Getenv(EnvTestRoot),
+		}
+		if host.compiler == "" {
+			say(stderr, strings.Concat(context.temp, "mod: the variable ", EnvCompiler, " is not set: run the tool as varemara mod\n"))
+			return exitFailed
+		}
+		err := download(host, dir, stderr)
+		if err != nil {
+			defer free(err)
+			say(stderr, strings.Concat(context.temp, "mod: ", message(err), "\n"))
+			return exitFailed
+		}
+		return exitOK
+	}
+	say(stderr, strings.Concat(context.temp, usage, "\n"))
+	return exitUsage
+}
+
+// A host is what the tool is told by its environment.
+type host struct {
+	compiler string // the compiler, which knows the modules of a build
+	testRoot string // the directory of the repositories of the tests; "" for the network
+}

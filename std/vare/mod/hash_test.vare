@@ -1,0 +1,286 @@
+package mod
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The tests of the compiler's internal/mod/hash_test.go, ported, over trees that each test makes
+// in the system's temporary directory and removes.
+
+// tempDir makes a directory for a test; the test removes it with removeDir.
+func tempDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "varemara-mod-*", context.temp)
+	if err != nil {
+		t.Fatalf("MkdirTemp: %s", err.Message)
+	}
+	return dir
+}
+
+// removeDir removes a directory of a test with what is in it.
+func removeDir(t *testing.T, dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		t.Errorf("RemoveAll %s: %s", dir, err.Message)
+		free(err)
+	}
+}
+
+// write makes the files of a tree: pairs of a name, with "/" for a directory, and a content.
+func write(t *testing.T, root string, files ...string) {
+	for i := 0; i+1 < len(files); i += 2 {
+		path := filepath.JoinIn(context.temp, root, filepath.FromSlash(files[i], context.temp))
+		if err := os.MkdirAll(filepath.Dir(path, context.temp), 0o755); err != nil {
+			t.Fatalf("MkdirAll %s: %s", path, err.Message)
+		}
+		if err := os.WriteFile(path, strings.Bytes(files[i+1], context.temp), 0o644); err != nil {
+			t.Fatalf("WriteFile %s: %s", path, err.Message)
+		}
+	}
+}
+
+// sha returns the SHA-256 of s in hex.
+func sha(s string) string {
+	h := sha256.Sum256(strings.Bytes(s, context.temp))
+	return hex.EncodeToString(h[:], context.temp)
+}
+
+// hashOf returns the hash of the directory, and "" when HashDir fails.
+func hashOf(dir string) string {
+	h, err := HashDir(dir, context.temp)
+	if err != nil {
+		free(err)
+		return ""
+	}
+	return h
+}
+
+// The hash is the SHA-256 of the text of the lines, as the step says it: this computes it by
+// hand for a small tree, with a directory .git that counts for nothing and a path that sorts
+// before the files of its directory ("a.vare" before "a/").
+func TestHashDir(t *testing.T) {
+	dir := tempDir(t)
+	defer removeDir(t, dir)
+	write(t, dir, "vare.mod", "module m\n", "a/b.vare", "package a\n", "a.vare", "package m\n", "z/y/x.vare", "",
+		".git/config", "ignored", ".git/objects/1", "ignored", "z/.git/HEAD", "also ignored")
+	text := strings.Concat(context.temp, sha("package m\n"), "  a.vare\n", sha("package a\n"), "  a/b.vare\n",
+		sha("module m\n"), "  vare.mod\n", sha(""), "  z/y/x.vare\n")
+	want := sha(text)
+	got, err := HashDir(dir, context.temp)
+	if err != nil || got != want {
+		t.Errorf("HashDir = %q; want %q", got, want)
+	}
+	if err != nil {
+		free(err)
+	}
+	// The same tree somewhere else has the same hash; a file that changes, a file that is
+	// added and a file that is renamed each change it.
+	other := tempDir(t)
+	defer removeDir(t, other)
+	for _, change := range []string{"", "changed", "added", "renamed"} {
+		write(t, other, "vare.mod", "module m\n", "a/b.vare", "package a\n", "a.vare", "package m\n", "z/y/x.vare", "")
+		switch change {
+		case "changed":
+			write(t, other, "a.vare", "package m \n")
+		case "added":
+			write(t, other, "new.vare", "")
+		case "renamed":
+			if err := os.Rename(filepath.JoinIn(context.temp, other, "a.vare"), filepath.JoinIn(context.temp, other, "b.vare")); err != nil {
+				t.Fatalf("Rename: %s", err.Message)
+			}
+		}
+		h := hashOf(other)
+		if change == "" && h != want {
+			t.Errorf("the same files have the hash %s, want %s", h, want)
+		}
+		if change != "" && (h == "" || h == want) {
+			t.Errorf("%s: the hash is %q", change, h)
+		}
+		removeDir(t, other)
+		if err := os.MkdirAll(other, 0o755); err != nil {
+			t.Fatalf("MkdirAll: %s", err.Message)
+		}
+	}
+}
+
+// A tree with no file has the hash of the empty text.
+func TestHashDirEmpty(t *testing.T) {
+	dir := tempDir(t)
+	defer removeDir(t, dir)
+	if got := hashOf(dir); got != sha("") {
+		t.Errorf("HashDir of an empty directory = %q", got)
+	}
+}
+
+// What cannot be hashed is an error with its tag and route.
+func TestHashDirErrors(t *testing.T) {
+	dir := tempDir(t)
+	defer removeDir(t, dir)
+	write(t, dir, "a", "x", "d/b", "y")
+	if err := os.Symlink("../a", filepath.JoinIn(context.temp, dir, "d", "link")); err != nil {
+		t.Fatalf("Symlink: %s", err.Message)
+	}
+	_, err := HashDir(dir, context.temp)
+	if !err.HasRoute(HashDir->collect->collect.BadModuleFile) {
+		t.Errorf("a link: %v", err)
+	}
+	if p, _ := err.String("path"); p != "d/link" {
+		t.Errorf("the path is %q", p)
+	}
+	free(err)
+
+	_, err = HashDir(filepath.JoinIn(context.temp, dir, "no", "such"), context.temp)
+	if !err.HasRoute(HashDir->collect.HashReadFailed) {
+		t.Errorf("a directory that is not there: %v", err)
+	}
+	free(err)
+
+	line := tempDir(t)
+	defer removeDir(t, line)
+	write(t, line, "a\nb", "")
+	_, err = HashDir(line, context.temp)
+	if !err.HasRoute(HashDir->collect.BadModuleFile) {
+		t.Errorf("a line break in a name: %v", err)
+	}
+	free(err)
+
+	// A file that cannot be read (the owner of every file, root, reads it all the same).
+	if os.Getuid() != 0 {
+		locked := tempDir(t)
+		defer removeDir(t, locked)
+		write(t, locked, "a", "x")
+		if err := os.Chmod(filepath.JoinIn(context.temp, locked, "a"), 0); err != nil {
+			t.Fatalf("Chmod: %s", err.Message)
+		}
+		_, err = HashDir(locked, context.temp)
+		if !err.HasRoute(HashDir.HashReadFailed) {
+			t.Errorf("a file that cannot be read: %v", err)
+		}
+		free(err)
+	}
+}
+
+func TestSum(t *testing.T) {
+	h1, h2, h3 := sha("1"), sha("2"), sha("3")
+	src := strings.Concat(context.temp, "\nb.org/y v1.0.0 ", h2, "\na.org/x v1.10.0 ", h3, "\na.org/x v1.2.0 ", h1, "\n")
+	s := ParseSum(strings.Bytes(src, context.temp))
+	defer s.Free()
+	if len(s.Errors) != 0 || s.Len() != 3 {
+		t.Fatalf("%d lines, %d errors", s.Len(), len(s.Errors))
+	}
+	if h, ok := s.Lookup("a.org/x", "v1.2.0"); !ok || h != h1 {
+		t.Errorf("Lookup = %q, %v", h, ok)
+	}
+	if _, ok := s.Lookup("a.org/x", "v1.3.0"); ok {
+		t.Error("a version that has no line")
+	}
+	want := strings.Concat(context.temp, "a.org/x v1.2.0 ", h1, "\na.org/x v1.10.0 ", h3, "\nb.org/y v1.0.0 ", h2, "\n")
+	if got := strings.FromBytes(s.Format(context.temp), context.temp); got != want {
+		t.Errorf("Format:\n%s\nwant:\n%s", got, want)
+	}
+	n := NewSum()
+	defer n.Free()
+	n.Add("a.org/x", "v1.2.0", h1)
+	if h, ok := n.Lookup("a.org/x", "v1.2.0"); !ok || h != h1 || n.Len() != 1 {
+		t.Errorf("Add: %q %v", h, ok)
+	}
+	n.Add("a.org/x", "v1.2.0", h2)
+	if h, _ := n.Lookup("a.org/x", "v1.2.0"); h != h2 || n.Len() != 1 {
+		t.Errorf("Add again: %q, %d lines", h, n.Len())
+	}
+	if !n.Remove("a.org/x", "v1.2.0") || n.Remove("a.org/x", "v1.2.0") || n.Len() != 0 {
+		t.Errorf("Remove: %d lines", n.Len())
+	}
+}
+
+func TestSumErrors(t *testing.T) {
+	good := sha("x")
+	for _, tt := range []struct{ name, src, want string }{
+		{"words", "a v1.0.0\n", "1: the line has a module, a version and a hash"},
+		{"four words", strings.Concat(context.temp, "a v1.0.0 ", good, " more\n"), "1: the line has"},
+		{"path", strings.Concat(context.temp, "a//b v1.0.0 ", good, "\n"), "1: invalid module path a//b"},
+		{"path dots", strings.Concat(context.temp, "a/../b v1.0.0 ", good, "\n"), "1: invalid module path a/../b"},
+		{"version", strings.Concat(context.temp, "a v1 ", good, "\n"), "1: invalid version v1"},
+		{"hash short", "a v1.0.0 abc\n", "1: invalid hash abc"},
+		{"hash upper", strings.Concat(context.temp, "a v1.0.0 ", strings.ToUpper(good, context.temp), "\n"), "1: invalid hash"},
+		{"twice", strings.Concat(context.temp, "a v1.0.0 ", good, "\na v1.0.0 ", good, "\n"), "2: the module a@v1.0.0 has a line already"},
+	} {
+		s := ParseSum(strings.Bytes(tt.src, context.temp))
+		defer s.Free()
+		if len(s.Errors) != 1 {
+			t.Errorf("%s: %d errors", tt.name, len(s.Errors))
+			continue
+		}
+		e := s.Errors[0]
+		if got := strings.Concat(context.temp, itoa(e.Line), ": ", e.Msg); !strings.HasPrefix(got, tt.want) {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// setenv sets a variable of the environment, or unsets it for "".
+func setenv(t *testing.T, key, value string) {
+	if value == "" {
+		os.Unsetenv(key)
+		return
+	}
+	if err := os.Setenv(key, value); err != nil {
+		t.Fatalf("Setenv: %s", err.Message)
+	}
+}
+
+func TestCacheDir(t *testing.T) {
+	xdg, home := strings.Clone(os.Getenv("XDG_CACHE_HOME"), context.temp), strings.Clone(os.Getenv("HOME"), context.temp)
+	defer setenv(t, "XDG_CACHE_HOME", xdg)
+	defer setenv(t, "HOME", home)
+	setenv(t, "XDG_CACHE_HOME", "/xdg")
+	if dir, err := CacheDir(context.temp); err != nil || dir != "/xdg/varemara/mod" {
+		t.Errorf("CacheDir = %q", dir)
+		free(err)
+	}
+	setenv(t, "XDG_CACHE_HOME", "")
+	setenv(t, "HOME", "/home/u")
+	if dir, err := CacheDir(context.temp); err != nil || dir != "/home/u/.cache/varemara/mod" {
+		t.Errorf("CacheDir from HOME = %q", dir)
+		free(err)
+	}
+	setenv(t, "HOME", "")
+	_, err := CacheDir(context.temp)
+	if !err.HasRoute(CacheDir.NoModuleDir) {
+		t.Errorf("no cache directory: %v", err)
+	}
+	free(err)
+}
+
+func TestModuleDir(t *testing.T) {
+	if got := ModuleDir("/m", "github.com/rm4n0s/units", "v1.2.0", context.temp); got != "/m/github.com/rm4n0s/units@v1.2.0" {
+		t.Errorf("ModuleDir = %q", got)
+	}
+}
+
+// HashDir and a Sum leave nothing behind but what they return.
+func TestHashMemory(t *testing.T) {
+	dir := tempDir(t)
+	defer removeDir(t, dir)
+	write(t, dir, "vare.mod", "module m\n", "a/b.vare", "package a\n")
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	h, err := HashDir(dir, track.Allocator())
+	if err != nil {
+		t.Fatalf("HashDir: %s", err.Message)
+	}
+	s := ParseSum(strings.Bytes(strings.Concat(context.temp, "m v1.0.0 ", h, "\nbad\n"), context.temp), track.Allocator())
+	s.Add("n", "v1.0.0", h)
+	s.Remove("m", "v1.0.0")
+	out := s.Format(track.Allocator())
+	free(out, track.Allocator())
+	s.Free()
+	strings.Free(h, track.Allocator())
+	if track.Live() != 0 {
+		t.Errorf("%d blocks are left", track.Live())
+	}
+}

@@ -1,0 +1,535 @@
+package main
+
+import (
+	"destiny"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"vare/mod"
+)
+
+// The tests of "varemara mod download", over git repositories that each test makes under a
+// temporary root (VAREMARA_MOD_TEST_ROOT), with the directory of modules in a temporary cache
+// ($XDG_CACHE_HOME): no test uses the network. They need git, and the compiler of
+// $VAREMARA, which "varemara test" sets.
+
+// A world is the directories of a test: the repositories, the cache of the user and the program.
+type world struct {
+	t                 *testing.T
+	dir               string // all of it, which the test removes
+	repos, cache, app string
+	oldCache, oldRoot string // the variables as they were
+}
+
+// newWorld makes the directories and sets the variables of the environment; the test calls
+// end when it is done.
+func newWorld(t *testing.T) *world {
+	if os.Getenv(EnvCompiler) == "" {
+		t.Fatal("the variable VAREMARA is not set: run the tests with varemara test")
+	}
+	dir, err := os.MkdirTemp("", "varemara-mod-*", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	w := new(world, context.temp)
+	w.t, w.dir = t, dir
+	w.repos = filepath.JoinIn(context.temp, dir, "repos")
+	w.cache = filepath.JoinIn(context.temp, dir, "cache")
+	w.app = filepath.JoinIn(context.temp, dir, "app")
+	w.oldCache = strings.Clone(os.Getenv("XDG_CACHE_HOME"), context.temp)
+	w.oldRoot = strings.Clone(os.Getenv(EnvTestRoot), context.temp)
+	w.setenv("XDG_CACHE_HOME", w.cache)
+	w.setenv(EnvTestRoot, w.repos)
+	return w
+}
+
+// end removes the directories and sets the variables back.
+func (w *world) end() {
+	w.setenv("XDG_CACHE_HOME", w.oldCache)
+	w.setenv(EnvTestRoot, w.oldRoot)
+	if err := os.RemoveAll(w.dir); err != nil {
+		w.t.Errorf("RemoveAll: %s", err.Message)
+		free(err)
+	}
+}
+
+func (w *world) setenv(key, value string) {
+	if value == "" {
+		os.Unsetenv(key)
+		return
+	}
+	if err := os.Setenv(key, value); err != nil {
+		w.t.Fatal(err.Route())
+	}
+}
+
+// write puts the files, pairs of a name with "/" and a content, below the directory dir.
+func (w *world) write(dir string, files ...string) {
+	for i := 0; i+1 < len(files); i += 2 {
+		path := filepath.JoinIn(context.temp, dir, filepath.FromSlash(files[i], context.temp))
+		if err := os.MkdirAll(filepath.Dir(path, context.temp), 0o755); err != nil {
+			w.t.Fatal(err.Route())
+		}
+		if err := os.WriteFile(path, strings.Bytes(files[i+1], context.temp), 0o644); err != nil {
+			w.t.Fatal(err.Route())
+		}
+	}
+}
+
+// git runs git in the directory dir, without the configuration of the user or of the system.
+func (w *world) git(dir string, args ...string) {
+	var all [dynamic]string = make([dynamic]string, context.temp)
+	all = append(all, "-c", "user.name=varemara", "-c", "user.email=tests@varemara.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "init.defaultBranch=main")
+	for _, a := range args {
+		all = append(all, a)
+	}
+	cmd := exec.CommandIn(context.temp, "git", all[:]...)
+	cmd.Dir = dir
+	var env [dynamic]string = make([dynamic]string, context.temp)
+	for _, kv := range os.Environ(context.temp) {
+		env = append(env, kv)
+	}
+	env = append(env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = env[:]
+	if out, err := cmd.CombinedOutput(context.temp); err != nil {
+		said, _ := err.String("output")
+		w.t.Fatalf("git %s: %s: %s", strings.Join(args, " ", context.temp), err.Message, said)
+		free(err)
+	} else {
+		free(out, context.temp)
+	}
+}
+
+// release makes the repository of the path (a directory below the root of the repositories) a
+// commit of the files and a tag: the first call makes the repository, and each call is a
+// version.
+func (w *world) release(path, tag string, files ...string) {
+	dir := filepath.JoinIn(context.temp, w.repos, filepath.FromSlash(path, context.temp))
+	if _, err := os.Stat(filepath.JoinIn(context.temp, dir, ".git")); err != nil {
+		free(err)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			w.t.Fatal(err.Route())
+		}
+		w.git(dir, "init", "--quiet")
+	}
+	w.write(dir, files...)
+	w.git(dir, "add", "-A")
+	w.git(dir, "commit", "--quiet", "-m", tag)
+	w.git(dir, "tag", tag)
+}
+
+// modules returns the directory of modules of the test.
+func (w *world) modules() string {
+	return filepath.JoinIn(context.temp, w.cache, "varemara", "mod")
+}
+
+// placed returns the place of the module at the version in the directory of modules.
+func (w *world) placed(path, version string) string {
+	return mod.ModuleDir(w.modules(), path, version, context.temp)
+}
+
+// exists reports whether there is a file or a directory at path.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	if err != nil {
+		free(err)
+		return false
+	}
+	return true
+}
+
+// read returns the content of the file, and "" when there is none.
+func read(path string) string {
+	data, err := os.ReadFile(path, context.temp)
+	if err != nil {
+		free(err)
+		return ""
+	}
+	return strings.FromBytes(data, context.temp)
+}
+
+// leftovers returns the names that start with ".download-" below the directory dir: what a
+// fetch that failed or that worked must not leave.
+func leftovers(dir string) string {
+	var found strings.Builder
+	found = strings.NewBuilder(context.temp)
+	entries, err := os.ReadDir(dir, context.temp)
+	if err != nil {
+		free(err)
+		return ""
+	}
+	for _, e := range entries {
+		path := filepath.JoinIn(context.temp, dir, e.Name())
+		if strings.HasPrefix(e.Name(), ".download-") {
+			found.WriteString(path)
+			found.WriteString(" ")
+		}
+		if e.IsDir() && !strings.Contains(e.Name(), "@") {
+			found.WriteString(leftovers(path))
+		}
+	}
+	return found.String()
+}
+
+// do runs the command for the program of the world, and returns its exit code and what it
+// wrote to the standard error output; the tree of its outcomes is tree when it is not nil.
+func (w *world) do(tree *destiny.Tree, args ...string) (int, string) {
+	var out, errOut strings.Builder
+	out, errOut = strings.NewBuilder(context.temp), strings.NewBuilder(context.temp)
+	context.fate = tree
+	code := run(args, w.app, &out, &errOut)
+	context.fate = nil
+	return code, errOut.String()
+}
+
+// The modules of the tests: b has two versions, a needs b v1.2.0, and c is a module of a major
+// version 2, whose repository is example.org/c.
+func (w *world) releaseAll() {
+	w.release("example.org/b", "v1.0.0", "vare.mod", "module example.org/b\n", "b.vare", "package b\n\nfunc Version() string { return \"b v1.0.0\" }\n")
+	w.release("example.org/b", "v1.2.0", "b.vare", "package b\n\nfunc Version() string { return \"b v1.2.0\" }\n", "sub/x.vare", "package sub\n")
+	w.release("example.org/a", "v1.0.0", "vare.mod", "module example.org/a\n\nrequire example.org/b v1.2.0\n", "a.vare", "package a\n")
+	w.release("example.org/c", "v2.0.0", "vare.mod", "module example.org/c/v2\n", "c.vare", "package c\n")
+}
+
+// TestDownload: the program needs a and c/v2, and a needs b, which the tool knows only once a
+// is there; all three are fetched at their versions, with no .git and nothing left beside them,
+// vare.sum has their hashes, and each is a Downloaded of the tree that added its line.
+func TestDownload(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app, "vare.mod", "module app\n\nrequire (\n\texample.org/a v1.0.0\n\texample.org/c/v2 v2.0.0\n)\n", "main.vare", "package main\n\nfunc main() {}\n")
+	tree := destiny.NewTree()
+	defer tree.Free()
+	if code, stderr := w.do(tree, "download"); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr)
+	}
+	var want strings.Builder
+	want = strings.NewBuilder(context.temp)
+	for _, m := range []struct{ path, version, file string }{
+		{"example.org/a", "v1.0.0", "a.vare"},
+		{"example.org/b", "v1.2.0", "sub/x.vare"},
+		{"example.org/c/v2", "v2.0.0", "c.vare"},
+	} {
+		dir := w.placed(m.path, m.version)
+		if !exists(filepath.JoinIn(context.temp, dir, filepath.FromSlash(m.file, context.temp))) {
+			t.Errorf("%s %s: no %s in %s", m.path, m.version, m.file, dir)
+		}
+		if exists(filepath.JoinIn(context.temp, dir, ".git")) {
+			t.Errorf("%s %s: the directory .git is there", m.path, m.version)
+		}
+		h, err := mod.HashDir(dir, context.temp)
+		if err != nil {
+			t.Fatalf("HashDir: %s", err.Message)
+		}
+		want.WriteString(strings.Concat(context.temp, m.path, " ", m.version, " ", h, "\n"))
+	}
+	if exists(w.placed("example.org/b", "v1.0.0")) {
+		t.Error("b v1.0.0, which nobody needs, was fetched")
+	}
+	if got := read(filepath.JoinIn(context.temp, w.app, mod.SumFileName)); got != want.String() {
+		t.Errorf("vare.sum is\n%s\nwant\n%s", got, want.String())
+	}
+	if left := leftovers(w.modules()); left != "" {
+		t.Errorf("left beside the modules: %s", left)
+	}
+	leaves := tree.Find(downloaded.Downloaded, context.temp)
+	added := 0
+	for _, l := range leaves {
+		if v, ok := l.Bool("added"); ok && v {
+			added++
+		}
+	}
+	if len(leaves) != 3 || added != 3 {
+		t.Errorf("%d Downloaded, %d added a line:\n%s", len(leaves), added, tree.String(context.temp))
+	}
+
+	// A second run does nothing: no module is fetched and vare.sum stays as it is.
+	again := destiny.NewTree()
+	defer again.Free()
+	if code, stderr := w.do(again, "download"); code != exitOK {
+		t.Fatalf("the second run: exit code %d: %s", code, stderr)
+	}
+	if again.HasRoute(downloaded.Downloaded) {
+		t.Errorf("the second run fetched:\n%s", again.String(context.temp))
+	}
+	if got := read(filepath.JoinIn(context.temp, w.app, mod.SumFileName)); got != want.String() {
+		t.Errorf("vare.sum after the second run is\n%s", got)
+	}
+}
+
+// TestKnownHash: a module whose line vare.sum has already is fetched when the hash is the same,
+// and the line is not added again.
+func TestKnownHash(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v1.0.0\n")
+	tree := destiny.NewTree()
+	defer tree.Free()
+	if code, stderr := w.do(tree, "download"); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr)
+	}
+	sum := read(filepath.JoinIn(context.temp, w.app, mod.SumFileName))
+	if err := os.RemoveAll(w.modules()); err != nil {
+		t.Fatal(err.Route())
+	}
+	known := destiny.NewTree()
+	defer known.Free()
+	if code, stderr := w.do(known, "download"); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr)
+	}
+	leaves := known.Find(downloaded.Downloaded, context.temp)
+	if len(leaves) != 1 {
+		t.Fatalf("%d Downloaded", len(leaves))
+	}
+	if v, ok := leaves[0].Bool("added"); !ok || v {
+		t.Errorf("the line was added again: %v %v", v, ok)
+	}
+	if got := read(filepath.JoinIn(context.temp, w.app, mod.SumFileName)); got != sum {
+		t.Errorf("vare.sum changed:\n%s", got)
+	}
+}
+
+// TestTagNotThere: a version that the repository has no tag for is the error of git, with the
+// module, and nothing is left in the directory of modules.
+func TestTagNotThere(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v9.0.0\n")
+	code, stderr := w.do(nil, "download")
+	if code != exitFailed || !strings.Contains(stderr, "mod: example.org/b v9.0.0: git cannot fetch the tag of the version") || !strings.Contains(stderr, "v9.0.0") {
+		t.Errorf("exit code %d: %s", code, stderr)
+	}
+	err := download(host{compiler: os.Getenv(EnvCompiler), testRoot: w.repos}, w.app, nil)
+	if !err.HasRoute(download->round->fetch->clone.GitFailed) {
+		t.Errorf("the route is %s", err.Route())
+	}
+	free(err)
+	if exists(w.placed("example.org/b", "v9.0.0")) || exists(filepath.JoinIn(context.temp, w.app, mod.SumFileName)) {
+		t.Error("the module or vare.sum is there")
+	}
+	if left := leftovers(w.modules()); left != "" {
+		t.Errorf("left beside the modules: %s", left)
+	}
+}
+
+// TestWrongHash: a line of vare.sum whose hash is not the one of the files is the error with both
+// hashes; the files are removed again, and vare.sum is not changed.
+func TestWrongHash(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	wrong := "0000000000000000000000000000000000000000000000000000000000000000"
+	sum := strings.Concat(context.temp, "example.org/b v1.0.0 ", wrong, "\n")
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v1.0.0\n", "vare.sum", sum)
+	code, stderr := w.do(nil, "download")
+	if code != exitFailed || !strings.Contains(stderr, "mod: example.org/b v1.0.0: the files that were fetched have another hash than the line of vare.sum: the files have the hash ") || !strings.Contains(stderr, strings.Concat(context.temp, " and vare.sum has ", wrong)) {
+		t.Errorf("exit code %d: %s", code, stderr)
+	}
+	err := download(host{compiler: os.Getenv(EnvCompiler), testRoot: w.repos}, w.app, nil)
+	if !err.HasRoute(download->round->fetch.HashMismatch) {
+		t.Errorf("the route is %s", err.Route())
+	}
+	if got, _ := err.String("got"); got == "" || got == wrong {
+		t.Errorf("got %q", got)
+	}
+	free(err)
+	if exists(w.placed("example.org/b", "v1.0.0")) {
+		t.Error("the module is there")
+	}
+	if left := leftovers(w.modules()); left != "" {
+		t.Errorf("left beside the modules: %s", left)
+	}
+	if got := read(filepath.JoinIn(context.temp, w.app, mod.SumFileName)); got != sum {
+		t.Errorf("vare.sum changed:\n%s", got)
+	}
+}
+
+// TestDownloadErrors: what else stops the command, each with its route.
+func TestDownloadErrors(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	h := host{compiler: os.Getenv(EnvCompiler), testRoot: w.repos}
+
+	// A line replace whose directory is not there: no fetch makes it.
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v1.0.0\n\nreplace example.org/b => ../nothere\n")
+	err := download(h, w.app, nil)
+	if !err.HasRoute(download->round.ReplaceDirMissing) {
+		t.Errorf("replace: %v", err)
+	}
+	free(err)
+
+	// A line of vare.sum that is wrong: the compiler finds it first, and says so.
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v1.0.0\n", "vare.sum", "example.org/b v1.0.0 short\n")
+	err = download(h, w.app, nil)
+	if !err.HasRoute(download->round->graph.ModGraphFailed) {
+		t.Errorf("vare.sum: %v", err)
+	}
+	if text, _ := err.String("text"); !strings.Contains(text, "invalid hash short") {
+		t.Errorf("the compiler said %q", text)
+	}
+	free(err)
+	if err := os.Remove(filepath.JoinIn(context.temp, w.app, mod.SumFileName)); err != nil {
+		t.Fatal(err.Route())
+	}
+
+	// A vare.mod that the compiler does not read: what it said is the text of the error.
+	w.write(w.app, "vare.mod", "module app\nfrob\n")
+	err = download(h, w.app, nil)
+	if !err.HasRoute(download->round->graph.ModGraphFailed) {
+		t.Errorf("vare.mod: %v", err)
+	}
+	if text, _ := err.String("text"); !strings.Contains(text, "unknown directive frob") {
+		t.Errorf("the compiler said %q", text)
+	}
+	free(err)
+
+	// A repository that is not there.
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/nothere v1.0.0\n")
+	err = download(h, w.app, nil)
+	if !err.HasRoute(download->round->fetch->clone.GitFailed) {
+		t.Errorf("no repository: %v", err)
+	}
+	free(err)
+}
+
+// TestUsage: a call that is not "download" is the usage and the exit code 2.
+func TestUsage(t *testing.T) {
+	for _, args := range [][]string{{}, {"frob"}, {"download", "x"}} {
+		var out, errOut strings.Builder
+		out, errOut = strings.NewBuilder(context.temp), strings.NewBuilder(context.temp)
+		if code := run(args, ".", &out, &errOut); code != exitUsage || errOut.String() != strings.Concat(context.temp, usage, "\n") {
+			t.Errorf("%v: exit code %d: %s", args, code, errOut.String())
+		}
+	}
+}
+
+// TestRepository: where git looks for the repository of a path.
+func TestRepository(t *testing.T) {
+	for _, tt := range []struct{ root, path, want string }{
+		{"", "github.com/rm4n0s/units", "https://github.com/rm4n0s/units"},
+		{"", "github.com/rm4n0s/units/v2", "https://github.com/rm4n0s/units"},
+		{"/repos", "example.org/c/v3", "/repos/example.org/c"},
+		{"/repos", "example.org/a", "/repos/example.org/a"},
+	} {
+		if got := repository(host{testRoot: tt.root}, tt.path, context.temp); got != tt.want {
+			t.Errorf("repository(%q, %q) = %q, want %q", tt.root, tt.path, got, tt.want)
+		}
+	}
+}
+
+// fakeCompiler writes a program that stands in for the compiler: whatever it is asked, it
+// writes out to its standard output and ends with 0. It returns the path of the program.
+func (w *world) fakeCompiler(out string) string {
+	path := filepath.JoinIn(context.temp, w.dir, "fake-varemara")
+	script := strings.Concat(context.temp, "#!/bin/sh\ncat <<'END'\n", out, "\nEND\n")
+	if err := os.WriteFile(path, strings.Bytes(script, context.temp), 0o755); err != nil {
+		w.t.Fatal(err.Route())
+	}
+	return path
+}
+
+// listing returns what dev modgraph writes for the program in app and one module b v1.0.0 at
+// dir, which it says is missing.
+func listing(app, dir string) string {
+	return strings.Concat(context.temp, `[{"path": "app", "version": "", "dir": "`, app, `", "hash": "", "missing": false},`,
+		`{"path": "example.org/b", "version": "v1.0.0", "dir": "`, dir, `", "hash": "", "missing": true}]`)
+}
+
+// TestFailures: what the compiler and the disk can do to the command, each with its route. A
+// program in place of the compiler says what the real one would not: a list that is no list,
+// and a module that stays missing.
+func TestFailures(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.releaseAll()
+	w.write(w.app, "vare.mod", "module app\n\nrequire example.org/b v1.0.0\n")
+	place := w.placed("example.org/b", "v1.0.0")
+	h := host{testRoot: w.repos}
+	for _, tt := range []struct {
+		name, list string
+		prepare    func()
+		check      func(err error) bool
+	}{
+		{"no list", "nope", nil, func(err error) bool { return err.HasRoute(download->round->graph.BadModGraph) }},
+		{"an empty list", "[]", nil, func(err error) bool { return err.HasRoute(download->round->graph.BadModGraph) }},
+		{"no vare.mod", listing(w.repos, place), nil, func(err error) bool { return err.HasRoute(download->round->readModFile.ModFileUnreadable) }},
+		{"vare.sum is a directory", listing(w.app, place), func() {
+			if err := os.MkdirAll(filepath.JoinIn(context.temp, w.app, mod.SumFileName), 0o755); err != nil {
+				t.Fatal(err.Route())
+			}
+		}, func(err error) bool { return err.HasRoute(download->round->readSum.SumUnreadable) }},
+		{"a line of vare.sum is wrong", listing(w.app, place), func() {
+			if err := os.Remove(filepath.JoinIn(context.temp, w.app, mod.SumFileName)); err != nil {
+				t.Fatal(err.Route())
+			}
+			w.write(w.app, "vare.sum", "\nexample.org/b v1.0.0 short\n")
+		}, func(err error) bool {
+			line, _ := err.Int("line")
+			return err.HasRoute(download->round->readSum.BadSumFile) && line == 2
+		}},
+		{"the module stays missing", listing(w.app, filepath.JoinIn(context.temp, w.dir, "elsewhere", "b@v1.0.0")), func() {
+			if err := os.Remove(filepath.JoinIn(context.temp, w.app, mod.SumFileName)); err != nil {
+				t.Fatal(err.Route())
+			}
+		}, func(err error) bool { return err.HasRoute(download->round.StillMissing) }},
+		{"the place cannot be made", listing(w.app, place), func() {
+			if err := os.Remove(filepath.JoinIn(context.temp, w.app, mod.SumFileName)); err != nil {
+				t.Fatal(err.Route())
+			}
+			// The directory example.org of the directory of modules is a file.
+			w.write(w.modules(), "example.org", "")
+		}, func(err error) bool { return err.HasRoute(download->round->fetch.PlaceUnwritable) }},
+		{"vare.sum cannot be written", listing(w.app, place), func() {
+			if err := os.Remove(filepath.JoinIn(context.temp, w.modules(), "example.org")); err != nil {
+				t.Fatal(err.Route())
+			}
+			if err := os.MkdirAll(filepath.JoinIn(context.temp, w.app, "vare.sum.part"), 0o755); err != nil {
+				t.Fatal(err.Route())
+			}
+		}, func(err error) bool { return err.HasRoute(download->round->writeSum.SumNotWritten) }},
+	} {
+		if tt.prepare != nil {
+			tt.prepare()
+		}
+		h.compiler = w.fakeCompiler(tt.list)
+		err := download(h, w.app, nil)
+		if !tt.check(err) {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+		free(err)
+	}
+}
+
+// TestChildEnv: the compiler and git that the tool starts get its environment without the
+// variable of its recording, and with GIT_TERMINAL_PROMPT=0. A program in place of the compiler
+// fails when it gets the variable, or when the prompt of git is not off.
+func TestChildEnv(t *testing.T) {
+	w := newWorld(t)
+	defer w.end()
+	w.write(w.app, "vare.mod", "module app\n")
+	record := filepath.JoinIn(context.temp, w.dir, "run.destiny")
+	w.setenv("VAREMARA_RECORD", record)
+	defer w.setenv("VAREMARA_RECORD", "")
+	w.setenv("GIT_TERMINAL_PROMPT", "1")
+	defer w.setenv("GIT_TERMINAL_PROMPT", "")
+	path := filepath.JoinIn(context.temp, w.dir, "fake-varemara")
+	script := strings.Concat(context.temp, "#!/bin/sh\n",
+		"if [ -n \"$VAREMARA_RECORD\" ]; then echo the variable of the recording >&2; exit 3; fi\n",
+		"if [ \"$GIT_TERMINAL_PROMPT\" != 0 ]; then echo the prompt of git >&2; exit 4; fi\n",
+		"echo '", `[{"path": "app", "version": "", "dir": "`, w.app, `", "hash": "", "missing": false}]`, "'\n")
+	if err := os.WriteFile(path, strings.Bytes(script, context.temp), 0o755); err != nil {
+		t.Fatal(err.Route())
+	}
+	err := download(host{compiler: path, testRoot: w.repos}, w.app, nil)
+	if err != nil {
+		text, _ := err.String("text")
+		t.Errorf("the compiler got the wrong environment: %s", text)
+		free(err)
+	}
+}

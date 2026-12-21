@@ -193,6 +193,7 @@ import "embed"
 //go:embed vare/ast/ast.vare vare/ast/clone.vare vare/ast/doc.vare vare/ast/dump.vare vare/ast/walk.vare
 //go:embed vare/doc/doc.vare vare/doc/memory.vare
 //go:embed vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/tests.vare
+//go:embed vare/mod/dir.vare vare/mod/hash.vare vare/mod/modfile.vare vare/mod/semver.vare
 //go:embed vare/parser/decl.vare vare/parser/doc.vare vare/parser/expr.vare vare/parser/memory.vare vare/parser/parser.vare vare/parser/stmt.vare vare/parser/type.vare
 //go:embed vare/printer/comments.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare
 //go:embed vare/routes/check.vare vare/routes/edges.vare vare/routes/graph.vare vare/routes/memory.vare vare/routes/nofail.vare vare/routes/open.vare vare/routes/route.vare vare/routes/tree.vare vare/routes/values.vare

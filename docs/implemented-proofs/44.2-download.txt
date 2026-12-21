@@ -1,0 +1,214 @@
+Step 44.2: varemara mod download and vare.sum
+Base: try/44.1 above step 64.5 (6c61496e), 2026-12-21. Compiler built from the worktree (go build ./cmd/varemara).
+
+== 1. The goal from the outside (the script makes git repositories under a temporary root,
+   VAREMARA_MOD_TEST_ROOT, and a temporary XDG_CACHE_HOME; paths written <tmp>)
+
+$ varemara run .   # before
+varemara: module example.org/a v1.0.0 is not on this machine: run varemara mod download
+  route: dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.imports->loader.load->deps.owner->Check.ModuleNotOnMachine
+  module: example.org/a
+  version: v1.0.0
+exit 2
+$ varemara mod download
+exit 0
+$ ls <cache>/varemara/mod/example.org
+a@v1.0.0
+b@v1.2.0
+$ cat vare.sum
+example.org/a v1.0.0 811c180c0efc6895825a3db2b8413034b4ae626949b805125b51354b16ce9c4b
+example.org/b v1.2.0 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb
+$ cat vare.mod   # not changed
+module app
+
+// the one module that the program names
+require example.org/a v1.0.0
+$ varemara run .
+a v1.0.0 with b v1.2.0
+exit 0
+$ varemara mod download   # again: nothing to do
+exit 0
+# a wrong hash in vare.sum for a module that is not there yet
+$ varemara mod download
+mod: example.org/b v1.2.0: the files that were fetched have another hash than the line of vare.sum: the files have the hash 308ae770990a04281ae91b41ede120bc302f8455e15fea537f31a5f785e000bb and vare.sum has 0000000000000000000000000000000000000000000000000000000000000000
+exit 1
+$ ls <cache>/varemara/mod/example.org
+a@v1.0.0
+# a version that has no tag
+$ varemara mod download
+mod: example.org/a v1.9.0: git cannot fetch the tag of the version: fatal: Remote branch v1.9.0 not found in upstream origin
+exit 1
+
+== 2. The tests
+
+$ cd std && varemara test -v vare/mod      # 20 tests, PASS; also -backend c -sanitize: PASS
+$ cd tools && varemara test -v ./mod        # 9 tests, PASS; also -backend c -sanitize: PASS
+$ go test -run TestModHash ./internal/frontcompat     # ok
+$ go test -run TestVaremaraTests/packages/std/vare/mod$ ./internal/e2e   # ok, every variant (51.8 s)
+$ go test -run TestVaremaraTests/packages/tools/mod$ ./internal/e2e      # ok, every variant (73.2 s)
+
+TestModHash, with collect of vare/mod hashing the directories .git (".git" changed to ".gitx"):
+    mod_test.go:63: /tmp/TestModHash1506650474/002: dump modhash wrote "7e738522...\n" (exit code 0, ), internal/mod has 16be4a4e...
+    FAIL
+
+== 3. Breakages: each made, its test run (varemara test -run <text>), and the file put back
+   ([12], [17] and [22] fail as a panic "nil error": the test asks the route of an error that is nil;
+   [20] is caught when the test is built: the route literal of TestFailures goes through writeSum)
+
+=== [1] a version without a part after - is lower than one with it
+    std/vare/mod/semver.vare: if x == "" { 		return +1 	} -> if x == "" { 		return -1 	}
+    --- FAIL: TestCompareVersions (0.00s)
+        semver_test.vare:57: CompareVersions("v1.0.0", "v1.0.0-alpha") = -1, want 1
+        semver_test.vare:57: CompareVersions("v1.0.0", "v1.0.0-alpha.1") = -1, want 1
+        semver_test.vare:57: CompareVersions("v1.0.0", "v1.0.0-alpha.beta") = -1, want 1
+        semver_test.vare:57: CompareVersions("v1.0.0", "v1.0.0-beta") = -1, want 1
+        semver_test.vare:57: CompareVersions("v1.0.0", "v1.0.0-beta.2") = -1, want 1
+=== [2] a number with a leading zero is a version
+    std/vare/mod/semver.vare: if v[0] == '0' && i != 1 { -> if false && v[0] == '0' && i != 1 {
+    --- FAIL: TestIsVersion (0.00s)
+        semver_test.vare:21: IsVersion("v01.2.3") = true, want false
+        semver_test.vare:21: IsVersion("v1.02.3") = true, want false
+        semver_test.vare:21: IsVersion("v1.2.03") = true, want false
+    FAIL
+    FAIL	vare/mod
+=== [3] a new require goes after the ) of the block
+    std/vare/mod/modfile.vare: 	case end >= 0: 		f.insert(end,  -> 	case end >= 0: 		f.insert(end+1, 
+    --- FAIL: TestEdits (0.00s)
+        modfile_test.vare:182: add to a block: written as "// the brake\nmodule m // here\n\nrequire (\n\ta.org/x v1.0.0 // first\n\t// nothing\n\tb.org/y v0.3.1-rc.1\n)\n\tc.org/z v2.0.0-pre\n\nreplace a.org/x => ../x\n", want "// the brake\nmodule m // here\n\nrequire (\n\ta.org/x v1.0.0 // first\n\t// nothing\n\tb.org/y v0.3.1-rc.1\n\tc.org/z v2.0.0-pre\n)\n\nreplace a.org/x => ../x\n"
+        modfile_test.vare:185: add to a block: requires "a.org/x v1.0.0 5;b.org/y v0.3.1-rc.1 7;", want "a.org/x v1.0.0 5;b.org/y v0.3.1-rc.1 7;c.org/z v2.0.0-pre 8;"
+        modfile_test.vare:188: add to a block: errors after the edit: unknown directive c.org/z: expected module, require, replace, unsafe or profile
+    FAIL
+    FAIL	vare/mod
+=== [4] an empty block stays
+    std/vare/mod/modfile.vare: 			if empty { 				f.remove(first, last+1) -> 			if false && empty { 				f.remove(first, last+1)
+    --- FAIL: TestEdits (0.00s)
+        modfile_test.vare:182: drop the last of a block: written as "module m\nrequire (\n)\nunsafe x\n", want "module m\nunsafe x\n"
+    FAIL
+    FAIL	vare/mod
+=== [5] a last line feed is added where the file had none
+    std/vare/mod/modfile.vare: return i < len(f.lines)-1 || !f.noFinalLF || l.owned || l.text == "" -> return true
+=== [6] a changed line loses its comment
+    std/vare/mod/modfile.vare: 			f.setText(l, strings.Concat(f.alloc, l.text[:l.vstart], version, l.text[end:] -> 			f.setText(l, strings.Concat(f.alloc, l.text[:l.vstart], version))
+=== [7] the lines are not read again after a change
+    std/vare/mod/modfile.vare: 	f.read() } -> }
+    --- FAIL: TestEdits (0.00s)
+        modfile_test.vare:185: change in a block: requires "", want "a.org/x v1.2.0 5;b.org/y v0.3.1-rc.1 7;"
+        modfile_test.vare:185: add to a block: requires "", want "a.org/x v1.0.0 5;b.org/y v0.3.1-rc.1 7;c.org/z v2.0.0-pre 8;"
+        modfile_test.vare:185: drop from a block: requires "", want "b.org/y v0.3.1-rc.1 6;"
+        modfile_test.vare:182: drop both: the comment keeps the block: written as "// the brake\nmodule m // here\n\nrequire (\n\t// nothing\n\tb.org/y v0.3.1-rc.1\n)\n\nreplace a.org/x => ../x\n", want "// the brake\nmodule m // here\n\nrequire (\n\t// nothing\n)\n\nreplace a.org/x => ../x\n"
+        modfile_test.vare:185: change a line: requires "", want "a v1.10.0 2;"
+=== [8] Free does not give back the lines
+    std/vare/mod/modfile.vare: 	free(f.lines) 	free(f.Require) -> 	free(f.Require)
+    --- FAIL: TestModFileMemory (0.00s)
+        modfile_test.vare:243: 1 blocks are left
+    FAIL
+    FAIL	vare/mod
+=== [9] a directory .git is hashed
+    std/vare/mod/hash.vare: 			if name == ".git" { -> 			if name == ".gitx" {
+    --- FAIL: TestHashDir (0.00s)
+        hash_test.vare:75: HashDir = "b8380485cda16772585d947b79af7fd34a82cc511499b42c50e02d5a022830ef"; want "5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28"
+    FAIL
+    FAIL	vare/mod
+=== [10] the paths are in the order of the walk
+    std/vare/mod/hash.vare: 	slices.Sort(files[:]) -> 
+    --- FAIL: TestHashDir (0.00s)
+        hash_test.vare:75: HashDir = "687697426079c1f169708125a23aabd5f19f5eb8c4bd9d2ec57b7078e595f16c"; want "5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28"
+        hash_test.vare:98: the same files have the hash 687697426079c1f169708125a23aabd5f19f5eb8c4bd9d2ec57b7078e595f16c, want 5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28
+    FAIL
+    FAIL	vare/mod
+=== [11] one space between the hash and the path
+    std/vare/mod/hash.vare: 		appendString(&text, "  ") -> 		appendString(&text, " ")
+    --- FAIL: TestHashDir (0.00s)
+        hash_test.vare:75: HashDir = "7abb4066b756b3676a96a7d138ce76128e9a32747633b0e10238f97b5c15299a"; want "5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28"
+        hash_test.vare:98: the same files have the hash 7abb4066b756b3676a96a7d138ce76128e9a32747633b0e10238f97b5c15299a, want 5d90bd706e2784ad3cba230a32901192bf819152af6337576dfa167b65c90d28
+    FAIL
+    FAIL	vare/mod
+=== [12] a link is hashed
+    std/vare/mod/hash.vare: 		if !e.Type().IsRegular() { -> 		if false && !e.Type().IsRegular() {
+    panic: nil error
+=== [13] vare.sum is written unsorted
+    std/vare/mod/hash.vare: 	slices.SortFunc(s.lines[:], func(x, y sumLine) int { -> 	slices.SortFunc(s.lines[:0], func(x, y sumLine) int {
+    --- FAIL: TestSum (0.00s)
+        hash_test.vare:183: Format:
+    FAIL
+    FAIL	vare/mod
+=== [14] Add does not change a line that is there
+    std/vare/mod/hash.vare: 			strings.Free(l.hash, s.alloc) 			l.hash = strings.Clone(hash, s.alloc) 			ret -> 			return
+    --- FAIL: TestSum (0.00s)
+        hash_test.vare:193: Add again: "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b", 1 lines
+    FAIL
+    FAIL	vare/mod
+=== [15] /v1 is a major suffix
+    std/vare/mod/dir.vare: 	if last == "v1" { 		return "" 	} -> 
+    --- FAIL: TestMajorSuffix (0.00s)
+        semver_test.vare:97: MajorSuffix("a.org/x/v1") = "/v1", want ""
+        semver_test.vare:100: RepoPath("a.org/x/v1") = "a.org/x", want "a.org/x/v1"
+    FAIL
+    FAIL	vare/mod
+=== [16] one round: what a module needs is not fetched
+    tools/mod/download.vare: 		did := try round(h, dir, &fetched, a) 		if !did { 			return 		} -> 		_ = try round(h, dir, &fetched, a) 		return
+    --- FAIL: TestDownload (0.00s)
+        main_test.vare:218: example.org/b v1.2.0: no sub/x.vare in /tmp/varemara-mod-1694128191/cache/varemara/mod/example.org/b@v1.2.0
+        main_test.vare:225: HashDir: a directory of the module cannot be read
+    FAIL
+    FAIL	tools/mod
+=== [17] the hash is not checked against vare.sum
+    tools/mod/download.vare: 	if known && want != got { -> 	if false && known && want != got {
+    panic: nil error
+=== [18] the directory .git stays in the module
+    tools/mod/download.vare: 	if err := os.RemoveAll(filepath.JoinIn(a, tmp, ".git")); err != nil { -> 	if err := os.RemoveAll(filepath.JoinIn(a, tmp, ".gitx")); err != nil {
+    --- FAIL: TestDownload (0.00s)
+        main_test.vare:221: example.org/a v1.0.0: the directory .git is there
+        main_test.vare:221: example.org/b v1.2.0: the directory .git is there
+        main_test.vare:221: example.org/c/v2 v2.0.0: the directory .git is there
+    FAIL
+    FAIL	tools/mod
+=== [19] the line of vare.sum is not added
+    tools/mod/download.vare: 	if !known { 		sum.Add(m.Path, m.Version, got) 	} -> 
+    --- FAIL: TestDownload (0.00s)
+        main_test.vare:233: vare.sum is
+        main_test.vare:259: vare.sum after the second run is
+    FAIL
+    FAIL	tools/mod
+=== [20] vare.sum is not written
+    tools/mod/download.vare: 		try writeSum(root, sum) -> 
+    mod/main_test.vare:495:66: route: round never calls writeSum
+=== [21] a fetch that fails leaves its directory
+    tools/mod/download.vare: 	if !*done { 		_ = os.RemoveAll(dir) 	} -> 
+    --- FAIL: TestTagNotThere (0.00s)
+        main_test.vare:316: left beside the modules: /tmp/varemara-mod-4066407289/cache/varemara/mod/example.org/.download-3054921286 /tmp/varemara-mod-4066407289/cache/varemara/mod/example.org/.download-923612235 
+    FAIL
+    FAIL	tools/mod
+=== [22] a replaced module is fetched
+    tools/mod/download.vare: 		if _, replaced := file.Replacement(m.Path); replaced { -> 		if _, replaced := file.Replacement(m.Path); false && replaced {
+    panic: nil error
+=== [23] no outcome Downloaded
+    tools/mod/download.vare: 	downloaded(!known) -> 
+    --- FAIL: TestDownload (0.00s)
+        main_test.vare:246: 0 Downloaded, 0 added a line:
+    FAIL
+    FAIL	tools/mod
+=== [24] the part /v2 is a directory of the address
+    tools/mod/git.vare: 	repo := mod.RepoPath(path) -> 	repo := path
+
+24 breakages, 0 not caught
+
+== 4. Checks
+
+gofmt (git ls-files -co --exclude-standard '*.go' | xargs gofmt -l): nothing
+go vet ./...: ok;  golangci-lint run: 0 issues
+varemara fmt -l std/vare/mod tools/mod tools/internal/dump: nothing
+varemara vet vare/mod (in std) and ./mod ./internal/dump (in tools): nothing
+go run ./cmd/portcheck vare/mod: nothing
+go test ./std ./tools ./docs: ok (docs 64.3 s, with TestSIMDComplete)
+go test -race ./cmd/varemara: ok (286.8 s)
+go test -race ./internal/mod ./internal/build ./cmd/varemara (44.1 carried over): ok
+
+== 5. The breakage that first passed: the variable of the recording passed on to the compiler and git
+   (childEnv without its test of the prefix: "if prefix != "" && !strings.HasPrefix(kv, "GIT_TERMINAL_PROMPT=") {")
+
+$ cd tools && varemara test -run TestChildEnv ./mod
+--- FAIL: TestChildEnv (0.00s)
+    main_test.vare:532: the compiler got the wrong environment: the variable of the recording
+FAIL
+FAIL	tools/mod

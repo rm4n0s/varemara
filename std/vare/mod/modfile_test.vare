@@ -1,0 +1,245 @@
+package mod
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The tests of the compiler's internal/mod/modfile_test.go, ported, and those of what only this
+// package does: a file is written again as it was, with its comments, and SetRequire and
+// DropRequire change only their lines.
+
+// parse reads the text as a vare.mod; the File is the test's to free.
+func parse(src string) *File {
+	return ParseModFile(strings.Bytes(src, context.temp))
+}
+
+// text returns what Format writes for f, in context.temp.
+func text(f *File) string {
+	return strings.FromBytes(f.Format(context.temp), context.temp)
+}
+
+// requires writes the lines require of f as "path version line", one after another.
+func requires(f *File) string {
+	var b strings.Builder
+	b = strings.NewBuilder(context.temp)
+	for _, r := range f.Require {
+		b.WriteString(strings.Concat(context.temp, r.Path, " ", r.Version, " ", itoa(r.Line), ";"))
+	}
+	return b.String()
+}
+
+// replaces writes the lines replace of f as "path dir line", one after another.
+func replaces(f *File) string {
+	var b strings.Builder
+	b = strings.NewBuilder(context.temp)
+	for _, r := range f.Replace {
+		b.WriteString(strings.Concat(context.temp, r.Path, " ", r.Dir, " ", itoa(r.Line), ";"))
+	}
+	return b.String()
+}
+
+// itoa writes a number, in context.temp.
+func itoa(n int) string {
+	return strconv.Itoa(n, context.temp)
+}
+
+func TestParseModFile(t *testing.T) {
+	for _, tt := range []struct {
+		name, src                string
+		module, require, replace string
+		unsafe                   string
+		profile                  string
+	}{
+		{"module only", "module example.org/brake\n", "example.org/brake", "", "", "", ""},
+		{"comments", "// the brake\n\nmodule   example.org/brake // the path\n", "example.org/brake", "", "", "", ""},
+		{"no newline", "module m", "m", "", "", "", ""},
+		{"one require", "module m\nrequire github.com/rm4n0s/units v1.2.0\n", "m", "github.com/rm4n0s/units v1.2.0 2;", "", "", ""},
+		{"block", "module m\n\nrequire (\n\ta.org/x v1.0.0 // first\n\t// nothing\n\tb.org/y v0.3.1-rc.1\n)\n", "m", "a.org/x v1.0.0 4;b.org/y v0.3.1-rc.1 6;", "", "", ""},
+		{"two blocks", "module m\nrequire (\n a v1.0.0\n)\nrequire b v1.0.0\n", "m", "a v1.0.0 3;b v1.0.0 5;", "", "", ""},
+		{"replace", "module m\nreplace a.org/x => ../x\nreplace (\n\tb.org/y => /abs/y\n\tc.org/z => vendor-ish/z\n)\n", "m", "", "a.org/x ../x 2;b.org/y /abs/y 4;c.org/z vendor-ish/z 5;", "", ""},
+		{"safety", "module m\nunsafe a.org/x b.org/y\nunsafe c.org/z\nprofile safety\n", "m", "", "", "a.org/x b.org/y c.org/z", "safety"},
+		{"everything", "module m\nrequire a v1.0.0\nreplace a => ./a\nunsafe unsafe-user\nprofile safety-2\n", "m", "a v1.0.0 2;", "a ./a 3;", "unsafe-user", "safety-2"},
+	} {
+		f := parse(tt.src)
+		defer f.Free()
+		if len(f.Errors) != 0 {
+			t.Errorf("%s: errors: %s", tt.name, f.Errors[0].Msg)
+			continue
+		}
+		unsafe := strings.Join(f.Unsafe[:], " ", context.temp)
+		if f.Module != tt.module || requires(f) != tt.require || replaces(f) != tt.replace || unsafe != tt.unsafe || f.Profile != tt.profile {
+			t.Errorf("%s: module %q, require %q, replace %q, unsafe %q, profile %q", tt.name, f.Module, requires(f), replaces(f), unsafe, f.Profile)
+		}
+		// The text is written again as it was read.
+		if got := text(f); got != tt.src {
+			t.Errorf("%s: written as %q", tt.name, got)
+		}
+	}
+}
+
+// Every line that is wrong is told with its line, and the rest of the file is read. The messages
+// are those of the compiler.
+func TestParseModFileErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		src  string
+		want []string // "line: message", the message cut
+	}{
+		{"empty", "\n// nothing\n", []string{"1: no module line"}},
+		{"unknown directive", "modul wrong\n", []string{"1: unknown directive modul: expected module, require, replace, unsafe or profile"}},
+		{"module words", "module a b\n", []string{"1: the line module has one path"}},
+		{"module twice", "module one\nmodule two\n", []string{"2: a second module line: a vare.mod has one"}},
+		{"module path", "module a/../b\n", []string{"1: invalid module path a/../b"}},
+		{"module space", "module has space/../x\n", []string{"1: the line module has one path"}},
+		{"require words", "module m\nrequire a\n", []string{"2: the line require has a module and a version"}},
+		{"require version", "module m\nrequire a 1.0.0\nrequire b v1.0\nrequire c v1.0.0+x\n", []string{"2: invalid version 1.0.0", "3: invalid version v1.0", "4: invalid version v1.0.0+x"}},
+		{"require path", "module m\nrequire a/../b v1.0.0\n", []string{"2: invalid module path a/../b"}},
+		{"require twice", "module m\nrequire a v1.0.0\nrequire a v1.1.0\n", []string{"3: the module a is required twice"}},
+		{"replace shape", "module m\nreplace a ../a\nreplace b => \nreplace c => d e\n", []string{"2: the line replace has a module and a directory", "3: the line replace", "4: the line replace"}},
+		{"replace twice", "module m\nreplace a => x\nreplace a => y\n", []string{"3: the module a is replaced twice"}},
+		{"unsafe empty", "module m\nunsafe\nunsafe a b/../c\n", []string{"2: the line unsafe has import paths", "3: invalid import path b/../c"}},
+		{"profile", "module m\nprofile\nprofile Safety\nprofile a\nprofile b\n", []string{"2: the line profile has a name", "3: invalid profile name Safety", "5: a second profile line"}},
+		{"open block", "module m\nrequire (\n\ta v1.0.0\n", []string{"2: the block require ( is not closed"}},
+		{"unknown in block", "module m\nrequire (\n\ta\n)\n", []string{"3: the line require has a module and a version"}},
+		{"stray paren", "module m\n)\n", []string{"2: unknown directive )"}},
+		{"several", "frob\nmodule m\nrequire\n", []string{"1: unknown directive frob", "3: the line require"}},
+	} {
+		f := parse(tt.src)
+		defer f.Free()
+		if len(f.Errors) != len(tt.want) {
+			t.Errorf("%s: %d errors, want %d", tt.name, len(f.Errors), len(tt.want))
+			continue
+		}
+		for i, e := range f.Errors {
+			got := strings.Concat(context.temp, itoa(e.Line), ": ", e.Msg)
+			if !strings.HasPrefix(got, tt.want[i]) {
+				t.Errorf("%s: error %d is %q, want it to start with %q", tt.name, i, got, tt.want[i])
+			}
+		}
+		if got := text(f); got != tt.src {
+			t.Errorf("%s: written as %q", tt.name, got)
+		}
+	}
+}
+
+// The offset of an error is where its line starts.
+func TestParseModFileOffsets(t *testing.T) {
+	f := parse("module m\n\nfrob x\nmodule\n")
+	defer f.Free()
+	e := f.Errors[:]
+	if len(e) != 2 || e[0].Offset != 10 || e[1].Offset != 17 || e[0].Line != 3 || e[1].Line != 4 {
+		t.Errorf("%d errors", len(e))
+	}
+}
+
+// SetRequire changes the version of a line and nothing else of it, or adds a line where the
+// file has its lines require; DropRequire takes a line away, and an empty block with it. The
+// comments and the other lines stay as they were.
+func TestEdits(t *testing.T) {
+	const block = "// the brake\nmodule m // here\n\nrequire (\n\ta.org/x v1.0.0 // first\n\t// nothing\n\tb.org/y v0.3.1-rc.1\n)\n\nreplace a.org/x => ../x\n"
+	for _, tt := range []struct {
+		name, src string
+		edit      func(f *File)
+		want      string
+		requires  string
+	}{
+		{"change in a block", block, func(f *File) { f.SetRequire("a.org/x", "v1.2.0") },
+			"// the brake\nmodule m // here\n\nrequire (\n\ta.org/x v1.2.0 // first\n\t// nothing\n\tb.org/y v0.3.1-rc.1\n)\n\nreplace a.org/x => ../x\n",
+			"a.org/x v1.2.0 5;b.org/y v0.3.1-rc.1 7;"},
+		{"add to a block", block, func(f *File) { f.SetRequire("c.org/z", "v2.0.0-pre") },
+			"// the brake\nmodule m // here\n\nrequire (\n\ta.org/x v1.0.0 // first\n\t// nothing\n\tb.org/y v0.3.1-rc.1\n\tc.org/z v2.0.0-pre\n)\n\nreplace a.org/x => ../x\n",
+			"a.org/x v1.0.0 5;b.org/y v0.3.1-rc.1 7;c.org/z v2.0.0-pre 8;"},
+		{"drop from a block", block, func(f *File) { f.DropRequire("a.org/x") },
+			"// the brake\nmodule m // here\n\nrequire (\n\t// nothing\n\tb.org/y v0.3.1-rc.1\n)\n\nreplace a.org/x => ../x\n",
+			"b.org/y v0.3.1-rc.1 6;"},
+		{"drop both: the comment keeps the block", block, func(f *File) { f.DropRequire("a.org/x"); f.DropRequire("b.org/y") },
+			"// the brake\nmodule m // here\n\nrequire (\n\t// nothing\n)\n\nreplace a.org/x => ../x\n", ""},
+		{"drop the last of a block", "module m\nrequire (\n\ta v1.0.0\n)\nunsafe x\n", func(f *File) { f.DropRequire("a") },
+			"module m\nunsafe x\n", ""},
+		{"change a line", "module m\nrequire a v1.0.0   // keep\n", func(f *File) { f.SetRequire("a", "v1.10.0") },
+			"module m\nrequire a v1.10.0   // keep\n", "a v1.10.0 2;"},
+		{"add after a line", "module m\nrequire a v1.0.0\n// end\n", func(f *File) { f.SetRequire("b", "v0.1.0") },
+			"module m\nrequire a v1.0.0\nrequire b v0.1.0\n// end\n", "a v1.0.0 2;b v0.1.0 3;"},
+		{"add to a file without one", "module m\n", func(f *File) { f.SetRequire("a", "v1.0.0") },
+			"module m\n\nrequire a v1.0.0\n", "a v1.0.0 3;"},
+		{"add to a file without a last line feed", "module m", func(f *File) { f.SetRequire("a", "v1.0.0") },
+			"module m\n\nrequire a v1.0.0\n", "a v1.0.0 3;"},
+		{"add twice, drop one", "module m\n", func(f *File) { f.SetRequire("a", "v1.0.0"); f.SetRequire("b", "v1.0.0"); f.DropRequire("a") },
+			"module m\n\nrequire b v1.0.0\n", "b v1.0.0 3;"},
+		{"drop what is not there", "module m\n", func(f *File) {
+			if f.DropRequire("a") {
+				panic("a is not required")
+			}
+		}, "module m\n", ""},
+	} {
+		f := parse(tt.src)
+		defer f.Free()
+		tt.edit(f)
+		if got := text(f); got != tt.want {
+			t.Errorf("%s: written as %q, want %q", tt.name, got, tt.want)
+		}
+		if got := requires(f); got != tt.requires {
+			t.Errorf("%s: requires %q, want %q", tt.name, got, tt.requires)
+		}
+		if len(f.Errors) != 0 {
+			t.Errorf("%s: errors after the edit: %s", tt.name, f.Errors[0].Msg)
+		}
+		// What was written is read as the same.
+		g := parse(tt.want)
+		defer g.Free()
+		if requires(g) != tt.requires {
+			t.Errorf("%s: read again, requires %q", tt.name, requires(g))
+		}
+	}
+}
+
+func TestRequiredAndReplacement(t *testing.T) {
+	f := parse("module m\nrequire a v1.0.0\nreplace (\n\tb => c\n)\n")
+	defer f.Free()
+	if v, ok := f.Required("a"); !ok || v != "v1.0.0" {
+		t.Errorf("Required(a) = %q, %v", v, ok)
+	}
+	if _, ok := f.Required("b"); ok {
+		t.Error("b is not required")
+	}
+	if dir, ok := f.Replacement("b"); !ok || dir != "c" {
+		t.Errorf("Replacement(b) = %q, %v", dir, ok)
+	}
+	if _, ok := f.Replacement("a"); ok {
+		t.Error("a is not replaced")
+	}
+}
+
+func TestValidPath(t *testing.T) {
+	for _, tt := range []struct {
+		path string
+		ok   bool
+	}{
+		{"a", true}, {"github.com/rm4n0s/units", true}, {"a/v2", true}, {"a_b/c-d/e~f", true}, {"", false}, {"a//b", false}, {"/a", false},
+		{"a/", false}, {"a/./b", false}, {"a/../b", false}, {"a b", false}, {"a:b", false}, {"é/ü", true},
+	} {
+		if got := ValidPath(tt.path); got != tt.ok {
+			t.Errorf("ValidPath(%q) = %v, want %v", tt.path, got, tt.ok)
+		}
+	}
+}
+
+// A File and its edits leave nothing behind when it is freed.
+func TestModFileMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	f := ParseModFile(strings.Bytes("module m\nrequire (\n\ta v1.0.0\n)\nfrob\n", context.temp), track.Allocator())
+	f.SetRequire("a", "v1.1.0")
+	f.SetRequire("b", "v1.0.0")
+	f.DropRequire("a")
+	f.SetRequire("c", "v1.0.0")
+	out := f.Format(track.Allocator())
+	free(out, track.Allocator())
+	f.Free()
+	if track.Live() != 0 {
+		t.Errorf("%d blocks are left", track.Live())
+	}
+}

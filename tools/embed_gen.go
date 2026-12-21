@@ -15,6 +15,7 @@ import "embed"
 //go:embed fuzz/corpus.vare fuzz/main.vare fuzz/memory.vare fuzz/minimize.vare fuzz/mutate.vare fuzz/tail.vare fuzz/worker.vare
 //go:embed internal/dump/cant.vare internal/dump/load.vare internal/dump/main.vare
 //go:embed internal/record/record.vare
+//go:embed mod/download.vare mod/git.vare mod/main.vare
 //go:embed prof/main.vare prof/read.vare
 //go:embed routes/main.vare
 //go:embed routes/internal/compare/compare.vare routes/internal/compare/regression.vare

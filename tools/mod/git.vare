@@ -1,0 +1,38 @@
+package main
+
+import (
+	"mem"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"vare/mod"
+)
+
+// repository returns where git finds the repository of the module at path: the directory
+// <root>/<path> under the root of the tests when there is one, and https://<path> otherwise,
+// the path without its part /vN in both (mod.RepoPath).
+func repository(h host, path string, a mem.Allocator) string {
+	repo := mod.RepoPath(path)
+	if h.testRoot != "" {
+		return filepath.JoinIn(a, h.testRoot, filepath.FromSlash(repo, a))
+	}
+	return strings.Concat(a, "https://", repo)
+}
+
+// clone takes the files of the tag version of the repository of the module at path into the
+// directory dir, which is empty: "git clone --depth 1 --branch <version>", with the directory
+// .git that the caller removes. It fails with GitFailed when git cannot (a tag or a repository
+// that is not there, no network, no git), with what git said as the metadata "text".
+func clone(h host, path, version, dir string, a mem.Allocator) cant GitFailed {
+	repo := repository(h, path, a)
+	cmd := exec.CommandIn(a, "git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--no-local", "--depth", "1", "--branch", version, "--", repo, dir)
+	cmd.Env = childEnv(a)
+	if _, err := cmd.CombinedOutput(a); err != nil {
+		defer free(err)
+		said, _ := err.String("output")
+		if said == "" {
+			said = err.Message
+		}
+		fail GitFailed("git cannot fetch the tag of the version", module: path, version: version, repo: repo, text: strings.TrimSpace(said))
+	}
+}

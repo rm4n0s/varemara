@@ -1,0 +1,67 @@
+package mod
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// CacheDir returns the directory of modules: "varemara/mod" in the cache directory of the
+// user ($XDG_CACHE_HOME, or ~/.cache), as the compiler's mod.CacheDir. A module at a version
+// lies in ModuleDir of it. It fails with NoModuleDir when the machine has no cache directory
+// for the user.
+//
+// Allocates: the directory is one block of a.
+//
+// vet:result 1 own
+func CacheDir(a mem.Allocator = context.allocator) string cant NoModuleDir {
+	dir, err := os.UserCacheDir(context.temp)
+	if err != nil {
+		free(err)
+		fail NoModuleDir("there is no cache directory of the user ($XDG_CACHE_HOME, or $HOME/.cache) for the modules")
+	}
+	if dir == "" {
+		fail NoModuleDir("there is no cache directory of the user ($XDG_CACHE_HOME, or $HOME/.cache) for the modules")
+	}
+	return filepath.JoinIn(a, dir, "varemara", "mod")
+}
+
+// ModuleDir returns the directory of the module at path in the version, in the directory of
+// modules root: <path>@<version>/.
+//
+// Allocates: the directory is one block of a.
+//
+// vet:result 1 own
+func ModuleDir(root, path, version string, a mem.Allocator = context.allocator) string {
+	return filepath.JoinIn(a, root, strings.Concat(context.temp, filepath.FromSlash(path, context.temp), "@", version))
+}
+
+// MajorSuffix returns the part "/vN" at the end of a module path whose versions are N or more
+// (SPEC §25.7), with N a number of 2 or more, without a leading zero; and "" for a path
+// without one.
+func MajorSuffix(path string) string {
+	i := strings.LastIndexByte(path, '/')
+	if i < 0 {
+		return ""
+	}
+	last := path[i+1:]
+	if len(last) < 2 || last[0] != 'v' || last[1] < '1' || last[1] > '9' {
+		return ""
+	}
+	for j := 1; j < len(last); j++ {
+		if last[j] < '0' || last[j] > '9' {
+			return ""
+		}
+	}
+	if last == "v1" {
+		return ""
+	}
+	return path[i:]
+}
+
+// RepoPath returns the path of the repository that holds the module at path: the path without
+// its part "/vN" (MajorSuffix), which is the version and no directory of the address.
+func RepoPath(path string) string {
+	return path[:len(path)-len(MajorSuffix(path))]
+}

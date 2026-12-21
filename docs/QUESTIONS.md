@@ -7357,3 +7357,35 @@ They also make the report of `net/http` 1.6 GB and its process 5.7 GB.
 **What I chose.** It does not know the modules that the program needs: their files are parsed when they are imported, one package at a time. A program that needs modules loads slower than it could, by the time of parsing a file at once for the files of a package that are not parsed in parallel with the others; the result is the same. Making the prefetch know them would also have it read files of a module before the module is checked, which it does not do now.
 
 **If you choose otherwise.** `prefetcher.pkg` can ask `deps.owner` once the check can be made without reading.
+
+## 916. How `varemara mod download` fetches a module (2026-12-21, step 44.2)
+
+**The question.** The step says: run `git`, clone the repository that the path names, take the files of the tag into a temporary directory beside the place, work out the hash, rename. It names neither the way of taking the files nor what happens around git.
+
+**What I chose.** One call, `git -c advice.detachedHead=false clone --quiet --no-local --depth 1 --branch <version> -- <repository> <temporary directory>`: it fetches only the commit of the tag and puts its files in the directory, whose `.git` is then removed. `--no-local` makes git fetch a repository of the tests (a directory) as it fetches one of the network, with `--depth`; for `https://` it changes nothing. git gets the environment of the tool without `VAREMARA_RECORD` (a program that the tool starts is not recorded as the tool is) and with `GIT_TERMINAL_PROMPT=0`, so that a repository that asks for a password fails at once and never waits for a terminal. The temporary directory is `<place's directory>/.download-*`, on the same file system as the place, so that the rename is one step; it is removed when anything fails, and the command leaves nothing beside the modules. What git said is the metadata `text` of the error (`GitFailed`), printed after the module and the version. The tool does not read the `vare.mod` of what it fetched: the compiler does that at the next round of `dev modgraph` (a module whose line `module` is another path is the compiler's `ModulePathMismatch`, printed as what the compiler said). A tag `v1.2.0` that is a branch too is taken as git takes `--branch`.
+
+**If you choose otherwise.** `git archive --remote` would fetch only the files, but servers such as GitHub do not allow it; a clone without `--depth` takes the whole history.
+
+## 917. Where `SetRequire` puts a new line, and what `DropRequire` leaves (2026-12-21, step 44.2)
+
+**The question.** Task 1 says that a file that is written again keeps its comments and the order of its lines. Steps 44.3 add and remove lines `require`; where does a new one go?
+
+**What I chose.** `vare/mod.File` keeps every line of the text, and `Format` writes them back byte for byte. `SetRequire` of a module that the file requires changes only the version in its line (the indent, the spaces and the comment stay); a new one goes into the last block `require` (before its `)`, with a tab), or after the last line `require` when the file has no block, or at the end of the file after an empty line when it has none (a file without a last line feed gets one first). `DropRequire` removes the line, and the block too when no other line in it has anything (a comment in it keeps it). A line that is wrong is kept as it is, and told again in `File.Errors` after every change. This is what `go mod edit` does for a file with blocks; Go's way of turning two single lines into a block is not done.
+
+**If you choose otherwise.** Turning the lines into one block when there are two or more is one change in `SetRequire`; the tests of `TestEdits` show each case.
+
+## 918. What `varemara mod download` prints, and its exit codes (2026-12-21, step 44.2)
+
+**The question.** The step names no output.
+
+**What I chose.** Nothing when it works, as `go mod download` prints nothing. An error is one line on the standard error output: `mod: <path> <version>: <message>`, with `: the files have the hash <got> and vare.sum has <want>` for a hash that differs, and the directory, the file or what git or the compiler said behind it. Exit code 1 for that and 2 for a call that is not `download`. A module that a line `replace` takes from a directory that is not there is an error at once (`ReplaceDirMissing`): no fetch makes that directory. A module that a round fetched and that the next round still finds missing is an error (`StillMissing`) and not a loop.
+
+**If you choose otherwise.** A line for each module that is fetched (`go mod download -x` prints the commands) would be a flag.
+
+## 919. What the tests cannot reach with the compiler, and the variable of the recording (2026-12-21, step 44.2)
+
+**The question.** Every tag needs a test with its route. The compiler checks `vare.mod` and `vare.sum` before `dev modgraph` writes the list, so the tool's own checks of a `vare.sum` that is wrong (`BadSumFile`), one that cannot be read (`SumUnreadable`), a `vare.mod` that cannot be read (`ModFileUnreadable`), a list that is no list (`BadModGraph`) and a module that stays missing (`StillMissing`) are reached only when the files change between the two, or when the compiler is wrong.
+
+**What I chose.** The checks stay, since the tool must not write a `vare.sum` that drops lines it could not read, and `TestFailures` reaches each with a shell script in place of the compiler, which writes the list that the case needs. `TestChildEnv` runs the tool with `VAREMARA_RECORD` set and a script in place of the compiler that fails when the variable reaches it or when `GIT_TERMINAL_PROMPT` is not `0`.
+
+**If you choose otherwise.** The tests could stand on the compiler alone and leave these tags without a route; the rule of the tags would then have exceptions.

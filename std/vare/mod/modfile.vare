@@ -1,0 +1,520 @@
+// Package mod is what the tools know of modules (SPEC §25.7): the file vare.mod, which it
+// reads and writes again with its comments and the order of its lines, the order of versions,
+// the hash of a module and the file vare.sum, and the directory of modules. It is the port of
+// the compiler's internal/mod (step 44.1) for the tools of step 44.2 on (tools/mod): the choice
+// of the versions of a build is not ported, since the tools ask the compiler for it
+// ("varemara dev modgraph"). Nothing here fetches anything.
+package mod
+
+import (
+	"mem"
+	"strings"
+	"unsafe"
+)
+
+// FileName is the name of the file at the root of a module.
+const FileName = "vare.mod"
+
+// A Require is a line "require <path> <version>": the module needs at least that version of
+// the module at path. Line is where it stands in the text that Format writes, from 1.
+type Require struct {
+	Path    string
+	Version string
+	Line    int
+}
+
+// A Replace is a line "replace <path> => <directory>": the module at path, in every version,
+// is the directory on the disk. A directory that is not absolute is taken from the root of the
+// module that has the line.
+type Replace struct {
+	Path string
+	Dir  string
+	Line int
+}
+
+// A SyntaxError is a line of a vare.mod or of a vare.sum that is wrong.
+type SyntaxError struct {
+	Line   int    // from 1
+	Offset int    // the byte where the line starts
+	Msg    string // what is wrong
+}
+
+// A File is a vare.mod that was read: what it says, and every line of its text, so that
+// Format writes it again as it was, with the changes of SetRequire and DropRequire.
+//
+// The strings of a File are views of its own memory, which Free gives back: they are good
+// until the File is changed or freed.
+type File struct {
+	Module  string               // the path of the module; "" when there was no valid line
+	Require [dynamic]Require     // in the order of the lines
+	Replace [dynamic]Replace     // in the order of the lines
+	Unsafe  [dynamic]string      // the import paths of the lines "unsafe", in order (SPEC §22.8, SP-7)
+	Profile string               // the name of the line "profile", or ""
+	Errors  [dynamic]SyntaxError // a line that is wrong, each, in the order of the lines
+
+	text      string        // a copy of what was read, which the lines are views of
+	lines     [dynamic]line // the lines of the text, each without its line feed
+	noFinalLF bool          // the text that was read does not end in a line feed
+	alloc     mem.Allocator // where all of it is
+}
+
+// The kinds of a line.
+const (
+	lineOther   = iota // a line that nothing changes: empty, a comment, module, unsafe, profile, or wrong
+	lineRequire        // a require, alone or in a block
+	lineReplace        // a replace, alone or in a block
+	lineOpen           // "require (" or "replace ("
+	lineClose          // the ")" of a block
+)
+
+// A line is one line of the text.
+type line struct {
+	text   string // without its line feed
+	owned  bool   // text is a block of the File's allocator, which a change made
+	kind   int
+	block  bool   // it is inside a block (kind lineRequire or lineReplace)
+	verb   string // for lineOpen and lineClose, the verb of the block
+	path   string // the module of a require or a replace, a view of text
+	value  string // the version of a require, the directory of a replace, a view of text
+	vstart int    // where value starts in text
+}
+
+// The words that start a line of vare.mod.
+const (
+	verbModule  = "module"
+	verbRequire = "require"
+	verbReplace = "replace"
+	verbUnsafe  = "unsafe"
+	verbProfile = "profile"
+)
+
+// ParseModFile reads the content of a vare.mod: empty lines, comments that start with "//"
+// (also at the end of a line), and the lines
+//
+//	module <path>
+//	require <path> <version>        or a block: require ( ... ) with one in each line
+//	replace <path> => <directory>   or a block, likewise
+//	unsafe <import path> [<import path> ...]
+//	profile <name>
+//
+// It returns what it could read, and File.Errors has an error for each line that is wrong (a
+// line that is none of these among them), in the order of the lines, with the messages of the
+// compiler's reading. A file with errors is read to its end, so that all of them are told.
+//
+// Allocates: the File is blocks of a, which File.Free gives back; content is copied.
+//
+// vet:result 1 own
+func ParseModFile(content []byte, a mem.Allocator = context.allocator) *File {
+	f := new(File, a)
+	f.alloc = a
+	f.Require = make([dynamic]Require, a)
+	f.Replace = make([dynamic]Replace, a)
+	f.Unsafe = make([dynamic]string, a)
+	f.Errors = make([dynamic]SyntaxError, a)
+	f.lines = make([dynamic]line, a)
+	f.text = strings.FromBytes(content, a)
+	f.noFinalLF = len(content) > 0 && content[len(content)-1] != '\n'
+	text := f.text
+	for len(text) > 0 {
+		i := strings.IndexByte(text, '\n')
+		if i < 0 {
+			f.lines = append(f.lines, line{text: text})
+			break
+		}
+		f.lines = append(f.lines, line{text: text[:i]})
+		text = text[i+1:]
+	}
+	f.read()
+	return f
+}
+
+// read makes what the File says from its lines, and the errors of the lines that are wrong.
+func (f *File) read() {
+	var (
+		offset    int
+		block     string // the verb of the block that is open, or ""
+		blockLine int
+		blockOff  int
+		haveMod   bool
+	)
+	for i := range f.lines {
+		l := &f.lines[i]
+		start := offset
+		offset += len(l.text) + 1
+		f.readLine(l, i+1, start, &block, &haveMod)
+		if l.kind == lineOpen {
+			blockLine, blockOff = i+1, start
+		}
+	}
+	if block != "" {
+		f.bad(blockLine, blockOff, "the block ", block, " ( is not closed by a line )")
+	}
+	if !haveMod && len(f.Errors) == 0 {
+		f.bad(1, 0, "no module line: expected the line: module <path>")
+	}
+}
+
+// readLine reads the line l, the line number lineNo, which starts at the byte start. block is
+// the verb of the block that is open, and haveMod whether a line module was seen.
+func (f *File) readLine(l *line, lineNo, start int, block *string, haveMod *bool) {
+	code := l.text
+	if i := strings.Index(code, "//"); i >= 0 {
+		code = code[:i]
+	}
+	fields := strings.Fields(code, context.temp)
+	defer free(fields, context.temp)
+	if len(fields) == 0 {
+		return
+	}
+	verb, args := fields[0], fields[1:]
+	if *block != "" {
+		if len(fields) == 1 && fields[0] == ")" {
+			l.kind, l.verb = lineClose, *block
+			*block = ""
+			return
+		}
+		verb, args = *block, fields
+		l.block = true
+	} else if len(args) == 1 && args[0] == "(" && (verb == verbRequire || verb == verbReplace) {
+		l.kind, l.verb = lineOpen, verb
+		*block = verb
+		return
+	}
+	switch verb {
+	case verbModule:
+		switch {
+		case len(args) != 1:
+			f.bad(lineNo, start, "the line module has one path: module <path>")
+		case *haveMod:
+			f.bad(lineNo, start, "a second module line: a ", FileName, " has one")
+		case !ValidPath(args[0]):
+			f.bad(lineNo, start, "invalid module path ", args[0])
+		default:
+			f.Module = args[0]
+		}
+		*haveMod = *haveMod || len(args) == 1
+	case verbRequire:
+		switch {
+		case len(args) != 2:
+			f.bad(lineNo, start, "the line require has a module and a version: require <path> <version>")
+		case !ValidPath(args[0]):
+			f.bad(lineNo, start, "invalid module path ", args[0])
+		case !IsVersion(args[1]):
+			f.bad(lineNo, start, "invalid version ", args[1], ": a version is vMAJOR.MINOR.PATCH, with an optional - and a part")
+		case f.required(args[0]):
+			f.bad(lineNo, start, "the module ", args[0], " is required twice")
+		default:
+			l.kind, l.path, l.value = lineRequire, args[0], args[1]
+			l.vstart = offsetIn(l.text, args[1])
+			f.Require = append(f.Require, Require{Path: args[0], Version: args[1], Line: lineNo})
+		}
+	case verbReplace:
+		switch {
+		case len(args) != 3 || args[1] != "=>":
+			f.bad(lineNo, start, "the line replace has a module and a directory: replace <path> => <directory>")
+		case !ValidPath(args[0]):
+			f.bad(lineNo, start, "invalid module path ", args[0])
+		case f.replaced(args[0]):
+			f.bad(lineNo, start, "the module ", args[0], " is replaced twice")
+		default:
+			l.kind, l.path, l.value = lineReplace, args[0], args[2]
+			l.vstart = offsetIn(l.text, args[2])
+			f.Replace = append(f.Replace, Replace{Path: args[0], Dir: args[2], Line: lineNo})
+		}
+	case verbUnsafe:
+		ok := len(args) > 0
+		if !ok {
+			f.bad(lineNo, start, "the line unsafe has import paths: unsafe <import path> [<import path> ...]")
+		}
+		for _, p := range args {
+			if !ValidPath(p) {
+				f.bad(lineNo, start, "invalid import path ", p)
+				ok = false
+			}
+		}
+		if ok {
+			for _, p := range args {
+				f.Unsafe = append(f.Unsafe, p)
+			}
+		}
+	case verbProfile:
+		switch {
+		case len(args) != 1:
+			f.bad(lineNo, start, "the line profile has a name: profile <name>")
+		case !validName(args[0]):
+			f.bad(lineNo, start, "invalid profile name ", args[0])
+		case f.Profile != "":
+			f.bad(lineNo, start, "a second profile line: a ", FileName, " has one")
+		default:
+			f.Profile = args[0]
+		}
+	default:
+		f.bad(lineNo, start, "unknown directive ", verb, ": expected module, require, replace, unsafe or profile")
+	}
+}
+
+// offsetIn returns where the string part, a view of s, starts in s.
+func offsetIn(s, part string) int {
+	if len(part) == 0 {
+		return len(s)
+	}
+	return int(uintptr(unsafe.Pointer(unsafe.StringData(part))) - uintptr(unsafe.Pointer(unsafe.StringData(s))))
+}
+
+// bad adds an error at the line, whose message is the parts one after another.
+func (f *File) bad(lineNo, start int, parts ...string) {
+	f.Errors = append(f.Errors, SyntaxError{Line: lineNo, Offset: start, Msg: strings.Concat(f.alloc, parts...)})
+}
+
+func (f *File) required(path string) bool {
+	for _, r := range f.Require {
+		if r.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *File) replaced(path string) bool {
+	for _, r := range f.Replace {
+		if r.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+// Required returns the version that the file requires of the module at path, and whether it
+// requires it.
+func (f *File) Required(path string) (string, bool) {
+	for _, r := range f.Require {
+		if r.Path == path {
+			return r.Version, true
+		}
+	}
+	return "", false
+}
+
+// Replacement returns the directory that the module at path is replaced by, as the file
+// writes it, and whether it is.
+func (f *File) Replacement(path string) (string, bool) {
+	for _, r := range f.Replace {
+		if r.Path == path {
+			return r.Dir, true
+		}
+	}
+	return "", false
+}
+
+// SetRequire makes the file require the version of the module at path. A module that the file
+// requires has its line changed, and nothing else of the line (its place, its indent, its
+// comment); one that it does not gets a line: inside the last block require when the file has
+// one, after the last line require when it has one, and at the end of the file, after an empty
+// line, when it has none. The strings of the File that were read before are not good after it.
+func (f *File) SetRequire(path, version string) {
+	for i := range f.lines {
+		l := &f.lines[i]
+		if l.kind == lineRequire && l.path == path {
+			end := l.vstart + len(l.value)
+			f.setText(l, strings.Concat(f.alloc, l.text[:l.vstart], version, l.text[end:]))
+			f.reread()
+			return
+		}
+	}
+	at, end := -1, -1
+	for i, l := range f.lines {
+		switch {
+		case l.kind == lineClose && l.verb == verbRequire:
+			end = i
+		case l.kind == lineRequire && !l.block:
+			at = i
+		}
+	}
+	switch {
+	case end >= 0:
+		f.insert(end, strings.Concat(f.alloc, "\t", path, " ", version))
+	case at >= 0:
+		f.insert(at+1, strings.Concat(f.alloc, verbRequire, " ", path, " ", version))
+	default:
+		n := len(f.lines)
+		if n > 0 && strings.TrimSpace(f.lines[n-1].text) != "" {
+			f.insert(n, "")
+			n++
+		}
+		f.insert(n, strings.Concat(f.alloc, verbRequire, " ", path, " ", version))
+	}
+	f.reread()
+}
+
+// DropRequire removes the line that requires the module at path, and reports whether the file
+// had one. A block that has no other line with something in it is removed with it. The strings
+// of the File that were read before are not good after it.
+func (f *File) DropRequire(path string) bool {
+	for i, l := range f.lines {
+		if l.kind != lineRequire || l.path != path {
+			continue
+		}
+		f.remove(i, i+1)
+		if l.block {
+			first, last := i-1, i
+			for first >= 0 && f.lines[first].kind != lineOpen {
+				first--
+			}
+			for last < len(f.lines) && f.lines[last].kind != lineClose {
+				last++
+			}
+			empty := first >= 0 && last < len(f.lines)
+			for j := first + 1; empty && j < last; j++ {
+				if strings.TrimSpace(f.lines[j].text) != "" {
+					empty = false
+				}
+			}
+			if empty {
+				f.remove(first, last+1)
+			}
+		}
+		f.reread()
+		return true
+	}
+	return false
+}
+
+// setText gives the line l the text s, a block of the File's allocator.
+func (f *File) setText(l *line, s string) {
+	if l.owned {
+		strings.Free(l.text, f.alloc)
+	}
+	l.text, l.owned = s, s != ""
+}
+
+// insert puts a line with the text s, a block of the File's allocator or "", before the line i.
+func (f *File) insert(i int, s string) {
+	f.lines = append(f.lines, line{})
+	copy(f.lines[i+1:], f.lines[i:len(f.lines)-1])
+	f.lines[i] = line{text: s, owned: s != ""}
+}
+
+// remove takes the lines from i to j (j not included) away.
+func (f *File) remove(i, j int) {
+	for k := i; k < j; k++ {
+		if f.lines[k].owned {
+			strings.Free(f.lines[k].text, f.alloc)
+		}
+	}
+	copy(f.lines[i:], f.lines[j:])
+	f.lines = f.lines[:len(f.lines)-(j-i)]
+}
+
+// reread reads the lines again after a change.
+func (f *File) reread() {
+	f.Module, f.Profile = "", ""
+	f.Require = f.Require[:0]
+	f.Replace = f.Replace[:0]
+	f.Unsafe = f.Unsafe[:0]
+	for _, e := range f.Errors {
+		strings.Free(e.Msg, f.alloc)
+	}
+	f.Errors = f.Errors[:0]
+	for i := range f.lines {
+		f.lines[i].kind, f.lines[i].block, f.lines[i].verb = lineOther, false, ""
+		f.lines[i].path, f.lines[i].value, f.lines[i].vstart = "", "", 0
+	}
+	f.read()
+}
+
+// Format returns the text of the file: the lines as they were read, with the changes of
+// SetRequire and DropRequire, each with a line feed after it, but for a last line that was
+// read without one.
+//
+// Allocates: the text is one block of a.
+//
+// vet:result 1 own
+func (f *File) Format(a mem.Allocator = context.allocator) []byte {
+	n := 0
+	for i, l := range f.lines {
+		n += len(l.text)
+		if f.lineFeedAfter(i) {
+			n++
+		}
+	}
+	out := make([]byte, n, a)
+	at := 0
+	for i, l := range f.lines {
+		for j := 0; j < len(l.text); j++ {
+			out[at] = l.text[j]
+			at++
+		}
+		if f.lineFeedAfter(i) {
+			out[at] = '\n'
+			at++
+		}
+	}
+	return out
+}
+
+// lineFeedAfter reports whether Format writes a line feed after the line i: after every line
+// but the last one of a text that was read without it, when that line is still the last.
+func (f *File) lineFeedAfter(i int) bool {
+	l := f.lines[i]
+	return i < len(f.lines)-1 || !f.noFinalLF || l.owned || l.text == ""
+}
+
+// Free gives back the memory of the File: f itself, its lists and its text.
+func (f *File) Free() {
+	if f == nil {
+		return
+	}
+	a := f.alloc
+	for _, l := range f.lines {
+		if l.owned {
+			strings.Free(l.text, a)
+		}
+	}
+	for _, e := range f.Errors {
+		strings.Free(e.Msg, a)
+	}
+	free(f.lines)
+	free(f.Require)
+	free(f.Replace)
+	free(f.Unsafe)
+	free(f.Errors)
+	strings.Free(f.text, a)
+	free(f, a)
+}
+
+// ValidPath reports whether path can be a module path or an import path: names of letters,
+// digits and the characters "._-~", with "/" between them.
+func ValidPath(path string) bool {
+	for {
+		elem, rest, more := strings.Cut(path, "/")
+		if elem == "" || elem == "." || elem == ".." {
+			return false
+		}
+		for _, r := range elem {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			case r == '.', r == '_', r == '-', r == '~':
+			case r > 0x7f:
+			default:
+				return false
+			}
+		}
+		if !more {
+			return true
+		}
+		path = rest
+	}
+}
+
+// validName reports whether name is a name of a profile: lower-case letters, digits and "-".
+func validName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
+}

@@ -2516,6 +2516,10 @@ What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the
 
 What `PORT.md` of `testing/fuzzhost` lists without one, and why: `Marshal`, `Unmarshal` and `parseValue` go over the lines of one file of an input and over the bytes of one argument to quote or unquote them (tens of bytes; the arguments of a fuzz function are small), and `corpusFiles` over the entries of a directory, one system call at a time. `tools/fuzz` changes an input by a few bytes (`mutateBytes`, `splice`, `randomBytes`: a range of a byte string of tens of bytes, copied once), makes it small (`shrinkBytes`: ranges of the same string), reads the answers of the worker a line at a time, and `runtime.CoverReached` counts the counters that are not zero, once for each input of a worker: one atomic load for each counter of the program (a counter for each run of statements of the package under test: tens for the fixtures of `testdata/fuzzrun`, thousands for a large package). **It is the one candidate of this step, and it has no version**: it is in the runtime (SPEC §16.6), which imports `unsafe` and nothing else of the library, and a counter is added to by atomic operations of other threads, which a load of a vector of words does not promise to see word by word; the loop is left as a loop, and a version for step M25 would be written outside the runtime or with a load that the memory model allows, and kept only when measured faster. It was not measured: a native run of the fixture `42.11-panic` does about 32,000 inputs a second with its counters (QUESTIONS 717). `std/testing/worker.vare` does the same for the bytes of an input (`readFull`, `hexInto`, `escape`, which write a line of tens of bytes). No row of a table is added; nothing was deleted for being slower.
 
+### Step 44.2: without a version
+
+What `PORT.md` of `vare/mod` lists without one, and why: `parseInt`, `parsePrerelease`, `isBadNum`, `isNum`, `compareInt`, `comparePrerelease` and `nextIdent` (the bytes of one version, a dozen), `ValidPath` and `validName` (one path or name), `validHash` (64 digits), `File.Format`, `Sum.Format`, `put` and `appendString` (a few lines of a file of a few lines), `collect` (the entries of a directory, one system call at a time) and `HashDir` (it hashes each file with `crypto/sha256`, which has its own versions). `tools/mod` goes over the list of modules of a build and the lines of `vare.sum`. No row of a table is added; nothing was deleted for being slower.
+
 ### Step 42.10: without a version
 
 What `PORT.md` of `vare/doc` lists without one, and why: `Text` (the lines of one comment), `exportedFields` and `baseName` (the fields and the nodes of one declaration), `hasPrefix` (two prefixes), `Names` and `Has` (the names of one package). `tools/doc` goes over the text of a declaration to put a link on each name (`linker.link`, `bracketed`) and over a few lines to indent a comment; a page is a few hundred lines. No row of a table is added; nothing was deleted for being slower.
@@ -3096,6 +3100,10 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 ### `vare/doc`
 
 - None (step 42.10; "Step 42.10: without a version" above): `Text` (the lines of one comment), `exportedFields` and `baseName` (the fields and the nodes of one declaration), `hasPrefix` (two prefixes), `Names` and `Has` (the names of one package).
+
+### `vare/mod`
+
+- None (step 44.2; "Step 44.2: without a version" above): `parseInt`, `parsePrerelease`, `isBadNum`, `isNum`, `compareInt`, `comparePrerelease`, `nextIdent`, `ValidPath`, `validName`, `validHash`, `File.Format`, `Sum.Format`, `put`, `appendString`, `collect` and `HashDir`.
 
 ### `vare/routes`
 

@@ -1,0 +1,240 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"mem"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"tools/internal/record"
+	"vare/mod"
+)
+
+// A module is an object of what "varemara dev modgraph" writes (SPEC §25.7): the program's own
+// module first, then every module of the build.
+type module struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Dir     string `json:"dir"`
+	Hash    string `json:"hash"`
+	Missing bool   `json:"missing"`
+}
+
+// download fetches every module of the build of the program in dir that is not on the machine,
+// until none is, and writes the lines of vare.sum that it adds: a round asks the compiler for the
+// list and fetches what is missing, and the rounds end with one that fetches nothing.
+func download(h host, dir string, stderr io.Writer) cant {
+	arena := mem.NewArena(64 * mem.KB)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	a := arena.Allocator()
+	var fetched [dynamic]string = make([dynamic]string, a)
+	for {
+		did := try round(h, dir, &fetched, a)
+		if !did {
+			return
+		}
+	}
+}
+
+// round fetches the modules that the compiler says are missing, adds the module and version of
+// each to fetched, and reports whether it fetched one. It fails with ReplaceDirMissing for a
+// module that a line replace takes from a directory that is not there (no fetch makes it), and
+// with StillMissing for a module that an earlier round fetched and that the compiler still does
+// not find.
+func round(h host, dir string, fetched *[dynamic]string, a mem.Allocator) bool cant ReplaceDirMissing, StillMissing {
+	list := try graph(h, dir, a)
+	root := list[0].Dir
+	file := try readModFile(root, a)
+	defer file.Free()
+	sum := try readSum(root, a)
+	defer sum.Free()
+	did := false
+	for _, m := range list[1:] {
+		if !m.Missing {
+			continue
+		}
+		if _, replaced := file.Replacement(m.Path); replaced {
+			fail ReplaceDirMissing("the directory of a line replace is not there, and no fetch makes it", module: m.Path, dir: m.Dir)
+		}
+		key := strings.Concat(a, m.Path, "@", m.Version)
+		for _, k := range *fetched {
+			if k == key {
+				fail StillMissing("the module was fetched and the compiler does not find it", module: m.Path, version: m.Version, dir: m.Dir)
+			}
+		}
+		*fetched = append(*fetched, key)
+		try fetch(h, m, sum, a)
+		try writeSum(root, sum)
+		did = true
+	}
+	return did
+}
+
+// graph returns the modules of the build of the program in dir, as the compiler gives them, in
+// memory of a. It fails with ModGraphFailed when the compiler cannot say (what it said is the
+// metadata "text") and BadModGraph when what it wrote is not the list.
+func graph(h host, dir string, a mem.Allocator) []module cant ModGraphFailed, BadModGraph {
+	cmd := exec.CommandIn(a, h.compiler, "dev", "modgraph", dir)
+	cmd.Env = childEnv(a)
+	out, err := cmd.Output(a)
+	if err != nil {
+		defer free(err)
+		said, _ := err.String("stderr")
+		fail ModGraphFailed("the compiler cannot list the modules of the program", text: strings.TrimSpace(said))
+	}
+	var list []module
+	if err := json.Unmarshal(out, &list, a); err != nil {
+		defer free(err)
+		fail BadModGraph("the list of modules of the compiler cannot be read", text: err.Message)
+	}
+	if len(list) == 0 {
+		fail BadModGraph("the list of modules of the compiler is empty")
+	}
+	return list
+}
+
+// childEnv returns the environment for a program that the tool starts: its own, without the
+// variable of its recording (the compiler and git are not recorded as the tool is), and with
+// GIT_TERMINAL_PROMPT=0, so that git fails where it would ask for a password.
+func childEnv(a mem.Allocator) []string {
+	prefix := strings.Concat(context.temp, record.Env, "=")
+	var env [dynamic]string = make([dynamic]string, a)
+	for _, kv := range os.Environ(a) {
+		if !strings.HasPrefix(kv, prefix) && !strings.HasPrefix(kv, "GIT_TERMINAL_PROMPT=") {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "GIT_TERMINAL_PROMPT=0")
+	return env[:]
+}
+
+// readModFile reads the vare.mod of the program's module, in the directory root.
+func readModFile(root string, a mem.Allocator) *mod.File cant ModFileUnreadable {
+	data, err := os.ReadFile(filepath.JoinIn(a, root, mod.FileName), a)
+	if err != nil {
+		defer free(err)
+		fail ModFileUnreadable("the vare.mod of the program cannot be read", dir: root, text: err.Message)
+	}
+	return mod.ParseModFile(data, a)
+}
+
+// readSum reads the vare.sum of the program's module, in the directory root; a module without
+// one has an empty one. It fails with BadSumFile for a line that is wrong.
+func readSum(root string, a mem.Allocator) *mod.Sum cant SumUnreadable, BadSumFile {
+	name := filepath.JoinIn(a, root, mod.SumFileName)
+	data, err := os.ReadFile(name, a)
+	if err != nil {
+		defer free(err)
+		if os.IsNotExist(err) {
+			return mod.NewSum(a)
+		}
+		fail SumUnreadable("the vare.sum of the program cannot be read", file: name, text: err.Message)
+	}
+	sum := mod.ParseSum(data, a)
+	if len(sum.Errors) > 0 {
+		e := sum.Errors[0]
+		line, text := e.Line, e.Msg
+		sum.Free()
+		fail BadSumFile("a line of vare.sum is wrong", file: name, line: line, text: text)
+	}
+	return sum
+}
+
+// writeSum writes the vare.sum of the program's module, in the directory root: to a file beside
+// it, which is then renamed, so that a reader finds the old file or the new one.
+func writeSum(root string, sum *mod.Sum) cant SumNotWritten {
+	name := filepath.JoinIn(context.temp, root, mod.SumFileName)
+	part := strings.Concat(context.temp, name, ".part")
+	data := sum.Format(context.temp)
+	if err := os.WriteFile(part, data, 0o644); err != nil {
+		defer free(err)
+		fail SumNotWritten("vare.sum cannot be written", file: name, text: err.Message)
+	}
+	if err := os.Rename(part, name); err != nil {
+		defer free(err)
+		_ = os.Remove(part)
+		fail SumNotWritten("vare.sum cannot be written", file: name, text: err.Message)
+	}
+}
+
+// fetch puts the files of the module m, at its version, into its place m.Dir: git takes the
+// files of the tag into a directory beside the place, and the directory is renamed to it once
+// its hash is checked against sum, or added to it. It fails with HashMismatch, and removes the
+// files, when sum has another hash for the module.
+func fetch(h host, m module, sum *mod.Sum, a mem.Allocator) cant PlaceUnwritable, HashMismatch {
+	parent := filepath.Dir(m.Dir, a)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		defer free(err)
+		fail PlaceUnwritable("the directory of modules cannot be written", dir: parent, text: err.Message)
+	}
+	tmp, err := os.MkdirTemp(parent, ".download-*", a)
+	if err != nil {
+		defer free(err)
+		fail PlaceUnwritable("the directory of modules cannot be written", dir: parent, text: err.Message)
+	}
+	done := false
+	defer removeUnless(&done, tmp)
+	try clone(h, m.Path, m.Version, tmp, a)
+	if err := os.RemoveAll(filepath.JoinIn(a, tmp, ".git")); err != nil {
+		defer free(err)
+		fail PlaceUnwritable("the directory of modules cannot be written", dir: tmp, text: err.Message)
+	}
+	got := try mod.HashDir(tmp, a)
+	want, known := sum.Lookup(m.Path, m.Version)
+	if known && want != got {
+		fail HashMismatch("the files that were fetched have another hash than the line of vare.sum", module: m.Path, version: m.Version, got: got, want: want)
+	}
+	if err := os.Rename(tmp, m.Dir); err != nil {
+		defer free(err)
+		fail PlaceUnwritable("the module cannot be put in its place", dir: m.Dir, text: err.Message)
+	}
+	done = true
+	if !known {
+		sum.Add(m.Path, m.Version, got)
+	}
+	downloaded(!known)
+}
+
+// removeUnless removes the directory dir, with what is in it, unless *done is set.
+func removeUnless(done *bool, dir string) {
+	if !*done {
+		_ = os.RemoveAll(dir)
+	}
+}
+
+// downloaded records that a module was fetched, and whether its line was added to vare.sum.
+func downloaded(added bool) grows Downloaded {
+	grow Downloaded(added: added)
+}
+
+// message returns the line that the command writes for an error: the module and the version
+// when it names them, the message, and what the metadata adds (the two hashes, what a program
+// that was run or the system said).
+func message(err error) string {
+	line := err.Message
+	if m, ok := err.String("module"); ok {
+		v, _ := err.String("version")
+		line = strings.Concat(context.temp, m, " ", v, ": ", line)
+		if v == "" {
+			line = strings.Concat(context.temp, m, ": ", err.Message)
+		}
+	}
+	if got, ok := err.String("got"); ok {
+		want, _ := err.String("want")
+		line = strings.Concat(context.temp, line, ": the files have the hash ", got, " and vare.sum has ", want)
+	}
+	for _, key := range []string{"dir", "file"} {
+		if v, ok := err.String(key); ok {
+			line = strings.Concat(context.temp, line, ": ", v)
+		}
+	}
+	if text, ok := err.String("text"); ok && text != "" {
+		line = strings.Concat(context.temp, line, ": ", text)
+	}
+	return line
+}

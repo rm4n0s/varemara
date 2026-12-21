@@ -1,0 +1,301 @@
+package mod
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"mem"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// SumFileName is the name of the file next to vare.mod that has the hash of every module of
+// the build.
+const SumFileName = "vare.sum"
+
+// HashDir returns the hash of the module whose files are below dir, made as Go makes the "h1"
+// hash of a module (golang.org/x/mod/sumdb/dirhash, Hash1: the SHA-256 of a text that has a
+// line for each file), with hex in place of base 64: the text has a line for every file below
+// the directory, without the directories named .git and what is in them, sorted by path: the
+// SHA-256 of the file in hex, two spaces, the path with "/" from dir, and a line feed. The hash
+// is the SHA-256 of that text, in hex. It is the hash of the compiler's mod.HashDir.
+//
+// Only regular files are files: a link, a socket or the like in the tree fails with
+// BadModuleFile, as does a name with a line break in it; a directory or a file that cannot be
+// read fails with HashReadFailed.
+//
+// Allocates: the hash, 64 bytes of a.
+//
+// vet:result 1 own
+func HashDir(dir string, a mem.Allocator = context.allocator) string cant HashReadFailed {
+	arena := mem.NewArena(16 * mem.KB)
+	if arena == nil {
+		panic("out of memory")
+	}
+	defer arena.Destroy()
+	files := make([dynamic]string, arena.Allocator())
+	try collect(dir, "", &files, arena.Allocator())
+	slices.Sort(files[:])
+	text := make([dynamic]byte, arena.Allocator())
+	for _, path := range files {
+		name := filepath.JoinIn(arena.Allocator(), dir, filepath.FromSlash(path, arena.Allocator()))
+		content, err := os.ReadFile(name, mem.Heap())
+		if err != nil {
+			defer free(err)
+			fail HashReadFailed("a file of the module cannot be read", dir: dir, path: path, text: err.Message)
+		}
+		sum := sha256.Sum256(content)
+		free(content, mem.Heap())
+		digits := hex.EncodeToString(sum[:], arena.Allocator())
+		appendString(&text, digits)
+		appendString(&text, "  ")
+		appendString(&text, path)
+		text = append(text, '\n')
+	}
+	total := sha256.Sum256(text[:])
+	return hex.EncodeToString(total[:], a)
+}
+
+// collect adds to files the path, with "/" from the directory of the module, of every file
+// below the directory dir, whose path from the directory of the module is rel ("" for the
+// directory itself). The paths are blocks of a.
+func collect(dir, rel string, files *[dynamic]string, a mem.Allocator) cant BadModuleFile, HashReadFailed {
+	entries, err := os.ReadDir(dir, a)
+	if err != nil {
+		defer free(err)
+		fail HashReadFailed("a directory of the module cannot be read", dir: dir, text: err.Message)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		path := name
+		if rel != "" {
+			path = strings.Concat(a, rel, "/", name)
+		}
+		if strings.ContainsAny(name, "\n\r") {
+			fail BadModuleFile("the name of a file has a line break in it", path: path)
+		}
+		if e.IsDir() {
+			if name == ".git" {
+				continue
+			}
+			try collect(filepath.JoinIn(a, dir, name), path, files, a)
+			continue
+		}
+		if !e.Type().IsRegular() {
+			fail BadModuleFile("not a regular file: a module has files and directories only", path: path)
+		}
+		*files = append(*files, path)
+	}
+}
+
+// appendString adds the bytes of s to b.
+func appendString(b *[dynamic]byte, s string) {
+	for i := 0; i < len(s); i++ {
+		*b = append(*b, s[i])
+	}
+}
+
+// A Sum is the content of a vare.sum: the hash of a module at a version, one line
+// "<path> <version> <hash>" for each. Its strings are its own memory, which Free gives back.
+type Sum struct {
+	Errors [dynamic]SyntaxError // a line that is wrong, each, in the order of the lines
+
+	lines [dynamic]sumLine
+	alloc mem.Allocator
+}
+
+// A sumLine is a line of a vare.sum; its strings are blocks of the Sum's allocator.
+type sumLine struct {
+	path, version, hash string
+}
+
+// NewSum returns a vare.sum with no line.
+//
+// Allocates: the Sum is blocks of a, which Sum.Free gives back.
+//
+// vet:result 1 own
+func NewSum(a mem.Allocator = context.allocator) *Sum {
+	s := new(Sum, a)
+	s.alloc = a
+	s.Errors = make([dynamic]SyntaxError, a)
+	s.lines = make([dynamic]sumLine, a)
+	return s
+}
+
+// ParseSum reads the content of a vare.sum: empty lines, and lines of three words, the path,
+// the version and the hash (64 digits of hex). It returns the lines that it could read, and
+// Sum.Errors has an error for each line that is wrong, in the order of the lines; a module that
+// has two lines is wrong at the second.
+//
+// Allocates: the Sum is blocks of a, which Sum.Free gives back.
+//
+// vet:result 1 own
+func ParseSum(content []byte, a mem.Allocator = context.allocator) *Sum {
+	s := NewSum(a)
+	text := strings.FromBytes(content, context.temp)
+	defer strings.Free(text, context.temp)
+	offset, lineNo := 0, 0
+	for len(text) > 0 {
+		lineNo++
+		start := offset
+		one := text
+		if i := strings.IndexByte(text, '\n'); i >= 0 {
+			one, text = text[:i+1], text[i+1:]
+		} else {
+			text = ""
+		}
+		offset += len(one)
+		s.readLine(one, lineNo, start)
+	}
+	return s
+}
+
+// readLine reads one line of a vare.sum, the line number lineNo, which starts at the byte start.
+func (s *Sum) readLine(text string, lineNo, start int) {
+	fields := strings.Fields(text, context.temp)
+	defer free(fields, context.temp)
+	switch {
+	case len(fields) == 0:
+	case len(fields) != 3:
+		s.bad(lineNo, start, "the line has a module, a version and a hash: <path> <version> <hash>")
+	case !ValidPath(fields[0]):
+		s.bad(lineNo, start, "invalid module path ", fields[0])
+	case !IsVersion(fields[1]):
+		s.bad(lineNo, start, "invalid version ", fields[1])
+	case !validHash(fields[2]):
+		s.bad(lineNo, start, "invalid hash ", fields[2], ": 64 digits of hex")
+	default:
+		if _, dup := s.Lookup(fields[0], fields[1]); dup {
+			s.bad(lineNo, start, "the module ", fields[0], "@", fields[1], " has a line already")
+			return
+		}
+		s.Add(fields[0], fields[1], fields[2])
+	}
+}
+
+// bad adds an error at the line, whose message is the parts one after another.
+func (s *Sum) bad(lineNo, start int, parts ...string) {
+	s.Errors = append(s.Errors, SyntaxError{Line: lineNo, Offset: start, Msg: strings.Concat(s.alloc, parts...)})
+}
+
+// validHash reports whether h is a hash: 64 digits of lower-case hex.
+func validHash(h string) bool {
+	if len(h) != 64 {
+		return false
+	}
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// Lookup returns the hash that the file has for the module at the version, and whether it has
+// one. The hash is a view of the Sum's memory.
+func (s *Sum) Lookup(path, version string) (string, bool) {
+	for _, l := range s.lines {
+		if l.path == path && l.version == version {
+			return l.hash, true
+		}
+	}
+	return "", false
+}
+
+// Add sets the hash of a module at a version: the line of the module is changed, or added.
+func (s *Sum) Add(path, version, hash string) {
+	for i := range s.lines {
+		l := &s.lines[i]
+		if l.path == path && l.version == version {
+			strings.Free(l.hash, s.alloc)
+			l.hash = strings.Clone(hash, s.alloc)
+			return
+		}
+	}
+	s.lines = append(s.lines, sumLine{
+		path:    strings.Clone(path, s.alloc),
+		version: strings.Clone(version, s.alloc),
+		hash:    strings.Clone(hash, s.alloc),
+	})
+}
+
+// Remove takes the line of the module at the version away, and reports whether there was one.
+func (s *Sum) Remove(path, version string) bool {
+	for i, l := range s.lines {
+		if l.path == path && l.version == version {
+			s.freeLine(l)
+			copy(s.lines[i:], s.lines[i+1:])
+			s.lines = s.lines[:len(s.lines)-1]
+			return true
+		}
+	}
+	return false
+}
+
+// Len returns the number of lines.
+func (s *Sum) Len() int { return len(s.lines) }
+
+// Format returns the text of the file: a line for each module, sorted by path, and for one
+// path by version.
+//
+// Allocates: the text is one block of a.
+//
+// vet:result 1 own
+func (s *Sum) Format(a mem.Allocator = context.allocator) []byte {
+	slices.SortFunc(s.lines[:], func(x, y sumLine) int {
+		if c := strings.Compare(x.path, y.path); c != 0 {
+			return c
+		}
+		return CompareVersions(x.version, y.version)
+	})
+	n := 0
+	for _, l := range s.lines {
+		n += len(l.path) + 1 + len(l.version) + 1 + len(l.hash) + 1
+	}
+	out := make([]byte, n, a)
+	at := 0
+	for _, l := range s.lines {
+		at = put(out, at, l.path, " ")
+		at = put(out, at, l.version, " ")
+		at = put(out, at, l.hash, "\n")
+	}
+	return out
+}
+
+// put writes word and then sep into out at at, and returns where it ended.
+func put(out []byte, at int, word, sep string) int {
+	for i := 0; i < len(word); i++ {
+		out[at] = word[i]
+		at++
+	}
+	for i := 0; i < len(sep); i++ {
+		out[at] = sep[i]
+		at++
+	}
+	return at
+}
+
+// freeLine gives back the strings of a line.
+func (s *Sum) freeLine(l sumLine) {
+	strings.Free(l.path, s.alloc)
+	strings.Free(l.version, s.alloc)
+	strings.Free(l.hash, s.alloc)
+}
+
+// Free gives back the memory of the Sum.
+func (s *Sum) Free() {
+	if s == nil {
+		return
+	}
+	for _, l := range s.lines {
+		s.freeLine(l)
+	}
+	for _, e := range s.Errors {
+		strings.Free(e.Msg, s.alloc)
+	}
+	free(s.lines)
+	free(s.Errors)
+	free(s, s.alloc)
+}

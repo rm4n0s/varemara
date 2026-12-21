@@ -24,6 +24,8 @@
 //	dump types <path>    the type of every expression of the packages of the program's own
 //	                     module, one a line, as "varemara dev check -types <path>" writes them
 //	                     (step 42.7)
+//	dump modhash <dir>   the hash of the module whose files are below dir, as vare/mod.HashDir
+//	                     works it out and the compiler's internal/mod.HashDir does (step 44.2)
 //
 // The diagnostics of the file go to the standard error output, sorted, and the
 // exit code is then 1, as for "varemara dev tokens" and "varemara dev ast" (for
@@ -40,6 +42,7 @@ import (
 	"sort"
 	"strings"
 	"vare/ast"
+	"vare/mod"
 	"vare/parser"
 	"vare/printer"
 	"vare/scanner"
@@ -54,7 +57,7 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump cant [-tree] <dir> <Func> | dump each [-grows] [-open] <dir> <Func> | dump universe"
+const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump cant [-tree] <dir> <Func> | dump each [-grows] [-open] <dir> <Func> | dump modhash <dir> | dump universe"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -78,6 +81,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) == 2 && args[0] == "types" {
 		return typesOf(args[1], stdout, stderr)
+	}
+	if len(args) == 2 && args[0] == "modhash" {
+		return modHash(args[1], stdout, stderr)
 	}
 	if len(args) == 3 && args[0] == "cant" {
 		return cantOf(args[1], args[2], false, stdout, stderr)
@@ -521,4 +527,20 @@ func writeRecorded(out *strings.Builder, set *scanner.Set, pkg *types.Package, i
 		}
 		out.WriteString(fmt.Sprintf("%s\t%s\t%s\n", at(in.Rhs.Pos()), types.ExprString(in.Rhs, context.temp), strings.Join(names[:], " ")))
 	}
+}
+
+// modHash writes the hash of the module whose files are below dir, and a line feed; a tree that
+// cannot be hashed is the message of the error, with the path that it names, and the exit code
+// exitError.
+func modHash(dir string, stdout, stderr io.Writer) int {
+	h, err := mod.HashDir(dir)
+	if err != nil {
+		defer free(err)
+		path, _ := err.String("path")
+		return stop(stderr, fmt.Sprintf("%s: %s", err.Message, path))
+	}
+	if _, err := io.WriteString(stdout, strings.Concat(context.temp, h, "\n")); err != nil {
+		return exitError
+	}
+	return exitOK
 }
