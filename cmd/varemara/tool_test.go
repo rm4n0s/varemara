@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -225,5 +226,35 @@ func TestTestEnv(t *testing.T) {
 	t.Setenv("HOME", "")
 	if env := testEnv(); env != nil {
 		t.Errorf("without a cache the environment is %v, want the one of the process", env)
+	}
+}
+
+// TestToolRunner: the tool play, which runs the programs of its page, runs as
+// the leader of a process group, so that a signal to the compiler ends it with
+// its programs; the other tools run as plain programs.
+func TestToolRunner(t *testing.T) {
+	group := reflect.ValueOf(runProgramGroup).Pointer()
+	plain := reflect.ValueOf(runProgram).Pointer()
+	tests := []struct {
+		name  string
+		group bool
+	}{
+		{"fmt", false},
+		{"vet", false},
+		{"lsp", false},
+		{"play", true},
+	}
+	for _, tt := range tests {
+		row, ok := lookupTool(tools, tt.name)
+		if !ok {
+			t.Fatalf("the table has no row %s", tt.name)
+		}
+		want := plain
+		if tt.group {
+			want = group
+		}
+		if got := reflect.ValueOf(row.runner()).Pointer(); got != want || row.group != tt.group {
+			t.Errorf("%s: group %v, runner of a group %v; want %v", tt.name, row.group, got == group, tt.group)
+		}
 	}
 }

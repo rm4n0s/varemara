@@ -18,6 +18,7 @@ import "embed"
 //go:embed internal/record/record.vare
 //go:embed lsp/completion.vare lsp/definition.vare lsp/hover.vare lsp/main.vare lsp/memory.vare lsp/protocol.vare lsp/references.vare lsp/rename.vare lsp/rpc.vare lsp/server.vare lsp/signature.vare lsp/symbols.vare lsp/text.vare
 //go:embed mod/download.vare mod/get.vare mod/git.vare mod/main.vare mod/tidy.vare mod/vendor.vare mod/verify.vare
+//go:embed play/main.vare play/memory.vare play/page.vare play/run.vare play/server.vare
 //go:embed prof/main.vare prof/read.vare
 //go:embed routes/main.vare
 //go:embed routes/internal/compare/compare.vare routes/internal/compare/regression.vare

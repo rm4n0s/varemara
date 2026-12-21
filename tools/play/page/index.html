@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Varemara playground</title>
+<link rel="stylesheet" href="/play.css">
+</head>
+<body>
+<header>
+<h1>Varemara playground</h1>
+<button id="run" title="Build and run the program (Ctrl+Enter)">Run</button>
+<button id="fmt" title="Format the program">Format</button>
+<button id="vet" title="Look for what compiles and is probably wrong">Vet</button>
+<span id="status" role="status"></span>
+</header>
+<main>
+<div id="editor">
+<pre id="lines" aria-hidden="true"></pre>
+<textarea id="source" spellcheck="false" autocapitalize="off" aria-label="The program">package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("Hello, Varemara")
+}
+</textarea>
+</div>
+<pre id="output" aria-live="polite"></pre>
+</main>
+<script src="/play.js"></script>
+</body>
+</html>

@@ -1,0 +1,382 @@
+package main
+
+import (
+	"bytes"
+	"destiny"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// A playground of a test: the server of httptest on a free port of the loopback address, with
+// the routes of the tool and a config whose temporary directories go into a directory of the test.
+type playground struct {
+	c   *config
+	ts  *httptest.Server
+	mux *http.ServeMux
+	tmp string
+}
+
+// start starts a playground with the compiler of VAREMARA, which "varemara test" sets.
+func start(t *testing.T) *playground {
+	compiler := os.Getenv("VAREMARA")
+	if compiler == "" {
+		t.Fatalf("the variable VAREMARA names no compiler: \"varemara test\" sets it")
+	}
+	tmp, err := os.MkdirTemp("", "play-test-")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	p := ptr(context.allocator, playground{c: newConfig(compiler), tmp: tmp})
+	p.c.tmp = tmp
+	p.c.track = true
+	p.mux = newMux(p.c)
+	p.ts = httptest.NewServer(p.mux)
+	return p
+}
+
+// stop stops the playground and checks that nothing of the programs is left: no temporary
+// directory, and no process.
+func (p *playground) stop(t *testing.T) {
+	p.ts.Free()
+	p.mux.Free()
+	entries, err := os.ReadDir(p.tmp, context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	for _, e := range entries {
+		t.Errorf("a temporary directory is left: %s", e.Name())
+	}
+	for _, pid := range p.c.pids {
+		if _, err := os.Stat(strings.Concat(context.temp, "/proc/", strconv.Itoa(pid, context.temp))); err == nil {
+			t.Errorf("the process %d is left", pid)
+		}
+	}
+	if len(p.c.pids) == 0 {
+		t.Errorf("the playground started no process")
+	}
+	if err := os.RemoveAll(p.tmp); err != nil {
+		t.Error(err.Route())
+	}
+	p.c.Free()
+	strings.Free(p.tmp)
+	free(p)
+}
+
+// post sends the source to the path and returns the status and the body of the answer, in memory
+// of context.temp.
+func (p *playground) post(t *testing.T, path, source string) (int, []byte) {
+	url := strings.Concat(context.temp, p.ts.URL, path)
+	body := bytes.NewReader(strings.Bytes(source, context.temp))
+	res, err := http.Post(url, "text/plain; charset=utf-8", &body)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer res.Free()
+	data, rerr := io.ReadAll(res.Body, context.temp)
+	if rerr != nil {
+		t.Fatal(rerr.Route())
+	}
+	return res.StatusCode, data
+}
+
+// runOf posts the source to /run and decodes the answer.
+func (p *playground) runOf(t *testing.T, source string) runAnswer {
+	status, data := p.post(t, "/run", source)
+	if status != http.StatusOK {
+		t.Fatalf("/run: status %d: %s", status, data)
+	}
+	var a runAnswer
+	if err := json.Unmarshal(data, &a, context.temp); err != nil {
+		t.Fatalf("/run: %s: %s", err.Message, data)
+	}
+	return a
+}
+
+// program returns a program whose main has the statements given.
+func program(imports, body string) string {
+	return strings.Concat(context.temp, "package main\n\n", imports, "func main() {\n", body, "}\n")
+}
+
+// TestRun: a program runs and its output and exit code come back; a program with a mistake gives
+// its diagnostics, named after its file and not after the temporary directory; a program that
+// never ends is stopped after the limit of time, one that writes without end after the limit of
+// output, one that takes more memory than ulimit gives fails; and nothing is left.
+func TestRun(t *testing.T) {
+	p := start(t)
+	defer p.stop(t)
+	p.c.timeLimit = 2 * time.Second
+	p.c.outputLimit = 64 * 1024
+
+	a := p.runOf(t, program("import \"fmt\"\n\n", "\tfmt.Println(\"hello\")\n"))
+	if a.Output != "hello\n" || a.Exit != 0 || len(a.Diagnostics) != 0 {
+		t.Errorf("hello: %q %d %v", a.Output, a.Exit, a.Diagnostics)
+	}
+	a = p.runOf(t, program("import \"os\"\n\n", "\tprintln(\"bye\")\n\tos.Exit(3)\n"))
+	if a.Output != "bye\n" || a.Exit != 3 {
+		t.Errorf("exit 3: %q %d", a.Output, a.Exit)
+	}
+	a = p.runOf(t, program("", "\tx := 1\n"))
+	if a.Exit != -1 || len(a.Diagnostics) == 0 || !strings.HasPrefix(a.Diagnostics[0], "main.vare:4:2: declared and not used: x") {
+		t.Errorf("a mistake: %d %v", a.Exit, a.Diagnostics)
+	}
+	for _, d := range a.Diagnostics {
+		if strings.Contains(d, p.tmp) {
+			t.Errorf("a diagnostic names the temporary directory: %s", d)
+		}
+	}
+	begin := time.Now()
+	a = p.runOf(t, program("", "\tfor {\n\t}\n"))
+	if took := time.Since(begin); a.Exit != -1 || !strings.Contains(a.Output, "longer than the limit of time") || took > 30*time.Second {
+		t.Errorf("a program that never ends: %q %d, after %v", a.Output, a.Exit, took)
+	}
+	a = p.runOf(t, program("import \"fmt\"\n\n", "\tfor {\n\t\tfmt.Println(\"more\")\n\t}\n"))
+	if a.Exit != -1 || !strings.Contains(a.Output, "more than the limit of output") || len(a.Output) < 64*1024 || len(a.Output) > 64*1024+200 {
+		t.Errorf("a program that writes without end: %d bytes, %d, %q", len(a.Output), a.Exit, a.Output[max(0, len(a.Output)-100):])
+	}
+	// A program that closes its outputs and goes on is stopped at the limit of time, and so is
+	// one that leaves a process behind that holds its output; that process is stopped with it.
+	begin = time.Now()
+	a = p.runOf(t, program("import \"os\"\n\n", "\t_ = os.Stdout.Close()\n\t_ = os.Stderr.Close()\n\tfor {\n\t}\n"))
+	if took := time.Since(begin); a.Exit != -1 || !strings.Contains(a.Output, "longer than the limit of time") || took > 30*time.Second {
+		t.Errorf("a program that closes its outputs: %q %d, after %v", a.Output, a.Exit, took)
+	}
+	if p.c.setsid == "" {
+		t.Logf("the machine has no setsid: a process that a program leaves behind is not stopped")
+	} else {
+		begin = time.Now()
+		a = p.runOf(t, program("import (\n\t\"os\"\n\t\"os/exec\"\n)\n\n", "\tcmd := exec.Command(\"sh\", \"-c\", \"echo $$; exec sleep 60\")\n\tcmd.Stdout = os.Stdout\n\t_ = cmd.Start()\n\tprintln(\"started\")\n"))
+		took := time.Since(begin)
+		if a.Exit != -1 || !strings.Contains(a.Output, "started\n") || !strings.Contains(a.Output, "longer than the limit of time") || took > 30*time.Second {
+			t.Errorf("a program that leaves a process behind: %q %d %v, after %v", a.Output, a.Exit, a.Diagnostics, took)
+		}
+		pid := 0 // the number that the process behind wrote, before or after the line of the program
+		for _, field := range strings.Fields(a.Output, context.temp) {
+			if n, err := strconv.Atoi(field); err == nil && pid == 0 {
+				pid = n
+			}
+		}
+		if pid == 0 {
+			t.Fatalf("the process behind wrote no number: %q", a.Output)
+		}
+		if !ends(pid, 5*time.Second) {
+			t.Errorf("the process %d that the program left behind runs on", pid)
+		}
+	}
+	a = p.runOf(t, program("", "\tbig := make([]byte, 1024*1024*1024)\n\tbig[len(big)-1] = 1\n\tprintln(\"took it\")\n"))
+	if a.Exit == 0 || strings.Contains(a.Output, "took it") {
+		t.Errorf("a program that takes 1 GB: %q %d", a.Output, a.Exit)
+	}
+	// The limit of the processor time stops a program that the timer does not: the kernel does,
+	// without the server.
+	p.c.timeLimit, p.c.cpuSeconds = 60*time.Second, 1
+	begin = time.Now()
+	a = p.runOf(t, program("", "\tfor {\n\t}\n"))
+	if took := time.Since(begin); a.Exit != -1 || strings.Contains(a.Output, "stopped") || took > 30*time.Second {
+		t.Errorf("a program over the limit of processor time: %q %d, after %v", a.Output, a.Exit, took)
+	}
+}
+
+// ends reports whether the process pid ends within the time given: it is no longer in /proc, or
+// it is a zombie, which its parent has not yet waited for. A process that was sent SIGKILL takes a
+// moment to end, and the one that its parent left is waited for by the system's own process.
+func ends(pid int, within time.Duration) bool {
+	stat := strings.Concat(context.temp, "/proc/", strconv.Itoa(pid, context.temp), "/stat")
+	begin := time.Now()
+	for {
+		data, err := os.ReadFile(stat, context.temp)
+		if err != nil {
+			return true
+		}
+		// The state is the field after the name, which ends with the last ")".
+		if i := strings.LastIndex(strings.FromBytes(data, context.temp), ")"); i >= 0 && i+2 < len(data) && data[i+2] == 'Z' {
+			return true
+		}
+		if time.Since(begin) > within {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// TestFormatAndVet: /fmt formats, or gives the mistakes of the syntax and the source as it was;
+// /vet gives the findings of vet, or the mistakes of the program; the page and its files are
+// served; a source of more than 1 MB is refused.
+func TestFormatAndVet(t *testing.T) {
+	p := start(t)
+	defer p.stop(t)
+	var f fmtAnswer
+	_, data := p.post(t, "/fmt", "package main\nfunc main() {\nprintln(1)\n}\n")
+	if err := json.Unmarshal(data, &f, context.temp); err != nil || f.Source != "package main\n\nfunc main() {\n\tprintln(1)\n}\n" || len(f.Diagnostics) != 0 {
+		t.Errorf("/fmt: %s", data)
+	}
+	broken := "package main\nfunc main() {\nprintln(1\n}\n"
+	_, data = p.post(t, "/fmt", broken)
+	if err := json.Unmarshal(data, &f, context.temp); err != nil || f.Source != broken || len(f.Diagnostics) == 0 || !strings.HasPrefix(f.Diagnostics[0], "main.vare:3:") {
+		t.Errorf("/fmt of a mistake: %s", data)
+	}
+	var v vetAnswer
+	_, data = p.post(t, "/vet", program("", "\tn := 1\n\tn = n\n\tprintln(n)\n"))
+	if err := json.Unmarshal(data, &v, context.temp); err != nil || len(v.Findings) != 1 || v.Findings[0] != "main.vare:5:2: vet(selfassign): self-assignment of n to n" || len(v.Diagnostics) != 0 {
+		t.Errorf("/vet: %s", data)
+	}
+	_, data = p.post(t, "/vet", program("", "\tvar s string = 1\n\tprintln(s)\n"))
+	if err := json.Unmarshal(data, &v, context.temp); err != nil || len(v.Findings) != 0 || len(v.Diagnostics) == 0 || !strings.HasPrefix(v.Diagnostics[0], "main.vare:4:") {
+		t.Errorf("/vet of a mistake: %s", data)
+	}
+	for _, page := range []struct{ path, has string }{{"/", "Varemara playground"}, {"/play.js", "fetch("}, {"/play.css", "#output"}} {
+		res, err := http.Get(strings.Concat(context.temp, p.ts.URL, page.path))
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		body, _ := io.ReadAll(res.Body, context.temp)
+		if res.StatusCode != http.StatusOK || !strings.Contains(strings.FromBytes(body, context.temp), page.has) {
+			t.Errorf("%s: %d", page.path, res.StatusCode)
+		}
+		res.Free()
+	}
+	if status, _ := p.post(t, "/run", strings.Repeat("x", 1024*1024+1, context.temp)); status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a source of more than 1 MB: status %d", status)
+	}
+	// One run, so that stop has a process to look for.
+	if a := p.runOf(t, program("", "\tprintln(\"one\")\n")); a.Exit != 0 {
+		t.Errorf("one: %v", a.Diagnostics)
+	}
+}
+
+// TestSignal: a SIGTERM that the command gets while a program runs stops the program and what it
+// started, closes the server, and serve returns 128 plus 15, at once and not after the limit of
+// time. The program and its child lead a group of their own, which a signal to the group of the
+// command does not reach, and the closing server ends only the program (the token of its request
+// is cancelled, and the command of the request with it): the child is stopped by stopAll.
+func TestSignal(t *testing.T) {
+	if _, err := exec.LookPath("setsid", context.temp); err != nil {
+		t.Logf("the machine has no setsid: a program runs in the group of the command, which a signal reaches")
+		return
+	}
+	p := start(t)
+	defer p.stop(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer l.Free()
+	url := strings.Concat(context.allocator, "http://", l.Addr().String(context.temp), "/run")
+	defer strings.Free(url)
+	childFile := strings.Concat(context.allocator, p.tmp, "/child")
+	defer strings.Free(childFile)
+	// The child writes the number of its process into childFile (whole, through mv), and sleeps;
+	// the program runs on.
+	source := program("import \"os/exec\"\n\n", strings.Concat(context.temp, "\tcmd := exec.Command(\"sh\", \"-c\", \"echo $$ > ", childFile, ".new && mv ", childFile, ".new ", childFile, "; exec sleep 60\")\n\t_ = cmd.Start()\n\tfor {\n\t}\n"))
+	code := ptr(context.allocator, -1)
+	defer free(code)
+	posted := ptr(context.allocator, false)
+	defer free(posted)
+	var wg sync.WaitGroup
+	wg.Go(func() { *code = serve(p.c, l, io.Discard) })
+	wg.Go(func() {
+		body := bytes.NewReader(strings.Bytes(source, context.temp))
+		res, err := http.Post(url, "text/plain; charset=utf-8", &body)
+		if err == nil {
+			res.Free() // the answer, or a connection that the closing server broke off: either
+		}
+		*posted = true
+	})
+	begin := time.Now()
+	child := 0
+	for child == 0 && time.Since(begin) < 60*time.Second {
+		if data, err := os.ReadFile(childFile, context.temp); err == nil {
+			child, _ = strconv.Atoi(strings.TrimSpace(strings.FromBytes(data, context.temp)))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := os.Remove(childFile); err != nil {
+		t.Errorf("the child wrote no number within a minute: %s", err.Message)
+	}
+	p.c.mu.Lock()
+	pid := p.c.pids[len(p.c.pids)-1] // the program, after the build
+	p.c.mu.Unlock()
+	begin = time.Now()
+	self := os.FindProcess(os.Getpid())
+	if err := self.Signal(os.SIGTERM); err != nil {
+		t.Fatal(err.Route())
+	}
+	wg.Wait()
+	if took := time.Since(begin); *code != 128+15 || !*posted || took > 8*time.Second {
+		t.Errorf("serve returned %d after %v (the request ended: %v)", *code, took, *posted)
+	}
+	if !ends(pid, 5*time.Second) {
+		t.Errorf("the program %d runs on", pid)
+	}
+	if child != 0 && !ends(child, 5*time.Second) {
+		t.Errorf("the child %d of the program runs on", child)
+	}
+}
+
+// TestPage: page.vare is what scripts/play-page.sh makes of the files of page/.
+func TestPage(t *testing.T) {
+	for _, f := range []struct{ name, text string }{{"page/index.html", pageHTML}, {"page/play.js", pageJS}, {"page/play.css", pageCSS}} {
+		data, err := os.ReadFile(f.name, context.temp)
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		if strings.FromBytes(data, context.temp) != f.text {
+			t.Errorf("%s is not page.vare: run scripts/play-page.sh", f.name)
+		}
+	}
+	if strings.Contains(pageHTML, "http://") || strings.Contains(pageHTML, "https://") || strings.Contains(pageJS, "http") {
+		t.Errorf("the page loads something from another server")
+	}
+}
+
+// TestCommand: the arguments of the command, and the warning that another address gets before it
+// is listened on.
+func TestCommand(t *testing.T) {
+	tests := []struct {
+		args   []string
+		code   int
+		stderr string
+	}{
+		{[]string{"extra"}, exitError, "usage: varemara play [-addr host:port]\n"},
+		{[]string{"-addr", "256.0.0.1:1"}, exitError, "warning: anybody who reaches this address can run programs on this machine\nplay: 256.0.0.1:1: "},
+		{[]string{"-nothing"}, exitError, "flag provided but not defined: -nothing"},
+	}
+	for _, tt := range tests {
+		var stdout, stderr bytes.Buffer
+		code := run(tt.args, &stdout, &stderr)
+		if code != tt.code || !strings.HasPrefix(stderr.String(), tt.stderr) || stdout.Len() != 0 {
+			t.Errorf("%v: exit code %d, standard error output %q, standard output %q", tt.args, code, stderr.String(), stdout.String())
+		}
+		stdout.Free()
+		stderr.Free()
+	}
+}
+
+// TestRecording: each request is a Handled of the recording, with what it asks for.
+func TestRecording(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	p := start(t)
+	p.post(t, "/fmt", "package main\n")
+	p.runOf(t, program("", ""))
+	p.stop(t)
+	context.fate = nil
+	var works []string
+	for _, leaf := range tree.Find(report.Handled, context.temp) {
+		work, _ := leaf.String("work")
+		works = appendTo(works, context.temp, work)
+	}
+	if got := strings.Join(works, " ", context.temp); got != "fmt run" {
+		t.Errorf("the requests of the recording: %q", got)
+	}
+}

@@ -87,6 +87,12 @@ var threadPackages = map[string]bool{
 	"examples/recording": true,
 	// Two workers share a batch, and are joined.
 	"examples/routes-events": true,
+	// A timer stops a worker that runs too long, on a thread of its own (step 42.11).
+	"tools/fuzz": true,
+	// The server runs on a thread of the test, which talks to it through two pipes (step 45.2).
+	"tools/lsp": true,
+	// The server of httptest answers on threads of its own, and the test is its client (step 45.6).
+	"tools/play": true,
 	// A function that fails runs on a thread, and its error is asked on the other (step 26.7).
 	"std/errors": true,
 	// A Tx and a Rows under a token have a thread, and a DB is for many.
@@ -109,31 +115,39 @@ var threadPackages = map[string]bool{
 	"std/image/png": true,
 }
 
-// TestThreadPackages: a package of the library whose tests start a thread is in
-// threadPackages.
+// TestThreadPackages: a package of the library or a tool whose tests start a
+// thread is in threadPackages. A tool also counts as one when its tests start
+// the server of httptest, or a thread of a sync.WaitGroup.
 func TestThreadPackages(t *testing.T) {
-	err := filepath.WalkDir(stdDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.vare") {
-			return err
+	roots := []struct{ dir, prefix string }{{stdDir, "std/"}, {toolsDir, "tools/"}}
+	for _, root := range roots {
+		starts := []string{"thread.Start(", "thread.NewPool(", "time.AfterFunc("}
+		if root.prefix == "tools/" {
+			starts = append(starts, "httptest.NewServer(", ".Go(func")
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		relative, err := filepath.Rel(stdDir, filepath.Dir(path))
-		if err != nil {
-			return err
-		}
-		name := "std/" + filepath.ToSlash(relative)
-		for _, start := range []string{"thread.Start(", "thread.NewPool(", "time.AfterFunc("} {
-			if strings.Contains(string(data), start) && !threadPackages[name] {
-				t.Errorf("%s starts a thread with %s...), and %s is not in threadPackages", path, start, name)
+		err := filepath.WalkDir(root.dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.vare") || strings.Contains(path, "/testdata/") {
+				return err
 			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			relative, err := filepath.Rel(root.dir, filepath.Dir(path))
+			if err != nil {
+				return err
+			}
+			name := root.prefix + filepath.ToSlash(relative)
+			for _, start := range starts {
+				if strings.Contains(string(data), start) && !threadPackages[name] {
+					t.Errorf("%s starts a thread with %s...), and %s is not in threadPackages", path, start, name)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 

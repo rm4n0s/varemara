@@ -1,0 +1,168 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"mem"
+	"net/http"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The limits of the playground (SPEC §25.9, step 45.6).
+const (
+	maxSource   = 1 * mem.MB // the largest source that a request may send
+	maxOutput   = 1 * mem.MB // what the server reads of the output of a program, or of a build
+	timeLimit   = 10 * time.Second
+	buildLimit  = 60 * time.Second // against a compiler that does not end
+	memoryLimit = 524288           // in kB, for "ulimit -v": 512 MB
+)
+
+// A config is what the handlers of the server share: the compiler, the limits, and where the
+// temporary directories go. The handlers run on the threads of the connections, several at a
+// time; what changes is behind mu.
+type config struct {
+	compiler    string        // the compiler that builds a program: VAREMARA
+	setsid      string        // the command setsid, which starts a process group, or "" without it
+	tmp         string        // where the temporary directories go; "" for the directory of the system
+	timeLimit   time.Duration // after it a program is stopped
+	outputLimit int           // after it a program is stopped
+	memoryKB    int           // the limit of the memory of a program, for ulimit -v
+	cpuSeconds  int           // the limit of the processor time of a program, for ulimit -t
+
+	alloc   mem.Allocator // the memory of the config, of pids and of running
+	track   bool          // keep the processes in pids: what the tests set
+	mu      sync.Mutex
+	pids    []int    // the processes that the server started, when track is set
+	running []*watch // the commands that run
+	closing bool     // the server stops: a command that starts is stopped at once
+}
+
+// newConfig returns the config of the command: the compiler of VAREMARA, the command setsid when
+// the machine has it, and the limits of the specification.
+//
+// vet:borrow compiler
+func newConfig(compiler string, a mem.Allocator = context.allocator) *config {
+	setsid, err := exec.LookPath("setsid", a)
+	if err != nil {
+		setsid = ""
+	}
+	return ptr(a, config{alloc: a, compiler: strings.Clone(compiler, a), setsid: setsid, timeLimit: timeLimit, outputLimit: maxOutput, memoryKB: memoryLimit, cpuSeconds: cpuSeconds(timeLimit)})
+}
+
+// cpuSeconds is the limit of the processor time of a program that runs for the time given: a
+// second more. The kernel holds a program to it even when nothing of the server is left to stop it
+// (a server that was killed); before that the timer of the server stops it.
+func cpuSeconds(limit time.Duration) int {
+	return int(limit/time.Second) + 1
+}
+
+// stopAll stops every command that runs, and every one that starts from now on: the server stops.
+func (c *config) stopAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closing = true
+	for _, wt := range c.running {
+		wt.stop(serverStopped)
+	}
+}
+
+// Free frees the config, which nothing may use any more.
+func (c *config) Free() {
+	a := c.alloc
+	strings.Free(c.compiler, a)
+	strings.Free(c.setsid, a)
+	free(c.pids, a)
+	free(c.running, a)
+	free(c, a)
+}
+
+// newMux returns the routes of the playground: the page and its two files, and the three requests.
+//
+// vet:borrow c
+func newMux(c *config, a mem.Allocator = context.allocator) *http.ServeMux {
+	mux := http.NewServeMux(a)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		file(w, "text/html; charset=utf-8", pageHTML)
+	})
+	mux.HandleFunc("GET /play.js", func(w http.ResponseWriter, r *http.Request) {
+		file(w, "text/javascript; charset=utf-8", pageJS)
+	})
+	mux.HandleFunc("GET /play.css", func(w http.ResponseWriter, r *http.Request) {
+		file(w, "text/css; charset=utf-8", pageCSS)
+	})
+	mux.HandleFunc("POST /run", func(w http.ResponseWriter, r *http.Request) {
+		c.serve(w, r, "run")
+	})
+	mux.HandleFunc("POST /fmt", func(w http.ResponseWriter, r *http.Request) {
+		c.serve(w, r, "fmt")
+	})
+	mux.HandleFunc("POST /vet", func(w http.ResponseWriter, r *http.Request) {
+		c.serve(w, r, "vet")
+	})
+	return mux
+}
+
+// file answers with one of the files of the page.
+//
+// vet:borrow kind
+// vet:borrow text
+func file(w http.ResponseWriter, kind, text string) {
+	w.Header().Set("Content-Type", kind)
+	_, _ = io.WriteString(w, text)
+}
+
+// serve answers a request of the work given ("run", "fmt" or "vet") with JSON: the body of the
+// request is the source, as plain text. What the work needs is memory of an arena of the request.
+//
+// vet:borrow r
+// vet:borrow work
+func (c *config) serve(w http.ResponseWriter, r *http.Request, work string) {
+	arena := mem.NewArena(64 * mem.KB)
+	if arena == nil {
+		http.Error(w, "out of memory", http.StatusInternalServerError)
+		return
+	}
+	defer arena.Destroy()
+	saved := context.allocator
+	context.allocator = arena.Allocator()
+	defer func() { context.allocator = saved }()
+	report(work)
+
+	limited := io.LimitedReader{R: r.Body, N: int64(maxSource) + 1}
+	body, err := io.ReadAll(&limited)
+	if err != nil {
+		http.Error(w, "the source cannot be read", http.StatusBadRequest)
+		return
+	}
+	if len(body) > maxSource {
+		http.Error(w, "the source is larger than 1 MB", http.StatusRequestEntityTooLarge)
+		return
+	}
+	source := strings.FromBytes(body)
+	var answer any
+	switch work {
+	case "run":
+		answer = c.run(source)
+	case "fmt":
+		answer = format(source)
+	default:
+		answer = c.vet(source)
+	}
+	data, merr := json.Marshal(answer)
+	if merr != nil {
+		http.Error(w, "the answer cannot be written", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}
+
+// report records a request: what it asks for, and nothing of its source (SPEC §17.5, "Values").
+//
+// vet:borrow work
+func report(work string) grows Handled {
+	grow Handled(work: work)
+}

@@ -51,7 +51,7 @@ func TestFuzzToolIsInternal(t *testing.T) {
 	if !ok || !row.internal || row.dir != "fuzz" {
 		t.Fatalf("lookupTool(fuzz) = %v, %v", row, ok)
 	}
-	for _, name := range []string{"fmt", "vet", "doc", "lsp"} {
+	for _, name := range []string{"fmt", "vet", "doc", "lsp", "play"} {
 		if row, ok := lookupTool(tools, name); !ok || row.internal {
 			t.Errorf("%s: %v, %v", name, row, ok)
 		}

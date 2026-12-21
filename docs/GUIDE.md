@@ -21,7 +21,8 @@ This guide has every difference from Go that a program meets, in the order of th
 17. [Tools](#17-tools)
 18. [Profiles and debuggers](#18-profiles-and-debuggers)
 19. [Dependencies](#19-dependencies)
-20. [Not yet in 0.9](#20-not-yet-in-09)
+20. [Editors and the playground](#20-editors-and-the-playground)
+21. [Not yet in 0.10](#21-not-yet-in-010)
 
 ## 1. Source files
 
@@ -2148,7 +2149,7 @@ func main() {
 
 ## 17. Tools
 
-`varemara` has five tools that are programs in Varemara, built the first time that they are asked for (SPEC §25). They read the files of the package in the current directory; a pattern is a directory, or `dir/...` for every package below it.
+`varemara` has five tools that are programs in Varemara, built the first time that they are asked for (SPEC §25); [Dependencies](#19-dependencies) and [Editors and the playground](#20-editors-and-the-playground) have the others. They read the files of the package in the current directory; a pattern is a directory, or `dir/...` for every package below it.
 
 **`varemara fmt`** writes one layout, Go's `gofmt`, and keeps every comment. `-l` lists the files that it would change and ends with the exit code 1 when there are some; `-d` shows the change as a diff; without a flag it writes the files.
 
@@ -2338,6 +2339,27 @@ varemara: module github.com/rm4n0s/units v1.2.0 is not on this machine: run vare
 
 A module whose version is 2 or more ends its path with `/v2` (or its number), in `vare.mod` and in the imports: `github.com/rm4n0s/units/v2`. A line `replace <path> => <directory>` takes a module from a directory of the disk, while you work on both. `varemara doc` and `varemara vet` know the modules of the build: `varemara doc github.com/rm4n0s/units.Meter` shows a name of one.
 
-## 20. Not yet in 0.9
+## 20. Editors and the playground
+
+**`varemara lsp`** is the language server (SPEC §25.8): an editor that speaks the Language Server Protocol starts it, and gets the mistakes and the findings of `vet` while a file is typed, formatting, hover (with the line `can't:` of a function), definitions (also in the library), references, the symbols of a file and of the module, completion, the signature of a call, and renaming, which renames the routes and the tags that name a function too. The program of a file is the package of its directory, in the module of the nearest `vare.mod` above it. [editors/README.md](../editors/README.md) has the configuration for Neovim, Helix and Emacs, a grammar in the TextMate format for the colours of GitHub, VS Code and other editors, and the colours for Vim.
+
+**`varemara play`** is the playground (SPEC §25.9): a page with an editor and the buttons Run, Format and Vet, served by this machine.
+
+```text
+$ varemara play
+playground: http://127.0.0.1:8080
+```
+
+The server listens only on the machine's own address. It builds what the page sends with the compiler that started it, and runs it with three limits: 10 seconds, 1 MB of output, and 512 MB of memory (`ulimit -v`); a program that passes one is stopped, with the processes that it started, and the page says which. A Ctrl-C stops the programs that run with the server. `-addr` takes another address, after a warning, since whoever reaches the address can run programs on this machine:
+
+```text
+$ varemara play -addr 0.0.0.0:8080
+warning: anybody who reaches this address can run programs on this machine
+playground: http://0.0.0.0:8080
+```
+
+The page loads nothing from another server: it works without the internet.
+
+## 21. Not yet in 0.10
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

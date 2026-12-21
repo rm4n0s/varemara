@@ -23,6 +23,11 @@ type tool struct {
 	// internal says that no user can call it: the compiler starts it itself
 	// (fuzz, by "test -fuzz"), and "varemara <name>" is an unknown command.
 	internal bool
+
+	// group says that the tool starts programs of its own (play runs those
+	// of its page): it runs as the leader of a process group, which a signal
+	// to the compiler ends whole (runProgramGroup).
+	group bool
 }
 
 // tools is the table of the tools that the compiler has. Each of the steps that
@@ -37,6 +42,7 @@ var tools = []tool{
 	{name: "mod", dir: "mod"},
 	{name: "get", dir: "mod", args: []string{"get"}},
 	{name: "lsp", dir: "lsp"},
+	{name: "play", dir: "play", group: true},
 	{name: "fuzz", dir: "fuzz", internal: true},
 }
 
@@ -83,7 +89,16 @@ func runTool(table []tool, name string, args []string, stdout, stderr io.Writer)
 // The exit code of the command is the exit code of the tool. It fails with the
 // tags of ToolHost.Build, Source and Std, and ProgramStartFailed.
 func cmdTool(host *build.ToolHost, t tool, args []string, stdout, stderr io.Writer) (int, error) {
-	return cmdToolWith(host, t, args, stdout, stderr, runProgram)
+	return cmdToolWith(host, t, args, stdout, stderr, t.runner())
+}
+
+// runner is the function that runs the program of the tool: runProgramGroup
+// for a tool of the row group, runProgram for the others.
+func (t tool) runner() func(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
+	if t.group {
+		return runProgramGroup
+	}
+	return runProgram
 }
 
 // cmdToolWith is cmdTool with the function that runs the program of the tool

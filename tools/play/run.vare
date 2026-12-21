@@ -1,0 +1,349 @@
+package main
+
+import (
+	"mem"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"tools/vet/checks"
+	"vare/load"
+	"vare/parser"
+	"vare/printer"
+	"vare/scanner"
+)
+
+// The three requests of the playground: /run builds the program with the compiler and runs it
+// under the limits, /fmt formats it with vare/printer, /vet looks at it with tools/vet/checks.
+
+// A runAnswer is the answer of /run: what the program wrote to its two outputs, the mistakes of
+// the build, and the exit code, -1 when the program did not run to its end (not built, or stopped
+// by a limit, which the last line of the output says).
+type runAnswer struct {
+	Output      string   `json:"output"`
+	Diagnostics []string `json:"diagnostics"`
+	Exit        int      `json:"exit"`
+}
+
+// A fmtAnswer is the answer of /fmt: the source formatted, or as it was with the mistakes of its
+// syntax.
+type fmtAnswer struct {
+	Source      string   `json:"source"`
+	Diagnostics []string `json:"diagnostics"`
+}
+
+// A vetAnswer is the answer of /vet: what the checks of vet found, or the mistakes of the program.
+type vetAnswer struct {
+	Findings    []string `json:"findings"`
+	Diagnostics []string `json:"diagnostics"`
+}
+
+// sourceName is the name of the file of the program in its directory and in the diagnostics.
+const sourceName = "main.vare"
+
+// run builds the source in a new temporary directory with the compiler and runs the program in
+// it, with the limits of c: the time, the output, the memory that "ulimit -v" gives it and the
+// processor time of "ulimit -t". The directory is removed before run returns.
+//
+// vet:borrow source
+func (c *config) run(source string) runAnswer {
+	answer := runAnswer{Diagnostics: make([]string, 0), Exit: -1}
+	dir, why := c.workDir(source)
+	if why != "" {
+		answer.Diagnostics = one(context.allocator, why)
+		return answer
+	}
+	defer removeDir(dir)
+	program := filepath.JoinIn(context.allocator, dir, "program")
+	build := c.command([]string{c.compiler, "build", "-o", program, dir})
+	out, code, stopped := c.limited(&build, buildLimit, c.outputLimit)
+	build.Free()
+	if code != 0 || stopped != notStopped {
+		answer.Diagnostics = lines(strings.ReplaceAll(out, strings.Concat(context.allocator, dir, "/"), ""))
+		if stopped != notStopped {
+			answer.Diagnostics = appendTo(answer.Diagnostics, context.allocator, strings.Concat(context.allocator, "the build was stopped: ", stopped.text()))
+		}
+		return answer
+	}
+	limit := strings.Concat(context.allocator, "ulimit -v ", strconv.Itoa(c.memoryKB), "; ulimit -t ", strconv.Itoa(c.cpuSeconds), "; exec \"$0\"")
+	cmd := c.command([]string{"sh", "-c", limit, program})
+	cmd.Dir = dir
+	out, code, stopped = c.limited(&cmd, c.timeLimit, c.outputLimit)
+	cmd.Free()
+	answer.Output, answer.Exit = out, code
+	if stopped != notStopped {
+		answer.Output = strings.Concat(context.allocator, out, "\nThe program was stopped: ", stopped.text(), ".\n")
+		answer.Exit = -1
+	}
+	return answer
+}
+
+// workDir makes a temporary directory with the source as its file sourceName, or says why it
+// cannot.
+//
+// vet:borrow source
+func (c *config) workDir(source string) (string, string) {
+	dir, err := os.MkdirTemp(c.tmp, "play-")
+	if err != nil {
+		return "", "the playground cannot make a directory"
+	}
+	if err := os.WriteFile(filepath.JoinIn(context.allocator, dir, sourceName), strings.Bytes(source), 0o644); err != nil {
+		removeDir(dir)
+		return "", "the playground cannot write the source"
+	}
+	return dir, ""
+}
+
+// removeDir removes a temporary directory of the server; one that cannot be removed is left.
+//
+// vet:borrow dir
+func removeDir(dir string) {
+	_ = os.RemoveAll(dir)
+}
+
+// A reason says why a process was stopped.
+type reason int
+
+const (
+	notStopped    reason = iota
+	tooLong              // the limit of time
+	tooMuch              // the limit of output
+	notStarted           // it could not start
+	serverStopped        // the server stops
+)
+
+// text is the reason in the words of the answer.
+func (r reason) text() string {
+	switch r {
+	case tooLong:
+		return "it ran for longer than the limit of time"
+	case tooMuch:
+		return "it wrote more than the limit of output"
+	case notStarted:
+		return "it could not start"
+	case serverStopped:
+		return "the playground stopped"
+	}
+	return ""
+}
+
+// command returns the command of the arguments. With setsid it starts as the leader of a session
+// and a process group of its own, which have the number of its process, so that what it starts
+// is stopped with it (killGroup).
+//
+// vet:borrow args
+func (c *config) command(args []string) exec.Cmd {
+	if c.setsid != "" {
+		return exec.Command(c.setsid, args...)
+	}
+	return exec.Command(args[0], args[1:]...)
+}
+
+// A watch is what the timer of limited and its reader share.
+type watch struct {
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	alloc   mem.Allocator // what the thread of the timer allocates with: not the arena of the request
+	group   bool          // the process leads a group of its own
+	done    bool          // the process was waited for: no more signals
+	stopped reason        // why the process was stopped
+}
+
+// stop kills the process for the reason given, unless it was waited for or was stopped.
+func (wt *watch) stop(why reason) {
+	wt.mu.Lock()
+	defer wt.mu.Unlock()
+	if wt.done || wt.stopped != notStopped {
+		return
+	}
+	wt.stopped = why
+	wt.kill()
+}
+
+// kill sends SIGKILL to the group of the process, or to the process when it leads none. A
+// process that has ended already is no mistake. The caller holds mu, or the process was waited
+// for.
+func (wt *watch) kill() {
+	if !wt.group {
+		_ = wt.cmd.Process.Kill()
+		return
+	}
+	pid := strconv.Itoa(wt.cmd.Process.Pid)
+	defer strings.Free(pid)
+	k := exec.Command("sh", "-c", "kill -KILL -- -\"$0\" 2>/dev/null", pid)
+	defer k.Free()
+	_ = k.Run()
+}
+
+// limited runs the command with its two outputs in one pipe, reads at most max bytes of it,
+// and stops the process when it has written more or after the time limit. It returns what the
+// process wrote, its exit code (-1 when a signal ended it, or it could not start) and why it was
+// stopped. A process that leads a group (c.setsid) is stopped with what it started, and what is
+// left of the group when it ends is killed: the output ends when every process that holds the pipe
+// has ended, and a process that closes its outputs and goes on is waited for, until the limit.
+//
+// vet:borrow cmd
+func (c *config) limited(cmd *exec.Cmd, limit time.Duration, max int) (string, int, reason) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return "", -1, notStarted
+	}
+	cmd.Stdout = &w
+	cmd.Stderr = &w
+	if err := cmd.Start(); err != nil {
+		_ = r.Close()
+		_ = w.Close()
+		return "", -1, notStarted
+	}
+	_ = w.Close() // the process has it
+	wt := ptr(context.allocator, watch{cmd: cmd, alloc: c.alloc, group: c.setsid != ""})
+	c.mu.Lock()
+	if c.track {
+		c.pids = appendTo(c.pids, c.alloc, cmd.Process.Pid)
+	}
+	c.running = appendTo(c.running, c.alloc, wt)
+	if c.closing {
+		wt.stop(serverStopped)
+	}
+	c.mu.Unlock()
+	timer := time.AfterFunc(limit, func() {
+		context.allocator = wt.alloc
+		wt.stop(tooLong)
+	})
+	var out strings.Builder
+	buf := make([]byte, 32*1024, context.allocator)
+	for {
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			room := max - out.Len()
+			if n > room {
+				out.Write(buf[:room])
+				wt.stop(tooMuch)
+				break
+			}
+			out.Write(buf[:n])
+		}
+		if rerr != nil {
+			break // the end of the output: every process that held the pipe ended, or was stopped
+		}
+	}
+	_ = r.Close()
+	_ = cmd.Wait()
+	timer.Stop()
+	c.mu.Lock()
+	for i, x := range c.running {
+		if x == wt {
+			c.running[i] = c.running[len(c.running)-1]
+			c.running = c.running[:len(c.running)-1]
+			break
+		}
+	}
+	c.mu.Unlock()
+	wt.mu.Lock()
+	wt.done = true
+	wt.mu.Unlock()
+	timer.Free()
+	if wt.group {
+		wt.kill() // what the program started and left behind
+	}
+	code := cmd.ProcessState.ExitCode()
+	return out.String(), code, wt.stopped
+}
+
+// format formats the source with vare/printer, or gives the mistakes of its syntax.
+//
+// vet:borrow source
+func format(source string) fmtAnswer {
+	a := context.allocator
+	answer := fmtAnswer{Source: source, Diagnostics: make([]string, 0)}
+	file := ptr(a, scanner.File{Name: sourceName, Content: strings.Bytes(source)})
+	set := scanner.NewSet()
+	set.Add(file)
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	if diags.Len() > 0 {
+		answer.Diagnostics = printed(diags, set, "")
+		return answer
+	}
+	var out strings.Builder
+	if err := printer.Fprint(&out, file, tree); err != nil {
+		answer.Diagnostics = one(a, "the source is nested too deeply to format")
+		return answer
+	}
+	answer.Source = out.String()
+	return answer
+}
+
+// vet loads the source as a program in a temporary directory and runs the checks of vet of the
+// default set on it, or gives the mistakes of the program.
+//
+// vet:borrow source
+func (c *config) vet(source string) vetAnswer {
+	a := context.allocator
+	answer := vetAnswer{Findings: make([]string, 0), Diagnostics: make([]string, 0)}
+	dir, why := c.workDir(source)
+	if why != "" {
+		answer.Diagnostics = one(a, why)
+		return answer
+	}
+	defer removeDir(dir)
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf load.Config
+	pkgs, err := conf.Load(dir, set, diags)
+	if err != nil {
+		answer.Diagnostics = one(a, err.Message)
+		return answer
+	}
+	if diags.Len() > 0 || len(pkgs) == 0 {
+		answer.Diagnostics = printed(diags, set, strings.Concat(a, dir, "/"))
+		return answer
+	}
+	root := pkgs[len(pkgs)-1]
+	for _, f := range checks.Run(ptr(a, checks.Program{Set: set, Packages: one(a, root)}), nil) {
+		answer.Findings = appendTo(answer.Findings, a, strings.Concat(a, sourceName, ":", strconv.Itoa(f.Line), ":", strconv.Itoa(f.Col), ": vet(", f.Check, "): ", f.Message))
+	}
+	return answer
+}
+
+// printed returns the diagnostics as their lines, sorted, with the directory dir taken out of the
+// names of the files.
+//
+// vet:borrow diags
+// vet:borrow set
+// vet:borrow dir
+func printed(diags *scanner.Diagnostics, set *scanner.Set, dir string) []string {
+	diags.Sort(set)
+	var b strings.Builder
+	if err := diags.Print(&b, set); err != nil {
+		return one(context.allocator, "the diagnostics cannot be written")
+	}
+	text := b.String()
+	if dir != "" {
+		text = strings.ReplaceAll(text, dir, "")
+	}
+	return lines(text)
+}
+
+// lines returns the lines of a text that are not empty.
+//
+// vet:borrow text
+func lines(text string) []string {
+	list := make([]string, 0)
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) != "" {
+			list = appendTo(list, context.allocator, line)
+		}
+	}
+	return list
+}
+
+// one returns a list of the one element x, in memory of a.
+func one[E any](a mem.Allocator, x E) []E {
+	list := make([]E, 1, a)
+	list[0] = x
+	return list
+}

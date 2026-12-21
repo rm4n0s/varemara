@@ -3041,7 +3041,7 @@ Writing (step 45.4): completion offers, after a dot, the fields and methods of t
 $ varemara play
 playground: http://127.0.0.1:8080
 ```
-A page with an editor and the buttons Run, Format and Vet. The server is this machine, it listens only on the machine's own address, and a program runs with a limit of time and of output. From M46 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it. A playground for everybody on the internet is a service that somebody runs: the page and the server are here, and running one is the owner's to decide.
+A page with an editor and the buttons Run, Format and Vet. The server is this machine, it listens only on the machine's own address (`-addr` takes another, after a warning that whoever reaches it can run programs), and a program runs with a limit of time and of output: 10 seconds, 1 MB, and 512 MB of memory through `ulimit -v`. Where the machine has `setsid`, a program and the processes that it starts are stopped together, also when the command is stopped, and the kernel holds a program to a limit of processor time of 11 seconds (QUESTIONS 936). The page loads nothing from another server. From M46 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it. A playground for everybody on the internet is a service that somebody runs: the page and the server are here, and running one is the owner's to decide.
 
 ### 25.10 `varemara routes`
 

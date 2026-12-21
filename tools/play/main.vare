@@ -1,0 +1,131 @@
+// Command play is "varemara play" (SPEC §25.9, step 45.6): the playground, a page with an editor
+// and the buttons Run, Format and Vet, served by this machine.
+//
+//	varemara play [-addr host:port]
+//
+// The server listens on 127.0.0.1:8080, the machine's own address, or on the address of -addr,
+// before which it warns that anybody who reaches the address can run programs on the machine.
+// POST /run builds the source of its body with the compiler (VAREMARA) and runs the program with
+// a limit of time (10 seconds), of output (1 MB) and of memory (512 MB, through ulimit -v), and
+// answers with JSON: output, diagnostics and exit. POST /fmt answers with the source formatted
+// (source, diagnostics), POST /vet with the findings of vet (findings, diagnostics). The page is
+// part of the tool (page.vare, which scripts/play-page.sh writes from page/) and loads nothing from
+// another server. A program and what it starts are stopped together, also when the command gets
+// a SIGINT, SIGTERM or SIGHUP. The exit code is 2 when the address cannot be listened on, 1 when
+// the server fails, and 128 plus the number of the signal that stopped it.
+//
+// The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
+// tools/internal/record): each request is a Handled, with what it asks for.
+package main
+
+import (
+	"flag"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"tools/internal/record"
+)
+
+// defaultAddr is the address of the server: the machine's own.
+const defaultAddr = "127.0.0.1:8080"
+
+// The exit codes.
+const (
+	exitStopped = 1 // the server stopped
+	exitError   = 2 // a mistake of the call, or an address that cannot be listened on
+)
+
+func main() {
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
+}
+
+// say writes the line to w. A line that cannot be written is lost: the command has no other place
+// to say so.
+//
+// vet:borrow line
+func say(w io.Writer, line string) {
+	_, _ = io.WriteString(w, line)
+}
+
+// run does the work of the command, with the arguments after "play", and returns the exit code
+// when the server stops.
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("play", flag.ContinueOnError)
+	defer fs.Free()
+	fs.SetOutput(stderr)
+	addr := fs.String("addr", defaultAddr, "the address to listen on")
+	if err := fs.Parse(args); err != nil {
+		return exitError
+	}
+	if fs.NArg() > 0 {
+		say(stderr, "usage: varemara play [-addr host:port]\n")
+		return exitError
+	}
+	compiler := os.Getenv("VAREMARA")
+	if compiler == "" {
+		say(stderr, "play: the variable VAREMARA names no compiler: varemara play sets it\n")
+		return exitError
+	}
+	if *addr != defaultAddr {
+		say(stderr, "warning: anybody who reaches this address can run programs on this machine\n")
+	}
+	l, err := net.Listen("tcp", *addr)
+	if err != nil {
+		say(stderr, strings.Concat(context.temp, "play: ", *addr, ": ", err.Message, "\n"))
+		return exitError
+	}
+	defer l.Free()
+	c := newConfig(compiler)
+	defer c.Free()
+	say(stdout, strings.Concat(context.temp, "playground: http://", l.Addr().String(context.temp), "\n"))
+	return serve(c, l, stderr)
+}
+
+// serve serves the playground of c on l until the server fails, or until the command gets a
+// SIGINT, SIGTERM or SIGHUP: then it stops the programs that run (they lead groups of their own,
+// which a signal to the group of the command does not reach), closes the server, and returns 128
+// plus the number of the signal. It returns exitStopped when the server failed.
+//
+// vet:borrow c
+func serve(c *config, l net.Listener, stderr io.Writer) int {
+	mux := newMux(c)
+	defer mux.Free()
+	srv := ptr(context.allocator, http.Server{Handler: mux})
+	defer free(srv)
+	defer srv.Free()
+	signals := sync.NewChan[os.Signal](1)
+	defer signals.Free()
+	signal.Notify(signals, os.SIGINT, os.SIGTERM, os.SIGHUP)
+	got := ptr(context.allocator, 0) // the signal that stopped the server, or 0
+	defer free(got)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		sig, ok := signals.Recv()
+		if !ok {
+			return // the server failed, and serve ends
+		}
+		*got = int(sig)
+		c.stopAll()
+		_ = srv.Close()
+	})
+	err := srv.Serve(l)
+	signal.Stop(signals)
+	signals.Close()
+	wg.Wait()
+	if *got != 0 {
+		return 128 + *got
+	}
+	if err != nil {
+		say(stderr, strings.Concat(context.temp, "play: ", err.Message, "\n"))
+	}
+	return exitStopped
+}

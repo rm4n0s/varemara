@@ -1,0 +1,141 @@
+Step 45.6: the playground, release 0.10 (tools/play)
+====================================================
+
+1. Before: step 45.5 (00bcadbe) has no tools/play, and its table of tools no row play:
+
+$ git ls-tree -d 00bcadbe tools/play
+(nothing)
+$ git show 00bcadbe:cmd/varemara/tool.go | grep "{name:"
+	{name: "fmt", dir: "fmt"},
+	{name: "vet", dir: "vet"},
+	{name: "doc", dir: "doc"},
+	{name: "routes", dir: "routes"},
+	{name: "mod", dir: "mod"},
+	{name: "get", dir: "mod", args: []string{"get"}},
+	{name: "lsp", dir: "lsp"},
+	{name: "fuzz", dir: "fuzz", internal: true},
+
+2. Now: varemara test -v ./tools/play (native; the time limit of the tests is 2 s, the output
+   limit 64 kB):
+
+backend: native
+=== RUN   TestRun
+--- PASS: TestRun (0.00s)
+=== RUN   TestFormatAndVet
+--- PASS: TestFormatAndVet (0.00s)
+=== RUN   TestSignal
+--- PASS: TestSignal (0.00s)
+=== RUN   TestPage
+--- PASS: TestPage (0.00s)
+=== RUN   TestCommand
+--- PASS: TestCommand (0.00s)
+=== RUN   TestRecording
+--- PASS: TestRecording (0.00s)
+PASS
+ok  	tools/play
+
+   go test -v -run 'TestToolRunner|TestFuzzToolIsInternal' ./cmd/varemara:
+
+=== RUN   TestFuzzToolIsInternal
+--- PASS: TestFuzzToolIsInternal
+=== RUN   TestToolRunner
+--- PASS: TestToolRunner
+PASS
+ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+3. The tests of tools/play with each backend and sanitizer (the native backend, gcc, clang,
+   gcc and clang with the address sanitizers, clang with the thread sanitizer, -release):
+
+[native]: exit 0, 14 s
+[-backend c -cc gcc]: exit 0, 38 s
+[-backend c -cc clang]: exit 0, 23 s
+[-backend c -cc gcc -sanitize]: exit 0, 140 s
+[-backend c -cc clang -sanitize]: exit 0, 127 s
+[-backend c -cc clang -sanitize-threads]: exit 0, 80 s
+[-release]: exit 0, 106 s
+
+4. The demo: varemara play, the requests of the page with curl, and a SIGINT to the compiler
+   (TMPDIR and the cache of the demo are directories of its own):
+
+$ varemara play
+playground: http://127.0.0.1:8080
+
+$ curl -s http://127.0.0.1:8080/ | head -4
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+
+$ curl --data-binary @hello.vare http://127.0.0.1:8080/run
+{"output":"hello, playground\n","diagnostics":[],"exit":0} (status 200)
+
+$ curl --data-binary @mistake.vare http://127.0.0.1:8080/run
+{"output":"","diagnostics":["main.vare:4:2: declared and not used: x"],"exit":-1} (status 200)
+
+$ curl --data-binary @loop.vare http://127.0.0.1:8080/run   (a program that never ends)
+{"output":"\nThe program was stopped: it ran for longer than the limit of time.\n","diagnostics":[],"exit":-1} (status 200)
+   after 11 s
+
+$ curl --data-binary @print.vare http://127.0.0.1:8080/run   (a program that prints without end)
+   1258399 bytes of JSON, which end: re\nmore\nmore\nmore\nm\nThe program was stopped: it wrote more than the limit of output.\n","diagnostics":[],"exit":-1}
+
+$ curl --data-binary @vet.vare http://127.0.0.1:8080/fmt
+{"source":"package main\n\nfunc main() {\n\tn := 1\n\tn = n\n\tprintln(n)\n}\n","diagnostics":[]} (status 200)
+
+$ curl --data-binary @vet.vare http://127.0.0.1:8080/vet
+{"findings":["main.vare:4:1: vet(selfassign): self-assignment of n to n"],"diagnostics":[]} (status 200)
+
+$ curl --data-binary @big.vare http://127.0.0.1:8080/run   (1 MB and one byte)
+the source is larger than 1 MB
+ (status 413)
+
+$ curl --data-binary @loop.vare http://127.0.0.1:8080/run &   (a program that runs at the Ctrl-C)
+   the program runs: process 45850
+
+$ kill -INT <varemara>   (Ctrl-C)
+exit code of varemara play: 143, after 1 s
+the request of the program ended: {"output":"\nThe program was stopped: the playground stopped.\n","diagnostics":[],"exit":-1}
+process 32740 has ended
+process 42635 has ended
+process 45850 has ended
+temporary directories left in TMPDIR: 0
+
+5. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail (a test that hangs is ended by its timeout, exit 124).
+
+== no-time-limit: the timer of a program fires an hour later
+   exit 124: 
+== no-output-limit: the output of a program is not limited
+   exit 1: --- FAIL: TestRun (0.00s) | play_test.vare:141: a program that writes without end: 5222108 bytes, -1, "e\nmore\nmore\nmore\nmore\nmore\nmore\n\nThe program was stopped: it ran for longer than the li
+== timer-before-wait: the timer is stopped when the output ends, before the wait
+   exit 124: 
+== no-group: the program leads no group of its own
+   exit 1: --- FAIL: TestRun (0.00s) | play_test.vare:157: a program that leaves a process behind: "started\n4062567\n\nThe program was stopped: it ran for longer than the limit of time.\n" -1 [], after 1m0.39
+== no-ulimit: the memory of a program is not limited
+   exit 1: --- FAIL: TestRun (0.00s) | play_test.vare:174: a program that takes 1 GB: "took it\n" 0
+== dir-left: the temporary directory of a run is left
+   exit 1: --- FAIL: TestRun (0.00s) | play_test.vare:54: a temporary directory is left: play-1217560756
+== dir-in-diagnostics: the diagnostics of a build name the temporary directory
+   exit 1: --- FAIL: TestRun (0.00s) | play_test.vare:127: a mistake: -1 [/tmp/play-test-710084747/play-981973915/main.vare:4:2: declared and not used: x]
+== no-size-limit: a source of more than 1 MB is taken
+   exit 1: --- FAIL: TestFormatAndVet (0.00s) | play_test.vare:215: a source of more than 1 MB: status 200
+== fmt-unformatted: /fmt answers with the source as it came
+   exit 1: --- FAIL: TestFormatAndVet (0.00s) | play_test.vare:187: /fmt: {"source":"package main\nfunc main() {\nprintln(1)\n}\n","diagnostics":[]}
+== vet-nothing: /vet finds nothing
+   exit 1: --- FAIL: TestFormatAndVet (0.00s) | play_test.vare:197: /vet: {"findings":[],"diagnostics":[]}
+== no-recording: a request is no Handled of the recording
+   exit 1: --- FAIL: TestRecording (0.00s) | play_test.vare:278: the requests of the recording: ""
+== no-warning: another address gets no warning
+   exit 1: --- FAIL: TestCommand (0.00s) | play_test.vare:255: [-addr 256.0.0.1:1]: exit code 2, standard error output "play: 256.0.0.1:1: no such host\n", standard output ""
+== page-stale: a file of the page is changed without page.vare
+   exit 1: --- FAIL: TestPage (0.00s) | play_test.vare:231: page/play.css is not page.vare: run scripts/play-page.sh
+== page-remote: the page loads a script from another server
+   exit 1: --- FAIL: TestPage (0.00s) | play_test.vare:235: the page loads something from another server
+== no-stop-all: a signal stops the server and not the programs
+   exit 1: --- FAIL: TestSignal (0.00s) | play_test.vare:321: the child 4157735 of the program runs on
+== no-cpu-limit: the processor time of a program is not limited
+   exit 1: --- FAIL: TestRun (0.00s) | play_test.vare:185: a program over the limit of processor time: "\nThe program was stopped: it ran for longer than the limit of time.\n" -1, after 1m0.07547947s
+== tool-no-group: the row play runs no process group
+   exit 1: --- FAIL: TestToolRunner (0.00s) | tool_test.go:257: play: group false, runner of a group false; want true
+== not-thread-package: tools/play is no package with threads
+   exit 1: --- FAIL: TestThreadPackages (0.06s) | vtest_test.go:142: ../../tools/play/play_test.vare starts a thread with httptest.NewServer(...), and tools/play is not in threadPackages

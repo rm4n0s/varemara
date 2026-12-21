@@ -2,6 +2,22 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.10.0 (2026-12-21)
+
+Editors and the playground, SPEC §25.8 and §25.9 (milestone M45): what an editor needs to know Varemara, and a page that runs a program.
+
+**What is new**
+
+- **`varemara lsp`** (steps 45.1 to 45.4), the language server, a tool written in Varemara over the Language Server Protocol 3.17: the mistakes of the front end and the findings of `vet` while a file is typed, formatting, hover with the declaration, its comment and the line `can't:`, definitions (into the library too), references in every program of the module, the symbols of a file and of the module, completion after a dot and elsewhere, the signature of a call, and renaming, which renames the routes and the tags that name a function or a method as well. It checks again only the package that changed and the ones that import it. `tools/internal/ide` is what it asks.
+- **`editors/`** (step 45.5): a grammar in the TextMate format for GitHub, VS Code and other editors, with a test that applies it to annotated files; the colours and the file type for Vim and Neovim; and the configuration of Neovim, Helix and Emacs for `varemara lsp`.
+- **`varemara play`** (step 45.6), the playground: a page with an editor and the buttons Run, Format and Vet, served on `127.0.0.1:8080`. A program runs with a limit of 10 seconds, 1 MB of output and 512 MB of memory, and is stopped with what it started, also at a Ctrl-C. Another address with `-addr` gets a warning first. The page loads nothing from another server.
+- `docs/GUIDE.md` has a section "Editors and the playground".
+
+**What changes**
+
+- **`varemara version` prints `0.10.0`.**
+- `vare/load` keeps the path of an import in the memory of the package that imports it; before, a program that loaded packages again (as the language server does) could read the path after it was freed.
+
 ## 0.9.0 (2026-12-21)
 
 Dependencies, SPEC §25.7 (milestone M44): a program uses modules of others, at versions that it names, and every machine builds it from the same files.
