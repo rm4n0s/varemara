@@ -1,0 +1,86 @@
+// The ways out of blocks, loops and functions with what a whole program adds
+// to them: deferred calls of several blocks, results that a deferred call
+// changes, an error that passes through try, and the route that every way out
+// takes its step off (SPEC §7, §8, §22.11).
+package main
+
+func say(s string) { println(s) }
+
+// find returns from the innermost of two loops, whose blocks have deferred
+// calls of their own.
+func find(rows [][]int, want int) (int, int) {
+	defer say("  find ends")
+	for i, row := range rows {
+		defer say("  row ends")
+	next:
+		for j, x := range row {
+			switch {
+			case x == want:
+				return i, j
+			case x < 0:
+				continue next
+			case x > 100:
+				break next
+			}
+			defer println("  passed", x)
+		}
+	}
+	return -1, -1
+}
+
+// half fails for an odd number.
+func half(n int) int cant Odd {
+	defer say("  half ends")
+	if n%2 != 0 {
+		fail Odd("odd", n: n)
+	}
+	return n / 2
+}
+
+// quarter has three ways out by an error and one without.
+func quarter(n int) (r int) cant Small {
+	defer func() { r += 100 }()
+	if n < 4 {
+		fail Small("small", n: n)
+	}
+	h := try half(n)
+	for i := 0; i < 1; i++ {
+		defer say("  the loop ends")
+		return try half(h)
+	}
+	return 0
+}
+
+// where fails after the ways out above have run: its route has only the steps
+// that are left.
+func where(depth int) cant Here {
+	if depth > 0 {
+		try where(depth - 1)
+		return
+	}
+	fail Here("here")
+}
+
+func main() {
+	rows := make([][]int, 2)
+	defer free(rows)
+	a := [4]int{1, -2, 3, 4}
+	b := [4]int{5, 200, 6, 7}
+	rows[0], rows[1] = a[:], b[:]
+	for _, want := range [3]int{4, 5, 6} {
+		println(find(rows, want))
+	}
+	for _, n := range [4]int{2, 7, 10, 12} {
+		q, err := quarter(n)
+		if err != nil {
+			println(n, "fails:", err.Route())
+			free(err)
+			continue
+		}
+		println(n, "gives", q)
+	}
+	if err := where(2); err != nil {
+		println(err.Route())
+		free(err)
+	}
+}

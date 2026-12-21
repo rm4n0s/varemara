@@ -1,0 +1,156 @@
+Step 28.2: strict C without a jump (SC-3, SC-4 and SC-5)
+========================================================
+
+1. The C of testdata/cgen/flow.vare without the flag (testdata/cgen/flow.c), the function deferred:
+
+int64_t main_deferred(vr_ctx *ctx, int64_t n) {
+    if (n < 0) {
+        main_note(ctx, 1);
+        return 7;
+    }
+    if (n == 0) {
+        main_note(ctx, 1);
+        return 8;
+    }
+    main_note(ctx, 2);
+    main_note(ctx, 1);
+    return 9;
+}
+
+   and with -strict-c (testdata/cgen/flow_strict.c):
+
+int64_t main_deferred(vr_ctx *ctx, int64_t n) {
+    int64_t result = 0;
+    bool done = false;
+    if (n < 0) {
+        result = 7;
+        done = true;
+    }
+    if (!done) {
+        if (n == 0) {
+            result = 8;
+            done = true;
+        }
+    }
+    if (!done) {
+        main_note(ctx, 2);
+        result = 9;
+    }
+    main_note(ctx, 1);
+    return result;
+}
+
+2. What the program prints, through both kinds of C, with gcc and clang, plain, sanitized and
+   optimized, and what the same source prints in Go:
+
+deep 307040 -102036 308328 0
+deferred 7 8 9 trace 1121
+named 8 45
+early 4353
+halves 7 0
+small -7 10
+first 103
+never 54
+exit code 0
+
+3. The tests of the step:
+
+--- PASS: TestPrograms
+    --- PASS: TestPrograms/extern
+    --- PASS: TestPrograms/odd
+    --- PASS: TestPrograms/shifts
+    --- PASS: TestPrograms/iface
+    --- PASS: TestPrograms/checks
+    --- PASS: TestPrograms/flow
+    --- PASS: TestPrograms/control
+    --- PASS: TestPrograms/convert
+    --- PASS: TestPrograms/arith
+    --- PASS: TestPrograms/closure
+    --- PASS: TestPrograms/vectors
+    --- PASS: TestPrograms/assert
+    --- PASS: TestPrograms/data
+ok  	github.com/rm4n0s/varemara/internal/cgen
+--- PASS: TestStrictFlowChecks
+    --- PASS: TestStrictFlowChecks/SC-3:_one_return_at_the_end
+    --- PASS: TestStrictFlowChecks/SC-3:_two_returns
+    --- PASS: TestStrictFlowChecks/SC-3:_no_return
+    --- PASS: TestStrictFlowChecks/SC-3:_a_return_in_a_void_function
+    --- PASS: TestStrictFlowChecks/SC-3:_a_pointer_to_void_is_a_result
+    --- PASS: TestStrictFlowChecks/SC-3:_a_struct_and_a_list_are_no_function
+    --- PASS: TestStrictFlowChecks/SC-3:_attributes_before_a_function
+    --- PASS: TestStrictFlowChecks/SC-3:_one_return_in_each_branch_of_an_#if
+    --- PASS: TestStrictFlowChecks/SC-3:_a_return_too_many_in_the_last_branch
+    --- PASS: TestStrictFlowChecks/SC-3:_a_function_in_a_macro
+    --- PASS: TestStrictFlowChecks/SC-4:_loops_that_end_by_their_condition
+    --- PASS: TestStrictFlowChecks/SC-4:_goto_and_label
+    --- PASS: TestStrictFlowChecks/SC-4:_continue_and_break
+    --- PASS: TestStrictFlowChecks/SC-4:_the_break_of_a_switch_in_a_loop
+    --- PASS: TestStrictFlowChecks/SC-4:_the_break_of_a_loop_in_a_switch
+    --- PASS: TestStrictFlowChecks/SC-4:_a_for_without_a_condition
+    --- PASS: TestStrictFlowChecks/SC-4:_a_?_b_:_c_and_case_are_no_label
+    --- PASS: TestStrictFlowChecks/SC-5:_braces_everywhere
+    --- PASS: TestStrictFlowChecks/SC-5:_without_braces
+    --- PASS: TestStrictFlowChecks/SC-5:_a_switch_as_it_should_be
+    --- PASS: TestStrictFlowChecks/SC-5:_no_default
+    --- PASS: TestStrictFlowChecks/SC-5:_a_case_that_falls_through
+    --- PASS: TestStrictFlowChecks/a_comment_and_a_string_are_no_code
+ok  	github.com/rm4n0s/varemara/internal/testutil
+
+4. TestStrictC: the C of every test program and example, held to the rules that are kept:
+
+    strictc_test.go:55: the C of 600 programs
+    strictc_test.go:55: the C of 600 programs
+    strictc_test.go:55: the C of 600 programs
+    --- PASS: TestStrictC/programs
+    --- SKIP: TestStrictC/SC-1
+    --- SKIP: TestStrictC/SC-2
+    --- PASS: TestStrictC/SC-3
+    --- PASS: TestStrictC/SC-4
+    --- PASS: TestStrictC/SC-5
+    --- SKIP: TestStrictC/SC-6
+    --- SKIP: TestStrictC/SC-7
+    --- SKIP: TestStrictC/SC-8
+    --- SKIP: TestStrictC/SC-9
+    --- SKIP: TestStrictC/SC-10
+    --- SKIP: TestStrictC/SC-11
+    --- SKIP: TestStrictC/SC-12
+
+5. scripts/strict-c.sh over the run of every test program in every variant:
+
+gcc 16.2.1 and clang 23.1.6 with -strict-c: 600 programs built and run, 0 differences
+rules checked by a test: 3 of 12; by the C compilers: 0 of 12; exceptions: 0; still open: 9
+clang-tidy 23.1.6: no check in RULES.tsv yet
+
+6. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== flag-ignored: -strict-c writes the C with its jumps
+   exit 1: --- FAIL: TestStrictC (160.46s) | strictc_test.go:53: 10.1-no-fate: program.c:2452: the return of runtime_tryAlloc is not its last statement
+== no-guard: what follows a jump is not passed over
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:171: strict-gcc plain prints something else than gcc plain:
+== loop-goes-on: a loop does not ask the flags
+   exit 124: (the loop of the test program does not end; the test is ended by its timeout)
+== flag-not-cleared: the flag of a block is not cleared where it starts
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:138: the output differs from testdata/cgen/flow_strict.c:
+== nan: the opposite of a comparison of floats is a comparison
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:138: the output differs from testdata/cgen/flow_strict.c:
+== condition-first: the condition of a loop is worked out before its flags are asked
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:138: the output differs from testdata/cgen/flow_strict.c:
+== tail-too-long: a statement before a return moves to the end although another return lacks it
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:138: the output differs from testdata/cgen/flow_strict.c:
+== value-too-late: a result that a deferred call changes is read before the call
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:138: the output differs from testdata/cgen/flow_strict.c:
+== return-lost: an early return does not store its result
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:171: strict-gcc plain prints something else than gcc plain:
+== frame-twice: the leaving of the frame is not shared
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:138: the output differs from testdata/cgen/flow_strict.c:
+== not-volatile: the flags of a function that calls setjmp are plain variables
+   exit 1: --- FAIL: TestRun (1.41s)
+== reflect-return: the switch of reflect returns from its cases
+   exit 1: --- FAIL: TestStrictC (75.54s) | strictc_test.go:53: 40.5-call-cant: program.c:62520: runtime_reflectCall has no result, and a return
+== check-one-branch: the check reads only the first branch of an #if
+   exit 1: --- FAIL: TestStrictFlowChecks (0.00s) | strictflow_test.go:61: got  []
+== check-no-macro: the check does not read the macros
+   exit 1: --- FAIL: TestStrictFlowChecks (0.00s) | strictflow_test.go:61: got  []
+== threads-return: threads.c has a second return
+   exit 1: --- FAIL: TestStrictC (67.82s) | strictc_test.go:53: 10.1-no-fate: threads.c:34: the return of vr_thread_start is not its last statement

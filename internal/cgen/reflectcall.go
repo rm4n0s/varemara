@@ -73,9 +73,9 @@ func (g *generator) reflectCall(f *lower.Func) {
 	g.printf("    (void)w;\n")
 	g.printf("    switch (fr->%s) {\n", field(frameShape))
 	for i := range g.prog.CallShapes {
-		g.printf("    case %d:\n        vr_rcall_%d((vr_ctx *)ctx, fr->%s, w, fr);\n        return;\n", i, i, field(frameFn))
+		g.printf("    case %d:\n        vr_rcall_%d((vr_ctx *)ctx, fr->%s, w, fr);\n        break;\n", i, i, field(frameFn))
 	}
-	g.printf("    default:\n        __builtin_trap(); /* the library gave a number that no signature has */\n    }\n}\n")
+	g.printf("    default:\n        __builtin_trap(); /* the library gave a number that no signature has */\n        break;\n    }\n}\n")
 }
 
 // frameStruct returns the struct that the parameter fr of the function

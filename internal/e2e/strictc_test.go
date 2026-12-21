@@ -1,8 +1,12 @@
 package e2e
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -13,11 +17,11 @@ import (
 // strictDocs is the directory of RULES.tsv and EXCEPTIONS.md (SPEC §22.11).
 const strictDocs = "../../docs/qualification/strict-c"
 
-// TestStrictC holds the C that -strict-c writes to the rules SC-1 to SC-12
-// (SPEC §22.11): a subtest for each rule. The subtest of a rule with a check
-// that is still open in RULES.tsv is skipped with the word "open", so what the
-// test prints with -v is the list of what is not done yet. A rule that is
-// kept is checked by strictCheck; the steps of M28 write those checks.
+// TestStrictC holds the C that -strict-c writes for every test program and
+// every example to the rules SC-1 to SC-12 (SPEC §22.11): a subtest for each
+// rule. The subtest of a rule with a check that is still open in RULES.tsv is
+// skipped with the word "open", so what the test prints with -v is the list of
+// what is not done yet.
 func TestStrictC(t *testing.T) {
 	rules, err := testutil.ReadRules(filepath.Join(strictDocs, "RULES.tsv"))
 	if err != nil {
@@ -26,25 +30,120 @@ func TestStrictC(t *testing.T) {
 	if _, err := testutil.ReadExceptions(filepath.Join(strictDocs, "EXCEPTIONS.md")); err != nil {
 		t.Fatal(err)
 	}
+	checks := map[string]func([]testutil.CToken) []testutil.Finding{}
+	for rule, check := range strictChecks() {
+		if !rules.Open(rule) {
+			checks[rule] = check
+		}
+	}
+	found, programs := strictFindings(t, checks)
 	for _, rule := range testutil.StrictRules() {
 		t.Run(rule, func(t *testing.T) {
 			if rules.Open(rule) {
 				t.Skip("open")
 			}
-			check := strictCheck(rule)
-			if check == nil {
+			if checks[rule] == nil {
 				t.Fatalf("%s is kept in RULES.tsv, and no check of it is written", rule)
 			}
-			check(t)
+			for i, f := range found[rule] {
+				if i == 20 {
+					t.Errorf("and %d more", len(found[rule])-i)
+					break
+				}
+				t.Error(f)
+			}
+			t.Logf("the C of %d programs", programs)
 		})
 	}
 }
 
-// strictCheck returns the check of a rule that a test reads in the C, or nil
-// while none is written.
-func strictCheck(rule string) func(t *testing.T) {
-	checks := map[string]func(t *testing.T){}
-	return checks[rule]
+// strictChecks returns the check of each rule that a test reads in the C; the
+// steps of M28 add theirs.
+func strictChecks() map[string]func([]testutil.CToken) []testutil.Finding {
+	return map[string]func([]testutil.CToken) []testutil.Finding{
+		"SC-3": testutil.CheckReturns,
+		"SC-4": testutil.CheckJumps,
+		"SC-5": testutil.CheckBraces,
+	}
+}
+
+// writtenC has the files of C that the backend writes. What else -keep leaves
+// belongs to the program or to the C that it uses (SPEC §14.2).
+var writtenC = map[string]bool{"program.c": true, "threads.c": true, "crypto.c": true}
+
+// noCompile is a C compiler that leaves the program alone: the C of a test
+// program is read here, and TestRun compiles it. What the build asks of the
+// headers that a program uses goes to gcc.
+const noCompile = `#!/bin/sh
+out= last= ours=
+for a in "$@"; do
+	case $last in -o) out=$a ;; esac
+	case $a in *program.c|*threads.c|*crypto.c|*program.o|*threads.o|*crypto.o) ours=1 ;; esac
+	last=$a
+done
+[ -n "$ours" ] || exec gcc "$@"
+[ -z "$out" ] || : > "$out"
+`
+
+// strictFindings writes every program of testdata/run and every example with
+// -strict-c, runs the checks over its C, and returns what each found, sorted,
+// with the number of programs.
+func strictFindings(t *testing.T, checks map[string]func([]testutil.CToken) []testutil.Finding) (map[string][]string, int) {
+	t.Helper()
+	testutil.NeedCC(t, "gcc")
+	compiler := testutil.BuildCompiler(t)
+	cc := filepath.Join(t.TempDir(), "cc")
+	if err := os.WriteFile(cc, []byte(noCompile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var dirs []string
+	for _, root := range []string{runDir, examplesDir} {
+		mains, err := filepath.Glob(filepath.Join(root, "*", "*.vare"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, main := range mains {
+			dir := filepath.Dir(main)
+			if _, err := os.Stat(filepath.Join(dir, "run.sh")); err != nil && !slices.Contains(dirs, dir) {
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	found := map[string][]string{}
+	var mu sync.Mutex
+	// The programs are written side by side; the group ends when all are.
+	t.Run("programs", func(t *testing.T) {
+		for _, dir := range dirs {
+			t.Run(filepath.Base(dir), func(t *testing.T) {
+				t.Parallel()
+				keep := t.TempDir()
+				out, err := exec.Command("timeout", "-k", "5", "300", compiler, "build", "-strict-c", "-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput()
+				if err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				files, err := testutil.ReadC(keep)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range files {
+					if !writtenC[f.Name] {
+						continue
+					}
+					for rule, check := range checks {
+						for _, x := range check(f.Tokens) {
+							mu.Lock()
+							found[rule] = append(found[rule], fmt.Sprintf("%s: %s:%d: %s", filepath.Base(dir), f.Name, x.Line, x.Text))
+							mu.Unlock()
+						}
+					}
+				}
+			})
+		}
+	})
+	for _, list := range found {
+		slices.Sort(list)
+	}
+	return found, len(dirs)
 }
 
 // TestReadStrictC: the C that -strict-c and -keep leave of a program with

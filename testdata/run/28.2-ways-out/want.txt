@@ -1,0 +1,32 @@
+  passed 1
+  passed 3
+  row ends
+  find ends
+0 3
+  passed 1
+  passed 3
+  passed 4
+  row ends
+  row ends
+  find ends
+1 0
+  passed 1
+  passed 3
+  passed 4
+  row ends
+  passed 5
+  row ends
+  find ends
+-1 -1
+2 fails: quarter.Small
+  half ends
+7 fails: quarter->half.Odd
+  half ends
+  half ends
+  the loop ends
+10 fails: quarter->half.Odd
+  half ends
+  half ends
+  the loop ends
+12 gives 103
+where->where->where.Here

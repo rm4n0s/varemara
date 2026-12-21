@@ -1,0 +1,126 @@
+// Every way out of a loop, a block and a function, nested three deep: what
+// -strict-c writes without a jump (SPEC §22.11). flow_strict.c has that C.
+package main
+
+var trace int
+
+func note(n int) { trace = trace*10 + n }
+
+// deep leaves the innermost of three loops to each of the places around it.
+func deep(n, stop int) int {
+	total := 0
+outer:
+	for i := 0; i < n; i++ {
+	middle:
+		for j := 0; j < n; j++ {
+			for k := 0; k < n; k++ {
+				x := i*100 + j*10 + k
+				switch {
+				case x == stop:
+					return -total
+				case k == 3:
+					break
+				case x%7 == 6:
+					continue
+				case x%11 == 10:
+					continue middle
+				case x%50 == 45:
+					break middle
+				case x > 300:
+					break outer
+				}
+				total += k
+			}
+			total += 1000
+		}
+		total += 100000
+	}
+	return total
+}
+
+// deferred has a deferred call that every return runs, and one that only the
+// last does.
+func deferred(n int) int {
+	defer note(1)
+	if n < 0 {
+		return 7
+	}
+	if n == 0 {
+		return 8
+	}
+	defer note(2)
+	return 9
+}
+
+// named returns what its deferred call left in the result.
+func named(n int) (r int) {
+	defer func() { r += 5 }()
+	if n > 0 {
+		return n
+	}
+	r = 40
+	return
+}
+
+// early has no result, and two ways out.
+func early(n int) {
+	defer note(3)
+	if n > 0 {
+		note(4)
+		return
+	}
+	note(5)
+}
+
+// halves runs while a comparison of floats holds, which a NaN ends.
+func halves(x float64) int {
+	n := 0
+	for x > 1 {
+		x /= 2
+		n++
+	}
+	return n
+}
+
+// small is left by a comparison of floats that is false for a NaN, which its
+// opposite is too: a NaN does not leave it.
+func small(x float64) int {
+	n := 0
+	for {
+		if x < 1 {
+			break
+		}
+		n++
+		if n > 9 {
+			return n
+		}
+		x /= 2
+	}
+	return -n
+}
+
+// first reads xs[i] in the condition: not after the loop was left.
+func first(xs []int, want int) int {
+	i := 0
+	for ; i < len(xs); i++ {
+		if xs[i] == want {
+			break
+		}
+	}
+	return i
+}
+
+// never ends only through its return.
+func never(n int) int {
+	for {
+		if n > 50 {
+			return n
+		}
+		n *= 3
+	}
+}
+
+func three() int {
+	xs := [3]int{4, 5, 6}
+	return first(xs[:], 5)*100 + first(xs[:], 9)
+}

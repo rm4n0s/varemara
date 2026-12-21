@@ -40,6 +40,14 @@ func (g *generator) signature(f *lower.Func) string {
 // function writes the definition of a function: its locals, declared at
 // the top and zero, then its statements.
 func (g *generator) function(f *lower.Func) {
+	whole := f // what the program knows it by
+	volatileFrom := len(f.Locals)
+	if g.strict {
+		f = strictFunc(f)
+		if !callsTwice(whole.Body) {
+			volatileFrom = len(f.Locals)
+		}
+	}
 	g.locals = map[*lower.Local]string{}
 	g.may = g.cpu | f.CPU
 	scope := newNames()
@@ -60,7 +68,7 @@ func (g *generator) function(f *lower.Func) {
 	g.line, g.lineFile = 0, ""
 	g.pos = f.Pos
 	g.lineDirective(true)
-	g.printf("%s%s {\n", g.storage(f), g.signature(f))
+	g.printf("%s%s {\n", g.storage(whole), g.signature(whole))
 	g.depth = 1
 	g.head = true
 	for i, p := range f.Params {
@@ -68,20 +76,25 @@ func (g *generator) function(f *lower.Func) {
 			g.linef("%s = VR_TAKE(%s, vr_p%d);", g.decl(p.Type, g.locals[p]), g.typeName(p.Type), i)
 		}
 	}
-	for _, l := range f.Locals {
+	for i, l := range f.Locals {
+		name := g.locals[l]
+		if i >= volatileFrom {
+			name = "volatile " + name // the variable, not what it points to: "void *volatile result"
+		}
+		decl := g.decl(l.Type, name)
 		if lower.Sizeof(l.Type) == 0 {
-			g.linef("%s;", g.decl(l.Type, g.locals[l]))
+			g.linef("%s;", decl)
 			continue
 		}
 		switch l.Type.(type) {
 		case *lower.Struct, *lower.Array, *lower.Vec:
-			g.linef("%s = %s;", g.decl(l.Type, g.locals[l]), zeroValue(l.Type))
+			g.linef("%s = %s;", decl, zeroValue(l.Type))
 		case *lower.Bool:
-			g.linef("%s = false;", g.decl(l.Type, g.locals[l]))
+			g.linef("%s = false;", decl)
 		case *lower.Ptr, *lower.FuncPtr:
-			g.linef("%s = NULL;", g.decl(l.Type, g.locals[l]))
+			g.linef("%s = NULL;", decl)
 		default:
-			g.linef("%s = 0;", g.decl(l.Type, g.locals[l]))
+			g.linef("%s = 0;", decl)
 		}
 	}
 	// A C compiler warns about what is never read; the program may well
@@ -207,6 +220,17 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				stmts(s.Body)
 			case *lower.Block:
 				stmts(s.Stmts)
+			case *guard:
+				for _, flag := range s.flags {
+					read[flag] = true
+				}
+				stmts(s.Stmts)
+			case *while:
+				for _, flag := range s.flags {
+					read[flag] = true
+				}
+				expr(s.until)
+				stmts(s.Body)
 			case *lower.Return:
 				if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
 					expr(s.Value)
@@ -315,6 +339,12 @@ func (g *generator) stmt(s lower.Stmt) {
 		g.depth--
 		g.linef("}")
 		g.label(s.Label)
+
+	case *guard:
+		g.strictGuard(s)
+
+	case *while:
+		g.strictWhile(s)
 
 	case *lower.Break:
 		g.linef("goto %s;", s.Label.Name)

@@ -25,8 +25,9 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 // generate parses, checks and lowers the package at path, which must have
-// no diagnostic, and returns the C that the backend writes for it.
-func generate(t *testing.T, path string, lines bool) string {
+// no diagnostic, and returns the C that the backend writes for it, with strict
+// the C of -strict-c.
+func generate(t *testing.T, path string, lines, strict bool) string {
 	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
@@ -58,7 +59,7 @@ func generate(t *testing.T, path string, lines bool) string {
 		t.Fatalf("%s has diagnostics:\n%s", path, msg.String())
 	}
 	var out bytes.Buffer
-	opts := cgen.Options{}
+	opts := cgen.Options{StrictC: strict}
 	if lines {
 		opts.Set = set
 	}
@@ -106,7 +107,9 @@ var (
 // together with the driver driver_<name>.c, which calls the functions and
 // prints what they return, with gcc and with clang in every mode, runs
 // the program and compares what it prints, and its exit code, with
-// <name>.out.
+// <name>.out. The C of -strict-c is built with the same driver and prints the
+// same; for the program flow it is compared with flow_strict.c, which has it
+// without the prelude and the #line directives.
 func TestPrograms(t *testing.T) {
 	needCCs(t)
 	dir, err := filepath.Abs("../../testdata/cgen")
@@ -127,8 +130,13 @@ func TestPrograms(t *testing.T) {
 			// The golden C has the #line directives with the path as
 			// the test names it, which is the same on every machine.
 			rel := "../../testdata/cgen/" + name + ".vare"
-			code := generate(t, rel, true)
+			code := generate(t, rel, true, false)
 			compare(t, filepath.Join(dir, name+".c"), code)
+			strict := generate(t, rel, true, true)
+			if name == "flow" {
+				plain := generate(t, rel, false, true)
+				compare(t, filepath.Join(dir, "flow_strict.c"), plain[strings.Index(plain, "/* Types. */"):])
+			}
 
 			driver, err := os.ReadFile(filepath.Join(dir, "driver_"+name+".c"))
 			if err != nil {
@@ -137,30 +145,31 @@ func TestPrograms(t *testing.T) {
 			// One file: the driver sees the types and the prototypes
 			// of the generated C above it.
 			work := t.TempDir()
-			src := filepath.Join(work, "program.c")
-			whole := code + "\n#line 1 \"driver_" + name + ".c\"\n" + string(driver)
-			if err := os.WriteFile(src, []byte(whole), 0o600); err != nil {
-				t.Fatal(err)
-			}
-
 			var first string
-			for _, cc := range []string{"gcc", "clang"} {
+			for _, kind := range []struct{ name, code string }{{"", code}, {"strict-", strict}} {
+				src := filepath.Join(work, kind.name+"program.c")
+				whole := kind.code + "\n#line 1 \"driver_" + name + ".c\"\n" + string(driver)
+				if err := os.WriteFile(src, []byte(whole), 0o600); err != nil {
+					t.Fatal(err)
+				}
 				for _, mode := range modes {
-					bin := filepath.Join(work, cc+"-"+mode.name)
-					args := append(append([]string{}, baseFlags...), mode.flags...)
-					if mode.name == "sanitize" {
-						args = append(args, trapFlags(t, cc)...)
-					}
-					args = append(args, "-I", dir, "-o", bin, src)
-					if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
-						t.Fatalf("%s %s: %v\n%s", cc, mode.name, err, out)
-					}
-					got := runProgram(t, bin)
-					if first == "" {
-						first = got
-						compare(t, filepath.Join(dir, name+".out"), got)
-					} else if got != first {
-						t.Errorf("%s %s prints something else than gcc plain:\n%s", cc, mode.name, got)
+					for _, cc := range []string{"gcc", "clang"} {
+						bin := filepath.Join(work, kind.name+cc+"-"+mode.name)
+						args := append(append([]string{}, baseFlags...), mode.flags...)
+						if mode.name == "sanitize" {
+							args = append(args, trapFlags(t, cc)...)
+						}
+						args = append(args, "-I", dir, "-o", bin, src)
+						if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+							t.Fatalf("%s%s %s: %v\n%s", kind.name, cc, mode.name, err, out)
+						}
+						got := runProgram(t, bin)
+						if first == "" {
+							first = got
+							compare(t, filepath.Join(dir, name+".out"), got)
+						} else if got != first {
+							t.Errorf("%s%s %s prints something else than gcc plain:\n%s", kind.name, cc, mode.name, got)
+						}
 					}
 				}
 			}

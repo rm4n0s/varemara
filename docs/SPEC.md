@@ -2435,8 +2435,8 @@ The rules hold for the whole C file: the program, the library, the runtime, the 
 |---|---|---|
 | SC-1 | Plain C11: nothing that only gcc or clang knows, and no warning turned off in the file | both compilers build the file with `-std=c11 -pedantic-errors -Wall -Wextra -Werror` <!--VR-2074 c--> |
 | SC-2 | The meaning of integer arithmetic does not depend on a flag of the C compiler: arithmetic that wraps around (§7.1), shifts and divisions are helper functions that C11 defines for every value | the file is built without `-fwrapv`, and the test programs run under the undefined-behaviour sanitizer <!--VR-2075 c--> |
-| SC-3 | A function has one `return`, its last statement | a test reads the C of every test program <!--VR-2076 c--> |
-| SC-4 | No `goto` and no label. A loop is left through its condition | the same <!--VR-2077 c--> |
+| SC-3 | A function with a result has one `return`, its last statement; one without a result has none | a test reads the C of every test program <!--VR-2076 c--> |
+| SC-4 | No `goto`, no label and no `continue`, and `break` only in a `switch`. A loop is left through its condition | the same <!--VR-2077 c--> |
 | SC-5 | Every `if`, `else` and loop has braces; every `switch` has a `default`, and every case ends with `break` | the same <!--VR-2078 c--> |
 | SC-6 | A pointer is not converted to a pointer of another type where the type is known: a slice has a C type of its own for each type of element | the same, with the list of exceptions <!--VR-2079 c--> |
 | SC-7 | Every conversion between numbers of different kinds or sizes is written out | the same, and `-Wconversion -Wsign-conversion` of both compilers <!--VR-2080 c--> |
@@ -2516,58 +2516,63 @@ L1:;
 }
 ```
 
-The same function with `-strict-c`, as M28 is to write it:
+The same function with `-strict-c`, after step 28.2 (the steps after it write the arithmetic, the constants and the types of SC-2, SC-6 and SC-7):
 
 ```c
-int32_t main_average(vr_ctx *ctx, vr_slice_int32 xs)
-{
-    int32_t result = 0;
-    bool done = false;
-    vr_frame frame = { 0 };
+int32_t main_average(vr_ctx *ctx, vr_slice xs) {
+    vr_frame frame = {0};
     int32_t sum = 0;
     int32_t n = 0;
-    vr_slice_int32 t = { 0 };
+    vr_slice t = {0};
     int64_t t_1 = 0;
     int64_t index = 0;
     int32_t x = 0;
-
-    frame.parent = ctx->route;
-    frame.fn = &main_average_step;
-    ctx->route = &frame;
+    int32_t t_2 = 0;
+    int32_t result = 0;
+    bool left_L2 = false;
+    bool done = false;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_average_step);
+    (*ctx).route = &frame;
+    sum = (int32_t)0;
+    n = (int32_t)0;
     t = xs;
     t_1 = t.len;
+    index = 0;
     while (index < t_1) {
-        bool next = false;
-
-        x = t.data[index];
-        if (x < 0) {
-            next = true;
-        }
-        if (!next) {
-            sum = vr_add_s32(sum, x);
-            n = vr_add_s32(n, 1);
+        x = *((int32_t *)t.data + index);
+        left_L2 = false;
+        {
+            if (x < (int32_t)0) {
+                left_L2 = true;
+            }
+            if (!left_L2) {
+                sum = sum + x;
+                n = n + (int32_t)1;
+            }
         }
         index = index + 1;
     }
-    if (n == 0) {
-        result = -1;
+    if (n == (int32_t)0) {
+        result = (int32_t)-1;
         done = true;
     }
     if (!done) {
-        if (n == 0) {
-            vr_panic(ctx, 1, 0, 0, 0);
+        if (n == (int32_t)0) {
+            vr_panic(ctx, 1, 0, 0, 0); /* DivideByZero */
         }
-        result = vr_div_s32(sum, n);
+        t_2 = vr_div_s32(sum, n);
+        result = t_2;
     }
-    ctx->route = frame.parent;
+    (*ctx).route = frame.parent;
     return result;
 }
 ```
 
 | What changed | Rule |
 |---|---|
-| a `continue`, a `break` and a jump out of a block are a flag that the statements after them ask | SC-4 <!--VR-2091 c--> |
-| an early `return` sets the result and a flag; the one `return` is at the end | SC-3 <!--VR-2092 c--> |
+| a `continue`, a `break` and a jump out of a block set the flag of what they leave (`left_L2`), which the statements after them ask, one stretch after the other and not one inside the other, and which the condition of a loop asks first | SC-4 <!--VR-2091 c--> |
+| an early `return` sets the result and the flag `done`; the one `return` is at the end, and what every way out does last, the leaving of the frame and the deferred calls that all of them run, stands once before it | SC-3 <!--VR-2092 c--> |
 | `sum + x` is a helper function that works with unsigned numbers and gives the signed result back by a way that C11 defines for every value | SC-2 <!--VR-2093 c--> |
 | the slice has the type of its elements, so an element is reached without a conversion of a pointer | SC-6 <!--VR-2094 c--> |
 

@@ -118,11 +118,11 @@ void vr_asan_unpoison(void *p, uintptr_t n) {
 `,
 	lower.SanitizedExtern: `int32_t vr_asan_active(void);
 int32_t vr_asan_active(void) {
+    int32_t active = 0;
 #if defined(VR_ASAN_HOOKS)
-    return 1;
-#else
-    return 0;
+    active = 1;
 #endif
+    return active;
 }
 `,
 }

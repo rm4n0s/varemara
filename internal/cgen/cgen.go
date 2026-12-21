@@ -131,6 +131,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		main:      opts.Main && opts.Part != Crypto,
 		part:      opts.Part,
 		cpu:       opts.CPU,
+		strict:    opts.StrictC,
 		structs:   map[*lower.Struct]string{},
 		fields:    map[*lower.Struct][]string{},
 		arrays:    map[string]*arrayType{},
@@ -154,6 +155,8 @@ type generator struct {
 	main bool
 	part Part
 	cpu  cpu.Features // what every function may use
+
+	strict bool // the C keeps the rules of strict C (Options.StrictC)
 
 	structs   map[*lower.Struct]string   // the C name of every struct type
 	fields    map[*lower.Struct][]string // the C names of its fields

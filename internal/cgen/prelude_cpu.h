@@ -45,11 +45,11 @@ VR_HELPER uint32_t vr_cpu_features(void) {
 #elif defined(__aarch64__)
 /* Every arm64 processor of Apple has them all. */
 VR_HELPER uint32_t vr_cpu_features(void) {
+    uint32_t have = UINT32_C(1) << 9;
 #if defined(__APPLE__)
-    return UINT32_C(1) << 6 | UINT32_C(7) << 9;
-#else
-    return UINT32_C(1) << 9;
+    have = UINT32_C(1) << 6 | UINT32_C(7) << 9;
 #endif
+    return have;
 }
 #else
 VR_HELPER uint32_t vr_cpu_features(void) { return 0; }

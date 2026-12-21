@@ -336,6 +336,7 @@ var cPunctuators = []string{
 // in) and with UnknownCCharacter.
 func TokenizeC(name string, src []byte) ([]CToken, error) {
 	var tokens []CToken
+	text := string(src) // the tokens are parts of it: a program has some millions
 	line, lineStart := 1, 0
 	atLineStart := true // only blanks since the start of the line
 	i := 0
@@ -434,7 +435,7 @@ func TokenizeC(name string, src []byte) ([]CToken, error) {
 				return nil, errors.New(TagUnknownCCharacter, "a character that is no part of a token of C", "file", name, "line", line, "col", col, "char", string(rune(c)))
 			}
 		}
-		tokens = append(tokens, CToken{Kind: kind, Text: string(src[start:i]), Line: startLine, Col: col})
+		tokens = append(tokens, CToken{Kind: kind, Text: text[start:i], Line: startLine, Col: col})
 		newlines(start, i)
 		atLineStart = false
 	}

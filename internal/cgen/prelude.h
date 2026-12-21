@@ -86,16 +86,15 @@ VR_INT_HELPERS(64, uint64_t, int64_t)
  */
 #define VR_FLOAT_TO_INT(NAME, T, LO, HI)                                       \
     VR_HELPER T NAME(double x) {                                           \
-        if (x != x) {                                                          \
-            return (T)0;                                                       \
-        }                                                                      \
+        T r = (T)0;                                                            \
         if (x <= (double)(LO)) {                                               \
-            return (T)(LO);                                                    \
+            r = (T)(LO);                                                       \
+        } else if (x >= (double)(HI)) {                                        \
+            r = (T)(HI);                                                       \
+        } else if (x == x) {                                                   \
+            r = (T)x;                                                          \
         }                                                                      \
-        if (x >= (double)(HI)) {                                               \
-            return (T)(HI);                                                    \
-        }                                                                      \
-        return (T)x;                                                           \
+        return r;                                                              \
     }
 
 VR_FLOAT_TO_INT(vr_float_to_s8, int8_t, INT8_MIN, INT8_MAX)
