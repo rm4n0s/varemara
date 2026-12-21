@@ -105,7 +105,8 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 
 ## Who does the work
 The owner's rule of 2026-12-19: "From now on opus will work on the steps." It replaces the rules of 2026-12-12 and 2026-12-16 on agents and reviews.
-- **The steps are done by Opus (Opus 5.5) in the session itself.** No agent is started to implement a step, to fix a bug or to review a milestone, and no agents run in parallel.
+- **The steps are done by Opus (Opus 5.5) in the session itself.** No agent is started to review a milestone, and no agent but the one of the next point implements a step or fixes a bug.
+- **One second Opus may work in parallel** (the owner's rule of 2026-12-21: "You can use a second opus high for parallel work"): one agent, Opus at high effort, on work that does not depend on the session's (the next milestone, on a worktree and branches of its own). It keeps the memory caps that the session gives it, numbers its questions in `docs/QUESTIONS.md` from a range of its own, and commits on its branches; the session rebases them, runs the checks of the milestone, merges, tags and pushes. No other agents.
 - **A milestone has no review agent.** When its last step is committed, run the standard checks and the whole `go test -race ./...` on that commit. A failure is fixed in a commit at the end of the milestone (`M58 fix: <imperative summary>`), with a test that fails without the fix, and the checks run again.
 - **Only then:** merge the milestone into `main` by fast-forward, make the step tags and the version tag, and push the branches, `main` and the tags.
 - While the whole run of a milestone goes on, the steps of the next one may be worked on, on branches above its last commit.
