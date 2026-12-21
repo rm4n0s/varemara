@@ -370,18 +370,26 @@ func (faultyFile) Stat() FileInfo cant Broken { fail Broken("broken") }
 
 func (faultyFile) Read(p []byte) int cant Broken { fail Broken("broken") }
 
-func (faultyFile) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry cant Broken { fail Broken("broken") }
+func (faultyFile) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry cant Broken {
+	fail Broken("broken")
+}
 
 func (faultyFile) Close() cant {}
 
 // faultyOwn has every function that a file system may have besides Open.
 type faultyOwn struct{ faultyFS }
 
-func (faultyOwn) Glob(pattern string, a mem.Allocator = context.allocator) []string cant Broken { fail Broken("broken") }
+func (faultyOwn) Glob(pattern string, a mem.Allocator = context.allocator) []string cant Broken {
+	fail Broken("broken")
+}
 
-func (faultyOwn) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Broken { fail Broken("broken") }
+func (faultyOwn) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Broken {
+	fail Broken("broken")
+}
 
-func (faultyOwn) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Broken { fail Broken("broken") }
+func (faultyOwn) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Broken {
+	fail Broken("broken")
+}
 
 func (faultyOwn) Stat(name string) FileInfo cant Broken { fail Broken("broken") }
 
@@ -390,7 +398,9 @@ func (faultyOwn) Sub(dir string) FS cant Broken { fail Broken("broken") }
 // faultyLinks has the functions for links.
 type faultyLinks struct{ faultyFS }
 
-func (faultyLinks) ReadLink(name string, a mem.Allocator = context.allocator) string cant Broken { fail Broken("broken") }
+func (faultyLinks) ReadLink(name string, a mem.Allocator = context.allocator) string cant Broken {
+	fail Broken("broken")
+}
 
 func (faultyLinks) Lstat(name string) FileInfo cant Broken { fail Broken("broken") }
 
