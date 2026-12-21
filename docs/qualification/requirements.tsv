@@ -525,3 +525,600 @@ VR-0523	7.1	both	in force	The padding of a struct is zero after `new` and `make`
 VR-0524	7.1	both	in force	Neither is a field with the name `_`.
 VR-0525	7.1	both	in force	The fields of a struct and the elements of an array are compared in their order, and the first difference ends the comparison.
 VR-0526	7.1	both	in force	that panic then does not happen.
+VR-0527	8.1	both	in force	A **step** is one function that is running, or a name given by `branch`.
+VR-0528	8.1	both	in force	The **route** of a thread at some moment is its steps from the outermost to the innermost.
+VR-0529	8.1	both	in force	`FuncName` for a function,
+VR-0530	8.1	both	in force	`TypeName.FuncName` for a method, without the `*` of a pointer receiver,
+VR-0531	8.1	both	in force	`Outer.func1` for a function literal,
+VR-0532	8.1	both	in force	no package name.
+VR-0533	8.1	both	in force	the step under which the variables of a package get their values, and the step of each function `init` (§6);
+VR-0534	8.1	both	in force	the functions of the package `runtime`: what the runtime calls back into the program (a method of an allocator of the program) stands directly below the function that asked the runtime;
+VR-0535	8.1	both	in force	a function of C or of assembly (§14.1);
+VR-0536	8.1	both	in force	the small functions that the compiler writes around others: for a method behind an interface (also the one that finds the embedded field that has the method, §24.3), for a function or a method used as a value, to compare and to hash a type.
+VR-0537	8.1	both	in force	`Visit`, not `Visit[int]`.
+VR-0538	8.1	both	in force	A deferred call runs while its function is still a step.
+VR-0539	8.2	both	in force	A function that works on a copy of the context (§11.1) puts its frame on the route first, so that the copy has it, and on its way out gives the frame of its caller back to the context that it was given.
+VR-0540	8.2	both	in force	The deferred calls of a function run before its frame leaves the route.
+VR-0541	8.3	both	in force	`branch(name)` gives the current step the name `name` in every route read from now until the function returns, in place of the function's name.
+VR-0542	8.3	both	in force	`Guard->Chasing`.
+VR-0543	8.3	front	in force	`name` is a string.
+VR-0544	8.3	front	in force	`branch` may not stand inside a loop.
+VR-0545	8.3	front	in force	it has no value, and it is not deferred.
+VR-0546	8.3	front	in force	Its one argument is a string, a constant or not.
+VR-0547	8.3	both	in force	A name holds for the routes of errors, of leaves and of places alike, for the function and for what it calls.
+VR-0548	8.3	both	in force	In a trace the step has the name, with the file and the line of the function that gave it.
+VR-0549	8.3	front	in force	So a call that could run twice in one call of the function is refused, `branch in a loop: move the loop body into a function`;
+VR-0550	8.3	both	in force	the one that runs first gives the first name.
+VR-0551	8.3	both	in force	The function that sets `context.fate` may name itself: the routes of its leaves then start with the name (§8.5).
+VR-0552	8.3	both	in force	In a `resume` block the name is a step below the route of the place, and leaves the route when the block ends.
+VR-0553	8.3	front	in force	A function of a package that is no step (§12.3) has no step to name: `branch` there is a diagnostic.
+VR-0554	8.4	both	in force	a copy of the current route, the function that asks as its last step.
+VR-0555	8.4	both	in force	The copy is one block of `context.allocator`, or of the allocator given, `here(a)`, and is freed with `free(p)`;
+VR-0556	8.4	front	in force	the place holds its allocator, so `free(p, a)` is a diagnostic.
+VR-0557	8.4	both	in force	No memory is a panic, as for `new`;
+VR-0558	8.4	both	in force	with a second value, `p, ok := here(a)`, it is a nil place and false (P12).
+VR-0559	8.4	both	in force	it is assigned, passed, kept in a field, compared with `==` and with `nil`, which is its zero value, and put into an interface.
+VR-0560	8.4	both	in force	`println(p)` writes its route, `World.Step->Quest.onKill`.
+VR-0561	8.4	both	in force	It is used as often as wanted, by any function and in any order, until it is freed.
+VR-0562	8.4	both	in force	`resume p { ... }` runs the block as if it stood in the function that called `here()`.
+VR-0563	8.4	both	in force	A function called in the block has the route of `p` followed by its own step.
+VR-0564	8.4	both	in force	The function that contains `resume`, and whatever called it, are not in those routes (P9).
+VR-0565	8.4	both	in force	it reads and changes the variables of the function, and `break`, `continue`, `return`, `fail` and `try` leave it as they leave any block.
+VR-0566	8.4	both	in force	After it, on every way out, the route is that of the function again.
+VR-0567	8.4	both	in force	The block runs with a copy of the context, as a function that is called does (§11.1): what it assigns to `context.allocator` holds until the block ends.
+VR-0568	8.4	both	in force	A `resume` block inside another runs under its own place: the places do not add up.
+VR-0569	8.4	both	in force	`Quest.onKill.Unlocking` for a tag of the function that emptied the queue.
+VR-0570	8.4	both	in force	An error made in the block and passed on with `try` leaves the function like any error.
+VR-0571	8.4	both	in force	`World.Step->Quest.onKill->Door.onQuestCompleted.Unlocking`.
+VR-0572	8.4	both	in force	A nil place in `resume` is a panic.
+VR-0573	8.5	both	in force	A route is written with its steps joined by `->`.
+VR-0574	8.5	both	in force	The route of an error or of a leaf ends with `.` and the name of the tag:
+VR-0575	8.5	both	in force	the function that calls `Route`, `HasRoute` or `Trace`, or prints the error.
+VR-0576	8.5	both	in force	The two are compared from the outermost step inwards, step by step;
+VR-0577	8.5	both	in force	two steps are the same when they are the same function and, for a step that `branch` made, have the same name.
+VR-0578	8.5	both	in force	The last step always stays.
+VR-0579	8.5	both	in force	A function that the error passed through therefore reads the route from just below itself, and so does a test function.
+VR-0580	8.5	both	in force	A function that the error did not pass through, such as a helper that is handed the error to report it, reads it from below the last step that the two have in common.
+VR-0581	8.5	both	in force	A function that calls itself is compared by its place on the route, so each of its calls reads the calls below its own.
+VR-0582	8.5	both	in force	**A leaf.** The steps from the function that set `context.fate` (§10.2), that function included, to where the leaf grew.
+VR-0583	8.5	both	in force	It is the same for every reader.
+VR-0584	8.5	both	in force	A route `r` has a route `s` when `s` is a part of `r` that starts and ends at a separator.
+VR-0585	8.5	both	in force	`.` and `->` are both separators, so a type name, a function name, a `branch` name and a tag each count as one name.
+VR-0586	8.5	both	in force	`EnemyAI.flee.LowHealth`, `decide->EnemyAI.flee`, `LowHealth` | yes
+VR-0587	8.5	both	in force	`flee.Low` | no: `Low` is a part of a name
+VR-0588	8.5	both	in force	`Game.Tick->EnemyAI.flee` | no: a step in the middle cannot be left out
+VR-0589	8.5	both	in force	the empty route | no
+VR-0590	8.5	both	in force	the given text is looked for in the text of the route, and what stands before and after it there must be a separator or an end.
+VR-0591	8.5	both	in force	A given route may itself start or end with a separator, `->EnemyAI.flee.`.
+VR-0592	8.5	both	in force	`Tick-` is not in `Game.Tick->EnemyAI`.
+VR-0593	8.5	both	in force	the text of the route of the error is not made for it.
+VR-0594	8.6	front	in force	A route literal has the type `route`.
+VR-0595	8.6	front	in force	`string(r)` and `route(s)` convert without a check, and a route is measured, indexed, sliced and compared as a string is.
+VR-0596	8.6	front	in force	the conversion `route("a->b")` says that nothing checks it.
+VR-0597	8.6	front	in force	With at least one `->` it is recognized by the parser, and is a constant: its text is its steps joined by `->`, then `.` and the tag, as an error has it.
+VR-0598	8.6	front	in force	a function, `init` among them (§6), `Type.Method`, and `Outer.func1` for a function literal (numbered in the order of the source, the literals inside others included).
+VR-0599	8.6	front	in force	a route shows what ran, and what it shows can be named.
+VR-0600	8.6	front	in force	A name that several packages have stands for all of them.
+VR-0601	8.6	front	in force	`Func.Tag`, `Type.Method.Tag`, `Outer.func1.Tag`.
+VR-0602	8.6	front	in force	the step is the method of the type behind the interface.
+VR-0603	8.6	front	in force	The function literal of a method is three names, `Type.Method.func1`, in any step;
+VR-0604	8.6	front	in force	after it the last step may have the tag of the literal.
+VR-0605	8.6	front	in force	`err.HasRoute(Save)`, `err.HasRoute(repo.UserRepo.Save)`, `var r route = UserRepo.Save.UserAlreadyExists`, an argument for a parameter of the type `route`, a case of a switch on an error.
+VR-0606	8.6	both	in force	The package that qualifies the name is not a part of the route.
+VR-0607	8.6	front	in force	a generic function, a method with a pointer receiver.
+VR-0608	8.6	front	in force	A variable with the name of a function is the variable.
+VR-0609	8.6	front	in force	A route of one step, where a route is expected (`err.HasRoute(sha256.Digest.UnmarshalBinary.InvalidSize)`), is an expression with the names of that place in the source, and may name the type by an alias.
+VR-0610	8.6	both	in force	The step has the name that the type was declared with.
+VR-0611	8.6	front	in force	In a literal with an arrow that name is written.
+VR-0612	8.6	front	in force	**The compiler checks a route literal.** Every name must exist.
+VR-0613	8.6	front	in force	`A` calls `B`, can call it through an interface or a function value (the types behind an interface are the ones with a name and the struct types without a name that embed a field, which have the methods of the field, §24.3), uses `B` as a function value (which a function that is not a step, such as `thread.Start`, may then call), or `A` calls `here()` and `B` is called in a `resume` block.
+VR-0614	8.6	front	in force	A route that the program can never take is a compile error;
+VR-0615	8.6	front	in force	the check never rejects a route that the program can take.
+VR-0616	8.6	front	in force	The check is made on the whole program, when the checker has accepted every package: `route: f4 never calls f1`, at the step that cannot stand there.
+VR-0617	8.6	front	in force	`A` calls a method of an interface, and `B` is the method with that name of a type that satisfies the interface, by itself or through a pointer;
+VR-0618	8.6	front	in force	an instance of a generic type counts.
+VR-0619	8.6	front	in force	`A` calls a value of a function type, and `B` is a function, a method or a function literal that is used as a value of that type somewhere in the program.
+VR-0620	8.6	front	in force	A function that is nowhere a value is never called this way.
+VR-0621	8.6	front	in force	nothing but that call can run it, and the call runs no other function.
+VR-0622	8.6	front	in force	what any `resume` block of the program calls may stand below every function that calls `here()`, since any block may run under any place.
+VR-0623	8.6	front	in force	`route: flush never calls open`.
+VR-0624	8.6	front	in force	what a function of a package with `//vare:nostep` calls may stand below every function that calls it, and a tag of its cant list or of its grows list may end a route after the name of a function that calls it, `Service.Run.StartFailed`, `Service.Run.Started`.
+VR-0625	8.6	front	in force	Where a route is expected, `Service.Run.StartFailed` is such a route of one step.
+VR-0626	8.6	front	in force	A generic function calls what any of its instances calls.
+VR-0627	8.6	front	in force	A function literal stands below the function that it is written in, and a deferred call below the function that defers it.
+VR-0628	8.6	front	in force	A method of an allocator of the program (§11.4) may stand below any function: the runtime calls it for whatever allocates.
+VR-0629	8.6	front	in force	*A name that `branch` gives* (§8.3) is a step of the function that gives it.
+VR-0630	8.6	front	in force	A name that some call of `branch` has as a constant stands below whatever calls the function of that call, below another name of that function, and below the function itself (its first name takes the place of its own step, but not under a place that it kept and resumed);
+VR-0631	8.6	front	in force	what the function calls stands below the name.
+VR-0632	8.6	front	in force	`Brain.think->Root->Fight->Strike.Succeeded` is accepted when `tick`, which `Brain.think` calls and which calls itself, names its step after its node.
+VR-0633	8.6	front	in force	A name may end with a tag of the function that gives it, `Guard->Entering.Asleep`.
+VR-0634	8.6	front	in force	A name that no call can give is `route: the program has no function Leaving`.
+VR-0635	8.6	front	in force	A name that is also the name of a type is the name.
+VR-0636	8.6	front	in force	it is written with the step above it, or as `route("...")`.
+VR-0637	8.6	front	in force	A function of the runtime, of C or of assembly is no step, and naming it in a route is a mistake.
+VR-0638	8.6	front	in force	The tag at the end must be one of the last step, of its `cant` list or of its `grows` list (the route of a leaf ends with an outcome, §10.1);
+VR-0639	8.6	front	in force	for a function literal this is checked here.
+VR-0640	8.6	front	in force	A route of one step, and a route that is made of a string with `route(...)`, are not checked.
+VR-0641	8.6	front	in force	A route that comes from outside (a log, a recording) is a string and is not checked.
+VR-0642	9.1	both	in force	A function with `cant` can fail.
+VR-0643	9.1	both	in force	It returns its results or an error, never both.
+VR-0644	9.1	both	in force	The tags it lists are what it can't do itself;
+VR-0645	9.1	both	in force	what the functions it calls can't do passes through it with `try` and is not listed.
+VR-0646	9.1	both	in force	`try f(x)` | the results of `f`; when `f` failed, the enclosing function returns the same error, untouched. Only in a cant function
+VR-0647	9.1	both	in force	`v, err := f(x)` or `err := f(x)` | `err` is the error, or nil. When it is not nil, `v` is zero
+VR-0648	9.1	both	in force	`_ = f(x)` or `v, _ := f(x)` | the error is thrown away, on purpose
+VR-0649	9.1	front	in force	`the error of f is not used (use try, or assign it)`.
+VR-0650	9.1	front	in force	`v, err := f(x)`, `err := f(x)` for a function without results, `var v, err = f(x)`, `a, err := 5, f(x)` for a function without results beside other values.
+VR-0651	9.1	front	in force	A place that takes it has the type `error` or is `_`.
+VR-0652	9.1	front	in force	With exactly as many places as results the error would be lost, which is the diagnostic above;
+VR-0653	9.1	front	in force	with any other number the assignment says how many values there are, the error counted.
+VR-0654	9.1	both	in force	`_ = f(x)` throws the error of a function without results away;
+VR-0655	9.1	both	in force	`_, _ = f(x)` the result and the error of a function with one.
+VR-0656	9.1	both	in force	one value, several (`a, b := try g()`), or none, as a statement.
+VR-0657	9.1	both	in force	in `try f() + try g()`, `g` is not called when `f` failed.
+VR-0658	9.1	both	in force	When `f` failed, the function around the `try` runs its deferred calls (§7), takes its step off the route and returns the same error.
+VR-0659	9.1	front	in force	`try` in a function without `cant`, or outside every function, is a diagnostic.
+VR-0660	9.1	front	in force	`try` of a call that cannot fail is one too, except of a method in generic code (§5.3).
+VR-0661	9.1	both	in force	When the error is not nil, the results are zero: a function that fails gives none, and the places get the zero values of their types.
+VR-0662	9.1	both	in force	A function value, a method value, a method of an interface and a copy of a generic function are called in the same three ways when their type has `cant`.
+VR-0663	9.1	both	in force	through `io.Writer` a `Write` that cannot fail is called as one that can, and its error is nil.
+VR-0664	9.1	both	in force	A `return` in a cant function gives its results, and no error;
+VR-0665	9.1	both	in force	so does the end of one without results.
+VR-0666	9.1	front	in force	`defer f()` is the diagnostic above.
+VR-0667	9.2	both	in force	`fail Tag("message", key: value, ...)` makes an error and returns it from the function.
+VR-0668	9.2	front	in force	no function makes the error of another (rule R4 of the errors guide).
+VR-0669	9.2	front	in force	it fails with its own tags, not with those of the function around it.
+VR-0670	9.2	front	in force	A function with a bare `cant` has no tag to fail with.
+VR-0671	9.2	front	in force	a literal, or a constant with a name.
+VR-0672	9.2	front	in force	A key is an identifier.
+VR-0673	9.2	front	in force	A value is a bool, an integer, a float, a string or a tag.
+VR-0674	9.2	front	in force	A key is given once.
+VR-0675	9.2	both	in force	The values are worked out from left to right, once, before the error is made.
+VR-0676	9.2	both	in force	An integer is kept in 64 bits with its sign (a `uint64` above the largest `int64` comes back negative), a float as a `float64`, a string as a copy of its bytes.
+VR-0677	9.2	both	in force	The error is made first, with the route of that moment;
+VR-0678	9.2	both	in force	then the deferred calls of the function run (§7), its step leaves the route, and the function returns the error.
+VR-0679	9.2	both	in force	`fail e`, where `e` is an `error`, returns `e` untouched when it is not nil, and goes on when it is nil (P5).
+VR-0680	9.2	front	in force	`e` is any expression of the type `error`;
+VR-0681	9.2	both	in force	`fail f()` passes on what a function `f` without results can't do, and goes on when it did not fail.
+VR-0682	9.2	front	in force	the tag of the error is the one it was made with.
+VR-0683	9.2	front	in force	There is no other way to make an error, and no way to change its tag or its route (rule R3).
+VR-0684	9.2	front	in force	`Read(p []byte) int cant EOF`.
+VR-0685	9.2	both	in force	`Copy->File.Read.EOF`.
+VR-0686	9.2	both	in force	as a case of a `switch` or in a comparison with `err.Tag`, it is true for the tag `EOF` of every method `Read` of a type that satisfies `Reader`.
+VR-0687	9.2	front	in force	It cannot be used with `fail`.
+VR-0688	9.2	front	in force	A method that satisfies the interface need not have the tag, and one that has not listed it cannot fail with it.
+VR-0689	9.2	both	in force	The types are those of the whole program, in whatever package they are, an instance of a generic type included;
+VR-0690	9.2	both	in force	a type satisfies the interface by itself or through a pointer.
+VR-0691	9.2	front	in force	it is compared with a tag (`err.Tag == Reader.Read.EOF`, `t != Reader.Read.EOF`) and is a case of a switch on an error or on a tag, and nothing else.
+VR-0692	9.2	front	in force	It has no `Name` and no `Func`, is not kept in a variable, and two of them are not compared.
+VR-0693	9.2	both	in force	A tag that is named through an interface that embeds another, `ReadCloser.Read.EOF`, is the tag of the interface that declares the method.
+VR-0694	9.3	both	in force	`err.Tag` | the `tag`
+VR-0695	9.3	both	in force	`err.Message` | the constant message
+VR-0696	9.3	both	in force	`err.Route()` | the route as a `route`, as §8.5, written with `context.temp` unless an allocator is given
+VR-0697	9.3	both	in force	`err.HasRoute(r route)` | whether the route has `r`, as §8.5
+VR-0698	9.3	both	in force	`err.Int(key)`, `err.Float(key)`, `err.Bool(key)`, `err.String(key)`, `err.TagOf(key)` | a value of the metadata and whether it is there with that type: an `int64`, a `float64`, a `bool`, a `string`, a `tag`. `Float` also gives an integer. The string is a view that lives as long as the error
+VR-0699	9.3	both	in force	`err.Keys()` | the keys of the metadata, in the order given, as a `[]string` that is a view and lives as long as the error; nil when there are none
+VR-0700	9.3	both	in force	`err.Trace()` | a `string`: the route, then a line for each step with the file and the line of its function, written with `context.temp` unless an allocator is given
+VR-0701	9.3	both	in force	`err.Clone()` | a copy made with `context.allocator` unless an allocator is given, which the caller frees
+VR-0702	9.3	both	in force	`err.Full()` | true when the error has its route and metadata; false for the reduced form of §9.4 (O23)
+VR-0703	9.3	both	in force	`err.Json()` | the error as JSON, a `[]byte` made with `context.allocator` unless an allocator is given, which the caller frees (§9.8)
+VR-0704	9.3	both	in force	A `tag` has `t.Name` (`UserAlreadyExists`) and `t.Func` (`UserRepo.Save`), and is compared with `==`.
+VR-0705	9.3	both	in force	it is kept in a variable, passed to a function, and is the key of a map.
+VR-0706	9.3	both	in force	it is equal to none, and its `Name` and `Func` are empty.
+VR-0707	9.3	front	in force	A tag is not compared with `nil`.
+VR-0708	9.3	both	in force	`nil error`.
+VR-0709	9.3	front	in force	The tag and the message are read like fields.
+VR-0710	9.3	front	in force	`err.Route` alone is no value.
+VR-0711	9.3	front	in force	`Route`, `Trace`, `Clone` and `Json` take the allocator as their one argument, `err.Route(a)`.
+VR-0712	9.3	both	in force	The trace has the route, and under it a line for each of its steps, with where the function of the step is declared;
+VR-0713	9.3	both	in force	the last line also has where the `fail` statement stands (P19):
+VR-0714	9.3	both	in force	A file is named by the import path of its package and its own name, with `std/` before a package of the standard library;
+VR-0715	9.3	both	in force	the package of a program has the import path of its directory in the module, and without a `vare.mod` the name of its directory.
+VR-0716	9.3	both	in force	The name does not depend on where the program was built or from which directory.
+VR-0717	9.3	both	in force	when its allocator is nil or has no memory, the copy is the reduced error.
+VR-0718	9.3	both	in force	The copy of a reduced error is that error and takes no memory.
+VR-0719	9.3	both	in force	A copy is one block, of the size that `fail` asked for.
+VR-0720	9.4	both	in force	`fail` asks `context.allocator` for one block that holds the steps of the route and the metadata;
+VR-0721	9.4	both	in force	string values are copied into it, so the error depends on nothing else.
+VR-0722	9.4	both	in force	The block remembers its allocator.
+VR-0723	9.4	both	in force	one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, and the bytes of the strings among the values (on a machine with 64 bits;
+VR-0724	9.4	both	in force	the alignment is that of a pointer).
+VR-0725	9.4	both	in force	it has the tag, the message, the file and line and the function, its route is that one function, and it has no metadata.
+VR-0726	9.4	both	in force	`fail` therefore always works and never calls the heap by itself.
+VR-0727	9.5	front	in force	`err == nil`, `err != nil`.
+VR-0728	9.5	front	in force	what they may have in common is their tag (`a.Tag == b.Tag`), and `a == b` is a diagnostic.
+VR-0729	9.5	front	in force	An error is therefore no key of a map, a struct or an array with one is not compared, and it does not satisfy `comparable`;
+VR-0730	9.5	both	in force	two interfaces that both hold an error panic when they are compared, as they do for a slice (§5.1).
+VR-0731	9.5	both	in force	a case is a `tag` (the error has that tag), a `route` (the route of the error has that route, as `err.HasRoute`, for the function that the switch stands in) or `nil`.
+VR-0732	9.5	both	in force	A case that names a tag, `Repo.Save.Exists`, is the tag, which is exact;
+VR-0733	9.5	both	in force	a case that names a function or a method is a route of one step (§8.6).
+VR-0734	9.5	both	in force	Cases are tried in order, and the first that holds is taken, so the longer route stands before the shorter.
+VR-0735	9.5	both	in force	A nil error takes `case nil`, or `default` when there is none.
+VR-0736	9.5	front	in force	There is no `fallthrough`, and a case that stands twice is a diagnostic.
+VR-0737	9.6	both	in force	a variable, a field, an element.
+VR-0738	9.6	both	in force	A variable of the type `error` holds the error that it has.
+VR-0739	9.6	both	in force	at the end of the block and at every `return`, `break`, `continue`, `fail` and failing `try` that leaves it.
+VR-0740	9.6	both	in force	The variable of an `if`, `for` or `switch` statement (`if err := f(); err != nil`) lives as long as the statement.
+VR-0741	9.6	both	in force	a variable that is declared after `defer arena.Destroy()` is freed before the arena goes, and a call that is deferred after the declaration still sees the error.
+VR-0742	9.6	both	in force	An error goes back to the allocator that it came from, which must still be there;
+VR-0743	9.6	both	in force	a reduced error (§9.4) has no memory, and freeing it does nothing.
+VR-0744	9.6	both	in force	in a field, an element, a package-level variable, an interface, a composite literal, or with `append`.
+VR-0745	9.6	both	in force	`err := s.last` takes the error out of the field.
+VR-0746	9.6	both	in force	the caller, or the code that stored it, with `free`.
+VR-0747	9.6	both	in force	**Replaced.** A place that gets an error frees the one that it held: `err = f()`, `s.last = err`, `m[k] = err`, `err = nil`.
+VR-0748	9.6	both	in force	**Lent.** An error is lent when it is an argument of a call.
+VR-0749	9.6	both	in force	The function called may read it and must not keep it;
+VR-0750	9.6	both	in force	to keep it, it stores `err.Clone()`.
+VR-0751	9.6	front	in force	storing it, returning it, passing it on with `fail`, freeing it, and assigning to the parameter are diagnostics.
+VR-0752	9.6	both	in force	the element and the interface still hold the error.
+VR-0753	9.6	front	in force	`for _, err = range errs` is a diagnostic, since `err` would be a second holder.
+VR-0754	9.6	front	in force	`s.last = v.(error)`, `return v.(error)` and `fail v.(error)` are diagnostics, and `v.(error).Clone()` is the error to keep.
+VR-0755	9.6	both	in force	The variable is lent also when the declaration names its type, `var err error = v.(error)`.
+VR-0756	9.6	both	in force	what `error(x)`, or a conversion of `x` to an interface, converts is moved as `x` itself would be, and where `x` is lent or is an assertion the diagnostics are those of `x`.
+VR-0757	9.6	both	in force	`free(v.(error))` frees the one that the interface holds, which must not be used after that.
+VR-0758	9.6	both	in force	**Thrown away.** The error of `_ = f()` and of `v, _ := f()` is freed at once, and so is an error that a call returns as a statement, `report()`.
+VR-0759	9.6	both	in force	The result of a call that is only looked at, `give().Message` or `log(give())`, is held until the block ends.
+VR-0760	9.6	both	in force	**By hand.** `free(err)` frees the error that a variable, a field or an element holds and leaves it nil;
+VR-0761	9.6	both	in force	it takes no allocator.
+VR-0762	9.6	both	in force	An error in a field, an element, a package-level variable or an interface is never freed by itself.
+VR-0763	9.6	both	in force	`try` moves the error to the caller.
+VR-0764	9.6	both	in force	**Generic code knows nothing of errors.** A value that a generic function or type has through a type parameter is copied as any other value is, never moved and never freed, also when the type argument is `error`.
+VR-0765	9.6	both	in force	`stack.Push(err)` leaves `err` nil, and `queue.Send(err.Clone())` gives the copy away.
+VR-0766	9.6	both	in force	`e := stack.Pop()` is a variable that does not free its error, because its type is the type argument, and `stack.Peek()` may give out an error that the stack still has.
+VR-0767	9.6	both	in force	Such an error is freed by hand, `free(e)`, or put into a variable that is declared as an error, `var e error = stack.Pop()`, which holds it from then on.
+VR-0768	9.7	front	in force	`New`, `NewErr`, `NewErrf`, `SetMetadata`, `RemoveMetadata`, `SetMessage`, sentinels, `Is`, `As`, `Unwrap`, `FromError`, `Async`, `AsyncRecover`.
+VR-0769	9.7	front	in force	several errors are a `[dynamic]error`.
+VR-0770	9.8	both	in force	**`err.Json(a)`** writes the error as one object of JSON, in memory of `a`, by default `context.allocator`, which the caller frees.
+VR-0771	9.8	both	in force	A nil error is the panic `nil error`.
+VR-0772	9.8	both	in force	each with its function, the type that it is a method of, and the last part of the import path of its package, the last two left out when there is none.
+VR-0773	9.8	both	in force	A step that `branch` made has its name alone, and a function literal the name of §8.1 as its function, `later.func1`.
+VR-0774	9.8	both	in force	the text goes to another program.
+VR-0775	9.8	both	in force	A reduced error (§9.4) has no steps and no values.
+VR-0776	9.8	both	in force	a string with the escapes of Go's `Marshal`, a tag as the string that names it, `Repo.Save.Exists`.
+VR-0777	9.8	both	in force	A whole float has `.0` behind it, `2.0`, so that it is read back as a float;
+VR-0778	9.8	both	in force	a float that JSON has no form for is the string `NaN`, `+Inf` or `-Inf`.
+VR-0779	9.8	both	in force	`error cant Malformed, TooLarge`.
+VR-0780	9.8	front	in force	The package `errors` is Varemara's own and has this one function;
+VR-0781	9.8	both	in force	**It is an error like any other.** It is one block of `a`.
+VR-0782	9.8	both	in force	the route stays the one that was read.
+VR-0783	9.8	both	in force	`Route`, `HasRoute`, `Trace`, `Full` and the reading of the values work on it.
+VR-0784	9.8	both	in force	a route is matched against them as text, by the rule of §8.5, and its trace has `(from outside)` where the file and the line of a step would stand, and no `fail at`.
+VR-0785	9.8	both	in force	it shares no beginning with the route of whoever reads it (§8.5), also when the first names are the same.
+VR-0786	9.8	both	in force	The route of one that was read without steps is the name of its tag alone.
+VR-0787	9.8	both	in force	it is no failure of the code under test.
+VR-0788	9.8	both	in force	the functions of the runtime that write the block are for the standard library alone.
+VR-0789	9.8	both	in force	**Without memory**, with a nil allocator or one that gives none, `FromJson` gives the reduced error (§9.4) of the program's tag, and `Clone` of an error from outside that has a tag of the program does the same;
+VR-0790	9.8	both	in force	for a tag from outside both give a reduced error with the tag `Lost`.
+VR-0791	9.8	both	in force	Such an error has the message `an error from outside that there was no memory for`.
+VR-0792	9.8	both	in force	**Its tag (P64).** When the program has exactly one tag of a `cant` list with that name at a function with the names of the last step, the function that failed (the function, the type and the last part of the path of its package), the error has that tag.
+VR-0793	9.8	both	in force	`back.Tag == Repo.Save.Exists` is true, and a `switch` on the tag takes its case.
+VR-0794	9.8	both	in force	That is so between two programs that were built from the same packages, and between a program and itself later.
+VR-0795	9.8	both	in force	`back.Tag.Name` and `back.Tag.Func` are the names that were read, it is equal to no other tag (not to one of the program, and not to the tag of another error from outside), and it lives as long as its error, as a string of the metadata does (§9.3).
+VR-0796	9.8	both	in force	A value of the metadata that is such a tag, `fail X(cause: back.Tag)` or the same in a `grow` statement, is a copy of the tag in the block of the new error or leaf, which therefore depends on nothing else (§9.4).
+VR-0797	9.8	both	in force	both are read back with a tag from outside.
+VR-0798	9.8	both	in force	text that is no JSON, or no object with a `Tag` that is a string;
+VR-0799	9.8	both	in force	also a member or a name of another kind than its place asks for, a number that no `float64` holds, and values nested more than 10000 deep, as in Go's `encoding/json`.
+VR-0800	9.8	both	in force	The error has the place in the text under `offset` and what was wrong under `why`.
+VR-0801	9.8	both	in force	more than 1024 steps, more than 1024 values, or more than 1 MB (1048576 bytes) of text.
+VR-0802	9.8	both	in force	A key that is not known is skipped, and the key of a member is compared without the case of its letters;
+VR-0803	9.8	both	in force	of two members, or two values, with one name the last one counts.
+VR-0804	9.8	both	in force	A whole number among the values is an integer and another number a float;
+VR-0805	9.8	both	in force	an object, an array or `null`, which a Go program may have written, is kept as the string of its JSON;
+VR-0806	9.8	both	in force	a number that a Go program wrote and that is whole is an integer.
+VR-0807	9.8	both	in force	The text of `OriginalErr`, when it is not empty, is the value of the key `OriginalErr`, unless the metadata has that key.
+VR-0808	9.8	both	in force	`json.Marshal` of a struct with a field of the type `error` does what it did before;
+VR-0809	10.1	both	in force	the tag, the metadata, the tick of the tree and the route of §8.5.
+VR-0810	10.1	front	in force	`Tag` must be in the `grows` list of this function.
+VR-0811	10.1	both	in force	The values are those of `fail`.
+VR-0812	10.1	both	in force	When `context.fate` is nil the statement does nothing, and its values are not evaluated.
+VR-0813	10.1	front	in force	an error and an outcome of one function have different names.
+VR-0814	10.1	front	in force	`fail` takes a tag of the `cant` list, `grow` one of the `grows` list.
+VR-0815	10.1	front	in force	An outcome that no `grow` statement of its function grows is a diagnostic, as a tag that no `fail` uses (§6).
+VR-0816	10.1	front	in force	A function literal that grows has a `grows` list of its own;
+VR-0817	10.1	front	in force	the tags of the function around it are not its tags.
+VR-0818	10.1	front	in force	An outcome is named as a tag of an error is, `Orc.hurt.Damaged`, and is a value of the type `tag`.
+VR-0819	10.1	front	in force	A function type and a method of an interface may write a `grows` list.
+VR-0820	10.1	front	in force	a function value of the type `func()` holds a function that grows.
+VR-0821	10.1	both	in force	The leaf copies the strings among its values into the memory of the tree.
+VR-0822	10.1	both	in force	No memory for a leaf is a panic.
+VR-0823	10.2	both	in force	`context.fate` has the type `*destiny.Tree`.
+VR-0824	10.2	both	in force	the routes of leaves grown by `F` and by what it calls start with `F`.
+VR-0825	10.2	both	in force	A function further in that assigns it again is the root for what it calls, with the tree that it assigned; when it returns, the tree and the root of its caller are back (§11.1).
+VR-0826	10.2	both	in force	`context.fate = nil` stops the recording for what the function calls.
+VR-0827	10.2	both	in force	the values of a leaf are never pointers (§9.2), and its strings are copies.
+VR-0828	10.2	both	in force	a thread keeps the tree of the function that started it.
+VR-0829	10.2	both	in force	it runs after it, with the tree still in the context, so `defer os.RemoveAll(dir)` above the line that makes the tree grows on a freed tree.
+VR-0830	10.2	both	in force	**On a thread, and under a place.** A thread starts with the tree of the function that started it (§12.1), and a `resume` block keeps the tree of its function.
+VR-0831	10.2	both	in force	the place remembers which of its steps set the fate.
+VR-0832	10.2	both	in force	A function under the place that assigns `context.fate` is the root from there on.
+VR-0833	10.2	both	in force	free the timer before the tree.
+VR-0834	10.2	both	in force	Where no function of the route set the fate, a thread that was started without the package `thread`, the route of a leaf is the whole route.
+VR-0835	10.2	front	in force	A package that has a `grow` statement or names `context.fate` has the package `destiny` without importing it.
+VR-0836	10.2	front	in force	To name something of it, `destiny.NewTree()`, it imports the package as any other.
+VR-0837	10.3	both	in force	`NewTree`, `Tick`, `HasRoute`, `Routes`, `Counts`, `TagCounts`, `CountsBy`, `Find`, `Sequels`, `SequelCounts`, `Never`, `Ends`, `Only`, `Without`, `Tagged`, `Where`, `During`, `Around`, `First`, `Last`, `Filter`, `Leaves`, `Len`, `String`, the tape (`Start`, `Input`, `Takes`, `TakeAt`, `ReadStart`, `ReadInput`, `Diverged`), `Dump`, `Load`, and the command that reads recordings.
+VR-0838	10.3	front	in force	A function that took a route as a string takes a `route`.
+VR-0839	10.3	front	in force	`Grow` is the statement `grow`. `Branch` is `branch`. `Fork` and `Here` are gone: a new thread starts with a copy of the context, `here` and `resume` carry a route to a later moment, and assigning `context.fate` sets the root.
+VR-0840	10.3	both	in force	every tag that a `grow` statement of a function of the program (§16.5) grows, the packages in the order of the imports and the tags of each in the order of its source, each written as its function and its name, `Orc.hurt.Damaged`.
+VR-0841	10.3	both	in force	The compiler writes that list as constant data into a program that asks (§21).
+VR-0842	10.3	both	in force	`Door.toggle.Opened` and `Gate.toggle.Opened` are two outcomes.
+VR-0843	10.3	both	in force	A tree is made with `context.allocator` and freed with `tree.Free()`.
+VR-0844	10.3	both	in force	a tree in memory of the allocator it is given, with a copy of every leaf that it has and of the metadata of each, which the caller frees with `Free`.
+VR-0845	10.3	both	in force	A part does not need the tree it was cut from, and either may be freed first; a leaf that grows on one does not appear on the other, and a part goes on from the tick that its tree was in.
+VR-0846	10.3	both	in force	**The allocator of a filter or a question** is its last parameter, `a mem.Allocator = context.allocator`, for `Filter`, `Only`, `Without`, `During`, `Around`, `First` and `Last`.
+VR-0847	10.3	both	in force	they take the memory of `context.allocator`, and each has a second form with the allocator first, `TaggedIn(a, tags...)`, `WhereIn`, `SequelsIn`, `SequelCountsIn`, `NeverIn`, `EndsIn` (§11.2).
+VR-0848	10.3	both	in force	a number of any type is one number (3, `int64(3)` and 3.0 are equal), a string is no number, a tag equals the string that names it (`"Orc.hurt.Damaged"`), and a float that JSON has no form for is the word `NaN`, `+Inf` or `-Inf`.
+VR-0849	10.3	both	in force	nil given to `Where` equals the `null` that a recording of the Go package may have, and no string does.
+VR-0850	10.3	both	in force	Any other value that metadata cannot hold (a struct, a slice, a pointer) equals nothing.
+VR-0851	10.3	both	in force	the route of the question that the next leaf is along, the name of its tag when the question named none, and the empty route when nothing followed.
+VR-0852	10.3	both	in force	`SequelCounts` is a `map[route]int`.
+VR-0853	10.3	both	in force	`Sequels` and `SequelCounts` with no leaf along the route, `Never` when everything happened, each of the two lists of `Ends`, and a part of a nil tree.
+VR-0854	10.3	both	in force	`Leaves(a)` is a copy of the list of leaves in memory of `a`, by default `context.allocator`, which the caller frees;
+VR-0855	10.3	both	in force	the leaves themselves belong to the tree and live until it is freed.
+VR-0856	10.3	both	in force	`At(i)` is the leaf with the number `i`, for a loop over `Len()` that takes no memory.
+VR-0857	10.3	both	in force	A leaf has `Tag`, the name of its tag; `TagFunc`, the function that the tag belongs to as a route names it, since two functions may each have a tag with one name (§6); and `Tick`.
+VR-0858	10.3	both	in force	`Int(key)`, `Float(key)`, `Bool(key)`, `String(key)`, `TagOf(key)` and `Keys()`.
+VR-0859	10.3	both	in force	`Route(a)` is its route as text, by default in `context.temp`, and `HasRoute(r)` asks without taking memory.
+VR-0860	10.3	both	in force	a leaf is one block, and one more when it has metadata.
+VR-0861	10.3	both	in force	The names of the steps become text only when a route is asked for.
+VR-0862	10.3	both	in force	The functions that read a tree return a list or a map that the caller frees (`Routes(a)`, `Find(r, a)`, `Counts(a)`, `TagCounts(a)`, `CountsBy(key, a)`, each with `context.allocator` as the default), and `HasRoute(r)` takes nothing.
+VR-0863	10.3	both	in force	the text of a route is written once for each tag at each path, the first time it is asked for, and so is the text of a value of the metadata that is no string.
+VR-0864	10.3	both	in force	`Counts` has the type `map[route]int`, with the routes of `Routes` in their order.
+VR-0865	10.3	both	in force	`CountsBy` writes a number as JSON does (3 and 3.0 are both `3`), a bool as `true` or `false`, and a tag as a route names it, `Orc.hurt.Damaged`.
+VR-0866	10.3	both	in force	`String(a)` is the drawing as one block of `a`, by default `context.temp`.
+VR-0867	10.3	both	in force	Two steps with one name are one line of it, as two copies of a generic function are, and a value of the metadata is written as `println` writes it.
+VR-0868	10.3	both	in force	one line of JSON for each call, with the paths of its leaves and the leaves.
+VR-0869	10.3	both	in force	A step is written with its function, the type it is a method of, and the last part of the import path of its package; a tag of the metadata as the string that names it; a float that JSON has no form for as the word `NaN`, `+Inf` or `-Inf`.
+VR-0870	10.3	both	in force	a leaf that the program still holds is not read afterwards.
+VR-0871	10.3	both	in force	When the writer fails the tree keeps both, and the error says how many leaves under `leaves`.
+VR-0872	10.3	both	in force	a line that names one past 1<<62, or a negative one on the tape, is wrong, since the ticks of a tree could not go on from it, and `FromJson` leaves out what names one.
+VR-0873	10.3	both	in force	when a line is wrong, the tree is freed, and the error has the number of the line under `line` and what was wrong under `why`.
+VR-0874	10.3	both	in force	that is how the recording of a game that crashed while writing is read.
+VR-0875	10.3	both	in force	A leaf that was read back is read as any other.
+VR-0876	10.3	both	in force	a route is matched as text, `TagFunc` is the last step of its route, and `Never()` takes it for the outcome with its name at that function.
+VR-0877	10.3	both	in force	A whole number of its metadata is an integer, any other number a float.
+VR-0878	10.3	both	in force	A value that metadata cannot hold, an object, an array or `null`, which a recording of the Go package may have, is the string of its JSON, and is written back by `Dump` as the value it was.
+VR-0879	10.3	both	in force	The string has a mark in front that `String` leaves out;
+VR-0880	10.3	both	in force	a string that starts with the mark and has anything but one object, one array or `null` behind it is a string like any other, so that no string can put something else into what a tree writes.
+VR-0881	10.3	both	in force	**By one call (O40).** `tree.Json(a)` is the tree as one object of JSON, the line that `Dump` writes for all of it, without the end of the line, in memory of `a`;
+VR-0882	10.3	both	in force	it frees nothing of the tree, and a nil tree is `{"Paths":[],"Leaves":[]}`.
+VR-0883	10.3	both	in force	A value of the tape that JSON could not hold is not on it (`Dump` says so).
+VR-0884	10.3	both	in force	`*Tree cant Malformed, TooLarge`, and there is no tree when it fails.
+VR-0885	10.3	both	in force	it is kept as a leaf of a recording is (below), it keeps its tick when the tree is not past it, and the tree goes on to that tick, otherwise it gets the tick of the tree;
+VR-0886	10.3	both	in force	it belongs to the tree.
+VR-0887	10.3	both	in force	All of the text is checked before anything of it goes into the tree.
+VR-0888	10.3	both	in force	A nil tree grows nothing, and the leaf is nil.
+VR-0889	10.3	both	in force	a text that is not of the form (for `LeafFromJson` a leaf without a `Tag` or without a step, and a tick past 1<<62), more than 1 MB of text, a path of more than 1024 steps or a leaf with more than 1024 values.
+VR-0890	10.3	both	in force	A step that `branch` named has its name alone, so a leaf that was read back under it is not, for `Never()`, an outcome of the function that called `branch`, as after `Load`.
+VR-0891	10.3	both	in force	`ToJson(a)` returns the tree as a `TreeJson`, the type of the Go package with its field names, which `encoding/json` writes as the line that `Dump` writes;
+VR-0892	10.3	both	in force	all of it is memory of one arena over `a`, which its `Free` gives back.
+VR-0893	10.3	both	in force	A value of its metadata is a pointer to the value.
+VR-0894	10.3	both	in force	`FromJson(tj, a)` makes a tree of one.
+VR-0895	10.3	both	in force	**The tape** is kept as the Go package keeps it.
+VR-0896	10.3	both	in force	`Start(v)` begins a take in the tick that the tree is in, and `Input(v)` is the input of that tick;
+VR-0897	10.3	both	in force	both write `v` as JSON at once (`encoding/json`, §17), into memory of the tree, so the value may change afterwards.
+VR-0898	10.3	both	in force	Equal inputs of ticks that follow each other are stored once, with the number of ticks.
+VR-0899	10.3	both	in force	`Dump` writes the tape of the leaves that it writes on the same line (`"Starts"` and `"Inputs"`, as the Go package names them), and `Load`, `ToJson` (`TreeJson.Starts`, `TreeJson.Inputs`, each value a `json.RawMessage`) and `FromJson` carry it.
+VR-0900	10.3	both	in force	`Takes(a)` returns the takes of the tree in their order, a list of `a` that `destiny.FreeTakes(takes, a)` gives back;
+VR-0901	10.3	both	in force	`TakeAt(tick, a)` returns the take of a tick, or nil, freed with its `Free`.
+VR-0902	10.3	both	in force	its start value, its inputs and what it knows of its leaves are memory of one arena over `a`, so `Dump` and more leaves on the tree do not change it.
+VR-0903	10.3	both	in force	`Diverged` needs that tree alive.
+VR-0904	10.3	both	in force	Inputs from before the first `Start` are a take without a start value.
+VR-0905	10.3	both	in force	`ReadStart(into, a)` and `ReadInput(tick, into, a)` fill a pointer as `json.Unmarshal` does, with memory of `a` (§17.1), and return false when there is nothing to read.
+VR-0906	10.3	both	in force	the first when the value does not fit what it is read into, with the tag of the error of `encoding/json` under `cause`;
+VR-0907	10.3	both	in force	the second when the value that `Start` or `Input` was given was one that JSON cannot hold (a `NaN`, a map with a key that is no string or number).
+VR-0908	10.3	both	in force	Both have the tick under `tick`.
+VR-0909	10.3	both	in force	they are called in every tick of a game and cannot fail.
+VR-0910	10.3	both	in force	The tree remembers the tick, the take that covers it fails to read it, and `Dump`, which is `cant DumpWriteFailed, TapeEncodeFailed`, writes everything else and then fails once with the first such tick.
+VR-0911	10.3	both	in force	`Diverged(replay, a)` compares the take with the tree of a game that played it again and returns nil, or a `*Divergence` with the first tick that differs and the routes that are `Missing` and `Extra` there, as `[]route`, sorted, in an arena over `a` that its `Free` gives back.
+VR-0912	10.3	both	in force	a divergence needs neither tree.
+VR-0913	10.3	both	in force	A sequel (`Sequels`, `SequelCounts`) does not cross the start of a take: what happened in the next game did not come of this one.
+VR-0914	10.3	both	in force	The package does not use `encoding/json` for its file, only for the values of the tape.
+VR-0915	10.3	both	in force	A tree is safe to use from several threads.
+VR-0916	10.4	both	in force	Nothing is recorded unless the program asks for it.
+VR-0917	10.4	both	in force	Off | `context.fate` is nil, which it is until the program assigns it | none
+VR-0918	10.4	both	in force	On, kept in memory | `context.fate` holds a tree that is never dumped | grows for as long as the tree lives; what tests use
+VR-0919	10.4	both	in force	On, dumped | the program calls `Dump` from time to time | bounded: the tree forgets what it wrote
+VR-0920	10.4	both	in force	Off, a `grow` statement is a nil check, and its values are not evaluated (§10.1).
+VR-0921	10.4	both	in force	The assignment holds for the function that made it and for what it calls (§11.1), so one part of a program records and another does not.
+VR-0922	10.4	both	in force	A function stops the recording below itself with `context.fate = nil`.
+VR-0923	10.4	both	in force	The tracking of the route (§8.2) does not depend on any of this: it always runs, because errors need it, and so recording can start at any moment.
+VR-0924	10.4	both	in force	The tape is recorded only when the program calls `Start` and `Input`.
+VR-0925	10.4	both	in force	they are checked as always and then left out of the C, values included.
+VR-0926	10.4	both	in force	`grows` lists, `branch`, `here`, `resume`, assignments to `context.fate`, and the package `destiny`, which still reads recordings.
+VR-0927	10.4	both	in force	A tree in such a program never gets a leaf.
+VR-0928	10.4	front	in force	The flag belongs to `build` and `run`;
+VR-0929	10.4	front	in force	`varemara test` refuses it, because the tests of the routes of a tree would all fail.
+VR-0930	11.1	both	in force	`context` is a value that every function receives from its caller without it being written.
+VR-0931	11.1	both	in force	`context.allocator` | `mem.Allocator` | where memory is taken when no allocator is named (§11.3)
+VR-0932	11.1	both	in force	`context.temp` | `mem.Allocator` | scratch memory, freed all at once with `freeAll(context.temp)`
+VR-0933	11.1	both	in force	`context.fate` | `*destiny.Tree` | where `grow` adds leaves
+VR-0934	11.1	both	in force	`context.cancel` | `*cancel.Token` | what a function that waits (a read from a socket, a sleep) watches to stop early (§17.3)
+VR-0935	11.1	both	in force	An assignment to a field holds for the rest of the function and for everything it calls from then on.
+VR-0936	11.1	both	in force	It ends when the function returns;
+VR-0937	11.1	both	in force	the caller's context is as before.
+VR-0938	11.1	front	in force	The route is part of the context too, and is read with `here()` only.
+VR-0939	11.1	front	in force	it is not assigned, passed, stored or compared.
+VR-0940	11.1	front	in force	a pointer to it would outlive the function whose context it is.
+VR-0941	11.1	both	in force	A function literal is a function of its own. It has the context of whoever calls it, not of the function it is written in, and what it assigns ends when it returns.
+VR-0942	11.1	both	in force	The variables of the packages get their values with the context that `main` starts with, and so do the functions `init`: what one assigns to the context ends when it returns (§6).
+VR-0943	11.1	both	in force	At the start of `main`, `context.allocator` is the heap of the runtime, safe for several threads, and `context.temp` is an arena of the main thread.
+VR-0944	11.1	both	in force	A thread started with `thread.Start` has the context of that call, with a temporary arena of its own.
+VR-0945	11.2	both	in force	`new(T)` returns a `*T` to zeroed memory.
+VR-0946	11.2	both	in force	`make([]T, n)` and `make([]T, n, cap)` return a slice of `n` zero elements over memory for `cap` of them.
+VR-0947	11.2	both	in force	The length and the capacity are integers of any type;
+VR-0948	11.2	both	in force	one below zero, a capacity below the length and more elements than memory can hold are a panic (`make: length -1 out of range`).
+VR-0949	11.2	both	in force	A value of no bytes (`new(struct{})`, `make([]T, 0)`) takes nothing from an allocator: its address is the same for all of them, and `free` gives nothing back for it.
+VR-0950	11.2	front	in force	`new(T, a)`, `make([]T, n, a)`, `make([]T, n, cap, a)`, `make(map[K]V, a)`, `clone(f, a)`, `here(a)`.
+VR-0951	11.2	both	in force	A function of the library that returns new memory has an allocator as its last parameter, with the default `context.allocator`;
+VR-0952	11.2	both	in force	where a `...` parameter stands in the way, a second function with the suffix `In` takes the allocator first (`fmt.SprintfIn(a, format, args...)`).
+VR-0953	11.2	both	in force	A dynamic array and a map keep the allocator they were made with.
+VR-0954	11.2	both	in force	they do not remember where they came from), a dynamic array, a map, a cloned function (these three through the allocator that they hold, so `free` takes none for them), a place or an error (through the allocator that it holds;
+VR-0955	11.2	both	in force	the variable is left nil, §9.6).
+VR-0956	11.2	both	in force	the length is asked when the program runs, and nothing is called.
+VR-0957	11.2	both	in force	A slice is freed by the address of its first element, so it must start where the slice of `make` started.
+VR-0958	11.2	both	in force	a part of another string (`s[i:j]`, the result of `strings.TrimSpace`) is not freed.
+VR-0959	11.2	both	in force	The built-in does no origin check.
+VR-0960	11.2	both	in force	A tracking allocator reports an unknown address as a bad free.
+VR-0961	11.2	front	in force	`vet` checks the cases of §27.3.
+VR-0962	11.2	front	in force	`invalid argument: ... for built-in free: a constant string is no memory of an allocator`.
+VR-0963	11.2	both	in force	`free(x)` uses the allocator that the context has when `free` runs.
+VR-0964	11.2	both	in force	what was allocated just before goes back to where it came from, whatever the function assigns to `context.allocator` afterwards.
+VR-0965	11.2	both	in force	`freeAll(a)` frees everything an allocator gave out, when the allocator can do that: it calls `a.FreeAll()`.
+VR-0966	11.2	both	in force	`new`, `make`, `clone` and `here` panic when the allocator returns no memory (`out of memory`).
+VR-0967	11.2	both	in force	`p, ok := new(T)`, `s, ok := make([]T, n)`, `g, ok := clone(f)` and `p, ok := here()` give nil and false (P12).
+VR-0968	11.2	both	in force	An allocator that is nil has no memory.
+VR-0969	11.2	front	in force	In `make([]T, n, x)` the argument `x` is the capacity when it is a number, and the allocator otherwise.
+VR-0970	11.2	front	in force	`p := new(T); *p = T{...}; return p`.
+VR-0971	11.2	front	in force	A view of such a variable is gone with it, so three results more are diagnostics, which say to take the memory from an allocator with `make`:
+VR-0972	11.2	front	in force	a slice literal, the empty one included, of a slice type by its underlying type: `cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make`;
+VR-0973	11.2	front	in force	a slice of an array of the function, a parameter and a receiver included (`a[:]`, `a[i:j]`, every form of it, also with the address written in front, `(&a)[:]`, and `(&[3]int{1, 2, 3})[:]`, which is reported as a slice of a literal is): `cannot return a slice of a.rows: a is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make`;
+VR-0974	11.2	front	in force	`cannot return a slice of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make`.
+VR-0975	11.2	front	in force	`slice of unaddressable value`, as in Go.)
+VR-0976	11.2	front	in force	a variable that holds a view (`s := []int{1}; return s`), a literal inside a call, a slice of a slice and a slice of what a pointer leads to (`return p.arr[:]`, `p := &a; return p[:]`) are not reported, and a pointer or a view that leaves a function another way is the program's mistake (§7.1).
+VR-0977	11.2	front	in force	In a function literal the variables that count are those of the literal.
+VR-0978	11.3	both	in force	`new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`;
+VR-0979	11.3	both	in force	`append` and an assignment to a map element, through the allocator the value holds;
+VR-0980	11.3	both	in force	a literal of a dynamic array or of a map that has elements, which is the appends and the assignments that it stands for, through `context.allocator`;
+VR-0981	11.3	both	in force	`fail`, through `context.allocator` (§9.4);
+VR-0982	11.3	both	in force	and functions of the standard library, through their allocator parameter.
+VR-0983	11.3	both	in force	No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.
+VR-0984	11.4	both	in force	`mem.Allocator` is an interface with the methods `Alloc`, `Free`, `Resize` and `FreeAll`.
+VR-0985	11.4	both	in force	any type with the four methods is one.
+VR-0986	11.4	both	in force	`Alloc` returns `size` bytes whose address is a multiple of `align`, a power of two, with every byte zero.
+VR-0987	11.4	both	in force	a block of no bytes has an address too.
+VR-0988	11.4	both	in force	`Free` gives back a block that `Alloc` or `Resize` of the same allocator returned.
+VR-0989	11.4	both	in force	`Free(nil)` does nothing.
+VR-0990	11.4	both	in force	`Resize` makes the block at `p`, of `oldSize` bytes, `newSize` bytes long and returns where it is now.
+VR-0991	11.4	both	in force	The bytes that both sizes have stay, and the new ones are zero.
+VR-0992	11.4	both	in force	When it returns nil there is no memory, and the block at `p` is as before.
+VR-0993	11.4	both	in force	`Resize` of nil is `Alloc`.
+VR-0994	11.4	both	in force	`FreeAll` gives back every block at once, for an allocator that can: an arena can, and the heap, which does not know its blocks, does nothing.
+VR-0995	11.4	both	in force	No memory is nil in every build.
+VR-0996	11.4	both	in force	The heap refuses a block of more than half of what an address can reach by itself, and for every other size the answer is the system's, also for a block that the program never uses (§16.5).
+VR-0997	11.4	front	in force	a program and the messages of the compiler use that one.
+VR-0998	11.4	both	in force	the heap | `mem.Heap()` | general use; `context.allocator` at the start of `main`
+VR-0999	11.4	both	in force	pages | `mem.Pages()` | every block is whole pages taken from the system and given back to it by `free`; large buffers, and memory under another allocator. `mem.PageSize()` is the size of a page
+VR-1000	11.4	both	in force	an arena | `mem.NewArena(chunkSize, backing)` | many blocks that are freed together; it takes chunks from `backing`. `context.temp` is one
+VR-1001	11.4	both	in force	a bump allocator over a buffer | `mem.NewFixed(buf)` | blocks of any size from memory the program gives, one after the other, with no other allocator under it; `free` gives back only the last block, `freeAll` all of them
+VR-1002	11.4	both	in force	a buffer first, another allocator after | `mem.NewStackFallback(buf, backing)` | small work stays in `buf`, usually an array of the function, and only what does not fit goes to `backing`
+VR-1003	11.4	both	in force	a pool | `mem.NewPool(buf, blockSize, align)` | blocks of one size from memory the program gives; a block that is freed is used again
+VR-1004	11.4	both	in force	a tracking allocator | `mem.NewTracking(backing, routes)` | wraps another one and remembers, for every block, its size and, with `routes` set, the route that allocated it; the tests use it to find leaks (§15)
+VR-1005	11.4	both	in force	a failing allocator | `mem.NewFailing(n, backing)` | passes the first `n` allocations on to `backing` and refuses every later one, so that a test can run each path where memory runs out
+VR-1006	11.4	both	in force	a lock over another allocator | `mem.NewLocked(backing)` | passes every call on to `backing`, one at a time, under a mutex of the system: it makes an allocator that is not safe for several threads, an arena, safe for them (§12.1)
+VR-1007	11.4	both	in force	The heap and the pages are safe for several threads.
+VR-1008	11.4	both	in force	An allocator that a program makes (an arena, a pool, a bump allocator, the others) is not, unless it is made so.
+VR-1009	11.4	both	in force	`mem.Heap` and `mem.Pages` do not exist in a freestanding program (§13.1);
+VR-1010	11.4	both	in force	the allocators over a buffer do.
+VR-1011	11.4	both	in force	`mem.NewArena` and `mem.NewTracking` return a pointer (`*mem.Arena`, `*mem.Tracking`), nil when there is no memory for it, and `Destroy` gives everything back.
+VR-1012	11.4	both	in force	The pointer is a `mem.Allocator` as it is.
+VR-1013	11.4	both	in force	`mem.NewFixed`, `mem.NewStackFallback`, `mem.NewPool` and `mem.NewFailing` return a value, and the allocator is the address of the variable that holds it, which `Allocator()` returns.
+VR-1014	11.4	both	in force	Such a variable stays where it is while its blocks are in use;
+VR-1015	11.4	both	in force	a copy of it is another allocator over the same memory.
+VR-1016	11.4	both	in force	Every `backing` parameter has the default `context.allocator`.
+VR-1017	11.4	both	in force	`*mem.Arena` | `Allocator()`; `Reset()`, which is its `FreeAll`: every block is free, the first chunk is kept and the others go back; `Used()`; `Destroy()`
+VR-1018	11.4	both	in force	`mem.Fixed` | `Allocator()`; `Reset()`, its `FreeAll`; `Used()`; `Owns(p)`, whether an address lies in the buffer; `BeginCheck()` and `EndCheck()`, the check under the address sanitizer (§27.4)
+VR-1019	11.4	both	in force	`mem.StackFallback` | `Allocator()`, `Used()`, `Owns(p)`, `BeginCheck()` and `EndCheck()` (§27.4, for the buffer). Its `FreeAll` makes the buffer free and nothing else: a block that came from `backing` is freed one by one
+VR-1020	11.4	both	in force	`mem.Pool` | `Allocator()`, `Blocks()`, `InUse()`, `BlockSize()`, `BeginCheck()` and `EndCheck()` (§27.4). `NewPool` takes the alignment of the blocks as its last argument, 16 when it is left out (a vector of 256 bits needs 32). The size of a block is rounded up to a multiple of it, and a block serves every alignment up to it; `Alloc` returns nil for more of either, and `Resize` for a size above a block
+VR-1021	11.4	both	in force	`*mem.Tracking` | `Allocator()`; `Live()` and `Bytes()`, the blocks in use and their bytes; `Leaks(a)`, the same blocks as a `[]mem.Leak` (`Size`, and `Route`, which ends with the function that asked for the memory) in the order of their allocation; `DoubleFrees()`, and `BadFrees(a)`, the routes of those frees as a `[]route`; `Guard()`, which makes it safe for several threads from then on (the four methods of an allocator and the counts hold a mutex of the system; `Leaks` and `BadFrees` are asked when no other thread uses it), and reports whether the system had a mutex; `Destroy()`. A `Free` or a `Resize` of an address that is no block in use is counted and not passed on. Its `FreeAll` frees its blocks one by one and does not call the `FreeAll` under it, where its own notes are. `Leaks` and `BadFrees` return one block of `a`, the slice with the texts of its routes behind it, which the caller frees with the slice. The routes are kept only by a Tracking that was made with `routes` set (`mem.NewTracking(backing, true)`): each costs one more block of the allocator under it, and a block that grows keeps the route that allocated it. `EnableHistory(n)` (§27.1) makes it keep the last `n` blocks that were freed, and explain the first `n` invalid frees and resizes; it needs a fresh Tracking made with routes: no block in use, no invalid operation and no history yet. It returns false, and the Tracking is as it was, for such a Tracking that is not fresh, for a negative `n`, for a count whose records cannot be one block, and when the allocator under it has no memory for the ring, which is one block that `Destroy` gives back with all the rest of the history; `n` of 0 returns true and leaves the history off. `HistoryCap()`, `Retained()`, `Evicted()`, `Reused()` (the records dropped because their memory was given out again, §27.1) and `Omitted()` count the history, and `Released(a)` and `Incidents(a)` read it as a `[]mem.Release` and a `[]mem.Incident` in one block of `a` that the caller frees with the slice, as `Leaks` does; a route that reads empty is unavailable. In the program of a test that keeps a history (`varemara test -mem-history N`, §27.2) a Tracking that has one also stores, with each route it keeps, the source position of the operation that asked, a `mem.Pos` (`File`, `Line` and `Col` as a diagnostic has them; a `Line` of 0 is unavailable, as it is in every other program): `Leak.Site`, `Release.AllocSite` and `FreedSite`, `Incident.AllocSite`, `FreedSite` and `AskedSite`, and `BadSites(a)`, one `Pos` for each route of `BadFrees`, in one block of `a` as the others are (step 55.2)
+VR-1022	11.4	both	in force	`mem.Failing` | `Allocator()`; `Allocations()`, how many allocations were asked for, a `Resize` to a larger size being one; `Refused()`
+VR-1023	11.4	both	in force	`*mem.Locked` | `Allocator()`; `Destroy()`. Its own memory, a few words and the mutex, is a block of the heap, so a `FreeAll` of the allocator under it leaves it whole; `NewLocked` returns nil when there is no memory or no mutex. What is asked of the allocator under it directly is not guarded
+VR-1024	11.4	both	in force	In an arena, a `Fixed` and the buffer of a `StackFallback`, the block that was given out last is the only one that `Resize` makes longer where it is, and in the last two the only one that `Free` gives back.
+VR-1025	11.4	both	in force	A dynamic array that is alone at the end of one grows without a copy.
+VR-1026	11.4	both	in force	one byte costs two pages.
+VR-1027	11.4	both	in force	The address of a block is a multiple of the size of a page, and an alignment above that is not served (nil).
+VR-1028	11.4	both	in force	A block of no bytes of a `Fixed` takes one byte, so that no two blocks have the same address.
+VR-1029	11.4	front	in force	`mem.KB`, `mem.MB` and `mem.GB` are untyped constants.
+VR-1030	11.4	both	in force	`Alloc` returns zero bytes, and `Resize` keeps the old ones.
+VR-1031	11.5	both	in force	`index out of range [5] with length 3`.
+VR-1032	11.5	both	in force	`slice bounds out of range [2:9] with capacity 8`.
+VR-1033	11.5	both	in force	`slice bounds out of range [:4:1] with capacity 5`.
+VR-1034	11.5	both	in force	`-no-bounds-check` removes these checks.
+VR-1035	11.5	both	in force	The rules for allocation, copies, views, moves of errors and cleanup stay the same.
+VR-1036	12	front	in force	The language has no statement for threads and no channels (O10, P15).
+VR-1037	12.1	both	in force	`Start` runs `f` on a new thread of the operating system.
+VR-1038	12.1	both	in force	one for the `Thread`, one for a clone of `f` (§5.2), and one for the route of the function that calls `Start` (`here(a)`, §8.4).
+VR-1039	12.1	both	in force	The thread works on its own copies of the variables that `f` uses, as they are when `Start` is called.
+VR-1040	12.1	both	in force	a thread that writes to a variable of its starter writes to its copy.
+VR-1041	12.1	both	in force	a function literal that `f` makes later and that uses only variables of the starter sees the originals (§5.2), as for a task of a `Pool` (§26.12).
+VR-1042	12.1	both	in force	When there is no memory for one of the blocks, or the system has no thread to give, `Start` gives back what it took and fails with `StartFailed`.
+VR-1043	12.1	both	in force	That error has the route of the function that called `Start` (§12.3).
+VR-1044	12.1	both	in force	A nil `f` is a panic.
+VR-1045	12.1	both	in force	the same allocator and fate, a temporary arena of its own, and the route of the function that called `Start`.
+VR-1046	12.1	both	in force	The routes of what the thread does continue the route of what started it.
+VR-1047	12.1	both	in force	the heap, which it is when `main` starts, or another one behind `mem.NewLocked` (§11.4).
+VR-1048	12.1	both	in force	A tracking allocator is made safe with `Guard()`.
+VR-1049	12.1	both	in force	`Join` waits for the thread, frees what `Start` took, on the thread that joins, and returns the error that `f` ended with, or nil.
+VR-1050	12.1	both	in force	The caller holds that error (§9.6).
+VR-1051	12.1	both	in force	it frees itself when it ends, and its error is freed unread.
+VR-1052	12.1	both	in force	The allocator of a detached thread is one that is safe for several threads.
+VR-1053	12.1	both	in force	A thread is given up once, with `Join` or with `Detach`, and the `*Thread` is not used after that.
+VR-1054	12.1	both	in force	A second `Join` or `Detach` is a panic while the thread still runs;
+VR-1055	12.1	both	in force	after that the `Thread` is memory that was freed.
+VR-1056	12.1	both	in force	The program ends when `main` returns, whatever its threads are doing.
+VR-1057	12.1	both	in force	for many short tasks, where `Start` is for one long one.
+VR-1058	12.1	both	in force	It is Varemara's own; Go has no such type, and it is not there in a freestanding program (`context.cancel` is not, §17.3).
+VR-1059	12.1	both	in force	`NewPool(n, a)` starts `n` threads with `Start`.
+VR-1060	12.1	both	in force	`n` below 1 is the panic `thread: NewPool with no threads`.
+VR-1061	12.1	both	in force	It takes one block of `a` for the pool and the list of its threads, and what `Start` takes for each thread;
+VR-1062	12.1	both	in force	`a` is safe for several threads, as for `Start` of a detached thread.
+VR-1063	12.1	both	in force	When a thread cannot be started, the ones that run are ended and joined, the block is freed, and `NewPool` passes the error of `Start` on (`thread.Start.StartFailed`);
+VR-1064	12.1	both	in force	with no memory for the block it fails with its own `StartFailed`.
+VR-1065	12.1	both	in force	a clone of `f` (§5.2), the place of the caller (`here`, §8.4) and the task itself, which holds `context.allocator`, `context.fate` and `context.cancel` of the caller.
+VR-1066	12.1	both	in force	It does not wait for a thread.
+VR-1067	12.1	both	in force	The tasks wait in a list, in the order in which they were given, and the list has no limit.
+VR-1068	12.1	both	in force	No memory is a panic, as for `sync.WaitGroup.Go`;
+VR-1069	12.1	both	in force	so are a nil `f` (`thread: Go of a nil function`) and `Go` on a pool that is being closed (`thread: Go on a closed Pool`).
+VR-1070	12.1	both	in force	A task may call `Go` on its own pool.
+VR-1071	12.1	both	in force	a function literal that the task makes later and that uses only variables of the function around the task, none of the task's own, still sees the originals (§5.2), which the thread of the pool reads while that function goes on.
+VR-1072	12.1	both	in force	A thread takes the first task of the list and runs it under its place with the three fields set (`resume`, §8.4), so a task has the route, the allocator, the tree and the cancel token of the function that gave it, as a thread of `Start` has those of its starter.
+VR-1073	12.1	both	in force	`context.temp` is the arena of the thread of the pool, which the thread empties (`freeAll(context.temp)`) behind every task;
+VR-1074	12.1	both	in force	then it gives back the three blocks, so nothing of a task is left when `Wait` returns.
+VR-1075	12.1	both	in force	The pool keeps the error of the first task that failed and frees the others.
+VR-1076	12.1	both	in force	`Wait` waits until every function that was given has returned (the ones that the tasks give while it waits too) and returns that error, which the caller holds (§9.6);
+VR-1077	12.1	both	in force	the pool then holds none and goes on working, so a second `Wait` returns nil.
+VR-1078	12.1	both	in force	`Close` waits as `Wait` does, ends the threads, joins them, frees the pool and returns what `Wait` would.
+VR-1079	12.1	both	in force	The `Pool` is not used after `Close`.
+VR-1080	12.1	both	in force	the pool does not catch it (there is no `recover`, §19).
+VR-1081	12.1	both	in force	`Start` and `Join` grow their outcomes (§17.5) for the threads of the pool, on the tree of the function that calls `NewPool` and of the one that calls `Close`;
+VR-1082	12.1	both	in force	the pool grows nothing of its own.
+VR-1083	12.2	both	in force	`Mutex`, `RWMutex`, `WaitGroup`, `Once`, `OnceFunc`, `OnceValue`, `OnceValues`, `Cond`, the atomic operations (the package `sync/atomic`), and channels.
+VR-1084	12.2	both	in force	the same names and the same behaviour, with thread where Go says goroutine, and the differences that each `PORT.md` lists.
+VR-1085	12.2	both	in force	nothing is freed, as in Go.
+VR-1086	12.2	both	in force	`NewCond(l, a)`;
+VR-1087	12.2	both	in force	`OnceFunc(f, a)`, `OnceValue(f, a)` and `OnceValues(f, a)`, which return a clone (§5.2) that `free` gives back.
+VR-1088	12.2	both	in force	`(*WaitGroup).Go(f, a)` starts a thread of the operating system for `f`.
+VR-1089	12.2	both	in force	As with `thread.Start`, the thread works on a clone of `f` and has the route of the function that called `Go`.
+VR-1090	12.2	both	in force	when `Wait` returns, nothing of the tasks is left.
+VR-1091	12.2	both	in force	No memory and no thread to give are panics.
+VR-1092	12.2	both	in force	What Go reports as a fatal error is a panic with the same text: `sync: unlock of unlocked mutex`, `sync: negative WaitGroup counter`.
+VR-1093	12.2	both	in force	`AddInt32`, `LoadInt64`, `StoreUint32`, `SwapPointer`, `CompareAndSwapUintptr`, `AndUint32`, `OrInt64` and the rest of Go's functions for `int32`, `uint32`, `int64`, `uint64`, `uintptr` and `unsafe.Pointer`, and the types `Bool`, `Int32`, `Int64`, `Uint32`, `Uint64`, `Uintptr` and `Pointer[T]`.
+VR-1094	12.2	both	in force	all threads see the operations in one order.
+VR-1095	12.2	both	in force	`Send` returns when a receiver has taken the value.
+VR-1096	12.2	both	in force	A channel is a ring buffer with a lock; the channel and its slots are one block of `a`, which `Free` gives back.
+VR-1097	12.2	both	in force	A send on a closed channel is a panic, and so are a `Send` that waits when the channel is closed, and a second `Close`.
+VR-1098	12.2	both	in force	`Free` is called when no thread is inside a `Send`, a `Recv` or a `Select` of the channel.
+VR-1099	12.2	both	in force	the receiver of the last value may free the channel when its `Recv` has returned, though the sender may still be on its way out of `Send`, and so may the sender when its `Send` has returned.
+VR-1100	12.2	both	in force	The same holds for a `Select` on either side.
+VR-1101	12.2	both	in force	`SendCase(v)` sends the value that `v` points to, which is read when the case is taken, and `RecvCase(into)` receives into the variable that `into` points to.
+VR-1102	12.2	both	in force	Both pointers are good until `Select` has returned.
+VR-1103	12.2	both	in force	`Select` takes the first case, in the order of its arguments, that can go when it looks;
+VR-1104	12.2	both	in force	A case that receives can go when the channel holds a value, and when it is closed: the variable then gets the zero value, and `ok`, when it is given, false.
+VR-1105	12.2	both	in force	A case that sends on a channel of size 0 can go when a receiver waits for it, in `Recv` or in a `Select`.
+VR-1106	12.2	both	in force	a `Select` does one case and nothing of the others.
+VR-1107	12.2	both	in force	A `Select` without cases waits for ever.
+VR-1108	12.2	both	in force	a case that is switched off for a round.
+VR-1109	12.3	both	in force	The functions of `thread` and `sync` are not steps of a route (P30): `wg.Go(f)` and `thread.Start(f)` give the same route as calling `f`.
+VR-1110	12.3	front	in force	Their packages say so with `//vare:nostep` above the package clause (§4.5), which only a package of the standard library may have.
+VR-1111	12.3	both	in force	No function of such a package is a step, a method and a function literal included.
+VR-1112	12.3	both	in force	What such a function calls has the route of its caller, then its own step: `Service.Run->Service.worker`, with `thread` in between or not.
+VR-1113	12.3	both	in force	read in `main`, an error of `thread.Start` that `Service.Run` passed on is `Service.Run.StartFailed`, and its tag is `thread.Start.StartFailed`.
+VR-1114	12.3	both	in force	The trace has the line of the `fail` statement in the library.
+VR-1115	12.3	both	in force	`thread.Start` that `Service.Run` calls grows `Service.Run.Started`, and `Join` there `Service.Run.Joined`.
+VR-1116	12.3	both	in force	The tag of the leaf is `thread.Start.Started`.
+VR-1117	12.3	both	in force	`here()` in such a function gives the place of its caller.
+VR-1118	12.3	both	in force	A route literal cannot name such a function.
+VR-1119	12.3	both	in force	The check of §8.6 reads the program as if the package were not in between.
+VR-1120	12.3	both	in force	The outer test package of such a package (§15) is a package of its own, and has no `//vare:nostep` unless its files say so: its functions are steps, so a test of `thread` can name `TestX->work.Tag`.
+VR-1121	12.3	both	in force	A value that is sent is copied.
+VR-1122	12.3	both	in force	A pointer that is sent hands the memory over;
+VR-1123	12.3	both	in force	An error is sent as a clone (§9.6).

@@ -27,10 +27,10 @@ A line for each rule, after a line with the names of the columns, sorted by iden
 - A mark in a table row takes the whole row, without its outer bars. A row has one mark at most.
 - The one mark of a list item, at its end, takes the whole item, without the items below it.
 - Any other mark takes the sentence that it ends: the text starts behind the last full stop, question mark or colon before the mark that a space follows and that is not between backquotes, or behind the mark before it in the same block, or at the start of the block. So a mark behind a semicolon splits a sentence that says two things into two rules without changing a word of it: `it is a panic;<!--VR-0001--> the message is ...<!--VR-0002-->`.
-- `<!--no rule-->` at the end of an item or a row says that it is a reason or an example and has no rule.
+- `<!--no rule-->` at the end of an item or a row says that it is a reason or an example and has no rule. In a chapter whose rules are marked every list item and every table row but the first of a table, which names the columns, has a mark or `<!--no rule-->` (`TestEveryItemHasAMark` of `cmd/reqtrace`), so that no rule is forgotten; the chapters are listed in that test. A paragraph needs neither: a sentence without a mark is a reason, an example or an introduction.
 - A rule is withdrawn by hand: its mark is taken out of the specification and the state of its line becomes `withdrawn <version>`. `list` keeps that line as it is and writes every other one anew.
 
-Errors of the command, each with its tag: a mark that stands twice (`MarkTwice`), a mark without text before it (`MarkWithoutText`), a comment that starts like a mark and is none (`BadMark`), two marks in a row (`TwoMarksInRow`), a rule of the list that is gone from the specification without being withdrawn (`RuleGone`), a withdrawn rule whose mark stands again (`WithdrawnMarkBack`), and a line of the list that is not five columns (`BadListLine`).
+Errors of the command, each with its tag: a mark that stands twice (`MarkTwice`), a mark without text before it (`MarkWithoutText`), a comment that starts like a mark and is none (`BadMark`), two marks in a row (`TwoMarksInRow`), a mark in the first row of a table (`MarkInHeader`), a rule of the list that is gone from the specification without being withdrawn (`RuleGone`), a withdrawn rule whose mark stands again (`WithdrawnMarkBack`), and a line of the list that is not five columns (`BadListLine`).
 
 ## `claims-allowed.tsv`
 

@@ -34,6 +34,7 @@ const (
 	kindParagraph = iota
 	kindItem
 	kindRow
+	kindHeader // the first row of a table, which names its columns
 )
 
 // A block is one paragraph, list item or table row, on the lines that
@@ -58,9 +59,10 @@ var markFullRe = regexp.MustCompile(`^<!--(VR-[0-9]{4})(?: (front|native|c|both)
 const noRule = "<!--no rule-->"
 
 var (
-	headingRe = regexp.MustCompile(`^(#{2,6}) ([0-9]+(?:\.[0-9]+)*)\.?(?: |$)`)
-	itemRe    = regexp.MustCompile(`^\s*(?:[-*+]|[0-9]+\.)\s+`)
-	fenceRe   = regexp.MustCompile("^\\s*(```|~~~)")
+	headingRe   = regexp.MustCompile(`^(#{2,6}) ([0-9]+(?:\.[0-9]+)*)\.?(?: |$)`)
+	separatorRe = regexp.MustCompile(`^\|[\s:|-]+\|?$`)
+	itemRe      = regexp.MustCompile(`^\s*(?:[-*+]|[0-9]+\.)\s+`)
+	fenceRe     = regexp.MustCompile("^\\s*(```|~~~)")
 )
 
 // readBlocks splits a Markdown document into its blocks. The lines of a
@@ -72,7 +74,8 @@ func readBlocks(doc string) []block {
 	inCode := false
 	fence := ""
 	open := false // the last block may go on on the next line
-	for i, line := range strings.Split(doc, "\n") {
+	lines := strings.Split(doc, "\n")
+	for i, line := range lines {
 		n := i + 1
 		if m := fenceRe.FindStringSubmatch(line); m != nil {
 			if !inCode {
@@ -95,8 +98,14 @@ func readBlocks(doc string) []block {
 				section = m[2]
 			}
 			open = false
+		case separatorRe.MatchString(trimmed):
+			open = false
 		case strings.HasPrefix(trimmed, "|"):
-			blocks = append(blocks, block{kind: kindRow, text: trimmed, line: n, section: section})
+			kind := kindRow
+			if i+1 < len(lines) && separatorRe.MatchString(strings.TrimSpace(lines[i+1])) {
+				kind = kindHeader
+			}
+			blocks = append(blocks, block{kind: kind, text: trimmed, line: n, section: section})
 			open = false
 		case itemRe.MatchString(line):
 			text := strings.TrimSpace(line[len(itemRe.FindString(line)):])
@@ -247,6 +256,9 @@ func readSpec(doc string) ([]Rule, error) {
 		if err != nil {
 			return nil, err
 		}
+		if b.kind == kindHeader && len(marks) > 0 {
+			return nil, errors.New(tagMarkInHeader, "the first row of a table names its columns and has no mark", "line", b.line, "id", marks[0].id)
+		}
 		if b.kind == kindRow && len(marks) > 1 {
 			return nil, errors.New(tagTwoMarksInRow, "a table row has more than one mark", "line", b.line, "id", marks[1].id)
 		}
@@ -277,6 +289,29 @@ func readSpec(doc string) ([]Rule, error) {
 	return rules, nil
 }
 
+// unmarked returns the list items and table rows of the given chapters
+// that have neither a mark nor <!--no rule-->: in a chapter whose rules
+// are marked, each says whether it is a rule (step 27.2).
+func unmarked(doc string, chapters map[string]bool) ([]block, error) {
+	var out []block
+	for _, b := range readBlocks(doc) {
+		if b.kind != kindItem && b.kind != kindRow {
+			continue
+		}
+		if !chapters[strings.SplitN(b.section, ".", 2)[0]] {
+			continue
+		}
+		marks, none, err := marksOf(b)
+		if err != nil {
+			return nil, err
+		}
+		if len(marks) == 0 && len(none) == 0 {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
 // idNumber is the number of an identifier, 412 for VR-0412.
 func idNumber(id string) int {
 	n, err := strconv.Atoi(id[3:])
@@ -288,6 +323,7 @@ func idNumber(id string) int {
 
 const (
 	tagBadMark         = "BadMark"
+	tagMarkInHeader    = "MarkInHeader"
 	tagMarkTwice       = "MarkTwice"
 	tagMarkWithoutText = "MarkWithoutText"
 	tagTwoMarksInRow   = "TwoMarksInRow"

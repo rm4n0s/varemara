@@ -1,0 +1,155 @@
+Step 27.2: marks for §8 to §12, and <!--no rule-->
+==================================================
+
+1. Before: step 27.1 (6258903a) marks §4 to §7 only.
+
+$ git show 6258903a:docs/qualification/requirements.tsv | tail -n +2 | cut -f2 | sed 's/\..*//' | sort -n | uniq -c
+     75 4
+    342 5
+     62 6
+     47 7
+$ git show 6258903a:docs/SPEC.md | grep -c '<!--no rule-->'
+0
+
+The test of this step on the specification of step 27.1 (the test and the reader of this step,
+the specification of 6258903a):
+$ go test ./cmd/reqtrace -run TestEveryItemHasAMark | head -8; ... | grep -c 'neither a mark'
+--- FAIL: TestEveryItemHasAMark (0.00s)
+    spec_test.go:263: SPEC.md:548 (§5): an item or a row with neither a mark nor <!--no rule-->: **Type parameters** as in Go (§5.3).
+    spec_test.go:263: SPEC.md:549 (§5): an item or a row with neither a mark nor <!--no rule-->: **`error`**, **`tag`**, **`route`**, **`place`** (§8, §9).
+    spec_test.go:263: SPEC.md:759 (§7): an item or a row with neither a mark nor <!--no rule-->: **`switch`** on an error is described in §9.5.
+    spec_test.go:263: SPEC.md:760 (§7): an item or a row with neither a mark nor <!--no rule-->: A **type switch** is Go's (§5.1).
+    spec_test.go:263: SPEC.md:761 (§7): an item or a row with neither a mark nor <!--no rule-->: **`fail`**, **`try`**, **`grow`**, **`resume`** and assignments to **`context`**
+    spec_test.go:263: SPEC.md:788 (§8.1): an item or a row with neither a mark nor <!--no rule-->: `FuncName` for a function,
+    spec_test.go:263: SPEC.md:789 (§8.1): an item or a row with neither a mark nor <!--no rule-->: `TypeName.FuncName` for a method, without the `*` of a pointer receiver,
+227
+
+2. After.
+
+$ go run ./cmd/reqtrace list && git diff --stat -- docs/qualification/requirements.tsv
+(exit 0)
+ docs/qualification/requirements.tsv | 597 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 597 insertions(+)
+$ tail -n +2 docs/qualification/requirements.tsv | cut -f2 | sed 's/\..*//' | sort -n | uniq -c
+     75 4
+    342 5
+     62 6
+     47 7
+    115 8
+    167 9
+    121 10
+    106 11
+     88 12
+$ tail -n +2 docs/qualification/requirements.tsv | cut -f3 | sort | uniq -c
+    782 both
+      1 c
+    340 front
+$ grep -n '<!--no rule-->' docs/SPEC.md | cut -c1-110
+548:- **Type parameters** as in Go (§5.3).<!--no rule-->
+549:- **`error`**, **`tag`**, **`route`**, **`place`** (§8, §9).<!--no rule-->
+759:- **`switch`** on an error is described in §9.5.<!--no rule-->
+760:- A **type switch** is Go's (§5.1).<!--no rule-->
+761:- **`fail`**, **`try`**, **`grow`**, **`resume`** and assignments to **`context`** are described in §9, §1
+827:- This is destiny's `Fork` for an event that is handled in a later frame.<!--no rule-->
+953:- `if err.Tag == repo.UserRepo.Save.UserAlreadyExists { ... }`.<!--no rule-->
+990:  - The text is not written by `encoding/json`. The compiler loads the package `internal/errjson`, with `i
+997:- **What goes out is everything that the error holds.** The rule for the values of an outcome (§17.5) is t
+1092:- A default value of a parameter is evaluated by the caller (§6), so `a mem.Allocator = context.allocator
+1279:- The language does not prevent two threads from changing the same memory.<!--no rule-->
+$ grep -P '^VR-(0527|0560|0620|0700|0759|0800|0900|0960|1000|1100|1123)\t' docs/qualification/requirements.tsv | cut -c1-200
+VR-0527	8.1	both	in force	A **step** is one function that is running, or a name given by `branch`.
+VR-0560	8.4	both	in force	`println(p)` writes its route, `World.Step->Quest.onKill`.
+VR-0620	8.6	front	in force	A function that is nowhere a value is never called this way.
+VR-0700	9.3	both	in force	`err.Trace()` | a `string`: the route, then a line for each step with the file and the line of its function, written with `context.temp` unless an allocator is given
+VR-0759	9.6	both	in force	The result of a call that is only looked at, `give().Message` or `log(give())`, is held until the block ends.
+VR-0800	9.8	both	in force	The error has the place in the text under `offset` and what was wrong under `why`.
+VR-0900	10.3	both	in force	`Takes(a)` returns the takes of the tree in their order, a list of `a` that `destiny.FreeTakes(takes, a)` gives back;
+VR-0960	11.2	both	in force	A tracking allocator reports an unknown address as a bad free.
+VR-1000	11.4	both	in force	an arena | `mem.NewArena(chunkSize, backing)` | many blocks that are freed together; it takes chunks from `backing`. `context.temp` is one
+VR-1100	12.2	both	in force	The same holds for a `Select` on either side.
+VR-1123	12.3	both	in force	An error is sent as a clone (§9.6).
+$ go run ./cmd/reqtrace mark -next
+VR-1124
+
+3. The tests.
+
+$ go test -race -v ./cmd/reqtrace
+--- PASS: TestReadSpec (0.00s)
+--- PASS: TestReadSpecErrors (0.00s)
+--- PASS: TestMerge (0.00s)
+--- PASS: TestTheList (0.12s)
+--- PASS: TestNoMarkOutsideTheRules (0.11s)
+--- PASS: TestEveryItemHasAMark (0.07s)
+--- PASS: TestUnmarked (0.00s)
+--- PASS: TestCommand (0.00s)
+--- PASS: TestCommandErrors (0.00s)
+ok  	github.com/rm4n0s/varemara/cmd/reqtrace	1.329s
+$ go test ./docs -run TestClaims
+ok  	github.com/rm4n0s/varemara/docs	0.695s
+
+4. Deliberate breakages, each made, its test run, and taken back.
+
+--- breakage: a <!--no rule--> taken out of §9 (docs/SPEC.md)
+$ go test ./cmd/reqtrace -run 'TestEveryItemHasAMark'
+--- FAIL: TestEveryItemHasAMark (0.00s)
+    spec_test.go:263: SPEC.md:953 (§9.5): an item or a row with neither a mark nor <!--no rule-->: `if err.Tag == repo.UserRepo.Save.UserAlreadyExists { ... }`.
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.007s
+FAIL
+
+--- breakage: the mark of a row of §11 taken out (docs/SPEC.md)
+$ go test ./cmd/reqtrace -run 'TestEveryItemHasAMark'
+--- FAIL: TestEveryItemHasAMark (0.01s)
+    spec_test.go:263: SPEC.md:1145 (§11.4): an item or a row with neither a mark nor <!--no rule-->: | a failing allocator | `mem.NewFailing(n, backing)` | passes the first `n` allo
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.010s
+FAIL
+
+--- breakage: the first row of a table counted as a row (cmd/reqtrace/spec.go)
+$ go test ./cmd/reqtrace -run 'TestEveryItemHasAMark|TestUnmarked|TestReadSpecErrors'
+--- FAIL: TestReadSpecErrors (0.00s)
+    --- FAIL: TestReadSpecErrors/a_mark_in_the_first_row_of_a_table (0.00s)
+        spec_test.go:130: expected *errors.Error, got <nil>: <nil>
+--- FAIL: TestEveryItemHasAMark (0.00s)
+    spec_test.go:263: SPEC.md:476 (§4.5): an item or a row with neither a mark nor <!--no rule-->: | Directive | On | Meaning |
+    spec_test.go:263: SPEC.md:686 (§5.4): an item or a row with neither a mark nor <!--no rule-->: | | feature | |
+    spec_test.go:263: SPEC.md:842 (§8.5): an item or a row with neither a mark nor <!--no rule-->: | Given | Matches |
+    spec_test.go:263: SPEC.md:882 (§9.1): an item or a row with neither a mark nor <!--no rule-->: | Form | Meaning |
+    spec_test.go:263: SPEC.md:1063 (§10.4): an item or a row with neither a mark nor <!--no rule-->: | Mode | How | Memory |
+    spec_test.go:263: SPEC.md:1081 (§11.1): an item or a row with neither a mark nor <!--no rule-->: | Field | Type | |
+    spec_test.go:263: SPEC.md:1136 (§11.4): an item or a row with neither a mark nor <!--no rule-->: | Allocator | Made with | What it is for |
+    spec_test.go:263: SPEC.md:1183 (§11.4): an item or a row with neither a mark nor <!--no rule-->: | Type | What it has besides the four methods |
+
+--- breakage: every chapter looked at (cmd/reqtrace/spec.go)
+$ go test ./cmd/reqtrace -run 'TestUnmarked'
+--- FAIL: TestUnmarked (0.00s)
+    spec_test.go:281: unmarked lines [6 8 14], want [6 8]
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.003s
+FAIL
+
+--- breakage: a mark in the first row of a table allowed (cmd/reqtrace/spec.go)
+$ go test ./cmd/reqtrace -run 'TestReadSpecErrors'
+--- FAIL: TestReadSpecErrors (0.00s)
+    --- FAIL: TestReadSpecErrors/a_mark_in_the_first_row_of_a_table (0.00s)
+        spec_test.go:130: expected *errors.Error, got <nil>: <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.003s
+FAIL
+
+--- breakage: a mark added to §10 without list (docs/SPEC.md)
+$ go test ./cmd/reqtrace -run 'TestTheList'
+--- FAIL: TestTheList (0.01s)
+    spec_test.go:202: ../../docs/qualification/requirements.tsv is not what the command writes from ../../docs/SPEC.md: run go run ./cmd/reqtrace list
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/reqtrace	0.014s
+FAIL
+
+$ git status --short   (after the breakages)
+ M cmd/reqtrace/spec.go
+ M cmd/reqtrace/spec_test.go
+ M docs/QUESTIONS.md
+ M docs/SPEC.md
+ M docs/qualification/README.md
+ M docs/qualification/requirements.tsv
+?? docs/implemented-proofs/27.2-marks-8-12.txt

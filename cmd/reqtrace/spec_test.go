@@ -122,6 +122,7 @@ func TestReadSpecErrors(t *testing.T) {
 		{"a need that is no need", "## 4. Source\nA.<!--VR-0001 all-->\n", "readSpec->marksOf." + tagBadMark},
 		{"a number of three digits", "## 4. Source\nA.<!--VR-001-->\n", "readSpec->marksOf." + tagBadMark},
 		{"two marks in a row", "## 4. Source\n| a.<!--VR-0001--> | b <!--VR-0002--> |\n", "readSpec." + tagTwoMarksInRow},
+		{"a mark in the first row of a table", "## 4. Source\n| a | b <!--VR-0001--> |\n|---|---|\n| c | d |\n", "readSpec." + tagMarkInHeader},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -238,6 +239,46 @@ func TestNoMarkOutsideTheRules(t *testing.T) {
 		if inCode && strings.Contains(line, "<!--") {
 			t.Errorf("line %d: a block of code has a mark: %s", i+1, line)
 		}
+	}
+}
+
+// markedChapters are the chapters of the specification whose rules are
+// marked: each of their list items and table rows has a mark or says
+// that it has no rule.
+var markedChapters = map[string]bool{"4": true, "5": true, "6": true, "7": true, "8": true, "9": true, "10": true, "11": true, "12": true}
+
+// TestEveryItemHasAMark: every list item and table row of the marked
+// chapters is a rule or says that it is none (<!--no rule-->), so that no
+// rule is forgotten.
+func TestEveryItemHasAMark(t *testing.T) {
+	doc, err := os.ReadFile(specFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, err := unmarked(string(doc), markedChapters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range blocks {
+		t.Errorf("SPEC.md:%d (§%s): an item or a row with neither a mark nor <!--no rule-->: %.80s", b.line, b.section, b.text)
+	}
+}
+
+// TestUnmarked reads a small document: the first row of a table, a
+// paragraph and a block of code need no mark, and a chapter that is not
+// marked yet is not looked at.
+func TestUnmarked(t *testing.T) {
+	doc := "## 4. Source\nA paragraph.\n| Head | Meaning |\n|---|---|\n| a | b <!--VR-0001--> |\n| c | d |\n- An item.<!--no rule-->\n- Another.\n  - Below.<!--VR-0002-->\n```\n- code\n```\n## 13. Later\n- Not yet.\n"
+	blocks, err := unmarked(doc, map[string]bool{"4": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for _, b := range blocks {
+		got = append(got, b.line)
+	}
+	if len(got) != 2 || got[0] != 6 || got[1] != 8 {
+		t.Errorf("unmarked lines %v, want [6 8]", got)
 	}
 }
 
