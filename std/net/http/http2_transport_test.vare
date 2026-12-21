@@ -575,7 +575,7 @@ func TestH2DecrementConnWhenIdleConnRemoved(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 300 {
 		wg.Go(func() {
-			if got := cs.get("/"); got != "foo" {
+			if got := cs.getInThread("/"); got != "foo" {
 				bad.add(got)
 			}
 		})
@@ -601,7 +601,7 @@ func TestH2DisableKeepAlivesConcurrency(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Go(func() {
-			if got := cs.get("/"); got != "hi" {
+			if got := cs.getInThread("/"); got != "hi" {
 				bad.add(got)
 			}
 		})

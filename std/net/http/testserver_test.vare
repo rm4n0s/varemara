@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"destiny"
+	"fmt"
 	"internal/testoutcomes"
 	"io"
 	"log"
@@ -291,6 +292,27 @@ func (cs *clientServer) get(path string) string {
 		cs.t.Fatalf("GET %s: %v", path, err)
 	}
 	return text(cs.t, resp)
+}
+
+// getInThread is get for a thread that the test started, which must not end the
+// test (FailNow goes back to the start of the test on its own thread, as Go's goes
+// only on the goroutine of the test): a failure is the text that it returns, which
+// is not what the caller wants, for its problems.
+func (cs *clientServer) getInThread(path string) string {
+	resp, err := cs.c.Get(strings.Concat(context.temp, cs.url, path))
+	if err != nil {
+		text := fmt.SprintfIn(context.temp, "GET %s: %v", path, err)
+		free(err)
+		return text
+	}
+	b, rerr := io.ReadAll(resp.Body, context.temp)
+	resp.Free()
+	if rerr != nil {
+		text := fmt.SprintfIn(context.temp, "reading the body of %s: %v", path, rerr)
+		free(rerr)
+		return text
+	}
+	return view(b)
 }
 
 // raw sends bytes on a connection of its own and returns everything that comes until

@@ -55,7 +55,10 @@ func (t *T) Fail() { t.failed = true }
 // of the test does not go on, and neither does any function between it
 // and this call. Their deferred calls do not run, and an error that one
 // of their variables holds is not freed: the test is given up where it
-// stands. The tests after it run.
+// stands. The tests after it run. It is called on the thread of the test,
+// as Go's on its goroutine: a thread that the test started reports its
+// failure to the test (Error, or a value that the test reads after it
+// joined the thread), and the test ends itself.
 func (t *T) FailNow() {
 	t.failed = true
 	t.gaveUp = true

@@ -387,11 +387,19 @@ func TestH2ConcurrentStreamsLimit(t *testing.T) {
 	cs.tr.HTTP2 = &HTTP2Config{StrictMaxConcurrentRequests: true}
 	cs.startMode()
 	defer cs.Free()
+	// Until the client has read the SETTINGS of the server, it takes the limit to be
+	// 100, as Go's does. A request that took a stream by that limit and writes its
+	// headers after the client has acknowledged the SETTINGS is refused with
+	// PROTOCOL_ERROR, which is not tried again: so one request first, whose answer
+	// comes after the SETTINGS.
+	if got := cs.get("/"); got != "ok" {
+		t.Fatalf("the first request: %q", got)
+	}
 	var bad problems
 	var wg sync.WaitGroup
 	for range 12 {
 		wg.Go(func() {
-			if got := cs.get("/"); got != "ok" {
+			if got := cs.getInThread("/"); got != "ok" {
 				bad.add(got)
 			}
 		})
@@ -562,7 +570,7 @@ func TestH2MaxConnsPerHost(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if got := cs.get("/"); got != "ok" {
+			if got := cs.getInThread("/"); got != "ok" {
 				bad.add(got)
 			}
 		})
