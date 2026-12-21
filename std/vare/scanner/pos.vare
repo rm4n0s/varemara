@@ -88,6 +88,23 @@ func (s *Set) Add(f *File) *File {
 	return f
 }
 
+// Remove takes f out of the set and gives back the table of its lines, for a file whose tree
+// is freed while the set lives on (the snapshots of tools/internal/ide, step 45.1). Its range
+// of positions is not given to another file: a position in it belongs to no file from then
+// on. A file that is not in the set is left as it is.
+//
+// vet:borrow f
+func (s *Set) Remove(f *File) {
+	for i, g := range s.files {
+		if g == f {
+			f.freeLines()
+			copy(s.files[i:], s.files[i+1:])
+			s.files = s.files[:len(s.files)-1]
+			return
+		}
+	}
+}
+
 // Files returns the files of the set in the order they were added. The slice
 // is a view of the table of the set: it is good until the next Add.
 func (s *Set) Files() []*File { return s.files[:] }

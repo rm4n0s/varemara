@@ -154,6 +154,42 @@ type Config struct {
 	// Compiler is the compiler that says where the modules of a build lie, for a module whose
 	// vare.mod requires others; the one of VAREMARA when empty.
 	Compiler string
+
+	// Overlay has, by the name that the loader reads a file under (an absolute name when the
+	// package was named by one), a text that stands in for the file on the disk: the text that an
+	// editor holds (tools/internal/ide, step 45.1). A name that is not a file of the package on the
+	// disk is not added to it.
+	Overlay map[string]string
+
+	// Cache, when it is not nil, gives Load the packages of an earlier load that need not be
+	// parsed and checked again, and the memory of each package that is (step 45.1). LoadPatterns
+	// and LoadTest do not ask it.
+	Cache Cache
+
+	// IDE is the mode of an editor (step 45.1): "x." with no name is a selector named ""
+	// (parser.EmptySelector), a package is checked though a file of the program has a mistake of
+	// syntax, the checker goes on past a mistake (types.Config.IDE), and the route literals are not
+	// checked against the call graph.
+	IDE bool
+}
+
+// A Cache gives Load what an earlier load made (step 45.1). Load asks Reuse once for every
+// package that it needs, the ones below a package that it gets back included, before it parses
+// anything of it; Memory is asked for a package that Reuse did not give, and its files, its tree
+// and what the checker makes of it are then memory of that allocator, which must live as long as
+// the package is used. The packages that a package imports were given by Reuse, or loaded anew,
+// in the same load before it.
+type Cache interface {
+	// Reuse returns the package with the import path of an earlier load when neither its files
+	// nor a package below it changed, or nil. The root of a program is asked for under the path
+	// of its directory in the module, though its Path is "main".
+	Reuse(importPath string) *Package
+	// Memory returns the allocator for the package with the import path, which is loaded anew.
+	Memory(importPath string) mem.Allocator
+	// Made gives the package that was made in the memory of Memory, as soon as it is made: its
+	// files come later in the load, and it may turn out to be one that cannot be imported (a
+	// package that is not found has no files), which Load then leaves out of its program.
+	Made(importPath string, p *Package)
 }
 
 // The tags of the errors of this package.
@@ -195,6 +231,10 @@ func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics,
 		compiler: c.Compiler,
 		pkgs:     make(map[string]*Package, a),
 		relative: !filepath.IsAbs(path),
+		overlay:  c.Overlay,
+		cache:    c.Cache,
+		ide:      c.IDE,
+		memory:   make(map[*Package]mem.Allocator, a),
 	})
 	if ld.std == "" {
 		ld.std = os.Getenv(EnvStd)
@@ -214,25 +254,32 @@ func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics,
 		importPath = cat(mod.Path, "/", filepath.ToSlash(rel, context.temp))
 	}
 	importPath = strings.Clone(importPath, a)
-	files := try ld.parse(path)
-	ld.syntaxErrors = diags.Len() > before
-	root := ptr(a, Package{Path: importPath, Dir: dir, Files: files, Imports: make(map[string]*Package, a), loading: true})
-	root.Name = packageName(files)
-	ld.pkgs[importPath] = root
-	ld.stack = one(a, importPath)
-	try ld.imports(root)
-	root.loading = false
-	if root.Name == "main" {
-		// The package of a program: its symbols start with "main_" whatever the module is
-		// called (SPEC §16.5).
-		root.Path = "main"
+	if reused := ld.reuse(importPath); reused != nil {
+		ld.adopt(importPath, reused)
+	} else {
+		pa := ld.packageMemory(importPath)
+		files := try ld.parse(path, pa)
+		ld.syntaxErrors = diags.Len() > before
+		root := ptr(pa, Package{Path: strings.Clone(importPath, pa), Dir: strings.Clone(dir, pa), Files: files, Imports: make(map[string]*Package, pa), loading: true})
+		ld.own(importPath, root, pa)
+		root.Name = packageName(files)
+		ld.pkgs[importPath] = root
+		ld.stack = one(a, importPath)
+		try ld.imports(root)
+		root.loading = false
+		if root.Name == "main" {
+			// The package of a program: its symbols start with "main_" whatever the module is
+			// called (SPEC §16.5).
+			root.Path = "main"
+		}
+		ld.order = appendTo(ld.order, a, root)
 	}
-	ld.order = appendTo(ld.order, a, root)
 
 	// The runtime has the types of the context (SPEC §11.1): a package that is checked
 	// without being built gets it on the side, when the library has it and nothing
 	// imported it.
 	order := ld.order
+	root := ld.pkgs[importPath]
 	runtime := ld.pkgs[types.RuntimePath]
 	if runtime == nil && ld.hasStd(types.RuntimePath) {
 		runtime = try ld.load(types.RuntimePath, scanner.NoPos, root)
@@ -350,6 +397,82 @@ type loader struct {
 
 	untested  *Package // the package under test until its imports are loaded, or nil (LoadTest)
 	outerPath string   // the import path of the outer test package, or "" when there is none
+
+	overlay map[string]string          // texts in place of files on the disk (Config.Overlay)
+	cache   Cache                      // what an earlier load made, or nil (Config.Cache)
+	ide     bool                       // the mode of an editor (Config.IDE)
+	memory  map[*Package]mem.Allocator // the allocator of each package that Cache.Memory gave
+}
+
+// reuse returns the package with the import path that the cache gives back, or nil.
+//
+// vet:borrow importPath
+func (ld *loader) reuse(importPath string) *Package {
+	if ld.cache == nil {
+		return nil
+	}
+	return ld.cache.Reuse(importPath)
+}
+
+// packageMemory returns the allocator for a package that is loaded anew: the cache's, or the one
+// of the load.
+//
+// vet:borrow importPath
+func (ld *loader) packageMemory(importPath string) mem.Allocator {
+	if ld.cache == nil {
+		return context.allocator
+	}
+	return ld.cache.Memory(importPath)
+}
+
+// own notes that p, which the load knows under key, is memory of pa, which the checker then
+// makes its result in, when a cache gave it; and tells the cache.
+//
+// vet:borrow key
+// vet:borrow p
+func (ld *loader) own(key string, p *Package, pa mem.Allocator) {
+	if ld.cache != nil {
+		ld.memory[p] = pa
+		ld.cache.Made(key, p)
+	}
+}
+
+// adopt puts p, a package of an earlier load that the cache gave back under the key given, into
+// this load, after what it imports, which the cache is asked for in turn (Cache). Nothing of p is
+// changed: the load that made it may still use it.
+//
+// vet:borrow key
+func (ld *loader) adopt(key string, p *Package) {
+	a := context.allocator
+	ld.pkgs[key] = p
+	var paths []string
+	for path := range p.Imports {
+		paths = appendTo(paths, context.temp, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		if _, seen := ld.pkgs[path]; seen {
+			continue
+		}
+		q := p.Imports[path]
+		if q == nil {
+			ld.pkgs[path] = nil
+			continue
+		}
+		if again := ld.cache.Reuse(path); again != nil {
+			q = again
+		}
+		ld.adopt(path, q)
+	}
+	ld.order = appendTo(ld.order, a, p)
+}
+
+// parseMode is the mode of the parser: EmptySelector for an editor.
+func (ld *loader) parseMode() parser.Mode {
+	if ld.ide {
+		return parser.EmptySelector
+	}
+	return 0
 }
 
 // vet:borrow files
@@ -453,12 +576,19 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		ld.diags.Add(pos, "%s", msg)
 		return nil
 	}
+	if _, seen := ld.pkgs[importPath]; !seen {
+		if reused := ld.reuse(importPath); reused != nil {
+			ld.adopt(importPath, reused)
+		}
+	}
 	if importPath == types.Unsafe.Path() {
 		// The compiler knows the package unsafe (SPEC §14.4): nothing of it is parsed,
 		// checked or lowered.
 		q := ld.pkgs[importPath]
 		if q == nil {
-			q = ptr(a, Package{Path: strings.Clone(importPath, a), Name: types.Unsafe.Name(), Dir: strings.Clone(importPath, a), Std: true, Result: ptr(a, types.Result{Pkg: types.Unsafe})})
+			pa := ld.packageMemory(importPath)
+			q = ptr(pa, Package{Path: strings.Clone(importPath, pa), Name: types.Unsafe.Name(), Dir: strings.Clone(importPath, pa), Std: true, Result: ptr(pa, types.Result{Pkg: types.Unsafe})})
+			ld.own(importPath, q, pa)
 			ld.pkgs[importPath] = q
 		}
 		return q
@@ -487,7 +617,9 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		return q
 	}
 
-	q := ptr(a, Package{Path: strings.Clone(importPath, a), Imports: make(map[string]*Package, a), loading: true})
+	pa := ld.packageMemory(importPath)
+	q := ptr(pa, Package{Path: strings.Clone(importPath, pa), Imports: make(map[string]*Package, pa), loading: true})
+	ld.own(importPath, q, pa)
 	before := ld.diags.Len()
 	dir, inModule := ld.moduleDir(importPath)
 	owner := ld.mod.Path
@@ -504,7 +636,7 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 		}
 	}
 	if inModule {
-		q.Dir = dir
+		q.Dir = strings.Clone(dir, pa)
 		if info, serr := os.Stat(q.Dir); serr != nil || !info.IsDir() {
 			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, owner, q.Dir)
 			ld.pkgs[importPath] = nil
@@ -516,12 +648,12 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 			ld.pkgs[importPath] = nil
 			return nil
 		}
-		q.Files = try ld.parseNames(names, nil)
+		q.Files = try ld.parseNames(names, nil, pa)
 	} else {
 		q.Dir = q.Path
 		q.Std = true
 		var found bool
-		q.Files, found = try ld.parseStd(importPath)
+		q.Files, found = try ld.parseStd(importPath, pa)
 		if !found {
 			ld.diags.Add(pos, "package %s not found: it is not in the module %s and not in the standard library", importPath, ld.mod.Path)
 			ld.pkgs[importPath] = nil
@@ -776,11 +908,11 @@ func (ld *loader) sources(path string, tests bool = false) []string cant Package
 	return names
 }
 
-// parse parses the package at path on the disk.
-func (ld *loader) parse(path string) []*ast.File cant {
+// parse parses the package at path on the disk, into the memory of a.
+func (ld *loader) parse(path string, a mem.Allocator = context.allocator) []*ast.File cant {
 	names := try ld.sources(path)
 	try needFiles(names, path)
-	return try ld.parseNames(names, nil)
+	return try ld.parseNames(names, nil, a)
 }
 
 // needFiles fails with the tag NoSourceFiles for a directory that has no source file.
@@ -801,27 +933,34 @@ func (ld *loader) needStd() cant StdNotFound {
 }
 
 // parseNames parses the files with the names given, and adds them to the set. shown is the
-// name that the diagnostics give each file, or nil for the name on the disk.
+// name that the diagnostics give each file, or nil for the name on the disk. The files, their
+// names and their trees are memory of a.
 //
 // vet:borrow names
 // vet:borrow shown
-func (ld *loader) parseNames(names, shown []string) []*ast.File cant {
+func (ld *loader) parseNames(names, shown []string, a mem.Allocator = context.allocator) []*ast.File cant {
+	context.allocator = a
 	var files []*ast.File
 	for i, name := range names {
-		file := try readSource(name)
+		file := try ld.readSource(name)
 		if shown != nil {
-			file.Name = shown[i]
+			file.Name = strings.Clone(shown[i], a)
 		}
-		files = appendTo(files, context.allocator, parser.ParseFile(ld.set.Add(file), ld.diags))
+		files = appendTo(files, a, parser.ParseFileMode(ld.set.Add(file), ld.diags, ld.parseMode()))
 	}
 	return files
 }
 
-// readSource reads a source file of a package; a file that cannot be read makes the package
-// unreadable.
+// readSource reads a source file of a package, or takes its text from the overlay; a file that
+// cannot be read makes the package unreadable. The file is memory of the allocator of the
+// context.
 //
 // vet:borrow name
-func readSource(name string) *scanner.File cant PackageReadFailed {
+func (ld *loader) readSource(name string) *scanner.File cant PackageReadFailed {
+	a := context.allocator
+	if text, ok := ld.overlay[name]; ok {
+		return ptr(a, scanner.File{Name: strings.Clone(name, a), Content: strings.Bytes(text, a)})
+	}
 	file, err := scanner.ReadFile(name)
 	if err != nil {
 		fail PackageReadFailed("the package cannot be read", path: name, text: err.Message)
@@ -833,7 +972,7 @@ func readSource(name string) *scanner.File cant PackageReadFailed {
 // reports whether there is such a package.
 //
 // vet:borrow importPath
-func (ld *loader) parseStd(importPath string) ([]*ast.File, bool) cant {
+func (ld *loader) parseStd(importPath string, pa mem.Allocator = context.allocator) ([]*ast.File, bool) cant {
 	a := context.allocator
 	try ld.needStd()
 	dir := filepath.Join(ld.std, filepath.FromSlash(importPath, context.temp))
@@ -851,7 +990,7 @@ func (ld *loader) parseStd(importPath string) ([]*ast.File, bool) cant {
 	for i := range shown {
 		shown[i] = strings.Clone(shown[i], a)
 	}
-	files := try ld.parseNames(names, shown)
+	files := try ld.parseNames(names, shown, pa)
 	return files, len(files) > 0
 }
 
@@ -865,7 +1004,10 @@ func (ld *loader) check(p, runtime *Package) {
 		return
 	}
 	a := context.allocator
-	conf := ptr(a, types.Config{Path: p.Path, Imports: make(map[string]*types.Package, a), Std: p.Std})
+	if pa, own := ld.memory[p]; own {
+		a = pa
+	}
+	conf := ptr(a, types.Config{Path: p.Path, Imports: make(map[string]*types.Package, a), Std: p.Std, IDE: ld.ide})
 	for importPath, q := range p.Imports {
 		conf.Imports[importPath] = nil
 		if q != nil && q.Result != nil {
@@ -885,7 +1027,7 @@ func (ld *loader) check(p, runtime *Package) {
 // vet:borrow order
 // vet:borrow runtime
 func (ld *loader) checkAll(order []*Package, runtime *Package, before int) {
-	if ld.syntaxErrors {
+	if ld.syntaxErrors && !ld.ide {
 		return
 	}
 	// What was loaded on the side first: the runtime and what it imports.
@@ -895,7 +1037,7 @@ func (ld *loader) checkAll(order []*Package, runtime *Package, before int) {
 	for _, p := range order {
 		ld.check(p, runtime)
 	}
-	if ld.diags.Len() == before {
+	if ld.diags.Len() == before && !ld.ide {
 		ld.checkRoutes()
 	}
 }

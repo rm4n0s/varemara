@@ -21,6 +21,7 @@ Source files, positions in them, the diagnostics that are reported about a Varem
 | `NewSet` | `func NewSet(a mem.Allocator = context.allocator) *Set` | allocates |
 | `Set.Free` | `func (s *Set) Free()` | gives back the set and the line tables of its files |
 | `Set.Add` | `func (s *Set) Add(f *File) *File` | |
+| `Set.Remove` | `func (s *Set) Remove(f *File)` | takes a file out of the set and gives back its line table, for a tree that is freed while the set lives on (the snapshots of `tools/internal/ide`, step 45.1); its range of positions is not given again. New: the compiler's set lives as long as one build |
 | `Set.Files` | `func (s *Set) Files() []*File` | a view, good until the next `Add` |
 | `Set.File` | `func (s *Set) File(p Pos) *File` | the file that `p` lies in, or nil |
 | `Set.Offset` | `func (s *Set) Offset(p Pos) int` | the offset in its file, or -1 |

@@ -1,0 +1,294 @@
+package ide
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// writeProgram writes the files of a program, by their names in a new temporary directory, with a
+// vare.mod of the module m, and returns the directory, in memory of context.temp.
+func writeProgram(t *testing.T, files ...string) string {
+	dir, err := os.MkdirTemp("", "ide-", context.temp)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if err := os.WriteFile(filepath.JoinIn(context.temp, dir, "vare.mod"), strings.Bytes("module m\n", context.temp), 0o644); err != nil {
+		t.Fatal(err.Route())
+	}
+	for i := 0; i+1 < len(files); i += 2 {
+		name := filepath.JoinIn(context.temp, dir, files[i])
+		if err := os.MkdirAll(filepath.Dir(name, context.temp), 0o755); err != nil {
+			t.Fatal(err.Route())
+		}
+		if err := os.WriteFile(name, strings.Bytes(files[i+1], context.temp), 0o644); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	return dir
+}
+
+// removeProgram removes the directory of writeProgram.
+func removeProgram(t *testing.T, dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		t.Error(err.Route())
+	}
+}
+
+// A place is a question to At and what it must answer (Spot.String).
+type place struct {
+	line, col int
+	want      string
+}
+
+// TestAtWithMistakes: for files with a mistake in each kind of place, At still answers for the
+// lines before and after it, and Diagnostics has the mistake.
+func TestAtWithMistakes(t *testing.T) {
+	tests := []struct {
+		name   string
+		src    string
+		diag   string // the start of the first diagnostic of the file
+		count  int    // how many diagnostics the file has; 0 for any number
+		places []place
+	}{
+		{
+			name: "a missing brace",
+			src:  "package main\n\nfunc a() int {\n\tx := 1\n\treturn x\n}\n\nfunc main() {\n\ty := \"s\"\n\tif y == \"s\" {\n\t\tprintln(y)\n\tz := 2.5\n\tprintln(a(), z)\n}\n",
+			diag: "expected '}', found end of file",
+			places: []place{
+				{4, 2, `"x" int, variable x at 4:2`},
+				{11, 11, `"y" string, variable y at 9:2, in the call of println`},
+				{12, 2, `"z" float64, variable z at 12:2`},
+				{13, 15, `"z" float64, variable z at 12:2, in the call of println`},
+			},
+		},
+		{
+			name: "an unknown name",
+			src:  "package main\n\nfunc main() {\n\tn := 1\n\tw := missing + n\n\tv := n * 2\n\tprintln(v, w)\n}\n",
+			diag: "undefined: missing",
+			places: []place{
+				{4, 2, `"n" int, variable n at 4:2`},
+				{5, 2, `"w" unknown, variable w at 5:2`},
+				{5, 7, `"missing" unknown`},
+				{6, 2, `"v" int, variable v at 6:2`},
+				{7, 10, `"v" int, variable v at 6:2, in the call of println`},
+			},
+		},
+		{
+			name: "a wrong type",
+			src:  "package main\n\nfunc main() {\n\tn := 1\n\tvar s string = n\n\tf := 2.5\n\tprintln(len(s), f)\n}\n",
+			diag: "cannot use n (variable of type int) as string value",
+			places: []place{
+				{4, 2, `"n" int, variable n at 4:2`},
+				{5, 6, `"s" string, variable s at 5:6`},
+				{6, 2, `"f" float64, variable f at 6:2`},
+				{7, 14, `"s" string, variable s at 5:6, in the call of len`},
+				{7, 18, `"f" float64, variable f at 6:2, in the call of println`},
+			},
+		},
+		{
+			name:  "a selector with no name",
+			src:   "package main\n\nimport \"strings\"\n\nfunc main() {\n\tk := 3\n\tprintln(k)\n\t_ = strings.\n}\n",
+			diag:  "expected selector or type assertion, found '}'",
+			count: 1, // the parser's: nothing of the checker about the selector or the import
+			places: []place{
+				{6, 2, `"k" int, variable k at 6:2`},
+				{7, 10, `"k" int, variable k at 6:2, in the call of println`},
+				{8, 6, `"strings" unknown, package strings at 3:8`},
+				{9, 1, `"" unknown`},
+			},
+		},
+		{
+			name: "mistakes in the headers of statements",
+			src:  "package main\n\nfunc main() {\n\tfor i, v := range 5 {\n\t\tprintln(i, v)\n\t}\n\tswitch q := missing.(type) {\n\tcase int:\n\t\tprintln(q)\n\t}\n\tvar u Missing\n\tprintln(u)\n\tr := try missing2()\n\tprintln(r)\n}\n",
+			diag: "range over 5 (constant of type int) permits only one iteration variable",
+			places: []place{
+				{4, 6, `"i" int, variable i at 4:6`},
+				{5, 14, `"v" unknown, variable v at 4:9, in the call of println`},
+				{9, 11, `"q" int, variable q at 7:9, in the call of println`},
+				{12, 10, `"u" unknown, variable u at 11:6, in the call of println`},
+				{14, 10, `"r" unknown, variable r at 13:2, in the call of println`},
+			},
+		},
+	}
+	for _, tt := range tests {
+		dir := writeProgram(t, "main.vare", tt.src)
+		snap, err := Open(dir, "")
+		if err != nil {
+			removeProgram(t, dir)
+			t.Fatalf("%s: %s", tt.name, err.Route())
+		}
+		for _, p := range tt.places {
+			if got := snap.At("main.vare", p.line, p.col).String(context.temp); got != p.want {
+				t.Errorf("%s: At(%d, %d) = %s, want %s", tt.name, p.line, p.col, got, p.want)
+			}
+		}
+		diags := snap.Diagnostics("main.vare")
+		if len(diags) == 0 {
+			t.Errorf("%s: no diagnostic", tt.name)
+		} else if !strings.HasPrefix(diags[0].Msg, tt.diag) {
+			t.Errorf("%s: the first diagnostic is %s", tt.name, diags[0].Msg)
+		}
+		if tt.count != 0 && len(diags) != tt.count {
+			t.Errorf("%s: %d diagnostics, want %d", tt.name, len(diags), tt.count)
+		}
+		for _, d := range diags {
+			t.Logf("%s: %d:%d: %s", tt.name, snap.Position(d.Pos).Line, snap.Position(d.Pos).Col, d.Msg)
+		}
+		snap.Free()
+		removeProgram(t, dir)
+	}
+}
+
+// tenPackages is a program of ten packages: main imports b, c, d and e; b imports c; d imports f
+// and g; e imports h, i and j. Nothing imports main, and c is imported by main and b.
+func tenPackages(t *testing.T) string {
+	pkg := func(name string, imports ...string) string {
+		var b strings.Builder
+		b.WriteString("package ")
+		b.WriteString(name)
+		b.WriteString("\n\n")
+		for _, imp := range imports {
+			b.WriteString("import \"m/")
+			b.WriteString(imp)
+			b.WriteString("\"\n")
+		}
+		b.WriteString("\n// V is the value of the package.\nfunc V() int {\n\tn := 1\n")
+		for _, imp := range imports {
+			b.WriteString("\tn += ")
+			b.WriteString(imp)
+			b.WriteString(".V()\n")
+		}
+		b.WriteString("\treturn n\n}\n")
+		text := strings.Clone(b.String(), context.temp)
+		b.Free()
+		return text
+	}
+	main := "package main\n\nimport (\n\t\"m/b\"\n\t\"m/c\"\n\t\"m/d\"\n\t\"m/e\"\n)\n\nfunc main() {\n\tprintln(b.V() + c.V() + d.V() + e.V())\n}\n"
+	return writeProgram(t, "main.vare", main,
+		"b/b.vare", pkg("b", "c"), "c/c.vare", pkg("c"), "d/d.vare", pkg("d", "f", "g"),
+		"e/e.vare", pkg("e", "h", "i", "j"), "f/f.vare", pkg("f"), "g/g.vare", pkg("g"),
+		"h/h.vare", pkg("h"), "i/i.vare", pkg("i"), "j/j.vare", pkg("j"))
+}
+
+// TestCheckedAgain: in a program of ten packages, a changed line in the package that nothing
+// imports checks one package again, and one in a package that two others import checks three. The
+// times are printed and not judged.
+func TestCheckedAgain(t *testing.T) {
+	dir := tenPackages(t)
+	defer removeProgram(t, dir)
+	start := time.Now()
+	first, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	t.Logf("open: %d packages checked in %v", first.Checked(), time.Since(start))
+	if first.Checked() < 10 {
+		t.Errorf("open checked %d packages, fewer than the ten of the program", first.Checked())
+	}
+
+	start = time.Now()
+	second, err2 := first.With("main.vare", "package main\n\nimport (\n\t\"m/b\"\n\t\"m/c\"\n\t\"m/d\"\n\t\"m/e\"\n)\n\nfunc main() {\n\tprintln(b.V() + c.V() + d.V() - e.V())\n}\n")
+	if err2 != nil {
+		first.Free()
+		t.Fatal(err2.Route())
+	}
+	t.Logf("a line of main: %d packages checked in %v", second.Checked(), time.Since(start))
+	if second.Checked() != 1 {
+		t.Errorf("a line of main checked %d packages, want 1", second.Checked())
+	}
+
+	start = time.Now()
+	third, err3 := second.With(filepath.JoinIn(context.temp, dir, "c/c.vare"), "package c\n\n// V is the value of the package.\nfunc V() int {\n\tn := 2\n\treturn n\n}\n")
+	if err3 != nil {
+		first.Free()
+		second.Free()
+		t.Fatal(err3.Route())
+	}
+	t.Logf("a line of c: %d packages checked in %v", third.Checked(), time.Since(start))
+	if third.Checked() != 3 {
+		t.Errorf("a line of c checked %d packages, want 3", third.Checked())
+	}
+
+	// The old snapshots stay good: the line of main is the old one in the first, the new one in
+	// the second and the third.
+	if got := first.At("main.vare", 11, 34).String(context.temp); !strings.HasPrefix(got, `"e" `) {
+		t.Errorf("the first snapshot at 11:34: %s", got)
+	}
+	for i, snap := range [2]*Snapshot{second, third} {
+		if diags := snap.Diagnostics("main.vare"); len(diags) != 0 {
+			t.Errorf("snapshot %d: %s", i+2, diags[0].Msg)
+		}
+	}
+	first.Free()
+	if got := third.At("c/c.vare", 5, 2).String(context.temp); got != `"n" int, variable n at 5:2` {
+		t.Errorf("the third snapshot in c after the first was freed: %s", got)
+	}
+	if got := second.At("b/b.vare", 8, 7).String(context.temp); !strings.HasPrefix(got, `"c" `) {
+		t.Errorf("the second snapshot in b after the first was freed: %s", got)
+	}
+	third.Free()
+	second.Free()
+}
+
+// TestFreeLeavesNothing: snapshots freed in either order give back every block (the tracking
+// allocator of the test finds what is left), and a snapshot whose program cannot be loaded is
+// freed by Open.
+func TestFreeLeavesNothing(t *testing.T) {
+	dir := writeProgram(t, "main.vare", "package main\n\nimport \"m/p\"\n\nfunc main() {\n\tprintln(p.N)\n}\n", "p/p.vare", "package p\n\n// N is a number.\nconst N = 1\n")
+	defer removeProgram(t, dir)
+	for _, newestFirst := range [2]bool{false, true} {
+		first, err := Open(dir, "")
+		if err != nil {
+			t.Fatal(err.Route())
+		}
+		second, err2 := first.With("p/p.vare", "package p\n\n// N is a number.\nconst N = 2 +\n")
+		if err2 != nil {
+			first.Free()
+			t.Fatal(err2.Route())
+		}
+		third, err3 := second.With("main.vare", "package main\n\nimport \"m/p\"\n\nfunc main() {\n\tprintln(p.N, p.M)\n}\n")
+		if err3 != nil {
+			first.Free()
+			second.Free()
+			t.Fatal(err3.Route())
+		}
+		if newestFirst {
+			third.Free()
+			second.Free()
+			first.Free()
+		} else {
+			first.Free()
+			second.Free()
+			third.Free()
+		}
+	}
+	if _, err := Open(filepath.JoinIn(context.temp, dir, "not-there"), ""); err == nil {
+		t.Error("Open of a directory that is not there did not fail")
+	}
+}
+
+// TestModFileDiagnostics: a mistake of vare.mod is no mistake of a package, and Diagnostics gives
+// it for the file vare.mod.
+func TestModFileDiagnostics(t *testing.T) {
+	dir := writeProgram(t, "main.vare", "package main\n\nfunc main() {}\n")
+	defer removeProgram(t, dir)
+	if err := os.WriteFile(filepath.JoinIn(context.temp, dir, "vare.mod"), strings.Bytes("module m\nwhat is this\n", context.temp), 0o644); err != nil {
+		t.Fatal(err.Route())
+	}
+	snap, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer snap.Free()
+	diags := snap.Diagnostics("vare.mod")
+	if len(diags) != 1 || snap.Position(diags[0].Pos).Line != 2 {
+		t.Fatalf("the diagnostics of vare.mod are %v", diags)
+	}
+	t.Logf("vare.mod:2: %s", diags[0].Msg)
+	if len(snap.Diagnostics("main.vare")) != 0 {
+		t.Errorf("main.vare has %v", snap.Diagnostics("main.vare"))
+	}
+}

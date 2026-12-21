@@ -711,3 +711,61 @@ func TestParseImports(t *testing.T) {
 		})
 	}
 }
+
+// TestEmptySelector: "x." with no name behind the dot is a selector named "_" (as in Go), and in
+// the mode EmptySelector of tools/internal/ide one named "" (step 45.1); the diagnostics are the
+// same in both modes, and a selector with a name is the same.
+func TestEmptySelector(t *testing.T) {
+	tests := []struct {
+		name, src string
+	}{
+		{"at the end of a line", "package p\n\nfunc f() {\n\tx := a.\n}\n"},
+		{"before a parenthesis", "package p\n\nfunc f() {\n\tg(a.)\n}\n"},
+		{"before an operator", "package p\n\nvar x = a.+b\n"},
+		{"at the end of the file", "package p\n\nvar x = a."},
+	}
+	for _, tt := range tests {
+		var names [2]string
+		var said [2]string
+		for i, mode := range [2]Mode{0, EmptySelector} {
+			set := scanner.NewSet(context.temp)
+			diags := scanner.NewDiagnostics(context.temp)
+			file := set.Add(&scanner.File{Name: "t.vare", Content: strings.Bytes(tt.src, context.temp)})
+			tree := ParseFileMode(file, diags, mode, context.temp)
+			names[i] = "none"
+			ast.Inspect(tree, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel != nil {
+					names[i] = sel.Sel.Name
+				}
+				return true
+			})
+			var out strings.Builder
+			if err := diags.Print(&out, set); err != nil {
+				t.Fatal(err.Route())
+			}
+			said[i] = strings.Clone(out.String(), context.temp)
+			out.Free()
+		}
+		if names[0] != "_" || names[1] != "" {
+			t.Errorf("%s: the names are %q without the mode and %q with it", tt.name, names[0], names[1])
+		}
+		if said[0] != said[1] || said[0] == "" {
+			t.Errorf("%s: the diagnostics are %q without the mode and %q with it", tt.name, said[0], said[1])
+		}
+	}
+	// A selector with a name is the same in the mode.
+	set := scanner.NewSet(context.temp)
+	diags := scanner.NewDiagnostics(context.temp)
+	file := set.Add(&scanner.File{Name: "t.vare", Content: strings.Bytes("package p\n\nvar x = a.b\n", context.temp)})
+	tree := ParseFileMode(file, diags, EmptySelector, context.temp)
+	found := ""
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			found = sel.Sel.Name
+		}
+		return true
+	})
+	if found != "b" || diags.Len() != 0 {
+		t.Errorf("a.b in the mode: %q, %d diagnostics", found, diags.Len())
+	}
+}

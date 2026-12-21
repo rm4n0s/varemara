@@ -107,7 +107,11 @@ func (p *parser) parsePrimaryExpr(x ast.Expr) ast.Expr {
 			default:
 				pos := p.pos
 				p.errorExpected(pos, "selector or type assertion")
-				x = ptr(p.alloc, ast.SelectorExpr{X: x, Sel: ptr(p.alloc, ast.Ident{NamePos: pos, Name: "_"})})
+				name := "_"
+				if p.mode&EmptySelector != 0 {
+					name = ""
+				}
+				x = ptr(p.alloc, ast.SelectorExpr{X: x, Sel: ptr(p.alloc, ast.Ident{NamePos: pos, Name: name})})
 			}
 
 		case token.LBrack:

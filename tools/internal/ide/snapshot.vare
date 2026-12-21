@@ -1,0 +1,429 @@
+// Package ide answers the questions of an editor about a program that is being written (SPEC
+// §25.8, step 45.1), for the language server of step 45.2: what stands at a place of a file, and
+// what is wrong in a file, in a program that may not compile.
+//
+// A Snapshot is the program as the editor has it at one moment: the packages loaded by vare/load
+// in the mode of an editor (load.Config.IDE), with some files replaced by the text that the editor
+// holds. Snapshot.With gives the next one, which shares every package that it does not need to
+// check again, and the old one stays good until it is freed.
+//
+// The memory is by package: the files, the tree and the types of a package are in an arena of
+// their own, with a count of the snapshots that use it, and the arena is destroyed when the last
+// of them is freed. What a snapshot has for itself (the texts of the editor, its table of the
+// packages) is an arena of the snapshot. The table of positions (scanner.Set) is shared by all the
+// snapshots of an Open; a package that is destroyed takes its files out of it.
+package ide
+
+import (
+	"mem"
+	"path/filepath"
+	"sort"
+	"strings"
+	"vare/ast"
+	"vare/load"
+	"vare/scanner"
+	"vare/types"
+)
+
+// arenaSize is the size of the first block of the arena of a package, and of a snapshot.
+const arenaSize = 64 * mem.KB
+
+// A session is what the snapshots of one Open share: the table of positions, the directory of the
+// program and the allocator that the arenas come from.
+type session struct {
+	alloc mem.Allocator // the allocator that Open was given: the session, the set, every arena
+	set   *scanner.Set  // the positions of the files of every package that a snapshot uses
+	dir   string        // the directory of the program, an absolute path
+	std   string        // the directory of the standard library ("" for the one of VAREMARA_STD)
+	refs  int           // the snapshots that are not freed
+}
+
+// An entry is one package of the program, shared by the snapshots that use it.
+type entry struct {
+	key   string        // the import path that the loader asked for it under (the root's is its directory in the module)
+	arena *mem.Arena    // its files, its tree, its types, its diagnostics and this entry
+	refs  int           // the snapshots that use it
+	pkg   *load.Package // nil for a package that the loader did not make
+	ok    bool          // the package is one of the program: a later snapshot may use it again
+	diags []Diagnostic  // what the parser and the checker said about its files, in their order
+}
+
+// A Diagnostic is a mistake that the parser or the checker found in a file.
+type Diagnostic struct {
+	Pos scanner.Pos
+	Msg string
+}
+
+// A Snapshot is the program at one moment of the editing (see the package's comment). It is
+// used by one thread at a time.
+type Snapshot struct {
+	s       *session
+	arena   *mem.Arena        // the snapshot, its texts and tables, and what the loader made for itself
+	overlay map[string]string // the texts of the editor, by the absolute name of the file
+	pkgs    map[string]*entry // the packages of the program, by the import path the loader asked for
+	root    string            // the key of the package of the directory
+	checked int               // how many packages this snapshot loaded and checked anew
+	failed  []Diagnostic      // the diagnostics of the load that lie in no package (vare.mod, or no position)
+	extra   []*scanner.File   // the files that the load added to the set outside the packages (vare.mod)
+}
+
+// Open loads the program in the directory dir in the mode of an editor and returns its first
+// snapshot. std is the directory of the standard library, or "" for the one of VAREMARA_STD. It
+// fails as load.Config.Load fails (a directory that cannot be read, a library that is not there),
+// with the error in memory of the allocator of the context.
+//
+// Allocates: the snapshot and everything it holds are memory of a, which Snapshot.Free gives
+// back; when the last snapshot of an Open is freed nothing of it is left.
+//
+// vet:borrow dir
+// vet:borrow std
+func Open(dir, std string, a mem.Allocator = context.allocator) *Snapshot cant {
+	abs := try filepath.Abs(dir, context.temp)
+	s := ptr(a, session{alloc: a, set: scanner.NewSet(a), dir: strings.Clone(abs, a), std: strings.Clone(std, a)})
+	snap := newSnapshot(s)
+	if err := snap.load(nil, ""); err != nil {
+		kept := err.Clone(context.allocator) // err is memory of the snapshot
+		free(err)
+		snap.Free()
+		fail kept
+	}
+	return snap
+}
+
+// newSnapshot returns an empty snapshot of the session s.
+func newSnapshot(s *session) *Snapshot {
+	arena := mem.NewArena(arenaSize, s.alloc)
+	sa := arena.Allocator()
+	s.refs++
+	return ptr(sa, Snapshot{
+		s:       s,
+		arena:   arena,
+		overlay: make(map[string]string, sa),
+		pkgs:    make(map[string]*entry, sa),
+	})
+}
+
+// With returns a new snapshot in which the file with the name given has the text given; the
+// snapshot it is called on is not changed, and stays good until it is freed. A package is loaded
+// and checked again when one of its files changed, or a package that it imports was checked again;
+// every other package is the one of this snapshot.
+//
+// Allocates: as Open; the text is copied.
+//
+// vet:borrow file
+// vet:borrow text
+func (snap *Snapshot) With(file, text string) *Snapshot cant {
+	name := snap.abs(file)
+	next := newSnapshot(snap.s)
+	sa := next.arena.Allocator()
+	for f, t := range snap.overlay {
+		if f != name {
+			next.overlay[strings.Clone(f, sa)] = strings.Clone(t, sa)
+		}
+	}
+	next.overlay[strings.Clone(name, sa)] = strings.Clone(text, sa)
+	if err := next.load(snap, name); err != nil {
+		kept := err.Clone(context.allocator) // err is memory of the snapshot
+		free(err)
+		next.Free()
+		fail kept
+	}
+	return next
+}
+
+// load loads the program into snap, which is new and empty, with the packages of old that do not
+// depend on the file changed (old is nil for the first snapshot).
+//
+// vet:borrow old
+// vet:borrow changed
+func (snap *Snapshot) load(old *Snapshot, changed string) cant {
+	s := snap.s
+	sa := snap.arena.Allocator()
+	b := ptr(sa, builder{snap: snap, old: old, made: make(map[string]bool, sa)})
+	if old != nil {
+		b.dirty = old.dependents(changed)
+	}
+	diags := scanner.NewDiagnostics(sa)
+	conf := load.Config{Std: s.std, Overlay: snap.overlay, Cache: b, IDE: true}
+	n := len(s.set.Files())
+	pkgs, err := conf.Load(s.dir, s.set, diags, sa)
+	snap.noteExtra(n)
+	if err != nil {
+		fail err
+	}
+	if len(pkgs) > 0 {
+		root := pkgs[len(pkgs)-1]
+		for key, e := range snap.pkgs {
+			if e.pkg == root {
+				snap.root = key
+			}
+		}
+	}
+	snap.markProgram()
+	snap.sortDiagnostics(diags, b.made)
+}
+
+// noteExtra notes the files that the set has from its n-th on and that are no file of a package
+// of the snapshot: the load read them in the memory of the snapshot (the file vare.mod), and Free
+// takes them out of the set.
+func (snap *Snapshot) noteExtra(n int) {
+	sa := snap.arena.Allocator()
+	inPkg := make(map[*scanner.File]bool, context.temp)
+	for _, e := range snap.pkgs {
+		if e.pkg != nil {
+			for _, f := range e.pkg.Files {
+				if sf := snap.s.set.File(f.FileStart); sf != nil {
+					inPkg[sf] = true
+				}
+			}
+		}
+	}
+	for _, f := range snap.s.set.Files()[n:] {
+		if !inPkg[f] {
+			snap.extra = appendTo(snap.extra, sa, f)
+		}
+	}
+}
+
+// markProgram marks as part of the program every package that the root or the package runtime
+// reaches through its imports: the others the loader made and left out.
+func (snap *Snapshot) markProgram() {
+	byPkg := make(map[*load.Package]*entry, context.temp)
+	for _, e := range snap.pkgs {
+		if e.pkg != nil {
+			byPkg[e.pkg] = e
+		}
+	}
+	var visit func(p *load.Package)
+	visit = func(p *load.Package) {
+		e := byPkg[p]
+		if e == nil || e.ok {
+			return
+		}
+		e.ok = true
+		for _, q := range p.Imports {
+			if q != nil {
+				visit(q)
+			}
+		}
+	}
+	for _, key := range [2]string{snap.root, types.RuntimePath} {
+		if e := snap.pkgs[key]; e != nil && e.pkg != nil {
+			visit(e.pkg)
+		}
+	}
+}
+
+// sortDiagnostics gives each package that the load made the diagnostics that lie in its files.
+//
+// vet:borrow diags
+func (snap *Snapshot) sortDiagnostics(diags *scanner.Diagnostics, made map[string]bool) {
+	sa := snap.arena.Allocator()
+	for _, d := range diags.List() {
+		var owner *entry
+		for key := range made {
+			e := snap.pkgs[key]
+			if e != nil && e.pkg != nil && holds(e.pkg, d.Pos) {
+				owner = e
+				break
+			}
+		}
+		if owner == nil {
+			snap.failed = appendTo(snap.failed, sa, Diagnostic{Pos: d.Pos, Msg: strings.Clone(d.Msg, sa)})
+			continue
+		}
+		ea := owner.arena.Allocator()
+		owner.diags = appendTo(owner.diags, ea, Diagnostic{Pos: d.Pos, Msg: strings.Clone(d.Msg, ea)})
+	}
+	for key := range made {
+		if e := snap.pkgs[key]; e != nil {
+			sort.SliceStable(e.diags, func(i, j int) bool { return e.diags[i].Pos < e.diags[j].Pos })
+		}
+	}
+}
+
+// holds reports whether the position lies in one of the files of p.
+//
+// vet:borrow p
+func holds(p *load.Package, pos scanner.Pos) bool {
+	for _, f := range p.Files {
+		if f.FileStart <= pos && pos <= f.FileEnd {
+			return true
+		}
+	}
+	return false
+}
+
+// dependents returns the keys of the packages of snap that a change of the file named makes
+// stale: the package that has the file and every package that imports it, directly or not.
+//
+// vet:borrow changed
+func (snap *Snapshot) dependents(changed string) map[string]bool {
+	ta := context.temp
+	keyOf := make(map[*load.Package]string, ta)
+	for key, e := range snap.pkgs {
+		if e.pkg != nil {
+			keyOf[e.pkg] = key
+		}
+	}
+	importers := make(map[string][]string, ta)
+	var start []string
+	dir := filepath.Dir(changed, ta)
+	for key, e := range snap.pkgs {
+		if e.pkg == nil {
+			continue
+		}
+		if e.pkg.Dir == dir {
+			start = appendTo(start, ta, key)
+		}
+		for _, q := range e.pkg.Imports {
+			if q != nil {
+				if qk, known := keyOf[q]; known {
+					importers[qk] = appendTo(importers[qk], ta, key)
+				}
+			}
+		}
+	}
+	stale := make(map[string]bool, ta)
+	for len(start) > 0 {
+		key := start[len(start)-1]
+		start = start[:len(start)-1]
+		if stale[key] {
+			continue
+		}
+		stale[key] = true
+		for _, k := range importers[key] {
+			start = appendTo(start, ta, k)
+		}
+	}
+	return stale
+}
+
+// Checked returns how many packages the snapshot loaded and checked anew: every package for the
+// snapshot of Open, the ones that a change made stale for a snapshot of With.
+func (snap *Snapshot) Checked() int { return snap.checked }
+
+// Free gives back the snapshot, and every package that no other snapshot uses. The snapshot is
+// not used after Free.
+func (snap *Snapshot) Free() {
+	s := snap.s
+	for _, f := range snap.extra {
+		s.set.Remove(f)
+	}
+	for _, e := range snap.pkgs {
+		e.refs--
+		if e.refs == 0 {
+			e.destroy(s.set)
+		}
+	}
+	snap.arena.Destroy()
+	s.refs--
+	if s.refs == 0 {
+		a := s.alloc
+		s.set.Free()
+		strings.Free(s.dir, a)
+		strings.Free(s.std, a)
+		free(s, a)
+	}
+}
+
+// destroy takes the files of the package out of the set, and destroys its arena.
+//
+// vet:borrow set
+func (e *entry) destroy(set *scanner.Set) {
+	if e.pkg != nil {
+		for _, f := range e.pkg.Files {
+			if sf := set.File(f.FileStart); sf != nil {
+				set.Remove(sf)
+			}
+		}
+	}
+	e.arena.Destroy() // e is memory of the arena
+}
+
+// A builder is the load.Cache of the load of one snapshot: it gives back the packages of the
+// snapshot before that are not stale, and an arena for every other.
+type builder struct {
+	snap  *Snapshot
+	old   *Snapshot       // the snapshot before, or nil
+	dirty map[string]bool // the packages of old that are stale
+	made  map[string]bool // the packages that this load made
+}
+
+// Reuse gives back the package of the snapshot before, when it is part of the program and not
+// stale, and counts the new snapshot among its users.
+//
+// vet:borrow importPath
+func (b *builder) Reuse(importPath string) *load.Package {
+	if b.old == nil || b.dirty[importPath] {
+		return nil
+	}
+	e := b.old.pkgs[importPath]
+	if e == nil || !e.ok {
+		return nil
+	}
+	if _, has := b.snap.pkgs[importPath]; !has {
+		e.refs++
+		b.snap.pkgs[e.key] = e
+	}
+	return e.pkg
+}
+
+// Memory makes the arena of a package that is loaded anew.
+//
+// vet:borrow importPath
+func (b *builder) Memory(importPath string) mem.Allocator {
+	arena := mem.NewArena(arenaSize, b.snap.s.alloc)
+	ea := arena.Allocator()
+	e := ptr(ea, entry{key: strings.Clone(importPath, ea), arena: arena, refs: 1})
+	if before, has := b.snap.pkgs[importPath]; has {
+		// Asked twice in one load (it does not happen): the first is kept for the count.
+		before.refs--
+		if before.refs == 0 {
+			before.destroy(b.snap.s.set)
+		}
+	}
+	b.snap.pkgs[e.key] = e
+	b.made[e.key] = true
+	b.snap.checked++
+	return ea
+}
+
+// Made notes the package that was made in the arena of Memory.
+//
+// vet:borrow importPath
+// vet:borrow p
+func (b *builder) Made(importPath string, p *load.Package) {
+	if e := b.snap.pkgs[importPath]; e != nil {
+		e.pkg = p
+	}
+}
+
+// abs returns the absolute name of a file named in the directory of the program, or of an
+// absolute name, in memory of context.temp.
+//
+// vet:borrow name
+func (snap *Snapshot) abs(name string) string {
+	if filepath.IsAbs(name) {
+		return strings.Clone(name, context.temp)
+	}
+	return filepath.JoinIn(context.temp, snap.s.dir, name)
+}
+
+// file returns the tree of the file with the name given, and its package, or nil.
+//
+// vet:borrow name
+func (snap *Snapshot) file(name string) (*ast.File, *entry) {
+	name = snap.abs(name)
+	for _, e := range snap.pkgs {
+		if e.pkg == nil {
+			continue
+		}
+		for _, f := range e.pkg.Files {
+			if sf := snap.s.set.File(f.FileStart); sf != nil && sf.Name == name {
+				return f, e
+			}
+		}
+	}
+	return nil, nil
+}

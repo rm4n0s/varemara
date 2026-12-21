@@ -14,6 +14,7 @@ import "embed"
 //go:embed fmt/diff.vare fmt/main.vare
 //go:embed fuzz/corpus.vare fuzz/main.vare fuzz/memory.vare fuzz/minimize.vare fuzz/mutate.vare fuzz/tail.vare fuzz/worker.vare
 //go:embed internal/dump/cant.vare internal/dump/load.vare internal/dump/main.vare
+//go:embed internal/ide/memory.vare internal/ide/query.vare internal/ide/snapshot.vare
 //go:embed internal/record/record.vare
 //go:embed mod/download.vare mod/get.vare mod/git.vare mod/main.vare mod/tidy.vare mod/vendor.vare mod/verify.vare
 //go:embed prof/main.vare prof/read.vare

@@ -13,6 +13,7 @@ The recursive-descent parser of Varemara (SPEC §4 to §10, §24): from the toke
 | Name | Signature | Does |
 |---|---|---|
 | `ParseFile` | `func ParseFile(file *scanner.File, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) *ast.File` | the syntax tree of `file`, which is in a `scanner.Set`; a mistake of the source is added to `diags` and the parser goes on; allocates: every node, every list in the tree, the lexer and the parser themselves are memory of `a`, which the caller frees all at once by freeing the arena that `a` is |
+| `ParseFileMode`, `Mode`, `EmptySelector` | `func ParseFileMode(file *scanner.File, diags *scanner.Diagnostics, mode Mode, a mem.Allocator = context.allocator) *ast.File` | `ParseFile` with a mode (step 45.1): with `EmptySelector`, which only `tools/internal/ide` turns on, `x.` with no name behind the dot is a selector whose name is `""` (`"_"` without it, as in Go), for the completion of an editor; the diagnostics are the same. New: the compiler has no editor |
 | `ParseImports` | `func ParseImports(file *scanner.File, a mem.Allocator = context.allocator) []string` | the import paths of `file` in the order of the source, reading no further than the last import at the head; allocates the list and the paths in `a` (the caller frees them with `strings.Free(p, a)` and `free(list, a)`); what the parse needs is an arena that it destroys |
 
 ## Changed

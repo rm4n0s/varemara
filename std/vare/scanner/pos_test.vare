@@ -84,6 +84,49 @@ func TestSetFileAndOffset(t *testing.T) {
 	}
 }
 
+// TestSetRemove: a file taken out of the set (step 45.1) has no positions any more, the others
+// keep theirs, a file added later does not get its range, and the table of its lines is given
+// back (the tracking allocator of the test finds what is left).
+func TestSetRemove(t *testing.T) {
+	set := NewSet()
+	defer set.Free()
+	a := set.Add(&File{Name: "a.vare", Content: bytesOf("abc")})
+	b := set.Add(&File{Name: "b.vare", Content: bytesOf("d\ne\n")})
+	c := set.Add(&File{Name: "c.vare", Content: bytesOf("fg")})
+	if got := set.Position(b.Pos(2)); got.Line != 2 {
+		t.Fatalf("the second line of b is %v", got)
+	}
+	set.Remove(b)
+	tests := []struct {
+		name string
+		pos  Pos
+		want *File
+	}{
+		{"a", a.Pos(1), a},
+		{"the start of b", b.Pos(0), nil},
+		{"the end of b", b.Pos(4), nil},
+		{"c", c.Pos(0), c},
+		{"the end of c", c.Pos(2), c},
+	}
+	for _, tt := range tests {
+		if got := set.File(tt.pos); got != tt.want {
+			t.Errorf("%s: File = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+	if got := set.Position(b.Pos(2)); got.IsValid() {
+		t.Errorf("a position of b is %v", got)
+	}
+	d := set.Add(&File{Name: "d.vare", Content: bytesOf("h")})
+	if d.Base() != c.Base()+3 || set.File(d.Pos(0)) != d {
+		t.Errorf("d has the base %d, after c at %d", d.Base(), c.Base())
+	}
+	set.Remove(b) // no longer in the set: nothing changes
+	if len(set.Files()) != 3 || set.Files()[0] != a || set.Files()[1] != c || set.Files()[2] != d {
+		t.Errorf("the files are %v", set.Files())
+	}
+	// b is not freed here: its line table is Remove's to give back.
+}
+
 func TestPositionString(t *testing.T) {
 	tests := []struct {
 		pos  Position

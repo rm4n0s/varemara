@@ -43,6 +43,12 @@ type Config struct {
 	// Std says that the package is one of the standard library: only
 	// such a package may have //vare:nostep (SPEC §4.5).
 	Std bool
+
+	// IDE is the mode of an editor (tools/internal/ide, step 45.1): the
+	// checker goes on past a mistake where it would stop, and records what
+	// it could not work out as of an unknown type. Without it the checker
+	// is as it was, diagnostic for diagnostic.
+	IDE bool
 }
 
 // An importUse is one import declaration of a file.

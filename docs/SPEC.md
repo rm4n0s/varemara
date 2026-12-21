@@ -3026,6 +3026,8 @@ require (
 | Asking | the type and the documentation of what the cursor is on, and for a function what it can't do; where a name is declared and where it is used; the symbols of a file |
 | Writing | completion, the parameters of the function that is being called, renaming, formatting (§25.1) |
 
+The server answers from snapshots of the program (`tools/internal/ide`, step 45.1): the packages loaded by `vare/load` in the mode of an editor, with the files that the editor holds in place of the ones on the disk. A file with mistakes still gives a tree and the types of what is outside the mistakes (QUESTIONS 926, 927). A change checks again the package of the file and the packages that import it, directly or not, and the next snapshot shares the others; each package is in an arena of its own, which is freed with the last snapshot that uses it (QUESTIONS 925, 928).
+
 `editors/` has the colours for a source file as a grammar in the TextMate format, which GitHub and several editors read, a syntax file for Vim, and a page on how to set up Neovim, Helix and Emacs. No extension for an editor is part of this repository.
 
 ### 25.9 The playground

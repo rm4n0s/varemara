@@ -16,6 +16,7 @@ import (
 type parser struct {
 	alloc mem.Allocator // every node, list and map of the tree is memory of it
 	head  bool          // stop behind the imports (ParseImports)
+	mode  Mode
 	file  *scanner.File
 	lex   *scanner.Lexer
 	diags *scanner.Diagnostics
@@ -113,7 +114,24 @@ func (p *parser) leave() { p.nestLev-- }
 // arena that a is; no node is freed alone. The text of an identifier or of a
 // literal is a part of the bytes of file, which must live as long as the tree.
 func ParseFile(file *scanner.File, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) *ast.File {
-	return parseTree(file, diags, false, a)
+	return parseTree(file, diags, false, 0, a)
+}
+
+// A Mode changes what ParseFileMode makes of a file.
+type Mode uint
+
+const (
+	// EmptySelector: "x." with no name behind the dot is a selector whose name is "", which an
+	// editor completes (step 45.4); without it the name is "_", as in Go. Only tools/internal/ide
+	// turns it on (step 45.1).
+	EmptySelector Mode = 1 << iota
+)
+
+// ParseFileMode is ParseFile with the mode given.
+//
+// Allocates: as ParseFile.
+func ParseFileMode(file *scanner.File, diags *scanner.Diagnostics, mode Mode, a mem.Allocator = context.allocator) *ast.File {
+	return parseTree(file, diags, false, mode, a)
 }
 
 // ParseImports returns the import paths of file in the order of the source,
@@ -128,7 +146,7 @@ func ParseImports(file *scanner.File, a mem.Allocator = context.allocator) []str
 	defer scratch.Destroy()
 	diags := scanner.NewDiagnostics(scratch.Allocator())
 	var paths []string
-	for _, spec := range parseTree(file, diags, true, scratch.Allocator()).Imports {
+	for _, spec := range parseTree(file, diags, true, 0, scratch.Allocator()).Imports {
 		if path, err := strconv.Unquote(spec.Path.Value, a); err == nil && path != "" {
 			paths = appendTo(paths, a, path)
 		}
@@ -138,10 +156,11 @@ func ParseImports(file *scanner.File, a mem.Allocator = context.allocator) []str
 
 // parseTree is ParseFile; with head it stops at the first declaration that is
 // no import.
-func parseTree(file *scanner.File, diags *scanner.Diagnostics, head bool, a mem.Allocator) *ast.File {
+func parseTree(file *scanner.File, diags *scanner.Diagnostics, head bool, mode Mode, a mem.Allocator) *ast.File {
 	p := ptr(a, parser{
 		alloc:    a,
 		head:     head,
+		mode:     mode,
 		file:     file,
 		lex:      scanner.New(file, diags, a),
 		diags:    diags,

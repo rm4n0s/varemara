@@ -1,0 +1,162 @@
+Step 45.1: tools/internal/ide, what an editor asks about a program that is being written
+========================================================================================
+
+1. Before: the tests of tools/internal/ide built against the library of step 44.4 (the compiler
+   of 370095f0, whose embedded library has no load.Config.Overlay, Cache or IDE, and no
+   scanner.Set.Remove):
+
+internal/ide/snapshot.vare:147:34: unknown field Overlay in struct literal of type load.Config
+internal/ide/snapshot.vare:147:57: unknown field Cache in struct literal of type load.Config
+internal/ide/snapshot.vare:147:67: unknown field IDE in struct literal of type load.Config
+internal/ide/snapshot.vare:311:9: s.set.Remove undefined (type *scanner.Set has no field or method Remove)
+internal/ide/snapshot.vare:337:9: set.Remove undefined (type *scanner.Set has no field or method Remove)
+exit 1
+
+2. Now (varemara test -v ./internal/ide, natively; $TMP is the temporary directory of a test):
+
+backend: native
+=== RUN   TestAtWithMistakes
+--- PASS: TestAtWithMistakes (0.00s)
+    ide_test.vare:138: a missing brace: 15:1: expected '}', found end of file
+    ide_test.vare:138: an unknown name: 5:7: undefined: missing
+    ide_test.vare:138: a wrong type: 5:17: cannot use n (variable of type int) as string value in variable declaration
+    ide_test.vare:138: a selector with no name: 9:1: expected selector or type assertion, found '}'
+    ide_test.vare:138: mistakes in the headers of statements: 4:9: range over 5 (constant of type int) permits only one iteration variable
+    ide_test.vare:138: mistakes in the headers of statements: 7:14: undefined: missing
+    ide_test.vare:138: mistakes in the headers of statements: 11:8: undefined: Missing
+    ide_test.vare:138: mistakes in the headers of statements: 13:7: try in a function without cant: the error of missing2 has nowhere to go (SPEC §9.1)
+    ide_test.vare:138: mistakes in the headers of statements: 13:11: undefined: missing2
+=== RUN   TestCheckedAgain
+--- PASS: TestCheckedAgain (0.00s)
+    ide_test.vare:187: open: 12 packages checked in 193.86753ms
+    ide_test.vare:198: a line of main: 1 packages checked in 516.249µs
+    ide_test.vare:210: a line of c: 3 packages checked in 693.041µs
+=== RUN   TestFreeLeavesNothing
+--- PASS: TestFreeLeavesNothing (0.00s)
+=== RUN   TestModFileDiagnostics
+--- PASS: TestModFileDiagnostics (0.00s)
+    ide_test.vare:290: vare.mod:2: unknown directive what: expected module, require, replace, unsafe or profile
+PASS
+ok  	tools/internal/ide
+
+3. Deliberate breakages, each in a copy of its own (the files of the step), made, the test named
+   run, and the copy removed. exit 139 is a crash of the program of the tests (a use of freed
+   memory). The first run of remove-keeps-lines and call-outermost passed: TestSetRemove freed the
+   file itself at its end, and no call stood inside another; the tests were changed (b is left to
+   Remove, and len(s) stands inside println), and the two were made again (3b).
+
+== remove-nothing: std/vare/scanner/pos.vare: '\t\t\ts.files = s.files[:len(s.files)-1]\n\t\t\treturn' -> '\t\t\treturn'
+--- FAIL: TestSetRemove (0.00s)
+    pos_test.vare:125: the files are [0x7fffa4ec70c0 0x7fffa4ec6ea0 0x7fffa4ec6ea0 0x7fffa4ec6ad0]
+FAIL
+FAIL	vare/scanner
+exit 1
+== selector-underscore: std/vare/parser/expr.vare: '\t\t\t\t\tname = ""' -> '\t\t\t\t\tname = "_"'
+--- FAIL: TestEmptySelector (0.00s)
+    parser_test.vare:750: at the end of a line: the names are "_" without the mode and "_" with it
+    parser_test.vare:750: before a parenthesis: the names are "_" without the mode and "_" with it
+    parser_test.vare:750: before an operator: the names are "_" without the mode and "_" with it
+    parser_test.vare:750: at the end of the file: the names are "_" without the mode and "_" with it
+FAIL
+FAIL	vare/parser
+exit 1
+== checker-no-mode: std/vare/types/selector.vare: 'if check.conf.IDE && e.Sel != nil && e.Sel.Name == "" {' -> 'if false && check.conf.IDE && e.Sel != nil && e.Sel.Name == "" {'
+--- FAIL: TestIDEEmptySelector (0.00s)
+    check_test.vare:2259: ide true: the checker said [s. undefined (type T has no field or method ) declared and not used: v T. undefined (type T has no method ) declared and not used: w]
+FAIL
+FAIL	vare/types
+exit 1
+== checker-pkg-unused: std/vare/types/selector.vare: '\t\t\tpn.used = true // the editor is writing a use of it\n' -> ''
+--- FAIL: TestAtWithMistakes (0.00s)
+    ide_test.vare:137: a missing brace: 15:1: expected '}', found end of file
+    ide_test.vare:137: an unknown name: 5:7: undefined: missing
+    ide_test.vare:137: a wrong type: 5:17: cannot use n (variable of type int) as string value in variable declaration
+    ide_test.vare:131: a selector with no name: the first diagnostic is "strings" imported and not used
+    ide_test.vare:134: a selector with no name: 2 diagnostics, want 1
+    ide_test.vare:137: a selector with no name: 3:8: "strings" imported and not used
+    ide_test.vare:137: a selector with no name: 9:1: expected selector or type assertion, found '}'
+    ide_test.vare:137: mistakes in the headers of statements: 4:9: range over 5 (constant of type int) permits only one iteration variable
+    ide_test.vare:137: mistakes in the headers of statements: 7:14: undefined: missing
+    ide_test.vare:137: mistakes in the headers of statements: 11:8: undefined: Missing
+    ide_test.vare:137: mistakes in the headers of statements: 13:7: try in a function without cant: the error of missing2 has nowhere to go (SPEC §9.1)
+exit 1
+== no-reuse: tools/internal/ide/snapshot.vare: '\tif b.old == nil || b.dirty[importPath] {' -> '\tif true || b.old == nil || b.dirty[importPath] {'
+--- FAIL: TestCheckedAgain (0.00s)
+    ide_test.vare:186: open: 12 packages checked in 373.334863ms
+    ide_test.vare:197: a line of main: 12 packages checked in 322.915813ms
+    ide_test.vare:199: a line of main checked 12 packages, want 1
+    ide_test.vare:209: a line of c: 12 packages checked in 294.231147ms
+    ide_test.vare:211: a line of c checked 12 packages, want 3
+FAIL
+FAIL	tools/internal/ide
+exit 1
+== stale-no-importers: tools/internal/ide/snapshot.vare: '\t\tfor _, k := range importers[key] {\n\t\t\tstart = appendTo(start, ta, k)\n\t\t}' -> ''
+--- FAIL: TestCheckedAgain (0.00s)
+    ide_test.vare:186: open: 12 packages checked in 275.535067ms
+    ide_test.vare:197: a line of main: 1 packages checked in 526.729µs
+    ide_test.vare:209: a line of c: 0 packages checked in 278.723µs
+    ide_test.vare:211: a line of c checked 0 packages, want 3
+    ide_test.vare:226: the third snapshot in c after the first was freed: nothing
+FAIL
+FAIL	tools/internal/ide
+exit 1
+== reuse-no-count: tools/internal/ide/snapshot.vare: '\t\te.refs++\n\t\tb.snap.pkgs[e.key] = e' -> '\t\tb.snap.pkgs[e.key] = e'
+exit 139
+== extra-kept: tools/internal/ide/snapshot.vare: '\tfor _, f := range snap.extra {\n\t\ts.set.Remove(f)\n\t}' -> ''
+exit 139
+== files-kept: tools/internal/ide/snapshot.vare: '\t\t\tif sf := set.File(f.FileStart); sf != nil {\n\t\t\t\tset.Remove(sf)\n\t\t\t}' -> ''
+exit 1
+== no-check-after-syntax: std/vare/load/load.vare: '\tif ld.syntaxErrors && !ld.ide {' -> '\tif ld.syntaxErrors {'
+--- FAIL: TestAtWithMistakes (0.00s)
+    ide_test.vare:124: a missing brace: At(4, 2) = "x" unknown, want "x" int, variable x at 4:2
+    ide_test.vare:124: a missing brace: At(11, 11) = "y" unknown, in the call of println, want "y" string, variable y at 9:2, in the call of println
+    ide_test.vare:124: a missing brace: At(12, 2) = "z" unknown, want "z" float64, variable z at 12:2
+    ide_test.vare:124: a missing brace: At(13, 15) = "z" unknown, in the call of println, want "z" float64, variable z at 12:2, in the call of println
+    ide_test.vare:137: a missing brace: 15:1: expected '}', found end of file
+    ide_test.vare:137: an unknown name: 5:7: undefined: missing
+    ide_test.vare:137: a wrong type: 5:17: cannot use n (variable of type int) as string value in variable declaration
+    ide_test.vare:124: a selector with no name: At(6, 2) = "k" unknown, want "k" int, variable k at 6:2
+    ide_test.vare:124: a selector with no name: At(7, 10) = "k" unknown, in the call of println, want "k" int, variable k at 6:2, in the call of println
+    ide_test.vare:124: a selector with no name: At(8, 6) = "strings" unknown, want "strings" unknown, package strings at 3:8
+    ide_test.vare:137: a selector with no name: 9:1: expected selector or type assertion, found '}'
+exit 1
+== overlay-ignored: std/vare/load/load.vare: '\tif text, ok := ld.overlay[name]; ok {' -> '\tif text, ok := ld.overlay[name]; ok && false {'
+--- FAIL: TestCheckedAgain (0.00s)
+    ide_test.vare:186: open: 12 packages checked in 280.294369ms
+    ide_test.vare:197: a line of main: 1 packages checked in 541.496µs
+    ide_test.vare:209: a line of c: 3 packages checked in 750.098µs
+    ide_test.vare:226: the third snapshot in c after the first was freed: nothing
+FAIL
+FAIL	tools/internal/ide
+exit 1
+== moddiag-lost: tools/internal/ide/query.vare: '\tfor _, d := range snap.failed {' -> '\tfor _, d := range snap.failed[:0] {'
+--- FAIL: TestModFileDiagnostics (0.00s)
+    ide_test.vare:287: the diagnostics of vare.mod are []
+FAIL
+FAIL	tools/internal/ide
+exit 1
+
+3b.
+
+== remove-keeps-lines: std/vare/scanner/pos.vare: '\t\t\tf.freeLines()\n\t\t\tcopy(s.files[i:], s.files[i+1:])' -> '\t\t\tcopy(s.files[i:], s.files[i+1:])'
+--- FAIL: TestSetRemove (0.00s)
+    leak: 512 bytes, TestSetRemove->Set.Position->File.position->File.lineStarts
+FAIL
+FAIL	vare/scanner
+exit 1
+
+== call-outermost: tools/internal/ide/query.vare: '(spot.Call == nil || end-n.Lparen < callSpan)' -> '(spot.Call == nil || end-n.Lparen > callSpan)'
+--- FAIL: TestAtWithMistakes (0.00s)
+    ide_test.vare:138: a missing brace: 15:1: expected '}', found end of file
+    ide_test.vare:138: an unknown name: 5:7: undefined: missing
+    ide_test.vare:125: a wrong type: At(7, 14) = "s" string, variable s at 5:6, in the call of println, want "s" string, variable s at 5:6, in the call of len
+    ide_test.vare:138: a wrong type: 5:17: cannot use n (variable of type int) as string value in variable declaration
+    ide_test.vare:138: a selector with no name: 9:1: expected selector or type assertion, found '}'
+    ide_test.vare:138: mistakes in the headers of statements: 4:9: range over 5 (constant of type int) permits only one iteration variable
+    ide_test.vare:138: mistakes in the headers of statements: 7:14: undefined: missing
+    ide_test.vare:138: mistakes in the headers of statements: 11:8: undefined: Missing
+    ide_test.vare:138: mistakes in the headers of statements: 13:7: try in a function without cant: the error of missing2 has nowhere to go (SPEC §9.1)
+    ide_test.vare:138: mistakes in the headers of statements: 13:11: undefined: missing2
+FAIL
+exit 1
+

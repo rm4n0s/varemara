@@ -2216,3 +2216,51 @@ func TestCheckOutOfMemory(t *testing.T) {
 		t.Logf("CHECK_OOM_DONE: no request was refused")
 	}
 }
+
+// TestIDEEmptySelector: "x." with no name (parser.EmptySelector) has the diagnostic of the parser
+// and, in the mode of an editor (Config.IDE, step 45.1), none more: what stands before the dot is
+// checked and recorded, and the selector is of an unknown type, so what uses it says nothing
+// either. Without the mode the checker says what it says for any name that is not there.
+func TestIDEEmptySelector(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	src := "package p\n\ntype T struct{ A int }\n\nfunc f() {\n\ts := T{}\n\tv := s.\n}\n\nfunc g() {\n\tw := T.\n}\n"
+	for _, ide := range [2]bool{true, false} {
+		set := scanner.NewSet()
+		diags := scanner.NewDiagnostics()
+		file := set.Add(ptr(context.allocator, scanner.File{Name: "a.vare", Content: strings.Bytes(src, context.allocator)}))
+		tree := parser.ParseFileMode(file, diags, parser.EmptySelector)
+		parsed := diags.Len()
+		conf := ptr(context.allocator, Config{IDE: ide})
+		res := conf.Check(one(context.allocator, tree), set, diags)
+		var xs []string
+		ast.Inspect(tree, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if tv, recorded := res.Info.Types[sel.X]; recorded {
+					xs = appendTo(xs, context.temp, TypeString(tv.Type, nil, context.temp))
+				} else {
+					xs = appendTo(xs, context.temp, "not recorded")
+				}
+			}
+			return true
+		})
+		var said []string
+		for _, d := range diags.List()[parsed:] {
+			said = appendTo(said, context.temp, d.Msg)
+		}
+		switch {
+		case parsed != 2:
+			t.Errorf("ide %v: %d diagnostics of the parser, want 2", ide, parsed)
+		case len(xs) != 2 || xs[0] != "p.T" || xs[1] != "p.T":
+			t.Errorf("ide %v: what stands before the dots is %v", ide, xs)
+		case ide && len(said) != 2:
+			// v and w are declared and not used; nothing about the selectors
+			t.Errorf("ide %v: the checker said %v", ide, said)
+		case ide && (said[0] != "declared and not used: v" || said[1] != "declared and not used: w"):
+			t.Errorf("ide %v: the checker said %v", ide, said)
+		case !ide && len(said) <= 2:
+			t.Errorf("ide %v: the checker said only %v", ide, said)
+		}
+	}
+}

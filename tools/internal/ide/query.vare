@@ -1,0 +1,175 @@
+package ide
+
+import (
+	"bytes"
+	"mem"
+	"strconv"
+	"strings"
+	"vare/ast"
+	"vare/load"
+	"vare/scanner"
+	"vare/types"
+)
+
+// A Spot is what stands at a place of a file (Snapshot.At). Its pointers are memory of the
+// snapshot and its packages: good until the snapshot is freed.
+type Spot struct {
+	Ident  *ast.Ident    // the identifier at the place, or nil; its name is "" for "x." (parser.EmptySelector)
+	Object types.Object  // what the identifier declares or refers to, or nil
+	Type   types.Type    // the type of the identifier; nil when it is unknown
+	Call   *ast.CallExpr // the innermost call whose parentheses hold the place, or nil
+	Pkg    *load.Package // the package of the file
+
+	set *scanner.Set
+}
+
+// At returns what stands at the line and the column given (both from 1, the column in bytes) of
+// the file with the name given, an absolute name or one in the directory of the program. A place
+// that is in no file of the program, or outside the file, is the zero Spot.
+//
+// vet:borrow file
+func (snap *Snapshot) At(file string, line, col int) Spot {
+	tree, e := snap.file(file)
+	if tree == nil {
+		return Spot{}
+	}
+	sf := snap.s.set.File(tree.FileStart)
+	offset := offsetOf(sf.Content, line, col)
+	if offset < 0 {
+		return Spot{}
+	}
+	pos := sf.Pos(offset)
+	spot := Spot{Pkg: e.pkg, set: snap.s.set}
+	var callSpan scanner.Pos
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if n == nil || pos < n.Pos() || pos > n.End() {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.Ident:
+			spot.Ident = n
+		case *ast.CallExpr:
+			end := n.Rparen
+			if !end.IsValid() {
+				end = n.End()
+			}
+			if n.Lparen < pos && pos <= end && (spot.Call == nil || end-n.Lparen < callSpan) {
+				spot.Call, callSpan = n, end-n.Lparen
+			}
+		}
+		return true
+	})
+	if spot.Ident == nil || e.pkg.Result == nil || e.pkg.Result.Info == nil {
+		return spot
+	}
+	info := e.pkg.Result.Info
+	if obj := info.Defs[spot.Ident]; obj != nil {
+		spot.Object = obj
+	} else if obj := info.Uses[spot.Ident]; obj != nil {
+		spot.Object = obj
+	}
+	if tv, recorded := info.Types[spot.Ident]; recorded && tv.Type != nil && !invalid(tv.Type) {
+		spot.Type = tv.Type
+	} else if spot.Object != nil && spot.Object.Type() != nil && !invalid(spot.Object.Type()) {
+		spot.Type = spot.Object.Type()
+	}
+	return spot
+}
+
+// invalid reports whether t is the invalid type, which the checker gives what it could not work
+// out: for an editor, a type that is unknown.
+func invalid(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Kind() == types.Invalid
+}
+
+// offsetOf returns the offset of the line and the column given (both from 1) in the text, or -1.
+// The column may be one past the end of its line.
+//
+// vet:borrow text
+func offsetOf(text []byte, line, col int) int {
+	if line < 1 || col < 1 {
+		return -1
+	}
+	start := 0
+	for l := 1; l < line; l++ {
+		i := bytes.IndexByte(text[start:], '\n')
+		if i < 0 {
+			return -1
+		}
+		start += i + 1
+	}
+	end := len(text)
+	if i := bytes.IndexByte(text[start:], '\n'); i >= 0 {
+		end = start + i
+	}
+	if start+col-1 > end {
+		return -1
+	}
+	return start + col - 1
+}
+
+// String describes the spot in one line, for the tests and the language server: the name, its
+// type ("unknown" when there is none), where what it refers to is declared, and the call.
+//
+// Allocates: the line is one block of a.
+func (spot Spot) String(a mem.Allocator = context.allocator) string {
+	var b strings.Builder
+	defer b.Free()
+	if spot.Ident == nil {
+		b.WriteString("nothing")
+	} else {
+		b.WriteString(strconv.Quote(spot.Ident.Name, context.temp))
+		b.WriteString(" ")
+		if spot.Type == nil {
+			b.WriteString("unknown")
+		} else {
+			b.WriteString(types.TypeString(spot.Type, nil, context.temp))
+		}
+		if spot.Object != nil {
+			b.WriteString(", ")
+			b.WriteString(spot.Object.String(context.temp))
+			if p := spot.Object.Pos(); p.IsValid() {
+				at := spot.set.Position(p)
+				b.WriteString(" at ")
+				b.WriteString(strconv.Itoa(at.Line, context.temp))
+				b.WriteString(":")
+				b.WriteString(strconv.Itoa(at.Col, context.temp))
+			}
+		}
+	}
+	if spot.Call != nil {
+		b.WriteString(", in the call of ")
+		b.WriteString(types.ExprString(spot.Call.Fun, context.temp))
+	}
+	return strings.Clone(b.String(), a)
+}
+
+// Diagnostics returns what the parser and the checker said about the file with the name given, in
+// the order of their places, or what the loader said about it when it is no file of a package
+// (vare.mod). The list is memory of context.temp; the messages are memory of the
+// snapshot's packages.
+//
+// vet:borrow file
+func (snap *Snapshot) Diagnostics(file string) []Diagnostic {
+	name := snap.abs(file)
+	var list []Diagnostic
+	if tree, e := snap.file(name); tree != nil {
+		for _, d := range e.diags {
+			if tree.FileStart <= d.Pos && d.Pos <= tree.FileEnd {
+				list = appendTo(list, context.temp, d)
+			}
+		}
+	}
+	for _, d := range snap.failed {
+		if sf := snap.s.set.File(d.Pos); sf != nil && sf.Name == name {
+			list = appendTo(list, context.temp, d)
+		}
+	}
+	return list
+}
+
+// Position returns the file, the line and the column of a position of the snapshot.
+func (snap *Snapshot) Position(p scanner.Pos) scanner.Position {
+	return snap.s.set.Position(p)
+}

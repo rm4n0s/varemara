@@ -55,10 +55,35 @@ func (s *Selection) Path() []int { return s.path }
 // method, or an embedded field that is a pointer is on the path.
 func (s *Selection) Indirect() bool { return s.indirect }
 
+// emptySelector checks "x." with no name behind the dot, which the parser makes in the mode of an
+// editor (parser.EmptySelector) and has reported: what stands before the dot is checked and
+// recorded, for the editor to complete (step 45.4), and the selector is of an unknown type, with no
+// diagnostic more (Config.IDE).
+func (check *Checker) emptySelector(x *operand, e *ast.SelectorExpr) {
+	x.mode = invalid
+	x.expr = e
+	switch lhs := e.X.(type) {
+	case *ast.ContextExpr:
+		return
+	case *ast.Ident:
+		if pn, isPkg := check.lookup(lhs).(*PkgName); isPkg {
+			pn.used = true // the editor is writing a use of it
+			check.recordUse(lhs, pn)
+			return
+		}
+	}
+	var y operand
+	check.exprOrType(&y, e.X)
+}
+
 // selector checks "x.f".
 //
 // vet:borrow x
 func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
+	if check.conf.IDE && e.Sel != nil && e.Sel.Name == "" {
+		check.emptySelector(x, e)
+		return
+	}
 	// What stands before the period may be something that is not a value.
 	switch lhs := e.X.(type) {
 	case *ast.ContextExpr:

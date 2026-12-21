@@ -387,7 +387,7 @@ func TestLoadUnreadable(t *testing.T) {
 	if _, err := conf.Load(tr.in("dir"), set, diags); !err.HasRoute(Config.Load->loader.parse->loader.sources.PackageReadFailed) {
 		t.Errorf("a directory that cannot be read: unexpected failure path: %s", err.Route())
 	}
-	if _, err := conf.Load(tr.in("file"), set, diags); !err.HasRoute(Config.Load->loader.parse->loader.parseNames->readSource.PackageReadFailed) {
+	if _, err := conf.Load(tr.in("file"), set, diags); !err.HasRoute(Config.Load->loader.parse->loader.parseNames->loader.readSource.PackageReadFailed) {
 		t.Errorf("a file that cannot be read: unexpected failure path: %s", err.Route())
 	}
 }
