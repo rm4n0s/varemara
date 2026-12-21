@@ -133,8 +133,9 @@ func parseName(name string) (target, string) {
 	return target{path: name}, packageDir(name)
 }
 
-// packageDir returns the directory of the package with the import path: in the library, or in
-// the module of the current directory. "" says that there is none.
+// packageDir returns the directory of the package with the import path: in the library, in the
+// module of the current directory, or in a module of its build (step 44.4). "" says that there is
+// none.
 func packageDir(path string) string {
 	if path == "" || strings.HasPrefix(path, "/") || strings.Contains(path, "..") {
 		return ""
@@ -151,14 +152,28 @@ func packageDir(path string) string {
 	if err != nil {
 		return ""
 	}
-	switch {
-	case path == mod.Path:
-		return mod.Dir
-	case strings.HasPrefix(path, strings.Concat(context.temp, mod.Path, "/")):
-		dir := filepath.Join(mod.Dir, strings.TrimPrefix(path, strings.Concat(context.temp, mod.Path, "/")))
-		if info, err := os.Stat(dir); err == nil && info.IsDir() && hasSource(dir) {
-			return dir
+	// The module that has the package: the program's, or one of the build (SPEC §25.7), the
+	// longest path that is the import path or starts it.
+	root, prefix := "", ""
+	if path == mod.Path || strings.HasPrefix(path, strings.Concat(context.temp, mod.Path, "/")) {
+		root, prefix = mod.Dir, mod.Path
+	}
+	var conf load.Config
+	deps, err := conf.Deps(mod)
+	if err != nil {
+		free(err)
+	}
+	for _, d := range deps {
+		if (path == d.Path || strings.HasPrefix(path, strings.Concat(context.temp, d.Path, "/"))) && len(d.Path) > len(prefix) && !d.Missing {
+			root, prefix = d.Dir, d.Path
 		}
+	}
+	if root == "" {
+		return ""
+	}
+	dir := filepath.Join(root, strings.TrimPrefix(strings.TrimPrefix(path, prefix), "/"))
+	if info, err := os.Stat(dir); err == nil && info.IsDir() && hasSource(dir) {
+		return dir
 	}
 	return ""
 }

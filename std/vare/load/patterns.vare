@@ -197,12 +197,16 @@ func (c *Config) newLoader(mod *Module, relative bool, set *scanner.Set, diags *
 		mod:      mod,
 		std:      c.Std,
 		layer:    c.Layer,
+		compiler: c.Compiler,
 		pkgs:     make(map[string]*Package, a),
 		relative: relative,
 		before:   diags.Len(),
 	})
 	if ld.std == "" {
 		ld.std = os.Getenv(EnvStd)
+	}
+	if ld.compiler == "" {
+		ld.compiler = os.Getenv(EnvCompiler)
 	}
 	if ld.layer == "" {
 		ld.layer = LayerLibc

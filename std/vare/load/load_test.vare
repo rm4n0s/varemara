@@ -156,10 +156,10 @@ func TestFindModule(t *testing.T) {
 		{"one/sub/deep", "example.org/one", "one", ""},
 		{"two/inner/pkg", "two/inner", "two/inner", ""},
 		{"bare", "bare", "bare", ""},
-		{"badmod", "badmod", "badmod", "expected the line: module <path>"},
+		{"badmod", "badmod", "badmod", "the line module has one path: module <path>"},
 		{"empty", "empty", "empty", "no module line: expected the line: module <path>"},
 		{"second", "second", "second", "a second module line: a vare.mod has one"},
-		{"spaces", "spaces", "spaces", "expected the line: module <path>"},
+		{"spaces", "spaces", "spaces", "the line module has one path: module <path>"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.dir, func(t *testing.T) {

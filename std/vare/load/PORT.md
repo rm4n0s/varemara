@@ -12,15 +12,16 @@ Finding and reading a program for the front end (SPEC §4.1, §4.2, §16.6, §25
 
 | Name | Signature | Does |
 |---|---|---|
-| `Config` | `type Config struct{ Std, Layer string }` | where the library is (`Std`, the directory; the one of `VAREMARA_STD` when empty) and the layer to the system of the build (`Layer`; `LayerLibc` when empty) |
+| `Config` | `type Config struct{ Std, Layer, Compiler string }` | where the library is (`Std`, the directory; the one of `VAREMARA_STD` when empty), the layer to the system of the build (`Layer`; `LayerLibc` when empty), and the compiler that says where the modules of a build lie (`Compiler`; the one of `VAREMARA` when empty, step 44.4) |
+| `Config.Deps`, `Dep` | `func (c *Config) Deps(m *Module) []Dep cant` | the modules of the build of the program of `m` but its own, as `varemara dev modgraph` lists them (path, version, directory, missing); none for a module that requires nothing (step 44.4) |
 | `Config.Load` | `func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) []*Package cant` | parses and checks the package at `path` (a directory or one file) and what it imports; the packages in the order in which they start, the one at `path` last; fails with the tags of `FindModule`, `NoSourceFiles`, `StdNotFound` and `PackageReadFailed`; allocates: every package, file and result is a block of `a` |
 | `Config.LoadTest` | `func (c *Config) LoadTest(dir string, set *scanner.Set, diags *scanner.Diagnostics, a mem.Allocator = context.allocator) *Program cant` | the program of the tests of the package in `dir` (step 63.7): the package with its test files, and its outer test package; `Program.Roots` has them in this order; allocates as `Config.Load` |
 | `Package.Tests`, `IsTestFile` | `func (p *Package) Tests(set *scanner.Set, a mem.Allocator = context.allocator) []*ast.FuncDecl` | the functions `TestXxx` and `FuzzXxx` of the test files of the package, in the order of the source; whether a file is a test file |
 | `FindModule` | `func FindModule(dir string, set *scanner.Set, diags *scanner.Diagnostics) *Module cant ModuleNotFound` | the module of a directory: the nearest `vare.mod` above it, or the directory under its own name; a mistake in the file is a diagnostic |
-| `Module` | `type Module struct{ Path, Dir string }` | the import path of the root and its directory |
+| `Module` | `type Module struct{ Path, Dir string; Requires bool }` | the import path of the root and its directory, and whether its `vare.mod` has a line `require` or `replace` |
 | `Package` | `type Package struct{ Path, Name, Dir string; Std bool; Files []*ast.File; Imports map[string]*Package; Result *types.Result }` | one package of the program, parsed and checked |
 | `Package.TypeLines` | `func (p *Package) TypeLines(set *scanner.Set, a mem.Allocator = context.allocator) string` | the type of every expression of the files of the package, one in each line `<file>:<line>:<column>`, a tab and the type: the text of `dev check -types` |
-| `ModFile`, `SourceExt`, `TestSuffix`, `StdModule`, `EnvStd`, `LayerLibc`, `LayerLinux`, `LayerFreestanding` | constants | the names of SPEC §4.1, §16.6 and §25 |
+| `ModFile`, `SourceExt`, `TestSuffix`, `StdModule`, `EnvStd`, `EnvCompiler`, `LayerLibc`, `LayerLinux`, `LayerFreestanding` | constants | the names of SPEC §4.1, §16.6 and §25 |
 
 ## Changed
 
@@ -33,6 +34,8 @@ Finding and reading a program for the front end (SPEC §4.1, §4.2, §16.6, §25
 | `&Package{...}`, `&loader{...}`, `append`, `make(map)` | `ptr(a, Package{...})`, `appendTo(list, a, x)`, `make(map[K]V, a)` (`memory.vare`, the helpers of `vare/types` and `vare/parser`) | every package, file and list is a block of `a`, and the result is freed with the arena that `a` is |
 | `loader.stack` as a slice that grows and shrinks, `ld.cycle` with `append` | the same, with `appendTo`, `joined` and `one` | the allocator is explicit; a variadic or a slice literal is memory of the caller's frame, so each is copied |
 | the closure that visits the nodes in `usesContext` | the same closure, called while the function runs | a closure is valid only while its function runs (SPEC §9.7): it is never stored |
+
+**Modules (step 44.4).** `vare.mod` is read with `vare/mod.ParseModFile`, so a line that is wrong is the compiler's diagnostic. A module whose file requires or replaces others asks the compiler once where the modules of the build lie (`$VAREMARA dev modgraph <root>`), and an import path is read from the module that has it, the longest path that is it or starts it, as the compiler's loader (`internal/build/deps.go`) chooses; a module that is not on the machine is the compiler's diagnostic `module <path> <version> is not on this machine: run varemara mod download`. The choice of versions is not ported: the compiler makes it. The hashes of `vare.sum` are not checked: a check of the source does not need them, and a build checks them.
 
 ## Left out
 
@@ -53,8 +56,9 @@ What the build needs and a check does not, with the step that has it:
 | `TagNoSourceFiles` | the tag `NoSourceFiles` of `needFiles` (called by `loader.parse`) | `path` |
 | (none: Go's `Config.Std` is an `fs.FS`, the embedded library when nil) | the tag `StdNotFound` of `loader.needStd`: no directory is known for the library | `variable` (`VAREMARA_STD`) |
 | `TagPackageReadFailed` | the tag `PackageReadFailed` of `loader.sources` (a directory) and of `readSource` (a file) | `path`, and `text` for a file |
+| (none: the compiler makes the list itself) | the tags `NoCompiler` and `ModGraphFailed` of `modGraph` (step 44.4): no compiler is named, or it cannot list the modules | `dir`, and `text` with what the compiler said |
 
-`TestLoadFails`, `TestLoadUnreadable`, `TestFindModuleFails` and `TestLoadDiagnostics` give each of them a route.
+`TestLoadFails`, `TestLoadUnreadable`, `TestFindModuleFails`, `TestLoadDiagnostics` and `TestLoadModulesFails` give each of them a route.
 
 ## Memory
 

@@ -20,17 +20,18 @@ This guide has every difference from Go that a program meets, in the order of th
 16. [Vectors](#16-vectors)
 17. [Tools](#17-tools)
 18. [Profiles and debuggers](#18-profiles-and-debuggers)
-19. [Not yet in 0.8](#19-not-yet-in-08)
+19. [Dependencies](#19-dependencies)
+20. [Not yet in 0.9](#20-not-yet-in-09)
 
 ## 1. Source files
 
-A source file ends in `.vare`, and a test file in `_test.vare`. A directory is a package. The root of a module has a file `vare.mod` with one line:
+A source file ends in `.vare`, and a test file in `_test.vare`. A directory is a package. The root of a module has a file `vare.mod` that starts with one line:
 
 ```
 module example.com/shop
 ```
 
-An import path is the path of the module with the directory behind it, or a package of the library: `"example.com/shop/store"`, `"strings"`. Upper case exports a name. There is no package manager: a module uses itself and the library.
+An import path is the path of the module with the directory behind it, a package of the library, or a package of another module that `vare.mod` requires ([19](#19-dependencies)): `"example.com/shop/store"`, `"strings"`, `"github.com/rm4n0s/units"`. Upper case exports a name.
 
 There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` and `context`. The last one is no package here.
 
@@ -2305,6 +2306,38 @@ try pprof.WriteHeapProfile(&f, track)
 
 Make the allocator with routes, or every block is one function, `(no route)`. Read it when no other thread uses it any more: the threads of a program share `context.allocator`, so guard the tracker (`track.Guard()`) and join the threads first. `go tool pprof -top -unit=B mem.prof` reads the file too (it says `inuse_space`, and `Main binary filename not available`, since the profile has no addresses to look up).
 
-## 19. Not yet in 0.8
+## 19. Dependencies
+
+A module is a git repository with a `vare.mod` at its top, and a version is a tag of it, `v1.2.0`. `varemara get` takes one and adds it to `vare.mod`; the latest version when none is named, which is not a prerelease when there is another:
+
+```text
+$ varemara get github.com/rm4n0s/units
+get: github.com/rm4n0s/units v1.2.0 (sha256 9b1d…): added to vare.mod and vare.sum
+$ cat vare.mod
+module example.org/brake
+
+require github.com/rm4n0s/units v1.2.0
+```
+
+Then `import "github.com/rm4n0s/units"` works as any import. `vare.mod` names the least version of each module that the program needs, and so does the `vare.mod` of each of them; a build takes the highest of the versions that anybody asks for (Go's way), so the same files give the same versions everywhere. `vare.sum` has the hash of the files of every module: a build fails when a module on the disk has another hash. Keep both files in the repository.
+
+**A build never fetches anything.** `varemara get` and `varemara mod download` do, with `git`, from the places that the paths name, into `varemara/mod` of the cache directory of the user. A build of a module that is not there says what to run:
+
+```text
+$ varemara build .
+varemara: module github.com/rm4n0s/units v1.2.0 is not on this machine: run varemara mod download
+```
+
+| Command | Does |
+|---|---|
+| `varemara get <path>[@<version>]` | adds or changes the line `require`, downloads, and adds the line of `vare.sum` |
+| `varemara mod download` | fetches every module of the build that is not on the machine |
+| `varemara mod tidy` | adds the modules that the imports need and removes the ones that nothing imports; writes `vare.sum` with exactly the modules of the build |
+| `varemara mod verify` | compares the hash of every module with `vare.sum` |
+| `varemara mod vendor` | copies the modules into `vendor/` of the program, which a build then reads |
+
+A module whose version is 2 or more ends its path with `/v2` (or its number), in `vare.mod` and in the imports: `github.com/rm4n0s/units/v2`. A line `replace <path> => <directory>` takes a module from a directory of the disk, while you work on both. `varemara doc` and `varemara vet` know the modules of the build: `varemara doc github.com/rm4n0s/units.Meter` shows a name of one.
+
+## 20. Not yet in 0.9
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

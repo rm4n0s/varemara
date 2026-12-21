@@ -9,13 +9,16 @@
 package load
 
 import (
+	"encoding/json"
 	"mem"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"vare/ast"
+	"vare/mod"
 	"vare/parser"
 	"vare/routes"
 	"vare/scanner"
@@ -38,6 +41,10 @@ const StdModule = "std"
 // of the standard library.
 const EnvStd = "VAREMARA_STD"
 
+// EnvCompiler is the variable of the environment that names the compiler, which says where the
+// modules of a build lie (SPEC §25).
+const EnvCompiler = "VAREMARA"
+
 // The layers to the system (SPEC §16.6). A file whose name ends in "_<layer>.vare" belongs
 // only to a build with that layer.
 const (
@@ -55,6 +62,11 @@ const hostedSuffix = "_hosted"
 type Module struct {
 	Path string // the import path of the package in Dir
 	Dir  string // the root, as an absolute path
+
+	// Requires says that its vare.mod has a line require or replace: the packages of other
+	// modules are read from where the compiler says that the modules of the build lie
+	// ("varemara dev modgraph", SPEC §25.7).
+	Requires bool
 }
 
 // A Package is one package of a program, parsed and checked.
@@ -138,13 +150,19 @@ type typedExpr struct {
 type Config struct {
 	Std   string // the directory of the standard library; the one of VAREMARA_STD when empty
 	Layer string // the layer to the system; LayerLibc when empty
+
+	// Compiler is the compiler that says where the modules of a build lie, for a module whose
+	// vare.mod requires others; the one of VAREMARA when empty.
+	Compiler string
 }
 
 // The tags of the errors of this package.
 //
 // ModuleNotFound: the directory is not there or cannot be read. PackageReadFailed: a
 // directory of a package cannot be read. NoSourceFiles: the directory at path has no
-// source file. StdNotFound: the standard library has no directory to read.
+// source file. StdNotFound: the standard library has no directory to read. NoCompiler: a module
+// requires others and no compiler is named to say where they lie. ModGraphFailed: the compiler
+// could not say it.
 
 // Load parses and checks the package at path and every package that it needs, and returns
 // them in the order in which they start: a package after the ones it imports, the package
@@ -174,11 +192,15 @@ func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics,
 		mod:      mod,
 		std:      c.Std,
 		layer:    c.Layer,
+		compiler: c.Compiler,
 		pkgs:     make(map[string]*Package, a),
 		relative: !filepath.IsAbs(path),
 	})
 	if ld.std == "" {
 		ld.std = os.Getenv(EnvStd)
+	}
+	if ld.compiler == "" {
+		ld.compiler = os.Getenv(EnvCompiler)
 	}
 	if ld.layer == "" {
 		ld.layer = LayerLibc
@@ -251,11 +273,11 @@ func FindModule(dir string, set *scanner.Set, diags *scanner.Diagnostics) *Modul
 				fail ModuleNotFound("the file vare.mod cannot be read", dir: dir, file: name, text: rerr.Message)
 			}
 			set.Add(file)
-			path := modulePath(file, diags)
+			path, requires := modulePath(file, diags)
 			if path == "" {
 				path = filepath.Base(root)
 			}
-			return ptr(a, Module{Path: strings.Clone(path, a), Dir: strings.Clone(root, a)})
+			return ptr(a, Module{Path: strings.Clone(path, a), Dir: strings.Clone(root, a), Requires: requires})
 		}
 		if filepath.Dir(root, context.temp) == root {
 			break
@@ -264,40 +286,23 @@ func FindModule(dir string, set *scanner.Set, diags *scanner.Diagnostics) *Modul
 	return ptr(a, Module{Path: strings.Clone(filepath.Base(abs), a), Dir: abs})
 }
 
-// modulePath reads the content of a vare.mod: empty lines, comments that start with "//",
-// and one line "module <path>". It returns the path, or "" after a diagnostic.
+// modulePath reads the content of a vare.mod with vare/mod, as the compiler reads it (SPEC
+// §25.7): each line that is wrong is a diagnostic with the compiler's message at the start of its
+// line, and the path is then "". It returns the path of the line module, and whether the file has a
+// line require or replace.
 //
 // vet:borrow file
 // vet:borrow diags
-func modulePath(file *scanner.File, diags *scanner.Diagnostics) string {
-	path := ""
-	offset := 0
-	for _, line := range strings.SplitAfter(strings.FromBytes(file.Content, context.temp), "\n", context.temp) {
-		pos := file.Pos(offset)
-		offset += len(line)
-		if i := strings.Index(line, "//"); i >= 0 {
-			line = line[:i]
-		}
-		fields := strings.Fields(line, context.temp)
-		switch {
-		case len(fields) == 0:
-			continue
-		case len(fields) != 2 || fields[0] != "module":
-			diags.Add(pos, "expected the line: module <path>")
-			return ""
-		case path != "":
-			diags.Add(pos, "a second module line: a %s has one", ModFile)
-			return ""
-		case !validImportPath(fields[1]):
-			diags.Add(pos, "invalid module path %s", fields[1])
-			return ""
-		}
-		path = fields[1]
+func modulePath(file *scanner.File, diags *scanner.Diagnostics) (string, bool) {
+	f := mod.ParseModFile(file.Content, context.temp)
+	defer f.Free()
+	for _, e := range f.Errors {
+		diags.Add(file.Pos(e.Offset), "%s", e.Msg)
 	}
-	if path == "" {
-		diags.Add(file.Pos(0), "no module line: expected the line: module <path>")
+	if len(f.Errors) > 0 {
+		return "", false
 	}
-	return path
+	return strings.Clone(f.Module, context.temp), len(f.Require) > 0 || len(f.Replace) > 0
 }
 
 // validImportPath reports whether path can be an import path: names of letters, digits and
@@ -329,6 +334,10 @@ type loader struct {
 	mod   *Module
 	std   string // the directory of the standard library
 	layer string
+
+	compiler string // the compiler that says where the modules of the build lie
+	deps     []Dep  // the modules of the build that are not the program's, once asked for
+	depsRead bool   // deps was asked of the compiler
 
 	relative     bool                // the package to load was named by a path that starts at the current directory
 	pkgs         map[string]*Package // every package met, by import path; nil for one that was not found
@@ -480,10 +489,24 @@ func (ld *loader) load(importPath string, pos scanner.Pos, from *Package) *Packa
 
 	q := ptr(a, Package{Path: strings.Clone(importPath, a), Imports: make(map[string]*Package, a), loading: true})
 	before := ld.diags.Len()
-	if dir, inModule := ld.moduleDir(importPath); inModule {
+	dir, inModule := ld.moduleDir(importPath)
+	owner := ld.mod.Path
+	if ld.mod.Requires {
+		d := try ld.depOf(importPath)
+		if d != nil && (!inModule || len(d.Path) > len(ld.mod.Path)) {
+			if d.Missing {
+				ld.diags.Add(pos, "module %s %s is not on this machine: run varemara mod download", d.Path, d.Version)
+				ld.pkgs[importPath] = nil
+				return nil
+			}
+			rest := strings.TrimPrefix(strings.TrimPrefix(importPath, d.Path), "/")
+			dir, inModule, owner = ld.display(filepath.Join(d.Dir, filepath.FromSlash(rest, context.temp))), true, d.Path
+		}
+	}
+	if inModule {
 		q.Dir = dir
 		if info, serr := os.Stat(q.Dir); serr != nil || !info.IsDir() {
-			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, ld.mod.Path, q.Dir)
+			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, owner, q.Dir)
 			ld.pkgs[importPath] = nil
 			return nil
 		}
@@ -540,6 +563,78 @@ func (ld *loader) moduleDir(importPath string) (string, bool) {
 	}
 	rest = strings.TrimPrefix(rest, "/")
 	return ld.display(filepath.Join(ld.mod.Dir, filepath.FromSlash(rest, context.temp))), true
+}
+
+// A Dep is a module of the build that is not the program's, as "varemara dev modgraph" writes it
+// (SPEC §25.7): its path, its version, the directory that a build reads it from (or where it
+// belongs when it is missing), and whether it is missing.
+type Dep struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Dir     string `json:"dir"`
+	Missing bool   `json:"missing"`
+}
+
+// depOf returns the module of the build, other than the program's, that has the package
+// importPath (the longest module path that is importPath or starts it up to a "/"), or nil. The
+// modules are asked of the compiler the first time.
+func (ld *loader) depOf(importPath string) *Dep cant {
+	if !ld.depsRead {
+		ld.deps = try modGraph(ld.compiler, ld.mod.Dir)
+		ld.depsRead = true
+	}
+	var best *Dep
+	for i := range ld.deps {
+		d := &ld.deps[i]
+		if (importPath == d.Path || strings.HasPrefix(importPath, d.Path) && importPath[len(d.Path)] == '/') && (best == nil || len(d.Path) > len(best.Path)) {
+			best = d
+		}
+	}
+	return best
+}
+
+// modGraph returns the modules of the build of the program in the directory dir, but the
+// program's own, as the compiler gives them ("dev modgraph", SPEC §25.7), in memory of the
+// allocator of the context. It fails with NoCompiler when no compiler is named, and with
+// ModGraphFailed when it cannot say (what it said is the metadata "text").
+func modGraph(compiler, dir string) []Dep cant NoCompiler, ModGraphFailed {
+	if compiler == "" {
+		fail NoCompiler("the module requires others, and no compiler says where they lie: the variable VAREMARA is not set", dir: dir)
+	}
+	cmd := exec.CommandIn(context.temp, compiler, "dev", "modgraph", dir)
+	out, err := cmd.Output(context.temp)
+	if err != nil {
+		said, _ := err.String("stderr")
+		said = strings.Clone(strings.TrimSpace(said), context.temp)
+		free(err)
+		fail ModGraphFailed("the compiler cannot list the modules of the program", dir: dir, text: said)
+	}
+	var list []Dep
+	if err := json.Unmarshal(out, &list, context.allocator); err != nil {
+		text := strings.Clone(err.Message, context.temp)
+		free(err)
+		fail ModGraphFailed("the list of modules of the compiler cannot be read", dir: dir, text: text)
+	}
+	if len(list) > 0 {
+		list = list[1:]
+	}
+	return list
+}
+
+// Deps returns the modules of the build of the program of the module m but its own, as the
+// compiler gives them (the compiler of c, or of VAREMARA): none for a module whose vare.mod
+// requires and replaces nothing. It fails as the loader does when it asks for them.
+//
+// Allocates: the list and its strings are memory of the allocator of the context.
+func (c *Config) Deps(m *Module) []Dep cant {
+	if !m.Requires {
+		return nil
+	}
+	compiler := c.Compiler
+	if compiler == "" {
+		compiler = os.Getenv(EnvCompiler)
+	}
+	return try modGraph(compiler, m.Dir)
 }
 
 // display returns the absolute directory dir as the diagnostics name it: from the current

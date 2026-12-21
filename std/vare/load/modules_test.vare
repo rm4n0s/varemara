@@ -1,0 +1,136 @@
+package load
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"vare/scanner"
+)
+
+// The tests of the modules of a build (step 44.4): a program whose vare.mod requires others reads
+// their packages from where the compiler says that they lie ("varemara dev modgraph"), which needs
+// the compiler of $VAREMARA, which "varemara test" sets.
+
+// setCache sets XDG_CACHE_HOME to dir, the cache whose directory of modules the compiler reads,
+// and returns what it was, for restoreCache.
+func setCache(t *testing.T, dir string) string {
+	old := strings.Clone(os.Getenv("XDG_CACHE_HOME"), context.temp)
+	if err := os.Setenv("XDG_CACHE_HOME", dir); err != nil {
+		t.Fatal(err.Route())
+	}
+	return old
+}
+
+// restoreCache sets XDG_CACHE_HOME back to old.
+func restoreCache(t *testing.T, old string) {
+	if old == "" {
+		os.Unsetenv("XDG_CACHE_HOME")
+	} else if err := os.Setenv("XDG_CACHE_HOME", old); err != nil {
+		t.Fatal(err.Route())
+	}
+}
+
+// TestLoadModules: the packages of a module in the directory of modules, of a module whose path
+// is a directory of another (the longest path has the import), and of a module of a line replace
+// are read and checked; a module that is not on the machine is the compiler's diagnostic.
+func TestLoadModules(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	if os.Getenv(EnvCompiler) == "" {
+		t.Fatal("the variable VAREMARA is not set: run the tests with varemara test")
+	}
+	tr := newTree(t,
+		"app/vare.mod", "module app\n\nrequire (\n\texample.org/b v1.0.0\n\texample.org/b/sub v1.1.0\n\texample.org/r v1.0.0\n)\n\nreplace example.org/r => ../r\n",
+		"app/main.vare", "package main\n\nimport (\n\t\"example.org/b\"\n\t\"example.org/b/sub\"\n\t\"example.org/b/x\"\n\t\"example.org/r\"\n)\n\nfunc main() {\n\tprintln(b.B, sub.S, x.X, r.R)\n}\n",
+		"cache/varemara/mod/example.org/b@v1.0.0/vare.mod", "module example.org/b\n",
+		"cache/varemara/mod/example.org/b@v1.0.0/b.vare", "package b\n\nconst B = 1\n",
+		"cache/varemara/mod/example.org/b@v1.0.0/x/x.vare", "package x\n\nconst X = 3\n",
+		"cache/varemara/mod/example.org/b@v1.0.0/sub/s.vare", "package sub\n\nconst Wrong = 0\n",
+		"cache/varemara/mod/example.org/b/sub@v1.1.0/vare.mod", "module example.org/b/sub\n",
+		"cache/varemara/mod/example.org/b/sub@v1.1.0/s.vare", "package sub\n\nconst S = 2\n",
+		"r/vare.mod", "module example.org/r\n",
+		"r/r.vare", "package r\n\nconst R = 4\n",
+	)
+	defer tr.remove()
+	old := setCache(t, tr.in("cache"))
+	defer restoreCache(t, old)
+
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+	var conf Config
+	pkgs, err := conf.Load(tr.in("app"), set, diags)
+	if err != nil {
+		t.Fatalf("Load: %s", err.Route())
+	}
+	for _, d := range diags.List() {
+		t.Errorf("diagnostic: %s", d.Msg)
+	}
+	dirs := map[string]string{
+		"example.org/b":     "cache/varemara/mod/example.org/b@v1.0.0",
+		"example.org/b/sub": "cache/varemara/mod/example.org/b/sub@v1.1.0",
+		"example.org/b/x":   "cache/varemara/mod/example.org/b@v1.0.0/x",
+		"example.org/r":     "r",
+	}
+	found := 0
+	for _, p := range pkgs {
+		want, ok := dirs[p.Path]
+		if !ok {
+			continue
+		}
+		found++
+		if p.Dir != tr.in(want) || p.Std {
+			t.Errorf("%s: the directory is %s (std %v), want %s", p.Path, p.Dir, p.Std, tr.in(want))
+		}
+		if p.Result == nil {
+			t.Errorf("%s was not checked", p.Path)
+		}
+	}
+	if found != 4 {
+		t.Errorf("%d of the 4 packages of modules were loaded", found)
+	}
+
+	// A module that is not on the machine.
+	if err := os.RemoveAll(tr.in("cache/varemara/mod/example.org/b@v1.0.0")); err != nil {
+		t.Fatal(err.Route())
+	}
+	l := tr.load("app", "", "")
+	if l.err != nil {
+		t.Fatalf("Load: %s", l.err.Route())
+	}
+	if len(l.msgs) == 0 || l.msgs[0] != "module example.org/b v1.0.0 is not on this machine: run varemara mod download" {
+		t.Errorf("the diagnostics are %v", l.msgs)
+	}
+}
+
+// TestLoadModulesFails: a module that requires others with no compiler to ask, and with a compiler
+// that cannot be run.
+func TestLoadModulesFails(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"app/vare.mod", "module app\n\nrequire example.org/b v1.0.0\n",
+		"app/main.vare", "package main\n\nimport \"example.org/b\"\n\nfunc main() {\n\tprintln(b.B)\n}\n",
+	)
+	defer tr.remove()
+	set := scanner.NewSet()
+	diags := scanner.NewDiagnostics()
+
+	compiler := strings.Clone(os.Getenv(EnvCompiler), context.temp)
+	os.Unsetenv(EnvCompiler)
+	var conf Config
+	_, err := conf.Load(tr.in("app"), set, diags)
+	if err := os.Setenv(EnvCompiler, compiler); err != nil {
+		t.Fatal(err.Route())
+	}
+	if !err.HasRoute(Config.Load->loader.imports->loader.load->loader.depOf->modGraph.NoCompiler) {
+		t.Errorf("no compiler: %v", err)
+	}
+
+	conf.Compiler = tr.in("no-compiler")
+	_, err = conf.Load(tr.in("app"), set, diags)
+	if !err.HasRoute(Config.Load->loader.imports->loader.load->loader.depOf->modGraph.ModGraphFailed) {
+		t.Errorf("a compiler that cannot be run: %v", err)
+	}
+}
