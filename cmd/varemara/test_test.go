@@ -119,6 +119,7 @@ func TestTestCommandErrors(t *testing.T) {
 		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->FindCC.CCNotFound"},
 		{"no such backend", []string{"test", "-backend", "llvm", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->testPackage->runBuild->Build.NotImplemented"},
 		{"a flag of the C compiler", []string{"test", "-backend", "native", "-sanitize", vtestData + "8.1-pass"}, tagBackendClash, "dispatch->cmdTest->buildFlags.BackendClash"},
+		{"strict C natively", []string{"test", "-backend", "native", "-strict-c", vtestData + "8.1-pass"}, tagBackendClash, "dispatch->cmdTest->buildFlags.BackendClash"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

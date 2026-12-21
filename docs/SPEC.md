@@ -1478,7 +1478,7 @@ Flags of `build`, `run` and `test`:
 |---|---|
 | `-target <os>/<cpu>` | `linux/amd64`, `freestanding/amd64` and the like; the machine of the compiler when left out <!--VR-1375 front--> |
 | `-entry <name>`, `-base <address>` | with `-target freestanding/...` and the native backend: write an executable that starts at that symbol and lies at that address, a multiple of 4096 (§13.1) <!--VR-1376 native--> |
-| `-backend native\|c` | the backend. Without the flag it is the native backend when it knows the target, and C otherwise; `-release`, `-cc` and the sanitizers alone choose C. `-release` and the sanitizers are refused with `-backend native`, and `-cc` then names the compiler of the C that the program uses <!--VR-1377 front--> |
+| `-backend native\|c` | the backend. Without the flag it is the native backend when it knows the target, and C otherwise; `-release`, `-cc`, `-strict-c` and the sanitizers alone choose C. `-release`, `-strict-c` and the sanitizers are refused with `-backend native`, and `-cc` then names the compiler of the C that the program uses <!--VR-1377 front--> |
 | `-release` | through C with the C compiler's optimizer (`build` and `run`) <!--VR-1378 c--> |
 | `-cc gcc\|clang` | the C compiler, when one is needed <!--VR-1379 front--> |
 | `-sanitize` | through C with the address and undefined-behaviour sanitizers <!--VR-1380 c--> |
@@ -1491,6 +1491,7 @@ Flags of `build`, `run` and `test`:
 | `-timings` | after a build without a mistake, the time of each stage (§16.2), on the standard error output <!--VR-1387 front--> |
 | `-cpu <features>` | what the program may assume of the processor: a list such as `avx2,bmi2`, or `native` (§5.4) <!--VR-1388--> |
 | `-no-simd` | every vector operation as a loop (§5.4) <!--VR-1389--> |
+| `-strict-c` | through C, which keeps the rules of strict C (§22.11); refused with `-backend native` |
 | `-run <text>` | `test` only: the tests that have the text in their name (§15) <!--VR-1390 front--> |
 | `-v` | says first, on the standard error output, which backend builds the program: `backend: native`. With `test` every test is reported too, not only the ones that fail <!--VR-1391 front--> |
 | `-mem-history N` | `test` only. Keep the last N releases per test with routes and source positions (§27.1–2). N is a decimal integer from 0 to 2147483647; the default is 0, which is off; a positive N is a mistake with `-no-leak-check` <!--VR-1392 front--> |

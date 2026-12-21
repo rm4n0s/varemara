@@ -15,6 +15,10 @@ import (
 
 var update = flag.Bool("update", false, "rewrite want.txt and want.exit of the test programs from what they do")
 
+// strictOnly makes TestRun build the programs with -strict-c alone: the run of
+// scripts/strict-c.sh (SPEC §22.11).
+var strictOnly = flag.Bool("strict-only", false, "build the test programs with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize)")
+
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.
 const (
@@ -23,7 +27,9 @@ const (
 )
 
 // TestRun builds and runs every program of testdata/run, and every
-// example, with gcc and with clang, plain, under the sanitizers and with the optimizer.
+// example, with gcc and with clang, plain, under the sanitizers and with
+// the optimizer, and with -strict-c (gcc-strict, clang-strict and
+// gcc-strict-sanitize).
 // covers: VR-1379
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.
@@ -51,6 +57,11 @@ func TestRun(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
 	}
+	// Every program is built with -strict-c too, and does the same (SPEC §22.11).
+	if *strictOnly {
+		variants = nil
+	}
+	variants = append(variants, testutil.StrictVariants(t)...)
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {

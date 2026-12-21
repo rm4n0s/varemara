@@ -105,6 +105,7 @@ func TestCache(t *testing.T) {
 		{"a flag that changes the code", func(_ *testing.T, _ string, opts *Options) { opts.NoBoundsCheck = true }, false},
 		{"the flag for the vectors", func(_ *testing.T, _ string, opts *Options) { opts.NoSIMD = true }, false},
 		{"the flag for the outcomes", func(_ *testing.T, _ string, opts *Options) { opts.NoFate = true }, false},
+		{"the flag of strict C", func(_ *testing.T, _ string, opts *Options) { opts.StrictC = true }, false},
 		{"a build without a cache", func(_ *testing.T, _ string, opts *Options) { opts.Cache = "" }, false},
 		{"a build that keeps what it made", func(t *testing.T, _ string, opts *Options) { opts.Keep = t.TempDir() }, false},
 		{"the list of the entry is not one", func(t *testing.T, _ string, opts *Options) {

@@ -256,6 +256,11 @@ func entryName(opts Options, path, id string) string {
 		// of every other build is what it was.
 		parts = append(parts, "mem-sites")
 	}
+	if opts.StrictC {
+		// The C of -strict-c is another program (SPEC §22.11): the key of
+		// every other build is what it was.
+		parts = append(parts, "strict-c")
+	}
 	if opts.Counters {
 		// The program with the counters of statements is another program
 		// (SPEC §22.3): the key of every other build is what it was.

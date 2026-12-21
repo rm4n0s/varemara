@@ -33,6 +33,11 @@ type Options struct {
 	// CPU is what the flags of the C compiler let every function use (SPEC
 	// §5.4, -cpu).
 	CPU cpu.Features
+
+	// StrictC asks for the C of -strict-c, which keeps the rules SC-1 to
+	// SC-12 of SPEC §22.11. The steps of M28 make the backend write it; until
+	// a rule is kept, the C is what it is without the flag.
+	StrictC bool
 }
 
 // A Part is one of the files that a program is written as. A release has

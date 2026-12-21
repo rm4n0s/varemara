@@ -45,6 +45,7 @@ type Variant struct {
 	Threads bool     // only for the test programs that start threads: the ones with a file "tsan"
 	Native  bool     // not for the programs with a file "skip-native"
 	Vectors bool     // only for the test programs with vectors: the ones with a file "simd"
+	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
 }
 
 // nativeLibc is the name of the variant of the native backend with the C

@@ -39,6 +39,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
 	fs.BoolVar(&opts.NoFate, "no-fate", false, "")
 	fs.BoolVar(&opts.NoSIMD, "no-simd", false, "")
+	fs.BoolVar(&opts.StrictC, "strict-c", false, "")
 	debug := fs.Bool("debug", false, "")
 	noDebug := fs.Bool("no-debug", false, "")
 	features := fs.String("cpu", "", "")
@@ -131,7 +132,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		for _, f := range []struct {
 			name string
 			set  bool
-		}{{"-release", opts.Release}, {"-sanitize", opts.Sanitize}, {"-sanitize-threads", opts.Threads}} {
+		}{{"-release", opts.Release}, {"-sanitize", opts.Sanitize}, {"-sanitize-threads", opts.Threads}, {"-strict-c", opts.StrictC}} {
 			if f.set {
 				return opts, nil, errors.New(tagBackendClash, "this flag is for the C compiler, which the native backend does not use", "flag", f.name)
 			}

@@ -40,7 +40,7 @@ func (o *Options) ChooseBackend() string {
 	switch {
 	case o.Backend != "":
 		return o.Backend
-	case o.Release || o.Sanitize || o.Threads || o.CC != "":
+	case o.Release || o.Sanitize || o.Threads || o.StrictC || o.CC != "":
 		return BackendC
 	case o.Target == TargetFreestanding:
 		return BackendNative
@@ -67,6 +67,7 @@ type Options struct {
 	NoSIMD        bool         // -no-simd: every operation on a vector as a loop over its elements (SPEC §5.4)
 	CPU           cpu.Features // -cpu: what the program may assume of the processor besides what all of its target have (SPEC §5.4)
 	NoFate        bool         // -no-fate: the program is built without its grow statements (SPEC §10.4)
+	StrictC       bool         // -strict-c: the C backend writes the C of the rules SC-1 to SC-12 (SPEC §22.11)
 	Debug         bool         // -debug: the program has what a debugger reads (SPEC §25.5): the lines, the functions and the frames, natively; the C compiler's -g through C
 	Library       bool         // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool         // the program of "varemara test": the package of Dir with its tests (LoadTest)
@@ -260,12 +261,12 @@ func Build(opts Options) (*Result, error) {
 	}
 	mode := opts.mode()
 	apart := mode == ModeRelease && hasCrypto(prog)
-	srcs, err := writeParts(work, prog, unit, res.Set, apart, opts.CPU)
+	srcs, err := writeParts(work, prog, unit, res.Set, apart, opts.CPU, opts.StrictC)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		if _, err := writeParts(opts.Keep, prog, unit, res.Set, apart, opts.CPU); err != nil {
+		if _, err := writeParts(opts.Keep, prog, unit, res.Set, apart, opts.CPU, opts.StrictC); err != nil {
 			return res, err
 		}
 	}
@@ -497,11 +498,11 @@ func debugNames(pkgs []*Package, set *source.Set) map[string]string {
 
 // writeParts writes the files of the program for the C compiler into dir: the
 // object file unit, or the program as C when there is none.
-func writeParts(dir string, prog *lower.Program, unit *obj.Unit, set *source.Set, apart bool, assumed cpu.Features) ([]string, error) {
+func writeParts(dir string, prog *lower.Program, unit *obj.Unit, set *source.Set, apart bool, assumed cpu.Features, strict bool) ([]string, error) {
 	if unit != nil {
 		return writeObject(dir, unit, prog)
 	}
-	return writeC(dir, prog, set, apart, assumed)
+	return writeC(dir, prog, set, apart, assumed, strict)
 }
 
 // cryptoFile is the file of C with the functions of the packages under
@@ -513,9 +514,9 @@ const cryptoFile = "crypto.c"
 // std/crypto in a second file, crypto.c, for the flags of cryptoFlags; and for
 // a program that starts threads the file threads.c, the part of the layer to
 // the system that is written in C (SPEC §16.6). assumed is what the flags of
-// the C compiler let every function use. It returns the files, for the C
-// compiler.
-func writeC(dir string, prog *lower.Program, set *source.Set, apart bool, assumed cpu.Features) ([]string, error) {
+// the C compiler let every function use, and strict asks for the C of
+// -strict-c (SPEC §22.11). It returns the files, for the C compiler.
+func writeC(dir string, prog *lower.Program, set *source.Set, apart bool, assumed cpu.Features, strict bool) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", filepath.Join(dir, "program.c"))
 	}
@@ -523,11 +524,11 @@ func writeC(dir string, prog *lower.Program, set *source.Set, apart bool, assume
 		name string
 		opts cgen.Options
 	}
-	main := cgen.Options{Set: set, Main: prog.Start != nil, CPU: assumed.All()}
+	main := cgen.Options{Set: set, Main: prog.Start != nil, CPU: assumed.All(), StrictC: strict}
 	parts := []part{{"program.c", main}}
 	if apart {
 		main.Part = cgen.Main
-		parts = []part{{"program.c", main}, {cryptoFile, cgen.Options{Set: set, Part: cgen.Crypto, CPU: main.CPU}}}
+		parts = []part{{"program.c", main}, {cryptoFile, cgen.Options{Set: set, Part: cgen.Crypto, CPU: main.CPU, StrictC: strict}}}
 	}
 	var srcs []string
 	for _, p := range parts {

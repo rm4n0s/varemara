@@ -1,0 +1,83 @@
+Step 28.1: the frame of strict C (-strict-c, RULES.tsv, EXCEPTIONS.md, the variants, ReadC)
+==========================================================================================
+
+1. Before: step 45.6 (3bf670af) has no flag -strict-c:
+
+$ git show 3bf670af:cmd/varemara/build.go | grep -c strict-c
+0
+
+2. Now: the flag chooses the C backend and is refused with the native one (examples/simd-sum):
+
+$ varemara build -strict-c -backend native -o p .
+varemara: this flag is for the C compiler, which the native backend does not use
+  route: dispatch->cmdBuild->buildFlags.BackendClash
+  flag: -strict-c
+exit 2
+$ varemara run -strict-c -v .
+backend: c
+plain   125625.75
+vectors 125625.75
+no data 0
+exit 0
+
+3. The tests of the step:
+
+--- PASS: TestRulesFile
+--- PASS: TestParseRules
+--- PASS: TestParseExceptions
+--- PASS: TestTokenizeC
+--- PASS: TestReadC
+--- PASS: TestStrictVariants
+ok  	github.com/rm4n0s/varemara/internal/testutil
+--- PASS: TestChooseBackend
+ok  	github.com/rm4n0s/varemara/internal/build
+--- PASS: TestStrictC
+    --- SKIP: TestStrictC/SC-1
+    --- SKIP: TestStrictC/SC-2
+    --- SKIP: TestStrictC/SC-3
+    --- SKIP: TestStrictC/SC-4
+    --- SKIP: TestStrictC/SC-5
+    --- SKIP: TestStrictC/SC-6
+    --- SKIP: TestStrictC/SC-7
+    --- SKIP: TestStrictC/SC-8
+    --- SKIP: TestStrictC/SC-9
+    --- SKIP: TestStrictC/SC-10
+    --- SKIP: TestStrictC/SC-11
+    --- SKIP: TestStrictC/SC-12
+--- PASS: TestReadStrictC
+    --- PASS: TestReadStrictC/threads
+    --- PASS: TestReadStrictC/simd-sum
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+4. scripts/strict-c.sh over the run of every test program in the three strict variants
+   (go test -json ./internal/e2e -run '^TestRun$' -args -strict-only):
+
+gcc 16.2.1 and clang 23.1.6 with -strict-c: 599 programs built and run, 0 differences
+rules checked by a test: 0 of 12; by the C compilers: 0 of 12; exceptions: 0; still open: 12
+clang-tidy 23.1.6: no check in RULES.tsv yet
+
+5. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== choose-native: -strict-c does not choose the C backend
+   exit 1: --- FAIL: TestChooseBackend (0.00s) | backend_test.go:32: -strict-c: native, want c
+== no-clash: -strict-c is taken with -backend native
+   exit 1: --- FAIL: TestBuildCommandErrors (1.18s) | build_test.go:263: exit code = 0, want 2
+== same-key: a build with -strict-c has the key of one without
+   exit 1: --- FAIL: TestCache (0.00s) | cache_test.go:139: from the cache: true, want false
+== variants-no-flag: the strict variants are built without -strict-c
+   exit 1: --- FAIL: TestStrictVariants (0.00s) | strictc_test.go:259: gcc-strict: {Name:gcc-strict Flags:[-backend c -cc gcc] Threads:false Native:false Vectors:false Strict:true}
+== rule-without-row: a rule without a row is taken
+   exit 1: --- FAIL: TestParseRules (0.00s) | strictc_test.go:91: expected *errors.Error, got <nil> (<nil>)
+== tidy-no-reason: a check of clang-tidy taken out needs no reason
+   exit 1: --- FAIL: TestParseRules (0.00s) | strictc_test.go:91: expected *errors.Error, got <nil> (<nil>)
+== exception-order: the exceptions need not be numbered in order
+   exit 1: --- FAIL: TestParseExceptions (0.00s) | strictc_test.go:151: expected *errors.Error, got <nil> (<nil>)
+== no-utf8: a name of C has no UTF-8
+   exit 1: --- FAIL: TestTokenizeC (0.00s) | strictc_test.go:192: a character that is no part of a token of C
+== directive-anywhere: a # in a line is a directive
+   exit 1: --- FAIL: TestTokenizeC (0.00s) | strictc_test.go:195: got  [{Kind:ident Text:a Line:1 Col:1} {Kind:directive Text:# b Line:1 Col:3}]
+== open-not-skipped: an open rule is not skipped
+   exit 1: --- FAIL: TestStrictC (0.00s) | strictc_test.go:36: SC-1 is kept in RULES.tsv, and no check of it is written
+== rows-off: RULES.tsv lacks the row of SC-12
+   exit 1: --- FAIL: TestRulesFile (0.00s) | strictc_test.go:22: every rule has a row
