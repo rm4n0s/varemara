@@ -175,6 +175,8 @@ varemara routes -baseline routes-main.json -fail-on-regression \
     -json routes.json -html routes.html ./...
 ```
 
+The standard library keeps such a baseline for each package and build, from the final run of its audit: `docs/STD_AUDIT.md`, "Keeping the baseline", says where and how a change of the library is compared with it.
+
 Run both with the same patterns, `-limit`, `-run`, `-backend`, `-cc` and sanitizers: a saved report of another selection or build is refused with the exit code 2 and the field that differs. The exit code is 0 when the tests passed, the thresholds are met and nothing regressed; 1 when a test, the ledger, the lock, a threshold or a regression failed, or a gated run is not whole; 2 for a mistake of the call, a program that does not build, a saved report that cannot be compared, or a report that cannot be written. Every report that was asked for is written also when the exit code is 1.
 
 ## What it counts, and what it cannot see

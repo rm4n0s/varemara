@@ -114,7 +114,100 @@ Every route that a test ran is checked whole where it can be, and every end that
 
 **What it found.** A `Dialer` without a resolver, and so `net.Dial`, ignored a `DefaultResolver` that the program had replaced (repaired, `TestWholeOfSocketsByName`). The thread that reads a connection of the HTTP/2 client, and those that write its PING and GOAWAY, recorded on the tree of the request that started them, which the program frees before the connection ends: a use after free (repaired, `TestConnectionOutlivesTheTree`). The whole run of M63 had found a third, in HTTP/2 as well (`docs/QUESTIONS.md`, 914). The new tests made mistakes of their own, which the sanitizers found: a race on an arena, two frees of the same block, a block on the stack that outlived its test; and one test asked for routes that only files of earlier runs made. All are repaired.
 
-## The packages
+## The final run (step 64.5)
+
+Everything of the baseline was run again on the repaired library, from one revision, with the same options; a fix that a run asked for started the run again.
+
+| | |
+|---|---|
+| Revision | `9bf1796c973c` (step 64.5, its fixes of the library included) for every mode and every package. It differs from the last commit of the step in the test files of `net/http`, a line of `std/nofail.txt`, a golden file of a test program and the documentation of `testing.T.FailNow` (the fixes 4 to 7 below): `net/http` and `testing` were run again in every mode on `2399e79eab37`, with the same results: every mode passes but the audit of ownership, with the same 166 and 29 slots, and the routes of the two check what they checked before (5,286 of errors and 746 of outcomes over the library) |
+| Compiler | built from that revision, `varemara 0.8.13` |
+| Machine, C compilers, sanitizers | as in the baseline: Linux 7.3.9, x86-64, 16 processors, 61 GB; gcc 16.2.1, clang 23.1.6; threads with clang alone |
+| Limits | 1800 s and 8 GB for each command, four at a time |
+| Command | `scripts/audit-std.sh -memory 8 -jobs 4`: the 17 modes of the baseline, the five of routes among them, in one run (3 h 37 min); `-only '^(net/http\|testing)$' -jobs 2` for the second |
+| Comparison | each report of routes of the five builds against the one of the same package and build of the baseline (`210c7033`): `varemara routes ... -baseline <baseline> -fail-on-regression -json ... -html ... .` in the directory of the package |
+
+The results (the log, the state, the exit code, the time, the memory, and for routes the JSON and the page of each package and build) are kept outside the repository with those of the baseline, in a directory for each revision. A first final run, on `6c61496e5e5b`, found the race of fix 1 below; its other results were those of this one.
+
+### Results
+
+| Mode | Passed | Failed | Out of time | Out of memory | No tests | Does not apply | Not possible here |
+|---|---|---|---|---|---|---|---|
+| native, gcc, clang | 181 each | 0 | 0 | 0 | 10 | 0 | 0 |
+| native-history, gcc-asan, clang-asan | 181 each | 0 | 0 | 0 | 10 | 0 | 0 |
+| gcc-asan-history, clang-asan-history | 181 each | 0 | 0 | 0 | 10 | 0 | 0 |
+| gcc-tsan | 0 | 0 | 0 | 0 | 0 | 144 | 47 |
+| clang-tsan | 47 | 0 | 0 | 0 | 0 | 144 | 0 |
+| vet | 191 | 0 | 0 | 0 | 0 | 0 | 0 |
+| vet-ownership | 67 | 124 | 0 | 0 | 0 | 0 | 0 |
+| routes-native, routes-gcc, routes-clang, routes-gcc-asan, routes-clang-asan | 181 each | 0 | 0 | 0 | 10 | 0 | 0 |
+
+191 packages: the 188 of the baseline and the three helpers of tests of step 64.4 (`internal/testfaults`, `internal/testoutcomes`, `internal/testroutes`). 181 have tests; the ten without them are `crypto/internal/sha256`, `crypto/internal/sha512`, `destiny`, `internal/errjson`, `internal/filepathlite`, `internal/testhash`, `log/internal`, `simd`, `testing/simdtest` and `unsafe`, each tested by the packages that import it (step 64.2). 47 use threads. Every package has a result for every mode. The audit of ownership fails for each package with a slot that has no declaration: the 3,138 below, which are no defects.
+
+### What the final runs found
+
+| # | Package | What was seen | Found by | Repaired |
+|---|---|---|---|---|
+| 13 | `net/http` | a race: `ServeTLS` read the error of the configuration of HTTP/2 without the lock, while `Server.Free` took it | the thread sanitizer of clang, in the first final run | the error is read under the lock (`TestSetupHTTP2WhileFreed`: two races without it) |
+| 14 | `io/fs`, `tools/doc` | a test file not as `varemara fmt` writes it; the golden files of `varemara doc os` without the contracts of step 64.3 | the whole run of the repository, before the final run | written again |
+| 15 | `internal/testfaults` | `Stuck.Read` has `cant` and cannot fail | `TestNoBareCant` | its line in `std/nofail.txt`: it is an `io.Reader` |
+| 16 | `testing/simdtest` | the lines of the failures that `testdata/vtest/25.2-simdtest` expects moved with the contracts of step 64.3 | `TestVaremaraTests` | the lines written again |
+| 17 | `net/http` | two tests that the order of threads failed: the headers of HTTP/2 queued behind the reset of a deadline (as in Go), and a fake server whose reset threw away an answer that the client had not read | `TestVaremaraTests`, one build each | each failed every time with a delay put into the server or the client, and passes with it |
+| 18 | `net/http` | a use after free in `TestH2ConcurrentStreamsLimit` under gcc with the history: a request thread ended the test with `t.Fatalf`, and the test freed what the other threads still used. Behind it: a request that took a third stream before the client read the SETTINGS of the server, and wrote its headers after it acknowledged them, was refused with `PROTOCOL_ERROR`, as with Go | the rerun of `net/http` | four tests ask on their threads with `getInThread`, which does not end the test, and the test makes one request first; with delays put into the client the old test failed in two runs of three and the new one passes in five of five. `testing.T.FailNow` says that it is called on the thread of the test |
+| 19 | `net`, `runtime` | two slots without a declaration of ownership that step 64.4 added: the result of `Dialer.resolver` (the Resolver of the receiver or `DefaultResolver`, group E) and the parameter `rec` of `evidenceGroupStart` (kept by the group of the evidence, group B) | the audit of ownership | listed with their reasons |
+
+None of the library's own code was wrong in 14 to 17 and 19; 13 and 18 are a race of the library and a fault of a test. The issues 1 to 12 keep the state above.
+
+### Routes: the final counts beside the baseline
+
+With the native backend, by `scripts/audit-routes.py`:
+
+| | Baseline (64.1) | After 64.4 | Final (64.5) |
+|---|---|---|---|
+| Packages with a report | 168, 3 of them partial | 181, none partial | 181, none partial |
+| Routes of errors: checked / ran, not checked / not run | 1,890 / 1,067 / 11,565 | 5,285 / 124 / 11,143 | 5,286 / 125 / 11,188 |
+| Ends of errors: checked / ran, not checked / not run | 1,609 / 165 / 35 | 2,001 / 4 / 7 | 2,001 / 4 / 7 |
+| Routes of outcomes: checked / ran, not checked / not run | 109 / 98 / 18,343 | 746 / 25 / 17,904 | 746 / 27 / 17,904 |
+| Ends of outcomes: checked / ran, not checked / not run | 96 / 20 / 20 | 126 / 8 / 7 | 126 / 8 / 7 |
+| Ran and in no route of the inventory | 174 | 1,144, 943 of them through a recursion | 1,146, 945 of them through a recursion |
+
+The searches stopped at 166 recursions of errors and 349 of outcomes, and could not follow 118 calls of a function value (28 of errors, 90 of outcomes, issue 10): the counts of possible routes are partial there, and say so. The five builds check the same ends of both kinds. They check 5,284 (clang with the sanitizer) to 5,286 (native) routes of errors and 746 of outcomes: three routes through a writer that a test passes in run in some builds and not in others (`os/exec`, which of two writers fails first; `net/http/internal/http2`, whether the reset comes before the write) and are checked where they run. The ends that no test checks are those of the table of step 64.4, with the same reasons. 64 ends of errors and one of outcomes are tags of test files: errors that a test makes to see that the library passes them on.
+
+### The comparison with the baseline
+
+Of the 169 packages that have a report in both, 156 pass `-fail-on-regression` with each of the five builds; no route that the baseline checked lost its check in any package and any build, and no function with a tag that a test reached is unreached now. The 13 others:
+
+- `database/sql` (failed, the comparison is whole): one to four routes ran in the baseline and not now, each a deadline or a cancellation that a test met or not by the time it took (`ctxDriverStmtQuery->Check.DeadlineExceeded`, `ctxDriverPrepare->Check.Cancelled`, ...). None was checked; their ends are.
+- `net/http` and `net/http/internal/http2` (incomplete): both reports are partial (issue 10), and one to four routes ran in the baseline and not now: the dial whose deadline passed in `openSocket` on a busy machine (a test of 63.10 that the fix of M63 gave more time), a client that went away, a stream that was closed, a cancelled request. None was checked.
+- `crypto/tls`, `log`, `maps`, `net/http/httptest`, `net/http/httputil`, `testing`, `testing/fstest` (incomplete): a report of either side is partial, for the calls of function values of issue 10, which the gate cannot judge. Nothing ran before that does not now.
+- `encoding/xml`, `net/textproto`, `html/template` (incomplete): the evidence of the baseline was not whole (issue 9, and two records outside a test in `html/template`); the final one is.
+
+A gate that cannot pass for a partial report stays as it is: the 118 calls are functions that the program gives, whose errors are the program's.
+
+### Ownership
+
+3,138 slots have no declaration, 1,300 parameters and 1,838 results in 124 packages: the 3,136 of step 64.3 and the two of issue 19, each with its group and reason in `docs/implemented-proofs/64.5-gaps.tsv` (A 631, B 445, C 196, D 28, E 645, F 246, G 58, H 300, I 290, J 185, K 114). The default checks of `vet` find nothing in any package, and `ownership` finds no broken contract. The checks that fail on purpose, run on a copy of the library and removed with it: a borrowed parameter that is freed (`vet -checks ownership`), a block freed twice (`vet`, the native build stops, and gcc's address sanitizer reports a use after free), a lost check of an error and a lost check of an outcome (`-fail-on-regression` against the report of the library as it is: 20 routes checked before and not now, each time); the library as it is again passes (`docs/implemented-proofs/64.5-final.txt`).
+
+### Acceptance (§28.8)
+
+- **Tests and ledgers:** every package with tests passes in the eight modes of tests and the five of routes, with its ledger and lock, and every package with threads under clang's thread sanitizer.
+- **Memory, ownership and races:** no defect is open. The two that the final runs found (13, 18) are repaired, each with its test; the audit of ownership lists slots, no broken contract.
+- **Gaps:** every end that no test checks has its reason (step 64.4); every route that no test checks has its end checked or is one of them; every package without tests is tested by those that import it.
+- **Not checked here:** the thread sanitizer of gcc (not installed: the 47 packages with threads are "not possible here", not passed); the files of the runtime for a program without an operating system, which the tests of the freestanding target compile; targets other than Linux on x86-64; the calls of function values (118) and the recursions beyond their first repetition, which the searches cannot follow.
+
+This is evidence for these builds, these inputs and these paths. It is no promise about other programs, other inputs or other machines.
+
+### Keeping the baseline
+
+The final reports are the baseline of the next change of the library: the JSON and the page of each package with each of the five builds of routes, and the results of every mode, of revision `9bf1796c973c`, kept outside the repository like those of 64.1. A change compares like with like, in the directory of a package:
+
+```text
+varemara routes -backend native -baseline <final>/routes-native/<package>.json -fail-on-regression .
+```
+
+and the same with `-backend c -cc gcc`, `-cc clang` and `-sanitize` against their own reports; `scripts/audit-std.sh -out <dir>` repeats the matrix, and `scripts/audit-routes.py` and `scripts/audit-table.sh` sum it up. A run that changed the options is refused by the comparison (`docs/ROUTES.md`). A report that a later step makes whole where this one is partial passes the gate from then on.
+
+## The packages at the baseline (step 64.1)
 
 - **Tests:** the modes of tests that passed, of the eight without the thread sanitizer. `none`: the package has no test.
 - **Threads:** the thread sanitizer of clang; `-` for a package that uses no threads.
@@ -312,3 +405,205 @@ Every route that a test ran is checked whole where it can be, and every end that
 | `vare/token` | 3 | 8/8 | - | pass | 5 | 0/0/0/0 | 0/0/0/0 | - |
 | `vare/types` | 67 | 8/8 | - | pass | 846 | 0/0/0/0 | 0/0/0/0 | - |
 | `vare/types/internal/constant` | 5 | 8/8 | - | pass | 87 | 0/0/0/0 | 0/0/0/0 | - |
+
+## The packages after step 64.5
+
+- **Tests:** the modes of tests that passed, of the eight without the thread sanitizer. `none`: the package has no test.
+- **Threads:** the thread sanitizer of clang; `-` for a package that uses no threads.
+- **Ownership:** the parameters and results without a declaration.
+- **Errors, Outcomes:** the routes that a test checks / that one ran and none checked / that none ran / whose function no test reaches, with the native backend.
+- **Not passed:** the modes that did not pass, each with its state. The audit of ownership is not among them: it fails for each package with a number in its column.
+
+| Package | Files | Tests | Threads | vet | Ownership | Errors | Outcomes | Not passed |
+|---|---|---|---|---|---|---|---|---|
+| `archive/tar` | 12 | 8/8 | - | pass | 59 | 46/0/53/0 | 0/0/0/0 | - |
+| `archive/zip` | 13 | 8/8 | pass | pass | 17 | 81/0/65/0 | 4/0/0/0 | - |
+| `bufio` | 7 | 8/8 | - | pass | 13 | 41/0/2/0 | 0/0/0/0 | - |
+| `bytes` | 10 | 8/8 | pass | pass | 21 | 22/0/0/0 | 0/0/0/0 | - |
+| `c` | 2 | 8/8 | - | pass | 1 | 0/0/0/0 | 0/0/0/0 | - |
+| `cancel` | 4 | 8/8 | pass | pass | 2 | 4/0/0/0 | 0/0/0/0 | - |
+| `cmp` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `compress/bzip2` | 8 | 8/8 | - | pass | 5 | 3/0/0/0 | 0/0/0/0 | - |
+| `compress/flate` | 24 | 8/8 | - | pass | 16 | 11/0/0/0 | 0/0/0/0 | - |
+| `compress/gzip` | 5 | 8/8 | - | pass | 3 | 22/0/2/0 | 0/0/0/0 | - |
+| `compress/lzw` | 7 | 8/8 | pass | pass | 0 | 13/0/1/0 | 0/0/0/0 | - |
+| `compress/zlib` | 5 | 8/8 | pass | pass | 1 | 25/0/3/0 | 0/0/0/0 | - |
+| `container/heap` | 3 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `container/list` | 3 | 8/8 | - | pass | 26 | 0/0/0/0 | 0/0/0/0 | - |
+| `container/ring` | 3 | 8/8 | - | pass | 7 | 0/0/0/0 | 0/0/0/0 | - |
+| `cpu` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto` | 2 | 8/8 | - | pass | 1 | 2/0/1/0 | 0/0/0/0 | - |
+| `crypto/aes` | 4 | 8/8 | - | pass | 0 | 1/0/1/0 | 0/0/0/0 | - |
+| `crypto/chacha20` | 5 | 8/8 | - | pass | 0 | 4/0/0/0 | 0/0/0/0 | - |
+| `crypto/chacha20poly1305` | 5 | 8/8 | - | pass | 0 | 4/0/0/0 | 0/0/0/0 | - |
+| `crypto/cipher` | 16 | 8/8 | - | pass | 0 | 9/1/2/0 | 0/0/0/0 | - |
+| `crypto/cryptobyte` | 6 | 8/8 | - | pass | 7 | 5/0/0/0 | 0/0/0/0 | - |
+| `crypto/cryptobyte/asn1` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/ecdh` | 5 | 8/8 | - | pass | 5 | 6/0/0/0 | 0/0/0/0 | - |
+| `crypto/ecdsa` | 5 | 8/8 | - | pass | 2 | 18/0/88/0 | 0/0/0/0 | - |
+| `crypto/ed25519` | 5 | 8/8 | - | pass | 1 | 11/0/0/0 | 0/0/0/0 | - |
+| `crypto/elliptic` | 3 | 8/8 | - | pass | 1 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/hkdf` | 3 | 8/8 | - | pass | 0 | 2/0/0/0 | 0/0/0/0 | - |
+| `crypto/hmac` | 3 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/aes` | 9 | 8/8 | - | pass | 0 | 1/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/aes/gcm` | 6 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/alias` | 4 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/bigmod` | 3 | 8/8 | - | pass | 31 | 8/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/constanttime` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/cryptotest` | 7 | 8/8 | - | pass | 7 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/drbg` | 2 | 8/8 | - | pass | 0 | 2/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/ecdh` | 2 | 8/8 | - | pass | 3 | 16/0/5/0 | 0/0/0/0 | - |
+| `crypto/internal/ecdsa` | 4 | 8/8 | - | pass | 6 | 29/0/25/0 | 0/0/0/0 | - |
+| `crypto/internal/edwards25519` | 12 | 8/8 | - | pass | 41 | 6/0/1/0 | 0/0/0/0 | - |
+| `crypto/internal/edwards25519/field` | 6 | 8/8 | - | pass | 18 | 1/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/hkdf` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/nistec` | 12 | 8/8 | - | pass | 45 | 21/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/nistec/fiat` | 13 | 8/8 | - | pass | 36 | 4/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/poly1305` | 5 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/rand` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/rsa` | 8 | 8/8 | - | pass | 2 | 53/0/84/0 | 0/0/0/0 | - |
+| `crypto/internal/sha256` | 4 | none | - | pass | 0 | - | - | - |
+| `crypto/internal/sha3` | 6 | 8/8 | - | pass | 0 | 8/0/1/0 | 0/0/0/0 | - |
+| `crypto/internal/sha512` | 3 | none | - | pass | 0 | - | - | - |
+| `crypto/internal/subtle` | 6 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/sysrand` | 4 | 8/8 | pass | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/tls12` | 2 | 8/8 | - | pass | 3 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/internal/tls13` | 2 | 8/8 | - | pass | 5 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/md5` | 5 | 8/8 | - | pass | 0 | 2/0/0/0 | 0/0/0/0 | - |
+| `crypto/pbkdf2` | 3 | 8/8 | - | pass | 0 | 2/0/0/0 | 0/0/0/0 | - |
+| `crypto/rand` | 7 | 8/8 | pass | pass | 0 | 3/0/0/0 | 0/0/0/0 | - |
+| `crypto/rsa` | 9 | 8/8 | - | pass | 3 | 407/0/440/0 | 0/0/0/0 | - |
+| `crypto/sha1` | 7 | 8/8 | - | pass | 0 | 2/0/0/0 | 0/0/0/0 | - |
+| `crypto/sha256` | 4 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/sha3` | 3 | 8/8 | - | pass | 0 | 8/0/1/0 | 0/0/0/0 | - |
+| `crypto/sha512` | 3 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/subtle` | 6 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `crypto/tls` | 32 | 8/8 | pass | pass | 65 | 833/8/1524/0 | 15/0/139/0 | - |
+| `crypto/x509` | 28 | 8/8 | - | pass | 29 | 241/0/161/0 | 28/0/0/0 | - |
+| `crypto/x509/pkix` | 3 | 8/8 | - | pass | 7 | 0/0/0/0 | 0/0/0/0 | - |
+| `database/sql` | 12 | 8/8 | pass | pass | 34 | 293/19/155/0 | 21/0/180/0 | - |
+| `database/sql/driver` | 4 | 8/8 | - | pass | 8 | 12/0/0/0 | 0/0/0/0 | - |
+| `database/sql/internal` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `destiny` | 15 | none | - | pass | 41 | - | - | - |
+| `destiny/cmd/destiny` | 3 | 8/8 | - | pass | 10 | 11/0/7/0 | 4/0/2/0 | - |
+| `encoding` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `encoding/asn1` | 3 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `encoding/base32` | 6 | 8/8 | pass | pass | 2 | 8/0/0/0 | 0/0/0/0 | - |
+| `encoding/base64` | 6 | 8/8 | - | pass | 2 | 7/0/0/0 | 0/0/0/0 | - |
+| `encoding/binary` | 8 | 8/8 | - | pass | 12 | 15/0/1/0 | 0/0/0/0 | - |
+| `encoding/csv` | 7 | 8/8 | - | pass | 5 | 17/0/2/0 | 0/0/0/0 | - |
+| `encoding/hex` | 5 | 8/8 | - | pass | 0 | 12/0/0/0 | 0/0/0/0 | - |
+| `encoding/json` | 19 | 8/8 | - | pass | 31 | 27/0/5/0 | 0/0/0/0 | - |
+| `encoding/pem` | 5 | 8/8 | - | pass | 3 | 6/0/3/0 | 0/0/0/0 | - |
+| `encoding/xml` | 15 | 8/8 | pass | pass | 26 | 202/0/232/0 | 0/0/0/0 | - |
+| `errors` | 2 | 8/8 | pass | pass | 10 | 2/0/0/0 | 0/0/0/0 | - |
+| `flag` | 4 | 8/8 | - | pass | 138 | 22/0/1/0 | 0/0/0/0 | - |
+| `fmt` | 15 | 8/8 | - | pass | 23 | 92/0/7/0 | 0/0/0/0 | - |
+| `hash` | 3 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `hash/adler32` | 5 | 8/8 | - | pass | 0 | 2/0/0/0 | 0/0/0/0 | - |
+| `hash/crc32` | 7 | 8/8 | pass | pass | 3 | 3/0/0/0 | 0/0/0/0 | - |
+| `hash/crc64` | 5 | 8/8 | - | pass | 2 | 3/0/0/0 | 0/0/0/0 | - |
+| `hash/fnv` | 3 | 8/8 | - | pass | 0 | 12/0/0/0 | 0/0/0/0 | - |
+| `html` | 7 | 8/8 | - | pass | 3 | 0/0/0/0 | 0/0/0/0 | - |
+| `html/template` | 35 | 8/8 | pass | pass | 86 | 44/0/1113/0 | 18/0/6/0 | - |
+| `image` | 14 | 8/8 | pass | pass | 6 | 3/0/1/0 | 0/0/0/0 | - |
+| `image/color` | 5 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `image/color/palette` | 3 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `image/draw` | 9 | 8/8 | pass | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `image/gif` | 9 | 8/8 | - | pass | 1 | 95/0/116/0 | 0/0/0/0 | - |
+| `image/internal/imageutil` | 5 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `image/jpeg` | 16 | 8/8 | - | pass | 0 | 56/0/110/0 | 0/0/0/0 | - |
+| `image/png` | 13 | 8/8 | pass | pass | 3 | 82/5/78/0 | 0/0/0/0 | - |
+| `internal/bytealg` | 19 | 8/8 | - | pass | 2 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/byteorder` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/bytescan` | 4 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/dnsmessage` | 3 | 8/8 | - | pass | 23 | 17/0/8/0 | 0/0/0/0 | - |
+| `internal/errjson` | 1 | none | - | pass | 4 | - | - | - |
+| `internal/errno` | 2 | 8/8 | - | pass | 1 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/filepathlite` | 3 | none | - | pass | 3 | - | - | - |
+| `internal/fmtsort` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/hpack` | 10 | 8/8 | - | pass | 6 | 33/0/8/0 | 0/0/0/0 | - |
+| `internal/httpguts` | 5 | 8/8 | - | pass | 0 | 1/0/0/0 | 0/0/0/0 | - |
+| `internal/httpproxy` | 2 | 8/8 | - | pass | 3 | 1/0/0/0 | 0/0/0/0 | - |
+| `internal/idna` | 3 | 8/8 | - | pass | 2 | 1/0/0/0 | 0/0/0/0 | - |
+| `internal/jsonwire` | 4 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/multimap` | 2 | 8/8 | - | pass | 1 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/netfd` | 2 | 8/8 | pass | pass | 1 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/strconv` | 23 | 8/8 | - | pass | 3 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/stringslite` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/testfaults` | 3 | 8/8 | pass | pass | 0 | 4/0/0/0 | 0/0/0/0 | - |
+| `internal/testhash` | 1 | none | - | pass | 4 | - | - | - |
+| `internal/testoutcomes` | 2 | 8/8 | pass | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `internal/testroutes` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `io` | 7 | 8/8 | pass | pass | 1 | 59/0/1/0 | 0/0/0/0 | - |
+| `io/fs` | 19 | 8/8 | - | pass | 22 | 40/0/6/0 | 0/0/0/0 | - |
+| `log` | 4 | 8/8 | pass | pass | 9 | 5/0/0/0 | 0/0/0/0 | - |
+| `log/internal` | 1 | none | - | pass | 0 | - | - | - |
+| `log/slog` | 22 | 8/8 | pass | pass | 53 | 15/0/1/0 | 0/0/0/0 | - |
+| `maps` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `math` | 49 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `math/big` | 30 | 8/8 | pass | pass | 98 | 18/0/10/0 | 0/0/0/0 | - |
+| `math/bits` | 6 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `math/cmplx` | 17 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `math/rand` | 13 | 8/8 | pass | pass | 1 | 0/0/0/0 | 0/0/0/0 | - |
+| `mem` | 17 | 8/8 | pass | pass | 7 | 0/0/0/0 | 0/0/0/0 | - |
+| `mime` | 11 | 8/8 | pass | pass | 24 | 39/0/12/0 | 20/0/0/0 | - |
+| `mime/multipart` | 8 | 8/8 | pass | pass | 8 | 60/0/73/0 | 8/0/0/0 | - |
+| `mime/quotedprintable` | 7 | 8/8 | - | pass | 3 | 11/0/0/0 | 0/0/0/0 | - |
+| `net` | 31 | 8/8 | pass | pass | 74 | 500/7/1959/0 | 276/0/284/0 | - |
+| `net/http` | 65 | 8/8 | pass | pass | 166 | 352/40/1612/0 | 32/10/11807/0 | - |
+| `net/http/cookiejar` | 12 | 8/8 | pass | pass | 14 | 11/0/0/0 | 0/0/0/0 | - |
+| `net/http/httptest` | 8 | 8/8 | pass | pass | 5 | 4/0/202/0 | 33/3/1748/0 | - |
+| `net/http/httptrace` | 3 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `net/http/httputil` | 4 | 8/8 | pass | pass | 5 | 4/1/221/0 | 4/0/3023/0 | - |
+| `net/http/internal` | 5 | 8/8 | pass | pass | 8 | 17/0/3/0 | 0/0/0/0 | - |
+| `net/http/internal/ascii` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `net/http/internal/http2` | 48 | 8/8 | pass | pass | 127 | 184/42/620/0 | 10/14/609/0 | - |
+| `net/http/internal/httpcommon` | 6 | 8/8 | - | pass | 6 | 12/0/0/0 | 0/0/0/0 | - |
+| `net/http/internal/httpsfv` | 4 | 8/8 | - | pass | 14 | 0/0/0/0 | 0/0/0/0 | - |
+| `net/http/internal/testcert` | 2 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `net/netip` | 9 | 8/8 | - | pass | 18 | 15/0/0/0 | 0/0/0/0 | - |
+| `net/textproto` | 12 | 8/8 | pass | pass | 16 | 34/0/66/0 | 1/0/12/0 | - |
+| `net/url` | 6 | 8/8 | - | pass | 32 | 17/0/7/0 | 0/0/0/0 | - |
+| `os` | 43 | 8/8 | pass | pass | 47 | 393/0/137/0 | 88/0/9/0 | - |
+| `os/exec` | 6 | 8/8 | pass | pass | 12 | 67/2/128/0 | 56/0/38/0 | - |
+| `os/signal` | 8 | 8/8 | pass | pass | 9 | 0/0/0/0 | 5/0/2/0 | - |
+| `path` | 4 | 8/8 | - | pass | 3 | 1/0/0/0 | 0/0/0/0 | - |
+| `path/filepath` | 9 | 8/8 | - | pass | 18 | 11/0/9/0 | 9/0/0/0 | - |
+| `reflect` | 15 | 8/8 | - | pass | 40 | 1/0/0/0 | 0/0/0/0 | - |
+| `regexp` | 13 | 8/8 | pass | pass | 56 | 89/0/9/0 | 0/0/0/0 | - |
+| `regexp/syntax` | 13 | 8/8 | - | pass | 86 | 14/0/0/0 | 0/0/0/0 | - |
+| `runtime` | 65 | 8/8 | - | pass | 64 | 0/0/0/0 | 0/0/0/0 | - |
+| `runtime/pprof` | 6 | 8/8 | pass | pass | 4 | 3/0/30/0 | 0/0/0/0 | - |
+| `simd` | 2 | none | - | pass | 0 | - | - | - |
+| `slices` | 9 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `sort` | 8 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `strconv` | 10 | 8/8 | - | pass | 8 | 18/0/0/0 | 0/0/0/0 | - |
+| `strings` | 19 | 8/8 | pass | pass | 22 | 19/0/13/0 | 0/0/0/0 | - |
+| `sync` | 15 | 8/8 | pass | pass | 12 | 0/0/0/0 | 0/0/0/0 | - |
+| `sync/atomic` | 4 | 8/8 | pass | pass | 6 | 0/0/0/0 | 0/0/0/0 | - |
+| `testing` | 15 | 8/8 | - | pass | 29 | 0/0/0/0 | 0/0/0/0 | - |
+| `testing/fstest` | 5 | 8/8 | - | pass | 17 | 13/0/12/0 | 0/0/0/0 | - |
+| `testing/fuzzhost` | 4 | 8/8 | - | pass | 15 | 0/0/0/0 | 6/0/6/0 | - |
+| `testing/quick` | 3 | 8/8 | - | pass | 2 | 4/0/0/0 | 0/0/0/0 | - |
+| `testing/simdtest` | 1 | none | - | pass | 1 | - | - | - |
+| `testing/slogtest` | 3 | 8/8 | - | pass | 2 | 2/0/0/0 | 0/0/0/0 | - |
+| `text/tabwriter` | 4 | 8/8 | - | pass | 2 | 4/0/20/0 | 0/0/0/0 | - |
+| `text/template` | 14 | 8/8 | pass | pass | 52 | 45/0/1642/0 | 18/0/9/0 | - |
+| `text/template/parse` | 7 | 8/8 | - | pass | 130 | 94/0/49/0 | 0/0/0/0 | - |
+| `thread` | 4 | 8/8 | pass | pass | 1 | 0/0/0/0 | 0/0/0/0 | - |
+| `time` | 20 | 8/8 | pass | pass | 39 | 35/0/0/0 | 0/0/0/0 | - |
+| `unicode` | 11 | 8/8 | - | pass | 2 | 0/0/0/0 | 0/0/0/0 | - |
+| `unicode/utf16` | 5 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `unicode/utf8` | 4 | 8/8 | - | pass | 0 | 0/0/0/0 | 0/0/0/0 | - |
+| `unsafe` | 1 | none | - | pass | 0 | - | - | - |
+| `vare/ast` | 9 | 8/8 | - | pass | 68 | 2/0/0/0 | 0/0/0/0 | - |
+| `vare/doc` | 3 | 8/8 | - | pass | 17 | 0/0/0/0 | 0/0/0/0 | - |
+| `vare/load` | 8 | 8/8 | - | pass | 54 | 9/0/39/0 | 87/0/30/0 | - |
+| `vare/parser` | 10 | 8/8 | - | pass | 62 | 0/0/0/0 | 0/0/0/0 | - |
+| `vare/printer` | 9 | 8/8 | - | pass | 25 | 2/0/0/0 | 0/0/0/0 | - |
+| `vare/routes` | 15 | 8/8 | - | pass | 112 | 0/0/0/0 | 0/0/0/0 | - |
+| `vare/scanner` | 13 | 8/8 | - | pass | 21 | 3/0/0/0 | 3/0/0/0 | - |
+| `vare/token` | 3 | 8/8 | - | pass | 1 | 0/0/0/0 | 0/0/0/0 | - |
+| `vare/types` | 67 | 8/8 | - | pass | 365 | 0/0/0/0 | 0/0/0/0 | - |
+| `vare/types/internal/constant` | 5 | 8/8 | - | pass | 32 | 0/0/0/0 | 0/0/0/0 | - |

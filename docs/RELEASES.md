@@ -2,6 +2,33 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.8.13 (2026-12-21)
+
+The audit of the standard library, SPEC §28.8 (milestone M64): every package was tested with every backend, with the history of memory, with each sanitizer, under `vet` and its audit of ownership, and through `varemara routes`, before and after the repairs. `docs/STD_AUDIT.md` has every result, every issue and what became of it.
+
+In the final run every one of the 181 packages with tests passes with each backend, with the history of memory, with the address sanitizers of gcc and clang, and, for the 47 that use threads, with the thread sanitizer of clang. Its tests check 5,286 routes of errors and 746 of outcomes (1,890 and 109 at the start), and every end that a test can make but the 26 that `docs/STD_AUDIT.md` lists with their reasons; no check of the start was lost. The thread sanitizer of gcc was not there to run.
+
+**What is new**
+
+- **The library declares who owns what** (step 64.3). 9,000 parameters and results have a contract of ownership in their documentation, which `vet` holds the library and its callers to: a program that drops a string that the library made for it, or frees one that it only lent, hears of it. The 3,138 that have none are listed, each with its reason.
+- **`vet` reads the result of a call that can fail** (step 64.5). `v := try f()` and `v, err := f()` give `v` the contract of `f`; where `err` is not nil, `v` is nil. Before, only calls that cannot fail did, which left out most of the library.
+- **Helpers of tests count** (step 64.4). A check of a route in a file that imports `testing` counts for `varemara routes` as one of the test that calls it, so helpers in a package of their own work. A run that repeats the same record writes it once, so a test that makes an error a million times no longer cuts its evidence short.
+- **Deep recursions** (step 64.2). `varemara routes` of a test whose error leaves 5000 levels took more than 8 GB and did not end in half an hour: a route of more than 64 steps is written once now, and the test takes 0.8 GB and 40 s. `varemara routes -backend native` reads the files of the runtime that its backend has.
+
+**What was repaired in the library**
+
+- `encoding/json` decodes 9999 nested values with the sanitizer and the history of memory, which overflowed the stack (step 64.2).
+- A program that a test starts no longer writes into the evidence of the test (step 64.2).
+- `html/template`, `text/template/parse` and `vare/*` dropped blocks of an arena on a way out; `text/template` dropped the slice of the results of a function that a template calls (steps 64.3 and 64.5). Nothing of it grew.
+- `net.Dial` and a `Dialer` without a resolver used the resolver of the start, and not a `DefaultResolver` that the program had replaced (step 64.4).
+- `Server.ServeTLS` and `Serve` read the error of the configuration of HTTP/2 without the lock that `Server.Free` takes: a race (step 64.5).
+- The client of HTTP/2 recorded the outcomes of the thread that reads a connection, and of those that write its PING and GOAWAY, on the tree of the request that dialed it, which the program may have freed: a use after free (step 64.4).
+
+**What changes**
+
+- **`varemara version` prints `0.8.13`.**
+- `vet` reports more: the owned results of calls that can fail. Programs, tests and the other commands are as in 0.8.12.
+
 ## 0.8.12 (2026-12-20)
 
 `varemara routes`, SPEC §28 (milestone M63): which ways of an error or an outcome the tests checked, which they only ran, and which none of them took. This release ends the work of 0.8.9 to 0.8.12, which were published together. What 0.8.11 calls rows, items, executed and asserted is replaced by what is below.

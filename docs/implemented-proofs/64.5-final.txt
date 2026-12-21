@@ -1,0 +1,403 @@
+# Step 64.5: the final run of the audit of the standard library
+
+## The matrix: scripts/audit-std.sh -memory 8 -jobs 4, revision 9bf1796c973c
+
+root std
+module std
+compiler varemara 0.8.13
+host Linux 7.3.9-400.vanilla.fc45.x86_64 x86_64
+processors 16
+gcc gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+clang clang version 23.1.6 (Fedora 23.1.6-1.fc45)
+sanitizer cc gcc yes
+sanitizer asan gcc yes
+sanitizer tsan gcc no
+sanitizer cc clang yes
+sanitizer asan clang yes
+sanitizer tsan clang yes
+modes native,gcc,clang,native-history,gcc-asan,clang-asan,gcc-asan-history,clang-asan-history,gcc-tsan,clang-tsan,vet,vet-ownership,routes-native,routes-gcc,routes-clang,routes-gcc-asan,routes-clang-asan
+timeout 1800 s for each command (timeout -k 10)
+memory 8 GB for each command, of 61
+jobs 4
+
+revision 9bf1796c973c-dirty
+packages 191
+with tests 181
+without tests 10
+using threads 47
+native               pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+gcc                  pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+clang                pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+native-history       pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+gcc-asan             pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+clang-asan           pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+gcc-asan-history     pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+clang-asan-history   pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+gcc-tsan             pass 0 fail 0 timeout 0 memory 0 untested 0 skipped 144 unsupported 47 missing 0
+clang-tsan           pass 47 fail 0 timeout 0 memory 0 untested 0 skipped 144 unsupported 0 missing 0
+vet                  pass 191 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+vet-ownership        pass 67 fail 124 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-native        pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+routes-gcc           pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+routes-clang         pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+routes-gcc-asan      pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+routes-clang-asan    pass 181 fail 0 timeout 0 memory 0 untested 10 skipped 0 unsupported 0 missing 0
+
+issues (mode, number of packages):
+    124 vet-ownership
+
+## The routes: scripts/audit-routes.py -std std <run>/routes-<build>
+
+### routes-native
+181 packages, 0 of them with partial evidence
+
+errors
+  routes: 5286 checked, 125 ran and not checked, 11188 not run, 0 of functions that no test reaches
+  ends:   2001 checked, 4 ran and not checked, 7 not run, 64 that a test makes itself
+  routes that no test checks and whose end one does: 10913
+
+outcomes
+  routes: 746 checked, 27 ran and not checked, 17904 not run, 0 of functions that no test reaches
+  ends:   126 checked, 8 ran and not checked, 7 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 10323
+
+ran and not in the inventory: 1146, 945 of them repeat a function
+limitations: 166 recursion (error), 349 recursion (outcome), 28 unresolved (error), 90 unresolved (outcome)
+
+### routes-gcc
+181 packages, 0 of them with partial evidence
+
+errors
+  routes: 5285 checked, 119 ran and not checked, 11136 not run, 0 of functions that no test reaches
+  ends:   2001 checked, 4 ran and not checked, 7 not run, 64 that a test makes itself
+  routes that no test checks and whose end one does: 10863
+
+outcomes
+  routes: 746 checked, 26 ran and not checked, 17905 not run, 0 of functions that no test reaches
+  ends:   126 checked, 8 ran and not checked, 7 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 10331
+
+ran and not in the inventory: 1145, 943 of them repeat a function
+limitations: 166 recursion (error), 349 recursion (outcome), 28 unresolved (error), 90 unresolved (outcome)
+
+### routes-clang
+181 packages, 0 of them with partial evidence
+
+errors
+  routes: 5285 checked, 125 ran and not checked, 11153 not run, 0 of functions that no test reaches
+  ends:   2001 checked, 4 ran and not checked, 7 not run, 64 that a test makes itself
+  routes that no test checks and whose end one does: 10884
+
+outcomes
+  routes: 746 checked, 25 ran and not checked, 17906 not run, 0 of functions that no test reaches
+  ends:   126 checked, 8 ran and not checked, 7 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 10331
+
+ran and not in the inventory: 1147, 944 of them repeat a function
+limitations: 166 recursion (error), 349 recursion (outcome), 28 unresolved (error), 90 unresolved (outcome)
+
+### routes-gcc-asan
+181 packages, 0 of them with partial evidence
+
+errors
+  routes: 5285 checked, 129 ran and not checked, 11152 not run, 0 of functions that no test reaches
+  ends:   2001 checked, 4 ran and not checked, 7 not run, 64 that a test makes itself
+  routes that no test checks and whose end one does: 10898
+
+outcomes
+  routes: 746 checked, 25 ran and not checked, 17906 not run, 0 of functions that no test reaches
+  ends:   126 checked, 8 ran and not checked, 7 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 10325
+
+ran and not in the inventory: 1147, 944 of them repeat a function
+limitations: 166 recursion (error), 349 recursion (outcome), 28 unresolved (error), 90 unresolved (outcome)
+
+### routes-clang-asan
+181 packages, 0 of them with partial evidence
+
+errors
+  routes: 5284 checked, 122 ran and not checked, 11142 not run, 0 of functions that no test reaches
+  ends:   2001 checked, 4 ran and not checked, 7 not run, 64 that a test makes itself
+  routes that no test checks and whose end one does: 10872
+
+outcomes
+  routes: 746 checked, 25 ran and not checked, 17906 not run, 0 of functions that no test reaches
+  ends:   126 checked, 8 ran and not checked, 7 not run, 1 that a test makes itself
+  routes that no test checks and whose end one does: 10324
+
+ran and not in the inventory: 1148, 945 of them repeat a function
+limitations: 166 recursion (error), 349 recursion (outcome), 28 unresolved (error), 90 unresolved (outcome)
+
+## The comparison with the baseline (210c7033): varemara routes <build> -baseline -fail-on-regression, in the directory of each package
+
+exit codes (build, exit, packages):
+    156 routes-clang-asan exit 0
+     13 routes-clang-asan exit 1
+    156 routes-clang exit 0
+     13 routes-clang exit 1
+    156 routes-gcc-asan exit 0
+     13 routes-gcc-asan exit 1
+    156 routes-gcc exit 0
+     13 routes-gcc exit 1
+    155 routes-native exit 0
+     13 routes-native exit 1
+
+the packages that did not pass:
+routes-native database/sql exit 1 -fail-on-regression errors: failed, 1 ran before, not now -fail-on-regression outcomes: passed 
+routes-native crypto/tls exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-native html/template exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 
+routes-native log exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of this report are partial 
+routes-native maps exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-native encoding/xml exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 
+routes-native net/http/httptest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-native net/http/httputil exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-native net/textproto exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-native testing/fstest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: passed 
+routes-native testing exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-native net/http/internal/http2 exit 1 -fail-on-regression errors: incomplete, 2 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-native net/http exit 1 -fail-on-regression errors: incomplete, 1 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc database/sql exit 1 -fail-on-regression errors: failed, 1 ran before, not now -fail-on-regression outcomes: passed 
+routes-gcc crypto/tls exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc html/template exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 
+routes-gcc encoding/xml exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 
+routes-gcc maps exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc log exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of this report are partial 
+routes-gcc net/http/httptest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc net/http/httputil exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc net/textproto exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc testing/fstest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: passed 
+routes-gcc testing exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc net/http/internal/http2 exit 1 -fail-on-regression errors: incomplete, 4 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc net/http exit 1 -fail-on-regression errors: incomplete, 1 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang database/sql exit 1 -fail-on-regression errors: failed, 2 ran before, not now -fail-on-regression outcomes: passed 
+routes-clang crypto/tls exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang html/template exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 
+routes-clang maps exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang log exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of this report are partial 
+routes-clang encoding/xml exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 
+routes-clang net/http/httptest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang net/http/httputil exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang net/textproto exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang testing/fstest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: passed 
+routes-clang testing exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang net/http/internal/http2 exit 1 -fail-on-regression errors: incomplete, 3 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang net/http exit 1 -fail-on-regression errors: incomplete, 1 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete, 1 ran before, not now; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc-asan database/sql exit 1 -fail-on-regression errors: failed, 4 ran before, not now -fail-on-regression outcomes: passed 
+routes-gcc-asan crypto/tls exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc-asan encoding/xml exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 
+routes-gcc-asan html/template exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 
+routes-gcc-asan log exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of this report are partial 
+routes-gcc-asan maps exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc-asan net/http/httptest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc-asan net/http/httputil exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc-asan net/textproto exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc-asan net/http/internal/http2 exit 1 -fail-on-regression errors: incomplete, 2 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc-asan testing/fstest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: passed 
+routes-gcc-asan testing exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-gcc-asan net/http exit 1 -fail-on-regression errors: incomplete, 1 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete, 1 ran before, not now; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang-asan database/sql exit 1 -fail-on-regression errors: failed, 3 ran before, not now -fail-on-regression outcomes: passed 
+routes-clang-asan crypto/tls exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang-asan encoding/xml exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: encoding/xml dropped 3214163 
+routes-clang-asan html/template exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: html/template outside 2 
+routes-clang-asan log exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of this report are partial 
+routes-clang-asan maps exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang-asan net/http/httptest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang-asan net/http/httputil exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang-asan net/textproto exit 1 -fail-on-regression errors: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the evidence of the saved report is not whole: net/textproto dropped 1849094, the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang-asan net/http/internal/http2 exit 1 -fail-on-regression errors: incomplete, 1 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang-asan testing/fstest exit 1 -fail-on-regression errors: incomplete; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: passed 
+routes-clang-asan testing exit 1 -fail-on-regression errors: passed -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+routes-clang-asan net/http exit 1 -fail-on-regression errors: incomplete, 2 ran before, not now; not whole: the error routes of the saved report are partial, the error routes of this report are partial -fail-on-regression outcomes: incomplete; not whole: the outcome routes of the saved report are partial, the outcome routes of this report are partial 
+
+checked before, not now (every package, every build):
+0
+
+ran before, not now:
+routes-clang-asan/database__sql.log
+  DB.beginDC->ctxDriverBegin->Check.DeadlineExceeded
+  DB.conn->ctxDriverConnect->Connector.Connect.*
+  ctxDriverStmtQuery->Check.DeadlineExceeded
+
+routes-clang-asan/net__http__internal__http2.log
+  chunkWriter.Write->responseWriterState.writeChunk->serverConn.writeHeaders->serverConn.writeFrameFromHandler->errClientDisconnected.ClientDisconnected
+
+routes-clang-asan/net__http.log
+  Transport.RoundTrip->Transport.getConn->Transport.dialConn->Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.DeadlineExceeded
+  Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.connectProxy->ReadResponse.MalformedResponse
+
+routes-clang/database__sql.log
+  DB.queryDC->rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded
+  ctxDriverStmtQuery->Check.DeadlineExceeded
+
+routes-clang/net__http__internal__http2.log
+  clientStream.writeRequestHeaders->tokenErrorOf->Check.Cancelled
+  responseWriterState.writeChunk->serverConn.writeDataFromHandler->serverConn.writeFrameFromHandler->errClientDisconnected.ClientDisconnected
+  responseWriterState.writeChunk->serverConn.writeHeaders->serverConn.writeFrameFromHandler->errClientDisconnected.ClientDisconnected
+
+routes-clang/net__http.log
+  Transport.RoundTrip->Transport.getConn->Transport.dialConn->Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.DeadlineExceeded
+  Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.handOverH2->Transport.AddConn->clientConnPool.addConnIfNeeded->clientConnPool.addConnIfNeeded.func1->addConnCall.run->Transport.newClientConn->ClientConn.startReader->ClientConn.startReader.func1->ClientConn.readLoop->clientConnReadLoop.run->clientConnReadLoop.loop->clientConnReadLoop.processResetStream->clientStream.abortStream->clientStream.abortStreamLocked->clientStream.closeReqBodyLocked->ClientConn.startCloseReqBody=>Started
+
+routes-gcc-asan/database__sql.log
+  DB.conn->Check.DeadlineExceeded
+  ctxDriverPrepare->Check.Cancelled
+  driverConn.prepare->ctxDriverPrepare->Check.Cancelled
+  rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded
+
+routes-gcc-asan/net__http__internal__http2.log
+  chunkWriter.Write->responseWriterState.writeChunk->serverConn.writeDataFromHandler->serverConn.writeFrameFromHandler->errClientDisconnected.ClientDisconnected
+  clientStream.writeRequestHeaders->tokenErrorOf->Check.Cancelled
+
+routes-gcc-asan/net__http.log
+  Transport.RoundTrip->Transport.getConn->Transport.dialConn->Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.DeadlineExceeded
+  Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.handOverH2->Transport.AddConn->clientConnPool.addConnIfNeeded->clientConnPool.addConnIfNeeded.func1->addConnCall.run->Transport.newClientConn->ClientConn.startReader->ClientConn.startReader.func1->ClientConn.readLoop->clientConnReadLoop.run->clientConnReadLoop.loop->clientConnReadLoop.processResetStream->clientStream.abortStream->clientStream.abortStreamLocked->clientStream.closeReqBodyLocked->ClientConn.startCloseReqBody=>Started
+
+routes-gcc/database__sql.log
+  DB.connRetry->DB.retry->func(strategy sql.connReuseStrategy) cant.*
+
+routes-gcc/net__http__internal__http2.log
+  clientStream.writeRequestHeaders->tokenErrorOf->Check.Cancelled
+  clientStream.writeRequestRest->clientStream.writeRequestBody->clientStream.awaitFlowControl->errClientConnClosed.ClientConnClosed
+  responseWriterState.writeChunk->serverConn.writeDataFromHandler->serverConn.writeFrameFromHandler->errClientDisconnected.ClientDisconnected
+  responseWriterState.writeChunk->serverConn.writeHeaders->serverConn.writeFrameFromHandler->errClientDisconnected.ClientDisconnected
+
+routes-gcc/net__http.log
+  Transport.RoundTrip->Transport.getConn->Transport.dialConn->Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.DeadlineExceeded
+
+routes-native/database__sql.log
+  rowsiFromStatement->ctxDriverStmtQuery->Check.DeadlineExceeded
+
+routes-native/net__http__internal__http2.log
+  chunkWriter.Write->responseWriterState.writeChunk->serverConn.writeHeaders->serverConn.writeFrameFromHandler->errClientDisconnected.ClientDisconnected
+  responseWriterState.writeChunk->serverConn.writeHeaders->errStreamClosed.StreamClosed
+
+routes-native/net__http.log
+  Transport.RoundTrip->Transport.getConn->Transport.dialConn->Dial->Dialer.Dial->Dialer.dialOne->Dialer.dialTCP->openSocket->Check.DeadlineExceeded
+
+
+## The reruns of the packages that a fix changed
+
+### scripts/audit-std.sh -only ... on 1fd56aae704c
+revision 1fd56aae704c-dirty
+packages 1
+with tests 1
+without tests 0
+using threads 1
+native               pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc                  pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang                pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+native-history       pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-asan             pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang-asan           pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-asan-history     pass 0 fail 1 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang-asan-history   pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-tsan             pass 0 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 1 missing 0
+clang-tsan           pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+vet                  pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+vet-ownership        pass 0 fail 1 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-native        pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-gcc           pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-clang         pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-gcc-asan      pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-clang-asan    pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+issues:
+net/http	gcc-asan-history	fail
+net/http	vet-ownership	fail
+
+### scripts/audit-std.sh -only ... on 2399e79eab37
+revision 2399e79eab37-dirty
+packages 2
+with tests 2
+without tests 0
+using threads 1
+native               pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc                  pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang                pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+native-history       pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-asan             pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang-asan           pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-asan-history     pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+clang-asan-history   pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+gcc-tsan             pass 0 fail 0 timeout 0 memory 0 untested 0 skipped 1 unsupported 1 missing 0
+clang-tsan           pass 1 fail 0 timeout 0 memory 0 untested 0 skipped 1 unsupported 0 missing 0
+vet                  pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+vet-ownership        pass 0 fail 2 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-native        pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-gcc           pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-clang         pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-gcc-asan      pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+routes-clang-asan    pass 2 fail 0 timeout 0 memory 0 untested 0 skipped 0 unsupported 0 missing 0
+issues:
+net/http	vet-ownership	fail
+testing	vet-ownership	fail
+
+The failure of gcc-asan-history on 1fd56aae (issue 18 of docs/STD_AUDIT.md):
+--- FAIL: TestH2ConcurrentStreamsLimit (0.00s)
+    testserver_test.vare:291: GET /: stream error
+==ERROR: AddressSanitizer: heap-use-after-free
+SUMMARY: AddressSanitizer: heap-use-after-free std/runtime/map.vare:226 in runtime_mapGet
+
+## Four mistakes injected into a copy of the library ($TMP/std645), one at a time
+
+== The library as it is: the report that the others are compared with
+$ varemara routes -backend native -json $TMP/demo645-base.json mime
+ok  	mime
+exit 0
+$ varemara vet mime
+exit 0
+
+== 1. An ownership mistake: setExtensionType frees the extension that it borrows (vet:borrow extension)
+$ varemara vet -checks ownership mime
+std/mime/type.vare:296:21: vet(ownership): extension is given to strings.Free, which owns it (vet:own s), but extension is the parameter that setExtensionType borrows (vet:borrow extension)
+exit 1
+
+== 2. A bad free: setExtensionType frees the extension in lower case twice
+$ varemara vet mime
+std/mime/type.vare:307:21: vet(ownership): extLower is given to strings.Free, which owns it (vet:own s), but extLower was given to strings.Free, which owns it, at std/mime/type.vare:306:2
+exit 1
+$ varemara test -backend native mime
+exit 139
+$ varemara test -backend c -cc gcc -sanitize mime
+==ERROR: AddressSanitizer: heap-use-after-free
+exit 1
+
+== 3. A lost assertion of an error: the list of routes of mime's own test is asked by nobody
+$ varemara routes -backend native -baseline $TMP/demo645-base.json -fail-on-regression mime
+ok  	mime
+-fail-on-regression errors: failed, 20 checked before, not now, the share that is checked fell from 39 of 51 to 19 of 51
+-fail-on-regression outcomes: passed
+exit 1
+
+== 4. A lost assertion of an outcome: the tree of the test of the files of mime is asked nothing
+$ varemara routes -backend native -baseline $TMP/demo645-base.json -fail-on-regression mime
+ok  	mime
+-fail-on-regression errors: passed
+-fail-on-regression outcomes: failed, 20 checked before, not now, the share that is checked fell from 20 of 20 to 0 of 20
+exit 1
+
+== The library as it is again
+$ varemara routes -backend native -baseline $TMP/demo645-base.json -fail-on-regression mime
+ok  	mime
+-fail-on-regression errors: passed
+-fail-on-regression outcomes: passed
+exit 0
+
+The copy was removed; the audited library is the repository's.
+
+## The faults of the tests that the order of threads made (issues 17 and 18), with delays put in for a moment
+
+Each delay was put into the library for the runs below and taken out again; none is in the commits.
+
+TestH2ResponseWriterTags, a sleep of 30 ms after each flush of the HTTP/2 server's writer, native, three runs:
+  before the fix:  http2_test.vare:126: GET /deadline: stream error   (3 of 3)
+  with the header only: the write after the deadline failed with StreamClosed (the client's reset came first)
+  with the fix:    ok   (3 of 3)
+
+TestTransportPrefersResponseOverWriteError, a sleep of 100 ms in the HTTP/1 client before it reads the response, native, three runs:
+  before the fix:  transport_test.vare:623: connection reset by peer   (3 of 3)
+  with the fix:    ok   (3 of 3)
+
+TestH2ConcurrentStreamsLimit, a sleep of 5 ms before the client applies the SETTINGS of the server and one of 8 ms before stream 5 writes its headers, native:
+  before the fix:  the server: stream 5 over the limit with no SETTINGS unacknowledged; GET /: stream error   (2 of 3)
+  getInThread without the first request: the same, as a problem of the test, which ends itself   (2 of 3)
+  with the fix:    ok   (5 of 5)
