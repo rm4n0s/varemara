@@ -43,14 +43,15 @@ func TestCheckFuzzTime(t *testing.T) {
 	}
 }
 
-// TestFuzzToolIsInternal: the row of the tool is in the table, and no user can call it:
+// TestFuzzToolIsInternal: the row of the tool is in the table, and no user can call it (the
+// tools of the users, lsp among them, can be called):
 // "varemara fuzz" is an unknown command, and "varemara dev tool fuzz" still builds it.
 func TestFuzzToolIsInternal(t *testing.T) {
 	row, ok := lookupTool(tools, "fuzz")
 	if !ok || !row.internal || row.dir != "fuzz" {
 		t.Fatalf("lookupTool(fuzz) = %v, %v", row, ok)
 	}
-	for _, name := range []string{"fmt", "vet", "doc"} {
+	for _, name := range []string{"fmt", "vet", "doc", "lsp"} {
 		if row, ok := lookupTool(tools, name); !ok || row.internal {
 			t.Errorf("%s: %v, %v", name, row, ok)
 		}

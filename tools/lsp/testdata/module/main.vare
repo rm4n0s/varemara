@@ -1,0 +1,7 @@
+package main
+
+import "m/b"
+
+func main() {
+	println(b.V() + 1)
+}

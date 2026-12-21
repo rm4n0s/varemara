@@ -1,0 +1,712 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"mem"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"tools/internal/ide"
+	"tools/vet/checks"
+	"vare/parser"
+	"vare/printer"
+	"vare/scanner"
+)
+
+// The states of the server (LSP 3.17, "Lifecycle Messages").
+const (
+	stateNew      = iota // before initialize: a request gets the error codeServerNotInitialized
+	stateRunning         // after initialize
+	stateShutdown        // after shutdown: only exit is answered
+)
+
+// The exit codes: 0 after shutdown and exit, 1 for an exit without shutdown, an input that
+// ends, or an output that cannot be written.
+const (
+	exitOK     = 0
+	exitBroken = 1
+)
+
+// The chunk of the arena that holds one message and what is made to answer it, and the one of
+// the arena of the findings of vet of a program.
+const (
+	messageChunk  = 64 * mem.KB
+	findingsChunk = 16 * mem.KB
+)
+
+// A server is the language server of one connection to an editor. It is used by one thread.
+type server struct {
+	alloc    mem.Allocator        // what the server keeps: documents, programs, snapshots
+	out      io.Writer            // the messages to the editor
+	errOut   io.Writer            // what the server cannot tell the editor
+	std      string               // the directory of the standard library; "" for VAREMARA_STD
+	state    int                  // stateNew, stateRunning or stateShutdown
+	root     string               // the directory that initialize named, or ""
+	docs     map[string]*document // the files that the editor holds, by their absolute names
+	programs map[string]*program  // the programs, by the directory of their package
+}
+
+// A document is a file that the editor holds: its text is the one the server reads in place of
+// the file on the disk.
+type document struct {
+	uri     string // as the editor sent it, for the messages about the file
+	path    string // its absolute name
+	version int
+	text    string
+}
+
+// A program is the package of a directory in which the editor holds a file, with the packages
+// it imports: the snapshot of tools/internal/ide whose files are those of its directory (SPEC
+// §25.8). The programs of one module see the change of any of its files.
+type program struct {
+	dir      string           // the directory of the package
+	module   string           // the directory of its module (moduleOf)
+	snap     *ide.Snapshot    // nil when the program could not be loaded
+	failure  string           // why the last load failed, or ""
+	findings []checks.Finding // what vet found in the package, when it has no mistake
+	farena   *mem.Arena       // the memory of findings
+}
+
+// serve runs the server on the messages of in, writing its own to out, and returns its exit
+// code. std is the directory of the standard library, or "" for the one of VAREMARA_STD.
+// Everything the server made is given back before it returns.
+//
+// vet:borrow std
+func serve(in io.Reader, out, errOut io.Writer, std string) int {
+	a := context.allocator
+	s := ptr(a, server{
+		alloc:    a,
+		out:      out,
+		errOut:   errOut,
+		std:      std,
+		docs:     make(map[string]*document, a),
+		programs: make(map[string]*program, a),
+	})
+	defer s.free()
+	r := bufio.NewReader(in, a)
+	defer r.Free()
+	// Each message has two arenas of its own, as the allocator and the temporary memory of the
+	// context, which are destroyed when it is answered: the temporary memory of the caller is
+	// not emptied, as it may hold what the caller still uses.
+	temp := context.temp
+	for {
+		arena := mem.NewArena(messageChunk, a)
+		scratch := mem.NewArena(messageChunk, a)
+		if arena == nil || scratch == nil {
+			panic("out of memory")
+		}
+		context.allocator = arena.Allocator()
+		context.temp = scratch.Allocator()
+		code, done := s.next(&r)
+		context.allocator = a
+		context.temp = temp
+		scratch.Destroy()
+		arena.Destroy()
+		if done {
+			return code
+		}
+	}
+}
+
+// next reads and answers one message. It reports whether the server ends, and then its exit
+// code.
+//
+// vet:borrow r
+func (s *server) next(r *bufio.Reader) (int, bool) {
+	content, err := readMessage(r, context.temp)
+	if err != nil {
+		if !err.HasRoute(readMessage.EOF) {
+			s.say(strings.Concat(context.temp, "lsp: ", err.Message, "\n"))
+		}
+		return exitBroken, true
+	}
+	exit, err := s.handle(content)
+	if err != nil {
+		s.say(strings.Concat(context.temp, "lsp: ", err.Message, "\n"))
+		return exitBroken, true
+	}
+	if exit {
+		return s.exitCode(), true
+	}
+	return 0, false
+}
+
+// exitCode is the exit code of an exit in the state that the server is in.
+func (s *server) exitCode() int {
+	if s.state == stateShutdown {
+		return exitOK
+	}
+	return exitBroken
+}
+
+// handle answers the message with the content given, and reports whether it is exit, which
+// ends the server. It fails when the output cannot be written.
+//
+// vet:borrow content
+func (s *server) handle(content []byte) bool cant {
+	var msg message
+	if err := json.Unmarshal(content, &msg); err != nil {
+		if err.HasRoute(json.Unmarshal.Syntax) {
+			try s.answerError(nil, codeParseError, "the message is not JSON")
+			return false
+		}
+		try s.answerError(nil, codeInvalidRequest, "the message is no request and no notification")
+		return false
+	}
+	request := len(msg.ID) > 0
+	report(msg.Method)
+	if msg.Method == "" {
+		try s.answerError(msg.ID, codeInvalidRequest, "the message has no method")
+		return false
+	}
+	if msg.Method == "exit" {
+		return true
+	}
+	switch s.state {
+	case stateNew:
+		if msg.Method == "initialize" {
+			try s.initialize(msg)
+		} else if request {
+			try s.answerError(msg.ID, codeServerNotInitialized, "the server is not initialized")
+		}
+		return false
+	case stateShutdown:
+		if request {
+			try s.answerError(msg.ID, codeInvalidRequest, "the server is shut down")
+		}
+		return false
+	}
+	switch msg.Method {
+	case "initialize":
+		try s.answerError(msg.ID, codeInvalidRequest, "the server is initialized already")
+	case "initialized":
+	case "shutdown":
+		s.state = stateShutdown
+		try s.answer(msg.ID, json.RawMessage(strings.Bytes("null")))
+	case "textDocument/didOpen":
+		var p DidOpenTextDocumentParams
+		if s.params(msg, &p) {
+			try s.didOpen(p)
+		}
+	case "textDocument/didChange":
+		var p DidChangeTextDocumentParams
+		if s.params(msg, &p) {
+			try s.didChange(p)
+		}
+	case "textDocument/didClose":
+		var p DidCloseTextDocumentParams
+		if s.params(msg, &p) {
+			try s.didClose(p)
+		}
+	case "textDocument/formatting":
+		var p DocumentFormattingParams
+		if s.params(msg, &p) {
+			try s.answer(msg.ID, s.formatting(p))
+		} else {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+		}
+	default:
+		if request {
+			try s.answerError(msg.ID, codeMethodNotFound, strings.Concat(context.allocator, "the method is not known: ", msg.Method))
+		}
+	}
+	return false
+}
+
+// params decodes the parameters of msg into v, and reports whether they are right.
+//
+func (s *server) params(msg message, v any) bool {
+	if len(msg.Params) == 0 {
+		return false
+	}
+	if err := json.Unmarshal(msg.Params, v); err != nil {
+		if len(msg.ID) == 0 {
+			s.say(strings.Concat(context.temp, "lsp: the parameters of ", msg.Method, " are wrong: ", err.Message, "\n"))
+		}
+		return false
+	}
+	return true
+}
+
+// initialize answers initialize with what the server can do, and notes the root of the work.
+func (s *server) initialize(msg message) cant {
+	var p InitializeParams
+	if len(msg.Params) > 0 {
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			try s.answerError(msg.ID, codeInvalidParams, "the parameters are wrong")
+			return
+		}
+	}
+	root := pathOf(p.RootURI)
+	if root == "" && len(p.WorkspaceFolders) > 0 {
+		root = pathOf(p.WorkspaceFolders[0].URI)
+	}
+	if root == "" && filepath.IsAbs(p.RootPath) {
+		root = filepath.Clean(p.RootPath)
+	}
+	s.root = strings.Clone(root, s.alloc)
+	s.state = stateRunning
+	try s.answer(msg.ID, InitializeResult{
+		Capabilities: ServerCapabilities{
+			TextDocumentSync:           TextDocumentSyncOptions{OpenClose: true, Change: textDocumentSyncFull},
+			DocumentFormattingProvider: true,
+		},
+		ServerInfo: ServerInfo{Name: "varemara"},
+	})
+}
+
+// didOpen notes the file that the editor opened, and sends the diagnostics of its module.
+func (s *server) didOpen(p DidOpenTextDocumentParams) cant {
+	path := pathOf(p.TextDocument.URI)
+	if !strings.HasSuffix(path, ".vare") {
+		return // no source file: the server has nothing to say about it
+	}
+	a := s.alloc
+	if d := s.docs[path]; d != nil {
+		strings.Free(d.text, a)
+		d.text = strings.Clone(p.TextDocument.Text, a)
+		d.version = p.TextDocument.Version
+	} else {
+		d := ptr(a, document{
+			uri:     strings.Clone(p.TextDocument.URI, a),
+			path:    strings.Clone(path, a),
+			version: p.TextDocument.Version,
+			text:    strings.Clone(p.TextDocument.Text, a),
+		})
+		s.docs[d.path] = d
+	}
+	s.changed(path)
+	try s.publishModule(s.moduleOf(filepath.Dir(path, context.temp)))
+}
+
+// didChange takes the new text of a file, and sends the diagnostics of its module.
+func (s *server) didChange(p DidChangeTextDocumentParams) cant {
+	path := pathOf(p.TextDocument.URI)
+	d := s.docs[path]
+	if d == nil || len(p.ContentChanges) == 0 {
+		return
+	}
+	text := d.text
+	for _, c := range p.ContentChanges {
+		if c.Range == nil {
+			text = c.Text
+			continue
+		}
+		// A change of a range, which a client may send though the server asks for the whole text.
+		sl, sc := fromProtocol(text, c.Range.Start)
+		el, ec := fromProtocol(text, c.Range.End)
+		start, end := offsetOf(text, sl, sc), offsetOf(text, el, ec)
+		if end < start {
+			end = start
+		}
+		text = strings.Concat(context.allocator, text[:start], c.Text, text[end:])
+	}
+	old := d.text
+	d.text = strings.Clone(text, s.alloc)
+	strings.Free(old, s.alloc)
+	d.version = p.TextDocument.Version
+	s.changed(path)
+	try s.publishModule(s.moduleOf(filepath.Dir(path, context.temp)))
+}
+
+// didClose forgets the file that the editor closed: the programs read it from the disk again.
+// It sends no diagnostics for it any more, and the new ones of its module.
+func (s *server) didClose(p DidCloseTextDocumentParams) cant {
+	path := pathOf(p.TextDocument.URI)
+	d := s.docs[path]
+	if d == nil {
+		return
+	}
+	uri := strings.Clone(d.uri, context.temp)
+	delete(s.docs, path)
+	s.freeDocument(d)
+	dir := filepath.Dir(path, context.temp)
+	module := s.moduleOf(dir)
+	if !s.holdsIn(dir) {
+		if prog := s.programs[dir]; prog != nil {
+			delete(s.programs, dir)
+			s.freeProgram(prog)
+		}
+	}
+	for _, prog := range s.programsOf(module) {
+		if prog.snap == nil {
+			s.load(prog)
+			continue
+		}
+		next, err := prog.snap.Without(path)
+		s.replace(prog, next, err)
+	}
+	try s.publish(uri, nil, make([]Diagnostic, 0))
+	try s.publishModule(module)
+}
+
+// changed gives the text of the file to every program of its module, and loads the program of
+// its directory when there is none yet.
+//
+// vet:borrow path
+func (s *server) changed(path string) {
+	dir := filepath.Dir(path, context.temp)
+	module := s.moduleOf(dir)
+	fresh := s.programs[dir] == nil
+	if fresh {
+		a := s.alloc
+		prog := ptr(a, program{dir: strings.Clone(dir, a), module: strings.Clone(module, a)})
+		s.programs[prog.dir] = prog
+		s.load(prog) // with every file of the module that the editor holds
+	}
+	d := s.docs[path]
+	for _, prog := range s.programsOf(module) {
+		if fresh && prog.dir == dir {
+			continue
+		}
+		if prog.snap == nil {
+			s.load(prog)
+			continue
+		}
+		next, err := prog.snap.With(path, d.text)
+		s.replace(prog, next, err)
+	}
+}
+
+// load loads the program anew, with the text of every file of its module that the editor holds.
+//
+// vet:borrow prog
+func (s *server) load(prog *program) {
+	snap, err := ide.Open(prog.dir, s.std, s.alloc)
+	s.replace(prog, snap, err)
+	if prog.snap == nil {
+		return
+	}
+	for _, d := range s.sortedDocs() {
+		if s.moduleOf(filepath.Dir(d.path, context.temp)) == prog.module {
+			next, werr := prog.snap.With(d.path, d.text)
+			s.replace(prog, next, werr)
+		}
+	}
+}
+
+// replace makes next the snapshot of the program, or notes why it could not be made; the
+// snapshot before stays when there is no next. Then vet looks at the package again.
+//
+// vet:borrow prog
+// vet:own next
+func (s *server) replace(prog *program, next *ide.Snapshot, err error) {
+	if prog.failure != "" {
+		strings.Free(prog.failure, s.alloc)
+		prog.failure = ""
+	}
+	if err != nil {
+		prog.failure = strings.Clone(err.Message, s.alloc)
+		return
+	}
+	if prog.snap != nil {
+		prog.snap.Free()
+	}
+	prog.snap = next
+	s.vet(prog)
+}
+
+// vet runs the checks of vet (tools/vet/checks) of the default set on the package of the
+// program when it has no mistake: the checks look at a program that compiles.
+//
+// vet:borrow prog
+func (s *server) vet(prog *program) {
+	if prog.farena != nil {
+		prog.farena.Destroy()
+		prog.farena = nil
+		prog.findings = nil
+	}
+	snap := prog.snap
+	if snap == nil || !snap.Clean() || snap.Root() == nil {
+		return
+	}
+	prog.farena = mem.NewArena(findingsChunk, s.alloc)
+	if prog.farena == nil {
+		panic("out of memory")
+	}
+	fa := prog.farena.Allocator()
+	saved := context.allocator
+	context.allocator = fa
+	prog.findings = checks.Run(ptr(fa, checks.Program{Set: snap.Set(), Packages: one(fa, snap.Root())}), nil, fa)
+	context.allocator = saved
+}
+
+// publishModule sends the diagnostics of every file of the module that the editor holds, in the
+// order of their URIs.
+//
+// vet:borrow module
+func (s *server) publishModule(module string) cant {
+	for _, d := range s.sortedDocs() {
+		if s.moduleOf(filepath.Dir(d.path, context.temp)) != module {
+			continue
+		}
+		try s.publish(d.uri, &d.version, s.diagnostics(d))
+	}
+}
+
+// diagnostics returns the diagnostics of the file: the mistakes that the front end found in it,
+// and the findings of vet, in memory of the context.
+//
+// vet:borrow d
+func (s *server) diagnostics(d *document) []Diagnostic {
+	list := make([]Diagnostic, 0)
+	prog := s.programs[filepath.Dir(d.path, context.temp)]
+	if prog == nil {
+		return list
+	}
+	a := context.allocator
+	if prog.failure != "" {
+		list = appendTo(list, a, Diagnostic{Severity: severityError, Source: "varemara", Message: strings.Clone(prog.failure, a)})
+	}
+	if prog.snap == nil {
+		return list
+	}
+	for _, diag := range prog.snap.Diagnostics(d.path) {
+		pos := prog.snap.Position(diag.Pos)
+		at := toProtocol(d.text, pos.Line, pos.Col)
+		list = appendTo(list, a, Diagnostic{Range: Range{Start: at, End: at}, Severity: severityError, Source: "varemara", Message: diag.Msg})
+	}
+	for _, f := range prog.findings {
+		if f.File == d.path {
+			at := toProtocol(d.text, f.Line, f.Col)
+			list = appendTo(list, a, Diagnostic{Range: Range{Start: at, End: at}, Severity: severityWarning, Code: f.Check, Source: "vet", Message: f.Message})
+		}
+	}
+	return list
+}
+
+// formatting answers textDocument/formatting: the text through vare/printer, as one edit of the
+// whole file, or no edit when the text is formatted already, has a syntax error or is not held.
+func (s *server) formatting(p DocumentFormattingParams) []TextEdit {
+	edits := make([]TextEdit, 0)
+	d := s.docs[pathOf(p.TextDocument.URI)]
+	if d == nil {
+		return edits
+	}
+	file := ptr(context.allocator, scanner.File{Name: d.path, Content: strings.Bytes(d.text)})
+	set := scanner.NewSet()
+	set.Add(file)
+	diags := scanner.NewDiagnostics()
+	tree := parser.ParseFile(file, diags)
+	if diags.Len() > 0 {
+		return edits // a tree with mistakes is no tree to print
+	}
+	var out strings.Builder
+	if err := printer.Fprint(&out, file, tree); err != nil {
+		return edits // nested too deeply to format
+	}
+	if out.String() == d.text {
+		return edits
+	}
+	return one(context.allocator, TextEdit{Range: Range{End: endOf(d.text)}, NewText: out.String()})
+}
+
+// publish sends the diagnostics of a file, and the version of its text, or nil for a file that
+// the editor closed.
+//
+// vet:borrow version
+// vet:borrow uri
+// vet:borrow list
+func (s *server) publish(uri string, version *int, list []Diagnostic) cant {
+	try s.send(notification{JSONRPC: "2.0", Method: "textDocument/publishDiagnostics", Params: PublishDiagnosticsParams{URI: uri, Version: version, Diagnostics: list}})
+}
+
+// answer sends the result of the request with the id given.
+//
+// vet:borrow id
+func (s *server) answer(id json.RawMessage, result any) cant {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		fail err
+	}
+	try s.send(response{JSONRPC: "2.0", ID: id, Result: raw})
+}
+
+// answerError sends an error as the answer to the request with the id given; nil is the id
+// null, of a message whose id could not be read.
+//
+// vet:borrow id
+func (s *server) answerError(id json.RawMessage, code int, text string) cant {
+	if len(id) == 0 {
+		id = json.RawMessage(strings.Bytes("null"))
+	}
+	try s.send(response{JSONRPC: "2.0", ID: id, Error: ptr(context.allocator, responseError{Code: code, Message: text})})
+}
+
+// send writes a message to the editor.
+//
+func (s *server) send(v any) cant {
+	content := try json.Marshal(v, context.temp)
+	// A writer that takes memory as it writes (a bytes.Buffer) takes it from the allocator of
+	// the server, which lives on, and not from the arena of the message.
+	saved := context.allocator
+	context.allocator = s.alloc
+	err := writeMessage(s.out, content)
+	context.allocator = saved
+	fail err
+}
+
+// say writes a line that the editor is not told.
+//
+// vet:borrow line
+func (s *server) say(line string) {
+	saved := context.allocator
+	context.allocator = s.alloc // as in send
+	_, _ = io.WriteString(s.errOut, line)
+	context.allocator = saved
+}
+
+// moduleOf returns the directory of the module of the directory dir: the nearest one above it
+// with a vare.mod; when there is none, the root that initialize named, if dir is in it, or else
+// dir itself. The result is memory of context.temp.
+//
+// vet:borrow dir
+func (s *server) moduleOf(dir string) string {
+	for d := dir; ; {
+		if _, err := os.Stat(filepath.JoinIn(context.temp, d, "vare.mod")); err == nil {
+			return strings.Clone(d, context.temp)
+		}
+		up := filepath.Dir(d, context.temp)
+		if up == d {
+			break
+		}
+		d = up
+	}
+	if s.root != "" && within(dir, s.root) {
+		return strings.Clone(s.root, context.temp)
+	}
+	return strings.Clone(dir, context.temp)
+}
+
+// within reports whether the directory dir is root or lies below it.
+func within(dir, root string) bool {
+	if dir == root {
+		return true
+	}
+	if root == "/" {
+		return strings.HasPrefix(dir, "/")
+	}
+	return strings.HasPrefix(dir, root) && len(dir) > len(root) && dir[len(root)] == '/'
+}
+
+// programsOf returns the programs of the module, in the order of their directories, in memory
+// of context.temp.
+//
+// vet:borrow module
+func (s *server) programsOf(module string) []*program {
+	var list []*program
+	for _, prog := range s.programs {
+		if prog.module == module {
+			list = appendTo(list, context.temp, prog)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].dir < list[j].dir })
+	return list
+}
+
+// holdsIn reports whether the editor holds a file of the directory.
+//
+// vet:borrow dir
+func (s *server) holdsIn(dir string) bool {
+	for _, d := range s.docs {
+		if filepath.Dir(d.path, context.temp) == dir {
+			return true
+		}
+	}
+	return false
+}
+
+// sortedDocs returns the files that the editor holds, in the order of their URIs, in memory of
+// context.temp.
+func (s *server) sortedDocs() []*document {
+	var list []*document
+	for _, d := range s.docs {
+		list = appendTo(list, context.temp, d)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].uri < list[j].uri })
+	return list
+}
+
+// pathOf returns the absolute name of the file of a URI of the scheme file, cleaned, in memory of
+// the context; "" for any other URI.
+//
+// vet:borrow uri
+func pathOf(uri string) string {
+	u, err := url.Parse(uri, context.temp)
+	if err != nil || u.Scheme != "file" || !filepath.IsAbs(u.Path) {
+		return ""
+	}
+	return filepath.Clean(u.Path)
+}
+
+// offsetOf returns the offset of the line and the column (from 1, the column in bytes) in text.
+//
+// vet:borrow text
+func offsetOf(text string, line, col int) int {
+	start, ok := lineStart(text, line-1)
+	if !ok {
+		return len(text)
+	}
+	return min(start+col-1, len(text))
+}
+
+// freeDocument gives back a document.
+//
+// vet:own d
+func (s *server) freeDocument(d *document) {
+	a := s.alloc
+	strings.Free(d.uri, a)
+	strings.Free(d.path, a)
+	strings.Free(d.text, a)
+	free(d, a)
+}
+
+// freeProgram gives back a program and its snapshot.
+//
+// vet:own prog
+func (s *server) freeProgram(prog *program) {
+	a := s.alloc
+	if prog.snap != nil {
+		prog.snap.Free()
+	}
+	if prog.farena != nil {
+		prog.farena.Destroy()
+	}
+	strings.Free(prog.failure, a)
+	strings.Free(prog.dir, a)
+	strings.Free(prog.module, a)
+	free(prog, a)
+}
+
+// free gives back the server and everything it holds.
+func (s *server) free() {
+	a := s.alloc
+	for _, d := range s.docs {
+		s.freeDocument(d)
+	}
+	for _, prog := range s.programs {
+		s.freeProgram(prog)
+	}
+	free(s.docs)
+	free(s.programs)
+	strings.Free(s.root, a)
+	free(s, a)
+}
+
+// report records a message: its method, and nothing of its content (SPEC §17.5, "Values").
+//
+// vet:borrow method
+func report(method string) grows Handled {
+	grow Handled(method: method)
+}
+
+// one returns a list of the one element x, in memory of a.
+func one[E any](a mem.Allocator, x E) []E {
+	list := make([]E, 1, a)
+	list[0] = x
+	return list
+}

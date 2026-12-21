@@ -1,0 +1,21 @@
+# The mistakes of a file while it is typed: a name that is not declared after characters of two
+# units of UTF-16, a change that moves it, a change that has none, a file whose directory
+# cannot be read, and the close of the file, which clears its diagnostics.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://$ROOT","capabilities":{}}}
+< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true},"serverInfo":{"name":"varemara"}}}
+> {"jsonrpc":"2.0","method":"initialized","params":{}}
+> {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/main.vare","languageId":"varemara","version":1,"text":"package main\n\nfunc main() {\n\tprintln(\"αβ😀\", x)\n}\n"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":1,"diagnostics":[{"range":{"start":{"line":3,"character":17},"end":{"line":3,"character":17}},"severity":1,"source":"varemara","message":"undefined: x"}]}}
+> {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$ROOT/main.vare","version":2},"contentChanges":[{"text":"package main\n\nfunc main() {\n\tprintln(\"αβ😀\", 1)\n\ty := \"s\" + 2\n}\n"}]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":2,"diagnostics":[{"range":{"start":{"line":4,"character":1},"end":{"line":4,"character":1}},"severity":1,"source":"varemara","message":"declared and not used: y"},{"range":{"start":{"line":4,"character":6},"end":{"line":4,"character":6}},"severity":1,"source":"varemara","message":"invalid operation: \"s\" + 2 (mismatched types untyped string and untyped int)"}]}}
+> {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$ROOT/main.vare","version":3},"contentChanges":[{"text":"package main\n\nfunc main() {\n\tprintln(\"αβ😀\", 1)\n}\n"}]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":3,"diagnostics":[]}}
+> {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/none/x.vare","languageId":"varemara","version":1,"text":"package x\n"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":3,"diagnostics":[]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/none/x.vare","version":1,"diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"severity":1,"source":"varemara","message":"the directory cannot be read"}]}}
+> {"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$ROOT/main.vare"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","diagnostics":[]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/none/x.vare","version":1,"diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"severity":1,"source":"varemara","message":"the directory cannot be read"}]}}
+> {"jsonrpc":"2.0","id":99,"method":"shutdown"}
+< {"jsonrpc":"2.0","id":99,"result":null}
+> {"jsonrpc":"2.0","method":"exit"}

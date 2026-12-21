@@ -292,3 +292,51 @@ func TestModFileDiagnostics(t *testing.T) {
 		t.Errorf("main.vare has %v", snap.Diagnostics("main.vare"))
 	}
 }
+
+// TestWithoutAndClean: Without reads the file from the disk again, so the mistake that the text of
+// the editor had is gone; Clean says whether the program has a mistake anywhere, in an imported
+// package too; Root is the package of the directory. The snapshot that made a package is freed
+// before the next one uses it again: the import paths of main, which the load of third reads, are
+// memory of main's package and not of the first load (the address sanitizer finds the other).
+func TestWithoutAndClean(t *testing.T) {
+	dir := writeProgram(t,
+		"main.vare", "package main\n\nimport \"m/b\"\n\nfunc main() {\n\tprintln(b.V())\n}\n",
+		"b/b.vare", "package b\n\n// V is the value of the package.\nfunc V() int { return 1 }\n")
+	defer removeProgram(t, dir)
+	first, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if !first.Clean() || first.Root() == nil || first.Root().Dir != dir {
+		t.Fatalf("the program on the disk: clean %v, root %v", first.Clean(), first.Root())
+	}
+	if first.Set() == nil || first.Set().File(first.Root().Files[0].FileStart) == nil {
+		t.Errorf("Set has no file of the root")
+	}
+	second, err2 := first.With("b/b.vare", "package b\n\n// V is the value of the package.\nfunc V() int { return \"one\" }\n")
+	first.Free() // the packages that second shares with it stay, and so does what they hold
+	if err2 != nil {
+		t.Fatal(err2.Route())
+	}
+	defer second.Free()
+	if second.Clean() {
+		t.Errorf("a mistake in b: the snapshot is clean")
+	}
+	if diags := second.Diagnostics("main.vare"); len(diags) != 0 {
+		t.Errorf("main.vare has a mistake of b: %s", diags[0].Msg)
+	}
+	if diags := second.Diagnostics("b/b.vare"); len(diags) != 1 {
+		t.Errorf("b/b.vare has %d diagnostics, want 1", len(diags))
+	}
+	third, err3 := second.Without("b/b.vare")
+	if err3 != nil {
+		t.Fatal(err3.Route())
+	}
+	defer third.Free()
+	if !third.Clean() {
+		t.Errorf("b read from the disk again: the snapshot is not clean")
+	}
+	if third.Checked() != 2 {
+		t.Errorf("Without checked %d packages, want 2 (b and main)", third.Checked())
+	}
+}

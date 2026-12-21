@@ -425,6 +425,17 @@ func (ld *loader) packageMemory(importPath string) mem.Allocator {
 	return ld.cache.Memory(importPath)
 }
 
+// packageAlloc returns the allocator of the memory of p: the one that the cache gave for it, or
+// the one of the load.
+//
+// vet:borrow p
+func (ld *loader) packageAlloc(p *Package) mem.Allocator {
+	if pa, ok := ld.memory[p]; ok {
+		return pa
+	}
+	return context.allocator
+}
+
 // own notes that p, which the load knows under key, is memory of pa, which the checker then
 // makes its result in, when a cache gave it; and tells the cache.
 //
@@ -510,9 +521,14 @@ func (ld *loader) imports(p *Package) cant {
 				continue // the checker reports it
 			}
 			if _, seen := p.Imports[importPath]; seen {
+				free(importPath)
 				continue
 			}
-			p.Imports[importPath] = try ld.load(importPath, spec.Path.Pos(), p)
+			// The key is memory of the package, as its map is: a later load that reuses the
+			// package (Cache) reads it after the memory of this load is gone.
+			key := strings.Clone(importPath, ld.packageAlloc(p))
+			free(importPath)
+			p.Imports[key] = try ld.load(key, spec.Path.Pos(), p)
 		}
 	}
 	// A package that grows an outcome or names context.fate has the package destiny, whose

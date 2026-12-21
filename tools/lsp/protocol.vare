@@ -1,0 +1,183 @@
+package main
+
+import "encoding/json"
+
+// The messages of the Language Server Protocol 3.17 that the server reads and writes, with the
+// names of the protocol (its section "Basic JSON Structures" and the sections of the methods).
+// A field that the server has no use for is not here: the decoder leaves out what it does not
+// know.
+
+// The codes of the errors of an answer (JSON-RPC 2.0, and "Error Codes" of the protocol).
+const (
+	codeParseError           = -32700 // the content is not JSON
+	codeInvalidRequest       = -32600 // JSON that is no message, or a request after shutdown
+	codeMethodNotFound       = -32601 // a method that the server does not know
+	codeInvalidParams        = -32602 // the parameters of a method are wrong
+	codeServerNotInitialized = -32002 // a request before initialize
+)
+
+// The severities of a diagnostic.
+const (
+	severityError   = 1
+	severityWarning = 2
+)
+
+// textDocumentSyncFull says that a change sends the whole text (TextDocumentSyncKind.Full).
+const textDocumentSyncFull = 1
+
+// A message is what the client sends: a request when it has an id, a notification when not.
+type message struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+// A response is the answer to a request: its result, or its error.
+type response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *responseError  `json:"error,omitempty"`
+}
+
+// A responseError is the error of a response.
+type responseError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// A notification is a message of the server that needs no answer.
+type notification struct {
+	JSONRPC string `json:"jsonrpc"`
+	Method  string `json:"method"`
+	Params  any    `json:"params"`
+}
+
+// Position is a place in a text: the line and the column from 0, the column in units of UTF-16
+// (text.vare).
+type Position struct {
+	Line      int `json:"line"`
+	Character int `json:"character"`
+}
+
+// Range is the text from Start to End, End not included.
+type Range struct {
+	Start Position `json:"start"`
+	End   Position `json:"end"`
+}
+
+// TextDocumentIdentifier names a file by its URI.
+type TextDocumentIdentifier struct {
+	URI string `json:"uri"`
+}
+
+// TextDocumentItem is a file that the editor opened, with its text.
+type TextDocumentItem struct {
+	URI        string `json:"uri"`
+	LanguageID string `json:"languageId"`
+	Version    int    `json:"version"`
+	Text       string `json:"text"`
+}
+
+// VersionedTextDocumentIdentifier names a file and the version of its text.
+type VersionedTextDocumentIdentifier struct {
+	URI     string `json:"uri"`
+	Version int    `json:"version"`
+}
+
+// WorkspaceFolder is a folder that the editor has open.
+type WorkspaceFolder struct {
+	URI  string `json:"uri"`
+	Name string `json:"name"`
+}
+
+// InitializeParams are the parameters of initialize: the root of the work, as the client gives
+// it (rootUri, or the first of workspaceFolders, or the older rootPath).
+type InitializeParams struct {
+	RootURI          string            `json:"rootUri"`
+	RootPath         string            `json:"rootPath"`
+	WorkspaceFolders []WorkspaceFolder `json:"workspaceFolders"`
+}
+
+// TextDocumentSyncOptions says how the files of the editor come to the server.
+type TextDocumentSyncOptions struct {
+	OpenClose bool `json:"openClose"`
+	Change    int  `json:"change"`
+}
+
+// ServerCapabilities is what the server can do; it grows with the steps 45.2 to 45.4.
+type ServerCapabilities struct {
+	TextDocumentSync           TextDocumentSyncOptions `json:"textDocumentSync"`
+	DocumentFormattingProvider bool                    `json:"documentFormattingProvider"`
+}
+
+// ServerInfo names the server.
+type ServerInfo struct {
+	Name string `json:"name"`
+}
+
+// InitializeResult is the answer to initialize.
+type InitializeResult struct {
+	Capabilities ServerCapabilities `json:"capabilities"`
+	ServerInfo   ServerInfo         `json:"serverInfo"`
+}
+
+// DidOpenTextDocumentParams are the parameters of textDocument/didOpen.
+type DidOpenTextDocumentParams struct {
+	TextDocument TextDocumentItem `json:"textDocument"`
+}
+
+// TextDocumentContentChangeEvent is a change of a file: with no range, its whole new text.
+type TextDocumentContentChangeEvent struct {
+	Range *Range `json:"range"`
+	Text  string `json:"text"`
+}
+
+// DidChangeTextDocumentParams are the parameters of textDocument/didChange.
+type DidChangeTextDocumentParams struct {
+	TextDocument   VersionedTextDocumentIdentifier  `json:"textDocument"`
+	ContentChanges []TextDocumentContentChangeEvent `json:"contentChanges"`
+}
+
+// DidCloseTextDocumentParams are the parameters of textDocument/didClose.
+type DidCloseTextDocumentParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+}
+
+// Diagnostic is a mistake or a finding in a file.
+type Diagnostic struct {
+	Range    Range  `json:"range"`
+	Severity int    `json:"severity"`
+	Code     string `json:"code,omitempty"`
+	Source   string `json:"source"`
+	Message  string `json:"message"`
+}
+
+// PublishDiagnosticsParams are the parameters of textDocument/publishDiagnostics: every
+// diagnostic of the file, which replace the ones sent before, and the version of the text they
+// are of (none for a file that the editor closed).
+type PublishDiagnosticsParams struct {
+	URI         string       `json:"uri"`
+	Version     *int         `json:"version,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics"`
+}
+
+// FormattingOptions are the options of a formatting; the text of the printer has one form,
+// so the server does not look at them.
+type FormattingOptions struct {
+	TabSize      int  `json:"tabSize"`
+	InsertSpaces bool `json:"insertSpaces"`
+}
+
+// DocumentFormattingParams are the parameters of textDocument/formatting.
+type DocumentFormattingParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Options      FormattingOptions      `json:"options"`
+}
+
+// TextEdit replaces the text of a range.
+type TextEdit struct {
+	Range   Range  `json:"range"`
+	NewText string `json:"newText"`
+}

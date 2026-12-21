@@ -1,0 +1,125 @@
+Step 45.2: varemara lsp, the language server: files and diagnostics
+==================================================================
+
+1. Before: the compiler of step 45.1 (eca6d773) has no command lsp. The demo script sends the
+   messages of an editor to "varemara lsp" (initialize, a file with a mistake, a change that leaves
+   a finding of vet, a change that needs formatting, formatting, shutdown, exit):
+
+varemara: unknown command
+  route: dispatch.UnknownCommand
+  command: lsp
+
+exit code of varemara lsp: 2
+
+2. Now, the same script with the compiler of this step. $DIR is the temporary directory of the
+   program; the lengths are those of the messages with its real name:
+
+Content-Length: 168
+
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true},"serverInfo":{"name":"varemara"}}}
+Content-Length: 319
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$DIR/main.vare","version":1,"diagnostics":[{"range":{"start":{"line":5,"character":12},"end":{"line":5,"character":12}},"severity":1,"source":"varemara","message":"undefined: x"}]}}
+Content-Length: 345
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$DIR/main.vare","version":2,"diagnostics":[{"range":{"start":{"line":4,"character":1},"end":{"line":4,"character":1}},"severity":2,"code":"selfassign","source":"vet","message":"self-assignment of n to n"}]}}
+Content-Length: 184
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$DIR/main.vare","version":3,"diagnostics":[]}}
+Content-Length: 172
+
+{"jsonrpc":"2.0","id":2,"result":[{"range":{"start":{"line":0,"character":0},"end":{"line":4,"character":0}},"newText":"package main\n\nfunc main() {\n\tprintln(1)\n}\n"}]}
+Content-Length: 38
+
+{"jsonrpc":"2.0","id":3,"result":null}
+exit code of varemara lsp: 0
+
+3. The tests (varemara test -v ./lsp, natively):
+
+backend: native
+=== RUN   TestSessions
+=== RUN   TestSessions/diagnostics
+=== RUN   TestSessions/formatting
+=== RUN   TestSessions/input-ends
+=== RUN   TestSessions/lifecycle
+=== RUN   TestSessions/module
+=== RUN   TestSessions/no-shutdown
+=== RUN   TestSessions/root
+=== RUN   TestSessions/vet
+--- PASS: TestSessions (0.00s)
+    --- PASS: TestSessions/diagnostics (0.00s)
+    --- PASS: TestSessions/formatting (0.00s)
+    --- PASS: TestSessions/input-ends (0.00s)
+    --- PASS: TestSessions/lifecycle (0.00s)
+    --- PASS: TestSessions/module (0.00s)
+    --- PASS: TestSessions/no-shutdown (0.00s)
+    --- PASS: TestSessions/root (0.00s)
+    --- PASS: TestSessions/vet (0.00s)
+=== RUN   TestPositions
+--- PASS: TestPositions (0.00s)
+=== RUN   TestReadMessage
+--- PASS: TestReadMessage (0.00s)
+=== RUN   TestOutputFails
+--- PASS: TestOutputFails (0.00s)
+=== RUN   TestRecording
+--- PASS: TestRecording (0.00s)
+PASS
+ok  	tools/lsp
+
+4. A fault that the sanitizer found in the loader of step 45.1: the key of an import of a package
+   was the string of strconv.Unquote, memory of the load and not of the package. The test
+   TestWithoutAndClean of tools/internal/ide now frees the first snapshot before the third is
+   loaded; without the fix (the key not cloned), with gcc and its sanitizers:
+
+=================================================================
+==824887==ERROR: AddressSanitizer: heap-use-after-free on address 0x7e7c3322189e at pc 0x000000647c6d bp 0x7ffcab625750 sp 0x7ffcab625748
+READ of size 1 at 0x7e7c3322189e thread T0
+    #0 0x000000647c6c in runtime_read4 std/runtime/hash.vare:114
+    #1 0x000000648526 in runtime_hashString std/runtime/hash.vare:64
+    #2 0x0000006485c7 in type_15_hash std/io/io.vare:982
+    #3 0x00000064b217 in runtime_callHash std/runtime/hash.vare:159
+    #4 0x00000064c1b4 in runtime_mapGet std/runtime/map.vare:234
+    #5 0x000000938521 in vare__load_loader_adopt std/vare/load/load.vare:465
+    #6 0x000000a3eb20 in vare__load_loader_load std/vare/load/load.vare:595
+    #7 0x000000ac49e8 in vare__load_Config_Load std/vare/load/load.vare:285
+    #8 0x000000ac51fe in tools__internal__ide_Snapshot_load internal/ide/snapshot.vare:167
+    ...
+
+   Natively the test passes without the fix: the memory is given back to the heap and still
+   holds the bytes. With the fix the test passes with gcc and clang and their sanitizers.
+
+5. Breakages: each change is made, the tests of its package run natively, and the change is
+   taken back. Each one makes a test fail.
+
+== utf16: text.vare: a character outside the BMP counts one unit of UTF-16
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/diagnostics (0.00s) | lsp_test.vare:173: message 2:
+== header-case: rpc.vare: the name Content-Length is matched with its case
+   exit 1: --- FAIL: TestReadMessage (0.00s) | lsp_test.vare:253: a content type and lines that end with LF: readMessage.Header
+== after-shutdown: server.vare: a request after shutdown gets no error
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/lifecycle (0.00s) | lsp_test.vare:164: message 8: none, want {"jsonrpc":"2.0","id":7,"error":{"code":-32600,"message":"the server is shut down"}}
+== exit-code: server.vare: exit without shutdown ends with 0
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/no-shutdown (0.00s) | lsp_test.vare:178: exit code 0, want 1
+== no-vet: server.vare: vet never runs
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/vet (0.00s) | lsp_test.vare:173: message 2:
+== vet-on-mistakes: server.vare: vet runs on a program with a mistake
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/vet (0.00s) | lsp_test.vare:173: message 3:
+== only-the-file: server.vare: with two files held, no diagnostics are sent for the module
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/diagnostics (0.00s) | lsp_test.vare:173: message 5:
+== no-root: server.vare: the root of initialize is not a module
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/root (0.00s) | lsp_test.vare:173: message 3:
+== format-mistakes: server.vare: a file with a syntax error is formatted
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/formatting (0.00s) | lsp_test.vare:173: message 7:
+== close-silent: server.vare: didClose sends no empty diagnostics for the closed file
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/diagnostics (0.00s) | lsp_test.vare:173: message 7:
+== unknown-method: server.vare: a method that is not known gets no error
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/lifecycle (0.00s) | lsp_test.vare:173: message 5:
+== not-json: server.vare: a message that is not JSON gets InvalidRequest
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/lifecycle (0.00s) | lsp_test.vare:173: message 3:
+== free-callers-temp: server.vare: serve empties the temporary memory of its caller
+   exit 1: --- FAIL: TestOutputFails (0.00s) | lsp_test.vare:292: the temporary memory of the caller was emptied: "kept" became "next"
+== without-is-with: ide/snapshot.vare: Without keeps the text of the editor
+   exit 1: --- FAIL: TestWithoutAndClean (0.00s) | ide_test.vare:337: b read from the disk again: the snapshot is not clean
+== clean-always: ide/snapshot.vare: Clean ignores the mistakes of the packages
+   exit 1: --- FAIL: TestWithoutAndClean (0.00s) | ide_test.vare:323: a mistake in b: the snapshot is clean
+== session-want: testdata/root.session: an answer that must come back is changed
+   exit 1: --- FAIL: TestSessions (0.00s) | --- FAIL: TestSessions/root (0.00s) | lsp_test.vare:173: message 5:

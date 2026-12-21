@@ -113,6 +113,22 @@ func newSnapshot(s *session) *Snapshot {
 // vet:borrow file
 // vet:borrow text
 func (snap *Snapshot) With(file, text string) *Snapshot cant {
+	return try snap.next(file, text, true)
+}
+
+// Without returns a new snapshot in which the file with the name given is read from the disk
+// again: the editor closed it (step 45.2). The rest is as With.
+//
+// vet:borrow file
+func (snap *Snapshot) Without(file string) *Snapshot cant {
+	return try snap.next(file, "", false)
+}
+
+// next is With when held is true, and Without when it is not.
+//
+// vet:borrow file
+// vet:borrow text
+func (snap *Snapshot) next(file, text string, held bool) *Snapshot cant {
 	name := snap.abs(file)
 	next := newSnapshot(snap.s)
 	sa := next.arena.Allocator()
@@ -121,7 +137,9 @@ func (snap *Snapshot) With(file, text string) *Snapshot cant {
 			next.overlay[strings.Clone(f, sa)] = strings.Clone(t, sa)
 		}
 	}
-	next.overlay[strings.Clone(name, sa)] = strings.Clone(text, sa)
+	if held {
+		next.overlay[strings.Clone(name, sa)] = strings.Clone(text, sa)
+	}
 	if err := next.load(snap, name); err != nil {
 		kept := err.Clone(context.allocator) // err is memory of the snapshot
 		free(err)
@@ -297,6 +315,31 @@ func (snap *Snapshot) dependents(changed string) map[string]bool {
 		}
 	}
 	return stale
+}
+
+// Root returns the package of the directory of the program, or nil when the load made none.
+func (snap *Snapshot) Root() *load.Package {
+	if e := snap.pkgs[snap.root]; e != nil {
+		return e.pkg
+	}
+	return nil
+}
+
+// Set returns the table of the positions of the snapshot's files.
+func (snap *Snapshot) Set() *scanner.Set { return snap.s.set }
+
+// Clean reports whether the parser and the checker found nothing in the packages of the program
+// and the loader nothing outside them: what vet needs to look at the program (step 45.2).
+func (snap *Snapshot) Clean() bool {
+	if len(snap.failed) > 0 {
+		return false
+	}
+	for _, e := range snap.pkgs {
+		if e.ok && len(e.diags) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // Checked returns how many packages the snapshot loaded and checked anew: every package for the

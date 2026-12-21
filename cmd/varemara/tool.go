@@ -36,6 +36,7 @@ var tools = []tool{
 	{name: "routes", dir: "routes"},
 	{name: "mod", dir: "mod"},
 	{name: "get", dir: "mod", args: []string{"get"}},
+	{name: "lsp", dir: "lsp"},
 	{name: "fuzz", dir: "fuzz", internal: true},
 }
 

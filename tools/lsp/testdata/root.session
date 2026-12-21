@@ -1,0 +1,21 @@
+# No vare.mod: the two directories are in the module of the root that initialize named, so a
+# change of a gives the diagnostics of b too, and a file outside the root only its own.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://$ROOT","capabilities":{}}}
+< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true},"serverInfo":{"name":"varemara"}}}
+> {"jsonrpc":"2.0","method":"initialized","params":{}}
+> {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/a/a.vare","languageId":"varemara","version":1,"text":"package main\n\nfunc main() {\n\tprintln(\"a\")\n}\n"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/a/a.vare","version":1,"diagnostics":[]}}
+> {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/b/b.vare","languageId":"varemara","version":1,"text":"package main\n\nfunc main() {\n\tprintln(\"b\")\n}\n"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/a/a.vare","version":1,"diagnostics":[]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/b/b.vare","version":1,"diagnostics":[]}}
+> {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$ROOT/a/a.vare","version":2},"contentChanges":[{"text":"package main\n\nfunc main() {\n\tprintln(a)\n}\n"}]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/a/a.vare","version":2,"diagnostics":[{"range":{"start":{"line":3,"character":9},"end":{"line":3,"character":9}},"severity":1,"source":"varemara","message":"undefined: a"}]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/b/b.vare","version":1,"diagnostics":[]}}
+> {"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$ROOT/a/a.vare"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/a/a.vare","diagnostics":[]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/b/b.vare","version":1,"diagnostics":[]}}
+> {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///nowhere/c.vare","languageId":"varemara","version":1,"text":"package main\n"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///nowhere/c.vare","version":1,"diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"severity":1,"source":"varemara","message":"the directory cannot be read"}]}}
+> {"jsonrpc":"2.0","id":99,"method":"shutdown"}
+< {"jsonrpc":"2.0","id":99,"result":null}
+> {"jsonrpc":"2.0","method":"exit"}

@@ -1,0 +1,24 @@
+# Formatting: one edit of the whole file; none for a formatted file and for a file with a syntax
+# error.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://$ROOT","capabilities":{}}}
+< {"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1},"documentFormattingProvider":true},"serverInfo":{"name":"varemara"}}}
+> {"jsonrpc":"2.0","method":"initialized","params":{}}
+> {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$ROOT/main.vare","languageId":"varemara","version":1,"text":"package main\nfunc main() {\nprintln(\"😀\")\n}"}}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":1,"diagnostics":[]}}
+> {"jsonrpc":"2.0","id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://$ROOT/main.vare"},"options":{"tabSize":4,"insertSpaces":true}}}
+< {"jsonrpc":"2.0","id":2,"result":[{"range":{"start":{"line":0,"character":0},"end":{"line":3,"character":1}},"newText":"package main\n\nfunc main() {\n\tprintln(\"😀\")\n}\n"}]}
+> {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$ROOT/main.vare","version":2},"contentChanges":[{"text":"package main\n\nfunc main() {\n\tprintln(1)\n}\n"}]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":2,"diagnostics":[]}}
+> {"jsonrpc":"2.0","id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://$ROOT/main.vare"},"options":{"tabSize":4,"insertSpaces":true}}}
+< {"jsonrpc":"2.0","id":3,"result":[]}
+> {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$ROOT/main.vare","version":3},"contentChanges":[{"text":"package main\nfunc main() {\nprintln(1\n}\n"}]}}
+< {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file://$ROOT/main.vare","version":3,"diagnostics":[{"range":{"start":{"line":2,"character":9},"end":{"line":2,"character":9}},"severity":1,"source":"varemara","message":"missing ',' before newline in argument list"},{"range":{"start":{"line":3,"character":0},"end":{"line":3,"character":0}},"severity":1,"source":"varemara","message":"expected operand, found '}'"}]}}
+> {"jsonrpc":"2.0","id":4,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://$ROOT/main.vare"},"options":{"tabSize":4,"insertSpaces":true}}}
+< {"jsonrpc":"2.0","id":4,"result":[]}
+> {"jsonrpc":"2.0","id":5,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://$ROOT/other.vare"},"options":{"tabSize":4,"insertSpaces":true}}}
+< {"jsonrpc":"2.0","id":5,"result":[]}
+> {"jsonrpc":"2.0","id":6,"method":"textDocument/formatting","params":{}}
+< {"jsonrpc":"2.0","id":6,"result":[]}
+> {"jsonrpc":"2.0","id":99,"method":"shutdown"}
+< {"jsonrpc":"2.0","id":99,"result":null}
+> {"jsonrpc":"2.0","method":"exit"}

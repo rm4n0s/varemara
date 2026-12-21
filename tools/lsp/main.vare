@@ -1,0 +1,31 @@
+// Command lsp is "varemara lsp" (SPEC §25.8, steps 45.2 to 45.4): the language server, which
+// speaks the Language Server Protocol 3.17 with an editor on its standard input and output.
+//
+//	varemara lsp
+//
+// The editor starts it and sends the files that it holds; the server answers with the mistakes of
+// each file and the findings of vet while it is typed (textDocument/publishDiagnostics), and
+// formats a file (textDocument/formatting). The program of a file is the package of its
+// directory with what it imports, loaded by tools/internal/ide with the texts of the editor in
+// place of the files on the disk; the programs of one module (the nearest directory above with a
+// vare.mod, or the root that initialize names when there is none) see the change of any of its
+// files. The exit code is 0 after the messages shutdown and exit, and 1 when the input ends, the
+// output cannot be written or exit comes without shutdown.
+//
+// The tool is recorded when the variable VAREMARA_RECORD names a file (SPEC §25,
+// tools/internal/record): each message is a Handled, with its method.
+package main
+
+import (
+	"os"
+	"tools/internal/record"
+)
+
+func main() {
+	rec := record.Start()
+	context.fate = rec.Tree
+	code := serve(os.Stdin, os.Stdout, os.Stderr, "")
+	context.fate = nil
+	rec.End()
+	os.Exit(code)
+}

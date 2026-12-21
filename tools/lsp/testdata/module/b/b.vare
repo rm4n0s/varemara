@@ -1,0 +1,4 @@
+package b
+
+// V is the value of the package.
+func V() int { return 1 }
