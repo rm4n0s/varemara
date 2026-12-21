@@ -605,12 +605,17 @@ func TestTransportResponseHeaderTimeout(t *testing.T) {
 	}
 }
 
-// The server answers before it has read the body, and does not read it.
+// The server answers before it has read the body, and the client takes the answer
+// while it still writes the body.
 func TestTransportPrefersResponseOverWriteError(t *testing.T) {
 	f := newFake(t, func(x *exchange) bool {
 		x.reply("HTTP/1.1 413 Too Large\r\nConnection: close\r\nContent-Length: 2\r\n\r\nno")
-		_ = x.w.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
-		_, _ = x.br.Peek(1)
+		// Then it reads what comes until the client closes the connection, as Go's
+		// server reads before it closes (closeWriteAndWait): a connection that is
+		// closed with bytes that nobody read is reset, and the client's system may
+		// throw the answer away when the reset comes before the client has read it.
+		_ = x.w.SetReadDeadline(time.Now().Add(30 * time.Second))
+		_, _ = io.Copy(io.Discard, x.br)
 		return false
 	})
 	defer f.Free()

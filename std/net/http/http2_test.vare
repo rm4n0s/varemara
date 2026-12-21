@@ -74,8 +74,8 @@ func TestH2ChoiceOfProtocol(t *testing.T) {
 
 // The tags of the ResponseWriter of HTTP/2, which the handler of the Server asks for.
 func TestH2ResponseWriterTags(t *testing.T) {
-	var bodyNotAllowed, tooLong, pushRefused, timedOut uint32
-	flags := [4]*uint32{&bodyNotAllowed, &tooLong, &pushRefused, &timedOut}
+	var bodyNotAllowed, tooLong, pushRefused, timedOut, deadlineDone uint32
+	flags := [5]*uint32{&bodyNotAllowed, &tooLong, &pushRefused, &timedOut, &deadlineDone}
 	cs := newServerMode(t, http2Mode, HandlerFunc(func(w ResponseWriter, r *Request) {
 		switch r.URL.Path {
 		case "/notmodified":
@@ -96,6 +96,12 @@ func TestH2ResponseWriterTags(t *testing.T) {
 		case "/deadline":
 			// A deadline in the past resets the stream; the writes that follow fail with
 			// the tag of a deadline of a connection of HTTP/1.
+			//
+			// The header makes the Flush wait until the frame of the headers is written,
+			// as in Go: without one it only queues the frame, and the RST_STREAM of the
+			// deadline, a frame without a stream, goes out before it while another frame
+			// is being written, so the client has no response.
+			w.Header().Set("X-Deadline", "past")
 			ctl := NewResponseController(w)
 			w.WriteHeader(200)
 			_ = ctl.Flush()
@@ -109,6 +115,7 @@ func TestH2ResponseWriterTags(t *testing.T) {
 				if err.HasRoute(http2ResponseWriter.Write.Timeout) {
 					atomic.StoreUint32(flags[3], 1)
 				}
+				atomic.StoreUint32(flags[4], 1)
 				return
 			}
 		case "/push":
@@ -129,6 +136,10 @@ func TestH2ResponseWriterTags(t *testing.T) {
 			t.Errorf("%s: protocol %q", path, resp.Proto)
 		}
 		if path == "/deadline" {
+			// The body is closed when the handler has written: closed before, it resets
+			// the stream, and the write fails with StreamClosed if that reset comes
+			// before the server has written its own.
+			waitUntil(t, "the handler writes after the deadline", func() bool { return atomic.LoadUint32(&deadlineDone) == 1 })
 			_ = resp.Body.Close() // the stream was reset: the body does not end well
 			resp.Free()
 			continue
@@ -144,7 +155,9 @@ func TestH2ResponseWriterTags(t *testing.T) {
 	if atomic.LoadUint32(&pushRefused) == 0 {
 		t.Error("no NotSupported for a push to a client that does not take it")
 	}
-	waitUntil(t, "the write after a deadline fails with Timeout", func() bool { return atomic.LoadUint32(&timedOut) == 1 })
+	if atomic.LoadUint32(&timedOut) == 0 {
+		t.Error("no Timeout for a write after a deadline")
+	}
 }
 
 // h2RoundTripper skips a request that no connection of the pool can take, so that the
