@@ -241,9 +241,18 @@ func TestToolPackage(t *testing.T) {
 		}
 	}
 	// The compiler carries the tools written so far (fmt of step 42.4, vet of step 42.9, doc of step 42.10,
-	// prof of step 43.4) and not the ones that are not written yet.
-	if !ToolPackage("internal/dump") || !ToolPackage("fmt") || !ToolPackage("vet") || !ToolPackage("doc") || !ToolPackage("prof") || ToolPackage("lsp") {
-		t.Errorf("the tools of the compiler: internal/dump %v, fmt %v, vet %v, doc %v, prof %v, lsp %v", ToolPackage("internal/dump"), ToolPackage("fmt"), ToolPackage("vet"), ToolPackage("doc"), ToolPackage("prof"), ToolPackage("lsp"))
+	// prof of step 43.4, lsp of step 45.2, play of step 45.6) and no package that is not there.
+	tests := []struct {
+		pkg  string
+		want bool
+	}{
+		{"internal/dump", true}, {"fmt", true}, {"vet", true}, {"doc", true}, {"prof", true}, {"lsp", true}, {"play", true},
+		{"nosuch", false}, {"play/page", false},
+	}
+	for _, tt := range tests {
+		if got := ToolPackage(tt.pkg); got != tt.want {
+			t.Errorf("ToolPackage(%q) = %v, want %v", tt.pkg, got, tt.want)
+		}
 	}
 }
 
