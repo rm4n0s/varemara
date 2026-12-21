@@ -1,0 +1,172 @@
+{
+  "name": "Varemara",
+  "scopeName": "source.varemara",
+  "fileTypes": [
+    "vare"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#predeclared"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "match": "(//)(vare:[A-Za-z_-]+)(.*)",
+          "name": "comment.line.directive.varemara",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.varemara"
+            },
+            "2": {
+              "name": "keyword.other.directive.varemara"
+            }
+          }
+        },
+        {
+          "match": "(//).*",
+          "name": "comment.line.double-slash.varemara",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.varemara"
+            }
+          }
+        },
+        {
+          "begin": "/\\*",
+          "end": "\\*/",
+          "name": "comment.block.varemara"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"",
+          "name": "string.quoted.double.varemara",
+          "patterns": [
+            {
+              "match": "\\\\([abfnrtv\\\\\\'\"]|[0-7]{3}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})",
+              "name": "constant.character.escape.varemara"
+            },
+            {
+              "match": "\\\\.",
+              "name": "invalid.illegal.escape.varemara"
+            }
+          ]
+        },
+        {
+          "begin": "`",
+          "end": "`",
+          "name": "string.quoted.raw.varemara"
+        },
+        {
+          "match": "'(\\\\([abfnrtv\\\\\\'\"]|[0-7]{3}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})|[^\\\\'])'",
+          "name": "string.quoted.rune.varemara"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "\\b(0[xX][0-9A-Fa-f_]*(\\.[0-9A-Fa-f_]*)?([pP][+-]?[0-9_]+)?|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(\\.[0-9_]*)?([eE][+-]?[0-9_]+)?)i?\\b",
+          "name": "constant.numeric.varemara"
+        },
+        {
+          "match": "\\.[0-9][0-9_]*([eE][+-]?[0-9_]+)?i?\\b",
+          "name": "constant.numeric.varemara"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(func)\\s+(\\([^()]*\\)\\s*)?([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.varemara"
+            },
+            "3": {
+              "name": "entity.name.function.varemara"
+            }
+          }
+        },
+        {
+          "match": "\\b(type)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.varemara"
+            },
+            "2": {
+              "name": "entity.name.type.varemara"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "\\b(break|case|continue|default|defer|else|fallthrough|for|if|range|return|switch|fail|try|grow|resume)\\b",
+          "name": "keyword.control.varemara"
+        },
+        {
+          "match": "\\b(const|func|import|interface|map|package|struct|type|var|cant|grows|context)\\b",
+          "name": "keyword.other.varemara"
+        }
+      ]
+    },
+    "predeclared": {
+      "patterns": [
+        {
+          "match": "\\b(bool|byte|rune|int|int8|int16|int32|int64|uint|uint8|uint16|uint32|uint64|uintptr|float32|float64|complex64|complex128|string|any|comparable|error|tag|route|place)\\b",
+          "name": "support.type.builtin.varemara"
+        },
+        {
+          "match": "\\b(true|false|nil|iota)\\b",
+          "name": "constant.language.varemara"
+        },
+        {
+          "match": "\\b(new|make|free|freeAll|clone|append|len|cap|copy|delete|min|max|clear|complex|real|imag|panic|print|println|here|branch)\\s*(\\()",
+          "captures": {
+            "1": {
+              "name": "support.function.builtin.varemara"
+            }
+          }
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "match": "->",
+          "name": "keyword.operator.route.varemara"
+        },
+        {
+          "match": "(&&|\\|\\||<=|>=|==|!=|:=|\\+\\+|--|<<|>>|&\\^|[-+*/%&|^<>=!])",
+          "name": "keyword.operator.varemara"
+        }
+      ]
+    }
+  }
+}

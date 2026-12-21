@@ -1,0 +1,107 @@
+// Package demo is a file of the grammar test (step 45.5): each line below a line of code
+// <- comment.line.double-slash.varemara
+// says what scope the columns of its carets have.
+package demo
+// <- keyword.other.varemara
+
+import "fmt"
+// <- keyword.other.varemara
+//     ^^^^^ string.quoted.double.varemara
+
+func Add(a, b int) int {
+// <- keyword.other.varemara
+//   ^^^ entity.name.function.varemara
+//            ^^^ support.type.builtin.varemara
+//                 ^^^ support.type.builtin.varemara
+	return a + b
+	// <- keyword.control.varemara
+//        ^ keyword.operator.varemara
+}
+
+/* A comment of a block,
+// <- comment.block.varemara
+   on two lines. */
+// ^^^^^^ comment.block.varemara
+//               ^^ comment.block.varemara
+type Point struct {
+// <- keyword.other.varemara
+//   ^^^^^ entity.name.type.varemara
+//         ^^^^^^ keyword.other.varemara
+	X, Y float64
+//    ^^^^^^^ support.type.builtin.varemara
+}
+
+func (p *Point) Move(dx float64) cant TooFar {
+//              ^^^^ entity.name.function.varemara
+//                               ^^^^ keyword.other.varemara
+	if dx > 1e3 {
+	// <- keyword.control.varemara
+//       ^^^ constant.numeric.varemara
+		fail TooFar("too far", by: dx)
+//^^^^ keyword.control.varemara
+//            ^^^^^^^^^ string.quoted.double.varemara
+	}
+	p.X += dx
+}
+
+func main() {
+//   ^^^^ entity.name.function.varemara
+	s := "tab\t\u00e9 and \x41"
+//        ^^ constant.character.escape.varemara
+//          ^^^^^^ constant.character.escape.varemara
+//                 ^^^ string.quoted.double.varemara
+//                     ^^^^ constant.character.escape.varemara
+	r := `raw \n`
+//    ^^^^ string.quoted.raw.varemara
+//         ^^ string.quoted.raw.varemara
+	c := '\n'
+//    ^^^^ string.quoted.rune.varemara
+	n := 0x1F + 0b101 + 0o17 + 1_000 + .5 + 2i
+//    ^^^^ constant.numeric.varemara
+//           ^^^^^ constant.numeric.varemara
+//                   ^^^^ constant.numeric.varemara
+//                          ^^^^^ constant.numeric.varemara
+//                                  ^^ constant.numeric.varemara
+//                                       ^^ constant.numeric.varemara
+	ok := true && r != nil
+//     ^^^^ constant.language.varemara
+//          ^^ keyword.operator.varemara
+//                  ^^^ constant.language.varemara
+	buf := make([]byte, len(s), context.allocator)
+//      ^^^^ support.function.builtin.varemara
+//             ^^^^ support.type.builtin.varemara
+//                   ^^^ support.function.builtin.varemara
+//                           ^^^^^^^ keyword.other.varemara
+	defer free(buf)
+	// <- keyword.control.varemara
+//     ^^^^ support.function.builtin.varemara
+	length := 2 // a variable is no function of the language: len( is
+	// <- -support.function.builtin.varemara
+//                                                         ^^^^ comment.line.double-slash.varemara
+//           ^^^^ comment.line.double-slash.varemara
+	length = length //vare:vet-ignore selfassign a directive at the end of a line
+//               ^^ comment.line.directive.varemara
+//                 ^^^^^^^^^^^^^^^ keyword.other.directive.varemara
+//                                 ^^^^^^^^^^ comment.line.directive.varemara
+	var p Point
+	// <- keyword.other.varemara
+	try p.Move(1)
+	// <- keyword.control.varemara
+	if err := f(); err != nil && err.HasRoute(main->f.Broken) {
+//                                             ^^ keyword.operator.route.varemara
+		fmt.Println(err, c, n, ok, length)
+	}
+	var t tag
+//     ^^^ support.type.builtin.varemara
+	tagged, routes := t, 0
+	// <- -support.type.builtin.varemara
+//       ^^^^^^ -support.type.builtin.varemara
+	for i := range 3 {
+	// <- keyword.control.varemara
+//        ^^^^^ keyword.control.varemara
+		continue
+//^^^^^^^^ keyword.control.varemara
+	}
+	grow Done(n: 1)
+	// <- keyword.control.varemara
+}
