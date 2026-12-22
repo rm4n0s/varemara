@@ -170,7 +170,7 @@ func TestFileByHand(t *testing.T) {
 	_ bool at 8
 }
 data @"a b" "\x00"
-global @g [2]"int8" readonly = list([2]"int8", list("int8", 5, _), _)
+global @g [2]"int8" readonly name "g start" name "g2" endname "g\\u03b8" = list([2]"int8", list("int8", 5, _), _)
 func @"f.g" "main.f" (%"x y" *"int8", %t int32 temp) func(int64) void { !1:3:4
 	var %c float32
 	%c = bits(0x7ff8000000000001, float32) !5:6

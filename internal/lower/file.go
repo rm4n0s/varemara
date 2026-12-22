@@ -152,6 +152,12 @@ func (f *fileWriter) program(p *Program) {
 		if g.Extern != "" {
 			f.put(" extern ", strconv.QuoteToASCII(g.Extern))
 		}
+		for _, more := range g.Names {
+			f.put(" name ", strconv.QuoteToASCII(more))
+		}
+		for _, more := range g.EndNames {
+			f.put(" endname ", strconv.QuoteToASCII(more))
+		}
 		if g.Init != nil {
 			f.put(" = ")
 			f.static(g.Init)

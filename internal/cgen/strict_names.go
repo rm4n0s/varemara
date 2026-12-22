@@ -65,7 +65,7 @@ func (g *generator) panics() bool {
 type usage struct {
 	used     map[Part]map[any]bool  // what the functions and variables of a file name
 	read     map[*lower.Global]bool // the variables that something reads
-	external map[any]bool           // what a file defines and another one uses, or C does (//vare:export)
+	external map[any]bool           // what a file defines and another one uses, or C does (//vare:export), or somebody by another name (lower.Global.Names)
 }
 
 // home returns the file that has the definition of s.
@@ -160,6 +160,12 @@ func (g *generator) links() {
 			roots++
 		}
 	}
+	for _, v := range g.prog.Globals {
+		if isNamed(v) {
+			use(main, v)
+			u.external[v], u.read[v] = true, true
+		}
+	}
 	if g.prog.Start == nil && roots == 0 {
 		return
 	}
@@ -212,6 +218,10 @@ func (g *generator) written(s any) bool {
 func (g *generator) named(s any) bool {
 	return g.checked || g.usage == nil || g.usage.used[g.part][s] || g.home(s) == g.part && g.written(s)
 }
+
+// isNamed reports whether others find the variable by names that the program does
+// not use (exceptionNames), so that it is there and no C compiler takes it out.
+func isNamed(v *lower.Global) bool { return len(v.Names)+len(v.EndNames) > 0 }
 
 // linkage returns "static " for what only this file uses.
 func (g *generator) linkage(s any) string {

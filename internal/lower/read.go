@@ -614,6 +614,18 @@ func (f *fileReader) global() error {
 			return err
 		}
 	}
+	for _, more := range []struct {
+		word  string
+		names *[]string
+	}{{"name", &g.Names}, {"endname", &g.EndNames}} {
+		for f.attribute(more.word) {
+			text, err := f.quoted()
+			if err != nil {
+				return err
+			}
+			*more.names = append(*more.names, text)
+		}
+	}
 	if f.skip("=") {
 		g.Init, err = f.static()
 	}

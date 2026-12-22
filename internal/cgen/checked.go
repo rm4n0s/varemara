@@ -555,6 +555,11 @@ func (g *generator) checkedLinks() {
 			g.usage.external[f] = true
 		}
 	}
+	for _, v := range g.prog.Globals {
+		if isNamed(v) {
+			g.usage.external[v] = true
+		}
+	}
 	// main, the start of a thread and vr_panic stand in the file Main; each file
 	// has a vr_panic of its own.
 	for _, f := range []*lower.Func{g.prog.Start, g.prog.Thread, g.prog.AsanReport, g.prog.Check} {

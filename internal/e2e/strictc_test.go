@@ -146,10 +146,11 @@ func (b strictBuild) name() string {
 // strictBuilds are the builds that writeStrict adds to the plain one of every
 // program: the C of a build with a sanitizer, and of a release with functions of
 // crypto, which is two files, is not all the same; and the kernel is a program
-// without a C library.
+// without a C library, whose counters have more names than one.
 func strictBuilds() []strictBuild {
 	return []strictBuild{
 		{filepath.Join(examplesDir, "kernel"), []string{"-target", "freestanding/amd64", "-backend", "c"}},
+		{filepath.Join(examplesDir, "kernel"), []string{"-target", "freestanding/amd64", "-backend", "c", "-cover"}},
 		{filepath.Join(examplesDir, "threads"), []string{"-sanitize"}},
 		{filepath.Join(examplesDir, "threads"), []string{"-sanitize-threads"}},
 		{filepath.Join(runDir, "21.10-rsa"), []string{"-release"}},

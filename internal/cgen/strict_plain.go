@@ -495,6 +495,7 @@ const (
 	exceptionAtomic = 10 // an atomic operation
 	exceptionPacked = 12 // //vare:packed
 	exceptionJump   = 13 // setjmp
+	exceptionNames  = 21 // more names of a variable
 	exceptionWord   = 17 // the address of a function as a pointer to an object
 )
 

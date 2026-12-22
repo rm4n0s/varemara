@@ -48,7 +48,8 @@ Types       = "void" | Type { "," Type } .
 Parameters  = "void" | Type Name { "," Type Name } [ "," "..." ] .
 
 Prototype   = [ "static" ] Type Name "(" Parameters ")" ";" .
-Variable    = [ "static" | "extern" ] [ "const" ] Type Name [ "[" Number "]" ] [ "=" Value ] ";" .
+Variable    = [ "static" | "extern" ] [ "const" ] Type Name [ "[" Number "]" ] [ "=" Value ] ";" { MoreName } .
+MoreName    = "__asm__" "(" String ")" ";" .
 Value       = Expression | [ Cast ] "&" Name [ "." Name "[" Number "]" ] | String | "{" Value { "," Value } "}" .
 
 Function    = [ "static" ] Type Name "(" Parameters ")" "{" { Local } { Statement } [ Return ] "}" .
@@ -84,12 +85,12 @@ The parts of a file come in this order:
 2. **The types**: a `typedef` for each struct and each array, then one for each type of the address of a function; then each struct, after the ones that it holds.
 3. **The prototypes** of all functions of the lowered form, and in front of them the one of `vr_panic`. A function of C or of assembly has one under its own name; when two of the lowered form have one name, the first says the types, and a parameter that is a pointer to different things in them is a `void *`.
 4. **`vr_panic`**, which calls the function of the line `check`.
-5. **The variables**: constant bytes with a 0 behind them, then the globals with their values. One whose address stands in the value of another one is declared before all of them.
+5. **The variables**: constant bytes with a 0 behind them, then the globals with their values. One whose address stands in the value of another one is declared before all of them. Behind a variable with more names (`name` and `endname`) stands a line for each: `__asm__(".globl vr_cover_end\012\011.set vr_cover_end, runtime_cover_counters + 592"); /* E-21 */`, where the number is the size of the variable, and nothing for a `name`. Such a variable is not `static`, so that a C compiler keeps it.
 6. **The functions**, in the order of the lowered form.
 7. **The calls by address**, when the program has the function `vr_reflect_call`, and the functions with which the runtime tells the address sanitizer something, which are empty in a build without it.
 8. **The start of a thread**, when the lowered form has the function `vr_thread_start`, and `main`; a freestanding program has none.
 
-Everything that the lowered form has is written, used or not. A function or a variable is `static`, unless the source exports it (`//vare:export`). In a release with functions of `crypto`, those stand in a file of their own, `crypto.c`, with all types, all prototypes and an `extern` for each variable; what one file defines and the other one uses is then not `static`.
+Everything that the lowered form has is written, used or not. A function or a variable is `static`, unless the source exports it (`//vare:export`) or it is a variable with more names; the comment `/* exported */` stands behind the prototype or the definition of such a one. In a release with functions of `crypto`, those stand in a file of their own, `crypto.c`, with all types, all prototypes and an `extern` for each variable; what one file defines and the other one uses is then not `static`.
 
 **Names.** What the program has gets the name of its symbol, and a variable of a function its own name. A name that C or the head uses gets `_` at its end, one that begins as the names of the head do (`vr_`, `INT`, `UINT`, `__`) gets `n_` in front, and one that is taken in its scope gets `_` at its end until it is free. A symbol of more than 31 characters is `v<n>_<symbol>`, cut; `symbols.tsv` beside the C has all of them (SPEC §22.11).
 

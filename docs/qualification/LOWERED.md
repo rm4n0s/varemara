@@ -60,7 +60,7 @@ The file is text in ASCII. Every line ends with a line feed, and says one thing;
 | `file <n> <name>` | the source file with the number n, from 1, for the positions |
 | `type <name> size <n> align <n> ... {` | a struct (Types); its fields follow, a line for each, up to `}` |
 | `data @<symbol> <text>` | constant bytes |
-| `global @<symbol> <type> ...` | a variable of the program, or a constant value with an address. `readonly`: nothing assigns to it. `extern <text>`: a constant of a header of C, by the symbol that has its value. `= <value>`: what it starts with; without it every byte is 0 |
+| `global @<symbol> <type> ...` | a variable of the program, or a constant value with an address. `readonly`: nothing assigns to it. `extern <text>`: a constant of a header of C, by the symbol that has its value. `name <text>`: one more name of its address, which other files see, and `endname <text>`: one of the address behind its last byte (the counters of a freestanding program, SPEC §22.3); there may be several of each. `= <value>`: what it starts with; without it every byte is 0 |
 | `func @<symbol> <name> (...) <result> ...` | a function (Functions) |
 | `init @<symbol>` | a function that the start of the program calls, in the order of these lines |
 | `start`, `check`, `thread`, `asanreport` and `@<symbol>` | the function that the program starts in, the one that a `panic` calls, the one that a new thread starts in, and the one that a report of the address sanitizer calls |

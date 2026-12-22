@@ -893,16 +893,20 @@ func (g *generator) global0(v *lower.Global) {
 	_, isStruct := v.Type.(*lower.Struct)
 	_, isArray := v.Type.(*lower.Array)
 	_, isVec := v.Type.(*lower.Vec)
+	exported := ""
+	if g.strict && isNamed(v) {
+		exported = " /* exported */"
+	}
 	switch {
 	case v.Init != nil:
 		value := g.static(v.Init)
-		g.printf("%s = %s;%s\n", decl, value, g.excuses())
+		g.printf("%s = %s;%s%s\n", decl, value, g.excuses(), exported)
 	case lower.Sizeof(v.Type) == 0 && !g.strict:
 		g.printf("%s;\n", decl)
 	case isStruct || isArray || isVec:
-		g.printf("%s = %s;\n", decl, g.zeroValue(v.Type))
+		g.printf("%s = %s;%s\n", decl, g.zeroValue(v.Type), exported)
 	default:
-		g.printf("%s = %s;\n", decl, g.constant(&lower.Const{Typ: v.Type}))
+		g.printf("%s = %s;%s\n", decl, g.constant(&lower.Const{Typ: v.Type}), exported)
 	}
 	// More names of its address, and of the address behind it, which other
 	// files see (a freestanding program's vr_cover_start, SPEC §22.3).
@@ -912,7 +916,11 @@ func (g *generator) global0(v *lower.Global) {
 			if i == 1 {
 				at += " + " + strconv.FormatInt(lower.Sizeof(v.Type), 10)
 			}
-			g.printf("__asm__(\".globl %s\\n\\t.set %s, %s\");\n", name, name, at)
+			comment := ""
+			if g.strict {
+				comment = fmt.Sprintf(" /* E-%d */", exceptionNames)
+			}
+			g.printf("__asm__(%s);%s\n", cString([]byte(".globl "+name+"\n\t.set "+name+", "+at)), comment)
 		}
 	}
 }
