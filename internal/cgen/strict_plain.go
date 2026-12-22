@@ -361,7 +361,7 @@ func samePlace(p, q lower.Place) bool {
 
 // body returns the body of f that the file has.
 func (g *generator) body(f *lower.Func) []lower.Stmt {
-	if !g.strict {
+	if !g.strict || g.checked {
 		return f.Body
 	}
 	body, ok := g.bodies[f]
@@ -613,17 +613,30 @@ func strictHead(atomics map[string]bool) string {
  * open or to the compiler:
  */
 `
-	for _, f := range strictFlags {
-		head += fmt.Sprintf("/* %s */ /* E-%d */\n", f.flag, f.exception)
-	}
+	head += flagLines(strictFlags)
 	head += "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n"
 	if len(atomics) > 0 {
 		head += "#include <stdatomic.h>\n\n/* An atomic object is like any other of its type. */\n"
 	}
 	for _, name := range slices.Sorted(maps.Keys(atomics)) {
-		head += fmt.Sprintf("_Static_assert(sizeof(_Atomic(%[1]s)) == sizeof(%[1]s) && _Alignof(_Atomic(%[1]s)) == _Alignof(%[1]s), \"the layout of an atomic object\");\n", name)
+		head += atomicLayout(name)
 	}
 	return head
+}
+
+// flagLines writes the comments about flags at the start of a file.
+func flagLines(flags []strictFlag) string {
+	text := ""
+	for _, f := range flags {
+		text += fmt.Sprintf("/* %s */ /* E-%d */\n", f.flag, f.exception)
+	}
+	return text
+}
+
+// atomicLayout writes the check that an atomic object of the C type name is like
+// any other.
+func atomicLayout(name string) string {
+	return fmt.Sprintf("_Static_assert(sizeof(_Atomic(%[1]s)) == sizeof(%[1]s) && _Alignof(_Atomic(%[1]s)) == _Alignof(%[1]s), \"the layout of an atomic object\");\n", name)
 }
 
 // StrictWarnings returns the flags that turn off, for strict C, the warnings
@@ -642,12 +655,15 @@ func StrictWarnings(optimized bool) []string {
 	return list
 }
 
-// strictFlags are the flags of strict C that change what a C compiler makes of
-// a program that C11 allows, with their entries in EXCEPTIONS.md.
-var strictFlags = []struct {
+// A strictFlag is a flag of the C compiler with its entry in EXCEPTIONS.md.
+type strictFlag struct {
 	flag      string
 	exception int
-}{
+}
+
+// strictFlags are the flags of strict C that change what a C compiler makes of
+// a program that C11 allows, with their entries in EXCEPTIONS.md.
+var strictFlags = []strictFlag{
 	{"-fno-strict-aliasing -fno-finite-loops", 14},
 	{"-ffp-contract=off", 15},
 	{"-fno-builtin", 16},

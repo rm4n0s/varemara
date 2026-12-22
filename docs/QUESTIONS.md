@@ -7704,3 +7704,18 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **The calls of `math/bits`** that the lowering writes as a few operations are in the list of functions that are not compiled from their source, which the step names only `math.Sqrt` and the atomic operations for.
 
 **If you choose otherwise.** Single shapes can become faster later, each with its line in the document, its block and its case in the validator: comparing two values and jumping at once would be the first.
+
+## 946. The shapes of the C backend (2026-12-22, step 29.3)
+
+**The question.** Strict C (M28) already has no jumps and few forms, but it looks at what stands beside an operation: a comparison with one result is written as that result, the end that all ways out share stands once, a flag that nothing asks is left out, a loop takes its first question into its condition. The step says that the checked mode has only the forms of its document.
+
+**What I chose.**
+- **A small generator of its own**, as for the native backend (QUESTIONS 945), which shares with strict C the names, the types and the start values of the variables. The validator then need not follow any of those decisions.
+- **Every operation on numbers is a call of a helper function**, also `x + y` of two `uint64` and `x < y`. The C compilers then see no comparison to warn about, so nothing has to be left out for them, and an expression of this C is a name, a constant, a call, a cast or an address.
+- **Early ways out are flags** by one rule, which the document has in five sentences. Every `if` has its `else`.
+- **Everything that the lowered form has is written**, used or not, and three warnings are off for that (exception E-20): `-Wno-unused`, `-Wno-unused-parameter`, `-Wno-self-assign`. Otherwise the validator would have to work out what a program reaches.
+- **No `_Noreturn`** but for `vr_panic`: a function that says so and returns has no meaning in C11, so each would have to be shown.
+- **One text at the start for all programs**, `<stdatomic.h>` included. The step wants one for the hosted programs and one for the freestanding ones, which differ by that header; but a freestanding program may have atomic operations too, and both compilers have the header without a C library.
+- **The grammar is a part of the document and no test reads it yet**: the validator of M30 is what parses by it. Till then the blocks and the checks of SC-1 to SC-12 hold the C.
+
+**If you choose otherwise.** A second text without `<stdatomic.h>` is a few lines, if a compiler for a freestanding target turns out not to have the header.

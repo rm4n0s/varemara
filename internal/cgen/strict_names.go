@@ -49,7 +49,7 @@ func (g *generator) visitStore(p lower.Place) {
 // the memory that it kept would be lost to the sanitizer that looks for leaks.
 // So it is volatile.
 func (g *generator) unread(v *lower.Global) bool {
-	return g.usage != nil && v.Extern == "" && !v.ReadOnly && !g.usage.read[v]
+	return !g.checked && g.usage != nil && v.Extern == "" && !v.ReadOnly && !g.usage.read[v]
 }
 
 // panics stands among the names of a function that has a check: it calls
@@ -58,7 +58,7 @@ type panics struct{}
 
 // panics reports whether the file has the function vr_panic.
 func (g *generator) panics() bool {
-	return g.usage == nil || g.usage.used[g.part][panics{}]
+	return g.checked || g.usage == nil || g.usage.used[g.part][panics{}]
 }
 
 // usage is what the files of a program use of each other.
@@ -196,7 +196,7 @@ func (g *generator) links() {
 // written reports whether the file has the definition of s, a function with a
 // body, a variable or constant bytes, when it is the one of this file.
 func (g *generator) written(s any) bool {
-	if g.usage == nil {
+	if g.usage == nil || g.checked {
 		return true
 	}
 	for _, used := range g.usage.used {
@@ -210,7 +210,7 @@ func (g *generator) written(s any) bool {
 
 // named reports whether the file has to declare s: it uses it, or defines it.
 func (g *generator) named(s any) bool {
-	return g.usage == nil || g.usage.used[g.part][s] || g.home(s) == g.part && g.written(s)
+	return g.checked || g.usage == nil || g.usage.used[g.part][s] || g.home(s) == g.part && g.written(s)
 }
 
 // linkage returns "static " for what only this file uses.

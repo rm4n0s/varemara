@@ -40,6 +40,10 @@ func (g *generator) signature(f *lower.Func) string {
 // function writes the definition of a function: its locals, declared at
 // the top and zero, then its statements.
 func (g *generator) function(f *lower.Func) {
+	if g.checked {
+		g.checkedFunction(f)
+		return
+	}
 	whole := f // what the program knows it by
 	volatileFrom := len(f.Locals)
 	if g.strict {

@@ -273,7 +273,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	mode := opts.mode()
 	apart := mode == ModeRelease && hasCrypto(prog)
-	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Sanitizer: sanitizerOf[mode]}
+	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Sanitizer: sanitizerOf[mode]}
 	srcs, err := writeParts(work, prog, unit, apart, written)
 	if err != nil {
 		return res, err
@@ -333,7 +333,7 @@ func Build(opts Options) (*Result, error) {
 	// What the native backend wrote has its own debug information; the C of
 	// the program beside it is the glue that the compiler wrote, which has
 	// none, and the files of the packages, which are compiled one by one.
-	flags := ccFlags(cc, mode, opts.Debug && !isNative, opts.StrictC)
+	flags := opts.ccFlags(cc, mode, opts.Debug && !isNative)
 	if opts.Debug && !isNative {
 		flags = append(flags, debugPaths(work)...)
 	}

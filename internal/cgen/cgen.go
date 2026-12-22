@@ -42,6 +42,10 @@ type Options struct {
 	// lowered with lower.Options.NoSIMD, and the C is built with Flags(true).
 	StrictC bool
 
+	// Checked asks for the C of the checked mode (SPEC §22.4): strict C in the
+	// shapes of docs/qualification/SHAPES-c.md. StrictC is set too.
+	Checked bool
+
 	// Sanitizer is the sanitizer that the C is built with. Only strict C asks:
 	// it has the lines for that build alone, where the other C has an #if
 	// (SPEC §22.11, SC-8).
@@ -88,7 +92,7 @@ func isHelper(f *lower.Func) bool {
 
 // copied reports whether the file has a copy of f for itself.
 func (g *generator) copied(f *lower.Func) bool {
-	return g.part == Crypto && f.HasBody && f.Export == "" && isHelper(f)
+	return !g.checked && g.part == Crypto && f.HasBody && f.Export == "" && isHelper(f)
 }
 
 // defines reports whether the body of f is written into the file.
@@ -153,7 +157,8 @@ var returnsTwice = map[string]bool{
 // call ("const void *", "size_t").
 //
 // It fails with the tag CWriteFailed when w does, and with the tag NoStart
-// when opts.Main is set and the program has no Start.
+// when opts.Main is set and the program has no Start. With opts.Checked it fails
+// with the tag NoShape for a construct that has no shape.
 func Generate(w io.Writer, p *lower.Program, opts Options) error {
 	if opts.Main && p.Start == nil {
 		return errors.New(TagNoStart, "the program has no package runtime: nothing can start it")
@@ -165,7 +170,8 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		main:      opts.Main && opts.Part != Crypto,
 		part:      opts.Part,
 		cpu:       opts.CPU,
-		strict:    opts.StrictC,
+		strict:    opts.StrictC || opts.Checked,
+		checked:   opts.Checked,
 		sanitizer: opts.Sanitizer,
 		helpers:   map[string]bool{},
 		bodies:    map[*lower.Func][]lower.Stmt{},
@@ -187,6 +193,9 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 	if err := g.w.Flush(); err != nil {
 		return errors.NewErr(TagCWriteFailed, err)
 	}
+	if g.missing != "" {
+		return errors.New(TagNoShape, "the checked mode of the C backend has no shape for a part of this program", "function", g.missingIn, "construct", g.missing)
+	}
 	return nil
 }
 
@@ -198,7 +207,12 @@ type generator struct {
 	part Part
 	cpu  cpu.Features // what every function may use
 
-	strict    bool                         // the C keeps the rules of strict C (Options.StrictC)
+	strict    bool   // the C keeps the rules of strict C (Options.StrictC)
+	checked   bool   // the C has the shapes of the checked mode (Options.Checked)
+	missing   string // the first construct that has no shape there, in the function missingIn
+	missingIn string
+	writing   string                       // the function that is written now
+	ways      *ways                        // its flags
 	sanitizer Sanitizer                    // what the strict C is built with
 	bodies    map[*lower.Func][]lower.Stmt // the functions as strict C writes them (body)
 	externs   map[string]*lower.Func       // the one declaration of each function of C in strict C (foreign)
@@ -356,7 +370,10 @@ func (g *generator) collect() {
 		g.visitType(t)
 	}
 	g.nameViews()
-	if g.strict {
+	if g.checked {
+		g.checkedLinks()
+		g.foreign()
+	} else if g.strict {
 		g.links()
 		g.foreign()
 	}
@@ -542,6 +559,11 @@ func (g *generator) file() {
 	if !g.strict {
 		g.printf("%s", prelude)
 		g.printf("%s", preludeInt)
+		g.program()
+		return
+	}
+	if g.checked {
+		g.printf("%s", CheckedHead())
 		g.program()
 		return
 	}
@@ -748,7 +770,8 @@ func (g *generator) defineData() {
 // thread with the address that the thread was started with, and it calls
 // the runtime with a zero context, as main does.
 func (g *generator) thread() {
-	if g.prog.Thread == nil || !g.written(g.prog.Thread) {
+	starts := func(f *lower.Func) bool { return f.Extern == threadStart }
+	if g.prog.Thread == nil || !g.written(g.prog.Thread) || g.checked && !slices.ContainsFunc(g.prog.Funcs, starts) {
 		return
 	}
 	g.printf("\n/* The start of a thread. */\n")

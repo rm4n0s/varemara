@@ -21,7 +21,7 @@ var strictOnly = flag.Bool("strict-only", false, "build the test programs and th
 
 // checkedOnly makes TestRun build the programs in the checked mode alone (SPEC
 // §22.4), and TestVaremaraTests the packages.
-var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked), and the packages with tests (native-checked)")
+var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked), and the packages with tests (native-checked, gcc-checked)")
 
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.

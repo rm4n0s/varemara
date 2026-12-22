@@ -279,7 +279,7 @@ func comparesVectors(t *testing.T, dir string) bool {
 // testdata/vtest, and on every example, every tool of tools and every package
 // of the standard library that has tests, with the native backend, and with gcc and with
 // clang, plain, under the sanitizers, with the optimizer and with -strict-c
-// (SPEC §15, §22.11), and natively in the checked mode (§22.4); the packages that
+// (SPEC §15, §22.11), and in the checked mode natively and with gcc (§22.4); the packages that
 // start threads also under the thread sanitizer. With -strict-only there is only
 // -strict-c, and with -checked-only only the checked mode.
 func TestVaremaraTests(t *testing.T) {
@@ -317,11 +317,11 @@ func TestVaremaraTests(t *testing.T) {
 	if !*checkedOnly {
 		variants = append(variants, testutil.StrictVariants(t)...)
 	}
-	// And natively in the checked mode (SPEC §22.4). What that mode writes in C
-	// is strict C.
+	// And in the checked mode (SPEC §22.4), natively and through one C compiler:
+	// TestRun has the other one.
 	if !*strictOnly {
 		for _, v := range testutil.CheckedVariants(t) {
-			if v.Native {
+			if v.Name != "clang-checked" {
 				variants = append(variants, v)
 			}
 		}

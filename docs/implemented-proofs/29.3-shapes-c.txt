@@ -1,0 +1,239 @@
+Step 29.3: the shapes of the C backend
+======================================
+
+1. A program, and its function gcd in C, first as strict C and then in the checked mode
+   (without the lines #line), and what the program prints:
+
+   package main
+   
+   func gcd(a, b uint32) uint32 {
+   	for b != 0 {
+   		a, b = b, a%b
+   	}
+   	return a
+   }
+   
+   func main() { println(gcd(1071, 462)) }
+
+   $ varemara build -backend c -strict-c -keep kept -o gcd . && ./gcd
+   21
+
+   static uint32_t main_gcd(vr_ctx *ctx, uint32_t a, uint32_t b) {
+       vr_frame frame = {0};
+       uint32_t t = (uint32_t)0;
+       uint32_t t_1 = (uint32_t)0;
+       frame.parent = (*ctx).route;
+       frame.fn = (void *)(&main_gcd_step);
+       (*ctx).route = &frame;
+       while (b != (uint32_t)0) {
+           if (b == (uint32_t)0) {
+               vr_panic(ctx, 1, INT64_C(0), INT64_C(0), INT64_C(0)); /* DivideByZero */
+           }
+           t = a % b;
+           t_1 = b;
+           a = t_1;
+           b = t;
+       }
+       (*ctx).route = frame.parent;
+       return a;
+   }
+
+   $ varemara build -backend c -checked -keep kept -o gcd . && ./gcd
+   not checked: the validator comes with step 30.8
+   21
+
+   static uint32_t main_gcd(vr_ctx *ctx, uint32_t a, uint32_t b) {
+       vr_frame frame = {0};
+       uint32_t t = (uint32_t)0;
+       uint32_t t_1 = (uint32_t)0;
+       uint32_t result = (uint32_t)0;
+       bool left_L1 = false;
+       bool done = false;
+       frame.parent = (*ctx).route;
+       frame.fn = (void *)(runtime_FuncDesc *)(&main_gcd_step);
+       (*ctx).route = (vr_frame *)(&frame);
+       left_L1 = false;
+       while (!(left_L1)) {
+           if (vr_not_bool(vr_ne_u32(b, (uint32_t)0))) {
+               left_L1 = true;
+           } else {
+           }
+           if (!(left_L1)) {
+               if (vr_eq_u32(b, (uint32_t)0)) {
+                   vr_panic(ctx, 1, INT64_C(0), INT64_C(0), INT64_C(0)); /* DivideByZero */
+               } else {
+               }
+               t = vr_rem_u32(a, b);
+               t_1 = b;
+               a = t_1;
+               b = t;
+           }
+       }
+       (*ctx).route = frame.parent;
+       result = a;
+       done = true;
+       return result;
+   }
+
+2. A block of the document, the one with several ways out:
+
+   ```lowered
+   func @manyWays "manyWays" (%p *bool, %x int64) int64 {
+   	loop L1 {
+   		block L2 {
+   			if (*%p) {
+   				break L2
+   			}
+   			if (%x == 1) {
+   				break L1
+   			}
+   			if (%x == 2) {
+   				return 3
+   			}
+   			@number = 4
+   		}
+   		@number = 5
+   	}
+   	return 6
+   }
+   ```
+   ```c
+   static int64_t manyWays(bool *p, int64_t x) {
+       int64_t result = INT64_C(0);
+       bool left_L2 = false;
+       bool left_L1 = false;
+       bool done = false;
+       left_L1 = false;
+       while (!(left_L1 || done)) {
+           left_L2 = false;
+           {
+               if ((*p)) {
+                   left_L2 = true;
+               } else {
+               }
+               if (!(left_L2)) {
+                   if (vr_eq_s64(x, INT64_C(1))) {
+                       left_L1 = true;
+                   } else {
+                   }
+               }
+               if (!(left_L2 || left_L1)) {
+                   if (vr_eq_s64(x, INT64_C(2))) {
+                       result = INT64_C(3);
+                       done = true;
+                   } else {
+                   }
+               }
+               if (!(left_L2 || left_L1 || done)) {
+                   number = INT64_C(4);
+               }
+           }
+           if (!(left_L1 || done)) {
+               number = INT64_C(5);
+           }
+       }
+       if (!(done)) {
+           result = INT64_C(6);
+           done = true;
+       }
+       return result;
+   }
+   ```
+
+3. The tests of the shapes (149 blocks):
+
+   149 blocks pass, 0 fail
+   --- PASS: TestShapes
+   --- PASS: TestShapesAreAll
+   --- PASS: TestCheckedHead
+   --- PASS: TestShapeMissing
+   ok  	github.com/rm4n0s/varemara/internal/cgen
+
+4. The rules SC-1 to SC-12 over the C of every program, and two programs with -release:
+
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+    the C of 608 programs
+--- PASS: TestCheckedC
+    --- PASS: TestCheckedC/programs
+    --- PASS: TestCheckedC/SC-1
+    --- PASS: TestCheckedC/SC-2
+    --- PASS: TestCheckedC/SC-3
+    --- PASS: TestCheckedC/SC-4
+    --- PASS: TestCheckedC/SC-5
+    --- PASS: TestCheckedC/SC-6
+    --- PASS: TestCheckedC/SC-7
+    --- PASS: TestCheckedC/SC-8
+    --- PASS: TestCheckedC/SC-9
+    --- PASS: TestCheckedC/SC-10
+    --- PASS: TestCheckedC/SC-11
+    --- PASS: TestCheckedC/SC-12
+--- PASS: TestCheckedRelease
+    --- PASS: TestCheckedRelease/28.3-limits/clang
+    --- PASS: TestCheckedRelease/21.10-rsa/clang
+    --- PASS: TestCheckedRelease/28.3-limits/gcc
+    --- PASS: TestCheckedRelease/21.10-rsa/gcc
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+5. TestRun -checked-only, by variant, and the packages with tests in the checked mode
+   through gcc (TestVaremaraTests: the library, the examples, the tools, testdata/vtest):
+
+   clang-checked: 605 pass
+   clang-checked: 2 skip
+   gcc-checked: 605 pass
+   gcc-checked: 2 skip
+   native-checked: 605 pass
+   native-checked: 2 skip
+   gcc-checked: 274 pass
+   native-checked: 274 pass
+
+6. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== constant: a constant index has no type
+   exit 1: --- FAIL: TestShapes (0.16s) | shapes_test.go:73: line 491 of the document: the checked mode writes something else:
+== else: an empty else is left out
+   exit 1: --- FAIL: TestShapes (0.18s) | shapes_test.go:73: line 232 of the document: the checked mode writes something else: | shapes_test.go:73: line 267 of the document: the checked mode writes something else:
+== order: the flags of a question are in another order
+   exit 1: --- FAIL: TestShapes (0.17s) | shapes_test.go:73: line 357 of the document: the checked mode writes something else:
+== address: an address has no cast
+   exit 1: --- FAIL: TestShapes (0.17s) | shapes_test.go:73: line 431 of the document: the checked mode writes something else: | shapes_test.go:73: line 446 of the document: the checked mode writes something else:
+== empty: a value without a size is read
+   exit 1: --- FAIL: TestShapes (0.33s) | shapes_test.go:73: line 2298 of the document: the checked mode writes something else:
+== gap: what has no shape has no error
+   exit 1: --- FAIL: TestShapeMissing (0.00s) | shapes_test.go:107: expected *errors.Error, got <nil>
+== doc-text: the text at the start is another one
+   exit 1: --- FAIL: TestCheckedHead (0.00s) | shapes_test.go:94: ../../docs/qualification/SHAPES-c.md does not end with the text that every file starts with:
+== doc-type: a constant of the document has another type
+   exit 1: --- FAIL: TestShapes (0.18s) | shapes_test.go:73: line 542 of the document: the checked mode writes something else:
+== doc-block: the document has no block for sqrt
+   exit 1: --- FAIL: TestShapes (0.18s) | shapes_test.go:73: line 902 of the document: the checked mode writes something else: | --- FAIL: TestShapesAreAll (0.02s)
+== run-ways: what stands behind a way out asks one flag too few
+   exit 1: --- FAIL: TestRun (1.96s)
+== run-loop: a loop does not ask the flags of what is around it
+   exit 1: --- FAIL: TestRun (69.65s)
+== run-clear: the flag of a loop stays set
+   exit 1: --- FAIL: TestRun (1.26s)
+== run-shift: a shift takes the count as it is
+   exit 1: --- FAIL: TestRun (3.68s)
+== run-compare: an order of floats is turned
+   exit 1: --- FAIL: TestRun (3.31s) | panic: make: capacity 1 out of range | panic: make: capacity 1 out of range
+== run-add: an atomic addition gives the number from before
+   exit 1: --- FAIL: TestRun (3.31s)
+== warn: the warnings about what is not used are on
+   exit 1: --- FAIL: TestRun (1.29s) | std/runtime/arena.vare:54:10: error: variable ‘done’ set but not used [-Werror=unused-but-set-variable=] | std/runtime/arena.vare:61:10: error: variable ‘done’ set but not used [-Werror=unused-but-set-variable=]
+== head: a file has another text at its start
+   exit 1: --- FAIL: TestCheckedC (284.45s) | strictc_test.go:300: program.c does not start with the text that SHAPES-c.md has | strictc_test.go:300: program.c does not start with the text that SHAPES-c.md has
+== note: an exception is not named
+   exit 1: --- FAIL: TestCheckedC (263.37s) | strictc_test.go:87: 10.1-no-fate: program.c:9283: uint32_t * becomes an atomic uint32_t * | strictc_test.go:87: 10.1-no-fate: program.c:9296: uint32_t * becomes an atomic uint32_t *
+== two: a function that the other file calls is static
+   exit 1: --- FAIL: TestCheckedRelease (0.61s) | strictc_test.go:507: build: exit status 2 | output: /tmp/varemara-build-1920998506/crypto.c:4759:14: error: ‘runtime_alloc’ used but never defined
