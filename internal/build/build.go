@@ -68,6 +68,7 @@ type Options struct {
 	CPU           cpu.Features // -cpu: what the program may assume of the processor besides what all of its target have (SPEC §5.4)
 	NoFate        bool         // -no-fate: the program is built without its grow statements (SPEC §10.4)
 	StrictC       bool         // -strict-c: the C backend writes the C of the rules SC-1 to SC-12 (SPEC §22.11)
+	Checked       bool         // -checked: the checked mode (SPEC §22.4), which decides about NoSIMD, StrictC, Debug and Cache itself
 	Debug         bool         // -debug: the program has what a debugger reads (SPEC §25.5): the lines, the functions and the frames, natively; the C compiler's -g through C
 	Library       bool         // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool         // the program of "varemara test": the package of Dir with its tests (LoadTest)
@@ -115,6 +116,7 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
 	opts.Backend = opts.ChooseBackend()
+	opts.checkedOptions()
 	isNative := opts.Backend == BackendNative
 	if isNative && opts.Target != TargetFreestanding {
 		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
@@ -231,6 +233,12 @@ func Build(opts Options) (*Result, error) {
 	if res.Diags.Len() > 0 {
 		return res, nil
 	}
+	positions := res.Set
+	if opts.Checked {
+		if prog, positions, err = throughFile(opts, prog, res.Set); err != nil {
+			return res, err
+		}
+	}
 	if freestanding && isNative {
 		return res, buildFreestanding(opts, pkgs, prog, res)
 	}
@@ -265,7 +273,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	mode := opts.mode()
 	apart := mode == ModeRelease && hasCrypto(prog)
-	written := cgen.Options{Set: res.Set, CPU: opts.CPU.All(), StrictC: opts.StrictC, Sanitizer: sanitizerOf[mode]}
+	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Sanitizer: sanitizerOf[mode]}
 	srcs, err := writeParts(work, prog, unit, apart, written)
 	if err != nil {
 		return res, err

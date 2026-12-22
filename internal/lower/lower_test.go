@@ -34,7 +34,12 @@ func lowerPath(t *testing.T, path string, opts lower.Options) string {
 
 func lowerProgram(t *testing.T, path string, opts lower.Options) (*lower.Program, *types.Result) {
 	t.Helper()
-	set := source.NewSet()
+	return lowerIn(t, source.NewSet(), path, opts)
+}
+
+// lowerIn is lowerProgram with the set that gets the file.
+func lowerIn(t *testing.T, set *source.Set, path string, opts lower.Options) (*lower.Program, *types.Result) {
+	t.Helper()
 	var diags source.Diagnostics
 	files, err := build.ParsePackage(path, set, &diags)
 	if err != nil {

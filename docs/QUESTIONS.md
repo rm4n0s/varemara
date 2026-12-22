@@ -7677,3 +7677,17 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **A CPU profile of strict C without `-release`** books the time of the helper functions (`vr_add_s64`) under the function that the C compiler placed before them, since they are not in the table of functions; SPEC §25.6 says so. They would need a row each in a table whose length the lowered program has before the C is written.
 
 **If you choose otherwise.** `core.NullDereference` could stay with a list of the places that were read, which every change of the library would have to follow.
+
+## 944. The file of the lowered form (2026-12-22, step 29.1)
+
+**The question.** The step asks for a text that a person can read a function in and that is read back without loss, and leaves the form open.
+
+**What I chose.**
+- **A form of its own, near the dump** that `varemara dev lower` prints: one statement in a line, operations between their values, names of the program with `@` and of the function with `%`, as LLVM has them. The dump itself loses types, reasons and positions. S-expressions or JSON are easier to read for a program and much harder for a person.
+- **Everything that a backend reads is in it**, the positions too: strict C has them in its `#line` lines. A test reads and writes the file of every test program, and what both backends made of the file was once compared with what they made of the program in memory: the same bytes, for 604 programs. That comparison is no test, since step 29.2 gives the checked mode shapes of its own.
+- **Every struct has its size, its alignment and its offsets** in the file, and the reader refuses one that does not fit its fields. The validator then takes nothing about a layout from the compiler's code.
+- **The reader checks names, places and layouts and nothing more.** Whether a statement fits its types is for the validator of M30.
+- **The file ends with the numbers of what it has**, so a file that was cut is an error and not a smaller program.
+- **`-checked` with the C backend is strict C with every one of its rules**, and `cpu.Has` is false there and asks the processor natively, as in the builds without `-checked`.
+
+**If you choose otherwise.** Another form is a change of `internal/lower/{file,read}.go` and of the document; the version in the first line is there for it.

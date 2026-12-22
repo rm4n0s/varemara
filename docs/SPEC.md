@@ -1502,7 +1502,7 @@ Flags of `build`, `run` and `test`:
 | `-bench <regexp>` | `test` only: the benchmarks to run (§15) <!--VR-1396 front--> |
 | `-benchtime <time>\|<n>x` | with `-bench`: how long each benchmark runs at least, or how many times (§15) <!--VR-1397 front--> |
 | `-cover`, `-covermode statement\|decision\|mcdc`, `-coverprofile <file>` | count what runs: statements, decisions, or conditions by MC/DC (§22.3) <!--VR-1398 front--> |
-| `-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4) <!--VR-1399 front--> |
+| `-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4); refused with `-cpu` and with `-debug` <!--VR-1399 front--> |
 | `-profile safety` | check the rules of the safety profile (§22.8) <!--VR-1401 front--> |
 | `-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9) <!--VR-1402 front--> |
 | `-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9) <!--VR-1403 front--> |
@@ -2267,9 +2267,11 @@ With `-checked` the compiler:
 - **Compiles every function from its source**, but for the short list of the shapes documents of functions that are one instruction (`math.Sqrt`, §16.5) or one atomic statement.<!--VR-1968 front--> Each of those is tested against its source.<!--VR-1969 front-->
 - **Does not use the cache** (§16.2), neither to read nor to write.<!--VR-1970 front-->
 - **Writes no debug information** (§25.5, P69): `-checked` is as `-no-debug`, and `-debug` with it is refused.<!--VR-1971 front--> Every byte of the file is then one that the lowered form accounts for (§22.5).<!--VR-1972 front-->
-- **Hands the lowered form over as a file**, in the format of `LOWERED.md`.<!--VR-1973 front--> The backend reads the program from that file again, and the validator reads the same file.<!--VR-1974 front--> So the two work from the same bytes, and the code that writes the file is not something to trust: a mistake in it gives a program that differs from its tests, not a check that passes wrongly.
+- **Hands the lowered form over as a file**, in the format of `LOWERED.md`: `<name of the program>.low`, in the directory of `-keep` or in a temporary one.<!--VR-1973 front--> The backend reads the program from that file again, and the validator reads the same file.<!--VR-1974 front--> So the two work from the same bytes, and the code that writes the file is not something to trust: a mistake in it gives a program that differs from its tests, not a check that passes wrongly.
 - **Runs the validator on what it wrote**, and fails when the validator cannot show something: the message names the function and the reason, the exit code is 1, and no output file is left.<!--VR-1975 front-->
 - **Validates the panic handler too**: the program's own, or the one of the runtime when a hosted program has none (§22.10).<!--VR-1976 front-->
+
+Until the validator is there (step 30.8) every build with `-checked` says `not checked: the validator comes with step 30.8` on the standard error output.
 
 Without `-v` a build that passes prints nothing;<!--VR-1977 front--> the manifest of the build (§22.12) has the result of the check.<!--VR-1978 front-->
 
