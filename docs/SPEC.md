@@ -2300,7 +2300,7 @@ With `-checked` the compiler:
 
 The validator reads what the backend wrote: the executable or the object file of a native program, and for a program with C files the object file before the C compiler links it; through C, the C file before the C compiler reads it.<!--VR-3173 front--> So the C of a release is one file here, also with functions of the packages under `std/crypto`, and the flags that §16.5 gives those packages then hold for the whole program.<!--VR-3174 c-->
 
-With `-v`, `build` and `run` say what the example above shows: the counts, the files that are a part of the program as they were written, and for a native program that a C compiler linked the line `linked by <the C compiler>: not checked`.<!--VR-3175 front--> Without `-v` a build that passes prints nothing;<!--VR-1977 front--> the manifest of the build (§22.12) has the result of the check.<!--VR-1978 front-->
+With `-v`, `build` and `run` say what the example above shows: the counts, the files that are a part of the program as they were written, and for a native program that a C compiler linked the line `linked by <the C compiler>: not checked`.<!--VR-3175 front--> The files are counted by the directory that they have in the module, and those that the compiler wrote itself as `of the compiler`.<!--VR-3277 front--> Without `-v` a build that passes prints nothing;<!--VR-1977 front--> the manifest of the build (§22.12) has the result of the check.<!--VR-1978 front-->
 
 ### 22.5 Translation validation
 The validator is a program of its own, `varecheck`.<!--VR-1979 front--> It does not prove that a backend is right. It shows, for one build, that what the backend wrote does what the lowered form of that build says, function by function.<!--VR-1980 front-->
@@ -2725,7 +2725,7 @@ backends and their targets:
 
 ```json
 {
-  "checked": {"by": "varecheck 0.13.0", "functions": 212, "not_shown": 0},
+  "checked": {"by": "varecheck 0.13.0", "entries": 1, "functions": 212, "not_shown": 0, "tables": 38, "taken": ["cmd/brake/one_amd64.s"]},
   "command": ["build", "-backend", "native", "-checked", "-o", "brake", "-target", "freestanding/amd64", "./cmd/brake"],
   "inputs": [
     {"path": "cmd/brake/main.vare", "sha256": "…"},
@@ -2736,13 +2736,14 @@ backends and their targets:
   "modules": [{"path": "example.org/units", "sha256": "…", "version": "v1.2.0"}],
   "outputs": [{"path": "brake", "sha256": "…"}],
   "target": "freestanding/amd64",
-  "tools": [],
+  "tools": [{"name": "varecheck", "path": "~/bin/varecheck", "sha256": "…", "version": "varecheck 0.13.0"}],
   "varemara": {"commit": "3f2c9a1e5b0c… (no changes)", "go": "go1.27.3", "library": "77aa…", "sha256": "9b1d…", "version": "0.13.0"}
 }
 ```
 
 - The inputs are the files that the compiler read, the ones of the library that is inside it too, and the files that a C compiler read for the packages of the program, without the headers of the system; the outputs are the program and what `-keep` keeps.<!--VR-3269 front--> A path is the one from the directory of the module, and nothing in the file says where that lies, who built it or on which machine.
 - The command makes the same program again on any machine that has the compiler and the inputs: it names the backend, the output and the C compiler also when the call left them open, and the features of the processor in place of `-cpu native`.<!--VR-3270 front--> A build that writes a manifest does not take its program from the cache (§16.2).
+- With `-checked` the manifest has what the validator showed, the files that it took as written, and its own file among the tools. The command names a validator only when it lies in the module; otherwise the check takes the one beside the compiler, and its line `differs: tool varecheck` says that it is another file.<!--VR-3276 front-->
 - `manifest check` runs in the module of the program and writes nothing into it. A line is `differs: input cmd/brake/log.vare: 9b1d… in the manifest, c04e… now`, for the compiler, each tool, each input, each module and each output, in this order; the exit code is 1 when a line was written, and nothing is written when nothing differs.<!--VR-3271 front-->
 
 ### 22.13 Releases, and two toolchains

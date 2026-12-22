@@ -354,6 +354,15 @@ func validatorBeside() string {
 // shown equal to its lowered form.
 const notChecked = "varemara: the build is not checked; no file was written"
 
+// sayNotShown prints what the validator does not show, a line for each, and
+// behind them notChecked. It fails with OutputWriteFailed.
+func sayNotShown(stderr io.Writer, v *build.Validation) error {
+	if _, err := fmt.Fprintln(stderr, strings.Join(append(slices.Clone(v.Messages), notChecked), "\n")); err != nil {
+		return errors.NewErr(tagOutputWriteFailed, err)
+	}
+	return nil
+}
+
 // validated is what -v says of a program that the validator has shown.
 func validated(v *build.Validation) string {
 	text := fmt.Sprintf("checked: %s, %s, %s: shown equal to the lowered form (%s %s)\n",
@@ -416,8 +425,8 @@ func runBuild(opts build.Options, verbose bool, stderr io.Writer) (*build.Result
 		return res, exitError, err
 	}
 	if v := res.Validation; v != nil && !v.Shown() {
-		if _, err := fmt.Fprintln(stderr, strings.Join(append(v.Messages[:len(v.Messages):len(v.Messages)], notChecked), "\n")); err != nil {
-			return res, exitError, errors.NewErr(tagOutputWriteFailed, err)
+		if err := sayNotShown(stderr, v); err != nil {
+			return res, exitError, err
 		}
 		return res, exitDiagnostics, nil
 	}

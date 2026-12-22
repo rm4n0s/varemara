@@ -106,7 +106,7 @@ func TestNative(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, lines = check(wrong)
-	want := regexp.MustCompile(`^main\.integers: not shown: block 1, instruction at 0x[0-9a-f]+: returns .*, and the lowered form .*: in ` + "`return .*`" + ` \(.*straight/main\.vare:\d+:2\)$`)
+	want := regexp.MustCompile(`^main\.integers: not shown: block 1, instruction at 0x[0-9a-f]+: returns .*, and the lowered form .*: in ` + "`return .*`" + ` \(main\.vare:\d+:2\)$`)
 	if got := line(lines, "main.integers"); code != 1 || !want.MatchString(got) {
 		t.Errorf("exit code %d: %q", code, got)
 	}
@@ -160,7 +160,7 @@ func TestC(t *testing.T) {
 		out, err string // patterns
 	}{
 		{"the program", "", "", 0, `^taken as written: [\w, ]+\n(\d+) of \d+ functions shown, (\d+) of \d+ tables of data, 1 entry\n$`, `^$`},
-		{"an operation", "vr_div_s32(a, b)", "vr_div_s32(b, a)", 1, `(?m)^main\.divide: not shown: line \d+: writes .*, and the lowered form .* \(.*ways/main\.vare:\d+:2\)$`, `^$`},
+		{"an operation", "vr_div_s32(a, b)", "vr_div_s32(b, a)", 1, `(?m)^main\.divide: not shown: line \d+: writes .*, and the lowered form .* \(main\.vare:\d+:2\)$`, `^$`},
 		{"a string", `"deferred"`, `"Deferred"`, 1, `(?m)^str_\d+_data: not shown: line \d+: has "Deferred" in 9 bytes, and the lowered form "deferred" and a 0$`, `^$`},
 		{"an operator", "vr_div_s32(a, b)", "a / b", 2, `^$`, `^varecheck: .*wrong\.c: line \d+: expected ";": found /\n$`},
 	} {

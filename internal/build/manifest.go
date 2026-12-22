@@ -22,7 +22,7 @@ import (
 
 // A Manifest is the content of the file.
 type Manifest struct {
-	Checked  *ManifestCheck   `json:"checked,omitempty"` // what the validator said of a build with -checked
+	Checked  *ManifestCheck   `json:"checked,omitempty"` // what the validator showed of a build with -checked
 	Command  []string         `json:"command"`           // the command that builds the program again, in the directory of its module
 	Inputs   []ManifestFile   `json:"inputs"`            // every file that the compiler read, by path
 	Modules  []ManifestModule `json:"modules"`           // the modules that the program needs besides its own, by path
@@ -52,12 +52,13 @@ type ManifestModule struct {
 	Version string `json:"version,omitempty"`
 }
 
-// A ManifestTool is a program that the compiler started: the C compiler.
+// A ManifestTool is a program that the compiler started: the C compiler, or the
+// validator.
 type ManifestTool struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	SHA256  string `json:"sha256"`
-	Version string `json:"version"` // the first line of what it says with --version
+	Version string `json:"version"` // the first line of what it says when it is asked for its version
 }
 
 // A ManifestCompiler is the compiler, as "varemara version -v" describes it.
@@ -69,12 +70,24 @@ type ManifestCompiler struct {
 	Version string `json:"version"`
 }
 
-// A ManifestCheck is the result of the validator of a build with -checked
-// (SPEC §22.5).
+// A ManifestCheck is what the validator showed of a build with -checked (SPEC
+// §22.5).
 type ManifestCheck struct {
-	By        string `json:"by"`        // the validator and its version
-	Functions int    `json:"functions"` // the functions that it showed equal to their lowered form
-	NotShown  int    `json:"not_shown"`
+	By        string   `json:"by"`        // the validator and its version
+	Entries   int      `json:"entries"`   // the entries of the program
+	Functions int      `json:"functions"` // the functions that it showed equal to their lowered form
+	NotShown  int      `json:"not_shown"` // the functions and the tables that it did not: 0 in every program that was written
+	Tables    int      `json:"tables"`    // the tables of data that it showed
+	Taken     []string `json:"taken"`     // the files that are a part of the program as they were written
+}
+
+// manifest returns what the validator said, as a manifest has it.
+func (v *Validation) manifest() *ManifestCheck {
+	if v == nil {
+		return nil
+	}
+	return &ManifestCheck{By: "varecheck " + v.Version, Entries: v.Entries, Functions: v.FunctionsShown,
+		NotShown: v.Functions - v.FunctionsShown + v.Tables - v.TablesShown, Tables: v.TablesShown, Taken: append([]string{}, v.Taken...)}
 }
 
 // made collects what a build with Options.Manifest is made of. A nil one collects
@@ -93,31 +106,32 @@ func (m *made) keep(files ...string) {
 	}
 }
 
-// tool notes the C compiler cc, which the build is about to start. It fails with
-// ManifestReadFailed when its file cannot be read.
-func (m *made) tool(cc string) error {
+// tool notes the program at file, which the build is about to start and which
+// says its version when it gets the flag version. It fails with ManifestReadFailed
+// when the file cannot be read.
+func (m *made) tool(file, version string) error {
 	if m == nil {
 		return nil
 	}
-	content, err := os.ReadFile(cc)
+	content, err := os.ReadFile(file)
 	if err != nil {
-		return errors.NewErr(TagManifestReadFailed, err).SetMetadata("file", cc)
+		return errors.NewErr(TagManifestReadFailed, err).SetMetadata("file", file)
 	}
 	// One that does not know the flag is named by its hash alone.
-	ask := exec.Command(cc, "--version")
+	ask := exec.Command(file, version)
 	ask.Env = append(os.Environ(), "LC_ALL=C") // the language of the user is no input
 	said, err := ask.Output()
 	if err != nil {
 		said = nil
 	}
-	version, _, _ := strings.Cut(string(said), "\n")
-	shown := filepath.ToSlash(cc)
+	line, _, _ := strings.Cut(string(said), "\n")
+	shown := filepath.ToSlash(file)
 	if home, err := os.UserHomeDir(); err == nil && home != "/" {
-		if rest, ok := strings.CutPrefix(cc, home+"/"); ok {
+		if rest, ok := strings.CutPrefix(file, home+"/"); ok {
 			shown = "~/" + filepath.ToSlash(rest)
 		}
 	}
-	m.tools = append(m.tools, ManifestTool{Name: filepath.Base(cc), Path: shown, SHA256: hashOf(content), Version: version})
+	m.tools = append(m.tools, ManifestTool{Name: filepath.Base(file), Path: shown, SHA256: hashOf(content), Version: line})
 	return nil
 }
 
@@ -190,9 +204,19 @@ func dependencies(rule string) []string {
 	return files
 }
 
-// Tools returns the programs that the compiler started for a build with
-// Options.Manifest.
-func (r *Result) Tools() []ManifestTool { return r.made.tools }
+// CC returns the name of the C compiler that a build started, or "".
+func (r *Result) CC() string { return r.cc }
+
+// InModule reports whether the file of a build with Options.Manifest lies in the
+// directory of the module of the program.
+func (r *Result) InModule(path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil || r.made.inputs.mod == nil {
+		return false
+	}
+	_, ok := below(r.made.inputs.mod.Dir, abs)
+	return ok
+}
 
 // Named returns the name that the manifest of the build has for the file or the
 // directory at path: its path from the directory of the module of the program (or
@@ -249,7 +273,7 @@ func below(dir, file string) (string, bool) {
 // Options.Manifest. An output that is not there is left out with
 // Options.ManifestRoot. It fails with ManifestReadFailed when one cannot be read.
 func (r *Result) Manifest(opts Options, command []string, compiler ManifestCompiler) (*Manifest, error) {
-	m := &Manifest{Checked: r.Checked, Command: command, Inputs: r.made.inputs.files(), Modules: r.made.inputs.needed(),
+	m := &Manifest{Checked: r.Validation.manifest(), Command: command, Inputs: r.made.inputs.files(), Modules: r.made.inputs.needed(),
 		Outputs: []ManifestFile{}, Target: opts.Target, Tools: r.made.tools, Compiler: compiler}
 	if m.Target == "" {
 		m.Target = runtime.GOOS + "/" + runtime.GOARCH

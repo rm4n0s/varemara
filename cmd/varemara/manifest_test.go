@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	modpkg "github.com/rm4n0s/varemara/internal/mod"
+	"github.com/rm4n0s/varemara/internal/testutil"
 	"github.com/rm4n0s/varemara/std"
 )
 
@@ -392,6 +394,95 @@ func TestManifestCheckTools(t *testing.T) {
 	want := "differs: tool cc: H in the manifest, H now\ndiffers: input example.org/local:local.vare: H in the manifest, H now\ndiffers: output app: H in the manifest, H now\n"
 	if code != exitDiagnostics || got != want || stderr != "" {
 		t.Errorf("exit code %d\n%s\nwant\n%s\nstderr:\n%s", code, got, want, stderr)
+	}
+}
+
+// TestManifestValidator: the manifest of a build with -checked has what the
+// validator showed, its hash among the tools, and in the command the validator
+// that lies in the module; and what "manifest check" says when the validator is
+// another file, shows less, or is gone.
+// covers: VR-1978 VR-2104 VR-3276
+func TestManifestValidator(t *testing.T) {
+	needNative(t)
+	compiler := testutil.BuildCompiler(t)
+	validator := filepath.Join(filepath.Dir(compiler), validatorName)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	brakeModule(t, dir)
+	// Without the flag both commands take the validator beside the compiler.
+	for _, args := range [][]string{{"build", "-checked", "-o", "brake", "-manifest", "beside.json", "./cmd/brake"}, {"manifest", "check", "beside.json"}} {
+		if said, err := exec.Command(compiler, args...).CombinedOutput(); err != nil || len(said) > 0 {
+			t.Errorf("%s: %v\n%s", args[0], err, said)
+		}
+	}
+	wrapper := func(does string) {
+		putFiles(t, dir, map[string]string{"tools/varecheck": "#!/bin/sh\n" + does + "\nexec '" + validator + "' \"$@\"\n"})
+		if err := os.Chmod("tools/varecheck", 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wrapper("")
+	read := func(args ...string) *build.Manifest {
+		t.Helper()
+		if code, _, stderr := runCommand(append([]string{"build", "-manifest", "brake.json", "-backend", "native", "-o", "brake", "-checked"}, args...)...); code != exitOK || stderr != "" {
+			t.Fatalf("exit code %d: %s", code, stderr)
+		}
+		m, err := build.ReadManifest("brake.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	// The validator of a directory that is not the module's is no part of the command.
+	m := read("-validator", validator, "./cmd/brake")
+	if got, want := strings.Join(m.Command, " "), "build -backend native -checked -o brake ./cmd/brake"; got != want {
+		t.Errorf("the command is %q, want %q", got, want)
+	}
+	m = read("-validator", "tools/varecheck", "./cmd/brake")
+	if got, want := strings.Join(m.Command, " "), "build -backend native -checked -o brake -validator tools/varecheck ./cmd/brake"; got != want {
+		t.Errorf("the command is %q, want %q", got, want)
+	}
+	taken := []string{"cmd/brake/one_amd64.s", "std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s"}
+	if c := m.Checked; c == nil || c.By != "varecheck "+version || c.Functions < 5 || c.NotShown != 0 || c.Tables == 0 || c.Entries != 1 || !slices.Equal(c.Taken, taken) {
+		t.Errorf("the validator showed %+v", c)
+	}
+	content, err := os.ReadFile("tools/varecheck")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Tools) != 1 || m.Tools[0].Name != "varecheck" || m.Tools[0].Version != "varecheck "+version || m.Tools[0].SHA256 != sha(content) {
+		t.Errorf("the tools are %+v", m.Tools)
+	}
+
+	const differs = "differs: tool varecheck: H in the manifest, H now\n"
+	for _, tt := range []struct {
+		name   string
+		does   string // before the validator itself
+		stdout string
+		stderr string // a pattern
+		code   int
+	}{
+		{"nothing", "", "", "", exitOK},
+		{"another file", "# another", differs, "", exitDiagnostics},
+		{"one that shows less", `[ "$1" = -version ] || sed -i '/filter_Half/,/^}/s| / 2| / 3|' "$3"`, differs, `.*filter\.Half: not shown: .*\n(.*\n)*` + notChecked + `\n`, exitDiagnostics},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			wrapper(tt.does)
+			code, stdout, stderr := runCommand("manifest", "check", "brake.json")
+			stdout = regexp.MustCompile("[0-9a-f]{64}").ReplaceAllString(stdout, "H")
+			if code != tt.code || stdout != tt.stdout || !regexp.MustCompile("^"+tt.stderr+"$").MatchString(stderr) {
+				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+			}
+		})
+	}
+	if err := os.Remove("tools/varecheck"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = dispatch([]string{"manifest", "check", "brake.json"}, io.Discard, io.Discard)
+	appErr, ok := errors.FromError(err)
+	if !ok || !appErr.HasRoute("dispatch->cmdManifest->Build->Options.askValidator.ValidatorMissing") {
+		t.Errorf("without the validator: %v", err)
 	}
 }
 

@@ -96,6 +96,7 @@ func TestCheckedBuild(t *testing.T) {
 }
 
 // TestFilesTaken counts files by what they are and where they stand.
+// covers: VR-3277
 func TestFilesTaken(t *testing.T) {
 	v := &build.Validation{Version: "1.2.3", Functions: 1, Tables: 2, Entries: 0, Linker: "gcc",
 		Taken: []string{"a/x_amd64.s", "a/y.c", "std/runtime/s.s", "a/z_amd64.s", "start.c", "compiler:start.c"}}

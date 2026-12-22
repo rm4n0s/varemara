@@ -109,10 +109,6 @@ type Result struct {
 	// Options.Stack or Options.StackLimit that has no diagnostic before.
 	Stack *profile.StackReport
 
-	// Checked is what the validator said of a build with Options.Checked (SPEC
-	// §22.4, §22.5), for the manifest; nil when none looked at it.
-	Checked *ManifestCheck
-
 	made *made // what the program was made of, with Options.Manifest
 
 	// Sites is the number of source positions that the lowered program has
@@ -125,6 +121,7 @@ type Result struct {
 	// When it could not show everything (Shown), no program was written.
 	Validation *Validation
 
+	cc       string // the name of the C compiler that ran, or ""
 	linkedBy string // the C compiler that links a native program with C
 }
 
@@ -147,6 +144,14 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
 	opts.Backend = opts.ChooseBackend()
+	if opts.Manifest {
+		// What made a program is known to the build that made it, and not to the
+		// cache.
+		opts.Cache = ""
+		opts.Loader.inputs = &inputs{}
+		opts.made = &made{inputs: opts.Loader.inputs, root: opts.ManifestRoot}
+		res.made = opts.made
+	}
 	opts.checkedOptions()
 	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
 		if err := opts.askValidator(); err != nil {
@@ -178,14 +183,6 @@ func Build(opts Options) (*Result, error) {
 	defer opts.Timings.stop()
 	opts.Loader.timings = opts.Timings
 	opts.Loader.library = opts.Library
-	if opts.Manifest {
-		// What made a program is known to the build that made it, and not to the
-		// cache.
-		opts.Cache = ""
-		opts.Loader.inputs = &inputs{}
-		opts.made = &made{inputs: opts.Loader.inputs, root: opts.ManifestRoot}
-		res.made = opts.made
-	}
 	cached := openEntry(opts, dir)
 	if cached != nil {
 		opts.Timings.start(StageCache)
@@ -352,9 +349,10 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	if err := opts.made.tool(cc); err != nil {
+	if err := opts.made.tool(cc, "--version"); err != nil {
 		return res, err
 	}
+	res.cc = filepath.Base(cc)
 	work, err := os.MkdirTemp(opts.TempDir, "varemara-build-")
 	if err != nil {
 		return res, errors.NewErr(TagWorkDirFailed, err)

@@ -61,6 +61,10 @@ func TestManifestFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			validators := slices.DeleteFunc(slices.Clone(m.Tools), func(tool ManifestTool) bool { return tool.Name != "varecheck" })
+			if checked := m.Checked != nil; checked != opts.Checked || checked != (len(validators) == 1 && validators[0].Version == "varecheck "+testVersion) {
+				t.Errorf("the manifest has %+v and the tools %+v", m.Checked, m.Tools)
+			}
 
 			want := map[string]bool{}
 			for _, f := range res.Set.Files() {
@@ -147,7 +151,7 @@ func TestManifestToolPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := &made{}
-	if err := m.tool(cc); err != nil {
+	if err := m.tool(cc, "--version"); err != nil {
 		t.Fatal(err)
 	}
 	if want := (ManifestTool{Name: "cc", Path: "~/bin/cc", SHA256: hashOf([]byte(text))}); len(m.tools) != 1 || m.tools[0] != want {
@@ -173,7 +177,7 @@ func TestManifestRoutes(t *testing.T) {
 		do    func() error
 		route string
 	}{
-		{"a C compiler that is gone", func() error { return (&made{}).tool(filepath.Join(dir, "none")) }, "made.tool.ManifestReadFailed"},
+		{"a C compiler that is gone", func() error { return (&made{}).tool(filepath.Join(dir, "none"), "--version") }, "made.tool.ManifestReadFailed"},
 		{"no list of headers", func() error { return (&made{}).headers(filepath.Join(dir, "none.o"), dir, "/work") }, "made.headers.ManifestReadFailed"},
 		{"a header that is gone", func() error { return (&made{}).headers(filepath.Join(dir, "gone.o"), dir, "/work") }, "made.headers.ManifestReadFailed"},
 		{"a C compiler that writes nothing", func() error {
@@ -205,8 +209,10 @@ func TestManifestRoutes(t *testing.T) {
 
 // TestManifestChecked: the result of a validator stands in the manifest, in the
 // place of the key among the others, and a manifest that was written is read back.
+// covers: VR-1978
 func TestManifestChecked(t *testing.T) {
-	res := &Result{Checked: &ManifestCheck{By: "varecheck 0.13.0", Functions: 212, NotShown: 1}, made: &made{inputs: &inputs{}}}
+	res := &Result{Validation: &Validation{Version: "0.13.0", Functions: 213, FunctionsShown: 212, Tables: 40, TablesShown: 38, Entries: 1, Taken: []string{"std/runtime/start_linux_amd64.s"}},
+		made: &made{inputs: &inputs{}}}
 	name := filepath.Join(t.TempDir(), "program")
 	if err := os.WriteFile(name, []byte("program"), 0o755); err != nil {
 		t.Fatal(err)
@@ -222,7 +228,7 @@ func TestManifestChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "{\n  \"checked\": {\n    \"by\": \"varecheck 0.13.0\",\n    \"functions\": 212,\n    \"not_shown\": 1\n  },\n  \"command\": ["
+	const want = "{\n  \"checked\": {\n    \"by\": \"varecheck 0.13.0\",\n    \"entries\": 1,\n    \"functions\": 212,\n    \"not_shown\": 3,\n    \"tables\": 38,\n    \"taken\": [\n      \"std/runtime/start_linux_amd64.s\"\n    ]\n  },\n  \"command\": ["
 	if !strings.HasPrefix(string(text), want) {
 		t.Errorf("the manifest starts with\n%s\nwant\n%s", text, want)
 	}

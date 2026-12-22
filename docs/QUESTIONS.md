@@ -8410,3 +8410,18 @@ A debugger that is started somewhere else than in the directory of the module no
 - **`docs/release/allowed_signers` is not there.** An empty file could be taken for one that says something.
 
 **If you choose otherwise.** The targets are the variable at the top of the script, and `-targets` names others.
+
+## 1307. The validator in the manifest, and the names of the files that it takes as written (2026-12-22, M32 with step 30.8)
+
+**The question.** Step 30.8 named the files of the lines `written` as the messages of a program name them (`brake/one_amd64.s`), and step 32.1 names every file that a build writes down by its place in the module. The two met in one file. The steps also leave open what the manifest has of the validator besides the count of functions, and what its command says about a validator that lies somewhere on the machine of the user.
+
+**What I chose.**
+- **One name for a file in everything that a build writes**: its place in the module (question 1301), in the lines `file` and `written` of the lowered form, in what `varecheck` prints and in the manifest. `-v` counts `1 C file of the root of the module` where it had the last part of the module's path.
+- **A file that the compiler wrote itself** (`start.c`, `threads.c`, the comparison with a header) has `compiler:` in front of its name. Without a directory `start.c` was enough to tell it apart; now a program may have a `start.c` in the root of its module.
+- **The manifest has the files that were taken as written**, the tables and the entries too, and not only the functions: what the validator did not look at is the part that somebody has to look at in another way. `not_shown` is 0 in every manifest, since no program is written otherwise; it stays because the example of the spec has it.
+- **The validator is a tool like the C compiler**, with its path, its version and the hash of its file.
+- **The command names a validator only when it lies in the module.** Any other path would be one of this machine. `manifest check` then takes the one beside the compiler, and a line says when it is another file.
+- **`manifest check` prints what the validator does not show any more**, and ends with 1, as a build does.
+- **`release.sh` asks `varecheck` for its version too**: a release whose two programs do not fit each other could not build with `-checked`.
+
+**If you choose otherwise.** `origin` in `internal/build/checked.go` makes the names, and `Validation.manifest` in `internal/build/manifest.go` the part of the manifest.

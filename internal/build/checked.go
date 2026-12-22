@@ -38,9 +38,18 @@ func (o *Options) checkedOptions() {
 
 // askValidator asks the validator for its version, and demands that of the
 // compiler. It fails with ValidatorMissing when there is none that can be
-// started, and with WrongValidator for one of another version.
+// started, with WrongValidator for one of another version, and with the tags of
+// made.tool.
 func (o *Options) askValidator() error {
-	out, err := exec.Command(o.Validator, "-version").Output()
+	// Its file, wherever the path of the user has it, for the manifest.
+	file, err := exec.LookPath(o.Validator)
+	if err == nil {
+		file, err = filepath.Abs(file)
+	}
+	var out []byte
+	if err == nil {
+		out, err = exec.Command(file, "-version").Output()
+	}
 	if err != nil {
 		removeProgram(o.Output) // what an earlier build left would pass for a checked program
 		return errors.NewErrf(TagValidatorMissing, "-checked needs the validator varecheck beside the compiler, or the one that -validator names (go build -o <file> ./cmd/varecheck makes it): %w", err).SetMetadata("validator", o.Validator)
@@ -49,7 +58,7 @@ func (o *Options) askValidator() error {
 		removeProgram(o.Output)
 		return errors.New(TagWrongValidator, "the validator is not that of this version of the compiler: it says "+strconv.Quote(got)+" and not "+strconv.Quote(want), "validator", o.Validator)
 	}
-	return nil
+	return o.made.tool(file, "-version")
 }
 
 // origin is what the validator has to know of the build besides the two files:

@@ -1512,7 +1512,6 @@ VR-1941	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-1942	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1943	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1968	front	no test names it yet
-VR-1978	front	waits for the validator in the manifest (M32 fix)
 VR-2012	front	waits for step 31.8 (the runtime and the library in the profile)
 VR-2072	c	no test names it yet
 VR-2095	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only

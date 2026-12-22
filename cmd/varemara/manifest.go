@@ -25,18 +25,18 @@ var silentFlags = map[string]bool{"manifest": true, "v": true, "timings": true, 
 
 // pathFlags are the flags of build whose value is a path, which a manifest has
 // from the directory of the module (build.Result.Named).
-var pathFlags = map[string]bool{"o": true, "keep": true}
+var pathFlags = map[string]bool{"o": true, "keep": true, "validator": true}
 
 // manifestCommand returns the command that makes the build again, as its manifest
 // has it: "build", the flags in the order of their names, and the package. A flag
 // is as it was given, but for the ones of silentFlags; the backend, the C
 // compiler that ran and the output are named when the flags left them open, and
 // the features of "-cpu native" are named one by one, so that the command does not
-// depend on the machine.
+// depend on the machine. A validator that does not lie in the module is not named.
 func manifestCommand(fs *flag.FlagSet, opts build.Options, res *build.Result) []string {
 	flags := map[string]string{"backend": opts.Backend, "o": opts.Output}
-	if tools := res.Tools(); len(tools) > 0 {
-		flags["cc"] = tools[0].Name
+	if cc := res.CC(); cc != "" {
+		flags["cc"] = cc
 	}
 	switches := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) {
@@ -49,6 +49,11 @@ func manifestCommand(fs *flag.FlagSet, opts build.Options, res *build.Result) []
 			flags[f.Name] = f.Value.String()
 		}
 	})
+	if name := flags["validator"]; name != "" && !res.InModule(name) {
+		// Another machine has the one beside its compiler, and the hash of this one
+		// says whether they are the same.
+		delete(flags, "validator")
+	}
 	if flags["cpu"] == "native" {
 		flags["cpu"] = strings.Join(opts.CPU.Names(), ",")
 		if flags["cpu"] == "" {
@@ -120,8 +125,8 @@ func buildManifest(fs *flag.FlagSet, opts build.Options, res *build.Result) (*bu
 // that the manifest is of: it builds again, with the command of the manifest and
 // into a temporary directory, and writes a line for each part of the build whose
 // hash is another one (build.Manifest.Differences). The exit code is
-// exitDiagnostics when it wrote a line, or when the program has a mistake now. It
-// fails with ManifestUsage, with the tags of build.ReadManifest, and with those
+// exitDiagnostics when it wrote a line, when the program has a mistake now, or
+// when the validator does not show all of it. It fails with ManifestUsage, with the tags of build.ReadManifest, and with those
 // of a build.
 func cmdManifest(args []string, stdout, stderr io.Writer) (int, error) {
 	if len(args) != 2 || args[0] != "check" {
@@ -153,6 +158,11 @@ func cmdManifest(args []string, stdout, stderr io.Writer) (int, error) {
 	if strings.Contains(opts.CC, "/") {
 		again.CC = filepath.Join(mod.Dir, filepath.FromSlash(opts.CC))
 	}
+	fs.Visit(func(f *flag.Flag) { // one that the command does not name lies beside the compiler
+		if f.Name == "validator" {
+			again.Validator = filepath.Join(mod.Dir, filepath.FromSlash(opts.Validator))
+		}
+	})
 	// The outputs have their places below work, which take the place of the
 	// module.
 	again.Output = filepath.Join(work, filepath.FromSlash(opts.Output))
@@ -171,7 +181,8 @@ func cmdManifest(args []string, stdout, stderr io.Writer) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
-	differences := was.Differences(now, buildErr == nil && res.Diags.Len() == 0)
+	notShown := res.Validation != nil && !res.Validation.Shown()
+	differences := was.Differences(now, buildErr == nil && res.Diags.Len() == 0 && !notShown)
 	for _, line := range differences {
 		if _, err := fmt.Fprintln(stdout, line); err != nil {
 			return exitError, errors.NewErr(tagOutputWriteFailed, err)
@@ -183,6 +194,12 @@ func cmdManifest(args []string, stdout, stderr io.Writer) (int, error) {
 	if res.Diags.Len() > 0 {
 		res.Diags.Sort(res.Set)
 		if err := res.Diags.Print(stderr, res.Set); err != nil {
+			return exitError, err
+		}
+		return exitDiagnostics, nil
+	}
+	if notShown {
+		if err := sayNotShown(stderr, res.Validation); err != nil {
 			return exitError, err
 		}
 		return exitDiagnostics, nil

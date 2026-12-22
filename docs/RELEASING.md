@@ -21,7 +21,7 @@ You need the repository with the tag of the version, a Go toolchain, `git` and `
    scripts/release.sh 0.13.0
    ```
 
-   The files go to `release/0.13.0/`, which git ignores: `varemara-0.13.0-<system>-<processor>` for Linux and macOS on x86-64 and arm64 and for Windows on x86-64 (with `.exe`), the same for `varecheck` when the repository has it, and `SHA256SUMS`. Everything is built twice, the second time in a fresh clone and with nothing that Go kept from the first; the script stops when a file differs, when the tree is not that of the tag, and when the compiler says another version than the tag.
+   The files go to `release/0.13.0/`, which git ignores: `varemara-0.13.0-<system>-<processor>` for Linux and macOS on x86-64 and arm64 and for Windows on x86-64 (with `.exe`), the same for `varecheck`, the validator that a build with `-checked` starts (SPEC §22.4), and `SHA256SUMS`. Everything is built twice, the second time in a fresh clone and with nothing that Go kept from the first; the script stops when a file differs, when the tree is not that of the tag, and when the compiler or the validator says another version than the tag.
 
    The bytes depend on the Go toolchain. `varemara version -v` of a file names it. Say in the notes of the release which one it was, so that others can build the same.
 
@@ -70,6 +70,8 @@ It ends with 0 when the files are those of the checksums and the signature is go
 sha256sum --check --ignore-missing SHA256SUMS
 ssh-keygen -Y verify -f allowed_signers -I varemara-release -n varemara -s SHA256SUMS.sig < SHA256SUMS
 ```
+
+The compiler looks for the validator beside itself, under the name `varecheck` (`varecheck.exe` on Windows), so give the two files their short names in one directory, or name the other one with `-validator`. It takes one of its own version alone.
 
 Take `allowed_signers` from a clone of the repository that you trust, and not from where the release lies.
 

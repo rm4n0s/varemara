@@ -7,8 +7,8 @@
 # without its v: "scripts/release.sh 0.13.0" builds the tag v0.13.0. The files go to
 # release/<version>/ without -o, a directory that must not be there yet.
 #
-# The tree must stand on the tag and have no changes, and the compiler must say
-# that it has the version. Everything is built twice, the second time in a fresh
+# The tree must stand on the tag and have no changes, and the compiler and
+# varecheck must say that they have the version. Everything is built twice, the second time in a fresh
 # clone in another directory and with nothing that Go kept from the first; when a
 # file is not the same both times the script stops and writes no release.
 #
@@ -89,6 +89,12 @@ build() {
 (cd "$root" && env -u GOOS -u GOARCH ./scripts/build.sh -o "$work/here" ./cmd/varemara)
 says=$("$work/here" version | head -n 1)
 [ "$says" = "varemara $version" ] || fail "the compiler says \"$says\", and the tag is v$version"
+if [ -d cmd/varecheck ]; then
+    # The compiler takes a validator of its own version alone.
+    (cd "$root" && env -u GOOS -u GOARCH ./scripts/build.sh -o "$work/validator" ./cmd/varecheck)
+    says=$("$work/validator" -version)
+    [ "$says" = "varecheck $version" ] || fail "the validator says \"$says\", and the tag is v$version"
+fi
 
 build "$root" "$work/first"
 

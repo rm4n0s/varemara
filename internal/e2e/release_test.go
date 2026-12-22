@@ -68,11 +68,7 @@ func TestRelease(t *testing.T) {
 		names = append(names, e.Name())
 	}
 	want = append(want, "SHA256SUMS")
-	commands := []string{"varemara"}
-	if _, err := os.Stat("../../cmd/varecheck"); err == nil {
-		commands = append(commands, "varecheck")
-	}
-	for _, command := range commands {
+	for _, command := range []string{"varemara", "varecheck"} {
 		want = append(want, command+"-"+version+"-linux-amd64", command+"-"+version+"-windows-amd64.exe")
 	}
 	slices.Sort(want)
@@ -90,6 +86,9 @@ func TestRelease(t *testing.T) {
 	lines := versionLines(t, filepath.Join(dir, "varemara-"+version+"-linux-amd64"))
 	if commit := testutil.Git(t, clone, "rev-parse", "HEAD"); lines["commit"] != commit+" (no changes)" {
 		t.Errorf("the compiler of the release says commit: %s, want %s", lines["commit"], commit)
+	}
+	if says, err := exec.Command(filepath.Join(dir, "varecheck-"+version+"-linux-amd64"), "-version").Output(); err != nil || string(says) != "varecheck "+version+"\n" {
+		t.Errorf("the validator of the release says %q (%v)", says, err)
 	}
 	head, err := os.ReadFile(filepath.Join(dir, "varemara-"+version+"-windows-amd64.exe"))
 	if err != nil || !bytes.HasPrefix(head, []byte("MZ")) {
@@ -209,6 +208,18 @@ chmod +x "$out"
 		{"a version with a v", build, nil, []string{"v1.2.3"}, 1, "the version is written as 0.13.0, without a v"},
 		{"no tag", build, nil, []string{"1.2.4"}, 1, "there is no tag v1.2.4"},
 		{"a tag of another version", build, func(t *testing.T, dir string) { testutil.Git(t, dir, "tag", "v1.3.0") }, []string{"1.3.0"}, 1, `the compiler says "varemara 1.2.3", and the tag is v1.3.0`},
+		{"a validator of another version", build, func(t *testing.T, dir string) {
+			if err := os.MkdirAll(filepath.Join(dir, "cmd", "varecheck"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "cmd", "varecheck", "main.go"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, dir, "add", "-A")
+			testutil.Git(t, dir, "commit", "-q", "-m", "Two")
+			testutil.Git(t, dir, "tag", "-d", "v1.2.3")
+			testutil.Git(t, dir, "tag", "v1.2.3")
+		}, []string{"1.2.3"}, 1, `the validator says "varemara 1.2.3", and the tag is v1.2.3`},
 		{"a commit behind the tag", build, func(t *testing.T, dir string) { testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "Two") }, []string{"1.2.3"}, 1, "the tree does not stand on the tag v1.2.3"},
 		{"a file more", build, func(t *testing.T, dir string) {
 			if err := os.WriteFile(filepath.Join(dir, "more"), nil, 0o644); err != nil {
