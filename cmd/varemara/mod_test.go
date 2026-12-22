@@ -191,3 +191,28 @@ func TestDevModGraph(t *testing.T) {
 		t.Errorf("exit %d for two directories", code)
 	}
 }
+
+// TestModulesChangedRequire: a module that a line replace takes from a directory
+// asks for another version of a third one. The program that the cache has was
+// made with the first, and is not taken. The same holds for the vare.mod of a
+// module that was not on the machine and now is.
+// covers: VR-1465
+func TestModulesChangedRequire(t *testing.T) {
+	w := newModWorld(t)
+	local := filepath.Join(filepath.Dir(w.app), "local")
+	require := func(version string) {
+		putFiles(t, local, map[string]string{"vare.mod": "module example.org/local\nrequire example.org/b " + version + "\n"})
+	}
+	require("v1.1.0")
+	putFiles(t, w.app, map[string]string{
+		"vare.mod":  "module example.org/app\nrequire example.org/local v0.0.0\nreplace example.org/local => ../local\n",
+		"main.vare": "package main\n\nimport \"example.org/b/lower\"\n\nfunc main() {\n\tprintln(lower.Name())\n}\n",
+	})
+	w.writeSum(t, "example.org/b@v1.1.0", "example.org/b@v1.2.0")
+	for _, version := range []string{"v1.1.0", "v1.1.0", "v1.2.0"} {
+		require(version)
+		if code, _, stderr := runCommand("run", "-backend", "native", w.app); code != exitOK || stderr != "b "+version+"\n" {
+			t.Errorf("with b %s: exit %d, stderr %q", version, code, stderr)
+		}
+	}
+}

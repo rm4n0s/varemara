@@ -39,8 +39,12 @@ const VendorDir = "vendor"
 // It fails with ModuleFileMissing for a directory that has no vare.mod,
 // BadModFile for one that cannot be read, and ModulePathMismatch for one whose
 // line module is another path than the one that asked for it.
-func Resolve(root string, file *File, modDir string) ([]Module, error) {
-	r := &diskReqs{root: root, file: file, modDir: modDir, where: map[Version]Module{}}
+//
+// Each function of notes is told every file that the choice depends on: the
+// vare.mod of each module that was asked for, with its content, and nil for the
+// one of a module that is not on the machine.
+func Resolve(root string, file *File, modDir string, notes ...func(name string, content []byte)) ([]Module, error) {
+	r := &diskReqs{root: root, file: file, modDir: modDir, where: map[Version]Module{}, notes: notes}
 	main := Version{Path: file.Module}
 	list, err := BuildList([]Version{main}, r)
 	if err != nil {
@@ -62,6 +66,13 @@ type diskReqs struct {
 	root, modDir string
 	file         *File
 	where        map[Version]Module
+	notes        []func(name string, content []byte)
+}
+
+func (r *diskReqs) note(name string, content []byte) {
+	for _, note := range r.notes {
+		note(name, content)
+	}
 }
 
 // locate returns where the module at the version is, and notes it.
@@ -98,10 +109,11 @@ func (r *diskReqs) Required(m Version) ([]Version, error) {
 		return requireList(r.file), nil
 	}
 	loc := r.locate(m)
+	name := filepath.Join(loc.Dir, FileName)
 	if loc.Missing {
+		r.note(name, nil)
 		return nil, nil
 	}
-	name := filepath.Join(loc.Dir, FileName)
 	content, err := os.ReadFile(name)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -109,6 +121,7 @@ func (r *diskReqs) Required(m Version) ([]Version, error) {
 		}
 		return nil, errors.NewErr(TagBadModFile, err).SetMetadata("module", m.Path, "version", m.Version, "file", name)
 	}
+	r.note(name, content)
 	f, errs := ParseModFile(content)
 	if len(errs) > 0 {
 		return nil, errors.New(TagBadModFile, fmt.Sprintf("%s:%d: %s", name, errs[0].Line, errs[0].Msg), "module", m.Path, "version", m.Version, "file", name, "line", errs[0].Line)

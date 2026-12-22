@@ -42,7 +42,13 @@ func (c *Config) loadDeps(mod *Module, set *source.Set, diags *source.Diagnostic
 			return nil, err
 		}
 	}
-	list, err := modpkg.Resolve(mod.Dir, mod.File, dir)
+	list, err := modpkg.Resolve(mod.Dir, mod.File, dir, func(name string, content []byte) {
+		if content == nil {
+			c.inputs.add(inputMissing, name, "")
+		} else {
+			c.inputs.file(name, content)
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
