@@ -17,7 +17,7 @@ import (
 // format and nothing else.
 
 // fileHead is the first line of a file, with the version of the format.
-const fileHead = "varemara lowered 1"
+const fileHead = "varemara lowered 2"
 
 // The words that stand for a type; a struct with such a name is quoted.
 var typeWords = map[string]Type{
@@ -130,6 +130,18 @@ func isWord(c byte) bool {
 
 func (f *fileWriter) program(p *Program) {
 	f.line(fileHead)
+	if p.Origin.Target != "" {
+		f.line("target ", strconv.QuoteToASCII(p.Origin.Target))
+	}
+	if p.Origin.Entry != "" {
+		f.line("entry ", strconv.QuoteToASCII(p.Origin.Entry))
+	}
+	if p.Origin.Base != 0 {
+		f.line("base ", strconv.FormatUint(p.Origin.Base, 10))
+	}
+	for _, name := range p.Origin.Files {
+		f.line("written ", strconv.QuoteToASCII(name))
+	}
 	for _, file := range f.set.Files() {
 		// The set of a test has some files twice: the package, and the package
 		// with its tests.

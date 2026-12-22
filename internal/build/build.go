@@ -10,7 +10,6 @@ import (
 
 	"github.com/rm4n0s/errors"
 
-	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -70,6 +69,8 @@ type Options struct {
 	NoFate        bool          // -no-fate: the program is built without its grow statements (SPEC §10.4)
 	StrictC       bool          // -strict-c: the C backend writes the C of the rules SC-1 to SC-12 (SPEC §22.11)
 	Checked       bool          // -checked: the checked mode (SPEC §22.4), which decides about NoSIMD, StrictC, Debug and Cache itself
+	Validator     string        // with Checked: the validator, varecheck, which says whether the program is what its lowered form says (SPEC §22.5)
+	Version       string        // with Checked: the version of the compiler, which is to be that of Validator
 	Debug         bool          // -debug: the program has what a debugger reads (SPEC §25.5): the lines, the functions and the frames, natively; the C compiler's -g through C
 	Library       bool          // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool          // the program of "varemara test": the package of Dir with its tests (LoadTest)
@@ -97,6 +98,12 @@ type Result struct {
 	// has none, which is every program but the one of a test with
 	// MemSites, and for one that came from the cache.
 	Sites int
+
+	// Validation is what the validator said of the program, with Checked.
+	// When it could not show everything (Shown), no program was written.
+	Validation *Validation
+
+	linkedBy string // the C compiler that links a native program with C
 }
 
 // Build makes a program of the package main at opts.Dir, or with
@@ -119,6 +126,11 @@ func Build(opts Options) (*Result, error) {
 	}
 	opts.Backend = opts.ChooseBackend()
 	opts.checkedOptions()
+	if opts.Checked {
+		if err := opts.askValidator(); err != nil {
+			return res, err
+		}
+	}
 	isNative := opts.Backend == BackendNative
 	if isNative && opts.Target != TargetFreestanding {
 		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
@@ -235,17 +247,37 @@ func Build(opts Options) (*Result, error) {
 	if res.Diags.Len() > 0 {
 		return res, nil
 	}
-	positions := res.Set
-	if opts.Checked {
-		if prog, positions, err = throughFile(opts, prog, res.Set); err != nil {
+	var added libraryObjects
+	if isNative {
+		opts.Timings.start(StageGenerate)
+		if added, err = assembleLibrary(opts, prog, !withC && !freestanding, res); err != nil || res.Diags.Len() > 0 {
 			return res, err
 		}
 	}
-	if freestanding && isNative {
-		return res, buildFreestanding(opts, pkgs, prog, res)
+	positions := res.Set
+	var toCheck *handedOver
+	if opts.Checked {
+		if prog.Origin, err = opts.origin(pkgs, prog, res.Set, isNative, withC); err != nil {
+			return res, err
+		}
+		if toCheck, prog, positions, err = throughFile(opts, prog, res.Set); err != nil {
+			return res, err
+		}
+		defer toCheck.close()
 	}
-	if !withC {
-		if err := buildNative(opts, pkgs, prog, res); err != nil {
+	if isNative && (freestanding || !withC) {
+		if opts.Checked {
+			return res, toCheck.nativeProgram(opts, func(opts Options) error {
+				if freestanding {
+					return buildFreestanding(opts, pkgs, prog, added, res)
+				}
+				return buildNative(opts, pkgs, prog, added, res)
+			}, res)
+		}
+		if freestanding {
+			return res, buildFreestanding(opts, pkgs, prog, added, res)
+		}
+		if err := buildNative(opts, pkgs, prog, added, res); err != nil {
 			return res, err
 		}
 		if cached != nil && res.Diags.Len() == 0 {
@@ -274,7 +306,8 @@ func Build(opts Options) (*Result, error) {
 		opts.Timings.start(StageWriteC)
 	}
 	mode := opts.mode()
-	apart := mode == ModeRelease && hasCrypto(prog)
+	crypto := mode == ModeRelease && hasCrypto(prog)
+	apart := crypto && !opts.Checked // the validator reads one file
 	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode]}
 	srcs, err := writeParts(work, prog, unit, apart, written)
 	if err != nil {
@@ -291,13 +324,23 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 
+	if opts.Checked {
+		what := "-c"
+		if isNative {
+			what, res.linkedBy = "-native", cc
+		}
+		if shown, err := toCheck.validate(opts, what, srcs[0], res); err != nil || !shown {
+			return res, err
+		}
+	}
+
 	opts.Timings.start(StageCompileC)
 	if freestanding {
 		assembled, err := writeAssembly(work, pkgs)
 		if err != nil {
 			return res, err
 		}
-		return res, freestandingC(cc, mode, work, opts, srcs, assembled)
+		return res, freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart)
 	}
 	cfiles, err := cFiles(pkgs)
 	if err != nil {
@@ -318,15 +361,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	var extra []*asm.Object
-	if isNative {
-		// The call by the address of a function, which the C backend
-		// writes in C.
-		if extra, err = reflectCallObjects(opts.Loader.Std, prog, res); err != nil || res.Diags.Len() > 0 {
-			return res, err
-		}
-	}
-	assembled, err := writeAssembly(work, pkgs, extra...)
+	assembled, err := writeAssembly(work, pkgs, added.calls...)
 	if err != nil {
 		return res, err
 	}
@@ -354,6 +389,9 @@ func Build(opts Options) (*Result, error) {
 	}
 	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
 		return res, err
+	}
+	if crypto && !apart {
+		flags = cryptoFlags(flags)
 	}
 	return res, RunCC(cc, flags, srcs, opts.Output)
 }

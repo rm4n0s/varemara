@@ -58,19 +58,9 @@ const sigreturnExtern = "vr_sigreturn"
 // It is for a program that does not use C; writeObject is for the others. It
 // fails with the tags of native.Compile, with PackageReadFailed and with
 // ExeWriteFailed. A mistake in an assembly file is a diagnostic.
-func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result) error {
+func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, res *Result) error {
 	opts.Timings.start(StageGenerate)
-	signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
-	objects, err := runtimeObjects(opts.Loader.Std, prog.Thread != nil, signals, res)
-	if err != nil || res.Diags.Len() > 0 {
-		return err
-	}
-	calls, err := reflectCallObjects(opts.Loader.Std, prog, res)
-	if err != nil || res.Diags.Len() > 0 {
-		return err
-	}
-	objects = append(objects, calls...)
-	img, err := native.Compile(prog, native.Objects{Runtime: objects, Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil {
 		return err
 	}
@@ -81,6 +71,28 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result
 		}
 	}
 	return writeExecutable(opts.Output, img, obj.ExeOptions{})
+}
+
+// libraryObjects are the assembly files of the library that the native backend
+// adds to a program besides those of its packages.
+type libraryObjects struct {
+	runtime []*asm.Object // the layer to the system, for a program that no C compiler links
+	calls   []*asm.Object // the call by the address of a function, when the program has it
+}
+
+// assembleLibrary assembles them. It fails with PackageReadFailed; a mistake in
+// a file is a diagnostic.
+func assembleLibrary(opts Options, prog *lower.Program, alone bool, res *Result) (libraryObjects, error) {
+	var added libraryObjects
+	var err error
+	if alone {
+		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
+		if added.runtime, err = runtimeObjects(opts.Loader.Std, prog.Thread != nil, signals, res); err != nil {
+			return added, err
+		}
+	}
+	added.calls, err = reflectCallObjects(opts.Loader.Std, prog, res)
+	return added, err
 }
 
 // assembly returns the assembly files of the packages.

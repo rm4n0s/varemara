@@ -251,6 +251,8 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: the checked mode for another processor", []string{"build", "-checked", "-cpu", "pmull,sha2", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
 		{"build: strict C for another processor", []string{"build", "-strict-c", "-cpu", "pmull,sha2", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
 		{"build: the checked mode for a debugger", []string{"build", "-checked", "-debug", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
+		{"build: a validator without the checked mode", []string{"build", "-validator", "varecheck", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
+		{"build: the checked mode without a validator", []string{"build", "-checked", "-validator", buildData + "none", buildData + "app"}, build.TagValidatorMissing, "dispatch->cmdBuild->runBuild->Build->Options.askValidator.ValidatorMissing"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
 		{"run: freestanding", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags->freestandingFlags.BuildUsage"},

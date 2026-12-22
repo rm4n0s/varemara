@@ -1,6 +1,6 @@
 # The lowered form as a file
 
-The lowered form (SPEC §16.2) is a program with everything that is special to Varemara written out as plain operations. In the checked mode (SPEC §22.4) the compiler writes it into a file, the backend reads the program from that file and from nothing else, and so does the validator. This document is the format of the file, version 1. `internal/lower` writes it (`WriteFile`) and reads it (`ReadFile`); a file that was read and is written again is the same, byte for byte.
+The lowered form (SPEC §16.2) is a program with everything that is special to Varemara written out as plain operations. In the checked mode (SPEC §22.4) the compiler writes it into a file, the backend reads the program from that file and from nothing else, and so does the validator. This document is the format of the file, version 2. `internal/lower` writes it (`WriteFile`) and reads it (`ReadFile`); a file that was read and is written again is the same, byte for byte.
 
 `varemara build -checked -keep <dir>` leaves the file in `<dir>`, with the name of the program and `.low` behind it.
 
@@ -26,10 +26,10 @@ func clamp(xs *[4]int64, i int) int64 {
 }
 ```
 
-is this file, without the seven types of the runtime that every file starts with (the last line counts them):
+is this file, without the lines `target` and `written` about its build and the seven types of the runtime that every file starts with (the last line counts them):
 
 ```lowered
-varemara lowered 1
+varemara lowered 2
 file 1 "main.vare"
 type main_Pair size 16 align 8 {
 	small int8 at 0
@@ -53,10 +53,13 @@ end 8 0 1 1
 
 ## Lines
 
-The file is text in ASCII. Every line ends with a line feed, and says one thing; the tabs in front of it show how deep it stands and mean nothing. The first line is `varemara lowered 1`, with the version of the format. A reader refuses any other.
+The file is text in ASCII. Every line ends with a line feed, and says one thing; the tabs in front of it show how deep it stands and mean nothing. The first line is `varemara lowered 2`, with the version of the format. A reader refuses any other.
 
 | A line starts with | and says |
 |---|---|
+| `target <text>` | the system and the processor that the program is built for, as `-target` names them; a program for the machine of the compiler has the name of that machine |
+| `entry <text>`, `base <n>` | what `-entry` and `-base` said (SPEC §13.1): the function that a freestanding program starts in and its address in memory. There is no line without the flag |
+| `written <text>` | an assembly file or a C file that is a part of the program and is not made of this file: those of the packages, those of the runtime, and those that the compiler puts beside an object file or beside the C |
 | `file <n> <name>` | the source file with the number n, from 1, for the positions |
 | `type <name> size <n> align <n> ... {` | a struct (Types); its fields follow, a line for each, up to `}` |
 | `data @<symbol> <text>` | constant bytes |

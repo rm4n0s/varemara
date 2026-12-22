@@ -10,7 +10,7 @@ import (
 // TestTypes gives the check one statement at a time, with parts that fit and
 // with parts that do not.
 func TestTypes(t *testing.T) {
-	const head = `varemara lowered 1
+	const head = `varemara lowered 2
 file 1 "main.vare"
 type Pair size 16 align 8 {
 	small int8 at 0

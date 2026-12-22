@@ -210,8 +210,9 @@ func TestFile(t *testing.T) {
 
 // TestLayouts gives the validator a lowered form with another layout for a
 // struct of SPEC §21.
+// covers: VR-1984
 func TestLayouts(t *testing.T) {
-	const low = "varemara lowered 1\nfile 1 \"x\"\ntype String size 16 align 8 builtin {\n\tdata *uint8 at 0\n\tlen int64 at 8\n}\n" +
+	const low = "varemara lowered 2\nfile 1 \"x\"\ntype String size 16 align 8 builtin {\n\tdata *uint8 at 0\n\tlen int64 at 8\n}\n" +
 		"type runtime_Tag size 40 align 8 {\n\tName String at 0\n\tFunc String at 16\n\tPkg ptr at 32\n}\nend 2 0 0 0\n"
 	p, err := lowered.Read([]byte(low))
 	if err != nil {
@@ -277,4 +278,28 @@ func TestKernel(t *testing.T) {
 	}
 	demand(t, e.says(p, Options{}), "-entry was not given")
 	demand(t, e.says(p, Options{Entry: "start64"}), "and start64 lies at")
+
+	// Built with -cover, it has names for its counters.
+	b = testbuild.Build(t, testbuild.Compiler(t), filepath.Join(testbuild.Root(t), "examples", "kernel"),
+		"-target", "freestanding/amd64", "-entry", "start32", "-base", "0x100000", "-cover")
+	p, img = read(t, b.Lowered, b.Native)
+	o := Options{Entry: "start32", Base: 0x100000}
+	good := &edit{t, img.File, img.File.Raw}
+	if list := good.says(p, o); len(list) > 0 {
+		t.Fatalf("the kernel with counters is not shown:\n%s", strings.Join(list, "\n"))
+	}
+	for _, c := range []struct {
+		name, symbol, why string
+		change            func(raw []byte, at int)
+	}{
+		{"the start of the counters", "vr_cover_start", "the name vr_cover_start does not stand for the address", func(raw []byte, at int) { raw[at+8] += 8 }},
+		{"their end", "vr_cover_end", "the name vr_cover_end does not stand for the address", func(raw []byte, at int) { raw[at+8] -= 8 }},
+		{"a name for this file alone", "vr_cover_table", "the name vr_cover_table of runtime_cover_positions cannot be used from outside", func(raw []byte, at int) { raw[at+4] &= 15 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := &edit{t, img.File, slices.Clone(img.File.Raw)}
+			c.change(x.raw, x.symbol(c.symbol))
+			demand(t, x.says(p, o), c.why)
+		})
+	}
 }

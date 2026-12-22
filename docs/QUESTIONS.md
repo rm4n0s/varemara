@@ -7871,3 +7871,17 @@ This is weaker than what §22.5 says: a difference between the manual and this p
 - **The calls by address for `reflect`** are compared with a text that follows from the lines `shape`. `SHAPES-c.md` only named them; the rule is in it now, written from what the compiler writes.
 
 **If you choose otherwise.** To work out the head, the parser would need the rest of the operators of C, conditions and loops with numbers: the terms have what the short functions need, and the loops of `vr_sqrt` and `vr_bitlen_u64` would need a proof of their own.
+
+## 953. What a build with `-checked` leaves and builds (2026-12-22, step 30.8)
+
+**The question.** The step says what the validator is asked and that a build that is not shown leaves no output file. It does not say what happens to the file of an earlier build, how a release with functions of `crypto`, which is two files of C, is checked (question 1105), and what `taken` is when the validator knows functions and not files.
+
+**What I chose.**
+- **A native program is written under the name `<output>.unchecked`** and gets its own name when the validator has shown it, so that there is no moment in which an unchecked program has the name of the output. The file of an earlier build is taken away after a failed check and when the validator is missing or fails: it would pass for the result of the build. A program with mistakes leaves it, as every build does.
+- **The C is checked before the C compiler reads it**, and an object file before the C compiler links it.
+- **The checked mode writes one file of C**, and a release with functions of `crypto` builds all of it with the flags of those packages (`-O1`, no vectors). The other way is to let `varecheck` read two files and the names that they share. The whole program at `-O1` is slower, which the checked mode is anyway, and the code with secrets keeps its flags.
+- **The files that are taken as written stand in the lowered form** (lines `written`), since only the compiler knows them. The compiler's own C beside a program counts too: `start.c`, `threads.c`, and the file that compares the declarations with a header. The format of the file is version 2 now.
+- **`varecheck` has no flags `-entry` and `-base` any more**: the lowered form has them.
+- **`-v` of `varemara test` says nothing of the check**: there the flag is about the tests.
+
+**If you choose otherwise.** `internal/build/checked.go` has all of it but the flags of `crypto`, which are in `Build` and `freestandingC`.

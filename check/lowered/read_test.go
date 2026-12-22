@@ -51,6 +51,7 @@ func TestReadBack(t *testing.T) {
 
 // TestDocument reads the example of LOWERED.md, with the types of the runtime
 // that it needs and leaves out.
+// covers: VR-1984
 func TestDocument(t *testing.T) {
 	text, err := os.ReadFile(filepath.Join("..", "..", "docs", "qualification", "LOWERED.md"))
 	if err != nil {
@@ -82,8 +83,12 @@ func TestDamage(t *testing.T) {
 		old, new string
 		route    string
 	}{
-		{"another version", "varemara lowered 1", "varemara lowered 2", "Read.UnknownVersion"},
-		{"a file of something else", "varemara lowered 1\n", "", "Read.UnknownVersion"},
+		{"another version", "varemara lowered 2", "varemara lowered 1", "Read.UnknownVersion"},
+		{"a file of something else", "varemara lowered 2\n", "", "Read.UnknownVersion"},
+		{"two entries", "entry \"handler\"\n", "entry \"handler\"\nentry \"handler\"\n", "Read->reader.heads.WrongOrder"},
+		{"an entry behind the files", "\ntype ", "\nentry \"handler\"\ntype ", "Read->reader.heads.WrongOrder"},
+		{"an address that is too large", "base 1844674407", "base 9844674407", "Read->reader.heads->reader.address.UnexpectedText"},
+		{"an address with zeros in front", "base ", "base 0", "Read->reader.heads->reader.address.UnexpectedText"},
 		{"a character outside ASCII", "hell", "hellö", "Read.NotASCII"},
 		{"no end of the last line", "end 8 2 9 5\n", "end 8 2 9 5", "Read.CutOff"},
 		{"no last line", "end 8 2 9 5\n", "", "Read.CutOff"},

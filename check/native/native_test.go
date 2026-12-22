@@ -234,6 +234,7 @@ func shapeBlocks(t *testing.T) (around string, blocks [][2]string) {
 // TestShapes compares the function of every block of the shapes document with
 // the instructions beside it, which as assembled: the document and the
 // validator say the same, without the compiler between them.
+// covers: VR-1964 VR-1984
 func TestShapes(t *testing.T) {
 	around, blocks := shapeBlocks(t)
 	p, img := assembleBlocks(t, around, blocks)
@@ -286,7 +287,7 @@ func assembleBlocks(t *testing.T, around string, blocks [][2]string) (*lowered.P
 	t.Helper()
 	testbuild.NeedTools(t, "as")
 	declared, check, _ := strings.Cut(around, "\ncheck ")
-	low := "varemara lowered 1\nfile 1 \"shapes\"\n" + "type Context size 8 align 8 builtin {\n\troute ptr at 0\n}\n" + declared + "\n"
+	low := "varemara lowered 2\nfile 1 \"shapes\"\n" + "type Context size 8 align 8 builtin {\n\troute ptr at 0\n}\n" + declared + "\n"
 	asm := ".intel_syntax noprefix\n.text\n"
 	for i, b := range blocks {
 		low += b[0]

@@ -372,6 +372,14 @@ func (t *Terms) Sign(size int, x *Term) *Term {
 		}
 		return t.Sign(size, x.X)
 	}
+	switch x.Op { // D
+	case Conjunction:
+		return t.And(t.Sign(size, x.X), t.Sign(size, x.Y))
+	case Disjunction:
+		return t.Or(t.Sign(size, x.X), t.Sign(size, x.Y))
+	case Choice:
+		return t.Choose(x.X, t.Sign(size, x.Y), t.Sign(size, x.Z))
+	}
 	return t.make(Signs, size, 0, 64, x, nil, nil)
 }
 

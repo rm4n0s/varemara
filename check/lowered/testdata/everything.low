@@ -1,4 +1,9 @@
-varemara lowered 1
+varemara lowered 2
+target "linux/amd64"
+entry "handler"
+base 18446744073709547520
+written "std/runtime/start_linux_amd64.s"
+written "main/\u03b8.c"
 file 1 "main.vare"
 file 2 "other \"one\".vare"
 type String size 16 align 8 builtin {
@@ -36,7 +41,7 @@ type "int8" size 8 align 4 {
 data @hello "hell\u00f6\x00\xff\"\\\n\t"
 data @"\u03b8" ""
 global @limits main_Pair = list(main_Pair, -1:int8, 100)
-global @count int64
+global @count int64 name "first" name "\u03b8 1" endname "last"
 global @table [3]*main_Pair readonly = list([3]*main_Pair, &@limits, _, nil:*main_Pair)
 global @text String readonly = list(String, data(@hello), 10)
 global @code func(*Context, int64) void readonly = fn(@handler)

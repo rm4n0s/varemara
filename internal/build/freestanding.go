@@ -103,14 +103,9 @@ func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 
 // buildFreestanding writes the program natively: as an object file, or as an
 // executable when the options name its entry.
-func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *Result) error {
+func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, res *Result) error {
 	opts.Timings.start(StageGenerate)
-	objects := assembly(pkgs)
-	calls, err := reflectCallObjects(opts.Loader.Std, prog, res)
-	if err != nil || res.Diags.Len() > 0 {
-		return err
-	}
-	objects = append(objects, calls...)
+	objects := append(assembly(pkgs), added.calls...)
 	if opts.Entry != "" {
 		exe := obj.ExeOptions{Base: opts.Base}
 		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
@@ -158,8 +153,9 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *
 const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 
 // freestandingC builds the program through C into one object file: program.c
-// in the directory work, joined with the object files of its assembly.
-func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string) error {
+// in the directory work, joined with the object files of its assembly. With
+// crypto the file has functions of std/crypto and gets their flags.
+func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string, crypto bool) error {
 	flags := append(opts.ccFlags(cc, mode, opts.Debug), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
 	flags = without(flags, "-pthread")
 	// No check that the processor has them: the program has no system to say it
@@ -172,7 +168,10 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	if err != nil {
 		return err
 	}
-	// The functions of std/crypto are an object file already.
+	if crypto {
+		flags = cryptoFlags(flags)
+	}
+	// The functions of std/crypto are an object file already, or in the one file.
 	assembled = append(assembled, srcs[1:]...)
 	srcs = srcs[:1]
 	if len(assembled) == 0 {

@@ -12,8 +12,9 @@
 # directory of DIR with what the reference and that way did. The last line has the
 # counts; the exit code is 1 when a program was kept, and 2 for a wrong flag.
 #
-# VAREMARA names the compiler; without it the one of this tree is built. A build
-# takes up to a gigabyte: -jobs is half of the processors when it is left out.
+# VAREMARA names the compiler, with varecheck beside it; without it those of this
+# tree are built. A build takes up to a gigabyte: -jobs is half of the processors
+# when it is left out.
 set -euo pipefail
 
 usage() {
@@ -76,7 +77,7 @@ trap 'exit 130' INT TERM
 compiler=${VAREMARA:-}
 if [ -z "$compiler" ]; then
 	compiler=$work/varemara
-	(cd "$root" && go build -o "$compiler" ./cmd/varemara)
+	(cd "$root" && go build -o "$work/" ./cmd/varemara ./cmd/varecheck) # the validator lies beside the compiler
 fi
 (cd "$root" && go build -o "$work/varesmith" ./cmd/varesmith)
 [ -n "$keep" ] || keep=$(mktemp -d -t smith.XXXXXX)

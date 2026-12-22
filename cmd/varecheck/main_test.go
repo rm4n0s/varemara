@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestRun(t *testing.T) {
 	}{
 		{"the version", []string{"-version"}, 0, "varecheck " + Version + "\n", ""},
 		{"a file", []string{"-lowered", good}, 0, "5 functions, 10 tables of data, 1 entry\n", ""},
-		{"a damaged file", []string{"-lowered", bad}, 2, "", bad + ": line 86: the function has no variable with the name: name j"},
+		{"a damaged file", []string{"-lowered", bad}, 2, "", bad + ": line 91: the function has no variable with the name: name j"},
 		{"no such file", []string{"-lowered", bad + "x"}, 2, "", "no such file or directory"},
 		{"a program that is none", []string{"-lowered", good, "-native", good}, 2, "", good + ": bad magic number"},
 		{"no such program", []string{"-lowered", good, "-native", bad + "x"}, 2, "", "no such file or directory"},
@@ -41,7 +42,7 @@ func TestRun(t *testing.T) {
 		{"no such C file", []string{"-lowered", good, "-c", bad + "x"}, 2, "", "no such file or directory"},
 		{"a C file that is none", []string{"-lowered", good, "-c", good}, 2, "", good + ": line 1: the file does not start with the text of SHAPES-c.md"},
 		{"a file without its flag", []string{"-lowered", good, good}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
-		{"an entry without a program", []string{"-lowered", good, "-entry", "x"}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
+		{"JSON of nothing", []string{"-lowered", good, "-json"}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
 		{"an unknown flag", []string{"-raised", good}, 2, "", "flag provided but not defined: -raised"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -114,6 +115,26 @@ func TestNative(t *testing.T) {
 	}
 	if got := line(lines, "the file"); !strings.HasPrefix(got, "the file: not shown: the program starts at 0x") {
 		t.Errorf("%q", got)
+	}
+	// For the compiler: the same messages, and the numbers as one object.
+	for _, c := range []struct {
+		program  string
+		code     int
+		messages int
+		want     string // a pattern
+	}{
+		{b.Program, 0, 0, `^{"version":"` + regexp.QuoteMeta(Version) + `","functions":(\d+),"functionsShown":\d+,"tables":(\d+),"tablesShown":\d+,"entries":1,"taken":\["std/runtime/start_linux_amd64\.s","std/runtime/sys_linux_amd64\.s"\]}$`},
+		{wrong, 1, len(lines) - 3, `^{"version":"` + regexp.QuoteMeta(Version) + `","functions":(\d+),"functionsShown":\d+,"tables":(\d+),"tablesShown":\d+,"entries":1,"taken":\[.*\]}$`},
+	} {
+		var out, errOut bytes.Buffer
+		code := run([]string{"-json", "-lowered", b.Lowered, "-native", c.program}, &out, &errOut)
+		said := strings.Split(strings.TrimSpace(out.String()), "\n")
+		if code != c.code || errOut.Len() > 0 || len(said) != c.messages+1 || !regexp.MustCompile(c.want).MatchString(said[len(said)-1]) {
+			t.Errorf("-json: exit code %d, %q, %q", code, said, errOut.String())
+		}
+		if c.messages > 0 && !slices.Equal(said[:c.messages], lines[:c.messages]) {
+			t.Errorf("-json has the messages %q, and without it they are %q", said[:c.messages], lines[:c.messages])
+		}
 	}
 	lastLine := lines[len(lines)-1]
 	if !regexp.MustCompile(`^\d+ of \d+ functions shown, \d+ of \d+ tables of data, 0 of 1 entry$`).MatchString(lastLine) {

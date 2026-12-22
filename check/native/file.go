@@ -53,6 +53,9 @@ func checkFile(low *lowered.Program, img *Image, o Options) (w *wholeFile, entri
 	for _, g := range low.Globals {
 		if g.Extern == "" {
 			w.names[g.Name] = true
+			for _, name := range slices.Concat(g.Names, g.EndNames) {
+				w.names[name] = true
+			}
 		} else {
 			w.names[g.Extern] = true
 			w.taken = append(w.taken, g.Extern) // a value of C
@@ -61,6 +64,7 @@ func checkFile(low *lowered.Program, img *Image, o Options) (w *wholeFile, entri
 	w.symbols()
 	w.sections()
 	w.functions()
+	w.moreNames()
 	if !img.File.Object {
 		w.segments(o.Base)
 		w.unused()
@@ -199,6 +203,29 @@ func (w *wholeFile) functions() {
 		if f.Export != "" && !s.Global {
 			w.say("the function %s is exported, and its name cannot be used from outside", f.Export)
 		}
+	}
+}
+
+// moreNames looks at the names that a variable has besides its own one: others
+// can use them, and they stand for its address, or for the one behind it.
+func (w *wholeFile) moreNames() {
+	for _, g := range w.low.Globals {
+		of := w.img.File.Symbol(g.Name)
+		if of == nil || of.Section == nil {
+			continue // said where the table is compared
+		}
+		look := func(names []string, at uint64) {
+			for _, name := range names {
+				switch s := w.img.File.Symbol(name); {
+				case s == nil || s.Section != of.Section || s.Value != at:
+					w.say("the name %s does not stand for the address %#x at %s", name, at, g.Name)
+				case !s.Global:
+					w.say("the name %s of %s cannot be used from outside", name, g.Name)
+				}
+			}
+		}
+		look(g.Names, of.Value)
+		look(g.EndNames, of.Value+uint64(g.Type.Size()))
 	}
 }
 

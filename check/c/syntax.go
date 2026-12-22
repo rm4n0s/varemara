@@ -150,6 +150,7 @@ type variable struct {
 	extern   bool
 	constant bool
 	value    *initial // or nil
+	more     []string // the lines of assembly behind it, which give it more names
 }
 
 // An initial is what a variable starts with: a value, or a list of them.

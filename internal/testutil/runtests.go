@@ -79,26 +79,10 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	if slices.Contains(args, "-v") && bytes.HasPrefix(said, []byte("backend: ")) {
 		_, said, _ = bytes.Cut(said, []byte("\n"))
 	}
-	if v.Checked {
-		said = withoutLine(said, []byte("not checked: "))
-	}
 	if report != "" {
 		said = append(slices.Clone(said), report...)
 	}
 	return Outcome{Output: stdout.Bytes(), Exit: exit, Stderr: said}
-}
-
-// withoutLine returns text without its first line that begins with start.
-func withoutLine(text, start []byte) []byte {
-	for at := 0; at < len(text); {
-		line, _, _ := bytes.Cut(text[at:], []byte("\n"))
-		end := min(at+len(line)+1, len(text))
-		if bytes.HasPrefix(line, start) {
-			return slices.Concat(text[:at], text[end:])
-		}
-		at = end
-	}
-	return text
 }
 
 // timeLimit returns how many seconds the program of the tests of the package in

@@ -32,7 +32,7 @@ func cmdDestiny(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 	opts := build.Options{Dir: destinyPath, Library: true, Output: filepath.Join(work, "destiny"), Cache: build.UserCache()}
-	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
+	if code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}
 	return runProgram(opts.Output, "", args, nil, stdout, stderr)

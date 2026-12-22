@@ -237,7 +237,7 @@ func callText(name, typ string, s *signature, ts *types) string {
 	case t.kind != structKind:
 		before = "fr->Ret = (uint64_t)"
 	default:
-		return ""
+		before = "(void)" // a struct of no bytes comes back in no word
 	}
 	args := "ctx"
 	for _, t := range s.params[1:] {

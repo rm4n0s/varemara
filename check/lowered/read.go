@@ -55,7 +55,7 @@ const (
 	TagWrongValue = "WrongValue"
 )
 
-const firstLine = "varemara lowered 1"
+const firstLine = "varemara lowered 2"
 
 // ReadFile reads the lowered form of a program from the file with the name.
 func ReadFile(name string) (*Program, error) {
@@ -232,6 +232,17 @@ func (r *reader) count() int {
 	return int(n)
 }
 
+// address takes a number of 64 bits without a sign.
+func (r *reader) address() uint64 {
+	w := r.word()
+	n, err := strconv.ParseUint(w, 10, 64)
+	if err != nil || w != strconv.FormatUint(n, 10) {
+		r.set(errors.New(TagUnexpectedText, "expected a number", "line", r.at+1, "column", r.i+1, "found", w))
+		return 0
+	}
+	return n
+}
+
 // pos takes the position at the end of a line, when there is one.
 func (r *reader) pos() Pos {
 	if !r.has(" !") {
@@ -278,7 +289,7 @@ func (r *reader) names() error {
 
 // sections are the words that a line starts with, in the order of the file.
 func sections() []string {
-	return []string{"file", "type", "data", "global", "func", "init", "start", "check", "thread", "asanreport",
+	return []string{"target", "entry", "base", "written", "file", "type", "data", "global", "func", "init", "start", "check", "thread", "asanreport",
 		"shape", "site", "counter", "renamed", "end"}
 }
 
@@ -300,13 +311,21 @@ func (r *reader) heads() error {
 		if at < 0 {
 			return errors.New(TagUnknownLine, "the line starts with no word of the format", "line", n+1, "found", r.line)
 		}
-		once := at >= slices.Index(order, "start") && at <= slices.Index(order, "asanreport")
+		once := at >= slices.Index(order, "start") && at <= slices.Index(order, "asanreport") || at < slices.Index(order, "written")
 		if at < section || once && word == last || last == "end" {
 			return errors.New(TagWrongOrder, "a line "+word+" may not stand here", "line", n+1, "behind", last)
 		}
 		section, last = at, word
 		r.want(" ")
 		switch word {
+		case "target":
+			r.p.Target = r.text()
+		case "entry":
+			r.p.Entry = r.text()
+		case "base":
+			r.p.Base = r.address()
+		case "written":
+			r.p.Written = append(r.p.Written, r.text())
 		case "file":
 			f := File{Number: r.count()}
 			r.want(" ")
@@ -479,6 +498,12 @@ func (r *reader) global() {
 	g.ReadOnly = r.has(" readonly")
 	if r.has(" extern ") {
 		g.Extern = r.text()
+	}
+	for r.has(" name ") {
+		g.Names = append(g.Names, r.text())
+	}
+	for r.has(" endname ") {
+		g.EndNames = append(g.EndNames, r.text())
 	}
 	if r.err == nil && r.p.globals[g.Name] != nil {
 		r.set(errors.New(TagDuplicateName, "two variables have one name", "line", r.at+1, "name", g.Name))

@@ -2343,7 +2343,7 @@ static void panicsWithoutContext(void) {
 
 ## Atomic operations
 
-They are those of `<stdatomic.h>`, on the memory of the program taken for an object of an atomic type (E-10); the head checks that the two have one layout. `add` gives the new value, and the function of C the one from before; `cas` needs a variable with the expected value, which the function of C may change. Both stand in a block of their own.
+They are those of `<stdatomic.h>`, on the memory of the program taken for an object of an atomic type (E-10); the head checks that the two have one layout. `add` gives the new value, and the function of C the one from before, so the sum is worked out also where nobody wants it (`(void)vr_add_u64(...)`); `cas` needs a variable with the expected value, which the function of C may change. Both stand in a block of their own.
 
 | Operation | C |
 |---|---|

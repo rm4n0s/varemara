@@ -217,8 +217,9 @@ func (b *body) atomic(s *lowered.Stmt, c *stmt) {
 		b.fail("the C has no statement for an atomic %s", s.Word)
 		return
 	}
-	if s.Word == "add" && s.Place != nil {
-		// vr_add_T(atomic_fetch_add(...), value): the new value.
+	if s.Word == "add" {
+		// vr_add_T(atomic_fetch_add(...), value): the new value, also where
+		// nobody wants it.
 		add := "vr_add_" + suffix(of)
 		if e.op != callExpr || e.x.op != nameExpr || e.x.text != add || len(e.args) != 2 || !isName(e.args[1], first.name) {
 			b.fail("the C does not work out what an atomic add gives")

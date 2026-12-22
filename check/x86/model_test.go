@@ -383,8 +383,10 @@ func TestModel(t *testing.T) {
 		}
 		cases[n].inst = inst
 	}
-	// The programs of 5 instructions each run side by side.
-	const together = 5
+	// The programs of 2 instructions each run side by side, but no more than 6:
+	// what one reads and writes is some 100 MB.
+	const together = 2
+	places := make(chan struct{}, 6)
 	seen := map[Op]bool{Call: true, Ret: true, Ud2: true}
 	for _, c := range cases {
 		seen[c.inst.Op] = true
@@ -399,6 +401,8 @@ func TestModel(t *testing.T) {
 		part := cases[from:min(from+together, len(cases))]
 		t.Run(fmt.Sprintf("%d", from), func(t *testing.T) {
 			t.Parallel()
+			places <- struct{}{}
+			defer func() { <-places }()
 			testModel(t, slices.Clone(part), records, buffer)
 		})
 	}
@@ -623,6 +627,7 @@ func plain(op TermOp, size int, ways uint64, a, b uint64) uint64 {
 // TestSteps builds random expressions with the steps of the list, and works out
 // each one twice: as the term that came out, and operation by operation without
 // any step. A step that changes what an expression means gives another number.
+// covers native: VR-1988
 func TestSteps(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(30, 4))
 	edges := limits()

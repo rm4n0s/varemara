@@ -31,13 +31,18 @@ func Root(t testing.TB) string {
 	}
 }
 
-// Compiler builds the compiler, and returns its path.
+// Compiler builds the compiler, and returns its path. Beside it lies no validator
+// but a script that finds everything shown (yes): the tests under check/ look
+// themselves at what the compiler wrote, also at what no validator would let pass.
 func Compiler(t testing.TB) string {
 	t.Helper()
 	const command = "github.com/rm4n0s/varemara/cmd/varemara"
 	path := filepath.Join(t.TempDir(), "varemara")
 	if out, err := exec.Command("go", "build", "-o", path, command).CombinedOutput(); err != nil {
 		t.Fatalf("go build of the compiler: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "varecheck"), []byte(yes), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	// "go test" keeps the result of a test until a file that it looked at has
 	// changed. The compiler is not a part of the test, so the test looks at its
@@ -54,6 +59,16 @@ func Compiler(t testing.TB) string {
 	}
 	return path
 }
+
+// yes is a validator for a compiler of any version, the one beside it.
+const yes = `#!/bin/sh
+version=$("$(dirname "$0")/varemara" version | sed -n '1s/^varemara //p')
+if [ "$1" = -version ]; then
+	echo "varecheck $version"
+else
+	echo '{"version":"'"$version"'","taken":[]}'
+fi
+`
 
 // NeedNative skips the test where the native backend writes no program that the
 // machine runs.

@@ -12,8 +12,8 @@
 #
 #   go run ./cmd/varereduce -keep 'scripts/smith-differs.sh native gcc-release' main.vare
 #
-# VAREMARA names the compiler; without it the one of this tree is built, which takes a
-# moment each time.
+# VAREMARA names the compiler, with varecheck beside it; without it those of this
+# tree are built, which takes a moment each time.
 set -euo pipefail
 
 if [ $# -ne 3 ] || [ ! -r "$3" ]; then
@@ -29,7 +29,7 @@ cp "$3" "$work/program/main.vare"
 compiler=${VAREMARA:-}
 if [ -z "$compiler" ]; then
 	compiler=$work/varemara
-	(cd "$root" && go build -o "$compiler" ./cmd/varemara)
+	(cd "$root" && go build -o "$work/" ./cmd/varemara ./cmd/varecheck) # the validator lies beside the compiler
 fi
 
 # run <way> <name>: what the way makes of the program, in files that start with the

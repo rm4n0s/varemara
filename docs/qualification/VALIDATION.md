@@ -4,6 +4,12 @@
 
 This document says what the validator takes for granted. Each step of M30 adds its part.
 
+## How a build uses it
+
+A build with `-checked` asks `varecheck -version`, which has to be the version of the compiler (`varecheck 0.12.0`), and then starts `varecheck -json -lowered <file> -native <file>` or `... -c <file>`. The lowered form says the rest: the target, `-entry`, `-base`, and which files are a part of the program as they were written. The exit code is 0 when everything is shown, 1 when something is not, and anything else is a validator that failed; the build then fails in each case but the first and leaves no program.
+
+With `-json` the lines are the messages, one for each part that is not shown, and the last line is one object: `version`, `functions`, `functionsShown`, `tables`, `tablesShown`, `entries`, and `taken`, the files that are taken as written. The compiler takes no result whose numbers do not fit the exit code. Without `-json` the lines are for people: the messages, the names of the functions without a body and the files that are taken as written, and the counts.
+
 ## The model of the instructions
 
 **What it is.** `check/x86/model.go` says, for each instruction of `SHAPES-native.md`, what the registers, the flags and the memory hold behind it, as terms of what they held in front of it. An instruction that is not in this list is "not in the model", and the function that has it is not shown:
@@ -41,7 +47,7 @@ A term is a number of 64 bits as an expression: a constant, a value that a block
 | A | An operation on numbers is its result. A division stays as it is | It is worked out with 64 bits, as the processor does |
 | B | In a sum the number moves to the end, and two numbers become one: `(x + 8) + 16` is `x + 24`. A number that is taken away is one that is added, and adding 0 is nothing | Sums of 64 bits wrap around, so their order does not matter |
 | C | `x & x`, `x \| x` and `x & -1` are `x`; `x ^ x`, `x - x` and `x & 0` are 0; `0 - x` is `-x` | It holds for every bit |
-| D | The lowest bytes of a value that was put together from two are those of the part that they came from; cutting or extending what is already cut or extended to fewer or as many bytes changes nothing; cutting `x & y`, `x \| y` or a choice is the same operation on the values that are cut; `x & y`, where y has zeros above its lowest bytes, is the same with x cut there | Which bytes come from where is known, and which are zeros; each bit of `&` and `\|` is made of the bits at its own place |
+| D | The lowest bytes of a value that was put together from two are those of the part that they came from; cutting or extending what is already cut or extended to fewer or as many bytes changes nothing; cutting or extending `x & y`, `x \| y` or a choice is the same operation on the values that are cut or extended; `x & y`, where y has zeros above its lowest bytes, is the same with x cut there | Which bytes come from where is known, and which are zeros; each bit of `&` and `\|` is made of the bits at its own place |
 | E | A question about how two values stand to each other (the same, below, less ...) is a set of the ways in which they can: "not", "and" and "or" of two questions about the same two values are what the sets give, and the question from the other side has the ways turned round. The sign of a difference and its overflow together say "less" | Exactly one of the ways holds: five for two integers (the same; below or above, and each of them less or greater with a sign), four for two floats (the same, less, greater, unordered) |
 | F | `x & -c`, for a truth value c, is x when c is true, and 0 when not | `-1` has every bit |
 | G | A choice between a value and itself is the value; a choice within one side of a choice on the same condition is its own side; a choice on the opposite condition has its sides changed | The condition is the same term, so it has the same value |
@@ -103,7 +109,7 @@ and a third line with the names of the functions that are taken as written. Thos
 - Bytes of a section that belong to no name are 0, or in a section of code the instruction `int3`; or they are a note of ELF (`.note.pvh` of a kernel), which is taken as written. A byte of an executable outside of the sections and the tables of the format is 0.
 - The sections are those that the backend writes: `.text`, `.rodata`, `.data` and `.bss`; in an object file `.data.rel.ro`, which the linker makes read-only, and those of assembly files (`.boot...`, `.note...`).
 - Each section of an executable is loaded, whole, at its address, from its own bytes, `.bss` as zeros. Code can be read and run, constants can be read, variables can be read and written to, and nothing else; the stack cannot be run. No two segments lie over each other.
-- An executable starts at `_start`, and that has a call of the function of the line `start`. The code of `_start` is assembly: it is searched for the call and not decoded. A freestanding executable starts at the name that `-entry` of `varecheck` gives, which has to be the one of the build, and lies at the address of `-base`. In an object file the function of the line `start` can be called from outside; a freestanding one has no such line, and is entered through its exported functions, which can be called from outside too.
+- An executable starts at `_start`, and that has a call of the function of the line `start`. The code of `_start` is assembly: it is searched for the call and not decoded. A freestanding executable starts at the name of the line `entry` of the lowered form, and lies at the address of the line `base`. In an object file the function of the line `start` can be called from outside; a freestanding one has no such line, and is entered through its exported functions, which can be called from outside too.
 
 **Uses of a name.** In an executable every address in the code and in the data is a number, and it is compared with the number of the name that the lowered form has there. An object file is linked by the validator in memory, with an address of its own for each section and for each name that it lacks, and is then compared in the same way. So a relocation with another name, or with another number added, is another address. What the C compiler does when it links the object file with the C files is not shown.
 
@@ -135,7 +141,7 @@ and a third line with the names of the functions that are taken as written. Thos
 - That an address stays in its object where a number is added to it. The lowered form says so of `+ptr`; a program that works with `unsafe` has to see to it.
 - That a variable has the value that it had when a function comes back a second time by `longjmp`. C11 (7.13.2.1) says so only of one that did not change since. The result and the flags are `volatile` in a function that calls `setjmp`; the variables of the program are not.
 
-**A program in two files.** A release build that has functions of `crypto` puts them into a second file, `crypto.c`, and lets both files use the names of the other. `varecheck` reads one file: such a build is not shown, since the names of the first file are not all that the lowered form has.
+**One file.** An ordinary release that has functions of `crypto` puts them into a second file, `crypto.c`. In the checked mode the program is one file, `program.c`, and the C compiler gets the flags of `crypto` for all of it (SPEC §22.4).
 
 **What of the test programs is not shown.** `scripts/validation.sh` prints for the C of the same programs:
 

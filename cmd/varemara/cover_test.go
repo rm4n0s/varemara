@@ -494,8 +494,9 @@ func TestCoverRaw(t *testing.T) {
 		t.Errorf("exit %d, %s\n%s\nwant\n%s", code, stderr, stdout, want)
 	}
 	// In the checked mode the names come through the file with the lowered form.
+	validator := filepath.Join(filepath.Dir(testutil.BuildCompiler(t)), validatorName)
 	checked := filepath.Join(tmp, "checked.elf")
-	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-cover", "-checked", "-o", checked, dir); code != exitOK {
+	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-cover", "-checked", "-validator", validator, "-o", checked, dir); code != exitOK {
 		t.Fatalf("build: %s", stderr)
 	}
 	if code, again, stderr := runCommand("cover", "-raw", filepath.Join(tmp, "four"), checked); code != exitOK || again != stdout {
@@ -503,7 +504,7 @@ func TestCoverRaw(t *testing.T) {
 	}
 	// Strict C writes what the program reaches, and these variables too, in a form
 	// that the optimizer of a C compiler keeps.
-	for _, flags := range [][]string{{"-backend", "c"}, {"-strict-c"}, {"-strict-c", "-release"}, {"-backend", "c", "-checked", "-release"}} {
+	for _, flags := range [][]string{{"-backend", "c"}, {"-strict-c"}, {"-strict-c", "-release"}, {"-backend", "c", "-checked", "-validator", validator, "-release"}} {
 		for _, cc := range []string{"gcc", "clang"} {
 			if _, err := exec.LookPath(cc); err != nil {
 				continue

@@ -41,6 +41,7 @@ func wrongImport(pkg, path string) string {
 
 // TestImports reads the imports of every Go file of the repository, the tests
 // included: the validator shares no code with the compiler (SPEC §22.5).
+// covers: VR-1981
 func TestImports(t *testing.T) {
 	root := testbuild.Root(t)
 	files, inside := 0, 0
@@ -90,6 +91,7 @@ func TestImports(t *testing.T) {
 }
 
 // TestWrongImport shows that the rule of TestImports refuses what it has to.
+// covers: VR-1982
 func TestWrongImport(t *testing.T) {
 	for _, c := range []struct {
 		pkg, path string

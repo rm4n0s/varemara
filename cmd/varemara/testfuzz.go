@@ -62,7 +62,7 @@ func testFuzz(opts build.Options, f fuzzArgs, programArgs []string, stdout, stde
 	}
 	opts.Counters = true
 	opts.Output = filepath.Join(work, "tests")
-	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
+	if code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}
 	env := testEnv()

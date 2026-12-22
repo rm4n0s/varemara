@@ -303,3 +303,40 @@ func TestWrongFile(t *testing.T) {
 		})
 	}
 }
+
+// TestMoreNames compares the C of a program whose counters have names for others,
+// and then with each of the lines for them changed.
+func TestMoreNames(t *testing.T) {
+	testbuild.NeedTools(t, "gcc")
+	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join(testbuild.Root(t), "examples", "kernel"), "-target", "freestanding/amd64", "-backend", "c", "-cc", "gcc", "-cover")
+	p, err := lowered.ReadFile(b.Lowered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	const end = `__asm__(".globl vr_cover_end\012\011.set vr_cover_end, runtime_cover_counters + 592"); /* E-21 */`
+	for _, c := range []struct{ name, old, now, why string }{
+		{"the program", "", "", ""},
+		{"a line missing", end, "", "the other names of runtime_cover_counters are given by"},
+		{"another end", "runtime_cover_counters + 592", "runtime_cover_counters + 584", "the other names of runtime_cover_counters are given by"},
+		{"a line too many", end, end + "\n" + end, "the other names of runtime_cover_counters are given by"},
+		{"a static variable", "const int64_t runtime_cover_mode =", "static const int64_t runtime_cover_mode =", "a C compiler may leave out runtime_cover_mode"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if !strings.Contains(text, c.old) {
+				t.Fatalf("the C has no %q", c.old)
+			}
+			r, err := Check(p, strings.Replace(text, c.old, c.now, 1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if said := strings.Join(r.Problems, "\n"); (c.why == "") != r.Shown() || !strings.Contains(said, c.why) {
+				t.Errorf("no message has %q:\n%s", c.why, said)
+			}
+		})
+	}
+}

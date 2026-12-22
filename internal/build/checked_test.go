@@ -3,10 +3,35 @@ package build
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+)
+
+// The version of the compiler in the tests of the checked mode.
+const testVersion = "1.2.3"
+
+// validatorOf writes a script that answers as a validator of the version
+// testVersion, and otherwise does what is given, and returns its path.
+func validatorOf(t *testing.T, does string) string {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), "varecheck")
+	text := "#!/bin/sh\nif [ \"$1\" = -version ]; then echo varecheck " + testVersion + "; exit; fi\n" + does + "\n"
+	if err := os.WriteFile(name, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+// The lines with which such a validator says that it shows everything, and that
+// it does not.
+const (
+	saysShown = `echo '{"version":"1.2.3","functions":3,"functionsShown":3,"tables":2,"tablesShown":2,"entries":1,"taken":["std/a.s"]}'`
+	saysNot   = `echo 'main.f: not shown: 1 is not 2'; echo '{"version":"1.2.3","functions":3,"functionsShown":2,"tables":2,"tablesShown":2,"entries":1,"taken":[]}'; exit 1`
 )
 
 // TestChecked: a build in the checked mode leaves the lowered form with -keep and
@@ -22,7 +47,7 @@ func TestChecked(t *testing.T) {
 	}
 	t.Setenv("TMPDIR", temp)
 	output, cache, keep := filepath.Join(work, "hello"), filepath.Join(work, "cache"), filepath.Join(work, "kept")
-	checked := Options{Dir: dir, Output: output, Backend: BackendNative, Cache: cache, Checked: true, Debug: true}
+	checked := Options{Dir: dir, Output: output, Backend: BackendNative, Cache: cache, Checked: true, Debug: true, Validator: validatorOf(t, saysShown), Version: testVersion}
 	if _, err := Build(checked); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +73,7 @@ func TestChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, err := os.ReadFile(filepath.Join(keep, "hello.low"))
-	if err != nil || !strings.HasPrefix(string(text), "varemara lowered 1\n") {
+	if err != nil || !strings.HasPrefix(string(text), "varemara lowered 2\n") {
 		t.Errorf("the lowered form that was kept starts with %.40q (%v)", text, err)
 	}
 
@@ -88,5 +113,196 @@ func TestCheckedOptions(t *testing.T) {
 	o := Options{Backend: BackendC, Debug: true, Cache: "cache"}
 	if o.checkedOptions(); o.NoSIMD || !o.Debug || o.Cache == "" || o.StrictC {
 		t.Errorf("without the mode: %+v", o)
+	}
+}
+
+// TestValidator: the program is there when the validator says that everything is
+// shown, and otherwise no file is, not even the one of an earlier build. A
+// validator that is not there, that is of another version, or that fails is an
+// error of the build.
+// covers: VR-1975 VR-3170 VR-3171
+func TestValidator(t *testing.T) {
+	const dir = "../../testdata/run/3.4-hello"
+	other := filepath.Join(t.TempDir(), "varecheck")
+	if err := os.WriteFile(other, []byte("#!/bin/sh\necho varecheck 1.2.4\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, validator string
+		messages        []string // of a program that is not shown
+		tag, route      string
+	}{
+		{"shown", validatorOf(t, saysShown), nil, "", ""},
+		{"not shown", validatorOf(t, saysNot), []string{"main.f: not shown: 1 is not 2"}, "", ""},
+		{"none", filepath.Join(dir, "varecheck"), nil, TagValidatorMissing, "Build->Options.askValidator.ValidatorMissing"},
+		{"no name", "", nil, TagValidatorMissing, "Build->Options.askValidator.ValidatorMissing"},
+		{"another version", other, nil, TagWrongValidator, "Build->Options.askValidator.WrongValidator"},
+		{"a crash", validatorOf(t, "echo 'panic: x' >&2; exit 2"), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+		{"a signal", validatorOf(t, "kill -9 $$"), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+		{"no result", validatorOf(t, "echo 3 of 3"), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+		{"nothing", validatorOf(t, ""), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+		{"shown, and the code of not shown", validatorOf(t, saysShown+"; exit 1"), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+		{"a function too few, and the code of shown", validatorOf(t, strings.Replace(saysShown, `Shown":3`, `Shown":2`, 1)), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+		{"a table too few, and the code of shown", validatorOf(t, strings.Replace(saysShown, `tablesShown":2`, `tablesShown":1`, 1)), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+		{"a message, and the code of shown", validatorOf(t, "echo main.f: not shown: x; "+saysShown), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+		{"a result of another version", validatorOf(t, strings.Replace(saysShown, "1.2.3", "1.2.4", 1)), nil, TagValidatorFailed, "handedOver.validate.ValidatorFailed"},
+	} {
+		for _, backend := range []string{BackendNative, BackendC} {
+			t.Run(tt.name+"/"+backend, func(t *testing.T) {
+				t.Parallel()
+				if backend == BackendC {
+					needCC(t)
+				} else if runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
+					t.Skip("the native backend writes programs for linux/amd64 alone")
+				}
+				work := t.TempDir()
+				output := filepath.Join(work, "hello")
+				if err := os.WriteFile(output, []byte("of an earlier build"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				res, err := Build(Options{Dir: dir, Output: output, Backend: backend, Checked: true, Validator: tt.validator, Version: testVersion})
+				if tt.tag != "" {
+					wantError(t, err, tt.tag, tt.route)
+				} else if err != nil {
+					t.Fatal(err)
+				}
+				var left []string
+				if entries, err := os.ReadDir(work); err != nil {
+					t.Error(err)
+				} else {
+					for _, e := range entries {
+						left = append(left, e.Name())
+					}
+				}
+				shown := tt.tag == "" && tt.messages == nil
+				if want := []string{"hello"}; shown && !slices.Equal(left, want) || !shown && len(left) > 0 {
+					t.Errorf("the build left %q", left)
+				}
+				if tt.tag != "" {
+					return
+				}
+				v := res.Validation
+				if v == nil || v.Shown() != shown || !slices.Equal(v.Messages, tt.messages) || v.Functions != 3 || v.Entries != 1 || v.Linker != "" {
+					t.Errorf("the validation is %+v", v)
+				}
+				if shown && !slices.Equal(v.Taken, []string{"std/a.s"}) {
+					t.Errorf("taken as written: %q", v.Taken)
+				}
+			})
+		}
+	}
+}
+
+// TestOrigin: what the lowered form says of the build that it is of, and the file
+// that the validator gets beside it: the program, or the object file or the C
+// before a C compiler has seen it.
+// covers: VR-1976 VR-1995
+func TestOrigin(t *testing.T) {
+	needCC(t)
+	if runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
+		t.Skip("the native backend writes programs for linux/amd64 alone")
+	}
+	runs := "../../testdata/run/"
+	for _, tt := range []struct {
+		name   string
+		opts   Options
+		want   lower.Origin
+		flag   string // of the validator
+		file   string // the name of the file behind it
+		linked bool
+	}{
+		{"native", Options{Dir: runs + "3.4-hello", Backend: BackendNative},
+			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s"}}, "-native", "p.unchecked", false},
+		{"C", Options{Dir: runs + "3.4-hello", Backend: BackendC}, lower.Origin{Target: nativeTarget}, "-c", "program.c", false},
+		{"native, with threads", Options{Dir: runs + "10.3-threads", Backend: BackendNative},
+			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s", "std/runtime/thread_linux_amd64.s"}}, "-native", "p.unchecked", false},
+		{"native, with C", Options{Dir: runs + "20.2-layout", Backend: BackendNative},
+			lower.Origin{Target: nativeTarget, Files: []string{"20.2-layout/addr.c", "start.c", "threads.c"}}, "-native", "program.o", true},
+		{"C, with C", Options{Dir: runs + "20.2-layout", Backend: BackendC},
+			lower.Origin{Target: nativeTarget, Files: []string{"20.2-layout/addr.c", "threads.c"}}, "-c", "program.c", false},
+		{"a kernel", Options{Dir: "../../examples/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "start32", Base: 0x100000},
+			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"kernel/boot_amd64.s", "kernel/io_amd64.s", "kernel/switch_amd64.s"}}, "-native", "p.unchecked", false},
+		{"a kernel through C", Options{Dir: "../../examples/kernel", Backend: BackendC, Target: TargetFreestanding},
+			lower.Origin{Target: TargetFreestanding, Files: []string{"kernel/boot_amd64.s", "kernel/io_amd64.s", "kernel/switch_amd64.s"}}, "-c", "program.c", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			keep, said := t.TempDir(), filepath.Join(t.TempDir(), "said")
+			o := tt.opts
+			o.Output, o.Keep, o.Checked, o.Version = filepath.Join(t.TempDir(), "p"), keep, true, testVersion
+			o.Validator = validatorOf(t, `echo "$*" > '`+said+"'\n"+saysShown)
+			res, err := Build(o)
+			if err != nil || res.Diags.Len() > 0 {
+				t.Fatalf("%v, %d mistakes", err, res.Diags.Len())
+			}
+			file, err := os.Open(filepath.Join(keep, "p.low"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = file.Close() }()
+			prog, _, err := lower.ReadFile("p.low", file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(prog.Origin, tt.want) {
+				t.Errorf("the file says %+v, want %+v", prog.Origin, tt.want)
+			}
+			text, err := os.ReadFile(said)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := strings.Fields(string(text))
+			if len(args) != 5 || args[0] != "-json" || args[1] != "-lowered" || filepath.Base(args[2]) != "p.low" || args[3] != tt.flag || filepath.Base(args[4]) != tt.file {
+				t.Errorf("the validator got %q", args)
+			}
+			if (res.Validation.Linker != "") != tt.linked {
+				t.Errorf("linked by %q", res.Validation.Linker)
+			}
+		})
+	}
+}
+
+// TestCheckedRelease: a release of a program with functions of crypto is one file
+// of C in the checked mode, and all of it is built with the flags of crypto.
+// covers c: VR-3174
+func TestCheckedRelease(t *testing.T) {
+	work := t.TempDir()
+	log, cc, keep := filepath.Join(work, "log"), filepath.Join(work, "cc"), filepath.Join(work, "keep")
+	// A C compiler that takes every flag and compiles nothing.
+	if err := os.WriteFile(cc, []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		dir       string
+		optimizer string
+	}{{"21.13-crypto", "-O1"}, {"3.4-hello", "-O2"}} {
+		if err := os.RemoveAll(log); err != nil {
+			t.Fatal(err)
+		}
+		opts := Options{Dir: "../../testdata/run/" + tt.dir, Output: filepath.Join(work, "p"), Backend: BackendC, CC: cc, Keep: keep,
+			Release: true, Checked: true, Validator: validatorOf(t, saysShown), Version: testVersion}
+		if _, err := Build(opts); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(keep, cryptoFile)); !os.IsNotExist(err) {
+			t.Errorf("%s: the C has a second file (%v)", tt.dir, err)
+		}
+		text, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var builds []string
+		for _, line := range strings.Split(string(text), "\n") {
+			if strings.Contains(line, "program.c") {
+				builds = append(builds, line)
+			}
+		}
+		if len(builds) != 1 {
+			t.Fatalf("%s: the C is compiled %d times:\n%s", tt.dir, len(builds), text)
+		}
+		flags := strings.Fields(builds[0])
+		if other := map[string]string{"-O1": "-O2", "-O2": "-O1"}[tt.optimizer]; !slices.Contains(flags, tt.optimizer) || slices.Contains(flags, other) ||
+			slices.Contains(flags, "-fno-tree-vectorize") != (tt.optimizer == "-O1") {
+			t.Errorf("%s: built with %q", tt.dir, flags)
+		}
 	}
 }

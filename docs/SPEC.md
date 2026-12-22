@@ -1503,6 +1503,7 @@ Flags of `build`, `run` and `test`:
 | `-benchtime <time>\|<n>x` | with `-bench`: how long each benchmark runs at least, or how many times (§15) <!--VR-1397 front--> |
 | `-cover`, `-covermode statement\|decision\|mcdc`, `-coverprofile <file>` | count what runs: statements, decisions, or conditions by MC/DC (§22.3) <!--VR-1398 front--> |
 | `-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4); refused with `-cpu` and with `-debug` <!--VR-1399 front--> |
+| `-validator <file>` | with `-checked`: the validator to start, in place of the `varecheck` beside the compiler <!--VR-3176 front--> |
 | `-profile safety` | check the rules of the safety profile (§22.8) <!--VR-1401 front--> |
 | `-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9) <!--VR-1402 front--> |
 | `-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9) <!--VR-1403 front--> |
@@ -2272,9 +2273,11 @@ With `-checked` the compiler:
 - **Runs the validator on what it wrote**, and fails when the validator cannot show something: the message names the function and the reason, the exit code is 1, and no output file is left.<!--VR-1975 front-->
 - **Validates the panic handler too**: the program's own, or the one of the runtime when a hosted program has none (§22.10).<!--VR-1976 front-->
 
-Until the validator is there (step 30.8) every build with `-checked` says `not checked: the validator comes with step 30.8` on the standard error output.
+**The validator** is the program `varecheck` that lies beside the compiler, or the one that `-validator <file>` names.<!--VR-3169 front--> Before it builds, the compiler asks it for its version. A validator that is not there, that is of another version than the compiler, or that ends without a result is an error of the build.<!--VR-3170 front--> After such an error, and after a check that did not show everything, no file has the name of the output, not even the one of an earlier build.<!--VR-3171 front--> What is not shown is printed line by line, and behind it `varemara: the build is not checked; no file was written`.<!--VR-3172 front-->
 
-Without `-v` a build that passes prints nothing;<!--VR-1977 front--> the manifest of the build (§22.12) has the result of the check.<!--VR-1978 front-->
+The validator reads what the backend wrote: the executable or the object file of a native program, and for a program with C files the object file before the C compiler links it; through C, the C file before the C compiler reads it.<!--VR-3173 front--> So the C of a release is one file here, also with functions of the packages under `std/crypto`, and the flags that §16.5 gives those packages then hold for the whole program.<!--VR-3174 c-->
+
+With `-v`, `build` and `run` say what the example above shows: the counts, the files that are a part of the program as they were written, and for a native program that a C compiler linked the line `linked by <the C compiler>: not checked`.<!--VR-3175 front--> Without `-v` a build that passes prints nothing;<!--VR-1977 front--> the manifest of the build (§22.12) has the result of the check.<!--VR-1978 front-->
 
 ### 22.5 Translation validation
 The validator is a program of its own, `varecheck`.<!--VR-1979 front--> It does not prove that a backend is right. It shows, for one build, that what the backend wrote does what the lowered form of that build says, function by function.<!--VR-1980 front-->

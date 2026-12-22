@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -21,6 +22,7 @@ type finding struct {
 // A result is what a comparison found: the parts that are not shown, the names
 // that are taken as written, and the counts.
 type result struct {
+	shown                     bool
 	findings                  []finding
 	taken                     []string
 	functions, functionsShown int
@@ -29,18 +31,18 @@ type result struct {
 }
 
 // compareNative compares the lowered form with the file that the native backend
-// wrote, and returns the lines to print.
-func compareNative(p *lowered.Program, name string, o native.Options) (lines []string, shown bool, err error) {
+// wrote.
+func compareNative(p *lowered.Program, name string) (*result, error) {
 	file, err := elf.ReadFile(name)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	img, err := native.NewImage(file)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	r := native.Check(p, img, o)
-	x := result{entries: r.Entries, entriesShown: r.EntriesShown}
+	r := native.Check(p, img, native.Options{Entry: p.Entry, Base: p.Base})
+	x := &result{shown: r.Shown(), entries: r.Entries, entriesShown: r.EntriesShown}
 	for i := range r.Functions {
 		if v := &r.Functions[i]; !v.Shown && !v.Taken {
 			x.findings = append(x.findings, finding{v.Function.Text, v.String(), v.Pos})
@@ -56,17 +58,16 @@ func compareNative(p *lowered.Program, name string, o native.Options) (lines []s
 	}
 	x.functions, x.functionsShown, x.taken = r.Count()
 	x.tables, x.tablesShown = r.CountTables()
-	return x.lines(p), r.Shown(), nil
+	return x, nil
 }
 
-// compareC compares the lowered form with the file of the C backend, and returns
-// the lines to print.
-func compareC(p *lowered.Program, name string) (lines []string, shown bool, err error) {
+// compareC compares the lowered form with the file of the C backend.
+func compareC(p *lowered.Program, name string) (*result, error) {
 	r, err := c.ReadFile(p, name)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	x := result{entries: r.Entries, entriesShown: r.EntriesShown}
+	x := &result{shown: r.Shown(), entries: r.Entries, entriesShown: r.EntriesShown}
 	for i := range r.Functions {
 		if v := &r.Functions[i]; !v.Shown && !v.Taken {
 			x.findings = append(x.findings, finding{v.Function.Text, v.String(), v.Pos})
@@ -82,12 +83,11 @@ func compareC(p *lowered.Program, name string) (lines []string, shown bool, err 
 	}
 	x.functions, x.functionsShown, x.taken = r.Count()
 	x.tables, x.tablesShown = r.CountTables()
-	return x.lines(p), r.Shown(), nil
+	return x, nil
 }
 
-// lines is the result for people: a line for each part that is not shown, the
-// names that are taken as written, and the count.
-func (x *result) lines(p *lowered.Program) []string {
+// messages has a line for each part that is not shown.
+func (x *result) messages(p *lowered.Program) []string {
 	var lines []string
 	for _, f := range x.findings {
 		at := ""
@@ -96,8 +96,33 @@ func (x *result) lines(p *lowered.Program) []string {
 		}
 		lines = append(lines, f.name+": "+f.text+at)
 	}
+	return lines
+}
+
+// json is the result for the compiler, the last line with -json. The files that
+// are taken as written are those that the lowered form names.
+func (x *result) json(p *lowered.Program) string {
+	text, _ := json.Marshal(struct { // numbers and texts, which are always written
+		Version        string   `json:"version"`
+		Functions      int      `json:"functions"`
+		FunctionsShown int      `json:"functionsShown"`
+		Tables         int      `json:"tables"`
+		TablesShown    int      `json:"tablesShown"`
+		Entries        int      `json:"entries"`
+		Taken          []string `json:"taken"`
+	}{Version, x.functions, x.functionsShown, x.tables, x.tablesShown, x.entries, append([]string{}, p.Written...)})
+	return string(text)
+}
+
+// lines is the result for people: a line for each part that is not shown, the
+// names and the files that are taken as written, and the count.
+func (x *result) lines(p *lowered.Program) []string {
+	lines := x.messages(p)
 	if len(x.taken) > 0 {
 		lines = append(lines, "taken as written: "+strings.Join(x.taken, ", "))
+	}
+	if len(p.Written) > 0 {
+		lines = append(lines, "files taken as written: "+strings.Join(p.Written, ", "))
 	}
 	entry := number(x.entries, "entry", "entries")
 	if x.entriesShown != x.entries {

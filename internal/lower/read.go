@@ -244,6 +244,8 @@ func (f *fileReader) program() error {
 		f.rest = rest
 		var err error
 		switch word {
+		case "target", "entry", "base", "written":
+			err = f.origin(word)
 		case "file":
 			continue // positions has them
 		case "type":
@@ -282,6 +284,33 @@ func (f *fileReader) program() error {
 			return errors.New(TagBadLoweredLine, "a line has more than its kind has", "file", f.file, "line", f.n+1, "at", f.rest)
 		}
 	}
+}
+
+// origin reads a line about the build that the program is of.
+func (f *fileReader) origin(word string) error {
+	o := &f.prog.Origin
+	if word == "base" {
+		n, err := strconv.ParseUint(f.rest, 10, 64)
+		if err != nil {
+			return errors.New(TagBadLoweredLine, "the address of a program is a number", "file", f.file, "line", f.n+1, "at", f.rest)
+		}
+		o.Base, f.rest = n, ""
+		return nil
+	}
+	text, err := strconv.Unquote(f.rest)
+	if err != nil {
+		return errors.New(TagBadLoweredLine, "what is said of the build is a text in quotes", "file", f.file, "line", f.n+1, "at", f.rest)
+	}
+	f.rest = ""
+	switch word {
+	case "target":
+		o.Target = text
+	case "entry":
+		o.Entry = text
+	default:
+		o.Files = append(o.Files, text)
+	}
+	return nil
 }
 
 // finish compares the numbers of the last line with what was read, and the

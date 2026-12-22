@@ -5,6 +5,15 @@ import (
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
+// Origin is what the validator has to know of a build besides its files
+// (LOWERED.md). The backends do not read it.
+type Origin struct {
+	Target string   // what the program runs on, as -target names it
+	Entry  string   // the name of -entry, or ""
+	Base   uint64   // the address of -base, or 0
+	Files  []string // the assembly files and the C files that are a part of the program
+}
+
 // A Program is a whole program in the lowered form: the plain operations
 // that are left when everything special to Varemara is written out (SPEC
 // §16.2). Both backends read it and nothing else.
@@ -13,6 +22,7 @@ type Program struct {
 	Globals []*Global // the variables of the packages and the constant values with an address
 	Funcs   []*Func   // every function that the start of the program reaches (SPEC §16.5), in the order of the source; of a piece without a start, every function
 	Data    []*Data   // constant bytes, each content once
+	Origin  Origin    // the build that the program is of, for the validator (SPEC §22.5)
 	Inits   []*Func   // what the start calls, in this order: for each package the function that gives its variables their values, then its functions init
 
 	// Start is the function rt0 of the runtime, which the entry of the

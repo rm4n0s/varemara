@@ -34,6 +34,8 @@ type tally struct {
 // TestEveryProgram builds every test program and every example natively in the
 // checked mode, reads what the compiler wrote, and demands that every function
 // is shown.
+// covers: VR-1972 VR-1980 VR-1983
+// covers native: VR-1985 VR-1986 VR-1987 VR-1989 VR-1990 VR-1991
 func TestEveryProgram(t *testing.T) {
 	testbuild.NeedNative(t)
 	compiler := testbuild.Compiler(t)
@@ -100,6 +102,8 @@ func validate(t *testing.T, p *lowered.Program, file *elf.File) *native.Report {
 // TestEveryC builds every test program and every example through C in the
 // checked mode, and demands that every function and every table of the C file is
 // shown. The C is the same for every C compiler.
+// covers: VR-1980 VR-1983
+// covers c: VR-1992 VR-1993 VR-1994
 func TestEveryC(t *testing.T) {
 	testbuild.NeedNative(t)
 	testbuild.NeedTools(t, "gcc")

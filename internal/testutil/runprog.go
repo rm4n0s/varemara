@@ -224,7 +224,7 @@ func runsThreadSanitizer(t testing.TB, cc string) bool {
 }
 
 // BuildCompiler builds the command varemara into a temporary directory
-// of the test and returns its path. The test must run inside the module
+// of the test, with the validator beside it, and returns its path. The test must run inside the module
 // of the compiler. When the variable VAREMARA_TEST_COVER of the environment
 // is 1 (scripts/coverage.sh, SPEC §22.3) the compiler is built with Go's
 // counters of statements, and writes them where GOCOVERDIR says. go test -cover
@@ -234,7 +234,10 @@ func runsThreadSanitizer(t testing.TB, cc string) bool {
 // script that starts the compiler with GOCOVERDIR set to it (coverWrapper).
 func BuildCompiler(t testing.TB) string {
 	t.Helper()
-	const command = "github.com/rm4n0s/varemara/cmd/varemara"
+	const (
+		command   = "github.com/rm4n0s/varemara/cmd/varemara"
+		validator = "github.com/rm4n0s/varemara/cmd/varecheck"
+	)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "varemara")
 	cover := os.Getenv(coverVariable) == "1"
@@ -243,9 +246,12 @@ func BuildCompiler(t testing.TB) string {
 	if cover && counters != "" {
 		binary = filepath.Join(dir, "bin", "varemara")
 	}
-	cmd := exec.Command("go", compilerBuildArgs(cover, binary, command)...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build of the compiler: %v\n%s", err, out)
+	// The validator lies beside the compiler (SPEC §22.4).
+	for file, command := range map[string]string{binary: command, filepath.Join(filepath.Dir(binary), "varecheck"): validator} {
+		cmd := exec.Command("go", compilerBuildArgs(cover, file, command)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go build of %s: %v\n%s", command, err, out)
+		}
 	}
 	if binary != path {
 		if err := os.WriteFile(path, []byte(coverWrapper(counters, binary)), 0o755); err != nil {
@@ -257,7 +263,7 @@ func BuildCompiler(t testing.TB) string {
 	// where it imports the packages: the linker leaves out what the test does
 	// not call, such as the backends. So it looks at every file here.
 	const files = `{{if .Module}}{{if .Module.Main}}{{$d := .Dir}}{{range .GoFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{range .EmbedFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{end}}{{end}}`
-	list, err := exec.Command("go", "list", "-deps", "-f", files, command).Output()
+	list, err := exec.Command("go", "list", "-deps", "-f", files, command, validator).Output()
 	if err != nil {
 		t.Fatalf("go list of the compiler: %v", err)
 	}

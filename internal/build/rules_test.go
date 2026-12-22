@@ -24,6 +24,9 @@ func used(t *testing.T, opts Options, off bool) (map[*rewrite.Rule]bool, string)
 	var lock sync.Mutex
 	rules := map[*rewrite.Rule]bool{}
 	opts.Dir, opts.Output = rulesProgram, filepath.Join(t.TempDir(), "rules")
+	if opts.Checked {
+		opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion
+	}
 	opts.Rules = rewrite.Table{Off: off, Used: func(r *rewrite.Rule) {
 		lock.Lock()
 		defer lock.Unlock()

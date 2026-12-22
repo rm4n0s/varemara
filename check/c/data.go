@@ -16,17 +16,18 @@ func (p *program) nameVariables(r *Report) {
 	type wanted struct {
 		symbol string
 		extern bool
+		of     *lowered.Global // nil for constant bytes
 	}
 	var names []wanted
 	for _, d := range p.low.Data {
-		names = append(names, wanted{d.Name, false})
+		names = append(names, wanted{d.Name, false, nil})
 	}
 	for _, g := range p.low.Globals {
 		if g.Extern != "" {
-			names = append(names, wanted{g.Extern, true})
+			names = append(names, wanted{g.Extern, true, g})
 			r.outside = append(r.outside, g.Extern)
 		} else {
-			names = append(names, wanted{g.Name, false})
+			names = append(names, wanted{g.Name, false, g})
 		}
 	}
 	early := map[string]*variable{}
@@ -44,13 +45,18 @@ func (p *program) nameVariables(r *Report) {
 		}
 		want := names[0]
 		names = names[1:]
+		more := moreNames(v.name, want.of)
 		switch before := early[v.name]; {
 		case p.variables[v.name] != nil || p.prototypes[v.name] != nil:
 			r.say("line %d: two things have the name %s", v.line, v.name)
 		case v.extern != want.extern || v.extern && v.name != want.symbol:
 			r.say("line %d: %s stands where the lowered form has %s", v.line, v.name, want.symbol)
-		case !v.extern && !v.static:
+		case !v.extern && !v.static && len(more) == 0:
 			r.say("line %d: other files can use %s", v.line, v.name)
+		case v.static && len(more) > 0:
+			r.say("line %d: a C compiler may leave out %s, which others find by another name", v.line, v.name)
+		case !slices.Equal(v.more, more):
+			r.say("line %d: the other names of %s are given by %q, and the lowered form wants %q", v.line, v.name, v.more, more)
 		case before != nil && (!sameType(before.typ, v.typ) || before.static != v.static || before.constant != v.constant):
 			r.say("line %d: %s was declared with another type", v.line, v.name)
 		}
@@ -64,6 +70,22 @@ func (p *program) nameVariables(r *Report) {
 	for _, v := range early {
 		r.say("line %d: %s has no value", v.line, v.name)
 	}
+}
+
+// moreNames are the lines of assembly that give the variable with the name in C
+// its other names.
+func moreNames(name string, g *lowered.Global) []string {
+	if g == nil {
+		return nil
+	}
+	var lines []string
+	for _, more := range g.Names {
+		lines = append(lines, fmt.Sprintf(".globl %s\n\t.set %s, %s", more, more, name))
+	}
+	for _, more := range g.EndNames {
+		lines = append(lines, fmt.Sprintf(".globl %s\n\t.set %s, %s + %d", more, more, name, g.Type.Size()))
+	}
+	return lines
 }
 
 // tables compares what every variable starts with.

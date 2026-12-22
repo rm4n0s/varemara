@@ -12,6 +12,18 @@ import (
 func Write(p *Program) []byte {
 	w := &writer{}
 	w.line(firstLine)
+	if p.Target != "" {
+		w.line("target ", text(p.Target))
+	}
+	if p.Entry != "" {
+		w.line("entry ", text(p.Entry))
+	}
+	if p.Base != 0 {
+		w.line("base ", strconv.FormatUint(p.Base, 10))
+	}
+	for _, name := range p.Written {
+		w.line("written ", text(name))
+	}
 	for _, f := range p.Files {
 		w.line("file ", strconv.Itoa(f.Number), " ", text(f.Name))
 	}
@@ -54,6 +66,14 @@ func Write(p *Program) []byte {
 	w.line("end ", strconv.Itoa(len(p.Types)), " ", strconv.Itoa(len(p.Data)), " ",
 		strconv.Itoa(len(p.Globals)), " ", strconv.Itoa(len(p.Functions)))
 	return w.out
+}
+
+// Text returns a function in the format of the file, for a test that has to know
+// whether two programs have the same one.
+func Text(f *Function) string {
+	w := &writer{}
+	w.function(f)
+	return string(w.out)
 }
 
 type writer struct {
@@ -130,6 +150,12 @@ func (w *writer) global(g *Global) {
 	}
 	if g.Extern != "" {
 		parts = append(parts, " extern ", text(g.Extern))
+	}
+	for _, more := range g.Names {
+		parts = append(parts, " name ", text(more))
+	}
+	for _, more := range g.EndNames {
+		parts = append(parts, " endname ", text(more))
 	}
 	if g.Value != nil {
 		parts = append(parts, " = ", g.Value.String())

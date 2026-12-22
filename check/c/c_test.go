@@ -37,6 +37,7 @@ func fenced(text, word string) []string {
 
 // TestHead compares the head that the validator demands with the one of the
 // document.
+// covers c: VR-1992
 func TestHead(t *testing.T) {
 	if blocks := fenced(document(t), "c-head"); len(blocks) != 1 || blocks[0] != head {
 		t.Error("check/c/head.txt is not the block c-head of SHAPES-c.md")
@@ -173,7 +174,7 @@ func blocks(t *testing.T) (around string, list []block) {
 func whole(t *testing.T, around string, b block) (*lowered.Program, string) {
 	t.Helper()
 	declared, check, _ := strings.Cut(around, "\ncheck ")
-	low := "varemara lowered 1\nfile 1 \"shapes\"\ntype Context size 8 align 8 builtin {\n\troute ptr at 0\n}\n" + declared + "\n" + b.low
+	low := "varemara lowered 2\nfile 1 \"shapes\"\ntype Context size 8 align 8 builtin {\n\troute ptr at 0\n}\n" + declared + "\n" + b.low
 	count := func(word string) int { return strings.Count("\n"+low, "\n"+word+" ") }
 	low += "check " + check + fmt.Sprintf("end %d %d %d %d\n", count("type"), count("data"), count("global"), count("func"))
 	p, err := lowered.Read([]byte(low))
@@ -216,6 +217,7 @@ func whole(t *testing.T, around string, b block) (*lowered.Program, string) {
 // TestShapes compares the function of every block of the document with the C
 // beside it: the document and the validator say the same, without the compiler
 // between them.
+// covers: VR-1964 VR-1984
 func TestShapes(t *testing.T) {
 	around, list := blocks(t)
 	for _, b := range list {

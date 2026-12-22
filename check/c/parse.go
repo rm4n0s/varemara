@@ -196,6 +196,15 @@ func (p *parser) declaration() {
 		v.value = p.initial()
 	}
 	p.want(";")
+	for p.has("__asm__") {
+		p.want("(")
+		if t := p.next(); t.kind != stringToken {
+			p.set(errors.New(TagNotInSubset, "expected a string", "line", t.line, "found", t.text))
+		} else {
+			v.more = append(v.more, t.text)
+		}
+		p.want(")", ";")
+	}
 	p.f.variables = append(p.f.variables, v)
 }
 

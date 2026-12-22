@@ -12,7 +12,7 @@ import (
 // numberTypes are the types of integers of a program that has them all.
 func numberTypes(t *testing.T) map[string]*lowered.Type {
 	t.Helper()
-	low := "varemara lowered 1\n"
+	low := "varemara lowered 2\n"
 	names := []string{"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float32", "float64", "bool", "ptr"}
 	for i, n := range names {
 		low += "global @g" + string(rune('a'+i)) + " " + n + "\n"

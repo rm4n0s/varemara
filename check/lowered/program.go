@@ -179,8 +179,10 @@ type Global struct {
 	Name     string
 	Type     *Type
 	ReadOnly bool
-	Extern   string // the symbol of a constant of a header of C
-	Value    *Expr  // what it starts with, or nil for bytes that are all 0
+	Extern   string   // the symbol of a constant of a header of C
+	Names    []string // more names of its address, which other files see
+	EndNames []string // names of the address behind its last byte
+	Value    *Expr    // what it starts with, or nil for bytes that are all 0
 }
 
 // Local is a parameter or a variable of a function.
@@ -313,6 +315,11 @@ type Renamed struct {
 
 // Program is a whole lowered program.
 type Program struct {
+	Target  string   // what the program was built for
+	Entry   string   // the name of -entry, where an executable of a freestanding program starts, or ""
+	Base    uint64   // the address of -base, or 0
+	Written []string // the assembly files and the C files that are a part of the program
+
 	Files      []File
 	Types      []*StructType
 	Data       []*Data

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -41,6 +42,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.NoSIMD, "no-simd", false, "")
 	fs.BoolVar(&opts.StrictC, "strict-c", false, "")
 	fs.BoolVar(&opts.Checked, "checked", false, "")
+	fs.StringVar(&opts.Validator, "validator", "", "")
 	debug := fs.Bool("debug", false, "")
 	noDebug := fs.Bool("no-debug", false, "")
 	features := fs.String("cpu", "", "")
@@ -114,6 +116,15 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	}
 	if opts.Checked && *features != "" {
 		return opts, nil, errors.New(tagCheckedClash, "-checked writes no instruction that only some processors have: leave -cpu out", "command", command)
+	}
+	if opts.Validator != "" && !opts.Checked {
+		return opts, nil, errors.New(tagCheckedClash, "-validator names the validator of a build with -checked: give both or none", "command", command)
+	}
+	if opts.Checked {
+		opts.Version = version
+		if opts.Validator == "" {
+			opts.Validator = validatorBeside()
+		}
 	}
 	if opts.Sanitize && opts.Threads {
 		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
@@ -245,7 +256,7 @@ func cmdBuild(args []string, stderr io.Writer) (int, error) {
 	if err := sayBackend(fs, opts, stderr); err != nil {
 		return exitError, err
 	}
-	return runBuild(opts, stderr)
+	return runBuild(opts, verbose(fs), stderr)
 }
 
 // defaultOutput returns the name of the program for the directory or the
@@ -261,9 +272,12 @@ func defaultOutput(dir string) (string, error) {
 	return strings.TrimSuffix(filepath.Base(abs), build.SourceExt), nil
 }
 
+// verbose reports whether -v was given.
+func verbose(fs *flag.FlagSet) bool { return fs.Lookup("v").Value.String() == "true" }
+
 // sayBackend says with -v which backend builds the program.
 func sayBackend(fs *flag.FlagSet, opts build.Options, stderr io.Writer) error {
-	if fs.Lookup("v").Value.String() != "true" {
+	if !verbose(fs) {
 		return nil
 	}
 	if _, err := fmt.Fprintf(stderr, "backend: %s\n", opts.Backend); err != nil {
@@ -272,20 +286,92 @@ func sayBackend(fs *flag.FlagSet, opts build.Options, stderr io.Writer) error {
 	return nil
 }
 
-// notChecked is what a build with -checked says until the validator is there
-// (step 30.8).
-const notChecked = "not checked: the validator comes with step 30.8"
+// validatorName is the name of the validator (cmd/varecheck, SPEC §22.5).
+const validatorName = "varecheck"
+
+// validatorBeside is the validator that a build with -checked starts when
+// -validator names no other: the program that lies beside the compiler.
+func validatorBeside() string {
+	self, err := os.Executable()
+	if err != nil {
+		return validatorName // it is looked for in the path
+	}
+	name := validatorName
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(filepath.Dir(self), name)
+}
+
+// notChecked is the last line of a build with -checked whose program is not
+// shown equal to its lowered form.
+const notChecked = "varemara: the build is not checked; no file was written"
+
+// validated is what -v says of a program that the validator has shown.
+func validated(v *build.Validation) string {
+	text := fmt.Sprintf("checked: %s, %s, %s: shown equal to the lowered form (%s %s)\n",
+		count(v.Functions, "function", "functions"), count(v.Tables, "table of data", "tables of data"), count(v.Entries, "entry", "entries"), validatorName, v.Version)
+	if len(v.Taken) > 0 {
+		text += "taken as written: " + strings.Join(filesTaken(v.Taken), ", ") + "\n"
+	}
+	if v.Linker != "" {
+		text += "linked by " + v.Linker + ": not checked\n"
+	}
+	return text
+}
+
+// filesTaken counts the files that are taken as written by what they are and
+// where they stand, in the order in which they come.
+func filesTaken(files []string) []string {
+	var kinds []string
+	counts := map[string]int{}
+	for _, name := range files {
+		kind := "C|" + path.Dir(name)
+		if strings.HasSuffix(name, ".s") {
+			kind = "assembly|" + path.Dir(name)
+		}
+		if counts[kind]++; counts[kind] == 1 {
+			kinds = append(kinds, kind)
+		}
+	}
+	for i, kind := range kinds {
+		language, dir, _ := strings.Cut(kind, "|")
+		if dir == "." {
+			dir = "the compiler"
+		}
+		kinds[i] = count(counts[kind], language+" file", language+" files") + " of " + dir
+	}
+	return kinds
+}
+
+// count is a number with the word for one or for many.
+func count(n int, one, many string) string {
+	if n == 1 {
+		many = one
+	}
+	return strconv.Itoa(n) + " " + many
+}
 
 // runBuild builds with the options and prints the diagnostics of the
 // program, sorted, to stderr; or, when it has none, the times of -timings.
-func runBuild(opts build.Options, stderr io.Writer) (int, error) {
+//
+// A program that the validator does not show equal to its lowered form is
+// answered with what it says, and with the exit code of a program with mistakes.
+// With verbose it says what the validator showed (SPEC §22.4).
+func runBuild(opts build.Options, verbose bool, stderr io.Writer) (int, error) {
 	res, err := build.Build(opts)
 	if err != nil {
 		return exitError, err
 	}
+	if v := res.Validation; v != nil && !v.Shown() {
+		if _, err := fmt.Fprintln(stderr, strings.Join(append(v.Messages[:len(v.Messages):len(v.Messages)], notChecked), "\n")); err != nil {
+			return exitError, errors.NewErr(tagOutputWriteFailed, err)
+		}
+		return exitDiagnostics, nil
+	}
 	if res.Diags.Len() == 0 {
-		if opts.Checked {
-			if _, err := fmt.Fprintln(stderr, notChecked); err != nil {
+		if verbose && res.Validation != nil {
+			if _, err := io.WriteString(stderr, validated(res.Validation)); err != nil {
 				return exitError, errors.NewErr(tagOutputWriteFailed, err)
 			}
 		}
@@ -333,7 +419,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 	opts.Output = filepath.Join(work, "program")
-	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
+	if code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
 		return code, err
 	}
 

@@ -2166,6 +2166,31 @@ static int32_t main_firstBelow(vr_ctx *ctx, vr_slice_int32 xs, int32_t limit) {
 - **`-keep` leaves `symbols.tsv`** beside the C, with both names of each symbol that is longer than the 31 characters that C11 promises to tell apart.
 - The C files of a program itself, and what it asks of C with `//vare:extern`, are not touched.
 
+### The checked mode
+
+`-checked` is for a program whose machine code, or whose C, is to be compared with what the compiler made of the source. The backend then changes nothing for speed and writes only the shapes of code that a document lists, and a second program, `varecheck`, reads the lowered form of the program (the plain operations that a backend starts from) and what the backend wrote, and compares the two function by function:
+
+```sh
+varemara build -checked -v -o hello .
+```
+
+```text
+backend: native
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.12.0)
+taken as written: 2 assembly files of std/runtime
+```
+
+`varecheck` lies beside the compiler (`go build -o bin/ ./cmd/varemara ./cmd/varecheck` puts both into `bin`), or `-validator <file>` names it, and it must be of the same version. When it cannot show something, the build prints the function and the reason, ends with 1, and leaves no program. It works natively and through C, with `run` and `test` too. `-cpu` and `-debug` are refused, vectors are loops, and the program is slower than an ordinary native one.
+
+What the check does not show ([SPEC §22.5](SPEC.md)):
+
+- That the lowered form means what the source means.
+- That an instruction does what the model of the validator says, on another processor than the one that the model was tested on.
+- Anything after the C: the C compiler, the linker and the C library. The same holds for a native program with C files, which a C compiler links; `-v` then says `linked by gcc: not checked`.
+- Assembly files and the C files of a program. They are taken as written, and `-v` counts them.
+- That the program ends, how long it takes, and what several threads do to each other.
+- That the validator itself is right.
+
 ## 16. Vectors
 
 A vector is two, four, eight, sixteen or thirty-two numbers that the processor works on in one instruction. The types are in the package `simd`: `simd.F32x4` is four `float32`, `simd.U8x16` sixteen bytes. The operators work element by element, and a comparison gives a mask.
