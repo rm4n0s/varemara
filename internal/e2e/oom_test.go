@@ -3,11 +3,15 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -67,7 +71,7 @@ func sweepOutOfMemory(t *testing.T, name, env string, least int) {
 				if exited, ok := err.(*exec.ExitError); ok {
 					exit = exited.ExitCode()
 				} else if err != nil {
-					t.Fatal(err)
+					return "", err.Error(), -1 // no answer that a caller asks for
 				}
 				return out.String(), errOut.String(), exit
 			}
@@ -78,17 +82,72 @@ func sweepOutOfMemory(t *testing.T, name, env string, least int) {
 				t.Fatalf("%s=count: %q, exit code %d", env, counted, exit)
 			}
 			t.Logf("%d requests", requests)
-			for n := range requests {
+			all := make([]int, requests)
+			for n := range all {
+				all[n] = n
+			}
+			sweep(t, all, sweepJobs(), func(n int) string {
 				stdout, stderr, exit := run(strconv.Itoa(n))
 				if exit != 2 || stdout != "" || !strings.HasPrefix(stderr, "panic: out of memory\n") {
-					t.Fatalf("request %d refused: exit code %d, stdout %q, stderr %q", n, exit, stdout, stderr)
+					return fmt.Sprintf("request %d refused: exit code %d, stdout %q, stderr %q", n, exit, stdout, stderr)
 				}
-			}
+				return ""
+			})
 			stdout, _, exit := run(strconv.Itoa(requests))
 			if exit != 0 || stdout != "no request was refused\n" {
 				t.Errorf("no request refused: exit code %d, stdout %q", exit, stdout)
 			}
 		})
+	}
+}
+
+// sweepJobs is how many processes of a sweep run at once.
+func sweepJobs() int { return max(1, runtime.GOMAXPROCS(0)/2) }
+
+// sweep asks for each of the requests, so many at once, and ends the test with the
+// first complaint. A sweep over the checker has 27,000 requests: one after the other
+// they take hours.
+func sweep(t *testing.T, requests []int, jobs int, one func(n int) (complaint string)) {
+	t.Helper()
+	var (
+		next   atomic.Int64
+		failed atomic.Bool
+		wg     sync.WaitGroup
+	)
+	for range jobs {
+		wg.Go(func() {
+			for !failed.Load() {
+				i := int(next.Add(1)) - 1
+				if i >= len(requests) {
+					return
+				}
+				if complaint := one(requests[i]); complaint != "" && !failed.Swap(true) {
+					t.Error(complaint)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if failed.Load() {
+		t.FailNow()
+	}
+}
+
+// TestSweep: every request is asked for once, and the first complaint ends the sweep.
+func TestSweep(t *testing.T) {
+	all := make([]int, 1000)
+	for n := range all {
+		all[n] = n
+	}
+	asked := make([]atomic.Int64, len(all))
+	sweep(t, all, 7, func(n int) string {
+		asked[n].Add(1)
+		return ""
+	})
+	for n := range asked {
+		if got := asked[n].Load(); got != 1 {
+			t.Errorf("request %d was asked for %d times", n, got)
+		}
 	}
 }
 
@@ -170,9 +229,10 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 	type variant struct {
 		name  string
 		flags []string
+		jobs  int // so many requests at once
 		pick  func(requests int) []int
 	}
-	variants := []variant{{"native", []string{"-backend", "native"}, func(requests int) []int {
+	variants := []variant{{"native", []string{"-backend", "native"}, sweepJobs(), func(requests int) []int {
 		var picked []int
 		for n := range requests {
 			picked = append(picked, n)
@@ -180,7 +240,7 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 		return picked
 	}}}
 	if _, err := exec.LookPath("gcc"); err == nil && !testing.Short() {
-		variants = append(variants, variant{"gcc-sanitize", []string{"-backend", "c", "-cc", "gcc", "-sanitize"}, func(requests int) []int {
+		variants = append(variants, variant{"gcc-sanitize", []string{"-backend", "c", "-cc", "gcc", "-sanitize"}, 1, func(requests int) []int { // each one is a build
 			return []int{0, 1, requests / 2, requests - 1 - tolerated}
 		}})
 	}
@@ -203,7 +263,7 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 				if exited, ok := err.(*exec.ExitError); ok {
 					exit = exited.ExitCode()
 				} else if err != nil {
-					t.Fatal(err)
+					return "", err.Error(), -1 // no answer that a caller asks for
 				}
 				return out.String(), errOut.String(), exit
 			}
@@ -215,14 +275,15 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 				t.Fatalf("%s=count: exit code %d, stdout %q, stderr %q", env, exit, counted, stderr)
 			}
 			t.Logf("%d requests", requests)
-			for _, n := range v.pick(requests - tolerated) {
+			sweep(t, v.pick(requests-tolerated), v.jobs, func(n int) string {
 				stdout, stderr, exit := run(strconv.Itoa(n))
 				head := "backend: " + backend(stderr) + "\npanic: "
 				refused := strings.HasPrefix(stderr, head+"out of memory\n") || strings.HasPrefix(stderr, head+alternative+"\n")
 				if exit != 2 || strings.Contains(stdout, "PASS") || !refused || strings.Count(stderr, "panic:") != 1 {
-					t.Fatalf("request %d refused: exit code %d, stdout %q, stderr %q", n, exit, stdout, stderr)
+					return fmt.Sprintf("request %d refused: exit code %d, stdout %q, stderr %q", n, exit, stdout, stderr)
 				}
-			}
+				return ""
+			})
 			stdout, stderr, exit := run(strconv.Itoa(requests))
 			if exit != 0 || !strings.Contains(stdout, env+"_DONE: no request was refused") || stderr != "backend: "+backend(stderr)+"\n" {
 				t.Errorf("no request refused: exit code %d, stdout %q, stderr %q", exit, stdout, stderr)
