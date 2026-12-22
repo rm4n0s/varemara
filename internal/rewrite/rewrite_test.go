@@ -243,7 +243,7 @@ func TestSolverSays(t *testing.T) {
 
 // TestEveryRuleHasItsProof checks that each rule is proved in one of the two
 // ways, and that REWRITES.md has it under its name, with its two sides.
-// covers: VR-2000 VR-2001
+// covers: VR-1922 VR-2000 VR-2001
 func TestEveryRuleHasItsProof(t *testing.T) {
 	data, err := os.ReadFile("../../docs/qualification/REWRITES.md")
 	if err != nil {

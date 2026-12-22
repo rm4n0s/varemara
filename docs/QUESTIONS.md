@@ -7786,3 +7786,16 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **A way that refuses a program differs** for `scripts/smith-differs.sh`, so such a program can be made small too.
 
 **If you choose otherwise.** `follow` in `cmd/varereduce/reduce.go` is the function for the first point; without it the reducer does what the step says and no more.
+
+## 952. The mutants: how they are run and counted (2026-12-22, step 29.10)
+
+**The question.** The four packages have some 18,000 changes, and each needs a build and its tests. The step says nothing about a run that is stopped, about a change that takes all of the memory, or about a file that changes after a person has reviewed its mutants.
+
+**What I chose.**
+- **A run that was stopped goes on**: every verdict is written to a log with the sum of its file, and one whose file is the same is not run again. `-again` runs the ones that were alive, after a test was written. A test that is taken out later is therefore not noticed by the log; a fresh run, without the log, is what notices that.
+- **Each change has a limit on its memory** (3 GB), in a control group of its own, and a time: five times what the tests take without a change, and ten seconds. One that goes past either counts as killed.
+- **A reviewed mutant has its change in the table besides its number.** When a file changes, its numbers move, and the tool refuses a row whose number names another change.
+- **The thirty programs** are those that go through the most of a backend in little time: numbers, layouts, calls, vectors, closures, maps, errors, threads, assembly.
+- **A `return` gives zero values as `*new(T)`**, which is right for every type without asking what the type is.
+
+**If you choose otherwise.** The list of programs is `cmd/mutants/programs.txt`, and the table of the operators is `others` in `cmd/mutants/mutate.go`.

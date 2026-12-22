@@ -6144,3 +6144,14 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Failing, then passing:** with a compiler whose `&^` was made wrong on purpose, programs of the corpus with 484 lines on average became 10 to 17 lines, in about a minute. Each of the 11 breakages makes a test fail; one, a way that refuses a program, had no test at first.
 - **Checks:** gofmt, `go vet ./...` and `golangci-lint run` (`cmd/varereduce`, `internal/e2e`) are clean; `go test -race ./cmd/varereduce`; `TestSmithDiffers`; the tests of the marks and the claims. The whole `go test -race ./...` is run on the last commit of the milestone.
 - **Deviations and follow-ups:** (1) What a cut leaves without a use or without a declaration goes with it (QUESTIONS 951). (2) It does not take out parameters of functions or fields of structs. (3) SIMD: none.
+
+## 29.10 Mutants: the tool
+
+- **Date:** 2026-12-22
+- **Branch:** feat/step-29.10-mutants.
+- **Summary:** `cmd/mutants` changes the Go code of a package one place at a time, runs a command of tests for each change in a copy of the module, and says which changes no test notices. `scripts/mutants.sh <package>` runs it for a backend with the tests of the package and thirty test programs, and `docs/qualification/MUTATION.md` has the floors, the numbers and the changes that are taken out of the count.
+- **Main files:** `cmd/mutants/{main,mutate,run,mutants_test}.go`, `cmd/mutants/{programs.txt,testdata/small}`, `scripts/mutants.sh`, `internal/e2e/mutants_test.go`, `docs/qualification/{MUTATION,README}.md`, `docs/SPEC.md` (§22.7), `docs/QUESTIONS.md` (952), `CLAUDE.md` (the layout), `scripts/README.md`, `docs/implemented-proofs/29.10-mutants.txt`.
+- **Tests:** `TestMutantsOf` (the changes of sixteen pieces of code, in their order), `TestRun` (a package whose tests miss two places: those and no other are found, and a change that does not build is not counted), `TestSlow`, `TestTable` (the floor, the reviewed changes, the log, `-again`, `-record`), `TestErrors` (each error with its route), `TestMutantsScript`.
+- **Failing, then passing:** each of the 12 breakages makes a test fail; one, a floor that goes down, had no test at first.
+- **Checks:** gofmt, `go vet ./...` and `golangci-lint run` (`cmd/mutants`, `internal/e2e`) are clean; `go test -race ./cmd/mutants` (64 seconds); `TestMutantsScript` (two minutes beside other runs); the tests of the marks and the claims. The whole `go test -race ./...` is run on the last commit of the milestone.
+- **Deviations and follow-ups:** (1) A row of the reviewed changes has the change besides its number, so that a number that has moved is noticed (QUESTIONS 952). (2) `varecheck` over the thirty programs comes with M30. (3) The rows of the four packages come with step 29.11. (4) SIMD: none.

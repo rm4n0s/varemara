@@ -2343,7 +2343,7 @@ The eleven ways are `scripts/smith-ways.txt`; the first one, the native backend,
 - A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.<!--VR-2006 front--> It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:<!--VR-3166 front--> `go run ./cmd/varereduce -keep 'scripts/smith-differs.sh native gcc-release' main.vare`.
 - `testdata/smith/` has 200 such programs as files, which the tests run every time.<!--VR-2007 front--> The script is for long runs with new numbers.
 
-**Mutants.** `cmd/mutants` changes one thing in the Go code of a backend (an operator, a number, a condition, a line that is taken out) and runs the tests: a mutant that no test notices is alive.<!--VR-2008 front-->
+**Mutants.** `cmd/mutants` changes one thing in the Go code of a backend (an operator, a number, a condition, a line that is taken out) and runs the tests: a mutant that no test notices is alive.<!--VR-2008 front--> The tests of a mutant are those of its package, and then thirty test programs that go through its backend. One that does not build is not counted, and one whose tests do not end counts as killed.<!--VR-3167 front-->
 
 ```
 $ scripts/mutants.sh internal/native/amd64
@@ -2351,7 +2351,7 @@ mutants: 1840   killed: 1711   alive: 96   the same program, by review: 33
 killed: 94.7% of 1807 (floor: 90%)
 ```
 
-The packages are the native backend, the assembler, the writer of object files, the C backend, and the validator itself.<!--VR-2009 front--> A mutant that changes nothing that a program could show is taken out of the count only with a reason in `MUTATION.md`, written by a person.<!--VR-2010 front--> The script fails below the floor.<!--VR-2011 front-->
+The packages are the native backend, the assembler, the writer of object files, the C backend, and the validator itself.<!--VR-2009 front--> A mutant that changes nothing that a program could show is taken out of the count only with a reason in `MUTATION.md`, written by a person.<!--VR-2010 front--> The script fails below the floor.<!--VR-2011 front--> The floor and the numbers of each package are a table of that document, which `scripts/mutants.sh -record` writes; the floor only goes up.<!--VR-3168 front-->
 
 ### 22.8 The safety profile
 A profile is a set of written rules that the compiler checks, for the program and for every package that goes into it, the runtime and the library included.<!--VR-2012 front--> A program asks for it with the line `profile safety` in its `vare.mod`, or a build with `-profile safety`.<!--VR-2013 front--> The name is that of the set of rules: the compiler does not say that a program is safe.
