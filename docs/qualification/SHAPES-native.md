@@ -4080,6 +4080,47 @@ func @panicsWithoutContext "panicsWithoutContext" () void {
 	ret
 ```
 
+**`notnil`**, which only a program with the safety profile has (SPEC §22.8, SP-10), works out the pointer, `test rax, rax`, and goes with `jne` over the call that `panic NilPointer()` is.
+
+```lowered
+func @notNil "notNil" (%ctx *Context, %p *int64) void {
+	notnil %p
+}
+```
+```asm
+	push rbp
+	mov rbp, rsp
+	mov r11d, 64
+	sub rsp, r11
+	mov qword [rbp - 8], rdi
+	mov qword [rbp - 16], rsi
+	lea rax, [rbp - 16]
+	mov rax, qword [rax]
+	test rax, rax
+	jne .1
+	lea rax, [rbp - 8]
+	mov rax, qword [rax]
+	mov qword [rbp - 24], rax
+	mov eax, 11
+	mov qword [rbp - 32], rax
+	mov eax, 0
+	mov qword [rbp - 40], rax
+	mov eax, 0
+	mov qword [rbp - 48], rax
+	mov eax, 0
+	mov qword [rbp - 56], rax
+	mov rdi, qword [rbp - 24]
+	mov rsi, qword [rbp - 32]
+	mov rdx, qword [rbp - 40]
+	mov rcx, qword [rbp - 48]
+	mov r8, qword [rbp - 56]
+	call runtime_check
+	ud2
+.1:
+	leave
+	ret
+```
+
 ## Atomic operations
 
 The values are worked out and kept in the frame, then the address is worked out and goes to `r8`, and the first value to `rcx`. The result is in `rax` and is stored as by an assignment.

@@ -104,6 +104,11 @@ type Options struct {
 	// is set for a program with the safety profile.
 	Seal bool
 
+	// NilChecks puts a check in front of every place where the program follows a
+	// pointer (nilcheck.go, SPEC §22.8, SP-10). It is set for a program with the
+	// safety profile.
+	NilChecks bool
+
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
 	CPU cpu.Features

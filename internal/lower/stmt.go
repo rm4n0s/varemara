@@ -468,7 +468,11 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		if arr, ok := p.Elem().Underlying().(*types.Array); ok {
 			n, et = intConst(arr.Len()), arr.Elem()
 			if wantValue {
-				ptr := l.settle(l.expr(s.X))
+				ptr := l.expr(s.X)
+				if arr.Len() > 0 {
+					ptr = l.follow(ptr)
+				}
+				ptr = l.settle(ptr)
 				elem = func(i Expr) Expr { return &Load{X: &IndexOf{X: &Deref{Ptr: ptr}, Index: i}} }
 			} else if l.mayCall(s.X) {
 				l.expr(s.X)

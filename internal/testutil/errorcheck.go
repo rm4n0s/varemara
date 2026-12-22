@@ -94,7 +94,7 @@ func hasProfile(path string) (bool, error) {
 // checkProfile returns what a build says of the program in dir, which asks for a
 // set of rules: those are checked on the program that it is lowered to, so every
 // stage of a build runs up to the backend. The file "flags" of the program may
-// have the flags "-no-bounds-check" and "-target freestanding/amd64".
+// have the flag "-target freestanding/amd64".
 func checkProfile(dir string) (*source.Set, *source.Diagnostics, error) {
 	opts := build.Options{Dir: dir, CheckOnly: true}
 	flags, err := os.ReadFile(filepath.Join(dir, flagsFile))
@@ -103,8 +103,6 @@ func checkProfile(dir string) (*source.Set, *source.Diagnostics, error) {
 	}
 	for _, flag := range strings.Fields(string(flags)) {
 		switch flag {
-		case "-no-bounds-check":
-			opts.NoBoundsCheck = true
 		case "-target":
 		case build.TargetFreestanding:
 			opts.Target = flag

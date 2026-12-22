@@ -23,10 +23,11 @@ const Safety = "safety"
 
 // A Package is a package of the program that is checked.
 type Package struct {
-	Path  string // the import path; "main" for the program itself
-	Std   bool   // it is a package of the standard library
-	Files []*ast.File
-	Info  *types.Info
+	Path   string // the import path; "main" for the program itself
+	Source string // the import path, that of the program itself too
+	Std    bool   // it is a package of the standard library
+	Files  []*ast.File
+	Info   *types.Info
 }
 
 // A Program is what the rules are checked on.
@@ -34,6 +35,8 @@ type Program struct {
 	Lowered  *lower.Program // made with lower.Options.Links
 	Set      *source.Set
 	Packages []Package // in the order of the program: a package after the ones that it imports
+
+	Unsafe []string // the packages that the lines "unsafe" of its vare.mod name
 
 	Freestanding bool // it is a program without an operating system (SPEC §13)
 }
@@ -56,6 +59,7 @@ func Check(p Program, diags *source.Diagnostics) {
 	c.graph = NewGraph(p)
 	c.startup()
 	c.recursion()
+	c.source()
 }
 
 // A checker checks the rules on one program.

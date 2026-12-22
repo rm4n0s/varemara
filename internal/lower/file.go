@@ -354,6 +354,9 @@ func (f *fileWriter) stmt(s Stmt) {
 		f.dst(s.Dst)
 		f.put("atomic ", atomicWords[s.Op])
 		f.args(append([]Expr{s.Addr}, s.Args...))
+	case *NilCheck:
+		f.put("notnil ")
+		f.expr(s.Ptr)
 	case *If:
 		f.put("if ")
 		f.expr(s.Cond)

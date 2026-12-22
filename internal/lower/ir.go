@@ -300,6 +300,17 @@ type Panic struct {
 	Args []Expr // what the message shows: for IndexOutOfRange the index and the length
 }
 
+// NilCheck ends the program, as the Panic of the kind NilPointer does, when the
+// pointer Ptr is nil. It is only in a program that is lowered with
+// Options.NilChecks (nilcheck.go).
+type NilCheck struct {
+	At  source.Pos
+	Ptr Expr // a variable, a field of one or a constant
+}
+
+// Panic returns what the check does when the pointer is nil.
+func (s *NilCheck) Panic() *Panic { return &Panic{At: s.At, Kind: NilPointer} }
+
 // Atomic is one operation on the value that Addr points to, an integer
 // or a pointer, which no other thread sees half done and which every
 // thread sees in one order (SPEC §12.2). Load stores the value in Dst.
@@ -352,6 +363,9 @@ func (op AtomicOp) String() string {
 func (s *Atomic) Pos() source.Pos { return s.At }
 
 // Pos returns the position in the source that the statement comes from.
+func (s *NilCheck) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
 func (s *Assign) Pos() source.Pos { return s.At }
 
 // Pos returns the position in the source that the statement comes from.
@@ -384,6 +398,7 @@ func (*Break) stmt()    {}
 func (*Return) stmt()   {}
 func (*Panic) stmt()    {}
 func (*Atomic) stmt()   {}
+func (*NilCheck) stmt() {}
 
 // A PanicKind says which mistake of the program a Panic reports.
 type PanicKind int
@@ -400,6 +415,7 @@ const (
 	StringSliceOutOfRange                      // the bounds of a slice expression of a string; Args: low, high, the length
 	UintOutOfRange                             // an index whose type is unsigned and that is above the largest int; Args: the index, the length
 	MaxOutOfRange                              // the third bound of a slice expression; Args: high, the third bound, the capacity
+	NilPointer                                 // a pointer that is nil is followed; in a program with Options.NilChecks alone
 )
 
 var panicNames = [...]string{
@@ -414,6 +430,7 @@ var panicNames = [...]string{
 	StringSliceOutOfRange: "StringSliceOutOfRange",
 	UintOutOfRange:        "UintOutOfRange",
 	MaxOutOfRange:         "MaxOutOfRange",
+	NilPointer:            "NilPointer",
 }
 
 // String returns the name of the kind.

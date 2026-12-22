@@ -261,6 +261,14 @@ func (s *shapes) stmt(st lower.Stmt) {
 	case *lower.Atomic:
 		s.atomic(st)
 
+	case *lower.NilCheck:
+		after := b.NewLabel()
+		s.value(st.Ptr)
+		b.TestRR(W64, RAX, RAX)
+		b.Jcc(CondNE, after)
+		s.panic(st.Panic())
+		b.Bind(after)
+
 	case *lower.If:
 		other, after := b.NewLabel(), b.NewLabel()
 		s.value(st.Cond)

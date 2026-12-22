@@ -2341,6 +2341,21 @@ static void panicsWithoutContext(void) {
 }
 ```
 
+**`notnil`**, which only a program with the safety profile has (SPEC §22.8, SP-10), is an `if` that asks whether the pointer is `NULL`, with what `panic NilPointer()` is inside.
+
+```lowered
+func @notNil "notNil" (%ctx *Context, %p *int64) void {
+	notnil %p
+}
+```
+```c
+static void notNil(vr_ctx *ctx, int64_t *p) {
+    if (p == NULL) {
+        vr_panic(ctx, 11, INT64_C(0), INT64_C(0), INT64_C(0)); /* NilPointer */
+    }
+}
+```
+
 ## Atomic operations
 
 They are those of `<stdatomic.h>`, on the memory of the program taken for an object of an atomic type (E-10); the head checks that the two have one layout. `add` gives the new value, and the function of C the one from before, so the sum is worked out also where nobody wants it (`(void)vr_add_u64(...)`); `cas` needs a variable with the expected value, which the function of C may change. Both stand in a block of their own.

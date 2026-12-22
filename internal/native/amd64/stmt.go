@@ -29,6 +29,9 @@ func (g *Gen) stmt(s lower.Stmt) {
 	case *lower.Atomic:
 		g.atomic(s)
 
+	case *lower.NilCheck:
+		g.nilCheck(s)
+
 	case *lower.If:
 		g.ifStmt(s)
 
@@ -96,6 +99,14 @@ func (g *Gen) ifStmt(s *lower.If) {
 	b.Bind(other)
 	g.stmts(s.Else)
 	b.Bind(after)
+}
+
+// nilCheck ends the program when the pointer is nil. The code of that stands behind
+// the function, as for the other checks (ifStmt).
+func (g *Gen) nilCheck(s *lower.NilCheck) {
+	at := g.Buf.NewLabel()
+	g.jump(&lower.Binary{Op: lower.Eq, X: s.Ptr, Y: &lower.Const{Typ: s.Ptr.Type()}}, true, at)
+	g.cold = append(g.cold, coldPanic{at, s.Panic()})
 }
 
 // panicNow ends the program through the runtime.

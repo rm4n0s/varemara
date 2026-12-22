@@ -33,15 +33,19 @@ func memory() *mem.Arena { return mem.NewArena(4096, mem.Heap()) }
 //vare:startup
 func workers() {
 	run()
-	_, _ = thread.Start(func() cant {
+	_, err := thread.Start(func() cant {
 		try work()
 		run()                         // ERROR "the start function run is called outside the start of the program"
 		_ = make([]int, 1, mem.Heap()) // ERROR "mem.Heap is named outside a start function"
 	})
+	println(err == nil)
 }
 
 //vare:startup
-func run() { _, _ = thread.Start(work) }
+func run() {
+	_, err := thread.Start(work)
+	println(err == nil)
+}
 
 func work() cant {}
 

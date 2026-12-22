@@ -429,7 +429,7 @@ func (l *lowerer) place(e ast.Expr) Place {
 		}
 
 	case *ast.StarExpr:
-		return &Deref{Ptr: l.expr(e.X)}
+		return &Deref{Ptr: l.follow(l.expr(e.X))}
 
 	case *ast.SelectorExpr:
 		if p := l.contextPlace(e); p != nil {
@@ -476,7 +476,7 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 		if arr == nil {
 			break
 		}
-		ptr := l.expr(e.X)
+		ptr := l.follow(l.expr(e.X))
 		if later {
 			ptr = l.settle(ptr)
 		}
@@ -556,7 +556,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 	xt := l.typeOf(e.X).Underlying()
 	if p, ok := xt.(*types.Pointer); ok {
 		if arr, ok := p.Elem().Underlying().(*types.Array); ok {
-			ptr := l.expr(e.X)
+			ptr := l.follow(l.expr(e.X))
 			if later {
 				ptr = l.settle(ptr)
 			}
@@ -1168,7 +1168,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "Load":
 		// unsafe.Load(p) is a statement of its own, also when nothing wants
 		// the value.
-		p := l.expr(e.Args[0])
+		p := l.follow(l.expr(e.Args[0]))
 		out := l.newLocal("register", p.Type().(*Ptr).Elem)
 		l.emit(&Atomic{At: l.pos, Op: RegisterLoad, Dst: &LocalRef{Local: out}, Addr: p})
 		return []Expr{&Load{X: &LocalRef{Local: out}}}
@@ -1176,7 +1176,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "Store":
 		elem := l.typeOf(e.Args[0]).Underlying().(*types.Pointer).Elem()
 		ops := l.operands(e.Args, []types.Type{nil, elem})
-		l.emit(&Atomic{At: l.pos, Op: RegisterStore, Addr: ops[0], Args: ops[1:]})
+		l.emit(&Atomic{At: l.pos, Op: RegisterStore, Addr: l.follow(ops[0]), Args: ops[1:]})
 		return nil
 
 	case "FuncAddr":

@@ -927,6 +927,9 @@ func (f *fileReader) stmt() (Stmt, error) {
 		}
 		value, err := f.expr()
 		return &Return{At: at, Value: value}, err
+	case "notnil":
+		ptr, err := f.expr()
+		return &NilCheck{At: at, Ptr: ptr}, err
 	case "panic":
 		kind := f.word()
 		k := slices.Index(panicNames[:], kind)

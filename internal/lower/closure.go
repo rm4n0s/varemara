@@ -548,7 +548,7 @@ func (l *lowerer) methodExpr(sel *ast.SelectorExpr, s *types.Selection) Expr {
 		func(ctx, _ Expr, params []Expr) (Expr, []Expr) {
 			recv := params[0]
 			if deref {
-				recv = &Load{X: &Deref{Ptr: recv}}
+				recv = &Load{X: &Deref{Ptr: l.follow(recv)}}
 			}
 			return &FuncAddr{Fn: fn}, append([]Expr{ctx, recv}, params[1:]...)
 		})

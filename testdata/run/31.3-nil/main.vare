@@ -1,0 +1,30 @@
+// A nil pointer is a panic with the safety profile (SPEC §22.8, SP-10): what a value
+// that is read through it would change does not happen, the deferred calls run, and the
+// panic has the route of the function that follows the pointer.
+//
+// covers: VR-2023 VR-3225
+package main
+
+type node struct {
+	value int
+	next  *node
+}
+
+func third(n *node) int {
+	return n.next.next.value
+}
+
+func change(n *node, to *int) {
+	defer println("the deferred call")
+	*to = third(n)
+	println("not reached")
+}
+
+func main() {
+	context.allocator = nil
+	list := node{1, &node{2, nil}}
+	kept := 5
+	defer func() { println("kept", kept) }()
+	println(third(&node{1, &node{2, &node{3, nil}}}))
+	change(&list, &kept)
+}

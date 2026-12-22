@@ -1,0 +1,7 @@
+// Package port may import unsafe: a line of vare.mod says so.
+package port
+
+import "unsafe"
+
+// Size is the number of bytes of a register.
+func Size() int { return int(unsafe.Sizeof(uint32(0))) }

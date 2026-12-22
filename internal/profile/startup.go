@@ -129,16 +129,20 @@ func (c *checker) isSeal(s ast.Stmt, info *types.Info) bool {
 	return name != nil && fullName(info.Uses[name]) == sealFunc
 }
 
-// nameOf returns the identifier that an expression ends with, f or p.f, or nil.
-func nameOf(e ast.Expr) *ast.Ident {
+// unparen returns the expression without the parentheses around it.
+func unparen(e ast.Expr) ast.Expr {
 	for {
 		paren, ok := e.(*ast.ParenExpr)
 		if !ok {
-			break
+			return e
 		}
 		e = paren.X
 	}
-	switch e := e.(type) {
+}
+
+// nameOf returns the identifier that an expression ends with, f or p.f, or nil.
+func nameOf(e ast.Expr) *ast.Ident {
+	switch e := unparen(e).(type) {
 	case *ast.Ident:
 		return e
 	case *ast.SelectorExpr:

@@ -26,8 +26,11 @@ func (o *Options) profileOf(pkgs []*Package) string {
 // profiled returns the program for the check of the rules.
 func profiled(pkgs []*Package, prog *lower.Program, set *source.Set, freestanding bool) profile.Program {
 	p := profile.Program{Lowered: prog, Set: set, Freestanding: freestanding}
+	if mod := pkgs[len(pkgs)-1].Mod; mod != nil && mod.File != nil {
+		p.Unsafe = mod.File.Unsafe
+	}
 	for _, pkg := range pkgs {
-		one := profile.Package{Path: pkg.Path, Std: pkg.Std || pkg.Path == lower.RuntimePath, Files: pkg.Files}
+		one := profile.Package{Path: pkg.Path, Source: pkg.Source, Std: pkg.Std || pkg.Path == lower.RuntimePath, Files: pkg.Files}
 		if pkg.Result != nil {
 			one.Info = pkg.Result.Info
 		}
@@ -35,3 +38,7 @@ func profiled(pkgs []*Package, prog *lower.Program, set *source.Set, freestandin
 	}
 	return p
 }
+
+// tagChecksRemoved is the failure of Build for a program with a profile and
+// Options.NoBoundsCheck: rule SP-5 keeps the checks of the program.
+const tagChecksRemoved = "ChecksRemoved"

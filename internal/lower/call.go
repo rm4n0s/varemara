@@ -345,7 +345,7 @@ func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
 		// A method of an embedded field (SPEC §24.3): the field is the
 		// receiver.
 		field, typ := l.holder(sel, s)
-		return holderReceiver(field, typ, s.Method())
+		return l.holderReceiver(field, typ, s.Method())
 	}
 	_, wantsPointer := s.Method().Signature().Recv().Type().(*types.Pointer)
 	switch {
@@ -354,7 +354,7 @@ func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
 	case wantsPointer:
 		return &AddrOf{X: l.place(sel.X)}
 	case s.Indirect():
-		return &Load{X: &Deref{Ptr: l.expr(sel.X)}}
+		return &Load{X: &Deref{Ptr: l.follow(l.expr(sel.X))}}
 	}
 	return l.expr(sel.X)
 }

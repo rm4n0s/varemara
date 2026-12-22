@@ -8192,3 +8192,20 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **A program without memory writes `context.allocator = nil`**, which says so, and every `new` is then the panic `out of memory: the allocator is nil`.
 
 **If you choose otherwise.** The lists of the functions stand at the top of `internal/profile/startup.go`, the statements of the start in `internal/lower/startup.go`, and what the runtime refuses in `std/runtime/memory_hosted.vare`.
+
+## 1203. The rules on the source, and the nil check (2026-12-22, step 31.3)
+
+**The question.** The step names the rules in a line each. It does not say which functions they look at, what an error is that goes into a variable and is dropped there, where a decision ends, and whether the runtime and the library have the nil check too.
+
+**What I chose.**
+- **SP-6, SP-8 and SP-11 look at the functions that the program reaches**, as SP-1 and SP-2 do; an import of `unsafe` (SP-7) counts in every package that goes into the program.
+- **SP-6 is what the rule says and no more**: the place of the error of a call is `_`. An error that is given to a variable and then to `_` (`_ = err`) passes: somebody wrote two lines to say so. A review finds it by the text `_ = err`.
+- **SP-7 is told at the import, with the line that is missing.** The name in the line is the import path, for the package `main` that of its directory in the module. A program without a `vare.mod` has no such line, so its `main` cannot import `unsafe`. A line for a package that does not import it says nothing wrong.
+- **The packages of the library that import `unsafe` are 101**, all of them in the list: nothing is judged by being there. The column of `std/README.md` stands before "Outcomes", since the tests of the table read the last two columns by their place.
+- **SP-8 counts as the coverage does** (`lower.Conditions`), and a decision inside a condition is one of its own.
+- **SP-11 is every use of `Call` and `CallSlice` of a `reflect.Value`**, also as a value: `f := v.Call` hides the same call.
+- **The nil check is in every function of the program, those of the runtime and the library too.** Its place is in front of the operation, where the pointer has its value already, so the values behind it are not worked out when it is nil. The calls that the lowering writes itself (to the context, to the variables of a literal) have no check, since those pointers are never nil.
+- **The pointer that an operation of `sync/atomic`, `unsafe.Load` and `unsafe.Store` get is looked at too**; the step does not name them. What `copy` and the other operations on memory of the runtime get are slices, or pointers of the runtime.
+- **`varemara test` of a program with the profile has the nil checks**, and `-no-bounds-check` is refused for it as well: the tests are of the program that will run.
+
+**If you choose otherwise.** The rules stand in `internal/profile/rules.go`, each in a function of its own; `follow` in `internal/lower/nilcheck.go` is the one place that puts a check in.

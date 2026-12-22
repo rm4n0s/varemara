@@ -16,6 +16,7 @@ const (
 	checkStringSlice     = 8
 	checkUintOutOfRange  = 9
 	checkMaxOutOfRange   = 10
+	checkNilPointer      = 11
 )
 
 // panicExit is the exit code of a program that panic ended.
@@ -90,6 +91,8 @@ func panicCheck(kind int32, a, b, c int) {
 		errorInt(b)
 		errorString("] with capacity ")
 		errorInt(c)
+	case checkNilPointer:
+		errorString("nil pointer")
 	default:
 		errorString("unknown check ")
 		errorInt(int(kind))

@@ -124,7 +124,7 @@ func main_halt(ctx *Context, n int64) int64 {
 	frame.fn = convert(ptr, &@main_halt_step)
 	(*ctx).route = &frame
 	call main_note(ctx)
-	call runtime_panicMessage(ctx, @str_30)
+	call runtime_panicMessage(ctx, @str_31)
 	panic Unreachable()
 	n = (n + 1)
 	(*ctx).route = frame.parent

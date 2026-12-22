@@ -84,6 +84,8 @@ func (r plainer) plainStmt(s lower.Stmt) lower.Stmt {
 		}
 		c.Addr, c.Args = r.plainExpr(s.Addr), r.plainExprs(s.Args)
 		return &c
+	case *lower.NilCheck:
+		return &lower.NilCheck{At: s.At, Ptr: r.plainExpr(s.Ptr)}
 	case *lower.If:
 		return r.plainIf(&lower.If{At: s.At, Cond: r.plainExpr(s.Cond), Then: r.plainStmts(s.Then), Else: r.plainStmts(s.Else)})
 	case *lower.Loop:

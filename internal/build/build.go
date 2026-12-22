@@ -205,6 +205,11 @@ func Build(opts Options) (*Result, error) {
 		return res, nil
 	}
 
+	rules := opts.profileOf(pkgs)
+	if rules != "" && opts.NoBoundsCheck {
+		return res, errors.New(tagChecksRemoved, "the profile keeps the checks of the program (SP-5): -no-bounds-check is refused", "profile", rules, "package", pkgs[len(pkgs)-1].Source)
+	}
+
 	opts.Timings.start(StageLower)
 	lowered := make([]lower.Package, len(pkgs))
 	for i, p := range pkgs {
@@ -217,8 +222,8 @@ func Build(opts Options) (*Result, error) {
 	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), runtime.GOARCH
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
-	rules := opts.profileOf(pkgs)
 	lowerOpts.Links, lowerOpts.Seal = rules != "", rules != "" && !opts.Test
+	lowerOpts.NilChecks = rules != ""
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 		lowerOpts.Sites = opts.MemSites

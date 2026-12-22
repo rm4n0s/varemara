@@ -117,12 +117,13 @@ They run in the order of the lines. Whatever changes memory or can end the progr
 | `<place> = <value>` | stores the value in the place |
 | `<place> = call <value>(<values>)`, `call <value>(<values>)` | calls the function whose address the value is, and stores the result in the place, which is a variable of the function, or drops it. `site <n>` behind it: which entry of the table of `site` lines the call is |
 | `<place> = atomic <word>(<address>, <values>)`, `atomic ...` | one operation on the value at the address that no other thread sees half done: `load`, `store`, `swap`, `add` (gives the sum), `and`, `or` (give the value from before), `cas` (stores the second value when the one there is the first, and says whether). `registerload` and `registerstore` are one ordinary instruction that is never left out or moved (`unsafe.Load`, `unsafe.Store`) |
+| `notnil <pointer>` | ends the program as `panic NilPointer()` does when the pointer is 0. Only a program with the safety profile has it (SPEC §22.8, SP-10), in front of each statement that follows a pointer of the source |
 | `if <value> {` ... `} else {` ... `}` | the first statements when the value is `true`, the others when not; there may be no `else` |
 | `loop <label> {` ... `}` | the statements again and again |
 | `block <label> {` ... `}` | the statements once |
 | `break <label>` | goes on behind the loop or the block with the label, which stands around it |
 | `return <value>`, `return` | ends the function |
-| `panic <kind>(<values>)` | ends the program through the function of the line `check`, with the number of the kind and up to three values. The kinds, from 1: `DivideByZero`, `IndexOutOfRange`, `SliceOutOfRange`, `NegativeShift`, `Unreachable`, `NilInterface`, `NilFunc`, `StringSliceOutOfRange`, `UintOutOfRange`, `MaxOutOfRange` |
+| `panic <kind>(<values>)` | ends the program through the function of the line `check`, with the number of the kind and up to three values. The kinds, from 1: `DivideByZero`, `IndexOutOfRange`, `SliceOutOfRange`, `NegativeShift`, `Unreachable`, `NilInterface`, `NilFunc`, `StringSliceOutOfRange`, `UintOutOfRange`, `MaxOutOfRange`, `NilPointer` |
 
 ## Places
 

@@ -221,6 +221,9 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				if s.Len != nil {
 					expr(s.Len)
 				}
+			case *lower.NilCheck:
+				expr(s.Ptr)
+				stmts([]lower.Stmt{s.Panic()})
 			case *lower.If:
 				expr(s.Cond)
 				stmts(s.Then)
@@ -328,6 +331,13 @@ func (g *generator) stmt(s lower.Stmt) {
 
 	case *lower.VecStore:
 		g.vecStore(s)
+
+	case *lower.NilCheck:
+		g.linef("if (%s) {", g.value(&lower.Binary{Op: lower.Eq, X: s.Ptr, Y: &lower.Const{Typ: s.Ptr.Type()}}))
+		g.depth++
+		g.stmt(s.Panic())
+		g.depth--
+		g.linef("}")
 
 	case *lower.If:
 		g.linef("if (%s) {", g.value(s.Cond))

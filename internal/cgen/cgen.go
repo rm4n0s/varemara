@@ -490,6 +490,9 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 			if s.Len != nil {
 				g.visitExpr(s.Len)
 			}
+		case *lower.NilCheck:
+			g.visitExpr(s.Ptr)
+			g.note(panics{})
 		case *lower.If:
 			g.visitExpr(s.Cond)
 			g.visitStmts(s.Then)

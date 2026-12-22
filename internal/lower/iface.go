@@ -409,7 +409,8 @@ func (l *lowerer) wrapper(m, want *types.Func, t types.Type) *Func {
 	data := &Local{Name: "data", Type: RawPtr}
 	w.Params = []*Local{ctx, data}
 	var recv Expr = &Convert{To: fn.Params[1].Type, X: &Load{X: &LocalRef{Local: data}}, Why: WhyInterface}
-	if _, byPointer := m.Signature().Recv().Type().(*types.Pointer); !byPointer && !key.direct {
+	_, byPointer := m.Signature().Recv().Type().(*types.Pointer)
+	if !byPointer && !key.direct {
 		recv = &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: fn.Params[1].Type}, X: &Load{X: &LocalRef{Local: data}}, Why: WhyInterface}}}
 	}
 	args := []Expr{&Load{X: &LocalRef{Local: ctx}}, recv}
@@ -428,6 +429,11 @@ func (l *lowerer) wrapper(m, want *types.Func, t types.Type) *Func {
 		ret.Value = &Load{X: &LocalRef{Local: result}}
 	}
 	w.Body = []Stmt{call}
+	if l.opts.NilChecks && !byPointer && !key.direct {
+		// The interface may hold a pointer that is nil: the method gets what it
+		// points to.
+		w.Body = []Stmt{&NilCheck{At: fn.Pos, Ptr: &Load{X: &LocalRef{Local: data}}}, call}
+	}
 	if nilError {
 		// A cant function returns its error and writes every result
 		// through a pointer (resultShape). A method that cannot fail

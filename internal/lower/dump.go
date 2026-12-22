@@ -189,6 +189,8 @@ func (d *dumper) stmt(s Stmt) {
 			op = placeString(s.Dst) + " = " + op
 		}
 		d.printf("%s", op)
+	case *NilCheck:
+		d.printf("notnil %s", exprString(s.Ptr))
 	case *If:
 		d.body("if "+exprString(s.Cond), s.Then)
 		if len(s.Else) > 0 {

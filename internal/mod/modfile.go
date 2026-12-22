@@ -37,7 +37,7 @@ type File struct {
 	Module  string    // the path of the module; "" when there was no valid line
 	Require []Require // in the order of the lines
 	Replace []Replace // in the order of the lines
-	Unsafe  []string  // the import paths of the lines "unsafe", in order (SPEC §22.8, SP-7): kept, and acted on by no step yet
+	Unsafe  []string  // the import paths of the lines "unsafe", in order: the packages that may import unsafe with the safety profile (SPEC §22.8, SP-7)
 	Profile string    // the name of the line "profile" (SPEC §22.8), one of Profiles, or ""
 }
 

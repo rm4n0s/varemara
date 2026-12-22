@@ -47,6 +47,9 @@ func (g *Gen) scanStmt(s lower.Stmt, block int) {
 		if s.Dst != nil {
 			g.scanDst(s.Dst, block)
 		}
+	case *lower.NilCheck:
+		g.scanExpr(s.Ptr)
+		g.scanStmt(s.Panic(), block)
 	case *lower.If:
 		g.scanExpr(s.Cond)
 		g.scanBlock(s.Then)

@@ -3382,3 +3382,13 @@ VR-3215	22.8	front	in force	The entry function of a freestanding program, which 
 VR-3216	22.8	both	in force	From then on the runtime refuses, as SP-1 says, also when the program asks the heap behind another name, which the compiler does not find.
 VR-3217	22.8	both	in force	Giving memory back is allowed, and a block of the heap or of the pages that is made smaller stays where it is.
 VR-3218	22.8	both	in force	`mem.NewArena` takes its first chunk when it is called, `context.temp` before `main`, and a thread that is started has the first chunk of its own `context.temp`, the memory of its start and, with the C library, the table that the threads wait with, from the function that starts it.
+VR-3219	22.8	front	in force	The packages of the library that import `unsafe` need no line, since the compiler has their list, which is the column `unsafe` of `std/README.md`.
+VR-3220	22.8	front	in force	it names the packages of the modules that the program needs too, and such a line of another module allows nothing.
+VR-3221	22.8	front	in force	An error is dropped where a call stands in an assignment or a declaration and the place of its error is `_`.
+VR-3222	22.8	front	in force	A decision is a whole expression of `&&`, `||` and `!`, wherever it stands, and its conditions are counted as the coverage counts them (§22.3). A decision inside a condition, such as an argument of a call, is one of its own.
+VR-3223	22.8	front	in force	A call through `reflect` is the use of the method `Call` or `CallSlice` of a `reflect.Value`, also when the method is taken as a value and called later.
+VR-3224	22.8	both	in force	`*p`, `p.f`, `&p.f`, `p[i]` and `p[a:b]` of a pointer to an array, a `range` over such a pointer that reads its elements, the call of a method with a value receiver through a pointer, a field or a method that is promoted through an embedded pointer, and the operations of `sync/atomic` and of `unsafe` on what a pointer points to.
+VR-3225	22.8	both	in force	The panic comes before the place is read or written, with the exit code and the route of every other panic (§7).
+VR-3226	22.8	front	in force	The call of a method with a pointer receiver checks nothing by itself, and a pointer that is written right there as `&x` is not looked at.
+VR-3227	22.8	front	in force	**What the source says by itself** (SP-5 to SP-8, SP-11). SP-6, SP-8 and SP-11 look at the functions that the program reaches, and at what gives the variables of the packages their values.
+VR-3228	22.8	front	in force	A build with `-no-bounds-check` of a program with the profile ends with the error `ChecksRemoved`, that of its tests too.

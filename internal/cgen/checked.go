@@ -400,6 +400,13 @@ func (g *generator) checkedStmt(s lower.Stmt) {
 	case *lower.Atomic:
 		g.checkedAtomic(s)
 
+	case *lower.NilCheck:
+		g.linef("if (%s == NULL) {", g.checkedExpr(s.Ptr))
+		g.depth++
+		g.checkedStmt(s.Panic())
+		g.depth--
+		g.linef("}")
+
 	case *lower.If:
 		g.linef("if (%s) {", g.checkedExpr(s.Cond))
 		inside(s.Then)
