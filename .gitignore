@@ -30,5 +30,8 @@ reference/
 # The build cache of the compiler, when kept beside vare.mod
 .vare-cache/
 
+# The releases that scripts/release.sh builds
+/release/
+
 # env file
 .env

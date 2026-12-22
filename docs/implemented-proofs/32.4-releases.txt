@@ -1,0 +1,190 @@
+Step 32.4: releases: checksums, and the owner's signature
+=========================================================
+
+1. The tests:
+
+   --- PASS: TestRelease
+   --- PASS: TestReleaseVerify
+       --- PASS: TestReleaseVerify/right_files
+       --- PASS: TestReleaseVerify/one_of_the_targets
+       --- PASS: TestReleaseVerify/a_signature_and_no_key
+       --- PASS: TestReleaseVerify/a_signature_and_a_file_without_a_key
+       --- PASS: TestReleaseVerify/a_changed_file
+       --- PASS: TestReleaseVerify/a_changed_file_and_a_signature
+       --- PASS: TestReleaseVerify/none_of_the_files
+       --- PASS: TestReleaseVerify/no_checksums
+       --- PASS: TestReleaseVerify/another_flag
+   --- PASS: TestReleaseRefused
+       --- PASS: TestReleaseRefused/nothing_wrong
+       --- PASS: TestReleaseRefused/no_version
+       --- PASS: TestReleaseRefused/two_versions
+       --- PASS: TestReleaseRefused/a_flag_that_is_not_known
+       --- PASS: TestReleaseRefused/a_version_with_a_v
+       --- PASS: TestReleaseRefused/no_tag
+       --- PASS: TestReleaseRefused/a_tag_of_another_version
+       --- PASS: TestReleaseRefused/a_commit_behind_the_tag
+       --- PASS: TestReleaseRefused/a_file_more
+       --- PASS: TestReleaseRefused/a_release_that_is_there
+       --- PASS: TestReleaseRefused/a_build_that_is_another_one_each_time
+       --- PASS: TestReleaseRefused/a_build_that_fails
+   --- PASS: TestReleaseSignRefuses
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+2. A release of every target, from a clone of this step with a tag of the test
+   (no signature: there is no key, and none was made, read or asked for):
+
+   $ scripts/release.sh 0.11.1
+   release 0.11.1: 5 files, each built twice with the same bytes, in <dir>/clone/release/0.11.1
+   exit code 0
+
+   $ cat release/0.11.1/SHA256SUMS
+   54e16fa945715c3c7d25495864c7222882ffdea3051f6b4d0cf506d1917b60e4  varemara-0.11.1-darwin-amd64
+   7e95e37a9884e92a4bffec654d3130919f3d2d29c560dead98cb2d9ecbdf4490  varemara-0.11.1-darwin-arm64
+   b06ccff27a37347ea75232bc9ec6c4f6b6c8670a1503bb787512c88141e28e3f  varemara-0.11.1-linux-amd64
+   8a36a65dfcda2c05196f7f1b86cf7739aa8333c9f0739d343eb88030c85a200a  varemara-0.11.1-linux-arm64
+   1958a07c973fa703468e2836aa1f7a6f5752b346d07cec3658644bc3b4c21e4f  varemara-0.11.1-windows-amd64.exe
+   exit code 0
+
+   $ file release/0.11.1/*
+   SHA256SUMS:                        ASCII text
+   varemara-0.11.1-darwin-amd64:      Mach-O 64-bit x86_64 executable, flags:<|DYLDLINK|PIE>
+   varemara-0.11.1-darwin-arm64:      Mach-O 64-bit arm64 executable, flags:<|DYLDLINK|PIE>
+   varemara-0.11.1-linux-amd64:       ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, Go 
+   varemara-0.11.1-linux-arm64:       ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked
+   varemara-0.11.1-windows-amd64.exe: PE32+ executable for MS Windows 10.00 (console), x86-64, 16 sections
+
+   $ release/0.11.1/varemara-0.11.1-linux-amd64 version -v
+   varemara 0.11.1
+   commit: 97ef866cfa79e93e4a02d4002200fa798578df91 (no changes)
+   built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
+   this file: sha256 b06ccff27a37347ea75232bc9ec6c4f6b6c8670a1503bb787512c88141e28e3f
+   library: sha256 dde19df991bed5ff9085c042accc82eb82dd175656d8f17d5eac1215df4b77ee (std, inside the compiler)
+   backends and their targets:
+     native: linux/amd64, freestanding/amd64
+     c (through gcc or clang): linux/amd64, freestanding/amd64
+   exit code 0
+
+   $ scripts/release-verify.sh release/0.11.1
+   varemara-0.11.1-darwin-amd64: OK
+   varemara-0.11.1-darwin-arm64: OK
+   varemara-0.11.1-linux-amd64: OK
+   varemara-0.11.1-linux-arm64: OK
+   varemara-0.11.1-windows-amd64.exe: OK
+   not checked: the release has no signature (SHA256SUMS.sig)
+   exit code 3
+
+   With a byte more in one of the files:
+
+   $ scripts/release-verify.sh release/0.11.1
+   varemara-0.11.1-darwin-amd64: OK
+   varemara-0.11.1-darwin-arm64: OK
+   varemara-0.11.1-linux-amd64: OK
+   varemara-0.11.1-linux-arm64: FAILED
+   varemara-0.11.1-windows-amd64.exe: OK
+   sha256sum: WARNING: 1 computed checksum did NOT match
+   exit code 1
+
+   What the owner's script says to a file that is no public key (which does not
+   exist here); it stops there:
+
+   $ scripts/release-sign.sh key release/0.11.1
+   release-sign.sh: key is refused: name the public key, a file that ends in .pub
+   exit code 2
+
+3. Changes that a test must notice, each taken back afterwards:
+
+   a) the tree may stand on another commit
+   scripts/release.sh
+     - [ "$(git rev-parse HEAD)" = "$tagged" ] ||
+     + true ||
+   $ go test ./internal/e2e -run TestReleaseRefused|TestReleaseVerify|TestReleaseSignRefuses -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReleaseRefused 
+          --- FAIL: TestReleaseRefused/a_commit_behind_the_tag 
+              release_test.go:235: exit code 0, want 1
+              release_test.go:238: a release was written: <nil>
+
+   b) the tree may have changes
+   scripts/release.sh
+     - [ -z "$(git status --porcelain)" ] ||
+     + true ||
+   $ go test ./internal/e2e -run TestReleaseRefused|TestReleaseVerify|TestReleaseSignRefuses -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReleaseRefused 
+          --- FAIL: TestReleaseRefused/a_file_more 
+              release_test.go:235: exit code 0, want 1
+              release_test.go:238: a release was written: <nil>
+
+   c) the compiler may say another version
+   scripts/release.sh
+     - [ "$says" = "varemara $version" ] ||
+     + true ||
+   $ go test ./internal/e2e -run TestReleaseRefused|TestReleaseVerify|TestReleaseSignRefuses -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReleaseRefused 
+          --- FAIL: TestReleaseRefused/a_tag_of_another_version 
+              release_test.go:235: exit code 0, want 1
+              release_test.go:238: a release was written: <nil>
+
+   d) the two builds are not compared
+   scripts/release.sh
+     - cmp -s "$file" "$work/second/$name" ||
+     + true ||
+   $ go test ./internal/e2e -run TestReleaseRefused|TestReleaseVerify|TestReleaseSignRefuses -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReleaseRefused 
+          --- FAIL: TestReleaseRefused/a_build_that_is_another_one_each_time 
+              release_test.go:235: exit code 0, want 1
+              release_test.go:238: a release was written: <nil>
+
+   e) a release without a signature counts as checked
+   scripts/release-verify.sh
+     - exit 3
+fi
+if ! grep
+     + exit 0
+fi
+if ! grep
+   $ go test ./internal/e2e -run TestReleaseRefused|TestReleaseVerify|TestReleaseSignRefuses -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReleaseVerify 
+          --- FAIL: TestReleaseVerify/right_files 
+              release_test.go:160: exit code 0, want 3
+          --- FAIL: TestReleaseVerify/one_of_the_targets 
+
+   f) a changed file goes through when there is a signature
+   scripts/release-verify.sh
+     - ) || exit 1
+     + ) || true
+   $ go test ./internal/e2e -run TestReleaseRefused|TestReleaseVerify|TestReleaseSignRefuses -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReleaseVerify 
+          --- FAIL: TestReleaseVerify/a_changed_file 
+              release_test.go:160: exit code 3, want 1
+          --- FAIL: TestReleaseVerify/a_changed_file_and_a_signature 
+          --- FAIL: TestReleaseVerify/none_of_the_files 
+
+   g) a file that is no public key is refused with the exit code 0 (the script still stops before ssh-keygen)
+   scripts/release-sign.sh
+     - ends in .pub" >&2
+    exit 2
+     + ends in .pub" >&2
+    exit 0
+   $ go test ./internal/e2e -run TestReleaseRefused|TestReleaseVerify|TestReleaseSignRefuses -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReleaseSignRefuses 
+          release_test.go:267: release-sign.sh [<dir>/key <dir>]: exit code 0
+          release_test.go:267: release-sign.sh [<dir>/key.pub.txt <dir>]: exit code 0
+          release_test.go:267: release-sign.sh [<dir>/SHA256SUMS <dir>]: exit code 0
+
+   h) the compiler does not build for Windows
+   cmd/varemara/nogroup.go
+     - //go:build !unix
+     + //go:build ignore
+   $ go test ./internal/e2e -run TestRelease$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestRelease 
+          release_test.go:59: release.sh: exit code 1
+
+4. Not run: signing (scripts/release-sign.sh with a public key), and the check of
+   a signature (ssh-keygen -Y verify in scripts/release-verify.sh).

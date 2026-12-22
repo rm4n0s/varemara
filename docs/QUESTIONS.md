@@ -8395,3 +8395,18 @@ A debugger that is started somewhere else than in the directory of the module no
 - **On this machine** there are three: `go` is go1.27.3; `go1.27.0` is in the path since 2026-12-12 and is what the test finds by itself; and the cache of the Go command has a complete go1.27.4 from an earlier download, which `VAREMARA_GO2` named for the run over every program. Nothing was fetched. A machine without a second one compares the build without Go's optimizer, and the test says so.
 
 **If you choose otherwise.** With `-cc gcc` in `program()` of the script, the executables through C can be compared too, for about four times the time.
+
+## 1306. What a release refuses, and the files for Windows (2026-12-22, step 32.4)
+
+**The question.** The step says that the script checks the tag and the tree, builds twice and stops on a difference. It does not say how different the second build has to be, whether the version in the compiler is checked, where the files go, or how the files for Windows are called; and the compiler did not build for Windows at all: it ends the process group of a tool with calls that only Unix has.
+
+**What I chose.**
+- **The second build is made in a fresh clone in another directory, with an empty cache of Go.** With the cache of the first build, Go would hand out the same object files again, and the comparison would show little.
+- **The compiler is asked for its version** before anything else is built: a tag on a commit whose constant is another version stops the script.
+- **The files go to `release/<version>/`**, which `.gitignore` has: in a place that git sees, they would be changes of the tree. A release that is there is not written over.
+- **The files for Windows end in `.exe`**, which the step does not write: Windows does not start a program without it.
+- **On a system that is no Unix a tool runs without a process group of its own**, so a signal ends the compiler and not what the tool started (`cmd/varemara/nogroup.go`); M49 can do it with a job object.
+- **`release-verify.sh` ends with 3 when there is no signature or no key**, with a line that starts with "not checked", so that a release without a signature is never taken for a signed one.
+- **`docs/release/allowed_signers` is not there.** An empty file could be taken for one that says something.
+
+**If you choose otherwise.** The targets are the variable at the top of the script, and `-targets` names others.
