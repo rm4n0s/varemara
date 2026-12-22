@@ -648,7 +648,7 @@ var strictFlags = []struct {
 	flag      string
 	exception int
 }{
-	{"-fno-strict-aliasing", 14},
+	{"-fno-strict-aliasing -fno-finite-loops", 14},
 	{"-ffp-contract=off", 15},
 	{"-fno-builtin", 16},
 	{"-Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limits -Wno-tautological-compare, and with the optimizer what it warns of", 19},

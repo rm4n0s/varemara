@@ -469,3 +469,42 @@ func TestStrictRelease(t *testing.T) {
 		}
 	}
 }
+
+// TestEndlessLoop: a loop that never ends does not end (SPEC §7.1), also where C11
+// lets a C compiler take the end of it for granted (6.8.5, paragraph 6). clang -O2
+// left this one out of strict C.
+// covers native: VR-3153
+// covers c: VR-3153
+func TestEndlessLoop(t *testing.T) {
+	compiler := testutil.BuildCompiler(t)
+	dir := t.TempDir()
+	const text = "package main\n\n// The number stays odd.\nfunc spin(p *int) int {\n\tn := *p\n\tfor n != 0 {\n\t\tn = n*3 | 1\n\t}\n\treturn n\n}\n\nfunc main() {\n\tx := 5\n\tprintln(spin(&x))\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ways := [][]string{{"-backend", "native"}}
+	for _, cc := range []string{"gcc", "clang"} {
+		ways = append(ways, []string{"-backend", "c", "-cc", cc, "-release"}, []string{"-cc", cc, "-strict-c"}, []string{"-cc", cc, "-strict-c", "-release"})
+	}
+	for _, flags := range ways {
+		t.Run(strings.Join(flags, " "), func(t *testing.T) {
+			t.Parallel()
+			if flags[1] == "native" && !testutil.Native() {
+				t.Skip("the native backend writes no programs for this machine")
+			}
+			if i := slices.Index(flags, "-cc"); i >= 0 {
+				testutil.NeedCC(t, flags[i+1])
+			}
+			program := filepath.Join(t.TempDir(), "program")
+			args := append([]string{"build", "-no-cache", "-o", program}, flags...)
+			if out, err := exec.Command(compiler, append(args, dir)...).CombinedOutput(); err != nil {
+				t.Fatalf("build: %v\n%s", err, out)
+			}
+			cmd := exec.Command("timeout", "-k", "1", "2", program)
+			out, _ := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != 124 || len(out) > 0 {
+				t.Errorf("the loop ends: exit code %d, %q", code, out)
+			}
+		})
+	}
+}

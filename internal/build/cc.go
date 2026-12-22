@@ -77,6 +77,9 @@ func CCFlags(cc, mode string) []string {
 func ccFlags(cc, mode string, debug, strict bool) []string {
 	flags := append(cgen.Flags(strict), "-pthread")
 	if strict {
+		if takesFlag(cc, noFiniteLoops) {
+			flags = append(flags, noFiniteLoops)
+		}
 		optimized := mode != ModePlain && mode != ""
 		flags = append(flags, cgen.StrictWarnings(optimized)...)
 		if optimized && takesFlag(cc, noSingleCallers) {
@@ -194,6 +197,10 @@ func compileCheck(cc, work, keep string, flags []string, f cpu.Features) (string
 // TagCheckWriteFailed is the tag of the error of Build when it cannot write
 // the C file that looks at the processor, for a program built with -cpu.
 const TagCheckWriteFailed = "CheckWriteFailed"
+
+// noFiniteLoops says that a loop may be one that never ends (exception E-14 of
+// strict C). gcc knows it from 10 on and clang from 12 on.
+const noFiniteLoops = "-fno-finite-loops"
 
 // noCRCLoops turns off the pass -foptimize-crc of gcc, which is a part of
 // -O2 from gcc 15 on. clang and an older gcc do not know the flag.

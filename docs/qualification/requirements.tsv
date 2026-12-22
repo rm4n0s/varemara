@@ -1700,7 +1700,7 @@ VR-1533	16.5	c	in force	A function gets the context as its first parameter.
 VR-1534	16.5	c	in force	A cant function returns the error and writes its results through a pointer:
 VR-1535	16.5	both	in force	when it starts, it copies the context that it was given into a variable of its own and uses that one from then on, for itself and for what it calls.
 VR-1536	16.5	both	in force	The copy is made by every such function, whether or not the path that is taken reaches the assignment.
-VR-1537	16.5	c	in force	a valid program may have a calculation that wraps around, or a comparison whose result is always the same; with `-strict-c` (§22.11) it is built with `-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -ffp-contract=off -fno-builtin`.
+VR-1537	16.5	c	in force	a valid program may have a calculation that wraps around, or a comparison whose result is always the same; with `-strict-c` (§22.11) it is built with `-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -fno-finite-loops -ffp-contract=off -fno-builtin`.
 VR-1538	16.5	c	in force	the pass that it turns off makes a wrong program of a loop that works out a CRC (gcc 16.2).
 VR-1539	16.5	c	in force	**The packages under `std/crypto` are built with `-O1` in a release**, and without the passes that write vectors (`-fno-tree-vectorize -fno-tree-slp-vectorize`).
 VR-1540	16.5	c	in force	`program.c`, and `crypto.c` with the bodies of those functions.
@@ -3316,3 +3316,4 @@ VR-3149	22.11	c	in force	a constant says its type, `INT64_C(1)` and `(int32_t)1`
 VR-3150	22.11	c	in force	the function is `static`: no other file uses it | SC-9
 VR-3151	16.5	c	in force	Strict C (§22.11) has the functions of `<stdatomic.h>` in place of the builtins (`atomic_fetch_add`, `atomic_compare_exchange_strong`).
 VR-3152	25.6	c	in force	The optimizer puts them into their callers; without it (`-strict-c` without `-release` has the most of them) their time is booked under the function that the C compiler placed before them.
+VR-3153	7.1	both	in force	A loop that never ends does not end, whatever a C compiler may take for granted of it.

@@ -1039,7 +1039,7 @@ func TestCCFlags(t *testing.T) {
 	// nothing but C11 is there (SC-1). The warnings of E-19 are off: more of
 	// them with the optimizer.
 	strict := "-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes" +
-		" -fno-strict-aliasing -ffp-contract=off -fno-builtin -pthread" +
+		" -fno-strict-aliasing -ffp-contract=off -fno-builtin -pthread -fno-finite-loops" +
 		" -Wno-unknown-warning-option -Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limits -Wno-tautological-compare"
 	if got := strings.Join(ccFlags("gcc", ModePlain, true, true), " "); got != strict+" -O0 -g" {
 		t.Errorf("the flags of -strict-c = %q", got)
