@@ -8256,3 +8256,19 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **A sanitizer with `varemara stack` stays refused**: its functions have no numbers.
 
 **If you choose otherwise.** All of it stands in `internal/build/stackusage.go`; the numbers of the C library in `std/runtime/{os,random,poison}_libc.vare`.
+
+## 1207. The file for timing tools (2026-12-22, step 31.7)
+
+**The question.** SPEC §22.9 says what is in the file. It does not say what the third form of a limit covers ("a count that is a constant"), what the file says of code that the backend writes by itself, and what the addresses of an object file are.
+
+**What I chose.**
+- **The third form is `for i := a; i < b; i += c` with constants**, up or down, with `<`, `<=`, `>`, `>=`. The body must leave the variable alone, which is looked at by its name: an assignment, `&i` or a method of it, and the loop has no limit. A loop whose variable would wrap around in front of the limit (`for i := uint8(0); i <= 255; i++`) has none.
+- **The limit counts the runs of the body**, not of the test in front of it.
+- **The calls of checks are in the file** (`"kind": "check"`): they are call instructions, and a tool that follows the code comes to them. So is a loop that the backend writes for an atomic operation, without a line and without a limit. An instruction with `rep` is not.
+- **The addresses are read from the symbol table of the output**, so they are right for a program that the C linker put together too. In an object file they are places in its section `.text`.
+- **Names are symbols everywhere but in the field `name`**: the instances of a generic function have one name.
+- **Every function of the program is in the file**, those of the runtime and the library too: 112 for the test program.
+- **`-flow` is a flag of `build` alone.** The program of `run` and `test` is gone when the file could be used.
+- **A build with `-flow` does not use the cache of programs.**
+
+**If you choose otherwise.** The file is made in `internal/build/flow.go`; the limits in `internal/lower/looplimit.go`.

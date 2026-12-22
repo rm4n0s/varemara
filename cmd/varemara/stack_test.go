@@ -155,6 +155,31 @@ func TestStackDiagnostics(t *testing.T) {
 	}
 }
 
+// TestFlowFlag: build writes the file of -flow, whose format is in FLOW.md. Nothing of the
+// program comes from the cache then.
+//
+// covers: VR-1403
+func TestFlowFlag(t *testing.T) {
+	needsNative(t)
+	dir := t.TempDir()
+	t.Setenv("VAREMARA_CACHE", filepath.Join(dir, "cache"))
+	for _, name := range []string{"first.json", "second.json"} {
+		file := filepath.Join(dir, name)
+		var stdout, stderr bytes.Buffer
+		code, err := dispatch([]string{"build", "-flow", file, "-o", filepath.Join(dir, "x"), buildData + "flow"}, &stdout, &stderr)
+		if err != nil || code != exitOK || stdout.Len()+stderr.Len() > 0 {
+			t.Fatalf("exit code %d, %v, output %q %q", code, err, stdout.String(), stderr.String())
+		}
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(text), "{\n \"flow\": 1,") || !strings.Contains(string(text), `"main.counts"`) {
+			t.Errorf("%s is\n%.300s", name, text)
+		}
+	}
+}
+
 // TestStackErrors: what the command does not take.
 func TestStackErrors(t *testing.T) {
 	tests := []struct {
@@ -168,6 +193,7 @@ func TestStackErrors(t *testing.T) {
 		{"a limit that is no number", []string{"build", "-stack-limit", "4k", stackData}, tagStackLimit, "dispatch->cmdBuild->buildFlags->stackLimit.StackLimit"},
 		{"a limit of nothing", []string{"run", "-stack-limit", "0", stackData}, tagStackLimit, "dispatch->cmdRun->buildFlags->stackLimit.StackLimit"},
 		{"a limit for the tests", []string{"test", "-stack-limit", "5000", stackData}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
+		{"the file of -flow for run", []string{"run", "-flow", "x.json", stackData}, tagBuildUsage, "dispatch->cmdRun->buildFlags.BuildUsage"},
 		{"a sanitizer", []string{"stack", "-sanitize", stackData}, tagStackSanitized, "dispatch->cmdStack->buildFlags.StackSanitized"},
 		{"a limit with a sanitizer", []string{"build", "-sanitize-threads", "-stack-limit", "5000", stackData}, tagStackSanitized, "dispatch->cmdBuild->buildFlags.StackSanitized"},
 		{"no such directory", []string{"stack", "testdata/no-such-directory"}, build.TagModuleNotFound, "dispatch->cmdStack->Build->"},

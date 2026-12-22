@@ -95,6 +95,8 @@ type Buf struct {
 	avx     bool   // see SetAVX
 	vecLen  VecLen // see SetVecLen
 	stack   depth
+	track   bool       // backs is wanted
+	backs   []backJump // the jumps to code in front of them
 }
 
 // Len returns the number of bytes so far, which is the position of the next
@@ -176,6 +178,9 @@ func (b *Buf) FinishLabels() error {
 // the opcode short with one of 8 bits. A short of 0 says that there is none.
 func (b *Buf) branch(long opcode, short byte, l Label) {
 	info := &b.labels[l-1]
+	if b.track && info.at >= 0 && short != 0 { // a call of a label has no short form
+		b.backs = append(b.backs, backJump{int32(len(b.Code)), info.at})
+	}
 	if info.at >= 0 && short != 0 {
 		if d := int(info.at) - (len(b.Code) + 2); d >= math.MinInt8 {
 			b.Code = append(b.Code, short, byte(d))

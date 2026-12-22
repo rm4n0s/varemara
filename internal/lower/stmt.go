@@ -436,7 +436,9 @@ func (l *lowerer) forStmt(s *ast.ForStmt, label string) {
 		// freed each time, and not when the loop is left.
 		l.inScope(func() { l.stmt(s.Post, "") })
 	})
-	l.emit(&Loop{At: pos, Label: t.breakTo, Body: body})
+	loop := &Loop{At: pos, Label: t.breakTo, Body: body}
+	loop.Limit, loop.Limited = l.forLimit(s)
+	l.emit(loop)
 }
 
 // rangeStmt lowers "for k, v := range x" over an array, a pointer to an
@@ -523,7 +525,11 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		l.pos = pos
 		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
 	})
-	l.emit(&Loop{At: pos, Label: t.breakTo, Body: body})
+	loop := &Loop{At: pos, Label: t.breakTo, Body: body}
+	if n, ok := n.(*Const); ok { // an array has as many elements as its type says
+		loop.Limit, loop.Limited = int64(n.Bits), true
+	}
+	l.emit(loop)
 }
 
 func isBlank(e ast.Expr) bool {

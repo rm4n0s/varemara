@@ -96,7 +96,7 @@ func (l *lowerer) placePanics() {
 		return
 	}
 	for _, fn := range l.prog.Funcs {
-		eachStmt(fn.Body, func(s Stmt) {
+		EachStmt(fn.Body, func(s Stmt) {
 			switch s := s.(type) {
 			case *Panic:
 				s.Place = l.placeOf(s.At)
@@ -107,18 +107,18 @@ func (l *lowerer) placePanics() {
 	}
 }
 
-// eachStmt calls f with every statement of the list and with those inside them.
-func eachStmt(list []Stmt, f func(Stmt)) {
+// EachStmt calls f with every statement of the list and with those inside them.
+func EachStmt(list []Stmt, f func(Stmt)) {
 	for _, s := range list {
 		f(s)
 		switch s := s.(type) {
 		case *If:
-			eachStmt(s.Then, f)
-			eachStmt(s.Else, f)
+			EachStmt(s.Then, f)
+			EachStmt(s.Else, f)
 		case *Loop:
-			eachStmt(s.Body, f)
+			EachStmt(s.Body, f)
 		case *Block:
-			eachStmt(s.Stmts, f)
+			EachStmt(s.Stmts, f)
 		}
 	}
 }
@@ -188,7 +188,7 @@ func (l *lowerer) mismatch(fn *Func, result Type, params []*Local) {
 // get to count too.
 func CanPanic(fn *Func) bool {
 	found := false
-	eachStmt(fn.Body, func(s Stmt) {
+	EachStmt(fn.Body, func(s Stmt) {
 		switch s.(type) {
 		case *Panic, *NilCheck:
 			found = true

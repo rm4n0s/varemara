@@ -84,6 +84,7 @@ type Options struct {
 	Profile       string        // -profile: the set of rules that the program is checked for (SPEC §22.8); the one of the program's vare.mod when empty
 	Stack         bool          // work out how much stack each entry can use, into Result.Stack, and write nothing (SPEC §22.9)
 	StackLimit    int           // -stack-limit: a build in which an entry can need more bytes has a diagnostic; 0 for no limit
+	Flow          string        // -flow: the file that gets the calls and the loops of the program (docs/qualification/FLOW.md), or ""
 	CheckOnly     bool          // stop when every rule of the front end and of the profile was looked at: nothing is written, and Output is not needed
 	Rules         rewrite.Table // the rewrite rules (SPEC §22.6), which the backends do not use with Checked; for the tests
 	Timings       *Timings      // measures the stages (-timings), or nil
@@ -229,7 +230,7 @@ func Build(opts Options) (*Result, error) {
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
-	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled || opts.asksStack(), rules != "" && !opts.Test
+	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled || opts.asksStack() || opts.Flow != "", rules != "" && !opts.Test
 	lowerOpts.NilChecks = rules != ""
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
@@ -282,8 +283,8 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	var ask *stackAsk
-	if opts.asksStack() {
-		ask = &stackAsk{program: profiled(pkgs, prog, res.Set, freestanding), opts: opts, names: map[string]string{}}
+	if opts.asksStack() || opts.Flow != "" {
+		ask = &stackAsk{program: profiled(pkgs, prog, res.Set, freestanding), opts: opts, names: map[string]string{}, files: lowerOpts.Files}
 	}
 	positions := res.Set
 	var toCheck *handedOver
@@ -311,6 +312,9 @@ func Build(opts Options) (*Result, error) {
 			err = buildNative(opts, pkgs, prog, added, ask, res)
 		}
 		if err != nil {
+			return res, err
+		}
+		if err := ask.writeFlow(res); err != nil {
 			return res, err
 		}
 		if cached != nil && res.Diags.Len() == 0 {
@@ -377,7 +381,10 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 		opts.Profile = rules // the one of vare.mod too
-		return res, freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res)
+		if err := freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res); err != nil {
+			return res, err
+		}
+		return res, ask.writeFlow(res)
 	}
 	cfiles, err := cFiles(pkgs)
 	if err != nil {
@@ -424,7 +431,7 @@ func Build(opts Options) (*Result, error) {
 		srcs = append(srcs, object)
 		flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)
 	}
-	if rules != "" || ask != nil {
+	if rules != "" || opts.asksStack() {
 		flags = append(flags, stackFlags(cc, true)...)
 	}
 	if crypto && !apart {
@@ -439,7 +446,10 @@ func Build(opts Options) (*Result, error) {
 	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
 		return res, err
 	}
-	return res, RunCC(cc, flags, srcs, opts.Output, work)
+	if err := RunCC(cc, flags, srcs, opts.Output, work); err != nil {
+		return res, err
+	}
+	return res, ask.writeFlow(res)
 }
 
 // mode returns how the C of the program is built.

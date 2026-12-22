@@ -1509,7 +1509,7 @@ Flags of `build`, `run` and `test`:
 | `-validator <file>` | with `-checked`: the validator to start, in place of the `varecheck` beside the compiler <!--VR-3176 front--> |
 | `-profile safety` | check the rules of the safety profile (§22.8) <!--VR-1401 front--> |
 | `-stack-limit <bytes>` | `build` and `run`: fail when an entry of the program can use more stack (§22.9) <!--VR-1402 front--> |
-| `-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9) <!--VR-1403 front--> |
+| `-flow <file>` | `build` only: write the calls and the loops of the program for a tool that works out times (§22.9) <!--VR-1403 front--> |
 | `-manifest <file>` | write every input of the build with its hash, the flags and the outputs (§22.12) <!--VR-1404 front--> |
 | `-lib static\|shared` | build a library with a header of C, not a program (§23.3) <!--VR-1405 front--> |
 | `-ndk <dir>`, `-android-api <level>`, `-min-os <version>`, `-sysroot <dir>` | for a target on another system (§23.1) <!--VR-1406 front--> |
@@ -2438,8 +2438,10 @@ not counted: what the system or the processor puts on the stack at the entry, at
 
 - every function with its symbol, its address and its size, and the file and line of its source;<!--VR-2043 front-->
 - every call with the address of its instruction and the function that it calls;<!--VR-2044 front--> for a call through a function value or an interface, every function that it can call (as SP-2 counts);<!--VR-2045 front-->
-- every loop with the addresses of its start and of its jumps back, its line, and its limit where the source has one: `for i := range 16`, a `range` over an array, a count that is a constant.<!--VR-2046 front--> Another loop has no limit in the file, and the user gives one to the tool;<!--VR-2047 front-->
+- every loop with the addresses of its start and of its jumps back, its line, and its limit where the source has one: `for i := range 16`, a `range` over an array, a count that is a constant.<!--VR-2046 front--> The last form is `for i := a; i < b; i += c` with constants, up or down, whose body leaves `i` alone.<!--VR-3249 front--> Another loop has no limit in the file, and the user gives one to the tool;<!--VR-2047 front-->
 - whether the calls have a cycle.<!--VR-2048 front-->
+
+The instructions that call and jump back are all of them: those of a check that fails, and those that the backend writes for an operation, too.<!--VR-3250 native--> The program is the same with and without the flag, and the same source gives the same file.<!--VR-3251 front-->
 
 In the checked mode the machine code follows the source statement by statement, so these facts hold for the machine code as they stand. Through C the file has names and lines and no addresses.<!--VR-2049 c-->
 

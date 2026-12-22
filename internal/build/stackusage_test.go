@@ -112,11 +112,10 @@ func TestSameCode(t *testing.T) {
 	}
 }
 
-// TestFreestandingStackC: a program without an operating system that is held to a limit is
-// built from the object files whose stack was counted.
-//
-// covers: VR-2041 VR-2036
-func TestFreestandingStackC(t *testing.T) {
+// freestandingDir returns the directory of a program without an operating system, and
+// without a file of assembly.
+func freestandingDir(t *testing.T) string {
+	t.Helper()
 	const src = `package main
 
 import "runtime"
@@ -132,7 +131,9 @@ func halt()
 //vare:export
 func kmain(n int32) int32 {
 	var room [3000]byte
-	room[n] = 1
+	for i := range room {
+		room[i] = byte(n)
+	}
 	return int32(room[n/2])
 }
 `
@@ -140,6 +141,15 @@ func kmain(n int32) int32 {
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+// TestFreestandingStackC: a program without an operating system that is held to a limit is
+// built from the object files whose stack was counted.
+//
+// covers: VR-2041 VR-2036
+func TestFreestandingStackC(t *testing.T) {
+	dir := freestandingDir(t)
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err != nil {
 			t.Logf("%s is not on this machine", cc)

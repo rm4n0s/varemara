@@ -276,10 +276,16 @@ type If struct {
 }
 
 // Loop runs Body again and again, until a Break with its label.
+//
+// Limit is the most times that Body runs each time that the loop is entered, when Limited
+// is set (looplimit.go). It is no part of what the program does, and the dump and the file
+// of a program leave it out.
 type Loop struct {
-	At    source.Pos
-	Label *Label
-	Body  []Stmt
+	At      source.Pos
+	Label   *Label
+	Body    []Stmt
+	Limit   int64
+	Limited bool
 }
 
 // Block runs Stmts once. A Break with its label goes on after the block.

@@ -48,10 +48,15 @@ type Gen struct {
 	// Stack is how much stack the function that Func wrote last takes.
 	Stack Frame
 
+	// Track makes Func note the calls and the loops of the function, into Flow.
+	Track bool
+	Flow  Flow
+
 	// Rules is the table of the rewrite rules (SPEC §22.6). With Checked nothing
 	// asks it.
 	Rules  rewrite.Table
 	shapes shapes
+	flow   *tracker // nil without Track
 	syms   Symbols
 	check  *lower.Func // what a Panic calls, or nil
 
@@ -107,6 +112,7 @@ type openLabel struct {
 type coldPanic struct {
 	at    Label
 	panic *lower.Panic
+	from  lower.Stmt // the statement that it is for: the Panic, or the NilCheck that it was made of
 }
 
 // NewGen returns a generator for the functions of a program. check is the
@@ -176,11 +182,15 @@ func signed(t lower.Type) bool {
 // NativeNotYet, and the name of the construct, for what the generator cannot
 // do yet.
 func (g *Gen) Func(f *lower.Func) error {
+	if g.flow = nil; g.Track {
+		g.flow = &tracker{}
+	}
 	if g.Checked {
 		g.Buf.SetAVX(false)
 		g.shapes.buf, g.shapes.syms, g.shapes.check = &g.Buf, g.syms, g.check
+		g.shapes.flow = g.flow
 		err := g.shapes.function(f)
-		g.Stack = g.shapes.stack
+		g.Stack, g.Flow = g.shapes.stack, g.flow.done(&g.Buf)
 		return err
 	}
 	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
@@ -212,6 +222,7 @@ func (g *Gen) write(f *lower.Func) {
 	if g.Notes != nil {
 		firstLine = len(g.Notes.Lines)
 	}
+	g.flow.begin(&g.Buf)
 	g.setCPU(f)
 	g.frame, g.maxFrame, g.out, g.sret = 0, 0, 0, 0
 	g.labels = g.labels[:0]
@@ -283,11 +294,13 @@ func (g *Gen) write(f *lower.Func) {
 		b.Bind(g.cold[i].at)
 		g.coldNow = true
 		g.note(g.cold[i].panic.Pos())
+		g.flow.statement(g.cold[i].from)
 		g.panicNow(g.cold[i].panic)
 		g.coldNow = false
 	}
 	size := (g.maxFrame + g.out + 15) &^ 15
 	g.Stack = b.stack.frameOf(size, g.wide)
+	g.Flow = g.flow.done(b)
 	if g.wide {
 		size = -size
 	}

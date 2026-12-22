@@ -159,7 +159,7 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	if takesFlag(cc, noLoopCalls) {
 		flags = append(flags, noLoopCalls)
 	}
-	if opts.Profile != "" || ask != nil {
+	if opts.Profile != "" || opts.asksStack() {
 		flags = append(flags, stackFlags(cc, false)...)
 	}
 	if crypto {

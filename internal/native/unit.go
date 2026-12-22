@@ -23,6 +23,7 @@ type unit struct {
 	starts []int // where the code of each function starts and ends in buf
 	ends   []int
 	stacks []amd64.Frame // how much stack each takes
+	flows  []amd64.Flow  // where the calls and loops of each are, when somebody asks
 	buf    amd64.Buf
 	// With debug information: what the generator noted, and how much of it
 	// belongs to each function (the end of each).
@@ -51,6 +52,9 @@ func (u *unit) write(g *amd64.Gen, debug bool) error {
 		}
 		u.ends = append(u.ends, g.Buf.Len())
 		u.stacks = append(u.stacks, g.Stack)
+		if g.Track {
+			u.flows = append(u.flows, g.Flow)
+		}
 		if debug {
 			u.lineEnds = append(u.lineEnds, len(g.Notes.Lines))
 			u.frameEnds = append(u.frameEnds, len(g.Notes.Frame))
@@ -83,7 +87,7 @@ func (l *linker) code(p *lower.Program, workers int) error {
 	free := make(chan *amd64.Gen, workers)
 	for range workers {
 		g := amd64.NewGen(l, p.Check, l.cpu)
-		g.Checked, g.Rules = l.checked, l.rules
+		g.Checked, g.Rules, g.Track = l.checked, l.rules, l.facts != nil
 		free <- g
 	}
 	errs := make([]error, len(units))
@@ -116,7 +120,7 @@ func (l *linker) code(p *lower.Program, workers int) error {
 		for i, f := range u.funcs {
 			l.define(f, at+u.starts[i], at+u.ends[i])
 			if l.facts != nil {
-				l.facts.Funcs = append(l.facts.Funcs, FuncFacts{Func: f, Symbol: l.symbols[l.ids[f]].name, Stack: u.stacks[i]})
+				l.facts.Funcs = append(l.facts.Funcs, FuncFacts{Func: f, Symbol: l.symbols[l.ids[f]].name, Size: u.ends[i] - u.starts[i], Stack: u.stacks[i], Flow: u.flows[i]})
 			}
 			if l.debug != nil {
 				l.note(u, i, f, at)

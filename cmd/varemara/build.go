@@ -71,6 +71,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	case "build":
 		fs.StringVar(&opts.Output, "o", "", "")
 		fs.StringVar(&opts.Entry, "entry", "", "")
+		fs.StringVar(&opts.Flow, "flow", "", "")
 		fs.StringVar(&base, "base", "", "")
 		fs.Bool("v", false, "")
 	case "run":

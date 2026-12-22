@@ -15,5 +15,7 @@ type Facts struct {
 type FuncFacts struct {
 	Func   *lower.Func
 	Symbol string
+	Size   int // of its code, in bytes
 	Stack  amd64.Frame
+	Flow   amd64.Flow // where its calls and loops are
 }

@@ -22,7 +22,8 @@ type Graph struct {
 	// through it is none.
 	Handler *Node
 
-	of map[*lower.Func]*Node
+	of   map[*lower.Func]*Node
+	prog *lower.Program
 }
 
 // A Node is one function of the program.
@@ -54,7 +55,7 @@ const callHandler = lower.RuntimePath + ".callHandler"
 //
 // A thread that a function starts is not called by it: it has a stack of its own.
 func NewGraph(p Program) *Graph {
-	g := &Graph{of: map[*lower.Func]*Node{}}
+	g := &Graph{of: map[*lower.Func]*Node{}, prog: p.Lowered}
 	for _, fn := range p.Lowered.Funcs {
 		n := &Node{Func: fn, Name: shownName(fn.Name, p.Packages)}
 		g.of[fn] = n
@@ -63,14 +64,14 @@ func NewGraph(p Program) *Graph {
 	for _, n := range g.Nodes {
 		if n.Func.Name == callHandler {
 			eachCall(n.Func.Body, func(s *lower.CallStmt) {
-				if to := g.targets(p.Lowered, s); len(to) == 1 {
+				if to := g.Targets(s); len(to) == 1 {
 					g.Handler = to[0]
 				}
 			})
 			continue
 		}
 		eachCall(n.Func.Body, func(s *lower.CallStmt) {
-			n.Calls = append(n.Calls, &Call{At: s.At, Stmt: s, To: g.targets(p.Lowered, s)})
+			n.Calls = append(n.Calls, &Call{At: s.At, Stmt: s, To: g.Targets(s)})
 		})
 	}
 	for _, n := range g.Nodes {
@@ -84,8 +85,8 @@ func NewGraph(p Program) *Graph {
 // Node returns the node of the function, or nil.
 func (g *Graph) Node(fn *lower.Func) *Node { return g.of[fn] }
 
-// targets returns the functions that the call may run.
-func (g *Graph) targets(prog *lower.Program, s *lower.CallStmt) []*Node {
+// Targets returns the functions that the call may run.
+func (g *Graph) Targets(s *lower.CallStmt) []*Node {
 	if direct, ok := s.Fn.(*lower.FuncAddr); ok {
 		if n := g.of[direct.Fn]; n != nil {
 			return []*Node{n}
@@ -93,7 +94,7 @@ func (g *Graph) targets(prog *lower.Program, s *lower.CallStmt) []*Node {
 		return nil
 	}
 	var to []*Node
-	for _, fn := range prog.Values[s.Through] {
+	for _, fn := range g.prog.Values[s.Through] {
 		if n := g.of[fn]; n != nil {
 			to = append(to, n)
 		}

@@ -76,7 +76,7 @@ func stackFlags(cc string, linked bool) []string {
 // a compiler that does not say it, with StackUsageUnread, and with the tag of RunCC. For
 // a nil a it does nothing.
 func (a *stackAsk) throughC(cc, work string, flags, srcs []string, res *Result) ([]string, bool, error) {
-	if a == nil {
+	if a == nil || !a.opts.asksStack() {
 		return srcs, false, nil
 	}
 	if !takesFlag(cc, stackUsageFlag) {

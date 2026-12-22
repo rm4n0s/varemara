@@ -13,12 +13,14 @@ import (
 // asksStack reports whether the build has to know how much stack the program takes.
 func (o *Options) asksStack() bool { return o.Stack || o.StackLimit > 0 }
 
-// A stackAsk is a build that has to know it. A nil one is any other build.
+// A stackAsk is a build that has to know it, or that writes the file of -flow. A nil one
+// is any other build.
 type stackAsk struct {
 	program profile.Program // the program as it was lowered, with the calls that it can make
 	opts    Options
 	facts   native.Facts
 	names   map[string]string // the symbols of the functions, by their names in C
+	files   map[string]string // how the file of -flow names the files, by their names in the set
 }
 
 // cNames returns where the C backend writes the names of the functions, or nil.
@@ -44,7 +46,7 @@ const nativeFrames = "as the native backend writes them"
 // reports whether the build ends here: nothing else was asked for, or the stack is
 // larger than its limit.
 func (a *stackAsk) nativeDone(res *Result) bool {
-	if a == nil {
+	if a == nil || !a.opts.asksStack() {
 		return false
 	}
 	// The code in assembly that starts the program, or a thread, puts a Context on the
