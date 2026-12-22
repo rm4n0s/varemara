@@ -123,7 +123,11 @@ func (s *shapes) leave() {
 
 // alloc gives out a place in the frame and returns where it is, from rbp.
 func (s *shapes) alloc(size, align int64) int32 {
-	s.frame = int32((int64(s.frame) + size + align - 1) / align * align)
+	end, ok := inFrame(s.frame, size, align)
+	if !ok {
+		s.lack(largeFrame)
+	}
+	s.frame = end
 	s.maxFrame = max(s.maxFrame, s.frame)
 	if align > 16 && !s.wide {
 		s.needWide = true

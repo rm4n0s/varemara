@@ -335,9 +335,26 @@ func (g *Gen) notYet(what string) {
 
 // alloc gives out a place in the frame and returns where it is, from rbp.
 func (g *Gen) alloc(size, align int64) int32 {
-	g.frame = int32((int64(g.frame) + size + align - 1) / align * align)
+	end, ok := inFrame(g.frame, size, align)
+	if !ok {
+		g.notYet(largeFrame)
+	}
+	g.frame = end
 	g.maxFrame = max(g.maxFrame, g.frame)
 	return -g.frame
+}
+
+// largeFrame is the construct that no stack has the room for.
+const largeFrame = "a function with more than 1 GB of variables"
+
+// inFrame returns where a place of the frame ends, below rbp, when the frame
+// has the given bytes already, and false when that is too far for an
+// instruction.
+func inFrame(frame int32, size, align int64) (int32, bool) {
+	if size > farthest || int64(frame)+size+align > farthest {
+		return frame, false
+	}
+	return int32((int64(frame) + size + align - 1) / align * align), true
 }
 
 // allocFor returns a place in the frame for a value of the type t. The frame

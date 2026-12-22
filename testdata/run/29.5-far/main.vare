@@ -1,0 +1,46 @@
+package main
+
+import "fmt"
+
+// The parts of a struct that lie more than two gigabytes behind its start,
+// which is farther than an instruction of the processor can say: elements with a
+// constant index, fields, and fields of an element. Only a few of its bytes are
+// ever touched.
+
+type Pair struct {
+	a uint8
+	b int
+}
+
+type Large struct {
+	bytes [3 << 30]uint8
+	last  int
+	pairs [4]Pair
+}
+
+func through(p *Large) int {
+	p.bytes[2900000000]++
+	p.last += 2
+	p.pairs[3].b = p.pairs[2].b + 1
+	return p.pairs[3].b
+}
+
+func main() {
+	large := new(Large)
+	defer free(large)
+	large.bytes[2900000000] = 7
+	large.last = 40
+	large.pairs[2] = Pair{1, 5}
+	fmt.Println(through(large))
+
+	i := 2900000000
+	fmt.Println(large.bytes[i], large.bytes[2900000000], large.bytes[2900000001])
+	fmt.Println(large.last, large.pairs[2].a, large.pairs[3].b)
+
+	pair := large.pairs[2]
+	pair.b *= 2
+	large.pairs[1] = pair
+	fmt.Println(large.pairs[1].b, large.pairs[0].b)
+	end := large.bytes[2900000000:]
+	fmt.Println(len(end), end[0])
+}

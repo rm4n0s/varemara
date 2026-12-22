@@ -17,10 +17,7 @@ func (g *Gen) direct(p lower.Place) (Mem, bool) {
 		return MemSym(g.syms.Symbol(p.Global), 0), true
 	case *lower.FieldOf:
 		m, ok := g.direct(p.X)
-		if ok {
-			m.Disp += int32(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
-		}
-		return m, ok
+		return m.near(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index), ok)
 	case *lower.IndexOf:
 		return g.directElem(p, p.X, p.Index)
 	case *lower.Deref:
@@ -41,14 +38,76 @@ func (g *Gen) directElem(p, x lower.Place, index lower.Expr) (Mem, bool) {
 		return Mem{}, false
 	}
 	m, ok := g.direct(x)
-	return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
+	return m.near(int64(c.Bits)*lower.Sizeof(p.Type()), ok)
 }
 
-// at returns the address that lies n bytes behind m. A distance that does
-// not fit an instruction belongs to an index that the program cannot reach.
+// at returns the address that lies n bytes behind m, which is near.
 func (m Mem) at(n int64) Mem {
 	m.Disp = int32(int64(m.Disp) + n)
 	return m
+}
+
+// farthest is the distance from a register or a symbol up to which it stands
+// in the instruction. One has room for twice as much; the rest is for what
+// lies behind the place.
+const farthest = 1 << 30
+
+// near returns the address that lies n bytes behind m, and whether that is
+// near enough for an instruction. It is not when ok is false.
+func (m Mem) near(n int64, ok bool) (Mem, bool) {
+	if n < 0 || n > farthest || int64(m.Disp)+n > farthest {
+		return Mem{}, false
+	}
+	return m.at(n), ok
+}
+
+// far returns the address that lies n bytes behind m, for any n. It may use
+// rax and r11.
+func (g *Gen) far(m Mem, n int64) Mem {
+	if near, ok := m.near(n, true); ok {
+		return near
+	}
+	b := &g.Buf
+	b.Lea(RAX, m)
+	b.MovRI(R11, n)
+	b.AluRR(ADD, W64, RAX, R11)
+	return MemB(RAX, 0)
+}
+
+// isNear reports whether the parts at a fixed distance that the place p is
+// made of lie near what it starts with, together.
+func isNear(p lower.Place) bool {
+	for n := int64(0); n >= 0 && n <= farthest; {
+		switch q := p.(type) {
+		case *lower.FieldOf:
+			n += lower.Offsetof(q.X.Type().(*lower.Struct), q.Index)
+			p = q.X
+		case *lower.IndexOf:
+			n += fixed(q, q.Index)
+			p = q.X
+		case *lower.VecElem:
+			n += fixed(q, q.Index)
+			p = q.X
+		case *lower.Deref:
+			a, ok := q.Ptr.(*lower.AddrOf)
+			if !ok {
+				return true
+			}
+			p = a.X
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// fixed returns how far the place p, an element, lies behind the first one,
+// when the index is a constant.
+func fixed(p lower.Place, index lower.Expr) int64 {
+	if c, ok := index.(*lower.Const); ok {
+		return int64(c.Bits) * lower.Sizeof(p.Type())
+	}
+	return 0
 }
 
 // semi returns the address of a place that needs one register: what a
@@ -59,6 +118,9 @@ func (m Mem) at(n int64) Mem {
 func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 	if m, ok := g.direct(p); ok {
 		return m, true
+	}
+	if !isNear(p) {
+		return Mem{}, false
 	}
 	switch p := p.(type) {
 	case *lower.LocalRef: // a large parameter
@@ -106,7 +168,7 @@ func (g *Gen) semiElem(p, x lower.Place, index lower.Expr, r Reg) (Mem, bool) {
 	return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
 }
 
-// addr returns the address of any place. It may use rax and rcx for it, and
+// addr returns the address of any place. It may use rax, rcx and r11 for it, and
 // what it returns may name them.
 func (g *Gen) addr(p lower.Place) Mem {
 	if m, ok := g.semi(p, RAX); ok {
@@ -114,7 +176,7 @@ func (g *Gen) addr(p lower.Place) Mem {
 	}
 	switch p := p.(type) {
 	case *lower.FieldOf:
-		return g.addr(p.X).at(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
+		return g.far(g.addr(p.X), lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
 
 	case *lower.Deref:
 		if a, ok := p.Ptr.(*lower.AddrOf); ok {
@@ -145,7 +207,7 @@ func (g *Gen) addrElem(p, x lower.Place, index lower.Expr) Mem {
 	b := &g.Buf
 	size := lower.Sizeof(p.Type())
 	if c, ok := index.(*lower.Const); ok {
-		return g.addr(x).at(int64(c.Bits) * size)
+		return g.far(g.addr(x), int64(c.Bits)*size)
 	}
 	if g.simple(index) {
 		// The index changes rcx alone, and comes second.

@@ -326,24 +326,30 @@ func result(i int) int {
 // TestErrors checks the errors of Compile by their routes.
 func TestErrors(t *testing.T) {
 	missing := &lower.Func{Symbol: "main_gone", Name: "main.gone"}
+	// The frame would end where a number of 32 bits starts again.
+	large := &lower.Program{Funcs: []*lower.Func{{Symbol: "start", Name: "main.start", HasBody: true,
+		Locals: []*lower.Local{{Name: "a", Type: &lower.Array{Elem: lower.Uint8Type, Len: 4<<30 + 64}}}}}}
 	tests := []struct {
-		name  string
-		prog  *lower.Program
-		route string
+		name    string
+		prog    *lower.Program
+		route   string
+		checked bool
 	}{
-		{"no entry", &lower.Program{}, "Compile->compile->linker.resolve.UndefinedSymbol"},
+		{"no entry", &lower.Program{}, "Compile->compile->linker.resolve.UndefinedSymbol", false},
 		{"no body", &lower.Program{Funcs: []*lower.Func{
 			{Symbol: "start", Name: "main.start", HasBody: true, Body: []lower.Stmt{&lower.CallStmt{Fn: &lower.FuncAddr{Fn: missing}}}}, missing,
-		}}, "Compile->compile->linker.resolve.UndefinedSymbol"},
+		}}, "Compile->compile->linker.resolve.UndefinedSymbol", false},
 		{"a constant of C", &lower.Program{Globals: []*lower.Global{{Symbol: "g", Type: lower.IntType, Extern: "EOF"}}},
-			"Compile->compile->linker.join->linker.global.NativeNotYet"},
+			"Compile->compile->linker.join->linker.global.NativeNotYet", false},
 		{"a construct", &lower.Program{Funcs: []*lower.Func{
 			{Symbol: "start", Name: "main.start", HasBody: true, Body: []lower.Stmt{&lower.Break{Label: &lower.Label{Name: "L"}}}},
-		}}, "Compile->compile->linker.join->linker.code->linker.code.func1->unit.write->Gen.Func.NativeNotYet"},
+		}}, "Compile->compile->linker.join->linker.code->linker.code.func1->unit.write->Gen.Func.NativeNotYet", false},
+		{"a large frame", large, "unit.write->Gen.Func.NativeNotYet", false},
+		{"a large frame in the checked mode", large, "unit.write->Gen.Func->shapes.function.NativeNotYet", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Compile(tt.prog, Objects{}, Options{Entry: "start"})
+			_, err := Compile(tt.prog, Objects{}, Options{Entry: "start", Checked: tt.checked})
 			appErr, ok := errors.FromError(err)
 			if !ok {
 				t.Fatalf("expected *errors.Error, got %T", err)
