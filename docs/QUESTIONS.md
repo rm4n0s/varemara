@@ -7807,3 +7807,15 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 **What I chose.** These limits are there against a program that hangs, not to measure. The four have limits that a busy machine keeps, and those of `varemara test` in the suite (`timeLimit`, `buildLimit`) are three times as long for every package, in place of one more name in the list. A program that hangs is found later: after 15 minutes in place of 5.
 
 **Not done.** A limit in processor time would not depend on the load, but a program that waits for ever uses none.
+
+## 1101. How the validator is laid out, and what it counts (2026-12-22, step 30.1)
+
+**The question.** The steps of M30 name the files, and leave open where the test over all programs stands, what a "table of data" is in the line that `varecheck` prints, and whether the validator is one more thing that has to say when a file has a mistake that the compiler's own reader does not look at.
+
+**What I chose.**
+- **One test, `check.TestEveryProgram`, builds each test program once and does everything with it** that the steps ask of every test program. A test of its own in each package would build 612 programs four times.
+- **A table of data is a `global` with `readonly`**, a constant value with an address. The variables that a program writes to are not counted, though step 30.6 compares their start values too.
+- **The reader refuses more than the document asks of a reader**: a name that two things have, a start value of another type than its place, a list with too few parts. A validator that goes on with such a file would compare something that means nothing.
+- **The layout of the validator is in `CLAUDE.md`**, as that of the compiler is.
+
+**If you choose otherwise.** The counts are three lines in `cmd/varecheck/text.go`.

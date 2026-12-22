@@ -1,0 +1,99 @@
+varemara lowered 1
+file 1 "main.vare"
+file 2 "other \"one\".vare"
+type String size 16 align 8 builtin {
+	data *uint8 at 0
+	len int64 at 8
+}
+type Context size 8 align 8 builtin {
+	route ptr at 0
+}
+type main_Pair size 16 align 8 {
+	small int8 at 0
+	wide int64 at 8
+}
+type tight size 9 align 1 packed {
+	small int8 at 0
+	wide int64 at 1
+}
+type Lanes size 16 align 16 vector [4]float32 {
+	v [4]float32 at 0
+}
+type "Slice[main_Pair]" size 24 align 8 slice main_Pair {
+	data *main_Pair at 0
+	len int64 at 8
+	cap int64 at 16
+}
+type "Dynamic[main_Pair]" size 24 align 8 dynamic main_Pair {
+	data *main_Pair at 0
+	len int64 at 8
+	cap int64 at 16
+}
+type "int8" size 8 align 4 {
+	_ int32 at 0
+	_ int32 at 4
+}
+data @hello "hell\u00f6\x00\xff\"\\\n\t"
+data @"\u03b8" ""
+global @limits main_Pair = list(main_Pair, -1:int8, 100)
+global @count int64
+global @table [3]*main_Pair readonly = list([3]*main_Pair, &@limits, _, nil:*main_Pair)
+global @text String readonly = list(String, data(@hello), 10)
+global @code func(*Context, int64) void readonly = fn(@handler)
+global @half float32 = 0.5:float32
+global @far ptr = bits(0xfee00000, ptr)
+global @empty main_Pair = zero(main_Pair)
+global @version int32 readonly extern "VERSION"
+func @runtime_check "runtime.check" (%ctx *Context, %kind int32, %a int64, %b int64, %c int64) void !2:1:6
+func @memcpy "memcpy" (%d ptr, %s ptr, %n uint64) ptr extern "memcpy"
+func @handler "handler" (%"\u03b8" int64) void export "on_event" cpu "ssse3" context %ctx { !1:10:6
+	var %ctx *Context
+	var %t int64 temp
+	%t = call fn(@"over there")(%ctx, %"\u03b8", nil:ptr) site 0 !11:2
+	call fn(@memcpy)(nil:ptr, nil:ptr, 0:uint64)
+	return !12:2
+}
+func @"over there" "over there" (%ctx *Context, %x int64, %p ptr) int64 { !2:20:6
+	var %pair main_Pair
+	return %x !21:2
+}
+func @values "values" (%ctx *Context, %p *main_Pair, %a *[4]main_Pair, %i int64, %f float64, %g func(int64) int64, %q *"int8") int64 { !1:30:6
+	var %u uint64
+	var %b bool
+	var %n int32
+	%n = 0:int32 !31:2
+	(*%p).wide = ((*%a)[(%i & 3)].wide + @limits.wide) !2:31:2
+	(*%p) = zero(main_Pair)
+	(*%q)._~1 = -2147483648:int32
+	%u = convert.source(uint64, &(*%p).small)
+	%b = not((%u <= bits(0x7fffffffffffffff, uint64)))
+	%b = ((%f != bits(0x7ff8000000000001, float64)) | true)
+	%u = ((%u *high 18446744073709551615:uint64) <<? 70:uint64)
+	%n = saturate(int32, sqrt((%f - 1e+100:float64)))
+	%p = (%p +ptr neg(%i))
+	%n = atomic cas(&%n, 1:int32, compl(2:int32)) !32:2
+	atomic registerstore(&@count, convert(int64, bitlen(%u)))
+	if (cpufeatures == 0:uint32) { !33:2
+		loop L1 { !34:3
+			block L2 {
+				break L1 !35:4
+			}
+		}
+	} else {
+		panic IndexOutOfRange(%i, 4) !36:2
+	}
+	%i = call %g(convert(int64, trailingzeros(%u)))
+	return (%i &^ 1)
+}
+init @handler
+init @"over there"
+start @handler
+check @runtime_check
+thread @values
+asanreport @runtime_check
+shape func(*Context, int64) int64
+shape func() void
+site "main.values" 31 2
+counter "main.vare" 1 2 3 4
+renamed v1_x x_long
+end 8 2 9 5

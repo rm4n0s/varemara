@@ -162,7 +162,7 @@ The operations on two values, as SPEC §7.1 says what each gives:
 | `+ptr` | the address of the element that is the second value, an `int64`, behind the first |
 | `*high` | the upper 64 bits of the product of two `uint64` |
 
-The start value of a variable (`global`) is a constant, `fn(@x)`, `data(@x)`, the address of another variable as `&@x`, or `list(<type>, ...)` with a value for each field or element of a struct or an array, `_` for one whose bytes are 0.
+The start value of a variable (`global`) is a constant, `fn(@x)`, `data(@x)`, the address of another variable as `&@x`, or `list(<type>, ...)` with a value for each field or element of a struct or an array, `_` for one whose bytes are 0. In strict C the list of a slice with a type of its own (`slice T`) is of the type `Slice`, whose parts lie in the same places.
 
 ## What is not in it
 
