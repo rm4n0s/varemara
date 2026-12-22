@@ -4080,6 +4080,41 @@ func @panicsWithoutContext "panicsWithoutContext" () void {
 	ret
 ```
 
+**`at <n>`** behind a `panic`, or behind a `notnil`, is a part of the number of the kind: 256 times `n` is added to it.
+
+```lowered
+func @panicsAtAPlace "panicsAtAPlace" (%ctx *Context) void {
+	panic DivideByZero() at 17
+}
+```
+```asm
+	push rbp
+	mov rbp, rsp
+	mov r11d, 64
+	sub rsp, r11
+	mov qword [rbp - 8], rdi
+	lea rax, [rbp - 8]
+	mov rax, qword [rax]
+	mov qword [rbp - 16], rax
+	mov eax, 4353
+	mov qword [rbp - 24], rax
+	mov eax, 0
+	mov qword [rbp - 32], rax
+	mov eax, 0
+	mov qword [rbp - 40], rax
+	mov eax, 0
+	mov qword [rbp - 48], rax
+	mov rdi, qword [rbp - 16]
+	mov rsi, qword [rbp - 24]
+	mov rdx, qword [rbp - 32]
+	mov rcx, qword [rbp - 40]
+	mov r8, qword [rbp - 48]
+	call runtime_check
+	ud2
+	leave
+	ret
+```
+
 **`notnil`**, which only a program with the safety profile has (SPEC §22.8, SP-10), works out the pointer, `test rax, rax`, and goes with `jne` over the call that `panic NilPointer()` is.
 
 ```lowered

@@ -1,0 +1,40 @@
+// The record that a panic handler gets (SPEC §22.10): what it writes for a panic is
+// tested by the programs 31.4 of testdata/run and by internal/build; here is what no
+// program can bring about.
+
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+// A record that no panic filled has a text too: its parts are empty, and no step ran.
+//
+// covers: VR-2054 VR-2055
+func TestPanicText(t *testing.T) {
+	var buf [64]byte
+	for _, tt := range []struct {
+		p    runtime.Panic
+		want string
+	}{
+		{runtime.Panic{}, "panic: \n"},
+		{runtime.Panic{Kind: runtime.PanicCall, Message: "stop"}, "panic: stop\n"},
+		{runtime.Panic{Kind: runtime.PanicIndex, Message: "index", A: -5, B: 3}, "panic: index [-5] with length 3\n"},
+		{runtime.Panic{Kind: runtime.PanicSliceMax, Message: "max", A: 1, B: 2, C: 3}, "panic: max [:1:2] with capacity 3\n"},
+		{runtime.Panic{Kind: runtime.PanicShift, Message: "shift", A: -1 << 63}, "panic: shift -9223372036854775808\n"},
+		{runtime.Panic{Kind: 99, Message: "unknown"}, "panic: unknown\n"},
+	} {
+		n := tt.p.Text(buf[:])
+		if unsafe.String(&buf[0], n) != tt.want {
+			t.Errorf("Text of kind %d = %q, want %q", int(tt.p.Kind), unsafe.String(&buf[0], n), tt.want)
+		}
+		if n := tt.p.Text(buf[:7]); n != 7 {
+			t.Errorf("Text of kind %d into 7 bytes = %d", int(tt.p.Kind), n)
+		}
+		if n := tt.p.Route(buf[:]); n != 0 {
+			t.Errorf("Route of kind %d = %d bytes, want none", int(tt.p.Kind), n)
+		}
+	}
+}

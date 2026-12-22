@@ -45,6 +45,14 @@ type Program struct {
 	Start *Func
 	Check *Func
 
+	// Handler is the panic handler of the program (SPEC §22.10), its function
+	// with //vare:panic, or nil: the runtime calls it (handler.go).
+	Handler *Func
+
+	// Allocator is, with Options.Links, what the keys of the calls of a method of a
+	// mem.Allocator start with (CallStmt.Through): "<Allocator>.Alloc".
+	Allocator string
+
 	// Thread is the function threadMain of the runtime, which a new
 	// thread starts in: the layer to the system calls it there with a
 	// zero context and the address that the thread was started with
@@ -298,6 +306,8 @@ type Panic struct {
 	At   source.Pos
 	Kind PanicKind
 	Args []Expr // what the message shows: for IndexOutOfRange the index and the length
+
+	Place int // in a program with a panic handler the number of its line in the table of the runtime, from 1 (handler.go); else 0
 }
 
 // NilCheck ends the program, as the Panic of the kind NilPointer does, when the
@@ -306,10 +316,12 @@ type Panic struct {
 type NilCheck struct {
 	At  source.Pos
 	Ptr Expr // a variable, a field of one or a constant
+
+	Place int // that of the Panic
 }
 
 // Panic returns what the check does when the pointer is nil.
-func (s *NilCheck) Panic() *Panic { return &Panic{At: s.At, Kind: NilPointer} }
+func (s *NilCheck) Panic() *Panic { return &Panic{At: s.At, Kind: NilPointer, Place: s.Place} }
 
 // Atomic is one operation on the value that Addr points to, an integer
 // or a pointer, which no other thread sees half done and which every

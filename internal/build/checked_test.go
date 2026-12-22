@@ -266,9 +266,9 @@ func TestOrigin(t *testing.T) {
 		{"C, with C", Options{Dir: runs + "20.2-layout", Backend: BackendC},
 			lower.Origin{Target: nativeTarget, Files: []string{"20.2-layout/addr.c", "threads.c"}}, "-c", "program.c", false},
 		{"a kernel", Options{Dir: "../../examples/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "start32", Base: 0x100000},
-			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"kernel/boot_amd64.s", "kernel/io_amd64.s", "kernel/switch_amd64.s"}}, "-native", "p.unchecked", false},
+			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"kernel/boot_amd64.s", "kernel/io_amd64.s", "kernel/switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-native", "p.unchecked", false},
 		{"a kernel through C", Options{Dir: "../../examples/kernel", Backend: BackendC, Target: TargetFreestanding},
-			lower.Origin{Target: TargetFreestanding, Files: []string{"kernel/boot_amd64.s", "kernel/io_amd64.s", "kernel/switch_amd64.s"}}, "-c", "program.c", false},
+			lower.Origin{Target: TargetFreestanding, Files: []string{"kernel/boot_amd64.s", "kernel/io_amd64.s", "kernel/switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-c", "program.c", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			keep, said := t.TempDir(), filepath.Join(t.TempDir(), "said")

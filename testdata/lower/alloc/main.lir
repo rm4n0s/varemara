@@ -249,7 +249,7 @@ func main_main(ctx *Context) {
 	call main_Vec_reset(ctx, &v)
 	call main_allocate(ctx, zero(Interface), 0)
 	t = call main_try2(ctx, zero(Interface), 0)
-	call main_text(ctx, @str_21, zero(Interface))
+	call main_text(ctx, @str_3, zero(Interface))
 	call main_block(ctx, 0)
 	t_1 = call main_ways(ctx, &v, 0)
 	t_2 = call main_release(ctx, 0)

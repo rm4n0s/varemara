@@ -9,6 +9,7 @@ package main
 import (
 	"example.org/startup/store"
 	"mem"
+	"runtime"
 	"thread"
 )
 
@@ -35,7 +36,7 @@ func workers() {
 	run()
 	_, err := thread.Start(func() cant {
 		try work()
-		run()                         // ERROR "the start function run is called outside the start of the program"
+		run()                          // ERROR "the start function run is called outside the start of the program"
 		_ = make([]int, 1, mem.Heap()) // ERROR "mem.Heap is named outside a start function"
 	})
 	println(err == nil)
@@ -81,3 +82,14 @@ func late(pool *thread.Pool, a mem.Allocator = mem.Heap()) { // ERROR "mem.Heap 
 
 // Nothing calls this one: it is no part of the program.
 func unused() { _ = mem.Heap() }
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

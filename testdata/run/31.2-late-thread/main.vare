@@ -7,6 +7,7 @@ package main
 
 import (
 	"mem"
+	"runtime"
 	"sync"
 )
 
@@ -23,4 +24,15 @@ func late() {
 	var group sync.WaitGroup
 	group.Go(func() { println("not reached") })
 	group.Wait()
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
 }

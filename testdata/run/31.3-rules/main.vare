@@ -5,6 +5,7 @@
 package main
 
 import (
+	"runtime"
 	"sync/atomic"
 	"unsafe"
 )
@@ -13,7 +14,7 @@ type point struct {
 	x, y int
 }
 
-func (p point) sum() int   { return p.x + p.y }
+func (p point) sum() int    { return p.x + p.y }
 func (p *point) move(n int) { p.x += n }
 
 type summer interface {
@@ -163,4 +164,15 @@ func main() {
 	embedded()
 	words()
 	nothing()
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
 }

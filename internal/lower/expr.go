@@ -1144,7 +1144,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		// The runtime writes the message and ends the program. The
 		// lowered form says that nothing comes after it.
 		msg := l.expr(e.Args[0])
-		l.callRuntime(l.runtimeFunc("panicMessage", nil, StringType), msg)
+		l.callRuntime(l.runtimeFunc("panicCall", nil, StringType, IntType), msg, l.placeArg())
 		l.emit(&Panic{At: l.pos, Kind: Unreachable})
 		return nil
 

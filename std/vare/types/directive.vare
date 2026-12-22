@@ -35,6 +35,9 @@ func (check *Checker) notExported(obj *Func, pos scanner.Pos) {
 	if obj.export != "" && !check.takesAddr {
 		check.errorf(pos, "%s has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here (SPEC §13.2); move what it does into another function, and call that from both", obj.name)
 	}
+	if obj.handler {
+		check.errorf(pos, "%s has //vare:panic: the runtime calls it, and the program neither calls it nor uses it as a value (SPEC §22.10)", obj.name)
+	}
 }
 
 // isCValue reports whether a value of type t can be passed to a function
@@ -282,6 +285,91 @@ func (check *Checker) startupDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Direc
 		check.errorf(at, "func main cannot have //vare:startup: the start of the program is what its first statements call (SPEC §22.8)")
 	default:
 		obj.startup = true
+	}
+}
+
+// handlerDecl checks the declaration of obj, a function with the directive dir,
+// "//vare:panic" (SPEC §22.10): the panic handler of the program, which the runtime
+// calls. What its body does is checked on the whole program (internal/profile).
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow sig
+// vet:borrow dir
+func (check *Checker) handlerDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
+	at := fdecl.Name.Pos()
+	if strings.TrimSpace(dir.Args) != "" {
+		check.errorf(at, "//vare:panic takes no argument (found %q)", dir.Args)
+		return
+	}
+	switch {
+	case obj.pkg.name != "main":
+		check.errorf(at, "the function %s has //vare:panic and is not in the package main: the program says what a panic does, and not a package that it uses (SPEC §22.10)", obj.name)
+		return
+	case fdecl.Recv != nil || obj.name == "main" || obj.extern != "" || obj.export != "" || obj.startup || obj.caller:
+		check.errorf(at, "%s cannot have //vare:panic: the panic handler is a function of its own that the runtime calls, no method, not main, and without another directive that says who calls it (SPEC §22.10)", obj.name)
+		return
+	case sig.params.Len() == 1 && isUnknown(sig.params.vars[0].typ):
+		return // the mistake is said
+	case sig.params.Len() != 1 || sig.variadic || !isPanicRecord(sig.params.vars[0].typ) || sig.results.Len() > 0 || sig.cant_ || len(sig.grows_) > 0 || sig.defaults > 0:
+		check.errorf(at, "the panic handler %s has the wrong type: it is func %s(p *runtime.Panic), without a result and without cant (SPEC §22.10)", obj.name, obj.name)
+		return
+	}
+	obj.handler = true
+	first := check.pkg.handler
+	switch {
+	case first == nil:
+		check.pkg.handler = obj
+		return
+	case obj.pos < first.pos:
+		check.pkg.handler = obj
+		obj, first = first, obj
+	}
+	check.errorf(obj.pos, "a program has one panic handler, and %s is one already (SPEC §22.10)", first.name)
+}
+
+// isUnknown reports whether t is a type with a mistake, or a pointer to one.
+func isUnknown(t Type) bool {
+	if p, ok := t.(*Pointer); ok {
+		t = p.base
+	}
+	return !isValid(t)
+}
+
+// isPanicRecord reports whether t is *runtime.Panic.
+func isPanicRecord(t Type) bool {
+	p, ok := t.(*Pointer)
+	if !ok {
+		return false
+	}
+	named, ok := p.base.(*Named)
+	return ok && named.obj.name == "Panic" && named.obj.pkg != nil && named.obj.pkg.path == RuntimePath
+}
+
+// noReturnDecl checks the declaration of obj, a function with the directive dir,
+// "//vare:noreturn" (SPEC §22.10): one that never returns, so that a panic handler can
+// end with a call of it. The compiler does not see into a function of C or of assembly,
+// and takes the word of the program for it; in the library it stands above what ends the
+// program too.
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow sig
+// vet:borrow dir
+func (check *Checker) noReturnDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature, dir *ast.Directive) {
+	at := fdecl.Name.Pos()
+	if strings.TrimSpace(dir.Args) != "" {
+		check.errorf(at, "//vare:noreturn takes no argument (found %q)", dir.Args)
+	}
+	switch {
+	case fdecl.Body != nil && !check.conf.Std:
+		check.errorf(at, "the function %s has //vare:noreturn and a body: the directive is for a function without a body, into which the compiler does not see (SPEC §22.10)", obj.name)
+	case fdecl.Recv != nil:
+		check.errorf(at, "the method %s cannot have //vare:noreturn", obj.name)
+	case sig.results.Len() > 0 || sig.cant_:
+		check.errorf(at, "the function %s has //vare:noreturn and a result: it never returns one", obj.name)
+	default:
+		obj.noReturn = true
 	}
 }
 

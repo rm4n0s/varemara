@@ -929,7 +929,11 @@ func (f *fileReader) stmt() (Stmt, error) {
 		return &Return{At: at, Value: value}, err
 	case "notnil":
 		ptr, err := f.expr()
-		return &NilCheck{At: at, Ptr: ptr}, err
+		if err != nil {
+			return nil, err
+		}
+		place, err := f.placeNumber()
+		return &NilCheck{At: at, Ptr: ptr, Place: place}, err
 	case "panic":
 		kind := f.word()
 		k := slices.Index(panicNames[:], kind)
@@ -937,10 +941,26 @@ func (f *fileReader) stmt() (Stmt, error) {
 			return nil, errors.New(TagUnknownLoweredName, "no panic has the name", "file", f.file, "line", f.n+1, "name", kind)
 		}
 		args, err := f.args()
-		return &Panic{At: at, Kind: PanicKind(k), Args: args}, err
+		if err != nil {
+			return nil, err
+		}
+		place, err := f.placeNumber()
+		return &Panic{At: at, Kind: PanicKind(k), Args: args, Place: place}, err
 	default:
 		return nil, errors.New(TagBadLoweredLine, "a statement starts with a place or a word of the format", "file", f.file, "line", f.n+1, "at", word+f.rest)
 	}
+}
+
+// placeNumber takes the number of the place of a panic, "at 17", or nothing: 0.
+func (f *fileReader) placeNumber() (int, error) {
+	if !f.attribute("at") {
+		return 0, nil
+	}
+	n, err := f.number()
+	if err != nil || n < 1 || n > maxPlace {
+		return 0, errors.New(TagBadLoweredLine, "the number of a place was expected behind \"at\"", "file", f.file, "line", f.n+1, "number", n)
+	}
+	return int(n), nil
 }
 
 func (f *fileReader) label() (*Label, error) {

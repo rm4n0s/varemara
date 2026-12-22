@@ -1,0 +1,14 @@
+// Package dev is not the package main.
+package dev
+
+import "runtime"
+
+//vare:panic
+func Stop(p *runtime.Panic) { // ERROR "the function Stop has //vare:panic and is not in the package main: the program says what a panic does, and not a package that it uses"
+	for {
+	}
+}
+
+//vare:extern dev_halt
+//vare:noreturn
+func Halt()

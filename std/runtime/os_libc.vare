@@ -422,7 +422,7 @@ func waitInit() {
 			waitEntry = waitCond + (osCondSize()+maxAlign-1)&^(maxAlign-1)
 			table := osAlloc(waitEntries*waitEntry, maxAlign)
 			if table == nil {
-				panicMessage("out of memory: no table for the threads that wait")
+				panicMemory("out of memory: no table for the threads that wait")
 			}
 			for i := uintptr(0); i < waitEntries; i++ {
 				e := unsafe.Add(table, i*waitEntry)

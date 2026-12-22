@@ -851,7 +851,7 @@ func TestFrames(t *testing.T) {
 		{"main", "void main_main(vr_ctx *ctx) {\n", true},
 		{"the function of a method in an Itab", "void main_World_Step_iface_1(vr_ctx *ctx, void *data, int64_t a0) {\n", false},
 		{"the function of a method value", "void main_World_walk_bound(vr_ctx *ctx, void *env, int64_t a0) {\n", false},
-		{"a function of the runtime", "void runtime_panicMessage(vr_ctx *ctx, vr_string msg) {\n", false},
+		{"a function of the runtime", "void runtime_panicCall(vr_ctx *ctx, vr_string msg, int64_t place) {\n", false},
 		{"the function that starts the program", "void runtime_runMain(vr_ctx *ctx) {\n", false},
 	}
 	for _, tt := range tests {

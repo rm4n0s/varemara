@@ -205,6 +205,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		if err := l.declareGlobals(pkg); err != nil {
 			return nil, err
 		}
+		l.findHandler(pkg)
 	}
 	// The functions init come behind every other name of the program, so
 	// that the number of a symbol <package>_init_<n> takes none of them.
@@ -326,10 +327,13 @@ type lowerer struct {
 	mapDescs []*mapDesc // the descriptions of the map types of the program
 
 	// defer (defer.go).
-	scopes      []*scope                   // the blocks of the source around the statement being lowered
-	keep        *ast.CallExpr              // the call of a defer statement: its operands are worked out and the call is kept
-	kept        *CallStmt                  // that call
-	preFrame    *Local                     // the frame of the function init of a package, known before it is pushed (lowerInits)
+	scopes   []*scope           // the blocks of the source around the statement being lowered
+	keep     *ast.CallExpr      // the call of a defer statement: its operands are worked out and the call is kept
+	kept     *CallStmt          // that call
+	preFrame *Local             // the frame of the function init of a package, known before it is pushed (lowerInits)
+	places   []panicPlace       // the table of the places of the panics (handler.go), the number n at n-1
+	placeIDs map[panicPlace]int // the number of each
+
 	keptSite    *Global                    // and its CallSite, when what it calls has //vare:caller
 	placeFrame  *Struct                    // the frame of a resume block (place.go)
 	branchFrame *Struct                    // the frame of a branch (place.go)
@@ -977,6 +981,7 @@ func (l *lowerer) roots() {
 		// written then (cover.go, writeCover).
 		l.coverWrite = l.runtimeFunc("coverWrite", nil)
 	}
+	l.reachHandler()
 	if main := l.bySymbol["main_main"]; main != nil && !l.opts.Freestanding {
 		l.reach(main)
 	}
@@ -1557,6 +1562,7 @@ func (l *lowerer) start() {
 	// The table of functions lists them all, those that the writes below make too.
 	defer l.writeProfileFuncs()
 	l.writeCurrentContext()
+	l.writeHandler()
 	l.writeSites()
 	l.writeEvidence()
 	l.writeEvidenceSites()

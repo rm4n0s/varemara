@@ -85,7 +85,7 @@ func mapSlotsFor(n int) int {
 func mapMake(tp unsafe.Pointer, a Allocator, hint int, quiet bool) unsafe.Pointer {
 	t := (*MapType)(tp)
 	if hint < 0 {
-		panicMake("size", hint)
+		panicMake("make: size", hint)
 	}
 	var p unsafe.Pointer
 	if a != nil {
@@ -448,8 +448,4 @@ func panicNilMapParam() {
 // holds a value of the type typ, whose values cannot be compared.
 //
 // vet:borrow typ
-func panicUnhashable(typ *Type) {
-	errorString("panic: hash of unhashable type ")
-	errorString(typ.Name)
-	panicEnd()
-}
+func panicUnhashable(typ *Type) { panicType("hash of unhashable type", typ) }

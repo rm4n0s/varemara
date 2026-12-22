@@ -25,8 +25,9 @@ void *runtime_convItab(vr_ctx *ctx, void *target, void *tab) {
     return NULL;
 }
 
-void runtime_panicAssert(vr_ctx *ctx, void *have, void *want) {
+void runtime_panicAssert(vr_ctx *ctx, void *have, void *want, int64_t place) {
     (void)ctx;
+    (void)place;
     const runtime_Type_1 *h = have;
     const runtime_Type_1 *w = want;
     if (h == NULL) {
@@ -43,10 +44,10 @@ void runtime_panicAssert(vr_ctx *ctx, void *have, void *want) {
     exit(2);
 }
 
-void *runtime_assertItab(vr_ctx *ctx, void *target, void *tab) {
+void *runtime_assertItab(vr_ctx *ctx, void *target, void *tab, int64_t place) {
     void *it = runtime_convItab(ctx, target, tab);
     if (it == NULL) {
-        runtime_panicAssert(ctx, (void *)held(tab), target);
+        runtime_panicAssert(ctx, (void *)held(tab), target, place);
     }
     return it;
 }

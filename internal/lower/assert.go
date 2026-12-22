@@ -68,7 +68,7 @@ func (l *lowerer) typeAssert(e *ast.TypeAssertExpr, commaOk bool) []Expr {
 		result := l.newLocal("t", InterfaceType)
 		rp := &LocalRef{Local: result}
 		if !commaOk {
-			found := l.callRuntime(l.runtimeFunc("assertItab", RawPtr, RawPtr, RawPtr), want, tab)
+			found := l.callRuntime(l.runtimeFunc("assertItab", RawPtr, RawPtr, RawPtr, IntType), want, tab, l.placeArg())
 			l.assign(&FieldOf{X: rp, Index: 0}, found)
 			l.assign(&FieldOf{X: rp, Index: 1}, data)
 			result.Temp = true
@@ -87,7 +87,7 @@ func (l *lowerer) typeAssert(e *ast.TypeAssertExpr, commaOk bool) []Expr {
 	ok := &Binary{Op: Eq, X: typ, Y: want}
 	if !commaOk {
 		fail := l.block(func() {
-			l.callRuntime(l.runtimeFunc("panicAssert", nil, RawPtr, RawPtr), typ, want)
+			l.callRuntime(l.runtimeFunc("panicAssert", nil, RawPtr, RawPtr, IntType), typ, want, l.placeArg())
 		})
 		l.emit(&If{At: pos, Cond: &Unary{Op: Not, X: ok}, Then: fail})
 		return []Expr{l.temp(l.heldValue(data, T))}

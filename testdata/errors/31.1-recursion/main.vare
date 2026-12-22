@@ -5,7 +5,10 @@
 // covers: VR-2013 VR-2015 VR-3205 VR-3206
 package main
 
-import "example.org/recursion/walk"
+import (
+	"example.org/recursion/walk"
+	"runtime"
+)
 
 func main() {
 	context.allocator = nil // the program takes no memory
@@ -156,4 +159,15 @@ var kept func(n uint16)
 
 func keep() { // ERROR "recursion: keep->keep.func1->keep"
 	kept = func(n uint16) { keep() }
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
 }

@@ -357,6 +357,7 @@ func (f *fileWriter) stmt(s Stmt) {
 	case *NilCheck:
 		f.put("notnil ")
 		f.expr(s.Ptr)
+		f.placeNumber(s.Place)
 	case *If:
 		f.put("if ")
 		f.expr(s.Cond)
@@ -392,10 +393,18 @@ func (f *fileWriter) stmt(s Stmt) {
 	case *Panic:
 		f.put("panic ", s.Kind.String())
 		f.args(s.Args)
+		f.placeNumber(s.Place)
 	default:
 		f.lack("a statement of vectors")
 	}
 	f.end(s.Pos())
+}
+
+// placeNumber writes the number of the place of a panic, and nothing for 0.
+func (f *fileWriter) placeNumber(n int) {
+	if n != 0 {
+		f.put(" at ", strconv.Itoa(n))
+	}
 }
 
 // dst writes the place that a statement stores in, and nothing for nil.

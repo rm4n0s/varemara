@@ -77,6 +77,10 @@ func (check *Checker) isTerminatingSwitch(body *ast.BlockStmt, label string) boo
 	return hasDefault
 }
 
+// HasBreak reports whether s, the body of a loop or a clause of a switch with the
+// label given, or "", has a break that leaves that loop or switch.
+func HasBreak(s ast.Stmt, label string) bool { return hasBreak(s, label, true) }
+
 // hasBreak reports whether s has a break that leaves the statement with
 // the given label: a break with that label, or, when implicit is set, a
 // break without a label that is not inside another loop or switch.

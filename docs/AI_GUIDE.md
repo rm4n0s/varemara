@@ -1492,7 +1492,8 @@ func nestedWrong(pool *thread.Pool, total *atomic.Int64) {
 - `unsafe.FuncAddr(f)` is the function pointer for C. A function value is none.
 - Parameters and results are integers, floats and pointers. A `bool` is an `int32`, a string is a pointer and a length, a struct goes by its address.
 - A declaration of a C function gets `//vare:include <header.h>` above the package clause: the compiler then compares the two.
-- For `-target freestanding/amd64` there is no `main`, `os`, `time`, `println` or heap, and the program has a `vr_os_panic`. Start from `examples/kernel`.
+- For `-target freestanding/amd64` there is no `main`, `os`, `time`, `println` or heap, and the program has a panic handler. Start from `examples/kernel`.
+- A panic handler is `//vare:panic` above `func onPanic(p *runtime.Panic)` in the package `main`; a hosted program may have one too. It never returns: end it with `for { }`, `runtime.Exit(2)` or a function without a body that has `//vare:noreturn`. It asks for no memory, neither itself nor in what it calls, so no `fmt`: `p.Text(buf)` writes the message and the route into a buffer that was there before, and `runtime.FileWrite(2, buf[:n])` writes it out.
 - A register of a device is read with `unsafe.Load` and written with `unsafe.Store`, never with `*p`.
 
 ## 10. Vectors

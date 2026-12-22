@@ -38,6 +38,8 @@ func Output(s string) {
 
 // Exit ends the program with the exit code given. It does not return:
 // no deferred call runs.
+//
+//vare:noreturn
 func Exit(code int) {
 	osExit(int32(code))
 }

@@ -38,6 +38,8 @@ func runtimeArgs() []string {
 // The program terminates immediately; deferred functions are not run.
 //
 // For portability, the status code should be in the range [0, 125].
+//
+//vare:noreturn
 func Exit(code int) {
 	runtime.Exit(code)
 }

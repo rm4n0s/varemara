@@ -1,0 +1,75 @@
+// A program without a profile that has a panic handler of its own (SPEC §22.10): it runs
+// once, on the stack of the function that panicked, nothing was undone before, and the
+// program ends as it says.
+//
+// covers: VR-2052 VR-2059 VR-2063 VR-2064 VR-2065 VR-2067
+package main
+
+import (
+	"os"
+	"runtime"
+)
+
+var (
+	report [256]byte
+	lamp   = "on"
+	list   = [4]int{1, 2, 3, 4}
+	sum    int
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	lamp = "off"
+	if p.Kind != runtime.PanicIndex {
+		os.Exit(1)
+	}
+	println("the lamp is", lamp)
+	println("index", p.A, "of", p.B, "sum", sum, "last", list[3])
+	print("line ", p.Line, " route ")
+	n := p.Route(report[:])
+	for _, c := range report[:n] {
+		print(letter(c))
+	}
+	println()
+	switch {
+	case n > 200:
+		for {
+		}
+	default:
+		os.Exit(7)
+	}
+}
+
+// letter returns the text of one byte of a route.
+func letter(c byte) string {
+	const all = "abcdefghijklmnopqrstuvwxyz->."
+	for i := range len(all) {
+		if all[i] == c {
+			return all[i : i+1]
+		}
+	}
+	return "?"
+}
+
+type store struct {
+	at int
+}
+
+// put adds before it stores: the sum has the value, and the list does not.
+func (s *store) put(v int) {
+	defer println("a deferred call never runs")
+	sum += v
+	list[s.at] = v
+}
+
+func fill(n int) {
+	s := &store{at: n}
+	branch("filling")
+	s.put(9)
+	println("not reached")
+}
+
+func main() {
+	defer println("neither does this one")
+	fill(3 + len(list))
+}

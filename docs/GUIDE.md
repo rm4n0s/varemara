@@ -2082,6 +2082,7 @@ There is no `main`. The program is entered through its functions with `//vare:ex
 
 ```vare
 import "mem"
+import "runtime"
 import "unsafe"
 
 var memory [64*4096 + 16]byte
@@ -2101,11 +2102,14 @@ func boot() cant NoDisk {
 	fail NoDisk("there is no disk")
 }
 
-// The runtime gives the text of a panic to this function, which does not
-// return.
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) {
-	say(unsafe.String(msg, n))
+var text [1024]byte
+
+// The panic handler: the runtime calls it when the program cannot go on. It
+// never returns, and takes no memory: the compiler checks both.
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(text[:])
+	say(unsafe.String(&text[0], n))
 	for {
 	}
 }

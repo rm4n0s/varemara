@@ -8209,3 +8209,20 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **`varemara test` of a program with the profile has the nil checks**, and `-no-bounds-check` is refused for it as well: the tests are of the program that will run.
 
 **If you choose otherwise.** The rules stand in `internal/profile/rules.go`, each in a function of its own; `follow` in `internal/lower/nilcheck.go` is the one place that puts a check in.
+
+## 1204. The panic handler (2026-12-22, step 31.4)
+
+**The question.** What the place of a panic is that the runtime finds, how the compiler tells the runtime where a check stands without a cost for every program, what the threads do that panic together, and which tests have the handler of the program.
+
+**What I chose.**
+- **The place of a check, of a call of `panic` and of a type assertion is their statement. The place of a panic that a function of the runtime finds is the declaration of the innermost function of the route** (no memory for `new`, `make` with a bad length, an append, a map, a comparison). The runtime does not know the line of the statement that called it, and to tell it at every `new` would cost every program with a handler a store for each. The route says which function it was.
+- **The number of the place goes with the kind of the check**, in the 24 bits above it, and the runtime has a table of the files and lines. Only a program with a handler has the numbers and the table: the code of every other program is what it was. The lowered form writes it as `at <n>` behind a `panic` or a `notnil`.
+- **A panic while the handler of the program runs ends a hosted program at once**, as SPEC §22.10 says, also when it is another thread that panics and the handler has not finished. For the handler of the runtime another thread waits: it would take away the text of the first panic.
+- **The kinds that the runtime finds** have names too, besides the ones that the step lists: `PanicMake`, `PanicAssert`, `PanicUncomparable` and `PanicRuntime`. `PanicNoMemory` is also the kind of `memory asked of the system after the start`.
+- **`Route` writes the route alone**, without `route: ` and without the end of the line.
+- **`//vare:noreturn` stands above a function with a body only in the library** (`runtime.Exit`, `os.Exit`). A function of the program with a body is one that the compiler could look into; so far it does not, and a handler that ends with a call of its own function has a `for { }` behind it.
+- **"It allocates nothing" is found by what a function does and not by its name**: a function that asks a `mem.Allocator` for memory, itself or through the runtime, and a function outside the runtime with a parameter of the type `mem.Allocator`. `free` is allowed. `os.Stderr.Write` asks for memory (for its error), so a handler of a hosted program writes with `runtime.FileWrite(2, buf[:n])`.
+- **The tests of a program have the handler of the runtime**: the package `main` is not the package `main` of the program of its tests, and a test that panics must be seen in the report.
+- **A freestanding program without a handler has one diagnostic**, that of the target, and not SP-9 too.
+
+**If you choose otherwise.** `panicPlace` and `panicAgain` in `std/runtime/panic.vare` and `panic_hosted.vare` decide about the place and about the threads; `noMemory` in `internal/profile/handler.go` about the memory.

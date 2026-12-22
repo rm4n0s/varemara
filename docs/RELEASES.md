@@ -2,6 +2,13 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.12.1 (not released yet)
+
+The safety profile, SPEC §22.8 to §22.10 (milestone M31): a set of rules that the compiler checks for a program that asks for them, and what a program does when it cannot go on.
+
+**What changes**
+
+- **A freestanding program needs a panic handler** (step 31.4): a function `func onPanic(p *runtime.Panic)` with `//vare:panic` in the package `main`. It takes the place of the exported function `vr_os_panic(msg *byte, n uintptr)` of version 0.2, which nothing calls any more: `n := p.Text(buf[:])` gives the same text in a buffer of the program. A program without a handler is not built, and the diagnostic says what to write.
 ## 0.12.0 (2026-12-24)
 
 Translation validation, SPEC §22.4 and §22.5 (milestone M30): a second program compares what a backend wrote with the lowered form of the same build.

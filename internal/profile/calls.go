@@ -15,7 +15,14 @@ import (
 // A Graph has the calls of a program.
 type Graph struct {
 	Nodes []*Node // in the order of the functions of the program
-	of    map[*lower.Func]*Node
+
+	// Handler is the panic handler that runs at the end of the program: the one of
+	// the program, or that of the runtime. The call of it in the runtime is no call
+	// of the graph: every panic reaches it, and it never comes back, so a cycle
+	// through it is none.
+	Handler *Node
+
+	of map[*lower.Func]*Node
 }
 
 // A Node is one function of the program.
@@ -31,6 +38,9 @@ type Call struct {
 	Stmt *lower.CallStmt // nil for a function literal, which counts as called by the function that it is written in
 	To   []*Node         // the functions that may run: one for a call by name
 }
+
+// callHandler is the function of the runtime that calls the panic handler.
+const callHandler = lower.RuntimePath + ".callHandler"
 
 // NewGraph returns the call graph of the program:
 //
@@ -51,6 +61,14 @@ func NewGraph(p Program) *Graph {
 		g.Nodes = append(g.Nodes, n)
 	}
 	for _, n := range g.Nodes {
+		if n.Func.Name == callHandler {
+			eachCall(n.Func.Body, func(s *lower.CallStmt) {
+				if to := g.targets(p.Lowered, s); len(to) == 1 {
+					g.Handler = to[0]
+				}
+			})
+			continue
+		}
 		eachCall(n.Func.Body, func(s *lower.CallStmt) {
 			n.Calls = append(n.Calls, &Call{At: s.At, Stmt: s, To: g.targets(p.Lowered, s)})
 		})

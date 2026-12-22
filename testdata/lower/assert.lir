@@ -98,7 +98,7 @@ func main_toInt(ctx *Context, a Interface) int64 {
 		t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 8))
 	}
 	if !(t_2 == convert(ptr, &@type_1)) {
-		call runtime_panicAssert(ctx, t_2, convert(ptr, &@type_1))
+		call runtime_panicAssert(ctx, t_2, convert(ptr, &@type_1), 0)
 	}
 	t_3 = *convert(*int64, t_1)
 	return t_3
@@ -116,7 +116,7 @@ func main_toRect(ctx *Context, s Interface) *main_Rect {
 		t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 8))
 	}
 	if !(t_2 == convert(ptr, &@type_2)) {
-		call runtime_panicAssert(ctx, t_2, convert(ptr, &@type_2))
+		call runtime_panicAssert(ctx, t_2, convert(ptr, &@type_2), 0)
 	}
 	t_3 = convert(*main_Rect, t_1)
 	return t_3
@@ -153,7 +153,7 @@ func main_toNamed(ctx *Context, s Interface) Interface {
 	var t_3 ptr
 	t = s.tab
 	t_1 = s.data
-	t_3 = call runtime_assertItab(ctx, convert(ptr, &@type_4), t)
+	t_3 = call runtime_assertItab(ctx, convert(ptr, &@type_4), t, 0)
 	t_2.tab = t_3
 	t_2.data = t_1
 	return t_2
@@ -409,9 +409,9 @@ func main_values(ctx *Context) bool {
 	return t_1
 }
 
-func runtime_panicAssert(ctx *Context, a0 ptr, a1 ptr)
+func runtime_panicAssert(ctx *Context, a0 ptr, a1 ptr, a2 int64)
 
-func runtime_assertItab(ctx *Context, a0 ptr, a1 ptr) ptr
+func runtime_assertItab(ctx *Context, a0 ptr, a1 ptr, a2 int64) ptr
 
 func runtime_convItab(ctx *Context, a0 ptr, a1 ptr) ptr
 

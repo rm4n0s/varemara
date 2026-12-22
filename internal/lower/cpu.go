@@ -84,7 +84,7 @@ func (l *lowerer) writeEnabled(fn *Func) {
 
 // known returns the value of the call e of the function obj when the options
 // of the program decide it: simd.Enabled, runtime.EvidenceBuild,
-// runtime.sealBuild, and what assumed says.
+// runtime.sealBuild, runtime.hasHandler, and what assumed says.
 func (l *lowerer) known(e *ast.CallExpr, obj *types.Func) *Const {
 	if isEnabled(obj) {
 		return l.enabled()
@@ -94,6 +94,9 @@ func (l *lowerer) known(e *ast.CallExpr, obj *types.Func) *Const {
 	}
 	if isSealBuild(obj) {
 		return boolConst(l.opts.Seal)
+	}
+	if isHasHandler(obj) {
+		return boolConst(l.prog.Handler != nil)
 	}
 	if l.assumed(e, obj) {
 		return &Const{Typ: BoolType, Bits: 1}

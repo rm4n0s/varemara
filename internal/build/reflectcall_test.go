@@ -41,7 +41,7 @@ func main() {
 	}
 	bin := filepath.Join(t.TempDir(), "program")
 	res, err := Build(Options{Dir: dir, Output: bin, Backend: BackendNative, Loader: Config{Std: noCallFS{std.FS}}})
-	meta := wantError(t, err, TagPackageReadFailed, "Build->assembleLibrary->reflectCallObjects.PackageReadFailed")
+	meta := wantError(t, err, TagPackageReadFailed, "Build->assembleLibrary->askedObjects.PackageReadFailed")
 	if meta["path"] != "std/runtime/"+callFile {
 		t.Errorf("metadata path = %v", meta["path"])
 	}

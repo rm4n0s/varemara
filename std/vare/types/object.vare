@@ -220,15 +220,17 @@ func (v *Var) String(a mem.Allocator) string {
 // A Func is a declared function or method, or a method of an interface.
 type Func struct {
 	object
-	hasBody bool
-	extern  string     // its name in C when it is declared with //vare:extern, else ""
-	export  string     // its name in C when it is declared with //vare:export, else ""
-	caller  bool       // it is declared with //vare:caller: a call by its name notes where it stands
-	startup bool       // it is declared with //vare:startup: it runs while the program starts
-	generic *generic   // for a function with type parameters: its declaration and its instances
-	inst    *Instance  // for an instance of a generic function: its type arguments and its copy of the declaration
-	tags    []*TagName // the tags after cant (SPEC §9.2); an instance has those of its generic function
-	grows_  []*TagName // the tags after grows (SPEC §10.1), in the same way
+	hasBody  bool
+	extern   string     // its name in C when it is declared with //vare:extern, else ""
+	export   string     // its name in C when it is declared with //vare:export, else ""
+	caller   bool       // it is declared with //vare:caller: a call by its name notes where it stands
+	startup  bool       // it is declared with //vare:startup: it runs while the program starts
+	handler  bool       // it is declared with //vare:panic: the runtime calls it for a panic
+	noReturn bool       // it is declared with //vare:noreturn: it never returns
+	generic  *generic   // for a function with type parameters: its declaration and its instances
+	inst     *Instance  // for an instance of a generic function: its type arguments and its copy of the declaration
+	tags     []*TagName // the tags after cant (SPEC §9.2); an instance has those of its generic function
+	grows_   []*TagName // the tags after grows (SPEC §10.1), in the same way
 }
 
 // Tags returns the tags that the function declares after cant: what it
@@ -274,6 +276,10 @@ func (f *Func) NotesCaller() bool { return f.caller }
 // §22.8): it runs while the program starts, and in a program with the safety
 // profile nothing calls it later.
 func (f *Func) Startup() bool { return f.startup }
+
+// NoReturn reports whether the function is declared with //vare:noreturn (SPEC
+// §22.10): it never returns.
+func (f *Func) NoReturn() bool { return f.noReturn }
 
 // String describes the function for a message.
 //

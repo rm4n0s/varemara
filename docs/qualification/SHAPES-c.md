@@ -2341,6 +2341,19 @@ static void panicsWithoutContext(void) {
 }
 ```
 
+**`at <n>`** behind a `panic`, or behind a `notnil`, is a part of the number of the kind: 256 times `n` is added to it.
+
+```lowered
+func @panicsAtAPlace "panicsAtAPlace" (%ctx *Context) void {
+	panic DivideByZero() at 17
+}
+```
+```c
+static void panicsAtAPlace(vr_ctx *ctx) {
+    vr_panic(ctx, 4353, INT64_C(0), INT64_C(0), INT64_C(0)); /* DivideByZero */
+}
+```
+
 **`notnil`**, which only a program with the safety profile has (SPEC §22.8, SP-10), is an `if` that asks whether the pointer is `NULL`, with what `panic NilPointer()` is inside.
 
 ```lowered

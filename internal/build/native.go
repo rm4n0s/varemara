@@ -73,16 +73,16 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libra
 	return writeExecutable(opts.Output, img, obj.ExeOptions{})
 }
 
-// libraryObjects are the assembly files of the library that the native backend
-// adds to a program besides those of its packages.
+// libraryObjects are the assembly files of the library that a build adds to a
+// program besides those of its packages.
 type libraryObjects struct {
 	runtime []*asm.Object // the layer to the system, for a program that no C compiler links
-	calls   []*asm.Object // the call by the address of a function, when the program has it
+	calls   []*asm.Object // what only a program that reaches it has (askedFiles)
 }
 
 // assembleLibrary assembles them, from the library that the packages pkgs were
 // loaded with. It fails with PackageReadFailed; a mistake in a file is a diagnostic.
-func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, alone bool, res *Result) (libraryObjects, error) {
+func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNative, alone bool, res *Result) (libraryObjects, error) {
 	var added libraryObjects
 	var err error
 	library := opts.Loader.Std
@@ -97,7 +97,7 @@ func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, alone b
 			return added, err
 		}
 	}
-	added.calls, err = reflectCallObjects(library, prog, res)
+	added.calls, err = askedObjects(library, prog, isNative, res)
 	return added, err
 }
 

@@ -473,6 +473,8 @@ func TestMCDC(t *testing.T) {
 // the entry is, and the function that a panic needs (SPEC §13.1).
 const coverRawProgram = `package main
 
+import "runtime"
+
 //vare:export
 func twice(n int) int {
 	if n > 2 {
@@ -481,8 +483,8 @@ func twice(n int) int {
 	return 2 * n
 }
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) {
+//vare:panic
+func onPanic(p *runtime.Panic) {
 	for {
 	}
 }
@@ -522,7 +524,7 @@ func TestCoverRaw(t *testing.T) {
 		return path
 	}
 	code, stdout, stderr := runCommand("cover", "-raw", write("four", 1, 2, 0, 1), elf)
-	if want := "mode: statement\nlib/lib.vare:5.2,7.3 1 1\nlib/lib.vare:6.3,6.11 1 2\nlib/lib.vare:8.2,8.14 1 0\nlib/lib.vare:13.2,14.3 1 1\n"; code != exitOK || stdout != want {
+	if want := "mode: statement\nlib/lib.vare:7.2,9.3 1 1\nlib/lib.vare:8.3,8.11 1 2\nlib/lib.vare:10.2,10.14 1 0\nlib/lib.vare:15.2,16.3 1 1\n"; code != exitOK || stdout != want {
 		t.Errorf("exit %d, %s\n%s\nwant\n%s", code, stderr, stdout, want)
 	}
 	// In the checked mode the names come through the file with the lowered form.

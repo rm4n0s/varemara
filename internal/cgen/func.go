@@ -401,7 +401,7 @@ func (g *generator) stmt(s lower.Stmt) {
 				args[i] = g.value(&lower.Convert{To: lower.Int64Type, X: a})
 			}
 		}
-		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, int(s.Kind), strings.Join(args, ", "), s.Kind)
+		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, s.Number(), strings.Join(args, ", "), s.Kind)
 	}
 }
 

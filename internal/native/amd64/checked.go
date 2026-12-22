@@ -385,7 +385,7 @@ func (s *shapes) panic(st *lower.Panic) {
 	if ctx := s.fn.Context(); s.check != nil && ctx != nil {
 		args := []lower.Expr{
 			&lower.Load{X: &lower.LocalRef{Local: ctx}},
-			&lower.Const{Typ: lower.Int32Type, Bits: uint64(st.Kind)},
+			&lower.Const{Typ: lower.Int32Type, Bits: uint64(st.Number())},
 		}
 		for _, a := range st.Args {
 			args = append(args, &lower.Convert{To: lower.Int64Type, X: a})

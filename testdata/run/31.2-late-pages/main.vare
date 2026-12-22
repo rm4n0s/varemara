@@ -4,7 +4,10 @@
 // covers: VR-2014
 package main
 
-import "mem"
+import (
+	"mem"
+	"runtime"
+)
 
 var pages mem.Allocator
 
@@ -23,4 +26,15 @@ func main() {
 func ask() {
 	block := make([]byte, 10, pages)
 	println("not reached", len(block))
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
 }

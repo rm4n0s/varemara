@@ -114,7 +114,7 @@ func (g *Gen) panicNow(s *lower.Panic) {
 	if ctx := g.fn.Context(); g.check != nil && ctx != nil {
 		args := []lower.Expr{
 			&lower.Load{X: &lower.LocalRef{Local: ctx}},
-			&lower.Const{Typ: lower.Int32Type, Bits: uint64(s.Kind)},
+			&lower.Const{Typ: lower.Int32Type, Bits: uint64(s.Number())},
 		}
 		for _, a := range s.Args {
 			args = append(args, &lower.Convert{To: lower.Int64Type, X: a})

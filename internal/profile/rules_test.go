@@ -1,6 +1,7 @@
 package profile_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -78,6 +79,36 @@ func TestUnsafeOfAModule(t *testing.T) {
 				"lib/reg/reg.vare": "package reg\n\nimport \"unsafe\"\n\nfunc Size() int { return int(unsafe.Sizeof(uint32(0))) }\n",
 			})
 			if got := check(t, build.Options{Dir: filepath.Join(dir, "app")}); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestHandlerNeeded: only a program with the profile, or without an operating system,
+// has to have a panic handler of its own.
+//
+// covers: VR-2022 VR-2051 VR-2069
+func TestHandlerNeeded(t *testing.T) {
+	const none = "main.vare:3:6: profile safety (SP-9): the program has no panic handler: a function func(p *runtime.Panic) with //vare:panic in the package main"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte("package main\n\nfunc main() { context.allocator = nil }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		opts build.Options
+		want string
+	}{
+		{"hosted", build.Options{}, ""},
+		{"checked", build.Options{Checked: true}, ""},
+		{"with the profile", build.Options{Profile: "safety"}, none},
+		{"checked, with the profile", build.Options{Profile: "safety", Checked: true}, none},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := tt.opts
+			opts.Dir = dir
+			if got := check(t, opts); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})

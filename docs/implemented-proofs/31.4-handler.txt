@@ -1,0 +1,1073 @@
+Step 31.4: the panic handler
+============================
+
+1. A program that has its own handler, without a profile.
+
+$ cat testdata/run/31.4-handler/main.vare
+// A program without a profile that has a panic handler of its own (SPEC §22.10): it runs
+// once, on the stack of the function that panicked, nothing was undone before, and the
+// program ends as it says.
+//
+// covers: VR-2052 VR-2059 VR-2063 VR-2064 VR-2065 VR-2067
+package main
+
+import (
+	"os"
+	"runtime"
+)
+
+var (
+	report [256]byte
+	lamp   = "on"
+	list   = [4]int{1, 2, 3, 4}
+	sum    int
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	lamp = "off"
+	if p.Kind != runtime.PanicIndex {
+		os.Exit(1)
+	}
+	println("the lamp is", lamp)
+	println("index", p.A, "of", p.B, "sum", sum, "last", list[3])
+	print("line ", p.Line, " route ")
+	n := p.Route(report[:])
+	for _, c := range report[:n] {
+		print(letter(c))
+	}
+	println()
+	switch {
+	case n > 200:
+		for {
+		}
+	default:
+		os.Exit(7)
+	}
+}
+
+// letter returns the text of one byte of a route.
+func letter(c byte) string {
+	const all = "abcdefghijklmnopqrstuvwxyz->."
+	for i := range len(all) {
+		if all[i] == c {
+			return all[i : i+1]
+		}
+	}
+	return "?"
+}
+
+type store struct {
+	at int
+}
+
+// put adds before it stores: the sum has the value, and the list does not.
+func (s *store) put(v int) {
+	defer println("a deferred call never runs")
+	sum += v
+	list[s.at] = v
+}
+
+func fill(n int) {
+	s := &store{at: n}
+	branch("filling")
+	s.put(9)
+	println("not reached")
+}
+
+func main() {
+	defer println("neither does this one")
+	fill(3 + len(list))
+}
+
+$ varemara run testdata/run/31.4-handler
+the lamp is off
+index 7 of 4 sum 9 last 4
+line 62 route main->filling->store.put
+exit code 7
+
+$ varemara run -backend c -release testdata/run/31.4-handler
+the lamp is off
+index 7 of 4 sum 9 last 4
+line 62 route main->filling->store.put
+exit code 7
+
+2. Each kind of panic, as the handler gets it.
+
+$ cat testdata/build/handler/main.vare
+// A program whose panic handler (SPEC §22.10) writes everything that it is told, for
+// each kind of panic: its argument names the kind. TestHandlerKinds of internal/build
+// builds it once for each backend.
+package main
+
+import (
+	"os"
+	"runtime"
+)
+
+var text [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	println("kind", int(p.Kind), "message", p.Message)
+	println("at", p.File, p.Line)
+	println("numbers", p.A, p.B, p.C)
+	write("route ", p.Route(text[:]))
+	write("text ", p.Text(text[:]))
+	write("eight bytes ", p.Text(text[:8]))
+	println("nothing", p.Text(nil), p.Route(nil))
+	println("an allocator", context.allocator != nil, context.temp != nil)
+	runtime.Exit(45)
+}
+
+func write(what string, n int) {
+	print(what, n, ":")
+	_, _ = runtime.FileWrite(2, text[:n])
+	println()
+}
+
+type shape interface {
+	area() int
+}
+
+type square struct {
+	side int
+}
+
+func (s square) area() int { return s.side * s.side }
+
+type pair struct {
+	x []int
+}
+
+var (
+	noFunc  func() int
+	noShape shape
+	noPoint *square
+	list    = [3]int{1, 2, 3}
+	names   map[any]int
+)
+
+func five() int { return len(os.Args) + 3 }
+
+func work(kind string) int {
+	s := list[:]
+	switch kind {
+	case "divide":
+		return 7 / (five() - 5)
+	case "index":
+		return s[five()]
+	case "slice":
+		return len(s[1:five()])
+	case "slice2":
+		return len(s[five():2])
+	case "shift":
+		return 1 << (2 - five())
+	case "interface":
+		return noShape.area()
+	case "func":
+		return noFunc()
+	case "string":
+		return len(kind[five() : five()*2])
+	case "unsigned":
+		n := uint(five())
+		return s[n-6]
+	case "max":
+		return len(s[: 4 : five()-4])
+	case "nil":
+		return noPoint.side
+	case "call":
+		panic("no more: " + "stop")
+	case "memory":
+		return *new(int)
+	case "make":
+		return len(make([]int, 4-five()))
+	case "assert":
+		var x any = five()
+		return len(x.(string))
+	case "assertShape":
+		var x any = five()
+		return x.(shape).area()
+	case "compare":
+		var x, y any = pair{}, pair{}
+		if x == y {
+			return 1
+		}
+	case "hash":
+		return names[pair{}]
+	}
+	return 0
+}
+
+func main() {
+	context.allocator = nil
+	println(work(os.Args[1]))
+}
+
+$ varemara build -o handler testdata/build/handler
+
+$ ./handler divide
+kind 1 message integer divide by zero
+at example.org/handler/main.vare 60
+numbers 0 0 0
+route 10:main->work
+text 48:panic: integer divide by zero
+route: main->work
+
+eight bytes 8:panic: i
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler index
+kind 2 message index out of range
+at example.org/handler/main.vare 62
+numbers 5 3 0
+route 10:main->work
+text 62:panic: index out of range [5] with length 3
+route: main->work
+
+eight bytes 8:panic: i
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler slice
+kind 3 message slice bounds out of range
+at example.org/handler/main.vare 64
+numbers 1 5 3
+route 10:main->work
+text 73:panic: slice bounds out of range [1:5] with capacity 3
+route: main->work
+
+eight bytes 8:panic: s
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler slice2
+kind 3 message slice bounds out of range
+at example.org/handler/main.vare 66
+numbers 5 2 3
+route 10:main->work
+text 73:panic: slice bounds out of range [5:2] with capacity 3
+route: main->work
+
+eight bytes 8:panic: s
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler shift
+kind 4 message negative shift amount
+at example.org/handler/main.vare 68
+numbers -3 0 0
+route 10:main->work
+text 50:panic: negative shift amount -3
+route: main->work
+
+eight bytes 8:panic: n
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler interface
+kind 6 message call of a method of a nil interface value
+at example.org/handler/main.vare 70
+numbers 0 0 0
+route 10:main->work
+text 67:panic: call of a method of a nil interface value
+route: main->work
+
+eight bytes 8:panic: c
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler func
+kind 7 message call of a nil function value
+at example.org/handler/main.vare 72
+numbers 0 0 0
+route 10:main->work
+text 54:panic: call of a nil function value
+route: main->work
+
+eight bytes 8:panic: c
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler string
+kind 8 message slice bounds out of range
+at example.org/handler/main.vare 74
+numbers 5 10 6
+route 10:main->work
+text 72:panic: slice bounds out of range [5:10] with length 6
+route: main->work
+
+eight bytes 8:panic: s
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler unsigned
+kind 9 message index out of range
+at example.org/handler/main.vare 77
+numbers -1 3 0
+route 10:main->work
+text 81:panic: index out of range [18446744073709551615] with length 3
+route: main->work
+
+eight bytes 8:panic: i
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler max
+kind 10 message slice bounds out of range
+at example.org/handler/main.vare 79
+numbers 4 1 3
+route 10:main->work
+text 74:panic: slice bounds out of range [:4:1] with capacity 3
+route: main->work
+
+eight bytes 8:panic: s
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler nil
+kind 11 message nil pointer
+at example.org/handler/main.vare 81
+numbers 0 0 0
+route 10:main->work
+text 37:panic: nil pointer
+route: main->work
+
+eight bytes 8:panic: n
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler call
+kind 12 message no more: stop
+at example.org/handler/main.vare 83
+numbers 0 0 0
+route 10:main->work
+text 39:panic: no more: stop
+route: main->work
+
+eight bytes 8:panic: n
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler memory
+kind 13 message out of memory: the allocator is nil
+at example.org/handler/main.vare 56
+numbers 0 0 0
+route 10:main->work
+text 61:panic: out of memory: the allocator is nil
+route: main->work
+
+eight bytes 8:panic: o
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler make
+kind 14 message make: length
+at example.org/handler/main.vare 56
+numbers -1 0 0
+route 10:main->work
+text 54:panic: make: length -1 out of range
+route: main->work
+
+eight bytes 8:panic: m
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler assert
+kind 15 message interface conversion
+at example.org/handler/main.vare 90
+numbers 0 0 0
+route 10:main->work
+text 65:panic: interface conversion: int is not string
+route: main->work
+
+eight bytes 8:panic: i
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler assertShape
+kind 15 message interface conversion
+at example.org/handler/main.vare 93
+numbers 0 0 0
+route 10:main->work
+text 69:panic: interface conversion: int is not main.shape
+route: main->work
+
+eight bytes 8:panic: i
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler compare
+kind 16 message comparing uncomparable type
+at example.org/handler/main.vare 56
+numbers 0 0 0
+route 10:main->work
+text 63:panic: comparing uncomparable type main.pair
+route: main->work
+
+eight bytes 8:panic: c
+nothing 0 0
+an allocator true true
+exit code 45
+$ ./handler hash
+kind 16 message hash of unhashable type
+at example.org/handler/main.vare 56
+numbers 0 0 0
+route 10:main->work
+text 59:panic: hash of unhashable type main.pair
+route: main->work
+
+eight bytes 8:panic: h
+nothing 0 0
+an allocator true true
+exit code 45
+
+3. A panic in the handler, a panic of another thread while it runs, and six threads that panic together without a handler of the program.
+
+$ varemara run testdata/run/31.4-again
+before
+the handler of: once
+exit code 2
+
+$ varemara run testdata/run/31.4-other-thread
+true
+the handler of: the first one
+exit code 2
+
+$ varemara run testdata/run/31.4-together
+panic: all of them at once
+route: main->start->work
+exit code 2
+
+4. What the compiler checks of a handler.
+
+$ cat testdata/errors/31.4-handler/main.vare
+// What the compiler checks of the body of a panic handler (SPEC §22.10), in a program
+// without a profile too: it never returns, and it asks for no memory, neither itself nor
+// in a function that it can call.
+//
+// covers: VR-2057 VR-2058 VR-3238 VR-3239
+package main
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"runtime"
+)
+
+var (
+	names  map[string]int
+	lines  [dynamic]string
+	screen device = printer{}
+	text   [256]byte
+)
+
+type device interface {
+	show(s string)
+}
+
+type printer struct{}
+
+func (p printer) show(s string) { lines = append(lines, s) } // ERROR "the panic handler onPanic asks for memory: onPanic->printer.show"
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	names["panics"] = 1         // ERROR "the panic handler onPanic asks for memory: onPanic"
+	x := new(int)               // ERROR "asks for memory: onPanic (SPEC §22.10)"
+	b := make([]byte, 4)        // ERROR "asks for memory: onPanic (SPEC §22.10)"
+	f := clone(func() { *x++ }) // ERROR "asks for memory: onPanic (SPEC §22.10)"
+	f()
+	place := here() // ERROR "asks for memory: onPanic (SPEC §22.10)"
+	free(place)
+	println(len(b), len(own(context.allocator))) // ERROR "the panic handler onPanic calls a function that takes a mem.Allocator: onPanic->own"
+	screen.show("a")
+	deep(p)
+	if err := risky(p.Line); err != nil {
+		return // ERROR "the panic handler onPanic returns: there is nothing to go back to"
+	}
+	func() {
+		return // that of the literal
+	}()
+	switch p.Kind {
+	case runtime.PanicCall:
+		os.Exit(3)
+	case runtime.PanicIndex:
+		for {
+			if p.Line > 3 {
+				break
+			}
+		}
+	default:
+		runtime.Exit(4)
+	}
+} // ERROR "the panic handler onPanic comes to its end: every way through it ends in "for { }" without a break, or in a call of a function with //vare:noreturn, such as runtime.Exit"
+
+func own(a mem.Allocator) string { return "" }
+
+func deep(p *runtime.Panic) { deeper(p) }
+
+func deeper(p *runtime.Panic) {
+	println(fmt.Sprintf("%s", p.Message)) // ERROR "calls a function that takes a mem.Allocator: onPanic->deep->deeper->fmt.Sprintf"
+	n := p.Text(text[:])
+	print(n)
+}
+
+func risky(n int) cant Bad {
+	if n < 0 {
+		fail Bad("a line below zero") // ERROR "asks for memory: onPanic->risky"
+	}
+}
+
+func main() {
+	panic("x")
+}
+
+$ varemara build -o a testdata/errors/31.4-handler
+testdata/errors/31.4-handler/main.vare:28:35: the panic handler onPanic asks for memory: onPanic->printer.show (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:32:2: the panic handler onPanic asks for memory: onPanic (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:33:2: the panic handler onPanic asks for memory: onPanic (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:34:2: the panic handler onPanic asks for memory: onPanic (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:35:2: the panic handler onPanic asks for memory: onPanic (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:37:2: the panic handler onPanic asks for memory: onPanic (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:39:2: the panic handler onPanic calls a function that takes a mem.Allocator: onPanic->own (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:43:3: the panic handler onPanic returns: there is nothing to go back to (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:60:1: the panic handler onPanic comes to its end: every way through it ends in "for { }" without a break, or in a call of a function with //vare:noreturn, such as runtime.Exit (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:67:2: the panic handler onPanic calls a function that takes a mem.Allocator: onPanic->deep->deeper->fmt.Sprintf->fmt.SprintfIn (SPEC §22.10)
+testdata/errors/31.4-handler/main.vare:74:3: the panic handler onPanic asks for memory: onPanic->risky (SPEC §22.10)
+exit code 1
+
+$ varemara build -o a testdata/errors/31.4-directive
+testdata/errors/31.4-directive/dev/dev.vare:7:6: the function Stop has //vare:panic and is not in the package main: the program says what a panic does, and not a package that it uses (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:17:6: a program has one panic handler, and onPanic is one already (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:23:6: //vare:panic takes no argument (found "now")
+testdata/errors/31.4-directive/main.vare:29:6: the panic handler byValue has the wrong type: it is func byValue(p *runtime.Panic), without a result and without cant (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:32:6: the panic handler withResult has the wrong type: it is func withResult(p *runtime.Panic), without a result and without cant (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:35:6: the panic handler canFail has the wrong type: it is func canFail(p *runtime.Panic), without a result and without cant (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:38:6: the panic handler nothing has the wrong type: it is func nothing(p *runtime.Panic), without a result and without cant (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:41:25: undefined: runtime.Panics
+testdata/errors/31.4-directive/main.vare:46:18: stop cannot have //vare:panic: the panic handler is a function of its own that the runtime calls, no method, not main, and without another directive that says who calls it (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:50:6: exported cannot have //vare:panic: the panic handler is a function of its own that the runtime calls, no method, not main, and without another directive that says who calls it (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:53:6: //vare:panic is for a function without type parameters
+testdata/errors/31.4-directive/main.vare:56:6: func init cannot have //vare:panic
+testdata/errors/31.4-directive/main.vare:59:6: the function ends has //vare:noreturn and a body: the directive is for a function without a body, into which the compiler does not see (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:66:6: the function number has //vare:noreturn and a result: it never returns one
+testdata/errors/31.4-directive/main.vare:70:6: //vare:noreturn takes no argument (found "please")
+testdata/errors/31.4-directive/main.vare:74:2: onPanic has //vare:panic: the runtime calls it, and the program neither calls it nor uses it as a value (SPEC §22.10)
+testdata/errors/31.4-directive/main.vare:75:7: onPanic has //vare:panic: the runtime calls it, and the program neither calls it nor uses it as a value (SPEC §22.10)
+exit code 1
+
+$ varemara build -o a testdata/errors/31.4-no-handler
+testdata/errors/31.4-no-handler/main.vare:6:6: profile safety (SP-9): the program has no panic handler: a function func(p *runtime.Panic) with //vare:panic in the package main
+exit code 1
+
+$ varemara build -target freestanding/amd64 -o a testdata/errors/31.4-no-handler-freestanding
+testdata/errors/31.4-no-handler-freestanding/main.vare:5:9: a freestanding program needs a function with //vare:panic: it says what happens when the program cannot go on (SPEC §22.10)
+exit code 1
+
+5. The tests, the kernel in the emulator among them:
+
+$ go test -v ./internal/profile -run TestNeverReturns|TestPanicIsNoCycle|TestHandlerNeeded
+--- PASS: TestNeverReturns
+    --- PASS: TestNeverReturns/a_clause_that_ends
+    --- PASS: TestNeverReturns/a_block
+    --- PASS: TestNeverReturns/os.Exit_in_parentheses
+    --- PASS: TestNeverReturns/a_break_with_the_label_of_the_loop
+    --- PASS: TestNeverReturns/a_loop_with_a_break
+    --- PASS: TestNeverReturns/a_panic
+    --- PASS: TestNeverReturns/an_endless_loop
+    --- PASS: TestNeverReturns/another_function
+    --- PASS: TestNeverReturns/a_type_switch
+    --- PASS: TestNeverReturns/a_function_value
+    --- PASS: TestNeverReturns/nothing
+    --- PASS: TestNeverReturns/a_break_in_a_clause
+    --- PASS: TestNeverReturns/both_sides_of_an_if
+    --- PASS: TestNeverReturns/a_loop_with_a_condition
+    --- PASS: TestNeverReturns/a_function_without_a_body
+    --- PASS: TestNeverReturns/something_behind_the_end
+    --- PASS: TestNeverReturns/every_clause_of_a_switch
+    --- PASS: TestNeverReturns/a_break_of_a_loop_inside
+    --- PASS: TestNeverReturns/a_switch_without_a_default
+    --- PASS: TestNeverReturns/one_side_of_an_if
+    --- PASS: TestNeverReturns/runtime.Exit
+    --- PASS: TestNeverReturns/an_else_if
+    --- PASS: TestNeverReturns/an_if_without_an_else
+--- PASS: TestPanicIsNoCycle
+--- PASS: TestHandlerNeeded
+    --- PASS: TestHandlerNeeded/hosted
+    --- PASS: TestHandlerNeeded/checked
+    --- PASS: TestHandlerNeeded/with_the_profile
+    --- PASS: TestHandlerNeeded/checked,_with_the_profile
+ok  	github.com/rm4n0s/varemara/internal/profile
+
+$ go test -v ./internal/types -run TestErrorFiles/errors/31.4
+--- PASS: TestErrorFiles
+    --- PASS: TestErrorFiles/errors/31.4-directive
+    --- PASS: TestErrorFiles/errors/31.4-handler
+    --- PASS: TestErrorFiles/errors/31.4-no-handler
+    --- PASS: TestErrorFiles/errors/31.4-no-handler-freestanding
+ok  	github.com/rm4n0s/varemara/internal/types
+
+$ go test -v ./internal/build -run TestHandlerKinds|TestHaltedForGood|TestInterruptsStay|TestFreestanding
+--- PASS: TestFreestandingCrypto
+--- PASS: TestFreestanding
+    --- PASS: TestFreestanding/native
+    --- PASS: TestFreestanding/gcc
+    --- PASS: TestFreestanding/gcc,_release
+    --- PASS: TestFreestanding/clang
+    --- PASS: TestFreestanding/clang,_release
+--- PASS: TestFreestandingInit
+    --- PASS: TestFreestandingInit/native
+    --- PASS: TestFreestandingInit/gcc
+    --- PASS: TestFreestandingInit/gcc,_release
+    --- PASS: TestFreestandingInit/clang
+    --- PASS: TestFreestandingInit/clang,_release
+--- PASS: TestFreestandingThreads
+    --- PASS: TestFreestandingThreads/native
+    --- PASS: TestFreestandingThreads/gcc
+    --- PASS: TestFreestandingThreads/gcc,_release
+    --- PASS: TestFreestandingThreads/clang
+    --- PASS: TestFreestandingThreads/clang,_release
+--- PASS: TestFreestandingMistakes
+    --- PASS: TestFreestandingMistakes/no_panic_handler
+    --- PASS: TestFreestandingMistakes/a_package_that_needs_an_operating_system
+    --- PASS: TestFreestandingMistakes/the_heap_of_the_system
+    --- PASS: TestFreestandingMistakes/the_terminal
+    --- PASS: TestFreestandingMistakes/println
+    --- PASS: TestFreestandingMistakes/a_function_main
+    --- PASS: TestFreestandingMistakes/C_beside_it
+    --- PASS: TestFreestandingMistakes/two_functions_with_a_name
+    --- PASS: TestFreestandingMistakes/a_thread_without_its_layer
+    --- PASS: TestFreestandingMistakes/a_thread_with_a_part_of_its_layer,_in_assembly
+--- PASS: TestFreestandingEntry
+--- PASS: TestFreestandingTwice
+--- PASS: TestHaltedForGood
+    --- PASS: TestHaltedForGood/native
+    --- PASS: TestHaltedForGood/gcc
+    --- PASS: TestHaltedForGood/gcc,_release
+    --- PASS: TestHaltedForGood/clang
+    --- PASS: TestHaltedForGood/clang,_release
+--- PASS: TestInterruptsStay
+--- PASS: TestHandlerKinds
+    --- PASS: TestHandlerKinds/native,_checked
+    --- PASS: TestHandlerKinds/native
+    --- PASS: TestHandlerKinds/gcc
+    --- PASS: TestHandlerKinds/clang,_checked
+    --- PASS: TestHandlerKinds/clang,_optimized
+    --- PASS: TestHandlerKinds/gcc_with_the_sanitizers
+--- PASS: TestFreestandingRandom
+ok  	github.com/rm4n0s/varemara/internal/build
+
+$ go test -v ./internal/e2e -run TestRun/programs/31.4|TestKernel|TestVaremaraTests/packages/31.4
+--- PASS: TestKernel
+    --- PASS: TestKernel/native
+    --- PASS: TestKernel/gcc
+    --- PASS: TestKernel/gcc,_release
+    --- PASS: TestKernel/clang
+    --- PASS: TestKernel/clang,_release
+    --- PASS: TestKernel/gcc,_strict
+    --- PASS: TestKernel/clang,_strict
+    --- PASS: TestKernel/gcc,_strict,_release
+--- PASS: TestKernelCover
+    --- PASS: TestKernelCover/native
+    --- PASS: TestKernelCover/gcc
+    --- PASS: TestKernelCover/clang
+--- PASS: TestRun
+    --- PASS: TestRun/programs
+        --- PASS: TestRun/programs/31.4-again
+            --- PASS: TestRun/programs/31.4-again/native
+            --- PASS: TestRun/programs/31.4-again/gcc
+            --- PASS: TestRun/programs/31.4-again/gcc-sanitize
+            --- PASS: TestRun/programs/31.4-again/gcc-release
+            --- PASS: TestRun/programs/31.4-again/clang
+            --- PASS: TestRun/programs/31.4-again/clang-sanitize
+            --- PASS: TestRun/programs/31.4-again/clang-release
+            --- PASS: TestRun/programs/31.4-again/native-libc
+            --- PASS: TestRun/programs/31.4-again/gcc-strict
+            --- PASS: TestRun/programs/31.4-again/clang-strict
+            --- PASS: TestRun/programs/31.4-again/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.4-again/native-checked
+            --- PASS: TestRun/programs/31.4-again/gcc-checked
+            --- PASS: TestRun/programs/31.4-again/clang-checked
+        --- PASS: TestRun/programs/31.4-long
+            --- PASS: TestRun/programs/31.4-long/native
+            --- PASS: TestRun/programs/31.4-long/gcc
+            --- PASS: TestRun/programs/31.4-long/gcc-sanitize
+            --- PASS: TestRun/programs/31.4-long/gcc-release
+            --- PASS: TestRun/programs/31.4-long/clang
+            --- PASS: TestRun/programs/31.4-long/clang-sanitize
+            --- PASS: TestRun/programs/31.4-long/clang-release
+            --- PASS: TestRun/programs/31.4-long/native-libc
+            --- PASS: TestRun/programs/31.4-long/gcc-strict
+            --- PASS: TestRun/programs/31.4-long/clang-strict
+            --- PASS: TestRun/programs/31.4-long/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.4-long/native-checked
+            --- PASS: TestRun/programs/31.4-long/gcc-checked
+            --- PASS: TestRun/programs/31.4-long/clang-checked
+        --- PASS: TestRun/programs/31.4-handler
+            --- PASS: TestRun/programs/31.4-handler/native
+            --- PASS: TestRun/programs/31.4-handler/gcc
+            --- PASS: TestRun/programs/31.4-handler/gcc-sanitize
+            --- PASS: TestRun/programs/31.4-handler/gcc-release
+            --- PASS: TestRun/programs/31.4-handler/clang
+            --- PASS: TestRun/programs/31.4-handler/clang-sanitize
+            --- PASS: TestRun/programs/31.4-handler/clang-release
+            --- PASS: TestRun/programs/31.4-handler/native-libc
+            --- PASS: TestRun/programs/31.4-handler/gcc-strict
+            --- PASS: TestRun/programs/31.4-handler/clang-strict
+            --- PASS: TestRun/programs/31.4-handler/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.4-handler/native-checked
+            --- PASS: TestRun/programs/31.4-handler/gcc-checked
+            --- PASS: TestRun/programs/31.4-handler/clang-checked
+        --- PASS: TestRun/programs/31.4-other-thread
+            --- PASS: TestRun/programs/31.4-other-thread/native
+            --- PASS: TestRun/programs/31.4-other-thread/gcc
+            --- PASS: TestRun/programs/31.4-other-thread/gcc-sanitize
+            --- PASS: TestRun/programs/31.4-other-thread/gcc-release
+            --- PASS: TestRun/programs/31.4-other-thread/clang
+            --- PASS: TestRun/programs/31.4-other-thread/clang-sanitize
+            --- PASS: TestRun/programs/31.4-other-thread/clang-release
+            --- PASS: TestRun/programs/31.4-other-thread/native-libc
+            --- PASS: TestRun/programs/31.4-other-thread/clang-threads
+            --- PASS: TestRun/programs/31.4-other-thread/gcc-strict
+            --- PASS: TestRun/programs/31.4-other-thread/clang-strict
+            --- PASS: TestRun/programs/31.4-other-thread/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.4-other-thread/native-checked
+            --- PASS: TestRun/programs/31.4-other-thread/gcc-checked
+            --- PASS: TestRun/programs/31.4-other-thread/clang-checked
+        --- PASS: TestRun/programs/31.4-together
+            --- PASS: TestRun/programs/31.4-together/native
+            --- PASS: TestRun/programs/31.4-together/gcc
+            --- PASS: TestRun/programs/31.4-together/gcc-sanitize
+            --- PASS: TestRun/programs/31.4-together/gcc-release
+            --- PASS: TestRun/programs/31.4-together/clang
+            --- PASS: TestRun/programs/31.4-together/clang-sanitize
+            --- PASS: TestRun/programs/31.4-together/clang-release
+            --- PASS: TestRun/programs/31.4-together/native-libc
+            --- PASS: TestRun/programs/31.4-together/clang-threads
+            --- PASS: TestRun/programs/31.4-together/gcc-strict
+            --- PASS: TestRun/programs/31.4-together/clang-strict
+            --- PASS: TestRun/programs/31.4-together/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.4-together/native-checked
+            --- PASS: TestRun/programs/31.4-together/gcc-checked
+            --- PASS: TestRun/programs/31.4-together/clang-checked
+--- PASS: TestVaremaraTests
+    --- PASS: TestVaremaraTests/packages
+        --- PASS: TestVaremaraTests/packages/31.4-handler
+            --- PASS: TestVaremaraTests/packages/31.4-handler/native
+            --- PASS: TestVaremaraTests/packages/31.4-handler/gcc
+            --- PASS: TestVaremaraTests/packages/31.4-handler/gcc-sanitize
+            --- PASS: TestVaremaraTests/packages/31.4-handler/gcc-release
+            --- PASS: TestVaremaraTests/packages/31.4-handler/clang
+            --- PASS: TestVaremaraTests/packages/31.4-handler/clang-sanitize
+            --- PASS: TestVaremaraTests/packages/31.4-handler/clang-release
+            --- PASS: TestVaremaraTests/packages/31.4-handler/native-libc
+            --- PASS: TestVaremaraTests/packages/31.4-handler/gcc-strict
+            --- PASS: TestVaremaraTests/packages/31.4-handler/clang-strict
+            --- PASS: TestVaremaraTests/packages/31.4-handler/gcc-strict-sanitize
+            --- PASS: TestVaremaraTests/packages/31.4-handler/native-checked
+            --- PASS: TestVaremaraTests/packages/31.4-handler/gcc-checked
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+6.
+
+Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: the handler is called for every panic
+   std/runtime/panic.vare: if !atomicCompareAndSwapUint32(&panicRunning, 0, 1) {  =>  if atomicLoadUint32(&panicRunning) == 9 {
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.4-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.4-again
+            --- FAIL: TestRun/programs/31.4-again/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got -1, want 2
+                runprog.go:595: standard error output: got
+        --- FAIL: TestRun/programs/31.4-other-thread
+            --- FAIL: TestRun/programs/31.4-other-thread/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 124, want 2
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a thread that panics with another one ends the program
+   std/runtime/panic_hosted.vare: if hasHandler() || currentContext() == &panicContext {  =>  if atomicLoadUint32(&panicRunning) == 1 {
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.4-.*/^native$ -count 3
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.4-together
+            --- FAIL: TestRun/programs/31.4-together/native
+                runprog.go:595: standard error output: no line "panic: all of them at once" in
+                runprog.go:595: standard error output: no line "route: main->start->work" in
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: what the buffer has no room for is lost
+   std/runtime/panic.vare: w.flush()  =>  return
+$ timeout -k 10 500 go test ./internal/e2e -run TestRun/programs/31.4-.*/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.4-long
+            --- FAIL: TestRun/programs/31.4-long/native
+                runprog.go:595: standard error output: no line "panic: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde
+                    panic: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789a
+                runprog.go:595: standard error output: no line "route: main" in
+                    panic: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789a
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a second panic halts once
+   std/runtime/panic.vare: for { panicAgain() }  =>  panicAgain()
+$ timeout -k 10 500 go test ./internal/build -run TestHaltedForGood/native
+--- FAIL: TestHaltedForGood
+    --- FAIL: TestHaltedForGood/native
+        freestanding_test.go:166: the program ends with 7, want 7, and says
+            25:panic: stop
+            64:panic: index out of range [2300] with length 64
+            64:panic: index out of range [1300] with length 64
+            25:panic: stop
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the checks have no place
+   internal/lower/handler.go: l.placePanics()  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/build -run TestHandlerKinds/(native|gcc)$
+--- FAIL: TestHandlerKinds
+    --- FAIL: TestHandlerKinds/native
+        handler_test.go:102: divide: the program prints:
+            text 48:panic: integer divide by zero
+            eight bytes 8:panic: i
+            text 48:panic: integer divide by zero
+            eight bytes 8:panic: i
+        handler_test.go:102: index: the program prints:
+            text 62:panic: index out of range [5] with length 3
+            eight bytes 8:panic: i
+            text 62:panic: index out of range [5] with length 3
+            eight bytes 8:panic: i
+        handler_test.go:102: slice: the program prints:
+            text 73:panic: slice bounds out of range [1:5] with capacity 3
+   caught
+
+== breakage: a call of panic has no place
+   internal/lower/handler.go: return intConst(int64(l.placeOf(l.pos)))  =>  return intConst(0)
+$ timeout -k 10 500 go test ./internal/build -run TestHandlerKinds/(native|gcc)$
+--- FAIL: TestHandlerKinds
+    --- FAIL: TestHandlerKinds/native
+        handler_test.go:102: call: the program prints:
+            text 39:panic: no more: stop
+            eight bytes 8:panic: n
+            text 39:panic: no more: stop
+            eight bytes 8:panic: n
+        handler_test.go:102: assert: the program prints:
+            text 65:panic: interface conversion: int is not string
+            eight bytes 8:panic: i
+            text 65:panic: interface conversion: int is not string
+            eight bytes 8:panic: i
+        handler_test.go:102: assertShape: the program prints:
+            text 69:panic: interface conversion: int is not main.shape
+   caught
+
+== breakage: the context keeps its allocators
+   std/runtime/panic.vare: panicContext.Allocator = &refuses  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/build -run TestHandlerKinds/(native|gcc)$
+--- FAIL: TestHandlerKinds
+    --- FAIL: TestHandlerKinds/native
+        handler_test.go:102: divide: the program prints:
+            text 48:panic: integer divide by zero
+            eight bytes 8:panic: i
+            text 48:panic: integer divide by zero
+            eight bytes 8:panic: i
+        handler_test.go:102: index: the program prints:
+            text 62:panic: index out of range [5] with length 3
+            eight bytes 8:panic: i
+            text 62:panic: index out of range [5] with length 3
+            eight bytes 8:panic: i
+        handler_test.go:102: slice: the program prints:
+            text 73:panic: slice bounds out of range [1:5] with capacity 3
+   caught
+
+== breakage: a loop with a break never ends
+   internal/profile/handler.go: return s.Cond == nil && !types.HasBreak(s.Body, label)  =>  return s.Cond == nil
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.4-handler
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:60: no diagnostic with "the panic handler onPanic comes to its end: every way through it ends in \"for { }\" without a break, or in a call of a function with 
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: a return is let through
+   internal/profile/handler.go: case *ast.ReturnStmt:  =>  case *ast.BadStmt:
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.4-handler
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:43: no diagnostic with "the panic handler onPanic returns: there is nothing to go back to"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: a parameter of the type mem.Allocator is let through
+   internal/profile/handler.go: if isAllocator(params.At(i).Type()) {  =>  if false {
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31
+internal/profile/handler.go:243:9: declared and not used: i
+FAIL	github.com/rm4n0s/varemara/internal/types [build failed]
+FAIL
+   caught
+
+== breakage: only a direct request of the runtime counts
+   internal/profile/handler.go: found = found || asks[to]  =>  found = found || false && asks[to]
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.4-handler
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:33: no diagnostic with "asks for memory: onPanic (SPEC §22.10)"; the line has: the panic handler onPanic asks for memory: onPanic->runtime.alloc (SPEC §22.10)
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:33: unexpected diagnostic: the panic handler onPanic asks for memory: onPanic->runtime.alloc (SPEC §22.10)
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:34: no diagnostic with "asks for memory: onPanic (SPEC §22.10)"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:35: no diagnostic with "asks for memory: onPanic (SPEC §22.10)"; the line has: the panic handler onPanic asks for memory: onPanic->runtime.cloneEnv (SPEC §22.
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:35: unexpected diagnostic: the panic handler onPanic asks for memory: onPanic->runtime.cloneEnv (SPEC §22.10)
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:37: no diagnostic with "asks for memory: onPanic (SPEC §22.10)"; the line has: the panic handler onPanic asks for memory: onPanic->runtime.herePlace (SPEC §22
+        errors_test.go:28: ../../testdata/errors/31.4-handler/main.vare:37: unexpected diagnostic: the panic handler onPanic asks for memory: onPanic->runtime.herePlace (SPEC §22.10)
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: two handlers are let through
+   internal/types/directive.go: case first == nil:  =>  case first == nil || true:
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.4-directive
+        errors_test.go:28: ../../testdata/errors/31.4-directive/main.vare:17: no diagnostic with "a program has one panic handler, and onPanic is one already"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: the program may call the handler
+   internal/types/directive.go: if obj.handler {  =>  if false {
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.4-directive
+        errors_test.go:28: ../../testdata/errors/31.4-directive/main.vare:74: no diagnostic with "onPanic has //vare:panic: the runtime calls it, and the program neither calls it nor uses it as a value"; the line has:
+        errors_test.go:28: ../../testdata/errors/31.4-directive/main.vare:75: no diagnostic with "onPanic has //vare:panic: the runtime calls it"; the line has:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: a freestanding program needs no handler
+   internal/profile/handler.go: if p.Freestanding { diags  =>  if false { diags
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.4-no-handler-freestanding
+        errors_test.go:28: ../../testdata/errors/31.4-no-handler-freestanding/main.vare:5: no diagnostic with "a freestanding program needs a function with //vare:panic: it says what happens when the program cannot go on"; the lin
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: SP-9 is not looked at
+   internal/profile/profile.go: c.noHandler()  =>  (nothing)
+$ timeout -k 10 500 go test ./internal/types -run TestErrorFiles/errors/31
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.4-no-handler
+        errors_test.go:28: ../../testdata/errors/31.4-no-handler/main.vare:6: no diagnostic with "profile safety (SP-9): the program has no panic handler: a function func(p *runtime.Panic) with //vare:panic in the package main"; t
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+
+== breakage: the native backend leaves the place out
+   internal/native/amd64/stmt.go: Bits: uint64(s.Number())  =>  Bits: uint64(s.Kind)
+$ timeout -k 10 500 go test ./internal/build -run TestHandlerKinds/(native|gcc)$
+--- FAIL: TestHandlerKinds
+    --- FAIL: TestHandlerKinds/native
+        handler_test.go:102: divide: the program prints:
+            text 48:panic: integer divide by zero
+            eight bytes 8:panic: i
+            text 48:panic: integer divide by zero
+            eight bytes 8:panic: i
+        handler_test.go:102: index: the program prints:
+            text 62:panic: index out of range [5] with length 3
+            eight bytes 8:panic: i
+            text 62:panic: index out of range [5] with length 3
+            eight bytes 8:panic: i
+        handler_test.go:102: slice: the program prints:
+            text 73:panic: slice bounds out of range [1:5] with capacity 3
+   caught
+
+== breakage: the checked mode leaves the place out
+   internal/native/amd64/checked.go: Bits: uint64(st.Number())  =>  Bits: uint64(st.Kind)
+$ timeout -k 10 500 go test ./internal/native/amd64 -run TestShapes
+--- FAIL: TestShapes
+    --- FAIL: TestShapes/panicsAtAPlace
+        shapes_test.go:97: line 3995 of the document: the checked mode writes something else:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/native/amd64
+FAIL
+   caught
+
+== breakage: the file format forgets the place
+   internal/lower/file.go: if n != 0 {  =>  if false {
+$ timeout -k 10 500 go test ./internal/build -run TestHandlerKinds/native,_checked
+--- FAIL: TestHandlerKinds
+    --- FAIL: TestHandlerKinds/native,_checked
+        handler_test.go:102: divide: the program prints:
+            text 48:panic: integer divide by zero
+            eight bytes 8:panic: i
+            text 48:panic: integer divide by zero
+            eight bytes 8:panic: i
+        handler_test.go:102: index: the program prints:
+            text 62:panic: index out of range [5] with length 3
+            eight bytes 8:panic: i
+            text 62:panic: index out of range [5] with length 3
+            eight bytes 8:panic: i
+        handler_test.go:102: slice: the program prints:
+            text 73:panic: slice bounds out of range [1:5] with capacity 3
+   caught
+
+== breakage: the tests of a program have its handler
+   internal/lower/handler.go: if pkg.Path != "main" || !l.hasRuntime {  =>  if !l.hasRuntime {
+$ timeout -k 10 170 go test ./internal/e2e -run TestVaremaraTests/packages/31.4-handler/^native$
+--- FAIL: TestVaremaraTests
+    --- FAIL: TestVaremaraTests/packages
+        --- FAIL: TestVaremaraTests/packages/31.4-handler
+            --- FAIL: TestVaremaraTests/packages/31.4-handler/native
+                runtests.go:231: standard error output: no line "panic: index out of range [3] with length 3" in
+                runtests.go:231: standard error output: no line "route: main->Main->T.guarded->T.within->T.run->TestAt->at" in
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the call of the handler is one of the graph
+   internal/profile/calls.go: if n.Func.Name == callHandler {  =>  if n.Func.Name == "" {
+$ timeout -k 10 500 go test ./internal/profile -run TestPanicIsNoCycle
+--- FAIL: TestPanicIsNoCycle
+    handler_test.go:100: got main.vare:6:6: profile safety (SP-2): recursion: onPanic->look->runtime.panicCall->runtime.raise->runtime.callHandler->onPanic
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a break in a clause of a switch is not seen
+   internal/profile/handler.go: if !ok || types.HasBreak(clause, label) {  =>  if !ok {
+$ timeout -k 10 500 go test ./internal/profile -run TestNeverReturns
+--- FAIL: TestNeverReturns
+    --- FAIL: TestNeverReturns/a_break_in_a_clause
+        handler_test.go:66: got "", want an end: true
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+

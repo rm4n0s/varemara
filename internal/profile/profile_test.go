@@ -1,6 +1,7 @@
 package profile_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,12 +14,30 @@ import (
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
+// handler is the panic handler of a program that asks for the profile (SP-9).
+const handler = `package main
+
+import "runtime"
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	for {
+	}
+}
+`
+
 // program writes the files of a program, by their names, into a directory of the
-// test, and returns the directory.
+// test, and returns the directory. A program without a panic handler gets the one above.
 func program(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
+	written := maps.Clone(files)
 	for name, text := range files {
+		if filepath.Base(name) == "main.vare" && !strings.Contains(text, "//vare:panic") {
+			written[filepath.Join(filepath.Dir(name), "handler.vare")] = handler
+		}
+	}
+	for name, text := range written {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -277,8 +296,8 @@ var memory [4096]byte
 
 var fixed mem.Fixed
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) {
+//vare:panic
+func onPanic(p *runtime.Panic) {
 	for {
 	}
 }

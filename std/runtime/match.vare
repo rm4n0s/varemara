@@ -297,11 +297,11 @@ func textFrom(a Allocator, v *routeView, trace bool) string {
 		return ""
 	}
 	if a == nil {
-		panicMessage("out of memory: the allocator is nil")
+		panicMemory("out of memory: the allocator is nil")
 	}
 	p := a.Alloc(uintptr(count.n), 1)
 	if p == nil {
-		panicMessage("out of memory")
+		panicMemory("out of memory")
 	}
 	out := textBuf{p: p}
 	writeRoute(&out, v, trace)

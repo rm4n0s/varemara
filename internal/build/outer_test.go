@@ -329,6 +329,7 @@ func TestArena(t *testing.T) {
 		"runtime/time_test.vare":     "package runtime_test\n", // the clock of a thread
 		"runtime/error_test.vare":    "package runtime_test\n", // the largest block of an error
 		"runtime/giveback_test.vare": "package runtime_test\n", // the memory that goes back to an arena
+		"runtime/panic_test.vare":    "package runtime_test\n", // step 31.4
 		// ... and what a signal does in a process that starts.
 		"runtime/process_linux_test.vare": "package runtime_test\n",
 		"relay/relay.vare":                string(relay),

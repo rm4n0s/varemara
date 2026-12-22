@@ -123,6 +123,7 @@ type Package struct {
 	links    []CDirective // //vare:link (SPEC §14.2)
 	includes []CDirective // //vare:include (SPEC §14.5)
 	inits    []*Func      // its functions init, in the order of the source (SPEC §6)
+	handler  *Func        // its function with //vare:panic (SPEC §22.10), or nil
 }
 
 // NewPackage returns a package with an empty scope.
@@ -140,6 +141,10 @@ func (p *Package) Name() string { return p.name }
 // route (SPEC P30): a package of the standard library with //vare:nostep
 // above its package clause.
 func (p *Package) NoStep() bool { return p.noStep }
+
+// PanicHandler returns the function of the package with //vare:panic (SPEC §22.10),
+// which only the package main has, or nil.
+func (p *Package) PanicHandler() *Func { return p.handler }
 
 // Scope returns the scope of the package, with its package-level objects.
 func (p *Package) Scope() *Scope { return p.scope }

@@ -11,6 +11,7 @@ import (
 	"example.org/rules/sensor"
 	"math" // it imports unsafe, and is one of the list of the library
 	"reflect"
+	"runtime"
 )
 
 // The values of the variables of a package run too.
@@ -37,7 +38,7 @@ type source interface {
 
 func read(s source) int {
 	n, _ := s.Next()   // ERROR "the error of s.Next is dropped"
-	n, _ = (s.Next()) // ERROR "the error of s.Next is dropped"
+	n, _ = (s.Next())  // ERROR "the error of s.Next is dropped"
 	_, err := s.Next() // a value that nothing needs is no error
 	if err != nil {
 		return 0
@@ -117,4 +118,15 @@ func unused(p bool) {
 	if p && p && p && p && p && p && p {
 		println("unused")
 	}
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
 }

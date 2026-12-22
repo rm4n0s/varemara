@@ -444,7 +444,7 @@ func (g *generator) checkedStmt(s lower.Stmt) {
 		for i, a := range s.Args[:min(len(s.Args), len(args))] {
 			args[i] = g.checkedExpr(&lower.Convert{To: lower.Int64Type, X: a})
 		}
-		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, int(s.Kind), strings.Join(args, ", "), s.Kind)
+		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, s.Number(), strings.Join(args, ", "), s.Kind)
 
 	default:
 		g.linef("%s;", g.lack("a statement"))

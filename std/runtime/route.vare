@@ -224,30 +224,6 @@ func stepName(s *Step) string {
 // innermost ones of a route that is longer.
 const panicSteps = 64
 
-// errorRoute writes the route of the moment to the standard error
-// output, as the second line of a panic: "route: main->Game.run". A
-// route of more than panicSteps steps starts with "...->". Nothing is
-// written when no step runs.
-func errorRoute() {
-	var steps [panicSteps]Step
-	n := routeSteps(currentContext().Route, steps[:])
-	if n == 0 {
-		return
-	}
-	errorString("route: ")
-	if n > panicSteps {
-		errorString("...->")
-		n = panicSteps
-	}
-	for i := 0; i < n; i++ {
-		if i > 0 {
-			errorString("->")
-		}
-		errorString(stepName(&steps[i]))
-	}
-	errorString("\n")
-}
-
 // RouteLen returns the number of steps of the route of the function
 // that asks, that function included.
 func RouteLen() int {

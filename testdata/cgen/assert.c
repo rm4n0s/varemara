@@ -281,8 +281,8 @@ bool main_same(vr_ctx *ctx, int64_t i, int64_t j);
 bool main_differ(vr_ctx *ctx, int64_t i, int64_t j);
 bool main_isSeven(vr_ctx *ctx, int64_t i);
 void main_init(vr_ctx *ctx);
-void runtime_panicAssert(vr_ctx *ctx, void *a0, void *a1);
-void *runtime_assertItab(vr_ctx *ctx, void *a0, void *a1);
+void runtime_panicAssert(vr_ctx *ctx, void *a0, void *a1, int64_t a2);
+void *runtime_assertItab(vr_ctx *ctx, void *a0, void *a1, int64_t a2);
 void *runtime_convItab(vr_ctx *ctx, void *a0, void *a1);
 bool runtime_stringEqual(vr_ctx *ctx, vr_string a0, vr_string a1);
 bool runtime_ifaceEqual(vr_ctx *ctx, void *a0, void *a1, void *a2, void *a3);
@@ -432,7 +432,7 @@ int64_t main_toInt(vr_ctx *ctx, vr_iface a) {
 #line 57
     if (!(t_2 == (void *)(&type_2))) {
 #line 57
-        runtime_panicAssert(ctx, t_2, (void *)(&type_2));
+        runtime_panicAssert(ctx, t_2, (void *)(&type_2), 0);
     }
 #line 57
     t_3 = *(int64_t *)t_1;
@@ -460,7 +460,7 @@ main_Rect *main_toRect(vr_ctx *ctx, vr_iface a) {
 #line 59
     if (!(t_2 == (void *)(&type_4))) {
 #line 59
-        runtime_panicAssert(ctx, t_2, (void *)(&type_4));
+        runtime_panicAssert(ctx, t_2, (void *)(&type_4), 0);
     }
 #line 59
     t_3 = (main_Rect *)t_1;
@@ -518,7 +518,7 @@ vr_iface main_toNamed(vr_ctx *ctx, vr_iface a) {
 #line 66
     t_1 = a.data;
 #line 66
-    t_3 = runtime_assertItab(ctx, (void *)(&type_12), t);
+    t_3 = runtime_assertItab(ctx, (void *)(&type_12), t, 0);
 #line 66
     t_2.tab = t_3;
 #line 66

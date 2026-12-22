@@ -87,15 +87,15 @@ func convItab(target, tab unsafe.Pointer) unsafe.Pointer {
 
 // assertItab is convItab for a type assertion "x.(T)" with an interface
 // type T: a value that has no Itab for T, and an interface that holds
-// nothing, end the program.
-func assertItab(target, tab unsafe.Pointer) unsafe.Pointer {
+// nothing, end the program, in the statement with the number place.
+func assertItab(target, tab unsafe.Pointer, place int) unsafe.Pointer {
 	it := convItab(target, tab)
 	if it == nil {
 		var have unsafe.Pointer
 		if tab != nil {
 			have = unsafe.Pointer((*Itab)(tab).Typ)
 		}
-		panicAssert(have, target)
+		panicAssert(have, target, place)
 	}
 	return it
 }

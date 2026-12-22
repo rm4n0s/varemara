@@ -4,10 +4,13 @@
 // covers: VR-3215
 package main // ERROR "profile safety (SP-1): no call of runtime.SealStart"
 
-import "unsafe"
+import (
+	"runtime"
+	"unsafe"
+)
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) {
+//vare:panic
+func onPanic(p *runtime.Panic) {
 	for {
 	}
 }

@@ -222,7 +222,8 @@ func Build(opts Options) (*Result, error) {
 	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), runtime.GOARCH
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
-	lowerOpts.Links, lowerOpts.Seal = rules != "", rules != "" && !opts.Test
+	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
+	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled, rules != "" && !opts.Test
 	lowerOpts.NilChecks = rules != ""
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
@@ -255,18 +256,24 @@ func Build(opts Options) (*Result, error) {
 	if freestanding {
 		checkHooks(pkgs, prog, res)
 	}
-	if rules != "" && !opts.Test {
-		profile.Check(profiled(pkgs, prog, res.Set, freestanding), res.Diags)
+	if handled || rules != "" && !opts.Test {
+		checked := profiled(pkgs, prog, res.Set, freestanding)
+		if handled {
+			profile.CheckHandler(checked, res.Diags)
+		}
+		if rules != "" {
+			profile.Check(checked, res.Diags)
+		}
 	}
 	if res.Diags.Len() > 0 || opts.CheckOnly {
 		return res, nil
 	}
-	var added libraryObjects
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if added, err = assembleLibrary(opts, pkgs, prog, !withC && !freestanding, res); err != nil || res.Diags.Len() > 0 {
-			return res, err
-		}
+	}
+	added, err := assembleLibrary(opts, pkgs, prog, isNative, isNative && !withC && !freestanding, res)
+	if err != nil || res.Diags.Len() > 0 {
+		return res, err
 	}
 	positions := res.Set
 	var toCheck *handedOver
@@ -350,7 +357,7 @@ func Build(opts Options) (*Result, error) {
 
 	opts.Timings.start(StageCompileC)
 	if freestanding {
-		assembled, err := writeAssembly(work, pkgs)
+		assembled, err := writeAssembly(work, pkgs, added.calls...)
 		if err != nil {
 			return res, err
 		}

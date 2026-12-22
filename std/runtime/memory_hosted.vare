@@ -29,7 +29,7 @@ func (h *heap) Alloc(size, align uintptr) unsafe.Pointer {
 // of a program with the safety profile is over (startup.vare).
 func refuseLate() {
 	if startOver() {
-		panicMessage("memory asked of the system after the start")
+		panicMemory("memory asked of the system after the start")
 	}
 }
 

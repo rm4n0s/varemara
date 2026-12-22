@@ -130,11 +130,11 @@ func TestProfileErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	profiled := func(path string) error {
-		_, _, err := checkProfile(path)
+		_, _, err := checkBuilt(path)
 		return err
 	}
 	asks := func(path string) error {
-		_, err := hasProfile(path)
+		_, err := isBuilt(path)
 		return err
 	}
 	tests := []struct {
@@ -142,10 +142,10 @@ func TestProfileErrors(t *testing.T) {
 		err   error
 		route string
 	}{
-		{"the vare.mod is a directory", asks(dir(build.ModFile)), "hasProfile.ModuleUnread"},
-		{"the file flags is a directory", profiled(dir(flagsFile)), "checkProfile.FlagsUnread"},
-		{"a flag of another kind", profiled(odd), "checkProfile.UnknownFlag"},
-		{"no program", profiled(dir()), "checkProfile->Build"},
+		{"the vare.mod is a directory", asks(dir(build.ModFile)), "isBuilt.ModuleUnread"},
+		{"the file flags is a directory", profiled(dir(flagsFile)), "checkBuilt.FlagsUnread"},
+		{"a flag of another kind", profiled(odd), "checkBuilt.UnknownFlag"},
+		{"no program", profiled(dir()), "checkBuilt->Build"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

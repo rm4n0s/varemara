@@ -25,9 +25,6 @@ const TargetFreestanding = "freestanding/amd64"
 // runtime (std/runtime/os_freestanding.vare).
 const hookPrefix = "vr_os_"
 
-// panicHook is the one that every program has: the text of a panic goes there.
-const panicHook = "vr_os_panic"
-
 // randomHook gives the random bytes of crypto/rand.
 const randomHook = "vr_os_random"
 
@@ -91,8 +88,6 @@ func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 	for _, f := range prog.Funcs {
 		switch {
 		case !strings.HasPrefix(f.Extern, hookPrefix) || supplied[f.Extern]:
-		case f.Extern == panicHook:
-			res.Diags.Add(pos, "freestanding: %s is not supplied: the program says what happens with the text of a panic (SPEC §13.1)", f.Extern)
 		case f.Extern == randomHook:
 			res.Diags.Add(pos, "freestanding: random bytes are asked for (crypto/rand) but %s is not supplied (SPEC §13.1)", f.Extern)
 		default:

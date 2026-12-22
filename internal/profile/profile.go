@@ -47,6 +47,15 @@ type Program struct {
 //
 // TODO(step 31.8): print them for the packages of the library too.
 func Check(p Program, diags *source.Diagnostics) {
+	c := newChecker(p, diags)
+	c.startup()
+	c.recursion()
+	c.source()
+	c.noHandler()
+}
+
+// newChecker returns the checker of the program.
+func newChecker(p Program, diags *source.Diagnostics) *checker {
 	c := &checker{prog: p, diags: diags, files: map[string]fileOf{}, reached: map[source.Pos]bool{}}
 	for i, pkg := range p.Packages {
 		for j, f := range pkg.Files {
@@ -57,9 +66,7 @@ func Check(p Program, diags *source.Diagnostics) {
 		c.reached[fn.Pos] = true
 	}
 	c.graph = NewGraph(p)
-	c.startup()
-	c.recursion()
-	c.source()
+	return c
 }
 
 // A checker checks the rules on one program.

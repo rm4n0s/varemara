@@ -1306,7 +1306,7 @@ VR-1139	13.1	both	in force	Assembly files (§14.3) are a part of the program.
 VR-1140	13.1	both	in force	then it declares the function with `//vare:extern`.
 VR-1141	13.1	front	in force	`freestanding: thread or sync is used but vr_os_thread_start is not supplied`.
 VR-1142	13.1	front	in force	A program that starts a thread needs `vr_os_cond_wait` and `vr_os_cond_broadcast` too, for the mutex of the tree that `thread.Start` grows its leaf on (§17.5), unless it is built with `-no-fate`.
-VR-1143	13.1	both	in force	`vr_os_panic(msg *byte, n uintptr)` | receives the text of a panic, with its route, at most 1024 bytes, and does not return; every program has it
+VR-1143	13.1	front	in force	The program has a panic handler (§22.10), a function with `//vare:panic`, and one without it is the diagnostic `a freestanding program needs a function with //vare:panic`.
 VR-1144	13.1	both	in force	`vr_os_thread_start(fn, arg unsafe.Pointer) int32` | starts a thread that calls `fn(arg)`, a function of C; 0 when it cannot, also when it cannot yet: `thread.Start` then fails with `StartFailed`
 VR-1145	13.1	both	in force	`vr_os_thread_exit()` | ends the thread that calls it; `fn` ends with it and does not return
 VR-1146	13.1	both	in force	`vr_os_yield()` | lets another thread run (`runtime.Yield`)
@@ -2185,7 +2185,7 @@ VR-2018	22.8	front	in force	SP-5 | The checks stay: `-no-bounds-check` is refuse
 VR-2019	22.8	front	in force	SP-6 | No error is dropped: a result of a cant function is not assigned to `_` | by the compiler
 VR-2020	22.8	front	in force	SP-7 | `unsafe` is imported only by the packages that a line `unsafe <import path> ...` of `vare.mod` names. The packages of the library that import it are listed in `std/README.md` | by the compiler
 VR-2021	22.8	front	in force	SP-8 | A decision has at most six conditions, so that its coverage can be measured (§22.3) | by the compiler
-VR-2022	22.8	front	in force	SP-9 | The program declares a panic handler (§22.10) | by the compiler
+VR-2022	22.8	front	in force	SP-9 | The program declares a panic handler (§22.10) | by the compiler, at the function `main`
 VR-2023	22.8	both	in force	SP-10 | A pointer is looked at before it is used: with the profile the compiler adds a check, and a nil pointer is the panic `nil pointer`. Without the profile it is not checked (§11.5) | a check in the program, with both backends
 VR-2024	22.8	front	in force	SP-11 | No call through `reflect` (§24.6): the compiler could not know what is called | by the compiler
 VR-2025	22.8	front	in force	The directive `//vare:startup` stands above a function, one without type parameters that is no method, no `init` and not `main`; it takes no argument.
@@ -2218,7 +2218,7 @@ VR-2051	22.10	front	in force	A freestanding program and a program with the safet
 VR-2052	22.10	both	in force	a hosted program may, and has the one of the runtime otherwise, which does what §7 says:
 VR-2053	22.10	both	in force	an index, a division by zero, no memory, a call of `panic`, and the others of §11.5), its message (`p.Message`, bytes of the program that are not copied), and the file and the line (`p.File`, `p.Line`).
 VR-2054	22.10	both	in force	`p.Text(buf)` writes the two lines of §7 into a buffer and returns their length;
-VR-2055	22.10	both	in force	`p.Route(buf)` the route alone.
+VR-2055	22.10	both	in force	`p.Route(buf)` the route alone, `main->Game.run`.
 VR-2056	22.10	front	in force	there is exactly one such function, in the package `main`, with this parameter and no result, and that the program neither calls it nor uses it as a value;
 VR-2057	22.10	front	in force	**it never returns:** it has no `return`, and every way through it ends in `for { }` without a `break` or in a call of a function with `//vare:noreturn` (a function without a body, §14.1, or one of the runtime such as the one behind `os.Exit`);
 VR-2058	22.10	front	in force	**it allocates nothing:** neither it nor any function that it can call (as SP-2 counts) has a `new`, a `make`, an `append`, a `clone`, a `here`, an assignment to an element of a map, or a parameter of the type `mem.Allocator`.
@@ -3392,3 +3392,14 @@ VR-3225	22.8	both	in force	The panic comes before the place is read or written, 
 VR-3226	22.8	front	in force	The call of a method with a pointer receiver checks nothing by itself, and a pointer that is written right there as `&x` is not looked at.
 VR-3227	22.8	front	in force	**What the source says by itself** (SP-5 to SP-8, SP-11). SP-6, SP-8 and SP-11 look at the functions that the program reaches, and at what gives the variables of the packages their values.
 VR-3228	22.8	front	in force	A build with `-no-bounds-check` of a program with the profile ends with the error `ChecksRemoved`, that of its tests too.
+VR-3229	22.8	front	in force	nothing comes back from it.
+VR-3230	22.10	both	in force	The tests of a program have the handler of the runtime, also when its package `main` has one.
+VR-3231	22.10	both	in force	**The kinds** are constants of the type `runtime.PanicKind`. The checks have `PanicDivide`, `PanicIndex`, `PanicSlice`, `PanicShift`, `PanicUnreachable`, `PanicNilInterface`, `PanicNilFunc`, `PanicStringSlice`, `PanicUintIndex` (an index of an unsigned type above the largest `int`), `PanicSliceMax` (the last two of three bounds) and `PanicNilPointer`; a call of `panic` has `PanicCall`, a request that got no memory `PanicNoMemory`, a `make` with a length that nothing can have `PanicMake`, a type assertion `PanicAssert`, a type whose values cannot be compared `PanicUncomparable`, and what else the runtime finds `PanicRuntime`.
+VR-3232	22.10	both	in force	the index and the length, the bounds and the capacity, the count of a shift.
+VR-3233	22.10	both	in force	**The place** is that of the statement for a check, a call of `panic` and a type assertion. A panic that a function of the runtime finds (no memory, `make`, a comparison, a map) has the place where the innermost function of the route is declared.
+VR-3234	22.10	both	in force	a thread that panics meanwhile waits until the program has ended.
+VR-3235	22.10	both	in force	The handler of the runtime writes a message of any length whole.
+VR-3236	22.10	front	in force	**The directive** stands above a function that is no method, has no type parameters and is not `main`, and that has no other directive which says who calls it.
+VR-3237	13.1	front	in force	The function `vr_os_panic` that a program of version 0.2 supplied is one like any other, which nothing calls.
+VR-3238	22.10	front	in force	The last two are checked for every program with a handler, with or without a profile; each place that asks for memory is told where the handler, or a function of the program that it calls, does so, with the way there.
+VR-3239	22.10	front	in force	**`//vare:noreturn`** stands above a function without a body and without a result, into which the compiler does not see; in the library `runtime.Exit` and `os.Exit` have it.

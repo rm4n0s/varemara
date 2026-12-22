@@ -9,8 +9,8 @@ import (
 	"runtime"
 )
 
-//vare:export vr_os_panic
-func onPanic(msg *byte, n uintptr) {
+//vare:panic
+func onPanic(p *runtime.Panic) {
 	for {
 	}
 }
