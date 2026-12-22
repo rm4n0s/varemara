@@ -37,6 +37,15 @@ type linker struct {
 	files   map[string]int
 	sources []string                         // the files of funcs
 	dtypes  map[*lower.DebugType]*dwarf.Type // the types of the variables of funcs, each once
+	aliases []alias                          // the more names of globals (lower.Global.Names, EndNames)
+}
+
+// An alias is another name of the address of a global, or of the address
+// behind it, which other files see.
+type alias struct {
+	id     int32
+	global *lower.Global
+	end    bool
 }
 
 // bootPrefix is the start of the names of the sections that stand in front of
@@ -182,6 +191,14 @@ func (l *linker) join(p *lower.Program, objects Objects, workers int, linking fu
 			return err
 		}
 	}
+	for _, a := range l.aliases {
+		of := l.symbols[l.ids[a.global]]
+		s := &l.symbols[a.id]
+		s.section, s.offset, s.defined = of.section, of.offset, true
+		if a.end {
+			s.offset += of.size
+		}
+	}
 	return nil
 }
 
@@ -228,6 +245,12 @@ func (l *linker) number(p *lower.Program) {
 			add(g, g.Extern)
 		} else {
 			add(g, g.Symbol)
+		}
+		for i, names := range [][]string{g.Names, g.EndNames} {
+			for _, name := range names {
+				l.aliases = append(l.aliases, alias{id: int32(len(l.symbols)), global: g, end: i == 1})
+				l.symbols = append(l.symbols, symbol{name: name, global: true})
+			}
 		}
 	}
 	for _, d := range p.Data {

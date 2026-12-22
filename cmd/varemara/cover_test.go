@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"maps"
 	"os"
 	"path/filepath"
@@ -10,6 +11,9 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // coverStd is a profile of RuneLen of the library (std/unicode/utf8), whose
@@ -428,5 +432,138 @@ func TestMCDC(t *testing.T) {
 				t.Errorf("%s, set %d: the inputs cover %d conditions, the test means %d", d.name, k, covered, wantCovered)
 			}
 		}
+	}
+}
+
+// coverRawProgram is a freestanding program for TestCoverRaw: a function that
+// the entry is, and the function that a panic needs (SPEC §13.1).
+const coverRawProgram = `package main
+
+//vare:export
+func twice(n int) int {
+	if n > 2 {
+		return n
+	}
+	return 2 * n
+}
+
+//vare:export vr_os_panic
+func onPanic(msg *byte, n uintptr) {
+	for {
+	}
+}
+`
+
+// TestCoverRaw makes the profile of a freestanding program built with -cover
+// from bytes that stand for what it sent out, and from its executable (step
+// 27.11, SPEC §22.3), and fails, each time with its tag and its route, for
+// bytes that are not as many as the counters, an executable without the
+// symbols, files that cannot be read, and a table that no section has.
+// covers: VR-1961 VR-1962
+func TestCoverRaw(t *testing.T) {
+	if !testutil.Native() {
+		t.Skip("the native backend writes no program for this machine")
+	}
+	tmp := t.TempDir()
+	dir := filepath.Join(tmp, "lib")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib.vare"), []byte(coverRawProgram), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	elf := filepath.Join(tmp, "lib.elf")
+	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-cover", "-o", elf, dir); code != exitOK {
+		t.Fatalf("build: %s", stderr)
+	}
+	write := func(name string, counts ...uint64) string {
+		var b []byte
+		for _, c := range counts {
+			b = binary.LittleEndian.AppendUint64(b, c)
+		}
+		path := filepath.Join(tmp, name)
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	code, stdout, stderr := runCommand("cover", "-raw", write("four", 1, 2, 0, 1), elf)
+	if want := "mode: statement\nlib/lib.vare:5.2,7.3 1 1\nlib/lib.vare:6.3,6.11 1 2\nlib/lib.vare:8.2,8.14 1 0\nlib/lib.vare:13.2,14.3 1 1\n"; code != exitOK || stdout != want {
+		t.Errorf("exit %d, %s\n%s\nwant\n%s", code, stderr, stdout, want)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name  string
+		args  []string
+		route string
+	}{
+		{"three counters of four", []string{"-raw", write("three", 1, 2, 0), elf}, "cmdCover->coverRaw.CoverRawSize"},
+		{"an executable without counters", []string{"-raw", write("none"), self}, "cmdCover->coverRaw.CoverRawSymbol"},
+		{"bytes that are not there", []string{"-raw", filepath.Join(tmp, "nothing"), elf}, "cmdCover->coverRaw.CoverRawRead"},
+		{"an executable that is no ELF file", []string{"-raw", write("four", 1, 2, 0, 1), write("four", 1, 2, 0, 1)}, "cmdCover->coverRaw.CoverRawRead"},
+		{"one file", []string{"-raw", elf}, "cmdCover.CoverUsage"},
+		{"with -func", []string{"-raw", "-func", write("four", 1, 2, 0, 1), elf}, "cmdCover.CoverUsage"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := cmdCover(tt.args, &bytes.Buffer{}, &bytes.Buffer{})
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T (%v)", err, err)
+			}
+			if !appErr.HasRoute(tt.route) {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+		})
+	}
+	t.Run("a table in no section", func(t *testing.T) {
+		at := map[string]uint64{lower.CoverTable: 0x1000, lower.CoverMode: 0x2000}
+		_, err := rawProfile(make([]byte, 8), at, func(addr, size uint64) ([]byte, bool) { return nil, false })
+		appErr, ok := errors.FromError(err)
+		if !ok {
+			t.Fatalf("expected *errors.Error, got %T (%v)", err, err)
+		}
+		if !appErr.HasRoute("rawProfile.CoverRawAddress") {
+			t.Errorf("unexpected failure path: %s", appErr.Route())
+		}
+	})
+}
+
+// TestCoverFormatDocumented reads the lines of profiles that
+// docs/qualification/README.md shows (step 27.11, SPEC §22.3): the format of a
+// profile is written there, and varemara cover reads each of them, with the
+// mode of its block or, for a block without one, the mode mcdc, which has all
+// the kinds of lines.
+// covers: VR-1960
+func TestCoverFormatDocumented(t *testing.T) {
+	data, err := os.ReadFile("../../docs/qualification/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(data), "## The profile of a Varemara program")
+	if !ok {
+		t.Fatal("docs/qualification/README.md has no section on the profile")
+	}
+	parts := strings.Split(section, "```")
+	blocks := 0
+	for i := 1; i < len(parts); i += 2 {
+		block := strings.TrimPrefix(parts[i], "\n")
+		if !strings.HasPrefix(block, "mode: ") {
+			block = "mode: mcdc\n" + block
+		}
+		blocks++
+		p, err := parseCoverProfile("README.md", []byte(block))
+		if err != nil {
+			t.Errorf("a profile of the README does not parse: %v\n%s", err, block)
+			continue
+		}
+		if len(p.Blocks) == 0 {
+			t.Errorf("a block of the README has no line of a profile:\n%s", block)
+		}
+	}
+	if blocks < 3 {
+		t.Errorf("%d blocks of profiles in the README, want the three of the modes", blocks)
 	}
 }

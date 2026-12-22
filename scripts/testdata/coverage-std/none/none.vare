@@ -1,0 +1,5 @@
+// Package none has no tests: it has no line.
+package none
+
+// One returns one.
+func One() int { return 1 }

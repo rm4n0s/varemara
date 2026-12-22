@@ -7,7 +7,7 @@ route: boot->Vfs.Mount->Ext2.readSuper.BadMagic
 disk: hda1
 magic: 0x1234
 boot->Vfs.Mount->Ext2.readSuper.BadMagic
-    boot at kernel/kernel.vare:53
+    boot at kernel/kernel.vare:62
     Vfs.Mount at kernel/vfs.vare:29
     Ext2.readSuper at kernel/vfs.vare:16, fail at kernel/vfs.vare:19
 blocks in use: 1 of 64
@@ -24,7 +24,7 @@ error: there is no such file
 route: boot->Shell.Run->Shell.exec.NoSuchFile
 command: cat /motd
 boot->Shell.Run->Shell.exec.NoSuchFile
-    boot at kernel/kernel.vare:53
+    boot at kernel/kernel.vare:62
     Shell.Run at kernel/shell.vare:15
     Shell.exec at kernel/shell.vare:23, fail at kernel/shell.vare:30
 blocks in use: 1, stacks in use: 0

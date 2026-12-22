@@ -11,6 +11,12 @@ trap 'rm -rf "$work"' EXIT
     -cc "${CC:-gcc}" "$@" -o "$work/kernel.o" .
 ld -T linker.ld -o "$work/kernel.elf" "$work/kernel.o"
 
+# $KERNEL_ELF, when set, gets a copy of the executable: "varemara cover -raw"
+# reads the table of the counters of a kernel built with -cover from it.
+if [ -n "${KERNEL_ELF:-}" ]; then
+    cp "$work/kernel.elf" "$KERNEL_ELF"
+fi
+
 code=0
 timeout -k 2 20 qemu-system-x86_64 -kernel "$work/kernel.elf" -serial stdio \
     -display none -no-reboot -m 64 \

@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"debug/elf"
+	"encoding/binary"
+	stderrors "errors"
 	"flag"
 	"fmt"
 	"io"
@@ -18,6 +21,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/parser"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/std"
@@ -447,7 +451,7 @@ func coverLine(name string) (string, error) {
 }
 
 // coverUsage is the usage of the command cover.
-const coverUsage = "usage: varemara cover [-func | -uncovered] <profile>..."
+const coverUsage = "usage: varemara cover [-func | -uncovered] <profile>... | varemara cover -raw <bytes> <executable>"
 
 // cmdCover runs "varemara cover [-func | -uncovered] <profile>..." (SPEC
 // §22.3): it adds the profiles up and prints the share of the statements of
@@ -459,8 +463,18 @@ func cmdCover(args []string, stdout, stderr io.Writer) (int, error) {
 	fl.SetOutput(io.Discard)
 	funcs := fl.Bool("func", false, "")
 	uncovered := fl.Bool("uncovered", false, "")
+	raw := fl.Bool("raw", false, "")
 	if err := fl.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagCoverUsage, err).SetMetadata("command", "cover")
+	}
+	if *raw {
+		if fl.NArg() != 2 || *funcs || *uncovered {
+			return exitError, errors.New(tagCoverUsage, coverUsage, "command", "cover")
+		}
+		if err := coverRaw(stdout, fl.Arg(0), fl.Arg(1)); err != nil {
+			return exitError, err
+		}
+		return exitOK, nil
 	}
 	if fl.NArg() == 0 || *funcs && *uncovered {
 		return exitError, errors.New(tagCoverUsage, coverUsage, "command", "cover")
@@ -743,7 +757,124 @@ const (
 	tagCoverProfileMismatch = "CoverProfileMismatch"
 	tagCoverSourceNotFound  = "CoverSourceNotFound"
 	tagCoverMode            = "CoverMode"
+	tagCoverRawRead         = "CoverRawRead"
+	tagCoverRawSymbol       = "CoverRawSymbol"
+	tagCoverRawSize         = "CoverRawSize"
+	tagCoverRawAddress      = "CoverRawAddress"
 )
+
+// coverRaw makes the profile of a freestanding program from the bytes that it
+// sent out, which are in the file raw, and from its executable (SPEC §22.3):
+// the counters, a word of 64 bits each with its lowest byte first, in the
+// order of the table that the executable has at the symbol vr_cover_table,
+// with the mode at vr_cover_mode and as many counters as lie between
+// vr_cover_start and vr_cover_end. It writes the profile as a program on a
+// system writes it. It fails with CoverRawRead when a file cannot be read,
+// with CoverRawSymbol when the executable lacks a symbol (it was built without
+// -cover), with CoverRawSize when the bytes are not as many as the counters,
+// and with CoverRawAddress for an address that no section of the executable
+// has.
+func coverRaw(w io.Writer, raw, executable string) error {
+	counts, err := os.ReadFile(raw)
+	if err != nil {
+		return errors.NewErr(tagCoverRawRead, err).SetMetadata("file", raw)
+	}
+	f, err := elf.Open(executable)
+	if err != nil {
+		return errors.NewErr(tagCoverRawRead, err).SetMetadata("file", executable)
+	}
+	defer func() { _ = f.Close() }()
+	// An executable without a table of symbols has none of the counters.
+	syms, err := f.Symbols()
+	if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
+		return errors.NewErr(tagCoverRawRead, err).SetMetadata("file", executable)
+	}
+	at := map[string]uint64{}
+	for _, s := range syms {
+		at[s.Name] = s.Value
+	}
+	for _, name := range []string{lower.CoverStart, lower.CoverEnd, lower.CoverTable, lower.CoverMode} {
+		if _, ok := at[name]; !ok {
+			return errors.New(tagCoverRawSymbol, "the executable has no symbol "+name+": it was not built with -cover", "file", executable)
+		}
+	}
+	n := (at[lower.CoverEnd] - at[lower.CoverStart]) / 8
+	if uint64(len(counts)) != 8*n {
+		return errors.New(tagCoverRawSize, "the bytes are not the counters of the executable, 8 bytes each", "file", raw, "bytes", len(counts), "counters", n)
+	}
+	read := func(addr, size uint64) ([]byte, bool) {
+		for _, s := range f.Sections {
+			if s.Flags&elf.SHF_ALLOC == 0 || s.Type == elf.SHT_NOBITS || addr < s.Addr || addr+size > s.Addr+s.Size {
+				continue
+			}
+			data, err := s.Data()
+			if err != nil {
+				return nil, false
+			}
+			return data[addr-s.Addr : addr-s.Addr+size], true
+		}
+		return nil, false
+	}
+	profile, err := rawProfile(counts, at, read)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(w, profile); err != nil {
+		return errors.NewErr(tagOutputWriteFailed, err)
+	}
+	return nil
+}
+
+// rawProfile makes the profile of coverRaw from the counters, the addresses
+// of the symbols, and read, which returns the bytes of the executable at an
+// address. It fails with CoverRawAddress when read has none.
+func rawProfile(counts []byte, at map[string]uint64, read func(addr, size uint64) ([]byte, bool)) (string, error) {
+	n := uint64(len(counts)) / 8
+	word := func(b []byte, i int) uint64 { return binary.LittleEndian.Uint64(b[8*i:]) }
+	str := func(b []byte, i int) (string, bool) {
+		if word(b, i+1) == 0 {
+			return "", true
+		}
+		text, ok := read(word(b, i), word(b, i+1))
+		return string(text), ok
+	}
+	// An entry of the table: the file, eight ints, the text (lower.CoverPos).
+	const entry = 8 * 12
+	table, ok := read(at[lower.CoverTable], n*entry)
+	mode, okMode := read(at[lower.CoverMode], 8)
+	if !ok || !okMode || word(mode, 0) >= uint64(len(coverModes)) {
+		return "", errors.New(tagCoverRawAddress, "the table of the counters is in no section of the executable", "table", at[lower.CoverTable])
+	}
+	var out bytes.Buffer
+	out.WriteString("mode: " + coverModes[word(mode, 0)] + "\n")
+	for i := uint64(0); i < n; i++ {
+		e := table[i*entry : (i+1)*entry]
+		file, ok1 := str(e, 0)
+		text, ok2 := str(e, 10)
+		if !ok1 || !ok2 {
+			return "", errors.New(tagCoverRawAddress, "a text of the table of the counters is in no section of the executable", "counter", i)
+		}
+		fmt.Fprintf(&out, "%s:%d.%d,%d.%d", file, word(e, 2), word(e, 3), word(e, 4), word(e, 5))
+		count := word(counts, int(i))
+		switch word(e, 7) {
+		case uint64(lower.CoverTrue):
+			fmt.Fprintf(&out, " decision %d %d\n", count, word(counts, int(i)+1))
+			i++
+			continue
+		case uint64(lower.CoverCase):
+			fmt.Fprintf(&out, " case %d.%d", word(e, 8), word(e, 9))
+		case uint64(lower.CoverNoCase):
+			fmt.Fprintf(&out, " nocase %d.%d", word(e, 8), word(e, 9))
+		case uint64(lower.CoverMCDC):
+			fmt.Fprintf(&out, " mcdc %d %s\n", count, text)
+			continue
+		default:
+			fmt.Fprintf(&out, " %d", word(e, 6))
+		}
+		fmt.Fprintf(&out, " %d\n", count)
+	}
+	return out.String(), nil
+}
 
 // A table is text in columns, as text/tabwriter writes it with a padding of one
 // space: the cells of a row are separated by tabs, each cell but the last of a

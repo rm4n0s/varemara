@@ -1,0 +1,9 @@
+package pick
+
+import "testing"
+
+func TestPick(t *testing.T) {
+	if Pick(true, 1, 2) != 1 {
+		t.Error("Pick is wrong")
+	}
+}

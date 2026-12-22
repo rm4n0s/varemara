@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,5 +59,80 @@ func TestKernel(t *testing.T) {
 				t.Errorf("still running:\n%s", left)
 			}
 		})
+	}
+}
+
+// TestKernelCover builds the kernel with -cover, natively and through gcc and
+// clang (step 27.11, SPEC §22.3): what it writes before the line "--- cover <n>
+// bytes ---" is its output without -cover, the n bytes behind it are its
+// counters, and "varemara cover -raw" makes of them and of the executable a
+// profile in which the start of kmain ran once, the same with each backend.
+// covers: VR-1961 VR-1962
+func TestKernelCover(t *testing.T) {
+	if _, err := exec.LookPath("qemu-system-x86_64"); err != nil {
+		t.Skip("qemu-system-x86_64 is not installed")
+	}
+	dir := filepath.Join(examplesDir, "kernel")
+	compiler := testutil.BuildCompiler(t)
+	want, err := os.ReadFile(filepath.Join(dir, "want.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles := map[string]string{}
+	for _, tt := range []struct{ name, script, cc string }{
+		{"native", "run.sh", ""},
+		{"gcc", "run-c.sh", "gcc"},
+		{"clang", "run-c.sh", "clang"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.cc != "" {
+				for _, tool := range []string{tt.cc, "ld"} {
+					if _, err := exec.LookPath(tool); err != nil {
+						t.Skip(tool + " is not installed")
+					}
+				}
+			}
+			work := t.TempDir()
+			elf := filepath.Join(work, "kernel.elf")
+			cmd := exec.Command(filepath.Join(dir, tt.script), "-cover")
+			cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "TMPDIR="+work, "XDG_CACHE_HOME="+work, "CC="+tt.cc, "KERNEL_ELF="+elf)
+			var out, said bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &said
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("%v\n%s%s", err, &out, &said)
+			}
+			before, rest, ok := bytes.Cut(out.Bytes(), []byte("--- cover "))
+			if !ok {
+				t.Fatalf("no line of the counters in\n%s", &out)
+			}
+			if !bytes.Equal(before, want) {
+				t.Errorf("before the counters the kernel writes\n%swant\n%s", before, want)
+			}
+			head, counts, _ := bytes.Cut(rest, []byte("\n"))
+			var n int
+			if _, err := fmt.Sscanf(string(head), "%d bytes ---", &n); err != nil || n != len(counts) {
+				t.Fatalf("the line %q announces other bytes than the %d that follow", head, len(counts))
+			}
+			raw := filepath.Join(work, "raw")
+			if err := os.WriteFile(raw, counts, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			profile, err := exec.Command(compiler, "cover", "-raw", raw, elf).Output()
+			if err != nil {
+				t.Fatalf("cover -raw: %v", err)
+			}
+			if !bytes.HasPrefix(profile, []byte("mode: statement\n")) || !bytes.Contains(profile, []byte("\nkernel/kernel.vare:20.2,")) {
+				t.Errorf("the profile is\n%s", profile)
+			}
+			profiles[tt.name] = string(profile)
+			if left, err := exec.Command("pgrep", "-af", work).Output(); err == nil {
+				t.Errorf("still running:\n%s", left)
+			}
+		})
+	}
+	for name, p := range profiles {
+		if p != profiles["native"] {
+			t.Errorf("the profile of %s is not the native one:\n%s", name, p)
+		}
 	}
 }

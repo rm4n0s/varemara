@@ -140,6 +140,12 @@ type Global struct {
 	Init     Static // the value it starts with, or nil for zero
 	ReadOnly bool   // nothing assigns to it: the text of a string, for one
 	Extern   string // for a constant of a C header (SPEC §14.5): the symbol of the glue file that has the value
+
+	// Names are more names of its address, and EndNames names of the
+	// address behind its last byte, that are global symbols of the program:
+	// the counters of a freestanding program between vr_cover_start and
+	// vr_cover_end (SPEC §22.3).
+	Names, EndNames []string
 }
 
 // Data is a run of constant bytes with an address.

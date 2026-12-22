@@ -2113,8 +2113,8 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1942 | 22.2 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
 | VR-1943 | 22.2 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
 | VR-1944 | 22.3 | front | `internal/e2e.TestCoverageScript`, `internal/testutil.TestCompilerBuildArgs`, `internal/testutil.TestCoverWrapper` |  |  |
-| VR-1945 | 22.3 | front | `internal/e2e.TestCoverageScript` |  |  |
-| VR-1946 | 22.3 | front | `internal/e2e.TestCoverageScript` |  |  |
+| VR-1945 | 22.3 | front | `internal/e2e.TestCoverageScript`, `internal/e2e.TestCoverageStdScript` |  |  |
+| VR-1946 | 22.3 | front | `internal/e2e.TestCoverageScript`, `internal/e2e.TestCoverageStdScript` |  |  |
 | VR-1947 | 22.3 | both |  | `testdata/run/27.8-cover`, `testdata/run/27.8-cover-threads`, `testdata/vtest/27.8-cover.TestArea` | `testdata/run/27.8-cover`, `testdata/run/27.8-cover-threads`, `testdata/vtest/27.8-cover.TestArea` |
 | VR-1948 | 22.3 | both |  | `testdata/run/27.9-decisions`, `testdata/vtest/27.9-decisions.TestGrade` | `testdata/run/27.9-decisions`, `testdata/vtest/27.9-decisions.TestGrade` |
 | VR-1949 | 22.3 | both |  | `testdata/run/27.8-cover`, `testdata/run/27.8-cover-exit`, `testdata/run/27.8-cover-panic`, `testdata/vtest/27.8-cover.TestArea` | `testdata/run/27.8-cover`, `testdata/run/27.8-cover-exit`, `testdata/run/27.8-cover-panic`, `testdata/vtest/27.8-cover.TestArea` |
@@ -2126,11 +2126,11 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1955 | 22.3 | both |  | `testdata/run/27.10-mcdc` | `testdata/run/27.10-mcdc` |
 | VR-1956 | 22.3 | both |  | `testdata/run/27.10-mcdc`, `testdata/run/27.10-mcdc-threads` | `testdata/run/27.10-mcdc`, `testdata/run/27.10-mcdc-threads` |
 | VR-1957 | 22.3 | both |  | `testdata/run/27.10-mcdc` | `testdata/run/27.10-mcdc` |
-| VR-1958 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
+| VR-1958 | 22.3 | front | open: waits for M31 (the safety profile, step 31.3: SP-8) |  |  |
 | VR-1959 | 22.3 | both |  | `testdata/run/27.8-cover` | `testdata/run/27.8-cover` |
-| VR-1960 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
-| VR-1961 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
-| VR-1962 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
+| VR-1960 | 22.3 | front | `cmd/varemara.TestCoverFormatDocumented` |  |  |
+| VR-1961 | 22.3 | both |  | `testdata/run/27.11-cover-bytes` | `testdata/run/27.11-cover-bytes` |
+| VR-1962 | 22.3 | front | `cmd/varemara.TestCoverRaw`, `internal/e2e.TestKernelCover` |  |  |
 | VR-1963 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
 | VR-1964 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |
 | VR-1965 | 22.4 | front | open: waits for M29 (the checked mode, steps 29.1 to 29.5) |  |  |

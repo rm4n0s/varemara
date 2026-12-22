@@ -705,6 +705,17 @@ func (g *generator) global0(v *lower.Global) {
 	default:
 		g.printf("%s = %s;\n", decl, g.constant(&lower.Const{Typ: v.Type}))
 	}
+	// More names of its address, and of the address behind it, which other
+	// files see (a freestanding program's vr_cover_start, SPEC §22.3).
+	for i, names := range [][]string{v.Names, v.EndNames} {
+		for _, name := range names {
+			at := g.symbols[v]
+			if i == 1 {
+				at += " + " + strconv.FormatInt(lower.Sizeof(v.Type), 10)
+			}
+			g.printf("__asm__(\".globl %s\\n\\t.set %s, %s\");\n", name, name, at)
+		}
+	}
 }
 
 // globalDecl writes the type and the name of a global variable.

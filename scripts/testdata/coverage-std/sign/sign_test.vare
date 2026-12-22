@@ -1,0 +1,9 @@
+package sign
+
+import "testing"
+
+func TestInside(t *testing.T) {
+	if !Inside(5) || Inside(0) || Inside(10) {
+		t.Error("Inside is wrong")
+	}
+}

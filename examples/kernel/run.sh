@@ -7,10 +7,16 @@ cd "$(dirname "$0")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 "${VAREMARA:-varemara}" build -target freestanding/amd64 -backend native \
-    -entry start32 -base 0x100000 -o "$work/kernel.elf" .
+    -entry start32 -base 0x100000 "$@" -o "$work/kernel.elf" .
 
 # The kernel ends the emulator itself: it writes 0x10 to the device
 # isa-debug-exit, and QEMU then ends with 2 * 0x10 + 1.
+# $KERNEL_ELF, when set, gets a copy of the executable: "varemara cover -raw"
+# reads the table of the counters of a kernel built with -cover from it.
+if [ -n "${KERNEL_ELF:-}" ]; then
+    cp "$work/kernel.elf" "$KERNEL_ELF"
+fi
+
 code=0
 timeout -k 2 20 qemu-system-x86_64 -kernel "$work/kernel.elf" -serial stdio \
     -display none -no-reboot -m 64 \

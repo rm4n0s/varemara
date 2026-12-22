@@ -22,7 +22,8 @@ This guide has every difference from Go that a program meets, in the order of th
 18. [Profiles and debuggers](#18-profiles-and-debuggers)
 19. [Dependencies](#19-dependencies)
 20. [Editors and the playground](#20-editors-and-the-playground)
-21. [Not yet in 0.10](#21-not-yet-in-010)
+21. [Coverage](#21-coverage)
+22. [Not yet in 0.11](#22-not-yet-in-011)
 
 ## 1. Source files
 
@@ -2360,6 +2361,46 @@ playground: http://0.0.0.0:8080
 
 The page loads nothing from another server: it works without the internet.
 
-## 21. Not yet in 0.10
+## 21. Coverage
+
+`-cover` builds a program that counts what it runs (SPEC §22.3), with `build`, `run` and `test`; `-covermode` says what is counted: `statement`, `decision` (each condition of an `if` and a `for`, each expression with `&&` or `||`, each `range` loop, each case of a `switch`, true and false) or `mcdc`, which shows each condition of a decision to decide alone. The packages of the program's own module are counted, with `test` the package under test; `-coverpkg` names more, those of the library too.
+
+```vare
+package main
+
+func grade(score int) string {
+	if score >= 50 && score <= 100 {
+		return "pass"
+	}
+	return "fail"
+}
+
+func main() {
+	println(grade(70))
+	println(grade(30))
+}
+```
+
+```output
+pass
+fail
+```
+
+The program writes its counts when it ends, to the file of `-coverprofile`, also after a panic or `os.Exit`. `varemara cover` reads one or more profiles, adds them up, and says what was covered, by file, with `-func` by function, and with `-uncovered` what was not:
+
+```text
+$ varemara run -covermode mcdc -coverprofile cover.out .
+pass
+fail
+$ varemara cover cover.out
+example.org/grade/main.vare: 100.0% of statements, 100.0% of decisions, 50.0% of conditions (MC/DC)
+total:                       100.0% of statements, 100.0% of decisions, 50.0% of conditions (MC/DC)
+$ varemara cover -uncovered cover.out
+example.org/grade/main.vare:4:20: condition 2 of 2 was not shown to decide alone: score <= 100
+```
+
+The decision was true and false, but no score above 100 showed that `score <= 100` decides it alone. `varemara test -cover` prints the shares of the package under test before its last line, `coverage: 87.5% of statements`. A decision of more than six conditions is not measured. The counters are added in the lowered form, so both backends count the same. A program without an operating system has its counters between the symbols `vr_cover_start` and `vr_cover_end`; `runtime.CoverBytes()` gives them to it, it sends them out by its own means, and `varemara cover -raw <bytes> <executable>` makes a profile of them: [examples/kernel](../examples/kernel/README.md) does so over its serial port. The format of a profile is in [docs/qualification/README.md](qualification/README.md).
+
+## 22. Not yet in 0.11
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

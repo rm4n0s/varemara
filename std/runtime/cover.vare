@@ -108,6 +108,23 @@ func coverWord(i, k int) int {
 	return *(*int)(coverEntry(i, k))
 }
 
+// CoverBytes returns the memory of the counters of a program built with -cover:
+// coverCount words of 64 bits, each with its lowest byte first on the
+// processors that the compiler knows, in the order of the table. A
+// freestanding program sends them out by its own means, and "varemara cover
+// -raw" makes a profile of them with the executable, which has the table at
+// the symbol vr_cover_table (SPEC §22.3). It returns nil for a program built
+// without -cover. The memory is the counters themselves: it changes while
+// the program runs.
+func CoverBytes() []byte {
+	n := coverCount()
+	if n == 0 {
+		return nil
+	}
+	h := sliceHeader{data: coverCounters(), len: n * 8, cap: n * 8}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
 // CoverPosition returns the place of the statements that the counter i counts:
 // the file as the program names it in a trace, and the line and the column of
 // the first statement and of the end of the last. It returns "" and zeros for

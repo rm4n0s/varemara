@@ -53,6 +53,17 @@ type CoverPos struct {
 	Text                  string // of a word of MC/DC: its conditions and its ways (mcdc.go)
 }
 
+// The symbols of a freestanding program with counters (SPEC §22.3): its
+// counters lie between the first two, a word of 64 bits each in the order of
+// the table; the table of their places is at the third, and the mode (0 for
+// statements, 1 for decisions, 2 for MC/DC), an int, at the fourth.
+const (
+	CoverStart = "vr_cover_start"
+	CoverEnd   = "vr_cover_end"
+	CoverTable = "vr_cover_table"
+	CoverMode  = "vr_cover_mode"
+)
+
 // A CoverKind is what a counter counts.
 type CoverKind int
 
@@ -333,6 +344,10 @@ func (l *lowerer) counterGlobal() *Global {
 	if l.counters == nil {
 		arr := &Array{Elem: Uint64Type}
 		l.counters = &Global{Symbol: l.symbol(RuntimePath+"_cover_counters", "the counters of statements"), Type: arr}
+		if l.opts.Freestanding {
+			// The program sends them out by its own means (SPEC §22.3).
+			l.counters.Names, l.counters.EndNames = []string{CoverStart}, []string{CoverEnd}
+		}
 		l.prog.Globals = append(l.prog.Globals, l.counters)
 	}
 	return l.counters
@@ -422,7 +437,9 @@ func (l *lowerer) writeCover() {
 	if !l.coverOn() || l.counters == nil || count == nil || words == nil || table == nil {
 		return
 	}
-	if !l.reached(count) && !l.reached(words) && !l.reached(table) {
+	// A freestanding program has the table for "varemara cover -raw" also
+	// when it does not read its counters itself.
+	if !l.reached(count) && !l.reached(words) && !l.reached(table) && !l.opts.Freestanding {
 		return
 	}
 	for _, f := range []struct {
@@ -450,8 +467,37 @@ func (l *lowerer) writeCover() {
 		Init:     &StaticList{Typ: arr, Elems: elems},
 	}
 	l.prog.Globals = append(l.prog.Globals, g)
-	count.Locals, words.Locals, table.Locals = nil, nil, nil
-	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(l.prog.Counters)))}}
-	words.Body = []Stmt{&Return{At: words.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: l.counters}}}}}
-	table.Body = []Stmt{&Return{At: table.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
+	if l.opts.Freestanding {
+		// What "varemara cover -raw" reads from the executable: the table,
+		// and the mode.
+		g.Names = []string{CoverTable}
+		mode := int64(0)
+		switch {
+		case l.opts.CoverMCDC:
+			mode = 2
+		case l.opts.CoverDecisions:
+			mode = 1
+		}
+		l.prog.Globals = append(l.prog.Globals, &Global{
+			Symbol:   l.symbol(RuntimePath+"_cover_mode", "what the counters count"),
+			Type:     IntType,
+			ReadOnly: true,
+			Init:     intConst(mode),
+			Names:    []string{CoverMode},
+		})
+	}
+	bodies := []struct {
+		fn    *Func
+		value Expr
+	}{
+		{count, intConst(int64(len(l.prog.Counters)))},
+		{words, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: l.counters}}}},
+		{table, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}},
+	}
+	for _, b := range bodies {
+		if l.reached(b.fn) {
+			b.fn.Locals = nil
+			b.fn.Body = []Stmt{&Return{At: b.fn.Pos, Value: b.value}}
+		}
+	}
 }

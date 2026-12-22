@@ -1,0 +1,8 @@
+// Package sign has one decision of two conditions, and its tests show both to
+// decide alone.
+package sign
+
+// Inside says whether n is from 1 to 9.
+func Inside(n int) bool {
+	return n > 0 && n < 10
+}

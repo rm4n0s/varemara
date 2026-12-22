@@ -1,32 +1,212 @@
-package	floor
-cmd/portcheck	92
-cmd/portcheck/gentables	97
-cmd/reqtrace	93
-cmd/stdembed	95
-cmd/varemara	95
-internal/asm	90
-internal/ast	96
-internal/build	90
-internal/cgen	90
-internal/complexcompat	0
-internal/cpu	100
-internal/cryptocompat	0
-internal/destinycompat	0
-internal/e2e	0
-internal/errorscompat	0
-internal/frontcompat	0
-internal/lexer	90
-internal/lower	90
-internal/mathcompat	0
-internal/mod	96
-internal/native	90
-internal/native/amd64	90
-internal/obj	90
-internal/obj/dwarf	98
-internal/parser	90
-internal/routes	90
-internal/source	99
-internal/testutil	74
-internal/token	100
-internal/types	90
-internal/x509testgen	24
+package	statements	decisions	conditions
+cmd/portcheck	92		
+cmd/portcheck/gentables	97		
+cmd/reqtrace	93		
+cmd/stdembed	95		
+cmd/varemara	95		
+internal/asm	90		
+internal/ast	96		
+internal/build	90		
+internal/cgen	90		
+internal/complexcompat	0		
+internal/cpu	100		
+internal/cryptocompat	0		
+internal/destinycompat	0		
+internal/e2e	0		
+internal/errorscompat	0		
+internal/frontcompat	0		
+internal/lexer	90		
+internal/lower	90		
+internal/mathcompat	0		
+internal/mod	96		
+internal/native	90		
+internal/native/amd64	90		
+internal/obj	90		
+internal/obj/dwarf	98		
+internal/parser	90		
+internal/routes	90		
+internal/source	99		
+internal/testutil	74		
+internal/token	100		
+internal/types	90		
+internal/x509testgen	24		
+std/archive/tar	95	84	75
+std/archive/zip	96	83	77
+std/bufio	93	75	80
+std/bytes	95	83	81
+std/c	99	99	99
+std/cancel	97	80	72
+std/cmp	99	99	99
+std/compress/bzip2	95	80	74
+std/compress/flate	94	76	74
+std/compress/gzip	96	88	86
+std/compress/lzw	95	84	83
+std/compress/zlib	96	89	86
+std/container/heap	99	99	89
+std/container/list	99	99	85
+std/container/ring	99	99	99
+std/cpu	99	99	99
+std/crypto	93	51	51
+std/crypto/aes	99	99	99
+std/crypto/chacha20	97	67	58
+std/crypto/chacha20poly1305	86	35	35
+std/crypto/cipher	86	51	51
+std/crypto/cryptobyte	90	66	61
+std/crypto/cryptobyte/asn1	99	99	99
+std/crypto/ecdh	98	86	87
+std/crypto/ecdsa	97	91	90
+std/crypto/ed25519	95	72	72
+std/crypto/elliptic	99	99	99
+std/crypto/hkdf	99	99	99
+std/crypto/hmac	97	61	61
+std/crypto/internal/aes	93	69	69
+std/crypto/internal/aes/gcm	84	44	40
+std/crypto/internal/alias	99	99	99
+std/crypto/internal/bigmod	95	72	73
+std/crypto/internal/constanttime	99	99	99
+std/crypto/internal/cryptotest	86	10	9
+std/crypto/internal/drbg	99	99	99
+std/crypto/internal/ecdh	88	40	34
+std/crypto/internal/ecdsa	89	56	55
+std/crypto/internal/edwards25519	98	75	74
+std/crypto/internal/edwards25519/field	99	49	49
+std/crypto/internal/hkdf	95	65	65
+std/crypto/internal/nistec	98	85	87
+std/crypto/internal/nistec/fiat	99	99	99
+std/crypto/internal/poly1305	97	70	72
+std/crypto/internal/rand	89	49	49
+std/crypto/internal/rsa	93	74	75
+std/crypto/internal/sha3	95	49	49
+std/crypto/internal/subtle	94	74	73
+std/crypto/internal/sysrand	66	21	19
+std/crypto/internal/tls12	95	49	99
+std/crypto/internal/tls13	92	32	49
+std/crypto/md5	98	80	80
+std/crypto/pbkdf2	99	79	82
+std/crypto/rand	95	68	68
+std/crypto/rsa	98	89	82
+std/crypto/sha1	98	84	81
+std/crypto/sha256	99	99	99
+std/crypto/sha3	99	99	99
+std/crypto/sha512	99	99	99
+std/crypto/subtle	99	99	99
+std/crypto/tls	94	74	67
+std/crypto/x509	95	81	70
+std/crypto/x509/pkix	97	74	67
+std/database/sql	95	81	80
+std/database/sql/driver	85	78	74
+std/database/sql/internal	99	99	99
+std/destiny/cmd/destiny	97	81	76
+std/encoding/asn1	99	99	99
+std/encoding/base32	97	89	79
+std/encoding/base64	97	88	81
+std/encoding/binary	97	83	84
+std/encoding/csv	98	82	81
+std/encoding/hex	98	89	81
+std/encoding/json	95	83	80
+std/encoding/pem	97	80	79
+std/encoding/xml	94	81	73
+std/errors	98	92	86
+std/flag	92	73	68
+std/fmt	94	82	77
+std/hash	99	99	99
+std/hash/adler32	98	80	77
+std/hash/crc32	93	79	76
+std/hash/crc64	98	87	83
+std/hash/fnv	99	94	94
+std/html	97	93	80
+std/html/template	95	82	73
+std/image	90	71	70
+std/image/color	97	83	89
+std/image/draw	94	81	70
+std/image/gif	96	85	78
+std/image/internal/imageutil	99	99	93
+std/image/jpeg	96	83	75
+std/image/png	94	84	77
+std/internal/bytealg	95	94	89
+std/internal/byteorder	99	99	99
+std/internal/bytescan	98	99	52
+std/internal/dnsmessage	94	66	65
+std/internal/errno	99	99	99
+std/internal/fmtsort	90	64	62
+std/internal/hpack	95	79	77
+std/internal/httpguts	96	83	74
+std/internal/httpproxy	92	76	77
+std/internal/idna	95	79	77
+std/internal/jsonwire	96	88	79
+std/internal/multimap	99	56	56
+std/internal/netfd	67	39	39
+std/internal/strconv	95	88	84
+std/internal/stringslite	79	62	52
+std/internal/testfaults	94	87	89
+std/internal/testoutcomes	99	79	65
+std/internal/testroutes	99	75	64
+std/io	98	87	82
+std/io/fs	93	78	75
+std/log	96	80	70
+std/log/slog	96	86	82
+std/maps	99	83	72
+std/math	89	76	78
+std/math/big	95	82	77
+std/math/bits	87	63	54
+std/math/cmplx	96	89	91
+std/math/rand	93	75	74
+std/mem	79	64	62
+std/mime	96	83	72
+std/mime/multipart	97	84	81
+std/mime/quotedprintable	99	97	91
+std/net	94	77	71
+std/net/http	92	79	75
+std/net/http/cookiejar	95	82	79
+std/net/http/httptest	89	44	46
+std/net/http/httptrace	92	74	67
+std/net/http/httputil	94	72	61
+std/net/http/internal	74	61	62
+std/net/http/internal/ascii	94	87	80
+std/net/http/internal/http2	89	67	64
+std/net/http/internal/httpcommon	98	92	77
+std/net/http/internal/httpsfv	89	70	63
+std/net/http/internal/testcert	99	99	99
+std/net/netip	95	91	87
+std/net/textproto	95	81	74
+std/net/url	96	91	84
+std/os	92	71	63
+std/os/exec	96	89	85
+std/os/signal	95	78	75
+std/path	93	85	82
+std/path/filepath	96	85	84
+std/reflect	85	54	51
+std/regexp	94	79	76
+std/regexp/syntax	91	73	67
+std/runtime	39	19	16
+std/runtime/pprof	96	81	79
+std/slices	81	73	68
+std/sort	89	79	81
+std/strconv	96	88	87
+std/strings	96	87	83
+std/sync	93	61	59
+std/sync/atomic	99	99	99
+std/testing	65	50	47
+std/testing/fstest	82	54	47
+std/testing/fuzzhost	97	82	77
+std/testing/quick	96	83	81
+std/testing/slogtest	93	63	63
+std/text/tabwriter	97	87	87
+std/text/template	90	71	71
+std/text/template/parse	88	77	73
+std/thread	86	60	61
+std/time	93	76	68
+std/unicode	96	86	83
+std/unicode/utf16	96	88	86
+std/unicode/utf8	97	91	77
+std/vare/ast	92	42	43
+std/vare/doc	96	61	64
+std/vare/load	89	61	58
+std/vare/mod	96	79	69
+std/vare/parser	98	90	89
+std/vare/printer	93	75	71
+std/vare/routes	93	69	64
+std/vare/scanner	98	91	86
+std/vare/token	99	76	74
+std/vare/types	90	70	66
+std/vare/types/internal/constant	88	61	64

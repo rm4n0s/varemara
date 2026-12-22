@@ -84,16 +84,18 @@ func TestCoverageScript(t *testing.T) {
 			[]string{"cmd/whole                                  50.0%      -  no floor\n"}, ""},
 		{"write the floors", []string{"-module", module, "-floor", filepath.Join(tmp, "written.tsv"), "-write-floors"}, 0,
 			[]string{"internal/lexer                            100.0%     90  two points above its floor: it can be raised\n"},
-			"package\tfloor\ncmd/whole\t50\ninternal/half\t50\ninternal/lexer\t90\ninternal/parser\t50\ninternal/untested\t0\n"},
-		{"a floor only goes up", []string{"-module", module, "-floor", write("up.tsv", "package\tfloor\ninternal/half\t60\ninternal/parser\t40\n"), "-write-floors"}, 1,
+			"package\tstatements\tdecisions\tconditions\ncmd/whole\t50\t\t\ninternal/half\t50\t\t\ninternal/lexer\t90\t\t\ninternal/parser\t50\t\t\ninternal/untested\t0\t\t\n"},
+		{"a floor only goes up, and the library keeps its lines", []string{"-module", module, "-floor", write("up.tsv", "package\tstatements\tdecisions\tconditions\ninternal/half\t60\t\t\ninternal/parser\t40\t\t\nstd/strings\t80\t70\t60\n"), "-write-floors"}, 1,
 			[]string{"internal/half                              50.0%     60  below its floor\n", "internal/parser                            50.0%     50  under the 90 of SPEC P47\n"},
-			"package\tfloor\ncmd/whole\t50\ninternal/half\t60\ninternal/lexer\t90\ninternal/parser\t50\ninternal/untested\t0\n"},
+			"package\tstatements\tdecisions\tconditions\ncmd/whole\t50\t\t\ninternal/half\t60\t\t\ninternal/lexer\t90\t\t\ninternal/parser\t50\t\t\ninternal/untested\t0\t\t\nstd/strings\t80\t70\t60\n"},
 		{"keep the counters", []string{"-module", module, "-floor", write("keep.tsv", holds), "-counters", counters}, 0, []string{table}, ""},
 		{"add up kept counters", []string{"-module", module, "-floor", write("from.tsv", holds), "-from", counters}, 0, []string{table}, ""},
 		{"counters in a directory that is not empty", []string{"-module", module, "-floor", write("full.tsv", holds), "-counters", counters}, 2,
 			[]string{"is not empty\n"}, ""},
 		{"a test that fails", []string{"-module", failing, "-floor", write("fails.tsv", holds)}, 2,
 			[]string{"--- FAIL: TestFails", "coverage.sh: a test failed (the whole output is in " + filepath.Join(tmp, "coverage-test.txt") + ")"}, ""},
+		{"the output of go test as JSON", []string{"-module", module, "-floor", write("json.tsv", holds), "-json", filepath.Join(tmp, "test.json")}, 0, []string{table}, ""},
+		{"-json with -from", []string{"-json", filepath.Join(tmp, "x.json"), "-from", counters}, 2, []string{"coverage.sh [-module DIR]"}, ""},
 		{"usage", []string{"-nothing"}, 2, []string{"coverage.sh [-module DIR]"}, ""},
 		{"-counters with -from", []string{"-counters", counters, "-from", counters}, 2, []string{"coverage.sh [-module DIR]"}, ""},
 	}
@@ -122,5 +124,8 @@ func TestCoverageScript(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(counters, "test.txt")); err != nil {
 		t.Errorf("-counters kept no output of go test: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(tmp, "test.json")); err != nil || !strings.Contains(string(data), `"Action":"pass","Package":"example.org/cover/internal/half","Test":"TestDouble"`) {
+		t.Errorf("-json kept no output of go test -json: %v\n%s", err, data)
 	}
 }

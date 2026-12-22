@@ -1,0 +1,4 @@
+mode: statement
+27.11-cover-bytes/main.vare:16.2,19.3 2 1
+27.11-cover-bytes/main.vare:18.3,18.11 1 3
+27.11-cover-bytes/main.vare:20.2,24.41 5 1

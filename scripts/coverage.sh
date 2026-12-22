@@ -2,7 +2,7 @@
 # coverage.sh: the share of the statements of each package of the compiler
 # that the tests run (SPEC §22.3, step 27.7).
 #
-#   scripts/coverage.sh [-module DIR] [-floor FILE] [-write-floors] [-counters DIR | -from DIR]
+#   scripts/coverage.sh [-module DIR] [-floor FILE] [-write-floors] [-counters DIR | -from DIR] [-json FILE]
 #
 # Runs go test -cover over every package of the module (the repository
 # without -module), with the counters of each test program in one directory,
@@ -18,7 +18,12 @@
 # A package two points or more above its floor is named, so that the floor
 # can be raised, and one of SPEC P47 below 90 is named too.
 #
-# -write-floors writes FILE from what was measured: 90 for the packages of
+# FILE has four columns, package, statements, decisions, conditions, after a
+# line with these names; this script reads the first two, and a package of the
+# library (std/..., scripts/coverage-std.sh) has the other two.
+#
+# -write-floors writes FILE from what was measured, and keeps the lines of the
+# packages of the library: 90 for the packages of
 # SPEC P47 (lexer, parser, types, routes, lower, cgen, native and the packages
 # below it, asm, obj) that reach it, and the share rounded down for the others
 # and for a package of P47 below 90 (rule 7 of M27 to M33: the entry and
@@ -27,8 +32,10 @@
 #
 # -counters DIR keeps the counters in DIR, which must be empty or not exist,
 # with the output of go test in DIR/test.txt; -from DIR runs no test and adds
-# up the counters that are in DIR. The flags of go test are taken from GOFLAGS
-# (GOFLAGS='-p=4 -parallel=8' to spare the memory).
+# up the counters that are in DIR. -json FILE runs go test with -json and keeps
+# its output in FILE, which "scripts/trace.sh -from FILE" reads: one run of
+# every test gives the coverage and the trace of the rules. The flags of go
+# test are taken from GOFLAGS (GOFLAGS='-p=4 -parallel=8' to spare the memory).
 #
 # Exit code: 0; 1 when a package is below its floor or has none; 2 when the
 # measure could not be made (a test that failed, a tool that failed, a usage
@@ -41,6 +48,7 @@ floor=$root/docs/qualification/coverage-floor.tsv
 write=0
 counters=""
 from=""
+json=""
 while [ $# -gt 0 ]; do
 	case $1 in
 	-module) [ $# -ge 2 ] || usage; module=$2; shift 2 ;;
@@ -48,14 +56,17 @@ while [ $# -gt 0 ]; do
 	-write-floors) write=1; shift ;;
 	-counters) [ $# -ge 2 ] || usage; counters=$2; shift 2 ;;
 	-from) [ $# -ge 2 ] || usage; from=$2; shift 2 ;;
+	-json) [ $# -ge 2 ] || usage; json=$2; shift 2 ;;
 	*) usage ;;
 	esac
 done
 [ -z "$counters" ] || [ -z "$from" ] || usage
+[ -z "$json" ] || [ -z "$from" ] || usage
 abs() { case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
 floor=$(abs "$floor")
 [ -z "$counters" ] || counters=$(abs "$counters")
 [ -z "$from" ] || from=$(abs "$from")
+[ -z "$json" ] || json=$(abs "$json")
 cd "$module" || exit 2
 
 # The work goes under the git directory, on the disk: the counters of a whole
@@ -75,11 +86,18 @@ else
 	fi
 	log=$dir/test.txt
 	[ -n "$counters" ] || log=$work/test.txt
+	[ -z "$json" ] || log=$json
+	flags=(-cover -covermode=set -timeout 0)
+	[ -z "$json" ] || flags+=(-json)
 	# The counters of every test program and of every compiler that a test builds.
-	if ! GOCOVERDIR=$dir VAREMARA_TEST_COVER=1 VAREMARA_TEST_COVERDIR=$dir go test -cover -covermode=set -timeout 0 ./... -args -test.gocoverdir="$dir" > "$log" 2>&1; then
-		grep -E '^(--- FAIL|FAIL|panic:)' "$log" >&2
-		tail -n 20 "$log" >&2
-		if [ -z "$counters" ]; then
+	if ! GOCOVERDIR=$dir VAREMARA_TEST_COVER=1 VAREMARA_TEST_COVERDIR=$dir go test "${flags[@]}" ./... -args -test.gocoverdir="$dir" > "$log" 2>&1; then
+		if [ -n "$json" ]; then
+			grep '"Action":"fail"' "$log" | grep -o '"Package":"[^"]*","Test":"[^"]*"' >&2
+		else
+			grep -E '^(--- FAIL|FAIL|panic:)' "$log" >&2
+			tail -n 20 "$log" >&2
+		fi
+		if [ -z "$counters" ] && [ -z "$json" ]; then
 			mv "$log" "$base/coverage-test.txt"
 			log=$base/coverage-test.txt
 		fi
@@ -120,16 +138,17 @@ awk -v path="$path/" '
 p47='^internal/(lexer|parser|types|routes|lower|cgen|native|asm|obj)$|^internal/native/'
 if [ $write = 1 ]; then
 	{
-		printf 'package\tfloor\n'
+		printf 'package\tstatements\tdecisions\tconditions\n'
 		awk -F'\t' -v p47="$p47" '
-			FILENAME == ARGV[1] { if (FNR > 1) old[$1] = $2; next }
+			FILENAME == ARGV[1] { if (FNR > 1) { old[$1] = $2; line[$1] = $0 } next }
 			{
 				f = int($2)
 				if ($1 ~ p47 && f >= 90) f = 90
 				if (($1 in old) && old[$1] + 0 > f) f = old[$1] + 0
-				print $1 "\t" f
+				line[$1] = $1 "\t" f "\t\t"
 			}
-		' "$( [ -f "$floor" ] && echo "$floor" || echo /dev/null)" "$work/shares.tsv"
+			END { for (p in line) print line[p] }
+		' "$( [ -f "$floor" ] && echo "$floor" || echo /dev/null)" "$work/shares.tsv" | sort
 	} > "$work/floor.tsv" && cp "$work/floor.tsv" "$floor" || exit 2
 fi
 

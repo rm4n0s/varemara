@@ -1,0 +1,10 @@
+// Package pick has a branch that its test never takes.
+package pick
+
+// Pick returns a when first is true, and b otherwise.
+func Pick(first bool, a, b int) int {
+	if first {
+		return a
+	}
+	return b
+}

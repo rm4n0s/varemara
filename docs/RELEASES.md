@@ -2,6 +2,24 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.11.0 (2026-12-22)
+
+Requirements and coverage, SPEC §22.2 and §22.3 (milestone M27): every rule of the specification has an identifier and the tests that cover it, for each backend that it needs, and a Varemara program counts what it runs.
+
+**What is new**
+
+- **The rules have identifiers** (steps 27.1 to 27.6): `docs/SPEC.md` marks each rule `VR-nnnn` with the backends that it needs, and each package of the library has a rule `VL-nnnn`; `docs/qualification/requirements.tsv` lists them. Tests name the rules that they cover in a line `// covers:`, and `scripts/trace.sh` writes `docs/qualification/TRACE.md`, which rule has which tests that passed, with the front end, the native backend and the C backend; it fails for a rule without a test that is not in `docs/qualification/open.tsv` with its reason.
+- **The coverage of the compiler's own code** (step 27.7): `scripts/coverage.sh` runs every test of the repository with Go's counters, the compiler of the end-to-end tests included, and fails for a package below its floor in `docs/qualification/coverage-floor.tsv`.
+- **`-cover`** (steps 27.8 to 27.10) for `build`, `run` and `test`, with `-covermode statement`, `decision` or `mcdc`, `-coverpkg` and `-coverprofile`: the program counts its statements, the two values of each decision, the cases of each switch, and the ways through each decision of two to six conditions, and writes its profile when it ends, also after a panic and `os.Exit`. The counters are added in the lowered form, so both backends write the same profile. `varemara test -cover` prints `coverage: 87.5% of statements` (and of decisions and conditions) for each package. **`varemara cover`** adds profiles up and prints the shares of each file, with `-func` of each function, and with `-uncovered` what was not covered: a run of statements that never ran, a decision that was never true or never false, a case never taken, a condition not shown to decide alone.
+- **A program without an operating system** (step 27.11) has its counters between `vr_cover_start` and `vr_cover_end`; `runtime.CoverBytes()` gives it them, and `varemara cover -raw <bytes> <executable>` makes a profile of what it sent out. `examples/kernel` sends them over its serial port when it is built with `-cover`.
+- **The coverage of the library** (step 27.11): `scripts/coverage-std.sh` runs the tests of every package of `std` with `-covermode mcdc` and keeps the three shares of each as its floors in `coverage-floor.tsv`.
+- `docs/GUIDE.md` has a section "Coverage".
+
+**What changes**
+
+- **`varemara version` prints `0.11.0`.**
+- A program without `-cover` calls an empty function where its end would write the profile (`runtime.coverEnd`); nothing else of it changed.
+
 ## 0.10.0 (2026-12-21)
 
 Editors and the playground, SPEC §25.8 and §25.9 (milestone M45): what an editor needs to know Varemara, and a page that runs a program.

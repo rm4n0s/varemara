@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"mem"
+	"runtime"
 	"thread"
 	"unsafe"
 )
@@ -43,6 +44,14 @@ func kmain() {
 	err = boot(&good)
 	report(err)
 	_, _ = fmt.Fprintf(&com1, "blocks in use: %d, stacks in use: %d\n", pool.InUse(), stacks.InUse())
+
+	// Built with -cover, it sends its counters last, behind a line that
+	// says how many bytes follow (SPEC §22.3): "varemara cover -raw" makes
+	// a profile of them with the executable. Without -cover there are none.
+	if counts := runtime.CoverBytes(); len(counts) > 0 {
+		_, _ = fmt.Fprintf(&com1, "--- cover %d bytes ---\n", len(counts))
+		_, _ = com1.Write(counts)
+	}
 
 	// The device isa-debug-exit of the emulator ends it.
 	outb(0xf4, 0x10)
