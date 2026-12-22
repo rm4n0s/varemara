@@ -268,10 +268,10 @@ vr_string main_bytes(vr_ctx *ctx) {
 
 #line 39 "../../testdata/cgen/odd.vare"
 int64_t main_sizes(vr_ctx *ctx) {
-    main_Nothing n;
-    vr_array_1 z;
-    main_Nothing m;
-    vr_array_1 y;
+    main_Nothing n = {};
+    vr_array_1 z = {};
+    main_Nothing m = {};
+    vr_array_1 y = {};
     main_Holder h = {0};
     main_Holder lit = {0};
     main_Holder g = {0};
@@ -337,7 +337,7 @@ L1:;
 
 #line 58 "../../testdata/cgen/odd.vare"
 main_Nothing main_nothing(vr_ctx *ctx) {
-    main_Nothing n;
+    main_Nothing n = {};
     (void)ctx;
     (void)n;
 #line 60
@@ -346,8 +346,8 @@ main_Nothing main_nothing(vr_ctx *ctx) {
 
 #line 63 "../../testdata/cgen/odd.vare"
 int64_t main_passNothing(vr_ctx *ctx, main_Nothing n, int64_t x) {
-    main_Nothing m;
-    main_Nothing t;
+    main_Nothing m = {};
+    main_Nothing t = {};
     (void)n;
     (void)m;
     (void)t;

@@ -82,13 +82,6 @@ func (g *generator) function(f *lower.Func) {
 			name = "volatile " + name // the variable, not what it points to: "void *volatile result"
 		}
 		decl := g.decl(l.Type, name)
-		if lower.Sizeof(l.Type) == 0 {
-			if g.strict {
-				decl += " = " + zeroValue(l.Type)
-			}
-			g.linef("%s;", decl)
-			continue
-		}
 		switch l.Type.(type) {
 		case *lower.Struct, *lower.Array, *lower.Vec:
 			g.linef("%s = %s;", decl, zeroValue(l.Type))

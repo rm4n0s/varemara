@@ -1189,8 +1189,8 @@ int64_t main_equal(vr_ctx *ctx, int64_t a, int64_t b) {
     int64_t i = 0;
     bool eq_1 = false;
     int64_t i_1 = 0;
-    main_Empty e1;
-    main_Empty e2;
+    main_Empty e1 = {};
+    main_Empty e2 = {};
     main_Header h = {0};
     main_Header lit_4 = {0};
     main_Header g = {0};

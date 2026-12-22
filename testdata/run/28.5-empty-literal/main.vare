@@ -1,0 +1,22 @@
+// A literal without a size, as an argument: the C compilers warn about a
+// variable that nothing sets.
+package main
+
+import "fmt"
+
+type Empty struct{}
+type Both struct {
+	none [0]int64
+	e    Empty
+}
+
+func pass(a [0]int32, e Empty, b Both, x int) int { return x + len(a) + len(b.none) }
+
+func give(a [0]int32) [0]int32 { return a }
+
+func main() {
+	fmt.Println(pass([0]int32{}, Empty{}, Both{}, 3), len(give([0]int32{})))
+	var v [0]int32
+	w := v
+	fmt.Println(pass(w, Empty{}, Both{}, 4))
+}
