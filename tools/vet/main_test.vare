@@ -97,9 +97,11 @@ func TestFlagsAndExitCodes(t *testing.T) {
 	w.write("wrong/r.vare", wrong)
 	w.write("other/o.vare", "package p\n")
 	w.write("other/o_linux_arm64.vare", loops)
+	w.write("other/o_tagged.vare", "//vare:build slow && fast\n\npackage p\n\nfunc h() {\n\tfor {\n\t\tdefer h()\n\t}\n}\n")
+	tagged := cat(w.path("other/o_tagged.vare"), ":7:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function\n")
 	other := cat(w.path("other/o_linux_arm64.vare"), ":5:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function\n")
 	finding := cat(w.path("loops/p.vare"), ":5:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function\n")
-	usage := "usage: varemara vet [-checks a,b] [-target system/processor] [pattern ...]\n"
+	usage := "usage: varemara vet [-checks a,b] [-target system/processor] [-tags a,b] [pattern ...]\n"
 	tests := []struct {
 		name   string
 		args   []string
@@ -119,6 +121,10 @@ func TestFlagsAndExitCodes(t *testing.T) {
 		{"-target with the target of a file", []string{"-target", "linux/arm64", w.path("other")}, 1, other, ""},
 		{"-target=with the target of a file", []string{"-target=android/arm64", w.path("other")}, 1, other, ""},
 		{"-target with a name that is no target", []string{"-target", "plan9/mips", w.path("other")}, 2, "", "vet: there is no such target: plan9/mips (the targets are linux/amd64, linux/arm64, "},
+		{"-tags with the tags of a file", []string{"-tags", "fast,slow", w.path("other")}, 1, tagged, ""},
+		{"-tags=with one of the tags of a file", []string{"-tags=fast", w.path("other")}, 0, "", ""},
+		{"-tags with a word of the compiler", []string{"-tags", "linux", w.path("other")}, 2, "", "vet: -tags names words of the program, and this one is the compiler's (SPEC §24.4): \"linux\"\n"},
+		{"-tags with no argument", []string{"-tags"}, 2, "", cat("vet: flag needs an argument: -tags\n", usage)},
 		{"-target with no argument", []string{"-target"}, 2, "", cat("vet: flag needs an argument: -target\n", usage)},
 		{"-- ends the flags", []string{"--", w.path("loops")}, 1, finding, ""},
 		{"a package with a mistake of the program", []string{w.path("wrong")}, 2, "", cat(w.path("wrong/r.vare"), ":3:23: ")},

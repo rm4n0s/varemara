@@ -24,8 +24,8 @@ const style = `body{font-family:sans-serif;max-width:60em;margin:2em auto;paddin
 	`.cant{color:#7a1f1f}.doc{margin-left:1.5em}nav a{margin-right:1em}`
 
 // writePages is "doc -html <dir>": one page for each package of the module of the current
-// directory, and an index, in dir, with the files of a build for the target.
-func writePages(dir, target string, stdout, stderr io.Writer) int {
+// directory, and an index, in dir, with the files of the build.
+func writePages(dir string, build load.Config, stdout, stderr io.Writer) int {
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
 	mod, err := load.FindModule(".", set, diags)
@@ -33,8 +33,7 @@ func writePages(dir, target string, stdout, stderr io.Writer) int {
 		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
 		return exitError
 	}
-	conf := load.Config{Target: target}
-	programs, err := conf.LoadPatterns([]string{strings.Concat(context.temp, mod.Dir, "/...")}, set, diags)
+	programs, err := build.LoadPatterns([]string{strings.Concat(context.temp, mod.Dir, "/...")}, set, diags)
 	if err != nil {
 		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
 		return exitError

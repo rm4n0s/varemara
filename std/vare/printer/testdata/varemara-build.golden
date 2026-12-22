@@ -1,0 +1,12 @@
+// Copyright 2026 Somebody.
+// Use of this source code is free.
+
+//vare:build   linux && (amd64||arm64)
+
+// Package fast is for Linux.
+//vare:hosted
+package fast
+
+import "os"
+
+func f() { os.Exit(1) }

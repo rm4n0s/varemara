@@ -82,6 +82,15 @@ func TestManifestFiles(t *testing.T) {
 					got[f.Path+" "+f.SHA256] = true
 				}
 			}
+			// A file that a line //vare:build leaves out was read for that line, and a
+			// change of it can change the program.
+			if name := "std:time/zoneinfo_unix.vare"; tt.opts.Target == TargetFreestanding {
+				before := len(got)
+				maps.DeleteFunc(got, func(file string, _ bool) bool { return strings.HasPrefix(file, name+" ") })
+				if len(got) != before-1 {
+					t.Errorf("%s, which was read and left out, is no input", name)
+				}
+			}
 			if !maps.Equal(got, want) {
 				t.Errorf("the inputs are\n%v\nwant\n%v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
 			}

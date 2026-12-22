@@ -71,6 +71,9 @@ func evidenceBuildLine(opts build.Options) string {
 	if names := opts.CPU.Names(); len(names) > 0 {
 		words = append(words, "cpu="+strings.Join(names, ","))
 	}
+	if len(opts.Loader.Tags) > 0 {
+		words = append(words, "tags="+strings.Join(opts.Loader.Tags, ","))
+	}
 	return strings.Join(words, " ")
 }
 

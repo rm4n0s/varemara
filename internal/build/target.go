@@ -27,6 +27,9 @@ type Target struct {
 	System    string // "linux", "android", "ios-simulator", or "freestanding" for none
 	Processor string // "amd64" or "arm64"
 	Layer     string // LayerLibc, LayerSys or LayerFreestanding
+
+	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
+	Test bool     // the program is the one of "varemara test"
 }
 
 // String returns the target as -target names it: "linux/arm64".

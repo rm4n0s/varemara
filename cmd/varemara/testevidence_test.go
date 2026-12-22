@@ -64,6 +64,7 @@ func TestEvidenceBuildLine(t *testing.T) {
 	}{
 		{build.Options{Backend: build.BackendNative}, version + " linux/amd64 native"},
 		{build.Options{Backend: build.BackendC, CC: "/usr/bin/gcc", Sanitize: true}, version + " linux/amd64 c sanitize"},
+		{build.Options{Backend: build.BackendNative, Loader: build.Config{Tags: []string{"fast", "slow"}}}, version + " linux/amd64 native tags=fast,slow"},
 		{build.Options{Backend: build.BackendC, Release: true, NoSIMD: true, NoBoundsCheck: true}, version + " linux/amd64 c release no-bounds-check no-simd"},
 		{build.Options{Backend: build.BackendC, Threads: true, CPU: cpu.AVX2}, version + " linux/amd64 c sanitize-threads cpu=avx2"},
 		{build.Options{Target: build.TargetFreestanding, Backend: build.BackendNative}, version + " " + build.TargetFreestanding + " native"},

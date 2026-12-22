@@ -127,7 +127,8 @@ func CheckLibrary(importPath string, opts Options) (*Result, error) {
 	if opts.Target == TargetFreestanding {
 		opts.Loader.Layer = LayerFreestanding
 	}
-	ld := &loader{set: source.NewSet(), diags: &source.Diagnostics{}, std: library, target: targetOf(opts.Target, opts.Loader.Layer)}
+	opts.Loader.Target = opts.Target
+	ld := &loader{set: source.NewSet(), diags: &source.Diagnostics{}, std: library, target: opts.Loader.target(false)}
 	files, _, found, err := ld.parseStd(importPath)
 	if err != nil {
 		return nil, err

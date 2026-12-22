@@ -196,7 +196,7 @@ func (c *Config) newLoader(mod *Module, relative bool, set *scanner.Set, diags *
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		target:   targetOf(c.Target, c.Layer),
+		target:   c.target(),
 		compiler: c.Compiler,
 		pkgs:     make(map[string]*Package, a),
 		relative: relative,

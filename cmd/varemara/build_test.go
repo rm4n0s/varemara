@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"debug/elf"
+	stdErrors "errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,6 +150,49 @@ func TestRunCommand(t *testing.T) {
 	}
 }
 
+// TestTagsFlag: -tags chooses files by their lines //vare:build in build, run and test, and the word test is true in the
+// program of the tests alone.
+// covers: VR-1407 VR-2132 VR-2133
+func TestTagsFlag(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"vare.mod":    "module tagged\n",
+		"main.vare":   "package main\n\nimport \"os\"\n\nfunc main() { os.Exit(code) }\n",
+		"plain.vare":  "//vare:build !five && !test\n\npackage main\n\nconst code = 4\n",
+		"five.vare":   "//vare:build five && !test\n\npackage main\n\nconst code = 5\n",
+		"test.vare":   "//vare:build test\n\npackage main\n\nconst code = 6\n",
+		"a_test.vare": "package main\n\nimport \"testing\"\n\nfunc TestCode(t *testing.T) {\n\tif code != 6 {\n\t\tt.Errorf(\"%d\", code)\n\t}\n}\n",
+		"b_test.vare": "//vare:build five\n\npackage main\n\nimport \"testing\"\n\nfunc TestFive(t *testing.T) { t.Errorf(\"five\") }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "program")
+	for _, tt := range []struct {
+		args       []string
+		want       int
+		wantStdout string // a part of it
+	}{
+		{[]string{"run", dir}, 4, ""},
+		{[]string{"run", "-tags", "five", dir}, 5, ""},
+		{[]string{"run", "-tags=other,five", "-backend", "c", dir}, 5, ""},
+		{[]string{"build", "-tags", "five", "-o", bin, dir}, 0, ""},
+		{[]string{"test", dir}, 0, "PASS\n"},
+		{[]string{"test", "-tags", "five", dir}, 1, "--- FAIL: TestFive"},
+	} {
+		needCC(t, tt.args)
+		var stdout, stderr bytes.Buffer
+		if code := run(tt.args, &stdout, &stderr); code != tt.want || !strings.Contains(stdout.String(), tt.wantStdout) || stderr.Len() > 0 {
+			t.Errorf("%s: exit code %d, want %d\n%s%s", tt.args, code, tt.want, stdout.String(), stderr.String())
+		}
+	}
+	var end *exec.ExitError
+	if err := exec.Command(bin).Run(); !stdErrors.As(err, &end) || end.ExitCode() != 5 {
+		t.Errorf("the program ends with %v, want the exit code 5", err)
+	}
+}
+
 // TestCPUFlag builds and runs a program with -cpu native: what this machine
 // has, it has.
 func TestCPUFlag(t *testing.T) {
@@ -267,6 +311,8 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: no such backend", []string{"build", "-backend", "llvm", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdBuild->runBuild->Build.NotImplemented"},
 		{"build: both -debug and -no-debug", []string{"build", "-debug", "-no-debug", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"run: both -debug and -no-debug", []string{"run", "-no-debug", "-debug", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags.BuildUsage"},
+		{"build: a tag that is a word of the compiler", []string{"build", "-tags", "a,linux", buildData + "app"}, build.TagBadTags, "dispatch->cmdBuild->buildFlags->ParseTags.BadTags"},
+		{"test: a tag that is no word", []string{"test", "-tags", "a b", buildData + "app"}, build.TagBadTags, "dispatch->cmdTest->buildFlags->ParseTags.BadTags"},
 		{"build: no such cache", []string{"build", "-cache", "global", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: the cache of a module that is not there", []string{"build", "-cache", "local", buildData + "none"}, build.TagModuleNotFound, "dispatch->cmdBuild->buildFlags->LocalCache->FindModule.ModuleNotFound"},
 		{"build: no such layer", []string{"build", "-backend", "native", "-layer", "linux", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},

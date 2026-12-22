@@ -36,6 +36,18 @@ module example.com/shop
 
 An import path is the path of the module with the directory behind it, a package of the library, or a package of another module that `vare.mod` requires ([19](#19-dependencies)): `"example.com/shop/store"`, `"strings"`, `"github.com/rm4n0s/units"`. Upper case exports a name.
 
+A file can be for some builds only, as in Go. The end of its name says it: `clock_linux.vare` is for Linux, `sum_arm64.vare` for that processor, and `clock_linux_arm64.vare` for both together. So does a line before the package clause, with the grammar of `//go:build`:
+
+```vare
+//vare:build unix && !slow
+
+package main
+
+func main() { println("fast") }
+```
+
+The words are the systems (`linux`, `android`, `darwin`, `ios`, and `unix` for all four), the processors (`amd64`, `arm64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
+
 There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` and `context`. The last one is no package here.
 
 ## 2. What is not there
@@ -2317,7 +2329,7 @@ brake/filter.vare:32:3: vet(selfassign): self-assignment of sum to sum
 brake/filter.vare:34:9: vet(printf): Sprintf has 1 value for 2 verbs
 ```
 
-**`varemara doc`** shows the comment and the declaration of a package, of a name in it, or of a method, and for a function the last line `can't:` with what it can fail with, which only Varemara can say. `-all` prints a whole package; `-html dir` writes the pages of a module.
+**`varemara doc`** shows the comment and the declaration of a package, of a name in it, or of a method, and for a function the last line `can't:` with what it can fail with, which only Varemara can say. `-all` prints a whole package; `-html dir` writes the pages of a module. `doc` and `vet` read the files of a build for this machine; `-target linux/arm64` and `-tags a,b` ask for those of another build.
 
 ```text
 $ varemara doc example.org/brake/brake.Scale

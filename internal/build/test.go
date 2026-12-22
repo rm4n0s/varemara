@@ -98,7 +98,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		target:   targetOf(c.Target, c.Layer),
+		target:   c.target(true),
 		inputs:   c.inputs,
 		timings:  c.timings,
 		stop:     c.stop,

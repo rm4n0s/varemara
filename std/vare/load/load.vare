@@ -136,9 +136,11 @@ type typedExpr struct {
 // A Config says where Load finds the packages that are not in the module. The zero Config
 // is the one of a build for the C library, with the library that VAREMARA_STD names.
 type Config struct {
-	Std    string // the directory of the standard library; the one of VAREMARA_STD when empty
-	Target string // what the program is for, "<system>/<processor>" of Targets; the machine of the compiler when empty
-	Layer  string // the layer to the system; LayerLibc when empty, LayerFreestanding for a target without a system
+	Std    string   // the directory of the standard library; the one of VAREMARA_STD when empty
+	Target string   // what the program is for, "<system>/<processor>" of Targets; the machine of the compiler when empty
+	Tags   []string // the user's words that are true in the lines //vare:build (SPEC §24.4), as ParseTags returns them
+	Test   bool     // the word test is true in those lines, as in the program of LoadTest
+	Layer  string   // the layer to the system; LayerLibc when empty, LayerFreestanding for a target without a system
 
 	// Compiler is the compiler that says where the modules of a build lie, for a module whose
 	// vare.mod requires others; the one of VAREMARA when empty.
@@ -160,6 +162,13 @@ type Config struct {
 	// syntax, the checker goes on past a mistake (types.Config.IDE), and the route literals are not
 	// checked against the call graph.
 	IDE bool
+}
+
+// target returns what the program of the configuration is built for.
+func (c *Config) target() Target {
+	t := targetOf(c.Target, c.Layer)
+	t.Tags, t.Test = c.Tags, c.Test
+	return t
 }
 
 // A Cache gives Load what an earlier load made (step 45.1). Load asks Reuse once for every
@@ -216,7 +225,7 @@ func (c *Config) Load(path string, set *scanner.Set, diags *scanner.Diagnostics,
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		target:   targetOf(c.Target, c.Layer),
+		target:   c.target(),
 		compiler: c.Compiler,
 		pkgs:     make(map[string]*Package, a),
 		relative: !filepath.IsAbs(path),
@@ -367,7 +376,8 @@ type loader struct {
 	mod    *Module
 	std    string // the directory of the standard library
 	target Target
-	wrong  map[string]bool // the directories with a file whose name is wrong, which was reported
+	wrong  map[string]bool          // the directories with a file whose name or line //vare:build is wrong, which was reported
+	read   map[string]*scanner.File // the files that were read to look at their line //vare:build, by the names that they are read with; nil for a load with a Cache
 
 	compiler string // the compiler that says where the modules of the build lie
 	deps     []Dep  // the modules of the build that are not the program's, once asked for
@@ -928,6 +938,9 @@ func (ld *loader) parseNames(names, shown []string, a mem.Allocator = context.al
 // vet:borrow name
 func (ld *loader) readSource(name string) *scanner.File cant PackageReadFailed {
 	a := context.allocator
+	if file := ld.read[name]; file != nil {
+		return file
+	}
 	if text, ok := ld.overlay[name]; ok {
 		return ptr(a, scanner.File{Name: strings.Clone(name, a), Content: strings.Bytes(text, a)})
 	}

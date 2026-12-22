@@ -133,7 +133,7 @@ func libraryPaths(t *testing.T) map[string]string {
 // first line of the source is the test's, so that the line n of the block
 // is the line n+1 of the program.
 func (b block) program(library map[string]string) string {
-	if strings.HasPrefix(b.code, "package ") {
+	if strings.HasPrefix(b.code, "package ") || strings.HasPrefix(b.code, "//vare:build ") {
 		return "\n" + b.code
 	}
 	all := regexp.MustCompile(`//.*`).ReplaceAllString(b.code+b.prelude, "")

@@ -73,13 +73,18 @@ func typesOf(path string, stdout, stderr io.Writer) int {
 }
 
 // filesOf is "dump files <target> <layer> <dir>" (step 34.1): which files of the directory a build
-// for the target takes, by their names.
-func filesOf(target, layer, dir string, stdout, stderr io.Writer) int {
+// for the target with the tags takes, by their names and their lines //vare:build.
+func filesOf(tags, target, layer, dir string, stdout, stderr io.Writer) int {
 	t, err := load.ParseTarget(target)
 	if err != nil {
 		return stop(stderr, err.Message)
 	}
 	t.Layer = layer
+	words, terr := load.ParseTags(tags)
+	if terr != nil {
+		return stop(stderr, terr.Message)
+	}
+	t.Tags = words
 	names, wrong, ferr := load.FilesOf(dir, t)
 	if ferr != nil {
 		return stop(stderr, ferr.Message)

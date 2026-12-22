@@ -1,6 +1,7 @@
 package load
 
 import (
+	"bytes"
 	"mem"
 	"os"
 	"path/filepath"
@@ -101,8 +102,8 @@ func (t Target) wants(name string, tests bool) (ok bool, wrong string) {
 }
 
 // FilesOf returns the names of the source files in the directory dir that belong to a build for
-// the target, without test files, and what is wrong with the names that are wrong, each in the
-// order of the directory. It is for the test that compares it with the compiler's (Target.Files of
+// the target, without test files, and what is wrong with the files whose names are wrong and then
+// with those whose lines //vare:build are, each in the order of the directory. It is for the test that compares it with the compiler's (Target.Files of
 // internal/build). It fails with the tag PackageReadFailed.
 //
 // Allocates: the two lists and their texts are blocks of a.
@@ -115,23 +116,37 @@ func FilesOf(dir string, t Target, a mem.Allocator = context.allocator) (names, 
 	if err != nil {
 		fail PackageReadFailed("the package cannot be read", path: dir)
 	}
+	var lines []string
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
 		ok, why := t.wants(entry.Name(), false)
-		if ok {
-			names = appendTo(names, a, strings.Clone(entry.Name(), a))
-		} else if why != "" {
+		if why != "" {
 			wrong = appendTo(wrong, a, strings.Clone(why, a))
 		}
+		if !ok {
+			continue
+		}
+		file, ferr := scanner.ReadFile(filepath.JoinIn(context.temp, dir, entry.Name()), context.temp)
+		if ferr != nil {
+			fail PackageReadFailed("the package cannot be read", path: entry.Name(), text: ferr.Message)
+		}
+		v := t.belongs(strings.FromBytes(file.Content, context.temp))
+		if v.ok {
+			names = appendTo(names, a, strings.Clone(entry.Name(), a))
+		}
+		if v.wrong != "" {
+			lines = appendTo(lines, a, strings.Clone(v.wrong, a))
+		}
 	}
-	return names, wrong
+	return names, appendAll(wrong, a, lines)
 }
 
 // listed returns the names of the entries of the directory dir that belong to the build, the test
-// files with tests only. A source file whose name is wrong is a diagnostic, once for a directory,
-// however often it is listed; shown is the name that the diagnostics give the directory.
+// files with tests only. A source file whose name or line //vare:build is wrong is a diagnostic,
+// once for a directory, however often it is listed; shown is the name that the diagnostics give
+// the directory.
 //
 // Allocates: the list and its names are blocks of the allocator of the context.
 //
@@ -148,10 +163,22 @@ func (ld *loader) listed(dir, shown string, entries []os.DirEntry, tests bool) [
 			continue
 		}
 		ok, wrong := ld.target.wants(entry.Name(), tests)
+		v := verdict{ok: ok, wrong: wrong}
+		content := ""
 		if ok {
+			// A file that cannot be read stays: parsing it says why.
+			var err error
+			content, err = ld.look(filepath.JoinIn(a, dir, entry.Name()))
+			if err != nil {
+				free(err)
+			} else {
+				v = ld.target.belongs(content)
+			}
+		}
+		if v.ok {
 			names = appendTo(names, a, strings.Clone(entry.Name(), a))
 		}
-		if wrong == "" || reported {
+		if v.wrong == "" || reported {
 			continue
 		}
 		if ld.wrong == nil {
@@ -159,11 +186,33 @@ func (ld *loader) listed(dir, shown string, entries []os.DirEntry, tests bool) [
 		}
 		ld.wrong[absolute(dir, a)] = true
 		ld.syntaxErrors = true
-		// The place is the start of the file, and its text is not read.
-		file := ptr(a, scanner.File{Name: filepath.JoinIn(a, shown, entry.Name())})
-		ld.diags.Add(ld.set.Add(file).Pos(0), "%s", wrong)
+		file := ptr(a, scanner.File{Name: filepath.JoinIn(a, shown, entry.Name()), Content: strings.Bytes(content, a)})
+		ld.diags.Add(ld.set.Add(file).Pos(v.at), "%s", v.wrong)
 	}
 	return names
+}
+
+// look returns the text of a source file, to look at its line //vare:build; "" for one that has no such
+// line. Without a Cache the
+// file is kept for the parser, which reads it next; with one, whose packages have memory of their
+// own, the text is memory of context.temp.
+//
+// vet:borrow name
+func (ld *loader) look(name string) string cant {
+	if ld.cache != nil {
+		context.allocator = context.temp
+	}
+	file := try ld.readSource(name)
+	if ld.cache == nil {
+		if ld.read == nil {
+			ld.read = make(map[string]*scanner.File, context.allocator)
+		}
+		ld.read[name] = file
+	}
+	if !bytes.Contains(file.Content, strings.Bytes(buildPrefix, context.temp)) {
+		return ""
+	}
+	return strings.FromBytes(file.Content, context.temp)
 }
 
 // hasWrong reports whether the directory dir has a file whose name was reported as wrong.

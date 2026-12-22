@@ -26,10 +26,10 @@
 //	                     (step 42.7)
 //	dump modhash <dir>   the hash of the module whose files are below dir, as vare/mod.HashDir
 //	                     works it out and the compiler's internal/mod.HashDir does (step 44.2)
-//	dump files <target> <layer> <dir>  the source files of the directory that belong to a build
+//	dump files [-tags a,b] <target> <layer> <dir>  the source files of the directory that belong to a build
 //	                     for the target with the layer to the system, one a line, and then what is
-//	                     wrong with the names that are wrong, as vare/load.FilesOf has them (step
-//	                     34.1)
+//	                     wrong with the names and the lines //vare:build that are wrong, as
+//	                     vare/load.FilesOf has them (steps 34.1 and 34.2)
 //
 // The diagnostics of the file go to the standard error output, sorted, and the
 // exit code is then 1, as for "varemara dev tokens" and "varemara dev ast" (for
@@ -61,7 +61,7 @@ const (
 	exitError       = 2 // the program could not do what it was asked
 )
 
-const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump cant [-tree] <dir> <Func> | dump each [-grows] [-open] <dir> <Func> | dump modhash <dir> | dump files <target> <layer> <dir> | dump universe"
+const usage = "usage: dump tokens|ast|fmt [-sort]|exprs <file> | dump check [-load] <file>... | dump types <path> | dump cant [-tree] <dir> <Func> | dump each [-grows] [-open] <dir> <Func> | dump modhash <dir> | dump files [-tags a,b] <target> <layer> <dir> | dump universe"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -90,7 +90,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return modHash(args[1], stdout, stderr)
 	}
 	if len(args) == 4 && args[0] == "files" {
-		return filesOf(args[1], args[2], args[3], stdout, stderr)
+		return filesOf("", args[1], args[2], args[3], stdout, stderr)
+	}
+	if len(args) == 6 && args[0] == "files" && args[1] == "-tags" {
+		return filesOf(args[2], args[3], args[4], args[5], stdout, stderr)
 	}
 	if len(args) == 3 && args[0] == "cant" {
 		return cantOf(args[1], args[2], false, stdout, stderr)

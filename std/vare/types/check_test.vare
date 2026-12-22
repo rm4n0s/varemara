@@ -1531,7 +1531,6 @@ func TestUsage(t *testing.T) {
 }
 
 // TestJoined: a list that joins two keeps the first as it is, whatever room it has.
-// covers: VR-2131
 func TestJoined(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

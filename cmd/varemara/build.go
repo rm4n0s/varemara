@@ -31,6 +31,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&opts.Target, "target", "", "")
+	tags := fs.String("tags", "", "")
 	fs.StringVar(&opts.Backend, "backend", "", "")
 	fs.BoolVar(&opts.Release, "release", false, "")
 	fs.StringVar(&opts.CC, "cc", "", "")
@@ -109,6 +110,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		if opts.CPU, err = cpuFeatures(*features); err != nil {
 			return opts, nil, err
 		}
+	}
+	if opts.Loader.Tags, err = build.ParseTags(*tags); err != nil {
+		return opts, nil, err
 	}
 	if *coverMode != "" && !isCoverMode(*coverMode) {
 		return opts, nil, errors.New(tagCoverMode, "-covermode takes "+strings.Join(coverModes, ", "), "command", command, "covermode", *coverMode)

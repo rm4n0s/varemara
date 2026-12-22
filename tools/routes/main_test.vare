@@ -65,6 +65,7 @@ func TestReports(t *testing.T) {
 		{"passed", []string{"testdata/mod/passed"}, exitOK, "ok  \texample.org/covtool/passed"},
 		{"layers", []string{"testdata/mod/layers"}, exitOK, "ok  \texample.org/covtool/layers"},
 		{"layers-c", []string{"-backend", "c", "testdata/mod/layers"}, exitOK, "ok  \texample.org/covtool/layers"},
+		{"tagged", []string{"-tags", "other,quick", "testdata/mod/tagged"}, exitOK, "ok  \texample.org/covtool/tagged"},
 	} {
 		code, out, errOut := call(t, tt.args...)
 		if code != tt.code {
@@ -115,6 +116,7 @@ func TestRefused(t *testing.T) {
 		{"another backend", []string{"-backend", "llvm", "testdata/mod/ok"}, "-backend is native or c, not llvm"},
 		{"a value of a flag that has none", []string{"-errors=false", "testdata/mod/ok"}, "routes: -errors takes no value, not false\n"},
 		{"a filter that is the text of a flag", []string{"-run", "-backend", "testdata/mod/nosuch"}, "routes: "},
+		{"-tags with a word of the compiler", []string{"-tags=test", "testdata/mod/ok"}, "routes: -tags names words of the program, and this one is the compiler's (SPEC §24.4): \"test\""},
 		{"tests that do not build", []string{"testdata/mod/broken"}, "routes: the tests of example.org/covtool/broken did not run"},
 	} {
 		code, out, errOut := call(t, tt.args...)

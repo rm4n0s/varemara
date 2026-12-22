@@ -472,7 +472,7 @@ clear(row)    // a slice or a dynamic array: every element is zero, the length s
 When the variable `VAREMARA_PRINT_FD` of the environment is `1` at the start of the program, `print` and `println` write to the standard output.<!--VR-0051--> The runtime reads it once.<!--VR-0052--> It is for the tests of the compiler, which compare one stream; the message of a `panic` goes to the standard error output either way.<!--VR-0053-->
 
 ### 4.5 Directives
-A comment that starts with `//vare:` directly above a declaration:
+A comment that starts with `//vare:` directly above a declaration (`//vare:build` alone may have empty lines behind it):
 
 | Directive | On | Meaning |
 |---|---|---|
@@ -485,6 +485,7 @@ A comment that starts with `//vare:` directly above a declaration:
 | `//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1) <!--VR-0060 front--> |
 | `//vare:packed` | a struct type | no padding between the fields <!--VR-0061--> |
 | `//vare:nostep` | a package clause, in the standard library only | the functions of the package are not steps of a route (P30) <!--VR-0062--> |
+| `//vare:build <expression>` | a file, before the package clause | the builds that the file is for (§24.4) <!--VR-3300 front--> |
 | `//vare:cpu <features>` | a function | the function may use instructions that only some processors of the target have, e.g. `avx2` (§5.4) <!--VR-0063--> |
 | `//vare:caller` | a function or a method with a body, without type parameters | a call of it by its name tells it where the call stands: `runtime.Caller()` gives the file and the line, once (below) <!--VR-0064--> |
 | `//vare:startup` | a function | the function runs while the program starts: only such a function names the heap or starts a thread in the safety profile (§22.8) <!--VR-0065 front--> |
@@ -1469,8 +1470,8 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 | `varemara stack [flags] [dir]` | the most stack that each entry of the program can use (§22.9) <!--VR-1366 front--> |
 | `varemara manifest check <file>` | builds again what a manifest describes and says what differs (§22.12) <!--VR-1367 front--> |
 | `varemara fmt [-l] [-d] [path ...]` | writes source files in the one way (§25.1). Every tool of this table that is a program of `tools/` (`fmt`, `vet`, `doc`, `prof`, `coverage`, `get`, `mod`, `lsp`, `play`) is recorded when the variable `VAREMARA_RECORD` in its environment names a file (§25) <!--VR-1368 front--> |
-| `varemara vet [-checks a,b] [-target <os>/<cpu>] [dir \| dir/...]` | finds what compiles and is probably wrong (§25.2), in the files of a build for the target <!--VR-1369 front--> |
-| `varemara doc [-all] [-target <os>/<cpu>] [-html dir] <name>` | the documentation of a package or a name, with what a function can't do (§25.3), from the files of a build for the target <!--VR-1370 front--> |
+| `varemara vet [-checks a,b] [-target <os>/<cpu>] [-tags a,b] [dir \| dir/...]` | finds what compiles and is probably wrong (§25.2), in the files of a build for the target and the tags <!--VR-1369 front--> |
+| `varemara doc [-all] [-target <os>/<cpu>] [-tags a,b] [-html dir] <name>` | the documentation of a package or a name, with what a function can't do (§25.3), from the files of a build for the target and the tags <!--VR-1370 front--> |
 | `varemara prof <file>` | reads a profile (§25.6) <!--VR-1371 front--> |
 | `varemara get <path>[@version]`, `varemara mod download\|tidy\|verify\|vendor` | the modules that a program needs (§25.7) <!--VR-1372 front--> |
 | `varemara lsp` | the language server, for an editor (§25.8) <!--VR-1373 front--> |
@@ -2834,7 +2835,7 @@ Flags:
 | `-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments. Without it a program for another system is started through the runner that the machine has for the target (§23.5), and it is a mistake when there is none |
 
 ### 23.2 Files for one system or one processor
-The name of a source file can end in a layer, a system and a processor, in this order, each with `_` in front: `os_libc_darwin.vare`, `sys_sys_linux_arm64.s`, `cpu_arm64.vare`. The file belongs only to a build that has all of them (§4.1). A file without a system in its name is for every system, unless its line `//vare:build` (§24.4) says otherwise: `//vare:build unix`. A file of `_linux` that Android must not take has the line `//vare:build !android`, and one of `_darwin` that iOS must not take `//vare:build !ios`.
+The name of a source file can end in a layer, a system and a processor, in this order, each with `_` in front: `os_libc_darwin.vare`, `sys_sys_linux_arm64.s`, `cpu_arm64.vare`. The file belongs only to a build that has all of them (§4.1). A file without a system in its name is for every system, unless its line `//vare:build` (§24.4) says otherwise: `//vare:build unix`. A file of `_linux` that Android must not take has the line `//vare:build !android`, and one of `_darwin` that iOS must not take `//vare:build !ios`. That is how Android and iOS get a function of their own that a file of `_linux` or `_darwin` also has: the function goes into a file of its own on both sides, `x_android.vare` and `x_linux.vare` with that line, as Go does it.
 
 | | |
 |---|---|
@@ -2940,14 +2941,17 @@ func show() {
 - The library has the embedded fields that Go's exported types have (step 38.4): `bufio.ReadWriter` (`*Reader`, `*Writer`), `archive/zip` (`File` has `FileHeader`, `ReadCloser` has `*Reader`), `compress/gzip` (`Reader` and `Writer` have `Header`), `crypto/ecdsa` (`PublicKey` has `elliptic.Curve`, `PrivateKey` has `PublicKey`), `crypto/rsa` (`PrivateKey` has `PublicKey`), `net/textproto` (`Conn` has `Reader`, `Writer` and `Pipeline`) and `net/http/internal` (`FlushAfterChunkWriter` has `*bufio.Writer`), so a program written for Go's API fits and `portcheck` counts a method that Go's type has through an embedded field as the port's when its type has it the same way (§17.1).<!--VR-2127--> A program that named the field of an earlier version builds as before: the embedded field has that name.<!--VR-2128 front--> A route is the exception: a method that the port had of its own, which forwarded to the field (the 20 of `bufio.ReadWriter`, the 17 of `textproto.Conn`, `zip.ReadCloser.Open`, the 3 of `FlushAfterChunkWriter`, `rsa.PrivateKey.Size`), is the method of the field now, so the step `ReadWriter.ReadByte` of a route is `Reader.ReadByte` and a route literal that names the old one is a diagnostic (RELEASES.md 0.6.4, question 308).<!--VR-2129--> An embedding inside a package, or of a type that is not exported and has no method that the outer type lacks, stays as the port wrote it.
 
 ### 24.4 Tags of a build
+A line of a source file says for which builds the file is (built, step 34.2):
+
 ```go
 //vare:build linux && (amd64 || arm64) && !tiny
 
 package fast
 ```
-- The line stands before the package clause.<!--VR-2130 front--> Its words are joined with `&&`, `||`, `!` and parentheses.<!--VR-2131 front-->
-- Known words: the systems and processors of §23.1 (`linux` holds for Android too and `darwin` for iOS, as with the endings of names), `unix` (Linux, Android, macOS and iOS), the layers (`libc`, `sys`, `hosted`, `freestanding`), `test`, and `wordsize32` and `wordsize64`.<!--VR-2132 front--> Any other word is a tag of the user, true when `-tags a,b` names it.<!--VR-2133 front-->
-- A file belongs to a build when its line is true and the endings of its name fit (§23.2).<!--VR-2134 front-->
+- The line stands before the package clause, with empty lines and comments around it or none.<!--VR-2130 front--> Its words are joined with `&&`, `||`, `!` and parentheses, by the grammar of Go's line `//go:build`: `!` before `&&` before `||`, and a word is letters, digits, `_` and `.`.<!--VR-2131 front-->
+- Known words: the systems and processors of §23.1 (`linux` holds for Android too and `darwin` for iOS, as with the endings of names; the word of a system or a processor whose milestone is not there yet is false), `unix` (Linux, Android, macOS and iOS), the layers (`libc`, `sys`, `hosted`, `freestanding`), `test` (the program of `varemara test`, in every package of it), and `wordsize32` and `wordsize64`.<!--VR-2132 front--> Any other word is a tag of the user, true when `-tags a,b` names it.<!--VR-2133 front--> `-tags` with a known word is an error of the call, and so is one with something that is no word.<!--VR-3297 front-->
+- A file belongs to a build when its line is true and the endings of its name fit (§23.2).<!--VR-2134 front--> An assembly file has the line too, before its first instruction.<!--VR-3298 front--> A file that a command is given by its own name is built whatever its name and its line say.<!--VR-3299 front--> A file that does not belong is not parsed: it may have anything below the line.
+- These are mistakes in a build for every target: a line that the grammar does not have, a second line in a file, a line below the package clause, and a line that is false whatever its words are, each for itself (`linux && !linux`).<!--VR-3296 front--> That two known words never hold together (`linux && darwin`) is not looked for, and neither is a line with more than 16 words.
 - The tags are part of the key of the cache and of the manifest of a build (§22.12).<!--VR-2135 front-->
 
 ### 24.5 Complex numbers
@@ -3489,7 +3493,7 @@ varemara routes -min-errors 90 -min-outcomes 95 ./...
 varemara routes -baseline previous.json -fail-on-regression ./...
 ```
 
-The command runs the selected tests once per package, sharing the evidence between all requested renderers.<!--VR-2920 front--> Follow the build's backend and target selection.<!--VR-2921 front--> Support `-backend native|c`, `-cc`, `-sanitize` and `-sanitize-threads` with §16.1 compatibility rules.<!--VR-2922 front--> `-run` selects tests as in §15 and labels the report filtered.<!--VR-2923 front--> Keep diagnostics and test output separate from machine output.<!--VR-2924 front--> Every format has the same routes, counts and limitations.<!--VR-2925 front-->
+The command runs the selected tests once per package, sharing the evidence between all requested renderers.<!--VR-2920 front--> Follow the build's backend and target selection.<!--VR-2921 front--> Support `-backend native|c`, `-cc`, `-sanitize`, `-sanitize-threads` and `-tags` with §16.1 compatibility rules.<!--VR-2922 front--> `-run` selects tests as in §15 and labels the report filtered.<!--VR-2923 front--> Keep diagnostics and test output separate from machine output.<!--VR-2924 front--> Every format has the same routes, counts and limitations.<!--VR-2925 front-->
 
 **The text.** One line for each route, with its status (`checked`, `ran`, `not run`: §28.9), its route and a place `file:line:column`, as a diagnostic of the compiler has it, so that an editor or a terminal can open it.<!--VR-2926 front--> The routes stand below the tests that ran them, and one that no test ran below the first test that can reach it.<!--VR-2927 front-->
 

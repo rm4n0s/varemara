@@ -33,6 +33,7 @@ func (c *Config) LoadTest(dir string, set *scanner.Set, diags *scanner.Diagnosti
 	mod := try FindModule(dir, set, diags)
 	mod = c.libraryModule(mod, dir)
 	ld := c.newLoader(mod, !filepath.IsAbs(dir), set, diags, a)
+	ld.target.Test = true
 	program := ptr(a, Program{Module: mod})
 	importPath := try ld.pathOf(dir)
 	names := try ld.sources(dir, true)

@@ -8514,3 +8514,21 @@ A debugger that is started somewhere else than in the directory of the module no
 **What changes for a program.** A file `x_linux.vare` belonged to a native build without C alone, and now belongs to every build for Linux; for the old meaning it is `x_sys_linux.vare`. The release notes of 0.13.1 have to say it (step 34.6).
 
 **If you choose otherwise.** `internal/build/{files,target}.go` and `std/vare/load/{files,target}.vare` have all of it.
+
+## 1402. The line `//vare:build`: words, places and what is a mistake (2026-12-22, step 34.2)
+
+**The question.** SPEC §24.4 and the step give the grammar and the words, and leave open: what a known word means in `-tags`, what `test` covers, whether an assembly file and a file that is named on the command line have a line, how far "false whatever its words are" is looked for, and which tools take `-tags`.
+
+**What I chose.**
+- **`-tags` with a word of the compiler is an error** (`BadTags`). `-tags linux` would make a file for Linux a part of a build for macOS. Go takes it. The words of the later milestones (`windows`, `wasip1`, `js`, `riscv64`, `wasm32`) are the compiler's already and false, so that no program uses one as a tag that would get another meaning.
+- **`test` is true in every package of the program of `varemara test`**, those of the library too, and not only in the package under test: a package is one thing in one program.
+- **An assembly file has a line**, as in Go. The files of the runtime's own assembly are chosen by their names alone, since the build picks them one by one (`hasRuntimeObject`).
+- **A file that is named itself (`varemara run x_darwin.vare`) is built whatever its name and line say.** So it was for the names, and Go does the same.
+- **A line that is never true is found by trying every way for its words, up to 16 of them** (65,536 ways). A longer line is not looked at: nobody writes one, and the search doubles with each word.
+- **A line below the package clause is a mistake** of the parser, in both front ends. Go ignores it (and `go vet` reports it).
+- **`varemara routes` takes `-tags` too**: it loads the packages that it builds the tests of, and a file that only one of the two has would make the report wrong. `varemara cant` and `grows` have no `-tags` yet, and read the files of a build without tags. `varemara lsp` reads those as well.
+- **The tags stand in the line "build" of the evidence of a test** (§28.3), so that a report is not compared with one of other tags.
+
+**What is left.** The manifest of a build (§22.12) is step 32.3's: it has to write the tags. In the language server the diagnostic of a wrong name or line is told when the package is loaded, and is gone after a change in another package, until the package is loaded again.
+
+**If you choose otherwise.** `internal/build/constraint.go` and `std/vare/load/constraint.vare` have the words and the rules, and `internal/parser/parser.go` and `std/vare/parser/parser.vare` the place of the line.

@@ -61,7 +61,6 @@ func (ld *loader) prefetch(path string, tests bool, library ...string) (wait fun
 	p := &prefetcher{ld: ld, files: map[fileKey]*parsing{}, seen: map[string]bool{}, free: make(chan struct{}, runtime.GOMAXPROCS(0))}
 	ld.ahead = p
 	if files, err := ld.sources(path, tests); err == nil {
-		ld.stop.at(stopListed)
 		p.visit(files.source)
 	}
 	for _, importPath := range library {
@@ -140,14 +139,21 @@ func (ld *loader) parseFile(key fileKey) (*ast.File, error) {
 	return parser.ParseFile(ld.set.Add(file), ld.diags), nil
 }
 
-// read reads a file, which is not in the set yet.
+// read reads a file, which is not in the set yet, or returns what it read of it
+// before: the line //vare:build of a file is looked at before the file is
+// parsed.
 func (ld *loader) read(key fileKey) (*source.File, error) {
+	if text := ld.texts[key]; text != nil {
+		return &source.File{Name: text.Name, Content: text.Content}, nil
+	}
 	if !key.std {
 		file, err := source.ReadFile(key.name)
-		if err == nil {
-			ld.inputs.file(key.name, file.Content)
+		if err != nil {
+			return nil, err
 		}
-		return file, err
+		ld.inputs.file(key.name, file.Content)
+		ld.keep(key, file)
+		return file, nil
 	}
 	content, err := fs.ReadFile(ld.std, key.name)
 	if err != nil {
@@ -158,7 +164,17 @@ func (ld *loader) read(key fileKey) (*source.File, error) {
 	} else {
 		ld.inputs.stdFile(key.name, content)
 	}
-	return &source.File{Name: "std/" + key.name, Content: content}, nil
+	file := &source.File{Name: "std/" + key.name, Content: content}
+	ld.keep(key, file)
+	return file, nil
+}
+
+// keep keeps the text of a file for the next time that it is read.
+func (ld *loader) keep(key fileKey, file *source.File) {
+	if ld.texts == nil {
+		ld.texts = map[fileKey]*source.File{}
+	}
+	ld.texts[key] = &source.File{Name: file.Name, Content: file.Content}
 }
 
 // moduleDir returns the directory of the package with the import path given
@@ -187,7 +203,7 @@ func (ld *loader) stdSources(importPath string) packageFiles {
 	if importPath == lower.RuntimePath {
 		files.assembly = nil
 	}
-	return files
+	return ld.belonging(files)
 }
 
 // programLibrary are the packages of the library that every program has.

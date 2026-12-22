@@ -45,6 +45,14 @@ type Package struct {
 	stdDir  string   // for a package under test that is one of the library: the directory of the tree that the program is built from, its library too
 }
 
+// target returns what the program of the configuration is built for; tests says
+// that it is the program of the tests of a package.
+func (c *Config) target(tests bool) Target {
+	t := targetOf(c.Target, c.Layer)
+	t.Tags, t.Test = c.Tags, tests
+	return t
+}
+
 // importer returns the import path that the rule of the directories named
 // internal goes by for what p imports: its own, and for an outer test
 // package the one of the package that it tests, whose directory it is in.
@@ -60,6 +68,7 @@ func (p *Package) importer() string {
 type Config struct {
 	Std        fs.FS     // the standard library; the one inside the compiler when nil
 	Target     string    // what the program is for, "<system>/<processor>" of Targets; the machine of the compiler when empty
+	Tags       []string  // the user's words that are true in the lines //vare:build (SPEC §24.4), as ParseTags returns them
 	Layer      string    // the layer to the system; LayerLibc when empty, LayerFreestanding for a target without a system
 	Bench      bool      // the program of LoadTest has the benchmarks of the package too
 	Profile    bool      // the program of LoadTest can write a CPU profile (-cpuprofile): it has the packages runtime/pprof and os (SPEC §25.6)
@@ -157,7 +166,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		target:   targetOf(c.Target, c.Layer),
+		target:   c.target(false),
 		inputs:   c.inputs,
 		timings:  c.timings,
 		stop:     c.stop,
@@ -432,8 +441,9 @@ type loader struct {
 	std    fs.FS
 	target Target
 
-	stdDir string  // the directory on the disk that std is, or "" for the library inside the compiler
-	inputs *inputs // collects what is read, or nil
+	stdDir string                   // the directory on the disk that std is, or "" for the library inside the compiler
+	inputs *inputs                  // collects what is read, or nil
+	texts  map[fileKey]*source.File // the files that were read
 
 	timings *Timings  // measures the stages, or nil
 	stop    *testStop // makes the build wait, or nil
@@ -755,7 +765,7 @@ func hosted(files []*ast.File) bool {
 // sources returns the source files of the package at path on the disk: the
 // file itself, or the files of a directory in the order of their names, with
 // its test files when tests is set. It also returns the assembly files of the
-// directory, and the files whose names are wrong.
+// directory, and the files whose names or lines //vare:build are wrong.
 //
 // It looks at a directory once: prefetch asks first and the loader later, and a
 // file that went away in between is one that cannot be read, and not one that the
@@ -787,6 +797,8 @@ func (ld *loader) sources(path string, tests bool) (files packageFiles, err erro
 	}
 	ld.inputs.dir(path, entries)
 	files = ld.target.list(entries, tests).keys(false, func(name string) string { return filepath.Join(path, name) })
+	ld.stop.at(stopListed)
+	files = ld.belonging(files)
 	if len(files.source)+len(files.wrong) == 0 {
 		return files, errors.New(TagNoSourceFiles, "no source files in the directory", "path", path)
 	}
@@ -804,9 +816,11 @@ func (ld *loader) parse(path string, tests bool) ([]*ast.File, []*asm.Object, er
 }
 
 // parseFiles parses and assembles the files of a package, and reports those
-// whose names are wrong.
+// whose names or lines //vare:build are wrong.
 func (ld *loader) parseFiles(files packageFiles) ([]*ast.File, []*asm.Object, error) {
-	ld.checkNames(files.wrong)
+	for _, w := range files.wrong {
+		ld.diags.Add(ld.set.Add(w.file).Pos(w.at), "%s", w.text)
+	}
 	var trees []*ast.File
 	for _, key := range files.source {
 		tree, err := ld.parseFile(key)

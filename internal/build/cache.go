@@ -272,6 +272,10 @@ func entryName(opts Options, path, id string) string {
 		// every other build is what it was.
 		parts = append(parts, "strict-c")
 	}
+	if len(opts.Loader.Tags) > 0 {
+		// The words of -tags choose files (SPEC §24.4).
+		parts = append(parts, "tags", strings.Join(opts.Loader.Tags, ","))
+	}
 	if opts.Counters {
 		// The program with the counters of statements is another program
 		// (SPEC §22.3): the key of every other build is what it was.

@@ -126,7 +126,15 @@ func (t Target) list(entries []fs.DirEntry, tests bool) listing {
 
 // packageFiles are the files of a package that belong to the build.
 type packageFiles struct {
-	source, assembly, wrong []fileKey
+	source, assembly []fileKey
+	wrong            []wrongFile
+}
+
+// A wrongFile is a file that belongs to no build, since its name or its line
+// //vare:build is wrong.
+type wrongFile struct {
+	file *source.File
+	lineMistake
 }
 
 // keys returns the files of the listing by the names that they are read with,
@@ -139,13 +147,48 @@ func (l listing) keys(std bool, path func(name string) string) packageFiles {
 		}
 		return keys
 	}
-	return packageFiles{source: list(l.source), assembly: list(l.assembly), wrong: list(l.wrong)}
+	files := packageFiles{source: list(l.source), assembly: list(l.assembly)}
+	for _, key := range list(l.wrong) {
+		name := key.name
+		if std {
+			name = "std/" + name
+		}
+		// The mistake is told at the start of the file, which is not read.
+		files.wrong = append(files.wrong, wrongFile{&source.File{Name: name}, lineMistake{0, wrongName(name)}})
+	}
+	return files
+}
+
+// belonging returns the files without those whose line //vare:build is not true
+// in the build, or is wrong. A file that cannot be read stays: reading it again
+// says why.
+func (ld *loader) belonging(files packageFiles) packageFiles {
+	of := func(keys []fileKey) []fileKey {
+		var left []fileKey
+		for _, key := range keys {
+			file, err := ld.read(key)
+			if err != nil {
+				left = append(left, key)
+				continue
+			}
+			ok, wrong := ld.target.belongs(file.Content)
+			if ok {
+				left = append(left, key)
+			}
+			if wrong != nil {
+				files.wrong = append(files.wrong, wrongFile{file, *wrong})
+			}
+		}
+		return left
+	}
+	files.source, files.assembly = of(files.source), of(files.assembly)
+	return files
 }
 
 // Files returns the names of the source files in the directory dir that belong
 // to a build for the target, without test files and without assembly files,
-// and what is wrong with the names that are wrong, each in the order of the
-// directory. It is for the test that compares it with vare/load.FilesOf. It
+// and what is wrong with the files whose names are wrong and then with those
+// whose lines //vare:build are, each in the order of the directory. It is for the test that compares it with vare/load.FilesOf. It
 // fails with the tag PackageReadFailed.
 func (t Target) Files(dir string) (names, wrong []string, err error) {
 	entries, err := os.ReadDir(dir)
@@ -156,7 +199,20 @@ func (t Target) Files(dir string) (names, wrong []string, err error) {
 	for _, name := range l.wrong {
 		wrong = append(wrong, wrongName(name))
 	}
-	return l.source, wrong, nil
+	for _, name := range l.source {
+		content, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", filepath.Join(dir, name))
+		}
+		ok, mistake := t.belongs(content)
+		if ok {
+			names = append(names, name)
+		}
+		if mistake != nil {
+			wrong = append(wrong, mistake.text)
+		}
+	}
+	return names, wrong, nil
 }
 
 // wrongName is the message for a file whose name readEndings found wrong.
@@ -165,16 +221,4 @@ func wrongName(name string) string {
 	base := strings.TrimSuffix(strings.TrimSuffix(name, filepath.Ext(name)), "_test")
 	_, wrong := readEndings(base)
 	return "the name " + name + " has " + wrong + ": a name ends in a layer, a system and a processor, one of each at most and in this order (SPEC §23.2)"
-}
-
-// checkNames reports the files whose names are wrong, at their start: what is in
-// them is not read.
-func (ld *loader) checkNames(files []fileKey) {
-	for _, key := range files {
-		name := key.name
-		if key.std {
-			name = "std/" + name
-		}
-		ld.diags.Add(ld.set.Add(&source.File{Name: name}).Pos(0), "%s", wrongName(name))
-	}
 }

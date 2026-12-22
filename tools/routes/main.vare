@@ -1,7 +1,7 @@
 // Command routes is "varemara routes" (SPEC §28.4 and §28.9, steps 62.1 to 63.8): which routes of the
 // errors and the outcomes of a selection of packages its tests checked, ran, and did not run.
 //
-//	varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run text] [-limit N]
+//	varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-tags a,b] [-run text] [-limit N]
 //	                [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file]
 //	                [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]
 //
@@ -79,7 +79,7 @@ const (
 	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
 )
 
-const usage = "usage: varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run text] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]"
+const usage = "usage: varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-tags a,b] [-run text] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -101,9 +101,9 @@ func say(w io.Writer, s string) {
 
 // A config is what the flags ask for.
 type config struct {
-	test   []string // the flags that go to "varemara test"
-	layer  string   // the layer to the system that the tests are built for (layerOf)
-	run    string   // the filter of the tests
+	test   []string    // the flags that go to "varemara test"
+	build  load.Config // which files the tests are built with: the layer to the system (layerOf), and the words of -tags
+	run    string      // the filter of the tests
 	limit  int
 	detail text.Detail
 	fn     string        // the name of -func, or ""
@@ -146,13 +146,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	inv := model.NewInventory()
 	defer inv.Free()
 	sources := make(map[string]string)
-	list, ok := loadSelection(inv, patterns, sources, conf.layer, conf.limit, stderr)
+	list, ok := loadSelection(inv, patterns, sources, conf.build, conf.limit, stderr)
 	if !ok {
 		return exitError
 	}
 	// The program of the tests of each package, and the routes that start at them.
 	for _, p := range list {
-		if p.tests && !loadTests(inv, p.dir, conf.layer, conf.limit, nil, stderr) {
+		if p.tests && !loadTests(inv, p.dir, conf.build, conf.limit, nil, stderr) {
 			say(stderr, strings.Concat(context.temp, "routes: the tests of ", p.path, " did not run\n"))
 			return exitError
 		}
@@ -234,7 +234,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		streams = append(streams, s)
 		failed = failed || code != exitOK
 		// What the tests entered through a call that does not say its function starts routes too.
-		if found := evidence.Entered(inv, s); len(found) > 0 && !loadTests(inv, p.dir, conf.layer, conf.limit, found, stderr) {
+		if found := evidence.Entered(inv, s); len(found) > 0 && !loadTests(inv, p.dir, conf.build, conf.limit, found, stderr) {
 			return exitError
 		}
 	}
@@ -452,7 +452,7 @@ func inside(dir, root string) bool {
 // and the routes of their functions main to inv, and the hash of the source of each to sources, and
 // returns them in the order of their import paths. A mistake is written to stderr, and false
 // returned. What was loaded goes with the function.
-func loadSelection(inv *model.Inventory, patterns []string, sources map[string]string, layer string, limit int, stderr io.Writer) ([]pkg, bool) {
+func loadSelection(inv *model.Inventory, patterns []string, sources map[string]string, build load.Config, limit int, stderr io.Writer) ([]pkg, bool) {
 	keep := context.allocator
 	arena := mem.NewArena(arenaChunk, keep)
 	if arena == nil {
@@ -471,7 +471,7 @@ func loadSelection(inv *model.Inventory, patterns []string, sources map[string]s
 	context.allocator, context.temp = arena.Allocator(), scratch.Allocator()
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
-	lc := load.Config{Layer: layer}
+	lc := build
 	programs, err := lc.LoadPatterns(patterns, set, diags)
 	// What is written to stderr may stay longer than what was loaded.
 	context.allocator = keep
@@ -508,7 +508,7 @@ func loadSelection(inv *model.Inventory, patterns []string, sources map[string]s
 // loadTests loads the program of the tests of the package in dir and adds the routes that start at
 // them to inv, or, when found is not nil, those of the functions that the tests ran as entries. A
 // mistake is written to stderr, and false returned. What was loaded goes with the function.
-func loadTests(inv *model.Inventory, dir, layer string, limit int, found []model.Found, stderr io.Writer) bool {
+func loadTests(inv *model.Inventory, dir string, build load.Config, limit int, found []model.Found, stderr io.Writer) bool {
 	keep := context.allocator
 	arena := mem.NewArena(arenaChunk, keep)
 	if arena == nil {
@@ -527,7 +527,7 @@ func loadTests(inv *model.Inventory, dir, layer string, limit int, found []model
 	context.allocator, context.temp = arena.Allocator(), scratch.Allocator()
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
-	lc := load.Config{Layer: layer}
+	lc := build
 	program, err := lc.LoadTest(dir, set, diags)
 	context.allocator = keep // as in loadSelection
 	if !loadedWell(set, diags, err, stderr) {
@@ -639,6 +639,19 @@ flags:
 				conf.run = v
 			}
 			test = append(test, strings.Concat(context.allocator, "-", name), v)
+		case "tags":
+			v, ok := value(name)
+			if !ok {
+				return conf, nil, false
+			}
+			tags, err := load.ParseTags(v)
+			if err != nil {
+				word, _ := err.String("word")
+				say(stderr, strings.Concat(context.temp, "routes: ", err.Message, ": ", strconv.Quote(word, context.temp), "\n"))
+				return conf, nil, false
+			}
+			conf.build.Tags = tags
+			test = append(test, "-tags", v)
 		case "sanitize", "sanitize-threads":
 			test = append(test, strings.Concat(context.allocator, "-", name))
 		case "errors":
@@ -712,7 +725,7 @@ flags:
 		}
 	}
 	conf.test = test[:]
-	conf.layer = layerOf(conf.test)
+	conf.build.Layer, conf.build.Test = layerOf(conf.test), true
 	var gates [dynamic]policy.Gate
 	if minErrors >= 0 {
 		gates = append(gates, policy.Errors(minErrors))
