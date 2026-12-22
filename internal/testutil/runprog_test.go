@@ -211,11 +211,13 @@ func TestRunProgram(t *testing.T) {
 	}
 }
 
-// racy is a program whose two threads add to one number without a lock. Each
-// waits for the other behind a barrier before it adds, so that the two always
-// add at the same time: a thread that has added all of its 1000 times before
-// the other has begun is no race, and the thread sanitizer says so.
-const racy = `// Two threads and one number, with no care taken.
+// racy is a program whose two threads add to the same numbers without a lock.
+// Each waits for the other behind a barrier before it adds, so that the two
+// always add at the same time: a thread that has added to all 1000 numbers
+// before the other has begun is no race, and the thread sanitizer says so.
+const racy = `// Two threads and the same numbers, with no care taken. One goes through them
+// from the front and one from the back, so that they are not at the same number
+// at the same moment: the thread sanitizer does not see two uses at once.
 package main
 
 import (
@@ -225,25 +227,28 @@ import (
 
 var ready atomic.Int32
 
-func count(n *int) cant NoNumber {
+func count(n *[1000]int, back bool) cant NoNumber {
 	if n == nil {
 		fail NoNumber("no number to count in")
 	}
 	ready.Add(1)
 	for ready.Load() < 2 {
 	}
-	for i := 0; i < 1000; i++ {
-		*n++
+	for i := range n {
+		if back {
+			i = len(n) - 1 - i
+		}
+		n[i]++
 	}
 }
 
 func main() {
-	n := new(int)
+	n := new([1000]int)
 	defer free(n)
 	var threads [2]*thread.Thread
 	for i := 0; i < 2; i++ {
 		t, err := thread.Start(func() cant {
-			try count(n)
+			try count(n, i == 1)
 		})
 		if err != nil {
 			println("no thread:", err)
@@ -371,10 +376,8 @@ func TestThreadVariant(t *testing.T) {
 	}
 	// The thread sanitizer reports the two threads, and the program
 	// ends with the code of a report. It does not see every race in every
-	// run (a run of this program in some twenty has no report, with the
-	// threads at the same time, in the compiler of step 26.2 as in the one
-	// of step 26.9), so the program is run again, up to five times, until
-	// there is one: a program that has none in five runs is not racy for it.
+	// run, so the program is run again, up to five times, until there is one:
+	// a program that has none in five runs is not racy for it.
 	want := Expectation{Output: []byte("counted\n"), Exit: 66, Stderr: []string{"WARNING: ThreadSanitizer: data race..."}}
 	for attempt := 1; ; attempt++ {
 		got = BuildAndRun(t, compiler, dir, variants[len(variants)-1])
