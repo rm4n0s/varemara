@@ -13,6 +13,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // cacheProgram writes a module with two packages and returns the directory
@@ -473,6 +474,9 @@ func TestCacheCounters(t *testing.T) {
 	if entryName(Options{}, "app", id) == entryName(Options{Counters: true}, "app", id) {
 		t.Error("a program with counters has the entry of the one without them")
 	}
+	if entryName(Options{Counters: true}, "app", id) == entryName(Options{Counters: true, CoverPkgs: []string{"strings"}}, "app", id) {
+		t.Error("a program with the counters of -coverpkg has the entry of the one without them")
+	}
 	abs, err := filepath.Abs("app")
 	if err != nil {
 		t.Fatal(err)
@@ -483,5 +487,72 @@ func TestCacheCounters(t *testing.T) {
 	}
 	if got := entryName(Options{Test: true}, "app", id); got != hashOf(old) {
 		t.Errorf("the entry of a test without counters is %s, want %s", got, hashOf(old))
+	}
+}
+
+// TestCoverPackages builds programs with the counters of statements and
+// -coverpkg (step 27.8, SPEC §22.3): a package of the library that the
+// program has gets counters, the files of the runtime that keep them get
+// none, and a package that the program does not have fails the build with
+// CoverPackageNotInProgram.
+// covers: VR-1947
+func TestCoverPackages(t *testing.T) {
+	tests := []struct {
+		name      string
+		pkgs      []string
+		test      bool
+		want      []string // files that get counters, by their base name
+		wantNot   []string
+		wantRoute string
+	}{
+		{"the module of the program", nil, false, []string{"main.vare"}, []string{"alloc.vare", "cover.vare"}, ""},
+		{"the package under test", nil, true, []string{"game.vare"}, []string{"game_test.vare"}, ""},
+		{"and the runtime", []string{"runtime"}, true, []string{"game.vare", "alloc.vare"}, []string{"cover.vare", "cover_hosted.vare"}, ""},
+		{"a package that the program does not have", []string{"nothing/here"}, false, nil, nil, "coverFiles.CoverPackageNotInProgram"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			var diags source.Diagnostics
+			conf := &Config{}
+			var pkgs []*Package
+			var err error
+			if tt.test {
+				pkgs, err = conf.LoadTest(vtestdata+"10.1-grow", set, &diags)
+			} else {
+				pkgs, err = conf.LoadProgram("../../testdata/run/10.1-outcomes", set, &diags)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			files, err := coverFiles(pkgs, set, tt.test, tt.pkgs)
+			if tt.wantRoute != "" {
+				appErr, ok := errors.FromError(err)
+				if !ok {
+					t.Fatalf("expected *errors.Error, got %T", err)
+				}
+				if !appErr.HasRoute(tt.wantRoute) {
+					t.Errorf("unexpected failure path: %s", appErr.Route())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			bases := map[string]bool{}
+			for name := range files {
+				bases[filepath.Base(name)] = true
+			}
+			for _, w := range tt.want {
+				if !bases[w] {
+					t.Errorf("%s has no counters", w)
+				}
+			}
+			for _, w := range tt.wantNot {
+				if bases[w] {
+					t.Errorf("%s has counters", w)
+				}
+			}
+		})
 	}
 }

@@ -1,6 +1,8 @@
 package lower
 
 import (
+	"sort"
+
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/ast"
@@ -16,7 +18,11 @@ import (
 // (the global runtime.cover_counters), which is added to by an atomic
 // operation, so that a program with threads has no race in its counters. The
 // program has a table with the position of each as constant data
-// (runtime.cover_positions); nothing is written when the program ends.
+// (runtime.cover_positions), sorted by file, line and column, with the number
+// of statements that it counts. In a program on a system, the body of
+// runtime.coverEnd, which the end of the program calls, is a call of
+// runtime.coverWrite, which writes them out (std/runtime/cover_hosted.vare,
+// SPEC §22.3); in every other program it does nothing.
 //
 // A counter is made for each position once: the instances of a generic
 // function share the counters of its source. Only the functions that the
@@ -28,11 +34,30 @@ import (
 // CoverPos is the place of the statements that one counter counts: the file as
 // the program names it in a trace (Options.Files), the line and the column of
 // the first statement and the line and the column of the end of the last, both
-// from 1. The end is the first position after the statement.
+// from 1. The end is the first position after the statement. Stmts is how
+// many statements the run has, the statements inside them not counted: they
+// are in runs of their own.
 type CoverPos struct {
 	File            string
 	Line, Col       int
 	EndLine, EndCol int
+	Stmts           int
+}
+
+// coverLess orders the places of counters by file, then by their start, then
+// by their end: the order of the table and of a profile.
+func coverLess(a, b CoverPos) bool {
+	switch {
+	case a.File != b.File:
+		return a.File < b.File
+	case a.Line != b.Line:
+		return a.Line < b.Line
+	case a.Col != b.Col:
+		return a.Col < b.Col
+	case a.EndLine != b.EndLine:
+		return a.EndLine < b.EndLine
+	}
+	return a.EndCol < b.EndCol
 }
 
 // coverOn reports whether the program has counters at all.
@@ -63,13 +88,13 @@ func (l *lowerer) counter(rest []ast.Stmt) {
 	}
 	run := rest[:last+1]
 	// A run of nothing but empty statements has nothing to count.
-	real := false
+	stmts := 0
 	for _, s := range run {
 		if _, empty := s.(*ast.EmptyStmt); !empty {
-			real = true
+			stmts++
 		}
 	}
-	if !real {
+	if stmts == 0 {
 		return
 	}
 	from := l.set.Position(run[0].Pos())
@@ -77,7 +102,7 @@ func (l *lowerer) counter(rest []ast.Stmt) {
 	if !from.IsValid() || !l.opts.CoverFiles[from.File] {
 		return
 	}
-	pos := CoverPos{File: l.fileName(from.File), Line: from.Line, Col: from.Col, EndLine: to.Line, EndCol: to.Col}
+	pos := CoverPos{File: l.fileName(from.File), Line: from.Line, Col: from.Col, EndLine: to.Line, EndCol: to.Col, Stmts: stmts}
 	id, ok := l.coverIDs[pos]
 	if !ok {
 		if l.coverIDs == nil {
@@ -86,9 +111,14 @@ func (l *lowerer) counter(rest []ast.Stmt) {
 		id = len(l.prog.Counters)
 		l.prog.Counters = append(l.prog.Counters, pos)
 		l.coverIDs[pos] = id
+		l.coverRefs = append(l.coverRefs, nil)
 	}
 	g := l.counterGlobal()
-	addr := &AddrOf{X: &IndexOf{X: &GlobalRef{Global: g}, Index: intConst(int64(id))}}
+	// The number is the place of the counter in the order of the lowering,
+	// until writeCover sorts the table and gives it its place there.
+	index := intConst(int64(id))
+	l.coverRefs[id] = append(l.coverRefs[id], index)
+	addr := &AddrOf{X: &IndexOf{X: &GlobalRef{Global: g}, Index: index}}
 	l.emit(&Atomic{At: run[0].Pos(), Op: AtomicAdd, Addr: addr, Args: []Expr{&Const{Typ: Uint64Type, Bits: 1}}})
 }
 
@@ -141,11 +171,48 @@ func (l *lowerer) counterGlobal() *Global {
 
 // coverPosType is the struct of one entry of the table of positions
 // (runtime.coverPositions): the file, then the line and the column of the
-// start and of the end.
+// start and of the end, and the number of statements.
 func (l *lowerer) coverPosType() *Struct {
-	st := &Struct{Name: l.unique(RuntimePath+"_coverPos", "the place of the statements of a counter"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}, {"EndLine", IntType}, {"EndCol", IntType}}}
+	st := &Struct{Name: l.unique(RuntimePath+"_coverPos", "the place of the statements of a counter"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}, {"EndLine", IntType}, {"EndCol", IntType}, {"Stmts", IntType}}}
 	l.prog.Types = append(l.prog.Types, st)
 	return st
+}
+
+// sortCounters puts the table of the counters in the order of coverLess, and
+// gives each counter that the lowering wrote the number of its place there.
+func (l *lowerer) sortCounters() {
+	order := make([]int, len(l.prog.Counters))
+	for i := range order {
+		order[i] = i
+	}
+	sort.Slice(order, func(i, j int) bool { return coverLess(l.prog.Counters[order[i]], l.prog.Counters[order[j]]) })
+	sorted := make([]CoverPos, len(order))
+	for to, from := range order {
+		sorted[to] = l.prog.Counters[from]
+		for _, c := range l.coverRefs[from] {
+			c.Bits = uint64(to)
+		}
+	}
+	l.prog.Counters = sorted
+}
+
+// writeCoverEnd writes the body of runtime.coverEnd in a program with
+// counters on a system, also one where no file is counted: a call of
+// runtime.coverWrite, which writes the profile (std/runtime,
+// cover_hosted.vare). Every other program keeps the body that does nothing.
+func (l *lowerer) writeCoverEnd() {
+	if end := l.bySymbol[RuntimePath+"_coverEnd"]; end != nil && l.coverWrite != nil && l.reached(end) {
+		if end.Result != nil || len(end.Params) != 1 {
+			if l.err == nil {
+				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
+					"function", end.Name, "have", signatureString(end.Result, paramTypes(end.Params)), "want", signatureString(nil, []Type{ContextPtr}))
+			}
+			return
+		}
+		end.Locals = nil
+		ctx := &Load{X: &LocalRef{Local: end.Params[0]}}
+		end.Body = []Stmt{&CallStmt{At: end.Pos, Fn: &FuncAddr{Fn: l.coverWrite}, Args: []Expr{ctx}}, &Return{At: end.Pos}}
+	}
 }
 
 // writeCover writes the length of the array of counters and the bodies of
@@ -155,8 +222,12 @@ func (l *lowerer) coverPosType() *Struct {
 // the runtime says that there are none (a program without counters keeps those
 // bodies), and what is not reached is not written.
 func (l *lowerer) writeCover() {
+	if l.coverOn() {
+		l.writeCoverEnd()
+	}
 	if l.counters != nil {
 		l.counters.Type.(*Array).Len = int64(len(l.prog.Counters))
+		l.sortCounters()
 	}
 	count := l.bySymbol[RuntimePath+"_coverCount"]
 	words := l.bySymbol[RuntimePath+"_coverCounters"]
@@ -183,7 +254,7 @@ func (l *lowerer) writeCover() {
 	arr := &Array{Len: int64(len(l.prog.Counters)), Elem: st}
 	elems := make([]Static, len(l.prog.Counters))
 	for i, p := range l.prog.Counters {
-		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col)), intConst(int64(p.EndLine)), intConst(int64(p.EndCol))}}
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col)), intConst(int64(p.EndLine)), intConst(int64(p.EndCol)), intConst(int64(p.Stmts))}}
 	}
 	g := &Global{
 		Symbol:   l.symbol(RuntimePath+"_cover_positions", "the places of the counters"),

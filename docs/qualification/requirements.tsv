@@ -2506,7 +2506,7 @@ VR-2339	25.4	front	in force	The line `fuzz: elapsed: ...` is written at the star
 VR-2340	25.4	front	in force	its numbers are the time, the inputs run, the rate, the inputs that reached something new in this run and the size of the set (the seeds and the files included).
 VR-2341	25.4	both	in force	`CoverCount`, `CoverCounter`, `CoverPosition` with the file, the lines and the columns of each as constant data, and `CoverReached`, the number of counters that are not zero).
 VR-2342	25.4	front	in force	The option is a part of the key of the cache;
-VR-2343	25.4	both	in force	without it nothing changes in the program, and nothing is written when the program ends.
+VR-2343	25.4	both	in force	without it nothing changes in the program.
 VR-2344	25.5	native	in force	the lines, the functions, the variables with their places, and the types.
 VR-2345	25.5	front	in force	`build` writes it; `run` and `test` do not, to stay fast; `-debug` and `-no-debug` say otherwise.
 VR-2346	25.5	front	in force	A build with `-checked` writes none (§22.4).
@@ -3299,3 +3299,4 @@ VR-3132	25.9	front	in force	Where the machine has `setsid`, a program and the pr
 VR-3133	25.9	front	in force	The page loads nothing from another server.
 VR-3134	5	front	in force	As in Go, with these differences.
 VR-3135	7	front	in force	Go's, with these differences.
+VR-3136	22.3	both	in force	`-coverpkg <import paths>` | more packages that get counters, separated by commas, those of the library too (`-coverpkg runtime`); without it the packages of the program's own module get them, and with `test` the package under test

@@ -1,0 +1,15 @@
+// A program with counters that os.Exit ends writes its profile too (step
+// 27.8, SPEC §22.3), although no deferred call runs.
+// covers: VR-1949
+package main
+
+import "os"
+
+func main() {
+	defer println("never printed")
+	println("before")
+	if len(os.Args) < 5 {
+		os.Exit(3)
+	}
+	println("after")
+}

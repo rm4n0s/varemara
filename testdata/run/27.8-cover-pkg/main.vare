@@ -1,0 +1,12 @@
+// -coverpkg (step 27.8, SPEC §22.3): a package of the library that the flag
+// names gets counters too, besides the program's own module. Only what the
+// program reaches is lowered, so the profile has the runs of RuneLen and of
+// nothing else of unicode/utf8.
+// covers: VR-3136
+package main
+
+import "unicode/utf8"
+
+func main() {
+	println(utf8.RuneLen('a'), utf8.RuneLen('é'))
+}

@@ -26,7 +26,12 @@ const (
 	simdFile       = "simd"        // the program has vectors: it is built with -no-simd too
 	cpuFile        = "cpu"         // features that the processor needs for the program, as -cpu takes them: without one the test is skipped
 	skipNativeFile = "skip-native" // the native backend cannot build the program yet; the file names the step after which it can
+	wantCoverFile  = "want.cover"  // the profile of its counters (SPEC §22.3): the program is run with VAREMARA_COVER_FILE, and its flags have -cover
 )
+
+// coverFileVar is the variable of the environment that names the file that a
+// program built with -cover writes its profile to (SPEC §22.3).
+const coverFileVar = "VAREMARA_COVER_FILE"
 
 // PrintFDVar is the variable of the environment that sends print and
 // println of a Varemara program to the standard output (SPEC §4.4). The
@@ -292,6 +297,7 @@ type Expectation struct {
 	Output []byte   // the standard output, byte for byte
 	Exit   int      // the exit code
 	Stderr []string // lines that the standard error output has, each as a whole line; when there is none, it is empty
+	Cover  []byte   // the profile of the counters, byte for byte, when the program has a file want.cover; nil otherwise
 }
 
 // An Outcome is what a run of a test program did.
@@ -299,11 +305,13 @@ type Outcome struct {
 	Output []byte
 	Exit   int
 	Stderr []byte
+	Cover  []byte // the profile that the program wrote, when it has a file want.cover
 }
 
-// ReadExpectation reads the files want.txt, want.exit and want.stderr of
-// the test program in dir. A file that is not there expects nothing: no
-// output, the exit code 0, an empty standard error output.
+// ReadExpectation reads the files want.txt, want.exit, want.stderr and
+// want.cover of the test program in dir. A file that is not there expects
+// nothing: no output, the exit code 0, an empty standard error output, no
+// profile.
 func ReadExpectation(t testing.TB, dir string) Expectation {
 	t.Helper()
 	var want Expectation
@@ -320,6 +328,7 @@ func ReadExpectation(t testing.TB, dir string) Expectation {
 			want.Stderr = append(want.Stderr, line)
 		}
 	}
+	want.Cover = readOptional(t, filepath.Join(dir, wantCoverFile))
 	return want
 }
 
@@ -340,6 +349,9 @@ func Compare(want Expectation, got Outcome) []string {
 	var diffs []string
 	if !bytes.Equal(want.Output, got.Output) {
 		diffs = append(diffs, "standard output:\n--- got\n"+string(got.Output)+"--- want\n"+string(want.Output)+"---")
+	}
+	if want.Cover != nil && !bytes.Equal(want.Cover, got.Cover) {
+		diffs = append(diffs, "profile of the counters:\n--- got\n"+string(got.Cover)+"--- want\n"+string(want.Cover)+"---")
 	}
 	if want.Exit != got.Exit {
 		diffs = append(diffs, "exit code: got "+strconv.Itoa(got.Exit)+", want "+strconv.Itoa(want.Exit))
@@ -451,6 +463,12 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("timeout", "-k", "5", "60", program)
 	cmd.Env = append(os.Environ(), PrintFDVar)
+	// A program with a profile to compare writes it next to itself.
+	profile := ""
+	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
+		profile = filepath.Join(filepath.Dir(program), "cover.out")
+		cmd.Env = append(cmd.Env, coverFileVar+"="+profile)
+	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
@@ -459,7 +477,11 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	// Wait fails for every program that does not end with 0: what the
 	// program did is in its state.
 	_ = cmd.Wait()
-	return Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+	got := Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+	if profile != "" {
+		got.Cover = readOptional(t, profile)
+	}
+	return got
 }
 
 // Native reports whether this machine is one that the native backend writes
@@ -527,9 +549,15 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 }
 
 // writeExpectation writes want.txt and want.exit of the test program in
-// dir from the run got. An exit code of 0 has no file.
+// dir from the run got, and want.cover when the program has one. An exit code
+// of 0 has no file.
 func writeExpectation(t testing.TB, dir string, got Outcome) {
 	t.Helper()
+	if got.Cover != nil {
+		if err := os.WriteFile(filepath.Join(dir, wantCoverFile), got.Cover, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(dir, wantOutputFile), got.Output, 0o644); err != nil {
 		t.Fatal(err)
 	}

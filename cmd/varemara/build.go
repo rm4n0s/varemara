@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,6 +48,13 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	// For the tests of the compiler: a native program over the C library
 	// although it uses no C.
 	layer := fs.String("layer", "", "")
+	// The counters of statements (SPEC §22.3, cover.go).
+	cover := fs.Bool("cover", false, "")
+	coverMode := fs.String("covermode", "", "")
+	coverPkg := fs.String("coverpkg", "", "")
+	if command != "build" {
+		fs.String("coverprofile", "", "")
+	}
 	base := ""
 	switch command {
 	case "build":
@@ -83,6 +91,13 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 			return opts, nil, err
 		}
 	}
+	if *coverMode != "" && !isCoverMode(*coverMode) {
+		return opts, nil, errors.New(tagCoverMode, "-covermode takes "+strings.Join(coverModes, ", "), "command", command, "covermode", *coverMode)
+	}
+	// Each flag of the counters asks for them, as in Go.
+	profile := fs.Lookup("coverprofile")
+	opts.Counters = *cover || *coverMode != "" || *coverPkg != "" || profile != nil && profile.Value.String() != ""
+	opts.CoverPkgs = coverPackages(*coverPkg)
 	if *debug && *noDebug {
 		return opts, nil, errors.New(tagBuildUsage, "-debug and -no-debug cannot be used together", "command", command)
 	}
@@ -299,7 +314,42 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 		return code, err
 	}
 
-	return runProgram(opts.Output, "", programArgs, nil, stdout, stderr)
+	var env []string
+	if file := fs.Lookup("coverprofile").Value.String(); file != "" {
+		if env, err = coverEnv(nil, file); err != nil {
+			return exitError, err
+		}
+	}
+	return runProgram(opts.Output, "", programArgs, env, stdout, stderr)
+}
+
+// coverPackages returns the import paths of the list of -coverpkg, separated
+// by commas, sorted and each once: the key of the cache does not depend on
+// how the list was written.
+func coverPackages(list string) []string {
+	var paths []string
+	for _, p := range strings.Split(list, ",") {
+		if p = strings.TrimSpace(p); p != "" && !slices.Contains(paths, p) {
+			paths = append(paths, p)
+		}
+	}
+	slices.Sort(paths)
+	return paths
+}
+
+// coverEnv returns the environment env (the compiler's when nil) with the
+// variable that tells a program with counters where to write its profile, the
+// file path made absolute, since a test runs in the directory of its package.
+// It fails with ProfilePath when the directory of the process cannot be read.
+func coverEnv(env []string, file string) ([]string, error) {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return nil, errors.NewErr(tagProfilePath, err).SetMetadata("flag", "-coverprofile", "file", file)
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	return append(slices.Clip(env), coverFileVariable+"="+abs), nil
 }
 
 // runProgram runs the program at path in the directory dir, or in the

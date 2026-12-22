@@ -1,0 +1,125 @@
+package runtime
+
+import "unsafe"
+
+// The profile of the counters of statements (SPEC §22.3, step 27.8). A program
+// that was built with -cover writes its counters when it ends, by its main
+// returning, os.Exit or a panic, to the file that the variable
+// VAREMARA_COVER_FILE of its environment names, and nowhere without it: a
+// line "mode: statement", then a line for each counter, in the order of the
+// table, which the compiler sorted by file, line and column:
+//
+//	<file>:<line>.<col>,<end line>.<end col> <statements> <count>
+//
+// The functions of this file and of cover.vare get no counters themselves,
+// also when -coverpkg names the package runtime (internal/build, coverFiles).
+
+// coverEnded is 1 once the profile was written, by the first thread that ended
+// the program.
+var coverEnded uint32
+
+// coverVariable is the name of the variable of the environment with the path
+// of the profile, and the "=" behind it.
+const coverVariable = "VAREMARA_COVER_FILE="
+
+// coverWrite writes the profile, once, when the environment names a file, also
+// when nothing of the program is counted (its first line alone). The
+// body of coverEnd that the compiler writes for a program with counters calls
+// it (cover.vare). What cannot be written is dropped: the program ends either
+// way.
+func coverWrite() {
+	n := coverCount()
+	if atomicSwapUint32(&coverEnded, 1) != 0 {
+		return
+	}
+	path := coverPath()
+	if path == nil {
+		return
+	}
+	fd, errno := FileOpen(path, O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0o644)
+	if errno != 0 {
+		return
+	}
+	var out coverOut
+	out.fd = int32(fd)
+	out.text("mode: statement\n")
+	for i := 0; i < n; i++ {
+		file, line, col, endLine, endCol := CoverPosition(i)
+		out.text(file)
+		out.text(":")
+		out.number(uint64(line))
+		out.text(".")
+		out.number(uint64(col))
+		out.text(",")
+		out.number(uint64(endLine))
+		out.text(".")
+		out.number(uint64(endCol))
+		out.text(" ")
+		out.number(uint64(coverStatements(i)))
+		out.text(" ")
+		out.number(CoverCounter(i))
+		out.text("\n")
+	}
+	out.flush()
+	FileClose(fd)
+}
+
+// coverPath returns the value of VAREMARA_COVER_FILE, with the zero that ends
+// it, or nil when the environment does not have the variable or it is empty.
+func coverPath() *byte {
+	if argv == nil {
+		return nil
+	}
+	for i := 0; envAt(i) != nil; i++ {
+		p := unsafe.Pointer(envAt(i))
+		k := 0
+		for k < len(coverVariable) && *(*byte)(unsafe.Add(p, k)) == coverVariable[k] {
+			k++
+		}
+		if k == len(coverVariable) && *(*byte)(unsafe.Add(p, k)) != 0 {
+			return (*byte)(unsafe.Add(p, k))
+		}
+	}
+	return nil
+}
+
+// A coverOut gathers the text of the profile, and writes it to its file a
+// buffer at a time.
+type coverOut struct {
+	fd  int32
+	n   int
+	buf [4096]byte
+}
+
+// text adds the bytes of s.
+//
+// vet:borrow s
+func (o *coverOut) text(s string) {
+	for i := 0; i < len(s); i++ {
+		if o.n == len(o.buf) {
+			o.flush()
+		}
+		o.buf[o.n] = s[i]
+		o.n++
+	}
+}
+
+// number adds v in base 10.
+func (o *coverOut) number(v uint64) {
+	var digits [21]byte
+	for i := formatUint(&digits, v); i < len(digits); i++ {
+		if o.n == len(o.buf) {
+			o.flush()
+		}
+		o.buf[o.n] = digits[i]
+		o.n++
+	}
+}
+
+// flush writes what was gathered.
+func (o *coverOut) flush() {
+	if o.n > 0 {
+		osWrite(o.fd, unsafe.Pointer(&o.buf[0]), o.n)
+	}
+	o.n = 0
+}

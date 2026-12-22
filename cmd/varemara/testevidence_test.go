@@ -35,7 +35,7 @@ func TestEvidenceErrors(t *testing.T) {
 		{"a limit that is no number", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-evidence-limit", "many", evidenceData + "notests"}, tagEvidenceLimit, "dispatch->cmdTest->evidenceArgs.EvidenceLimit"},
 		{"a limit below 0", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-evidence-limit", "-1", evidenceData + "notests"}, tagEvidenceLimit, "dispatch->cmdTest->evidenceArgs.EvidenceLimit"},
 		{"with -fuzz", []string{"test", "-evidence", filepath.Join(t.TempDir(), "s"), "-fuzz", "FuzzX", evidenceData + "notests"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
-		{"a file in no directory", []string{"test", "-backend", "native", "-evidence", filepath.Join(t.TempDir(), "no", "such", "s"), evidenceData + "notests"}, tagEvidenceFile, "dispatch->cmdTest->testPackage->testPackage.func2->runTests.EvidenceFile"},
+		{"a file in no directory", []string{"test", "-backend", "native", "-evidence", filepath.Join(t.TempDir(), "no", "such", "s"), evidenceData + "notests"}, tagEvidenceFile, "dispatch->cmdTest->testPackage->testReport->testReport.func1->runTests.EvidenceFile"},
 		{"a directory below a file", []string{"test", "-backend", "native", "-evidence", filepath.Join(notADir, "streams"), evidenceData + "..."}, tagEvidenceDir, "dispatch->cmdTest->testPackages.EvidenceDir"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

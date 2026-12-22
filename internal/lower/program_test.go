@@ -515,7 +515,8 @@ func main() {
 // the option CoverFiles (SPEC §22.3, §25.4, step 42.11): a counter in front of
 // each run of statements that are always executed together, as an atomic addition to a word of the array of the counters. The golden file cover.lir
 // is that dump; main.lir, of the same program without the option, has none;
-// cover.table has the table of the places of the counters (Program.Counters).
+// cover.table has the table of the places of the counters (Program.Counters),
+// sorted by line and column, each with its number of statements (step 27.8).
 // covers: VR-2474
 func TestCoverGolden(t *testing.T) {
 	const dir = "../../testdata/lower/cover"
@@ -524,7 +525,7 @@ func TestCoverGolden(t *testing.T) {
 	prog, _ := loadProgramWith(t, dir, opts)
 	var table strings.Builder
 	for i, c := range prog.Counters {
-		fmt.Fprintf(&table, "%d %s:%d:%d-%d:%d\n", i, filepath.Base(c.File), c.Line, c.Col, c.EndLine, c.EndCol)
+		fmt.Fprintf(&table, "%d %s:%d:%d-%d:%d %d\n", i, filepath.Base(c.File), c.Line, c.Col, c.EndLine, c.EndCol, c.Stmts)
 	}
 	golden := filepath.Join(dir, "cover.table")
 	if *update {

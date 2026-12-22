@@ -86,6 +86,8 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 		return cmdDestiny(rest, stdout, stderr)
 	case "dev":
 		return cmdDev(rest, stdout, stderr)
+	case "cover":
+		return cmdCover(rest, stdout, stderr)
 	case "version":
 		return exitOK, cmdVersion(stdout)
 	}

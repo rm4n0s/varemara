@@ -1,0 +1,15 @@
+package shapes
+
+import "testing"
+
+// TestArea asks for the area of rectangles only: the branch of the square is
+// not taken, and the report says 75.0% of the statements.
+// covers: VR-1947 VR-1949
+func TestArea(t *testing.T) {
+	if got := Area(2, 3); got != 6 {
+		t.Errorf("Area(2, 3) = %d", got)
+	}
+	if got := Perimeter(2, 3); got != 10 {
+		t.Errorf("Perimeter(2, 3) = %d", got)
+	}
+}

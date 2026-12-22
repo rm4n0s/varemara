@@ -256,7 +256,9 @@ type lowerer struct {
 	siteIDs     map[SitePos]int  // the number of each position of Program.Sites
 	siteFrame   *Struct          // the type of the frame variable of a step, with Options.Sites (site.go)
 	coverIDs    map[CoverPos]int // the number of each place of Program.Counters (cover.go)
+	coverRefs   [][]*Const       // the constants that hold the number of each counter, by that number, which sortCounters changes (cover.go)
 	counters    *Global          // the array of the counters, once the first one was written (cover.go)
+	coverWrite  *Func            // runtime.coverWrite, which writes the profile, in a program with counters on a system (cover.go)
 	checkIDs    map[SitePos]int  // the number of each place of a check in the table of checkPlaces (evidence.go)
 	testHelpers map[string]bool  // the files that import "testing", in a program with evidence (evidence.go)
 	checkPlaces []SitePos        // the places of the checks of the test files, in a program with evidence
@@ -906,6 +908,11 @@ func (l *lowerer) roots() {
 	if len(l.opts.TestTags) > 0 {
 		// What the start of a test program calls first (start).
 		l.runtimeFunc("setTestTags", nil, RawPtr, IntType)
+	}
+	if l.coverOn() && !l.opts.Freestanding {
+		// What the end of a program with counters calls: the profile is
+		// written then (cover.go, writeCover).
+		l.coverWrite = l.runtimeFunc("coverWrite", nil)
 	}
 	if main := l.bySymbol["main_main"]; main != nil && !l.opts.Freestanding {
 		l.reach(main)

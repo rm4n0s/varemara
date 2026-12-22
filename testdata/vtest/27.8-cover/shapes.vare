@@ -1,0 +1,18 @@
+// Package shapes is tested with -cover (step 27.8, SPEC §22.3): the report of
+// varemara test has the share of the statements of the package that its tests
+// ran before its last line. The test file is not counted, and Area of a
+// square is never asked for.
+package shapes
+
+// Area returns the area of a rectangle, or of a square when h is 0.
+func Area(w, h int) int {
+	if h == 0 {
+		return w * w
+	}
+	return w * h
+}
+
+// Perimeter returns the perimeter of a rectangle.
+func Perimeter(w, h int) int {
+	return 2 * (w + h)
+}

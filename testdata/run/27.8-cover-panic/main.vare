@@ -1,0 +1,19 @@
+// A program with counters that a panic ends still writes its profile (step
+// 27.8, SPEC §22.3): the statements before the panic have their counts, the
+// ones after it 0.
+// covers: VR-1949
+package main
+
+func check(n int) {
+	if n > 2 {
+		panic("too far")
+	}
+	println("checked", n)
+}
+
+func main() {
+	for i := 0; i < 5; i++ {
+		check(i)
+	}
+	println("not reached")
+}

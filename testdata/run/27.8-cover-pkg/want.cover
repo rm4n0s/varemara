@@ -1,0 +1,10 @@
+mode: statement
+27.8-cover-pkg/main.vare:11.2,11.48 1 1
+std/unicode/utf8/utf8.vare:369.2,382.3 1 2
+std/unicode/utf8/utf8.vare:371.3,371.12 1 0
+std/unicode/utf8/utf8.vare:373.3,373.11 1 1
+std/unicode/utf8/utf8.vare:375.3,375.11 1 1
+std/unicode/utf8/utf8.vare:377.3,377.12 1 0
+std/unicode/utf8/utf8.vare:379.3,379.11 1 0
+std/unicode/utf8/utf8.vare:381.3,381.11 1 0
+std/unicode/utf8/utf8.vare:383.2,383.11 1 0

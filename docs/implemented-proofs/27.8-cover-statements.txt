@@ -1,0 +1,122 @@
+Step 27.8: -cover counts statements
+====================================
+
+1. Before: step 27.7 (f6180727) has no flag -cover and no command cover.
+
+$ varemara build -cover testdata/run/27.8-cover
+varemara: flag provided but not defined: -cover
+  route: dispatch->cmdBuild->buildFlags.BuildUsage
+  command: build
+exit 2
+$ varemara cover cover.out
+varemara: unknown command
+  route: dispatch.UnknownCommand
+exit 2
+
+2. After.
+
+$ varemara build -backend native -cover -o p-native testdata/run/27.8-cover && VAREMARA_COVER_FILE=native.out ./p-native
+not negative
+6
+not negative
+not negative
+exit 0
+$ varemara build -backend c -cover -o p-c testdata/run/27.8-cover && VAREMARA_COVER_FILE=c.out ./p-c
+not negative
+6
+not negative
+not negative
+exit 0
+$ cat native.out; cmp native.out c.out
+mode: statement
+27.8-cover/main.vare:11.2,13.3 1 3
+27.8-cover/main.vare:12.3,12.20 1 0
+27.8-cover/main.vare:14.2,14.23 1 3
+27.8-cover/main.vare:18.2,21.3 2 1
+27.8-cover/main.vare:20.3,20.13 1 4
+27.8-cover/main.vare:22.2,22.14 1 1
+27.8-cover/main.vare:26.2,30.3 3 1
+27.8-cover/main.vare:29.3,29.23 1 2
+the same with both backends
+$ (a panic) varemara run -cover -coverprofile panic.out testdata/run/27.8-cover-panic; cat panic.out
+panic: too far
+route: main->check
+mode: statement
+27.8-cover-panic/main.vare:8.2,10.3 1 4
+27.8-cover-panic/main.vare:9.3,9.19 1 1
+27.8-cover-panic/main.vare:11.2,11.23 1 3
+27.8-cover-panic/main.vare:15.2,17.3 1 1
+27.8-cover-panic/main.vare:16.3,16.11 1 4
+27.8-cover-panic/main.vare:18.2,18.24 1 0
+$ (os.Exit) varemara run -cover -coverprofile exit.out testdata/run/27.8-cover-exit; cat exit.out
+before
+exit 3
+mode: statement
+27.8-cover-exit/main.vare:9.2,13.3 3 1
+27.8-cover-exit/main.vare:12.3,12.13 1 1
+27.8-cover-exit/main.vare:14.2,14.18 1 0
+$ (-coverpkg) varemara run -coverpkg unicode/utf8 -coverprofile pkg.out testdata/run/27.8-cover-pkg; cat pkg.out
+1 2
+mode: statement
+27.8-cover-pkg/main.vare:11.2,11.48 1 1
+std/unicode/utf8/utf8.vare:369.2,382.3 1 2
+std/unicode/utf8/utf8.vare:371.3,371.12 1 0
+std/unicode/utf8/utf8.vare:373.3,373.11 1 1
+std/unicode/utf8/utf8.vare:375.3,375.11 1 1
+std/unicode/utf8/utf8.vare:377.3,377.12 1 0
+std/unicode/utf8/utf8.vare:379.3,379.11 1 0
+std/unicode/utf8/utf8.vare:381.3,381.11 1 0
+std/unicode/utf8/utf8.vare:383.2,383.11 1 0
+$ cd testdata/vtest; varemara test -cover -coverprofile vt.out 27.8-cover
+PASS
+coverage: 75.0% of statements
+ok  	27.8-cover
+$ (in testdata/vtest/27.8-cover) varemara cover vt.out; varemara cover -func vt.out; varemara cover -uncovered vt.out
+27.8-cover/shapes.vare: 75.0% of statements
+total:                  75.0% of statements
+27.8-cover/shapes.vare:8:  Area      66.7% of statements
+27.8-cover/shapes.vare:16: Perimeter 100.0% of statements
+total:                               75.0% of statements
+27.8-cover/shapes.vare:10:3: 1 statement never ran
+$ varemara cover native.out panic.out   (two profiles of other programs added up)
+27.8-cover-panic/main.vare: 83.3% of statements
+27.8-cover/main.vare:       90.9% of statements
+total:                      88.2% of statements
+
+3. Deliberate breakages, each made, seen failing, and taken back.
+
+(a) The end of a program on Linux does not write the profile: the programs of testdata/run with want.cover fail natively.
+99d98
+< 	coverEnd()
+--- FAIL: TestRun (1.65s)
+    --- FAIL: TestRun/programs (0.02s)
+        --- FAIL: TestRun/programs/27.8-cover-panic (0.22s)
+            --- FAIL: TestRun/programs/27.8-cover-panic/native (0.22s)
+                runprog.go:545: profile of the counters:
+
+(b) The table is not sorted: TestCoverGolden fails.
+230c230
+< 		l.sortCounters()
+---
+> 		// l.sortCounters()
+--- FAIL: TestCoverGolden (0.47s)
+FAIL	github.com/rm4n0s/varemara/internal/lower	0.490s
+
+(c) The line of the share after the last line of the report: TestWithCoverLine fails.
+454c454
+< 	return report[:at] + line + report[at:]
+---
+> 	return report[:at] + report[at:] + line
+--- FAIL: TestWithCoverLine (0.00s)
+FAIL	github.com/rm4n0s/varemara/cmd/varemara	0.006s
+
+(d) -coverpkg left out of the key of the cache: TestCacheCounters fails.
+262c262
+< 		parts = append(parts, "counters", strings.Join(opts.CoverPkgs, ","))
+---
+> 		parts = append(parts, "counters")
+--- FAIL: TestCacheCounters (1.84s)
+    cache_test.go:478: a program with the counters of -coverpkg has the entry of the one without them
+FAIL	github.com/rm4n0s/varemara/internal/build	1.875s
+$ git diff --stat   (the step is staged: nothing differs from it, all taken back)
+exit 0

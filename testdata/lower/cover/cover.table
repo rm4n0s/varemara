@@ -1,26 +1,26 @@
-0 main.vare:89:2-93:3
-1 main.vare:92:3-92:19
-2 main.vare:94:2-96:9
-3 main.vare:12:2-17:3
-4 main.vare:15:3-16:6
-5 main.vare:18:2-19:14
-6 main.vare:24:2-29:3
-7 main.vare:25:3-26:6
-8 main.vare:28:3-28:6
-9 main.vare:30:2-31:10
-10 main.vare:54:2-62:3
-11 main.vare:56:3-57:6
-12 main.vare:59:3-59:6
-13 main.vare:61:3-61:9
-14 main.vare:63:2-63:10
-15 main.vare:45:2-49:13
-16 main.vare:37:2-39:3
-17 main.vare:38:3-38:9
-18 main.vare:40:2-40:8
-19 main.vare:69:2-70:15
-20 main.vare:71:2-72:10
-21 main.vare:78:2-83:3
-22 main.vare:80:3-82:4
-23 main.vare:81:4-81:12
-24 main.vare:84:2-85:10
-25 main.vare:46:3-47:11
+0 main.vare:12:2-17:3 3
+1 main.vare:15:3-16:6 2
+2 main.vare:18:2-19:14 2
+3 main.vare:24:2-29:3 1
+4 main.vare:25:3-26:6 2
+5 main.vare:28:3-28:6 1
+6 main.vare:30:2-31:10 2
+7 main.vare:37:2-39:3 1
+8 main.vare:38:3-38:9 1
+9 main.vare:40:2-40:8 1
+10 main.vare:45:2-49:13 2
+11 main.vare:46:3-47:11 2
+12 main.vare:54:2-62:3 1
+13 main.vare:56:3-57:6 2
+14 main.vare:59:3-59:6 1
+15 main.vare:61:3-61:9 1
+16 main.vare:63:2-63:10 1
+17 main.vare:69:2-70:15 2
+18 main.vare:71:2-72:10 2
+19 main.vare:78:2-83:3 2
+20 main.vare:80:3-82:4 1
+21 main.vare:81:4-81:12 1
+22 main.vare:84:2-85:10 2
+23 main.vare:89:2-93:3 3
+24 main.vare:92:3-92:19 1
+25 main.vare:94:2-96:9 3

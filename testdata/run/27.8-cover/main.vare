@@ -1,0 +1,31 @@
+// -cover (step 27.8, SPEC §22.3): the program writes the profile of its
+// counters when it ends, to the file of VAREMARA_COVER_FILE. The branch of
+// the if that is never taken has the count 0, the loop counts each of its
+// turns, and the function that nothing calls has no counter at all: only what
+// the program reaches is lowered. The profile is the same byte for byte with
+// both backends (want.cover).
+// covers: VR-1947 VR-1949 VR-1951 VR-1959
+package main
+
+func classify(n int) string {
+	if n < 0 {
+		return "negative"
+	}
+	return "not negative"
+}
+
+func sum(n int) int {
+	total := 0
+	for i := 0; i < n; i++ {
+		total += i
+	}
+	return total
+}
+
+func main() {
+	println(classify(3))
+	println(sum(4))
+	for i := 0; i < 2; i++ {
+		println(classify(i))
+	}
+}

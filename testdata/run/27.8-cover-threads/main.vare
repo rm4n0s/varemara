@@ -1,0 +1,33 @@
+// The counters of a program with threads are added to by atomic operations
+// (step 27.8, SPEC §22.3): eight threads that each run a loop a thousand
+// times give the count 8000 to its body, under the thread sanitizer too.
+// covers: VR-1947
+package main
+
+import "sync"
+
+const (
+	threads = 8
+	each    = 1000
+)
+
+var sums [threads]int
+
+func work(t int) {
+	for k := 0; k < each; k++ {
+		sums[t] += k
+	}
+}
+
+func main() {
+	var wg sync.WaitGroup
+	for t := 0; t < threads; t++ {
+		wg.Go(func() { work(t) })
+	}
+	wg.Wait()
+	total := 0
+	for _, s := range sums {
+		total += s
+	}
+	println(total)
+}

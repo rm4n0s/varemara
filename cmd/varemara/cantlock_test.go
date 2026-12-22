@@ -598,7 +598,7 @@ func TestTestLock(t *testing.T) {
 		}
 		code, err := dispatch([]string{"test", dir}, &bytes.Buffer{}, &bytes.Buffer{})
 		appErr, isApp := errors.FromError(err)
-		if code != exitError || !isApp || appErr.Tag != tagCantLockMalformed || !appErr.HasRoute("dispatch->cmdTest->testPackage->cantCheck->readCantLock.CantLockMalformed") {
+		if code != exitError || !isApp || appErr.Tag != tagCantLockMalformed || !appErr.HasRoute("dispatch->cmdTest->testPackage->testReport->cantCheck->readCantLock.CantLockMalformed") {
 			t.Errorf("exit code %d, err %v", code, err)
 		}
 		if code, err := dispatch([]string{"test", "-no-lock", dir}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 || err != nil {

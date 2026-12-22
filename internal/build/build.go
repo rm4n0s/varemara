@@ -71,7 +71,8 @@ type Options struct {
 	Library       bool         // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool         // the program of "varemara test": the package of Dir with its tests (LoadTest)
 	MemSites      bool         // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
-	Counters      bool         // the program has the counters of statements (SPEC §22.3, §25.4, lower.Options.CoverFiles): the package under test of a test, otherwise the packages that are not the library's. No flag of the command line sets it but -fuzz of "test"
+	Counters      bool         // -cover: the program has the counters of statements (SPEC §22.3, §25.4, lower.Options.CoverFiles): the package under test of a test, otherwise the packages that are not the library's, and those of CoverPkgs; -fuzz of "test" sets it too
+	CoverPkgs     []string     // -coverpkg: the import paths of more packages that get counters with Counters, those of the library too
 	Cache         string       // the directory of the cache (UserCache, LocalCache), or "" to build without one
 	Timings       *Timings     // measures the stages (-timings), or nil
 	Loader        Config       // where the packages come from
@@ -200,7 +201,11 @@ func Build(opts Options) (*Result, error) {
 		lowerOpts.Evidence = opts.Loader.Evidence != nil
 	}
 	if opts.Counters {
-		lowerOpts.CoverFiles = coverFiles(pkgs, res.Set, opts.Test)
+		files, err := coverFiles(pkgs, res.Set, opts.Test, opts.CoverPkgs)
+		if err != nil {
+			return res, err
+		}
+		lowerOpts.CoverFiles = files
 	}
 	prog, err := lower.Lower(lowered, res.Set, res.Diags, lowerOpts)
 	if err != nil {
@@ -401,22 +406,44 @@ func fileNames(pkgs []*Package, set *source.Set) map[string]string {
 // coverFiles returns the files whose statements get counters (lower.Options.
 // CoverFiles): in the program of a test the files of the package under test
 // that are no test files, in any other the files of the packages that are not
-// the library's, test files being none of them.
-func coverFiles(pkgs []*Package, set *source.Set, test bool) map[string]bool {
+// the library's, test files being none of them; and in both the files of the
+// packages that more names (-coverpkg), but for the files of the package
+// runtime that keep the counters (runtimeCoverFiles). A path of more that
+// names no package of the program fails with CoverPackageNotInProgram.
+func coverFiles(pkgs []*Package, set *source.Set, test bool, more []string) (map[string]bool, error) {
+	named := map[string]bool{}
+	for _, path := range more {
+		named[path] = false
+	}
 	files := map[string]bool{}
 	for _, p := range pkgs {
-		if test && !p.Tested || !test && (p.Std || p.Path == lower.RuntimePath) {
+		if _, ok := named[p.Path]; ok {
+			named[p.Path] = true
+		} else if test && !p.Tested || !test && (p.Std || p.Path == lower.RuntimePath) {
 			continue
 		}
 		for _, f := range p.Files {
 			name := set.Position(f.FileStart).File
-			if name != "" && !strings.HasSuffix(name, TestSuffix) && !strings.HasSuffix(name, TestMainFile) {
-				files[name] = true
+			if name == "" || strings.HasSuffix(name, TestSuffix) || strings.HasSuffix(name, TestMainFile) {
+				continue
 			}
+			if p.Path == lower.RuntimePath && runtimeCoverFiles[filepath.Base(name)] {
+				continue
+			}
+			files[name] = true
 		}
 	}
-	return files
+	for _, path := range more {
+		if !named[path] {
+			return nil, errors.New(TagCoverPackageNotInProgram, "-coverpkg names a package that the program does not have", "package", path)
+		}
+	}
+	return files, nil
 }
+
+// runtimeCoverFiles are the files of the package runtime whose functions keep
+// and write the counters of statements: they get none (SPEC §22.3).
+var runtimeCoverFiles = map[string]bool{"cover.vare": true, "cover_hosted.vare": true}
 
 // debugOf returns what the native backend is asked for when the build has
 // debug information, or nil. The names of the files are those of a trace
@@ -546,4 +573,7 @@ const (
 	// TagThreadsWriteFailed is the tag of the error of Build when it
 	// cannot write the C file that a program with threads is built with.
 	TagThreadsWriteFailed = "ThreadsWriteFailed"
+	// TagCoverPackageNotInProgram is the tag of the error of Build when
+	// -coverpkg names a package that the program does not have.
+	TagCoverPackageNotInProgram = "CoverPackageNotInProgram"
 )

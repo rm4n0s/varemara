@@ -40,14 +40,18 @@ import (
 // CPU profile of the tests and the benchmarks to the file, in the format of the
 // tool pprof, which "varemara prof" reads (SPEC §25.6); it is for one package.
 // -memprofile file writes the memory that the tests left behind, with the routes
-// that allocated it, in the same format; it is for one package too.
+// that allocated it, in the same format; it is for one package too. -cover
+// (and -covermode, -coverpkg, -coverprofile file) builds the program with the
+// counters of statements of the package under test, and prints the share of
+// them that ran before the last line of the report; -coverprofile writes the
+// profile to the file, and is for one package (SPEC §22.3, cover.go).
 func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("test", args)
 	if err != nil {
 		return exitError, err
 	}
 	if fs.NArg() > 1 {
-		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [-cpuprofile file] [-memprofile file] [dir | dir/...]", "command", "test")
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [-cpuprofile file] [-memprofile file] [-cover] [-covermode statement] [-coverpkg paths] [-coverprofile file] [dir | dir/...]", "command", "test")
 	}
 	if opts.NoFate {
 		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
@@ -89,6 +93,8 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 
+	coverProfile := fs.Lookup("coverprofile").Value.String()
+
 	// What is compared is the whole package, and a run of a part of its
 	// tests has not shown that the rest passes.
 	lock := fs.Lookup("no-lock").Value.String() != "true" && fs.Lookup("run").Value.String() == ""
@@ -106,6 +112,9 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		if evidence != "" {
 			return exitError, errors.New(tagBuildUsage, "-evidence is for the tests: a fuzz function is not one", "command", "test")
 		}
+		if coverProfile != "" {
+			return exitError, errors.New(tagBuildUsage, "-coverprofile is for the tests: a fuzz function is not one", "command", "test")
+		}
 		opts.Dir = dir
 		fz := fuzzArgs{pattern: pattern, span: fs.Lookup("fuzztime").Value.String(), seed: fs.Lookup("fuzzseed").Value.String()}
 		return testFuzz(opts, fz, programArgs, stdout, stderr)
@@ -113,6 +122,9 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
 		if len(profile) > 0 {
 			return exitError, errors.New(tagBuildUsage, profile[0]+" is for one package: the packages of a tree are tested at the same time, and each would write the file", "command", "test")
+		}
+		if coverProfile != "" {
+			return exitError, errors.New(tagBuildUsage, "-coverprofile is for one package: the packages of a tree are tested at the same time, and each would write the file", "command", "test")
 		}
 		// Benchmarks are measured one package after the other, and what
 		// they print is what the call is for.
@@ -124,7 +136,7 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return testPackages(filepath.Clean(filepath.FromSlash(root)), opts, programArgs, atOnce, verbose, lock, evidence, stdout, stderr)
 	}
 	opts.Dir = dir
-	return testPackage(opts, programArgs, lock, evidence, stdout, stderr)
+	return testPackage(opts, programArgs, lock, evidence, coverProfile, stdout, stderr)
 }
 
 // testEnv returns the environment for the programs of tests: the one of the
@@ -153,8 +165,11 @@ func testEnv() []string {
 // the exit code 1. The report of a package that has the file is written when
 // the program ends. With evidence, the path of a file, the program writes the
 // stream of the evidence of its tests into the file (SPEC §28.3,
-// testevidence.go).
-func testPackage(opts build.Options, programArgs []string, lock bool, evidence string, stdout, stderr io.Writer) (int, error) {
+// testevidence.go). With opts.Counters the program writes the profile of its
+// counters into the file coverProfile, or into one of its own when that is
+// "", and the line of its share of the statements stands before the last
+// line of the report (SPEC §22.3, cover.go).
+func testPackage(opts build.Options, programArgs []string, lock bool, evidence, coverProfile string, stdout, stderr io.Writer) (int, error) {
 	if opts.Timings != nil {
 		// Several packages are built at the same time, each with times of
 		// its own.
@@ -177,6 +192,41 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence s
 	// Every program of tests is told where the compiler and the library are
 	// (SPEC §25), for the tests that read packages while they run.
 	env := testEnv()
+	if !opts.Counters {
+		return testReport(opts, programArgs, env, lock, evidence, stdout, stderr)
+	}
+	if coverProfile == "" {
+		coverProfile = filepath.Join(work, "cover.out")
+	}
+	if env, err = coverEnv(env, coverProfile); err != nil {
+		return exitError, err
+	}
+	// A profile from before is not taken for the one of this run.
+	if err := os.Remove(coverProfile); err != nil && !os.IsNotExist(err) {
+		return exitError, errors.NewErr(tagCoverProfileRead, err).SetMetadata("file", coverProfile)
+	}
+	var report bytes.Buffer
+	code, err := testReport(opts, programArgs, env, lock, evidence, &report, stderr)
+	text := report.String()
+	if err == nil {
+		// A program that a signal ended wrote no profile.
+		if _, serr := os.Stat(coverProfile); serr == nil {
+			line, lerr := coverLine(coverProfile)
+			if lerr != nil {
+				return exitError, lerr
+			}
+			text = withCoverLine(text, line)
+		}
+	}
+	if _, werr := io.WriteString(stdout, text); werr != nil {
+		return exitError, errors.NewErr(tagOutputWriteFailed, werr)
+	}
+	return code, err
+}
+
+// testReport runs the program of the tests that testPackage built, and writes
+// its report to stdout, with what the comparison with cant.lock changes.
+func testReport(opts build.Options, programArgs, env []string, lock bool, evidence string, stdout, stderr io.Writer) (int, error) {
 	run := func(out io.Writer) (int, error) {
 		return runTests(opts.Output, opts.Dir, programArgs, env, evidence, out, stderr)
 	}
@@ -280,7 +330,7 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 			file = evidenceFile(evidence, list[i].Path)
 		}
 		work := errors.Async(func() error {
-			code, err := testPackage(o, programArgs, lock, file, &r.stdout, &r.stderr)
+			code, err := testPackage(o, programArgs, lock, file, "", &r.stdout, &r.stderr)
 			r.code = code
 			return err
 		})
@@ -309,8 +359,15 @@ func testPackages(root string, opts build.Options, programArgs []string, atOnce 
 		case !list[i].HasTests:
 			out = "?   \t" + list[i].Path + "\t[no test files]\n"
 		case r.code == exitOK && !verbose:
-			// The last line, "ok" and the path.
-			out = out[strings.LastIndexByte(strings.TrimSuffix(out, "\n"), '\n')+1:]
+			// The last line, "ok" and the path, and the share of the
+			// statements before it with -cover.
+			from := strings.LastIndexByte(strings.TrimSuffix(out, "\n"), '\n') + 1
+			if opts.Counters {
+				if at := strings.LastIndexByte(strings.TrimSuffix(out[:from], "\n"), '\n') + 1; strings.HasPrefix(out[at:], "coverage: ") {
+					from = at
+				}
+			}
+			out = out[from:]
 			r.stderr.Reset()
 		case r.code != exitOK:
 			code = exitDiagnostics

@@ -2115,11 +2115,11 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1944 | 22.3 | front | `internal/e2e.TestCoverageScript`, `internal/testutil.TestCompilerBuildArgs`, `internal/testutil.TestCoverWrapper` |  |  |
 | VR-1945 | 22.3 | front | `internal/e2e.TestCoverageScript` |  |  |
 | VR-1946 | 22.3 | front | `internal/e2e.TestCoverageScript` |  |  |
-| VR-1947 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
+| VR-1947 | 22.3 | both |  | `testdata/run/27.8-cover`, `testdata/run/27.8-cover-threads`, `testdata/vtest/27.8-cover.TestArea` | `testdata/run/27.8-cover`, `testdata/run/27.8-cover-threads`, `testdata/vtest/27.8-cover.TestArea` |
 | VR-1948 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
-| VR-1949 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
-| VR-1950 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
-| VR-1951 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
+| VR-1949 | 22.3 | both |  | `testdata/run/27.8-cover`, `testdata/run/27.8-cover-exit`, `testdata/run/27.8-cover-panic`, `testdata/vtest/27.8-cover.TestArea` | `testdata/run/27.8-cover`, `testdata/run/27.8-cover-exit`, `testdata/run/27.8-cover-panic`, `testdata/vtest/27.8-cover.TestArea` |
+| VR-1950 | 22.3 | front | `cmd/varemara.TestCover`, `cmd/varemara.TestCoverErrors` |  |  |
+| VR-1951 | 22.3 | both |  | `testdata/run/27.8-cover` | `testdata/run/27.8-cover` |
 | VR-1952 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
 | VR-1953 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
 | VR-1954 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
@@ -2127,7 +2127,7 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1956 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
 | VR-1957 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
 | VR-1958 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
-| VR-1959 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
+| VR-1959 | 22.3 | both |  | `testdata/run/27.8-cover` | `testdata/run/27.8-cover` |
 | VR-1960 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
 | VR-1961 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
 | VR-1962 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
@@ -3304,3 +3304,4 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-3133 | 25.9 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
 | VR-3134 | 5 | front | `testdata/errors/2.1-decls.vare`, `testdata/errors/2.1-types.vare`, `testdata/errors/2.2-assign.vare`, `testdata/errors/2.2-constants.vare`, `testdata/errors/2.4-arrays.vare`, `testdata/errors/2.4-pointers.vare`, `testdata/errors/2.4-structs.vare`, `testdata/errors/4.1-methods.vare` |  |  |
 | VR-3135 | 7 | front | `testdata/errors/2.2-comparisons.vare`, `testdata/errors/2.2-operators.vare`, `testdata/errors/2.2-shifts.vare`, `testdata/errors/2.3-assign.vare`, `testdata/errors/2.3-calls.vare`, `testdata/errors/2.3-statements.vare`, `testdata/errors/2.4-builtins.vare`, `testdata/errors/2.5-more.vare` |  |  |
+| VR-3136 | 22.3 | both |  | `testdata/run/27.8-cover-pkg` | `testdata/run/27.8-cover-pkg` |
