@@ -1520,13 +1520,6 @@ VR-2012	front	waits for step 31.8 (the runtime and the library in the profile)
 VR-2072	c	no test names it yet
 VR-2095	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only
 VR-2096	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only
-VR-2097	native	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
-VR-2097	c	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
-VR-2098	native	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
-VR-2098	c	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
-VR-2099	native	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
-VR-2100	c	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
-VR-2101	c	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
 VR-2102	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
 VR-2103	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
 VR-2104	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
@@ -1720,7 +1713,6 @@ VR-2368	native	no test names it yet: step 27.6 named the tests whose comments sa
 VR-2369	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2370	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2371	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-2372	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2373	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2374	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2374	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)

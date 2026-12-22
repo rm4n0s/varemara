@@ -7,9 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	modpkg "github.com/rm4n0s/varemara/internal/mod"
 )
 
 // debugModule writes the module mod with a program of two packages, in the
@@ -382,4 +385,95 @@ func loadedBytes(t *testing.T, program []byte) [2]uint64 {
 		t.Fatal("the program has no segment that is loaded")
 	}
 	return total
+}
+
+// TestWrittenNames: the names that a build writes for the files of a program
+// with modules and with a file of assembly, in the C, in the lowered form of the
+// checked mode and in the program of a test, natively and through C: none has the
+// directory of the build, and two builds in two directories write the same.
+// covers native: VR-2098 VR-3265
+// covers c: VR-2098 VR-2372 VR-3265
+func TestWrittenNames(t *testing.T) {
+	needCC(t)
+	const text = "package text\n\nimport \"fmt\"\n\nfunc Log(n int) {\n\tfmt.Println(n)\n}\n"
+	var built [2]map[string][]byte
+	var places [2]string
+	for i := range places {
+		places[i] = filepath.Join(t.TempDir(), strings.Repeat("deeper/", i))
+		app, mods := filepath.Join(places[i], "app"), filepath.Join(places[i], "mods")
+		units := modpkg.ModuleDir(mods, "example.org/units", "v1.2.0")
+		for _, dir := range []string{filepath.Join(app, "cmd"), filepath.Join(app, "text"), filepath.Join(units, "text")} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(t, units, ModFile, "module example.org/units\n")
+		write(t, filepath.Join(units, "text"), "log.vare", text)
+		hash, err := modpkg.HashDir(units)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := modpkg.NewSum()
+		sum.Add("example.org/units", "v1.2.0", hash)
+		write(t, app, modpkg.SumFileName, string(sum.Format()))
+		write(t, app, ModFile, "module example.org/app\n\nrequire example.org/units v1.2.0\n")
+		write(t, filepath.Join(app, "text"), "log.vare", text)
+		write(t, filepath.Join(app, "cmd"), "main.vare", "package main\n\nimport (\n\t\"example.org/app/text\"\n\tunits \"example.org/units/text\"\n)\n\n//vare:extern one\nfunc one() int64\n\nfunc main() {\n\ttext.Log(int(one()))\n\tunits.Log(2)\n}\n")
+		write(t, filepath.Join(app, "cmd"), "one_amd64.s", "\t.global one\none:\n\tmov eax, 1\n\tret\n")
+		write(t, filepath.Join(app, "cmd"), "main_test.vare", "package main\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {\n\tif one() != 1 {\n\t\tt.Error(\"not one\")\n\t}\n}\n")
+		built[i] = map[string][]byte{}
+		for name, opts := range map[string]Options{
+			"c":            {Backend: BackendC, Debug: true},
+			"c-checked":    {Backend: BackendC, Checked: true},
+			"c-test":       {Backend: BackendC, Test: true},
+			"native":       {Backend: BackendNative, Debug: true},
+			"native-check": {Backend: BackendNative, Checked: true},
+			"native-test":  {Backend: BackendNative, Test: true},
+		} {
+			if opts.Backend == BackendNative && runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
+				continue
+			}
+			opts.Dir, opts.Loader.ModDir = filepath.Join(app, "cmd"), mods
+			opts.Keep = filepath.Join(t.TempDir(), "kept")
+			if opts.Checked {
+				opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion
+			}
+			built[i][name], _ = cachedBuild(t, opts)
+			kept, err := filepath.Glob(filepath.Join(opts.Keep, "*"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range kept {
+				data, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				built[i][name+"/"+filepath.Base(file)] = data
+			}
+		}
+	}
+	for name, data := range built[0] {
+		if !bytes.Equal(data, built[1][name]) {
+			t.Errorf("%s: the two builds write other bytes", name)
+		}
+		if bytes.Contains(data, []byte(places[0])) {
+			t.Errorf("%s has the directory of the build", name)
+		}
+	}
+	for name, wants := range map[string][]string{
+		"c/program.c":              {" \"cmd/main.vare\"\n", " \"text/log.vare\"\n", " \"example.org/units/text/log.vare\"\n", " \"std/fmt/print.vare\"\n"},
+		"c-test/program.c":         {" \"cmd/main_test.vare\"\n"},
+		"c-checked/program.low":    {" \"cmd/main.vare\"\n", " \"text/log.vare\"\n", " \"example.org/units/text/log.vare\"\n", " \"cmd/one_amd64.s\"\n", "written \"cmd/one_amd64.s\"\n", " \"vare.mod\"\n", " \"vare.sum\"\n"},
+		"native-check/program.low": {" \"cmd/main.vare\"\n", " \"example.org/units/text/log.vare\"\n"},
+		"native":                   {"cmd/main.vare\x00", "example.org/units/text/log.vare\x00"},
+	} {
+		if strings.HasPrefix(name, "native") && built[0]["native"] == nil {
+			continue
+		}
+		for _, want := range wants {
+			if !bytes.Contains(built[0][name], []byte(want)) {
+				t.Errorf("%s has no %q", name, want)
+			}
+		}
+	}
 }

@@ -288,13 +288,15 @@ func Build(opts Options) (*Result, error) {
 	if opts.asksStack() || opts.Flow != "" {
 		ask = &stackAsk{program: opts.profiled(pkgs, prog, res.Set, freestanding), opts: opts, names: map[string]string{}, files: lowerOpts.Files}
 	}
-	positions := res.Set
+	// What a build leaves names the files by their place in the module, and not
+	// as the diagnostics do, from where the compiler ran (SPEC §22.12).
+	positions := writtenNames(pkgs, res.Set)
 	var toCheck *handedOver
 	if opts.Checked {
-		if prog.Origin, err = opts.origin(pkgs, prog, res.Set, isNative, withC); err != nil {
+		if prog.Origin, err = opts.origin(pkgs, prog, positions, isNative, withC); err != nil {
 			return res, err
 		}
-		if toCheck, prog, positions, err = throughFile(opts, prog, res.Set); err != nil {
+		if toCheck, prog, positions, err = throughFile(opts, prog, positions); err != nil {
 			return res, err
 		}
 		defer toCheck.close()
@@ -333,6 +335,10 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.NewErr(TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
+	// TMPDIR may be a path from the current directory.
+	if work, err = filepath.Abs(work); err != nil {
+		return res, errors.NewErr(TagWorkDirFailed, err)
+	}
 
 	var unit *obj.Unit // the program, natively
 	if isNative {
@@ -403,7 +409,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
-	compiled, err := compileC(cc, mode, opts.Debug, profiles(prog), work, cfiles)
+	compiled, err := compileC(cc, mode, opts.Debug, profiles(prog), work, cfiles, pkgs)
 	if err != nil {
 		return res, err
 	}
@@ -416,10 +422,7 @@ func Build(opts Options) (*Result, error) {
 	// What the native backend wrote has its own debug information; the C of
 	// the program beside it is the glue that the compiler wrote, which has
 	// none, and the files of the packages, which are compiled one by one.
-	flags := opts.ccFlags(cc, mode, opts.Debug && !isNative)
-	if opts.Debug && !isNative {
-		flags = append(flags, debugPaths(work)...)
-	}
+	flags := append(opts.ccFlags(cc, mode, opts.Debug && !isNative), prefixMap(work, "."))
 	if profiles(prog) {
 		// The handler of the profile walks the frames, each of which holds
 		// the address of the frame of its caller (SPEC §25.6).
@@ -448,7 +451,7 @@ func Build(opts Options) (*Result, error) {
 	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
 		return res, err
 	}
-	if err := RunCC(cc, flags, srcs, opts.Output, work); err != nil {
+	if err := RunCC(work, cc, flags, srcs, opts.Output, work); err != nil {
 		return res, err
 	}
 	return res, ask.writeFlow(res)
@@ -594,18 +597,18 @@ func debugOf(opts Options, pkgs []*Package, set *source.Set) *native.Debug {
 const producer = "varemara"
 
 // debugNames returns the name that the debug information gives each file of
-// the program, by its name in the set: for a file of a module its place in the
-// module, `cmd/brake/filter.vare`, so that a debugger that is started in the
-// directory of the module finds it; for one of the standard library
-// `std/` and its path. The name does not depend on where the compiler ran or
-// on the name of the module (SPEC §22.12).
+// the program, by its name in the set: for a file of the module of the program
+// its place in the module, `cmd/brake/filter.vare`, so that a debugger that is
+// started in the directory of the module finds it; for one of another module
+// its place behind the path of that module, since two modules may have a file
+// `log.vare`; for one of the standard library `std/` and its path. The name does
+// not depend on where the compiler ran or on the name of the module (SPEC
+// §22.12).
 func debugNames(pkgs []*Package, set *source.Set) map[string]string {
 	names := map[string]string{}
+	own := ownModule(pkgs)
 	for _, p := range pkgs {
-		dir := p.Source
-		if p.Module != "" && !p.Std {
-			dir = strings.TrimPrefix(strings.TrimPrefix(p.Source, p.Module), "/")
-		}
+		dir := placeOf(p, own)
 		for _, f := range p.Files {
 			if name := set.Position(f.FileStart).File; name != "" {
 				names[name] = path.Join(dir, filepath.Base(name))
@@ -613,6 +616,52 @@ func debugNames(pkgs []*Package, set *source.Set) map[string]string {
 		}
 	}
 	return names
+}
+
+// ownModule returns the path of the module of the program, or of the package
+// under test of a test program; "" for one of the standard library.
+func ownModule(pkgs []*Package) string {
+	for _, p := range pkgs {
+		if p.Tested {
+			return p.Module
+		}
+	}
+	if len(pkgs) == 0 {
+		return ""
+	}
+	return pkgs[len(pkgs)-1].Module
+}
+
+// placeOf returns the directory of the package as debugNames has it, with own
+// the module of the program: "" for the package at the root of that module.
+func placeOf(p *Package, own string) string {
+	if rest, ok := strings.CutPrefix(p.Source, own); ok && own != "" && !p.Std && (rest == "" || rest[0] == '/') {
+		return strings.TrimPrefix(rest, "/")
+	}
+	return p.Source
+}
+
+// writtenNames returns the set with the names that a build writes for its files:
+// those of debugNames, for the assembly files of a package too, and for a file
+// that belongs to no package (vare.mod, vare.sum) its name without a directory.
+func writtenNames(pkgs []*Package, set *source.Set) *source.Set {
+	names := debugNames(pkgs, set)
+	places := map[string]string{} // the place of a package, by the directory of its files in the set
+	for name, written := range names {
+		places[filepath.Dir(name)] = path.Dir(written)
+	}
+	return set.Renamed(func(name string) string {
+		if written, ok := names[name]; ok {
+			return written
+		}
+		if place, ok := places[filepath.Dir(name)]; ok && filepath.Ext(name) == asmExt {
+			return path.Join(place, filepath.Base(name))
+		}
+		if strings.HasPrefix(name, StdModule+"/") {
+			return name
+		}
+		return filepath.Base(name)
+	})
 }
 
 // writeParts writes the files of the program for the C compiler into dir: the

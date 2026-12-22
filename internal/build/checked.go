@@ -54,8 +54,10 @@ func (o *Options) askValidator() error {
 
 // origin is what the validator has to know of the build besides the two files:
 // what was asked for, and the files of the program that no backend writes from
-// the lowered form. It fails with the tags of cFiles.
-func (o *Options) origin(pkgs []*Package, prog *lower.Program, set *source.Set, isNative, withC bool) (lower.Origin, error) {
+// the lowered form, by the names of written, which writtenNames made. A file that
+// the compiler itself puts beside the program is named behind compilerPrefix. It
+// fails with the tags of cFiles.
+func (o *Options) origin(pkgs []*Package, prog *lower.Program, written *source.Set, isNative, withC bool) (lower.Origin, error) {
 	from := lower.Origin{Target: o.Target, Entry: o.Entry, Base: o.Base}
 	switch o.mode() {
 	case ModeSanitize:
@@ -66,18 +68,9 @@ func (o *Options) origin(pkgs []*Package, prog *lower.Program, set *source.Set, 
 	if from.Target == "" {
 		from.Target = runtime.GOOS + "/" + runtime.GOARCH
 	}
-	// A file is named by its package, as in the messages of a program (fileNames).
-	sources := map[string]string{}
-	for name, shown := range fileNames(pkgs, set) {
-		sources[filepath.Dir(name)] = path.Dir(shown)
-	}
-	for _, f := range set.Files() {
-		if strings.HasSuffix(f.Name, ".s") {
-			name := f.Name // a file of the runtime
-			if source, ok := sources[filepath.Dir(name)]; ok {
-				name = path.Join(source, filepath.Base(name))
-			}
-			from.Files = append(from.Files, name)
+	for _, f := range written.Files() {
+		if strings.HasSuffix(f.Name, asmExt) {
+			from.Files = append(from.Files, f.Name)
 		}
 	}
 	if !withC {
@@ -87,27 +80,33 @@ func (o *Options) origin(pkgs []*Package, prog *lower.Program, set *source.Set, 
 	if err != nil {
 		return from, err
 	}
+	own := ownModule(pkgs)
 	for _, name := range files {
 		for _, p := range pkgs {
 			if dir, ok := sourceDir(p); ok && dir == filepath.Dir(name) {
-				from.Files = append(from.Files, path.Join(p.Source, filepath.Base(name)))
+				from.Files = append(from.Files, path.Join(placeOf(p, own), filepath.Base(name)))
 				break
 			}
 		}
 	}
 	for _, p := range pkgs {
 		if p.Result != nil && len(p.Result.Pkg.Includes()) > 0 {
-			from.Files = append(from.Files, lower.GluePrefix(p.Path)+"_glue.c")
+			from.Files = append(from.Files, compilerPrefix+lower.GluePrefix(p.Path)+"_glue.c")
 		}
 	}
 	if isNative {
-		from.Files = append(from.Files, "start.c")
+		from.Files = append(from.Files, compilerPrefix+"start.c")
 	}
 	if prog.Thread != nil {
-		from.Files = append(from.Files, "threads.c")
+		from.Files = append(from.Files, compilerPrefix+"threads.c")
 	}
 	return from, nil
 }
+
+// compilerPrefix stands in the lowered form before the name of a file that the
+// compiler wrote itself and that no package has. The names of the others are
+// places in a module (debugNames), and `start.c` may be one of them.
+const compilerPrefix = "compiler:"
 
 // handedOver is the file with the lowered form of a program, which lies there
 // until the build ends.

@@ -8331,3 +8331,27 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **`CLAUDE.md` is not changed.** Its section "Layout" lacks `internal/profile`; an agent does not change that file. The words for it are in the entry of the step.
 
 **If you choose otherwise.** The limits are in `examples/safety/{run,run-c}.sh` and its README; what the test asks of them is `TestSafetyLimit` in `internal/e2e/safety_test.go`.
+
+## 1301. The names of the files in what a build writes (2026-12-22, step 32.1)
+
+**The question.** SPEC §22.12 wants the same bytes wherever a program lies, and two things that a build writes had the names of the files as the diagnostics show them, from where the compiler was started: the `#line` lines of the C, and the file with the lowered form of `-checked`. The spec does not say which name they get, nor what a file of another module (SPEC §25.7) is called there: `log.vare` of two modules was one name in the debug information.
+
+**What I chose.**
+- **All of them have the names of the debug information of the native backend** (SPEC §25.5, question of step 43.1): the place in the module, `cmd/brake/filter.vare`, and `std/runtime/panic.vare`. `vare.mod` and `vare.sum`, which the lowered form lists too, are named without a directory.
+- **A file of another module has the path of that module in front**, `example.org/units/text/log.vare`, in the native debug information too. The program's own files stay as they were.
+- **The C files of a package are named the same way** in the debug information of the C compiler (`-ffile-prefix-map`), and the C compiler runs in the directory of the file that it compiles: a sanitizer writes the name of a source as it was given to the compiler into the program.
+
+A debugger that is started somewhere else than in the directory of the module now needs `directory <module>` for a program built through C, as for a native one.
+
+**If you choose otherwise.** `writtenNames` in `internal/build/build.go` is the one place for the first two, and `RunCC` and `compileC` for the third.
+
+## 1302. What counts as an input that the spec does not list (2026-12-22, step 32.1)
+
+**The question.** The inputs of a build are "the bytes of the source files, the flags, the target, the compiler, and for a build through C the C compiler". Two things are none of these and change the bytes. A program without a `vare.mod` has the name of its directory as the path of its module (SPEC §4.1), and a trace prints it. And gcc and clang read variables of the environment of their own (`CPATH`, `C_INCLUDE_PATH`, `LIBRARY_PATH`).
+
+**What I chose.**
+- **The name of that one directory is an input**, and the spec says so now; the place where the directory lies is none. The test builds each program in a directory of the same name.
+- **The variables of the C compiler belong to the C compiler.** They are passed on: a system that keeps its headers elsewhere needs them. The spec names them beside the list of the variables that the compiler itself reads.
+- **A difference between two executables of a C compiler fails the test when the compiler repeats itself in one place.** The step says that such a difference does not fail; SPEC §22.12 says that the executable is the same as far as the C compiler repeats itself. So the test asks the compiler a third time, in the first place: only a compiler that writes other bytes there too is excused. gcc and clang of this machine repeat themselves for every program.
+
+**If you choose otherwise.** `-Wdate-time` and an empty environment for the C compiler are a line each in `RunCC`.

@@ -2535,7 +2535,7 @@ VR-2368	25.5	native	in force	A debugger that stops on any instruction of a funct
 VR-2369	25.5	native	in force	`cmd/brake/filter.vare`, `main.vare` for a file at the root of it, and `std/runtime/start_hosted.vare` for the library.
 VR-2370	25.5	native	in force	a debugger that is started in the directory of the module finds the sources by these names, and does not find those of `std/`, and says so.
 VR-2371	25.5	native	in force	No directory of the build and no time are written, and the name of the module is not either, so two builds of the same inputs give the same bytes, also when the module is in another directory, and the sections that a debugger reads are the same for a module that has another name; this holds in an object file that a C compiler links too.
-VR-2372	25.5	c	in force	Through C the lines are those of the `#line` directives (§16.5), which have the names that the C backend writes today, and the C compiler is told to name the C file `program.c` and the work directory `.`.
+VR-2372	25.5	c	in force	Through C the lines are those of the `#line` directives (§16.5), which have the same names, and so has the file with the lowered form of the checked mode (§22.4); the C compiler is told to name the C file `program.c` and the work directory `.`.
 VR-2373	25.5	native	in force	Only the native backend of Linux on x86-64 writes these sections now; a program that uses C (§14.2) has them in the object file of its Varemara part.
 VR-2374	25.5	both	in force	The C files of its packages are compiled with `-g` whenever `-debug` is in effect (which `build` does by default), in a native build too, so that a debugger shows their lines; only the glue that the compiler writes for the packages that use C (§14.2) has no debug information in a native build, which the C compiler does not need to write for it.
 VR-2375	25.5	c	in force	A program built through C (the C backend) has `-g` on all of its C, and `-debug` for it is the C compiler's `-g`.
@@ -3409,7 +3409,7 @@ VR-3242	22.9	front	in force	A function without a body counts with its `//vare:st
 VR-3243	22.8	both	in force	A further chunk of an arena comes from the heap or the pages of the system, which refuse it then; an arena over another allocator has its first chunk and no other, so that its calls have an end (SP-2).
 VR-3244	22.9	front	in force	A thread is every function that `thread.Start`, or another function of the library that starts a thread, may be given.
 VR-3245	22.8	front	in force	A function that a program without an operating system supplies to the runtime (§13.1) is declared by the program too, with `//vare:extern vr_os_yield` and its number, and SP-3 asks for that.
-VR-3246	16.1	both	in force	how far down something else was written, counted from where `varemara stack` counts (§22.9).
+VR-3246	16.1	both	in force	`VAREMARA_TEST_STACK` | every hosted program | for the tests of the compiler: the program writes a pattern over that many bytes of its stack before `main` runs, and at its end the line `stack: <n> bytes` to the standard error output: how far down something else was written, counted from where `varemara stack` counts (§22.9), in the thread that ran `main`
 VR-3247	22.9	both	in force	They hold for a program that was bound to the C library when it started, so a build over the C library with the profile or with `-stack-limit` is linked with `-z now`.
 VR-3248	22.9	front	in force	the largest number counts.
 VR-3249	22.9	front	in force	The last form is `for i := a; i < b; i += c` with constants, up or down, whose body leaves `i` alone.
@@ -3423,3 +3423,9 @@ VR-3256	22.8	front	in force	The file is then written as `std:` and its path in t
 VR-3257	22.8	front	in force	All of a package is every function and method of it, whether something calls it or not, and of a generic one the instance for `int`, or for what its constraint asks for, natively and over the C library.
 VR-3258	22.8	front	in force	The function of the runtime that makes the call, `runtime.CallFunc`, counts as one too, and needs no number for SP-3.
 VR-3259	22.8	front	in force	It fails too for one that only one of the two backends reached over the C library; what a run reaches only when two threads or a signal meet at the right moment is listed as `sometimes`, and may be covered or not.
+VR-3260	16.1	front	in force	**The variables of the environment.** The compiler, its tools and the programs that it builds read these variables of the environment, besides the ones that a package of the library says it reads (`os`, `net/http` and the like), and no others.
+VR-3261	16.1	both	in force	None of them changes the bytes of a build but `CC` and `PATH`, which choose the C compiler, an input of it (§22.12).
+VR-3262	16.1	front	in force	`CC` | the compiler | the C compiler, when `-cc` does not name one
+VR-3263	22.12	both	in force	the name of that one directory is then an input, and the place where it lies is not.
+VR-3264	22.12	c	in force	the C compiler runs in the directory of the file that it compiles, so that no name given to it has a directory (a sanitizer writes that name into the program), and is told to write the work directory of the build as `.` and the one of a package by its place in the module, as the lines of Varemara are named (§25.5);
+VR-3265	25.5	both	in force	two modules may have a file with one name, and the directory of the program has neither.

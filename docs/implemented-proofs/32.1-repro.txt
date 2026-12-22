@@ -1,0 +1,206 @@
+Step 32.1: the same program from the same source
+================================================
+
+1. The tests:
+
+   --- PASS: TestReproNative
+       debug: 47 programs the same in both places, 0 not
+       no-debug: 47 programs the same in both places, 0 not
+       checked: 47 programs the same in both places, 0 not
+       cover: 2 programs the same in both places, 0 not
+   --- PASS: TestReproC
+       gcc: 47 programs the same in both places, 0 not
+       gcc-release: 4 programs the same in both places, 0 not
+       gcc-sanitize: 4 programs the same in both places, 0 not
+       gcc-strict: 4 programs the same in both places, 0 not
+       gcc-checked: 2 programs the same in both places, 0 not
+       clang: 47 programs the same in both places, 0 not
+       clang-release: 4 programs the same in both places, 0 not
+       clang-sanitize: 4 programs the same in both places, 0 not
+       clang-strict: 4 programs the same in both places, 0 not
+       clang-checked: 2 programs the same in both places, 0 not
+       C compilers that did not repeat themselves: 0
+   --- PASS: TestBuildOptions
+   --- PASS: TestFileNames
+   --- PASS: TestContractsChangeNothing
+   --- PASS: TestWrittenNames
+   ok  	github.com/rm4n0s/varemara/internal/build
+   --- PASS: TestRenamed
+   ok  	github.com/rm4n0s/varemara/internal/source
+   --- PASS: TestEnvironment
+   ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+2. Two programs built in two places (another directory and current directory,
+   home, environment, language, time zone and number of processors) with the
+   compiler of the commit before this step:
+
+   17.2-callback  -backend native              program DIFFERS, main_glue.c same, start.c same
+   17.2-callback  -backend native -checked     program same, main_glue.c same, program.low DIFFERS, start.c same
+   17.2-callback  -backend c -cc gcc           program DIFFERS, main_glue.c same, program.c DIFFERS
+   17.2-callback  -backend c -cc gcc -sanitize program DIFFERS, main_glue.c same, program.c DIFFERS
+   17.2-callback  -backend c -cc clang -release program DIFFERS, main_glue.c same, program.c DIFFERS
+   17.2-callback  -backend c -cc clang -sanitize program DIFFERS, main_glue.c same, program.c DIFFERS
+   service        -backend native              program same
+   service        -backend native -checked     program same, program.low DIFFERS
+   service        -backend c -cc gcc           program DIFFERS, program.c DIFFERS, threads.c same
+   service        -backend c -cc gcc -sanitize program DIFFERS, program.c DIFFERS, threads.c same
+   service        -backend c -cc clang -release program DIFFERS, program.c DIFFERS, threads.c same
+   service        -backend c -cc clang -sanitize program DIFFERS, program.c DIFFERS, threads.c same
+
+3. The same with the compiler of this step:
+
+   17.2-callback  -backend native              program same, main_glue.c same, start.c same
+   17.2-callback  -backend native -checked     program same, main_glue.c same, program.low same, start.c same
+   17.2-callback  -backend c -cc gcc           program same, main_glue.c same, program.c same
+   17.2-callback  -backend c -cc gcc -sanitize program same, main_glue.c same, program.c same
+   17.2-callback  -backend c -cc clang -release program same, main_glue.c same, program.c same
+   17.2-callback  -backend c -cc clang -sanitize program same, main_glue.c same, program.c same
+   service        -backend native              program same
+   service        -backend native -checked     program same, program.low same
+   service        -backend c -cc gcc           program same, program.c same, threads.c same
+   service        -backend c -cc gcc -sanitize program same, program.c same, threads.c same
+   service        -backend c -cc clang -release program same, program.c same, threads.c same
+   service        -backend c -cc clang -sanitize program same, program.c same, threads.c same
+
+4. The versions of the C compilers:
+
+   gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)
+   clang version 23.1.6 (Fedora 23.1.6-1.fc45)
+
+5. Changes that a test must notice, each taken back afterwards:
+
+   a) the names of the C and of the lowered form are those of the diagnostics
+   internal/build/build.go
+     - return set.Renamed(func(name string) string {
+     + return set.Renamed(func(name string) string { if name != "" { return name }
+   $ go test ./internal/e2e -run TestReproC/.*/^modules$/^(gcc|gcc-sanitize)$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReproC 
+          --- FAIL: TestReproC/first 
+              --- FAIL: TestReproC/first/modules/gcc 
+                  repro_test.go:226: modules: program.c has the text "<dir>/a"
+                  repro_test.go:226: modules: program has the text "<dir>/a"
+              --- FAIL: TestReproC/first/modules/gcc-sanitize 
+      ... 6 more lines
+
+   b) the same change, and the lowered form
+   internal/build/build.go
+     - return set.Renamed(func(name string) string {
+     + return set.Renamed(func(name string) string { if name != "" { return name }
+   $ go test ./internal/e2e -run TestReproNative/.*/^(modules|3.5-wrap)$/^(debug|checked)$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReproNative 
+          --- FAIL: TestReproNative/first 
+              --- FAIL: TestReproNative/first/modules/checked 
+                  repro_test.go:226: modules: program.low has the text "<dir>/a"
+          --- FAIL: TestReproNative/second 
+              --- FAIL: TestReproNative/second/3.5-wrap/checked 
+      ... 4 more lines
+
+   c) the C compiler is given the whole path of the file in the work directory
+   internal/build/cc.go
+     - case filepath.Dir(abs) == dir:
+     + case false:
+   $ go test ./internal/e2e -run TestReproC/.*/^modules$/^(gcc|gcc-sanitize)$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReproC 
+          --- FAIL: TestReproC/first 
+              --- FAIL: TestReproC/first/modules/gcc-sanitize 
+                  repro_test.go:226: modules: program has the text "<dir>/a"
+          --- FAIL: TestReproC/second 
+              --- FAIL: TestReproC/second/modules/gcc-sanitize 
+      ... 2 more lines
+
+   d) the work directory is written as it is called
+   internal/build/cc.go
+     - func prefixMap(dir, to string) string { return "-ffile-prefix-map=" + dir + "=" + to }
+     + func prefixMap(dir, to string) string { return "-ffile-prefix-map=" + dir + "=" + dir }
+   $ go test ./internal/e2e -run TestReproC/.*/^modules$/^(gcc|gcc-sanitize)$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReproC 
+          --- FAIL: TestReproC/first 
+              --- FAIL: TestReproC/first/modules/gcc 
+                  repro_test.go:226: modules: program has the text "<dir>/a"
+              --- FAIL: TestReproC/first/modules/gcc-sanitize 
+          --- FAIL: TestReproC/second 
+      ... 4 more lines
+
+   e) a file of C of a package is named by where it lies
+   internal/build/cfiles.go
+     - prefixMap(abs, places[dir]), "-c")
+     + "-c")
+   $ go test ./internal/e2e -run TestReproNative/.*/^(modules|3.5-wrap)$/^(debug|checked)$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReproNative 
+          --- FAIL: TestReproNative/first 
+              --- FAIL: TestReproNative/first/modules/debug 
+                  repro_test.go:226: modules: program has the text "<dir>/a"
+          --- FAIL: TestReproNative/second 
+              --- FAIL: TestReproNative/second/modules/debug 
+      ... 2 more lines
+
+   f) the debug information has the time of the build
+   internal/build/build.go
+     - Producer: producer,
+     + Producer: producer + " " + time.Now().String(),
+   $ go test ./internal/e2e -run TestReproNative/.*/^(modules|3.5-wrap)$/^(debug|checked)$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReproNative 
+          --- FAIL: TestReproNative/second 
+              --- FAIL: TestReproNative/second/3.5-wrap/debug 
+                  repro_test.go:314: the two builds differ: program
+              --- FAIL: TestReproNative/second/modules/debug 
+                  repro_test.go:321: the program from the cache is another one
+
+   h) the list of the variables lacks one
+   docs/SPEC.md
+     - | `CC` | the compiler |
+     + | CC | the compiler |
+   $ go test ./cmd/varemara -run TestEnvironment -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestEnvironment 
+          environment_test.go:89: ../../internal/build/cc.go reads CC, which the list of SPEC §16.1 does not have
+
+   i) the list has one that nothing reads
+   docs/SPEC.md
+     - | `VAREMARA_RECORD` | the tools |
+     + | `VAREMARA_RECORD`, `VAREMARA_HOME` | the tools |
+   $ go test ./cmd/varemara -run TestEnvironment -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestEnvironment 
+          environment_test.go:94: the list of SPEC §16.1 has VAREMARA_HOME, which nothing reads
+
+   j) the program from the cache has a byte more
+   internal/build/cache.go
+     - _, err := w.Write(program)
+     + _, err := w.Write(append(program, 0))
+   $ go test ./internal/e2e -run TestReproNative/.*/^(modules|3.5-wrap)$/^(debug|checked)$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestReproNative 
+          --- FAIL: TestReproNative/second 
+              --- FAIL: TestReproNative/second/3.5-wrap/debug 
+                  repro_test.go:321: the program from the cache is another one
+
+   k) the assembly file of a package has its whole path in the lowered form
+   internal/build/build.go
+     - ok && filepath.Ext(name) == asmExt {
+     + ok && filepath.Ext(name) == asmExt { return name
+   $ go test ./internal/build -run TestWrittenNames -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestWrittenNames 
+          debug_test.go:454: c-checked/program.low: the two builds write other bytes
+          debug_test.go:457: c-checked/program.low has the directory of the build
+          debug_test.go:454: native-check/program.low: the two builds write other bytes
+          debug_test.go:457: native-check/program.low has the directory of the build
+          debug_test.go:472: c-checked/program.low has no " \"cmd/one_amd64.s\"\n"
+
+   g) a file of another module is named as one of the program
+   internal/build/build.go
+     - dir := placeOf(p, own)
+     + dir := placeOf(p, max(own, p.Module))
+   $ go test ./internal/build -run TestWrittenNames -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestWrittenNames 
+          debug_test.go:472: native has no "example.org/units/text/log.vare\x00"
+          debug_test.go:472: c/program.c has no " \"example.org/units/text/log.vare\"\n"
+

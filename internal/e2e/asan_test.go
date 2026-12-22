@@ -317,7 +317,7 @@ func TestAsanArena(t *testing.T) {
 					if op < 0 || report < op {
 						t.Errorf("want %q, then a report of %s\nstderr:\n%s", c.op, c.category, errOut)
 					}
-					for _, want := range []string{c.access, c.in, "58.2-arena/main.vare"} {
+					for _, want := range []string{c.access, c.in, " main.vare:"} {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
@@ -449,7 +449,7 @@ func TestAsanScoped(t *testing.T) {
 					if op < 0 || report < op {
 						t.Errorf("want %q, then a report of use-after-poison\nstderr:\n%s", c.op, errOut)
 					}
-					for _, want := range []string{c.access, c.in, "58.3-scoped/main.vare"} {
+					for _, want := range []string{c.access, c.in, " main.vare:"} {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}

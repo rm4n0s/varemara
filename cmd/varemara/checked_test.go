@@ -62,9 +62,9 @@ func TestCheckedBuild(t *testing.T) {
 		{"native, with -v", []string{"-backend", "native", "-v", dir}, exitOK, `backend: native\n` + counts + `taken as written: 2 assembly files of std/runtime\n`},
 		{"C, with -v", []string{"-backend", "c", "-v", dir}, exitOK, `backend: c\n` + counts},
 		{"native, with C files", []string{"-backend", "native", "-v", "../../testdata/run/20.2-layout"}, exitOK,
-			`backend: native\n` + counts + `taken as written: 1 C file of 20\.2-layout, 2 C files of the compiler\nlinked by .*: not checked\n`},
+			`backend: native\n` + counts + `taken as written: 1 C file of the root of the module, 2 C files of the compiler\nlinked by .*: not checked\n`},
 		{"a kernel", []string{"-target", "freestanding/amd64", "-backend", "native", "-entry", "start32", "-base", "0x100000", "-v", "../../examples/kernel"}, exitOK,
-			`backend: native\n` + counts + `taken as written: 3 assembly files of kernel, 1 assembly file of std/runtime\n`},
+			`backend: native\n` + counts + `taken as written: 3 assembly files of the root of the module, 1 assembly file of std/runtime\n`},
 		{"not shown, natively", []string{"-backend", "native", "-v", "-validator", wrong, dir}, exitDiagnostics,
 			`backend: native\nmain\.rest: not shown: .* \(.*main\.vare:3:24\)\n` + notChecked + `\n`},
 		{"not shown, through C", []string{"-backend", "c", "-validator", wrong, dir}, exitDiagnostics,
@@ -98,9 +98,9 @@ func TestCheckedBuild(t *testing.T) {
 // TestFilesTaken counts files by what they are and where they stand.
 func TestFilesTaken(t *testing.T) {
 	v := &build.Validation{Version: "1.2.3", Functions: 1, Tables: 2, Entries: 0, Linker: "gcc",
-		Taken: []string{"a/x_amd64.s", "a/y.c", "std/runtime/s.s", "a/z_amd64.s", "start.c"}}
+		Taken: []string{"a/x_amd64.s", "a/y.c", "std/runtime/s.s", "a/z_amd64.s", "start.c", "compiler:start.c"}}
 	want := "checked: 1 function, 2 tables of data, 0 entries: shown equal to the lowered form (varecheck 1.2.3)\n" +
-		"taken as written: 2 assembly files of a, 1 C file of a, 1 assembly file of std/runtime, 1 C file of the compiler\nlinked by gcc: not checked\n"
+		"taken as written: 2 assembly files of a, 1 C file of a, 1 assembly file of std/runtime, 1 C file of the root of the module, 1 C file of the compiler\nlinked by gcc: not checked\n"
 	if got := validated(v); got != want {
 		t.Errorf("%s", got)
 	}

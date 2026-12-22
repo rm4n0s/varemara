@@ -72,8 +72,7 @@ func TestContractsChangeNothing(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				// The C names the directory of the source in its #line directives.
-				outputs[i] = bytes.ReplaceAll(data, []byte(dir), []byte("DIR"))
+				outputs[i] = data
 			}
 			if !bytes.Equal(outputs[0], outputs[1]) {
 				t.Errorf("the contracts change the output of the %s backend", backend)

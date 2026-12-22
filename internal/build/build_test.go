@@ -524,6 +524,7 @@ func TestBuild(t *testing.T) {
 
 // TestBuildOptions checks -keep and -no-bounds-check, and the C compiler
 // that the environment names.
+// covers: VR-3262
 func TestBuildOptions(t *testing.T) {
 	needCC(t)
 	work := t.TempDir()
@@ -537,7 +538,7 @@ func TestBuildOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"int main(int argc, char **argv) {", "    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);\n", "    main_main(ctx);\n", "#line 11 \"../../testdata/build/bounds/main.vare\"\n"} {
+	for _, want := range []string{"int main(int argc, char **argv) {", "    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);\n", "    main_main(ctx);\n", "#line 11 \"main.vare\"\n"} {
 		if !strings.Contains(string(code), want) {
 			t.Errorf("the C that was kept has no %q", want)
 		}
@@ -742,9 +743,9 @@ func TestReached(t *testing.T) {
 // TestFileNames builds a program once from a path that starts at the
 // current directory and once from an absolute one: the names that the
 // program has for its files, in the trace of an error (SPEC §9.3), are
-// the import path of each package and the name of the file, so the two
-// builds write the same C but for the lines that tell the C compiler
-// where the source is.
+// the import path of each package and the name of the file, and the lines
+// that tell the C compiler where the source is have its place in the module,
+// so the two builds write the same C.
 func TestFileNames(t *testing.T) {
 	needCC(t)
 	tests := []struct {
@@ -781,25 +782,19 @@ func TestFileNames(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				var lines []string
-				for _, line := range strings.Split(string(data), "\n") {
-					if !strings.HasPrefix(line, "#line ") {
-						lines = append(lines, line)
-					}
-				}
-				code := strings.Join(lines, "\n")
+				code := string(data)
 				for _, want := range tt.want {
 					if !strings.Contains(code, want) {
 						t.Errorf("build %d: the C has no %s", i, want)
 					}
 				}
 				if strings.Contains(code, abs) {
-					t.Errorf("build %d: the C has the directory of the program outside its #line lines", i)
+					t.Errorf("build %d: the C has the directory of the program", i)
 				}
 				built = append(built, code)
 			}
 			if built[0] != built[1] {
-				t.Error("the C of the two builds differs outside the #line lines")
+				t.Error("the C of the two builds differs")
 			}
 		})
 	}

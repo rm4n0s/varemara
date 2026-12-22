@@ -152,7 +152,7 @@ const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 // crypto the file has functions of std/crypto and gets their flags.
 func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string, crypto bool, ask *stackAsk, res *Result) error {
 	flags := append(opts.ccFlags(cc, mode, opts.Debug), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
-	flags = without(flags, "-pthread")
+	flags = append(without(flags, "-pthread"), prefixMap(work, "."))
 	// No check that the processor has them: the program has no system to say it
 	// to, and starts in code of its own.
 	flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)
@@ -179,13 +179,13 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	object := filepath.Join(work, "program.o")
 	if srcs[0] != object {
 		if len(assembled) == 0 {
-			return RunCC(cc, flags, srcs, opts.Output, work)
+			return RunCC(work, cc, flags, srcs, opts.Output, work)
 		}
-		if err := RunCC(cc, flags, srcs, object, work); err != nil {
+		if err := RunCC(work, cc, flags, srcs, object, work); err != nil {
 			return err
 		}
 	}
-	return RunCC(cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.Output, work)
+	return RunCC(work, cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.Output, work)
 }
 
 func without(list []string, s string) []string {

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 
@@ -29,7 +30,10 @@ func FindCC(asked string) (string, error) {
 	}
 	for _, name := range candidates {
 		if path, err := exec.LookPath(name); err == nil {
-			return path, nil
+			// It runs in another directory than the compiler (RunCC).
+			if path, err = filepath.Abs(path); err == nil {
+				return path, nil
+			}
 		}
 	}
 	return "", errors.New(TagCCNotFound, "no C compiler found: the C backend needs gcc or clang, and so does a program that uses C (SPEC §14.2, §16.3)", "tried", candidates)
@@ -158,7 +162,7 @@ func compileCrypto(cc, work string, flags, srcs []string) ([]string, error) {
 		return srcs, nil
 	}
 	object := filepath.Join(work, "crypto.o")
-	if err := RunCC(cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object, work); err != nil {
+	if err := RunCC(work, cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object, work); err != nil {
 		return nil, err
 	}
 	out := slices.Clone(srcs)
@@ -209,7 +213,7 @@ func compileCheck(cc, work, keep string, flags []string, f cpu.Features) (string
 		}
 	}
 	object := filepath.Join(work, "cpu.o")
-	return object, RunCC(cc, append(slices.Clone(flags), "-c"), []string{src}, object, work)
+	return object, RunCC(work, cc, append(slices.Clone(flags), "-c"), []string{src}, object, work)
 }
 
 // TagCheckWriteFailed is the tag of the error of Build when it cannot write
@@ -294,15 +298,40 @@ func sanitizers(cc, mode string) []string {
 }
 
 // RunCC runs the C compiler cc with the flags on the files srcs, which
-// may have flags for the linker behind them, and
-// writes the program out. What the C compiler writes among the temporary files
-// goes into the directory work. It fails with the tag CCFailed when the
-// compiler does, with what it printed in the metadata "output", cut to
-// 4 KB.
-func RunCC(cc string, flags []string, srcs []string, out, work string) error {
-	args := append(append(append([]string{}, flags...), "-o", out), srcs...)
+// may have flags for the linker behind them, and writes the program out. The
+// compiler runs in the directory dir, the one of the sources, whose name it may
+// write into the program (prefixMap); a file there is named without it, since a
+// sanitizer writes the name of a source as it was given, and any other file from
+// the root of the disk.
+//
+// What the C compiler writes among the temporary files goes into the directory work.
+//
+// It fails with the tag CCFailed when the compiler does, with what it printed in
+// the metadata "output", cut to 4 KB, and with WorkDirFailed when the directory of
+// the process is not known.
+func RunCC(dir, cc string, flags []string, srcs []string, out, work string) error {
+	args := append([]string{}, flags...)
+	for _, file := range append([]string{"-o", out}, srcs...) {
+		lib, isLib := strings.CutPrefix(file, "-L")
+		if !isLib && strings.HasPrefix(file, "-") {
+			args = append(args, file)
+			continue
+		}
+		abs, err := filepath.Abs(lib)
+		if err != nil {
+			return errors.NewErr(TagWorkDirFailed, err).SetMetadata("file", file)
+		}
+		switch {
+		case isLib:
+			abs = "-L" + abs
+		case filepath.Dir(abs) == dir:
+			abs = "./" + filepath.Base(abs)
+		}
+		args = append(args, abs)
+	}
 	cmd := exec.Command(cc, args...)
-	cmd.Env = ccEnv(work)
+	cmd.Dir = dir
+	cmd.Env = ccEnv(cmd, work)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		text := string(output)
@@ -318,8 +347,9 @@ func RunCC(cc string, flags []string, srcs []string, out, work string) error {
 // the directory work, where they go with everything else that a build leaves
 // when a signal ends it (SPEC §16.1): a C compiler that a signal ends has no
 // time to remove its own, or does so when this process has ended.
-func ccEnv(work string) []string {
-	return append(os.Environ(), "TMPDIR="+work)
+// cmd is the command that gets it, with its directory.
+func ccEnv(cmd *exec.Cmd, work string) []string {
+	return append(cmd.Environ(), "TMPDIR="+work)
 }
 
 const (
@@ -329,13 +359,7 @@ const (
 	TagCCFailed = "CCFailed"
 )
 
-// debugPaths returns the flags that keep the directory of the build and the
-// work directory out of the debug information of the C compiler (SPEC §22.12):
-// the C file is named program.c wherever it was written.
-func debugPaths(work string) []string {
-	flags := []string{"-ffile-prefix-map=" + work + "=."}
-	if dir, err := os.Getwd(); err == nil && dir != "/" {
-		flags = append(flags, "-ffile-prefix-map="+dir+"=.")
-	}
-	return flags
-}
+// prefixMap returns the flag with which the C compiler writes the name to in the
+// place of the directory dir, in the debug information and in __FILE__ (SPEC
+// §22.12). The work directory of a build is "." there.
+func prefixMap(dir, to string) string { return "-ffile-prefix-map=" + dir + "=" + to }

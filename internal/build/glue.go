@@ -138,6 +138,7 @@ var cNumbers = map[types.BasicKind]string{
 func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagnostics) ([]string, error) {
 	var objects []string
 	var limit []string // clang stops after 20 errors by itself
+	own := ownModule(pkgs)
 	for _, p := range pkgs {
 		if p.Result == nil || len(p.Result.Pkg.Includes()) == 0 {
 			continue
@@ -159,15 +160,20 @@ func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagn
 				return nil, errors.NewErr(TagGlueWriteFailed, err).SetMetadata("file", name)
 			}
 		}
-		args := []string{"-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wconversion", "-Werror", "-pthread"}
+		args := []string{"-std=gnu11", "-O2", "-Wall", "-Wextra", "-Wconversion", "-Werror", "-pthread", prefixMap(work, ".")}
 		if dir, ok := sourceDir(p); ok {
-			args = append(args, "-I", dir)
+			abs, err := filepath.Abs(dir)
+			if err != nil {
+				return nil, errors.NewErr(TagWorkDirFailed, err).SetMetadata("dir", dir)
+			}
+			args = append(args, "-I", abs, prefixMap(abs, writtenDir(p, own)))
 		}
 		args = append(args, limit...)
 		object := filepath.Join(work, base+".o")
-		args = append(append(args, sanitizers(cc, mode)...), "-c", "-o", object, file)
+		args = append(append(args, sanitizers(cc, mode)...), "-c", "-o", object, "./"+filepath.Base(file))
 		cmd := exec.Command(cc, args...)
-		cmd.Env = append(ccEnv(work), "LC_ALL=C")
+		cmd.Dir = work // as in RunCC
+		cmd.Env = append(ccEnv(cmd, work), "LC_ALL=C")
 		output, err := cmd.CombinedOutput()
 		if err == nil {
 			objects = append(objects, object)

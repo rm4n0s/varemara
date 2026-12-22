@@ -358,9 +358,13 @@ func filesTaken(files []string) []string {
 	var kinds []string
 	counts := map[string]int{}
 	for _, name := range files {
-		kind := "C|" + path.Dir(name)
+		dir := path.Dir(name)
+		if strings.HasPrefix(name, "compiler:") {
+			dir = "the compiler"
+		}
+		kind := "C|" + dir
 		if strings.HasSuffix(name, ".s") {
-			kind = "assembly|" + path.Dir(name)
+			kind = "assembly|" + dir
 		}
 		if counts[kind]++; counts[kind] == 1 {
 			kinds = append(kinds, kind)
@@ -369,7 +373,7 @@ func filesTaken(files []string) []string {
 	for i, kind := range kinds {
 		language, dir, _ := strings.Cut(kind, "|")
 		if dir == "." {
-			dir = "the compiler"
+			dir = "the root of the module"
 		}
 		kinds[i] = count(counts[kind], language+" file", language+" files") + " of " + dir
 	}

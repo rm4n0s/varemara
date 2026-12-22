@@ -93,7 +93,7 @@ func (a *stackAsk) throughC(cc, work string, flags, srcs []string, res *Result) 
 			with = cryptoFlags(flags)
 		}
 		object := strings.TrimSuffix(src, ".c") + ".o"
-		if err := RunCC(cc, append(slices.Clone(with), stackUsageFlag, "-c"), []string{src}, object, work); err != nil {
+		if err := RunCC(work, cc, append(slices.Clone(with), stackUsageFlag, "-c"), []string{src}, object, work); err != nil {
 			return nil, false, err
 		}
 		srcs[i] = object

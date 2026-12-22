@@ -300,25 +300,6 @@ func compilerBuildArgs(cover bool, path, command string) []string {
 	return []string{"build", "-o", path, command}
 }
 
-// callsC reports whether a file of the program in dir declares a function of
-// C.
-func callsC(t testing.TB, dir string) bool {
-	t.Helper()
-	found := false
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || filepath.Ext(path) != ".vare" {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		found = found || bytes.Contains(data, []byte("\n//vare:extern"))
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return found
-}
-
 // CompilerEnv returns the environment for a run of the compiler that
 // BuildCompiler made: its cache is beside it, and not that of the user.
 func CompilerEnv(compiler string) []string {
@@ -503,10 +484,10 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 		}
 		return data
 	}
-	if built := run(); v.Native && !bytes.Equal(built, run()) && !callsC(t, dir) {
-		// The second build takes the program from the cache (SPEC §16.2). A
-		// program with C has no place in it, and the linker of a C compiler
-		// does not write the same bytes twice.
+	if built := run(); v.Native && !bytes.Equal(built, run()) {
+		// The second build takes the program from the cache (SPEC §16.2). One
+		// that uses C has no place there and is built again: the same bytes too
+		// (SPEC §22.12).
 		t.Errorf("varemara %s: the second build gives another program than the first", strings.Join(args, " "))
 	}
 

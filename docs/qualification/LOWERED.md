@@ -60,8 +60,8 @@ The file is text in ASCII. Every line ends with a line feed, and says one thing;
 | `target <text>` | the system and the processor that the program is built for, as `-target` names them; a program for the machine of the compiler has the name of that machine |
 | `entry <text>`, `base <n>` | what `-entry` and `-base` said (SPEC §13.1): the function that a freestanding program starts in and its address in memory. There is no line without the flag |
 | `sanitize <text>` | the sanitizer that the C compiler builds the program with: `"address"` for `-sanitize`, `"thread"` for `-sanitize-threads`. There is no line without the flag |
-| `written <text>` | an assembly file or a C file that is a part of the program and is not made of this file: those of the packages, those of the runtime, and those that the compiler puts beside an object file or beside the C |
-| `file <n> <name>` | the source file with the number n, from 1, for the positions |
+| `written <text>` | an assembly file or a C file that is a part of the program and is not made of this file: those of the packages, those of the runtime, and those that the compiler puts beside an object file or beside the C, whose names start with `compiler:` |
+| `file <n> <name>` | the source file with the number n, from 1, for the positions: its place in the module, behind the path of the module when that is not the module of the program |
 | `type <name> size <n> align <n> ... {` | a struct (Types); its fields follow, a line for each, up to `}` |
 | `data @<symbol> <text>` | constant bytes |
 | `global @<symbol> <type> ...` | a variable of the program, or a constant value with an address. `readonly`: nothing assigns to it. `extern <text>`: a constant of a header of C, by the symbol that has its value. `name <text>`: one more name of its address, which other files see, and `endname <text>`: one of the address behind its last byte (the counters of a freestanding program, SPEC §22.3); there may be several of each. `= <value>`: what it starts with; without it every byte is 0 |

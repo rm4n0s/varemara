@@ -258,17 +258,17 @@ func TestOrigin(t *testing.T) {
 		{"C, with the address sanitizer", Options{Dir: runs + "3.4-hello", Backend: BackendC, Sanitize: true},
 			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeAddress}, "-c", "program.c", false},
 		{"C, with the thread sanitizer", Options{Dir: runs + "10.3-threads", Backend: BackendC, CC: "clang", Threads: true}, // the library of gcc is often not installed
-			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeThread, Files: []string{"threads.c"}}, "-c", "program.c", false},
+			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeThread, Files: []string{"compiler:threads.c"}}, "-c", "program.c", false},
 		{"native, with threads", Options{Dir: runs + "10.3-threads", Backend: BackendNative},
 			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s", "std/runtime/thread_linux_amd64.s"}}, "-native", "p.unchecked", false},
 		{"native, with C", Options{Dir: runs + "20.2-layout", Backend: BackendNative},
-			lower.Origin{Target: nativeTarget, Files: []string{"20.2-layout/addr.c", "start.c", "threads.c"}}, "-native", "program.o", true},
+			lower.Origin{Target: nativeTarget, Files: []string{"addr.c", "compiler:start.c", "compiler:threads.c"}}, "-native", "program.o", true},
 		{"C, with C", Options{Dir: runs + "20.2-layout", Backend: BackendC},
-			lower.Origin{Target: nativeTarget, Files: []string{"20.2-layout/addr.c", "threads.c"}}, "-c", "program.c", false},
+			lower.Origin{Target: nativeTarget, Files: []string{"addr.c", "compiler:threads.c"}}, "-c", "program.c", false},
 		{"a kernel", Options{Dir: "../../examples/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "start32", Base: 0x100000},
-			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"kernel/boot_amd64.s", "kernel/io_amd64.s", "kernel/switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-native", "p.unchecked", false},
+			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-native", "p.unchecked", false},
 		{"a kernel through C", Options{Dir: "../../examples/kernel", Backend: BackendC, Target: TargetFreestanding},
-			lower.Origin{Target: TargetFreestanding, Files: []string{"kernel/boot_amd64.s", "kernel/io_amd64.s", "kernel/switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-c", "program.c", false},
+			lower.Origin{Target: TargetFreestanding, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-c", "program.c", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			keep, said := t.TempDir(), filepath.Join(t.TempDir(), "said")
