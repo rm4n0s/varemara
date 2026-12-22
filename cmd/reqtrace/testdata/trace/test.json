@@ -78,3 +78,5 @@
 {"Action": "pass", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/m", "Elapsed": 0.1}
 {"Action": "run", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/f.vare"}
 {"Action": "pass", "Package": "example.org/m/internal/types", "Test": "TestErrorFiles/errors/f.vare", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/e2e", "Test": "TestW"}
+{"Action": "pass", "Package": "example.org/m/internal/e2e", "Test": "TestW", "Elapsed": 0.1}

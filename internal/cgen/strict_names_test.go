@@ -10,6 +10,7 @@ import (
 
 // TestStrictThreads: the file threads.c of strict C has the functions that the
 // program calls and no other.
+// covers: VR-2082
 func TestStrictThreads(t *testing.T) {
 	all := []string{"vr_thread_start", "vr_sizeof_mutex", "vr_sizeof_cond"}
 	tests := []struct {

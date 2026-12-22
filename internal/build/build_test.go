@@ -1014,6 +1014,7 @@ func TestNativeStartsNothing(t *testing.T) {
 	}
 }
 
+// covers c: VR-1537
 func TestCCFlags(t *testing.T) {
 	// The five before the last: no memory is nil, also for a block that
 	// nothing uses (SPEC §11.4, §16.5). The last: threads (SPEC §12).

@@ -9,6 +9,7 @@ import (
 // for the C that the C backend writes (SPEC §22.11), as the flags of the C
 // compiler do; a -backend that is named is kept (the command refuses
 // -strict-c with the native one).
+// covers: VR-1377 VR-1400
 func TestChooseBackend(t *testing.T) {
 	native := runtime.GOOS+"/"+runtime.GOARCH == nativeTarget
 	host := BackendC

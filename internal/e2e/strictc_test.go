@@ -24,6 +24,9 @@ const strictDocs = "../../docs/qualification/strict-c"
 // TestStrictC holds the C that -strict-c writes for every test program and
 // every example to the rules SC-1 to SC-12 (SPEC §22.11): a subtest for each
 // rule. No check of RULES.tsv is open.
+// covers: VR-1923 VR-2086
+// covers c: VR-1537 VR-2070 VR-2071 VR-2074 VR-2075 VR-2076 VR-2077 VR-2078 VR-2079 VR-2080 VR-2081 VR-2082 VR-2083 VR-2084 VR-2085
+// covers c: VR-2091 VR-2092 VR-2093 VR-2094 VR-3139 VR-3147 VR-3148 VR-3149 VR-3150 VR-3151
 func TestStrictC(t *testing.T) {
 	rules, err := testutil.ReadRules(filepath.Join(strictDocs, "RULES.tsv"))
 	if err != nil {
@@ -189,6 +192,7 @@ var tidyOnPurpose = map[string]struct{ check, why string }{
 // checks of the rows of kind "tidy" in RULES.tsv, and fails for whatever it
 // finds. The analyzer goes less deep than it would by itself: the 600 programs
 // have the library in common, and one of them would take minutes.
+// covers c: VR-2087 VR-2088 VR-2089
 func TestStrictTidy(t *testing.T) {
 	tidy, err := exec.LookPath("clang-tidy")
 	if err != nil {

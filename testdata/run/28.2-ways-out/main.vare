@@ -2,6 +2,7 @@
 // to them: deferred calls of several blocks, results that a deferred call
 // changes, an error that passes through try, and the route that every way out
 // takes its step off (SPEC §7, §8, §22.11).
+// covers: VR-0480 VR-0481 VR-0491 VR-2091 VR-2092
 package main
 
 func say(s string) { println(s) }

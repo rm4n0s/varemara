@@ -1,5 +1,6 @@
 // A literal without a size, as an argument: the C compilers warn about a
 // variable that nothing sets.
+// covers: VR-3140
 package main
 
 import "fmt"

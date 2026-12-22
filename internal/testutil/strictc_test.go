@@ -16,6 +16,7 @@ const strictDocs = "../../docs/qualification/strict-c"
 // TestRulesFile: RULES.tsv of the repository is read, every rule has a row,
 // and the rules count under the kinds of SPEC §22.11: 9 by a test, 3 by the C
 // compilers (SC-1, SC-2 and SC-9).
+// covers: VR-1923 VR-2086
 func TestRulesFile(t *testing.T) {
 	rules, err := ReadRules(filepath.Join(strictDocs, "RULES.tsv"))
 	if err != nil {

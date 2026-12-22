@@ -219,6 +219,7 @@ func TestBuildDebugSections(t *testing.T) {
 
 // TestBuildCommandErrors checks the errors of the compiler that build and
 // run can end with, by their routes.
+// covers: VR-1400 VR-2073 VR-3146
 func TestBuildCommandErrors(t *testing.T) {
 	tests := []struct {
 		name      string

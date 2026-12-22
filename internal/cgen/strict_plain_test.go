@@ -35,6 +35,7 @@ func bodyOf(t *testing.T, code, name string) string {
 
 // TestStrictComparisons: a comparison that is the same for every value of its
 // variables is written as its result, and every other one as it stands.
+// covers: VR-3141
 func TestStrictComparisons(t *testing.T) {
 	tests := []struct {
 		params, expr, want string
@@ -84,6 +85,7 @@ func TestStrictComparisons(t *testing.T) {
 // TestStrictNothing: what has no size is neither a field nor an element of
 // strict C, no value of it is read or written, and the fields beside it stay
 // where SPEC §21 has them.
+// covers: VR-3140
 func TestStrictNothing(t *testing.T) {
 	code := strictOf(t, `package main
 
@@ -137,6 +139,7 @@ func either(p *Empty, n *int, b bool) {
 // TestStrictTwice: a question that stands alone behind the same one is not
 // asked again, and one that a read of a register is a part of is. A question
 // with one answer is not asked at all when it only looks at variables.
+// covers: VR-3141
 func TestStrictTwice(t *testing.T) {
 	code := strictOf(t, `package main
 
@@ -184,6 +187,7 @@ func branches(x int, n *int) {
 // that every use of it fits: pointers to two types are "void *", and one that
 // takes any number of arguments is declared so. A local variable does not hide
 // the name.
+// covers: VR-3137
 func TestStrictForeign(t *testing.T) {
 	code := strictOf(t, `package main
 
@@ -232,6 +236,7 @@ func g() int32 { return flags(1, 2, 3) }
 // TestStrictSqrt32: the helper function for the root is right for a float32 too,
 // whose root is the one of the float64, rounded: for every one of them from 1 to
 // 4, which stand for all, since the root of 4x is twice the one of x.
+// covers: VR-1548
 func TestStrictSqrt32(t *testing.T) {
 	needCCs(t)
 	dir := t.TempDir()
@@ -261,6 +266,7 @@ int main(void) {
 
 // TestStrictNever: a function without a result that no way comes back from says
 // so, and no other does.
+// covers: VR-3142
 func TestStrictNever(t *testing.T) {
 	code := strictOf(t, `package main
 

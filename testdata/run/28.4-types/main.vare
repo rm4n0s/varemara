@@ -4,6 +4,7 @@
 // slice of its own (SC-6), what one file uses is static (SC-9), a dropped
 // result is "(void)" (SC-10) and no two names start with the same 31
 // characters (SC-12).
+// covers: VR-2079 VR-2083 VR-2085 VR-2094
 package main
 
 import (

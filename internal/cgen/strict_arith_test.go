@@ -19,6 +19,7 @@ import (
 // with counts around the width, and compares it with Go's arithmetic, which
 // wraps around as Varemara's does (SPEC §7.1). It is built without -fwrapv, by
 // gcc and by clang, plain, with the sanitizers and with the optimizer.
+// covers: VR-2075 VR-2093
 func TestStrictHelpers(t *testing.T) {
 	needCCs(t)
 	text := cgen.StrictHelpers(cgen.StrictHelperNames()...)
@@ -67,6 +68,7 @@ func TestStrictHelpers(t *testing.T) {
 // TestStrictHelpersNeeded: a file has the helper functions that it calls and
 // the ones that those call, and no other: clang warns about a function that is
 // not used.
+// covers: VR-2082 VR-2093
 func TestStrictHelpersNeeded(t *testing.T) {
 	tests := []struct {
 		names []string

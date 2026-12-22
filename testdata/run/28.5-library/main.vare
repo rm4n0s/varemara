@@ -1,6 +1,7 @@
 // One function of C that two declarations name, each with its own types, and one
 // that takes any number of arguments. Strict C has one declaration of each, under
 // the name that it has in C (SPEC §22.11), which no variable of a function hides.
+// covers: VR-3137
 package main
 
 import (

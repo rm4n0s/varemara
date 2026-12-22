@@ -1,5 +1,6 @@
 // Strings longer than the 4095 characters that C11 promises for a literal, one
 // that is as long, and characters that a C string writes in its own way.
+// covers: VR-3143
 package main
 
 import "fmt"

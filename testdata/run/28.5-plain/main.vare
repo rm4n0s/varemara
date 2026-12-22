@@ -3,6 +3,7 @@
 // what the alignment of one does to the fields beside it; comparisons that are
 // always the same; packed structs; the atomic operations; the square root and
 // the operations on bits, which are instructions elsewhere.
+// covers: VR-2074 VR-3140 VR-3141 VR-3151
 package main
 
 import (

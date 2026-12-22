@@ -37,8 +37,13 @@ type unit struct {
 	front   bool     // a test of testdata/vtest (of varemara test), of a package of std/vare (the front end of the tools) or of internal/asm (the assembler of both backends): it counts for the front end too
 }
 
-// coversRe is a comment that names rules.
-var coversRe = regexp.MustCompile(`^\s*//\s*covers:(.*)$`)
+// coversRe is a comment that names rules, and coversForRe one of a Go test that
+// names rules and the backend that it covers them for: a test of a package that
+// belongs to no backend, such as internal/e2e, can say so (// covers c: VR-2076).
+var (
+	coversRe    = regexp.MustCompile(`^\s*//\s*covers:(.*)$`)
+	coversForRe = regexp.MustCompile(`^\s*//\s*covers (front|native|c):(.*)$`)
+)
 
 // coveredIDRe is one identifier in a comment covers:.
 var coveredIDRe = regexp.MustCompile(`^V[RL]-[0-9]{4}$`)
@@ -226,6 +231,9 @@ func testFunctions(root, dir, name string, base unit, add func(unit, []string, i
 			return err
 		}
 		for _, f := range funcs {
+			if f.backend != "" {
+				return errors.New(tagBackendOfVare, "only a test of Go names a backend with its rules: one in Varemara runs with every backend", "file", file, "line", f.line)
+			}
 			u := base
 			u.name = name + "." + f.name
 			u.file = file
@@ -249,6 +257,9 @@ func goTestFunctions(root, file string, base unit, add func(unit, []string, int)
 		u.name = path.Dir(file) + "." + f.name
 		u.file = file
 		u.test = f.name
+		if f.backend != "" {
+			u.backend, u.front = f.backend, false
+		}
 		if err := add(u, f.rules, f.line); err != nil {
 			return err
 		}
@@ -257,11 +268,13 @@ func goTestFunctions(root, file string, base unit, add func(unit, []string, int)
 }
 
 // A commented test is a function Test... with the rules that the comment
-// above it names.
+// above it names: those of the lines without a backend (backend is ""), or those of
+// the lines with one.
 type commentedTest struct {
-	name  string
-	rules []string
-	line  int
+	name    string
+	backend string
+	rules   []string
+	line    int
 }
 
 // testFuncRe is the line that declares a test function.
@@ -280,16 +293,27 @@ func commentedTests(root, file string) ([]commentedTest, error) {
 		if m == nil {
 			continue
 		}
-		var rules []string
-		line := 0
-		for j := i - 1; j >= 0 && strings.HasPrefix(strings.TrimSpace(lines[j]), "//"); j-- {
-			if c := coversRe.FindStringSubmatch(lines[j]); c != nil {
-				rules = append(strings.Fields(c[1]), rules...)
-				line = j + 1
-			}
+		tests := map[string]*commentedTest{}
+		for _, backend := range []string{"", needFront, needNative, needC} {
+			tests[backend] = &commentedTest{name: m[1], backend: backend}
 		}
-		if len(rules) > 0 {
-			out = append(out, commentedTest{name: m[1], rules: rules, line: line})
+		for j := i - 1; j >= 0 && strings.HasPrefix(strings.TrimSpace(lines[j]), "//"); j-- {
+			backend, ids := "", ""
+			if c := coversRe.FindStringSubmatch(lines[j]); c != nil {
+				ids = c[1]
+			} else if c := coversForRe.FindStringSubmatch(lines[j]); c != nil {
+				backend, ids = c[1], c[2]
+			} else {
+				continue
+			}
+			t := tests[backend]
+			t.rules = append(strings.Fields(ids), t.rules...)
+			t.line = j + 1
+		}
+		for _, backend := range []string{"", needFront, needNative, needC} {
+			if t := tests[backend]; len(t.rules) > 0 {
+				out = append(out, *t)
+			}
 		}
 	}
 	return out, nil
@@ -422,6 +446,7 @@ func packageDirs(tree string) ([]string, error) {
 
 const (
 	tagUnknownRule     = "UnknownRule"
+	tagBackendOfVare   = "BackendOfVare"
 	tagBadCovers       = "BadCovers"
 	tagTestsReadFailed = "TestsReadFailed"
 	tagTestsWalkFailed = "TestsWalkFailed"

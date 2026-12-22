@@ -31,6 +31,7 @@ const (
 // the optimizer, and with -strict-c (gcc-strict, clang-strict and
 // gcc-strict-sanitize).
 // covers: VR-1379
+// covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.
 	dirs := map[string]string{}

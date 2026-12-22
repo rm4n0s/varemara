@@ -318,6 +318,7 @@ func TestThreadsFile(t *testing.T) {
 
 // TestStrictSymbols: -keep with -strict-c leaves the list of the names that got
 // a number, and the C has them; a build without the flag has no such file.
+// covers c: VR-2085 VR-3138
 func TestStrictSymbols(t *testing.T) {
 	needCC(t)
 	work := t.TempDir()

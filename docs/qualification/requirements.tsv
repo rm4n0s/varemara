@@ -1540,7 +1540,7 @@ VR-1373	16.1	front	in force	`varemara lsp` | the language server, for an editor 
 VR-1374	16.1	front	in force	`varemara play [-addr host:port]` | the playground, on this machine (§25.9)
 VR-1375	16.1	front	in force	`-target <os>/<cpu>` | `linux/amd64`, `freestanding/amd64` and the like; the machine of the compiler when left out
 VR-1376	16.1	native	in force	`-entry <name>`, `-base <address>` | with `-target freestanding/...` and the native backend: write an executable that starts at that symbol and lies at that address, a multiple of 4096 (§13.1)
-VR-1377	16.1	front	in force	`-backend native\|c` | the backend. Without the flag it is the native backend when it knows the target, and C otherwise; `-release`, `-cc` and the sanitizers alone choose C. `-release` and the sanitizers are refused with `-backend native`, and `-cc` then names the compiler of the C that the program uses
+VR-1377	16.1	front	in force	`-backend native\|c` | the backend. Without the flag it is the native backend when it knows the target, and C otherwise; `-release`, `-cc`, `-strict-c` and the sanitizers alone choose C. `-release`, `-strict-c` and the sanitizers are refused with `-backend native`, and `-cc` then names the compiler of the C that the program uses
 VR-1378	16.1	c	in force	`-release` | through C with the C compiler's optimizer (`build` and `run`)
 VR-1379	16.1	front	in force	`-cc gcc\|clang` | the C compiler, when one is needed
 VR-1380	16.1	c	in force	`-sanitize` | through C with the address and undefined-behaviour sanitizers
@@ -1563,7 +1563,7 @@ VR-1396	16.1	front	in force	`-bench <regexp>` | `test` only: the benchmarks to r
 VR-1397	16.1	front	in force	`-benchtime <time>\|<n>x` | with `-bench`: how long each benchmark runs at least, or how many times (§15)
 VR-1398	16.1	front	in force	`-cover`, `-covermode statement\|decision\|mcdc`, `-coverprofile <file>` | count what runs: statements, decisions, or conditions by MC/DC (§22.3)
 VR-1399	16.1	front	in force	`-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4)
-VR-1400	16.1	front	in force	`-strict-c` | through C, written by the rules of strict C (§22.11)
+VR-1400	16.1	front	in force	`-strict-c` | through C, which keeps the rules of strict C (§22.11); refused with `-backend native` and with `-cpu`
 VR-1401	16.1	front	in force	`-profile safety` | check the rules of the safety profile (§22.8)
 VR-1402	16.1	front	in force	`-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9)
 VR-1403	16.1	front	in force	`-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9)
@@ -1700,7 +1700,7 @@ VR-1533	16.5	c	in force	A function gets the context as its first parameter.
 VR-1534	16.5	c	in force	A cant function returns the error and writes its results through a pointer:
 VR-1535	16.5	both	in force	when it starts, it copies the context that it was given into a variable of its own and uses that one from then on, for itself and for what it calls.
 VR-1536	16.5	both	in force	The copy is made by every such function, whether or not the path that is taken reaches the assignment.
-VR-1537	16.5	c	in force	The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno`.
+VR-1537	16.5	c	in force	The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno`; with `-strict-c` (§22.11) it is built with `-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -ffp-contract=off -fno-builtin`.
 VR-1538	16.5	c	in force	the pass that it turns off makes a wrong program of a loop that works out a CRC (gcc 16.2).
 VR-1539	16.5	c	in force	**The packages under `std/crypto` are built with `-O1` in a release**, and without the passes that write vectors (`-fno-tree-vectorize -fno-tree-slp-vectorize`).
 VR-1540	16.5	c	in force	`program.c`, and `crypto.c` with the bodies of those functions.
@@ -1711,7 +1711,7 @@ VR-1544	16.5	c	in force	`-O0`, or `-O1` with a sanitizer.
 VR-1545	16.5	native	in force	a calculation stays the calculation that the source has, a comparison whose result is a value is a `setcc`, and a shift by a variable number has no jump.
 VR-1546	16.5	native	in force	It jumps for `if`, `for`, `switch`, `&&`, `||` and the checks of §11.5, for a signed division (the divisor -1), for an atomic operation that tries again, and for some operations on floats;
 VR-1547	16.5	native	in force	code with secrets has none of the last three.
-VR-1548	16.5	both	in force	the compiler writes the function as that instruction, as Go's compiler does, in the lowered form, so for both backends (the C backend writes `__builtin_sqrt`, which with `-fno-math-errno` is the instruction and calls no library).
+VR-1548	16.5	both	in force	the compiler writes the function as that instruction, as Go's compiler does, in the lowered form, so for both backends (the C backend writes `__builtin_sqrt`, which with `-fno-math-errno` is the instruction and calls no library; strict C (§22.11), which has neither, has a helper function that works the same bits out).
 VR-1549	16.5	both	in force	The body of the source stays as the function `sqrt`, which the tests of the package compare with.
 VR-1550	16.5	both	in force	The functions that need a processor newer than the first of its kind (`FMA`, `Floor` with SSE4.1) are not written this way.
 VR-1551	16.5	both	in force	the processor multiplies two words to the full width in one instruction, and Go's code does it with four multiplications.
@@ -2237,26 +2237,26 @@ VR-2070	22.11	c	in force	`-strict-c` makes the C backend write C that keeps to a
 VR-2071	22.11	c	in force	the program, the library, the runtime, the helper functions at its start, and `threads.c`.
 VR-2072	22.11	c	in force	The C files of a program itself (§14.2) are the program's and are not touched or checked.
 VR-2073	22.11	front	in force	The flag chooses the C backend, and is a mistake with `-backend native`.
-VR-2074	22.11	c	in force	SC-1 | Plain C11: nothing that only gcc or clang knows, and no warning turned off in the file | both compilers build the file with `-std=c11 -pedantic-errors -Wall -Wextra -Werror`
-VR-2075	22.11	c	in force	SC-2 | The meaning of integer arithmetic does not depend on a flag of the C compiler: arithmetic that wraps around (§7.1), shifts and divisions are helper functions that C11 defines for every value | the file is built without `-fwrapv`, and the test programs run under the undefined-behaviour sanitizer
-VR-2076	22.11	c	in force	SC-3 | A function has one `return`, its last statement | a test reads the C of every test program
-VR-2077	22.11	c	in force	SC-4 | No `goto` and no label. A loop is left through its condition | the same
+VR-2074	22.11	c	in force	SC-1 | Plain C11: nothing that only gcc or clang knows, and no warning turned off in the file | both compilers build the file with `-std=c11 -pedantic-errors -Wall -Wextra -Werror`, and a test looks for the words that only they know
+VR-2075	22.11	c	in force	SC-2 | The meaning of integer arithmetic does not depend on a flag of the C compiler: arithmetic on signed numbers that wraps around (§7.1), their shifts and divisions, and a conversion to a signed type that may not fit are helper functions that C11 defines for every value; arithmetic on a number below 32 bits without a sign, which C would do with an `int`, is done with `uint32_t` | the file is built without `-fwrapv`, the test programs run under the undefined-behaviour sanitizer, and a test works out the type of every expression of the C
+VR-2076	22.11	c	in force	SC-3 | A function with a result has one `return`, its last statement; one without a result has none | a test reads the C of every test program
+VR-2077	22.11	c	in force	SC-4 | No `goto`, no label and no `continue`, and `break` only in a `switch`. A loop is left through its condition | the same
 VR-2078	22.11	c	in force	SC-5 | Every `if`, `else` and loop has braces; every `switch` has a `default`, and every case ends with `break` | the same
-VR-2079	22.11	c	in force	SC-6 | A pointer is not converted to a pointer of another type where the type is known: a slice has a C type of its own for each type of element | the same, with the list of exceptions
-VR-2080	22.11	c	in force	SC-7 | Every conversion between numbers of different kinds or sizes is written out | the same, and `-Wconversion -Wsign-conversion` of both compilers
-VR-2081	22.11	c	in force	SC-8 | No macro makes code. The preprocessor is used for three headers of C11 (`stdbool.h`, `stddef.h`, `stdint.h`, and `stdatomic.h` in a program with threads) and for `#line` | a test reads the C
-VR-2082	22.11	c	in force	SC-9 | Every variable has a value before it is read, every object is defined once and is `static` when one file uses it, and every function has a prototype before it is used | both compilers (`-Wmissing-prototypes`, `-Wuninitialized`), and a test
+VR-2079	22.11	c	in force	SC-6 | A pointer is not converted to a pointer of another type where the type is known: a slice and a dynamic array have a C type of their own for each type of element. A pointer may become a `void *`, which C11 defines and which claims nothing; what makes a pointer with a type of a `void *`, of a number or of a pointer to another type is an exception, with its reason | the same, with the list of exceptions
+VR-2080	22.11	c	in force	SC-7 | Every conversion between numbers of different kinds or sizes is written out, a constant has the type of its use, and a truth value is no number | the same, and `-Wconversion -Wsign-conversion` of both compilers
+VR-2081	22.11	c	in force	SC-8 | No macro makes code. The preprocessor is used for three headers of C11 (`stdbool.h`, `stddef.h`, `stdint.h`, and `stdatomic.h` in a program with atomic operations) and for `#line` | a test reads the C
+VR-2082	22.11	c	in force	SC-9 | Every variable has a value from its declaration on, every function and every object is defined once and is `static` when one file uses it, and every function has a prototype before it is used. What no file uses is not written | both compilers (`-Wmissing-prototypes`, `-Wuninitialized`), and a test
 VR-2083	22.11	c	in force	SC-10 | The result of a function is used, or dropped with `(void)` | a test reads the C
 VR-2084	22.11	c	in force	SC-11 | A freestanding program calls no function of a C library. A hosted one calls the ones that the document lists, and no other | a test reads the C for every name that it does not define
-VR-2085	22.11	c	in force	SC-12 | Two names that the linker sees differ in their first 31 characters, the number that C11 promises | a test reads the C
+VR-2085	22.11	c	in force	SC-12 | Two functions or variables of the program differ in the first 31 characters of their names, the number that C11 promises for what the linker sees; the `static` ones too | a test reads the C
 VR-2086	22.11	front	in force	`docs/qualification/strict-c/RULES.tsv` has each rule with the test or the flag that checks it, and `EXCEPTIONS.md` every place where the C does not keep a rule, with the reason: the word of an interface that holds values of many types (SC-6), and `-fno-strict-aliasing`, which stays, because the runtime looks at memory as bytes and as values.
-VR-2087	22.11	c	in force	When `clang-tidy` is installed, the tests also run it over the C of every test program, with the checks that `RULES.tsv` lists;
-VR-2088	22.11	c	in force	a finding fails the test.
-VR-2089	22.11	c	in force	Without it that test is skipped with a message that names the tool.
-VR-2090	22.11	c	in force	Every test program is built with `-strict-c` by gcc and by clang, run, and its output compared with that of the normal build.
-VR-2091	22.11	c	in force	a `continue`, a `break` and a jump out of a block are a flag that the statements after them ask | SC-4
-VR-2092	22.11	c	in force	an early `return` sets the result and a flag; the one `return` is at the end | SC-3
-VR-2093	22.11	c	in force	`sum + x` is a helper function that works with unsigned numbers and gives the signed result back by a way that C11 defines for every value | SC-2
+VR-2087	22.11	c	in force	`bugprone-*` and `clang-analyzer-*`, without the ones that a row takes out with its reason.
+VR-2088	22.11	c	in force	A finding fails the test.
+VR-2089	22.11	c	in force	Without the tool that test is skipped with a message that names it.
+VR-2090	22.11	c	in force	Every test program is built with `-strict-c` by gcc and by clang, run, and its output compared with that of the normal build. The tests of the library, of the examples and of the tools are run in the same builds.
+VR-2091	22.11	c	in force	a `continue`, a `break` and a jump out of a block set the flag of what they leave (`left_L2`), which the statements after them ask, one stretch after the other and not one inside the other, and which the condition of a loop asks first | SC-4
+VR-2092	22.11	c	in force	an early `return` sets the result and the flag `done`; the one `return` is at the end, and what every way out does last, the leaving of the frame and the deferred calls that all of them run, stands once before it | SC-3
+VR-2093	22.11	c	in force	`sum + x` is a helper function that works with unsigned numbers and gives the signed result back by a way that C11 defines for every value. (gcc and clang write the one instruction for it that they write for `sum + x`, from `-O1` on.) A file has the helper functions that it calls | SC-2
 VR-2094	22.11	c	in force	the slice has the type of its elements, so an element is reached without a conversion of a pointer | SC-6
 VR-2095	22.11	front	in force	"the C that `-strict-c` writes keeps the rules SC-1 to SC-12 of this specification, but for the listed exceptions, for the test programs of this repository".
 VR-2096	22.11	front	in force	They name no other set of rules.
@@ -3300,3 +3300,19 @@ VR-3133	25.9	front	in force	The page loads nothing from another server.
 VR-3134	5	front	in force	As in Go, with these differences.
 VR-3135	7	front	in force	Go's, with these differences.
 VR-3136	22.3	both	in force	`-coverpkg <import paths>` | more packages that get counters, separated by commas, those of the library too (`-coverpkg runtime`); without it the packages of the program's own module get them, and with `test` the package under test
+VR-3137	16.5	c	in force	**With `-strict-c`** (§22.11) a function of C is declared under its own name, since C11 has no other name for the linker: `int64_t write(int32_t fd, void *p, uint64_t n);`. The two names cannot meet. The file includes no header that declares the function, and it is built with `-fno-builtin`, so the C compiler does not compare it with the one that it knows. A name of the program is made from its package and has a `_` in it; one that is the name of a function of C all the same gets a `_` at its end, and so does a variable of a function. When packages declare one function of C in several ways, the file has one declaration: a parameter or a result that is a pointer to two types is a `void *`, any other type is the one of the first declaration, and a call through another one converts what it gives and gets. A function of C that takes any number of arguments (`open`, `fcntl`, `ioctl`, `printf` and the like, or one that is declared with two numbers of parameters) has `...` in its declaration. A function with `//vare:export` has the name of the directive.
+VR-3138	22.11	c	in force	**Names.** The C type of a slice is `vr_slice_` and the name of the type of its elements, `vr_dyn_` for a dynamic array: `vr_slice_int32`, `vr_slice_main_Point`, `vr_slice_vr_slice_uint8`, `vr_slice_ptr_main_Point` for `[]*Point`. They have the layout of §21, which the C asserts. A symbol of more than 31 characters (§16.5 allows 200) is `v<n>_<symbol>`, where n is its place among the long symbols of the program in the order of their names; `-keep` leaves the file `symbols.tsv` beside the C, with both names of each.
+VR-3139	22.11	c	in force	**Exceptions.** A line of the C that does not keep a rule ends with the number of the reason: `/* E-2 */`. The numbers are the headings of `EXCEPTIONS.md`. The first lines of a file name the flags that change what a C compiler makes of C11, with their numbers.
+VR-3140	22.11	c	in force	**What has no size.** C11 has no struct without members and no array without elements. Such a type is a struct with one byte in C, for a variable, a parameter, a result and what a pointer points to. No value of it is read or written, and a field or an element of such a type is not in the C, so the layout of §21 and what `unsafe.Sizeof` says stay as they are. The field behind one keeps its place with `_Alignas`.
+VR-3141	22.11	c	in force	**Comparisons** that have one result for every value of their variables (`u >= 0`, `x == x`) are written as that result, and a variable that is assigned to itself is not written, since both compilers warn about them. A question that `min` or `max` with a constant would ask twice, or for the same answer, is asked once or not at all.
+VR-3142	22.11	c	in force	**What never returns.** A function without a result whose every way ends in a panic, in a loop that nothing leaves, or in a call of another such function is `_Noreturn`, and so are `abort`, `exit` and `_exit`: whoever reads the C, a person or a tool, need not ask what comes after a call.
+VR-3143	22.11	c	in force	**Long strings.** C11 promises 4095 characters in a string literal (5.2.4.1). The bytes of a longer one are a list of numbers.
+VR-3144	22.11	c	in force	**The address of a function** goes into a word that holds any address, and back, through `uintptr_t`: C11 converts no pointer to a function to one to an object.
+VR-3145	22.11	c	in force	`cpu.Has` is false for every feature.
+VR-3146	22.11	front	in force	`-strict-c` with `-cpu` is refused.
+VR-3147	22.11	c	in force	**The sanitizers.** The other C asks the preprocessor whether it is built with one. Strict C is written for the build that it is for: with `-sanitize` or `-sanitize-threads` it has the lines that tell the sanitizer something, without them it has not.
+VR-3148	22.11	c	in force	A program built with `-strict-c` has no vectors: each operation on one is a loop, as with `-no-simd` (§5.4). The vector types belong to gcc and clang, and what a sum of two of them means for signed numbers depends on `-fwrapv` (SC-1, SC-2). `simd.Enabled()` is false, and `//vare:cpu` changes nothing in the C.
+VR-3149	22.11	c	in force	a constant says its type, `INT64_C(1)` and `(int32_t)1` | SC-7
+VR-3150	22.11	c	in force	the function is `static`: no other file uses it | SC-9
+VR-3151	16.5	c	in force	Strict C (§22.11) has the functions of `<stdatomic.h>` in place of the builtins (`atomic_fetch_add`, `atomic_compare_exchange_strong`).
+VR-3152	25.6	c	in force	The optimizer puts them into their callers; without it (`-strict-c` without `-release` has the most of them) their time is booked under the function that the C compiler placed before them.

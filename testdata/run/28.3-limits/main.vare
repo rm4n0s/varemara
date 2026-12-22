@@ -3,6 +3,7 @@
 // count, and a conversion keeps the lowest bits. In strict C (SPEC §22.11, SC-2
 // and SC-7) each of them is written without a signed operation of C that can
 // overflow. The program is Go too, and prints the same there.
+// covers: VR-0510 VR-0512 VR-2075 VR-2080 VR-2093
 package main
 
 import "fmt"
