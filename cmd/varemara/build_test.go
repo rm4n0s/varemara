@@ -150,6 +150,33 @@ func TestRunCommand(t *testing.T) {
 	}
 }
 
+// TestLibraryNamesOfTheCommand: without -o a library and its header have the name of the directory (SPEC §23.3).
+// covers: VR-3310 VR-3316
+func TestLibraryNamesOfTheCommand(t *testing.T) {
+	needCC(t, []string{"build", "-backend", "c"})
+	dir := filepath.Join(t.TempDir(), "tally")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte("package main\n\n//vare:export one\nfunc one() int { return 1 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Dir(dir))
+	for kind, name := range map[string]string{"static": "libtally.a", "shared": "libtally.so"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"build", "-lib", kind, "./tally"}, &stdout, &stderr); code != exitOK || stdout.Len()+stderr.Len() > 0 {
+			t.Fatalf("-lib %s: exit code %d\n%s%s", kind, code, stdout.String(), stderr.String())
+		}
+		if _, err := os.Stat(name); err != nil {
+			t.Error(err)
+		}
+		header, err := os.ReadFile("tally.h")
+		if want := "/* Written by the Varemara compiler from tally. Do not edit. */\n#include <stdint.h>\nint64_t one(void);\n"; string(header) != want {
+			t.Errorf("-lib %s: the header is\n%s%v, want\n%s", kind, header, err, want)
+		}
+	}
+}
+
 // TestExecFlag: run and test start the program through the command of -exec, with its arguments behind it.
 // covers: VR-3303 VR-3305
 func TestExecFlag(t *testing.T) {
@@ -381,6 +408,11 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: a base address without an entry", []string{"build", "-target", "freestanding/amd64", "-backend", "native", "-base", "0x100000", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: a base address that is no number", []string{"build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "kmain", "-base", "low", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: a base address inside a page", []string{"build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "kmain", "-base", "0x100010", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
+		{"build: a library of another kind", []string{"build", "-lib", "dynamic", buildData + "app"}, tagLibrary, "dispatch->cmdBuild->buildFlags->libraryFlags.Library"},
+		{"build: a checked library", []string{"build", "-lib", "static", "-checked", buildData + "app"}, tagLibrary, "dispatch->cmdBuild->buildFlags->libraryFlags.Library"},
+		{"build: a library with counters", []string{"build", "-lib", "static", "-cover", buildData + "app"}, tagLibrary, "dispatch->cmdBuild->buildFlags->libraryFlags.Library"},
+		{"build: a freestanding library", []string{"build", "-lib", "static", "-target", "freestanding/amd64", buildData + "app"}, tagLibrary, "dispatch->cmdBuild->buildFlags->libraryFlags.Library"},
+		{"run: a library", []string{"run", "-lib", "shared", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags.BuildUsage"},
 		{"build: no such C compiler", []string{"build", "-cc", "no-such-c-compiler", "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, build.TagCCNotFound, "dispatch->cmdBuild->runBuild->Build->Options.compiler->FindCC.CCNotFound"},
 		{"run: no such directory", []string{"run", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 	}

@@ -30,6 +30,11 @@ type Options struct {
 	// the lowered program) with a zero context and its own arguments.
 	Main bool
 
+	// Library asks, with Main, for the start of a library in the place of the
+	// function main (SPEC §23.3): a function that the system calls when it loads
+	// the library.
+	Library bool
+
 	// Part says which functions the file defines.
 	Part Part
 
@@ -179,6 +184,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		prog:      p,
 		set:       opts.Set,
 		main:      opts.Main && opts.Part != Crypto,
+		library:   opts.Library,
 		part:      opts.Part,
 		cpu:       opts.CPU,
 		strict:    opts.StrictC || opts.Checked,
@@ -213,12 +219,13 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 }
 
 type generator struct {
-	w    *bufio.Writer
-	prog *lower.Program
-	set  *source.Set
-	main bool
-	part Part
-	cpu  cpu.Features // what every function may use
+	w       *bufio.Writer
+	prog    *lower.Program
+	set     *source.Set
+	main    bool
+	library bool // with main: the start is the one of a library
+	part    Part
+	cpu     cpu.Features // what every function may use
 
 	strict    bool // the C keeps the rules of strict C (Options.StrictC)
 	rules     rewrite.Table
@@ -826,6 +833,16 @@ func (g *generator) start() {
 		g.printf("%s", strictSanitizerOptions(g.sanitizer))
 	} else {
 		g.printf("%s", asanOptions)
+	}
+	if g.library {
+		// No arguments, and what stands behind them in a program: the
+		// environment (std/runtime/start_hosted.vare).
+		g.printf("\n/* The start of the library: the system calls it when it loads it. */\n")
+		g.printf("extern char **environ;\n")
+		g.printf("__attribute__((constructor)) static void vr_library_start(void) {\n")
+		g.printf("    vr_ctx ctx = {0};\n")
+		g.printf("    %s(&ctx, -1, (void *)environ);\n}\n", g.symbols[g.prog.Start])
+		return
 	}
 	g.printf("\n/* The start of the program. */\n")
 	g.printf("int main(int argc, char **argv) {\n")

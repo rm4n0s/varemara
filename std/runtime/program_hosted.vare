@@ -7,8 +7,8 @@ import "unsafe"
 // end. The package testing uses them.
 
 // NumArgs returns how many arguments the program was started with, its
-// own name included.
-func NumArgs() int { return int(argc) }
+// own name included. A library has none.
+func NumArgs() int { return max(int(argc), 0) }
 
 // Arg returns the argument i of the program, as a view of the memory
 // that the system gave it: the name of the program for 0, and "" for an

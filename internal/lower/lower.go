@@ -129,6 +129,11 @@ type Options struct {
 	// it has no start, only the functions that it exports, and no print.
 	Freestanding bool
 
+	// Library is for a library that a program of C loads (SPEC §23.3): its Start
+	// is the function libraryStart of the runtime, which returns, and it has no
+	// function main.
+	Library bool
+
 	// TestTags is, in the program of "varemara test", every tag of a
 	// cant list of the package under test (SPEC §15): the program
 	// starts by handing them to the runtime, which notes the ones that
@@ -965,7 +970,7 @@ func (l *lowerer) reached(fn *Func) bool {
 }
 
 // roots reaches what a program with a runtime starts with: the function
-// rt0 that the entry of the program calls, the function that a Panic
+// rt0 that the entry of the program calls (libraryStart for a library), the function that a Panic
 // calls, runtime.runMain, and the function main of the package main. The
 // functions that give the variables of the packages their values are
 // lowered before; what they name is reached from there.
@@ -975,7 +980,11 @@ func (l *lowerer) roots() {
 	}
 	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
 	if !l.opts.Freestanding {
-		l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
+		start := "rt0"
+		if l.opts.Library {
+			start = "libraryStart"
+		}
+		l.prog.Start = l.runtimeFunc(start, nil, Int32Type, RawPtr)
 	}
 	l.runtimeFunc("runMain", nil)
 	if l.opts.Sites && l.opts.Correlate {

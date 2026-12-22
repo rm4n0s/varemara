@@ -35,6 +35,24 @@ func rt0(c int32, v unsafe.Pointer) {
 	osExit(0)
 }
 
+// libraryStart is the start of a library (SPEC §23.3). A function of C that the
+// system calls when it loads the library calls it with a zero context, -1 and the
+// address of the environment: a library has no arguments, and the pointers to the
+// variables stand behind those of the arguments, one of which is nil (envAt). It
+// does what rt0 does, on the thread that loads the library, and returns.
+func libraryStart(c int32, v unsafe.Pointer) {
+	argc = c
+	argv = v
+	printInit()
+	osInit()
+	seedHashes()
+	asanInit()
+	context.allocator = Heap()
+	tempArena.Init(tempChunk, Heap())
+	context.temp = &tempArena
+	runMain()
+}
+
 // runMain gives the variables of every package of the program their
 // values and runs its functions init, package by package in the order of the
 // imports, and calls the function main of the package main. The compiler writes its body: no package of the program

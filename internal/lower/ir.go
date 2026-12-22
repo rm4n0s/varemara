@@ -38,7 +38,8 @@ type Program struct {
 
 	// Start is the function rt0 of the runtime, which the entry of the
 	// program calls with a zero context, the number of arguments and
-	// their address; it never returns. Check is the function of the
+	// their address; it never returns. For a library (Options.Library) it is
+	// libraryStart, which returns. Check is the function of the
 	// runtime that a Panic calls, with the context, the kind and three
 	// ints, the Args and zeros. Both are nil in a program without the
 	// package runtime: a piece of one, in a test.

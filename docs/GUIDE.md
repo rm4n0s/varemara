@@ -1040,6 +1040,18 @@ func main() {
 10 20 30
 ```
 
+**A library for a program of C.** `varemara build -lib shared -o libtally.so ./tally` builds the package `main` of that directory as a library, and writes the header `tally.h` beside it, with a prototype for each function that has `//vare:export`; `-lib static` writes `libtally.a`. The package has no function `main`: the program that loads the library has one. When the system loads the library, the variables of its packages get their values and the functions `init` run, once, before any of its functions can be called. An exported function may be called from any thread.
+
+```
+//vare:export tally_add
+func add(a, b int32) int32 { return a + b }
+```
+```
+/* Written by the Varemara compiler from ./tally. Do not edit. */
+#include <stdint.h>
+int32_t tally_add(int32_t a, int32_t b);
+```
+
 Above the package clause, `//vare:link -lsqlite3` names a library and `//vare:include <sqlite3.h>` a header: the compiler then compares every declaration with the header. The `.c` files in the directory of a package are built with it.
 
 A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s`. A function in it has the calling convention of C (the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:

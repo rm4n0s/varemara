@@ -1516,8 +1516,6 @@ VR-2112	native	waits for step 31.4 (the panic handler)
 VR-2112	c	waits for step 31.4 (the panic handler)
 VR-2113	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2113	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-2114	native	waits for M34 to M52 (the targets of §23, on machines that this one is not)
-VR-2114	c	waits for M34 to M52 (the targets of §23, on machines that this one is not)
 VR-2120	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2135	front	waits for step 34.2 (tags of a build): the manifest and the cache have every flag of today
 VR-2137	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)

@@ -3470,3 +3470,13 @@ VR-3303	16.1	front	in force	`-exec "<command>"` | `run` and `test`: start the pr
 VR-3304	23.1	c	in force	`-cc <command>`, `-sysroot <dir>` | for `linux/arm64` through C from another machine: the cross compiler, and where its files of the system are. With `-sysroot`, or with the variable `VAREMARA_SYSROOT_ARM64` of the environment, it is clang, which gets `--target=aarch64-linux-gnu` and `--sysroot=<dir>`; the command of `-cc` is another compiler, which knows its target itself (`aarch64-linux-gnu-gcc`), and gets `--sysroot` when `-sysroot` is given. Without the three the build fails with `NoSysroot`, which names them, and with a compiler that writes programs for another processor with `WrongCompiler`
 VR-3305	23.1	front	in force	`-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments. Without it a program for another system is started through the runner that the machine has for the target (§23.5), and it is a mistake when there is none: `cannot run a program for linux/arm64 on this machine: give -exec`
 VR-3306	23.5	c	in force	A program that is linked to shared libraries finds them in the sysroot of its build, which the runner names in the variable `QEMU_LD_PREFIX`.
+VR-3307	23.3	both	in force	`-lib static` and `-lib shared` build a library and not a program, with a header of C beside it.
+VR-3308	23.3	front	in force	A library with a function `main`, and one without an exported function, are mistakes.
+VR-3309	23.3	both	in force	Every function with `//vare:export` (§13.2) of the packages that are not the standard library's is in the library and in its header, and nothing that they and the start do not reach. A shared library shows the names of its header alone.
+VR-3310	23.3	both	in force	A parameter has its name, with `_` behind it when that is a word of C.
+VR-3311	23.3	both	in force	A static library does it in the same way, when the program that it is linked into starts.
+VR-3312	23.3	both	in force	The library has no arguments (`os.Args` is empty), and the environment is the one that the program had when the library was loaded.
+VR-3313	23.3	both	in force	An exported function starts with an empty context (§13.2) and may be called from any thread.
+VR-3314	23.3	front	in force	The C compiler makes the library, with either backend; the layer is the C library's (§16.6). `-lib` is not for `-checked`, `-cover` and `-target freestanding/...`.
+VR-3315	23.3	both	in force	`print`, `println` and the text of a panic go to the standard error output;
+VR-3316	16.1	front	in force	`-lib static\|shared` | `build` only: a library with a header of C, and no program (§23.3)

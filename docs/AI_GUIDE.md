@@ -1489,6 +1489,7 @@ func nestedWrong(pool *thread.Pool, total *atomic.Int64) {
 
 - A function with `//vare:export` starts with an empty context. Set `context.allocator` before anything that allocates (the printing functions of `fmt` do for a long text), and `context.temp` before `fmt.Tprintf` and the scanning functions. It has no `cant`: handle every error in it.
 - The program cannot call an exported function. Put what it does into an ordinary one, and call that from both.
+- `varemara build -lib static|shared -o libx.a ./x` builds a library with the header `x.h`: a package `main` without a function `main`, with at least one `//vare:export`. Its variables and `init` functions run when it is loaded; `os.Args` is empty in it.
 - `unsafe.FuncAddr(f)` is the function pointer for C. A function value is none.
 - Parameters and results are integers, floats and pointers. A `bool` is an `int32`, a string is a pointer and a length, a struct goes by its address.
 - A declaration of a C function gets `//vare:include <header.h>` above the package clause: the compiler then compares the two.

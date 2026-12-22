@@ -8576,3 +8576,20 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **A program that uses `os` does not link with musl as it comes:** musl 1.2.4 and later has `getdents64` as a macro in C and no function of that name. For the run above it was given one. The libraries that the project names are glibc and Android's, which have it.
 
 **If you choose otherwise.** `internal/build/{cross,runner}.go` have all of it, and `internal/testutil/cross.go` the variants.
+
+## 1405. Libraries: their names in the linker, their environment, and what they cannot be (2026-12-22, step 34.5)
+
+**The question.** SPEC §23.3 and the step say what a library is and how its header looks. They leave open what else of the library a program sees, what `os.Args` and the environment are in one, what a static library is made of, and which flags go with `-lib`.
+
+**What I chose.**
+- **A shared library shows the names of its header and no others,** through a script for the linker (`--version-script`). So the functions of `.c` files of its packages, the runtime and the parts of a C library that it was linked with are not visible, and two libraries of Varemara can be loaded by one program.
+- **A static library is an archive with one object.** A linker takes only the objects of an archive that it needs a name of, and nothing asks for the start. The names in it that are not of the header are still there: **two static libraries of Varemara cannot be linked into one program** when both start threads (`vr_thread_start` and its neighbours are defined twice). A shared one has no such limit. Hiding them needs `objcopy`, one more tool; step 35.4 or 52.1 may want it.
+- **The functions that packages of the standard library export** (the handlers of `os/signal` and `runtime/pprof`) are neither in the header nor visible.
+- **`os.Args` is empty and the environment is the one at the time of loading.** glibc hands the arguments of the program to such a function; musl, Android and macOS do not all do so, and they are the program's, not the library's. A variable that the program sets later with `setenv` is not seen by `os.Getenv`.
+- **`print` obeys `VAREMARA_PRINT_FD`** in a library as in a program.
+- **A package with a function `main` is no library** and one without an exported function neither: both are diagnostics, though the first could be left out without harm. Somebody who builds a program as a library by mistake is told.
+- **`-checked` is refused** (`Library`): the validator knows how a program starts, and not how a library does. `-cover` is refused because the counters are written when a program ends. A freestanding program is an object file already.
+- **The header names the flags of `//vare:link` for a static library** in a second comment, which the example of the spec does not have since it uses no library. It has no `extern "C"`: a program in C++ writes that around the `#include`.
+- **The tag of a wrong combination of flags is `Library`.**
+
+**If you choose otherwise.** `internal/build/lib.go` makes both kinds, `internal/cgen/header.go` the header, `libraryStart` in `std/runtime/start_hosted.vare` the start.

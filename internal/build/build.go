@@ -75,6 +75,7 @@ type Options struct {
 	Validator     string        // with Checked: the validator, varecheck, which says whether the program is what its lowered form says (SPEC §22.5)
 	Version       string        // with Checked: the version of the compiler, which is to be that of Validator
 	Debug         bool          // -debug: the program has what a debugger reads (SPEC §25.5): the lines, the functions and the frames, natively; the C compiler's -g through C
+	Lib           string        // -lib: LibStatic or LibShared, for a library with a header of C and no program (SPEC §23.3)
 	Library       bool          // Dir is the import path of a program of the standard library inside the compiler
 	Test          bool          // the program of "varemara test": the package of Dir with its tests (LoadTest)
 	MemSites      bool          // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
@@ -187,6 +188,9 @@ func Build(opts Options) (*Result, error) {
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys
 		}
+		if opts.Lib != "" {
+			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library
+		}
 	}
 	freestanding := opts.Target == TargetFreestanding
 	if host := hostTarget(); target.String() != host && !freestanding && target.String() != crossTarget {
@@ -250,7 +254,10 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	if res.Diags.Len() == 0 && !opts.Test {
-		checkMain(pkgs[len(pkgs)-1], freestanding, res.Diags)
+		checkMain(pkgs[len(pkgs)-1], freestanding || opts.Lib != "", res.Diags)
+		if opts.Lib != "" {
+			checkLibrary(pkgs, res.Diags)
+		}
 	}
 	if res.Diags.Len() > 0 {
 		return res, nil
@@ -266,7 +273,7 @@ func Build(opts Options) (*Result, error) {
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
-	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
+	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Library: opts.Lib != "", Files: fileNames(pkgs, res.Set)}
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
@@ -386,6 +393,11 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	res.cc = filepath.Base(cc.Path)
+	if opts.Lib != "" {
+		// Every part of a library can be loaded at any address, also that of a
+		// static one, which may become a part of a shared one.
+		cc.Args = append(cc.Args, "-fPIC")
+	}
 	work, err := os.MkdirTemp("", "varemara-build-")
 	if err != nil {
 		return res, errors.NewErr(TagWorkDirFailed, err)
@@ -412,7 +424,7 @@ func Build(opts Options) (*Result, error) {
 	mode := opts.mode()
 	crypto := mode == ModeRelease && hasCrypto(prog)
 	apart := crypto && !opts.Checked // the validator reads one file
-	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Names: ask.cNames()}
+	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Library: opts.Lib != "", Names: ask.cNames()}
 	srcs, err := writeParts(work, prog, unit, apart, texts)
 	if err != nil {
 		return res, err
@@ -516,13 +528,23 @@ func Build(opts Options) (*Result, error) {
 	if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
 		return res, err
 	}
-	if err := RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work); err != nil {
+	var header *Output
+	if opts.Lib != "" {
+		header, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
+		defer header.Discard()
+	} else {
+		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
+	}
+	if err != nil {
 		return res, err
 	}
 	if err := ask.writeFlow(res); err != nil {
 		return res, err
 	}
-	return res, opts.finish(written)
+	if err := opts.finish(written); err != nil || header == nil {
+		return res, err
+	}
+	return res, header.Commit(TagHeaderWriteFailed)
 }
 
 // finish gives the program its name, which is the last thing that a build does.
@@ -570,7 +592,7 @@ func loadFor(opts Options, dir string, res *Result) ([]*Package, error) {
 
 // checkMain reports a package that cannot be a program (SPEC §4.1): the
 // package main has the function main, without parameters and results.
-func checkMain(p *Package, freestanding bool, diags *source.Diagnostics) {
+func checkMain(p *Package, noMain bool, diags *source.Diagnostics) {
 	if len(p.Files) == 0 || p.Result == nil {
 		return
 	}
@@ -578,8 +600,8 @@ func checkMain(p *Package, freestanding bool, diags *source.Diagnostics) {
 		diags.Add(p.Files[0].Name.Pos(), "package %s is not a program: a program is the package main", p.Name)
 		return
 	}
-	if freestanding {
-		return // it has no function main (freestandingProgram)
+	if noMain {
+		return // it has no function main (freestandingProgram, checkLibrary)
 	}
 	fn, _ := p.Result.Pkg.Scope().Lookup("main").(*types.Func)
 	if fn == nil {
@@ -749,7 +771,7 @@ func writtenNames(pkgs []*Package, set *source.Set) *source.Set {
 // object file unit, or the program as C when there is none.
 func writeParts(dir string, prog *lower.Program, unit *obj.Unit, apart bool, opts cgen.Options) ([]string, error) {
 	if unit != nil {
-		return writeObject(dir, unit, prog)
+		return writeObject(dir, unit, prog, opts.Library)
 	}
 	return writeC(dir, prog, apart, opts)
 }

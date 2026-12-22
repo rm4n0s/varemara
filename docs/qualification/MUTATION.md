@@ -90,15 +90,15 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/cgen/cgen.go#166` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
 | `internal/cgen/cgen.go#174` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
 | `internal/cgen/cgen.go#185` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#516` | `the condition is false` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
-| `internal/cgen/cgen.go#518` | `returns zero values` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
-| `internal/cgen/cgen.go#537` | `the condition is true` | The start value of a part that is an address belongs to a pointer: the lowering gives no other type one |
-| `internal/cgen/cgen.go#552` | `returns zero values` | Each kind of start value has a case of the switch, which returns |
-| `internal/cgen/cgen.go#553` | `the condition is true` | A list has no more values than the struct has fields |
-| `internal/cgen/cgen.go#556` | `< to <=` | A list has no more values than the struct has fields |
-| `internal/cgen/cgen.go#573` | `the condition is false` | In strict C a part without a size is passed over before anybody asks for its zero value |
-| `internal/cgen/cgen.go#575` | `returns zero values` | In strict C a part without a size is passed over before anybody asks for its zero value |
-| `internal/cgen/cgen.go#579` | `returns zero values` | A part of a start value always has a type |
+| `internal/cgen/cgen.go#523` | `the condition is false` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
+| `internal/cgen/cgen.go#525` | `returns zero values` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
+| `internal/cgen/cgen.go#544` | `the condition is true` | The start value of a part that is an address belongs to a pointer: the lowering gives no other type one |
+| `internal/cgen/cgen.go#559` | `returns zero values` | Each kind of start value has a case of the switch, which returns |
+| `internal/cgen/cgen.go#560` | `the condition is true` | A list has no more values than the struct has fields |
+| `internal/cgen/cgen.go#563` | `< to <=` | A list has no more values than the struct has fields |
+| `internal/cgen/cgen.go#580` | `the condition is false` | In strict C a part without a size is passed over before anybody asks for its zero value |
+| `internal/cgen/cgen.go#582` | `returns zero values` | In strict C a part without a size is passed over before anybody asks for its zero value |
+| `internal/cgen/cgen.go#586` | `returns zero values` | A part of a start value always has a type |
 | `internal/cgen/checked.go#15` | `returns zero values` | What is written for a construct without a shape is thrown away: Generate fails |
 | `internal/cgen/checked.go#223` | `the condition is true` | The name comes after those of the parameters and the variables, and a function without a result writes it nowhere |
 | `internal/cgen/checked.go#230` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |

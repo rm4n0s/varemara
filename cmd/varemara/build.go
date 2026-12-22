@@ -75,6 +75,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.StringVar(&opts.Flow, "flow", "", "")
 		fs.StringVar(&base, "base", "", "")
 		fs.String("manifest", "", "")
+		fs.StringVar(&opts.Lib, "lib", "", "")
 		fs.Bool("v", false, "")
 	case "run":
 		fs.Bool("v", false, "")
@@ -189,6 +190,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	if err := freestandingFlags(command, base, &opts); err != nil {
 		return opts, nil, err
 	}
+	if err := libraryFlags(&opts); err != nil {
+		return opts, nil, err
+	}
 	if *layer != "" {
 		if *layer != build.LayerLibc || opts.Backend != build.BackendNative {
 			return opts, nil, errors.New(tagBuildUsage, "-layer has one value, libc, and is for the native backend", "command", command, "layer", *layer)
@@ -266,6 +270,23 @@ func freestandingFlags(command, base string, opts *build.Options) error {
 	return nil
 }
 
+// libraryFlags checks the flag -lib (SPEC §23.3) against the others.
+func libraryFlags(opts *build.Options) error {
+	switch {
+	case opts.Lib == "":
+		return nil
+	case !slices.Contains(build.LibraryKinds(), opts.Lib):
+		return errors.New(tagLibrary, "-lib takes "+strings.Join(build.LibraryKinds(), " or "), "lib", opts.Lib)
+	case opts.Target == build.TargetFreestanding:
+		return errors.New(tagLibrary, "a freestanding program is an object file already, which the program that it is a part of links: leave -lib out", "lib", opts.Lib)
+	case opts.Checked:
+		return errors.New(tagLibrary, "-checked shows a program equal to its lowered form, and knows no library: leave one of the two out", "lib", opts.Lib)
+	case opts.Counters:
+		return errors.New(tagLibrary, "the counters of -cover are written when a program ends, and a library has no end: leave one of the two out", "lib", opts.Lib)
+	}
+	return nil
+}
+
 // cmdBuild runs "varemara build [-o file] [flags] [dir]": it builds the
 // program of the package main in dir, the current directory when left
 // out, and writes it to the file of -o, or to a file with the name of the
@@ -284,6 +305,9 @@ func cmdBuild(ctx context.Context, args []string, stderr io.Writer) (int, error)
 		opts.Output, err = defaultOutput(opts.Dir)
 		if err != nil {
 			return exitError, err
+		}
+		if opts.Lib != "" {
+			opts.Output = build.LibraryOutput(opts.Lib, opts.Output)
 		}
 	}
 	if err := sayBackend(fs, opts, stderr); err != nil {
@@ -592,4 +616,5 @@ const (
 	tagUnknownFeature     = "UnknownFeature"
 	tagUnknownProfile     = "UnknownProfile"
 	tagNativeCPU          = "NativeCPU"
+	tagLibrary            = "Library"
 )
