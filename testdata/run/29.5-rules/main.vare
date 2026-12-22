@@ -2,6 +2,7 @@
 // docs/qualification/REWRITES.md), with the values at the limits of its types.
 // What stands above the function vectors is Go as well, and prints the same
 // there.
+// covers: VR-0507 VR-0510 VR-0512
 package main
 
 import (

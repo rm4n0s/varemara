@@ -9,6 +9,9 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 | `TRACE.md` | each rule with the tests that cover it with the front end, the native backend and the C backend | `scripts/trace.sh` |
 | `coverage-floor.tsv` | the least share of the statements of each package of the compiler that the tests run, and of the statements, decisions and conditions of each package of the library that its tests reach (SPEC §22.3) | `scripts/coverage.sh -write-floors`, `scripts/coverage-std.sh -write-floors` |
 | `strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules SC-1 to SC-12 of strict C with the test or the flag that checks each, and the places where the C does not keep one, with the reasons (SPEC §22.11) | by hand; `TestStrictC` of `internal/e2e` and `scripts/strict-c.sh` compare them with the C |
+| `LOWERED.md` | the file format of the lowered form, which `-checked` leaves beside the program (SPEC §22.4) | by hand; `TestLoweredDocument` of `internal/lower` compares it with the writer |
+| `SHAPES-native.md`, `SHAPES-c.md` | every shape of code that the two backends write in the checked mode (SPEC §22.4) | by hand; `TestShapes` of `internal/native/amd64` and of `internal/cgen` compile each block of them |
+| `REWRITES.md` | every rule that replaces one operation by another, its proof and the places that use it (SPEC §22.6) | by hand; `TestEveryRuleHasItsProof` of `internal/rewrite` compares it with the table |
 | `claims-allowed.tsv` | the sentences that have one of the words of SPEC §22.1 and claim nothing, each with its reason | by hand: `go test ./docs -run TestClaims` lists the sentences that it lacks |
 
 ## `requirements.tsv`

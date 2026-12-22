@@ -44,6 +44,7 @@ func seeds(n uint64) uint64 {
 
 // TestGolden checks that a seed gives the program that it gave on another
 // machine.
+// covers: VR-2003
 func TestGolden(t *testing.T) {
 	const path = "testdata/seed-7.vare"
 	got := generate(7, 30, false, all())
@@ -107,6 +108,7 @@ func result(t *testing.T, name string, args ...string) (string, int) {
 // same twice. So do large ones, whose functions call each other in loops: they end
 // soon because the generator counts what a call costs. Every feature has programs
 // of its own besides the ones with all of them.
+// covers: VR-2003 VR-2004
 func TestPrograms(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	type kind struct {
@@ -131,6 +133,7 @@ func TestPrograms(t *testing.T) {
 
 // TestLeaks runs main as a test, under the tracking allocator: a program gives
 // back what it takes, and nothing twice.
+// covers: VR-3162
 func TestLeaks(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	const test = "package main\n\nimport \"testing\"\n\nfunc TestProgram(t *testing.T) { main() }\n"
@@ -182,6 +185,7 @@ func testProgram(t *testing.T, compiler, text string) {
 // TestGo runs programs in Go too, which means the same by them: the two compilers
 // have nothing in common. A panic ends the comparison, since its text is another
 // one.
+// covers: VR-3161
 func TestGo(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	on, _ := chosen("", true)
@@ -233,6 +237,7 @@ func TestKinds(t *testing.T) {
 
 // TestFeatures checks that each feature brings what it is made for, and that
 // nothing of it is there when it is off.
+// covers: VR-3160
 func TestFeatures(t *testing.T) {
 	// What only the feature brings, and what others bring too.
 	tests := map[string]struct{ own, also []string }{
@@ -287,6 +292,7 @@ func TestFeatures(t *testing.T) {
 }
 
 // TestChosen checks the features that a list names.
+// covers: VR-3160
 func TestChosen(t *testing.T) {
 	for _, tt := range []struct {
 		list    string
@@ -309,6 +315,7 @@ func TestChosen(t *testing.T) {
 
 // TestSize checks that a program has about as many statements as it was asked
 // for, and that most of them are not in one that never runs.
+// covers: VR-2003
 func TestSize(t *testing.T) {
 	for _, size := range []int{1, 20, 100, 400} {
 		lines := 0

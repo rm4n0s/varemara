@@ -2,6 +2,7 @@
 // a few, and not from their source (SPEC §16.5), against copies of the source, for
 // numbers that have the limits of their types among them. The copies are of Go's
 // files src/math/sqrt.go and src/math/bits/bits.go, as std has them.
+// covers: VR-1548 VR-1969
 package main
 
 import (

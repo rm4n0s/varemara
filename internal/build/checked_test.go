@@ -12,6 +12,7 @@ import (
 // TestChecked: a build in the checked mode leaves the lowered form with -keep and
 // nothing without it, does not touch the cache, neither to write nor to read,
 // and fails with its tag where the file cannot be made (SPEC §22.4).
+// covers: VR-1399 VR-1970 VR-1973 VR-3156
 func TestChecked(t *testing.T) {
 	const dir = "../../testdata/run/3.4-hello"
 	work := t.TempDir()
@@ -75,6 +76,7 @@ func TestChecked(t *testing.T) {
 }
 
 // TestCheckedOptions: what the checked mode decides itself.
+// covers: VR-1965 VR-1970 VR-1971
 func TestCheckedOptions(t *testing.T) {
 	for _, backend := range []string{BackendNative, BackendC} {
 		o := Options{Backend: backend, Checked: true, Debug: true, Cache: "cache"}

@@ -65,6 +65,8 @@ func texts(t *testing.T, name, code string) string {
 
 // TestShapes compiles the function of every block of SHAPES-c.md in the checked
 // mode and compares its C, token for token, with the C beside it.
+// covers: VR-1967
+// covers front: VR-1920 VR-1963
 func TestShapes(t *testing.T) {
 	around, shapes := testutil.ReadShapes(t, shapesDocument, "c")
 	for _, s := range shapes {
@@ -113,6 +115,7 @@ func constantC(c testutil.ShapeConstant) string {
 // each parameter that is a number. The C of the document stays as it is but for
 // the name of the parameter, for 0, 1 and a power of two as for any other number
 // (SPEC §22.6: the backends use no rewrite rule in the checked mode).
+// covers front: VR-1963 VR-2002
 func TestShapesOfConstants(t *testing.T) {
 	around, shapes := testutil.ReadShapes(t, shapesDocument, "c")
 	operations := map[string]bool{}
@@ -143,6 +146,7 @@ func TestShapesOfConstants(t *testing.T) {
 
 // TestShapesAreAll checks that every kind of statement, place and value that
 // ir.go declares, and every operation, is in a block of the document.
+// covers front: VR-1920 VR-1963
 func TestShapesAreAll(t *testing.T) {
 	around, shapes := testutil.ReadShapes(t, shapesDocument, "c")
 	testutil.CheckShapesAreAll(t, "../lower/ir.go", around, shapes)
@@ -150,6 +154,7 @@ func TestShapesAreAll(t *testing.T) {
 
 // TestCheckedHead checks that the last block of the document is the text that
 // every file starts with.
+// covers: VR-3154
 func TestCheckedHead(t *testing.T) {
 	data, err := os.ReadFile(shapesDocument)
 	if err != nil {

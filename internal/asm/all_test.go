@@ -13,6 +13,7 @@ import (
 // in the syntax of SPEC §14.3, assembles it, and compares the bytes and the
 // places that the linker fills in with those of the encoder, which are the ones of
 // GNU as and of LLVM (internal/native/amd64, all_test.go).
+// covers: VR-1998
 func TestAllForms(t *testing.T) {
 	for _, bits32 := range []bool{false, true} {
 		mode := ".code64"

@@ -80,6 +80,8 @@ func assembled(t *testing.T, s testutil.Shape) (code []byte, addresses []string)
 
 // TestShapes compiles the function of every block of SHAPES-native.md in the
 // checked mode and compares the bytes with those of the instructions beside it.
+// covers: VR-3163
+// covers front: VR-1920 VR-1963
 func TestShapes(t *testing.T) {
 	around, shapes := testutil.ReadShapes(t, shapesDocument, "asm")
 	for _, s := range shapes {
@@ -103,6 +105,7 @@ func TestShapes(t *testing.T) {
 // as it is: the load of the parameter alone becomes the one of the constant, for
 // 0, 1 and a power of two as for any other number (SPEC §22.6: the backends use no
 // rewrite rule in the checked mode).
+// covers front: VR-1963 VR-2002
 func TestShapesOfConstants(t *testing.T) {
 	around, shapes := testutil.ReadShapes(t, shapesDocument, "asm")
 	operations := map[string]bool{}
@@ -137,6 +140,7 @@ func TestShapesOfConstants(t *testing.T) {
 
 // TestShapesAreAll checks that every kind of statement, place and value that
 // ir.go declares, and every operation, is in a block of the document.
+// covers front: VR-1920 VR-1963
 func TestShapesAreAll(t *testing.T) {
 	around, shapes := testutil.ReadShapes(t, shapesDocument, "asm")
 	testutil.CheckShapesAreAll(t, "../../lower/ir.go", around, shapes)

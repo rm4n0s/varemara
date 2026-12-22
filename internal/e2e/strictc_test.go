@@ -42,6 +42,7 @@ func TestStrictC(t *testing.T) {
 
 // TestCheckedC holds the C of the checked mode (SPEC §22.4) to the same rules,
 // and checks that each file starts with the text that SHAPES-c.md has at its end.
+// covers c: VR-1967 VR-3154 VR-3155
 func TestCheckedC(t *testing.T) {
 	_, numbers := holdToRules(t, checkedFlags)
 	if !numbers[checkedException] {
@@ -538,9 +539,10 @@ func TestEndlessLoop(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ways := [][]string{{"-backend", "native"}}
+	ways := [][]string{{"-backend", "native"}, {"-backend", "native", "-checked"}}
 	for _, cc := range []string{"gcc", "clang"} {
-		ways = append(ways, []string{"-backend", "c", "-cc", cc, "-release"}, []string{"-cc", cc, "-strict-c"}, []string{"-cc", cc, "-strict-c", "-release"})
+		ways = append(ways, []string{"-backend", "c", "-cc", cc, "-release"}, []string{"-cc", cc, "-strict-c"}, []string{"-cc", cc, "-strict-c", "-release"},
+			[]string{"-backend", "c", "-cc", cc, "-checked"}, []string{"-backend", "c", "-cc", cc, "-checked", "-release"})
 	}
 	for _, flags := range ways {
 		t.Run(strings.Join(flags, " "), func(t *testing.T) {

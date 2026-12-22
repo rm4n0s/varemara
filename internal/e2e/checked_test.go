@@ -20,6 +20,7 @@ import (
 // checked mode (SPEC §22.4), reads the lowered form that it leaves with -keep,
 // and writes it again: the two files are the same, byte for byte. The program
 // has no section for a debugger, and the build says that nothing was checked.
+// covers: VR-1971 VR-1973 VR-1974 VR-2346
 func TestCheckedFile(t *testing.T) {
 	if !testutil.Native() {
 		t.Skip("the native backend writes programs for linux/amd64 alone")

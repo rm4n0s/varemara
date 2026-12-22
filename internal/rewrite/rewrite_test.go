@@ -66,6 +66,7 @@ func checkCase(t *testing.T, r *Rule, e env) bool {
 // TestEveryValue checks each variant of a rule that has few cases with every one
 // of them, and the others with the values at the limits of the types: what Apply
 // allows, the two sides agree on.
+// covers: VR-2000
 func TestEveryValue(t *testing.T) {
 	for _, r := range All() {
 		t.Run(r.Name, func(t *testing.T) {
@@ -136,6 +137,7 @@ func edges(t Type) []uint64 {
 
 // TestFiles checks that the files of the directory smt are the ones that the
 // rules write, and that there is one for each rule with many cases.
+// covers: VR-3158
 func TestFiles(t *testing.T) {
 	want := map[string]bool{}
 	for _, r := range All() {
@@ -178,6 +180,7 @@ func solve(t *testing.T, z3, path string) []string {
 
 // TestSolver lets z3 answer the questions of every file. Without z3 it names the
 // rules that are not proved on this machine.
+// covers: VR-2000
 func TestSolver(t *testing.T) {
 	z3, err := exec.LookPath("z3")
 	if err != nil {
@@ -240,6 +243,7 @@ func TestSolverSays(t *testing.T) {
 
 // TestEveryRuleHasItsProof checks that each rule is proved in one of the two
 // ways, and that REWRITES.md has it under its name, with its two sides.
+// covers: VR-2000 VR-2001
 func TestEveryRuleHasItsProof(t *testing.T) {
 	data, err := os.ReadFile("../../docs/qualification/REWRITES.md")
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 // TestRules lowers operations with constants with the table of the rewrite rules
 // and with one that is off: then every check of the source is there, and every
 // operation.
+// covers: VR-3159
 func TestRules(t *testing.T) {
 	tests := []struct {
 		name      string

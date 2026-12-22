@@ -302,6 +302,7 @@ type badWriter struct{}
 func (badWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
 
 // TestFileFails: a reader and a writer that fail, and a program with vectors.
+// covers: VR-1966
 func TestFileFails(t *testing.T) {
 	vectors := &lower.Program{Globals: []*lower.Global{{Symbol: "v", Type: &lower.Vec{Elem: lower.Int32Type, N: 4}}}}
 	_, _, read := lower.ReadFile("a.low", badReader{})
@@ -358,6 +359,7 @@ func block(t *testing.T, text, kind string) string {
 
 // TestLoweredDocument: the example of LOWERED.md is the file of its program,
 // and the document has every word that a file may have.
+// covers: VR-1920 VR-1973
 func TestLoweredDocument(t *testing.T) {
 	data, err := os.ReadFile(document)
 	if err != nil {

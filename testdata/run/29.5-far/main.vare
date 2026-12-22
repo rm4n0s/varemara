@@ -1,3 +1,4 @@
+// covers: VR-0507
 package main
 
 import "fmt"

@@ -64,6 +64,7 @@ const allGolden = "testdata/all.golden"
 // in. So no byte can change unseen where none of the tools is installed. -update
 // writes it, and its first lines name the versions of the tools, which must be
 // there and are asked by the other tests of this file.
+// covers front: VR-1999
 func TestAllGolden(t *testing.T) {
 	t.Parallel()
 	var body strings.Builder
@@ -122,6 +123,7 @@ func TestAllGolden(t *testing.T) {
 
 // TestAllGNU compares every instruction with the bytes of GNU as: they are the
 // same, all of them.
+// covers front: VR-1998
 func TestAllGNU(t *testing.T) {
 	t.Parallel()
 	inModes(t, func(t *testing.T, bits32 bool) {
@@ -177,6 +179,7 @@ var commutes = func() map[string]bool {
 
 // TestAllLLVM compares every instruction with the bytes of llvm-mc: they are the
 // same, or those of one of the pairs. Each pair is needed.
+// covers front: VR-1998 VR-3157
 func TestAllLLVM(t *testing.T) {
 	t.Parallel()
 	mc, err := exec.LookPath("llvm-mc")
@@ -248,6 +251,7 @@ func (d disassembler) flags(bits32 bool) []string {
 
 // TestAllReadBack lets objdump and llvm-objdump read the bytes of every
 // instruction, and compares the instruction and its operands with what was meant.
+// covers front: VR-1998
 func TestAllReadBack(t *testing.T) {
 	t.Parallel()
 	for _, tool := range disassemblers {

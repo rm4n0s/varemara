@@ -55,6 +55,7 @@ var ofLowering = []*rewrite.Rule{
 // is used by one backend or the other, those of the lowering alone in the checked
 // mode, none with a table that is off, and the program prints the same every time. (Strict C needs its
 // rules: a C compiler warns about what they take out.)
+// covers: VR-2002 VR-3159
 func TestRules(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(rulesProgram, "want.txt"))
 	if err != nil {
