@@ -34,20 +34,21 @@ func (g *generator) body(n int) {
 // block writes up to n statements between "{" and "}", which its caller writes,
 // and adds the variables of the block to the sum at its end.
 func (g *generator) block(n int) {
-	outer := len(g.scope)
+	outer, locals := len(g.scope), len(g.locals)
 	g.indent++
 	g.body(n)
-	for _, v := range g.scope[outer:] {
-		g.mix(v.name, v.t)
-	}
+	g.finish(outer)
 	g.indent--
-	g.scope = g.scope[:outer]
+	g.scope, g.locals = g.scope[:outer], g.locals[:locals]
 }
 
 // deep reports whether the statement stands in enough others.
 func (g *generator) deep() bool { return g.indent > 5 }
 
 func (g *generator) stmt() {
+	if g.oneIn(3) && g.otherStmt() {
+		return
+	}
 	switch n := g.below(24); {
 	case n < 5:
 		g.declare()
@@ -90,14 +91,15 @@ func (g *generator) declare() {
 func (g *generator) place(t *typ) string {
 	var list []string
 	for _, v := range g.scope {
-		if !v.fixed {
-			g.parts(v.name, v.t, t, 1, &list)
+		// What a fixed variable leads to is another place than the variable.
+		if !v.fixed || v.t.kind >= kindSlice && v.t != t {
+			g.parts(v.name, v.t, t, 1, true, &list)
 		}
 	}
 	if !g.pure || g.fn == nil {
 		for _, v := range g.globals {
 			if !v.fixed {
-				g.parts(v.name, v.t, t, 1, &list)
+				g.parts(v.name, v.t, t, 1, true, &list)
 			}
 		}
 	}
@@ -149,8 +151,8 @@ func (g *generator) swap() {
 // result.
 func (g *generator) callStmt() {
 	var list []*function
-	for _, f := range g.funcs {
-		if len(f.results) != 1 && g.affords(f) {
+	for _, f := range g.callables() {
+		if (len(f.results) != 1 || f.cant || g.oneIn(6)) && g.affords(f) && g.reaches(f) {
 			list = append(list, f)
 		}
 	}
@@ -159,7 +161,11 @@ func (g *generator) callStmt() {
 		return
 	}
 	f := pick(&g.source, list)
-	call := g.callOf(f, 2)
+	if f.cant {
+		g.tryCall(f)
+		return
+	}
+	call := g.callOf(f, nil, 2)
 	if len(f.results) == 0 {
 		g.linef("%s", call)
 		return
@@ -168,7 +174,7 @@ func (g *generator) callStmt() {
 	for i := range names {
 		names[i] = "_"
 		if i == 0 || !g.oneIn(4) {
-			v := &variable{name: g.name("v"), t: f.results[i]}
+			v := &variable{name: g.name("v"), t: g.resultOf(f, i)}
 			names[i] = v.name
 			g.scope = append(g.scope, v)
 		}
@@ -203,6 +209,8 @@ func (g *generator) arm() {
 		// Without a label it is the innermost loop, or the switch around this.
 		label := pick(&g.source, g.loops)
 		g.linef("%s", strings.TrimSpace(pick(&g.source, []string{"break", "continue"})+" "+label))
+	case g.fn != nil && len(g.fn.tags) > 0 && g.oneIn(2):
+		g.fail(pick(&g.source, g.fn.tags))
 	case g.fn != nil:
 		if len(g.fn.results) == 0 {
 			g.linef("return")
@@ -316,8 +324,9 @@ func (g *generator) switchStmt() {
 func (g *generator) print() {
 	args := []string{fmt.Sprintf("%q", fmt.Sprintf("p%d", g.names))}
 	for range g.between(1, 3) {
-		if e := g.read(pick(&g.source, scalars), 1); e.text != "" {
-			args = append(args, e.text)
+		t := g.scalar()
+		if e := g.read(t, 1); e.text != "" {
+			args = append(args, g.printed(e.text, t))
 		}
 	}
 	g.linef("println(%s)", strings.Join(args, ", "))

@@ -7761,3 +7761,17 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **`-pure` makes programs that are Go too**, and a test runs 60 of them with both compilers. That is not in the step. The eleven ways of step 29.8 share the front end and the lowering, and Go shares nothing. Only the order in which a call and a variable beside it are read is open in Go; with `-pure` a function changes no variable of the package but the sum.
 
 **If you choose otherwise.** `print` in `cmd/varesmith/stmt.go` is the only place that prints.
+
+## 950. The random programs for the rest of the language (2026-12-22, step 29.7)
+
+**The question.** The step wants 500 programs of each feature alone in the tests. With 18 features those are 9000 builds, which take longer than all other tests of the package together. And a random program must not use memory that is gone, which nothing checks for it.
+
+**What I chose.**
+- **The tests run 20 programs of each feature, 200 with all of them, 100 with none and 40 large ones**; with the flag `-full` (`go test ./cmd/varesmith -full -timeout 2h`) each kind has 500. That run is in the proof of the step. The script of step 29.8 is for the many.
+- **What owns memory is a variable of a block with `defer free` on the next line**, and nothing assigns to it. A pointer points to a variable of its own block or of one around it. No view of a dynamic array is kept in a variable, and a function literal never appends, so nothing moves while something looks at it. A closure that reads a dynamic array is not cloned.
+- **A joined string is short**: a program that doubles a string in a loop has no end. It comes from `context.temp`, which the programs never empty.
+- **A NaN is printed as 1**: which NaN an operation gives is not defined (SPEC §7.1).
+- **An error does not leave a function with an arena**: its memory would be gone (SPEC §9.6).
+- **`-pure` has six of the features too**, and the test that compares with Go has 80 programs in place of 60. The step does not ask for it; Go is the only one of the ways that does not share our front end.
+
+**If you choose otherwise.** The numbers stand in `TestPrograms`, `TestLeaks` and `TestGo` of `cmd/varesmith/gen_test.go`.

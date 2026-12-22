@@ -2319,7 +2319,19 @@ A rule is two small trees of operations and a condition on their constants, as v
 In the checked mode the backends use no rule at all: the shape of an operation is the same for a constant 0, 1 or a power of two as for a variable, and the validator needs to know none of the rules. The rules of the lowering stay: they come before the lowered form, which is where the validator starts. They leave out a check that a constant decides, as `3 == 0` before `x / 3`; with them the program has no condition that is never true, which no test could cover (§22.3).<!--VR-2002 front-->
 
 ### 22.7 Random programs and mutants
-**Random programs.** `cmd/varesmith` writes a valid program from a number: `go run ./cmd/varesmith -seed 7`, with 100 statements or as many as `-size` says.<!--VR-2003 front--> Such a program ends, since its loops have fixed ends and its calls have no cycle; it prints the same in every run, since it has no time, no address, no thread, and nothing that §7.1 leaves undefined; and it prints its values as it goes and a sum of all of them at its end.<!--VR-2004 front--> The tests and the script build it every way and compare the output and the exit code: natively, through gcc and through clang without and with the optimizer, with the sanitizers, with `-no-simd`, with `-strict-c` and with `-checked`. All of these have the front end and the lowering in common, so a mistake there is the same in each. With `-pure` a program of numbers, control flow and functions has nothing that Go leaves open or means in another way, and a test compares such programs with what Go makes of them.<!--VR-2005 front-->
+**Random programs.** `cmd/varesmith` writes a valid program from a number: `go run ./cmd/varesmith -seed 7`, with 100 statements or as many as `-size` says.<!--VR-2003 front--> Such a program ends, since its loops have fixed ends and its calls have no cycle; it prints the same in every run, since it has no time, no address, no thread, and nothing that §7.1 leaves undefined; and it prints its values as it goes and a sum of all of them at its end.<!--VR-2004 front--> The tests and the script build it every way and compare the output and the exit code: natively, through gcc and through clang without and with the optimizer, with the sanitizers, with `-no-simd`, with `-strict-c` and with `-checked`. All of these have the front end and the lowering in common, so a mistake there is the same in each. A program has integers, arrays, structs, control flow and functions, and the features below, of which `-only maps,strings` keeps the named ones and `-no-maps` leaves one out, so that a difference can be narrowed. With `-pure` it has only what means the same in Go, and a test compares such programs with what Go makes of them.<!--VR-2005 front-->
+
+| Feature | What it adds | Also with `-pure` |
+|---|---|---|
+| `floats`, `complex` | `float32`, `float64`, `complex64`, `complex128`, `math`; every value is printed by its bits, and each NaN as 1 (§7.1) | yes |
+| `strings`, `vectors` | parts of strings, joining, `range`, `switch`; operators and methods of `simd`, masks | |
+| `slices`, `dynamic`, `maps` | slice expressions, `append`, `copy`, `delete`, `clear`, `range`; a nil map that is a parameter | |
+| `pointers`, `memory`, `arenas` | pointers to variables that live as long; `new`, `make` and `free` in pairs; functions whose context has an arena | |
+| `defer`, `closures`, `errors` | deferred calls and function literals; function values, method values, clones; `cant`, `fail`, `try`, `switch` on an error, its route and its metadata | |
+| `methods`, `embedding`, `generics`, `init` | with both kinds of receivers; promoted fields and methods; functions and a type with type parameters; functions `init` | yes, without pointer receivers and the type |
+| `interfaces` | interfaces with and without `cant`, `any`, type switches, assertions | |
+
+A program gives back all the memory that it takes: a test runs programs under the tracking allocator.
 
 ```
 $ scripts/smith.sh -minutes 30
