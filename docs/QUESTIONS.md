@@ -7885,3 +7885,11 @@ This is weaker than what §22.5 says: a difference between the manual and this p
 - **`-v` of `varemara test` says nothing of the check**: there the flag is about the tests.
 
 **If you choose otherwise.** `internal/build/checked.go` has all of it but the flags of `crypto`, which are in `Build` and `freestandingC`.
+
+## 954. The largest type (2026-12-23, found while M31 was written, fixed at the end of M30)
+
+A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `new([1 << 62]int)` gave a block of no bytes and said that it went well, and with `struct { a [1 << 61]int; b int }` an assignment to `b` wrote into memory that the program never got. gcc refused the C of such a program, the native backend built it. The spec said nothing of it.
+
+**What I chose.** A type has at most 2^50 bytes, which is Go's limit on the same machines, and a larger one is an error where it is written: `type [4611686018427387904]int is larger than the address space`. A part that is too large itself is reported alone, not again with the struct that holds it; an instance of a generic is checked with its types. Every type below the limit is allowed: `new` returns nil and `false` for one that the machine has no room for, and a variable of a package that is larger than 2 GB is still refused when the program is linked.
+
+**If you choose otherwise.** The limit is `MaxSize` in `internal/types/sizes.go` and in `std/vare/types/sizes.vare`.

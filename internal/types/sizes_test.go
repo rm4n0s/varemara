@@ -175,3 +175,43 @@ func TestSizesOfMistakes(t *testing.T) {
 		t.Errorf("Alignof(a tuple) = %d, want 1", got)
 	}
 }
+
+// TestMaxSize checks the sizes of types near the largest one (SPEC §5): a size
+// that has no place in 64 bits is a large one, not a small or a negative one.
+func TestMaxSize(t *testing.T) {
+	bytes := func(n int64) Type { return NewArray(Typ[Uint8], n) }
+	holds := func(types ...Type) *Struct {
+		var fields []*Var
+		for _, f := range types {
+			fields = append(fields, NewField(0, nil, "f", f))
+		}
+		return NewStruct(fields, nil)
+	}
+	tests := []struct {
+		name string
+		t    Type
+		size int64
+	}{
+		{"the largest", bytes(MaxSize), MaxSize},
+		{"one byte more", bytes(MaxSize + 1), tooLarge},
+		{"the largest of ints", NewArray(Typ[Int], MaxSize/8), MaxSize},
+		{"one int more", NewArray(Typ[Int], MaxSize/8+1), tooLarge},
+		{"ints of 1 << 64 bytes", NewArray(Typ[Int], 1<<61), tooLarge},
+		{"ints of 1 << 63 bytes", NewArray(Typ[Int], 1<<60), tooLarge},
+		{"an array of too large ones", NewArray(bytes(1<<62), 4), tooLarge},
+		{"no elements that are too large", NewArray(bytes(1<<62), 0), 0},
+		{"elements of nothing", NewArray(holds(), 1<<62), 0},
+		{"two halves", holds(bytes(MaxSize/2), bytes(MaxSize/2)), MaxSize},
+		{"two halves and a byte", holds(bytes(MaxSize/2), bytes(MaxSize/2), Typ[Uint8]), tooLarge},
+		{"the padding is too much", holds(Typ[Int], bytes(MaxSize-9), Typ[Uint16]), tooLarge},
+		{"fields that are too large", holds(bytes(1<<62), bytes(1<<62), Typ[Int]), tooLarge},
+	}
+	for _, tt := range tests {
+		if got := Sizeof(tt.t); got != tt.size {
+			t.Errorf("%s: Sizeof = %d, want %d", tt.name, got, tt.size)
+		}
+	}
+	if got := Offsetsof(holds(Typ[Int8], bytes(1<<62), Typ[Int])); got[0] != 0 || got[1] != 1 || got[2] <= MaxSize {
+		t.Errorf("Offsetsof = %d, want 0, 1 and one above MaxSize", got)
+	}
+}

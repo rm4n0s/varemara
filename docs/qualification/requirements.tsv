@@ -3340,3 +3340,4 @@ VR-3173	22.4	front	in force	the executable or the object file of a native progra
 VR-3174	22.4	c	in force	So the C of a release is one file here, also with functions of the packages under `std/crypto`, and the flags that §16.5 gives those packages then hold for the whole program.
 VR-3175	22.4	front	in force	the counts, the files that are a part of the program as they were written, and for a native program that a C compiler linked the line `linked by <the C compiler>: not checked`.
 VR-3176	16.1	front	in force	`-validator <file>` | with `-checked`: the validator to start, in place of the `varecheck` beside the compiler
+VR-3177	5	front	in force	a larger array or struct is an error where it is written, and in the instance of a generic that makes it.
