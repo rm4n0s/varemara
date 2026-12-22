@@ -1,0 +1,235 @@
+// Type parameters (SPEC §5.3): what a declaration and a call of a generic
+// function or type may write, and the diagnostics of what they may not.
+// covers: VR-0281 VR-0286 VR-0287 VR-0288 VR-0289 VR-0293 VR-0294 VR-0295
+// covers: VR-0296 VR-0297 VR-0298 VR-0299 VR-0300 VR-0301 VR-0302 VR-0303
+// covers: VR-0304 VR-0305 VR-0306 VR-0307 VR-0308 VR-0309 VR-0311 VR-0312
+// covers: VR-0313 VR-0314 VR-0316 VR-0317 VR-0318 VR-0319 VR-0323 VR-0324
+// covers: VR-0332 VR-0333 VR-0335 VR-0336 VR-0337 VR-0338 VR-0339 VR-0340
+// covers: VR-0341 VR-0343 VR-0345 VR-0346 VR-0348 VR-0349 VR-0350
+package main
+
+type Number interface{ ~int | ~float64 }
+
+type Ordered interface{ ~int | ~float64 | ~string }
+
+type Meters int
+
+type Stack[T any] struct{ items [dynamic]T }
+
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+type Pair[K comparable, V any] struct {
+	k K
+	v V
+}
+
+func (p Pair[A, B]) First() A { return p.k }
+
+type int8x = int
+
+func (p Pair[int8x, string]) Second() string { return p.v }
+
+type Node[T any] struct {
+	value T
+	next  *Node[T]
+}
+
+type List[T any] []T
+
+type Table[K comparable, V any] map[K]V
+
+type Fn[T any] func(T) T
+
+type Ptr[T any] *T
+
+type Arr[T any] [4]T
+
+type Getter[T any] interface{ Get() T }
+
+type Alias[T any] = []T // ERROR "a type with type parameters is no alias"
+
+func Map[T, U any](xs []T, f func(T) U) U { return f(xs[0]) }
+
+func Sum[T ~int | ~float64](xs ...T) T {
+	var s T
+	for _, x := range xs {
+		s += x
+	}
+	return s
+}
+
+func Add[T Number](a, b T) T { return a + b }
+
+func Convert[T, U any](u U, f func(U) T) T { return f(u) }
+
+func Index[S ~[]E, E comparable](s S, x E) int {
+	for i, v := range s {
+		if v == x {
+			return i
+		}
+	}
+	return -1
+}
+
+func Make[T any]() T {
+	var t T
+	return t
+}
+
+func Fill[T any](s *Stack[T], v T) { s.Push(v) }
+
+func Same[T any](a, b T) T { return a }
+
+type Names []string
+
+func First[T any](xs []T) T { return xs[0] }
+
+func Ptrs[T any](p *T, m map[string]T, f func(T)) {}
+
+func Less[T interface{ Less(T) bool }](a, b T) T {
+	if a.Less(b) {
+		return a
+	}
+	return b
+}
+
+type Age int
+
+func (a Age) Less(b Age) bool { return a < b }
+
+func Equal[T comparable](a, b T) bool { return a == b }
+
+func use() {
+	var m Meters
+	_ = Add(m, m)
+	_ = Add(1, 2)
+	_ = Add("a", "b") // ERROR "string does not satisfy Number"
+	var n Number      // ERROR "cannot use type Number outside a type constraint"
+	var c comparable  // ERROR "cannot use type comparable outside a type constraint"
+	_, _ = n, c
+	_ = Sum(1, 2, 3)
+	xs := []int{1, 2}
+	_ = Sum(xs...)
+	_ = Sum(1, 2.5)
+	_ = Map([]string{"a"}, func(s string) int { return len(s) })
+	_ = First(Names{"a"})
+	var i int
+	Ptrs(&i, nil, nil)
+	_ = Convert[string](42, func(i int) string { return "x" })
+	_ = Index([]int{1}, 1)
+	f := Index[[]int]
+	_ = f([]int{1}, 1)
+	_ = Make() // ERROR "in call to Make, cannot infer T"
+	_ = Make[int]()
+	_ = Same(1, "a")   // ERROR "have no type in common for T of Same"
+	_ = Same(nil, nil) // ERROR "cannot infer T"
+	var s Stack[int]
+	Fill(&s, 3)
+	var t Stack[string]
+	t = s // ERROR "cannot use s (variable of type Stack[int]) as Stack[string] value in assignment"
+	_ = t
+	var u Stack // ERROR "cannot use the generic type Stack without its type arguments"
+	_ = u
+	g := Add[int]
+	_ = g(1, 2)
+	h := Add // ERROR "cannot use the generic function Add without its type arguments"
+	_ = h
+	_ = Less(Age(1), Age(2))
+	_ = Equal([]int{}, nil) // ERROR "[]int does not satisfy comparable"
+	var a, b any
+	_ = Equal(a, b)
+	p := Pair[string, int]{"a", 1}
+	_ = p.First()
+	_ = Pair[[]int, int]{} // ERROR "[]int does not satisfy comparable"
+	var l List[int]
+	var tb Table[string, int]
+	var fn Fn[int]
+	var pt Ptr[int]
+	var ar Arr[int]
+	var gt Getter[int]
+	var nd Node[int]
+	_, _, _, _, _, _, _ = l, tb, fn, pt, ar, gt, nd
+}
+
+type Point struct{ x, y int }
+
+type Stringer interface{ String() string }
+
+func Show[T Stringer](v T) string { return v.String() }
+
+func Max[T any](a, b T) T {
+	if a < b { // ERROR "(in Max[Point], used at"
+		return b
+	}
+	return a
+}
+
+func Never[T any](a T) T {
+	return a + 1
+}
+
+type Celsius float64
+
+type Warm interface{ ~Celsius } // ERROR "invalid use of ~ (the underlying type of Celsius is float64)"
+
+type Hashing interface {
+	Reset()
+}
+
+type Box struct{ n int }
+
+func (b *Box) Reset() { b.n = 0 }
+
+func New[H any, P interface {
+	*H
+	Hashing
+}](h func() H) H {
+	v := h()
+	P(&v).Reset()
+	return v
+}
+
+func Twice[T, V any](val V, want T) {}
+
+type Sums[T any] struct{ items []T }
+
+func (s Sums[T]) Sum() T {
+	var t T
+	for _, x := range s.items {
+		t += x // ERROR ".Sum, used at"
+	}
+	return t
+}
+
+func Deep[T any](n int, v T) {
+	if n > 0 {
+		Deep[*T](n-1, &v) // ERROR "100"
+	}
+}
+
+func more() {
+	_ = Max(Point{}, Point{})
+	_ = Max(1, 2)
+	_ = Show(Point{}) // ERROR "Point does not satisfy Stringer (missing method String)"
+	_ = Show(Point{}) // ERROR "Point does not satisfy Stringer (missing method String)"
+	_ = New(func() Box { return Box{1} })
+	_ = New(func() int { return 1 }) // ERROR "does not satisfy"
+	var v any
+	Twice[any](v, v)
+	Twice[int]("a", 1)
+	Twice[int]("a", "b") // ERROR "cannot use"
+	var ss Sums[Point]
+	_ = ss.items
+	var ok Sums[int]
+	_ = ok.Sum()
+	_ = ss.Sum()
+	var sb Sums[bool]
+	var x any = sb
+	_ = x
+	Deep(3, 1)
+}
+
+func main() {
+	use()
+	more()
+}

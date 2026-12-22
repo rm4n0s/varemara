@@ -45,6 +45,7 @@ func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
 	}
 }
 
+// covers: VR-0899 VR-1748
 func TestTick_NumbersTheLeaves(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

@@ -101,8 +101,8 @@ func fuzzVariants(t *testing.T, dir string) []testutil.Variant {
 
 // TestFuzzFindsThePanic: a fuzz function with a panic behind three conditions on the
 // input is found within 30 seconds with -fuzzseed 1; the input is made small and written
-// to testdata/fuzz/FuzzParse; the next "varemara test" without -fuzz fails with that file;
-// the same seed gives the same file again; and nothing is left.
+// to testdata/fuzz/FuzzParse; the next "varemara test" without -fuzz fails with that file; the same seed gives the same file again; and nothing is left.
+// covers: VR-2313 VR-2335
 func TestFuzzFindsThePanic(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-panic")
@@ -190,8 +190,8 @@ func TestFuzzCannotFail(t *testing.T) {
 	}
 }
 
-// TestFuzzKinds: a function with a text, a number, a boolean and bytes; the input that fails is
-// made small in each of them, and written in Go's format.
+// TestFuzzKinds: a function with a text, a number, a boolean and bytes; the input that fails is made small in each of them, and written in Go's format.
+// covers: VR-2313
 func TestFuzzKinds(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-kinds")
@@ -318,9 +318,9 @@ func pids(text string) []string {
 	return lines
 }
 
-// TestFuzzSignal: a SIGTERM to "varemara test -fuzz" in the middle of a run ends the tool and
-// its worker too (they are a process group of their own, which the compiler ends), the compiler
+// TestFuzzSignal: a SIGTERM to "varemara test -fuzz" in the middle of a run ends the tool and its worker too (they are a process group of their own, which the compiler ends), the compiler
 // exits with 143 (128 plus the signal), and the directory /tmp/varemara-fuzz-* that it made is gone.
+// covers: VR-2333
 func TestFuzzSignal(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-clean")

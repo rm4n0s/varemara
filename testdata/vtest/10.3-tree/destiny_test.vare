@@ -32,6 +32,7 @@ func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
 	}
 }
 
+// covers: VR-0809 VR-0866
 func TestATreeGrowsManyBranches(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

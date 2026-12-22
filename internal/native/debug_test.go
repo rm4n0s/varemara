@@ -204,8 +204,8 @@ func (r *debugResult) lineAt(f dwarf.Func, off uint64) string {
 
 // TestDebugVars says where the parameters and the variables of a function are:
 // a parameter for the whole function, a variable from the statement behind its
-// declaration to the first one behind its block, each with its place in the
-// frame and its type.
+// declaration to the first one behind its block, each with its place in the frame and its type.
+// covers: VR-2354 VR-2356
 func TestDebugVars(t *testing.T) {
 	r := debugged(t, debugSource, 2)
 	middle := r.fn(t, "main.middle")
@@ -261,8 +261,8 @@ func TestDebugVars(t *testing.T) {
 	}
 }
 
-// TestDebugColdLines says that the checks that stand behind a function have
-// rows that are marked, and that no statement row is behind one.
+// TestDebugColdLines says that the checks that stand behind a function have rows that are marked, and that no statement row is behind one.
+// covers: VR-2353 VR-2365
 func TestDebugColdLines(t *testing.T) {
 	r := debugged(t, debugSource, 2)
 	middle := r.fn(t, "main.middle")

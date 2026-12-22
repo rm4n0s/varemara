@@ -10,8 +10,8 @@ import (
 )
 
 // TestFateImport checks that a package which grows an outcome, or names
-// context.fate, has the package destiny without importing it (SPEC
-// §10.3), and that a package which does neither does not.
+// context.fate, has the package destiny without importing it (SPEC §10.3), and that a package which does neither does not.
+// covers: VR-0835
 func TestFateImport(t *testing.T) {
 	lib := fstest.MapFS{
 		"runtime/runtime.vare": {Data: []byte("package runtime\n\ntype Allocator interface{}\n")},
@@ -91,8 +91,8 @@ func TestFateImport(t *testing.T) {
 }
 
 // TestCancelImport checks the same for a package that names context.cancel
-// and the package cancel (SPEC §17.3), and that a package which names both
-// fields has both packages.
+// and the package cancel (SPEC §17.3), and that a package which names both fields has both packages.
+// covers: VR-1708 VR-1709
 func TestCancelImport(t *testing.T) {
 	lib := fstest.MapFS{
 		"runtime/runtime.vare": {Data: []byte("package runtime\n\ntype Allocator interface{}\n")},

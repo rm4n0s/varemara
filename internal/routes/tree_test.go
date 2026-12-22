@@ -71,6 +71,7 @@ func TestRoutes(t *testing.T) {
 }
 
 // TestTree checks the drawing of what a function can't do.
+// covers: VR-1426 VR-1433 VR-1436
 func TestTree(t *testing.T) {
 	g, diags := load(t, "testdata/pass")
 	if diags.Len() != 0 {
@@ -127,6 +128,7 @@ func TestTree(t *testing.T) {
 }
 
 // TestFind checks how a function is named for the command.
+// covers: VR-1421
 func TestFind(t *testing.T) {
 	g, diags := load(t, "../../testdata/run/7.6-routes")
 	if diags.Len() != 0 {
@@ -166,8 +168,8 @@ func TestFind(t *testing.T) {
 
 // TestTreeOfADenseGraph checks that the drawing of what a function can't
 // do is as long as the call graph is, as the drawing of what grows is
-// (below): 16 layers of two functions that each pass on the errors of
-// both functions of the next layer.
+// (below): 16 layers of two functions that each pass on the errors of both functions of the next layer.
+// covers: VR-1435 VR-1454 VR-1455 VR-2493
 func TestTreeOfADenseGraph(t *testing.T) {
 	g, diags := load(t, "testdata/densecant")
 	if diags.Len() != 0 {
@@ -288,8 +290,8 @@ func TestGrowsTreeOfADenseGraph(t *testing.T) {
 	}
 }
 
-// TestGrowsRoutesLimit checks that the list of routes stops at the limit,
-// and says that it did.
+// TestGrowsRoutesLimit checks that the list of routes stops at the limit, and says that it did.
+// covers: VR-1458
 func TestGrowsRoutesLimit(t *testing.T) {
 	g, diags := load(t, "testdata/dense")
 	if diags.Len() != 0 {
@@ -364,8 +366,8 @@ func tangle(t *testing.T, what string, n int) string {
 
 // TestRoutesSearchEnds: a function whose calls come back to each other has
 // n! ways through them and one route: the search ends because of its steps
-// and says so, and not that there are more routes than the limit, which
-// there are not; with the steps that a larger limit gives it is done.
+// and says so, and not that there are more routes than the limit, which there are not; with the steps that a larger limit gives it is done.
+// covers: VR-1438 VR-1459
 func TestRoutesSearchEnds(t *testing.T) {
 	for _, what := range []string{"grows", "cant"} {
 		t.Run(what, func(t *testing.T) {

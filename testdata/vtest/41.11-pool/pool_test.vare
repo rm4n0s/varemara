@@ -13,6 +13,7 @@ import (
 	"thread"
 )
 
+// covers: VR-1059 VR-1061
 func TestPoolCount(t *testing.T) {
 	count := &atomic.Int64{}
 	p, err := thread.NewPool(4)

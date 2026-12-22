@@ -7,8 +7,8 @@ import (
 )
 
 // What a tree writes is read back, whatever stands in the strings of its
-// leaves: a string that starts with the mark is written as JSON only when
-// what follows it is one object, one array or null.
+// leaves: a string that starts with the mark is written as JSON only when what follows it is one object, one array or null.
+// covers: VR-0878 VR-0880
 func TestMarkedString(t *testing.T) {
 	tests := []struct {
 		name string

@@ -159,8 +159,8 @@ func TestTimerOfTheInput(t *testing.T) {
 	h.stop()
 }
 
-// TestLongInput: the length of an input is four bytes, the lowest first: an input of more than
-// 256 bytes, and one of more than 65,536, reach the worker whole.
+// TestLongInput: the length of an input is four bytes, the lowest first: an input of more than 256 bytes, and one of more than 65,536, reach the worker whole.
+// covers: VR-2323
 func TestLongInput(t *testing.T) {
 	arena := mem.NewArena(1 * mem.MB)
 	defer arena.Destroy()

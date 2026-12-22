@@ -104,6 +104,7 @@ func TestFileLine(t *testing.T) {
 	}
 }
 
+// covers: VR-1230
 func TestFileColumn(t *testing.T) {
 	set := NewSet()
 	set.Add(&File{Name: "first.vare", Content: []byte("x\ny\n")})
@@ -267,6 +268,7 @@ func TestDiagnosticsPrintWriteFailed(t *testing.T) {
 	}
 }
 
+// covers: VR-0001
 func TestReadFile(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.vare")

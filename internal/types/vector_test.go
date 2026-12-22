@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// TestVectorTypes checks every vector type and every mask: its name, its
-// size and its alignment (SPEC §5.4, §21), and which methods it has.
+// TestVectorTypes checks every vector type and every mask: its name, its size and its alignment (SPEC §5.4, §21), and which methods it has.
+// covers: VR-0354
 func TestVectorTypes(t *testing.T) {
 	const (
 		all    = "Store StorePart Eq Ne Lt Le Gt Ge Min Max Sum MinOf MaxOf Permute"

@@ -6,6 +6,7 @@ import (
 )
 
 // A test that sets the fate is the root: the routes start with it.
+// covers: VR-0824 VR-0825 VR-0888
 func TestRootIsTheTest(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()
@@ -82,8 +83,8 @@ func TestInnerRootWins(t *testing.T) {
 	}
 }
 
-// Without a tree a grow statement does nothing, and its values are not
-// worked out.
+// Without a tree a grow statement does nothing, and its values are not worked out.
+// covers: VR-0920 VR-1741
 func TestNoTree(t *testing.T) {
 	w := &World{Orc: Orc{ID: 1, HP: 3}}
 	w.Step(1)

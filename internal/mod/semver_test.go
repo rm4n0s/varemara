@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// covers: VR-0014
 func TestIsVersion(t *testing.T) {
 	for _, tt := range []struct {
 		v  string
@@ -34,8 +35,8 @@ func TestMajorPrerelease(t *testing.T) {
 	}
 }
 
-// The order of the examples of the semantic versioning document, and of Go's
-// tests of golang.org/x/mod/semver (the parts that hold for these versions).
+// The order of the examples of the semantic versioning document, and of Go's tests of golang.org/x/mod/semver (the parts that hold for these versions).
+// covers: VR-0015
 func TestCompareVersions(t *testing.T) {
 	// Each version is lower than the one after it.
 	ascending := []string{

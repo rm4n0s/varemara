@@ -105,8 +105,8 @@ int main(void) {
 `
 
 // TestFreestanding builds the program as an object file with both backends:
-// it needs nothing but the two functions that its machine has, and runs when
-// a C program has them.
+// it needs nothing but the two functions that its machine has, and runs when a C program has them.
+// covers: VR-1134
 func TestFreestanding(t *testing.T) {
 	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": strings.Replace(freeMain, "\t\"strings\"\n", "\t\"strings\"\n\t\"unsafe\"\n", 1)})
@@ -393,6 +393,7 @@ int main(void) {
 `
 
 // TestFreestandingThreads runs threads on a layer that the machine supplies.
+// covers: VR-1142
 func TestFreestandingThreads(t *testing.T) {
 	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeThreads})
@@ -433,6 +434,7 @@ const (
 )
 
 // TestFreestandingMistakes has programs that cannot be freestanding ones.
+// covers: VR-1127 VR-1141 VR-1126 VR-1128 VR-1130 VR-0060
 func TestFreestandingMistakes(t *testing.T) {
 	nativeOnly(t)
 	if _, err := FindCC(""); err != nil {
@@ -545,6 +547,7 @@ func TestFreestandingEntry(t *testing.T) {
 }
 
 // TestFreestandingTwice has an object file of two that define one name.
+// covers: VR-0022
 func TestFreestandingTwice(t *testing.T) {
 	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeHook, "hook_amd64.s": ".text\n.global vr_os_panic\nvr_os_panic:\n\thlt\n"})

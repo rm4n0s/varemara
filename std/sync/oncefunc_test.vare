@@ -17,6 +17,7 @@ import (
 // Here a tracking allocator counts the blocks: a function that OnceFunc
 // returns is one block, and calling it takes none.
 
+// covers: VR-1087
 func TestOnceFunc(t *testing.T) {
 	track := mem.NewTracking(mem.Heap())
 	defer track.Destroy()
@@ -41,6 +42,7 @@ func TestOnceFunc(t *testing.T) {
 	}
 }
 
+// covers: VR-1087
 func TestOnceValue(t *testing.T) {
 	track := mem.NewTracking(mem.Heap())
 	defer track.Destroy()

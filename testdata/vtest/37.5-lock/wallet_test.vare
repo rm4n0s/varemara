@@ -2,6 +2,7 @@ package wallet
 
 import "testing"
 
+// covers: VR-1287 VR-1332 VR-1334
 func TestSpend(t *testing.T) {
 	w := Wallet{cents: 10}
 	if err := w.Spend(4); err != nil || w.cents != 6 {

@@ -117,8 +117,8 @@ func TestStatic(t *testing.T) {
 }
 
 // TestStaticOfAnotherPackage: the address of a variable of another package,
-// "&pkg.table", is a start value too, and the address of a field of one is
-// not.
+// "&pkg.table", is a start value too, and the address of a field of one is not.
+// covers: VR-2768
 func TestStaticOfAnotherPackage(t *testing.T) {
 	prog, _ := loadProgram(t, "../../testdata/run/21.7-table-address")
 	data := map[string]bool{"main_p": true, "main_list": true, "main_alone": true, "main_field": false}

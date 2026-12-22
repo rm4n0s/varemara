@@ -351,6 +351,7 @@ func TestDeclarationMistakes(t *testing.T) {
 	}
 }
 
+// covers: VR-2130
 func TestPackageClause(t *testing.T) {
 	_, diags := checkSource(t, "package p\nvar a = 1\n", "package q\nvar b = a\n")
 	want := []string{"b.vare:1:9: package q; expected package p"}

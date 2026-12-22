@@ -25,6 +25,7 @@ func work() cant {
 }
 
 // A thread sees the token that the context had when it started, and wakes up.
+// covers: VR-1701
 func TestThread(t *testing.T) {
 	src := cancel.New()
 	defer src.Free()

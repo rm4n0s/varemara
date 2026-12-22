@@ -132,6 +132,7 @@ func TestTree(t *testing.T) {
 }
 
 // TestFind checks how a function is named for the command.
+// covers: VR-1421
 func TestFind(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -174,8 +175,8 @@ func TestFind(t *testing.T) {
 
 // TestTreeOfADenseGraph checks that the drawing of what a function can't
 // do is as long as the call graph is, as the drawing of what grows is
-// (below): 16 layers of two functions that each pass on the errors of
-// both functions of the next layer.
+// (below): 16 layers of two functions that each pass on the errors of both functions of the next layer.
+// covers: VR-1435 VR-1454 VR-1455 VR-2493
 func TestTreeOfADenseGraph(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -380,8 +381,8 @@ func tangle(t *testing.T, what string, n int) string {
 
 // TestRoutesSearchEnds: a function whose calls come back to each other has
 // n! ways through them and one route: the search ends because of its steps
-// and says so, and not that there are more routes than the limit, which
-// there are not; with the steps that a larger limit gives it is done.
+// and says so, and not that there are more routes than the limit, which there are not; with the steps that a larger limit gives it is done.
+// covers: VR-1438 VR-1459
 func TestRoutesSearchEnds(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

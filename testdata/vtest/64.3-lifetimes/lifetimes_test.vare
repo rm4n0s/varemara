@@ -26,8 +26,8 @@ func blocks(t *testing.T, tr *mem.Tracking, want int, what string) {
 	}
 }
 
-// TestViewOfTheReceiver: what Bytes returns is the memory of the buffer, which the next write changes
-// and Free gives back. A contract has no name for the receiver.
+// TestViewOfTheReceiver: what Bytes returns is the memory of the buffer, which the next write changes and Free gives back. A contract has no name for the receiver.
+// covers: VR-0127
 func TestViewOfTheReceiver(t *testing.T) {
 	tr := mem.NewTracking(context.allocator)
 	defer tr.Destroy()

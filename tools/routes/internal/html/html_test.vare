@@ -71,8 +71,8 @@ func pageOf(t *testing.T, r *report.Report) string {
 	return buf.String()
 }
 
-// Every nasty text is escaped for its place: as text and in attributes no markup of it is left, and
-// in the data of the script it cannot end the script; the letters stay what they are.
+// Every nasty text is escaped for its place: as text and in attributes no markup of it is left, and in the data of the script it cannot end the script; the letters stay what they are.
+// covers: VR-2974 VR-2992
 func TestEscaping(t *testing.T) {
 	ar := mem.NewArena(64 * mem.KB)
 	defer ar.Destroy()

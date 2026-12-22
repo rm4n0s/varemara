@@ -2,6 +2,7 @@ package account
 
 import "testing"
 
+// covers: VR-1325 VR-1337
 func TestWithdraw(t *testing.T) {
 	a := Account{balance: 10}
 	if err := a.Withdraw(4); err != nil || a.balance != 6 {

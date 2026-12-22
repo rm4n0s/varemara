@@ -2,8 +2,8 @@ package world
 
 import "testing"
 
-// A block that the test itself asks for and does not free: one call
-// deep.
+// A block that the test itself asks for and does not free: one call deep.
+// covers: VR-1309 VR-1310 VR-1311 VR-1312 VR-1315 VR-1316
 func TestLeakInTest(t *testing.T) {
 	p := new(int)
 	*p = 3

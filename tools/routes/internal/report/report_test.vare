@@ -125,8 +125,8 @@ func TestUnmatchedLine(t *testing.T) {
 	}
 }
 
-// The open route of an outcome that only a run that counts for nothing had is not in the report (step
-// 63.10), and neither is what is below it; that of an error is a route, whether it ran or not.
+// The open route of an outcome that only a run that counts for nothing had is not in the report (step 63.10), and neither is what is below it; that of an error is a route, whether it ran or not.
+// covers: VR-3065 VR-3103
 func TestArrangeSeen(t *testing.T) {
 	ar := mem.NewArena(16 * mem.KB)
 	defer ar.Destroy()
@@ -145,8 +145,8 @@ func TestArrangeSeen(t *testing.T) {
 	}
 }
 
-// A reader that knows nothing of this package finds the counts, and an array, never null, for every
-// list.
+// A reader that knows nothing of this package finds the counts, and an array, never null, for every list.
+// covers: VR-2967
 func TestIndependentDecoding(t *testing.T) {
 	ar := mem.NewArena(64 * mem.KB)
 	defer ar.Destroy()
@@ -173,6 +173,7 @@ func TestIndependentDecoding(t *testing.T) {
 }
 
 // What a saved report is refused for, with the name of what is wrong.
+// covers: VR-2991 VR-3014
 func TestReadRefuses(t *testing.T) {
 	text := strings.FromBytes(read(t, starts), context.temp)
 	for _, tt := range []struct {
@@ -213,6 +214,7 @@ func TestReadRefuses(t *testing.T) {
 }
 
 // The document has no path of this machine and nothing of what the tested program says.
+// covers: VR-2968
 func TestNoHostValues(t *testing.T) {
 	text := strings.Concat(context.temp, strings.FromBytes(read(t, golden), context.temp), strings.FromBytes(read(t, starts), context.temp))
 	here, err := os.Getwd(context.temp)
@@ -227,6 +229,7 @@ func TestNoHostValues(t *testing.T) {
 }
 
 // The order of the streams changes no byte of the document.
+// covers: VR-2970
 func TestShuffledEvidence(t *testing.T) {
 	store := strings.FromBytes(read(t, storeStream), context.temp)
 	service := strings.FromBytes(read(t, serviceStream), context.temp)
@@ -300,8 +303,8 @@ func put(w io.Writer, text string, broken bool) cant Broken {
 	}
 }
 
-// A report is written whole or not at all, and leaves nothing beside it: a writer that breaks off, in
-// the buffer or behind it, leaves the report that was there.
+// A report is written whole or not at all, and leaves nothing beside it: a writer that breaks off, in the buffer or behind it, leaves the report that was there.
+// covers: VR-2979
 func TestWriteFile(t *testing.T) {
 	dir, err := os.MkdirTemp("", "routes-report-", context.temp)
 	if err != nil {

@@ -282,6 +282,7 @@ func TestIdentityKey(t *testing.T) {
 	}
 }
 
+// covers: VR-0033
 func TestUniverse(t *testing.T) {
 	// SPEC §4.4.
 	types := strings.Fields("bool byte rune int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 complex64 complex128 string any comparable error tag route place")

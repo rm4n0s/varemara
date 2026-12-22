@@ -2,6 +2,7 @@ package checks
 
 import "testing"
 
+// covers: VR-2578
 func TestStackescape(t *testing.T) { checkDir(t, "stackescape") }
 
 // TestStackescapeMessages: the whole text of each finding.

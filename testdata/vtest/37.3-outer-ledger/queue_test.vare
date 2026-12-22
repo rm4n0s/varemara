@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// covers: VR-1271
 func TestFull(t *testing.T) {
 	var q queue.Queue
 	err := fill(&q, 3)

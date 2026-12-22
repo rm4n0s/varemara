@@ -10,8 +10,8 @@ import (
 	"unsafe"
 )
 
-// Two allocations of one function on two lines are two leaks, and the same
-// operation run three times is one line with its count.
+// Two allocations of one function on two lines are two leaks, and the same operation run three times is one line with its count.
+// covers: VR-1309 VR-1310
 func TestLeakSites(t *testing.T) {
 	_ = new(int)
 	_ = new(int)

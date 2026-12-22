@@ -12,8 +12,8 @@ import (
 )
 
 // TestErrorCalls checks which calls of functions that can fail have
-// their error as their last value, and what type each such call and each
-// try has (SPEC §9.1).
+// their error as their last value, and what type each such call and each try has (SPEC §9.1).
+// covers: VR-1422
 func TestErrorCalls(t *testing.T) {
 	const src = `package a
 
@@ -373,8 +373,8 @@ func use(err error) bool {
 
 // TestInterfaceTags checks the tags of interface methods (SPEC §9.2):
 // each belongs to its interface and its method, the same tag whichever
-// interface it is named through, and a tag of a function belongs to
-// none.
+// interface it is named through, and a tag of a function belongs to none.
+// covers: VR-0457
 func TestInterfaceTags(t *testing.T) {
 	const src = `package a
 

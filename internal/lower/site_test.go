@@ -126,8 +126,8 @@ func TestSitePositions(t *testing.T) {
 	}
 }
 
-// TestSiteTable checks the table: the position that is unavailable first,
-// every position once, and no entry that no call has.
+// TestSiteTable checks the table: the position that is unavailable first, every position once, and no entry that no call has.
+// covers: VR-2545 VR-2547 VR-2560
 func TestSiteTable(t *testing.T) {
 	prog, _ := sitesOf(t, lower.Options{Sites: true})
 	if len(prog.Sites) == 0 || prog.Sites[lower.SiteUnavailable-1] != (lower.SitePos{}) {

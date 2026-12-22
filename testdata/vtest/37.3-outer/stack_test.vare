@@ -3,6 +3,7 @@ package stack
 import "testing"
 
 // A test of the package sees what is not exported.
+// covers: VR-1261 VR-1268 VR-1283 VR-1257 VR-1264 VR-1265 VR-1266 VR-1269
 func TestPush(t *testing.T) {
 	var s Stack
 	defer s.Free()

@@ -78,6 +78,7 @@ func do(args ...string) (code int, stdout, stderr string) {
 	return code, out.String(), errOut.String()
 }
 
+// covers: VR-2265 VR-2266 VR-2271 VR-2272 VR-2273 VR-2300
 func TestFlagsAndExitCodes(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -123,6 +124,7 @@ func TestFlagsAndExitCodes(t *testing.T) {
 	}
 }
 
+// covers: VR-2270
 func TestDiff(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -169,8 +171,8 @@ func TestDiffText(t *testing.T) {
 	}
 }
 
-// TestCannotWrite: a directory in which no file can be made leaves the file as it
-// is, with the exit code 2 and one line.
+// TestCannotWrite: a directory in which no file can be made leaves the file as it is, with the exit code 2 and one line.
+// covers: VR-2272
 func TestCannotWrite(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -197,6 +199,7 @@ func TestCannotWrite(t *testing.T) {
 	}
 }
 
+// covers: VR-2264
 func TestWritesTheFile(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -231,6 +234,7 @@ func TestWritesTheFile(t *testing.T) {
 	}
 }
 
+// covers: VR-2300
 func TestSyntaxErrorIsNotChanged(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -314,10 +318,10 @@ func TestDirectories(t *testing.T) {
 	}
 }
 
-// TestRecording: a run that formats one file of two leaves a recording that
-// destiny reads, with Formatted and Unchanged by their routes, no content of a
+// TestRecording: a run that formats one file of two leaves a recording that destiny reads, with Formatted and Unchanged by their routes, no content of a
 // file (the leaves of the library have the names of the files, as the program gave
 // them: SPEC §17.5, "Values"), and none of the writing of the recording itself.
+// covers: VR-2274
 func TestRecording(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -436,8 +440,8 @@ func TestOutOfMemory(t *testing.T) {
 }
 
 // TestNestedTooDeeply: a file that the parser takes (up to 2000 levels) and the printer cannot go
-// into (about 500) is refused with a line of its own, and stays as it is, as the other files
-// of the run are formatted; a sum of 400 terms is formatted.
+// into (about 500) is refused with a line of its own, and stays as it is, as the other files of the run are formatted; a sum of 400 terms is formatted.
+// covers: VR-2250
 func TestNestedTooDeeply(t *testing.T) {
 	a := mem.NewArena(1 * mem.MB)
 	defer a.Destroy()

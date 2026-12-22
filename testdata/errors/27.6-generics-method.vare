@@ -1,0 +1,12 @@
+// A method of a generic type has the type parameters of its type and none of
+// its own (SPEC §5.3).
+// covers: VR-0282 VR-0344
+package main
+
+type Stack[T any] struct{ items [dynamic]T }
+
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+func (s *Stack[T]) Pop[U any]() T { return s.items[0] } // ERROR "a method cannot have type parameters of its own"
+
+func main() {}

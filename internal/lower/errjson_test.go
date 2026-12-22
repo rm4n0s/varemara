@@ -12,8 +12,8 @@ import (
 
 // TestErrorJSON checks what the lowering makes of err.Json(): a call of
 // the function write of the package internal/errjson with the error and
-// the allocator, and the error of the compiler when that function is not
-// the one that it is written for.
+// the allocator, and the error of the compiler when that function is not the one that it is written for.
+// covers: VR-1585
 func TestErrorJSON(t *testing.T) {
 	const src = "package p\n\nfunc open() cant Missing { fail Missing(\"no\") }\n\nfunc f() {\n\te := open()\n\t_ = e.Json()\n}\n"
 	const signature = "a function of the package internal/errjson does not have the signature that the compiler calls it with"

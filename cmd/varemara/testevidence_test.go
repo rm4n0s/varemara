@@ -18,8 +18,8 @@ import (
 const evidenceData = "../../testdata/coverage/evidence/"
 
 // TestEvidenceErrors: a call of -evidence that cannot be answered ends with
-// its route; one whose file or directory cannot be made ends there, after
-// the build.
+// its route; one whose file or directory cannot be made ends there, after the build.
+// covers: VR-2862
 func TestEvidenceErrors(t *testing.T) {
 	notADir := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(notADir, nil, 0o644); err != nil {
@@ -55,8 +55,8 @@ func TestEvidenceErrors(t *testing.T) {
 	}
 }
 
-// TestEvidenceBuildLine: the line build names the version, the target, the
-// backend and the options that change the program, and no path.
+// TestEvidenceBuildLine: the line build names the version, the target, the backend and the options that change the program, and no path.
+// covers: VR-3036
 func TestEvidenceBuildLine(t *testing.T) {
 	for _, tt := range []struct {
 		opts build.Options
@@ -74,8 +74,8 @@ func TestEvidenceBuildLine(t *testing.T) {
 	}
 }
 
-// TestEvidenceFile: the file of a package in the directory of -evidence is
-// its import path with "%" and "/" written out.
+// TestEvidenceFile: the file of a package in the directory of -evidence is its import path with "%" and "/" written out.
+// covers: VR-2860
 func TestEvidenceFile(t *testing.T) {
 	for _, tt := range []struct{ path, want string }{
 		{"example.org/evidence/basic", "example.org%2fevidence%2fbasic.evidence"},
@@ -88,8 +88,8 @@ func TestEvidenceFile(t *testing.T) {
 	}
 }
 
-// TestEvidenceRun: the stream of a run of one package is in the file, and the
-// report on the standard output is that of the run without evidence.
+// TestEvidenceRun: the stream of a run of one package is in the file, and the report on the standard output is that of the run without evidence.
+// covers: VR-2923
 func TestEvidenceRun(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "s.evidence")
 	code, stdout, stderr := runCommand("test", "-backend", "native", "-run", "Kept", "-evidence", file, evidenceData+"filtered")
@@ -108,8 +108,8 @@ func TestEvidenceRun(t *testing.T) {
 }
 
 // TestEvidenceStartFailed: a program of tests that cannot be started fails
-// where it is started with the file of the stream, by its route; the file is
-// made and empty.
+// where it is started with the file of the stream, by its route; the file is made and empty.
+// covers: VR-2960
 func TestEvidenceStartFailed(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "s.evidence")

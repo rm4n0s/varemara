@@ -141,8 +141,8 @@ func TestWriteObject(t *testing.T) {
 }
 
 // TestLinkObject links the object with a main of C, with every C compiler
-// that the machine has, and runs the program: every kind of reference is
-// filled in.
+// that the machine has, and runs the program: every kind of reference is filled in.
+// covers: VR-1172
 func TestLinkObject(t *testing.T) {
 	const c = `
 long add(long a, long b);

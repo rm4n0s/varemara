@@ -179,8 +179,8 @@ func TestMerge(t *testing.T) {
 	}
 }
 
-// TestTheList: requirements.tsv is what the command writes from the
-// specification, no identifier stands twice, and the numbers have no gap.
+// TestTheList: requirements.tsv is what the command writes from the specification, no identifier stands twice, and the numbers have no gap.
+// covers: VR-1918 VR-1933
 func TestTheList(t *testing.T) {
 	doc, err := os.ReadFile(specFile)
 	if err != nil {
@@ -228,8 +228,8 @@ func TestTheList(t *testing.T) {
 	}
 }
 
-// TestNoMarkOutsideTheRules: §1 to §3 and §18 to §20 have no rule (SPEC
-// §22.2), and no block of code has a mark.
+// TestNoMarkOutsideTheRules: §1 to §3 and §18 to §20 have no rule (SPEC §22.2), and no block of code has a mark.
+// covers: VR-1930
 func TestNoMarkOutsideTheRules(t *testing.T) {
 	doc, err := os.ReadFile(specFile)
 	if err != nil {
@@ -268,8 +268,8 @@ var markedChapters = map[string]bool{
 }
 
 // TestEveryItemHasAMark: every list item and table row of the marked
-// chapters is a rule or says that it is none (<!--no rule-->), so that no
-// rule is forgotten.
+// chapters is a rule or says that it is none (<!--no rule-->), so that no rule is forgotten.
+// covers: VR-1927
 func TestEveryItemHasAMark(t *testing.T) {
 	doc, err := os.ReadFile(specFile)
 	if err != nil {

@@ -1,6 +1,6 @@
 // Routes through a place (step 9.1, SPEC §8.4, §8.6, P9): what a resume
 // block calls stands in a route below the function that kept the place with here(), and not below the function that the block stands in.
-// covers: VR-0622
+// covers: VR-0622 VR-0623
 package main
 
 type event struct {

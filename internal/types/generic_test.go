@@ -213,8 +213,8 @@ var n int
 // TestTypeInstances checks that a generic type has one instance for each
 // set of type arguments, however written, that an instance has the
 // methods of the generic type with the type arguments in place, and that
-// the body of a method is checked only for the instances that use it
-// (SPEC §5.3).
+// the body of a method is checked only for the instances that use it (SPEC §5.3).
+// covers: VR-0618 VR-0626
 func TestTypeInstances(t *testing.T) {
 	const src = `package a
 

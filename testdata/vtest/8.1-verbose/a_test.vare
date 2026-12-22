@@ -2,6 +2,7 @@ package text
 
 import "testing"
 
+// covers: VR-1284 VR-1286 VR-1276 VR-1280
 func TestZeroCount(t *testing.T) {
 	if n := Count("", 'x'); n != 0 {
 		t.Errorf("Count of nothing = %d", n)

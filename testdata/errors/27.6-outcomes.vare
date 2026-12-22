@@ -1,0 +1,45 @@
+// Outcomes and the package destiny (SPEC §10.1 to §10.3), and the name of
+// the allocator type (§11.4).
+// covers: VR-0819 VR-0820 VR-0836 VR-0838 VR-0839 VR-0997
+package main
+
+import (
+	"destiny"
+	"mem"
+)
+
+type Healer interface {
+	Heal(n int) grows Healed
+}
+
+type Orc struct{ hp int }
+
+func (o *Orc) Heal(n int) grows Healed {
+	o.hp += n
+	grow Healed(hp: o.hp)
+}
+
+func hit() grows Hit {
+	grow Hit()
+}
+
+func run(f func()) { f() }
+
+func plain(f func() grows Done) { f() }
+
+func useAllocator(a mem.Allocator) {}
+
+func main() {
+	var h Healer = &Orc{}
+	h.Heal(1)
+	run(hit)
+	plain(hit)
+	t := destiny.NewTree()
+	context.fate = t
+	_ = t.HasRoute(main->hit.Hit)
+	_ = t.HasRoute("main->hit.Hit") // ERROR "cannot use "main->hit.Hit" (untyped string constant) as route value"
+	destiny.Fork()                  // ERROR "undefined: destiny.Fork"
+	destiny.Here()                  // ERROR "undefined: destiny.Here"
+	destiny.Grow()                  // ERROR "undefined: destiny.Grow"
+	useAllocator(1)                 // ERROR "as mem.Allocator value"
+}

@@ -23,8 +23,8 @@ import (
 //   - has every comment and every directive that the file has, the same number
 //     of them (the lexer of the compiler counts them).
 //
-// With the imports sorted (dump fmt -sort) the text is a fixed point too and has
-// the same comments.
+// With the imports sorted (dump fmt -sort) the text is a fixed point too and has the same comments.
+// covers: VR-2253
 func TestPrinter(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)

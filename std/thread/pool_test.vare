@@ -136,6 +136,7 @@ func TestPoolThreeFailures(t *testing.T) {
 }
 
 // Close returns what Wait would: the first error.
+// covers: VR-1078
 func TestPoolCloseReturnsTheError(t *testing.T) {
 	p := newPool(t, 2)
 	submit(p)
@@ -148,8 +149,8 @@ func TestPoolCloseReturnsTheError(t *testing.T) {
 
 // A task grows a leaf on the tree of the function that called Go, by its
 // route; the pool grows the outcomes of the threads that Start and Join
-// grow, on the tree of the function that calls NewPool and of the one that
-// calls Close.
+// grow, on the tree of the function that calls NewPool and of the one that calls Close.
+// covers: VR-1081
 func TestPoolFate(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free() // first, so that it runs last
@@ -322,6 +323,7 @@ func TestPoolNoTasks(t *testing.T) {
 }
 
 // Wait twice, with tasks in between, returns when what was given has run.
+// covers: VR-1077
 func TestPoolWaitTwice(t *testing.T) {
 	count := &atomic.Int64{}
 	p := newPool(t, 2)
@@ -342,8 +344,8 @@ func TestPoolWaitTwice(t *testing.T) {
 	closePool(t, p)
 }
 
-// With one thread the tasks run in the order in which they were given, and
-// there are 100 times as many tasks as threads.
+// With one thread the tasks run in the order in which they were given, and there are 100 times as many tasks as threads.
+// covers: VR-1067
 func TestPoolOrder(t *testing.T) {
 	const n = 100
 	order := new([n]int)
@@ -604,8 +606,8 @@ func rss() int {
 }
 
 // The thread of the pool empties context.temp behind every task: a task
-// that finds it used, or a program whose memory grows over 100000 tasks
-// that each take 48 kB of it, is a failure.
+// that finds it used, or a program whose memory grows over 100000 tasks that each take 48 kB of it, is a failure.
+// covers: VR-1073
 func TestPoolEmptiesTemp(t *testing.T) {
 	const tasks = 100000
 	dirty := &atomic.Int64{}

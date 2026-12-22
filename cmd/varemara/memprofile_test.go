@@ -38,8 +38,8 @@ func memRows(t *testing.T, file string) []string {
 }
 
 // TestMemProfileLeaks: the file shows what the tests leaked and nothing else,
-// each route with its bytes, on every backend; the tool prints bytes in place of
-// seconds, and "go tool pprof" reads the same numbers.
+// each route with its bytes, on every backend; the tool prints bytes in place of seconds, and "go tool pprof" reads the same numbers.
+// covers: VR-2378 VR-2403 VR-2555
 func TestMemProfileLeaks(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
@@ -91,8 +91,8 @@ func pprofBytes(t *testing.T, file string) {
 	}
 }
 
-// TestMemProfileClean: tests that leave nothing give a file that has no sample:
-// the tests pass, and the table has its head and no row.
+// TestMemProfileClean: tests that leave nothing give a file that has no sample: the tests pass, and the table has its head and no row.
+// covers: VR-2405
 func TestMemProfileClean(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "mem.prof")
 	code, stdout, stderr := runCommand("test", "-backend", "native", "-memprofile", file, cleanPackage)
@@ -105,6 +105,7 @@ func TestMemProfileClean(t *testing.T) {
 }
 
 // TestMemProfileWithCPUProfile: both flags in one run write both files.
+// covers: VR-1409
 func TestMemProfileWithCPUProfile(t *testing.T) {
 	dir := t.TempDir()
 	cpu, memory := filepath.Join(dir, "cpu.prof"), filepath.Join(dir, "mem.prof")
@@ -123,8 +124,8 @@ func TestMemProfileWithCPUProfile(t *testing.T) {
 }
 
 // TestMemProfileErrors: a call that cannot be answered ends before anything is
-// built, by its route, and a file that cannot be made fails the tests with the
-// message of the program.
+// built, by its route, and a file that cannot be made fails the tests with the message of the program.
+// covers: VR-2407 VR-2409
 func TestMemProfileErrors(t *testing.T) {
 	for _, tt := range []struct {
 		name  string

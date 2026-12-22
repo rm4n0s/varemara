@@ -54,8 +54,8 @@ func cantFunctions(t *testing.T, dir string) []string {
 // TestCantOfPrograms is step 42.8's third test: for the first twenty directories of testdata/run,
 // in the order of their names, in which the package main has a function with cant, and for every
 // such function of that package (the test finds them in the source by the word), "dump cant"
-// prints what "varemara cant -routes" prints (the same bytes and the same exit code), and the
-// tree that "varemara cant" draws is the same as the tree of "dump cant -tree".
+// prints what "varemara cant -routes" prints (the same bytes and the same exit code), and the tree that "varemara cant" draws is the same as the tree of "dump cant -tree".
+// covers: VR-1359
 func TestCantOfPrograms(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := loadEnv(t, compiler)

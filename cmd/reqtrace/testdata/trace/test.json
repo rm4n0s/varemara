@@ -40,6 +40,8 @@
 {"Action": "run", "Package": "example.org/m/internal/native", "Test": "TestNone"}
 {"Action": "output", "Package": "example.org/m/internal/native", "Test": "TestNone", "Output": "=== RUN\n"}
 {"Action": "pass", "Package": "example.org/m/internal/native", "Test": "TestNone", "Elapsed": 0.1}
+{"Action": "run", "Package": "example.org/m/internal/asm", "Test": "TestZ"}
+{"Action": "pass", "Package": "example.org/m/internal/asm", "Test": "TestZ", "Elapsed": 0.1}
 {"Action": "run", "Package": "example.org/m/internal/cgen", "Test": "TestY"}
 {"Action": "output", "Package": "example.org/m/internal/cgen", "Test": "TestY", "Output": "=== RUN\n"}
 {"Action": "pass", "Package": "example.org/m/internal/cgen", "Test": "TestY", "Elapsed": 0.1}

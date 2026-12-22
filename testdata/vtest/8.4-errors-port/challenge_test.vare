@@ -49,6 +49,7 @@ func answer(err error) string {
 	return "This line is for bank members only"
 }
 
+// covers: VR-0731 VR-0575
 func TestChallenge(t *testing.T) {
 	tests := [...]struct {
 		choices int

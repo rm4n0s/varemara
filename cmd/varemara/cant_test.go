@@ -27,8 +27,8 @@ const (
 	tangleCantData = "../../internal/routes/testdata/tanglecant"
 )
 
-// TestCant draws what functions of the test programs can't do, and
-// compares each drawing, and each list of routes, with its golden file.
+// TestCant draws what functions of the test programs can't do, and compares each drawing, and each list of routes, with its golden file.
+// covers: VR-1417 VR-1420 VR-1423 VR-1426 VR-1431 VR-1432 VR-1433 VR-1434 VR-1436
 func TestCant(t *testing.T) {
 	tests := []struct {
 		golden string // under testdata/cant, without ".txt"
@@ -130,8 +130,8 @@ func TestCant(t *testing.T) {
 	}
 }
 
-// TestCantBackend gives the command each backend: the output is the one
-// without the flag.
+// TestCantBackend gives the command each backend: the output is the one without the flag.
+// covers: VR-1428
 func TestCantBackend(t *testing.T) {
 	for _, routes := range [][]string{nil, {"-routes"}} {
 		var want string
@@ -166,8 +166,8 @@ func TestCantCurrentDirectory(t *testing.T) {
 	}
 }
 
-// TestCantDiagnostics gives the command a program with a mistake: the
-// mistake is printed as a build prints it, and nothing is drawn.
+// TestCantDiagnostics gives the command a program with a mistake: the mistake is printed as a build prints it, and nothing is drawn.
+// covers: VR-1419 VR-2495
 func TestCantDiagnostics(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"cant", errorData + "7.7-routes.vare", "f4"}, &stdout, &stderr)
@@ -235,8 +235,8 @@ func TestCantErrors(t *testing.T) {
 }
 
 // TestCantRoutesLimit checks the limit of "cant -routes": the dense
-// program has 131070 routes, which a limit of that many prints, and one
-// less does not print at all.
+// program has 131070 routes, which a limit of that many prints, and one less does not print at all.
+// covers: VR-1437 VR-1457 VR-3108
 func TestCantRoutesLimit(t *testing.T) {
 	const routes = 1<<17 - 2
 	var stdout, stderr bytes.Buffer

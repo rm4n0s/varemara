@@ -18,8 +18,8 @@ func TestEmbedList(t *testing.T) {
 	}
 }
 
-// TestEmbeddedFiles checks what the compiler carries of the tools: the file of
-// the module and source files, and no test file, testdata or document.
+// TestEmbeddedFiles checks what the compiler carries of the tools: the file of the module and source files, and no test file, testdata or document.
+// covers: VR-1662 VR-2237
 func TestEmbeddedFiles(t *testing.T) {
 	files, mod := 0, false
 	err := fs.WalkDir(tools.FS, ".", func(file string, d fs.DirEntry, err error) error {

@@ -3,6 +3,7 @@ package memory
 import "testing"
 
 // TestHeader leaves the block of 4096 bytes that NewHeader allocated.
+// covers: VR-2397
 func TestHeader(t *testing.T) {
 	h := NewHeader()
 	h.bytes[0] = 1

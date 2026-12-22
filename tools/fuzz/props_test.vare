@@ -630,8 +630,8 @@ func TestParseMore(t *testing.T) {
 	}
 }
 
-// TestProgress: the line of the state is written at the start and at the end, and in between only
-// when three seconds passed since the last.
+// TestProgress: the line of the state is written at the start and at the end, and in between only when three seconds passed since the last.
+// covers: VR-2339
 func TestProgress(t *testing.T) {
 	a := scratch()
 	defer a.Destroy()

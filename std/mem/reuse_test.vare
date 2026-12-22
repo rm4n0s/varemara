@@ -584,8 +584,8 @@ func TestNilOperations(t *testing.T) {
 
 // TestFreeAll: FreeAll retires every block in use in the order of the
 // notes, with the reason freeAll, the route that allocated each block and
-// the route of the FreeAll; what came before stays; an operation on one of
-// the addresses afterwards is a stale one.
+// the route of the FreeAll; what came before stays; an operation on one of the addresses afterwards is a stale one.
+// covers: VR-2519
 func TestFreeAll(t *testing.T) {
 	r := recycler{inner: context.allocator, mode: inPlace}
 	count := mem.NewFailing(-1, &r)

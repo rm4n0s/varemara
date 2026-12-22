@@ -520,8 +520,8 @@ func embedError[T any](t *testing.T, in, out, typeName string) {
 // The tests that Go does not have: memory, and what a type is made of that
 // Go does not have.
 
-// An embedded pointer that is nil gets a value when a field behind it is
-// read, and Free gives that value back.
+// An embedded pointer that is nil gets a value when a field behind it is read, and Free gives that value back.
+// covers: VR-1795
 func TestEmbeddedPointerDecoded(t *testing.T) {
 	type Inner struct {
 		A    int

@@ -82,6 +82,7 @@ func TestDestinyWithoutCache(t *testing.T) {
 }
 
 // TestDestinyErrors checks the errors of the compiler by their routes.
+// covers: VR-1411
 func TestDestinyErrors(t *testing.T) {
 	destinyOnly(t)
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "none"))

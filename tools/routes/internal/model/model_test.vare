@@ -71,8 +71,8 @@ func TestFixtureCounts(t *testing.T) {
 }
 
 // TestKeyIsNotDisplay asks that the two routes that "cant -routes" prints alike,
-// UserService.CreateUser->Save.DiskFull through store and through cache, be two items with two
-// keys, and that the key name the packages.
+// UserService.CreateUser->Save.DiskFull through store and through cache, be two items with two keys, and that the key name the packages.
+// covers: VR-2758 VR-2769 VR-2775
 func TestKeyIsNotDisplay(t *testing.T) {
 	inv := readFixture(t, context.allocator)
 	defer inv.Free()
@@ -108,8 +108,8 @@ func appendItem(s []*Item, it *Item) []*Item {
 	return out
 }
 
-// TestShapes asks for the items of a method, of a function literal, as a step and as a root, and
-// of a generic function by its declaration, with the owner that a breakdown puts them under.
+// TestShapes asks for the items of a method, of a function literal, as a step and as a root, and of a generic function by its declaration, with the owner that a breakdown puts them under.
+// covers: VR-2756 VR-2757
 func TestShapes(t *testing.T) {
 	inv, err := Parse(`error-route example.org/cov/store.Repo.Put : Full
 error-route example.org/cov/service.UserService.Batch -> example.org/cov/service.UserService.Batch.func1 -> example.org/cov/store.Save : DiskFull
@@ -146,8 +146,8 @@ outcome-route example.org/cov/service.UserService.UpdateUser -> example.org/cov/
 }
 
 // TestMerge adds one identity twice, with a site that is there and one that moved a line, a test
-// that is there and one that is new, and a check twice: one item, each site, test and check once,
-// and one count.
+// that is there and one that is new, and a check twice: one item, each site, test and check once, and one count.
+// covers: VR-2754 VR-2759
 func TestMerge(t *testing.T) {
 	inv := NewInventory()
 	defer inv.Free()
@@ -200,8 +200,8 @@ func TestMerge(t *testing.T) {
 	}
 }
 
-// TestMovedDeclaration moves every declaration of the package store down by one line: the same
-// items with the same keys and the same counts, and only the places of that file changed.
+// TestMovedDeclaration moves every declaration of the package store down by one line: the same items with the same keys and the same counts, and only the places of that file changed.
+// covers: VR-2760
 func TestMovedDeclaration(t *testing.T) {
 	inv := readFixture(t, context.allocator)
 	defer inv.Free()
@@ -261,8 +261,8 @@ func appendString(s []string, x string) []string {
 	return out
 }
 
-// TestAssertedIsExecuted asks that a check of an item that no test executed not count: the
-// asserted are among the executed (§28.1).
+// TestAssertedIsExecuted asks that a check of an item that no test executed not count: the asserted are among the executed (§28.1).
+// covers: VR-2772 VR-2913 VR-2919
 func TestAssertedIsExecuted(t *testing.T) {
 	inv := NewInventory()
 	defer inv.Free()
@@ -275,6 +275,7 @@ func TestAssertedIsExecuted(t *testing.T) {
 }
 
 // TestRoundTrip writes the inventory of the fixture and reads it back: the same text.
+// covers: VR-2773
 func TestRoundTrip(t *testing.T) {
 	inv := readFixture(t, context.allocator)
 	defer inv.Free()
@@ -386,8 +387,8 @@ func TestSyntax(t *testing.T) {
 	}
 }
 
-// TestParseShapes reads what the format allows beyond the fixture: a path without a slash, the
-// last line without its newline, an item that comes twice.
+// TestParseShapes reads what the format allows beyond the fixture: a path without a slash, the last line without its newline, an item that comes twice.
+// covers: VR-2770
 func TestParseShapes(t *testing.T) {
 	inv, err := Parse("error-tag strings.Builder.Grow : Negative\n\tfail a/a.vare:1:2\n\nerror-tag strings.Builder.Grow : Negative\n\tfail a/a.vare:3:4")
 	if err != nil {
@@ -463,9 +464,9 @@ func TestParseShapes(t *testing.T) {
 	}
 }
 
-// TestLimitations notes limitations and asks for the statuses of the rows (§28.2, step 60.4): a
-// limit, a budget or an unresolved call makes its row partial and no other; a recursion keeps its
+// TestLimitations notes limitations and asks for the statuses of the rows (§28.2, step 60.4): a limit, a budget or an unresolved call makes its row partial and no other; a recursion keeps its
 // row complete; a limitation noted again is one, with the places of both; the text is read back.
+// covers: VR-2803 VR-2810
 func TestLimitations(t *testing.T) {
 	inv := NewInventory()
 	defer inv.Free()

@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// covers: VR-1308 VR-1318
 func TestPutGet(t *testing.T) {
 	c := New()
 	defer c.Destroy()

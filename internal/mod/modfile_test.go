@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// covers: VR-0008
 func TestParseModFile(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -35,6 +36,7 @@ func TestParseModFile(t *testing.T) {
 }
 
 // Every line that is wrong is told with its line, and the rest of the file is read.
+// covers: VR-0009 VR-0012
 func TestParseModFileErrors(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -89,8 +91,8 @@ func TestParseModFileOffsets(t *testing.T) {
 	}
 }
 
-// What is written is read as the same: the profile lines are kept, the order of
-// the lines too, a single require is a line and several are a block.
+// What is written is read as the same: the profile lines are kept, the order of the lines too, a single require is a line and several are a block.
+// covers: VR-0011
 func TestModFileFormat(t *testing.T) {
 	src := "// comment\nmodule example.org/brake\nrequire (\n\tb.org/y v0.3.1-rc.1\n\ta.org/x v1.0.0\n)\nreplace a.org/x => ../x\nunsafe a.org/x b.org/y\nunsafe c.org/z\nprofile safety\n"
 	f, errs := ParseModFile([]byte(src))

@@ -8,8 +8,8 @@ import (
 	"vare/load"
 )
 
-// TestOwnership reads the contracts of testdata/ownership: the four examples of SPEC §27.5 and the
-// others that are valid give no finding, and each one that is wrong is one at its line.
+// TestOwnership reads the contracts of testdata/ownership: the four examples of SPEC §27.5 and the others that are valid give no finding, and each one that is wrong is one at its line.
+// covers: VR-2644 VR-2645 VR-2649 VR-2650 VR-2653 VR-2666 VR-2672
 func TestOwnership(t *testing.T) {
 	checkMessages(t, "testdata/ownership", "ownership", []string{
 		"24:1: a second vet:borrow data of dup",
@@ -53,8 +53,8 @@ const contractMark = "// CONTRACT \""
 // TestContractsAcrossPackages builds the table of the contracts of a program whose package main
 // calls the functions, the methods and the instances of generic ones of another package, and
 // compares the contract that the table has for the callee of each call with its line. A
-// clause that is wrong in the other package is no fact, and is not reported when only main is
-// checked.
+// clause that is wrong in the other package is no fact, and is not reported when only main is checked.
+// covers: VR-2674
 func TestContractsAcrossPackages(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -103,8 +103,8 @@ func TestContractsAcrossPackages(t *testing.T) {
 }
 
 // TestOwnershipGeneric reads the contracts of generic functions, whose parameters and results
-// are read from the source: a type of another package, of the package and of the universe, a
-// pointer, and a type parameter.
+// are read from the source: a type of another package, of the package and of the universe, a pointer, and a type parameter.
+// covers: VR-2666 VR-2673 VR-2682
 func TestOwnershipGeneric(t *testing.T) {
 	checkMessages(t, "testdata/ownership/generic", "ownership", []string{
 		"15:1: vet:borrow b: a parameter of the type strings.Builder has no contract; a pointer, a slice and a string have",
@@ -116,31 +116,31 @@ func TestOwnershipGeneric(t *testing.T) {
 	})
 }
 
-// TestOwnershipCallee checks bodies against their own contracts (step 59.2): testdata/ownership/
-// callee has a finding on each line that asks for one.
+// TestOwnershipCallee checks bodies against their own contracts (step 59.2): testdata/ownership/ callee has a finding on each line that asks for one.
+// covers: VR-2656 VR-2661 VR-2676 VR-2678 VR-2688
 func TestOwnershipCallee(t *testing.T) { checkDirOf(t, Ownership, "testdata", "ownership", "callee") }
 
-// TestOwnershipCaller checks calls of functions with contracts in another package (step 59.3):
-// testdata/ownership/caller has a finding on each line that asks for one.
+// TestOwnershipCaller checks calls of functions with contracts in another package (step 59.3): testdata/ownership/caller has a finding on each line that asks for one.
+// covers: VR-2686 VR-2687
 func TestOwnershipCaller(t *testing.T) { checkDirOf(t, Ownership, "testdata", "ownership", "caller") }
 
 // TestOwnershipAllocators: an owned result that is kept to the end is lost only in an allocator whose
-// blocks are freed one by one (step 64.3): testdata/ownership/allocators has each kind, with and
-// without a finding, and testdata/ownership/dropped the results that are dropped at once.
+// blocks are freed one by one (step 64.3): testdata/ownership/allocators has each kind, with and without a finding, and testdata/ownership/dropped the results that are dropped at once.
+// covers: VR-2694 VR-2695 VR-2696
 func TestOwnershipAllocators(t *testing.T) {
 	checkDirOf(t, Ownership, "testdata", "ownership", "allocators")
 	checkDirOf(t, LostMemory, "testdata", "ownership", "dropped")
 	checkDirOf(t, UseAfterFree, "testdata", "ownership", "spread")
 }
 
-// TestOwnershipNils: a block that is freed behind "if p != nil" is gone on both ways, and one that is only
-// looked at there is not (step 64.3); a key that goes into a map is kept.
+// TestOwnershipNils: a block that is freed behind "if p != nil" is gone on both ways, and one that is only looked at there is not (step 64.3); a key that goes into a map is kept.
+// covers: VR-2699 VR-2701 VR-2702
 func TestOwnershipNils(t *testing.T) { checkDirOf(t, Ownership, "testdata", "ownership", "nils") }
 
 // TestContractsInOtherChecks: the checks of memory know what a call with a contract gives (step
 // 59.3): a borrowed result is a view of its argument (stale after its free, and no block to free),
-// and an owned result is a block (lost when dropped, freed twice when freed twice); a contract
-// that declares a view takes the place of the guess of lostmemory from an allocator parameter.
+// and an owned result is a block (lost when dropped, freed twice when freed twice); a contract that declares a view takes the place of the guess of lostmemory from an allocator parameter.
+// covers: VR-2684 VR-2685
 func TestContractsInOtherChecks(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

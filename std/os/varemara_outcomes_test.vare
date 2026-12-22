@@ -55,6 +55,7 @@ func madeFile(t *testing.T, dir, name, text string) string {
 	return path
 }
 
+// covers: VR-1733
 func TestOpenedReadShut(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free() // first, so that it runs last
@@ -515,6 +516,7 @@ func TestPipeOpened(t *testing.T) {
 }
 
 // A failure is no outcome: a call that fails leaves the tree as it was.
+// covers: VR-1731
 func TestFailedCallsGrowNothing(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free() // first, so that it runs last

@@ -823,8 +823,8 @@ func TestProfileContent(t *testing.T) {
 }
 
 // A buffer that is full loses the samples that do not fit, counts them, and the
-// profile says so: they are the samples of runtime/pprof.lostProfileEvent, and
-// the sum of the counts is still the number of the samples that were taken.
+// profile says so: they are the samples of runtime/pprof.lostProfileEvent, and the sum of the counts is still the number of the samples that were taken.
+// covers: VR-2386
 func TestLostSamples(t *testing.T) {
 	const hz = 1000
 	if e := runtime.ProfileStart(hz, unsafe.FuncAddr(onProfile), 4096); e != 0 {

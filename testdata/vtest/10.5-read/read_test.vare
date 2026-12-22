@@ -73,6 +73,7 @@ func wantCounts(t *testing.T, name string, got map[string]int, want ...any) {
 	}
 }
 
+// covers: VR-0862 VR-0864 VR-0866
 func TestCountsBy_CountsTheValuesOfAKey(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

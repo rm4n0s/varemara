@@ -1,0 +1,6 @@
+package other
+
+import "example.com/genpkg/lib"
+
+// Make gives a lib.Box[int].
+func Make() lib.Box[int] { return lib.Box[int]{V: 1} }

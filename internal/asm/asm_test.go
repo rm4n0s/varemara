@@ -128,6 +128,7 @@ func golden(t *testing.T, name, got string) {
 var good = []string{"syscall.s", "start.s", "forms.s", "data.s", "boot.s", "simd.s"}
 
 // TestObjects compares the objects with golden dumps.
+// covers: VR-1180 VR-1181 VR-1192 VR-1195 VR-1196 VR-1197 VR-1199 VR-1204 VR-1205 VR-1206 VR-1207 VR-1208 VR-1209 VR-1211 VR-1213 VR-1215 VR-1216 VR-1218 VR-1219 VR-1221 VR-1222 VR-1223 VR-1224 VR-1226 VR-1227
 func TestObjects(t *testing.T) {
 	for _, name := range good {
 		golden(t, strings.TrimSuffix(name, ".s")+".golden", dump(mustAssemble(t, name)))
@@ -135,6 +136,7 @@ func TestObjects(t *testing.T) {
 }
 
 // TestMistakes compares the diagnostics of files with mistakes.
+// covers: VR-1193 VR-1194 VR-1198 VR-1200 VR-1201 VR-1203 VR-1212 VR-1214 VR-1220
 func TestMistakes(t *testing.T) {
 	for _, name := range []string{"mistakes.s", "mistakes2.s", "scope.s", "simd_mistakes.s"} {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
@@ -308,8 +310,8 @@ func target(name, section string, offset, addend int64) string {
 	return fmt.Sprintf("%s:%#x", section, offset+addend)
 }
 
-// TestAgainstGNU translates the files of testdata for GNU as and compares
-// the sections, the labels and the relocations.
+// TestAgainstGNU translates the files of testdata for GNU as and compares the sections, the labels and the relocations.
+// covers: VR-1210
 func TestAgainstGNU(t *testing.T) {
 	as, err := exec.LookPath("as")
 	if err != nil {
@@ -534,6 +536,7 @@ func TestRun(t *testing.T) {
 }
 
 // TestLines checks what the form of the lines of a file may be.
+// covers: VR-1191
 func TestLines(t *testing.T) {
 	const want = "section .text: 2 bytes, align 1, code\n  0000  90 c3\nsymbol f: .text+0x0, size 2\n"
 	for _, src := range []string{
@@ -555,6 +558,7 @@ func TestLines(t *testing.T) {
 }
 
 // TestSpec assembles the example of SPEC §14.3.
+// covers: VR-1184
 func TestSpec(t *testing.T) {
 	spec, err := os.ReadFile(filepath.Join("..", "..", "docs", "SPEC.md"))
 	if err != nil {
@@ -579,6 +583,7 @@ func TestSpec(t *testing.T) {
 }
 
 // TestSizes checks where a symbol ends.
+// covers: VR-1229
 func TestSizes(t *testing.T) {
 	src := "a: ret\n.local: ret\n.align 4\n.align 16\nb:\n.align 32\nnop\nc: d: .byte 1\n.data\n.byte 2\n.text\n.byte 3\n.align 64\n"
 	obj, msgs := assemble(t, "sizes.s", src)

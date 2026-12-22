@@ -142,6 +142,7 @@ func TestCanceledTimeout(t *testing.T) {
 	}
 }
 
+// covers: VR-1692 VR-1693
 func TestParentFinishesChild(t *testing.T) {
 	// The tree of the test:
 	// parent -> child -> grandchild
@@ -189,6 +190,7 @@ func TestChildFinishesFirst(t *testing.T) {
 }
 
 // Of two deadlines the earlier one counts.
+// covers: VR-1692
 func TestLayersTimeout(t *testing.T) {
 	early, late := time.Now().Add(hour), time.Now().Add(2*hour)
 	for _, tt := range []struct{ parent, child, want time.Time }{

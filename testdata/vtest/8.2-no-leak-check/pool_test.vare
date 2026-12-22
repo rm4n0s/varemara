@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// covers: VL-0008 VR-1322
 func TestGetPut(t *testing.T) {
 	a := Get()
 	a[0] = 7
@@ -28,6 +29,7 @@ func TestAgain(t *testing.T) {
 }
 
 // The allocator of the context is the heap, as when main starts.
+// covers: VR-0943
 func TestHeap(t *testing.T) {
 	if context.allocator != mem.Heap() {
 		t.Error("the allocator of the context is not the heap")

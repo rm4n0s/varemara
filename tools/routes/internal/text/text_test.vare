@@ -11,6 +11,7 @@ import (
 )
 
 // The counts of routes, in a sentence.
+// covers: VR-2946 VR-3110
 func TestCounts(t *testing.T) {
 	for _, tt := range []struct {
 		c    report.Count
@@ -37,8 +38,8 @@ func one[E any](x E) []E {
 	return list
 }
 
-// The detail chooses by kind and by status, and the flags together take the narrower choice; a
-// function chooses the routes that go through it, at any step or as the declaration of the tag.
+// The detail chooses by kind and by status, and the flags together take the narrower choice; a function chooses the routes that go through it, at any step or as the declaration of the tag.
+// covers: VR-2931 VR-2934
 func TestDetailWants(t *testing.T) {
 	never := &model.Item{Kind: model.ErrorRoute, Steps: []model.Decl{{Path: "m/p", Name: "A"}, {Path: "m/p", Name: "B"}}}
 	ran := &model.Item{Kind: model.OutcomeRoute, Steps: one(decl("B")), ExecutedBy: make([dynamic]string, context.temp)}
@@ -87,8 +88,8 @@ func written(t *testing.T, r *report.Report, d Detail) string {
 	return buf.String()
 }
 
-// What makes the counts less than whole, and what ran outside them, have sections of their own. A
-// recursion hides no route and is not said.
+// What makes the counts less than whole, and what ran outside them, have sections of their own. A recursion hides no route and is not said.
+// covers: VR-2947
 func TestNotes(t *testing.T) {
 	ar := mem.NewArena(16 * mem.KB)
 	defer ar.Destroy()
@@ -130,8 +131,8 @@ These tests failed, and what they ran does not count:
 }
 
 // The columns of a block are as wide as its routes; one longer than the widest column moves its own
-// line and no other, and a route that two tests ran stands below both and is counted once. The cases of
-// a test are the test.
+// line and no other, and a route that two tests ran stands below both and is counted once. The cases of a test are the test.
+// covers: VR-2948 VR-2949
 func TestColumns(t *testing.T) {
 	ar := mem.NewArena(16 * mem.KB)
 	defer ar.Destroy()
@@ -172,8 +173,8 @@ TestB (p_test.vare:9:6)
 }
 
 // The functions that call something that is passed in are named, the first ten of them, and not when the
-// errors alone are shown; -func shows the calls of that function. Those of other packages and of test
-// files are left out.
+// errors alone are shown; -func shows the calls of that function. Those of other packages and of test files are left out.
+// covers: VR-3100 VR-3101
 func TestPassedIn(t *testing.T) {
 	ar := mem.NewArena(16 * mem.KB)
 	defer ar.Destroy()

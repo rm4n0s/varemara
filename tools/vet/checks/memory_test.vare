@@ -103,8 +103,8 @@ func describeState(f *flow, o origin) string {
 	return strings.Concat(context.temp, s, " with ", o.aid.text)
 }
 
-// TestReleases: what a walk knows of a block as it goes, in testdata/released, where a line that
-// calls probe(x) ends with // STATE "what is known".
+// TestReleases: what a walk knows of a block as it goes, in testdata/released, where a line that calls probe(x) ends with // STATE "what is known".
+// covers: VR-2581 VR-2591
 func TestReleases(t *testing.T) {
 	probeMarks(t, "testdata/released", "// STATE \"", func(f *flow, e ast.Expr) string { return describeState(f, f.originOf(e)) })
 }

@@ -71,8 +71,8 @@ func TestTestAll(t *testing.T) {
 	})
 }
 
-// TestTestAllOuter: a directory whose test files are all of the outer test
-// package has tests (SPEC §15).
+// TestTestAllOuter: a directory whose test files are all of the outer test package has tests (SPEC §15).
+// covers: VR-1258
 func TestTestAllOuter(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{

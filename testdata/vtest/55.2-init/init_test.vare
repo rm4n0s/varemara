@@ -39,6 +39,7 @@ func where(p mem.Pos) string {
 }
 
 // TestInitializer reads the positions that the initializers left.
+// covers: VR-2563 VR-2569
 func TestInitializer(t *testing.T) {
 	if tracker == nil {
 		t.Fatal("no tracker with a history")

@@ -112,8 +112,8 @@ func TestCacheMemProfile(t *testing.T) {
 
 // TestTestMainMemProfile: the package main of a test program gives testing the
 // function that writes the memory profile only when it is asked to, and has the
-// functions of the CPU profile only for the CPU profile: a program that writes
-// the memory that the tests left does not start a timer.
+// functions of the CPU profile only for the CPU profile: a program that writes the memory that the tests left does not start a timer.
+// covers: VR-2404 VR-2408
 func TestTestMainMemProfile(t *testing.T) {
 	one := testNames{tests: []string{"TestA"}}
 	for _, tt := range []struct {

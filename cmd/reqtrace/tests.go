@@ -34,6 +34,7 @@ type unit struct {
 	test    string   // the Go test, or the prefix of its subtests of variants ("TestRun/programs/x/")
 	backend string   // for a Go test and for the others of the front end: front, native or c
 	native  bool     // a program of testdata/run or testdata/vtest that is built natively too
+	front   bool     // a test of testdata/vtest (of varemara test), of a package of std/vare (the front end of the tools) or of internal/asm (the assembler of both backends): it counts for the front end too
 }
 
 // coversRe is a comment that names rules.
@@ -126,7 +127,8 @@ func findTests(root string, known map[string]bool, library map[string]string) ([
 	}
 	for _, name := range vtests {
 		_, skip := os.Stat(filepath.Join(root, "testdata", "vtest", name, "skip-native"))
-		base := unit{kind: kindVtest, pkg: e2ePackage, test: "TestVaremaraTests/packages/" + name + "/", native: skip != nil}
+		// A package of testdata/vtest tests the command varemara test, a tool, too.
+		base := unit{kind: kindVtest, pkg: e2ePackage, test: "TestVaremaraTests/packages/" + name + "/", native: skip != nil, front: true}
 		if err := testFunctions(root, path.Join("testdata", "vtest", name), "testdata/vtest/"+name, base, add); err != nil {
 			return nil, err
 		}
@@ -144,6 +146,7 @@ func findTests(root string, known map[string]bool, library map[string]string) ([
 			} else {
 				_, skip := os.Stat(filepath.Join(root, tree, filepath.FromSlash(rel), "skip-native"))
 				base.native = skip != nil
+				base.front = strings.HasPrefix(rel, "vare/")
 			}
 			if err := testFunctions(root, path.Join(tree, rel), name, base, add); err != nil {
 				return nil, err
@@ -183,7 +186,8 @@ func findTests(root string, known map[string]bool, library map[string]string) ([
 			return nil
 		}
 		dir := path.Dir(rel)
-		base := unit{kind: kindGo, pkg: dir, backend: goBackend(dir)}
+		asm := dir == "internal/asm" || strings.HasPrefix(dir, "internal/asm/")
+		base := unit{kind: kindGo, pkg: dir, backend: goBackend(dir), front: asm}
 		return goTestFunctions(root, rel, base, add)
 	})
 	if err != nil {

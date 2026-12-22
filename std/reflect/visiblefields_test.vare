@@ -349,8 +349,8 @@ func TestFields(t *testing.T) {
 	}
 }
 
-// TestFieldByIndexErr: Go's error is the tag NilEmbedded of FieldByIndexErr,
-// with the type of the struct that has the nil pointer as its metadata typ.
+// TestFieldByIndexErr: Go's error is the tag NilEmbedded of FieldByIndexErr, with the type of the struct that has the nil pointer as its metadata typ.
+// covers: VR-2178
 func TestFieldByIndexErr(t *testing.T) {
 	type A struct {
 		S string

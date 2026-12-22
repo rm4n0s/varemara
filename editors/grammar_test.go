@@ -233,6 +233,7 @@ func nonEmpty(name string) []string {
 var marker = regexp.MustCompile(`^(\s*)//\s*(\^+|<-)\s+(\S+)\s*$`)
 
 // TestGrammar applies the grammar to every file of testdata and checks each marker.
+// covers: VR-2469
 func TestGrammar(t *testing.T) {
 	g, top := readGrammar(t)
 	files, err := filepath.Glob("testdata/*.vare")
@@ -322,8 +323,8 @@ func TestFilesParse(t *testing.T) {
 	}
 }
 
-// TestVimHasTheWords: every keyword and predeclared name of the grammar is in the syntax file of
-// Vim, which has the same groups.
+// TestVimHasTheWords: every keyword and predeclared name of the grammar is in the syntax file of Vim, which has the same groups.
+// covers: VR-2469
 func TestVimHasTheWords(t *testing.T) {
 	g, _ := readGrammar(t)
 	data, err := os.ReadFile("vim/syntax/varemara.vim")
@@ -354,8 +355,8 @@ func TestVimHasTheWords(t *testing.T) {
 	}
 }
 
-// TestReadme: the configuration of each editor in README.md starts the command varemara lsp:
-// its block of code has "varemara" and then "lsp", each as a word of its own in quotes.
+// TestReadme: the configuration of each editor in README.md starts the command varemara lsp: its block of code has "varemara" and then "lsp", each as a word of its own in quotes.
+// covers: VR-2469
 func TestReadme(t *testing.T) {
 	data, err := os.ReadFile("README.md")
 	if err != nil {

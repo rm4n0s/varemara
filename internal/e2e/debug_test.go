@@ -126,8 +126,8 @@ var (
 
 // TestDebugGDB runs gdb on the programs of testdata/debug with the commands of
 // their gdb.txt: break, run, backtrace and the like. What gdb says is the
-// golden file, after the addresses are taken out. It is what the gdb of the
-// machine says: another version may word a line differently.
+// golden file, after the addresses are taken out. It is what the gdb of the machine says: another version may word a line differently.
+// covers: VR-2363
 func TestDebugGDB(t *testing.T) {
 	gdb := needTool(t, "gdb")
 	if !testutil.Native() {

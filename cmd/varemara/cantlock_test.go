@@ -110,8 +110,8 @@ func TestCantLockFormat(t *testing.T) {
 	})
 }
 
-// TestCantLockTrees: the tree of a part is what stands under its name,
-// without the empty lines behind it.
+// TestCantLockTrees: the tree of a part is what stands under its name, without the empty lines behind it.
+// covers: VR-2489
 func TestCantLockTrees(t *testing.T) {
 	dir := t.TempDir()
 	text := lockComment + "== Open\n" + openV1 + "\n\n\n== Save\n" + saveV1 + "\n"
@@ -128,8 +128,8 @@ func TestCantLockTrees(t *testing.T) {
 }
 
 // TestCantLockSet puts a tree into a file: a new part stands where its
-// name belongs, a part that is there is written again, and the other parts
-// stay as they were.
+// name belongs, a part that is there is written again, and the other parts stay as they were.
+// covers: VR-2485
 func TestCantLockSet(t *testing.T) {
 	odd := "== Open\n" + openV1 + "\n\n\n" // two empty lines: the file's own, and kept
 	tests := []struct {
@@ -174,8 +174,8 @@ func TestCantLockSet(t *testing.T) {
 	}
 }
 
-// TestCantLockCommands runs "varemara cant -lock" and "-check" on a
-// program, with the file that each case starts with.
+// TestCantLockCommands runs "varemara cant -lock" and "-check" on a program, with the file that each case starts with.
+// covers: VR-1360 VR-2487
 func TestCantLockCommands(t *testing.T) {
 	both := lockComment + part("Open", openV1) + part("Save", saveV1)
 	tests := []struct {
@@ -304,9 +304,9 @@ func TestCantLockRoundTrip(t *testing.T) {
 	}
 }
 
-// TestCantLockDense: the tree of a call graph with 131070 routes is as
-// long as the graph, so the lock of its function is small and quick, and
+// TestCantLockDense: the tree of a call graph with 131070 routes is as long as the graph, so the lock of its function is small and quick, and
 // -check of it is too: neither has a limit to run into, as "-routes" has.
+// covers: VR-2494
 func TestCantLockDense(t *testing.T) {
 	dir := t.TempDir()
 	data, err := os.ReadFile(filepath.Join(denseCantData, "main.vare"))
@@ -345,6 +345,7 @@ func TestCantLockDense(t *testing.T) {
 }
 
 // TestCantLockErrors checks the errors of the lock by their routes.
+// covers: VR-2499
 func TestCantLockErrors(t *testing.T) {
 	program := lockProgram(t, 1)
 	withLock := func(text string) string {
@@ -420,8 +421,8 @@ func TestCantLockErrors(t *testing.T) {
 	}
 }
 
-// TestCantLockBackend: the flag of a build is accepted, as for the
-// command without them.
+// TestCantLockBackend: the flag of a build is accepted, as for the command without them.
+// covers: VR-2478 VR-2490
 func TestCantLockBackend(t *testing.T) {
 	dir := lockProgram(t, 1)
 	for _, args := range [][]string{
@@ -435,8 +436,8 @@ func TestCantLockBackend(t *testing.T) {
 	}
 }
 
-// TestCantLockDiagnostics: a program with a mistake is not locked or
-// checked, and its mistakes are printed as for a build.
+// TestCantLockDiagnostics: a program with a mistake is not locked or checked, and its mistakes are printed as for a build.
+// covers: VR-2478 VR-2479
 func TestCantLockDiagnostics(t *testing.T) {
 	dir := lockProgram(t, 1)
 	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte("package main\n\nfunc Save() { nothing() }\n\nfunc main() {}\n"), 0o600); err != nil {
@@ -483,8 +484,8 @@ func copyDir(t *testing.T, from, to string) {
 }
 
 // TestTestLock runs "varemara test" on packages that have a cant.lock:
-// it is compared when every test has passed, and not with -run, not with
-// -no-lock and not after a test that failed.
+// it is compared when every test has passed, and not with -run, not with -no-lock and not after a test that failed.
+// covers: VR-1395
 func TestTestLock(t *testing.T) {
 	changed := "cant.lock: the tree of Pay changed\n" +
 		"- Pay\n- ├── Wallet.Spend\n- │   ├── [Broke]\n- │   ├── [Frozen]\n- │   └── [Negative]\n- └── Wallet.Earn\n-     └── [Negative]\n" +

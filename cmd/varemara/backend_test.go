@@ -39,8 +39,8 @@ func needCC(t *testing.T, args []string) {
 }
 
 // TestDefaultBackend asks with -v which backend builds a program: without
-// the flag -backend it is the native one, and the other one for what a C
-// compiler does.
+// the flag -backend it is the native one, and the other one for what a C compiler does.
+// covers: VR-1375 VR-1377 VR-1391
 func TestDefaultBackend(t *testing.T) {
 	onlyNative(t)
 	tests := []struct {

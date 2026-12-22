@@ -2,9 +2,11 @@ package checks
 
 import "testing"
 
+// covers: VR-2556 VR-2575 VR-2582
 func TestDoublefree(t *testing.T) { checkDir(t, "doublefree") }
 
 // TestDoublefreeMessages: the whole text of each finding.
+// covers: VR-2572
 func TestDoublefreeMessages(t *testing.T) {
 	checkMessages(t, "testdata/doublefree/exact", "doublefree", []string{
 		"12:2: free of p: p was allocated at testdata/doublefree/exact/p.vare:10:7 and freed at testdata/doublefree/exact/p.vare:11:2",

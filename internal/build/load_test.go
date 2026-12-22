@@ -20,6 +20,9 @@ func write(t *testing.T, dir, name, content string) string {
 	return path
 }
 
+// TestParsePackage reads the files of a package: a test file is not one of
+// them, unless it is named alone.
+// covers: VR-0002
 func TestParsePackage(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "b.vare", "package p\nvar b = a\n")

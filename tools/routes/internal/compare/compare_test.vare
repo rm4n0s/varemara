@@ -17,6 +17,7 @@ func text(s string) *string {
 }
 
 // The selection is checked field by field, the patterns first; the build only when both are known.
+// covers: VR-3011 VR-3035
 func TestFields(t *testing.T) {
 	sel := report.Selection{Patterns: []string{"./..."}, RouteLimit: 10}
 	for _, tt := range []struct {
@@ -90,8 +91,8 @@ func savedOf(routes []was, functions, unreached []string) *report.Saved {
 
 // The lists of a comparison. A route that is gone is removed; when its function is still there and no
 // test enters it any more, its run and its check are lost too, since a test was taken away: but not for
-// a route of main, and not when a test still enters the function, whose code then lost the route. A
-// function that no test reaches now is in its list only when a test reached it before.
+// a route of main, and not when a test still enters the function, whose code then lost the route. A function that no test reaches now is in its list only when a test reached it before.
+// covers: VR-3015 VR-3016 VR-3020 VR-3039
 func TestCompare(t *testing.T) {
 	ar := mem.NewArena(16 * mem.KB)
 	defer ar.Destroy()
@@ -216,8 +217,8 @@ func TestFell(t *testing.T) {
 }
 
 // Each kind is decided apart: a lost outcome does not fail the errors, a partial search of the errors
-// makes them incomplete and leaves the outcomes, and failed tests make both incomplete. A function that
-// no test reaches any more fails the kinds of its tags.
+// makes them incomplete and leaves the outcomes, and failed tests make both incomplete. A function that no test reaches any more fails the kinds of its tags.
+// covers: VR-3019 VR-3042
 func TestRegressions(t *testing.T) {
 	ar := mem.NewArena(16 * mem.KB)
 	defer ar.Destroy()

@@ -21,7 +21,8 @@ const traceData = "testdata/trace"
 // a program whose first comment stands under its package clause (VR-0012),
 // a program of testdata/errors whose files are all in a directory below it
 // (VR-0013), one whose line covers: stands under its package clause
-// (VR-0014), and the rule of a package of std that its tests cover
+// (VR-0014), a test of the assembler, which counts for the front end too
+// (VR-0015), and the rule of a package of std that its tests cover
 // (VL-0001).
 func TestReport(t *testing.T) {
 	tests := []struct {
@@ -34,8 +35,8 @@ func TestReport(t *testing.T) {
 			"the tree as it is",
 			"identifier\tbackend\treason\nVR-0003\tfront\twaits for step 27.6\nVR-0004\tfront\twaits for step 27.6\n",
 			exitMissing,
-			"rules: 15 (14 in force, 1 withdrawn)\n" +
-				"front end: 5 of 6 have a test\n" +
+			"rules: 16 (15 in force, 1 withdrawn)\n" +
+				"front end: 6 of 7 have a test\n" +
 				"native:    5 of 7\n" +
 				"C:         5 of 7\n" +
 				"open (OPEN): 1: 1 of the front end, 0 native, 0 C\n" +
@@ -49,8 +50,8 @@ func TestReport(t *testing.T) {
 			"every gap open, and nothing open that is covered",
 			"identifier\tbackend\treason\nVR-0002\tnative\tthe native backend lacks it\nVR-0003\tfront\twaits\nVR-0005\tnative\twaits\nVR-0005\tc\twaits\nVR-0011\tc\twaits\n",
 			exitOK,
-			"rules: 15 (14 in force, 1 withdrawn)\n" +
-				"front end: 5 of 6 have a test\n" +
+			"rules: 16 (15 in force, 1 withdrawn)\n" +
+				"front end: 6 of 7 have a test\n" +
 				"native:    5 of 7\n" +
 				"C:         5 of 7\n" +
 				"open (OPEN): 5: 1 of the front end, 2 native, 2 C\n",
@@ -88,6 +89,7 @@ func TestReport(t *testing.T) {
 				"| VR-0012 | 4 | both |  | `testdata/run/d` | `testdata/run/d` |",
 				"| VR-0013 | 4 | front | `testdata/errors/m` |  |  |",
 				"| VR-0014 | 4 | front | `testdata/errors/f.vare` |  |  |",
+				"| VR-0015 | 14.3 | front | `internal/asm.TestZ` |  |  |",
 			} {
 				if !strings.Contains(string(md), "\n"+row) {
 					t.Errorf("TRACE.md has no row %q:\n%s", row, md)
@@ -100,14 +102,18 @@ func TestReport(t *testing.T) {
 // TestCoveredFor: which backends a test counts for, by its variants.
 func TestCoveredFor(t *testing.T) {
 	res := results{"internal/e2e": {
-		"TestRun/programs/p/native":         "pass",
-		"TestRun/programs/p/native-nosimd":  "fail",
-		"TestRun/programs/p/gcc":            "pass",
-		"TestRun/programs/p/clang-sanitize": "pass",
-		"TestRun/programs/p/gcc-strict":     "skip",
-		"TestRun/programs/q/clang":          "pass",
-		"TestRun/programs/q/native":         "pass",
-		"TestRun/programs/pq/gcc":           "pass",
+		"TestRun/programs/p/native":                    "pass",
+		"TestRun/programs/p/native-nosimd":             "fail",
+		"TestRun/programs/p/gcc":                       "pass",
+		"TestRun/programs/p/clang-sanitize":            "pass",
+		"TestRun/programs/p/gcc-strict":                "skip",
+		"TestRun/programs/q/clang":                     "pass",
+		"TestRun/programs/q/native":                    "pass",
+		"TestRun/programs/pq/gcc":                      "pass",
+		"TestVaremaraTests/packages/std/vare/x/native": "pass",
+		"TestVaremaraTests/packages/std/vare/x/gcc":    "pass",
+		"TestVaremaraTests/packages/std/vare/y/native": "pass",
+		"TestVaremaraTests/packages/std/vare/y/gcc":    "fail",
 	}, "internal/obj": {"TestELF": "pass", "TestMachO": "skip"}}
 	tests := []struct {
 		name string
@@ -122,6 +128,10 @@ func TestCoveredFor(t *testing.T) {
 		{"a Go test that was skipped", unit{pkg: "internal/obj", test: "TestMachO", backend: needNative}, ""},
 		{"a Go test that did not run", unit{pkg: "internal/obj", test: "TestPE", backend: needNative}, ""},
 		{"the variants of a test of the front end", unit{pkg: "internal/e2e", test: "TestRun/programs/q/", backend: needFront}, "front"},
+		{"a test of std/vare counts for the front end too", unit{pkg: "internal/e2e", test: "TestVaremaraTests/packages/std/vare/x/", native: true, front: true}, "front native c"},
+		{"not when a variant failed", unit{pkg: "internal/e2e", test: "TestVaremaraTests/packages/std/vare/y/", native: true, front: true}, "native"},
+		{"a test of the assembler counts for the front end too", unit{pkg: "internal/obj", test: "TestELF", backend: needNative, front: true}, "front native"},
+		{"not when it was skipped", unit{pkg: "internal/obj", test: "TestMachO", backend: needNative, front: true}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -200,7 +210,7 @@ func TestReportReadsStdin(t *testing.T) {
 	}
 	var out bytes.Buffer
 	code, err := reportCommand([]string{"-root", filepath.Join(traceData, "root"), "-list", filepath.Join(traceData, "requirements.tsv"), "-open", filepath.Join(traceData, "open.tsv"), "-trace", "", "-json", "-"}, bytes.NewReader(data), &out)
-	if err != nil || code != exitMissing || !strings.HasPrefix(out.String(), "rules: 15 (14 in force, 1 withdrawn)\n") {
+	if err != nil || code != exitMissing || !strings.HasPrefix(out.String(), "rules: 16 (15 in force, 1 withdrawn)\n") {
 		t.Errorf("exit code %d, error %v, output\n%s", code, err, out.String())
 	}
 }

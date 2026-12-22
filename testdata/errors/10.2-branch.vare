@@ -1,5 +1,5 @@
 // branch (SPEC §8.3): a statement of its own, with one name, a string, outside every loop of its function.
-// covers: VR-0543 VR-0544 VR-0549 VR-0553
+// covers: VR-0543 VR-0544 VR-0549 VR-0553 VR-0545 VR-0546
 package main
 
 const guard = "Guard"

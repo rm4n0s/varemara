@@ -29,8 +29,8 @@ func asmProgram(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// TestAssemblyMistakes has programs whose assembly files are wrong: the
-// diagnostics are the same with both backends.
+// TestAssemblyMistakes has programs whose assembly files are wrong: the diagnostics are the same with both backends.
+// covers: VR-0023 VR-1182 VR-1185 VR-1186 VR-1188
 func TestAssemblyMistakes(t *testing.T) {
 	nativeOnly(t)
 	if _, err := FindCC(""); err != nil {
@@ -69,8 +69,8 @@ func TestAssemblyMistakes(t *testing.T) {
 	}
 }
 
-// TestAssemblyErrors has programs whose assembly files do not fit together,
-// natively: what a linker says of them.
+// TestAssemblyErrors has programs whose assembly files do not fit together, natively: what a linker says of them.
+// covers: VR-1187 VR-1189
 func TestAssemblyErrors(t *testing.T) {
 	nativeOnly(t)
 	tests := []struct {
@@ -99,8 +99,8 @@ func TestAssemblyErrors(t *testing.T) {
 	}
 }
 
-// TestAssemblyFiles builds programs that choose between assembly files, and
-// one that has assembly, C and a header.
+// TestAssemblyFiles builds programs that choose between assembly files, and one that has assembly, C and a header.
+// covers: VR-1661
 func TestAssemblyFiles(t *testing.T) {
 	nativeOnly(t)
 	if _, err := FindCC(""); err != nil {
@@ -141,6 +141,7 @@ func TestAssemblyFiles(t *testing.T) {
 const exitMain = "package main\n\nimport \"os\"\n\n//vare:extern\nfunc seven() int64\n\nfunc main() { os.Exit(int(seven())) }\n"
 
 // TestAssemblyCache has an assembly file as an input of the cache.
+// covers: VR-1187
 func TestAssemblyCache(t *testing.T) {
 	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven})

@@ -52,8 +52,8 @@ func (w *world) hashPrefix(path, version string) string {
 
 // TestGet: get adds a line require at the latest version (not a prerelease, and of the major
 // number of the path), changes it to the version asked for, and leaves a line that is there; a
-// module with only prereleases gets the highest of them; vare.mod keeps its comments. A call that
-// fails leaves vare.mod as it was.
+// module with only prereleases gets the highest of them; vare.mod keeps its comments. A call that fails leaves vare.mod as it was.
+// covers: VR-2451 VR-2452
 func TestGet(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -117,8 +117,8 @@ func TestGet(t *testing.T) {
 	}
 }
 
-// TestGetNotInBuild: a version that the build does not take, since another module asks for a
-// higher one, and that is not on the machine, has no line of vare.sum to give.
+// TestGetNotInBuild: a version that the build does not take, since another module asks for a higher one, and that is not on the machine, has no line of vare.sum to give.
+// covers: VR-2428
 func TestGetNotInBuild(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -140,8 +140,8 @@ func TestGetNotInBuild(t *testing.T) {
 // TestTidy: tidy adds the modules that the imports of the program need (of the test files too), of
 // every directory but vendor, testdata, those whose name starts with . or _, and another module,
 // each at its latest version (the path /v2 at the latest of version 2); it removes a module
-// that nothing imports, keeps the comments, and writes vare.sum with the modules of the build. A
-// second run changes nothing.
+// that nothing imports, keeps the comments, and writes vare.sum with the modules of the build. A second run changes nothing.
+// covers: VR-2454
 func TestTidy(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -232,8 +232,8 @@ func TestTidyErrors(t *testing.T) {
 	}
 }
 
-// TestVerify: every module of the build checked against vare.sum: all of them verified; a file
-// that changed, a module that is not there, and one that has no line, each told.
+// TestVerify: every module of the build checked against vare.sum: all of them verified; a file that changed, a module that is not there, and one that has no line, each told.
+// covers: VR-1372 VR-2455 VR-2456
 func TestVerify(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -271,11 +271,11 @@ func TestVerify(t *testing.T) {
 	}
 }
 
-// TestVendor: the modules of the build (b, which the program imports, through a) are copied to
-// vendor with modules.txt, without .git; with
+// TestVendor: the modules of the build (b, which the program imports, through a) are copied to vendor with modules.txt, without .git; with
 // the directory of modules gone the program builds from vendor and runs; vendor made again from
 // itself is the same; a file of vendor that changed is the error of the hash in the build; a module
 // of a line replace is not copied; and a program without modules has no directory vendor.
+// covers: VR-2425 VR-2457
 func TestVendor(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()

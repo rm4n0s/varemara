@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// covers: VR-1281
 func TestCountFile(t *testing.T) {
 	text, err := os.ReadFile("testdata/words.txt")
 	if err != nil {

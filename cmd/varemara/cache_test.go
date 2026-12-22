@@ -40,8 +40,8 @@ func entries(t *testing.T, dir string) int {
 	return len(names)
 }
 
-// TestCacheFlags builds a program with each way to name the cache, and looks
-// where it is; then "varemara dev cache clean" empties that of the user.
+// TestCacheFlags builds a program with each way to name the cache, and looks where it is; then "varemara dev cache clean" empties that of the user.
+// covers: VR-1384 VR-1385
 func TestCacheFlags(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the native backend writes programs for linux/amd64")

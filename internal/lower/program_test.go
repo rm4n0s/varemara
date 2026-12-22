@@ -513,10 +513,10 @@ func main() {
 
 // TestCoverGolden lowers the program of testdata/lower/cover once more with
 // the option CoverFiles (SPEC §22.3, §25.4, step 42.11): a counter in front of
-// each run of statements that are always executed together, as an atomic
-// addition to a word of the array of the counters. The golden file cover.lir
+// each run of statements that are always executed together, as an atomic addition to a word of the array of the counters. The golden file cover.lir
 // is that dump; main.lir, of the same program without the option, has none;
 // cover.table has the table of the places of the counters (Program.Counters).
+// covers: VR-2474
 func TestCoverGolden(t *testing.T) {
 	const dir = "../../testdata/lower/cover"
 	opts := lower.Options{CoverFiles: map[string]bool{filepath.Join(dir, "main.vare"): true}}

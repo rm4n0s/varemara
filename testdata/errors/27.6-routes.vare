@@ -1,0 +1,78 @@
+// Route literals (SPEC §8.6): a route is a string type, a variable with the
+// name of a function is the variable, and a literal with an arrow names a
+// type by the name it was declared with. The check of the routes is a stage
+// after the checker, so a mistake of the checker leaves it out: the route
+// Repo.Save.func1.Gone, which 27.6-route-checks.vare refuses, is no mistake
+// here.
+// covers: VR-0595 VR-0608 VR-0611 VR-1462
+package main
+
+type Repo struct{}
+
+func (r *Repo) Save() cant Exists {
+	f := func() cant Late {
+		fail Late("late")
+	}
+	try f()
+	fail Exists("taken")
+}
+
+type Store = Repo
+
+func save() cant {
+	var r Repo
+	try r.Save()
+}
+
+func target() cant Broken {
+	fail Broken("x")
+}
+
+func unused() cant Broken {
+	fail Broken("x")
+}
+
+func caller(f func() cant) cant { try f() }
+
+func once() {
+	defer func() {
+		_ = 1
+	}()
+}
+
+func tick(names []string, i int) cant Done {
+	if i == len(names) {
+		fail Done("end")
+	}
+	branch(names[i])
+	try tick(names, i+1)
+}
+
+func think() cant {
+	try tick([]string{"Root", "Fight"}, 0)
+}
+
+func main() {
+	var r route = save->Repo.Save
+	s := string(r)
+	r = route(s)
+	_ = len(r) + int(r[0])
+	_ = r[1:] == r || r < r
+	r = save->Repo.Save.func1.Late
+	r = save->Repo.Save->Repo.Save.func1.Late
+	r = save->Store.Save.Exists // ERROR "undefined step Store"
+	var save = 1
+	r = save // ERROR "cannot use save (variable of type int) as route value"
+	_ = save
+	err := caller(target)
+	_ = err.HasRoute(caller->target.Broken)
+	_ = err.HasRoute(Store.Save.Exists)
+	_ = err.HasRoute(think->tick->Root->Fight->tick.Done)
+	_ = err.HasRoute(think->Strike.Done)
+	_ = err.HasRoute(Repo.Save.func1.Gone)
+	_ = err.HasRoute(route("nothing->checks.This"))
+	var logged string = "from->a.Log"
+	_ = err.HasRoute(route(logged))
+	once()
+	_ = unused()
+}

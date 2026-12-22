@@ -118,8 +118,8 @@ func looked(t *testing.T) {
 }
 
 // TestConvertedErrors: each holder that a conversion makes is the only one,
-// so each error is freed once, whether the program frees it or the cleanup
-// of the function does.
+// so each error is freed once, whether the program frees it or the cleanup of the function does.
+// covers: VR-2563
 func TestConvertedErrors(t *testing.T) {
 	declared(t)
 	assigned(t)

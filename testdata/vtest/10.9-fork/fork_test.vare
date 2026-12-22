@@ -28,6 +28,7 @@ func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
 	}
 }
 
+// covers: VR-0830 VR-0834
 func TestFork_CarriesThePathThroughAQueue(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

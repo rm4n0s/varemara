@@ -35,6 +35,7 @@ func day(tree *destiny.Tree) {
 // The six questions that take a route. Each marks the outcome that its
 // route ends with, since the route names the function before the tag.
 
+// covers: VR-1338 VR-1339 VR-1340
 func TestHasRoute(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

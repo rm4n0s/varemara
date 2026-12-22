@@ -21,6 +21,7 @@ func broken() cant Broken {
 	fail Broken("broken")
 }
 
+// covers: VR-1116 VR-0828
 func TestStartedAndJoined(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free() // first, so that it runs last
@@ -111,8 +112,8 @@ func TestFourThreads(t *testing.T) {
 	}
 }
 
-// A thread that was not started has no leaf, and one whose function fails
-// was joined all the same.
+// A thread that was not started has no leaf, and one whose function fails was joined all the same.
+// covers: VR-1063
 func TestStartFailedAndFailedFunction(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free() // first, so that it runs last

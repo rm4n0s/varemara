@@ -121,8 +121,8 @@ func TestFindingString(t *testing.T) {
 	}
 }
 
-// TestRunOrder checks the order of the findings: the files, the lines, the columns and the
-// checks, whatever the order in which the checks ran.
+// TestRunOrder checks the order of the findings: the files, the lines, the columns and the checks, whatever the order in which the checks ran.
+// covers: VR-2723
 func TestRunOrder(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

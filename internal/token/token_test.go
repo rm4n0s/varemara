@@ -35,6 +35,7 @@ func TestKeywords(t *testing.T) {
 	}
 }
 
+// covers: VR-0032
 func TestLookupIdentifiers(t *testing.T) {
 	// Go's keywords that Varemara does not have, and names that only look
 	// like keywords.

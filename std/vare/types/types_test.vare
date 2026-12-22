@@ -95,6 +95,7 @@ func TestUniverse(t *testing.T) {
 	}
 }
 
+// covers: VR-0092
 func TestBasicTypes(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -416,6 +417,7 @@ func (c *countedMethods) makeMethods(t *Named) {
 	t.methods = appendTo(t.methods, context.allocator, c.f)
 }
 
+// covers: VR-0214 VR-0283
 func TestInterfaceMethods(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

@@ -15,6 +15,7 @@ import (
 )
 
 // TestParseFuzzList: what the program of the tests writes for -fuzz-list.
+// covers: VR-2314 VR-2316
 func TestParseFuzzList(t *testing.T) {
 	for _, tt := range []struct {
 		name, text string
@@ -63,8 +64,8 @@ func TestFuzzToolIsInternal(t *testing.T) {
 
 // TestRunProgramGroup: a SIGTERM that the compiler gets while a program runs in a group of its
 // own ends the whole group, also the part that ignores SIGTERM (it gets the SIGKILL after
-// groupGrace), and the call returns 143 with nothing left of the group; a program that ends by
-// itself returns its own exit code.
+// groupGrace), and the call returns 143 with nothing left of the group; a program that ends by itself returns its own exit code.
+// covers: VR-2333
 func TestRunProgramGroup(t *testing.T) {
 	for _, tt := range []struct {
 		name, script string

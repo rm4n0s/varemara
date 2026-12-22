@@ -18,8 +18,8 @@ import (
 // TestNoBareCant holds the library to SPEC §6: a function of it that
 // cannot fail has no cant, unless std/nofail.txt says why it keeps it. It
 // does what "varemara dev nofail" does for every package of std. A line of
-// the file for a function that the command does not name any more fails
-// too.
+// the file for a function that the command does not name any more fails too.
+// covers: VR-2284
 func TestNoBareCant(t *testing.T) {
 	root := filepath.Join("..", "..", "std")
 

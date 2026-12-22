@@ -2,6 +2,7 @@ package count
 
 import "testing"
 
+// covers: VR-1268 VR-1269 VR-1270
 func TestCount(t *testing.T) {
 	if Add(1, 2) != 3 {
 		t.Error("Add(1, 2) != 3")

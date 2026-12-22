@@ -145,8 +145,8 @@ func TestFprintLeavesTheTreeAlone(t *testing.T) {
 	}
 }
 
-// TestEveryCommentIsWritten: the text has every comment and every directive of
-// the source, each once.
+// TestEveryCommentIsWritten: the text has every comment and every directive of the source, each once.
+// covers: VR-2257
 func TestEveryCommentIsWritten(t *testing.T) {
 	arena := mem.NewArena(64 * mem.KB)
 	defer arena.Destroy()

@@ -2,9 +2,11 @@ package checks
 
 import "testing"
 
+// covers: VR-2579
 func TestWrongallocator(t *testing.T) { checkDir(t, "wrongallocator") }
 
 // TestWrongallocatorMessages: the whole text of each finding.
+// covers: VR-2579
 func TestWrongallocatorMessages(t *testing.T) {
 	checkMessages(t, "testdata/wrongallocator/exact", "wrongallocator", []string{
 		"12:2: free of p: p was allocated at testdata/wrongallocator/exact/p.vare:11:7 with t1.Allocator() and is freed with t2.Allocator()",

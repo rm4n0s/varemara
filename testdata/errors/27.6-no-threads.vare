@@ -1,0 +1,13 @@
+// The language has no statement for threads and no channels, and the
+// operator <- is gone, so <- is two operators (SPEC §4.2, §12).
+// covers: VR-0030 VR-1036
+package main
+
+func work() {}
+
+func main() {
+	go work()      // ERROR "expected ';', found work"
+	var c chan int // ERROR "expected ';', found int"
+	x := <-c       // ERROR "expected operand, found '<'"
+	_ = x
+}

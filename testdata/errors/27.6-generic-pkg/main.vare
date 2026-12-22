@@ -1,0 +1,23 @@
+// A copy of a generic function or type belongs to the package that declares
+// it, whoever writes its type arguments, and the same type arguments give the
+// same type from two packages (SPEC §5.3).
+// covers: VR-0321 VR-0334 VR-0342
+package main
+
+import (
+	"example.com/genpkg/lib"
+	"example.com/genpkg/other"
+)
+
+type point struct{ x int }
+
+func main() {
+	_ = lib.Twice(point{1})
+	var b lib.Box[point]
+	_ = b.Get()
+	var c lib.Box[int] = other.Make()
+	var d lib.Box[string] = other.Make() // ERROR "cannot use other.Make() (value of type lib.Box[int]) as lib.Box[string] value"
+	_ = b.inner                          // ERROR "b.inner undefined (cannot refer to unexported field inner)"
+	_ = c.get()                          // ERROR "c.get undefined (cannot refer to unexported method get)"
+	_, _ = c, d
+}

@@ -1,0 +1,75 @@
+// Errors (SPEC §9): where the error of a call goes, the message of fail,
+// fail with an error, the tag of an interface, and what an error is not.
+// covers: VR-0651 VR-0653 VR-0671 VR-0680 VR-0682 VR-0683 VR-0687 VR-0729
+package main
+
+const why = "the name is empty"
+
+type Reader interface {
+	Read() int cant EOF
+}
+
+type File struct{}
+
+func (f File) Read() int cant EOF { fail EOF("end") }
+
+func one() int cant { return 1 }
+
+func none() cant {}
+
+func check(name string) cant Empty {
+	if name == "" {
+		fail Empty(why)
+	}
+	fail Empty("empty")
+}
+
+func message(text string) cant Empty {
+	fail Empty(text) // ERROR "the message of fail is a constant string"
+}
+
+func pass() cant {
+	e := check("x")
+	fail e
+	fail none()
+}
+
+func tagged() cant Bad {
+	e := check("x")
+	fail e
+	fail Bad("bad")
+}
+
+func iface(r Reader) cant {
+	fail Reader.Read.EOF("x") // ERROR "Reader.Read.EOF"
+}
+
+func places() {
+	var n int
+	v, n := one() // ERROR "cannot use one() (value of type error) as int value in assignment"
+	w, _ := one()
+	a, b, c := one() // ERROR "assignment mismatch: 3 variables but one returns 2 values"
+	_, _, _, _, _, _ = v, w, a, b, c, n
+	err := none()
+	err.Tag = Reader.Read.EOF // ERROR "cannot assign to err.Tag"
+	m := map[error]int{}      // ERROR "invalid map key type error"
+	type pair struct{ e error }
+	_ = pair{} == pair{} // ERROR "cannot be compared"
+	_ = m
+}
+
+func same[T comparable](a, b T) bool { return a == b }
+
+func generic(e error) {
+	_ = same(e, e) // ERROR "error does not satisfy comparable"
+}
+
+func main() {
+	places()
+	generic(nil)
+	_ = check("")
+	_ = message("")
+	_ = pass()
+	_ = tagged()
+	_ = iface(File{})
+}

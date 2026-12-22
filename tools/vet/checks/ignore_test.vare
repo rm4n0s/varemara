@@ -10,8 +10,8 @@ import (
 // TestIgnore checks the comment //vare:vet-ignore <check> <reason> of testdata/ignore: it
 // takes a finding of the check that it names off its line, and a comment that has no check,
 // no reason or a check that does not exist is a finding of its own, which no -checks takes
-// away. A comment runs to the end of its line, so the lines that must be found are listed
-// here, by the line of the file and a part of "check: message".
+// away. A comment runs to the end of its line, so the lines that must be found are listed here, by the line of the file and a part of "check: message".
+// covers: VR-2574
 func TestIgnore(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

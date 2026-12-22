@@ -151,6 +151,7 @@ func talk(t *testing.T, send []string) ([]string, int) {
 }
 
 // TestSessions runs every session of testdata against the server, in the same process.
+// covers: VR-2465 VR-2466 VR-2467 VR-2468 VR-3117 VR-3118 VR-3119 VR-3120 VR-3121 VR-3122 VR-3123 VR-3124 VR-3125 VR-3126 VR-3127 VR-3128 VR-3129 VR-3130
 func TestSessions(t *testing.T) {
 	entries, err := os.ReadDir("testdata", context.temp)
 	if err != nil {
@@ -254,6 +255,7 @@ func TestPositions(t *testing.T) {
 }
 
 // TestReadMessage: the header of the base protocol, and what is wrong with one.
+// covers: VR-2465
 func TestReadMessage(t *testing.T) {
 	tests := []struct {
 		name, input, want string
@@ -347,8 +349,8 @@ func TestRecording(t *testing.T) {
 
 // TestRenameBuilds: each rename of a program, applied to its files, gives a program that the
 // compiler (VAREMARA, which "varemara test" sets) builds without a diagnostic, and changes as many
-// places as the name has: the declaration and its uses, in the routes and tags of the program
-// too, and in every package of the module.
+// places as the name has: the declaration and its uses, in the routes and tags of the program too, and in every package of the module.
+// covers: VR-3130
 func TestRenameBuilds(t *testing.T) {
 	compiler := os.Getenv("VAREMARA")
 	if compiler == "" {

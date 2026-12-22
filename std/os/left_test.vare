@@ -326,8 +326,8 @@ func TestUserDirs(t *testing.T) {
 }
 
 // Go's test starts the program of the test again from another directory, and
-// TestExecutableDeleted one that removes itself. Here the program of the
-// tests looks at its own file; testdata/run/19.14-deleted removes itself.
+// TestExecutableDeleted one that removes itself. Here the program of the tests looks at its own file; testdata/run/19.14-deleted removes itself.
+// covers: VR-1635
 func TestExecutable(t *testing.T) {
 	path, err := Executable()
 	if err != nil {

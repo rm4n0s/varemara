@@ -14,8 +14,8 @@ import (
 
 // TestAtomic generates C for every atomic operation of the lowered form
 // (SPEC §12.2), built by hand: the lines that are written, and a program
-// of them that gives the numbers the operations must give, with gcc and
-// with clang.
+// of them that gives the numbers the operations must give, with gcc and with clang.
+// covers: VR-1576
 func TestAtomic(t *testing.T) {
 	needCCs(t)
 	ctx := func() *lower.Local { return &lower.Local{Name: "ctx", Type: lower.ContextPtr} }

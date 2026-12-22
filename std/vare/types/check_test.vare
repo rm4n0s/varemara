@@ -1014,6 +1014,7 @@ func (s *(T)) e() {}
 	}
 }
 
+// covers: VR-0175
 func TestValidType(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -1354,8 +1355,8 @@ func g(x int, y, z int = 1) {}
 	}
 }
 
-// TestDefaultCycles: functions whose default values call each other without the
-// arguments that would stop it.
+// TestDefaultCycles: functions whose default values call each other without the arguments that would stop it.
+// covers: VR-0440
 func TestDefaultCycles(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -1379,8 +1380,8 @@ func TestDefaultCycles(t *testing.T) {
 	}
 }
 
-// TestCallsBranch: a call of something named branch, which Check asks before it checks
-// a body.
+// TestCallsBranch: a call of something named branch, which Check asks before it checks a body.
+// covers: VR-1450
 func TestCallsBranch(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -1401,8 +1402,8 @@ func TestCallsBranch(t *testing.T) {
 	}
 }
 
-// TestFuncTags: the tags after cant and after grows are objects of the function that
-// declares them.
+// TestFuncTags: the tags after cant and after grows are objects of the function that declares them.
+// covers: VR-0444
 func TestFuncTags(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -1456,6 +1457,7 @@ func TestFuncTags(t *testing.T) {
 }
 
 // TestNoDefaults: a type of a function value has no default values.
+// covers: VR-0426 VR-0435
 func TestNoDefaults(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -1519,6 +1521,7 @@ func TestUsage(t *testing.T) {
 }
 
 // TestJoined: a list that joins two keeps the first as it is, whatever room it has.
+// covers: VR-2131
 func TestJoined(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -1913,6 +1916,7 @@ func TestErrorf(t *testing.T) {
 }
 
 // TestHasNilComparable: which types have nil, and which can be compared.
+// covers: VR-0318
 func TestHasNilComparable(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

@@ -509,8 +509,8 @@ func TestSelectCrossed(t *testing.T) {
 	}
 }
 
-// A Send and a Recv meet a Select that sleeps, and the side that returns
-// first frees the channel.
+// A Send and a Recv meet a Select that sleeps, and the side that returns first frees the channel.
+// covers: VR-1098
 func TestSelectFreeAfterMeeting(t *testing.T) {
 	for i := range 2000 {
 		c := NewChan[int](0)

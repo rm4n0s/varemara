@@ -79,14 +79,21 @@ func readResults(r io.Reader, module string) (results, error) {
 // coveredFor says for which backends a unit passed in the results: a
 // program with variants for a backend when at least one variant of that
 // backend passed and none of them failed; any other test for its backend
-// when it passed.
+// when it passed. A test of a package of testdata/vtest, which tests the
+// command varemara test, and one of a package of std/vare, which the tools
+// use as their front end, count for the front end too when a variant passed
+// and none failed, and so does a Go test of internal/asm, the assembler that
+// both backends use (SPEC §14.3), when it passed.
 func coveredFor(u unit, res results) []string {
 	tests := res[u.pkg]
 	if !strings.HasSuffix(u.test, "/") {
-		if tests[u.test] == "pass" {
-			return []string{u.backend}
+		switch {
+		case tests[u.test] != "pass":
+			return nil
+		case u.front && u.backend != needFront:
+			return []string{needFront, u.backend}
 		}
-		return nil
+		return []string{u.backend}
 	}
 	passed, failed := map[string]bool{}, map[string]bool{}
 	for name, action := range tests {
@@ -115,6 +122,9 @@ func coveredFor(u unit, res results) []string {
 		}
 	}
 	var out []string
+	if u.front && (passed[needNative] || passed[needC]) && !failed[needNative] && !failed[needC] {
+		out = append(out, needFront)
+	}
 	for _, b := range backends {
 		if b == needNative && u.backend == "" && !u.native {
 			continue

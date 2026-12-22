@@ -2,4 +2,5 @@ package checks
 
 import "testing"
 
+// covers: VR-2580 VR-2667
 func TestLostmemory(t *testing.T) { checkDir(t, "lostmemory") }

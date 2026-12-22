@@ -2,8 +2,8 @@ package checks
 
 import "testing"
 
-// TestMissingOwnership: the audit of the contracts that are missing (step 59.4), every finding
-// exact, in the order of the positions.
+// TestMissingOwnership: the audit of the contracts that are missing (step 59.4), every finding exact, in the order of the positions.
+// covers: VR-2711 VR-2715 VR-2716 VR-2717 VR-2718 VR-2729
 func TestMissingOwnership(t *testing.T) {
 	checkMessages(t, "testdata/missingownership", MissingOwnership, []string{
 		"6:15: buffer.CopyInto parameter dst needs vet:borrow dst or vet:own dst",
@@ -31,8 +31,8 @@ func TestMissingOwnership(t *testing.T) {
 	})
 }
 
-// TestMissingOwnershipUnannotated: a package without a single contract is audited all the same,
-// when the check is named.
+// TestMissingOwnershipUnannotated: a package without a single contract is audited all the same, when the check is named.
+// covers: VR-2668 VR-2710
 func TestMissingOwnershipUnannotated(t *testing.T) {
 	checkMessages(t, "testdata/missingownership/none", MissingOwnership, []string{
 		"4:12: none.Clone parameter s needs vet:borrow s or vet:own s",
@@ -43,6 +43,7 @@ func TestMissingOwnershipUnannotated(t *testing.T) {
 }
 
 // TestMissingOwnershipOptional: the audit is no check of the default set, and is known by name.
+// covers: VR-2302 VR-2707 VR-2709
 func TestMissingOwnershipOptional(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

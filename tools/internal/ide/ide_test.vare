@@ -43,8 +43,8 @@ type place struct {
 	want      string
 }
 
-// TestAtWithMistakes: for files with a mistake in each kind of place, At still answers for the
-// lines before and after it, and Diagnostics has the mistake.
+// TestAtWithMistakes: for files with a mistake in each kind of place, At still answers for the lines before and after it, and Diagnostics has the mistake.
+// covers: VR-3113 VR-3114
 func TestAtWithMistakes(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -174,8 +174,8 @@ func tenPackages(t *testing.T) string {
 }
 
 // TestCheckedAgain: in a program of ten packages, a changed line in the package that nothing
-// imports checks one package again, and one in a package that two others import checks three. The
-// times are printed and not judged.
+// imports checks one package again, and one in a package that two others import checks three. The times are printed and not judged.
+// covers: VR-3115
 func TestCheckedAgain(t *testing.T) {
 	dir := tenPackages(t)
 	defer removeProgram(t, dir)
@@ -234,8 +234,8 @@ func TestCheckedAgain(t *testing.T) {
 }
 
 // TestFreeLeavesNothing: snapshots freed in either order give back every block (the tracking
-// allocator of the test finds what is left), and a snapshot whose program cannot be loaded is
-// freed by Open.
+// allocator of the test finds what is left), and a snapshot whose program cannot be loaded is freed by Open.
+// covers: VR-3116
 func TestFreeLeavesNothing(t *testing.T) {
 	dir := writeProgram(t, "main.vare", "package main\n\nimport \"m/p\"\n\nfunc main() {\n\tprintln(p.N)\n}\n", "p/p.vare", "package p\n\n// N is a number.\nconst N = 1\n")
 	defer removeProgram(t, dir)
@@ -342,8 +342,8 @@ func TestWithoutAndClean(t *testing.T) {
 }
 
 // TestDeclarations: the text and the comment of each kind of declaration, the uses of a name in two
-// packages, the symbols of a file (a method whose type is in another file is at the level of the
-// file), the search of the program without the library, and a position in a file of the library.
+// packages, the symbols of a file (a method whose type is in another file is at the level of the file), the search of the program without the library, and a position in a file of the library.
+// covers: VR-3123 VR-3125 VR-3126
 func TestDeclarations(t *testing.T) {
 	dir := writeProgram(t,
 		"main.vare", "package main\n\nimport \"m/b\"\n\n// Limits of the program.\nconst (\n\t// Low is the least.\n\tLow = 1\n\tHigh = 9\n)\n\n// A Shape has an area.\ntype Shape interface {\n\tArea() int\n}\n\nfunc main() {\n\tn := b.V() + Low\n\tvar sq b.Square\n\tprintln(n, High, sq.Area(), Quad(2).Twice())\n}\n\n// A Quad is a number.\ntype Quad int\n",
@@ -425,8 +425,8 @@ func TestDeclarations(t *testing.T) {
 	}
 }
 
-// TestCantLine: the line can't of a function as varemara doc writes it, ten tags and how many more,
-// each once; none when the program has a mistake.
+// TestCantLine: the line can't of a function as varemara doc writes it, ten tags and how many more, each once; none when the program has a mistake.
+// covers: VR-3123
 func TestCantLine(t *testing.T) {
 	many := "package main\n\n// Many fails with twelve tags.\nfunc Many(n int) cant T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12 {\n"
 	for i := 1; i <= 12; i++ {
@@ -461,8 +461,8 @@ func TestCantLine(t *testing.T) {
 // TestComplete: what follows a dot (the fields of an embedded struct after the struct's own, the
 // methods of the type and of its pointer, the methods of an interface, the exported names of
 // another package and not the others), the names of the scopes without those declared after the
-// place, the signature of a variadic call and of a call past its last parameter, and the checks of
-// a rename of a field, a method and a tag.
+// place, the signature of a variadic call and of a call past its last parameter, and the checks of a rename of a field, a method and a tag.
+// covers: VR-3128
 func TestComplete(t *testing.T) {
 	dir := writeProgram(t,
 		"main.vare", "package main\n\nimport \"m/b\"\n\ntype Inner struct{ Deep int }\n\n// Outer has Inner in it.\ntype Outer struct {\n\tInner\n\tOwn  string\n\tlate int\n}\n\nfunc (o Outer) Get() int { return o.late }\n\nfunc (o *Outer) Set(n int) { o.late = n }\n\ntype Getter interface{ Get() int }\n\nfunc sum(base int, rest ...int) int { return base }\n\nfunc main() {\n\tvar o Outer\n\tvar g Getter = o\n\tfirst := sum(1, 2, 3)\n\tprintln(o.Own, g.Get(), b.Pub, first)\n\tafter := 2\n\tprintln(after)\n\tif err := risky(); err != nil && err.HasRoute(main->risky.Oops) {\n\t\tprintln(\"oops\")\n\t}\n}\n\nfunc risky() cant Oops {\n\tfail Oops(\"x\")\n}\n",

@@ -22,8 +22,8 @@ func load(t *testing.T, line string) (*destiny.Tree, string) {
 }
 
 // An input that is given again for ticks that the tape has takes the
-// place of what they had. There may be more of them than a loop over
-// ticks could ever visit.
+// place of what they had. There may be more of them than a loop over ticks could ever visit.
+// covers: VR-0872 VR-0898
 func TestLongRepeat(t *testing.T) {
 	const line = `{"Paths":[],"Leaves":[],"Starts":[{"Value":0}],"Inputs":[{"Value":1},{"Tick":2,"Repeat":4,"Value":2},{"Tick":8,"Value":3},{"Tick":3,"Value":4},{"Repeat":1000000000000000,"Value":5},{"Tick":500,"Repeat":10,"Value":6}]}`
 	tree, why := load(t, line)

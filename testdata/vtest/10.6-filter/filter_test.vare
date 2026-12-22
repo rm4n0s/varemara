@@ -144,6 +144,7 @@ func (c *cut) in(arena *mem.Arena, tree *destiny.Tree) *destiny.Tree {
 	return c.cut(tree)
 }
 
+// covers: VR-0845
 func TestFilters_CutATreeTheSameBeforeAndAfterLoad(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

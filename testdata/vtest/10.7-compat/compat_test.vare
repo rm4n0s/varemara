@@ -207,6 +207,7 @@ game.Tick
     └── [RareDrop] x3
 `
 
+// covers: VR-0895 VL-0022
 func TestLoad_AGameOfTheGoPackage(t *testing.T) {
 	loaded, err := destiny.Load(&Text{text: goGame})
 	if err != nil {

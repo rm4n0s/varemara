@@ -108,9 +108,9 @@ func itoa(n int) string {
 
 // TestFiles prints every .input file of testdata and compares the text with its
 // .golden file: Go's own files, those of its testdata that the language shares
-// (the golden files are what gofmt makes of them), and the files of this
-// repository for the syntax that only Varemara has. What it prints is printed
+// (the golden files are what gofmt makes of them), and the files of this repository for the syntax that only Varemara has. What it prints is printed
 // again, and must not change; the comments are counted before and after.
+// covers: VR-2253
 func TestFiles(t *testing.T) {
 	outer := mem.NewArena(64 * mem.KB)
 	defer outer.Destroy()
@@ -216,6 +216,7 @@ var sorted = []struct{ name, in, want string }{
 	{"the quotes of a path", "package p\nimport `a`\n", "package p\n\nimport \"a\"\n"},
 }
 
+// covers: VR-2255 VR-2280
 func TestSortImports(t *testing.T) {
 	for _, tt := range sorted {
 		t.Run(tt.name, func(t *testing.T) {

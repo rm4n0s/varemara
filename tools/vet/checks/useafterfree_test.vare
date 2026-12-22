@@ -2,6 +2,7 @@ package checks
 
 import "testing"
 
+// covers: VR-2576
 func TestUseafterfree(t *testing.T) { checkDir(t, "useafterfree") }
 
 // TestUseafterfreeMessages: the whole text of each finding.

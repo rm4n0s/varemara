@@ -2,6 +2,7 @@ package checks
 
 import "testing"
 
+// covers: VR-2577
 func TestViewfree(t *testing.T) { checkDir(t, "viewfree") }
 
 // TestViewfreeUserDefined: a package whose own function is called make.

@@ -245,6 +245,7 @@ const F, S = float64(2.5), Small(1)
 	}
 }
 
+// covers: VR-0034
 func TestIota(t *testing.T) {
 	res := mustCheck(t, `package p
 

@@ -403,6 +403,7 @@ B1: C1
 C1:
 `
 
+// covers: VR-2421
 func TestBuildList(t *testing.T) {
 	var (
 		name string

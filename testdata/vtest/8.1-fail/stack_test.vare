@@ -2,6 +2,7 @@ package stack
 
 import "testing"
 
+// covers: VR-1282 VR-1283 VR-1285 VR-1287 VR-1299
 func TestPush(t *testing.T) {
 	var s Stack
 	for i := 0; i < 8; i++ {

@@ -13,8 +13,8 @@ import (
 
 // TestMemHistoryArgs: what -mem-history gives the program of the tests (SPEC
 // §27.1): the count as digits, nothing for 0 and for no flag, and a mistake
-// of the command for anything that is not a count or a count that cannot be
-// served.
+// of the command for anything that is not a count or a count that cannot be served.
+// covers: VR-1320 VR-2501 VR-2502 VR-2539 VR-2540
 func TestMemHistoryArgs(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -65,8 +65,8 @@ func TestMemHistoryArgs(t *testing.T) {
 
 // TestMemHistoryErrors: a count that is no count, and a count with
 // -no-leak-check, end the command before anything is built, by their routes
-// and with the exit code of a mistake of the command; the program of the
-// tests is not started.
+// and with the exit code of a mistake of the command; the program of the tests is not started.
+// covers: VR-2503
 func TestMemHistoryErrors(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -103,8 +103,8 @@ func TestMemHistoryErrors(t *testing.T) {
 
 // TestMemHistoryCommand runs "varemara test -mem-history" on packages with
 // tests (SPEC §15, §27.1): the default report is as it was, a count of 0 is
-// the default, and with a count a second release is told from a free of an
-// address that is no block, with the exit code of the tests.
+// the default, and with a count a second release is told from a free of an address that is no block, with the exit code of the tests.
+// covers: VR-2500 VR-2506 VR-2533
 func TestMemHistoryCommand(t *testing.T) {
 	// The lines of a history with positions (SPEC §27.2, step 55.3), for
 	// TestDoubleFree of testdata/vtest/8.2-leak and of 54.3-history.
@@ -319,8 +319,8 @@ func TestMemHistoryWithoutSites(t *testing.T) {
 }
 
 // TestMemSites: only a test that keeps a history is built with the source
-// positions of its memory operations (SPEC §27.2): a count above 0 asks for
-// them, and no flag, 0, and a mistake of the count do not.
+// positions of its memory operations (SPEC §27.2): a count above 0 asks for them, and no flag, 0, and a mistake of the count do not.
+// covers: VR-1392 VR-1466
 func TestMemSites(t *testing.T) {
 	tests := []struct {
 		name string

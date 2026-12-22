@@ -74,6 +74,7 @@ func (w *modWorld) writeSum(t *testing.T, modules ...string) {
 	putFiles(t, w.app, map[string]string{modpkg.SumFileName: string(sum.Format())})
 }
 
+// covers: VR-2420
 func TestModulesBuildAndRun(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
@@ -87,8 +88,8 @@ func TestModulesBuildAndRun(t *testing.T) {
 	}
 }
 
-// The same program built, then a file of a module changes: the program is not
-// built again from the cache, and the error has both hashes.
+// The same program built, then a file of a module changes: the program is not built again from the cache, and the error has both hashes.
+// covers: VR-2423
 func TestModulesChangedFile(t *testing.T) {
 	w := newModWorld(t)
 	if code, stdout, _ := runCommand("run", "-backend", "native", w.app); code != exitOK || stdout != "b v1.2.0\n" {
@@ -112,6 +113,7 @@ func TestModulesChangedFile(t *testing.T) {
 	}
 }
 
+// covers: VR-2435
 func TestModulesMissingAndNotInSum(t *testing.T) {
 	w := newModWorld(t)
 	var stdout, stderr bytes.Buffer

@@ -22,8 +22,8 @@ const (
 	tangleData = "../../internal/routes/testdata/tangle"
 )
 
-// TestGrows draws what grows below functions of the test programs, and
-// compares each drawing, and each list of routes, with its golden file.
+// TestGrows draws what grows below functions of the test programs, and compares each drawing, and each list of routes, with its golden file.
+// covers: VR-1440 VR-1441 VR-1442 VR-1443 VR-1444 VR-1445 VR-1446 VR-1447 VR-1452 VR-1453 VR-1456
 func TestGrows(t *testing.T) {
 	tests := []struct {
 		golden string // under testdata/grows, without ".txt"
@@ -187,8 +187,8 @@ func TestGrowsCurrentDirectory(t *testing.T) {
 	}
 }
 
-// TestGrowsDiagnostics gives the command a program with a mistake: the
-// mistake is printed as a build prints it, and nothing is drawn.
+// TestGrowsDiagnostics gives the command a program with a mistake: the mistake is printed as a build prints it, and nothing is drawn.
+// covers: VR-2495
 func TestGrowsDiagnostics(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"grows", errorData + "7.7-routes.vare", "f4"}, &stdout, &stderr)
@@ -203,8 +203,8 @@ func TestGrowsDiagnostics(t *testing.T) {
 	}
 }
 
-// TestGrowsErrors checks the errors of the compiler that grows can end
-// with, by their routes.
+// TestGrowsErrors checks the errors of the compiler that grows can end with, by their routes.
+// covers: VR-1361 VR-1458
 func TestGrowsErrors(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -256,8 +256,8 @@ func TestGrowsErrors(t *testing.T) {
 }
 
 // TestGrowsRoutesLimit checks the limit of "grows -routes": the dense
-// program has 131070 routes, which a limit of that many prints, and one
-// less does not print at all.
+// program has 131070 routes, which a limit of that many prints, and one less does not print at all.
+// covers: VR-1361 VR-1457 VR-3108
 func TestGrowsRoutesLimit(t *testing.T) {
 	const routes = 1<<17 - 2
 	var stdout, stderr bytes.Buffer

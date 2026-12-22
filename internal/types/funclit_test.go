@@ -11,8 +11,8 @@ import (
 // TestCaptures checks which variables of the functions around it the
 // checker finds for every function literal (SPEC §5.2): the variables,
 // parameters and results of those functions that the literal uses, itself
-// or in a literal inside it, in the order of their first use; never a
-// variable of the package, and never one that the literal declares.
+// or in a literal inside it, in the order of their first use; never a variable of the package, and never one that the literal declares.
+// covers: VR-0977
 func TestCaptures(t *testing.T) {
 	const src = `package p
 

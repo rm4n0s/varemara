@@ -19,8 +19,8 @@ func own(set *scanner.Set, at []scanner.Pos) int {
 }
 
 // TestEdges checks what Edges gives for a function (SPEC §28.9, step 63.7): the functions that the
-// source says are called, the places of the calls, and whether an error goes on through the function
-// or ends in it.
+// source says are called, the places of the calls, and whether an error goes on through the function or ends in it.
+// covers: VR-3071
 func TestEdges(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

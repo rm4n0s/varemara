@@ -228,8 +228,8 @@ func TestMalformedExprs(t *testing.T) {
 	checkMalformed(t, tests)
 }
 
-// TestPrecedence writes the tree of an expression back with parentheses
-// around every operation.
+// TestPrecedence writes the tree of an expression back with parentheses around every operation.
+// covers: VR-2292
 func TestPrecedence(t *testing.T) {
 	tests := []struct{ src, want string }{
 		{"a + b * c", "(a + (b * c))"},

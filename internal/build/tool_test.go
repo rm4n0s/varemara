@@ -69,8 +69,8 @@ func TestNewToolHost(t *testing.T) {
 	wantError(t, err, TagCompilerUnreadable, "NewToolHost->CompilerHash.CompilerUnreadable")
 }
 
-// TestToolEnv: a tool gets the path of the compiler and the directory of the
-// library next to what the process has; without the library, only the compiler.
+// TestToolEnv: a tool gets the path of the compiler and the directory of the library next to what the process has; without the library, only the compiler.
+// covers: VR-2245
 func TestToolEnv(t *testing.T) {
 	t.Setenv("VAREMARA_TEST_KEEP", "yes")
 	h := &ToolHost{Compiler: "/path/to/varemara"}
@@ -86,8 +86,8 @@ func TestToolEnv(t *testing.T) {
 }
 
 // TestToolSource: the files are written once, whole, for each compiler, and the
-// directory of another compiler is another one. Several callers at the same
-// time all find a whole directory.
+// directory of another compiler is another one. Several callers at the same time all find a whole directory.
+// covers: VR-2242 VR-2243
 func TestToolSource(t *testing.T) {
 	cache := t.TempDir()
 	a, _ := fakeCompiler(t, "compiler a")
@@ -187,8 +187,8 @@ func TestToolWriteFailed(t *testing.T) {
 }
 
 // TestToolBuild: the first call builds, the next one finds the program, a
-// package that is not there is an error, and a mistake in a tool is an error
-// with its diagnostics.
+// package that is not there is an error, and a mistake in a tool is an error with its diagnostics.
+// covers: VR-2238 VR-2239
 func TestToolBuild(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the native backend writes programs for linux/amd64")
@@ -233,6 +233,7 @@ func TestToolBuild(t *testing.T) {
 	}
 }
 
+// covers: VR-1368 VR-2235
 func TestToolPackage(t *testing.T) {
 	h := &ToolHost{ToolFiles: toolFiles}
 	for pkg, want := range map[string]bool{"hello": true, "internal/broken": true, "internal": true, "vare.mod": false, "nothing": false, "": false, "../x": false, "hello/main.vare": false} {
@@ -256,8 +257,8 @@ func TestToolPackage(t *testing.T) {
 	}
 }
 
-// TestCleanCacheOfTools: "varemara dev cache clean" removes the files and the
-// programs of the tools too, and a tool is built again after it.
+// TestCleanCacheOfTools: "varemara dev cache clean" removes the files and the programs of the tools too, and a tool is built again after it.
+// covers: VR-1468 VR-2248
 func TestCleanCacheOfTools(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the native backend writes programs for linux/amd64")

@@ -101,6 +101,7 @@ var errWrite = stdErrors.New("write failed")
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 
+// covers: VR-1363
 func TestVersionWriteFailure(t *testing.T) {
 	_, err := dispatch([]string{"version"}, failingWriter{}, failingWriter{})
 	appErr, ok := errors.FromError(err)

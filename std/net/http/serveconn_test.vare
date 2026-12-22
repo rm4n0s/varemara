@@ -2920,6 +2920,7 @@ func TestServerMaxConns(t *testing.T) {
 }
 
 // The functions Serve and ListenAndServe have a Server of their own.
+// covers: VR-1745
 func TestServeFunctions(t *testing.T) {
 	list := testroutes.Of(t,
 		ListenAndServe->Server.ListenAndServe->Listen->ListenConfig.Listen->resolveOne->Resolver.internetAddrs->LookupPort.UnknownPort,

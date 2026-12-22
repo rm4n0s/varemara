@@ -203,8 +203,8 @@ func f(t Top, pt *Top, o Outer, s Shadow) {
 }
 
 // TestEmbeddedFieldNames checks the fields that embedded ones make: the name
-// of the type, Embedded, and how the struct type is written and compared:
-// an embedded field and a field with the name of its type are two fields.
+// of the type, Embedded, and how the struct type is written and compared: an embedded field and a field with the name of its type are two fields.
+// covers: VR-0194 VR-0195 VR-2116 VR-2119 VR-2128
 func TestEmbeddedFieldNames(t *testing.T) {
 	const src = `package p
 

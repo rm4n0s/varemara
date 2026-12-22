@@ -354,8 +354,8 @@ func TestSymbolClash(t *testing.T) {
 // TestOuterTestSymbols checks that the names of an outer test package
 // (SPEC §15) never meet the names of the package that it tests: the symbol
 // of the function Helper of x_test is x_test_Helper, and so is the one of
-// test_Helper in x. The name of the outer package gets a number, and the
-// names that a route prints stay as they are.
+// test_Helper in x. The name of the outer package gets a number, and the names that a route prints stay as they are.
+// covers: VR-1258 VR-1307
 func TestOuterTestSymbols(t *testing.T) {
 	const inner = `package x
 
@@ -1034,8 +1034,8 @@ var (
 // TestReached checks that a program with a start is what the start
 // reaches (SPEC §16.5): the functions that the values of the variables
 // and main name, and what those name. The others are no part of it,
-// with what only they use; a piece that the compiler cannot lower yet is
-// reported only when the program has it.
+// with what only they use; a piece that the compiler cannot lower yet is reported only when the program has it.
+// covers: VR-1520
 func TestReached(t *testing.T) {
 	const runtimeWithType = smallRuntime + `
 type Type struct {
@@ -1351,8 +1351,8 @@ func TestInstruction(t *testing.T) {
 }
 
 // TestAtomicMismatch checks the error for a function of the library
-// that is named as an atomic operation and does not have its parameters:
-// the compiler would write a body that does not fit.
+// that is named as an atomic operation and does not have its parameters: the compiler would write a body that does not fit.
+// covers: VR-1577
 func TestAtomicMismatch(t *testing.T) {
 	tests := []struct {
 		name string

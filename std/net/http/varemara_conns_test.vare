@@ -677,8 +677,8 @@ func TestEndOfBodyWithDoneToken(t *testing.T) {
 	}
 }
 
-// Close and Shutdown may be called where they could not wait for a thread of the
-// server: in a handler. Free is what ends the threads before it returns.
+// Close and Shutdown may be called where they could not wait for a thread of the server: in a handler. Free is what ends the threads before it returns.
+// covers: VR-1744
 func TestServerFreeEndsThreads(t *testing.T) {
 	for _, shutdown := range []bool{false, true} {
 		ended := int32(0)

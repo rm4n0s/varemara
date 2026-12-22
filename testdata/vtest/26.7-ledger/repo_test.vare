@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// covers: VR-0797
 func TestFromOutside(t *testing.T) {
 	const text = `{"Tag":"Missing","StackFrames":[{"FuncName":"Load","PackageName":"26.7-ledger"}]}`
 	data := make([]byte, len(text))

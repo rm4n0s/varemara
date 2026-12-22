@@ -31,8 +31,8 @@ func restoreCache(t *testing.T, old string) {
 }
 
 // TestLoadModules: the packages of a module in the directory of modules, of a module whose path
-// is a directory of another (the longest path has the import), and of a module of a line replace
-// are read and checked; a module that is not on the machine is the compiler's diagnostic.
+// is a directory of another (the longest path has the import), and of a module of a line replace are read and checked; a module that is not on the machine is the compiler's diagnostic.
+// covers: VR-2461
 func TestLoadModules(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -103,8 +103,8 @@ func TestLoadModules(t *testing.T) {
 	}
 }
 
-// TestLoadModulesFails: a module that requires others with no compiler to ask, and with a compiler
-// that cannot be run.
+// TestLoadModulesFails: a module that requires others with no compiler to ask, and with a compiler that cannot be run.
+// covers: VR-2440
 func TestLoadModulesFails(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

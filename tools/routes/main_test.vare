@@ -45,8 +45,8 @@ func want(t *testing.T, name string) string {
 	return strings.FromBytes(data, context.temp)
 }
 
-// The reports of the cases, their exit codes, and what the standard error output has: the output
-// of the tests, the ledger's and the lock's failures included, and nothing of the report.
+// The reports of the cases, their exit codes, and what the standard error output has: the output of the tests, the ledger's and the lock's failures included, and nothing of the report.
+// covers: VR-2853 VR-2854 VR-2924 VR-2958 VR-3022 VR-3023 VR-3026
 func TestReports(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
@@ -80,6 +80,7 @@ func TestReports(t *testing.T) {
 }
 
 // Without a pattern the command takes the current directory, and the places are from there.
+// covers: VR-1418 VR-2244 VR-2743 VR-2956
 func TestCurrentDirectory(t *testing.T) {
 	here, err := os.Getwd(context.temp)
 	if err != nil {
@@ -97,8 +98,8 @@ func TestCurrentDirectory(t *testing.T) {
 	}
 }
 
-// A call that the command cannot count with: the exit code 2, a line on the standard error output,
-// and no report.
+// A call that the command cannot count with: the exit code 2, a line on the standard error output, and no report.
+// covers: VR-3024 VR-3031
 func TestRefused(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
@@ -121,8 +122,8 @@ func TestRefused(t *testing.T) {
 	}
 }
 
-// Two calls write the same report, and the tests of each package run once, also when two patterns
-// name it: the tests of the tree add a line each to the file of COVERAGE_COUNTER.
+// Two calls write the same report, and the tests of each package run once, also when two patterns name it: the tests of the tree add a line each to the file of COVERAGE_COUNTER.
+// covers: VR-2920 VR-2957
 func TestOnceAndAgain(t *testing.T) {
 	dir, err := os.MkdirTemp("", "routes-counter-", context.temp)
 	if err != nil {
@@ -165,8 +166,8 @@ func TestOnceAndAgain(t *testing.T) {
 // say (Check, which failed, and not Seal, which did not), from the tests of another package
 // (Order->Take) and from an outer test package (Count). An error that Price handles ends there, what
 // ran through an open call is below it and not counted, the routes of main are apart with what
-// the tests ran of them, and the functions that no test reaches are a list. The tests fail, since
-// tags of the module are not tested.
+// the tests ran of them, and the functions that no test reaches are a list. The tests fail, since tags of the module are not tested.
+// covers: VR-3056 VR-3057 VR-3058 VR-3060 VR-3061 VR-3066 VR-3067 VR-3068 VR-3069
 func TestStarts(t *testing.T) {
 	code, out, errOut := call(t, "../../testdata/coverage/starts/...")
 	if code != exitFailed || out != want(t, "starts") {
@@ -184,8 +185,8 @@ func TestStarts(t *testing.T) {
 const basic = "../../testdata/coverage/basic/..."
 
 // The details of each flag and of the combinations that narrow them: the counts are the same with each,
-// since what is shown is chosen apart from what is counted; -limit changes the inventory, and its
-// counts are of the known routes.
+// since what is shown is chosen apart from what is counted; -limit changes the inventory, and its counts are of the known routes.
+// covers: VR-2929 VR-2930 VR-2935
 func TestDetails(t *testing.T) {
 	_, plain, _ := call(t, basic)
 	if plain != want(t, "basic-default") {
@@ -236,8 +237,8 @@ func countsOf(out string) string {
 
 // The places of a report are from the directory of the call (SPEC §28.9): the same module, measured from
 // one of its directories, names its files so that they open there, those of another package too. Every
-// place "file:line:column" of the text is opened, and that of a fail has the fail with its tag. Measured
-// from outside the module a place has the import path, and the JSON says null for its file.
+// place "file:line:column" of the text is opened, and that of a fail has the fail with its tag. Measured from outside the module a place has the import path, and the JSON says null for its file.
+// covers: VR-2926 VR-2936 VR-2937 VR-2938 VR-2939 VR-2940 VR-2965
 func TestPlaces(t *testing.T) {
 	here, err := os.Getwd(context.temp)
 	if err != nil {
@@ -289,8 +290,8 @@ func TestPlaces(t *testing.T) {
 }
 
 // -func takes the name of a function as a route names it; a name of two packages is refused with
-// both, and a name that no route and no declared tag of the selection has is refused, before
-// any test runs.
+// both, and a name that no route and no declared tag of the selection has is refused, before any test runs.
+// covers: VR-2932 VR-2933
 func TestFuncRefused(t *testing.T) {
 	for _, tt := range []struct {
 		name, stderr string
@@ -334,8 +335,8 @@ func saved(text string) *report.Saved cant {
 	return try report.Read(&r)
 }
 
-// -json - writes the report of schema 1 alone on the standard output, the same bytes every time, also
-// when the tests print there; -json FILE writes the same into the file, beside the text.
+// -json - writes the report of schema 1 alone on the standard output, the same bytes every time, also when the tests print there; -json FILE writes the same into the file, beside the text.
+// covers: VR-2959 VR-2961 VR-2962 VR-2970 VR-2986
 func TestJSON(t *testing.T) {
 	code, out, errOut := call(t, "-json", "-", basic)
 	if code != exitOK || normalized(out) != wantJSON(t, "basic") {
@@ -370,8 +371,8 @@ func TestJSON(t *testing.T) {
 	}
 }
 
-// An empty run, a partial one, a filtered one and one whose tests fail, as the document says them: what
-// the reader of a saved report gives, and parts of the text.
+// An empty run, a partial one, a filtered one and one whose tests fail, as the document says them: what the reader of a saved report gives, and parts of the text.
+// covers: VR-3008
 func TestJSONStatus(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
@@ -418,6 +419,7 @@ func TestJSONStatus(t *testing.T) {
 }
 
 // A report that cannot be written fails the command, and leaves no file.
+// covers: VR-2979 VR-2987
 func TestJSONNotWritten(t *testing.T) {
 	code, out, errOut := call(t, "-json", "testdata/no/such/dir/report.json", "testdata/mod/ok")
 	if code != exitError || strings.Index(errOut, "routes: the report cannot be written: testdata/no/such/dir/report.json") < 0 {
@@ -430,8 +432,8 @@ func TestJSONNotWritten(t *testing.T) {
 	}
 }
 
-// The complete example of docs/ROUTES.md is what the command writes for the package ok, and
-// shows that package's files as they are.
+// The complete example of docs/ROUTES.md is what the command writes for the package ok, and shows that package's files as they are.
+// covers: VR-2473 VR-2969 VR-2981
 func TestDocumentedExample(t *testing.T) {
 	data, err := os.ReadFile("../../docs/ROUTES.md", context.temp)
 	if err != nil {
@@ -476,8 +478,8 @@ func cell(text, mark, a, b string) string {
 	return rest[:strings.Index(rest, b)]
 }
 
-// -html and -json together: the tests of each package run once, and the page, the JSON and the text have
-// the same counts. The page of the package ok is testdata/want/ok.html, and its data is the JSON.
+// -html and -json together: the tests of each package run once, and the page, the JSON and the text have the same counts. The page of the package ok is testdata/want/ok.html, and its data is the JSON.
+// covers: VR-2925 VR-2971 VR-2976 VR-2997
 func TestHTML(t *testing.T) {
 	dir, err := os.MkdirTemp("", "routes-html-", context.temp)
 	if err != nil {
@@ -539,6 +541,7 @@ func TestHTML(t *testing.T) {
 func itoa(n int) string { return strconv.Itoa(n, context.temp) }
 
 // Two reports for one place are refused before the tests run, and the page is a file.
+// covers: VR-2978 VR-2998 VR-3037
 func TestCollisions(t *testing.T) {
 	dir, err := os.MkdirTemp("", "routes-collide-", context.temp)
 	if err != nil {
@@ -575,8 +578,8 @@ func TestCollisions(t *testing.T) {
 // The tool records what it did when VAREMARA_RECORD names a file (SPEC §25, §28.7): an Analysed for
 // each selected package, with its items and whether it has tests, and a Written for each report,
 // with its format; the recording, read back, has none of the names of the program that is measured,
-// and the tests that the tool runs do not have the variable (the package recorded fails when they
-// have it).
+// and the tests that the tool runs do not have the variable (the package recorded fails when they have it).
+// covers: VR-3048 VR-3049 VR-3053
 func TestRecording(t *testing.T) {
 	dir, err := os.MkdirTemp("", "routes-record-", context.temp)
 	if err != nil {
@@ -641,8 +644,8 @@ func TestRecording(t *testing.T) {
 
 // The thresholds (SPEC §28.6, step 63.1): each case, its exit code, lines that the report or the
 // standard error output must have, and lines that they must not. The package gates has 2 of 3
-// error routes checked (66.67%), partial has a function with two error routes that -limit 1
-// cuts and an outcome that it does not, ok has every route of both kinds checked.
+// error routes checked (66.67%), partial has a function with two error routes that -limit 1 cuts and an outcome that it does not, ok has every route of both kinds checked.
+// covers: VR-2928 VR-2999 VR-3005 VR-3006 VR-3007 VR-3027 VR-3033 VR-3034
 func TestPolicy(t *testing.T) {
 	const gates, partial, ok = "testdata/mod/gates", "testdata/mod/partial", "testdata/mod/ok"
 	for _, tt := range []struct {
@@ -696,6 +699,7 @@ func TestPolicy(t *testing.T) {
 }
 
 // The JSON has the result of each threshold, and the page shows it.
+// covers: VR-3032
 func TestPolicyJSON(t *testing.T) {
 	code, out, errOut := call(t, "-json", "-", "-min-errors", "66.67", "testdata/mod/gates")
 	if code != exitFailed {
@@ -777,10 +781,10 @@ func slurp(name string) string {
 
 // -baseline (SPEC §28.6, step 63.2): a module at its first revision (testdata/revisions/one) is
 // measured and saved as JSON; then its package changes in place (testdata/revisions/two: every line
-// moved, Delete renamed Remove, Pay removed, the check of Update lost and that of Clear gained,
-// a package audit added under the same pattern) and is measured against the saved report. Then the
+// moved, Delete renamed Remove, Pay removed, the check of Update lost and that of Clear gained, a package audit added under the same pattern) and is measured against the saved report. Then the
 // saved reports that are refused, each with the exit code 2 and the field: another selection, another
 // build, edited counts, no JSON, no file, and a report of this run that would take its place.
+// covers: VR-3009 VR-3010 VR-3012 VR-3013 VR-3015 VR-3017 VR-3018 VR-3041
 func TestBaseline(t *testing.T) {
 	here, err := os.Getwd(context.temp)
 	if err != nil {
@@ -908,8 +912,8 @@ func TestBaseline(t *testing.T) {
 // -fail-on-regression (SPEC §28.6, step 63.3) over the two revisions of TestBaseline: the second
 // loses the check of Update and gains that of Clear, and a route that no test runs makes the share of
 // the error routes that ran fall from 6 of 6 to 6 of 7, while more are checked; the outcomes are empty
-// in both. Each case checks the exit code, the text, and for the main one the JSON and the
-// page together.
+// in both. Each case checks the exit code, the text, and for the main one the JSON and the page together.
+// covers: VR-3019 VR-3042 VR-3043 VR-3044 VR-3045 VR-3046
 func TestRegression(t *testing.T) {
 	here, err := os.Getwd(context.temp)
 	if err != nil {
@@ -1021,10 +1025,10 @@ func TestRegression(t *testing.T) {
 		[]string{"untested tags:", "-fail-on-regression errors: incomplete, 1 checked before, not now; not whole: tests failed in this report\n  checked before, not now  Log.Lost\n"}, nil)
 }
 
-// A test that is taken away (SPEC §28.9): its routes are gone with it, and neither hides that. The tag
-// of Pay, which no test reaches any more, counts as a route that did not run, so the share is not more
+// A test that is taken away (SPEC §28.9): its routes are gone with it, and neither hides that. The tag of Pay, which no test reaches any more, counts as a route that did not run, so the share is not more
 // than it was, and Pay is a regression (the ledger fails too, which asks for a test of every tag). Delete has no tag of its own and is in no list of functions: the
 // route that its test ran is a lost run, since Delete is still there.
+// covers: VR-3020 VR-3084 VR-3112
 func TestTakenAway(t *testing.T) {
 	here, err := os.Getwd(context.temp)
 	if err != nil {
@@ -1071,8 +1075,8 @@ func TestTakenAway(t *testing.T) {
 	}
 }
 
-// A directory that cannot be read is an error: taken for a package without tests, it gave a report
-// in which nothing ran, as every package of the standard library did (step 63.5).
+// A directory that cannot be read is an error: taken for a package without tests, it gave a report in which nothing ran, as every package of the standard library did (step 63.5).
+// covers: VR-2953
 func TestHasTests(t *testing.T) {
 	dir, err := os.MkdirTemp("", "routes-tests-", context.temp)
 	if err != nil {

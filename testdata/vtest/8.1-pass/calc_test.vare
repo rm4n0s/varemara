@@ -2,6 +2,7 @@ package calc
 
 import "testing"
 
+// covers: VR-1285 VR-1287 VR-1253 VR-1275 VR-1301
 func TestAdd(t *testing.T) {
 	if got := Add(2, 3); got != 5 {
 		t.Errorf("Add(2, 3) = %d, want 5", got)

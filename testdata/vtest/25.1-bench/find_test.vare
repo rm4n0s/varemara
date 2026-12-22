@@ -6,6 +6,7 @@ import (
 	"unsafe"
 )
 
+// covers: VR-1341 VR-1348
 func TestIndexByte(t *testing.T) {
 	if i := IndexByte([]byte{1, 2, 3}, 3); i != 2 {
 		t.Errorf("IndexByte = %d", i)

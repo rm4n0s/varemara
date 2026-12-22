@@ -56,8 +56,8 @@ func TestFailNow(t *testing.T) {
 }
 
 // TestAfter runs after four tests that ended at once: no deferred call
-// of them ran, nothing after their Fatalf was reached, and an error has
-// the route from this test on, as the test reads it.
+// of them ran, nothing after their Fatalf was reached, and an error has the route from this test on, as the test reads it.
+// covers: VR-1294 VR-1295 VR-1296
 func TestAfter(t *testing.T) {
 	if deferred != 0 {
 		t.Errorf("%d deferred calls ran after a Fatalf", deferred)

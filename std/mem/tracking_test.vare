@@ -87,8 +87,8 @@ func refuse(a *mem.Tracking) {
 	}
 }
 
-// TestTrackingBadFrees counts a second free, a free of a foreign address
-// and a resize of one, with their routes, and passes none of them on.
+// TestTrackingBadFrees counts a second free, a free of a foreign address and a resize of one, with their routes, and passes none of them on.
+// covers: VR-0960
 func TestTrackingBadFrees(t *testing.T) {
 	outer := mem.NewTracking(context.allocator, false)
 	defer outer.Destroy()

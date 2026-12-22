@@ -196,8 +196,8 @@ func TestErrorsOfTheFixture(t *testing.T) {
 // testdata/coverage/errors alone, and of the whole module, and asks for those of the inventories
 // written by hand: a tag that a function wraps in one of its own, an error that is caught, one
 // that is returned directly and through another function, a private function, an error passed on
-// in a resume block, and a package that is imported and not selected (its tag is no tag of the
-// inventory, the routes that end there are routes of it).
+// in a resume block, and a package that is imported and not selected (its tag is no tag of the inventory, the routes that end there are routes of it).
+// covers: VR-2778
 func TestErrorsOfASelection(t *testing.T) {
 	const dir = "../../../../testdata/coverage/errors"
 	tests := []struct {
@@ -230,8 +230,8 @@ func TestErrorsOfASelection(t *testing.T) {
 }
 
 // TestErrorsAreCantRoutes asks, for every root of the two modules, that the routes of the
-// inventory that start there, printed as "cant -routes" prints them and each once, be the routes
-// that Routes gives for it (the search of "cant -routes"), in its order.
+// inventory that start there, printed as "cant -routes" prints them and each once, be the routes that Routes gives for it (the search of "cant -routes"), in its order.
+// covers: VR-2764
 func TestErrorsAreCantRoutes(t *testing.T) {
 	base := context.allocator
 	for _, pattern := range []string{basic + "/...", "../../../../testdata/coverage/errors/..."} {
@@ -290,8 +290,8 @@ func TestErrorsAreCantRoutes(t *testing.T) {
 }
 
 // TestErrorsThroughNoStep asks for the route whose tag a function of a package with //vare:nostep
-// declares (thread.Start): the root alone as its step, the declaration of the tag behind " in ",
-// the call that leads there and the fails of the library.
+// declares (thread.Start): the root alone as its step, the declaration of the tag behind " in ", the call that leads there and the fails of the library.
+// covers: VR-2776 VR-2782
 func TestErrorsThroughNoStep(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

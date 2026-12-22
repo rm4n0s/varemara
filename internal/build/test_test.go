@@ -148,8 +148,8 @@ func TestLoadTest(t *testing.T) {
 	})
 }
 
-// TestLoadTestErrors checks the errors of the compiler that LoadTest can
-// end with, by their routes.
+// TestLoadTestErrors checks the errors of the compiler that LoadTest can end with, by their routes.
+// covers: VR-3070
 func TestLoadTestErrors(t *testing.T) {
 	work := t.TempDir()
 	empty := filepath.Join(work, "empty")
@@ -293,8 +293,8 @@ var lineDirectives = regexp.MustCompile(`(?m)^#line .*\n`)
 var ledgerDecl = regexp.MustCompile(`\nconst vr_array_[0-9]+ runtime_test_tags = \{\{`)
 
 // TestLedgerInC builds the program of the tests of a package with tags
-// and keeps its C: the program hands the list of the tags to the runtime
-// before main runs. A program that is no test has no list.
+// and keeps its C: the program hands the list of the tags to the runtime before main runs. A program that is no test has no list.
+// covers: VR-1591
 func TestLedgerInC(t *testing.T) {
 	needCC(t)
 	work := t.TempDir()
@@ -350,8 +350,8 @@ func TestLedgerInC(t *testing.T) {
 }
 
 // TestLoadBench loads the program for "varemara test -bench": its main has the
-// benchmarks too, and hands regexp to the package testing. A package that
-// regexp imports, and regexp itself, are tested in the same way.
+// benchmarks too, and hands regexp to the package testing. A package that regexp imports, and regexp itself, are tested in the same way.
+// covers: VR-1343 VR-1396
 func TestLoadBench(t *testing.T) {
 	tests := []struct {
 		name, dir, want string

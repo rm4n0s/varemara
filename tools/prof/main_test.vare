@@ -38,6 +38,7 @@ func want(t *testing.T, name string) string {
 }
 
 // The table of the profile of the golden file, as the document shows it.
+// covers: VR-1371
 func TestGolden(t *testing.T) {
 	r := prof("testdata/golden.prof")
 	if r.code != exitOK || r.errors != "" {
@@ -51,8 +52,8 @@ func TestGolden(t *testing.T) {
 // A memory profile (step 43.5) is counted in bytes, the last of its kinds of
 // values, and the table says them as "go tool pprof" does for one value:
 // testdata/heap.prof has the four kinds of Go's heap profile, and the
-// allocations of all time are ten times what is held, so a table that counted
-// them would say 30MB. A function that holds nothing is no row.
+// allocations of all time are ten times what is held, so a table that counted them would say 30MB. A function that holds nothing is no row.
+// covers: VR-2415
 func TestHeapGolden(t *testing.T) {
 	r := prof("testdata/heap.prof")
 	if r.code != exitOK || r.errors != "" {
@@ -82,8 +83,8 @@ func TestSize(t *testing.T) {
 	}
 }
 
-// -n gives the number of rows; 0 is all of them, and what is more than there are
-// is all of them too.
+// -n gives the number of rows; 0 is all of them, and what is more than there are is all of them too.
+// covers: VR-2410 VR-2412 VR-2413
 func TestRows(t *testing.T) {
 	all := want(t, "want.txt")
 	for _, c := range []struct {
@@ -102,8 +103,8 @@ func TestRows(t *testing.T) {
 	}
 }
 
-// The usage, and what is wrong with a call: the exit code is 2 and the
-// standard output has nothing.
+// The usage, and what is wrong with a call: the exit code is 2 and the standard output has nothing.
+// covers: VR-2410
 func TestUsage(t *testing.T) {
 	for _, c := range []struct {
 		args []string
@@ -172,8 +173,8 @@ func TestNotAProfile(t *testing.T) {
 	}
 }
 
-// The message without gzip is read too, as pprof reads it; a profile with no
-// sample is the header and nothing else.
+// The message without gzip is read too, as pprof reads it; a profile with no sample is the header and nothing else.
+// covers: VR-2411
 func TestRawAndEmpty(t *testing.T) {
 	dir, err := os.MkdirTemp("", "prof-", context.temp)
 	if err != nil {

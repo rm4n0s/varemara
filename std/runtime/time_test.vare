@@ -25,6 +25,7 @@ func spin(ns int64) int64 {
 	return runtime.Nanotime() - wall
 }
 
+// covers: VR-1649
 func TestThreadTime(t *testing.T) {
 	const ms = 1000000
 	// Work: the wall clock goes forward by at least as much as the time of

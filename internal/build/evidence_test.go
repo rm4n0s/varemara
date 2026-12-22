@@ -94,10 +94,10 @@ func TestCacheEvidence(t *testing.T) {
 	}
 }
 
-// TestEvidenceMain: the call of testing.SetEvidence stands first in main, with
-// the limit, the line build and the line source, whose digest is that of the
+// TestEvidenceMain: the call of testing.SetEvidence stands first in main, with the limit, the line build and the line source, whose digest is that of the
 // files of the package that are no test files, by their names and their bytes:
 // a test file changes nothing, a byte of a file changes it, and so does a name.
+// covers: VR-2866
 func TestEvidenceMain(t *testing.T) {
 	ev := &Evidence{Limit: 7, Build: "1.2.3 linux/amd64 c release"}
 	main := []byte("package main\n\nimport \"testing\"\n\nfunc main() {\n\ttesting.Main(\"p\", nil)\n}\n")

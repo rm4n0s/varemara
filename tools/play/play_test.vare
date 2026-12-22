@@ -109,8 +109,8 @@ func program(imports, body string) string {
 
 // TestRun: a program runs and its output and exit code come back; a program with a mistake gives
 // its diagnostics, named after its file and not after the temporary directory; a program that
-// never ends is stopped after the limit of time, one that writes without end after the limit of
-// output, one that takes more memory than ulimit gives fails; and nothing is left.
+// never ends is stopped after the limit of time, one that writes without end after the limit of output, one that takes more memory than ulimit gives fails; and nothing is left.
+// covers: VR-2471 VR-3131
 func TestRun(t *testing.T) {
 	p := start(t)
 	defer p.stop(t)
@@ -209,8 +209,8 @@ func ends(pid int, within time.Duration) bool {
 }
 
 // TestFormatAndVet: /fmt formats, or gives the mistakes of the syntax and the source as it was;
-// /vet gives the findings of vet, or the mistakes of the program; the page and its files are
-// served; a source of more than 1 MB is refused.
+// /vet gives the findings of vet, or the mistakes of the program; the page and its files are served; a source of more than 1 MB is refused.
+// covers: VR-2470
 func TestFormatAndVet(t *testing.T) {
 	p := start(t)
 	defer p.stop(t)
@@ -256,8 +256,8 @@ func TestFormatAndVet(t *testing.T) {
 // TestSignal: a SIGTERM that the command gets while a program runs stops the program and what it
 // started, closes the server, and serve returns 128 plus 15, at once and not after the limit of
 // time. The program and its child lead a group of their own, which a signal to the group of the
-// command does not reach, and the closing server ends only the program (the token of its request
-// is cancelled, and the command of the request with it): the child is stopped by stopAll.
+// command does not reach, and the closing server ends only the program (the token of its request is cancelled, and the command of the request with it): the child is stopped by stopAll.
+// covers: VR-3132
 func TestSignal(t *testing.T) {
 	if _, err := exec.LookPath("setsid", context.temp); err != nil {
 		t.Logf("the machine has no setsid: a program runs in the group of the command, which a signal reaches")
@@ -338,8 +338,8 @@ func TestPage(t *testing.T) {
 	}
 }
 
-// TestCommand: the arguments of the command, and the warning that another address gets before it
-// is listened on.
+// TestCommand: the arguments of the command, and the warning that another address gets before it is listened on.
+// covers: VR-2471
 func TestCommand(t *testing.T) {
 	tests := []struct {
 		args   []string

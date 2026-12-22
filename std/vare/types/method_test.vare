@@ -406,6 +406,7 @@ type Top struct{ *Mid }
 }
 
 // TestWithReceiver checks the type of a method as a function with its receiver first.
+// covers: VR-0607
 func TestWithReceiver(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

@@ -139,6 +139,7 @@ func (s *asyncService) submit(jobs *sync.Chan[asyncJob]) cant {
 	fail err
 }
 
+// covers: VR-1046
 func TestAsync_Routes(t *testing.T) {
 	s := &asyncService{}
 	jobs := sync.NewChan[asyncJob](0)

@@ -17,8 +17,8 @@ import (
 const outcomesData = data + "outcomes/std"
 
 // TestOutcomes runs "portcheck -outcomes" on small packages: one in order,
-// one with one thing of every kind that is not, one that never grows and one
-// without a PORT.md.
+// one with one thing of every kind that is not, one that never grows and one without a PORT.md.
+// covers: VR-1750
 func TestOutcomes(t *testing.T) {
 	tests := []struct {
 		name string
@@ -141,8 +141,8 @@ func TestOutcomesErrors(t *testing.T) {
 // TestNeverGrow: no file of a package that the tree of the outcomes stands on
 // has a grow statement (SPEC §17.5): a leaf takes memory and a lock, and an
 // allocator or a lock that grew one would call itself. A package in a
-// directory below one of them is another package, but for sync/atomic. A test
-// of such a package may grow.
+// directory below one of them is another package, but for sync/atomic. A test of such a package may grow.
+// covers: VR-1752
 func TestNeverGrow(t *testing.T) {
 	std := filepath.Join("..", "..", "std")
 	for _, pkg := range neverGrow {

@@ -666,6 +666,7 @@ type packedFields struct {
 	Num   uint32
 }
 
+// covers: VR-0061
 func TestPackedFields(t *testing.T) {
 	n := 5
 	p := packedFields{Flag: true, Count: -1 << 40, Ratio: 2.5, Name: "packed", Next: &n, Any: 7, Z: 3 + 4i, Num: 1 << 31}
@@ -931,8 +932,8 @@ type fmtStringer interface{ String() string }
 
 // The entries of a map come in the order in which their keys were added
 // (P16), also when some are deleted and added again; a key of an interface
-// type is found by a value of a type that implements it; a NaN is a key that
-// is never found.
+// type is found by a value of a type that implements it; a NaN is a key that is never found.
+// covers: VR-1769
 func TestMapOrderAndKeys(t *testing.T) {
 	context.allocator = context.temp
 	m := map[string]int{}
@@ -1661,8 +1662,8 @@ func TestSetMapIndexWhileIterating(t *testing.T) {
 }
 
 // What a map grows through: the allocator that it holds (SPEC §5), and the
-// map of a variable that is nil is made with context.allocator, as m[k] = v
-// makes it; any other nil map is a panic (testdata/run/40.4-nil-map).
+// map of a variable that is nil is made with context.allocator, as m[k] = v makes it; any other nil map is a panic (testdata/run/40.4-nil-map).
+// covers: VR-2183
 func TestSetMapIndexAllocator(t *testing.T) {
 	tracking := mem.NewTracking(mem.Heap(), false)
 	defer tracking.Destroy()
@@ -2120,8 +2121,8 @@ func TestCallResultsAreBlocks(t *testing.T) {
 	}
 }
 
-// TestCallFailureLeaksNothing: a function that fails gives its error to Call,
-// which gives back what it made; the program frees the error.
+// TestCallFailureLeaksNothing: a function that fails gives its error to Call, which gives back what it made; the program frees the error.
+// covers: VR-2214
 func TestCallFailureLeaksNothing(t *testing.T) {
 	tracking := mem.NewTracking(mem.Heap(), false)
 	defer tracking.Destroy()
@@ -2802,8 +2803,8 @@ func TestCallScratchOnFailure(t *testing.T) {
 }
 
 // TestCallManyScratchPieces: a call that needs more pieces of scratch memory than
-// any fixed list holds (a copy for each of 100 parameters that go by address)
-// works and gives all of them back: the list is made as large as the call needs.
+// any fixed list holds (a copy for each of 100 parameters that go by address) works and gives all of them back: the list is made as large as the call needs.
+// covers: VR-2210
 func TestCallManyScratchPieces(t *testing.T) {
 	temp := mem.NewTracking(mem.Heap(), false)
 	defer temp.Destroy()

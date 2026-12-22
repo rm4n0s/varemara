@@ -186,6 +186,7 @@ func TestFindModule(t *testing.T) {
 	}
 }
 
+// covers: VR-0006
 func TestFindModuleInvalidPath(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -282,8 +283,8 @@ func TestLoadFiles(t *testing.T) {
 	}
 }
 
-// TestLoadPath checks that the package to load is the directory, a directory inside the
-// module, or one file, and what its import path is (SPEC §4.1).
+// TestLoadPath checks that the package to load is the directory, a directory inside the module, or one file, and what its import path is (SPEC §4.1).
+// covers: VR-2553
 func TestLoadPath(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -432,8 +433,8 @@ func TestLoadStd(t *testing.T) {
 }
 
 // TestListPackages checks which directories "root/..." names: those with a source file, a
-// directory before those below it, and not testdata, a directory with a dot or an underscore
-// at the start of its name; a module of its own is named too.
+// directory before those below it, and not testdata, a directory with a dot or an underscore at the start of its name; a module of its own is named too.
+// covers: VR-1302 VR-2269
 func TestListPackages(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -536,8 +537,8 @@ func TestLoadPatterns(t *testing.T) {
 	}
 }
 
-// TestLoadPatternsStd checks the module of the library: its packages are loaded as the
-// library, under the import path that a program writes for them.
+// TestLoadPatternsStd checks the module of the library: its packages are loaded as the library, under the import path that a program writes for them.
+// covers: VR-2779
 func TestLoadPatternsStd(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

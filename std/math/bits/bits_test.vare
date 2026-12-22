@@ -11,6 +11,7 @@ import (
 	"unsafe"
 )
 
+// covers: VR-0076
 func TestUintSize(t *testing.T) {
 	var x uint
 	if want := unsafe.Sizeof(x) * 8; UintSize != want {

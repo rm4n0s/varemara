@@ -199,8 +199,8 @@ func (w *world) releaseAll() {
 }
 
 // TestDownload: the program needs a and c/v2, and a needs b, which the tool knows only once a
-// is there; all three are fetched at their versions, with no .git and nothing left beside them,
-// vare.sum has their hashes, and each is a Downloaded of the tree that added its line.
+// is there; all three are fetched at their versions, with no .git and nothing left beside them, vare.sum has their hashes, and each is a Downloaded of the tree that added its line.
+// covers: VR-2442 VR-2446
 func TestDownload(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -265,8 +265,8 @@ func TestDownload(t *testing.T) {
 	}
 }
 
-// TestKnownHash: a module whose line vare.sum has already is fetched when the hash is the same,
-// and the line is not added again.
+// TestKnownHash: a module whose line vare.sum has already is fetched when the hash is the same, and the line is not added again.
+// covers: VR-2446
 func TestKnownHash(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -298,8 +298,8 @@ func TestKnownHash(t *testing.T) {
 	}
 }
 
-// TestTagNotThere: a version that the repository has no tag for is the error of git, with the
-// module, and nothing is left in the directory of modules.
+// TestTagNotThere: a version that the repository has no tag for is the error of git, with the module, and nothing is left in the directory of modules.
+// covers: VR-2418 VR-2443 VR-2444
 func TestTagNotThere(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -322,8 +322,8 @@ func TestTagNotThere(t *testing.T) {
 	}
 }
 
-// TestWrongHash: a line of vare.sum whose hash is not the one of the files is the error with both
-// hashes; the files are removed again, and vare.sum is not changed.
+// TestWrongHash: a line of vare.sum whose hash is not the one of the files is the error with both hashes; the files are removed again, and vare.sum is not changed.
+// covers: VR-2423 VR-2445
 func TestWrongHash(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -355,6 +355,7 @@ func TestWrongHash(t *testing.T) {
 }
 
 // TestDownloadErrors: what else stops the command, each with its route.
+// covers: VR-2453
 func TestDownloadErrors(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()
@@ -404,6 +405,7 @@ func TestDownloadErrors(t *testing.T) {
 }
 
 // TestUsage: a call that is not "download" is the usage and the exit code 2.
+// covers: VR-2441
 func TestUsage(t *testing.T) {
 	for _, args := range [][]string{{}, {"frob"}, {"download", "x"}} {
 		var out, errOut strings.Builder
@@ -415,6 +417,7 @@ func TestUsage(t *testing.T) {
 }
 
 // TestRepository: where git looks for the repository of a path.
+// covers: VR-2449
 func TestRepository(t *testing.T) {
 	for _, tt := range []struct{ root, path, want string }{
 		{"", "github.com/rm4n0s/units", "https://github.com/rm4n0s/units"},
@@ -512,8 +515,8 @@ func TestFailures(t *testing.T) {
 }
 
 // TestChildEnv: the compiler and git that the tool starts get its environment without the
-// variable of its recording, and with GIT_TERMINAL_PROMPT=0. A program in place of the compiler
-// fails when it gets the variable, or when the prompt of git is not off.
+// variable of its recording, and with GIT_TERMINAL_PROMPT=0. A program in place of the compiler fails when it gets the variable, or when the prompt of git is not off.
+// covers: VR-2448
 func TestChildEnv(t *testing.T) {
 	w := newWorld(t)
 	defer w.end()

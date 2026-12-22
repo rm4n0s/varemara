@@ -2,6 +2,7 @@ package shape
 
 import "testing"
 
+// covers: VR-1297 VR-1298 VR-1299 VR-1300
 func TestSquare(t *testing.T) {
 	cases := [...]struct {
 		name       string

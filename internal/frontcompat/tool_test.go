@@ -11,8 +11,8 @@ import (
 // TestDevToolDump: "varemara dev tool dump" of the compiler that
 // testutil.BuildCompiler makes builds the program the first time and says
 // "built", the second time it says "cached", and a name that is no tool is the
-// error "unknown command" (step 42.1). Each compiler has a cache of its own, so
-// the first call builds.
+// error "unknown command" (step 42.1). Each compiler has a cache of its own, so the first call builds.
+// covers: VR-2247
 func TestDevToolDump(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)

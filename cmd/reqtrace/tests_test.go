@@ -9,8 +9,8 @@ import (
 )
 
 // TestProgramsNameTheirRules: every program of testdata/run and of
-// testdata/errors has a line // covers: in its first comment (step 27.5),
-// and every rule that it names is in the list.
+// testdata/errors has a line // covers: in its first comment (step 27.5), and every rule that it names is in the list.
+// covers: VR-1936 VR-1937
 func TestProgramsNameTheirRules(t *testing.T) {
 	root := filepath.Join("..", "..")
 	text, err := os.ReadFile(listFile)

@@ -33,8 +33,8 @@ func runBench(t *testing.T, args ...string) (int, string, map[string][]string) {
 	return code, stdout.String(), results
 }
 
-// TestBench runs the benchmarks of a package natively: which ones run, and
-// what their lines say.
+// TestBench runs the benchmarks of a package natively: which ones run, and what their lines say.
+// covers: VR-1343
 func TestBench(t *testing.T) {
 	native := []string{"-backend", "native", "-benchtime", "100x"}
 	tests := []struct {
@@ -45,7 +45,7 @@ func TestBench(t *testing.T) {
 	}{
 		{"IndexByte", 0, []string{"BenchmarkIndexByte/64", "BenchmarkIndexByte/8"}, []string{"goos: ", "goarch: ", "pkg: 25.1-bench\n", "PASS\nok  \t25.1-bench\n"}},
 		{"^BenchmarkIndexByte$/^8$|Allocs", 0, []string{"BenchmarkAllocs", "BenchmarkIndexByte/8"}, nil},
-		{"Fails", 1, []string{"BenchmarkFails/not"}, []string{"find_test.vare:77: N = 1\n    find_test.vare:77: N = 100\n    find_test.vare:79: too many\n", "--- FAIL: BenchmarkFails\n", "FAIL\nFAIL\t25.1-bench\n"}},
+		{"Fails", 1, []string{"BenchmarkFails/not"}, []string{"find_test.vare:78: N = 1\n    find_test.vare:78: N = 100\n    find_test.vare:80: too many\n", "--- FAIL: BenchmarkFails\n", "FAIL\nFAIL\t25.1-bench\n"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.pattern, func(t *testing.T) {
@@ -104,8 +104,8 @@ type spinRun struct{ turns, setup, timed, untimed float64 }
 // TestBenchTime: the runner runs the turns that the time asked for needs, and
 // the time that it reports is the time with the timer on. A turn takes 200
 // microseconds, and several times that on a busy machine, so no upper limit
-// here is a fixed time: the turns and the time are held to what the clock of
-// the benchmark itself measured.
+// here is a fixed time: the turns and the time are held to what the clock of the benchmark itself measured.
+// covers: VR-1397
 func TestBenchTime(t *testing.T) {
 	const turn, asked = 200 * time.Microsecond, 20 * time.Millisecond
 	for try := 1; ; try++ {

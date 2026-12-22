@@ -15,8 +15,8 @@ import (
 // writes (SPEC §4.4): a call of strconv.printFloat of the package
 // internal/strconv with the float as a float64 and the bits of its type,
 // which a piece without that package has without a body; a package
-// whose function has another signature is an error of the compiler, and
-// so is a program with a runtime and without the function.
+// whose function has another signature is an error of the compiler, and so is a program with a runtime and without the function.
+// covers: VR-1587
 func TestFloatPrinter(t *testing.T) {
 	const src = "package p\n\ntype Celsius float32\n\nfunc show(x float32, y float64, c Celsius) {\n\tprintln(x, y, c, 0.5)\n}\n"
 	// A program: with a runtime, only what main reaches is lowered.

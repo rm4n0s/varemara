@@ -47,8 +47,8 @@ func runCommand(args ...string) (int, string, string) {
 }
 
 // TestCPUProfileFirstRow: the function that takes the time is the first row of
-// the table, with nearly all of it, on every backend; "go tool pprof -top" reads
-// the file and says the same.
+// the table, with nearly all of it, on every backend; "go tool pprof -top" reads the file and says the same.
+// covers: VR-2416
 func TestCPUProfileFirstRow(t *testing.T) {
 	for _, b := range profileBackends {
 		t.Run(b.name, func(t *testing.T) {
@@ -158,8 +158,8 @@ func pprofTop(t *testing.T, file string, names []string) {
 }
 
 // TestCPUProfileErrors: a call that cannot be answered ends before anything is
-// built, by its route, and a file that cannot be made fails the tests with the
-// message of the program.
+// built, by its route, and a file that cannot be made fails the tests with the message of the program.
+// covers: VR-2396
 func TestCPUProfileErrors(t *testing.T) {
 	t.Run("for every package", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer

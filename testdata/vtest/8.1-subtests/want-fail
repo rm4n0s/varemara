@@ -1,14 +1,14 @@
 --- FAIL: TestRect (0.00s)
     --- FAIL: TestRect/three_by_four (0.00s)
-        shape_test.vare:35: Rect(3, 4) = 7, want 12
-    shape_test.vare:41: the test goes on after a case that failed
+        shape_test.vare:36: Rect(3, 4) = 7, want 12
+    shape_test.vare:42: the test goes on after a case that failed
     --- FAIL: TestRect/fatal (0.00s)
-        shape_test.vare:43: a Fatalf ends the case, not the test above it
+        shape_test.vare:44: a Fatalf ends the case, not the test above it
     --- FAIL: TestRect/deep (0.00s)
         --- FAIL: TestRect/deep/deeper (0.00s)
             --- FAIL: TestRect/deep/deeper/deepest (0.00s)
-                shape_test.vare:49: failed 3 cases down
-            shape_test.vare:51: a case fails with the case below it
-    shape_test.vare:57: the end of TestRect
+                shape_test.vare:50: failed 3 cases down
+            shape_test.vare:52: a case fails with the case below it
+    shape_test.vare:58: the end of TestRect
 FAIL
 FAIL	8.1-subtests

@@ -547,8 +547,8 @@ func TestRoutesDiagnostics(t *testing.T) {
 }
 
 // TestRoutesOfTheLibrary runs "varemara routes" on a package of the standard library, whose
-// directory the loader gives as a path inside the library: the tool took it for a package without
-// tests, ran none and reported that no route of it ran (step 63.5).
+// directory the loader gives as a path inside the library: the tool took it for a package without tests, ran none and reported that no route of it ran (step 63.5).
+// covers: VR-2951
 func TestRoutesOfTheLibrary(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	for _, c := range []struct{ name, dir, pattern string }{

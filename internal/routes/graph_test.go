@@ -78,8 +78,8 @@ func TestGraph(t *testing.T) {
 }
 
 // TestInterfaceValue has a method of an interface as a value: the function
-// that calls the value may run every method behind the interface, also the one
-// of a type that stands in the same package.
+// that calls the value may run every method behind the interface, also the one of a type that stands in the same package.
+// covers: VR-0602 VR-0617 VR-1424
 func TestInterfaceValue(t *testing.T) {
 	g, diags := load(t, "../../testdata/run/14.6-interface-value")
 	if diags.Len() != 0 {
@@ -279,8 +279,8 @@ func TestBranches(t *testing.T) {
 
 // TestPlaces checks the edges that places give the graph (SPEC §8.4,
 // P9): what a resume block calls stands below every function that keeps
-// a place with here(), and not below the function that the block stands
-// in.
+// a place with here(), and not below the function that the block stands in.
+// covers: VR-1448 VR-1449
 func TestPlaces(t *testing.T) {
 	tests := []struct {
 		name string
@@ -318,8 +318,8 @@ func TestPlaces(t *testing.T) {
 	}
 }
 
-// TestResumeTree checks how the tree of a function shows what a resume
-// block passes on: under a line of its own, and in no route.
+// TestResumeTree checks how the tree of a function shows what a resume block passes on: under a line of its own, and in no route.
+// covers: VR-2785 VR-3094
 func TestResumeTree(t *testing.T) {
 	g, diags := load(t, "../../testdata/run/9.1-events")
 	if diags.Len() != 0 {
@@ -339,8 +339,8 @@ func TestResumeTree(t *testing.T) {
 }
 
 // TestCalledLiteral: a function literal that is called where it stands runs
-// there and nowhere else (SPEC §16.1). It is no value that a call of a
-// function value could run, and its call runs no value.
+// there and nowhere else (SPEC §16.1). It is no value that a call of a function value could run, and its call runs no value.
+// covers: VR-0620 VR-3088
 func TestCalledLiteral(t *testing.T) {
 	const program = `package main
 

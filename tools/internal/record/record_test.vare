@@ -64,8 +64,8 @@ func capture(t *testing.T, f func()) string {
 }
 
 // TestStartWithoutTheVariable: with the variable not set, or set to nothing, Start
-// gives the zero Recording, and End does nothing: no file is written and
-// context.fate stays nil.
+// gives the zero Recording, and End does nothing: no file is written and context.fate stays nil.
+// covers: VR-2234
 func TestStartWithoutTheVariable(t *testing.T) {
 	for _, value := range []string{"", "unset"} {
 		if value == "" {

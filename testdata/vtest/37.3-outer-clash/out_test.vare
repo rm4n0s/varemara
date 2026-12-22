@@ -13,6 +13,7 @@ var count = 300
 
 var computed = Helper() * 2
 
+// covers: VR-1507
 func TestSum(t *testing.T) {
 	if got, want := clash.Sum(), 1+10+2+3+4; got != want {
 		t.Errorf("Sum() = %d, want %d", got, want)

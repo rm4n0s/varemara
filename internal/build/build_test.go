@@ -262,8 +262,8 @@ func TestLoad(t *testing.T) {
 }
 
 // TestLoadStd loads packages of a standard library that the test makes:
-// any import path outside the module is looked up there, and a file for
-// another layer to the system is left out (SPEC §4.1).
+// any import path outside the module is looked up there, and a file for another layer to the system is left out (SPEC §4.1).
+// covers: VR-0019
 func TestLoadStd(t *testing.T) {
 	lib := fstest.MapFS{
 		"text/text.vare":             {Data: []byte("package text\n\nimport \"text/internal/low\"\n\nconst Width = low.Width * 2\n")},

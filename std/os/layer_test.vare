@@ -198,6 +198,7 @@ func TestLayerAt(t *testing.T) {
 }
 
 // TestLayerAtCwd: AtCwd stands for the current directory of the process.
+// covers: VR-1620
 func TestLayerAtCwd(t *testing.T) {
 	old, err := Getwd(context.temp)
 	if err != nil {

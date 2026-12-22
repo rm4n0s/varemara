@@ -35,6 +35,7 @@ func isClaim(sentence string) bool {
 }
 
 // TestIsClaim: sentences that are hits and sentences that are not.
+// covers: VR-1909
 func TestIsClaim(t *testing.T) {
 	tests := []struct {
 		sentence string

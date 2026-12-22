@@ -21,8 +21,8 @@ import (
 const buildData = "../../testdata/build/"
 
 // TestBuildCommand runs "varemara build": the program is written to the
-// file of -o, or to a file with the name of the directory, and nothing is
-// printed.
+// file of -o, or to a file with the name of the directory, and nothing is printed.
+// covers: VR-1355
 func TestBuildCommand(t *testing.T) {
 	work := t.TempDir()
 	out := filepath.Join(work, "named")
@@ -75,8 +75,8 @@ func TestBuildCommand(t *testing.T) {
 }
 
 // TestRunCommand runs "varemara run": the exit code of the program is the
-// exit code of the command, and the diagnostics of a program with a
-// mistake go to stderr with the exit code 1.
+// exit code of the command, and the diagnostics of a program with a mistake go to stderr with the exit code 1.
+// covers: VR-1356
 func TestRunCommand(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -134,8 +134,8 @@ func TestCPUFlag(t *testing.T) {
 	}
 }
 
-// TestCPUFeaturesOfTheFlag checks that -cpu takes every feature of SPEC §5.4,
-// and that one of another kind of processor than the target's does nothing.
+// TestCPUFeaturesOfTheFlag checks that -cpu takes every feature of SPEC §5.4, and that one of another kind of processor than the target's does nothing.
+// covers: VR-0393 VR-0403
 func TestCPUFeaturesOfTheFlag(t *testing.T) {
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the features wanted here are those of x86-64")
@@ -157,8 +157,8 @@ func TestCPUFeaturesOfTheFlag(t *testing.T) {
 	}
 }
 
-// TestDebugFlags checks who writes debug information (SPEC §25.5): build does
-// unless it is told not to, run and test do not unless they are told to.
+// TestDebugFlags checks who writes debug information (SPEC §25.5): build does unless it is told not to, run and test do not unless they are told to.
+// covers: VR-2345
 func TestDebugFlags(t *testing.T) {
 	tests := []struct {
 		args []string
@@ -185,8 +185,8 @@ func TestDebugFlags(t *testing.T) {
 	}
 }
 
-// TestBuildDebugSections builds with the command: the program has the sections
-// of a debugger by default, and none with -no-debug.
+// TestBuildDebugSections builds with the command: the program has the sections of a debugger by default, and none with -no-debug.
+// covers: VR-1410
 func TestBuildDebugSections(t *testing.T) {
 	if runtime.GOOS+"/"+runtime.GOARCH != "linux/amd64" {
 		t.Skip("the native backend writes programs for linux/amd64")

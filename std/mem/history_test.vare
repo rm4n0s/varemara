@@ -313,8 +313,8 @@ func TestHistoryCapacityTwo(t *testing.T) {
 	counts(t, "all", a, 0, 0, 3)
 }
 
-// TestHistoryForeign: an address that is no block is unknown, with
-// nothing but the route of the operation.
+// TestHistoryForeign: an address that is no block is unknown, with nothing but the route of the operation.
+// covers: VR-2526
 func TestHistoryForeign(t *testing.T) {
 	a := newHistory(t, 2, context.allocator)
 	defer a.Destroy()
@@ -355,8 +355,8 @@ func TestHistoryForeign(t *testing.T) {
 	free(list)
 }
 
-// TestHistoryInterior: an address inside a live block gives the offset
-// and the allocation of that block, and the block stays.
+// TestHistoryInterior: an address inside a live block gives the offset and the allocation of that block, and the block stays.
+// covers: VR-2524 VR-2521
 func TestHistoryInterior(t *testing.T) {
 	a := newHistory(t, 8, context.allocator)
 	defer a.Destroy()

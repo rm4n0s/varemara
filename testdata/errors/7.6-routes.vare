@@ -1,5 +1,5 @@
 // What the checker says about routes in the source and about a switch on an error (step 7.6, SPEC §8.6, §9.5).
-// covers: VR-0612 VR-0727 VR-0728 VR-0736
+// covers: VR-0612 VR-0727 VR-0728 VR-0736 VR-0596 VR-0597 VR-0601 VR-0605 VR-0607
 package main
 
 type Repo struct{}

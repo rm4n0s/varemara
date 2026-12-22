@@ -1,9 +1,9 @@
 --- FAIL: TestPop (0.00s)
-    stack_test.vare:27: Pop() = 1, want 2
-    stack_test.vare:29: the stack has 1 items left
-    stack_test.vare:30: two lines:
+    stack_test.vare:28: Pop() = 1, want 2
+    stack_test.vare:30: the stack has 1 items left
+    stack_test.vare:31: two lines:
         the second is below the first
-    stack_test.vare:31: a test that failed goes on until it ends
+    stack_test.vare:32: a test that failed goes on until it ends
 --- FAIL: TestFail (0.00s)
 FAIL
 FAIL	8.1-fail

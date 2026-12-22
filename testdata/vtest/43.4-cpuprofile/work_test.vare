@@ -18,6 +18,7 @@ func burn(d time.Duration) {
 	}
 }
 
+// covers: VR-2381 VR-2399
 func TestBurn(t *testing.T) {
 	burn(600 * time.Millisecond)
 	if Hot(10) == Cold(10) {

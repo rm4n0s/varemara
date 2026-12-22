@@ -2,7 +2,7 @@
 //
 //vare:include <math.h>
 package cdecls
-// covers: VR-0059 VR-1237
+// covers: VR-0059 VR-1237 VR-1168 VR-1251
 //vare:extern M_PI
 var Pi float64
 

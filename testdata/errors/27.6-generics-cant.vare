@@ -1,0 +1,45 @@
+// In generic code a call of a method that cannot fail may be written in the
+// forms of a call that can (SPEC §5.3, P65): of a type argument, of an
+// interface and as a method expression, in a generic function, a method of a
+// generic type and a function literal in one.
+// covers: VR-0326 VR-0330
+package main
+
+type Sink interface {
+	Write(p []byte) int cant
+}
+
+type Buffer struct{}
+
+func (b *Buffer) Write(p []byte) int { return len(p) }
+
+func write[W Sink](w W, p []byte) cant {
+	try w.Write(p)
+	n, err := w.Write(p)
+	_, _ = n, err
+	try W.Write(w, p)
+	var s Sink = w
+	try s.Write(p)
+	f := func() cant {
+		try w.Write(p)
+	}
+	try f()
+}
+
+type Writer[W Sink] struct{ w W }
+
+func (x *Writer[W]) Put(p []byte) cant {
+	try x.w.Write(p)
+}
+
+func plain(b *Buffer, p []byte) cant {
+	try b.Write(p) // ERROR "try of b.Write(p), which cannot fail"
+}
+
+func main() {
+	var b Buffer
+	_ = write(&b, nil)
+	x := Writer[*Buffer]{&b}
+	_ = x.Put(nil)
+	_ = plain(&b, nil)
+}

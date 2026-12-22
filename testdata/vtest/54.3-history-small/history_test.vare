@@ -6,8 +6,8 @@ package small
 
 import "testing"
 
-// Three blocks are freed, so the first one has left the ring when it is
-// freed again: nothing is known of it.
+// Three blocks are freed, so the first one has left the ring when it is freed again: nothing is known of it.
+// covers: VR-2523
 func TestEvicted(t *testing.T) {
 	a := new(int)
 	b := new(int)

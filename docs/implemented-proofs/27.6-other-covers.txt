@@ -1,0 +1,107 @@
+Step 27.6: the other tests name their rules, and the gaps are listed
+====================================================================
+
+The results: go test -json -p 4 -timeout 0 ./... (scripts/trace.sh), whose capped run of 6 GB was
+ended by the kernel for memory inside internal/e2e after 3 h 38 min; then, on the same tree,
+go test -json ./internal/build -run 'TestTool|TestCleanCacheOfTools' (after the fix of M45),
+go test -json -p 1 -parallel 3 ./internal/e2e -run '^(TestRun|TestVaremaraTests)$' (TestRun whole; stopped while it ran TestVaremaraTests),
+and go test -json -p 1 -parallel 8 ./internal/e2e -run '^TestVaremaraTests$' (2 h 33 min, under 13 GB).
+The four outputs are joined in that order; the report takes the last result of a test.
+$ wc -l < $JSON; grep -c '"Action":"fail"' $JSON; grep '"Action":"fail"' $JSON | grep -o '"Test":"[^"]*"'
+79007
+2
+"Test":"TestToolPackage"
+(TestToolPackage of internal/build failed before M45's fix 13f4f624 and passed after it.)
+
+1. Before: step 27.5 (24820cd3), its report over the same results.
+
+$ git grep -h '// covers:' 24820cd3 | tr ' ' '\n' | grep -c '^V[RL]-'   (names)
+1891
+$ (the report of 24820cd3 over the same results; open.tsv of 24820cd3 has its header alone)
+exit 1
+rules: 3300 (3300 in force, 0 withdrawn)
+front end: 186 of 1439 have a test
+native:    662 of 1729
+C:         665 of 1781
+open (open.tsv of 24820cd3): 0: 0 of the front end, 0 native, 0 C
+lines of gaps: 3436
+
+2. After.
+
+$ git grep -h '// covers:' | tr ' ' '\n' | grep -c '^V[RL]-'   (names)
+2896
+$ git diff --stat 24820cd3 | tail -1
+ 251 files changed, 7287 insertions(+), 3764 deletions(-)
+$ scripts/trace.sh -from $JSON
+rules: 3300 (3300 in force, 0 withdrawn)
+front end: 898 of 1439 have a test
+native:    787 of 1729
+C:         784 of 1781
+open (docs/qualification/open.tsv): 2480: 541 of the front end, 942 native, 997 C
+exit 0
+$ cut -f3 docs/qualification/open.tsv | sort | uniq -c | sort -rn   (the reasons)
+   2240 no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
+     41 waits for step 31.4 (the panic handler)
+     35 waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs)
+     29 waits for M28 (strict C)
+     27 waits for M31 (the safety profile, steps 31.1 to 31.3)
+     22 waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
+     20 waits for M30 (translation validation)
+     19 waits for M29 (the checked mode, steps 29.1 to 29.5)
+     15 waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
+      9 waits for steps 29.6 to 29.11 (random programs and mutants)
+      6 waits for steps 29.4 and 29.5 (the encodings and the rewrite rules)
+      6 waits for M34 to M52 (the targets of §23, on machines that this one is not)
+      5 waits for step 32.6
+      3 waits for steps 32.4 and 32.5 (releases and two toolchains)
+      3 waits for M46 (WebAssembly)
+
+3. Deliberate breakages, each made, seen failing, and taken back.
+
+(a) A gap that open.tsv no longer lists: the report ends with 1.
+$ (open.tsv without its line for VL-0004	native) scripts/trace.sh -from $JSON | tail -1
+exit status 1
+VL-0004 (§5.4) native: no test that passed, and not in the list of open ones
+exit 1
+
+(b) A rule that a test covers put into open.tsv: the report ends with 1.
+$ (open.tsv with VR-0281, which testdata/errors/27.6-generics.vare covers) scripts/trace.sh -from $JSON | tail -1
+exit status 1
+VR-0281 (§5.3) front end: in the list of open ones (waits for nothing), and covered by testdata/errors/27.6-generics.vare
+exit 1
+
+(c) The tests of the assembler counted for the native backend alone: TestCoveredFor fails.
+$ go test ./cmd/reqtrace -run 'TestCoveredFor|TestReport$'
+--- FAIL: TestReport (0.02s)
+    --- FAIL: TestReport/the_tree_as_it_is (0.00s)
+        report_test.go:71: got
+        report_test.go:95: TRACE.md has no row "| VR-0015 | 14.3 | front | `internal/asm.TestZ` |  |  |":
+    --- FAIL: TestReport/every_gap_open,_and_nothing_open_that_is_covered (0.01s)
+        report_test.go:68: exit code 1, want 0
+        report_test.go:71: got
+--- FAIL: TestCoveredFor (0.00s)
+
+(d) A mark of a new program of testdata/errors that the checker does not say: TestErrorFiles fails.
+$ go test ./internal/types -run 'TestErrorFiles/errors/27.6-generics.vare'
+        errors_test.go:28: ../../testdata/errors/27.6-generics.vare:122: no diagnostic with "in call to Make, cannot guess T"; the line has: in call to Make, cannot infer T (write the type arguments: Make[...](...))
+        errors_test.go:28: ../../testdata/errors/27.6-generics.vare:122: unexpected diagnostic: in call to Make, cannot infer T (write the type arguments: Make[...](...))
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types	0.183s
+FAIL
+
+4. After the breakages were taken back.
+
+$ git status --short docs/qualification/open.tsv cmd/reqtrace/report.go testdata/errors/27.6-generics.vare   (only what the step changes)
+M  cmd/reqtrace/report.go
+M  docs/qualification/open.tsv
+A  testdata/errors/27.6-generics.vare
+$ scripts/trace.sh -from $JSON | head -5
+rules: 3300 (3300 in force, 0 withdrawn)
+front end: 898 of 1439 have a test
+native:    787 of 1729
+C:         784 of 1781
+open (docs/qualification/open.tsv): 2480: 541 of the front end, 942 native, 997 C
+exit 0
+$ go test -race ./cmd/reqtrace; go test ./internal/types -run TestErrorFiles
+ok  	github.com/rm4n0s/varemara/cmd/reqtrace	4.065s
+ok  	github.com/rm4n0s/varemara/internal/types	24.991s

@@ -283,8 +283,8 @@ func TestStructIdentity(t *testing.T) {
 }
 
 // TestNoStepDirective checks "//vare:nostep" above a package clause (SPEC §4.5): a
-// package of the standard library may have it, and its functions are then no steps of a
-// route (SPEC P30); any other package may not.
+// package of the standard library may have it, and its functions are then no steps of a route (SPEC P30); any other package may not.
+// covers: VR-0062
 func TestNoStepDirective(t *testing.T) {
 	tests := []struct {
 		name   string

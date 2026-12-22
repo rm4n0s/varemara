@@ -1,0 +1,88 @@
+// Declarations of functions (SPEC §6): methods as values, default values,
+// the tags of cant and grows, interfaces whose methods have cant, and init.
+// covers: VR-0420 VR-0431 VR-0442 VR-0443 VR-0447 VR-0449 VR-0450
+// covers: VR-0453 VR-0454 VR-0458 VR-0460 VR-0465 VR-0466 VR-0470
+package main
+
+type Point struct{ x int }
+
+func (p Point) Get() int { return p.x }
+
+var hidden = 7
+
+func scaled(a int, b int = hidden) int { return a * b }
+
+func wrong(a int, b int = a) int { return b } // ERROR "undefined: a"
+
+func find(k int) int cant NotFound {
+	if k < 0 {
+		fail NotFound("negative")
+	}
+	return k
+}
+
+func lookup(k int) int cant NotFound {
+	if k > 9 {
+		fail NotFound("too big")
+	}
+	return k
+}
+
+func both(n int) cant n { // ERROR "the tag n has the name of a parameter"
+	fail n("x")
+}
+
+func twice() cant Gone, Gone { // ERROR "Gone is listed twice after cant"
+	fail Gone("x")
+}
+
+func literal() cant {
+	f := func(k int) cant Missing {
+		if k == 0 {
+			fail Missing("zero")
+		}
+	}
+	try f(1)
+	fail Missing("outside") // ERROR "fail: Missing is not in the cant list of literal"
+}
+
+type Sink interface {
+	Write(p []byte) int cant
+}
+
+type Quiet interface {
+	Write(p []byte) int
+}
+
+type Buffer struct{}
+
+func (b *Buffer) Write(p []byte) int { return len(p) }
+
+func init() {}
+
+func init() {}
+
+func init() grows Started {
+	grow Started()
+}
+
+func init(n int) {} // ERROR "func init must have no arguments and no return values"
+
+func main() {
+	p := Point{1}
+	f := p.Get
+	g := Point.Get
+	_ = f() + g(p)
+	_ = scaled(2)
+	_ = scaled(2, 3)
+	_, _ = find(1)
+	_, _ = lookup(1)
+	_ = both(1)
+	_ = twice()
+	_ = literal()
+	var b Buffer
+	var s Sink = &b
+	var q Quiet = &b
+	s = q
+	_ = s
+}

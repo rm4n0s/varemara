@@ -121,11 +121,11 @@ func f(a any) {
 	}
 }
 
-// TestReturnedAddress checks what a return statement may not return: the
-// address of a variable of the function or of a literal, and, from step
+// TestReturnedAddress checks what a return statement may not return: the address of a variable of the function or of a literal, and, from step
 // 53.7 on, a slice literal and a slice of an array of the function, also
 // through an address that stands in front of the array (SPEC §11.2). Each case is a function of its own; want is a part of its one
 // diagnostic, or empty when the function is right.
+// covers: VR-0974
 func TestReturnedAddress(t *testing.T) {
 	const (
 		literal = "cannot return a slice literal: its elements are a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with make"

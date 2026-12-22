@@ -1,0 +1,85 @@
+// Types and expressions (SPEC §4.2, §5, §5.1, §5.2, §5.4, §11.2): what a
+// program may write and the diagnostics of what it may not.
+// covers: VR-0029 VR-0095 VR-0106 VR-0118 VR-0170 VR-0176 VR-0179 VR-0180
+// covers: VR-0209 VR-0217 VR-0226 VR-0228 VR-0272 VR-0273 VR-0358 VR-0368
+// covers: VR-0372 VR-0975
+package main
+
+import (
+	"simd"
+	"strings"
+)
+
+type Node struct {
+	value int   `json:"value"`
+	next  *Node `json:"-"`
+}
+
+type A struct{ f int }
+
+type B struct{ f int }
+
+type C struct {
+	A
+	B
+}
+
+type IntHeap []int
+
+type Shape interface{ Area() int }
+
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+func counter() func() int {
+	n := 0
+	return func() int { // ERROR "cannot return a closure that uses local variables"
+		n++
+		return n
+	}
+}
+
+func later() {
+	n := 0
+	f := func() { n++ }
+	f()
+}
+
+func main() {
+	var z complex128 = 0123i
+	_ = z == 123i
+	s := "abc"
+	b := []byte(s) // ERROR "strings.Bytes"
+	var bs []byte
+	t := string(bs) // ERROR "use strings.FromBytes"
+	r := []rune(s)  // ERROR "strings.Runes"
+	_ = strings.Bytes(s, context.allocator)
+	_, _, _ = b, t, r
+	var a [dynamic]int
+	a = append(a, 1)
+	c := append(a, 2) // ERROR "append"
+	_ = c
+	v := a[:]
+	_ = v
+	x := C{}
+	_ = x.f // ERROR "ambiguous selector x.f"
+	_ = x.A.f
+	h := &IntHeap{2, 1, 5}
+	_ = h
+	var sh Shape = Square{2}
+	_ = sh.Area()
+	_ = sh == nil
+	later()
+	_ = counter()
+	f := simd.F32x4{1, 2, 3, 4}
+	g := simd.F32x4{}
+	k := simd.F32x4{1, 2} // ERROR "simd.F32x4"
+	_ = f * simd.SplatF32x4(2)
+	_ = f * 2 // ERROR "no operator takes a vector and a number"
+	_, _ = g, k
+	load := simd.LoadU8x16 // ERROR "must be called"
+	_ = load
+	w := [3]int{1, 2, 3}[:] // ERROR "slice of unaddressable value"
+	_ = w
+}

@@ -16,8 +16,8 @@ import (
 // included, "varemara dev ast" and "dump ast" of the front end in Varemara give
 // the same bytes on the standard output (the tree) and on the standard error
 // output (the diagnostics), and the same exit code (step 42.2). A file under
-// testdata/errors whose mistakes are all of types parses without a diagnostic in
-// both.
+// testdata/errors whose mistakes are all of types parses without a diagnostic in both.
+// covers: VR-2252
 func TestAST(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
@@ -245,8 +245,8 @@ func TestASTNesting(t *testing.T) {
 }
 
 // TestDumpProgramTests runs the tests of the program tools/internal/dump itself
-// (its file main_test.vare), which no other harness reaches: "dump ast" under the
-// tracking allocator leaves no block (step 42.2).
+// (its file main_test.vare), which no other harness reaches: "dump ast" under the tracking allocator leaves no block (step 42.2).
+// covers: VR-2252
 func TestDumpProgramTests(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)

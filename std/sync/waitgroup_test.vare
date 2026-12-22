@@ -87,6 +87,7 @@ func TestWaitGroupAlign(t *testing.T) {
 	all.Wait()
 }
 
+// covers: VR-1088
 func TestWaitGroupGo(t *testing.T) {
 	wg := &WaitGroup{}
 	var i int

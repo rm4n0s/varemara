@@ -68,8 +68,8 @@ func cachedBuild(t *testing.T, opts Options) ([]byte, bool) {
 }
 
 // TestCache builds a program, changes something, and builds it again: the
-// cache serves the second build only when nothing that the first one looked
-// at has changed, and what it serves is what the build would give.
+// cache serves the second build only when nothing that the first one looked at has changed, and what it serves is what the build would give.
+// covers: VR-1465
 func TestCache(t *testing.T) {
 	nativeOnly(t)
 	edit := func(name, content string) func(t *testing.T, app string, opts *Options) {
@@ -194,8 +194,8 @@ func TestCacheMistakes(t *testing.T) {
 	}
 }
 
-// TestCacheUnwritable builds with a cache that cannot be written, and one
-// whose place is a file: the program is built as without one.
+// TestCacheUnwritable builds with a cache that cannot be written, and one whose place is a file: the program is built as without one.
+// covers: VR-1414 VR-1467
 func TestCacheUnwritable(t *testing.T) {
 	nativeOnly(t)
 	app := cacheProgram(t)
@@ -213,8 +213,8 @@ func TestCacheUnwritable(t *testing.T) {
 }
 
 // TestCacheTests builds the tests of a package: the entry is not that of the
-// program, and a test file is an input of it. A package of the standard
-// library is tested with the library of its tree, whose files are inputs.
+// program, and a test file is an input of it. A package of the standard library is tested with the library of its tree, whose files are inputs.
+// covers: VR-1305
 func TestCacheTests(t *testing.T) {
 	nativeOnly(t)
 	app := cacheProgram(t)
@@ -283,6 +283,7 @@ func TestCacheTrim(t *testing.T) {
 }
 
 // TestLocalCache finds the cache beside the vare.mod.
+// covers: VR-1385
 func TestLocalCache(t *testing.T) {
 	app := cacheProgram(t)
 	want := filepath.Join(filepath.Dir(app), LocalCacheDir)
@@ -326,8 +327,8 @@ func TestCompilerID(t *testing.T) {
 }
 
 // TestCacheLibraryProgram builds a program of the library inside the
-// compiler: its entry has no inputs, since the compiler is all that it was
-// made of, and another compiler has another entry.
+// compiler: its entry has no inputs, since the compiler is all that it was made of, and another compiler has another entry.
+// covers: VR-1413
 func TestCacheLibraryProgram(t *testing.T) {
 	nativeOnly(t)
 	const path = "destiny/cmd/destiny"

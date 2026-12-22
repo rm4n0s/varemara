@@ -186,6 +186,7 @@ func TestBasic(t *testing.T) {
 }
 
 // The order of the streams, a stream added twice and records that come twice change nothing.
+// covers: VR-2734 VR-2916
 func TestOrderAndDuplicates(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -223,8 +224,8 @@ func TestOrderAndDuplicates(t *testing.T) {
 	}
 }
 
-// A test that fails after its checks succeeded credits nothing: what it executed and asserted is
-// labelled with its status, and the rows lose what only it gave.
+// A test that fails after its checks succeeded credits nothing: what it executed and asserted is labelled with its status, and the rows lose what only it gave.
+// covers: VR-2908
 func TestFailedAfterAssertion(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -268,8 +269,8 @@ outcome-route 2 1 0 complete
 	}
 }
 
-// A case: it credits under the name of its test and its own, with the number of its occurrence
-// when it has the name of one before it; the case of a test that failed credits nothing.
+// A case: it credits under the name of its test and its own, with the number of its occurrence when it has the name of one before it; the case of a test that failed credits nothing.
+// covers: VR-2909
 func TestCases(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -319,8 +320,8 @@ done
 	}
 }
 
-// A stream that was cut: the runs that ended before the cut count, the rest is no evidence, and the
-// evidence is not whole.
+// A stream that was cut: the runs that ended before the cut count, the rest is no evidence, and the evidence is not whole.
+// covers: VR-2906 VR-2918 VR-3038
 func TestTruncated(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -383,8 +384,8 @@ outcome-route 2 1 1 partial
 	m2.Free()
 }
 
-// A stream of another version, build, package or program, and one that is not of the format, are
-// refused: no evidence of them is counted.
+// A stream of another version, build, package or program, and one that is not of the format, are refused: no evidence of them is counted.
+// covers: VR-2907
 func TestRefused(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -443,8 +444,8 @@ func TestRefused(t *testing.T) {
 	}
 }
 
-// What a check credits: a query that names every step of the route, from its entry to the tag; not a query that starts inside the name of a step, and the tag by the rules of the ledger;
-// for an error, only what the same run executed; for a copy of a leaf, what the leaf executed.
+// What a check credits: a query that names every step of the route, from its entry to the tag; not a query that starts inside the name of a step, and the tag by the rules of the ledger; for an error, only what the same run executed; for a copy of a leaf, what the leaf executed.
+// covers: VR-2912 VR-2914
 func TestCredit(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -495,8 +496,8 @@ end 1 pass
 }
 
 // What ran in a selected package and is no item of the inventory is listed with its reason and counts
-// nothing; a leaf read back and a leaf that the stream does not know
-// credit nothing either.
+// nothing; a leaf read back and a leaf that the stream does not know credit nothing either.
+// covers: VR-2801 VR-2802 VR-2917 VR-3083
 func TestUnmatched(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -658,8 +659,8 @@ func TestLongRoutes(t *testing.T) {
 	}
 }
 
-// Each row of each package and of each function has no more asserted items than executed ones,
-// and no more executed than possible.
+// Each row of each package and of each function has no more asserted items than executed ones, and no more executed than possible.
+// covers: VR-2732
 func TestRowsAreSubsets(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -687,8 +688,8 @@ func TestRowsAreSubsets(t *testing.T) {
 
 // Two tests that give a function another reader each run two routes through its open call (§28.9,
 // step 63.6): both stand below the open route with their own tests and checks, the open route has
-// the tests of both, and the number of the possible routes is what it was. A method of another name
-// is not behind the call, and a route whose tag a function with no step declares is.
+// the tests of both, and the number of the possible routes is what it was. A method of another name is not behind the call, and a route whose tag a function with no step declares is.
+// covers: VR-3095 VR-3096 VR-3097 VR-3098
 func TestOpenRoutes(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -770,8 +771,8 @@ error-route m/p.Each -> m/p.one : One
 
 // What tests ran through a call of what is passed in, for outcomes (§28.9, step 63.10): no search gives
 // a route for it and no count has one. An outcome that a test ran through the call adds the open route,
-// with the outcome below it and the tests and the check of both; one behind a call that the source
-// names is not taken for it; a run that failed adds nothing that is credited.
+// with the outcome below it and the tests and the check of both; one behind a call that the source names is not taken for it; a run that failed adds nothing that is credited.
+// covers: VR-3104
 func TestPassedIn(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()
@@ -886,12 +887,12 @@ outcome-route m/p.Save -> m/p.Log.Write -> os.File.Write : Written
 }
 
 // The entries that the tests ran (§28.9, step 63.7), over an inventory written here: the steps of test
-// files and of packages that are not selected are in front of the entry and not in the route; an
-// error that goes on through a function is no route of the function below it; what main handles is
+// files and of packages that are not selected are in front of the entry and not in the route; an error that goes on through a function is no route of the function below it; what main handles is
 // written from main; what a function was given and ran through an open call is below that call, and the
 // route that starts at the function ran too; a worker's error that another function took over is the worker's route; a
 // run that goes through a function twice (Loop), and one from an entry whose search stopped (Big), are no
 // shorter route, though the end of each is one; and what no walk found is asked for by Entered.
+// covers: VR-3059 VR-3081
 func TestEntries(t *testing.T) {
 	ar := arena(t)
 	defer ar.Destroy()

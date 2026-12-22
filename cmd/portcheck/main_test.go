@@ -15,8 +15,8 @@ import (
 const data = "../../testdata/portcheck/"
 
 // TestPortcheck runs the command on a fake pair of packages: a Go
-// package with a name of every kind, and two ports of it, one with
-// mistakes and one without.
+// package with a name of every kind, and two ports of it, one with mistakes and one without.
+// covers: VR-1681
 func TestPortcheck(t *testing.T) {
 	tests := []struct {
 		name     string

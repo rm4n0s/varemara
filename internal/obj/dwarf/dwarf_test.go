@@ -310,6 +310,7 @@ func rulesOf(t *testing.T, data []byte, low uint64) map[uint64]string {
 	return nil
 }
 
+// covers: VR-2366
 func TestFrames(t *testing.T) {
 	s := sections(t, sample())[FrameSection].Data
 	tests := []struct {
@@ -333,6 +334,7 @@ func TestFrames(t *testing.T) {
 	}
 }
 
+// covers: VR-1499 VR-2367
 func TestWideFrames(t *testing.T) {
 	p := &Program{Name: "a.vare", Files: []string{"a.vare"}, Funcs: []Func{{
 		Name: "f", File: 0, Line: 1, Low: 0, High: 0x200,
@@ -516,8 +518,8 @@ func TestVars(t *testing.T) {
 }
 
 // TestTypes reads the types of the variables back with the package of Go that
-// reads DWARF: the kinds, the names, the sizes and the members, a struct that
-// points to itself, a typedef and an array.
+// reads DWARF: the kinds, the names, the sizes and the members, a struct that points to itself, a typedef and an array.
+// covers: VR-2360
 func TestTypes(t *testing.T) {
 	d := open(t, varsSample())
 	r := d.Reader()
@@ -580,8 +582,8 @@ func TestTypes(t *testing.T) {
 	}
 }
 
-// TestBlocks is the nesting of ranges on its own: equal ranges share a block,
-// and a range that crosses the one that holds it is cut.
+// TestBlocks is the nesting of ranges on its own: equal ranges share a block, and a range that crosses the one that holds it is cut.
+// covers: VR-2357
 func TestBlocks(t *testing.T) {
 	v := func(name string, low, high uint64) Var { return Var{Name: name, Low: low, High: high} }
 	blocks := blocksOf([]Var{

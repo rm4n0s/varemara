@@ -234,8 +234,8 @@ func TestNoStepTree(t *testing.T) {
 }
 
 // TestNoStepGrows checks what "varemara grows" shows of a function that
-// calls a package with //vare:nostep: the outcomes of the package stand
-// below the function that called.
+// calls a package with //vare:nostep: the outcomes of the package stand below the function that called.
+// covers: VR-0624
 func TestNoStepGrows(t *testing.T) {
 	set := source.NewSet()
 	var diags source.Diagnostics

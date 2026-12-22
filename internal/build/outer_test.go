@@ -233,8 +233,8 @@ func TestOuterBenchmarks(t *testing.T) {
 	}
 }
 
-// TestOuterCycle: the package under test and its own test files cannot import
-// a package that imports the package, also when the outer test package may.
+// TestOuterCycle: the package under test and its own test files cannot import a package that imports the package, also when the outer test package may.
+// covers: VR-1306
 func TestOuterCycle(t *testing.T) {
 	root := writeTree(t, map[string]string{
 		"vare.mod":       "module example.com/m\n",
@@ -290,10 +290,10 @@ func libraryTree(t *testing.T, files map[string]string) string {
 	return root
 }
 
-// TestOuterOfTheLibrary runs the tests of the outer test package of a
-// package of the library which a test file of the package itself cannot
+// TestOuterOfTheLibrary runs the tests of the outer test package of a package of the library which a test file of the package itself cannot
 // have: the runtime and one that it imports, and one with //vare:nostep, whose
 // outer test package has functions that are steps of a route (SPEC §12.3).
+// covers: VR-1307
 func TestOuterOfTheLibrary(t *testing.T) {
 	needCC(t)
 	relay, err := os.ReadFile(testdata + "nostep/lib/relay/relay.vare")

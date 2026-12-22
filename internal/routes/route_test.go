@@ -94,8 +94,8 @@ func TestEachRoute(t *testing.T) {
 	}
 }
 
-// TestEachRouteLimit checks that the limit counts routes by their
-// functions: twice has two routes that Routes writes as one.
+// TestEachRouteLimit checks that the limit counts routes by their functions: twice has two routes that Routes writes as one.
+// covers: VR-2777
 func TestEachRouteLimit(t *testing.T) {
 	g, set := loadSet(t, "testdata/each")
 	twice := find(t, g, "twice")

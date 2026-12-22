@@ -83,6 +83,7 @@ func do(args ...string) (code int, stdout, stderr string) {
 	return code, out.String(), errOut.String()
 }
 
+// covers: VR-1369
 func TestFlagsAndExitCodes(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -131,6 +132,7 @@ func TestFlagsAndExitCodes(t *testing.T) {
 	}
 }
 
+// covers: VR-2267
 func TestPatterns(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -386,8 +388,8 @@ func TestOutOfMemory(t *testing.T) {
 // The package of TestOwnershipCommand: a valid contract and one that names a number.
 const contracted = "package o\n\n// vet:borrow data\n// vet:result 1 borrow data\nfunc Tail(data []byte) []byte { return data[1:] }\n\n// vet:own n\nfunc Count(n int) int { return n }\n"
 
-// TestOwnershipCommand: the check ownership of SPEC §27.5 through the command, by default and by
-// name; a contract that is fixed is no finding.
+// TestOwnershipCommand: the check ownership of SPEC §27.5 through the command, by default and by name; a contract that is fixed is no finding.
+// covers: VR-2570 VR-2648 VR-2653 VR-2675 VR-2689
 func TestOwnershipCommand(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -429,8 +431,8 @@ const (
 
 // TestMissingOwnershipCommand: the audit through the command (step 59.4): the packages that the
 // patterns select and not those they import, overlapping patterns, the exit codes before and
-// after the annotation, nothing of it in the default run, the same output twice, and the audit
-// with ownership.
+// after the annotation, nothing of it in the default run, the same output twice, and the audit with ownership.
+// covers: VR-2706 VR-2712 VR-2725
 func TestMissingOwnershipCommand(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()
@@ -473,8 +475,8 @@ func TestMissingOwnershipCommand(t *testing.T) {
 	}
 }
 
-// TestRecordingMissingOwnership: one Found of the recording for each finding of the audit, with
-// its check and its line.
+// TestRecordingMissingOwnership: one Found of the recording for each finding of the audit, with its check and its line.
+// covers: VR-2302 VR-2706 VR-2708 VR-2727
 func TestRecordingMissingOwnership(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()

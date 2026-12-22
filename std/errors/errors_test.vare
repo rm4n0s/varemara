@@ -192,6 +192,7 @@ func reduced() cant Low {
 	fail Low("no memory for the error", n: 1)
 }
 
+// covers: VR-0702 VR-0743
 func TestReduced(t *testing.T) {
 	err := reduced()
 	if err.Full() {
@@ -563,6 +564,7 @@ func long(n int) string {
 	return strings.Concat(context.temp, head, filler, tail)
 }
 
+// covers: VR-0801
 func TestLimits(t *testing.T) {
 	tests := []struct {
 		name string

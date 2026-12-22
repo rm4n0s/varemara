@@ -15,16 +15,16 @@ func twice(p *int) {
 }
 
 // A block that is freed twice from one function, and an address that was
-// never a block. Without -mem-history the report has "bad free" for both
-// (testdata/vtest/8.2-leak); here the first is a double free.
+// never a block. Without -mem-history the report has "bad free" for both (testdata/vtest/8.2-leak); here the first is a double free.
+// covers: VR-2523 VR-2513
 func TestDoubleFree(t *testing.T) {
 	twice(new(int))
 	var local int
 	free(&local)
 }
 
-// A free of a block that FreeAll gave back: another reason than the
-// first test.
+// A free of a block that FreeAll gave back: another reason than the first test.
+// covers: VR-2519
 func TestFreeAfterFreeAll(t *testing.T) {
 	p := new([4]int)
 	p[0] = 1
@@ -32,16 +32,16 @@ func TestFreeAfterFreeAll(t *testing.T) {
 	free(p)
 }
 
-// An address inside a block in use: its offset and its allocation. The
-// block is freed afterwards, so that it is no leak.
+// An address inside a block in use: its offset and its allocation. The block is freed afterwards, so that it is no leak.
+// covers: VR-2524 VR-2521
 func TestInterior(t *testing.T) {
 	p := new([4]int)
 	context.allocator.Free(unsafe.Add(unsafe.Pointer(p), 8))
 	free(p)
 }
 
-// A resize of a block that was freed, and a resize of an address that
-// never was a block.
+// A resize of a block that was freed, and a resize of an address that never was a block.
+// covers: VR-2525
 func TestBadResize(t *testing.T) {
 	p := new(int)
 	free(p)

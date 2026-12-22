@@ -36,8 +36,8 @@ func buildFiles(t *testing.T, cc string, files map[string]string) (*Result, []st
 
 // TestCDirectives checks the diagnostics at the directives for C above a
 // package clause: a program of testdata/errors cannot mark such a line, which
-// is a comment as a whole. What the C compiler says differs: only the start
-// of the text is compared.
+// is a comment as a whole. What the C compiler says differs: only the start of the text is compared.
+// covers: VR-1138
 func TestCDirectives(t *testing.T) {
 	needCC(t)
 	const body = "package main\n\n//vare:extern\nfunc abs(n int32) int32\n\nfunc main() { println(abs(-1)) }\n"
@@ -82,6 +82,7 @@ func TestCDirectives(t *testing.T) {
 }
 
 // TestCErrors checks the errors of the compiler by their routes.
+// covers: VR-1177
 func TestCErrors(t *testing.T) {
 	needCC(t)
 	const main = "package main\n\nfunc main() {}\n"
@@ -112,8 +113,8 @@ func TestCErrors(t *testing.T) {
 	wantError(t, err, TagGlueWriteFailed, "Build->buildGlue.GlueWriteFailed")
 }
 
-// TestCFiles builds a program with a file of C that has a warning, a
-// library in a directory of the package, and the order of the flags.
+// TestCFiles builds a program with a file of C that has a warning, a library in a directory of the package, and the order of the flags.
+// covers: VR-1173 VR-1174 VR-1175
 func TestCFiles(t *testing.T) {
 	needCC(t)
 	for _, cc := range []string{"gcc", "clang"} {
@@ -129,8 +130,8 @@ func TestCFiles(t *testing.T) {
 	}
 }
 
-// TestLinkFlags checks the order of the flags: a library stands behind the
-// packages that use it, and the directories before the libraries.
+// TestLinkFlags checks the order of the flags: a library stands behind the packages that use it, and the directories before the libraries.
+// covers: VR-1178
 func TestLinkFlags(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "vare.mod", "module app\n")
@@ -155,6 +156,7 @@ func TestLinkFlags(t *testing.T) {
 }
 
 // TestGlueFile reads the glue file of a package.
+// covers: VR-1238
 func TestGlueFile(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "x.vare", `//vare:include <a.h>

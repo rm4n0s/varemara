@@ -168,8 +168,8 @@ func TestREADMEOutcomes(t *testing.T) {
 }
 
 // TestOutcomesOfTheLibrary: "portcheck -outcomes" prints nothing for any package of the
-// table of std/README.md (SPEC §17.5): every function that reaches the system grows an
-// outcome or is in the table "Grows nothing" of its PORT.md, and the tables are true.
+// table of std/README.md (SPEC §17.5): every function that reaches the system grows an outcome or is in the table "Grows nothing" of its PORT.md, and the tables are true.
+// covers: VR-1683 VR-1750
 func TestOutcomesOfTheLibrary(t *testing.T) {
 	std := filepath.Join("..", "..", "std")
 	for pkg := range libraryRows(t) {

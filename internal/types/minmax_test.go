@@ -61,8 +61,8 @@ const c `+tt.decl+"\n")
 }
 
 // TestMinMaxTypes checks the type of min and max of values: a constant
-// among them takes the type of the others, an untyped result takes its
-// default type, and each argument gets the type of the result.
+// among them takes the type of the others, an untyped result takes its default type, and each argument gets the type of the result.
+// covers: VR-0290
 func TestMinMaxTypes(t *testing.T) {
 	const src = `package p
 

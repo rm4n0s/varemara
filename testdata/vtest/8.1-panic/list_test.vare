@@ -9,6 +9,7 @@ func deep(t *testing.T, n int) {
 	deep(t, n-1)
 }
 
+// covers: VR-1288
 func TestGivenUp(t *testing.T) {
 	deep(t, 3)
 }

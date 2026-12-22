@@ -21,6 +21,7 @@ import (
 // sets it in its own context (the context is the one of the function that sets it).
 func scratch() *mem.Arena { return mem.NewArena(256 * mem.KB) }
 
+// covers: VR-1408 VR-2322 VR-2331
 func TestParse(t *testing.T) {
 	a := scratch()
 	defer a.Destroy()
@@ -554,8 +555,8 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestHang: a function that does not end for an input is a failure, in the time that the
-// worker has for an input.
+// TestHang: a function that does not end for an input is a failure, in the time that the worker has for an input.
+// covers: VR-2326 VR-2332 VR-2335
 func TestHang(t *testing.T) {
 	a := mem.NewArena(4 * mem.MB)
 	defer a.Destroy()

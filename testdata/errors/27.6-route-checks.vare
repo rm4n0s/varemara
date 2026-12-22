@@ -1,0 +1,77 @@
+// The check of route literals on the whole program (SPEC §8.6): the steps of
+// a function literal of a method, an alias in a route of one step, calls
+// through a function value, a literal called where it stands, branch names
+// that are not constants, and what is not checked.
+// covers: VR-0603 VR-0604 VR-0609 VR-0615 VR-0619 VR-0620 VR-0621 VR-0632
+// covers: VR-0633 VR-0639 VR-0640 VR-0641
+package main
+
+type Repo struct{}
+
+func (r *Repo) Save() cant Exists {
+	f := func() cant Late {
+		fail Late("late")
+	}
+	try f()
+	fail Exists("taken")
+}
+
+type Store = Repo
+
+func save() cant {
+	var r Repo
+	try r.Save()
+}
+
+func target() cant Broken {
+	fail Broken("x")
+}
+
+func unused() cant Broken {
+	fail Broken("x")
+}
+
+func caller(f func() cant) cant { try f() }
+
+func once() {
+	defer func() {
+		_ = 1
+	}()
+}
+
+func tick(names []string, i int) cant Done {
+	if i == len(names) {
+		fail Done("end")
+	}
+	branch(names[i])
+	try tick(names, i+1)
+}
+
+func think() cant {
+	try tick([]string{"Root", "Fight"}, 0)
+}
+
+func main() {
+	var r route = save->Repo.Save
+	s := string(r)
+	r = route(s)
+	_ = len(r) + int(r[0])
+	_ = r[1:] == r || r < r
+	r = save->Repo.Save.func1.Late // ERROR "route: save never calls Repo.Save.func1"
+	r = save->Repo.Save->Repo.Save.func1.Late
+	err := caller(target)
+	_ = err.HasRoute(caller->target.Broken)
+	_ = err.HasRoute(caller->unused.Broken) // ERROR "route: caller never calls unused"
+	_ = err.HasRoute(once->once.func1)
+	_ = err.HasRoute(caller->once.func1) // ERROR "route: caller never calls once.func1"
+	_ = err.HasRoute(Store.Save.Exists)
+	_ = err.HasRoute(think->tick->Root->Fight->tick.Done)
+	_ = err.HasRoute(think->Strike.Done)
+	_ = err.HasRoute(Repo.Save.func1.Gone)                  // ERROR "route: Repo.Save.func1 has no tag Gone: its cant list has Late"
+	_ = err.HasRoute(save->Repo.Save->Repo.Save.func1.Gone) // ERROR "has no tag Gone"
+	_ = err.HasRoute(route("nothing->checks.This"))
+	var logged string = "from->a.Log"
+	_ = err.HasRoute(route(logged))
+	once()
+	_ = unused()
+}

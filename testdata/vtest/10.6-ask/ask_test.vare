@@ -137,6 +137,7 @@ func told(sequels []destiny.Sequel) string {
 	return unsafe.String(&out[0], len(out))
 }
 
+// covers: VR-0853
 func TestSequels_SayWhatCameOfEachLeaf(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

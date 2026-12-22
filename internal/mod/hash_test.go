@@ -144,6 +144,7 @@ func TestSum(t *testing.T) {
 	}
 }
 
+// covers: VR-2422 VR-2433
 func TestSumErrors(t *testing.T) {
 	good := sha("x")
 	for _, tt := range []struct{ name, src, want string }{
@@ -163,6 +164,7 @@ func TestSumErrors(t *testing.T) {
 	}
 }
 
+// covers: VR-1464 VR-2429
 func TestCacheDir(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "/xdg")
 	dir, err := CacheDir()
@@ -181,8 +183,8 @@ func TestCacheDir(t *testing.T) {
 	}
 }
 
-// The part of a path that is its major version, the path of the repository, and the path that a
-// version needs (SPEC §25.7).
+// The part of a path that is its major version, the path of the repository, and the path that a version needs (SPEC §25.7).
+// covers: VR-2419 VR-2460
 func TestMajorPaths(t *testing.T) {
 	for _, tt := range []struct{ path, suffix, repo, v1, v2, v10 string }{
 		{"github.com/rm4n0s/units", "", "github.com/rm4n0s/units", "github.com/rm4n0s/units", "github.com/rm4n0s/units/v2", "github.com/rm4n0s/units/v10"},

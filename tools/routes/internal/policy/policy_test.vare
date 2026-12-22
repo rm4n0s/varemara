@@ -10,6 +10,7 @@ import (
 )
 
 // The value of a threshold: 0 to 100 with at most two decimals, and nothing else.
+// covers: VR-3002 VR-3030
 func TestParse(t *testing.T) {
 	for _, tt := range []struct {
 		in   string
@@ -32,6 +33,7 @@ func TestParse(t *testing.T) {
 }
 
 // A row meets a threshold by its exact counts: 2 of 3 is shown as 66.67% and is less than it.
+// covers: VR-3003 VR-3004
 func TestMeets(t *testing.T) {
 	max := math.MaxInt64
 	for _, tt := range []struct {
@@ -64,6 +66,7 @@ func TestMeets(t *testing.T) {
 	}
 }
 
+// covers: VR-2999
 func TestPercent(t *testing.T) {
 	for _, tt := range []struct {
 		h    int
@@ -88,8 +91,8 @@ func one[E any](x E) []E {
 // The gate counts the routes of its kind that start at tests, checked or not, and each tag of its kind
 // that no test reaches as a route that did not run; a route of main is neither counted nor missing, and
 // an open route is missing like another. What a test ran through a call of what is passed in, and did not
-// check, is not (step 63.10). What makes the measurement less than whole makes the gate
-// incomplete, even when the share is met.
+// check, is not (step 63.10). What makes the measurement less than whole makes the gate incomplete, even when the share is met.
+// covers: VR-3000 VR-3001 VR-3112
 func TestApply(t *testing.T) {
 	ar := mem.NewArena(16 * mem.KB)
 	defer ar.Destroy()

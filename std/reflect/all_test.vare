@@ -1895,6 +1895,7 @@ func TestMapIterNonEmptyMap(t *testing.T) {
 	}
 }
 
+// covers: VR-2186
 func TestMapIterNilMap(t *testing.T) {
 	var m map[string]int
 	iter := reflect.ValueOf(m).MapRange()
@@ -1941,6 +1942,7 @@ func TestMapIterReset(t *testing.T) {
 	}
 }
 
+// covers: VR-2186
 func TestMapIterNext(t *testing.T) {
 	// The test makes maps and values with new: they are the scratch memory's.
 	context.allocator = context.temp

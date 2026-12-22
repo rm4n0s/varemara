@@ -341,8 +341,8 @@ int main(void) {
 
 // TestStart checks the start of a program that has a runtime: the
 // function vr_panic, which hands a check that failed to the runtime, and
-// the C function main, which calls rt0. A program without a runtime
-// cannot have the function main: that is the error NoStart.
+// the C function main, which calls rt0. A program without a runtime cannot have the function main: that is the error NoStart.
+// covers: VR-1580 VR-1583
 func TestStart(t *testing.T) {
 	ctx := func() *lower.Local { return &lower.Local{Name: "ctx", Type: lower.ContextPtr} }
 	rt0 := &lower.Func{Symbol: "runtime_rt0", Name: "runtime.rt0", HasBody: true,

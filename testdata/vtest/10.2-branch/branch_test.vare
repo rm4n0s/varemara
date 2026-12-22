@@ -78,6 +78,7 @@ func (s *Scene) build() *Node {
 	return &s.world
 }
 
+// covers: VR-0541 VR-0551
 func TestBranch_NamesTheNodesOfASceneGraph(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

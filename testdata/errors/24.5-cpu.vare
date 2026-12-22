@@ -1,5 +1,5 @@
 // Features of the processor (SPEC §5.4): the directive //vare:cpu, and the instructions for cryptography, which need it.
-// covers: VR-0389 VR-0390 VR-0392
+// covers: VR-0389 VR-0390 VR-0392 VR-0393 VR-0414
 package main
 
 import (

@@ -23,8 +23,8 @@ const (
 )
 
 // TestRun builds and runs every program of testdata/run, and every
-// example, with gcc and with clang, plain, under the sanitizers and with
-// the optimizer.
+// example, with gcc and with clang, plain, under the sanitizers and with the optimizer.
+// covers: VR-1379
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.
 	dirs := map[string]string{}

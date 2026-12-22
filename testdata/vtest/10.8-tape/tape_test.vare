@@ -64,6 +64,7 @@ func same(t *testing.T, name string, k *destiny.Take, tree *destiny.Tree) {
 	}
 }
 
+// covers: VR-0895 VR-0896 VR-0898
 func TestTape_ARecordedRoundIsPlayedAgainFromTheFile(t *testing.T) {
 	var file Buffer
 	defer file.Free()
@@ -472,6 +473,7 @@ func save(tree *destiny.Tree, w io.Writer) cant {
 	try tree.Dump(w)
 }
 
+// covers: VR-0883 VR-0907
 func TestTape_AValueThatJSONCannotHold(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()
@@ -530,6 +532,7 @@ func TestTape_AValueThatJSONCannotHold(t *testing.T) {
 	}
 }
 
+// covers: VR-0906
 func TestTape_AValueThatDoesNotFit(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()

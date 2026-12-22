@@ -159,6 +159,7 @@ func TestPages(t *testing.T) {
 	}
 }
 
+// covers: VR-1370
 func TestExitCodes(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
 	defer a.Destroy()

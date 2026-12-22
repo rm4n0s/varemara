@@ -1,0 +1,23 @@
+package lib
+
+type secret int
+
+func double(x int) int { return 2 * x }
+
+// Twice names what the package has and does not export.
+func Twice[T any](v T) T {
+	var s secret = secret(double(1))
+	_ = s
+	return v
+}
+
+// Box is generic, with a field and a method that are not exported.
+type Box[T any] struct {
+	V     T
+	inner T
+}
+
+func (b Box[T]) get() T { return b.inner }
+
+// Get calls the method that is not exported.
+func (b Box[T]) Get() T { return b.get() }

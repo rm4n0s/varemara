@@ -7,8 +7,8 @@ import (
 
 // TestDefaultValues checks what the checker keeps of the default values
 // of parameters (SPEC §6): the expression of every parameter that has
-// one, with the type of the parameter recorded for a constant, for
-// functions, methods and the methods of an interface.
+// one, with the type of the parameter recorded for a constant, for functions, methods and the methods of an interface.
+// covers: VR-0437
 func TestDefaultValues(t *testing.T) {
 	const src = `package p
 

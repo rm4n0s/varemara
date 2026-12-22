@@ -2,6 +2,7 @@ package seeds
 
 import "testing"
 
+// covers: VL-0008
 func TestSplit(t *testing.T) {
 	head, tail := Split("a,b")
 	if head != "a" || tail != "b" {

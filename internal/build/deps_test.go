@@ -83,8 +83,8 @@ func (w *depsWorld) load(t *testing.T) ([]*Package, string, error) {
 }
 
 // The program loads: the packages of the modules are read from the directory of
-// modules at the versions that the build has, with the import path as their name
-// for the program and the path of the module as their module.
+// modules at the versions that the build has, with the import path as their name for the program and the path of the module as their module.
+// covers: VR-2427
 func TestDepsLoad(t *testing.T) {
 	w := newDepsWorld(t)
 	pkgs, diags, err := w.load(t)
@@ -125,6 +125,7 @@ func (w *depsWorld) wantFailure(t *testing.T, tag, route, msg string) map[string
 }
 
 // One file that changed: the error has both hashes.
+// covers: VR-2423
 func TestDepsHashMismatch(t *testing.T) {
 	w := newDepsWorld(t)
 	dir := modpkg.ModuleDir(w.mods, "example.org/b", "v1.2.0")
@@ -170,8 +171,8 @@ func TestDepsBadSum(t *testing.T) {
 	}
 }
 
-// A line replace takes the module from a directory; it has no hash, so no line
-// in vare.sum, and a change of its files is no mismatch.
+// A line replace takes the module from a directory; it has no hash, so no line in vare.sum, and a change of its files is no mismatch.
+// covers: VR-0010 VR-2434 VR-2436 VR-2447
 func TestDepsReplace(t *testing.T) {
 	w := newDepsWorld(t)
 	local := filepath.Join(filepath.Dir(w.app), "b-local")
@@ -194,8 +195,8 @@ func TestDepsReplace(t *testing.T) {
 	w.wantFailure(t, modpkg.TagReplaceDirMissing, "Check.ReplaceDirMissing", "that replaces the module example.org/b is not there")
 }
 
-// A directory vendor of the program has the modules; they are checked as the
-// others are.
+// A directory vendor of the program has the modules; they are checked as the others are.
+// covers: VR-2458 VR-2459
 func TestDepsVendor(t *testing.T) {
 	w := newDepsWorld(t)
 	for _, m := range []string{"example.org/a@v1.0.0", "example.org/b@v1.2.0"} {
@@ -246,8 +247,8 @@ func TestDepsBadModule(t *testing.T) {
 	w.wantFailure(t, modpkg.TagBadModFile, "Resolve->BuildList->diskReqs.Required.BadModFile", "vare.mod:2: unknown directive frob")
 }
 
-// A program with no requirement does not read the directory of modules, or have
-// one: the cache directory of the user may not exist.
+// A program with no requirement does not read the directory of modules, or have one: the cache directory of the user may not exist.
+// covers: VR-2430
 func TestDepsNone(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, map[string]string{"vare.mod": "module example.org/plain\n", "main.vare": "package main\n\nfunc main() { println(1) }\n"})
@@ -287,8 +288,8 @@ func TestDepsLoadTest(t *testing.T) {
 }
 
 // ModuleList is what "varemara dev modgraph" prints: the program first, the others
-// by path with the directory that is read and the hash of the files; a module that
-// is not there is missing and has no hash.
+// by path with the directory that is read and the hash of the files; a module that is not there is missing and has no hash.
+// covers: VR-2438
 func TestModuleList(t *testing.T) {
 	w := newDepsWorld(t)
 	list, err := (&Config{ModDir: w.mods}).ModuleList(w.app, source.NewSet(), &source.Diagnostics{})

@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// covers: VL-0008
 func TestCompiler(t *testing.T) {
 	path, ok := Where(Compiler)
 	if !ok || path == "" {

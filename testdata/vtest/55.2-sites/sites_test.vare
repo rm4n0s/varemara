@@ -90,8 +90,8 @@ func incidents(t *testing.T, label string, tr *mem.Tracking) {
 	free(list)
 }
 
-// TestTwoOnALine: two allocations on one line, and two frees on one line,
-// have two columns each.
+// TestTwoOnALine: two allocations on one line, and two frees on one line, have two columns each.
+// covers: VR-2563 VR-2568
 func TestTwoOnALine(t *testing.T) {
 	tr := newTracker(t)
 	defer tr.Destroy()

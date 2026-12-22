@@ -72,6 +72,7 @@ func bytesOf(s string) []byte {
 	return b
 }
 
+// covers: VR-0881 VR-0889
 func TestTreeThereAndBack(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()
@@ -140,6 +141,7 @@ func TestJsonIsTheLineOfDump(t *testing.T) {
 	}
 }
 
+// covers: VR-0882
 func TestEmptyTree(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()
@@ -217,8 +219,8 @@ func TestLeafForm(t *testing.T) {
 	}
 }
 
-// A leaf keeps its tick unless the tree is past it, and the tree goes on
-// to that tick.
+// A leaf keeps its tick unless the tree is past it, and the tree goes on to that tick.
+// covers: VR-0885
 func TestTicks(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()
@@ -455,6 +457,7 @@ func TestTreeRefused(t *testing.T) {
 	}
 }
 
+// covers: VR-0801 VR-0884
 func TestTreeTooLarge(t *testing.T) {
 	tests := []struct {
 		name string

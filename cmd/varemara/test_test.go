@@ -32,7 +32,7 @@ func TestTestCommand(t *testing.T) {
 		{"-run with a text that no test has", []string{"test", "-run", "Nothing", vtestData + "8.1-pass"}, 0,
 			"testing: warning: no tests to run\nPASS\nok  \t8.1-pass\n", nil, nil},
 		{"a test that fails", []string{"test", "-cc", "clang", vtestData + "8.1-fail"}, 1, "",
-			[]string{"--- FAIL: TestPop (0.00s)\n    stack_test.vare:27: Pop() = 1, want 2\n", "\nFAIL\nFAIL\t8.1-fail\n"}, nil},
+			[]string{"--- FAIL: TestPop (0.00s)\n    stack_test.vare:28: Pop() = 1, want 2\n", "\nFAIL\nFAIL\t8.1-fail\n"}, nil},
 		{"a panic in a test", []string{"test", vtestData + "8.1-panic"}, 2, "--- FAIL: TestGivenUp (0.00s)\n    list_test.vare:7: given up, three calls deep\n", nil,
 			[]string{"panic: index out of range [3] with length 3\n", "route: main->Main->T.guarded->T.within->T.run->TestAt->At\n"}},
 		{"a test that leaks", []string{"test", vtestData + "8.2-leak"}, 1, "",

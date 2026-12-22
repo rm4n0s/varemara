@@ -10,6 +10,7 @@ func init() {
 	inTest = len(names)
 }
 
+// covers: VR-0467 VR-0476
 func TestInit(t *testing.T) {
 	if len(names) != 2 || inTest != 2 {
 		t.Errorf("the functions init gave %d names, and the test file saw %d", len(names), inTest)

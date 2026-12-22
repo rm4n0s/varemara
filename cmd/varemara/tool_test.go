@@ -32,8 +32,8 @@ func ownCache(t *testing.T) string {
 	return dir
 }
 
-// TestDevTool: "varemara dev tool dump" builds the tool, and the second time
-// finds it; its program runs and writes what "varemara dev tokens" writes.
+// TestDevTool: "varemara dev tool dump" builds the tool, and the second time finds it; its program runs and writes what "varemara dev tokens" writes.
+// covers: VR-2247
 func TestDevTool(t *testing.T) {
 	native(t)
 	cache := ownCache(t)
@@ -73,8 +73,8 @@ func TestDevTool(t *testing.T) {
 }
 
 // TestDevToolErrors: a name that is no tool, no package under tools/internal
-// and no row of the table is the error unknown command; a missing cache is an
-// error of its own.
+// and no row of the table is the error unknown command; a missing cache is an error of its own.
+// covers: VR-2241
 func TestDevToolErrors(t *testing.T) {
 	ownCache(t)
 	tests := []struct {
@@ -113,8 +113,8 @@ func TestDevToolErrors(t *testing.T) {
 
 // TestCmdTool: "varemara <tool>" with a row of the table builds the tool, runs it
 // with the arguments of the row in front of the user's, gives it the
-// environment, and ends with its exit code (0 for a file without a mistake, 1
-// for one with, 2 for one that is not there).
+// environment, and ends with its exit code (0 for a file without a mistake, 1 for one with, 2 for one that is not there).
+// covers: VR-2240
 func TestCmdTool(t *testing.T) {
 	native(t)
 	ownCache(t)
@@ -195,8 +195,8 @@ func containsAll(list []string, lines ...string) bool {
 }
 
 // TestTestEnv: a program of tests is told where the compiler and the library
-// are: VAREMARA is a file, VAREMARA_STD a directory with the packages of the
-// library, written once for each compiler.
+// are: VAREMARA is a file, VAREMARA_STD a directory with the packages of the library, written once for each compiler.
+// covers: VR-2245 VR-2246
 func TestTestEnv(t *testing.T) {
 	ownCache(t)
 	env := testEnv()
@@ -230,8 +230,8 @@ func TestTestEnv(t *testing.T) {
 }
 
 // TestToolRunner: the tool play, which runs the programs of its page, runs as
-// the leader of a process group, so that a signal to the compiler ends it with
-// its programs; the other tools run as plain programs.
+// the leader of a process group, so that a signal to the compiler ends it with its programs; the other tools run as plain programs.
+// covers: VR-3132
 func TestToolRunner(t *testing.T) {
 	group := reflect.ValueOf(runProgramGroup).Pointer()
 	plain := reflect.ValueOf(runProgram).Pointer()

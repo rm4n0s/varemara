@@ -134,8 +134,8 @@ func TestCopies(t *testing.T) {
 	}
 }
 
-// The thread has the allocator of the call that started it and a
-// temporary arena of its own.
+// The thread has the allocator of the call that started it and a temporary arena of its own.
+// covers: VR-0944 VR-1045
 func TestContext(t *testing.T) {
 	same, temp := false, false
 	a, b := &same, &temp
@@ -157,8 +157,8 @@ func TestContext(t *testing.T) {
 	}
 }
 
-// Start fails when there is no memory for the thread, with the route of
-// the function that called it, and gives back what it had taken.
+// Start fails when there is no memory for the thread, with the route of the function that called it, and gives back what it had taken.
+// covers: VR-1042 VR-1043 VR-1064
 func TestStartFailed(t *testing.T) {
 	for n := 0; n < 3; n++ {
 		failing := mem.NewFailing(n)

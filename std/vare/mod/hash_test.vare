@@ -60,8 +60,8 @@ func hashOf(dir string) string {
 }
 
 // The hash is the SHA-256 of the text of the lines, as the step says it: this computes it by
-// hand for a small tree, with a directory .git that counts for nothing and a path that sorts
-// before the files of its directory ("a.vare" before "a/").
+// hand for a small tree, with a directory .git that counts for nothing and a path that sorts before the files of its directory ("a.vare" before "a/").
+// covers: VR-2431
 func TestHashDir(t *testing.T) {
 	dir := tempDir(t)
 	defer removeDir(t, dir)
@@ -197,6 +197,7 @@ func TestSum(t *testing.T) {
 	}
 }
 
+// covers: VR-2422 VR-2433
 func TestSumErrors(t *testing.T) {
 	good := sha("x")
 	for _, tt := range []struct{ name, src, want string }{
@@ -233,6 +234,7 @@ func setenv(t *testing.T, key, value string) {
 	}
 }
 
+// covers: VR-1464
 func TestCacheDir(t *testing.T) {
 	xdg, home := strings.Clone(os.Getenv("XDG_CACHE_HOME"), context.temp), strings.Clone(os.Getenv("HOME"), context.temp)
 	defer setenv(t, "XDG_CACHE_HOME", xdg)

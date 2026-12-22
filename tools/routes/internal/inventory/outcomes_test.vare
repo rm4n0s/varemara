@@ -53,8 +53,8 @@ func TestOutcomesOfASelection(t *testing.T) {
 }
 
 // TestOutcomesAreGrowsRoutes asks, for every root of the three modules, that the outcome routes of
-// the inventory that start there, printed as "grows -routes" prints them and each once, be the
-// routes that GrowsRoutes gives for it, in its order.
+// the inventory that start there, printed as "grows -routes" prints them and each once, be the routes that GrowsRoutes gives for it, in its order.
+// covers: VR-2766
 func TestOutcomesAreGrowsRoutes(t *testing.T) {
 	base := context.allocator
 	for _, pattern := range []string{basic + "/...", "../../../../testdata/coverage/errors/...", "../../../../testdata/coverage/outcomes/..."} {
@@ -160,8 +160,8 @@ func growsDisplay(sel Selection, it *model.Item) string {
 // TestLimitationsOfBounds finds the inventory of the program of the bounds of the searches
 // (internal/routes/testdata/bounds, step 60.4) and asks for its limitations: each recursion at the
 // call that leads back, for every root whose search meets it; each call that nothing stands behind,
-// for the routes of errors when it passes its error on and for those of outcomes; and the statuses:
-// the rows of routes partial for their unresolved calls, the rows of tags complete.
+// for the routes of errors when it passes its error on and for those of outcomes; and the statuses: the rows of routes partial for their unresolved calls, the rows of tags complete.
+// covers: VR-2811
 func TestLimitationsOfBounds(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()
@@ -272,8 +272,8 @@ func TestLimitsOfAnInventory(t *testing.T) {
 	}
 }
 
-// TestEnded asks that a search that stops at the limit or at its budget be a limitation of its root
-// and kind, with the reason, and that a complete one be none.
+// TestEnded asks that a search that stops at the limit or at its budget be a limitation of its root and kind, with the reason, and that a complete one be none.
+// covers: VR-2788 VR-2807 VR-2810
 func TestEnded(t *testing.T) {
 	a := arena(t)
 	defer a.Destroy()

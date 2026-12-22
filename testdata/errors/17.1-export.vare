@@ -1,6 +1,6 @@
 // What //vare:export and unsafe.FuncAddr do not take (SPEC §13.2, §14.4).
 package main
-// covers: VR-0364 VR-1152
+// covers: VR-0364 VR-1152 VR-1153 VR-1154 VR-1155
 import "unsafe"
 
 //vare:export kernel_tick
