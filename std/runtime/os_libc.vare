@@ -240,14 +240,6 @@ func mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int32, offset int
 //vare:stack 512
 func munmap(addr unsafe.Pointer, length uintptr) int32
 
-// The numbers of Linux for sysconf and mmap: the size of a page; memory
-// that can be read and written; private memory that is no file.
-const (
-	scPageSize  = 30
-	protRW      = 1 | 2
-	mapPrivAnon = 0x02 | 0x20
-)
-
 // pageSize is the size of a page. osInit sets it before the program has
 // a second thread, and nothing changes it afterwards.
 var pageSize uintptr
@@ -519,13 +511,9 @@ func osWake(addr *uint32) {
 }
 
 // Files (file.vare). Each function returns what the system call returns
-// and the error number of the system, 0 when the call worked. The numbers
-// and the layouts are those of Linux. A path is a string of C: its bytes
-// and a zero.
-
-//vare:extern __errno_location
-//vare:stack 512
-func errnoLocation() *int32
+// and the error number of the system, 0 when the call worked. A path is a
+// string of C: its bytes and a zero. The ones that not every C library has are
+// in os_libc_linux.vare.
 
 // vet:borrow path
 //
@@ -552,13 +540,6 @@ func cpwrite(fd int32, p unsafe.Pointer, n uintptr, off int64) int
 //vare:extern lseek
 //vare:stack 512
 func clseek(fd int32, off int64, whence int32) int64
-
-// vet:borrow path
-// vet:borrow st
-//
-//vare:extern statx
-//vare:stack 512
-func cstatx(dir int32, path *byte, flags int32, mask uint32, st *statx) int32
 
 // vet:borrow path
 //
@@ -598,10 +579,6 @@ func csymlink(target, link *byte) int32
 //vare:extern readlink
 //vare:stack 512
 func creadlink(path, buf *byte, n uintptr) int
-
-//vare:extern getdents64
-//vare:stack 512
-func cgetdents64(fd int32, buf unsafe.Pointer, n uintptr) int
 
 // vet:borrow buf
 //
@@ -776,37 +753,6 @@ func osSeek(fd int32, off int64, whence int32) (int64, int) {
 	return at, 0
 }
 
-// osStat asks about the file at path: about the file that a symbolic link
-// names when follow is set, about the link itself otherwise.
-//
-// vet:borrow path
-// vet:borrow st
-func osStat(path *byte, follow bool, st *FileStat) int {
-	var flags int32
-	if !follow {
-		flags = atSymlinkNoFollow
-	}
-	var x statx
-	if cstatx(atFdCwd, path, flags, statxBasicStats, &x) < 0 {
-		return errno()
-	}
-	fillStat(st, &x)
-	return 0
-}
-
-// osFstat asks about the open file fd.
-//
-// vet:borrow st
-func osFstat(fd int32, st *FileStat) int {
-	var x statx
-	var empty byte
-	if cstatx(fd, &empty, atEmptyPath, statxBasicStats, &x) < 0 {
-		return errno()
-	}
-	fillStat(st, &x)
-	return 0
-}
-
 // osMkdir makes a directory.
 //
 // vet:borrow path
@@ -866,17 +812,6 @@ func osSymlink(target, link *byte) int {
 // vet:borrow buf
 func osReadlink(path, buf *byte, n int) (int, int) {
 	done := creadlink(path, buf, uintptr(n))
-	if done < 0 {
-		return 0, errno()
-	}
-	return done, 0
-}
-
-// osGetdents reads entries of the open directory fd into the n bytes at
-// buf and returns how many bytes it wrote: none at the end. An entry is
-// struct linux_dirent64, which DirentAt reads.
-func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
-	done := cgetdents64(fd, buf, uintptr(n))
 	if done < 0 {
 		return 0, errno()
 	}
@@ -1089,24 +1024,6 @@ func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
 	if crenameat(olddirfd, from, newdirfd, to) < 0 {
 		return errno()
 	}
-	return 0
-}
-
-// osFstatat asks about the file at path: about the file that a symbolic link
-// names when follow is set, about the link itself otherwise.
-//
-// vet:borrow path
-// vet:borrow st
-func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
-	var flags int32
-	if !follow {
-		flags = atSymlinkNoFollow
-	}
-	var x statx
-	if cstatx(dirfd, path, flags, statxBasicStats, &x) < 0 {
-		return errno()
-	}
-	fillStat(st, &x)
 	return 0
 }
 

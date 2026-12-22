@@ -1,0 +1,47 @@
+package os
+
+import "runtime"
+
+// The signals of Linux, with the names of Go's package syscall, which is not
+// ported (step 41.6): the type here is os.Signal, as the constants of syscall
+// have the type syscall.Signal. A program names a signal that it sends with
+// Process.Signal, or that it asks for with os/signal, as os.SIGHUP. Go's list is
+// the one of the system that the program is built for, and so is this one: the
+// numbers are the runtime's, and another system has a file of its own.
+const (
+	SIGABRT   Signal = runtime.SIGABRT
+	SIGALRM   Signal = runtime.SIGALRM
+	SIGBUS    Signal = runtime.SIGBUS
+	SIGCHLD   Signal = runtime.SIGCHLD
+	SIGCLD    Signal = runtime.SIGCLD
+	SIGCONT   Signal = runtime.SIGCONT
+	SIGFPE    Signal = runtime.SIGFPE
+	SIGHUP    Signal = runtime.SIGHUP
+	SIGILL    Signal = runtime.SIGILL
+	SIGINT    Signal = runtime.SIGINT
+	SIGIO     Signal = runtime.SIGIO
+	SIGIOT    Signal = runtime.SIGIOT
+	SIGKILL   Signal = runtime.SIGKILL
+	SIGPIPE   Signal = runtime.SIGPIPE
+	SIGPOLL   Signal = runtime.SIGPOLL
+	SIGPROF   Signal = runtime.SIGPROF
+	SIGPWR    Signal = runtime.SIGPWR
+	SIGQUIT   Signal = runtime.SIGQUIT
+	SIGSEGV   Signal = runtime.SIGSEGV
+	SIGSTKFLT Signal = runtime.SIGSTKFLT
+	SIGSTOP   Signal = runtime.SIGSTOP
+	SIGSYS    Signal = runtime.SIGSYS
+	SIGTERM   Signal = runtime.SIGTERM
+	SIGTRAP   Signal = runtime.SIGTRAP
+	SIGTSTP   Signal = runtime.SIGTSTP
+	SIGTTIN   Signal = runtime.SIGTTIN
+	SIGTTOU   Signal = runtime.SIGTTOU
+	SIGUNUSED Signal = runtime.SIGUNUSED
+	SIGURG    Signal = runtime.SIGURG
+	SIGUSR1   Signal = runtime.SIGUSR1
+	SIGUSR2   Signal = runtime.SIGUSR2
+	SIGVTALRM Signal = runtime.SIGVTALRM
+	SIGWINCH  Signal = runtime.SIGWINCH
+	SIGXCPU   Signal = runtime.SIGXCPU
+	SIGXFSZ   Signal = runtime.SIGXFSZ
+)

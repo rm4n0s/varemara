@@ -9,12 +9,6 @@
 
 package os
 
-import "internal/errno"
-
-// errnoText returns the text of the error number e, which is the metadata
-// "text" of a failure of this package.
-func errnoText(e int) string { return errno.Text(e) }
-
 // signalTexts has the text of each signal of Linux, as Go's
 // syscall.Signal.String gives it.
 var signalTexts = [...]string{

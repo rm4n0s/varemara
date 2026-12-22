@@ -196,7 +196,7 @@ func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer
 				memZero(unsafe.Add(p, newSize), keep-newSize)
 			}
 			if room != h.info {
-				base, err := syscall(sysMremap, uintptr(h.base), h.info, room, mremapMayMove, 0, 0)
+				base, err := syscall(SYS_mremap, uintptr(h.base), h.info, room, mremapMayMove, 0, 0)
 				if err != 0 {
 					return nil
 				}

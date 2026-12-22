@@ -41,14 +41,6 @@ func rt0(c int32, v unsafe.Pointer) {
 // can be named here.
 func runMain() {}
 
-// The flags of getrandom that do not wait, soon after the start of the machine,
-// for the system to have gathered enough: the first gives the best bytes that
-// it has then (Linux 5.6), the second none.
-const (
-	grndNonblock = 1
-	grndInsecure = 4
-)
-
 // seedHashes fills the seed of the hashes of map keys with random bytes of the
 // system. A system that gives none, an old one that is still starting, leaves
 // the numbers that are there: a program does not wait to start for them.

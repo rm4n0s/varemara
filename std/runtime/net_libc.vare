@@ -22,12 +22,6 @@ func clisten(fd, backlog int32) int32
 
 // vet:borrow n
 //
-//vare:extern accept4
-//vare:stack 512
-func caccept4(fd int32, addr unsafe.Pointer, n *uint32, flags int32) int32
-
-// vet:borrow n
-//
 //vare:extern getsockname
 //vare:stack 512
 func cgetsockname(fd int32, addr unsafe.Pointer, n *uint32) int32
@@ -97,18 +91,11 @@ func zeroed(done int32) int {
 	return 0
 }
 
-func osSocket(family, kind, proto int32) (int, int) { return sized(int(csocket(family, kind, proto))) }
-
 func osConnect(fd int32, addr unsafe.Pointer, n uint32) int { return zeroed(cconnect(fd, addr, n)) }
 
 func osBind(fd int32, addr unsafe.Pointer, n uint32) int { return zeroed(cbind(fd, addr, n)) }
 
 func osListen(fd, backlog int32) int { return zeroed(clisten(fd, backlog)) }
-
-// vet:borrow n
-func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) {
-	return sized(int(caccept4(fd, addr, n, sockNonblock|sockCloexec)))
-}
 
 // vet:borrow n
 func osGetsockname(fd int32, addr unsafe.Pointer, n *uint32) int {

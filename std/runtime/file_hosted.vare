@@ -5,86 +5,18 @@ import "unsafe"
 // Files, directories and the environment, for the package os (SPEC §17).
 // The functions here are the same for every layer to the system; the
 // functions osXxx that they call are the layer's (os_libc.vare). The
-// numbers are those of Linux, which every Linux has alike on the
-// processors that the compiler knows.
+// flags, the error numbers and the other numbers are the system's, with the
+// names that C has for them (consts_linux.vare).
 //
 // A function returns the error number of the system, 0 when the call
 // worked, beside its result. A path is a pointer to its bytes with a zero
 // behind them. A call that a signal interrupted (EINTR) is not repeated
 // here: the caller does that.
 
-// The flags of FileOpen.
-const (
-	O_RDONLY  = 0x0
-	O_WRONLY  = 0x1
-	O_RDWR    = 0x2
-	O_CREAT   = 0x40
-	O_EXCL    = 0x80
-	O_TRUNC   = 0x200
-	O_APPEND  = 0x400
-	O_SYNC    = 0x101000
-	O_CLOEXEC = 0x80000
-
-	// O_DIRECTORY fails the open of anything that is no directory, O_NOFOLLOW
-	// that of a symbolic link as the last element of the path, and O_PATH
-	// opens a file that is only named: it can be asked about, and it can be a
-	// directory to open below, and nothing else.
-	O_DIRECTORY = 0x10000
-	O_NOFOLLOW  = 0x20000
-	O_PATH      = 0x200000
-)
-
 // AtCwd, as the directory of a call that takes one (Openat and its kind),
 // stands for the current directory of the process: a path is then relative to
 // it, as for the calls without a directory.
 const AtCwd = atFdCwd
-
-// The error numbers that the library looks at.
-const (
-	EPERM        = 1
-	ENOENT       = 2
-	EINTR        = 4
-	EBADF        = 9
-	EACCES       = 13
-	EEXIST       = 17
-	ENOTDIR      = 20
-	EISDIR       = 21
-	EINVAL       = 22
-	ERANGE       = 34
-	ENAMETOOLONG = 36
-	ENOTEMPTY    = 39
-	ELOOP        = 40
-	EMLINK       = 31
-	EOPNOTSUPP   = 95
-)
-
-// The type of a file in FileStat.Mode (S_IFMT and its values), and the
-// three bits above the permissions.
-const (
-	S_IFMT   = 0xf000
-	S_IFSOCK = 0xc000
-	S_IFLNK  = 0xa000
-	S_IFREG  = 0x8000
-	S_IFBLK  = 0x6000
-	S_IFDIR  = 0x4000
-	S_IFCHR  = 0x2000
-	S_IFIFO  = 0x1000
-	S_ISUID  = 0x800
-	S_ISGID  = 0x400
-	S_ISVTX  = 0x200
-)
-
-// The type of a file in an entry of a directory (Dirent.Type).
-const (
-	DT_UNKNOWN = 0
-	DT_FIFO    = 1
-	DT_CHR     = 2
-	DT_DIR     = 4
-	DT_BLK     = 6
-	DT_REG     = 8
-	DT_LNK     = 10
-	DT_SOCK    = 12
-)
 
 // A FileStat is what the system says about a file.
 type FileStat struct {
@@ -256,9 +188,6 @@ func Chown(path *byte, uid, gid int, follow bool) (errno int) {
 // FileChown is Chown for an open file.
 func FileChown(fd, uid, gid int) (errno int) { return osFchown(int32(fd), int32(uid), int32(gid)) }
 
-// UTIME_OMIT, as the nanoseconds of a time of Utimes, leaves that time as it is.
-const UTIME_OMIT = 1<<30 - 2
-
 // Utimes sets the time of the last access and the one of the last change of
 // the file at path: seconds and nanoseconds of the one, then of the other.
 //
@@ -413,24 +342,6 @@ type Dirent struct {
 	Off  int64  // where the entry after this one is: for FileSeek, to read on from there
 	Type uint8  // DT_...
 	Name string // a view of the buffer that the entry is in
-}
-
-// DirentAt reads the entry that starts at buf[at], which DirRead wrote,
-// and returns where the next one starts: len(buf) after the last. The
-// layout is struct linux_dirent64.
-func DirentAt(buf []byte, at int) (d Dirent, next int) {
-	p := unsafe.Pointer(&buf[at])
-	d.Ino = *(*uint64)(p)
-	d.Off = *(*int64)(unsafe.Add(p, 8))
-	reclen := int(*(*uint16)(unsafe.Add(p, 16)))
-	d.Type = *(*uint8)(unsafe.Add(p, 18))
-	name := (*byte)(unsafe.Add(p, 19))
-	n := 0
-	for at+19+n < at+reclen && *(*byte)(unsafe.Add(p, 19+n)) != 0 {
-		n++
-	}
-	d.Name = unsafe.String(name, n)
-	return d, at + reclen
 }
 
 // NumEnv returns how many variables the environment of the program has.

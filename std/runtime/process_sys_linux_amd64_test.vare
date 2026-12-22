@@ -11,12 +11,6 @@ import (
 	"unsafe"
 )
 
-const (
-	sysRtSigaction   = 13
-	sysRtSigprocmask = 14
-	sysExecve        = 59
-)
-
 // An action is struct sigaction as the system call rt_sigaction takes it.
 type action struct {
 	handler  uintptr
@@ -29,14 +23,14 @@ type action struct {
 //
 // vet:borrow mask
 func askMask(mask *uint64) runtime.SpawnCall {
-	return runtime.SpawnCall{N: sysRtSigprocmask, A: 0, B: 0, C: uintptr(unsafe.Pointer(mask)), D: 8}
+	return runtime.SpawnCall{N: runtime.SYS_rt_sigprocmask, A: 0, B: 0, C: uintptr(unsafe.Pointer(mask)), D: 8}
 }
 
 // askAction is the call that stores the action of the signal in *act.
 //
 // vet:borrow act
 func askAction(s int, act *action) runtime.SpawnCall {
-	return runtime.SpawnCall{N: sysRtSigaction, A: uintptr(s), B: 0, C: uintptr(unsafe.Pointer(act)), D: 8}
+	return runtime.SpawnCall{N: runtime.SYS_rt_sigaction, A: uintptr(s), B: 0, C: uintptr(unsafe.Pointer(act)), D: 8}
 }
 
 // caught is a handler that no signal calls.
@@ -79,7 +73,7 @@ func TestSpawnSignals(t *testing.T) {
 			askAction(ignored, &kept),
 			runtime.SpawnMask(&saved),
 			askMask(&last),
-			{N: sysExecve, A: uintptr(unsafe.Pointer(path)), B: uintptr(unsafe.Pointer(&args)), C: uintptr(unsafe.Pointer(&args[1]))},
+			{N: runtime.SYS_execve, A: uintptr(unsafe.Pointer(path)), B: uintptr(unsafe.Pointer(&args)), C: uintptr(unsafe.Pointer(&args[1]))},
 		}
 		pid, e := runtime.SpawnCalls(calls[:], &saved)
 		if e != tt.want {

@@ -6,7 +6,7 @@ The package relays incoming signals to channels, as Go's does: `Notify`, `Stop`,
 
 `go run ./cmd/portcheck os/signal` and `go run ./cmd/portcheck -outcomes os/signal` print nothing for this package.
 
-The files have Go's names (ending in `.vare`): `doc.vare` for `doc.go`, `signal.vare`, `signal_unix.vare`. `signal_plan9.go` is Plan 9's. The layer is in `std/runtime`: `signal_hosted.vare` (what both layers share), `signal_sys_linux.vare` (the system calls `rt_sigaction`, `rt_sigprocmask`, `eventfd2`, with the function that a handler returns to in `signal_sys_linux_amd64.s`) and `signal_libc.vare` (`sigaction`, `pthread_sigmask`, `eventfd`).
+The files have Go's names (ending in `.vare`): `doc.vare` for `doc.go`, `signal.vare`, `signal_unix.vare`. `signal_plan9.go` is Plan 9's. The layer is in `std/runtime`: `signal_hosted.vare` (what both layers share), `signal_sys_linux.vare` (the system calls `rt_sigaction`, `rt_sigprocmask`, `eventfd2`, with the function that a handler returns to in `signal_sys_linux_amd64.s`) `signal_libc.vare` (`pthread_sigmask`) and `signal_libc_linux.vare` (`sigaction`, whose structure each C library has its own way, and `eventfd`); the numbers are in `consts_linux.vare`.
 
 ## The handler
 

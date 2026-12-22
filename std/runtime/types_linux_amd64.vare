@@ -1,0 +1,17 @@
+package runtime
+
+// What the kernel fills in differently on each processor (SPEC §16.6): of the
+// types that the runtime uses, only the ucontext_t that a handler of a signal
+// gets as its third argument. types_linux.vare has the other types.
+
+// Where the registers of the interrupted thread are in a ucontext_t of Linux on
+// x86-64: the structure has 40 bytes before the registers, which are in the
+// order of the constants REG_... The place of the code, the frame pointer (rbp),
+// the stack pointer, and the register that has what a frame does not have yet:
+// r11, the old stack pointer of a function with a wide frame.
+const (
+	ucPC    = 40 + 16*8
+	ucFP    = 40 + 10*8
+	ucSP    = 40 + 15*8
+	ucAside = 40 + 3*8
+)

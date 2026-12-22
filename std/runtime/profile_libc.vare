@@ -3,30 +3,11 @@ package runtime
 import "unsafe"
 
 // The CPU profile (profile_hosted.vare) for the layer of the C library
-// (os_libc.vare): setitimer, and process_vm_readv for the reads of memory that
-// cannot fault.
+// (os_libc.vare): the timer.
 
 //vare:extern setitimer
 //vare:stack 512
 func csetitimer(which int32, value, old unsafe.Pointer) int32
-
-//vare:extern process_vm_readv
-//vare:stack 512
-func cprocess_vm_readv(pid int32, local unsafe.Pointer, nlocal uint64, remote unsafe.Pointer, nremote uint64, flags uint64) int
-
-// itimerProf is the timer that counts the processor time that all threads of the
-// process use, and sends SIGPROF.
-const itimerProf = 2
-
-// An itimerval is struct itimerval of the C library on x86-64 and arm64: the
-// interval and the time until the first signal, each with seconds and
-// microseconds.
-type itimerval struct {
-	intervalSec  int64
-	intervalUsec int64
-	valueSec     int64
-	valueUsec    int64
-}
 
 // osProfTimer starts the timer of the profile: SIGPROF every 1/hz seconds of
 // processor time. It returns the error number of the system, 0 when it worked.
@@ -43,25 +24,4 @@ func osProfTimer(hz int) int {
 func osProfTimerOff() {
 	var t itimerval
 	csetitimer(itimerProf, unsafe.Pointer(&t), nil)
-}
-
-// An iovec is struct iovec.
-type iovec struct {
-	base uintptr
-	len  uintptr
-}
-
-// osProfRead copies n bytes from the address addr of the process pid into dst,
-// and reports whether it could: an address that is not there gives false and
-// nothing else. It makes one call, which may be made in a handler of a signal,
-// and puts back the error number that the call changed: the thread that the
-// handler interrupted may be between a call and the look at its error.
-func osProfRead(pid int, addr uintptr, dst unsafe.Pointer, n uintptr) bool {
-	where := errnoLocation()
-	saved := *where
-	local := iovec{base: uintptr(dst), len: n}
-	remote := iovec{base: addr, len: n}
-	r := cprocess_vm_readv(int32(pid), unsafe.Pointer(&local), 1, unsafe.Pointer(&remote), 1, 0)
-	*where = saved
-	return r == int(n)
 }

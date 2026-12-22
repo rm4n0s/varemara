@@ -1777,7 +1777,7 @@ VR-1610	16.6	both	in force	The heap and the pages are safe for several threads;
 VR-1611	16.6	both	in force	an arena is not, and neither is any other allocator of `mem`, which says so.
 VR-1612	16.6	both	in force	two threads that print at once may mix their lines.
 VR-1613	16.6	both	in force	Each returns its result and the error number of the system, 0 when it worked;
-VR-1614	16.6	both	in force	a path is a pointer to bytes that end in a zero byte, and the numbers (the flags of `FileOpen`, the bits of a mode, the error numbers, the types of a directory entry) are constants of the runtime with the names of the system (`O_RDONLY`, `S_IFDIR`, `ENOENT`, `DT_DIR`), with Linux's values.
+VR-1614	16.6	both	in force	a path is a pointer to bytes that end in a zero byte, and the numbers (the flags of `FileOpen`, the bits of a mode, the error numbers, the types of a directory entry) are constants of the runtime with the names of the system (`O_RDONLY`, `S_IFDIR`, `ENOENT`, `DT_DIR`), with the values of the system that the program is built for (§23.2).
 VR-1615	16.6	both	in force	an open file.
 VR-1616	16.6	both	in force	A read or a write may do less than it was asked for and is not repeated here;
 VR-1617	16.6	both	in force	the caller repeats it, also after `EINTR`.
@@ -3464,3 +3464,4 @@ VR-3297	24.4	front	in force	`-tags` with a known word is an error of the call, a
 VR-3298	24.4	front	in force	An assembly file has the line too, before its first instruction.
 VR-3299	24.4	front	in force	A file that a command is given by its own name is built whatever its name and its line say.
 VR-3300	4.5	front	in force	`//vare:build <expression>` | a file, before the package clause | the builds that the file is for (§24.4)
+VR-3301	23.2	front	in force	A package that needs a number of the system takes it from the runtime by its name and never writes the number.

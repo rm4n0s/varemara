@@ -13,51 +13,6 @@ import "unsafe"
 //vare:stack 0
 func rawSyscall(n, a, b, c, d, e, f uintptr) int
 
-// The numbers of the system calls that this file makes.
-const (
-	sysRead         = 0
-	sysWrite        = 1
-	sysClose        = 3
-	sysLseek        = 8
-	sysMmap         = 9
-	sysMprotect     = 10
-	sysMunmap       = 11
-	sysPread64      = 17
-	sysPwrite64     = 18
-	sysSchedYield   = 24
-	sysMremap       = 25
-	sysNanosleep    = 35
-	sysGetpid       = 39
-	sysFsync        = 74
-	sysTruncate     = 76
-	sysFtruncate    = 77
-	sysGetcwd       = 79
-	sysChdir        = 80
-	sysRename       = 82
-	sysMkdir        = 83
-	sysRmdir        = 84
-	sysUnlink       = 87
-	sysSymlink      = 88
-	sysReadlink     = 89
-	sysChmod        = 90
-	sysFchmod       = 91
-	sysFutex        = 202
-	sysGetdents64   = 217
-	sysClockGettime = 228
-	sysExitGroup    = 231
-	sysOpenat       = 257
-	sysMkdirat      = 258
-	sysFchownat     = 260
-	sysUnlinkat     = 263
-	sysRenameat     = 264
-	sysLinkat       = 265
-	sysSymlinkat    = 266
-	sysReadlinkat   = 267
-	sysFchmodat     = 268
-	sysStatx        = 332
-	sysFchmodat2    = 452
-)
-
 // syscall makes a system call and returns its result and its error number,
 // one of which is 0.
 func syscall(n, a, b, c, d, e, f uintptr) (int, int) {
@@ -80,7 +35,7 @@ func errnoOf(r int) int {
 // be written is dropped: there is nobody to tell.
 func osWrite(fd int32, p unsafe.Pointer, n int) {
 	for n > 0 {
-		done := rawSyscall(sysWrite, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
+		done := rawSyscall(SYS_write, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
 		if done <= 0 {
 			return
 		}
@@ -100,7 +55,7 @@ func osExitNow(code int32) {
 	sayStack()
 	coverEnd()
 	for {
-		rawSyscall(sysExitGroup, uintptr(code), 0, 0, 0, 0, 0)
+		rawSyscall(SYS_exit_group, uintptr(code), 0, 0, 0, 0, 0)
 	}
 }
 
@@ -178,13 +133,8 @@ func memCompare(a, b unsafe.Pointer, n uintptr) int { return memcmp0(a, b, n) }
 // maxAlign is what the address of every block of osAlloc is a multiple of.
 const maxAlign = 16
 
-// The numbers of Linux for mmap and mremap: memory that can be read and
-// written; private memory that is no file; pages that may move.
-const (
-	protRW        = 1 | 2
-	mapPrivAnon   = 0x02 | 0x20
-	mremapMayMove = 1
-)
+// mremapMayMove lets mremap move the pages.
+const mremapMayMove = 1
 
 // pageSize is the size of a page: the only one of this processor that a
 // program meets without asking for another.
@@ -199,7 +149,7 @@ func osPageSize() uintptr { return pageSize }
 // osPageAlloc takes n bytes of whole pages from the system, all zero, and
 // returns their address, or nil when the system has none.
 func osPageAlloc(n uintptr) unsafe.Pointer {
-	p, err := syscall(sysMmap, 0, n, protRW, mapPrivAnon, ^uintptr(0), 0)
+	p, err := syscall(SYS_mmap, 0, n, protRW, mapPrivAnon, ^uintptr(0), 0)
 	if err != 0 {
 		return nil
 	}
@@ -208,7 +158,7 @@ func osPageAlloc(n uintptr) unsafe.Pointer {
 
 // osPageFree gives the n bytes of pages at p back to the system.
 func osPageFree(p unsafe.Pointer, n uintptr) {
-	rawSyscall(sysMunmap, uintptr(p), n, 0, 0, 0, 0)
+	rawSyscall(SYS_munmap, uintptr(p), n, 0, 0, 0, 0)
 }
 
 // Waiting on a word is the system call futex, and a mutex and a condition
@@ -222,7 +172,7 @@ const (
 
 // vet:borrow addr
 func futexWake(addr *uint32, threads uintptr) {
-	rawSyscall(sysFutex, uintptr(unsafe.Pointer(addr)), futexWakePrivate, threads, 0, 0, 0)
+	rawSyscall(SYS_futex, uintptr(unsafe.Pointer(addr)), futexWakePrivate, threads, 0, 0, 0)
 }
 
 // osWaitReady has nothing to do: the kernel has the threads that wait
@@ -236,7 +186,7 @@ func osWaitReady() {}
 //
 // vet:borrow addr
 func osWait(addr *uint32, expect uint32) {
-	rawSyscall(sysFutex, uintptr(unsafe.Pointer(addr)), futexWaitPrivate, uintptr(expect), 0, 0, 0)
+	rawSyscall(SYS_futex, uintptr(unsafe.Pointer(addr)), futexWaitPrivate, uintptr(expect), 0, 0, 0)
 }
 
 // osWaitFor is osWait that returns after ns nanoseconds at the latest.
@@ -247,7 +197,7 @@ func osWaitFor(addr *uint32, expect uint32, ns int64) {
 		return
 	}
 	ts := timespec{sec: ns / 1000000000, nsec: ns % 1000000000}
-	rawSyscall(sysFutex, uintptr(unsafe.Pointer(addr)), futexWaitPrivate, uintptr(expect), uintptr(unsafe.Pointer(&ts)), 0, 0)
+	rawSyscall(SYS_futex, uintptr(unsafe.Pointer(addr)), futexWaitPrivate, uintptr(expect), uintptr(unsafe.Pointer(&ts)), 0, 0)
 }
 
 // osWake wakes the threads that sleep in osWait for the word at addr,
@@ -360,7 +310,7 @@ func osThreadStart(arg unsafe.Pointer) bool {
 	if stack == nil {
 		return false
 	}
-	rawSyscall(sysMprotect, uintptr(stack), pageSize, 0, 0, 0, 0)
+	rawSyscall(SYS_mprotect, uintptr(stack), pageSize, 0, 0, 0, 0)
 	if errnoOf(threadStart0(stack, threadStack, arg)) != 0 {
 		osPageFree(stack, threadStack)
 		return false
@@ -370,16 +320,12 @@ func osThreadStart(arg unsafe.Pointer) bool {
 
 // osYield lets another thread run, when one waits for a processor.
 func osYield() {
-	rawSyscall(sysSchedYield, 0, 0, 0, 0, 0, 0)
+	rawSyscall(SYS_sched_yield, 0, 0, 0, 0, 0, 0)
 }
 
 // Files (file.vare). Each function returns what the system call returns
 // and the error number of the system, 0 when the call worked. A path is a
 // string of C: its bytes and a zero.
-
-// oLargefile is in the flags of every open: the kernel asks for it, and the
-// C library gives it, on a system with 64 bits too.
-const oLargefile = 0x8000
 
 func address(p *byte) uintptr { return uintptr(unsafe.Pointer(p)) }
 
@@ -394,7 +340,7 @@ func cwd() uintptr {
 //
 // vet:borrow path
 func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) {
-	r, e := syscall(sysOpenat, cwd(), address(path), uintptr(flags|oLargefile), uintptr(perm), 0, 0)
+	r, e := syscall(SYS_openat, cwd(), address(path), uintptr(flags|O_LARGEFILE), uintptr(perm), 0, 0)
 	if e != 0 {
 		return -1, e
 	}
@@ -403,40 +349,40 @@ func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) {
 
 // osClose closes the file descriptor.
 func osClose(fd int32) int {
-	return errnoOf(rawSyscall(sysClose, uintptr(fd), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_close, uintptr(fd), 0, 0, 0, 0, 0))
 }
 
 // osRead reads up to n bytes into the memory at p and returns how many:
 // none at the end of the file.
 func osRead(fd int32, p unsafe.Pointer, n int) (int, int) {
-	done, err := syscall(sysRead, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
+	done, err := syscall(SYS_read, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
 	return done, err
 }
 
 // osWriteSome writes up to n bytes of the memory at p and returns how
 // many it wrote. (osWrite, above, writes them all and tells nobody.)
 func osWriteSome(fd int32, p unsafe.Pointer, n int) (int, int) {
-	done, err := syscall(sysWrite, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
+	done, err := syscall(SYS_write, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
 	return done, err
 }
 
 // osPread is osRead at the offset off of the file, without moving its
 // position.
 func osPread(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
-	done, err := syscall(sysPread64, uintptr(fd), uintptr(p), uintptr(n), uintptr(off), 0, 0)
+	done, err := syscall(SYS_pread64, uintptr(fd), uintptr(p), uintptr(n), uintptr(off), 0, 0)
 	return done, err
 }
 
 // osPwrite is osWriteSome at the offset off of the file, without moving
 // its position.
 func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
-	done, err := syscall(sysPwrite64, uintptr(fd), uintptr(p), uintptr(n), uintptr(off), 0, 0)
+	done, err := syscall(SYS_pwrite64, uintptr(fd), uintptr(p), uintptr(n), uintptr(off), 0, 0)
 	return done, err
 }
 
 // osSeek moves the position of the file and returns the new one.
 func osSeek(fd int32, off int64, whence int32) (int64, int) {
-	at, err := syscall(sysLseek, uintptr(fd), uintptr(off), uintptr(whence), 0, 0, 0)
+	at, err := syscall(SYS_lseek, uintptr(fd), uintptr(off), uintptr(whence), 0, 0, 0)
 	return int64(at), err
 }
 
@@ -451,7 +397,7 @@ func osStat(path *byte, follow bool, st *FileStat) int {
 		flags = atSymlinkNoFollow
 	}
 	var x statx
-	_, err := syscall(sysStatx, cwd(), address(path), flags, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
+	_, err := syscall(SYS_statx, cwd(), address(path), flags, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
 	if err != 0 {
 		return err
 	}
@@ -465,7 +411,7 @@ func osStat(path *byte, follow bool, st *FileStat) int {
 func osFstat(fd int32, st *FileStat) int {
 	var x statx
 	var empty byte
-	_, err := syscall(sysStatx, uintptr(fd), address(&empty), atEmptyPath, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
+	_, err := syscall(SYS_statx, uintptr(fd), address(&empty), atEmptyPath, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
 	if err != 0 {
 		return err
 	}
@@ -477,21 +423,21 @@ func osFstat(fd int32, st *FileStat) int {
 //
 // vet:borrow path
 func osMkdir(path *byte, perm uint32) int {
-	return errnoOf(rawSyscall(sysMkdir, address(path), uintptr(perm), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_mkdir, address(path), uintptr(perm), 0, 0, 0, 0))
 }
 
 // osRmdir removes a directory that is empty.
 //
 // vet:borrow path
 func osRmdir(path *byte) int {
-	return errnoOf(rawSyscall(sysRmdir, address(path), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_rmdir, address(path), 0, 0, 0, 0, 0))
 }
 
 // osUnlink removes a file that is no directory.
 //
 // vet:borrow path
 func osUnlink(path *byte) int {
-	return errnoOf(rawSyscall(sysUnlink, address(path), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_unlink, address(path), 0, 0, 0, 0, 0))
 }
 
 // osRename gives the file at from the name to.
@@ -499,7 +445,7 @@ func osUnlink(path *byte) int {
 // vet:borrow from
 // vet:borrow to
 func osRename(from, to *byte) int {
-	return errnoOf(rawSyscall(sysRename, address(from), address(to), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_rename, address(from), address(to), 0, 0, 0, 0))
 }
 
 // osSymlink makes a symbolic link at the path link that says target.
@@ -507,7 +453,7 @@ func osRename(from, to *byte) int {
 // vet:borrow target
 // vet:borrow link
 func osSymlink(target, link *byte) int {
-	return errnoOf(rawSyscall(sysSymlink, address(target), address(link), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_symlink, address(target), address(link), 0, 0, 0, 0))
 }
 
 // osReadlink writes what the symbolic link at path says into the n bytes at
@@ -516,7 +462,7 @@ func osSymlink(target, link *byte) int {
 // vet:borrow path
 // vet:borrow buf
 func osReadlink(path, buf *byte, n int) (int, int) {
-	done, err := syscall(sysReadlink, address(path), address(buf), uintptr(n), 0, 0, 0)
+	done, err := syscall(SYS_readlink, address(path), address(buf), uintptr(n), 0, 0, 0)
 	return done, err
 }
 
@@ -524,7 +470,7 @@ func osReadlink(path, buf *byte, n int) (int, int) {
 // buf and returns how many bytes it wrote: none at the end. An entry is
 // struct linux_dirent64, which DirentAt reads.
 func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
-	done, err := syscall(sysGetdents64, uintptr(fd), uintptr(buf), uintptr(n), 0, 0, 0)
+	done, err := syscall(SYS_getdents64, uintptr(fd), uintptr(buf), uintptr(n), 0, 0, 0)
 	return done, err
 }
 
@@ -536,7 +482,7 @@ func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
 //
 // vet:borrow buf
 func osGetcwd(buf *byte, n int) (int, int) {
-	done, err := syscall(sysGetcwd, address(buf), uintptr(n), 0, 0, 0, 0)
+	done, err := syscall(SYS_getcwd, address(buf), uintptr(n), 0, 0, 0, 0)
 	if err != 0 {
 		return 0, err
 	}
@@ -550,12 +496,12 @@ func osGetcwd(buf *byte, n int) (int, int) {
 //
 // vet:borrow path
 func osChdir(path *byte) int {
-	return errnoOf(rawSyscall(sysChdir, address(path), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_chdir, address(path), 0, 0, 0, 0, 0))
 }
 
 // osFtruncate gives the open file the size given.
 func osFtruncate(fd int32, size int64) int {
-	return errnoOf(rawSyscall(sysFtruncate, uintptr(fd), uintptr(size), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_ftruncate, uintptr(fd), uintptr(size), 0, 0, 0, 0))
 }
 
 // osTruncate gives the file at path the size given. It follows a symbolic
@@ -563,12 +509,12 @@ func osFtruncate(fd int32, size int64) int {
 //
 // vet:borrow path
 func osTruncate(path *byte, size int64) int {
-	return errnoOf(rawSyscall(sysTruncate, address(path), uintptr(size), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_truncate, address(path), uintptr(size), 0, 0, 0, 0))
 }
 
 // osFsync has the system write what it holds of the file to its disk.
 func osFsync(fd int32) int {
-	return errnoOf(rawSyscall(sysFsync, uintptr(fd), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_fsync, uintptr(fd), 0, 0, 0, 0, 0))
 }
 
 // osChmod gives the file at path the permissions given, and the three
@@ -576,12 +522,12 @@ func osFsync(fd int32) int {
 //
 // vet:borrow path
 func osChmod(path *byte, mode uint32) int {
-	return errnoOf(rawSyscall(sysChmod, address(path), uintptr(mode), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_chmod, address(path), uintptr(mode), 0, 0, 0, 0))
 }
 
 // osFchmod is osChmod for the open file fd.
 func osFchmod(fd int32, mode uint32) int {
-	return errnoOf(rawSyscall(sysFchmod, uintptr(fd), uintptr(mode), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_fchmod, uintptr(fd), uintptr(mode), 0, 0, 0, 0))
 }
 
 // The calls below a directory (SPEC §26.11): each is the system call of the
@@ -593,7 +539,7 @@ func fdarg(fd int32) uintptr { return uintptr(int(fd)) }
 //
 // vet:borrow path
 func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err int) {
-	r, e := syscall(sysOpenat, fdarg(dirfd), address(path), uintptr(flags|oLargefile), uintptr(perm), 0, 0)
+	r, e := syscall(SYS_openat, fdarg(dirfd), address(path), uintptr(flags|O_LARGEFILE), uintptr(perm), 0, 0)
 	if e != 0 {
 		return -1, e
 	}
@@ -604,7 +550,7 @@ func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err 
 //
 // vet:borrow path
 func osMkdirat(dirfd int32, path *byte, perm uint32) int {
-	return errnoOf(rawSyscall(sysMkdirat, fdarg(dirfd), address(path), uintptr(perm), 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_mkdirat, fdarg(dirfd), address(path), uintptr(perm), 0, 0, 0))
 }
 
 // osUnlinkat removes a file, or a directory that is empty when dir is set
@@ -616,7 +562,7 @@ func osUnlinkat(dirfd int32, path *byte, dir bool) int {
 	if dir {
 		flags = atRemoveDir
 	}
-	return errnoOf(rawSyscall(sysUnlinkat, fdarg(dirfd), address(path), flags, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_unlinkat, fdarg(dirfd), address(path), flags, 0, 0, 0))
 }
 
 // osRenameat gives the file at from the name to.
@@ -624,7 +570,7 @@ func osUnlinkat(dirfd int32, path *byte, dir bool) int {
 // vet:borrow from
 // vet:borrow to
 func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
-	return errnoOf(rawSyscall(sysRenameat, fdarg(olddirfd), address(from), fdarg(newdirfd), address(to), 0, 0))
+	return errnoOf(rawSyscall(SYS_renameat, fdarg(olddirfd), address(from), fdarg(newdirfd), address(to), 0, 0))
 }
 
 // osFstatat asks about the file at path: about the file that a symbolic link
@@ -638,7 +584,7 @@ func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
 		flags = atSymlinkNoFollow
 	}
 	var x statx
-	_, err := syscall(sysStatx, fdarg(dirfd), address(path), flags, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
+	_, err := syscall(SYS_statx, fdarg(dirfd), address(path), flags, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
 	if err != 0 {
 		return err
 	}
@@ -652,7 +598,7 @@ func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
 // vet:borrow path
 // vet:borrow buf
 func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) {
-	done, err := syscall(sysReadlinkat, fdarg(dirfd), address(path), address(buf), uintptr(n), 0, 0)
+	done, err := syscall(SYS_readlinkat, fdarg(dirfd), address(path), address(buf), uintptr(n), 0, 0)
 	return done, err
 }
 
@@ -661,7 +607,7 @@ func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) {
 // vet:borrow target
 // vet:borrow link
 func osSymlinkat(target *byte, dirfd int32, link *byte) int {
-	return errnoOf(rawSyscall(sysSymlinkat, address(target), fdarg(dirfd), address(link), 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_symlinkat, address(target), fdarg(dirfd), address(link), 0, 0, 0))
 }
 
 // osLinkat gives the file at from a second name, a hard link; a symbolic link
@@ -670,7 +616,7 @@ func osSymlinkat(target *byte, dirfd int32, link *byte) int {
 // vet:borrow from
 // vet:borrow to
 func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
-	return errnoOf(rawSyscall(sysLinkat, fdarg(olddirfd), address(from), fdarg(newdirfd), address(to), 0, 0))
+	return errnoOf(rawSyscall(SYS_linkat, fdarg(olddirfd), address(from), fdarg(newdirfd), address(to), 0, 0))
 }
 
 // osFchmodat gives the file at path the permissions given. The system call
@@ -682,17 +628,17 @@ func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int {
 // vet:borrow path
 func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int {
 	if follow {
-		return errnoOf(rawSyscall(sysFchmodat, fdarg(dirfd), address(path), uintptr(mode), 0, 0, 0))
+		return errnoOf(rawSyscall(SYS_fchmodat, fdarg(dirfd), address(path), uintptr(mode), 0, 0, 0))
 	}
-	e := errnoOf(rawSyscall(sysFchmodat2, fdarg(dirfd), address(path), uintptr(mode), atSymlinkNoFollow, 0, 0))
+	e := errnoOf(rawSyscall(SYS_fchmodat2, fdarg(dirfd), address(path), uintptr(mode), atSymlinkNoFollow, 0, 0))
 	if e != ENOSYS {
 		return e
 	}
-	fd, e := syscall(sysOpenat, fdarg(dirfd), address(path), O_PATH|O_NOFOLLOW|O_CLOEXEC|oLargefile, 0, 0, 0)
+	fd, e := syscall(SYS_openat, fdarg(dirfd), address(path), O_PATH|O_NOFOLLOW|O_CLOEXEC|O_LARGEFILE, 0, 0, 0)
 	if e != 0 {
 		return e
 	}
-	defer func() { rawSyscall(sysClose, uintptr(fd), 0, 0, 0, 0, 0) }()
+	defer func() { rawSyscall(SYS_close, uintptr(fd), 0, 0, 0, 0, 0) }()
 	var proc [32]byte
 	const prefix = "/proc/self/fd/"
 	n := 0
@@ -702,7 +648,7 @@ func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int {
 	n += putDecimal(proc[n:], fd)
 	proc[n] = 0
 	var x statx
-	_, e = syscall(sysStatx, fdarg(atFdCwd), address(&proc[0]), 0, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
+	_, e = syscall(SYS_statx, fdarg(atFdCwd), address(&proc[0]), 0, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
 	if e != 0 {
 		if e == ENOENT {
 			// /proc has probably not been mounted.
@@ -713,7 +659,7 @@ func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int {
 	if uint32(x.mode)&S_IFMT == S_IFLNK {
 		return EOPNOTSUPP
 	}
-	return errnoOf(rawSyscall(sysFchmodat, fdarg(atFdCwd), address(&proc[0]), uintptr(mode), 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_fchmodat, fdarg(atFdCwd), address(&proc[0]), uintptr(mode), 0, 0, 0))
 }
 
 // putDecimal writes the number n, which is not negative, as digits into buf and
@@ -743,7 +689,7 @@ func osFchownat(dirfd int32, path *byte, uid, gid int32, follow bool) int {
 	if !follow {
 		flags = atSymlinkNoFollow
 	}
-	return errnoOf(rawSyscall(sysFchownat, fdarg(dirfd), address(path), uintptr(uid), uintptr(gid), flags, 0))
+	return errnoOf(rawSyscall(SYS_fchownat, fdarg(dirfd), address(path), uintptr(uid), uintptr(gid), flags, 0))
 }
 
 // osUtimensat sets the time of the last access and the one of the last change
@@ -756,19 +702,19 @@ func osUtimensat(dirfd int32, path *byte, times *[4]int64, follow bool) int {
 	if !follow {
 		flags = atSymlinkNoFollow
 	}
-	return errnoOf(rawSyscall(sysUtimensat, fdarg(dirfd), address(path), uintptr(unsafe.Pointer(times)), flags, 0, 0))
+	return errnoOf(rawSyscall(SYS_utimensat, fdarg(dirfd), address(path), uintptr(unsafe.Pointer(times)), flags, 0, 0))
 }
 
 // osGetpid returns the number of the process.
 func osGetpid() int {
-	return rawSyscall(sysGetpid, 0, 0, 0, 0, 0, 0)
+	return rawSyscall(SYS_getpid, 0, 0, 0, 0, 0, 0)
 }
 
 // Time (time.vare).
 
 func clock(which uintptr) timespec {
 	var ts timespec
-	rawSyscall(sysClockGettime, which, uintptr(unsafe.Pointer(&ts)), 0, 0, 0, 0)
+	rawSyscall(SYS_clock_gettime, which, uintptr(unsafe.Pointer(&ts)), 0, 0, 0, 0)
 	return ts
 }
 
@@ -801,7 +747,7 @@ func osSleep(ns int64) {
 	}
 	req := timespec{sec: ns / 1000000000, nsec: ns % 1000000000}
 	var rem timespec
-	for errnoOf(rawSyscall(sysNanosleep, uintptr(unsafe.Pointer(&req)), uintptr(unsafe.Pointer(&rem)), 0, 0, 0, 0)) == EINTR {
+	for errnoOf(rawSyscall(SYS_nanosleep, uintptr(unsafe.Pointer(&req)), uintptr(unsafe.Pointer(&rem)), 0, 0, 0, 0)) == EINTR {
 		req = rem
 	}
 }

@@ -8532,3 +8532,19 @@ A debugger that is started somewhere else than in the directory of the module no
 **What is left.** The manifest of a build (§22.12) is step 32.3's: it has to write the tags. In the language server the diagnostic of a wrong name or line is told when the package is loaded, and is gone after a change in another package, until the package is loaded again.
 
 **If you choose otherwise.** `internal/build/constraint.go` and `std/vare/load/constraint.vare` have the words and the rules, and `internal/parser/parser.go` and `std/vare/parser/parser.vare` the place of the line.
+
+## 1403. The files of numbers, and the names that a package of the library may give them (2026-12-22, step 34.3)
+
+**The question.** Step 34.3 names `consts_linux.vare`, `consts_linux_<processor>.vare`, `types_linux_<processor>.vare` and `sysnum_linux_amd64.vare`. It leaves open where the types stand that are the same on every processor of Linux, what the types are that differ (the runtime asks about a file with `statx` and not with `stat`), and what `os.SIGHUP` is, which has the name of a number of the system and is a part of the package `os` for programs.
+
+**What I chose.**
+- **A fifth file, `types_linux.vare`,** for the types that every processor has alike, which are all structures that the runtime uses. The test takes it, and the files of the system calls, with the others.
+- **`types_linux_<processor>.vare` has where the registers stand in a `ucontext_t`,** the only thing that the kernel gives the runtime and that differs. The names are the same on both processors (`ucPC`, `ucFP`, `ucSP`, and `ucAside` for the register that has what a frame does not have yet), so that `profile_hosted.vare` names no register. Its walk still knows the instructions of x86-64: step 34.4 or 36.9 has to give arm64 its own.
+- **A package may give a constant the name of a number when its value is the runtime's:** `SIGHUP Signal = runtime.SIGHUP` in `std/os/signals_linux.vare`. A number there is a failure of the test. The signals of Linux are a file for Linux, since macOS has others.
+- **`std/os/zerrors_linux.vare` and `std/internal/errno/errno_linux.vare`** have the tables of texts, whose places are the numbers.
+- **`FileStat`, `Dirent` and `SockAddr` stay in the files for every system:** the runtime fills them in, not the system. `DirentAt`, which reads an entry as Linux writes it, is in `kernel_hosted_linux.vare`.
+- **More than the step names went to `_libc_linux`:** `eventfd`, `process_vm_readv`, `sigaction` (its structure differs in Android's library) and the making of a socket (`SOCK_NONBLOCK`), since no Mac has them this way.
+
+**What is left.** A build for a system without these files does not find the numbers: `varemara vet -target darwin/arm64 std/os` says `undefined: runtime.O_RDONLY` until M50 writes them. It took the numbers of Linux before.
+
+**If you choose otherwise.** The files are found by their names in `internal/build/sysnames_test.go`.

@@ -8,22 +8,6 @@ import "unsafe"
 // beside its result, and a call that a signal interrupted is not repeated
 // here.
 
-// The error numbers that a process has to do with.
-const (
-	ESRCH  = 3
-	ECHILD = 10
-	EPIPE  = 32
-	ENOSYS = 38
-)
-
-// The signals that the library looks at.
-const (
-	SIGINT  = 2
-	SIGKILL = 9
-	SIGPIPE = 13
-	SIGTERM = 15
-)
-
 // A SpawnOp is what a new process does with its descriptors before the other
 // program runs: descriptor To becomes a copy of From, which stays open when
 // both are the same; From -1 closes To.
@@ -92,14 +76,6 @@ func Environment() **byte {
 	return (**byte)(unsafe.Add(argv, uintptr(int(argc)+1)*unsafe.Sizeof(argv)))
 }
 
-// A Usage is what the system counted for a process that has ended and for the
-// processes that it waited for: struct rusage. The numbers are those of Linux.
-type Usage struct {
-	UserSec, UserUsec     int64
-	SystemSec, SystemUsec int64
-	rest                  [14]int64
-}
-
 // ProcessAwait waits until the process pid, a child of this one, has ended.
 // The process can still be waited for and has its number.
 func ProcessAwait(pid int) (errno int) { return osAwait(int32(pid)) }
@@ -140,27 +116,6 @@ func PipeWrite(fd int, p []byte) (n int, errno int) {
 	return osPipeWrite(int32(fd), unsafe.Pointer(&p[0]), len(p))
 }
 
-// A PollFD is a descriptor that Poll waits for: struct pollfd. Events is what
-// it waits for, and Revents what is there, POLLERR and POLLHUP also without
-// being asked for.
-type PollFD struct {
-	Fd              int32
-	Events, Revents int16
-}
-
-// What a PollFD waits for, with the numbers of Linux.
-const (
-	POLLIN   = 1
-	POLLOUT  = 4
-	POLLERR  = 8
-	POLLHUP  = 16
-	POLLNVAL = 32
-
-	// POLLRDHUP is there when the other side of a stream socket sends no more.
-	// It has to be asked for.
-	POLLRDHUP = 0x2000
-)
-
 // Poll waits until one of the descriptors is ready, or until ms milliseconds
 // have passed; it waits for ever when ms is below 0. It returns how many are
 // ready.
@@ -195,11 +150,6 @@ func Getgroups(list []uint32) (n, errno int) {
 		return osGetgroups(nil, 0)
 	}
 	return osGetgroups(&list[0], int32(len(list)))
-}
-
-// utsname is struct utsname: what uname says of the system.
-type utsname struct {
-	sysname, nodename, release, version, machine, domain [65]byte
 }
 
 // Hostname writes the name of the machine into buf and returns its length.

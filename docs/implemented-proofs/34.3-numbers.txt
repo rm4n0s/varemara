@@ -1,0 +1,151 @@
+Step 34.3: the numbers of a system
+==================================
+
+1. The files of numbers and types, and the names that each declares:
+
+   std/runtime/consts_linux_amd64.vare: 4
+   std/runtime/consts_linux_arm64.vare: 4
+   std/runtime/consts_linux.vare: 181
+   std/runtime/types_linux_amd64.vare: 4
+   std/runtime/types_linux_arm64.vare: 4
+   std/runtime/types_linux.vare: 12
+   std/runtime/sysnum_linux_amd64.vare: 85
+
+   The files of the layer of the C library, and what each declares of C:
+
+   std/runtime/asanroute_libc.vare: vr_asan_install 
+   std/runtime/net_libc.vare: socket connect bind listen getsockname getpeername setsockopt getsockopt 
+       shutdown sendto recvfrom sendmsg recvmsg fcntl ioctl 
+   std/runtime/os_libc.vare: write exit abort getenv memmove memcmp _exit _setjmp longjmp calloc realloc free 
+       posix_memalign memset sysconf mmap munmap vr_thread_start vr_sizeof_mutex vr_sizeof_cond sched_yield 
+       pthread_mutex_init pthread_mutex_lock pthread_mutex_trylock pthread_mutex_unlock pthread_mutex_destroy 
+       pthread_cond_init pthread_cond_wait pthread_cond_signal pthread_cond_broadcast pthread_cond_destroy open 
+       close read pread pwrite lseek mkdir rmdir unlink rename symlink readlink getcwd chdir ftruncate truncate 
+       fsync chmod fchmod getpid openat mkdirat unlinkat renameat readlinkat symlinkat linkat fchmodat fchownat 
+       clock_gettime nanosleep pthread_cond_timedwait 
+   std/runtime/poison_libc.vare: vr_asan_poison vr_asan_unpoison vr_asan_active 
+   std/runtime/process_libc.vare: posix_spawn posix_spawn_file_actions_init posix_spawn_file_actions_destroy 
+       posix_spawn_file_actions_addclose posix_spawn_file_actions_adddup2 waitid wait4 kill getppid faccessat 
+       sigemptyset sigaddset sigismember pthread_sigmask poll getuid geteuid getgid getegid getgroups uname link 
+       chown lchown fchown utimensat fchdir 
+   std/runtime/profile_libc.vare: setitimer 
+   std/runtime/signal_libc.vare: sigaction sigfillset 
+   std/runtime/net_libc_linux.vare: accept4 
+   std/runtime/os_libc_linux.vare: __errno_location statx getdents64 
+   std/runtime/process_libc_linux.vare: posix_spawn_file_actions_addchdir_np pipe2 sigtimedwait 
+   std/runtime/profile_libc_linux.vare: process_vm_readv 
+   std/runtime/random_libc_linux.vare: getrandom 
+   std/runtime/signal_libc_linux.vare: eventfd 
+
+2. What differs between the two processors:
+
+   3c3
+   < // The numbers of Linux on x86-64 that other processors have differently
+   ---
+   > // The numbers of Linux on arm64 that other processors have differently
+   13,16c13,16
+   < 	O_DIRECTORY = 0x10000
+   < 	O_NOFOLLOW  = 0x20000
+   < 	O_DIRECT    = 0x4000
+   < 	O_LARGEFILE = 0x8000
+   ---
+   > 	O_DIRECTORY = 0x4000
+   > 	O_NOFOLLOW  = 0x8000
+   > 	O_DIRECT    = 0x10000
+   > 	O_LARGEFILE = 0x20000
+   8,11c8,12
+   < // x86-64: the structure has 40 bytes before the registers, which are in the
+   < // order of the constants REG_... The place of the code, the frame pointer (rbp),
+   < // the stack pointer, and the register that has what a frame does not have yet:
+   < // r11, the old stack pointer of a function with a wide frame.
+   ---
+   > // arm64: struct sigcontext starts at 176, after the flags, the link, the stack
+   > // and 128 bytes for the blocked signals, and has the address of a fault, the
+   > // registers x0 to x30, the stack pointer and the place of the code. The frame
+   > // pointer is x29, and the register that has what a frame does not have yet is
+   > // x30, the address that the function returns to.
+   13,16c14,17
+   < 	ucPC    = 40 + 16*8
+   < 	ucFP    = 40 + 10*8
+   < 	ucSP    = 40 + 15*8
+   < 	ucAside = 40 + 3*8
+   ---
+   > 	ucPC    = 184 + 32*8
+   > 	ucFP    = 184 + 29*8
+   > 	ucSP    = 184 + 31*8
+   > 	ucAside = 184 + 30*8
+
+3. A program that uses some of the numbers, natively and through the C library:
+
+   package main
+   
+   import (
+   	"os"
+   	"runtime"
+   )
+   
+   func main() {
+   	println(os.SIGHUP, runtime.O_NOFOLLOW, runtime.EAGAIN, runtime.S_IFDIR)
+   	_, err := os.Open("/none")
+   	println(err.String("text"))
+   }
+
+   $ bin/varemara run -backend native numbers
+   1 131072 11 16384
+   no such file or directory true
+   exit code 0
+
+   $ bin/varemara run -backend c numbers
+   1 131072 11 16384
+   no such file or directory true
+   exit code 0
+
+4. The new test over the library of step 34.2, with the new files of numbers laid beside it:
+
+   sysnames_test.go:138: std/os/exec.vare:90:2: SIGABRT is declared in std/runtime/consts_linux.vare
+   sysnames_test.go:138: std/os/exec.vare:91:2: SIGALRM is declared in std/runtime/consts_linux.vare
+   sysnames_test.go:138: std/os/exec.vare:92:2: SIGBUS is declared in std/runtime/consts_linux.vare
+   sysnames_test.go:138: std/os/exec.vare:93:2: SIGCHLD is declared in std/runtime/consts_linux.vare
+   sysnames_test.go:138: std/os/exec.vare:94:2: SIGCLD is declared in std/runtime/consts_linux.vare
+   sysnames_test.go:138: std/os/exec.vare:95:2: SIGCONT is declared in std/runtime/consts_linux.vare
+   ... (187 lines in all)
+
+5. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. a package writes the number of a signal
+       noticed: --- FAIL: TestSysNames (5.34s)
+    2. a package gives a signal the number of another
+       noticed: --- FAIL: TestSysNames (4.59s)
+    3. a package declares a type of the system
+       noticed: --- FAIL: TestSysNames (3.22s)
+    4. a file of the runtime for every system has a flag in a function
+       noticed: --- FAIL: TestSysNames (4.05s)
+    5. a flag has another number
+       noticed: --- FAIL: TestKernelNumbers (3.06s)
+    6. a flag of x86-64 has the number of arm64
+       noticed: --- FAIL: TestKernelNumbers (2.74s)
+    7. a flag of arm64 has the number of x86-64
+       noticed: --- FAIL: TestNumbersOfGo (8.60s)
+    8. arm64 lacks a flag
+       noticed: --- FAIL: TestSysNames (3.90s)
+    9. a system call has the number of the next
+       noticed: --- FAIL: TestKernelNumbers (3.29s)
+   10. the address of IPv6 has its fields in another order
+       noticed: --- FAIL: TestKernelNumbers (3.50s)
+   11. a register is read at the place of its neighbour
+       noticed: --- FAIL: TestKernelNumbers (2.91s)
+   12. waitid takes the process away
+       noticed: --- FAIL: TestKernelNumbers (2.96s)
+   13. C library: a socket waits
+       noticed: the test waits for ever, and its limit of time ends it
+   14. system calls: a socket waits
+       noticed: the test waits for ever, and its limit of time ends it
+   15. C library: a new process stays in the directory
+       noticed: --- FAIL: TestCommandRelativeName (0.00s)
+   16. C library: a pipe is open in the programs that this one starts
+       noticed: the test waits for ever, and its limit of time ends it
+   17. a signal that a program may not catch is one that it may
+       noticed: panic: os/signal: the system does not take the handler of the signal
+   18. an error number has the text of the next
+       noticed: --- FAIL: TestStatError (0.00s)

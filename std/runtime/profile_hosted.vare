@@ -69,7 +69,6 @@ const (
 const ProfileMaxDepth = 64
 
 const (
-	profSigProf  = 27   // SIGPROF
 	profMinWords = 4096 // the smallest buffer
 
 	// No function of a program is as long as this, and an address that is
@@ -77,14 +76,6 @@ const (
 	// else (the C library, the system): the code is not read there.
 	profMaxFunc = 1 << 18
 	profMaxHz   = 1000
-
-	// Where the registers of the interrupted thread are in the third argument
-	// of a handler, a ucontext_t of Linux on x86-64: the structure has 40 bytes
-	// before the registers, which are in the order of the constants REG_...
-	ucR11 = 40 + 3*8
-	ucRBP = 40 + 10*8
-	ucRSP = 40 + 15*8
-	ucRIP = 40 + 16*8
 )
 
 // A profBlock is everything that a profile owns. The handler gets to it
@@ -192,17 +183,17 @@ func ProfileStart(hz int, handler unsafe.Pointer, words int) int {
 	// The handler finds the block, and is allowed to write, in this order.
 	atomicStoreUintptr(&prof.block, uintptr(unsafe.Pointer(b)))
 	atomicStoreUint32(&prof.active, 1)
-	osSigUnblock(profSigProf)
-	if e := osSigAction(profSigProf, uintptr(handler), &b.old); e != 0 {
+	osSigUnblock(SIGPROF)
+	if e := osSigAction(SIGPROF, uintptr(handler), &b.old); e != 0 {
 		atomicStoreUint32(&prof.active, 0)
 		profDrop(b)
 		return e
 	}
 	if e := osProfTimer(hz); e != 0 {
-		osSigAction(profSigProf, sigIgn, nil)
+		osSigAction(SIGPROF, sigIgn, nil)
 		atomicStoreUint32(&prof.active, 0)
 		profWait()
-		osSigAction(profSigProf, b.old, nil)
+		osSigAction(SIGPROF, b.old, nil)
 		profDrop(b)
 		return e
 	}
@@ -246,10 +237,10 @@ func ProfileStop() bool {
 	osProfTimerOff()
 	// An action that ignores a signal discards the ones that are pending,
 	// and the default one would end the program.
-	osSigAction(profSigProf, sigIgn, nil)
+	osSigAction(SIGPROF, sigIgn, nil)
 	atomicStoreUint32(&prof.active, 0)
 	profWait()
-	osSigAction(profSigProf, b.old, nil)
+	osSigAction(SIGPROF, b.old, nil)
 	return true
 }
 
@@ -526,10 +517,10 @@ func ProfileWalk(funcs []ProfileFunc, uc unsafe.Pointer, pcs []uintptr) int {
 // vet:borrow b
 // vet:borrow pcs
 func profWalk(b *profBlock, uc unsafe.Pointer, pcs *[ProfileMaxDepth]uintptr) int {
-	pc := *(*uintptr)(unsafe.Add(uc, ucRIP))
-	rbp := *(*uintptr)(unsafe.Add(uc, ucRBP))
-	rsp := *(*uintptr)(unsafe.Add(uc, ucRSP))
-	r11 := *(*uintptr)(unsafe.Add(uc, ucR11))
+	pc := *(*uintptr)(unsafe.Add(uc, ucPC))
+	rbp := *(*uintptr)(unsafe.Add(uc, ucFP))
+	rsp := *(*uintptr)(unsafe.Add(uc, ucSP))
+	r11 := *(*uintptr)(unsafe.Add(uc, ucAside))
 	pcs[0] = pc
 	n := 1
 	ra, cfp, ok := profFirst(b, pc, rbp, rsp, r11)

@@ -31,12 +31,6 @@ func cactionsClose(actions unsafe.Pointer, fd int32) int32
 //vare:stack 1024
 func cactionsDup2(actions unsafe.Pointer, from, to int32) int32
 
-// vet:borrow dir
-//
-//vare:extern posix_spawn_file_actions_addchdir_np
-//vare:stack 1024
-func cactionsChdir(actions unsafe.Pointer, dir *byte) int32
-
 //vare:extern waitid
 //vare:stack 512
 func cwaitid(kind, id int32, info unsafe.Pointer, options int32) int32
@@ -54,10 +48,6 @@ func ckill(pid, signal int32) int32
 //vare:extern getppid
 //vare:stack 512
 func cgetppid() int32
-
-//vare:extern pipe2
-//vare:stack 512
-func cpipe2(fds unsafe.Pointer, flags int32) int32
 
 // vet:borrow path
 //
@@ -80,10 +70,6 @@ func csigismember(set unsafe.Pointer, signal int32) int32
 //vare:extern pthread_sigmask
 //vare:stack 512
 func csigmask(how int32, set, old unsafe.Pointer) int32
-
-//vare:extern sigtimedwait
-//vare:stack 512
-func csigtimedwait(set, info, timeout unsafe.Pointer) int32
 
 // osSpawn starts a process that does the operations and runs the program.
 // posix_spawn returns the error of the new process too.
@@ -122,11 +108,10 @@ func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int)
 	return int(pid), int(e)
 }
 
-// osAwait waits until the child pid has ended, and leaves it as it is: waitid
-// with P_PID, WEXITED and WNOWAIT.
+// osAwait waits until the child pid has ended, and leaves it as it is.
 func osAwait(pid int32) int {
 	var info [32]uint64
-	if cwaitid(1, pid, unsafe.Pointer(&info), 0x1000004) < 0 {
+	if cwaitid(waitPid, pid, unsafe.Pointer(&info), waitExited|waitNowait) < 0 {
 		return errno()
 	}
 	return 0
@@ -150,37 +135,12 @@ func osKill(pid, signal int32) int {
 
 func osGetppid() int { return int(cgetppid()) }
 
-// vet:borrow fds
-func osPipe(fds *[2]int32) int {
-	if cpipe2(unsafe.Pointer(fds), O_CLOEXEC) < 0 {
-		return errno()
-	}
-	return 0
-}
-
-// osPipeWrite writes with SIGPIPE blocked for this thread. The signal also comes
-// with a short count, when the last reader goes in the middle of a write.
-func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
-	var mask, old [32]uint64
-	const block, set = 0, 2
-	csigemptyset(unsafe.Pointer(&mask))
-	csigaddset(unsafe.Pointer(&mask), SIGPIPE)
-	csigmask(block, unsafe.Pointer(&mask), unsafe.Pointer(&old))
-	done, e := osWriteSome(fd, p, n)
-	if (e == EPIPE || done < n) && csigismember(unsafe.Pointer(&old), SIGPIPE) == 0 {
-		var now [2]int64 // do not wait
-		csigtimedwait(unsafe.Pointer(&mask), nil, unsafe.Pointer(&now))
-	}
-	csigmask(set, unsafe.Pointer(&old), nil)
-	return done, e
-}
-
 // osExecutable asks for X_OK with the rights that the program has now
-// (AT_FDCWD and AT_EACCESS).
+// (AT_EACCESS).
 //
 // vet:borrow path
 func osExecutable(path *byte) int {
-	if cfaccessat(-100, path, 1, 0x200) < 0 {
+	if cfaccessat(atFdCwd, path, accessExecute, atEaccess) < 0 {
 		return errno()
 	}
 	return 0
@@ -320,12 +280,10 @@ func osFchown(fd, uid, gid int32) int {
 	return 0
 }
 
-// The first argument is AT_FDCWD.
-//
 // vet:borrow path
 // vet:borrow times
 func osUtimes(path *byte, times *[4]int64) int {
-	if cutimensat(-100, path, times, 0) < 0 {
+	if cutimensat(atFdCwd, path, times, 0) < 0 {
 		return errno()
 	}
 	return 0

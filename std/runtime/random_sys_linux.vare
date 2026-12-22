@@ -2,11 +2,9 @@ package runtime
 
 import "unsafe"
 
-const sysGetrandom = 318
-
 // osGetrandom writes up to n random bytes of the system to p and returns how
 // many, and the error number.
 func osGetrandom(p unsafe.Pointer, n int, flags uint32) (int, int) {
-	done, err := syscall(sysGetrandom, uintptr(p), uintptr(n), uintptr(flags), 0, 0, 0)
+	done, err := syscall(SYS_getrandom, uintptr(p), uintptr(n), uintptr(flags), 0, 0, 0)
 	return done, err
 }

@@ -1,0 +1,26 @@
+package runtime
+
+import "unsafe"
+
+// The CPU profile (profile_hosted.vare) for the layer of the C library, what
+// Linux's has alone: process_vm_readv for the reads of memory that cannot
+// fault.
+
+//vare:extern process_vm_readv
+//vare:stack 512
+func cprocess_vm_readv(pid int32, local unsafe.Pointer, nlocal uint64, remote unsafe.Pointer, nremote uint64, flags uint64) int
+
+// osProfRead copies n bytes from the address addr of the process pid into dst,
+// and reports whether it could: an address that is not there gives false and
+// nothing else. It makes one call, which may be made in a handler of a signal,
+// and puts back the error number that the call changed: the thread that the
+// handler interrupted may be between a call and the look at its error.
+func osProfRead(pid int, addr uintptr, dst unsafe.Pointer, n uintptr) bool {
+	where := errnoLocation()
+	saved := *where
+	local := iovec{base: uintptr(dst), len: n}
+	remote := iovec{base: addr, len: n}
+	r := cprocess_vm_readv(int32(pid), unsafe.Pointer(&local), 1, unsafe.Pointer(&remote), 1, 0)
+	*where = saved
+	return r == int(n)
+}

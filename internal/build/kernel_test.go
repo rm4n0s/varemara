@@ -2,9 +2,11 @@ package build
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,8 +15,8 @@ import (
 	"github.com/rm4n0s/varemara/internal/types"
 )
 
-// kernelStructs are the structs of the Linux layer that the kernel reads or
-// writes, with the struct of C that each one is and the name that each of its
+// kernelStructs are the structs of the runtime that Linux or its C library reads
+// or writes, with the struct of C that each one is and the name that each of its
 // fields has there.
 var kernelStructs = []struct {
 	name, c string
@@ -25,43 +27,81 @@ var kernelStructs = []struct {
 	{"statx", "struct statx", "mask=stx_mask blksize=stx_blksize attributes=stx_attributes nlink=stx_nlink uid=stx_uid gid=stx_gid mode=stx_mode " +
 		"ino=stx_ino size=stx_size blocks=stx_blocks attributesMask=stx_attributes_mask atime=stx_atime btime=stx_btime ctime=stx_ctime mtime=stx_mtime " +
 		"rdevMajor=stx_rdev_major rdevMinor=stx_rdev_minor devMajor=stx_dev_major devMinor=stx_dev_minor"},
+	{"Usage", "struct rusage", "UserSec=ru_utime.tv_sec UserUsec=ru_utime.tv_usec SystemSec=ru_stime.tv_sec SystemUsec=ru_stime.tv_usec rest=ru_maxrss"},
+	{"PollFD", "struct pollfd", "Fd=fd Events=events Revents=revents"},
+	{"utsname", "struct utsname", "sysname=sysname nodename=nodename release=release version=version machine=machine domain=domainname"},
+	{"itimerval", "struct itimerval", "intervalSec=it_interval.tv_sec intervalUsec=it_interval.tv_usec valueSec=it_value.tv_sec valueUsec=it_value.tv_usec"},
+	{"iovec", "struct iovec", "base=iov_base len=iov_len"},
+	{"SockaddrInet4", "struct sockaddr_in", "Family=sin_family Port=sin_port Addr=sin_addr Zero=sin_zero"},
+	{"SockaddrInet6", "struct sockaddr_in6", "Family=sin6_family Port=sin6_port Flow=sin6_flowinfo Addr=sin6_addr Scope=sin6_scope_id"},
+	{"SockaddrUnix", "struct sockaddr_un", "Family=sun_family Path=sun_path"},
+	{"Iovec", "struct iovec", "Base=iov_base Len=iov_len"},
+	{"Msghdr", "struct msghdr", "Name=msg_name Namelen=msg_namelen Iov=msg_iov Iovlen=msg_iovlen Control=msg_control Controllen=msg_controllen Flags=msg_flags"},
+	{"ifreq", "struct ifreq", "name=ifr_name index=ifr_ifindex"},
 }
 
-// kernelConsts are the numbers of the layer whose names in C do not follow
-// from their names there.
+// kernelConsts are the numbers of the runtime for Linux whose names in C do not
+// follow from their names there.
 var kernelConsts = map[string]string{
-	"protRW":            "PROT_READ | PROT_WRITE",
-	"mapPrivAnon":       "MAP_PRIVATE | MAP_ANONYMOUS",
-	"mremapMayMove":     "MREMAP_MAYMOVE",
-	"futexWaitPrivate":  "FUTEX_WAIT_PRIVATE",
-	"futexWakePrivate":  "FUTEX_WAKE_PRIVATE",
-	"clockRealtime":     "CLOCK_REALTIME",
-	"clockMonotonic":    "CLOCK_MONOTONIC",
-	"atFdCwd":           "AT_FDCWD",
-	"atSymlinkNoFollow": "AT_SYMLINK_NOFOLLOW",
-	"atEmptyPath":       "AT_EMPTY_PATH",
-	"statxBasicStats":   "STATX_BASIC_STATS",
+	"protRW":             "PROT_READ | PROT_WRITE",
+	"mapPrivAnon":        "MAP_PRIVATE | MAP_ANONYMOUS",
+	"mremapMayMove":      "MREMAP_MAYMOVE",
+	"futexWaitPrivate":   "FUTEX_WAIT_PRIVATE",
+	"futexWakePrivate":   "FUTEX_WAKE_PRIVATE",
+	"clockRealtime":      "CLOCK_REALTIME",
+	"clockMonotonic":     "CLOCK_MONOTONIC",
+	"clockThreadCPUTime": "CLOCK_THREAD_CPUTIME_ID",
+	"atFdCwd":            "AT_FDCWD",
+	"atSymlinkNoFollow":  "AT_SYMLINK_NOFOLLOW",
+	"atRemoveDir":        "AT_REMOVEDIR",
+	"atEaccess":          "AT_EACCESS",
+	"atEmptyPath":        "AT_EMPTY_PATH",
+	"accessExecute":      "X_OK",
+	"statxBasicStats":    "STATX_BASIC_STATS",
+	"scPageSize":         "_SC_PAGESIZE",
+	"grndNonblock":       "GRND_NONBLOCK",
+	"grndInsecure":       "0x0004", // GRND_INSECURE, which not every header has
+	"SIGUNUSED":          "SIGSYS", // the headers of the C library dropped the name
+	"saSiginfo":          "SA_SIGINFO",
+	"saRestart":          "SA_RESTART",
+	"sigBlock":           "SIG_BLOCK",
+	"sigUnblock":         "SIG_UNBLOCK",
+	"sigSetmask":         "SIG_SETMASK",
+	"waitPid":            "P_PID",
+	"waitExited":         "WEXITED",
+	"waitNowait":         "WNOWAIT",
+	"itimerProf":         "ITIMER_PROF",
+	"sockNonblock":       "SOCK_NONBLOCK",
+	"sockCloexec":        "SOCK_CLOEXEC",
+	"msgNosignal":        "MSG_NOSIGNAL",
+	"ucPC":               "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RIP * sizeof(greg_t)",
+	"ucFP":               "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RBP * sizeof(greg_t)",
+	"ucSP":               "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RSP * sizeof(greg_t)",
+	"ucAside":            "offsetof(ucontext_t, uc_mcontext.gregs) + REG_R11 * sizeof(greg_t)",
 }
 
-// syscallName returns the name in C of the number of a system call:
-// "SYS_clock_gettime" for "sysClockGettime".
-func syscallName(name string) string {
-	var b strings.Builder
-	b.WriteString("SYS")
-	for _, r := range strings.TrimPrefix(name, "sys") {
-		if r >= 'A' && r <= 'Z' {
-			b.WriteByte('_')
-			r += 'a' - 'A'
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
+// ownConsts are the constants of the files of numbers that C does not have.
+var ownConsts = []string{"SignalCount", "signalNotifiable"}
 
-// TestKernelNumbers compares what the layer of system calls (SPEC §16.6) knows of the
-// kernel with the headers of C: the numbers of the system calls, of the
-// errors, of the flags, and the size of each struct with the place of each
-// field.
+// nameOfC is a name that a constant has in the headers too: O_RDONLY, SIGHUP,
+// SYS_openat.
+var nameOfC = regexp.MustCompile(`^(SYS_[a-z0-9_]+|[A-Z][A-Z0-9_]+)$`)
+
+// The headers of the C library, and those of the kernel: some of their names are
+// the same and cannot be in one program, and O_LARGEFILE is 0 in the first.
+const (
+	headersOfC = "#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <linux/futex.h>\n#include <net/if.h>\n#include <netinet/in.h>\n" +
+		"#include <netinet/tcp.h>\n#include <poll.h>\n#include <signal.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n" +
+		"#include <sys/random.h>\n#include <sys/resource.h>\n#include <sys/socket.h>\n#include <sys/stat.h>\n#include <sys/syscall.h>\n#include <sys/time.h>\n" +
+		"#include <sys/uio.h>\n#include <sys/un.h>\n#include <sys/utsname.h>\n#include <sys/wait.h>\n#include <time.h>\n#include <ucontext.h>\n#include <unistd.h>\n"
+	headersOfLinux = "#include <stdio.h>\n#include <linux/fcntl.h>\n"
+)
+
+// TestKernelNumbers compares what the runtime knows of Linux (SPEC §16.6) with
+// the headers of C: every number of its files consts_linux.vare,
+// consts_linux_amd64.vare, types_linux_amd64.vare and sysnum_linux_amd64.vare,
+// the ones of the layer of system calls, and the size of each struct with the
+// place of each field.
 func TestKernelNumbers(t *testing.T) {
 	nativeOnly(t)
 	cc, err := FindCC("")
@@ -69,7 +109,28 @@ func TestKernelNumbers(t *testing.T) {
 		t.Skip("no C compiler is installed: gcc or clang is needed to read the headers")
 	}
 	dir := t.TempDir()
-	write(t, dir, "main.vare", "package main\n\nimport (\n\t\"os\"\n\t\"time\"\n)\n\nfunc main() {\n\tinfo, err := os.Stat(\".\")\n\tprintln(info.Size(), err == nil, time.Now().Unix())\n}\n")
+	write(t, dir, "main.vare", `package main
+
+import (
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime/pprof"
+	"time"
+)
+
+func main() {
+	info, err := os.Stat(".")
+	println(info.Size(), err == nil, time.Now().Unix())
+	_, _ = os.Hostname()
+	signal.Ignore(os.Interrupt)
+	cmd := exec.Command("true")
+	_ = cmd.Run()
+	_ = pprof.StartCPUProfile(os.Stdout)
+	_, _ = net.Dial("tcp", "[fe80::1%lo]:1")
+}
+`)
 	set := source.NewSet()
 	var diags source.Diagnostics
 	pkgs, err := (&Config{Layer: LayerSys}).LoadProgram(dir, set, &diags)
@@ -88,41 +149,53 @@ func TestKernelNumbers(t *testing.T) {
 		}
 	}
 
-	// What the layer says, and the same in C.
+	// What the runtime says, and the same in C.
 	want := map[string]string{}
-	var body strings.Builder
+	var body, kernel strings.Builder
 	add := func(name, value, c string) {
 		want[name] = value
-		fmt.Fprintf(&body, "\tprintf(\"%s %%lld\\n\", (long long)(%s));\n", name, c)
-	}
-	calls, errnos := 0, 0
-	for _, name := range scope.Names() {
-		c, ok := scope.Lookup(name).(*types.Const)
-		if !ok {
-			continue
+		to := &body
+		if name == "O_LARGEFILE" {
+			to = &kernel
 		}
+		fmt.Fprintf(to, "\tprintf(\"%s %%lld\\n\", (long long)(%s));\n", name, c)
+	}
+	number := func(name string) {
+		c, ok := scope.Lookup(name).(*types.Const)
 		inC := kernelConsts[name]
 		switch {
+		case !ok:
+			t.Errorf("the runtime has no constant %s", name)
+			return
 		case inC != "":
-		case strings.HasPrefix(name, "sys"):
-			inC = syscallName(name)
-			calls++
-		case name[0] == 'E' && name == strings.ToUpper(name):
-			inC = name
-			errnos++
-		case strings.HasPrefix(name, "O_"):
+		case nameOfC.MatchString(name):
 			inC = name
 		default:
-			continue
+			t.Errorf("no name in C is known of %s", name)
+			return
 		}
 		add(name, c.Val().ExactString(), inC)
 	}
-	if calls < 20 || errnos < 10 {
-		t.Errorf("%d system calls and %d errors: the test does not find them", calls, errnos)
+	numbers := 0
+	for _, file := range []string{"consts_linux", "consts_linux_amd64", "types_linux_amd64", "sysnum_linux_amd64"} {
+		text, err := os.ReadFile(filepath.Join("..", "..", "std", "runtime", file+".vare"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, _ := sysNames(t, map[string]string{"std/runtime/" + file + ".vare": string(text)})
+		for _, name := range names["std/runtime/"+file+".vare"] {
+			if !slices.Contains(ownConsts, name) {
+				number(name)
+				numbers++
+			}
+		}
+	}
+	if numbers < 250 {
+		t.Errorf("%d numbers: the test does not find them", numbers)
 	}
 	for name := range kernelConsts {
 		if want[name] == "" {
-			t.Errorf("the layer has no constant %s", name)
+			number(name) // of the layer of system calls
 		}
 	}
 	prog, err := lower.Lower(list, set, &diags, lower.Options{})
@@ -157,29 +230,86 @@ func TestKernelNumbers(t *testing.T) {
 		}
 	}
 
-	src := write(t, dir, "numbers.c", "#define _GNU_SOURCE\n#include <errno.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <time.h>\n#include <sys/mman.h>\n#include <sys/syscall.h>\n"+
-		"#include <linux/fcntl.h>\n#include <linux/futex.h>\n#include <linux/stat.h>\n\nint main(void) {\n"+body.String()+"\treturn 0;\n}\n")
-	program := filepath.Join(dir, "numbers")
-	if out, err := exec.Command(cc, "-o", program, src).CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	out, err := exec.Command(program).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
 	got := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
-		name, value, _ := strings.Cut(line, " ")
-		got[name] = value
+	for file, text := range map[string]string{
+		"numbers": headersOfC + "\nint main(void) {\n" + body.String() + "\treturn 0;\n}\n",
+		"kernel":  headersOfLinux + "\nint main(void) {\n" + kernel.String() + "\treturn 0;\n}\n",
+	} {
+		program := filepath.Join(dir, file)
+		if out, err := exec.Command(cc, "-o", program, write(t, dir, file+".c", text)).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		out, err := exec.Command(program).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+			name, value, _ := strings.Cut(line, " ")
+			got[name] = value
+		}
 	}
 	names := make([]string, 0, len(want))
 	for name := range want {
 		names = append(names, name)
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	for _, name := range names {
 		if got[name] != want[name] {
-			t.Errorf("%s is %s in the layer and %s in C", name, want[name], got[name])
+			t.Errorf("%s is %s in the runtime and %s in C", name, want[name], got[name])
 		}
+	}
+}
+
+// TestNumbersOfGo compares the numbers of the runtime with those of Go's package
+// syscall for both processors: the ones that differ from x86-64 to arm64 are in
+// the files for the processor, and nothing else is.
+func TestNumbersOfGo(t *testing.T) {
+	dir := filepath.Join("..", "..", "reference", "go", "src", "syscall")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skip("reference/go is not here (scripts/fetch-reference.sh fetches it): Go's numbers cannot be read")
+	}
+	number := regexp.MustCompile(`(?m)^\t(\w+) += (?:Signal\(|Errno\()?(0x[0-9a-f]+|-?\d+)\)?$`)
+	numbersOf := func(file string) map[string]string {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := map[string]string{}
+		for _, m := range number.FindAllStringSubmatch(string(text), -1) {
+			var n int64
+			if _, err := fmt.Sscan(m[2], &n); err != nil {
+				t.Fatalf("%s: %q: %v", file, m[0], err)
+			}
+			list[m[1]] = fmt.Sprint(n)
+		}
+		return list
+	}
+	ours := func(name string) map[string]string {
+		return numbersOf(filepath.Join("..", "..", "std", "runtime", name+".vare"))
+	}
+	both := ours("consts_linux")
+	differ := 0
+	for name, value := range both {
+		for _, arch := range []string{"amd64", "arm64"} {
+			if gos := numbersOf(filepath.Join(dir, "zerrors_linux_"+arch+".go"))[name]; gos != "" && gos != value && name != "SOMAXCONN" {
+				t.Errorf("%s is %s in consts_linux.vare, and %s in Go for %s", name, value, gos, arch)
+			}
+		}
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		gos := numbersOf(filepath.Join(dir, "zerrors_linux_"+arch+".go"))
+		for name, value := range ours("consts_linux_" + arch) {
+			// The headers of the C library, which Go's numbers are from, say 0.
+			if name == "O_LARGEFILE" {
+				continue
+			}
+			differ++
+			if gos[name] != value {
+				t.Errorf("%s is %s in consts_linux_%s.vare, and %q in Go", name, value, arch, gos[name])
+			}
+		}
+	}
+	if len(both) < 150 || differ != 6 {
+		t.Errorf("%d numbers for both processors and %d for one: the test does not find them", len(both), differ)
 	}
 }

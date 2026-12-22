@@ -5,33 +5,6 @@ import "unsafe"
 // Processes for the layer of Linux's system calls (os_sys_linux.vare). The new
 // process is started by vr_spawn of sys_sys_linux_amd64.s.
 
-const (
-	sysPoll           = 7
-	sysRtSigprocmask  = 14
-	sysWait4          = 61
-	sysKill           = 62
-	sysFcntl          = 72
-	sysUname          = 63
-	sysFchdir         = 81
-	sysLink           = 86
-	sysChown          = 92
-	sysFchown         = 93
-	sysLchown         = 94
-	sysGetuid         = 102
-	sysGetgid         = 104
-	sysGeteuid        = 107
-	sysGetegid        = 108
-	sysGetppid        = 110
-	sysGetgroups      = 115
-	sysUtimensat      = 280
-	sysRtSigtimedwait = 128
-	sysWaitid         = 247
-	sysDup3           = 292
-	sysPipe2          = 293
-	sysExecve         = 59
-	sysFaccessat2     = 439
-)
-
 // A SpawnCall is a system call of a new process: its number and four arguments.
 type SpawnCall struct {
 	N, A, B, C, D uintptr
@@ -57,37 +30,34 @@ func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int)
 	defer free(calls)
 	n := 1 // the first row is room for vr_spawn
 	if dir != nil {
-		calls[n] = SpawnCall{N: sysChdir, A: address(dir)}
+		calls[n] = SpawnCall{N: SYS_chdir, A: address(dir)}
 		n++
 	}
 	for _, op := range ops {
 		switch {
 		case op.From < 0:
-			calls[n] = SpawnCall{N: sysClose, A: uintptr(op.To)}
+			calls[n] = SpawnCall{N: SYS_close, A: uintptr(op.To)}
 		case op.From == op.To:
 			// Open in the other program too: F_SETFD without FD_CLOEXEC.
-			calls[n] = SpawnCall{N: sysFcntl, A: uintptr(op.To), B: 2}
+			calls[n] = SpawnCall{N: SYS_fcntl, A: uintptr(op.To), B: F_SETFD}
 		default:
-			calls[n] = SpawnCall{N: sysDup3, A: uintptr(op.From), B: uintptr(op.To)}
+			calls[n] = SpawnCall{N: SYS_dup3, A: uintptr(op.From), B: uintptr(op.To)}
 		}
 		n++
 	}
 	var mask uint64
 	calls[n] = SpawnMask(&mask)
 	n++
-	calls[n] = SpawnCall{N: sysExecve, A: address(path), B: uintptr(unsafe.Pointer(argv)), C: uintptr(unsafe.Pointer(envp))}
+	calls[n] = SpawnCall{N: SYS_execve, A: address(path), B: uintptr(unsafe.Pointer(argv)), C: uintptr(unsafe.Pointer(envp))}
 	n++
 	return SpawnCalls(calls[:n], &mask)
 }
-
-// sigSetmask is SIG_SETMASK.
-const sigSetmask = 2
 
 // SpawnMask is the call that gives the new process the signal mask at mask.
 //
 // vet:borrow mask
 func SpawnMask(mask *uint64) SpawnCall {
-	return SpawnCall{N: sysRtSigprocmask, A: sigSetmask, B: uintptr(unsafe.Pointer(mask)), C: 0, D: 8}
+	return SpawnCall{N: SYS_rt_sigprocmask, A: sigSetmask, B: uintptr(unsafe.Pointer(mask)), C: 0, D: 8}
 }
 
 // SignalMask makes *mask the signal mask of the thread, unless mask is nil, and
@@ -96,7 +66,7 @@ func SpawnMask(mask *uint64) SpawnCall {
 // vet:borrow mask
 // vet:borrow old
 func SignalMask(mask, old *uint64) {
-	rawSyscall(sysRtSigprocmask, sigSetmask, uintptr(unsafe.Pointer(mask)), uintptr(unsafe.Pointer(old)), 8, 0, 0)
+	rawSyscall(SYS_rt_sigprocmask, sigSetmask, uintptr(unsafe.Pointer(mask)), uintptr(unsafe.Pointer(old)), 8, 0, 0)
 }
 
 // SpawnCalls starts a process that makes the calls, the first of which is only
@@ -133,42 +103,40 @@ func SpawnCalls(calls []SpawnCall, mask *uint64) (int, int) {
 	return pid, 0
 }
 
-// osAwait waits until the child pid has ended, and leaves it as it is: waitid
-// with P_PID, WEXITED and WNOWAIT.
+// osAwait waits until the child pid has ended, and leaves it as it is.
 func osAwait(pid int32) int {
 	var info [16]uint64
-	return errnoOf(rawSyscall(sysWaitid, 1, uintptr(pid), uintptr(unsafe.Pointer(&info)), 0x1000004, 0, 0))
+	return errnoOf(rawSyscall(SYS_waitid, waitPid, uintptr(pid), uintptr(unsafe.Pointer(&info)), waitExited|waitNowait, 0, 0))
 }
 
 // vet:borrow status
 // vet:borrow usage
 func osWait4(pid int32, status *int32, usage *Usage) int {
-	return errnoOf(rawSyscall(sysWait4, uintptr(pid), uintptr(unsafe.Pointer(status)), 0, uintptr(unsafe.Pointer(usage)), 0, 0))
+	return errnoOf(rawSyscall(SYS_wait4, uintptr(pid), uintptr(unsafe.Pointer(status)), 0, uintptr(unsafe.Pointer(usage)), 0, 0))
 }
 
 func osKill(pid, signal int32) int {
-	return errnoOf(rawSyscall(sysKill, uintptr(pid), uintptr(signal), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_kill, uintptr(pid), uintptr(signal), 0, 0, 0, 0))
 }
 
-func osGetppid() int { return rawSyscall(sysGetppid, 0, 0, 0, 0, 0, 0) }
+func osGetppid() int { return rawSyscall(SYS_getppid, 0, 0, 0, 0, 0, 0) }
 
 // vet:borrow fds
 func osPipe(fds *[2]int32) int {
-	return errnoOf(rawSyscall(sysPipe2, uintptr(unsafe.Pointer(fds)), O_CLOEXEC, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_pipe2, uintptr(unsafe.Pointer(fds)), O_CLOEXEC, 0, 0, 0, 0))
 }
 
 // osPipeWrite writes with SIGPIPE blocked for this thread. The signal also comes
 // with a short count, when the last reader goes in the middle of a write.
 func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 	mask, old := uint64(1)<<(SIGPIPE-1), uint64(0)
-	const block, set = 0, 2
-	rawSyscall(sysRtSigprocmask, block, uintptr(unsafe.Pointer(&mask)), uintptr(unsafe.Pointer(&old)), 8, 0, 0)
+	rawSyscall(SYS_rt_sigprocmask, sigBlock, uintptr(unsafe.Pointer(&mask)), uintptr(unsafe.Pointer(&old)), 8, 0, 0)
 	done, e := osWriteSome(fd, p, n)
 	if (e == EPIPE || done < n) && old&mask == 0 {
 		var now [2]int64 // do not wait
-		rawSyscall(sysRtSigtimedwait, uintptr(unsafe.Pointer(&mask)), 0, uintptr(unsafe.Pointer(&now)), 8, 0, 0)
+		rawSyscall(SYS_rt_sigtimedwait, uintptr(unsafe.Pointer(&mask)), 0, uintptr(unsafe.Pointer(&now)), 8, 0, 0)
 	}
-	rawSyscall(sysRtSigprocmask, set, uintptr(unsafe.Pointer(&old)), 0, 8, 0, 0)
+	rawSyscall(SYS_rt_sigprocmask, sigSetmask, uintptr(unsafe.Pointer(&old)), 0, 8, 0, 0)
 	return done, e
 }
 
@@ -177,12 +145,12 @@ func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 //
 // vet:borrow path
 func osExecutable(path *byte) int {
-	return errnoOf(rawSyscall(sysFaccessat2, cwd(), address(path), 1, 0x200, 0, 0))
+	return errnoOf(rawSyscall(SYS_faccessat2, cwd(), address(path), accessExecute, atEaccess, 0, 0))
 }
 
 // vet:borrow fds
 func osPoll(fds *PollFD, n int, ms int32) (int, int) {
-	done := rawSyscall(sysPoll, uintptr(unsafe.Pointer(fds)), uintptr(n), uintptr(ms), 0, 0, 0)
+	done := rawSyscall(SYS_poll, uintptr(unsafe.Pointer(fds)), uintptr(n), uintptr(ms), 0, 0, 0)
 	if e := errnoOf(done); e != 0 {
 		return 0, e
 	}
@@ -192,18 +160,18 @@ func osPoll(fds *PollFD, n int, ms int32) (int, int) {
 func osUserID(which int) int {
 	switch which {
 	case 0:
-		return rawSyscall(sysGetuid, 0, 0, 0, 0, 0, 0)
+		return rawSyscall(SYS_getuid, 0, 0, 0, 0, 0, 0)
 	case 1:
-		return rawSyscall(sysGeteuid, 0, 0, 0, 0, 0, 0)
+		return rawSyscall(SYS_geteuid, 0, 0, 0, 0, 0, 0)
 	case 2:
-		return rawSyscall(sysGetgid, 0, 0, 0, 0, 0, 0)
+		return rawSyscall(SYS_getgid, 0, 0, 0, 0, 0, 0)
 	}
-	return rawSyscall(sysGetegid, 0, 0, 0, 0, 0, 0)
+	return rawSyscall(SYS_getegid, 0, 0, 0, 0, 0, 0)
 }
 
 // vet:borrow list
 func osGetgroups(list *uint32, n int32) (int, int) {
-	done := rawSyscall(sysGetgroups, uintptr(n), uintptr(unsafe.Pointer(list)), 0, 0, 0, 0)
+	done := rawSyscall(SYS_getgroups, uintptr(n), uintptr(unsafe.Pointer(list)), 0, 0, 0, 0)
 	if e := errnoOf(done); e != 0 {
 		return 0, e
 	}
@@ -212,34 +180,34 @@ func osGetgroups(list *uint32, n int32) (int, int) {
 
 // vet:borrow name
 func osUname(name *utsname) int {
-	return errnoOf(rawSyscall(sysUname, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_uname, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0))
 }
 
 // vet:borrow from
 // vet:borrow to
 func osLink(from, to *byte) int {
-	return errnoOf(rawSyscall(sysLink, address(from), address(to), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_link, address(from), address(to), 0, 0, 0, 0))
 }
 
 // vet:borrow path
 func osChown(path *byte, uid, gid int32, follow bool) int {
-	call := uintptr(sysChown)
+	call := uintptr(SYS_chown)
 	if !follow {
-		call = sysLchown
+		call = SYS_lchown
 	}
 	return errnoOf(rawSyscall(call, address(path), uintptr(uid), uintptr(gid), 0, 0, 0))
 }
 
 func osFchown(fd, uid, gid int32) int {
-	return errnoOf(rawSyscall(sysFchown, uintptr(fd), uintptr(uid), uintptr(gid), 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_fchown, uintptr(fd), uintptr(uid), uintptr(gid), 0, 0, 0))
 }
 
 // vet:borrow path
 // vet:borrow times
 func osUtimes(path *byte, times *[4]int64) int {
-	return errnoOf(rawSyscall(sysUtimensat, cwd(), address(path), uintptr(unsafe.Pointer(times)), 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_utimensat, cwd(), address(path), uintptr(unsafe.Pointer(times)), 0, 0, 0))
 }
 
 func osFchdir(fd int32) int {
-	return errnoOf(rawSyscall(sysFchdir, uintptr(fd), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_fchdir, uintptr(fd), 0, 0, 0, 0, 0))
 }
