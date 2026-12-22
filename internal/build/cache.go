@@ -259,7 +259,7 @@ func entryName(opts Options, path, id string) string {
 	if opts.Counters {
 		// The program with the counters of statements is another program
 		// (SPEC §22.3): the key of every other build is what it was.
-		parts = append(parts, "counters", strings.Join(opts.CoverPkgs, ","))
+		parts = append(parts, "counters", strings.Join(opts.CoverPkgs, ","), opts.CoverMode)
 	}
 	if opts.Test && opts.Loader.Profile {
 		// The program of a test that can write a CPU profile has the packages

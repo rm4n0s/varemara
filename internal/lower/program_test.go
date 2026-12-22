@@ -511,6 +511,45 @@ func main() {
 	}
 }
 
+// TestCoverDecisionsGolden lowers the program of testdata/lower/cover with
+// the option CoverDecisions too (step 27.9, SPEC §22.3): besides the runs of
+// statements, the table has two counters for each decision, the condition of
+// an if and of a for, true and false, and one for each case of the switch
+// with its place, which has a default and so no way past all cases. The
+// golden file is cover-decisions.table.
+// covers: VR-1952
+func TestCoverDecisionsGolden(t *testing.T) {
+	const dir = "../../testdata/lower/cover"
+	opts := lower.Options{CoverFiles: map[string]bool{filepath.Join(dir, "main.vare"): true}, CoverDecisions: true}
+	prog, _ := loadProgramWith(t, dir, opts)
+	kinds := []string{"statements", "true", "false", "case", "nocase"}
+	var table strings.Builder
+	for i, c := range prog.Counters {
+		fmt.Fprintf(&table, "%d %s:%d:%d-%d:%d %s", i, filepath.Base(c.File), c.Line, c.Col, c.EndLine, c.EndCol, kinds[c.Kind])
+		switch c.Kind {
+		case lower.CoverStatements:
+			fmt.Fprintf(&table, " %d", c.Stmts)
+		case lower.CoverCase, lower.CoverNoCase:
+			fmt.Fprintf(&table, " of %d:%d", c.SwitchLine, c.SwitchCol)
+		}
+		table.WriteString("\n")
+	}
+	golden := filepath.Join(dir, "cover-decisions.table")
+	if *update {
+		if err := os.WriteFile(golden, []byte(table.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v (run the test with -update to write it)", err)
+	}
+	if table.String() != string(want) {
+		t.Errorf("the table differs from %s:\n%s", golden, table.String())
+	}
+}
+
 // TestCoverGolden lowers the program of testdata/lower/cover once more with
 // the option CoverFiles (SPEC §22.3, §25.4, step 42.11): a counter in front of
 // each run of statements that are always executed together, as an atomic addition to a word of the array of the counters. The golden file cover.lir

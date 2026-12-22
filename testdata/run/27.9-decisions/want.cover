@@ -1,0 +1,34 @@
+mode: decision
+27.9-decisions/main.vare:14.2,16.3 1 2
+27.9-decisions/main.vare:14.5,14.21 decision 1 1
+27.9-decisions/main.vare:15.3,15.11 1 1
+27.9-decisions/main.vare:17.2,17.10 1 1
+27.9-decisions/main.vare:21.2,24.3 2 1
+27.9-decisions/main.vare:22.14,22.19 decision 3 1
+27.9-decisions/main.vare:23.3,23.6 1 3
+27.9-decisions/main.vare:25.2,27.3 1 1
+27.9-decisions/main.vare:26.3,26.8 1 1
+27.9-decisions/main.vare:28.2,30.3 1 1
+27.9-decisions/main.vare:29.3,29.9 1 0
+27.9-decisions/main.vare:31.2,31.10 1 1
+27.9-decisions/main.vare:35.2,36.11 2 1
+27.9-decisions/main.vare:35.8,35.22 decision 1 0
+27.9-decisions/main.vare:40.2,43.3 2 2
+27.9-decisions/main.vare:41.2,41.22 decision 2 1
+27.9-decisions/main.vare:42.3,42.9 1 2
+27.9-decisions/main.vare:44.2,44.10 1 2
+27.9-decisions/main.vare:48.2,48.10 nocase 48.2 1
+27.9-decisions/main.vare:48.2,53.3 1 2
+27.9-decisions/main.vare:49.2,49.8 case 48.2 1
+27.9-decisions/main.vare:50.3,50.15 1 1
+27.9-decisions/main.vare:51.2,51.11 case 48.2 0
+27.9-decisions/main.vare:52.3,52.15 1 0
+27.9-decisions/main.vare:54.2,54.15 1 1
+27.9-decisions/main.vare:58.2,65.3 1 2
+27.9-decisions/main.vare:59.2,59.10 case 58.2 2
+27.9-decisions/main.vare:60.3,60.15 1 2
+27.9-decisions/main.vare:61.2,61.13 case 58.2 0
+27.9-decisions/main.vare:62.3,62.18 1 0
+27.9-decisions/main.vare:63.2,63.9 case 58.2 0
+27.9-decisions/main.vare:64.3,64.17 1 0
+27.9-decisions/main.vare:69.2,74.27 6 1

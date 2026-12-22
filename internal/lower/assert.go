@@ -186,6 +186,7 @@ func (l *lowerer) typeSwitchStmt(s *ast.TypeSwitchStmt, label string) {
 	if len(dispatch) > 0 {
 		l.emit(&Block{At: pos, Label: found, Stmts: dispatch})
 	}
+	l.countCases(s, s.Assign.End(), clauses, sp, fallback)
 
 	t := &target{name: label, breakTo: l.newLabel()}
 	l.pushTarget(t)

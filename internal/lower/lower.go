@@ -55,6 +55,11 @@ type Options struct {
 	// cover.go): the names, as the set has them, of the files whose
 	// statements are counted. Nil is a program without counters.
 	CoverFiles map[string]bool
+	// CoverDecisions asks a program with CoverFiles for the counters of its
+	// decisions too (-covermode decision, SPEC §22.3, cover.go): of the
+	// condition of an if and a for, of an expression with && or ||, of a
+	// range loop and of each case of a switch.
+	CoverDecisions bool
 	// Correlate adds to a program with Sites what joins a report of the
 	// address sanitizer to the history of its trackers (SPEC §27.4): the
 	// table of the functions by their names in C (runtime.stepSymbols) and the
@@ -252,19 +257,21 @@ type lowerer struct {
 	resultPtrs  []*Local // the parameters that results are written through, when there are several
 	cur         *[]Stmt  // the list that statements are added to
 	pos         source.Pos
-	site        int              // the site that the memory operations of the builtin being lowered carry, or NoSite (site.go)
-	siteIDs     map[SitePos]int  // the number of each position of Program.Sites
-	siteFrame   *Struct          // the type of the frame variable of a step, with Options.Sites (site.go)
-	coverIDs    map[CoverPos]int // the number of each place of Program.Counters (cover.go)
-	coverRefs   [][]*Const       // the constants that hold the number of each counter, by that number, which sortCounters changes (cover.go)
-	counters    *Global          // the array of the counters, once the first one was written (cover.go)
-	coverWrite  *Func            // runtime.coverWrite, which writes the profile, in a program with counters on a system (cover.go)
-	checkIDs    map[SitePos]int  // the number of each place of a check in the table of checkPlaces (evidence.go)
-	testHelpers map[string]bool  // the files that import "testing", in a program with evidence (evidence.go)
-	checkPlaces []SitePos        // the places of the checks of the test files, in a program with evidence
-	checkTable  *Global          // the table of their places, once the first one was written
-	noSite      *Assign          // the last store of NoSite into the word of a frame, which a store of a number replaces when it comes right behind it
-	targets     []*target        // the loops and switches around the statement being lowered
+	site        int                           // the site that the memory operations of the builtin being lowered carry, or NoSite (site.go)
+	siteIDs     map[SitePos]int               // the number of each position of Program.Sites
+	siteFrame   *Struct                       // the type of the frame variable of a step, with Options.Sites (site.go)
+	coverIDs    map[CoverPos]int              // the number of each place of Program.Counters (cover.go)
+	coverRefs   [][]*Const                    // the constants that hold the number of each counter, by that number, which sortCounters changes (cover.go)
+	counters    *Global                       // the array of the counters, once the first one was written (cover.go)
+	coverWrite  *Func                         // runtime.coverWrite, which writes the profile, in a program with counters on a system (cover.go)
+	inDecision  int                           // above 0 while a decision is lowered: an && or an || in it is none of its own (cover.go)
+	rangeRan    map[*ast.BlockStmt]rangeCount // the body of each range loop whose decision is counted, with what counts it (cover.go)
+	checkIDs    map[SitePos]int               // the number of each place of a check in the table of checkPlaces (evidence.go)
+	testHelpers map[string]bool               // the files that import "testing", in a program with evidence (evidence.go)
+	checkPlaces []SitePos                     // the places of the checks of the test files, in a program with evidence
+	checkTable  *Global                       // the table of their places, once the first one was written
+	noSite      *Assign                       // the last store of NoSite into the word of a frame, which a store of a number replaces when it comes right behind it
+	targets     []*target                     // the loops and switches around the statement being lowered
 	labels      int
 
 	// Maps (map.go).

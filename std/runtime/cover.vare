@@ -64,21 +64,36 @@ func CoverCounter(i int) uint64 {
 	return atomicLoadUint64((*uint64)(unsafe.Add(coverCounters(), uintptr(i)*8)))
 }
 
-// coverEntry returns the address of the entry i of the table of positions.
-func coverEntry(i int) unsafe.Pointer {
+// coverMode returns what the program counts: 0 for statements, 1 for
+// decisions too (-covermode). The compiler writes the body.
+func coverMode() int { return 0 }
+
+// The kinds of counters of the table (internal/lower, CoverKind).
+const (
+	coverStatements = 0 // a run of statements
+	coverTrue       = 1 // a decision that was true; the counter after it is the one of false
+	coverFalse      = 2 // a decision that was false
+	coverCase       = 3 // a case of a switch that was taken
+	coverNoCase     = 4 // the way past all cases of a switch without default
+)
+
+// coverEntry returns the address of the entry i of the table of positions,
+// and of its word k of the eight ints behind the file.
+func coverEntry(i, k int) unsafe.Pointer {
 	var file string
 	var line int
-	return unsafe.Add(coverPositions(), uintptr(i)*(unsafe.Sizeof(file)+5*unsafe.Sizeof(line)))
+	p := unsafe.Add(coverPositions(), uintptr(i)*(unsafe.Sizeof(file)+8*unsafe.Sizeof(line)))
+	return unsafe.Add(p, unsafe.Sizeof(file)+uintptr(k)*unsafe.Sizeof(line))
 }
 
-// coverStatements returns how many statements the counter i counts, and 0 for
-// a number that the program has no counter for.
-func coverStatements(i int) int {
+// coverWord returns the word k of the entry of the counter i: 4 is the number
+// of statements, 5 the kind, 6 and 7 the line and the column of the switch of
+// a case. It returns 0 for a number that the program has no counter for.
+func coverWord(i, k int) int {
 	if i < 0 || i >= coverCount() {
 		return 0
 	}
-	var file string
-	return *(*int)(unsafe.Add(coverEntry(i), unsafe.Sizeof(file)+4*unsafe.Sizeof(i)))
+	return *(*int)(coverEntry(i, k))
 }
 
 // CoverPosition returns the place of the statements that the counter i counts:
@@ -89,12 +104,6 @@ func CoverPosition(i int) (file string, line, col, endLine, endCol int) {
 	if i < 0 || i >= coverCount() {
 		return "", 0, 0, 0, 0
 	}
-	p := coverEntry(i)
-	file = *(*string)(p)
-	q := unsafe.Add(p, unsafe.Sizeof(file))
-	line = *(*int)(q)
-	col = *(*int)(unsafe.Add(q, unsafe.Sizeof(line)))
-	endLine = *(*int)(unsafe.Add(q, 2*unsafe.Sizeof(line)))
-	endCol = *(*int)(unsafe.Add(q, 3*unsafe.Sizeof(line)))
-	return file, line, col, endLine, endCol
+	file = *(*string)(unsafe.Add(coverEntry(i, 0), -int(unsafe.Sizeof(file))))
+	return file, coverWord(i, 0), coverWord(i, 1), coverWord(i, 2), coverWord(i, 3)
 }

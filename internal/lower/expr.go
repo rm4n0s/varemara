@@ -810,6 +810,10 @@ func (l *lowerer) arith(op Op, x, y Expr) Expr {
 // shortCircuit lowers "x && y" and "x || y": y runs only when x does not
 // decide the result.
 func (l *lowerer) shortCircuit(e *ast.BinaryExpr) Expr {
+	// The outermost of them is a decision (SPEC §22.3, cover.go).
+	root := l.inDecision == 0
+	l.inDecision++
+	defer func() { l.inDecision-- }()
 	result := l.newLocal("t", BoolType)
 	place := &LocalRef{Local: result}
 	l.assign(place, l.expr(e.X))
@@ -824,6 +828,9 @@ func (l *lowerer) shortCircuit(e *ast.BinaryExpr) Expr {
 	l.emit(&If{At: pos, Cond: cond, Then: then})
 	// The local is not assigned again after this statement.
 	result.Temp = true
+	if root {
+		return l.decision(e.Pos(), e.End(), &Load{X: place})
+	}
 	return &Load{X: place}
 }
 

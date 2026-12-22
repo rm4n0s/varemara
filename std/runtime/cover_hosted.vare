@@ -6,11 +6,16 @@ import "unsafe"
 // that was built with -cover writes its counters when it ends, by its main
 // returning, os.Exit or a panic, to the file that the variable
 // VAREMARA_COVER_FILE of its environment names, and nowhere without it: a
-// line "mode: statement", then a line for each counter, in the order of the
-// table, which the compiler sorted by file, line and column:
+// line "mode: statement" or "mode: decision", then a line for each counter,
+// in the order of the table, which the compiler sorted by file, line and
+// column, and the two counters of a decision on one line:
 //
 //	<file>:<line>.<col>,<end line>.<end col> <statements> <count>
+//	<file>:<line>.<col>,<end line>.<end col> decision <true> <false>
+//	<file>:<line>.<col>,<end line>.<end col> case <line>.<col> <count>
+//	<file>:<line>.<col>,<end line>.<end col> nocase <line>.<col> <count>
 //
+// where a case and the way past all cases have the place of their switch.
 // The functions of this file and of cover.vare get no counters themselves,
 // also when -coverpkg names the package runtime (internal/build, coverFiles).
 
@@ -42,7 +47,11 @@ func coverWrite() {
 	}
 	var out coverOut
 	out.fd = int32(fd)
-	out.text("mode: statement\n")
+	if coverMode() == 1 {
+		out.text("mode: decision\n")
+	} else {
+		out.text("mode: statement\n")
+	}
 	for i := 0; i < n; i++ {
 		file, line, col, endLine, endCol := CoverPosition(i)
 		out.text(file)
@@ -54,10 +63,31 @@ func coverWrite() {
 		out.number(uint64(endLine))
 		out.text(".")
 		out.number(uint64(endCol))
-		out.text(" ")
-		out.number(uint64(coverStatements(i)))
-		out.text(" ")
-		out.number(CoverCounter(i))
+		switch coverWord(i, 5) {
+		case coverTrue:
+			// The counter of false follows the one of true.
+			out.text(" decision ")
+			out.number(CoverCounter(i))
+			out.text(" ")
+			out.number(CoverCounter(i + 1))
+			i++
+		case coverCase, coverNoCase:
+			if coverWord(i, 5) == coverCase {
+				out.text(" case ")
+			} else {
+				out.text(" nocase ")
+			}
+			out.number(uint64(coverWord(i, 6)))
+			out.text(".")
+			out.number(uint64(coverWord(i, 7)))
+			out.text(" ")
+			out.number(CoverCounter(i))
+		default:
+			out.text(" ")
+			out.number(uint64(coverWord(i, 4)))
+			out.text(" ")
+			out.number(CoverCounter(i))
+		}
 		out.text("\n")
 	}
 	out.flush()

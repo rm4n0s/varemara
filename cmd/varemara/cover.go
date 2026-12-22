@@ -37,20 +37,29 @@ import (
 
 // coverModes are the values of -covermode, in the order in which each has the
 // ones before it (SPEC §22.3).
-var coverModes = []string{"statement"}
+var coverModes = []string{"statement", build.CoverDecision}
 
 // coverFileVariable is the variable of the environment that names the file that
 // a program with counters writes its profile to.
 const coverFileVariable = "VAREMARA_COVER_FILE"
 
-// A coverBlock is the place of a run of statements in a profile.
+// A coverBlock is the place of what a counter counts in a profile: a run of
+// statements, a decision, a case.
 type coverBlock struct {
 	File            string
 	Line, Col       int
 	EndLine, EndCol int
+	Kind            string // "" for statements, or coverDecision, coverCase, coverNoCase
 }
 
-// less orders blocks by file, start and end, as a profile has them.
+// The kinds of the lines of a profile that are no runs of statements.
+const (
+	coverDecision = "decision"
+	coverCase     = "case"
+	coverNoCase   = "nocase"
+)
+
+// less orders blocks by file, start, end and kind, as a profile has them.
 func (b coverBlock) less(c coverBlock) bool {
 	switch {
 	case b.File != c.File:
@@ -61,15 +70,19 @@ func (b coverBlock) less(c coverBlock) bool {
 		return b.Col < c.Col
 	case b.EndLine != c.EndLine:
 		return b.EndLine < c.EndLine
+	case b.EndCol != c.EndCol:
+		return b.EndCol < c.EndCol
 	}
-	return b.EndCol < c.EndCol
+	return b.Kind < c.Kind
 }
 
-// A coverCount is what a profile says of a block: its statements and how often
-// they ran.
+// A coverCount is what a profile says of a block: the statements of a run
+// and how often they ran; how often a decision was true (Count) and false; how
+// often a case was taken, with the place of its switch.
 type coverCount struct {
-	Stmts int
-	Count uint64
+	Stmts                 int
+	Count, False          uint64
+	SwitchLine, SwitchCol int
 }
 
 // A coverProfile is one profile, or several added up.
@@ -101,8 +114,8 @@ func parseCoverProfile(name string, data []byte) (*coverProfile, error) {
 	p := &coverProfile{Mode: mode, Blocks: map[coverBlock]coverCount{}}
 	for i, line := range lines[1:] {
 		b, c, ok := parseCoverLine(line)
-		if !ok {
-			return nil, errors.New(tagCoverProfileLine, "a line of a profile is <file>:<line>.<col>,<line>.<col> <statements> <count>", "file", name, "line", i+2, "text", line)
+		if !ok || b.Kind != "" && mode == "statement" {
+			return nil, errors.New(tagCoverProfileLine, "a line of a profile is <file>:<line>.<col>,<line>.<col> and <statements> <count>, decision <true> <false>, case <line>.<col> <count> or nocase <line>.<col> <count>, the last three with -covermode decision", "file", name, "line", i+2, "text", line)
 		}
 		if _, twice := p.Blocks[b]; twice {
 			return nil, errors.New(tagCoverProfileLine, "a block stands twice in the profile", "file", name, "line", i+2, "text", line)
@@ -127,6 +140,10 @@ func parseCoverLine(line string) (coverBlock, coverCount, bool) {
 	var b coverBlock
 	var c coverCount
 	fields := strings.Fields(line)
+	if len(fields) == 4 {
+		b.Kind = fields[1]
+		fields = append(fields[:1], fields[2:]...)
+	}
 	if len(fields) != 3 {
 		return b, c, false
 	}
@@ -139,41 +156,60 @@ func parseCoverLine(line string) (coverBlock, coverCount, bool) {
 	if !ok {
 		return b, c, false
 	}
-	var err1, err2, err3, err4, err5, err6 error
-	l, col, _ := strings.Cut(start, ".")
-	el, ecol, _ := strings.Cut(end, ".")
-	b.Line, err1 = strconv.Atoi(l)
-	b.Col, err2 = strconv.Atoi(col)
-	b.EndLine, err3 = strconv.Atoi(el)
-	b.EndCol, err4 = strconv.Atoi(ecol)
-	c.Stmts, err5 = strconv.Atoi(fields[1])
-	c.Count, err6 = strconv.ParseUint(fields[2], 10, 64)
-	for _, err := range []error{err1, err2, err3, err4, err5, err6} {
-		if err != nil {
+	var err [6]error
+	b.Line, b.Col, err[0], err[1] = parsePlace(start)
+	b.EndLine, b.EndCol, err[2], err[3] = parsePlace(end)
+	switch b.Kind {
+	case "":
+		c.Stmts, err[4] = strconv.Atoi(fields[1])
+		if c.Stmts < 1 {
+			return b, c, false
+		}
+	case coverDecision:
+		c.False, err[4] = strconv.ParseUint(fields[2], 10, 64)
+		fields[2] = fields[1]
+	case coverCase, coverNoCase:
+		c.SwitchLine, c.SwitchCol, err[4], err[5] = parsePlace(fields[1])
+	default:
+		return b, c, false
+	}
+	var cerr error
+	c.Count, cerr = strconv.ParseUint(fields[2], 10, 64)
+	for _, e := range append(err[:], cerr) {
+		if e != nil {
 			return b, c, false
 		}
 	}
-	if b.Line < 1 || b.Col < 1 || c.Stmts < 1 || b.EndLine < b.Line || b.EndLine == b.Line && b.EndCol < b.Col {
+	if b.Line < 1 || b.Col < 1 || b.EndLine < b.Line || b.EndLine == b.Line && b.EndCol < b.Col {
 		return b, c, false
 	}
 	return b, c, true
 }
 
+// parsePlace reads "<line>.<col>".
+func parsePlace(text string) (line, col int, err1, err2 error) {
+	l, c, _ := strings.Cut(text, ".")
+	line, err1 = strconv.Atoi(l)
+	col, err2 = strconv.Atoi(c)
+	return line, col, err1, err2
+}
+
 // add adds the counts of q to p. It fails with CoverModeMismatch when the two
 // were written in other modes, and with CoverProfileMismatch when a block has
-// other statements in the two: they are not of the same program.
+// other statements, or another switch, in the two: they are not of the same
+// program.
 func (p *coverProfile) add(q *coverProfile, name string) error {
 	if p.Mode != q.Mode {
 		return errors.New(tagCoverModeMismatch, "profiles of different modes cannot be added up", "file", name, "mode", q.Mode, "before", p.Mode)
 	}
 	for b, c := range q.Blocks {
 		have, ok := p.Blocks[b]
-		if ok && have.Stmts != c.Stmts {
-			return errors.New(tagCoverProfileMismatch, "a block has another number of statements than in the profiles before: they are not of the same source", "file", name, "block", formatCoverBlock(b))
+		if ok && (have.Stmts != c.Stmts || have.SwitchLine != c.SwitchLine || have.SwitchCol != c.SwitchCol) {
+			return errors.New(tagCoverProfileMismatch, "a block has other statements or another switch than in the profiles before: they are not of the same source", "file", name, "block", formatCoverBlock(b))
 		}
-		have.Stmts = c.Stmts
-		have.Count += c.Count
-		p.Blocks[b] = have
+		c.Count += have.Count
+		c.False += have.False
+		p.Blocks[b] = c
 	}
 	return nil
 }
@@ -208,24 +244,74 @@ func readCoverProfiles(names []string) (*coverProfile, error) {
 	return sum, nil
 }
 
-// A coverShare counts the statements that ran and all of them.
+// A coverShare counts what was covered and all of it.
 type coverShare struct{ ran, all int }
 
-// count adds a block.
-func (s *coverShare) count(c coverCount) {
-	s.all += c.Stmts
-	if c.Count > 0 {
-		s.ran += c.Stmts
-	}
-}
-
-// String writes the share as a percent with one decimal, "87.5%": 100% for no
-// statements at all, of which none was left out.
+// String writes the share as a percent with one decimal, "87.5%": 100% for
+// nothing at all, of which nothing was left out.
 func (s coverShare) String() string {
 	if s.all == 0 {
 		return "100.0%"
 	}
 	return fmt.Sprintf("%.1f%%", 100*float64(s.ran)/float64(s.all))
+}
+
+// coverShares are the shares of a part of a profile: of its statements, and
+// of its decisions (SPEC §22.3).
+type coverShares struct{ stmts, decisions coverShare }
+
+// sharesOf works out the shares of the blocks of p that keep says to: a run
+// counts its statements; a decision counts once, covered when it was true and
+// false; a switch counts once, covered when each of its cases was taken and,
+// without default, the way past them all.
+func sharesOf(p *coverProfile, keep func(coverBlock) bool) coverShares {
+	var s coverShares
+	type switchKey struct {
+		file      string
+		line, col int
+	}
+	switches := map[switchKey]bool{}
+	for b, c := range p.Blocks {
+		if !keep(b) {
+			continue
+		}
+		switch b.Kind {
+		case "":
+			s.stmts.all += c.Stmts
+			if c.Count > 0 {
+				s.stmts.ran += c.Stmts
+			}
+		case coverDecision:
+			s.decisions.all++
+			if c.Count > 0 && c.False > 0 {
+				s.decisions.ran++
+			}
+		default:
+			k := switchKey{b.File, c.SwitchLine, c.SwitchCol}
+			covered, seen := switches[k]
+			if !seen {
+				covered = true
+			}
+			switches[k] = covered && c.Count > 0
+		}
+	}
+	for _, covered := range switches {
+		s.decisions.all++
+		if covered {
+			s.decisions.ran++
+		}
+	}
+	return s
+}
+
+// text writes the shares as the line of a test has them: "75.0% of
+// statements", and ", 50.0% of decisions" in the mode of decisions.
+func (s coverShares) text(mode string) string {
+	text := s.stmts.String() + " of statements"
+	if mode != "statement" {
+		text += ", " + s.decisions.String() + " of decisions"
+	}
+	return text
 }
 
 // coverLine is the line that "varemara test -cover" prints for the profile
@@ -236,14 +322,11 @@ func coverLine(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var s coverShare
-	for _, c := range p.Blocks {
-		s.count(c)
-	}
-	if s.all == 0 {
+	s := sharesOf(p, func(coverBlock) bool { return true })
+	if s.stmts.all == 0 {
 		return "coverage: [no statements]\n", nil
 	}
-	return "coverage: " + s.String() + " of statements\n", nil
+	return "coverage: " + s.text(p.Mode) + "\n", nil
 }
 
 // coverUsage is the usage of the command cover.
@@ -272,7 +355,9 @@ func cmdCover(args []string, stdout, stderr io.Writer) (int, error) {
 	var out bytes.Buffer
 	switch {
 	case *uncovered:
-		writeUncovered(&out, p)
+		if err := writeUncovered(&out, p); err != nil {
+			return exitError, err
+		}
 	case *funcs:
 		if err := writeCoverFuncs(&out, p); err != nil {
 			return exitError, err
@@ -286,84 +371,143 @@ func cmdCover(args []string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-// writeCoverFiles writes the share of each file, and the total.
+// writeCoverFiles writes the shares of each file, and of all.
 func writeCoverFiles(w *bytes.Buffer, p *coverProfile) {
 	var tw table
-	var total coverShare
-	var file string
-	var share coverShare
-	flush := func() {
-		if file != "" {
-			tw.printf("%s:\t%s\tof statements\n", file, share)
+	files := map[string]bool{}
+	var names []string
+	for b := range p.Blocks {
+		if !files[b.File] {
+			files[b.File] = true
+			names = append(names, b.File)
 		}
 	}
-	for _, b := range p.sorted() {
-		if b.File != file {
-			flush()
-			file, share = b.File, coverShare{}
-		}
-		share.count(p.Blocks[b])
-		total.count(p.Blocks[b])
+	sort.Strings(names)
+	for _, name := range names {
+		s := sharesOf(p, func(b coverBlock) bool { return b.File == name })
+		tw.printf("%s:\t%s\n", name, s.text(p.Mode))
 	}
-	flush()
-	tw.printf("total:\t%s\tof statements\n", total)
+	tw.printf("total:\t%s\n", sharesOf(p, func(coverBlock) bool { return true }).text(p.Mode))
 	tw.writeTo(w)
 }
 
-// writeUncovered writes each block that never ran, as a diagnostic is
-// written.
-func writeUncovered(w *bytes.Buffer, p *coverProfile) {
+// writeUncovered writes each block that never ran, each decision that was
+// never true or never false, and each case that was never taken, as a
+// diagnostic is written. The text of a decision and of a case is read from
+// its source (coverSource).
+func writeUncovered(w *bytes.Buffer, p *coverProfile) error {
+	sources := map[string][]string{}
+	text := func(b coverBlock) (string, error) {
+		lines, ok := sources[b.File]
+		if !ok {
+			data, err := coverSource(b.File)
+			if err != nil {
+				return "", err
+			}
+			lines = strings.Split(string(data), "\n")
+			sources[b.File] = lines
+		}
+		return sourceText(lines, b), nil
+	}
 	for _, b := range p.sorted() {
 		c := p.Blocks[b]
-		if c.Count > 0 {
+		var says []string
+		switch {
+		case b.Kind == "" && c.Count == 0:
+			what := "statements never ran"
+			if c.Stmts == 1 {
+				what = "statement never ran"
+			}
+			line := fmt.Sprintf("%s:%d:%d: %d %s\n", b.File, b.Line, b.Col, c.Stmts, what)
+			w.WriteString(line)
 			continue
+		case b.Kind == coverDecision:
+			if c.Count == 0 {
+				says = append(says, "decision was never true")
+			}
+			if c.False == 0 {
+				says = append(says, "decision was never false")
+			}
+		case (b.Kind == coverCase || b.Kind == coverNoCase) && c.Count == 0:
+			says = append(says, "case was never taken")
 		}
-		what := "statements never ran"
-		if c.Stmts == 1 {
-			what = "statement never ran"
+		for _, say := range says {
+			t, err := text(b)
+			if err != nil {
+				return err
+			}
+			if b.Kind == coverNoCase {
+				t = "no case of " + t
+			}
+			line := fmt.Sprintf("%s:%d:%d: %s: %s\n", b.File, b.Line, b.Col, say, t)
+			w.WriteString(line)
 		}
-		line := fmt.Sprintf("%s:%d:%d: %d %s\n", b.File, b.Line, b.Col, c.Stmts, what)
-		w.WriteString(line)
 	}
+	return nil
+}
+
+// sourceText returns the text of the source from the start of the block to
+// its end, its lines joined by a space.
+func sourceText(lines []string, b coverBlock) string {
+	if b.Line > len(lines) || b.EndLine > len(lines) {
+		return "?"
+	}
+	var parts []string
+	for n := b.Line; n <= b.EndLine; n++ {
+		line := lines[n-1]
+		from, to := 0, len(line)
+		if n == b.Line {
+			from = min(b.Col-1, len(line))
+		}
+		if n == b.EndLine {
+			to = min(b.EndCol-1, len(line))
+		}
+		if from < to {
+			parts = append(parts, strings.TrimSpace(line[from:to]))
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // A coverFunc is a function of a source file: its name and where it stands.
 type coverFunc struct {
 	Name                       string
 	Line, Col, EndLine, EndCol int
-	share                      coverShare
 }
 
-// writeCoverFuncs writes the share of each function and the total. A block
-// belongs to the function that its first statement is in.
+// holds reports whether the block starts in the function.
+func (f coverFunc) holds(b coverBlock) bool {
+	return (b.Line > f.Line || b.Line == f.Line && b.Col >= f.Col) && (b.Line < f.EndLine || b.Line == f.EndLine && b.Col < f.EndCol)
+}
+
+// writeCoverFuncs writes the shares of each function, and of all. A block
+// belongs to the function that it starts in.
 func writeCoverFuncs(w *bytes.Buffer, p *coverProfile) error {
 	var tw table
-	var total coverShare
-	list := p.sorted()
-	for i := 0; i < len(list); {
-		file := list[i].File
+	var files []string
+	for _, b := range p.sorted() {
+		if len(files) == 0 || files[len(files)-1] != b.File {
+			files = append(files, b.File)
+		}
+	}
+	for _, file := range files {
 		funcs, err := coverFuncs(file)
 		if err != nil {
 			return err
 		}
-		for ; i < len(list) && list[i].File == file; i++ {
-			b := list[i]
-			total.count(p.Blocks[b])
-			for k := range funcs {
-				f := &funcs[k]
-				if (b.Line > f.Line || b.Line == f.Line && b.Col >= f.Col) && (b.Line < f.EndLine || b.Line == f.EndLine && b.Col < f.EndCol) {
-					f.share.count(p.Blocks[b])
-					break
-				}
-			}
-		}
 		for _, f := range funcs {
-			if f.share.all > 0 {
-				tw.printf("%s:%d:\t%s\t%s of statements\n", file, f.Line, f.Name, f.share)
+			in := false
+			s := sharesOf(p, func(b coverBlock) bool {
+				ok := b.File == file && f.holds(b)
+				in = in || ok
+				return ok
+			})
+			if in {
+				tw.printf("%s:%d:\t%s\t%s\n", file, f.Line, f.Name, s.text(p.Mode))
 			}
 		}
 	}
-	tw.printf("total:\t\t%s of statements\n", total)
+	tw.printf("total:\t\t%s\n", sharesOf(p, func(coverBlock) bool { return true }).text(p.Mode))
 	tw.writeTo(w)
 	return nil
 }

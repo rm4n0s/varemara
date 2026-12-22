@@ -98,6 +98,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	profile := fs.Lookup("coverprofile")
 	opts.Counters = *cover || *coverMode != "" || *coverPkg != "" || profile != nil && profile.Value.String() != ""
 	opts.CoverPkgs = coverPackages(*coverPkg)
+	if *coverMode != "statement" {
+		opts.CoverMode = *coverMode
+	}
 	if *debug && *noDebug {
 		return opts, nil, errors.New(tagBuildUsage, "-debug and -no-debug cannot be used together", "command", command)
 	}

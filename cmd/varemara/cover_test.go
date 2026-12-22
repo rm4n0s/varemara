@@ -99,6 +99,10 @@ func TestCoverErrors(t *testing.T) {
 		{"a mode that is none", []string{write("badmode.out", "mode: count\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileMode"},
 		{"a line that is no block", []string{write("badline.out", "mode: statement\nmain.vare 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
 		{"an end before the start", []string{write("backwards.out", "mode: statement\nmain.vare:6.9,6.2 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
+		{"a decision in a profile of statements", []string{write("decision.out", "mode: statement\nmain.vare:6.2,6.9 decision 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
+		{"a kind that is none", []string{write("kind.out", "mode: decision\nmain.vare:6.2,6.9 branch 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
+		{"a case of another switch", []string{write("case1.out", "mode: decision\nmain.vare:6.2,6.9 case 5.1 1\n"), write("case2.out", "mode: decision\nmain.vare:6.2,6.9 case 4.1 1\n")}, "cmdCover->readCoverProfiles->coverProfile.add.CoverProfileMismatch"},
+		{"the source of a decision", []string{"-uncovered", write("nosource.out", "mode: decision\nexample.org/app/main.vare:6.2,6.9 decision 1 0\n")}, "cmdCover->writeUncovered->writeUncovered.func1->coverSource.CoverSourceNotFound"},
 		{"a block twice", []string{write("twice.out", "mode: statement\nmain.vare:6.2,6.9 1 0\nmain.vare:6.2,6.9 1 1\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
 		{"other statements", []string{good, write("other.out", "mode: statement\nexample.org/app/main.vare:6.2,6.10 2 0\n")}, "cmdCover->readCoverProfiles->coverProfile.add.CoverProfileMismatch"},
 		{"a source outside the module", []string{"-func", good}, "cmdCover->writeCoverFuncs->coverFuncs->coverSource.CoverSourceNotFound"},
@@ -245,4 +249,34 @@ func withoutCoverLine(report string) string {
 		}
 	}
 	return strings.Join(kept, "")
+}
+
+// TestCoverDecisions prints what the profile of testdata/run/27.9-decisions
+// (-covermode decision, step 27.9, SPEC §22.3) says: each decision that was
+// never true or never false and each case that was never taken, with its
+// text from the source, and the shares of the decisions beside those of the
+// statements.
+// covers: VR-1950 VR-1953 VR-1954
+func TestCoverDecisions(t *testing.T) {
+	golden, err := os.ReadFile("testdata/cover/decisions-uncovered.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("../../testdata/run/27.9-decisions")
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-uncovered", "want.cover"}, string(golden)},
+		{[]string{"want.cover"}, "27.9-decisions/main.vare: 87.1% of statements, 50.0% of decisions\ntotal:                    87.1% of statements, 50.0% of decisions\n"},
+	}
+	for _, tt := range tests {
+		var stdout, stderr bytes.Buffer
+		if code := run(append([]string{"cover"}, tt.args...), &stdout, &stderr); code != exitOK {
+			t.Fatalf("exit code %d:\n%s", code, stderr.String())
+		}
+		if stdout.String() != tt.want {
+			t.Errorf("cover %v:\n%s\nwant:\n%s", tt.args, stdout.String(), tt.want)
+		}
+	}
 }

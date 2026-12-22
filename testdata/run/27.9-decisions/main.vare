@@ -1,0 +1,75 @@
+// -covermode decision (step 27.9, SPEC §22.3): every kind of decision, some
+// covered and some not. The condition of an if (one decision, also when it has
+// && in it), of a for, an expression with && or || that stands anywhere (its
+// outermost one alone), a range loop (true when it runs its body, false when
+// it ran over nothing), the cases of a switch and of a type switch, and the
+// way past all cases of a switch without default. A for without a condition
+// and a condition that is a constant have none.
+// covers: VR-1948 VR-1952 VR-1953 VR-1954
+package main
+
+const debug = false
+
+func sign(n int) int {
+	if n > 0 && n < 100 {
+		return 1
+	}
+	return 0
+}
+
+func count(n int) int {
+	c := 0
+	for i := 0; i < n; i++ {
+		c++
+	}
+	for {
+		break
+	}
+	if debug {
+		c = -1
+	}
+	return c
+}
+
+func both(a, b bool) bool {
+	ok := a || (b && !a)
+	return ok
+}
+
+func total(xs []int) int {
+	t := 0
+	for _, x := range xs {
+		t += x
+	}
+	return t
+}
+
+func name(n int) string {
+	switch n {
+	case 1:
+		return "one"
+	case 2, 3:
+		return "few"
+	}
+	return "many"
+}
+
+func kind(v any) string {
+	switch v.(type) {
+	case int:
+		return "int"
+	case string:
+		return "string"
+	default:
+		return "other"
+	}
+}
+
+func main() {
+	println(sign(5), sign(-5))
+	println(count(3))
+	println(both(true, false))
+	println(total([]int{1, 2}), total(nil))
+	println(name(1), name(7))
+	println(kind(1), kind(2))
+}

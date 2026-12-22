@@ -1,0 +1,8 @@
+27.9-decisions/main.vare:29:3: 1 statement never ran
+27.9-decisions/main.vare:35:8: decision was never false: a || (b && !a)
+27.9-decisions/main.vare:51:2: case was never taken: case 2, 3
+27.9-decisions/main.vare:52:3: 1 statement never ran
+27.9-decisions/main.vare:61:2: case was never taken: case string
+27.9-decisions/main.vare:62:3: 1 statement never ran
+27.9-decisions/main.vare:63:2: case was never taken: default
+27.9-decisions/main.vare:64:3: 1 statement never ran

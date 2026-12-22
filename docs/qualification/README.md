@@ -82,4 +82,18 @@ example.org/app/main.vare:12.3,12.20 1 0
 
 `<file>:<line>.<column>,<end line>.<end column> <statements> <count>`: the file as a trace names it (its module's import path and its name, `std/` and the path for a file of the library), the place of the first statement of the run and the place behind its last, the number of statements of the run (a statement inside them, such as the body of an `if`, is in a run of its own), and how often the run ran.
 
+With `-covermode decision` the first line is `mode: decision`, and the decisions of SPEC §22.3 have lines of their own among the runs, in the same order (a line of the same place as another comes after it when its word sorts after):
+
+```
+example.org/app/main.vare:11.5,11.21 decision 3 0
+example.org/app/main.vare:20.2,20.10 case 19.2 1
+example.org/app/main.vare:19.2,19.10 nocase 19.2 0
+```
+
+- `decision <true> <false>`: the condition of an `if` or a `for`, from its first character to the one behind its last; the outermost expression with `&&` or `||` that is no such condition, wherever it stands; a `range` loop, from `for` to the end of what it ranges over, true each time it runs its body and false each time it ran over nothing. A `for` without a condition and a condition that is a constant of the program have none.
+- `case <line>.<column> <count>`: a case of a `switch` or of a type switch, from `case` (or `default`) to its colon, with the place of its `switch`, and how often it was taken.
+- `nocase <line>.<column> <count>`: the way past all cases of a `switch` without `default`, with the place of the `switch` from `switch` to the end of its tag, both times.
+
+A decision is covered when it was true and false; a switch when each of its cases and its way past them was taken. The line of `varemara test` is then `coverage: 87.5% of statements, 66.7% of decisions`, where each decision and each switch count once, and `varemara cover -uncovered` says `decision was never true: <its text>`, `decision was never false: ...` and `case was never taken: case 2, 3` (`no case of switch n` for the way past all cases), with the text read from the source.
+
 `varemara test -cover` prints `coverage: 87.5% of statements` before the last line of the report of a package: the statements of the runs that ran, of all. `varemara cover <profile>...` adds profiles up (of the same mode; a run with another number of statements in two profiles is an error) and prints the share of each file and of all; `-func` the share of each function, which it reads from the sources of the library and of the module of the current directory; `-uncovered` each run that never ran, as `<file>:<line>:<column>: 2 statements never ran`.

@@ -6,6 +6,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // The counters of statements (SPEC §22.3, §25.4). When the build asks for
@@ -37,12 +38,32 @@ import (
 // from 1. The end is the first position after the statement. Stmts is how
 // many statements the run has, the statements inside them not counted: they
 // are in runs of their own.
+//
+// With Options.CoverDecisions a counter is also one of the two of a decision,
+// how often it was true or false, or the one of a case of a switch (SPEC
+// §22.3): Kind says which, the place is that of the decision or of the case,
+// and a case has the place of its switch in SwitchLine and SwitchCol.
 type CoverPos struct {
-	File            string
-	Line, Col       int
-	EndLine, EndCol int
-	Stmts           int
+	File                  string
+	Line, Col             int
+	EndLine, EndCol       int
+	Stmts                 int
+	Kind                  CoverKind
+	SwitchLine, SwitchCol int
 }
+
+// A CoverKind is what a counter counts.
+type CoverKind int
+
+// The kinds of counters. The numbers are those of the table of the program,
+// which the runtime reads (std/runtime, cover.vare).
+const (
+	CoverStatements CoverKind = iota // a run of statements
+	CoverTrue                        // a decision that was true
+	CoverFalse                       // a decision that was false
+	CoverCase                        // a case of a switch that was taken
+	CoverNoCase                      // the way past all cases of a switch without default
+)
 
 // coverLess orders the places of counters by file, then by their start, then
 // by their end: the order of the table and of a profile.
@@ -56,12 +77,163 @@ func coverLess(a, b CoverPos) bool {
 		return a.Col < b.Col
 	case a.EndLine != b.EndLine:
 		return a.EndLine < b.EndLine
+	case a.EndCol != b.EndCol:
+		return a.EndCol < b.EndCol
 	}
-	return a.EndCol < b.EndCol
+	return a.Kind < b.Kind
 }
 
 // coverOn reports whether the program has counters at all.
 func (l *lowerer) coverOn() bool { return l.opts.CoverFiles != nil }
+
+// decisionsOn reports whether the program counts its decisions too.
+func (l *lowerer) decisionsOn() bool { return l.coverOn() && l.opts.CoverDecisions }
+
+// coverPlace returns the place of the source from from to to as a counter
+// has it, and false when the file is not counted.
+func (l *lowerer) coverPlace(from, to source.Pos) (CoverPos, bool) {
+	a, b := l.set.Position(from), l.set.Position(to)
+	if !a.IsValid() || !l.opts.CoverFiles[a.File] {
+		return CoverPos{}, false
+	}
+	return CoverPos{File: l.fileName(a.File), Line: a.Line, Col: a.Col, EndLine: b.Line, EndCol: b.Col}, true
+}
+
+// addCounter returns the number of the counter at pos, which it makes the
+// first time.
+func (l *lowerer) addCounter(pos CoverPos) int {
+	id, ok := l.coverIDs[pos]
+	if !ok {
+		if l.coverIDs == nil {
+			l.coverIDs = map[CoverPos]int{}
+		}
+		id = len(l.prog.Counters)
+		l.prog.Counters = append(l.prog.Counters, pos)
+		l.coverIDs[pos] = id
+		l.coverRefs = append(l.coverRefs, nil)
+	}
+	return id
+}
+
+// countStmt is the atomic addition of one to the counter id.
+func (l *lowerer) countStmt(at source.Pos, id int) Stmt {
+	g := l.counterGlobal()
+	// The number is the place of the counter in the order of the lowering,
+	// until writeCover sorts the table and gives it its place there.
+	index := intConst(int64(id))
+	l.coverRefs[id] = append(l.coverRefs[id], index)
+	addr := &AddrOf{X: &IndexOf{X: &GlobalRef{Global: g}, Index: index}}
+	return &Atomic{At: at, Op: AtomicAdd, Addr: addr, Args: []Expr{&Const{Typ: Uint64Type, Bits: 1}}}
+}
+
+// decision counts the value of the condition cond, which was lowered from
+// the source from from to to, when the program counts its decisions and the
+// file is counted: cond goes into a variable, a counter counts it when it is
+// true and another when it is false, and the variable is returned. A
+// condition that is a constant of the program is no decision (SPEC §22.3).
+func (l *lowerer) decision(from, to source.Pos, cond Expr) Expr {
+	if !l.decisionsOn() {
+		return cond
+	}
+	if _, constant := cond.(*Const); constant {
+		return cond
+	}
+	pos, ok := l.coverPlace(from, to)
+	if !ok {
+		return cond
+	}
+	pos.Kind = CoverTrue
+	yes := l.addCounter(pos)
+	pos.Kind = CoverFalse
+	no := l.addCounter(pos)
+	v := l.newLocal("d", BoolType)
+	ref := &LocalRef{Local: v}
+	l.assign(ref, cond)
+	v.Temp = true
+	at := l.pos
+	l.emit(&If{At: at, Cond: &Load{X: ref}, Then: []Stmt{l.countStmt(at, yes)}, Else: []Stmt{l.countStmt(at, no)}})
+	return &Load{X: ref}
+}
+
+// condition lowers the condition of an if or a for, the one decision of the
+// statement: an && or an || in it is no decision of its own.
+func (l *lowerer) condition(e ast.Expr) Expr {
+	l.inDecision++
+	cond := l.expr(e)
+	l.inDecision--
+	return l.decision(e.Pos(), e.End(), cond)
+}
+
+// countCases counts the case of a switch that was taken, after the dispatch
+// that set sel to its number, and the way past all cases (sel is -1) of a
+// switch without default (SPEC §22.3).
+func (l *lowerer) countCases(sw ast.Node, header source.Pos, clauses []*ast.CaseClause, sel *LocalRef, fallback int64) {
+	if !l.decisionsOn() {
+		return
+	}
+	of, ok := l.coverPlace(sw.Pos(), header)
+	if !ok {
+		return
+	}
+	for i, cc := range clauses {
+		end := cc.Colon
+		pos, _ := l.coverPlace(cc.Pos(), end)
+		pos.Kind, pos.SwitchLine, pos.SwitchCol = CoverCase, of.Line, of.Col
+		id := l.addCounter(pos)
+		l.emit(&If{At: cc.Pos(), Cond: &Binary{Op: Eq, X: &Load{X: sel}, Y: intConst(int64(i))}, Then: []Stmt{l.countStmt(cc.Pos(), id)}})
+	}
+	if fallback < 0 {
+		of.Kind, of.SwitchLine, of.SwitchCol = CoverNoCase, of.Line, of.Col
+		id := l.addCounter(of)
+		l.emit(&If{At: sw.Pos(), Cond: &Binary{Op: Eq, X: &Load{X: sel}, Y: intConst(-1)}, Then: []Stmt{l.countStmt(sw.Pos(), id)}})
+	}
+}
+
+// A rangeCount is what counts the decision of a range loop: the variable
+// that its body sets, and the counter of its true.
+type rangeCount struct {
+	ran *Local
+	yes int
+}
+
+// rangeCounted lowers a range loop of a program that counts its decisions:
+// the decision is true each time the loop runs its body and false when it ran
+// over nothing (SPEC §22.3).
+func (l *lowerer) rangeCounted(s *ast.RangeStmt, label string) bool {
+	if !l.decisionsOn() {
+		return false
+	}
+	pos, ok := l.coverPlace(s.Pos(), s.X.End())
+	if !ok {
+		return false
+	}
+	pos.Kind = CoverTrue
+	yes := l.addCounter(pos)
+	pos.Kind = CoverFalse
+	no := l.addCounter(pos)
+	ran := l.newLocal("ran", BoolType)
+	ref := &LocalRef{Local: ran}
+	l.assign(ref, &Const{Typ: BoolType})
+	if l.rangeRan == nil {
+		l.rangeRan = map[*ast.BlockStmt]rangeCount{}
+	}
+	l.rangeRan[s.Body] = rangeCount{ran: ran, yes: yes}
+	l.rangeStmt(s, label)
+	at := s.Pos()
+	l.emit(&If{At: at, Cond: &Unary{Op: Not, X: &Load{X: ref}}, Then: []Stmt{l.countStmt(at, no)}})
+	return true
+}
+
+// rangeBody starts the body of a range loop whose decision is counted.
+func (l *lowerer) rangeBody(body *ast.BlockStmt) {
+	rc, ok := l.rangeRan[body]
+	if !ok {
+		return
+	}
+	at := body.Pos()
+	l.assign(&LocalRef{Local: rc.ran}, &Const{Typ: BoolType, Bits: 1})
+	l.emit(l.countStmt(at, rc.yes))
+}
 
 // stmtsCounted is stmts for a build with counters: a counter in front of each
 // run of the list.
@@ -97,29 +269,12 @@ func (l *lowerer) counter(rest []ast.Stmt) {
 	if stmts == 0 {
 		return
 	}
-	from := l.set.Position(run[0].Pos())
-	to := l.set.Position(run[len(run)-1].End())
-	if !from.IsValid() || !l.opts.CoverFiles[from.File] {
+	pos, ok := l.coverPlace(run[0].Pos(), run[len(run)-1].End())
+	if !ok {
 		return
 	}
-	pos := CoverPos{File: l.fileName(from.File), Line: from.Line, Col: from.Col, EndLine: to.Line, EndCol: to.Col, Stmts: stmts}
-	id, ok := l.coverIDs[pos]
-	if !ok {
-		if l.coverIDs == nil {
-			l.coverIDs = map[CoverPos]int{}
-		}
-		id = len(l.prog.Counters)
-		l.prog.Counters = append(l.prog.Counters, pos)
-		l.coverIDs[pos] = id
-		l.coverRefs = append(l.coverRefs, nil)
-	}
-	g := l.counterGlobal()
-	// The number is the place of the counter in the order of the lowering,
-	// until writeCover sorts the table and gives it its place there.
-	index := intConst(int64(id))
-	l.coverRefs[id] = append(l.coverRefs[id], index)
-	addr := &AddrOf{X: &IndexOf{X: &GlobalRef{Global: g}, Index: index}}
-	l.emit(&Atomic{At: run[0].Pos(), Op: AtomicAdd, Addr: addr, Args: []Expr{&Const{Typ: Uint64Type, Bits: 1}}})
+	pos.Stmts = stmts
+	l.emit(l.countStmt(run[0].Pos(), l.addCounter(pos)))
 }
 
 // endsRun reports whether the statement may leave the list that it stands
@@ -171,9 +326,10 @@ func (l *lowerer) counterGlobal() *Global {
 
 // coverPosType is the struct of one entry of the table of positions
 // (runtime.coverPositions): the file, then the line and the column of the
-// start and of the end, and the number of statements.
+// start and of the end, the number of statements, the kind, and the line and
+// the column of the switch of a case.
 func (l *lowerer) coverPosType() *Struct {
-	st := &Struct{Name: l.unique(RuntimePath+"_coverPos", "the place of the statements of a counter"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}, {"EndLine", IntType}, {"EndCol", IntType}, {"Stmts", IntType}}}
+	st := &Struct{Name: l.unique(RuntimePath+"_coverPos", "the place of the statements of a counter"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}, {"EndLine", IntType}, {"EndCol", IntType}, {"Stmts", IntType}, {"Kind", IntType}, {"SwitchLine", IntType}, {"SwitchCol", IntType}}}
 	l.prog.Types = append(l.prog.Types, st)
 	return st
 }
@@ -212,6 +368,18 @@ func (l *lowerer) writeCoverEnd() {
 		end.Locals = nil
 		ctx := &Load{X: &LocalRef{Local: end.Params[0]}}
 		end.Body = []Stmt{&CallStmt{At: end.Pos, Fn: &FuncAddr{Fn: l.coverWrite}, Args: []Expr{ctx}}, &Return{At: end.Pos}}
+	}
+	// The mode that the profile says: 1 for decisions, 0 for statements.
+	if mode := l.bySymbol[RuntimePath+"_coverMode"]; mode != nil && l.opts.CoverDecisions && l.reached(mode) {
+		if !Same(mode.Result, IntType) || len(mode.Params) != 1 {
+			if l.err == nil {
+				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
+					"function", mode.Name, "have", signatureString(mode.Result, paramTypes(mode.Params)), "want", signatureString(IntType, []Type{ContextPtr}))
+			}
+			return
+		}
+		mode.Locals = nil
+		mode.Body = []Stmt{&Return{At: mode.Pos, Value: intConst(1)}}
 	}
 }
 
@@ -254,7 +422,7 @@ func (l *lowerer) writeCover() {
 	arr := &Array{Len: int64(len(l.prog.Counters)), Elem: st}
 	elems := make([]Static, len(l.prog.Counters))
 	for i, p := range l.prog.Counters {
-		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col)), intConst(int64(p.EndLine)), intConst(int64(p.EndCol)), intConst(int64(p.Stmts))}}
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col)), intConst(int64(p.EndLine)), intConst(int64(p.EndCol)), intConst(int64(p.Stmts)), intConst(int64(p.Kind)), intConst(int64(p.SwitchLine)), intConst(int64(p.SwitchCol))}}
 	}
 	g := &Global{
 		Symbol:   l.symbol(RuntimePath+"_cover_positions", "the places of the counters"),

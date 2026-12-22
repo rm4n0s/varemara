@@ -1,0 +1,19 @@
+package grade
+
+import "testing"
+
+// TestGrade: two decisions of three are covered: the range loop ran its body
+// and ran over nothing, its if was true and false, but the if of Grade was
+// never true.
+// covers: VR-1948
+func TestGrade(t *testing.T) {
+	if got := Grade(70); got != "pass" {
+		t.Errorf("Grade(70) = %q", got)
+	}
+	if got := Best([]int{3, 9, 4}); got != 9 {
+		t.Errorf("Best = %d", got)
+	}
+	if got := Best(nil); got != 0 {
+		t.Errorf("Best(nil) = %d", got)
+	}
+}

@@ -2,6 +2,7 @@ package lower
 
 import (
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/token"
 	"github.com/rm4n0s/varemara/internal/types"
 )
@@ -106,7 +107,7 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 				return
 			}
 			l.pos = s.Pos()
-			cond := l.expr(s.Cond)
+			cond := l.condition(s.Cond)
 			pos := l.pos
 			then := l.block(func() { l.scoped(s.Body.List) })
 			els := l.block(func() { l.stmt(s.Else, "") })
@@ -117,7 +118,9 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 		l.inScope(func() { l.forStmt(s, label) })
 
 	case *ast.RangeStmt:
-		l.rangeStmt(s, label)
+		if !l.rangeCounted(s, label) {
+			l.rangeStmt(s, label)
+		}
 
 	case *ast.SwitchStmt:
 		l.inScope(func() { l.switchStmt(s, label) })
@@ -397,7 +400,10 @@ func assignOp(tok token.Kind) token.Kind {
 func (l *lowerer) loopBody(t *target, body *ast.BlockStmt) []Stmt {
 	l.pushTarget(t)
 	pos := l.pos
-	list := l.block(func() { l.scoped(body.List) })
+	list := l.block(func() {
+		l.rangeBody(body)
+		l.scoped(body.List)
+	})
 	l.targets = l.targets[:len(l.targets)-1]
 	if t.continueTo != nil {
 		return []Stmt{&Block{At: pos, Label: t.continueTo, Stmts: list}}
@@ -420,7 +426,7 @@ func (l *lowerer) forStmt(s *ast.ForStmt, label string) {
 	t := &target{name: label, loop: true, breakTo: l.newLabel()}
 	body := l.block(func() {
 		if s.Cond != nil {
-			cond := l.expr(s.Cond)
+			cond := l.condition(s.Cond)
 			t.breakTo.Used = true
 			l.emit(&If{At: pos, Cond: &Unary{Op: Not, X: cond}, Then: []Stmt{&Break{At: pos, Label: t.breakTo}}})
 		}
@@ -667,6 +673,11 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 	if len(dispatch) > 0 {
 		l.emit(&Block{At: pos, Label: found, Stmts: dispatch})
 	}
+	header := s.Switch + source.Pos(len("switch"))
+	if s.Tag != nil {
+		header = s.Tag.End()
+	}
+	l.countCases(s, header, clauses, sp, fallback)
 
 	t := &target{name: label, breakTo: l.newLabel()}
 	l.pushTarget(t)

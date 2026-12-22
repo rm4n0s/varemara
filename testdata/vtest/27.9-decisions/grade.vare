@@ -1,0 +1,23 @@
+// Package grade is tested with -covermode decision (step 27.9, SPEC §22.3):
+// the line of the report has the share of the decisions too. The tests never
+// ask for a grade below 50, so the decision of the if is never true.
+package grade
+
+// Grade returns "fail" below 50 and "pass" from 50 on.
+func Grade(score int) string {
+	if score < 50 {
+		return "fail"
+	}
+	return "pass"
+}
+
+// Best returns the highest of the scores, and 0 for none.
+func Best(scores []int) int {
+	best := 0
+	for _, s := range scores {
+		if s > best {
+			best = s
+		}
+	}
+	return best
+}
