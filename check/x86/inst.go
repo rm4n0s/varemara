@@ -218,6 +218,8 @@ type Inst struct {
 	// fill in stands in the bytes of the instruction; ImmLen is 0 when it has
 	// none.
 	ImmAt, ImmLen int
+	// RegsAt is where the byte stands that names two operands, or 0.
+	RegsAt int
 }
 
 // Next is the address behind the instruction.

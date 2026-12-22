@@ -128,6 +128,7 @@ func (d *decoder) modrm(size int) (reg Reg, rm Arg, ok bool) {
 	if !ok {
 		return 0, Arg{}, false
 	}
+	d.inst.RegsAt = d.i - 1
 	reg = Reg(b >> 3 & 7)
 	if d.rex&4 != 0 {
 		reg += 8

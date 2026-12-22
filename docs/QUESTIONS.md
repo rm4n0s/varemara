@@ -4813,7 +4813,7 @@ The numbers are in the entry of the review in `docs/IMPLEMENTED.md`. They are ab
 
 **What I chose.** Left out: h2c in both directions (`Protocols.UnencryptedHTTP2` is accepted and has no effect; `SawClientPreface` stays for a connection that net/http read the preface of itself), HTTP/3, `GODEBUG`, `gotrack`, `ConfigureServer`/`ConfigureTransports` of x/net, `Transport.NewClientConn` of net/http. The tests that need `testing/synctest` run on a harness of real threads and a real clock with timeouts of 20 to 400 ms (`server_harness_test.vare`, `transport_harness_test.vare`); `TestServerRFC9218PrioritySmallPayload` (the exact order of frames) is left out. A GOAWAY of a connection error is sent and flushed on a thread (Go writes it to a buffer that is never flushed); a SETTINGS flood gets one acknowledgement flag, as Go does; the waits of the client for a token poll every 25 ms (`cancelPollInterval`) because a token cannot wake a futex; a read gives bytes or an error, never both, so `TestTransportBodyDoubleEndStream` is left out.
 
-**If you choose otherwise.** Port h2c (the `Upgrade` and the prior-knowledge preface: some 300 lines in `net/http/http2.go` and `server.go`); make `std/time` able to run on a fake clock and `std/net` pipes with a buffer size, which brings back the synctest tests; let `cancel.Token` wake a futex, which removes the polling.
+**If you choose otherwise.** Port h2c (the `Upgrade` and the prior-knowledge preface: some 340 lines in `net/http/http2.go` and `server.go`); make `std/time` able to run on a fake clock and `std/net` pipes with a buffer size, which brings back the synctest tests; let `cancel.Token` wake a futex, which removes the polling.
 
 ## 444. A program that imports `net/http` is about 1.1 MB larger with HTTP/2 (2026-12-15, step 41.8)
 
@@ -7819,3 +7819,16 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **The layout of the validator is in `CLAUDE.md`**, as that of the compiler is.
 
 **If you choose otherwise.** The counts are three lines in `cmd/varecheck/text.go`.
+
+## 1102. The model of the instructions without the manual (2026-12-22, step 30.3)
+
+**The question.** SPEC §22.5 says that the model "is written from the manual of the processor", and the step names its volume 2. The manual is not in the project, and an agent does not look for it on the machine or fetch it.
+
+**What I chose.**
+- **The model is written from general knowledge, and the processor decides**: each instruction of the shapes runs with 8744 sets of values, and all registers, the flags and the memory are compared. `VALIDATION.md` says so in these words, and names nothing as read from the manual.
+- **Where I was not sure what is defined, the model says "undefined"**: the flags behind a shift, a multiplication, a division, `neg` and `sbb`, and the upper half of `rax` behind a `lock cmpxchg` of 32 bits. Code that reads such a value is not shown. No shape does.
+- **One processor ran the test, an AMD Ryzen 9 6900HX.** The test runs wherever the tests run, so another machine adds its own.
+
+This is weaker than what §22.5 says: a difference between the manual and this processor, in a value that no test has, would not be seen. Somebody with the manual can go through `check/x86/model.go`, some 340 lines, one instruction after the other.
+
+**If you choose otherwise.** Put the manual under `reference/`, and a step compares the two. The sentence of §22.5 ("The model is written from the manual of the processor") stays until you decide; step 30.5 adds how it is today.
