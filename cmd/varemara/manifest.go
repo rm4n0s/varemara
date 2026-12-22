@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -128,7 +129,7 @@ func buildManifest(fs *flag.FlagSet, opts build.Options, res *build.Result) (*bu
 // exitDiagnostics when it wrote a line, when the program has a mistake now, or
 // when the validator does not show all of it. It fails with ManifestUsage, with the tags of build.ReadManifest, and with those
 // of a build.
-func cmdManifest(args []string, stdout, stderr io.Writer) (int, error) {
+func cmdManifest(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
 	if len(args) != 2 || args[0] != "check" {
 		return exitError, errors.New(tagManifestUsage, "usage: varemara manifest check <file>")
 	}
@@ -154,6 +155,7 @@ func cmdManifest(args []string, stdout, stderr io.Writer) (int, error) {
 	defer func() { _ = os.RemoveAll(work) }()
 
 	again := opts
+	again.Context = ctx
 	again.Dir = filepath.Join(mod.Dir, filepath.FromSlash(fs.Arg(0)))
 	if strings.Contains(opts.CC, "/") {
 		again.CC = filepath.Join(mod.Dir, filepath.FromSlash(opts.CC))

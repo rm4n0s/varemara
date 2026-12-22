@@ -34,15 +34,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err == nil {
 		return code
 	}
+	code = stoppedCode(err)
 	if _, werr := fmt.Fprintf(stderr, "varemara: %v\n", err); werr != nil {
-		return exitError
+		return code
 	}
 	appErr, ok := errors.FromError(err)
 	if !ok {
-		return exitError
+		return code
 	}
 	if _, werr := fmt.Fprintf(stderr, "  route: %s\n", appErr.Route()); werr != nil {
-		return exitError
+		return code
 	}
 	keys := make([]string, 0, len(appErr.Metadata))
 	for key := range appErr.Metadata {
@@ -55,10 +56,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		value := strings.TrimRight(fmt.Sprint(appErr.Metadata[key]), "\n")
 		value = strings.ReplaceAll(value, "\n", "\n    ")
 		if _, werr := fmt.Fprintf(stderr, "  %s: %s\n", key, value); werr != nil {
-			return exitError
+			return code
 		}
 	}
-	return exitError
+	return code
 }
 
 // dispatch runs the command named by the first argument. It returns the
@@ -70,31 +71,36 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, errors.New(tagUnknownCommand, "no command given (try: varemara version)")
 	}
 	rest := args[1:]
+	// These read and print: a signal ends them at once.
 	switch args[0] {
-	case "build":
-		return cmdBuild(rest, stderr)
-	case "run":
-		return cmdRun(rest, stdout, stderr)
-	case "test":
-		return cmdTest(rest, stdout, stderr)
-	case "cant":
-		return cmdCant(rest, stdout, stderr)
 	case "grows":
 		return cmdGrows(rest, stdout, stderr)
-	case "destiny":
-		return cmdDestiny(rest, stdout, stderr)
 	case "dev":
 		return cmdDev(rest, stdout, stderr)
 	case "cover":
 		return cmdCover(rest, stdout, stderr)
-	case "manifest":
-		return cmdManifest(rest, stdout, stderr)
-	case "stack":
-		return cmdStack(rest, stdout, stderr)
 	case "version":
 		return exitOK, cmdVersion(rest, stdout)
 	}
-	if code, ok, err := runTool(tools, args[0], rest, stdout, stderr); ok {
+	ctx, end := newSession()
+	defer end()
+	switch args[0] {
+	case "build":
+		return cmdBuild(ctx, rest, stderr)
+	case "run":
+		return cmdRun(ctx, rest, stdout, stderr)
+	case "test":
+		return cmdTest(ctx, rest, stdout, stderr)
+	case "cant":
+		return cmdCant(rest, stdout, stderr)
+	case "destiny":
+		return cmdDestiny(ctx, rest, stdout, stderr)
+	case "manifest":
+		return cmdManifest(ctx, rest, stdout, stderr)
+	case "stack":
+		return cmdStack(ctx, rest, stdout, stderr)
+	}
+	if code, ok, err := runTool(ctx, tools, args[0], rest, stdout, stderr); ok {
 		return code, err
 	}
 	return exitError, errors.New(tagUnknownCommand, "unknown command", "command", args[0])

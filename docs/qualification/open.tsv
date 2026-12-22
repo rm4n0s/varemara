@@ -1519,8 +1519,6 @@ VR-2096	front	a sentence about the documents: docs/claims_test.go reads them for
 VR-2106	front	no test makes, reads or uses a key (SPEC O31): the owner sees it at the first signed release
 VR-2108	front	waits for step 32.6
 VR-2109	front	waits for step 32.6
-VR-2110	front	waits for step 32.6
-VR-2111	front	waits for step 32.6
 VR-2112	native	waits for step 31.4 (the panic handler)
 VR-2112	c	waits for step 31.4 (the panic handler)
 VR-2113	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)

@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -49,6 +50,8 @@ type ToolHost struct {
 	// ToolFiles and StdFiles are the files that the compiler carries, tools.FS
 	// and std.FS when nil; a test gives others.
 	ToolFiles, StdFiles fs.FS
+
+	Context context.Context // of the build of a tool (Options.Context); nil for one that nothing stops
 }
 
 // The environment variables that a tool and a program of tests are given
@@ -269,7 +272,7 @@ func (h *ToolHost) Build(pkg string) (program string, built bool, err error) {
 		return "", false, errors.NewErr(TagToolSourceWriteFailed, err).SetMetadata("dir", bin)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	res, err := Build(Options{Dir: filepath.Join(src, filepath.FromSlash(pkg)), Output: filepath.Join(work, "program")})
+	res, err := Build(Options{Dir: filepath.Join(src, filepath.FromSlash(pkg)), Output: filepath.Join(work, "program"), Context: h.Context})
 	if err != nil {
 		return "", false, err
 	}

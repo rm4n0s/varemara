@@ -1,0 +1,335 @@
+Step 33.1: the compiler under bad conditions
+============================================
+
+1. The tests:
+
+   --- PASS: TestWriteFile
+       --- PASS: TestWriteFile/a_new_file
+       --- PASS: TestWriteFile/a_file_from_before
+       --- PASS: TestWriteFile/half_a_file
+       --- PASS: TestWriteFile/half_a_file,_and_one_from_before
+       --- PASS: TestWriteFile/an_error_with_a_tag_of_its_own
+       --- PASS: TestWriteFile/a_file_that_nobody_may_write_to
+       --- PASS: TestWriteFile/no_such_directory
+       --- PASS: TestWriteFile/a_directory_with_the_name
+   --- PASS: TestOutput
+   --- PASS: TestRunToolStops
+       --- PASS: TestRunToolStops/a_tool_that_waits
+       --- PASS: TestRunToolStops/one_that_does_not_hear
+       --- PASS: TestRunToolStops/one_that_cleans_up,_and_what_it_has_started
+   --- PASS: TestStopped
+   ok  	github.com/rm4n0s/varemara/internal/build
+   --- PASS: TestProfileErrors
+       --- PASS: TestProfileErrors/run
+       --- PASS: TestProfileErrors/test
+       --- PASS: TestProfileErrors/test_-memprofile
+       --- PASS: TestProfileErrors/run,_and_a_directory_with_the_name
+       --- PASS: TestProfileErrors/test_-memprofile,_and_a_directory_with_the_name
+   ok  	github.com/rm4n0s/varemara/cmd/varemara
+   --- PASS: TestAnomalies
+       --- PASS: TestAnomalies/a_C_compiler_that_fails/c
+       --- PASS: TestAnomalies/a_C_compiler_that_is_killed/c
+       --- PASS: TestAnomalies/a_C_compiler_that_writes_half_of_the_program_and_is_killed/c
+       --- PASS: TestAnomalies/a_C_compiler_that_writes_nothing/c
+       --- PASS: TestAnomalies/a_cache_that_cannot_be_written/native
+       --- PASS: TestAnomalies/a_directory_that_cannot_be_written_to,_through_C/c
+       --- PASS: TestAnomalies/a_directory_that_cannot_be_written_to/native
+       --- PASS: TestAnomalies/a_file_with_the_name_of_the_directory_of_-keep/c
+       --- PASS: TestAnomalies/a_file_with_the_name_of_the_directory_of_-keep/native
+       --- PASS: TestAnomalies/a_manifest_that_cannot_be_written/c
+       --- PASS: TestAnomalies/a_manifest_that_cannot_be_written/native
+       --- PASS: TestAnomalies/a_source_file_that_cannot_be_read/c
+       --- PASS: TestAnomalies/a_source_file_that_cannot_be_read/native
+       --- PASS: TestAnomalies/a_source_file_that_goes_away/c
+       --- PASS: TestAnomalies/a_source_file_that_goes_away/native
+       --- PASS: TestAnomalies/a_validator_that_is_killed/c
+       --- PASS: TestAnomalies/a_validator_that_is_killed/native
+       --- PASS: TestAnomalies/a_validator_that_shows_nothing/c
+       --- PASS: TestAnomalies/a_validator_that_shows_nothing/native
+       --- PASS: TestAnomalies/killed/c
+       --- PASS: TestAnomalies/killed/native
+       --- PASS: TestAnomalies/killed_in_the_C_compiler/c
+       --- PASS: TestAnomalies/no_C_compiler/c
+       --- PASS: TestAnomalies/no_room_for_the_C/c
+       --- PASS: TestAnomalies/no_room_for_the_lowered_form/c
+       --- PASS: TestAnomalies/no_room_for_the_lowered_form/native
+       --- PASS: TestAnomalies/no_room_for_the_program/native
+       --- PASS: TestAnomalies/no_validator/c
+       --- PASS: TestAnomalies/no_validator/native
+       --- PASS: TestAnomalies/nothing/c
+       --- PASS: TestAnomalies/nothing/native
+       --- PASS: TestAnomalies/stopped_in_the_C_compiler,_interrupt/c
+       --- PASS: TestAnomalies/stopped_in_the_C_compiler,_terminated/c
+       --- PASS: TestAnomalies/stopped_in_the_validator,_interrupt/c
+       --- PASS: TestAnomalies/stopped_in_the_validator,_interrupt/native
+       --- PASS: TestAnomalies/stopped_in_the_validator,_terminated/c
+       --- PASS: TestAnomalies/stopped_in_the_validator,_terminated/native
+       --- PASS: TestAnomalies/stopped_when_it_is_listed,_interrupt/c
+       --- PASS: TestAnomalies/stopped_when_it_is_listed,_interrupt/native
+       --- PASS: TestAnomalies/stopped_when_it_is_listed,_terminated/c
+       --- PASS: TestAnomalies/stopped_when_it_is_listed,_terminated/native
+       --- PASS: TestAnomalies/stopped_when_it_is_lowered,_interrupt/c
+       --- PASS: TestAnomalies/stopped_when_it_is_lowered,_interrupt/native
+       --- PASS: TestAnomalies/stopped_when_it_is_lowered,_terminated/c
+       --- PASS: TestAnomalies/stopped_when_it_is_lowered,_terminated/native
+       --- PASS: TestAnomalies/stopped_when_it_is_written,_interrupt/c
+       --- PASS: TestAnomalies/stopped_when_it_is_written,_interrupt/native
+       --- PASS: TestAnomalies/stopped_when_it_is_written,_terminated/c
+       --- PASS: TestAnomalies/stopped_when_it_is_written,_terminated/native
+       --- PASS: TestAnomalies/stopped_while_the_program_has_no_name,_checked,_interrupt/c
+       --- PASS: TestAnomalies/stopped_while_the_program_has_no_name,_checked,_interrupt/native
+       --- PASS: TestAnomalies/stopped_while_the_program_has_no_name,_checked,_terminated/c
+       --- PASS: TestAnomalies/stopped_while_the_program_has_no_name,_checked,_terminated/native
+       --- PASS: TestAnomalies/too_little_memory/c
+       --- PASS: TestAnomalies/too_little_memory/native
+   --- PASS: TestDamagedCache
+   --- PASS: TestSignalsOfARun
+       --- PASS: TestSignalsOfARun/SIGTERM
+       --- PASS: TestSignalsOfARun/SIGHUP
+       --- PASS: TestSignalsOfARun/SIGINT
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+2. By hand. A program, and then what goes wrong; ls shows what lies there:
+
+   $ varemara build -no-cache -o app && ./app
+   one
+   exit code 0
+
+   $ ulimit -f 8; varemara build -no-cache -o app
+   varemara: write app: file too large
+     route: dispatch->cmdBuild->runBuild->Build->buildNative->writeExecutable->Output.create->writeExecutable.func1->WriteExecutable.ExeWriteFailed
+   exit code 2
+
+   $ ./app; ls -A . ../tmp
+   one
+   .:
+   app
+   main.vare
+   vare.mod
+   
+   ../tmp:
+   exit code 0
+
+   $ timeout --preserve-status -s TERM 2 env VAREMARA_TEST_STOP=written VAREMARA_TEST_GO=../go varemara build -no-cache -backend c -o app; echo "the exit code: $?"; ls -A . ../tmp
+   varemara: the build was stopped: the compiler got the signal terminated
+     route: dispatch->cmdBuild->runBuild->Build->RunCC->goOn.Stopped
+   the exit code: 143
+   .:
+   app
+   main.vare
+   vare.mod
+   
+   ../tmp:
+   exit code 0
+
+   $ env VAREMARA_TEST_STOP=written VAREMARA_TEST_GO=../go timeout --preserve-status -s KILL 2 varemara build -no-cache -o app; echo "the exit code: $?"; ls -A . ../tmp | sed "s/^.varemara-.*/.varemara-<16 digits>/"; ./app; rm -f .varemara-*
+   bash: Killed: env VAREMARA_TEST_STOP=written VAREMARA_TEST_GO=../go timeout --preserve-status -s KILL 2 varemara build -no-cache -o app
+   the exit code: 137
+   .:
+   app
+   main.vare
+   .varemara-<16 digits>
+   vare.mod
+   
+   ../tmp:
+   one
+   exit code 0
+
+   $ timeout --preserve-status -s INT 2 varemara build -backend c -cc ../cc -o app; echo "the exit code: $?"; ls -A . ../tmp; pgrep -fc "^sleep 4321$"
+   varemara: the build was stopped: the compiler got the signal interrupt
+     route: dispatch->cmdBuild->runBuild->Build->RunCC->goOn.Stopped
+   the exit code: 130
+   .:
+   app
+   main.vare
+   vare.mod
+   
+   ../tmp:
+   0
+   exit code 1
+
+   $ varemara build -o /dev/null; ls -l /dev/null | cut -c1-10
+   crw-rw-rw-
+   exit code 0
+
+   $ varemara build -no-cache -o app && ./app; ls -A . ../tmp
+   two
+   .:
+   app
+   main.vare
+   vare.mod
+   
+   ../tmp:
+   exit code 0
+
+3. Changes that a test must notice, each taken back afterwards:
+
+   a) a file is written under its own name
+   internal/build/output.go
+     - if info, err := os.Stat(name); err == nil && !info.Mode().IsRegular() && !info.IsDir() {
+     + if name != "" {
+   $ go test ./internal/e2e -count=1 -parallel 4 -run TestAnomalies
+   the test fails (exit code 1)
+      --- FAIL: TestAnomalies 
+          --- FAIL: TestAnomalies/stopped_while_the_program_has_no_name,_checked,_terminated/c 
+              anomaly_test.go:255: the build ended before it came to the place
+          --- FAIL: TestAnomalies/stopped_in_the_validator,_terminated/c 
+          --- FAIL: TestAnomalies/killed/c 
+          --- FAIL: TestAnomalies/nothing/native 
+      ... 47 more lines
+
+   b) what was not finished stays
+   internal/build/output.go
+     - _ = os.Remove(o.Temp)
+     + _ = o.Temp
+   $ go test ./internal/e2e -count=1 -parallel 4 -run TestAnomalies
+   the test fails (exit code 1)
+      --- FAIL: TestAnomalies 
+          --- FAIL: TestAnomalies/a_validator_that_is_killed/native 
+              anomaly_test.go:303: the directory of the program has [".varemara-4e9a0e6002a24482"], want []
+          --- FAIL: TestAnomalies/a_C_compiler_that_writes_half_of_the_program_and_is_killed/c 
+              anomaly_test.go:303: the directory of the program has [".varemara-edf86711eba2a948" "app"], want ["app"]
+          --- FAIL: TestAnomalies/no_room_for_the_program/native 
+      ... 23 more lines
+
+   c) SIGTERM is not caught
+   cmd/varemara/session.go
+     - os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+     + os.Interrupt, syscall.SIGHUP}
+   $ go test ./internal/e2e -count=1 -parallel 4 -run TestAnomalies
+   the test fails (exit code 1)
+      --- FAIL: TestAnomalies 
+          --- FAIL: TestAnomalies/stopped_when_it_is_listed,_terminated/native 
+              anomaly_test.go:273: exit code -1, want 143
+              anomaly_test.go:276: the route is not one to goOn.Stopped:
+          --- FAIL: TestAnomalies/stopped_in_the_validator,_terminated/c 
+              anomaly_test.go:306: the directory for temporary files has ["varemara-build-2663439155" "varemara-checked-1257583302"]
+      ... 25 more lines
+
+   d) only the tool itself is ended, and not what it has started
+   internal/build/group_unix.go
+     - return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+     + return cmd.Process.Kill() }
+   $ go test ./internal/build -count=1 -run TestWriteFile|TestOutput$|TestRunToolStops|TestStopped
+   the test fails (exit code 1)
+      --- FAIL: TestRunToolStops 
+          --- FAIL: TestRunToolStops/one_that_cleans_up,_and_what_it_has_started 
+              stop_test.go:59: a program was ended before it could clean up: stat <dir>/pid.first: no such file or directory
+              stop_test.go:59: a program was ended before it could clean up: stat <dir>/pid.second: no such file or directory
+
+   e) a C compiler that has written nothing is believed
+   internal/build/cc.go
+     - err != nil || info.Mode().IsRegular() && info.Size() == 0 {
+     + err != nil && info != nil {
+   $ go test ./internal/e2e -count=1 -parallel 4 -run TestAnomalies
+   the test fails (exit code 1)
+      --- FAIL: TestAnomalies 
+          --- FAIL: TestAnomalies/a_C_compiler_that_writes_nothing/c 
+              anomaly_test.go:273: exit code 2, want 2
+              anomaly_test.go:276: the route is not one to RunCC.CCFailed:
+
+   f) a directory is listed twice
+   internal/build/load.go
+     - ; ok {
+		return l.names
+     + ; ok && l.names == nil {
+		return l.names
+   $ go test ./internal/e2e -count=1 -parallel 4 -run TestAnomalies
+   the test fails (exit code 1)
+      --- FAIL: TestAnomalies 
+          --- FAIL: TestAnomalies/a_source_file_that_goes_away/native 
+              anomaly_test.go:273: exit code 1, want 2
+              anomaly_test.go:276: the route is not one to ReadFile.SourceReadFailed:
+          --- FAIL: TestAnomalies/a_source_file_that_goes_away/c 
+
+   g) nobody looks for a signal before the program gets its name
+   internal/build/build.go
+     - if err := goOn(o.context()); err != nil {
+		return err
+	}
+	return o.out.Commit
+     + return o.out.Commit
+   $ go test ./internal/e2e -count=1 -parallel 4 -run TestAnomalies
+   the test fails (exit code 1)
+      --- FAIL: TestAnomalies 
+          --- FAIL: TestAnomalies/stopped_when_it_is_written,_interrupt/c 
+              anomaly_test.go:273: exit code 0, want 130
+              anomaly_test.go:276: the route is not one to goOn.Stopped:
+              anomaly_test.go:293: the program of the earlier build is another one, of 58680 bytes
+          --- FAIL: TestAnomalies/stopped_while_the_program_has_no_name,_checked,_interrupt/native 
+      ... 10 more lines
+
+   h) a stopped build ends with 2
+   cmd/varemara/session.go
+     - return 128 + int(cause.signal)
+     + return exitError
+   $ go test ./internal/e2e -count=1 -parallel 4 -run TestAnomalies
+   the test fails (exit code 1)
+      --- FAIL: TestAnomalies 
+          --- FAIL: TestAnomalies/stopped_when_it_is_listed,_terminated/native 
+              anomaly_test.go:273: exit code 2, want 143
+          --- FAIL: TestAnomalies/stopped_in_the_validator,_terminated/c 
+          --- FAIL: TestAnomalies/stopped_in_the_validator,_terminated/native 
+          --- FAIL: TestAnomalies/stopped_in_the_C_compiler,_terminated/c 
+      ... 19 more lines
+
+   i) an interrupt is sent to the program
+   cmd/varemara/session.go
+     - if sig == os.Interrupt {
+		return
+	}
+     + (nothing)
+   $ go test ./internal/e2e -count=1 -run TestSignalsOfARun
+   the test fails (exit code 1)
+      --- FAIL: TestSignalsOfARun 
+          --- FAIL: TestSignalsOfARun/SIGINT 
+              anomaly_test.go:488: the compiler did not wait for the program
+              anomaly_test.go:502: exit code 130, want 5
+              anomaly_test.go:509: the profile is "the program of an earlier build" (<nil>)
+
+   j) no signal is sent to the program
+   cmd/varemara/session.go
+     - s.programs[cmd] = true
+     + _ = s.programs
+   $ go test ./internal/e2e -count=1 -run TestSignalsOfARun
+   the test fails (exit code 1)
+      --- FAIL: TestSignalsOfARun 
+          --- FAIL: TestSignalsOfARun/SIGTERM 
+              anomaly_test.go:499: the compiler does not end
+          --- FAIL: TestSignalsOfARun/SIGHUP 
+
+   k) a profile that was not written takes the place of the one before
+   cmd/varemara/profile.go
+     - if !written(profile) {
+		return nil
+	}
+     + (nothing)
+   $ go test ./internal/e2e -count=1 -run TestSignalsOfARun
+   the test fails (exit code 1)
+      --- FAIL: TestSignalsOfARun 
+          --- FAIL: TestSignalsOfARun/SIGTERM 
+              anomaly_test.go:509: the profile is "" (<nil>)
+          --- FAIL: TestSignalsOfARun/SIGHUP 
+
+   l) the error names the temporary file
+   internal/build/output.go
+     - return &fs.PathError{Op: e.Op, Path: o.Name, Err: e.Err}
+	case *os.LinkError
+     + return e
+	case *os.LinkError
+   $ go test ./internal/build -count=1 -run TestWriteFile|TestOutput$|TestRunToolStops|TestStopped
+   the test fails (exit code 1)
+      --- FAIL: TestWriteFile 
+          --- FAIL: TestWriteFile/no_such_directory 
+              output_test.go:99: the error says "open <dir>/none/.varemara-e423e766820664c0: no such file or directory", want "none/file: no such file or directory"
+
+   m) a tool runs on when the system ends the compiler
+   internal/build/parent_linux.go
+     - attr.Pdeathsig = syscall.SIGKILL
+     + _ = attr.Pdeathsig
+   $ go test ./internal/e2e -count=1 -parallel 4 -run TestAnomalies/killed
+   the test fails (exit code 1)
+      --- FAIL: TestAnomalies 
+          --- FAIL: TestAnomalies/killed_in_the_C_compiler/c 
+              anomaly_test.go:303: ["/proc/663118"] run on
+

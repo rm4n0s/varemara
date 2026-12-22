@@ -61,6 +61,7 @@ func (ld *loader) prefetch(path string, tests bool, library ...string) (wait fun
 	p := &prefetcher{ld: ld, files: map[fileKey]*parsing{}, seen: map[string]bool{}, free: make(chan struct{}, runtime.GOMAXPROCS(0))}
 	ld.ahead = p
 	if names, _, err := ld.sources(path, tests); err == nil {
+		ld.stop.at(stopListed)
 		p.visit(false, names)
 	}
 	for _, importPath := range library {

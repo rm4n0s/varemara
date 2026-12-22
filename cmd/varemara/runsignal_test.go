@@ -21,8 +21,8 @@ import (
 
 // TestRunLeavesNothingAtASignal: a command that makes a directory among the
 // temporary files removes it also when a signal ends the compiler, while the
-// program that it started runs and while it still builds, and the signal ends
-// the compiler as it did before (QUESTIONS 1707 and 1713).
+// program that it started runs and while it still builds, and its exit code is
+// 128 plus the number of the signal (QUESTIONS 1707 and 1713, SPEC §22.14).
 // covers: VR-3183 VR-3190
 func TestRunLeavesNothingAtASignal(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -113,8 +113,8 @@ func TestRunLeavesNothingAtASignal(t *testing.T) {
 				t.Fatal(ready)
 			}
 			status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
-			if !ok || !status.Signaled() || status.Signal() != tt.signal {
-				t.Errorf("the compiler ended with %v, not by the signal %v", cmd.ProcessState, tt.signal)
+			if want := 128 + int(tt.signal); !ok || status.ExitStatus() != want {
+				t.Errorf("the compiler ended with %v, want the exit code %d", cmd.ProcessState, want)
 			}
 			left, err := os.ReadDir(temporary)
 			if err != nil {
@@ -146,9 +146,8 @@ func waitForEntries(dir, prefix string, count int, limit time.Duration) bool {
 	return false
 }
 
-// TestBuildWorkDirectory: a build through C makes its directories in one of the
-// command, which a signal removes, and fails when there is no place for it; a
-// native build makes none and needs none.
+// TestBuildWorkDirectory: a build through C fails when there is no place for its
+// directory among the temporary files; a native build makes none and needs none.
 func TestBuildWorkDirectory(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the native backend writes programs for linux/amd64 alone")
@@ -162,7 +161,7 @@ func TestBuildWorkDirectory(t *testing.T) {
 		backend   string
 		wantRoute string // "" for a build that works
 	}{
-		{"through C", "c", "dispatch->cmdBuild.WorkDirFailed"},
+		{"through C", "c", "dispatch->cmdBuild->runBuild->Build.WorkDirFailed"},
 		{"native", "native", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"io"
 	"os"
@@ -84,21 +85,27 @@ func evidenceFile(dir, importPath string) string {
 
 // runTests runs the program of the tests as runProgram does; with evidence,
 // the path of a file, it makes the file, empty, and gives it to the program
-// as its file descriptor 3. A program that ends in the middle of its tests
-// leaves the stream that it wrote until then, without its line "done".
-func runTests(path, dir string, args, env []string, evidence string, stdout, stderr io.Writer) (int, error) {
+// as its file descriptor 3; the file gets its name when the program has ended. A
+// program that ends in the middle of its tests leaves the stream that it wrote
+// until then, without its line "done".
+func runTests(ctx context.Context, path, dir string, args, env []string, evidence string, stdout, stderr io.Writer) (int, error) {
 	if evidence == "" {
-		return runProgram(path, dir, args, env, stdout, stderr)
+		return runProgram(ctx, path, dir, args, env, stdout, stderr)
 	}
-	f, err := os.Create(evidence)
+	out := build.NewOutput(evidence)
+	defer out.Discard()
+	f, err := out.Create(tagEvidenceFile)
 	if err != nil {
-		return exitError, errors.NewErr(tagEvidenceFile, err).SetMetadata("file", evidence)
+		return exitError, err
 	}
-	code, err := runProgramWith(path, dir, args, env, []*os.File{f}, stdout, stderr)
+	code, err := runProgramWith(ctx, path, dir, args, env, []*os.File{f}, stdout, stderr)
 	if cerr := f.Close(); cerr != nil && err == nil {
 		return exitError, errors.NewErr(tagEvidenceFile, cerr).SetMetadata("file", evidence)
 	}
-	return code, err
+	if err != nil {
+		return code, err
+	}
+	return code, out.Commit(tagEvidenceFile)
 }
 
 const (

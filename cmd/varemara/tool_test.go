@@ -165,11 +165,11 @@ func TestCmdTool(t *testing.T) {
 	// A name of the table is a command, by the way a command line takes: the
 	// code of the tool, and no row, no command.
 	var viaTable, viaTableErr bytes.Buffer
-	code, found, err := runTool(table, "tok", []string{good}, &viaTable, &viaTableErr)
+	code, found, err := runTool(t.Context(), table, "tok", []string{good}, &viaTable, &viaTableErr)
 	if err != nil || !found || code != exitOK || !strings.Contains(viaTable.String(), "1:1\tkeyword package") {
 		t.Errorf("runTool of a row: code %d, found %v, %v, wrote %q", code, found, err, viaTable.String())
 	}
-	if code, found, err := runTool(table, "nosuch", nil, &viaTable, &viaTableErr); code != 0 || found || err != nil {
+	if code, found, err := runTool(t.Context(), table, "nosuch", nil, &viaTable, &viaTableErr); code != 0 || found || err != nil {
 		t.Errorf("runTool of a name that is no row: %d, %v, %v", code, found, err)
 	}
 

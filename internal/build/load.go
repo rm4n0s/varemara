@@ -74,9 +74,10 @@ type Config struct {
 	Evidence   *Evidence // the program of LoadTest writes the evidence of its tests (-evidence, SPEC §28.3); nil for none
 	ModDir     string    // the directory of modules (SPEC §25.7); the one of the user (modpkg.CacheDir) when empty
 
-	library bool     // the program is a package of the library, named by its import path (Options.Library)
-	inputs  *inputs  // collects what is read, for the cache; or nil
-	timings *Timings // measures the stages, or nil
+	library bool      // the program is a package of the library, named by its import path (Options.Library)
+	inputs  *inputs   // collects what is read, for the cache; or nil
+	timings *Timings  // measures the stages, or nil
+	stop    *testStop // makes the build wait, for the tests of the compiler (Options.stop)
 }
 
 // Load is Config.Load with the standard library of the compiler and the
@@ -166,6 +167,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		layer:    c.Layer,
 		inputs:   c.inputs,
 		timings:  c.timings,
+		stop:     c.stop,
 		pkgs:     map[string]*Package{},
 		relative: !filepath.IsAbs(path),
 	}
@@ -443,7 +445,8 @@ type loader struct {
 	stdDir string  // the directory on the disk that std is, or "" for the library inside the compiler
 	inputs *inputs // collects what is read, or nil
 
-	timings *Timings // measures the stages, or nil
+	timings *Timings  // measures the stages, or nil
+	stop    *testStop // makes the build wait, or nil
 
 	deps         *deps               // the modules that the program needs besides its own (SPEC §25.7), or nil when it needs none
 	relative     bool                // the package to load was named by a path that starts at the current directory
@@ -451,12 +454,26 @@ type loader struct {
 	order        []*Package          // the loaded packages, each after its imports
 	stack        []string            // the import paths from the first package to the one being loaded
 	syntaxErrors bool
-	ahead        *prefetcher // the files that are parsed already, or nil
+	ahead        *prefetcher            // the files that are parsed already, or nil
+	listings     map[listingKey]listing // the directories that were looked at
 
 	// In a test program (LoadTest).
 	untested  *Package // the package under test until its imports are loaded, or nil
 	outerPath string   // the import path of the outer test package, or "" when there is none
 }
+
+// A listing is what sources found in a directory, or for a file; a listingKey is
+// what it was asked for.
+type (
+	listingKey struct {
+		path  string
+		tests bool
+	}
+	listing struct {
+		names    []string
+		assembly []fileKey
+	}
+)
 
 func packageName(files []*ast.File) string {
 	for _, f := range files {
@@ -782,7 +799,23 @@ func hosted(files []*ast.File) bool {
 // file itself, or the files of a directory in the order of their names, with
 // its test files when tests is set. It also returns the assembly files of the
 // directory.
+//
+// It looks at a directory once: prefetch asks first and the loader later, and a
+// file that went away in between is one that cannot be read, and not one that the
+// package never had.
 func (ld *loader) sources(path string, tests bool) (names []string, assembly []fileKey, err error) {
+	at := listingKey{path, tests}
+	if l, ok := ld.listings[at]; ok {
+		return l.names, l.assembly, nil
+	}
+	defer func() {
+		if err == nil {
+			if ld.listings == nil {
+				ld.listings = map[listingKey]listing{}
+			}
+			ld.listings[at] = listing{names, assembly}
+		}
+	}()
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)

@@ -145,16 +145,7 @@ func TestTestCommandErrors(t *testing.T) {
 		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "no-such-tmp"))
 		_, err := dispatch([]string{"test", vtestData + "8.1-pass"}, &bytes.Buffer{}, &bytes.Buffer{})
 		appErr, ok := errors.FromError(err)
-		if !ok || !appErr.HasRoute("dispatch->cmdTest.WorkDirFailed") {
-			t.Errorf("err %v", err)
-		}
-	})
-
-	t.Run("no work directory for a package", func(t *testing.T) {
-		opts := build.Options{Dir: vtestData + "8.1-pass", Test: true, TempDir: filepath.Join(t.TempDir(), "no-such-tmp")}
-		_, err := testPackage(opts, nil, false, "", "", &bytes.Buffer{}, &bytes.Buffer{})
-		appErr, ok := errors.FromError(err)
-		if !ok || !appErr.HasRoute("testPackage.WorkDirFailed") {
+		if !ok || !appErr.HasRoute("dispatch->cmdTest->testPackage.WorkDirFailed") {
 			t.Errorf("err %v", err)
 		}
 	})

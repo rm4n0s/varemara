@@ -96,7 +96,7 @@ func (o *Options) compileC(cc, mode string, frames bool, work string, files []st
 		if o.made != nil {
 			of = append(of, listHeaders(object)...)
 		}
-		if err := RunCC(abs, cc, of, []string{file}, object, work); err != nil {
+		if err := RunCC(o.context(), abs, cc, of, []string{file}, object, work); err != nil {
 			return nil, err
 		}
 		if err := o.made.headers(object, abs, work); err != nil {

@@ -84,8 +84,8 @@ compiler PLAIN "$goA" "all=-N -l" "A without Go's optimizer: $(goversion "$goA")
 letters="$letters PLAIN"
 
 # The C files are what is compared, and not what a C compiler makes of them: this
-# one is started in its place and writes nothing.
-printf '#!/bin/sh\nexit 0\n' > "$work/no-cc"
+# one is started in its place and writes an empty line.
+printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" != -o ] || echo > "$2"; shift; done\n' > "$work/no-cc"
 chmod +x "$work/no-cc"
 
 # program <name>: builds testdata/run/<name>, or examples/<name>, with every

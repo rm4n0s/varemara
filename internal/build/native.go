@@ -10,7 +10,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 
 	"github.com/rm4n0s/errors"
 
@@ -70,7 +69,7 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libra
 			return err
 		}
 	}
-	return writeExecutable(opts.Output, img, obj.ExeOptions{})
+	return writeExecutable(opts.out, img, obj.ExeOptions{})
 }
 
 // libraryObjects are the assembly files of the library that a build adds to a
@@ -172,16 +171,8 @@ func writeObject(dir string, unit *obj.Unit, prog *lower.Program) ([]string, err
 		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("dir", dir)
 	}
 	name := filepath.Join(dir, "program.o")
-	file, err := os.Create(name)
-	if err != nil {
-		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
-	}
-	if err := obj.WriteObject(file, unit); err != nil {
-		_ = file.Close()
+	if err := writeObjectFile(name, unit); err != nil {
 		return nil, err
-	}
-	if err := file.Close(); err != nil {
-		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
 	}
 	parts := map[string]string{"start.c": startC(prog)}
 	if prog.Thread != nil {
@@ -194,8 +185,8 @@ func writeObject(dir string, unit *obj.Unit, prog *lower.Program) ([]string, err
 			continue
 		}
 		path := filepath.Join(dir, part)
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", path)
+		if err := writeText(TagCWriteFailed, path, []byte(text)); err != nil {
+			return nil, err
 		}
 		srcs = append(srcs, path)
 	}
@@ -276,39 +267,15 @@ func runtimeObjects(c *Config, threads, signals bool, res *Result) ([]*asm.Objec
 	return objects, nil
 }
 
-// writeExecutable writes the image to the file name, which can be run.
-func writeExecutable(name string, img *obj.Image, opts obj.ExeOptions) error {
-	return writeProgram(name, func(w io.Writer) error { return obj.WriteExecutable(w, img, opts) })
+// writeObjectFile writes the object file name.
+func writeObjectFile(name string, unit *obj.Unit) error {
+	return WriteFile(obj.TagObjectWriteFailed, name, 0o644, func(w io.Writer) error { return obj.WriteObject(w, unit) })
 }
 
-// writeProgram writes a file that can be run. An executable that runs cannot
-// be written over, so an old one is removed first.
-//
-// No other goroutine starts a process while the file is open: the new process
-// would have it open too until it runs its own program, and the system does not
-// run a file that somebody has open for writing ("text file busy").
-func writeProgram(name string, write func(w io.Writer) error) error {
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	// A directory is no old program: an empty one would be removed like one.
-	if info, err := os.Lstat(name); err == nil && info.IsDir() {
-		return errors.New(TagOutputIsDirectory, "the output is a directory: a program is written as a file", "file", name)
-	}
-	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
-		return errors.NewErr(obj.TagExeWriteFailed, err).SetMetadata("file", name)
-	}
-	file, err := os.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		return errors.NewErr(obj.TagExeWriteFailed, err).SetMetadata("file", name)
-	}
-	if err := write(file); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return errors.NewErr(obj.TagExeWriteFailed, err).SetMetadata("file", name)
-	}
-	return nil
+// writeExecutable writes the image to the output, which can be run once it has
+// its name.
+func writeExecutable(out *Output, img *obj.Image, opts obj.ExeOptions) error {
+	return out.create(obj.TagExeWriteFailed, 0o755, func(w io.Writer) error { return obj.WriteExecutable(w, img, opts) })
 }
 
 // keepImage writes what the executable was made of into the directory dir
@@ -329,8 +296,8 @@ func (o *Options) keepImage(img *obj.Image, exe obj.ExeOptions) error {
 		return errors.NewErr(TagKeepWriteFailed, err).SetMetadata("dir", dir)
 	}
 	for name, data := range map[string][]byte{"text.bin": img.Text, "rodata.bin": img.ROData, "data.bin": img.Data, "symbols.txt": []byte(list.String())} {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
-			return errors.NewErr(TagKeepWriteFailed, err).SetMetadata("file", name)
+		if err := writeText(TagKeepWriteFailed, filepath.Join(dir, name), data); err != nil {
+			return err
 		}
 		o.made.keep(filepath.Join(dir, name))
 	}

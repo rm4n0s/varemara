@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"io"
 	"os"
@@ -45,11 +46,12 @@ import (
 // counters of statements of the package under test, and prints the share of
 // them that ran before the last line of the report; -coverprofile writes the
 // profile to the file, and is for one package (SPEC §22.3, cover.go).
-func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
+func cmdTest(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("test", args)
 	if err != nil {
 		return exitError, err
 	}
+	opts.Context = ctx
 	if fs.NArg() > 1 {
 		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [-cpuprofile file] [-memprofile file] [-cover] [-covermode statement] [-coverpkg paths] [-coverprofile file] [dir | dir/...]", "command", "test")
 	}
@@ -81,6 +83,15 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	programArgs = append(programArgs, history...)
 	profile, err := profileArgs(fs)
+	if err != nil {
+		return exitError, err
+	}
+	profiles, err := placeProfiles(profile)
+	defer func() {
+		for _, p := range profiles {
+			p.Discard()
+		}
+	}()
 	if err != nil {
 		return exitError, err
 	}
@@ -117,18 +128,12 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		}
 		opts.Dir = dir
 		fz := fuzzArgs{pattern: pattern, span: fs.Lookup("fuzztime").Value.String(), seed: fs.Lookup("fuzzseed").Value.String()}
-		return testFuzz(opts, fz, programArgs, stdout, stderr)
+		code, err := testFuzz(opts, fz, programArgs, stdout, stderr)
+		if err != nil {
+			return code, err
+		}
+		return code, commitProfiles(profiles)
 	}
-	// The directory of each package that is tested is made in this one, which
-	// a signal that ends the compiler removes with all of them.
-	watch := watchSignals()
-	defer watch.stop()
-	work, err := watch.tempDir("varemara-test-")
-	if err != nil {
-		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
-	}
-	defer func() { _ = os.RemoveAll(work) }()
-	opts.TempDir = work
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
 		if len(profile) > 0 {
 			return exitError, errors.New(tagBuildUsage, profile[0]+" is for one package: the packages of a tree are tested at the same time, and each would write the file", "command", "test")
@@ -146,7 +151,11 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return testPackages(filepath.Clean(filepath.FromSlash(root)), opts, programArgs, atOnce, verbose, lock, evidence, stdout, stderr)
 	}
 	opts.Dir = dir
-	return testPackage(opts, programArgs, lock, evidence, coverProfile, stdout, stderr)
+	code, err := testPackage(opts, programArgs, lock, evidence, coverProfile, stdout, stderr)
+	if err != nil {
+		return code, err
+	}
+	return code, commitProfiles(profiles)
 }
 
 // testEnv returns the environment for the programs of tests: the one of the
@@ -185,8 +194,7 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 		// its own.
 		opts.Timings = build.NewTimings()
 	}
-	// In the directory of the command (cmdTest), which a signal removes.
-	work, err := os.MkdirTemp(opts.TempDir, "varemara-test-")
+	work, err := os.MkdirTemp("", "varemara-test-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
@@ -197,7 +205,6 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	opts.Output = filepath.Join(work, "tests")
-	opts.TempDir = work
 	if _, code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}
@@ -210,26 +217,26 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 	if coverProfile == "" {
 		coverProfile = filepath.Join(work, "cover.out")
 	}
-	if env, err = coverEnv(env, coverProfile); err != nil {
+	profile, err := newCoverOutput(coverProfile)
+	if err != nil {
 		return exitError, err
 	}
-	// A profile from before is not taken for the one of this run.
-	for _, name := range coverFiles(coverProfile) {
-		if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
-			return exitError, errors.NewErr(tagCoverProfileRead, err).SetMetadata("file", name)
-		}
-	}
+	defer profile.discard()
+	env = coverEnv(env, profile.file())
 	var report bytes.Buffer
 	code, err := testReport(opts, programArgs, env, lock, evidence, &report, stderr)
 	text := report.String()
 	if err == nil {
 		// A program that a signal ended wrote no profile.
-		if files := coverFiles(coverProfile); len(files) > 0 {
+		if files := profile.files(); len(files) > 0 {
 			line, lerr := coverLine(files)
 			if lerr != nil {
 				return exitError, lerr
 			}
 			text = withCoverLine(text, line)
+		}
+		if err := profile.commit(); err != nil {
+			return exitError, err
 		}
 	}
 	if _, werr := io.WriteString(stdout, text); werr != nil {
@@ -242,7 +249,7 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 // its report to stdout, with what the comparison with cant.lock changes.
 func testReport(opts build.Options, programArgs, env []string, lock bool, evidence string, stdout, stderr io.Writer) (int, error) {
 	run := func(out io.Writer) (int, error) {
-		return runTests(opts.Output, opts.Dir, programArgs, env, evidence, out, stderr)
+		return runTests(contextOf(opts), opts.Output, opts.Dir, programArgs, env, evidence, out, stderr)
 	}
 	if !lock || !hasCantLock(opts.Dir) {
 		return run(stdout)

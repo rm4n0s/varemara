@@ -1,8 +1,8 @@
 package build
 
 import (
+	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -135,7 +135,7 @@ var cNumbers = map[types.BasicKind]string{
 // The files are compiled as gnu11: a header of the system shows what
 // belongs to POSIX only then. It fails with the tag GlueWriteFailed, and
 // with CCFailed when the C compiler fails and says nothing about the file.
-func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagnostics, m *made) ([]string, error) {
+func buildGlue(ctx context.Context, cc, mode, work, keep string, pkgs []*Package, diags *source.Diagnostics, m *made) ([]string, error) {
 	var objects []string
 	var limit []string // clang stops after 20 errors by itself
 	own := ownModule(pkgs)
@@ -156,8 +156,8 @@ func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagn
 			if keep == "" && name != file {
 				continue
 			}
-			if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
-				return nil, errors.NewErr(TagGlueWriteFailed, err).SetMetadata("file", name)
+			if err := writeText(TagGlueWriteFailed, name, []byte(text)); err != nil {
+				return nil, err
 			}
 			if name != file {
 				m.keep(name)
@@ -177,10 +177,10 @@ func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagn
 			args = append(args, listHeaders(object)...)
 		}
 		args = append(append(args, sanitizers(cc, mode)...), "-c", "-o", object, "./"+filepath.Base(file))
-		cmd := exec.Command(cc, args...)
+		cmd := tool(ctx, cc, args...)
 		cmd.Dir = work // as in RunCC
 		cmd.Env = append(ccEnv(cmd, work), "LC_ALL=C")
-		output, err := cmd.CombinedOutput()
+		output, err := toolSaid(ctx, cmd)
 		if err == nil {
 			if err := m.headers(object, work, work); err != nil {
 				return nil, err
@@ -188,8 +188,11 @@ func buildGlue(cc, mode, work, keep string, pkgs []*Package, diags *source.Diagn
 			objects = append(objects, object)
 			continue
 		}
-		if !glueDiagnostics(string(output), base+".c", lines, p, diags) {
-			return nil, errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc, "output", string(output))
+		if err := goOn(ctx); err != nil {
+			return nil, err
+		}
+		if !glueDiagnostics(output, base+".c", lines, p, diags) {
+			return nil, errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc, "output", output)
 		}
 	}
 	return objects, nil
@@ -209,7 +212,7 @@ func CheckHeaders(ccName string, pkgs []*Package, diags *source.Diagnostics) err
 		return errors.NewErr(TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	_, err = buildGlue(cc, ModePlain, work, "", pkgs, diags, nil)
+	_, err = buildGlue(context.Background(), cc, ModePlain, work, "", pkgs, diags, nil)
 	return err
 }
 

@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,13 +157,13 @@ func cryptoFlags(flags []string) []string {
 // compileCrypto compiles the file crypto.c of srcs, when it is there, into an
 // object file in work with the flags of cryptoFlags, and returns srcs with
 // that object in its place.
-func compileCrypto(cc, work string, flags, srcs []string) ([]string, error) {
+func compileCrypto(ctx context.Context, cc, work string, flags, srcs []string) ([]string, error) {
 	i := slices.IndexFunc(srcs, func(s string) bool { return s == filepath.Join(work, cryptoFile) })
 	if i < 0 {
 		return srcs, nil
 	}
 	object := filepath.Join(work, "crypto.o")
-	if err := RunCC(work, cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object, work); err != nil {
+	if err := RunCC(ctx, work, cc, append(cryptoFlags(flags), "-c"), srcs[i:i+1], object, work); err != nil {
 		return nil, err
 	}
 	out := slices.Clone(srcs)
@@ -201,19 +202,19 @@ const checkFile = "cpu.c"
 // compileCheck writes the file checkFile into work, and into keep when that is
 // a directory, and compiles it with the flags given, which are without those
 // of cpuFlags: what it checks is not used in it.
-func compileCheck(cc, work, keep string, flags []string, f cpu.Features) (string, error) {
+func compileCheck(ctx context.Context, cc, work, keep string, flags []string, f cpu.Features) (string, error) {
 	text := []byte(cgen.CPUCheck(f))
 	src := filepath.Join(work, checkFile)
 	for _, dir := range []string{keep, work} {
 		if dir == "" {
 			continue
 		}
-		if name := filepath.Join(dir, checkFile); os.WriteFile(name, text, 0o644) != nil {
-			return "", errors.New(TagCheckWriteFailed, "cannot write the check of the processor", "file", name)
+		if err := writeText(TagCheckWriteFailed, filepath.Join(dir, checkFile), text); err != nil {
+			return "", err
 		}
 	}
 	object := filepath.Join(work, "cpu.o")
-	return object, RunCC(work, cc, append(slices.Clone(flags), "-c"), []string{src}, object, work)
+	return object, RunCC(ctx, work, cc, append(slices.Clone(flags), "-c"), []string{src}, object, work)
 }
 
 // TagCheckWriteFailed is the tag of the error of Build when it cannot write
@@ -309,7 +310,7 @@ func sanitizers(cc, mode string) []string {
 // It fails with the tag CCFailed when the compiler does, with what it printed in
 // the metadata "output", cut to 4 KB, and with WorkDirFailed when the directory of
 // the process is not known.
-func RunCC(dir, cc string, flags []string, srcs []string, out, work string) error {
+func RunCC(ctx context.Context, dir, cc string, flags []string, srcs []string, out, work string) error {
 	args := append([]string{}, flags...)
 	for _, file := range append([]string{"-o", out}, srcs...) {
 		lib, isLib := strings.CutPrefix(file, "-L")
@@ -329,16 +330,21 @@ func RunCC(dir, cc string, flags []string, srcs []string, out, work string) erro
 		}
 		args = append(args, abs)
 	}
-	cmd := exec.Command(cc, args...)
+	cmd := tool(ctx, cc, args...)
 	cmd.Dir = dir
 	cmd.Env = ccEnv(cmd, work)
-	output, err := cmd.CombinedOutput()
+	text, err := toolSaid(ctx, cmd)
+	if stopped := goOn(ctx); stopped != nil {
+		return stopped
+	}
 	if err != nil {
-		text := string(output)
 		if len(text) > maxCCOutput {
 			text = text[:maxCCOutput] + "\n[cut]"
 		}
 		return errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc, "output", text)
+	}
+	if info, err := os.Stat(out); err != nil || info.Mode().IsRegular() && info.Size() == 0 {
+		return errors.New(TagCCFailed, "the C compiler says that all is well and has written nothing", "cc", cc)
 	}
 	return nil
 }

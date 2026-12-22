@@ -313,7 +313,7 @@ func TestThreadsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := Build(Options{Dir: "../../testdata/run/9.2-threads", Output: filepath.Join(work, "prog"), Backend: BackendC, Keep: keep})
-	wantError(t, err, TagThreadsWriteFailed, "Build->writeParts->writeC.ThreadsWriteFailed")
+	wantError(t, err, TagThreadsWriteFailed, "Build->writeParts->writeC->writeText->WriteFile->Output.Commit.ThreadsWriteFailed")
 }
 
 // TestStrictSymbols: -keep with -strict-c leaves the list of the names that got
@@ -359,5 +359,5 @@ func TestStrictSymbols(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = Build(Options{Dir: dir, Output: filepath.Join(work, "prog"), StrictC: true, Keep: other})
-	wantError(t, err, TagSymbolsWriteFailed, "Build->writeSymbols.SymbolsWriteFailed")
+	wantError(t, err, TagSymbolsWriteFailed, "Build->writeSymbols->writeText->WriteFile->Output.Commit.SymbolsWriteFailed")
 }

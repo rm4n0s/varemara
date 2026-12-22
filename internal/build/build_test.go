@@ -944,8 +944,9 @@ func TestBuildErrors(t *testing.T) {
 		{"no such backend", Options{Dir: testdata + "app", Output: bin, Backend: "llvm"}, TagNotImplemented, "Build.NotImplemented"},
 		{"C with the native backend and no C compiler", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
 		{"an object file that cannot be kept", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, obj.TagObjectWriteFailed, "Build->writeParts->writeObject.ObjectWriteFailed"},
-		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->writeProgram.ExeWriteFailed"},
-		{"an output that is a directory", Options{Dir: testdata + "app", Output: dir, Backend: BackendNative}, TagOutputIsDirectory, "Build->buildNative->writeExecutable->writeProgram.OutputIsDirectory"},
+		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->Output.create.ExeWriteFailed"},
+		{"an output that is a directory", Options{Dir: testdata + "app", Output: dir, Backend: BackendNative}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},
+		{"an output that is a directory, through C", Options{Dir: testdata + "app", Output: dir, Backend: BackendC}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},
 		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->Options.keepImage.KeepWriteFailed"},
 		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
@@ -979,13 +980,6 @@ func TestBuildErrors(t *testing.T) {
 	t.Run("no work directory", func(t *testing.T) {
 		t.Setenv("TMPDIR", filepath.Join(work, "no-such-tmp"))
 		_, err := Build(Options{Dir: testdata + "app", Output: bin, Backend: BackendC})
-		wantError(t, err, TagWorkDirFailed, "Build.WorkDirFailed")
-	})
-
-	// The directory that a command names is where the work directory is
-	// made, not the one of the system (Options.TempDir).
-	t.Run("no work directory where the command wants it", func(t *testing.T) {
-		_, err := Build(Options{Dir: testdata + "app", Output: bin, Backend: BackendC, TempDir: filepath.Join(work, "no-such-tmp")})
 		wantError(t, err, TagWorkDirFailed, "Build.WorkDirFailed")
 	})
 }

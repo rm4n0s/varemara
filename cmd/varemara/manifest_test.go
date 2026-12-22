@@ -552,7 +552,7 @@ func TestManifestErrors(t *testing.T) {
 		{"a command without a package", []string{"manifest", "check", file("nothing.json", `{"command": ["build", "-checked"]}`)}, "dispatch->cmdManifest.ManifestUsage"},
 		{"a flag that is not known", []string{"manifest", "check", file("flag.json", `{"command": ["build", "-colour", "."]}`)}, "dispatch->cmdManifest->buildFlags.BuildUsage"},
 		{"a program that is gone", []string{"manifest", "check", file("gone.json", `{"command": ["build", "-o", "x", "./gone"]}`)}, "dispatch->cmdManifest->Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
-		{"a place that is not there", []string{"build", "-manifest", "none/brake.json", "-o", "brake", "cmd/brake"}, "dispatch->cmdBuild->WriteManifest.ManifestWriteFailed"},
+		{"a place that is not there", []string{"build", "-manifest", "none/brake.json", "-o", "brake", "cmd/brake"}, "dispatch->cmdBuild->WriteManifest->writeText->WriteFile->Output.create.ManifestWriteFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

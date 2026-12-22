@@ -7991,7 +7991,9 @@ Most of these verdicts come from one build that holds all changes, and not from 
 
 **What is not covered.** The other commands were as they were until question 1713, which has them. (This paragraph said that `varemara test` takes these signals itself while a test program runs. That was wrong: only the tool of `test -fuzz` is run that way, by `runProgramGroup`.)
 
-**If you choose otherwise.** `signalWatch` in `cmd/varemara/build.go` (it was `removeAtSignal` until question 1713), used by `cmdRun`; the rule is VR-3183 in SPEC §16.1, and the test `TestRunLeavesNothingAtASignal` in `cmd/varemara/runsignal_test.go`.
+**Since step 33.1** every command watches the signals (`cmd/varemara/session.go`, SPEC §22.14), so `signalWatch` is gone: `run` hands SIGTERM and SIGHUP on to the program, leaves SIGINT to it, waits for it, removes the directory and has its exit code, 128 plus the number for a program that the signal ended.
+
+**If you choose otherwise.** `session.pass` in `cmd/varemara/session.go`; the rule is VR-3183 in SPEC §16.1, and the test `TestRunLeavesNothingAtASignal` in `cmd/varemara/runsignal_test.go`.
 
 ## 1708. A method value that a loop makes again (2026-12-23, the review of M30)
 
@@ -8047,7 +8049,9 @@ Most of these verdicts come from one build that holds all changes, and not from 
 
 **What is not covered.** A SIGKILL, which nothing can take. The C compiler and the test programs are not ended by the compiler: a signal from a terminal reaches them by itself, and after a signal to the compiler alone they run on until they are done, the C compiler into a directory that is gone. Between the end of the watch of `test -fuzz` and the start of its tool, which watches the signals itself, a signal ends the compiler with the directory left; that is a few instructions. The two short directories of `internal/build` that no option reaches (`varemara-probe-…`, where a C compiler is asked once whether it links the undefined-behaviour sanitizer, and `varemara-headers-…` of `varemara dev check`) are as they were, and so are the directories `new-…` that the first use of a tool makes in the cache of the compiler, which is no place of temporary files (`internal/build/tool.go`).
 
-**If you choose otherwise.** `signalWatch` (`watchSignals`, `tempDir`, `end`, `stop`) in `cmd/varemara/build.go`, used by `cmdRun`, `cmdBuild`, `cmdTest`, `testFuzz` and `cmdDestiny`; `Options.TempDir` in `internal/build/build.go`, read where `Build` and the checked mode make their directories. The rule is VR-3190 in SPEC §16.1, and the tests are the rows of `TestRunLeavesNothingAtASignal` and `TestBuildWorkDirectory` in `cmd/varemara/runsignal_test.go`. The route of a `varemara test` without a place for temporary files is `cmdTest.WorkDirFailed` now, and `testPackage.WorkDirFailed` is the one of a package inside it.
+**Since step 33.1** a signal ends the context of the command (`cmd/varemara/session.go`, SPEC §22.14): the build stops, the C compiler and the programs of the tests are ended, and every directory is removed by the function that made it. The one directory of a command, `signalWatch` and `build.Options.TempDir` are gone with that; the exit code is 128 plus the number of the signal.
+
+**If you choose otherwise.** `session` in `cmd/varemara/session.go` and `Options.Context` in `internal/build/build.go`. The rule is VR-3190 in SPEC §16.1, and the tests are the rows of `TestRunLeavesNothingAtASignal` in `cmd/varemara/runsignal_test.go`.
 
 ## 1714. The cache and another directory of modules (2026-12-23, the review of M30)
 
@@ -8142,6 +8146,8 @@ Most of these verdicts come from one build that holds all changes, and not from 
 **The question.** `routes` keeps the evidence of the tests in a directory among the temporary files, and `mod` makes a module and `vendor` in a directory beside its place. `Ctrl-C` ended the tool and left the directory, the one of `mod` for ever in the cache of the modules. The compiler removes its own directories and then ends by the signal itself (VR-3183, VR-3190).
 
 **What I chose.** `tools/internal/workdir` waits for `SIGINT`, `SIGTERM` and `SIGHUP` on a thread, removes the directory and ends the tool with the exit code 128 and the number of the signal, as `play` does and as a shell reports a program that a signal ended. The tool could give the signal back its meaning (`signal.Reset`) and send it to itself, as the compiler does; it makes no difference to anybody who started it through the compiler. The compiler, which gets the signal of the terminal too, ends by it as before, so a shell sees no difference. A signal that the tool was started to ignore stays ignored.
+
+**Since step 33.1** the compiler hands `SIGTERM` and `SIGHUP` on to the tool, waits for it, and has its exit code, 128 and the number of the signal too (`cmd/varemara/session.go`, SPEC §22.14).
 
 **If you choose otherwise.** `Dir.watch` in `tools/internal/workdir/workdir.vare`; the rule is VR-3201 in SPEC §16.1, and the test `TestToolsLeaveNothingAtASignal`.
 
@@ -8425,3 +8431,22 @@ A debugger that is started somewhere else than in the directory of the module no
 - **`release.sh` asks `varecheck` for its version too**: a release whose two programs do not fit each other could not build with `-checked`.
 
 **If you choose otherwise.** `origin` in `internal/build/checked.go` makes the names, and `Validation.manifest` in `internal/build/manifest.go` the part of the manifest.
+
+## 1308. What a build leaves when it goes wrong, and what a signal does (2026-12-22, step 33.1)
+
+**The question.** The step says that every output is renamed when it is whole, that the file of an earlier build stays, and that `SIGINT` and `SIGTERM` are caught to clean up. It does not say what the exit code of a stopped build is, what happens to a C compiler that runs meanwhile, what a signal does when `varemara run` has started the program, whether the C of `-keep` stays when the C compiler refuses it, or how the test knows that a build waits. And for `-checked` it says something else than SPEC §22.4: there the file of an earlier build is taken away when the validator is missing, fails or shows less.
+
+**What I chose.**
+- **SPEC §22.4 holds for the validator**: an earlier program would pass for the checked one. Every other error leaves it.
+- **A stopped build ends with 128 plus the number of the signal**, as a shell says it, with a message and a route.
+- **A tool of a build is the leader of a process group of its own**, so that what gcc starts ends with it: `SIGTERM`, and `SIGKILL` two seconds later. When the system ends the compiler itself, Linux ends the tool too (`PR_SET_PDEATHSIG`), and not what the tool has started. A build that nothing can stop (a test in Go) leaves the tool in its own group, where the terminal reaches it.
+- **While a program runs, `SIGTERM` and `SIGHUP` go to it and `SIGINT` does not**: the terminal has given that to it already, and a program may catch it, as a server does that ends in order. `go run` does the same. So `kill -INT` of the compiler alone does nothing while the program runs.
+- **The files of `-keep` stay**, each of them whole, when a later part of the build fails.
+- **A profile gets its name when the program has written it**; a program that a signal ended leaves the profile of the run before. Before this step that one was removed first. A profile that cannot be made is an error before the program runs.
+- **A C compiler that ends with 0 and has written nothing is one that failed.**
+- **A build that waits for a test says so with a file**, `<VAREMARA_TEST_GO>.waiting`.
+- **A rename makes a new file**: a symbolic link with the name of the output is replaced and not followed, and the permissions are those of a new file. A text (a manifest, `cant.lock`, a file of `-keep`), a profile or a stream of evidence that is there and that nobody may write to is not replaced, although the system would allow it: that is an error, as it was.
+
+**Left as it is.** A program with counters drops what it cannot write of its profile (step 27.7), so a disk that is full while it ends can leave a profile that stops in the middle. `varemara dev` is not covered: it prints, and writes only what the tests of the compiler ask of it.
+
+**If you choose otherwise.** `internal/build/output.go` has the names, `internal/build/stop.go` and `cmd/varemara/session.go` what a signal does.

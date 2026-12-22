@@ -181,9 +181,11 @@ func TestCPUProfileErrors(t *testing.T) {
 	})
 	t.Run("a directory that is not there", func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "no", "such", "dir", "cpu.prof")
-		code, stdout, _ := runCommand("test", "-backend", "native", "-cpuprofile", file, hotPackage)
-		if code != 1 || !strings.Contains(stdout, "testing: cannot start the CPU profile: ") || !strings.HasSuffix(stdout, "FAIL\nFAIL\t43.4-cpuprofile\n") {
-			t.Errorf("exit %d, stdout %q", code, stdout)
+		var stdout, stderr bytes.Buffer
+		code, err := dispatch([]string{"test", "-backend", "native", "-cpuprofile", file, hotPackage}, &stdout, &stderr)
+		appErr, ok := errors.FromError(err)
+		if code != exitError || !ok || !appErr.HasRoute("dispatch->cmdTest->placeProfiles->newProfile->Output.Create.ProfileWriteFailed") || appErr.Metadata["file"] != file || stdout.Len() > 0 {
+			t.Errorf("exit %d, %v, stdout %q", code, err, &stdout)
 		}
 		if _, err := os.Stat(file); err == nil {
 			t.Errorf("the file was made")

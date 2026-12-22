@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	modpkg "github.com/rm4n0s/varemara/internal/mod"
+	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -345,9 +346,9 @@ const (
 	programExt  = ".program"
 )
 
-// load writes the program of the entry to the file output. It reports false
+// load writes the program of the entry to the output. It reports false
 // when there is no entry that can be used; the build then goes on.
-func (e *entry) load(output string) bool {
+func (e *entry) load(output *Output) bool {
 	data, err := os.ReadFile(e.name + manifestExt)
 	if err != nil {
 		return false
@@ -365,7 +366,7 @@ func (e *entry) load(output string) bool {
 	if err != nil || hashOf(program) != m.Program {
 		return false
 	}
-	err = writeProgram(output, func(w io.Writer) error {
+	err = output.create(obj.TagExeWriteFailed, 0o755, func(w io.Writer) error {
 		_, err := w.Write(program)
 		return err
 	})

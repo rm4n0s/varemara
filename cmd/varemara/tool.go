@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -69,7 +70,7 @@ func toolHost() (*build.ToolHost, error) {
 // runTool runs the command name when table has a row of that name, and reports
 // whether it has: a name that is not there is no command of the table and the
 // caller goes on to say "unknown command".
-func runTool(table []tool, name string, args []string, stdout, stderr io.Writer) (int, bool, error) {
+func runTool(ctx context.Context, table []tool, name string, args []string, stdout, stderr io.Writer) (int, bool, error) {
 	t, ok := lookupTool(table, name)
 	if !ok || t.internal {
 		return 0, false, nil
@@ -78,6 +79,7 @@ func runTool(table []tool, name string, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return exitError, true, err
 	}
+	host.Context = ctx
 	code, err := cmdTool(host, t, args, stdout, stderr)
 	return code, true, err
 }
@@ -93,9 +95,12 @@ func cmdTool(host *build.ToolHost, t tool, args []string, stdout, stderr io.Writ
 	return cmdToolWith(host, t, args, stdout, stderr, t.runner())
 }
 
+// A programRunner is runProgram or runProgramGroup.
+type programRunner func(ctx context.Context, path, dir string, args, env []string, stdout, stderr io.Writer) (int, error)
+
 // runner is the function that runs the program of the tool: runProgramGroup
 // for a tool of the row group, runProgram for the others.
-func (t tool) runner() func(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
+func (t tool) runner() programRunner {
 	if t.group {
 		return runProgramGroup
 	}
@@ -104,7 +109,7 @@ func (t tool) runner() func(path, dir string, args, env []string, stdout, stderr
 
 // cmdToolWith is cmdTool with the function that runs the program of the tool
 // (runProgram, or runProgramGroup for a tool that starts processes of its own).
-func cmdToolWith(host *build.ToolHost, t tool, args []string, stdout, stderr io.Writer, run func(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error)) (int, error) {
+func cmdToolWith(host *build.ToolHost, t tool, args []string, stdout, stderr io.Writer, run programRunner) (int, error) {
 	program, _, err := host.Build(t.dir)
 	if err != nil {
 		return exitError, err
@@ -113,7 +118,11 @@ func cmdToolWith(host *build.ToolHost, t tool, args []string, stdout, stderr io.
 	if err != nil {
 		return exitError, err
 	}
-	return run(program, "", append(slices.Clone(t.args), args...), host.Env(stdDir), stdout, stderr)
+	ctx := host.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return run(ctx, program, "", append(slices.Clone(t.args), args...), host.Env(stdDir), stdout, stderr)
 }
 
 // devTool runs "varemara dev tool <name>": it builds the tool, or the package

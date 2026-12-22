@@ -1,6 +1,8 @@
 package build
 
 import (
+	"context"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -60,7 +62,6 @@ type Options struct {
 	Sanitize      bool          // -sanitize: the address and undefined-behaviour sanitizers
 	Threads       bool          // -sanitize-threads: the thread sanitizer, in place of the other two
 	Keep          string        // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
-	TempDir       string        // the directory in which Build makes the directories of its temporary files, or "" for the one of the system: a command names its own, which it removes when a signal ends it (SPEC §16.1)
 	Backend       string        // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
 	Target        string        // -target: "<os>/<cpu>", or "" for the machine of the compiler
 	Entry         string        // -entry: the symbol that a freestanding program starts at; it is then an executable
@@ -93,7 +94,11 @@ type Options struct {
 	Manifest      bool          // -manifest: the result has what Result.Manifest needs (SPEC §22.12); the build does not use the cache
 	ManifestRoot  string        // a directory whose files the manifest names as if it were that of the module: the outputs of "manifest check"
 
-	made *made // collects what the program is made of, with Manifest
+	Context context.Context // the build stops when it ends (Stopped); nil for one that nothing stops
+
+	made *made     // collects what the program is made of, with Manifest
+	out  *Output   // the file of Output while it is written
+	stop *testStop // makes the build wait at one phase, for the tests of the compiler
 }
 
 // A Result is what Build made of a program.
@@ -136,8 +141,10 @@ type Result struct {
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
 // NotImplemented for a backend or a target that does not exist yet,
-// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, and the tags of
-// lower.Lower.
+// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, Stopped, and the tags of
+// lower.Lower. The program gets its name when it is whole: after an error, and
+// after a mistake, the file of an earlier build is as it was, but for what
+// SPEC §22.4 says about -checked.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
 	if !HasBackend(opts.Backend) {
@@ -153,6 +160,14 @@ func Build(opts Options) (*Result, error) {
 		res.made = opts.made
 	}
 	opts.checkedOptions()
+	ctx := opts.context()
+	opts.stop = newTestStop(ctx)
+	opts.Loader.stop = opts.stop
+	opts.out = NewOutput(opts.Output)
+	defer opts.out.Discard()
+	if err := goOn(ctx); err != nil {
+		return res, err
+	}
 	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
 		if err := opts.askValidator(); err != nil {
 			return res, err
@@ -186,10 +201,11 @@ func Build(opts Options) (*Result, error) {
 	cached := openEntry(opts, dir)
 	if cached != nil {
 		opts.Timings.start(StageCache)
-		if cached.load(opts.Output) {
+		if cached.load(opts.out) {
 			res.Cached = true
-			return res, nil
+			return res, opts.finish(obj.TagExeWriteFailed)
 		}
+		opts.out.Discard()
 		opts.Loader.inputs = &inputs{}
 	}
 
@@ -224,6 +240,9 @@ func Build(opts Options) (*Result, error) {
 	}
 	for _, p := range pkgs {
 		checkAssembly(p, res)
+	}
+	if err := goOn(ctx); err != nil {
+		return res, err
 	}
 	if res.Diags.Len() == 0 && !opts.Test {
 		checkMain(pkgs[len(pkgs)-1], freestanding, res.Diags)
@@ -279,6 +298,10 @@ func Build(opts Options) (*Result, error) {
 		return res, nil
 	}
 	res.Sites = len(prog.Sites)
+	opts.stop.at(stopLowered)
+	if err := goOn(ctx); err != nil {
+		return res, err
+	}
 
 	checkCalled(pkgs, prog, res)
 	if freestanding && opts.Whole == "" {
@@ -320,27 +343,32 @@ func Build(opts Options) (*Result, error) {
 		}
 		defer toCheck.close()
 	}
+	// What the program is while it has no name yet.
+	written := obj.TagExeWriteFailed
+	if freestanding && (!isNative || opts.Entry == "") {
+		written = obj.TagObjectWriteFailed
+	}
 	if isNative && (freestanding || !withC) {
-		switch {
-		case opts.Checked:
-			err = toCheck.nativeProgram(opts, func(opts Options) error {
-				if freestanding {
-					return buildFreestanding(opts, pkgs, prog, added, ask, res)
-				}
-				return buildNative(opts, pkgs, prog, added, ask, res)
-			}, ask, res)
-		case freestanding:
+		if freestanding {
 			err = buildFreestanding(opts, pkgs, prog, added, ask, res)
-		default:
+		} else {
 			err = buildNative(opts, pkgs, prog, added, ask, res)
 		}
-		if err != nil {
+		if err != nil || res.Diags.Len() > 0 || opts.Stack {
 			return res, err
+		}
+		if opts.Checked {
+			if shown, err := toCheck.validate(opts, "-native", opts.out.Temp, res); err != nil || !shown {
+				return res, err
+			}
 		}
 		if err := ask.writeFlow(res); err != nil {
 			return res, err
 		}
-		if cached != nil && res.Diags.Len() == 0 {
+		if err := opts.finish(written); err != nil {
+			return res, err
+		}
+		if cached != nil {
 			cached.store(opts.Output, opts.Loader.inputs)
 		}
 		return res, nil
@@ -353,7 +381,7 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	res.cc = filepath.Base(cc)
-	work, err := os.MkdirTemp(opts.TempDir, "varemara-build-")
+	work, err := os.MkdirTemp("", "varemara-build-")
 	if err != nil {
 		return res, errors.NewErr(TagWorkDirFailed, err)
 	}
@@ -379,13 +407,13 @@ func Build(opts Options) (*Result, error) {
 	mode := opts.mode()
 	crypto := mode == ModeRelease && hasCrypto(prog)
 	apart := crypto && !opts.Checked // the validator reads one file
-	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Names: ask.cNames()}
-	srcs, err := writeParts(work, prog, unit, apart, written)
+	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Names: ask.cNames()}
+	srcs, err := writeParts(work, prog, unit, apart, texts)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		kept, err := writeParts(opts.Keep, prog, unit, apart, written)
+		kept, err := writeParts(opts.Keep, prog, unit, apart, texts)
 		if err != nil {
 			return res, err
 		}
@@ -415,10 +443,13 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 		opts.Profile = rules // the one of vare.mod too
-		if err := freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res); err != nil {
+		if err := freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res); err != nil || res.Diags.Len() > 0 || opts.Stack {
 			return res, err
 		}
-		return res, ask.writeFlow(res)
+		if err := ask.writeFlow(res); err != nil {
+			return res, err
+		}
+		return res, opts.finish(written)
 	}
 	cfiles, err := cFiles(pkgs)
 	if err != nil {
@@ -431,7 +462,7 @@ func Build(opts Options) (*Result, error) {
 
 	// What the packages use of C (SPEC §14): the headers first, since a
 	// declaration that does not fit one is a mistake of the program.
-	objects, err := buildGlue(cc, mode, work, opts.Keep, pkgs, res.Diags, opts.made)
+	objects, err := buildGlue(ctx, cc, mode, work, opts.Keep, pkgs, res.Diags, opts.made)
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
@@ -455,7 +486,7 @@ func Build(opts Options) (*Result, error) {
 		flags = append(flags, framePointerFlag)
 	}
 	if opts.CPU != 0 {
-		object, err := compileCheck(cc, work, opts.Keep, flags, opts.CPU)
+		object, err := compileCheck(ctx, cc, work, opts.Keep, flags, opts.CPU)
 		if err != nil {
 			return res, err
 		}
@@ -477,13 +508,29 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 	}
-	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
+	if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
 		return res, err
 	}
-	if err := RunCC(work, cc, flags, srcs, opts.Output, work); err != nil {
+	if err := RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work); err != nil {
 		return res, err
 	}
-	return res, ask.writeFlow(res)
+	if err := ask.writeFlow(res); err != nil {
+		return res, err
+	}
+	return res, opts.finish(written)
+}
+
+// finish gives the program its name, which is the last thing that a build does.
+// It fails with Stopped, with OutputIsDirectory, and with the tag when it cannot.
+func (o *Options) finish(tag string) error {
+	o.stop.at(stopWritten)
+	if err := goOn(o.context()); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(o.Output); err == nil && info.IsDir() {
+		return errors.New(TagOutputIsDirectory, "the output is a directory: a program is written as a file", "file", o.Output)
+	}
+	return o.out.Commit(tag)
 }
 
 // mode returns how the C of the program is built.
@@ -741,8 +788,8 @@ func writeC(dir string, prog *lower.Program, apart bool, opts cgen.Options) ([]s
 		if opts.StrictC {
 			text = cgen.StrictThreads(prog)
 		}
-		if err := os.WriteFile(threads, []byte(text), 0o644); err != nil {
-			return nil, errors.NewErr(TagThreadsWriteFailed, err).SetMetadata("file", threads)
+		if err := writeText(TagThreadsWriteFailed, threads, []byte(text)); err != nil {
+			return nil, err
 		}
 		srcs = append(srcs, threads)
 	}
@@ -760,27 +807,12 @@ func writeSymbols(dir string, renamed []lower.Renamed) error {
 	for _, r := range renamed {
 		text += r.Symbol + "\t" + r.Was + "\n"
 	}
-	name := filepath.Join(dir, symbolsFile)
-	if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
-		return errors.NewErr(TagSymbolsWriteFailed, err).SetMetadata("file", name)
-	}
-	return nil
+	return writeText(TagSymbolsWriteFailed, filepath.Join(dir, symbolsFile), []byte(text))
 }
 
 // generate writes one file of C of the program.
 func generate(name string, prog *lower.Program, opts cgen.Options) error {
-	file, err := os.Create(name)
-	if err != nil {
-		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
-	}
-	if err := cgen.Generate(file, prog, opts); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
-	}
-	return nil
+	return WriteFile(TagCWriteFailed, name, 0o644, func(w io.Writer) error { return cgen.Generate(w, prog, opts) })
 }
 
 const (

@@ -350,7 +350,7 @@ func TestRunProgram(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			code, err := runProgram(tt.path, "", tt.args, nil, &stdout, &stderr)
+			code, err := runProgram(t.Context(), tt.path, "", tt.args, nil, &stdout, &stderr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -360,9 +360,9 @@ func TestRunProgram(t *testing.T) {
 		})
 	}
 
-	_, err := runProgram(filepath.Join(dir, "none"), "", nil, nil, &bytes.Buffer{}, &bytes.Buffer{})
+	_, err := runProgram(t.Context(), filepath.Join(dir, "none"), "", nil, nil, &bytes.Buffer{}, &bytes.Buffer{})
 	appErr, ok := errors.FromError(err)
-	if !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runProgram.ProgramStartFailed") {
+	if !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runProgram->runProgramWith->start.ProgramStartFailed") {
 		t.Errorf("err = %v", err)
 	}
 	if ok && !strings.HasSuffix(appErr.Metadata["program"].(string), "none") {

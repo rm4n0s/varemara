@@ -1,21 +1,19 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
-	"time"
 
 	"github.com/rm4n0s/errors"
 
@@ -259,7 +257,7 @@ func freestandingFlags(command, base string, opts *build.Options) error {
 // out, and writes it to the file of -o, or to a file with the name of the
 // directory. With "-manifest <file>" it also writes what the program was made of
 // (SPEC §22.12).
-func cmdBuild(args []string, stderr io.Writer) (int, error) {
+func cmdBuild(ctx context.Context, args []string, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("build", args)
 	if err != nil {
 		return exitError, err
@@ -277,21 +275,8 @@ func cmdBuild(args []string, stderr io.Writer) (int, error) {
 	if err := sayBackend(fs, opts, stderr); err != nil {
 		return exitError, err
 	}
-	if opts.ChooseBackend() != build.BackendNative || opts.Checked {
-		// Such a build has directories among the temporary files, which a
-		// signal that ends the compiler would leave there. The native
-		// backend makes none.
-		watch := watchSignals()
-		defer watch.stop()
-		work, err := watch.tempDir("varemara-work-")
-		if err != nil {
-			return exitError, errors.NewErr(build.TagWorkDirFailed, err)
-		}
-		defer func() { _ = os.RemoveAll(work) }()
-		opts.TempDir = work
-	}
 	name := fs.Lookup("manifest").Value.String()
-	opts.Manifest = name != ""
+	opts.Manifest, opts.Context = name != "", ctx
 	res, code, err := runBuild(opts, verbose(fs), stderr)
 	if err != nil || code != exitOK || name == "" {
 		return code, err
@@ -454,7 +439,7 @@ func runBuild(opts build.Options, verbose bool, stderr io.Writer) (*build.Result
 // program into a temporary file, runs it with the arguments after "--",
 // and returns its exit code. A program that a signal ended gives 128 plus
 // the number of the signal, as a shell does.
-func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
+func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
 	var programArgs []string
 	for i, a := range args {
 		if a == "--" {
@@ -474,115 +459,30 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 
-	// A program that runs until somebody stops it is stopped with a signal
-	// that the compiler gets too, and that ended the compiler at once.
-	watch := watchSignals()
-	defer watch.stop()
-	work, err := watch.tempDir("varemara-run-")
+	work, err := os.MkdirTemp("", "varemara-run-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	opts.Output = filepath.Join(work, "program")
-	opts.TempDir = work
+	opts.Output, opts.Context = filepath.Join(work, "program"), ctx
 	if _, code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
 		return code, err
 	}
 
-	var env []string
-	if file := fs.Lookup("coverprofile").Value.String(); file != "" {
-		if env, err = coverEnv(nil, file); err != nil {
-			return exitError, err
-		}
+	file := fs.Lookup("coverprofile").Value.String()
+	if file == "" {
+		return runProgram(ctx, opts.Output, "", programArgs, nil, stdout, stderr)
 	}
-	return runProgram(opts.Output, "", programArgs, env, stdout, stderr)
-}
-
-// A signalWatch removes the directories that a command made among the
-// temporary files when the compiler gets a SIGINT, a SIGTERM or a SIGHUP, and
-// then lets the signal end the compiler as it would have without this: by the
-// same signal, so that a shell sees what it saw before. A program that the
-// command started is not touched: the terminal sends it the signal itself, and
-// the system keeps the file of a program that runs. A signal that the compiler
-// was started to ignore (nohup) stays ignored.
-type signalWatch struct {
-	mu      sync.Mutex // held while a directory is made, and for good by the signal
-	dirs    []string
-	signals chan os.Signal
-	done    chan struct{} // closed by stop
-	left    chan struct{} // closed when the watch has ended without a signal
-	once    sync.Once
-}
-
-// watchSignals starts a watch. It starts before the first directory is made,
-// so that no directory is there without it.
-func watchSignals() *signalWatch {
-	w := &signalWatch{signals: make(chan os.Signal, 1), done: make(chan struct{}), left: make(chan struct{})}
-	var watched []os.Signal
-	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
-		if !signal.Ignored(sig) {
-			watched = append(watched, sig)
-		}
-	}
-	if len(watched) > 0 {
-		signal.Notify(w.signals, watched...)
-	}
-	go func() {
-		select {
-		case sig := <-w.signals:
-			w.end(sig)
-		case <-w.done:
-			close(w.left)
-		}
-	}()
-	return w
-}
-
-// tempDir makes a directory among the temporary files, as os.MkdirTemp does,
-// which the watch removes at a signal. The caller removes it when it is done.
-func (w *signalWatch) tempDir(pattern string) (string, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	dir, err := os.MkdirTemp("", pattern)
+	profile, err := newCoverOutput(file)
 	if err != nil {
-		return "", err
+		return exitError, err
 	}
-	w.dirs = append(w.dirs, dir)
-	return dir, nil
-}
-
-// end removes the directories and ends the compiler by the signal.
-func (w *signalWatch) end(sig os.Signal) {
-	w.mu.Lock() // a directory that is being made is one of them
-	for _, dir := range w.dirs {
-		// A C compiler that got the signal too may still write a file: the
-		// directory is not empty then when it is removed, so once more.
-		for try := 0; os.RemoveAll(dir) != nil && try < 20; try++ {
-			time.Sleep(10 * time.Millisecond)
-		}
+	defer profile.discard()
+	code, err := runProgram(ctx, opts.Output, "", programArgs, coverEnv(nil, profile.file()), stdout, stderr)
+	if err != nil {
+		return code, err
 	}
-	signal.Reset(sig)
-	number, _ := sig.(syscall.Signal)
-	endBySignal(number)
-	// The signal ends the process; if it does not, this does.
-	time.Sleep(time.Second)
-	os.Exit(128 + int(number))
-}
-
-// stop ends the watch; a second call does nothing. A signal that has reached
-// the compiler by then still ends it, also when the work of the command ended
-// first: the call does not return then.
-func (w *signalWatch) stop() {
-	w.once.Do(func() {
-		signal.Stop(w.signals) // what has arrived is in the channel now
-		select {
-		case sig := <-w.signals:
-			w.end(sig)
-		default:
-		}
-		close(w.done)
-		<-w.left // for ever, when the other side has the signal
-	})
+	return code, profile.commit()
 }
 
 // coverPackages returns the import paths of the list of -coverpkg, separated
@@ -601,48 +501,35 @@ func coverPackages(list string) []string {
 
 // coverEnv returns the environment env (the compiler's when nil) with the
 // variable that tells a program with counters where to write its profile, the
-// file path made absolute, since a test runs in the directory of its package.
-// It fails with ProfilePath when the directory of the process cannot be read.
-func coverEnv(env []string, file string) ([]string, error) {
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		return nil, errors.NewErr(tagProfilePath, err).SetMetadata("flag", "-coverprofile", "file", file)
-	}
+// absolute path file.
+func coverEnv(env []string, file string) []string {
 	if env == nil {
 		env = os.Environ()
 	}
-	return append(slices.Clip(env), coverFileVariable+"="+abs), nil
+	return append(slices.Clip(env), coverFileVariable+"="+file)
 }
 
 // runProgram runs the program at path in the directory dir, or in the
 // current one when dir is "", with the arguments, the environment env (the one
 // of the compiler when nil), the standard input of the compiler and the
 // outputs given, and returns its exit code: for a program that a signal ended,
-// 128 plus the number of the signal. It fails with the tag ProgramStartFailed
-// when the program cannot be started.
-func runProgram(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
-	cmd := programCommand(path, dir, args, env, stdout, stderr)
-	if err := cmd.Start(); err != nil {
-		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
-	}
-	// Wait fails for every program that does not end with 0: what the
-	// program did is in its state.
-	_ = cmd.Wait()
-	return programExit(cmd, 0), nil
+// 128 plus the number of the signal. What a signal does that the compiler gets
+// meanwhile is in session.pass. It fails with the tag ProgramStartFailed when the
+// program cannot be started, and with build.TagStopped when a signal came before.
+func runProgram(ctx context.Context, path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
+	return runProgramWith(ctx, path, dir, args, env, nil, stdout, stderr)
 }
 
 // runProgramWith is runProgram for a program that is given open files
 // besides the standard three: the first of extra is its file descriptor 3,
 // and so on.
-func runProgramWith(path, dir string, args, env []string, extra []*os.File, stdout, stderr io.Writer) (int, error) {
+func runProgramWith(ctx context.Context, path, dir string, args, env []string, extra []*os.File, stdout, stderr io.Writer) (int, error) {
 	cmd := programCommand(path, dir, args, env, stdout, stderr)
 	cmd.ExtraFiles = extra
-	if err := cmd.Start(); err != nil {
-		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
+	if err := start(ctx, cmd); err != nil {
+		return exitError, err
 	}
-	// Wait fails for every program that does not end with 0: what the
-	// program did is in its state.
-	_ = cmd.Wait()
+	wait(ctx, cmd)
 	return programExit(cmd, 0), nil
 }
 

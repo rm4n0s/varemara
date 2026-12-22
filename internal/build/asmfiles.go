@@ -1,17 +1,13 @@
 package build
 
 import (
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/rm4n0s/errors"
-
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
-	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/types"
 )
 
@@ -127,16 +123,8 @@ func writeAssembly(work string, pkgs []*Package, extra ...*asm.Object) ([]string
 	all = append(all, extra...)
 	for _, o := range all {
 		name := filepath.Join(work, "asm"+strconv.Itoa(len(names))+".o")
-		file, err := os.Create(name)
-		if err != nil {
-			return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
-		}
-		if err := obj.WriteObject(file, native.AsmUnit(o)); err != nil {
-			_ = file.Close()
+		if err := writeObjectFile(name, native.AsmUnit(o)); err != nil {
 			return nil, err
-		}
-		if err := file.Close(); err != nil {
-			return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
 		}
 		names = append(names, name)
 	}

@@ -101,6 +101,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		layer:    c.Layer,
 		inputs:   c.inputs,
 		timings:  c.timings,
+		stop:     c.stop,
 		pkgs:     map[string]*Package{},
 		relative: !filepath.IsAbs(dir),
 	}

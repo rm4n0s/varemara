@@ -110,7 +110,7 @@ func TestCErrors(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "main.vare", "//vare:include <stdlib.h>\n"+main)
 	_, err = Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "prog"), Backend: BackendC, Keep: keep})
-	wantError(t, err, TagGlueWriteFailed, "Build->buildGlue.GlueWriteFailed")
+	wantError(t, err, TagGlueWriteFailed, "Build->buildGlue->writeText->WriteFile->Output.Commit.GlueWriteFailed")
 }
 
 // TestCFiles builds a program with a file of C that has a warning, a library in a directory of the package, and the order of the flags.
@@ -150,7 +150,8 @@ func TestCCWorkDirectory(t *testing.T) {
 	write(t, dir, "main.vare", "//vare:include <stdlib.h>\n//vare:include \"seven.h\"\npackage main\n\n//vare:extern\nfunc abs(n int32) int32\n\n//vare:extern\nfunc seven() int32\n\nfunc main() { println(abs(seven())) }\n")
 	write(t, dir, "seven.h", "int seven(void);\n")
 	write(t, dir, "seven.c", "#include \"seven.h\"\nint seven(void) { return 7; }\n")
-	res, err := Build(Options{Dir: dir, Output: filepath.Join(tools, "prog"), Backend: BackendC, CC: cc, TempDir: tmp})
+	t.Setenv("TMPDIR", tmp)
+	res, err := Build(Options{Dir: dir, Output: filepath.Join(tools, "prog"), Backend: BackendC, CC: cc})
 	if err != nil || res.Diags.Len() > 0 {
 		t.Fatal(err, res.Diags.List())
 	}

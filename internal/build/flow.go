@@ -5,7 +5,6 @@ import (
 	"debug/elf"
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -70,7 +69,7 @@ const (
 	flowByBackend   = "backend"
 )
 
-// writeFlow writes the file of -flow for the program in Options.Output, when there is one. It fails with
+// writeFlow writes the file of -flow for the program that was written, when there is one. It fails with
 // FlowWriteFailed, and with FlowNoAddress when the output does not have a function where
 // the backend wrote one.
 func (a *stackAsk) writeFlow(res *Result) error {
@@ -103,8 +102,8 @@ func (a *stackAsk) writeFlow(res *Result) error {
 	if err != nil {
 		return errors.NewErr(TagFlowWriteFailed, err).SetMetadata("file", a.opts.Flow)
 	}
-	if err := os.WriteFile(a.opts.Flow, append(text, '\n'), 0o644); err != nil {
-		return errors.NewErr(TagFlowWriteFailed, err).SetMetadata("file", a.opts.Flow)
+	if err := writeText(TagFlowWriteFailed, a.opts.Flow, append(text, '\n')); err != nil {
+		return err
 	}
 	a.opts.made.keep(a.opts.Flow)
 	return nil
@@ -144,7 +143,7 @@ func (f *flowWriter) names(facts map[string]native.FuncFacts) {
 // readAddresses finds the functions in the symbol table of the output. Two that have one
 // name, which a file of C may bring, are told apart by the size.
 func (f *flowWriter) readAddresses(facts map[string]native.FuncFacts) error {
-	out, err := elf.Open(f.ask.opts.Output)
+	out, err := elf.Open(f.ask.opts.out.Temp) // it has no name yet
 	if err != nil {
 		return errors.NewErr(TagFlowNoAddress, err).SetMetadata("file", f.ask.opts.Output)
 	}

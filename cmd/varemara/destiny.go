@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -25,19 +26,15 @@ const destinyPath = "destiny/cmd/destiny"
 // and its exit code is the one returned. It fails with the tag WorkDirFailed
 // when there is no temporary directory for the program, and with the tags of
 // build.Build and of runProgram.
-func cmdDestiny(args []string, stdout, stderr io.Writer) (int, error) {
-	// A signal that ends the compiler leaves the directory behind no more
-	// than the end of the command does.
-	watch := watchSignals()
-	defer watch.stop()
-	work, err := watch.tempDir("varemara-destiny-")
+func cmdDestiny(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
+	work, err := os.MkdirTemp("", "varemara-destiny-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	opts := build.Options{Dir: destinyPath, Library: true, Output: filepath.Join(work, "destiny"), Cache: build.UserCache(), TempDir: work}
+	opts := build.Options{Dir: destinyPath, Library: true, Output: filepath.Join(work, "destiny"), Cache: build.UserCache(), Context: ctx}
 	if _, code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}
-	return runProgram(opts.Output, "", args, nil, stdout, stderr)
+	return runProgram(ctx, opts.Output, "", args, nil, stdout, stderr)
 }

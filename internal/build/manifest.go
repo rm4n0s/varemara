@@ -435,10 +435,7 @@ func WriteManifest(name string, m *Manifest) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(name, text, 0o644); err != nil {
-		return errors.NewErr(TagManifestWriteFailed, err).SetMetadata("file", name)
-	}
-	return nil
+	return writeText(TagManifestWriteFailed, name, text)
 }
 
 // ReadManifest reads the file name. It fails with ManifestReadFailed when it

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
 )
 
 // groupGrace is how long the processes of a group have to end after the SIGTERM
@@ -26,13 +29,16 @@ const groupGrace = 2 * time.Second
 // callers, which remove the work directory, run. The program does not read the
 // terminal: a process group that is not the one of the terminal is stopped by
 // the system when it does.
-func runProgramGroup(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
+func runProgramGroup(ctx context.Context, path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
 	cmd := programCommand(path, dir, args, env, stdout, stderr)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Before the start, so that a signal that comes at once is not lost.
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
+	if ctx.Err() != nil {
+		return exitError, errors.NewErrf(build.TagStopped, "the program was not started: %w", context.Cause(ctx))
+	}
 	if err := cmd.Start(); err != nil {
 		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
 	}
@@ -70,9 +76,4 @@ func waitGroup(cmd *exec.Cmd, signals <-chan os.Signal) syscall.Signal {
 		_ = syscall.Kill(group, syscall.SIGKILL)
 	}
 	return got
-}
-
-// endBySignal sends the signal to the compiler itself, which ends by it.
-func endBySignal(number syscall.Signal) {
-	_ = syscall.Kill(os.Getpid(), number)
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"strconv"
 
@@ -13,7 +14,7 @@ import (
 // that each entry of the program can use, with the deepest path, and writes no program.
 // It takes the flags of build that say how the program is built, since those decide how
 // large the frames are.
-func cmdStack(args []string, stdout, stderr io.Writer) (int, error) {
+func cmdStack(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("stack", args)
 	if err != nil {
 		return exitError, err
@@ -21,7 +22,7 @@ func cmdStack(args []string, stdout, stderr io.Writer) (int, error) {
 	if fs.NArg() > 1 {
 		return exitError, errors.New(tagBuildUsage, "usage: varemara stack [flags] [dir]", "command", "stack")
 	}
-	opts.Dir, opts.Stack = fs.Arg(0), true
+	opts.Dir, opts.Stack, opts.Context = fs.Arg(0), true, ctx
 	res, err := build.Build(opts)
 	if err != nil {
 		return exitError, err

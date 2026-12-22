@@ -207,7 +207,7 @@ for a in "$@"; do
 	last=$a
 done
 [ -n "$ours" ] || exec gcc "$@"
-[ -z "$out" ] || : > "$out"
+[ -z "$out" ] || echo > "$out"
 `
 
 // tidyOnPurpose has the test programs that do on purpose what a check of

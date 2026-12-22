@@ -1,12 +1,10 @@
 package build
 
 import (
-	"os"
+	"io"
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
@@ -113,7 +111,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added
 				return err
 			}
 		}
-		return writeExecutable(opts.Output, img, exe)
+		return writeExecutable(opts.out, img, exe)
 	}
 	unit, err := native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil || ask.nativeDone(res) {
@@ -127,18 +125,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added
 		return err
 	}
 	opts.Timings.start(StageWrite)
-	file, err := os.Create(opts.Output)
-	if err != nil {
-		return errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", opts.Output)
-	}
-	if err := obj.WriteObject(file, unit); err != nil {
-		_ = file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", opts.Output)
-	}
-	return nil
+	return opts.out.create(obj.TagObjectWriteFailed, 0o644, func(w io.Writer) error { return obj.WriteObject(w, unit) })
 }
 
 // noLoopCalls keeps gcc from writing a loop that copies or clears memory as a
@@ -169,7 +156,7 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	if err != nil || done {
 		return err
 	}
-	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
+	if srcs, err = compileCrypto(opts.context(), cc, work, flags, srcs); err != nil {
 		return err
 	}
 	// The functions of std/crypto are an object file already, or in the one file, and with a question about
@@ -179,13 +166,13 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	object := filepath.Join(work, "program.o")
 	if srcs[0] != object {
 		if len(assembled) == 0 {
-			return RunCC(work, cc, flags, srcs, opts.Output, work)
+			return RunCC(opts.context(), work, cc, flags, srcs, opts.out.Temp, work)
 		}
-		if err := RunCC(work, cc, flags, srcs, object, work); err != nil {
+		if err := RunCC(opts.context(), work, cc, flags, srcs, object, work); err != nil {
 			return err
 		}
 	}
-	return RunCC(work, cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.Output, work)
+	return RunCC(opts.context(), work, cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.out.Temp, work)
 }
 
 func without(list []string, s string) []string {

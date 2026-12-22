@@ -164,7 +164,7 @@ func TestManifestRoutes(t *testing.T) {
 	needCC(t)
 	dir := t.TempDir()
 	silent := filepath.Join(dir, "cc")
-	if err := os.WriteFile(silent, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(silent, []byte("#!/bin/sh\n"+writesOutput), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	write(t, dir, "gone.o.d", "gone.o: gone.h\n")
@@ -180,10 +180,13 @@ func TestManifestRoutes(t *testing.T) {
 		{"a C compiler that is gone", func() error { return (&made{}).tool(filepath.Join(dir, "none"), "--version") }, "made.tool.ManifestReadFailed"},
 		{"no list of headers", func() error { return (&made{}).headers(filepath.Join(dir, "none.o"), dir, "/work") }, "made.headers.ManifestReadFailed"},
 		{"a header that is gone", func() error { return (&made{}).headers(filepath.Join(dir, "gone.o"), dir, "/work") }, "made.headers.ManifestReadFailed"},
-		{"a C compiler that writes nothing", func() error {
+		{"a program that is gone", func() error {
 			opts := Options{Dir: "../../testdata/run/3.5-wrap", Output: filepath.Join(dir, "program"), Backend: BackendC, CC: silent, Manifest: true}
 			res, err := Build(opts)
 			if err != nil {
+				return err
+			}
+			if err := os.Remove(opts.Output); err != nil {
 				return err
 			}
 			_, err = res.Manifest(opts, nil, ManifestCompiler{})

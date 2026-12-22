@@ -28,6 +28,10 @@ func validatorOf(t *testing.T, does string) string {
 	return name
 }
 
+// writesOutput is what a script does that takes the place of a C compiler: it
+// writes a byte into the file behind -o.
+const writesOutput = "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && echo > \"$2\"; shift; done\n"
+
 // The lines with which such a validator says that it shows everything, and that
 // it does not.
 const (
@@ -94,10 +98,13 @@ func TestChecked(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(work, "other", "hello.low"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{filepath.Join(work, "other"), filepath.Join(output, "kept")} {
+	for bad, route := range map[string]string{
+		filepath.Join(work, "other"):  "Build->throughFile->WriteFile->Output.Commit.LoweredFileFailed",
+		filepath.Join(output, "kept"): "Build->throughFile.LoweredFileFailed",
+	} {
 		checked.Keep = bad
 		_, err := Build(checked)
-		wantError(t, err, TagLoweredFileFailed, "Build->throughFile.LoweredFileFailed")
+		wantError(t, err, TagLoweredFileFailed, route)
 	}
 }
 
@@ -249,24 +256,24 @@ func TestOrigin(t *testing.T) {
 		opts   Options
 		want   lower.Origin
 		flag   string // of the validator
-		file   string // the name of the file behind it
+		file   string // the name of the file behind it, or its start
 		linked bool
 	}{
 		{"native", Options{Dir: runs + "3.4-hello", Backend: BackendNative},
-			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s"}}, "-native", "p.unchecked", false},
+			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s"}}, "-native", unfinishedPrefix, false},
 		{"C", Options{Dir: runs + "3.4-hello", Backend: BackendC}, lower.Origin{Target: nativeTarget}, "-c", "program.c", false},
 		{"C, with the address sanitizer", Options{Dir: runs + "3.4-hello", Backend: BackendC, Sanitize: true},
 			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeAddress}, "-c", "program.c", false},
 		{"C, with the thread sanitizer", Options{Dir: runs + "10.3-threads", Backend: BackendC, CC: "clang", Threads: true}, // the library of gcc is often not installed
 			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeThread, Files: []string{"compiler:threads.c"}}, "-c", "program.c", false},
 		{"native, with threads", Options{Dir: runs + "10.3-threads", Backend: BackendNative},
-			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s", "std/runtime/thread_linux_amd64.s"}}, "-native", "p.unchecked", false},
+			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s", "std/runtime/thread_linux_amd64.s"}}, "-native", unfinishedPrefix, false},
 		{"native, with C", Options{Dir: runs + "20.2-layout", Backend: BackendNative},
 			lower.Origin{Target: nativeTarget, Files: []string{"addr.c", "compiler:start.c", "compiler:threads.c"}}, "-native", "program.o", true},
 		{"C, with C", Options{Dir: runs + "20.2-layout", Backend: BackendC},
 			lower.Origin{Target: nativeTarget, Files: []string{"addr.c", "compiler:threads.c"}}, "-c", "program.c", false},
 		{"a kernel", Options{Dir: "../../examples/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "start32", Base: 0x100000},
-			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-native", "p.unchecked", false},
+			lower.Origin{Target: TargetFreestanding, Entry: "start32", Base: 0x100000, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-native", unfinishedPrefix, false},
 		{"a kernel through C", Options{Dir: "../../examples/kernel", Backend: BackendC, Target: TargetFreestanding},
 			lower.Origin{Target: TargetFreestanding, Files: []string{"boot_amd64.s", "io_amd64.s", "switch_amd64.s", "std/runtime/panic_freestanding_amd64.s"}}, "-c", "program.c", false},
 	} {
@@ -301,7 +308,7 @@ func TestOrigin(t *testing.T) {
 				t.Fatal(err)
 			}
 			args := strings.Fields(string(text))
-			if len(args) != 5 || args[0] != "-json" || args[1] != "-lowered" || filepath.Base(args[2]) != "p.low" || args[3] != tt.flag || filepath.Base(args[4]) != tt.file {
+			if len(args) != 5 || args[0] != "-json" || args[1] != "-lowered" || filepath.Base(args[2]) != "p.low" || args[3] != tt.flag || !strings.HasPrefix(filepath.Base(args[4]), tt.file) {
 				t.Errorf("the validator got %q", args)
 			}
 			if (res.Validation.Linker != "") != tt.linked {
@@ -318,7 +325,7 @@ func TestCheckedRelease(t *testing.T) {
 	work := t.TempDir()
 	log, cc, keep := filepath.Join(work, "log"), filepath.Join(work, "cc"), filepath.Join(work, "keep")
 	// A C compiler that takes every flag and compiles nothing.
-	if err := os.WriteFile(cc, []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\n"), 0o755); err != nil {
+	if err := os.WriteFile(cc, []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\n"+writesOutput), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {

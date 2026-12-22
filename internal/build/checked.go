@@ -3,6 +3,7 @@ package build
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -14,7 +15,6 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -48,7 +48,10 @@ func (o *Options) askValidator() error {
 	}
 	var out []byte
 	if err == nil {
-		out, err = exec.Command(file, "-version").Output()
+		out, err = toolOutput(o.context(), tool(o.context(), file, "-version"))
+		if stopped := goOn(o.context()); stopped != nil {
+			return stopped
+		}
 	}
 	if err != nil {
 		removeProgram(o.Output) // what an earlier build left would pass for a checked program
@@ -146,7 +149,7 @@ func throughFile(opts Options, prog *lower.Program, set *source.Set) (_ *handedO
 	}()
 	dir := opts.Keep
 	if dir == "" {
-		if h.work, err = os.MkdirTemp(opts.TempDir, "varemara-checked-"); err != nil {
+		if h.work, err = os.MkdirTemp("", "varemara-checked-"); err != nil {
 			return nil, nil, nil, errors.NewErr(TagLoweredFileFailed, err)
 		}
 		dir = h.work
@@ -157,16 +160,8 @@ func throughFile(opts Options, prog *lower.Program, set *source.Set) (_ *handedO
 	if opts.Keep != "" {
 		opts.made.keep(h.file)
 	}
-	out, err := os.Create(h.file)
-	if err != nil {
-		return nil, nil, nil, errors.NewErr(TagLoweredFileFailed, err).SetMetadata("file", h.file)
-	}
-	if err := lower.WriteFile(out, prog, set); err != nil {
-		_ = out.Close()
+	if err := WriteFile(TagLoweredFileFailed, h.file, 0o644, func(w io.Writer) error { return lower.WriteFile(w, prog, set) }); err != nil {
 		return nil, nil, nil, err
-	}
-	if err := out.Close(); err != nil {
-		return nil, nil, nil, errors.NewErr(TagLoweredFileFailed, err).SetMetadata("file", h.file)
 	}
 	in, err := os.Open(h.file)
 	if err != nil {
@@ -178,35 +173,6 @@ func throughFile(opts Options, prog *lower.Program, set *source.Set) (_ *handedO
 		return nil, nil, nil, err
 	}
 	return h, read, positions, nil
-}
-
-// uncheckedSuffix is the end of the name of a native program until the
-// validator has seen it, so that no file has the name of the program that was
-// not checked.
-const uncheckedSuffix = ".unchecked"
-
-// nativeProgram writes a native program that no C compiler links, compares it
-// with its lowered form, and gives it its name when everything is shown. When ask ends
-// the build there is no program to compare.
-//
-// It fails with the tags of write and of validate, and with obj.TagExeWriteFailed
-// when the program cannot get its name.
-func (h *handedOver) nativeProgram(opts Options, write func(Options) error, ask *stackAsk, res *Result) error {
-	name := opts.Output
-	opts.Output += uncheckedSuffix
-	defer func() { _ = os.Remove(opts.Output) }()
-	if err := write(opts); err != nil || ask.ended(res) {
-		return err
-	}
-	last := opts
-	last.Output = name
-	if shown, err := h.validate(last, "-native", opts.Output, res); err != nil || !shown {
-		return err
-	}
-	if err := os.Rename(opts.Output, name); err != nil {
-		return errors.NewErr(obj.TagExeWriteFailed, err).SetMetadata("file", name)
-	}
-	return nil
 }
 
 // removeProgram removes the program with the name of the output, which an
@@ -245,13 +211,17 @@ func (v *Validation) Shown() bool { return len(v.Messages) == 0 }
 // everything. When it does not, or fails, no file has the name of the output.
 //
 // It fails with ValidatorFailed when the validator ends with another code than 0
-// and 1, or says something that does not fit its code.
+// and 1, or says something that does not fit its code, and with Stopped, which
+// leaves the file of an earlier build.
 func (h *handedOver) validate(opts Options, what, file string, res *Result) (bool, error) {
 	opts.Timings.start(StageValidate)
-	cmd := exec.Command(opts.Validator, "-json", "-lowered", h.file, what, file)
+	cmd := tool(opts.context(), opts.Validator, "-json", "-lowered", h.file, what, file)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	err := cmd.Run()
+	err := runTool(opts.context(), cmd)
+	if stopped := goOn(opts.context()); stopped != nil {
+		return false, stopped
+	}
 	code := cmd.ProcessState.ExitCode() // -1 when it did not start or a signal ended it
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	v := &Validation{Messages: lines[:len(lines)-1], Linker: res.linkedBy}

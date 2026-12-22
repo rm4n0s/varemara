@@ -48,11 +48,7 @@ func testFuzz(opts build.Options, f fuzzArgs, programArgs []string, stdout, stde
 	} else if _, err := strconv.ParseUint(seed, 10, 64); err != nil {
 		return exitError, errors.New(tagBuildUsage, "-fuzzseed is a number from 0", "command", "test", "fuzzseed", seed)
 	}
-	// Until the tool runs, which sees to the signals itself, a signal that
-	// ends the compiler removes the directory too.
-	watch := watchSignals()
-	defer watch.stop()
-	work, err := watch.tempDir("varemara-fuzz-")
+	work, err := os.MkdirTemp("", "varemara-fuzz-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
@@ -66,7 +62,6 @@ func testFuzz(opts build.Options, f fuzzArgs, programArgs []string, stdout, stde
 	}
 	opts.Counters = true
 	opts.Output = filepath.Join(work, "tests")
-	opts.TempDir = work
 	if _, code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}
@@ -74,7 +69,7 @@ func testFuzz(opts build.Options, f fuzzArgs, programArgs []string, stdout, stde
 
 	// The names of the fuzz functions of the package.
 	var list bytes.Buffer
-	if code, err := runProgram(opts.Output, dir, []string{"-fuzz-list"}, env, &list, stderr); err != nil || code != exitOK {
+	if code, err := runProgram(contextOf(opts), opts.Output, dir, []string{"-fuzz-list"}, env, &list, stderr); err != nil || code != exitOK {
 		if err == nil {
 			err = errors.New(tagBuildUsage, "the program of the tests did not list its fuzz functions", "command", "test", "code", code)
 		}
@@ -97,7 +92,7 @@ func testFuzz(opts build.Options, f fuzzArgs, programArgs []string, stdout, stde
 
 	// The tests, as they are: a failure there is shown as it is, and nothing is fuzzed.
 	var report bytes.Buffer
-	code, err := runProgram(opts.Output, dir, programArgs, env, &report, stderr)
+	code, err := runProgram(contextOf(opts), opts.Output, dir, programArgs, env, &report, stderr)
 	if err != nil {
 		return exitError, err
 	}
@@ -112,14 +107,12 @@ func testFuzz(opts build.Options, f fuzzArgs, programArgs []string, stdout, stde
 	if err != nil {
 		return exitError, err
 	}
+	host.Context = opts.Context
 	row, _ := lookupTool(tools, "fuzz")
 	args := []string{"-program", opts.Output, "-func", found[0], "-dir", dir, "-fuzztime", f.span, "-fuzzseed", seed, "-pkg", pkg}
 	// The tool starts the workers: a signal that the compiler gets ends them all, and the
 	// deferred removal of the work directory above runs.
-	return cmdToolWith(host, row, args, stdout, stderr, func(path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
-		watch.stop()
-		return runProgramGroup(path, dir, args, env, stdout, stderr)
-	})
+	return cmdToolWith(host, row, args, stdout, stderr, runProgramGroup)
 }
 
 // parseFuzzList reads what the program of the tests writes for -fuzz-list: the

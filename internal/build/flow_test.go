@@ -338,11 +338,16 @@ func TestFlowErrors(t *testing.T) {
 	dir := t.TempDir()
 	opts := Options{Dir: testdata + "flow", Backend: BackendNative, Output: filepath.Join(dir, "x"), Flow: filepath.Join(dir, "none", "flow.json")}
 	_, err := Build(opts)
-	if meta := wantError(t, err, TagFlowWriteFailed, "Build->stackAsk.writeFlow.FlowWriteFailed"); meta["file"] != opts.Flow {
+	if meta := wantError(t, err, TagFlowWriteFailed, "Build->stackAsk.writeFlow->writeText->WriteFile->Output.create.FlowWriteFailed"); meta["file"] != opts.Flow {
 		t.Errorf("the metadata is %v", meta)
 	}
 
+	opts.Flow = ""
+	if _, err := Build(opts); err != nil {
+		t.Fatal(err)
+	}
 	facts, _ := nativeFacts(t, testdata+"flow", false)
+	opts.out = &Output{Name: opts.Output, Temp: opts.Output}
 	f := &flowWriter{ask: &stackAsk{opts: opts}}
 	for _, one := range facts.Funcs {
 		one.Size++ // so none of the output is the function
@@ -350,6 +355,6 @@ func TestFlowErrors(t *testing.T) {
 		break
 	}
 	wantError(t, err, TagFlowNoAddress, "flowWriter.readAddresses.FlowNoAddress")
-	f.ask.opts.Output = filepath.Join(dir, "none")
+	f.ask.opts.out.Temp = filepath.Join(dir, "none")
 	wantError(t, f.readAddresses(nil), TagFlowNoAddress, "flowWriter.readAddresses.FlowNoAddress")
 }
