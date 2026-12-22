@@ -2546,7 +2546,7 @@ Every file starts with this text.
 /* -fno-strict-aliasing -fno-finite-loops */ /* E-14 */
 /* -ffp-contract=off */ /* E-15 */
 /* -fno-builtin */ /* E-16 */
-/* -Wno-infinite-recursion -Wno-dangling-pointer, and with the optimizer what it warns of */ /* E-19 */
+/* -Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limits -Wno-tautological-compare, and with the optimizer what it warns of */ /* E-19 */
 /* -Wno-unused -Wno-unused-parameter -Wno-self-assign */ /* E-20 */
 #include <stdbool.h>
 #include <stddef.h>
@@ -2576,6 +2576,25 @@ static inline int32_t vr_s32(uint32_t x) {
 }
 static inline int64_t vr_s64(uint64_t x) {
     return x <= (uint64_t)INT64_MAX ? (int64_t)x : -INT64_C(1) - (int64_t)~x;
+}
+
+/*
+ * The bits of a smaller number with a sign. (gcc takes the cast for a change of
+ * the sign, and warns, where it is a side of "^", "|" or "&".)
+ */
+static inline uint32_t vr_u32_s16(int16_t x) {
+    return (uint32_t)x;
+}
+
+/*
+ * Every bit turned, of a number that was a smaller one without a sign. (gcc warns
+ * where "~x" is compared then.)
+ */
+static inline int32_t vr_turned_s32(int32_t x) {
+    return ~x;
+}
+static inline int64_t vr_turned_s64(int64_t x) {
+    return ~x;
 }
 
 /* Arithmetic on signed numbers wraps around (section 7.1). */
