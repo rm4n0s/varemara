@@ -44,6 +44,7 @@ func osWrite(fd int32, p unsafe.Pointer, n int) {
 // counters of statements (cover_hosted.vare). It does not return.
 func osExit(code int32) {
 	coverEnd()
+	sayStack()
 	exit(code)
 	abort()
 }
@@ -57,6 +58,7 @@ func exitNow(code int32)
 // than the profile of the counters of statements (cover_hosted.vare).
 func osExitNow(code int32) {
 	coverEnd()
+	sayStack()
 	exitNow(code)
 	abort()
 }

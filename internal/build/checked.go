@@ -175,15 +175,16 @@ func throughFile(opts Options, prog *lower.Program, set *source.Set) (_ *handedO
 const uncheckedSuffix = ".unchecked"
 
 // nativeProgram writes a native program that no C compiler links, compares it
-// with its lowered form, and gives it its name when everything is shown.
+// with its lowered form, and gives it its name when everything is shown. When ask ends
+// the build there is no program to compare.
 //
 // It fails with the tags of write and of validate, and with obj.TagExeWriteFailed
 // when the program cannot get its name.
-func (h *handedOver) nativeProgram(opts Options, write func(Options) error, res *Result) error {
+func (h *handedOver) nativeProgram(opts Options, write func(Options) error, ask *stackAsk, res *Result) error {
 	name := opts.Output
 	opts.Output += uncheckedSuffix
 	defer func() { _ = os.Remove(opts.Output) }()
-	if err := write(opts); err != nil {
+	if err := write(opts); err != nil || ask.ended(res) {
 		return err
 	}
 	last := opts

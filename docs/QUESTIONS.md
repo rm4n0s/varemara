@@ -8226,3 +8226,19 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **A freestanding program without a handler has one diagnostic**, that of the target, and not SP-9 too.
 
 **If you choose otherwise.** `panicPlace` and `panicAgain` in `std/runtime/panic.vare` and `panic_hosted.vare` decide about the place and about the threads; `noMemory` in `internal/profile/handler.go` about the memory.
+
+## 1205. How much stack a program uses, natively (2026-12-22, step 31.5)
+
+**The question.** The step says that the path of a panic is part of every path. It does not say what happens with a panic of the handler, what is counted at the start of a program and of a thread, and what `varemara stack` says of a program that calls the library's allocators, which call each other.
+
+**What I chose.**
+- **The path of a panic goes on into the handler, and a check that fails there is counted to the end of the program**: the runtime stops the program there, and that takes stack. The checks of the few functions that stop it are not counted, since the same function would stop them.
+- **Every entry is counted from its caller's side**: its return address, and for `main` and a thread the `Context` (80 bytes) that the start puts on the stack in front of them. What the system puts there (the arguments, the environment, the frame of a signal) is named in the last line of the report as not counted.
+- **A thread has the functions of the library in its number** that run before and behind the function of the program. When that is where the deepest path goes, the path of the report shows it, from `runtime.threadMain` on.
+- **A call of a function value counts every function of that type**, so a cycle that cannot happen gives `no limit` too. The library has some: `mem.Locked` and `mem.Arena` work over any allocator. **An arena of a program with the profile therefore asks only the heap or the pages for a further chunk**, and one over another allocator has its first chunk and no other; so a program with an arena has a number. `mem.Locked` and the comparison of values in interfaces still have none; step 31.8 looks at the library.
+- **`reflect.Value.Call` has no number on purpose**: nobody knows what it calls. SP-11 refuses it with the profile, and without it the report says `no limit`.
+- **The numbers of the assembly functions of the runtime** are read from their code (none of them pushes, but the start of a thread) and compared by `TestStackUsed`, which measures whole programs. No test measures one of them alone.
+- **The start of a program looks at `VAREMARA_TEST_STACK`** in every hosted program, as it looks at `VAREMARA_PRINT_FD`: one more name in the environment to compare with, and about 300 bytes of code.
+- **`varemara stack` and `-stack-limit` with a sanitizer are refused**, with the tag `StackSanitized`.
+
+**If you choose otherwise.** What is counted is in `work`, `again` and `threads` of `internal/profile/stack.go`; the chunks of an arena are in `more` of `std/runtime/arena.vare`.

@@ -26,6 +26,7 @@ const (
 // rt_sigreturn, in assembly.
 //
 //vare:extern vr_sigreturn
+//vare:stack 0
 func sigreturn()
 
 // A kernelAction is struct sigaction as the system call rt_sigaction takes it,

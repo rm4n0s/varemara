@@ -40,6 +40,7 @@ type SpawnCall struct {
 // vet:borrow calls
 //
 //vare:extern vr_spawn
+//vare:stack 0
 func spawn0(calls *SpawnCall, n uintptr) int
 
 // osSpawn starts a process that does the operations and runs the program. The

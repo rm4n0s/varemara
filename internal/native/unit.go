@@ -22,6 +22,7 @@ type unit struct {
 	funcs  []*lower.Func
 	starts []int // where the code of each function starts and ends in buf
 	ends   []int
+	stacks []amd64.Frame // how much stack each takes
 	buf    amd64.Buf
 	// With debug information: what the generator noted, and how much of it
 	// belongs to each function (the end of each).
@@ -49,6 +50,7 @@ func (u *unit) write(g *amd64.Gen, debug bool) error {
 			return err
 		}
 		u.ends = append(u.ends, g.Buf.Len())
+		u.stacks = append(u.stacks, g.Stack)
 		if debug {
 			u.lineEnds = append(u.lineEnds, len(g.Notes.Lines))
 			u.frameEnds = append(u.frameEnds, len(g.Notes.Frame))
@@ -113,6 +115,9 @@ func (l *linker) code(p *lower.Program, workers int) error {
 		text = append(text, u.buf.Code...)
 		for i, f := range u.funcs {
 			l.define(f, at+u.starts[i], at+u.ends[i])
+			if l.facts != nil {
+				l.facts.Funcs = append(l.facts.Funcs, FuncFacts{Func: f, Symbol: l.symbols[l.ids[f]].name, Stack: u.stacks[i]})
+			}
 			if l.debug != nil {
 				l.note(u, i, f, at)
 			}

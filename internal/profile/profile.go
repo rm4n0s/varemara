@@ -50,6 +50,7 @@ func Check(p Program, diags *source.Diagnostics) {
 	c := newChecker(p, diags)
 	c.startup()
 	c.recursion()
+	c.bodyless()
 	c.source()
 	c.noHandler()
 }

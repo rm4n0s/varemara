@@ -225,29 +225,17 @@ func (c *checker) askingRuntime() map[*Node]bool {
 // parameter of what new, make and free are.
 func (c *checker) takeAllocators() map[source.Pos]bool {
 	taking := map[source.Pos]bool{}
-	for _, pkg := range c.prog.Packages {
-		if pkg.Info == nil || pkg.Path == lower.RuntimePath {
-			continue
+	eachFunc(c.prog.Packages, func(pkg Package, d *ast.FuncDecl, fn *types.Func) {
+		if pkg.Path == lower.RuntimePath || !c.reached[d.Name.Pos()] || fn.Signature() == nil {
+			return
 		}
-		for _, f := range pkg.Files {
-			for _, decl := range f.Decls {
-				d, ok := decl.(*ast.FuncDecl)
-				if !ok || !c.reached[d.Name.Pos()] {
-					continue
-				}
-				fn, ok := pkg.Info.Defs[d.Name].(*types.Func)
-				if !ok || fn.Signature() == nil {
-					continue
-				}
-				params := fn.Signature().Params()
-				for i := range params.Len() {
-					if isAllocator(params.At(i).Type()) {
-						taking[d.Name.Pos()] = true
-					}
-				}
+		params := fn.Signature().Params()
+		for i := range params.Len() {
+			if isAllocator(params.At(i).Type()) {
+				taking[d.Name.Pos()] = true
 			}
 		}
-	}
+	})
 	return taking
 }
 

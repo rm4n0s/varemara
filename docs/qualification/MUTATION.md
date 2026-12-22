@@ -207,18 +207,18 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/checked.go#14` | `returns zero values` | The checked mode gives every label that it makes a place, so FinishLabels has no error for it |
 | `internal/native/amd64/checked.go#29` | `0 to 1` | The place of the address for a result is set before it is read |
 | `internal/native/amd64/checked.go#46` | `8 to 7` | The place gets a whole number of 8 bytes, so 7 take as much room as 8 |
-| `internal/native/amd64/checked.go#90` | `16 to 17` | An alignment is a power of two: 16 or 32 |
-| `internal/native/amd64/checked.go#97` | `1 to 0` | Every type has an alignment of 1 or more |
-| `internal/native/amd64/checked.go#99` | `8 to 7` | The place gets a whole number of 8 bytes, so 7 take as much room as 8 |
-| `internal/native/amd64/checked.go#131` | `1 to 2` | Only words of 8 bytes stand before it in the frame, so an alignment of 2 changes nothing |
-| `internal/native/amd64/checked.go#666` | `the condition is true` | For 64 bits the number is 0 less 1 in Go too, which is the same as before, and 32 is the next smaller width |
-| `internal/native/amd64/checked.go#669` | `< to <=` | For 64 bits the number is 0 less 1 in Go too, which is the same as before, and 32 is the next smaller width |
-| `internal/native/amd64/checked.go#670` | `64 to 65` | For 64 bits the number is 0 less 1 in Go too, which is the same as before, and 32 is the next smaller width |
-| `internal/native/amd64/checked.go#671` | `64 to 63` | For 64 bits the number is 0 less 1 in Go too, which is the same as before, and 32 is the next smaller width |
-| `internal/native/amd64/checked.go#679` | `the condition is true` | For 64 bits the limit is 2^63 or 2^64, and a float64 has no number that is 1 below it: it stays; 32 is the next smaller width |
-| `internal/native/amd64/checked.go#682` | `< to <=` | For 64 bits the limit is 2^63 or 2^64, and a float64 has no number that is 1 below it: it stays; 32 is the next smaller width |
-| `internal/native/amd64/checked.go#683` | `64 to 65` | For 64 bits the limit is 2^63 or 2^64, and a float64 has no number that is 1 below it: it stays; 32 is the next smaller width |
-| `internal/native/amd64/checked.go#684` | `64 to 63` | For 64 bits the limit is 2^63 or 2^64, and a float64 has no number that is 1 below it: it stays; 32 is the next smaller width |
+| `internal/native/amd64/checked.go#94` | `16 to 17` | An alignment is a power of two: 16 or 32 |
+| `internal/native/amd64/checked.go#101` | `1 to 0` | Every type has an alignment of 1 or more |
+| `internal/native/amd64/checked.go#103` | `8 to 7` | The place gets a whole number of 8 bytes, so 7 take as much room as 8 |
+| `internal/native/amd64/checked.go#135` | `1 to 2` | Only words of 8 bytes stand before it in the frame, so an alignment of 2 changes nothing |
+| `internal/native/amd64/checked.go#671` | `the condition is true` | For 64 bits the number is 0 less 1 in Go too, which is the same as before, and 32 is the next smaller width |
+| `internal/native/amd64/checked.go#674` | `< to <=` | For 64 bits the number is 0 less 1 in Go too, which is the same as before, and 32 is the next smaller width |
+| `internal/native/amd64/checked.go#675` | `64 to 65` | For 64 bits the number is 0 less 1 in Go too, which is the same as before, and 32 is the next smaller width |
+| `internal/native/amd64/checked.go#676` | `64 to 63` | For 64 bits the number is 0 less 1 in Go too, which is the same as before, and 32 is the next smaller width |
+| `internal/native/amd64/checked.go#684` | `the condition is true` | For 64 bits the limit is 2^63 or 2^64, and a float64 has no number that is 1 below it: it stays; 32 is the next smaller width |
+| `internal/native/amd64/checked.go#687` | `< to <=` | For 64 bits the limit is 2^63 or 2^64, and a float64 has no number that is 1 below it: it stays; 32 is the next smaller width |
+| `internal/native/amd64/checked.go#688` | `64 to 65` | For 64 bits the limit is 2^63 or 2^64, and a float64 has no number that is 1 below it: it stays; 32 is the next smaller width |
+| `internal/native/amd64/checked.go#689` | `64 to 63` | For 64 bits the limit is 2^63 or 2^64, and a float64 has no number that is 1 below it: it stays; 32 is the next smaller width |
 | `internal/native/amd64/code32.go#33` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/code32.go#55` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/code32.go#100` | `\| to &` | opA does not look at the two flags |
@@ -324,10 +324,10 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/expr.go#27` | `the condition is false` | Nobody asks for the value of a float or of a struct here, and a conversion from a float does not keep the bits |
 | `internal/native/amd64/expr.go#45` | `the condition is false` | The value that is converted was asked before whether it is an integer, and a float is converted by toInt |
 | `internal/native/amd64/expr.go#47` | `\|\| to &&` | The value that is converted was asked before whether it is an integer, and a float is converted by toInt |
-| `internal/native/amd64/expr.go#113` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/expr.go#312` | `the condition is false` | The rule of the signs holds only for a shift to the right of a number with a sign, so the next statement returns false too |
-| `internal/native/amd64/expr.go#338` | `0 to 1` | The rule has no second constant |
-| `internal/native/amd64/expr.go#367` | `0 to 1` | The rules have no second constant |
+| `internal/native/amd64/expr.go#114` | `returns zero values` | The value is the zero value already |
+| `internal/native/amd64/expr.go#313` | `the condition is false` | The rule of the signs holds only for a shift to the right of a number with a sign, so the next statement returns false too |
+| `internal/native/amd64/expr.go#339` | `0 to 1` | The rule has no second constant |
+| `internal/native/amd64/expr.go#368` | `0 to 1` | The rules have no second constant |
 | `internal/native/amd64/float.go#11` | `0 to 1` | The rule has no second constant |
 | `internal/native/amd64/float.go#166` | `the condition is true` | The largest number of 64 bits comes out of the shift too: 1<<64 is 0 |
 | `internal/native/amd64/float.go#169` | `< to <=` | The largest number of 64 bits comes out of the shift too: 1<<64 is 0 |
@@ -363,46 +363,46 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/gen.go#3` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/gen.go#10` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/gen.go#30` | `without the statement` | A generator of the checked mode never lets its buffer use them |
-| `internal/native/amd64/gen.go#39` | `without the statement` | Every label of the first writing has its place, and the second one makes its own |
-| `internal/native/amd64/gen.go#43` | `the condition is false` | Every label that the generator makes gets its place, so this does not fail |
-| `internal/native/amd64/gen.go#45` | `returns zero values` | Every label that the generator makes gets its place, so this does not fail |
-| `internal/native/amd64/gen.go#52` | `0 to 1` | Without notes nobody asks for the number, and with them it is set |
-| `internal/native/amd64/gen.go#62` | `0 to 1` | The place is set before anybody asks for it, by the function whose result is large |
-| `internal/native/amd64/gen.go#63` | `without the statement` | Every block takes its label off the list again |
-| `internal/native/amd64/gen.go#67` | `without the statement` | A function asks for its own variables alone |
-| `internal/native/amd64/gen.go#68` | `+ to -` | The map leads to the place of each variable, also when the list moves to other memory |
-| `internal/native/amd64/gen.go#69` | `the condition is true` | The map leads to the place of each variable, also when the list moves to other memory |
-| `internal/native/amd64/gen.go#70` | `the condition is false` | The map leads to the place of each variable, also when the list moves to other memory |
-| `internal/native/amd64/gen.go#71` | `< to >=` | The map leads to the place of each variable, also when the list moves to other memory |
-| `internal/native/amd64/gen.go#72` | `< to <=` | The map leads to the place of each variable, also when the list moves to other memory |
-| `internal/native/amd64/gen.go#73` | `without the statement` | The map leads to the place of each variable, also when the list moves to other memory |
+| `internal/native/amd64/gen.go#40` | `without the statement` | Every label of the first writing has its place, and the second one makes its own |
+| `internal/native/amd64/gen.go#44` | `the condition is false` | Every label that the generator makes gets its place, so this does not fail |
+| `internal/native/amd64/gen.go#46` | `returns zero values` | Every label that the generator makes gets its place, so this does not fail |
+| `internal/native/amd64/gen.go#53` | `0 to 1` | Without notes nobody asks for the number, and with them it is set |
+| `internal/native/amd64/gen.go#63` | `0 to 1` | The place is set before anybody asks for it, by the function whose result is large |
+| `internal/native/amd64/gen.go#64` | `without the statement` | Every block takes its label off the list again |
+| `internal/native/amd64/gen.go#68` | `without the statement` | A function asks for its own variables alone |
+| `internal/native/amd64/gen.go#69` | `+ to -` | The map leads to the place of each variable, also when the list moves to other memory |
+| `internal/native/amd64/gen.go#70` | `the condition is true` | The map leads to the place of each variable, also when the list moves to other memory |
+| `internal/native/amd64/gen.go#71` | `the condition is false` | The map leads to the place of each variable, also when the list moves to other memory |
+| `internal/native/amd64/gen.go#72` | `< to >=` | The map leads to the place of each variable, also when the list moves to other memory |
+| `internal/native/amd64/gen.go#73` | `< to <=` | The map leads to the place of each variable, also when the list moves to other memory |
 | `internal/native/amd64/gen.go#74` | `without the statement` | The map leads to the place of each variable, also when the list moves to other memory |
-| `internal/native/amd64/gen.go#102` | `0x7fffffff to 2147483648` | The number is replaced when the size of the frame is known |
-| `internal/native/amd64/gen.go#103` | `0x7fffffff to 2147483646` | The number is replaced when the size of the frame is known |
-| `internal/native/amd64/gen.go#109` | `0x7fffffff to 2147483646` | The number is replaced when the size of the frame is known |
-| `internal/native/amd64/gen.go#117` | `8 to 7` | The end of a place is rounded up to a multiple of 8 bytes |
-| `internal/native/amd64/gen.go#124` | `the condition is false` | What is written then is thrown away, and the function is written once more |
-| `internal/native/amd64/gen.go#181` | `the condition is true` | No feature needs another one when there is none |
-| `internal/native/amd64/gen.go#184` | `0 to 1` | The feature with the number 1 brings no others |
-| `internal/native/amd64/gen.go#205` | `> to >=` | What has just the size of the limit is over it with its alignment |
-| `internal/native/amd64/gen.go#211` | `returns zero values` | The function ends with an error then |
-| `internal/native/amd64/gen.go#221` | `1 to 0` | Every type has an alignment of at least 1 |
-| `internal/native/amd64/gen.go#226` | `16 to 17` | Every alignment is a power of 2 |
-| `internal/native/amd64/gen.go#243` | `1 to 2` | The number is only asked for being below 0 |
-| `internal/native/amd64/gen.go#255` | `1 to 2` | The number is only asked for being below 0 |
-| `internal/native/amd64/gen.go#328` | `8 to 7` | The place gets a whole number of 8 bytes, so 7 take as much room as 8 |
-| `internal/native/amd64/gen.go#341` | `the condition is true` | Nothing is written for no bytes |
-| `internal/native/amd64/gen.go#344` | `> to >=` | Nothing is written for no bytes |
-| `internal/native/amd64/gen.go#353` | `0 to 1` | Without notes nothing is cut off |
-| `internal/native/amd64/gen.go#354` | `0 to 1` | Without notes nothing is cut off |
-| `internal/native/amd64/gen.go#355` | `0 to 1` | Without notes nothing is cut off |
-| `internal/native/amd64/gen.go#374` | `1 to 2` | Every number below 0 says that there is none |
-| `internal/native/amd64/gen.go#385` | `< to <=` | The scope has no code then, which the last condition finds |
-| `internal/native/amd64/gen.go#396` | `1 to 0` | The first one is not behind the end of the block, so the loop goes on from it |
-| `internal/native/amd64/insts.go#502` | `0 to 1` | The bytes that move up overwrite it |
-| `internal/native/amd64/insts.go#520` | `>= to >` | The address of an operand is never the first byte of an instruction |
-| `internal/native/amd64/insts.go#578` | `9 to 10` | Nobody asks for a width behind 8 bytes |
-| `internal/native/amd64/insts.go#582` | `9 to 10` | Nobody asks for a width behind 8 bytes |
+| `internal/native/amd64/gen.go#75` | `without the statement` | The map leads to the place of each variable, also when the list moves to other memory |
+| `internal/native/amd64/gen.go#103` | `0x7fffffff to 2147483648` | The number is replaced when the size of the frame is known |
+| `internal/native/amd64/gen.go#104` | `0x7fffffff to 2147483646` | The number is replaced when the size of the frame is known |
+| `internal/native/amd64/gen.go#110` | `0x7fffffff to 2147483646` | The number is replaced when the size of the frame is known |
+| `internal/native/amd64/gen.go#119` | `8 to 7` | The end of a place is rounded up to a multiple of 8 bytes |
+| `internal/native/amd64/gen.go#126` | `the condition is false` | What is written then is thrown away, and the function is written once more |
+| `internal/native/amd64/gen.go#186` | `the condition is true` | No feature needs another one when there is none |
+| `internal/native/amd64/gen.go#189` | `0 to 1` | The feature with the number 1 brings no others |
+| `internal/native/amd64/gen.go#210` | `> to >=` | What has just the size of the limit is over it with its alignment |
+| `internal/native/amd64/gen.go#216` | `returns zero values` | The function ends with an error then |
+| `internal/native/amd64/gen.go#226` | `1 to 0` | Every type has an alignment of at least 1 |
+| `internal/native/amd64/gen.go#231` | `16 to 17` | Every alignment is a power of 2 |
+| `internal/native/amd64/gen.go#248` | `1 to 2` | The number is only asked for being below 0 |
+| `internal/native/amd64/gen.go#260` | `1 to 2` | The number is only asked for being below 0 |
+| `internal/native/amd64/gen.go#333` | `8 to 7` | The place gets a whole number of 8 bytes, so 7 take as much room as 8 |
+| `internal/native/amd64/gen.go#346` | `the condition is true` | Nothing is written for no bytes |
+| `internal/native/amd64/gen.go#349` | `> to >=` | Nothing is written for no bytes |
+| `internal/native/amd64/gen.go#358` | `0 to 1` | Without notes nothing is cut off |
+| `internal/native/amd64/gen.go#359` | `0 to 1` | Without notes nothing is cut off |
+| `internal/native/amd64/gen.go#360` | `0 to 1` | Without notes nothing is cut off |
+| `internal/native/amd64/gen.go#379` | `1 to 2` | Every number below 0 says that there is none |
+| `internal/native/amd64/gen.go#390` | `< to <=` | The scope has no code then, which the last condition finds |
+| `internal/native/amd64/gen.go#401` | `1 to 0` | The first one is not behind the end of the block, so the loop goes on from it |
+| `internal/native/amd64/insts.go#507` | `0 to 1` | The bytes that move up overwrite it |
+| `internal/native/amd64/insts.go#525` | `>= to >` | The address of an operand is never the first byte of an instruction |
+| `internal/native/amd64/insts.go#583` | `9 to 10` | Nobody asks for a width behind 8 bytes |
+| `internal/native/amd64/insts.go#587` | `9 to 10` | Nobody asks for a width behind 8 bytes |
 | `internal/native/amd64/insts_simd.go#1` | `1 to 2` | Each mark still has bits of its own above the opcode, and nothing else asks where they are |
 | `internal/native/amd64/insts_simd.go#4` | `32 to 33` | Each mark still has bits of its own above the opcode, and nothing else asks where they are |
 | `internal/native/amd64/insts_simd.go#1097` | `\| to &` | Only methods of its own write the instruction, and they do not ask whether it takes a number or a register |
@@ -554,9 +554,9 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/unit.go#2` | `64 to 63` | How the functions are divided into units changes no byte of the program |
 | `internal/native/unit.go#4` | `without the statement` | With debug information the next lines give the generator new notes, and without it no unit has any |
 | `internal/native/unit.go#5` | `the condition is true` | The notes are only read with debug information |
-| `internal/native/unit.go#38` | `== to !=` | How the functions are divided into units changes no byte of the program |
-| `internal/native/unit.go#44` | `without the statement` | A generator that no unit waits for does nothing |
-| `internal/native/unit.go#61` | `+ to -` | The size is only the room that the code starts with: it grows when it needs more |
+| `internal/native/unit.go#39` | `== to !=` | How the functions are divided into units changes no byte of the program |
+| `internal/native/unit.go#45` | `without the statement` | A generator that no unit waits for does nothing |
+| `internal/native/unit.go#62` | `+ to -` | The size is only the room that the code starts with: it grows when it needs more |
 | `internal/obj/elf.go#54` | `the condition is true` | The places in a file only grow, so there are 0 or more bytes to add, and 0 bytes change nothing |
 | `internal/obj/elf.go#57` | `> to >=` | When nothing is missing, 0 bytes are added |
 | `internal/obj/elf.go#91` | `0 to 1` | The number of segments is 0 in an object file and 4 or 5 in an executable, never 1 |

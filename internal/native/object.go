@@ -37,7 +37,7 @@ func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.U
 // Checked, Rules and Linking.
 func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 	l := newLinker()
-	l.unit, l.cpu, l.debug, l.checked, l.rules = true, opts.CPU, opts.Debug, opts.Checked, opts.Rules
+	l.unit, l.cpu, l.debug, l.checked, l.rules, l.facts = true, opts.CPU, opts.Debug, opts.Checked, opts.Rules, opts.Facts
 	l.number(p)
 	objects, err := l.addFeatures(p, Objects{}, 0, "")
 	if err != nil {

@@ -1565,7 +1565,7 @@ VR-1398	16.1	front	in force	`-cover`, `-covermode statement\|decision\|mcdc`, `-
 VR-1399	16.1	front	in force	`-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4); refused with `-cpu` and with `-debug`
 VR-1400	16.1	front	in force	`-strict-c` | through C, which keeps the rules of strict C (§22.11); refused with `-backend native` and with `-cpu`
 VR-1401	16.1	front	in force	`-profile safety` | check the rules of the safety profile (§22.8)
-VR-1402	16.1	front	in force	`-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9)
+VR-1402	16.1	front	in force	`-stack-limit <bytes>` | `build` and `run`: fail when an entry of the program can use more stack (§22.9)
 VR-1403	16.1	front	in force	`-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9)
 VR-1404	16.1	front	in force	`-manifest <file>` | write every input of the build with its hash, the flags and the outputs (§22.12)
 VR-1405	16.1	front	in force	`-lib static\|shared` | build a library with a header of C, not a program (§23.3)
@@ -2189,7 +2189,7 @@ VR-2022	22.8	front	in force	SP-9 | The program declares a panic handler (§22.10
 VR-2023	22.8	both	in force	SP-10 | A pointer is looked at before it is used: with the profile the compiler adds a check, and a nil pointer is the panic `nil pointer`. Without the profile it is not checked (§11.5) | a check in the program, with both backends
 VR-2024	22.8	front	in force	SP-11 | No call through `reflect` (§24.6): the compiler could not know what is called | by the compiler
 VR-2025	22.8	front	in force	The directive `//vare:startup` stands above a function, one without type parameters that is no method, no `init` and not `main`; it takes no argument.
-VR-2026	22.8	front	in force	`//vare:stack <bytes>` stands above a function without a body (§14.1).
+VR-2026	22.8	front	in force	`//vare:stack <bytes>` stands above a function without a body (§14.1), and says how many bytes of the stack it uses, its return address left out.
 VR-2027	22.8	front	in force	A package of the library is in the profile when all of it passes.
 VR-2028	22.8	front	in force	`std/README.md` says which are, and for the others which rule they break.
 VR-2029	22.8	front	in force	A program with the profile that imports one of the others gets the diagnostics of that package's lines.
@@ -2204,7 +2204,7 @@ VR-2037	22.9	c	in force	The compiler asks it for them (`-fstack-usage` of gcc an
 VR-2038	22.9	c	in force	The number is an upper limit as far as the C compiler's numbers are right;
 VR-2039	22.9	c	in force	a function whose frame the C compiler calls dynamic has no limit.
 VR-2040	22.9	front	in force	The path of a panic to the handler (§22.10) is part of every path that can panic.
-VR-2041	22.9	front	in force	`-stack-limit <bytes>` fails a build in which an entry needs more.
+VR-2041	22.9	front	in force	`-stack-limit <bytes>`, a flag of `build` and `run`, fails a build in which an entry can need more, or has no limit: a diagnostic at the entry says how much, with the deepest path.
 VR-2042	22.9	front	in force	For a tool that works such times out from the executable, `-flow <file>` writes what the compiler knows and that tool does not (`FLOW.md` has the format, which is JSON):
 VR-2043	22.9	front	in force	every function with its symbol, its address and its size, and the file and line of its source;
 VR-2044	22.9	front	in force	every call with the address of its instruction and the function that it calls;
@@ -3381,7 +3381,7 @@ VR-3214	22.8	front	in force	A `main` whose start has no assignment to `context.a
 VR-3215	22.8	front	in force	The entry function of a freestanding program, which has no `main`, calls its start functions and then `runtime.SealStart()`, in the source, and a program that never calls it is the diagnostic `no call of runtime.SealStart`.
 VR-3216	22.8	both	in force	From then on the runtime refuses, as SP-1 says, also when the program asks the heap behind another name, which the compiler does not find.
 VR-3217	22.8	both	in force	Giving memory back is allowed, and a block of the heap or of the pages that is made smaller stays where it is.
-VR-3218	22.8	both	in force	`mem.NewArena` takes its first chunk when it is called, `context.temp` before `main`, and a thread that is started has the first chunk of its own `context.temp`, the memory of its start and, with the C library, the table that the threads wait with, from the function that starts it.
+VR-3218	22.8	both	in force	`mem.NewArena` and `Arena.Init` take the first chunk when they are called, `context.temp` before `main`, and a thread that is started has the first chunk of its own `context.temp`, the memory of its start and, with the C library, the table that the threads wait with, from the function that starts it.
 VR-3219	22.8	front	in force	The packages of the library that import `unsafe` need no line, since the compiler has their list, which is the column `unsafe` of `std/README.md`.
 VR-3220	22.8	front	in force	it names the packages of the modules that the program needs too, and such a line of another module allows nothing.
 VR-3221	22.8	front	in force	An error is dropped where a call stands in an assignment or a declaration and the place of its error is `_`.
@@ -3403,3 +3403,10 @@ VR-3236	22.10	front	in force	**The directive** stands above a function that is n
 VR-3237	13.1	front	in force	The function `vr_os_panic` that a program of version 0.2 supplied is one like any other, which nothing calls.
 VR-3238	22.10	front	in force	The last two are checked for every program with a handler, with or without a profile; each place that asks for memory is told where the handler, or a function of the program that it calls, does so, with the way there.
 VR-3239	22.10	front	in force	**`//vare:noreturn`** stands above a function without a body and without a result, into which the compiler does not see; in the library `runtime.Exit` and `os.Exit` have it.
+VR-3240	22.9	native	in force	The number of `main` and of a thread has the `Context` in it that the start of the program, or of the thread, puts on the stack.
+VR-3241	22.9	front	in force	A call of a function value, or of a method of an interface, counts as SP-2 counts it, and a deferred call too.
+VR-3242	22.9	front	in force	A function without a body counts with its `//vare:stack`, and a program that calls one without it has no limit, with the name of that function.
+VR-3243	22.8	both	in force	A further chunk of an arena comes from the heap or the pages of the system, which refuse it then; an arena over another allocator has its first chunk and no other, so that its calls have an end (SP-2).
+VR-3244	22.9	front	in force	A thread is every function that `thread.Start`, or another function of the library that starts a thread, may be given.
+VR-3245	22.8	front	in force	A function that a program without an operating system supplies to the runtime (§13.1) is declared by the program too, with `//vare:extern vr_os_yield` and its number, and SP-3 asks for that.
+VR-3246	16.1	both	in force	how far down something else was written, counted from where `varemara stack` counts (§22.9).

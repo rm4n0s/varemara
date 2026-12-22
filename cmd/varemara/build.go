@@ -62,6 +62,10 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	if command != "build" {
 		fs.String("coverprofile", "", "")
 	}
+	limit := new(string)
+	if command == "build" || command == "run" {
+		limit = fs.String("stack-limit", "", "")
+	}
 	base := ""
 	switch command {
 	case "build":
@@ -92,6 +96,14 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	err := fs.Parse(args)
 	if err != nil {
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
+	}
+	if *limit != "" {
+		if opts.StackLimit, err = stackLimit(*limit); err != nil {
+			return opts, nil, err
+		}
+	}
+	if (command == "stack" || *limit != "") && (opts.Sanitize || opts.Threads) {
+		return opts, nil, errors.New(tagStackSanitized, "how much stack a program with a sanitizer uses is not known: the functions of the sanitizer are no part of the program", "command", command)
 	}
 	if *features != "" {
 		if opts.CPU, err = cpuFeatures(*features); err != nil {
@@ -216,7 +228,7 @@ func cpuFeatures(list string) (cpu.Features, error) {
 func freestandingFlags(command, base string, opts *build.Options) error {
 	freestanding := opts.Target == build.TargetFreestanding
 	switch {
-	case freestanding && command != "build":
+	case freestanding && command != "build" && command != "stack":
 		return errors.New(tagBuildUsage, "a freestanding program is built, and run by a machine or an emulator of one", "command", command)
 	case freestanding && (opts.Sanitize || opts.Threads):
 		return errors.New(tagBuildUsage, "the sanitizers need an operating system", "command", command)

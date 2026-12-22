@@ -1,0 +1,141 @@
+package e2e
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
+)
+
+var (
+	stackMain     = regexp.MustCompile(`(?m)^main +([0-9]+) `)
+	stackNoLimit  = regexp.MustCompile(`(?m)^main +no limit: `)
+	stackMeasured = regexp.MustCompile(`(?m)^stack: ([0-9]+) bytes$`)
+	caseOfNames   = regexp.MustCompile(`(?m)^\tcase "([a-zA-Z0-9]+)":$`)
+)
+
+// testedStack is how many bytes of the stack a program gets the pattern on: more than
+// any of the programs uses.
+const testedStack = 300000
+
+// stackPrograms returns the directories of the programs that ask for the safety profile,
+// with the arguments that they run with: those of testdata/run, and the two of
+// testdata/build that end in a panic of the kind that their argument names.
+func stackPrograms(t *testing.T) map[string][]string {
+	t.Helper()
+	programs := map[string][]string{}
+	mods, err := filepath.Glob("../../testdata/run/*/vare.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mod := range mods {
+		text, err := os.ReadFile(mod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(text, []byte("\nprofile safety\n")) {
+			programs[filepath.Dir(mod)] = []string{""}
+		}
+	}
+	for _, dir := range []string{"../../testdata/build/nil", "../../testdata/build/handler"} {
+		text, err := os.ReadFile(filepath.Join(dir, "main.vare"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range caseOfNames.FindAllSubmatch(text, -1) {
+			programs[dir] = append(programs[dir], string(m[1]))
+		}
+	}
+	return programs
+}
+
+// TestStackUsed: the stack that a program really uses is not more than "varemara stack"
+// says. The start of the program writes a pattern below itself, and its end says how far
+// down something else was written (VAREMARA_TEST_STACK).
+//
+// covers: VR-2035 VR-2062 VR-3240 VR-3246
+func TestStackUsed(t *testing.T) {
+	if !testutil.Native() {
+		t.Skip("the native backend writes no program for this machine")
+	}
+	compiler := testutil.BuildCompiler(t)
+	for _, v := range []struct {
+		name  string
+		flags []string
+	}{
+		{"native", []string{"-backend", "native"}},
+		{"native-checked", []string{"-backend", "native", "-checked"}},
+	} {
+		t.Run(v.name, func(t *testing.T) {
+			for dir, args := range stackPrograms(t) {
+				t.Run(filepath.Base(dir), func(t *testing.T) {
+					t.Parallel()
+					compareStack(t, compiler, dir, args, v.flags)
+				})
+			}
+		})
+	}
+}
+
+// withoutLimit has the programs whose main has no limit, for a cycle of calls in the
+// library: an allocator of mem that works over another one may work over itself, and so
+// may the comparison of two values in interfaces.
+var withoutLimit = []string{"31.2-threads", "31.2-late-thread", "handler"}
+
+// compareStack compares the number of the report with the stack that the program uses
+// with each of the arguments.
+func compareStack(t *testing.T, compiler, dir string, args, flags []string) {
+	t.Helper()
+	report, err := exec.Command(compiler, append(append([]string{"stack"}, flags...), dir)...).Output()
+	if err != nil {
+		t.Fatalf("varemara stack: %v", err)
+	}
+	if slices.Contains(withoutLimit, filepath.Base(dir)) {
+		if !stackNoLimit.Match(report) {
+			t.Errorf("main has a limit now: take the program off the list\n%s", report)
+		}
+		return
+	}
+	m := stackMain.FindSubmatch(report)
+	if m == nil {
+		t.Fatalf("the report has no number for main:\n%s", report)
+	}
+	most, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if most > testedStack {
+		t.Fatalf("main can need %d bytes, more than the %d that the test looks at", most, testedStack)
+	}
+	bin := filepath.Join(t.TempDir(), "program")
+	if out, err := exec.Command(compiler, append(append([]string{"build", "-no-debug", "-no-cache", "-o", bin}, flags...), dir)...).CombinedOutput(); err != nil {
+		t.Fatalf("varemara build: %v\n%s", err, out)
+	}
+	for _, arg := range args {
+		cmd := exec.Command("timeout", append([]string{"-k", "5", "60", bin}, strings.Fields(arg)...)...)
+		cmd.Env = append(os.Environ(), "VAREMARA_TEST_STACK="+strconv.Itoa(testedStack))
+		out, err := cmd.CombinedOutput()
+		if cmd.ProcessState == nil {
+			t.Fatal(err)
+		}
+		m := stackMeasured.FindSubmatch(out)
+		if m == nil {
+			t.Fatalf("%s: the program does not say how much stack it used:\n%s", arg, out)
+		}
+		used, err := strconv.Atoi(string(m[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if used > most || used < 100 {
+			t.Errorf("%s: the program used %d bytes of the stack, and the report says %d at most", arg, used, most)
+		}
+		t.Logf("%s: %d of %d bytes", arg, used, most)
+	}
+}

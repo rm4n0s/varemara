@@ -42,6 +42,7 @@ type shapes struct {
 	// has it too. It is found out on the way, as in Gen.
 	wide, needWide bool
 
+	stack   Frame  // what the function that was written last takes
 	missing string // the first construct that has no shape
 }
 
@@ -100,6 +101,7 @@ func (s *shapes) write(f *lower.Func) {
 	b.MovRI(R11, math.MaxInt32) // the size of the frame is known at the end
 	sizeAt := b.Len() - 4
 	b.AluRR(SUB, W64, RSP, R11)
+	b.stack = depth{}
 	if s.wide {
 		b.MovRM(W64, R10, MemB(RBP, -8))
 	}
@@ -107,7 +109,9 @@ func (s *shapes) write(f *lower.Func) {
 	s.variables()
 	s.stmts(f.Body)
 	s.leave()
-	binary.LittleEndian.PutUint32(b.Code[sizeAt:], uint32((s.maxFrame+s.out+31)&^31-pushed))
+	size := (s.maxFrame + s.out + 31) &^ 31
+	s.stack = b.stack.frameOf(size, s.wide)
+	binary.LittleEndian.PutUint32(b.Code[sizeAt:], uint32(size-pushed))
 }
 
 // leave returns from the function.
@@ -115,6 +119,7 @@ func (s *shapes) leave() {
 	if s.wide {
 		s.buf.MovRM(W64, RSP, MemB(RBP, -8))
 		s.buf.Pop(RBP)
+		s.buf.stack.now += wordSize // it is the push of the prologue
 	} else {
 		s.buf.Leave()
 	}
@@ -576,6 +581,7 @@ func (s *shapes) value(e lower.Expr) {
 		s.convert(e)
 	case *lower.CPUFeatures:
 		b.CallSym(s.syms.Symbol(FeaturesFunc)) // its code says what it changes
+		b.stack.call(featuresPushes)
 	default:
 		s.lack("a value")
 	}

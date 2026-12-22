@@ -56,7 +56,6 @@ func startThread(run func(arg unsafe.Pointer), arg, fate, cancel unsafe.Pointer)
 		// The thread may run its first statement when the start of the program is
 		// over, so its temporary arena gets its first chunk now.
 		s.temp.Init(tempChunk, Heap())
-		s.temp.reserve()
 		osWaitReady()
 	}
 	c := currentContext()
@@ -90,9 +89,10 @@ func threadMain(arg unsafe.Pointer) {
 	// The temporary arena takes its first chunk when it is first used:
 	// a thread that needs none costs none.
 	var temp Arena
-	temp.Init(tempChunk, Heap())
 	if sealBuild() {
-		temp = s.temp
+		temp = s.temp // it has its first chunk
+	} else {
+		temp.Init(tempChunk, Heap())
 	}
 
 	c := currentContext()

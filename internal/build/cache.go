@@ -224,7 +224,7 @@ type entry struct {
 // uses no C, since what the C compiler reads is not known; a build that keeps what
 // it was made of must make it, and a library that a test gave is unknown.
 func openEntry(opts Options, path string) *entry {
-	if opts.Cache == "" || opts.Backend != BackendNative || opts.Loader.Layer != LayerLinux || opts.Keep != "" || opts.Loader.Std != nil {
+	if opts.Cache == "" || opts.Backend != BackendNative || opts.Loader.Layer != LayerLinux || opts.Keep != "" || opts.Stack || opts.Loader.Std != nil {
 		return nil
 	}
 	id := compilerID()
@@ -287,6 +287,11 @@ func entryName(opts Options, path, id string) string {
 		// (SPEC §22.8). The key of every other build is what it was; the line
 		// of a vare.mod is one of the inputs of the entry.
 		parts = append(parts, "profile", opts.Profile)
+	}
+	if opts.StackLimit > 0 {
+		// A build that another one with a larger limit passed (SPEC §22.9). The key
+		// of every other build is what it was.
+		parts = append(parts, "stack", opts.StackLimit)
 	}
 	if opts.Debug {
 		// A program with debug information is another one. The key of every

@@ -98,13 +98,13 @@ func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 
 // buildFreestanding writes the program natively: as an object file, or as an
 // executable when the options name its entry.
-func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, res *Result) error {
+func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, ask *stackAsk, res *Result) error {
 	opts.Timings.start(StageGenerate)
 	objects := append(assembly(pkgs), added.calls...)
 	if opts.Entry != "" {
 		exe := obj.ExeOptions{Base: opts.Base}
-		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
-		if err != nil {
+		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+		if err != nil || ask.nativeDone(res) {
 			return err
 		}
 		opts.Timings.start(StageWrite)
@@ -115,8 +115,8 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added
 		}
 		return writeExecutable(opts.Output, img, exe)
 	}
-	unit, err := native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
-	if err != nil {
+	unit, err := native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	if err != nil || ask.nativeDone(res) {
 		return err
 	}
 	units := []*obj.Unit{unit}

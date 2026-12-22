@@ -45,6 +45,9 @@ type Gen struct {
 	// processors have.
 	Checked bool
 
+	// Stack is how much stack the function that Func wrote last takes.
+	Stack Frame
+
 	// Rules is the table of the rewrite rules (SPEC §22.6). With Checked nothing
 	// asks it.
 	Rules  rewrite.Table
@@ -176,7 +179,9 @@ func (g *Gen) Func(f *lower.Func) error {
 	if g.Checked {
 		g.Buf.SetAVX(false)
 		g.shapes.buf, g.shapes.syms, g.shapes.check = &g.Buf, g.syms, g.check
-		return g.shapes.function(f)
+		err := g.shapes.function(f)
+		g.Stack = g.shapes.stack
+		return err
 	}
 	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
 	lines, frame, vars := g.Notes.mark()
@@ -248,6 +253,7 @@ func (g *Gen) write(f *lower.Func) {
 		b.AluRI(SUB, W64, RSP, 0x7fffffff)
 	}
 	sizeAt := b.Len() - 4
+	b.stack = depth{}
 	if g.wide {
 		b.MovMR(W64, MemB(RBP, g.alloc(8, 8)), R11)
 		g.Notes.rule(b.Len(), dwarf.RuleWide)
@@ -281,6 +287,7 @@ func (g *Gen) write(f *lower.Func) {
 		g.coldNow = false
 	}
 	size := (g.maxFrame + g.out + 15) &^ 15
+	g.Stack = b.stack.frameOf(size, g.wide)
 	if g.wide {
 		size = -size
 	}
@@ -295,6 +302,7 @@ func (g *Gen) leave() {
 		b.MovRM(W64, RSP, MemB(RBP, -8))
 		g.Notes.rule(b.Len(), dwarf.RulePushed)
 		b.Pop(RBP)
+		b.stack.now += wordSize // it is the push of the prologue
 	} else {
 		b.Leave()
 	}

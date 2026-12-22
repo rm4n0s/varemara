@@ -419,6 +419,9 @@ func TestCacheMemSites(t *testing.T) {
 	}
 	// The key of a build without positions is the one that the compiler made
 	// before there were any, so that the entries of the cache stay.
+	if entryName(Options{}, "app", id) == entryName(Options{StackLimit: 5000}, "app", id) || entryName(Options{StackLimit: 6000}, "app", id) == entryName(Options{StackLimit: 5000}, "app", id) {
+		t.Error("a program with -stack-limit has the entry of one with another limit, or without one")
+	}
 	abs, err := filepath.Abs("app")
 	if err != nil {
 		t.Fatal(err)

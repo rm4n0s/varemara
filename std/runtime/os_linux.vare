@@ -10,6 +10,7 @@ import "unsafe"
 // number from -4095 to -1 is an error number with its sign changed.
 //
 //vare:extern vr_syscall
+//vare:stack 0
 func rawSyscall(n, a, b, c, d, e, f uintptr) int
 
 // The numbers of the system calls that this file makes.
@@ -97,6 +98,7 @@ func osExit(code int32) {
 // profile of the counters of statements (cover_hosted.vare).
 func osExitNow(code int32) {
 	coverEnd()
+	sayStack()
 	for {
 		rawSyscall(sysExitGroup, uintptr(code), 0, 0, 0, 0, 0)
 	}
@@ -109,6 +111,7 @@ func osExitNow(code int32) {
 // vet:borrow buf
 //
 //vare:extern vr_jump_save
+//vare:stack 0
 func JumpSave(buf *JumpBuf) int32
 
 // Jump goes back to where JumpSave noted buf, in a function that has
@@ -118,6 +121,7 @@ func JumpSave(buf *JumpBuf) int32
 // vet:borrow buf
 //
 //vare:extern vr_jump
+//vare:stack 0
 func Jump(buf *JumpBuf, value int32)
 
 // osGetenv returns the value of the variable of the environment whose
@@ -148,12 +152,15 @@ func osGetenv(name *byte) *byte {
 }
 
 //vare:extern vr_memmove
+//vare:stack 0
 func memmove0(dst, src unsafe.Pointer, n uintptr)
 
 //vare:extern vr_memzero
+//vare:stack 0
 func memzero0(p unsafe.Pointer, n uintptr)
 
 //vare:extern vr_memcmp
+//vare:stack 0
 func memcmp0(a, b unsafe.Pointer, n uintptr) int
 
 // memMove copies n bytes from src to dst. The two may lie over each
@@ -336,6 +343,7 @@ func osCondBroadcast(c unsafe.Pointer) {
 func osCondDestroy(c unsafe.Pointer) {}
 
 //vare:extern vr_thread_start
+//vare:stack 8
 func threadStart0(stack unsafe.Pointer, size uintptr, arg unsafe.Pointer) int
 
 // threadStack is the size of the stack of a thread: what the C library gives

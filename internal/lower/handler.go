@@ -182,3 +182,17 @@ func (l *lowerer) mismatch(fn *Func, result Type, params []*Local) {
 			"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(result, paramTypes(params)))
 	}
 }
+
+// CanPanic reports whether the function has a Panic or a NilCheck of its own: a place
+// that can end the program. The Panics that stand for a place that the program cannot
+// get to count too.
+func CanPanic(fn *Func) bool {
+	found := false
+	eachStmt(fn.Body, func(s Stmt) {
+		switch s.(type) {
+		case *Panic, *NilCheck:
+			found = true
+		}
+	})
+	return found
+}

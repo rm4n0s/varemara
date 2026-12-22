@@ -276,6 +276,34 @@ func (check *Checker) noReturnDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signatur
 	}
 }
 
+// stackDecl checks the declaration of obj, a function with the directive dir,
+// "//vare:stack <bytes>" (SPEC §22.8): one of C or of assembly, which says how much
+// stack it uses.
+func (check *Checker) stackDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) {
+	at := fdecl.Name.Pos()
+	n, ok := stackBytes(strings.TrimSpace(dir.Args))
+	switch {
+	case !ok:
+		check.errorf(at, "//vare:stack takes the number of bytes that the function uses, its return address left out (found %q)", dir.Args)
+	case fdecl.Body != nil:
+		check.errorf(at, "the function %s has //vare:stack and a body: the compiler knows the stack of a function that it compiles (SPEC §22.8)", obj.name)
+	default:
+		obj.stack, obj.hasStack = n, true
+	}
+}
+
+// stackBytes returns the number that s is, up to 2^30.
+func stackBytes(s string) (int, bool) {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' || n > 1<<30/10 {
+			return 0, false
+		}
+		n = n*10 + int(s[i]-'0')
+	}
+	return n, s != ""
+}
+
 // CPUFeatures returns the features that //vare:cpu above the declaration of a
 // function names (SPEC §5.4): the function, and the literals in it, may use
 // their instructions. d may be nil.

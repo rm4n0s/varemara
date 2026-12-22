@@ -17,6 +17,7 @@ var (
 func rt0(c int32, v unsafe.Pointer) {
 	argc = c
 	argv = v
+	markStack(currentContext())
 	printInit()
 	osInit()
 	// Before any map is made.
@@ -28,10 +29,6 @@ func rt0(c int32, v unsafe.Pointer) {
 	context.allocator = Heap()
 	tempArena.Init(tempChunk, Heap())
 	context.temp = &tempArena
-	if sealBuild() {
-		// The start of main ends the memory of the system (startup.vare).
-		tempArena.reserve()
-	}
 	runMain()
 	osExit(0)
 }

@@ -1,0 +1,7 @@
+over the heap, while the program starts: 10
+over the pages: 10
+over an arena: 2
+a variable over an arena: 3
+after Reset: 2
+panic: memory asked of the system after the start
+route: main->chunks

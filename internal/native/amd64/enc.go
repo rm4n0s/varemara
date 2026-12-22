@@ -94,6 +94,7 @@ type Buf struct {
 	bits32  bool
 	avx     bool   // see SetAVX
 	vecLen  VecLen // see SetVecLen
+	stack   depth
 }
 
 // Len returns the number of bytes so far, which is the position of the next

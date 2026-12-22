@@ -58,10 +58,10 @@ const sigreturnExtern = "vr_sigreturn"
 // It is for a program that does not use C; writeObject is for the others. It
 // fails with the tags of native.Compile, with PackageReadFailed and with
 // ExeWriteFailed. A mistake in an assembly file is a diagnostic.
-func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, res *Result) error {
+func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, ask *stackAsk, res *Result) error {
 	opts.Timings.start(StageGenerate)
-	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
-	if err != nil {
+	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	if err != nil || ask.nativeDone(res) {
 		return err
 	}
 	opts.Timings.start(StageWrite)

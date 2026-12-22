@@ -125,6 +125,7 @@ func (g *Gen) value(e lower.Expr) {
 		g.vecBits(e)
 	case *lower.CPUFeatures:
 		g.Buf.CallSym(g.syms.Symbol(FeaturesFunc)) // its code says what it changes
+		g.Buf.stack.call(featuresPushes)
 	default:
 		g.notYet("a value")
 	}

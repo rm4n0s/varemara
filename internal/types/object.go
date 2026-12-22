@@ -217,6 +217,8 @@ type Func struct {
 	startup  bool       // it is declared with //vare:startup: it runs while the program starts
 	handler  bool       // it is declared with //vare:panic: the runtime calls it for a panic
 	noReturn bool       // it is declared with //vare:noreturn: it never returns
+	hasStack bool       // it is declared with //vare:stack
+	stack    int        // the number of bytes there
 	generic  *generic   // for a function with type parameters: its declaration and its instances
 	inst     *Instance  // for an instance of a generic function: its type arguments and its copy of the declaration
 	tags     []*TagName // the tags after cant (SPEC §9.2); an instance has those of its generic function
@@ -269,6 +271,11 @@ func (f *Func) Startup() bool { return f.startup }
 // NoReturn reports whether the function is declared with //vare:noreturn (SPEC
 // §22.10): it never returns.
 func (f *Func) NoReturn() bool { return f.noReturn }
+
+// Stack returns how many bytes of the stack the function uses, as the directive
+// //vare:stack above it says (SPEC §22.8), and whether it has one. The compiler does not
+// see into such a function.
+func (f *Func) Stack() (bytes int, ok bool) { return f.stack, f.hasStack }
 
 // String describes the function for a message.
 func (f *Func) String() string { return "function " + f.name }

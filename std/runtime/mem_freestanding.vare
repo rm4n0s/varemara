@@ -94,3 +94,6 @@ func cMemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer {
 func cMemcmp(a, b unsafe.Pointer, n uintptr) int32 {
 	return int32(memCompare(a, b, n))
 }
+
+// systemAlloc returns nil: there is no system that could give memory (Arena.Init).
+func systemAlloc(a Allocator, size uintptr) unsafe.Pointer { return nil }

@@ -23,6 +23,9 @@ const (
 	linkHash  = "hash"
 )
 
+// LinkFunc is what the keys of the calls of a function value start with.
+const LinkFunc = "func "
+
 // linkedType is a type that has a number for the keys.
 type linkedType struct {
 	typ types.Type
@@ -52,7 +55,7 @@ func (l *lowerer) funcLink(sig *types.Signature) string {
 	if !l.opts.Links {
 		return ""
 	}
-	return l.linkKey("func ", sig.WithoutReceiver())
+	return l.linkKey(LinkFunc, sig.WithoutReceiver())
 }
 
 // methodLink returns the key of the calls of the method with the name given of

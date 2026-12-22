@@ -3,13 +3,14 @@ package profile
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/types"
 )
 
-// SP-6, SP-7, SP-8 and SP-11 (SPEC §22.8): what the source of a program says by
+// SP-3, SP-6, SP-7, SP-8 and SP-11 (SPEC §22.8): what the source of a program says by
 // itself. Only the functions that the program reaches are looked at, and what gives
 // the variables of its packages their values; an import counts in every package that
 // goes into the program. SP-5 is a flag, which the build looks at.
@@ -36,6 +37,34 @@ func (c *checker) source() {
 				}
 				c.sourceNode(decl, pkg.Info)
 			}
+		}
+	}
+}
+
+// hookPrefix is the start of the names of the functions that a program without an
+// operating system supplies to the runtime (SPEC §13.1).
+const hookPrefix = "vr_os_"
+
+// bodyless reports SP-3: a function without a body that the program calls says how much
+// stack it uses. One that the program supplies to the runtime is declared there, and is
+// reported at the package main when nothing says it.
+func (c *checker) bodyless() {
+	written := writtenStacks(c.prog.Packages)
+	exported := map[string]bool{}
+	for _, fn := range c.prog.Lowered.Funcs {
+		exported[fn.Export] = true
+	}
+	for _, n := range c.graph.Nodes {
+		extern := n.Func.Extern
+		if _, said := written[extern]; extern == "" || said || exported[extern] {
+			continue
+		}
+		pos, name := n.Func.Pos, n.Name
+		if strings.HasPrefix(extern, hookPrefix) && !c.shown(pos) {
+			pos, name = c.prog.Packages[len(c.prog.Packages)-1].Files[0].Name.Pos(), extern
+		}
+		if c.shown(pos) {
+			c.report(pos, "3", "%s has no body and no //vare:stack", name)
 		}
 	}
 }

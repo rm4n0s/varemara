@@ -1508,7 +1508,7 @@ Flags of `build`, `run` and `test`:
 | `-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4); refused with `-cpu` and with `-debug` <!--VR-1399 front--> |
 | `-validator <file>` | with `-checked`: the validator to start, in place of the `varecheck` beside the compiler <!--VR-3176 front--> |
 | `-profile safety` | check the rules of the safety profile (§22.8) <!--VR-1401 front--> |
-| `-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9) <!--VR-1402 front--> |
+| `-stack-limit <bytes>` | `build` and `run`: fail when an entry of the program can use more stack (§22.9) <!--VR-1402 front--> |
 | `-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9) <!--VR-1403 front--> |
 | `-manifest <file>` | write every input of the build with its hash, the flags and the outputs (§22.12) <!--VR-1404 front--> |
 | `-lib static\|shared` | build a library with a header of C, not a program (§23.3) <!--VR-1405 front--> |
@@ -1517,6 +1517,8 @@ Flags of `build`, `run` and `test`:
 | `-fuzz <regexp>`, `-fuzztime <time>`, `-fuzzseed <n>` | `test` only: run a fuzz function with new inputs, for a time (`10s`, the default) or a number of inputs (`1000x`), with the numbers of a seed (§25.4) <!--VR-1408 front--> |
 | `-cpuprofile <file>`, `-memprofile <file>` | `test` only: write a profile (§25.6) <!--VR-1409 front--> |
 | `-debug`, `-no-debug` | with or without what a debugger needs (§25.5) <!--VR-1410 front--> |
+
+**The environment of a program, for the tests of the compiler.** Two variables, which the start of a hosted program reads: `VAREMARA_PRINT_FD` (§4.4), and `VAREMARA_TEST_STACK=<bytes>`, with which the program writes a pattern over that many bytes of its stack before `main` runs, and at its end the line `stack: <n> bytes` to the standard error output: how far down something else was written, counted from where `varemara stack` counts (§22.9).<!--VR-3246--> It is the stack of the thread that ran `main`.<!--no rule-->
 
 **`varemara destiny`.** The command is a program in Varemara, the package `destiny/cmd/destiny` of the library inside the compiler, ported from the command of `rm4n0s/destiny`.<!--VR-1411 front--> The first call builds it, natively where the native backend knows the machine, and the cache of the user (§16.2) keeps it;<!--VR-1412 front--> a compiler with another library builds its own.<!--VR-1413 front--> Where there is no cache, or it cannot be written, every call builds it.<!--VR-1414 front--> Every argument is the program's, so the flags of a build do not exist here, and so are the three streams;<!--VR-1415 front--> its exit code is the exit code of the command: 1 when it could not do what it was asked, such as reading a file to its end.<!--VR-1416 front-->
 
@@ -2394,7 +2396,7 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
   - A start function that is called anywhere else, or used as a value, is a diagnostic (`the start function setup is called outside the start of the program`).<!--VR-3211 front--> Only the functions that the program reaches are looked at.<!--VR-3213 front-->
   - An assignment to `context.allocator` in a start function ends when that function returns (§11.1), so it is `main` that gives the program its allocator. A `main` whose start has no assignment to `context.allocator` is the diagnostic `main leaves the heap as context.allocator after the start`.<!--VR-3214 front--> A program that takes no memory says `context.allocator = nil`.
   - **The seal.** Behind the start of `main` the compiler writes a call of `runtime.SealStart()`. From then on the runtime refuses, as SP-1 says, also when the program asks the heap behind another name, which the compiler does not find.<!--VR-3216--> Giving memory back is allowed, and a block of the heap or of the pages that is made smaller stays where it is.<!--VR-3217-->
-  - What needs memory of the system later has it since the start. `mem.NewArena` takes its first chunk when it is called, `context.temp` before `main`, and a thread that is started has the first chunk of its own `context.temp`, the memory of its start and, with the C library, the table that the threads wait with, from the function that starts it.<!--VR-3218--> A further chunk is asked of the system, and refused.
+  - What needs memory of the system later has it since the start. `mem.NewArena` and `Arena.Init` take the first chunk when they are called, `context.temp` before `main`, and a thread that is started has the first chunk of its own `context.temp`, the memory of its start and, with the C library, the table that the threads wait with, from the function that starts it.<!--VR-3218--> A further chunk of an arena comes from the heap or the pages of the system, which refuse it then; an arena over another allocator has its first chunk and no other, so that its calls have an end (SP-2).<!--VR-3243-->
   - The entry function of a freestanding program, which has no `main`, calls its start functions and then `runtime.SealStart()`, in the source, and a program that never calls it is the diagnostic `no call of runtime.SealStart`.<!--VR-3215 front--> What stands behind that call in a start function is no part of the start.<!--VR-3212 front-->
 - **What the source says by itself** (SP-5 to SP-8, SP-11). SP-6, SP-8 and SP-11 look at the functions that the program reaches, and at what gives the variables of the packages their values.<!--VR-3227 front-->
   - A build with `-no-bounds-check` of a program with the profile ends with the error `ChecksRemoved`, that of its tests too.<!--VR-3228 front-->
@@ -2403,7 +2405,7 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
   - A decision is a whole expression of `&&`, `||` and `!`, wherever it stands, and its conditions are counted as the coverage counts them (§22.3). A decision inside a condition, such as an argument of a call, is one of its own.<!--VR-3222 front-->
   - A call through `reflect` is the use of the method `Call` or `CallSlice` of a `reflect.Value`, also when the method is taken as a value and called later.<!--VR-3223 front-->
 - **The nil check** (SP-10) stands in front of every place where a pointer is followed, written out or not: `*p`, `p.f`, `&p.f`, `p[i]` and `p[a:b]` of a pointer to an array, a `range` over such a pointer that reads its elements, the call of a method with a value receiver through a pointer, a field or a method that is promoted through an embedded pointer, and the operations of `sync/atomic` and of `unsafe` on what a pointer points to.<!--VR-3224--> The panic comes before the place is read or written, with the exit code and the route of every other panic (§7).<!--VR-3225--> The call of a method with a pointer receiver checks nothing by itself, and a pointer that is written right there as `&x` is not looked at.<!--VR-3226 front-->
-- `//vare:stack <bytes>` stands above a function without a body (§14.1).<!--VR-2026 front-->
+- `//vare:stack <bytes>` stands above a function without a body (§14.1), and says how many bytes of the stack it uses, its return address left out.<!--VR-2026 front--> A function that a program without an operating system supplies to the runtime (§13.1) is declared by the program too, with `//vare:extern vr_os_yield` and its number, and SP-3 asks for that.<!--VR-3245 front-->
 - A package of the library is in the profile when all of it passes.<!--VR-2027 front--> `std/README.md` says which are, and for the others which rule they break.<!--VR-2028 front--> A program with the profile that imports one of the others gets the diagnostics of that package's lines.<!--VR-2029 front-->
 - **What the profile does not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, and that two threads do not use the same memory.<!--no rule-->
 
@@ -2414,19 +2416,21 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
 
 ```
 $ varemara stack ./cmd/brake
-entry               bytes   deepest path
-main                 1872   main->control.Step->filter.Apply->runtime.panicIndex->onPanic
-thread sampler.run    944   sampler.run->adc.Read
-vr_irq_timer          312   vr_irq_timer->control.Tick
+entry                  bytes   deepest path
+main                    1872   main->control.Step->filter.Apply->runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic
+thread sampler.run       944   sampler.run->adc.Read
+vr_irq_timer             312   irqTimer->control.Tick
 frames: as the native backend writes them
 taken as written: adc.Read (//vare:stack 128)
 not counted: what the system or the processor puts on the stack at the entry, at an interrupt and at a signal
 ```
 
-- With the native backend the frames are the compiler's own, and the number is exact for the deepest path.<!--VR-2035 native-->
+- With the native backend the frames are the compiler's own, and the number is exact for the deepest path.<!--VR-2035 native--> A function with vectors of 256 bits counts 16 bytes more than it may lose when it aligns its frame. The number of `main` and of a thread has the `Context` in it that the start of the program, or of the thread, puts on the stack.<!--VR-3240 native-->
+- A call of a function value, or of a method of an interface, counts as SP-2 counts it, and a deferred call too.<!--VR-3241 front--> A function without a body counts with its `//vare:stack`, and a program that calls one without it has no limit, with the name of that function.<!--VR-3242 front--> A thread is every function that `thread.Start`, or another function of the library that starts a thread, may be given.<!--VR-3244 front-->
+- A panic of a panic (§22.10) is counted to the function that stops the thread, and the checks of that function itself are not counted.<!--no rule-->
 - Through C the frames are the C compiler's.<!--VR-2036 c--> The compiler asks it for them (`-fstack-usage` of gcc and clang), adds them up along its own call graph, and the report names the C compiler and its flags.<!--VR-2037 c--> The number is an upper limit as far as the C compiler's numbers are right;<!--VR-2038 c--> a function whose frame the C compiler calls dynamic has no limit.<!--VR-2039 c-->
 - The path of a panic to the handler (§22.10) is part of every path that can panic.<!--VR-2040 front-->
-- `-stack-limit <bytes>` fails a build in which an entry needs more.<!--VR-2041 front-->
+- `-stack-limit <bytes>`, a flag of `build` and `run`, fails a build in which an entry can need more, or has no limit: a diagnostic at the entry says how much, with the deepest path.<!--VR-2041 front-->
 
 **Time.** The compiler says nothing about time: not of a function, not of a loop, not of a program. For a tool that works such times out from the executable, `-flow <file>` writes what the compiler knows and that tool does not (`FLOW.md` has the format, which is JSON):<!--VR-2042 front-->
 

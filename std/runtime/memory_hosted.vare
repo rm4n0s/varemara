@@ -142,3 +142,16 @@ func (p *pages) Resize(block unsafe.Pointer, oldSize, newSize, align uintptr) un
 // FreeAll does nothing: the system does not know which pages are this
 // allocator's.
 func (p *pages) FreeAll() {}
+
+// systemAlloc returns size bytes of the allocator a when it is the heap or the pages,
+// and nil when it is another one. It calls no method of an interface: an arena over an
+// arena does not come back to itself (Arena.Init).
+func systemAlloc(a Allocator, size uintptr) unsafe.Pointer {
+	switch h := a.(type) {
+	case *heap:
+		return h.Alloc(size, 16)
+	case *pages:
+		return h.Alloc(size, 16)
+	}
+	return nil
+}

@@ -82,6 +82,8 @@ type Options struct {
 	CoverMode     string        // -covermode: what Counters counts, "statement" (or ""), "decision" or "mcdc"
 	Cache         string        // the directory of the cache (UserCache, LocalCache), or "" to build without one
 	Profile       string        // -profile: the set of rules that the program is checked for (SPEC §22.8); the one of the program's vare.mod when empty
+	Stack         bool          // work out how much stack each entry can use, into Result.Stack, and write nothing (SPEC §22.9)
+	StackLimit    int           // -stack-limit: a build in which an entry can need more bytes has a diagnostic; 0 for no limit
 	CheckOnly     bool          // stop when every rule of the front end and of the profile was looked at: nothing is written, and Output is not needed
 	Rules         rewrite.Table // the rewrite rules (SPEC §22.6), which the backends do not use with Checked; for the tests
 	Timings       *Timings      // measures the stages (-timings), or nil
@@ -96,6 +98,10 @@ type Result struct {
 	// Cached says that the program is the one that an earlier build with
 	// the same inputs wrote: nothing was read into Set.
 	Cached bool
+
+	// Stack is what each entry of the program can use of the stack, for a build with
+	// Options.Stack or Options.StackLimit that has no diagnostic before.
+	Stack *profile.StackReport
 
 	// Sites is the number of source positions that the lowered program has
 	// in its table (lower.Program.Sites, SPEC §27.2): 0 for a program that
@@ -130,7 +136,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	opts.Backend = opts.ChooseBackend()
 	opts.checkedOptions()
-	if opts.Checked && !opts.CheckOnly { // which writes no program
+	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
 		if err := opts.askValidator(); err != nil {
 			return res, err
 		}
@@ -223,7 +229,7 @@ func Build(opts Options) (*Result, error) {
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
-	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled, rules != "" && !opts.Test
+	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled || opts.asksStack(), rules != "" && !opts.Test
 	lowerOpts.NilChecks = rules != ""
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
@@ -275,6 +281,10 @@ func Build(opts Options) (*Result, error) {
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
+	var ask *stackAsk
+	if opts.asksStack() {
+		ask = &stackAsk{program: profiled(pkgs, prog, res.Set, freestanding), opts: opts}
+	}
 	positions := res.Set
 	var toCheck *handedOver
 	if opts.Checked {
@@ -287,18 +297,20 @@ func Build(opts Options) (*Result, error) {
 		defer toCheck.close()
 	}
 	if isNative && (freestanding || !withC) {
-		if opts.Checked {
-			return res, toCheck.nativeProgram(opts, func(opts Options) error {
+		switch {
+		case opts.Checked:
+			err = toCheck.nativeProgram(opts, func(opts Options) error {
 				if freestanding {
-					return buildFreestanding(opts, pkgs, prog, added, res)
+					return buildFreestanding(opts, pkgs, prog, added, ask, res)
 				}
-				return buildNative(opts, pkgs, prog, added, res)
-			}, res)
+				return buildNative(opts, pkgs, prog, added, ask, res)
+			}, ask, res)
+		case freestanding:
+			err = buildFreestanding(opts, pkgs, prog, added, ask, res)
+		default:
+			err = buildNative(opts, pkgs, prog, added, ask, res)
 		}
-		if freestanding {
-			return res, buildFreestanding(opts, pkgs, prog, added, res)
-		}
-		if err := buildNative(opts, pkgs, prog, added, res); err != nil {
+		if err != nil {
 			return res, err
 		}
 		if cached != nil && res.Diags.Len() == 0 {
@@ -319,12 +331,18 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
+		}
+		if ask.nativeDone(res) {
+			return res, nil
 		}
 		opts.Timings.start(StageWrite)
 	} else {
 		opts.Timings.start(StageWriteC)
+	}
+	if opts.asksStack() && !isNative {
+		return res, errors.New(TagStackThroughC, "how much stack a program uses is known for the native backend only")
 	}
 	mode := opts.mode()
 	crypto := mode == ModeRelease && hasCrypto(prog)
