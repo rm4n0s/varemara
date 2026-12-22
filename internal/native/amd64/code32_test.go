@@ -2,36 +2,11 @@ package amd64
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
 )
-
-// mem32 returns an operand in memory as 32-bit code has it.
-func mem32(m Mem) string {
-	var parts []string
-	if m.Sym >= 0 {
-		parts = append(parts, Sym(m.Sym).String())
-	}
-	if m.Base != NoReg {
-		parts = append(parts, m.Base.Name(W32))
-	}
-	if m.Index != NoReg {
-		parts = append(parts, m.Index.Name(W32)+"*"+strconv.Itoa(int(m.Scale)))
-	}
-	s := strings.Join(parts, " + ")
-	switch d := int64(m.Disp); {
-	case s == "":
-		s = strconv.FormatInt(d&0xffffffff, 10)
-	case d > 0:
-		s += " + " + strconv.FormatInt(d, 10)
-	case d < 0:
-		s += " - " + strconv.FormatInt(-d, 10)
-	}
-	return "[" + s + "]"
-}
 
 // in32 makes an ins of 32-bit code.
 func in32(name string, ops ...Operand) ins { return ins{name: name, ops: ops, bits32: true} }

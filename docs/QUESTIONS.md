@@ -7719,3 +7719,16 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **The grammar is a part of the document and no test reads it yet**: the validator of M30 is what parses by it. Till then the blocks and the checks of SC-1 to SC-12 hold the C.
 
 **If you choose otherwise.** A second text without `<stdatomic.h>` is a few lines, if a compiler for a freestanding target turns out not to have the header.
+
+## 947. The list of all encodings (2026-12-22, step 29.4)
+
+**The question.** The step asks for a function that goes through every instruction with every kind of operand, and for a golden file with every form and its bytes. A list that a person writes can lack a form, and the bytes of every register, address and number in every place are 400,000 lines.
+
+**What I chose.**
+- **The list asks the encoder**: each instruction with each combination of the 22 kinds of operands; what `Encode` does not refuse is a form. There are 3133 in 64-bit code and 820 in 32-bit code. (The tests of what it must refuse are those of steps 13.2 and 24.6.)
+- **In each form every operand goes through all its values while the others stand still**: every register, 240 addresses, and the numbers at and beside the limits of each size. The products of two operands are compared with `as` alone, by the tests that were there (230,000 instructions).
+- **The golden file has a line for each form and not for each instruction**: how many it has, the first one with its bytes, and a digest over all of them. It has 418 kB in place of some 20 MB. The test that fails names the form; the tools, or `git diff` of `enc.golden`, say which bytes.
+- **Three choices of `llvm-mc` differ from those of `as`**, and are a list in the test: the size prefix before a move between a segment register and one of 16 bits, the order of the two registers of `xchg`, and the order of the two sources of an operation behind a VEX prefix where the result is the same. Ours are those of `as`.
+- **One reading of `objdump` is wrong** and is passed over: it takes the numbers 2 and 3 behind `pclmulqdq` for 16 and 17.
+
+**If you choose otherwise.** The golden file could have every instruction; `TestAllGolden` would write `line(...)` for each.
