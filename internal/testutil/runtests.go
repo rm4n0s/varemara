@@ -143,7 +143,10 @@ func timeLimit(dir string) string {
 // in the suite: 191 s at a load average of 13 to 21, and more than 560 s in the
 // fifth full run at a load of 50 (the test program had lived 33.6 s when the 600 s
 // of the whole run were over), which is three times as much. The limit of the large
-// packages is 1800 s: three times the worst build that was seen.
+// packages is 1800 s: three times the worst build that was seen. tools/play is a server
+// of net/http: with gcc and the sanitizers the variant takes 248 s by itself, its build
+// included, and in the full run of M27 (load averages of 47 to 67) it was stopped at
+// 600 s, still building.
 func buildLimit(dir string) string {
 	if largePackage(filepath.ToSlash(filepath.Clean(dir))) {
 		return "1800"
@@ -157,7 +160,7 @@ func largePackage(dir string) bool {
 	for _, large := range []string{
 		"std/net/http", "std/net/http/httptest", "std/net/http/httputil", "examples/http",
 		"std/net/http/internal/http2", "std/net/http/internal/httpcommon", "std/net/http/cookiejar",
-		"std/encoding/xml", "std/html/template",
+		"std/encoding/xml", "std/html/template", "tools/play",
 	} {
 		if strings.HasSuffix(dir, "/"+large) {
 			return true
