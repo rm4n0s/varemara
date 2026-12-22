@@ -231,3 +231,69 @@ func TestSmithScript(t *testing.T) {
 		}
 	})
 }
+
+// TestSmithDiffers runs scripts/smith-differs.sh, the command that a difference is
+// made small with (cmd/varereduce): with a right compiler the two ways do the same,
+// with a wrong one they do not, and a program that the first way refuses is no
+// difference. Then varereduce makes a program small with it.
+// covers: VR-2006 VR-3166
+func TestSmithDiffers(t *testing.T) {
+	if !testutil.Native() {
+		t.Skip("the native backend writes no programs for this machine")
+	}
+	compiler := testutil.BuildCompiler(t)
+	dir := t.TempDir()
+	write := func(name, text string, mode os.FileMode) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// The wrong compiler turns 77 into 78 in the checked mode.
+	wrong := write("wrong", "#!/bin/sh\ncase \" $* \" in *' -checked '*)\n"+
+		"	for file; do :; done\n	sed 's/77/78/g' \"$file\" > \"$file.vare\" && mv \"$file.vare\" \"$file\" ;;\nesac\nexec '"+compiler+"' \"$@\"\n", 0o755)
+	refuses := write("refuses", "#!/bin/sh\ncase \" $* \" in *' -checked '*) exit 1 ;; esac\nexec '"+compiler+"' \"$@\"\n", 0o755)
+	program := write("program.vare", "package main\n\nfunc twice(x int) int { return x * 2 }\n\nfunc main() {\n\tprintln(\"start\")\n\tfor i := range 3 {\n\t\tprintln(twice(i) + 77)\n\t}\n}\n", 0o644)
+	invalid := write("invalid.vare", "package main\n\nfunc main() { x }\n", 0o644)
+	const script = "../../scripts/smith-differs.sh"
+	for _, tt := range []struct {
+		name, compiler string
+		args           []string
+		exit           int
+	}{
+		{"the same", compiler, []string{"native", "native-checked", program}, 1},
+		{"another output", wrong, []string{"native", "native-checked", program}, 0},
+		{"refused by the second", refuses, []string{"native", "native-checked", program}, 0},
+		{"refused by the first", refuses, []string{"native-checked", "native", program}, 1},
+		{"refused by both", compiler, []string{"native", "native-checked", invalid}, 1},
+		{"no such way", compiler, []string{"native", "none", program}, 2},
+		{"no such file", compiler, []string{"native", "native-checked", filepath.Join(dir, "none.vare")}, 2},
+		{"too few arguments", compiler, []string{"native", program}, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := exec.Command(script, tt.args...)
+			cmd.Env = append(os.Environ(), "VAREMARA="+tt.compiler)
+			out, _ := cmd.CombinedOutput()
+			if got := cmd.ProcessState.ExitCode(); got != tt.exit {
+				t.Errorf("exit code %d, want %d\n%s", got, tt.exit, out)
+			}
+		})
+	}
+	t.Run("made small", func(t *testing.T) {
+		abs, err := filepath.Abs(script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("go", "run", "../../cmd/varereduce", "-keep", "'"+abs+"' native native-checked", program)
+		cmd.Env = append(os.Environ(), "VAREMARA="+wrong)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%v\n%s", err, stderr.String())
+		}
+		if want := "package main\n\nfunc main() {\n\tprintln(77)\n}\n"; stdout.String() != want {
+			t.Errorf("what is left:\n%s\nwant\n%s", stdout.String(), want)
+		}
+	})
+}

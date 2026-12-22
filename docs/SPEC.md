@@ -2340,7 +2340,7 @@ programs: 860   ways: 11   differences: 0   refused by the compiler: 0   too slo
 
 The eleven ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.<!--VR-3164 front--> The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.<!--VR-3165 front-->
 
-- A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.<!--VR-2006 front-->
+- A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.<!--VR-2006 front--> It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:<!--VR-3166 front--> `go run ./cmd/varereduce -keep 'scripts/smith-differs.sh native gcc-release' main.vare`.
 - `testdata/smith/` has 200 such programs as files, which the tests run every time.<!--VR-2007 front--> The script is for long runs with new numbers.
 
 **Mutants.** `cmd/mutants` changes one thing in the Go code of a backend (an operator, a number, a condition, a line that is taken out) and runs the tests: a mutant that no test notices is alive.<!--VR-2008 front-->

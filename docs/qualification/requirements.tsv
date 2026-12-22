@@ -2169,7 +2169,7 @@ VR-2002	22.6	front	in force	the shape of an operation is the same for a constant
 VR-2003	22.7	front	in force	`go run ./cmd/varesmith -seed 7`, with 100 statements or as many as `-size` says.
 VR-2004	22.7	front	in force	Such a program ends, since its loops have fixed ends and its calls have no cycle; it prints the same in every run, since it has no time, no address, no thread, and nothing that §7.1 leaves undefined; and it prints its values as it goes and a sum of all of them at its end.
 VR-2005	22.7	front	in force	natively, through gcc and through clang without and with the optimizer, with the sanitizers, with `-no-simd`, with `-strict-c` and with `-checked`.
-VR-2006	22.7	front	in force	A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.
+VR-2006	22.7	front	in force	`cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.
 VR-2007	22.7	front	in force	`testdata/smith/` has 200 such programs as files, which the tests run every time.
 VR-2008	22.7	front	in force	a mutant that no test notices is alive.
 VR-2009	22.7	front	in force	The packages are the native backend, the assembler, the writer of object files, the C backend, and the validator itself.
@@ -3329,3 +3329,4 @@ VR-3162	22.7	front	in force	a test runs programs under the tracking allocator.
 VR-3163	22.4	native	in force	the code of an operation depends on the operation and on the types of its operands and on nothing else, every value is worked out in `rax`, and every parameter and variable lives in the frame, which starts as zeros.
 VR-3164	22.7	front	in force	The eleven ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.
 VR-3165	22.7	front	in force	The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.
+VR-3166	22.7	front	in force	It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:

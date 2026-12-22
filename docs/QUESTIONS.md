@@ -7775,3 +7775,14 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **`-pure` has six of the features too**, and the test that compares with Go has 80 programs in place of 60. The step does not ask for it; Go is the only one of the ways that does not share our front end.
 
 **If you choose otherwise.** The numbers stand in `TestPrograms`, `TestLeaks` and `TestGo` of `cmd/varesmith/gen_test.go`.
+
+## 951. What the reducer takes out by itself (2026-12-22, step 29.9)
+
+**The question.** The step takes out functions, statements and parts of expressions, and keeps a change when the program still compiles. In a program where every variable is used, hardly any single cut leaves a valid program: the use of a variable cannot go before its declaration, nor a function before its calls.
+
+**What I chose.**
+- **What a cut leaves without a use or a declaration goes with it**: a statement that names something that is gone, a variable that nothing uses, an import, a label, a tag that nothing fails with. When the command then says no, the value of the unused variable is kept as `_ = ...` and the command is asked once more.
+- **The program is checked in the process itself**, with the packages that it imports loaded once: a few milliseconds in place of a build. The command is asked about valid programs only, and never twice about one.
+- **A way that refuses a program differs** for `scripts/smith-differs.sh`, so such a program can be made small too.
+
+**If you choose otherwise.** `follow` in `cmd/varereduce/reduce.go` is the function for the first point; without it the reducer does what the step says and no more.
