@@ -124,6 +124,7 @@ type Built struct {
 	Dir     string // the directory of -keep
 	Lowered string // the file with the lowered form
 	Program string // the executable
+	Native  string // what the native backend wrote: the executable, or the object file that a C compiler linked
 }
 
 // Build builds the program in the directory in the checked mode.
@@ -136,5 +137,14 @@ func Build(t testing.TB, compiler, dir string, flags ...string) Built {
 	if out, err := exec.Command("timeout", args...).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
+	b.Native = b.Program
+	if object := filepath.Join(keep, "program.o"); fileExists(object) {
+		b.Native = object
+	}
 	return b
+}
+
+func fileExists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
 }
