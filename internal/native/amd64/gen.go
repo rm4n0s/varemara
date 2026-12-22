@@ -39,8 +39,13 @@ type Gen struct {
 	// Notes, when it is not nil, gets what a debugger needs of each function
 	// that is written (SPEC §25.5).
 	Notes *Notes
-	syms  Symbols
-	check *lower.Func // what a Panic calls, or nil
+	// Checked makes Func write the shapes of the checked mode (SPEC §22.4,
+	// shapes), which have no notes and use no instruction that only some
+	// processors have.
+	Checked bool
+	shapes  shapes
+	syms    Symbols
+	check   *lower.Func // what a Panic calls, or nil
 
 	assumed cpu.Features // what every function may use (SPEC §5.4, -cpu)
 
@@ -163,6 +168,11 @@ func signed(t lower.Type) bool {
 // NativeNotYet, and the name of the construct, for what the generator cannot
 // do yet.
 func (g *Gen) Func(f *lower.Func) error {
+	if g.Checked {
+		g.Buf.SetAVX(false)
+		g.shapes.buf, g.shapes.syms, g.shapes.check = &g.Buf, g.syms, g.check
+		return g.shapes.function(f)
+	}
 	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
 	lines, frame, vars := g.Notes.mark()
 	g.wide, g.needWide = false, false

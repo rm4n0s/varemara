@@ -279,8 +279,9 @@ func comparesVectors(t *testing.T, dir string) bool {
 // testdata/vtest, and on every example, every tool of tools and every package
 // of the standard library that has tests, with the native backend, and with gcc and with
 // clang, plain, under the sanitizers, with the optimizer and with -strict-c
-// (SPEC §15, §22.11); the packages that start threads also under the thread
-// sanitizer. With -strict-only there is only -strict-c.
+// (SPEC §15, §22.11), and natively in the checked mode (§22.4); the packages that
+// start threads also under the thread sanitizer. With -strict-only there is only
+// -strict-c, and with -checked-only only the checked mode.
 func TestVaremaraTests(t *testing.T) {
 	entries, err := os.ReadDir(vtestDir)
 	if err != nil {
@@ -310,10 +311,21 @@ func TestVaremaraTests(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
-	if *strictOnly {
+	if *strictOnly || *checkedOnly {
 		variants = nil
 	}
-	variants = append(variants, testutil.StrictVariants(t)...)
+	if !*checkedOnly {
+		variants = append(variants, testutil.StrictVariants(t)...)
+	}
+	// And natively in the checked mode (SPEC §22.4). What that mode writes in C
+	// is strict C.
+	if !*strictOnly {
+		for _, v := range testutil.CheckedVariants(t) {
+			if v.Native {
+				variants = append(variants, v)
+			}
+		}
+	}
 	compiler := testutil.BuildCompiler(t)
 	// The packages run side by side; the group ends when all have.
 	t.Run("packages", func(t *testing.T) {

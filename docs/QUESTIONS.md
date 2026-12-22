@@ -7691,3 +7691,16 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **`-checked` with the C backend is strict C with every one of its rules**, and `cpu.Has` is false there and asks the processor natively, as in the builds without `-checked`.
 
 **If you choose otherwise.** Another form is a change of `internal/lower/{file,read}.go` and of the document; the version in the first line is there for it.
+
+## 945. The shapes of the native backend (2026-12-22, step 29.2)
+
+**The question.** The step says to write the document from the backend's code, and where that has several forms for speed, to keep the ones that the document lists. The generator of §16.4 has a great many: operands read from memory, conditions that become jumps, values that go straight to where they are wanted, the code of failed checks behind the function. Each would be a shape that the validator has to know, for each kind of operand.
+
+**What I chose.**
+- **A generator of its own for the checked mode**, 950 lines beside the other one, with one shape for each operation. What an operation becomes depends on the operation and the types, never on what its operands are or on what stands beside it. The validator of M30 then has one case for each operation, and the document fits in 157 small functions. The price is that the everyday builds do not test this generator; so every test program, and every test of the library, of the examples and of the tools, now runs in the variant `native-checked` too.
+- **All variables are made zero at the start of the function**, in one piece. The lowered form says that each starts as zero (`LOWERED.md`); the generator of §16.4 leaves it out for the ones that are set before they are read, which would have to be shown for each.
+- **A struct is copied by the caller and again by the callee.** The convention of §16.4 leaves out the second copy where nobody changes the parameter, which would have to be shown each time.
+- **The price in speed**, measured on the programs of `testdata/bench` on a machine that was busy: 1.4 times the processor time for `ints`, 2.2 to 2.5 times for `maps`, `game` and `floats`, 2.9 times for `values`, and executables 1.7 to 1.9 times as large.
+- **The calls of `math/bits`** that the lowering writes as a few operations are in the list of functions that are not compiled from their source, which the step names only `math.Sqrt` and the atomic operations for.
+
+**If you choose otherwise.** Single shapes can become faster later, each with its line in the document, its block and its case in the validator: comparing two values and jumping at once would be the first.

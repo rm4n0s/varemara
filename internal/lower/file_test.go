@@ -140,6 +140,28 @@ func TestFileOdd(t *testing.T) {
 	}
 }
 
+// TestFileTwice: a set that has a file twice, as the one of a test has, and
+// another one behind it.
+func TestFileTwice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.vare")
+	if err := os.WriteFile(path, []byte(oddSource), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set := source.NewSet()
+	for _, name := range []string{"one.vare", "one.vare"} {
+		set.Add(&source.File{Name: name, Content: []byte("package one\n")})
+	}
+	prog, _ := lowerIn(t, set, path, lower.Options{NoSIMD: true})
+	text := fileOf(t, prog, set)
+	if want := "\nfile 1 \"one.vare\"\nfile 2 \"" + path + "\"\ntype "; !strings.Contains(text, want) {
+		t.Errorf("the file does not have %q", want)
+	}
+	read, readSet := readFile(t, text)
+	if again := fileOf(t, read, readSet); again != text {
+		t.Errorf("read and written again, the file is another one: %s", fileDifference(text, again))
+	}
+}
+
 // TestFileByHand: what no source has yet: names with other characters, a NaN,
 // an address that is a number, and a field that has the name of another one.
 func TestFileByHand(t *testing.T) {

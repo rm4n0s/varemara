@@ -217,3 +217,20 @@ Thread 1 (Thread 0x7f3 (LWP 10) "tests"):
 		t.Errorf("the larger group is not first:\n%s", got)
 	}
 }
+
+// TestWithoutLine checks what is left of a text without a line.
+func TestWithoutLine(t *testing.T) {
+	for _, tt := range []struct{ text, want string }{
+		{"", ""},
+		{"a\nb\n", "a\nb\n"},
+		{"note: 1\n", ""},
+		{"note: 1", ""},
+		{"a\nnote: 1\nb\n", "a\nb\n"},
+		{"a\nnote: 1\nnote: 2\n", "a\nnote: 2\n"},
+		{"a note: 1\n", "a note: 1\n"},
+	} {
+		if got := string(withoutLine([]byte(tt.text), []byte("note: "))); got != tt.want {
+			t.Errorf("%q without the line is %q, want %q", tt.text, got, tt.want)
+		}
+	}
+}

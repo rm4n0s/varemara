@@ -113,7 +113,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *
 	objects = append(objects, calls...)
 	if opts.Entry != "" {
 		exe := obj.ExeOptions{Base: opts.Base}
-		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Checked: opts.Checked, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 		if err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *
 		}
 		return writeExecutable(opts.Output, img, exe)
 	}
-	unit, err := native.CompileUnitDebug(prog, opts.CPU, func() { opts.Timings.start(StageLink) }, debugOf(opts, pkgs, res.Set))
+	unit, err := native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil {
 		return err
 	}

@@ -30,20 +30,20 @@ const relRO = ".data.rel.ro"
 // processors, and linking is as for Compile. It fails with the tag
 // NativeNotYet.
 func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.Unit, error) {
-	return CompileUnitDebug(p, assumed, linking, nil)
+	return CompileUnitWith(p, Options{CPU: assumed, Linking: linking})
 }
 
-// CompileUnitDebug is CompileUnit for a unit that also has what a debugger
-// reads (SPEC §25.5), when debug is not nil.
-func CompileUnitDebug(p *lower.Program, assumed cpu.Features, linking func(), debug *Debug) (*obj.Unit, error) {
+// CompileUnitWith is CompileUnit with the options that a unit has: CPU, Debug,
+// Checked and Linking.
+func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 	l := newLinker()
-	l.unit, l.cpu, l.debug = true, assumed, debug
+	l.unit, l.cpu, l.debug, l.checked = true, opts.CPU, opts.Debug, opts.Checked
 	l.number(p)
 	objects, err := l.addFeatures(p, Objects{}, 0, "")
 	if err != nil {
 		return nil, err
 	}
-	if err := l.join(p, objects, runtime.GOMAXPROCS(0), linking); err != nil {
+	if err := l.join(p, objects, runtime.GOMAXPROCS(0), opts.Linking); err != nil {
 		return nil, err
 	}
 	for _, f := range []*lower.Func{p.Start, p.Thread} {

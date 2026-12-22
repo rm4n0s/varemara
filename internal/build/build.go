@@ -264,7 +264,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitDebug(prog, opts.CPU, nil, debugOf(opts, pkgs, res.Set)); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		opts.Timings.start(StageWrite)

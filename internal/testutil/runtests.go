@@ -27,7 +27,8 @@ const wantFailFile = "want-fail"
 // what it did.
 // print and println of the tests go to the standard error output, as in
 // any program. With the flag -v the compiler says there first which backend it
-// uses; that line is left out, since it is not the same in every variant.
+// uses; that line is left out, since it is not the same in every variant. So is
+// the one that a build of the checked mode has (SPEC §22.4).
 func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
 	return TestPackageWith(t, compiler, dir, v)
@@ -78,10 +79,26 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	if slices.Contains(args, "-v") && bytes.HasPrefix(said, []byte("backend: ")) {
 		_, said, _ = bytes.Cut(said, []byte("\n"))
 	}
+	if v.Checked {
+		said = withoutLine(said, []byte("not checked: "))
+	}
 	if report != "" {
 		said = append(slices.Clone(said), report...)
 	}
 	return Outcome{Output: stdout.Bytes(), Exit: exit, Stderr: said}
+}
+
+// withoutLine returns text without its first line that begins with start.
+func withoutLine(text, start []byte) []byte {
+	for at := 0; at < len(text); {
+		line, _, _ := bytes.Cut(text[at:], []byte("\n"))
+		end := min(at+len(line)+1, len(text))
+		if bytes.HasPrefix(line, start) {
+			return slices.Concat(text[:at], text[end:])
+		}
+		at = end
+	}
+	return text
 }
 
 // timeLimit returns how many seconds the program of the tests of the package in
@@ -203,7 +220,7 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 		}
 		t.Run(v.Name, func(t *testing.T) {
 			got := TestPackage(t, compiler, dir, v)
-			if v.Native {
+			if v.Native && !v.Checked { // which has no cache
 				// Again, with the program that the cache has: the report
 				// that is compared below is the second one.
 				again := TestPackage(t, compiler, dir, v)

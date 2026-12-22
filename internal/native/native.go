@@ -32,6 +32,7 @@ type linker struct {
 	unit    bool             // it makes an object file (CompileUnit)
 	cpu     cpu.Features     // what every function may use (SPEC §5.4, -cpu)
 	front   map[sectionKey]place
+	checked bool         // the code is that of the checked mode (Options.Checked)
 	debug   *Debug       // what a debugger is told, or nil for nothing
 	funcs   []dwarf.Func // for debug: the functions that have code, by address
 	files   map[string]int
@@ -117,6 +118,7 @@ type Options struct {
 	Exe     obj.ExeOptions // where the program will be in memory: WriteExecutable must get the same
 	CPU     cpu.Features   // what every function may use besides the instructions of all processors (SPEC §5.4, -cpu)
 	NeedCPU bool           // the program ends with a message on a processor without those of CPU
+	Checked bool           // every operation has the one shape that SHAPES-native.md gives it (SPEC §22.4)
 	Debug   *Debug         // the image has what a debugger reads (SPEC §25.5), or nil
 	Linking func()         // called when the code is written and the rest begins, for who measures the stages; or nil
 }
@@ -126,7 +128,7 @@ type Options struct {
 // which the test of this package writes with the encoder.
 func compile(p *lower.Program, objects Objects, opts Options, workers int, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
 	l := newLinker()
-	l.cpu, l.debug = opts.CPU, opts.Debug
+	l.cpu, l.debug, l.checked = opts.CPU, opts.Debug, opts.Checked
 	l.number(p)
 	entry := opts.Entry
 	if start != nil {

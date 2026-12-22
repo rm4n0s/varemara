@@ -130,10 +130,12 @@ func isWord(c byte) bool {
 
 func (f *fileWriter) program(p *Program) {
 	f.line(fileHead)
-	for i, file := range f.set.Files() {
+	for _, file := range f.set.Files() {
+		// The set of a test has some files twice: the package, and the package
+		// with its tests.
 		if f.files[file.Name] == 0 {
-			f.files[file.Name] = i + 1
-			f.line("file ", strconv.Itoa(i+1), " ", strconv.QuoteToASCII(file.Name))
+			f.files[file.Name] = len(f.files) + 1
+			f.line("file ", strconv.Itoa(len(f.files)), " ", strconv.QuoteToASCII(file.Name))
 		}
 	}
 	for _, t := range p.Types {

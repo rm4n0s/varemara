@@ -20,8 +20,8 @@ var update = flag.Bool("update", false, "rewrite want.txt and want.exit of the t
 var strictOnly = flag.Bool("strict-only", false, "build the test programs and the packages with tests with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize)")
 
 // checkedOnly makes TestRun build the programs in the checked mode alone (SPEC
-// §22.4).
-var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked)")
+// §22.4), and TestVaremaraTests the packages.
+var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked), and the packages with tests (native-checked)")
 
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.
