@@ -2334,9 +2334,11 @@ In the checked mode the backends use no rule at all: the shape of an operation i
 A program gives back all the memory that it takes: a test runs programs under the tracking allocator.<!--VR-3162 front-->
 
 ```
-$ scripts/smith.sh -minutes 30
-programs: 41250   ways: 11   differences: 0   refused by the compiler: 0   too slow: 0
+$ scripts/smith.sh -minutes 60
+programs: 860   ways: 11   differences: 0   refused by the compiler: 0   too slow: 0
 ```
+
+The eleven ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.<!--VR-3164 front--> The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.<!--VR-3165 front-->
 
 - A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.<!--VR-2006 front-->
 - `testdata/smith/` has 200 such programs as files, which the tests run every time.<!--VR-2007 front--> The script is for long runs with new numbers.

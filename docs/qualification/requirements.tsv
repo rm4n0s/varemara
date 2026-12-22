@@ -3327,3 +3327,5 @@ VR-3160	22.7	front	in force	A program has integers, arrays, structs, control flo
 VR-3161	22.7	front	in force	With `-pure` it has only what means the same in Go, and a test compares such programs with what Go makes of them.
 VR-3162	22.7	front	in force	a test runs programs under the tracking allocator.
 VR-3163	22.4	native	in force	the code of an operation depends on the operation and on the types of its operands and on nothing else, every value is worked out in `rax`, and every parameter and variable lives in the frame, which starts as zeros.
+VR-3164	22.7	front	in force	The eleven ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.
+VR-3165	22.7	front	in force	The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.

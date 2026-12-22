@@ -1,0 +1,233 @@
+package e2e
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
+)
+
+const (
+	smithDir    = "../../testdata/smith"
+	smithScript = "../../scripts/smith.sh"
+	knownIssues = "../../docs/qualification/KNOWN-ISSUES.md"
+)
+
+// smithWays returns the ways in which a random program is built and compared
+// (SPEC §22.7), of the file that the script reads too, but for those that this
+// machine has no compiler for. The first one is the reference.
+func smithWays(t *testing.T) []testutil.Variant {
+	t.Helper()
+	data, err := os.ReadFile("../../scripts/smith-ways.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ways []testutil.Variant
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 11 {
+		t.Fatalf("smith-ways.txt has %d ways, want 11", len(lines))
+	}
+	for _, line := range lines {
+		words := strings.Fields(line)
+		way := testutil.Variant{Name: words[0], Flags: words[1:], Native: slices.Contains(words, "native")}
+		if way.Native && !testutil.Native() {
+			t.Logf("%s: the native backend writes no programs for this machine", way.Name)
+			continue
+		}
+		if i := slices.Index(words, "-cc"); i > 0 {
+			if _, err := exec.LookPath(words[i+1]); err != nil {
+				t.Logf("%s: %s is not installed", way.Name, words[i+1])
+				continue
+			}
+		}
+		ways = append(ways, way)
+	}
+	return ways
+}
+
+// openIssues returns the programs that the open entries of KNOWN-ISSUES.md name
+// in their lines "Test:", each with the name of its entry.
+func openIssues(text string) map[string]string {
+	open := map[string]string{}
+	entry := regexp.MustCompile(`(?m)^### (KI-\d+): `)
+	starts := entry.FindAllStringSubmatchIndex(text, -1)
+	for i, at := range starts {
+		end := len(text)
+		if i+1 < len(starts) {
+			end = starts[i+1][0]
+		}
+		body := text[at[1]:end]
+		test := regexp.MustCompile("(?m)^Test: `?([^`\n]+)`?$").FindStringSubmatch(body)
+		if test != nil && regexp.MustCompile(`(?m)^State: open$`).MatchString(body) {
+			open[test[1]] = text[at[2]:at[3]]
+		}
+	}
+	return open
+}
+
+// TestOpenIssues checks which programs an entry of KNOWN-ISSUES.md takes out.
+func TestOpenIssues(t *testing.T) {
+	const text = "# Known issues\n\n### KI-1: One\nState: open\nTest: testdata/smith/0007.vare\n\nWords.\n\n" +
+		"### KI-2: Two\nState: fixed in 0.12.0\nTest: testdata/smith/0008.vare\n\n### KI-3: Three\nState: open\n\n### KI-4: Four\nState: open\nTest: `testdata/smith/0009.vare`\n"
+	got := fmt.Sprint(openIssues(text))
+	if want := "map[testdata/smith/0007.vare:KI-1 testdata/smith/0009.vare:KI-4]"; got != want {
+		t.Errorf("open: %s, want %s", got, want)
+	}
+}
+
+// TestSmith builds and runs each program of testdata/smith in the eleven ways of
+// SPEC §22.7, and compares all that it prints and its exit code with those of the
+// first way.
+// covers: VR-2005 VR-2007
+func TestSmith(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(smithDir, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 200 {
+		t.Fatalf("%d programs in %s, want 200", len(files), smithDir)
+	}
+	ways := smithWays(t)
+	if len(ways) < 2 {
+		t.Skip("this machine has one way to build a program at most: gcc or clang is needed")
+	}
+	issues, err := os.ReadFile(knownIssues)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	open := openIssues(string(issues))
+	compiler := testutil.BuildCompiler(t)
+	for _, file := range files {
+		name := filepath.Base(file)
+		t.Run(strings.TrimSuffix(name, ".vare"), func(t *testing.T) {
+			t.Parallel()
+			if issue := open["testdata/smith/"+name]; issue != "" {
+				t.Skipf("%s of KNOWN-ISSUES.md is open", issue)
+			}
+			dir := t.TempDir()
+			text, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "main.vare"), text, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			first := testutil.BuildAndRun(t, compiler, dir, ways[0])
+			if first.Exit != 0 && first.Exit != 2 {
+				t.Errorf("%s: the program ends with %d", ways[0].Name, first.Exit)
+			}
+			for _, way := range ways[1:] {
+				got := testutil.BuildAndRun(t, compiler, dir, way)
+				if got.Exit != first.Exit || !bytes.Equal(got.Output, first.Output) || !bytes.Equal(got.Stderr, first.Stderr) {
+					t.Errorf("%s does something else than %s (exit %d and %d):\n%s", way.Name, ways[0].Name, got.Exit, first.Exit, firstDifference(got, first))
+				}
+			}
+		})
+	}
+}
+
+// firstDifference returns the first line in which two outcomes differ.
+func firstDifference(a, b testutil.Outcome) string {
+	x, y := strings.Split(string(a.Output)+string(a.Stderr), "\n"), strings.Split(string(b.Output)+string(b.Stderr), "\n")
+	for i := range min(len(x), len(y)) {
+		if x[i] != y[i] {
+			return fmt.Sprintf("line %d: %q\nand      %q", i+1, x[i], y[i])
+		}
+	}
+	return fmt.Sprintf("%d lines and %d", len(x), len(y))
+}
+
+// TestSmithScript runs scripts/smith.sh for two programs in three ways, and with a
+// compiler that is wrong in one of them: a program that does something else there,
+// one that it refuses and one that does not end are each counted and kept.
+// covers: VR-2005 VR-3164 VR-3165
+func TestSmithScript(t *testing.T) {
+	if !testutil.Native() {
+		t.Skip("the native backend writes no programs for this machine")
+	}
+	compiler := testutil.BuildCompiler(t)
+	// The builds with -no-simd of the wrong compiler are what broken makes of them.
+	wrong := func(t *testing.T, broken string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "varemara")
+		text := "#!/bin/sh\n'" + compiler + "' \"$@\" || exit\ncase \" $* \" in *' -no-simd '*) ;; *) exit 0 ;; esac\n" +
+			"while [ \"$1\" != -o ]; do shift; done\n" + broken + "\n"
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	const seeds = "1 2"
+	for _, tt := range []struct {
+		name     string
+		compiler string
+		exit     int
+		want     string // the last line
+		kept     []string
+	}{
+		{"no difference", compiler, 0, "programs: 2   ways: 3   differences: 0   refused by the compiler: 0   too slow: 0", nil},
+		{"another output", wrong(t, `printf '#!/bin/sh\necho other\n' > "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0",
+			[]string{"gcc-no-simd.exit", "gcc-no-simd.stderr", "gcc-no-simd.stdout", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
+		{"another exit code", wrong(t, `mv "$2" "$2.right"; printf '#!/bin/sh\n"$0.right"\nexit 3\n' > "$2"; chmod +x "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0",
+			[]string{"gcc-no-simd.exit", "gcc-no-simd.stderr", "gcc-no-simd.stdout", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
+		{"one line more of the errors", wrong(t, `mv "$2" "$2.right"; printf '#!/bin/sh\n"$0.right"\ncode=$?\necho more >&2\nexit $code\n' > "$2"; chmod +x "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0",
+			[]string{"gcc-no-simd.exit", "gcc-no-simd.stderr", "gcc-no-simd.stdout", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
+		{"refused", wrong(t, `echo no >&2; exit 1`), 1, "programs: 2   ways: 3   differences: 0   refused by the compiler: 2   too slow: 0",
+			[]string{"gcc-no-simd.build", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
+		{"no end", wrong(t, `printf '#!/bin/sh\nexec sleep 60\n' > "$2"`), 1, "programs: 2   ways: 3   differences: 0   refused by the compiler: 0   too slow: 2",
+			[]string{"gcc-no-simd.exit", "gcc-no-simd.stderr", "gcc-no-simd.stdout", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := exec.LookPath("gcc"); err != nil {
+				t.Skip("gcc is not installed")
+			}
+			keep := filepath.Join(t.TempDir(), "keep")
+			cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-jobs", "2", "-timeout", "5", "-ways", "native gcc-no-simd native-checked", "-keep", keep, "--", "-size", "20")
+			cmd.Env = append(os.Environ(), "VAREMARA="+tt.compiler)
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			if cmd.ProcessState == nil {
+				t.Fatal(err)
+			}
+			if got := cmd.ProcessState.ExitCode(); got != tt.exit {
+				t.Errorf("exit code %d, want %d", got, tt.exit)
+			}
+			if got := strings.TrimSpace(stdout.String()); got != tt.want {
+				t.Errorf("the script prints\n%s\nwant\n%s\n%s", got, tt.want, stderr.String())
+			}
+			for seed := range strings.FieldsSeq(seeds) {
+				entries, err := os.ReadDir(filepath.Join(keep, seed))
+				if err != nil && tt.kept != nil {
+					t.Error(err)
+				}
+				var names []string
+				for _, e := range entries {
+					names = append(names, e.Name())
+				}
+				if !slices.Equal(names, tt.kept) {
+					t.Errorf("of the program %s the script keeps %v, want %v", seed, names, tt.kept)
+				}
+			}
+			if _, err := os.Stat(keep); tt.kept == nil && !os.IsNotExist(err) {
+				t.Errorf("the directory of what is kept is there: %v", err)
+			}
+		})
+	}
+	t.Run("a wrong flag", func(t *testing.T) {
+		for _, args := range [][]string{{}, {"-minutes"}, {"-minutes", "x"}, {"-programs", "1", "-ways", "none"}, {"-seed", "7"}} {
+			out, err := exec.Command(smithScript, args...).CombinedOutput()
+			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 2 || !bytes.HasPrefix(out, []byte("scripts/smith.sh -minutes N")) {
+				t.Errorf("%q: %v\n%s", args, err, out)
+			}
+		}
+	})
+}
