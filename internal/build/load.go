@@ -25,14 +25,6 @@ const SourceExt = ".vare"
 // TestSuffix is the ending of a test file (SPEC §4.1).
 const TestSuffix = "_test" + SourceExt
 
-// The layers to the system (SPEC §16.6). A file whose name ends in
-// "_<layer>.vare" belongs only to a build with that layer.
-const (
-	LayerLibc         = "libc"
-	LayerLinux        = "linux"
-	LayerFreestanding = "freestanding"
-)
-
 // A Package is one package of a program, parsed and checked.
 type Package struct {
 	Path     string              // the import path; "main" for the package that is the program
@@ -67,7 +59,8 @@ func (p *Package) importer() string {
 // The zero Config is the one of a build: a test changes it.
 type Config struct {
 	Std        fs.FS     // the standard library; the one inside the compiler when nil
-	Layer      string    // the layer to the system; LayerLibc when empty
+	Target     string    // what the program is for, "<system>/<processor>" of Targets; the machine of the compiler when empty
+	Layer      string    // the layer to the system; LayerLibc when empty, LayerFreestanding for a target without a system
 	Bench      bool      // the program of LoadTest has the benchmarks of the package too
 	Profile    bool      // the program of LoadTest can write a CPU profile (-cpuprofile): it has the packages runtime/pprof and os (SPEC §25.6)
 	MemProfile bool      // ... or a memory profile (-memprofile): it has those packages too, and not the start of a CPU profile
@@ -164,7 +157,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		layer:    c.Layer,
+		target:   targetOf(c.Target, c.Layer),
 		inputs:   c.inputs,
 		timings:  c.timings,
 		stop:     c.stop,
@@ -173,9 +166,6 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	}
 	if ld.std == nil {
 		ld.std = std.FS
-	}
-	if ld.layer == "" {
-		ld.layer = LayerLibc
 	}
 	if !c.library {
 		if ld.deps, err = c.loadDeps(mod, set, diags); err != nil {
@@ -436,11 +426,11 @@ func CallGraph(pkgs []*Package) *routes.Graph {
 }
 
 type loader struct {
-	set   *source.Set
-	diags *source.Diagnostics
-	mod   *Module
-	std   fs.FS
-	layer string
+	set    *source.Set
+	diags  *source.Diagnostics
+	mod    *Module
+	std    fs.FS
+	target Target
 
 	stdDir string  // the directory on the disk that std is, or "" for the library inside the compiler
 	inputs *inputs // collects what is read, or nil
@@ -454,26 +444,19 @@ type loader struct {
 	order        []*Package          // the loaded packages, each after its imports
 	stack        []string            // the import paths from the first package to the one being loaded
 	syntaxErrors bool
-	ahead        *prefetcher            // the files that are parsed already, or nil
-	listings     map[listingKey]listing // the directories that were looked at
+	ahead        *prefetcher                 // the files that are parsed already, or nil
+	listings     map[listingKey]packageFiles // the directories that were looked at
 
 	// In a test program (LoadTest).
 	untested  *Package // the package under test until its imports are loaded, or nil
 	outerPath string   // the import path of the outer test package, or "" when there is none
 }
 
-// A listing is what sources found in a directory, or for a file; a listingKey is
-// what it was asked for.
-type (
-	listingKey struct {
-		path  string
-		tests bool
-	}
-	listing struct {
-		names    []string
-		assembly []fileKey
-	}
-)
+// A listingKey is what sources was asked for.
+type listingKey struct {
+	path  string
+	tests bool
+}
 
 func packageName(files []*ast.File) string {
 	for _, f := range files {
@@ -652,7 +635,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		ld.syntaxErrors = true
 	}
 	q.Name = packageName(q.Files)
-	if ld.layer == LayerFreestanding && hosted(q.Files) {
+	if ld.target.Layer == LayerFreestanding && hosted(q.Files) {
 		ld.diags.Add(pos, "package %s is not available for freestanding: it needs an operating system (SPEC §13.1)", importPath)
 		ld.pkgs[importPath] = nil
 		return nil, nil
@@ -756,32 +739,6 @@ func internalRule(importPath, from string, std bool) string {
 	return ""
 }
 
-// wanted reports whether a file with the name given is a source file of a
-// build with the loader's layer to the system; a test file only with
-// tests.
-func (ld *loader) wanted(name string, tests bool) bool {
-	if !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) && !tests {
-		return false
-	}
-	base := strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), "_test")
-	return ld.ofLayer(base)
-}
-
-// ofLayer reports whether a file belongs to a build with the loader's layer
-// to the system, by its name without its ending.
-func (ld *loader) ofLayer(base string) bool {
-	for _, layer := range []string{LayerLibc, LayerLinux, LayerFreestanding} {
-		if strings.HasSuffix(base, "_"+layer) {
-			return layer == ld.layer
-		}
-	}
-	return !strings.HasSuffix(base, hostedSuffix) || ld.layer != LayerFreestanding
-}
-
-// hostedSuffix is the end of the name of a file that belongs to every build
-// for an operating system, whatever its layer.
-const hostedSuffix = "_hosted"
-
 // hosted reports whether one of the files has //vare:hosted above its package
 // clause: the package is for programs on an operating system.
 func hosted(files []*ast.File) bool {
@@ -798,84 +755,76 @@ func hosted(files []*ast.File) bool {
 // sources returns the source files of the package at path on the disk: the
 // file itself, or the files of a directory in the order of their names, with
 // its test files when tests is set. It also returns the assembly files of the
-// directory.
+// directory, and the files whose names are wrong.
 //
 // It looks at a directory once: prefetch asks first and the loader later, and a
 // file that went away in between is one that cannot be read, and not one that the
 // package never had.
-func (ld *loader) sources(path string, tests bool) (names []string, assembly []fileKey, err error) {
+func (ld *loader) sources(path string, tests bool) (files packageFiles, err error) {
 	at := listingKey{path, tests}
 	if l, ok := ld.listings[at]; ok {
-		return l.names, l.assembly, nil
+		return l, nil
 	}
 	defer func() {
 		if err == nil {
 			if ld.listings == nil {
-				ld.listings = map[listingKey]listing{}
+				ld.listings = map[listingKey]packageFiles{}
 			}
-			ld.listings[at] = listing{names, assembly}
+			ld.listings[at] = files
 		}
 	}()
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
+		return files, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
 	}
 	if !info.IsDir() {
-		return []string{path}, nil, nil
+		files.source = []fileKey{{false, path}}
+		return files, nil
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return nil, nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
+		return files, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
 	}
 	ld.inputs.dir(path, entries)
-	for _, entry := range entries {
-		if !entry.IsDir() && ld.wanted(entry.Name(), tests) {
-			names = append(names, filepath.Join(path, entry.Name()))
-		}
-		if !entry.IsDir() && ld.wantedAsm(entry.Name()) {
-			assembly = append(assembly, fileKey{false, filepath.Join(path, entry.Name())})
-		}
+	files = ld.target.list(entries, tests).keys(false, func(name string) string { return filepath.Join(path, name) })
+	if len(files.source)+len(files.wrong) == 0 {
+		return files, errors.New(TagNoSourceFiles, "no source files in the directory", "path", path)
 	}
-	sort.Strings(names)
-	if len(names) == 0 {
-		return nil, nil, errors.New(TagNoSourceFiles, "no source files in the directory", "path", path)
-	}
-	return names, assembly, nil
+	return files, nil
 }
 
 // parse parses the package at path on the disk, the files of sources, and
 // assembles its assembly files.
 func (ld *loader) parse(path string, tests bool) ([]*ast.File, []*asm.Object, error) {
-	names, assembly, err := ld.sources(path, tests)
+	files, err := ld.sources(path, tests)
 	if err != nil {
 		return nil, nil, err
 	}
-	var files []*ast.File
-	for _, name := range names {
-		file, err := ld.parseFile(fileKey{false, name})
+	return ld.parseFiles(files)
+}
+
+// parseFiles parses and assembles the files of a package, and reports those
+// whose names are wrong.
+func (ld *loader) parseFiles(files packageFiles) ([]*ast.File, []*asm.Object, error) {
+	ld.checkNames(files.wrong)
+	var trees []*ast.File
+	for _, key := range files.source {
+		tree, err := ld.parseFile(key)
 		if err != nil {
 			return nil, nil, err
 		}
-		files = append(files, file)
+		trees = append(trees, tree)
 	}
-	objects, err := ld.assemble(assembly)
-	return files, objects, err
+	objects, err := ld.assemble(files.assembly)
+	return trees, objects, err
 }
 
 // parseStd parses the package of the standard library with the import
 // path given. It reports whether there is such a package.
 func (ld *loader) parseStd(importPath string) ([]*ast.File, []*asm.Object, bool, error) {
-	names, assembly := ld.stdSources(importPath)
-	var files []*ast.File
-	for _, name := range names {
-		file, err := ld.parseFile(fileKey{true, name})
-		if err != nil {
-			return nil, nil, false, err
-		}
-		files = append(files, file)
-	}
-	objects, err := ld.assemble(assembly)
-	return files, objects, len(files) > 0, err
+	files := ld.stdSources(importPath)
+	trees, objects, err := ld.parseFiles(files)
+	return trees, objects, len(files.source)+len(files.wrong) > 0, err
 }
 
 // tagOf returns the tag of an error of this module, or "".
@@ -897,7 +846,7 @@ func tagOf(err error) string {
 // with NoSourceFiles when a directory has no source file, and with the
 // tags of source.ReadFile for a file.
 func ParsePackage(path string, set *source.Set, diags *source.Diagnostics) ([]*ast.File, error) {
-	ld := &loader{set: set, diags: diags, layer: LayerLibc}
+	ld := &loader{set: set, diags: diags, target: targetOf("", "")}
 	files, _, err := ld.parse(path, false)
 	return files, err
 }

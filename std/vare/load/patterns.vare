@@ -196,7 +196,7 @@ func (c *Config) newLoader(mod *Module, relative bool, set *scanner.Set, diags *
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		layer:    c.Layer,
+		target:   targetOf(c.Target, c.Layer),
 		compiler: c.Compiler,
 		pkgs:     make(map[string]*Package, a),
 		relative: relative,
@@ -207,9 +207,6 @@ func (c *Config) newLoader(mod *Module, relative bool, set *scanner.Set, diags *
 	}
 	if ld.compiler == "" {
 		ld.compiler = os.Getenv(EnvCompiler)
-	}
-	if ld.layer == "" {
-		ld.layer = LayerLibc
 	}
 	if isStdModule(mod) {
 		ld.std = mod.Dir
@@ -243,7 +240,7 @@ func (ld *loader) loadRoot(dir string, recursive bool) *Package cant {
 	names := try ld.sources(probe)
 	if len(names) == 0 {
 		if !recursive {
-			try needFiles(names, dir)
+			try ld.needFiles(names, dir)
 		}
 		return nil
 	}

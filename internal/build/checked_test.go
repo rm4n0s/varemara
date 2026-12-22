@@ -260,14 +260,14 @@ func TestOrigin(t *testing.T) {
 		linked bool
 	}{
 		{"native", Options{Dir: runs + "3.4-hello", Backend: BackendNative},
-			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s"}}, "-native", unfinishedPrefix, false},
+			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_sys_linux_amd64.s", "std/runtime/sys_sys_linux_amd64.s"}}, "-native", unfinishedPrefix, false},
 		{"C", Options{Dir: runs + "3.4-hello", Backend: BackendC}, lower.Origin{Target: nativeTarget}, "-c", "program.c", false},
 		{"C, with the address sanitizer", Options{Dir: runs + "3.4-hello", Backend: BackendC, Sanitize: true},
 			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeAddress}, "-c", "program.c", false},
 		{"C, with the thread sanitizer", Options{Dir: runs + "10.3-threads", Backend: BackendC, CC: "clang", Threads: true}, // the library of gcc is often not installed
 			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeThread, Files: []string{"compiler:threads.c"}}, "-c", "program.c", false},
 		{"native, with threads", Options{Dir: runs + "10.3-threads", Backend: BackendNative},
-			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s", "std/runtime/thread_linux_amd64.s"}}, "-native", unfinishedPrefix, false},
+			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_sys_linux_amd64.s", "std/runtime/sys_sys_linux_amd64.s", "std/runtime/thread_sys_linux_amd64.s"}}, "-native", unfinishedPrefix, false},
 		{"native, with C", Options{Dir: runs + "20.2-layout", Backend: BackendNative},
 			lower.Origin{Target: nativeTarget, Files: []string{"addr.c", "compiler:start.c", "compiler:threads.c"}}, "-native", "program.o", true},
 		{"C, with C", Options{Dir: runs + "20.2-layout", Backend: BackendC},

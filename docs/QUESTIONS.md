@@ -8498,3 +8498,19 @@ A debugger that is started somewhere else than in the directory of the module no
 - **A command that has done its work** when the signal comes keeps its exit code, as before.
 
 **If you choose otherwise.** The wait is in `runTool` of `internal/build/stop.go` (`signalGrace`), the rest in `cmd/varemara/session.go` (`end`, `start`).
+
+## 1401. The names of files: what they reach and what they do not (2026-12-22, step 34.1)
+
+**The question.** SPEC §23.2 gives the rule and leaves open what it means for files of C, for words that no milestone brought yet, for a directory whose only files have wrong names, which targets are "the list", and which layer `varemara vet -target` and `varemara doc -target` read.
+
+**What I chose.**
+- **A file of C belongs to every build, whatever its name.** The section speaks of source files, C has a preprocessor, and a C file that a program has today would silently leave its build. Go does choose its C files by their names.
+- **A word chooses from its milestone on.** `a_windows.vare` belongs to every build until M48, as it does today.
+- **The list has the nine targets of M34 to M36 and M50 to M52.** `-target windows/amd64` is `UnknownTarget` until its milestone adds it: M46 to M48 say in their steps that they add the target and its endings together. `android/arm64` and the others that are in the list and that nothing builds yet are `NotImplemented`.
+- **A wrong name is told at 1:1 of the file, in a build for every target, and the file is not read.** A package of which every file has a wrong name has these diagnostics and not the error `NoSourceFiles` besides.
+- **`vet` and `doc` read the layer of the C library**, as they did without the flag, and the layer of the program for `freestanding/amd64`. A flag for the layer would only serve the runtime.
+- **The assembly of the runtime keeps the names of its parts**, so `sys_linux_amd64.s` is `sys_sys_linux_amd64.s` now: the first `sys` is what the file is about, the second its layer. Step 36.2 names its files in the same way.
+
+**What changes for a program.** A file `x_linux.vare` belonged to a native build without C alone, and now belongs to every build for Linux; for the old meaning it is `x_sys_linux.vare`. The release notes of 0.13.1 have to say it (step 34.6).
+
+**If you choose otherwise.** `internal/build/{files,target}.go` and `std/vare/load/{files,target}.vare` have all of it.

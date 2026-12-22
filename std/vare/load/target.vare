@@ -1,0 +1,102 @@
+package load
+
+import (
+	"mem"
+	"strings"
+)
+
+// What a program is built for (SPEC §23.1): the port of internal/build/target.go for what the
+// choice of the files needs.
+
+// The layers to the system (SPEC §16.6).
+const (
+	LayerLibc         = "libc"         // a C library
+	LayerSys          = "sys"          // the system calls of the kernel, without a library
+	LayerFreestanding = "freestanding" // what the program supplies itself (§13)
+)
+
+// layerHosted is the ending of a file that belongs to every build for an operating system,
+// whatever its layer.
+const layerHosted = "hosted"
+
+// systemFree is the word of a target that has no operating system.
+const systemFree = "freestanding"
+
+// hostTarget is the machine of the compiler, as -target names it: the native backend, which
+// builds the tools, writes programs for this one alone.
+// TODO(step 36.9): the machine that the tool was built for.
+const hostTarget = "linux/amd64"
+
+// A Target is what a program is built for (SPEC §23.1): the words of -target, and the layer to
+// the system that the build has.
+type Target struct {
+	System    string // "linux", "android", "ios-simulator", or "freestanding" for none
+	Processor string // "amd64" or "arm64"
+	Layer     string // LayerLibc, LayerSys or LayerFreestanding
+}
+
+// hasSystem reports whether the ending of a file name is for the system of the target (SPEC
+// §23.2): it is its own or, as in Go, that of the system that it comes from.
+//
+// vet:borrow ending
+func (t Target) hasSystem(ending string) bool {
+	switch t.System {
+	case "android":
+		return ending == "android" || ending == "linux"
+	case "ios", "ios-simulator":
+		return ending == "ios" || ending == "darwin"
+	}
+	return t.System == ending
+}
+
+// knownTargets is the list of SPEC §23.1 without the targets whose milestones are not there yet.
+var knownTargets = [...]string{
+	"linux/amd64", "linux/arm64",
+	"android/arm64", "android/amd64",
+	"darwin/arm64", "darwin/amd64",
+	"ios/arm64", "ios-simulator/arm64",
+	"freestanding/amd64",
+}
+
+// Targets returns the names of the targets that this version knows, in the order of SPEC
+// §23.1.
+//
+// Allocates: the list is one block of a.
+//
+// vet:result 1 own
+func Targets(a mem.Allocator = context.allocator) []string {
+	list := make([]string, len(knownTargets), a)
+	copy(list, knownTargets[:])
+	return list
+}
+
+// ParseTarget returns the target that -target names, with the layer of a build through C; the
+// machine of the compiler for "". It fails with the tag UnknownTarget for a name that is neither
+// that machine nor in the list of Targets.
+func ParseTarget(name string) Target cant UnknownTarget {
+	known := name == ""
+	for _, t := range knownTargets {
+		known = known || t == name
+	}
+	if !known {
+		fail UnknownTarget("there is no such target", target: name, targets: strings.Join(knownTargets[:], ", ", context.temp))
+	}
+	return targetOf(name, "")
+}
+
+// targetOf returns the target with the name given, which is known, and the layer given: the C
+// library's for "", and the program's own for a target without a system.
+func targetOf(name, layer string) Target {
+	if name == "" {
+		name = hostTarget
+	}
+	t := Target{Layer: layer}
+	t.System, t.Processor, _ = strings.Cut(name, "/")
+	switch {
+	case t.System == systemFree || layer == LayerFreestanding:
+		t.System, t.Layer = systemFree, LayerFreestanding
+	case layer == "":
+		t.Layer = LayerLibc
+	}
+	return t
+}

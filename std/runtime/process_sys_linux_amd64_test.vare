@@ -1,4 +1,4 @@
-// The signals of a process that starts on system calls (process_linux.vare). The
+// The signals of a process that starts on system calls (process_sys_linux.vare). The
 // new process shares the memory of the test until it runs the other program, so
 // the test puts calls of its own into the list that ask the system for the mask
 // and the actions there, and reads the answers.

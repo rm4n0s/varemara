@@ -2,8 +2,8 @@ package runtime
 
 import "unsafe"
 
-// Processes for the layer of Linux's system calls (os_linux.vare). The new
-// process is started by vr_spawn of sys_linux_amd64.s.
+// Processes for the layer of Linux's system calls (os_sys_linux.vare). The new
+// process is started by vr_spawn of sys_sys_linux_amd64.s.
 
 const (
 	sysPoll           = 7

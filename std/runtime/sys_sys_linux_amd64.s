@@ -1,4 +1,4 @@
-// What the layer for Linux (os_linux.vare) cannot say in Varemara: system
+// What the layer for Linux (os_sys_linux.vare) cannot say in Varemara: system
 // calls, a jump back to a function that still runs, and the copying of
 // memory with the widest registers that every x86-64 has. The functions
 // follow the C calling convention of the system (SPEC §14.3).

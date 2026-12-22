@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -88,14 +89,23 @@ func (s stamp) toolchain() string {
 	return text
 }
 
-// cmdVersion runs "varemara version [-v]": the version and the backends, and
+// cmdVersion runs "varemara version [-v | -targets]": the version and the backends, or
+// with -targets a line for each target that says what builds it on this machine, or
+// what is missing for it (SPEC §23.1); and
 // with -v what built the compiler: the commit, the Go toolchain with its settings,
 // the hash of the file that runs, and that of the library inside it (std.Hash).
 // It fails with VersionUsage for any other argument, with CompilerUnreadable when
 // the file cannot be read, and with OutputWriteFailed.
 func cmdVersion(args []string, stdout io.Writer) error {
-	if len(args) > 1 || len(args) == 1 && args[0] != "-v" {
-		return errors.New(tagVersionUsage, "usage: varemara version [-v]")
+	targets := len(args) == 1 && args[0] == "-targets"
+	if len(args) > 1 || len(args) == 1 && args[0] != "-v" && !targets {
+		return errors.New(tagVersionUsage, "usage: varemara version [-v | -targets]")
+	}
+	if targets {
+		if _, err := io.WriteString(stdout, strings.Join(build.TargetLines(exec.LookPath), "\n")+"\n"); err != nil {
+			return errors.NewErr(tagOutputWriteFailed, err)
+		}
+		return nil
 	}
 	text := "varemara " + version + "\n"
 	if len(args) == 1 {

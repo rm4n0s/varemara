@@ -1,6 +1,6 @@
 # `tools/vet`
 
-`varemara vet [-checks a,b] [pattern ...]`, SPEC §25.2 (step 42.9): finds what compiles and is probably wrong.
+`varemara vet [-checks a,b] [-target system/processor] [pattern ...]`, SPEC §25.2 (step 42.9; `-target`, which chooses the files of the packages by the endings of their names, SPEC §23.2, in step 34.1): finds what compiles and is probably wrong.
 
 | File | What it is |
 |---|---|

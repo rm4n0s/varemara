@@ -73,7 +73,7 @@ func (tr *tree) loadTest(dir, std string) string {
 		conf.Std = tr.in(std)
 	}
 	program, err := conf.LoadTest(tr.in(dir), set, diags)
-	if err != nil && err.HasRoute(Config.LoadTest->needFiles.NoSourceFiles) {
+	if err != nil && err.HasRoute(Config.LoadTest->loader.needFiles.NoSourceFiles) {
 		return "no source files"
 	}
 	if err != nil {
@@ -120,7 +120,7 @@ func TestLoadTest(t *testing.T) {
 			"over/over.vare", over,
 		}, "", "example.org/m/low example.org/m/p example.org/m/over example.org/m/p_test | example.org/m/p example.org/m/p_test | TestB TestA FuzzC Test"},
 		{"no test file", []string{"vare.mod", module, "p/p.vare", "package p\n"}, "", "example.org/m/p | example.org/m/p |"},
-		{"a file of another layer", []string{"vare.mod", module, "p/p.vare", "package p\n", "p/x_linux_test.vare", "package p\n\nfunc TestX() {}\n", "p/x_libc_test.vare", "package p\n\nfunc TestY() {}\n"}, "",
+		{"a file of another layer", []string{"vare.mod", module, "p/p.vare", "package p\n", "p/x_sys_test.vare", "package p\n\nfunc TestX() {}\n", "p/x_libc_test.vare", "package p\n\nfunc TestY() {}\n"}, "",
 			"example.org/m/p | example.org/m/p | TestY"},
 		{"the outer test package of a program imports it", []string{
 			"vare.mod", module, "p/p.vare", "package main\n\nfunc F() {}\n\nfunc main() {}\n",

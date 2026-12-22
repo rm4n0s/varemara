@@ -1,4 +1,4 @@
-// The start of a thread (os_linux.vare). Only a program that starts threads
+// The start of a thread (os_sys_linux.vare). Only a program that starts threads
 // has this file in it.
 
 .text

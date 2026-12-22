@@ -3,7 +3,7 @@ package runtime
 import "unsafe"
 
 // The CPU profile (profile_hosted.vare) for the layer of Linux's system calls
-// (os_linux.vare): the interval timer, and the reads of memory that cannot
+// (os_sys_linux.vare): the interval timer, and the reads of memory that cannot
 // fault.
 
 const (

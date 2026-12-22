@@ -480,7 +480,7 @@ func TestManifestValidator(t *testing.T) {
 	if got, want := strings.Join(m.Command, " "), "build -backend native -checked -o brake -validator tools/varecheck ./cmd/brake"; got != want {
 		t.Errorf("the command is %q, want %q", got, want)
 	}
-	taken := []string{"cmd/brake/one_amd64.s", "std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s"}
+	taken := []string{"cmd/brake/one_amd64.s", "std/runtime/start_sys_linux_amd64.s", "std/runtime/sys_sys_linux_amd64.s"}
 	if c := m.Checked; c == nil || c.By != "varecheck "+version || c.Functions < 5 || c.NotShown != 0 || c.Tables == 0 || c.Entries != 1 || !slices.Equal(c.Taken, taken) {
 		t.Errorf("the validator showed %+v", c)
 	}

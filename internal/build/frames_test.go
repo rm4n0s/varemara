@@ -24,7 +24,7 @@ import (
 // of its code, and the code as an object file.
 func nativeFacts(t *testing.T, dir string, checked bool) (native.Facts, *obj.Unit) {
 	t.Helper()
-	conf := Config{Layer: LayerLinux}
+	conf := Config{Layer: LayerSys}
 	set := source.NewSet()
 	var diags source.Diagnostics
 	pkgs, err := conf.LoadProgram(dir, set, &diags)

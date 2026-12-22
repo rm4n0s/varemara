@@ -2,7 +2,7 @@ package runtime
 
 import "unsafe"
 
-// Sockets for the layer of Linux's system calls (os_linux.vare).
+// Sockets for the layer of Linux's system calls (os_sys_linux.vare).
 
 const (
 	sysIoctl       = 16

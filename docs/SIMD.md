@@ -187,7 +187,7 @@ From 64 bytes on (`Index`: from 64 places on) a processor with AVX2 takes the ve
 
 ## The runtime
 
-A native program copies, clears and compares memory with the routines of `std/runtime/sys_linux_amd64.s`. `vr_memmove` and `vr_memzero` had the vectors of SSE2 already and did not change. `vr_memcmp`, which the comparison of strings is (`==`, `<`), compared 8 bytes at a time; from 16 bytes on it now compares 16 at once, 64 in a turn. Natively, ns for one comparison of two strings, the least of 7 runs:
+A native program copies, clears and compares memory with the routines of `std/runtime/sys_sys_linux_amd64.s`. `vr_memmove` and `vr_memzero` had the vectors of SSE2 already and did not change. `vr_memcmp`, which the comparison of strings is (`==`, `<`), compared 8 bytes at a time; from 16 bytes on it now compares 16 at once, 64 in a turn. Natively, ns for one comparison of two strings, the least of 7 runs:
 
 | bytes | `==` of equal strings, before | after | `<` of strings that differ in the last byte, before | after |
 |---|---|---|---|---|
@@ -2510,7 +2510,7 @@ What `PORT.md` of `vare/types` lists without one, and why: `genericDecl`, `insta
 
 ### Step 42.7, part C: without a version
 
-What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each). The scanner and the parser that read the files have their versions ("`vare/scanner` (step 42.1)" above).
+What `PORT.md` of `vare/load` lists without one, and why: `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `readEndings` and `Target.wants` (the last words of a file name against eleven endings), `loader.sources` and `parseStd` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each). The scanner and the parser that read the files have their versions ("`vare/scanner` (step 42.1)" above).
 
 ### Step 42.11: without a version
 
@@ -3115,7 +3115,7 @@ The section "SIMD" of each `std/<package>/PORT.md` lists the functions whose wor
 
 ### `vare/load`
 
-- None (step 42.7, part C; "Step 42.7, part C: without a version" above; `listDir` of step 42.9 is one more of the loops over the entries of a directory): `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `ofLayer` and `wanted` (the end of a file name against three layers), `loader.sources`, `parseStd` and `listDir` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each).
+- None (step 42.7, part C; "Step 42.7, part C: without a version" above; `listDir` of step 42.9 is one more of the loops over the entries of a directory): `validImportPath` (the characters of an import path: a name has a few dozen bytes), `modulePath` (the lines of a `vare.mod` of a few lines), `readEndings` and `Target.wants` (the last words of a file name against eleven endings), `loader.sources`, `parseStd` and `listDir` (the entries of a directory, one system call at a time), `internalRule` (the elements of an import path), `Package.TypeLines` (the nodes of a tree, and a sort of positions with `sort.SliceStable`, the library's), `cycle` and `display` (one line of text each).
 
 ### `vare/types`
 

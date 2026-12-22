@@ -60,9 +60,9 @@ type parsing struct {
 func (ld *loader) prefetch(path string, tests bool, library ...string) (wait func()) {
 	p := &prefetcher{ld: ld, files: map[fileKey]*parsing{}, seen: map[string]bool{}, free: make(chan struct{}, runtime.GOMAXPROCS(0))}
 	ld.ahead = p
-	if names, _, err := ld.sources(path, tests); err == nil {
+	if files, err := ld.sources(path, tests); err == nil {
 		ld.stop.at(stopListed)
-		p.visit(false, names)
+		p.visit(files.source)
 	}
 	for _, importPath := range library {
 		p.pkg(importPath)
@@ -78,23 +78,21 @@ func (p *prefetcher) pkg(importPath string) {
 	p.seen[importPath] = true
 	if dir, ok := p.ld.moduleDir(importPath); ok {
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			if names, _, err := p.ld.sources(dir, false); err == nil {
-				p.visit(false, names)
+			if files, err := p.ld.sources(dir, false); err == nil {
+				p.visit(files.source)
 			}
 		}
 		return
 	}
-	names, _ := p.ld.stdSources(importPath)
-	p.visit(true, names)
+	p.visit(p.ld.stdSources(importPath).source)
 }
 
 // visit starts the files of one package, and then the packages that they
 // import, in the order in which the loader meets them.
-func (p *prefetcher) visit(std bool, names []string) {
+func (p *prefetcher) visit(files []fileKey) {
 	var imports []string
 	fate, token := false, false
-	for _, name := range names {
-		key := fileKey{std, name}
+	for _, key := range files {
 		file, err := p.ld.read(key)
 		if err != nil || p.files[key] != nil {
 			continue // the loader says what is wrong with it
@@ -175,25 +173,21 @@ func (ld *loader) moduleDir(importPath string) (string, bool) {
 
 // stdSources returns the files of a package of the standard library that
 // belong to the build, by their paths in the library; none when there is no
-// such package. The second list has the assembly files, but for the package
-// runtime, whose files are a part of the layer to the system (runtimeObjects).
-func (ld *loader) stdSources(importPath string) (names []string, assembly []fileKey) {
+// such package. The assembly files of the package runtime are not among them:
+// they are a part of the layer to the system (runtimeObjects).
+func (ld *loader) stdSources(importPath string) packageFiles {
 	entries, err := fs.ReadDir(ld.std, importPath)
 	if err != nil {
-		return nil, nil // no such directory: no such package
+		return packageFiles{} // no such directory: no such package
 	}
 	if ld.stdDir != "" {
 		ld.inputs.dir(filepath.Join(ld.stdDir, filepath.FromSlash(importPath)), entries)
 	}
-	for _, entry := range entries {
-		if !entry.IsDir() && ld.wanted(entry.Name(), false) {
-			names = append(names, path.Join(importPath, entry.Name()))
-		}
-		if !entry.IsDir() && ld.wantedAsm(entry.Name()) && importPath != lower.RuntimePath {
-			assembly = append(assembly, fileKey{true, path.Join(importPath, entry.Name())})
-		}
+	files := ld.target.list(entries, false).keys(true, func(name string) string { return path.Join(importPath, name) })
+	if importPath == lower.RuntimePath {
+		files.assembly = nil
 	}
-	return names, assembly
+	return files
 }
 
 // programLibrary are the packages of the library that every program has.

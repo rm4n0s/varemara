@@ -1,11 +1,11 @@
-// The start of a thread (os_linux.vare), for a program that has signals
-// (os/signal, step 41.6): thread_linux_amd64.s with one more thing at the end.
+// The start of a thread (os_sys_linux.vare), for a program that has signals
+// (os/signal, step 41.6): thread_sys_linux_amd64.s with one more thing at the end.
 // A signal that the system delivers to a thread is a frame that it writes on
 // the stack of the thread, and the thread gives its stack back before it ends:
 // a signal that came in between would write to memory that is not there, and
 // the program would end with SIGSEGV. So the thread blocks every signal while
 // its stack is still its own. A program without signals has
-// thread_linux_amd64.s, which does not (no handler of the program can run).
+// thread_sys_linux_amd64.s, which does not (no handler of the program can run).
 
 .text
 

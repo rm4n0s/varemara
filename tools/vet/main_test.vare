@@ -95,8 +95,11 @@ func TestFlagsAndExitCodes(t *testing.T) {
 	w.write("loops/p.vare", loops)
 	w.write("clean/q.vare", clean)
 	w.write("wrong/r.vare", wrong)
+	w.write("other/o.vare", "package p\n")
+	w.write("other/o_linux_arm64.vare", loops)
+	other := cat(w.path("other/o_linux_arm64.vare"), ":5:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function\n")
 	finding := cat(w.path("loops/p.vare"), ":5:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function\n")
-	usage := "usage: varemara vet [-checks a,b] [pattern ...]\n"
+	usage := "usage: varemara vet [-checks a,b] [-target system/processor] [pattern ...]\n"
 	tests := []struct {
 		name   string
 		args   []string
@@ -112,6 +115,11 @@ func TestFlagsAndExitCodes(t *testing.T) {
 		{"-checks with a name that is no check", []string{"-checks", "nothing", w.path("loops")}, 2, "", "vet: no check is called nothing\n"},
 		{"-checks with no argument", []string{"-checks"}, 2, "", cat("vet: flag needs an argument: -checks\n", usage)},
 		{"a flag that is not one", []string{"-w", w.path("loops")}, 2, "", cat("vet: flag provided but not defined: -w\n", usage)},
+		{"a file for another target", []string{w.path("other")}, 0, "", ""},
+		{"-target with the target of a file", []string{"-target", "linux/arm64", w.path("other")}, 1, other, ""},
+		{"-target=with the target of a file", []string{"-target=android/arm64", w.path("other")}, 1, other, ""},
+		{"-target with a name that is no target", []string{"-target", "plan9/mips", w.path("other")}, 2, "", "vet: there is no such target: plan9/mips (the targets are linux/amd64, linux/arm64, "},
+		{"-target with no argument", []string{"-target"}, 2, "", cat("vet: flag needs an argument: -target\n", usage)},
 		{"-- ends the flags", []string{"--", w.path("loops")}, 1, finding, ""},
 		{"a package with a mistake of the program", []string{w.path("wrong")}, 2, "", cat(w.path("wrong/r.vare"), ":3:23: ")},
 		{"a mistake keeps the findings of the others back", []string{w.path("loops"), w.path("wrong")}, 2, "", cat(w.path("wrong/r.vare"), ":3:23: ")},

@@ -1,0 +1,186 @@
+package load
+
+import (
+	"strings"
+	"testing"
+	"vare/scanner"
+)
+
+// The tests of the choice of the files (files.vare, target.vare). The one of the compiler that asks both loaders for the
+// same directories is internal/frontcompat.TestFiles.
+
+// TestWants checks which files belong to a build for a target, by the endings of their names (SPEC §23.2).
+// covers: VR-3286 VR-3287 VR-3288 VR-3289 VR-3290
+func TestWants(t *testing.T) {
+	files := []string{
+		"a.vare", "a_libc.vare", "a_sys.vare", "a_hosted.vare", "a_freestanding.vare",
+		"b_linux.vare", "b_android.vare", "b_darwin.vare", "b_ios.vare", "c_amd64.vare", "c_arm64.vare",
+		"d_sys_linux_amd64.vare", "d_libc_darwin.vare", "d_hosted_ios_arm64.vare",
+		"g_unix.vare", "linux.vare", "sys_linux.vare", "g_linux_x.vare", "g_windows.vare", "notes_linux.txt", "e_linux_test.vare",
+	}
+	tests := []struct{ target, layer, want string }{
+		{"linux/amd64", LayerLibc, "a a_libc a_hosted b_linux c_amd64 g_unix linux sys_linux g_linux_x g_windows"},
+		{"linux/amd64", LayerSys, "a a_sys a_hosted b_linux c_amd64 d_sys_linux_amd64 g_unix linux sys_linux g_linux_x g_windows"},
+		{"linux/arm64", LayerSys, "a a_sys a_hosted b_linux c_arm64 g_unix linux sys_linux g_linux_x g_windows"},
+		{"android/arm64", "", "a a_libc a_hosted b_linux b_android c_arm64 g_unix linux sys_linux g_linux_x g_windows"},
+		{"darwin/arm64", "", "a a_libc a_hosted b_darwin c_arm64 d_libc_darwin g_unix linux g_linux_x g_windows"},
+		{"ios/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x g_windows"},
+		{"ios-simulator/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x g_windows"},
+		{"freestanding/amd64", "", "a a_freestanding c_amd64 g_unix linux g_linux_x g_windows"},
+		{"", LayerFreestanding, "a a_freestanding c_amd64 g_unix linux g_linux_x g_windows"},
+	}
+	for _, tt := range tests {
+		target := targetOf(tt.target, tt.layer)
+		var got []string
+		for _, name := range files {
+			ok, wrong := target.wants(name, false)
+			if wrong != "" {
+				t.Errorf("%s: %s", name, wrong)
+			}
+			if ok {
+				got = appendTo(got, context.temp, strings.TrimSuffix(name, SourceExt))
+			}
+		}
+		if text := strings.Join(got, " ", context.temp); text != tt.want {
+			t.Errorf("%s with the layer %q takes\n%s, want\n%s", tt.target, tt.layer, text, tt.want)
+		}
+	}
+	if ok, _ := targetOf("linux/amd64", "").wants("e_linux_test.vare", true); !ok {
+		t.Errorf("a test file is not wanted with the tests")
+	}
+	if ok, _ := targetOf("darwin/amd64", "").wants("e_linux_test.vare", true); ok {
+		t.Errorf("a test file for another system is wanted")
+	}
+}
+
+// TestWrongNames has the diagnostics of names whose endings stand in the wrong order, or twice: in a package of the
+// module that is imported, in one of the library, and in a package of which every name is wrong.
+// covers: VR-3291
+func TestWrongNames(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	const why = ": a name ends in a layer, a system and a processor, one of each at most and in this order (SPEC §23.2)"
+	for _, tt := range []struct{ name, want string }{
+		{"a_linux_libc.vare", "the ending _linux before _libc"},
+		{"a_amd64_linux.vare", "the ending _amd64 before _linux"},
+		{"a_libc_sys.vare", "two layers, _libc and _sys"},
+		{"a_android_linux_arm64.vare", "two systems, _android and _linux"},
+		{"a_sys_amd64_arm64.vare", "two processors, _amd64 and _arm64"},
+	} {
+		tr := newTree(t,
+			"vare.mod", "module m\n",
+			"main.vare", "package main\n\nimport _ \"m/p\"\nimport _ \"q\"\nimport _ \"m/r\"\n\nvar x int = \"not checked\"\n\nfunc main() {}\n",
+			"p/p.vare", "package p\n",
+			cat("p/", tt.name), "package other\n",
+			"std/q/q.vare", "package q\n",
+			cat("std/q/", tt.name), "package other\n",
+			cat("r/", tt.name), "package r\n",
+		)
+		defer tr.remove()
+		message := cat("the name ", tt.name, " has ", tt.want, why)
+		want := cat("$DIR/p/", tt.name, ":1:1: ", message, "\n", "std/q/", tt.name, ":1:1: ", message, "\n", "$DIR/r/", tt.name, ":1:1: ", message, "\n")
+		set := scanner.NewSet()
+		diags := scanner.NewDiagnostics()
+		conf := Config{Std: tr.in("std")}
+		if _, err := conf.Load(tr.dir, set, diags); err != nil {
+			t.Fatalf("Load: %s", err.Message)
+		}
+		var out strings.Builder
+		if err := diags.Print(&out, set); err != nil {
+			t.Fatal(err.Route())
+		}
+		if got := strings.ReplaceAll(out.String(), tr.dir, "$DIR"); got != want {
+			t.Errorf("Load: the diagnostics are\n%s\nwant\n%s", got, want)
+		}
+
+		// The same names among the packages of a pattern, each told once.
+		set, diags = scanner.NewSet(), scanner.NewDiagnostics()
+		if _, err := conf.LoadPatterns([]string{tr.in("p"), tr.in("r"), tr.in("p")}, set, diags); err != nil {
+			t.Fatalf("LoadPatterns: %s", err.Message)
+		}
+		if diags.Len() != 2 {
+			t.Errorf("LoadPatterns has %d diagnostics, want 2", diags.Len())
+		}
+	}
+}
+
+// TestParseTarget reads the names of -target.
+// covers: VR-1375 VR-3292
+func TestParseTarget(t *testing.T) {
+	names := Targets()
+	defer free(names)
+	for _, name := range names {
+		target, err := ParseTarget(name)
+		if err != nil {
+			t.Fatalf("%s: %s", name, err.Message)
+		}
+		layer := LayerLibc
+		if name == "freestanding/amd64" {
+			layer = LayerFreestanding
+		}
+		if cat(target.System, "/", target.Processor) != name || target.Layer != layer {
+			t.Errorf("%s: %s/%s with the layer %s", name, target.System, target.Processor, target.Layer)
+		}
+	}
+	if host, err := ParseTarget(""); err != nil || host.System != "linux" || host.Processor != "amd64" {
+		t.Errorf("no target: %s/%s", host.System, host.Processor)
+	}
+	for _, name := range [...]string{"plan9/mips", "linux", "Linux/amd64", "linux/arm64/x"} {
+		_, err := ParseTarget(name)
+		if !err.HasRoute(ParseTarget.UnknownTarget) {
+			t.Errorf("%s: the route is wrong", name)
+		}
+		if err != nil {
+			free(err)
+		}
+	}
+}
+
+// TestFilesOf reads a directory that is not there; what it returns is compared in internal/frontcompat.
+func TestFilesOf(t *testing.T) {
+	_, _, err := FilesOf("no/such/directory", targetOf("", ""))
+	if !err.HasRoute(FilesOf.PackageReadFailed) {
+		t.Errorf("the route is wrong")
+	}
+	if err != nil {
+		free(err)
+	}
+}
+
+// TestLoadTarget loads a program for a target: the files of its packages, and those of the library.
+// covers: VR-3286
+func TestLoadTarget(t *testing.T) {
+	a := arena(t)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	tr := newTree(t,
+		"vare.mod", "module m\n",
+		"main.vare", "package main\n\nimport _ \"q\"\n\nfunc main() {}\n",
+		"main_android.vare", "package main\n",
+		"main_darwin.vare", "package main\n",
+		"std/q/q_arm64.vare", "package q\n",
+		"std/q/q_linux.vare", "package q\n",
+	)
+	defer tr.remove()
+	for _, tt := range []struct{ target, own, library string }{
+		{"", "main.vare", "q_linux.vare"},
+		{"android/arm64", "main.vare main_android.vare", "q_arm64.vare q_linux.vare"},
+		{"darwin/arm64", "main.vare main_darwin.vare", "q_arm64.vare"},
+	} {
+		set := scanner.NewSet()
+		diags := scanner.NewDiagnostics()
+		conf := Config{Std: tr.in("std"), Target: tt.target}
+		pkgs, err := conf.Load(tr.dir, set, diags)
+		if err != nil || diags.Len() != 0 {
+			t.Fatalf("%s: the program does not load (%d diagnostics)", tt.target, diags.Len())
+		}
+		all := loaded{set: set, pkgs: pkgs}
+		if got := all.files("main"); got != tt.own {
+			t.Errorf("%s: the files of main are %s, want %s", tt.target, got, tt.own)
+		}
+		if got := all.files("q"); got != tt.library {
+			t.Errorf("%s: the files of q are %s, want %s", tt.target, got, tt.library)
+		}
+	}
+}

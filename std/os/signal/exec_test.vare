@@ -1,7 +1,7 @@
 // What a program that is started knows of the signals of this one: tests written
 // for the port. Go's runtime blocks every signal around a fork and takes the
 // handlers away in the child (runtime/proc.go, syscall_runtime_BeforeFork and
-// syscall_runtime_AfterForkInChild); std/runtime/process_linux_test.vare looks into
+// syscall_runtime_AfterForkInChild); std/runtime/process_sys_linux_amd64_test.vare looks into
 // the child, and these at what comes out of it.
 
 package signal

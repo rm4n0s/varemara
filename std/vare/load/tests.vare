@@ -36,7 +36,7 @@ func (c *Config) LoadTest(dir string, set *scanner.Set, diags *scanner.Diagnosti
 	program := ptr(a, Program{Module: mod})
 	importPath := try ld.pathOf(dir)
 	names := try ld.sources(dir, true)
-	try needFiles(names, dir)
+	try ld.needFiles(names, dir)
 	files := try ld.parseNames(names, nil)
 	ld.syntaxErrors = diags.Len() > ld.before
 	name, own, outerFiles := splitTests(files, set)

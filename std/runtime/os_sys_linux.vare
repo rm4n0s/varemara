@@ -4,7 +4,7 @@ import "unsafe"
 
 // The layer to the system of a program that is built without C (SPEC
 // §16.6): the system calls of Linux on x86-64. The few functions that
-// cannot be said in Varemara are in sys_linux_amd64.s.
+// cannot be said in Varemara are in sys_sys_linux_amd64.s.
 
 // rawSyscall makes the system call n and returns what the kernel returns: a
 // number from -4095 to -1 is an error number with its sign changed.

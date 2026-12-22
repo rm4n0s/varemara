@@ -333,8 +333,8 @@ func TestArena(t *testing.T) {
 		"runtime/edges_test.vare":    "package runtime_test\n", // step 31.9
 		"runtime/system_test.vare":   "package runtime_test\n", // step 31.9
 		// ... and what a signal does in a process that starts.
-		"runtime/process_linux_test.vare": "package runtime_test\n",
-		"relay/relay.vare":                string(relay),
+		"runtime/process_sys_linux_amd64_test.vare": "package runtime_test\n",
+		"relay/relay.vare":                          string(relay),
 		"relay/relay_test.vare": `package relay_test
 
 import (

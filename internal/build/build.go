@@ -39,7 +39,7 @@ func HasBackend(name string) bool {
 // the one that they name, or else the C backend when a flag is for a C
 // compiler, and the native one when it knows the target (SPEC §16.3).
 func (o *Options) ChooseBackend() string {
-	host := runtime.GOOS + "/" + runtime.GOARCH
+	host := hostTarget()
 	switch {
 	case o.Backend != "":
 		return o.Backend
@@ -140,7 +140,7 @@ type Result struct {
 // The mistakes of the program are in the result; Build returns an error
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
-// NotImplemented for a backend or a target that does not exist yet,
+// UnknownTarget and NotImplemented for a backend or a target that does not exist yet,
 // WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, Stopped, and the tags of
 // lower.Lower. The program gets its name when it is whole: after an error, and
 // after a mistake, the file of an earlier build is as it was, but for what
@@ -174,18 +174,23 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 	isNative := opts.Backend == BackendNative
+	target, err := ParseTarget(opts.Target)
+	if err != nil {
+		return res, err
+	}
+	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
-		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
-			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" alone", "host", host)
+		if target := targetOf(opts.Target, "").String(); target != nativeTarget {
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" and "+TargetFreestanding+" alone", "target", target)
 		}
 		if opts.Loader.Layer == "" {
-			opts.Loader.Layer = LayerLinux
+			opts.Loader.Layer = LayerSys
 		}
 	}
-	host := runtime.GOOS + "/" + runtime.GOARCH
 	freestanding := opts.Target == TargetFreestanding
-	if opts.Target != "" && opts.Target != host && !freestanding {
-		return res, errors.New(TagNotImplemented, "the targets are the machine of the compiler and "+TargetFreestanding, "target", opts.Target, "host", host)
+	if host := hostTarget(); target.String() != host && !freestanding {
+		// TODO(step 34.4): linux/arm64 through C.
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding

@@ -123,7 +123,7 @@ func TestNative(t *testing.T) {
 		messages int
 		want     string // a pattern
 	}{
-		{b.Program, 0, 0, `^{"version":"` + regexp.QuoteMeta(Version) + `","functions":(\d+),"functionsShown":\d+,"tables":(\d+),"tablesShown":\d+,"entries":1,"taken":\["std/runtime/start_linux_amd64\.s","std/runtime/sys_linux_amd64\.s"\]}$`},
+		{b.Program, 0, 0, `^{"version":"` + regexp.QuoteMeta(Version) + `","functions":(\d+),"functionsShown":\d+,"tables":(\d+),"tablesShown":\d+,"entries":1,"taken":\["std/runtime/start_sys_linux_amd64\.s","std/runtime/sys_sys_linux_amd64\.s"\]}$`},
 		{wrong, 1, len(lines) - 3, `^{"version":"` + regexp.QuoteMeta(Version) + `","functions":(\d+),"functionsShown":\d+,"tables":(\d+),"tablesShown":\d+,"entries":1,"taken":\[.*\]}$`},
 	} {
 		var out, errOut bytes.Buffer

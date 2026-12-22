@@ -58,7 +58,7 @@ func syscallName(name string) string {
 	return b.String()
 }
 
-// TestKernelNumbers compares what the layer of Linux (SPEC §16.6) knows of the
+// TestKernelNumbers compares what the layer of system calls (SPEC §16.6) knows of the
 // kernel with the headers of C: the numbers of the system calls, of the
 // errors, of the flags, and the size of each struct with the place of each
 // field.
@@ -72,7 +72,7 @@ func TestKernelNumbers(t *testing.T) {
 	write(t, dir, "main.vare", "package main\n\nimport (\n\t\"os\"\n\t\"time\"\n)\n\nfunc main() {\n\tinfo, err := os.Stat(\".\")\n\tprintln(info.Size(), err == nil, time.Now().Unix())\n}\n")
 	set := source.NewSet()
 	var diags source.Diagnostics
-	pkgs, err := (&Config{Layer: LayerLinux}).LoadProgram(dir, set, &diags)
+	pkgs, err := (&Config{Layer: LayerSys}).LoadProgram(dir, set, &diags)
 	if err != nil {
 		t.Fatal(err)
 	}

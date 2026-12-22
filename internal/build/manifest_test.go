@@ -214,7 +214,7 @@ func TestManifestRoutes(t *testing.T) {
 // place of the key among the others, and a manifest that was written is read back.
 // covers: VR-1978
 func TestManifestChecked(t *testing.T) {
-	res := &Result{Validation: &Validation{Version: "0.13.0", Functions: 213, FunctionsShown: 212, Tables: 40, TablesShown: 38, Entries: 1, Taken: []string{"std/runtime/start_linux_amd64.s"}},
+	res := &Result{Validation: &Validation{Version: "0.13.0", Functions: 213, FunctionsShown: 212, Tables: 40, TablesShown: 38, Entries: 1, Taken: []string{"std/runtime/start_sys_linux_amd64.s"}},
 		made: &made{inputs: &inputs{}}}
 	name := filepath.Join(t.TempDir(), "program")
 	if err := os.WriteFile(name, []byte("program"), 0o755); err != nil {
@@ -231,7 +231,7 @@ func TestManifestChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "{\n  \"checked\": {\n    \"by\": \"varecheck 0.13.0\",\n    \"entries\": 1,\n    \"functions\": 212,\n    \"not_shown\": 3,\n    \"tables\": 38,\n    \"taken\": [\n      \"std/runtime/start_linux_amd64.s\"\n    ]\n  },\n  \"command\": ["
+	const want = "{\n  \"checked\": {\n    \"by\": \"varecheck 0.13.0\",\n    \"entries\": 1,\n    \"functions\": 212,\n    \"not_shown\": 3,\n    \"tables\": 38,\n    \"taken\": [\n      \"std/runtime/start_sys_linux_amd64.s\"\n    ]\n  },\n  \"command\": ["
 	if !strings.HasPrefix(string(text), want) {
 		t.Errorf("the manifest starts with\n%s\nwant\n%s", text, want)
 	}

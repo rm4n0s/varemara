@@ -272,7 +272,7 @@ func TestLoadStd(t *testing.T) {
 		"text/internal/low/low.vare": {Data: []byte("package low\n\nconst Width = 40\n")},
 		"sys/sys.vare":               {Data: []byte("package sys\n\nconst Name = name\n")},
 		"sys/os_libc.vare":           {Data: []byte("package sys\n\nconst name = 1\n")},
-		"sys/os_linux.vare":          {Data: []byte("package sys\n\nconst name = 2\n")},
+		"sys/os_sys.vare":            {Data: []byte("package sys\n\nconst name = 2\n")},
 		"sys/os_freestanding.vare":   {Data: []byte("package sys\n\nconst name = 3\n")},
 		"broken/broken.vare":         {Data: []byte("package broken\n\nvar = 1\n")},
 		"empty/readme.txt":           {Data: []byte("no source file here")},
@@ -285,7 +285,7 @@ func TestLoadStd(t *testing.T) {
 		wantFile string
 	}{
 		{"", "std/sys/os_libc.vare"},
-		{LayerLinux, "std/sys/os_linux.vare"},
+		{LayerSys, "std/sys/os_sys.vare"},
 		{LayerFreestanding, "std/sys/os_freestanding.vare"},
 	} {
 		set := source.NewSet()
@@ -468,7 +468,7 @@ func TestLoadErrors(t *testing.T) {
 	write(t, prog, "main.vare", "package main\n\nimport \"text\"\n\nfunc main() { _ = text.X }\n")
 	lib := failingFS{fstest.MapFS{"text/text.vare": {Data: []byte("package text\n")}}}
 	_, err = (&Config{Std: lib}).Load(prog, set, &diags)
-	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->Config.load->loader.imports->loader.load->loader.parseStd->loader.parseFile->loader.read.PackageReadFailed")
+	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->Config.load->loader.imports->loader.load->loader.parseStd->loader.parseFiles->loader.parseFile->loader.read.PackageReadFailed")
 	if meta["path"] != "std/text/text.vare" {
 		t.Errorf("metadata path = %v", meta["path"])
 	}
@@ -948,7 +948,7 @@ func TestBuildErrors(t *testing.T) {
 		{"an output that is a directory", Options{Dir: testdata + "app", Output: dir, Backend: BackendNative}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},
 		{"an output that is a directory, through C", Options{Dir: testdata + "app", Output: dir, Backend: BackendC}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},
 		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->Options.keepImage.KeepWriteFailed"},
-		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
+		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagUnknownTarget, "Build->ParseTarget.UnknownTarget"},
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
 		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},

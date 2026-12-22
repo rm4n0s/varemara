@@ -3,7 +3,7 @@ package runtime
 import "unsafe"
 
 // Processes, for the package os (SPEC §16.6). The functions osXxx are the
-// layer's (process_libc.vare, process_linux.vare). As in file_hosted.vare a
+// layer's (process_libc.vare, process_sys_linux.vare). As in file_hosted.vare a
 // function returns the error number of the system, 0 when the call worked,
 // beside its result, and a call that a signal interrupted is not repeated
 // here.

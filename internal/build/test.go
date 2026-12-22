@@ -98,7 +98,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		layer:    c.Layer,
+		target:   targetOf(c.Target, c.Layer),
 		inputs:   c.inputs,
 		timings:  c.timings,
 		stop:     c.stop,
@@ -107,9 +107,6 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	}
 	if ld.std == nil {
 		ld.std = std.FS
-	}
-	if ld.layer == "" {
-		ld.layer = LayerLibc
 	}
 	if ld.deps, err = c.loadDeps(mod, set, diags); err != nil {
 		return nil, err

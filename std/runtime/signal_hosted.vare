@@ -3,7 +3,7 @@ package runtime
 import "unsafe"
 
 // Signals, for the package os/signal (step 41.6). The functions osXxx that this
-// file calls are the layer's (signal_libc.vare, signal_linux.vare).
+// file calls are the layer's (signal_libc.vare, signal_sys_linux.vare).
 //
 // The method is Go's (runtime/sigqueue.go and runtime/signal_unix.go, which
 // are read and not ported), with the handler that this system allows. The

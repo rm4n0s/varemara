@@ -1,0 +1,142 @@
+package build
+
+import (
+	"runtime"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+)
+
+// The layers to the system (SPEC §16.6).
+const (
+	LayerLibc         = "libc"         // a C library
+	LayerSys          = "sys"          // the system calls of the kernel, without a library
+	LayerFreestanding = "freestanding" // what the program supplies itself (§13)
+)
+
+// layerHosted is the ending of a file that belongs to every build for an
+// operating system, whatever its layer.
+const layerHosted = "hosted"
+
+// systemFree is the word of a target that has no operating system.
+const systemFree = "freestanding"
+
+// A Target is what a program is built for (SPEC §23.1): the words of -target,
+// and the layer to the system that the build has.
+type Target struct {
+	System    string // "linux", "android", "ios-simulator", or "freestanding" for none
+	Processor string // "amd64" or "arm64"
+	Layer     string // LayerLibc, LayerSys or LayerFreestanding
+}
+
+// String returns the target as -target names it: "linux/arm64".
+func (t Target) String() string { return t.System + "/" + t.Processor }
+
+// systems returns the endings of file names that are for the system of the
+// target (SPEC §23.2): its own and, as in Go, those of the system that it
+// comes from.
+func (t Target) systems() []string {
+	switch t.System {
+	case "android":
+		return []string{"android", "linux"}
+	case "ios", "ios-simulator":
+		return []string{"ios", "darwin"}
+	case systemFree:
+		return nil
+	}
+	return []string{t.System}
+}
+
+// knownTargets is the list of SPEC §23.1 without the targets whose milestones
+// (M46 to M49) are not there yet, with what builds each.
+var knownTargets = []struct {
+	name   string
+	native bool     // the native backend writes programs for it
+	cc     []string // the C compilers of this machine that build for it, the first ones first
+	needs  string   // what is missing for a build when none of them is there
+}{
+	{"linux/amd64", true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
+	{"linux/arm64", false, []string{"aarch64-linux-gnu-gcc"}, "a cross compiler (aarch64-linux-gnu-gcc)"},
+	{"android/arm64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
+	{"android/amd64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
+	{"darwin/arm64", false, nil, "a Mac with Apple's clang"},
+	{"darwin/amd64", false, nil, "a Mac with Apple's clang"},
+	{"ios/arm64", false, nil, "a Mac with Xcode"},
+	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
+	{TargetFreestanding, true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
+}
+
+// Targets returns the names of the targets that this version knows, in the
+// order of SPEC §23.1.
+func Targets() []string {
+	names := make([]string, len(knownTargets))
+	for i, t := range knownTargets {
+		names[i] = t.name
+	}
+	return names
+}
+
+// hostTarget is the machine of the compiler, as -target names it.
+func hostTarget() string { return runtime.GOOS + "/" + runtime.GOARCH }
+
+// ParseTarget returns the target that -target names, with the layer of a
+// build through C; the machine of the compiler for "". It fails with the tag
+// UnknownTarget for a name that is neither that machine nor in the list of
+// Targets.
+func ParseTarget(name string) (Target, error) {
+	known := name == "" || name == hostTarget()
+	for _, t := range knownTargets {
+		known = known || t.name == name
+	}
+	if !known {
+		return Target{}, errors.New(TagUnknownTarget, "there is no such target", "target", name, "targets", strings.Join(Targets(), ", "))
+	}
+	return targetOf(name, ""), nil
+}
+
+// targetOf returns the target with the name given, which is known, and the
+// layer given: the C library's for "", and the program's own for a target
+// without a system.
+func targetOf(name, layer string) Target {
+	if name == "" {
+		name = hostTarget()
+	}
+	t := Target{Layer: layer}
+	t.System, t.Processor, _ = strings.Cut(name, "/")
+	switch {
+	case t.System == systemFree || layer == LayerFreestanding:
+		t.System, t.Layer = systemFree, LayerFreestanding
+	case layer == "":
+		t.Layer = LayerLibc
+	}
+	return t
+}
+
+// TargetLines returns a line for each target that says what builds it on this
+// machine, or what is missing for it ("varemara version -targets"). look
+// looks for a program, as exec.LookPath does.
+func TargetLines(look func(string) (string, error)) []string {
+	var lines []string
+	for _, t := range knownTargets {
+		var ways, found []string
+		if t.native {
+			ways = append(ways, "native")
+		}
+		for _, cc := range t.cc {
+			if _, err := look(cc); err == nil {
+				found = append(found, cc)
+			}
+		}
+		if len(found) > 0 {
+			ways = append(ways, "through C ("+strings.Join(found, ", ")+")")
+		} else {
+			ways = append(ways, "needs "+t.needs)
+		}
+		lines = append(lines, t.name+": "+strings.Join(ways, ", "))
+	}
+	return lines
+}
+
+// TagUnknownTarget is the tag of the error of a -target that no version of
+// the compiler has.
+const TagUnknownTarget = "UnknownTarget"

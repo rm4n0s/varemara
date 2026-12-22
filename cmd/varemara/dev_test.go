@@ -159,7 +159,7 @@ func TestDevErrors(t *testing.T) {
 		{"gen-bench into a file", []string{"dev", "gen-bench", "-o", good}, ok, ok, tagBenchWriteFailed, "dispatch->cmdDev->devGenBench.BenchWriteFailed"},
 		{"cache and something else", []string{"dev", "cache", "fill"}, ok, ok, tagDevUsage, "dispatch->cmdDev->devCache.DevUsage"},
 		{"check of a directory without source files", []string{"dev", "check", t.TempDir()}, ok, ok, build.TagNoSourceFiles, "dispatch->cmdDev->devCheck->Load->Config.Load->Config.load->loader.parse->loader.sources.NoSourceFiles"},
-		{"check of a file that is not UTF-8", []string{"dev", "check", notUTF8}, ok, ok, source.TagSourceNotUTF8, "dispatch->cmdDev->devCheck->Load->Config.Load->Config.load->loader.parse->loader.parseFile->loader.read->ReadFile.SourceNotUTF8"},
+		{"check of a file that is not UTF-8", []string{"dev", "check", notUTF8}, ok, ok, source.TagSourceNotUTF8, "dispatch->cmdDev->devCheck->Load->Config.Load->Config.load->loader.parse->loader.parseFiles->loader.parseFile->loader.read->ReadFile.SourceNotUTF8"},
 		{"diagnostics of check cannot be written", []string{"dev", "check", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devCheck->Diagnostics.Print.DiagnosticsWriteFailed"},
 		{"check -types of a path that does not exist", []string{"dev", "check", "-types", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devCheckTypes->Load->Config.Load->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"diagnostics of check -types cannot be written", []string{"dev", "check", "-types", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devCheckTypes->Diagnostics.Print.DiagnosticsWriteFailed"},

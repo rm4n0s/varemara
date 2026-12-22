@@ -24,7 +24,7 @@ import (
 )
 
 // nativeEntry is the symbol that an executable without C starts at
-// (std/runtime/start_linux_amd64.s).
+// (std/runtime/start_sys_linux_amd64.s).
 const nativeEntry = "_start"
 
 // nativeTarget is the one system and processor that the native backend writes
@@ -33,22 +33,22 @@ const nativeTarget = "linux/amd64"
 
 // threadFile is the file of the runtime that only a program with threads
 // has in it: it calls a function that no other program has.
-const threadFile = "thread_linux_amd64.s"
+const threadFile = "thread_sys_linux_amd64.s"
 
 // threadSignalFile is the file that a program with threads and with signals has
 // in the place of threadFile: a thread that ends blocks the signals first, so
 // that the system does not write the frame of a handler on the stack that the
 // thread gave back.
-const threadSignalFile = "thread_signals_linux_amd64.s"
+const threadSignalFile = "thread_signals_sys_linux_amd64.s"
 
 // signalFile is the file of the runtime that only a program with signals has
 // in it (os/signal, step 41.6): the function that a handler returns to, which
 // the system calls when the handler ends. It is a part of a program that
 // reaches the function of C or of assembly that has the name sigreturnExtern.
-const signalFile = "signal_linux_amd64.s"
+const signalFile = "signal_sys_linux_amd64.s"
 
 // sigreturnExtern is the name of the function of assembly that signalFile
-// defines (std/runtime/signal_linux.vare).
+// defines (std/runtime/signal_sys_linux.vare).
 const sigreturnExtern = "vr_sigreturn"
 
 // buildNative writes the executable itself (SPEC §16.4): no C compiler, no
@@ -238,7 +238,7 @@ func hasRuntimeObject(name string, threads, signals bool) bool {
 }
 
 // runtimeObjects assembles the files of the package runtime that are written
-// in assembly: the ones for the layer of Linux on this processor. The file of
+// in assembly: the ones for the layer of system calls on this processor. The file of
 // the threads and the file of the signals are a part of a program that has them.
 func runtimeObjects(c *Config, threads, signals bool, res *Result) ([]*asm.Object, error) {
 	library := c.Std
@@ -250,9 +250,9 @@ func runtimeObjects(c *Config, threads, signals bool, res *Result) ([]*asm.Objec
 		return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+lower.RuntimePath)
 	}
 	var objects []*asm.Object
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, "_"+LayerLinux+"_amd64.s") || !hasRuntimeObject(name, threads, signals) {
+	for _, name := range targetOf(nativeTarget, LayerSys).list(entries, false).assembly {
+		// The file of the call by address is for every layer (reflectCallObjects).
+		if endings, _ := readEndings(strings.TrimSuffix(name, asmExt)); endings[endingLayer] == "" || !hasRuntimeObject(name, threads, signals) {
 			continue
 		}
 		full := path.Join(lower.RuntimePath, name)

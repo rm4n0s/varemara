@@ -235,7 +235,7 @@ type entry struct {
 // uses no C, since what the C compiler reads is not known; a build that keeps what
 // it was made of must make it, and a library that a test gave is unknown.
 func openEntry(opts Options, path string) *entry {
-	if opts.Cache == "" || opts.Backend != BackendNative || opts.Loader.Layer != LayerLinux || opts.Keep != "" || opts.Stack || opts.Flow != "" || opts.Loader.Std != nil {
+	if opts.Cache == "" || opts.Backend != BackendNative || opts.Loader.Layer != LayerSys || opts.Keep != "" || opts.Stack || opts.Flow != "" || opts.Loader.Std != nil {
 		return nil
 	}
 	id := compilerID()

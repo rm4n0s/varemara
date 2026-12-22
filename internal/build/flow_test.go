@@ -96,10 +96,10 @@ func TestFlow(t *testing.T) {
 		opts      Options
 		addresses string
 	}{
-		{"native", Options{Dir: testdata + "flow", Backend: BackendNative, Loader: Config{Layer: LayerLinux}}, "executable"},
-		{"checked", Options{Dir: testdata + "flow", Backend: BackendNative, Checked: true, Loader: Config{Layer: LayerLinux}}, "executable"},
+		{"native", Options{Dir: testdata + "flow", Backend: BackendNative, Loader: Config{Layer: LayerSys}}, "executable"},
+		{"checked", Options{Dir: testdata + "flow", Backend: BackendNative, Checked: true, Loader: Config{Layer: LayerSys}}, "executable"},
 		{"over the C library", Options{Dir: testdata + "flow", Backend: BackendNative, Loader: Config{Layer: LayerLibc}}, "executable"},
-		{"with the profile", Options{Dir: "../../testdata/run/31.5-stack", Backend: BackendNative, Loader: Config{Layer: LayerLinux}}, "executable"},
+		{"with the profile", Options{Dir: "../../testdata/run/31.5-stack", Backend: BackendNative, Loader: Config{Layer: LayerSys}}, "executable"},
 		{"with functions of C", Options{Dir: "../../testdata/run/17.2-callback", Backend: BackendNative, Loader: Config{Layer: LayerLibc}}, "executable"},
 		{"an object file", Options{Dir: freestandingDir(t), Backend: BackendNative, Target: TargetFreestanding}, "object"},
 	} {
@@ -215,8 +215,8 @@ func TestFlowOfSource(t *testing.T) {
 		name string
 		opts Options
 	}{
-		{"native", Options{Backend: BackendNative, Loader: Config{Layer: LayerLinux}}},
-		{"checked", Options{Backend: BackendNative, Checked: true, Loader: Config{Layer: LayerLinux}}},
+		{"native", Options{Backend: BackendNative, Loader: Config{Layer: LayerSys}}},
+		{"checked", Options{Backend: BackendNative, Checked: true, Loader: Config{Layer: LayerSys}}},
 		{"c", Options{Backend: BackendC}},
 		{"c-release", Options{Backend: BackendC, Release: true}},
 		{"c-strict", Options{Backend: BackendC, StrictC: true}},

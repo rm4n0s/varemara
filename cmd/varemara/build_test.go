@@ -284,7 +284,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: the checked mode without a validator", []string{"build", "-checked", "-validator", buildData + "none", buildData + "app"}, build.TagValidatorMissing, "dispatch->cmdBuild->runBuild->Build->Options.askValidator.ValidatorMissing"},
 		{"build: a profile that does not exist", []string{"build", "-profile", "speed", buildData + "app"}, tagUnknownProfile, "dispatch->cmdBuild->buildFlags.UnknownProfile"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
-		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
+		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdRun->runBuild->Build->ParseTarget.UnknownTarget"},
 		{"run: freestanding", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: freestanding with a sanitizer", []string{"build", "-target", "freestanding/amd64", "-sanitize", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: an entry on an operating system", []string{"build", "-entry", "kmain", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},

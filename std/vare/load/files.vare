@@ -1,0 +1,186 @@
+package load
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"vare/scanner"
+)
+
+// The files of a package that belong to a build, by the endings of their names (SPEC §23.2): the
+// port of internal/build/files.go, without the assembly files, which a check does not read.
+
+// The kinds of an ending, in the order in which a name has them.
+const (
+	endingLayer = iota
+	endingSystem
+	endingProcessor
+	endingKinds
+)
+
+// endingKind returns the kind of a word that chooses at the end of a name, with "_" in front, and
+// false for any other word.
+//
+// vet:borrow word
+func endingKind(word string) (int, bool) {
+	switch word {
+	case LayerLibc, LayerSys, LayerFreestanding, layerHosted:
+		return endingLayer, true
+	case "linux", "android", "darwin", "ios":
+		return endingSystem, true
+	case "amd64", "arm64":
+		return endingProcessor, true
+	}
+	return 0, false
+}
+
+// kindNames has what the message for a wrong name calls each kind.
+var kindNames = [endingKinds]string{"layers", "systems", "processors"}
+
+// readEndings returns the endings of a file's name, which is given without .vare or _test.vare, by
+// their kinds, with "" for a kind that it lacks. wrong is what to say of a name whose endings
+// are in the wrong order, or that has two of a kind, in memory of context.temp; "" for any other.
+func readEndings(base string) (endings [endingKinds]string, wrong string) {
+	last := endingKinds
+	for {
+		at := strings.LastIndexByte(base, '_')
+		if at < 0 {
+			return endings, ""
+		}
+		word := base[at+1:]
+		kind, ok := endingKind(word)
+		if !ok {
+			return endings, ""
+		}
+		switch {
+		case kind == last:
+			return endings, cat("two ", kindNames[kind], ", _", word, " and _", endings[kind])
+		case kind > last:
+			return endings, cat("the ending _", word, " before _", endings[last])
+		}
+		endings[kind] = word
+		base, last = base[:at], kind
+	}
+}
+
+// fits reports whether a file whose name has the endings belongs to a build for the target.
+func (t Target) fits(endings [endingKinds]string) bool {
+	switch layer := endings[endingLayer]; layer {
+	case "":
+	case layerHosted:
+		if t.Layer == LayerFreestanding {
+			return false
+		}
+	default:
+		if layer != t.Layer {
+			return false
+		}
+	}
+	if system := endings[endingSystem]; system != "" && !t.hasSystem(system) {
+		return false
+	}
+	processor := endings[endingProcessor]
+	return processor == "" || processor == t.Processor
+}
+
+// wants reports whether the file with the name given is a source file of a build for the
+// target, a test file with tests only. wrong is the message for a source file whose name has its
+// endings in the wrong order, or twice, in memory of context.temp; it belongs to no build.
+//
+// vet:borrow name
+func (t Target) wants(name string, tests bool) (ok bool, wrong string) {
+	if !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) && !tests {
+		return false, ""
+	}
+	endings, why := readEndings(strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), outerSuffix))
+	if why != "" {
+		return false, cat("the name ", name, " has ", why, ": a name ends in a layer, a system and a processor, one of each at most and in this order (SPEC §23.2)")
+	}
+	return t.fits(endings), ""
+}
+
+// FilesOf returns the names of the source files in the directory dir that belong to a build for
+// the target, without test files, and what is wrong with the names that are wrong, each in the
+// order of the directory. It is for the test that compares it with the compiler's (Target.Files of
+// internal/build). It fails with the tag PackageReadFailed.
+//
+// Allocates: the two lists and their texts are blocks of a.
+//
+// vet:borrow dir
+// vet:result 1 own
+// vet:result 2 own
+func FilesOf(dir string, t Target, a mem.Allocator = context.allocator) (names, wrong []string) cant PackageReadFailed {
+	entries, err := os.ReadDir(dir, context.temp)
+	if err != nil {
+		fail PackageReadFailed("the package cannot be read", path: dir)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		ok, why := t.wants(entry.Name(), false)
+		if ok {
+			names = appendTo(names, a, strings.Clone(entry.Name(), a))
+		} else if why != "" {
+			wrong = appendTo(wrong, a, strings.Clone(why, a))
+		}
+	}
+	return names, wrong
+}
+
+// listed returns the names of the entries of the directory dir that belong to the build, the test
+// files with tests only. A source file whose name is wrong is a diagnostic, once for a directory,
+// however often it is listed; shown is the name that the diagnostics give the directory.
+//
+// Allocates: the list and its names are blocks of the allocator of the context.
+//
+// vet:borrow dir
+// vet:borrow shown
+// vet:borrow entries
+// vet:result 1 own
+func (ld *loader) listed(dir, shown string, entries []os.DirEntry, tests bool) []string {
+	a := context.allocator
+	reported := ld.hasWrong(dir)
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		ok, wrong := ld.target.wants(entry.Name(), tests)
+		if ok {
+			names = appendTo(names, a, strings.Clone(entry.Name(), a))
+		}
+		if wrong == "" || reported {
+			continue
+		}
+		if ld.wrong == nil {
+			ld.wrong = make(map[string]bool, a)
+		}
+		ld.wrong[absolute(dir, a)] = true
+		ld.syntaxErrors = true
+		// The place is the start of the file, and its text is not read.
+		file := ptr(a, scanner.File{Name: filepath.JoinIn(a, shown, entry.Name())})
+		ld.diags.Add(ld.set.Add(file).Pos(0), "%s", wrong)
+	}
+	return names
+}
+
+// hasWrong reports whether the directory dir has a file whose name was reported as wrong.
+//
+// vet:borrow dir
+func (ld *loader) hasWrong(dir string) bool {
+	return ld.wrong != nil && ld.wrong[absolute(dir, context.temp)]
+}
+
+// absolute returns the absolute path of dir, or dir itself where there is none, in memory of a.
+//
+// vet:borrow dir
+// vet:result 1 own
+func absolute(dir string, a mem.Allocator) string {
+	abs, err := filepath.Abs(dir, a)
+	if err != nil {
+		return strings.Clone(dir, a)
+	}
+	return abs
+}

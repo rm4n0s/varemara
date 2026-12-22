@@ -1,4 +1,4 @@
-// The function that a handler of a signal returns to (signal_linux.vare), for
+// The function that a handler of a signal returns to (signal_sys_linux.vare), for
 // a program that is built without the C library and that has signals: the
 // system call rt_sigreturn, which puts back the registers and the mask that the
 // system saved when it called the handler. Only a program that reaches

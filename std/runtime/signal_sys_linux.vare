@@ -2,10 +2,10 @@ package runtime
 
 import "unsafe"
 
-// Signals for the layer of Linux's system calls (os_linux.vare), without the C
+// Signals for the layer of Linux's system calls (os_sys_linux.vare), without the C
 // library. The system calls rt_sigaction and eventfd2 are made here; the
 // function that the system calls when a handler returns, and that a program
-// without the C library must give it, is vr_sigreturn of signal_linux_amd64.s,
+// without the C library must give it, is vr_sigreturn of signal_sys_linux_amd64.s,
 // which only a program that has signals carries.
 
 const (

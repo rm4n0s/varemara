@@ -182,11 +182,11 @@ VR-0015	4.1	front	in force	`v1.2.3-rc.1` is lower than `v1.2.3`, and the order i
 VR-0016	4.1	front	in force	A name that starts with an upper-case letter is exported, as in Go.
 VR-0017	4.1	both	in force	A file that ends in `.s` in a package directory is assembly in Varemara's own syntax (§14.3) and is part of the package.
 VR-0018	4.1	front	in force	`stubs_amd64.s`.
-VR-0019	4.1	front	in force	(From M34 on the names of §23.2 hold.) A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6).
+VR-0019	4.1	front	in force	A file with the layer `_libc`, `_sys` or `_freestanding` in its name belongs only to a build with that layer to the system (§16.6).
 VR-0020	4.1	front	in force	The standard library uses this; a program may.
-VR-0021	4.1	both	in force	the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build.
-VR-0022	4.1	front	in force	A file whose name ends in `_hosted.vare` belongs to every build but a freestanding one (§13).
-VR-0023	4.1	front	in force	An assembly file belongs only to a build for its processor, `_amd64.s`, and one whose name ends in `_linux_amd64.s` only to one with that layer besides.
+VR-0021	4.1	both	in force	the C library's for every build through C and for a native build of a program that uses C, that of the system calls for any other native build.
+VR-0022	4.1	front	in force	A file with `_hosted` belongs to every build but a freestanding one (§13).
+VR-0023	4.1	front	in force	An assembly file belongs only to a build for its processor, `_amd64.s`; its layer and its system can stand in front of it, `_sys_linux_amd64.s`.
 VR-0024	4.1	front	in force	A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go.
 VR-0025	4.1	front	in force	a program that imports one of its packages gets a diagnostic at the import.
 VR-0026	4.1	both	in force	Files that end in `.c` and `.h` in a package directory are C, built by the C compiler and linked with the package.
@@ -1349,7 +1349,7 @@ VR-1182	14.3	front	in force	`stubs_amd64.s`.
 VR-1183	14.3	both	in force	A function of an assembly file follows the C calling convention of the system and is declared in Varemara with `//vare:extern`, in the package that has the file.
 VR-1184	14.3	front	in force	Its label has a `.global`;
 VR-1185	14.3	front	in force	without one no other file can use it, and the declaration is a mistake.
-VR-1186	14.3	front	in force	A file whose name does not end in `_amd64.s` is a mistake, since every instruction is one of a processor.
+VR-1186	14.3	front	in force	A file whose name does not end in a processor is a mistake, since every instruction is one of a processor.
 VR-1187	14.3	front	in force	An assembly file sees the names that other assembly files define with `.global`, what the program exports (§13.2), and in a program that uses C the names of C.
 VR-1188	14.3	front	in force	The other functions of Varemara have no names outside their code.
 VR-1189	14.3	front	in force	A name that nothing defines ends the build (`UndefinedSymbol`), and so do two files with the same one (`SymbolDefinedTwice`).
@@ -1532,13 +1532,13 @@ VR-1365	16.1	front	in force	`varemara cover [-uncovered] [-func] <file>...` | re
 VR-1366	16.1	front	in force	`varemara stack [flags] [dir]` | the most stack that each entry of the program can use (§22.9)
 VR-1367	16.1	front	in force	`varemara manifest check <file>` | builds again what a manifest describes and says what differs (§22.12)
 VR-1368	16.1	front	in force	`varemara fmt [-l] [-d] [path ...]` | writes source files in the one way (§25.1). Every tool of this table that is a program of `tools/` (`fmt`, `vet`, `doc`, `prof`, `coverage`, `get`, `mod`, `lsp`, `play`) is recorded when the variable `VAREMARA_RECORD` in its environment names a file (§25)
-VR-1369	16.1	front	in force	`varemara vet [-checks a,b] [dir \| dir/...]` | finds what compiles and is probably wrong (§25.2)
-VR-1370	16.1	front	in force	`varemara doc [-all] [-html dir] <name>` | the documentation of a package or a name, with what a function can't do (§25.3)
+VR-1369	16.1	front	in force	`varemara vet [-checks a,b] [-target <os>/<cpu>] [dir \| dir/...]` | finds what compiles and is probably wrong (§25.2), in the files of a build for the target
+VR-1370	16.1	front	in force	`varemara doc [-all] [-target <os>/<cpu>] [-html dir] <name>` | the documentation of a package or a name, with what a function can't do (§25.3), from the files of a build for the target
 VR-1371	16.1	front	in force	`varemara prof <file>` | reads a profile (§25.6)
 VR-1372	16.1	front	in force	`varemara get <path>[@version]`, `varemara mod download\|tidy\|verify\|vendor` | the modules that a program needs (§25.7)
 VR-1373	16.1	front	in force	`varemara lsp` | the language server, for an editor (§25.8)
 VR-1374	16.1	front	in force	`varemara play [-addr host:port]` | the playground, on this machine (§25.9)
-VR-1375	16.1	front	in force	`-target <os>/<cpu>` | `linux/amd64`, `freestanding/amd64` and the like; the machine of the compiler when left out
+VR-1375	16.1	front	in force	`-target <os>/<cpu>` | a target of §23.1: `linux/amd64`, `freestanding/amd64` and the like; the machine of the compiler when left out
 VR-1376	16.1	native	in force	`-entry <name>`, `-base <address>` | with `-target freestanding/...` and the native backend: write an executable that starts at that symbol and lies at that address, a multiple of 4096 (§13.1)
 VR-1377	16.1	front	in force	`-backend native\|c` | the backend. Without the flag it is the native backend when it knows the target, and C otherwise; `-release`, `-cc`, `-strict-c` and the sanitizers alone choose C. `-release`, `-strict-c` and the sanitizers are refused with `-backend native`, and `-cc` then names the compiler of the C that the program uses
 VR-1378	16.1	c	in force	`-release` | through C with the C compiler's optimizer (`build` and `run`)
@@ -1816,7 +1816,7 @@ VR-1649	16.6	both	in force	A fifth, `runtime.ThreadTime() int64`, is the process
 VR-1650	16.6	both	in force	random bytes of the system that are good for keys.
 VR-1651	16.6	both	in force	It may give fewer than it was asked for, and is not repeated here.
 VR-1652	16.6	both	in force	It is the call `getrandom` of Linux in the first two layers below, and `vr_os_random` of the program in the third.
-VR-1653	16.6	native	in force	Linux | system calls, in Varemara (`os_linux.vare`) over four files of assembly: the entry `_start`, which calls `rt0` with a zero context; `vr_syscall`; `JumpSave` and `Jump`; the copying, clearing and comparing of memory; and the start of a thread with `clone`, which gives its stack back when it ends. `mmap`, `munmap` and `mprotect` for pages, the heap and the stacks of threads, `futex` for `osWait`, `osWake` and the mutexes and condition variables, which are one word each, `write`, `exit_group`, `clock_gettime`, `nanosleep`, and for files the system calls of the same names as in the row below (`openat` for `open`). The environment is read behind the arguments, where the kernel puts it | a native build without C
+VR-1653	16.6	native	in force	System calls | those of Linux, in Varemara (`os_sys_linux.vare`) over four files of assembly: the entry `_start`, which calls `rt0` with a zero context; `vr_syscall`; `JumpSave` and `Jump`; the copying, clearing and comparing of memory; and the start of a thread with `clone`, which gives its stack back when it ends. `mmap`, `munmap` and `mprotect` for pages, the heap and the stacks of threads, `futex` for `osWait`, `osWake` and the mutexes and condition variables, which are one word each, `write`, `exit_group`, `clock_gettime`, `nanosleep`, and for files the system calls of the same names as in the row below (`openat` for `open`). The environment is read behind the arguments, where the kernel puts it | a native build without C
 VR-1654	16.6	c	in force	C library | the heap of the C library (`calloc`, `realloc`, `posix_memalign` for an alignment above 16, which gives a block of exactly the size that was asked for, so that the address sanitizer reports a byte behind it, and `free`) behind `osAlloc`, `osRealloc` and `osFree`, pages from `mmap` and `munmap` behind `osPageAlloc` and `osPageFree`, pthreads (`pthread_mutex_*`, `pthread_cond_*`, `sched_yield`, and `pthread_create` in the C file of §16.5) behind `osThreadStart`, `osMutex...`, `osCond...` and `osYield`, a table of those mutexes and condition variables behind `osWait` and `osWake`, `write`, `_setjmp` and `longjmp` as `JumpSave` and `Jump` (§15), `clock_gettime`, `nanosleep` and `pthread_cond_timedwait` for the clocks, and for files the functions of the same names as the system calls (`open`, `close`, `read`, `pread`, `pwrite`, `lseek`, `statx`, `mkdir`, `rmdir`, `unlink`, `rename`, `getdents64`, `getcwd`, `chdir`, `truncate`, `ftruncate`, `fsync`, `chmod`, `fchmod`, `getpid`) with the error number from `__errno_location`, all declared with `//vare:extern` | every build through C, and a native build of a program that uses C
 VR-1655	16.6	both	in force	Freestanding | what the program supplies (§13.1) | `-target freestanding/...`
 VR-1656	16.6	native	in force	16, 32 and 48 bytes, then every power of two and the number half-way to the next, up to 32 KB.
@@ -2903,7 +2903,7 @@ VR-2736	28.1	front	in force	Error routes | selected root, visible ordered steps 
 VR-2737	28.1	front	in force	Outcome tags | `grows` declaration and tag | declaring package and function
 VR-2738	28.1	front	in force	Outcome routes | selected root, visible ordered steps and terminal outcome tag | root package and function
 VR-2739	28.1	front	in force	Load the selected packages as for `test`, using the actual build configuration.
-VR-2740	28.1	front	in force	the files that end with `_linux` with the native backend, those with `_libc` with the C backend, by the rule with which `test` chooses its backend from the flags (step 64.2).
+VR-2740	28.1	front	in force	the files that end with `_sys` with the native backend, those with `_libc` with the C backend, by the rule with which `test` chooses its backend from the flags (step 64.2).
 VR-2741	28.1	front	in force	A package that has both and whose program uses C (§14.2) is built with the native backend on the C library;
 VR-2742	28.1	front	in force	its routes are asked for with `-backend c`.
 VR-2743	28.1	front	in force	With no directory use the current package.
@@ -3449,3 +3449,13 @@ VR-3282	16.1	front	in force	`VAREMARA_TEST_STOP`, `VAREMARA_TEST_GO` | the compi
 VR-3283	22.14	front	in force	**What cannot be cleaned up:** when the system ends the compiler itself (`SIGKILL`) or gives it no memory, a file with a temporary name may stay behind. The final name has nothing new then either.
 VR-3284	22.14	front	in force	A check that cannot do its work, because a tool is missing or the version does not have it, is "not done", with the reason, and stands before the others in the summary; so does a case that a test skipped.
 VR-3285	22.14	front	in force	The script ends with 0 only when no check failed.
+VR-3286	4.1	front	in force	it can end in a layer to the system, a system and a processor, each with `_` in front and in this order, and the file (`os_libc_linux.vare`, `cpu_arm64.vare`) belongs only to a build that has all of them.
+VR-3287	23.2	front	in force	System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. With their milestones: `_wasip1` and `_js` (M46), `_windows` (M48)
+VR-3288	23.2	front	in force	Processor | `_amd64`, `_arm64`. With their milestones: `_wasm32` (M46), `_riscv64` (M47)
+VR-3289	23.2	front	in force	Only these words choose, and only at the end of a name (`linux.vare`, `path_unix.vare` and `a_linux_x.vare` belong to every build).
+VR-3290	23.2	front	in force	In the name of a test file they stand before `_test` (`os_linux_test.vare`).
+VR-3291	23.2	front	in force	A name whose endings stand in another order, or that has two of a kind, is a mistake in a build for every target, told at the start of the file.
+VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`; so is one whose milestone is not there yet (M46 to M49).
+VR-3293	16.1	front	in force	`varemara version -targets` | a line for each target of §23.1: what builds it on this machine, or what is missing for it
+VR-3294	14.3	front	in force	The assembler knows `amd64` alone until M36, so a file for another processor is a mistake in a build for that one, and no part of any other build.
+VR-3295	23.2	front	in force	The endings are read of files in Varemara and of assembly files. A file of C (§14.2) belongs to every build, whatever its name, since C has a preprocessor for this.

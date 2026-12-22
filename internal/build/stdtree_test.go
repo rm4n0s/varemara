@@ -13,7 +13,7 @@ import (
 // covers: VR-1305
 func TestAssemblyOfTheTree(t *testing.T) {
 	nativeOnly(t)
-	names := []string{"call_amd64.s", "sys_linux_amd64.s"} // read by reflectCallObjects and by runtimeObjects
+	names := []string{"call_amd64.s", "sys_sys_linux_amd64.s"} // read by reflectCallObjects and by runtimeObjects
 	files := map[string]string{"calls/calls_test.vare": `package calls
 
 import (

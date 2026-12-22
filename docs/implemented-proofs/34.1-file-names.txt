@@ -1,0 +1,157 @@
+Step 34.1: names of files for a system and a processor
+======================================================
+
+1. The targets:
+
+   $ bin/varemara version -targets
+   linux/amd64: native, through C (gcc, clang)
+   linux/arm64: needs a cross compiler (aarch64-linux-gnu-gcc)
+   android/arm64: needs the NDK (ANDROID_NDK_HOME)
+   android/amd64: needs the NDK (ANDROID_NDK_HOME)
+   darwin/arm64: needs a Mac with Apple's clang
+   darwin/amd64: needs a Mac with Apple's clang
+   ios/arm64: needs a Mac with Xcode
+   ios-simulator/arm64: needs a Mac with Xcode
+   freestanding/amd64: native, through C (gcc, clang)
+   exit code 0
+
+   $ bin/varemara build -target plan9/mips plat
+   varemara: there is no such target
+     route: dispatch->cmdBuild->runBuild->Build->ParseTarget.UnknownTarget
+     target: plan9/mips
+     targets: linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, freestanding/amd64
+   exit code 2
+
+   $ bin/varemara build -target android/arm64 plat
+   varemara: this version builds programs for the machine of the compiler and freestanding/amd64 alone
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     host: linux/amd64
+     target: android/arm64
+   exit code 2
+
+2. A program with files for each layer and system:
+
+   == main.vare
+   package main
+   
+   import "plat/p"
+   
+   func main() { println(p.Layer, p.System) }
+   == p/layer_libc.vare
+   package p
+   
+   const Layer = "a C library"
+   == p/layer_sys.vare
+   package p
+   
+   const Layer = "system calls"
+   == p/loop_libc_darwin_arm64.vare
+   package p
+   
+   func f() {
+   	for {
+   		defer f()
+   	}
+   }
+   == p/system_darwin.vare
+   package p
+   
+   const System = "macOS"
+   == p/system_linux.vare
+   package p
+   
+   const System = "Linux"
+
+   $ bin/varemara run -backend native plat
+   system calls Linux
+   exit code 0
+
+   $ bin/varemara run -backend c plat
+   a C library Linux
+   exit code 0
+
+   $ bin/varemara vet plat/...
+   exit code 0
+
+   $ bin/varemara vet -target darwin/arm64 plat/...
+   plat/p/loop_libc_darwin_arm64.vare:5:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function
+   exit code 1
+
+   $ bin/varemara vet -target linux/riscv64 plat/...
+   vet: there is no such target: linux/riscv64 (the targets are linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, freestanding/amd64)
+   exit code 2
+
+3. Names that are wrong:
+
+   $ bin/varemara build -o out plat
+   plat/p/system_arm64_amd64.vare:1:1: the name system_arm64_amd64.vare has two processors, _arm64 and _amd64: a name ends in a layer, a system and a processor, one of each at most and in this order (SPEC §23.2)
+   plat/p/system_linux_sys.vare:1:1: the name system_linux_sys.vare has the ending _linux before _sys: a name ends in a layer, a system and a processor, one of each at most and in this order (SPEC §23.2)
+   exit code 1
+
+   $ bin/varemara vet plat
+   plat/p/system_arm64_amd64.vare:1:1: the name system_arm64_amd64.vare has two processors, _arm64 and _amd64: a name ends in a layer, a system and a processor, one of each at most and in this order (SPEC §23.2)
+   plat/p/system_linux_sys.vare:1:1: the name system_linux_sys.vare has the ending _linux before _sys: a name ends in a layer, a system and a processor, one of each at most and in this order (SPEC §23.2)
+   exit code 2
+
+4. The same program with the compiler of the step before (30.8):
+
+   $ bin/before run -backend native plat
+   plat/p/system_linux.vare:3:7: System redeclared in this block (the other declaration is at plat/p/system_darwin.vare:3:7)
+   exit code 1
+
+   $ bin/before run -backend c plat
+   plat/p/layer_sys.vare:3:7: Layer redeclared in this block (the other declaration is at plat/p/layer_libc.vare:3:7)
+   exit code 1
+
+   $ bin/before version -targets
+   varemara 0.11.1
+   backends and their targets:
+     native: linux/amd64, freestanding/amd64
+     c (through gcc or clang): linux/amd64, freestanding/amd64
+   exit code 0
+
+5. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. Android does not take the files of _linux
+       noticed: --- FAIL: TestTargetFiles (0.01s)
+    2. the simulator is not iOS
+       noticed: --- FAIL: TestTargetFiles (0.03s)
+    3. a freestanding target has its layer from the options alone
+       noticed: --- FAIL: TestTargetFiles (0.01s)
+    4. two endings of a kind are taken
+       noticed: --- FAIL: TestWrongNames (1.22s)
+    5. two endings in the wrong order are taken
+       noticed: --- FAIL: TestWrongNames (1.64s)
+    6. a name is read to its end after a word that is no ending
+       noticed: --- FAIL: TestTargetFiles (0.00s)
+    7. _hosted chooses nothing
+       noticed: --- FAIL: TestTargetFiles (0.01s)
+    8. the processor chooses nothing
+       noticed: --- FAIL: TestTargetFiles (0.01s)
+    9. a wrong name is not told
+       noticed: --- FAIL: TestWrongNames (2.72s)
+   10. the endings of a test file are not read
+       noticed: --- FAIL: TestTargetFiles (0.01s)
+   11. the runtime has every file of assembly, that of the call by address too
+       noticed: --- FAIL: TestOrigin (17.79s)
+   12. a target that is not in the list is taken
+       noticed: --- FAIL: TestParseTarget (0.00s)
+   13. the loader has the files of the machine for every target
+       noticed: --- FAIL: TestOtherProcessor (0.21s)
+   14. the line of a target says native for none
+       noticed: --- FAIL: TestTargetLines (0.00s)
+   15. Varemara: Android does not take the files of _linux
+       noticed: --- FAIL: TestWants (0.00s)
+   16. Varemara: _arm64 is no ending
+       noticed: --- FAIL: TestWants (0.00s)
+   17. Varemara: a wrong name is told each time that its directory is listed
+       noticed: --- FAIL: TestWrongNames (0.00s)
+   18. Varemara: the loader has the files of the machine for every target
+       noticed: --- FAIL: TestLoadTarget (0.00s)
+   19. vet does not hand the target on
+       noticed: --- FAIL: TestFlagsAndExitCodes (0.00s)
+   20. doc does not hand the target on
+       noticed: --- FAIL: TestSmallModules (0.00s)
+   21. the two loaders differ in one word: _ios is a layer in Varemara
+       noticed: --- FAIL: TestFiles (9.39s)
