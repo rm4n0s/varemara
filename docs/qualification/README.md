@@ -94,6 +94,16 @@ example.org/app/main.vare:19.2,19.10 nocase 19.2 0
 - `case <line>.<column> <count>`: a case of a `switch` or of a type switch, from `case` (or `default`) to its colon, with the place of its `switch`, and how often it was taken.
 - `nocase <line>.<column> <count>`: the way past all cases of a `switch` without `default`, with the place of the `switch` from `switch` to the end of its tag, both times.
 
+With `-covermode mcdc` the first line is `mode: mcdc`, and a decision of two to six conditions (the operands of `&&` and `||` that have none of the two in them) has one line more, after its line `decision`:
+
+```
+example.org/app/main.vare:12.9,12.15 mcdc 5 12.9,12.10;12.14,12.15 F-:F;TF:F;TT:T
+```
+
+`mcdc <word> <conditions> <ways>`: the places of the conditions, separated by `;`, and the ways through the decision, separated by `;`: each the value of every condition (`T`, `F`, or `-` when it was not evaluated), `:`, and the result. The ways are listed in the order in which the conditions are evaluated from left to right, at every condition the way with false before the way with true; the program keeps a word of 64 bits for the decision, and evaluating it sets the bit of the way taken (the way at place i has the bit i), so the word, in decimal, says which ways were taken. Profiles are added up by joining their words. A decision of more than six conditions has the line with the word 0 and `-` for its ways: it is not measured, and each of its conditions counts as not covered. A decision of one condition has no such line: its condition is covered when the decision is.
+
+A condition is covered when two ways that were taken show it to decide alone: it was evaluated in both with two values, the result has two values, and every other condition is the same or was not evaluated in one of the two (SPEC §22.3). The line of `varemara test` is `coverage: 100.0% of statements, 98.6% of decisions, 97.1% of conditions (MC/DC)`, and `varemara cover -uncovered` adds `condition 2 of 3 was not shown to decide alone: <its text>` and `not measured: 9 conditions`.
+
 A decision is covered when it was true and false; a switch when each of its cases and its way past them was taken. The line of `varemara test` is then `coverage: 87.5% of statements, 66.7% of decisions`, where each decision and each switch count once, and `varemara cover -uncovered` says `decision was never true: <its text>`, `decision was never false: ...` and `case was never taken: case 2, 3` (`no case of switch n` for the way past all cases), with the text read from the source.
 
 `varemara test -cover` prints `coverage: 87.5% of statements` before the last line of the report of a package: the statements of the runs that ran, of all. `varemara cover <profile>...` adds profiles up (of the same mode; a run with another number of statements in two profiles is an error) and prints the share of each file and of all; `-func` the share of each function, which it reads from the sources of the library and of the module of the current directory; `-uncovered` each run that never ran, as `<file>:<line>:<column>: 2 statements never ran`.

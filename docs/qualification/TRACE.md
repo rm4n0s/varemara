@@ -2123,9 +2123,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1952 | 22.3 | both |  | `testdata/run/27.9-decisions` | `testdata/run/27.9-decisions` |
 | VR-1953 | 22.3 | both |  | `testdata/run/27.9-decisions` | `testdata/run/27.9-decisions` |
 | VR-1954 | 22.3 | both |  | `testdata/run/27.9-decisions` | `testdata/run/27.9-decisions` |
-| VR-1955 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
-| VR-1956 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
-| VR-1957 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
+| VR-1955 | 22.3 | both |  | `testdata/run/27.10-mcdc` | `testdata/run/27.10-mcdc` |
+| VR-1956 | 22.3 | both |  | `testdata/run/27.10-mcdc`, `testdata/run/27.10-mcdc-threads` | `testdata/run/27.10-mcdc`, `testdata/run/27.10-mcdc-threads` |
+| VR-1957 | 22.3 | both |  | `testdata/run/27.10-mcdc` | `testdata/run/27.10-mcdc` |
 | VR-1958 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
 | VR-1959 | 22.3 | both |  | `testdata/run/27.8-cover` | `testdata/run/27.8-cover` |
 | VR-1960 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |

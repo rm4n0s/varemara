@@ -1,0 +1,12 @@
+mode: mcdc
+27.10-mcdc-threads/main.vare:13.2,17.3 1 4
+27.10-mcdc-threads/main.vare:13.14,13.22 decision 4000 4
+27.10-mcdc-threads/main.vare:14.3,16.4 1 4000
+27.10-mcdc-threads/main.vare:14.6,14.19 decision 2000 2000
+27.10-mcdc-threads/main.vare:14.6,14.19 mcdc 15 14.6,14.7;14.12,14.13;14.17,14.18 F--:F;TFF:F;TFT:T;TT-:T
+27.10-mcdc-threads/main.vare:15.4,15.13 1 2000
+27.10-mcdc-threads/main.vare:21.2,25.3 3 1
+27.10-mcdc-threads/main.vare:23.14,23.19 decision 4 1
+27.10-mcdc-threads/main.vare:24.3,24.71 1 4
+27.10-mcdc-threads/main.vare:24.18,24.68 1 4
+27.10-mcdc-threads/main.vare:26.2,27.45 2 1

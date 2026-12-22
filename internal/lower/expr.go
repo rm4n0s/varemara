@@ -812,6 +812,11 @@ func (l *lowerer) arith(op Op, x, y Expr) Expr {
 func (l *lowerer) shortCircuit(e *ast.BinaryExpr) Expr {
 	// The outermost of them is a decision (SPEC §22.3, cover.go).
 	root := l.inDecision == 0
+	if root {
+		if cond, ok := l.mcdcCondition(e); ok {
+			return l.decision(e.Pos(), e.End(), cond)
+		}
+	}
 	l.inDecision++
 	defer func() { l.inDecision-- }()
 	result := l.newLocal("t", BoolType)

@@ -60,6 +60,10 @@ type Options struct {
 	// condition of an if and a for, of an expression with && or ||, of a
 	// range loop and of each case of a switch.
 	CoverDecisions bool
+	// CoverMCDC asks a program with CoverDecisions to record the ways through
+	// each decision of two to six conditions too (-covermode mcdc, SPEC §22.3,
+	// mcdc.go).
+	CoverMCDC bool
 	// Correlate adds to a program with Sites what joins a report of the
 	// address sanitizer to the history of its trackers (SPEC §27.4): the
 	// table of the functions by their names in C (runtime.stepSymbols) and the

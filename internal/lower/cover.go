@@ -50,6 +50,7 @@ type CoverPos struct {
 	Stmts                 int
 	Kind                  CoverKind
 	SwitchLine, SwitchCol int
+	Text                  string // of a word of MC/DC: its conditions and its ways (mcdc.go)
 }
 
 // A CoverKind is what a counter counts.
@@ -63,6 +64,7 @@ const (
 	CoverFalse                       // a decision that was false
 	CoverCase                        // a case of a switch that was taken
 	CoverNoCase                      // the way past all cases of a switch without default
+	CoverMCDC                        // the word of the ways through a decision, set by an atomic or (mcdc.go)
 )
 
 // coverLess orders the places of counters by file, then by their start, then
@@ -88,6 +90,10 @@ func (l *lowerer) coverOn() bool { return l.opts.CoverFiles != nil }
 
 // decisionsOn reports whether the program counts its decisions too.
 func (l *lowerer) decisionsOn() bool { return l.coverOn() && l.opts.CoverDecisions }
+
+// mcdcOn reports whether the program records the ways through its decisions
+// too (mcdc.go).
+func (l *lowerer) mcdcOn() bool { return l.decisionsOn() && l.opts.CoverMCDC }
 
 // coverPlace returns the place of the source from from to to as a counter
 // has it, and false when the file is not counted.
@@ -117,13 +123,18 @@ func (l *lowerer) addCounter(pos CoverPos) int {
 
 // countStmt is the atomic addition of one to the counter id.
 func (l *lowerer) countStmt(at source.Pos, id int) Stmt {
+	return l.counterStmt(at, id, AtomicAdd, &Const{Typ: Uint64Type, Bits: 1})
+}
+
+// counterStmt is the atomic operation op on the counter id with the value v.
+func (l *lowerer) counterStmt(at source.Pos, id int, op AtomicOp, v Expr) Stmt {
 	g := l.counterGlobal()
 	// The number is the place of the counter in the order of the lowering,
 	// until writeCover sorts the table and gives it its place there.
 	index := intConst(int64(id))
 	l.coverRefs[id] = append(l.coverRefs[id], index)
 	addr := &AddrOf{X: &IndexOf{X: &GlobalRef{Global: g}, Index: index}}
-	return &Atomic{At: at, Op: AtomicAdd, Addr: addr, Args: []Expr{&Const{Typ: Uint64Type, Bits: 1}}}
+	return &Atomic{At: at, Op: op, Addr: addr, Args: []Expr{v}}
 }
 
 // decision counts the value of the condition cond, which was lowered from
@@ -158,6 +169,9 @@ func (l *lowerer) decision(from, to source.Pos, cond Expr) Expr {
 // condition lowers the condition of an if or a for, the one decision of the
 // statement: an && or an || in it is no decision of its own.
 func (l *lowerer) condition(e ast.Expr) Expr {
+	if cond, ok := l.mcdcCondition(e); ok {
+		return l.decision(e.Pos(), e.End(), cond)
+	}
 	l.inDecision++
 	cond := l.expr(e)
 	l.inDecision--
@@ -329,7 +343,7 @@ func (l *lowerer) counterGlobal() *Global {
 // start and of the end, the number of statements, the kind, and the line and
 // the column of the switch of a case.
 func (l *lowerer) coverPosType() *Struct {
-	st := &Struct{Name: l.unique(RuntimePath+"_coverPos", "the place of the statements of a counter"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}, {"EndLine", IntType}, {"EndCol", IntType}, {"Stmts", IntType}, {"Kind", IntType}, {"SwitchLine", IntType}, {"SwitchCol", IntType}}}
+	st := &Struct{Name: l.unique(RuntimePath+"_coverPos", "the place of the statements of a counter"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}, {"EndLine", IntType}, {"EndCol", IntType}, {"Stmts", IntType}, {"Kind", IntType}, {"SwitchLine", IntType}, {"SwitchCol", IntType}, {"Text", StringType}}}
 	l.prog.Types = append(l.prog.Types, st)
 	return st
 }
@@ -369,7 +383,8 @@ func (l *lowerer) writeCoverEnd() {
 		ctx := &Load{X: &LocalRef{Local: end.Params[0]}}
 		end.Body = []Stmt{&CallStmt{At: end.Pos, Fn: &FuncAddr{Fn: l.coverWrite}, Args: []Expr{ctx}}, &Return{At: end.Pos}}
 	}
-	// The mode that the profile says: 1 for decisions, 0 for statements.
+	// The mode that the profile says: 2 for MC/DC, 1 for decisions, 0 for
+	// statements.
 	if mode := l.bySymbol[RuntimePath+"_coverMode"]; mode != nil && l.opts.CoverDecisions && l.reached(mode) {
 		if !Same(mode.Result, IntType) || len(mode.Params) != 1 {
 			if l.err == nil {
@@ -379,7 +394,11 @@ func (l *lowerer) writeCoverEnd() {
 			return
 		}
 		mode.Locals = nil
-		mode.Body = []Stmt{&Return{At: mode.Pos, Value: intConst(1)}}
+		value := int64(1)
+		if l.opts.CoverMCDC {
+			value = 2
+		}
+		mode.Body = []Stmt{&Return{At: mode.Pos, Value: intConst(value)}}
 	}
 }
 
@@ -422,7 +441,7 @@ func (l *lowerer) writeCover() {
 	arr := &Array{Len: int64(len(l.prog.Counters)), Elem: st}
 	elems := make([]Static, len(l.prog.Counters))
 	for i, p := range l.prog.Counters {
-		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col)), intConst(int64(p.EndLine)), intConst(int64(p.EndCol)), intConst(int64(p.Stmts)), intConst(int64(p.Kind)), intConst(int64(p.SwitchLine)), intConst(int64(p.SwitchCol))}}
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col)), intConst(int64(p.EndLine)), intConst(int64(p.EndCol)), intConst(int64(p.Stmts)), intConst(int64(p.Kind)), intConst(int64(p.SwitchLine)), intConst(int64(p.SwitchCol)), l.stringStatic(p.Text)}}
 	}
 	g := &Global{
 		Symbol:   l.symbol(RuntimePath+"_cover_positions", "the places of the counters"),

@@ -1,0 +1,50 @@
+mode: mcdc
+27.10-mcdc/main.vare:12.2,12.15 1 3
+27.10-mcdc/main.vare:12.9,12.15 decision 1 2
+27.10-mcdc/main.vare:12.9,12.15 mcdc 7 12.9,12.10;12.14,12.15 F-:F;TF:F;TT:T
+27.10-mcdc/main.vare:16.2,16.15 1 2
+27.10-mcdc/main.vare:16.9,16.15 decision 1 1
+27.10-mcdc/main.vare:16.9,16.15 mcdc 5 16.9,16.10;16.14,16.15 F-:F;TF:F;TT:T
+27.10-mcdc/main.vare:20.2,20.15 1 1
+27.10-mcdc/main.vare:20.9,20.15 decision 1 0
+27.10-mcdc/main.vare:20.9,20.15 mcdc 4 20.9,20.10;20.14,20.15 F-:F;TF:F;TT:T
+27.10-mcdc/main.vare:24.2,24.15 1 3
+27.10-mcdc/main.vare:24.9,24.15 decision 2 1
+27.10-mcdc/main.vare:24.9,24.15 mcdc 7 24.9,24.10;24.14,24.15 FF:F;FT:T;T-:T
+27.10-mcdc/main.vare:28.2,28.15 1 2
+27.10-mcdc/main.vare:28.9,28.15 decision 1 1
+27.10-mcdc/main.vare:28.9,28.15 mcdc 5 28.9,28.10;28.14,28.15 FF:F;FT:T;T-:T
+27.10-mcdc/main.vare:32.2,32.15 1 1
+27.10-mcdc/main.vare:32.9,32.15 decision 0 1
+27.10-mcdc/main.vare:32.9,32.15 mcdc 1 32.9,32.10;32.14,32.15 FF:F;FT:T;T-:T
+27.10-mcdc/main.vare:36.2,36.22 1 4
+27.10-mcdc/main.vare:36.9,36.22 decision 2 2
+27.10-mcdc/main.vare:36.9,36.22 mcdc 15 36.9,36.10;36.15,36.16;36.20,36.21 F--:F;TFF:F;TFT:T;TT-:T
+27.10-mcdc/main.vare:40.2,40.22 1 3
+27.10-mcdc/main.vare:40.9,40.22 decision 1 2
+27.10-mcdc/main.vare:40.9,40.22 mcdc 11 40.9,40.10;40.15,40.16;40.20,40.21 F--:F;TFF:F;TFT:T;TT-:T
+27.10-mcdc/main.vare:44.2,44.22 1 1
+27.10-mcdc/main.vare:44.9,44.22 decision 1 0
+27.10-mcdc/main.vare:44.9,44.22 mcdc 8 44.9,44.10;44.15,44.16;44.20,44.21 F--:F;TFF:F;TFT:T;TT-:T
+27.10-mcdc/main.vare:48.2,48.29 1 5
+27.10-mcdc/main.vare:48.9,48.29 decision 3 2
+27.10-mcdc/main.vare:48.9,48.29 mcdc 121 48.10,48.11;48.15,48.16;48.22,48.23;48.27,48.28 FF--:F;FTFF:F;FTFT:T;FTT-:T;T-FF:F;T-FT:T;T-T-:T
+27.10-mcdc/main.vare:52.2,52.29 1 4
+27.10-mcdc/main.vare:52.9,52.29 decision 2 2
+27.10-mcdc/main.vare:52.9,52.29 mcdc 89 52.10,52.11;52.15,52.16;52.22,52.23;52.27,52.28 FF--:F;FTFF:F;FTFT:T;FTT-:T;T-FF:F;T-FT:T;T-T-:T
+27.10-mcdc/main.vare:56.2,56.29 1 1
+27.10-mcdc/main.vare:56.9,56.29 decision 1 0
+27.10-mcdc/main.vare:56.9,56.29 mcdc 64 56.10,56.11;56.15,56.16;56.22,56.23;56.27,56.28 FF--:F;FTFF:F;FTFT:T;FTT-:T;T-FF:F;T-FT:T;T-T-:T
+27.10-mcdc/main.vare:60.2,60.35 1 7
+27.10-mcdc/main.vare:60.9,60.35 decision 1 6
+27.10-mcdc/main.vare:60.9,60.35 mcdc 127 60.9,60.10;60.14,60.15;60.19,60.20;60.24,60.25;60.29,60.30;60.34,60.35 F-----:F;TF----:F;TTF---:F;TTTF--:F;TTTTF-:F;TTTTTF:F;TTTTTT:T
+27.10-mcdc/main.vare:64.2,64.35 1 6
+27.10-mcdc/main.vare:64.9,64.35 decision 1 5
+27.10-mcdc/main.vare:64.9,64.35 mcdc 95 64.9,64.10;64.14,64.15;64.19,64.20;64.24,64.25;64.29,64.30;64.34,64.35 F-----:F;TF----:F;TTF---:F;TTTF--:F;TTTTF-:F;TTTTTF:F;TTTTTT:T
+27.10-mcdc/main.vare:68.2,68.35 1 1
+27.10-mcdc/main.vare:68.9,68.35 decision 1 0
+27.10-mcdc/main.vare:68.9,68.35 mcdc 64 68.9,68.10;68.14,68.15;68.19,68.20;68.24,68.25;68.29,68.30;68.34,68.35 F-----:F;TF----:F;TTF---:F;TTTF--:F;TTTTF-:F;TTTTTF:F;TTTTTT:T
+27.10-mcdc/main.vare:72.2,72.40 1 2
+27.10-mcdc/main.vare:72.9,72.40 decision 2 0
+27.10-mcdc/main.vare:72.9,72.40 mcdc 0 72.9,72.10;72.14,72.15;72.19,72.20;72.24,72.25;72.29,72.30;72.34,72.35;72.39,72.40 -
+27.10-mcdc/main.vare:76.2,121.64 46 1

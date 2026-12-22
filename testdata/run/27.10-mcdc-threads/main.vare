@@ -1,0 +1,28 @@
+// The words of MC/DC of a program with threads are set by atomic operations
+// (step 27.10, SPEC §22.3): four threads evaluate the same decision with their
+// own inputs at once, a thousand times each, and the word has the bit of each
+// of their ways, under the thread sanitizer too.
+// covers: VR-1956
+package main
+
+import "sync"
+
+var hits [4]int
+
+func check(t int, a, b, c bool) {
+	for k := 0; k < 1000; k++ {
+		if a && (b || c) {
+			hits[t]++
+		}
+	}
+}
+
+func main() {
+	inputs := [4][3]bool{{true, true, false}, {false, true, false}, {true, false, false}, {true, false, true}}
+	var wg sync.WaitGroup
+	for t := 0; t < 4; t++ {
+		wg.Go(func() { check(t, inputs[t][0], inputs[t][1], inputs[t][2]) })
+	}
+	wg.Wait()
+	println(hits[0], hits[1], hits[2], hits[3])
+}

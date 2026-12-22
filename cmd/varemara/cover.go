@@ -37,7 +37,7 @@ import (
 
 // coverModes are the values of -covermode, in the order in which each has the
 // ones before it (SPEC §22.3).
-var coverModes = []string{"statement", build.CoverDecision}
+var coverModes = []string{"statement", build.CoverDecision, build.CoverMCDC}
 
 // coverFileVariable is the variable of the environment that names the file that
 // a program with counters writes its profile to.
@@ -57,6 +57,7 @@ const (
 	coverDecision = "decision"
 	coverCase     = "case"
 	coverNoCase   = "nocase"
+	coverMCDC     = "mcdc"
 )
 
 // less orders blocks by file, start, end and kind, as a profile has them.
@@ -83,6 +84,8 @@ type coverCount struct {
 	Stmts                 int
 	Count, False          uint64
 	SwitchLine, SwitchCol int
+	Conds                 []coverBlock // of an mcdc line: the places of the conditions; Count is the word of the ways taken
+	Ways                  []string     // its ways, each the values of the conditions (T, F, -), ":" and the result; nil when the decision is not measured
 }
 
 // A coverProfile is one profile, or several added up.
@@ -114,7 +117,7 @@ func parseCoverProfile(name string, data []byte) (*coverProfile, error) {
 	p := &coverProfile{Mode: mode, Blocks: map[coverBlock]coverCount{}}
 	for i, line := range lines[1:] {
 		b, c, ok := parseCoverLine(line)
-		if !ok || b.Kind != "" && mode == "statement" {
+		if !ok || b.Kind != "" && mode == "statement" || b.Kind == coverMCDC && mode != build.CoverMCDC {
 			return nil, errors.New(tagCoverProfileLine, "a line of a profile is <file>:<line>.<col>,<line>.<col> and <statements> <count>, decision <true> <false>, case <line>.<col> <count> or nocase <line>.<col> <count>, the last three with -covermode decision", "file", name, "line", i+2, "text", line)
 		}
 		if _, twice := p.Blocks[b]; twice {
@@ -140,6 +143,13 @@ func parseCoverLine(line string) (coverBlock, coverCount, bool) {
 	var b coverBlock
 	var c coverCount
 	fields := strings.Fields(line)
+	if len(fields) == 5 && fields[1] == coverMCDC {
+		if !parseMCDC(&c, fields[3], fields[4]) {
+			return b, c, false
+		}
+		b.Kind = coverMCDC
+		fields = []string{fields[0], fields[2], fields[2]}
+	}
 	if len(fields) == 4 {
 		b.Kind = fields[1]
 		fields = append(fields[:1], fields[2:]...)
@@ -170,6 +180,8 @@ func parseCoverLine(line string) (coverBlock, coverCount, bool) {
 		fields[2] = fields[1]
 	case coverCase, coverNoCase:
 		c.SwitchLine, c.SwitchCol, err[4], err[5] = parsePlace(fields[1])
+	case coverMCDC:
+		fields[2] = fields[1]
 	default:
 		return b, c, false
 	}
@@ -184,6 +196,82 @@ func parseCoverLine(line string) (coverBlock, coverCount, bool) {
 		return b, c, false
 	}
 	return b, c, true
+}
+
+// parseMCDC reads the conditions and the ways of an mcdc line: places
+// "<line>.<col>,<line>.<col>" separated by ";", and ways separated by ";" or
+// "-" for a decision that is not measured.
+func parseMCDC(c *coverCount, conds, ways string) bool {
+	for _, text := range strings.Split(conds, ";") {
+		from, to, ok := strings.Cut(text, ",")
+		if !ok {
+			return false
+		}
+		var b coverBlock
+		var err [4]error
+		b.Line, b.Col, err[0], err[1] = parsePlace(from)
+		b.EndLine, b.EndCol, err[2], err[3] = parsePlace(to)
+		for _, e := range err {
+			if e != nil {
+				return false
+			}
+		}
+		c.Conds = append(c.Conds, b)
+	}
+	if ways == "-" {
+		return true
+	}
+	c.Ways = strings.Split(ways, ";")
+	if len(c.Ways) > 64 {
+		return false
+	}
+	for _, w := range c.Ways {
+		values, result, ok := strings.Cut(w, ":")
+		if !ok || len(values) != len(c.Conds) || strings.Trim(values, "TF-") != "" || result != "T" && result != "F" {
+			return false
+		}
+	}
+	return true
+}
+
+// mcdcCovered returns, for each condition of an mcdc line, whether it was
+// shown to decide alone (SPEC §22.3): two ways that were taken, in which the
+// condition was evaluated and has two values, the result has two values, and
+// every other condition is the same or was not evaluated in one of the two.
+func mcdcCovered(c coverCount) []bool {
+	covered := make([]bool, len(c.Conds))
+	var taken []string
+	for i, w := range c.Ways {
+		if c.Count&(1<<uint(i)) != 0 {
+			taken = append(taken, w)
+		}
+	}
+	for k := range covered {
+		for _, a := range taken {
+			for _, b := range taken {
+				if decidesAlone(a, b, k) {
+					covered[k] = true
+				}
+			}
+		}
+	}
+	return covered
+}
+
+// decidesAlone reports whether the ways a and b show the condition k to decide
+// alone.
+func decidesAlone(a, b string, k int) bool {
+	va, ra, _ := strings.Cut(a, ":")
+	vb, rb, _ := strings.Cut(b, ":")
+	if ra == rb || va[k] == '-' || vb[k] == '-' || va[k] == vb[k] {
+		return false
+	}
+	for j := range va {
+		if j != k && va[j] != vb[j] && va[j] != '-' && vb[j] != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // parsePlace reads "<line>.<col>".
@@ -206,6 +294,15 @@ func (p *coverProfile) add(q *coverProfile, name string) error {
 		have, ok := p.Blocks[b]
 		if ok && (have.Stmts != c.Stmts || have.SwitchLine != c.SwitchLine || have.SwitchCol != c.SwitchCol) {
 			return errors.New(tagCoverProfileMismatch, "a block has other statements or another switch than in the profiles before: they are not of the same source", "file", name, "block", formatCoverBlock(b))
+		}
+		if b.Kind == coverMCDC {
+			if ok && strings.Join(have.Ways, ";") != strings.Join(c.Ways, ";") {
+				return errors.New(tagCoverProfileMismatch, "a decision has other ways than in the profiles before: they are not of the same source", "file", name, "block", formatCoverBlock(b))
+			}
+			// The words of the ways taken are joined.
+			c.Count |= have.Count
+			p.Blocks[b] = c
+			continue
 		}
 		c.Count += have.Count
 		c.False += have.False
@@ -256,9 +353,9 @@ func (s coverShare) String() string {
 	return fmt.Sprintf("%.1f%%", 100*float64(s.ran)/float64(s.all))
 }
 
-// coverShares are the shares of a part of a profile: of its statements, and
-// of its decisions (SPEC §22.3).
-type coverShares struct{ stmts, decisions coverShare }
+// coverShares are the shares of a part of a profile: of its statements, of its
+// decisions, and of their conditions (SPEC §22.3).
+type coverShares struct{ stmts, decisions, conditions coverShare }
 
 // sharesOf works out the shares of the blocks of p that keep says to: a run
 // counts its statements; a decision counts once, covered when it was true and
@@ -286,6 +383,23 @@ func sharesOf(p *coverProfile, keep func(coverBlock) bool) coverShares {
 			if c.Count > 0 && c.False > 0 {
 				s.decisions.ran++
 			}
+			// A decision of one condition has no mcdc line: its condition
+			// is covered when the decision is.
+			if p.Mode == build.CoverMCDC {
+				if _, ways := p.Blocks[coverBlock{b.File, b.Line, b.Col, b.EndLine, b.EndCol, coverMCDC}]; !ways {
+					s.conditions.all++
+					if c.Count > 0 && c.False > 0 {
+						s.conditions.ran++
+					}
+				}
+			}
+		case coverMCDC:
+			s.conditions.all += len(c.Conds)
+			for _, covered := range mcdcCovered(c) {
+				if covered {
+					s.conditions.ran++
+				}
+			}
 		default:
 			k := switchKey{b.File, c.SwitchLine, c.SwitchCol}
 			covered, seen := switches[k]
@@ -310,6 +424,9 @@ func (s coverShares) text(mode string) string {
 	text := s.stmts.String() + " of statements"
 	if mode != "statement" {
 		text += ", " + s.decisions.String() + " of decisions"
+	}
+	if mode == build.CoverMCDC {
+		text += ", " + s.conditions.String() + " of conditions (MC/DC)"
 	}
 	return text
 }
@@ -430,6 +547,25 @@ func writeUncovered(w *bytes.Buffer, p *coverProfile) error {
 			}
 		case (b.Kind == coverCase || b.Kind == coverNoCase) && c.Count == 0:
 			says = append(says, "case was never taken")
+		case b.Kind == coverMCDC && c.Ways == nil:
+			line := fmt.Sprintf("%s:%d:%d: not measured: %d conditions\n", b.File, b.Line, b.Col, len(c.Conds))
+			w.WriteString(line)
+			continue
+		case b.Kind == coverMCDC:
+			for k, covered := range mcdcCovered(c) {
+				if covered {
+					continue
+				}
+				cond := c.Conds[k]
+				cond.File = b.File
+				t, err := text(cond)
+				if err != nil {
+					return err
+				}
+				line := fmt.Sprintf("%s:%d:%d: condition %d of %d was not shown to decide alone: %s\n", b.File, cond.Line, cond.Col, k+1, len(c.Conds), t)
+				w.WriteString(line)
+			}
+			continue
 		}
 		for _, say := range says {
 			t, err := text(b)

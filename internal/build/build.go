@@ -73,7 +73,7 @@ type Options struct {
 	MemSites      bool         // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
 	Counters      bool         // -cover: the program has the counters of statements (SPEC §22.3, §25.4, lower.Options.CoverFiles): the package under test of a test, otherwise the packages that are not the library's, and those of CoverPkgs; -fuzz of "test" sets it too
 	CoverPkgs     []string     // -coverpkg: the import paths of more packages that get counters with Counters, those of the library too
-	CoverMode     string       // -covermode: what Counters counts, "statement" (or "") or "decision"
+	CoverMode     string       // -covermode: what Counters counts, "statement" (or ""), "decision" or "mcdc"
 	Cache         string       // the directory of the cache (UserCache, LocalCache), or "" to build without one
 	Timings       *Timings     // measures the stages (-timings), or nil
 	Loader        Config       // where the packages come from
@@ -207,7 +207,8 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 		lowerOpts.CoverFiles = files
-		lowerOpts.CoverDecisions = opts.CoverMode == CoverDecision
+		lowerOpts.CoverDecisions = opts.CoverMode == CoverDecision || opts.CoverMode == CoverMCDC
+		lowerOpts.CoverMCDC = opts.CoverMode == CoverMCDC
 	}
 	prog, err := lower.Lower(lowered, res.Set, res.Diags, lowerOpts)
 	if err != nil {
@@ -578,6 +579,9 @@ const (
 	// CoverDecision is the value of Options.CoverMode of a program that
 	// counts its decisions too (SPEC §22.3).
 	CoverDecision = "decision"
+	// CoverMCDC is the value of Options.CoverMode of a program that records
+	// the ways through its decisions too (SPEC §22.3).
+	CoverMCDC = "mcdc"
 	// TagCoverPackageNotInProgram is the tag of the error of Build when
 	// -coverpkg names a package that the program does not have.
 	TagCoverPackageNotInProgram = "CoverPackageNotInProgram"

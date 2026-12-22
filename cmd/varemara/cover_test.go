@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -277,6 +279,154 @@ func TestCoverDecisions(t *testing.T) {
 		}
 		if stdout.String() != tt.want {
 			t.Errorf("cover %v:\n%s\nwant:\n%s", tt.args, stdout.String(), tt.want)
+		}
+	}
+}
+
+// An mcdcExpr is a decision of TestMCDC: an && or an || of two parts, or the
+// condition with the number leaf.
+type mcdcExpr struct {
+	op   string // "&&", "||", or "" for a condition
+	leaf int
+	x, y *mcdcExpr
+}
+
+// eval evaluates e as the program does, from left to right and no further
+// than the result is known, and notes in values what each condition was.
+func (e *mcdcExpr) eval(inputs string, values []byte) bool {
+	switch e.op {
+	case "&&":
+		return e.x.eval(inputs, values) && e.y.eval(inputs, values)
+	case "||":
+		return e.x.eval(inputs, values) || e.y.eval(inputs, values)
+	}
+	values[e.leaf] = inputs[e.leaf]
+	return inputs[e.leaf] == 'T'
+}
+
+// TestDecidesAlone: two ways show a condition to decide alone when it has two
+// values in them, the result has two values, and every other condition is the
+// same or was not evaluated in one of the two (step 27.10, SPEC §22.3).
+// covers: VR-1956
+func TestDecidesAlone(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b string
+		k    int
+		want bool
+	}{
+		{"the first condition, the second not evaluated in one", "TT:T", "F-:F", 0, true},
+		{"the second condition", "TT:T", "TF:F", 1, true},
+		{"the same result", "F-:F", "TF:F", 0, false},
+		{"the same way", "TT:T", "TT:T", 0, false},
+		{"not evaluated in one of the two", "TT:T", "F-:F", 1, false},
+		{"another condition differs too", "T-FT:T", "FTFF:F", 0, false},
+		{"the last one, another differs too", "T-FT:T", "FTFF:F", 3, false},
+		{"the last one alone", "T-FT:T", "T-FF:F", 3, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := decidesAlone(tt.a, tt.b, tt.k); got != tt.want {
+				t.Errorf("decidesAlone(%q, %q, %d) = %v, want %v", tt.a, tt.b, tt.k, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestMCDC: for each decision of testdata/run/27.10-mcdc and each of its three
+// sets of inputs (step 27.10, SPEC §22.3), the ways that the word of its line of
+// want.cover says were taken are the ways that the inputs take, and the
+// conditions that varemara cover finds covered are the ones that the
+// definition gives when every pair of those ways is tried: two ways in which
+// the condition was evaluated with two values, the result has two values, and
+// every other condition is the same or was not evaluated in one of the two.
+// The decision of seven conditions is not measured.
+// covers: VR-1955 VR-1956 VR-1957
+func TestMCDC(t *testing.T) {
+	leaf := func(i int) *mcdcExpr { return &mcdcExpr{leaf: i} }
+	and := func(x, y *mcdcExpr) *mcdcExpr { return &mcdcExpr{op: "&&", x: x, y: y} }
+	or := func(x, y *mcdcExpr) *mcdcExpr { return &mcdcExpr{op: "||", x: x, y: y} }
+	six := leaf(0)
+	for i := 1; i < 6; i++ {
+		six = and(six, leaf(i))
+	}
+	decisions := []struct {
+		name string
+		expr *mcdcExpr
+		sets [3][]string // every condition covered, all but one, none
+	}{
+		{"a && b", and(leaf(0), leaf(1)), [3][]string{{"TT", "FT", "TF"}, {"TT", "FT"}, {"TT"}}},
+		{"a || b", or(leaf(0), leaf(1)), [3][]string{{"FF", "TF", "FT"}, {"FF", "TF"}, {"FF"}}},
+		{"a && (b || c)", and(leaf(0), or(leaf(1), leaf(2))), [3][]string{{"TTF", "FTF", "TFF", "TFT"}, {"TTF", "FTF", "TFF"}, {"TTF"}}},
+		{"(a || b) && (c || d)", and(or(leaf(0), leaf(1)), or(leaf(2), leaf(3))), [3][]string{{"TFTF", "FFTF", "FTTF", "TFFF", "TFFT"}, {"TFTF", "FFTF", "FTTF", "TFFF"}, {"TFTF"}}},
+		{"six", six, [3][]string{{"TTTTTT", "FTTTTT", "TFTTTT", "TTFTTT", "TTTFTT", "TTTTFT", "TTTTTF"}, {"TTTTTT", "FTTTTT", "TFTTTT", "TTFTTT", "TTTFTT", "TTTTFT"}, {"TTTTTT"}}},
+	}
+	data, err := os.ReadFile("../../testdata/run/27.10-mcdc/want.cover")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := parseCoverProfile("want.cover", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []coverCount
+	for _, b := range p.sorted() {
+		if b.Kind == coverMCDC {
+			lines = append(lines, p.Blocks[b])
+		}
+	}
+	if len(lines) != 3*len(decisions)+1 {
+		t.Fatalf("%d lines of MC/DC in want.cover, want %d", len(lines), 3*len(decisions)+1)
+	}
+	if last := lines[len(lines)-1]; last.Ways != nil || len(last.Conds) != 7 {
+		t.Errorf("the decision of seven conditions is measured: %+v", last)
+	}
+	for i, d := range decisions {
+		for k, inputs := range d.sets {
+			line := lines[3*i+k]
+			n := len(inputs[0])
+			taken := map[string]bool{}
+			for _, in := range inputs {
+				values := []byte(strings.Repeat("-", n))
+				result := d.expr.eval(in, values)
+				taken[string(values)+":"+string("FT"[map[bool]int{false: 0, true: 1}[result]])] = true
+			}
+			got := map[string]bool{}
+			for b, w := range line.Ways {
+				if line.Count&(1<<uint(b)) != 0 {
+					got[w] = true
+				}
+			}
+			if !maps.Equal(got, taken) {
+				t.Errorf("%s, set %d: the word says the ways %v were taken, the inputs take %v", d.name, k, got, taken)
+			}
+			// The definition, every pair tried.
+			want := make([]bool, n)
+			for c := range want {
+				for a := range taken {
+					for b := range taken {
+						va, ra, _ := strings.Cut(a, ":")
+						vb, rb, _ := strings.Cut(b, ":")
+						alone := ra != rb && va[c] != '-' && vb[c] != '-' && va[c] != vb[c]
+						for j := 0; j < n && alone; j++ {
+							alone = j == c || va[j] == vb[j] || va[j] == '-' || vb[j] == '-'
+						}
+						want[c] = want[c] || alone
+					}
+				}
+			}
+			if got := mcdcCovered(line); !slices.Equal(got, want) {
+				t.Errorf("%s, set %d: covered %v, want %v", d.name, k, got, want)
+			}
+			covered := 0
+			for _, c := range want {
+				if c {
+					covered++
+				}
+			}
+			if wantCovered := []int{n, n - 1, 0}[k]; covered != wantCovered {
+				t.Errorf("%s, set %d: the inputs cover %d conditions, the test means %d", d.name, k, covered, wantCovered)
+			}
 		}
 	}
 }

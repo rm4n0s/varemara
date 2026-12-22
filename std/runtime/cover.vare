@@ -65,7 +65,8 @@ func CoverCounter(i int) uint64 {
 }
 
 // coverMode returns what the program counts: 0 for statements, 1 for
-// decisions too (-covermode). The compiler writes the body.
+// decisions too, 2 for the ways through them too (-covermode). The compiler
+// writes the body.
 func coverMode() int { return 0 }
 
 // The kinds of counters of the table (internal/lower, CoverKind).
@@ -75,15 +76,26 @@ const (
 	coverFalse      = 2 // a decision that was false
 	coverCase       = 3 // a case of a switch that was taken
 	coverNoCase     = 4 // the way past all cases of a switch without default
+	coverMCDC       = 5 // the word of the ways through a decision; its text has its conditions and its ways
 )
 
 // coverEntry returns the address of the entry i of the table of positions,
-// and of its word k of the eight ints behind the file.
+// and of its word k of the eight ints behind the file; the word 8 is where the
+// text stands.
 func coverEntry(i, k int) unsafe.Pointer {
 	var file string
 	var line int
-	p := unsafe.Add(coverPositions(), uintptr(i)*(unsafe.Sizeof(file)+8*unsafe.Sizeof(line)))
+	p := unsafe.Add(coverPositions(), uintptr(i)*(2*unsafe.Sizeof(file)+8*unsafe.Sizeof(line)))
 	return unsafe.Add(p, unsafe.Sizeof(file)+uintptr(k)*unsafe.Sizeof(line))
+}
+
+// coverText returns the text of the counter i: of a word of MC/DC, its
+// conditions and its ways; "" for every other.
+func coverText(i int) string {
+	if i < 0 || i >= coverCount() {
+		return ""
+	}
+	return *(*string)(coverEntry(i, 8))
 }
 
 // coverWord returns the word k of the entry of the counter i: 4 is the number

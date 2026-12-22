@@ -1,0 +1,122 @@
+// -covermode mcdc (step 27.10, SPEC §22.3): decisions of two to six
+// conditions, each in three functions whose calls give it inputs that show
+// every condition to decide alone, all but one, and none; and a decision of
+// seven conditions, which is not measured. TestMCDC of cmd/varemara works out
+// from the definition which conditions each set of inputs covers, and compares
+// it with what varemara cover reads from want.cover, which is the same with
+// both backends.
+// covers: VR-1955 VR-1956 VR-1957
+package main
+
+func andAll(a, b bool) bool {
+	return a && b
+}
+
+func andButOne(a, b bool) bool {
+	return a && b
+}
+
+func andNone(a, b bool) bool {
+	return a && b
+}
+
+func orAll(a, b bool) bool {
+	return a || b
+}
+
+func orButOne(a, b bool) bool {
+	return a || b
+}
+
+func orNone(a, b bool) bool {
+	return a || b
+}
+
+func mixedAll(a, b, c bool) bool {
+	return a && (b || c)
+}
+
+func mixedButOne(a, b, c bool) bool {
+	return a && (b || c)
+}
+
+func mixedNone(a, b, c bool) bool {
+	return a && (b || c)
+}
+
+func pairsAll(a, b, c, d bool) bool {
+	return (a || b) && (c || d)
+}
+
+func pairsButOne(a, b, c, d bool) bool {
+	return (a || b) && (c || d)
+}
+
+func pairsNone(a, b, c, d bool) bool {
+	return (a || b) && (c || d)
+}
+
+func sixAll(a, b, c, d, e, f bool) bool {
+	return a && b && c && d && e && f
+}
+
+func sixButOne(a, b, c, d, e, f bool) bool {
+	return a && b && c && d && e && f
+}
+
+func sixNone(a, b, c, d, e, f bool) bool {
+	return a && b && c && d && e && f
+}
+
+func seven(a, b, c, d, e, f, g bool) bool {
+	return a || b || c || d || e || f || g
+}
+
+func main() {
+	println(andAll(true, true))
+	println(andAll(false, true))
+	println(andAll(true, false))
+	println(andButOne(true, true))
+	println(andButOne(false, true))
+	println(andNone(true, true))
+	println(orAll(false, false))
+	println(orAll(true, false))
+	println(orAll(false, true))
+	println(orButOne(false, false))
+	println(orButOne(true, false))
+	println(orNone(false, false))
+	println(mixedAll(true, true, false))
+	println(mixedAll(false, true, false))
+	println(mixedAll(true, false, false))
+	println(mixedAll(true, false, true))
+	println(mixedButOne(true, true, false))
+	println(mixedButOne(false, true, false))
+	println(mixedButOne(true, false, false))
+	println(mixedNone(true, true, false))
+	println(pairsAll(true, false, true, false))
+	println(pairsAll(false, false, true, false))
+	println(pairsAll(false, true, true, false))
+	println(pairsAll(true, false, false, false))
+	println(pairsAll(true, false, false, true))
+	println(pairsButOne(true, false, true, false))
+	println(pairsButOne(false, false, true, false))
+	println(pairsButOne(false, true, true, false))
+	println(pairsButOne(true, false, false, false))
+	println(pairsNone(true, false, true, false))
+	println(sixAll(true, true, true, true, true, true))
+	println(sixAll(false, true, true, true, true, true))
+	println(sixAll(true, false, true, true, true, true))
+	println(sixAll(true, true, false, true, true, true))
+	println(sixAll(true, true, true, false, true, true))
+	println(sixAll(true, true, true, true, false, true))
+	println(sixAll(true, true, true, true, true, false))
+	println(sixButOne(true, true, true, true, true, true))
+	println(sixButOne(false, true, true, true, true, true))
+	println(sixButOne(true, false, true, true, true, true))
+	println(sixButOne(true, true, false, true, true, true))
+	println(sixButOne(true, true, true, false, true, true))
+	println(sixButOne(true, true, true, true, false, true))
+	println(sixNone(true, true, true, true, true, true))
+	println(seven(false, false, false, false, false, false, true))
+	println(seven(true, false, false, false, false, false, false))
+}
