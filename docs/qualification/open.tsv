@@ -1525,10 +1525,6 @@ VR-2029	front	waits for step 31.8 (the runtime and the library in the profile)
 VR-2030	front	waits for step 31.9 (MC/DC of the runtime)
 VR-2031	front	waits for step 31.9 (MC/DC of the runtime)
 VR-2032	front	waits for step 31.9 (MC/DC of the runtime)
-VR-2036	c	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
-VR-2037	c	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
-VR-2038	c	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
-VR-2039	c	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
 VR-2042	front	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
 VR-2043	front	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
 VR-2044	front	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
@@ -1537,7 +1533,6 @@ VR-2046	front	waits for steps 31.5 to 31.7 (the stack and the file for timing to
 VR-2047	front	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
 VR-2048	front	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
 VR-2049	c	waits for steps 31.5 to 31.7 (the stack and the file for timing tools)
-VR-2062	c	waits for step 31.6 (the stack through C)
 VR-2072	c	no test names it yet
 VR-2095	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only
 VR-2096	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only

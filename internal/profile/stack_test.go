@@ -39,6 +39,17 @@ func large()
 //vare:extern
 func unknown()
 
+//vare:extern shared
+//vare:stack 300
+func small()
+
+//vare:extern shared
+//vare:stack 100
+func again()
+
+//vare:export two_numbers
+func numbers() { small() }
+
 type device interface {
 	put(n int)
 }
@@ -138,14 +149,14 @@ func stackOf(t *testing.T, src string) *profile.StackReport {
 	for _, fn := range p.Lowered.Funcs {
 		frames[fn.Symbol] = profile.Frame{Size: 100, Pushed: 7}
 	}
-	return profile.Stack(p, frames, 0, "of the test")
+	return profile.Stack(p, profile.Frames{Of: frames, From: "of the test"})
 }
 
 // TestStackOfPaths: the stack of an entry is the longest path below it, through calls by
 // name, of function values, of the methods of an interface and of deferred calls, and
 // through a panic to the handler.
 //
-// covers: VR-2033 VR-2034 VR-2040 VR-3241 VR-3242
+// covers: VR-2033 VR-2034 VR-2040 VR-3241 VR-3242 VR-3248
 func TestStackOfPaths(t *testing.T) {
 	report := stackOf(t, stackProgram)
 	const toHandler = "runtime.panicCheck->runtime.raise->runtime.callHandler->onPanic->halt->stop"
@@ -155,6 +166,7 @@ func TestStackOfPaths(t *testing.T) {
 		"with_panic":        "632 check->" + toHandler,
 		"no_number":         "no limit: unknown has no body and no //vare:stack",
 		"around":            "no limit: recursion left->right->left",
+		"two_numbers":       "408 numbers->small", // the larger number counts
 		"with_defer":        "407 deferred->two->one->leaf",
 	}
 	for _, e := range report.Entries {

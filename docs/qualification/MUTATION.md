@@ -81,24 +81,24 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/asm/parse.go#354` | `returns zero values` | the values are the zero values already |
 | `internal/asm/parse.go#357` | `returns zero values` | the values are the zero values already |
 | `internal/cgen/asan.go#66` | `2 to 3` | Each entry of the table has two texts and nobody asks for a third one |
-| `internal/cgen/cgen.go#43` | `the condition is true` | Every line that linef writes stands in the body of a function, where g.locals is set |
-| `internal/cgen/cgen.go#57` | `the condition is true` | A line that only opens or closes a block has no expression, so no excuse waits for it and excuses returns nothing |
-| `internal/cgen/cgen.go#113` | `the condition is true` | visitPointee passes over a type that is nil |
-| `internal/cgen/cgen.go#127` | `the condition is true` | A struct does not hold itself by value, so the visit of its fields never puts it into the order |
-| `internal/cgen/cgen.go#149` | `the condition is true` | visitType does nothing for a type that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#159` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#165` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#173` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#184` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#505` | `the condition is false` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
-| `internal/cgen/cgen.go#507` | `returns zero values` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
-| `internal/cgen/cgen.go#526` | `the condition is true` | The start value of a part that is an address belongs to a pointer: the lowering gives no other type one |
-| `internal/cgen/cgen.go#541` | `returns zero values` | Each kind of start value has a case of the switch, which returns |
-| `internal/cgen/cgen.go#542` | `the condition is true` | A list has no more values than the struct has fields |
-| `internal/cgen/cgen.go#545` | `< to <=` | A list has no more values than the struct has fields |
-| `internal/cgen/cgen.go#562` | `the condition is false` | In strict C a part without a size is passed over before anybody asks for its zero value |
-| `internal/cgen/cgen.go#564` | `returns zero values` | In strict C a part without a size is passed over before anybody asks for its zero value |
-| `internal/cgen/cgen.go#568` | `returns zero values` | A part of a start value always has a type |
+| `internal/cgen/cgen.go#44` | `the condition is true` | Every line that linef writes stands in the body of a function, where g.locals is set |
+| `internal/cgen/cgen.go#58` | `the condition is true` | A line that only opens or closes a block has no expression, so no excuse waits for it and excuses returns nothing |
+| `internal/cgen/cgen.go#114` | `the condition is true` | visitPointee passes over a type that is nil |
+| `internal/cgen/cgen.go#128` | `the condition is true` | A struct does not hold itself by value, so the visit of its fields never puts it into the order |
+| `internal/cgen/cgen.go#150` | `the condition is true` | visitType does nothing for a type that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#160` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#166` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#174` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#185` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
+| `internal/cgen/cgen.go#516` | `the condition is false` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
+| `internal/cgen/cgen.go#518` | `returns zero values` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
+| `internal/cgen/cgen.go#537` | `the condition is true` | The start value of a part that is an address belongs to a pointer: the lowering gives no other type one |
+| `internal/cgen/cgen.go#552` | `returns zero values` | Each kind of start value has a case of the switch, which returns |
+| `internal/cgen/cgen.go#553` | `the condition is true` | A list has no more values than the struct has fields |
+| `internal/cgen/cgen.go#556` | `< to <=` | A list has no more values than the struct has fields |
+| `internal/cgen/cgen.go#573` | `the condition is false` | In strict C a part without a size is passed over before anybody asks for its zero value |
+| `internal/cgen/cgen.go#575` | `returns zero values` | In strict C a part without a size is passed over before anybody asks for its zero value |
+| `internal/cgen/cgen.go#579` | `returns zero values` | A part of a start value always has a type |
 | `internal/cgen/checked.go#15` | `returns zero values` | What is written for a construct without a shape is thrown away: Generate fails |
 | `internal/cgen/checked.go#223` | `the condition is true` | The name comes after those of the parameters and the variables, and a function without a result writes it nowhere |
 | `internal/cgen/checked.go#230` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |

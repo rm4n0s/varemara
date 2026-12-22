@@ -283,7 +283,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	var ask *stackAsk
 	if opts.asksStack() {
-		ask = &stackAsk{program: profiled(pkgs, prog, res.Set, freestanding), opts: opts}
+		ask = &stackAsk{program: profiled(pkgs, prog, res.Set, freestanding), opts: opts, names: map[string]string{}}
 	}
 	positions := res.Set
 	var toCheck *handedOver
@@ -341,13 +341,10 @@ func Build(opts Options) (*Result, error) {
 	} else {
 		opts.Timings.start(StageWriteC)
 	}
-	if opts.asksStack() && !isNative {
-		return res, errors.New(TagStackThroughC, "how much stack a program uses is known for the native backend only")
-	}
 	mode := opts.mode()
 	crypto := mode == ModeRelease && hasCrypto(prog)
 	apart := crypto && !opts.Checked // the validator reads one file
-	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode]}
+	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Names: ask.cNames()}
 	srcs, err := writeParts(work, prog, unit, apart, written)
 	if err != nil {
 		return res, err
@@ -363,7 +360,7 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 
-	if opts.Checked {
+	if opts.Checked && !opts.Stack {
 		what := "-c"
 		if isNative {
 			what, res.linkedBy = "-native", cc
@@ -379,7 +376,8 @@ func Build(opts Options) (*Result, error) {
 		if err != nil {
 			return res, err
 		}
-		return res, freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart)
+		opts.Profile = rules // the one of vare.mod too
+		return res, freestandingC(cc, mode, work, opts, srcs, assembled, crypto && !apart, ask, res)
 	}
 	cfiles, err := cFiles(pkgs)
 	if err != nil {
@@ -426,11 +424,20 @@ func Build(opts Options) (*Result, error) {
 		srcs = append(srcs, object)
 		flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)
 	}
-	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
-		return res, err
+	if rules != "" || ask != nil {
+		flags = append(flags, stackFlags(cc, true)...)
 	}
 	if crypto && !apart {
 		flags = cryptoFlags(flags)
+	}
+	if !isNative {
+		var done bool
+		if srcs, done, err = ask.throughC(cc, work, flags, srcs, res); err != nil || done {
+			return res, err
+		}
+	}
+	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
+		return res, err
 	}
 	return res, RunCC(cc, flags, srcs, opts.Output, work)
 }

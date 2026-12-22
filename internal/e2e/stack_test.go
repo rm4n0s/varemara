@@ -60,20 +60,34 @@ func stackPrograms(t *testing.T) map[string][]string {
 // says. The start of the program writes a pattern below itself, and its end says how far
 // down something else was written (VAREMARA_TEST_STACK).
 //
-// covers: VR-2035 VR-2062 VR-3240 VR-3246
+// covers: VR-2035 VR-2036 VR-2038 VR-2062 VR-3240 VR-3246
 func TestStackUsed(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes no program for this machine")
-	}
 	compiler := testutil.BuildCompiler(t)
 	for _, v := range []struct {
 		name  string
+		cc    string // the C compiler, or "" for a native program
 		flags []string
 	}{
-		{"native", []string{"-backend", "native"}},
-		{"native-checked", []string{"-backend", "native", "-checked"}},
+		{"native", "", []string{"-backend", "native"}},
+		{"native-checked", "", []string{"-backend", "native", "-checked"}},
+		{"native-libc", "gcc", []string{"-backend", "native", "-layer", "libc"}},
+		{"gcc", "gcc", []string{"-cc", "gcc"}},
+		{"gcc-release", "gcc", []string{"-cc", "gcc", "-release"}},
+		{"gcc-strict", "gcc", []string{"-cc", "gcc", "-strict-c"}},
+		{"gcc-checked", "gcc", []string{"-cc", "gcc", "-checked"}},
+		{"clang", "clang", []string{"-cc", "clang"}},
+		{"clang-release", "clang", []string{"-cc", "clang", "-release"}},
+		{"clang-checked", "clang", []string{"-cc", "clang", "-checked"}},
 	} {
 		t.Run(v.name, func(t *testing.T) {
+			if strings.HasPrefix(v.name, "native") && !testutil.Native() {
+				t.Skip("the native backend writes no program for this machine")
+			}
+			if v.cc != "" {
+				if _, err := exec.LookPath(v.cc); err != nil {
+					t.Skipf("%s is not on this machine", v.cc)
+				}
+			}
 			for dir, args := range stackPrograms(t) {
 				t.Run(filepath.Base(dir), func(t *testing.T) {
 					t.Parallel()

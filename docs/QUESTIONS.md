@@ -8242,3 +8242,17 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **`varemara stack` and `-stack-limit` with a sanitizer are refused**, with the tag `StackSanitized`.
 
 **If you choose otherwise.** What is counted is in `work`, `again` and `threads` of `internal/profile/stack.go`; the chunks of an arena are in `more` of `std/runtime/arena.vare`.
+
+## 1206. How much stack a program uses that is built through C (2026-12-22, step 31.6)
+
+**The question.** The step says to add up what the C compiler reports. The C compilers do not report everything: the functions of the C library, what the dynamic linker takes, the bytes below the stack pointer, and what became of a function that is not in the report.
+
+**What I chose.**
+- **The functions of the C library that the runtime calls have numbers in `std/runtime`** (512, 1024 for memory and the end of the program, 2048 for the start of a thread). They are written down after measuring glibc 2.44 on x86-64, where none takes more than two thirds of its number, and `TestCLibraryStack` measures them again on the machine of the tests. Without them every program through C would have `no limit`. For another C library they are a guess; a program says a larger number with a declaration of its own, and the largest counts. The functions for directories, processes and the network have none.
+- **A program over the C library that has the profile or `-stack-limit` is linked with `-z now`.** Otherwise the first call of each function of the C library runs the dynamic linker, which takes 1700 bytes of the stack of whoever calls it.
+- **It is built through gcc with `-fno-ipa-icf`.** gcc makes one function of two that do the same with `-O2`, and says nothing of the other one, which looks as if it was put into its callers: the report was then short by the whole frame (`TestSameCode`). So such a program may be larger than without the profile.
+- **Every function counts some bytes more than its frame**: the red zone of x86-64 (128, which neither compiler reports), a call of `memcpy` or one of the others that a C compiler writes by itself (256), and all functions together that the C backend writes for operations (some 16 bytes each at `-O0`, gone with `-release`). It counts once in a path, at its deepest function.
+- **clang reports a frame without the return address and gcc with it**; the compiler adds it for clang.
+- **A sanitizer with `varemara stack` stays refused**: its functions have no numbers.
+
+**If you choose otherwise.** All of it stands in `internal/build/stackusage.go`; the numbers of the C library in `std/runtime/{os,random,poison}_libc.vare`.

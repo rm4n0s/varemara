@@ -3410,3 +3410,5 @@ VR-3243	22.8	both	in force	A further chunk of an arena comes from the heap or th
 VR-3244	22.9	front	in force	A thread is every function that `thread.Start`, or another function of the library that starts a thread, may be given.
 VR-3245	22.8	front	in force	A function that a program without an operating system supplies to the runtime (§13.1) is declared by the program too, with `//vare:extern vr_os_yield` and its number, and SP-3 asks for that.
 VR-3246	16.1	both	in force	how far down something else was written, counted from where `varemara stack` counts (§22.9).
+VR-3247	22.9	both	in force	They hold for a program that was bound to the C library when it started, so a build over the C library with the profile or with `-stack-limit` is linked with `-z now`.
+VR-3248	22.9	front	in force	the largest number counts.

@@ -55,6 +55,12 @@ type Options struct {
 	// it has the lines for that build alone, where the other C has an #if
 	// (SPEC §22.11, SC-8).
 	Sanitizer Sanitizer
+
+	// Names, when it is not nil, gets the symbol of each function that the file
+	// defines, by its name in the C and by the name that the linker sees, when that is
+	// another one: the C compilers say by these names how much stack a function takes
+	// (SPEC §22.9).
+	Names map[string]string
 }
 
 // A Sanitizer is one of those of the C compilers that a program tells
@@ -196,6 +202,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 	}
 	g.collect()
 	g.file()
+	g.namesOf(opts.Names)
 	if err := g.w.Flush(); err != nil {
 		return errors.NewErr(TagCWriteFailed, err)
 	}
@@ -706,6 +713,25 @@ func (g *generator) program() {
 	if g.main {
 		g.thread()
 		g.start()
+	}
+}
+
+// namesOf puts the names of the functions of the file into names (Options.Names), and
+// those of the functions of the address sanitizer, which the backend writes itself.
+func (g *generator) namesOf(names map[string]string) {
+	if names == nil {
+		return
+	}
+	for _, f := range g.prog.Funcs {
+		switch {
+		case strings.HasPrefix(f.Extern, "vr_asan_"):
+			names[g.symbols[f]], names[f.Extern] = f.Extern, f.Extern
+		case g.defines(f) && g.written(f):
+			names[g.symbols[f]] = f.Symbol
+			if f.Export != "" {
+				names[f.Export] = f.Symbol
+			}
+		}
 	}
 }
 

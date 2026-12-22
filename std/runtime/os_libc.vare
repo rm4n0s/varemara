@@ -6,25 +6,37 @@ import "unsafe"
 // §16.6): the functions of the C library, declared here, and the
 // functions osXxx and memXxx, which are all that the rest of the runtime
 // uses. Another layer has a file with the same functions.
+//
+// The numbers of //vare:stack (SPEC §22.9) are for a program that was bound to the C
+// library when it started. TestCLibraryStack of internal/build measures the functions of
+// the one of this machine: with glibc 2.44 on x86-64 none takes more than two thirds of its
+// number. A function without a number is one that no program with the safety profile
+// needs: a program that calls it has no limit of its stack.
 
 //vare:extern
+//vare:stack 512
 func write(fd int32, p unsafe.Pointer, n uintptr) int
 
 //vare:extern
+//vare:stack 1024
 func exit(code int32)
 
 //vare:extern
+//vare:stack 1024
 func abort()
 
 // vet:borrow name
 //
 //vare:extern
+//vare:stack 512
 func getenv(name *byte) *byte
 
 //vare:extern memmove
+//vare:stack 256
 func cmemmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer
 
 //vare:extern memcmp
+//vare:stack 256
 func cmemcmp(a, b unsafe.Pointer, n uintptr) int32
 
 // osWrite writes the n bytes at p to the file descriptor fd. What cannot
@@ -50,6 +62,7 @@ func osExit(code int32) {
 }
 
 //vare:extern _exit
+//vare:stack 512
 func exitNow(code int32)
 
 // osExitNow ends the program at once with the exit code given: nothing
@@ -70,6 +83,7 @@ func osExitNow(code int32) {
 // vet:borrow buf
 //
 //vare:extern _setjmp
+//vare:stack 512
 func JumpSave(buf *JumpBuf) int32
 
 // Jump goes back to where JumpSave noted buf, in a function that has
@@ -79,6 +93,7 @@ func JumpSave(buf *JumpBuf) int32
 // vet:borrow buf
 //
 //vare:extern longjmp
+//vare:stack 512
 func Jump(buf *JumpBuf, value int32)
 
 // osGetenv returns the value of the variable of the environment whose
@@ -116,20 +131,25 @@ func memCompare(a, b unsafe.Pointer, n uintptr) int {
 }
 
 //vare:extern
+//vare:stack 1024
 func calloc(n, size uintptr) unsafe.Pointer
 
 //vare:extern
+//vare:stack 1024
 func realloc(p unsafe.Pointer, size uintptr) unsafe.Pointer
 
 //vare:extern
+//vare:stack 1024
 func free(p unsafe.Pointer)
 
 // vet:borrow p
 //
 //vare:extern posix_memalign
+//vare:stack 1024
 func posixMemalign(p *unsafe.Pointer, align, size uintptr) int32
 
 //vare:extern memset
+//vare:stack 256
 func cmemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
 
 // maxAlign is what the address of every block of the C library is a
@@ -210,12 +230,15 @@ func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer
 }
 
 //vare:extern
+//vare:stack 512
 func sysconf(name int32) int
 
 //vare:extern
+//vare:stack 512
 func mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int32, offset int) unsafe.Pointer
 
 //vare:extern
+//vare:stack 512
 func munmap(addr unsafe.Pointer, length uintptr) int32
 
 // The numbers of Linux for sysconf and mmap: the size of a page; memory
@@ -264,45 +287,59 @@ func osPageFree(p unsafe.Pointer, n uintptr) {
 // variable, which only <pthread.h> knows.
 
 //vare:extern vr_thread_start
+//vare:stack 2048
 func cThreadStart(arg unsafe.Pointer) int32
 
 //vare:extern vr_sizeof_mutex
+//vare:stack 64
 func cSizeofMutex() uintptr
 
 //vare:extern vr_sizeof_cond
+//vare:stack 64
 func cSizeofCond() uintptr
 
 //vare:extern sched_yield
+//vare:stack 512
 func schedYield() int32
 
 //vare:extern pthread_mutex_init
+//vare:stack 512
 func pthreadMutexInit(m, attr unsafe.Pointer) int32
 
 //vare:extern pthread_mutex_lock
+//vare:stack 512
 func pthreadMutexLock(m unsafe.Pointer) int32
 
 //vare:extern pthread_mutex_trylock
+//vare:stack 512
 func pthreadMutexTrylock(m unsafe.Pointer) int32
 
 //vare:extern pthread_mutex_unlock
+//vare:stack 512
 func pthreadMutexUnlock(m unsafe.Pointer) int32
 
 //vare:extern pthread_mutex_destroy
+//vare:stack 512
 func pthreadMutexDestroy(m unsafe.Pointer) int32
 
 //vare:extern pthread_cond_init
+//vare:stack 512
 func pthreadCondInit(c, attr unsafe.Pointer) int32
 
 //vare:extern pthread_cond_wait
+//vare:stack 512
 func pthreadCondWait(c, m unsafe.Pointer) int32
 
 //vare:extern pthread_cond_signal
+//vare:stack 512
 func pthreadCondSignal(c unsafe.Pointer) int32
 
 //vare:extern pthread_cond_broadcast
+//vare:stack 512
 func pthreadCondBroadcast(c unsafe.Pointer) int32
 
 //vare:extern pthread_cond_destroy
+//vare:stack 512
 func pthreadCondDestroy(c unsafe.Pointer) int32
 
 // osThreadStart starts a thread of the system that nobody waits for. The
@@ -488,26 +525,33 @@ func osWake(addr *uint32) {
 // and a zero.
 
 //vare:extern __errno_location
+//vare:stack 512
 func errnoLocation() *int32
 
 // vet:borrow path
 //
 //vare:extern open
+//vare:stack 512
 func copen(path *byte, flags int32, mode uint32) int32
 
 //vare:extern close
+//vare:stack 512
 func cclose(fd int32) int32
 
 //vare:extern read
+//vare:stack 512
 func cread(fd int32, p unsafe.Pointer, n uintptr) int
 
 //vare:extern pread
+//vare:stack 512
 func cpread(fd int32, p unsafe.Pointer, n uintptr, off int64) int
 
 //vare:extern pwrite
+//vare:stack 512
 func cpwrite(fd int32, p unsafe.Pointer, n uintptr, off int64) int
 
 //vare:extern lseek
+//vare:stack 512
 func clseek(fd int32, off int64, whence int32) int64
 
 // vet:borrow path
@@ -896,17 +940,20 @@ func osGetpid() int {
 // vet:borrow ts
 //
 //vare:extern clock_gettime
+//vare:stack 512
 func cclockGettime(clock int32, ts *timespec) int32
 
 // vet:borrow req
 // vet:borrow rem
 //
 //vare:extern nanosleep
+//vare:stack 512
 func cnanosleep(req, rem *timespec) int32
 
 // vet:borrow abs
 //
 //vare:extern pthread_cond_timedwait
+//vare:stack 512
 func pthreadCondTimedwait(c, m unsafe.Pointer, abs *timespec) int32
 
 // osNow returns the time of the wall clock: the seconds since the start

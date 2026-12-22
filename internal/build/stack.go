@@ -18,6 +18,15 @@ type stackAsk struct {
 	program profile.Program // the program as it was lowered, with the calls that it can make
 	opts    Options
 	facts   native.Facts
+	names   map[string]string // the symbols of the functions, by their names in C
+}
+
+// cNames returns where the C backend writes the names of the functions, or nil.
+func (a *stackAsk) cNames() map[string]string {
+	if a == nil {
+		return nil
+	}
+	return a.names
 }
 
 // native returns where the native backend writes what it knows, or nil.
@@ -45,7 +54,8 @@ func (a *stackAsk) nativeDone(res *Result) bool {
 	if a.opts.Checked {
 		from += ", in the checked mode"
 	}
-	return a.done(profile.Stack(a.program, framesOf(&a.facts), start, from), res)
+	frames := profile.Frames{Of: framesOf(&a.facts), Start: start, Thread: start, From: from}
+	return a.done(profile.Stack(a.program, frames), res)
 }
 
 // framesOf returns the frames of the functions, by their symbols.
@@ -72,7 +82,3 @@ func (a *stackAsk) done(report *profile.StackReport, res *Result) bool {
 func (a *stackAsk) ended(res *Result) bool {
 	return a != nil && (a.opts.Stack || res.Diags.Len() > 0)
 }
-
-// TagStackThroughC is the tag of the error of Build when it has to say how much stack a
-// program takes that it builds through C.
-const TagStackThroughC = "StackThroughC"

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -77,6 +78,54 @@ func TestStack(t *testing.T) {
 	}
 }
 
+// TestStackThroughC: the report of a program that is built through C says which C
+// compiler gave the numbers, and with which flags.
+//
+// covers: VR-2036 VR-2037
+func TestStackThroughC(t *testing.T) {
+	for _, tt := range []struct {
+		cc    string
+		says  string // what the first line of the version has
+		flags []string
+		want  []string // flags of the C compiler
+	}{
+		{"gcc", "gcc", nil, []string{"-std=c11", "-O0", "-fno-ipa-icf", "-Wl,-z,now"}},
+		{"gcc", "gcc", []string{"-release"}, []string{"-O2", "-fno-ipa-icf"}},
+		{"gcc", "gcc", []string{"-release", "-strict-c"}, []string{"-O2", "-pedantic-errors"}}, // every function is static: some are gone
+		{"clang", "clang version ", []string{"-release"}, []string{"-O2", "-Wl,-z,now"}},
+	} {
+		t.Run(tt.cc+strings.Join(tt.flags, " "), func(t *testing.T) {
+			if _, err := exec.LookPath(tt.cc); err != nil {
+				t.Skipf("%s is not on this machine", tt.cc)
+			}
+			var stdout, stderr bytes.Buffer
+			code, err := dispatch(append(append([]string{"stack", "-cc", tt.cc}, tt.flags...), stackData), &stdout, &stderr)
+			if err != nil || code != exitOK || stderr.Len() > 0 {
+				t.Fatalf("exit code %d, %v, stderr:\n%s", code, err, stderr.String())
+			}
+			m := regexp.MustCompile(`(?m)^main +([0-9]+)   main->`).FindStringSubmatch(stdout.String())
+			if m == nil {
+				t.Errorf("main has no number:\n%s", stdout.String())
+			} else if n, err := strconv.Atoi(m[1]); err != nil || n < 4000 || n > 30000 {
+				t.Errorf("main needs %s bytes, want a number from 4000 to 30000", m[1])
+			}
+			_, frames, _ := strings.Cut(stdout.String(), "\nframes: ")
+			frames, _, _ = strings.Cut(frames, "\n")
+			if !strings.HasPrefix(frames, "as the C compiler reports them: ") || !strings.Contains(frames, tt.says) {
+				t.Errorf("the report does not name the C compiler: %s", frames)
+			}
+			for _, flag := range tt.want {
+				if !strings.Contains(frames+" ", " "+flag+" ") {
+					t.Errorf("the report does not name the flag %s: %s", flag, frames)
+				}
+			}
+			if strings.Contains(frames, "-prefix-map") {
+				t.Errorf("the report has a directory of this machine: %s", frames)
+			}
+		})
+	}
+}
+
 // TestStackDiagnostics: a program with a mistake, and one that needs more than the
 // limit, have a diagnostic and the exit code of one.
 //
@@ -122,7 +171,6 @@ func TestStackErrors(t *testing.T) {
 		{"a sanitizer", []string{"stack", "-sanitize", stackData}, tagStackSanitized, "dispatch->cmdStack->buildFlags.StackSanitized"},
 		{"a limit with a sanitizer", []string{"build", "-sanitize-threads", "-stack-limit", "5000", stackData}, tagStackSanitized, "dispatch->cmdBuild->buildFlags.StackSanitized"},
 		{"no such directory", []string{"stack", "testdata/no-such-directory"}, build.TagModuleNotFound, "dispatch->cmdStack->Build->"},
-		{"through C", []string{"stack", "-backend", "c", stackData}, build.TagStackThroughC, "dispatch->cmdStack->Build.StackThroughC"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -25,6 +25,27 @@ type Frame struct {
 	NoLimit string // why the size is not known, or ""
 }
 
+// Frames are what a backend says of the stack of the program that it wrote.
+type Frames struct {
+	Of     map[string]Frame // the frames of the functions, by their symbols
+	Rest   *Frame           // the frame of a function that is not in Of, since its code was put into its callers; nil when each one is there
+	Check  int              // what stands between a function whose check fails and the function of the runtime that ends the program
+	Start  int              // what the code takes that starts the program, before it calls the first function
+	Thread int              // the same for a thread
+	From   string           // where the frames come from, for the report
+}
+
+// of returns the frame of the function with the symbol given.
+func (f *Frames) of(symbol string) (Frame, bool) {
+	if frame, ok := f.Of[symbol]; ok {
+		return frame, true
+	}
+	if f.Rest != nil {
+		return *f.Rest, true
+	}
+	return Frame{}, false
+}
+
 // A StackReport is what "varemara stack" prints.
 type StackReport struct {
 	Entries   []StackEntry
@@ -83,8 +104,7 @@ type stackKey struct {
 type stacker struct {
 	prog    Program
 	graph   *Graph
-	frames  map[string]Frame // by the symbol of the function
-	start   int
+	frames  Frames
 	cyclic  map[*Node]bool
 	written map[string]int   // the numbers of //vare:stack, by the name in C
 	export  map[string]*Node // the functions that the program exports, by the name in C
@@ -93,13 +113,11 @@ type stacker struct {
 	quiet   map[string]bool
 }
 
-// Stack returns the report of the program, whose functions have the frames given, by
-// their symbols. start is what the code takes that starts the program, or a thread, before
-// it calls the first of them, and from says where the frames come from. The program is
-// lowered with lower.Options.Links.
-func Stack(p Program, frames map[string]Frame, start int, from string) *StackReport {
+// Stack returns the report of the program, whose functions have the frames given. The
+// program is lowered with lower.Options.Links.
+func Stack(p Program, frames Frames) *StackReport {
 	s := &stacker{
-		prog: p, graph: NewGraph(p), frames: frames, start: start, cyclic: map[*Node]bool{}, written: writtenStacks(p.Packages),
+		prog: p, graph: NewGraph(p), frames: frames, cyclic: map[*Node]bool{}, written: writtenStacks(p.Packages),
 		export: map[string]*Node{}, needs: map[stackKey]need{}, used: map[*Node]bool{}, quiet: map[string]bool{},
 	}
 	for _, group := range s.graph.Groups() {
@@ -113,7 +131,7 @@ func Stack(p Program, frames map[string]Frame, start int, from string) *StackRep
 		}
 	}
 	s.declarations()
-	report := &StackReport{Frames: from, Entries: s.entries()}
+	report := &StackReport{Frames: frames.From, Entries: s.entries()}
 	for n := range s.used {
 		report.AsWritten = append(report.AsWritten, fmt.Sprintf("%s (//vare:stack %d)", n.Name, s.written[n.Func.Extern]))
 	}
@@ -168,7 +186,7 @@ func (s *stacker) entries() []StackEntry {
 	var list []StackEntry
 	if start := s.graph.Node(s.prog.Lowered.Start); start != nil {
 		e := s.entry("main", start, s.need(start, calm))
-		e.Bytes += s.start
+		e.Bytes += s.frames.Start
 		for i, n := range s.need(start, calm).path {
 			if n.Func.Name == "main.main" {
 				e.Path = pathString(s.need(start, calm).path[i:]) // what the runtime does before main is no news
@@ -219,7 +237,7 @@ func (s *stacker) work(n *Node, at phase, below func(call *Call, to *Node) (need
 	if !n.Func.HasBody {
 		return s.bodyless(n, at)
 	}
-	frame, ok := s.frames[n.Func.Symbol]
+	frame, ok := s.frames.of(n.Func.Symbol)
 	if !ok {
 		frame.NoLimit = "the backend did not say how much stack " + n.Name + " takes"
 	}
@@ -261,7 +279,9 @@ func (s *stacker) work(n *Node, at phase, below func(call *Call, to *Node) (need
 			// The panic that ran first is the one that the function began.
 			most = deeper(most, s.again())
 		default:
-			most = deeper(most, s.need(s.graph.Node(s.prog.Lowered.Check), calm))
+			check := s.need(s.graph.Node(s.prog.Lowered.Check), calm)
+			check.bytes += s.frames.Check
+			most = deeper(most, check)
 		}
 	}
 	return need{
@@ -283,10 +303,14 @@ func recursionOf(n *Node) string {
 }
 
 // bodyless returns the need of a function without a body: that of the function of the
-// program that is exported under its name, or the number that the source gives.
+// program that is exported under its name, what the backend says of one that it writes
+// itself, or the number that the source gives.
 func (s *stacker) bodyless(n *Node, at phase) need {
 	if to := s.export[n.Func.Extern]; to != nil {
 		return s.need(to, at)
+	}
+	if frame, ok := s.frames.Of[n.Func.Extern]; ok { // the backend writes it
+		return need{bytes: frame.Size + frame.Pushed, noLimit: frame.NoLimit, path: []*Node{n}}
 	}
 	bytes, ok := s.written[n.Func.Extern]
 	if !ok {
@@ -301,7 +325,7 @@ const returnAddress = 8
 
 // handler returns the need of callHandler with the panic handler below it.
 func (s *stacker) handler(call *Node) need {
-	frame := s.frames[call.Func.Symbol]
+	frame, _ := s.frames.of(call.Func.Symbol)
 	path := []*Node{call}
 	if s.graph.Handler == nil {
 		return need{bytes: frame.Size, path: path}
@@ -314,7 +338,8 @@ func (s *stacker) handler(call *Node) need {
 // thread there.
 func (s *stacker) again() need {
 	check := s.graph.Node(s.prog.Lowered.Check)
-	frame := s.frames[check.Func.Symbol]
+	frame, _ := s.frames.of(check.Func.Symbol)
+	frame.Size += s.frames.Check
 	for _, n := range s.graph.Nodes {
 		if n.Func.Name == newPanic {
 			below := s.need(n, stopping)
@@ -390,7 +415,7 @@ func (s *stacker) threads() []StackEntry {
 		}
 		most := one(start)
 		e := s.entry("thread "+n.Name, n, most)
-		e.Bytes += s.start
+		e.Bytes += s.frames.Thread
 		if i := slices.Index(most.path, n); i >= 0 {
 			e.Path = pathString(most.path[i:])
 		}

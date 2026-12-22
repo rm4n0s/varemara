@@ -6,12 +6,14 @@ import "unsafe"
 // program built through C calls these two functions, which the C backend
 // writes: in a build with -sanitize they make a range inaccessible and
 // accessible again; in every other build they do nothing and the call is
-// left out by the C compiler.
+// left out by the C compiler. Their numbers of //vare:stack are for those builds.
 
 //vare:extern vr_asan_poison
+//vare:stack 64
 func asanPoison(p unsafe.Pointer, n uintptr)
 
 //vare:extern vr_asan_unpoison
+//vare:stack 64
 func asanUnpoison(p unsafe.Pointer, n uintptr)
 
 // Poison makes the n bytes at p inaccessible to the address sanitizer, so
@@ -52,4 +54,5 @@ func asanInit() {
 }
 
 //vare:extern vr_asan_active
+//vare:stack 64
 func asanActive() int32

@@ -150,7 +150,7 @@ const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 // freestandingC builds the program through C into one object file: program.c
 // in the directory work, joined with the object files of its assembly. With
 // crypto the file has functions of std/crypto and gets their flags.
-func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string, crypto bool) error {
+func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string, crypto bool, ask *stackAsk, res *Result) error {
 	flags := append(opts.ccFlags(cc, mode, opts.Debug), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
 	flags = without(flags, "-pthread")
 	// No check that the processor has them: the program has no system to say it
@@ -159,22 +159,31 @@ func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string
 	if takesFlag(cc, noLoopCalls) {
 		flags = append(flags, noLoopCalls)
 	}
-	srcs, err := compileCrypto(cc, work, flags, srcs)
-	if err != nil {
-		return err
+	if opts.Profile != "" || ask != nil {
+		flags = append(flags, stackFlags(cc, false)...)
 	}
 	if crypto {
 		flags = cryptoFlags(flags)
 	}
-	// The functions of std/crypto are an object file already, or in the one file.
+	srcs, done, err := ask.throughC(cc, work, without(flags, "-c"), srcs, res)
+	if err != nil || done {
+		return err
+	}
+	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
+		return err
+	}
+	// The functions of std/crypto are an object file already, or in the one file, and with a question about
+	// the stack the others are too.
 	assembled = append(assembled, srcs[1:]...)
 	srcs = srcs[:1]
-	if len(assembled) == 0 {
-		return RunCC(cc, flags, srcs, opts.Output, work)
-	}
 	object := filepath.Join(work, "program.o")
-	if err := RunCC(cc, flags, srcs, object, work); err != nil {
-		return err
+	if srcs[0] != object {
+		if len(assembled) == 0 {
+			return RunCC(cc, flags, srcs, opts.Output, work)
+		}
+		if err := RunCC(cc, flags, srcs, object, work); err != nil {
+			return err
+		}
 	}
 	return RunCC(cc, []string{"-nostdlib", "-no-pie", "-r"}, append([]string{object}, assembled...), opts.Output, work)
 }
