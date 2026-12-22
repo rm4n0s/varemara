@@ -7832,3 +7832,16 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 This is weaker than what §22.5 says: a difference between the manual and this processor, in a value that no test has, would not be seen. Somebody with the manual can go through `check/x86/model.go`, some 340 lines, one instruction after the other.
 
 **If you choose otherwise.** Put the manual under `reference/`, and a step compares the two. The sentence of §22.5 ("The model is written from the manual of the processor") stays until you decide; step 30.5 adds how it is today.
+
+## 1103. What "the same" means for a function (2026-12-22, step 30.4)
+
+**The question.** SPEC §22.5 says that the same values go to the same places in the same order, block by block. Three things are open: from where to where one compares, what an address can lead to, and what of the lowered form had no exact meaning.
+
+**What I chose.**
+- **Statement by statement**, each from a state in which nothing is known of the registers that a statement may change. The shapes keep nothing in a register between two statements, so this is enough, and it shows more than a comparison of whole blocks would: a statement cannot lean on what the one before it happened to leave.
+- **An address that the program worked out does not lead to what the code keeps for itself** (the return address, a value that waits for its call). The lowered form has no name for these places. A program with a wild pointer can reach them, and then the C and the native program differ anyway (SPEC §7.1). This is written in `VALIDATION.md` as taken for granted; it cannot be shown for one function alone.
+- **The result of a call goes to a variable of the function.** All 520,475 calls of the test programs do so. Otherwise the document would have to say whether the place is worked out before the call or after it, and the native backend does the one for a struct and the other for a number.
+- **Reads are compared too, not only by what they give:** code that reads an address which the statement does not read is not shown, and code that leaves a read out is not either.
+- **What the validator does not report is run with numbers.** The step asks that wrong code is reported. Many of the changed instructions make no difference (`add rax, rcx` with a 0 in `rcx`), and a list of them by hand would be a list of excuses. So the test runs both versions with random registers and memory; if one of them does something else, the test fails.
+
+**If you choose otherwise.** A comparison of whole blocks would need the values of the variables carried from statement to statement in `check/native/block.go`.

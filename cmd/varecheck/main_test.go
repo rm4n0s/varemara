@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/check/elf"
+	"github.com/rm4n0s/varemara/check/testbuild"
 )
 
 func TestRun(t *testing.T) {
@@ -29,9 +33,11 @@ func TestRun(t *testing.T) {
 		{"a file", []string{"-lowered", good}, 0, "5 functions, 4 tables of data, 1 entry\n", ""},
 		{"a damaged file", []string{"-lowered", bad}, 2, "", bad + ": line 86: the function has no variable with the name: name j"},
 		{"no such file", []string{"-lowered", bad + "x"}, 2, "", "no such file or directory"},
-		{"nothing", nil, 2, "", "give -lowered <file>, or -version alone"},
-		{"both", []string{"-version", "-lowered", good}, 2, "", "give -lowered <file>, or -version alone"},
-		{"a file without its flag", []string{"-lowered", good, good}, 2, "", "give -lowered <file>, or -version alone"},
+		{"a program that is none", []string{"-lowered", good, "-native", good}, 2, "", good + ": bad magic number"},
+		{"no such program", []string{"-lowered", good, "-native", bad + "x"}, 2, "", "no such file or directory"},
+		{"nothing", nil, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
+		{"both", []string{"-version", "-lowered", good}, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
+		{"a file without its flag", []string{"-lowered", good, good}, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
 		{"an unknown flag", []string{"-raised", good}, 2, "", "flag provided but not defined: -raised"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -43,3 +49,57 @@ func TestRun(t *testing.T) {
 		})
 	}
 }
+
+// TestNative compares a program with its lowered form, and then with one byte
+// changed.
+func TestNative(t *testing.T) {
+	testbuild.NeedNative(t)
+	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join("..", "..", "check", "native", "testdata", "straight"))
+	check := func(program string) (int, []string) {
+		var out, errOut bytes.Buffer
+		code := run([]string{"-lowered", b.Lowered, "-native", program}, &out, &errOut)
+		if errOut.Len() > 0 {
+			t.Errorf("error output %q", errOut.String())
+		}
+		return code, strings.Split(strings.TrimSpace(out.String()), "\n")
+	}
+	line := func(lines []string, name string) string {
+		for _, l := range lines {
+			if strings.HasPrefix(l, name+": ") {
+				return l
+			}
+		}
+		return ""
+	}
+	code, lines := check(b.Program)
+	if line(lines, "main.integers") != "" || line(lines, "taken as written") == "" || !strings.HasSuffix(lines[len(lines)-1], " functions shown") {
+		t.Errorf("exit code %d:\n%s", code, strings.Join(lines, "\n"))
+	}
+	if code != 1 { // TODO(step 30.5): 0, when the runtime is shown too
+		t.Errorf("exit code %d", code)
+	}
+	// sub rax, rcx in main.integers, the one instruction of its kind, becomes
+	// sub rcx, rax.
+	text, err := os.ReadFile(b.Program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := elf.Read(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := file.Symbol("main_integers")
+	at := int(s.Value-s.Section.Addr+s.Section.Offset) + bytes.Index(must(s.Bytes()), []byte{0x48, 0x29, 0xc8})
+	text[at+2] = 0xc1
+	wrong := filepath.Join(t.TempDir(), "wrong")
+	if err := os.WriteFile(wrong, text, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, lines = check(wrong)
+	want := regexp.MustCompile(`^main\.integers: not shown: block 1, instruction at 0x[0-9a-f]+: returns .*, and the lowered form .*: in ` + "`return .*`" + ` \(.*straight/main\.vare:\d+:2\)$`)
+	if got := line(lines, "main.integers"); code != 1 || !want.MatchString(got) {
+		t.Errorf("exit code %d: %q", code, got)
+	}
+}
+
+func must(b []byte, _ bool) []byte { return b }

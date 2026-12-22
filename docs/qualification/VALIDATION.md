@@ -45,3 +45,25 @@ A term is a number of 64 bits as an expression: a constant, a value that a block
 | E | A question about how two values stand to each other (the same, below, less ...) is a set of the ways in which they can: "not", "and" and "or" of two questions about the same two values are what the sets give, and the question from the other side has the ways turned round. The sign of a difference and its overflow together say "less" | Exactly one of the ways holds: five for two integers (the same; below or above, and each of them less or greater with a sign), four for two floats (the same, less, greater, unordered) |
 | F | `x & -c`, for a truth value c, is x when c is true, and 0 when not | `-1` has every bit |
 | G | A choice between a value and itself is the value; a choice within one side of a choice on the same condition is its own side; a choice on the opposite condition has its sides changed | The condition is the same term, so it has the same value |
+
+## The functions of the native backend
+
+`varecheck -lowered <file> -native <executable or object file>` compares every function that has a body in the lowered form with its code (`check/native`). A function is `shown`, or `not shown` with the block of its code, the address of the instruction, the statement, and what differs.
+
+**Before anything else** every statement of the lowered function has to fit its types, every byte of the code has to belong to an instruction of the model, and every jump has to lead to the start of one.
+
+**The frame.** The places of the words that come in, of the copies, and of the variables are worked out from the lowered function by the rule of `SHAPES-native.md`. That they lie in the frame, at multiples of their alignment, and not over each other is looked at a second time, without the rule. The first instructions have to be the ones of the document. What comes behind them has to store the words, make the copies, and make every byte of the variables zero.
+
+**A statement** is compared on its own, from a state in which nothing is known of the registers that a statement may change. The code runs through the model. It has to do what the statement does, in the order of "What each operation does" in `LOWERED.md`, and nothing else that could be seen from outside:
+
+- Each write to memory has the address, the size and the value of the lowered form. A struct, an array or zeros are written from the first byte to the last, in words of any size or in one instruction.
+- Each read of memory is one that the statement has, and the statement has none that the code leaves out. In the middle of a copy only what is copied is read.
+- Each call goes to the same function, with the same words in the same places; the bytes of a struct that goes by its address are compared at the place where the copy lies. The stack is where it is between two statements, at a multiple of 16. The place for a result that nobody wants, and the copies, lie over nothing else.
+- A `return` has the value in its register, or the struct at the address that the caller gave. The stack pointer, the frame pointer, `rbx`, `r12` to `r15` and the address to return to are the ones of the caller.
+- Between two statements the stack pointer and the frame pointer are where the first instructions left them, and the stack pointer never leaves the stack.
+
+**What is taken for granted of the program,** besides what stands above of the model:
+
+- An address that the program worked out does not lead to what the code keeps for itself: the words that came in as addresses, what a statement keeps while it is worked out, the copies for a call, the return address. The lowered form has no name for these places, so only a wild pointer or an index outside its array could get there, and the checks of the lowered form (or the program, where it uses `unsafe`) have to keep it from that. The address of a copy goes to the function that is called, which does not write there (`LOWERED.md`); that a Varemara function does not is shown with that function.
+- Two places of one type are the same place or do not lie over each other, so that a copy may go word by word.
+- A function that is called keeps to the calling convention: it gives back `rsp`, `rbp`, `rbx` and `r12` to `r15`, and writes to the stack only below its own frame and to the words that it was given there. For the functions of the lowered form that is shown, one by one; for the functions of assembly files and of C it is taken.

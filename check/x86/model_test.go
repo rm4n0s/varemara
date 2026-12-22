@@ -367,7 +367,7 @@ func TestModel(t *testing.T) {
 	cases := modelCases(t)
 	edges := len(limits())
 	records := edges*edges + 1000
-	if testing.Short() || raceEnabled {
+	if testing.Short() || testbuild.Race {
 		records = 400
 	}
 	// The program is linked first, to know where its record lies.
@@ -627,7 +627,7 @@ func TestSteps(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(30, 4))
 	edges := limits()
 	rounds := 400000
-	if testing.Short() || raceEnabled {
+	if testing.Short() || testbuild.Race {
 		rounds = 20000
 	}
 	changed := 0

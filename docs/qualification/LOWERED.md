@@ -111,7 +111,7 @@ They run in the order of the lines. Whatever changes memory or can end the progr
 | | |
 |---|---|
 | `<place> = <value>` | stores the value in the place |
-| `<place> = call <value>(<values>)`, `call <value>(<values>)` | calls the function whose address the value is, and stores the result, or drops it. `site <n>` behind it: which entry of the table of `site` lines the call is |
+| `<place> = call <value>(<values>)`, `call <value>(<values>)` | calls the function whose address the value is, and stores the result in the place, which is a variable of the function, or drops it. `site <n>` behind it: which entry of the table of `site` lines the call is |
 | `<place> = atomic <word>(<address>, <values>)`, `atomic ...` | one operation on the value at the address that no other thread sees half done: `load`, `store`, `swap`, `add` (gives the sum), `and`, `or` (give the value from before), `cas` (stores the second value when the one there is the first, and says whether). `registerload` and `registerstore` are one ordinary instruction that is never left out or moved (`unsafe.Load`, `unsafe.Store`) |
 | `if <value> {` ... `} else {` ... `}` | the first statements when the value is `true`, the others when not; there may be no `else` |
 | `loop <label> {` ... `}` | the statements again and again |
@@ -163,6 +163,57 @@ The operations on two values, as SPEC §7.1 says what each gives:
 | `*high` | the upper 64 bits of the product of two `uint64` |
 
 The start value of a variable (`global`) is a constant, `fn(@x)`, `data(@x)`, the address of another variable as `&@x`, or `list(<type>, ...)` with a value for each field or element of a struct or an array, `_` for one whose bytes are 0. In strict C the list of a slice with a type of its own (`slice T`) is of the type `Slice`, whose parts lie in the same places.
+
+## What each operation does
+
+The validator (`varecheck`, SPEC §22.5) works out every value of a statement as a term, a number of 64 bits, and compares it with what the code works out. Here a term is written with the operations of 64 bits that wrap around: `x + y`, `x * y`, `x & y`, `x << n` and the like. `x / y` and `x % y` cut towards zero, `x /s y` and `x %s y` are those of numbers with a sign, `x >>s n` fills in the sign, and `x < y`, `x <s y` are 1 or 0. `c ? x : y` is x when c is 1, and y when it is 0. `mem[a, n]` is what the memory has at the address a, n bytes with zeros above them, before the statement changes anything.
+
+**A value of a type** is all 64 bits: `extend(T, x)` is the lowest bytes of x, as many as T has, with their sign above them when T has one and with zeros when not. A `bool` is 0 or 1, an address its number, a `float64` its bits, a `float32` its bits with zeros above.
+
+| | |
+|---|---|
+| a constant | `extend(T, n)`, `nil:T` and `zero(T)` are 0; a constant of the type `float32` is the number that is written, rounded to a `float32` |
+| `%x`, `@x` as a place | the address where the variable lies |
+| `(*p)` | the address that p is |
+| `p.f` | the address of p, and the offset of the field |
+| `p[i]` | the address of p, and `i * size of an element` |
+| a place as a value | `extend(T, mem[address, size of T])` |
+| `&p`, `fn(@x)`, `data(@x)` | the address |
+| `neg(x)` | `extend(T, 0 - x)`; of a float x with the bit of its sign turned |
+| `not(x)` | `x ^ 1` |
+| `compl(x)` | `extend(T, x ^ -1)` |
+| `sqrt(x)` | the root, as IEEE 754 rounds it |
+| `bitlen(x)` | `(x == 0 ? -1 : the place of the highest 1 of x) + 1` |
+| `trailingzeros(x)` | `x == 0 ? 64 : the place of the lowest 1 of x` |
+| `x + y`, `x - y`, `x * y`, `x & y`, `x \| y`, `x ^ y` of integers | `extend(T, ...)` of the same operation |
+| `x &^ y` | `x & (y ^ -1)` |
+| `x / y`, `x % y` without a sign | `extend(T, x / y)`, `extend(T, x % y)` |
+| `x / y`, `x % y` with a sign | `extend(T, y == -1 ? 0 - x : x /s y)`, `extend(T, y == -1 ? 0 : x %s y)`: the smallest number divided by -1 is itself again |
+| `x << n`, `x >> n` | `extend(T, x << n)`, `extend(T, x >> n)`, or with `>>s` for a type with a sign; n is below the width |
+| `x <<? n` | `extend(T, n < 64 ? x << n : 0)`: for a smaller type a count from its width to 63 shifts everything out of its bytes |
+| `x >>? n` | `extend(T, n < 64 ? x >> n : 0)`; with a sign `extend(T, x >>s (63 < n ? 63 : n))` |
+| `x == y`, `x < y` and the others, of integers | 1 or 0; `<s` for a type with a sign, and `<` for every other one, an address and a `bool` included |
+| the same of floats | as IEEE 754 has them: with a NaN `!=` is 1 and all others are 0 |
+| `x + y`, `x - y`, `x * y`, `x / y` of floats | the operation of IEEE 754 of the type, rounded by itself. The bits of a NaN are open |
+| `x *high y` | the upper half of the product of 128 bits, without a sign |
+| `p +ptr i` | `p + i * size of what p points to`; for a `ptr` the size is 1 |
+| `convert(T, x)` between integers, truth values and addresses | `extend(T, x)`. A reason (`convert.source`) changes nothing |
+| `convert(T, x)` between floats | the same number, rounded to T |
+| `convert(T, x)` of an integer to a float | the nearest float. Of a `uint64` with its highest bit set it is `h + h`, where h is the float of `(x >> 1) \| (x & 1)`, a number with a sign: the bit that is lost takes part in the rounding, so that the sum is the nearest float of x |
+| `convert(T, x)` of a float to an integer | the integer, cut; x fits. For a `uint64` and x from 2^63 on it is the one of `x - 2^63` with the highest bit set |
+| `saturate(T, x)` | `x is a NaN ? 0 : x <= the least number of T ? that : x >= the largest one ? that : convert(T, x)`; the largest one of 64 bits is compared as 2^63 or 2^64, which is the next float |
+| `cpufeatures` | what the function `vr_cpu_features` of the runtime gives, a `uint32` |
+
+**The statements.** All values of a statement are worked out before it changes anything.
+
+| | |
+|---|---|
+| `p = x` | writes `size of T` bytes at the address of p. A struct or an array is the bytes at its address, or zeros for `zero(T)`: they are written from the first to the last. Two places of one type are the same place, or they do not lie over each other |
+| `%x = call f(...)`, `call f(...)` | calls the function at the address with the values, in the order of the parameters; a struct or an array is a copy that the caller made, and the function does not change it. When the function has come back the result is written to the variable, which is always one of the function itself. A struct or an array is written there by the called function, as the last thing that it does |
+| `%x = atomic ...`, `atomic ...` | one change of the memory at the address, which gives what was there: `load` and `registerload` give that; `store`, `registerstore` and `swap` write the value; `add`, `and`, `or` write the sum, `and`, `or` of what was there and the value, and `add` gives the sum; `cas` writes its second value when what was there is the first one, and gives 1 then and 0 when not. The result is written as that of a call |
+| `if`, `loop`, `block`, `break` | change nothing; the condition of an `if` is 1 or 0 |
+| `return x` | ends the function with the value; a struct or an array is written to the address that the caller gave. A function with a result never comes to its last line without a `return` |
+| `panic K(a, b, c)` | calls the function of the line `check` with the context, the number of the kind, and the three values, 0 for one that is not there. It does not come back. In a function without a context, or a program without that line, the program stops at once. The context is what the line of the function names behind `context`, or else its first parameter when that is a `*Context` |
 
 ## What is not in it
 

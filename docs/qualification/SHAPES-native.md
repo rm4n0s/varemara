@@ -37,13 +37,13 @@ The code follows the calling convention of System V for x86-64. `rbp` is the fra
 
 What lies in the frame gets its place in this order, downwards from `rbp`: each time the offset grows by the size of the thing and is then rounded up to its alignment.
 
-1. **The words that came as arguments**, 8 bytes each, in the order of the convention: the parameters, and behind the first one the address for the result, when the result is a struct or an array (when there is no parameter, or only one, it is the last). An integer, a pointer or a truth value is one word in the next of `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; a float is one in the next of `xmm0` to `xmm7`; a struct or an array is one word, its address, as an integer is. A word that finds no register is on the stack of the caller, the first one at `[rbp + 16]`, and goes through `rax`. A parameter of no bytes is no word.
+1. **The words that came as arguments**, 8 bytes each, in the order of the convention: the parameters, and behind the first one the address for the result, when the result is a struct or an array (when there is no parameter, or only one, it is the last). An integer, a pointer or a truth value is one word in the next of `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; a float is one in the next of `xmm0` to `xmm7`; a struct or an array is one word, its address, as an integer is. A word that finds no register is on the stack of the caller, the first one at `[rbp + 16]`, and goes through `rax`. A parameter of no bytes is no word, and lies where the words before it end; a result of no bytes has no address.
 2. **A copy of each parameter that is a struct or an array**, in the order of the parameters. All other parameters live where their word is.
 3. **The variables**, in their order.
 4. **What a statement keeps** while it is worked out. Its places are free again after the statement.
 5. At the lower end, from `rsp` upwards, **the arguments on the stack** of the calls of the function.
 
-After the parameters the bytes from the last variable up to the first one are made zero at once, the gaps between them included. Then come the statements, and behind the last one always **the end**: `leave`, `ret`. A `return` has an end of its own.
+After the parameters the bytes from the last variable up to where the parameters and their copies end are made zero at once, the gaps between them included. Then come the statements, and behind the last one always **the end**: `leave`, `ret`. A `return` has an end of its own.
 
 ```lowered
 func @nothing "nothing" () void {
@@ -3778,52 +3778,55 @@ func @callForFloat32 "callForFloat32" (%ctx *Context, %f func(*Context) float32)
 
 ```lowered
 func @callWithStruct "callWithStruct" (%ctx *Context, %f func(*Context, Pair, Large) Pair, %p *Pair, %q *Large) void {
-	(*%p) = call %f(%ctx, (*%p), (*%q))
+	var %t Pair
+	%t = call %f(%ctx, (*%p), (*%q))
 }
 ```
 ```asm
 	push rbp
 	mov rbp, rsp
-	mov r11d, 160
+	mov r11d, 192
 	sub rsp, r11
 	mov qword [rbp - 8], rdi
 	mov qword [rbp - 16], rsi
 	mov qword [rbp - 24], rdx
 	mov qword [rbp - 32], rcx
+	lea rax, [rbp - 48]
+	mov qword [rax], 0
+	mov qword [rax + 8], 0
 	lea rax, [rbp - 16]
 	mov rax, qword [rax]
-	mov qword [rbp - 40], rax
+	mov qword [rbp - 56], rax
 	lea rax, [rbp - 8]
 	mov rax, qword [rax]
-	mov qword [rbp - 48], rax
-	lea rax, [rbp - 24]
-	mov rax, qword [rax]
-	mov qword [rbp - 56], rax
+	mov qword [rbp - 64], rax
+	lea rax, [rbp - 48]
+	mov qword [rbp - 72], rax
 	lea rax, [rbp - 24]
 	mov rax, qword [rax]
 	mov rcx, rax
-	lea rax, [rbp - 72]
+	lea rax, [rbp - 88]
 	mov rdx, qword [rcx]
 	mov qword [rax], rdx
 	mov rdx, qword [rcx + 8]
 	mov qword [rax + 8], rdx
-	lea rax, [rbp - 72]
-	mov qword [rbp - 80], rax
+	lea rax, [rbp - 88]
+	mov qword [rbp - 96], rax
 	lea rax, [rbp - 32]
 	mov rax, qword [rax]
 	mov rcx, rax
-	lea rax, [rbp - 152]
+	lea rax, [rbp - 168]
 	mov rdi, rax
 	mov rsi, rcx
 	mov ecx, 72
 	rep movsb
-	lea rax, [rbp - 152]
-	mov qword [rbp - 160], rax
-	mov rdi, qword [rbp - 48]
-	mov rsi, qword [rbp - 56]
-	mov rdx, qword [rbp - 80]
-	mov rcx, qword [rbp - 160]
-	mov rax, qword [rbp - 40]
+	lea rax, [rbp - 168]
+	mov qword [rbp - 176], rax
+	mov rdi, qword [rbp - 64]
+	mov rsi, qword [rbp - 72]
+	mov rdx, qword [rbp - 96]
+	mov rcx, qword [rbp - 176]
+	mov rax, qword [rbp - 56]
 	call rax
 	leave
 	ret
