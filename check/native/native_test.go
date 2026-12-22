@@ -48,7 +48,7 @@ func build(t *testing.T, name string) (*lowered.Program, *Image) {
 // functions are the functions of the package main of a program.
 func functions(p *lowered.Program) []*lowered.Function {
 	return slices.DeleteFunc(slices.Clone(p.Functions), func(f *lowered.Function) bool {
-		return !strings.HasPrefix(f.Name, "main_") || !f.HasBody
+		return !strings.HasPrefix(f.Name, "main_") && !strings.HasPrefix(f.Name, "sync__atomic_") || !f.HasBody
 	})
 }
 
@@ -108,7 +108,7 @@ func TestStraight(t *testing.T) {
 // validator has to give for one of the instructions that are so.
 type wrong struct {
 	name      string // of the function
-	was, is   string // the instruction
+	was, is   string // the instruction, or how it starts when a space stands behind it; and what it became, or the kind of the change
 	why       string // a part of the reason
 	statement string // the statement that the reason names, or ""
 }
@@ -118,6 +118,9 @@ func reasons(t *testing.T, p *lowered.Program, img *Image, list []wrong) {
 	for _, w := range list {
 		t.Run(w.name+" "+w.is, func(t *testing.T) {
 			f := p.Function("main_" + w.name)
+			if f == nil {
+				f = p.Function("sync__atomic_" + w.name)
+			}
 			if f == nil {
 				t.Fatal("the program has no such function")
 			}
@@ -129,7 +132,7 @@ func reasons(t *testing.T, p *lowered.Program, img *Image, list []wrong) {
 			}
 			said := ""
 			for _, x := range faults.All(code, addr, insts) {
-				if x.Was != w.was || x.Is != w.is && x.Kind != w.is {
+				if x.Was != w.was && (!strings.HasSuffix(w.was, " ") || !strings.HasPrefix(x.Was, w.was)) || x.Is != w.is && x.Kind != w.is {
 					continue
 				}
 				v := Function(p, img.With(symbol(f), x.Code), f)
@@ -231,8 +234,56 @@ func shapeBlocks(t *testing.T) (around string, blocks [][2]string) {
 // the instructions beside it, which as assembled: the document and the
 // validator say the same, without the compiler between them.
 func TestShapes(t *testing.T) {
-	testbuild.NeedTools(t, "as")
 	around, blocks := shapeBlocks(t)
+	p, img := assembleBlocks(t, around, blocks)
+	for _, f := range p.Functions {
+		if !f.HasBody {
+			continue
+		}
+		if v := Function(p, img, f); !v.Shown {
+			t.Errorf("%s: %s", f.Text, v.String())
+		}
+	}
+}
+
+// TestWrongShapes writes other instructions into a block of the shapes
+// document. Each is code that does something else than the function, and that no
+// change of one instruction makes.
+func TestWrongShapes(t *testing.T) {
+	around, blocks := shapeBlocks(t)
+	for _, c := range []struct{ function, old, now, why string }{
+		{"ifElse", "\tmov qword [rax], rcx\n.2:", "\ttest rdx, rdx\n\tje .2\n\tmov qword [rax], rcx\n.2:", "writes on a condition that the lowered form does not have"},
+		{"ifElse", "\tjmp .2\n", "\ttest rdx, rdx\n\tje .2\n", "writes on a condition that the lowered form does not have"},
+		{"ifElse", "\tjmp .2\n", "", "writes to memory where the lowered form does not"},
+		{"loopAndBreak", "\tjmp .1\n", "\tjmp .2\n", "goes round without doing what the lowered form does"},
+		{"loopAndBreak", "\tjmp .3\n", "\tjmp .1\n", "reads memory that the lowered form does not read"},
+		{"atomicSwap", "\txchg dword [r8], ecx\n", "\ttest rdx, rdx\n\tje .1\n\txchg dword [r8], ecx\n.1:\n", "does an atomic operation where the lowered form does none"},
+		{"atomicSwap", "\txchg dword [r8], ecx\n", "\tmov eax, dword [r8]\n\tmov dword [r8], ecx\n\tmov rcx, rax\n", "reads memory that the lowered form does not read"},
+		{"atomicSwap", "\txchg dword [r8], ecx\n", "\txchg dword [r8], ecx\n\txchg dword [r8], ecx\n", "does an atomic operation where the lowered form does none"},
+		{"atomicAnd", ".1:\n\tmov rdx, rax\n\tand rdx, rcx\n", "\tmov rdx, rax\n\tand rdx, rcx\n.1:\n", "tries an atomic operation again in another way"},
+		{"atomicAnd", "\tjne .1\n", "", "writes to memory where the lowered form does not"},
+		{"atomicAnd", "\tjne .1\n", "\tje .1\n", "tries an atomic operation again on another condition"},
+	} {
+		t.Run(c.function+" "+strings.Join(strings.Fields(c.now), " "), func(t *testing.T) {
+			changed := slices.Clone(blocks)
+			i := slices.IndexFunc(changed, func(b [2]string) bool { return strings.HasPrefix(b[0], "func @"+c.function+" ") })
+			if i < 0 || strings.Count(changed[i][1], c.old) != 1 {
+				t.Fatalf("the document has no function %s with these instructions", c.function)
+			}
+			changed[i][1] = strings.Replace(changed[i][1], c.old, c.now, 1)
+			p, img := assembleBlocks(t, around, changed)
+			if v := Function(p, img, p.Function(c.function)); v.Shown || !strings.Contains(v.Why, c.why) {
+				t.Errorf("%s", v.String())
+			}
+		})
+	}
+}
+
+// assembleBlocks makes one program of all blocks, and assembles their
+// instructions.
+func assembleBlocks(t *testing.T, around string, blocks [][2]string) (*lowered.Program, *Image) {
+	t.Helper()
+	testbuild.NeedTools(t, "as")
 	declared, check, _ := strings.Cut(around, "\ncheck ")
 	low := "varemara lowered 1\nfile 1 \"shapes\"\n" + "type Context size 8 align 8 builtin {\n\troute ptr at 0\n}\n" + declared + "\n"
 	asm := ".intel_syntax noprefix\n.text\n"
@@ -269,17 +320,5 @@ func TestShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shown := 0
-	for _, f := range p.Functions {
-		if !f.HasBody {
-			continue
-		}
-		switch v := Function(p, img, f); {
-		case v.Shown:
-			shown++
-		case !strings.Contains(v.Why, later):
-			t.Errorf("%s: %s", f.Text, v.String())
-		}
-	}
-	t.Logf("%d of %d blocks are shown", shown, len(blocks))
+	return p, img
 }

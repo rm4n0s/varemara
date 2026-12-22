@@ -62,6 +62,29 @@ A term is a number of 64 bits as an expression: a constant, a value that a block
 - A `return` has the value in its register, or the struct at the address that the caller gave. The stack pointer, the frame pointer, `rbx`, `r12` to `r15` and the address to return to are the ones of the caller.
 - Between two statements the stack pointer and the frame pointer are where the first instructions left them, and the stack pointer never leaves the stack.
 
+**Jumps.** The loops, blocks and breaks of the lowered function become a graph: what each statement does, and which statements can come behind it. The code is compared along that graph. A pair of a statement and the address where its code starts is looked at once, however many ways lead to it, and every pair that a jump leads to is looked at; so a loop of the code is a loop of the lowered form.
+
+- The jump of an `if` asks the condition of the `if`, or its opposite, and its two sides lead to the code of the two sides of the `if`. A jump on another condition is reported with both conditions.
+- The jumps inside one statement (a division by -1, a shift of 64 or more, a float that does not fit) split its way in two. Each way is followed, and where the two meet again, what the registers hold is a choice on the condition of the jump. Until then a way may do nothing that could be seen from outside. The ways have to meet in the order in which they parted, and all of them before the statement ends.
+- A jump back inside a statement is that of an atomic `and` or `or`, and nothing else: it is taken when the exchange failed, and makes the same exchange with what was found.
+- A way through the code that goes round without a statement of the lowered form is reported, unless the lowered form has a loop there that does nothing.
+- Code that no way leads to (a `leave` and a `ret` behind a `return`) is decoded and not compared.
+
+**Divisions.** A division of the processor stops the program when its result does not fit. So the code may divide only what the lowered form divides there, with an upper half that is the sign, or zeros; a division with a sign only where the way that leads there has asked whether the number is -1. That the number is not 0 the lowered form has checked before (`LOWERED.md`).
+
+**Atomic operations.** The code makes the same operation, with the `lock` that the processor needs, on the same address, of the same size and with the same value, at the same place among the reads and writes.
+
+**What of the test programs is not shown.** Every function that has a body in the lowered form is shown: `scripts/validation.sh` builds each program of `testdata/run` and `examples` with `-checked` and compares it, and prints
+
+```
+native: 610 programs, 52802261 instructions
+native: 194238 of 194238 functions shown
+```
+
+and a third line with the names of the functions that are taken as written. Those are the functions that the lowered form names without a body: the ones of assembly files, of the runtime (`vr_syscall`, `vr_memmove`, `vr_spawn` ...) and of the test programs, and the ones of C, of the C library, of the runtime's C files and of the test programs. Two test programs are not in the count: they are built for a processor with more instructions (`-cpu`), which the checked mode does not have.
+
+**How wrong code is found.** `check/faults` changes one instruction of a function in every way it knows: another register, the operands swapped, another size, the opposite condition, another operation, a neighbouring place, another number, a jump to a neighbour, the instruction taken out. `TestStraight` and `TestWays` make all such changes of the functions of two programs (`check/native/testdata`). The validator reports each, but for those that make no difference; whether one makes a difference is decided by running both with numbers (`concrete_test.go`).
+
 **What is taken for granted of the program,** besides what stands above of the model:
 
 - An address that the program worked out does not lead to what the code keeps for itself: the words that came in as addresses, what a statement keeps while it is worked out, the copies for a call, the return address. The lowered form has no name for these places, so only a wild pointer or an index outside its array could get there, and the checks of the lowered form (or the program, where it uses `unsafe`) have to keep it from that. The address of a copy goes to the function that is called, which does not write there (`LOWERED.md`); that a Varemara function does not is shown with that function.

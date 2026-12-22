@@ -2303,7 +2303,7 @@ exit status 1
 **What is not shown:**
 
 - That the lowered form means what the source means. The front end, the checker of types and the lowering are covered by the tests of §22.2, not by `varecheck`.<!--no rule-->
-- That an instruction does what the validator's model says. The model is written from the manual of the processor and is tested against the processor of the machine that runs the tests, instruction by instruction (step 30.3). A processor that differs from its manual is outside.<!--no rule-->
+- That an instruction does what the validator's model says. The model is meant to be written from the manual of the processor. Today it is written from general knowledge, as `VALIDATION.md` says, and is tested against the processor of the machine that runs the tests, instruction by instruction (step 30.3). A processor that does something else than that one is outside.<!--no rule-->
 - Anything after the C: the C compiler, the linker and the C library, and that the C compiler keeps to `-fno-strict-aliasing` and `-fno-finite-loops`, the two flags that the meaning of strict C still needs (§22.11). For a build through C the evidence ends at the C file.<!--no rule-->
 - Assembly files and the C files of a program. They are taken as written, and the report lists them.<!--VR-1995 front--> Their instructions are covered by §22.6 as far as the compiler's own assembler wrote them.
 - That the program ends, how long it takes, and what several threads do to each other.<!--no rule-->

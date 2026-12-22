@@ -13,7 +13,7 @@ type nodeKind uint8
 
 const (
 	doNode     nodeKind = iota // an assignment, a call or an atomic operation
-	branchNode                 // an `if`
+	branchNode                 // goes on to next when the condition is true, and to other when not
 	returnNode
 	panicNode
 	endNode  // the end of the function without a return
@@ -24,9 +24,9 @@ const (
 // A node is a statement of the lowered form with what comes behind it: loops,
 // blocks and breaks are gone, and only the ways are left.
 type node struct {
-	kind nodeKind
-	s    *lowered.Stmt
-	next *node
+	kind        nodeKind
+	s           *lowered.Stmt
+	next, other *node
 }
 
 // A chunk is what the code keeps for itself in some bytes of the frame, or what
@@ -85,6 +85,12 @@ type stage struct {
 
 	// The result of a call, or what an atomic operation found in the memory.
 	result *x86.Term
+
+	// Of an atomic operation.
+	op     string
+	second *x86.Term // the new value of cas
+	guess  *x86.Term // of `and` and `or`: what the first load found
+	at     uint64    // and the instruction that makes the exchange, once it is reached
 }
 
 // An argument is what a word of a call has to be.
@@ -110,6 +116,12 @@ type run struct {
 	steps  int
 	start  bool // the code before the first statement, which fills the frame
 	why    string
+
+	// A jump on another condition than the one of the `if`. It may belong to the
+	// code of an operation, and is the reason only when the run fails before the
+	// ways come together again.
+	other   string
+	otherAt *x86.Inst
 }
 
 func (r *run) fail(format string, args ...any) {
@@ -476,6 +488,14 @@ func (r *run) exec() {
 			r.p = nil
 		}
 	}
+}
+
+// reason is what is wrong, with the instruction where it shows.
+func (r *run) reason() (string, *x86.Inst) {
+	if r.other != "" {
+		return r.other, r.otherAt
+	}
+	return r.why, r.inst
 }
 
 // jump goes on at the address, which has to be the start of an instruction of

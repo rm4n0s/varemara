@@ -1,0 +1,23 @@
+#!/bin/sh
+# validation.sh [-from FILE] [flags of go test...]
+#
+# Prints what varecheck shows of the test programs and the examples (SPEC §22.5), the numbers of
+# docs/qualification/VALIDATION.md. They come from "go test -v -run '^TestEveryProgram$' ./check",
+# which builds each program with -checked and compares every function; with -from FILE from the
+# output of such a run. It fails with 1 when a program failed.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+if [ "${1:-}" = "-from" ]; then
+	[ $# -eq 2 ] || { echo "usage: scripts/validation.sh [-from FILE] [flags of go test...]" >&2; exit 2; }
+	out=$2
+else
+	out=$(mktemp)
+	trap 'rm -f "$out"' EXIT
+	(cd "$root" && go test -v -count=1 -timeout 120m "$@" -run '^TestEveryProgram$' ./check) > "$out" 2>&1 || true
+fi
+sed -n 's/^ *every_test\.go:[0-9]*: \(native: \)/\1/p' "$out"
+if ! grep -q '^--- PASS: TestEveryProgram' "$out"; then
+	echo "validation.sh: the run did not pass:" >&2
+	grep -E '^ *--- FAIL|_test\.go:[0-9]+:|^panic:' "$out" | grep -v ': native: ' | head -40 >&2
+	exit 1
+fi

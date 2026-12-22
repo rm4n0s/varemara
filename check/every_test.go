@@ -2,32 +2,85 @@ package check
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/check/elf"
 	"github.com/rm4n0s/varemara/check/lowered"
+	"github.com/rm4n0s/varemara/check/native"
 	"github.com/rm4n0s/varemara/check/testbuild"
 	"github.com/rm4n0s/varemara/check/x86"
 )
 
+// A tally counts what the validator says of many programs. scripts/validation.sh
+// prints it, and docs/qualification/VALIDATION.md has the numbers.
+type tally struct {
+	mu                         sync.Mutex
+	programs, functions, shown int
+	instructions               int
+	taken                      map[string]bool // the functions that are taken as written
+}
+
 // TestEveryProgram builds every test program and every example natively in the
-// checked mode, and reads what the compiler wrote.
+// checked mode, reads what the compiler wrote, and demands that every function
+// is shown.
 func TestEveryProgram(t *testing.T) {
 	testbuild.NeedNative(t)
 	compiler := testbuild.Compiler(t)
+	sum := tally{taken: map[string]bool{}}
+	t.Cleanup(func() {
+		t.Logf("native: %d programs, %d instructions", sum.programs, sum.instructions)
+		t.Logf("native: %d of %d functions shown", sum.shown, sum.functions)
+		t.Logf("native: taken as written: %s", strings.Join(slices.Sorted(maps.Keys(sum.taken)), ", "))
+	})
 	for _, dir := range testbuild.Programs(t) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
 			b := testbuild.Build(t, compiler, dir, testbuild.Flags(t, dir, true)...)
 			p := readBack(t, b.Lowered)
-			decodes(t, p, b.Native)
+			file, err := elf.ReadFile(b.Native)
+			if err != nil {
+				t.Fatal(err)
+			}
+			count := decodes(t, p, file, b.Native)
+			all, shown, taken := validate(t, p, file)
+			sum.mu.Lock()
+			defer sum.mu.Unlock()
+			sum.programs++
+			sum.instructions += count
+			sum.functions += all
+			sum.shown += shown
+			for _, name := range taken {
+				sum.taken[name] = true
+			}
 		})
 	}
+}
+
+// validate compares every function of the lowered form with its code, and
+// demands that each is shown.
+func validate(t *testing.T, p *lowered.Program, file *elf.File) (all, shown int, taken []string) {
+	t.Helper()
+	img, err := native.NewImage(file)
+	if err != nil {
+		appErr, _ := errors.FromError(err)
+		t.Fatalf("%v: %v", err, appErr.Metadata)
+	}
+	r := native.Check(p, img)
+	for i := range r.Functions {
+		if v := &r.Functions[i]; !v.Shown && !v.Taken {
+			t.Errorf("%s: %s", v.Function.Text, v.String())
+		}
+	}
+	return r.Count()
 }
 
 // readBack reads the lowered form from its file, and demands that it is the
@@ -57,13 +110,9 @@ func readBack(t *testing.T, name string) *lowered.Program {
 
 // decodes decodes the code of every function that the lowered form has with a
 // body, from its first to its last byte, and compares each instruction with
-// what objdump reads there.
-func decodes(t *testing.T, p *lowered.Program, name string) {
+// what objdump reads there. It returns how many there are.
+func decodes(t *testing.T, p *lowered.Program, file *elf.File, name string) int {
 	t.Helper()
-	file, err := elf.ReadFile(name)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var want map[uint64]string
 	switch _, err := exec.LookPath("objdump"); {
 	case err != nil:
@@ -109,5 +158,5 @@ func decodes(t *testing.T, p *lowered.Program, name string) {
 			}
 		}
 	}
-	t.Logf("%d instructions", count)
+	return count
 }

@@ -104,9 +104,9 @@ func Function(low *lowered.Program, img *Image, f *lowered.Function) Verdict {
 		r = c.node(next)
 	}
 	if r.why != "" {
-		v.Why = r.why
-		if r.inst != nil {
-			v.Addr, v.Block = r.inst.Addr, c.block(r.inst.Addr)
+		var at *x86.Inst
+		if v.Why, at = r.reason(); at != nil {
+			v.Addr, v.Block = at.Addr, c.block(at.Addr)
 		}
 		v.Pos = f.Pos
 		if r.n != nil && r.n.s != nil {

@@ -75,7 +75,7 @@ func TestNative(t *testing.T) {
 	if line(lines, "main.integers") != "" || line(lines, "taken as written") == "" || !strings.HasSuffix(lines[len(lines)-1], " functions shown") {
 		t.Errorf("exit code %d:\n%s", code, strings.Join(lines, "\n"))
 	}
-	if code != 1 { // TODO(step 30.5): 0, when the runtime is shown too
+	if code != 0 {
 		t.Errorf("exit code %d", code)
 	}
 	// sub rax, rcx in main.integers, the one instruction of its kind, becomes
