@@ -77,7 +77,11 @@ func CCFlags(cc, mode string) []string {
 func ccFlags(cc, mode string, debug, strict bool) []string {
 	flags := append(cgen.Flags(strict), "-pthread")
 	if strict {
-		flags = append(flags, cgen.StrictWarnings(mode != ModePlain && mode != "")...)
+		optimized := mode != ModePlain && mode != ""
+		flags = append(flags, cgen.StrictWarnings(optimized)...)
+		if optimized && takesFlag(cc, noSingleCallers) {
+			flags = append(flags, noSingleCallers)
+		}
 	}
 	switch mode {
 	case ModeRelease:
@@ -195,10 +199,17 @@ const TagCheckWriteFailed = "CheckWriteFailed"
 // -O2 from gcc 15 on. clang and an older gcc do not know the flag.
 const noCRCLoops = "-fno-optimize-crc"
 
-// takesFlag reports whether cc knows the flag. A compiler that cannot be
-// asked does not get it.
+// noSingleCallers keeps gcc from putting a function with one caller into it.
+// Every function of strict C is static, so gcc knows who calls it, and a
+// function that calls itself through others would have the frames of all of them
+// at every level: 3,552 bytes for vare/parser.parseStmt in place of 224, under
+// the sanitizer. clang does not know the flag.
+const noSingleCallers = "-fno-inline-functions-called-once"
+
+// takesFlag reports whether cc knows the flag, and says nothing about it. A
+// compiler that cannot be asked does not get it.
 func takesFlag(cc, flag string) bool {
-	return exec.Command(cc, flag, "-E", "-x", "c", os.DevNull).Run() == nil
+	return exec.Command(cc, "-Werror", flag, "-E", "-x", "c", os.DevNull).Run() == nil
 }
 
 // linksUBSan reports whether cc can link a program with

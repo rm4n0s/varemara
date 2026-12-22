@@ -261,8 +261,14 @@ func TestCallersInOrder(t *testing.T) {
 		// Above the first fib there are no other frames, but for the innermost
 		// one, which may be the code of the C library or of a sanitizer that a
 		// function of the C backend calls (memset), whose name is that of the
-		// function below it.
-		for k := 1; k < f; k++ {
+		// function below it. In a program built through C without the optimizer
+		// it may be two: the C of -strict-c adds two numbers with a helper
+		// function that calls another one.
+		first := 1
+		if !native(funcs) {
+			first = 2
+		}
+		for k := first; k < f; k++ {
 			if got := name(funcs, stack[k], false); got != "runtime/pprof.fib" {
 				t.Errorf("frame %d is %q, above the first fib: %s", k, got, names(funcs, stack))
 			}

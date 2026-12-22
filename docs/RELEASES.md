@@ -2,6 +2,21 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.11.1 (2026-12-22)
+
+Strict C, SPEC §22.11 (milestone M28): C that is written to be read.
+
+**What is new**
+
+- **`-strict-c`** (steps 28.1 to 28.6) for `build`, `run` and `test`: the C backend writes plain C11 that keeps the rules SC-1 to SC-12 of the specification, but for the listed exceptions, for the test programs of this repository. `docs/qualification/strict-c/` has the rules with what checks each, the 19 exceptions with their reasons, and the functions of the C library that a program calls.
+- `-keep` with `-strict-c` leaves `symbols.tsv`, with both names of each symbol that got a shorter one.
+- `docs/GUIDE.md` has a section "Strict C".
+
+**What changes**
+
+- **`varemara version` prints `0.11.1`.**
+- A program that passes a literal without a size, such as `[0]int32{}`, to a function is built through C with clang; before, clang refused it.
+
 ## 0.11.0 (2026-12-22)
 
 Requirements and coverage, SPEC §22.2 and §22.3 (milestone M27): every rule of the specification has an identifier and the tests that cover it, for each backend that it needs, and a Varemara program counts what it runs.

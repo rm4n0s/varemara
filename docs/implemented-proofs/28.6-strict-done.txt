@@ -1,0 +1,144 @@
+Step 28.6: every rule of strict C is kept or is an exception
+============================================================
+
+1. The compiler, and the program of the guide with -strict-c:
+
+   varemara 0.11.1
+   backends and their targets:
+     native: linux/amd64, freestanding/amd64
+     c (through gcc or clang): linux/amd64, freestanding/amd64
+   3
+
+2. The functions that never return, in the C of testdata/run/10.1-no-fate:
+
+   static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);
+   static _Noreturn void runtime_panicNoMemory(vr_ctx *ctx, bool noAllocator);
+   static _Noreturn void runtime_panicMake(vr_ctx *ctx, vr_string what, int64_t n);
+   _Noreturn void exit(int32_t code);
+   _Noreturn void abort(void);
+   static _Noreturn void runtime_osExit(vr_ctx *ctx, int32_t code);
+   _Noreturn void _exit(int32_t code);
+   static _Noreturn void runtime_osExitNow(vr_ctx *ctx, int32_t code);
+   static _Noreturn void runtime_panicEnd(vr_ctx *ctx);
+   static _Noreturn void runtime_panicMessage(vr_ctx *ctx, vr_string msg);
+   static _Noreturn void runtime_panicCheck(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);
+   static _Noreturn void runtime_rt0(vr_ctx *ctx, int32_t c, void *v);
+
+3. The rows of clang-tidy in RULES.tsv:
+
+   bugprone-*
+   clang-analyzer-*
+   -bugprone-easily-swappable-parameters: the parameters of a function are those of the Varemara source
+   -bugprone-signed-bitwise: the signed types of C are two's complement (C11 7.20.1.1), so the operations on their bits mean what SPEC §7.1 says; a shift is a helper function (SC-2)
+   -bugprone-misplaced-widening-cast: a sum that wraps around at 32 bits and is widened then is what the source says
+   -bugprone-reserved-identifier: the names are those of functions of the C library (_exit, __errno_location, _setjmp), and CheckPlain finds every other name with two underscores
+   -clang-analyzer-deadcode.DeadStores: every variable has a value from its declaration on (SC-9), and a flag is set on every way out of a block (SC-4), whether or not it is read behind it
+   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling: it asks for memmove_s and memset_s, a part of C11 that a C library may leave out and that those of gcc and clang do
+   -clang-analyzer-optin.performance.Padding: the order of the fields of a struct is the one of the source (SPEC §21)
+   -clang-analyzer-core.NullDereference: it takes a pointer for NULL where only another function knows that it is not: a slice with a length has memory, an append has made room, a type assertion that said yes gave a value. The 104 places that it named in the test programs were read for step 28.6: each is a pointer of the source
+   -clang-analyzer-core.NullPointerArithm: the same: a slice with a length has memory
+   -clang-analyzer-unix.cstring.NullArg: the same: memmove is only called for more than 0 bytes, and a slice with a length has memory
+
+4. The tests of the step:
+
+--- PASS: TestStrictTwice
+--- PASS: TestStrictNever
+ok  	github.com/rm4n0s/varemara/internal/cgen
+--- PASS: TestRulesFile
+--- PASS: TestParseRules
+ok  	github.com/rm4n0s/varemara/internal/testutil
+--- PASS: TestCCFlags
+ok  	github.com/rm4n0s/varemara/internal/build
+--- PASS: TestStrictGuide
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+5. TestStrictC, TestStrictLibrary, TestStrictRelease and TestKernel:
+
+--- PASS: TestKernel
+    --- PASS: TestKernel/native
+    --- PASS: TestKernel/gcc
+    --- PASS: TestKernel/gcc,_release
+    --- PASS: TestKernel/clang
+    --- PASS: TestKernel/clang,_release
+    --- PASS: TestKernel/gcc,_strict
+    --- PASS: TestKernel/clang,_strict
+    --- PASS: TestKernel/gcc,_strict,_release
+--- PASS: TestStrictC
+    --- PASS: TestStrictC/programs
+    --- PASS: TestStrictC/SC-1
+    --- PASS: TestStrictC/SC-2
+    --- PASS: TestStrictC/SC-3
+    --- PASS: TestStrictC/SC-4
+    --- PASS: TestStrictC/SC-5
+    --- PASS: TestStrictC/SC-6
+    --- PASS: TestStrictC/SC-7
+    --- PASS: TestStrictC/SC-8
+    --- PASS: TestStrictC/SC-9
+    --- PASS: TestStrictC/SC-10
+    --- PASS: TestStrictC/SC-11
+    --- PASS: TestStrictC/SC-12
+    --- PASS: TestStrictC/exceptions
+--- PASS: TestStrictTidy
+    --- PASS: TestStrictTidy/programs
+--- PASS: TestStrictLibrary
+--- PASS: TestReadStrictC
+    --- PASS: TestReadStrictC/simd-sum
+    --- PASS: TestReadStrictC/threads
+--- PASS: TestStrictGuide
+--- PASS: TestStrictRelease
+    --- PASS: TestStrictRelease/28.3-limits/clang
+    --- PASS: TestStrictRelease/28.3-limits/gcc
+    --- PASS: TestStrictRelease/21.10-rsa/clang
+    --- PASS: TestStrictRelease/21.10-rsa/gcc
+
+6. The tests of the library, the examples and the tools through -strict-c (TestVaremaraTests -strict-only),
+   the packages by variant:
+
+   clang-strict: 1 fail
+   clang-strict: 273 pass
+   gcc-strict: 274 pass
+   gcc-strict-sanitize: 274 pass
+
+   The one that failed was std/runtime/pprof with clang. Its test was corrected, and run again in every variant:
+
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+7. scripts/strict-c.sh over the run of every test program in every variant:
+
+gcc 16.2.1 and clang 23.1.6 with -strict-c: 604 programs built and run, 0 differences
+rules checked by a test: 9 of 12; by the C compilers: 3 of 12; exceptions: 19
+clang-tidy 23.1.6: the C of 607 programs, 0 findings
+
+8. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== never-return: a function with a way out by a return never returns
+   exit 1: --- FAIL: TestStrictNever (0.00s) | strict_plain_test.go:293: one never returns: want false, the C declares it as "_Noreturn void main_one(vr_ctx *ctx, bool b);" | strict_plain_test.go:293: returns never returns: want false, the C declares it as "_Noreturn void main_returns(vr_ctx *ctx, bool b);"
+== never-loop: a loop that a break leaves never ends
+   exit 1: --- FAIL: TestStrictNever (0.00s) | strict_plain_test.go:293: leaves never returns: want false, the C declares it as "_Noreturn void main_leaves(vr_ctx *ctx, int64_t *p);" | strict_plain_test.go:293: out never returns: want false, the C declares it as "_Noreturn void main_out(vr_ctx *ctx, int64_t *p);"
+== never-if: one branch that ends is enough
+   exit 1: --- FAIL: TestStrictNever (0.00s) | strict_plain_test.go:293: one never returns: want false, the C declares it as "_Noreturn void main_one(vr_ctx *ctx, bool b);" | strict_plain_test.go:293: through never returns: want false, the C declares it as "_Noreturn void main_through(vr_ctx *ctx, vr_func f);"
+== never-c: the functions of C that end the program are not known
+   exit 1: --- FAIL: TestStrictNever (0.00s) | strict_plain_test.go:293: stop never returns: want true, the C declares it as "void main_stop(vr_ctx *ctx);" | strict_plain_test.go:293: both never returns: want true, the C declares it as "void main_both(vr_ctx *ctx, bool b);"
+== long: a long string is a literal
+   exit 1: --- FAIL: TestRun (2.94s) | output: /tmp/varemara-build-2603250522/program.c:4075:1: error: string length ‘4096’ is greater than the length ‘4095’ ISO C99 compilers are required to support [-Woverlength-strings] | output: /tmp/varemara-build-828406926/program.c:4075:43: error: string literal of length 4096 exceeds maximum length 4095 that ISO C99 compilers are required to support [-Werror,-Woverlength
+== one-caller: gcc puts a function with one caller into it
+   exit 1: --- FAIL: TestCCFlags (0.26s) | build_test.go:1052: the flags of the sanitizers with -strict-c = "-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes -fno-strict-aliasing -ff
+== twice: the same is asked twice in a row
+   exit 1: --- FAIL: TestStrictTwice (0.00s) | strict_plain_test.go:178: main_least has "== 0x0p+00" not 1 times: double min = 0x0p+00; (void)ctx; min = x; if (0x0p+00 < min) { min = 0x0p+00; } else { if (!(min < 0x0p+00)) { if (min == 0 | strict_plain_test.go:178: main_most has "== 0x0p+00" not 0 times: double max = 0x0p+00; (void)ctx; max = x; if (max < 0x0p+00) { max = 0x0p+00; } else { if (!(0x0p+00 < max)) { if (max == 0x
+== twice-else: a question with another way is dropped
+   exit 1: --- FAIL: TestStrictTwice (0.00s) | strict_plain_test.go:178: main_branches has "x == INT64_C(1)" not 2 times: (void)ctx; if (x == INT64_C(1)) { *n = INT64_C(1); }
+== reads: a question that reads memory is dropped
+   exit 1: --- FAIL: TestStrictTwice (0.00s) | strict_plain_test.go:178: main_reads has "INT64_C(2)" not 2 times: (void)ctx; (void)p; *n = INT64_C(2);
+== unused: an exception that no program has
+   exit 1: --- FAIL: TestStrictC (153.16s) | strictc_test.go:61: the C of no program has E-20 (SC-1, StrictWarnings)
+== open: a rule is open
+   exit 1: --- FAIL: TestStrictC (117.16s) | strictc_test.go:41: SC-4 is open in RULES.tsv | strictc_test.go:53: the C of 607 programs
+== order: a check is taken out before all are there
+   exit 1: --- FAIL: TestParseRules (0.00s) | strictc_test.go:69: the checks of clang-tidy: -bugprone-macro-parentheses,-* | strictc_test.go:73: the checks of clang-tidy, one taken out before all are there: -bugprone-b,-*,bugprone-*, <nil>
+== guide: the guide shows other C
+   exit 1: --- FAIL: TestStrictGuide (1.90s) | strictc_test.go:432: the C of the program does not have the function of the guide:
+== same: both ways do the same: clang-tidy sees it
+   exit 1: --- FAIL: TestStrictTidy (275.51s) | strictc_test.go:245: 37.1-minmax: program.c:15251:13: warning: if with identical then and else branches [bugprone-branch-clone] | strictc_test.go:247: clang-tidy 23.1.6: the C of 607 programs, 1 findings
+== purpose: a program is excused from a check that finds nothing in it
+   exit 1: --- FAIL: TestStrictTidy (258.66s) | strictc_test.go:237: 3.4-hello has no finding of bugprone-x any more (nothing) | strictc_test.go:248: clang-tidy 23.1.6: the C of 607 programs, 0 findings

@@ -2099,6 +2099,73 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
+### Strict C
+
+`-strict-c` is for somebody who reads the C, or gives it to a tool that does. The C backend then writes plain C11 that keeps to a small set of written rules, SC-1 to SC-12 of [SPEC §22.11](SPEC.md): no `goto` and one `return` in a function, braces everywhere, every conversion between numbers written out, a type of its own for the slices of each type of element, arithmetic that wraps around without a flag of the C compiler. This program
+
+```vare
+package main
+
+import "fmt"
+
+// firstBelow returns the first number of xs that is less than limit, or -1.
+func firstBelow(xs []int32, limit int32) int32 {
+	for _, x := range xs {
+		if x < limit {
+			return x
+		}
+	}
+	return -1
+}
+
+func main() {
+	fmt.Println(firstBelow([]int32{5, 3, 1}, 4))
+}
+```
+```output
+3
+```
+
+has this function in the C of `varemara build -strict-c -keep out` (without its `#line` lines, which name the lines of the source):
+
+```c
+static int32_t main_firstBelow(vr_ctx *ctx, vr_slice_int32 xs, int32_t limit) {
+    vr_frame frame = {0};
+    vr_slice_int32 t = {0};
+    int64_t t_1 = INT64_C(0);
+    int64_t index = INT64_C(0);
+    int32_t x = (int32_t)0;
+    int32_t result = (int32_t)0;
+    bool done = false;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_firstBelow_step);
+    (*ctx).route = &frame;
+    t = xs;
+    t_1 = t.len;
+    index = INT64_C(0);
+    while (!done && (index < t_1)) {
+        x = *(t.data + index);
+        if (x < limit) {
+            result = x;
+            done = true;
+        }
+        if (!done) {
+            index = vr_add_s64(index, INT64_C(1));
+        }
+    }
+    if (!done) {
+        result = (int32_t)-1;
+    }
+    (*ctx).route = frame.parent;
+    return result;
+}
+```
+
+- **What the tests check:** the C that `-strict-c` writes keeps the rules SC-1 to SC-12 of the specification, but for the listed exceptions, for the test programs of this repository. A line that does not keep a rule ends with the number of the reason, `/* E-3 */`, and [the list of the exceptions](qualification/strict-c/EXCEPTIONS.md) has the reasons. [The table of the rules](qualification/strict-c/RULES.tsv) says what checks each: a test that reads the C, both C compilers, a sanitizer, and `clang-tidy`.
+- **The program does the same** as without the flag. It goes with `-release`, `-sanitize` and `-target`, and with `test`; it is a mistake with `-backend native`, and with `-cpu`, since C11 has no instructions of one processor. Vectors are loops, `simd.Enabled()` is `false`, and `cpu.Has` says no to everything, so a program that lives from vectors is slower.
+- **`-keep` leaves `symbols.tsv`** beside the C, with both names of each symbol that is longer than the 31 characters that C11 promises to tell apart.
+- The C files of a program itself, and what it asks of C with `//vare:extern`, are not touched.
+
 ## 16. Vectors
 
 A vector is two, four, eight, sixteen or thirty-two numbers that the processor works on in one instruction. The types are in the package `simd`: `simd.F32x4` is four `float32`, `simd.U8x16` sixteen bytes. The operators work element by element, and a comparison gives a mask.

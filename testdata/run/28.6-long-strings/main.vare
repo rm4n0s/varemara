@@ -1,0 +1,30 @@
+// Strings longer than the 4095 characters that C11 promises for a literal, one
+// that is as long, and characters that a C string writes in its own way.
+package main
+
+import "fmt"
+
+const (
+	line   = "0123456789abcde\n"
+	block  = line + line + line + line
+	page   = block + block + block + block + block + block + block + block
+	long   = page + page + page + page + page + page + page + page // 4096
+	longer = long + "\x00\xff\"?" + long
+)
+
+var table = [2]string{long[1:], longer}
+
+func sum(s string) (n int) {
+	for i := range len(s) {
+		n = (n*31 + int(s[i])) % 1000003
+	}
+	return n
+}
+
+func main() {
+	const longest = page + page + page + page + page + page + page +
+		block + block + block + block + block + block + block + line + line + line + "0123456789abcde" // 4095
+	fmt.Println(len(long), len(longer), len(longest), len(table[0]))
+	fmt.Println(sum(long), sum(longer), sum(longest), sum(table[1]) == sum(longer))
+	fmt.Printf("%q %q\n", longer[4090:4106], longest[4080:])
+}

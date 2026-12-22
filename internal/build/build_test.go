@@ -1047,6 +1047,10 @@ func TestCCFlags(t *testing.T) {
 	if got := strings.Join(ccFlags("clang", ModeRelease, false, true), " "); got != strict+" -O2" {
 		t.Errorf("the flags of a release with -strict-c = %q", got)
 	}
+	// gcc leaves a function with one caller where it is.
+	if got := strings.Join(ccFlags("gcc", ModeSanitize, false, true), " "); takesFlag("gcc", noSingleCallers) && !strings.HasPrefix(got, strict+" -fno-inline-functions-called-once -O1 ") {
+		t.Errorf("the flags of the sanitizers with -strict-c = %q", got)
+	}
 	// A release: without the CRC loops of gcc, where the compiler has them.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeRelease), " ")

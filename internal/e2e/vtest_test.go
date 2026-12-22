@@ -278,8 +278,9 @@ func comparesVectors(t *testing.T, dir string) bool {
 // TestVaremaraTests runs "varemara test" on every package of
 // testdata/vtest, and on every example, every tool of tools and every package
 // of the standard library that has tests, with the native backend, and with gcc and with
-// clang, plain, under the sanitizers and with the optimizer (SPEC §15);
-// the packages that start threads also under the thread sanitizer.
+// clang, plain, under the sanitizers, with the optimizer and with -strict-c
+// (SPEC §15, §22.11); the packages that start threads also under the thread
+// sanitizer. With -strict-only there is only -strict-c.
 func TestVaremaraTests(t *testing.T) {
 	entries, err := os.ReadDir(vtestDir)
 	if err != nil {
@@ -309,6 +310,10 @@ func TestVaremaraTests(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
+	if *strictOnly {
+		variants = nil
+	}
+	variants = append(variants, testutil.StrictVariants(t)...)
 	compiler := testutil.BuildCompiler(t)
 	// The packages run side by side; the group ends when all have.
 	t.Run("packages", func(t *testing.T) {

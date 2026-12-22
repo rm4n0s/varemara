@@ -7,7 +7,7 @@
 #   2. how many rules a test checks and how many the C compilers do (a rule counts under the kind of
 #      its first row of docs/qualification/strict-c/RULES.tsv, once none of its rows is open), and
 #      the number of the exceptions of EXCEPTIONS.md;
-#   3. what clang-tidy found.
+#   3. what clang-tidy found in the C of every program (TestStrictTidy), a few minutes of work.
 # The first line comes from "go test -json ./internal/e2e -run '^TestRun$' -args -strict-only",
 # which builds every test program in the strict variants only (gcc-strict, clang-strict,
 # gcc-strict-sanitize); with -from FILE it is read from the output of such a run instead.
@@ -52,11 +52,10 @@ awk -F'\t' -v exceptions="$exceptions" '
 		print line
 	}' "$docs/RULES.tsv"
 
-# 3. clang-tidy, with the checks of the rows of kind tidy (step 28.6).
+# 3. clang-tidy, with the checks of the rows of kind tidy: TestStrictTidy runs it and says what it found.
 if ! command -v clang-tidy > /dev/null; then
 	echo "clang-tidy is not installed: the C was not read by it"
-elif ! awk -F'\t' '$2 == "tidy" { found = 1 } END { exit !found }' "$docs/RULES.tsv"; then
-	echo "clang-tidy $(clang-tidy --version | sed -n 's/.*LLVM version \([0-9.]*\).*/\1/p' | head -1): no check in RULES.tsv yet"
 else
-	echo "clang-tidy: the checks of RULES.tsv are run by TestStrictC (step 28.6)"
+	tidy=$(go test -count=1 -v -timeout 600m ./internal/e2e -run '^TestStrictTidy$' 2>&1) || true
+	echo "$tidy" | sed -n 's/.*: \(clang-tidy [0-9.]*: the C of .*\)/\1/p' | grep . || { echo "$tidy" | tail -20 >&2; exit 1; }
 fi

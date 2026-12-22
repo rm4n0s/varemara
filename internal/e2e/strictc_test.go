@@ -23,9 +23,7 @@ const strictDocs = "../../docs/qualification/strict-c"
 
 // TestStrictC holds the C that -strict-c writes for every test program and
 // every example to the rules SC-1 to SC-12 (SPEC §22.11): a subtest for each
-// rule. The subtest of a rule with a check that is still open in RULES.tsv is
-// skipped with the word "open", so what the test prints with -v is the list of
-// what is not done yet.
+// rule. No check of RULES.tsv is open.
 func TestStrictC(t *testing.T) {
 	rules, err := testutil.ReadRules(filepath.Join(strictDocs, "RULES.tsv"))
 	if err != nil {
@@ -35,20 +33,15 @@ func TestStrictC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checks := map[string]strictCheck{}
-	for rule, check := range strictChecks() {
-		if !rules.Open(rule) {
-			checks[rule] = check
-		}
-	}
-	found, programs := strictFindings(t, checks, exceptions)
+	checks := strictChecks()
+	found, numbers, programs := strictFindings(t, checks, exceptions)
 	for _, rule := range testutil.StrictRules() {
 		t.Run(rule, func(t *testing.T) {
 			if rules.Open(rule) {
-				t.Skip("open")
+				t.Errorf("%s is open in RULES.tsv", rule)
 			}
 			if checks[rule] == nil {
-				t.Fatalf("%s is kept in RULES.tsv, and no check of it is written", rule)
+				t.Fatalf("no check of %s is written", rule)
 			}
 			for i, f := range found[rule] {
 				if i == 20 {
@@ -60,10 +53,18 @@ func TestStrictC(t *testing.T) {
 			t.Logf("the C of %d programs", programs)
 		})
 	}
+	// An exception that no C needs is not one: its number stands in the C of
+	// some program, or it leaves EXCEPTIONS.md.
+	t.Run("exceptions", func(t *testing.T) {
+		for _, e := range exceptions.List {
+			if !numbers[e.Number] {
+				t.Errorf("the C of no program has E-%d (%s, %s)", e.Number, e.Rule, e.Where)
+			}
+		}
+	})
 }
 
-// strictChecks returns the check of each rule that a test reads in the C; the
-// steps of M28 add theirs.
+// strictChecks returns the check of each rule that a test reads in the C.
 func strictChecks() map[string]strictCheck {
 	alone := func(check func([]testutil.CToken) []testutil.Finding) strictCheck {
 		return func(p *strictProgram, i int) []testutil.Finding { return check(p.files[i].Tokens) }
@@ -105,7 +106,12 @@ type strictBuild struct {
 	flags []string
 }
 
-// strictBuilds are the builds that strictFindings adds to the plain one of every
+// name returns the name of the program, and the flags.
+func (b strictBuild) name() string {
+	return strings.Join(append([]string{filepath.Base(b.dir)}, b.flags...), " ")
+}
+
+// strictBuilds are the builds that writeStrict adds to the plain one of every
 // program: the C of a build with a sanitizer, and of a release with functions of
 // crypto, which is two files, is not all the same; and the kernel is a program
 // without a C library.
@@ -171,11 +177,131 @@ done
 [ -z "$out" ] || : > "$out"
 `
 
-// strictFindings writes every program of testdata/run and every example with
-// -strict-c, runs the checks over its C, and returns what each found, sorted,
-// with the number of programs. A line that names an exception from the rule is
-// passed over.
-func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *testutil.Exceptions) (map[string][]string, int) {
+// tidyOnPurpose has the test programs that do on purpose what a check of
+// clang-tidy looks for: the check, and what the program does.
+var tidyOnPurpose = map[string]struct{ check, why string }{
+	"3.4-extern":     {"bugprone-unchecked-string-to-number-conversion", "it calls atof"},
+	"5.1-c-warnings": {"clang-analyzer-core.StackAddressEscape", "it returns the address of a variable through unsafe.Pointer"},
+	"17.2-registers": {"clang-analyzer-core.CallAndMessage", "it reads one byte of a packed struct, which the analyzer does not follow"},
+}
+
+// TestStrictTidy runs clang-tidy over the C of the same programs, with the
+// checks of the rows of kind "tidy" in RULES.tsv, and fails for whatever it
+// finds. The analyzer goes less deep than it would by itself: the 600 programs
+// have the library in common, and one of them would take minutes.
+func TestStrictTidy(t *testing.T) {
+	tidy, err := exec.LookPath("clang-tidy")
+	if err != nil {
+		t.Skip("clang-tidy is not installed: nothing but the tests and the C compilers reads the C of -strict-c")
+	}
+	rules, err := testutil.ReadRules(filepath.Join(strictDocs, "RULES.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := exec.Command(tidy, "--version").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-k", "5", "900", tidy, "--quiet", "--config={}", "--checks=" + rules.Tidy()}
+	for _, arg := range []string{"-Xclang", "-analyzer-config", "-Xclang", "mode=shallow", "-Xclang", "-analyzer-config", "-Xclang", "max-nodes=4000"} {
+		args = append(args, "--extra-arg="+arg)
+	}
+	var found []string
+	purpose := map[string]bool{}
+	var mu sync.Mutex
+	programs := writeStrict(t, func(t *testing.T, b strictBuild, keep string) {
+		meant, isMeant := tidyOnPurpose[b.name()]
+		for _, file := range slices.Sorted(maps.Keys(writtenC)) {
+			path := filepath.Join(keep, file)
+			if _, err := os.Stat(path); err != nil {
+				continue // the program has no such file
+			}
+			out, err := exec.Command("timeout", append(slices.Clone(args), path, "--", "-std=c11", "-fno-builtin", "-w")...).Output()
+			if err != nil {
+				t.Errorf("clang-tidy: %v\n%.2000s", err, out)
+			}
+			for _, m := range tidyFinding.FindAllStringSubmatch(string(out), -1) {
+				mu.Lock()
+				if isMeant && strings.HasSuffix(m[1], "["+meant.check+"]") {
+					purpose[b.name()] = true
+				} else {
+					found = append(found, b.name()+": "+file+m[1])
+				}
+				mu.Unlock()
+			}
+		}
+	})
+	for name, meant := range tidyOnPurpose {
+		if !purpose[name] {
+			t.Errorf("%s has no finding of %s any more (%s)", name, meant.check, meant.why)
+		}
+	}
+	slices.Sort(found)
+	for i, f := range found {
+		if i == 20 {
+			t.Errorf("and %d more", len(found)-i)
+			break
+		}
+		t.Error(f)
+	}
+	t.Logf("clang-tidy %s: the C of %d programs, %d findings", regexp.MustCompile(`[0-9]+(\.[0-9]+)+`).Find(version), programs, len(found))
+}
+
+// tidyFinding is a line of clang-tidy with a finding, from the number of the
+// line of the C on. The lines below it show the code, and what led there.
+var tidyFinding = regexp.MustCompile(`(?m)^[^\n]*\.c(:\d+:\d+: (?:warning|error): [^\n]*)$`)
+
+// strictFindings runs the checks over the C of every program (writeStrict), and
+// returns what each found, sorted, the numbers of the exceptions that the C
+// names, and how many programs there are. A line that names an exception from
+// the rule is passed over.
+func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *testutil.Exceptions) (found map[string][]string, numbers map[int]bool, programs int) {
+	t.Helper()
+	hosted := map[string]bool{}
+	for _, name := range exceptions.Library {
+		hosted[name] = true
+	}
+	found, numbers = map[string][]string{}, map[int]bool{}
+	var mu sync.Mutex
+	programs = writeStrict(t, func(t *testing.T, b strictBuild, keep string) {
+		files, err := testutil.ReadC(keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &strictProgram{files: slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] })}
+		if p.library.Own, err = ownExterns(b.dir); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(b.flags, "-target") {
+			p.library.Hosted = hosted
+		}
+		for i, f := range p.files {
+			for rule, check := range checks {
+				excused, named := exceptions.Excused(f.Tokens, rule)
+				var list []string
+				for _, x := range check(p, i) {
+					if !excused[x.Line] {
+						list = append(list, fmt.Sprintf("%s: %s:%d: %s", b.name(), f.Name, x.Line, x.Text))
+					}
+				}
+				mu.Lock()
+				found[rule] = append(found[rule], list...)
+				maps.Copy(numbers, named)
+				mu.Unlock()
+			}
+		}
+	})
+	for _, list := range found {
+		slices.Sort(list)
+	}
+	return found, numbers, programs
+}
+
+// writeStrict writes the C of every program of testdata/run and of every
+// example with -strict-c, and of the builds of strictBuilds, and calls read
+// with the directory that has it, in a subtest for each build. They run side by
+// side; writeStrict returns when all are done, with the number of programs.
+func writeStrict(t *testing.T, read func(t *testing.T, b strictBuild, keep string)) int {
 	t.Helper()
 	testutil.NeedCC(t, "gcc")
 	compiler := testutil.BuildCompiler(t)
@@ -198,17 +324,9 @@ func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *tes
 			}
 		}
 	}
-	hosted := map[string]bool{}
-	for _, name := range exceptions.Library {
-		hosted[name] = true
-	}
-	found := map[string][]string{}
-	var mu sync.Mutex
-	// The programs are written side by side; the group ends when all are.
 	t.Run("programs", func(t *testing.T) {
 		for _, b := range builds {
-			name := strings.Join(append([]string{filepath.Base(b.dir)}, b.flags...), " ")
-			t.Run(name, func(t *testing.T) {
+			t.Run(b.name(), func(t *testing.T) {
 				t.Parallel()
 				keep := t.TempDir()
 				args := append([]string{"-k", "5", "300", compiler, "build", "-strict-c", "-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags...)
@@ -216,37 +334,11 @@ func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *tes
 				if err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
-				files, err := testutil.ReadC(keep)
-				if err != nil {
-					t.Fatal(err)
-				}
-				p := &strictProgram{files: slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] })}
-				if p.library.Own, err = ownExterns(b.dir); err != nil {
-					t.Fatal(err)
-				}
-				if !slices.Contains(b.flags, "-target") {
-					p.library.Hosted = hosted
-				}
-				for i, f := range p.files {
-					for rule, check := range checks {
-						excused, _ := exceptions.Excused(f.Tokens, rule)
-						for _, x := range check(p, i) {
-							if excused[x.Line] {
-								continue
-							}
-							mu.Lock()
-							found[rule] = append(found[rule], fmt.Sprintf("%s: %s:%d: %s", name, f.Name, x.Line, x.Text))
-							mu.Unlock()
-						}
-					}
-				}
+				read(t, b, keep)
 			})
 		}
 	})
-	for _, list := range found {
-		slices.Sort(list)
-	}
-	return found, len(dirs) + 1 // and the kernel
+	return len(dirs) + 1 // and the kernel
 }
 
 // TestStrictLibrary: the list of the functions of the C library in EXCEPTIONS.md
@@ -309,6 +401,35 @@ func TestReadStrictC(t *testing.T) {
 				t.Errorf("the C has no function main_main")
 			}
 		})
+	}
+}
+
+// TestStrictGuide: the function in C that docs/GUIDE.md shows is the one that
+// -strict-c writes for the program above it.
+func TestStrictGuide(t *testing.T) {
+	testutil.NeedCC(t, "gcc")
+	guide, err := os.ReadFile("../../docs/GUIDE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := regexp.MustCompile("(?s)\n### Strict C\n.*?\n```vare\n(.*?\n)```.*?\n```c\n(.*?\n)```\n").FindSubmatch(guide)
+	if blocks == nil {
+		t.Fatal("the guide has no section Strict C with a program and its C")
+	}
+	dir, keep := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), blocks[1], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("timeout", "-k", "5", "300", testutil.BuildCompiler(t), "build", "-strict-c", "-cc", "gcc", "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code = regexp.MustCompile(`(?m)^ *#line .*\n`).ReplaceAll(code, nil)
+	if !strings.Contains(string(code), "\n"+string(blocks[2])) {
+		t.Errorf("the C of the program does not have the function of the guide:\n%s", blocks[2])
 	}
 }
 

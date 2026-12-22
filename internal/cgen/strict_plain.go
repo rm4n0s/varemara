@@ -21,7 +21,8 @@ import (
 //     written, and none is a field or an element: nothing of the layout of SPEC
 //     §21 changes.
 //   - A comparison whose result does not depend on the program ("u >= 0") is
-//     that result, and a variable is not assigned to itself.
+//     that result, a variable is not assigned to itself, and nothing is asked
+//     twice in a row or for the same answer (plainIf).
 //   - A program does not ask what the processor has: no line of strict C is
 //     written for one, so the answer is that there is nothing.
 
@@ -73,7 +74,7 @@ func plainStmt(s lower.Stmt) lower.Stmt {
 		c.Addr, c.Args = plainExpr(s.Addr), plainExprs(s.Args)
 		return &c
 	case *lower.If:
-		return &lower.If{At: s.At, Cond: plainExpr(s.Cond), Then: plainStmts(s.Then), Else: plainStmts(s.Else)}
+		return plainIf(&lower.If{At: s.At, Cond: plainExpr(s.Cond), Then: plainStmts(s.Then), Else: plainStmts(s.Else)})
 	case *lower.Loop:
 		return &lower.Loop{At: s.At, Label: s.Label, Body: plainStmts(s.Body)}
 	case *lower.Block:
@@ -87,6 +88,35 @@ func plainStmt(s lower.Stmt) lower.Stmt {
 		return &lower.Panic{At: s.At, Kind: s.Kind, Args: plainExprs(s.Args)}
 	}
 	return s
+}
+
+// plainIf returns the statement c without what "min(x, 0)" and "max(x, 0)" ask
+// for nothing: the same question again, and one with the same answer to both.
+func plainIf(c *lower.If) lower.Stmt {
+	if len(c.Then) == 1 {
+		if again, ok := c.Then[0].(*lower.If); ok && again.Else == nil && sameNode(reflect.ValueOf(&c.Cond), reflect.ValueOf(&again.Cond)) {
+			c.Then = again.Then
+		}
+	}
+	if len(c.Then) == 1 && len(c.Else) == 1 && ofVariables(c.Cond) && sameNode(reflect.ValueOf(&c.Then[0]), reflect.ValueOf(&c.Else[0])) {
+		return c.Then[0]
+	}
+	return c
+}
+
+// ofVariables reports whether e compares variables of the function and constants
+// only, so that nothing is lost when it is not asked.
+func ofVariables(e lower.Expr) bool {
+	switch e := e.(type) {
+	case *lower.Const:
+		return true
+	case *lower.Binary:
+		return e.Op.IsComparison() && ofVariables(e.X) && ofVariables(e.Y)
+	case *lower.Load:
+		_, ok := e.X.(*lower.LocalRef)
+		return ok
+	}
+	return false
 }
 
 func plainPlace(p lower.Place) lower.Place {
@@ -616,6 +646,27 @@ var strictFlags = []struct {
 	{"-Wno-infinite-recursion -Wno-dangling-pointer, and with the optimizer what it warns of", 19},
 }
 
+// longestString is the number of characters in a string literal that C11
+// promises to take (5.2.4.1), without its 0. Both compilers warn about more.
+const longestString = 4095
+
+// byteList writes bytes as the start values of an array, sixteen in a line.
+func (g *generator) byteList(b []byte) string {
+	var s strings.Builder
+	s.WriteString("{")
+	for i, c := range b {
+		if i > 0 {
+			s.WriteString(",")
+		}
+		if i%16 == 0 {
+			s.WriteString("\n   ")
+		}
+		s.WriteString(" " + g.constant(&lower.Const{Typ: lower.Uint8Type, Bits: uint64(c)}))
+	}
+	s.WriteString("\n}")
+	return s.String()
+}
+
 // foreignNames gives the functions and the constants of C their own names,
 // before anything else of the file gets one.
 func (g *generator) foreignNames() {
@@ -655,7 +706,7 @@ func (g *generator) foreignFunc(f *lower.Func) {
 	if returnsTwice[f.Extern] {
 		note = fmt.Sprintf(" /* E-%d */", exceptionJump)
 	}
-	g.printf("%s;%s\n", g.foreignDecl(f.Extern), note)
+	g.printf("%s%s;%s\n", g.comesBack(f), g.foreignDecl(f.Extern), note)
 }
 
 // returned writes call, whose C type is from, as a value of the type to.

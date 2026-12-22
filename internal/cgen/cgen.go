@@ -200,6 +200,7 @@ type generator struct {
 	bodies    map[*lower.Func][]lower.Stmt // the functions as strict C writes them (body)
 	externs   map[string]*lower.Func       // the one declaration of each function of C in strict C (foreign)
 	declared  map[string]bool              // which of them have their prototype
+	never     map[*lower.Func]bool         // the functions that never return, in strict C (comesBack)
 	atomics   map[string]bool              // the C types that the strict C has atomic operations on
 
 	externVars map[string]*lower.Global // the first variable for each constant of a C header, in strict C
@@ -678,7 +679,7 @@ func (g *generator) program() {
 // (At -O1 gcc puts a function inline only when it is said to be so.)
 func (g *generator) storage(f *lower.Func) string {
 	if g.strict {
-		return g.linkage(f)
+		return g.linkage(f) + g.comesBack(f)
 	}
 	if g.copied(f) {
 		return "__attribute__((unused)) static inline " + g.target(f.CPU)
@@ -714,7 +715,11 @@ func (g *generator) defineData() {
 			continue
 		}
 		// One byte more than the text: the 0 that ends a C string.
-		g.printf("%sconst uint8_t %s[%d] = %s;\n", g.linkage(d), g.symbols[d], len(d.Bytes)+1, cString(d.Bytes))
+		value := cString(d.Bytes)
+		if g.strict && len(d.Bytes) > longestString {
+			value = g.byteList(d.Bytes)
+		}
+		g.printf("%sconst uint8_t %s[%d] = %s;\n", g.linkage(d), g.symbols[d], len(d.Bytes)+1, value)
 	}
 	// A variable whose address is the start value of another one is
 	// declared before all of them: two may hold each other's address.

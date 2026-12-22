@@ -7662,3 +7662,18 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **A call through `reflect` with a number that no signature has does nothing** where the other C ends the program: C11 has no word for that, and every number comes from the table that the compiler wrote.
 
 **If you choose otherwise.** The declarations could be checked against the headers of the system with the glue file (SPEC §14.5), which would make E-16 smaller. `cpu.Has` could keep its answer with an exception for the assembly.
+
+## 943. What `clang-tidy` is asked, and how deep (2026-12-22, step 28.6)
+
+**The question.** The step says to start from `bugprone-*` and `clang-analyzer-*` over the C of every test program, and to take checks out with a reason. By itself the analyzer takes 80 to 160 seconds for a program of middle size, and there are 607; and most of what the checks find is what the program does, and not how its C is written.
+
+**What I chose.**
+- **Every program, and less depth**: `mode=shallow` and 4000 steps for a function (`max-nodes`, 225,000 by itself). All of them take four minutes together. The other way was the whole depth for a few chosen programs.
+- **Ten checks are out**, each a row of `RULES.tsv` with its reason. The three that look for `NULL` found 104 places at last; I read each of them. They are pointers of the source that another function has made sure of, and none is written by the backend.
+- **Three test programs do on purpose** what a check looks for. The check stays, and the test knows the program (`tidyOnPurpose`).
+- **What was worth it was put into the C**: `_Noreturn` for each function that never returns, which took the findings of the analyzer from 67 to 20 in a sample of 40 programs (the lower depth takes 12 more away), and one question in place of two for `min(x, 0)`.
+- **The rows stand under SC-1**, since a check of `clang-tidy` asks for no rule of the specification.
+- **The library's tests run in three strict builds**, the sanitized one too, which the step does not ask for: it showed that gcc puts a function with one caller into it, which made the stack of the parsers 15 times as large for each level (`-fno-inline-functions-called-once` stops that).
+- **A CPU profile of strict C without `-release`** books the time of the helper functions (`vr_add_s64`) under the function that the C compiler placed before them, since they are not in the table of functions; SPEC §25.6 says so. They would need a row each in a table whose length the lowered program has before the C is written.
+
+**If you choose otherwise.** `core.NullDereference` could stay with a list of the places that were read, which every change of the library would have to follow.

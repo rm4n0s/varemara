@@ -1,6 +1,18 @@
 rule	kind	check	state	reason
 SC-1	compiler	gcc and clang: -std=c11 -pedantic-errors -Wall -Wextra -Werror	kept	
 SC-1	test	TestStrictC/SC-1	kept	
+SC-1	tidy	bugprone-*	kept	
+SC-1	tidy	clang-analyzer-*	kept	
+SC-1	tidy	-bugprone-easily-swappable-parameters	kept	the parameters of a function are those of the Varemara source
+SC-1	tidy	-bugprone-signed-bitwise	kept	the signed types of C are two's complement (C11 7.20.1.1), so the operations on their bits mean what SPEC §7.1 says; a shift is a helper function (SC-2)
+SC-1	tidy	-bugprone-misplaced-widening-cast	kept	a sum that wraps around at 32 bits and is widened then is what the source says
+SC-1	tidy	-bugprone-reserved-identifier	kept	the names are those of functions of the C library (_exit, __errno_location, _setjmp), and CheckPlain finds every other name with two underscores
+SC-1	tidy	-clang-analyzer-deadcode.DeadStores	kept	every variable has a value from its declaration on (SC-9), and a flag is set on every way out of a block (SC-4), whether or not it is read behind it
+SC-1	tidy	-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling	kept	it asks for memmove_s and memset_s, a part of C11 that a C library may leave out and that those of gcc and clang do
+SC-1	tidy	-clang-analyzer-optin.performance.Padding	kept	the order of the fields of a struct is the one of the source (SPEC §21)
+SC-1	tidy	-clang-analyzer-core.NullDereference	kept	it takes a pointer for NULL where only another function knows that it is not: a slice with a length has memory, an append has made room, a type assertion that said yes gave a value. The 104 places that it named in the test programs were read for step 28.6: each is a pointer of the source
+SC-1	tidy	-clang-analyzer-core.NullPointerArithm	kept	the same: a slice with a length has memory
+SC-1	tidy	-clang-analyzer-unix.cstring.NullArg	kept	the same: memmove is only called for more than 0 bytes, and a slice with a length has memory
 SC-2	sanitizer	undefined, over the strict variants, built without -fwrapv	kept	
 SC-2	test	TestStrictC/SC-2	kept	
 SC-3	test	TestStrictC/SC-3	kept	

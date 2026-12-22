@@ -65,6 +65,13 @@ func TestParseRules(t *testing.T) {
 	if !rules.Open("SC-3") || rules.Kind("SC-3") != CheckTest || rules.Kind("SC-13") != "" {
 		t.Errorf("SC-3: open %v, kind %q", rules.Open("SC-3"), rules.Kind("SC-3"))
 	}
+	if got := rules.Tidy(); got != "-*,-bugprone-macro-parentheses" {
+		t.Errorf("the checks of clang-tidy: %s", got)
+	}
+	tidy, err := ParseRules("RULES.tsv", []byte(rulesText("SC-1\ttidy\t-bugprone-b\tkept\tnot so", "SC-1\ttidy\tbugprone-*\tkept\t")))
+	if err != nil || tidy.Tidy() != "-*,bugprone-*,-bugprone-b" {
+		t.Errorf("the checks of clang-tidy, one taken out before all are there: %s, %v", tidy.Tidy(), err)
+	}
 	kept, err := ParseRules("RULES.tsv", []byte(strings.ReplaceAll(rulesText(), "\topen\t", "\tkept\t")))
 	if err != nil || kept.Open("SC-1") {
 		t.Errorf("a table of kept rules: %v", err)

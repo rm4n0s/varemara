@@ -15,9 +15,9 @@ import (
 
 var update = flag.Bool("update", false, "rewrite want.txt and want.exit of the test programs from what they do")
 
-// strictOnly makes TestRun build the programs with -strict-c alone: the run of
-// scripts/strict-c.sh (SPEC §22.11).
-var strictOnly = flag.Bool("strict-only", false, "build the test programs with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize)")
+// strictOnly makes TestRun build the programs with -strict-c alone, the run of
+// scripts/strict-c.sh (SPEC §22.11), and TestVaremaraTests the packages.
+var strictOnly = flag.Bool("strict-only", false, "build the test programs and the packages with tests with -strict-c only (gcc-strict, clang-strict, gcc-strict-sanitize)")
 
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.

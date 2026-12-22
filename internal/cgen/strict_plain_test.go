@@ -134,6 +134,52 @@ func either(p *Empty, n *int, b bool) {
 	}
 }
 
+// TestStrictTwice: a question that stands alone behind the same one is not
+// asked again, and one that a read of a register is a part of is. A question
+// with one answer is not asked at all when it only looks at variables.
+func TestStrictTwice(t *testing.T) {
+	code := strictOf(t, `package main
+
+import "unsafe"
+
+func least(x float64) float64 { return min(x, 0) }
+func most(x float64) float64  { return max(x, 0) }
+func same(x int, n *int)      { if x == 1 { *n = 2 } else { *n = 2 } }
+func reads(p, n *int)         { if *p == 1 { *n = 2 } else { *n = 2 } }
+func register(p *uint32, n *int) {
+	if unsafe.Load(p) == 0 {
+		if unsafe.Load(p) == 0 {
+			*n = 1
+		}
+	}
+}
+func branches(x int, n *int) {
+	if x == 1 {
+		if x == 1 {
+			*n = 1
+		} else {
+			*n = 2
+		}
+	}
+}
+`, cgen.NoSanitizer)
+	for _, tt := range []struct {
+		function, part string
+		times          int
+	}{
+		{"main_least", "== 0x0p+00", 1},
+		{"main_most", "== 0x0p+00", 0},
+		{"main_same", "INT64_C(2)", 1},
+		{"main_reads", "INT64_C(2)", 2},
+		{"main_register", "volatile", 2},
+		{"main_branches", "x == INT64_C(1)", 2},
+	} {
+		if body := bodyOf(t, code, tt.function); strings.Count(body, tt.part) != tt.times {
+			t.Errorf("%s has %q not %d times: %s", tt.function, tt.part, tt.times, body)
+		}
+	}
+}
+
 // TestStrictForeign: a function of C has one declaration, under its own name,
 // that every use of it fits: pointers to two types are "void *", and one that
 // takes any number of arguments is declared so. A local variable does not hide
@@ -210,5 +256,44 @@ int main(void) {
 	}
 	if err := exec.Command("timeout", "-k", "5", "120", program).Run(); err != nil {
 		t.Errorf("the root of a float32 is wrong: %v", err)
+	}
+}
+
+// TestStrictNever: a function without a result that no way comes back from says
+// so, and no other does.
+func TestStrictNever(t *testing.T) {
+	code := strictOf(t, `package main
+
+//vare:extern
+func abort()
+
+func stop()               { abort() }
+func stopLate(x int)      { for i := range x { _ = i }; stop() }
+func both(b bool)         { if b { stop() } else { panic("no") } }
+func loop(p *int)         { for { *p = *p + 1 } }
+func inner(p *int)        { for { for { if *p > 3 { break }; *p = *p + 1 }; *p = 0 } }
+func again(n int)         { if n == 0 { stop() }; again(n - 1) }
+
+func result() int         { stop(); return 1 }
+func one(b bool)          { if b { stop() } }
+func leaves(p *int)       { for { if *p > 3 { break }; *p = *p + 1 } }
+func returns(b bool)      { if b { return }; stop() }
+func through(f func())    { f() }
+func out(p *int) {
+outer:
+	for { for { if *p > 3 { break outer } } }
+}
+`, cgen.NoSanitizer)
+	for name, never := range map[string]bool{
+		"stop": true, "stopLate": true, "both": true, "loop": true, "inner": true,
+		"result": false, "one": false, "leaves": false, "returns": false, "through": false, "out": false, "again": false,
+	} {
+		line := regexp.MustCompile(`(?m)^.*\bmain_` + name + `\(.*;$`).FindString(code)
+		if line == "" || strings.Contains(line, "_Noreturn ") != never {
+			t.Errorf("%s never returns: want %v, the C declares it as %q", name, never, line)
+		}
+	}
+	if !strings.Contains(code, "\n_Noreturn void abort(void);\n") {
+		t.Error("abort is not declared as a function that never returns")
 	}
 }

@@ -173,6 +173,23 @@ func (r *Rules) Kind(rule string) string {
 	return ""
 }
 
+// Tidy returns the checks that clang-tidy runs, as its flag --checks takes them:
+// none of its own choice, then those of the rows of kind CheckTidy, first the
+// ones to run and behind them the ones that are taken out.
+func (r *Rules) Tidy() string {
+	checks, out := []string{"-*"}, []string(nil)
+	for _, row := range r.Rows {
+		switch {
+		case row.Kind != CheckTidy:
+		case strings.HasPrefix(row.Check, "-"):
+			out = append(out, row.Check)
+		default:
+			checks = append(checks, row.Check)
+		}
+	}
+	return strings.Join(append(checks, out...), ",")
+}
+
 // An Exception is a place where the C of -strict-c does not keep a rule: a
 // heading "### E-<number>: <rule>, <where>" of EXCEPTIONS.md, with the reason
 // below it.
