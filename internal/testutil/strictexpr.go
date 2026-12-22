@@ -9,7 +9,7 @@ import (
 )
 
 // The checks of strict C that need the type of every expression (SPEC §22.11,
-// SC-2 and SC-7). A small reader of C goes through the declarations and the
+// SC-2, SC-6 and SC-7). A small reader of C goes through the declarations and the
 // functions of a file and works the types out as C11 does. It knows the C that
 // the backend writes, not all of C: what it does not know is a finding of
 // CheckConversions, so that nothing passes unread.
@@ -30,6 +30,14 @@ func CheckArithmetic(tokens []CToken) []Finding {
 // brought back with a cast.
 func CheckConversions(tokens []CToken) []Finding {
 	return onCode(tokens, func(code []CToken) []Finding { return readTypes(code).conversions })
+}
+
+// CheckPointers is SC-6: no pointer becomes one to another type, where the C
+// says so with a cast and where it does not. A pointer may become a "void *",
+// which C11 defines for every object and which forgets a type and claims none;
+// what makes a pointer with a type of that, or of a number, is a finding.
+func CheckPointers(tokens []CToken) []Finding {
+	return onCode(tokens, func(code []CToken) []Finding { return readTypes(code).pointers })
 }
 
 // arithmeticHelpers are the names of the helper functions that CheckArithmetic
@@ -99,6 +107,7 @@ var (
 	uint32Type  = intType(false, 32)
 	uint64Type  = intType(false, 64)
 	pointerType = &cType{kind: cPtr, elem: voidType}
+	nullType    = &cType{kind: cPtr, elem: voidType} // the one of NULL, which is every pointer
 )
 
 func intType(signed bool, bits int) *cType { return &cType{kind: cInt, bits: bits, signed: signed} }
@@ -119,7 +128,7 @@ var cTypeNames = map[string]*cType{
 // cNames are the constants and functions that a file has from the headers and
 // from the C compiler.
 var cNames = map[string]*cType{
-	"true": boolType, "false": boolType, "NULL": pointerType,
+	"true": boolType, "false": boolType, "NULL": nullType,
 	"INT8_MIN": int32Type, "INT8_MAX": int32Type, "INT16_MIN": int32Type, "INT16_MAX": int32Type, "UINT8_MAX": int32Type, "UINT16_MAX": int32Type,
 	"INT32_MIN": int32Type, "INT32_MAX": int32Type, "UINT32_MAX": uint32Type,
 	"INT64_MIN": int64Type, "INT64_MAX": int64Type, "UINT64_MAX": uint64Type, "UINTPTR_MAX": uint64Type,
@@ -157,7 +166,12 @@ type typeReader struct {
 	fn       string                       // the function being read
 	result   *cType                       // what it returns
 
-	arithmetic, conversions []Finding
+	declared []declaration // of functions and variables, in the order of the file
+	link     string        // the name for the linker beside the declaration just read
+	wrote    bool          // the expression being read stores something
+
+	arithmetic, conversions, pointers []Finding
+	unset, dropped                    []Finding
 }
 
 // readTypes reads code, a file without its comments and directives.
@@ -231,7 +245,11 @@ func (r *typeReader) convert(line int, text string) {
 
 // extras passes over what gcc and clang allow beside a declaration.
 func (r *typeReader) extras() {
+	r.link = ""
 	for r.text() == "__attribute__" || r.text() == "__asm__" {
+		if r.text() == "__asm__" && r.ahead(3) == ")" {
+			r.link = strings.Trim(r.ahead(2), `"`)
+		}
 		r.i++
 		r.skipGroup()
 	}
@@ -273,6 +291,7 @@ func (r *typeReader) external() {
 		r.expect(";")
 		return
 	}
+	first := r.i
 	isTypedef := r.accept("typedef")
 	base := r.specifier()
 	if base == nil {
@@ -289,6 +308,19 @@ func (r *typeReader) external() {
 			r.typedefs[name] = t
 		} else {
 			r.scopes[0][name] = t
+			d := declaration{name: name, link: name, line: r.code[first].Line, function: t.kind == cFunction}
+			if r.link != "" {
+				d.link = r.link
+			}
+			extern := false
+			for _, w := range r.code[first:r.i] {
+				d.static = d.static || w.Text == "static"
+				extern = extern || w.Text == "extern"
+			}
+			// A variable without a start value is one that is defined with 0
+			// or, when it is static, declared for a definition below.
+			d.defined = r.text() == "{" || !d.function && !extern && r.text() == "="
+			r.declared = append(r.declared, d)
 		}
 		if t.kind == cFunction && r.text() == "{" {
 			scope := map[string]*cType{}
@@ -514,7 +546,10 @@ func (r *typeReader) statement() {
 		r.expect(";")
 	default:
 		if !r.isType(0) {
-			r.expression()
+			r.wrote = false
+			if t := r.expression(); !r.wrote && t.kind != cVoid && t.kind != cUnknown {
+				r.dropped = append(r.dropped, Finding{line, "a result of the type " + t.full() + " is dropped"})
+			}
 			r.expect(";")
 			return
 		}
@@ -526,6 +561,9 @@ func (r *typeReader) statement() {
 			name, _, wrap := r.declarator()
 			t := wrap(base)
 			r.scopes[len(r.scopes)-1][name] = t
+			if r.text() != "=" {
+				r.unset = append(r.unset, Finding{line, name + " has no start value"})
+			}
 			r.start(t)
 			if !r.accept(",") {
 				break
@@ -547,6 +585,7 @@ func scalar(t *cType) bool { return t.number() || t.kind == cBool }
 // assign checks that a value of the type from becomes one of the type to
 // without a conversion of a number.
 func (r *typeReader) assign(line int, to, from *cType) {
+	r.pointer(line, to, from)
 	if to.kind == cUnknown || from.kind == cUnknown || !scalar(to) && !scalar(from) || sameNumber(to, from) {
 		return
 	}
@@ -576,9 +615,11 @@ func (r *typeReader) assignment() *cType {
 	case "=":
 		r.i++
 		r.assign(line, t, r.assignment())
+		r.wrote = true
 	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=":
 		r.i++
 		r.assign(line, t, r.operation(line, strings.TrimSuffix(op, "="), t, r.assignment()))
+		r.wrote = true
 	}
 	return t
 }
@@ -642,6 +683,7 @@ func widened(t *cType) *cType {
 
 // cast checks a cast of x to the type t.
 func (r *typeReader) cast(line int, t, x *cType) {
+	r.pointer(line, t, x)
 	if t.kind != cInt || !t.signed || arithmeticHelpers.MatchString(r.fn) {
 		return
 	}
@@ -652,6 +694,52 @@ func (r *typeReader) cast(line int, t, x *cType) {
 		return
 	}
 	r.arithmetic = append(r.arithmetic, Finding{line, "a cast of " + x.String() + " to " + t.String() + " in " + r.fn})
+}
+
+// pointer checks a pointer x, or what becomes one, where one of the type t is
+// wanted.
+func (r *typeReader) pointer(line int, t, x *cType) {
+	if x.kind == cArray {
+		x = &cType{kind: cPtr, elem: x.elem}
+	}
+	if x.kind == cFunction {
+		x = &cType{kind: cPtr, elem: x}
+	}
+	if t.kind != cPtr || x.kind == cUnknown || x == nullType || sameType(t, x) || t.elem.kind == cVoid && x.kind == cPtr {
+		return
+	}
+	r.pointers = append(r.pointers, Finding{line, x.full() + " becomes " + t.full()})
+}
+
+// sameType reports whether a and b are the same type.
+func sameType(a, b *cType) bool {
+	if a.kind != b.kind {
+		return false
+	}
+	switch a.kind {
+	case cInt, cFloat:
+		return sameNumber(a, b)
+	case cStruct:
+		return a.name == b.name
+	case cPtr, cArray:
+		return sameType(a.elem, b.elem)
+	case cFunction:
+		return sameType(a.elem, b.elem) && slices.EqualFunc(a.params, b.params, sameType)
+	}
+	return true
+}
+
+// full returns the type with what a pointer points to.
+func (t *cType) full() string {
+	switch {
+	case t.kind == cPtr && t.elem.kind == cPtr:
+		return t.elem.full() + "*"
+	case t.kind == cPtr && t.elem.kind == cFunction:
+		return "a function pointer"
+	case t.kind == cPtr:
+		return t.elem.full() + " *"
+	}
+	return t.String()
 }
 
 // constant reports whether a number stands here, with a sign or without one,
@@ -737,6 +825,7 @@ func (r *typeReader) unary() *cType {
 		r.i++
 		x := r.unary()
 		r.signedArithmetic(line, op, x)
+		r.wrote = true
 		return x
 	case "*":
 		r.i++
@@ -892,6 +981,7 @@ func (r *typeReader) postfix(t *cType) *cType {
 		case "++", "--":
 			r.i++
 			r.signedArithmetic(line, "++", t)
+			r.wrote = true
 		default:
 			return t
 		}

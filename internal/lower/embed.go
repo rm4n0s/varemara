@@ -159,7 +159,7 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 		}
 		l.pos = pos
 		load := func(param *Local) Expr { return &Load{X: &LocalRef{Local: param}} }
-		base := &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(outer)}, X: load(w.Params[1])}}
+		base := &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(outer)}, X: load(w.Params[1]), Why: WhyInterface}}
 		field, typ := l.followPath(base, outer, p.Path)
 		var callee Expr
 		args := []Expr{load(w.Params[0])}

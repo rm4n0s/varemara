@@ -86,7 +86,7 @@ func (l *lowerer) newValue(e *ast.CallExpr) []Expr {
 	}
 	fn := l.runtimeFunc(name, RawPtr, InterfaceType, UintType, UintType)
 	p := l.callRuntime(fn, l.allocator(e, arg), uintConst(Sizeof(ptr.Elem)), uintConst(Alignof(ptr.Elem)))
-	values := []Expr{&Convert{To: ptr, X: p}}
+	values := []Expr{&Convert{To: ptr, X: p, Why: WhyBlock}}
 	if pair {
 		values = append(values, &Binary{Op: Ne, X: p, Y: zero(RawPtr)})
 	}
@@ -143,7 +143,7 @@ func (l *lowerer) makeSlice(e *ast.CallExpr) []Expr {
 	fn := l.runtimeFunc(name, RawPtr, InterfaceType, UintType, UintType, IntType, IntType)
 	p := l.callRuntime(fn, a, uintConst(Sizeof(elem)), uintConst(Alignof(elem)), n, c)
 
-	made := l.newLocal("t", SliceType)
+	made := l.newLocal("t", l.sliceOf(slice.Elem()))
 	mp := &LocalRef{Local: made}
 	fill := l.block(func() {
 		l.assign(&FieldOf{X: mp, Index: 0}, p)
@@ -156,7 +156,7 @@ func (l *lowerer) makeSlice(e *ast.CallExpr) []Expr {
 		return []Expr{&Load{X: mp}}
 	}
 	got := &Binary{Op: Ne, X: p, Y: zero(RawPtr)}
-	l.emit(&If{At: l.pos, Cond: got, Then: fill, Else: []Stmt{&Assign{At: l.pos, Dst: mp, Src: zero(SliceType)}}})
+	l.emit(&If{At: l.pos, Cond: got, Then: fill, Else: []Stmt{&Assign{At: l.pos, Dst: mp, Src: zero(made.Type)}}})
 	made.Temp = true
 	return []Expr{&Load{X: mp}, got}
 }

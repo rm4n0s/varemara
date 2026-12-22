@@ -203,7 +203,7 @@ func (l *lowerer) unsafeString(e *ast.CallExpr) Expr {
 	value.Temp = true
 	vp := &LocalRef{Local: value}
 	n := toInt(ops[1])
-	l.assign(&FieldOf{X: vp, Index: 0}, &Convert{To: BytePtr, X: ops[0]})
+	l.assign(&FieldOf{X: vp, Index: 0}, &Convert{To: BytePtr, X: ops[0], Why: WhySource})
 	l.assign(&FieldOf{X: vp, Index: 1}, n)
 	return &Load{X: vp}
 }

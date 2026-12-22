@@ -265,6 +265,28 @@ func ParseExceptions(name string, data []byte) (*Exceptions, error) {
 	return list, nil
 }
 
+// Excused returns the lines of a file of C with the comment "/* E-<number> */"
+// of an exception from the rule, and the numbers of all exceptions that the
+// file names, those of other rules included. A number that the list does not
+// have is in neither.
+func (e *Exceptions) Excused(tokens []CToken, rule string) (lines, numbers map[int]bool) {
+	lines, numbers = map[int]bool{}, map[int]bool{}
+	for _, t := range tokens {
+		if t.Kind != CComment || !strings.HasPrefix(t.Text, "/* E-") {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(t.Text, "/* E-"), " */"))
+		if err != nil || n < 1 || n > len(e.List) {
+			continue
+		}
+		numbers[n] = true
+		if e.List[n-1].Rule == rule {
+			lines[t.Line] = true
+		}
+	}
+	return lines, numbers
+}
+
 // The kinds of a token of C.
 const (
 	CIdent     = "ident"     // a name or a keyword

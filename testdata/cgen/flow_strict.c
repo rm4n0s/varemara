@@ -6,6 +6,7 @@ typedef struct vr_dynamic vr_dynamic;
 typedef struct vr_func vr_func;
 typedef struct vr_frame vr_frame;
 typedef struct vr_ctx vr_ctx;
+typedef struct vr_slice_int64 vr_slice_int64;
 typedef struct main_named_func1_env main_named_func1_env;
 typedef struct vr_array_1 vr_array_1;
 typedef struct vr_array_2 vr_array_2;
@@ -62,6 +63,13 @@ struct vr_ctx {
 };
 _Static_assert(sizeof(vr_ctx) == 80 && _Alignof(vr_ctx) == 8 && offsetof(vr_ctx, route) == 0 && offsetof(vr_ctx, fateRoot) == 8 && offsetof(vr_ctx, allocator) == 16 && offsetof(vr_ctx, temp) == 32 && offsetof(vr_ctx, fate) == 48 && offsetof(vr_ctx, cancel) == 56 && offsetof(vr_ctx, caller) == 64 && offsetof(vr_ctx, test) == 72, "the layout of vr_ctx");
 
+struct vr_slice_int64 {
+    int64_t *data;
+    int64_t len;
+    int64_t cap;
+};
+_Static_assert(sizeof(vr_slice_int64) == 24 && _Alignof(vr_slice_int64) == 8 && offsetof(vr_slice_int64, data) == 0 && offsetof(vr_slice_int64, len) == 8 && offsetof(vr_slice_int64, cap) == 16, "the layout of vr_slice_int64");
+
 struct main_named_func1_env {
     void *vars;
     int64_t *p0;
@@ -89,7 +97,7 @@ int64_t main_named(vr_ctx *ctx, int64_t n);
 void main_early(vr_ctx *ctx, int64_t n);
 int64_t main_halves(vr_ctx *ctx, double x);
 int64_t main_small(vr_ctx *ctx, double x);
-int64_t main_first(vr_ctx *ctx, vr_slice xs, int64_t want);
+int64_t main_first(vr_ctx *ctx, vr_slice_int64 xs, int64_t want);
 int64_t main_never(vr_ctx *ctx, int64_t n);
 int64_t main_three(vr_ctx *ctx);
 void main_named_func1(vr_ctx *ctx, void *env);
@@ -276,7 +284,7 @@ int64_t main_named(vr_ctx *ctx, int64_t n) {
     if (!done) {
         r = INT64_C(40);
     }
-    ((vr_fn_1)t_1)(ctx, t_2);
+    ((vr_fn_1)t_1)(ctx, t_2); /* E-2 */
     return r;
 }
 
@@ -325,7 +333,7 @@ int64_t main_small(vr_ctx *ctx, double x) {
     return result;
 }
 
-int64_t main_first(vr_ctx *ctx, vr_slice xs, int64_t want) {
+int64_t main_first(vr_ctx *ctx, vr_slice_int64 xs, int64_t want) {
     int64_t i = INT64_C(0);
     bool left_L1 = false;
     i = INT64_C(0);
@@ -334,7 +342,7 @@ int64_t main_first(vr_ctx *ctx, vr_slice xs, int64_t want) {
         if ((uint64_t)i >= (uint64_t)xs.len) {
             vr_panic(ctx, 2, i, xs.len, INT64_C(0)); /* IndexOutOfRange */
         }
-        if ((*((int64_t *)xs.data + i)) == want) {
+        if ((*(xs.data + i)) == want) {
             left_L1 = true;
         }
         if (!left_L1) {
@@ -363,20 +371,20 @@ int64_t main_never(vr_ctx *ctx, int64_t n) {
 int64_t main_three(vr_ctx *ctx) {
     vr_array_2 xs = {0};
     vr_array_2 lit = {0};
-    vr_slice t = {0};
+    vr_slice_int64 t = {0};
     int64_t t_1 = INT64_C(0);
-    vr_slice t_2 = {0};
+    vr_slice_int64 t_2 = {0};
     int64_t t_3 = INT64_C(0);
     lit = (vr_array_2){0};
     lit.a[0] = INT64_C(4);
     lit.a[1] = INT64_C(5);
     lit.a[2] = INT64_C(6);
     xs = lit;
-    t.data = (void *)(&xs);
+    t.data = &xs.a[0];
     t.len = INT64_C(3);
     t.cap = INT64_C(3);
     t_1 = main_first(ctx, t, INT64_C(5));
-    t_2.data = (void *)(&xs);
+    t_2.data = &xs.a[0];
     t_2.len = INT64_C(3);
     t_2.cap = INT64_C(3);
     t_3 = main_first(ctx, t_2, INT64_C(9));
@@ -386,6 +394,6 @@ int64_t main_three(vr_ctx *ctx) {
 void main_named_func1(vr_ctx *ctx, void *env) {
     int64_t *r = NULL;
     (void)ctx;
-    r = (*(main_named_func1_env *)env).p0;
+    r = (*(main_named_func1_env *)env).p0; /* E-2 */
     *r = vr_add_s64(*r, INT64_C(5));
 }

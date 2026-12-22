@@ -505,7 +505,7 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 // elemPlace returns the place of the element i behind the pointer data,
 // which points to elements of the type elem.
 func (l *lowerer) elemPlace(data Expr, elem Type, i Expr) Place {
-	ptr := Expr(&Convert{To: &Ptr{Elem: elem}, X: data})
+	ptr := l.pointer(&Ptr{Elem: elem}, data, WhyBlock)
 	if c, ok := i.(*Const); !ok || c.Bits != 0 {
 		ptr = &Binary{Op: PtrAdd, X: ptr, Y: i}
 	}
@@ -611,7 +611,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 	}
 	if data == nil {
 		l.bug(e.Pos(), e)
-		return zero(SliceType)
+		return zero(l.typ(l.typeOf(e)))
 	}
 
 	// The bounds, from left to right.
@@ -672,11 +672,11 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 	}
 
 	// The view.
-	view := l.newLocal("t", SliceType)
+	view := l.newLocal("t", l.sliceOf(elem))
 	view.Temp = true
 	vp := &LocalRef{Local: view}
 	if c, ok := low.(*Const); !ok || c.Bits != 0 {
-		start := &Binary{Op: PtrAdd, X: &Convert{To: &Ptr{Elem: l.typ(elem)}, X: data}, Y: low}
+		start := &Binary{Op: PtrAdd, X: l.pointer(&Ptr{Elem: l.typ(elem)}, data, WhyBlock), Y: low}
 		data = &Convert{To: RawPtr, X: start}
 	}
 	l.assign(&FieldOf{X: vp, Index: 0}, data)
@@ -1062,16 +1062,16 @@ func (l *lowerer) conversion(e *ast.CallExpr) Expr {
 	case *Ptr:
 		switch from.(type) {
 		case *Ptr:
-			return &Convert{To: to, X: x}
+			return l.pointer(to.(*Ptr), x, WhySource)
 		case *Int:
 			// unsafe.Pointer(n), for a uintptr n (SPEC §14.4).
-			return &Convert{To: to, X: toUint(x)}
+			return &Convert{To: to, X: toUint(x), Why: WhySource}
 		}
 	case *Struct, *Array:
 		// Two types with the same fields in the same places: the bytes
 		// are read as the other type.
 		if Sizeof(from) == Sizeof(to) {
-			return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: to}, X: &AddrOf{X: l.asPlace(x)}}}}
+			return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: to}, X: &AddrOf{X: l.asPlace(x)}, Why: WhyBytes}}}
 		}
 	}
 	l.bug(e.Pos(), e)
@@ -1232,7 +1232,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		// unsafe.Add(p, n): the address n bytes after p; n may be
 		// negative.
 		ops := l.operands(e.Args, []types.Type{types.Typ[types.UnsafePointer], nil})
-		bytes := &Convert{To: BytePtr, X: ops[0]}
+		bytes := &Convert{To: BytePtr, X: ops[0], Why: WhySource}
 		return []Expr{&Convert{To: RawPtr, X: &Binary{Op: PtrAdd, X: bytes, Y: toInt(ops[1])}}}
 	}
 	l.bug(e.Pos(), e)
@@ -1453,7 +1453,7 @@ func (l *lowerer) sliceLit(e *ast.CompositeLit) Expr {
 	arr := l.info.SliceLits[e]
 	if arr == nil {
 		l.bug(e.Pos(), e)
-		return zero(SliceType)
+		return zero(l.typ(l.typeOf(e)))
 	}
 	lt := l.typ(arr)
 	built := l.newLocal("lit", lt)
@@ -1462,7 +1462,7 @@ func (l *lowerer) sliceLit(e *ast.CompositeLit) Expr {
 	hidden := l.hiddenPlace(lt)
 	l.assign(hidden, &Load{X: &LocalRef{Local: built}})
 
-	view := l.newLocal("t", SliceType)
+	view := l.newLocal("t", l.sliceOf(arr.Elem()))
 	view.Temp = true
 	vp := &LocalRef{Local: view}
 	l.assign(&FieldOf{X: vp, Index: 0}, &Convert{To: RawPtr, X: &AddrOf{X: hidden}})

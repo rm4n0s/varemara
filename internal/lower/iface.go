@@ -171,7 +171,7 @@ func (l *lowerer) typeDescType() *Struct {
 					have := st.Fields[i]
 					_, isPtr := have.Type.(*Ptr)
 					_, wantPtr := want[i].Type.(*Ptr)
-					same = have.Name == want[i].Name && (Same(have.Type, want[i].Type) || isPtr && wantPtr)
+					same = have.Name == want[i].Name && (sameField(have.Type, want[i].Type) || isPtr && wantPtr)
 				}
 				if same {
 					l.iface.descType = st
@@ -406,9 +406,9 @@ func (l *lowerer) wrapper(m, want *types.Func, t types.Type) *Func {
 	ctx := &Local{Name: "ctx", Type: ContextPtr}
 	data := &Local{Name: "data", Type: RawPtr}
 	w.Params = []*Local{ctx, data}
-	var recv Expr = &Convert{To: fn.Params[1].Type, X: &Load{X: &LocalRef{Local: data}}}
+	var recv Expr = &Convert{To: fn.Params[1].Type, X: &Load{X: &LocalRef{Local: data}}, Why: WhyInterface}
 	if _, byPointer := m.Signature().Recv().Type().(*types.Pointer); !byPointer && !key.direct {
-		recv = &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: fn.Params[1].Type}, X: &Load{X: &LocalRef{Local: data}}}}}
+		recv = &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: fn.Params[1].Type}, X: &Load{X: &LocalRef{Local: data}}, Why: WhyInterface}}}
 	}
 	args := []Expr{&Load{X: &LocalRef{Local: ctx}}, recv}
 	for i, p := range fn.Params[2:] {
@@ -492,7 +492,7 @@ func (l *lowerer) retype(x Expr, to types.Type) Expr {
 	switch have.(type) {
 	case *Struct, *Array:
 		if Sizeof(have) == Sizeof(want) {
-			return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: want}, X: &AddrOf{X: l.asPlace(x)}}}}
+			return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: want}, X: &AddrOf{X: l.asPlace(x)}, Why: WhyBytes}}}
 		}
 	}
 	return x
@@ -568,8 +568,7 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 		Cond: &Binary{Op: Eq, X: tab, Y: zero(RawPtr)},
 		Then: []Stmt{&Panic{At: l.pos, Kind: NilInterface}},
 	})
-	offset := int64(2+iface.MethodIndex(m)) * WordSize
-	slot := &Convert{To: &Ptr{Elem: RawPtr}, X: &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: tab}, Y: intConst(offset)}}
+	slot := l.itabWord(tab, int64(2+iface.MethodIndex(m)))
 	fn := l.temp(&Load{X: &Deref{Ptr: slot}})
 
 	ft := &FuncPtr{Params: []Type{ContextPtr, RawPtr}}
@@ -581,7 +580,7 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 	for _, t := range through {
 		ft.Params = append(ft.Params, &Ptr{Elem: t})
 	}
-	return &Convert{To: ft, X: fn}, data
+	return &Convert{To: ft, X: fn, Why: WhyInterface}, data
 }
 
 // finishInterfaces lowers what is left of the program and fills the
@@ -695,4 +694,13 @@ func (l *lowerer) interfaceStep() bool {
 		made = true
 	}
 	return made || len(l.deferred) > 0
+}
+
+// itabWord returns the address of the word with the index i of the Itab tab.
+func (l *lowerer) itabWord(tab Expr, i int64) Expr {
+	word := &Ptr{Elem: RawPtr}
+	if l.opts.TypedSlices {
+		return &Binary{Op: PtrAdd, X: &Convert{To: word, X: tab, Why: WhyInterface}, Y: intConst(i)}
+	}
+	return &Convert{To: word, X: &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: tab}, Y: intConst(i * WordSize)}}
 }

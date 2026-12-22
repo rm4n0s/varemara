@@ -44,6 +44,17 @@ type Options struct {
 	// (SPEC §5.4, -no-simd), for a backend without vectors.
 	NoSIMD bool
 
+	// TypedSlices gives a slice and a dynamic array a struct of its own for
+	// each type of element (Struct.Elem), whose first field points to that
+	// type, for the C of -strict-c (SPEC §22.11, SC-6). Without it there is
+	// one struct for all slices, SliceType, and one for all dynamic arrays.
+	TypedSlices bool
+
+	// ShortNames gives a symbol of more than 31 characters a number in front
+	// of it, so that no two symbols are the same in their first 31 (SPEC
+	// §22.11, SC-12); Program.Renamed has them.
+	ShortNames bool
+
 	// Sites gives every memory operation of the program its source position
 	// (SPEC §27.2): the program has the table Sites, and each call that
 	// is such an operation has the number of its entry (CallStmt.Site). It is
@@ -196,6 +207,9 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 	l.start()
 	l.unused()
 	l.orderFuncs()
+	if opts.ShortNames {
+		l.shorten()
+	}
 	l.finishDebug()
 	if l.err != nil {
 		return nil, l.err
@@ -218,6 +232,8 @@ type lowerer struct {
 	namedVars  map[*Global]bool         // the loose ones that the code of a function names
 	named      map[*types.TypeName]Type // the lowered type of every named type seen
 	anon       []anonStruct             // the struct types without a name
+	stepNames  map[*Func]*StaticList    // the entries of the table of writeStepSymbols, with the name of the function as the first part (site.go)
+	views      map[string][]*Struct     // the structs of slices and dynamic arrays by their names (Options.TypedSlices, slice.go)
 	vecStructs map[string]*Struct       // with Options.NoSIMD: the struct of each vector type (vector.go)
 	strings    map[string]*Global       // the header of every string constant
 	stringData map[string]*Data         // the bytes of every text of the program
@@ -1166,6 +1182,9 @@ func (l *lowerer) emit(s Stmt) {
 
 // assign emits "dst = src".
 func (l *lowerer) assign(dst Place, src Expr) {
+	if l.opts.TypedSlices {
+		src = pointerTo(dst.Type(), src, WhyBlock)
+	}
 	l.emit(&Assign{At: l.pos, Dst: dst, Src: src})
 }
 
@@ -1226,9 +1245,9 @@ func (l *lowerer) typ(t types.Type) Type {
 		obj := t.Obj()
 		if lowered, seen := l.named[obj]; seen {
 			if lowered == nil {
-				// A type that is being lowered and needs itself: only a
-				// pointer can ("type P *P").
-				return RawPtr
+				// A type that is being lowered and needs itself: a
+				// pointer ("type P *P") or a slice ("type T []T").
+				return l.ownElem(obj, t)
 			}
 			return lowered
 		}
@@ -1236,6 +1255,11 @@ func (l *lowerer) typ(t types.Type) Type {
 		if !isStruct {
 			l.named[obj] = nil
 			lowered := l.typ(t.Underlying())
+			if own, ok := l.named[obj].(*Struct); ok {
+				// Its elements are made of it (ownElem).
+				st := lowered.(*Struct)
+				own.Fields, own.Elem = st.Fields, st.Elem
+			}
 			l.named[obj] = lowered
 			return lowered
 		}
@@ -1265,9 +1289,9 @@ func (l *lowerer) typ(t types.Type) Type {
 	case *types.Array:
 		return &Array{Len: t.Len(), Elem: l.typ(t.Elem())}
 	case *types.Slice:
-		return SliceType
+		return l.sliceOf(t.Elem())
 	case *types.Dynamic:
-		return DynamicType
+		return l.dynamicOf(t.Elem())
 	case *types.Map:
 		return RawPtr
 	case *types.Interface:

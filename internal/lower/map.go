@@ -155,7 +155,7 @@ func (l *lowerer) mapGet(mt *types.Map, m, key Expr, pair bool) []Expr {
 	result := l.newLocal("t", elem)
 	rp := &LocalRef{Local: result}
 	l.emit(&If{At: l.pos, Cond: found,
-		Then: []Stmt{&Assign{At: l.pos, Dst: rp, Src: &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: elem}, X: p}}}}},
+		Then: []Stmt{&Assign{At: l.pos, Dst: rp, Src: &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: elem}, X: p, Why: WhyBlock}}}}},
 		Else: []Stmt{&Assign{At: l.pos, Dst: rp, Src: zero(elem)}},
 	})
 	result.Temp = true
@@ -222,7 +222,7 @@ func (s *mapSlot) current() Expr {
 
 // variable returns the map that the variable of the element holds now.
 func (s *mapSlot) variable() Expr {
-	return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: RawPtr}, X: s.vp}}}
+	return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: RawPtr}, X: s.vp, Why: WhyBlock}}}
 }
 
 // place looks the element up, adds it when the map does not have the
@@ -243,7 +243,7 @@ func (s *mapSlot) place() Place {
 		vp = &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: holder}}}
 	}
 	p := l.callRuntime(l.runtimeFunc("mapSet", RawPtr, RawPtr, RawPtr, RawPtr), l.mapTypeAddr(s.mt), vp, s.key)
-	return &Deref{Ptr: &Convert{To: &Ptr{Elem: s.elem}, X: p}}
+	return &Deref{Ptr: &Convert{To: &Ptr{Elem: s.elem}, X: p, Why: WhyBlock}}
 }
 
 // panicIfNil ends the program in the function of the runtime with the
@@ -362,7 +362,7 @@ func (l *lowerer) mapLit(e *ast.CompositeLit, mt *types.Map) Expr {
 		l.assign(&LocalRef{Local: vl}, zero(elem))
 		l.element(&LocalRef{Local: vl}, kv.Value, mt.Elem())
 		p := l.callRuntime(set, l.mapTypeAddr(mt), vp, &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: kl}}})
-		l.assign(&Deref{Ptr: &Convert{To: &Ptr{Elem: elem}, X: p}}, &Load{X: &LocalRef{Local: vl}})
+		l.assign(&Deref{Ptr: &Convert{To: &Ptr{Elem: elem}, X: p, Why: WhyBlock}}, &Load{X: &LocalRef{Local: vl}})
 	}
 	return &Load{X: hp}
 }
@@ -375,18 +375,18 @@ func (l *lowerer) dynamicLit(e *ast.CompositeLit) Expr {
 	arr := l.info.SliceLits[e]
 	if arr == nil {
 		l.bug(e.Pos(), e)
-		return zero(DynamicType)
+		return zero(l.typ(l.typeOf(e)))
 	}
 	if arr.Len() == 0 {
-		return zero(DynamicType)
+		return zero(l.typ(l.typeOf(e)))
 	}
 	elem := l.typ(arr.Elem())
 	n := intConst(arr.Len())
 	a := l.temp(&Load{X: l.contextAllocator()})
 	fn := l.runtimeFunc("makeSlice", RawPtr, InterfaceType, UintType, UintType, IntType, IntType)
 	p := l.callRuntime(fn, a, uintConst(Sizeof(elem)), uintConst(Alignof(elem)), n, n)
-	l.fillParts(&Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(arr)}, X: p}}, e, arr)
-	made := l.newLocal("t", DynamicType)
+	l.fillParts(&Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(arr)}, X: p, Why: WhyBlock}}, e, arr)
+	made := l.newLocal("t", l.dynamicOf(arr.Elem()))
 	mp := &LocalRef{Local: made}
 	l.assign(&FieldOf{X: mp, Index: dynData}, p)
 	l.assign(&FieldOf{X: mp, Index: dynLen}, n)
@@ -420,8 +420,8 @@ func (l *lowerer) rangeMap(s *ast.RangeStmt, label string, mt *types.Map) {
 	t := &target{name: label, loop: true, breakTo: l.newLabel()}
 	t.breakTo.Used = true
 	at := func(offset int64, typ Type, e Expr) Expr {
-		p := &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: e}, Y: intConst(offset)}
-		return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: typ}, X: p}}}
+		p := &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: e, Why: WhyBlock}, Y: intConst(offset)}
+		return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: typ}, X: p, Why: WhyBlock}}}
 	}
 	body := l.block(func() {
 		e := l.callRuntime(next, l.mapTypeAddr(mt), m, &Convert{To: RawPtr, X: &AddrOf{X: ip}})

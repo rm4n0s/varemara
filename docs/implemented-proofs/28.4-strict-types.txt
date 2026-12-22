@@ -1,0 +1,303 @@
+Step 28.4: the pointers, the types, the declarations and the names of strict C (SC-6, SC-9, SC-10, SC-12)
+=========================================================================================================
+
+1. The example of SPEC §22.11 with -strict-c (without its #line directives): the type of its slice, and
+   the function:
+
+struct vr_slice_int32 {
+    int32_t *data;
+    int64_t len;
+    int64_t cap;
+};
+static int32_t main_average(vr_ctx *ctx, vr_slice_int32 xs) {
+    vr_frame frame = {0};
+    int32_t sum = (int32_t)0;
+    int32_t n = (int32_t)0;
+    vr_slice_int32 t = {0};
+    int64_t t_1 = INT64_C(0);
+    int64_t index = INT64_C(0);
+    int32_t x = (int32_t)0;
+    int32_t t_2 = (int32_t)0;
+    int32_t result = (int32_t)0;
+    bool left_L2 = false;
+    bool done = false;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_average_step);
+    (*ctx).route = &frame;
+    sum = (int32_t)0;
+    n = (int32_t)0;
+    t = xs;
+    t_1 = t.len;
+    index = INT64_C(0);
+    while (index < t_1) {
+        x = *(t.data + index);
+        left_L2 = false;
+        {
+            if (x < (int32_t)0) {
+                left_L2 = true;
+            }
+            if (!left_L2) {
+                sum = vr_add_s32(sum, x);
+                n = vr_add_s32(n, (int32_t)1);
+            }
+        }
+        index = vr_add_s64(index, INT64_C(1));
+    }
+    if (n == (int32_t)0) {
+        result = (int32_t)-1;
+        done = true;
+    }
+    if (!done) {
+        if (n == (int32_t)0) {
+            vr_panic(ctx, 1, INT64_C(0), INT64_C(0), INT64_C(0)); /* DivideByZero */
+        }
+        t_2 = vr_div_s32(sum, n);
+        result = t_2;
+    }
+    (*ctx).route = frame.parent;
+    return result;
+}
+
+2. testdata/run/28.4-types with -strict-c. The types of the slices and dynamic arrays of its own package:
+
+   vr_slice_itself;
+   vr_dyn_itself;
+   vr_slice_ptr_itself;
+   vr_slice_main_Node;
+   vr_dyn_ptr_main_Node;
+   vr_slice_vr_func;
+   vr_slice_main_struct_2;
+   vr_slice_bool;
+   vr_slice_vr_array_80;
+   vr_slice_main_Point;
+   vr_slice_ptr_main_Point;
+   vr_slice_Complex128;
+   vr_slice_main_Empty;
+
+   The lines with the number of an exception, by number, with the first two of each:
+
+   E-1: 101 lines
+      t_3 = *((void **)t_1 + INT64_C(2)); /* E-1 */
+      t_4 = ((vr_fn_1)t_3)(ctx, t_2, size, align); /* E-1 */
+   E-2: 39 lines
+      t_3 = ((vr_fn_10)t_1)(ctx, t_2, j, vr_sub_s64(j, INT64_C(1))); /* E-2 */
+      ((vr_fn_11)t_4)(ctx, t_5, j, vr_sub_s64(j, INT64_C(1))); /* E-2 */
+   E-3: 17 lines
+      t_3.data = (internal__fmtsort_KeyValue *)t_2; /* E-3 */
+      l = (destiny_Leaf *)t_1; /* E-3 */
+   E-4: 176 lines
+      runtime_Poison(ctx, (void *)(t + from), (*c).size - from); /* E-4 */
+      runtime_Unpoison(ctx, (void *)(t + from), to - from); /* E-4 */
+   E-5: 1 lines
+      return (runtime_Context *)ctx; /* E-5 */
+   E-6: 6 lines
+      v_4.v.a[i_4] = (uint16_t)((uint32_t)(*(simd_U16x8 *)(&x)).v.a[i_4] >> UINT64_C(4)); /* E-6 */
+      v_5.v.a[i_5] = (uint8_t)((*(simd_U8x16 *)(&v_4)).v.a[i_5] & low.v.a[i_5]); /* E-6 */
+   E-7: 6 lines
+      t_1.data = (vr_slice_itself *)(&hidden); /* E-7 */
+      t_2.data = (vr_slice_itself *)(&hidden_1); /* E-7 */
+   E-8: 0 lines
+   E-9: 1 lines
+      __asan_poison_memory_region((void *)lo, (size_t)(hi - lo)); /* E-9 */
+
+   The names of its two functions that are alike in 34 characters (symbols.tsv):
+
+   v50_main_aVeryLongNameThatSaysWhatItDoesOne	main_aVeryLongNameThatSaysWhatItDoesOne
+   v51_main_aVeryLongNameThatSaysWhatItDoesOne_step	main_aVeryLongNameThatSaysWhatItDoesOne_step
+   v52_main_aVeryLongNameThatSaysWhatItDoesTwo	main_aVeryLongNameThatSaysWhatItDoesTwo
+   v53_main_aVeryLongNameThatSaysWhatItDoesTwo_step	main_aVeryLongNameThatSaysWhatItDoesTwo_step
+
+   Its functions and variables: static 1673, for the linker:
+
+   main
+   vr_asan_active
+   vr_asan_poison
+   vr_asan_unpoison
+   vr_sizeof_cond
+   vr_sizeof_mutex
+
+3. The tests of the step:
+
+--- PASS: TestTypedSlices
+--- PASS: TestShortNames
+ok  	github.com/rm4n0s/varemara/internal/lower
+--- PASS: TestPrograms
+    --- PASS: TestPrograms/vectors
+    --- PASS: TestPrograms/extern
+    --- PASS: TestPrograms/shifts
+    --- PASS: TestPrograms/odd
+    --- PASS: TestPrograms/iface
+    --- PASS: TestPrograms/checks
+    --- PASS: TestPrograms/convert
+    --- PASS: TestPrograms/control
+    --- PASS: TestPrograms/flow
+    --- PASS: TestPrograms/arith
+    --- PASS: TestPrograms/closure
+    --- PASS: TestPrograms/assert
+    --- PASS: TestPrograms/data
+--- PASS: TestStrictThreads
+    --- PASS: TestStrictThreads/all
+    --- PASS: TestStrictThreads/a_mutex
+    --- PASS: TestStrictThreads/a_thread
+ok  	github.com/rm4n0s/varemara/internal/cgen
+--- PASS: TestCheckTypes
+    --- PASS: TestCheckTypes/right
+    --- PASS: TestCheckTypes/signed_sum
+    --- PASS: TestCheckTypes/signed_product
+    --- PASS: TestCheckTypes/signed_division
+    --- PASS: TestCheckTypes/signed_shift
+    --- PASS: TestCheckTypes/signed_negation
+    --- PASS: TestCheckTypes/signed_step
+    --- PASS: TestCheckTypes/signed_assignment
+    --- PASS: TestCheckTypes/a_small_number_is_widened_to_an_int
+    --- PASS: TestCheckTypes/in_an_index
+    --- PASS: TestCheckTypes/in_a_condition
+    --- PASS: TestCheckTypes/in_an_argument
+    --- PASS: TestCheckTypes/cast_to_a_smaller_type
+    --- PASS: TestCheckTypes/cast_of_a_number_without_a_sign
+    --- PASS: TestCheckTypes/cast_of_a_float
+    --- PASS: TestCheckTypes/cast_of_a_pointer
+    --- PASS: TestCheckTypes/cast_of_a_widened_sum
+    --- PASS: TestCheckTypes/assignment
+    --- PASS: TestCheckTypes/start_value
+    --- PASS: TestCheckTypes/constant
+    --- PASS: TestCheckTypes/small_constant
+    --- PASS: TestCheckTypes/float
+    --- PASS: TestCheckTypes/integer_to_float
+    --- PASS: TestCheckTypes/argument
+    --- PASS: TestCheckTypes/argument_of_a_pointer
+    --- PASS: TestCheckTypes/too_few_arguments
+    --- PASS: TestCheckTypes/result
+    --- PASS: TestCheckTypes/comparison
+    --- PASS: TestCheckTypes/small_comparison
+    --- PASS: TestCheckTypes/two_kinds
+    --- PASS: TestCheckTypes/widened_result
+    --- PASS: TestCheckTypes/widened_choice
+    --- PASS: TestCheckTypes/two_choices
+    --- PASS: TestCheckTypes/number_as_condition
+    --- PASS: TestCheckTypes/truth_value_as_number
+    --- PASS: TestCheckTypes/numbers_of_truth_values
+    --- PASS: TestCheckTypes/element
+    --- PASS: TestCheckTypes/atomic
+    --- PASS: TestCheckTypes/number_as_pointer
+    --- PASS: TestCheckTypes/a_type_for_a_void_pointer
+    --- PASS: TestCheckTypes/the_same_without_a_cast
+    --- PASS: TestCheckTypes/another_type
+    --- PASS: TestCheckTypes/another_sign
+    --- PASS: TestCheckTypes/a_pointer_of_a_number
+    --- PASS: TestCheckTypes/a_function_of_a_word
+    --- PASS: TestCheckTypes/an_argument
+    --- PASS: TestCheckTypes/the_elements_of_an_array
+    --- PASS: TestCheckTypes/the_characters_of_a_string
+    --- PASS: TestCheckTypes/a_pointer_to_a_pointer
+    --- PASS: TestCheckTypes/a_dropped_result
+    --- PASS: TestCheckTypes/a_value_that_is_no_statement
+    --- PASS: TestCheckTypes/unknown_name
+    --- PASS: TestCheckTypes/unknown_field
+    --- PASS: TestCheckTypes/unknown_builtin
+    --- PASS: TestCheckTypes/no_C
+    --- PASS: TestCheckTypes/C_that_is_not_read
+--- PASS: TestCheckDeclarations
+    --- PASS: TestCheckDeclarations/static,_with_a_start_value
+    --- PASS: TestCheckDeclarations/no_start_value
+    --- PASS: TestCheckDeclarations/a_function_for_nobody
+    --- PASS: TestCheckDeclarations/a_variable_for_nobody
+    --- PASS: TestCheckDeclarations/another_file_uses_them
+    --- PASS: TestCheckDeclarations/another_file_has_its_own
+    --- PASS: TestCheckDeclarations/used_under_another_name
+    --- PASS: TestCheckDeclarations/for_C
+    --- PASS: TestCheckDeclarations/for_the_sanitizer
+    --- PASS: TestCheckDeclarations/no_prototype
+    --- PASS: TestCheckDeclarations/defined_twice
+--- PASS: TestCheckNames
+    --- PASS: TestCheckNames/31_characters_that_differ_at_the_end
+    --- PASS: TestCheckNames/32_characters_that_differ_at_the_end
+    --- PASS: TestCheckNames/in_another_file
+    --- PASS: TestCheckNames/the_name_for_the_linker
+--- PASS: TestExcused
+ok  	github.com/rm4n0s/varemara/internal/testutil
+--- PASS: TestStrictSymbols
+ok  	github.com/rm4n0s/varemara/internal/build
+--- PASS: TestStrictRelease
+    --- PASS: TestStrictRelease/28.3-limits/clang
+    --- PASS: TestStrictRelease/28.3-limits/gcc
+    --- PASS: TestStrictRelease/21.10-rsa/clang
+    --- PASS: TestStrictRelease/21.10-rsa/gcc
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+4. TestStrictC: the C of every test program and example, held to the rules that are kept:
+
+    strictc_test.go:56: the C of 602 programs
+    strictc_test.go:56: the C of 602 programs
+    strictc_test.go:56: the C of 602 programs
+    strictc_test.go:56: the C of 602 programs
+    strictc_test.go:56: the C of 602 programs
+    strictc_test.go:56: the C of 602 programs
+    strictc_test.go:56: the C of 602 programs
+    strictc_test.go:56: the C of 602 programs
+    strictc_test.go:56: the C of 602 programs
+    --- PASS: TestStrictC/programs
+    --- SKIP: TestStrictC/SC-1
+    --- PASS: TestStrictC/SC-2
+    --- PASS: TestStrictC/SC-3
+    --- PASS: TestStrictC/SC-4
+    --- PASS: TestStrictC/SC-5
+    --- PASS: TestStrictC/SC-6
+    --- PASS: TestStrictC/SC-7
+    --- SKIP: TestStrictC/SC-8
+    --- PASS: TestStrictC/SC-9
+    --- PASS: TestStrictC/SC-10
+    --- SKIP: TestStrictC/SC-11
+    --- PASS: TestStrictC/SC-12
+
+5. scripts/strict-c.sh over the run of every test program in every variant:
+
+gcc 16.2.1 and clang 23.1.6 with -strict-c: 602 programs built and run, 0 differences
+rules checked by a test: 7 of 12; by the C compilers: 2 of 12; exceptions: 9; still open: 3
+clang-tidy 23.1.6: no check in RULES.tsv yet
+
+6. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== one-slice: a strict program has one type for all slices
+   exit 1: --- FAIL: TestStrictC (158.30s) | strictc_test.go:54: 10.1-no-fate: program.c:2507: uint8_t * becomes void **
+== no-reason: the lowering forgets why a map gives a pointer
+   exit 1: --- FAIL: TestStrictC (164.04s) | strictc_test.go:54: 10.1-no-fate: program.c:8317: void * becomes destiny_Path **
+== no-comment: the number of an exception is not written
+   exit 1: --- FAIL: TestPrograms (0.00s) | cgen_test.go:150: the output differs from /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-28/testdata/cgen/flow_strict.c:
+== same-elements: two slices are the same whatever they are of
+   exit 1: --- FAIL: TestTypedSlices (0.00s) | slice_test.go:78: Same(Slice[int32], Slice[uint8]) = true, want false
+== own-type: a type made of itself is a pointer without a type
+   exit 1: --- FAIL: TestRun (2.24s) | panic: interface conversion: lower.Type is *lower.Ptr, not *lower.Struct
+== own-circle: the comparison of two such types goes in a circle
+   exit 1: fatal error: stack overflow | /home/dev/ai-projects/github-projects/varemara/.git/m26-work/wt-28/internal/lower/slice_test.go:92 +0x12d fp=0x3ea6ce097f70 sp=0x3ea6ce097f00 pc=0x82500d
+== empty-array: the slice of an array without elements takes the address of its first one
+   exit 1: --- FAIL: TestEmptyArraySlice (0.00s) | slice_internal_test.go:21: the pointer is a *lower.AddrOf, of an element: true, want false
+== all-visible: nothing is static
+   exit 1: --- FAIL: TestStrictC (154.94s) | strictc_test.go:54: 10.1-no-fate: program.c:2960: str_63_data is not static, and no other file uses it
+== all-static: what the other file uses is static
+   exit 1: --- FAIL: TestStrictRelease (0.62s) | strictc_test.go:213: build: exit status 2
+== unused-written: what nothing uses is written
+   exit 1: --- FAIL: TestRun (7.62s) | output: std/math/bits/bits.vare:470:13: error: ‘math__bits_Mul64’ defined but not used [-Werror=unused-function]
+== only-stored: a variable that is only stored is not named
+   exit 1: --- FAIL: TestRun (9.69s) | output: /tmp/varemara-build-375294078/program.c:5154:19: error: ‘main_nobody’ defined but not used [-Werror=unused-variable]
+== dropped: a dropped result is not marked
+   exit 1: --- FAIL: TestStrictC (157.45s) | strictc_test.go:54: 21.6-empty-value: program.c:4519: a result of the type main_nothing is dropped
+== no-value: an empty variable has no start value
+   exit 1: --- FAIL: TestStrictC (159.40s) | strictc_test.go:54: 10.7-recording: program.c:23424: out has no start value
+== threads-all: threads.c has functions that no file uses
+   exit 1: --- FAIL: TestStrictC (163.00s) | strictc_test.go:54: 10.1-no-fate: threads.c:30: vr_thread_start is not static, and no other file uses it
+== long-names: the long names have no number
+   exit 1: --- FAIL: TestStrictC (158.13s) | strictc_test.go:54: 10.1-roots: program.c:10009: sync__atomic_CompareAndSwapUint64 starts as sync__atomic_CompareAndSwapUint32
+== no-list: the list of the long names is not written
+   exit 1: --- FAIL: TestStrictSymbols (1.43s) | nostep_test.go:331: open /tmp/TestStrictSymbols3842402349/001/kept/symbols.tsv: no such file or directory
+== check-void: the check lets a void pointer become any other
+   exit 1: --- FAIL: TestCheckTypes (0.02s) | strictexpr_test.go:146: found "", want "SC-6 2: void * becomes point *"
+== check-cast: the check does not look at the casts of pointers
+   exit 1: --- FAIL: TestCheckTypes (0.02s) | strictexpr_test.go:146: found "", want "SC-6 2: void * becomes point *"
+== check-31: the check compares 63 characters
+   exit 1: --- FAIL: TestCheckNames (0.00s) | strictnames_test.go:78: got  []
+== check-other-file: the check takes a name that another file defines itself for a use
+   exit 1: --- FAIL: TestCheckDeclarations (0.00s) | strictnames_test.go:52: got  []
+== excuse-any: an exception from one rule is one from every rule
+   exit 1: --- FAIL: TestExcused (0.00s) | strictnames_test.go:103: SC-6: the lines [1 2 3], want [1 3]

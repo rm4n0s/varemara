@@ -22,7 +22,7 @@ func (g *generator) asanHooks() {
 	}
 	report := ""
 	if f := g.prog.AsanReport; f != nil {
-		report = g.symbols[f] + "(&ctx, (uint8_t *)text, (uint64_t)(uintptr_t)__asan_get_report_address(), (uint8_t *)__asan_get_report_description());"
+		report = g.symbols[f] + "(&ctx, (uint8_t *)text, (uint64_t)(uintptr_t)__asan_get_report_address(), (uint8_t *)__asan_get_report_description()); /* E-9 */"
 	}
 	if text := AsanHooks(report, names...); text != "" {
 		g.printf("\n/* The address sanitizer's view of a range (SPEC §27.4). */\n%s", text)
@@ -95,7 +95,7 @@ void vr_asan_poison(void *p, uintptr_t n) {
     if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
         uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7, hi = (a + n) & ~(uintptr_t)7;
         if (hi > lo) {
-            __asan_poison_memory_region((void *)lo, (size_t)(hi - lo));
+            __asan_poison_memory_region((void *)lo, (size_t)(hi - lo)); /* E-9 */
         }
     }
 #else

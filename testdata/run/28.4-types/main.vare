@@ -1,0 +1,192 @@
+// Slices and dynamic arrays of every kind of element, types that are made of
+// themselves, a variable that is only stored, results that nobody wants, and
+// names that differ late. In strict C (SPEC §22.11) each type of element has a
+// slice of its own (SC-6), what one file uses is static (SC-9), a dropped
+// result is "(void)" (SC-10) and no two names start with the same 31
+// characters (SC-12).
+package main
+
+import (
+	"fmt"
+	"sort"
+)
+
+type Point struct{ X, Y int32 }
+
+// Made of themselves, through a slice, a dynamic array, a pointer, a map and a
+// function.
+type Tree []Tree
+type Grown [dynamic]Grown
+type Links []*Links
+type Node struct {
+	Name string
+	Kids []Node
+	Up   *Node
+	All  [dynamic]*Node
+}
+type Steps []func(s Steps, n int) int
+type Boxes []struct {
+	n    int
+	more Boxes
+}
+
+type Celsius float64
+type Temps []Celsius
+type Bytes []byte
+type Empty struct{}
+
+func (t Tree) depth() int {
+	d := 0
+	for _, sub := range t {
+		d = max(d, sub.depth())
+	}
+	return d + 1
+}
+
+func (g Grown) count() int {
+	n := 1
+	for i := range g {
+		n += g[i].count()
+	}
+	return n
+}
+
+func sum[T int | int8 | uint16 | float32 | Celsius](xs []T) T {
+	var s T
+	for _, x := range xs {
+		s += x
+	}
+	return s
+}
+
+func last[T any](xs []T) (T, []T) { return xs[len(xs)-1], xs[:len(xs)-1] }
+
+func trees() {
+	t := Tree{Tree{}, Tree{Tree{Tree{}}, nil}}
+	same := []Tree{t, t[1], Tree{t}}
+	fmt.Println("tree", t.depth(), len(same), same[1].depth(), same[2].depth())
+	t = same // a []Tree is a Tree
+	fmt.Println("tree", t.depth(), len(t[0]))
+
+	var g, h Grown
+	h = append(h, nil, nil)
+	g = append(g, h, nil)
+	fmt.Println("grown", g.count(), len(g[0]))
+	free(h)
+	free(g)
+
+	var l Links
+	l = Links{&l, nil}
+	fmt.Println("links", l[0] == &l, len(*(*l[0])[0]))
+
+	n := Node{Name: "top", Kids: []Node{{Name: "a"}, {Name: "b", Kids: []Node{{Name: "c"}}}}}
+	for i := range n.Kids {
+		n.Kids[i].Up = &n
+		n.All = append(n.All, &n.Kids[i])
+	}
+	fmt.Println("node", n.All[1].Up.Name, n.All[1].Kids[0].Name, len(n.All))
+	free(n.All)
+
+	s := Steps{func(s Steps, n int) int { return s[1](s, n+1) }, func(s Steps, n int) int { return n * 10 }}
+	fmt.Println("steps", s[0](s, 4))
+
+	b := Boxes{{1, nil}, {2, Boxes{{3, nil}}}}
+	fmt.Println("boxes", b[1].more[0].n, len(b))
+}
+
+func elements() {
+	bools := []bool{true, false}
+	pairs := [][2]int16{{1, 2}, {3, 4}}
+	grid := [][]uint8{{1}, {2, 3}, nil}
+	points := []Point{{1, 2}, {3, 4}}
+	ptrs := []*Point{&points[1], &points[0]}
+	maps := []map[string]int{{"a": 1}, nil}
+	funcs := []func(int) int{func(x int) int { return x + 1 }}
+	anys := []any{1, "two", 3.5, points[0], []int{4}}
+	complexes := []complex128{1 + 2i}
+	empties := []Empty{{}, {}, {}}
+	runes := []rune{'a', 'ß'}
+	names := []string{"x", "y"}
+	fmt.Println(bools, pairs, grid, points, ptrs[0].X, maps[0]["a"], funcs[0](1), anys, complexes, len(empties), runes, names)
+
+	free(maps[0])
+
+	x, rest := last(pairs)
+	p, _ := last(ptrs)
+	fmt.Println(x, rest, *p, cap(rest))
+	fmt.Println(sum([]int{1, 2}), sum([]int8{100, 100}), sum([]uint16{65535, 2}), sum([]float32{0.5, 0.25}), sum(Temps{1.5, 2}))
+
+	array := [5]Point{{1, 1}, {2, 2}, {3, 3}}
+	view := array[1:3]
+	view[0].X = 20
+	through := &array
+	tail := through[2:]
+	tail[0].Y = 30
+	fmt.Println(array, len(tail), cap(view))
+	var none [0]Point
+	fmt.Println(len(none[:]), none[:] == nil)
+
+	b := Bytes{'b', 'y', 't', 'e', 's'}
+	copy(b[1:], []byte{'i', 'g'})
+	var dyn [dynamic]byte
+	dyn = append(dyn, b...)
+	dyn = append(dyn, "!!"...)
+	dyn = append(dyn, dyn[:2]...)
+	fmt.Println(b, dyn[:])
+	free(dyn)
+
+	made := make([]Point, 2, 4)
+	made[1] = Point{5, 6}
+	clear(made[:1])
+	free(made)
+	sort.Slice(names, func(i, j int) bool { return names[i] > names[j] })
+	fmt.Println(names)
+
+	held := any(points)
+	if ps, ok := held.([]Point); ok {
+		ps[0].X = 9
+	}
+	_, isBytes := held.([]byte)
+	fmt.Println(points[0], isBytes)
+}
+
+// Only stored.
+var lastSeen int
+var seen struct{ at [3]Point }
+var nobody Empty // and without a size
+
+func note(n int) int {
+	lastSeen = n
+	seen.at[n%3].X = int32(n)
+	nobody = Empty{}
+	return n
+}
+
+func pair() (int, string) { return note(3), "three" }
+
+// The same 34 characters, then one more.
+func aVeryLongNameThatSaysWhatItDoesOne() int { return 1 }
+func aVeryLongNameThatSaysWhatItDoesTwo() int { return 2 }
+
+var aVeryLongVariableThatSaysWhatItHoldsA, aVeryLongVariableThatSaysWhatItHoldsB = 3, 4
+
+func names() {
+	type local []int
+	a := local{1}
+	{
+		type local []local
+		b := local{nil, local{}}
+		fmt.Println(len(a), len(b))
+	}
+	fmt.Println(aVeryLongNameThatSaysWhatItDoesOne(), aVeryLongNameThatSaysWhatItDoesTwo(),
+		aVeryLongVariableThatSaysWhatItHoldsA, aVeryLongVariableThatSaysWhatItHoldsB)
+}
+
+func main() {
+	trees()
+	elements()
+	note(4)
+	pair()
+	func() Empty { return Empty{} }()
+	names()
+}

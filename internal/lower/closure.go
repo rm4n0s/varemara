@@ -352,7 +352,7 @@ func (l *lowerer) envType(symbol, what string, vars []types.Type, carried int) (
 // envPointer returns the pointer with the index i of the env struct st,
 // in a function whose env parameter is env.
 func envPointer(env Expr, st *Struct, i int) Expr {
-	return &Load{X: &FieldOf{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: st}, X: env}}, Index: i + 1}}
+	return &Load{X: &FieldOf{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: st}, X: env, Why: WhyFunction}}, Index: i + 1}}
 }
 
 // envField returns the place that this pointer points to.
@@ -560,7 +560,7 @@ func (l *lowerer) valueCallee(fun ast.Expr, sig *types.Signature) (Expr, Expr) {
 		Cond: &Binary{Op: Eq, X: code, Y: zero(RawPtr)},
 		Then: []Stmt{&Panic{At: l.pos, Kind: NilFunc}},
 	})
-	return &Convert{To: l.valueType(sig), X: code}, env
+	return &Convert{To: l.valueType(sig), X: code, Why: WhyFunction}, env
 }
 
 // cloneValue lowers "clone(f)" and "clone(f, a)" (SPEC §5.2): the code of

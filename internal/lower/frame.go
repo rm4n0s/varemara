@@ -188,6 +188,6 @@ func (l *lowerer) writeCurrentContext() {
 	}
 	fn.Locals = nil
 	fn.Body = []Stmt{
-		&Return{At: fn.Pos, Value: &Convert{To: fn.Result, X: &Load{X: &LocalRef{Local: fn.Params[0]}}}},
+		&Return{At: fn.Pos, Value: &Convert{To: fn.Result, X: &Load{X: &LocalRef{Local: fn.Params[0]}}, Why: WhyRuntime}},
 	}
 }

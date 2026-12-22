@@ -84,6 +84,10 @@ func (g *generator) expr(e lower.Expr) string {
 	case *lower.Load:
 		return g.place(e.X)
 	case *lower.AddrOf:
+		if g.strict && ofConstant(e.X) {
+			// A pointer to a table of constants says nothing of "const".
+			return "(" + g.typeName(e.Type()) + ")(&" + g.place(e.X) + ")"
+		}
 		return "(&" + g.place(e.X) + ")"
 	case *lower.Unary:
 		return g.unary(e)
@@ -295,6 +299,12 @@ func (g *generator) convert(e *lower.Convert) string {
 			return g.use(name) + "(" + unwrap(castTo("double", g.typeName(e.X.Type()), x)) + ")"
 		}
 		return name + "((double)" + x + ")"
+	}
+	if g.strict {
+		g.excuse(e)
+		if at, ok := e.X.(*lower.AddrOf); ok && ofConstant(at.X) {
+			x = "(&" + g.place(at.X) + ")" // this cast drops "const" as well as its own would
+		}
 	}
 	return "(" + g.typeName(e.To) + ")" + x
 }

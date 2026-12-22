@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -313,4 +314,49 @@ func TestThreadsFile(t *testing.T) {
 	}
 	_, err := Build(Options{Dir: "../../testdata/run/9.2-threads", Output: filepath.Join(work, "prog"), Backend: BackendC, Keep: keep})
 	wantError(t, err, TagThreadsWriteFailed, "Build->writeParts->writeC.ThreadsWriteFailed")
+}
+
+// TestStrictSymbols: -keep with -strict-c leaves the list of the names that got
+// a number, and the C has them; a build without the flag has no such file.
+func TestStrictSymbols(t *testing.T) {
+	needCC(t)
+	work := t.TempDir()
+	keep := filepath.Join(work, "kept")
+	const dir = "../../testdata/run/28.4-types"
+	if _, err := Build(Options{Dir: dir, Output: filepath.Join(work, "prog"), StrictC: true, Keep: keep}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := os.ReadFile(filepath.Join(keep, "symbols.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(list), "\n"), "\n")
+	if lines[0] != "name\tsymbol" || len(lines) < 10 {
+		t.Fatalf("symbols.tsv has %d lines and starts with %q", len(lines), lines[0])
+	}
+	for i, line := range lines[1:] {
+		name, symbol, _ := strings.Cut(line, "\t")
+		if want := "v" + strconv.Itoa(i+1) + "_" + symbol; name != want || len(symbol) < 32 {
+			t.Errorf("line %d: %q, want the name %s", i+2, line, want)
+		}
+	}
+	const one, two = "main_aVeryLongNameThatSaysWhatItDoesOne", "main_aVeryLongNameThatSaysWhatItDoesTwo"
+	if !strings.Contains(string(list), "_"+one+"\t"+one+"\n") || !strings.Contains(string(list), "_"+two+"\t"+two+"\n") {
+		t.Errorf("symbols.tsv lacks %s or %s", one, two)
+	}
+	if strings.Contains(string(code), " "+one+"(") || !strings.Contains(string(code), "_"+one+"(") {
+		t.Errorf("the C does not have %s with its number", one)
+	}
+
+	// The list cannot be written: a directory has its name.
+	other := filepath.Join(work, "other")
+	if err := os.MkdirAll(filepath.Join(other, "symbols.tsv"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Build(Options{Dir: dir, Output: filepath.Join(work, "prog"), StrictC: true, Keep: other})
+	wantError(t, err, TagSymbolsWriteFailed, "Build->writeSymbols.SymbolsWriteFailed")
 }

@@ -83,6 +83,9 @@ func (g *generator) function(f *lower.Func) {
 		}
 		decl := g.decl(l.Type, name)
 		if lower.Sizeof(l.Type) == 0 {
+			if g.strict {
+				decl += " = " + zeroValue(l.Type)
+			}
 			g.linef("%s;", decl)
 			continue
 		}
@@ -114,6 +117,9 @@ func (g *generator) function(f *lower.Func) {
 		if !read[l] || lower.Sizeof(l.Type) == 0 {
 			g.linef("(void)%s;", g.locals[l])
 		}
+	}
+	for _, v := range g.onlyStored(whole) {
+		g.linef("(void)%s;", g.symbols[v])
 	}
 	g.head = false
 	g.stmts(f.Body)
@@ -306,6 +312,8 @@ func (g *generator) stmt(s lower.Stmt) {
 		}
 		if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
 			call = unwrap(g.place(s.Dst)) + " = " + call
+		} else if g.strict && resultOf(s.Fn) != nil {
+			call = "(void)" + call // SC-10
 		}
 		g.linef("%s;", call)
 
@@ -379,6 +387,17 @@ func (g *generator) stmt(s lower.Stmt) {
 		}
 		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, int(s.Kind), strings.Join(args, ", "), s.Kind)
 	}
+}
+
+// resultOf returns the type of what a call of fn returns, or nil.
+func resultOf(fn lower.Expr) lower.Type {
+	if f, ok := fn.(*lower.FuncAddr); ok {
+		return f.Fn.Result
+	}
+	if t, ok := fn.Type().(*lower.FuncPtr); ok {
+		return t.Result
+	}
+	return nil
 }
 
 // label writes the label that the Break statements of a Loop or a Block

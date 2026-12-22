@@ -6,12 +6,12 @@ SC-2	test	TestStrictC/SC-2	kept
 SC-3	test	TestStrictC/SC-3	kept	
 SC-4	test	TestStrictC/SC-4	kept	
 SC-5	test	TestStrictC/SC-5	kept	
-SC-6	test	TestStrictC/SC-6	open	
+SC-6	test	TestStrictC/SC-6	kept	
 SC-7	test	TestStrictC/SC-7	kept	
 SC-7	compiler	gcc and clang: -Wconversion -Wsign-conversion	kept	
 SC-8	test	TestStrictC/SC-8	open	
-SC-9	compiler	gcc and clang: -Wmissing-prototypes -Wuninitialized	open	
-SC-9	test	TestStrictC/SC-9	open	
-SC-10	test	TestStrictC/SC-10	open	
+SC-9	compiler	gcc and clang: -Wmissing-prototypes -Wuninitialized	kept	
+SC-9	test	TestStrictC/SC-9	kept	
+SC-10	test	TestStrictC/SC-10	kept	
 SC-11	test	TestStrictC/SC-11	open	
-SC-12	test	TestStrictC/SC-12	open	
+SC-12	test	TestStrictC/SC-12	kept	

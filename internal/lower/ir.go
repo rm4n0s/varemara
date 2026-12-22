@@ -58,6 +58,10 @@ type Program struct {
 	// the index i is the word i of the array runtime.cover_counters, and
 	// this is where its statements stand. Each place is there once.
 	Counters []CoverPos
+
+	// Renamed is what Options.ShortNames changed, in the order of the
+	// symbols that it changed.
+	Renamed []Renamed
 }
 
 // The values of CallStmt.Site (SPEC §27.2). A number above SiteUnavailable
@@ -496,11 +500,31 @@ type Binary struct {
 // between integers and floats, between floats, and between pointers.
 // Saturating marks a float that becomes an integer and may not fit (SPEC
 // §7.1: the nearest value, and 0 for NaN).
+//
+// Why says, of a conversion of a pointer to one of another type, what makes it
+// one. The value does not depend on it: the C of -strict-c shows it (SPEC
+// §22.11, SC-6).
 type Convert struct {
 	To         Type
 	X          Expr
 	Saturating bool
+	Why        Why
 }
+
+// Why is the reason for which a pointer becomes one of another type.
+type Why int
+
+// The reasons (docs/qualification/strict-c/EXCEPTIONS.md).
+const (
+	WhyUnsaid    Why = iota // no reason was given
+	WhyInterface            // what the data word of an interface points to, or the word itself; an Itab and the functions in it; the values that the functions Hash and Equal of a description get
+	WhyFunction             // the code and the env of a function value
+	WhyBlock                // memory for values of any type: from an allocator, in a map
+	WhySource               // the program says so, with an unsafe.Pointer
+	WhyRuntime              // what the compiler and the package runtime have different types for: a context, a frame, a table of constants
+	WhyBytes                // the bytes of a value read as another type of the same size: two structs with the same fields, a vector, the bits of a float
+	WhyArray                // the address of an array as the one of its first element
+)
 
 // FuncAddr is the address of the code of a function.
 type FuncAddr struct {

@@ -70,7 +70,7 @@ func (l *lowerer) makeDynamic(e *ast.CallExpr, dyn *types.Dynamic, pair bool) []
 	fn := l.runtimeFunc(name, RawPtr, InterfaceType, UintType, UintType, IntType, IntType)
 	p := l.callRuntime(fn, a, uintConst(Sizeof(elem)), uintConst(Alignof(elem)), n, c)
 
-	made := l.newLocal("t", DynamicType)
+	made := l.newLocal("t", l.dynamicOf(dyn.Elem()))
 	mp := &LocalRef{Local: made}
 	fill := l.block(func() {
 		l.assign(&FieldOf{X: mp, Index: dynData}, p)
@@ -84,7 +84,7 @@ func (l *lowerer) makeDynamic(e *ast.CallExpr, dyn *types.Dynamic, pair bool) []
 		return []Expr{&Load{X: mp}}
 	}
 	got := &Binary{Op: Ne, X: p, Y: zero(RawPtr)}
-	l.emit(&If{At: l.pos, Cond: got, Then: fill, Else: []Stmt{&Assign{At: l.pos, Dst: mp, Src: zero(DynamicType)}}})
+	l.emit(&If{At: l.pos, Cond: got, Then: fill, Else: []Stmt{&Assign{At: l.pos, Dst: mp, Src: zero(made.Type)}}})
 	made.Temp = true
 	return []Expr{&Load{X: mp}, got}
 }

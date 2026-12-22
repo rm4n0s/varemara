@@ -103,7 +103,7 @@ func (l *lowerer) resumeStmt(s *ast.ResumeStmt) {
 	own := l.newLocal("context", ContextType)
 	cp := &LocalRef{Local: own}
 	l.assign(cp, &Load{X: &Deref{Ptr: &Load{X: ctx}}})
-	l.assign(&FieldOf{X: cp, Index: contextRoute}, &Convert{To: &Ptr{Elem: FrameType}, X: &AddrOf{X: &LocalRef{Local: pf}}})
+	l.assign(&FieldOf{X: cp, Index: contextRoute}, &Convert{To: &Ptr{Elem: FrameType}, X: &AddrOf{X: &LocalRef{Local: pf}}, Why: WhyRuntime})
 	l.assign(&FieldOf{X: cp, Index: contextFateRoot}, zero(&Ptr{Elem: FrameType}))
 
 	saved := l.newLocal("given", ContextPtr)

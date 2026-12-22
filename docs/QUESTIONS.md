@@ -7633,3 +7633,17 @@ SC-3 and SC-4 say now exactly what the test reads: a function without a result h
 What stays C's and the machine's: a float that becomes a smaller float outside its range, and a division of floats by 0, are infinite by IEEE 754 (Annex F of C11), which both compilers follow; the undefined-behaviour sanitizers have no finding for them in their usual set.
 
 **If you choose otherwise.** The conversion that may not fit could stay a cast: gcc and clang both document that it keeps the lowest bits.
+
+## 941. The types, the exceptions, the linkage and the names of strict C (2026-12-22, step 28.4)
+
+**The question.** The lowered form has one struct for all slices and one for all dynamic arrays, and pointers without a type for the words that hold values of many types, since both backends read it and the native one needs no more. SC-6 asks for a C type for each element and for a reason where a conversion stays. The step does not say which conversions count, where the reason comes from, what becomes of a type that is made of itself, or what "one file uses it" means for what nothing uses.
+
+**What I chose.**
+- **The lowering makes the types**, with an option as for `-no-simd` (`lower.Options.TypedSlices`). The backend could only have guessed the element from the conversions. Without the option the lowered program is what it was.
+- **`void *` is allowed one way.** C11 defines the conversion of a pointer to any object to `void *`, and nothing is claimed by it. The way back claims a type, and so does a pointer made of a number or of a pointer to another type: each needs a reason. The lowering, which makes the conversion, says it (`lower.Why`), and the C has the number of the reason on the line. Eight reasons came out, and one for what the sanitizer is told. `unsafe.Pointer` in the source is one of them (E-4): the program says so itself, and most of these lines are in the package `runtime`.
+- **Two types that are made of themselves in the same way are one type in C** (`type A []A` and `type B []B`): `vr_slice_itself`. They have the same layout, and comparing them has no other end.
+- `const` is not looked at: the address of a table of constants loses it with a cast to its own type.
+- **What nothing uses is not written**, since the C compilers warn about a `static` function or variable that is not used; a variable that is only stored is `volatile`, and the functions that store into it name it with `(void)`: the optimizer would leave the store out, and the sanitizer would report the memory that only this variable kept as lost (`os.Args` in a program that does not read it). The references are followed from the start of the program and from the functions for C. A piece of a program without either, in a test, keeps everything visible. A function with `//vare:export` stays visible and has the comment `exported` beside its prototype.
+- **SC-12 holds for all functions and variables**, not only for those that the linker sees: after SC-9 hardly one of them is seen by it, and a reviewer has the same trouble with two long names that are alike. Types, fields and variables of functions keep their names: C11 promises 63 characters for them, and the rule does not speak of them. A generic type with long arguments can have more.
+
+**If you choose otherwise.** E-4 could be split by what the runtime does with the memory. The native backend could take the typed slices too; its code would be the same.

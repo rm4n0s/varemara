@@ -251,7 +251,7 @@ func (l *lowerer) vecLit(e *ast.CompositeLit, t *types.Vector) Expr {
 // without a type. With n, a number of elements up to all of them, the
 // others are zero.
 func (l *lowerer) vecLoad(t *Vec, data, n Expr) Expr {
-	ptr := Expr(&Convert{To: &Ptr{Elem: t.Elem}, X: data})
+	ptr := l.pointer(&Ptr{Elem: t.Elem}, data, WhyBlock)
 	if !l.opts.NoSIMD {
 		return &VecLoad{Typ: t, Ptr: ptr, Len: n}
 	}
@@ -271,7 +271,7 @@ func (l *lowerer) vecLoad(t *Vec, data, n Expr) Expr {
 // to the memory at data.
 func (l *lowerer) vecStore(data, x, n Expr) {
 	t := vecOf(x.Type())
-	ptr := Expr(&Convert{To: &Ptr{Elem: t.Elem}, X: data})
+	ptr := l.pointer(&Ptr{Elem: t.Elem}, data, WhyBlock)
 	if !l.opts.NoSIMD {
 		l.emit(&VecStore{At: l.pos, Ptr: ptr, X: x, Len: n})
 		return
@@ -332,7 +332,7 @@ func (l *lowerer) vecCast(t *Vec, x Expr) Expr {
 	if !l.opts.NoSIMD {
 		return &VecCast{To: t, X: x}
 	}
-	return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typeOfVec(t)}, X: &AddrOf{X: l.asPlace(x)}}}}
+	return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typeOfVec(t)}, X: &AddrOf{X: l.asPlace(x)}, Why: WhyBytes}}}
 }
 
 // vecPermute returns the elements of x in another order.

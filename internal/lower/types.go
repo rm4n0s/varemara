@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -8,7 +9,8 @@ import (
 // A Type is the type of a value of the lowered form. There are only the
 // types a machine knows: numbers, pointers, and structs and arrays of
 // them. Two Struct types are the same type when they are the same
-// *Struct; every other type is the same as one with equal parts.
+// *Struct, or slices or dynamic arrays with an Elem that is the same; every
+// other type is the same as one with equal parts.
 type Type interface {
 	String() string
 	typ()
@@ -41,6 +43,8 @@ type Struct struct {
 	Packed  bool // no padding: every field follows the one before (//vare:packed)
 	Builtin bool // one of the structs of the runtime (SPEC §21)
 	Vec     *Vec // in a program without vectors (Options.NoSIMD): the vector whose elements the struct holds; its size is its alignment too
+	Elem    Type // of a slice or a dynamic array of a program with Options.TypedSlices: the type of its elements
+	Dynamic bool // with Elem: a dynamic array
 }
 
 // Field is a field of a Struct.
@@ -196,7 +200,12 @@ func BuiltinStructs() []*Struct {
 }
 
 // Same reports whether a and b are the same type.
-func Same(a, b Type) bool {
+func Same(a, b Type) bool { return same(a, b, nil) }
+
+// same is Same inside of a comparison of the pairs of slices in open. A slice
+// may be made of itself ("type T []T"): two that are being compared are the
+// same as far as their parts are.
+func same(a, b Type, open [][2]*Struct) bool {
 	switch a := a.(type) {
 	case nil:
 		return b == nil
@@ -211,23 +220,24 @@ func Same(a, b Type) bool {
 		return ok
 	case *Ptr:
 		b, ok := b.(*Ptr)
-		return ok && Same(a.Elem, b.Elem)
+		return ok && same(a.Elem, b.Elem, open)
 	case *Struct:
 		b, ok := b.(*Struct)
-		return ok && a == b
+		return ok && (a == b || a.Elem != nil && b.Elem != nil && a.Dynamic == b.Dynamic &&
+			(slices.Contains(open, [2]*Struct{a, b}) || same(a.Elem, b.Elem, append(open, [2]*Struct{a, b}))))
 	case *Array:
 		b, ok := b.(*Array)
-		return ok && a.Len == b.Len && Same(a.Elem, b.Elem)
+		return ok && a.Len == b.Len && same(a.Elem, b.Elem, open)
 	case *Vec:
 		b, ok := b.(*Vec)
-		return ok && a.N == b.N && Same(a.Elem, b.Elem)
+		return ok && a.N == b.N && same(a.Elem, b.Elem, open)
 	case *FuncPtr:
 		b, ok := b.(*FuncPtr)
-		if !ok || len(a.Params) != len(b.Params) || !Same(a.Result, b.Result) {
+		if !ok || len(a.Params) != len(b.Params) || !same(a.Result, b.Result, open) {
 			return false
 		}
 		for i := range a.Params {
-			if !Same(a.Params[i], b.Params[i]) {
+			if !same(a.Params[i], b.Params[i], open) {
 				return false
 			}
 		}

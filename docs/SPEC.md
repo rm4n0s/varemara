@@ -2438,14 +2438,16 @@ The rules hold for the whole C file: the program, the library, the runtime, the 
 | SC-3 | A function with a result has one `return`, its last statement; one without a result has none | a test reads the C of every test program <!--VR-2076 c--> |
 | SC-4 | No `goto`, no label and no `continue`, and `break` only in a `switch`. A loop is left through its condition | the same <!--VR-2077 c--> |
 | SC-5 | Every `if`, `else` and loop has braces; every `switch` has a `default`, and every case ends with `break` | the same <!--VR-2078 c--> |
-| SC-6 | A pointer is not converted to a pointer of another type where the type is known: a slice has a C type of its own for each type of element | the same, with the list of exceptions <!--VR-2079 c--> |
+| SC-6 | A pointer is not converted to a pointer of another type where the type is known: a slice and a dynamic array have a C type of their own for each type of element. A pointer may become a `void *`, which C11 defines and which claims nothing; what makes a pointer with a type of a `void *`, of a number or of a pointer to another type is an exception, with its reason | the same, with the list of exceptions <!--VR-2079 c--> |
 | SC-7 | Every conversion between numbers of different kinds or sizes is written out, a constant has the type of its use, and a truth value is no number | the same, and `-Wconversion -Wsign-conversion` of both compilers <!--VR-2080 c--> |
 | SC-8 | No macro makes code. The preprocessor is used for three headers of C11 (`stdbool.h`, `stddef.h`, `stdint.h`, and `stdatomic.h` in a program with threads) and for `#line` | a test reads the C <!--VR-2081 c--> |
-| SC-9 | Every variable has a value before it is read, every object is defined once and is `static` when one file uses it, and every function has a prototype before it is used | both compilers (`-Wmissing-prototypes`, `-Wuninitialized`), and a test <!--VR-2082 c--> |
+| SC-9 | Every variable has a value from its declaration on, every function and every object is defined once and is `static` when one file uses it, and every function has a prototype before it is used. What no file uses is not written | both compilers (`-Wmissing-prototypes`, `-Wuninitialized`), and a test <!--VR-2082 c--> |
 | SC-10 | The result of a function is used, or dropped with `(void)` | a test reads the C <!--VR-2083 c--> |
 | SC-11 | A freestanding program calls no function of a C library. A hosted one calls the ones that the document lists, and no other | a test reads the C for every name that it does not define <!--VR-2084 c--> |
-| SC-12 | Two names that the linker sees differ in their first 31 characters, the number that C11 promises | a test reads the C <!--VR-2085 c--> |
+| SC-12 | Two functions or variables of the program differ in the first 31 characters of their names, the number that C11 promises for what the linker sees; the `static` ones too | a test reads the C <!--VR-2085 c--> |
 
+- **Names.** The C type of a slice is `vr_slice_` and the name of the type of its elements, `vr_dyn_` for a dynamic array: `vr_slice_int32`, `vr_slice_main_Point`, `vr_slice_vr_slice_uint8`, `vr_slice_ptr_main_Point` for `[]*Point`. They have the layout of §21, which the C asserts. A symbol of more than 31 characters (§16.5 allows 200) is `v<n>_<symbol>`, where n is its place among the long symbols of the program in the order of their names; `-keep` leaves the file `symbols.tsv` beside the C, with both names of each.
+- **Exceptions.** A line of the C with a conversion that SC-6 wants a reason for ends with the number of the reason: `/* E-2 */`. The numbers are the headings of `EXCEPTIONS.md`.
 - A program built with `-strict-c` has no vectors: each operation on one is a loop, as with `-no-simd` (§5.4). The vector types belong to gcc and clang, and what a sum of two of them means for signed numbers depends on `-fwrapv` (SC-1, SC-2). `simd.Enabled()` is false, and `//vare:cpu` changes nothing in the C.
 - `docs/qualification/strict-c/RULES.tsv` has each rule with the test or the flag that checks it, and `EXCEPTIONS.md` every place where the C does not keep a rule, with the reason: the word of an interface that holds values of many types (SC-6), and `-fno-strict-aliasing`, which stays, because the runtime looks at memory as bytes and as values.<!--VR-2086 front-->
 - When `clang-tidy` is installed, the tests also run it over the C of every test program, with the checks that `RULES.tsv` lists;<!--VR-2087 c--> a finding fails the test.<!--VR-2088 c--> Without it that test is skipped with a message that names the tool.<!--VR-2089 c-->
@@ -2517,9 +2519,14 @@ L1:;
 }
 ```
 
-The same function with `-strict-c`, after step 28.3 (the steps after it write the types of SC-6); the helper functions that it calls stand at the start of the file:
+The same function with `-strict-c`; the helper functions that it calls, and the type of its slice, stand at the start of the file:
 
 ```c
+struct vr_slice_int32 {
+    int32_t *data;
+    int64_t len;
+    int64_t cap;
+};
 static inline int32_t vr_s32(uint32_t x) {
     return x <= (uint32_t)INT32_MAX ? (int32_t)x : -1 - (int32_t)~x;
 }
@@ -2529,11 +2536,11 @@ static inline int32_t vr_add_s32(int32_t x, int32_t y) {
 ```
 
 ```c
-int32_t main_average(vr_ctx *ctx, vr_slice xs) {
+static int32_t main_average(vr_ctx *ctx, vr_slice_int32 xs) {
     vr_frame frame = {0};
     int32_t sum = (int32_t)0;
     int32_t n = (int32_t)0;
-    vr_slice t = {0};
+    vr_slice_int32 t = {0};
     int64_t t_1 = INT64_C(0);
     int64_t index = INT64_C(0);
     int32_t x = (int32_t)0;
@@ -2550,7 +2557,7 @@ int32_t main_average(vr_ctx *ctx, vr_slice xs) {
     t_1 = t.len;
     index = INT64_C(0);
     while (index < t_1) {
-        x = *((int32_t *)t.data + index);
+        x = *(t.data + index);
         left_L2 = false;
         {
             if (x < (int32_t)0) {
@@ -2586,6 +2593,7 @@ int32_t main_average(vr_ctx *ctx, vr_slice xs) {
 | `sum + x` is a helper function that works with unsigned numbers and gives the signed result back by a way that C11 defines for every value. (gcc and clang write the one instruction for it that they write for `sum + x`, from `-O1` on.) A file has the helper functions that it calls | SC-2 <!--VR-2093 c--> |
 | a constant says its type, `INT64_C(1)` and `(int32_t)1` | SC-7 |
 | the slice has the type of its elements, so an element is reached without a conversion of a pointer | SC-6 <!--VR-2094 c--> |
+| the function is `static`: no other file uses it | SC-9 |
 
 ```
 $ scripts/strict-c.sh

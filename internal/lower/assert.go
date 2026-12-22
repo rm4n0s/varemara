@@ -24,7 +24,7 @@ func (l *lowerer) heldType(tab Expr) Expr {
 	typ := l.newLocal("t", RawPtr)
 	tp := &LocalRef{Local: typ}
 	l.assign(tp, zero(RawPtr))
-	slot := &Convert{To: &Ptr{Elem: RawPtr}, X: &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: tab}, Y: intConst(WordSize)}}
+	slot := l.itabWord(tab, 1)
 	l.emit(&If{
 		At:   l.pos,
 		Cond: &Binary{Op: Ne, X: tab, Y: zero(RawPtr)},
@@ -40,9 +40,9 @@ func (l *lowerer) heldType(tab Expr) Expr {
 func (l *lowerer) heldValue(data Expr, T types.Type) Expr {
 	t := l.typ(T)
 	if onePointer(kindOf(T)) {
-		return &Convert{To: t, X: data}
+		return &Convert{To: t, X: data, Why: WhyInterface}
 	}
-	return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: t}, X: data}}}
+	return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: t}, X: data, Why: WhyInterface}}}
 }
 
 // typeAssert lowers "x.(T)". It returns the value, and with commaOk also
@@ -282,8 +282,8 @@ func (l *lowerer) equalFunc(d *typeDesc) {
 	l.pos = source.NoPos
 
 	to := &Ptr{Elem: l.typ(d.typ)}
-	pa := &Deref{Ptr: &Convert{To: to, X: &Load{X: &LocalRef{Local: a}}}}
-	pb := &Deref{Ptr: &Convert{To: to, X: &Load{X: &LocalRef{Local: b}}}}
+	pa := &Deref{Ptr: &Convert{To: to, X: &Load{X: &LocalRef{Local: a}}, Why: WhyInterface}}
+	pb := &Deref{Ptr: &Convert{To: to, X: &Load{X: &LocalRef{Local: b}}, Why: WhyInterface}}
 	l.emit(&Return{At: l.pos, Value: l.equal(pa, pb, d.typ)})
 	l.fn = nil
 
@@ -311,7 +311,7 @@ func (l *lowerer) hashFunc(d *typeDesc) {
 	l.pos = source.NoPos
 
 	to := &Ptr{Elem: l.typ(d.typ)}
-	value := &Deref{Ptr: &Convert{To: to, X: &Load{X: &LocalRef{Local: p}}}}
+	value := &Deref{Ptr: &Convert{To: to, X: &Load{X: &LocalRef{Local: p}}, Why: WhyInterface}}
 	l.emit(&Return{At: l.pos, Value: l.hash(value, d.typ)})
 	l.fn = nil
 
@@ -414,7 +414,7 @@ func (l *lowerer) writeCallHash() {
 	load := func(i int) Expr { return &Load{X: &LocalRef{Local: fn.Params[i]}} }
 	hash := &FuncPtr{Params: []Type{ContextPtr, RawPtr}, Result: UintType}
 	fn.Body = []Stmt{
-		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: hash, X: load(1)}, Args: []Expr{load(0), load(2)}},
+		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: hash, X: load(1), Why: WhyInterface}, Args: []Expr{load(0), load(2)}},
 		&Return{At: fn.Pos, Value: &Load{X: &LocalRef{Local: result}}},
 	}
 }
@@ -436,7 +436,7 @@ func (l *lowerer) writeCallEqual() {
 	load := func(i int) Expr { return &Load{X: &LocalRef{Local: fn.Params[i]}} }
 	equal := &FuncPtr{Params: []Type{ContextPtr, RawPtr, RawPtr}, Result: BoolType}
 	fn.Body = []Stmt{
-		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: equal, X: load(1)}, Args: []Expr{load(0), load(2), load(3)}},
+		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: equal, X: load(1), Why: WhyInterface}, Args: []Expr{load(0), load(2), load(3)}},
 		&Return{At: fn.Pos, Value: &Load{X: &LocalRef{Local: result}}},
 	}
 }

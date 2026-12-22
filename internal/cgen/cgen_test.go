@@ -26,8 +26,14 @@ var update = flag.Bool("update", false, "rewrite the golden files")
 
 // generate parses, checks and lowers the package at path, which must have
 // no diagnostic, and returns the C that the backend writes for it, with strict
-// the C of -strict-c.
+// the C of -strict-c, with a type for the slices of each type of element.
 func generate(t *testing.T, path string, lines, strict bool) string {
+	t.Helper()
+	return generateAs(t, path, lines, cgen.Options{StrictC: strict}, lower.Options{TypedSlices: strict})
+}
+
+// generateAs is generate with the options of the lowering and of the backend.
+func generateAs(t *testing.T, path string, lines bool, opts cgen.Options, how lower.Options) string {
 	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
@@ -44,7 +50,7 @@ func generate(t *testing.T, path string, lines, strict bool) string {
 		simd := (&types.Config{Path: types.SimdPath, Std: true}).Check([]*ast.File{parser.ParseFile(empty, &diags)}, set, &diags)
 		res := (&types.Config{Imports: map[string]*types.Package{types.SimdPath: simd.Pkg}}).Check(files, set, &diags)
 		if diags.Len() == 0 {
-			prog, err = lower.Lower([]lower.Package{{Path: types.SimdPath, Result: simd}, {Path: res.Pkg.Name(), Result: res}}, set, &diags, lower.Options{})
+			prog, err = lower.Lower([]lower.Package{{Path: types.SimdPath, Result: simd}, {Path: res.Pkg.Name(), Result: res}}, set, &diags, how)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +65,6 @@ func generate(t *testing.T, path string, lines, strict bool) string {
 		t.Fatalf("%s has diagnostics:\n%s", path, msg.String())
 	}
 	var out bytes.Buffer
-	opts := cgen.Options{StrictC: strict}
 	if lines {
 		opts.Set = set
 	}
@@ -133,16 +138,18 @@ func TestPrograms(t *testing.T) {
 			rel := "../../testdata/cgen/" + name + ".vare"
 			code := generate(t, rel, true, false)
 			compare(t, filepath.Join(dir, name+".c"), code)
-			strict := generate(t, rel, true, true)
+			driver, err := os.ReadFile(filepath.Join(dir, "driver_"+name+".c"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A driver that makes slices knows one type for all of them.
+			typed := !strings.Contains(string(driver), "vr_slice") && !strings.Contains(string(driver), "vr_dynamic")
+			strict := generateAs(t, rel, true, cgen.Options{StrictC: true}, lower.Options{TypedSlices: typed})
 			if name == "flow" {
 				plain := generate(t, rel, false, true)
 				compare(t, filepath.Join(dir, "flow_strict.c"), plain[strings.Index(plain, "/* Types. */"):])
 			}
 
-			driver, err := os.ReadFile(filepath.Join(dir, "driver_"+name+".c"))
-			if err != nil {
-				t.Fatal(err)
-			}
 			// One file: the driver sees the types and the prototypes
 			// of the generated C above it.
 			work := t.TempDir()

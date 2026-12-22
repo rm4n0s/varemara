@@ -106,10 +106,10 @@ func (l *lowerer) growStmt(s *ast.GrowStmt) {
 				l.assign(&FieldOf{X: elem, Index: 1}, &Const{Typ: Uint8Type, Bits: uint64(kind)})
 				l.assign(&FieldOf{X: elem, Index: 2}, bits)
 			}
-			metas = &Convert{To: &Ptr{Elem: mt}, X: &AddrOf{X: &LocalRef{Local: array}}}
+			metas = l.pointer(&Ptr{Elem: mt}, &AddrOf{X: &LocalRef{Local: array}}, WhyArray)
 		}
 		l.pos = s.Pos()
-		siteAddr := &Convert{To: &Ptr{Elem: st}, X: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: site}}}}
+		siteAddr := l.pointer(&Ptr{Elem: st}, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: site}}}, WhyRuntime)
 		l.callRuntime(grow, fate, siteAddr, metas, intConst(int64(len(call.Pairs))))
 	})
 	l.emit(&If{At: s.Pos(), Cond: &Binary{Op: Ne, X: fate, Y: zero(RawPtr)}, Then: then})

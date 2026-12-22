@@ -103,7 +103,7 @@ func (g *generator) defines(f *lower.Func) bool {
 func Flags(strict bool) []string {
 	numbers := []string{"-fwrapv"}
 	if strict {
-		numbers = []string{"-Wconversion", "-Wsign-conversion"}
+		numbers = []string{"-Wconversion", "-Wsign-conversion", "-Wmissing-prototypes"}
 	}
 	return slices.Concat([]string{"-std=c11", "-Wall", "-Wextra", "-Werror"}, numbers, []string{
 		"-fno-strict-aliasing", "-ffp-contract=off", "-fno-math-errno",
@@ -144,6 +144,8 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		cpu:       opts.CPU,
 		strict:    opts.StrictC,
 		helpers:   map[string]bool{},
+		excused:   map[int]bool{},
+		names:     map[any][]any{},
 		structs:   map[*lower.Struct]string{},
 		fields:    map[*lower.Struct][]string{},
 		arrays:    map[string]*arrayType{},
@@ -170,6 +172,10 @@ type generator struct {
 
 	strict  bool            // the C keeps the rules of strict C (Options.StrictC)
 	helpers map[string]bool // the helper functions of strict C that the file calls
+	user    any             // the function or variable whose names are looked at now (note)
+	names   map[any][]any   // what each of them names
+	usage   *usage          // what each file uses, for a whole program (links)
+	excused map[int]bool    // the exceptions of strict C in the line that is being written (excuse)
 
 	structs   map[*lower.Struct]string   // the C name of every struct type
 	fields    map[*lower.Struct][]string // the C names of its fields
@@ -223,6 +229,9 @@ func (g *generator) linef(format string, args ...any) {
 		_, _ = g.w.WriteString("    ")
 	}
 	_, _ = g.w.WriteString(text)
+	if !braceOnly(text) {
+		_, _ = g.w.WriteString(g.excuses())
+	}
 	_ = g.w.WriteByte('\n')
 	g.drift++
 }
@@ -247,7 +256,10 @@ func (g *generator) collect() {
 		g.structs[s] = g.global.add0(builtinNames[s.Name])
 	}
 	for _, s := range g.prog.Types {
-		if !s.Builtin {
+		switch {
+		case s.Elem != nil:
+			types = append(types, s) // its name needs the one of its elements
+		case !s.Builtin:
 			g.structs[s] = g.global.add(s.Name)
 			types = append(types, s)
 		}
@@ -274,6 +286,7 @@ func (g *generator) collect() {
 		g.visitType(s)
 	}
 	for _, v := range g.prog.Globals {
+		g.user = v
 		g.visitType(v.Type)
 		g.addresses(v.Init)
 	}
@@ -281,6 +294,7 @@ func (g *generator) collect() {
 		g.visitType(t)
 	}
 	for _, f := range g.prog.Funcs {
+		g.user = f
 		g.visitType(f.Result)
 		for _, p := range f.Params {
 			g.visitType(p.Type)
@@ -295,6 +309,10 @@ func (g *generator) collect() {
 		t := g.pending[0]
 		g.pending = g.pending[1:]
 		g.visitType(t)
+	}
+	g.nameViews()
+	if g.strict {
+		g.links()
 	}
 }
 
@@ -318,7 +336,7 @@ func (g *generator) visitType(t lower.Type) {
 		if g.ordered(t) {
 			return
 		}
-		if _, known := g.structs[t]; !known {
+		if _, known := g.structs[t]; !known && t.Elem == nil {
 			// A struct that the program does not list: it still needs
 			// a name and a definition.
 			g.structs[t] = g.global.add(t.Name)
@@ -378,11 +396,11 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 	for _, s := range list {
 		switch s := s.(type) {
 		case *lower.Assign:
-			g.visitPlace(s.Dst)
+			g.visitStore(s.Dst)
 			g.visitExpr(s.Src)
 		case *lower.CallStmt:
 			if s.Dst != nil {
-				g.visitPlace(s.Dst)
+				g.visitStore(s.Dst)
 			}
 			g.visitExpr(s.Fn)
 			for _, a := range s.Args {
@@ -390,7 +408,7 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 			}
 		case *lower.Atomic:
 			if s.Dst != nil {
-				g.visitPlace(s.Dst)
+				g.visitStore(s.Dst)
 			}
 			g.visitExpr(s.Addr)
 			for _, a := range s.Args {
@@ -424,6 +442,9 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 
 func (g *generator) visitPlace(p lower.Place) {
 	switch p := p.(type) {
+	case *lower.GlobalRef:
+		g.note(p.Global)
+		g.note(readGlobal{p.Global})
 	case *lower.Deref:
 		g.visitExpr(p.Ptr)
 	case *lower.FieldOf:
@@ -455,6 +476,10 @@ func (g *generator) visitExpr(e lower.Expr) {
 	case *lower.Convert:
 		g.visitType(e.To)
 		g.visitExpr(e.X)
+	case *lower.FuncAddr:
+		g.note(e.Fn)
+	case *lower.DataAddr:
+		g.note(e.Data)
 	case *lower.CPUFeatures:
 		g.asksCPU = true
 	case lower.VecExpr:
@@ -535,6 +560,13 @@ func (g *generator) program() {
 		g.printf("\n/* Functions. */\n")
 	}
 	for _, f := range g.prog.Funcs {
+		if !g.named(f) {
+			continue
+		}
+		if g.strict && f.Extern == lower.ReflectCallExtern && g.linkage(f) != "" {
+			g.printf("%s%s;\n", g.linkage(f), g.signature(f)) // defined below
+			continue
+		}
 		if f.Extern != "" {
 			// A function of C or of assembly, by the name the linker
 			// knows.
@@ -551,7 +583,11 @@ func (g *generator) program() {
 		if f.Export != "" {
 			// C knows it by another name. The declaration says so, and the
 			// definition below is that of the same function.
-			g.printf("%s __asm__(%s);\n", g.signature(f), cString([]byte(f.Export)))
+			note := ""
+			if g.strict {
+				note = " /* exported */"
+			}
+			g.printf("%s __asm__(%s);%s\n", g.signature(f), cString([]byte(f.Export)), note)
 			continue
 		}
 		g.printf("%s%s;\n", g.storage(f), g.signature(f))
@@ -572,7 +608,7 @@ func (g *generator) program() {
 	}
 
 	for _, f := range g.prog.Funcs {
-		if g.defines(f) {
+		if g.defines(f) && g.written(f) {
 			g.function(f)
 		}
 	}
@@ -597,16 +633,22 @@ func (g *generator) storage(f *lower.Func) string {
 	if g.copied(f) {
 		return "__attribute__((unused)) static inline " + g.target(f.CPU)
 	}
-	return g.target(f.CPU)
+	return g.linkage(f) + g.target(f.CPU)
 }
 
 // declareData declares the constant bytes and the variables, which the part
 // Main defines.
 func (g *generator) declareData() {
 	for _, d := range g.prog.Data {
+		if !g.named(d) {
+			continue
+		}
 		g.printf("extern const uint8_t %s[%d];\n", g.symbols[d], len(d.Bytes)+1)
 	}
 	for _, v := range g.prog.Globals {
+		if !g.named(v) {
+			continue
+		}
 		if v.Extern != "" {
 			g.global0(v)
 			continue
@@ -618,17 +660,27 @@ func (g *generator) declareData() {
 // defineData writes the constant bytes and the variables with their values.
 func (g *generator) defineData() {
 	for _, d := range g.prog.Data {
+		if !g.written(d) {
+			continue
+		}
 		// One byte more than the text: the 0 that ends a C string.
-		g.printf("const uint8_t %s[%d] = %s;\n", g.symbols[d], len(d.Bytes)+1, cString(d.Bytes))
+		g.printf("%sconst uint8_t %s[%d] = %s;\n", g.linkage(d), g.symbols[d], len(d.Bytes)+1, cString(d.Bytes))
 	}
 	// A variable whose address is the start value of another one is
 	// declared before all of them: two may hold each other's address.
 	for _, v := range g.prog.Globals {
-		if g.addressed[v] {
-			g.printf("extern %s;\n", g.globalDecl(v))
+		if g.addressed[v] && g.written(v) {
+			first := g.linkage(v)
+			if first == "" {
+				first = "extern "
+			}
+			g.printf("%s%s;\n", first, g.globalDecl(v))
 		}
 	}
 	for _, v := range g.prog.Globals {
+		if !g.written(v) {
+			continue
+		}
 		g.global0(v)
 	}
 }
@@ -638,11 +690,11 @@ func (g *generator) defineData() {
 // thread with the address that the thread was started with, and it calls
 // the runtime with a zero context, as main does.
 func (g *generator) thread() {
-	if g.prog.Thread == nil {
+	if g.prog.Thread == nil || !g.written(g.prog.Thread) {
 		return
 	}
 	g.printf("\n/* The start of a thread. */\n")
-	g.printf("void vr_thread_main(void *arg);\n")
+	g.printf("void vr_thread_main(void *arg);\n") // threads.c calls it
 	g.printf("void vr_thread_main(void *arg) {\n")
 	g.printf("    vr_ctx ctx = {0};\n")
 	g.printf("    %s(&ctx, arg);\n}\n", g.symbols[g.prog.Thread])
@@ -729,8 +781,9 @@ func (g *generator) typeDef(t lower.Type) {
 
 // global0 writes the definition of a global variable.
 func (g *generator) global0(v *lower.Global) {
-	decl := g.globalDecl(v)
+	decl := g.linkage(v) + g.globalDecl(v)
 	if v.Extern != "" {
+		decl = g.globalDecl(v)
 		// A constant of a C header: the glue file has it (SPEC §14.5).
 		g.printf("extern %s __asm__(%s);\n", decl, cString([]byte(v.Extern)))
 		return
@@ -740,7 +793,8 @@ func (g *generator) global0(v *lower.Global) {
 	_, isVec := v.Type.(*lower.Vec)
 	switch {
 	case v.Init != nil:
-		g.printf("%s = %s;\n", decl, g.static(v.Init))
+		value := g.static(v.Init)
+		g.printf("%s = %s;%s\n", decl, value, g.excuses())
 	case lower.Sizeof(v.Type) == 0:
 		g.printf("%s;\n", decl)
 	case isStruct || isArray || isVec:
@@ -763,7 +817,11 @@ func (g *generator) global0(v *lower.Global) {
 
 // globalDecl writes the type and the name of a global variable.
 func (g *generator) globalDecl(v *lower.Global) string {
-	decl := g.decl(v.Type, g.symbols[v])
+	name := g.symbols[v]
+	if g.unread(v) && lower.Sizeof(v.Type) > 0 {
+		name = "volatile " + name // the variable, not what it points to
+	}
+	decl := g.decl(v.Type, name)
 	if v.ReadOnly && v.Extern == "" {
 		// (Before the type of a pointer it would be about what the
 		// pointer points to.)
@@ -777,6 +835,12 @@ func (g *generator) addresses(s lower.Static) {
 	switch s := s.(type) {
 	case *lower.GlobalAddr:
 		g.addressed[s.Global] = true
+		g.note(s.Global)
+		g.note(readGlobal{s.Global})
+	case *lower.FuncAddr:
+		g.note(s.Fn)
+	case *lower.DataAddr:
+		g.note(s.Data)
 	case *lower.StaticList:
 		for _, e := range s.Elems {
 			g.addresses(e)
@@ -804,10 +868,17 @@ func (g *generator) static(s lower.Static) string {
 				continue
 			}
 			text := g.static(e)
-			switch e.(type) {
+			switch e := e.(type) {
+			case *lower.StaticList:
+				if st, ok := part.(*lower.Struct); ok && st.Elem != nil {
+					// A slice, by the type that the struct has for it.
+					text = g.static(&lower.StaticList{Typ: st, Elems: e.Elems})
+				}
 			case *lower.FuncAddr, *lower.GlobalAddr:
 				// An address goes into a pointer of any type.
-				if _, isPtr := part.(*lower.Ptr); isPtr {
+				if ptr, isPtr := part.(*lower.Ptr); isPtr && g.strict {
+					text = g.strictAddress(ptr, e, text)
+				} else if isPtr {
 					text = "(" + g.typeName(part) + ")" + text
 				}
 			}

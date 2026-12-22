@@ -19,7 +19,7 @@ static inline int32_t vr_s32(uint32_t x) { return x <= (uint32_t)INT32_MAX ? (in
 static inline int32_t vr_add_s32(int32_t x, int32_t y) { return vr_s32((uint32_t)x + (uint32_t)y); }
 `
 
-// TestCheckTypes: what SC-2 and SC-7 find in the body of a function with
+// TestCheckTypes: what SC-2, SC-6, SC-7 and SC-10 find in the body of a function with
 // parameters of several types, and that they find nothing in what is right.
 func TestCheckTypes(t *testing.T) {
 	tests := []struct {
@@ -29,7 +29,7 @@ func TestCheckTypes(t *testing.T) {
 	}{
 		{"right", `
     int64_t i = INT64_C(0);
-    uint8_t *volatile q = (uint8_t *)p;
+    uint8_t *volatile q = p->b;
     bool ok = a < b && !flag;
     s8 = (int8_t)-5;
     s8 = (int8_t)(s8 & (int8_t)~s8);
@@ -43,16 +43,20 @@ func TestCheckTypes(t *testing.T) {
     d = d * 0x1p+0 + (double)f;
     f = -f;
     total = p->call(NULL, a);
-    i = ((vr_fn)p)(p, 5);
+    i = p->next->call(p, 5);
+    void *any = (void *)p;
+    any = p;
+    p = NULL;
+    p = (point *)&origin;
     q = q + i;
     i = -INT64_C(5);
     ok = p == NULL || p->next != p;
     while (ok) { ok = flag ? false : a == 0; }
     switch (a) { case 1: a = 2; break; default: break; }
-    *(int32_t volatile *)p = __atomic_load_n(&a, __ATOMIC_SEQ_CST);
+    *(int32_t volatile *)&a = __atomic_load_n(&a, __ATOMIC_SEQ_CST);
     *p = (point){0};
     u64 = sizeof(point) + offsetof(point, x);
-    (void)puts2((const uint8_t *)"text" "more");`, ""},
+    (void)puts2(&u8);`, ""},
 
 		{"signed sum", "a = a + b;", "SC-2 1: + on int32_t in f"},
 		{"signed product", "total = total * total;", "SC-2 1: * on int64_t in f"},
@@ -64,7 +68,7 @@ func TestCheckTypes(t *testing.T) {
 		{"a small number is widened to an int", "u8 = (uint8_t)(u8 * u8);", "SC-2 1: * on uint8_t in f"},
 		{"in an index", "a = (int32_t)p->b[a - b];", "SC-2 1: - on int32_t in f"},
 		{"in a condition", "if (a - b == 0) { a = b; }", "SC-2 1: - on int32_t in f"},
-		{"in an argument", "puts2(p->b + (a % b));", "SC-2 1: % on int32_t in f"},
+		{"in an argument", "(void)puts2(p->b + (a % b));", "SC-2 1: % on int32_t in f"},
 
 		{"cast to a smaller type", "a = (int32_t)total;", "SC-2 1: a cast of int64_t to int32_t in f"},
 		{"cast of a number without a sign", "total = (int64_t)u64;", "SC-2 1: a cast of uint64_t to int64_t in f"},
@@ -93,7 +97,22 @@ func TestCheckTypes(t *testing.T) {
 		{"numbers of truth values", "flag = flag | flag;", "SC-7 1: int32_t becomes bool without a cast"},
 		{"element", "p->b[0] = a;", "SC-7 1: int32_t becomes uint8_t without a cast"},
 		{"atomic", "__atomic_store_n(&total, a, __ATOMIC_SEQ_CST);", "SC-7 1: int32_t becomes int64_t without a cast"},
-		{"number as pointer", "p = a;", "SC-7 1: int32_t becomes a pointer without a cast"},
+		{"number as pointer", "p = a;", "SC-6 1: int32_t becomes point *; SC-7 1: int32_t becomes a pointer without a cast"},
+
+		{"a type for a void pointer", "void *v = p;\np = (point *)v;", "SC-6 2: void * becomes point *"},
+		{"the same without a cast", "void *v = p;\np = v;", "SC-6 2: void * becomes point *"},
+		{"another type", "a = *(int32_t *)p;", "SC-6 1: point * becomes int32_t *"},
+		{"another sign", "a = *(int32_t *)&u32;", "SC-6 1: uint32_t * becomes int32_t *"},
+		{"a pointer of a number", "p = (point *)u64;", "SC-6 1: uint64_t becomes point *"},
+		{"a function of a word", "total = ((vr_fn)(void *)p)(p, a);", "SC-6 1: void * becomes a function pointer"},
+		{"an argument", "puts2(p);", "SC-6 1: point * becomes uint8_t *; SC-10 1: a result of the type int32_t is dropped"},
+		{"the elements of an array", "u8 = *(uint8_t *)p->b;", ""},
+		{"the characters of a string", "(void)puts2((const uint8_t *)\"text\" \"more\");", "SC-6 1: int8_t * becomes uint8_t *"},
+		{"a pointer to a pointer", "void *v = &p;\n(void)*(void **)v;", "SC-6 2: void * becomes void **"},
+
+		{"a dropped result", "vr_add_s32(a, b);\n(void)vr_add_s32(a, b);\np->call(NULL, a);\na = vr_add_s32(a, b);",
+			"SC-10 1: a result of the type int32_t is dropped; SC-10 3: a result of the type int64_t is dropped"},
+		{"a value that is no statement", "a == b;", "SC-10 1: a result of the type bool is dropped"},
 
 		{"unknown name", "a = nobody;", "SC-7 1: the check does not know the name nobody"},
 		{"unknown field", "a = p->y;", "SC-7 1: the check does not know the field y of point"},
@@ -118,7 +137,7 @@ func TestCheckTypes(t *testing.T) {
 			for _, rule := range []struct {
 				name  string
 				check func([]CToken) []Finding
-			}{{"SC-2", CheckArithmetic}, {"SC-7", CheckConversions}} {
+			}{{"SC-2", CheckArithmetic}, {"SC-6", CheckPointers}, {"SC-7", CheckConversions}, {"SC-10", CheckResults}} {
 				for _, f := range rule.check(tokens) {
 					got = append(got, fmt.Sprintf("%s %d: %s", rule.name, f.Line-strings.Count(head, "\n"), f.Text))
 				}

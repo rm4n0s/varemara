@@ -259,7 +259,12 @@ func (l *lowerer) writeStepSymbols() {
 	arr := &Array{Len: int64(len(fns)), Elem: st}
 	elems := make([]Static, len(fns))
 	for i, fn := range fns {
-		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(fn.Symbol), &GlobalAddr{Global: l.stepOf[fn]}}}
+		entry := &StaticList{Typ: st, Elems: []Static{l.stringStatic(fn.Symbol), &GlobalAddr{Global: l.stepOf[fn]}}}
+		if l.stepNames == nil {
+			l.stepNames = map[*Func]*StaticList{}
+		}
+		l.stepNames[fn] = entry
+		elems[i] = entry
 	}
 	g := &Global{
 		Symbol:   l.symbol(RuntimePath+"_step_symbols", "the names in C of the functions that are steps"),

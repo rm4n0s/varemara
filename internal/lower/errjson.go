@@ -42,9 +42,9 @@ func (l *lowerer) jsonWriter() *Func {
 	if fn == nil {
 		if l.hasRuntime && l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "the program asks for the JSON of an error and has no function of the package internal/errjson that writes it",
-				"function", name, "want", signatureString(SliceType, append([]Type{ContextPtr}, params...)))
+				"function", name, "want", signatureString(l.sliceOf(types.Typ[types.Uint8]), append([]Type{ContextPtr}, params...)))
 		}
-		fn = &Func{Symbol: symbol, Name: name, Result: SliceType}
+		fn = &Func{Symbol: symbol, Name: name, Result: l.sliceOf(types.Typ[types.Uint8])}
 		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
 		for i, param := range []string{"e", "a"} {
 			fn.Params = append(fn.Params, &Local{Name: param, Type: params[i]})
@@ -53,13 +53,13 @@ func (l *lowerer) jsonWriter() *Func {
 		l.bySymbol[symbol] = fn
 		l.prog.Funcs = append(l.prog.Funcs, fn)
 	} else {
-		same := Same(fn.Result, SliceType) && len(fn.Params) == len(params)+1
+		same := Same(fn.Result, l.sliceOf(types.Typ[types.Uint8])) && len(fn.Params) == len(params)+1
 		for i := 0; same && i < len(params); i++ {
 			same = Same(fn.Params[i+1].Type, params[i])
 		}
 		if !same && l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "a function of the package internal/errjson does not have the signature that the compiler calls it with",
-				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(SliceType, append([]Type{ContextPtr}, params...)))
+				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(l.sliceOf(types.Typ[types.Uint8]), append([]Type{ContextPtr}, params...)))
 		}
 	}
 	l.writeJSON = fn

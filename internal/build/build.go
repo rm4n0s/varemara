@@ -195,6 +195,7 @@ func Build(opts Options) (*Result, error) {
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
 	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), runtime.GOARCH
+	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
@@ -271,6 +272,11 @@ func Build(opts Options) (*Result, error) {
 	if opts.Keep != "" {
 		if _, err := writeParts(opts.Keep, prog, unit, res.Set, apart, opts.CPU, opts.StrictC); err != nil {
 			return res, err
+		}
+		if opts.StrictC {
+			if err := writeSymbols(opts.Keep, prog.Renamed); err != nil {
+				return res, err
+			}
 		}
 	}
 
@@ -543,12 +549,34 @@ func writeC(dir string, prog *lower.Program, set *source.Set, apart bool, assume
 	}
 	if prog.Thread != nil {
 		threads := filepath.Join(dir, "threads.c")
-		if err := os.WriteFile(threads, []byte(cgen.Threads), 0o644); err != nil {
+		text := cgen.Threads
+		if strict {
+			text = cgen.StrictThreads(prog)
+		}
+		if err := os.WriteFile(threads, []byte(text), 0o644); err != nil {
 			return nil, errors.NewErr(TagThreadsWriteFailed, err).SetMetadata("file", threads)
 		}
 		srcs = append(srcs, threads)
 	}
 	return srcs, nil
+}
+
+// symbolsFile is the file beside the C of -strict-c that has the symbols with a
+// number in front (SPEC §22.11, SC-12).
+const symbolsFile = "symbols.tsv"
+
+// writeSymbols writes symbolsFile into dir: a line for each symbol, the name in
+// the C and the one without its number.
+func writeSymbols(dir string, renamed []lower.Renamed) error {
+	text := "name\tsymbol\n"
+	for _, r := range renamed {
+		text += r.Symbol + "\t" + r.Was + "\n"
+	}
+	name := filepath.Join(dir, symbolsFile)
+	if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+		return errors.NewErr(TagSymbolsWriteFailed, err).SetMetadata("file", name)
+	}
+	return nil
 }
 
 // generate writes one file of C of the program.
@@ -589,4 +617,7 @@ const (
 	// TagCoverPackageNotInProgram is the tag of the error of Build when
 	// -coverpkg names a package that the program does not have.
 	TagCoverPackageNotInProgram = "CoverPackageNotInProgram"
+	// TagSymbolsWriteFailed is the tag of the error of Build when it
+	// cannot write the file symbols.tsv beside the C of -strict-c.
+	TagSymbolsWriteFailed = "SymbolsWriteFailed"
 )

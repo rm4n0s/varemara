@@ -1034,8 +1034,8 @@ func TestCCFlags(t *testing.T) {
 		}
 	}
 	// The C of -strict-c wraps around by itself, and says every conversion
-	// (SPEC §22.11, SC-2 and SC-7).
-	strict := strings.Replace(base, "-fwrapv", "-Wconversion -Wsign-conversion", 1)
+	// (SPEC §22.11, SC-2 and SC-7), and every function has a prototype (SC-9).
+	strict := strings.Replace(base, "-fwrapv", "-Wconversion -Wsign-conversion -Wmissing-prototypes", 1)
 	if got := strings.Join(ccFlags("gcc", ModePlain, true, true), " "); got != strict+" -O0 -g" {
 		t.Errorf("the flags of -strict-c = %q", got)
 	}

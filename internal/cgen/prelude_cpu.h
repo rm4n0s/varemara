@@ -8,7 +8,7 @@ VR_HELPER void vr_cpuid(uint32_t leaf, uint32_t r[4]) {
     __asm__("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"((uint32_t)0));
 }
 VR_HELPER uint32_t vr_cpu_features(void) {
-    uint32_t r[4], have = (uint32_t)0, last, lo = (uint32_t)0, hi = (uint32_t)0;
+    uint32_t r[4] = {0}, have = (uint32_t)0, last = (uint32_t)0, lo = (uint32_t)0, hi = (uint32_t)0;
     vr_cpuid((uint32_t)0, r);
     last = r[0];
     vr_cpuid((uint32_t)1, r);

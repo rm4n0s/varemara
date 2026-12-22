@@ -12,6 +12,11 @@ import (
 // result, which is in a temporary.
 func (l *lowerer) callRuntime(fn *Func, args ...Expr) Expr {
 	all := append([]Expr{&Load{X: &LocalRef{Local: l.ctx}}}, args...)
+	if l.opts.TypedSlices {
+		for i := 1; i < len(all) && i < len(fn.Params); i++ {
+			all[i] = pointerTo(fn.Params[i].Type, all[i], WhyRuntime)
+		}
+	}
 	site := l.memorySite(fn)
 	if fn.Result == nil {
 		l.emit(&CallStmt{At: l.pos, Fn: &FuncAddr{Fn: fn}, Args: all, Site: site})
@@ -237,7 +242,7 @@ func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
 		rest := values[fixed:]
 		values = values[:fixed:fixed]
 		if len(rest) == 0 {
-			return append(values, zero(SliceType))
+			return append(values, zero(l.sliceOf(elem)))
 		}
 		// The array is filled when every argument is worked out.
 		for i := range rest {
@@ -248,7 +253,7 @@ func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
 		for i, x := range rest {
 			l.assign(&IndexOf{X: hidden, Index: intConst(int64(i))}, x)
 		}
-		slice := l.newLocal("t", SliceType)
+		slice := l.newLocal("t", l.sliceOf(elem))
 		slice.Temp = true
 		sp := &LocalRef{Local: slice}
 		n := intConst(int64(len(rest)))

@@ -133,7 +133,7 @@ func (l *lowerer) staticLit(e *ast.CompositeLit, t types.Type) (Static, bool) {
 			none := &Global{Symbol: l.unique(l.prefix+"_hidden", "the hidden variable of a literal"), Type: l.typ(arr)}
 			l.looseVars[none] = true
 			l.prog.Globals = append(l.prog.Globals, none)
-			return &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: none}, nil, nil}}, true
+			return &StaticList{Typ: l.sliceOf(arr.Elem()), Elems: []Static{&GlobalAddr{Global: none}, nil, nil}}, true
 		}
 		backing, ok := l.staticLit(e, arr)
 		if !ok {
@@ -143,7 +143,7 @@ func (l *lowerer) staticLit(e *ast.CompositeLit, t types.Type) (Static, bool) {
 		l.looseVars[hidden] = true
 		l.prog.Globals = append(l.prog.Globals, hidden)
 		n := intConst(arr.Len())
-		return &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: hidden}, n, n}}, true
+		return &StaticList{Typ: l.sliceOf(arr.Elem()), Elems: []Static{&GlobalAddr{Global: hidden}, n, n}}, true
 	}
 	return nil, false
 }

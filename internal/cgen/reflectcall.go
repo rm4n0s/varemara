@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -64,18 +65,37 @@ func classOfCall(t lower.Type) callClass {
 func (g *generator) reflectCall(f *lower.Func) {
 	frame := g.frameStruct(f)
 	field := func(i int) string { return g.fields[frame][i] }
+	note := g.callNote()
 	for i, shape := range g.prog.CallShapes {
 		g.callShape(i, shape, frame)
 	}
 	g.printf("\n/* A call by the address of a function (SPEC §16.4): the words of the frame are its arguments. */\n")
-	g.printf("%s {\n", g.signature(f))
-	g.printf("    uint64_t *w = (uint64_t *)fr->%s;\n", field(frameWords))
+	g.printf("%s%s {\n", g.reflectLinkage(f), g.signature(f))
+	g.printf("    uint64_t *w = (uint64_t *)fr->%s;%s\n", field(frameWords), note)
 	g.printf("    (void)w;\n")
 	g.printf("    switch (fr->%s) {\n", field(frameShape))
 	for i := range g.prog.CallShapes {
-		g.printf("    case %d:\n        vr_rcall_%d((vr_ctx *)ctx, fr->%s, w, fr);\n        break;\n", i, i, field(frameFn))
+		g.printf("    case %d:\n        vr_rcall_%d((vr_ctx *)ctx, fr->%s, w, fr);%s\n        break;\n", i, i, field(frameFn), note)
 	}
 	g.printf("    default:\n        __builtin_trap(); /* the library gave a number that no signature has */\n        break;\n    }\n}\n")
+}
+
+// callNote returns the comment for the lines that make pointers of the words of
+// a frame, in strict C.
+func (g *generator) callNote() string {
+	if !g.strict {
+		return ""
+	}
+	return fmt.Sprintf(" /* E-%d */", exceptionCall)
+}
+
+// reflectLinkage returns the linkage of the function f of reflectCall in strict
+// C, where only the file that has it may call it.
+func (g *generator) reflectLinkage(f *lower.Func) string {
+	if !g.strict {
+		return ""
+	}
+	return g.linkage(f)
 }
 
 // frameStruct returns the struct that the parameter fr of the function
@@ -93,6 +113,7 @@ func (g *generator) frameStruct(f *lower.Func) *lower.Struct {
 // that is written through a pointer (SPEC §21).
 func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) {
 	field := func(i int) string { return g.fields[frame][i] }
+	note := g.callNote()
 	frameType := g.structs[frame]
 	g.printf("\nstatic void vr_rcall_%d(vr_ctx *ctx, void *fn, uint64_t *w, %s *fr) {\n", n, frameType)
 	g.printf("    (void)w;\n    (void)fr;\n")
@@ -135,7 +156,7 @@ func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) 
 			}
 			at++
 		case callFloat:
-			g.printf("    %s %s;\n    __builtin_memcpy(&%s, &w[%d], sizeof %s);\n", g.typeName(p), name, name, at, name)
+			g.printf("    %s %s = %s;\n    (void)__builtin_memcpy(&%s, &w[%d], sizeof %s);\n", g.typeName(p), name, g.constant(&lower.Const{Typ: p}), name, at, name)
 			args = append(args, name)
 			at++
 		case callMem:
@@ -150,21 +171,24 @@ func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) 
 	call := "((" + g.typeName(shape) + ")fn)(" + join(args) + ")"
 	switch rc {
 	case callNone:
-		g.printf("    %s;\n", call)
+		if g.strict && result != nil {
+			call = "(void)" + call
+		}
+		g.printf("    %s;%s\n", call, note)
 	case callInt:
 		conv := "(uint64_t)"
 		switch result.(type) {
 		case *lower.Ptr, *lower.FuncPtr:
 			conv = "(uint64_t)(uintptr_t)"
 		}
-		g.printf("    fr->%s = %s%s;\n", field(frameRet), conv, call)
+		g.printf("    fr->%s = %s%s;%s\n", field(frameRet), conv, call, note)
 	case callFloat:
-		g.printf("    %s r = %s;\n    uint64_t bits = UINT64_C(0);\n    __builtin_memcpy(&bits, &r, sizeof r);\n    fr->%s = bits;\n", g.typeName(result), call, field(frameRetF))
+		g.printf("    %s r = %s;%s\n    uint64_t bits = UINT64_C(0);\n    (void)__builtin_memcpy(&bits, &r, sizeof r);\n    fr->%s = bits;\n", g.typeName(result), call, note, field(frameRetF))
 	case callMem:
 		if wide(result) {
 			call = "VR_TAKE(" + g.typeName(result) + ", " + arg(call) + ")"
 		}
-		g.printf("    *(%s *)(uintptr_t)%s = %s;\n", g.typeName(result), sret, call)
+		g.printf("    *(%s *)(uintptr_t)%s = %s;%s\n", g.typeName(result), sret, call, note)
 	}
 	g.printf("}\n")
 }

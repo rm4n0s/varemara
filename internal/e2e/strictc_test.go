@@ -27,16 +27,17 @@ func TestStrictC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testutil.ReadExceptions(filepath.Join(strictDocs, "EXCEPTIONS.md")); err != nil {
+	exceptions, err := testutil.ReadExceptions(filepath.Join(strictDocs, "EXCEPTIONS.md"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	checks := map[string]func([]testutil.CToken) []testutil.Finding{}
+	checks := map[string]strictCheck{}
 	for rule, check := range strictChecks() {
 		if !rules.Open(rule) {
 			checks[rule] = check
 		}
 	}
-	found, programs := strictFindings(t, checks)
+	found, programs := strictFindings(t, checks, exceptions)
 	for _, rule := range testutil.StrictRules() {
 		t.Run(rule, func(t *testing.T) {
 			if rules.Open(rule) {
@@ -59,15 +60,25 @@ func TestStrictC(t *testing.T) {
 
 // strictChecks returns the check of each rule that a test reads in the C; the
 // steps of M28 add theirs.
-func strictChecks() map[string]func([]testutil.CToken) []testutil.Finding {
-	return map[string]func([]testutil.CToken) []testutil.Finding{
-		"SC-2": testutil.CheckArithmetic,
-		"SC-3": testutil.CheckReturns,
-		"SC-4": testutil.CheckJumps,
-		"SC-5": testutil.CheckBraces,
-		"SC-7": testutil.CheckConversions,
+func strictChecks() map[string]strictCheck {
+	alone := func(check func([]testutil.CToken) []testutil.Finding) strictCheck {
+		return func(files []testutil.CFile, i int) []testutil.Finding { return check(files[i].Tokens) }
+	}
+	return map[string]strictCheck{
+		"SC-2":  alone(testutil.CheckArithmetic),
+		"SC-3":  alone(testutil.CheckReturns),
+		"SC-4":  alone(testutil.CheckJumps),
+		"SC-5":  alone(testutil.CheckBraces),
+		"SC-6":  alone(testutil.CheckPointers),
+		"SC-7":  alone(testutil.CheckConversions),
+		"SC-9":  testutil.CheckDeclarations,
+		"SC-10": alone(testutil.CheckResults),
+		"SC-12": testutil.CheckNames,
 	}
 }
+
+// A strictCheck looks at the file with the index i of the C of a program.
+type strictCheck func(files []testutil.CFile, i int) []testutil.Finding
 
 // writtenC has the files of C that the backend writes. What else -keep leaves
 // belongs to the program or to the C that it uses (SPEC §14.2).
@@ -89,8 +100,9 @@ done
 
 // strictFindings writes every program of testdata/run and every example with
 // -strict-c, runs the checks over its C, and returns what each found, sorted,
-// with the number of programs.
-func strictFindings(t *testing.T, checks map[string]func([]testutil.CToken) []testutil.Finding) (map[string][]string, int) {
+// with the number of programs. A line that names an exception from the rule is
+// passed over.
+func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *testutil.Exceptions) (map[string][]string, int) {
 	t.Helper()
 	testutil.NeedCC(t, "gcc")
 	compiler := testutil.BuildCompiler(t)
@@ -127,12 +139,14 @@ func strictFindings(t *testing.T, checks map[string]func([]testutil.CToken) []te
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, f := range files {
-					if !writtenC[f.Name] {
-						continue
-					}
+				files = slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] })
+				for i, f := range files {
 					for rule, check := range checks {
-						for _, x := range check(f.Tokens) {
+						excused, _ := exceptions.Excused(f.Tokens, rule)
+						for _, x := range check(files, i) {
+							if excused[x.Line] {
+								continue
+							}
 							mu.Lock()
 							found[rule] = append(found[rule], fmt.Sprintf("%s: %s:%d: %s", filepath.Base(dir), f.Name, x.Line, x.Text))
 							mu.Unlock()

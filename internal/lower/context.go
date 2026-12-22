@@ -73,7 +73,7 @@ func (l *lowerer) contextPlace(e *ast.SelectorExpr) Place {
 		// cancel. A program reads and writes the fields as the
 		// *destiny.Tree and the *cancel.Token that they are.
 		if T := l.typeOf(e); T != nil {
-			return &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(T)}, X: &AddrOf{X: field}}}
+			return &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(T)}, X: &AddrOf{X: field}, Why: WhyRuntime}}
 		}
 	}
 	return field
