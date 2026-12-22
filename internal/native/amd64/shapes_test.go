@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"math"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
@@ -45,6 +48,7 @@ func written(t *testing.T, prog *lower.Program) (code []byte, addresses []string
 	syms := &named{}
 	g := amd64.NewGen(syms, prog.Check, 0)
 	g.Checked = true
+	g.Rules.Used = func(r *rewrite.Rule) { t.Errorf("the checked mode uses the rule %s", r.Name) }
 	if err := g.Func(prog.Funcs[len(prog.Funcs)-1]); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +95,43 @@ func TestShapes(t *testing.T) {
 				t.Errorf("line %d of the document: the checked mode writes something else:\ncode %s at %q\nwant %s at %q", s.Line, hex.EncodeToString(got), gotAt, hex.EncodeToString(want), wantAt)
 			}
 		})
+	}
+}
+
+// TestShapesOfConstants compiles the same functions with a constant in place of
+// each parameter that is a number. What the document has for the operation stays
+// as it is: the load of the parameter alone becomes the one of the constant, for
+// 0, 1 and a power of two as for any other number (SPEC §22.6: the backends use no
+// rewrite rule in the checked mode).
+func TestShapesOfConstants(t *testing.T) {
+	around, shapes := testutil.ReadShapes(t, shapesDocument, "asm")
+	operations := map[string]bool{}
+	for _, s := range shapes {
+		for _, c := range s.Constants(t) {
+			prog := c.Shape.Program(t, around)
+			name := prog.Funcs[len(prog.Funcs)-1].Symbol
+			operations[name] = true
+			t.Run(name+"/"+c.Name+"/"+c.Number, func(t *testing.T) {
+				// "lea rax, [rbp - 16]" and the load from there.
+				load := regexp.MustCompile(fmt.Sprintf(`\tlea rax, \[rbp - %d\]\n\tmov\w* [er]ax, \w+ \[rax\]\n`, 8*(c.Param+1)))
+				if n := len(load.FindAllString(s.Code, -1)); n != c.Uses {
+					t.Fatalf("line %d of the document: the instructions load the parameter %s %d times, and the function has it %d times", s.Line, c.Name, n, c.Uses)
+				}
+				number := fmt.Sprintf("\tmov rax, %d\n", int64(c.Bits))
+				if c.Bits <= math.MaxUint32 {
+					number = fmt.Sprintf("\tmov eax, %d\n", c.Bits)
+				}
+				shape := testutil.Shape{Line: s.Line, Code: load.ReplaceAllString(s.Code, number)}
+				got, gotAt := written(t, prog)
+				want, wantAt := assembled(t, shape)
+				if !bytes.Equal(got, want) || !slices.Equal(gotAt, wantAt) {
+					t.Errorf("line %d of the document: the checked mode writes something else for the constant:\ncode %s at %q\nwant %s at %q", s.Line, hex.EncodeToString(got), gotAt, hex.EncodeToString(want), wantAt)
+				}
+			})
+		}
+	}
+	if len(operations) < 60 {
+		t.Errorf("only %d functions have a parameter that a constant can replace", len(operations))
 	}
 }
 

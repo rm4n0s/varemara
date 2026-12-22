@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 )
 
 // Plain C11 (SPEC §22.11, SC-1): what gcc and clang know beside it, and what
@@ -27,17 +28,27 @@ import (
 //     written for one, so the answer is that there is nothing.
 
 // plain returns the body of f as strict C writes it. f is not changed.
-func plain(f *lower.Func) []lower.Stmt {
-	return plainStmts(f.Body)
+func plain(f *lower.Func, rules rewrite.Table) []lower.Stmt {
+	return plainer{rules}.plainStmts(f.Body)
+}
+
+// A plainer takes out what strict C does not have. Where that is one piece of
+// code for another it asks the table of the rules (SPEC §22.6).
+type plainer struct{ rules rewrite.Table }
+
+// applies asks for a rule about any value, without a constant.
+func (r plainer) applies(rule *rewrite.Rule, v rewrite.Variant) bool {
+	_, ok := r.rules.Apply(rule, v, 0, 0)
+	return ok
 }
 
 // nothing reports whether a value of the type t has no size.
 func nothing(t lower.Type) bool { return t != nil && lower.Sizeof(t) == 0 }
 
-func plainStmts(in []lower.Stmt) []lower.Stmt {
+func (r plainer) plainStmts(in []lower.Stmt) []lower.Stmt {
 	var out []lower.Stmt
 	for _, s := range in {
-		if s := plainStmt(s); s != nil {
+		if s := r.plainStmt(s); s != nil {
 			out = append(out, s)
 		}
 	}
@@ -45,60 +56,62 @@ func plainStmts(in []lower.Stmt) []lower.Stmt {
 }
 
 // plainStmt returns the statement s, or nil for one that does nothing.
-func plainStmt(s lower.Stmt) lower.Stmt {
+func (r plainer) plainStmt(s lower.Stmt) lower.Stmt {
 	switch s := s.(type) {
 	case *lower.Assign:
 		if nothing(s.Dst.Type()) {
 			return nil
 		}
-		c := &lower.Assign{At: s.At, Dst: plainPlace(s.Dst), Src: plainExpr(s.Src)}
-		if from, ok := c.Src.(*lower.Load); ok && samePlace(c.Dst, from.X) {
+		c := &lower.Assign{At: s.At, Dst: r.plainPlace(s.Dst), Src: r.plainExpr(s.Src)}
+		if from, ok := c.Src.(*lower.Load); ok && samePlace(c.Dst, from.X) && r.applies(rewrite.AssignItself, anything) {
 			return nil
 		}
 		return c
 	case *lower.CallStmt:
 		c := *s
 		if s.Dst != nil {
-			c.Dst = plainPlace(s.Dst)
+			c.Dst = r.plainPlace(s.Dst)
 			if nothing(s.Dst.Type()) {
 				c.Dst = nil
 			}
 		}
-		c.Fn, c.Args = plainExpr(s.Fn), plainExprs(s.Args)
+		c.Fn, c.Args = r.plainExpr(s.Fn), r.plainExprs(s.Args)
 		return &c
 	case *lower.Atomic:
 		c := *s
 		if s.Dst != nil {
-			c.Dst = plainPlace(s.Dst)
+			c.Dst = r.plainPlace(s.Dst)
 		}
-		c.Addr, c.Args = plainExpr(s.Addr), plainExprs(s.Args)
+		c.Addr, c.Args = r.plainExpr(s.Addr), r.plainExprs(s.Args)
 		return &c
 	case *lower.If:
-		return plainIf(&lower.If{At: s.At, Cond: plainExpr(s.Cond), Then: plainStmts(s.Then), Else: plainStmts(s.Else)})
+		return r.plainIf(&lower.If{At: s.At, Cond: r.plainExpr(s.Cond), Then: r.plainStmts(s.Then), Else: r.plainStmts(s.Else)})
 	case *lower.Loop:
-		return &lower.Loop{At: s.At, Label: s.Label, Body: plainStmts(s.Body)}
+		return &lower.Loop{At: s.At, Label: s.Label, Body: r.plainStmts(s.Body)}
 	case *lower.Block:
-		return &lower.Block{At: s.At, Label: s.Label, Stmts: plainStmts(s.Stmts)}
+		return &lower.Block{At: s.At, Label: s.Label, Stmts: r.plainStmts(s.Stmts)}
 	case *lower.Return:
 		if s.Value == nil {
 			return s
 		}
-		return &lower.Return{At: s.At, Value: plainExpr(s.Value)}
+		return &lower.Return{At: s.At, Value: r.plainExpr(s.Value)}
 	case *lower.Panic:
-		return &lower.Panic{At: s.At, Kind: s.Kind, Args: plainExprs(s.Args)}
+		return &lower.Panic{At: s.At, Kind: s.Kind, Args: r.plainExprs(s.Args)}
 	}
 	return s
 }
 
 // plainIf returns the statement c without what "min(x, 0)" and "max(x, 0)" ask
 // for nothing: the same question again, and one with the same answer to both.
-func plainIf(c *lower.If) lower.Stmt {
+func (r plainer) plainIf(c *lower.If) lower.Stmt {
 	if len(c.Then) == 1 {
-		if again, ok := c.Then[0].(*lower.If); ok && again.Else == nil && sameNode(reflect.ValueOf(&c.Cond), reflect.ValueOf(&again.Cond)) {
+		if again, ok := c.Then[0].(*lower.If); ok && again.Else == nil && sameNode(reflect.ValueOf(&c.Cond), reflect.ValueOf(&again.Cond)) &&
+			r.applies(rewrite.IfTwice, condition) {
 			c.Then = again.Then
 		}
 	}
-	if len(c.Then) == 1 && len(c.Else) == 1 && ofVariables(c.Cond) && sameNode(reflect.ValueOf(&c.Then[0]), reflect.ValueOf(&c.Else[0])) {
+	if len(c.Then) == 1 && len(c.Else) == 1 && ofVariables(c.Cond) && sameNode(reflect.ValueOf(&c.Then[0]), reflect.ValueOf(&c.Else[0])) &&
+		r.applies(rewrite.IfSame, condition) {
 		return c.Then[0]
 	}
 	return c
@@ -119,42 +132,42 @@ func ofVariables(e lower.Expr) bool {
 	return false
 }
 
-func plainPlace(p lower.Place) lower.Place {
+func (r plainer) plainPlace(p lower.Place) lower.Place {
 	switch p := p.(type) {
 	case *lower.Deref:
-		return &lower.Deref{Ptr: plainExpr(p.Ptr)}
+		return &lower.Deref{Ptr: r.plainExpr(p.Ptr)}
 	case *lower.FieldOf:
-		return &lower.FieldOf{X: plainPlace(p.X), Index: p.Index}
+		return &lower.FieldOf{X: r.plainPlace(p.X), Index: p.Index}
 	case *lower.IndexOf:
-		return &lower.IndexOf{X: plainPlace(p.X), Index: plainExpr(p.Index)}
+		return &lower.IndexOf{X: r.plainPlace(p.X), Index: r.plainExpr(p.Index)}
 	}
 	return p
 }
 
-func plainExprs(in []lower.Expr) []lower.Expr {
+func (r plainer) plainExprs(in []lower.Expr) []lower.Expr {
 	out := make([]lower.Expr, len(in))
 	for i, e := range in {
-		out[i] = plainExpr(e)
+		out[i] = r.plainExpr(e)
 	}
 	return out
 }
 
-func plainExpr(e lower.Expr) lower.Expr {
+func (r plainer) plainExpr(e lower.Expr) lower.Expr {
 	if t := e.Type(); nothing(t) {
 		return &lower.Zero{Typ: t}
 	}
 	switch e := e.(type) {
 	case *lower.Load:
-		return &lower.Load{X: plainPlace(e.X)}
+		return &lower.Load{X: r.plainPlace(e.X)}
 	case *lower.AddrOf:
-		return plainAddress(e.X)
+		return r.plainAddress(e.X)
 	case *lower.Unary:
-		return &lower.Unary{Op: e.Op, X: plainExpr(e.X)}
+		return &lower.Unary{Op: e.Op, X: r.plainExpr(e.X)}
 	case *lower.Binary:
-		return plainBinary(e)
+		return r.plainBinary(e)
 	case *lower.Convert:
 		c := *e
-		c.X = plainExpr(e.X)
+		c.X = r.plainExpr(e.X)
 		return &c
 	case *lower.CPUFeatures:
 		return &lower.Const{Typ: e.Type()}
@@ -165,13 +178,13 @@ func plainExpr(e lower.Expr) lower.Expr {
 // plainAddress returns the address of a place. A field or an element without a
 // size is not there in C: its address is worked out from the one of what it is
 // a part of.
-func plainAddress(p lower.Place) lower.Expr {
+func (r plainer) plainAddress(p lower.Place) lower.Expr {
 	t := p.Type()
-	if at, ok := p.(*lower.Deref); ok {
-		return plainExpr(at.Ptr)
+	if at, ok := p.(*lower.Deref); ok && r.applies(rewrite.AddressOfPlace, anything) {
+		return r.plainExpr(at.Ptr)
 	}
 	if !nothing(t) {
-		return &lower.AddrOf{X: plainPlace(p)}
+		return &lower.AddrOf{X: r.plainPlace(p)}
 	}
 	var whole lower.Place
 	at := int64(0)
@@ -186,7 +199,7 @@ func plainAddress(p lower.Place) lower.Expr {
 	default:
 		return &lower.AddrOf{X: p}
 	}
-	x := plainAddress(whole)
+	x := r.plainAddress(whole)
 	if at != 0 {
 		x = &lower.Binary{Op: lower.PtrAdd, X: &lower.Convert{To: lower.BytePtr, X: x, Why: lower.WhyNothing}, Y: &lower.Const{Typ: lower.Int64Type, Bits: uint64(at)}}
 	}
@@ -195,12 +208,14 @@ func plainAddress(p lower.Place) lower.Expr {
 
 // plainBinary returns an operation on two values, or its result where a C
 // compiler sees it too and warns.
-func plainBinary(e *lower.Binary) lower.Expr {
-	c := &lower.Binary{Op: e.Op, X: plainExpr(e.X), Y: plainExpr(e.Y), Wide: e.Wide}
+func (r plainer) plainBinary(e *lower.Binary) lower.Expr {
+	c := &lower.Binary{Op: e.Op, X: r.plainExpr(e.X), Y: r.plainExpr(e.Y), Wide: e.Wide}
 	if ptr, ok := e.X.Type().(*lower.Ptr); ok && e.Op == lower.PtrAdd && nothing(ptr.Elem) {
-		return c.X // the elements all stand in one place
+		if _, ok := r.rules.Apply(rewrite.OffsetOfNothing, anything, 0, 0); ok {
+			return c.X // the elements all stand in one place
+		}
 	}
-	if result, ok := foregone(c); ok {
+	if result, ok := r.foregone(c); ok {
 		value := &lower.Const{Typ: lower.BoolType}
 		if result {
 			value.Bits = 1
@@ -210,121 +225,80 @@ func plainBinary(e *lower.Binary) lower.Expr {
 	return c
 }
 
+// The variants of the rules about anything and about a condition.
+var (
+	anything  = rewrite.Variant{T: rewrite.Address}
+	condition = rewrite.Variant{T: rewrite.Type{Kind: rewrite.Truth, Bits: 1}}
+)
+
 // foregone returns the result of a comparison that has the same one for every
 // value that its variables may have, and false for any other operation.
-func foregone(e *lower.Binary) (result, ok bool) {
+func (r plainer) foregone(e *lower.Binary) (result, ok bool) {
 	if !e.Op.IsComparison() {
 		return false, false
 	}
-	x, y, op := e.X, e.Y, e.Op
+	x, y := e.X, e.Y
+	v := rewrite.Variant{T: lower.RuleType(x.Type()), Cmp: e.Op.Rule()}
 	if _, isConst := x.(*lower.Const); isConst {
+		if !r.applies(rewrite.CompareMirrored, v) {
+			return false, false
+		}
 		x, y = y, x
-		op = mirrored(op)
+		v.Cmp = rewrite.Mirrored(v.Cmp)
 	}
-	equal := op == lower.Eq || op == lower.Le || op == lower.Ge
-	if _, isFloat := x.Type().(*lower.Float); isFloat {
-		// (NaN is not equal to itself.)
-		return op == lower.Ne, (op == lower.Eq || op == lower.Ne) && tooExact(x, y)
+	apply := func(rule *rewrite.Rule, c uint64) (bool, bool) {
+		d, ok := r.rules.Apply(rule, v, c, 0)
+		return d != 0, ok
 	}
 	constant, isConst := y.(*lower.Const)
+	if v.T.Kind == rewrite.Float {
+		// A float32 that became a float64, and a number that no float32 is.
+		from, isConvert := x.(*lower.Convert)
+		if !isConst || !isConvert {
+			return false, false
+		}
+		v.From = lower.RuleType(from.X.Type())
+		return apply(rewrite.EqualTooExact, math.Float64bits(constant.Float))
+	}
 	if !isConst {
-		return equal, sameNode(reflect.ValueOf(x), reflect.ValueOf(y))
+		if !sameNode(reflect.ValueOf(x), reflect.ValueOf(y)) {
+			return false, false
+		}
+		return apply(rewrite.CompareItself, 0)
 	}
-	if constant.Bits == 0 && isAddress(x) {
-		return op == lower.Ne, op == lower.Eq || op == lower.Ne
+	if isAddress(x) {
+		return apply(rewrite.AddressNotNil, constant.Bits)
 	}
-	t, isInt := constant.Typ.(*lower.Int)
-	least, greatest, known := limits(x)
-	if !isInt || !known {
+	if _, isInt := constant.Typ.(*lower.Int); !isInt {
 		return false, false
 	}
-	c := wholeOf(t, constant.Bits)
-	below, above := greatest.less(c), c.less(least) // every value is
-	switch op {
-	case lower.Eq, lower.Ne:
-		return op == lower.Ne, below || above
-	case lower.Lt, lower.Ge:
-		return below == (op == lower.Lt), below || !least.less(c)
+	v.From = origin(x)
+	if result, ok := apply(rewrite.OrderBeyondLimits, constant.Bits); ok {
+		return result, true
 	}
-	return above == (op == lower.Gt), above || !c.less(greatest)
+	return apply(rewrite.EqualBeyondLimits, constant.Bits)
 }
 
-// mirrored returns the comparison that y and x have when x and y have op.
-func mirrored(op lower.Op) lower.Op {
-	switch op {
-	case lower.Lt:
-		return lower.Gt
-	case lower.Le:
-		return lower.Ge
-	case lower.Gt:
-		return lower.Lt
-	case lower.Ge:
-		return lower.Le
-	}
-	return op
-}
-
-// tooExact reports whether x is a float32 that became a float64, and y a number
-// that no float32 is.
-func tooExact(x, y lower.Expr) bool {
-	from, ok := x.(*lower.Convert)
-	c, ok2 := y.(*lower.Const)
-	if !ok || !ok2 || !lower.Same(from.X.Type(), lower.Float32Type) {
-		return false
-	}
-	return float64(float32(c.Float)) != c.Float
-}
-
-// A whole is a number of a type of 64 bits, with a sign or without one.
-type whole struct {
-	negative bool
-	size     uint64
-}
-
-func (w whole) less(v whole) bool {
-	if w.negative != v.negative {
-		return w.negative
-	}
-	if w.negative {
-		return w.size > v.size
-	}
-	return w.size < v.size
-}
-
-// wholeOf returns the number of the type t with the given bits.
-func wholeOf(t *lower.Int, bits uint64) whole {
-	unused := 64 - uint(t.Bits)
-	if v := int64(bits<<unused) >> unused; t.Signed && v < 0 {
-		return whole{true, -uint64(v)}
-	}
-	return whole{false, bits << unused >> unused}
-}
-
-// limits returns the least and the greatest value that the integer e may have,
-// as far as a C compiler looks: those of its type, or of the narrower one that
-// it had before.
-func limits(e lower.Expr) (least, greatest whole, ok bool) {
-	t, ok := e.Type().(*lower.Int)
-	if !ok {
-		return whole{}, whole{}, false
-	}
-	greatest = whole{false, uint64(math.MaxUint64) >> (64 - uint(t.Bits))}
-	if t.Signed {
-		least, greatest = whole{true, uint64(1) << (t.Bits - 1)}, whole{false, greatest.size >> 1}
-	}
-	if from, isConvert := e.(*lower.Convert); isConvert && !from.Saturating {
-		if low, high, ok := limits(from.X); ok && !low.less(least) && !greatest.less(high) {
-			return low, high, true
+// origin returns the type that the integer e had before it was converted to
+// types that have all the numbers of that one, as far as a C compiler looks: a
+// number of a smaller type lies in the limits of that type.
+func origin(e lower.Expr) rewrite.Type {
+	t := lower.RuleType(e.Type())
+	if from, ok := e.(*lower.Convert); ok && !from.Saturating {
+		if _, isInt := from.X.Type().(*lower.Int); isInt {
+			if u := origin(from.X); t.Holds(u) {
+				return u
+			}
 		}
 	}
-	return least, greatest, true
+	return t
 }
 
 // wasUnsigned reports whether the integer e was one without a sign before it was
 // converted.
 func wasUnsigned(e lower.Expr) bool {
-	least, _, ok := limits(e)
-	return ok && !least.negative
+	_, ok := e.Type().(*lower.Int)
+	return ok && origin(e).Kind == rewrite.Unsigned
 }
 
 // isAddress reports whether e is the address of a variable or of a function,
@@ -366,7 +340,7 @@ func (g *generator) body(f *lower.Func) []lower.Stmt {
 	}
 	body, ok := g.bodies[f]
 	if !ok {
-		body = plain(f)
+		body = plain(f, g.rules)
 		g.bodies[f] = body
 	}
 	return body

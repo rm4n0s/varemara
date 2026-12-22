@@ -14,6 +14,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -45,6 +46,10 @@ type Options struct {
 	// Checked asks for the C of the checked mode (SPEC §22.4): strict C in the
 	// shapes of docs/qualification/SHAPES-c.md. StrictC is set too.
 	Checked bool
+
+	// Rules is the table of the rewrite rules (SPEC §22.6). With Checked no rule
+	// of it is used.
+	Rules rewrite.Table
 
 	// Sanitizer is the sanitizer that the C is built with. Only strict C asks:
 	// it has the lines for that build alone, where the other C has an #if
@@ -172,6 +177,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		cpu:       opts.CPU,
 		strict:    opts.StrictC || opts.Checked,
 		checked:   opts.Checked,
+		rules:     opts.Rules,
 		sanitizer: opts.Sanitizer,
 		helpers:   map[string]bool{},
 		bodies:    map[*lower.Func][]lower.Stmt{},
@@ -207,7 +213,8 @@ type generator struct {
 	part Part
 	cpu  cpu.Features // what every function may use
 
-	strict    bool   // the C keeps the rules of strict C (Options.StrictC)
+	strict    bool // the C keeps the rules of strict C (Options.StrictC)
+	rules     rewrite.Table
 	checked   bool   // the C has the shapes of the checked mode (Options.Checked)
 	missing   string // the first construct that has no shape there, in the function missingIn
 	missingIn string

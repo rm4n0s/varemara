@@ -8,6 +8,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/obj/dwarf"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 	varesource "github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -43,9 +44,13 @@ type Gen struct {
 	// shapes), which have no notes and use no instruction that only some
 	// processors have.
 	Checked bool
-	shapes  shapes
-	syms    Symbols
-	check   *lower.Func // what a Panic calls, or nil
+
+	// Rules is the table of the rewrite rules (SPEC §22.6). With Checked nothing
+	// asks it.
+	Rules  rewrite.Table
+	shapes shapes
+	syms   Symbols
+	check  *lower.Func // what a Panic calls, or nil
 
 	assumed cpu.Features // what every function may use (SPEC §5.4, -cpu)
 

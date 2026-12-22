@@ -89,7 +89,7 @@ func (l *lowerer) clearCall(e *ast.CallExpr) {
 		view = l.asPlace(l.expr(arg))
 	}
 	size := &Const{Typ: UintType, Bits: uint64(Sizeof(l.typ(elem)))}
-	n := toUint(&Load{X: &FieldOf{X: view, Index: 1}})
+	n := l.toUint(&Load{X: &FieldOf{X: view, Index: 1}})
 	l.callRuntime(l.runtimeFunc("memZero", nil, RawPtr, UintType),
 		&Load{X: &FieldOf{X: view, Index: 0}},
 		&Binary{Op: Mul, X: n, Y: size})

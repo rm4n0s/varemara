@@ -2,7 +2,10 @@ package cgen_test
 
 import (
 	"bytes"
+	"math"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -10,6 +13,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -20,7 +24,9 @@ const shapesDocument = "../../docs/qualification/SHAPES-c.md"
 func checkedC(t *testing.T, prog *lower.Program) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := cgen.Generate(&out, prog, cgen.Options{StrictC: true, Checked: true}); err != nil {
+	if err := cgen.Generate(&out, prog, cgen.Options{StrictC: true, Checked: true, Rules: rewrite.Table{
+		Used: func(r *rewrite.Rule) { t.Errorf("the checked mode uses the rule %s", r.Name) },
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	rest, ok := strings.CutPrefix(out.String(), cgen.CheckedHead())
@@ -73,6 +79,65 @@ func TestShapes(t *testing.T) {
 				t.Errorf("line %d of the document: the checked mode writes something else:\n%s", s.Line, got)
 			}
 		})
+	}
+}
+
+// constantC returns a constant as the document says that C has it.
+func constantC(c testutil.ShapeConstant) string {
+	number := strconv.FormatInt(int64(c.Bits), 10)
+	switch {
+	case c.Type == "bool":
+		return strconv.FormatBool(c.Bits != 0)
+	case strings.HasPrefix(c.Type, "float"):
+		number = strings.TrimPrefix(strconv.FormatFloat(c.Float, 'x', -1, 64), "-")
+		if c.Type == "float32" {
+			number += "f"
+		}
+		if c.Float < 0 {
+			return "(-" + number + ")"
+		}
+		return number
+	case c.Type == "uint64":
+		return "UINT64_C(" + strconv.FormatUint(c.Bits, 10) + ")"
+	case c.Type == "int64" && int64(c.Bits) == math.MinInt64:
+		return "INT64_MIN"
+	case c.Type == "int64" && int64(c.Bits) < 0:
+		return "(-INT64_C(" + number[1:] + "))"
+	case c.Type == "int64":
+		return "INT64_C(" + number + ")"
+	}
+	return "(" + c.Type + "_t)" + number
+}
+
+// TestShapesOfConstants compiles the same functions with a constant in place of
+// each parameter that is a number. The C of the document stays as it is but for
+// the name of the parameter, for 0, 1 and a power of two as for any other number
+// (SPEC §22.6: the backends use no rewrite rule in the checked mode).
+func TestShapesOfConstants(t *testing.T) {
+	around, shapes := testutil.ReadShapes(t, shapesDocument, "c")
+	operations := map[string]bool{}
+	for _, s := range shapes {
+		for _, c := range s.Constants(t) {
+			prog := c.Shape.Program(t, around)
+			name := prog.Funcs[len(prog.Funcs)-1].Symbol
+			operations[name] = true
+			t.Run(name+"/"+c.Name+"/"+c.Number, func(t *testing.T) {
+				head, body, _ := strings.Cut(s.Code, "\n")
+				use := regexp.MustCompile(`\b` + c.Name + `\b`)
+				// The index of an element without a size is not in the C at all.
+				if n := len(use.FindAllString(body, -1)); n != c.Uses && (n > 0 || !strings.Contains(head, "Nothing")) {
+					t.Fatalf("line %d of the document: the C has the parameter %s %d times, and the function %d times", s.Line, c.Name, n, c.Uses)
+				}
+				body = use.ReplaceAllString(body, constantC(c))
+				got := definition(t, checkedC(t, prog), name)
+				if texts(t, "got", got) != texts(t, "want", head+"\n"+body) {
+					t.Errorf("line %d of the document: the checked mode writes something else for the constant:\n%s\nwant\n%s", s.Line, got, body)
+				}
+			})
+		}
+	}
+	if len(operations) < 60 {
+		t.Errorf("only %d functions have a parameter that a constant can replace", len(operations))
 	}
 }
 

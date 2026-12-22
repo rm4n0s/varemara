@@ -19,7 +19,8 @@ import (
 const loweredSuffix = ".low"
 
 // checkedOptions sets what the checked mode asks of the other options: no
-// vectors, strict C, no debug information, and no cache.
+// vectors, strict C, no debug information, and no cache. (That a backend uses no
+// rewrite rule there is its own affair: cgen.Options and native.Options.)
 func (o *Options) checkedOptions() {
 	if o.Checked {
 		o.NoSIMD, o.Debug, o.Cache = true, false, ""

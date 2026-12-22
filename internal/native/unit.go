@@ -81,7 +81,7 @@ func (l *linker) code(p *lower.Program, workers int) error {
 	free := make(chan *amd64.Gen, workers)
 	for range workers {
 		g := amd64.NewGen(l, p.Check, l.cpu)
-		g.Checked = l.checked
+		g.Checked, g.Rules = l.checked, l.rules
 		free <- g
 	}
 	errs := make([]error, len(units))

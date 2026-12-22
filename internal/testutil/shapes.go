@@ -6,9 +6,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -157,4 +160,93 @@ func collect(v reflect.Value, got map[string]bool) {
 			}
 		}
 	}
+}
+
+// A ShapeConstant is a constant in place of a parameter of the function of a
+// shape.
+type ShapeConstant struct {
+	Shape  Shape // with the function that has the constant, and the code of the one that has the parameter
+	Param  int   // the number of the parameter, from 0, among those with a size
+	Name   string
+	Type   string  // of the parameter, as LOWERED.md writes it
+	Bits   uint64  // of the constant, as a register holds it: an integer is extended to 64 bits
+	Float  float64 // the value of a float
+	Uses   int     // how often the function has it
+	Number string  // the constant as LOWERED.md writes it
+}
+
+var (
+	numberParam = regexp.MustCompile(`%(\w+) (u?int\d+|float\d+|bool)[,)]`)
+	param       = regexp.MustCompile(`%\w+ `)
+
+	// nothingParam is a parameter of the type of "around" that has no size.
+	nothingParam = regexp.MustCompile(`%\w+ Nothing\b`)
+)
+
+// Constants returns the function of the shape with a constant in place of each
+// parameter that is a number or a truth value and that the function reads: 0, 1,
+// -1, 2, a higher power of two, and the limits of its type.
+func (s Shape) Constants(t testing.TB) []ShapeConstant {
+	t.Helper()
+	head, body, _ := strings.Cut(s.Function, "\n")
+	params := param.FindAllString(nothingParam.ReplaceAllString(head, ""), -1)
+	var list []ShapeConstant
+	for _, m := range numberParam.FindAllStringSubmatch(head, -1) {
+		c := ShapeConstant{Name: m[1], Type: m[2], Param: slices.Index(params, "%"+m[1]+" ")}
+		// A place that something is stored in, and one whose address is taken, stay.
+		use := regexp.MustCompile(`(^|[^&\w])%` + m[1] + `\b( =)?`)
+		if c.Uses = len(use.FindAllString(body, -1)); c.Uses == 0 || strings.Contains(body, "&%"+m[1]) || strings.Contains(body, "%"+m[1]+" =") {
+			continue
+		}
+		add := func(number string, bits uint64, float float64) {
+			c.Number, c.Bits, c.Float = number, bits, float
+			c.Shape = Shape{Line: s.Line, Code: s.Code, Function: head + "\n" + use.ReplaceAllString(body, "${1}"+number)}
+			list = append(list, c)
+		}
+		if m[2] == "bool" {
+			add("false", 0, 0)
+			add("true", 1, 0)
+			continue
+		}
+		size, err := strconv.Atoi(strings.TrimLeft(m[2], "uintfloa"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(m[2], "float") {
+			for _, f := range []float64{0, 1, -1, 2, 1 << 20, math.MaxFloat32, -math.MaxFloat32} {
+				bits := math.Float64bits(f)
+				if size == 32 {
+					bits = uint64(math.Float32bits(float32(f)))
+				}
+				number := strconv.FormatFloat(f, 'g', -1, 64)
+				if !strings.ContainsAny(number, ".e") {
+					number += ".0"
+				}
+				add(number+":"+m[2], bits, f)
+			}
+			continue
+		}
+		numbers := []string{"0", "1", "2", fmt.Sprint(uint64(1) << (size - 2))}
+		if m[2][0] == 'u' {
+			numbers = append(numbers, fmt.Sprint(uint64(math.MaxUint64)>>(64-size)))
+		} else {
+			numbers = append(numbers, "-1", fmt.Sprint(int64(math.MinInt64)>>(64-size)), fmt.Sprint(int64(math.MaxInt64)>>(64-size)))
+		}
+		for _, n := range numbers {
+			bits, err := strconv.ParseUint(n, 10, 64)
+			if n[0] == '-' {
+				var v int64
+				v, err = strconv.ParseInt(n, 10, 64)
+				bits = uint64(v)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m[2] != "int64" {
+				n += ":" + m[2]
+			}
+			add(n, bits, 0)
+		}
+	}
+	return list
 }

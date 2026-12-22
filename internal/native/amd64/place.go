@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 )
 
 // direct returns the address of a place that needs no instruction: a
@@ -21,7 +22,7 @@ func (g *Gen) direct(p lower.Place) (Mem, bool) {
 	case *lower.IndexOf:
 		return g.directElem(p, p.X, p.Index)
 	case *lower.Deref:
-		if a, ok := p.Ptr.(*lower.AddrOf); ok {
+		if a, ok := p.Ptr.(*lower.AddrOf); ok && g.applies(rewrite.PlaceOfAddress, address) {
 			return g.direct(a.X)
 		}
 	case *lower.VecElem: // which lies in memory as that of an array
@@ -33,12 +34,12 @@ func (g *Gen) direct(p lower.Place) (Mem, bool) {
 // directElem is direct for the place p, the element index of the array or the
 // vector x.
 func (g *Gen) directElem(p, x lower.Place, index lower.Expr) (Mem, bool) {
-	c, ok := index.(*lower.Const)
+	n, ok := g.distance(index, lower.Sizeof(p.Type()))
 	if !ok {
 		return Mem{}, false
 	}
 	m, ok := g.direct(x)
-	return m.near(int64(c.Bits)*lower.Sizeof(p.Type()), ok)
+	return m.near(n, ok)
 }
 
 // at returns the address that lies n bytes behind m, which is near.
@@ -144,7 +145,9 @@ func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 				return MemB(r, 0), true
 			}
 		case *lower.AddrOf:
-			return g.semi(ptr.X, r)
+			if g.applies(rewrite.PlaceOfAddress, address) {
+				return g.semi(ptr.X, r)
+			}
 		case *lower.Convert: // from one pointer type to another
 			if load, ok := ptr.X.(*lower.Load); ok && classOf(load.Type()) == classInt && width(load.Type()) == W64 {
 				if m, ok := g.direct(load.X); ok {
@@ -160,12 +163,12 @@ func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 // semiElem is semi for the place p, the element index of the array or the
 // vector x.
 func (g *Gen) semiElem(p, x lower.Place, index lower.Expr, r Reg) (Mem, bool) {
-	c, ok := index.(*lower.Const)
+	n, ok := g.distance(index, lower.Sizeof(p.Type()))
 	if !ok {
 		return Mem{}, false
 	}
 	m, ok := g.semi(x, r)
-	return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
+	return m.at(n), ok
 }
 
 // addr returns the address of any place. It may use rax, rcx and r11 for it, and
@@ -179,7 +182,7 @@ func (g *Gen) addr(p lower.Place) Mem {
 		return g.far(g.addr(p.X), lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
 
 	case *lower.Deref:
-		if a, ok := p.Ptr.(*lower.AddrOf); ok {
+		if a, ok := p.Ptr.(*lower.AddrOf); ok && g.applies(rewrite.PlaceOfAddress, address) {
 			return g.addr(a.X)
 		}
 		// An element of a slice: the pointer and the index stay apart.
@@ -206,8 +209,8 @@ func (g *Gen) addr(p lower.Place) Mem {
 func (g *Gen) addrElem(p, x lower.Place, index lower.Expr) Mem {
 	b := &g.Buf
 	size := lower.Sizeof(p.Type())
-	if c, ok := index.(*lower.Const); ok {
-		return g.far(g.addr(x), int64(c.Bits)*size)
+	if n, ok := g.distance(index, size); ok {
+		return g.far(g.addr(x), n)
 	}
 	if g.simple(index) {
 		// The index changes rcx alone, and comes second.
@@ -240,24 +243,22 @@ func (g *Gen) scaled(m Mem, r Reg, size int64) Mem {
 	case 1, 2, 4, 8:
 		return MemBI(m.Base, r, uint8(size), m.Disp)
 	case 0:
-		return m
+		if _, ok := g.Rules.Apply(rewrite.OffsetOfNothing, address, 0, 0); ok {
+			return m
+		}
 	}
-	g.times(r, size)
+	g.times(r, lower.IntType, size)
 	return MemBI(m.Base, r, 1, m.Disp)
 }
 
-// times multiplies the 64 bits in r by n.
-func (g *Gen) times(r Reg, n int64) {
+// times multiplies the 64 bits in r by n. The bits above those of the type t do
+// not count.
+func (g *Gen) times(r Reg, t lower.Type, n int64) {
 	b := &g.Buf
+	shift, isPower := g.ruled(rewrite.MultiplyPower, t, uint64(n))
 	switch {
-	case n > 0 && n&(n-1) == 0:
-		shift := uint8(0)
-		for n>>shift > 1 {
-			shift++
-		}
-		if shift > 0 {
-			b.ShiftI(SHL, W64, r, shift)
-		}
+	case isPower:
+		g.shiftLeft(r, shift)
 	case n >= math.MinInt32 && n <= math.MaxInt32:
 		b.ImulRRI(W64, r, r, int32(n))
 	default:

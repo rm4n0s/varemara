@@ -49,7 +49,7 @@ func (g *generator) function(f *lower.Func) {
 	if g.strict {
 		c := *f
 		c.Body = g.body(f)
-		f = strictFunc(&c)
+		f = strictFunc(&c, g.rules)
 		if !callsTwice(whole.Body) {
 			volatileFrom = len(f.Locals)
 		}

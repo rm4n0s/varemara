@@ -49,11 +49,11 @@ func (l *lowerer) makeDynamic(e *ast.CallExpr, dyn *types.Dynamic, pair bool) []
 	ops := l.operands(e.Args[1:], kinds)
 	n := Expr(intConst(0))
 	if len(rest) > 0 {
-		n = l.reuse(toInt(ops[0]))
+		n = l.reuse(l.toInt(ops[0]))
 	}
 	c := n
 	if len(rest) == 2 {
-		c = l.reuse(toInt(ops[1]))
+		c = l.reuse(l.toInt(ops[1]))
 	}
 	var a Expr
 	if arg != nil {
@@ -199,15 +199,13 @@ func (l *lowerer) lengthStmt(lhs, rhs ast.Expr) bool {
 			place = l.settlePlace(place)
 		}
 	}
-	n := l.reuse(toInt(l.expr(s.High)))
+	n := l.reuse(l.toInt(l.expr(s.High)))
 	if slot != nil {
 		place = &Deref{Ptr: l.temp(&AddrOf{X: slot.place()})}
 	}
-	c, isConst := n.(*Const)
-	if zero := isConst && c.Bits == 0; !l.opts.NoBoundsCheck && !zero {
-		// Zero is above no capacity, and needs no comparison.
+	if !l.opts.NoBoundsCheck && !l.neverAbove(n) {
 		capacity := l.reuse(&Load{X: &FieldOf{X: place, Index: dynCap}})
-		l.emit(&If{At: l.pos, Cond: &Binary{Op: Gt, X: toUint(n), Y: toUint(capacity)}, Then: []Stmt{
+		l.emit(&If{At: l.pos, Cond: &Binary{Op: Gt, X: l.toUint(n), Y: l.toUint(capacity)}, Then: []Stmt{
 			&Panic{At: l.pos, Kind: SliceOutOfRange, Args: []Expr{intConst(0), n, capacity}},
 		}})
 	}

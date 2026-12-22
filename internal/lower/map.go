@@ -295,7 +295,7 @@ func (l *lowerer) makeMap(e *ast.CallExpr, mt *types.Map, pair bool) []Expr {
 	ops := l.operands(e.Args[1:], kinds)
 	hint := Expr(intConst(0))
 	if len(rest) > 0 {
-		hint = toInt(ops[0])
+		hint = l.toInt(ops[0])
 	}
 	var a Expr
 	if arg != nil {

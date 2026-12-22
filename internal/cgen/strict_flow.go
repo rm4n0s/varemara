@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -48,8 +49,8 @@ type while struct {
 //
 // What every way out of the function does last, the leaving of the frame and
 // the deferred calls that all of them run, stands once, before that Return.
-func strictFunc(f *lower.Func) *lower.Func {
-	w := &flow{left: map[*lower.Label]*lower.Local{}, asked: map[*lower.Local]bool{}}
+func strictFunc(f *lower.Func, rules rewrite.Table) *lower.Func {
+	w := &flow{rules: rules, left: map[*lower.Label]*lower.Local{}, asked: map[*lower.Local]bool{}}
 	returns := returnsOf(f.Body, nil)
 	n := len(f.Body)
 	var last *lower.Return // the Return at the end of the body
@@ -111,6 +112,7 @@ func strictFunc(f *lower.Func) *lower.Func {
 
 // A flow is the rewriting of one function.
 type flow struct {
+	rules  rewrite.Table
 	left   map[*lower.Label]*lower.Local // the flag of each label that a Break names
 	done   *lower.Local                  // the flag of the Return statements, or nil
 	result *lower.Local                  // the variable that they store their value in, or nil
@@ -209,7 +211,7 @@ func (w *flow) stmt(s lower.Stmt) ([]lower.Stmt, []*lower.Local) {
 			// The loop of a condition starts with the test that leaves it.
 			if test, ok := in[0].(*lower.If); ok && len(test.Then) == 1 && len(test.Else) == 0 {
 				if b, ok := test.Then[0].(*lower.Break); ok && b.Label == s.Label {
-					until, in = negate(test.Cond), in[1:]
+					until, in = w.negate(test.Cond), in[1:]
 				}
 			}
 		}
@@ -317,18 +319,20 @@ func without(list []*lower.Local, flag *lower.Local) []*lower.Local {
 
 // negate returns the condition that is true when cond is false. The opposite
 // of a comparison of floats is no comparison: with a NaN both are false.
-func negate(cond lower.Expr) lower.Expr {
+func (w *flow) negate(cond lower.Expr) lower.Expr {
 	switch e := cond.(type) {
 	case *lower.Unary:
 		if e.Op == lower.Not {
-			return e.X
+			if _, ok := w.rules.Apply(rewrite.NotNot, condition, 0, 0); ok {
+				return e.X
+			}
 		}
 	case *lower.Binary:
 		opposite := map[lower.Op]lower.Op{
 			lower.Eq: lower.Ne, lower.Ne: lower.Eq, lower.Lt: lower.Ge, lower.Ge: lower.Lt, lower.Le: lower.Gt, lower.Gt: lower.Le,
 		}
-		_, isFloat := e.X.Type().(*lower.Float)
-		if op, ok := opposite[e.Op]; ok && !isFloat {
+		op := opposite[e.Op]
+		if _, ok := w.rules.Apply(rewrite.NotCompare, rewrite.Variant{T: lower.RuleType(e.X.Type()), Cmp: e.Op.Rule()}, 0, 0); ok {
 			turned := *e
 			turned.Op = op
 			return &turned

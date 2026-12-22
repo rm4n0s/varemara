@@ -34,10 +34,10 @@ func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.U
 }
 
 // CompileUnitWith is CompileUnit with the options that a unit has: CPU, Debug,
-// Checked and Linking.
+// Checked, Rules and Linking.
 func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 	l := newLinker()
-	l.unit, l.cpu, l.debug, l.checked = true, opts.CPU, opts.Debug, opts.Checked
+	l.unit, l.cpu, l.debug, l.checked, l.rules = true, opts.CPU, opts.Debug, opts.Checked, opts.Rules
 	l.number(p)
 	objects, err := l.addFeatures(p, Objects{}, 0, "")
 	if err != nil {

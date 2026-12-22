@@ -7732,3 +7732,20 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **One reading of `objdump` is wrong** and is passed over: it takes the numbers 2 and 3 behind `pclmulqdq` for 16 and 17.
 
 **If you choose otherwise.** The golden file could have every instruction; `TestAllGolden` would write `line(...)` for each.
+
+## 948. The rewrite rules (2026-12-22, step 29.5)
+
+**The question.** The step asks for every place where the code of an operation depends on a constant or on the operation beside it, in one table that the backends ask, with a proof for each rule. The lowering has such places too, before there is any lowered form: it leaves out the check of a constant index, of a constant divisor and of a constant count of a shift. SPEC §22.6 says that the checked mode uses no rule at all.
+
+**What I chose.**
+- **The lowering asks the same table, and in the checked mode only the backends go without rules.** The sentence of §22.6 is there so that the validator needs no rule, and it starts at the lowered form. I first turned the rules off in the lowering too, and took that back: the tests of `crypto/sha3` through gcc took 162 seconds in place of 105, since each of its constant indexes and shifts got a check, and ran into the limit of five minutes on a busy machine; and such a check (`3 == 0` before `x / 3`) is a condition that is never true, which no test can cover (§22.3). SPEC §22.6 says it so now. All 608 test programs passed that way as well.
+- **The table proves the condition and not only the rule.** A place asks with its constants; the table works the condition out for them, and with it the constant that the rule derives (the 3 of a multiplication by 8). A mistake in the function that derives it loses a rewrite and nothing else.
+- **The files for `z3` are written from the rules**, and a test compares them. The step has them written by hand; then a rule and its file could say two things.
+- **The powers of two are proved one by one**, 124 questions for a division: with an unknown power of two of 64 bits `z3` does not end.
+- **A proof with every value up to 2^21 cases**, and not up to 2^32, since the solver answers for all types in three seconds. The types of 8 bits have both.
+- **What is a rule and what is a form** is drawn as the step says; the places that I took for forms are a table at the end of `REWRITES.md`, each with its reason: the numbers in an instruction, the addresses, a constant that is put into a register, and what is decided from a whole function (a variable that need not start as zero, a parameter that is not copied, the control flow of strict C).
+- **Strict C cannot do without its rules**: a C compiler warns about a comparison that is always true, and the warnings are errors. The checked mode has other C for that (QUESTIONS 946).
+
+**Two mistakes that the reading found**, both fixed before this step with a test program each: a slice of a constant string with bounds that are variables (`"hello"[low:high]`) was never checked and read the memory behind the string, with every backend, since step 4.6; and the native backend took the wrong place for a field or a constant index two gigabytes or more behind the start of a variable.
+
+**If you choose otherwise.** `o.Rules.Off = true` in `checkedOptions` of `internal/build/checked.go` is the one line that takes the rules out of the lowering in the checked mode; the programs do the same with it.

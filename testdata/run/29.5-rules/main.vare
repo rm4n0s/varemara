@@ -1,0 +1,142 @@
+// Every operation that the compiler replaces by another one (SPEC §22.6,
+// docs/qualification/REWRITES.md), with the values at the limits of its types.
+// What stands above the function vectors is Go as well, and prints the same
+// there.
+package main
+
+import (
+	"fmt"
+	"simd"
+)
+
+type Empty struct{}
+
+type Pair struct {
+	a int32
+	b float64
+}
+
+func multiply(x int, y int8, z uint32) (int, int, int, int, int8, int8, uint32, uint32) {
+	return x * 0, x * 1, x * 8, x * -1, y * 4, y * -128, z * 64, z * (1 << 31)
+}
+
+func large(x int, y uint64) (int, int, uint64, uint64) {
+	return x * (1 << 62), x * (-1 << 63), y * (1 << 63), y / (1 << 63)
+}
+
+func divide(x uint8, y uint64) (uint8, uint8, uint8, uint64, uint64, uint64, uint64) {
+	return x / 1, x / 16, x % 16, y / 1024, y % 1024, y % (1 << 40), y % 1
+}
+
+func divideSigned(x int8, y int) (int8, int8, int8, int, int, int, int) {
+	return x / 4, x / -1, x % -1, y / 1000, y % 1000, y / -1, y % -8
+}
+
+func shift(x int8, y uint16, z int) (int8, int8, int8, int8, uint16, uint16, uint16, int, int) {
+	return x << 0, x << 7, x << 8, x >> 100, y >> 0, y >> 15, y >> 16, z << 63, z >> 64
+}
+
+func compare(x int, b bool) (bool, bool, bool, bool, bool, bool) {
+	return x == 0, x < 0, x >= 0, 0 < x, !b, !(x == 0)
+}
+
+func foregone(x uint8, y int8, z float32, p *int) (bool, bool, bool, bool, bool, bool, bool) {
+	v := x
+	return int(x) < 256, int(x) == 300, uint(x) >= 0, int(y) > 127, float64(z) == 0.1, 0.1 != float64(z), &v == nil
+}
+
+func itself(x int, y Pair) (int, bool, Pair) {
+	x = x
+	y = y
+	return x, x == x, y
+}
+
+func smallest(x float64) (float64, float64) { return min(x, 0), max(x, 0) }
+
+func either(x int, n *int) {
+	if x == 1 {
+		*n = 2
+	} else {
+		*n = 2
+	}
+}
+
+func choose(a, b, c bool) int {
+	n := 0
+	if !a {
+		n += 1
+	}
+	if a && b || c {
+		n += 2
+	}
+	if !(a == b) {
+		n += 4
+	}
+	for !b {
+		n += 8
+		b = true
+	}
+	if true {
+		n += 16
+	}
+	return n
+}
+
+func elements(list []int32, all *[8]Pair, i int) (int32, int32, float64, int) {
+	x := all[5]
+	(*&x).a += list[0]
+	*&x.b *= 2
+	nothing := make([]Empty, 9)
+	defer free(nothing)
+	p, q := &nothing[i], &nothing[1]
+	*p = *q
+	return list[3], x.a, x.b, len(list[2:5]) + cap(list[0:2]) + len(all[1:4]) + len("constant"[2:6])
+}
+
+func bounds(list []int32, low, high int) int { return len(list[low:high]) + len(list[low:]) }
+
+func same(x, y Pair) int {
+	if x == y {
+		return 1
+	}
+	return 2
+}
+
+func half(x float64) (float64, float64) { return x + 0, x * 0.5 }
+
+func main() {
+	for _, x := range []int{0, 1, -1, 77, -1 << 63, 1<<63 - 1} {
+		fmt.Println(multiply(x, int8(x), uint32(x)))
+		fmt.Println(large(x, uint64(x)))
+		fmt.Println(divide(uint8(x), uint64(x)))
+		fmt.Println(divideSigned(int8(x), x))
+		fmt.Println(shift(int8(x), uint16(x), x))
+		fmt.Println(compare(x, x > 0))
+		fmt.Println(foregone(uint8(x), int8(x), float32(x), nil))
+		fmt.Println(itself(x, Pair{int32(x), 1.5}))
+	}
+	fmt.Println(smallest(-2.5))
+	fmt.Println(smallest(2.5))
+	n := 0
+	either(1, &n)
+	fmt.Println(n)
+	for i := range 8 {
+		fmt.Print(choose(i&1 != 0, i&2 != 0, i&4 != 0), " ")
+	}
+	fmt.Println()
+	list := []int32{10, 11, 12, 13, 14, 15}
+	var all [8]Pair
+	all[5] = Pair{3, 4.5}
+	fmt.Println(elements(list, &all, 7))
+	fmt.Println(bounds(list, 1, 4))
+	fmt.Println(half(0.1))
+	fmt.Println(same(all[5], all[5]), same(all[5], all[4]), same(Pair{3, 1}, Pair{3, 2}))
+	vectors()
+}
+
+func vectors() {
+	x := simd.I32x4{1, -2, 3, -1 << 31}
+	fmt.Println(x<<33, x>>31, x>>32, x>>99, x<<4)
+	ones := simd.I32x4{-1, -1, -1, -1}
+	fmt.Println(x^ones, x&simd.I32x4{}, simd.I64x2{5, -5}>>300)
+}
