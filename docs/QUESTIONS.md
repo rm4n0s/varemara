@@ -8382,3 +8382,16 @@ A debugger that is started somewhere else than in the directory of the module no
 - **The files that `-keep` keeps are outputs**, with the C and the lowered form.
 
 **If you choose otherwise.** `manifestCommand` in `cmd/varemara/manifest.go` and `Result.Manifest` in `internal/build/manifest.go` are the two places. The parts of gcc could be hashed too (`gcc -print-prog-name=cc1`), which clang answers in its own way.
+
+## 1305. How the two toolchains are compared (2026-12-22, step 32.5)
+
+**The question.** The script builds every test program with three compilers and both backends. The step does not say what counts as a second toolchain in the test, over how many programs the test runs, what happens with a program that one compiler builds and another refuses, or why a C compiler should run when only the C files are compared.
+
+**What I chose.**
+- **The C files are compared and no C compiler runs**: a script that does nothing stands in its place (`-cc`). What gcc makes of one file is a question about gcc, and step 32.1 has it. A native program that uses C is still linked by the real one.
+- **A program that one compiler refuses and another builds is a difference**, and one that all refuse is counted in a line of its own (a program that the native backend does not have, or that needs a flag).
+- **The test runs over the thirty programs of `cmd/mutants/programs.txt`** (`-programs`), and the run over all of them is in the proof of the step and is one command.
+- **The two versions must differ** in the test: a `VAREMARA_GO2` that names the toolchain of `go` fails it.
+- **On this machine** there are three: `go` is go1.27.3; `go1.27.0` is in the path since 2026-12-12 and is what the test finds by itself; and the cache of the Go command has a complete go1.27.4 from an earlier download, which `VAREMARA_GO2` named for the run over every program. Nothing was fetched. A machine without a second one compares the build without Go's optimizer, and the test says so.
+
+**If you choose otherwise.** With `-cc gcc` in `program()` of the script, the executables through C can be compared too, for about four times the time.

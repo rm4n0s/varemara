@@ -1,0 +1,123 @@
+Step 32.5: two toolchains
+=========================
+
+1. The toolchains of this machine: the command go, go1.27.0, which is in the path,
+   and one in the module cache of the Go command, from an earlier download, which
+   VAREMARA_GO2 names. Nothing was fetched (GOTOOLCHAIN=local):
+
+   $ go version
+   go version go1.27.3 linux/amd64
+   $ go1.27.0 version
+   go version go1.27.0 linux/amd64
+   $ $VAREMARA_GO2 version
+   go version go1.27.4 linux/amd64
+
+2. Every program of testdata/run and of examples, by three compilers and both
+   backends (scripts/ddc.sh -jobs 6 go $VAREMARA_GO2):
+
+   compiler A: go1.27.3, sha256 64edbf123d7bdf19e581407b1b8037be8910a488853aece6b8f7fc49849e99bc
+   compiler B: go1.27.4, sha256 a67afe5bccbc3c759b2285fac33054e9e7c1f95eb031f0ca351625bae68f6ea5
+   compiler A without Go's optimizer: go1.27.3 -gcflags=all=-N -l, sha256 1d053277d487b62ddba522083214f33824846f996476b82e74b0f49b52bec7a9
+   programs: 621   files compared: 1498 (native executables, C files)   different: 0
+
+3. The tests: with VAREMARA_GO2, without it (go1.27.0 is found), and without a
+   second toolchain in the path:
+
+   compiler A: go1.27.3, sha256 64edbf123d7bdf19e581407b1b8037be8910a488853aece6b8f7fc49849e99bc
+   compiler B: go1.27.4, sha256 a67afe5bccbc3c759b2285fac33054e9e7c1f95eb031f0ca351625bae68f6ea5
+   compiler A without Go's optimizer: go1.27.3 -gcflags=all=-N -l, sha256 1d053277d487b62ddba522083214f33824846f996476b82e74b0f49b52bec7a9
+   programs: 30   files compared: 65 (native executables, C files)   different: 0
+   --- PASS: TestTwoToolchains
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+   compiler A: go1.27.3, sha256 64edbf123d7bdf19e581407b1b8037be8910a488853aece6b8f7fc49849e99bc
+   compiler B: go1.27.0, sha256 42d8dd1d98b82153a9fe69c98bec2ca25f8b79915d773e6f040ca090625b1d49
+   compiler A without Go's optimizer: go1.27.3 -gcflags=all=-N -l, sha256 1d053277d487b62ddba522083214f33824846f996476b82e74b0f49b52bec7a9
+   programs: 30   files compared: 65 (native executables, C files)   different: 0
+   --- PASS: TestTwoToolchains
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+   compiler A: go1.27.3, sha256 64edbf123d7bdf19e581407b1b8037be8910a488853aece6b8f7fc49849e99bc
+   compiler A without Go's optimizer: go1.27.3 -gcflags=all=-N -l, sha256 1d053277d487b62ddba522083214f33824846f996476b82e74b0f49b52bec7a9
+   programs: 30   files compared: 65 (native executables, C files)   different: 0
+   no second Go toolchain (set VAREMARA_GO2): only the build without Go's optimizer was compared
+   --- PASS: TestTwoToolchains
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+   --- PASS: TestTwoToolchainsDiffer
+       --- PASS: TestTwoToolchainsDiffer/nothing
+       --- PASS: TestTwoToolchainsDiffer/a_byte_of_a_native_program
+       --- PASS: TestTwoToolchainsDiffer/a_line_of_a_file_of_C
+       --- PASS: TestTwoToolchainsDiffer/a_file_of_C_more
+       --- PASS: TestTwoToolchainsDiffer/a_program_that_it_does_not_build
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+4. Changes that a test must notice, each taken back afterwards:
+
+   a) the executables are not compared
+   scripts/ddc.sh
+     - find native c -type f
+     + find c -type f
+   $ go test ./internal/e2e -run TestTwoToolchainsDiffer -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestTwoToolchainsDiffer 
+          --- FAIL: TestTwoToolchainsDiffer/a_byte_of_a_native_program 
+              ddc_test.go:165: exit code 0, want 1 (<nil>)
+          --- FAIL: TestTwoToolchainsDiffer/a_program_that_it_does_not_build 
+              ddc_test.go:165: exit code 1, want 1 (exit status 1)
+
+   b) the files of C are not compared
+   scripts/ddc.sh
+     - find native c -type f
+     + find native -type f
+   $ go test ./internal/e2e -run TestTwoToolchainsDiffer -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestTwoToolchainsDiffer 
+          --- FAIL: TestTwoToolchainsDiffer/a_line_of_a_file_of_C 
+              ddc_test.go:165: exit code 0, want 1 (<nil>)
+          --- FAIL: TestTwoToolchainsDiffer/a_file_of_C_more 
+
+   c) only the files of the first compiler are looked at
+   scripts/ddc.sh
+     - done < <(cd "$out" && for letter in $letters; do
+     + done < <(cd "$out" && for letter in A; do
+   $ go test ./internal/e2e -run TestTwoToolchainsDiffer -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestTwoToolchainsDiffer 
+          --- FAIL: TestTwoToolchainsDiffer/a_file_of_C_more 
+              ddc_test.go:165: exit code 0, want 1 (<nil>)
+
+   d) a program that one compiler refuses is not told
+   scripts/ddc.sh
+     - echo "refuses $way/$name $letter"
+     + :
+   $ go test ./internal/e2e -run TestTwoToolchainsDiffer -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestTwoToolchainsDiffer 
+          --- FAIL: TestTwoToolchainsDiffer/a_program_that_it_does_not_build 
+              ddc_test.go:165: exit code 1, want 1 (exit status 1)
+
+   e) the exit code is 0 whatever differs
+   scripts/ddc.sh
+     - [ "$different" = 0 ] && [ "$refuses" = 0 ] || exit 1
+     + exit 0
+   $ go test ./internal/e2e -run TestTwoToolchainsDiffer -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestTwoToolchainsDiffer 
+          --- FAIL: TestTwoToolchainsDiffer/a_byte_of_a_native_program 
+              ddc_test.go:165: exit code 0, want 1 (<nil>)
+          --- FAIL: TestTwoToolchainsDiffer/a_line_of_a_file_of_C 
+          --- FAIL: TestTwoToolchainsDiffer/a_file_of_C_more 
+          --- FAIL: TestTwoToolchainsDiffer/a_program_that_it_does_not_build 
+
+   f) the third compiler has the optimizer of Go
+   scripts/ddc.sh
+     - compiler PLAIN "$goA" "all=-N -l"
+     + compiler PLAIN "$goA" ""
+   $ go test ./internal/e2e -run TestTwoToolchains$ -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestTwoToolchains 
+          ddc_test.go:72: 
+          ddc_test.go:84: the compilers "A without Go's optimizer" and "A" are the same file
+          ddc_test.go:100: no second Go toolchain (set VAREMARA_GO2): only the build without Go's optimizer was compared
+

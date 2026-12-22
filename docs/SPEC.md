@@ -2757,12 +2757,13 @@ $ ssh-keygen -Y verify -f allowed_signers -I varemara-release -n varemara -s SHA
 Good "varemara" signature for varemara-release with ED25519 key SHA256:…
 ```
 
-**Two toolchains.** The compiler is written in Go, so the Go toolchain could put a mistake, or something worse, into it. `scripts/ddc.sh` builds the compiler with two Go toolchains, lets both compilers build every test program with both backends, and compares what they wrote, byte for byte.<!--VR-2107 front-->
+**Two toolchains.** The compiler is written in Go, so the Go toolchain could put a mistake, or something worse, into it. `scripts/ddc.sh` builds the compiler with two Go toolchains, lets both compilers build every test program with both backends, and compares what they wrote, byte for byte.<!--VR-2107 front--> A line names each file that differs, with its program and its compiler, and the exit code is then 1; so it is when one of the compilers builds a program that another refuses. Without a second toolchain the script compares the build without Go's optimizer alone, and says so.<!--VR-3272 front-->
 
 ```
 $ scripts/ddc.sh go1.27.3 go1.28.0
 compiler A: go1.27.3, sha256 9b1d…
 compiler B: go1.28.0, sha256 c04e…
+compiler A without Go's optimizer: go1.27.3 -gcflags=all=-N -l, sha256 51aa…
 programs: 437   files compared: 874 (native executables, C files)   different: 0
 ```
 
