@@ -64,7 +64,10 @@ func (l *lowerer) stringSlice(e *ast.SliceExpr) Expr {
 	// 0 <= low <= high <= len, each as one comparison without a sign. A
 	// bound that is left out needs none, and neither do the constant
 	// bounds of a constant string, which the checker compared.
-	if !l.opts.NoBoundsCheck && l.constLen(e.X) < 0 {
+	_, lowKnown := low.(*Const)
+	_, highKnown := high.(*Const)
+	compared := l.constLen(e.X) >= 0 && lowKnown && (highKnown || e.High == nil)
+	if !l.opts.NoBoundsCheck && !compared {
 		low, high, length = l.reuse(low), l.reuse(high), l.reuse(length)
 		var cond Expr
 		above := func(x, limit Expr) {

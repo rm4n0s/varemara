@@ -1,0 +1,18 @@
+// A part of a constant string whose bounds are variables: they are compared
+// as those of any other string.
+// covers: VR-0086 VR-0501 VR-1595
+package main
+
+import "fmt"
+
+func part(low, high int) string { return "hello"[low:high] }
+
+func from(low int) string { return "hello"[low:] }
+
+func to(high int) string { return "hello"[:high] }
+
+func main() {
+	fmt.Println(part(1, 3), from(4), to(2), "hello"[1:4])
+	fmt.Println(len(part(5, 5)), len(from(5)), len(to(0)))
+	fmt.Println(len(part(2, 9)))
+}
