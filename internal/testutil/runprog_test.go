@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -389,5 +390,67 @@ func TestThreadVariant(t *testing.T) {
 	// So the comparison with a program that expects no report fails.
 	if diffs := Compare(Expectation{Output: []byte("counted\n")}, got); len(diffs) != 2 {
 		t.Errorf("a report of the thread sanitizer gives %d differences, want 2 (the exit code and the standard error output): %q", len(diffs), diffs)
+	}
+}
+
+// TestCompilerBuildArgs: the compiler of the tests is built with Go's
+// counters of statements only when coverage asks for them (step 27.7).
+// covers: VR-1944
+func TestCompilerBuildArgs(t *testing.T) {
+	tests := []struct {
+		name  string
+		cover bool
+		want  []string
+	}{
+		{"plain", false, []string{"build", "-o", "/tmp/v", "cmd"}},
+		{"with counters", true, []string{"build", "-cover", "-covermode=set", "-o", "/tmp/v", "cmd"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := compilerBuildArgs(tt.cover, "/tmp/v", "cmd"); !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCoverWrapper: the script that starts the compiler of the tests with the
+// directory of the counters that scripts/coverage.sh gave, whatever GOCOVERDIR
+// go test gave the test (step 27.7), runs the compiler with its arguments and
+// that directory, also when the paths have spaces and quotes.
+// covers: VR-1944
+func TestCoverWrapper(t *testing.T) {
+	tests := []struct {
+		name, dir string
+	}{
+		{"plain", "counters"},
+		{"spaces and quotes", "the counters' dir"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			dir := filepath.Join(tmp, tt.dir)
+			binary := filepath.Join(tmp, "it's here", "varemara")
+			if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// A compiler that prints its arguments and the directory.
+			if err := os.WriteFile(binary, []byte("#!/bin/sh\necho \"$GOCOVERDIR|$1|$2\"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			script := filepath.Join(tmp, "wrapper")
+			if err := os.WriteFile(script, []byte(coverWrapper(dir, binary)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(script, "build", "a b")
+			cmd.Env = append(os.Environ(), "GOCOVERDIR=/elsewhere")
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := dir + "|build|a b\n"; string(out) != want {
+				t.Errorf("got %q, want %q", out, want)
+			}
+		})
 	}
 }

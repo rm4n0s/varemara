@@ -176,14 +176,32 @@ func runsThreadSanitizer(t testing.TB, cc string) bool {
 
 // BuildCompiler builds the command varemara into a temporary directory
 // of the test and returns its path. The test must run inside the module
-// of the compiler.
+// of the compiler. When the variable VAREMARA_TEST_COVER of the environment
+// is 1 (scripts/coverage.sh, SPEC §22.3) the compiler is built with Go's
+// counters of statements, and writes them where GOCOVERDIR says. go test -cover
+// gives the program of a test a GOCOVERDIR of its own, in a directory that it
+// removes, and every command that the test starts inherits it; so when
+// VAREMARA_TEST_COVERDIR names a directory, the path returned is that of a
+// script that starts the compiler with GOCOVERDIR set to it (coverWrapper).
 func BuildCompiler(t testing.TB) string {
 	t.Helper()
 	const command = "github.com/rm4n0s/varemara/cmd/varemara"
-	path := filepath.Join(t.TempDir(), "varemara")
-	cmd := exec.Command("go", "build", "-o", path, command)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "varemara")
+	cover := os.Getenv(coverVariable) == "1"
+	counters := os.Getenv(coverDirVariable)
+	binary := path
+	if cover && counters != "" {
+		binary = filepath.Join(dir, "bin", "varemara")
+	}
+	cmd := exec.Command("go", compilerBuildArgs(cover, binary, command)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build of the compiler: %v\n%s", err, out)
+	}
+	if binary != path {
+		if err := os.WriteFile(path, []byte(coverWrapper(counters, binary)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// "go test" keeps the result of a test until something that the test
 	// looked at has changed. The test itself is not all of the compiler, even
@@ -200,6 +218,31 @@ func BuildCompiler(t testing.TB) string {
 		}
 	}
 	return path
+}
+
+// coverVariable is the variable of the environment that asks BuildCompiler
+// for a compiler with Go's counters of statements, and coverDirVariable the
+// one with the directory that they go to.
+const (
+	coverVariable    = "VAREMARA_TEST_COVER"
+	coverDirVariable = "VAREMARA_TEST_COVERDIR"
+)
+
+// coverWrapper is the script that starts the compiler at binary, with its
+// arguments, and with the variable GOCOVERDIR set to dir.
+func coverWrapper(dir, binary string) string {
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	return "#!/bin/sh\nGOCOVERDIR=" + quote(dir) + " exec " + quote(binary) + " \"$@\"\n"
+}
+
+// compilerBuildArgs are the arguments of go that build the compiler command
+// into path, with the counters of statements (in the mode set, which says
+// whether a statement ran) when cover is true.
+func compilerBuildArgs(cover bool, path, command string) []string {
+	if cover {
+		return []string{"build", "-cover", "-covermode=set", "-o", path, command}
+	}
+	return []string{"build", "-o", path, command}
 }
 
 // callsC reports whether a file of the program in dir declares a function of

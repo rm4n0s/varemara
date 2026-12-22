@@ -5877,3 +5877,53 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Memory (the owner's rule):** none: no code of Varemara changed, only comments of tests and new programs that do not compile.
 - **Checks:** gofmt ✅ · go vet ./... ✅ · golangci-lint run ✅ (0 issues) · `go generate ./std ./tools` ✅ (no diff) · `go test -race ./cmd/reqtrace` ✅ · `go test ./internal/types -run TestErrorFiles` ✅ (46 s) · `go test ./internal/frontcompat -run 'TestErrorPrograms|TestAST$|TestTypesLoad'` ✅ (3 min 36 s) · the whole run above (every package, `internal/e2e` in the two parts; the `.vare` tests natively, with gcc and clang, sanitized and optimized, through `TestVaremaraTests`) ✅ but for `TestToolPackage`, which is M45's and passes after its fix · `go test ./docs` ✅ (1 min 36 s) · `scripts/trace.sh -from` exit 0. Each under `capped`. **Not run:** `go test -race ./...` as one command (the run above is without `-race`; the last commit of M27 has it).
 - **Deviations and follow-ups:** (1) `open.tsv` has 2,240 lines whose reason is not one that the step allows, "no test names it yet" (QUESTIONS 1007). (2) The tests of §27.4 (the sanitizer and the allocators) are Go tests of `internal/e2e`, which the report counts for the front end, so the rules `c` of §27.4 are open although the tests exist; a way for a Go test to say its backend would close them. (3) The steps of M27 were moved onto M45 in this step: step 27.3 marks the text that M45 added, and the two rules of step 27.5 have new numbers.
+
+## 27.7 Coverage of the compiler's own code
+
+- **Date:** 2026-12-22
+- **Branch:** feat/step-27.7-coverage, above step 27.6.
+- **Summary:** `scripts/coverage.sh [-module DIR] [-floor FILE] [-write-floors] [-counters DIR | -from DIR]` measures the share of the statements of each package of `internal/`, `cmd/` and `check/` that the tests run (SPEC §22.3): `go test -cover -covermode=set ./...` with `-test.gocoverdir`, and with `VAREMARA_TEST_COVER=1` and `VAREMARA_TEST_COVERDIR`, so that `testutil.BuildCompiler` builds the compiler of the tests that run it (`internal/e2e`, `internal/frontcompat`, `docs`) with `go build -cover` and starts it through a small script that sets `GOCOVERDIR` to the script's directory (`go test -cover` gives each program of tests a `GOCOVERDIR` of its own, which the commands that it starts inherit and which is removed with the test: the first run of the step wrote the compiler's counters there, in memory, and was stopped). The counters are added up with `go tool covdata textfmt` and the script's own sum over the blocks (`covdata percent` writes no line end behind a package without statements). It prints each package with its share and its floor in `docs/qualification/coverage-floor.tsv`, ends with 1 for a package below its floor or without one and with 2 when a test failed, names a package two points above its floor and one of SPEC P47 under 90, and `-write-floors` writes the floors: 90 for a package of P47 that reaches it, the share rounded down for the others, never lower than a floor of the file. `-counters` keeps the counters, `-from` adds them up again: the floors were written from the counters of one run of the whole repository.
+- **Main files:** `scripts/coverage.sh` (new; `.gitignore` ignored `coverage.*`, and lets it through now), `scripts/testdata/coverage/` (the small module of its test), `internal/testutil/runprog.go` (`BuildCompiler`, `compilerBuildArgs`, `coverWrapper`), `internal/e2e/coverage_test.go` (new), `docs/qualification/{coverage-floor.tsv,README.md,open.tsv,TRACE.md}`, `scripts/README.md`.
+- **Tests:** `TestCoverageScript` (`internal/e2e`): the script on `scripts/testdata/coverage` (packages at 50%, 100% and 0%, one of them named as a package of P47 and below 90, and one outside `internal/` and `cmd/`): floors that hold, one that does not, a package without a floor, the floors written, a floor that only goes up, the counters kept and added up again, a directory of counters that is not empty, a test that fails, and the usage. `TestCompilerBuildArgs` and `TestCoverWrapper` (`internal/testutil`).
+- **Failing, then passing:** (1) Before: step 27.6 has no script and no floor (the proof). (2) Four deliberate breakages, each made, seen failing, and taken back (the proof): `-write-floors` that lowers a floor, a package below its floor let through (`TestCoverageScript`), the compiler of the tests built without the counters (`TestCompilerBuildArgs`), the script of the compiler without `GOCOVERDIR` (`TestCoverWrapper`).
+- **Memory (the owner's rule):** none: no code of Varemara changed.
+- **The run** (2026-12-22, 05:42 to 12:26, 6 h 43 min, on the tree of this step above dd27e775): `GOFLAGS='-p=4 -parallel=6' scripts/coverage.sh -counters <dir>` under a cap of 13 GB, every package of the repository, `internal/e2e` whole (`TestRun`, `TestVaremaraTests` and the rest, through the compiler with Go's counters: 75,917 files of counters, 148 MB). The one failure was `TestThreadVariant` of `internal/testutil`, which fails at random under the thread sanitizer (a known failure, not of this step); the package was tested again into the same directory and passed, and the floors were written with `scripts/coverage.sh -from <dir> -write-floors` (the proof has both). A first run was stopped after some minutes: `go test -cover` gives each program of tests a `GOCOVERDIR` of its own, which the compiler of the tests inherited, so its counters went to a temporary directory in memory; `coverWrapper` is the repair.
+- **The shares and the floors** (`docs/qualification/coverage-floor.tsv`, written by the script). Every package of SPEC P47 is above 90%, so its floor is 90 and rule 7 of the steps of M27 to M33 asks nothing: `asm` 98.8%, `cgen` 97.9%, `lexer` 99.2%, `lower` 96.2%, `native` 92.3%, `native/amd64` 98.0%, `obj` 99.6%, `parser` 99.0%, `routes` 93.7%, `types` 95.7%. A package whose files have no statement but its tests (`internal/e2e` and the packages `...compat`) has a share of 0 and the floor 0. `check/` does not exist yet.
+
+| Package | Share of statements | Floor |
+|---|---|---|
+| `cmd/portcheck` | 92.7% | 92 |
+| `cmd/portcheck/gentables` | 97.5% | 97 |
+| `cmd/reqtrace` | 93.5% | 93 |
+| `cmd/stdembed` | 95.9% | 95 |
+| `cmd/varemara` | 95.2% | 95 |
+| `internal/asm` | 98.8% | 90 |
+| `internal/ast` | 96.4% | 96 |
+| `internal/build` | 90.3% | 90 |
+| `internal/cgen` | 97.9% | 90 |
+| `internal/complexcompat` | 0.0% | 0 |
+| `internal/cpu` | 100.0% | 100 |
+| `internal/cryptocompat` | 0.0% | 0 |
+| `internal/destinycompat` | 0.0% | 0 |
+| `internal/e2e` | 0.0% | 0 |
+| `internal/errorscompat` | 0.0% | 0 |
+| `internal/frontcompat` | 0.0% | 0 |
+| `internal/lexer` | 99.2% | 90 |
+| `internal/lower` | 96.2% | 90 |
+| `internal/mathcompat` | 0.0% | 0 |
+| `internal/mod` | 96.2% | 96 |
+| `internal/native` | 92.3% | 90 |
+| `internal/native/amd64` | 98.0% | 90 |
+| `internal/obj` | 99.6% | 90 |
+| `internal/obj/dwarf` | 98.9% | 98 |
+| `internal/parser` | 99.0% | 90 |
+| `internal/routes` | 93.7% | 90 |
+| `internal/source` | 99.0% | 99 |
+| `internal/testutil` | 74.4% | 74 |
+| `internal/token` | 100.0% | 100 |
+| `internal/types` | 95.7% | 90 |
+| `internal/x509testgen` | 24.4% | 24 |
+
+- **Rules:** `VR-1944` to `VR-1946` (§22.3, the compiler's own code) have their tests and leave `open.tsv`; `TRACE.md` is written by `scripts/trace.sh -from` over the results of step 27.6's run with the tests of `internal/testutil` and `TestCoverageScript` of this step after them (the report takes the last result of a test): the front end 901 of 1,439 (898 before), and the report ends with 0.
+- **Checks:** gofmt ✅ · go vet ./... ✅ (2 s) · golangci-lint run ✅ (0 issues, 5 s) · `go generate ./std ./tools` ✅ (no diff) · `go test -race ./internal/testutil` ✅ (56 s) · `scripts/trace.sh -from` ✅ (exit 0) · `go test -race ./internal/e2e -run TestCoverageScript` ✅ (14 s) · `go test ./docs -run TestClaims` ✅ (2 s; the new script and documents have no word of SPEC §22.1) · the whole repository without `-race` in the run above ✅ but for the known `TestThreadVariant`, which passed when run again. Not run: `go test -race ./...` as one command.
+- **Deviations and follow-ups:** (1) The variable of the directory, `VAREMARA_TEST_COVERDIR`, is besides the `VAREMARA_TEST_COVER=1` of the step: the `GOCOVERDIR` that the script sets does not reach the compiler of the tests, since `go test -cover` sets one of its own. (2) The packages of P47 are named "two points above its floor" while their floor is the 90 of P47; the owner may raise them, which the rule of a floor that only goes up allows. (3) The run takes nearly 7 hours on this machine with the caps of memory, most of it `internal/e2e` (`TestVaremaraTests`, `TestTypesOutOfMemory`, `TestRun`).

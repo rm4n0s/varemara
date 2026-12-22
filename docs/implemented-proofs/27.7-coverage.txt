@@ -1,0 +1,120 @@
+Step 27.7: the coverage of the compiler's own code, and its floors
+==================================================================
+
+1. Before: step 27.6 (dd27e775) has no script and no floor.
+
+$ git ls-tree --name-only dd27e775 scripts/ docs/qualification/ | grep -c coverage
+0
+
+2. After: the script on the small module of scripts/testdata/coverage.
+
+$ printf 'package\tfloor\ncmd/whole\t48\ninternal/half\t50\ninternal/lexer\t90\ninternal/parser\t50\ninternal/untested\t0\n' > floor.tsv
+$ scripts/coverage.sh -module scripts/testdata/coverage -floor floor.tsv
+package                                    share  floor
+cmd/whole                                  50.0%     48  two points above its floor: it can be raised
+internal/half                              50.0%     50
+internal/lexer                            100.0%     90  two points above its floor: it can be raised
+internal/parser                            50.0%     50  under the 90 of SPEC P47
+internal/untested                           0.0%      0
+exit 0
+$ (internal/half at 60) scripts/coverage.sh -module scripts/testdata/coverage -floor floor.tsv | grep half
+internal/half                              50.0%     60  below its floor
+exit 1
+$ scripts/coverage.sh -module scripts/testdata/coverage -floor floor.tsv -write-floors > /dev/null; cat floor.tsv   (60 stays: a floor only goes up)
+exit 1
+package	floor
+cmd/whole	50
+internal/half	60
+internal/lexer	90
+internal/parser	50
+internal/untested	0
+
+3. The run of the repository: GOFLAGS='-p=4 -parallel=6' scripts/coverage.sh -counters DIR (under 13 GB),
+then the floors written from its counters.
+
+$ grep -c '^ok' DIR/test.txt; grep -c '^FAIL' DIR/test.txt; ls DIR | grep -c covcounters
+34
+3
+75917
+(The three lines FAIL are internal/testutil, whose TestThreadVariant failed in the run: it fails at
+random, under the thread sanitizer, and not by this step. Its tests were run again with the same
+variables into the same directory, and passed:
+$ GOCOVERDIR=DIR VAREMARA_TEST_COVER=1 VAREMARA_TEST_COVERDIR=DIR go test -count=1 -cover -covermode=set ./internal/testutil -args -test.gocoverdir=DIR
+ok  	github.com/rm4n0s/varemara/internal/testutil	35.916s	coverage: 74.4% of statements)
+$ scripts/coverage.sh -from DIR -write-floors
+package                                    share  floor
+cmd/portcheck                              92.7%     92
+cmd/portcheck/gentables                    97.5%     97
+cmd/reqtrace                               93.5%     93
+cmd/stdembed                               95.9%     95
+cmd/varemara                               95.2%     95
+internal/asm                               98.8%     90  two points above its floor: it can be raised
+internal/ast                               96.4%     96
+internal/build                             90.3%     90
+internal/cgen                              97.9%     90  two points above its floor: it can be raised
+internal/complexcompat                      0.0%      0
+internal/cpu                              100.0%    100
+internal/cryptocompat                       0.0%      0
+internal/destinycompat                      0.0%      0
+internal/e2e                                0.0%      0
+internal/errorscompat                       0.0%      0
+internal/frontcompat                        0.0%      0
+internal/lexer                             99.2%     90  two points above its floor: it can be raised
+internal/lower                             96.2%     90  two points above its floor: it can be raised
+internal/mathcompat                         0.0%      0
+internal/mod                               96.2%     96
+internal/native                            92.3%     90  two points above its floor: it can be raised
+internal/native/amd64                      98.0%     90  two points above its floor: it can be raised
+internal/obj                               99.6%     90  two points above its floor: it can be raised
+internal/obj/dwarf                         98.9%     98
+internal/parser                            99.0%     90  two points above its floor: it can be raised
+internal/routes                            93.7%     90  two points above its floor: it can be raised
+internal/source                            99.0%     99
+internal/testutil                          74.4%     74
+internal/token                            100.0%    100
+internal/types                             95.7%     90  two points above its floor: it can be raised
+internal/x509testgen                       24.4%     24
+exit 0
+$ scripts/coverage.sh -from DIR > /dev/null   (the floors as written: every package holds)
+exit 0
+
+4. Deliberate breakages, each made, seen failing, and taken back.
+
+(a) -write-floors lowers a floor that is above what was measured: TestCoverageScript fails.
+129c129
+< 				if (($1 in old) && old[$1] + 0 > f) f = old[$1] + 0
+---
+> 				if (0) f = f
+    --- FAIL: TestCoverageScript/a_floor_only_goes_up (0.59s)
+FAIL	github.com/rm4n0s/varemara/internal/e2e	3.802s
+
+(b) A package below its floor is let through: TestCoverageScript fails.
+144c144
+< 		note="  below its floor"; code=1
+---
+> 		note="  below its floor"
+    --- FAIL: TestCoverageScript/a_floor_that_does_not_hold (0.48s)
+    --- FAIL: TestCoverageScript/a_floor_only_goes_up (0.45s)
+FAIL	github.com/rm4n0s/varemara/internal/e2e	3.393s
+
+(c) The compiler of the tests is built without the counters: TestCompilerBuildArgs fails.
+243c243
+< 		return []string{"build", "-cover", "-covermode=set", "-o", path, command}
+---
+> 		return []string{"build", "-o", path, command}
+--- FAIL: TestCompilerBuildArgs (0.00s)
+    --- FAIL: TestCompilerBuildArgs/with_counters (0.00s)
+FAIL	github.com/rm4n0s/varemara/internal/testutil	0.011s
+
+(d) The script that starts the compiler does not set GOCOVERDIR: TestCoverWrapper fails.
+235c235
+< 	return "#!/bin/sh\nGOCOVERDIR=" + quote(dir) + " exec " + quote(binary) + " \"$@\"\n"
+---
+> 	return "#!/bin/sh\nexec " + quote(binary) + " \"$@\"\n"
+--- FAIL: TestCoverWrapper (0.01s)
+    --- FAIL: TestCoverWrapper/plain (0.01s)
+    --- FAIL: TestCoverWrapper/spaces_and_quotes (0.00s)
+FAIL	github.com/rm4n0s/varemara/internal/testutil	0.013s
+
+$ cmp kept copies   (all taken back)
+same

@@ -2112,9 +2112,9 @@ Written by `scripts/trace.sh` (`go run ./cmd/reqtrace report`) from `requirement
 | VR-1941 | 22.2 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
 | VR-1942 | 22.2 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
 | VR-1943 | 22.2 | front | open: no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007) |  |  |
-| VR-1944 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
-| VR-1945 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
-| VR-1946 | 22.3 | front | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |  |  |
+| VR-1944 | 22.3 | front | `internal/e2e.TestCoverageScript`, `internal/testutil.TestCompilerBuildArgs`, `internal/testutil.TestCoverWrapper` |  |  |
+| VR-1945 | 22.3 | front | `internal/e2e.TestCoverageScript` |  |  |
+| VR-1946 | 22.3 | front | `internal/e2e.TestCoverageScript` |  |  |
 | VR-1947 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
 | VR-1948 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |
 | VR-1949 | 22.3 | both |  | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) | open: waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs) |

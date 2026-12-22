@@ -7,6 +7,7 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 | `requirements.tsv` | the rules of `docs/SPEC.md` and the packages of the library with their identifiers (SPEC §22.2) | `go run ./cmd/reqtrace list` |
 | `open.tsv` | the rules in force that have no test yet for a backend that they need, each with the reason (SPEC §22.2) | by hand; `scripts/trace.sh` fails for a line whose rule has a test |
 | `TRACE.md` | each rule with the tests that cover it with the front end, the native backend and the C backend | `scripts/trace.sh` |
+| `coverage-floor.tsv` | the least share of the statements of each package of the compiler that the tests run (SPEC §22.3) | `scripts/coverage.sh -write-floors` |
 | `claims-allowed.tsv` | the sentences that have one of the words of SPEC §22.1 and claim nothing, each with its reason | by hand: `go test ./docs -run TestClaims` lists the sentences that it lacks |
 
 ## `requirements.tsv`
@@ -58,3 +59,11 @@ A variant whose name starts with `native` is of the native backend, one whose na
 ## `claims-allowed.tsv`
 
 `file`, `sentence`, `reason`, separated by a tab. `docs/claims_test.go` reads every Markdown file of the repository, every string of the Go files under `cmd/` and of the `.vare` files under `tools/`, and every file under `scripts/`, without `reference/`, `third_party/` and `testdata/`. A hit is a sentence (a string is one) that has one of the words of SPEC §22.1 or `compliance` or `conformant` as a whole word, in any case, together with `compiler`, `Varemara`, `build`, `program`, `executable` or `backend`. The test fails for a hit that the file does not list, and for a line of the file whose sentence is gone.
+
+## `coverage-floor.tsv`: `scripts/coverage.sh`
+
+`package`, `floor`, separated by a tab, after a line with these names: a line for each package of `internal/`, `cmd/` and `check/`, the floor in whole percents of its statements.
+
+`scripts/coverage.sh [-module DIR] [-floor FILE] [-write-floors] [-counters DIR | -from DIR]` runs `go test -cover -covermode=set ./...` with `-test.gocoverdir`, so that each test program writes the counters of its package, and with `VAREMARA_TEST_COVER=1` and `VAREMARA_TEST_COVERDIR`, so that the compiler that `internal/testutil` builds for the tests that run it (`internal/e2e`, `internal/frontcompat`, `docs`) is built with `go build -cover` and writes the counters of every package of the compiler at each run into that directory: it is started by a script that sets `GOCOVERDIR` to it, since `go test -cover` gives each program of tests a `GOCOVERDIR` of its own, which every command that the test starts inherits and which is removed when the test ends. `go tool covdata percent` adds them up, and the script prints a line for each package: the share of its statements that ran, by any test, and its floor. A package that nothing counted has a share of 0. Go counts statements, and nothing finer.
+
+The exit code is 1 when a package is below its floor or has none, and 2 when a test failed, since what the tests ran is then not what they run. A package two points or more above its floor is named, so that its floor can be raised; one of SPEC P47 (`lexer`, `parser`, `types`, `routes`, `lower`, `cgen`, `native` and the packages below it, `asm`, `obj`) under 90% is named too. `-write-floors` writes the file from what was measured: 90 for a package of P47 that reaches it, and the share rounded down for the others and for a package of P47 under 90 (rule 7 of the steps of M27 to M33: the step that measured it says so, and `docs/QUESTIONS.md` has the question). A floor only goes up: `-write-floors` keeps a floor of the file that is above what was measured. `-counters DIR` keeps the counters and the output of `go test` in `DIR`, and `-from DIR` adds up such counters again without running a test, to write the floors from a run that was already made.
