@@ -232,8 +232,10 @@ func (l *lowerer) valueType(sig *types.Signature) *FuncPtr {
 }
 
 // funcValue returns the function value of the code fn and env, which is
-// nil for a function that uses nothing of the place that makes the value.
-func (l *lowerer) funcValue(fn *Func, env Expr) Expr {
+// nil for a function that uses nothing of the place that makes the value. sig
+// is the type of the value.
+func (l *lowerer) funcValue(fn *Func, env Expr, sig *types.Signature) Expr {
+	l.link(l.funcLink(sig), fn)
 	value := l.newLocal("t", FuncValueType)
 	vp := &LocalRef{Local: value}
 	l.assign(&FieldOf{X: vp, Index: 0}, &Convert{To: RawPtr, X: &FuncAddr{Fn: fn}})
@@ -256,7 +258,7 @@ func (l *lowerer) adapter(key adapterKey, symbol, name string, pos source.Pos, s
 	if w, ok := l.adapters[key]; ok {
 		return w
 	}
-	w := &Func{Symbol: l.symbol(symbol, "the function for "+name+" as a value"), Name: name, HasBody: true, Pos: pos}
+	w := &Func{Symbol: l.symbol(symbol, "the function for "+name+" as a value"), Name: name, HasBody: true, Pos: pos, Stub: true}
 	w.Params, w.Result = l.valueParams(sig)
 	l.adapters[key] = w
 	l.bySymbol[w.Symbol] = w
@@ -274,11 +276,12 @@ func (l *lowerer) adapter(key adapterKey, symbol, name string, pos source.Pos, s
 		for _, p := range w.Params[2 : 2+nparams] {
 			params = append(params, load(p))
 		}
+		l.through = ""
 		callee, args := build(load(w.Params[0]), load(w.Params[1]), params)
 		for _, p := range w.Params[2+nparams:] {
 			args = append(args, load(p))
 		}
-		call := &CallStmt{At: pos, Fn: callee, Args: args}
+		call := &CallStmt{At: pos, Fn: callee, Args: args, Through: l.through}
 		ret := &Return{At: pos}
 		if w.Result != nil {
 			result := l.newLocal("result", w.Result)
@@ -307,7 +310,7 @@ func (l *lowerer) namedFunc(obj *types.Func) Expr {
 			}
 			return &FuncAddr{Fn: fn}, append([]Expr{ctx}, params...)
 		})
-	return l.funcValue(w, nil)
+	return l.funcValue(w, nil, obj.Signature())
 }
 
 // envOf makes what the env of a function value points to: a hidden
@@ -387,6 +390,9 @@ func (l *lowerer) funcLit(e *ast.FuncLit) Expr {
 		for i := 0; i < sig.Params().Len(); i++ {
 			fn.Params[2+i].Name = sig.Params().At(i).Name()
 		}
+		if l.opts.Links {
+			fn.Outer = l.fn
+		}
 		lf.fn = fn
 		l.litEnv(lf)
 		l.bySymbol[fn.Symbol] = fn
@@ -424,9 +430,9 @@ func (l *lowerer) funcLit(e *ast.FuncLit) Expr {
 		})
 	}
 	if lf.env == nil {
-		return l.funcValue(lf.fn, nil)
+		return l.funcValue(lf.fn, nil, sig)
 	}
-	return l.funcValue(lf.fn, l.envAddr(e))
+	return l.funcValue(lf.fn, l.envAddr(e), sig)
 }
 
 // methodValue lowers "x.m" that is not called (SPEC §5.2): the receiver
@@ -459,7 +465,7 @@ func (l *lowerer) methodValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 				callee, data := l.interfaceCallee(&Load{X: envField(env, st, 0)}, it, m, m.Signature())
 				return callee, append([]Expr{ctx, data}, params...)
 			})
-		return l.funcValue(w, l.envOf(st, desc, []Place{hidden}))
+		return l.funcValue(w, l.envOf(st, desc, []Place{hidden}), sig)
 	}
 
 	fn := l.funcOf(m)
@@ -476,7 +482,7 @@ func (l *lowerer) methodValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 		func(ctx, env Expr, params []Expr) (Expr, []Expr) {
 			return &FuncAddr{Fn: fn}, append([]Expr{ctx, &Load{X: envField(env, st, 0)}}, params...)
 		})
-	return l.funcValue(w, l.envOf(st, desc, []Place{hidden}))
+	return l.funcValue(w, l.envOf(st, desc, []Place{hidden}), sig)
 }
 
 // ifaceSymbol returns the start of the symbol of a function that the
@@ -522,7 +528,7 @@ func (l *lowerer) methodExpr(sel *ast.SelectorExpr, s *types.Selection) Expr {
 				callee, data := l.interfaceCallee(params[0], it, m, m.Signature())
 				return callee, append([]Expr{ctx, data}, params[1:]...)
 			})
-		return l.funcValue(w, nil)
+		return l.funcValue(w, nil, sig)
 	}
 
 	fn := l.funcOf(m)
@@ -546,11 +552,12 @@ func (l *lowerer) methodExpr(sel *ast.SelectorExpr, s *types.Selection) Expr {
 			}
 			return &FuncAddr{Fn: fn}, append([]Expr{ctx, recv}, params[1:]...)
 		})
-	return l.funcValue(w, nil)
+	return l.funcValue(w, nil, sig)
 }
 
 // valueCallee lowers the callee of a call of a function value: its code
-// with the type of the call, and env. A value that is nil is a panic.
+// with the type of the call, and env. A value that is nil is a panic. The key of
+// what the call can reach is in l.through (links.go).
 func (l *lowerer) valueCallee(fun ast.Expr, sig *types.Signature) (Expr, Expr) {
 	value := l.asPlace(l.expr(fun))
 	code := l.temp(&Load{X: &FieldOf{X: value, Index: 0}})
@@ -560,6 +567,7 @@ func (l *lowerer) valueCallee(fun ast.Expr, sig *types.Signature) (Expr, Expr) {
 		Cond: &Binary{Op: Eq, X: code, Y: zero(RawPtr)},
 		Then: []Stmt{&Panic{At: l.pos, Kind: NilFunc}},
 	})
+	l.through = l.funcLink(sig)
 	return &Convert{To: l.valueType(sig), X: code, Why: WhyFunction}, env
 }
 

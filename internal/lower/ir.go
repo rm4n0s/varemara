@@ -83,6 +83,10 @@ type Program struct {
 	// Renamed is what Options.ShortNames changed, in the order of the
 	// symbols that it changed.
 	Renamed []Renamed
+
+	// Values has, with Options.Links and by the keys of CallStmt.Through, the
+	// functions that such a call can reach (links.go).
+	Values map[string][]*Func
 }
 
 // The values of CallStmt.Site (SPEC §27.2). A number above SiteUnavailable
@@ -134,6 +138,8 @@ type Func struct {
 	CPU     cpu.Features // //vare:cpu (SPEC §5.4): the instructions that the function may use besides those of every processor
 	OwnCtx  *Local       // with Export: the variable that holds the pointer to that context
 	Pos     source.Pos   // the position of its name
+	Stub    bool         // the lowering wrote it around another function, whose name it has: for an Itab, or for a function as a value
+	Outer   *Func        // with Options.Links, for the function of a function literal: the function that it is written in
 }
 
 // Context returns the variable that holds the pointer to the context of the
@@ -240,12 +246,17 @@ type Assign struct {
 // 55.2, site.go): it writes the number into the word of the frame of the
 // function before the call and NoSite after it, so a backend writes those
 // statements as it writes any other and does nothing with this field.
+//
+// Through is "", or with Options.Links, for a call that is not one of a
+// function by its name, the key of the functions that it can reach
+// (Program.Values, links.go). No backend reads it.
 type CallStmt struct {
-	At   source.Pos
-	Dst  Place
-	Fn   Expr
-	Args []Expr
-	Site int
+	At      source.Pos
+	Dst     Place
+	Fn      Expr
+	Args    []Expr
+	Site    int
+	Through string
 }
 
 // If runs Then when Cond is true, and Else otherwise.

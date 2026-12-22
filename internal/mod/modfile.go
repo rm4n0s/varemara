@@ -8,6 +8,7 @@ package mod
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -37,7 +38,7 @@ type File struct {
 	Require []Require // in the order of the lines
 	Replace []Replace // in the order of the lines
 	Unsafe  []string  // the import paths of the lines "unsafe", in order (SPEC §22.8, SP-7): kept, and acted on by no step yet
-	Profile string    // the name of the line "profile", or ""; kept, and acted on by no step yet
+	Profile string    // the name of the line "profile" (SPEC §22.8), one of Profiles, or ""
 }
 
 // A SyntaxError is a line of a vare.mod that is wrong.
@@ -48,6 +49,10 @@ type SyntaxError struct {
 }
 
 func (e SyntaxError) Error() string { return fmt.Sprintf("%d: %s", e.Line, e.Msg) }
+
+// Profiles has the names that the line "profile" takes: the sets of rules that
+// the compiler checks (SPEC §22.8).
+var Profiles = []string{"safety"}
 
 // The words that start a line of vare.mod.
 const (
@@ -166,8 +171,8 @@ func ParseModFile(content []byte) (*File, []SyntaxError) {
 			switch {
 			case len(args) != 1:
 				bad(lineNo, start, "the line profile has a name: profile <name>")
-			case !validName(args[0]):
-				bad(lineNo, start, "invalid profile name %s", args[0])
+			case !slices.Contains(Profiles, args[0]):
+				bad(lineNo, start, "unknown profile %s: there is %s", args[0], strings.Join(Profiles, ", "))
 			case f.Profile != "":
 				bad(lineNo, start, "a second profile line: a %s has one", FileName)
 			default:
@@ -266,20 +271,6 @@ func ValidPath(path string) bool {
 			default:
 				return false
 			}
-		}
-	}
-	return true
-}
-
-// validName reports whether name is a name of a profile: lower-case letters,
-// digits and "-".
-func validName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for _, r := range name {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
-			return false
 		}
 	}
 	return true

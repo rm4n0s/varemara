@@ -282,6 +282,12 @@ func entryName(opts Options, path, id string) string {
 		// its function main.
 		parts = append(parts, "evidence", opts.Loader.Evidence.Limit, opts.Loader.Evidence.Build)
 	}
+	if opts.Profile != "" {
+		// A program with the nil checks of the safety profile is another one
+		// (SPEC §22.8). The key of every other build is what it was; the line
+		// of a vare.mod is one of the inputs of the entry.
+		parts = append(parts, "profile", opts.Profile)
+	}
 	if opts.Debug {
 		// A program with debug information is another one. The key of every
 		// other build is what it was.

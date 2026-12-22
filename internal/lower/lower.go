@@ -94,6 +94,11 @@ type Options struct {
 	// with it and without it.
 	Debug bool
 
+	// Links asks for what a call by an address can reach (links.go):
+	// CallStmt.Through, Program.Values and Func.Outer. The program is the same
+	// with it and without it.
+	Links bool
+
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
 	CPU cpu.Features
@@ -265,6 +270,11 @@ type lowerer struct {
 	writeJSON    *Func            // errjson.write, once the JSON of an error was asked for (errjson.go)
 	iface        ifaceState       // the descriptions of types and the Itabs
 	dbg          debugState       // the types that the debug information describes (debug.go)
+
+	// What a call by an address can reach (links.go).
+	linkTypes map[string][]linkedType // the types that have a key, by types.IdentityKey
+	linkCount int                     // how many there are
+	through   string                  // the key of the callee that interfaceCallee or valueCallee returned last
 
 	// The package being lowered.
 	path   string // its import path

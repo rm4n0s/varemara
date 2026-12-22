@@ -131,6 +131,7 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 		Result:  result,
 		HasBody: true,
 		Pos:     pos,
+		Stub:    true,
 	}
 	l.iface.wrappers[key] = w
 	w.Params = []*Local{{Name: "ctx", Type: ContextPtr}, {Name: "data", Type: RawPtr}}
@@ -162,6 +163,7 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 		base := &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(outer)}, X: load(w.Params[1]), Why: WhyInterface}}
 		field, typ := l.followPath(base, outer, p.Path)
 		var callee Expr
+		l.through = ""
 		args := []Expr{load(w.Params[0])}
 		if held {
 			c, data := l.interfaceCallee(&Load{X: field}, it, m, m.Signature())
@@ -177,7 +179,7 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 			}
 			args = append(args, load(param))
 		}
-		call := &CallStmt{At: pos, Fn: callee, Args: args}
+		call := &CallStmt{At: pos, Fn: callee, Args: args, Through: l.through}
 		ret := &Return{At: pos}
 		var got *Local
 		if result != nil {
@@ -251,7 +253,7 @@ func (l *lowerer) promotedExpr(sel *ast.SelectorExpr, s *types.Selection, sig *t
 			}
 			return &FuncAddr{Fn: fn}, append([]Expr{ctx, holderReceiver(field, ftyp, m)}, params[1:]...)
 		})
-	return l.funcValue(w, nil)
+	return l.funcValue(w, nil, sig)
 }
 
 // baseOf returns the type that t points to, or t itself.

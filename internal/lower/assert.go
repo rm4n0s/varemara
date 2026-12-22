@@ -291,6 +291,7 @@ func (l *lowerer) equalFunc(d *typeDesc) {
 	l.bySymbol[fn.Symbol] = fn
 	l.prog.Funcs = append(l.prog.Funcs, fn)
 	d.global.Init.(*StaticList).Elems[typeEqual] = &FuncAddr{Fn: fn}
+	l.link(linkEqual, fn)
 }
 
 // hashFunc writes the function Hash of the description d (SPEC §21): it
@@ -319,6 +320,7 @@ func (l *lowerer) hashFunc(d *typeDesc) {
 	l.bySymbol[fn.Symbol] = fn
 	l.prog.Funcs = append(l.prog.Funcs, fn)
 	d.global.Init.(*StaticList).Elems[typeHash] = &FuncAddr{Fn: fn}
+	l.link(linkHash, fn)
 }
 
 // hash returns the hash of the value at the place p, of the type t: a
@@ -414,7 +416,7 @@ func (l *lowerer) writeCallHash() {
 	load := func(i int) Expr { return &Load{X: &LocalRef{Local: fn.Params[i]}} }
 	hash := &FuncPtr{Params: []Type{ContextPtr, RawPtr}, Result: UintType}
 	fn.Body = []Stmt{
-		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: hash, X: load(1), Why: WhyInterface}, Args: []Expr{load(0), load(2)}},
+		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: hash, X: load(1), Why: WhyInterface}, Args: []Expr{load(0), load(2)}, Through: l.linked(linkHash)},
 		&Return{At: fn.Pos, Value: &Load{X: &LocalRef{Local: result}}},
 	}
 }
@@ -436,7 +438,7 @@ func (l *lowerer) writeCallEqual() {
 	load := func(i int) Expr { return &Load{X: &LocalRef{Local: fn.Params[i]}} }
 	equal := &FuncPtr{Params: []Type{ContextPtr, RawPtr, RawPtr}, Result: BoolType}
 	fn.Body = []Stmt{
-		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: equal, X: load(1), Why: WhyInterface}, Args: []Expr{load(0), load(2), load(3)}},
+		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: equal, X: load(1), Why: WhyInterface}, Args: []Expr{load(0), load(2), load(3)}, Through: l.linked(linkEqual)},
 		&Return{At: fn.Pos, Value: &Load{X: &LocalRef{Local: result}}},
 	}
 }

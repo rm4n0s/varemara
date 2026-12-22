@@ -20,6 +20,35 @@ import (
 
 const buildData = "../../testdata/build/"
 
+// TestProfileFlag: -profile safety prints the diagnostics of the profile and writes no
+// program, with every command that builds one but test, whose program is not checked.
+// covers: VR-1401
+func TestProfileFlag(t *testing.T) {
+	const program = "package main\n\nfunc main() { println(down(1)) }\n\nfunc down(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\treturn down(n - 1)\n}\n"
+	file := writeTemp(t, "down.vare", []byte(program))
+	out := filepath.Join(t.TempDir(), "down")
+	for _, tt := range []struct {
+		args []string
+		code int
+		says string
+	}{
+		{[]string{"build", "-o", out, "-profile", "safety", file}, exitDiagnostics, "down.vare:5:6: profile safety (SP-2): recursion: down->down\n"},
+		{[]string{"run", "-profile", "safety", file}, exitDiagnostics, "down.vare:5:6: profile safety (SP-2): recursion: down->down\n"},
+		{[]string{"build", "-o", out, file}, exitOK, ""},
+	} {
+		if _, err := os.Stat(out); err == nil {
+			t.Fatalf("a program was written before %v", tt.args)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := run(tt.args, &stdout, &stderr); code != tt.code {
+			t.Errorf("%v: exit code %d, want %d", tt.args, code, tt.code)
+		}
+		if got := stderr.String(); !strings.HasSuffix(got, tt.says) || tt.says == "" && got != "" {
+			t.Errorf("%v printed %q, want %q", tt.args, got, tt.says)
+		}
+	}
+}
+
 // TestBuildCommand runs "varemara build": the program is written to the
 // file of -o, or to a file with the name of the directory, and nothing is printed.
 // covers: VR-1355
@@ -220,7 +249,7 @@ func TestBuildDebugSections(t *testing.T) {
 // TestBuildCommandErrors checks the errors of the compiler that build and
 // run can end with, by their routes.
 // covers: VR-1400 VR-2073 VR-3146
-// covers: VR-1965 VR-1971
+// covers: VR-1965 VR-1971 VR-3202
 func TestBuildCommandErrors(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -253,6 +282,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: the checked mode for a debugger", []string{"build", "-checked", "-debug", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
 		{"build: a validator without the checked mode", []string{"build", "-validator", "varecheck", buildData + "app"}, tagCheckedClash, "dispatch->cmdBuild->buildFlags.CheckedClash"},
 		{"build: the checked mode without a validator", []string{"build", "-checked", "-validator", buildData + "none", buildData + "app"}, build.TagValidatorMissing, "dispatch->cmdBuild->runBuild->Build->Options.askValidator.ValidatorMissing"},
+		{"build: a profile that does not exist", []string{"build", "-profile", "speed", buildData + "app"}, tagUnknownProfile, "dispatch->cmdBuild->buildFlags.UnknownProfile"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
 		{"run: freestanding", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags->freestandingFlags.BuildUsage"},

@@ -21,6 +21,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/mod"
 	"github.com/rm4n0s/varemara/internal/obj"
 )
 
@@ -44,6 +45,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.StrictC, "strict-c", false, "")
 	fs.BoolVar(&opts.Checked, "checked", false, "")
 	fs.StringVar(&opts.Validator, "validator", "", "")
+	fs.StringVar(&opts.Profile, "profile", "", "")
 	debug := fs.Bool("debug", false, "")
 	noDebug := fs.Bool("no-debug", false, "")
 	features := fs.String("cpu", "", "")
@@ -105,6 +107,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	opts.CoverPkgs = coverPackages(*coverPkg)
 	if *coverMode != "statement" {
 		opts.CoverMode = *coverMode
+	}
+	if opts.Profile != "" && !slices.Contains(mod.Profiles, opts.Profile) {
+		return opts, nil, errors.New(tagUnknownProfile, "-profile takes "+strings.Join(mod.Profiles, ", "), "command", command, "profile", opts.Profile)
 	}
 	if *debug && *noDebug {
 		return opts, nil, errors.New(tagBuildUsage, "-debug and -no-debug cannot be used together", "command", command)
@@ -692,4 +697,5 @@ const (
 	tagStrictCPUClash     = "StrictCPUClash"
 	tagCheckedClash       = "CheckedClash"
 	tagUnknownFeature     = "UnknownFeature"
+	tagUnknownProfile     = "UnknownProfile"
 )

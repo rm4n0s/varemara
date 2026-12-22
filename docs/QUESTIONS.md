@@ -8162,3 +8162,17 @@ Most of these verdicts come from one build that holds all changes, and not from 
 **What I chose.** The escaper refuses more than 500 nodes inside one another with its own error, code `ErrOutputContext`, text `exceeded maximum template depth (500)`. A template that is called counts as three: about 160 templates may call one another in a row. The number is a third of the weakest build that I measured, since a sanitizer makes the frames larger. A template with 501 to 1000 nested `{{if}}`, which `text/template` takes, is refused by `html/template` now, where it worked before.
 
 **If you choose otherwise.** `maxEscapeDepth` and `templateDepth` in `std/html/template/escape.vare`, `TestEscapeDepth`, and the row in `PORT.md`.
+
+## 1201. What the safety profile looks at (2026-12-22, step 31.1)
+
+**The question.** The step does not say what happens with the tests of a program that asks for the profile, with the modules that it needs, and which of two sentences holds for a call through an interface: SPEC §22.8 says "of every type that the program puts into the interface", the plan "of every type that has the methods of the interface and that the program converts to an interface somewhere".
+
+**What I chose.**
+- **`varemara test` prints no diagnostic of the profile.** The program of the tests has a `main` that takes the heap, starts threads and calls the tests through function values, so it would break the rules in every package. The line and the flag are accepted; what the profile changes in the program (the nil check of step 31.3) holds for the tests too.
+- **A module that the program needs is held to the rules like the program**, and its own line `profile` does not count. The plan prints diagnostics "only for a package of the program's own module" until step 31.8, with the reason that the tests must not wait for the library; so only the library is left out.
+- **The sentence of the specification.** The compiler has the exact set already: the tables of methods that a value of the interface can point to. A type that is put into `any`, and never comes to the interface, is not in it.
+- **A thread is not called by the function that starts it**: it has a stack of its own, and the calls of a thread that starts another thread do not come back.
+- **An unknown name in the line `profile` is a mistake of the reader of `vare.mod`**, in both front ends. Any name of small letters was accepted since step 44.1.
+- **The numbers of the new rules have a gap** (VR-3163 to VR-3320 are of the milestones that are made at the same time), and `TestTheList` of `cmd/reqtrace` says so until the numbers are made one row at the merge.
+
+**If you choose otherwise.** `rules != "" && !opts.Test` in `internal/build/build.go` is the place where the tests are left out; `shown` in `internal/profile/profile.go` says which packages have diagnostics.

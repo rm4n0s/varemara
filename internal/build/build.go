@@ -15,6 +15,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/obj"
+	"github.com/rm4n0s/varemara/internal/profile"
 	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -80,6 +81,8 @@ type Options struct {
 	CoverPkgs     []string      // -coverpkg: the import paths of more packages that get counters with Counters, those of the library too
 	CoverMode     string        // -covermode: what Counters counts, "statement" (or ""), "decision" or "mcdc"
 	Cache         string        // the directory of the cache (UserCache, LocalCache), or "" to build without one
+	Profile       string        // -profile: the set of rules that the program is checked for (SPEC §22.8); the one of the program's vare.mod when empty
+	CheckOnly     bool          // stop when every rule of the front end and of the profile was looked at: nothing is written, and Output is not needed
 	Rules         rewrite.Table // the rewrite rules (SPEC §22.6), which the backends do not use with Checked; for the tests
 	Timings       *Timings      // measures the stages (-timings), or nil
 	Loader        Config        // where the packages come from
@@ -127,7 +130,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	opts.Backend = opts.ChooseBackend()
 	opts.checkedOptions()
-	if opts.Checked {
+	if opts.Checked && !opts.CheckOnly { // which writes no program
 		if err := opts.askValidator(); err != nil {
 			return res, err
 		}
@@ -214,6 +217,8 @@ func Build(opts Options) (*Result, error) {
 	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), runtime.GOARCH
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
+	rules := opts.profileOf(pkgs)
+	lowerOpts.Links = rules != ""
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 		lowerOpts.Sites = opts.MemSites
@@ -245,7 +250,10 @@ func Build(opts Options) (*Result, error) {
 	if freestanding {
 		checkHooks(pkgs, prog, res)
 	}
-	if res.Diags.Len() > 0 {
+	if rules != "" && !opts.Test {
+		profile.Check(profiled(pkgs, prog, res.Set), res.Diags)
+	}
+	if res.Diags.Len() > 0 || opts.CheckOnly {
 		return res, nil
 	}
 	var added libraryObjects

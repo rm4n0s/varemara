@@ -7,6 +7,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -105,6 +106,54 @@ func TestLoadErrors(t *testing.T) {
 				t.Errorf("tag = %q, want %q", appErr.Tag, tt.wantTag)
 			}
 			if !appErr.HasRoute(tt.wantRoute) {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+		})
+	}
+}
+
+// TestProfileErrors checks the failures of the programs that ask for a profile by
+// their routes: a vare.mod or a file of flags that cannot be read, and a flag that the
+// harness does not know.
+func TestProfileErrors(t *testing.T) {
+	dir := func(names ...string) string {
+		dir := t.TempDir()
+		for _, name := range names {
+			if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	odd := dir()
+	if err := os.WriteFile(filepath.Join(odd, flagsFile), []byte("-release\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	profiled := func(path string) error {
+		_, _, err := checkProfile(path)
+		return err
+	}
+	asks := func(path string) error {
+		_, err := hasProfile(path)
+		return err
+	}
+	tests := []struct {
+		name  string
+		err   error
+		route string
+	}{
+		{"the vare.mod is a directory", asks(dir(build.ModFile)), "hasProfile.ModuleUnread"},
+		{"the file flags is a directory", profiled(dir(flagsFile)), "checkProfile.FlagsUnread"},
+		{"a flag of another kind", profiled(odd), "checkProfile.UnknownFlag"},
+		{"no program", profiled(dir()), "checkProfile->Build"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			appErr, ok := errors.FromError(tt.err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", tt.err, tt.err)
+			}
+			if !appErr.HasRoute(tt.route) {
 				t.Errorf("unexpected failure path: %s", appErr.Route())
 			}
 		})

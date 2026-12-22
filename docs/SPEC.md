@@ -1749,6 +1749,7 @@ Below it is the **layer to the system**: get and give back pages of memory, star
 - `internal/types`: names, types, the rules of §5 to §12<!--no rule-->
 - `internal/routes`: the call graph, the tag sets, route literals, `cant` and `grows`<!--no rule-->
 - `internal/lower`: the lowered form<!--no rule-->
+- `internal/profile`: the rules of the safety profile, and the call graph of a program (§22.8)<!--no rule-->
 - `internal/cgen`: the C backend<!--no rule-->
 - `internal/native`: the native backend, with a package per processor (`internal/native/amd64`)<!--no rule-->
 - `internal/asm`: the assembler<!--no rule-->
@@ -2366,7 +2367,7 @@ A profile is a set of written rules that the compiler checks, for the program an
 
 ```
 $ varemara build -profile safety ./cmd/brake
-cmd/brake/filter.vare:31:1: profile safety (SP-2): recursion: filter.walk->filter.visit->filter.walk
+cmd/brake/filter.vare:31:17: profile safety (SP-2): recursion: filter.walk->filter.visit->filter.walk
 cmd/brake/log.vare:14:9: profile safety (SP-1): mem.Heap is named outside a start function
 cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dropped
 ```
@@ -2385,6 +2386,8 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
 | SP-10 | A pointer is looked at before it is used: with the profile the compiler adds a check, and a nil pointer is the panic `nil pointer`. Without the profile it is not checked (§11.5) | a check in the program, with both backends <!--VR-2023--> |
 | SP-11 | No call through `reflect` (§24.6): the compiler could not know what is called | by the compiler <!--VR-2024 front--> |
 
+- The names of the profiles are one, `safety`: another one is a mistake of the line (`unknown profile speed: there is safety`) and an error of the flag (`UnknownProfile`).<!--VR-3202 front--> The line counts in the `vare.mod` of the program alone: a module that the program needs does not choose the rules of the program, and is held to the ones that the program asks for.<!--VR-3203 front--> `varemara test` takes the line and the flag, and prints no diagnostic of the profile: the program of the tests has a `main` of its own, which does what no program with the profile may.<!--VR-3204 front-->
+- SP-2 looks at every function that the program reaches, also in the packages whose functions are no steps of a route (§12.3), and at every instance of a generic function as a function of its own. A group of functions that can all reach each other has one diagnostic, at the first of them in the order of the source, with the shortest way from it back to itself.<!--VR-3205 front--> A deferred call is a call, and a function literal counts as called by the function that it is written in, besides every place where a value of its type is called.<!--VR-3206 front--> What a thread runs is not called by the function that starts the thread: it has a stack of its own.<!--VR-3207 front-->
 - The directive `//vare:startup` stands above a function.<!--VR-2025 front--> `//vare:stack <bytes>` stands above a function without a body (§14.1).<!--VR-2026 front-->
 - A package of the library is in the profile when all of it passes.<!--VR-2027 front--> `std/README.md` says which are, and for the others which rule they break.<!--VR-2028 front--> A program with the profile that imports one of the others gets the diagnostics of that package's lines.<!--VR-2029 front-->
 - **What the profile does not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, and that two threads do not use the same memory.<!--no rule-->

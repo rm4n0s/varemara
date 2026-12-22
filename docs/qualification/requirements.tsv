@@ -3365,3 +3365,9 @@ VR-3198	25.1	front	in force	For a symbolic link the file that it names is writte
 VR-3199	25.8	front	in force	The instances that a package makes of the generic declarations of another one, and the mistakes that are found in them, belong to the package that makes them and go with it; two instances of one declaration with identical type arguments are one type, whichever package made each (QUESTIONS 2301).
 VR-3200	25.9	front	in force	A request to run, format or vet that the page of another server sent, as its header `Origin` says, is refused, and so is one for a host that is not this machine while the server listens on its own address (QUESTIONS 2303).
 VR-3201	16.1	front	in force	The tools (§25) remove theirs at such a signal too, `routes` the one for the evidence, and `mod` and `get` the ones in which they make a module or `vendor` whole; the tool then ends with 128 and the number of the signal as its exit code.
+VR-3202	22.8	front	in force	another one is a mistake of the line (`unknown profile speed: there is safety`) and an error of the flag (`UnknownProfile`).
+VR-3203	22.8	front	in force	a module that the program needs does not choose the rules of the program, and is held to the ones that the program asks for.
+VR-3204	22.8	front	in force	the program of the tests has a `main` of its own, which does what no program with the profile may.
+VR-3205	22.8	front	in force	A group of functions that can all reach each other has one diagnostic, at the first of them in the order of the source, with the shortest way from it back to itself.
+VR-3206	22.8	front	in force	A deferred call is a call, and a function literal counts as called by the function that it is written in, besides every place where a value of its type is called.
+VR-3207	22.8	front	in force	it has a stack of its own.

@@ -95,8 +95,13 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	} else {
 		sig = obj.Signature()
 	}
+	_, direct := callee.(*FuncAddr)
+	through := "" // read now: the arguments may have calls of their own
+	if !direct {
+		through = l.through
+	}
 
-	if _, direct := callee.(*FuncAddr); direct && isInPlace(obj) {
+	if direct && isInPlace(obj) {
 		return l.inPlace(obj, l.arguments(e, sig))
 	}
 
@@ -109,11 +114,11 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	}
 	args = append(args, l.arguments(e, sig)...)
 
-	call := &CallStmt{At: l.pos, Fn: callee, Args: args, Site: site}
+	call := &CallStmt{At: l.pos, Fn: callee, Args: args, Site: site, Through: through}
 	var results []Expr
-	returned, through := l.resultShape(sig)
+	returned, pointers := l.resultShape(sig)
 	if extern && sig.Results().Len() == 1 {
-		returned, through = l.typ(sig.Results().At(0).Type()), nil
+		returned, pointers = l.typ(sig.Results().At(0).Type()), nil
 	}
 	// The error of a function that can fail is one of the values of the
 	// call, the last, where an assignment takes it (SPEC §9.1).
@@ -122,7 +127,7 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	taken := l.info.ErrorCalls[e]
 	withError := sig.Cant() && taken
 	// SPEC §21: the results are written through pointers.
-	for _, t := range through {
+	for _, t := range pointers {
 		local := l.newLocal("t", t)
 		local.Temp = true
 		if withError {

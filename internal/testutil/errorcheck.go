@@ -3,6 +3,7 @@
 package testutil
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -72,16 +73,71 @@ func load(path string, set *source.Set, diags *source.Diagnostics) ([]*build.Pac
 const (
 	tagTestedUnread     = "TestedUnread"
 	tagTestedGlobFailed = "TestedGlobFailed"
+	tagModuleUnread     = "ModuleUnread"
+	tagFlagsUnread      = "FlagsUnread"
+	tagUnknownFlag      = "UnknownFlag"
 )
+
+// hasProfile reports whether the program at path asks for a set of rules (SPEC
+// §22.8): it is a directory with a vare.mod that has a line "profile".
+func hasProfile(path string) (bool, error) {
+	data, err := os.ReadFile(filepath.Join(path, build.ModFile))
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		return false, nil
+	case err != nil:
+		return false, errors.NewErr(tagModuleUnread, err)
+	}
+	return bytes.Contains(data, []byte("\nprofile ")), nil
+}
+
+// checkProfile returns what a build says of the program in dir, which asks for a
+// set of rules: those are checked on the program that it is lowered to, so every
+// stage of a build runs up to the backend. The file "flags" of the program may
+// have the flags "-no-bounds-check" and "-target freestanding/amd64".
+func checkProfile(dir string) (*source.Set, *source.Diagnostics, error) {
+	opts := build.Options{Dir: dir, CheckOnly: true}
+	flags, err := os.ReadFile(filepath.Join(dir, flagsFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, errors.NewErr(tagFlagsUnread, err)
+	}
+	for _, flag := range strings.Fields(string(flags)) {
+		switch flag {
+		case "-no-bounds-check":
+			opts.NoBoundsCheck = true
+		case "-target":
+		case build.TargetFreestanding:
+			opts.Target = flag
+		default:
+			return nil, nil, errors.New(tagUnknownFlag, "a program that asks for a profile and must not compile has a flag that the harness does not know", "flag", flag)
+		}
+	}
+	res, err := build.Build(opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return res.Set, res.Diags, nil
+}
 
 // Check loads the package at path, a source file or a directory, with
 // the packages it imports, and returns the diagnostics sorted, with the
-// set of the files. A directory with test files is loaded as the program of
+// set of the files. A directory whose vare.mod asks for a profile is looked at as
+// a build does (checkProfile). A directory with test files is loaded as the program of
 // its tests. The checker runs only when the parser found no
 // mistake, and the C compiler, for a package with //vare:include, only when
 // the checker found none.
 func Check(t testing.TB, path string) (*source.Set, []source.Diagnostic) {
 	t.Helper()
+	if asks, err := hasProfile(path); err != nil {
+		t.Fatal(err)
+	} else if asks {
+		set, diags, err := checkProfile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		diags.Sort(set)
+		return set, diags.List()
+	}
 	set := source.NewSet()
 	var diags source.Diagnostics
 	pkgs, err := load(path, set, &diags)

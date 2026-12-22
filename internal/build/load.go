@@ -39,6 +39,7 @@ type Package struct {
 	Name     string              // the name of its package clause
 	Dir      string              // where its files are: a directory, or the path inside the standard library
 	Source   string              // where its files are for the program itself (SPEC §9.3): its import path in the module, or "std/" and its path
+	Mod      *Module             // for the package that is the program, that of a test too: the module that it is in; nil for a program of the library
 	Module   string              // the path of the module that it is a package of, which Source starts with; "" for a package of the standard library
 	Std      bool                // it is a package of the standard library
 	Tested   bool                // it is the package under test of a test program, with its test files (LoadTest)
@@ -217,7 +218,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	ld.syntaxErrors = diags.Len() > before
 	root := &Package{Path: importPath, Dir: dir, Source: shown, Std: c.library, Files: files, Assembly: assembly, Imports: map[string]*Package{}, loading: true}
 	if !c.library {
-		root.Module = mod.Path
+		root.Module, root.Mod = mod.Path, mod
 	}
 	root.Name = packageName(files)
 	ld.pkgs[importPath] = root
