@@ -269,6 +269,7 @@ func (l *lowerer) stmtsCounted(list []ast.Stmt) {
 			l.counter(list[start:])
 		}
 		l.stmt(s, "")
+		l.sealBehind(s)
 		if endsRun(s) {
 			start = i + 1
 		}

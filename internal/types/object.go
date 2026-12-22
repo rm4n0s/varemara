@@ -214,6 +214,7 @@ type Func struct {
 	extern  string     // its name in C when it is declared with //vare:extern, else ""
 	export  string     // its name in C when it is declared with //vare:export, else ""
 	caller  bool       // it is declared with //vare:caller: a call by its name notes where it stands
+	startup bool       // it is declared with //vare:startup: it runs while the program starts
 	generic *generic   // for a function with type parameters: its declaration and its instances
 	inst    *Instance  // for an instance of a generic function: its type arguments and its copy of the declaration
 	tags    []*TagName // the tags after cant (SPEC §9.2); an instance has those of its generic function
@@ -257,6 +258,11 @@ func (f *Func) Export() string { return f.export }
 // //vare:caller (SPEC §4.5): a call of it by its name notes its file and
 // its line in the context, where runtime.Caller reads them.
 func (f *Func) NotesCaller() bool { return f.caller }
+
+// Startup reports whether the function is declared with //vare:startup (SPEC
+// §22.8): it runs while the program starts, and in a program with the safety
+// profile nothing calls it later.
+func (f *Func) Startup() bool { return f.startup }
 
 // String describes the function for a message.
 func (f *Func) String() string { return "function " + f.name }

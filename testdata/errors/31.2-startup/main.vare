@@ -1,0 +1,79 @@
+// SP-1 and SP-4 of the safety profile (SPEC §22.8): the memory of the system is
+// asked for, and threads are started, only while the program starts: in functions with
+// //vare:startup, in functions init, in the values of the variables of the packages, and
+// a start function is called only by the first statements of main or by another one.
+//
+// covers: VR-2017 VR-2115 VR-3208 VR-3209 VR-3210 VR-3211 VR-3213
+package main
+
+import (
+	"example.org/startup/store"
+	"mem"
+	"thread"
+)
+
+// The values of the variables of a package, and a function init, come before main.
+var scratch = mem.NewArena(1024, mem.Heap())
+
+var table []int
+
+func init() {
+	table = make([]int, 8, mem.Pages())
+	fromInit()
+}
+
+// What an init calls is no start function by that.
+func fromInit() {
+	table[0] = len(make([]int, 1, mem.Heap())) // ERROR "profile safety (SP-1): mem.Heap is named outside a start function"
+}
+
+//vare:startup
+func memory() *mem.Arena { return mem.NewArena(4096, mem.Heap()) }
+
+//vare:startup
+func workers() {
+	run()
+	_, _ = thread.Start(func() cant {
+		try work()
+		run()                         // ERROR "the start function run is called outside the start of the program"
+		_ = make([]int, 1, mem.Heap()) // ERROR "mem.Heap is named outside a start function"
+	})
+}
+
+//vare:startup
+func run() { _, _ = thread.Start(work) }
+
+func work() cant {}
+
+func main() {
+	arena := memory()
+	context.allocator = arena
+	var pool, err = thread.NewPool(2)
+	workers()
+	context.temp = mem.NewLocked(arena)
+	started := err == nil // the first other statement: the start is over
+	run()                 // ERROR "the start function run is called outside the start of the program"
+	late(pool)
+	println(started)
+	context.allocator = scratch
+	heap := mem.Heap() // ERROR "mem.Heap is named outside a start function"
+	_ = heap
+	f := run // ERROR "the start function run is used as a value: nothing says when it is called"
+	f()
+	store.Open()
+}
+
+func late(pool *thread.Pool, a mem.Allocator = mem.Heap()) { // ERROR "mem.Heap is named outside a start function"
+	pages := mem.Pages // ERROR "mem.Pages is named outside a start function"
+	_ = pages
+	t, err := thread.Start(work) // ERROR "profile safety (SP-4): thread.Start is named outside the start of the program"
+	if err == nil {
+		t.Detach()
+	}
+	another, err := thread.NewPool(1) // ERROR "profile safety (SP-4): thread.NewPool is named outside the start of the program"
+	_ = err
+	_ = another
+}
+
+// Nothing calls this one: it is no part of the program.
+func unused() { _ = mem.Heap() }

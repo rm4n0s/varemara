@@ -218,7 +218,7 @@ func Build(opts Options) (*Result, error) {
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	rules := opts.profileOf(pkgs)
-	lowerOpts.Links = rules != ""
+	lowerOpts.Links, lowerOpts.Seal = rules != "", rules != "" && !opts.Test
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 		lowerOpts.Sites = opts.MemSites
@@ -251,7 +251,7 @@ func Build(opts Options) (*Result, error) {
 		checkHooks(pkgs, prog, res)
 	}
 	if rules != "" && !opts.Test {
-		profile.Check(profiled(pkgs, prog, res.Set), res.Diags)
+		profile.Check(profiled(pkgs, prog, res.Set, freestanding), res.Diags)
 	}
 	if res.Diags.Len() > 0 || opts.CheckOnly {
 		return res, nil

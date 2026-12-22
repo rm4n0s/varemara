@@ -191,6 +191,9 @@ func (check *Checker) genericDecl(obj *Func, d *declInfo) {
 	if directive(d.directives, "caller") != nil {
 		check.errorf(fdecl.Name.Pos(), "//vare:caller is for a function without type parameters")
 	}
+	if directive(d.directives, "startup") != nil {
+		check.errorf(fdecl.Name.Pos(), "//vare:startup is for a function without type parameters")
+	}
 
 	// The body is not checked here, so a package that it names would
 	// count as imported and not used when nothing in this package uses

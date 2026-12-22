@@ -1,0 +1,24 @@
+// The heap behind another name: the compiler does not find it, and the first request
+// after the start is the panic (SPEC §22.8, SP-1). Free gives memory back, and a block
+// that was given back is not given out again.
+//
+// covers: VR-2014
+package main
+
+import "mem"
+
+var hidden mem.Allocator
+
+//vare:startup
+func memory() {
+	hidden = mem.Heap()
+	context.allocator = hidden
+	free(new(int))
+}
+
+func main() {
+	memory()
+	context.allocator = hidden
+	p := new(int)
+	println("not reached", *p)
+}

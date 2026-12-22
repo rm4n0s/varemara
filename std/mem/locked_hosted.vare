@@ -27,6 +27,8 @@ type Locked struct {
 // system has no mutex to give.
 //
 // vet:result 1 own
+//
+//vare:startup
 func NewLocked(backing Allocator = context.allocator) *Locked {
 	if backing == nil {
 		return nil

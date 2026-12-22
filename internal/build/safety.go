@@ -24,8 +24,8 @@ func (o *Options) profileOf(pkgs []*Package) string {
 }
 
 // profiled returns the program for the check of the rules.
-func profiled(pkgs []*Package, prog *lower.Program, set *source.Set) profile.Program {
-	p := profile.Program{Lowered: prog, Set: set}
+func profiled(pkgs []*Package, prog *lower.Program, set *source.Set, freestanding bool) profile.Program {
+	p := profile.Program{Lowered: prog, Set: set, Freestanding: freestanding}
 	for _, pkg := range pkgs {
 		one := profile.Package{Path: pkg.Path, Std: pkg.Std || pkg.Path == lower.RuntimePath, Files: pkg.Files}
 		if pkg.Result != nil {

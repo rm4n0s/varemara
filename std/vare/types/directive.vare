@@ -264,6 +264,27 @@ func (check *Checker) callerDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Direct
 	}
 }
 
+// startupDecl checks the declaration of obj, a function with the directive dir,
+// "//vare:startup" (SPEC §22.8): one that runs while the program starts.
+//
+// vet:borrow obj
+// vet:borrow fdecl
+// vet:borrow dir
+func (check *Checker) startupDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) {
+	at := fdecl.Name.Pos()
+	if strings.TrimSpace(dir.Args) != "" {
+		check.errorf(at, "//vare:startup takes no argument (found %q)", dir.Args)
+	}
+	switch {
+	case fdecl.Recv != nil:
+		check.errorf(at, "the method %s cannot have //vare:startup: a call through an interface does not show that it is one of the start (SPEC §22.8)", obj.name)
+	case obj.name == "main" && obj.pkg.name == "main":
+		check.errorf(at, "func main cannot have //vare:startup: the start of the program is what its first statements call (SPEC §22.8)")
+	default:
+		obj.startup = true
+	}
+}
+
 // CPUFeatures returns the features that //vare:cpu above the declaration of a
 // function names (SPEC §5.4): the function, and the literals in it, may use
 // their instructions. d may be nil.

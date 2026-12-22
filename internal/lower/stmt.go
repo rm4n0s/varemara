@@ -24,6 +24,7 @@ func (l *lowerer) stmts(list []ast.Stmt) {
 	}
 	for _, s := range list {
 		l.stmt(s, "")
+		l.sealBehind(s)
 	}
 }
 

@@ -8,6 +8,7 @@ package main
 import "example.org/recursion/walk"
 
 func main() {
+	context.allocator = nil // the program takes no memory
 	println(count(3), first(2), walk.Down(3))
 	println(both(2), value(1), deferred(2))
 	apply(double)

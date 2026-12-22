@@ -34,6 +34,8 @@ type Program struct {
 	Lowered  *lower.Program // made with lower.Options.Links
 	Set      *source.Set
 	Packages []Package // in the order of the program: a package after the ones that it imports
+
+	Freestanding bool // it is a program without an operating system (SPEC §13)
 }
 
 // Check checks the rules on the program, and adds a diagnostic to diags for each
@@ -42,22 +44,27 @@ type Program struct {
 //
 // TODO(step 31.8): print them for the packages of the library too.
 func Check(p Program, diags *source.Diagnostics) {
-	c := &checker{prog: p, diags: diags, files: map[string]fileOf{}}
+	c := &checker{prog: p, diags: diags, files: map[string]fileOf{}, reached: map[source.Pos]bool{}}
 	for i, pkg := range p.Packages {
 		for j, f := range pkg.Files {
 			c.files[p.Set.Position(f.FileStart).File] = fileOf{pkg: i, file: j}
 		}
 	}
+	for _, fn := range p.Lowered.Funcs {
+		c.reached[fn.Pos] = true
+	}
 	c.graph = NewGraph(p)
+	c.startup()
 	c.recursion()
 }
 
 // A checker checks the rules on one program.
 type checker struct {
-	prog  Program
-	diags *source.Diagnostics
-	files map[string]fileOf
-	graph *Graph
+	prog    Program
+	diags   *source.Diagnostics
+	files   map[string]fileOf
+	reached map[source.Pos]bool // where the names of the functions that the program reaches stand
+	graph   *Graph
 }
 
 // A fileOf is the place of a file among those of the program.

@@ -2177,10 +2177,10 @@ VR-2010	22.7	front	in force	A mutant that changes nothing that a program could s
 VR-2011	22.7	front	in force	The script fails below the floor.
 VR-2012	22.8	front	in force	A profile is a set of written rules that the compiler checks, for the program and for every package that goes into it, the runtime and the library included.
 VR-2013	22.8	front	in force	A program asks for it with the line `profile safety` in its `vare.mod`, or a build with `-profile safety`.
-VR-2014	22.8	both	in force	SP-1 | The system gives memory only while the program starts. `mem.Heap` and `mem.Pages` are named only in a function with `//vare:startup`. Such a function is called only by `main` before any other statement, by another start function, or it is an exported function (§13.2) | the names by the compiler. When the last start function has returned, the runtime refuses: asking for memory of the heap or for pages is then the panic `memory asked of the system after the start`, in every layer, also where the layer still holds memory that it could give. An allocator that was made during the start (an arena, a pool) goes on working inside the memory that it has
+VR-2014	22.8	both	in force	SP-1 | The system gives memory only while the program starts. `mem.Heap` and `mem.Pages` are named only in a function with `//vare:startup`. Such a function is called only by the first statements of `main`, by another start function, or it is an exported function (§13.2) | the names by the compiler. When the last start function has returned, the runtime refuses: asking for memory of the heap or for pages is then the panic `memory asked of the system after the start`, in every layer, also where the layer still holds memory that it could give. An allocator that was made during the start (an arena, a pool) goes on working inside the memory that it has
 VR-2015	22.8	front	in force	SP-2 | No recursion: the calls of the program have no cycle. A call through a function value counts as a call of every function of that type whose value the program takes, and a call of a method of an interface as a call of that method of every type that the program puts into the interface | by the compiler, which prints the cycle
 VR-2016	22.8	front	in force	SP-3 | The stack has a limit: every function of C or of assembly that is called says how much stack it uses, `//vare:stack <bytes>`, and `varemara stack` then has a number for every entry (§22.9) | the directive by the compiler; the number in it is taken as written, and the report lists such functions
-VR-2017	22.8	front	in force	SP-4 | Threads are started only while the program starts | `thread.Start` is called only in a start function
+VR-2017	22.8	front	in force	SP-4 | Threads are started only while the program starts | `thread.Start` and `thread.NewPool` are named only in a start function and in the first statements of `main`
 VR-2018	22.8	front	in force	SP-5 | The checks stay: `-no-bounds-check` is refused | by the compiler
 VR-2019	22.8	front	in force	SP-6 | No error is dropped: a result of a cant function is not assigned to `_` | by the compiler
 VR-2020	22.8	front	in force	SP-7 | `unsafe` is imported only by the packages that a line `unsafe <import path> ...` of `vare.mod` names. The packages of the library that import it are listed in `std/README.md` | by the compiler
@@ -2188,7 +2188,7 @@ VR-2021	22.8	front	in force	SP-8 | A decision has at most six conditions, so tha
 VR-2022	22.8	front	in force	SP-9 | The program declares a panic handler (§22.10) | by the compiler
 VR-2023	22.8	both	in force	SP-10 | A pointer is looked at before it is used: with the profile the compiler adds a check, and a nil pointer is the panic `nil pointer`. Without the profile it is not checked (§11.5) | a check in the program, with both backends
 VR-2024	22.8	front	in force	SP-11 | No call through `reflect` (§24.6): the compiler could not know what is called | by the compiler
-VR-2025	22.8	front	in force	The directive `//vare:startup` stands above a function.
+VR-2025	22.8	front	in force	The directive `//vare:startup` stands above a function, one without type parameters that is no method, no `init` and not `main`; it takes no argument.
 VR-2026	22.8	front	in force	`//vare:stack <bytes>` stands above a function without a body (§14.1).
 VR-2027	22.8	front	in force	A package of the library is in the profile when all of it passes.
 VR-2028	22.8	front	in force	`std/README.md` says which are, and for the others which rule they break.
@@ -2278,7 +2278,7 @@ VR-2111	22.14	front	in force	An output is written under another name and renamed
 VR-2112	24	both	in force	it ends the program, or calls the panic handler (§22.10);
 VR-2113	24	both	in force	Where nothing else is said, a feature does what it does in Go.
 VR-2114	24.2	both	in force	A library runs them when it is loaded (§23.3).
-VR-2115	24.2	front	in force	In the safety profile an `init` is a start function (§22.8).
+VR-2115	22.8	front	in force	An `init` (§24.2), and what gives the variables of the packages their values, are start functions without the directive, since they run before `main`.
 VR-2116	24.3	front	in force	A field without a name, of a type `T` or `*T`, has the name of the type.
 VR-2117	24.3	both	in force	Its fields and methods are those of the outer struct too, unless the outer struct has one of that name;
 VR-2118	24.3	front	in force	of two at the same depth neither is, and naming it is a diagnostic.
@@ -3365,9 +3365,20 @@ VR-3198	25.1	front	in force	For a symbolic link the file that it names is writte
 VR-3199	25.8	front	in force	The instances that a package makes of the generic declarations of another one, and the mistakes that are found in them, belong to the package that makes them and go with it; two instances of one declaration with identical type arguments are one type, whichever package made each (QUESTIONS 2301).
 VR-3200	25.9	front	in force	A request to run, format or vet that the page of another server sent, as its header `Origin` says, is refused, and so is one for a host that is not this machine while the server listens on its own address (QUESTIONS 2303).
 VR-3201	16.1	front	in force	The tools (§25) remove theirs at such a signal too, `routes` the one for the evidence, and `mod` and `get` the ones in which they make a module or `vendor` whole; the tool then ends with 128 and the number of the signal as its exit code.
-VR-3202	22.8	front	in force	another one is a mistake of the line (`unknown profile speed: there is safety`) and an error of the flag (`UnknownProfile`).
-VR-3203	22.8	front	in force	a module that the program needs does not choose the rules of the program, and is held to the ones that the program asks for.
-VR-3204	22.8	front	in force	the program of the tests has a `main` of its own, which does what no program with the profile may.
+VR-3202	22.8	front	in force	There is one profile, `safety`, and another name is a mistake of the line (`unknown profile speed`, with the one that there is) and an error of the flag (`UnknownProfile`).
+VR-3203	22.8	front	in force	The line counts in the `vare.mod` of the program alone, and a module that the program needs is held to the rules that the program asks for, whatever its own line says.
+VR-3204	22.8	front	in force	`varemara test` takes the line and the flag, and prints no diagnostic of the profile, since the program of the tests has a `main` of its own, which does what no program with the profile may.
 VR-3205	22.8	front	in force	A group of functions that can all reach each other has one diagnostic, at the first of them in the order of the source, with the shortest way from it back to itself.
 VR-3206	22.8	front	in force	A deferred call is a call, and a function literal counts as called by the function that it is written in, besides every place where a value of its type is called.
-VR-3207	22.8	front	in force	it has a stack of its own.
+VR-3207	22.8	front	in force	What a thread runs is not called by the function that starts the thread, since it has a stack of its own.
+VR-3208	22.8	front	in force	`thread.Start`, `thread.NewPool` and `mem.NewLocked` are start functions, and so are `mem.Heap` and `mem.Pages`, but these two are not named in `main`.
+VR-3209	22.8	front	in force	A function literal in a start function is no part of the start, but a function of its own, which may run later.
+VR-3210	22.8	front	in force	**The start of `main`** is the run of its first statements that are each one of: a call of a start function; a declaration or an assignment whose values are such calls (`arena := setup()`); an assignment to `context.allocator` or to `context.temp`. It ends before the first other statement.
+VR-3211	22.8	front	in force	A start function that is called anywhere else, or used as a value, is a diagnostic (`the start function setup is called outside the start of the program`).
+VR-3212	22.8	front	in force	What stands behind that call in a start function is no part of the start.
+VR-3213	22.8	front	in force	Only the functions that the program reaches are looked at.
+VR-3214	22.8	front	in force	A `main` whose start has no assignment to `context.allocator` is the diagnostic `main leaves the heap as context.allocator after the start`.
+VR-3215	22.8	front	in force	The entry function of a freestanding program, which has no `main`, calls its start functions and then `runtime.SealStart()`, in the source, and a program that never calls it is the diagnostic `no call of runtime.SealStart`.
+VR-3216	22.8	both	in force	From then on the runtime refuses, as SP-1 says, also when the program asks the heap behind another name, which the compiler does not find.
+VR-3217	22.8	both	in force	Giving memory back is allowed, and a block of the heap or of the pages that is made smaller stays where it is.
+VR-3218	22.8	both	in force	`mem.NewArena` takes its first chunk when it is called, `context.temp` before `main`, and a thread that is started has the first chunk of its own `context.temp`, the memory of its start and, with the C library, the table that the threads wait with, from the function that starts it.

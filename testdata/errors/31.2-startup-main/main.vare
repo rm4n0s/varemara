@@ -1,0 +1,23 @@
+// SP-1 (SPEC §22.8): one of the first statements of main gives the program its
+// allocator. An assignment behind the first other statement is too late, and so is one
+// in a start function, which ends when that function returns.
+//
+// covers: VR-3214
+package main
+
+import "mem"
+
+var buf [256]byte
+
+//vare:startup
+func setup() {
+	fixed := mem.NewFixed(buf[:])
+	context.allocator = fixed.Allocator()
+}
+
+func main() { // ERROR "profile safety (SP-1): main leaves the heap as context.allocator after the start"
+	setup()
+	println("ready")
+	fixed := mem.NewFixed(buf[:])
+	context.allocator = fixed.Allocator()
+}

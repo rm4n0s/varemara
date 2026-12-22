@@ -24,7 +24,7 @@ const buildData = "../../testdata/build/"
 // program, with every command that builds one but test, whose program is not checked.
 // covers: VR-1401
 func TestProfileFlag(t *testing.T) {
-	const program = "package main\n\nfunc main() { println(down(1)) }\n\nfunc down(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\treturn down(n - 1)\n}\n"
+	const program = "package main\n\nfunc main() {\n\tcontext.allocator = nil\n\tprintln(down(1))\n}\n\nfunc down(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\treturn down(n - 1)\n}\n"
 	file := writeTemp(t, "down.vare", []byte(program))
 	out := filepath.Join(t.TempDir(), "down")
 	for _, tt := range []struct {
@@ -32,8 +32,8 @@ func TestProfileFlag(t *testing.T) {
 		code int
 		says string
 	}{
-		{[]string{"build", "-o", out, "-profile", "safety", file}, exitDiagnostics, "down.vare:5:6: profile safety (SP-2): recursion: down->down\n"},
-		{[]string{"run", "-profile", "safety", file}, exitDiagnostics, "down.vare:5:6: profile safety (SP-2): recursion: down->down\n"},
+		{[]string{"build", "-o", out, "-profile", "safety", file}, exitDiagnostics, "down.vare:8:6: profile safety (SP-2): recursion: down->down\n"},
+		{[]string{"run", "-profile", "safety", file}, exitDiagnostics, "down.vare:8:6: profile safety (SP-2): recursion: down->down\n"},
 		{[]string{"build", "-o", out, file}, exitOK, ""},
 	} {
 		if _, err := os.Stat(out); err == nil {

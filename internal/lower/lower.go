@@ -99,6 +99,11 @@ type Options struct {
 	// with it and without it.
 	Links bool
 
+	// Seal ends the start of the program behind the first statements of main
+	// (startup.go): the runtime gives no memory of the system from then on. It
+	// is set for a program with the safety profile.
+	Seal bool
+
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
 	CPU cpu.Features
@@ -274,6 +279,7 @@ type lowerer struct {
 	// What a call by an address can reach (links.go).
 	linkTypes map[string][]linkedType // the types that have a key, by types.IdentityKey
 	linkCount int                     // how many there are
+	sealAfter ast.Stmt                // in main, with Options.Seal: the last statement of the start of the program (startup.go)
 	through   string                  // the key of the callee that interfaceCallee or valueCallee returned last
 
 	// The package being lowered.
@@ -894,6 +900,7 @@ func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
 	l.pushFrame()
 	l.ownContext(d.decl.Body)
 	l.homeEnvs(d.decl)
+	l.sealMain(d)
 	l.scoped(d.decl.Body.List)
 	l.finishFunc(d.decl.Body)
 	l.fn = nil

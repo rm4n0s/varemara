@@ -1,0 +1,31 @@
+package runtime
+
+// The end of the start of a program with the safety profile (SPEC §22.8, SP-1).
+// While such a program starts it takes the memory that it will work with; from the
+// call of SealStart on the system gives it no more, in no layer, and also when the
+// runtime holds memory that it could give: so the panic comes at the same call
+// whatever the layer is.
+
+// startSealed is 1 when the start is over. Threads that were started before read it
+// while main writes it.
+var startSealed uint32
+
+// sealBuild reports whether the program was built with the safety profile. The
+// compiler answers a call of it itself, as a constant of the program
+// (internal/lower, startup.go), and the side of an if statement that cannot run is
+// not in the program: every other program pays nothing for the question.
+func sealBuild() bool { return false }
+
+// SealStart ends the start of the program. The compiler writes a call of it behind
+// the first statements of the function main of a program with the safety profile; a
+// freestanding program with the profile, which has no main, calls it in its entry
+// function, behind its start functions. In a program without the profile it does
+// nothing.
+func SealStart() {
+	if sealBuild() {
+		atomicStoreUint32(&startSealed, 1)
+	}
+}
+
+// startOver reports whether the start of a program with the profile is over.
+func startOver() bool { return atomicLoadUint32(&startSealed) != 0 }

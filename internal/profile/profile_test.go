@@ -77,7 +77,10 @@ func graphOf(t *testing.T, dir string) (*profile.Graph, *lower.Program) {
 
 const recursive = `package main
 
-func main() { println(down(3)) }
+func main() {
+	context.allocator = nil
+	println(down(3))
+}
 
 func down(n int) int {
 	if n == 0 {
@@ -92,7 +95,7 @@ func down(n int) int {
 // exist is a mistake of the line that names it.
 // covers: VR-1401 VR-2013 VR-3202
 func TestProfileAsked(t *testing.T) {
-	const diagnostic = "main.vare:5:6: profile safety (SP-2): recursion: down->down"
+	const diagnostic = "main.vare:8:6: profile safety (SP-2): recursion: down->down"
 	tests := []struct {
 		name, mod, option, want string
 	}{
@@ -130,7 +133,7 @@ func TestProfileOfAModule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := program(t, map[string]string{
 				"app/vare.mod":       "module app\nreplace example.org/lib => ../lib\nrequire example.org/lib v1.0.0\n" + tt.app,
-				"app/main.vare":      "package main\n\nimport \"example.org/lib/down\"\n\nfunc main() { println(down.Down(2)) }\n",
+				"app/main.vare":      "package main\n\nimport \"example.org/lib/down\"\n\nfunc main() {\n\tcontext.allocator = nil\n\tprintln(down.Down(2))\n}\n",
 				"lib/vare.mod":       "module example.org/lib\n" + tt.lib,
 				"lib/down/down.vare": "package down\n\nfunc Down(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\treturn Down(n - 1)\n}\n",
 			})
@@ -206,5 +209,94 @@ func TestThreadIsNoCall(t *testing.T) {
 				t.Errorf("%s calls %s", n.Name, prog.Thread.Name)
 			}
 		}
+	}
+}
+
+// TestStartKept: programs that keep SP-1 and SP-4 have no diagnostic: one on a system
+// whose main starts with every statement that the start can have, and one without a
+// system whose entry function seals the start.
+// covers: VR-3210 VR-3212 VR-3215
+func TestStartKept(t *testing.T) {
+	hosted := program(t, map[string]string{"main.vare": `package main
+
+import (
+	"mem"
+	"thread"
+)
+
+var early = mem.Heap()
+
+//vare:startup
+func memory() *mem.Arena { return mem.NewArena(1024, mem.Heap()) }
+
+//vare:startup
+func two() (mem.Allocator, int) { return memory(), 1 }
+
+//vare:startup
+func setup(f func() cant) {
+	t, err := thread.Start(f)
+	if err == nil {
+		t.Detach()
+	}
+	_ = clone(func() {})
+}
+
+//vare:startup
+//vare:export board_setup
+func board() { setup(work) }
+
+func work() cant {}
+
+func main() {
+	arena := memory()
+	var other *mem.Arena = memory()
+	var a, n = two()
+	arena = (memory())
+	context.temp, context.allocator = arena, a
+	setup(func() cant {})
+	t, err := thread.Start(work)
+	_ = n
+	_ = other
+	_ = early
+	if err == nil {
+		t.Detach()
+	}
+}
+`})
+	if got := check(t, build.Options{Dir: hosted, Profile: profile.Safety}); got != "" {
+		t.Errorf("got %s", got)
+	}
+	free := program(t, map[string]string{"main.vare": `package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+var memory [4096]byte
+
+var fixed mem.Fixed
+
+//vare:export vr_os_panic
+func onPanic(msg *byte, n uintptr) {
+	for {
+	}
+}
+
+//vare:startup
+func setup() { fixed = mem.NewFixed(memory[:]) }
+
+//vare:export kmain
+//vare:startup
+func kmain() {
+	setup()
+	runtime.SealStart()
+	context.allocator = fixed.Allocator()
+	for {
+	}
+}
+`})
+	if got := check(t, build.Options{Dir: free, Profile: profile.Safety, Target: build.TargetFreestanding}); got != "" {
+		t.Errorf("got %s", got)
 	}
 }

@@ -62,7 +62,10 @@ func (c *arenaChunk) show(from, to uintptr) {
 
 // NewArena returns a new arena that takes chunks of at least chunkSize
 // bytes from backing. Allocates: Destroy gives everything back. It
-// returns nil when backing has no memory for the arena itself.
+// returns nil when backing has no memory for the arena itself. In a program with
+// the safety profile (SPEC §22.8) it takes its first chunk now, so that an arena
+// that is made while the program starts has memory when the start is over; in any
+// other it takes it at its first block.
 //
 // vet:result 1 own
 func NewArena(chunkSize uintptr, backing Allocator) *Arena {
@@ -75,6 +78,9 @@ func NewArena(chunkSize uintptr, backing Allocator) *Arena {
 	}
 	a.Init(chunkSize, backing)
 	a.owned = true
+	if sealBuild() {
+		a.reserve()
+	}
 	return a
 }
 
@@ -147,6 +153,14 @@ func (a *Arena) Alloc(size, align uintptr) unsafe.Pointer {
 	p := c.take(size, align)
 	a.last = p
 	return p
+}
+
+// reserve takes the first chunk of an empty arena, which takes it at its first block
+// otherwise: with it the first blocks ask the backing allocator for nothing. It does
+// nothing when there is no memory: the first block then finds that out.
+func (a *Arena) reserve() {
+	a.Alloc(1, 1)
+	a.Reset()
 }
 
 // Free does nothing: an arena gives its blocks back together.

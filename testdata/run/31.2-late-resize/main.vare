@@ -1,0 +1,39 @@
+// A block of the heap may get smaller after the start of the program, and stays where it
+// is; for one that shall be larger the system is asked, which is over (SPEC §22.8, SP-1).
+//
+// covers: VR-2014 VR-3217
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+var (
+	heap  mem.Allocator
+	block unsafe.Pointer
+	page  unsafe.Pointer
+)
+
+//vare:startup
+func memory() {
+	heap = mem.Heap()
+	block = heap.Alloc(1000, 8)
+	page = mem.Pages().Alloc(1000, 8)
+}
+
+func main() {
+	memory()
+	context.allocator = nil
+	*(*byte)(block) = 7
+	small := heap.Resize(block, 1000, 10, 8)
+	println(small == block, *(*byte)(small))
+	println(heap.Resize(small, 10, 10, 8) == block)
+	heap.Free(nil)
+	resize(small)
+}
+
+func resize(p unsafe.Pointer) {
+	p = heap.Resize(p, 10, 11, 8)
+	println("not reached", p == nil)
+}

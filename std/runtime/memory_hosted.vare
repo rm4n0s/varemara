@@ -19,7 +19,18 @@ func Heap() Allocator { return &theHeap }
 // no more. A block of no bytes has an address too, so that nil always
 // means that there is no memory.
 func (h *heap) Alloc(size, align uintptr) unsafe.Pointer {
+	if sealBuild() {
+		refuseLate()
+	}
 	return osAlloc(size, align)
+}
+
+// refuseLate ends the program for memory that is asked of the system when the start
+// of a program with the safety profile is over (startup.vare).
+func refuseLate() {
+	if startOver() {
+		panicMessage("memory asked of the system after the start")
+	}
 }
 
 // Free gives a block back to the heap.
@@ -31,6 +42,12 @@ func (h *heap) Free(p unsafe.Pointer) {
 
 // Resize makes a block of the heap longer or shorter.
 func (h *heap) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if sealBuild() {
+		if startOver() && p != nil && newSize <= oldSize {
+			return p // the block stays: a smaller one could need new memory
+		}
+		refuseLate()
+	}
 	if p == nil {
 		return osAlloc(newSize, align)
 	}
@@ -42,7 +59,8 @@ func (h *heap) FreeAll() {}
 
 // The temporary allocator of the main thread: an arena of chunks of 64 KB
 // from the heap, which the program empties with freeAll(context.temp).
-// It takes its first chunk when it is first used.
+// It takes its first chunk when it is first used, and in a program with the safety
+// profile before main (rt0).
 var tempArena Arena
 
 const tempChunk = 64 * 1024
@@ -72,6 +90,9 @@ func (p *pages) Alloc(size, align uintptr) unsafe.Pointer {
 		n = page
 	}
 	n += page
+	if sealBuild() {
+		refuseLate()
+	}
 	base := osPageAlloc(n)
 	if base == nil {
 		return nil
@@ -98,6 +119,11 @@ func (p *pages) Resize(block unsafe.Pointer, oldSize, newSize, align uintptr) un
 	}
 	page := osPageSize()
 	have := *(*uintptr)(unsafe.Pointer(uintptr(block) - page)) - page
+	if sealBuild() {
+		if newSize > oldSize {
+			refuseLate() // also when the pages of the block have the room
+		}
+	}
 	if newSize <= have {
 		if newSize > oldSize {
 			memZero(unsafe.Add(block, oldSize), newSize-oldSize)

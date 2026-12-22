@@ -218,6 +218,10 @@ func futexWake(addr *uint32, threads uintptr) {
 	rawSyscall(sysFutex, uintptr(unsafe.Pointer(addr)), futexWakePrivate, threads, 0, 0, 0)
 }
 
+// osWaitReady has nothing to do: the kernel has the threads that wait
+// (startup.vare, os_libc.vare).
+func osWaitReady() {}
+
 // osWait puts the thread to sleep while the word at addr has the value
 // expect, until another thread calls osWake for that address. It returns
 // at once when the word has another value, and it may return without a

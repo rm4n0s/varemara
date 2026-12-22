@@ -8176,3 +8176,19 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **The numbers of the new rules have a gap** (VR-3163 to VR-3320 are of the milestones that are made at the same time), and `TestTheList` of `cmd/reqtrace` says so until the numbers are made one row at the merge.
 
 **If you choose otherwise.** `rules != "" && !opts.Test` in `internal/build/build.go` is the place where the tests are left out; `shown` in `internal/profile/profile.go` says which packages have diagnostics.
+
+## 1202. The start of a program with the safety profile (2026-12-22, step 31.2)
+
+**The question.** The step says who may name the heap and what the start of `main` is. It does not say what happens with an arena that is made at the start and first used later, with the start functions of the library, and with a call that cannot be followed.
+
+**What I chose.**
+- **`mem.NewArena` takes its first chunk at once in a program with the profile.** It takes it at the first block in every other program, and so an arena that `main` was given would have had no memory when the start was over: `context.allocator = setup()` and then the first `new` was the panic. `context.temp` and the arena of a thread take theirs early for the same reason, as the step says.
+- **`mem.Heap`, `mem.Pages`, `mem.NewLocked`, `thread.Start` and `thread.NewPool` have the directive themselves.** So a call of `NewLocked` or `NewPool` behind the start is a diagnostic at the call in the program, and not one inside the library. `sync.WaitGroup.Go`, `time.AfterFunc` and the others that start a thread or take the heap inside are methods or take more thought: the runtime refuses them after the start, and step 31.8 says of each package what it breaks.
+- **`thread.Start` may stand in the start of `main` too**, as any start function; `mem.Heap` and `mem.Pages` may not, as the step says, since `main` would then hand the heap to the rest of the program.
+- **A method, a generic function, `init` and `main` cannot have the directive.** A method could be called through an interface, where its name says nothing.
+- **A start function is no value**: nothing says when it is called. One with `//vare:export` may be given to C, with `unsafe.FuncAddr`.
+- **A block that is made smaller stays where it is** when the start is over, also where the heap would move it into a smaller class: that would ask for memory.
+- **What the first request after the start finds is not always the first that the program makes**: the libraries of the system (the C library, the kernel) take memory of their own, which the language does not see.
+- **A program without memory writes `context.allocator = nil`**, which says so, and every `new` is then the panic `out of memory: the allocator is nil`.
+
+**If you choose otherwise.** The lists of the functions stand at the top of `internal/profile/startup.go`, the statements of the start in `internal/lower/startup.go`, and what the runtime refuses in `std/runtime/memory_hosted.vare`.

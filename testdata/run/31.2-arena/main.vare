@@ -1,0 +1,55 @@
+// A program with the safety profile (SPEC §22.8, SP-1) takes its memory while it
+// starts, an arena over the heap and one over pages, and works in it: what an arena has
+// it gives after the start too, and giving memory back is allowed at any time.
+//
+// covers: VR-2014 VR-3216 VR-3217
+package main
+
+import "mem"
+
+type node struct {
+	value int
+	next  *node
+}
+
+var pages *mem.Arena
+
+//vare:startup
+func memory() *mem.Arena {
+	pages = mem.NewArena(8*mem.KB, mem.Pages())
+	return mem.NewArena(32*mem.KB, mem.Heap())
+}
+
+func main() {
+	arena := memory()
+	context.allocator = arena
+
+	// The program works in the memory that it has.
+	for round := range 3 {
+		var list *node
+		for i := range 100 {
+			n := new(node)
+			*n = node{i * round, list}
+			list = n
+		}
+		sum := 0
+		for n := list; n != nil; n = n.next {
+			sum += n.value
+		}
+		println("round", round, "sum", sum)
+		freeAll(context.allocator)
+	}
+
+	// context.temp has had its first chunk since before main.
+	text := make([]byte, 1000, context.temp)
+	println(len(text), "bytes of context.temp")
+	freeAll(context.temp)
+
+	// More bytes of the arena over pages, and an arena that ends: its memory goes
+	// back to the system.
+	more := make([]byte, 200, pages)
+	println(len(more), "bytes of the arena over pages")
+	pages.Destroy()
+	arena.Destroy()
+	println("end")
+}

@@ -439,6 +439,10 @@ func waitInit() {
 	}
 }
 
+// osWaitReady makes the table before a thread waits: a program with the safety
+// profile takes its memory while it starts (startup.vare).
+func osWaitReady() { waitInit() }
+
 // waitAt returns the entry of the table for the word at addr.
 //
 // vet:borrow addr
