@@ -2005,7 +2005,7 @@ Both backends and the runtime use these layouts.<!--VR-1753--> A word is the siz
 
 A `runtime.Map` is two blocks of the allocator that the map holds: a header, and a block with an index table followed by the entries.<!--VR-1768--> The entries stand in the order in which their keys were added;<!--VR-1769--> each is a sequence number, the key and the value.<!--VR-1770--> The index table has a number of 64 bits for each of its places: the high half of the hash of a key and the position of the entry of that key.<!--VR-1771--> The hashes are seeded (§5, `std/runtime/hash.vare`): four words of random bytes that `rt0` takes with `getrandom`, without waiting, before the variables of the packages get their values, and constants where there is no operating system.<!--VR-1772--> An entry that is deleted keeps its place, marked and empty, until half of the entries are such;<!--VR-1773--> then the others move together, in their order, without a new block.<!--VR-1774--> A block that is full is replaced by one with twice the places.<!--VR-1775--> A range loop keeps its position, the sequence number of the entry that it gave last and a count of how often the entries moved;<!--VR-1776--> when they moved, it finds its place by the sequence number.<!--VR-1777-->
 
-The compiler writes a `runtime.MapType` for each map type: the description of the key type, the sizes of a key and a value, the size of an entry and where the key and the value start in it.<!--VR-1778--> The description of a key type has the functions `Hash` and `Equal`.<!--VR-1779--> `Hash` mixes a number, hashes a string over its bytes, a float by its bits with the two zeros as one, a struct and an array field by field and element by element, and a value in an interface by the `Hash` of its own type.<!--VR-1780--> No hash has a seed: a map has the same layout in every run, unless its keys are addresses.<!--VR-1781-->
+The compiler writes a `runtime.MapType` for each map type: the description of the key type, the sizes of a key and a value, the size of an entry, where the key and the value start in it, and what the address of an entry is a multiple of.<!--VR-1778--> The description of a key type has the functions `Hash` and `Equal`.<!--VR-1779--> `Hash` mixes a number, hashes a string over its bytes, a float by its bits with the two zeros as one, a struct and an array field by field and element by element, and a value in an interface by the `Hash` of its own type.<!--VR-1780--> No hash has a seed: a map has the same layout in every run, unless its keys are addresses.<!--VR-1781-->
 
 ```go
 type Type struct { // the description of a type
@@ -2094,7 +2094,7 @@ type Frame struct { Parent *Frame; Fn *FuncDesc }
 type BranchFrame struct { Frame; Name string; First bool } // Fn is &branchDesc
 type PlaceFrame struct { Frame; Place *Place }             // Fn is &placeDesc; Parent is nil
 type Step struct { Fn *FuncDesc; Name string }             // Name is set for a step made by branch
-type Place struct { Alloc mem.Allocator; RootIndex int; N int; Steps [n]Step } // RootIndex is -1 when no step set the fate
+type Place struct { Alloc mem.Allocator; RootIndex int; N int; Test *TestRun; Steps [n]Step } // RootIndex is -1 when no step set the fate; Test is the run of a test that the route was kept in (§28.3), nil outside the tests and without evidence
 type Tag struct { Name, Func, Pkg string }
 type Site struct { Tag *Tag; Message, File string; Line int; Fn *FuncDesc } // one per fail or grow statement
 type ErrorRecord struct { Site *Site; Alloc mem.Allocator; NSteps, NMeta int } // followed by NSteps Step, the NMeta keys (each a string, so that Keys is a view of them), NMeta Value, then the tags that the record carries and the bytes of the strings
@@ -2108,6 +2108,7 @@ type Context struct {
     Fate      *destiny.Tree
     Cancel    *cancel.Token
     Caller    *CallSite // where the call of a function with //vare:caller stands, until runtime.Caller reads it (§4.5)
+    Test      *TestRun  // the test that the work of the thread is done for (§28.3), nil outside the tests and without evidence
 }
 type CallSite struct { File string; Line int } // one per call, by its name, of a function with //vare:caller
 ```
@@ -2305,6 +2306,7 @@ exit status 1
 - That the lowered form means what the source means. The front end, the checker of types and the lowering are covered by the tests of §22.2, not by `varecheck`.<!--no rule-->
 - That an instruction does what the validator's model says. The model is meant to be written from the manual of the processor. Today it is written from general knowledge, as `VALIDATION.md` says, and is tested against the processor of the machine that runs the tests, instruction by instruction (step 30.3). A processor that does something else than that one is outside.<!--no rule-->
 - Anything after the C: the C compiler, the linker and the C library, and that the C compiler keeps to `-fno-strict-aliasing` and `-fno-finite-loops`, the two flags that the meaning of strict C still needs (§22.11). For a build through C the evidence ends at the C file.<!--no rule-->
+- What the link does, for a native program with C files (§16.2). The C compiler links such a program: `varecheck` reads the object file that the native backend wrote, before the link.
 - Assembly files and the C files of a program. They are taken as written, and the report lists them.<!--VR-1995 front--> Their instructions are covered by §22.6 as far as the compiler's own assembler wrote them.
 - That the program ends, how long it takes, and what several threads do to each other.<!--no rule-->
 - That the validator itself is right. It is small, it is independent, and it is tested with wrong code: outputs with one changed instruction, and backends with one changed line (§22.7), each of which it has to report.<!--VR-1996 front--> `VALIDATION.md` has the share that it catches.<!--VR-1997 front-->

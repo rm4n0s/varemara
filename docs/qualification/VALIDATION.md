@@ -78,7 +78,7 @@ A term is a number of 64 bits as an expression: a constant, a value that a block
 
 ```
 native: 610 programs, 52802261 instructions
-native: 194238 of 194238 functions shown
+native: 194238 of 194238 functions shown, 546809 tables of data, 609 entries
 ```
 
 and a third line with the names of the functions that are taken as written. Those are the functions that the lowered form names without a body: the ones of assembly files, of the runtime (`vr_syscall`, `vr_memmove`, `vr_spawn` ...) and of the test programs, and the ones of C, of the C library, of the runtime's C files and of the test programs. Two test programs are not in the count: they are built for a processor with more instructions (`-cpu`), which the checked mode does not have.
@@ -90,3 +90,19 @@ and a third line with the names of the functions that are taken as written. Thos
 - An address that the program worked out does not lead to what the code keeps for itself: the words that came in as addresses, what a statement keeps while it is worked out, the copies for a call, the return address. The lowered form has no name for these places, so only a wild pointer or an index outside its array could get there, and the checks of the lowered form (or the program, where it uses `unsafe`) have to keep it from that. The address of a copy goes to the function that is called, which does not write there (`LOWERED.md`); that a Varemara function does not is shown with that function.
 - Two places of one type are the same place or do not lie over each other, so that a copy may go word by word.
 - A function that is called keeps to the calling convention: it gives back `rsp`, `rbp`, `rbx` and `r12` to `r15`, and writes to the stack only below its own frame and to the words that it was given there. For the functions of the lowered form that is shown, one by one; for the functions of assembly files and of C it is taken.
+
+## The data and the file of the native backend
+
+**Tables.** Every `data` and every `global` of the lowered form has bytes in the file, under its name, and all of them are compared: a number in the size of its type, the lowest byte first, a float as its bits, a part of a struct or an array at the place that the type gives it, zeros where the lowered form has no value and between the parts, and the address of another name as that name has it in this file. The name has the size of its type and lies at a multiple of its alignment, in a section that can be written to when the program may assign to it and only then. A C constant (`extern`) has no bytes here and is taken.
+
+**Layouts.** `check/native/layouts.go` has the structs of SPEC §21 written down a second time, from the document. A struct of the lowered form with one of those names has the same fields; what the fields say about their places is looked at when the file is read.
+
+**The whole file.** The file has nothing that is not accounted for:
+
+- Each name of the file is one of the lowered form, or it is listed as taken as written: the names of assembly files, `_start` among them, and in an object file those that the linker has to find. No name stands for two things, and no two lie over each other.
+- Bytes of a section that belong to no name are 0, or in a section of code the instruction `int3`; or they are a note of ELF (`.note.pvh` of a kernel), which is taken as written. A byte of an executable outside of the sections and the tables of the format is 0.
+- The sections are those that the backend writes: `.text`, `.rodata`, `.data` and `.bss`; in an object file `.data.rel.ro`, which the linker makes read-only, and those of assembly files (`.boot...`, `.note...`).
+- Each section of an executable is loaded, whole, at its address, from its own bytes, `.bss` as zeros. Code can be read and run, constants can be read, variables can be read and written to, and nothing else; the stack cannot be run. No two segments lie over each other.
+- An executable starts at `_start`, and that has a call of the function of the line `start`. The code of `_start` is assembly: it is searched for the call and not decoded. A freestanding executable starts at the name that `-entry` of `varecheck` gives, which has to be the one of the build, and lies at the address of `-base`. In an object file the function of the line `start` can be called from outside; a freestanding one has no such line, and is entered through its exported functions, which can be called from outside too.
+
+**Uses of a name.** In an executable every address in the code and in the data is a number, and it is compared with the number of the name that the lowered form has there. An object file is linked by the validator in memory, with an address of its own for each section and for each name that it lacks, and is then compared in the same way. So a relocation with another name, or with another number added, is another address. What the C compiler does when it links the object file with the C files is not shown.

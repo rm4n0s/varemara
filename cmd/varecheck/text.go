@@ -12,9 +12,10 @@ import (
 )
 
 // compareNative compares the lowered form with the file that the native backend
-// wrote, and returns what there is to say: a line for each function that is not
-// shown, the names of those that are taken as written, and the count.
-func compareNative(p *lowered.Program, name string) (lines []string, shown bool, err error) {
+// wrote, and returns what there is to say: a line for each function and each
+// table that is not shown and for what is wrong with the file, the names that
+// are taken as written, and the count.
+func compareNative(p *lowered.Program, name string, o native.Options) (lines []string, shown bool, err error) {
 	file, err := elf.ReadFile(name)
 	if err != nil {
 		return nil, false, err
@@ -23,7 +24,7 @@ func compareNative(p *lowered.Program, name string) (lines []string, shown bool,
 	if err != nil {
 		return nil, false, err
 	}
-	r := native.Check(p, img)
+	r := native.Check(p, img, o)
 	for i := range r.Functions {
 		if v := &r.Functions[i]; !v.Shown && !v.Taken {
 			at := ""
@@ -33,19 +34,33 @@ func compareNative(p *lowered.Program, name string) (lines []string, shown bool,
 			lines = append(lines, fmt.Sprintf("%s: %s%s", v.Function.Text, v.String(), at))
 		}
 	}
+	for _, t := range r.Tables {
+		if !t.Shown {
+			lines = append(lines, fmt.Sprintf("%s: not shown: %s", t.Name, t.Why))
+		}
+	}
+	for _, problem := range r.Problems {
+		lines = append(lines, "the file: not shown: "+problem)
+	}
 	all, good, taken := r.Count()
+	tables, tablesShown := r.CountTables()
+	entry := number(r.Entries, "entry", "entries")
+	if r.EntriesShown != r.Entries {
+		entry = fmt.Sprintf("%d of %s", r.EntriesShown, entry)
+	}
 	if len(taken) > 0 {
 		lines = append(lines, "taken as written: "+strings.Join(taken, ", "))
 	}
-	return append(lines, fmt.Sprintf("%d of %s shown", good, number(all, "function", "functions"))), good == all, nil
+	return append(lines, fmt.Sprintf("%d of %s shown, %d of %s, %s", good, number(all, "function", "functions"),
+		tablesShown, number(tables, "table of data", "tables of data"), entry)), r.Shown(), nil
 }
 
-// counts is the line that says what a lowered form has. A table of data is a
-// constant value with an address: a variable that nothing assigns to.
+// counts is the line that says what a lowered form has. A table of data is what
+// has bytes in the file: constant bytes, and a variable with its start value.
 func counts(p *lowered.Program) string {
-	tables := 0
+	tables := len(p.Data)
 	for _, g := range p.Globals {
-		if g.ReadOnly {
+		if g.Extern == "" {
 			tables++
 		}
 	}

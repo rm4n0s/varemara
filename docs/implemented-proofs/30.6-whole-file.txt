@@ -1,0 +1,140 @@
+Step 30.6: data and the whole file
+=================================
+
+1. Every test program and example, with every function, every table of data, the entry and the file as
+   a whole (the kernel of the examples is an object file here, which has no entry):
+
+   $ scripts/validation.sh -parallel 8
+   native: 610 programs, 52802261 instructions
+   native: 194238 of 194238 functions shown, 546809 tables of data, 609 entries
+   native: taken as written: __errno_location, _exit, _start, abort, abs, atof, breakpoint, ...
+
+2. The tests. Each part of TestFile and TestObject changes one thing in a right file and demands the
+   message for it; TestKernel compares examples/kernel, built with -entry start32 -base 0x100000.
+
+   --- PASS: TestFile
+       --- PASS: TestFile/a_byte_of_a_string
+       --- PASS: TestFile/a_start_value
+       --- PASS: TestFile/the_address_of_a_string
+       --- PASS: TestFile/the_address_of_a_variable
+       --- PASS: TestFile/the_function_of_a_table
+       --- PASS: TestFile/the_line_of_a_function
+       --- PASS: TestFile/the_size_of_a_table
+       --- PASS: TestFile/a_table_at_an_odd_address
+       --- PASS: TestFile/a_constant_that_can_be_written_to
+       --- PASS: TestFile/a_variable_that_cannot_be_written_to
+       --- PASS: TestFile/data_in_the_code
+       --- PASS: TestFile/no_zeros_for_a_variable
+       --- PASS: TestFile/the_address_in_a_call
+       --- PASS: TestFile/code_in_the_data
+       --- PASS: TestFile/code_that_can_be_written_to
+       --- PASS: TestFile/constants_that_can_be_written_to
+       --- PASS: TestFile/constants_that_can_be_run
+       --- PASS: TestFile/variables_that_cannot_be_written_to
+       --- PASS: TestFile/a_stack_that_can_be_run
+       --- PASS: TestFile/nothing_of_the_stack
+       --- PASS: TestFile/another_kind_of_segment
+       --- PASS: TestFile/other_bytes_are_loaded
+       --- PASS: TestFile/too_little_is_loaded
+       --- PASS: TestFile/bytes_of_the_file_for_zeros
+       --- PASS: TestFile/two_segments_at_one_place
+       --- PASS: TestFile/another_entry
+       --- PASS: TestFile/another_function_at_the_start
+       --- PASS: TestFile/bytes_between_two_functions
+       --- PASS: TestFile/bytes_between_two_sections
+       --- PASS: TestFile/a_function_with_two_names
+       --- PASS: TestFile/one_name_twice
+       --- PASS: TestFile/a_name_that_is_a_number
+       --- PASS: TestFile/a_section_with_another_right
+       --- PASS: TestFile/a_section_with_another_flag
+       --- PASS: TestFile/a_section_of_another_type
+       --- PASS: TestFile/a_section_that_is_not_loaded
+       --- PASS: TestFile/another_base
+       --- PASS: TestFile/no_such_entry
+       --- PASS: TestFile/a_section_with_another_name
+   --- PASS: TestLayouts
+   --- PASS: TestObject
+       --- PASS: TestObject/an_address_in_a_table
+       --- PASS: TestObject/another_name_in_a_table
+       --- PASS: TestObject/an_address_in_the_code
+       --- PASS: TestObject/another_name_in_the_code
+       --- PASS: TestObject/a_start_that_nobody_can_call
+   --- PASS: TestKernel
+   --- PASS: TestImage
+   ok  	github.com/rm4n0s/varemara/check/native
+   --- PASS: TestRun
+       --- PASS: TestRun/the_version
+       --- PASS: TestRun/a_file
+       --- PASS: TestRun/a_damaged_file
+       --- PASS: TestRun/no_such_file
+       --- PASS: TestRun/a_program_that_is_none
+       --- PASS: TestRun/no_such_program
+       --- PASS: TestRun/nothing
+       --- PASS: TestRun/both
+       --- PASS: TestRun/a_file_without_its_flag
+       --- PASS: TestRun/an_entry_without_a_program
+       --- PASS: TestRun/an_unknown_flag
+   --- PASS: TestNative
+   ok  	github.com/rm4n0s/varemara/cmd/varecheck
+
+3. varecheck on check/native/testdata/whole, and on it with a byte of a string, an address in a table
+   and the rights of the segment with the code changed:
+
+   $ varecheck -lowered whole.low -native whole
+   taken as written: _start, vr_jump, vr_jump_save, vr_memcmp, vr_memmove, vr_memzero, vr_spawn, vr_syscall
+   208 of 208 functions shown, 344 of 344 tables of data, 1 entry
+   exit status 0
+   $ varecheck -lowered whole.low -native whole.wrong
+   str_4_data: not shown: byte 0 is 0x12, and in the lowered form 0x32
+   itab_2: not shown: byte 16 is 0x80, and in the lowered form 0x70
+   the file: not shown: the segment at 0x401000 can be written to and run
+   the file: not shown: the section .text can be read and written to and run where it is loaded, and should be one that can be read and run
+   taken as written: _start, vr_jump, vr_jump_save, vr_memcmp, vr_memmove, vr_memzero, vr_spawn, vr_syscall
+   208 of 208 functions shown, 342 of 344 tables of data, 1 entry
+   exit status 1
+
+4. Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test
+   fail; below each, the tests that failed.
+
+    1. the bytes of a table are not compared
+       TestFile/a_byte_of_a_string, TestFile/a_start_value, TestFile/the_address_of_a_string and 5 more
+    2. the start of a field is not looked at
+       TestFile, TestObject, TestKernel
+    3. the size of a table is not looked at
+       TestFile/the_size_of_a_table
+    4. a table may lie anywhere
+       TestFile/a_table_at_an_odd_address
+    5. a constant may lie where it can be written to
+       TestFile/a_constant_that_can_be_written_to
+    6. a variable may lie where it cannot be written to
+       TestFile/a_variable_that_cannot_be_written_to
+    7. a layout is not looked at
+       TestLayouts
+    8. a segment may be written to and run
+       TestFile/code_that_can_be_written_to
+    9. the rights of a segment are not compared
+       TestFile/constants_that_can_be_written_to, TestFile/constants_that_can_be_run, TestFile/variables_that_cannot_be_written_to
+   10. the stack may be run
+       TestFile/a_stack_that_can_be_run
+   11. a section may be loaded from anywhere
+       TestFile/other_bytes_are_loaded
+   12. variables of zeros may have bytes
+       TestFile/bytes_of_the_file_for_zeros
+   13. the entry is not compared
+       TestFile/another_entry, TestKernel
+   14. the call of the start is not looked for
+       TestFile/another_function_at_the_start
+   15. the base is not compared
+       TestFile/another_base
+   16. bytes without a name are not looked at
+       TestFile/bytes_between_two_functions
+   17. bytes without a section are not looked at
+       TestFile/bytes_between_two_sections
+   18. two names may lie over each other
+       TestFile/a_function_with_two_names
+   19. a note is no note
+       TestKernel
+   20. what is added to a name is forgotten
+       TestObject, TestImage
+   21. a name of the start may be local
+       TestObject/a_start_that_nobody_can_call

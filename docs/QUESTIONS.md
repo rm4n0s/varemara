@@ -7814,7 +7814,7 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 
 **What I chose.**
 - **One test, `check.TestEveryProgram`, builds each test program once and does everything with it** that the steps ask of every test program. A test of its own in each package would build 612 programs four times.
-- **A table of data is a `global` with `readonly`**, a constant value with an address. The variables that a program writes to are not counted, though step 30.6 compares their start values too.
+- **A table of data is a `global` with `readonly`**, a constant value with an address. The variables that a program writes to are not counted, though step 30.6 compares their start values too. (Changed in step 30.6: question 1104.)
 - **The reader refuses more than the document asks of a reader**: a name that two things have, a start value of another type than its place, a list with too few parts. A validator that goes on with such a file would compare something that means nothing.
 - **The layout of the validator is in `CLAUDE.md`**, as that of the compiler is.
 
@@ -7845,3 +7845,15 @@ This is weaker than what §22.5 says: a difference between the manual and this p
 - **What the validator does not report is run with numbers.** The step asks that wrong code is reported. Many of the changed instructions make no difference (`add rax, rcx` with a 0 in `rcx`), and a list of them by hand would be a list of excuses. So the test runs both versions with random registers and memory; if one of them does something else, the test fails.
 
 **If you choose otherwise.** A comparison of whole blocks would need the values of the variables carried from statement to statement in `check/native/block.go`.
+
+## 1104. What is counted as a table, and how the start of a program is shown (2026-12-22, step 30.6)
+
+**The question.** The step compares constants, strings, the start values of variables and descriptions. SPEC §22.5 has one number for them ("38 of 38 tables of data") and one for the entry, and does not say what belongs to each. The code at the start of a program is assembly, which the validator does not read.
+
+**What I chose.**
+- **A table of data is every name that has bytes in the file and is no function**: each `data` and each `global` of the lowered form, those that a program writes to included. All are compared in the same way, so a number that leaves some out would say less than what is shown. This takes the place of the count of question 1101.
+- **The entry is shown when the file starts at `_start` and the bytes of `_start` have a call that leads to the function of the line `start`.** The search does not decode the assembly. It finds a wrong address, and it would not find assembly that jumps around the call; assembly is taken as written.
+- **`-entry` and `-base` are flags of `varecheck`**, since the lowered file does not say how an executable of a freestanding program was asked for. Step 30.8 puts them into the head of the file; the flags can go then.
+- **Names that the lowered form does not have are listed and are no mistake.** An assembly file may define what it wants. The list is short, and somebody who reads it sees a name that does not belong there.
+
+**If you choose otherwise.** The count is made in `Report.CountTables` (`check/native/report.go`) and in `counts` (`cmd/varecheck/text.go`).

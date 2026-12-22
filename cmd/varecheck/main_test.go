@@ -30,7 +30,7 @@ func TestRun(t *testing.T) {
 		err  string
 	}{
 		{"the version", []string{"-version"}, 0, "varecheck " + Version + "\n", ""},
-		{"a file", []string{"-lowered", good}, 0, "5 functions, 4 tables of data, 1 entry\n", ""},
+		{"a file", []string{"-lowered", good}, 0, "5 functions, 10 tables of data, 1 entry\n", ""},
 		{"a damaged file", []string{"-lowered", bad}, 2, "", bad + ": line 86: the function has no variable with the name: name j"},
 		{"no such file", []string{"-lowered", bad + "x"}, 2, "", "no such file or directory"},
 		{"a program that is none", []string{"-lowered", good, "-native", good}, 2, "", good + ": bad magic number"},
@@ -38,6 +38,7 @@ func TestRun(t *testing.T) {
 		{"nothing", nil, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
 		{"both", []string{"-version", "-lowered", good}, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
 		{"a file without its flag", []string{"-lowered", good, good}, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
+		{"an entry without a program", []string{"-lowered", good, "-entry", "x"}, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
 		{"an unknown flag", []string{"-raised", good}, 2, "", "flag provided but not defined: -raised"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -50,8 +51,8 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestNative compares a program with its lowered form, and then with one byte
-// changed.
+// TestNative compares a program with its lowered form, and then with an
+// instruction, a byte of a table and the entry changed.
 func TestNative(t *testing.T) {
 	testbuild.NeedNative(t)
 	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join("..", "..", "check", "native", "testdata", "straight"))
@@ -71,8 +72,9 @@ func TestNative(t *testing.T) {
 		}
 		return ""
 	}
+	last := regexp.MustCompile(`^(\d+) of (\d+) functions shown, (\d+) of (\d+) tables of data, 1 entry$`)
 	code, lines := check(b.Program)
-	if line(lines, "main.integers") != "" || line(lines, "taken as written") == "" || !strings.HasSuffix(lines[len(lines)-1], " functions shown") {
+	if line(lines, "main.integers") != "" || line(lines, "taken as written") == "" || !last.MatchString(lines[len(lines)-1]) {
 		t.Errorf("exit code %d:\n%s", code, strings.Join(lines, "\n"))
 	}
 	if code != 0 {
@@ -91,6 +93,10 @@ func TestNative(t *testing.T) {
 	s := file.Symbol("main_integers")
 	at := int(s.Value-s.Section.Addr+s.Section.Offset) + bytes.Index(must(s.Bytes()), []byte{0x48, 0x29, 0xc8})
 	text[at+2] = 0xc1
+	// Then a byte of a table, and the entry.
+	s = file.Symbol("main_origin")
+	text[s.Value-s.Section.Addr+s.Section.Offset] = 9
+	text[24]++
 	wrong := filepath.Join(t.TempDir(), "wrong")
 	if err := os.WriteFile(wrong, text, 0o755); err != nil {
 		t.Fatal(err)
@@ -99,6 +105,16 @@ func TestNative(t *testing.T) {
 	want := regexp.MustCompile(`^main\.integers: not shown: block 1, instruction at 0x[0-9a-f]+: returns .*, and the lowered form .*: in ` + "`return .*`" + ` \(.*straight/main\.vare:\d+:2\)$`)
 	if got := line(lines, "main.integers"); code != 1 || !want.MatchString(got) {
 		t.Errorf("exit code %d: %q", code, got)
+	}
+	if got := line(lines, "main_origin"); got != "main_origin: not shown: byte 0 is 0x09, and in the lowered form 0x01" {
+		t.Errorf("%q", got)
+	}
+	if got := line(lines, "the file"); !strings.HasPrefix(got, "the file: not shown: the program starts at 0x") {
+		t.Errorf("%q", got)
+	}
+	lastLine := lines[len(lines)-1]
+	if !regexp.MustCompile(`^\d+ of \d+ functions shown, \d+ of \d+ tables of data, 0 of 1 entry$`).MatchString(lastLine) {
+		t.Errorf("%q", lastLine)
 	}
 }
 
