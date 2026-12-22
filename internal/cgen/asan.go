@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -19,6 +20,10 @@ func (g *generator) asanHooks() {
 	var names []string
 	for _, f := range g.prog.Funcs {
 		names = append(names, f.Extern)
+	}
+	if g.strict {
+		g.strictAsanHooks(names)
+		return
 	}
 	report := ""
 	if f := g.prog.AsanReport; f != nil {
@@ -144,3 +149,95 @@ void __asan_poison_memory_region(void const volatile *addr, size_t size);
 void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
 #endif
 `
+
+// strictAsanHooks is asanHooks for strict C, which is written for the
+// sanitizer that it is built with: there is no question for the preprocessor.
+func (g *generator) strictAsanHooks(names []string) {
+	with := g.sanitizer == Address
+	first := true
+	for _, name := range names {
+		body := strictAsanBodies[name][0]
+		if with {
+			body = strictAsanBodies[name][1]
+		}
+		if name == lower.InstallExtern {
+			body = "static void vr_asan_install(void) {}\n"
+			if f := g.prog.AsanReport; f != nil && with {
+				body = fmt.Sprintf(strictAsanReport, g.symbols[f])
+			}
+		}
+		if body == "" || !g.calls(name) {
+			continue
+		}
+		if first {
+			first = false
+			g.printf("\n/* The address sanitizer's view of a range (SPEC §27.4). */\n")
+		}
+		g.printf("%s", body)
+	}
+}
+
+// calls reports whether the file calls the function of C with the name
+// given.
+func (g *generator) calls(name string) bool {
+	for _, f := range g.prog.Funcs {
+		if f.Extern == name && g.named(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// strictAsanReport is the callback of the reports, and the function that sets
+// it; %s is the function of the runtime that it calls.
+const strictAsanReport = `void __asan_set_error_report_callback(void (*callback)(const char *));
+void *__asan_get_report_address(void);
+const char *__asan_get_report_description(void);
+static void vr_asan_report(const char *text);
+static void vr_asan_report(const char *text) {
+    vr_ctx ctx = {0};
+    %s(&ctx, (uint8_t *)text, (uint64_t)(uintptr_t)__asan_get_report_address(), (uint8_t *)__asan_get_report_description()); /* E-9 */
+}
+static void vr_asan_install(void) {
+    __asan_set_error_report_callback(vr_asan_report);
+}
+`
+
+// strictAsanBodies has the definition of each function of asanBodies, without
+// the sanitizer and with it.
+var strictAsanBodies = map[string][2]string{
+	lower.PoisonExtern: {`static void vr_asan_poison(void *p, uintptr_t n) {
+    (void)p;
+    (void)n;
+}
+`, `void __asan_poison_memory_region(void const volatile *addr, size_t size);
+static void vr_asan_poison(void *p, uintptr_t n) {
+    uintptr_t a = (uintptr_t)p;
+    if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
+        uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7;
+        uintptr_t hi = (a + n) & ~(uintptr_t)7;
+        if (hi > lo) {
+            __asan_poison_memory_region((void *)lo, (size_t)(hi - lo)); /* E-9 */
+        }
+    }
+}
+`},
+	lower.UnpoisonExtern: {`static void vr_asan_unpoison(void *p, uintptr_t n) {
+    (void)p;
+    (void)n;
+}
+`, `void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+static void vr_asan_unpoison(void *p, uintptr_t n) {
+    if (n > (uintptr_t)0) {
+        __asan_unpoison_memory_region(p, (size_t)n);
+    }
+}
+`},
+	lower.SanitizedExtern: {`static int32_t vr_asan_active(void) {
+    return 0;
+}
+`, `static int32_t vr_asan_active(void) {
+    return 1;
+}
+`},
+}

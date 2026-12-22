@@ -295,7 +295,7 @@ const (
 	CChar      = "char"      // a character constant, with its prefix
 	CPunct     = "punct"     // a punctuator
 	CComment   = "comment"   // a comment, both kinds
-	CDirective = "directive" // a line of the preprocessor, with its continuations
+	CDirective = "directive" // a line of the preprocessor, with its continuations, up to a comment behind it
 )
 
 // A CToken is a token of a C file as ReadC reads it.
@@ -388,7 +388,11 @@ func TokenizeC(name string, src []byte) ([]CToken, error) {
 		switch {
 		case c == '#' && atLineStart:
 			kind = CDirective
-			for i < len(src) && src[i] != '\n' {
+			quoted := false // the name of a file may have the start of a comment in it
+			for i < len(src) && src[i] != '\n' && (quoted || !bytes.HasPrefix(src[i:], []byte("/*"))) {
+				if src[i] == '"' {
+					quoted = !quoted
+				}
 				if src[i] == '\\' && i+1 < len(src) && src[i+1] == '\n' {
 					i += 2
 					continue
@@ -457,7 +461,11 @@ func TokenizeC(name string, src []byte) ([]CToken, error) {
 				return nil, errors.New(TagUnknownCCharacter, "a character that is no part of a token of C", "file", name, "line", line, "col", col, "char", string(rune(c)))
 			}
 		}
-		tokens = append(tokens, CToken{Kind: kind, Text: text[start:i], Line: startLine, Col: col})
+		whole := text[start:i]
+		if kind == CDirective {
+			whole = strings.TrimRight(whole, " \t")
+		}
+		tokens = append(tokens, CToken{Kind: kind, Text: whole, Line: startLine, Col: col})
 		newlines(start, i)
 		atLineStart = false
 	}

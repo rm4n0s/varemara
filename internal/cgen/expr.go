@@ -80,7 +80,7 @@ func (g *generator) expr(e lower.Expr) string {
 	case *lower.Const:
 		return g.constant(e)
 	case *lower.Zero:
-		return "(" + g.typeName(e.Typ) + ")" + zeroValue(e.Typ)
+		return "(" + g.typeName(e.Typ) + ")" + g.zeroValue(e.Typ)
 	case *lower.Load:
 		return g.place(e.X)
 	case *lower.AddrOf:
@@ -202,6 +202,9 @@ func (g *generator) unary(e *lower.Unary) string {
 	case lower.Neg:
 		return g.narrow(e.X.Type()) + "(-" + x + ")"
 	case lower.Sqrt:
+		if g.strict {
+			return g.use(sqrtHelper) + "(" + unwrap(x) + ")"
+		}
 		// The instruction of the processor: with -fno-math-errno the
 		// C compiler writes it in place, and calls no library.
 		return "__builtin_sqrt(" + x + ")"
@@ -304,6 +307,9 @@ func (g *generator) convert(e *lower.Convert) string {
 		g.excuse(e)
 		if at, ok := e.X.(*lower.AddrOf); ok && ofConstant(at.X) {
 			x = "(&" + g.place(at.X) + ")" // this cast drops "const" as well as its own would
+		}
+		if word, ok := g.functionWord(e.To, e.X.Type(), x); ok {
+			return word
 		}
 	}
 	return "(" + g.typeName(e.To) + ")" + x

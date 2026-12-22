@@ -41,7 +41,23 @@ type Options struct {
 	// a rule is kept, the C is what it is without the flag. The program was
 	// lowered with lower.Options.NoSIMD, and the C is built with Flags(true).
 	StrictC bool
+
+	// Sanitizer is the sanitizer that the C is built with. Only strict C asks:
+	// it has the lines for that build alone, where the other C has an #if
+	// (SPEC §22.11, SC-8).
+	Sanitizer Sanitizer
 }
+
+// A Sanitizer is one of those of the C compilers that a program tells
+// something, or that the program is told something by.
+type Sanitizer int
+
+// The sanitizers.
+const (
+	NoSanitizer Sanitizer = iota
+	Address
+	Thread
+)
 
 // A Part is one of the files that a program is written as. A release has
 // two when it has functions of the packages under std/crypto, which are
@@ -99,16 +115,20 @@ func (g *generator) defines(f *lower.Func) bool {
 //
 // The C of Options.StrictC says itself how numbers wrap around, and is built
 // without that flag and with the warnings about a conversion that is not
-// written out (SPEC §22.11, SC-2 and SC-7).
+// written out (SPEC §22.11, SC-2 and SC-7). It is plain C11 (SC-1), calls no
+// function of <math.h>, and declares the functions of C by their own names with
+// the types that the Varemara source gives them, so the C compiler takes none
+// of them for one that it knows.
 func Flags(strict bool) []string {
-	numbers := []string{"-fwrapv"}
 	if strict {
-		numbers = []string{"-Wconversion", "-Wsign-conversion", "-Wmissing-prototypes"}
+		return []string{"-std=c11", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+			"-Wconversion", "-Wsign-conversion", "-Wmissing-prototypes",
+			"-fno-strict-aliasing", "-ffp-contract=off", "-fno-builtin"}
 	}
-	return slices.Concat([]string{"-std=c11", "-Wall", "-Wextra", "-Werror"}, numbers, []string{
+	return []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-fwrapv",
 		"-fno-strict-aliasing", "-ffp-contract=off", "-fno-math-errno",
 		"-fno-builtin-malloc", "-fno-builtin-calloc", "-fno-builtin-realloc", "-fno-builtin-aligned_alloc", "-fno-builtin-free",
-	})
+	}
 }
 
 // returnsTwice has the functions of the C library that return once
@@ -143,7 +163,12 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		part:      opts.Part,
 		cpu:       opts.CPU,
 		strict:    opts.StrictC,
+		sanitizer: opts.Sanitizer,
 		helpers:   map[string]bool{},
+		bodies:    map[*lower.Func][]lower.Stmt{},
+		externs:   map[string]*lower.Func{},
+		declared:  map[string]bool{},
+		atomics:   map[string]bool{},
 		excused:   map[int]bool{},
 		names:     map[any][]any{},
 		structs:   map[*lower.Struct]string{},
@@ -170,7 +195,15 @@ type generator struct {
 	part Part
 	cpu  cpu.Features // what every function may use
 
-	strict  bool            // the C keeps the rules of strict C (Options.StrictC)
+	strict    bool                         // the C keeps the rules of strict C (Options.StrictC)
+	sanitizer Sanitizer                    // what the strict C is built with
+	bodies    map[*lower.Func][]lower.Stmt // the functions as strict C writes them (body)
+	externs   map[string]*lower.Func       // the one declaration of each function of C in strict C (foreign)
+	declared  map[string]bool              // which of them have their prototype
+	atomics   map[string]bool              // the C types that the strict C has atomic operations on
+
+	externVars map[string]*lower.Global // the first variable for each constant of a C header, in strict C
+
 	helpers map[string]bool // the helper functions of strict C that the file calls
 	user    any             // the function or variable whose names are looked at now (note)
 	names   map[any][]any   // what each of them names
@@ -250,7 +283,11 @@ func braceOnly(text string) bool {
 // its C name, and finds the order in which the types are defined.
 func (g *generator) collect() {
 	// The names of the file: the built-in structs first, then the
-	// program's own symbols.
+	// program's own symbols. In strict C a function of C has its own name,
+	// which nothing else gets.
+	if g.strict {
+		g.foreignNames()
+	}
 	types := lower.BuiltinStructs()
 	for _, s := range types {
 		g.structs[s] = g.global.add0(builtinNames[s.Name])
@@ -274,10 +311,14 @@ func (g *generator) collect() {
 		g.symbols[d] = g.global.add(d.Symbol)
 	}
 	for _, v := range g.prog.Globals {
-		g.symbols[v] = g.global.add(v.Symbol)
+		if g.symbols[v] == "" {
+			g.symbols[v] = g.global.add(v.Symbol)
+		}
 	}
 	for _, f := range g.prog.Funcs {
-		g.symbols[f] = g.global.add(f.Symbol)
+		if g.symbols[f] == "" {
+			g.symbols[f] = g.global.add(f.Symbol)
+		}
 	}
 
 	// Every type that is written somewhere, so that each array and each
@@ -302,7 +343,7 @@ func (g *generator) collect() {
 		for _, l := range f.Locals {
 			g.visitType(l.Type)
 		}
-		g.visitStmts(f.Body)
+		g.visitStmts(g.body(f))
 	}
 	// What was only pointed to, until nothing new turns up.
 	for len(g.pending) > 0 {
@@ -313,6 +354,7 @@ func (g *generator) collect() {
 	g.nameViews()
 	if g.strict {
 		g.links()
+		g.foreign()
 	}
 }
 
@@ -433,6 +475,7 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 				g.visitExpr(s.Value)
 			}
 		case *lower.Panic:
+			g.note(panics{})
 			for _, a := range s.Args {
 				g.visitExpr(a)
 			}
@@ -492,8 +535,8 @@ func (g *generator) visitExpr(e lower.Expr) {
 
 // file writes the whole C file.
 func (g *generator) file() {
-	g.printf("%s", prelude)
 	if !g.strict {
+		g.printf("%s", prelude)
 		g.printf("%s", preludeInt)
 		g.program()
 		return
@@ -506,16 +549,14 @@ func (g *generator) file() {
 	g.program()
 	_ = g.w.Flush() // a bytes.Buffer takes everything
 	g.w = w
+	g.printf("%s", strictHead(g.atomics))
 	g.printf("%s", StrictHelpers(slices.Collect(maps.Keys(g.helpers))...))
-	if g.helpers[cpuFeatures] {
-		g.printf("%s", strings.ReplaceAll(preludeCPU, "VR_HELPER", "static inline"))
-	}
 	_, _ = g.w.Write(body.Bytes())
 }
 
 // program writes what stands behind the prelude.
 func (g *generator) program() {
-	if g.vectors || slices.ContainsFunc(g.prog.Types, func(s *lower.Struct) bool { return s.Vec != nil }) {
+	if !g.strict && (g.vectors || slices.ContainsFunc(g.prog.Types, func(s *lower.Struct) bool { return s.Vec != nil })) {
 		g.printf("%s", psabi)
 	}
 	if g.vectors {
@@ -549,8 +590,14 @@ func (g *generator) program() {
 		g.typeDef(t)
 	}
 
-	g.printf("\n/* The runtime ends the program for a mistake that a check found. */\n")
-	if g.prog.Check != nil {
+	if g.panics() {
+		g.printf("\n/* The runtime ends the program for a mistake that a check found. */\n")
+	}
+	if g.strict && g.panics() && g.prog.Check != nil {
+		g.printf("static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
+	} else if !g.panics() {
+		// strict C has no function that nothing calls
+	} else if g.prog.Check != nil {
 		g.printf("__attribute__((unused)) static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
 	} else {
 		g.printf("_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
@@ -563,8 +610,8 @@ func (g *generator) program() {
 		if !g.named(f) {
 			continue
 		}
-		if g.strict && f.Extern == lower.ReflectCallExtern && g.linkage(f) != "" {
-			g.printf("%s%s;\n", g.linkage(f), g.signature(f)) // defined below
+		if g.strict && (f.Extern != "" || f.Export != "") {
+			g.foreignFunc(f)
 			continue
 		}
 		if f.Extern != "" {
@@ -583,19 +630,19 @@ func (g *generator) program() {
 		if f.Export != "" {
 			// C knows it by another name. The declaration says so, and the
 			// definition below is that of the same function.
-			note := ""
-			if g.strict {
-				note = " /* exported */"
-			}
-			g.printf("%s __asm__(%s);%s\n", g.signature(f), cString([]byte(f.Export)), note)
+			g.printf("%s __asm__(%s);\n", g.signature(f), cString([]byte(f.Export)))
 			continue
 		}
 		g.printf("%s%s;\n", g.storage(f), g.signature(f))
 	}
-	if g.prog.Check != nil {
+	if g.prog.Check != nil && g.panics() {
+		end := "__builtin_trap();"
+		if g.strict {
+			end = "while (true) {\n    }"
+		}
 		g.printf("\nstatic _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {\n")
 		g.printf("    %s(ctx, kind, a, b, c);\n", g.symbols[g.prog.Check])
-		g.printf("    __builtin_trap(); /* the runtime does not come back */\n}\n")
+		g.printf("    %s /* the runtime does not come back */\n}\n", end)
 	}
 
 	if len(g.prog.Data)+len(g.prog.Globals) > 0 {
@@ -630,6 +677,9 @@ func (g *generator) program() {
 // f: a copy of a function that another file has too belongs to this one.
 // (At -O1 gcc puts a function inline only when it is said to be so.)
 func (g *generator) storage(f *lower.Func) string {
+	if g.strict {
+		return g.linkage(f)
+	}
 	if g.copied(f) {
 		return "__attribute__((unused)) static inline " + g.target(f.CPU)
 	}
@@ -705,7 +755,11 @@ func (g *generator) thread() {
 // the variables of the packages their values, calls the function main of
 // the package main and ends the program.
 func (g *generator) start() {
-	g.printf("%s", asanOptions)
+	if g.strict {
+		g.printf("%s", strictSanitizerOptions(g.sanitizer))
+	} else {
+		g.printf("%s", asanOptions)
+	}
 	g.printf("\n/* The start of the program. */\n")
 	g.printf("int main(int argc, char **argv) {\n")
 	g.printf("    vr_ctx ctx = {0};\n")
@@ -755,6 +809,10 @@ const char *__tsan_default_options(void) {
 // Alignof and Offsetof answer with these numbers, so a C compiler that
 // lays a struct out in another way stops the build (SPEC §5).
 func (g *generator) typeDef(t lower.Type) {
+	if g.strict {
+		g.strictTypeDef(t)
+		return
+	}
 	name := g.typeName(t)
 	layout := fmt.Sprintf("sizeof(%s) == %d && _Alignof(%s) == %d", name, lower.Sizeof(t), name, lower.Alignof(t))
 	switch t := t.(type) {
@@ -785,6 +843,12 @@ func (g *generator) global0(v *lower.Global) {
 	if v.Extern != "" {
 		decl = g.globalDecl(v)
 		// A constant of a C header: the glue file has it (SPEC §14.5).
+		if g.strict {
+			if g.externVars[v.Extern] == v {
+				g.printf("extern %s;\n", decl)
+			}
+			return
+		}
 		g.printf("extern %s __asm__(%s);\n", decl, cString([]byte(v.Extern)))
 		return
 	}
@@ -795,10 +859,10 @@ func (g *generator) global0(v *lower.Global) {
 	case v.Init != nil:
 		value := g.static(v.Init)
 		g.printf("%s = %s;%s\n", decl, value, g.excuses())
-	case lower.Sizeof(v.Type) == 0:
+	case lower.Sizeof(v.Type) == 0 && !g.strict:
 		g.printf("%s;\n", decl)
 	case isStruct || isArray || isVec:
-		g.printf("%s = %s;\n", decl, zeroValue(v.Type))
+		g.printf("%s = %s;\n", decl, g.zeroValue(v.Type))
 	default:
 		g.printf("%s = %s;\n", decl, g.constant(&lower.Const{Typ: v.Type}))
 	}
@@ -818,7 +882,7 @@ func (g *generator) global0(v *lower.Global) {
 // globalDecl writes the type and the name of a global variable.
 func (g *generator) globalDecl(v *lower.Global) string {
 	name := g.symbols[v]
-	if g.unread(v) && lower.Sizeof(v.Type) > 0 {
+	if g.unread(v) {
 		name = "volatile " + name // the variable, not what it points to
 	}
 	decl := g.decl(v.Type, name)
@@ -860,9 +924,15 @@ func (g *generator) static(s lower.Static) string {
 	case *lower.GlobalAddr:
 		return "&" + g.symbols[s.Global]
 	case *lower.StaticList:
+		if g.strict && nothing(s.Typ) {
+			return "{0}"
+		}
 		var parts []string
 		for i, e := range s.Elems {
 			part := partType(s.Typ, i)
+			if g.strict && nothing(part) {
+				continue
+			}
 			if e == nil {
 				parts = append(parts, g.staticZero(part))
 				continue
@@ -912,8 +982,11 @@ func partType(t lower.Type, i int) lower.Type {
 // start value of a variable or of a compound literal: "{0}", and "{}" for a
 // type that starts with a part without a size, "[0]func()", in which the
 // zero of "{0}" has no place. Both compilers know the empty braces.
-func zeroValue(t lower.Type) string {
+func (g *generator) zeroValue(t lower.Type) string {
 	for {
+		if g.strict {
+			return "{0}" // the first part has a size (strictTypeDef)
+		}
 		if lower.Sizeof(t) == 0 {
 			return "{}"
 		}
@@ -935,7 +1008,9 @@ func zeroValue(t lower.Type) string {
 // (-Wmissing-braces), and a struct with fewer values than fields is one
 // too (-Wmissing-field-initializers).
 func (g *generator) staticZero(t lower.Type) string {
-	if t != nil && lower.Sizeof(t) == 0 {
+	if nothing(t) && g.strict {
+		return "{0}"
+	} else if nothing(t) {
 		return "{}"
 	}
 	switch t := t.(type) {
@@ -947,9 +1022,12 @@ func (g *generator) staticZero(t lower.Type) string {
 		// The struct around the array, and the array.
 		return "{{" + g.staticZero(t.Elem) + "}}"
 	case *lower.Struct:
-		parts := make([]string, len(t.Fields))
-		for i, f := range t.Fields {
-			parts[i] = g.staticZero(f.Type)
+		var parts []string
+		for _, f := range t.Fields {
+			if g.strict && nothing(f.Type) {
+				continue
+			}
+			parts = append(parts, g.staticZero(f.Type))
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}

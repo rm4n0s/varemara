@@ -2,7 +2,6 @@ package cgen
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -45,29 +44,21 @@ func (g *generator) visitStore(p lower.Place) {
 	}
 }
 
-// unread reports whether nothing reads the variable v, which is a store at most
-// (or nothing at all in C, for a variable without a size). A C compiler warns
-// about one that is static, and leaves the store out: the memory that it kept
-// would be lost to the sanitizer that looks for leaks. So it is volatile, and
-// the functions that store into it name it (onlyStored).
+// unread reports whether nothing reads the variable v, which is a store at
+// most. A C compiler warns about one that is static, and leaves the store out:
+// the memory that it kept would be lost to the sanitizer that looks for leaks.
+// So it is volatile.
 func (g *generator) unread(v *lower.Global) bool {
-	return g.usage != nil && v.Extern == "" && !v.ReadOnly && (!g.usage.read[v] || lower.Sizeof(v.Type) == 0)
+	return g.usage != nil && v.Extern == "" && !v.ReadOnly && !g.usage.read[v]
 }
 
-// onlyStored returns the variables of the program that the function f stores
-// into and that nothing reads.
-func (g *generator) onlyStored(f *lower.Func) []*lower.Global {
-	if g.usage == nil {
-		return nil
-	}
-	var list []*lower.Global
-	for _, s := range g.names[f] {
-		v, ok := s.(*lower.Global)
-		if ok && g.unread(v) && !slices.Contains(list, v) {
-			list = append(list, v)
-		}
-	}
-	return list
+// panics stands among the names of a function that has a check: it calls
+// vr_panic, which each file has for itself, and which calls the runtime.
+type panics struct{}
+
+// panics reports whether the file has the function vr_panic.
+func (g *generator) panics() bool {
+	return g.usage == nil || g.usage.used[g.part][panics{}]
 }
 
 // usage is what the files of a program use of each other.
@@ -177,12 +168,6 @@ func (g *generator) links() {
 			use(main, f)
 		}
 	}
-	if g.prog.Check != nil {
-		use(main, g.prog.Check) // by vr_panic, which each file has
-		if g.part != Whole {
-			use(Crypto, g.prog.Check)
-		}
-	}
 	for len(next) > 0 {
 		n := next[0]
 		next = next[1:]
@@ -193,6 +178,13 @@ func (g *generator) links() {
 		for _, s := range g.names[n.s] {
 			if r, ok := s.(readGlobal); ok {
 				u.read[r.v] = true
+				continue
+			}
+			if s == any(panics{}) {
+				u.used[n.file][s] = true
+				if g.prog.Check != nil {
+					use(n.file, g.prog.Check)
+				}
 				continue
 			}
 			use(n.file, s)

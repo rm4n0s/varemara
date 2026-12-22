@@ -23,11 +23,6 @@ func TestStrictFlowChecks(t *testing.T) {
 		{"SC-3: a pointer to void is a result", CheckReturns, "void *f(void) { return 0; }\nvoid *g(void) { }", []string{"2: g has a result, and no return"}},
 		{"SC-3: a struct and a list are no function", CheckReturns, "struct s { int a; };\nint xs[2] = {1, 2};\nint (*fp)(int);\n", nil},
 		{"SC-3: attributes before a function", CheckReturns, "__attribute__((unused)) static inline int f(int (*p)(int)) { return p(1); }", nil},
-		{"SC-3: one return in each branch of an #if", CheckReturns, "int f(void) {\n#if A\nreturn 1;\n#else\nreturn 0;\n#endif\n}", nil},
-		{"SC-3: a return too many in the last branch", CheckReturns, "int f(void) {\n#if A\ng();\n#elif B\nh();\n#else\nreturn 0;\n#endif\nreturn 1;\n}",
-			[]string{"7: the return of f is not its last statement", "9: f has another return"}},
-		{"SC-3: a function in a macro", CheckReturns, "\n#define F(N) \\\nint f##N(int x) { \\\nif (x) { return 1; } \\\nreturn 0; }\n",
-			[]string{"2: the return of N is not its last statement", "2: N has another return"}},
 
 		{"SC-4: loops that end by their condition", CheckJumps, "void f(void) { while (a) { b(); } do { c(); } while (d); for (;x < 3;) { } }", nil},
 		{"SC-4: goto and label", CheckJumps, "void f(void) {\ngoto L;\nL:;\n}", []string{"2: a goto", "3: the label L"}},

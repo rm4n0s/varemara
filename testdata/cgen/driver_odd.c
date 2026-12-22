@@ -13,7 +13,7 @@ int main(void) {
     }
     printf("\n");
 
-    printf("sizes %lld sizeof %d %d\n", I(main_sizes(c)), (int)sizeof(main_Nothing), (int)sizeof(main_Holder));
+    printf("sizes %lld sizeof %d\n", I(main_sizes(c)), (int)sizeof(main_Holder));
     main_Nothing n = main_nothing(c);
     printf("passNothing %lld\n", I(main_passNothing(c, n, 42)));
     printf("warnings %lld\n", I(main_warnings(c, 0, 100, 1.5)));

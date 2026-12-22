@@ -7,7 +7,7 @@
  * is a file of its own, so that the names of the header and the names of
  * the program never meet.
  */
-#include <pthread.h>
+#include <pthread.h> /* E-18 */
 #include <stddef.h>
 #include <stdint.h>
 

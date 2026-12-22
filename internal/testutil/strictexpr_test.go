@@ -10,9 +10,10 @@ import (
 const typedC = `
 typedef struct point point;
 typedef int64_t (*vr_fn)(void *ctx, int32_t n);
-struct __attribute__((packed)) point { int32_t x; uint8_t b[4]; point *next; vr_fn call; double f; };
+struct __attribute__((packed)) point { _Alignas(8) int32_t x; uint8_t b[4]; point *next; vr_fn call; double f; };
 _Static_assert(sizeof(point) == 40, "the size");
-extern int32_t puts2(const uint8_t *s) __asm__("puts");
+int32_t puts2(const uint8_t *s);
+int32_t open2(const uint8_t *s, int32_t flags, ...);
 static const point origin = {0, {0}, NULL, NULL, 0.0};
 int64_t total = INT64_C(0);
 static inline int32_t vr_s32(uint32_t x) { return x <= (uint32_t)INT32_MAX ? (int32_t)x : -1 - (int32_t)~x; }
@@ -53,7 +54,7 @@ func TestCheckTypes(t *testing.T) {
     ok = p == NULL || p->next != p;
     while (ok) { ok = flag ? false : a == 0; }
     switch (a) { case 1: a = 2; break; default: break; }
-    *(int32_t volatile *)&a = __atomic_load_n(&a, __ATOMIC_SEQ_CST);
+    *(int32_t volatile *)&a = open2(&u8, 1) == 2 ? open2(&u8, a, 5) : open2(&u8, a, u64, p);
     *p = (point){0};
     u64 = sizeof(point) + offsetof(point, x);
     (void)puts2(&u8);`, ""},
@@ -96,7 +97,13 @@ func TestCheckTypes(t *testing.T) {
 		{"truth value as number", "a = flag;", "SC-7 1: bool becomes int32_t without a cast"},
 		{"numbers of truth values", "flag = flag | flag;", "SC-7 1: int32_t becomes bool without a cast"},
 		{"element", "p->b[0] = a;", "SC-7 1: int32_t becomes uint8_t without a cast"},
-		{"atomic", "__atomic_store_n(&total, a, __ATOMIC_SEQ_CST);", "SC-7 1: int32_t becomes int64_t without a cast"},
+		{"atomic", "atomic_store((_Atomic(int64_t) *)&total, a);", "SC-6 1: int64_t * becomes an atomic int64_t *; SC-7 1: int32_t becomes int64_t without a cast"},
+		{"atomic, right but for the pointer", "a = atomic_load((_Atomic(int32_t) *)&a);\nflag = atomic_compare_exchange_strong((_Atomic(int32_t) *)&a, &b, a);\na = atomic_fetch_add((_Atomic(int32_t) *)&a, b);",
+			"SC-6 1: int32_t * becomes an atomic int32_t *; SC-6 2: int32_t * becomes an atomic int32_t *; SC-6 3: int32_t * becomes an atomic int32_t *"},
+		{"atomic, of another value", "flag = atomic_compare_exchange_strong((_Atomic(int32_t) *)&a, &total, a);",
+			"SC-6 1: int32_t * becomes an atomic int32_t *; SC-6 1: int64_t * becomes int32_t *"},
+		{"atomic, of an object that is none", "a = atomic_load(&a);", "SC-7 1: atomic_load of an object that is not atomic"},
+		{"too few arguments before the others", "(void)open2(&u8);", "SC-7 1: a call with 1 arguments of a function with 2"},
 		{"number as pointer", "p = a;", "SC-6 1: int32_t becomes point *; SC-7 1: int32_t becomes a pointer without a cast"},
 
 		{"a type for a void pointer", "void *v = p;\np = (point *)v;", "SC-6 2: void * becomes point *"},
@@ -116,7 +123,8 @@ func TestCheckTypes(t *testing.T) {
 
 		{"unknown name", "a = nobody;", "SC-7 1: the check does not know the name nobody"},
 		{"unknown field", "a = p->y;", "SC-7 1: the check does not know the field y of point"},
-		{"unknown builtin", "a = __atomic_nand_fetch(&a, a, 0);", "SC-7 1: the check does not know the name __atomic_nand_fetch"},
+		{"unknown atomic function", "a = atomic_fetch_xor((_Atomic(int32_t) *)&a, a);", "SC-6 1: int32_t * becomes an atomic int32_t *; SC-7 1: the check does not know the name atomic_fetch_xor"},
+		{"unknown builtin", "a = __builtin_clz(u32);", "SC-7 1: the check does not know the name __builtin_clz"},
 		{"no C", "a = @;", ""},
 		{"C that is not read", "a = b c;\na = b;", `SC-7 1: C that the check cannot read, at "c"`},
 	}

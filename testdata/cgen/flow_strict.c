@@ -269,7 +269,7 @@ int64_t main_named(vr_ctx *ctx, int64_t n) {
     bool done = false;
     env.vars = (void *)(&main_named_func1_vars);
     env.p0 = &r;
-    t.code = (void *)main_named_func1;
+    t.code = (void *)(uintptr_t)main_named_func1; /* E-17 */
     t.env = (void *)(&env);
     t_1 = t.code;
     t_2 = t.env;
@@ -284,7 +284,7 @@ int64_t main_named(vr_ctx *ctx, int64_t n) {
     if (!done) {
         r = INT64_C(40);
     }
-    ((vr_fn_1)t_1)(ctx, t_2); /* E-2 */
+    ((vr_fn_1)(uintptr_t)t_1)(ctx, t_2); /* E-2 */
     return r;
 }
 

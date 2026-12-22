@@ -11,7 +11,6 @@ import (
 // A declaration is a function or a variable that a file declares or defines.
 type declaration struct {
 	name     string // in the C
-	link     string // for the linker, when the declaration gives another one
 	line     int
 	function bool
 	static   bool
@@ -27,7 +26,7 @@ func CheckResults(tokens []CToken) []Finding {
 // CheckDeclarations is SC-9 for the file with the index of files: every
 // variable of a function has a start value; a function that other files see has
 // a prototype before its definition; and what is not static is used by another
-// file, or under another name, or is for somebody else: the function main, a
+// file, or is for somebody else: the function main, a
 // name that starts with "__", which the C compiler and its libraries call, and
 // a function with the comment "exported" beside its prototype
 // (//vare:export).
@@ -38,20 +37,16 @@ func CheckDeclarations(files []CFile, index int) []Finding {
 			exported[t.Line] = true
 		}
 	}
-	// The names for the linker that a file wants of somebody: declared and not
-	// defined there under the same name.
+	// The names that another file declares and does not define.
 	wanted := map[string]bool{}
 	for i, f := range files {
-		for _, last := range []bool{false, true} {
-			declared := readTypes(branch(f.Tokens, last)).declared
-			defined := map[string]bool{}
-			for _, d := range declared {
-				defined[d.name] = defined[d.name] || d.defined
-			}
-			for _, d := range declared {
-				if !d.defined && (i != index && !defined[d.name] || d.link != d.name && !defined[d.name]) {
-					wanted[d.link] = true
-				}
+		if i == index {
+			continue
+		}
+		declared, defined := declarations(f)
+		for _, d := range declared {
+			if !defined[d.name] {
+				wanted[d.name] = true
 			}
 		}
 	}
@@ -78,12 +73,22 @@ func CheckDeclarations(files []CFile, index int) []Finding {
 			if d.function && !seen {
 				found = append(found, Finding{d.line, d.name + " has no prototype"})
 			}
-			if !wanted[d.link] && !exported[first.line] && !strings.HasPrefix(d.name, "__") {
+			if !wanted[d.name] && !exported[first.line] && !strings.HasPrefix(d.name, "__") {
 				found = append(found, Finding{d.line, d.name + " is not static, and no other file uses it"})
 			}
 		}
 		return found
 	})
+}
+
+// declarations returns what a file declares, and the names that it defines.
+func declarations(f CFile) ([]declaration, map[string]bool) {
+	declared := readTypes(codeOf(f.Tokens)).declared
+	defined := map[string]bool{}
+	for _, d := range declared {
+		defined[d.name] = defined[d.name] || d.defined
+	}
+	return declared, defined
 }
 
 // significantC is how many characters of a name with external linkage C11
@@ -97,21 +102,17 @@ func CheckNames(files []CFile, index int) []Finding {
 	of := map[string]string{} // the name with these first characters
 	start := func(name string) string { return name[:min(len(name), significantC)] }
 	for _, f := range files {
-		for _, d := range readTypes(branch(f.Tokens, false)).declared {
-			for _, name := range []string{d.link, d.name} {
-				if of[start(name)] == "" || name < of[start(name)] {
-					of[start(name)] = name
-				}
+		for _, d := range readTypes(codeOf(f.Tokens)).declared {
+			if first := of[start(d.name)]; first == "" || d.name < first {
+				of[start(d.name)] = d.name
 			}
 		}
 	}
 	return onCode(files[index].Tokens, func(code []CToken) []Finding {
 		var found []Finding
 		for _, d := range readTypes(code).declared {
-			for _, name := range []string{d.link, d.name} {
-				if other := of[start(name)]; other != "" && other != name {
-					found = append(found, Finding{d.line, name + " starts as " + other})
-				}
+			if other := of[start(d.name)]; other != d.name {
+				found = append(found, Finding{d.line, d.name + " starts as " + other})
 			}
 		}
 		return found

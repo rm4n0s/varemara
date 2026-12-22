@@ -7647,3 +7647,18 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **SC-12 holds for all functions and variables**, not only for those that the linker sees: after SC-9 hardly one of them is seen by it, and a reviewer has the same trouble with two long names that are alike. Types, fields and variables of functions keep their names: C11 promises 63 characters for them, and the rule does not speak of them. A generic type with long arguments can have more.
 
 **If you choose otherwise.** E-4 could be split by what the runtime does with the memory. The native backend could take the typed slices too; its code would be the same.
+
+## 942. What plain C11 has no word for (2026-12-22, step 28.5)
+
+**The question.** The step asks for the C11 way of everything that only gcc and clang know, and for an exception where there is none. For some things there are several ways, and for some the exception is a choice.
+
+**What I chose.**
+- **Values without a size are taken out of the lowered form** before the C backend writes it (`internal/cgen/strict_plain.go`), and the types get one byte for what still names them. An attribute or a struct of size 0 is no C11, and a byte in the layout would have changed `unsafe.Sizeof`.
+- **A function of C has one declaration**, the first one with `void *` where two declarations name two types of pointer. Its types are those of the Varemara source, not those of the header (`uint8_t *` for `const char *`): C11 wants the header's (7.1.4), which would need the headers, or a table of them, for any function that a program names. `-fno-builtin` is what lets both compilers take it, and is exception E-16.
+- **`cpu.Has` is false in strict C**, and `-strict-c -cpu` is refused. C11 cannot ask the processor, and the library would only have chosen ways that strict C writes as loops, which are slower than the plain ones.
+- **The square root is a helper function in C**, where the step says that `math.Sqrt` is compiled from its source: `simd` has a root too, in programs that do not have the package `math`, and one function serves both. It is not Go's code: it brings the number to 1 up to 4 by powers of two and works the root out bit by bit in a whole number. A test compares it with the instruction, for 40,000 numbers of 64 bits and every float32 from 1 to 4.
+- **`setjmp` stays `_setjmp`**, with its value kept in a variable (E-13), and without `<setjmp.h>`. gcc and clang know it by the name, and its value is what the runtime returns.
+- **Warnings about the program are off on the command line** (E-19), not in the file. Without the optimizer there are two; with it, six more. The alternative was to write C that hides from the compiler what the program does.
+- **A call through `reflect` with a number that no signature has does nothing** where the other C ends the program: C11 has no word for that, and every number comes from the table that the compiler wrote.
+
+**If you choose otherwise.** The declarations could be checked against the headers of the system with the glue file (SPEC §14.5), which would make E-16 smaller. `cpu.Has` could keep its answer with an exception for the assembly.

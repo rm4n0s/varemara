@@ -40,8 +40,7 @@ func TestCheckDeclarations(t *testing.T) {
 		{"another file uses them", []string{"void f(void);\nvoid f(void) { }\nint32_t n = 1;", "void f(void);\nextern int32_t n;"}, nil},
 		{"another file has its own", []string{"void f(void);\nvoid f(void) { }", "static void f(void);\nstatic void f(void) { }"},
 			[]string{"2: f is not static, and no other file uses it"}},
-		{"used under another name", []string{"void hook(void *p) __asm__(\"vr_hook\");\nvoid vr_hook(void *p);\nvoid vr_hook(void *p) { }"}, nil},
-		{"for C", []string{"void f(void) __asm__(\"kernel_main\"); /* exported */\nvoid f(void) { }"}, nil},
+		{"for C", []string{"void f(void); /* exported */\nvoid f(void) { }"}, nil},
 		{"for the sanitizer", []string{"const char *__asan_default_options(void);\nconst char *__asan_default_options(void) { return \"\"; }"}, nil},
 		{"no prototype", []string{"void f(void) { }", "void f(void);"}, []string{"1: f has no prototype"}},
 		{"defined twice", []string{"static int32_t n = 1;\nstatic int32_t n = 2;"}, []string{"2: n is defined twice"}},
@@ -67,8 +66,6 @@ func TestCheckNames(t *testing.T) {
 			[]string{"2: a2345678901234567890123456789013 starts as a2345678901234567890123456789012"}},
 		{"in another file", []string{"void a2345678901234567890123456789013(void);", "void a2345678901234567890123456789012(void);"},
 			[]string{"1: a2345678901234567890123456789013 starts as a2345678901234567890123456789012"}},
-		{"the name for the linker", []string{"void f(void) __asm__(\"a2345678901234567890123456789012\");\nvoid g(void) __asm__(\"a2345678901234567890123456789013\");"},
-			[]string{"2: a2345678901234567890123456789013 starts as a2345678901234567890123456789012"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,4 +1,6 @@
+#define strlen strlen_of_the_header /* strict C declares the function itself */
 #include "driver.h"
+#undef strlen
 
 int main(void) {
     vr_ctx ctx = {0};

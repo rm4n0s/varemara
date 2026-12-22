@@ -2,15 +2,19 @@ package e2e
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -62,23 +66,92 @@ func TestStrictC(t *testing.T) {
 // steps of M28 add theirs.
 func strictChecks() map[string]strictCheck {
 	alone := func(check func([]testutil.CToken) []testutil.Finding) strictCheck {
-		return func(files []testutil.CFile, i int) []testutil.Finding { return check(files[i].Tokens) }
+		return func(p *strictProgram, i int) []testutil.Finding { return check(p.files[i].Tokens) }
+	}
+	whole := func(check func([]testutil.CFile, int) []testutil.Finding) strictCheck {
+		return func(p *strictProgram, i int) []testutil.Finding { return check(p.files, i) }
 	}
 	return map[string]strictCheck{
+		"SC-1":  alone(testutil.CheckPlain),
 		"SC-2":  alone(testutil.CheckArithmetic),
 		"SC-3":  alone(testutil.CheckReturns),
 		"SC-4":  alone(testutil.CheckJumps),
 		"SC-5":  alone(testutil.CheckBraces),
 		"SC-6":  alone(testutil.CheckPointers),
 		"SC-7":  alone(testutil.CheckConversions),
-		"SC-9":  testutil.CheckDeclarations,
+		"SC-8":  alone(testutil.CheckPreprocessor),
+		"SC-9":  whole(testutil.CheckDeclarations),
 		"SC-10": alone(testutil.CheckResults),
-		"SC-12": testutil.CheckNames,
+		"SC-11": func(p *strictProgram, i int) []testutil.Finding {
+			return testutil.CheckLibrary(p.files, i, p.library)
+		},
+		"SC-12": whole(testutil.CheckNames),
 	}
 }
 
+// A strictProgram is the C of a program, and what it may call.
+type strictProgram struct {
+	files   []testutil.CFile
+	library testutil.Library
+}
+
 // A strictCheck looks at the file with the index i of the C of a program.
-type strictCheck func(files []testutil.CFile, i int) []testutil.Finding
+type strictCheck func(p *strictProgram, i int) []testutil.Finding
+
+// A strictBuild is a program and the flags that it is built with besides
+// -strict-c.
+type strictBuild struct {
+	dir   string
+	flags []string
+}
+
+// strictBuilds are the builds that strictFindings adds to the plain one of every
+// program: the C of a build with a sanitizer, and of a release with functions of
+// crypto, which is two files, is not all the same; and the kernel is a program
+// without a C library.
+func strictBuilds() []strictBuild {
+	return []strictBuild{
+		{filepath.Join(examplesDir, "kernel"), []string{"-target", "freestanding/amd64", "-backend", "c"}},
+		{filepath.Join(examplesDir, "threads"), []string{"-sanitize"}},
+		{filepath.Join(examplesDir, "threads"), []string{"-sanitize-threads"}},
+		{filepath.Join(runDir, "21.10-rsa"), []string{"-release"}},
+	}
+}
+
+// ownExterns returns the functions of C and of assembly that the program in dir
+// asks for itself (//vare:extern, SPEC §14.1).
+func ownExterns(dir string) (map[string]bool, error) {
+	own := map[string]bool{}
+	err := filepath.WalkDir(dir, func(path string, _ os.DirEntry, err error) error {
+		if err != nil || filepath.Ext(path) != ".vare" {
+			return err
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for name := range externsOf(string(src)) {
+			own[name] = true
+		}
+		return nil
+	})
+	return own, err
+}
+
+// externsOf returns the names in C of the functions with //vare:extern of a
+// source file.
+func externsOf(src string) map[string]bool {
+	names := map[string]bool{}
+	for _, m := range externLine.FindAllStringSubmatch(src, -1) {
+		if m[1] == "" {
+			m[1] = m[2]
+		}
+		names[m[1]] = true
+	}
+	return names
+}
+
+var externLine = regexp.MustCompile(`(?m)^//vare:extern *(\w*)\n(?://.*\n)*func (\w+)`)
 
 // writtenC has the files of C that the backend writes. What else -keep leaves
 // belongs to the program or to the C that it uses (SPEC §14.2).
@@ -110,6 +183,7 @@ func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *tes
 	if err := os.WriteFile(cc, []byte(noCompile), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	builds := strictBuilds()
 	var dirs []string
 	for _, root := range []string{runDir, examplesDir} {
 		mains, err := filepath.Glob(filepath.Join(root, "*", "*.vare"))
@@ -120,18 +194,25 @@ func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *tes
 			dir := filepath.Dir(main)
 			if _, err := os.Stat(filepath.Join(dir, "run.sh")); err != nil && !slices.Contains(dirs, dir) {
 				dirs = append(dirs, dir)
+				builds = append(builds, strictBuild{dir: dir})
 			}
 		}
+	}
+	hosted := map[string]bool{}
+	for _, name := range exceptions.Library {
+		hosted[name] = true
 	}
 	found := map[string][]string{}
 	var mu sync.Mutex
 	// The programs are written side by side; the group ends when all are.
 	t.Run("programs", func(t *testing.T) {
-		for _, dir := range dirs {
-			t.Run(filepath.Base(dir), func(t *testing.T) {
+		for _, b := range builds {
+			name := strings.Join(append([]string{filepath.Base(b.dir)}, b.flags...), " ")
+			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				keep := t.TempDir()
-				out, err := exec.Command("timeout", "-k", "5", "300", compiler, "build", "-strict-c", "-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program"), dir).CombinedOutput()
+				args := append([]string{"-k", "5", "300", compiler, "build", "-strict-c", "-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags...)
+				out, err := exec.Command("timeout", append(args, b.dir)...).CombinedOutput()
 				if err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
@@ -139,16 +220,22 @@ func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *tes
 				if err != nil {
 					t.Fatal(err)
 				}
-				files = slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] })
-				for i, f := range files {
+				p := &strictProgram{files: slices.DeleteFunc(files, func(f testutil.CFile) bool { return !writtenC[f.Name] })}
+				if p.library.Own, err = ownExterns(b.dir); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Contains(b.flags, "-target") {
+					p.library.Hosted = hosted
+				}
+				for i, f := range p.files {
 					for rule, check := range checks {
 						excused, _ := exceptions.Excused(f.Tokens, rule)
-						for _, x := range check(files, i) {
+						for _, x := range check(p, i) {
 							if excused[x.Line] {
 								continue
 							}
 							mu.Lock()
-							found[rule] = append(found[rule], fmt.Sprintf("%s: %s:%d: %s", filepath.Base(dir), f.Name, x.Line, x.Text))
+							found[rule] = append(found[rule], fmt.Sprintf("%s: %s:%d: %s", name, f.Name, x.Line, x.Text))
 							mu.Unlock()
 						}
 					}
@@ -159,7 +246,37 @@ func strictFindings(t *testing.T, checks map[string]strictCheck, exceptions *tes
 	for _, list := range found {
 		slices.Sort(list)
 	}
-	return found, len(dirs)
+	return found, len(dirs) + 1 // and the kernel
+}
+
+// TestStrictLibrary: the list of the functions of the C library in EXCEPTIONS.md
+// has the ones that the library of Varemara declares for a program that stands on
+// it, and the ones of threads.c, each once and in the order of their names.
+func TestStrictLibrary(t *testing.T) {
+	exceptions, err := testutil.ReadExceptions(filepath.Join(strictDocs, "EXCEPTIONS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	files, err := filepath.Glob("../../std/runtime/*_libc.vare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range append(files, "../../std/c/c.vare") {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		maps.Copy(names, externsOf(string(src)))
+	}
+	for _, name := range regexp.MustCompile(`pthread_\w+\(`).FindAllString(cgen.Threads, -1) {
+		names[strings.TrimSuffix(name, "(")] = true
+	}
+	maps.DeleteFunc(names, func(name string, _ bool) bool { return strings.HasPrefix(name, "vr_") })
+	want := slices.Sorted(maps.Keys(names))
+	if !slices.Equal(exceptions.Library, want) {
+		t.Errorf("EXCEPTIONS.md lists\n%q\nwant\n%q", exceptions.Library, want)
+	}
 }
 
 // TestReadStrictC: the C that -strict-c and -keep leave of a program with

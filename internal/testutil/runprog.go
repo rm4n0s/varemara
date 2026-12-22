@@ -158,6 +158,13 @@ func (v Variant) For(dir string) bool {
 		_, err := os.Stat(filepath.Join(dir, name))
 		return err == nil
 	}
+	if v.Strict {
+		// Strict C has no instructions of one processor: with -cpu there is
+		// none (SPEC §22.11).
+		if flags, err := os.ReadFile(filepath.Join(dir, flagsFile)); err == nil && strings.Contains(string(flags), "-cpu") {
+			return false
+		}
+	}
 	native := v.Native || v.Name == nativeLibc
 	return (!v.Threads || has(tsanFile)) && (!v.Vectors || has(simdFile)) && (!native || !has(skipNativeFile))
 }

@@ -242,6 +242,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: a layer for the C backend", []string{"build", "-backend", "c", "-layer", "libc", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: a flag of the C compiler", []string{"build", "-backend", "native", "-release", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
 		{"build: strict C natively", []string{"build", "-backend", "native", "-strict-c", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
+		{"build: strict C for a processor", []string{"build", "-strict-c", "-cpu", "avx2", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
 		{"run: strict C natively", []string{"run", "-strict-c", "-backend", "native", buildData + "app"}, tagBackendClash, "dispatch->cmdRun->buildFlags.BackendClash"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},

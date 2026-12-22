@@ -161,7 +161,7 @@ func TestPrograms(t *testing.T) {
 				}
 				if isStrict {
 					// The driver is no strict C.
-					kind.code += "#pragma GCC diagnostic ignored \"-Wconversion\"\n#pragma GCC diagnostic ignored \"-Wsign-conversion\"\n"
+					kind.code += "#pragma GCC diagnostic ignored \"-Wpedantic\"\n#pragma GCC diagnostic ignored \"-Wconversion\"\n#pragma GCC diagnostic ignored \"-Wsign-conversion\"\n"
 				}
 				src := filepath.Join(work, kind.name+"program.c")
 				whole := kind.code + "\n#line 1 \"driver_" + name + ".c\"\n" + string(driver)
@@ -172,6 +172,9 @@ func TestPrograms(t *testing.T) {
 					for _, cc := range []string{"gcc", "clang"} {
 						bin := filepath.Join(work, kind.name+cc+"-"+mode.name)
 						args := append(cgen.Flags(isStrict), mode.flags...)
+						if isStrict {
+							args = append(args, cgen.StrictWarnings(mode.name != "plain")...)
+						}
 						if mode.name == "sanitize" {
 							args = append(args, trapFlags(t, cc)...)
 						}

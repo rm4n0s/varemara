@@ -65,7 +65,8 @@ func isReserved(name string) bool {
 // would change nothing; a name that is taken gets "_" at its end until it
 // is free.
 type names struct {
-	used map[string]bool
+	used  map[string]bool
+	outer map[string]*lower.Func // names of the file that the scope may not hide, or nil
 }
 
 func newNames() *names {
@@ -79,7 +80,7 @@ func (n *names) add(name string) string {
 	case hasReservedPrefix(name):
 		name = "n_" + name
 	}
-	for n.used[name] {
+	for n.used[name] || n.outer[name] != nil {
 		name += "_"
 	}
 	n.used[name] = true

@@ -138,6 +138,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 			}
 		}
 	}
+	if opts.StrictC && opts.CPU != 0 {
+		return opts, nil, errors.New(tagStrictCPUClash, "strict C is plain C11, which has no instructions of one processor: leave out -strict-c or -cpu", "command", command)
+	}
 	if build.HasBackend(opts.Backend) {
 		opts.Backend = opts.ChooseBackend()
 	}
@@ -478,5 +481,6 @@ const (
 	tagSanitizersClash    = "SanitizersClash"
 	tagNoFateInTest       = "NoFateInTest"
 	tagBackendClash       = "BackendClash"
+	tagStrictCPUClash     = "StrictCPUClash"
 	tagUnknownFeature     = "UnknownFeature"
 )

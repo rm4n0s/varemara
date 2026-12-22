@@ -43,7 +43,9 @@ func (g *generator) function(f *lower.Func) {
 	whole := f // what the program knows it by
 	volatileFrom := len(f.Locals)
 	if g.strict {
-		f = strictFunc(f)
+		c := *f
+		c.Body = g.body(f)
+		f = strictFunc(&c)
 		if !callsTwice(whole.Body) {
 			volatileFrom = len(f.Locals)
 		}
@@ -51,6 +53,9 @@ func (g *generator) function(f *lower.Func) {
 	g.locals = map[*lower.Local]string{}
 	g.may = g.cpu | f.CPU
 	scope := newNames()
+	if g.strict {
+		scope.outer = g.externs // a function of C is called by its own name
+	}
 	for _, p := range f.Params {
 		g.locals[p] = scope.add(p.Name)
 	}
@@ -84,7 +89,7 @@ func (g *generator) function(f *lower.Func) {
 		decl := g.decl(l.Type, name)
 		switch l.Type.(type) {
 		case *lower.Struct, *lower.Array, *lower.Vec:
-			g.linef("%s = %s;", decl, zeroValue(l.Type))
+			g.linef("%s = %s;", decl, g.zeroValue(l.Type))
 		case *lower.Bool:
 			g.linef("%s = false;", decl)
 		case *lower.Ptr, *lower.FuncPtr:
@@ -110,9 +115,6 @@ func (g *generator) function(f *lower.Func) {
 		if !read[l] || lower.Sizeof(l.Type) == 0 {
 			g.linef("(void)%s;", g.locals[l])
 		}
-	}
-	for _, v := range g.onlyStored(whole) {
-		g.linef("(void)%s;", g.symbols[v])
 	}
 	g.head = false
 	g.stmts(f.Body)
@@ -296,12 +298,19 @@ func (g *generator) stmt(s lower.Stmt) {
 
 	case *lower.CallStmt:
 		var args []string
-		for _, a := range s.Args {
+		passed, result := s.Args, lower.Type(nil)
+		if f, ok := s.Fn.(*lower.FuncAddr); ok && g.strict && f.Fn.Extern != "" {
+			passed, result = g.foreignCall(f.Fn, passed)
+		}
+		for _, a := range passed {
 			args = append(args, g.passed(a))
 		}
 		call := g.callee(s.Fn) + "(" + strings.Join(args, ", ") + ")"
 		if s.Dst != nil && wide(s.Dst.Type()) {
 			call = "VR_TAKE(" + g.typeName(s.Dst.Type()) + ", " + arg(call) + ")"
+		}
+		if s.Dst != nil && result != nil && !lower.Same(result, s.Dst.Type()) {
+			call = g.returned(s.Dst.Type(), result, call)
 		}
 		if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
 			call = unwrap(g.place(s.Dst)) + " = " + call
@@ -358,7 +367,7 @@ func (g *generator) stmt(s lower.Stmt) {
 		if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
 			g.linef("return %s;", g.passed(s.Value))
 		} else if s.Value != nil {
-			g.linef("return (%s){};", g.typeName(s.Value.Type()))
+			g.linef("return (%s)%s;", g.typeName(s.Value.Type()), g.zeroValue(s.Value.Type()))
 		} else {
 			g.linef("return;")
 		}

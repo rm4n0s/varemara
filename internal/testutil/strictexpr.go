@@ -68,6 +68,8 @@ type cType struct {
 	params []*cType
 	name   string // of a struct
 	small  *cType // of an int that C widened: the type that its value still fits
+	atomic bool   // _Atomic(type)
+	open   bool   // a function that takes more arguments than its params
 }
 
 func (t *cType) number() bool { return t.kind == cInt || t.kind == cFloat }
@@ -120,7 +122,6 @@ var cTypeNames = map[string]*cType{
 	"int8_t": intType(true, 8), "int16_t": intType(true, 16), "int32_t": int32Type, "int64_t": int64Type,
 	"uint8_t": intType(false, 8), "uint16_t": intType(false, 16), "uint32_t": uint32Type, "uint64_t": uint64Type,
 	"size_t": uint64Type, "uintptr_t": uint64Type, "intptr_t": int64Type, "ptrdiff_t": int64Type,
-	"__int128":       intType(true, 128),
 	"pthread_attr_t": {kind: cStruct, name: "pthread_attr_t"}, "pthread_t": {kind: cStruct, name: "pthread_t"},
 	"pthread_mutex_t": {kind: cStruct, name: "pthread_mutex_t"}, "pthread_cond_t": {kind: cStruct, name: "pthread_cond_t"},
 }
@@ -132,13 +133,7 @@ var cNames = map[string]*cType{
 	"INT8_MIN": int32Type, "INT8_MAX": int32Type, "INT16_MIN": int32Type, "INT16_MAX": int32Type, "UINT8_MAX": int32Type, "UINT16_MAX": int32Type,
 	"INT32_MIN": int32Type, "INT32_MAX": int32Type, "UINT32_MAX": uint32Type,
 	"INT64_MIN": int64Type, "INT64_MAX": int64Type, "UINT64_MAX": uint64Type, "UINTPTR_MAX": uint64Type,
-	"__ATOMIC_SEQ_CST": int32Type, "PTHREAD_CREATE_DETACHED": int32Type,
-
-	"__builtin_clzll":  {kind: cFunction, elem: int32Type, params: []*cType{uint64Type}},
-	"__builtin_ctzll":  {kind: cFunction, elem: int32Type, params: []*cType{uint64Type}},
-	"__builtin_sqrt":   {kind: cFunction, elem: doubleType, params: []*cType{doubleType}},
-	"__builtin_memcpy": {kind: cFunction, elem: pointerType, params: []*cType{pointerType, pointerType, uint64Type}},
-	"__builtin_trap":   {kind: cFunction, elem: voidType},
+	"PTHREAD_CREATE_DETACHED": int32Type,
 
 	"pthread_attr_init":           {kind: cFunction, elem: int32Type, params: []*cType{pointerType}},
 	"pthread_attr_setdetachstate": {kind: cFunction, elem: int32Type, params: []*cType{pointerType, int32Type}},
@@ -167,7 +162,6 @@ type typeReader struct {
 	result   *cType                       // what it returns
 
 	declared []declaration // of functions and variables, in the order of the file
-	link     string        // the name for the linker beside the declaration just read
 	wrote    bool          // the expression being read stores something
 
 	arithmetic, conversions, pointers []Finding
@@ -243,14 +237,10 @@ func (r *typeReader) convert(line int, text string) {
 	r.conversions = append(r.conversions, Finding{line, text})
 }
 
-// extras passes over what gcc and clang allow beside a declaration.
+// extras passes over the attributes of gcc and clang, which only an exception
+// has (CheckPlain).
 func (r *typeReader) extras() {
-	r.link = ""
-	for r.text() == "__attribute__" || r.text() == "__asm__" {
-		if r.text() == "__asm__" && r.ahead(3) == ")" {
-			r.link = strings.Trim(r.ahead(2), `"`)
-		}
-		r.i++
+	for r.accept("__attribute__") {
 		r.skipGroup()
 	}
 }
@@ -268,7 +258,7 @@ func (r *typeReader) lookup(name string) *cType {
 // isType reports whether the token at n from here starts a type.
 func (r *typeReader) isType(n int) bool {
 	text := r.ahead(n)
-	if cQualifiers[text] || text == "struct" || text == "unsigned" || text == "long" || text == "signed" || text == "short" {
+	if cQualifiers[text] || text == "_Atomic" || text == "struct" || text == "unsigned" || text == "long" || text == "signed" || text == "short" {
 		return true
 	}
 	for _, scope := range r.scopes[1:] {
@@ -303,15 +293,11 @@ func (r *typeReader) external() {
 	for {
 		name, params, wrap := r.declarator()
 		t := wrap(base)
-		r.extras()
 		if isTypedef {
 			r.typedefs[name] = t
 		} else {
 			r.scopes[0][name] = t
-			d := declaration{name: name, link: name, line: r.code[first].Line, function: t.kind == cFunction}
-			if r.link != "" {
-				d.link = r.link
-			}
+			d := declaration{name: name, line: r.code[first].Line, function: t.kind == cFunction}
 			extern := false
 			for _, w := range r.code[first:r.i] {
 				d.static = d.static || w.Text == "static"
@@ -369,6 +355,15 @@ func (r *typeReader) specifier() *cType {
 		switch {
 		case cQualifiers[text]:
 			r.i++
+		case text == "_Alignas":
+			r.i++
+			r.skipGroup()
+		case t == nil && text == "_Atomic":
+			r.i += 2
+			of := *r.typeName()
+			of.atomic = true
+			t = &of
+			r.expect(")")
 		case text == "__attribute__":
 			r.extras()
 		case text == "unsigned":
@@ -464,9 +459,12 @@ func (r *typeReader) declarator() (name string, params []string, wrap func(*cTyp
 		}
 		var types []*cType
 		var names []string
+		more := false
 		for r.i < len(r.code) && !r.accept(")") {
 			at := r.i
-			if base := r.specifier(); base != nil {
+			if r.accept("...") {
+				more = true
+			} else if base := r.specifier(); base != nil {
 				p, _, w := r.declarator()
 				if t := w(base); t.kind != cVoid {
 					types, names = append(types, t), append(names, p)
@@ -481,7 +479,7 @@ func (r *typeReader) declarator() (name string, params []string, wrap func(*cTyp
 		if params == nil {
 			params = names
 		}
-		suffixes = append(suffixes, func(t *cType) *cType { return &cType{kind: cFunction, elem: t, params: types} })
+		suffixes = append(suffixes, func(t *cType) *cType { return &cType{kind: cFunction, elem: t, params: types, open: more} })
 	}
 	return name, params, func(t *cType) *cType {
 		for _, s := range slices.Backward(suffixes) {
@@ -540,9 +538,6 @@ func (r *typeReader) statement() {
 		if r.text() != ";" {
 			r.assign(line, r.result, r.expression())
 		}
-		r.expect(";")
-	case "__asm__":
-		r.extras()
 		r.expect(";")
 	default:
 		if !r.isType(0) {
@@ -713,7 +708,7 @@ func (r *typeReader) pointer(line int, t, x *cType) {
 
 // sameType reports whether a and b are the same type.
 func sameType(a, b *cType) bool {
-	if a.kind != b.kind {
+	if a.kind != b.kind || a.atomic != b.atomic {
 		return false
 	}
 	switch a.kind {
@@ -738,6 +733,8 @@ func (t *cType) full() string {
 		return "a function pointer"
 	case t.kind == cPtr:
 		return t.elem.full() + " *"
+	case t.atomic:
+		return "an atomic " + t.String()
 	}
 	return t.String()
 }
@@ -905,7 +902,7 @@ func (r *typeReader) primary() *cType {
 		r.i++
 		r.skipGroup()
 		return uint64Type
-	case strings.HasPrefix(tok.Text, "__atomic_"):
+	case strings.HasPrefix(tok.Text, "atomic_") && r.ahead(1) == "(":
 		return r.atomic()
 	case tok.Kind == CIdent:
 		r.i++
@@ -917,33 +914,41 @@ func (r *typeReader) primary() *cType {
 	return unknownType
 }
 
-// atomic reads a call of an __atomic builtin, whose types follow from what the
-// first argument points to.
+// atomic reads a call of a function of <stdatomic.h>, whose types follow from
+// what the first argument points to: an object of an atomic type.
 func (r *typeReader) atomic() *cType {
 	line, name := r.line(), r.text()
 	r.i++
 	r.expect("(")
-	elem := unknownType
+	elem := &cType{}
 	if p := r.assignment(); p.elem != nil {
-		elem = p.elem
+		if !p.elem.atomic {
+			r.convert(line, name+" of an object that is not atomic")
+		}
+		*elem = *p.elem
+		elem.atomic = false
 	}
 	var args []*cType
 	for r.accept(",") {
 		args = append(args, r.assignment())
 	}
 	r.expect(")")
+	want := map[string]int{"atomic_load": 0, "atomic_store": 1, "atomic_exchange": 1, "atomic_fetch_add": 1, "atomic_fetch_and": 1, "atomic_fetch_or": 1, "atomic_compare_exchange_strong": 2}
+	if n, known := want[name]; !known || n != len(args) {
+		r.convert(line, "the check does not know the name "+name)
+		return unknownType
+	}
 	switch name {
-	case "__atomic_load_n":
-	case "__atomic_store_n":
+	case "atomic_store":
 		r.assign(line, elem, args[0])
 		return voidType
-	case "__atomic_exchange_n", "__atomic_add_fetch", "__atomic_fetch_and", "__atomic_fetch_or":
-		r.assign(line, elem, args[0])
-	case "__atomic_compare_exchange_n":
+	case "atomic_compare_exchange_strong":
+		r.assign(line, &cType{kind: cPtr, elem: elem}, args[0])
 		r.assign(line, elem, args[1])
 		return boolType
+	case "atomic_load":
 	default:
-		r.convert(line, "the check does not know the name "+name)
+		r.assign(line, elem, args[0])
 	}
 	return elem
 }
@@ -1011,12 +1016,12 @@ func (r *typeReader) call(line int, t *cType) *cType {
 		}
 		return unknownType
 	}
-	if len(args) != len(t.params) {
+	if len(args) != len(t.params) && (!t.open || len(args) < len(t.params)) {
 		r.convert(line, "a call with "+strconv.Itoa(len(args))+" arguments of a function with "+strconv.Itoa(len(t.params)))
 		return t.elem
 	}
-	for i, a := range args {
-		r.assign(line, t.params[i], a)
+	for i, p := range t.params {
+		r.assign(line, p, args[i])
 	}
 	return t.elem
 }

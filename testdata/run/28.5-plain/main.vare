@@ -1,0 +1,208 @@
+// What plain C11 has no word for (SPEC §22.11, SC-1): structs and arrays
+// without a size, as variables, fields, elements, parameters and results, and
+// what the alignment of one does to the fields beside it; comparisons that are
+// always the same; packed structs; the atomic operations; the square root and
+// the operations on bits, which are instructions elsewhere.
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/bits"
+	"simd"
+	"sync/atomic"
+	"unsafe"
+)
+
+type Empty struct{}
+type Nested struct {
+	a Empty
+	b [3]Empty
+	c [0]int32
+}
+type First struct {
+	none Empty
+	x    int8
+	y    int32
+}
+type Middle struct {
+	x    int8
+	wide [0]int64
+	y    int8
+	none Nested
+	z    int8
+}
+type Last struct {
+	x    int8
+	wide [0]int64
+}
+type OnlyAligned struct{ wide [0]int64 }
+
+//vare:packed
+type Wire struct {
+	kind byte
+	none Empty
+	size uint32
+	last uint16
+}
+
+func (e Empty) name() string { return "empty" }
+func (n *Nested) three() int { return len(n.b) + len(n.c) }
+
+func pass(e Empty, x int, n Nested, a [0]int32) (Empty, int, Nested) { return e, x + len(a), n }
+
+func one() Empty { return Empty{} }
+
+type Named interface{ name() string }
+
+var globalEmpty Empty
+var globalNested = Nested{}
+var firsts = [...]First{{Empty{}, 1, 2}, {x: 3, y: 4}}
+var middle = Middle{x: 1, y: 2, z: 3}
+var pointers = []*Empty{&globalEmpty, nil}
+
+func sizes() {
+	fmt.Println(unsafe.Sizeof(Empty{}), unsafe.Sizeof(Nested{}), unsafe.Alignof(Nested{}), unsafe.Sizeof(First{}))
+	fmt.Println(unsafe.Sizeof(Middle{}), unsafe.Offsetof(middle.y), unsafe.Offsetof(middle.none), unsafe.Offsetof(middle.z))
+	fmt.Println(unsafe.Sizeof(Last{}), unsafe.Alignof(Last{}), unsafe.Sizeof(OnlyAligned{}), unsafe.Alignof(OnlyAligned{}))
+	var w Wire
+	fmt.Println(unsafe.Sizeof(w), unsafe.Offsetof(w.size), unsafe.Offsetof(w.last))
+}
+
+func values() {
+	e, x, n := pass(Empty{}, 7, globalNested, [0]int32{})
+	one()
+	f := First{y: 5}
+	f.none = e
+	n.a = e
+	n.b[2] = one()
+	globalEmpty = f.none
+	fmt.Println(x, e.name(), n.three(), f, firsts[1], middle, n == globalNested, e == globalEmpty)
+
+	made := make([]Empty, 3, 5)
+	list := made[1:]
+	list[1] = e
+	sub := n.b[1:]
+	fmt.Println(len(list), cap(list), len(sub), cap(sub), sub[0] == list[0])
+	count := 0
+	for range list {
+		count++
+	}
+	for i := range sub {
+		sub[i] = Empty{}
+		count += i
+	}
+	free(made)
+
+	set := map[string]Empty{"a": {}, "b": {}}
+	set["c"] = Empty{}
+	_, has := set["c"]
+	_, not := set["d"]
+	fmt.Println(count, len(set), has, not)
+	free(set)
+	keys := map[Empty]int{{}: 1}
+	keys[Empty{}]++
+	fmt.Println(keys[Empty{}], len(keys))
+	free(keys)
+
+	var i Named = e
+	var a any = n
+	_, isNested := a.(Nested)
+	_, isEmpty := a.(Empty)
+	fmt.Println(i.name(), isNested, isEmpty)
+
+	var middles [3]Middle
+	middles[2].z = 9
+	middles[1] = middles[2]
+	q := &middles[1]
+	q.y = q.z
+	fmt.Println(middles)
+
+	last := Last{x: 4}
+	fmt.Println(last.x, len(last.wide), len(last.wide[:]))
+}
+
+func addresses() {
+	p := &middle.none
+	p.a = Empty{}
+	b := &p.b[1]
+	*b = Empty{}
+	start := uintptr(unsafe.Pointer(&middle))
+	fmt.Println(uintptr(unsafe.Pointer(p))-start, uintptr(unsafe.Pointer(b))-start, b != nil, pointers[0] != nil, pointers[1] == nil)
+	f := func(e *Empty) *Empty { return e }
+	fmt.Println(f(b) == b, f(&firsts[0].none) != nil)
+}
+
+func empty[T any](i int) (n int) {
+	var none [0]T
+	for range none {
+		n++
+	}
+	if i < len(none) {
+		_ = none[i]
+		n++
+	}
+	return n
+}
+
+// limits compares numbers with the least and the greatest of their types, and
+// with numbers that they cannot be.
+func limits(u8 uint8, i8 int8, u uint, i int, u32 uint32, f float32) {
+	fmt.Println(u8 >= 0, u8 < 0, u8 <= 255, u8 > 255, 0 <= u8, 255 < u8, u8 > 0, u8 < 255)
+	fmt.Println(i8 >= -128, i8 < -128, i8 <= 127, i8 > 127, i8 > -128, i8 < 127)
+	fmt.Println(u >= 0, 0 > u, u <= math.MaxUint, u > math.MaxUint, i >= math.MinInt, math.MaxInt < i, i > math.MinInt)
+	fmt.Println(int(u8) < 0, int(u8) >= 0, int(u8) == 256, int(u32) != -1, int(u32) <= math.MaxUint32, int64(i8) > 127, int64(i8) < 200)
+	fmt.Println(float64(f) == 0.1, float64(f) != 0.1, float64(f) == 0.5, f == f, f != f, i == i, i != i, i <= i, i > i)
+	x := i
+	x = x
+	fmt.Println(x, &x == nil, &x != nil, &x == &x)
+}
+
+func packed() {
+	w := [2]Wire{{kind: 1, size: 0x01020304, last: 5}, {2, Empty{}, 6, 7}}
+	w[1].size += w[0].size
+	bytes := (*[14]byte)(unsafe.Pointer(&w))
+	fmt.Println(w, bytes[0], bytes[1:5], bytes[7], bytes[12:])
+}
+
+type Shared struct {
+	i32  int32
+	u32  uint32
+	i64  int64
+	u64  uint64
+	word uintptr
+	p    *int
+}
+
+func atomics() {
+	var s Shared
+	fmt.Println(atomic.AddInt32(&s.i32, math.MaxInt32), atomic.AddInt32(&s.i32, 1), atomic.AddInt64(&s.i64, -5), atomic.AddUint32(&s.u32, ^uint32(0)), atomic.AddUint64(&s.u64, 3), atomic.AddUintptr(&s.word, 4))
+	atomic.StoreInt32(&s.i32, 6)
+	fmt.Println(atomic.SwapInt32(&s.i32, 7), atomic.LoadInt32(&s.i32), atomic.CompareAndSwapInt32(&s.i32, 7, 8), atomic.CompareAndSwapInt32(&s.i32, 7, 9), s.i32)
+	fmt.Println(atomic.OrUint32(&s.u32, 1), atomic.AndUint32(&s.u32, 0xf0), s.u32, atomic.OrInt64(&s.i64, 8), atomic.AndInt64(&s.i64, 0xff), s.i64)
+	atomic.AddInt64(&s.i64, 1)
+	n := 3
+	var p atomic.Pointer[int]
+	fmt.Println(p.Load() == nil, p.CompareAndSwap(nil, &n), *p.Load(), p.Swap(nil) == &n, p.CompareAndSwap(&n, nil))
+	var b atomic.Bool
+	b.Store(true)
+	fmt.Println(b.Swap(false), b.Load(), s.i64)
+}
+
+func instructions(x float64, u, v uint64) {
+	fmt.Println(math.Sqrt(x), math.Sqrt(x*x) == x, math.Sqrt(-x), math.Sqrt(0), math.Sqrt(math.Inf(1)), math.Sqrt(5e-324), math.Sqrt(math.MaxFloat64), math.Signbit(math.Sqrt(math.Copysign(0, -1))))
+	hi, lo := bits.Mul64(u, v)
+	fmt.Println(hi, lo, bits.Len64(u), bits.Len64(u-u), bits.TrailingZeros64(v), bits.TrailingZeros64(u-u), bits.Len32(uint32(v)), bits.LeadingZeros64(v), bits.TrailingZeros32(uint32(v<<40)))
+	fmt.Println(simd.F32x4{2, 9, 0.25, 1e-40}.Sqrt(), simd.F64x2{2, -0.0}.Sqrt())
+}
+
+func main() {
+	sizes()
+	values()
+	addresses()
+	fmt.Println(empty[int](0), empty[Empty](0), empty[Middle](5))
+	limits(3, -4, 5, -6, 7, 0.5)
+	packed()
+	atomics()
+	instructions(2, 0xfedcba9876543210, 0x8000000000000100)
+}

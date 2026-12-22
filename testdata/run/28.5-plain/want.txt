@@ -1,0 +1,29 @@
+0 0 4 8
+16 8 12 12
+8 8 0 8
+7 1 5
+7 empty 3 {{} 0 5} {{} 3 4} {1 [] 2 {{} [{} {} {}] []} 3} true true
+2 4 2 2 true
+3 3 true false
+2 1
+empty true false
+[{0 [] 0 {{} [{} {} {}] []} 0} {0 [] 9 {{} [{} {} {}] []} 9} {0 [] 0 {{} [{} {} {}] []} 9}]
+4 0 0
+12 12 true true true
+true true
+0 0 0
+true false true false true false true true
+true false true false true true
+true false true false true false true
+false true false true true false true
+false true true true false true false true false
+-6 false true true
+[{1 {} 16909060 5} {2 {} 16909066 7}] 1 [4 3 2 1] 2 [7 0]
+2147483647 -2147483648 -5 4294967295 3 4
+6 7 true false 8
+4294967295 4294967295 240 -5 -5 251
+true true 3 true false
+true false 252
+1.4142135623730951 true NaN 0 +Inf 2.2227587494850775e-162 1.3407807929942596e+154 true
+9182379272246532614 15905192667998457856 64 0 8 64 9 0 32
+[1.4142135 3 0.5 9.999973e-21] [1.4142135623730951 0]

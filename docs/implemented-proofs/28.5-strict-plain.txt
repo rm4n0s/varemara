@@ -1,0 +1,302 @@
+Step 28.5: strict C is plain C11 (SC-1, SC-8, SC-11)
+====================================================
+
+1. testdata/run/28.5-plain with -strict-c. Its structs that have parts without a size:
+
+   struct main_Empty {
+       uint8_t none;
+   };
+   struct main_First {
+       int8_t x;
+       int32_t y;
+   };
+   struct main_Middle {
+       int8_t x;
+       _Alignas(8) int8_t y;
+       _Alignas(4) int8_t z;
+   };
+   struct __attribute__((packed)) main_Wire { /* E-12 */
+       uint8_t kind;
+       uint32_t size;
+       uint16_t last;
+   };
+   struct main_Last {
+       _Alignas(8) int8_t x;
+   };
+
+   The first line of func limits: u8 >= 0, u8 < 0, u8 <= 255, u8 > 255, 0 <= u8, 255 < u8, u8 > 0, u8 < 255
+
+       hidden = true;
+       hidden_1 = false;
+       hidden_2 = true;
+       hidden_3 = false;
+       hidden_4 = true;
+       hidden_5 = false;
+       hidden_6 = u8 > (uint8_t)0;
+       hidden_7 = u8 < (uint8_t)255;
+
+   The high half of a product and the number of the bits, which are helpers now:
+
+   static inline uint64_t vr_mulhigh_u64(uint64_t x, uint64_t y) {
+       const uint64_t low = UINT64_C(0xffffffff);
+       const uint64_t a = x & low;
+       const uint64_t b = x >> 32;
+       const uint64_t c = y & low;
+       const uint64_t d = y >> 32;
+       const uint64_t m = b * c + ((a * c) >> 32);
+       const uint64_t n = a * d + (m & low);
+       return b * d + (m >> 32) + (n >> 32);
+   }
+   static inline uint64_t vr_bitlen_u64(uint64_t x) {
+       uint64_t rest = x;
+       uint64_t n = UINT64_C(0);
+       uint64_t half = UINT64_C(32);
+       while (half != UINT64_C(0)) {
+           if ((rest >> half) != UINT64_C(0)) {
+               rest = rest >> half;
+               n = n + half;
+           }
+           half = half >> 1;
+       }
+       return n + rest;
+   }
+
+   Its lines that start with "#", without the #line directives:
+
+   #include <stdbool.h>
+   #include <stddef.h>
+   #include <stdint.h>
+   #include <stdatomic.h>
+
+2. testdata/run/28.5-library with -strict-c: the functions of C that its own source names:
+
+   uint64_t strlen(void *s);
+   void *strchr(void *s, int32_t c);
+   int32_t snprintf(void *buf, uint64_t n, uint8_t *format, ...);
+
+3. Both programs with gcc and clang, and the flags of SPEC §22.11 with -O0 and with -O2:
+
+   28.5-plain -cc gcc: the output is want.txt
+   28.5-library -cc gcc: the output is want.txt
+   28.5-plain -cc clang: the output is want.txt
+   28.5-library -cc clang: the output is want.txt
+   28.5-plain -cc gcc -release: the output is want.txt
+   28.5-library -cc gcc -release: the output is want.txt
+   28.5-plain -cc clang -release: the output is want.txt
+   28.5-library -cc clang -release: the output is want.txt
+   28.5-plain -cc gcc -sanitize: the output is want.txt
+   28.5-library -cc gcc -sanitize: the output is want.txt
+   28.5-plain -cc clang -sanitize: the output is want.txt
+   28.5-library -cc clang -sanitize: the output is want.txt
+
+4. -strict-c with -cpu:
+
+   varemara: strict C is plain C11, which has no instructions of one processor: leave out -strict-c or -cpu
+     route: dispatch->cmdBuild->buildFlags.StrictCPUClash
+     command: build
+
+5. The exceptions (docs/qualification/strict-c/EXCEPTIONS.md):
+
+   E-1: SC-6, convert (WhyInterface)
+   E-2: SC-6, convert (WhyFunction)
+   E-3: SC-6, convert (WhyBlock)
+   E-4: SC-6, convert (WhySource)
+   E-5: SC-6, convert and strictAddress (WhyRuntime)
+   E-6: SC-6, convert (WhyBytes)
+   E-7: SC-6, convert (WhyArray)
+   E-8: SC-6, reflectCall and callShape
+   E-9: SC-6, AsanHooks
+   E-10: SC-6, strictAtomic
+   E-11: SC-6, plainAddress (WhyNothing)
+   E-12: SC-1, strictTypeDef
+   E-13: SC-1, foreignFunc
+   E-14: SC-1, -fno-strict-aliasing
+   E-15: SC-1, -ffp-contract=off
+   E-16: SC-1, -fno-builtin
+   E-17: SC-6, functionWord
+   E-18: SC-8, threads.c
+   E-19: SC-1, StrictWarnings
+
+6. The tests of the step:
+
+--- PASS: TestStrictHelpers
+    --- PASS: TestStrictHelpers/gcc-plain
+    --- PASS: TestStrictHelpers/clang-plain
+    --- PASS: TestStrictHelpers/clang-release
+    --- PASS: TestStrictHelpers/gcc-release
+    --- PASS: TestStrictHelpers/clang-sanitize
+    --- PASS: TestStrictHelpers/gcc-sanitize
+--- PASS: TestStrictHelpersNeeded
+--- PASS: TestStrictNesting
+--- PASS: TestStrictThreads
+    --- PASS: TestStrictThreads/all
+    --- PASS: TestStrictThreads/a_mutex
+    --- PASS: TestStrictThreads/a_thread
+--- PASS: TestStrictComparisons
+    --- PASS: TestStrictComparisons/x_uint8:_x_>=_0
+    --- PASS: TestStrictComparisons/x_uint8:_0_>_x
+    --- PASS: TestStrictComparisons/x_uint8:_x_<=_255
+    --- PASS: TestStrictComparisons/x_uint8:_255_<_x
+    --- PASS: TestStrictComparisons/x_uint8:_x_>_0
+    --- PASS: TestStrictComparisons/x_uint8:_x_<_255
+    --- PASS: TestStrictComparisons/x_uint8:_x_<=_0
+    --- PASS: TestStrictComparisons/x_uint8:_x_==_255
+    --- PASS: TestStrictComparisons/x_int8:_x_>=_-128
+    --- PASS: TestStrictComparisons/x_int8:_x_>_127
+    --- PASS: TestStrictComparisons/x_int8:_x_<_-127
+    --- PASS: TestStrictComparisons/x_uint64:_x_<_0
+    --- PASS: TestStrictComparisons/x_uint64:_x_<=_1<<64_-_1
+    --- PASS: TestStrictComparisons/x_int64:_x_>=_-1_<<_63
+    --- PASS: TestStrictComparisons/x_int64:_x_>=_0
+    --- PASS: TestStrictComparisons/x_uint8:_int64(x)_<_0
+    --- PASS: TestStrictComparisons/x_uint8:_int64(x)_==_256
+    --- PASS: TestStrictComparisons/x_uint8:_int64(x)_!=_-1
+    --- PASS: TestStrictComparisons/x_uint8:_int64(x)_>_254
+    --- PASS: TestStrictComparisons/x_int8:_uint64(x)_<_200
+    --- PASS: TestStrictComparisons/x,_y_int64:_x_==_x
+    --- PASS: TestStrictComparisons/x,_y_int64:_x+y_>_x+y
+    --- PASS: TestStrictComparisons/x,_y_int64:_x_==_y
+    --- PASS: TestStrictComparisons/x_float64:_x_==_x
+    --- PASS: TestStrictComparisons/x_float32:_float64(x)_==_0.1
+    --- PASS: TestStrictComparisons/x_float32:_float64(x)_!=_0.1
+    --- PASS: TestStrictComparisons/x_float32:_float64(x)_==_0.5
+    --- PASS: TestStrictComparisons/x_float32:_float64(x)_<_0.1
+    --- PASS: TestStrictComparisons/x_int64:_&x_==_nil
+    --- PASS: TestStrictComparisons/x_*int64:_x_==_nil
+--- PASS: TestStrictNothing
+--- PASS: TestStrictForeign
+--- PASS: TestStrictSqrt32
+ok  	github.com/rm4n0s/varemara/internal/cgen
+--- PASS: TestCheckPlain
+    --- PASS: TestCheckPlain/SC-1:_right
+    --- PASS: TestCheckPlain/SC-1:_an_attribute
+    --- PASS: TestCheckPlain/SC-1:_a_builtin
+    --- PASS: TestCheckPlain/SC-1:_a_type
+    --- PASS: TestCheckPlain/SC-1:_assembly
+    --- PASS: TestCheckPlain/SC-1:_a_pragma
+    --- PASS: TestCheckPlain/SC-1:_a_function_that_returns_twice
+    --- PASS: TestCheckPlain/SC-8:_right
+    --- PASS: TestCheckPlain/SC-8:_another_header
+    --- PASS: TestCheckPlain/SC-8:_a_macro_and_a_question
+--- PASS: TestCheckLibrary
+    --- PASS: TestCheckLibrary/listed,_its_own,_and_of_the_library
+    --- PASS: TestCheckLibrary/not_listed
+    --- PASS: TestCheckLibrary/defined_in_the_file
+    --- PASS: TestCheckLibrary/defined_in_the_other_file
+    --- PASS: TestCheckLibrary/of_a_header
+    --- PASS: TestCheckLibrary/freestanding
+    --- PASS: TestCheckLibrary/an_object_is_no_function
+ok  	github.com/rm4n0s/varemara/internal/testutil
+--- PASS: TestBuildCommandErrors
+    --- PASS: TestBuildCommandErrors/build:_strict_C_natively
+    --- PASS: TestBuildCommandErrors/build:_strict_C_for_a_processor
+ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+7. TestStrictC, TestStrictLibrary, TestStrictRelease and TestKernel:
+
+--- PASS: TestKernel
+    --- PASS: TestKernel/native
+    --- PASS: TestKernel/gcc
+    --- PASS: TestKernel/gcc,_release
+    --- PASS: TestKernel/clang
+    --- PASS: TestKernel/clang,_release
+    --- PASS: TestKernel/gcc,_strict
+    --- PASS: TestKernel/clang,_strict
+    --- PASS: TestKernel/gcc,_strict,_release
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+    strictc_test.go:60: the C of 606 programs
+--- PASS: TestStrictC
+    --- PASS: TestStrictC/programs
+    --- PASS: TestStrictC/SC-1
+    --- PASS: TestStrictC/SC-2
+    --- PASS: TestStrictC/SC-3
+    --- PASS: TestStrictC/SC-4
+    --- PASS: TestStrictC/SC-5
+    --- PASS: TestStrictC/SC-6
+    --- PASS: TestStrictC/SC-7
+    --- PASS: TestStrictC/SC-8
+    --- PASS: TestStrictC/SC-9
+    --- PASS: TestStrictC/SC-10
+    --- PASS: TestStrictC/SC-11
+    --- PASS: TestStrictC/SC-12
+--- PASS: TestStrictLibrary
+--- PASS: TestReadStrictC
+    --- PASS: TestReadStrictC/simd-sum
+    --- PASS: TestReadStrictC/threads
+--- PASS: TestStrictRelease
+    --- PASS: TestStrictRelease/28.3-limits/clang
+    --- PASS: TestStrictRelease/28.3-limits/gcc
+    --- PASS: TestStrictRelease/21.10-rsa/clang
+    --- PASS: TestStrictRelease/21.10-rsa/gcc
+
+8. scripts/strict-c.sh over the run of every test program in every variant:
+
+gcc 16.2.1 and clang 23.1.6 with -strict-c: 603 programs built and run, 0 differences
+rules checked by a test: 9 of 12; by the C compilers: 3 of 12; exceptions: 19
+clang-tidy 23.1.6: no check in RULES.tsv yet
+
+9. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== store-nothing: a value without a size is stored
+   exit 1: --- FAIL: TestStrictNothing (0.00s) | strict_plain_test.go:133: main_either has a branch without a statement: main_Empty lit = {0}; (void)ctx; (void)p; (void)lit; if (b) { *n = INT64_C(1); } else { }
+== field-nothing: a field without a size is a field of the C
+   exit 1: --- FAIL: TestRun (5.35s) | output: /tmp/varemara-build-4149250049/program.c:3227:1: error: static assertion failed: "the layout of main_First" | /tmp/varemara-build-4149250049/program.c:3240:1: error: static assertion failed: "the layout of main_Middle"
+== no-alignas: the field behind it does not keep its place
+   exit 1: --- FAIL: TestRun (4.69s) | output: /tmp/varemara-build-1415846227/program.c:3235:1: error: static assertion failed: "the layout of main_Middle" | /tmp/varemara-build-1415846227/program.c:3599:1: error: static assertion failed: "the layout of vr_array_77"
+== no-whole-alignas: the alignment of a last field without a size is lost
+   exit 1: --- FAIL: TestRun (5.19s) | output: /tmp/varemara-build-1160150939/program.c:1403:1: error: static assertion failed: "the layout of simd_U8x16" | /tmp/varemara-build-1160150939/program.c:1413:1: error: static assertion failed: "the layout of simd_U64x2"
+== move-nothing: a pointer to nothing is moved by an index
+   exit 1: --- FAIL: TestStrictNothing (0.00s) | strict_plain_test.go:123: main_element moves a pointer to nothing: if ((uint64_t)i >= (uint64_t)list.len) { vr_panic(ctx, 2, i, list.len, INT64_C(0)); /* IndexOutOfRange */ } return list.dat
+== nan: a float is always equal to itself
+   exit 1: --- FAIL: TestRun (14.09s)
+== limit-off: a number is never the greatest of its type
+   exit 1: --- FAIL: TestStrictComparisons (0.03s) | strict_plain_test.go:78: got return false;, want x < (uint8_t)255
+== widened: the limits of a widened number are those of the wide type
+   exit 1: --- FAIL: TestStrictComparisons (0.03s) | strict_plain_test.go:78: got return (int64_t)x < INT64_C(0);, want false | strict_plain_test.go:78: got return (int64_t)x == INT64_C(256);, want false
+== two-pointers: the first declaration of a function of C has its own type of pointer
+   exit 1: --- FAIL: TestStrictForeign (0.00s) | strict_plain_test.go:168: the C has 0 times "\nvoid *strchr(void *s, int32_t c);\n", want 1 | strict_plain_test.go:168: the C has 0 times " = (uint8_t *)strchr((void *)strchr_, (int32_t)1); /* E-4 */", want 1
+== no-variadic: a function that takes any number of arguments is not declared so
+   exit 1: --- FAIL: TestStrictForeign (0.00s) | strict_plain_test.go:168: the C has 0 times "\nint32_t fcntl(int32_t fd, int32_t what, ...);\n", want 1 | strict_plain_test.go:172: /* Functions. */
+== hidden-name: a variable may have the name of a function of C
+   exit 1: --- FAIL: TestRun (4.97s) | ../../testdata/run/28.5-library/main.vare:34:18: error: called object ‘strlen’ is not a function or function pointer | ../../testdata/run/28.5-library/main.vare:34:25: error: called object ‘strlen’ is not a function or function pointer
+== add-before: an atomic sum gives the number from before
+   exit 1: --- FAIL: TestRun (11.80s)
+== atomic-plain: an atomic load reads a plain object
+   exit 1: --- FAIL: TestStrictC (182.00s) | strictc_test.go:58: 10.1-no-fate: program.c:7557: atomic_load of an object that is not atomic | strictc_test.go:58: 10.1-no-fate: program.c:7566: atomic_store of an object that is not atomic
+== no-word: the address of a function becomes a pointer to an object
+   exit 1: --- FAIL: TestRun (3.77s) | output: /tmp/varemara-build-3681117665/program.c:4965:68: error: ISO C forbids conversion of function pointer to object pointer type [-Wpedantic] | /tmp/varemara-build-3681117665/program.c:5005:68: error: ISO C forbids conversion of function pointer to object pointer type [-Wpedantic]
+== no-round: the root is not rounded
+   exit 1: --- FAIL: TestStrictHelpers (0.05s) | strict_arith_test.go:58: line 75755: 0 2 1 1e66a09e667f3bcc, want 0 2 1 1e66a09e667f3bcd | strict_arith_test.go:58: line 75756: 0 1 2 1e66a09e667f3bcc, want 0 1 2 1e66a09e667f3bcd
+== mul-carry: the product of the halves loses its carry
+   exit 1: --- FAIL: TestStrictHelpers (0.04s) | strict_arith_test.go:58: line 75759: 0 0 64 1e66a09e667f3bcd, want 1 0 64 1e66a09e667f3bcd | strict_arith_test.go:58: line 75771: 0 2 1 1e66a09e667f3bcd, want 1 2 1 1e66a09e667f3bcd
+== sanitizer-lines: the lines for a sanitizer are in every build
+   exit 1: --- FAIL: TestRun (10.18s) | collect2: error: ld returned 1 exit status | clang: error: linker command failed with exit code 1 (use -v to see invocation)
+== no-packed-number: the number of the exception for a packed struct is missing
+   exit 1: --- FAIL: TestStrictC (169.62s) | strictc_test.go:58: 17.2-registers: program.c:943: __attribute__ is no word of C11 | strictc_test.go:58: 17.2-registers: program.c:975: __attribute__ is no word of C11
+== no-jump-number: the number of the exception for setjmp is missing
+   exit 1: --- FAIL: TestStrictC (170.38s) | strictc_test.go:58: 8.1-jump: program.c:1067: _setjmp returns twice | strictc_test.go:60: the C of 605 programs
+== pragma: a warning is turned off in the file
+   exit 1: --- FAIL: TestStrictC (165.44s) | strictc_test.go:58: 10.1-no-fate: program.c:13: #pragma GCC diagnostic ignored "-Waddress" | strictc_test.go:58: 10.1-outcomes: program.c:13: #pragma GCC diagnostic ignored "-Waddress"
+== include: the file includes a header of the C library
+   exit 1: --- FAIL: TestStrictC (164.52s) | strictc_test.go:58: 10.1-no-fate: program.c:13: #include <string.h> | strictc_test.go:58: 10.1-outcomes: program.c:13: #include <string.h>
+== unlisted: the list of the C library lacks a function
+   exit 1: --- FAIL: TestStrictC (172.60s) | strictc_test.go:58: 10.1-no-fate: program.c:2728: memmove is a function that nothing lists | strictc_test.go:58: 10.1-outcomes: program.c:2760: memmove is a function that nothing lists
+== unlisted-2: the list of the C library has a function that nothing calls
+   exit 1: --- FAIL: TestStrictLibrary (0.00s) | strictc_test.go:278: EXCEPTIONS.md lists
+== check-words: the check passes over a word of gcc
+   exit 1: --- FAIL: TestCheckPlain (0.00s) | strictplain_test.go:35: got  [] | strictplain_test.go:35: got  []
+== check-headers: the check takes any header
+   exit 1: --- FAIL: TestCheckPlain (0.00s) | strictplain_test.go:35: got  []
+== check-library: the check passes over a header's function
+   exit 1: --- FAIL: TestCheckLibrary (0.00s) | strictplain_test.go:62: got  []

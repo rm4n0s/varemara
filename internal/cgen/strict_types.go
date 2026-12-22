@@ -84,6 +84,7 @@ var exceptionOf = map[lower.Why]int{
 	lower.WhyRuntime:   5,
 	lower.WhyBytes:     6,
 	lower.WhyArray:     7,
+	lower.WhyNothing:   11,
 }
 
 // exceptionCall is the entry for the words of a call by the address of a
@@ -130,6 +131,13 @@ func (g *generator) excuses() string {
 // pointer to it says nothing of "const".
 func (g *generator) strictAddress(to *lower.Ptr, e lower.Static, text string) string {
 	same := to.Elem == nil
+	if f, ok := e.(*lower.FuncAddr); ok {
+		if !same {
+			g.excused[exceptionOf[lower.WhyRuntime]] = true
+		}
+		word, _ := g.functionWord(to, f.Fn.Type(), text)
+		return word
+	}
 	if v, ok := e.(*lower.GlobalAddr); ok && !same {
 		arr, isArray := v.Global.Type.(*lower.Array)
 		if isArray && arr.Len > 0 && lower.Same(arr.Elem, to.Elem) {

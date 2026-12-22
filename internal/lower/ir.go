@@ -524,6 +524,7 @@ const (
 	WhyRuntime              // what the compiler and the package runtime have different types for: a context, a frame, a table of constants
 	WhyBytes                // the bytes of a value read as another type of the same size: two structs with the same fields, a vector, the bits of a float
 	WhyArray                // the address of an array as the one of its first element
+	WhyNothing              // the address of a part without a size, which strict C has no field for
 )
 
 // FuncAddr is the address of the code of a function.

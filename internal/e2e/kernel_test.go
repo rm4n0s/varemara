@@ -29,6 +29,9 @@ func TestKernel(t *testing.T) {
 		{"gcc, release", "run-c.sh", "gcc", []string{"-release"}},
 		{"clang", "run-c.sh", "clang", nil},
 		{"clang, release", "run-c.sh", "clang", []string{"-release"}},
+		{"gcc, strict", "run-c.sh", "gcc", []string{"-strict-c"}},
+		{"clang, strict", "run-c.sh", "clang", []string{"-strict-c"}},
+		{"gcc, strict, release", "run-c.sh", "gcc", []string{"-strict-c", "-release"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.cc != "" {

@@ -1034,10 +1034,18 @@ func TestCCFlags(t *testing.T) {
 		}
 	}
 	// The C of -strict-c wraps around by itself, and says every conversion
-	// (SPEC §22.11, SC-2 and SC-7), and every function has a prototype (SC-9).
-	strict := strings.Replace(base, "-fwrapv", "-Wconversion -Wsign-conversion -Wmissing-prototypes", 1)
+	// (SPEC §22.11, SC-2 and SC-7), every function has a prototype (SC-9), and
+	// nothing but C11 is there (SC-1). The warnings of E-19 are off: more of
+	// them with the optimizer.
+	strict := "-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes" +
+		" -fno-strict-aliasing -ffp-contract=off -fno-builtin -pthread" +
+		" -Wno-unknown-warning-option -Wno-infinite-recursion -Wno-dangling-pointer"
 	if got := strings.Join(ccFlags("gcc", ModePlain, true, true), " "); got != strict+" -O0 -g" {
 		t.Errorf("the flags of -strict-c = %q", got)
+	}
+	strict += " -Wno-stringop-overflow -Wno-stringop-overread -Wno-array-bounds -Wno-nonnull -Wno-return-local-addr -Wno-return-stack-address"
+	if got := strings.Join(ccFlags("clang", ModeRelease, false, true), " "); got != strict+" -O2" {
+		t.Errorf("the flags of a release with -strict-c = %q", got)
 	}
 	// A release: without the CRC loops of gcc, where the compiler has them.
 	for _, cc := range []string{"gcc", "clang"} {

@@ -9,6 +9,10 @@ import (
 // pointer type. Every operation is sequentially consistent, as Go's are
 // (SPEC §12.2): all threads see the operations in one order.
 func (g *generator) atomic(s *lower.Atomic) {
+	if g.strict && s.Op != lower.RegisterLoad && s.Op != lower.RegisterStore {
+		g.strictAtomic(s)
+		return
+	}
 	const order = "__ATOMIC_SEQ_CST"
 	addr := func() string { return g.value(s.Addr) } // written with its line
 	dst := func() string {

@@ -77,6 +77,11 @@ func (g *generator) reflectCall(f *lower.Func) {
 	for i := range g.prog.CallShapes {
 		g.printf("    case %d:\n        vr_rcall_%d((vr_ctx *)ctx, fr->%s, w, fr);%s\n        break;\n", i, i, field(frameFn), note)
 	}
+	if g.strict {
+		// Every description has the number of one of them.
+		g.printf("    default:\n        break;\n    }\n}\n")
+		return
+	}
 	g.printf("    default:\n        __builtin_trap(); /* the library gave a number that no signature has */\n        break;\n    }\n}\n")
 }
 
@@ -139,7 +144,7 @@ func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) 
 		}
 		switch classOfCall(p) {
 		case callNone:
-			args = append(args, "("+g.typeName(p)+"){}")
+			args = append(args, "("+g.typeName(p)+")"+g.zeroValue(p))
 		case callInt:
 			word := "w[" + strconv.Itoa(at) + "]"
 			switch p.(type) {
@@ -156,6 +161,11 @@ func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) 
 			}
 			at++
 		case callFloat:
+			if g.strict {
+				args = append(args, fmt.Sprintf("*(%s *)(&w[%d])", g.typeName(p), at))
+				at++
+				continue
+			}
 			g.printf("    %s %s = %s;\n    (void)__builtin_memcpy(&%s, &w[%d], sizeof %s);\n", g.typeName(p), name, g.constant(&lower.Const{Typ: p}), name, at, name)
 			args = append(args, name)
 			at++
@@ -169,6 +179,9 @@ func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) 
 		}
 	}
 	call := "((" + g.typeName(shape) + ")fn)(" + join(args) + ")"
+	if g.strict {
+		call = "((" + g.typeName(shape) + ")(uintptr_t)fn)(" + join(args) + ")"
+	}
 	switch rc {
 	case callNone:
 		if g.strict && result != nil {
@@ -183,6 +196,10 @@ func (g *generator) callShape(n int, shape *lower.FuncPtr, frame *lower.Struct) 
 		}
 		g.printf("    fr->%s = %s%s;%s\n", field(frameRet), conv, call, note)
 	case callFloat:
+		if g.strict {
+			g.printf("    uint64_t bits = UINT64_C(0);\n    *(%s *)(&bits) = %s;%s\n    fr->%s = bits;\n", g.typeName(result), call, note, field(frameRetF))
+			break
+		}
 		g.printf("    %s r = %s;%s\n    uint64_t bits = UINT64_C(0);\n    (void)__builtin_memcpy(&bits, &r, sizeof r);\n    fr->%s = bits;\n", g.typeName(result), call, note, field(frameRetF))
 	case callMem:
 		if wide(result) {

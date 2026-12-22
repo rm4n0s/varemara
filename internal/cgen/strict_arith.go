@@ -103,9 +103,9 @@ func (g *generator) strictUnary(e *lower.Unary) (string, bool) {
 	x := g.expr(e.X)
 	switch e.Op {
 	case lower.BitLen:
-		return "(" + x + " == UINT64_C(0) ? UINT64_C(0) : UINT64_C(64) - (uint64_t)__builtin_clzll(" + x + "))", true
+		return g.use("vr_bitlen_u64") + "(" + unwrap(x) + ")", true
 	case lower.TrailingZeros:
-		return "(" + x + " == UINT64_C(0) ? UINT64_C(64) : (uint64_t)__builtin_ctzll(" + x + "))", true
+		return g.use("vr_zeros_u64") + "(" + unwrap(x) + ")", true
 	case lower.Compl:
 		return castNarrow(t, "(~"+castTo(workName(t.Bits), g.typeName(t), x)+")"), true
 	}
@@ -148,7 +148,7 @@ func (g *generator) strictBinary(e *lower.Binary) (string, bool) {
 	}
 	x, y := g.expr(e.X), g.expr(e.Y)
 	if e.Op == lower.MulHigh {
-		return "((uint64_t)(((unsigned __int128)" + x + " * (unsigned __int128)" + y + ") >> 64))", true
+		return g.use("vr_mulhigh_u64") + "(" + unwrap(x) + ", " + unwrap(y) + ")", true
 	}
 	if small {
 		// "~y" is an int.
@@ -304,8 +304,80 @@ func strictHelpers() []strictFunction {
 `, t, low, lowest, high))
 		}
 	}
+	add("The upper 64 bits of the product of two numbers of 64 bits, from the\n * products of their halves. The time does not depend on the numbers.",
+		"vr_mulhigh_u64", "uint64_t", "uint64_t x, uint64_t y", `    const uint64_t low = UINT64_C(0xffffffff);
+    const uint64_t a = x & low;
+    const uint64_t b = x >> 32;
+    const uint64_t c = y & low;
+    const uint64_t d = y >> 32;
+    const uint64_t m = b * c + ((a * c) >> 32);
+    const uint64_t n = a * d + (m & low);
+    return b * d + (m >> 32) + (n >> 32);
+`)
+	add("How many bits a number needs: 0 for 0.", "vr_bitlen_u64", "uint64_t", "uint64_t x", `    uint64_t rest = x;
+    uint64_t n = UINT64_C(0);
+    uint64_t half = UINT64_C(32);
+    while (half != UINT64_C(0)) {
+        if ((rest >> half) != UINT64_C(0)) {
+            rest = rest >> half;
+            n = n + half;
+        }
+        half = half >> 1;
+    }
+    return n + rest;
+`)
+	add("How many bits are 0 below the lowest 1: 64 for 0.", "vr_zeros_u64", "uint64_t", "uint64_t x",
+		"    return x == UINT64_C(0) ? UINT64_C(64) : vr_bitlen_u64(x & (UINT64_C(0) - x)) - UINT64_C(1);\n", "vr_bitlen_u64")
+	add("The square root, correctly rounded. The number is taken as m * s * s, with a\n * power of two for s and m from 1 to 4; the root of m is worked out bit by bit,\n * to one bit more than a double has, and the last one rounds it: a remainder\n * says that the root is above it, and no root lies in the middle.",
+		sqrtHelper, "double", "double x", `    double r = x; /* 0, infinity and NaN are their own */
+    if (x < 0x0p+0) {
+        r = (x - x) / (x - x); /* NaN */
+    } else if (x > 0x0p+0 && x <= 0x1.fffffffffffffp+1023) {
+        double m = x;
+        double s = 0x1p+0;
+        uint64_t rest = UINT64_C(0);
+        uint64_t root = UINT64_C(0);
+        uint64_t sum = UINT64_C(0);
+        uint64_t bit = UINT64_C(1) << 53;
+        while (m >= 0x1p+64) {
+            m = m * 0x1p-64;
+            s = s * 0x1p+32;
+        }
+        while (m < 0x1p-64) {
+            m = m * 0x1p+64;
+            s = s * 0x1p-32;
+        }
+        while (m >= 0x1p+2) {
+            m = m * 0x1p-2;
+            s = s * 0x1p+1;
+        }
+        while (m < 0x1p+0) {
+            m = m * 0x1p+2;
+            s = s * 0x1p-1;
+        }
+        rest = (uint64_t)(m * 0x1p+53);
+        while (bit != UINT64_C(0)) {
+            if (sum + bit <= rest) {
+                sum = sum + bit;
+                rest = rest - sum;
+                sum = sum + bit;
+                root = root + bit;
+            }
+            rest = rest << 1;
+            bit = bit >> 1;
+        }
+        if (rest != UINT64_C(0)) {
+            root = root + (root & UINT64_C(1));
+        }
+        r = (double)(root >> 1) * 0x1p-52 * s;
+    }
+    return r;
+`)
 	return list
 }
+
+// sqrtHelper is the helper function for lower.Sqrt.
+const sqrtHelper = "vr_sqrt"
 
 // minusOne is the number -1 with the signed type of n bits.
 func minusOne(n int) string {

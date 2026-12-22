@@ -76,6 +76,9 @@ func CCFlags(cc, mode string) []string {
 // for the C of -strict-c (SPEC §22.11).
 func ccFlags(cc, mode string, debug, strict bool) []string {
 	flags := append(cgen.Flags(strict), "-pthread")
+	if strict {
+		flags = append(flags, cgen.StrictWarnings(mode != ModePlain && mode != "")...)
+	}
 	switch mode {
 	case ModeRelease:
 		flags = append(flags, "-O2")

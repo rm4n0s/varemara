@@ -3,6 +3,7 @@ package cgen_test
 import (
 	"fmt"
 	"math"
+	"math/bits"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,6 +74,7 @@ func TestStrictHelpersNeeded(t *testing.T) {
 	}{
 		{nil, nil},
 		{[]string{"vr_shr_u8"}, []string{"vr_shr_u8"}},
+		{[]string{"vr_zeros_u64"}, []string{"vr_bitlen_u64", "vr_zeros_u64"}},
 		{[]string{"vr_add_s32"}, []string{"vr_s32", "vr_add_s32"}},
 		{[]string{"vr_div_s16", "vr_s8"}, []string{"vr_s8", "vr_s16", "vr_neg_s16", "vr_div_s16"}},
 	}
@@ -91,8 +93,16 @@ func TestStrictHelpersNeeded(t *testing.T) {
 
 // strictDriver calls every helper function and prints what it returns: for the
 // numbers of 8 bits a sum of all results for each x, for the others each
-// result.
+// result; and for the root and the operations on bits the results for the bits of
+// some numbers and of many that come out of a calculation.
 const strictDriver = `
+static void bits(uint64_t x, uint64_t y) {
+    union { double f; uint64_t u; } v = {0}, r = {0};
+    v.u = x;
+    r.f = vr_sqrt(v.f);
+    printf("%llu %llu %llu ", (unsigned long long)vr_mulhigh_u64(x, y), (unsigned long long)vr_bitlen_u64(x >> (y & 63)), (unsigned long long)vr_zeros_u64(x << (y & 63)));
+    if (r.f != r.f) { printf("nan\n"); } else { printf("%llx\n", (unsigned long long)r.u); }
+}
 static const int16_t v16[] = {INT16_MIN, INT16_MIN + 1, -256, -2, -1, 0, 1, 2, 181, 255, INT16_MAX - 1, INT16_MAX};
 static const int32_t v32[] = {INT32_MIN, INT32_MIN + 1, -65536, -2, -1, 0, 1, 2, 46341, 65535, INT32_MAX - 1, INT32_MAX};
 static const int64_t v64[] = {INT64_MIN, INT64_MIN + 1, INT32_MIN, -2, -1, 0, 1, 2, INT64_C(3037000500), UINT32_MAX, INT64_MAX - 1, INT64_MAX};
@@ -136,6 +146,18 @@ int main(void) {
         const double x = floats[i];
         P(vr_float_to_s8(x)); P(vr_float_to_s16(x)); P(vr_float_to_s32(x)); P(vr_float_to_s64(x));
         U(vr_float_to_u8(x)); U(vr_float_to_u16(x)); U(vr_float_to_u32(x)); U(vr_float_to_u64(x));
+    }
+    /* 0, 1, all ones; the least and greatest floats, the normal and the others, 1, 2, 4 and the ones beside, infinity, -0, -1 */
+    static const uint64_t edges[] = {0, 1, 2, 3, UINT64_MAX, UINT64_C(0xfffffffffffff), UINT64_C(0x10000000000000), UINT64_C(0x10000000000001), UINT64_C(0x7fefffffffffffff),
+        UINT64_C(0x3ff0000000000000), UINT64_C(0x3fefffffffffffff), UINT64_C(0x3ff0000000000001), UINT64_C(0x4000000000000000), UINT64_C(0x4010000000000000), UINT64_C(0x400fffffffffffff),
+        UINT64_C(0x7ff0000000000000), UINT64_C(0x8000000000000000), UINT64_C(0xbff0000000000000), UINT64_C(0xfff0000000000000), UINT64_C(0xffffffff), UINT64_C(0x100000000)};
+    for (size_t i = 0; i < N(edges); i++) {
+        for (size_t j = 0; j < N(edges); j++) { bits(edges[i], edges[j]); }
+    }
+    uint64_t x = 1;
+    for (int i = 0; i < 40000; i++) {
+        x = x * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+        bits(x, x * x);
     }
     return 0;
 }
@@ -207,7 +229,32 @@ func strictWant() string {
 			}
 		}
 	}
+	edges := []uint64{0, 1, 2, 3, math.MaxUint64, 0xfffffffffffff, 0x10000000000000, 0x10000000000001, 0x7fefffffffffffff,
+		0x3ff0000000000000, 0x3fefffffffffffff, 0x3ff0000000000001, 0x4000000000000000, 0x4010000000000000, 0x400fffffffffffff,
+		0x7ff0000000000000, 0x8000000000000000, 0xbff0000000000000, 0xfff0000000000000, 0xffffffff, 0x100000000}
+	for _, x := range edges {
+		for _, y := range edges {
+			strictBits(&b, x, y)
+		}
+	}
+	x := uint64(1)
+	for range 40000 {
+		x = x*6364136223846793005 + 1442695040888963407
+		strictBits(&b, x, x*x)
+	}
 	return b.String()
+}
+
+// strictBits writes what the function bits of strictDriver prints. Go's root is
+// the instruction of the processor.
+func strictBits(b *strings.Builder, x, y uint64) {
+	high, _ := bits.Mul64(x, y)
+	fmt.Fprintf(b, "%d %d %d ", high, bits.Len64(x>>(y&63)), bits.TrailingZeros64(x<<(y&63)))
+	if r := math.Sqrt(math.Float64frombits(x)); r != r {
+		b.WriteString("nan\n")
+	} else {
+		fmt.Fprintf(b, "%x\n", math.Float64bits(r))
+	}
 }
 
 // nearest is x as an integer from smallest to largest, which as floats are low

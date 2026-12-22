@@ -6,11 +6,133 @@ The file has two parts. The first is the list of the functions of the C library 
 
 ## The functions of the C library
 
-Step 28.5 writes the list.
+The functions that the library of Varemara declares for a program that stands on a C library (`std/runtime/*_libc.vare`, `std/c`), and those of `threads.c`. A program has the prototypes of the ones that it calls. What a program itself declares with `//vare:extern` is its own and not on the list.
+
+- `__errno_location`
+- `_exit`
+- `_setjmp`
+- `abort`
+- `accept4`
+- `bind`
+- `calloc`
+- `chdir`
+- `chmod`
+- `chown`
+- `clock_gettime`
+- `close`
+- `connect`
+- `eventfd`
+- `exit`
+- `faccessat`
+- `fchdir`
+- `fchmod`
+- `fchmodat`
+- `fchown`
+- `fchownat`
+- `fcntl`
+- `free`
+- `fsync`
+- `ftruncate`
+- `getcwd`
+- `getdents64`
+- `getegid`
+- `getenv`
+- `geteuid`
+- `getgid`
+- `getgroups`
+- `getpeername`
+- `getpid`
+- `getppid`
+- `getrandom`
+- `getsockname`
+- `getsockopt`
+- `getuid`
+- `ioctl`
+- `kill`
+- `lchown`
+- `link`
+- `linkat`
+- `listen`
+- `longjmp`
+- `lseek`
+- `malloc`
+- `memcmp`
+- `memmove`
+- `memset`
+- `mkdir`
+- `mkdirat`
+- `mmap`
+- `munmap`
+- `nanosleep`
+- `open`
+- `openat`
+- `pipe2`
+- `poll`
+- `posix_memalign`
+- `posix_spawn`
+- `posix_spawn_file_actions_addchdir_np`
+- `posix_spawn_file_actions_addclose`
+- `posix_spawn_file_actions_adddup2`
+- `posix_spawn_file_actions_destroy`
+- `posix_spawn_file_actions_init`
+- `pread`
+- `process_vm_readv`
+- `pthread_attr_destroy`
+- `pthread_attr_init`
+- `pthread_attr_setdetachstate`
+- `pthread_cond_broadcast`
+- `pthread_cond_destroy`
+- `pthread_cond_init`
+- `pthread_cond_signal`
+- `pthread_cond_timedwait`
+- `pthread_cond_wait`
+- `pthread_create`
+- `pthread_mutex_destroy`
+- `pthread_mutex_init`
+- `pthread_mutex_lock`
+- `pthread_mutex_trylock`
+- `pthread_mutex_unlock`
+- `pthread_sigmask`
+- `pwrite`
+- `read`
+- `readlink`
+- `readlinkat`
+- `realloc`
+- `recvfrom`
+- `recvmsg`
+- `rename`
+- `renameat`
+- `rmdir`
+- `sched_yield`
+- `sendmsg`
+- `sendto`
+- `setitimer`
+- `setsockopt`
+- `shutdown`
+- `sigaction`
+- `sigaddset`
+- `sigemptyset`
+- `sigfillset`
+- `sigismember`
+- `sigtimedwait`
+- `socket`
+- `statx`
+- `strlen`
+- `symlink`
+- `symlinkat`
+- `sysconf`
+- `truncate`
+- `uname`
+- `unlink`
+- `unlinkat`
+- `utimensat`
+- `wait4`
+- `waitid`
+- `write`
 
 ## The exceptions
 
-A pointer may become a `void *` everywhere: C11 defines it for a pointer to any object, and nothing is claimed of what lies there. The first eight are the places where a `void *`, a pointer to another type or a number becomes a pointer with a type.
+A pointer may become a `void *` everywhere: C11 defines it for a pointer to any object, and nothing is claimed of what lies there. E-1 to E-11 and E-17 are the places where a `void *`, a pointer to another type or a number becomes a pointer.
 
 ### E-1: SC-6, convert (WhyInterface)
 
@@ -47,3 +169,43 @@ A call through `reflect` has its arguments in a table of words, and the address 
 ### E-9: SC-6, AsanHooks
 
 What the program and the address sanitizer tell each other, in a program built with `-sanitize`: the address of a range of memory, rounded to the eight bytes that the sanitizer works with, and the text of a report, which C has as `const char *` and the runtime as bytes.
+
+### E-10: SC-6, strictAtomic
+
+An operation of `sync/atomic` works on memory that the rest of the program uses as a plain number or pointer, and C11 has atomic operations only on objects of an atomic type. So the pointer becomes one to the atomic type of the same number. C11 lets the two differ in size and alignment; the file asserts that they do not (`_Static_assert`), and gcc and clang give both the same bytes.
+
+### E-11: SC-6, plainAddress (WhyNothing)
+
+A struct without fields and an array without elements have no size in Varemara, and C11 has no such type. A field or an element of one is left out of the C, and its address, which a program may take, is worked out from the address of what it is a part of. Nothing is read or written there.
+
+### E-12: SC-1, strictTypeDef
+
+`//vare:packed` asks for a struct without padding (SPEC §5), for the bytes that a device or a file has. C11 has no way to ask for it; gcc and clang have the attribute `packed`. The file asserts the size of the struct and the place of every field.
+
+### E-13: SC-1, foreignFunc
+
+The tests of a package end a test at once by a jump back (SPEC §15). C11 has the macro `setjmp`, whose value may only be compared where it stands, and not kept. The runtime calls the function `_setjmp` of the C library by its name and keeps the value. gcc and clang know by that name that the function returns twice; the variables of the function that calls it are `volatile`.
+
+### E-14: SC-1, -fno-strict-aliasing
+
+C11 lets a compiler take it for granted that two pointers to different types point to different objects. The runtime looks at the same memory as bytes and as values, and so may a program with `unsafe.Pointer` (SPEC §14.4). The flag takes that licence away.
+
+### E-15: SC-1, -ffp-contract=off
+
+C11 lets a compiler work out a product and a sum as one operation, with one rounding in place of two. Varemara rounds each (SPEC §7.1). C11 has a line for it, `#pragma STDC FP_CONTRACT OFF`, which gcc does not know. With `-std=c11` the flag is the default of gcc and not of clang.
+
+### E-16: SC-1, -fno-builtin
+
+The functions of the C library are declared with the types that the source of the runtime has: `uint8_t` for `char`, `uint64_t` for `size_t`, `void *` for a struct of the system, and no `const`. C11 (7.1.4) wants the types of the header. The two are the same to a call on every target. With this flag the compiler takes none of the functions for one that it knows, so it neither compares the declarations nor leaves out a call: a block of memory that nothing uses is still asked for (SPEC §11.4). A release has one flag more where gcc knows it, `-fno-optimize-crc`: the pass that it turns off makes a wrong program of right C (gcc 16.2). The object file of a freestanding program is built with `-fno-tree-loop-distribute-patterns`, so that gcc does not write a loop that copies memory as a call of `memcpy`, and with flags for the machine code that a kernel needs (SPEC §13.1). `-g` and `-fno-omit-frame-pointer` are for a debugger, for the CPU profile and for the reports of a sanitizer. None of these changes what the C means.
+
+### E-17: SC-6, functionWord
+
+The code of a function value, a method in an Itab and the function that a route names stand in words that hold addresses of any kind (SPEC §21), and C11 has no conversion between a pointer to a function and one to an object. It has one of either to `uintptr_t` and back, whose result it leaves to the compiler; the systems that Varemara knows give the same address (POSIX asks for it, for `dlsym`). The word becomes a pointer to a function again on a line with the number of the reason that it was a word for.
+
+### E-18: SC-8, threads.c
+
+Threads, mutexes and condition variables are those of pthreads, which every system that Varemara knows has; C11's own, `<threads.h>`, are a part that a C library may leave out (`__STDC_NO_THREADS__`). The types of `<pthread.h>` are the header's, so the one file that starts a thread and knows their sizes includes it, and the file of the program does not.
+
+### E-19: SC-1, StrictWarnings
+
+Two warnings are off in every build, since they are about what the program does and not about its C, and the rules of Varemara allow it: a function that calls itself on every path (`-Wno-infinite-recursion`), and the step of the route of a function that ends the program with a panic, which stays where the context names it (`-Wno-dangling-pointer`). With the optimizer, which a release and a sanitizer have, gcc and clang also say what they find on one path of a program, whether or not it is ever taken: a write through a pointer that is nil there, an index past the end, the address of a variable of a function that has returned (`-Wno-stringop-overflow`, `-Wno-stringop-overread`, `-Wno-array-bounds`, `-Wno-nonnull`, `-Wno-return-local-addr`, `-Wno-return-stack-address`). The checks of SPEC §7.1 stand in the C, and the program ends there. `-Wno-unknown-warning-option` is for clang, which does not know all of them. No file turns a warning off for itself.

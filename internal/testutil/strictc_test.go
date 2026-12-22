@@ -167,6 +167,8 @@ func TestTokenizeC(t *testing.T) {
 	}{
 		{"a directive with a continuation", "#define A \\\n  1\nx", []CToken{
 			{CDirective, "#define A \\\n  1", 1, 1}, {CIdent, "x", 3, 1}}},
+		{"a comment behind a directive", "#include <a.h> /* E-1 */\n#line 3 \"b/*c\"\n", []CToken{
+			{CDirective, "#include <a.h>", 1, 1}, {CComment, "/* E-1 */", 1, 16}, {CDirective, "#line 3 \"b/*c\"", 2, 1}}},
 		{"a directive after blanks", "  # line 4 \"a.vare\"\n", []CToken{{CDirective, "# line 4 \"a.vare\"", 1, 3}}},
 		{"a # that is no directive", "a # b", []CToken{{CIdent, "a", 1, 1}, {CPunct, "#", 1, 3}, {CIdent, "b", 1, 5}}},
 		{"comments", "x = 1; /* E-3 */ // end\n/* two\nlines */ y", []CToken{

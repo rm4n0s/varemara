@@ -1,7 +1,6 @@
 package testutil
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -265,82 +264,18 @@ func headOf(code []CToken, i int) string {
 }
 
 // onCode runs check on the code of a file, without its comments and the lines
-// of the preprocessor: once with the first branch of every #if, once with the
-// last one, and once on the text of each macro. A place that is found more
-// than once is reported once.
+// of the preprocessor, which make no code (SC-8).
 func onCode(tokens []CToken, check func(code []CToken) []Finding) []Finding {
-	var found []Finding
-	seen := map[Finding]bool{}
-	add := func(list []Finding) {
-		for _, f := range list {
-			if !seen[f] {
-				seen[f] = true
-				found = append(found, f)
-			}
-		}
-	}
-	add(check(branch(tokens, false)))
-	add(check(branch(tokens, true)))
-	for _, t := range tokens {
-		if t.Kind != CDirective || !strings.HasPrefix(t.Text, "#define") {
-			continue
-		}
-		text := strings.ReplaceAll(strings.TrimPrefix(t.Text, "#define"), "\\\n", " ")
-		body, err := TokenizeC("macro", []byte(text))
-		if err != nil {
-			found = append(found, Finding{t.Line, fmt.Sprintf("a macro that is not C: %v", err)})
-			continue
-		}
-		// The name of the macro and its parameters are no code.
-		if len(body) > 1 && body[1].Text == "(" && body[1].Col == body[0].Col+len(body[0].Text) {
-			body = body[matching(body, 1)+1:]
-		} else if len(body) > 0 {
-			body = body[1:]
-		}
-		for i := range body {
-			body[i].Line = t.Line
-		}
-		add(check(body))
-	}
-	return found
+	return check(codeOf(tokens))
 }
 
-// branch returns the code of a file with one branch of every #if: the first,
-// or the last.
-func branch(tokens []CToken, last bool) []CToken {
-	type group struct {
-		start int // the length of the code before the #if
-		first bool
-	}
+// codeOf returns the tokens of a file that are neither a comment nor a line of
+// the preprocessor.
+func codeOf(tokens []CToken) []CToken {
 	var code []CToken
-	var open []group
-	hidden := 0 // how many of the open groups are in a branch that is left out
 	for _, t := range tokens {
-		switch t.Kind {
-		case CComment:
-		case CDirective:
-			word := strings.TrimLeft(strings.TrimPrefix(t.Text, "#"), " \t")
-			switch {
-			case strings.HasPrefix(word, "if"):
-				open = append(open, group{start: len(code), first: true})
-			case (strings.HasPrefix(word, "el")) && len(open) > 0:
-				g := &open[len(open)-1]
-				if last {
-					code = code[:g.start]
-				} else if g.first {
-					hidden++
-				}
-				g.first = false
-			case strings.HasPrefix(word, "endif") && len(open) > 0:
-				if !last && !open[len(open)-1].first {
-					hidden--
-				}
-				open = open[:len(open)-1]
-			}
-		default:
-			if hidden == 0 {
-				code = append(code, t)
-			}
+		if t.Kind != CComment && t.Kind != CDirective {
+			code = append(code, t)
 		}
 	}
 	return code
