@@ -59,7 +59,7 @@ func sourceDir(p *Package) (string, bool) {
 // whose -g1 stays (ccFlags). With frames, the program profiles itself (SPEC
 // §25.6), they keep the frame pointer as the rest of the program does, so that
 // a sample in their code finds the Varemara function that called them.
-func cFileFlags(cc, mode string, debug, frames bool) []string {
+func cFileFlags(cc Compiler, mode string, debug, frames bool) []string {
 	flags := append([]string{"-std=c11", "-O2", "-pthread"}, sanitizers(cc, mode)...)
 	if len(sanitizers(cc, mode)) == 0 {
 		flags = append(flags, cDebug(debug)...)
@@ -76,7 +76,7 @@ func cFileFlags(cc, mode string, debug, frames bool) []string {
 // The debug information and __FILE__ name a file by its place in the module, as
 // those of Varemara are named (debugNames). It fails with the tag CCFailed when a
 // file is wrong.
-func (o *Options) compileC(cc, mode string, frames bool, work string, files []string, pkgs []*Package) ([]string, error) {
+func (o *Options) compileC(cc Compiler, mode string, frames bool, work string, files []string, pkgs []*Package) ([]string, error) {
 	flags := cFileFlags(cc, mode, o.Debug, frames)
 	places, own := map[string]string{}, ownModule(pkgs)
 	for _, p := range pkgs {

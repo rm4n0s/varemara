@@ -114,7 +114,7 @@ func TestEvidenceRun(t *testing.T) {
 func TestEvidenceStartFailed(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "s.evidence")
-	_, err := runTests(t.Context(), filepath.Join(dir, "none"), "", nil, nil, file, &bytes.Buffer{}, &bytes.Buffer{})
+	_, err := runTests(t.Context(), build.Runner{}, filepath.Join(dir, "none"), "", nil, nil, file, &bytes.Buffer{}, &bytes.Buffer{})
 	appErr, ok := errors.FromError(err)
 	if !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runTests->runProgramWith->start.ProgramStartFailed") {
 		t.Errorf("err = %v", err)

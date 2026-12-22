@@ -1,0 +1,177 @@
+Step 34.4: building through C for another machine
+=================================================
+
+The machine: Linux x86_64; clang version 23.1.6 (Fedora 23.1.6-1.fc45); zig 0.16.0; qemu-aarch64 version 11.1.3 (qemu-11.1.3-1.fc45)
+
+bin/arm64-cc, the C compiler for arm64 of this proof (zig, with musl; there is no sysroot with glibc here):
+
+   #!/bin/bash
+   # zig as a C compiler for Linux on arm64 with musl, which has getdents64 as a macro alone; zig writes -march its own way, and has a sanitizer unless it is told not to.
+   export ZIG_GLOBAL_CACHE_DIR=/work/zigcache ZIG_LOCAL_CACHE_DIR=/work/zigcache
+   args=(); link=/work/getdents64.o
+   for a; do case $a in -c|-E|-r) link=;; -march=armv8-a+*) a=-mcpu=generic+${a#*+};; esac; args+=("$a"); done
+   exec zig cc -target aarch64-linux-musl -fno-sanitize=undefined "${args[@]}" $link
+
+1. What this machine builds:
+
+   $ bin/varemara version -targets
+   linux/amd64: native, through C (gcc, clang)
+   linux/arm64: through C (clang with -sysroot)
+   android/arm64: needs the NDK (ANDROID_NDK_HOME)
+   android/amd64: needs the NDK (ANDROID_NDK_HOME)
+   darwin/arm64: needs a Mac with Apple's clang
+   darwin/amd64: needs a Mac with Apple's clang
+   ios/arm64: needs a Mac with Xcode
+   ios-simulator/arm64: needs a Mac with Xcode
+   freestanding/amd64: native, through C (gcc, clang)
+   exit code 0
+
+2. A program for arm64:
+
+   // A program that asks the processor what it has (SPEC §5.4), for TestArm64: every processor for arm64 has NEON, and the
+   // one of the emulator the instructions for cryptography too. None has a feature of x86-64.
+   package main
+   
+   import (
+   	"arm64/sums"
+   	"cpu"
+   	"os"
+   	"runtime"
+   	"simd"
+   )
+   
+   //vare:cpu pmull
+   func product(a, b simd.U64x2) simd.U64x2 { return simd.CLMul(a, b, 0) }
+   
+   func main() {
+   	println("neon", cpu.Has(cpu.NEON), "avx2", cpu.Has(cpu.AVX2))
+   	println("aes", cpu.Has(cpu.AES), "pmull", cpu.Has(cpu.PMULL), "sha2", cpu.Has(cpu.SHA2))
+   	if cpu.Has(cpu.PMULL) {
+   		p := product(simd.U64x2{3, 0}, simd.U64x2{7, 0})
+   		println("product", p[0], p[1])
+   	}
+   	println("sum", sums.Of([]int32{1, 2, 3, 4, 5, 6, 7, 8, 9}))
+   	println("O_DIRECTORY", runtime.O_DIRECTORY, len(os.Args), "arguments")
+   	if _, err := os.ReadDir("."); err != nil {
+   		println("cannot read the directory")
+   	}
+   }
+
+   $ bin/varemara build -target linux/arm64 -cc bin/arm64-cc -o prog arm64
+   exit code 0
+
+   $ file prog
+   prog: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, with debug_info, not stripped
+   exit code 0
+
+   $ bin/varemara run -target linux/arm64 -cc bin/arm64-cc arm64
+   neon true avx2 false
+   aes true pmull true sha2 true
+   product 9 0
+   sum 45
+   O_DIRECTORY 16384 1 arguments
+   exit code 0
+
+   $ bin/varemara test -target linux/arm64 -cc bin/arm64-cc -v arm64/sums
+   backend: c
+   === RUN   TestOf
+   --- PASS: TestOf (0.00s)
+   PASS
+   ok  	arm64/sums
+   exit code 0
+
+   $ bin/varemara run arm64
+   neon false avx2 true
+   aes true pmull false sha2 false
+   sum 45
+   O_DIRECTORY 65536 1 arguments
+   exit code 0
+
+   $ bin/varemara run -exec env -i VAREMARA_PRINT_FD=1 arm64
+   neon false avx2 true
+   aes true pmull false sha2 false
+   sum 45
+   O_DIRECTORY 65536 1 arguments
+   exit code 0
+
+3. What is refused:
+
+   $ bin/varemara build -target linux/arm64 arm64
+   varemara: a program for linux/arm64 needs the headers and the libraries of that system: name their directory with -sysroot or in the variable VAREMARA_SYSROOT_ARM64, or a cross compiler with -cc
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler.NoSysroot
+     target: linux/arm64
+   exit code 2
+
+   $ bin/varemara build -target linux/arm64 -cc gcc arm64
+   varemara: the C compiler does not build for linux/arm64: give -cc the command of one that does: exit status 1
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler.WrongCompiler
+     cc: /usr/bin/gcc
+     output: <stdin>:2:2: error: #error another processor
+       # 0 "<stdin>"
+       # 0 "<built-in>"
+       # 0 "<command-line>"
+       # 1 "/usr/include/stdc-predef.h" 1 3
+       # 0 "<command-line>" 2
+       # 1 "<stdin>"
+   exit code 2
+
+   $ bin/varemara build -target linux/arm64 -cpu native -cc bin/arm64-cc arm64
+   varemara: -cpu native is what the processor of this machine has, and the program is for another one
+     route: dispatch->cmdBuild->buildFlags->cpuFeatures.NativeCPU
+     target: linux/arm64
+   exit code 2
+
+   $ env PATH=/nonexistent bin/varemara run -target linux/arm64 -cc bin/arm64-cc arm64
+   varemara: cannot run a program for linux/arm64 on this machine: give -exec
+     route: dispatch->cmdRun->Options.FindRunner.NoRunner
+     target: linux/arm64
+   exit code 2
+
+4. The compiler of step 34.3:
+
+   $ bin/before run -target linux/arm64 -cc bin/arm64-cc arm64
+   varemara: this version builds programs for the machine of the compiler and freestanding/amd64 alone
+     route: dispatch->cmdRun->runBuild->Build.NotImplemented
+     host: linux/amd64
+     target: linux/arm64
+   exit code 2
+
+5. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. clang does not get the target
+       noticed: --- FAIL: TestCrossArgs (0.00s)
+    2. another compiler gets the sysroot of the variable
+       noticed: --- FAIL: TestCrossArgs (0.00s)
+    3. the linker of LLVM is taken before the one for arm64
+       noticed: --- FAIL: TestCrossArgs (0.00s)
+    4. the variable is read before the flag
+       noticed: --- FAIL: TestCompilerOfABuild (3.81s)
+    5. the variable is read for every other system
+       noticed: --- FAIL: TestCompilerOfABuild (1.93s)
+    6. the compiler of CC builds for arm64
+       noticed: --- FAIL: TestCompilerOfABuild (2.04s)
+    7. no sysroot is no mistake
+       noticed: --- FAIL: TestCompilerOfABuild (3.39s)
+    8. a compiler for another processor is taken
+       noticed: --- FAIL: TestCompilerOfABuild (2.71s)
+    9. -exec is not read
+       noticed: --- FAIL: TestFindRunner (0.00s)
+   10. the emulator does not get the sysroot
+       noticed: --- FAIL: TestFindRunner (0.00s)
+   11. a program for a Mac is started as it is
+       noticed: --- FAIL: TestFindRunner (0.01s)
+   12. test starts the program itself
+       noticed: --- FAIL: TestExecFlag (2.62s)
+   13. -cpu has the features of this machine
+       noticed: --- FAIL: TestCPUFeaturesOfTheFlag (0.00s)
+   14. -cpu native is taken for another machine
+       noticed: --- FAIL: TestBuildCommandErrors (0.96s)
+   15. the instructions for cryptography are those of x86-64 (a program that asks for sha2)
+       noticed: cross_test.go:60: the C for arm64 has no pmull in the function that may use it
+   16. a program with assembly for x86-64 is built for arm64
+       noticed: --- FAIL: TestSkippedOn (0.01s)
+   17. a register of a handler is read at the place of its neighbour on arm64
+       noticed: --- FAIL: TestKernelNumbers (4.92s)
+   18. a flag of arm64 is the one of x86-64: O_DIRECTORY fails on a file
+       noticed: --- FAIL: TestKernelNumbers (3.38s)

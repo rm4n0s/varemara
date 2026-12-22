@@ -942,7 +942,7 @@ func TestBuildErrors(t *testing.T) {
 		wantRoute string
 	}{
 		{"no such backend", Options{Dir: testdata + "app", Output: bin, Backend: "llvm"}, TagNotImplemented, "Build.NotImplemented"},
-		{"C with the native backend and no C compiler", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
+		{"C with the native backend and no C compiler", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->Options.compiler->FindCC.CCNotFound"},
 		{"an object file that cannot be kept", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, obj.TagObjectWriteFailed, "Build->writeParts->writeObject.ObjectWriteFailed"},
 		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->Output.create.ExeWriteFailed"},
 		{"an output that is a directory", Options{Dir: testdata + "app", Output: dir, Backend: BackendNative}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},
@@ -951,7 +951,7 @@ func TestBuildErrors(t *testing.T) {
 		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagUnknownTarget, "Build->ParseTarget.UnknownTarget"},
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
-		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
+		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->Options.compiler->FindCC.CCNotFound"},
 		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},
 		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendC, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeParts->writeC.CWriteFailed"},
 	}
@@ -1031,7 +1031,7 @@ func TestCCFlags(t *testing.T) {
 	// Every build with the optimizer: floats raise nothing (gcc 16.2 is wrong
 	// about a NaN without the flag), where the compiler knows the flag.
 	quiet := func(cc string) string {
-		if takesFlag(cc, noTrappingMath) {
+		if takesFlag(Compiler{Path: cc}, noTrappingMath) {
 			return " " + noTrappingMath
 		}
 		return ""
@@ -1056,15 +1056,15 @@ func TestCCFlags(t *testing.T) {
 	strict := "-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes" +
 		" -fno-strict-aliasing -ffp-contract=off -fno-builtin -pthread -fno-finite-loops" +
 		" -Wno-unknown-warning-option -Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limits -Wno-tautological-compare"
-	if got := strings.Join(ccFlags("gcc", ModePlain, true, true), " "); got != strict+" -O0 -g" {
+	if got := strings.Join(ccFlags(Compiler{Path: "gcc"}, ModePlain, true, true), " "); got != strict+" -O0 -g" {
 		t.Errorf("the flags of -strict-c = %q", got)
 	}
 	strict += " -Wno-stringop-overflow -Wno-stringop-overread -Wno-array-bounds -Wno-nonnull -Wno-return-local-addr -Wno-return-stack-address"
-	if got := strings.Join(ccFlags("clang", ModeRelease, false, true), " "); got != strict+quiet("clang")+" -O2" {
+	if got := strings.Join(ccFlags(Compiler{Path: "clang"}, ModeRelease, false, true), " "); got != strict+quiet("clang")+" -O2" {
 		t.Errorf("the flags of a release with -strict-c = %q", got)
 	}
 	// gcc leaves a function with one caller where it is.
-	if got := strings.Join(ccFlags("gcc", ModeSanitize, false, true), " "); takesFlag("gcc", noSingleCallers) && !strings.HasPrefix(got, strict+" -fno-inline-functions-called-once"+quiet("gcc")+" -O1 ") {
+	if got := strings.Join(ccFlags(Compiler{Path: "gcc"}, ModeSanitize, false, true), " "); takesFlag(Compiler{Path: "gcc"}, noSingleCallers) && !strings.HasPrefix(got, strict+" -fno-inline-functions-called-once"+quiet("gcc")+" -O1 ") {
 		t.Errorf("the flags of the sanitizers with -strict-c = %q", got)
 	}
 	// A release: without the CRC loops of gcc, where the compiler has them.

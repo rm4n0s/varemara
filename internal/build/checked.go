@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -70,15 +69,12 @@ func (o *Options) askValidator() error {
 // the compiler itself puts beside the program is named behind compilerPrefix. It
 // fails with the tags of cFiles.
 func (o *Options) origin(pkgs []*Package, prog *lower.Program, written *source.Set, isNative, withC bool) (lower.Origin, error) {
-	from := lower.Origin{Target: o.Target, Entry: o.Entry, Base: o.Base}
+	from := lower.Origin{Target: targetOf(o.Target, "").String(), Entry: o.Entry, Base: o.Base}
 	switch o.mode() {
 	case ModeSanitize:
 		from.Sanitizer = lower.SanitizeAddress
 	case ModeThreads:
 		from.Sanitizer = lower.SanitizeThread
-	}
-	if from.Target == "" {
-		from.Target = runtime.GOOS + "/" + runtime.GOARCH
 	}
 	for _, f := range written.Files() {
 		if strings.HasSuffix(f.Name, asmExt) {

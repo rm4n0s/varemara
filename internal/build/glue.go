@@ -135,7 +135,7 @@ var cNumbers = map[types.BasicKind]string{
 // The files are compiled as gnu11: a header of the system shows what
 // belongs to POSIX only then. It fails with the tag GlueWriteFailed, and
 // with CCFailed when the C compiler fails and says nothing about the file.
-func buildGlue(ctx context.Context, cc, mode, work, keep string, pkgs []*Package, diags *source.Diagnostics, m *made) ([]string, error) {
+func buildGlue(ctx context.Context, cc Compiler, mode, work, keep string, pkgs []*Package, diags *source.Diagnostics, m *made) ([]string, error) {
 	var objects []string
 	var limit []string // clang stops after 20 errors by itself
 	own := ownModule(pkgs)
@@ -177,7 +177,7 @@ func buildGlue(ctx context.Context, cc, mode, work, keep string, pkgs []*Package
 			args = append(args, listHeaders(object)...)
 		}
 		args = append(append(args, sanitizers(cc, mode)...), "-c", "-o", object, "./"+filepath.Base(file))
-		cmd := tool(ctx, cc, args...)
+		cmd := cc.tool(ctx, args...)
 		cmd.Dir = work // as in RunCC
 		cmd.Env = append(ccEnv(cmd, work), "LC_ALL=C")
 		output, err := toolSaid(ctx, cmd)
@@ -192,7 +192,7 @@ func buildGlue(ctx context.Context, cc, mode, work, keep string, pkgs []*Package
 			return nil, err
 		}
 		if !glueDiagnostics(output, base+".c", lines, p, diags) {
-			return nil, errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc, "output", output)
+			return nil, errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc.Path, "output", output)
 		}
 	}
 	return objects, nil
@@ -212,7 +212,7 @@ func CheckHeaders(ccName string, pkgs []*Package, diags *source.Diagnostics) err
 		return errors.NewErr(TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	_, err = buildGlue(context.Background(), cc, ModePlain, work, "", pkgs, diags, nil)
+	_, err = buildGlue(context.Background(), Compiler{Path: cc}, ModePlain, work, "", pkgs, diags, nil)
 	return err
 }
 

@@ -1,0 +1,104 @@
+package testutil
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/cpu"
+)
+
+// The test programs built for another machine and run by its emulator (SPEC
+// §23.5).
+
+// arm64Target is the target of CrossVariants.
+const arm64Target = "linux/arm64"
+
+// crossCompilerVar is the variable of the environment with the command of a C
+// compiler for arm64Target that knows its sysroot itself, for a machine without
+// the directory that build.SysrootVariable names.
+const crossCompilerVar = "VAREMARA_CC_ARM64"
+
+// skipTargetsFile says of a test program which systems and processors it is not
+// for: a line for each, with the reason behind it ("arm64: starts itself again,
+// which the emulator cannot").
+const skipTargetsFile = "skip-targets"
+
+// CrossVariants returns the ways in which every test program is also built for
+// Linux on arm64, to be run by the emulator: "clang-arm64", when the variable
+// VAREMARA_SYSROOT_ARM64 names a sysroot, or "cc-arm64", when VAREMARA_CC_ARM64
+// names a cross compiler. Without either, and without the emulator, there is
+// none, with a note in the log of the test. A machine that is linux/arm64
+// itself has none: Variants builds for it.
+func CrossVariants(t testing.TB) []Variant {
+	t.Helper()
+	if targetWords(arm64Target) == targetWords("") {
+		return nil
+	}
+	v := Variant{Name: "clang-arm64", Flags: []string{"-backend", "c", "-target", arm64Target}, Target: arm64Target}
+	if os.Getenv(build.SysrootVariable) == "" {
+		cc := os.Getenv(crossCompilerVar)
+		if cc == "" {
+			t.Logf("neither %s nor %s is set: the test programs are not built for %s", build.SysrootVariable, crossCompilerVar, arm64Target)
+			return nil
+		}
+		v.Name, v.Flags = "cc-arm64", append(v.Flags, "-cc", cc)
+	} else if _, err := exec.LookPath("clang"); err != nil {
+		t.Logf("the C compiler clang is not installed: the test programs are not built for %s", arm64Target)
+		return nil
+	}
+	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
+		t.Logf("the test programs are not built for %s: %v", arm64Target, err)
+		return nil
+	}
+	return []Variant{v}
+}
+
+// Runner returns what starts a program that was built for the target, "" for
+// this machine. It skips the test when there is no emulator for it.
+func Runner(t testing.TB, target string) build.Runner {
+	t.Helper()
+	r, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath)
+	if err != nil {
+		t.Skip(err)
+	}
+	return r
+}
+
+// targetWords is the target with "" for this machine as its words.
+func targetWords(target string) string {
+	of, err := build.ParseTarget(target)
+	if err != nil {
+		return ""
+	}
+	return of.String()
+}
+
+// skippedOn returns why the test program in dir is not built for the target, or
+// "" when it is: its file skip-targets has the system or the processor, it has a
+// file of assembly for another processor alone, or it needs a feature that no
+// processor of the target has.
+func skippedOn(t testing.TB, target, dir string) string {
+	t.Helper()
+	system, processor, _ := strings.Cut(target, "/")
+	for _, line := range nonEmptyLines(readOptional(t, filepath.Join(dir, skipTargetsFile))) {
+		if word, why, _ := strings.Cut(line, ":"); word == system || word == processor {
+			return "the program is not for " + word + " (" + skipTargetsFile + "): " + strings.TrimSpace(why)
+		}
+	}
+	for _, other := range []string{"amd64", "arm64"} {
+		theirs, _ := filepath.Glob(filepath.Join(dir, "*_"+other+".s"))
+		ours, _ := filepath.Glob(filepath.Join(dir, "*_"+processor+".s"))
+		if len(theirs) > len(ours) {
+			return "the program has assembly for " + other + " alone"
+		}
+	}
+	need, _ := cpu.Parse(strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile)))))
+	if missing := need &^ need.On(processor); missing != 0 {
+		return "the program needs a processor with " + missing.String()
+	}
+	return ""
+}

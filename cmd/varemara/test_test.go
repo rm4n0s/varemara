@@ -116,7 +116,7 @@ func TestTestCommandErrors(t *testing.T) {
 		{"-fuzz that names two", []string{"test", "-fuzz", "Fuzz", "../../testdata/fuzzrun/42.11-clean"}, tagManyFuzzFunctions, "dispatch->cmdTest->testFuzz.ManyFuzzFunctions"},
 		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->loadFor->Config.LoadTest->Config.findModule->FindModule.ModuleNotFound"},
 		{"a file", []string{"test", vtestData + "8.1-pass/calc.vare"}, build.TagNotADirectory, "dispatch->cmdTest->testPackage->runBuild->Build->loadFor->Config.LoadTest.NotADirectory"},
-		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->FindCC.CCNotFound"},
+		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->Options.compiler->FindCC.CCNotFound"},
 		{"no such backend", []string{"test", "-backend", "llvm", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->testPackage->runBuild->Build.NotImplemented"},
 		{"a flag of the C compiler", []string{"test", "-backend", "native", "-sanitize", vtestData + "8.1-pass"}, tagBackendClash, "dispatch->cmdTest->buildFlags.BackendClash"},
 		{"strict C natively", []string{"test", "-backend", "native", "-strict-c", vtestData + "8.1-pass"}, tagBackendClash, "dispatch->cmdTest->buildFlags.BackendClash"},

@@ -4,9 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,7 +57,7 @@ const (
 // stackFlags returns the flags that a build through C has for the stack: one with the
 // safety profile has them too, so that what "varemara stack" says of the program holds
 // for the one that build writes.
-func stackFlags(cc string, linked bool) []string {
+func stackFlags(cc Compiler, linked bool) []string {
 	var flags []string
 	if takesFlag(cc, noSameCode) {
 		flags = append(flags, noSameCode)
@@ -75,12 +73,12 @@ func stackFlags(cc string, linked bool) []string {
 // files in their places, and whether the build ends here. It fails with NoStackUsage for
 // a compiler that does not say it, with StackUsageUnread, and with the tag of RunCC. For
 // a nil a it does nothing.
-func (a *stackAsk) throughC(cc, work string, flags, srcs []string, res *Result) ([]string, bool, error) {
+func (a *stackAsk) throughC(cc Compiler, work string, flags, srcs []string, res *Result) ([]string, bool, error) {
 	if a == nil || !a.opts.asksStack() {
 		return srcs, false, nil
 	}
 	if !takesFlag(cc, stackUsageFlag) {
-		return nil, false, errors.New(TagNoStackUsage, "how much stack the program uses is not known: the C compiler does not know the flag "+stackUsageFlag, "cc", cc)
+		return nil, false, errors.New(TagNoStackUsage, "how much stack the program uses is not known: the C compiler does not know the flag "+stackUsageFlag, "cc", cc.Path)
 	}
 	srcs = slices.Clone(srcs)
 	used := map[string]stackUse{}
@@ -100,7 +98,7 @@ func (a *stackAsk) throughC(cc, work string, flags, srcs []string, res *Result) 
 		name := strings.TrimSuffix(src, ".c") + ".su"
 		text, err := os.ReadFile(name)
 		if err != nil {
-			return nil, false, errors.NewErr(TagStackUsageUnread, err).SetMetadata("cc", cc)
+			return nil, false, errors.NewErr(TagStackUsageUnread, err).SetMetadata("cc", cc.Path)
 		}
 		if err := readStackUsage(text, isClang(cc), used); err != nil {
 			return nil, false, err
@@ -162,7 +160,7 @@ func readStackUsage(text []byte, clang bool, used map[string]stackUse) error {
 func (a *stackAsk) cFrames(used map[string]stackUse) profile.Frames {
 	frames := profile.Frames{Of: map[string]profile.Frame{}}
 	below := returnAddress + memoryCall
-	if runtime.GOARCH == "amd64" && a.opts.Target != TargetFreestanding {
+	if targetOf(a.opts.Target, "").Processor == "amd64" && a.opts.Target != TargetFreestanding {
 		below += redZone
 	}
 	for name, u := range used {
@@ -200,18 +198,18 @@ func withoutPaths(flags []string) []string {
 
 // ccVersion returns the first line of what the C compiler says of itself, or its name
 // when it says nothing.
-func ccVersion(cc string) string {
-	out, err := exec.Command(cc, "--version").Output()
+func ccVersion(cc Compiler) string {
+	out, err := cc.command("--version").Output()
 	line, _, _ := strings.Cut(string(out), "\n")
 	if err != nil || line == "" {
-		return filepath.Base(cc)
+		return filepath.Base(cc.Path)
 	}
 	return line
 }
 
 // isClang reports whether cc is clang, under whatever name.
-func isClang(cc string) bool {
-	out, err := exec.Command(cc, "-dM", "-E", "-x", "c", os.DevNull).Output()
+func isClang(cc Compiler) bool {
+	out, err := cc.command("-dM", "-E", "-x", "c", os.DevNull).Output()
 	return err == nil && bytes.Contains(out, []byte("#define __clang__ "))
 }
 

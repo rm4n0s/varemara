@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -58,6 +57,7 @@ type Options struct {
 	Dir           string        // the directory of the package main, or one source file; "." when empty
 	Output        string        // where the program is written; required
 	CC            string        // the C compiler; see FindCC
+	Sysroot       string        // -sysroot: the directory with the headers and the libraries of the target, for a build for another machine
 	Release       bool          // -release: the optimizer of the C compiler
 	Sanitize      bool          // -sanitize: the address and undefined-behaviour sanitizers
 	Threads       bool          // -sanitize-threads: the thread sanitizer, in place of the other two
@@ -91,6 +91,7 @@ type Options struct {
 	Rules         rewrite.Table // the rewrite rules (SPEC §22.6), which the backends do not use with Checked; for the tests
 	Timings       *Timings      // measures the stages (-timings), or nil
 	Loader        Config        // where the packages come from
+	Runner        Runner        // for run and test: what starts the program (FindRunner); Build does not use it
 	Manifest      bool          // -manifest: the result has what Result.Manifest needs (SPEC §22.12); the build does not use the cache
 	ManifestRoot  string        // a directory whose files the manifest names as if it were that of the module: the outputs of "manifest check"
 
@@ -141,7 +142,7 @@ type Result struct {
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
 // UnknownTarget and NotImplemented for a backend or a target that does not exist yet,
-// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, Stopped, and the tags of
+// WorkDirFailed, CWriteFailed, CCNotFound, NoSysroot, WrongCompiler, CCFailed, Stopped, and the tags of
 // lower.Lower. The program gets its name when it is whole: after an error, and
 // after a mistake, the file of an earlier build is as it was, but for what
 // SPEC §22.4 says about -checked.
@@ -188,9 +189,8 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 	freestanding := opts.Target == TargetFreestanding
-	if host := hostTarget(); target.String() != host && !freestanding {
-		// TODO(step 34.4): linux/arm64 through C.
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	if host := hostTarget(); target.String() != host && !freestanding && target.String() != crossTarget {
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -270,7 +270,7 @@ func Build(opts Options) (*Result, error) {
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
-	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), runtime.GOARCH
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), target.Processor
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
@@ -378,14 +378,14 @@ func Build(opts Options) (*Result, error) {
 		}
 		return res, nil
 	}
-	cc, err := FindCC(opts.CC)
+	cc, err := opts.compiler(target)
 	if err != nil {
 		return res, err
 	}
-	if err := opts.made.tool(cc, "--version"); err != nil {
+	if err := opts.made.tool(cc.Path, "--version"); err != nil {
 		return res, err
 	}
-	res.cc = filepath.Base(cc)
+	res.cc = filepath.Base(cc.Path)
 	work, err := os.MkdirTemp("", "varemara-build-")
 	if err != nil {
 		return res, errors.NewErr(TagWorkDirFailed, err)
@@ -434,7 +434,7 @@ func Build(opts Options) (*Result, error) {
 	if opts.Checked && !opts.Stack {
 		what := "-c"
 		if isNative {
-			what, res.linkedBy = "-native", cc
+			what, res.linkedBy = "-native", cc.Path
 		}
 		if shown, err := toCheck.validate(opts, what, srcs[0], res); err != nil || !shown {
 			return res, err
@@ -499,7 +499,7 @@ func Build(opts Options) (*Result, error) {
 			opts.made.keep(filepath.Join(opts.Keep, checkFile))
 		}
 		srcs = append(srcs, object)
-		flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)
+		flags = append(flags, cpuFlags(opts.CPU, target.Processor)...)
 	}
 	if rules != "" || opts.asksStack() {
 		flags = append(flags, stackFlags(cc, true)...)

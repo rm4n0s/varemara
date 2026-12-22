@@ -62,6 +62,7 @@ const (
 	ProfileBadArg    = -3 // the rate is not from 1 to 1000, or the buffer is too small
 	ProfileNoTable   = -4 // the program has no table of functions
 	ProfileNoSyscall = -5 // the system does not let the program read its own memory
+	ProfileNoFrames  = -6 // the frames of this processor are not known: a build for arm64, until step 36.9
 )
 
 // ProfileMaxDepth is the number of addresses that a sample has at most: the
@@ -136,11 +137,14 @@ func atomicCompareAndSwapUint64(addr *uint64, old, new uint64) bool {
 // calls ProfileNote with its third argument and does nothing else) is made the
 // action of the system for it. The records of the samples go into a buffer of
 // words words, made here from the allocator of the context, at least 4096. It
-// returns 0, or one of the values ProfileBusy to ProfileNoSyscall, or the
+// returns 0, or one of the values ProfileBusy to ProfileNoFrames, or the
 // error number of the system.
 func ProfileStart(hz int, handler unsafe.Pointer, words int) int {
 	if hz < 1 || hz > profMaxHz || words < profMinWords || handler == nil {
 		return ProfileBadArg
+	}
+	if !profKnowsFrames {
+		return ProfileNoFrames
 	}
 	if !atomicCompareAndSwapUint32(&prof.taking, 0, 1) {
 		return ProfileBusy

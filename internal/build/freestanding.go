@@ -3,7 +3,6 @@ package build
 import (
 	"io"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -137,12 +136,12 @@ const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 // freestandingC builds the program through C into one object file: program.c
 // in the directory work, joined with the object files of its assembly. With
 // crypto the file has functions of std/crypto and gets their flags.
-func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string, crypto bool, ask *stackAsk, res *Result) error {
+func freestandingC(cc Compiler, mode, work string, opts Options, srcs, assembled []string, crypto bool, ask *stackAsk, res *Result) error {
 	flags := append(opts.ccFlags(cc, mode, opts.Debug), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
 	flags = append(without(flags, "-pthread"), prefixMap(work, "."))
 	// No check that the processor has them: the program has no system to say it
 	// to, and starts in code of its own.
-	flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)
+	flags = append(flags, cpuFlags(opts.CPU, targetOf(opts.Target, "").Processor)...)
 	if takesFlag(cc, noLoopCalls) {
 		flags = append(flags, noLoopCalls)
 	}

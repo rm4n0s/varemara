@@ -8548,3 +8548,31 @@ A debugger that is started somewhere else than in the directory of the module no
 **What is left.** A build for a system without these files does not find the numbers: `varemara vet -target darwin/arm64 std/os` says `undefined: runtime.O_RDONLY` until M50 writes them. It took the numbers of Linux before.
 
 **If you choose otherwise.** The files are found by their names in `internal/build/sysnames_test.go`.
+
+## 1404. Linux on arm64 through C: the sysroot, the compiler and what was tried (2026-12-22, step 34.4)
+
+**The question.** Step 34.4 needs a sysroot for arm64, a directory with the headers and the libraries of Linux for that processor. This machine has none that the project knows of, and nothing was looked for, downloaded or installed. The step leaves open what `-cc` and the sysroot mean together, what `-cpu native` is for another machine, and what happens with a compiler that writes for the wrong processor.
+
+**What the owner can do.** On Fedora this should make a sysroot in a directory of your own, with the packages of Fedora for arm64 (`dnf --installroot` needs `sudo` and downloads them; the command was not run here):
+
+```
+sudo dnf --installroot=$HOME/sysroot-arm64 --forcearch=aarch64 --releasever=45 --setopt=install_weak_deps=False install glibc-devel libgcc gcc libasan libubsan
+export VAREMARA_SYSROOT_ARM64=$HOME/sysroot-arm64
+go test ./internal/e2e -run 'TestRun$'     # with the variants clang-arm64
+```
+
+The scripts of the packages run as programs for arm64 and may fail without the emulator in the kernel (`binfmt_misc`); the files are there all the same. Whether clang finds everything in that directory was not tried.
+
+**What was tried in its place.** `VAREMARA_CC_ARM64` names a C compiler that needs no sysroot, and the test programs are then built with it (the variants `cc-arm64`). With `zig cc -target aarch64-linux-musl`, which is on this machine, every test program was built and run in the emulator; the entry of the step has what passed. That is musl and not glibc, linked statically. **What was not tried:** clang with `-sysroot`, a program for arm64 with shared libraries (`QEMU_LD_PREFIX`), glibc on arm64, and `aarch64-linux-gnu-gcc`. The arguments that they get are tested, not what they do with them.
+
+**What I chose.**
+- **With `-sysroot` or the variable the compiler is clang, whatever `CC` says,** since `CC` is a compiler for this machine. A `-cc` whose name starts with `clang` gets `--target` and the sysroot, also that of the variable; every other `-cc` gets `--sysroot` when the flag names one, and nothing of the variable.
+- **The compiler is asked for its processor before the build** (`WrongCompiler`): `-target linux/arm64 -cc gcc` would otherwise write a program for x86-64 and say nothing.
+- **clang links with `aarch64-linux-gnu-ld` when the machine has it, and else with `ld.lld`.**
+- **`-cpu native` with another processor is a mistake** (`NativeCPU`).
+- **`-exec` is for `run` and `test` with every target,** also this machine's own (`-exec "strace -f"`), and `-fuzz` refuses it, since the tool starts the program itself.
+- **The CPU profile is not there on arm64 until step 36.9:** `StartCPUProfile` fails with `NotAvailable`. Its walk knows the instructions that x86-64 starts and ends a function with, and would name wrong functions.
+- **`std/cpu/cpu_arm64.vare`, which the step names, was never written,** and is not needed through C: the prelude of the C backend asks `getauxval` (`internal/cgen/prelude_cpu.h`), and did before. Step 36.7 needs the file for the way without a C library.
+- **A program that uses `os` does not link with musl as it comes:** musl 1.2.4 and later has `getdents64` as a macro in C and no function of that name. For the run above it was given one. The libraries that the project names are glibc and Android's, which have it.
+
+**If you choose otherwise.** `internal/build/{cross,runner}.go` have all of it, and `internal/testutil/cross.go` the variants.

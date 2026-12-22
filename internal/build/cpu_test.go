@@ -52,7 +52,7 @@ func TestCPUCheck(t *testing.T) {
 		run := func(f cpu.Features) (int, string) {
 			t.Helper()
 			work := t.TempDir()
-			object, err := compileCheck(t.Context(), cc, work, "", CCFlags(cc, ModePlain), f)
+			object, err := compileCheck(t.Context(), Compiler{Path: cc}, work, "", CCFlags(cc, ModePlain), f)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,7 +60,7 @@ func TestCPUCheck(t *testing.T) {
 			if err := os.WriteFile(src, []byte("int main(void) { return 7; }\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := RunCC(t.Context(), t.TempDir(), cc, CCFlags(cc, ModePlain), []string{src, object}, program, work); err != nil {
+			if err := RunCC(t.Context(), t.TempDir(), Compiler{Path: cc}, CCFlags(cc, ModePlain), []string{src, object}, program, work); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(program)
@@ -77,7 +77,7 @@ func TestCPUCheck(t *testing.T) {
 		}
 	}
 
-	_, err = compileCheck(t.Context(), "cc", t.TempDir(), filepath.Join(t.TempDir(), "none"), nil, cpu.AVX2)
+	_, err = compileCheck(t.Context(), Compiler{Path: "cc"}, t.TempDir(), filepath.Join(t.TempDir(), "none"), nil, cpu.AVX2)
 	wantError(t, err, TagCheckWriteFailed, "compileCheck->writeText->WriteFile->Output.create.CheckWriteFailed")
 }
 

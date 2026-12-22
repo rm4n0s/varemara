@@ -91,9 +91,9 @@ func evidenceFile(dir, importPath string) string {
 // as its file descriptor 3; the file gets its name when the program has ended. A
 // program that ends in the middle of its tests leaves the stream that it wrote
 // until then, without its line "done".
-func runTests(ctx context.Context, path, dir string, args, env []string, evidence string, stdout, stderr io.Writer) (int, error) {
+func runTests(ctx context.Context, runner build.Runner, path, dir string, args, env []string, evidence string, stdout, stderr io.Writer) (int, error) {
 	if evidence == "" {
-		return runProgram(ctx, path, dir, args, env, stdout, stderr)
+		return runProgramWith(ctx, runner, path, dir, args, env, nil, stdout, stderr)
 	}
 	out := build.NewOutput(evidence)
 	defer out.Discard()
@@ -101,7 +101,7 @@ func runTests(ctx context.Context, path, dir string, args, env []string, evidenc
 	if err != nil {
 		return exitError, err
 	}
-	code, err := runProgramWith(ctx, path, dir, args, env, []*os.File{f}, stdout, stderr)
+	code, err := runProgramWith(ctx, runner, path, dir, args, env, []*os.File{f}, stdout, stderr)
 	if cerr := f.Close(); cerr != nil && err == nil {
 		return exitError, errors.NewErr(tagEvidenceFile, cerr).SetMetadata("file", evidence)
 	}

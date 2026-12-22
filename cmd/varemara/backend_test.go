@@ -106,7 +106,7 @@ func TestWithoutCCompiler(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	_, err := dispatch([]string{"run", "../../testdata/run/17.2-callback"}, &stdout, &stderr)
 	appErr, ok := errors.FromError(err)
-	if !ok || !appErr.HasRoute("dispatch->cmdRun->runBuild->Build->FindCC.CCNotFound") {
+	if !ok || !appErr.HasRoute("dispatch->cmdRun->runBuild->Build->Options.compiler->FindCC.CCNotFound") {
 		t.Errorf("a program that uses C: %v", err)
 	}
 }

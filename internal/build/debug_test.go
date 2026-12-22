@@ -228,7 +228,7 @@ func TestDebugCFlags(t *testing.T) {
 		{ModeSanitize, false, "-O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"},
 	}
 	for _, tt := range tests {
-		got := strings.Join(ccFlags("gcc", tt.mode, tt.debug, false), " ")
+		got := strings.Join(ccFlags(Compiler{Path: "gcc"}, tt.mode, tt.debug, false), " ")
 		if !strings.HasSuffix(got, tt.want) {
 			t.Errorf("ccFlags(%s, %v) = %q, want it to end with %q", tt.mode, tt.debug, got, tt.want)
 		}
@@ -237,7 +237,7 @@ func TestDebugCFlags(t *testing.T) {
 		}
 	}
 	for _, mode := range []string{ModeRelease, ModePlain} {
-		if got := strings.Join(ccFlags("gcc", mode, false, false), " "); strings.Contains(got, " -g") {
+		if got := strings.Join(ccFlags(Compiler{Path: "gcc"}, mode, false, false), " "); strings.Contains(got, " -g") {
 			t.Errorf("%s without debug information has -g: %s", mode, got)
 		}
 	}
@@ -255,7 +255,7 @@ func TestDebugCFileFlags(t *testing.T) {
 		{ModeSanitize, true, "-g1"}, {ModeSanitize, false, "-g1"}, {ModeThreads, true, "-g1"},
 	} {
 		var got string
-		for _, f := range cFileFlags("gcc", tt.mode, tt.debug, false) {
+		for _, f := range cFileFlags(Compiler{Path: "gcc"}, tt.mode, tt.debug, false) {
 			if strings.HasPrefix(f, "-g") {
 				got += f
 			}

@@ -40,6 +40,22 @@ func FindCC(asked string) (string, error) {
 	return "", errors.New(TagCCNotFound, "no C compiler found: the C backend needs gcc or clang, and so does a program that uses C (SPEC §14.2, §16.3)", "tried", candidates)
 }
 
+// A Compiler is a C compiler as a build calls it.
+type Compiler struct {
+	Path string
+	Args []string // what every call has first: the target and the sysroot of a build for another machine (Options.compiler)
+}
+
+// command returns the command that calls the compiler with the arguments.
+func (cc Compiler) command(args ...string) *exec.Cmd {
+	return exec.Command(cc.Path, slices.Concat(cc.Args, args)...)
+}
+
+// tool is command for runTool.
+func (cc Compiler) tool(ctx context.Context, args ...string) *exec.Cmd {
+	return tool(ctx, cc.Path, slices.Concat(cc.Args, args)...)
+}
+
 // The ways to build the C of a program (SPEC §16.1).
 const (
 	ModePlain    = "plain"    // -O0 -g: built fast, for a debugger
@@ -73,11 +89,11 @@ const (
 // stops with an illegal instruction of the usual loop that fills the table
 // of one (testdata/run/11.24-crc-loop).
 func CCFlags(cc, mode string) []string {
-	return ccFlags(cc, mode, mode == ModePlain || mode == "", false)
+	return ccFlags(Compiler{Path: cc}, mode, mode == ModePlain || mode == "", false)
 }
 
 // ccFlags returns the flags for the C that the options ask for.
-func (o Options) ccFlags(cc, mode string, debug bool) []string {
+func (o Options) ccFlags(cc Compiler, mode string, debug bool) []string {
 	flags := ccFlags(cc, mode, debug, o.StrictC)
 	if o.Checked {
 		flags = append(flags, cgen.CheckedWarnings()...)
@@ -91,7 +107,7 @@ func (o Options) ccFlags(cc, mode string, debug bool) []string {
 // build with it has them whichever is asked, and never the whole -g, which
 // costs the C compiler several times as long. With strict they are the flags
 // for the C of -strict-c (SPEC §22.11).
-func ccFlags(cc, mode string, debug, strict bool) []string {
+func ccFlags(cc Compiler, mode string, debug, strict bool) []string {
 	flags := append(cgen.Flags(strict), "-pthread")
 	if strict {
 		if takesFlag(cc, noFiniteLoops) {
@@ -157,7 +173,7 @@ func cryptoFlags(flags []string) []string {
 // compileCrypto compiles the file crypto.c of srcs, when it is there, into an
 // object file in work with the flags of cryptoFlags, and returns srcs with
 // that object in its place.
-func compileCrypto(ctx context.Context, cc, work string, flags, srcs []string) ([]string, error) {
+func compileCrypto(ctx context.Context, cc Compiler, work string, flags, srcs []string) ([]string, error) {
 	i := slices.IndexFunc(srcs, func(s string) bool { return s == filepath.Join(work, cryptoFile) })
 	if i < 0 {
 		return srcs, nil
@@ -202,7 +218,7 @@ const checkFile = "cpu.c"
 // compileCheck writes the file checkFile into work, and into keep when that is
 // a directory, and compiles it with the flags given, which are without those
 // of cpuFlags: what it checks is not used in it.
-func compileCheck(ctx context.Context, cc, work, keep string, flags []string, f cpu.Features) (string, error) {
+func compileCheck(ctx context.Context, cc Compiler, work, keep string, flags []string, f cpu.Features) (string, error) {
 	text := []byte(cgen.CPUCheck(f))
 	src := filepath.Join(work, checkFile)
 	for _, dir := range []string{keep, work} {
@@ -247,14 +263,14 @@ const noSingleCallers = "-fno-inline-functions-called-once"
 
 // takesFlag reports whether cc knows the flag, and says nothing about it. A
 // compiler that cannot be asked does not get it.
-func takesFlag(cc, flag string) bool {
-	return exec.Command(cc, "-Werror", flag, "-E", "-x", "c", os.DevNull).Run() == nil
+func takesFlag(cc Compiler, flag string) bool {
+	return cc.command("-Werror", flag, "-E", "-x", "c", os.DevNull).Run() == nil
 }
 
 // linksUBSan reports whether cc can link a program with
 // -fsanitize=undefined. A compiler that cannot be asked counts as one that
 // can: its own error is clearer than a guess.
-func linksUBSan(cc string) bool {
+func linksUBSan(cc Compiler) bool {
 	dir, err := os.MkdirTemp("", "varemara-probe-")
 	if err != nil {
 		return true
@@ -264,7 +280,7 @@ func linksUBSan(cc string) bool {
 	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o600); err != nil {
 		return true
 	}
-	return exec.Command(cc, "-fsanitize=undefined", "-o", filepath.Join(dir, "probe"), src).Run() == nil
+	return cc.command("-fsanitize=undefined", "-o", filepath.Join(dir, "probe"), src).Run() == nil
 }
 
 // framePointerFlag is the flag with which the C compiler keeps the frame
@@ -284,7 +300,7 @@ func profiles(prog *lower.Program) bool {
 
 // sanitizers returns the flags of CCFlags that a file of C which a
 // package brings is compiled with too: the sanitizers of the mode.
-func sanitizers(cc, mode string) []string {
+func sanitizers(cc Compiler, mode string) []string {
 	switch mode {
 	case ModeThreads:
 		return []string{"-g1", "-fsanitize=thread", "-fno-omit-frame-pointer"}
@@ -310,7 +326,7 @@ func sanitizers(cc, mode string) []string {
 // It fails with the tag CCFailed when the compiler does, with what it printed in
 // the metadata "output", cut to 4 KB, and with WorkDirFailed when the directory of
 // the process is not known.
-func RunCC(ctx context.Context, dir, cc string, flags []string, srcs []string, out, work string) error {
+func RunCC(ctx context.Context, dir string, cc Compiler, flags []string, srcs []string, out, work string) error {
 	args := append([]string{}, flags...)
 	for _, file := range append([]string{"-o", out}, srcs...) {
 		lib, isLib := strings.CutPrefix(file, "-L")
@@ -330,7 +346,7 @@ func RunCC(ctx context.Context, dir, cc string, flags []string, srcs []string, o
 		}
 		args = append(args, abs)
 	}
-	cmd := tool(ctx, cc, args...)
+	cmd := cc.tool(ctx, args...)
 	cmd.Dir = dir
 	cmd.Env = ccEnv(cmd, work)
 	text, err := toolSaid(ctx, cmd)
@@ -341,10 +357,10 @@ func RunCC(ctx context.Context, dir, cc string, flags []string, srcs []string, o
 		if len(text) > maxCCOutput {
 			text = text[:maxCCOutput] + "\n[cut]"
 		}
-		return errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc, "output", text)
+		return errors.NewErr(TagCCFailed, err).SetMetadata("cc", cc.Path, "output", text)
 	}
 	if info, err := os.Stat(out); err != nil || info.Mode().IsRegular() && info.Size() == 0 {
-		return errors.New(TagCCFailed, "the C compiler says that all is well and has written nothing", "cc", cc)
+		return errors.New(TagCCFailed, "the C compiler says that all is well and has written nothing", "cc", cc.Path)
 	}
 	return nil
 }

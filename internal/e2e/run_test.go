@@ -34,7 +34,8 @@ const (
 // example, with gcc and with clang, plain, under the sanitizers and with
 // the optimizer, with -strict-c (gcc-strict, clang-strict and
 // gcc-strict-sanitize), and with -checked (native-checked, gcc-checked and
-// clang-checked).
+// clang-checked). Where a sysroot or a cross compiler for Linux on arm64 is named,
+// every program is built for it too, and run by the emulator.
 // covers: VR-1379
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
@@ -75,6 +76,10 @@ func TestRun(t *testing.T) {
 	// And in the checked mode (SPEC §22.4).
 	if !*strictOnly {
 		variants = append(variants, testutil.CheckedVariants(t)...)
+	}
+	// And for another processor, run by its emulator (SPEC §23.5).
+	if !*strictOnly && !*checkedOnly {
+		variants = append(variants, testutil.CrossVariants(t)...)
 	}
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.

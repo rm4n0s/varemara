@@ -47,6 +47,7 @@ type Variant struct {
 	Vectors bool     // only for the test programs with vectors: the ones with a file "simd"
 	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
 	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
+	Target  string   // built for this target, and run by its emulator (CrossVariants); "" for this machine
 }
 
 // CheckedVariants returns the three ways in which every test program is also
@@ -458,7 +459,13 @@ func needCPU(t testing.TB, dir string) {
 // that cannot be built fails the test.
 func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	needCPU(t, dir)
+	if v.Target == "" {
+		needCPU(t, dir)
+	}
+	runner, limit := Runner(t, v.Target), "60"
+	if runner.Command != nil {
+		limit = "600" // an emulator takes its time
+	}
 	program := filepath.Join(t.TempDir(), "program")
 	// Without debug information, which build writes unless told not to
 	// (SPEC §25.5): what these variants look at is what the program does, and
@@ -492,8 +499,9 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command("timeout", "-k", "5", "60", program)
-	cmd.Env = append(os.Environ(), PrintFDVar)
+	start := runner.Start(program)
+	cmd := exec.Command("timeout", append([]string{"-k", "5", limit}, start.Args...)...)
+	cmd.Env = append(append(os.Environ(), PrintFDVar), runner.Env...)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
 	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
@@ -569,6 +577,12 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 	for _, v := range variants {
 		if v.Checked {
 			if why := uncheckedFor(v, dir); why != "" {
+				t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
+				continue
+			}
+		}
+		if v.Target != "" {
+			if why := skippedOn(t, v.Target, dir); why != "" {
 				t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
 				continue
 			}

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -60,6 +61,10 @@ func cmdTest(ctx context.Context, args []string, stdout, stderr io.Writer) (int,
 	}
 	opts.Test = true
 	if err := sayBackend(fs, opts, stderr); err != nil {
+		return exitError, err
+	}
+
+	if opts.Runner, err = opts.FindRunner(fs.Lookup("exec").Value.String(), exec.LookPath); err != nil {
 		return exitError, err
 	}
 
@@ -119,6 +124,9 @@ func cmdTest(ctx context.Context, args []string, stdout, stderr io.Writer) (int,
 		// One package: a fuzz function is found in the package of a directory.
 		if strings.HasSuffix(filepath.ToSlash(dir), "...") {
 			return exitError, errors.New(tagBuildUsage, "-fuzz is for one package: name a directory, not dir/...", "command", "test")
+		}
+		if opts.Runner.Command != nil {
+			return exitError, errors.New(tagBuildUsage, "-fuzz starts the program many times and keeps it running: it is for the machine itself, without -exec", "command", "test")
 		}
 		if evidence != "" {
 			return exitError, errors.New(tagBuildUsage, "-evidence is for the tests: a fuzz function is not one", "command", "test")
@@ -249,7 +257,7 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 // its report to stdout, with what the comparison with cant.lock changes.
 func testReport(opts build.Options, programArgs, env []string, lock bool, evidence string, stdout, stderr io.Writer) (int, error) {
 	run := func(out io.Writer) (int, error) {
-		return runTests(contextOf(opts), opts.Output, opts.Dir, programArgs, env, evidence, out, stderr)
+		return runTests(contextOf(opts), opts.Runner, opts.Output, opts.Dir, programArgs, env, evidence, out, stderr)
 	}
 	if !lock || !hasCantLock(opts.Dir) {
 		return run(stdout)

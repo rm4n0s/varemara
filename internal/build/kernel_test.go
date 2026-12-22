@@ -74,11 +74,27 @@ var kernelConsts = map[string]string{
 	"sockNonblock":       "SOCK_NONBLOCK",
 	"sockCloexec":        "SOCK_CLOEXEC",
 	"msgNosignal":        "MSG_NOSIGNAL",
-	"ucPC":               "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RIP * sizeof(greg_t)",
-	"ucFP":               "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RBP * sizeof(greg_t)",
-	"ucSP":               "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RSP * sizeof(greg_t)",
-	"ucAside":            "offsetof(ucontext_t, uc_mcontext.gregs) + REG_R11 * sizeof(greg_t)",
 }
+
+// processorConsts are those whose names in C are other ones on each processor.
+var processorConsts = map[string]map[string]string{
+	"amd64": {
+		"ucPC":    "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RIP * sizeof(greg_t)",
+		"ucFP":    "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RBP * sizeof(greg_t)",
+		"ucSP":    "offsetof(ucontext_t, uc_mcontext.gregs) + REG_RSP * sizeof(greg_t)",
+		"ucAside": "offsetof(ucontext_t, uc_mcontext.gregs) + REG_R11 * sizeof(greg_t)",
+	},
+	"arm64": {
+		"ucPC":    "offsetof(ucontext_t, uc_mcontext.pc)",
+		"ucFP":    "offsetof(ucontext_t, uc_mcontext.regs) + 29 * sizeof(uint64_t)",
+		"ucSP":    "offsetof(ucontext_t, uc_mcontext.sp)",
+		"ucAside": "offsetof(ucontext_t, uc_mcontext.regs) + 30 * sizeof(uint64_t)",
+	},
+}
+
+// layerConsts are the ones of kernelConsts that only the layer of system calls
+// has.
+var layerConsts = []string{"mremapMayMove", "futexWaitPrivate", "futexWakePrivate"}
 
 // ownConsts are the constants of the files of numbers that C does not have.
 var ownConsts = []string{"SignalCount", "signalNotifiable"}
@@ -91,9 +107,10 @@ var nameOfC = regexp.MustCompile(`^(SYS_[a-z0-9_]+|[A-Z][A-Z0-9_]+)$`)
 // the same and cannot be in one program, and O_LARGEFILE is 0 in the first.
 const (
 	headersOfC = "#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <linux/futex.h>\n#include <net/if.h>\n#include <netinet/in.h>\n" +
-		"#include <netinet/tcp.h>\n#include <poll.h>\n#include <signal.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n" +
+		"#include <netinet/tcp.h>\n#include <poll.h>\n#include <signal.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n" +
 		"#include <sys/random.h>\n#include <sys/resource.h>\n#include <sys/socket.h>\n#include <sys/stat.h>\n#include <sys/syscall.h>\n#include <sys/time.h>\n" +
-		"#include <sys/uio.h>\n#include <sys/un.h>\n#include <sys/utsname.h>\n#include <sys/wait.h>\n#include <time.h>\n#include <ucontext.h>\n#include <unistd.h>\n"
+		"#include <sys/uio.h>\n#include <sys/un.h>\n#include <sys/utsname.h>\n#include <sys/wait.h>\n#include <time.h>\n#include <ucontext.h>\n#include <unistd.h>\n" +
+		"#ifndef SIGCLD // musl has the newer name alone\n#define SIGCLD SIGCHLD\n#endif\n"
 	headersOfLinux = "#include <stdio.h>\n#include <linux/fcntl.h>\n"
 )
 
@@ -101,13 +118,35 @@ const (
 // the headers of C: every number of its files consts_linux.vare,
 // consts_linux_amd64.vare, types_linux_amd64.vare and sysnum_linux_amd64.vare,
 // the ones of the layer of system calls, and the size of each struct with the
-// place of each field.
+// place of each field. For arm64 it needs a cross compiler or a sysroot, as the
+// test programs do (testutil.CrossVariants), and the emulator.
 func TestKernelNumbers(t *testing.T) {
-	nativeOnly(t)
-	cc, err := FindCC("")
-	if err != nil {
-		t.Skip("no C compiler is installed: gcc or clang is needed to read the headers")
-	}
+	t.Run("amd64", func(t *testing.T) {
+		nativeOnly(t)
+		cc, err := FindCC("")
+		if err != nil {
+			t.Skip("no C compiler is installed: gcc or clang is needed to read the headers")
+		}
+		kernelNumbers(t, Compiler{Path: cc}, targetOf("linux/amd64", LayerSys), Runner{})
+	})
+	t.Run("arm64", func(t *testing.T) {
+		opts := Options{Target: crossTarget, CC: os.Getenv("VAREMARA_CC_ARM64")}
+		target := targetOf(crossTarget, "")
+		cc, err := opts.compiler(target)
+		if err != nil {
+			t.Skip(err)
+		}
+		runner, err := opts.FindRunner("", exec.LookPath)
+		if err != nil {
+			t.Skip(err)
+		}
+		kernelNumbers(t, cc, target, runner)
+	})
+}
+
+// kernelNumbers is TestKernelNumbers for one target: the C compiler and what
+// starts its programs.
+func kernelNumbers(t *testing.T, cc Compiler, target Target, runner Runner) {
 	dir := t.TempDir()
 	write(t, dir, "main.vare", `package main
 
@@ -133,7 +172,7 @@ func main() {
 `)
 	set := source.NewSet()
 	var diags source.Diagnostics
-	pkgs, err := (&Config{Layer: LayerSys}).LoadProgram(dir, set, &diags)
+	pkgs, err := (&Config{Layer: target.Layer, Target: target.String()}).LoadProgram(dir, set, &diags)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +201,7 @@ func main() {
 	}
 	number := func(name string) {
 		c, ok := scope.Lookup(name).(*types.Const)
-		inC := kernelConsts[name]
+		inC := kernelConsts[name] + processorConsts[target.Processor][name] // one of the two
 		switch {
 		case !ok:
 			t.Errorf("the runtime has no constant %s", name)
@@ -177,7 +216,10 @@ func main() {
 		add(name, c.Val().ExactString(), inC)
 	}
 	numbers := 0
-	for _, file := range []string{"consts_linux", "consts_linux_amd64", "types_linux_amd64", "sysnum_linux_amd64"} {
+	for _, file := range []string{"consts_linux", "consts_linux_" + target.Processor, "types_linux_" + target.Processor, "sysnum_linux_" + target.Processor} {
+		if strings.HasPrefix(file, "sysnum") && target.Layer != LayerSys {
+			continue
+		}
 		text, err := os.ReadFile(filepath.Join("..", "..", "std", "runtime", file+".vare"))
 		if err != nil {
 			t.Fatal(err)
@@ -190,15 +232,15 @@ func main() {
 			}
 		}
 	}
-	if numbers < 250 {
+	if numbers < 170 {
 		t.Errorf("%d numbers: the test does not find them", numbers)
 	}
 	for name := range kernelConsts {
-		if want[name] == "" {
+		if want[name] == "" && (target.Layer == LayerSys || !slices.Contains(layerConsts, name)) {
 			number(name) // of the layer of system calls
 		}
 	}
-	prog, err := lower.Lower(list, set, &diags, lower.Options{})
+	prog, err := lower.Lower(list, set, &diags, lower.Options{Arch: target.Processor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,14 +274,16 @@ func main() {
 
 	got := map[string]string{}
 	for file, text := range map[string]string{
-		"numbers": headersOfC + "\nint main(void) {\n" + body.String() + "\treturn 0;\n}\n",
+		"numbers": headersOfC + "\nint main(void) {\n#ifndef __GLIBC__\n\tputs(\"musl 1\");\n#endif\n" + body.String() + "\treturn 0;\n}\n",
 		"kernel":  headersOfLinux + "\nint main(void) {\n" + kernel.String() + "\treturn 0;\n}\n",
 	} {
 		program := filepath.Join(dir, file)
-		if out, err := exec.Command(cc, "-o", program, write(t, dir, file+".c", text)).CombinedOutput(); err != nil {
+		if out, err := cc.command("-o", program, write(t, dir, file+".c", text)).CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		out, err := exec.Command(program).Output()
+		start := runner.Start(program)
+		start.Env = append(os.Environ(), runner.Env...)
+		out, err := start.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -254,6 +298,9 @@ func main() {
 	}
 	slices.Sort(names)
 	for _, name := range names {
+		if got["musl"] == "1" && slices.Contains([]string{"SOMAXCONN", "sizeof:Usage"}, name) {
+			continue // musl says 128, and has 16 words behind the fields that the kernel fills in
+		}
 		if got[name] != want[name] {
 			t.Errorf("%s is %s in the runtime and %s in C", name, want[name], got[name])
 		}

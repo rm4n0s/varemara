@@ -59,16 +59,16 @@ std/runtime/process_libc.vare	85	33	decision was never true: e != 0	never	posix_
 std/runtime/process_libc.vare	86	3	1 statement never ran	never	posix_spawn_file_actions_init of glibc has no error: it fills a structure.
 std/runtime/process_libc.vare	92	2	decision was never false: for _, op := range ops	never	The one caller, ProcessStart, gives an operation for each of the three standard descriptors at least.
 std/runtime/process_sys_linux.vare	36	2	decision was never false: for _, op := range ops	never	The one caller, ProcessStart, gives an operation for each of the three standard descriptors at least.
-std/runtime/profile_hosted.vare	107	31	1 statement never ran	never	The compiler writes the body in a program that reaches it (internal/lower/profile.go): the one of the source is in no program.
-std/runtime/profile_hosted.vare	110	38	1 statement never ran	never	The compiler writes the body in a program that reaches it (internal/lower/profile.go): the one of the source is in no program.
-std/runtime/profile_hosted.vare	149	5	decision was never true: n == 0	never	A program that has this function has the table (internal/lower/profile.go), and the table has a row for each function: main is one.
-std/runtime/profile_hosted.vare	150	3	2 statements never ran	never	A program that has this function has the table (internal/lower/profile.go), and the table has a row for each function: main is one.
-std/runtime/profile_hosted.vare	219	14	decision was never true: atomicLoadUint32(&prof.running) != 0	sometimes	A handler has to run on another thread at the moment at which the profile ends.
-std/runtime/profile_hosted.vare	220	3	2 statements never ran	sometimes	A handler has to run on another thread at the moment at which the profile ends.
-std/runtime/profile_hosted.vare	221	6	decision was never false: n > 1000	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
-std/runtime/profile_hosted.vare	221	6	decision was never true: n > 1000	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
-std/runtime/profile_hosted.vare	222	4	1 statement never ran	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
-std/runtime/profile_hosted.vare	329	6	decision was never false: atomicCompareAndSwapUint64(&b.next, at, at+need)	sometimes	Two handlers have to write a sample at the same moment, on two threads.
+std/runtime/profile_hosted.vare	108	31	1 statement never ran	never	The compiler writes the body in a program that reaches it (internal/lower/profile.go): the one of the source is in no program.
+std/runtime/profile_hosted.vare	111	38	1 statement never ran	never	The compiler writes the body in a program that reaches it (internal/lower/profile.go): the one of the source is in no program.
+std/runtime/profile_hosted.vare	153	5	decision was never true: n == 0	never	A program that has this function has the table (internal/lower/profile.go), and the table has a row for each function: main is one.
+std/runtime/profile_hosted.vare	154	3	2 statements never ran	never	A program that has this function has the table (internal/lower/profile.go), and the table has a row for each function: main is one.
+std/runtime/profile_hosted.vare	223	14	decision was never true: atomicLoadUint32(&prof.running) != 0	sometimes	A handler has to run on another thread at the moment at which the profile ends.
+std/runtime/profile_hosted.vare	224	3	2 statements never ran	sometimes	A handler has to run on another thread at the moment at which the profile ends.
+std/runtime/profile_hosted.vare	225	6	decision was never false: n > 1000	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
+std/runtime/profile_hosted.vare	225	6	decision was never true: n > 1000	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
+std/runtime/profile_hosted.vare	226	4	1 statement never ran	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
+std/runtime/profile_hosted.vare	333	6	decision was never false: atomicCompareAndSwapUint64(&b.next, at, at+need)	sometimes	Two handlers have to write a sample at the same moment, on two threads.
 std/runtime/route.vare	61	34	1 statement never ran	never	The compiler writes the body of this function in every program that reads a route (internal/lower/frame.go), and in every other one nothing calls it.
 std/runtime/route.vare	78	6	condition 1 of 2 was not shown to decide alone: fr != nil	never	Every route starts with the step of a function, main or the one that a thread was started with, and no frame of branch stands outside it.
 std/runtime/route.vare	278	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.

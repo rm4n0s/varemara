@@ -14,7 +14,7 @@ import (
 // environmentReads finds a variable that a source of Go or of Varemara reads: a
 // name of Varemara's own in quotes, a call that asks for one by its name, and the
 // functions of Go's package os that read some.
-var environmentReads = regexp.MustCompile(`"(VAREMARA[A-Z_]*)[="\\]|(?:Getenv|LookupEnv)\("([A-Za-z_]+)"\)|os\.(UserCacheDir|MkdirTemp|TempDir|UserHomeDir)\(|exec\.(LookPath)\(`)
+var environmentReads = regexp.MustCompile(`"(VAREMARA[A-Z0-9_]*)[="\\]|(?:Getenv|LookupEnv)\("([A-Za-z_]+)"\)|os\.(UserCacheDir|MkdirTemp|TempDir|UserHomeDir)\(|exec\.(LookPath)\(`)
 
 // behind are the variables that a function of Go's library reads.
 var behind = map[string][]string{

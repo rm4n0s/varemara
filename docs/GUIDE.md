@@ -2151,6 +2151,8 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
+**For another machine.** `varemara build -target linux/arm64` builds a program for Linux on arm64 through C. It needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. `varemara version -targets` lists the targets, with what builds each on this machine.
+
 ### Strict C
 
 `-strict-c` is for somebody who reads the C, or gives it to a tool that does. The C backend then writes plain C11 that keeps to a small set of written rules, SC-1 to SC-12 of [SPEC §22.11](SPEC.md): no `goto` and one `return` in a function, braces everywhere, every conversion between numbers written out, a type of its own for the slices of each type of element, arithmetic that wraps around without a flag of the C compiler. This program

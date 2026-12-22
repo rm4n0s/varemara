@@ -1,0 +1,7 @@
+package runtime
+
+// profKnowsFrames says that the walk of the CPU profile (profile_hosted.vare)
+// knows the first and the last instructions of a function on this processor:
+// those of arm64 come with step 36.9. A walk that takes them for the ones of
+// x86-64 would name wrong functions, so ProfileStart does not start.
+const profKnowsFrames = false

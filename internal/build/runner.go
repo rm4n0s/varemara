@@ -1,0 +1,65 @@
+package build
+
+import (
+	"os/exec"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+)
+
+// A Runner is how a program is started that was built for a target (SPEC
+// §23.5).
+type Runner struct {
+	Command []string // what stands in front of the program and its arguments; nil when the program starts itself
+	Env     []string // the variables that the command needs besides those of the compiler
+}
+
+// emulators has the programs that run those of another processor, for each
+// target: the first one that the machine has.
+var emulators = map[string][]string{
+	crossTarget: {"qemu-aarch64-static", "qemu-aarch64"},
+}
+
+// emulatorPrefix is the variable in which QEMU gets the directory that has the
+// shared libraries of a program.
+const emulatorPrefix = "QEMU_LD_PREFIX"
+
+// FindRunner returns what starts the program of the build: command, the one of
+// -exec, whose words have spaces between them; else nothing for the machine of
+// the compiler; else an emulator, which look finds as exec.LookPath does. It
+// fails with the tag NoRunner when there is none, and with UnknownTarget.
+func (o *Options) FindRunner(command string, look func(string) (string, error)) (Runner, error) {
+	target, err := ParseTarget(o.Target)
+	if err != nil {
+		return Runner{}, err
+	}
+	if words := strings.Fields(command); len(words) > 0 {
+		return Runner{Command: words}, nil
+	}
+	name := target.String()
+	if name == hostTarget() {
+		return Runner{}, nil
+	}
+	for _, emulator := range emulators[name] {
+		path, err := look(emulator)
+		if err != nil {
+			continue
+		}
+		r := Runner{Command: []string{path}}
+		if sysroot := o.sysroot(target); sysroot != "" {
+			r.Env = []string{emulatorPrefix + "=" + sysroot}
+		}
+		return r, nil
+	}
+	return Runner{}, errors.New(TagNoRunner, "cannot run a program for "+name+" on this machine: give -exec", "target", name)
+}
+
+// Start returns the command that starts the program with the arguments.
+func (r Runner) Start(program string, args ...string) *exec.Cmd {
+	words := append(append(append([]string{}, r.Command...), program), args...)
+	return exec.Command(words[0], words[1:]...)
+}
+
+// TagNoRunner is the tag of the error of Options.FindRunner for a target whose
+// programs this machine cannot run.
+const TagNoRunner = "NoRunner"

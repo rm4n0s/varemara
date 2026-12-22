@@ -55,11 +55,11 @@ func (t Target) systems() []string {
 var knownTargets = []struct {
 	name   string
 	native bool     // the native backend writes programs for it
-	cc     []string // the C compilers of this machine that build for it, the first ones first
+	cc     []string // the C compilers of this machine that build for it, each with the flag that it needs behind it
 	needs  string   // what is missing for a build when none of them is there
 }{
 	{"linux/amd64", true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
-	{"linux/arm64", false, []string{"aarch64-linux-gnu-gcc"}, "a cross compiler (aarch64-linux-gnu-gcc)"},
+	{"linux/arm64", false, []string{"aarch64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (aarch64-linux-gnu-gcc)"},
 	{"android/arm64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{"android/amd64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{"darwin/arm64", false, nil, "a Mac with Apple's clang"},
@@ -121,12 +121,16 @@ func targetOf(name, layer string) Target {
 func TargetLines(look func(string) (string, error)) []string {
 	var lines []string
 	for _, t := range knownTargets {
+		if t.name == hostTarget() {
+			t.cc = []string{"gcc", "clang"} // the machine's own compilers, without a flag
+		}
 		var ways, found []string
 		if t.native {
 			ways = append(ways, "native")
 		}
 		for _, cc := range t.cc {
-			if _, err := look(cc); err == nil {
+			program, _, _ := strings.Cut(cc, " ")
+			if _, err := look(program); err == nil {
 				found = append(found, cc)
 			}
 		}

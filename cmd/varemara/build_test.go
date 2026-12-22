@@ -150,6 +150,37 @@ func TestRunCommand(t *testing.T) {
 	}
 }
 
+// TestExecFlag: run and test start the program through the command of -exec, with its arguments behind it.
+// covers: VR-3303 VR-3305
+func TestExecFlag(t *testing.T) {
+	dir := t.TempDir()
+	runner, log := filepath.Join(dir, "runner"), filepath.Join(dir, "log")
+	script := "#!/bin/sh\necho \"$1 $(basename \"$2\") $3\" >>" + log + "\nshift\nexec \"$@\"\n"
+	if err := os.WriteFile(runner, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"run", "-exec", runner + " -flag", buildData + "app", "--", "-release", "x"},
+		{"test", "-exec", runner + " -flag", "-no-ledger", vtestData + "8.1-pass"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != exitOK || stderr.Len() > 0 {
+			t.Errorf("%s: exit code %d\n%s%s", args, code, stdout.String(), stderr.String())
+		}
+	}
+	got, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "-flag program -release\n-flag tests -no-ledger\n"; string(got) != want {
+		t.Errorf("the runner was started with\n%swant\n%s", got, want)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"test", "-exec", runner, "-fuzz", "Fuzz", vtestData + "8.1-pass"}, &stdout, &stderr); code != exitError || !strings.Contains(stderr.String(), "-fuzz") {
+		t.Errorf("-fuzz with -exec: exit code %d\n%s", code, stderr.String())
+	}
+}
+
 // TestTagsFlag: -tags chooses files by their lines //vare:build in build, run and test, and the word test is true in the
 // program of the tests alone.
 // covers: VR-1407 VR-2132 VR-2133
@@ -223,9 +254,15 @@ func TestCPUFeaturesOfTheFlag(t *testing.T) {
 		{"avx2,pmull", cpu.AVX2},
 		{"aes", cpu.AES},
 	} {
-		got, err := cpuFeatures(tt.list)
+		got, err := cpuFeatures(tt.list, "")
 		if err != nil || got != tt.want {
 			t.Errorf("-cpu %s: %v, %v, want %v", tt.list, got, err, tt.want)
+		}
+	}
+	arm := cpu.AES | cpu.PMULL | cpu.SHA2
+	for list, want := range map[string]cpu.Features{cpu.Known(): arm, "avx2,pmull": cpu.PMULL, "avx2": 0} {
+		if got, err := cpuFeatures(list, "linux/arm64"); err != nil || got != want {
+			t.Errorf("-cpu %s for linux/arm64: %v, %v, want %v", list, got, err, want)
 		}
 	}
 }
@@ -330,7 +367,13 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: the checked mode without a validator", []string{"build", "-checked", "-validator", buildData + "none", buildData + "app"}, build.TagValidatorMissing, "dispatch->cmdBuild->runBuild->Build->Options.askValidator.ValidatorMissing"},
 		{"build: a profile that does not exist", []string{"build", "-profile", "speed", buildData + "app"}, tagUnknownProfile, "dispatch->cmdBuild->buildFlags.UnknownProfile"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
-		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdRun->runBuild->Build->ParseTarget.UnknownTarget"},
+		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdRun->Options.FindRunner->ParseTarget.UnknownTarget"},
+		{"build: another target", []string{"build", "-target", "plan9/mips", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdBuild->runBuild->Build->ParseTarget.UnknownTarget"},
+		{"run: no runner for the target", []string{"run", "-target", "darwin/arm64", buildData + "app"}, build.TagNoRunner, "dispatch->cmdRun->Options.FindRunner.NoRunner"},
+		{"test: no runner for the target", []string{"test", "-target", "darwin/arm64", buildData + "app"}, build.TagNoRunner, "dispatch->cmdTest->Options.FindRunner.NoRunner"},
+		{"run: a command that is not there", []string{"run", "-exec", "no-such-runner -x", buildData + "app"}, tagProgramStartFailed, "dispatch->cmdRun->runProgramWith->start.ProgramStartFailed"},
+		{"build: the features of this machine for another", []string{"build", "-target", "android/arm64", "-cpu", "native", buildData + "app"}, tagNativeCPU, "dispatch->cmdBuild->buildFlags->cpuFeatures.NativeCPU"},
+		{"build: features for a target that is none", []string{"build", "-target", "plan9/mips", "-cpu", "aes", buildData + "app"}, build.TagUnknownTarget, "dispatch->cmdBuild->buildFlags->cpuFeatures->ParseTarget.UnknownTarget"},
 		{"run: freestanding", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: freestanding with a sanitizer", []string{"build", "-target", "freestanding/amd64", "-sanitize", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: an entry on an operating system", []string{"build", "-entry", "kmain", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
@@ -338,7 +381,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: a base address without an entry", []string{"build", "-target", "freestanding/amd64", "-backend", "native", "-base", "0x100000", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: a base address that is no number", []string{"build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "kmain", "-base", "low", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: a base address inside a page", []string{"build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "kmain", "-base", "0x100010", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},
-		{"build: no such C compiler", []string{"build", "-cc", "no-such-c-compiler", "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, build.TagCCNotFound, "dispatch->cmdBuild->runBuild->Build->FindCC.CCNotFound"},
+		{"build: no such C compiler", []string{"build", "-cc", "no-such-c-compiler", "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, build.TagCCNotFound, "dispatch->cmdBuild->runBuild->Build->Options.compiler->FindCC.CCNotFound"},
 		{"run: no such directory", []string{"run", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 	}
 	for _, tt := range tests {

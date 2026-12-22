@@ -30,7 +30,7 @@ const groupGrace = 2 * time.Second
 // terminal: a process group that is not the one of the terminal is stopped by
 // the system when it does.
 func runProgramGroup(ctx context.Context, path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
-	cmd := programCommand(path, dir, args, env, stdout, stderr)
+	cmd := programCommand(build.Runner{}, path, dir, args, env, stdout, stderr)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Before the start, so that a signal that comes at once is not lost.
 	signals := make(chan os.Signal, 1)

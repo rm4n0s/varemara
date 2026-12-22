@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
@@ -487,5 +488,61 @@ func TestCoverWrapper(t *testing.T) {
 				t.Errorf("got %q, want %q", out, want)
 			}
 		})
+	}
+}
+
+// TestSkippedOn: which test programs are not built for another processor, and why.
+func TestSkippedOn(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		want  string // a part of the reason, "" for none
+	}{
+		{"a program for every processor", nil, ""},
+		{"not for arm64", map[string]string{skipTargetsFile: "windows: names /tmp\narm64: starts itself\n"}, "starts itself"},
+		{"not for Linux", map[string]string{skipTargetsFile: "linux: another system\n"}, "another system"},
+		{"not for others", map[string]string{skipTargetsFile: "windows: names /tmp\nriscv64: slow\n"}, ""},
+		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, "assembly for amd64 alone"},
+		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
+		{"a feature of x86-64", map[string]string{cpuFile: "aes, pclmul\n"}, "pclmul"},
+		{"a feature of both", map[string]string{cpuFile: "aes\n"}, ""},
+	} {
+		dir := t.TempDir()
+		for name, text := range tt.files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := skippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestCrossVariants: the test programs are built for arm64 when a sysroot or a cross compiler is named.
+func TestCrossVariants(t *testing.T) {
+	if targetWords("") == arm64Target {
+		t.Skip("this machine is the target")
+	}
+	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
+		t.Skip(err)
+	}
+	for _, tt := range []struct{ sysroot, cc, want string }{
+		{"", "", ""},
+		{"", "arm-cc", "cc-arm64 -backend c -target linux/arm64 -cc arm-cc"},
+		{"/arm", "arm-cc", "clang-arm64 -backend c -target linux/arm64"},
+	} {
+		t.Setenv(build.SysrootVariable, tt.sysroot)
+		t.Setenv(crossCompilerVar, tt.cc)
+		got := ""
+		for _, v := range CrossVariants(t) {
+			got += v.Name + " " + strings.Join(v.Flags, " ")
+		}
+		if _, err := exec.LookPath("clang"); err != nil && tt.sysroot != "" {
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("with the sysroot %q and the compiler %q: %q, want %q", tt.sysroot, tt.cc, got, tt.want)
+		}
 	}
 }

@@ -35,6 +35,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.StringVar(&opts.Backend, "backend", "", "")
 	fs.BoolVar(&opts.Release, "release", false, "")
 	fs.StringVar(&opts.CC, "cc", "", "")
+	fs.StringVar(&opts.Sysroot, "sysroot", "", "")
 	fs.BoolVar(&opts.Sanitize, "sanitize", false, "")
 	fs.BoolVar(&opts.Threads, "sanitize-threads", false, "")
 	fs.StringVar(&opts.Keep, "keep", "", "")
@@ -60,6 +61,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	coverPkg := fs.String("coverpkg", "", "")
 	if command != "build" {
 		fs.String("coverprofile", "", "")
+		fs.String("exec", "", "")
 	}
 	limit := new(string)
 	if command == "build" || command == "run" {
@@ -107,7 +109,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		return opts, nil, errors.New(tagStackSanitized, "how much stack a program with a sanitizer uses is not known: the functions of the sanitizer are no part of the program", "command", command)
 	}
 	if *features != "" {
-		if opts.CPU, err = cpuFeatures(*features); err != nil {
+		if opts.CPU, err = cpuFeatures(*features, opts.Target); err != nil {
 			return opts, nil, err
 		}
 	}
@@ -215,16 +217,24 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 // cpuFeatures reads the flag -cpu (SPEC §5.4): a list of features of the
 // processors that the program is for, or native for what this one has. A
 // feature of another kind of processor than the target's is accepted and does
-// nothing, as in //vare:cpu: it is left out of the result.
-func cpuFeatures(list string) (cpu.Features, error) {
+// nothing, as in //vare:cpu: it is left out of the result. For a target of
+// another processor native is a mistake.
+func cpuFeatures(list, target string) (cpu.Features, error) {
+	of, err := build.ParseTarget(target)
+	if err != nil {
+		return 0, err
+	}
 	if list == "native" {
+		if of.Processor != runtime.GOARCH {
+			return 0, errors.New(tagNativeCPU, "-cpu native is what the processor of this machine has, and the program is for another one", "target", of.String())
+		}
 		return cpu.Host()
 	}
 	f, unknown := cpu.Parse(list)
 	if len(unknown) > 0 {
 		return 0, errors.New(tagUnknownFeature, "-cpu has a list of features with commas between them, or native", "unknown", unknown[0], "known", cpu.Known())
 	}
-	return f.On(runtime.GOARCH), nil
+	return f.On(of.Processor), nil
 }
 
 // freestandingFlags checks the flags of a program without an operating system
@@ -462,6 +472,9 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) (int, 
 	if err := sayBackend(fs, opts, stderr); err != nil {
 		return exitError, err
 	}
+	if opts.Runner, err = opts.FindRunner(fs.Lookup("exec").Value.String(), exec.LookPath); err != nil {
+		return exitError, err
+	}
 
 	work, err := os.MkdirTemp("", "varemara-run-")
 	if err != nil {
@@ -475,14 +488,14 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) (int, 
 
 	file := fs.Lookup("coverprofile").Value.String()
 	if file == "" {
-		return runProgram(ctx, opts.Output, "", programArgs, nil, stdout, stderr)
+		return runProgramWith(ctx, opts.Runner, opts.Output, "", programArgs, nil, nil, stdout, stderr)
 	}
 	profile, err := newCoverOutput(file)
 	if err != nil {
 		return exitError, err
 	}
 	defer profile.discard()
-	code, err := runProgram(ctx, opts.Output, "", programArgs, coverEnv(nil, profile.file()), stdout, stderr)
+	code, err := runProgramWith(ctx, opts.Runner, opts.Output, "", programArgs, coverEnv(nil, profile.file()), nil, stdout, stderr)
 	if err != nil {
 		return code, err
 	}
@@ -521,14 +534,14 @@ func coverEnv(env []string, file string) []string {
 // meanwhile is in session.pass. It fails with the tag ProgramStartFailed when the
 // program cannot be started, and with build.TagStopped when a signal came before.
 func runProgram(ctx context.Context, path, dir string, args, env []string, stdout, stderr io.Writer) (int, error) {
-	return runProgramWith(ctx, path, dir, args, env, nil, stdout, stderr)
+	return runProgramWith(ctx, build.Runner{}, path, dir, args, env, nil, stdout, stderr)
 }
 
-// runProgramWith is runProgram for a program that is given open files
-// besides the standard three: the first of extra is its file descriptor 3,
-// and so on.
-func runProgramWith(ctx context.Context, path, dir string, args, env []string, extra []*os.File, stdout, stderr io.Writer) (int, error) {
-	cmd := programCommand(path, dir, args, env, stdout, stderr)
+// runProgramWith is runProgram for a program that the runner starts, and that is
+// given open files besides the standard three: the first of extra is its file
+// descriptor 3, and so on.
+func runProgramWith(ctx context.Context, runner build.Runner, path, dir string, args, env []string, extra []*os.File, stdout, stderr io.Writer) (int, error) {
+	cmd := programCommand(runner, path, dir, args, env, stdout, stderr)
 	cmd.ExtraFiles = extra
 	if err := start(ctx, cmd); err != nil {
 		return exitError, err
@@ -538,9 +551,15 @@ func runProgramWith(ctx context.Context, path, dir string, args, env []string, e
 }
 
 // programCommand is the command that runProgram and runProgramGroup start.
-func programCommand(path, dir string, args, env []string, stdout, stderr io.Writer) *exec.Cmd {
-	cmd := exec.Command(path, args...)
+func programCommand(runner build.Runner, path, dir string, args, env []string, stdout, stderr io.Writer) *exec.Cmd {
+	cmd := runner.Start(path, args...)
 	cmd.Dir = dir
+	if len(runner.Env) > 0 {
+		if env == nil {
+			env = os.Environ()
+		}
+		env = append(slices.Clip(env), runner.Env...)
+	}
 	cmd.Env = env
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = stdout
@@ -572,4 +591,5 @@ const (
 	tagCheckedClash       = "CheckedClash"
 	tagUnknownFeature     = "UnknownFeature"
 	tagUnknownProfile     = "UnknownProfile"
+	tagNativeCPU          = "NativeCPU"
 )
