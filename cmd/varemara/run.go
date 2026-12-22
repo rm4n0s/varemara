@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"runtime"
 	"sort"
 	"strings"
 
@@ -91,19 +90,12 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 	case "stack":
 		return cmdStack(rest, stdout, stderr)
 	case "version":
-		return exitOK, cmdVersion(stdout)
+		return exitOK, cmdVersion(rest, stdout)
 	}
 	if code, ok, err := runTool(tools, args[0], rest, stdout, stderr); ok {
 		return code, err
 	}
 	return exitError, errors.New(tagUnknownCommand, "unknown command", "command", args[0])
-}
-
-func cmdVersion(stdout io.Writer) error {
-	if _, err := fmt.Fprintf(stdout, "varemara %s\nbackends and their targets:\n"+backends, version, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
-		return errors.NewErr(tagOutputWriteFailed, err)
-	}
-	return nil
 }
 
 const (

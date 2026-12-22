@@ -307,8 +307,8 @@ func entryName(opts Options, path, id string) string {
 
 // compilerID returns what tells this compiler, with the standard library
 // inside it, from any other: the number that the Go command gives to what it
-// built, or the hash of the executable. It returns "" when neither can be
-// read.
+// built, or scripts/build.sh to a compiler of a commit, or the hash of the
+// executable. It returns "" when neither can be read.
 func compilerID() string {
 	path, err := os.Executable()
 	if err != nil {

@@ -2702,7 +2702,7 @@ clang-tidy 23.1.6: the C of 607 programs, 0 findings
 A directory without a `vare.mod` is a module with the name of the directory (§4.1), which a trace prints (§9.3): the name of that one directory is then an input, and the place where it lies is not.<!--VR-3263-->
 
 - The native backend writes the same executable, byte for byte.<!--VR-2099 native--> The C backend writes the same C file, and passes the C compiler what it needs to do the same (`-ffile-prefix-map`);<!--VR-2100 c--> the C compiler runs in the directory of the file that it compiles, so that no name given to it has a directory (a sanitizer writes that name into the program), and is told to write the work directory of the build as `.` and the one of a package by its place in the module, as the lines of Varemara are named (§25.5);<!--VR-3264 c--> the executable is then the same as far as that C compiler repeats itself, which the tests check for the gcc and clang of the machine.<!--VR-2101 c-->
-- The compiler itself is built by `scripts/build.sh`, which gives the same bytes from the same commit and the same Go toolchain in any directory.<!--VR-2102 front-->
+- The compiler itself is built by `scripts/build.sh`, which gives the same bytes from the same commit and the same Go toolchain in any directory.<!--VR-2102 front--> It sets every setting of Go that changes the bytes, whatever the environment has for it, uses the toolchain that it is given and no other (`GO`, the Go command, and `GCFLAGS`, flags for Go's compiler, are its two variables), and writes the commit into the compiler itself: what Go writes about a commit (`-buildvcs`) has the nearest tag in it, so a clone without the tags would give other bytes.<!--VR-3266 front-->
 
 **The compiler says what built it:**
 
@@ -2717,6 +2717,9 @@ backends and their targets:
   native: linux/amd64, freestanding/amd64
   c (through gcc or clang): linux/amd64, freestanding/amd64
 ```
+
+- The hash of the library is the SHA-256 over, for each file that the compiler carries in the order of its path, byte by byte: the path, a zero byte, the length of the file in decimal digits, a zero byte, and the bytes of the file.<!--VR-3267 front-->
+- The line `commit` ends with `(with changes)` when a file of the tree was not the one of the commit, or was not in it. A compiler that something else than the script built says `commit: unknown (not built by scripts/build.sh)`.<!--VR-3268 front-->
 
 **A build writes down what it was made of.** `-manifest <file>` writes every input with its hash, the flags, the tools and the outputs, as JSON with sorted keys and without a time, so that the manifest is the same when the build is.<!--VR-2103 front--> `varemara manifest check <file>` builds again and says what differs.<!--VR-2104 front-->
 

@@ -1,0 +1,125 @@
+Step 32.2: the same compiler from the same commit, and what built it
+====================================================================
+
+1. The tests:
+
+   --- PASS: TestBuildScript
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+   --- PASS: TestEmbedList
+   --- PASS: TestEmbeddedFiles
+   --- PASS: TestHash
+   --- PASS: TestHashErrors
+   ok  	github.com/rm4n0s/varemara/std
+   --- PASS: TestVersionWriteFailure
+   --- PASS: TestVersionVerbose
+   --- PASS: TestVersionUsage
+   --- PASS: TestStamp
+       --- PASS: TestStamp/the_script
+       --- PASS: TestStamp/the_script,_with_a_changed_file
+       --- PASS: TestStamp/the_script,_without_a_repository
+       --- PASS: TestStamp/the_script,_with_flags_for_the_compiler_of_Go
+       --- PASS: TestStamp/go_build
+       --- PASS: TestStamp/no_information
+   ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+2. The commit before this step in two clones, one of them without the tags and
+   with an empty cache of Go, with scripts/build.sh of this step as a commit on it:
+
+   01f94c020423b23ca4a252c29bb980cdbe70a20eb4fe75baf5672a2eba013dc7  a
+   01f94c020423b23ca4a252c29bb980cdbe70a20eb4fe75baf5672a2eba013dc7  b
+
+   $ ./a version -v
+   varemara 0.11.1
+   commit: 91365bd0f16eac3a002d6cae7be43b2b2bfd9fcd (no changes)
+   built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
+   this file: sha256 01f94c020423b23ca4a252c29bb980cdbe70a20eb4fe75baf5672a2eba013dc7
+   library: sha256 dde19df991bed5ff9085c042accc82eb82dd175656d8f17d5eac1215df4b77ee (std, inside the compiler)
+   backends and their targets:
+     native: linux/amd64, freestanding/amd64
+     c (through gcc or clang): linux/amd64, freestanding/amd64
+
+3. The same two clones with the command of the step (-buildvcs=true, -buildid=):
+
+   d22b36d29e15bd3ba250f355200deacea2e1ca68cacf64ab3c638a026a8b3c5b  c
+   005061831b9f5dc463ed6ef4f76f2639b62e7dc8adc413c559f555ee79417b55  d
+   c:  mod github.com/rm4n0s/varemara v0.98.7 
+   d:  mod github.com/rm4n0s/varemara v0.0.0-20261222171845-91365bd0f16e 
+
+4. Changes that a test must notice, each taken back afterwards:
+
+   a) the paths of the build stay in the compiler
+   scripts/build.sh
+     - build -trimpath -buildvcs=false
+     + build -buildvcs=false
+   $ go test ./internal/e2e -run TestBuildScript -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestBuildScript 
+          buildscript_test.go:73: the two builds of one commit differ:
+          buildscript_test.go:76: the compiler has the directory that it was built in
+          buildscript_test.go:94: built with: "go1.27.3 linux/amd64, -ldflags=-buildid=scripts/build.sh/9b04a26ac9ba1fb67ba1a3c2a80ae2563649be92/go1.27.3/linux/amd64/e3b0c44298fc1c14 -X main.builtBy=scripts/build.sh -X main.co
+
+   b) the flags of the user stay
+   scripts/build.sh
+     - GOWORK=off GOFLAGS= GOEXP
+     + GOWORK=off GOEXP
+   $ go test ./internal/e2e -run TestBuildScript -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestBuildScript 
+          buildscript_test.go:73: the two builds of one commit differ:
+
+   d) a changed file is not told
+   scripts/build.sh
+     - changes=yes
+     + changes=no
+   $ go test ./internal/e2e -run TestBuildScript -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestBuildScript 
+          buildscript_test.go:133: commit: "b0509e044cad8161ca27ff4177c8f36044649e91 (no changes)" of a tree with a changed file
+          buildscript_test.go:141: the cache has 1 programs after a build with another compiler, want 2
+
+   e) the build number does not say that the tree has changes
+   scripts/build.sh
+     - if [ "$changes" = no ]; then
+     + if true; then
+   $ go test ./internal/e2e -run TestBuildScript -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestBuildScript 
+          buildscript_test.go:141: the cache has 1 programs after a build with another compiler, want 2
+
+   f) the files are hashed in the order of the walk
+   std/embed.go
+     - slices.Sort(names)
+     + _ = slices.Sort[[]string]
+   $ go test ./std -run TestHash -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestHash 
+          embed_test.go:71: the hash is 304f8c172a004691d89d340c1ccbb0dbe29a7d91033ed37878861d5a58c423f5, want bcfaada8ced17d06f3e7a84df303ae8e13f4f1c68fa92e542601a2d6721816e1
+
+   g) the lengths are not hashed
+   std/embed.go
+     - strconv.Itoa(len(content))
+     + strconv.Itoa(0)
+   $ go test ./std -run TestHash -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestHash 
+          embed_test.go:71: the hash is fee44061ab909a65cffa66a48508dbab4daf4ea38bd09a23c9197349bf604751, want bcfaada8ced17d06f3e7a84df303ae8e13f4f1c68fa92e542601a2d6721816e1
+
+   h) a compiler of go build says its commit
+   cmd/varemara/version.go
+     - case s.builtBy == "":
+     + case s.builtBy == "" && s.commit == "":
+   $ go test ./cmd/varemara -run TestStamp|TestVersion -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestStamp 
+          --- FAIL: TestStamp/go_build 
+              version_test.go:92: commit: "3f2c (no changes)", want "unknown (not built by scripts/build.sh)"
+
+   c) Go writes the commit, as the step has it (the first form of the test had a tag that Go does not take for a version, and did not notice)
+   scripts/build.sh
+     - -buildvcs=false
+     + -buildvcs=true
+   $ go test ./internal/e2e -run TestBuildScript -count=1
+   the test fails (exit code 1)
+      --- FAIL: TestBuildScript 
+          buildscript_test.go:73: the two builds of one commit differ:
+

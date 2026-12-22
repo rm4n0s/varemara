@@ -8355,3 +8355,15 @@ A debugger that is started somewhere else than in the directory of the module no
 - **A difference between two executables of a C compiler fails the test when the compiler repeats itself in one place.** The step says that such a difference does not fail; SPEC §22.12 says that the executable is the same as far as the C compiler repeats itself. So the test asks the compiler a third time, in the first place: only a compiler that writes other bytes there too is excused. gcc and clang of this machine repeat themselves for every program.
 
 **If you choose otherwise.** `-Wdate-time` and an empty environment for the C compiler are a line each in `RunCC`.
+
+## 1303. What `scripts/build.sh` tells the compiler, and how (2026-12-22, step 32.2)
+
+**The question.** The step builds with `-buildvcs=true`, reads the commit from what Go then writes into the file, and sets an empty build number (`-buildid=`). Two clones of one commit gave other bytes that way: since Go 1.24 `-buildvcs` also writes a version of the module made from the nearest tag, so a clone without the tags, or with the last commit alone, or one made before the tag of the release, is another compiler. And the cache of programs (SPEC §16.2) tells one compiler from another by the build number, and hashes the whole file when there is none: 0.1 seconds in place of 0.01 for a program that did not change, on this machine beside other work.
+
+**What I chose.**
+- **The script asks git itself** and hands the commit, and whether the tree has changes, to the linker (`-X main.commit`, `-X main.changes`, beside `-X main.builtBy`), with `-buildvcs=false`.
+- **The build number is `scripts/build.sh/<commit>/<version of Go>/<system>/<processor>/<hash of GCFLAGS>`** for a tree without changes: the same whenever the bytes are. A tree with changes has none, and there the cache hashes the file.
+- **Every setting of Go that changes the bytes is set by the script** (`GOFLAGS`, `GOEXPERIMENT`, `GOAMD64`, `GOARM64`, `GOFIPS140`, `GOWORK`, what `go env -w` keeps), and `GOTOOLCHAIN=local` takes the toolchain that was named: none is fetched.
+- **The constant `version` stays in `cmd/varemara/run.go`**, where the steps that set it look for it; `version.go` has the command.
+
+**If you choose otherwise.** The flags stand in the last lines of the script. With `-buildvcs=true`, `docs/RELEASING.md` would have to say that a release is checked in a clone with all tags.

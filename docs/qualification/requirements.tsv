@@ -3429,3 +3429,6 @@ VR-3262	16.1	front	in force	`CC` | the compiler | the C compiler, when `-cc` doe
 VR-3263	22.12	both	in force	the name of that one directory is then an input, and the place where it lies is not.
 VR-3264	22.12	c	in force	the C compiler runs in the directory of the file that it compiles, so that no name given to it has a directory (a sanitizer writes that name into the program), and is told to write the work directory of the build as `.` and the one of a package by its place in the module, as the lines of Varemara are named (§25.5);
 VR-3265	25.5	both	in force	two modules may have a file with one name, and the directory of the program has neither.
+VR-3266	22.12	front	in force	what Go writes about a commit (`-buildvcs`) has the nearest tag in it, so a clone without the tags would give other bytes.
+VR-3267	22.12	front	in force	The hash of the library is the SHA-256 over, for each file that the compiler carries in the order of its path, byte by byte: the path, a zero byte, the length of the file in decimal digits, a zero byte, and the bytes of the file.
+VR-3268	22.12	front	in force	The line `commit` ends with `(with changes)` when a file of the tree was not the one of the commit, or was not in it. A compiler that something else than the script built says `commit: unknown (not built by scripts/build.sh)`.
