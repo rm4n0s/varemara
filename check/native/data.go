@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/rm4n0s/varemara/check/lowered"
+	"github.com/rm4n0s/varemara/check/meaning"
 )
 
 // A Table is what the validator says of constant bytes or of a variable: of the
@@ -118,7 +119,7 @@ func encode(img *Image, b []byte, e *lowered.Expr) string {
 		}
 	case lowered.Zero:
 	case lowered.FuncAddr:
-		return address(symbol(e.Func))
+		return address(meaning.Symbol(e.Func))
 	case lowered.DataAddr:
 		return address(e.Data.Name)
 	case lowered.AddressOf:

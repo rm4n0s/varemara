@@ -13,6 +13,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/check/c"
 	"github.com/rm4n0s/varemara/check/elf"
 	"github.com/rm4n0s/varemara/check/lowered"
 	"github.com/rm4n0s/varemara/check/native"
@@ -25,8 +26,8 @@ import (
 type tally struct {
 	mu                         sync.Mutex
 	programs, functions, shown int
-	tables, entries            int // all of them shown, or the test fails
-	instructions               int
+	tables, entries            int             // all of them shown, or the test fails
+	instructions               int             // or lines of C
 	taken                      map[string]bool // the functions that are taken as written
 }
 
@@ -94,6 +95,63 @@ func validate(t *testing.T, p *lowered.Program, file *elf.File) *native.Report {
 		t.Error(problem)
 	}
 	return r
+}
+
+// TestEveryC builds every test program and every example through C in the
+// checked mode, and demands that every function and every table of the C file is
+// shown. The C is the same for every C compiler.
+func TestEveryC(t *testing.T) {
+	testbuild.NeedNative(t)
+	testbuild.NeedTools(t, "gcc")
+	compiler := testbuild.Compiler(t)
+	sum := tally{taken: map[string]bool{}}
+	t.Cleanup(func() {
+		t.Logf("c: %d programs, %d lines of C", sum.programs, sum.instructions)
+		t.Logf("c: %d of %d functions shown, %d tables of data, %d entries", sum.shown, sum.functions, sum.tables, sum.entries)
+		t.Logf("c: taken as written: %s", strings.Join(slices.Sorted(maps.Keys(sum.taken)), ", "))
+	})
+	for _, dir := range testbuild.Programs(t) {
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			t.Parallel()
+			b := testbuild.Build(t, compiler, dir, append(testbuild.Flags(t, dir, false), "-backend", "c", "-cc", "gcc")...)
+			p := readBack(t, b.Lowered)
+			text, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := c.Check(p, string(text))
+			if err != nil {
+				appErr, _ := errors.FromError(err)
+				t.Fatalf("%v: %v", err, appErr.Metadata)
+			}
+			for i := range r.Functions {
+				if v := &r.Functions[i]; !v.Shown && !v.Taken {
+					t.Errorf("%s: %s", v.Function.Text, v.String())
+				}
+			}
+			for _, table := range r.Tables {
+				if !table.Shown {
+					t.Errorf("%s: %s", table.Name, table.Why)
+				}
+			}
+			for _, problem := range r.Problems {
+				t.Error(problem)
+			}
+			all, shown, taken := r.Count()
+			tables, _ := r.CountTables()
+			sum.mu.Lock()
+			defer sum.mu.Unlock()
+			sum.programs++
+			sum.instructions += bytes.Count(text, []byte("\n"))
+			sum.functions += all
+			sum.shown += shown
+			sum.tables += tables
+			sum.entries += r.Entries
+			for _, name := range taken {
+				sum.taken[name] = true
+			}
+		})
+	}
 }
 
 // readBack reads the lowered form from its file, and demands that it is the

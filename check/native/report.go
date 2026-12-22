@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/rm4n0s/varemara/check/lowered"
+	"github.com/rm4n0s/varemara/check/meaning"
 )
 
 // Report is what the validator says of a program.
@@ -67,10 +68,16 @@ func Check(low *lowered.Program, img *Image, o Options) *Report {
 // the lowered form has without a body, the values of C, and what the file has
 // besides.
 func (r *Report) Count() (all, shown int, taken []string) {
+	exported := map[string]bool{}
+	for i := range r.Functions {
+		exported[r.Functions[i].Function.Export] = true
+	}
 	for i := range r.Functions {
 		switch v := &r.Functions[i]; {
+		case v.Taken && v.Function.Extern != "" && exported[v.Function.Extern]:
+			// The program has its body, under another name.
 		case v.Taken:
-			taken = append(taken, symbol(v.Function))
+			taken = append(taken, meaning.Symbol(v.Function))
 		case v.Shown:
 			all, shown = all+1, shown+1
 		default:

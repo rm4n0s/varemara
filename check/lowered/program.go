@@ -4,6 +4,8 @@
 // which shares no code with the compiler that wrote the file.
 package lowered
 
+import "slices"
+
 // Kind says what a type is.
 type Kind uint8
 
@@ -95,7 +97,12 @@ func (t *Type) Address() bool { return t.Kind == Ptr || t.Kind == Pointer || t.K
 func (t *Type) Aggregate() bool { return t.Kind == Struct || t.Kind == Array }
 
 // Same says whether two types are one type.
-func Same(a, b *Type) bool {
+func Same(a, b *Type) bool { return same(a, b, nil) }
+
+// same is Same for types that may be parts of themselves: a slice whose elements
+// are such slices. The pairs that are being compared count as the same; if they
+// are not, another part of them says so.
+func same(a, b *Type, open [][2]*Type) bool {
 	if a == b {
 		return true
 	}
@@ -104,22 +111,26 @@ func Same(a, b *Type) bool {
 	}
 	switch a.Kind {
 	case Pointer:
-		return Same(a.Elem, b.Elem)
+		return same(a.Elem, b.Elem, open)
 	case Array:
-		return a.Len == b.Len && Same(a.Elem, b.Elem)
+		return a.Len == b.Len && same(a.Elem, b.Elem, open)
 	case Func:
-		if len(a.Params) != len(b.Params) || !Same(a.Result, b.Result) {
+		if len(a.Params) != len(b.Params) || !same(a.Result, b.Result, open) {
 			return false
 		}
 		for i := range a.Params {
-			if !Same(a.Params[i], b.Params[i]) {
+			if !same(a.Params[i], b.Params[i], open) {
 				return false
 			}
 		}
 		return true
 	case Struct:
 		x, y := a.Struct, b.Struct
-		return x.Of != nil && y.Of != nil && x.Dynamic == y.Dynamic && Same(x.Of, y.Of)
+		if x.Of == nil || y.Of == nil || x.Dynamic != y.Dynamic {
+			return false
+		}
+		pair := [2]*Type{a, b}
+		return slices.Contains(open, pair) || same(x.Of, y.Of, append(slices.Clone(open), pair))
 	default:
 		return false
 	}

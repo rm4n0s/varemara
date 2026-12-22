@@ -15,6 +15,7 @@ import (
 	"github.com/rm4n0s/varemara/check/elf"
 	"github.com/rm4n0s/varemara/check/faults"
 	"github.com/rm4n0s/varemara/check/lowered"
+	"github.com/rm4n0s/varemara/check/meaning"
 	"github.com/rm4n0s/varemara/check/testbuild"
 	"github.com/rm4n0s/varemara/check/x86"
 )
@@ -59,7 +60,7 @@ func allFaults(t *testing.T, p *lowered.Program, img *Image) {
 	t.Helper()
 	made, quiet := map[string]int{}, map[string]int{}
 	for _, f := range functions(p) {
-		name := symbol(f)
+		name := meaning.Symbol(f)
 		code, _ := img.Bytes(name)
 		addr, _ := img.Address(name)
 		insts, err := x86.DecodeAll(code, addr)
@@ -124,8 +125,8 @@ func reasons(t *testing.T, p *lowered.Program, img *Image, list []wrong) {
 			if f == nil {
 				t.Fatal("the program has no such function")
 			}
-			code, _ := img.Bytes(symbol(f))
-			addr, _ := img.Address(symbol(f))
+			code, _ := img.Bytes(meaning.Symbol(f))
+			addr, _ := img.Address(meaning.Symbol(f))
 			insts, err := x86.DecodeAll(code, addr)
 			if err != nil {
 				t.Fatal(err)
@@ -135,7 +136,7 @@ func reasons(t *testing.T, p *lowered.Program, img *Image, list []wrong) {
 				if x.Was != w.was && (!strings.HasSuffix(w.was, " ") || !strings.HasPrefix(x.Was, w.was)) || x.Is != w.is && x.Kind != w.is {
 					continue
 				}
-				v := Function(p, img.With(symbol(f), x.Code), f)
+				v := Function(p, img.With(meaning.Symbol(f), x.Code), f)
 				said += "\n" + v.String()
 				if v.Shown || !strings.Contains(v.Why, w.why) || !strings.Contains(v.Why, w.statement) {
 					continue

@@ -1,4 +1,4 @@
-package native
+package meaning
 
 import (
 	"math/big"
@@ -66,10 +66,10 @@ func valuesOf(t *lowered.Type, rnd *rand.Rand) []uint64 {
 }
 
 // try works out an operation of the lowered form on numbers.
-func try(e func(m *meaning, x, y *x86.Term) *x86.Term, x, y uint64) uint64 {
+func try(e func(m *Meaning, x, y *x86.Term) *x86.Term, x, y uint64) uint64 {
 	t := x86.NewTerms()
-	m := &meaning{t: t}
-	m.reset(0)
+	m := &Meaning{T: t}
+	m.Reset(0)
 	a, b := t.Start("x", 64), t.Start("y", 64)
 	return x86.Value(e(m, a, b), func(leaf *x86.Term, _ uint64) uint64 {
 		if leaf == a {
@@ -116,7 +116,7 @@ func TestIntegers(t *testing.T) {
 			e := &lowered.Expr{Op: lowered.Binary, Word: word, Type: result, X: &lowered.Expr{Type: of}, Y: &lowered.Expr{Type: of}}
 			for _, x := range valuesOf(of, rnd) {
 				for _, y := range valuesOf(of, rnd) {
-					got := try(func(m *meaning, a, b *x86.Term) *x86.Term { return m.binary(e, a, b) }, x, y)
+					got := try(func(m *Meaning, a, b *x86.Term) *x86.Term { return m.Binary(e, a, b) }, x, y)
 					if want := wrap(result, op(whole64(of, x), whole64(of, y))); got != want {
 						t.Fatalf("%s: %#x %s %#x is %#x, want %#x", name, x, word, y, got, want)
 					}
@@ -126,13 +126,13 @@ func TestIntegers(t *testing.T) {
 		for _, x := range valuesOf(of, rnd) {
 			n := whole64(of, x)
 			for word, want := range map[string]*big.Int{"neg": new(big.Int).Neg(n), "compl": new(big.Int).Not(n)} {
-				got := try(func(m *meaning, a, _ *x86.Term) *x86.Term { return m.onOne(of, word, a) }, x, 0)
+				got := try(func(m *Meaning, a, _ *x86.Term) *x86.Term { return m.OnOne(of, word, a) }, x, 0)
 				if got != wrap(of, want) {
 					t.Errorf("%s: %s(%#x) is %#x, want %#x", name, word, x, got, wrap(of, want))
 				}
 			}
 			for _, to := range integerTypes() {
-				got := try(func(m *meaning, a, _ *x86.Term) *x86.Term { return m.convert(types[to], of, a) }, x, 0)
+				got := try(func(m *Meaning, a, _ *x86.Term) *x86.Term { return m.Convert(types[to], of, a) }, x, 0)
 				if want := wrap(types[to], n); got != want {
 					t.Errorf("convert(%s, %#x) of %s is %#x, want %#x", to, x, name, got, want)
 				}
@@ -143,7 +143,7 @@ func TestIntegers(t *testing.T) {
 	for _, x := range valuesOf(types["uint64"], rnd) {
 		for _, y := range valuesOf(types["uint64"], rnd) {
 			want := new(big.Int).Mul(new(big.Int).SetUint64(x), new(big.Int).SetUint64(y))
-			if got := try(func(m *meaning, a, b *x86.Term) *x86.Term { return m.binary(high, a, b) }, x, y); got != want.Rsh(want, 64).Uint64() {
+			if got := try(func(m *Meaning, a, b *x86.Term) *x86.Term { return m.Binary(high, a, b) }, x, y); got != want.Rsh(want, 64).Uint64() {
 				t.Fatalf("%#x *high %#x is %#x, want %#x", x, y, got, want)
 			}
 		}

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/rm4n0s/varemara/check/lowered"
+	"github.com/rm4n0s/varemara/check/meaning"
 	"github.com/rm4n0s/varemara/check/x86"
 )
 
@@ -74,7 +75,7 @@ type stage struct {
 
 	// Of a region: where it starts, what it gets, and how many bytes have it.
 	from    *x86.Term
-	content whole
+	content meaning.Whole
 	next    int64
 
 	// Of a call.
@@ -95,8 +96,8 @@ type stage struct {
 
 // An argument is what a word of a call has to be.
 type argument struct {
-	value *x86.Term // a number, or where the result is wanted
-	copy  whole     // of a struct or an array: what lies at the address
+	value *x86.Term     // a number, or where the result is wanted
+	copy  meaning.Whole // of a struct or an array: what lies at the address
 	align int64
 	drop  bool // the address of a place of its own for a result that is not wanted
 }
@@ -105,14 +106,14 @@ type argument struct {
 // one instruction.
 type run struct {
 	c      *checker
-	m      meaning
+	m      meaning.Meaning
 	n      *node
 	stages []stage
 	cur    int
 	paths  []*path
 	p      *path
 	inst   *x86.Inst
-	allow  []whole // structs and arrays that the statement reads
+	allow  []meaning.Whole // structs and arrays that the statement reads
 	steps  int
 	start  bool // the code before the first statement, which fills the frame
 	why    string
@@ -209,21 +210,21 @@ func (p *path) get(lo, size int64) *x86.Term {
 
 // within says whether so many bytes at the address belong to a struct or an
 // array.
-func (r *run) within(w whole, addr *x86.Term, size int64) bool {
-	if w.zero || w.addr == nil {
+func (r *run) within(w meaning.Whole, addr *x86.Term, size int64) bool {
+	if w.Zero || w.Addr == nil {
 		return false
 	}
 	base, off := r.c.t.Split(addr)
-	of, from := r.c.t.Split(w.addr)
-	return base == of && off >= from && off+size <= from+w.size
+	of, from := r.c.t.Split(w.Addr)
+	return base == of && off >= from && off+size <= from+w.Size
 }
 
 // part is what a struct or an array has at some of its bytes.
-func (r *run) part(w whole, at int64, size int) *x86.Term {
-	if w.zero {
+func (r *run) part(w meaning.Whole, at int64, size int) *x86.Term {
+	if w.Zero {
 		return r.c.t.Num(0)
 	}
-	return r.c.t.Load(r.m.changes, r.c.t.Add(w.addr, r.m.num(at)), size)
+	return r.c.t.Load(r.m.Changes, r.c.t.Add(w.Addr, r.m.Num(at)), size)
 }
 
 // Load is part of x86.World.
@@ -244,7 +245,7 @@ func (r *run) Load(addr *x86.Term, size int) *x86.Term {
 		r.fail("reads %d bytes that the code did not keep: %s", size, r.text(addr))
 		return t.Undefined()
 	}
-	x := t.Load(r.m.changes, addr, size)
+	x := t.Load(r.m.Changes, addr, size)
 	s := r.stage()
 	if s != nil && s.kind == regionStage && s.next > 0 {
 		// The first bytes are written: only what is copied may still be read,
@@ -254,12 +255,12 @@ func (r *run) Load(addr *x86.Term, size int) *x86.Term {
 		}
 		return x
 	}
-	if _, read := r.m.reads[x]; !read && s != nil && s.kind == atomicStage && addr == s.addr && size == s.size {
+	if _, read := r.m.Reads[x]; !read && s != nil && s.kind == atomicStage && addr == s.addr && size == s.size {
 		return r.atomicLoad(s)
 	}
-	if _, read := r.m.reads[x]; read {
-		r.m.reads[x] = true
-	} else if !slices.ContainsFunc(r.allow, func(w whole) bool { return r.within(w, addr, int64(size)) }) {
+	if _, read := r.m.Reads[x]; read {
+		r.m.Reads[x] = true
+	} else if !slices.ContainsFunc(r.allow, func(w meaning.Whole) bool { return r.within(w, addr, int64(size)) }) {
 		r.fail("reads memory that the lowered form does not read: %s", r.text(x))
 	}
 	return x
@@ -312,19 +313,19 @@ func (r *run) Store(addr, value *x86.Term, size int) {
 // inOrder says whether the next bytes of the region are the ones at the
 // address.
 func (r *run) inOrder(s *stage, addr *x86.Term, size int64) bool {
-	if want := r.c.t.Add(s.from, r.m.num(s.next)); addr != want {
+	if want := r.c.t.Add(s.from, r.m.Num(s.next)); addr != want {
 		r.fail("writes to %s, and the lowered form to %s", r.text(addr), r.text(want))
 		return false
 	}
-	if s.next+size > s.content.size {
-		r.fail("writes %d bytes too many", s.next+size-s.content.size)
+	if s.next+size > s.content.Size {
+		r.fail("writes %d bytes too many", s.next+size-s.content.Size)
 		return false
 	}
 	return true
 }
 
 func (r *run) wrote(s *stage, size int64) {
-	if s.next += size; s.next == s.content.size {
+	if s.next += size; s.next == s.content.Size {
 		r.done()
 	}
 }
@@ -336,7 +337,7 @@ func (r *run) Copy(to, from, count *x86.Term) {
 		r.fail("copies a number of bytes that is not known: %s", r.text(count))
 		return
 	}
-	r.block(to, ok, whole{addr: from, size: ok})
+	r.block(to, ok, meaning.Whole{Addr: from, Size: ok})
 }
 
 // Fill is part of x86.World.
@@ -346,26 +347,26 @@ func (r *run) Fill(to, value, count *x86.Term) {
 		r.fail("fills %s bytes with %s", r.text(count), r.text(value))
 		return
 	}
-	r.block(to, size, whole{zero: true, size: size})
+	r.block(to, size, meaning.Whole{Zero: true, Size: size})
 }
 
 // block is a copy, or zeros, in one instruction.
-func (r *run) block(to *x86.Term, size int64, content whole) {
-	if !content.zero {
-		if at, _ := r.place(content.addr, size); at != memory {
-			r.fail("copies from a place that the code keeps for itself: %s", r.text(content.addr))
+func (r *run) block(to *x86.Term, size int64, content meaning.Whole) {
+	if !content.Zero {
+		if at, _ := r.place(content.Addr, size); at != memory {
+			r.fail("copies from a place that the code keeps for itself: %s", r.text(content.Addr))
 			return
 		}
-		if !slices.ContainsFunc(r.allow, func(w whole) bool { return r.within(w, content.addr, size) }) {
-			r.fail("copies memory that the lowered form does not read: %s", r.text(content.addr))
+		if !slices.ContainsFunc(r.allow, func(w meaning.Whole) bool { return r.within(w, content.Addr, size) }) {
+			r.fail("copies memory that the lowered form does not read: %s", r.text(content.Addr))
 			return
 		}
 	}
 	at, off := r.place(to, size)
 	switch at {
 	case kept:
-		c := chunk{lo: off, size: size, from: content.addr}
-		if content.zero {
+		c := chunk{lo: off, size: size, from: content.Addr}
+		if content.Zero {
 			c.value = r.c.t.Num(0)
 		}
 		r.p.put(c)
@@ -383,13 +384,13 @@ func (r *run) block(to *x86.Term, size int64, content whole) {
 	if !r.inOrder(s, to, size) {
 		return
 	}
-	if content.zero != s.content.zero {
+	if content.Zero != s.content.Zero {
 		r.fail("writes a copy in place of zeros, or zeros in place of a copy")
 		return
 	}
-	if !content.zero {
-		if want := r.c.t.Add(s.content.addr, r.m.num(s.next)); content.addr != want {
-			r.fail("copies from %s, and the lowered form from %s", r.text(content.addr), r.text(want))
+	if !content.Zero {
+		if want := r.c.t.Add(s.content.Addr, r.m.Num(s.next)); content.Addr != want {
+			r.fail("copies from %s, and the lowered form from %s", r.text(content.Addr), r.text(want))
 			return
 		}
 	}
@@ -402,12 +403,12 @@ func (r *run) Wrong(why string) { r.fail("%s", why) }
 // Divide is part of x86.World: a division is one that the lowered form does, so
 // that the processor does not refuse it.
 func (r *run) Divide(op x86.TermOp, x, by *x86.Term) {
-	if !slices.Contains(r.m.divisions, division{op, x, by}) {
+	if !slices.Contains(r.m.Divisions, meaning.Division{Op: op, X: x, By: by}) {
 		r.fail("divides %s by %s, and the lowered form does not", r.text(x), r.text(by))
 		return
 	}
 	if op == x86.SignedQuotient {
-		minus := r.c.t.Compare(x86.Same, by, r.m.num(-1))
+		minus := r.c.t.Compare(x86.Same, by, r.m.Num(-1))
 		if minus != r.c.t.Num(0) && !slices.Contains(r.p.choices, choice{minus, false}) {
 			r.fail("divides by a number that may be -1: %s", r.text(by))
 		}
@@ -420,18 +421,18 @@ func (r *run) done() {
 	s := r.stage()
 	switch s.kind {
 	case writeStage, regionStage, callStage, atomicStage, branchStage, returnStage:
-		for x, seen := range r.m.reads {
+		for x, seen := range r.m.Reads {
 			if !seen {
 				r.fail("does not read what the lowered form reads: %s", r.text(x))
 			}
 		}
-		clear(r.m.reads)
+		clear(r.m.Reads)
 	}
 	if s.kind == writeStage || s.kind == regionStage || s.kind == callStage || s.kind == atomicStage {
 		if !r.start {
-			r.m.changes++
+			r.m.Changes++
 			r.allow = nil
-			r.m.divisions = nil
+			r.m.Divisions = nil
 		}
 	}
 	r.cur++
@@ -444,7 +445,7 @@ func (r *run) settled() {
 	switch {
 	case len(r.paths) > 0 || len(r.p.choices) > 0:
 		r.fail("the ways through a statement do not come together")
-	case s.Regs[x86.RSP] != c.t.Add(c.fp, r.m.num(-c.size)):
+	case s.Regs[x86.RSP] != c.t.Add(c.fp, r.m.Num(-c.size)):
 		r.fail("the stack pointer is %s between two statements", r.text(s.Regs[x86.RSP]))
 	case s.Regs[x86.RBP] != c.fp:
 		r.fail("the frame pointer is %s between two statements", r.text(s.Regs[x86.RBP]))
@@ -561,9 +562,9 @@ func (r *run) call() {
 	} else {
 		target = p.s.Regs[a.Reg]
 	}
-	if at, ok := r.c.img.Address("vr_cpu_features"); ok && target == t.Num(at) && r.m.features != nil {
+	if at, ok := r.c.img.Address("vr_cpu_features"); ok && target == t.Num(at) && r.m.Features != nil {
 		r.callerSaved()
-		p.s.Regs[x86.RAX] = r.m.features
+		p.s.Regs[x86.RAX] = r.m.Features
 		p.pc++
 		return
 	}
@@ -638,12 +639,12 @@ func (r *run) argument(w *word, a *argument, stack int64, spans *[]chunk) {
 		return
 	}
 	// The address of a copy, or of a place for a result that is not wanted.
-	at, off := r.place(got, a.copy.size)
+	at, off := r.place(got, a.copy.Size)
 	if at != kept || off < -r.c.size+stack || off%a.align != 0 || a.align > 16 && !r.c.fr.wide {
 		r.fail("%s of the call is no address of a place of its own: %s", what, r.text(got))
 		return
 	}
-	mine := chunk{lo: off, size: a.copy.size}
+	mine := chunk{lo: off, size: a.copy.Size}
 	for i, o := range *spans {
 		if o.lo < 0 && o.lo < mine.lo+mine.size && mine.lo < o.lo+o.size && (a.drop || i < len(*spans)-1 && r.stage().args[i].drop) {
 			r.fail("%s of the call lies over another argument", what)
@@ -653,7 +654,7 @@ func (r *run) argument(w *word, a *argument, stack int64, spans *[]chunk) {
 	if a.drop {
 		return
 	}
-	for done := int64(0); done < a.copy.size; {
+	for done := int64(0); done < a.copy.Size; {
 		i := slices.IndexFunc(p.kept, func(k chunk) bool { return k.lo == off+done })
 		if i < 0 {
 			r.fail("%s of the call is not copied from byte %d on", what, done)
@@ -662,11 +663,11 @@ func (r *run) argument(w *word, a *argument, stack int64, spans *[]chunk) {
 		k := p.kept[i]
 		good := false
 		switch {
-		case done+k.size > a.copy.size:
+		case done+k.size > a.copy.Size:
 		case k.from != nil:
-			good = !a.copy.zero && k.from == t.Add(a.copy.addr, r.m.num(done))
+			good = !a.copy.Zero && k.from == t.Add(a.copy.Addr, r.m.Num(done))
 		case k.value != nil && k.size > 8:
-			good = a.copy.zero
+			good = a.copy.Zero
 		case k.value != nil:
 			good = k.value == r.part(a.copy, done, int(k.size))
 		}
@@ -712,8 +713,8 @@ func (r *run) ret() {
 func (c *checker) calledName(x *x86.Term) string {
 	if x.Op == x86.Number {
 		for _, f := range c.low.Functions {
-			if at, ok := c.img.Address(symbol(f)); ok && at == x.Num {
-				return symbol(f)
+			if at, ok := c.img.Address(meaning.Symbol(f)); ok && at == x.Num {
+				return meaning.Symbol(f)
 			}
 		}
 	}

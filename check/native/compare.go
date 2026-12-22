@@ -7,6 +7,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/check/lowered"
+	"github.com/rm4n0s/varemara/check/meaning"
 	"github.com/rm4n0s/varemara/check/x86"
 )
 
@@ -123,7 +124,7 @@ func Function(low *lowered.Program, img *Image, f *lowered.Function) Verdict {
 // decode reads the code of the function: every byte belongs to an instruction
 // of the model, and every jump leads to the start of one.
 func (c *checker) decode() (uint64, string) {
-	name := symbol(c.f)
+	name := meaning.Symbol(c.f)
 	code, ok := c.img.Bytes(name)
 	if !ok || len(code) == 0 {
 		return 0, "the program has no code of the name " + name
@@ -172,6 +173,25 @@ func (c *checker) block(addr uint64) int {
 		}
 	}
 	return n
+}
+
+// meaning is what the lowered form means with the places of the frame and the
+// addresses of the program.
+func (c *checker) meaning() meaning.Meaning {
+	t := c.t
+	return meaning.Meaning{
+		T: t,
+		Local: func(v *lowered.Local) *x86.Term {
+			if v.Param {
+				return t.Add(c.fp, t.Num(uint64(c.fr.params[v.Index])))
+			}
+			return t.Add(c.fp, t.Num(uint64(c.fr.vars[v.Index])))
+		},
+		Name: func(name string) (*x86.Term, bool) {
+			at, ok := c.img.Address(name)
+			return t.Num(at), ok
+		},
+	}
 }
 
 // prologue compares the start of the function with the start that the shapes
@@ -271,21 +291,21 @@ func (c *checker) prologue() *run {
 	p.kept = slices.Clone(c.above)
 	place := func(off int64) *x86.Term { return t.Add(c.fp, t.Num(uint64(off))) }
 	r.p = p
-	r.m = meaning{t: t, img: c.img, fp: c.fp, fr: c.fr}
-	r.m.reset(0)
+	r.m = c.meaning()
+	r.m.Reset(0)
 	for i, w := range c.fr.words {
 		r.stages = append(r.stages, stage{kind: writeStage, addr: place(w.offset), value: came[i], size: 8})
 	}
 	for i, w := range c.fr.words {
 		if w.param >= 0 && w.typ.Aggregate() {
 			size := w.typ.Size()
-			from := whole{addr: came[i], size: size}
+			from := meaning.Whole{Addr: came[i], Size: size}
 			r.allow = append(r.allow, from)
 			r.stages = append(r.stages, region(place(c.fr.params[w.param]), from))
 		}
 	}
 	if size := c.fr.copies - c.fr.end; size > 0 {
-		r.stages = append(r.stages, region(place(c.fr.end), whole{zero: true, size: size}))
+		r.stages = append(r.stages, region(place(c.fr.end), meaning.Whole{Zero: true, Size: size}))
 	}
 	r.exec()
 	if r.why == "" {
@@ -304,8 +324,8 @@ func (c *checker) prologue() *run {
 func (c *checker) node(at step) *run {
 	t := c.t
 	r := &run{c: c, n: at.n}
-	r.m = meaning{t: t, img: c.img, fp: c.fp, fr: c.fr}
-	r.m.reset(0)
+	r.m = c.meaning()
+	r.m.Reset(0)
 	p := &path{pc: at.pc, kept: slices.Clone(c.above)}
 	p.s = c.entry
 	for _, reg := range []x86.Reg{x86.RAX, x86.RCX, x86.RDX, x86.RSI, x86.RDI, x86.R8, x86.R9, x86.R10, x86.R11} {
@@ -318,8 +338,8 @@ func (c *checker) node(at step) *run {
 		r.inst = &c.insts[at.pc]
 	}
 	r.expect()
-	if r.m.missing != "" {
-		r.fail("the program has no name %s", r.m.missing)
+	if r.m.Missing != "" {
+		r.fail("the program has no name %s", r.m.Missing)
 	}
 	r.exec()
 	if r.why != "" || at.n.kind != doNode {
@@ -335,7 +355,7 @@ func (c *checker) node(at step) *run {
 }
 
 // region is the stage of storing a struct, an array or zeros at an address.
-func region(at *x86.Term, content whole) stage {
+func region(at *x86.Term, content meaning.Whole) stage {
 	return stage{kind: regionStage, from: at, content: content}
 }
 
@@ -351,7 +371,7 @@ func (r *run) expect() {
 		}
 		r.stages = []stage{{kind: returnStage}}
 	case branchNode:
-		r.stages = []stage{{kind: branchStage, value: m.value(n.s.Value)}}
+		r.stages = []stage{{kind: branchStage, value: m.Value(n.s.Value)}}
 	case returnNode:
 		r.expectReturn(n.s)
 	case panicNode:
@@ -360,12 +380,12 @@ func (r *run) expect() {
 		switch s := n.s; s.Op {
 		case lowered.Assign:
 			if s.Place.Type.Aggregate() {
-				content := m.all(s.Value)
+				content := m.All(s.Value)
 				r.allow = append(r.allow, content)
-				r.stages = []stage{region(m.address(s.Place), content)}
+				r.stages = []stage{region(m.Address(s.Place), content)}
 				return
 			}
-			r.stages = []stage{r.write(s.Place, m.value(s.Value))}
+			r.stages = []stage{r.write(s.Place, m.Value(s.Value))}
 		case lowered.Call:
 			r.expectCall(s)
 		default:
@@ -375,7 +395,7 @@ func (r *run) expect() {
 }
 
 func (r *run) write(place *lowered.Expr, value *x86.Term) stage {
-	return stage{kind: writeStage, addr: r.m.address(place), value: value, size: int(place.Type.Size())}
+	return stage{kind: writeStage, addr: r.m.Address(place), value: value, size: int(place.Type.Size())}
 }
 
 func (r *run) expectReturn(s *lowered.Stmt) {
@@ -383,11 +403,11 @@ func (r *run) expectReturn(s *lowered.Stmt) {
 	switch {
 	case s.Value == nil || s.Value.Type.Size() == 0:
 	case s.Value.Type.Aggregate():
-		content := r.m.all(s.Value)
+		content := r.m.All(s.Value)
 		r.allow = append(r.allow, content)
 		r.stages = append(r.stages, region(r.c.result, content))
 	default:
-		end.value, end.float = r.m.value(s.Value), s.Value.Type.Float()
+		end.value, end.float = r.m.Value(s.Value), s.Value.Type.Float()
 	}
 	r.stages = append(r.stages, end)
 }
@@ -399,15 +419,15 @@ func (r *run) arguments(list []word, args []*lowered.Expr, result *lowered.Expr)
 		align := w.typ.Align()
 		switch {
 		case w.param < 0 && result != nil:
-			out = append(out, argument{value: r.m.address(result)})
+			out = append(out, argument{value: r.m.Address(result)})
 		case w.param < 0:
-			out = append(out, argument{copy: whole{size: w.typ.Size()}, align: align, drop: true})
+			out = append(out, argument{copy: meaning.Whole{Size: w.typ.Size()}, align: align, drop: true})
 		case w.typ.Aggregate():
-			content := r.m.all(args[w.param])
+			content := r.m.All(args[w.param])
 			r.allow = append(r.allow, content)
 			out = append(out, argument{copy: content, align: align})
 		default:
-			out = append(out, argument{value: r.m.value(args[w.param])})
+			out = append(out, argument{value: r.m.Value(args[w.param])})
 		}
 	}
 	return out
@@ -416,7 +436,7 @@ func (r *run) arguments(list []word, args []*lowered.Expr, result *lowered.Expr)
 func (r *run) expectCall(s *lowered.Stmt) {
 	m, t := &r.m, r.c.t
 	ft := s.Value.Type
-	call := stage{kind: callStage, callee: m.value(s.Value), words: words(ft), float: ft.Result.Float()}
+	call := stage{kind: callStage, callee: m.Value(s.Value), words: words(ft), float: ft.Result.Float()}
 	call.args = r.arguments(call.words, s.Args, s.Place)
 	if s.Place == nil || ft.Result.Aggregate() {
 		r.stages = []stage{call}
@@ -426,34 +446,21 @@ func (r *run) expectCall(s *lowered.Stmt) {
 	r.stages = []stage{call, r.write(s.Place, call.result)}
 }
 
-// context is the variable that holds the pointer to the context, or nil.
-func context(f *lowered.Function) *lowered.Local {
-	if f.Context != nil {
-		return f.Context
-	}
-	if len(f.Params) > 0 {
-		if t := f.Params[0].Type; t.Kind == lowered.Pointer && t.Elem.Kind == lowered.Struct && t.Elem.Struct.Name == "Context" && t.Elem.Struct.Builtin {
-			return f.Params[0]
-		}
-	}
-	return nil
-}
-
 func (r *run) expectPanic(s *lowered.Stmt) {
 	trap := stage{kind: trapStage}
-	ctx, check := context(r.c.f), r.c.low.Check
+	ctx, check := meaning.Context(r.c.f), r.c.low.Check
 	if ctx == nil || check == nil {
 		r.stages = []stage{trap}
 		return
 	}
 	m, t := &r.m, r.c.t
 	kind := slices.Index(lowered.PanicKinds(), s.Word) + 1
-	call := stage{kind: callStage, callee: m.name(symbol(check)), words: words(check.Type)}
-	values := []*x86.Term{m.value(&lowered.Expr{Op: lowered.LocalVar, Type: ctx.Type, Local: ctx}), t.Num(uint64(kind))}
+	call := stage{kind: callStage, callee: m.At(meaning.Symbol(check)), words: words(check.Type)}
+	values := []*x86.Term{m.Value(&lowered.Expr{Op: lowered.LocalVar, Type: ctx.Type, Local: ctx}), t.Num(uint64(kind))}
 	for i := range 3 {
 		v := t.Num(0)
 		if i < len(s.Args) {
-			v = m.value(s.Args[i])
+			v = m.Value(s.Args[i])
 		}
 		values = append(values, v)
 	}

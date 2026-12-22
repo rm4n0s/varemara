@@ -31,7 +31,7 @@ check @runtime_check
 
 ## The C that is written
 
-The grammar is in the notation of SPEC §10.1. `Name`, `Number` and `String` are those of C11. Comments may stand between any two tokens.
+The grammar is in the notation of SPEC §10.1. `Name`, `Number` and `String` are those of C11. Comments may stand between any two tokens. A name of the program may have letters that are not in ASCII, in UTF-8, as C11 (6.4.2.1) lets a compiler take them. A number without a type is an `int`, or a `long` when it needs more.
 
 ```ebnf
 File        = Head { TypeName } { Struct } PanicProto { Prototype } Panic { Variable } { Function }
@@ -83,9 +83,9 @@ The parts of a file come in this order:
 
 1. **The head**, the last part of this document: one text for every program.
 2. **The types**: a `typedef` for each struct and each array, then one for each type of the address of a function; then each struct, after the ones that it holds.
-3. **The prototypes** of all functions of the lowered form, and in front of them the one of `vr_panic`. A function of C or of assembly has one under its own name; when two of the lowered form have one name, the first says the types, and a parameter that is a pointer to different things in them is a `void *`.
+3. **The prototypes** of all functions of the lowered form, and in front of them the one of `vr_panic`. A function of C or of assembly has one under its own name, and none when the program itself exports the function (`//vare:export`), whose prototype it then is; when two of the lowered form have one name, the first says the types, and a parameter that is a pointer to different things in them is a `void *`.
 4. **`vr_panic`**, which calls the function of the line `check`.
-5. **The variables**: constant bytes with a 0 behind them, then the globals with their values. One whose address stands in the value of another one is declared before all of them. Behind a variable with more names (`name` and `endname`) stands a line for each: `__asm__(".globl vr_cover_end\012\011.set vr_cover_end, runtime_cover_counters + 592"); /* E-21 */`, where the number is the size of the variable, and nothing for a `name`. Such a variable is not `static`, so that a C compiler keeps it.
+5. **The variables**: constant bytes with a 0 behind them (a string, or, for more than 4095 bytes, a list of `(uint8_t)<number>`), then the globals with their values. One whose address stands in the value of another one is declared before all of them. Behind a variable with more names (`name` and `endname`) stands a line for each: `__asm__(".globl vr_cover_end\012\011.set vr_cover_end, runtime_cover_counters + 592"); /* E-21 */`, where the number is the size of the variable, and nothing for a `name`. Such a variable is not `static`, so that a C compiler keeps it.
 6. **The functions**, in the order of the lowered form.
 7. **The calls by address**, when the program has the function `vr_reflect_call`, and the functions with which the runtime tells the address sanitizer something, which are empty in a build without it.
 8. **The start of a thread**, when the lowered form has the function `vr_thread_start`, and `main`; a freestanding program has none.
@@ -108,7 +108,7 @@ Everything that the lowered form has is written, used or not. A function or a va
 
 Each struct is followed by a check that C gives it the size, the alignment and the offsets of the lowered form.
 
-C11 has no type without a size. Such a type is a struct with one byte, `uint8_t none`. No value of it is read or written, and a field or an element of such a type is not in the C; the field behind it has `_Alignas` when it needs that to keep its place.
+C11 has no type without a size. Such a type is a struct with one byte, `uint8_t none`, and an array of no elements a struct with the one field `a`, an array of one element; neither has the check of the layout. No value of it is read or written, and a field or an element of such a type is not in the C; the field behind it has `_Alignas` when it needs that to keep its place.
 
 ## A function
 
@@ -808,7 +808,7 @@ An operation is a call of a function of the head: `vr_<operation>_<type>`, with 
 | `<<`, `>>`, and `<<?`, `>>?` | `vr_shl_…`, `vr_shr_…`: the count is a `uint64_t`, and may be any number |
 | `*high` | `vr_mulhigh_u64` |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | `vr_eq_…`, `vr_ne_…`, `vr_lt_…`, `vr_le_…`, `vr_gt_…`, `vr_ge_…`; an address is first made a `uintptr_t` |
-| `+ptr` | `(<address> + <number>)`, the one operator of C: the pointer has the type of the elements. For elements without a size it is the address |
+| `+ptr` | `(<address> + <number>)`, the one operator of C: the pointer has the type of the elements. For elements without a size it is the address, and the number is not in the C |
 
 ```lowered
 func @negate "negate" (%x int64) int64 {
@@ -1457,14 +1457,14 @@ static int16_t shift_rightSigned16Any(int16_t x, uint64_t n) {
 
 ```lowered
 func @shiftBySigned "shiftBySigned" (%x uint32, %n int32) uint32 {
-	return (%x << %n)
+	return (%x << convert(uint64, %n))
 }
 ```
 ```c
 static uint32_t shiftBySigned(uint32_t x, int32_t n) {
     uint32_t result = (uint32_t)0;
     bool done = false;
-    result = vr_shl_u32(x, (uint64_t)n);
+    result = vr_shl_u32(x, (uint64_t)(uint64_t)n);
     done = true;
     return result;
 }
@@ -2201,7 +2201,7 @@ static void storeNothing(Nothing *p) {
 
 ## Calls
 
-The arguments stand in their order. A function that is no name stands in parentheses. A result that nobody takes, or that has no size, is dropped with `(void)`. A call of a function of C whose prototype has other types (The file, 3) converts what it gives and what it gets.
+The arguments stand in their order. A function that is no name stands in parentheses. A value without a size is `(T){0}`, and what the lowered form reads to find it is not in the C. A result that nobody takes, or that has no size, is dropped with `(void)`. A call of a function of C whose prototype has other types (The file, 3) converts what it gives and what it gets: `t = vr_s64(strlen((void *)p));` for a `strlen` whose prototype gives a `uint64_t` and gets a `void *`.
 
 ```lowered
 func @call "call" (%ctx *Context, %x int64) int64 {
@@ -2254,12 +2254,14 @@ static double callByAddress(vr_ctx *ctx, vr_fn_1 f, double x, float y) {
 
 ```lowered
 func @callWithStruct "callWithStruct" (%ctx *Context, %f func(*Context, Pair, Large) Pair, %p *Pair, %q *Large) void {
-	(*%p) = call %f(%ctx, (*%p), (*%q))
+	var %t Pair
+	%t = call %f(%ctx, (*%p), (*%q))
 }
 ```
 ```c
 static void callWithStruct(vr_ctx *ctx, vr_fn_1 f, Pair *p, Large *q) {
-    (*p) = (f)(ctx, (*p), (*q));
+    Pair t = {0};
+    t = (f)(ctx, (*p), (*q));
 }
 ```
 
@@ -2511,6 +2513,58 @@ static void registerStore(uint16_t *p, uint16_t x) {
 They are those of [SHAPES-native.md](SHAPES-native.md), with the operations of this document; `testdata/run/29.2-one-instruction` compares each with a copy of its source in this mode too.
 
 A call through `reflect` is a call by the address of a function whose signature is known only while the program runs. For each signature of the lines `shape` the file has a function `vr_rcall_<n>` that takes the arguments from the words of a `runtime.CallFrame` and puts the result there, and `vr_reflect_call` chooses among them by the number of the signature. `internal/cgen/reflectcall.go` writes both.
+
+The words are taken in their order. When the function returns a struct or an array, the first word is the address where it goes, and the call is assigned to `*(T *)(uintptr_t)w[0]`. Then each parameter behind the context has a word:
+
+| Parameter | C |
+|---|---|
+| an address | `(T *)(uintptr_t)w[i]` |
+| a struct or an array | `*(T *)(uintptr_t)w[i]`; one without a size is `(T){0}`, and has no word |
+| `uint8` to `uint64` | `(uint8_t)w[i]` |
+| `int8` to `int32`, `int64` | `vr_s8((uint8_t)w[i])`, `vr_s64(w[i])` |
+| `bool` | `(bool)((w[i] & UINT64_C(0xff)) != UINT64_C(0))` |
+| `float32`, `float64` | `*(float *)(&w[i])` |
+
+A result that is a number or a truth value goes to `fr->Ret` as a `uint64_t`, an address by way of `uintptr_t`, and a float to the bits of `fr->RetF`. The function `func(*Context, ptr, Pair, int32, bool) float64` is called so:
+
+```c-text
+static void vr_rcall_0(vr_ctx *ctx, void *fn, uint64_t *w, runtime_CallFrame *fr) {
+    (void)w;
+    (void)fr;
+    uint64_t bits = UINT64_C(0);
+    *(double *)(&bits) = ((vr_fn_1)(uintptr_t)fn)(ctx, (void *)(uintptr_t)w[0], *(Pair *)(uintptr_t)w[1], vr_s32((uint32_t)w[2]), (bool)((w[3] & UINT64_C(0xff)) != UINT64_C(0))); /* E-8 */
+    fr->RetF = bits;
+}
+
+static void vr_reflect_call(void *ctx, runtime_CallFrame *fr) {
+    uint64_t *w = (uint64_t *)fr->Words; /* E-8 */
+    (void)w;
+    switch (fr->Shape) {
+    case 0:
+        vr_rcall_0((vr_ctx *)ctx, fr->Fn, w, fr); /* E-8 */
+        break;
+    default:
+        break;
+    }
+}
+```
+
+**The hooks.** What the runtime tells the address sanitizer does nothing in a build without it. The functions are there when the lowered form has them, `vr_asan_install` by itself:
+
+```c-text
+static void vr_asan_install(void) {}
+static void vr_asan_poison(void *p, uintptr_t n) {
+    (void)p;
+    (void)n;
+}
+static void vr_asan_unpoison(void *p, uintptr_t n) {
+    (void)p;
+    (void)n;
+}
+static int32_t vr_asan_active(void) {
+    return 0;
+}
+```
 
 ## The start
 

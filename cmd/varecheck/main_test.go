@@ -35,10 +35,13 @@ func TestRun(t *testing.T) {
 		{"no such file", []string{"-lowered", bad + "x"}, 2, "", "no such file or directory"},
 		{"a program that is none", []string{"-lowered", good, "-native", good}, 2, "", good + ": bad magic number"},
 		{"no such program", []string{"-lowered", good, "-native", bad + "x"}, 2, "", "no such file or directory"},
-		{"nothing", nil, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
-		{"both", []string{"-version", "-lowered", good}, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
-		{"a file without its flag", []string{"-lowered", good, good}, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
-		{"an entry without a program", []string{"-lowered", good, "-entry", "x"}, 2, "", "give -lowered <file>, with -native <file> to compare, or -version alone"},
+		{"nothing", nil, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
+		{"both", []string{"-version", "-lowered", good}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
+		{"two programs", []string{"-lowered", good, "-native", good, "-c", good}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
+		{"no such C file", []string{"-lowered", good, "-c", bad + "x"}, 2, "", "no such file or directory"},
+		{"a C file that is none", []string{"-lowered", good, "-c", good}, 2, "", good + ": line 1: the file does not start with the text of SHAPES-c.md"},
+		{"a file without its flag", []string{"-lowered", good, good}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
+		{"an entry without a program", []string{"-lowered", good, "-entry", "x"}, 2, "", "give -lowered <file>, with -native <file> or -c <file> to compare, or -version alone"},
 		{"an unknown flag", []string{"-raised", good}, 2, "", "flag provided but not defined: -raised"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -115,6 +118,48 @@ func TestNative(t *testing.T) {
 	lastLine := lines[len(lines)-1]
 	if !regexp.MustCompile(`^\d+ of \d+ functions shown, \d+ of \d+ tables of data, 0 of 1 entry$`).MatchString(lastLine) {
 		t.Errorf("%q", lastLine)
+	}
+}
+
+// TestC compares the C of a program with its lowered form, and then with an
+// operation and a byte of a string changed, and with something that is not in
+// the subset.
+func TestC(t *testing.T) {
+	testbuild.NeedNative(t)
+	testbuild.NeedTools(t, "gcc")
+	b := testbuild.Build(t, testbuild.Compiler(t), filepath.Join("..", "..", "check", "native", "testdata", "ways"), "-backend", "c", "-cc", "gcc")
+	text, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name     string
+		old, now string
+		code     int
+		out, err string // patterns
+	}{
+		{"the program", "", "", 0, `^taken as written: [\w, ]+\n(\d+) of \d+ functions shown, (\d+) of \d+ tables of data, 1 entry\n$`, `^$`},
+		{"an operation", "vr_div_s32(a, b)", "vr_div_s32(b, a)", 1, `(?m)^main\.divide: not shown: line \d+: writes .*, and the lowered form .* \(.*ways/main\.vare:\d+:2\)$`, `^$`},
+		{"a string", `"deferred"`, `"Deferred"`, 1, `(?m)^str_\d+_data: not shown: line \d+: has "Deferred" in 9 bytes, and the lowered form "deferred" and a 0$`, `^$`},
+		{"an operator", "vr_div_s32(a, b)", "a / b", 2, `^$`, `^varecheck: .*wrong\.c: line \d+: expected ";": found /\n$`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.old != "" && !strings.Contains(string(text), c.old) {
+				t.Fatalf("the C has no %q", c.old)
+			}
+			name := filepath.Join(t.TempDir(), "wrong.c")
+			if err := os.WriteFile(name, []byte(strings.ReplaceAll(string(text), c.old, c.now)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if c.old == "" {
+				name = filepath.Join(b.Dir, "program.c")
+			}
+			var out, errOut bytes.Buffer
+			code := run([]string{"-lowered", b.Lowered, "-c", name}, &out, &errOut)
+			if code != c.code || !regexp.MustCompile(c.out).MatchString(out.String()) || !regexp.MustCompile(c.err).MatchString(errOut.String()) {
+				t.Errorf("exit code %d, output %q, error output %q", code, out.String(), errOut.String())
+			}
+		})
 	}
 }
 

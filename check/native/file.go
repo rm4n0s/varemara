@@ -10,6 +10,7 @@ import (
 
 	"github.com/rm4n0s/varemara/check/elf"
 	"github.com/rm4n0s/varemara/check/lowered"
+	"github.com/rm4n0s/varemara/check/meaning"
 )
 
 // startName is the name of the first code of a program with an operating system.
@@ -44,7 +45,7 @@ func (w *wholeFile) say(format string, args ...any) {
 func checkFile(low *lowered.Program, img *Image, o Options) (w *wholeFile, entries, right int) {
 	w = &wholeFile{low: low, img: img, names: map[string]bool{}}
 	for _, f := range low.Functions {
-		w.names[symbol(f)] = true
+		w.names[meaning.Symbol(f)] = true
 	}
 	for _, d := range low.Data {
 		w.names[d.Name] = true
@@ -188,12 +189,12 @@ func (w *wholeFile) note(s *elf.Section) func(at uint64) bool {
 // function that is called from outside, under a name that others can use.
 func (w *wholeFile) functions() {
 	for _, f := range w.low.Functions {
-		s := w.img.File.Symbol(symbol(f))
+		s := w.img.File.Symbol(meaning.Symbol(f))
 		if !f.HasBody || s == nil || s.Section == nil {
 			continue // said where the code is compared
 		}
 		if s.Section.Flags&stdelf.SHF_EXECINSTR == 0 {
-			w.say("the code of %s lies in the section %s", symbol(f), s.Section.Name)
+			w.say("the code of %s lies in the section %s", meaning.Symbol(f), s.Section.Name)
 		}
 		if f.Export != "" && !s.Global {
 			w.say("the function %s is exported, and its name cannot be used from outside", f.Export)
@@ -329,7 +330,7 @@ func (w *wholeFile) entry(name string) (entries, right int) {
 		if start == nil {
 			return 0, 0 // it is entered through its exported functions
 		}
-		if s := w.img.File.Symbol(symbol(start)); s == nil || !s.Global {
+		if s := w.img.File.Symbol(meaning.Symbol(start)); s == nil || !s.Global {
 			w.say("the program starts in %s, and its name cannot be used from outside", start.Text)
 		}
 		return done()
@@ -349,7 +350,7 @@ func (w *wholeFile) entry(name string) (entries, right int) {
 	if s.Value != w.img.File.Entry {
 		w.say("the program starts at %#x, and %s lies at %#x", w.img.File.Entry, name, s.Value)
 	}
-	if start != nil && !w.calls(s, symbol(start)) {
+	if start != nil && !w.calls(s, meaning.Symbol(start)) {
 		w.say("%s does not call %s, where the program starts", name, start.Text)
 	}
 	return done()

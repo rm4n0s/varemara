@@ -1941,7 +1941,7 @@ VR-1774	21	both	in force	then the others move together, in their order, without 
 VR-1775	21	both	in force	A block that is full is replaced by one with twice the places.
 VR-1776	21	both	in force	A range loop keeps its position, the sequence number of the entry that it gave last and a count of how often the entries moved;
 VR-1777	21	both	in force	when they moved, it finds its place by the sequence number.
-VR-1778	21	both	in force	the description of the key type, the sizes of a key and a value, the size of an entry and where the key and the value start in it.
+VR-1778	21	both	in force	the description of the key type, the sizes of a key and a value, the size of an entry, where the key and the value start in it, and what the address of an entry is a multiple of.
 VR-1779	21	both	in force	The description of a key type has the functions `Hash` and `Equal`.
 VR-1780	21	both	in force	`Hash` mixes a number, hashes a string over its bytes, a float by its bits with the two zeros as one, a struct and an array field by field and element by element, and a value in an interface by the `Hash` of its own type.
 VR-1781	21	both	in force	a map has the same layout in every run, unless its keys are addresses.

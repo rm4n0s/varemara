@@ -1,6 +1,6 @@
 # What the validator shows
 
-`varecheck` compares what a backend wrote in the checked mode with the lowered form of the same build (SPEC §22.5). It is a program of its own under `check/` and `cmd/varecheck`, written from [LOWERED.md](LOWERED.md), [SHAPES-native.md](SHAPES-native.md) and SPEC §21, by somebody who had not read the backends, the assembler or the reader and the writer of the lowered form in the compiler. A test (`check/imports_test.go`) keeps the two apart: neither imports a package of the other.
+`varecheck` compares what a backend wrote in the checked mode with the lowered form of the same build (SPEC §22.5). It is a program of its own under `check/` and `cmd/varecheck`, written from [LOWERED.md](LOWERED.md), [SHAPES-native.md](SHAPES-native.md) and SPEC §21, by somebody who had not read the backends, the assembler or the reader and the writer of the lowered form in the compiler. A test (`check/imports_test.go`) keeps the two apart: neither imports a package of the other. What the operations of the lowered form mean is written down once (`check/meaning`), and both sides of the validator compare with it.
 
 This document says what the validator takes for granted. Each step of M30 adds its part.
 
@@ -106,3 +106,44 @@ and a third line with the names of the functions that are taken as written. Thos
 - An executable starts at `_start`, and that has a call of the function of the line `start`. The code of `_start` is assembly: it is searched for the call and not decoded. A freestanding executable starts at the name that `-entry` of `varecheck` gives, which has to be the one of the build, and lies at the address of `-base`. In an object file the function of the line `start` can be called from outside; a freestanding one has no such line, and is entered through its exported functions, which can be called from outside too.
 
 **Uses of a name.** In an executable every address in the code and in the data is a number, and it is compared with the number of the name that the lowered form has there. An object file is linked by the validator in memory, with an address of its own for each section and for each name that it lacks, and is then compared in the same way. So a relocation with another name, or with another number added, is another address. What the C compiler does when it links the object file with the C files is not shown.
+
+## The C side
+
+`varecheck -lowered <file> -c <program.c>` compares the file of the C backend (`check/c`). It does not start a C compiler, and it is the same for all of them.
+
+**The subset.** The file starts with the text of the block `c-head` of `SHAPES-c.md`, byte for byte. What stands behind it is read by a parser for the grammar of that document. Anything else is "not in the subset" and ends the comparison, with its line: a preprocessor line other than `#line`, an operator on two numbers, a jump, a declaration in the middle of a function.
+
+**Names and types.** The prototypes, the constant bytes, the variables and the functions stand in the order of the lowered form, so which name of C is which name of the lowered form follows from its place. A name that other files know has to be the same one, and everything else is `static`. A type of C belongs to the type of the lowered form at the place where it is first used; from then on it has to be that one everywhere. A struct has the same fields in their order, and the `_Static_assert` behind it demands the size, the alignment and the offset of each field that the lowered form has, so the C compiler answers for them.
+
+**Statements.** A statement is compared on its own, with the terms and the meaning that the native side has. Both sides start with the same memory: the variables of the C function are the ones of the lowered function, in their order, and start as zeros.
+
+- An assignment stores the same value to the same place. The value has the type of the place, so that C converts nothing by itself. A struct or an array is the bytes at the same address, or zeros.
+- A call goes to the same function with the same values, and its result goes to the same variable. An atomic operation is the one of `<stdatomic.h>` on an object that is taken for an atomic one.
+- What C reads from memory is what the lowered form reads. Only for a value without a size does the C read nothing, where the lowered form may read a number or an address to find it.
+- **Ways.** The C has no jump: a `break` or a `return` sets a flag. The validator works out which flags can be set behind each statement. Everything behind a statement that can have set one stands under a question for exactly those flags, and so does the condition of a loop; a flag stands for one loop, block or function, and is cleared in front of it. So a statement of the C runs when the one of the lowered form does.
+- The result and the flags are variables that the lowered form does not have. Nothing else may read them or take their address.
+
+**Values.** An expression of C means what C11 says, with the types that it has there. The functions of the head are taken for the operations that they are named after; `TestHelpers` builds each of them with gcc and with clang from the text of the head and compares what it gives with the term, for the limits of its types, each with each, and random values. A cast to a number with a sign is a value only when the number fits for its type, since C11 (6.3.1.3) leaves open what it gives otherwise; `vr_s8` to `vr_s64` are there for that.
+
+**Data and the rest.** Every constant and every variable starts with the value that the lowered form has. Behind the functions stand the texts of `SHAPES-c.md` and nothing else: the calls by address for `reflect`, whose text follows from the lines `shape`, the hooks of the address sanitizer, the start of a thread, and `main`.
+
+**What is taken for granted of C,** besides the C compiler itself:
+
+- `-fno-strict-aliasing`: memory may be read as another type than the one that it was written as. The meaning of strict C needs this flag (SPEC §22.11).
+- That a loop which never ends does not end (VR-3153, SPEC §7.1). C11 (6.8.5) lets a compiler take a loop with such a condition for one that ends; `-fno-finite-loops` takes that away from the compilers that do it.
+- What C11 leaves to the compiler: the sizes and the representation of the types, that the number of an address is the address, that a number becomes the nearest float, a letter outside of ASCII in a name, and the arithmetic of IEEE 754.
+- That an address stays in its object where a number is added to it. The lowered form says so of `+ptr`; a program that works with `unsafe` has to see to it.
+- That a variable has the value that it had when a function comes back a second time by `longjmp`. C11 (7.13.2.1) says so only of one that did not change since. The result and the flags are `volatile` in a function that calls `setjmp`; the variables of the program are not.
+
+**A program in two files.** A release build that has functions of `crypto` puts them into a second file, `crypto.c`, and lets both files use the names of the other. `varecheck` reads one file: such a build is not shown, since the names of the first file are not all that the lowered form has.
+
+**What of the test programs is not shown.** `scripts/validation.sh` prints for the C of the same programs:
+
+```
+c: 610 programs, 18031973 lines of C
+c: 192383 of 192383 functions shown, 551602 tables of data, 609 entries
+```
+
+The functions that are taken as written are those of the C library, of the runtime's C and assembly files, and of the C and assembly files of the programs.
+
+**How wrong C is found.** `TestWrongC` changes the C of the functions of two programs at one place after the other: another operation, another type or cast, another number, operands swapped, a statement taken out or twice, a condition turned round, a flag not asked, not set or taken for another one, another field, function or pointer. The validator reports all of them but one, `x != y` with its sides swapped, which is the same question. `TestWrongFile` and `TestWrongEnd` change what stands outside of the functions, and `TestNotInSubset` has C that the grammar does not have.

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/varemara/check/lowered"
+	"github.com/rm4n0s/varemara/check/meaning"
 	"github.com/rm4n0s/varemara/check/x86"
 )
 
@@ -142,7 +143,7 @@ func (c *concrete) call(target uint64) {
 	rsp := number(c.s.Regs[x86.RSP])
 	c.event("call %#x, the stack at %d", target, rsp%16)
 	for _, f := range c.low.Functions {
-		if at, ok := c.img.Address(symbol(f)); !ok || at != target {
+		if at, ok := c.img.Address(meaning.Symbol(f)); !ok || at != target {
 			continue
 		}
 		for _, w := range words(f.Type) {

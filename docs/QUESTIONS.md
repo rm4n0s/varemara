@@ -7857,3 +7857,17 @@ This is weaker than what §22.5 says: a difference between the manual and this p
 - **Names that the lowered form does not have are listed and are no mistake.** An assembly file may define what it wants. The list is short, and somebody who reads it sees a name that does not belong there.
 
 **If you choose otherwise.** The count is made in `Report.CountTables` (`check/native/report.go`) and in `counts` (`cmd/varecheck/text.go`).
+
+## 1105. What "the same" means for the C (2026-12-22, step 30.7)
+
+**The question.** The step asks for the meaning that C11 defines, and leaves open how the functions of the head get theirs, how names are found, and what of C11 is trusted besides `-fno-strict-aliasing`.
+
+**What I chose.**
+- **The functions of the head are operations.** The validator does not work out their text: it demands the text of the document and takes each function for the operation that it is named after. A test calls every one of them, built by gcc and by clang, and compares it with the term. So a wrong function in the head would be found by the tests of the validator, with the values that they have, and not by a build.
+- **A name follows from its place** (the order of the document), not from the rules for names that C or the head uses. A wrong name is then either a name that the C compiler refuses or one that belongs to another place, which is reported.
+- **The C is compared as a tree of statements** and not as a graph, since the subset has no jump. The question for the flags is what has to be right, and it has to ask exactly the flags that can be set.
+- **Trusted, and in `VALIDATION.md`**: the flag `-fno-strict-aliasing`, a loop that never ends (VR-3153, `-fno-finite-loops`), what C11 leaves to the compiler, and a variable that changed between `setjmp` and `longjmp`.
+- **One file of C.** The step has `varecheck -lowered file -c program.c`. A release with functions of `crypto` has a second one, `crypto.c`. It is refused as not shown, and not passed over. Step 30.8 meets it when `-checked` and `-release` go together: either the checked mode writes one file, or `-c` may be given twice and the names that both files use are compared too. I would write one file.
+- **The calls by address for `reflect`** are compared with a text that follows from the lines `shape`. `SHAPES-c.md` only named them; the rule is in it now, written from what the compiler writes.
+
+**If you choose otherwise.** To work out the head, the parser would need the rest of the operators of C, conditions and loops with numbers: the terms have what the short functions need, and the loops of `vr_sqrt` and `vr_bitlen_u64` would need a proof of their own.
