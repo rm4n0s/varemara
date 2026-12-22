@@ -111,7 +111,10 @@ func (g *generator) defines(f *lower.Func) bool {
 // the C library is called for it; and the functions of the C library
 // that give out memory called as any other function, so that a call is
 // never left out and taken as done: an allocator returns nil when there
-// is no memory (SPEC §11.4), also for a block that nothing uses.
+// is no memory (SPEC §11.4), also for a block that nothing uses. Three warnings
+// are off, since they are about the numbers of the program and not about its C:
+// a calculation that the C compiler works out itself and that wraps around, and
+// a comparison whose result it knows.
 //
 // The C of Options.StrictC says itself how numbers wrap around, and is built
 // without that flag and with the warnings about a conversion that is not
@@ -125,7 +128,7 @@ func Flags(strict bool) []string {
 			"-Wconversion", "-Wsign-conversion", "-Wmissing-prototypes",
 			"-fno-strict-aliasing", "-ffp-contract=off", "-fno-builtin"}
 	}
-	return []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-fwrapv",
+	return []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-overflow", "-Wno-type-limits", "-Wno-tautological-compare", "-fwrapv",
 		"-fno-strict-aliasing", "-ffp-contract=off", "-fno-math-errno",
 		"-fno-builtin-malloc", "-fno-builtin-calloc", "-fno-builtin-realloc", "-fno-builtin-aligned_alloc", "-fno-builtin-free",
 	}

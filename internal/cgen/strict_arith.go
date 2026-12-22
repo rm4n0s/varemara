@@ -174,7 +174,13 @@ func (g *generator) strictBinary(e *lower.Binary) (string, bool) {
 // without a sign, to a wider one, to a float, and between pointers.
 func (g *generator) strictConvert(e *lower.Convert) (string, bool) {
 	to, ok := e.To.(*lower.Int)
-	if !ok || !to.Signed || e.Saturating {
+	if !ok || e.Saturating {
+		return "", false
+	}
+	if !to.Signed {
+		if from, ok := e.X.Type().(*lower.Int); ok && from.Signed && from.Bits < 32 && to.Bits == 32 {
+			return g.use("vr_u32_s16") + "(" + unwrap(castTo("int16_t", g.typeName(from), g.expr(e.X))) + ")", true
+		}
 		return "", false
 	}
 	switch from := e.X.Type().(type) {
@@ -226,6 +232,11 @@ func strictHelpers() []strictFunction {
 		}
 		add("The signed number with the bits of x.", fmt.Sprintf("vr_s%d", n), s, u+" x",
 			fmt.Sprintf("    return x <= (%s)INT%d_MAX ? (%s)x : %s;\n", u, n, s, narrowed(n, minusOne(n)+" - ("+s+")"+rest)))
+	}
+	add("The bits of a smaller number with a sign. (gcc takes the cast for a change of\n * the sign, and warns, where it is a side of \"^\", \"|\" or \"&\".)", "vr_u32_s16", "uint32_t", "int16_t x", "    return (uint32_t)x;\n")
+	for _, n := range []int{32, 64} {
+		s := intName(true, n)
+		add("Every bit turned, of a number that was a smaller one without a sign. (gcc warns\n * where \"~x\" is compared then.)", fmt.Sprintf("vr_turned_s%d", n), s, s+" x", "    return ~x;\n")
 	}
 	// Each works with numbers without a sign of 32 or 64 bits.
 	for _, op := range []struct{ name, note, body string }{

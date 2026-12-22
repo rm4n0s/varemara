@@ -34,6 +34,10 @@ VR_INT_HELPERS(16, uint16_t, int16_t)
 VR_INT_HELPERS(32, uint32_t, int32_t)
 VR_INT_HELPERS(64, uint64_t, int64_t)
 
+/* Every bit turned, of a number that was a smaller one without a sign. */
+VR_HELPER int32_t vr_turned_s32(int32_t x) { return ~x; }
+VR_HELPER int64_t vr_turned_s64(int64_t x) { return ~x; }
+
 /*
  * A float as an integer: the fraction is cut; a value that does not fit
  * gives the nearest value of the integer type, and NaN gives 0. The

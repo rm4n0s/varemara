@@ -144,6 +144,7 @@ int main(void) {
         }
     }
     WIDE(16, v16) WIDE(32, v32) WIDE(64, v64)
+    for (size_t i = 0; i < N(v16); i++) { U(vr_u32_s16(v16[i])); P(vr_turned_s32(v32[i])); P(vr_turned_s64(v64[i])); }
     for (size_t i = 0; i < N(floats); i++) {
         const double x = floats[i];
         P(vr_float_to_s8(x)); P(vr_float_to_s16(x)); P(vr_float_to_s32(x)); P(vr_float_to_s64(x));
@@ -211,9 +212,17 @@ func strictWant() string {
 			fmt.Fprintf(&b, "%d %d %d %d\n", x<<n, x>>n, uint8(x)<<n, uint8(x)>>n)
 		}
 	}
-	wide[int16, uint16](&b, []int16{math.MinInt16, math.MinInt16 + 1, -256, -2, -1, 0, 1, 2, 181, 255, math.MaxInt16 - 1, math.MaxInt16})
-	wide[int32, uint32](&b, []int32{math.MinInt32, math.MinInt32 + 1, -65536, -2, -1, 0, 1, 2, 46341, 65535, math.MaxInt32 - 1, math.MaxInt32})
-	wide[int64, uint64](&b, []int64{math.MinInt64, math.MinInt64 + 1, math.MinInt32, -2, -1, 0, 1, 2, 3037000500, math.MaxUint32, math.MaxInt64 - 1, math.MaxInt64})
+	small := []int16{math.MinInt16, math.MinInt16 + 1, -256, -2, -1, 0, 1, 2, 181, 255, math.MaxInt16 - 1, math.MaxInt16}
+	wide[int16, uint16](&b, small)
+	v32 := []int32{math.MinInt32, math.MinInt32 + 1, -65536, -2, -1, 0, 1, 2, 46341, 65535, math.MaxInt32 - 1, math.MaxInt32}
+	wide[int32, uint32](&b, v32)
+	v64 := []int64{math.MinInt64, math.MinInt64 + 1, math.MinInt32, -2, -1, 0, 1, 2, 3037000500, math.MaxUint32, math.MaxInt64 - 1, math.MaxInt64}
+	wide[int64, uint64](&b, v64)
+	for i, x := range small {
+		fmt.Fprintln(&b, uint32(x))
+		fmt.Fprintln(&b, ^v32[i])
+		fmt.Fprintln(&b, ^v64[i])
+	}
 	for _, x := range []float64{0, 0, 0.9, -0.9, 1.5, -1.5, 127, 127.9, 128, -128, -128.9, -129, 255, 255.9, 256,
 		32767.5, 32768, -32768.5, -32769, 65535.5, 65536, 2147483647.5, 2147483648, -2147483648.5, -2147483649, 4294967295.5, 4294967296,
 		0x1.fffffffffffffp+62, 0x1p+63, -0x1p+63, -0x1.0000000000001p+63, 0x1.fffffffffffffp+63, 0x1p+64, 1e300, -1e300, math.Inf(1), math.Inf(-1), math.NaN()} {

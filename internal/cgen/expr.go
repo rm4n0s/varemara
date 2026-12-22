@@ -198,6 +198,15 @@ func (g *generator) unary(e *lower.Unary) string {
 	case lower.Not:
 		return "(!" + x + ")"
 	case lower.Compl:
+		if t, ok := e.X.Type().(*lower.Int); ok && t.Signed && t.Bits >= 32 && wasUnsigned(e.X) {
+			// gcc warns when "~x" is compared and x was a smaller number without a
+			// sign, for which it is never 0: a program may ask that.
+			name := "vr_turned_s" + strconv.Itoa(t.Bits)
+			if g.strict {
+				name = g.use(name)
+			}
+			return name + "(" + unwrap(x) + ")"
+		}
 		return g.narrow(e.X.Type()) + "(~" + x + ")"
 	case lower.Neg:
 		return g.narrow(e.X.Type()) + "(-" + x + ")"

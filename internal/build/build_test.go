@@ -1018,7 +1018,7 @@ func TestNativeStartsNothing(t *testing.T) {
 func TestCCFlags(t *testing.T) {
 	// The five before the last: no memory is nil, also for a block that
 	// nothing uses (SPEC §11.4, §16.5). The last: threads (SPEC §12).
-	base := "-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno" +
+	base := "-std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno" +
 		" -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free" +
 		" -pthread"
 	tests := []struct {
@@ -1040,7 +1040,7 @@ func TestCCFlags(t *testing.T) {
 	// them with the optimizer.
 	strict := "-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes" +
 		" -fno-strict-aliasing -ffp-contract=off -fno-builtin -pthread" +
-		" -Wno-unknown-warning-option -Wno-infinite-recursion -Wno-dangling-pointer"
+		" -Wno-unknown-warning-option -Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limits -Wno-tautological-compare"
 	if got := strings.Join(ccFlags("gcc", ModePlain, true, true), " "); got != strict+" -O0 -g" {
 		t.Errorf("the flags of -strict-c = %q", got)
 	}

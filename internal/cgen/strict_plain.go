@@ -320,6 +320,13 @@ func limits(e lower.Expr) (least, greatest whole, ok bool) {
 	return least, greatest, true
 }
 
+// wasUnsigned reports whether the integer e was one without a sign before it was
+// converted.
+func wasUnsigned(e lower.Expr) bool {
+	least, _, ok := limits(e)
+	return ok && !least.negative
+}
+
 // isAddress reports whether e is the address of a variable or of a function,
 // which is never nil.
 func isAddress(e lower.Expr) bool {
@@ -621,13 +628,14 @@ func strictHead(atomics map[string]bool) string {
 
 // StrictWarnings returns the flags that turn off, for strict C, the warnings
 // that are about what a program does and not about its C (exception E-19): a
-// function that calls itself on every path, and a step of the route that stays
-// where a function ends the program. With the optimizer there are the ones
+// function that calls itself on every path, a step of the route that stays where
+// a function ends the program, and a comparison whose result the C compiler finds
+// out where the rules for comparisons (foregone) do not see it. With the optimizer there are the ones
 // about what it finds on one path of the program, whether or not that path is
 // ever taken. clang does not know them all; gcc says nothing about one that it
 // does not know.
 func StrictWarnings(optimized bool) []string {
-	list := []string{"-Wno-unknown-warning-option", "-Wno-infinite-recursion", "-Wno-dangling-pointer"}
+	list := []string{"-Wno-unknown-warning-option", "-Wno-infinite-recursion", "-Wno-dangling-pointer", "-Wno-type-limits", "-Wno-tautological-compare"}
 	if optimized {
 		list = append(list, "-Wno-stringop-overflow", "-Wno-stringop-overread", "-Wno-array-bounds", "-Wno-nonnull", "-Wno-return-local-addr", "-Wno-return-stack-address")
 	}
@@ -643,7 +651,7 @@ var strictFlags = []struct {
 	{"-fno-strict-aliasing", 14},
 	{"-ffp-contract=off", 15},
 	{"-fno-builtin", 16},
-	{"-Wno-infinite-recursion -Wno-dangling-pointer, and with the optimizer what it warns of", 19},
+	{"-Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limits -Wno-tautological-compare, and with the optimizer what it warns of", 19},
 }
 
 // longestString is the number of characters in a string literal that C11
