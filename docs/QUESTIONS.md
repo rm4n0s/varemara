@@ -7749,3 +7749,15 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 **Two mistakes that the reading found**, both fixed before this step with a test program each: a slice of a constant string with bounds that are variables (`"hello"[low:high]`) was never checked and read the memory behind the string, with every backend, since step 4.6; and the native backend took the wrong place for a field or a constant index two gigabytes or more behind the start of a variable.
 
 **If you choose otherwise.** `o.Rules.Off = true` in `checkedOptions` of `internal/build/checked.go` is the one line that takes the rules out of the lowering in the checked mode; the programs do the same with it.
+
+## 949. The generator of random programs (2026-12-22, step 29.6)
+
+**The question.** How a random program prints, how often it may panic, and what tells that a program is right when every way of building it has the same front end.
+
+**What I chose.**
+- **It prints with `println`**, which writes to the standard error output, and imports nothing. A program with `fmt` takes four times as long to build natively and eight times with the optimizer of gcc, and the number of programs is what finds mistakes. Step 29.8 compares only the first line of that output; it will have to compare all of it.
+- **Eight programs of a hundred panic** (40 of the seeds 1 to 500): once in 50 an index is not held inside its array and a divisor may be 0, once in 40 the count of a shift may be negative. A panic ends the program, and what stands behind it is not tested; with more of them it was one program in five.
+- **A call costs what the function does**: the generator counts how often each statement runs at most, and calls a function only when that stays below 200,000 for the program. So no program runs for more than a moment, and none needs a counter that ends it.
+- **`-pure` makes programs that are Go too**, and a test runs 60 of them with both compilers. That is not in the step. The eleven ways of step 29.8 share the front end and the lowering, and Go shares nothing. Only the order in which a call and a variable beside it are read is open in Go; with `-pure` a function changes no variable of the package but the sum.
+
+**If you choose otherwise.** `print` in `cmd/varesmith/stmt.go` is the only place that prints.
