@@ -156,6 +156,8 @@ func (ld *loader) read(key fileKey) (*source.File, error) {
 	}
 	if ld.stdDir != "" {
 		ld.inputs.file(filepath.Join(ld.stdDir, filepath.FromSlash(key.name)), content)
+	} else {
+		ld.inputs.stdFile(key.name, content)
 	}
 	return &source.File{Name: "std/" + key.name, Content: content}, nil
 }

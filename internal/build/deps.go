@@ -74,6 +74,9 @@ func (c *Config) loadDeps(mod *Module, set *source.Set, diags *source.Diagnostic
 		}
 		d.sum = sum
 	}
+	if c.inputs != nil {
+		c.inputs.modules, c.inputs.sum = list[1:], d.sum
+	}
 	return d, nil
 }
 

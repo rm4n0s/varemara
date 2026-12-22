@@ -198,7 +198,7 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 	}
 	opts.Output = filepath.Join(work, "tests")
 	opts.TempDir = work
-	if code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
+	if _, code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}
 	// Every program of tests is told where the compiler and the library are

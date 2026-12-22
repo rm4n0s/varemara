@@ -1,0 +1,59 @@
+{
+  "command": [
+    "build",
+    "-backend",
+    "native",
+    "-cpu",
+    "avx2,bmi2",
+    "-no-simd",
+    "-o",
+    "brake",
+    "./cmd/brake"
+  ],
+  "inputs": [
+    {
+      "path": "cmd/brake/log.vare",
+      "sha256": "HASH"
+    },
+    {
+      "path": "cmd/brake/main.vare",
+      "sha256": "HASH"
+    },
+    {
+      "path": "cmd/brake/one.vare",
+      "sha256": "HASH"
+    },
+    {
+      "path": "cmd/brake/one_amd64.s",
+      "sha256": "HASH"
+    },
+    {
+      "path": "filter/filter.vare",
+      "sha256": "HASH"
+    },
+    {
+      "path": "vare.mod",
+      "sha256": "HASH"
+    },
+    {
+      "path": "std:...",
+      "sha256": "HASH"
+    }
+  ],
+  "modules": [],
+  "outputs": [
+    {
+      "path": "brake",
+      "sha256": "HASH"
+    }
+  ],
+  "target": "linux/amd64",
+  "tools": [],
+  "varemara": {
+    "commit": "HASH",
+    "go": "HASH",
+    "library": "HASH",
+    "sha256": "HASH",
+    "version": "HASH"
+  }
+}

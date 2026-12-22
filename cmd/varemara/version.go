@@ -49,17 +49,25 @@ func (s stamp) revision() string {
 	return s.commit + " (with changes)"
 }
 
+// goVersion returns the version of the Go toolchain that built the compiler.
+func (s stamp) goVersion() string {
+	if s.info == nil {
+		return runtime.Version()
+	}
+	return s.info.GoVersion
+}
+
 // toolchain says which Go toolchain built the compiler, for which machine, and
 // with which settings.
 func (s stamp) toolchain() string {
 	if s.info == nil {
-		return runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH
+		return s.goVersion() + " " + runtime.GOOS + "/" + runtime.GOARCH
 	}
 	set := map[string]string{}
 	for _, v := range s.info.Settings {
 		set[v.Key] = v.Value
 	}
-	text := s.info.GoVersion + " " + set["GOOS"] + "/" + set["GOARCH"]
+	text := s.goVersion() + " " + set["GOOS"] + "/" + set["GOARCH"]
 	if set["-trimpath"] == "true" {
 		text += ", -trimpath"
 	}

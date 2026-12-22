@@ -8367,3 +8367,18 @@ A debugger that is started somewhere else than in the directory of the module no
 - **The constant `version` stays in `cmd/varemara/run.go`**, where the steps that set it look for it; `version.go` has the command.
 
 **If you choose otherwise.** The flags stand in the last lines of the script. With `-buildvcs=true`, `docs/RELEASING.md` would have to say that a release is checked in a clone with all tags.
+
+## 1304. What a manifest has and what its check compares (2026-12-22, step 32.3)
+
+**The question.** The step names the parts of the manifest and leaves open how the command is written so that it can be run again, what stands for a file that lies outside the module, which headers of C count, what a replaced module has in place of a hash, and what `manifest check` says when the program does not build any more.
+
+**What I chose.**
+- **The command is made of the flags, sorted by name, and names what the call left open**: the backend, the output, the C compiler that ran (which `CC` or the path may have chosen), and the features of `-cpu native`. Flags that change nothing of the program (`-v`, `-timings`, `-no-cache`, `-cache`, `-manifest`) are left out. So two calls that build the same have the same manifest.
+- **A build with `-manifest` does not take its program from the cache**, as one with `-keep` does not: the cache keeps only the inputs that can change, and not the files of the library.
+- **The C compiler is asked which files it read** (`-MMD`), so a header in another directory of the module counts, and those of the system do not.
+- **Every file of a module of the build that is not the program's is named by the path of the module**, `example.org/units@v1.2.0:text/log.vare`, a replaced one without a version. A replaced module has no hash of its own, since `vare.sum` has none; its files stand among the inputs with theirs.
+- **The C compiler's file is hashed, and what it starts is not**: gcc is a driver, and its parts, the system's headers and the libraries are named as "not shown" in the document.
+- **The check compares only what the build came to** when the program has a mistake now, and writes the diagnostics.
+- **The files that `-keep` keeps are outputs**, with the C and the lowered form.
+
+**If you choose otherwise.** `manifestCommand` in `cmd/varemara/manifest.go` and `Result.Manifest` in `internal/build/manifest.go` are the two places. The parts of gcc could be hashed too (`gcc -print-prog-name=cc1`), which clang answers in its own way.

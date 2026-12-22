@@ -946,7 +946,7 @@ func TestBuildErrors(t *testing.T) {
 		{"an object file that cannot be kept", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, obj.TagObjectWriteFailed, "Build->writeParts->writeObject.ObjectWriteFailed"},
 		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->writeProgram.ExeWriteFailed"},
 		{"an output that is a directory", Options{Dir: testdata + "app", Output: dir, Backend: BackendNative}, TagOutputIsDirectory, "Build->buildNative->writeExecutable->writeProgram.OutputIsDirectory"},
-		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->keepImage.KeepWriteFailed"},
+		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->Options.keepImage.KeepWriteFailed"},
 		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},

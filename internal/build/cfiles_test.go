@@ -96,7 +96,7 @@ func TestCErrors(t *testing.T) {
 	}
 
 	_, _, err := buildFiles(t, "", map[string]string{"main.vare": main, "broken.c": "int f(void) { return }\n"})
-	wantError(t, err, TagCCFailed, "Build->compileC->RunCC.CCFailed")
+	wantError(t, err, TagCCFailed, "Build->Options.compileC->RunCC.CCFailed")
 
 	// A library that is not there is a mistake that the linker tells.
 	_, _, err = buildFiles(t, "", map[string]string{"main.vare": "//vare:link -lno_such_library\n" + main})

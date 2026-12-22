@@ -76,8 +76,8 @@ func cFileFlags(cc, mode string, debug, frames bool) []string {
 // The debug information and __FILE__ name a file by its place in the module, as
 // those of Varemara are named (debugNames). It fails with the tag CCFailed when a
 // file is wrong.
-func compileC(cc, mode string, debug, frames bool, work string, files []string, pkgs []*Package) ([]string, error) {
-	flags := cFileFlags(cc, mode, debug, frames)
+func (o *Options) compileC(cc, mode string, frames bool, work string, files []string, pkgs []*Package) ([]string, error) {
+	flags := cFileFlags(cc, mode, o.Debug, frames)
 	places, own := map[string]string{}, ownModule(pkgs)
 	for _, p := range pkgs {
 		if dir, ok := sourceDir(p); ok {
@@ -93,7 +93,13 @@ func compileC(cc, mode string, debug, frames bool, work string, files []string, 
 			return nil, errors.NewErr(TagWorkDirFailed, err).SetMetadata("file", file)
 		}
 		of := append(slices.Clone(flags), prefixMap(abs, places[dir]), "-c")
+		if o.made != nil {
+			of = append(of, listHeaders(object)...)
+		}
 		if err := RunCC(abs, cc, of, []string{file}, object, work); err != nil {
+			return nil, err
+		}
+		if err := o.made.headers(object, abs, work); err != nil {
 			return nil, err
 		}
 		objects = append(objects, object)

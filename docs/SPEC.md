@@ -2721,22 +2721,29 @@ backends and their targets:
 - The hash of the library is the SHA-256 over, for each file that the compiler carries in the order of its path, byte by byte: the path, a zero byte, the length of the file in decimal digits, a zero byte, and the bytes of the file.<!--VR-3267 front-->
 - The line `commit` ends with `(with changes)` when a file of the tree was not the one of the commit, or was not in it. A compiler that something else than the script built says `commit: unknown (not built by scripts/build.sh)`.<!--VR-3268 front-->
 
-**A build writes down what it was made of.** `-manifest <file>` writes every input with its hash, the flags, the tools and the outputs, as JSON with sorted keys and without a time, so that the manifest is the same when the build is.<!--VR-2103 front--> `varemara manifest check <file>` builds again and says what differs.<!--VR-2104 front-->
+**A build writes down what it was made of.** `-manifest <file>` writes every input with its hash, the flags, the tools and the outputs, as JSON with sorted keys and without a time, so that the manifest is the same when the build is.<!--VR-2103 front--> `varemara manifest check <file>` builds again and says what differs.<!--VR-2104 front--> `docs/qualification/README.md` has the format.
 
 ```json
 {
-  "varemara": {"version": "0.13.0", "commit": "3f2c9a1e5b0c…", "go": "go1.27.3", "sha256": "9b1d…"},
-  "command": ["build", "-checked", "-target", "freestanding/amd64", "-o", "brake", "./cmd/brake"],
+  "checked": {"by": "varecheck 0.13.0", "functions": 212, "not_shown": 0},
+  "command": ["build", "-backend", "native", "-checked", "-o", "brake", "-target", "freestanding/amd64", "./cmd/brake"],
   "inputs": [
     {"path": "cmd/brake/main.vare", "sha256": "…"},
+    {"path": "example.org/units@v1.2.0:text/log.vare", "sha256": "…"},
     {"path": "std:runtime/panic.vare", "sha256": "…"},
     {"path": "vare.mod", "sha256": "…"}
   ],
-  "tools": [],
+  "modules": [{"path": "example.org/units", "sha256": "…", "version": "v1.2.0"}],
   "outputs": [{"path": "brake", "sha256": "…"}],
-  "checked": {"by": "varecheck 0.13.0", "functions": 212, "not_shown": 0}
+  "target": "freestanding/amd64",
+  "tools": [],
+  "varemara": {"commit": "3f2c9a1e5b0c… (no changes)", "go": "go1.27.3", "library": "77aa…", "sha256": "9b1d…", "version": "0.13.0"}
 }
 ```
+
+- The inputs are the files that the compiler read, the ones of the library that is inside it too, and the files that a C compiler read for the packages of the program, without the headers of the system; the outputs are the program and what `-keep` keeps.<!--VR-3269 front--> A path is the one from the directory of the module, and nothing in the file says where that lies, who built it or on which machine.
+- The command makes the same program again on any machine that has the compiler and the inputs: it names the backend, the output and the C compiler also when the call left them open, and the features of the processor in place of `-cpu native`.<!--VR-3270 front--> A build that writes a manifest does not take its program from the cache (§16.2).
+- `manifest check` runs in the module of the program and writes nothing into it. A line is `differs: input cmd/brake/log.vare: 9b1d… in the manifest, c04e… now`, for the compiler, each tool, each input, each module and each output, in this order; the exit code is 1 when a line was written, and nothing is written when nothing differs.<!--VR-3271 front-->
 
 ### 22.13 Releases, and two toolchains
 **A release has checksums and a signature.** `scripts/release.sh <version>` builds the compiler for each target from the tag and writes `SHA256SUMS`.<!--VR-2105 front--> `scripts/release-sign.sh` signs that file;<!--VR-2106 front--> the owner runs it.

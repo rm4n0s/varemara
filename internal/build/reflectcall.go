@@ -41,7 +41,8 @@ var askedFiles = []struct {
 // askedObjects returns the assembly of the runtime that the program asks for, and none
 // for most programs: a program that never calls through reflect is what it was without
 // the file. It fails with PackageReadFailed; a mistake in a file is a diagnostic.
-func askedObjects(library fs.FS, prog *lower.Program, isNative bool, res *Result) ([]*asm.Object, error) {
+func askedObjects(c *Config, prog *lower.Program, isNative bool, res *Result) ([]*asm.Object, error) {
+	library := c.Std
 	if library == nil {
 		library = std.FS
 	}
@@ -55,6 +56,7 @@ func askedObjects(library fs.FS, prog *lower.Program, isNative bool, res *Result
 		if err != nil {
 			return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+full)
 		}
+		c.libraryFile(full, content)
 		file := res.Set.Add(&source.File{Name: "std/" + full, Content: content})
 		objects = append(objects, asm.Assemble(file, res.Diags))
 	}

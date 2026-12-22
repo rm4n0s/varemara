@@ -90,6 +90,10 @@ type Options struct {
 	Rules         rewrite.Table // the rewrite rules (SPEC §22.6), which the backends do not use with Checked; for the tests
 	Timings       *Timings      // measures the stages (-timings), or nil
 	Loader        Config        // where the packages come from
+	Manifest      bool          // -manifest: the result has what Result.Manifest needs (SPEC §22.12); the build does not use the cache
+	ManifestRoot  string        // a directory whose files the manifest names as if it were that of the module: the outputs of "manifest check"
+
+	made *made // collects what the program is made of, with Manifest
 }
 
 // A Result is what Build made of a program.
@@ -104,6 +108,12 @@ type Result struct {
 	// Stack is what each entry of the program can use of the stack, for a build with
 	// Options.Stack or Options.StackLimit that has no diagnostic before.
 	Stack *profile.StackReport
+
+	// Checked is what the validator said of a build with Options.Checked (SPEC
+	// §22.4, §22.5), for the manifest; nil when none looked at it.
+	Checked *ManifestCheck
+
+	made *made // what the program was made of, with Options.Manifest
 
 	// Sites is the number of source positions that the lowered program has
 	// in its table (lower.Program.Sites, SPEC §27.2): 0 for a program that
@@ -168,6 +178,14 @@ func Build(opts Options) (*Result, error) {
 	defer opts.Timings.stop()
 	opts.Loader.timings = opts.Timings
 	opts.Loader.library = opts.Library
+	if opts.Manifest {
+		// What made a program is known to the build that made it, and not to the
+		// cache.
+		opts.Cache = ""
+		opts.Loader.inputs = &inputs{}
+		opts.made = &made{inputs: opts.Loader.inputs, root: opts.ManifestRoot}
+		res.made = opts.made
+	}
 	cached := openEntry(opts, dir)
 	if cached != nil {
 		opts.Timings.start(StageCache)
@@ -198,6 +216,10 @@ func Build(opts Options) (*Result, error) {
 		if withC {
 			opts.Loader.Layer = LayerLibc
 			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
+			if opts.made != nil {
+				// The files of the other layer are no part of the program.
+				*opts.made.inputs = inputs{}
+			}
 			if pkgs, err = loadFor(opts, dir, res); err != nil {
 				return res, err
 			}
@@ -330,6 +352,9 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
+	if err := opts.made.tool(cc); err != nil {
+		return res, err
+	}
 	work, err := os.MkdirTemp(opts.TempDir, "varemara-build-")
 	if err != nil {
 		return res, errors.NewErr(TagWorkDirFailed, err)
@@ -362,13 +387,16 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	if opts.Keep != "" {
-		if _, err := writeParts(opts.Keep, prog, unit, apart, written); err != nil {
+		kept, err := writeParts(opts.Keep, prog, unit, apart, written)
+		if err != nil {
 			return res, err
 		}
+		opts.made.keep(kept...)
 		if opts.StrictC {
 			if err := writeSymbols(opts.Keep, prog.Renamed); err != nil {
 				return res, err
 			}
+			opts.made.keep(filepath.Join(opts.Keep, symbolsFile))
 		}
 	}
 
@@ -405,11 +433,11 @@ func Build(opts Options) (*Result, error) {
 
 	// What the packages use of C (SPEC §14): the headers first, since a
 	// declaration that does not fit one is a mistake of the program.
-	objects, err := buildGlue(cc, mode, work, opts.Keep, pkgs, res.Diags)
+	objects, err := buildGlue(cc, mode, work, opts.Keep, pkgs, res.Diags, opts.made)
 	if err != nil || res.Diags.Len() > 0 {
 		return res, err
 	}
-	compiled, err := compileC(cc, mode, opts.Debug, profiles(prog), work, cfiles, pkgs)
+	compiled, err := opts.compileC(cc, mode, profiles(prog), work, cfiles, pkgs)
 	if err != nil {
 		return res, err
 	}
@@ -432,6 +460,9 @@ func Build(opts Options) (*Result, error) {
 		object, err := compileCheck(cc, work, opts.Keep, flags, opts.CPU)
 		if err != nil {
 			return res, err
+		}
+		if opts.Keep != "" {
+			opts.made.keep(filepath.Join(opts.Keep, checkFile))
 		}
 		srcs = append(srcs, object)
 		flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)

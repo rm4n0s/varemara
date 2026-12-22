@@ -1,0 +1,114 @@
+{
+  "command": [
+    "build",
+    "-backend",
+    "c",
+    "-cc",
+    "gcc",
+    "-keep",
+    "kept",
+    "-o",
+    "bin/app",
+    "."
+  ],
+  "inputs": [
+    {
+      "path": "example.org/bundled@v0.3.0:b.vare",
+      "sha256": "HASH"
+    },
+    {
+      "path": "example.org/bundled@v0.3.0:vare.mod",
+      "sha256": "HASH"
+    },
+    {
+      "path": "example.org/local:local.vare",
+      "sha256": "HASH"
+    },
+    {
+      "path": "example.org/local:vare.mod",
+      "sha256": "HASH"
+    },
+    {
+      "path": "example.org/units@v1.2.0:text/log.vare",
+      "sha256": "HASH"
+    },
+    {
+      "path": "example.org/units@v1.2.0:vare.mod",
+      "sha256": "HASH"
+    },
+    {
+      "path": "main.vare",
+      "sha256": "HASH"
+    },
+    {
+      "path": "twice.c",
+      "sha256": "HASH"
+    },
+    {
+      "path": "twice.h",
+      "sha256": "HASH"
+    },
+    {
+      "path": "vare.mod",
+      "sha256": "HASH"
+    },
+    {
+      "path": "vare.sum",
+      "sha256": "HASH"
+    },
+    {
+      "path": "with blank.h",
+      "sha256": "HASH"
+    },
+    {
+      "path": "std:...",
+      "sha256": "HASH"
+    }
+  ],
+  "modules": [
+    {
+      "dir": "vendor/example.org/bundled",
+      "path": "example.org/bundled",
+      "sha256": "HASH"
+    },
+    {
+      "dir": "local",
+      "path": "example.org/local"
+    },
+    {
+      "path": "example.org/units",
+      "sha256": "HASH",
+      "version": "v1.2.0"
+    }
+  ],
+  "outputs": [
+    {
+      "path": "bin/app",
+      "sha256": "HASH"
+    },
+    {
+      "path": "kept/main_glue.c",
+      "sha256": "HASH"
+    },
+    {
+      "path": "kept/program.c",
+      "sha256": "HASH"
+    }
+  ],
+  "target": "linux/amd64",
+  "tools": [
+    {
+      "name": "gcc",
+      "path": "HASH",
+      "sha256": "HASH",
+      "version": "HASH"
+    }
+  ],
+  "varemara": {
+    "commit": "HASH",
+    "go": "HASH",
+    "library": "HASH",
+    "sha256": "HASH",
+    "version": "HASH"
+  }
+}

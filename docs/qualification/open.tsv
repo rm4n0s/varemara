@@ -868,7 +868,6 @@ VR-1357	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-1358	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1362	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1365	front	waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs)
-VR-1367	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
 VR-1373	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1374	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1376	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -889,7 +888,6 @@ VR-1390	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-1393	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1394	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1398	front	waits for steps 27.7 to 27.11 (coverage of the compiler's code and of programs)
-VR-1404	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
 VR-1405	front	waits for M34 to M52 (the targets of §23, on machines that this one is not)
 VR-1406	front	waits for M34 to M52 (the targets of §23, on machines that this one is not)
 VR-1407	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -1514,13 +1512,11 @@ VR-1941	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-1942	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1943	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-1968	front	no test names it yet
-VR-1978	front	waits for step 32.3 (the manifest of a build)
+VR-1978	front	waits for the validator in the manifest (M32 fix)
 VR-2012	front	waits for step 31.8 (the runtime and the library in the profile)
 VR-2072	c	no test names it yet
 VR-2095	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only
 VR-2096	front	a sentence about the documents: docs/claims_test.go reads them for the words of §22.1 only
-VR-2103	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
-VR-2104	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
 VR-2105	front	waits for steps 32.4 and 32.5 (releases and two toolchains)
 VR-2106	front	waits for steps 32.4 and 32.5 (releases and two toolchains)
 VR-2107	front	waits for steps 32.4 and 32.5 (releases and two toolchains)
@@ -1538,7 +1534,7 @@ VR-2120	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-2132	front	waits for M34 to M52 (the targets of §23, on machines that this one is not)
 VR-2133	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2134	front	waits for M34 to M52 (the targets of §23, on machines that this one is not)
-VR-2135	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
+VR-2135	front	waits for step 34.2 (tags of a build): the manifest and the cache have every flag of today
 VR-2137	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2152	c	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2158	native	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
@@ -1752,7 +1748,6 @@ VR-2406	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-2414	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2417	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2424	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
-VR-2426	front	waits for steps 32.1 to 32.3 (the same bytes, and the manifest)
 VR-2432	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2437	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)
 VR-2439	front	no test names it yet: step 27.6 named the tests whose comments say what they test, and did not reach this rule (QUESTIONS 1007)

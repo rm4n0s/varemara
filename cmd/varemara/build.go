@@ -73,6 +73,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.StringVar(&opts.Entry, "entry", "", "")
 		fs.StringVar(&opts.Flow, "flow", "", "")
 		fs.StringVar(&base, "base", "", "")
+		fs.String("manifest", "", "")
 		fs.Bool("v", false, "")
 	case "run":
 		fs.Bool("v", false, "")
@@ -256,7 +257,8 @@ func freestandingFlags(command, base string, opts *build.Options) error {
 // cmdBuild runs "varemara build [-o file] [flags] [dir]": it builds the
 // program of the package main in dir, the current directory when left
 // out, and writes it to the file of -o, or to a file with the name of the
-// directory.
+// directory. With "-manifest <file>" it also writes what the program was made of
+// (SPEC §22.12).
 func cmdBuild(args []string, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("build", args)
 	if err != nil {
@@ -288,7 +290,20 @@ func cmdBuild(args []string, stderr io.Writer) (int, error) {
 		defer func() { _ = os.RemoveAll(work) }()
 		opts.TempDir = work
 	}
-	return runBuild(opts, verbose(fs), stderr)
+	name := fs.Lookup("manifest").Value.String()
+	opts.Manifest = name != ""
+	res, code, err := runBuild(opts, verbose(fs), stderr)
+	if err != nil || code != exitOK || name == "" {
+		return code, err
+	}
+	m, err := buildManifest(fs, opts, res)
+	if err != nil {
+		return exitError, err
+	}
+	if err := build.WriteManifest(name, m); err != nil {
+		return exitError, err
+	}
+	return exitOK, nil
 }
 
 // defaultOutput returns the name of the program for the directory or the
@@ -389,40 +404,41 @@ func count(n int, one, many string) string {
 }
 
 // runBuild builds with the options and prints the diagnostics of the
-// program, sorted, to stderr; or, when it has none, the times of -timings.
+// program, sorted, to stderr; or, when it has none, the times of -timings. It
+// returns the result of the build and the exit code.
 //
 // A program that the validator does not show equal to its lowered form is
 // answered with what it says, and with the exit code of a program with mistakes.
 // With verbose it says what the validator showed (SPEC §22.4).
-func runBuild(opts build.Options, verbose bool, stderr io.Writer) (int, error) {
+func runBuild(opts build.Options, verbose bool, stderr io.Writer) (*build.Result, int, error) {
 	res, err := build.Build(opts)
 	if err != nil {
-		return exitError, err
+		return res, exitError, err
 	}
 	if v := res.Validation; v != nil && !v.Shown() {
 		if _, err := fmt.Fprintln(stderr, strings.Join(append(v.Messages[:len(v.Messages):len(v.Messages)], notChecked), "\n")); err != nil {
-			return exitError, errors.NewErr(tagOutputWriteFailed, err)
+			return res, exitError, errors.NewErr(tagOutputWriteFailed, err)
 		}
-		return exitDiagnostics, nil
+		return res, exitDiagnostics, nil
 	}
 	if res.Diags.Len() == 0 {
 		if verbose && res.Validation != nil {
 			if _, err := io.WriteString(stderr, validated(res.Validation)); err != nil {
-				return exitError, errors.NewErr(tagOutputWriteFailed, err)
+				return res, exitError, errors.NewErr(tagOutputWriteFailed, err)
 			}
 		}
 		if opts.Timings != nil {
 			if err := opts.Timings.Print(stderr); err != nil {
-				return exitError, err
+				return res, exitError, err
 			}
 		}
-		return exitOK, nil
+		return res, exitOK, nil
 	}
 	res.Diags.Sort(res.Set)
 	if err := res.Diags.Print(stderr, res.Set); err != nil {
-		return exitError, err
+		return res, exitError, err
 	}
-	return exitDiagnostics, nil
+	return res, exitDiagnostics, nil
 }
 
 // cmdRun runs "varemara run [flags] [dir] [-- args]": it builds the
@@ -460,7 +476,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 	defer func() { _ = os.RemoveAll(work) }()
 	opts.Output = filepath.Join(work, "program")
 	opts.TempDir = work
-	if code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
+	if _, code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
 		return code, err
 	}
 

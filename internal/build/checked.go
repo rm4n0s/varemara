@@ -145,6 +145,9 @@ func throughFile(opts Options, prog *lower.Program, set *source.Set) (_ *handedO
 		return nil, nil, nil, errors.NewErr(TagLoweredFileFailed, err).SetMetadata("dir", dir)
 	}
 	h.file = filepath.Join(dir, filepath.Base(opts.Output)+loweredSuffix)
+	if opts.Keep != "" {
+		opts.made.keep(h.file)
+	}
 	out, err := os.Create(h.file)
 	if err != nil {
 		return nil, nil, nil, errors.NewErr(TagLoweredFileFailed, err).SetMetadata("file", h.file)

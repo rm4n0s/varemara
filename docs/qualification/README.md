@@ -139,3 +139,24 @@ A decision is covered when it was true and false; a switch when each of its case
 ### A freestanding program: `varemara cover -raw`
 
 A freestanding program (`-target freestanding`) has no file to write to. Its counters lie between the symbols `vr_cover_start` and `vr_cover_end`, each a word of 64 bits with its lowest byte first, in the order of the table; `runtime.CoverBytes()` gives the program that memory (nil in a build without `-cover`), and the program sends it out by its own means, after everything else that it sends. `varemara cover -raw <bytes> <executable>` makes the profile of the bytes in the file `<bytes>`: it reads the table of the counters from the executable, at the symbol `vr_cover_table` (an entry of 96 bytes for each counter: the file as a string, eight numbers, and the text of a line `mcdc` as a string), and the mode at `vr_cover_mode`, and writes the profile that a program on a system would have written. `examples/kernel` built with `-cover` sends a line `--- cover <n> bytes ---` and the bytes over its serial line; its output without `-cover` is what it was. `go test ./internal/e2e -run TestKernelCover` reads the profile back from the kernel built with the native backend, gcc and clang, and finds the three the same.
+
+## The manifest of a build
+
+`varemara build -manifest <file>` writes what the program was made of (SPEC §22.12): JSON with the keys sorted in every object, two blanks for each level and a line feed at the end. There is no time in it, no name of a user or of a machine, and not the place where the module lies, so two builds of the same inputs write the same file. `varemara manifest check <file>`, run in any directory of the module, builds again and writes a line for every hash that is another one.
+
+| Key | What it is |
+|---|---|
+| `checked` | what the validator said of a build with `-checked`: `by` (its name and version), `functions` (how many it showed equal to their lowered form) and `not_shown`. A build that no validator looked at does not have the key |
+| `command` | the command that makes the build again from the directory of the module: `build`, the flags in the order of their names, and the package. `-backend`, `-o` and, when a C compiler ran, `-cc` are always there, also when the call left them open; `-cpu native` is written as the list of the features; and `-manifest`, `-v`, `-timings`, `-no-cache` and `-cache`, which change nothing of the program, are left out |
+| `inputs` | every file that the compiler read, sorted by `path`, with its `sha256`: the source files, `vare.mod`, `vare.sum`, the assembly files, and the files of C with the headers that they include |
+| `modules` | every module that the program needs besides its own, sorted by `path`: its `version` and its `sha256` from `vare.sum` (SPEC §25.7). A module that lies in `vendor/`, or that a line `replace` takes from a directory, has that directory (`dir`) in place of the version; a replaced one has no hash, and its files stand in `inputs` |
+| `outputs` | every file that the build wrote, with those of `-keep` |
+| `target` | the target, `linux/amd64` |
+| `tools` | the programs that the compiler started, which is the C compiler or nothing: its `name`, its `path` (with `~` for the home of the user), the `sha256` of that file, and `version`, the first line of what it says with `--version` |
+| `varemara` | the compiler: `version`, `commit`, `go`, `sha256` and `library`, as `varemara version -v` says them |
+
+A path is written from the directory of the module, with `/`: `cmd/brake/log.vare`. A file of the library is `std:runtime/panic.vare`; one of another module is `example.org/units@v1.2.0:text/log.vare`, or `example.org/local:local.vare` for a replaced one; and a file that lies outside of all of them has its last part alone.
+
+A line of `varemara manifest check` is `differs: <kind> <name>: <hash> in the manifest, <hash> now`, with `none` for a part that one of the two does not have. The kinds are `compiler`, `tool`, `input`, `module` and `output`, in this order. When the program has a mistake now, what the build did not come to is not told. The exit code is 0 when nothing differs, and then nothing is written; 1 when a line was written or the program has a mistake now; and 2 when the build could not be made.
+
+**Not shown.** The C compiler is a driver that starts other programs (the compiler proper, an assembler, a linker) and reads the headers and the libraries of the system: the manifest has the hash of the driver and what it says its version is, and none of the others. A library that `//vare:link` names is not in it either.

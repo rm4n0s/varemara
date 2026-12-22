@@ -66,7 +66,7 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libra
 	}
 	opts.Timings.start(StageWrite)
 	if opts.Keep != "" {
-		if err := keepImage(opts.Keep, img, obj.ExeOptions{}); err != nil {
+		if err := opts.keepImage(img, obj.ExeOptions{}); err != nil {
 			return err
 		}
 	}
@@ -85,19 +85,19 @@ type libraryObjects struct {
 func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNative, alone bool, res *Result) (libraryObjects, error) {
 	var added libraryObjects
 	var err error
-	library := opts.Loader.Std
+	loader := opts.Loader
 	for _, p := range pkgs {
 		if p.stdDir != "" {
-			library = treeFS{os.DirFS(p.stdDir), p.stdDir, opts.Loader.inputs}
+			loader.Std = treeFS{os.DirFS(p.stdDir), p.stdDir, opts.Loader.inputs}
 		}
 	}
 	if alone {
 		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
-		if added.runtime, err = runtimeObjects(library, prog.Thread != nil, signals, res); err != nil {
+		if added.runtime, err = runtimeObjects(&loader, prog.Thread != nil, signals, res); err != nil {
 			return added, err
 		}
 	}
-	added.calls, err = askedObjects(library, prog, isNative, res)
+	added.calls, err = askedObjects(&loader, prog, isNative, res)
 	return added, err
 }
 
@@ -116,6 +116,14 @@ func (t treeFS) ReadFile(name string) ([]byte, error) {
 		t.inputs.file(filepath.Join(t.dir, filepath.FromSlash(name)), content)
 	}
 	return content, err
+}
+
+// libraryFile notes a file of the library that a build has read besides the
+// packages. A library in a tree on the disk notes its files itself.
+func (c *Config) libraryFile(name string, content []byte) {
+	if _, onDisk := c.Std.(treeFS); !onDisk {
+		c.inputs.stdFile(name, content)
+	}
 }
 
 // assembly returns the assembly files of the packages.
@@ -241,7 +249,8 @@ func hasRuntimeObject(name string, threads, signals bool) bool {
 // runtimeObjects assembles the files of the package runtime that are written
 // in assembly: the ones for the layer of Linux on this processor. The file of
 // the threads and the file of the signals are a part of a program that has them.
-func runtimeObjects(library fs.FS, threads, signals bool, res *Result) ([]*asm.Object, error) {
+func runtimeObjects(c *Config, threads, signals bool, res *Result) ([]*asm.Object, error) {
+	library := c.Std
 	if library == nil {
 		library = std.FS
 	}
@@ -260,6 +269,7 @@ func runtimeObjects(library fs.FS, threads, signals bool, res *Result) ([]*asm.O
 		if err != nil {
 			return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+full)
 		}
+		c.libraryFile(full, content)
 		file := res.Set.Add(&source.File{Name: "std/" + full, Content: content})
 		objects = append(objects, asm.Assemble(file, res.Diags))
 	}
@@ -304,8 +314,8 @@ func writeProgram(name string, write func(w io.Writer) error) error {
 // keepImage writes what the executable was made of into the directory dir
 // (-keep): the bytes of its sections, and a list of its symbols with their
 // addresses, by address.
-func keepImage(dir string, img *obj.Image, opts obj.ExeOptions) error {
-	layout := obj.LayoutOf(img, opts)
+func (o *Options) keepImage(img *obj.Image, exe obj.ExeOptions) error {
+	dir, layout := o.Keep, obj.LayoutOf(img, exe)
 	symbols := append([]obj.Symbol(nil), img.Symbols...)
 	sort.SliceStable(symbols, func(i, j int) bool {
 		a, b := symbols[i], symbols[j]
@@ -322,6 +332,7 @@ func keepImage(dir string, img *obj.Image, opts obj.ExeOptions) error {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			return errors.NewErr(TagKeepWriteFailed, err).SetMetadata("file", name)
 		}
+		o.made.keep(filepath.Join(dir, name))
 	}
 	return nil
 }

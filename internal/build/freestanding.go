@@ -109,7 +109,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, added
 		}
 		opts.Timings.start(StageWrite)
 		if opts.Keep != "" {
-			if err := keepImage(opts.Keep, img, exe); err != nil {
+			if err := opts.keepImage(img, exe); err != nil {
 				return err
 			}
 		}

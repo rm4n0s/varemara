@@ -15,6 +15,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	modpkg "github.com/rm4n0s/varemara/internal/mod"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -104,12 +105,20 @@ type input struct {
 	Sum  string
 }
 
-// inputs collects what a build looks at. The loader that has none collects
-// nothing.
+// inputs collects what a build looks at, for the cache and for the manifest
+// (Options.Manifest). The loader that has none collects nothing.
 type inputs struct {
 	list []input
 	seen map[string]bool
 	bad  bool // something has no absolute path: there will be no entry
+
+	// For the manifest alone: the files of the library inside the compiler, the
+	// module of the program, and the modules that it needs, with the lines of
+	// vare.sum.
+	std     []ManifestFile
+	mod     *Module
+	modules []modpkg.Module
+	sum     *modpkg.Sum
 }
 
 func (in *inputs) add(kind, path, sum string) {
@@ -151,6 +160,7 @@ func (in *inputs) module(dir string, mod *Module, content []byte, found bool) {
 	if in == nil {
 		return
 	}
+	in.mod = mod
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		in.bad = true

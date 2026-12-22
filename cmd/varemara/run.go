@@ -87,6 +87,8 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 		return cmdDev(rest, stdout, stderr)
 	case "cover":
 		return cmdCover(rest, stdout, stderr)
+	case "manifest":
+		return cmdManifest(rest, stdout, stderr)
 	case "stack":
 		return cmdStack(rest, stdout, stderr)
 	case "version":
