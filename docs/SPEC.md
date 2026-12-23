@@ -1981,6 +1981,7 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 
 ## 19. Open after this draft
 
+- For the evidence of §22: the rules that have no test yet, which `docs/qualification/open.tsv` lists with the reasons (most of them were written before a test had to name its rule, step 27.6); the check of a signature, which needs the first signed release (O31); and the entries of `docs/QUESTIONS.md` that the owner has not answered. No entry of `KNOWN-ISSUES.md` is open.
 - For the evidence of §22: a second processor for the validator when the native backend has one; vectors in the checked mode; a proof, in place of tests, that the lowered form means what the source means; and a way to sign the tags of the steps, which an assistant makes and so cannot sign (O31).
 - Whether a pass-through function may list the functions whose errors it passes on (`cant f2, f3`), checked by the compiler; and declared, typed metadata per tag. The owner left both open on 2026-12-12 (O48): each is a design with more than one reasonable answer, and waits for examples.
 - Of §23: a package for the screen of a phone; Android of 32 bits; the native backend for a Mac with an Intel processor; freestanding programs for arm64; the checked mode of the native backend for arm64; watches and television boxes.

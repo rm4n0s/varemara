@@ -6562,3 +6562,13 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Main files:** `scripts/evidence.sh`, `internal/e2e/evidencescript_test.go`, `internal/profile/rules_test.go`, `docs/qualification/{README,SAFETY-MANUAL,KNOWN-ISSUES}.md`.
 - **Tests:** `TestEvidenceTable` (every script, package and test that the table names is there), `TestEvidenceQuick`, `TestKnownIssues`, `TestSafetyManual`. `TestUnsafeOfAModule` names VR-2426 too, whose second half it is about.
 - **Deviations and follow-ups:** (1) SIMD: none.
+
+## 33.4 Release 0.13
+
+- **Date:** 2026-12-23
+- **Branch:** the commits of M33 as they were joined with M30, M31 and M32.
+- **Summary:** the version is `0.13.0`, for the compiler and for `varecheck`. `docs/RELEASES.md` says what the version has, the evidence of SPEC §22 made by `scripts/evidence.sh`, and in the same paragraph what it is not. SPEC §19 has what is still open for the evidence: the rules of `open.tsv`, the first signature, and the questions without an answer. No entry of `KNOWN-ISSUES.md` is open.
+- **Main files:** `docs/{SPEC,RELEASES,GUIDE}.md`, `docs/qualification/VALIDATION.md`, `cmd/varemara/{run,run_test}.go`, `cmd/varecheck/version.go`.
+- **Not run: the evidence.** `scripts/evidence.sh -full` takes days and has to stand on the commit that is released, and the commits of M29 to M33 were still being moved. RESULTS The step asks that it ends with 0 before the release, or that this entry says which check failed; until then the version is prepared and not released.
+- **Tests:** `TestRun` of `cmd/varemara` (the version), `docs` (`TestClaims` reads the notes of the release).
+- **Deviations and follow-ups:** (1) `docs/RELEASES.md` has no date for this version yet: the commit that publishes it writes it. (2) SIMD: none.

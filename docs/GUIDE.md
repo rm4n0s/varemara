@@ -24,7 +24,7 @@ This guide has every difference from Go that a program meets, in the order of th
 20. [Editors and the playground](#20-editors-and-the-playground)
 21. [Coverage](#21-coverage)
 22. [The safety profile](#22-the-safety-profile)
-23. [Not yet in 0.12](#23-not-yet-in-012)
+23. [Not yet in 0.13](#23-not-yet-in-013)
 
 ## 1. Source files
 
@@ -2216,7 +2216,7 @@ varemara build -checked -v -o hello .
 
 ```text
 backend: native
-checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.12.2)
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.13.0)
 taken as written: 2 assembly files of std/runtime
 ```
 
@@ -2379,7 +2379,7 @@ A panic ends the program, as it does in any test, so the report is the panic and
 
 ```text
 $ varemara version -v
-varemara 0.12.2
+varemara 0.13.0
 commit: 3f2c9a1e5b0c... (no changes)
 built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
 this file: sha256 ce9dedfa0c1c...
@@ -2744,6 +2744,6 @@ std:slices/zsortanyfunc.vare: profile safety (SP-2): recursion
 
 **What the rules do not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, that two threads do not use the same memory, and that the program does what it should. `varemara test` prints no diagnostic of the profile, since the program of the tests has a `main` of its own. [`examples/safety`](../examples/safety) is a whole program with the profile, for a machine without an operating system, with its tests.
 
-## 23. Not yet in 0.12
+## 23. Not yet in 0.13
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

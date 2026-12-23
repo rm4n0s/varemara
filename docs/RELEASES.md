@@ -2,6 +2,25 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.13.0 (not released yet)
+
+The evidence together, SPEC §22.14 (milestone M33).
+
+This version has the evidence of SPEC §22, made by one script, `scripts/evidence.sh`: what was checked of the compiler, by which test or tool, with what each one printed. It is not a qualified or certified compiler. The ones who use a tool qualify it, for their use of it, and no assessor has looked at this evidence.
+
+**What is new**
+
+- **`scripts/evidence.sh`** (step 33.3) runs every check of §22 on your machine and writes a directory with what each printed, the versions of the tools and a summary, in which what was not done stands first. It takes hours, and days with `-full`.
+- **`docs/qualification/KNOWN-ISSUES.md`** (step 33.2) lists every known mistake that made a program do something else than the specification says, with the versions that had it. Read it for the version that you use, also an older one.
+- **`docs/qualification/SAFETY-MANUAL.md`** (step 33.2) is for somebody who builds software for a product: the flags that the evidence is for, what is checked, what is not shown, and what is left for you to do.
+- **The compiler under bad conditions** (step 33.1): a full disk, a file that changes or goes away, a tool that fails or is killed, a signal. It says what went wrong, ends with an exit code of its own, and leaves nothing behind. A program gets its name only when it is whole, so a build that fails leaves the program of the last one as it was.
+
+**What changes**
+
+- **`varemara version` prints `0.13.0`.**
+- A type that contains itself through a pointer alone (`type Loop *Loop`) builds through C, and natively in the places in which the compiler ended with a panic.
+- A type argument is accepted for an interface that names an instance of the type which has the interface as its constraint, as in Go.
+
 ## 0.12.2 (not released yet)
 
 The supply chain, SPEC §22.12 and §22.13 (milestone M32): what a program and the compiler are made of, and how to find out.
