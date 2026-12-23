@@ -132,16 +132,26 @@ type callState struct {
 	out   []Value
 }
 
-// A scratchList is the scratch memory that a function took from context.temp
-// and gives back, last first, when it is done. It keeps the addresses of the
-// blocks in a list of its own, which has room for 16 of them, and for as many
-// as the function says (reserve) when it needs more.
+// A scratchList is the scratch memory that a function needs while it runs. The
+// first blocks are in the list itself, on the stack, which is enough for most
+// calls. The others are blocks of context.temp, given back when the function
+// is done: it keeps their addresses, and has room for 16 of them, and for as
+// many as the function says (reserve) when it needs more.
+//
+// An arena takes back only the block that it gave out last. So a function that
+// needs several large ones leaves the others there until the arena is emptied.
 type scratchList struct {
+	near   [32]uint64 // the first blocks
+	used   uintptr    // how many bytes of near are given out
 	inline [16]unsafe.Pointer
 	more   unsafe.Pointer // the block that holds the others, when 16 are not enough
 	room   int            // how many addresses the list has room for
 	n      int            // how many it holds
-	always bool           // assignTo copies every value that goes into an interface (a call)
+	size   uintptr        // of the block that was taken last from context.temp
+	align  uintptr
+	far    bool // more is memory of context.temp
+	always bool // assignTo copies every value that goes into an interface (a call)
+	keeps  bool // those copies stay, since a result of the call may be such an interface (box)
 }
 
 // reserve makes room for n blocks in all. It is called before the first block
@@ -150,9 +160,28 @@ type scratchList struct {
 func (sl *scratchList) reserve(n int) {
 	sl.room = len(sl.inline)
 	if n > sl.room {
-		sl.more = scratch(uintptr(n-sl.room)*unsafe.Sizeof(sl.more), 8)
+		size := uintptr(n-sl.room) * unsafe.Sizeof(sl.more)
+		sl.more = sl.fit(size, 8)
+		if sl.more == nil {
+			sl.more = scratch(size, 8)
+			sl.far = true
+		}
 		sl.room = n
 	}
+}
+
+// fit returns size zero bytes of the list itself, and nil when it has not the
+// room.
+func (sl *scratchList) fit(size, align uintptr) unsafe.Pointer {
+	base := uintptr(unsafe.Pointer(&sl.near))
+	start := (base+sl.used+align-1)&^(align-1) - base
+	if start > unsafe.Sizeof(sl.near) || size > unsafe.Sizeof(sl.near)-start {
+		return nil
+	}
+	sl.used = start + size
+	p := unsafe.Add(unsafe.Pointer(&sl.near), start)
+	mem.Zero(p, size) // done makes the room free again
+	return p
 }
 
 // take returns size zero bytes of the scratch memory, which done gives back.
@@ -160,10 +189,13 @@ func (sl *scratchList) reserve(n int) {
 // reserve was given (16 when it was not called): one more is a mistake of the
 // function that takes them.
 func (sl *scratchList) take(size, align uintptr) unsafe.Pointer {
-	p := scratch(size, align)
 	if size == 0 {
+		return scratch(0, align)
+	}
+	if p := sl.fit(size, align); p != nil {
 		return p
 	}
+	p := scratch(size, align)
 	if sl.room == 0 {
 		sl.room = len(sl.inline)
 	}
@@ -176,20 +208,55 @@ func (sl *scratchList) take(size, align uintptr) unsafe.Pointer {
 		*(*unsafe.Pointer)(unsafe.Add(sl.more, uintptr(sl.n-len(sl.inline))*unsafe.Sizeof(sl.more))) = p
 	}
 	sl.n++
+	sl.size, sl.align = size, align
 	return p
+}
+
+// box returns the memory for the value that an interface is made of. A function
+// may return an interface that it was given (SPEC §5.1), so the value must still
+// be there when the call is over: then it is memory of context.temp that done does
+// not give back. Otherwise it is as take.
+func (sl *scratchList) box(size, align uintptr) unsafe.Pointer {
+	if sl.keeps {
+		return scratch(size, align)
+	}
+	return sl.take(size, align)
+}
+
+// mayHoldInterface reports whether one of the results of a function may be an
+// interface, or have one in it: whether it is no number, no bool and no string.
+//
+// vet:borrow out
+func mayHoldInterface(out []*runtime.Type) bool {
+	for _, t := range out {
+		switch k := kindOf(t); {
+		case Bool <= k && k <= Complex128, k == String:
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // done gives back the scratch memory, the list last.
 func (sl *scratchList) done() {
 	for i := sl.n - 1; i >= 0; i-- {
+		p := sl.inline[0]
 		if i < len(sl.inline) {
-			release(context.temp, sl.inline[i])
+			p = sl.inline[i]
 		} else {
-			release(context.temp, *(*unsafe.Pointer)(unsafe.Add(sl.more, uintptr(i-len(sl.inline))*unsafe.Sizeof(sl.more))))
+			p = *(*unsafe.Pointer)(unsafe.Add(sl.more, uintptr(i-len(sl.inline))*unsafe.Sizeof(sl.more)))
+		}
+		if i == sl.n-1 {
+			runtime.GiveBackBlock(p, sl.size, sl.align, context.temp)
+		} else {
+			release(context.temp, p)
 		}
 	}
-	release(context.temp, sl.more)
-	sl.n, sl.room, sl.more = 0, 0, nil
+	if sl.far {
+		release(context.temp, sl.more)
+	}
+	sl.n, sl.room, sl.more, sl.used, sl.far = 0, 0, nil, 0, false
 }
 
 // Call calls the function v with the input arguments in.
@@ -208,10 +275,12 @@ func (sl *scratchList) done() {
 // makes no result.
 //
 // Every argument that is handed over by its address, or goes into an
-// interface, is a copy that Call makes in the scratch memory of the call
-// (context.temp, given back before Call returns, whichever way it returns):
-// the function may change the variable that an argument was read from, and
-// still reads what it was given.
+// interface, is a copy that Call makes: the function may change the variable
+// that an argument was read from, and still reads what it was given. The copy
+// is scratch memory of the call, given back before Call returns, whichever way
+// it returns. Only when a result may be an interface, or have one in it, the
+// values that interfaces were made of stay in context.temp until that is
+// emptied, since the function may return an interface that it was given.
 //
 // Allocates: the slice of the results is one block of a, and each result that
 // has bytes is one too (a pointer, a map or an error as well as a number or a
@@ -300,6 +369,7 @@ func (v Value) prepare(st *callState, op string, in []Value, a mem.Allocator) {
 		panic("reflect.Value.Call: call of nil function")
 	}
 	t := toRType(c.sig).refl().Func
+	st.keeps = mayHoldInterface(t.Out)
 	isSlice := op == "CallSlice"
 	n := len(t.In)
 	isVariadic := t.Flags&runtime.FuncVariadic != 0

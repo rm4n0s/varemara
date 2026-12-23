@@ -1,0 +1,158 @@
+package reflect
+
+import (
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+// The value that Append and SetMapIndex put away before they change the slice
+// or the map is scratch memory when it is large, and goes back.
+func TestScratchGoesBack(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	big := [20]int{19: 3}
+	list := make([dynamic][20]int)
+	defer free(list)
+	m := make(map[int][20]int)
+	defer free(m)
+	key := 1
+	for i := range 200 {
+		v := Append(ValueOf(&list).Elem(), ValueOf(&big).Elem())
+		ValueOf(&list).Elem().Set(v)
+		Free(v)
+		ValueOf(&m).Elem().SetMapIndex(ValueOf(&key).Elem(), ValueOf(&big).Elem())
+		if len(list) != i+1 || list[i][19] != 3 || m[1][19] != 3 {
+			t.Fatalf("pass %d: %d elements", i, len(list))
+		}
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("pass %d: %d bytes of context.temp are in use", i, used)
+		}
+	}
+}
+
+type caller struct{ n int }
+
+func (c *caller) Few(a int, b string, e [10]int) (int, string) { return c.n + a + e[0], b }
+func (c *caller) Last(more ...int) int                         { return c.n + more[len(more)-1] }
+func (c *caller) Any(a, b any, more ...any) int                { return c.n + a.(int) + len(more) }
+func (c *caller) Many(a, b, e, f, g, h, i, j int) int          { return a + b + e + f + g + h + i + j }
+func (c *caller) Large(a [40]int, b string) int                { return a[39] }
+func (c *caller) Fails(a string) int cant Refused              { fail Refused("no") }
+
+// What a call needs while it runs does not stay in context.temp: most of it is
+// on the stack, and one large block goes back.
+func TestCallLeavesNoScratch(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	c := caller{3}
+	n, s, ten, forty := 1, "b", [10]int{2}, [40]int{39: 7}
+	i, b, e, f := ValueOf(&n).Elem(), ValueOf(&s).Elem(), ValueOf(&ten).Elem(), ValueOf(&forty).Elem()
+	for _, tt := range []struct {
+		name string
+		in   []Value
+		want int64
+	}{
+		{"Few", []Value{i, b, e}, 6},
+		{"Last", []Value{i}, 4},
+		{"Last", []Value{i, i, i, i}, 4},
+		{"Any", []Value{i, b}, 4},
+		{"Any", []Value{i, b, i, b, e}, 7},
+		{"Many", []Value{i, i, i, i, i, i, i, i}, 8},
+		{"Large", []Value{f, b}, 7}, // a copy of 320 bytes
+		{"Fails", []Value{b}, -1},
+	} {
+		for k := range 100 {
+			out, err := ValueOf(&c).MethodByName(tt.name).Call(tt.in)
+			got := int64(-1)
+			if err == nil {
+				got = out[0].Int()
+				FreeResults(out)
+			}
+			if got != tt.want {
+				t.Errorf("%s of %d arguments: %d, want %d", tt.name, len(tt.in), got, tt.want)
+				break
+			}
+			if used := arena.Used(); used != 0 {
+				t.Errorf("%s of %d arguments: %d bytes of context.temp are in use after call %d", tt.name, len(tt.in), used, k+1)
+				break
+			}
+		}
+	}
+}
+
+func sameAny(x any) any { return x }
+
+func lastAny(first any, more ...any) any {
+	if len(more) == 0 {
+		return first
+	}
+	return more[len(more)-1]
+}
+
+// A function may return an interface that it was given (SPEC §5.1). The value
+// in it was put there by Call, and is still there when Call has returned, also
+// when context.temp is an allocator whose Free counts.
+func TestCallReturnsInterfaceArgument(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	pool := mem.NewArena(64 * mem.KB)
+	defer pool.Destroy()
+	wiping := wiping{pool.Allocator()}
+	for _, temp := range []mem.Allocator{arena.Allocator(), &wiping} {
+		context.temp = temp
+		five, name, seven := 5, "five", [9]int{8: 7}
+		f, n, s := ValueOf(&five).Elem(), ValueOf(&name).Elem(), ValueOf(&seven).Elem()
+		same, err := ValueOf(sameAny).Call([]Value{f})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, err := ValueOf(lastAny).Call([]Value{n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		last, err := ValueOf(lastAny).Call([]Value{f, n, s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		five, name, seven[8] = 6, "six", 8 // the function was given copies
+		if got := same[0].Elem().Int(); got != 5 {
+			t.Errorf("the number is %d, want 5", got)
+		}
+		if got := first[0].Elem().String(); got != "five" {
+			t.Errorf("the text is %q, want five", got)
+		}
+		if got := last[0].Elem().Index(8).Int(); got != 7 {
+			t.Errorf("the element is %d, want 7", got)
+		}
+		FreeResults(same)
+		FreeResults(first)
+		FreeResults(last)
+	}
+}
+
+// A wiping overwrites the memory that is freed. It takes every block with its
+// size in front of it.
+type wiping struct{ back mem.Allocator }
+
+func (w *wiping) Alloc(size, align uintptr) unsafe.Pointer {
+	p := w.back.Alloc(size+16, 16)
+	*(*uintptr)(p) = size
+	return unsafe.Add(p, 16)
+}
+
+func (w *wiping) Free(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	size := *(*uintptr)(unsafe.Add(p, -16))
+	for i := range size {
+		*(*byte)(unsafe.Add(p, i)) = 0xAA
+	}
+}
+
+func (w *wiping) FreeAll() {}
+
+func (w *wiping) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer { return nil }
