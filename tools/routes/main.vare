@@ -1,7 +1,7 @@
 // Command routes is "varemara routes" (SPEC §28.4 and §28.9, steps 62.1 to 63.8): which routes of the
 // errors and the outcomes of a selection of packages its tests checked, ran, and did not run.
 //
-//	varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N]
+//	varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run text] [-limit N]
 //	                [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file]
 //	                [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]
 //
@@ -78,7 +78,7 @@ const (
 	exitError  = 2 // a mistake of the call or of the program, or nothing to count with
 )
 
-const usage = "usage: varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run regexp] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]"
+const usage = "usage: varemara routes [-backend native|c] [-cc name] [-sanitize] [-sanitize-threads] [-run text] [-limit N] [-errors] [-outcomes] [-missing] [-unasserted] [-func Name] [-json file|-] [-html file] [-min-errors P] [-min-outcomes P] [-baseline file] [-fail-on-regression] [pattern ...]"
 
 func main() {
 	rec := record.Start()
@@ -612,7 +612,15 @@ func parseFlags(args []string, stderr io.Writer) (config, []string, bool) {
 flags:
 	for ; i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "-"; i++ {
 		name := strings.TrimPrefix(strings.TrimPrefix(args[i], "-"), "-")
-		name, _, _ = strings.Cut(name, "=")
+		name, given, hasValue := strings.Cut(name, "=")
+		switch name {
+		case "sanitize", "sanitize-threads", "errors", "outcomes", "missing", "unasserted", "fail-on-regression":
+			// Each of them is there or is not: -errors=false would ask for what it seems to turn off.
+			if hasValue {
+				say(stderr, strings.Concat(context.temp, "routes: -", name, " takes no value, not ", given, "\n", usage, "\n"))
+				return conf, nil, false
+			}
+		}
 		switch name {
 		case "":
 			i++
