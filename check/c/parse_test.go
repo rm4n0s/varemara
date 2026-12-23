@@ -116,3 +116,24 @@ func TestWrongHead(t *testing.T) {
 		}
 	}
 }
+
+// TestNoType leaves out the type inside of another one: what is said is the first
+// mistake, and nothing asks for the type that is not there.
+// covers: VR-1983
+func TestNoType(t *testing.T) {
+	for _, c := range []struct{ text, route, found string }{
+		{"_Atomic(5) x;\n", "parser.typ->parser.typ.NotInSubset", "5"},
+		{"_Atomic(_Atomic()) x;\n", "parser.typ->parser.typ->parser.typ.NotInSubset", ")"},
+		{"5 x;\n", "parser.typ.NotInSubset", "5"},
+	} {
+		p, err := Check(&lowered.Program{}, head+c.text)
+		appErr, ok := errors.FromError(err)
+		if !ok || p != nil {
+			t.Errorf("%s: a report, or no error of ours: %v", c.text, err)
+			continue
+		}
+		if !appErr.HasRoute(c.route) || appErr.Metadata["found"] != c.found {
+			t.Errorf("%s: %s %v", c.text, appErr.Route(), appErr.Metadata)
+		}
+	}
+}

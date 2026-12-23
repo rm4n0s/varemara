@@ -3,6 +3,7 @@ package elf
 import (
 	"cmp"
 	"debug/elf"
+	"encoding/binary"
 	"fmt"
 	"slices"
 	"strings"
@@ -176,6 +177,9 @@ segment {Type:PT_LOAD Flags:PF_X+PF_R Offset:1 Addr:2 FileSize:4 Size:5 Align:6}
 `},
 		{"a section that ends behind the file", object, func(m *testbuild.ELF) { m.Sections[text].Size = 763 }, `SectionUnreadable: a section lies behind the end of the file map[section:.text]
 `},
+		{"two symbols of the file with one name", object, func(m *testbuild.ELF) { m.Symbols[2].Info = m.Symbols[1].Info }, `-2 b .text STT_FUNC global true defined true 0x5 size 5: "56789" true, found true
++2 b .text STT_FUNC global false defined true 0x5 size 5: "56789" true, found true
+`},
 		{"zeros that are larger than the file", object, func(m *testbuild.ELF) { m.Sections[bss].Size = 1 << 20 }, `-2 ".bss" SHT_NOBITS SHF_WRITE+SHF_ALLOC at 0x0 offset 130 size 7 align 32: nothing
 +2 ".bss" SHT_NOBITS SHF_WRITE+SHF_ALLOC at 0x0 offset 130 size 1048576 align 32: nothing
 `},
@@ -236,6 +240,34 @@ segment {Type:PT_LOAD Flags:PF_X+PF_R Offset:1 Addr:2 FileSize:4 Size:5 Align:6}
 		}
 		if got != c.want {
 			t.Errorf("%s: got\n%s\nwant\n%s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestPlaceOfSection moves the first section of an executable, which has no bytes any
+// more: it may start where the file ends, and not behind it.
+// covers: VR-1983
+func TestPlaceOfSection(t *testing.T) {
+	raw := file(elf.ET_EXEC).Bytes(t)
+	section := raw[binary.LittleEndian.Uint64(raw[0x28:])+64:]
+	size := uint64(len(raw))
+	for _, c := range []struct {
+		at, size uint64
+		ok       bool
+	}{{0, 0, true}, {0, size, true}, {0, size + 1, false}, {size - 1, 1, true}, {size - 1, 2, false}, {size, 0, true}, {size, 1, false}, {size + 1, 0, false}} {
+		binary.LittleEndian.PutUint64(section[24:], c.at)
+		binary.LittleEndian.PutUint64(section[32:], c.size)
+		f, err := Read(raw)
+		if !c.ok {
+			if appErr, ok := errors.FromError(err); !ok || !appErr.HasRoute("Read.SectionUnreadable") {
+				t.Errorf("%d bytes at %d of %d: %v", c.size, c.at, size, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%d bytes at %d of %d: %v", c.size, c.at, size, err)
+		} else if s := f.Sections[1]; s.Offset != c.at || uint64(len(s.Bytes)) != c.size {
+			t.Errorf("%d bytes at %d of %d: %d bytes at %d", c.size, c.at, size, len(s.Bytes), s.Offset)
 		}
 	}
 }

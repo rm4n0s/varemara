@@ -47,6 +47,8 @@ func TestInsideOfAValue(t *testing.T) {
 		{"sqrt(", "the line ends where a value has to be; line 4"},
 		{"%a[", "the line ends where a value has to be; line 4"},
 		{"%a[1]", "an index stands behind something that is no array; line 4; type int64"},
+		{"%a.", "expected a name; column 13; found ; line 4"},
+		{"%a.b~", "expected a number; column 15; found ; line 4"},
 		{"%a.b", "a field stands behind something that is no struct; field b; line 4; type int64"},
 		{"1:", "expected a name; column 12; found ; line 4"},
 		{"", "the line ends where a value has to be; line 4"},
