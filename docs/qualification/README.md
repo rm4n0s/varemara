@@ -140,6 +140,22 @@ A decision is covered when it was true and false; a switch when each of its case
 
 A freestanding program (`-target freestanding`) has no file to write to. Its counters lie between the symbols `vr_cover_start` and `vr_cover_end`, each a word of 64 bits with its lowest byte first, in the order of the table; `runtime.CoverBytes()` gives the program that memory (nil in a build without `-cover`), and the program sends it out by its own means, after everything else that it sends. `varemara cover -raw <bytes> <executable>` makes the profile of the bytes in the file `<bytes>`: it reads the table of the counters from the executable, at the symbol `vr_cover_table` (an entry of 96 bytes for each counter: the file as a string, eight numbers, and the text of a line `mcdc` as a string), and the mode at `vr_cover_mode`, and writes the profile that a program on a system would have written. `examples/kernel` built with `-cover` sends a line `--- cover <n> bytes ---` and the bytes over its serial line; its output without `-cover` is what it was. `go test ./internal/e2e -run TestKernelCover` reads the profile back from the kernel built with the native backend, gcc and clang, and finds the three the same.
 
+## The same bytes, and what built what
+
+The commands of SPEC §22.12 and §22.13 (milestone M32), and the tests that run them:
+
+| Command | What it shows | The tests of `internal/e2e` |
+|---|---|---|
+| `scripts/build.sh [-o file] [package]` | the compiler and `varecheck` are the same bytes from the same commit and the same Go toolchain | `TestBuildScript` |
+| `varemara version -v` | the commit, the Go toolchain with its settings, and the hashes of the file that runs and of the library in it | `TestBuildScript` |
+| `varemara build -manifest <file>`, `varemara manifest check <file>` | what a program was made of, and what is another file now ([the format](#the-manifest-of-a-build)) | the tests `TestManifest...` of `cmd/varemara` |
+| `go test ./internal/e2e -run TestRepro` | the thirty programs of `cmd/mutants/programs.txt`, every example and a program of three modules are the same bytes when everything but the inputs is changed | `TestReproNative`, `TestReproC` |
+| `scripts/ddc.sh <go A> [<go B>]` | the compilers that two Go toolchains built write the same executables and the same C, for every program of `testdata/run` and of `examples` | `TestTwoToolchains` (thirty programs), `TestTwoToolchainsDiffer` |
+| `scripts/release.sh <version>` | the files of a release with their checksums, each built twice from the tag | `TestRelease`, `TestReleaseRefused` |
+| `scripts/release-verify.sh <directory>` | the files are those of `SHA256SUMS`, and whether that has a good signature | `TestRelease` |
+
+`scripts/release-sign.sh` is for the owner alone; no test and no script runs it with a key. [RELEASING.md](../RELEASING.md) has the steps of a release.
+
 ## The manifest of a build
 
 `varemara build -manifest <file>` writes what the program was made of (SPEC §22.12): JSON with the keys sorted in every object, two blanks for each level and a line feed at the end. There is no time in it, no name of a user or of a machine, and not the place where the module lies, so two builds of the same inputs write the same file. `varemara manifest check <file>`, run in any directory of the module, builds again and writes a line for every hash that is another one.

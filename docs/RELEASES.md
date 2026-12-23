@@ -2,6 +2,25 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.12.2 (not released yet)
+
+The supply chain, SPEC §22.12 and §22.13 (milestone M32): what a program and the compiler are made of, and how to find out.
+
+**What is new**
+
+- **The same inputs give the same bytes** (step 32.1), wherever the program lies, whoever builds it and when, with an empty or a full cache. A native program is the same byte for byte, the C of the C backend too, and what gcc and clang make of it as far as they repeat themselves.
+- **`scripts/build.sh`** (step 32.2) builds the compiler with the same bytes from the same commit and the same Go toolchain, and **`varemara version -v`** says which commit, which toolchain, and the hashes of the file and of the library in it.
+- **`varemara build -manifest <file>`** (step 32.3) writes every input, tool, module and output of a build with its hash, and the command that makes it again; **`varemara manifest check <file>`** builds again and says what differs. With `-checked` the manifest has what the validator showed.
+- **Releases with checksums** (step 32.4): `scripts/release.sh` builds the compiler and `varecheck` for five targets from the tag, each twice, and writes `SHA256SUMS`. This is the first release that the script builds. **It has no signature**: the owner has not put a key into the repository yet, and `docs/RELEASING.md` says what that means. The files for arm64, macOS and Windows were built and not run.
+- **Two toolchains** (step 32.5): `scripts/ddc.sh` builds the compiler with two Go toolchains and compares what both write for every test program and every example.
+- `docs/GUIDE.md` has a section "What built this".
+
+**What changes**
+
+- **`varemara version` prints `0.12.2`.**
+- A program that `varemara run` takes from its cache is built again when a module that it needs asks for another version of a third one; before, the program of the last build ran.
+- The files of a program have one name in everything that a build writes, their place in the module: the `#line` lines of the C, the lowered form, the debug information and the reports of the sanitizers. Before, they were named from the directory that the compiler was started in.
+
 ## 0.12.1 (date)
 
 The safety profile, SPEC §22.8 to §22.10 (milestone M31): a set of rules that the compiler checks for a program that asks for them, and what a program does when it cannot go on.

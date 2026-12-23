@@ -2216,7 +2216,7 @@ varemara build -checked -v -o hello .
 
 ```text
 backend: native
-checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.12.0)
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.12.2)
 taken as written: 2 assembly files of std/runtime
 ```
 
@@ -2372,6 +2372,43 @@ FAIL
 ```
 
 A panic ends the program, as it does in any test, so the report is the panic and its route, and the file keeps the input that caused it. Each input runs in an arena of its own that is destroyed after it, so memory that one input does not free is not a failure of the run: a function that must not leak checks that itself.
+
+### What built this
+
+**`varemara version -v`** says what the compiler itself is made of: the commit and whether the tree had changes, the Go toolchain with its settings, and the hashes of the file that runs and of the library inside it. `scripts/build.sh` builds the compiler with the same bytes from the same commit and the same Go toolchain, in any directory and on any machine; a compiler that something else built says `commit: unknown (not built by scripts/build.sh)`.
+
+```text
+$ varemara version -v
+varemara 0.12.2
+commit: 3f2c9a1e5b0c... (no changes)
+built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
+this file: sha256 ce9dedfa0c1c...
+library: sha256 a34971913481... (std, inside the compiler)
+```
+
+The first three lines and the hashes are shortened here; behind them come the backends and their targets, as `varemara version` prints them.
+
+**`-manifest <file>`** writes down what a program was made of, as JSON: the command that makes it again, every file that was read with its SHA-256 (those of the library and of other modules too), the modules with their versions, the C compiler and the validator, the compiler as `version -v` describes it, and every file that the build wrote. It has no time, no user and no place in it, so the same build writes the same manifest on every machine. **`varemara manifest check <file>`** builds again into a directory of its own, and writes a line for each hash that is another one now:
+
+```text
+$ varemara build -manifest hello.json -o hello .
+$ varemara manifest check hello.json
+$ sed -i 's/hello/hallo/' main.vare
+$ varemara manifest check hello.json
+differs: input main.vare: 7a92ac90d000... in the manifest, b698feee445f... now
+differs: output hello: 269a4b816843... in the manifest, bb9bc02bbb30... now
+```
+
+Nothing is written when nothing differs; the exit code is 1 when a line was. Keep the manifest beside a program that you give away: whoever has the sources and the compiler can find out whether the program is made of them. A native program is the same byte for byte; one that a C compiler wrote is the same as far as that C compiler repeats itself, and the manifest names its version and its hash.
+
+**To check a release of the compiler**, put its files into one directory with `SHA256SUMS` and run, from a clone of the repository:
+
+```sh
+scripts/release-verify.sh <the directory>
+```
+
+It ends with 0 when the files are those of the checksums and the signature is good, with 1 when something is wrong, and with 3 when the files are right and no signature was checked. A checksum shows that a download is whole, not who made it, and there is no key in the repository yet. What shows more is to build the release yourself: with the tag and the Go toolchain that `version -v` names, `scripts/build.sh` gives the same bytes. [RELEASING.md](RELEASING.md) has every step.
+
 ## 18. Profiles and debuggers
 
 Three tools look into a program that runs: a debugger (`gdb`, `lldb`), the profile of the time that it spends, and the profile of the memory that it holds. The first is for *where is it, and what does it hold*, the other two for *why is it slow* and *why is it big*. All three work on the native backend of Linux on x86-64, which is the system of 0.8.
