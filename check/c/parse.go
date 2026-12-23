@@ -518,6 +518,10 @@ func (p *parser) statement() *stmt {
 			s.flags, s.asks = p.unset(), true
 		} else {
 			s.value = p.expression()
+			if line := p.at().line; p.has("==") {
+				p.want("NULL")
+				s.value = &expr{op: nilExpr, line: line, x: s.value}
+			}
 		}
 		p.want(")", "{")
 		s.body = p.statements()

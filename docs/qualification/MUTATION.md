@@ -567,9 +567,9 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/c/calls.go#108` | `without the statement` | the result was compared with the variable that it goes to, and that one with the same type of the lowered form |
 | `check/c/calls.go#119` | `8 to 7` | both sides are made of this one term, and a cast between two types of its size that asks for the highest bit is refused before (C11 6.3.1.3) |
 | `check/c/calls.go#120` | `* to /` | both sides are made of this one term, and a cast between two types of its size that asks for the highest bit is refused before (C11 6.3.1.3) |
-| `check/c/calls.go#244` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
-| `check/c/calls.go#341` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
-| `check/c/calls.go#356` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
+| `check/c/calls.go#241` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
+| `check/c/calls.go#338` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
+| `check/c/calls.go#353` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
 | `check/c/compare.go#23` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
 | `check/c/compare.go#32` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
 | `check/c/compare.go#42` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
@@ -593,10 +593,10 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/c/data.go#128` | `64 to 65` | every address has the same width there, and one above 64 bits says no more than 64 |
 | `check/c/data.go#129` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
 | `check/c/eval.go#8` | `0 to 1` | a mistake was found before: the verdict stands, and nobody asks for the value |
-| `check/c/eval.go#137` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |
-| `check/c/eval.go#139` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |
-| `check/c/eval.go#176` | `<= to <` | two types with a sign and one size are one type, which has its own case |
-| `check/c/eval.go#201` | `returns zero values` | the types were compared before the values, so this is not the first mistake |
+| `check/c/eval.go#142` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |
+| `check/c/eval.go#144` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |
+| `check/c/eval.go#181` | `<= to <` | two types with a sign and one size are one type, which has its own case |
+| `check/c/eval.go#206` | `returns zero values` | the types were compared before the values, so this is not the first mistake |
 | `check/c/lex.go#31` | `4 to 3` | the last byte of a comment is a / |
 | `check/c/lex.go#41` | `without the statement` | the next byte is the end of the line, which says that a line starts |
 | `check/c/lex.go#43` | `1 to 0` | the loop takes the first character too: the case has asked that it is a letter or a digit |
@@ -615,8 +615,8 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/c/parse.go#184` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
 | `check/c/parse.go#185` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
 | `check/c/parse.go#319` | `returns zero values` | the values are the zero values already |
-| `check/c/parse.go#542` | `64 to 65` | strconv takes every size but 32 for 64 |
-| `check/c/parse.go#543` | `64 to 63` | strconv takes every size but 32 for 64 |
+| `check/c/parse.go#546` | `64 to 65` | strconv takes every size but 32 for 64 |
+| `check/c/parse.go#547` | `64 to 63` | strconv takes every size but 32 for 64 |
 | `check/c/parts.go#23` | `1 to 2` | the text is compared without its lines |
 | `check/c/parts.go#24` | `1 to 0` | the text is compared without its lines |
 | `check/c/parts.go#26` | `the condition is false` | the texts are constants of this file, and lex takes all of them |
@@ -666,22 +666,22 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/lowered/read.go#724` | `without the statement` | r.i stands at the end of the line that is open, so the line ends there too, and the next one is opened by its number |
 | `check/lowered/read.go#736` | `the condition is false` | what follows gives the variable a name or finds a second mistake, and the first one stays |
 | `check/lowered/read.go#773` | `returns zero values` | behind a mistake nobody reads the statements |
-| `check/lowered/read.go#843` | `without the statement` | Assign is the zero value |
-| `check/lowered/read.go#914` | `the condition is false` | the name behind a mistake is empty: what follows finds no type or the one with an empty name, and nobody uses it |
-| `check/lowered/read.go#963` | `the condition is true` | behind a mistake nothing is taken, and the loop ends with its default |
-| `check/lowered/read.go#969` | `the condition is false` | what follows makes a place or finds a second mistake, and the first one stays |
-| `check/lowered/read.go#984` | `1 to 2` | every number below 0 says that there is none |
-| `check/lowered/read.go#990` | `the condition is false` | what follows makes a field or finds a second mistake, and the first one stays |
-| `check/lowered/read.go#1028` | `the condition is false` | behind a mistake the line is at its end, where the next lines give the same value and the first mistake stays |
-| `check/lowered/read.go#1043` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
-| `check/lowered/read.go#1061` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
-| `check/lowered/read.go#1077` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
-| `check/lowered/read.go#1095` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
-| `check/lowered/read.go#1141` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
-| `check/lowered/read.go#1237` | `the condition is false` | what follows reads a number or finds a second mistake, the first one stays, and nobody uses the value |
-| `check/lowered/read.go#1241` | `64 to 65` | ParseFloat takes every size but 32 for 64 |
-| `check/lowered/read.go#1242` | `64 to 63` | ParseFloat takes every size but 32 for 64 |
-| `check/lowered/write.go#357` | `1 to 2` | every precision below 0 asks for the shortest text |
+| `check/lowered/read.go#845` | `without the statement` | Assign is the zero value |
+| `check/lowered/read.go#947` | `the condition is false` | the name behind a mistake is empty: what follows finds no type or the one with an empty name, and nobody uses it |
+| `check/lowered/read.go#996` | `the condition is true` | behind a mistake nothing is taken, and the loop ends with its default |
+| `check/lowered/read.go#1002` | `the condition is false` | what follows makes a place or finds a second mistake, and the first one stays |
+| `check/lowered/read.go#1017` | `1 to 2` | every number below 0 says that there is none |
+| `check/lowered/read.go#1023` | `the condition is false` | what follows makes a field or finds a second mistake, and the first one stays |
+| `check/lowered/read.go#1061` | `the condition is false` | behind a mistake the line is at its end, where the next lines give the same value and the first mistake stays |
+| `check/lowered/read.go#1076` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1094` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1110` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1128` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1174` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1270` | `the condition is false` | what follows reads a number or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1274` | `64 to 65` | ParseFloat takes every size but 32 for 64 |
+| `check/lowered/read.go#1275` | `64 to 63` | ParseFloat takes every size but 32 for 64 |
+| `check/lowered/write.go#371` | `1 to 2` | every precision below 0 asks for the shortest text |
 | `check/meaning/meaning.go#13` | `returns zero values` | the name that is missing is reported, and nobody asks for the value |
 | `check/meaning/meaning.go#14` | `0 to 1` | the name that is missing is reported, and nobody asks for the value |
 | `check/meaning/meaning.go#80` | `32 to 31` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 31 bits need the 4 as 32 do |
@@ -744,7 +744,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/native/file.go#292` | `> to >=` | a section that lies there has bytes, and the next question finds that none are left for it |
 | `check/native/file.go#330` | `0 to 1` | the first part is the head, which starts at byte 0 |
 | `check/native/file.go#337` | `< to <=` | the reader takes only tables and sections that end inside of the file, so the last part starts at its length |
-| `check/native/flow.go#164` | `&& to \|\|` | two ways that chose the same before part at one jump, so the condition is one and the ways are its two |
+| `check/native/flow.go#182` | `&& to \|\|` | two ways that chose the same before part at one jump, so the condition is one and the ways are its two |
 | `check/native/frame.go#32` | `1 to 2` | every number below 0 says that the word is not on the stack |
 | `check/native/frame.go#87` | `>= to >` | no word stands in front of the one of the first parameter, and this one has bytes, so nothing lies there without any |
 | `check/native/frame.go#88` | `0 to 1` | no word stands in front of the one of the first parameter, and this one has bytes, so nothing lies there without any |

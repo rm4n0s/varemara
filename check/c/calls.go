@@ -1,8 +1,6 @@
 package c
 
 import (
-	"slices"
-
 	"github.com/rm4n0s/varemara/check/lowered"
 	"github.com/rm4n0s/varemara/check/meaning"
 	"github.com/rm4n0s/varemara/check/x86"
@@ -155,7 +153,7 @@ func (b *body) panic(s *lowered.Stmt, c *stmt) {
 		b.fail("the context of the `panic` is %s, and in the lowered form %s", b.want.T.Text(ctx.term), b.want.T.Text(want))
 	}
 	number := b.eval.value(args[1])
-	if number.typ.kind != s32Kind || number.term != b.want.Num(int64(slices.Index(lowered.PanicKinds(), s.Word)+1)) {
+	if number.typ.kind != s32Kind || number.term != b.want.Num(int64(s.Number())) {
 		b.fail("the kind of the `panic` is %s, and in the lowered form %s", b.want.T.Text(number.term), s.Word)
 	}
 	for i, a := range args[2:] {

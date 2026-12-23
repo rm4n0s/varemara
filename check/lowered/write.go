@@ -225,7 +225,7 @@ func (w *writer) pos(p Pos) string {
 func (w *writer) statements(list []*Stmt) {
 	for _, s := range list {
 		w.line(s.String(), w.pos(s.Pos))
-		if s.Op != If && s.Op != Loop && s.Op != Block {
+		if s.NotNil || s.Op != If && s.Op != Loop && s.Op != Block {
 			continue
 		}
 		w.tabs++
@@ -260,6 +260,9 @@ func (s *Stmt) String() string {
 	case Atomic:
 		return place + "atomic " + s.Word + "(" + values(s.Args) + ")"
 	case If:
+		if s.NotNil {
+			return "notnil " + s.Value.X.String() + at(s.Body[0].At)
+		}
 		return "if " + s.Value.String() + " {"
 	case Loop:
 		return "loop " + name(s.Word) + " {"
@@ -273,8 +276,16 @@ func (s *Stmt) String() string {
 		}
 		return "return " + s.Value.String()
 	default:
-		return "panic " + s.Word + "(" + values(s.Args) + ")"
+		return "panic " + s.Word + "(" + values(s.Args) + ")" + at(s.At)
 	}
+}
+
+// at is the number of the place of a panic, and nothing for 0.
+func at(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return " at " + strconv.Itoa(n)
 }
 
 func values(list []*Expr) string {

@@ -187,8 +187,8 @@ func (c *constants) compare(typ *ctype, v *initial, l *lowered.Type, e *lowered.
 		return
 	}
 	c.line = v.line
-	if e != nil && e.Op == lowered.Zero {
-		e = nil
+	if e != nil && (e.Op == lowered.Zero || l.Aggregate() && l.Size() == 0) {
+		e = nil // a list without elements is no value either: a program that cannot panic has no places
 	}
 	if !l.Aggregate() {
 		if v.value == nil {

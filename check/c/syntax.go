@@ -192,6 +192,7 @@ const (
 	fieldExpr
 	indexExpr
 	sumExpr
+	nilExpr  // x == NULL, which only an `if` asks
 	callExpr // of what stands in x, with the arguments
 )
 

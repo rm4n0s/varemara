@@ -824,7 +824,10 @@ func (r *reader) statement() *Stmt {
 			r.set(errors.New(TagUnknownName, "no panic has the name", "line", r.at+1, "name", s.Word))
 		}
 		s.Args = r.values()
+		s.At = r.placeNumber()
 		s.Pos = r.end()
+	case r.has("notnil "):
+		r.notNil(s)
 	case r.has("call "):
 		r.call(s)
 	case r.has("atomic "):
@@ -847,6 +850,35 @@ func (r *reader) statement() *Stmt {
 		}
 	}
 	return s
+}
+
+// notNil reads what follows "notnil ": the pointer that is asked for. It is what
+// `if (p == nil) { panic NilPointer() }` is.
+func (r *reader) notNil(s *Stmt) {
+	p := r.value()
+	if r.err == nil && !p.Type.Address() {
+		r.set(errors.New(TagWrongValue, "what is asked for nil is no address", "line", r.at+1, "type", p.Type.text))
+	}
+	if r.err != nil {
+		return
+	}
+	stop := &Stmt{Op: Panic, Site: -1, Word: "NilPointer", At: r.placeNumber()}
+	s.Op, s.NotNil, s.Body = If, true, []*Stmt{stop}
+	s.Value = &Expr{Op: Binary, Word: "==", Type: r.basicType(Bool), X: p, Y: &Expr{Op: Const, Type: p.Type, Form: Nil}}
+	s.Pos = r.end()
+	stop.Pos = s.Pos
+}
+
+// placeNumber takes the number of the place of a panic, "at 17", or nothing: 0.
+func (r *reader) placeNumber() int {
+	if !r.has(" at ") {
+		return 0
+	}
+	n := r.count()
+	if r.err == nil && n == 0 {
+		r.set(errors.New(TagUnexpectedText, "the places of the panics are numbered from 1", "line", r.at+1))
+	}
+	return n
 }
 
 // end takes the position and the end of a line.

@@ -86,8 +86,10 @@ func @values "values" (%ctx *Context, %p *main_Pair, %a *[4]main_Pair, %i int64,
 			}
 		}
 	} else {
-		panic IndexOutOfRange(%i, 4) !36:2
+		panic IndexOutOfRange(%i, 4) at 7 !36:2
 	}
+	notnil %p at 65536 !37:2
+	notnil %p
 	%i = call %g(convert(int64, trailingzeros(%u)))
 	return (%i &^ 1)
 }

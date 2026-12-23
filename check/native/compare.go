@@ -442,9 +442,8 @@ func (r *run) expectPanic(s *lowered.Stmt) {
 		return
 	}
 	m, t := &r.m, r.c.t
-	kind := slices.Index(lowered.PanicKinds(), s.Word) + 1
 	call := stage{kind: callStage, callee: m.At(meaning.Symbol(check)), words: words(check.Type)}
-	values := []*x86.Term{m.Value(&lowered.Expr{Op: lowered.LocalVar, Type: ctx.Type, Local: ctx}), t.Num(uint64(kind))}
+	values := []*x86.Term{m.Value(&lowered.Expr{Op: lowered.LocalVar, Type: ctx.Type, Local: ctx}), t.Num(uint64(s.Number()))}
 	for i := range 3 {
 		v := t.Num(0)
 		if i < len(s.Args) {

@@ -241,7 +241,13 @@ type Stmt struct {
 	Body   []*Stmt // of If, Loop and Block
 	Else   []*Stmt // of If
 	IsElse bool    // of If: whether the file has an else
+	NotNil bool    // of If: the file has the line "notnil", which is this if with a panic in it
+	At     int     // of Panic: the number behind "at", or 0
 }
+
+// Number is what a panic gives to the function of the line "check": the number of its
+// kind, and 256 times that of its place.
+func (s *Stmt) Number() int { return slices.Index(PanicKinds(), s.Word) + 1 + 256*s.At }
 
 // Op says what an expression is.
 type Op uint8
@@ -363,5 +369,5 @@ func (p *Program) Struct(name string) *StructType { return p.structs[name] }
 // PanicKinds are the kinds of panic in the order of their numbers, from 1.
 func PanicKinds() []string {
 	return []string{"DivideByZero", "IndexOutOfRange", "SliceOutOfRange", "NegativeShift", "Unreachable",
-		"NilInterface", "NilFunc", "StringSliceOutOfRange", "UintOutOfRange", "MaxOutOfRange"}
+		"NilInterface", "NilFunc", "StringSliceOutOfRange", "UintOutOfRange", "MaxOutOfRange", "NilPointer"}
 }

@@ -265,6 +265,9 @@ func TestWrongShapes(t *testing.T) {
 		{"atomicAnd", ".1:\n\tmov rdx, rax\n\tand rdx, rcx\n", "\tmov rdx, rax\n\tand rdx, rcx\n.1:\n", "tries an atomic operation again in another way"},
 		{"atomicAnd", "\tjne .1\n", "", "writes to memory where the lowered form does not"},
 		{"atomicAnd", "\tjne .1\n", "\tje .1\n", "tries an atomic operation again on another condition"},
+		{"notNil", "\tjne .1\n", "\tje .1\n", "reads memory that the lowered form does not read"},
+		{"notNil", "\ttest rax, rax\n", "\ttest rdx, rdx\n", "jumps on"},
+		{"notNil", "\ttest rax, rax\n\tjne .1\n", "", "reads memory that the lowered form does not read"},
 	} {
 		t.Run(c.function+" "+strings.Join(strings.Fields(c.now), " "), func(t *testing.T) {
 			changed := slices.Clone(blocks)

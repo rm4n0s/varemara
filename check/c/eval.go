@@ -128,6 +128,12 @@ func (v *evaluator) value(e *expr) value {
 		return value{typ: &ctype{kind: pointerKind, elem: o.typ}, term: o.addr}
 	case sumExpr:
 		return v.sum(e)
+	case nilExpr:
+		x := v.value(e.x)
+		if !x.typ.address() {
+			v.fail("line %d: asks a %s for NULL", e.line, x.typ)
+		}
+		return value{typ: &ctype{kind: boolKind}, term: t.Compare(x86.Same, x.term, t.Num(0))}
 	case callExpr:
 		return v.help(e)
 	case nameExpr:

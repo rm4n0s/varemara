@@ -94,6 +94,13 @@ func (r *run) branch() {
 	}
 	if s.kind == branchStage && len(p.choices) == 0 {
 		isFalse := t.Compare(x86.Same, s.value, t.Num(0))
+		if s.value.Bits == 1 && (c == s.value || c == t.Xor(s.value, t.Num(1))) {
+			// The jump asks what the statement asks, and not the truth value that
+			// was made of it: the code of `notnil`.
+			if isFalse = c; c == s.value {
+				isFalse = t.Xor(c, t.Num(1))
+			}
+		}
 		if c == isFalse || c == t.Xor(isFalse, t.Num(1)) {
 			taken, straight := *p, *p
 			r.jump(&taken, to)

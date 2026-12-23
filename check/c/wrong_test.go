@@ -331,6 +331,10 @@ func TestWrongBlocks(t *testing.T) {
 		{"a sign that is lost", "toInt_int8", "", "", "vr_s8((uint8_t)x)", "(int8_t)x", "a int64_t may not fit into a int8_t, and C11 leaves open what the cast gives"},
 		{"another kind of panic", "panics", "", "", "vr_panic(ctx, 2,", "vr_panic(ctx, 3,", "the kind of the `panic` is 3, and in the lowered form IndexOutOfRange"},
 		{"another context of a panic", "panics", "", "", "vr_panic(ctx, 2,", "vr_panic(NULL, 2,", "the context of the `panic` is 0"},
+		{"no question for nil", "notNil", "", "", "p == NULL", "false", "asks for 0"},
+		{"another pointer that is asked for nil", "notNil", "", "", "p == NULL", "ctx == NULL", "asks for (0 == mem64[&ctx])"},
+		{"a number that is asked for nil", "notNil", "func @notNil \"notNil\" (%ctx *Context, %p *int64)", "func @notNil \"notNil\" (%ctx *Context, %p *int64, %n int64)", "int64_t *p) {\n    if (p", "int64_t *p, int64_t n) {\n    if (n", "asks a int64_t for NULL"},
+		{"no place of a panic", "panicsAtAPlace", "", "", "4353", "1", "the kind of the `panic` is 1, and in the lowered form DivideByZero"},
 		{"the value of the result", "returnEarly", "", "", "number = x;", "number = result;", "the value of result is used, which the lowered form does not have"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

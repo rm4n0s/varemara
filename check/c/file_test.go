@@ -137,7 +137,7 @@ func dumpExpr(e *expr) string {
 	if e == nil {
 		return "-"
 	}
-	name := []string{"name", "number", "neg", "zero", "cast", "address", "deref", "field", "index", "sum", "call"}[e.op]
+	name := []string{"name", "number", "neg", "zero", "cast", "address", "deref", "field", "index", "sum", "nil", "call"}[e.op]
 	text := fmt.Sprintf("%d:%s", e.line, name)
 	if e.typ != nil {
 		text += "<" + dumpType(e.typ) + ">"
