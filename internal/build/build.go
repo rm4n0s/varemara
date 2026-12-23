@@ -86,6 +86,7 @@ type Options struct {
 	StackLimit    int           // -stack-limit: a build in which an entry can need more bytes has a diagnostic; 0 for no limit
 	Flow          string        // -flow: the file that gets the calls and the loops of the program (docs/qualification/FLOW.md), or ""
 	CheckOnly     bool          // stop when every rule of the front end and of the profile was looked at: nothing is written, and Output is not needed
+	Whole         string        // the import path of a package of the library that the program has every function of; see CheckLibrary
 	Rules         rewrite.Table // the rewrite rules (SPEC §22.6), which the backends do not use with Checked; for the tests
 	Timings       *Timings      // measures the stages (-timings), or nil
 	Loader        Config        // where the packages come from
@@ -232,6 +233,7 @@ func Build(opts Options) (*Result, error) {
 	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)
 	lowerOpts.Links, lowerOpts.Seal = rules != "" || handled || opts.asksStack() || opts.Flow != "", rules != "" && !opts.Test
 	lowerOpts.NilChecks = rules != ""
+	opts.whole(&lowerOpts)
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 		lowerOpts.Sites = opts.MemSites
@@ -260,11 +262,11 @@ func Build(opts Options) (*Result, error) {
 	res.Sites = len(prog.Sites)
 
 	checkCalled(pkgs, prog, res)
-	if freestanding {
+	if freestanding && opts.Whole == "" {
 		checkHooks(pkgs, prog, res)
 	}
 	if handled || rules != "" && !opts.Test {
-		checked := profiled(pkgs, prog, res.Set, freestanding)
+		checked := opts.profiled(pkgs, prog, res.Set, freestanding)
 		if handled {
 			profile.CheckHandler(checked, res.Diags)
 		}
@@ -284,7 +286,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	var ask *stackAsk
 	if opts.asksStack() || opts.Flow != "" {
-		ask = &stackAsk{program: profiled(pkgs, prog, res.Set, freestanding), opts: opts, names: map[string]string{}, files: lowerOpts.Files}
+		ask = &stackAsk{program: opts.profiled(pkgs, prog, res.Set, freestanding), opts: opts, names: map[string]string{}, files: lowerOpts.Files}
 	}
 	positions := res.Set
 	var toCheck *handedOver

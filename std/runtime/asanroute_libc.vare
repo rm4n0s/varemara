@@ -76,6 +76,7 @@ func stepSymbolCount() int { return 0 }
 func stepSymbols() unsafe.Pointer { return nil }
 
 //vare:extern vr_asan_install
+//vare:stack 512
 func asanInstall()
 
 // snapLock takes the lock of the writers.

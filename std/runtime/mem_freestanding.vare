@@ -95,5 +95,17 @@ func cMemcmp(a, b unsafe.Pointer, n uintptr) int32 {
 	return int32(memCompare(a, b, n))
 }
 
-// systemAlloc returns nil: there is no system that could give memory (Arena.Init).
-func systemAlloc(a Allocator, size uintptr) unsafe.Pointer { return nil }
+// IsSystem reports false, and the three functions below do nothing: there is no system
+// that could give memory (Arena.Init).
+func IsSystem(a Allocator) bool { return false }
+
+// SystemAlloc returns nil.
+func SystemAlloc(a Allocator, size, align uintptr) unsafe.Pointer { return nil }
+
+// SystemFree does nothing.
+func SystemFree(a Allocator, p unsafe.Pointer) {}
+
+// SystemResize returns nil.
+func SystemResize(a Allocator, p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}

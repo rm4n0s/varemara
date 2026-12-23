@@ -74,10 +74,14 @@ func decodeRune(s string, k int) (rune, int) {
 		}
 	case t4 <= b0 && b0 < t5:
 		// 10000-10FFFF: four bytes.
-		if len(rest) > 3 && locb <= rest[1] && rest[1] <= hicb && locb <= rest[2] && rest[2] <= hicb && locb <= rest[3] && rest[3] <= hicb {
-			r := rune(b0&mask4)<<18 | rune(rest[1]&maskx)<<12 | rune(rest[2]&maskx)<<6 | rune(rest[3]&maskx)
-			if rune3Max < r && r <= maxRune {
-				return r, k + 4
+		// Two statements, and not one as in Go: a decision has at most six
+		// conditions (SPEC §22.8, SP-8).
+		if len(rest) > 3 && locb <= rest[1] && rest[1] <= hicb {
+			if locb <= rest[2] && rest[2] <= hicb && locb <= rest[3] && rest[3] <= hicb {
+				r := rune(b0&mask4)<<18 | rune(rest[1]&maskx)<<12 | rune(rest[2]&maskx)<<6 | rune(rest[3]&maskx)
+				if rune3Max < r && r <= maxRune {
+					return r, k + 4
+				}
 			}
 		}
 	}

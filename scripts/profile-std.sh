@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# profile-std.sh: which packages of the standard library keep the rules of the
+# safety profile (SPEC §22.8, step 31.8).
+#
+#   scripts/profile-std.sh [-check] [-jobs N] [-readme FILE] [regexp]
+#
+# Asks varemara dev profile about each package that has a row in the table of
+# std/README.md, or only about those whose import path matches the regexp, with
+# the compiler in $VAREMARA or one built from the repository, and writes what it
+# says into the column "Safety profile" of the row: yes, or the first rule that
+# the package breaks and where (SP-2 sort.vare:214). The place is a line of the
+# package itself when it has one that breaks a rule, and else one of a package
+# that it imports, with its import path (SP-2 std:io/io.vare:414). A program of
+# the library, which no program imports, has "a program" there.
+#
+# A package is looked at whole: every function of it is part of a program that
+# keeps the rules, for the operating system of this machine, once natively and
+# once over the C library.
+#
+# -check writes nothing: it prints the rows whose column says something else,
+# as a difference. -jobs N asks about N packages at a time, 2 without it.
+#
+# Exit code: 0; 1 when -check finds a difference; 2 when a package could not be
+# looked at, or the usage is wrong.
+set -u
+usage() { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
+repo=$(cd "$(dirname "$0")/.." && pwd) || exit 2
+readme=$repo/std/README.md
+check=0
+jobs=2
+while [ $# -gt 0 ]; do
+	case $1 in
+	-check) check=1; shift ;;
+	-jobs) [ $# -ge 2 ] || usage; jobs=$2; shift 2 ;;
+	-readme) [ $# -ge 2 ] || usage; readme=$2; shift 2 ;;
+	-*) usage ;;
+	*) break ;;
+	esac
+done
+[ $# -le 1 ] || usage
+only=${1:-.}
+case $jobs in '' | *[!0-9]* | 0) usage ;; esac
+[ -r "$readme" ] || { echo "profile-std.sh: cannot read $readme" >&2; exit 2; }
+
+base=$(git -C "$repo" rev-parse --absolute-git-dir 2>/dev/null) || base=${TMPDIR:-/tmp}
+work=$(mktemp -d "$base/profile-std.XXXXXX") || exit 2
+trap 'rm -rf "$work"' EXIT
+compiler=${VAREMARA:-}
+if [ -z "$compiler" ]; then
+	compiler=$work/varemara
+	(cd "$repo" && go build -o "$compiler" ./cmd/varemara) || exit 2
+fi
+
+# The rows of the packages end in the column of the rule.
+sed -n 's/^| `\([^`]*\)` | .* | `VL-[0-9]*`: .*|$/\1/p' "$readme" | grep -E -- "$only" >"$work/packages"
+[ -s "$work/packages" ] || { echo "profile-std.sh: no package of the table matches $only" >&2; exit 2; }
+sed -n '/\/cmd\//s/$/\ta program/p' "$work/packages" >"$work/found"
+grep -v /cmd/ "$work/packages" |
+	xargs -r -P "$jobs" -n 4 "$compiler" dev profile >"$work/said" 2>"$work/failed" ||
+	{ echo "profile-std.sh: a package could not be looked at:" >&2; cat "$work/failed" >&2; exit 2; }
+cat "$work/said" >>"$work/found"
+if [ "$(wc -l <"$work/found")" -ne "$(wc -l <"$work/packages")" ]; then
+	echo "profile-std.sh: the compiler did not speak of every package" >&2
+	exit 2
+fi
+
+# The column is the fifth from the end: it, unsafe, the outcomes, the rule, and
+# what stands behind the last bar.
+awk -F'|' -v OFS='|' '
+	NR == FNR { split($0, a, "\t"); said[a[1]] = a[2]; next }
+	/^\| `[^`]*` \| .*`VL-[0-9]*`: / {
+		split($2, name, "`")
+		if (name[2] in said) $(NF-4) = " " said[name[2]] " "
+	}
+	{ print }' "$work/found" "$readme" >"$work/readme"
+if [ $check = 1 ]; then
+	diff <(sed -n 's/^\(| `[^`]*`\) | .* | \([^|]*\) | [^|]* | [^|]* | `VL-.*/\1 | \2 |/p' "$readme") \
+		<(sed -n 's/^\(| `[^`]*`\) | .* | \([^|]*\) | [^|]* | [^|]* | `VL-.*/\1 | \2 |/p' "$work/readme") && exit 0
+	echo "profile-std.sh: the column \"Safety profile\" of $readme is another one: run scripts/profile-std.sh" >&2
+	exit 1
+fi
+cmp -s "$work/readme" "$readme" || cat "$work/readme" >"$readme"

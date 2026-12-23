@@ -8272,3 +8272,30 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **A build with `-flow` does not use the cache of programs.**
 
 **If you choose otherwise.** The file is made in `internal/build/flow.go`; the limits in `internal/lower/looplimit.go`.
+
+## 1208. The library in the safety profile (2026-12-22, step 31.8)
+
+**The question.** The step asks for a program that imports one package, and for the packages that break a rule as a list. An import alone reaches next to nothing of a package, so every one of them would pass. The plan also says that `mem` has to pass, which has allocators that work over others, and SPEC §22.8 does not say what becomes of them. **And which of the packages below should be rewritten?**
+
+**What I chose.**
+- **"All of it passes" is taken by the word**: every function and method of the package is in the program that is looked at, whether something calls it or not, and of a generic one the instance for `int`. A program is held to what it reaches, as before, so it may use `math.Sqrt` although `math` is not in the profile, for `math.Pow`.
+- **62 of the 165 packages with a row keep every rule, one is a program, and 102 do not.** The first rule that each breaks is in the column "Safety profile" of `std/README.md`, with the line:
+  - **SP-1**, 10: `testing`, `internal/testroutes`, `internal/testfaults`, `internal/testhash`, `time`, `net/http/httputil`, `mime`, `image`, `image/jpeg`, `vare/mod`.
+  - **SP-2**, 51: `internal/testoutcomes`, `thread`, `sync`, `cancel`, `destiny`, `math`, `math/cmplx`, `crypto/cryptobyte`, `encoding/pem`, `crypto/cipher`, `crypto/ed25519`, `crypto/ecdsa`, `crypto/x509/pkix`, `crypto/rand`, `encoding/binary`, `encoding/base32`, `slices`, `io`, `strings`, `sort`, `path/filepath`, `io/fs`, `testing/fstest`, `internal/fmtsort`, `fmt`, `text/tabwriter`, `regexp`, `net`, `net/http/httptrace`, `net/http/internal/httpcommon`, `internal/hpack`, `regexp/syntax`, `encoding/json`, `log/slog`, `compress/flate`, `compress/bzip2`, `database/sql`, `database/sql/driver`, `testing/quick`, `text/template`, `text/template/parse`, `image/draw`, `os/signal`, `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/load`, `vare/routes`, `vare/doc`, `vare/types`.
+  - **SP-3**, 1: `c`.
+  - **SP-4**, 2: `net/http/httptest`, `net/http/internal/http2`.
+  - **SP-6**, 25: `runtime/pprof`, `math/big`, `crypto/chacha20poly1305`, `crypto/ecdh`, `crypto/rsa`, `crypto/tls`, `encoding/hex`, `encoding/csv`, `bufio`, `os`, `os/exec`, `log`, `flag`, `net/textproto`, `net/http`, `net/http/internal`, `mime/quotedprintable`, `mime/multipart`, `testing/slogtest`, `compress/gzip`, `compress/zlib`, `archive/zip`, `encoding/xml`, `image/gif`, `net/http/cookiejar`.
+  - **SP-8**, 11: `internal/jsonwire`, `internal/errjson`, `internal/bytescan`, `crypto/x509`, `encoding/base64`, `net/url`, `internal/httpproxy`, `archive/tar`, `html/template`, `image/png`, `vare/printer`.
+  - **SP-11**, 2: `testing/fuzzhost`, `reflect`.
+  Many of them would break another one behind the first. Most of SP-2 is a cycle that no program runs, through a function value or an interface of the same type.
+- **None of them is rewritten**, as the plan says. Those that a program with the profile misses first are, I think: `sync` (`OnceFunc` alone, and `WaitGroup.Go`, which starts a thread), `math` (`Pow` calls itself once, for an infinite number below 0), `sort` and `slices` (the sorts with a function), `strings` (`Replacer`), `fmt`, and `thread` (below). **If you want some, name them.**
+- **`thread.Pool` has no limit of its stack**, although SP-4 names `thread.NewPool`: the thread of a pool is started with a function of the type of its tasks, so the pool counts as a task of itself. Another type for it means that the tag `StartFailed` and the outcome `Started` belong to another function than `thread.Start`, which changes what programs see. I tried it, and took it back.
+- **`mem.Locked`, `mem.Failing` and `mem.StackFallback` have an order in a program with the profile.** Each asks what is under it by its type, and takes only what stands lower. They end the program for anything else, an allocator that the program wrote among it: the compiler cannot know that this one does not come back. In every other program they are what they were, and pay nothing.
+- **`mem.Tracking` is not for a program with the profile**: its notes are a map, and a map asks for memory through the interface. The name `mem.NewTracking` is a diagnostic there. Its tests have it.
+- **The comparison of values in interfaces has a limit now.** What was counted was the function of the interface types themselves, which no value in an interface has; it is for the keys of maps alone. **A type that has an interface in it and is put into one stays recursion**, and is SP-2 where such values are compared: they can hold each other to any depth, and a loop would need memory for the way back.
+- **`runtime.CallFunc` is SP-11** and not SP-3: nobody can write a number for the stack of a function that nobody knows.
+- **Every function of the C library that the runtime declares has a number now**, measured like the first ones: 117.
+- **`unicode/utf8` has one decision less like Go's**: seven conditions are two statements.
+- **A start function that is called by its name in C is not seen by the compiler**; the runtime refuses what it asks for (`testdata/run/31.2-late-thread`).
+
+**If you choose otherwise.** What is looked at is in `internal/build/whole.go` and `internal/lower/whole.go`; the order of the allocators in `std/mem/under.vare`; the keys of the comparisons in `internal/lower/links.go`.

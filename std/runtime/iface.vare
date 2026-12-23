@@ -139,3 +139,10 @@ func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool {
 func callEqual(fn, a, b unsafe.Pointer) bool {
 	return false
 }
+
+// keyEqual is callEqual for two keys of a map. It is a function of its own because a key
+// may be of an interface type, which a value in an interface never is: the functions that
+// it can call are others, and the compiler counts them apart (SPEC §22.8, SP-2).
+func keyEqual(fn, a, b unsafe.Pointer) bool {
+	return false
+}

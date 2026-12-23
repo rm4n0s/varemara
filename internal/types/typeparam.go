@@ -76,6 +76,10 @@ type Instance struct {
 	queued      bool // for a method: its body is checked, or waits to be
 }
 
+// Checked reports whether the body of the copy was checked, or waits to be. That of
+// a method of a generic type is, once something names the method.
+func (inst *Instance) Checked() bool { return inst.Recv == nil || inst.queued }
+
 // IsGeneric reports whether the function has type parameters and is no
 // instance: it can only be given type arguments.
 func (f *Func) IsGeneric() bool { return f.generic != nil }

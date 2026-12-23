@@ -10,8 +10,7 @@ import "unsafe"
 // The numbers of //vare:stack (SPEC §22.9) are for a program that was bound to the C
 // library when it started. TestCLibraryStack of internal/build measures the functions of
 // the one of this machine: with glibc 2.44 on x86-64 none takes more than two thirds of its
-// number. A function without a number is one that no program with the safety profile
-// needs: a program that calls it has no limit of its stack.
+// number. Every function that is declared here has one (SP-3).
 
 //vare:extern
 //vare:stack 512
@@ -558,123 +557,148 @@ func clseek(fd int32, off int64, whence int32) int64
 // vet:borrow st
 //
 //vare:extern statx
+//vare:stack 512
 func cstatx(dir int32, path *byte, flags int32, mask uint32, st *statx) int32
 
 // vet:borrow path
 //
 //vare:extern mkdir
+//vare:stack 512
 func cmkdir(path *byte, mode uint32) int32
 
 // vet:borrow path
 //
 //vare:extern rmdir
+//vare:stack 512
 func crmdir(path *byte) int32
 
 // vet:borrow path
 //
 //vare:extern unlink
+//vare:stack 512
 func cunlink(path *byte) int32
 
 // vet:borrow from
 // vet:borrow to
 //
 //vare:extern rename
+//vare:stack 512
 func crename(from, to *byte) int32
 
 // vet:borrow target
 // vet:borrow link
 //
 //vare:extern symlink
+//vare:stack 512
 func csymlink(target, link *byte) int32
 
 // vet:borrow path
 // vet:borrow buf
 //
 //vare:extern readlink
+//vare:stack 512
 func creadlink(path, buf *byte, n uintptr) int
 
 //vare:extern getdents64
+//vare:stack 512
 func cgetdents64(fd int32, buf unsafe.Pointer, n uintptr) int
 
 // vet:borrow buf
 //
 //vare:extern getcwd
+//vare:stack 512
 func cgetcwd(buf *byte, n uintptr) *byte
 
 // vet:borrow path
 //
 //vare:extern chdir
+//vare:stack 512
 func cchdir(path *byte) int32
 
 //vare:extern ftruncate
+//vare:stack 512
 func cftruncate(fd int32, size int64) int32
 
 // vet:borrow path
 //
 //vare:extern truncate
+//vare:stack 512
 func ctruncate(path *byte, size int64) int32
 
 //vare:extern fsync
+//vare:stack 512
 func cfsync(fd int32) int32
 
 // vet:borrow path
 //
 //vare:extern chmod
+//vare:stack 512
 func cchmod(path *byte, mode uint32) int32
 
 //vare:extern fchmod
+//vare:stack 512
 func cfchmod(fd int32, mode uint32) int32
 
 //vare:extern getpid
+//vare:stack 512
 func cgetpid() int32
 
 // vet:borrow path
 //
 //vare:extern openat
+//vare:stack 512
 func copenat(dir int32, path *byte, flags int32, mode uint32) int32
 
 // vet:borrow path
 //
 //vare:extern mkdirat
+//vare:stack 512
 func cmkdirat(dir int32, path *byte, mode uint32) int32
 
 // vet:borrow path
 //
 //vare:extern unlinkat
+//vare:stack 512
 func cunlinkat(dir int32, path *byte, flags int32) int32
 
 // vet:borrow from
 // vet:borrow to
 //
 //vare:extern renameat
+//vare:stack 512
 func crenameat(olddir int32, from *byte, newdir int32, to *byte) int32
 
 // vet:borrow path
 // vet:borrow buf
 //
 //vare:extern readlinkat
+//vare:stack 512
 func creadlinkat(dir int32, path, buf *byte, n uintptr) int
 
 // vet:borrow target
 // vet:borrow link
 //
 //vare:extern symlinkat
+//vare:stack 512
 func csymlinkat(target *byte, dir int32, link *byte) int32
 
 // vet:borrow from
 // vet:borrow to
 //
 //vare:extern linkat
+//vare:stack 512
 func clinkat(olddir int32, from *byte, newdir int32, to *byte, flags int32) int32
 
 // vet:borrow path
 //
 //vare:extern fchmodat
+//vare:stack 512
 func cfchmodat(dir int32, path *byte, mode uint32, flags int32) int32
 
 // vet:borrow path
 //
 //vare:extern fchownat
+//vare:stack 512
 func cfchownat(dir int32, path *byte, uid, gid uint32, flags int32) int32
 
 // errno returns the error number of the system call that just failed on

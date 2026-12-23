@@ -279,7 +279,7 @@ func TestCLibraryStack(t *testing.T) {
 			}
 		}
 	}
-	for _, own := range []string{"vr_sizeof_mutex", "vr_sizeof_cond", "vr_asan_poison", "vr_asan_unpoison", "vr_asan_active"} {
+	for _, own := range []string{"vr_sizeof_mutex", "vr_sizeof_cond", "vr_asan_poison", "vr_asan_unpoison", "vr_asan_active", "vr_asan_install"} {
 		if numbers[own] == 0 {
 			t.Errorf("%s has no number", own)
 		}
@@ -294,7 +294,9 @@ func TestCLibraryStack(t *testing.T) {
 		if out, err := exec.Command(cc, "-O1", "-Wall", "-Werror", "-pthread", bindNow, "-o", bin, "../../testdata/cstack/cstack.c").CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		out, err := exec.Command("timeout", "-k", "5", "60", bin).Output()
+		run := exec.Command("timeout", "-k", "5", "60", bin)
+		run.Dir = t.TempDir() // it makes files there
+		out, err := run.Output()
 		if err != nil {
 			t.Fatal(err)
 		}

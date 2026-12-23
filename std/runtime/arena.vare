@@ -89,7 +89,7 @@ func NewArena(chunkSize uintptr, backing Allocator) *Arena {
 // have an end.
 func (a *Arena) Init(chunkSize uintptr, backing Allocator) {
 	*a = Arena{backing: backing, chunkSize: chunkSize}
-	if sealBuild() {
+	if SealBuild() {
 		if backing != nil && chunkSize <= maxAlloc-arenaChunkHeader {
 			a.add((*arenaChunk)(backing.Alloc(arenaChunkHeader+chunkSize, 16)), chunkSize)
 		}
@@ -154,8 +154,8 @@ func (a *Arena) Alloc(size, align uintptr) unsafe.Pointer {
 
 // more returns the memory of a further chunk, of size bytes.
 func (a *Arena) more(size uintptr) unsafe.Pointer {
-	if sealBuild() {
-		return systemAlloc(a.backing, size)
+	if SealBuild() {
+		return SystemAlloc(a.backing, size, 16)
 	} else {
 		return a.backing.Alloc(size, 16)
 	}

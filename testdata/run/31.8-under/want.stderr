@@ -1,0 +1,2 @@
+panic: mem: with the safety profile an allocator works over the heap, the pages, an Arena, a Fixed or a Pool, a Failing also over a StackFallback, and a Locked over both
+route: main->memory->NewLocked->checkUnder

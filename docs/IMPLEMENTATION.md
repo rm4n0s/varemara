@@ -103,7 +103,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 - A test program prints only what is the same on every run and with every backend: no addresses, no times, nothing that depends on which thread ran first. It has none of the undefined behaviour of SPEC §7.1.
 - Name: the step id and what it shows, e.g. `7.3-fail-metadata`.
 
-**Test programs that must not compile** live in `testdata/errors/<name>.vare` (or a directory for several packages). A line that must produce a diagnostic ends with the comment `// ERROR "text"`, where the text is a part of the message. The test fails when a marked line gives no such diagnostic, and when an unmarked line gives one.
+**Test programs that must not compile** live in `testdata/errors/<name>.vare` (or a directory for several packages). A line that must produce a diagnostic ends with the comment `// ERROR "text"`, where the text is a part of the message. The test fails when a marked line gives no such diagnostic, and when an unmarked line gives one. What the safety profile finds in the standard library, whose files have no marks, is in the file `library` of the directory, one line for each: `std:<file>: text`.
 
 **Tests written in Varemara** (from step 8.1 on) are `_test.vare` files beside the code under `std/`, and under `testdata/vtest/<name>/` for the language itself. `go test` runs them through `varemara test`.
 

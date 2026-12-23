@@ -10,12 +10,15 @@ import "unsafe"
 // library has another layout (step 35.3).
 
 //vare:extern sigaction
+//vare:stack 2048
 func csigaction(s int32, act, old unsafe.Pointer) int32
 
 //vare:extern sigfillset
+//vare:stack 512
 func csigfillset(set unsafe.Pointer) int32
 
 //vare:extern eventfd
+//vare:stack 512
 func ceventfd(initial uint32, flags int32) int32
 
 // The flags of an action of the system: the handler takes three arguments, and

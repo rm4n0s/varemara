@@ -2192,7 +2192,7 @@ VR-2025	22.8	front	in force	The directive `//vare:startup` stands above a functi
 VR-2026	22.8	front	in force	`//vare:stack <bytes>` stands above a function without a body (§14.1), and says how many bytes of the stack it uses, its return address left out.
 VR-2027	22.8	front	in force	A package of the library is in the profile when all of it passes.
 VR-2028	22.8	front	in force	`std/README.md` says which are, and for the others which rule they break.
-VR-2029	22.8	front	in force	A program with the profile that imports one of the others gets the diagnostics of that package's lines.
+VR-2029	22.8	front	in force	A program with the profile that uses one of the others gets the diagnostics of the lines of it that it reaches.
 VR-2030	22.8	front	in force	**Coverage of the runtime.** The decisions and conditions of the package `runtime` are measured with `-covermode mcdc` (§22.3) over the test programs and the tests of the library, with both backends.
 VR-2031	22.8	front	in force	Every one that no test covers stands in `uncovered.tsv` with its reason, such as a line that only another system than Linux reaches.
 VR-2032	22.8	front	in force	The check fails for one that is not covered and not listed, and for one that is listed and covered.
@@ -3415,3 +3415,10 @@ VR-3248	22.9	front	in force	the largest number counts.
 VR-3249	22.9	front	in force	The last form is `for i := a; i < b; i += c` with constants, up or down, whose body leaves `i` alone.
 VR-3250	22.9	native	in force	those of a check that fails, and those that the backend writes for an operation, too.
 VR-3251	22.9	front	in force	The program is the same with and without the flag, and the same source gives the same file.
+VR-3252	22.8	both	in force	`runtime`, `mem`, `unsafe`, `sync/atomic`, `math/bits`, `cmp` and `unicode/utf8` are in the profile, for an operating system and without one.
+VR-3253	22.8	front	in force	The type of a value in an interface is never an interface type, so the comparison of two interfaces, and the hash of one, count as calls of the functions of the other types alone.
+VR-3254	22.8	both	in force	Under an allocator of any other type, such as one that the program wrote, `NewStackFallback`, `NewFailing` and `NewLocked` end the program with a panic.
+VR-3255	22.8	front	in force	A tracking allocator is for the tests of a program: its notes are memory that it asks for while it gives some. A program with the profile that names `mem.NewTracking` has a diagnostic (SP-2), and `Tracking.Allocator` returns nil there.
+VR-3256	22.8	front	in force	The file is then written as `std:` and its path in the library, `std:math/pow.vare:50:6`, and a cycle that goes through a function of the program is told there and not in the library.
+VR-3257	22.8	front	in force	All of a package is every function and method of it, whether something calls it or not, and of a generic one the instance for `int`, or for what its constraint asks for, natively and over the C library.
+VR-3258	22.8	front	in force	The function of the runtime that makes the call, `runtime.CallFunc`, counts as one too, and needs no number for SP-3.

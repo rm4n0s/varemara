@@ -31,6 +31,8 @@ type threadStart struct {
 //
 // run is a function of a package, not a literal that uses variables of
 // the function around it: the thread may outlive them.
+//
+//vare:startup
 func StartThread(run func(arg unsafe.Pointer), arg unsafe.Pointer) bool {
 	c := currentContext()
 	return startThread(run, arg, c.Fate, c.Cancel)
@@ -40,19 +42,24 @@ func StartThread(run func(arg unsafe.Pointer), arg unsafe.Pointer) bool {
 // function than the one that asks: it records with the tree fate (see Fate),
 // and it has no cancel token. It is what the timers of the package time use
 // for a function of AfterFunc, which their own thread starts.
+//
+//vare:startup
 func StartThreadFate(run func(arg unsafe.Pointer), arg, fate unsafe.Pointer) bool {
 	return startThread(run, arg, fate, nil)
 }
 
+// startThread starts the thread with the tree fate and the token cancel.
+//
+//vare:startup
 func startThread(run func(arg unsafe.Pointer), arg, fate, cancel unsafe.Pointer) bool {
-	if sealBuild() {
+	if SealBuild() {
 		refuseLate()
 	}
 	s := (*threadStart)(osAlloc(unsafe.Sizeof(threadStart{}), unsafe.Alignof(threadStart{})))
 	if s == nil {
 		return false
 	}
-	if sealBuild() {
+	if SealBuild() {
 		// The thread may run its first statement when the start of the program is
 		// over, so its temporary arena gets its first chunk now.
 		s.temp.Init(tempChunk, Heap())
@@ -69,7 +76,7 @@ func startThread(run func(arg unsafe.Pointer), arg, fate, cancel unsafe.Pointer)
 		s.test = testOf(c)
 	}
 	if !osThreadStart(unsafe.Pointer(s)) {
-		if sealBuild() {
+		if SealBuild() {
 			s.temp.Destroy()
 		}
 		osFree(unsafe.Pointer(s))
@@ -89,7 +96,7 @@ func threadMain(arg unsafe.Pointer) {
 	// The temporary arena takes its first chunk when it is first used:
 	// a thread that needs none costs none.
 	var temp Arena
-	if sealBuild() {
+	if SealBuild() {
 		temp = s.temp // it has its first chunk
 	} else {
 		temp.Init(tempChunk, Heap())

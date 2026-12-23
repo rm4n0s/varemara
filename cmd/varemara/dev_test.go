@@ -168,6 +168,11 @@ func TestDevErrors(t *testing.T) {
 		{"lower of a path that does not exist", []string{"dev", "lower", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devCheck->Load->Config.Load->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"nofail of a path that does not exist", []string{"dev", "nofail", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devNoFail->Config.LoadPackage->Config.findModule->FindModule.ModuleNotFound"},
 		{"diagnostics of nofail cannot be written", []string{"dev", "nofail", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devNoFail->Diagnostics.Print.DiagnosticsWriteFailed"},
+		{"profile of no package", []string{"dev", "profile"}, ok, ok, tagDevUsage, "dispatch->cmdDev->devProfile.DevUsage"},
+		{"profile with another flag", []string{"dev", "profile", "-release", "cmp"}, ok, ok, tagDevUsage, "dispatch->cmdDev->devProfile.DevUsage"},
+		{"profile of a package that is not there", []string{"dev", "profile", "none"}, ok, ok, build.TagNoSourceFiles, "dispatch->cmdDev->devProfile->CheckLibrary.NoSourceFiles"},
+		{"profile that cannot be written", []string{"dev", "profile", "cmp"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdDev->devProfile.OutputWriteFailed"},
+		{"lines of profile cannot be written", []string{"dev", "profile", "destiny/cmd/destiny"}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devProfile->Diagnostics.Print.DiagnosticsWriteFailed"},
 		{"lines of nofail cannot be written", []string{"dev", "nofail", "testdata/nofail"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdDev->devNoFail.OutputWriteFailed"},
 	}
 	for _, tt := range tests {
@@ -416,5 +421,34 @@ func TestDevLower(t *testing.T) {
 				t.Errorf("stderr:\n%swant:\n%s", got, tt.wantStderr)
 			}
 		})
+	}
+}
+
+// TestDevProfile: what "dev profile" says of a package of the library that keeps the
+// rules of the safety profile, of one that breaks a rule itself, and of one that imports
+// such a package (SPEC §22.8).
+//
+// covers: VR-2028
+func TestDevProfile(t *testing.T) {
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"cmp", "math", "math/cmplx"}, "cmp\tyes\nmath\tSP-2 pow.vare:50\nmath/cmplx\tSP-2 std:math/pow.vare:50\n"},
+		{[]string{"-all", "math", "cmp"}, "math\tSP-2 pow.vare:50\n\tstd:math/pow.vare:50:6: profile safety (SP-2): recursion: math.Pow->math.pow->math.Pow\ncmp\tyes\n"},
+		{[]string{"net/textproto"}, "net/textproto\tSP-6 reader.vare:210\n"}, // behind a line of bufio
+		{[]string{"-target", "freestanding/amd64", "unsafe"}, "unsafe\tyes\n"},
+	}
+	for _, tt := range tests {
+		var stdout, stderr bytes.Buffer
+		code := run(append([]string{"dev", "profile"}, tt.args...), &stdout, &stderr)
+		if code != exitOK || stdout.String() != tt.want || stderr.Len() > 0 {
+			t.Errorf("%v: exit code %d and\n%s%swant\n%s", tt.args, code, &stdout, &stderr, tt.want)
+		}
+	}
+	// What is no diagnostic of the profile is printed as any other.
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"dev", "profile", "destiny/cmd/destiny"}, &stdout, &stderr); code != exitDiagnostics || stdout.Len() > 0 || !strings.Contains(stderr.String(), "is a program, not a package") {
+		t.Errorf("a program: exit code %d and\n%s%s", code, &stdout, &stderr)
 	}
 }

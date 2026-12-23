@@ -1,6 +1,9 @@
 package mem
 
-import "unsafe"
+import (
+	"runtime"
+	"unsafe"
+)
 
 // A StackFallback gives out memory from a buffer first, usually an array
 // of the function that uses it, and from another allocator when the
@@ -19,8 +22,13 @@ type StackFallback struct {
 }
 
 // NewStackFallback returns an allocator over the memory of buf that goes
-// on with backing when buf is full.
+// on with backing when buf is full. In a program with the safety profile backing
+// is the heap, the pages, an Arena, a Fixed or a Pool (SPEC §22.8), and the program
+// ends for any other.
 func NewStackFallback(buf []byte, backing Allocator = context.allocator) StackFallback {
+	if runtime.SealBuild() {
+		checkUnder(backing, levelFallback)
+	}
 	return StackFallback{fixed: NewFixed(buf), backing: backing}
 }
 
@@ -34,10 +42,19 @@ func (s *StackFallback) Alloc(size, align uintptr) unsafe.Pointer {
 	if p := s.fixed.Alloc(size, align); p != nil {
 		return p
 	}
+	return s.more(size, align)
+}
+
+// more returns a block of the other allocator, or nil.
+func (s *StackFallback) more(size, align uintptr) unsafe.Pointer {
 	if s.backing == nil {
 		return nil
 	}
-	return s.backing.Alloc(size, align)
+	if runtime.SealBuild() {
+		return blocksAlloc(s.backing, size, align)
+	} else {
+		return s.backing.Alloc(size, align)
+	}
 }
 
 // Free gives the block back to the one that has it.
@@ -47,7 +64,11 @@ func (s *StackFallback) Free(p unsafe.Pointer) {
 	case s.fixed.Owns(p):
 		s.fixed.Free(p)
 	case s.backing != nil:
-		s.backing.Free(p)
+		if runtime.SealBuild() {
+			blocksFree(s.backing, p)
+		} else {
+			s.backing.Free(p)
+		}
 	}
 }
 
@@ -62,15 +83,16 @@ func (s *StackFallback) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr
 		if s.backing == nil {
 			return nil
 		}
-		return s.backing.Resize(p, oldSize, newSize, align)
+		if runtime.SealBuild() {
+			return blocksResize(s.backing, p, oldSize, newSize, align)
+		} else {
+			return s.backing.Resize(p, oldSize, newSize, align)
+		}
 	}
 	if q := s.fixed.Resize(p, oldSize, newSize, align); q != nil {
 		return q
 	}
-	if s.backing == nil {
-		return nil
-	}
-	q := s.backing.Alloc(newSize, align)
+	q := s.more(newSize, align)
 	if q == nil {
 		return nil
 	}

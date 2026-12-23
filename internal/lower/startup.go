@@ -10,14 +10,14 @@ import (
 // main starts with the calls of its start functions, and behind them the lowering
 // writes a call of runtime.SealStart, from which on the runtime gives no memory of
 // the system any more. A program of another kind has no such call, and the runtime
-// asks runtime.sealBuild, which the compiler answers (cpu.go, known), whether it is
+// asks runtime.SealBuild, which the compiler answers (cpu.go, known), whether it is
 // one of these.
 
 // sealBuild is the function of the runtime that says whether the program is
 // sealed when its start is over.
-const sealBuild = "sealBuild"
+const sealBuild = "SealBuild"
 
-// isSealBuild reports whether obj is runtime.sealBuild.
+// isSealBuild reports whether obj is runtime.SealBuild.
 func isSealBuild(obj *types.Func) bool {
 	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == RuntimePath && obj.Name() == sealBuild && obj.Signature().Recv() == nil
 }

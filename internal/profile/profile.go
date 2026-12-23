@@ -42,10 +42,8 @@ type Program struct {
 }
 
 // Check checks the rules on the program, and adds a diagnostic to diags for each
-// place that breaks one. A place in the standard library gives none: which
-// packages of it keep the rules is not known yet.
-//
-// TODO(step 31.8): print them for the packages of the library too.
+// place that breaks one, those of the standard library among them, whose files it names
+// as std:<path>.
 func Check(p Program, diags *source.Diagnostics) {
 	c := newChecker(p, diags)
 	c.startup()
@@ -86,11 +84,30 @@ type fileOf struct {
 
 // report adds a diagnostic for a place that breaks the rule with the number n.
 func (c *checker) report(pos source.Pos, n string, format string, args ...any) {
-	c.diags.Add(pos, "profile "+Safety+" (SP-"+n+"): "+format, args...)
+	file := ""
+	if c.known(pos) && !c.shown(pos) {
+		file = libraryFile(c.prog.Set.Position(pos).File)
+	}
+	c.diags.AddIn(file, pos, "profile "+Safety+" (SP-"+n+"): "+format, args...)
 }
 
-// shown reports whether the diagnostics of the place are printed: it lies in a
-// file of the program or of a module that it needs, and not in the library.
+// libraryFile returns how a diagnostic of the profile names a file of the library, by
+// the name that it has in the set: std:sort/sort.vare.
+func libraryFile(name string) string {
+	return "std:" + strings.TrimPrefix(name, "std/")
+}
+
+// known reports whether the place lies in a file of the program, the library included.
+func (c *checker) known(pos source.Pos) bool {
+	if !pos.IsValid() {
+		return false
+	}
+	_, ok := c.files[c.prog.Set.Position(pos).File]
+	return ok
+}
+
+// shown reports whether the place lies in a file of the program itself or of a module
+// that it needs, and not in the library.
 func (c *checker) shown(pos source.Pos) bool {
 	if !pos.IsValid() {
 		return false

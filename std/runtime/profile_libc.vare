@@ -7,9 +7,11 @@ import "unsafe"
 // cannot fault.
 
 //vare:extern setitimer
+//vare:stack 512
 func csetitimer(which int32, value, old unsafe.Pointer) int32
 
 //vare:extern process_vm_readv
+//vare:stack 512
 func cprocess_vm_readv(pid int32, local unsafe.Pointer, nlocal uint64, remote unsafe.Pointer, nremote uint64, flags uint64) int
 
 // itimerProf is the timer that counts the processor time that all threads of the

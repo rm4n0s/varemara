@@ -139,7 +139,7 @@ func mapGrow(t *MapType, m *Map, slots int) bool {
 		}
 		dst := mapEntry(t, m, m.used)
 		memMove(dst, e, t.EntrySize)
-		mapIndex(m, callHash(t.Key.Hash, unsafe.Add(dst, t.KeyOffset)), m.used)
+		mapIndex(m, keyHash(t.Key.Hash, unsafe.Add(dst, t.KeyOffset)), m.used)
 		m.used++
 	}
 	if oldBlock != nil {
@@ -171,7 +171,7 @@ func mapCompact(t *MapType, m *Map) {
 	memZero(m.index, uintptr(m.slots)*8)
 	m.used = n
 	for i := 0; i < n; i++ {
-		mapIndex(m, callHash(t.Key.Hash, unsafe.Add(mapEntry(t, m, i), t.KeyOffset)), i)
+		mapIndex(m, keyHash(t.Key.Hash, unsafe.Add(mapEntry(t, m, i), t.KeyOffset)), i)
 	}
 	m.rebuilds++
 }
@@ -209,7 +209,7 @@ func mapFind(t *MapType, m *Map, key unsafe.Pointer, h uint64) int {
 		if s>>32 == tag {
 			pos := int(s&0xFFFFFFFF) - 1
 			e := mapEntry(t, m, pos)
-			if *(*uint64)(e)&mapDeleted == 0 && callEqual(t.Key.Equal, unsafe.Add(e, t.KeyOffset), key) {
+			if *(*uint64)(e)&mapDeleted == 0 && keyEqual(t.Key.Equal, unsafe.Add(e, t.KeyOffset), key) {
 				return pos
 			}
 		}
@@ -227,11 +227,11 @@ func mapGet(tp, mp, key unsafe.Pointer) unsafe.Pointer {
 		if t.Key.Kind == KindInterface {
 			// As with a key that the map might have: a key of a
 			// type that cannot be compared ends the program.
-			callHash(t.Key.Hash, key)
+			keyHash(t.Key.Hash, key)
 		}
 		return nil
 	}
-	pos := mapFind(t, m, key, callHash(t.Key.Hash, key))
+	pos := mapFind(t, m, key, keyHash(t.Key.Hash, key))
 	if pos < 0 {
 		return nil
 	}
@@ -251,7 +251,7 @@ func mapSet(tp, vp, key unsafe.Pointer) unsafe.Pointer {
 		*variable = mapMake(tp, context.allocator, 0, false)
 	}
 	m := (*Map)(*variable)
-	h := callHash(t.Key.Hash, key)
+	h := keyHash(t.Key.Hash, key)
 	pos := mapFind(t, m, key, h)
 	if pos < 0 {
 		if m.used == m.cap {
@@ -290,11 +290,11 @@ func mapDelete(tp, mp, key unsafe.Pointer) {
 	m := (*Map)(mp)
 	if m == nil || m.live == 0 {
 		if t.Key.Kind == KindInterface {
-			callHash(t.Key.Hash, key)
+			keyHash(t.Key.Hash, key)
 		}
 		return
 	}
-	pos := mapFind(t, m, key, callHash(t.Key.Hash, key))
+	pos := mapFind(t, m, key, keyHash(t.Key.Hash, key))
 	if pos < 0 {
 		return
 	}

@@ -12,60 +12,77 @@ import "unsafe"
 // vet:borrow envp
 //
 //vare:extern posix_spawn
+//vare:stack 2048
 func cposixSpawn(pid *int32, path *byte, actions, attr unsafe.Pointer, argv, envp **byte) int32
 
 //vare:extern posix_spawn_file_actions_init
+//vare:stack 512
 func cactionsInit(actions unsafe.Pointer) int32
 
 //vare:extern posix_spawn_file_actions_destroy
+//vare:stack 1024
 func cactionsDestroy(actions unsafe.Pointer) int32
 
 //vare:extern posix_spawn_file_actions_addclose
+//vare:stack 1024
 func cactionsClose(actions unsafe.Pointer, fd int32) int32
 
 //vare:extern posix_spawn_file_actions_adddup2
+//vare:stack 1024
 func cactionsDup2(actions unsafe.Pointer, from, to int32) int32
 
 // vet:borrow dir
 //
 //vare:extern posix_spawn_file_actions_addchdir_np
+//vare:stack 1024
 func cactionsChdir(actions unsafe.Pointer, dir *byte) int32
 
 //vare:extern waitid
+//vare:stack 512
 func cwaitid(kind, id int32, info unsafe.Pointer, options int32) int32
 
 // vet:borrow status
 //
 //vare:extern wait4
+//vare:stack 512
 func cwait4(pid int32, status *int32, options int32, usage unsafe.Pointer) int32
 
 //vare:extern kill
+//vare:stack 512
 func ckill(pid, signal int32) int32
 
 //vare:extern getppid
+//vare:stack 512
 func cgetppid() int32
 
 //vare:extern pipe2
+//vare:stack 512
 func cpipe2(fds unsafe.Pointer, flags int32) int32
 
 // vet:borrow path
 //
 //vare:extern faccessat
+//vare:stack 512
 func cfaccessat(dir int32, path *byte, mode, flags int32) int32
 
 //vare:extern sigemptyset
+//vare:stack 512
 func csigemptyset(set unsafe.Pointer) int32
 
 //vare:extern sigaddset
+//vare:stack 512
 func csigaddset(set unsafe.Pointer, signal int32) int32
 
 //vare:extern sigismember
+//vare:stack 512
 func csigismember(set unsafe.Pointer, signal int32) int32
 
 //vare:extern pthread_sigmask
+//vare:stack 512
 func csigmask(how int32, set, old unsafe.Pointer) int32
 
 //vare:extern sigtimedwait
+//vare:stack 512
 func csigtimedwait(set, info, timeout unsafe.Pointer) int32
 
 // osSpawn starts a process that does the operations and runs the program.
@@ -172,54 +189,67 @@ func osExecutable(path *byte) int {
 // vet:borrow fds
 //
 //vare:extern poll
+//vare:stack 512
 func cpoll(fds *PollFD, n uintptr, ms int32) int32
 
 //vare:extern getuid
+//vare:stack 512
 func cgetuid() uint32
 
 //vare:extern geteuid
+//vare:stack 512
 func cgeteuid() uint32
 
 //vare:extern getgid
+//vare:stack 512
 func cgetgid() uint32
 
 //vare:extern getegid
+//vare:stack 512
 func cgetegid() uint32
 
 // vet:borrow list
 //
 //vare:extern getgroups
+//vare:stack 512
 func cgetgroups(n int32, list *uint32) int32
 
 //vare:extern uname
+//vare:stack 512
 func cuname(name unsafe.Pointer) int32
 
 // vet:borrow from
 // vet:borrow to
 //
 //vare:extern link
+//vare:stack 512
 func clink(from, to *byte) int32
 
 // vet:borrow path
 //
 //vare:extern chown
+//vare:stack 512
 func cchown(path *byte, uid, gid uint32) int32
 
 // vet:borrow path
 //
 //vare:extern lchown
+//vare:stack 512
 func clchown(path *byte, uid, gid uint32) int32
 
 //vare:extern fchown
+//vare:stack 512
 func cfchown(fd int32, uid, gid uint32) int32
 
 // vet:borrow path
 // vet:borrow times
 //
 //vare:extern utimensat
+//vare:stack 512
 func cutimensat(dir int32, path *byte, times *[4]int64, flags int32) int32
 
 //vare:extern fchdir
+//vare:stack 512
 func cfchdir(fd int32) int32
 
 // vet:borrow fds

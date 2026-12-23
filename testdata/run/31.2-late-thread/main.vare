@@ -1,6 +1,6 @@
-// A thread that a function of the library starts when the start of the program is over:
-// the compiler does not see it in the source of the program, and the runtime refuses the
-// memory that a thread needs (SPEC §22.8, SP-1 and SP-4).
+// A thread that is started when the start of the program is over, by a start function that
+// is called by its name in C: the compiler does not see that it is one, and the runtime
+// refuses the memory that a thread needs (SPEC §22.8, SP-1 and SP-4).
 //
 // covers: VR-2014 VR-3218
 package main
@@ -8,11 +8,16 @@ package main
 import (
 	"mem"
 	"runtime"
-	"sync"
+	"thread"
 )
 
+var shared mem.Allocator // a function that C calls has no allocator of its caller
+
 //vare:startup
-func memory() mem.Allocator { return mem.NewLocked(mem.NewArena(4*mem.KB, mem.Heap())) }
+func memory() mem.Allocator {
+	shared = mem.NewLocked(mem.NewArena(4*mem.KB, mem.Heap()))
+	return shared
+}
 
 func main() {
 	context.allocator = memory()
@@ -20,10 +25,15 @@ func main() {
 	late()
 }
 
-func late() {
-	var group sync.WaitGroup
-	group.Go(func() { println("not reached") })
-	group.Wait()
+//vare:extern start_late
+//vare:stack 1024
+func late()
+
+//vare:startup
+//vare:export start_late
+func start() {
+	t, err := thread.Start(func() cant { println("not reached") }, shared)
+	println("not reached", t != nil, err != nil)
 }
 
 var panicText [1024]byte

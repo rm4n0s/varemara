@@ -215,15 +215,18 @@ func pathString(way []*Node) string {
 }
 
 // recursion reports SP-2: a diagnostic for each group of functions that can all
-// reach each other, at its first function in the order of the source.
+// reach each other, at its first function in the order of the source, one of the
+// program if there is one in the group and else one of the library.
 func (c *checker) recursion() {
 	for _, group := range c.graph.Groups() {
 		var first *Node
 		for _, n := range group {
-			if n.Func.Stub || !c.shown(n.Func.Pos) {
+			if n.Func.Stub || !c.known(n.Func.Pos) {
 				continue
 			}
-			if first == nil || c.before(n.Func.Pos, first.Func.Pos) {
+			// A function of the program stands in front of those of the library.
+			if first == nil || c.shown(n.Func.Pos) && !c.shown(first.Func.Pos) ||
+				c.shown(n.Func.Pos) == c.shown(first.Func.Pos) && c.before(n.Func.Pos, first.Func.Pos) {
 				first = n
 			}
 		}

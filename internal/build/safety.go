@@ -24,10 +24,13 @@ func (o *Options) profileOf(pkgs []*Package) string {
 }
 
 // profiled returns the program for the check of the rules.
-func profiled(pkgs []*Package, prog *lower.Program, set *source.Set, freestanding bool) profile.Program {
+func (o *Options) profiled(pkgs []*Package, prog *lower.Program, set *source.Set, freestanding bool) profile.Program {
 	p := profile.Program{Lowered: prog, Set: set, Freestanding: freestanding}
 	if mod := pkgs[len(pkgs)-1].Mod; mod != nil && mod.File != nil {
 		p.Unsafe = mod.File.Unsafe
+	}
+	if o.Whole != "" {
+		p.Unsafe = append(p.Unsafe, pkgs[len(pkgs)-1].Source) // for the package unsafe itself (CheckLibrary)
 	}
 	for _, pkg := range pkgs {
 		one := profile.Package{Path: pkg.Path, Source: pkg.Source, Std: pkg.Std || pkg.Path == lower.RuntimePath, Files: pkg.Files}

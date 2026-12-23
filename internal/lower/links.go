@@ -18,9 +18,16 @@ import (
 
 // The keys of the functions that a description of a type holds (SPEC §21) and
 // that the runtime calls by their address.
+//
+// The first two are those of the types that a value in an interface can have, the others
+// those of every type, a key of a map among them. An interface type is no type of a value
+// in an interface, so what compares two interfaces does not come back to itself by the
+// function of such a type alone.
 const (
-	linkEqual = "equal"
-	linkHash  = "hash"
+	linkEqual    = "equal"
+	linkHash     = "hash"
+	linkKeyEqual = "key equal"
+	linkKeyHash  = "key hash"
 )
 
 // LinkFunc is what the keys of the calls of a function value start with.

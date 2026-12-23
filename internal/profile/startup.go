@@ -22,8 +22,18 @@ var (
 	startsThreads = map[string]bool{"thread.Start": true, "thread.NewPool": true, "runtime.StartThread": true, "runtime.StartThreadFate": true}
 )
 
-// sealFunc is the function that ends the start of a program.
-const sealFunc = lower.RuntimePath + ".SealStart"
+// sealFunc is the function that ends the start of a program, and sealBuild the one that
+// says whether the program has such an end, as every program with the profile has.
+const (
+	sealFunc  = lower.RuntimePath + ".SealStart"
+	sealBuild = lower.RuntimePath + ".SealBuild"
+)
+
+// booksInMemory has the functions of the library that no program with the profile names,
+// although they give no memory of the system: the notes of a tracking allocator are blocks
+// of the allocator under it, so it asks for memory while it gives some, and that is
+// recursion (SP-2). It is for the tests of a program, which it is found in.
+var booksInMemory = map[string]bool{"mem.NewTracking": true}
 
 // when says what of the start of the program a statement belongs to.
 type when int
@@ -172,6 +182,13 @@ func (c *checker) walkStart(node ast.Node, pkg Package, at when) {
 				c.walkStart(n.Body, pkg, later)
 				return false
 			}
+		case *ast.IfStmt:
+			if call, ok := unparen(n.Cond).(*ast.CallExpr); ok {
+				if name := nameOf(call.Fun); name != nil && fullName(pkg.Info.Uses[name]) == sealBuild {
+					c.walkStart(n.Body, pkg, at)
+					return false // the other side is not in the program
+				}
+			}
 		case *ast.CallExpr:
 			if name := nameOf(n.Fun); name != nil {
 				called[name] = true
@@ -188,7 +205,7 @@ func (c *checker) walkStart(node ast.Node, pkg Package, at when) {
 // startName looks at one name of the function fn, which stands at pos in code that
 // runs at the time given. called says that the name is the function of a call.
 func (c *checker) startName(pos source.Pos, fn *types.Func, pkg Package, at when, called bool) {
-	if !c.shown(pos) {
+	if !c.known(pos) {
 		return
 	}
 	full := fullName(fn)
@@ -197,6 +214,8 @@ func (c *checker) startName(pos source.Pos, fn *types.Func, pkg Package, at when
 		shown = fn.Name()
 	}
 	switch {
+	case booksInMemory[full]:
+		c.report(pos, "2", "%s is named: a tracking allocator asks for memory while it gives some, which is recursion; it is for tests", shown)
 	case systemMemory[full]:
 		if at != start {
 			c.report(pos, "1", "%s is named outside a start function", shown)

@@ -76,6 +76,7 @@ const (
 	tagModuleUnread     = "ModuleUnread"
 	tagFlagsUnread      = "FlagsUnread"
 	tagUnknownFlag      = "UnknownFlag"
+	tagLibraryUnread    = "LibraryUnread"
 )
 
 // isBuilt reports whether the program at path is one whose mistakes a build finds: it
@@ -163,10 +164,65 @@ func Check(t testing.TB, path string) (*source.Set, []source.Diagnostic) {
 	return set, diags.List()
 }
 
+// libraryName names, in a directory of a test program that must not compile, the file
+// with the diagnostics of the profile that lie in the standard library (SPEC §22.8): a
+// file of the library has no marks. A line has the file and a part of the message:
+//
+//	std:thread/pool_hosted.vare: recursion: thread.Pool.work
+//
+// A line that starts with # is a comment.
+const libraryName = "library"
+
+// libraryLines returns the lines of the file libraryName of the program at path, none
+// when it has no such file.
+func libraryLines(path string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(path, libraryName))
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		return nil, nil
+	case err != nil:
+		return nil, errors.NewErr(tagLibraryUnread, err)
+	}
+	var lines []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			lines = append(lines, line)
+		}
+	}
+	return lines, nil
+}
+
+// compareLibrary compares the diagnostics of the library with the lines that a program
+// wants, and returns what differs: a diagnostic that no line names, and a line that
+// names none.
+func compareLibrary(want []string, got []source.Diagnostic) []string {
+	var differ []string
+	used := make([]bool, len(want))
+	for _, d := range got {
+		named := false
+		for i, line := range want {
+			file, text, ok := strings.Cut(line, ": ")
+			if ok && file == d.File && strings.Contains(d.Msg, text) {
+				named, used[i] = true, true
+			}
+		}
+		if !named {
+			differ = append(differ, "unexpected diagnostic in the library: "+d.File+": "+d.Msg)
+		}
+	}
+	for i, line := range want {
+		if !used[i] {
+			differ = append(differ, "no diagnostic in the library as the file "+libraryName+" says: "+line)
+		}
+	}
+	return differ
+}
+
 // ErrorCheck checks the test program at path against the convention of
 // docs/IMPLEMENTATION.md for programs that must not compile: a line that
 // ends with the comment // ERROR "text" must have a diagnostic that
-// contains the text, and no other line may have a diagnostic. It reports
+// contains the text, and no other line may have a diagnostic. What the profile
+// finds in the library is compared with the file "library" of the program. It reports
 // every difference, and returns the number of marked lines.
 func ErrorCheck(t *testing.T, path string) int {
 	t.Helper()
@@ -177,10 +233,23 @@ func ErrorCheck(t *testing.T, path string) int {
 		n    int
 	}
 	got := map[line][]string{}
+	var library []source.Diagnostic
 	for _, d := range diags {
+		if strings.HasPrefix(d.File, "std:") {
+			library = append(library, d)
+			continue
+		}
 		pos := set.Position(d.Pos)
 		l := line{pos.File, pos.Line}
 		got[l] = append(got[l], d.Msg)
+	}
+
+	inLibrary, err := libraryLines(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range compareLibrary(inLibrary, library) {
+		t.Errorf("%s: %s", path, d)
 	}
 
 	marks := 0

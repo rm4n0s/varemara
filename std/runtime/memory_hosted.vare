@@ -19,7 +19,7 @@ func Heap() Allocator { return &theHeap }
 // no more. A block of no bytes has an address too, so that nil always
 // means that there is no memory.
 func (h *heap) Alloc(size, align uintptr) unsafe.Pointer {
-	if sealBuild() {
+	if SealBuild() {
 		refuseLate()
 	}
 	return osAlloc(size, align)
@@ -42,7 +42,7 @@ func (h *heap) Free(p unsafe.Pointer) {
 
 // Resize makes a block of the heap longer or shorter.
 func (h *heap) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
-	if sealBuild() {
+	if SealBuild() {
 		if startOver() && p != nil && newSize <= oldSize {
 			return p // the block stays: a smaller one could need new memory
 		}
@@ -90,7 +90,7 @@ func (p *pages) Alloc(size, align uintptr) unsafe.Pointer {
 		n = page
 	}
 	n += page
-	if sealBuild() {
+	if SealBuild() {
 		refuseLate()
 	}
 	base := osPageAlloc(n)
@@ -119,7 +119,7 @@ func (p *pages) Resize(block unsafe.Pointer, oldSize, newSize, align uintptr) un
 	}
 	page := osPageSize()
 	have := *(*uintptr)(unsafe.Pointer(uintptr(block) - page)) - page
-	if sealBuild() {
+	if SealBuild() {
 		if newSize > oldSize {
 			refuseLate() // also when the pages of the block have the room
 		}
@@ -143,15 +143,49 @@ func (p *pages) Resize(block unsafe.Pointer, oldSize, newSize, align uintptr) un
 // allocator's.
 func (p *pages) FreeAll() {}
 
-// systemAlloc returns size bytes of the allocator a when it is the heap or the pages,
-// and nil when it is another one. It calls no method of an interface: an arena over an
-// arena does not come back to itself (Arena.Init).
-func systemAlloc(a Allocator, size uintptr) unsafe.Pointer {
+// IsSystem reports whether a is the heap or the pages. It and the three functions
+// below call no method of an interface, so that an allocator that works over another
+// one does not come back to itself (SPEC §22.8, SP-2): an arena of a program with the
+// safety profile (Arena.Init), and what the package mem has of that kind.
+func IsSystem(a Allocator) bool {
+	switch a.(type) {
+	case *heap, *pages:
+		return true
+	}
+	return false
+}
+
+// SystemAlloc is the Alloc of a when a is the heap or the pages; for any other
+// allocator it returns nil.
+func SystemAlloc(a Allocator, size, align uintptr) unsafe.Pointer {
 	switch h := a.(type) {
 	case *heap:
-		return h.Alloc(size, 16)
+		return h.Alloc(size, align)
 	case *pages:
-		return h.Alloc(size, 16)
+		return h.Alloc(size, align)
+	}
+	return nil
+}
+
+// SystemFree is the Free of a when a is the heap or the pages, and does nothing for any
+// other allocator.
+func SystemFree(a Allocator, p unsafe.Pointer) {
+	switch h := a.(type) {
+	case *heap:
+		h.Free(p)
+	case *pages:
+		h.Free(p)
+	}
+}
+
+// SystemResize is the Resize of a when a is the heap or the pages; for any other
+// allocator it returns nil.
+func SystemResize(a Allocator, p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	switch h := a.(type) {
+	case *heap:
+		return h.Resize(p, oldSize, newSize, align)
+	case *pages:
+		return h.Resize(p, oldSize, newSize, align)
 	}
 	return nil
 }

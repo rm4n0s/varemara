@@ -1,0 +1,90 @@
+// The allocators that work over another one, each over those that stand lower, in a
+// program with the safety profile: every block goes to the allocator that has it, and the
+// program has a limit of its stack (SPEC §22.8, SP-2).
+//
+// covers: VR-3254
+package main
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+var (
+	room     [256]byte // of the StackFallback
+	blocks   [512]byte // of the Pool
+	spare    [512]byte // of the Fixed
+	arena    *mem.Arena
+	fallback mem.StackFallback
+	failing  mem.Failing
+	pool     mem.Pool
+	fixed    mem.Fixed
+	locked   *mem.Locked
+	small    mem.StackFallback
+	other    mem.Failing
+	third    mem.Failing
+	heap     mem.Allocator
+)
+
+//vare:startup
+func memory() mem.Allocator {
+	heap = mem.Heap()
+	arena = mem.NewArena(8*mem.KB, heap)
+	fallback = mem.NewStackFallback(room[:], arena)
+	failing = mem.NewFailing(8, &fallback)
+	locked = mem.NewLocked(&failing)
+
+	pool = mem.NewPool(blocks[:], 64)
+	small = mem.NewStackFallback(nil, &pool)
+	fixed = mem.NewFixed(spare[:])
+	other = mem.NewFailing(-1, &fixed)
+	third = mem.NewFailing(-1, heap)
+	return locked
+}
+
+func main() {
+	context.allocator = memory()
+	a := make([]int64, 8)  // of the room
+	b := make([]int64, 64) // of the arena
+	a[7], b[63] = 1, 2
+	println("asked", failing.Allocations(), "room", fallback.Used() >= 64, "arena", arena.Used())
+	d := make([dynamic]int64, 0, 2) // of the room
+	for i := range 40 {
+		d = append(d, int64(i)) // it grows out of the room into the arena
+	}
+	println("list", len(d), d[0], d[39], failing.Allocations(), failing.Refused())
+	free(d)
+	free(b)
+	free(a)
+	_, ok := make([]int64, 4)
+	println("one more", ok, failing.Refused())
+	freeAll(context.allocator)
+	println("room", fallback.Used())
+
+	use("pool", &small)
+	use("fixed", &other)
+	kept := third.Allocator() // over the heap, which has nothing to give any more
+	println("heap", kept.Resize(nil, 0, 0, 8) == nil)
+}
+
+func use(name string, a mem.Allocator) {
+	p, ok := make([]byte, 40, a)
+	q, more := make([]byte, 50, a)
+	println(name, ok, more)
+	p[39], q[49] = 3, 4
+	r := a.Resize(unsafe.Pointer(&q[0]), 50, 60, 1)
+	println(name, "resized", r != nil, *(*byte)(unsafe.Add(r, 49)))
+	a.Free(r)
+	free(p, a)
+	a.FreeAll()
+}
+
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

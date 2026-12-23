@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,7 +15,6 @@ import (
 
 var (
 	stackMain     = regexp.MustCompile(`(?m)^main +([0-9]+) `)
-	stackNoLimit  = regexp.MustCompile(`(?m)^main +no limit: `)
 	stackMeasured = regexp.MustCompile(`(?m)^stack: ([0-9]+) bytes$`)
 	caseOfNames   = regexp.MustCompile(`(?m)^\tcase "([a-zA-Z0-9]+)":$`)
 )
@@ -98,11 +96,6 @@ func TestStackUsed(t *testing.T) {
 	}
 }
 
-// withoutLimit has the programs whose main has no limit, for a cycle of calls in the
-// library: an allocator of mem that works over another one may work over itself, and so
-// may the comparison of two values in interfaces.
-var withoutLimit = []string{"31.2-threads", "31.2-late-thread", "handler"}
-
 // compareStack compares the number of the report with the stack that the program uses
 // with each of the arguments.
 func compareStack(t *testing.T, compiler, dir string, args, flags []string) {
@@ -110,12 +103,6 @@ func compareStack(t *testing.T, compiler, dir string, args, flags []string) {
 	report, err := exec.Command(compiler, append(append([]string{"stack"}, flags...), dir)...).Output()
 	if err != nil {
 		t.Fatalf("varemara stack: %v", err)
-	}
-	if slices.Contains(withoutLimit, filepath.Base(dir)) {
-		if !stackNoLimit.Match(report) {
-			t.Errorf("main has a limit now: take the program off the list\n%s", report)
-		}
-		return
 	}
 	m := stackMain.FindSubmatch(report)
 	if m == nil {

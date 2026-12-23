@@ -109,6 +109,13 @@ type Options struct {
 	// safety profile.
 	NilChecks bool
 
+	// Whole is the import path of a package of which the program has every
+	// function, also those that nothing calls (whole.go), or "": what a rule of
+	// the safety profile is asked for a package of the library, and not for a
+	// program (SPEC §22.8). WholeUses is the file of the package that names the
+	// instances of its generic functions, and is no part of it.
+	Whole, WholeUses string
+
 	// CPU is what the program may assume of the processor besides what all of
 	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
 	CPU cpu.Features
@@ -225,6 +232,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		}
 	}
 	l.roots()
+	l.reachWhole()
 	l.finishInterfaces()
 	l.start()
 	l.unused()
@@ -1550,8 +1558,8 @@ func signatureString(result Type, params []Type) string {
 }
 
 // start writes the functions of the runtime that the compiler writes,
-// when every body of the program is lowered: runtime.callEqual and
-// runtime.callHash, and the body of runtime.runMain, which gives the
+// when every body of the program is lowered: runtime.callEqual,
+// runtime.callHash and those for the keys of a map, and the body of runtime.runMain, which gives the
 // variables of every package their values and runs its functions init (the
 // list Inits), in the order of the imports, and calls the function main of
 // the package main.

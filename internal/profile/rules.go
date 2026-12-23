@@ -23,6 +23,14 @@ const maxConditions = lower.MaxConditions
 // running program knows.
 var reflectCalls = map[string]bool{"Call": true, "CallSlice": true}
 
+// callFunc is the function of the runtime that makes the call for them, and reflectCall
+// the one in assembly that it calls: nobody can say how much stack that takes, so SP-11
+// takes the place of SP-3 there.
+const (
+	callFunc    = lower.RuntimePath + ".CallFunc"
+	reflectCall = "vr_reflect_call"
+)
+
 // source reports the rules that the source says by itself.
 func (c *checker) source() {
 	for _, pkg := range c.prog.Packages {
@@ -56,14 +64,14 @@ func (c *checker) bodyless() {
 	}
 	for _, n := range c.graph.Nodes {
 		extern := n.Func.Extern
-		if _, said := written[extern]; extern == "" || said || exported[extern] {
+		if _, said := written[extern]; extern == "" || said || exported[extern] || extern == reflectCall {
 			continue
 		}
 		pos, name := n.Func.Pos, n.Name
 		if strings.HasPrefix(extern, hookPrefix) && !c.shown(pos) {
 			pos, name = c.prog.Packages[len(c.prog.Packages)-1].Files[0].Name.Pos(), extern
 		}
-		if c.shown(pos) {
+		if c.known(pos) {
 			c.report(pos, "3", "%s has no body and no //vare:stack", name)
 		}
 	}
@@ -75,13 +83,13 @@ func (c *checker) bodyless() {
 func (c *checker) unsafeImports(f *ast.File, pkg Package) {
 	allowed := slices.Contains(c.prog.Unsafe, pkg.Source)
 	if pkg.Std {
-		allowed = UnsafeInLibrary(pkg.Path)
+		allowed = allowed || UnsafeInLibrary(pkg.Path)
 	}
 	if allowed {
 		return
 	}
 	for _, spec := range f.Imports {
-		if p, err := strconv.Unquote(spec.Path.Value); err != nil || p != types.Unsafe.Path() || !c.shown(spec.Pos()) {
+		if p, err := strconv.Unquote(spec.Path.Value); err != nil || p != types.Unsafe.Path() || !c.known(spec.Pos()) {
 			continue
 		}
 		c.report(spec.Pos(), "7", "%s imports unsafe, and no line \"unsafe %s\" of the program's vare.mod allows it", pkg.Source, pkg.Source)
@@ -102,7 +110,7 @@ func (c *checker) sourceNode(node ast.Node, info *types.Info) {
 			}
 			c.dropped(names, n.Values, info)
 		case *ast.SelectorExpr:
-			c.reflectCall(n, info)
+			c.reflected(n, info)
 		case ast.Expr:
 			c.decision(n, inside)
 		}
@@ -123,7 +131,7 @@ func (c *checker) dropped(lhs, rhs []ast.Expr, info *types.Info) {
 		if len(rhs) == 1 {
 			at = len(lhs) - 1
 		}
-		if name, ok := unparen(lhs[at]).(*ast.Ident); ok && name.Name == "_" && c.shown(call.Pos()) {
+		if name, ok := unparen(lhs[at]).(*ast.Ident); ok && name.Name == "_" && c.known(call.Pos()) {
 			c.report(name.Pos(), "6", "the error of %s is dropped", types.ExprString(call.Fun))
 		}
 	}
@@ -144,19 +152,24 @@ func (c *checker) decision(e ast.Expr, inside map[ast.Expr]bool) {
 		inside[part] = true
 		return true
 	})
-	if len(conditions) > maxConditions && c.shown(e.Pos()) {
+	if len(conditions) > maxConditions && c.known(e.Pos()) {
 		c.report(e.Pos(), "8", "a decision of %d conditions: its coverage is measured up to %d", len(conditions), maxConditions)
 	}
 }
 
-// reflectCall reports the use of a method of reflect.Value that makes a call: the
-// call itself, or the method as a value, which is called later.
-func (c *checker) reflectCall(sel *ast.SelectorExpr, info *types.Info) {
+// reflected reports the use of a method of reflect.Value that makes a call, and of the
+// function of the runtime that makes it: the call itself, or the method as a value,
+// which is called later.
+func (c *checker) reflected(sel *ast.SelectorExpr, info *types.Info) {
 	fn, ok := info.Uses[sel.Sel].(*types.Func)
-	if !ok || !reflectCalls[fn.Name()] || fn.Pkg() == nil || fn.Pkg().Path() != "reflect" || fn.Signature().Recv() == nil {
+	if !ok || fn.Pkg() == nil {
 		return
 	}
-	if c.shown(sel.Sel.Pos()) {
+	method := reflectCalls[fn.Name()] && fn.Pkg().Path() == "reflect" && fn.Signature().Recv() != nil
+	if !method && fullName(fn) != callFunc {
+		return
+	}
+	if c.known(sel.Sel.Pos()) {
 		c.report(sel.Sel.Pos(), "11", "call through reflect: the compiler cannot know what is called")
 	}
 }

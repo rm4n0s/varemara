@@ -3,6 +3,7 @@ package profile_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -110,6 +111,40 @@ func TestHandlerNeeded(t *testing.T) {
 			opts.Dir = dir
 			if got := check(t, opts); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestLibraryPlaces: a place in the library that breaks a rule is printed for a program
+// that reaches it, as std:<path>, and none for one that does not.
+//
+// covers: VR-2029 VR-3205 VR-3253 VR-3256
+func TestLibraryPlaces(t *testing.T) {
+	tests := []struct{ name, text, want string }{
+		{"a function that breaks a rule", "import \"math\"\n\nfunc main() {\n\tcontext.allocator = nil\n\tprintln(math.Pow(2, 3))\n}\n",
+			"std:math/pow.vare:50:6: profile safety (SP-2): recursion: math.Pow->math.pow->math.Pow\n"},
+		{"another function of the package", "import \"math\"\n\nfunc main() {\n\tcontext.allocator = nil\n\tprintln(math.Sqrt(4))\n}\n", ""},
+		{"a cycle that goes through the program", "import \"sort\"\n\nfunc main() {\n\tcontext.allocator = nil\n\tprintln(sort.Search(3, found))\n}\n\nfunc found(i int) bool { return sort.Search(i, found) > 0 }\n",
+			"main.vare:10:6: profile safety (SP-2): recursion: found->sort.Search->found\n"},
+		{"two values that hold their like", "type box struct{ in any }\n\nfunc main() {\n\tcontext.allocator = nil\n\tvar a, b any = box{1}, box{2}\n\tprintln(a == b)\n}\n",
+			"std:runtime/iface.vare:119:6: profile safety (SP-2): recursion: runtime.ifaceEqual->runtime.callEqual->equal(main.box)->runtime.ifaceEqual\n"},
+		{"two values in interfaces", "func main() {\n\tcontext.allocator = nil\n\tvar a, b any = 1, 2\n\tprintln(a == b)\n\tseen := map[any]int(nil)\n\tprintln(seen[a])\n}\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := program(t, map[string]string{"main.vare": "package main\n\n" + tt.text})
+			res, err := build.Build(build.Options{Dir: dir, Profile: "safety", CheckOnly: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Diags.Sort(res.Set)
+			var b strings.Builder
+			if err := res.Diags.Print(&b, res.Set); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.ReplaceAll(b.String(), dir+"/", ""); got != tt.want {
+				t.Errorf("\n%swant\n%s", got, tt.want)
 			}
 		})
 	}

@@ -1,0 +1,2 @@
+# A pool has no limit of its stack (docs/QUESTIONS.md 1208).
+std:thread/pool_hosted.vare: profile safety (SP-2): recursion: thread.Pool.work->thread.Pool.run->thread.Pool.work

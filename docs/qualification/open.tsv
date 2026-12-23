@@ -1517,9 +1517,6 @@ VR-1943	front	no test names it yet: step 27.6 named the tests whose comments say
 VR-1968	front	no test names it yet
 VR-1978	front	waits for step 32.3 (the manifest of a build)
 VR-2012	front	waits for step 31.8 (the runtime and the library in the profile)
-VR-2027	front	waits for step 31.8 (the runtime and the library in the profile)
-VR-2028	front	waits for step 31.8 (the runtime and the library in the profile)
-VR-2029	front	waits for step 31.8 (the runtime and the library in the profile)
 VR-2030	front	waits for step 31.9 (MC/DC of the runtime)
 VR-2031	front	waits for step 31.9 (MC/DC of the runtime)
 VR-2032	front	waits for step 31.9 (MC/DC of the runtime)

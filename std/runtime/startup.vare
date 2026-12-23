@@ -10,11 +10,11 @@ package runtime
 // while main writes it.
 var startSealed uint32
 
-// sealBuild reports whether the program was built with the safety profile. The
+// SealBuild reports whether the program was built with the safety profile. The
 // compiler answers a call of it itself, as a constant of the program
 // (internal/lower, startup.go), and the side of an if statement that cannot run is
 // not in the program: every other program pays nothing for the question.
-func sealBuild() bool { return false }
+func SealBuild() bool { return false }
 
 // SealStart ends the start of the program. The compiler writes a call of it behind
 // the first statements of the function main of a program with the safety profile; a
@@ -22,7 +22,7 @@ func sealBuild() bool { return false }
 // function, behind its start functions. In a program without the profile it does
 // nothing.
 func SealStart() {
-	if sealBuild() {
+	if SealBuild() {
 		atomicStoreUint32(&startSealed, 1)
 	}
 }

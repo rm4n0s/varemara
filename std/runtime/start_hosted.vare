@@ -14,6 +14,8 @@ var (
 // rt0 is the start of a program. The entry of the executable calls it
 // with a zero context, the number of arguments and the address of their
 // table. It never returns.
+//
+//vare:startup
 func rt0(c int32, v unsafe.Pointer) {
 	argc = c
 	argv = v

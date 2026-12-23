@@ -30,6 +30,12 @@ type stepWalk struct {
 //
 // vet:borrow s
 func (w *stepWalk) next(s *Step) bool {
+	fr := w.fr
+	if fr != nil && fr.Fn == &placeDesc {
+		w.place = (*PlaceFrame)(unsafe.Pointer(fr)).Place
+		w.left = w.place.N
+		w.fr = nil
+	}
 	if w.place != nil {
 		if w.left == 0 {
 			return false
@@ -38,15 +44,8 @@ func (w *stepWalk) next(s *Step) bool {
 		*s = *placeStep(w.place, w.left)
 		return true
 	}
-	fr := w.fr
 	if fr == nil {
 		return false
-	}
-	if fr.Fn == &placeDesc {
-		w.place = (*PlaceFrame)(unsafe.Pointer(fr)).Place
-		w.left = w.place.N
-		w.fr = nil
-		return w.next(s)
 	}
 	if fr.Fn == &branchDesc {
 		b := (*BranchFrame)(unsafe.Pointer(fr))

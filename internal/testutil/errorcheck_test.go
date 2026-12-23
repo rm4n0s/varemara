@@ -3,6 +3,7 @@ package testutil
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -74,6 +75,39 @@ func TestErrorCheck(t *testing.T) {
 	}
 }
 
+// TestCompareLibrary compares the diagnostics of the library with the lines of the file
+// "library": each needs the other.
+func TestCompareLibrary(t *testing.T) {
+	got := []source.Diagnostic{
+		{File: "std:a/a.vare", Msg: "profile safety (SP-2): recursion: a.F->a.F"},
+		{File: "std:b/b.vare", Msg: "profile safety (SP-6): the error of f() is dropped"},
+	}
+	a, b := "std:a/a.vare: recursion: a.F->a.F", "std:b/b.vare: the error of f() is dropped"
+	tests := []struct {
+		name string
+		want []string
+		n    int
+		text string
+	}{
+		{"every one is named", []string{a, b}, 0, ""},
+		{"one is not named", []string{a}, 1, "unexpected diagnostic in the library: std:b/b.vare: profile safety (SP-6)"},
+		{"the message of another file", []string{a, "std:a/a.vare: the error of f() is dropped"}, 2, "unexpected diagnostic in the library: std:b/b.vare"},
+		{"a line that names none", []string{a, b, "std:c/c.vare: recursion"}, 1, "no diagnostic in the library as the file library says: std:c/c.vare: recursion"},
+		{"a line without a message", []string{a, b, "std:c/c.vare"}, 1, "says: std:c/c.vare"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			differ := compareLibrary(tt.want, got)
+			if len(differ) != tt.n {
+				t.Fatalf("%d differences, want %d: %q", len(differ), tt.n, differ)
+			}
+			if tt.n > 0 && !strings.Contains(differ[0], tt.text) {
+				t.Errorf("%q, want %q in it", differ[0], tt.text)
+			}
+		})
+	}
+}
+
 // TestLoadErrors checks the two failures of load by their routes: the file
 // "tested" that cannot be read, and a path that is no pattern for Glob.
 func TestLoadErrors(t *testing.T) {
@@ -113,8 +147,8 @@ func TestLoadErrors(t *testing.T) {
 }
 
 // TestProfileErrors checks the failures of the programs that ask for a profile by
-// their routes: a vare.mod or a file of flags that cannot be read, and a flag that the
-// harness does not know.
+// their routes: a vare.mod, a file of flags or one of the library that cannot be read, and a flag that
+// the harness does not know.
 func TestProfileErrors(t *testing.T) {
 	dir := func(names ...string) string {
 		dir := t.TempDir()
@@ -137,6 +171,10 @@ func TestProfileErrors(t *testing.T) {
 		_, err := isBuilt(path)
 		return err
 	}
+	library := func(path string) error {
+		_, err := libraryLines(path)
+		return err
+	}
 	tests := []struct {
 		name  string
 		err   error
@@ -145,6 +183,7 @@ func TestProfileErrors(t *testing.T) {
 		{"the vare.mod is a directory", asks(dir(build.ModFile)), "isBuilt.ModuleUnread"},
 		{"the file flags is a directory", profiled(dir(flagsFile)), "checkBuilt.FlagsUnread"},
 		{"a flag of another kind", profiled(odd), "checkBuilt.UnknownFlag"},
+		{"the file library is a directory", library(dir(libraryName)), "libraryLines.LibraryUnread"},
 		{"no program", profiled(dir()), "checkBuilt->Build"},
 	}
 	for _, tt := range tests {
