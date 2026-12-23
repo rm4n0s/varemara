@@ -7962,3 +7962,13 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** Go's rule, in both front ends, with Go's positions: each of them is `T redeclared in this block (the other declaration is at …)`, and `T := x` is `cannot assign to T`, as Go says it. The receiver, the parameters and the results are reported where the function is declared, whether it is used or not; a declaration in the body with its copy, as everything in a body is (P31). A block inside the function, a function literal, a function type and a field may have the name, as in Go.
 
 **If you choose otherwise.** `paramsAgain` (`typeparam.go`), `Scope.typeParam` (`scope.go`) and its two callers, `declare` and `shortVarDecl`, in `internal/types` and the same in `std/vare/types`; the rule is VR-3181, the test `testdata/errors/30.10-type-parameter-names.vare`. No file of the repository had such a name.
+
+## 1706. A call that is only looked at, in the value of a variable of a package (2026-12-23, the review of M30)
+
+**The question.** `var first = lines(give())` outside every function: the error that `give` returns is only looked at, and §9.6 says that the block holds it until it ends. There is no block. The compiler gave it no holder at all and never freed it: the leak sanitizer reported every such error when the program ended, and a program that is built with `-sanitize` ended with the code of a leak.
+
+**What I chose.** The value of the variable is the block: the error is held until the variables of the declaration have their value, and is freed then. So `var n = len(name(give()))` may look at a view of the error (`err.String`, `err.Keys`) while the value is worked out, and a variable that keeps such a view, `var file = name(give())`, keeps a view of memory that is gone, as a function does that returns one (§9.6, nothing checks it).
+
+**What I tried first.** A hidden variable of the package that holds the error as long as the program runs, which would keep such views good. The memory is then never freed, only reachable, and not even that in every build: gcc removes a static variable that is written and never read, and the sanitized build of strict C (§22.11) reported the leak again.
+
+**If you choose otherwise.** `lowerInits` in `internal/lower/lower.go` lowers each value in a block of its own (`lowerInit`); the rule is VR-3182 in SPEC §9.6, and the test `testdata/run/30.10-package-looked-at`, which the sanitized builds of the tests run.

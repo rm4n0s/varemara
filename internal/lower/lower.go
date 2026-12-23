@@ -679,86 +679,9 @@ func (l *lowerer) lowerInits(pkg Package) {
 		l.frame = l.preFrame
 	}
 	for _, in := range pkg.Result.Info.InitOrder {
-		l.pos = in.Rhs.Pos()
-		if len(in.Lhs) == 1 {
-			g := l.globals[in.Lhs[0]]
-			if isInterface(in.Lhs[0].Type()) {
-				// The value goes into an interface while the program
-				// starts: its copy is a hidden variable of the package.
-				var x Expr
-				if g != nil {
-					x = l.moved(in.Rhs, in.Lhs[0].Type())
-				} else {
-					x = l.value(in.Rhs, in.Lhs[0].Type())
-				}
-				if g != nil && x != nil {
-					l.namedVars[g] = true
-					l.assign(&GlobalRef{Global: g}, x)
-				}
-				continue
-			}
-			if c, ok := l.constOf(in.Rhs); ok && g != nil {
-				if !isZeroConst(c) {
-					g.Init = c
-				}
-				continue
-			}
-			if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && isComplex(g.Type) {
-				// A complex constant is the two floats of the variable.
-				if s := l.complexStatic(g.Type, tv.Value); s != nil {
-					g.Init = s
-				}
-				continue
-			}
-			if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && tv.Value.Kind() == constant.String && g.Type == StringType {
-				// The header of the text is the start value: the bytes
-				// are in the program once, whoever else has the text.
-				g.Init = l.stringStatic(constant.StringVal(tv.Value))
-				continue
-			}
-			if g != nil {
-				// The address of a variable of a package is known
-				// before the program runs (static.go).
-				if s, ok := l.staticAddr(in.Rhs, in.Lhs[0].Type()); ok {
-					g.Init = s
-					continue
-				}
-			}
-			if lit, ok := unparen(in.Rhs).(*ast.CompositeLit); ok && g != nil && types.Identical(l.typeOf(lit), in.Lhs[0].Type()) {
-				// A table of constants is constant data (static.go).
-				if s, ok := l.staticLit(lit, in.Lhs[0].Type()); ok {
-					if s != nil {
-						g.Init = s
-					}
-					continue
-				}
-			}
-			var x Expr
-			if g != nil {
-				// An error that is read from a place is moved to the
-				// variable (errlife.go).
-				x = l.moved(in.Rhs, in.Lhs[0].Type())
-			} else {
-				x = l.expr(in.Rhs)
-			}
-			if g != nil && x != nil {
-				l.namedVars[g] = true
-				l.assign(&GlobalRef{Global: g}, x)
-			}
-			continue
-		}
-		// Several variables of one value, as in a declaration in a
-		// function: "var e, ok = m[k]" moves the error of the map.
-		places := make([]Place, len(in.Lhs))
-		kinds := make([]types.Type, len(in.Lhs))
-		for i, v := range in.Lhs {
-			kinds[i] = v.Type()
-			if g := l.globals[v]; g != nil {
-				l.namedVars[g] = true
-				places[i] = &GlobalRef{Global: g}
-			}
-		}
-		l.assignValues(places, kinds, []ast.Expr{in.Rhs})
+		// A block of its own: an error that the value only looks at is
+		// held until the variables have their value (errlife.go).
+		l.inScope(func() { l.lowerInit(in) })
 	}
 	if len(init.Body) > 0 {
 		// The function is a step, init: its frame is pushed in front
@@ -794,6 +717,90 @@ func (l *lowerer) lowerInits(pkg Package) {
 	}
 	l.fn, l.frame, l.preFrame = nil, nil, nil
 	l.run()
+}
+
+// lowerInit gives the variables of one declaration of the package their value.
+func (l *lowerer) lowerInit(in *types.Initializer) {
+	l.pos = in.Rhs.Pos()
+	if len(in.Lhs) == 1 {
+		g := l.globals[in.Lhs[0]]
+		if isInterface(in.Lhs[0].Type()) {
+			// The value goes into an interface while the program
+			// starts: its copy is a hidden variable of the package.
+			var x Expr
+			if g != nil {
+				x = l.moved(in.Rhs, in.Lhs[0].Type())
+			} else {
+				x = l.value(in.Rhs, in.Lhs[0].Type())
+			}
+			if g != nil && x != nil {
+				l.namedVars[g] = true
+				l.assign(&GlobalRef{Global: g}, x)
+			}
+			return
+		}
+		if c, ok := l.constOf(in.Rhs); ok && g != nil {
+			if !isZeroConst(c) {
+				g.Init = c
+			}
+			return
+		}
+		if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && isComplex(g.Type) {
+			// A complex constant is the two floats of the variable.
+			if s := l.complexStatic(g.Type, tv.Value); s != nil {
+				g.Init = s
+			}
+			return
+		}
+		if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && tv.Value.Kind() == constant.String && g.Type == StringType {
+			// The header of the text is the start value: the bytes
+			// are in the program once, whoever else has the text.
+			g.Init = l.stringStatic(constant.StringVal(tv.Value))
+			return
+		}
+		if g != nil {
+			// The address of a variable of a package is known
+			// before the program runs (static.go).
+			if s, ok := l.staticAddr(in.Rhs, in.Lhs[0].Type()); ok {
+				g.Init = s
+				return
+			}
+		}
+		if lit, ok := unparen(in.Rhs).(*ast.CompositeLit); ok && g != nil && types.Identical(l.typeOf(lit), in.Lhs[0].Type()) {
+			// A table of constants is constant data (static.go).
+			if s, ok := l.staticLit(lit, in.Lhs[0].Type()); ok {
+				if s != nil {
+					g.Init = s
+				}
+				return
+			}
+		}
+		var x Expr
+		if g != nil {
+			// An error that is read from a place is moved to the
+			// variable (errlife.go).
+			x = l.moved(in.Rhs, in.Lhs[0].Type())
+		} else {
+			x = l.expr(in.Rhs)
+		}
+		if g != nil && x != nil {
+			l.namedVars[g] = true
+			l.assign(&GlobalRef{Global: g}, x)
+		}
+		return
+	}
+	// Several variables of one value, as in a declaration in a
+	// function: "var e, ok = m[k]" moves the error of the map.
+	places := make([]Place, len(in.Lhs))
+	kinds := make([]types.Type, len(in.Lhs))
+	for i, v := range in.Lhs {
+		kinds[i] = v.Type()
+		if g := l.globals[v]; g != nil {
+			l.namedVars[g] = true
+			places[i] = &GlobalRef{Global: g}
+		}
+	}
+	l.assignValues(places, kinds, []ast.Expr{in.Rhs})
 }
 
 // firstStore returns the first statement of body if it stores the number of
