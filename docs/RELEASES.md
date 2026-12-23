@@ -2,6 +2,24 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.11.2 (2026-12-23)
+
+The backends checked, SPEC §22.4 to §22.7 (milestone M29): a build whose output a second program can compare with what the compiler worked from, and the ways to look for mistakes that no test was written for.
+
+**What is new**
+
+- **`-checked`** (step 29.1) for `build`, `run` and `test`: the backends write only the shapes of code that a table lists, without the optimizations that change them, and the build can keep the lowered form that both backends read, as a text file. `docs/qualification/LOWERED.md` is the grammar of that file and says what each statement means, `SHAPES-native.md` and `SHAPES-c.md` (steps 29.2 and 29.3) list the shapes. The validator that compares the two comes with 0.12.
+- **Every form of every instruction is compared with the tools of GNU and of LLVM** (step 29.4): their assemblers write the bytes that the native backend and the assembler of the compiler write, but for three listed choices between two encodings of one instruction, and their disassemblers read them back as what was meant.
+- **The rewrite rules are a table with proofs** (step 29.5): a place in the compiler that replaces an operation by a cheaper one asks `internal/rewrite`; an SMT solver proves 33 of the 41 rules, and the other 8, which are about truth values, are tried with every value. `docs/qualification/REWRITES.md` lists them.
+- **`cmd/varesmith`** (steps 29.6 to 29.8) writes random programs that have one meaning by the specification, and `scripts/smith.sh` runs each with every backend, plain, optimized, sanitized, strict and checked, and compares what they print. **`cmd/varereduce`** (step 29.9) makes a program with a difference small.
+- **`cmd/mutants`** (steps 29.10 and 29.11) changes the code of the backends one place at a time and says which changes no test notices. `docs/qualification/MUTATION.md` has the numbers; the floor is 90%.
+
+**What changes**
+
+- **`varemara version` prints `0.11.2`.**
+- The native backend reaches the parts of a struct or an array that lie two gigabytes and more behind its start; before, the program read and wrote another place. A function with more than a gigabyte of variables is an error of the native backend, which `-backend c` builds.
+- The assembler refuses a section of more than 1 GB before it takes the memory for it.
+
 ## 0.11.1 (2026-12-22)
 
 Strict C, SPEC §22.11 (milestone M28): C that is written to be read.

@@ -1,0 +1,64 @@
+shuffles:
+55	push rbp
+4889e5	mov rbp, rsp
+4881ec40000000	sub rsp, 0x40
+48897df8	mov qword ptr [rbp - 0x8], rdi
+450f57ff	xorps xmm15, xmm15
+440f117dc0	movups xmmword ptr [rbp - 0x40], xmm15
+440f117dd0	movups xmmword ptr [rbp - 0x30], xmm15
+440f117de0	movups xmmword ptr [rbp - 0x20], xmm15
+48c745f000000000	mov qword ptr [rbp - 0x10], 0x0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+660f70f0ee	pshufd xmm6, xmm0, 0xee        # xmm6 = xmm0[2,3,2,3]
+f20f70f650	pshuflw xmm6, xmm6, 0x50        # xmm6 = xmm6[0,0,1,1,4,5,6,7]
+f30f70f6af	pshufhw xmm6, xmm6, 0xaf        # xmm6 = xmm6[0,1,2,3,7,7,6,6]
+0f28c6	movaps xmm0, xmm6
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+f20f70f01b	pshuflw xmm6, xmm0, 0x1b        # xmm6 = xmm0[3,2,1,0,4,5,6,7]
+f30f70f6e4	pshufhw xmm6, xmm6, 0xe4        # xmm6 = xmm6[0,1,2,3,4,5,6,7]
+0f28c6	movaps xmm0, xmm6
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+660f70f044	pshufd xmm6, xmm0, 0x44        # xmm6 = xmm0[0,1,0,1]
+f20f70f6e4	pshuflw xmm6, xmm6, 0xe4        # xmm6 = xmm6[0,1,2,3,4,5,6,7]
+f30f70f61b	pshufhw xmm6, xmm6, 0x1b        # xmm6 = xmm6[0,1,2,3,7,6,5,4]
+0f28c6	movaps xmm0, xmm6
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+660f70f044	pshufd xmm6, xmm0, 0x44        # xmm6 = xmm0[0,1,0,1]
+f20f70f61b	pshuflw xmm6, xmm6, 0x1b        # xmm6 = xmm6[3,2,1,0,4,5,6,7]
+f30f70f6ff	pshufhw xmm6, xmm6, 0xff        # xmm6 = xmm6[0,1,2,3,7,7,7,7]
+0f28c6	movaps xmm0, xmm6
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+f20f70f0e4	pshuflw xmm6, xmm0, 0xe4        # xmm6 = xmm0[0,1,2,3,4,5,6,7]
+f30f70f624	pshufhw xmm6, xmm6, 0x24        # xmm6 = xmm6[0,1,2,3,4,5,6,4]
+0f28c6	movaps xmm0, xmm6
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+660f70f04e	pshufd xmm6, xmm0, 0x4e        # xmm6 = xmm0[2,3,0,1]
+f20f70f6e4	pshuflw xmm6, xmm6, 0xe4        # xmm6 = xmm6[0,1,2,3,4,5,6,7]
+f30f70f603	pshufhw xmm6, xmm6, 0x3         # xmm6 = xmm6[0,1,2,3,7,4,4,4]
+0f28c6	movaps xmm0, xmm6
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045d0	movups xmm0, xmmword ptr [rbp - 0x30]
+660f70c0e4	pshufd xmm0, xmm0, 0xe4        # xmm0 = xmm0[0,1,2,3]
+0f1145d0	movups xmmword ptr [rbp - 0x30], xmm0
+0f1045d0	movups xmm0, xmmword ptr [rbp - 0x30]
+660f70c01b	pshufd xmm0, xmm0, 0x1b        # xmm0 = xmm0[3,2,1,0]
+0f1145d0	movups xmmword ptr [rbp - 0x30], xmm0
+0f1045d0	movups xmm0, xmmword ptr [rbp - 0x30]
+660f70c0a4	pshufd xmm0, xmm0, 0xa4        # xmm0 = xmm0[0,1,2,2]
+0f1145d0	movups xmmword ptr [rbp - 0x30], xmm0
+0f1045c0	movups xmm0, xmmword ptr [rbp - 0x40]
+660f70c04e	pshufd xmm0, xmm0, 0x4e        # xmm0 = xmm0[2,3,0,1]
+0f1145c0	movups xmmword ptr [rbp - 0x40], xmm0
+0f1045c0	movups xmm0, xmmword ptr [rbp - 0x40]
+660f70c0e4	pshufd xmm0, xmm0, 0xe4        # xmm0 = xmm0[0,1,2,3]
+0f1145c0	movups xmmword ptr [rbp - 0x40], xmm0
+0f1045c0	movups xmm0, xmmword ptr [rbp - 0x40]
+660f70c044	pshufd xmm0, xmm0, 0x44        # xmm0 = xmm0[0,1,0,1]
+0f1145c0	movups xmmword ptr [rbp - 0x40], xmm0
+c9	leave
+c3	ret

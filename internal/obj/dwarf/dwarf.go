@@ -1,6 +1,10 @@
 package dwarf
 
-import "slices"
+import (
+	"cmp"
+	"encoding/binary"
+	"slices"
+)
 
 // A Program is everything that a debugger is told of a native program.
 type Program struct {
@@ -136,7 +140,7 @@ func Write(p *Program) []Section {
 		return nil
 	}
 	funcs := slices.Clone(p.Funcs)
-	slices.SortStableFunc(funcs, func(a, b Func) int { return cmpU64(a.Low, b.Low) })
+	slices.SortStableFunc(funcs, func(a, b Func) int { return cmp.Compare(a.Low, b.Low) })
 	files := newFiles(p, funcs)
 	info := writeInfo(p, funcs, files)
 	line := writeLines(funcs, files)
@@ -147,16 +151,6 @@ func Write(p *Program) []Section {
 		line,
 		frame,
 	}
-}
-
-func cmpU64(a, b uint64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
 
 // A fileTable numbers the files of a program the way the line table does.
@@ -177,19 +171,14 @@ func newFiles(p *Program, funcs []Func) *fileTable {
 	t.names = append(t.names, main)
 	used := map[int]bool{}
 	for _, f := range funcs {
-		if f.File >= 0 {
-			used[f.File] = true
-		}
+		used[f.File] = true
 		for _, l := range f.Lines {
 			used[l.File] = true
 		}
 	}
 	for i, name := range p.Files {
-		switch {
-		case !used[i]:
-		case name == main:
-			t.index[i] = 0
-		default:
+		// What the index does not have is entry 0, the file of the unit.
+		if used[i] && name != main {
 			t.index[i] = len(t.names)
 			t.names = append(t.names, name)
 		}
@@ -208,24 +197,9 @@ func (s Section) Resolve(text uint64) []byte {
 		if r.Target != ToText {
 			continue
 		}
+		// An address has 8 bytes: Write makes no other Reloc of this kind.
 		at := data[r.Offset:]
-		switch r.Size {
-		case 8:
-			putU64(at, readU64(at)+text)
-		case 4:
-			putU32(at, 0, uint32(uint64(readU32(at))+text))
-		}
+		binary.LittleEndian.PutUint64(at, binary.LittleEndian.Uint64(at)+text)
 	}
 	return data
-}
-
-func readU32(b []byte) uint32 {
-	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
-}
-
-func readU64(b []byte) uint64 { return uint64(readU32(b)) | uint64(readU32(b[4:]))<<32 }
-
-func putU64(b []byte, v uint64) {
-	putU32(b, 0, uint32(v))
-	putU32(b[4:], 0, uint32(v>>32))
 }

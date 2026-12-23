@@ -201,7 +201,7 @@ func (g *Gen) addr(p lower.Place) Mem {
 		return g.addrElem(p, p.X, p.Index)
 	}
 	g.notYet("a place")
-	return Mem{}
+	return MemB(RAX, 0) // the code goes on until the function ends
 }
 
 // addrElem is addr for the place p, the element index of the array or the

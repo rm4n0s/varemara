@@ -117,6 +117,9 @@ func constantC(c testutil.ShapeConstant) string {
 // (SPEC §22.6: the backends use no rewrite rule in the checked mode).
 // covers front: VR-1963 VR-2002
 func TestShapesOfConstants(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: a program for each constant takes a while")
+	}
 	around, shapes := testutil.ReadShapes(t, shapesDocument, "c")
 	operations := map[string]bool{}
 	for _, s := range shapes {
@@ -165,21 +168,97 @@ func TestCheckedHead(t *testing.T) {
 	}
 }
 
-// TestShapeMissing checks the error for what has no shape.
+// TestShapeMissing checks the error for what has no shape: it names the first
+// construct of the program that has none.
 func TestShapeMissing(t *testing.T) {
-	prog := &lower.Program{Funcs: []*lower.Func{{Symbol: "f", Name: "main.f", HasBody: true,
-		Body: []lower.Stmt{&lower.Assign{
-			Dst: &lower.Deref{Ptr: &lower.Const{Typ: &lower.Ptr{Elem: lower.IntType}}},
-			Src: &lower.Binary{Op: lower.AddSat, X: &lower.Const{Typ: lower.IntType}, Y: &lower.Const{Typ: lower.IntType}}}}}}}
-	err := cgen.Generate(&bytes.Buffer{}, prog, cgen.Options{StrictC: true, Checked: true})
-	appErr, ok := errors.FromError(err)
-	if !ok {
-		t.Fatalf("expected *errors.Error, got %T", err)
+	zero := func(typ lower.Type) lower.Expr { return &lower.Const{Typ: typ} }
+	store := func(x lower.Expr) lower.Stmt {
+		return &lower.Assign{Dst: &lower.Deref{Ptr: zero(&lower.Ptr{Elem: x.Type()})}, Src: x}
 	}
-	if !appErr.HasRoute("Generate.NoShape") {
-		t.Errorf("unexpected failure path: %s", appErr.Route())
+	binary := func(op lower.Op, typ lower.Type) lower.Expr {
+		return &lower.Binary{Op: op, X: zero(typ), Y: zero(typ)}
 	}
-	if what := appErr.Metadata["construct"]; what != "the operation +sat on the type int64" {
-		t.Errorf("the construct is %q", what)
+	ints := &lower.Vec{Elem: lower.Int32Type, N: 4}
+	toNothing := &lower.Ptr{}
+	for _, tt := range []struct {
+		stmts []lower.Stmt
+		want  string
+	}{
+		{[]lower.Stmt{store(binary(lower.AddSat, lower.IntType))}, "the operation +sat on the type int64"},
+		{[]lower.Stmt{store(binary(lower.SubSat, lower.IntType)), store(binary(lower.AddSat, lower.IntType))}, "the operation -sat on the type int64"},
+		{[]lower.Stmt{store(binary(lower.Rem, lower.Float64Type))}, "the operation % on the type float64"},
+		{[]lower.Stmt{store(&lower.Load{X: &lower.VecElem{X: &lower.Deref{Ptr: zero(&lower.Ptr{Elem: ints})}, Index: zero(lower.IntType)}})}, "a place"},
+		{[]lower.Stmt{store(&lower.VecBits{X: &lower.VecSplat{Typ: ints, X: zero(lower.Int32Type)}})}, "a value"},
+		{[]lower.Stmt{store(&lower.Binary{Op: lower.PtrAdd, X: zero(toNothing), Y: zero(lower.IntType)})}, "a sum with a pointer to no type"},
+		{[]lower.Stmt{store(&lower.Convert{To: lower.BoolType, X: zero(lower.IntType)})}, "the conversion of the type int64 to bool"},
+		{[]lower.Stmt{store(&lower.Convert{To: lower.RawPtr, X: zero(lower.Float64Type)})}, "the conversion of the type float64 to "},
+		{[]lower.Stmt{&lower.VecStore{Ptr: zero(lower.BytePtr), X: zero(lower.IntType)}}, "a statement"},
+		{[]lower.Stmt{&lower.Atomic{Op: 99, Addr: zero(&lower.Ptr{Elem: lower.IntType})}}, "the atomic operation "},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			prog := &lower.Program{Funcs: []*lower.Func{{Symbol: "f", Name: "main.f", HasBody: true, Params: []*lower.Local{context()}, Body: append(tt.stmts, &lower.Return{})}}}
+			err := cgen.Generate(&bytes.Buffer{}, prog, cgen.Options{StrictC: true, Checked: true})
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T", err)
+			}
+			if !appErr.HasRoute("Generate.NoShape") {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			if in := appErr.Metadata["function"]; in != "main.f" {
+				t.Errorf("the function is %q", in)
+			}
+			if what, _ := appErr.Metadata["construct"].(string); !strings.HasPrefix(what, tt.want) {
+				t.Errorf("the construct is %q, want %q", what, tt.want)
+			}
+		})
+	}
+}
+
+// TestAddressOfNothing: a field without a size is not in the C, so its address is
+// the one of the struct and the bytes in front of it.
+func TestAddressOfNothing(t *testing.T) {
+	empty := &lower.Struct{Name: "main_Empty"}
+	pair := &lower.Struct{Name: "main_Pair", Fields: []lower.Field{{Name: "text", Type: &lower.Array{Len: 123, Elem: lower.Int8Type}}, {Name: "end", Type: empty}}}
+	p := &lower.Local{Name: "p", Type: &lower.Ptr{Elem: pair}}
+	f := &lower.Func{Symbol: "main_f", Name: "main.f", HasBody: true, Result: &lower.Ptr{Elem: empty}, Params: []*lower.Local{context(), p}, Body: []lower.Stmt{
+		&lower.Return{Value: &lower.AddrOf{X: &lower.FieldOf{X: &lower.Deref{Ptr: contents(p)}, Index: 1}}}}}
+	var out bytes.Buffer
+	prog := &lower.Program{Types: append(lower.BuiltinStructs(), empty, pair), Funcs: []*lower.Func{f}}
+	if err := cgen.Generate(&out, prog, cgen.Options{StrictC: true, Checked: true}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "(main_Empty *)((uint8_t *)(main_Pair *)(&(*p)) + INT64_C(123))"; !strings.Contains(out.String(), want) {
+		t.Errorf("the C has no %s:\n%s", want, definition(t, out.String(), "main_f"))
+	}
+}
+
+// TestCheckedElse: a Return in the second branch of an If guards what follows, and
+// a function without a result has no name for one.
+func TestCheckedElse(t *testing.T) {
+	ctx, more, result := context(), &lower.Local{Name: "more", Type: lower.BoolType}, &lower.Local{Name: "result", Type: lower.Int32Type}
+	f := &lower.Func{Symbol: "main_f", Name: "main.f", HasBody: true, Params: []*lower.Local{ctx, more}, Locals: []*lower.Local{result}, Body: []lower.Stmt{
+		&lower.If{Cond: contents(more), Else: []lower.Stmt{&lower.Return{}}},
+		&lower.Assign{Dst: &lower.LocalRef{Local: result}, Src: &lower.Const{Typ: lower.Int32Type, Bits: 1}},
+		&lower.Assign{Dst: &lower.LocalRef{Local: more}, Src: &lower.Convert{To: lower.BoolType, X: contents(more)}},
+		&lower.Return{},
+	}}
+	got := definition(t, checkedC(t, &lower.Program{Funcs: []*lower.Func{f}}), "main_f")
+	want := `static void main_f(vr_ctx *ctx, bool more) {
+    int32_t result = (int32_t)0;
+    bool done = false;
+    if (more) {
+    } else {
+        done = true;
+    }
+    if (!(done)) {
+        result = (int32_t)1;
+        more = (bool)more;
+        done = true;
+    }
+}
+`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

@@ -133,17 +133,20 @@ func withoutLine(text, start []byte) []byte {
 // inside TestHuge (220 s of user time; 169 s alone), and std/text/template with clang
 // and the thread sanitizer at 300 s (115 s of user time; 80 s alone). The first two
 // have the 1200 of std/net/http, the third 600: six to seven times the time alone.
+// Since M29 every limit is three times the one that is told of here (QUESTIONS 955):
+// the machine runs the steps of several milestones beside a full run, at a load average
+// of 130, where std/crypto/sha3 in the checked mode had 122 s of processor time in 300 s.
 func timeLimit(dir string) string {
 	dir = filepath.ToSlash(filepath.Clean(dir))
 	for _, slow := range []string{"/std/net/http", "/tools/routes", "/std/vare/routes", "/std/encoding/xml"} {
 		if strings.HasSuffix(dir, slow) {
-			return "1200"
+			return "3600"
 		}
 	}
 	if largePackage(dir) || strings.HasSuffix(dir, "/tools/routes/internal/evidence") || strings.HasSuffix(dir, "/std/text/template") {
-		return "600"
+		return "1800"
 	}
-	return "300"
+	return "900"
 }
 
 // buildLimit returns how many seconds "varemara test" may take to build the program
@@ -163,12 +166,12 @@ func timeLimit(dir string) string {
 // packages is 1800 s: three times the worst build that was seen. tools/play is a server
 // of net/http: with gcc and the sanitizers the variant takes 248 s by itself, its build
 // included, and in the full run of M27 (load averages of 47 to 67) it was stopped at
-// 600 s, still building.
+// 600 s, still building. These limits are three times as long since M29 too.
 func buildLimit(dir string) string {
 	if largePackage(filepath.ToSlash(filepath.Clean(dir))) {
-		return "1800"
+		return "5400"
 	}
-	return "600"
+	return "1800"
 }
 
 // largePackage reports whether the package in dir (a slash-separated path) has a

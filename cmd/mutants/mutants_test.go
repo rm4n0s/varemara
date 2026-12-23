@@ -133,10 +133,11 @@ func TestRun(t *testing.T) {
 }
 
 // TestSlow: a change that makes a loop endless is killed by the time, with a note,
-// and the packages below one are changed with it.
+// and the packages below one are changed with it. The limit is long, since the tests
+// of the other changes have to end within it on a busy machine too.
 // covers: VR-3167
 func TestSlow(t *testing.T) {
-	got := runTool(t, exitOK, "-root", copySmall(t), "-work", t.TempDir(), "-test", "go test ./calc/deep", "-timeout", "4s", "-jobs", "4", "calc/deep/...")
+	got := runTool(t, exitOK, "-root", copySmall(t), "-work", t.TempDir(), "-test", "go test ./calc/deep", "-timeout", "45s", "-jobs", "4", "calc/deep/...")
 	if want := "of the killed, 3 whose tests did not end in time\n"; !strings.HasSuffix(got, want) {
 		t.Errorf("the report:\n%s\nwant at its end\n%s", got, want)
 	}

@@ -1,0 +1,98 @@
+crypto:
+55	push rbp
+4989e3	mov r11, rsp
+4889e5	mov rbp, rsp
+4883e5e0	and rbp, -0x20
+488da5a0ffffff	lea rsp, [rbp - 0x60]
+4c895df8	mov qword ptr [rbp - 0x8], r11
+48897df0	mov qword ptr [rbp - 0x10], rdi
+450f57ff	xorps xmm15, xmm15
+440f117dc0	movups xmmword ptr [rbp - 0x40], xmm15
+440f117dd0	movups xmmword ptr [rbp - 0x30], xmm15
+440f117de0	movups xmmword ptr [rbp - 0x20], xmm15
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+660f38dcc2	aesenc xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+660f38ddc2	aesenclast xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+660f38dec2	aesdec xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+660f38dfc2	aesdeclast xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f38c8c2	sha1nexte xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f38c9c2	sha1msg1 xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f38cac2	sha1msg2 xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f38ccc2	sha256msg1 xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f38cdc2	sha256msg2 xmm0, xmm2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+660f3a44c200	pclmulqdq xmm0, xmm2, 0x0
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f3accc200	sha1rnds4 xmm0, xmm2, 0x0
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+660f3a44c201	pclmulqdq xmm0, xmm2, 0x1
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f3accc201	sha1rnds4 xmm0, xmm2, 0x1
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+660f3a44c210	pclmulqdq xmm0, xmm2, 0x10
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f3accc202	sha1rnds4 xmm0, xmm2, 0x2
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+660f3a44c211	pclmulqdq xmm0, xmm2, 0x11
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f3accc203	sha1rnds4 xmm0, xmm2, 0x3
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f1065c0	movups xmm4, xmmword ptr [rbp - 0x40]
+0f28f0	movaps xmm6, xmm0
+0f28c4	movaps xmm0, xmm4
+0f38cbf2	sha256rnds2 xmm6, xmm2, xmm0
+0f28c6	movaps xmm0, xmm6
+0f1145e0	movups xmmword ptr [rbp - 0x20], xmm0
+0f1045e0	movups xmm0, xmmword ptr [rbp - 0x20]
+0f1055d0	movups xmm2, xmmword ptr [rbp - 0x30]
+0f38c9c2	sha1msg1 xmm0, xmm2
+0f1055c0	movups xmm2, xmmword ptr [rbp - 0x40]
+0f28ca	movaps xmm1, xmm2
+0f1145a0	movups xmmword ptr [rbp - 0x60], xmm0
+0f114db0	movups xmmword ptr [rbp - 0x50], xmm1
+488b65f8	mov rsp, qword ptr [rbp - 0x8]
+5d	pop rbp
+c3	ret

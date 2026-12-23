@@ -60,11 +60,13 @@ done
 [ "$jobs" -gt 0 ] || jobs=1
 
 below=
+quick=
 variants='native|native-checked'
 case $package in
-internal/native | internal/obj) below=/... ;;
+internal/native) below=/... quick=1 ;;
+internal/obj) below=/... ;;
 internal/asm) ;;
-internal/cgen) variants='gcc|gcc-strict|gcc-checked' ;;
+internal/cgen) quick=1 variants='gcc|gcc-strict|gcc-checked' ;;
 *) usage ;;
 esac
 
@@ -79,9 +81,18 @@ trap 'chmod -R u+w "$work" && rm -rf "$work"' EXIT
 mkdir "$work/tmp" "$work/copies"
 
 programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|')
-cat >"$work/test.sh" <<X
-go test -vet=off -count=1 -timeout 0 ./$package$below &&
-go test -vet=off -count=1 -timeout 0 -parallel 4 -run '^TestRun\$/^programs\$/^($programs)\$/^($variants)\$' ./internal/e2e
+# Most changes fail a test that takes a second, so the tests run with -short first. A
+# comparison of the encoder with the tools of others is left out: the golden files have
+# the bytes of every form, which were compared with them.
+if [ -n "$quick" ]; then
+	# Most changes of the code generator show in the listings, which one package has.
+	[ "$package" != internal/native ] ||
+		echo "go test -vet=off -count=1 -run '^TestListing\$' ./internal/native/amd64 &&" >"$work/test.sh"
+	echo "go test -vet=off -short -failfast -count=1 -timeout 0 ./$package$below &&" >>"$work/test.sh"
+fi
+cat >>"$work/test.sh" <<X
+go test -vet=off -failfast -count=1 -timeout 0 -skip '^(TestAllGNU|TestAllLLVM|TestAllReadBack|TestAgainstGNU.*)\$' ./$package$below &&
+go test -vet=off -failfast -count=1 -timeout 0 -parallel 4 -run '^TestRun\$/^programs\$/^($programs)\$/^($variants)\$' ./internal/e2e
 X
 test="sh '$work/test.sh'"
 if [ "$memory" -gt 0 ]; then

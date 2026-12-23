@@ -110,7 +110,11 @@ func TestVecMethods(t *testing.T) {
 
 // vecOwnCalls has the calls of the other methods of insts_simd.go.
 func vecOwnCalls() []typedCall {
-	m, sym := MemBI(R13, RCX, 4, -8), MemSym(2, 8)
+	return append(vecOwnCallsWith(MemBI(R13, RCX, 4, -8)), vecOwnCallsWith(MemSym(1, -16))...)
+}
+
+func vecOwnCallsWith(m Mem) []typedCall {
+	sym := MemSym(2, 8)
 	mem, symbol := Ptr{0, m}, Ptr{0, sym}
 	var list []typedCall
 	add := func(method string, call func(b *Buf), name string, ops ...Operand) {
@@ -165,6 +169,45 @@ func vecOwnCalls() []typedCall {
 	}
 	add("Vzeroupper", (*Buf).Vzeroupper, "vzeroupper")
 	return list
+}
+
+// TestTypedAVX: in a function that may use AVX, the methods for a float and for 16
+// bytes write the newer form of the same instruction, which says the register that
+// is changed a second time when it is read too.
+// covers: VR-1474
+func TestTypedAVX(t *testing.T) {
+	count := 0
+	for _, c := range typedCalls() {
+		var old Buf
+		c.call(&old)
+		got := Buf{avx: true}
+		c.call(&got)
+		if bytes.Equal(got.Code, old.Code) {
+			if slices.ContainsFunc(c.want.ops, func(o Operand) bool { _, ok := o.(XReg); return ok }) {
+				t.Errorf("%s writes the old form of %s", c.method, c.want)
+			}
+			continue
+		}
+		count++
+		var want Buf
+		if err := want.Encode("v"+c.want.name, c.want.ops...); err != nil {
+			want = Buf{}
+			twice := c.want.ops[0]
+			if c.method == "CvtFloat" {
+				twice = c.want.ops[1] // it does not wait for what the target held
+			}
+			if err := want.Encode("v"+c.want.name, c.want.ops[0], twice, c.want.ops[1]); err != nil {
+				t.Errorf("%s: %v", c.method, err)
+				continue
+			}
+		}
+		if !bytes.Equal(got.Code, want.Code) || !slices.Equal(got.Fixups, want.Fixups) {
+			t.Errorf("%s: got %x %v, want v%s: %x %v", c.method, got.Code, got.Fixups, c.want, want.Code, want.Fixups)
+		}
+	}
+	if count < 50 {
+		t.Errorf("only %d instructions have a newer form", count)
+	}
 }
 
 // nameOf returns the name of the instruction.

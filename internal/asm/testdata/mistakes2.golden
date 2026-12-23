@@ -73,3 +73,5 @@ mistakes2.s:76:2: syscall: 32-bit code has no such instruction
 mistakes2.s:77:2: movss: the assembler has no form of the instruction for 32-bit code
 mistakes2.s:79:12: an address is made of 64-bit registers, not of ebx
 mistakes2.s:80:12: main is no register: the memory at a name is [rel main]
+mistakes2.s:81:2: unknown instruction frob
+mistakes2.s:82:22: unexpected end of the line, expected a number

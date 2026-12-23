@@ -7799,3 +7799,11 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **A `return` gives zero values as `*new(T)`**, which is right for every type without asking what the type is.
 
 **If you choose otherwise.** The list of programs is `cmd/mutants/programs.txt`, and the table of the operators is `others` in `cmd/mutants/mutate.go`.
+
+## 955. The limits of the tests on a busy machine (2026-12-23, step 29.11)
+
+**The question.** Since the owner allowed any number of parallel agents, the full run of a milestone shares the machine with the work on others, at load averages of 110 to 180 on 16 processors. In the full run of M29 four tests failed by their limits alone: `TestSlow` of `cmd/mutants` (4 s for a `go test`), `TestLeaks` of `cmd/varesmith` (10 s for a program), `TestAuditScript` (20 s for a package), `TestDebugLLDB` (120 s), and `std/crypto/sha3` in the checked mode through gcc (300 s, with 122 s of processor time).
+
+**What I chose.** These limits are there against a program that hangs, not to measure. The four have limits that a busy machine keeps, and those of `varemara test` in the suite (`timeLimit`, `buildLimit`) are three times as long for every package, in place of one more name in the list. A program that hangs is found later: after 15 minutes in place of 5.
+
+**Not done.** A limit in processor time would not depend on the load, but a program that waits for ever uses none.

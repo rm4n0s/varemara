@@ -146,6 +146,7 @@ jmp ecx                                  ffe1
 jmp dword [sym1 + eax*4]                 ff248500000000 abs32 at 3: sym1+0
 jmp 8:sym1                               ea000000000800 abs32 at 1: sym1+0
 jmp 24:sym2                              ea000000001800 abs32 at 1: sym2+0
+jmp 8:sym0                               ea000000000800 abs32 at 1: sym0+0
 jna sym1                                 0f8600000000 rel32 at 2: sym1-4
 jnae sym1                                0f8200000000 rel32 at 2: sym1-4
 jnb sym1                                 0f8300000000 rel32 at 2: sym1-4
@@ -194,6 +195,12 @@ mov dword [sym1 + ecx], eax              898100000000 abs32 at 2: sym1+0
 mov dword [sym1 + ecx*4], eax            89048d00000000 abs32 at 3: sym1+0
 mov dword [sym1 + edi + ecx*4 + 4], eax  89848f00000000 abs32 at 3: sym1+4
 mov dword [sym1 + esp + 4], eax          89842400000000 abs32 at 3: sym1+4
+mov eax, dword [sym1 + 4]                a100000000 abs32 at 1: sym1+4
+mov dword [sym1 + 4], eax                a300000000 abs32 at 1: sym1+4
+mov ecx, sym0                            b900000000 abs32 at 1: sym0+0
+mov eax, [sym0]                          a100000000 abs32 at 1: sym0+0
+mov ecx, [sym0 + ebx]                    8b8b00000000 abs32 at 2: sym0+0
+mov eax, [ebx]                           8b03
 mov cr0, eax                             0f22c0
 mov eax, cr0                             0f20c0
 mov cr3, ecx                             0f22d9

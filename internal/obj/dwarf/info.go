@@ -5,17 +5,14 @@ import "slices"
 // writeInfo returns the section .debug_info: one unit for the program, and in
 // it an entry for each function.
 func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
-	var low, high uint64
-	if len(funcs) > 0 {
-		low, high = funcs[0].Low, funcs[0].High
-	}
+	low, high := funcs[0].Low, funcs[0].High // Write has at least one
 	for _, f := range funcs {
 		low, high = min(low, f.Low), max(high, f.High)
 	}
 
 	s := Section{Name: InfoSection}
 	var b []byte
-	b = appendU32(b, 0) // the length of the unit, filled in below
+	b = appendRoom(b)   // the length of the unit
 	b = appendU16(b, 5) // the version of the format
 	b = append(b, dwUtCompile, 8)
 	// The place in .debug_abbrev of the abbreviations: 0, but a linker that
@@ -37,17 +34,8 @@ func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
 	// the others are, so one pass finds the places and the second writes them.
 	types := collectTypes(funcs)
 	offs := map[*Type]uint32{}
-	head := b
-	for pass := range 2 {
-		scratch := slices.Clone(head)
-		for _, t := range types {
-			offs[t] = uint32(len(scratch))
-			scratch = appendType(scratch, t, offs)
-		}
-		if pass == 1 {
-			b = scratch
-		}
-	}
+	appendTypes(slices.Clone(b), types, offs)
+	b = appendTypes(b, types, offs)
 
 	for _, f := range funcs {
 		switch {
@@ -77,11 +65,7 @@ func writeInfo(p *Program, funcs []Func, files *fileTable) Section {
 	}
 	b = append(b, 0) // the end of the children of the unit
 
-	putU32(b, 0, uint32(len(b)-4))
+	fillRoom(b, 0)
 	s.Data = b
 	return s
-}
-
-func putU32(b []byte, at int, v uint32) {
-	b[at], b[at+1], b[at+2], b[at+3] = byte(v), byte(v>>8), byte(v>>16), byte(v>>24)
 }

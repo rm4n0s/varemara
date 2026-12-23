@@ -1,6 +1,7 @@
 package asm
 
 import (
+	"bytes"
 	"math/bits"
 	"strings"
 
@@ -157,13 +158,19 @@ type assembler struct {
 	byName   map[string]int32 // the positions in symbols
 	current  int              // the section that is filled
 	code32   bool             // a .code32 is in force
+	limit    int              // the most bytes of a section
 }
 
 // Assemble assembles the .s file, which is in a source.Set, and returns the
 // result. Mistakes are added to diags; after one the result is nil.
 func Assemble(file *source.File, diags *source.Diagnostics) *Object {
+	return assembleWithin(file, diags, maxSection)
+}
+
+// assembleWithin is Assemble with another limit for the bytes of a section.
+func assembleWithin(file *source.File, diags *source.Diagnostics, limit int) *Object {
 	before := diags.Len()
-	a := &assembler{file: file, diags: diags, byName: map[string]int32{}}
+	a := &assembler{file: file, diags: diags, byName: map[string]int32{}, limit: limit}
 	stmts := parse(file, diags)
 	a.current = a.section(".text")
 	for _, s := range stmts {
@@ -303,6 +310,7 @@ func (a *assembler) statement(s stmt) {
 		if !sym.local {
 			sec.endSymbol()
 			sec.last = sym
+			sec.padStart = sym.at // padding from here on is not of what was before
 		}
 	case stmtDirective:
 		a.directive(sec, s)
@@ -311,7 +319,8 @@ func (a *assembler) statement(s stmt) {
 	}
 }
 
-// endSymbol gives the last ordinary label of the section its size.
+// endSymbol gives the last ordinary label of the section its size, before
+// another one takes its place and at the end of the file.
 func (s *section) endSymbol() {
 	if s.last == nil {
 		return
@@ -321,7 +330,6 @@ func (s *section) endSymbol() {
 		end = s.padStart
 	}
 	s.last.size = end - s.last.at
-	s.last = nil
 }
 
 // instruction writes an instruction.
@@ -378,8 +386,10 @@ func (a *assembler) instruction(sec *section, s stmt) {
 	// The instruction is known, so what is left is a wrong operand.
 	off, msg := s.off, err.Error()
 	if appErr, ok := errors.FromError(err); ok {
-		if i, ok := appErr.Metadata["operand"].(int); ok && i >= 0 && i < len(s.args) {
-			off = s.args[i].off
+		for i, x := range s.args {
+			if appErr.Metadata["operand"] == i {
+				off = x.off
+			}
 		}
 	}
 	a.fail(off, "%s", msg)
@@ -402,7 +412,7 @@ func is64(ops []amd64.Operand) bool {
 
 // room reports whether n more bytes fit in the section.
 func (a *assembler) room(sec *section, off, n int) bool {
-	if sec.len()+n > maxSection {
+	if sec.len()+n > a.limit {
 		a.fail(off, "the section %s has more than 1 GB", sec.name)
 		return false
 	}
@@ -466,11 +476,8 @@ func (a *assembler) directive(sec *section, s stmt) {
 		if !ok {
 			return
 		}
-		if n > maxSection {
-			n = maxSection + 1
-		}
-		if a.room(sec, s.off, int(n)) {
-			sec.pad(int(n), 0)
+		if few := int(min(n, uint64(a.limit)+1)); a.room(sec, s.off, few) {
+			sec.pad(few, 0)
 		}
 
 	case dirAlign:
@@ -519,13 +526,7 @@ func (s *section) pad(n int, fill byte) {
 		s.size += n
 		return
 	}
-	start := len(s.buf.Code)
-	s.buf.Code = append(s.buf.Code, make([]byte, n)...)
-	if fill != 0 {
-		for i := range s.buf.Code[start:] {
-			s.buf.Code[start+i] = fill
-		}
-	}
+	s.buf.Code = append(s.buf.Code, bytes.Repeat([]byte{fill}, n)...)
 }
 
 // holdsData reports whether the section can hold bytes.

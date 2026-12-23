@@ -91,12 +91,12 @@ func compile(t *testing.T, compiler, file, bin string) {
 // result is what a program printed and how it ended.
 func result(t *testing.T, name string, args ...string) (string, int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // a busy machine takes its time
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		t.Fatalf("%s runs for more than 10 seconds", name)
+		t.Fatalf("%s runs for more than two minutes", name)
 	}
 	if _, isExit := err.(*exec.ExitError); err != nil && !isExit {
 		t.Fatal(err)

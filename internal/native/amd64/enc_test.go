@@ -606,7 +606,12 @@ func sweep() []ins {
 }
 
 // TestAgainstGNU compares the encoder with GNU as.
-func TestAgainstGNU(t *testing.T) { against(t, sweep()) }
+func TestAgainstGNU(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: the golden files have the bytes")
+	}
+	against(t, sweep())
+}
 
 // against compares the encoder with GNU as, which assembles the same
 // instructions.

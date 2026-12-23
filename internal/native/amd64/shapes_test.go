@@ -171,20 +171,43 @@ func TestWideStart(t *testing.T) {
 	t.Error("the document has no function wide")
 }
 
-// TestShapeMissing checks the error for what has no shape.
+// TestShapeMissing checks the error for what has no shape: it names the first of
+// the function.
 func TestShapeMissing(t *testing.T) {
-	g := amd64.NewGen(&named{}, nil, 0)
-	g.Checked = true
-	err := g.Func(&lower.Func{Symbol: "f", Name: "main.f", HasBody: true,
-		Body: []lower.Stmt{&lower.Break{Label: &lower.Label{Name: "L"}}}})
-	appErr, ok := errors.FromError(err)
-	if !ok {
-		t.Fatalf("expected *errors.Error, got %T", err)
+	zero := func(typ lower.Type) lower.Expr { return &lower.Const{Typ: typ} }
+	store := func(x lower.Expr) lower.Stmt {
+		return &lower.Assign{Dst: &lower.Deref{Ptr: zero(&lower.Ptr{Elem: x.Type()})}, Src: x}
 	}
-	if !appErr.HasRoute("Gen.Func->shapes.function.NativeNotYet") {
-		t.Errorf("unexpected failure path: %s", appErr.Route())
-	}
-	if what := appErr.Metadata["construct"]; what != "a break out of no block" {
-		t.Errorf("the construct is %q", what)
+	ints := &lower.Vec{Elem: lower.Int32Type, N: 4}
+	label := &lower.Label{Name: "L"}
+	for _, tt := range []struct {
+		stmts []lower.Stmt
+		want  string
+	}{
+		{[]lower.Stmt{&lower.Break{Label: label}, &lower.VecStore{}}, "a break out of no block"},
+		{[]lower.Stmt{&lower.Block{Label: label}, &lower.Break{Label: label}}, "a break out of no block"},
+		{[]lower.Stmt{&lower.VecStore{}}, "a statement"},
+		{[]lower.Stmt{store(&lower.Load{X: &lower.VecElem{X: &lower.Deref{Ptr: zero(&lower.Ptr{Elem: ints})}, Index: zero(lower.IntType)}})}, "a place"},
+		{[]lower.Stmt{store(&lower.VecBits{X: &lower.VecSplat{Typ: ints, X: zero(lower.Int32Type)}})}, "a value"},
+		{[]lower.Stmt{store(&lower.Unary{Op: lower.Sqrt, X: zero(lower.IntType)})}, "the operation sqrt "},
+		{[]lower.Stmt{store(&lower.Binary{Op: lower.AddSat, X: zero(lower.IntType), Y: zero(lower.IntType)})}, "the operation +sat"},
+		{[]lower.Stmt{store(&lower.Binary{Op: lower.Rem, X: zero(lower.Float64Type), Y: zero(lower.Float64Type)})}, "the operation %"},
+		{[]lower.Stmt{store(&lower.Convert{To: lower.BoolType, X: zero(lower.Float64Type)})}, "the conversion of a float"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			g := amd64.NewGen(&named{}, nil, 0)
+			g.Checked = true
+			err := g.Func(&lower.Func{Symbol: "f", Name: "main.f", HasBody: true, Body: tt.stmts})
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T", err)
+			}
+			if !appErr.HasRoute("Gen.Func->shapes.function.NativeNotYet") {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			if what := appErr.Metadata["construct"]; what != tt.want {
+				t.Errorf("the construct is %q, want %q", what, tt.want)
+			}
+		})
 	}
 }

@@ -58,6 +58,30 @@ func inModes(t *testing.T, test func(t *testing.T, bits32 bool)) {
 // allGolden is the golden file with every form.
 const allGolden = "testdata/all.golden"
 
+// TestFormText: the text of an instruction is the one that the assembler reads, with
+// the registers of an address by the names that the mode has for them.
+// covers front: VR-1999
+func TestFormText(t *testing.T) {
+	ecx := GP{RCX, W32}
+	for _, tt := range []struct {
+		bits32 bool
+		ops    []Operand
+		want   string
+	}{
+		{false, []Operand{ecx, Ptr{W32, MemB(RCX, 1)}}, "mov ecx, dword [rcx + 1]"},
+		{true, []Operand{ecx, Ptr{W32, MemB(RCX, 1)}}, "mov ecx, dword [ecx + 1]"},
+		{true, []Operand{ecx, Ptr{0, MemB(RCX, 0)}}, "mov ecx, [ecx]"},
+		{true, []Operand{ecx, Ptr{0, MemBI(RBX, RSI, 4, -8)}}, "mov ecx, [ebx + esi*4 - 8]"},
+		{true, []Operand{ecx, Ptr{0, MemB(NoReg, -1)}}, "mov ecx, [4294967295]"},
+		{true, []Operand{ecx, Ptr{0, MemSym(1, 2)}}, "mov ecx, [" + Sym(1).String() + " + 2]"},
+		{true, nil, "mov"},
+	} {
+		if got := (Form{Mnemonic: "mov", Bits32: tt.bits32}).Text(tt.ops); got != tt.want {
+			t.Errorf("32 bits %t: the text is %q, want %q", tt.bits32, got, tt.want)
+		}
+	}
+}
+
 // TestAllGolden compares every form with the golden file, which has a line for
 // each: the form, the number of its instructions, the first one with its bytes,
 // and a digest of the bytes of all of them and of the places that the linker fills
@@ -66,6 +90,9 @@ const allGolden = "testdata/all.golden"
 // there and are asked by the other tests of this file.
 // covers front: VR-1999
 func TestAllGolden(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: working out all forms takes a while")
+	}
 	t.Parallel()
 	var body strings.Builder
 	for _, bits32 := range []bool{false, true} {
@@ -125,6 +152,9 @@ func TestAllGolden(t *testing.T) {
 // same, all of them.
 // covers front: VR-1998
 func TestAllGNU(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: the golden files have the bytes")
+	}
 	t.Parallel()
 	inModes(t, func(t *testing.T, bits32 bool) {
 		_, list, _ := allForms(bits32)
@@ -181,6 +211,9 @@ var commutes = func() map[string]bool {
 // same, or those of one of the pairs. Each pair is needed.
 // covers front: VR-1998 VR-3157
 func TestAllLLVM(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: the golden files have the bytes")
+	}
 	t.Parallel()
 	mc, err := exec.LookPath("llvm-mc")
 	if err != nil {
@@ -253,6 +286,9 @@ func (d disassembler) flags(bits32 bool) []string {
 // instruction, and compares the instruction and its operands with what was meant.
 // covers front: VR-1998
 func TestAllReadBack(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: the golden files have the bytes")
+	}
 	t.Parallel()
 	for _, tool := range disassemblers {
 		t.Run(tool.name, func(t *testing.T) {

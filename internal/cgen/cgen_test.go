@@ -89,7 +89,7 @@ func compare(t *testing.T, golden, got string) {
 		t.Fatalf("%v (run the test with -update to write it)", err)
 	}
 	if got != string(want) {
-		t.Errorf("the output differs from %s:\n%s", golden, got)
+		t.Fatalf("the output differs from %s:\n%s", golden, got)
 	}
 }
 
@@ -113,7 +113,8 @@ var (
 // the program and compares what it prints, and its exit code, with
 // <name>.out. The C of -strict-c is built with the same driver and prints the
 // same; for the program flow it is compared with flow_strict.c, which has it
-// without the prelude and the #line directives. (The program vectors has no
+// without the prelude and the #line directives, and the C of the checked mode with
+// flow_checked.c. (The program vectors has no
 // strict C here: with -strict-c the lowering makes loops of the operations, and
 // the driver knows the vector types of C.)
 func TestPrograms(t *testing.T) {
@@ -148,6 +149,12 @@ func TestPrograms(t *testing.T) {
 			if name == "flow" {
 				plain := generate(t, rel, false, true)
 				compare(t, filepath.Join(dir, "flow_strict.c"), plain[strings.Index(plain, "/* Types. */"):])
+				checked := generateAs(t, rel, true, cgen.Options{StrictC: true, Checked: true}, lower.Options{TypedSlices: true})
+				compare(t, filepath.Join(dir, "flow_checked.c"), checked[strings.Index(checked, "/* Functions. */"):])
+			}
+
+			if testing.Short() {
+				return // the text alone
 			}
 
 			// One file: the driver sees the types and the prototypes
@@ -335,6 +342,10 @@ func TestHandBuilt(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Logf("the C:\n%s", code[strings.Index(code, "/* Types. */"):])
+	}
+
+	if testing.Short() {
+		return // the text alone
 	}
 
 	// It builds without a warning and gives the right number: 20 * 2 + 3.
