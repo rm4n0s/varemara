@@ -1,0 +1,129 @@
+Step 47.1: the instructions of RISC-V
+=====================================
+
+1. The tools:
+
+   llvm-mc: LLVM version 23.1.6
+   llvm-objdump: LLVM version 23.1.6
+   Go's table: reference/go, go1.27.3
+
+2. Every form of every instruction, with every register in each place and the numbers at the
+   limits, against the tools of LLVM and the table of Go's assembler:
+
+       24284 instructions, 0 wrong
+       540 numbers, 0 wrong, 32 with one instruction more
+   --- PASS: TestAllLLVM
+       210 instructions
+   --- PASS: TestAllGoTable
+   --- PASS: TestAllGolden
+   --- PASS: TestAllMnemonics
+   --- PASS: TestAllJumps
+       24824 instructions, 0 read as another one
+   --- PASS: TestAllReadBack
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/native/riscv64
+
+3. Without any tool:
+
+   --- PASS: TestTypedMethods
+   --- PASS: TestMovI
+   --- PASS: TestMov32
+   --- PASS: TestSmall
+   --- PASS: TestLabels
+   --- PASS: TestCond
+   --- PASS: TestErrors
+   --- PASS: TestBindTwice
+   --- PASS: TestApply
+   --- PASS: TestLookup
+   --- PASS: TestNoAllocation
+   ok  	github.com/rm4n0s/varemara/internal/native/riscv64
+
+4. Some lines of testdata/all.golden: the form, its instructions, the digest of their bits,
+   and the first one with its bits:
+
+   add x, x, x                    94 b6a00aad52b95a38  add a1, a2, a3 [00d605b3]
+   amoadd.w x, x, [x]             94 c4828208b90f4da1  amoadd.w a1, a2, [s3] [00c9a5af]
+   amoand.w x, x, [x]             94 134e64eac7d9f4f8  amoand.w a1, a2, [s3] [60c9a5af]
+   amomax.w x, x, [x]             94 404216485aadbe95  amomax.w a1, a2, [s3] [a0c9a5af]
+   amomaxu.w x, x, [x]            94 31d8ea193cc4f3a4  amomaxu.w a1, a2, [s3] [e0c9a5af]
+   amomin.w x, x, [x]             94 c1e613d684cd5118  amomin.w a1, a2, [s3] [80c9a5af]
+   amominu.w x, x, [x]            94 725659c06308e78c  amominu.w a1, a2, [s3] [c0c9a5af]
+   amoor.w x, x, [x]              94 35d5d808821f18d6  amoor.w a1, a2, [s3] [40c9a5af]
+   amoswap.w x, x, [x]            94 63b9b79177d042e9  amoswap.w a1, a2, [s3] [08c9a5af]
+   amoxor.w x, x, [x]             94 f1390115cf7aa047  amoxor.w a1, a2, [s3] [20c9a5af]
+   div x, x, x                    94 1ada20fa81574dec  div a1, a2, a3 [02d645b3]
+   fadd.d f, f, f                 94 1135333be3e9cf94  fadd.d fa1, fa2, fa3 [02d675d3]
+   fcvt.d.lu f, x                 63 21ee4858a5fff8f1  fcvt.d.lu fa1, a2 [d23675d3]
+   fcvt.l.s x, f, rm              68 69bd9cb88117a354  fcvt.l.s a1, fa2, rne [c02605d3]
+   fcvt.s.l f, x, rm              68 2db035ccc840c6a1  fcvt.s.l fa1, a2, rne [d02605d3]
+   fcvt.w.d x, f, rm              68 818bf079d16b4312  fcvt.w.d a1, fa2, rne [c20605d3]
+   fdiv.d f, f, f, rm             99 6dab7d9173523595  fdiv.d fa1, fa2, fa3, rne [1ad605d3]
+   feq.s x, f, f                  94 9d1ca1b6e1a175fc  feq.s a1, fa2, fa3 [a0d625d3]
+   fle.s x, f, f                  94 1f21860dad7042bd  fle.s a1, fa2, fa3 [a0d605d3]
+   fmadd.s f, f, f, f, rm        130 a44fee12d3bba009  fmadd.s fa1, fa2, fa3, fa4, rne [70d605c3]
+   fmsub.s f, f, f, f, rm        130 3d146ae032dbfdf6  fmsub.s fa1, fa2, fa3, fa4, rne [70d605c7]
+   fmv.w.x f, x                   63 ec07b23ff94d8fde  fmv.w.x fa1, a2 [f00605d3]
+   fnmadd.s f, f, f, f, rm       130 5cc3f4028d2ac905  fnmadd.s fa1, fa2, fa3, fa4, rne [70d605cf]
+   fsgnj.s f, f, f                94 5ed71eaf7c7c29cd  fsgnj.s fa1, fa2, fa3 [20d605d3]
+   fsqrt.s f, f, rm               68 0e6526c87c3ca95c  fsqrt.s fa1, fa2, rne [580605d3]
+   jalr x, x, imm                133 1889f832ebb31567  jalr a1, a2, 1 [001605e7]
+   ld x, [rel sym]                34 412062701d7d5367  ld a1, [rel sym1] [00000597 0005b583]
+   lr.d.aqrl x, [x]               63 5b31c6b0a4556f8d  lr.d.aqrl a1, [s3] [1609b5af]
+   lwu x, [rel sym]               34 0142b955915176a2  lwu a1, [rel sym1] [00000597 0005e583]
+   negw x, x                      63 7c9d58e9df473afe  negw a1, a2 [40c005bb]
+   remw x, x, x                   94 4a67005908af2111  remw a1, a2, a3 [02d665bb]
+   sc.w.aqrl x, x, [x]            94 c48c357091e182f3  sc.w.aqrl a1, a2, [s3] [1ec9a5af]
+   sh x, [rel sym], x             63 4bb40d6b551f6223  sh a1, [rel sym1], a3 [00000697 00b69023]
+   sltu x, x, x                   94 6308938a4af74325  sltu a1, a2, a3 [00d635b3]
+   srli x, x, imm                 82 ae005011aae002b8  srli a1, a2, 1 [00165593]
+   unimp                           1 44ef597f50f82da8  unimp [c0001073]
+
+5. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+      1. sub is an addition, seen by llvm-mc
+          noticed: --- FAIL: TestAllLLVM
+      2. the same, seen by llvm-objdump
+          noticed: --- FAIL: TestAllReadBack
+      3. the same, seen by the table of Go
+          noticed: --- FAIL: TestAllGoTable
+      4. the same, seen by the golden file alone
+          noticed: --- FAIL: TestAllGolden
+      5. the halves of the distance of a store are exchanged
+          noticed: --- FAIL: TestAllLLVM
+      6. sgtz compares the other way round
+          noticed: --- FAIL: TestAllReadBack
+      7. bgt has its registers as blt
+          noticed: --- FAIL: TestAllJumps
+      8. a way to round is added to the one that is there
+          noticed: --- FAIL: TestAllLLVM
+      9. the address of a store may go through what is stored
+          noticed: --- FAIL: TestErrors
+     10. the zero register holds an address
+          noticed: --- FAIL: TestErrors
+     11. the bit 11 of a branch is lost
+          noticed: --- FAIL: TestAllJumps
+     12. the bits 12 to 19 of a jal start one bit late
+          noticed: --- FAIL: TestAllJumps
+     13. a jump that is too far is not told
+          noticed: --- FAIL: TestLabels, TestLabels/Branch, TestLabels/J
+     14. a branch reaches twice as far as it does
+          noticed: --- FAIL: TestLabels, TestLabels/Branch
+     15. the lower half of a pair does not carry into the upper one
+          noticed: --- FAIL: TestApply
+     16. a pair that is too short for the distance is written
+          noticed: --- FAIL: TestApply
+     17. a store at a name has its distance where a load has it
+          noticed: --- FAIL: TestApply
+     18. a number of 32 bits is made with 64
+          noticed: --- FAIL: TestMovI
+     19. a number with zeros above is not made shorter
+          noticed: --- FAIL: TestMovI
+     20. a number with zeros above keeps the ones that filled them
+          noticed: --- FAIL: TestMovI
+     21. uint64 becomes a float as a number with a sign
+          noticed: --- FAIL: TestTypedMethods
+     22. fence orders the two sets the other way round
+          noticed: --- FAIL: TestTypedMethods
+     23. a form is taken out of the table
+          noticed: --- FAIL: TestAllGolden

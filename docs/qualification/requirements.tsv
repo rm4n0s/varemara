@@ -3559,3 +3559,5 @@ VR-3392	23.3	c	in force	A program for WebAssembly shows its functions with `//va
 VR-3393	23.5	c	in force	A program for a web page runs with `varemara.js` under `node`.
 VR-3394	23.5	front	in force	it fails with `NoTestsInPage` for `js/wasm32`.
 VR-3395	23.1	c	in force	the layouts in the lowered form are those of a word of 32 bits, and the functions of the host stand in the C under the names that their directives give them.
+VR-3396	22.6	front	in force	For the instructions of RISC-V (`internal/native/riscv64`) the two sources are the tools of LLVM, which agree with every form, and the table of Go's assembler, which was made from the files of the RISC-V foundation and agrees with the bits of every instruction that it has.
+VR-3397	22.6	front	in force	An address that would go through the register `zero`, or through the register that is stored there, is refused.

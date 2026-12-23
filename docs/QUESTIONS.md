@@ -8795,3 +8795,15 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **The other lower limits stay** (JSON, XML, the parser of templates, regular expressions, `Glob`, the parser and the printer in Varemara; QUESTIONS 1313). They were measured with a stack of 1 MB, so they are safe, and some of them could be higher now. That needs a measurement for each, and is left for later.
 
 **If you choose otherwise.** `wasmStack` in `internal/build/wasm.go` is the number; with 1 MB again `html/template` needs a pair `depth.vare` and `depth_wasm32.vare` with about 150.
+
+## 1501. The instructions of RISC-V: what they are compared with, and which are there (2026-12-23, step 47.1)
+
+**The question.** Step 47.1 says to read the manual of the instruction set, which is not in the project folder. SPEC §22.6 asks for two tools that share nothing with Varemara, and of the tools of GNU there is none for RISC-V on this machine.
+
+**What I chose.**
+- **The encodings were written from what is known of the instruction set.** `llvm-mc` agrees with every form (24,824 instructions) and `llvm-objdump` reads each one back. The second source is the table of Go's assembler under `reference/go` (`cmd/internal/obj/riscv/inst.go`), which was made from the files of the RISC-V foundation (`riscv-opcodes`): a test reads it and compares the bits of the 210 instructions that both have. Nothing is copied from it.
+- **All of the base set and of the extensions M, A, F and D is there**, since a line of the table is all that an instruction costs: also what neither the backend nor the runtime needs (`fmadd.d`, `amomaxu.w`). **Not there:** the instructions of 16 bits, which the step leaves out, the registers of the system (`csrr`, `frflags`), and the later extensions (`clz` and `rev8` of Zbb), which not every processor has. `lr.w.rl` and `sc.w.aq` are not there either, although assemblers write them: the instruction set says that a program does not use them.
+- **An address of a name is always two instructions side by side**, an `auipc` and the one that adds the rest: `la a0, name`, `ld a0, [rel name]`, `sd a0, [rel name], t0`, `call name`. The two are one place for the linker. `%pcrel_hi` and `%pcrel_lo`, with which a person can take them apart, are not there.
+- **A conditional jump that does not reach is a mistake** in a file of assembly, as on arm64; `llvm-mc` would write two instructions in its place. The generator writes the longer form itself (step 47.3).
+
+**If you choose otherwise.** A form is one line of the table in `internal/native/riscv64/encode.go`; the tests find it by themselves. `sudo dnf install binutils-riscv64-linux-gnu` gives the tools of GNU, and `commandAs` of the tests for arm64 shows how they are asked.
