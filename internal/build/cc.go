@@ -222,7 +222,8 @@ const checkFile = "cpu.c"
 
 // compileCheck writes the file checkFile into work, and into keep when that is
 // a directory, and compiles it with the flags given, which are without those
-// of cpuFlags: what it checks is not used in it.
+// of cpuFlags: what it checks is not used in it. The file has no names of a
+// program, and the headers of MinGW that it includes want errno.
 func compileCheck(ctx context.Context, cc Compiler, work, keep string, flags []string, f cpu.Features) (string, error) {
 	text := []byte(cgen.CPUCheck(f))
 	src := filepath.Join(work, checkFile)
@@ -235,7 +236,8 @@ func compileCheck(ctx context.Context, cc Compiler, work, keep string, flags []s
 		}
 	}
 	object := filepath.Join(work, "cpu.o")
-	return object, RunCC(ctx, work, cc, append(slices.Clone(flags), "-c"), []string{src}, object, work)
+	flags = slices.DeleteFunc(slices.Clone(flags), func(f string) bool { return f == noErrnoMacro })
+	return object, RunCC(ctx, work, cc, append(flags, "-c"), []string{src}, object, work)
 }
 
 // TagCheckWriteFailed is the tag of the error of Build when it cannot write

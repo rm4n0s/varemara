@@ -295,9 +295,7 @@ func SetNonblock(fd int, on bool) (errno int) {
 	if on {
 		want = flags | O_NONBLOCK
 	}
-	if want == flags {
-		return 0
-	}
+	// Also when it is that already: Windows does not say what it is.
 	_, e = osFcntl(int32(fd), F_SETFL, int32(want))
 	return e
 }

@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"internal/testsys"
 	"io"
 	"io/fs"
 	"mem"
@@ -1118,6 +1119,10 @@ func testFileServerNotDirError(t *testing.T, mode testMode) {
 	}
 	ofDir := func(e error) bool { return e.HasRoute(Dir.Open.NotExist) }
 	ofFS := func(e error) bool { return e.HasRoute(ioFS.Open.NotExist) }
+	if testsys.Windows { // whose own error says already that there is no such file
+		ofDir = func(e error) bool { return e.HasRoute(Dir.Open->Open->OpenFile.NotExist) }
+		ofFS = func(e error) bool { return e.HasRoute(ioFS.Open->DirTree.Open.NotExist) }
+	}
 	for _, name := range []string{"testdata", absolute} {
 		tree := os.DirFS(name)
 		root := FS(&tree)

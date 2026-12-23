@@ -306,6 +306,9 @@ func TestOutcomesUnix(t *testing.T) {
 
 // Packets over Unix sockets: a socket with a path and no other side listens.
 func TestOutcomesUnixgram(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	tree := destiny.NewTree()
 	defer tree.Free() // first, so that it runs last
 	dir := testDir(t)
@@ -517,19 +520,27 @@ func TestOutcomesLookups(t *testing.T) {
 		Resolver.LookupTXT->Resolver.lookup->Resolver.readConfig->dnsReadConfig->open->ReadFile->ReadFile.func1->File.Close.Shut)
 }
 
-// The name of the loopback address, by the resolver of the package.
+// The default resolver reads the loopback name from a file of hosts.
 func TestOutcomesLocalhost(t *testing.T) {
 	tree := destiny.NewTree()
-	defer tree.Free() // first, so that it runs last
+	defer tree.Free()
+	dir := testDir(t)
+	defer removeDir(dir)
+	r := Resolver{hosts: write(t, dir, "hosts", "127.0.0.1 localhost\n")}
+	was := DefaultResolver
+	DefaultResolver = &r
+	defer func() { DefaultResolver = was }()
 	context.fate = tree
 
 	addrs, err := LookupHost("localhost")
 	check(t, "LookupHost", err)
-	n := len(addrs)
-	free(addrs)
+	defer free(addrs)
+	if len(addrs) != 1 || addrs[0] != "127.0.0.1" {
+		t.Fatalf("LookupHost returned %v, want [127.0.0.1]", addrs)
+	}
 	leaf := onlyLeaf(t, tree, LookupHost->Resolver.LookupHost.Resolved)
 	wantText(t, leaf, "name", "localhost")
-	wantNumber(t, leaf, "answers", n)
+	wantNumber(t, leaf, "answers", 1)
 	testoutcomes.Grown(t, tree,
 		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->File.Read.Read,
 		LookupHost->Resolver.LookupHost->lookupStaticHost->open->ReadFile->Open->OpenFile.Opened,
@@ -595,7 +606,10 @@ func TestOutcomesOfFailures(t *testing.T) {
 // listens at its address, which is one of this machine. The files are opened, read and closed for each question, and
 // a socket is made for each.
 func TestWholeOfEveryLookup(t *testing.T) {
-	if _, err := os.Stat(servicesPath); err != nil {
+	if windows {
+		return // the names of its sockets of unix have a colon, which a file of Windows cannot have
+	}
+	if _, err := os.Stat(servicesPath()); err != nil {
 		return // the names of ports that the package does not know are looked up in a file of the machine
 	}
 	context.allocator = context.temp
@@ -1003,6 +1017,9 @@ func TestWholeOfPackets(t *testing.T) {
 	}
 	context.fate = nil
 
+	if !systemHas("unixgram") {
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	path, own := UnixAddr{in(dir, "r"), "unixgram"}, UnixAddr{in(dir, "w"), "unixgram"}

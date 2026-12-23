@@ -11,7 +11,6 @@ package os
 
 import (
 	"internal/filepathlite"
-	"internal/testsys"
 	"io/fs"
 	"mem"
 	"runtime"
@@ -479,7 +478,7 @@ func TestLinkTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = Chmod(closed, 0700) }()
-	long := strings.Repeat("x", 5000, context.temp)
+	long := strings.Repeat("x", pathMax, context.temp)
 
 	err := Symlink("x", in(tmp, "gone/link"))
 	if err == nil || !err.HasRoute(Symlink.NotExist) || text(err, "op") != "symlink" || text(err, "old") != "x" {
@@ -491,8 +490,7 @@ func TestLinkTags(t *testing.T) {
 	if err = Symlink("x\x00", in(tmp, "link")); err == nil || !err.HasRoute(Symlink.Invalid) {
 		t.Errorf("Symlink to a name with a zero byte: %v", err)
 	}
-	// (Wine says of the long name that the link exists.)
-	if err = Symlink(long, in(tmp, "link")); err == nil || !err.HasRoute(Symlink.Failed) && !testsys.Wine() {
+	if err = Symlink(long, in(tmp, "link")); err == nil || !err.HasRoute(Symlink.Failed) || errnoOf(err) != runtime.ENAMETOOLONG {
 		t.Errorf("Symlink to a long name: %v", err)
 	}
 	if _, err = Readlink(in(tmp, "gone")); err == nil || !err.HasRoute(Readlink.NotExist) || text(err, "op") != "readlink" {

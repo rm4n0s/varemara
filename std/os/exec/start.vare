@@ -15,6 +15,7 @@ import (
 	"cancel"
 	"mem"
 	"os"
+	"strings"
 	"thread"
 )
 
@@ -80,7 +81,15 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 		if len(argv) == 0 {
 			argv = []string{c.Path}
 		}
-		c.Process = try os.StartProcess(c.Path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env})
+		path, found := c.Path, ""
+		if windows {
+			// If Command was called with a relative path, we had to wait until now to
+			// resolve it in case c.Dir was changed. c.Path stays as it is, as in Go.
+			found = try lookExtensions(c.Path, c.Dir, context.allocator)
+			path = found
+		}
+		defer strings.Free(found) // not in the block above, which ends before the process starts
+		c.Process = try os.StartProcess(path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env})
 		c.running = true
 	}
 	// The memory of the watcher is taken before the first thread runs, and

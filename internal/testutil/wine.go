@@ -85,5 +85,14 @@ func wineEnv(t testing.TB) (env []string, why string) {
 	if err := wine("wineboot", "-i"); err != nil {
 		return nil, failed("wineboot cannot make a prefix", err)
 	}
+	// Wine may leave localhost commented out. Give the loopback tests a
+	// hosts entry so they never need a DNS server for that name.
+	hosts := filepath.Join(prefix, "drive_c", "windows", "system32", "drivers", "etc", "hosts")
+	if err := os.Remove(hosts); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hosts, []byte("127.0.0.1 localhost\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return env, ""
 }

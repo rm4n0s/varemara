@@ -147,14 +147,15 @@ func osWait(addr *uint32, expect uint32) {
 //
 // vet:borrow addr
 func osWaitFor(addr *uint32, expect uint32, ns int64) {
-	if ns > 0 {
-		winWaitOnAddress(addr, &expect, 4, milliseconds(ns))
-	}
+	winWaitOnAddress(addr, &expect, 4, milliseconds(ns))
 }
 
 // milliseconds returns ns nanoseconds as a time of the system, rounded up, and at
-// most the longest that is not for ever.
+// most the longest that is not for ever. A time that has passed is none.
 func milliseconds(ns int64) uint32 {
+	if ns <= 0 {
+		return 0
+	}
 	return uint32(min((ns-1)/1000000+1, forEver-1))
 }
 

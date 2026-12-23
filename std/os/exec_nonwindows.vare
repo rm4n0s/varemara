@@ -1,0 +1,33 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/syscall_linux.go: how a status is
+// read.
+
+//vare:build !windows
+
+package os
+
+import "runtime"
+
+// maxStreams is how many files a new process gets at most: there is no end here.
+const maxStreams = 1 << 30
+
+const tooManyStreams = runtime.EINVAL
+
+func forgetProcess(pid int) {}
+
+// programName is not called: the system looks for the program from the directory of the
+// new process.
+//
+// vet:borrow dir
+// vet:borrow p
+func programName(dir, p string) (string, int) { return "", 0 }
+
+func exited(status int32) bool { return status&0x7f == 0 }
+
+func exitCode(status int32) int { return int(status>>8) & 0xff }
+
+// longCode is where String writes an exit code as a hexadecimal number: nowhere here.
+const longCode = 1 << 30

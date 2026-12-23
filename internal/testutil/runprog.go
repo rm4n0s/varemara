@@ -475,6 +475,9 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 		limit = "600" // an emulator takes its time
 	}
 	program := filepath.Join(t.TempDir(), "program")
+	if strings.HasPrefix(v.Target, "windows/") {
+		program += ".exe" // without which it cannot start itself by its name
+	}
 	// Without debug information, which build writes unless told not to
 	// (SPEC §25.5): what these variants look at is what the program does, and
 	// a sanitizer with the whole of -g takes minutes on a long function.

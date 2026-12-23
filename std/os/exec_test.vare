@@ -23,13 +23,13 @@ const shell = "/bin/sh"
 // noShell reports that the system has no shell for the tests.
 func noShell() bool {
 	_, err := Stat(shell)
-	return err != nil
+	return windows || err != nil // exec_windows_test.vare has the tests of Windows
 }
 
 // emulated reports that the program runs in the emulator of another processor (SPEC
-// §23.5), which does not say when it could not start a program, and has its own
-// numbers for the signals above 31.
-func emulated() bool { return Getenv("VAREMARA_EMULATOR") != "" }
+// §23.5), QEMU, which does not say when it could not start a program, and has its own
+// numbers for the signals above 31. Wine is none: it runs the processor's own code.
+func emulated() bool { return strings.HasPrefix(Getenv("VAREMARA_EMULATOR"), "qemu") }
 
 // run starts the shell with the script, waits for it, and returns what it
 // wrote.
@@ -163,7 +163,7 @@ func TestUNIXProcessAlive(t *testing.T) {
 		t.Error("Signal(1000) succeeded unexpectedly")
 	}
 	self := FindProcess(Getpid())
-	if err := self.Signal(1000); err == nil || !err.HasRoute(Process.Signal.Failed) || text(err, "text") != "invalid argument" {
+	if err := self.Signal(1000); err == nil || !err.HasRoute(Process.Signal.Failed) || !says(err, "invalid argument") {
 		t.Errorf("Signal(1000): %v", err)
 	}
 }
@@ -197,6 +197,9 @@ func TestNilProcessStateString(t *testing.T) {
 	s := ps.String(context.temp)
 	if s != "<nil>" || ps.ExitCode() != -1 || ps.Exited() || ps.Signal() != 0 {
 		t.Errorf("the zero ProcessState is %q, %d", s, ps.ExitCode())
+	}
+	if windows {
+		return // the status is the exit code alone: exec_windows_test.vare
 	}
 	for _, tt := range []struct {
 		status int32
@@ -261,7 +264,7 @@ func TestEPIPE(t *testing.T) {
 		if err == nil {
 			t.Fatal("unexpected success of Write to broken pipe")
 		}
-		if errnoOf(err) != runtime.EPIPE || text(err, "text") != "broken pipe" {
+		if errnoOf(err) != runtime.EPIPE || !says(err, "broken pipe") {
 			t.Errorf("iteration %d: got %v, expected EPIPE", i, err)
 		}
 	}
@@ -269,10 +272,10 @@ func TestEPIPE(t *testing.T) {
 
 // TestPipeFails is not in Go.
 func TestPipeFails(t *testing.T) {
-	testErrno = 24 // EMFILE
+	testErrno = 24 // EMFILE, and ERROR_BAD_LENGTH
 	_, _, err := Pipe()
 	testErrno = 0
-	if err == nil || !err.HasRoute(Pipe.Failed) || text(err, "op") != "pipe2" || text(err, "text") != "too many open files" {
+	if err == nil || !err.HasRoute(Pipe.Failed) || text(err, "op") != pipeName || !says(err, "too many open files") {
 		t.Errorf("Pipe: %v", err)
 	}
 }
@@ -407,14 +410,20 @@ func TestStartProcessTags(t *testing.T) {
 	if err = WriteFile(plain, bytesOf("text"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = StartProcess(plain, argv, nil); err == nil || !err.HasRoute(StartProcess.Permission) {
-		t.Errorf("a file that is no program: %v", err)
-	}
-	if err = Chmod(plain, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = StartProcess(plain, argv, nil); err == nil || !err.HasRoute(StartProcess.Failed) || text(err, "text") != "exec format error" {
-		t.Errorf("a text: %v", err)
+	if windows { // which has no bit for a program
+		if _, err = StartProcess(plain, argv, nil); err == nil || !err.HasRoute(StartProcess.Failed) || text(err, "text") == "" {
+			t.Errorf("a file that is no program: %v", err)
+		}
+	} else {
+		if _, err = StartProcess(plain, argv, nil); err == nil || !err.HasRoute(StartProcess.Permission) {
+			t.Errorf("a file that is no program: %v", err)
+		}
+		if err = Chmod(plain, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = StartProcess(plain, argv, nil); err == nil || !err.HasRoute(StartProcess.Failed) || text(err, "text") != "exec format error" {
+			t.Errorf("a text: %v", err)
+		}
 	}
 	if _, err = StartProcess("a\x00b", argv, nil); err == nil || !err.HasRoute(StartProcess.Invalid) {
 		t.Errorf("a name with a zero byte: %v", err)

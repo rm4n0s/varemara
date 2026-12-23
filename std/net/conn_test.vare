@@ -29,8 +29,14 @@ func makePair(t *testing.T, kind string) (Conn, Conn) {
 	case "tcp":
 		return newPair(t)
 	}
-	// A name in no directory, which the system chooses.
-	l, err := ListenUnix(kind, &UnixAddr{"", kind})
+	// A name in no directory, which the system chooses; Windows has no such names.
+	dir, name := "", ""
+	if windows {
+		dir = testDir(t)
+		name = in(dir, "s")
+	}
+	defer removeDir(dir)
+	l, err := ListenUnix(kind, &UnixAddr{name, kind})
 	check(t, "ListenUnix", err)
 	defer l.Free()
 	a, err := DialUnix(kind, nil, &l.laddr)
@@ -45,6 +51,9 @@ func makePair(t *testing.T, kind string) (Conn, Conn) {
 // connections are closed.
 func eachConn(t *testing.T, f func(t *testing.T, c1, c2 Conn, s *servers)) {
 	for _, kind := range connKinds {
+		if !systemHas(kind) {
+			continue
+		}
 		t.Run(kind, func(t *testing.T) {
 			c1, c2 := makePair(t, kind)
 			var s servers
@@ -763,7 +772,8 @@ func TestBuffersWriteToFile(t *testing.T) {
 		t.Fatalf("WriteTo: %v", err)
 	}
 	n, ok := err.Int("written")
-	if !ok || n < read-3 || n >= int64(len(data)) {
+	// Windows says nothing of what was read by then when a write fails.
+	if !ok || !windows && n < read-3 || n >= int64(len(data)) {
 		t.Fatalf("written: %d, want at least %d and less than %d", n, read-3, len(data))
 	}
 	if len(v) != 2 || int64(len(v[0])) != int64(len(data))-n || v[0][0] != data[n] || view(v[1]) != "four" {

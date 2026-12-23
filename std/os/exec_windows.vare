@@ -1,0 +1,99 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/exec_windows.go: what StartProcess
+// does with the names of the program and of its directory. How the arguments become
+// one line is in std/runtime/process_libc_windows.vare.
+
+package os
+
+import (
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+// maxStreams is how many files a new process gets: Windows has only the three streams.
+const maxStreams = 3
+
+const tooManyStreams = runtime.EWINDOWS
+
+// forgetProcess gives back what the system keeps for a process that is not waited for.
+func forgetProcess(pid int) { runtime.ProcessForget(pid) }
+
+func isSlash(c byte) bool { return c == '\\' || c == '/' }
+
+// fullName returns the whole path of name, memory of context.allocator.
+//
+// vet:borrow name
+// vet:result 1 own
+func fullName(name string) (string, int) {
+	buf := make([]byte, 3*32768)
+	defer free(buf)
+	path := strings.Concat(context.allocator, name, "\x00")
+	defer strings.Free(path)
+	n, e := runtime.FullPath(unsafe.StringData(path), &buf[0], len(buf))
+	if e != 0 {
+		return "", e
+	}
+	return strings.FromBytes(buf[:n]), 0
+}
+
+// programName returns the name of the program p for a process that is started in the
+// directory dir, memory of context.allocator. StartProcess assumes that the name is
+// relative to the directory, because it implies Chdir(dir) before the program is
+// executed. Windows CreateProcess assumes the opposite: it looks for it relative to the
+// current directory, and, only once the new process is started, it does Chdir(dir). We
+// are adjusting for that difference here by making the name absolute.
+//
+// vet:borrow dir
+// vet:borrow p
+// vet:result 1 own
+func programName(dir, p string) (string, int) {
+	if len(p) == 0 {
+		return "", runtime.EINVAL
+	}
+	if dir == "" || len(p) > 2 && isSlash(p[0]) && isSlash(p[1]) { // \\server\share\path form
+		return strings.Clone(p), 0
+	}
+	drive := len(p) > 1 && p[1] == ':'
+	if drive && len(p) == 2 {
+		return "", runtime.EINVAL
+	}
+	if drive && isSlash(p[2]) {
+		return strings.Clone(p), 0
+	}
+	d, e := fullName(dir)
+	if e != 0 {
+		return "", e
+	}
+	defer strings.Free(d)
+	if len(d) > 2 && isSlash(d[0]) && isSlash(d[1]) {
+		// dir cannot have \\server\share\path form
+		return "", runtime.EINVAL
+	}
+	name := ""
+	switch {
+	case drive && strings.EqualFold(p[:1], d[:1]):
+		name = strings.Concat(context.allocator, d, `\`, p[2:])
+	case drive:
+		name = strings.Clone(p)
+	case isSlash(p[0]):
+		name = strings.Concat(context.allocator, d[:2], p)
+	default:
+		name = strings.Concat(context.allocator, d, `\`, p)
+	}
+	defer strings.Free(name)
+	return fullName(name)
+}
+
+// The status of a process that has ended is its exit code, 32 bits of it.
+
+func exited(status int32) bool { return true }
+
+func exitCode(status int32) int { return int(uint32(status)) }
+
+// longCode is where String writes an exit code as a hexadecimal number: Windows uses
+// large hex numbers.
+const longCode = 1 << 16

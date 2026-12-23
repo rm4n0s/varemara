@@ -6,6 +6,8 @@
 // descriptor, memory), that a burst of signals is not lost whole, and that the
 // handler of the system does nothing but note the signal.
 
+//vare:build unix
+
 package signal
 
 import (

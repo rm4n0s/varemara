@@ -1,3 +1,5 @@
+//vare:build unix
+
 package mime
 
 // These tests are not Go's: the tags of the errors and what they carry, and the

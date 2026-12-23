@@ -28,12 +28,14 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 - **`ParseMediaType` gives no media type with an error.** Go returns it together with `ErrInvalidMediaParameter`; it is the metadata `mediatype` of that error here.
 - The functions that parse return what is wrong as a value (`typeError`, `wrong`), and the exported ones fail with it.
 
+On Windows the types come from the registry (`type_windows.vare`, Go's `type_windows.go`): the value `Content Type` of each key of `HKEY_CLASSES_ROOT` that begins with a dot, but `text/plain` for `.js`. `type_windows_test.vare` has what Go's `type_windows.go` gives the tests, and `TestTypesOfTheRegistry`, which writes keys below those of the user, reads the types from there and takes the keys away.
+
 ## Left out
 
 | What | Why |
 |---|---|
 | `ErrInvalidMediaParameter` | the tag `InvalidMediaParameter` of `ParseMediaType` |
-| `type_openbsd.go`, `type_freebsd.go`, `type_dragonfly.go`, `type_plan9.go`, `type_windows.go` | other systems; the library is for Linux now |
+| `type_openbsd.go`, `type_freebsd.go`, `type_dragonfly.go`, `type_plan9.go` | other systems |
 
 ## Errors and their tags
 

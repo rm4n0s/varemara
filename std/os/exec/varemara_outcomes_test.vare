@@ -3,6 +3,8 @@
 // Process.Wait, thread.Start and Thread.Join, and the functions of the
 // package are steps in the routes of their leaves. Written for Varemara.
 
+//vare:build unix
+
 package exec
 
 import (

@@ -4,6 +4,8 @@
 //
 // Ported to Varemara from Go 1.27.3, src/os/exec/lp_unix.go and src/os/exec/lookpath.go.
 
+//vare:build !windows
+
 package exec
 
 import (
@@ -14,6 +16,16 @@ import (
 	"strings"
 	"unsafe"
 )
+
+// windows says whether the program is one for Windows, for the few places where Go looks
+// at runtime.GOOS.
+const windows = false
+
+// lookExtensions is not called: a program has no ending here.
+//
+// vet:borrow path
+// vet:borrow dir
+func lookExtensions(path, dir string, a mem.Allocator) string cant { return "" }
 
 // What findExecutable says of a file.
 type finding uint8

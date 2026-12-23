@@ -3599,3 +3599,7 @@ VR-3431	23.2	c	in force	The local time zone is made of what Windows says of it, 
 VR-3432	23.2	c	in force	The command line is one text, which the start of the program splits into `os.Args` by Go's rules for quotes and backslashes.
 VR-3433	23.2	c	in force	In the names of variables capital letters and small ones are the same, for `os.Getenv` and for `os.Setenv`.
 VR-3434	23.2	c	in force	A program that has a console sets both of its pages to UTF-8 (65001) when it starts, and leaves them so.
+VR-3435	23.2	c	in force	The events of the console are signals: Ctrl-C and Ctrl-Break are `os.Interrupt`, the end of the console, of the session or of the machine is `os.SIGTERM`. A program that asked for the second with `signal.Notify` runs on until it ends by itself or Windows ends it. No other signal ever comes.
+VR-3436	23.2	c	in force	Sockets are those of Windows; of the ones with a path there are streams alone (`unix`). Names of hosts are looked up by the client of `net`, as on every system: with the name servers of the adapters and the file `hosts` of Windows.
+VR-3437	23.2	c	in force	`os.StartProcess` writes the arguments as one line that a program splits into the same ones again (Go's rules). A process inherits its three streams and nothing else, its exit code has 32 bits, and it can be killed but gets no other signal.
+VR-3438	23.2	c	in force	The roots of `crypto/x509` are the certificates of the store `ROOT` of the system; the package verifies the chain itself.

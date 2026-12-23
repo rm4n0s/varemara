@@ -489,7 +489,7 @@ func TestConnectErrors(t *testing.T) {
 	}
 	l.Close()
 	c.Close()
-	if e := c.Open(runtime.AF_INET, 77, 0); e != runtime.EINVAL {
+	if e := c.Open(runtime.AF_INET, 77, 0); e != runtime.EINVAL && e != 10044 { // WSAESOCKTNOSUPPORT
 		t.Errorf("Open of no kind = %d", e)
 	}
 }

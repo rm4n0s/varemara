@@ -1,0 +1,28 @@
+package x509
+
+import (
+	"internal/testsys"
+	"os"
+	"testing"
+)
+
+// TestStoreRoots is not in Go: the store of the system has certificates, each of them once.
+// (Wine puts those of the machine that it runs on there.)
+func TestStoreRoots(t *testing.T) {
+	roots, reason := storeRoots(context.allocator)
+	defer roots.Free()
+	if reason != "" {
+		t.Fatal(reason)
+	}
+	if n := roots.len(); n > 0 {
+		t.Logf("%d certificates", n)
+		return
+	}
+	if testsys.Wine() {
+		if _, err := os.Stat("/etc/ssl/certs"); err != nil {
+			t.Log("the machine of Wine has no certificates")
+			return
+		}
+	}
+	t.Error("the store ROOT is empty")
+}

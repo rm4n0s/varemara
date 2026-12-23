@@ -12,6 +12,8 @@
 // -run, -v and a few more and ignores the others; the tests of
 // NotifyContext are the ones of NotifyCancel.
 
+//vare:build unix
+
 package signal
 
 import (

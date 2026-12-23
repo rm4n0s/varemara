@@ -1,17 +1,120 @@
 package runtime
 
-// The events of a console, which os/signal gives as signals.
-// TODO(step 48.3): every function fails until then.
+import "unsafe"
+
+// The events of a console, which os/signal gives as signals, as Go does
+// (runtime/os_windows.go, ctrlHandler, which is read and not ported): Ctrl-C and
+// Ctrl-Break are SIGINT; the end of the console, of the session and of the machine is
+// SIGTERM. Windows has no other signal. It calls the handler of a program on a thread
+// that it makes for that, so nothing is interrupted.
+
+//vare:import kernel32.dll SetConsoleCtrlHandler
+func winSetConsoleCtrlHandler(handler unsafe.Pointer, add int32) int32
+
+// vet:borrow name
+//
+//vare:import kernel32.dll CreateEventW
+func winCreateEvent(security unsafe.Pointer, manual, set int32, name *uint16) uintptr
+
+//vare:import kernel32.dll SetEvent
+func winSetEvent(event uintptr) int32
+
+//vare:import kernel32.dll WaitForSingleObject
+func winWaitForSingleObject(h uintptr, ms uint32) uint32
+
+// console is what the program wants of the events. The actions are changed under the
+// lock of os/signal, and read by the handler.
+var console struct {
+	interrupt uint32 // the action of SIGINT: sigDfl, sigIgn or consoleNote
+	terminate uint32 // that of SIGTERM
+	handled   bool   // the handler is with the system
+}
+
+// consoleNote is the action of a signal that the program asked for. The handler that
+// os/signal gives does nothing but call SignalNote, which consoleEvent does itself.
+const consoleNote = 2
+
+func consoleAction(s int32) *uint32 {
+	switch s {
+	case SIGINT:
+		return &console.interrupt
+	case SIGTERM:
+		return &console.terminate
+	}
+	return nil
+}
 
 func osSigUnblock(s int32) {}
 
 // vet:borrow old
-func osSigAction(s int32, h uintptr, old *uintptr) int { return ENOSYS }
+func osSigAction(s int32, h uintptr, old *uintptr) int {
+	at := consoleAction(s)
+	if at == nil {
+		return EINVAL
+	}
+	if !console.handled {
+		if winSetConsoleCtrlHandler(unsafe.FuncAddr(consoleEvent), 1) == 0 {
+			return errno()
+		}
+		console.handled = true
+	}
+	if old != nil {
+		*old = uintptr(atomicLoadUint32(at))
+	}
+	atomicStoreUint32(at, uint32(min(h, consoleNote)))
+	return 0
+}
 
-func osSigGet(s int32) (uintptr, int) { return 0, ENOSYS }
+func osSigGet(s int32) (uintptr, int) {
+	if at := consoleAction(s); at != nil {
+		return uintptr(atomicLoadUint32(at)), 0
+	}
+	return 0, EINVAL
+}
 
-func osEventfd() (int32, int) { return 0, ENOSYS }
+// consoleEvent is what Windows calls for an event of the console. With 0 the system
+// goes on to its own handler, which ends the program.
+//
+//vare:export vr_console_event
+func consoleEvent(kind uint32) int32 {
+	s := int32(SIGINT)
+	switch kind {
+	case 0, 1: // CTRL_C_EVENT, CTRL_BREAK_EVENT
+	case 2, 5, 6: // CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT
+		s = SIGTERM
+	default:
+		return 0
+	}
+	switch atomicLoadUint32(consoleAction(s)) {
+	case sigDfl:
+		return 0
+	case sigIgn:
+		return 1
+	}
+	if !signalHas(&sig.wanted, int(s)) {
+		return 0
+	}
+	SignalNote(int(s))
+	if s == SIGTERM {
+		// Windows ends the program when this function returns: the thread sleeps, so
+		// that the program has the time to end by itself.
+		for {
+			osSleep(1 << 40)
+		}
+	}
+	return 1
+}
 
-func osEventWake(fd int32) {}
+// osEventfd makes an event of the system, which is a handle and so a descriptor:
+// SetEvent sets it, and one wait that returns takes it back.
+func osEventfd() (int32, int) {
+	h := winCreateEvent(nil, 0, 0, nil)
+	if h == 0 {
+		return 0, errno()
+	}
+	return int32(h), 0
+}
 
-func osEventWait(fd int32) {}
+func osEventWake(fd int32) { winSetEvent(uintptr(fd)) }
+
+func osEventWait(fd int32) { winWaitForSingleObject(uintptr(fd), forEver) }

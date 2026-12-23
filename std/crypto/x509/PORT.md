@@ -63,7 +63,9 @@ The texts of errors are constant in Varemara (SPEC §9.2). Where Go's text has a
 | `NotAuthorizedToSign`, `Expired`, `CANotAuthorizedForThisName`, `TooManyIntermediates`, `IncompatibleUsage`, `NameMismatch`, `NoValidChains`, `UnhandledCriticalExtension` | the reasons of `CertificateInvalidError`: tags of the same names |
 | `NameConstraintsWithoutSANs`, `UnconstrainedName`, `TooManyConstraints`, `CANotAuthorizedForExtKeyUsage` | reasons that Go 1.27.3 no longer returns |
 
-The roots of other systems (`root_bsd.go`, `root_darwin.go`, `root_windows.go` and the rest) and the verifier of a platform are not ported.
+The roots of other systems (`root_bsd.go`, `root_darwin.go` and the rest) and the verifier of a platform are not ported.
+
+**On Windows** the roots are the certificates of the store `ROOT` (`root_windows.vare`), and the chain is verified by this package; Go hands the chain to `CertGetCertificateChain`. So the same rules hold on every system, and a chain that needs a root which Windows would fetch from the network at that moment fails with `UnknownAuthority`: Windows has a list of roots, and puts one into the store when a program asks it to verify a chain with it. `SSL_CERT_FILE` and `SSL_CERT_DIR` (its names separated by `;`) take the place of the store when they are set, as elsewhere. `TestStoreRoots` (`root_windows_test.vare`) asks whether the store is read.
 
 ## Errors and their tags
 

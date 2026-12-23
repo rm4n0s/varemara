@@ -119,12 +119,12 @@ func TestRun(t *testing.T) {
 		variants = append(variants, testutil.CheckedVariants(t)...)
 		variants = append(variants, testutil.WasmCheckedVariants(t)...)
 	}
-	// And for another processor, run by its emulator (SPEC §23.5).
+	// And for another processor, run by its emulator, and for Windows, run by Wine (SPEC §23.5).
 	if all || onlyCross {
 		variants = append(variants, testutil.NativeCrossVariants(t, cross...)...)
 	}
 	if all {
-		variants = append(variants, testutil.CrossVariants(t, "linux/arm64")...)
+		variants = append(variants, testutil.CrossVariants(t, "linux/arm64", windowsTarget)...)
 	}
 	// And as a module of WebAssembly (SPEC §23.1).
 	if all || *wasmOnly {

@@ -1,0 +1,99 @@
+package net
+
+import (
+	"io"
+	"runtime"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+// TestLingerWindows: struct linger has two numbers of 16 bits on Windows, where the package
+// gives two of 32. Written for Varemara.
+func TestLingerWindows(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	for _, tt := range [][2]int{{-1, 0}, {7, 1 | 7<<16}, {0, 1}, {1 << 20, 1 | 0xffff<<16}} {
+		if err := c.SetLinger(tt[0]); err != nil {
+			t.Fatalf("SetLinger(%d): %v", tt[0], err)
+		}
+		got, e := 0, 0
+		if err := c.Control(func(fd int) { got, e = runtime.GetsockoptInt(fd, runtime.SOL_SOCKET, runtime.SO_LINGER) }); err != nil {
+			t.Fatal(err)
+		}
+		if uint32(got) != uint32(tt[1]) || e != 0 {
+			t.Errorf("SetLinger(%d) gives %#x, error %d, want %#x", tt[0], uint32(got), e, tt[1])
+		}
+	}
+}
+
+// TestLongWriteWindows: the system takes all that a socket is given in one call, however
+// much it is, and then no deadline could stop the writing.
+func TestLongWriteWindows(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	big := make([]byte, 64<<20)
+	defer free(big)
+	if err := c.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := c.Write(big); !IsTimeout(err) {
+		t.Errorf("Write of %d bytes, which nobody reads, returned %d, %v", len(big), n, err)
+	}
+}
+
+// TestDupWindows: the copy of a descriptor of a socket is a socket of its own, which goes on
+// when the first one is closed.
+func TestDupWindows(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	if err := s.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	copied, e := 0, 0
+	if err := c.Control(func(fd int) { copied, e = runtime.Dup(fd) }); err != nil || e != 0 {
+		t.Fatalf("Dup: %v, error %d", err, e)
+	}
+	if err := c.Close(); err != nil {
+		t.Error(err)
+	}
+	if n, e := runtime.Send(copied, strings.Bytes("copy", context.temp), nil); n != 4 || e != 0 {
+		t.Errorf("Send = %d, error %d", n, e)
+	}
+	if e := runtime.FileClose(copied); e != 0 {
+		t.Errorf("FileClose: error %d", e)
+	}
+	got, err := io.ReadAll(s, context.temp)
+	if err != nil || strings.FromBytes(got, context.temp) != "copy" {
+		t.Errorf("the other side reads %q, %v", got, err)
+	}
+}
+
+// TestCloseReadWakes: a thread that waits for something to read learns that another one has
+// ended the reading, of which WSAPoll says nothing.
+func TestCloseReadWakes(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	if err := c.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := thread.Start(func() cant {
+		var b [1]byte
+		_ = try c.Read(b[:])
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond) // so that it waits
+	if err := c.CloseRead(); err != nil {
+		t.Error(err)
+	}
+	if err := reader.Join(); err == nil || IsTimeout(err) {
+		t.Errorf("Read: %v, want its end", err)
+	}
+}

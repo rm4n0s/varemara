@@ -482,24 +482,26 @@ func TestUDPErrors(t *testing.T) {
 	defer free(large)
 	if _, err := c.WriteToUDP(large, &at); !routes.Fails(err) || !err.HasRoute(UDPConn.WriteToUDP->UDPConn.WriteTo->conn.WriteTo.Failed) {
 		t.Errorf("a packet that is too large: %v", err)
-	} else if text, _ := err.String("text"); text != "message too long" {
+	} else if text, _ := err.String("text"); !windows && text != "message too long" || text == "" {
 		t.Errorf("the text is %q", text)
 	}
 	c.Free()
-	// Nobody has the port now, and the system tells the sender.
-	d, err := DialUDP("udp4", nil, &at)
-	check(t, "DialUDP", err)
-	defer d.Free()
-	var b [1]byte
-	_, err = d.Write(b[:])
-	check(t, "Write", err)
-	if _, _, err := d.ReadFromUDP(b[:]); !routes.Fails(err) || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Failed) || !IsRefused(err) {
-		t.Errorf("ReadFromUDP: %v", err)
-	}
-	_, err = d.Write(b[:])
-	check(t, "Write", err)
-	if _, err := d.Read(b[:]); !(routes.Fails(err) && IsRefused(err)) {
-		t.Errorf("Read: %v", err)
+	if !windows { // where a socket for packets hears nothing of it, as in Go
+		// Nobody has the port now, and the system tells the sender.
+		d, err := DialUDP("udp4", nil, &at)
+		check(t, "DialUDP", err)
+		defer d.Free()
+		var b [1]byte
+		_, err = d.Write(b[:])
+		check(t, "Write", err)
+		if _, _, err := d.ReadFromUDP(b[:]); !routes.Fails(err) || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Failed) || !IsRefused(err) {
+			t.Errorf("ReadFromUDP: %v", err)
+		}
+		_, err = d.Write(b[:])
+		check(t, "Write", err)
+		if _, err := d.Read(b[:]); !(routes.Fails(err) && IsRefused(err)) {
+			t.Errorf("Read: %v", err)
+		}
 	}
 	if _, err := DialUDP("udp", nil, nil); !routes.Fails(err) || !err.HasRoute(DialUDP.MissingAddress) {
 		t.Error(err)
@@ -509,6 +511,9 @@ func TestUDPErrors(t *testing.T) {
 	}
 	if _, err := ListenPacket("tcp", ":0"); !routes.Fails(err) || err.Tag != parseNetwork.UnknownNetwork {
 		t.Error(err)
+	}
+	if windows {
+		return // the two of Refused are missing
 	}
 	routes.Done()
 }

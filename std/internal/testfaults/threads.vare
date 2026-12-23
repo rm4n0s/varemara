@@ -26,9 +26,9 @@ func threadBlock() uintptr {
 	return up(unsafe.Sizeof(thread.Thread{})) + up(runtime.MutexSize()) + runtime.CondSize()
 }
 
-// Alloc refuses a block that is as long as the one of a thread when Left of them were given.
+// Alloc refuses a block with the length and the alignment of the one of a thread when Left of them were given.
 func (a *Threads) Alloc(size, align uintptr) unsafe.Pointer {
-	if size == threadBlock() && atomic.AddInt32(&a.Left, -1) < 0 {
+	if size == threadBlock() && align == runtime.SyncAlign && atomic.AddInt32(&a.Left, -1) < 0 {
 		atomic.AddUint32(&a.Refused, 1)
 		return nil
 	}

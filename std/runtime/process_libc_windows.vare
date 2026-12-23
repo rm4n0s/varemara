@@ -1,35 +1,494 @@
 package runtime
 
-// Processes and pipes of Windows, and what Unix asks about users.
-// TODO(step 48.4): every function fails until then.
+import "unsafe"
 
+// Processes of Windows. A process there is started with one line of text,
+// which it splits itself into its arguments (NextArg), and is known by a handle: its
+// number belongs to it only while somebody has the handle. So the runtime keeps the
+// handles of the processes that this one started until they are waited for.
+
+// vet:borrow name
+// vet:borrow line
+// vet:borrow dir
+// vet:borrow info
+// vet:borrow process
+//
+//vare:import kernel32.dll CreateProcessW
+func winCreateProcess(name, line *uint16, process1, thread unsafe.Pointer, inherit int32, flags uint32, env unsafe.Pointer, dir *uint16, info *startupInfo, process *processInformation) int32
+
+//vare:import kernel32.dll GetCurrentProcess
+func winGetCurrentProcess() uintptr
+
+//vare:import kernel32.dll OpenProcess
+func winOpenProcess(access uint32, inherit int32, pid uint32) uintptr
+
+//vare:import kernel32.dll TerminateProcess
+func winTerminateProcess(h uintptr, code uint32) int32
+
+// vet:borrow code
+//
+//vare:import kernel32.dll GetExitCodeProcess
+func winGetExitCodeProcess(h uintptr, code *uint32) int32
+
+// vet:borrow created
+// vet:borrow ended
+// vet:borrow kernel
+// vet:borrow user
+//
+//vare:import kernel32.dll GetProcessTimes
+func winGetProcessTimes(h uintptr, created, ended, kernel, user *filetime) int32
+
+// vet:borrow size
+//
+//vare:import kernel32.dll InitializeProcThreadAttributeList
+func winInitializeAttributes(list unsafe.Pointer, count, flags uint32, size *uintptr) int32
+
+//vare:import kernel32.dll UpdateProcThreadAttribute
+func winUpdateAttribute(list unsafe.Pointer, flags uint32, attribute uintptr, value unsafe.Pointer, size uintptr, before, beforeSize unsafe.Pointer) int32
+
+//vare:import kernel32.dll DeleteProcThreadAttributeList
+func winDeleteAttributes(list unsafe.Pointer)
+
+// vet:borrow info
+//
+//vare:import ntdll.dll NtQueryInformationProcess
+func ntQueryInformationProcess(h uintptr, class uint32, info *[6]uintptr, size uint32, done unsafe.Pointer) uint32
+
+const (
+	createUnicodeEnvironment = 0x400
+	extendedStartupInfo      = 0x80000
+	useStdHandles            = 0x100
+	attributeHandleList      = 0x20002
+
+	processTerminate  = 0x1
+	processQuery      = 0x400
+	accessSynchronize = 0x100000
+
+	waitObject0 = 0
+	waitTimeout = 258
+
+	invalidParameter = 87 // ERROR_INVALID_PARAMETER: what OpenProcess says when there is no such process
+	notEnoughMemory  = 8  // ERROR_NOT_ENOUGH_MEMORY
+)
+
+// A child is a process that was started or is waited for.
+type child struct {
+	pid uint32
+	h   uintptr
+}
+
+// children has the processes whose handles are kept, in memory of the system.
+var children struct {
+	lock uintptr // an SRWLOCK
+	list unsafe.Pointer
+	n    int
+	room int
+}
+
+func childAt(i int) *child {
+	return (*child)(unsafe.Add(children.list, uintptr(i)*unsafe.Sizeof(child{})))
+}
+
+// keepChild keeps the handle for the process with the number.
+func keepChild(pid uint32, h uintptr) int {
+	winAcquireLock(unsafe.Pointer(&children.lock))
+	defer winReleaseLock(unsafe.Pointer(&children.lock))
+	if children.n == children.room {
+		room := children.room*2 + 8
+		size := unsafe.Sizeof(child{})
+		list := osAlloc(uintptr(room)*size, 8)
+		if list == nil {
+			return notEnoughMemory
+		}
+		if children.list != nil {
+			memMove(list, children.list, uintptr(children.n)*size)
+			osFree(children.list)
+		}
+		children.list, children.room = list, room
+	}
+	*childAt(children.n) = child{pid, h}
+	children.n++
+	return 0
+}
+
+// childHandle returns the handle that is kept for the process, 0 for none. With take
+// it is the caller's afterwards. A number can have been given to a second process
+// before the first one was waited for by the thread that still knows it only when the
+// handle was taken, so the first in the list is the only one.
+func childHandle(pid uint32, take bool) uintptr {
+	winAcquireLock(unsafe.Pointer(&children.lock))
+	defer winReleaseLock(unsafe.Pointer(&children.lock))
+	for i := 0; i < children.n; i++ {
+		c := childAt(i)
+		if c.pid != pid {
+			continue
+		}
+		h := c.h
+		if take {
+			children.n--
+			*c = *childAt(children.n)
+		}
+		return h
+	}
+	return 0
+}
+
+// ProcessForget gives back what is kept for a process that is not waited for. Only
+// Windows keeps something.
+func ProcessForget(pid int) {
+	if h := childHandle(uint32(pid), true); h != 0 {
+		winCloseHandle(h)
+	}
+}
+
+// EscapeArg writes the argument, the n bytes at s, into buf, when that is not nil, the
+// way a command line has it, so that NextArg reads it again, and returns how long that
+// is: at most 2*n+2. It is Go's syscall.EscapeArg.
+//
+//   - every back slash (\) is doubled, but only if immediately
+//     followed by double quote (");
+//   - every double quote (") is escaped by back slash (\);
+//   - finally, s is wrapped with double quotes (arg -> "arg"),
+//     but only if there is space or tab inside s, or nothing.
+//
+// vet:borrow s
+// vet:borrow buf
+func EscapeArg(s *byte, n int, buf *byte) (length int) {
+	put := func(c byte) {
+		if buf != nil {
+			*(*byte)(unsafe.Add(unsafe.Pointer(buf), length)) = c
+		}
+		length++
+	}
+	at := func(i int) byte { return *(*byte)(unsafe.Add(unsafe.Pointer(s), i)) }
+	quoted := n == 0
+	for i := 0; i < n; i++ {
+		quoted = quoted || at(i) == ' ' || at(i) == '\t'
+	}
+	if quoted {
+		put('"')
+	}
+	slashes := 0
+	for i := 0; i < n; i++ {
+		c := at(i)
+		switch c {
+		case '\\':
+			slashes++
+		case '"':
+			for ; slashes > 0; slashes-- {
+				put('\\')
+			}
+			put('\\')
+		default:
+			slashes = 0
+		}
+		put(c)
+	}
+	if quoted {
+		for ; slashes > 0; slashes-- {
+			put('\\')
+		}
+		put('"')
+	}
+	return length
+}
+
+// cstringLen returns the length of a string that ends with a zero byte.
+//
+// vet:borrow p
+func cstringLen(p *byte) int {
+	n := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
+		n++
+	}
+	return n
+}
+
+// vet:borrow list
+func stringAt(list **byte, i int) *byte {
+	if list == nil {
+		return nil
+	}
+	return *(**byte)(unsafe.Add(unsafe.Pointer(list), uintptr(i)*unsafe.Sizeof(list)))
+}
+
+// commandLine makes the line of the arguments, for osFree: nil without memory.
+//
+// vet:borrow argv
+func commandLine(argv **byte) *uint16 {
+	size := 1
+	for i := 0; stringAt(argv, i) != nil; i++ {
+		arg := stringAt(argv, i)
+		size += EscapeArg(arg, cstringLen(arg), nil) + 1
+	}
+	text := (*byte)(osAlloc(uintptr(size), 1))
+	if text == nil {
+		return nil
+	}
+	n := 0
+	for i := 0; stringAt(argv, i) != nil; i++ {
+		arg := stringAt(argv, i)
+		if n > 0 {
+			*(*byte)(unsafe.Add(unsafe.Pointer(text), n)) = ' '
+			n++
+		}
+		n += EscapeArg(arg, cstringLen(arg), (*byte)(unsafe.Add(unsafe.Pointer(text), n)))
+	}
+	*(*byte)(unsafe.Add(unsafe.Pointer(text), n)) = 0
+	line := wide(text)
+	osFree(unsafe.Pointer(text))
+	return line
+}
+
+// variableBefore reports whether the variable a stands before b in an environment,
+// which Windows wants in the order of the names, where capital and small letters are
+// the same.
+//
+// vet:borrow a
+// vet:borrow b
+func variableBefore(a, b *byte) bool {
+	for i := 0; ; i++ {
+		x, y := *(*byte)(unsafe.Add(unsafe.Pointer(a), i)), *(*byte)(unsafe.Add(unsafe.Pointer(b), i))
+		if x == '=' && i > 0 {
+			x = 0
+		}
+		if y == '=' && i > 0 {
+			y = 0
+		}
+		x, y = upperByte(x), upperByte(y)
+		if x != y || x == 0 {
+			return x < y
+		}
+	}
+}
+
+// environmentBlock makes the block of the variables, for osFree: nil without memory.
+//
+// vet:borrow envp
+func environmentBlock(envp **byte) unsafe.Pointer {
+	const word = unsafe.Sizeof(uintptr(0))
+	n, size := 0, 2
+	for ; stringAt(envp, n) != nil; n++ {
+		size += cstringLen(stringAt(envp, n)) + 1 // a byte is one unit at most
+	}
+	order := osAlloc(uintptr(n+1)*word, word)
+	if order == nil {
+		return nil
+	}
+	list := (**byte)(order)
+	for i := 0; i < n; i++ { // a sort by insertion: the variables are few, and sorted most often
+		v, at := stringAt(envp, i), i
+		for ; at > 0 && variableBefore(v, stringAt(list, at-1)); at-- {
+			*(**byte)(unsafe.Add(order, uintptr(at)*word)) = stringAt(list, at-1)
+		}
+		*(**byte)(unsafe.Add(order, uintptr(at)*word)) = v
+	}
+	block := osAlloc(uintptr(2*size), 2) // zero, so there is an end behind each, and behind all
+	if block != nil {
+		out := block
+		for i := 0; i < n; i++ {
+			v := stringAt(list, i)
+			out = unsafe.Add(out, 2*(UTF16From(v, cstringLen(v), (*uint16)(out))+1))
+		}
+	}
+	osFree(order)
+	return block
+}
+
+// fdAfter returns which descriptor of this process is the descriptor fd of the new one
+// once the operations are done, one after the other, as Unix does them: -1 for none.
+func fdAfter(ops []SpawnOp, fd int32) int32 {
+	for i := len(ops) - 1; i >= 0 && fd >= 0; i-- {
+		if ops[i].To == fd {
+			fd = ops[i].From
+		}
+	}
+	return fd
+}
+
+// osSpawn starts the program. Of the descriptors a process of Windows gets the three
+// streams alone.
+//
 // vet:borrow path
 // vet:borrow argv
 // vet:borrow envp
 // vet:borrow dir
 // vet:borrow ops
-func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) { return 0, ENOSYS }
+func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
+	self := winGetCurrentProcess()
+	var streams, inherited [3]uintptr
+	count, e := 0, 0
+	for i := range streams {
+		fd := fdAfter(ops, int32(i))
+		if fd < 0 {
+			continue
+		}
+		if winDuplicateHandle(self, handleOf(fd), self, &streams[i], 0, 1, duplicateSameAccess) == 0 {
+			e = errno()
+			break
+		}
+		inherited[count] = streams[i]
+		count++
+	}
+	pid := 0
+	if e == 0 {
+		pid, e = spawn(path, argv, envp, dir, &streams, &inherited, count)
+	}
+	for i := 0; i < count; i++ {
+		winCloseHandle(inherited[i])
+	}
+	return pid, e
+}
 
-func osAwait(pid int32) int { return ENOSYS }
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow streams
+// vet:borrow inherited
+func spawn(path *byte, argv, envp **byte, dir *byte, streams, inherited *[3]uintptr, count int) (pid, e int) {
+	name, line, env := wide(path), commandLine(argv), environmentBlock(envp)
+	where := (*uint16)(nil)
+	if dir != nil {
+		where = wide(dir)
+	}
+	var attributes [128]byte // PROC_THREAD_ATTRIBUTE_LIST for one attribute has 48
+	size := unsafe.Sizeof(attributes)
+	list := unsafe.Pointer(&attributes)
+	info := startupInfo{size: uint32(unsafe.Sizeof(startupInfo{})), flags: useStdHandles, streams: *streams, attributes: list}
+	switch {
+	case name == nil || line == nil || env == nil || dir != nil && where == nil:
+		e = notEnoughMemory
+	case winInitializeAttributes(list, 1, 0, &size) == 0:
+		e = errno()
+	default:
+		// The process inherits these handles alone, and not those that another thread is
+		// just handing to a process of its own.
+		if count > 0 && winUpdateAttribute(list, 0, attributeHandleList, unsafe.Pointer(inherited), uintptr(count)*unsafe.Sizeof(uintptr(0)), nil, nil) == 0 {
+			e = errno()
+		}
+		var made processInformation
+		if e == 0 && winCreateProcess(name, line, nil, nil, int32(min(count, 1)), createUnicodeEnvironment|extendedStartupInfo, env, where, &info, &made) == 0 {
+			e = errno()
+		}
+		if e == 0 {
+			winCloseHandle(made.thread)
+			if e = keepChild(made.pid, made.process); e != 0 {
+				winTerminateProcess(made.process, 1)
+				winCloseHandle(made.process)
+			}
+		}
+		pid = int(made.pid)
+		winDeleteAttributes(list)
+	}
+	for _, p := range [4]unsafe.Pointer{unsafe.Pointer(name), unsafe.Pointer(line), env, unsafe.Pointer(where)} {
+		if p != nil {
+			osFree(p)
+		}
+	}
+	return pid, e
+}
 
+// osAwait waits for any process, also one that this program did not start: its handle
+// is kept from here on, so that its number stays its own until osWait4.
+func osAwait(pid int32) int {
+	h := childHandle(uint32(pid), false)
+	if h == 0 {
+		h = winOpenProcess(processQuery|accessSynchronize, 0, uint32(pid))
+		if h == 0 {
+			if e := errno(); e != invalidParameter {
+				return e
+			}
+			return ECHILD
+		}
+		if e := keepChild(uint32(pid), h); e != 0 {
+			winCloseHandle(h)
+			return e
+		}
+	}
+	if winWaitForSingleObject(h, forEver) != waitObject0 {
+		return errno()
+	}
+	return 0
+}
+
+// osWait4 gives the exit code of the process as its status, all 32 bits of it: there is
+// no signal that could have ended it.
+//
 // vet:borrow status
 // vet:borrow usage
-func osWait4(pid int32, status *int32, usage *Usage) int { return ENOSYS }
+func osWait4(pid int32, status *int32, usage *Usage) int {
+	if e := osAwait(pid); e != 0 {
+		return e
+	}
+	h := childHandle(uint32(pid), true)
+	if h == 0 {
+		return ECHILD // another thread was faster
+	}
+	e, code := 0, uint32(0)
+	if winGetExitCodeProcess(h, &code) == 0 {
+		e = errno()
+	}
+	*status = int32(code)
+	var created, ended, kernel, user filetime
+	if e == 0 && usage != nil && winGetProcessTimes(h, &created, &ended, &kernel, &user) != 0 {
+		usage.UserSec, usage.UserUsec = secondsOf(user)
+		usage.SystemSec, usage.SystemUsec = secondsOf(kernel)
+	}
+	winCloseHandle(h)
+	return e
+}
 
-func osKill(pid, signal int32) int { return ENOSYS }
+// secondsOf splits a length of time in steps of 100 nanoseconds.
+func secondsOf(t filetime) (sec, usec int64) {
+	n := int64(uint64(t.high)<<32 | uint64(t.low))
+	return n / 10000000, n % 10000000 / 10
+}
 
-func osGetppid() int { return 0 }
+// osKill ends the process for SIGKILL, with the exit code 1 as Go does it. The signal
+// 0 asks whether the process is there, as on Unix. Windows has no other.
+func osKill(pid, signal int32) int {
+	if signal != SIGKILL && signal != 0 {
+		return EWINDOWS
+	}
+	h := winOpenProcess(processTerminate|accessSynchronize, 0, uint32(pid))
+	if h == 0 {
+		if e := errno(); e != invalidParameter {
+			return e
+		}
+		return ESRCH
+	}
+	e := 0
+	if winWaitForSingleObject(h, 0) != waitTimeout {
+		e = ESRCH // it has ended, and somebody still has a handle of it
+	} else if signal == SIGKILL && winTerminateProcess(h, 1) == 0 {
+		e = errno()
+	}
+	winCloseHandle(h)
+	return e
+}
 
+func osGetppid() int {
+	var info [6]uintptr // PROCESS_BASIC_INFORMATION
+	if ntQueryInformationProcess(winGetCurrentProcess(), 0, &info, uint32(unsafe.Sizeof(info)), nil) != 0 {
+		return 0
+	}
+	return int(uint32(info[5]))
+}
+
+// osExecutable: there is no such question. Which files are programs is a matter of
+// their names (os/exec).
+//
 // vet:borrow path
 func osExecutable(path *byte) int { return ENOSYS }
 
-// vet:borrow fds
-func osPoll(fds *PollFD, n int, ms int32) (int, int) { return 0, ENOSYS }
-
+// Users of Windows have no numbers.
 func osUserID(which int) int { return -1 }
 
 // vet:borrow list
 func osGetgroups(list *uint32, n int32) (int, int) { return 0, EWINDOWS }
 
+// osUname: the package os asks for the name of the machine with GetComputerNameExW.
+//
 // vet:borrow name
 func osUname(name *utsname) int { return ENOSYS }

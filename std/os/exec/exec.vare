@@ -355,6 +355,17 @@ func CommandIn(a mem.Allocator, name string, arg ...string) Cmd {
 			cmd.path = lp
 			cmd.Path = lp
 		}
+	} else if windows && filepath.IsAbs(name) {
+		// We may need to add a filename extension from PATHEXT
+		// or verify an extension that is already present.
+		// Since the path is absolute, its extension should be unambiguous
+		// and independent of cmd.Dir, and we can go ahead and look it up now.
+		// (Start does it again: Go keeps what is found.)
+		lp, err := lookExtensions(name, "", a)
+		cmd.Err = err
+		if err == nil {
+			strings.Free(lp, a)
+		}
 	}
 	return cmd //vare:vet-ignore copylock the Cmd is new and goes to the caller whole: no other copy holds its lock
 }
@@ -1145,7 +1156,7 @@ func (c *Cmd) environ(a mem.Allocator) (env []string, ok bool) {
 		own := os.Environ()
 		defer free(own)
 		all = append(all, own...)
-		if c.Dir != "" {
+		if c.Dir != "" && !windows { // which does not use the variable PWD
 			// On POSIX platforms, PWD represents “an absolute pathname of the
 			// current working directory.” Since we are changing the working
 			// directory for the command, we should also update PWD to reflect that.
@@ -1160,6 +1171,12 @@ func (c *Cmd) environ(a mem.Allocator) (env []string, ok bool) {
 				all = append(all, pwd)
 			}
 		}
+	}
+	if windows && !hasSystemRoot(all[:]) {
+		// Go's addCriticalEnv: a variable that is required (or at least almost always
+		// required) on the operating system.
+		pwd = strings.Concat(context.allocator, "SYSTEMROOT=", os.Getenv("SYSTEMROOT"))
+		all = append(all, pwd)
 	}
 	n, ok := dedupEnv(all[:])
 	// A Dir with a zero byte: dedupEnv has taken PWD out, as Go's does.
@@ -1197,6 +1214,22 @@ func (c *Cmd) Environ(a mem.Allocator = context.allocator) []string {
 	env, _ := c.environ(a)
 	return env
 }
+
+// hasKey reports whether one of the variables has the key, or it in other letters.
+//
+// vet:borrow env
+// vet:borrow key
+func hasKey(env []string, key string) bool {
+	for _, kv := range env {
+		if len(kv) > len(key) && kv[len(key)] == '=' && strings.EqualFold(kv[:len(key)], key) {
+			return true
+		}
+	}
+	return false
+}
+
+// vet:borrow env
+func hasSystemRoot(env []string) bool { return hasKey(env, "SYSTEMROOT") }
 
 // dedupEnv takes the duplicates out of env, in favor of
 // later values, and returns how many entries are left.
@@ -1236,10 +1269,17 @@ func dedupEnv(env []string) (n int, ok bool) {
 			continue
 		}
 		key := kv[:k]
-		if saw[key] {
-			continue
+		if windows {
+			// where the case of keys is ignored
+			if hasKey(env[at:], key) {
+				continue
+			}
+		} else {
+			if saw[key] {
+				continue
+			}
+			saw[key] = true
 		}
-		saw[key] = true
 		at--
 		env[at] = kv
 	}

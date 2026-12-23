@@ -2995,6 +2995,10 @@ The numbers of the system (the flags of `open`, the error numbers, the shape of 
 - The local time zone is made of what Windows says of it, with Go's abbreviations. Windows has no database of time zones: `time.LoadLocation` finds a zone by its name where `ZONEINFO` says, and fails otherwise.<!--VR-3431 c-->
 - The command line is one text, which the start of the program splits into `os.Args` by Go's rules for quotes and backslashes.<!--VR-3432 c--> In the names of variables capital letters and small ones are the same, for `os.Getenv` and for `os.Setenv`.<!--VR-3433 c-->
 - A program that has a console sets both of its pages to UTF-8 (65001) when it starts, and leaves them so.<!--VR-3434 c-->
+- The events of the console are signals: Ctrl-C and Ctrl-Break are `os.Interrupt`, the end of the console, of the session or of the machine is `os.SIGTERM`. A program that asked for the second with `signal.Notify` runs on until it ends by itself or Windows ends it. No other signal ever comes.<!--VR-3435 c-->
+- Sockets are those of Windows; of the ones with a path there are streams alone (`unix`). Names of hosts are looked up by the client of `net`, as on every system: with the name servers of the adapters and the file `hosts` of Windows.<!--VR-3436 c-->
+- `os.StartProcess` writes the arguments as one line that a program splits into the same ones again (Go's rules). A process inherits its three streams and nothing else, its exit code has 32 bits, and it can be killed but gets no other signal.<!--VR-3437 c-->
+- The roots of `crypto/x509` are the certificates of the store `ROOT` of the system; the package verifies the chain itself.<!--VR-3438 c-->
 - Clocks have the steps of 100 nanoseconds that Windows has, and a thread that waits for a word waits in the system (`WaitOnAddress`).<!--no rule-->
 
 ### 23.3 A library for an app

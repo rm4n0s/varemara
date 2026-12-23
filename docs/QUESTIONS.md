@@ -8905,3 +8905,18 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **`filepath.Abs` and `EvalSymlinks` have one tag more on Windows** (`Failed`), for what the system refuses.
 
 **If you choose otherwise.** `osInit` in `std/runtime/memory_libc_windows.vare` sets the page.
+
+## 1604. Network, processes, certificates and signals of Windows (2026-12-23, step 48.4)
+
+**The question.** Step 48.4 names the functions of Go to read. In four places Go uses something that this library does not have (a completion port, the system's own resolver and verifier), and Wine lacks some of them.
+
+**What I chose.**
+- **A thread that waits for a socket waits in `WSAPoll`,** as on Unix it does in `poll`; a completion port wants a buffer that lives after the call. For a connection that is refused `select` is asked too, since `WSAPoll` did not report that before Windows 10 2004. A pipe cannot be waited for at all: whether something is in it is asked every few milliseconds (`PeekNamedPipe`), and there is always room for a write, which then blocks.
+- **Names are looked up by the client of this package,** with the servers of the adapters, and not by `GetAddrInfoW`: the same code, tags and time limits as on every system. What only Windows itself finds (NetBIOS, LLMNR, a name server of a VPN with rules of its own) is not found.
+- **The roots are the store `ROOT`, and this package verifies the chain.** Windows fetches a root only when a program lets Windows verify a chain that needs it, so on a fresh machine a root can be missing that a browser would find. The other way, Go's, would give another verifier with other errors on one system. `SSL_CERT_FILE` and `SSL_CERT_DIR` are honoured, which Go does not do on Windows.
+- **A message that is longer than the buffer** gives what fits, without an error, as on Unix; Go gives `WSAEMSGSIZE` beside the bytes, and here a read returns bytes or an error.
+- **A send of more than 128 KB is made in parts.** Under Wine a socket that does not block takes a send of any length, and a deadline would never pass.
+- **`os/signal` is there for the events of the console,** Go's way: Ctrl-C and Ctrl-Break are `os.Interrupt`, the end of the console `os.SIGTERM`. The tests call the function that Windows would call, for a program of Varemara starts no process in a group of its own, to which Ctrl-Break could be sent.
+- **`Process.Signal`** knows `Kill` and the question 0; the others fail with `EWINDOWS`, as in Go.
+
+**If you choose otherwise.** `std/runtime/{net,process}_libc_windows.vare` are the layer, and `signal_libc_windows.vare` has the events; `std/net/sys_windows.vare` and `std/crypto/x509/root_windows.vare` the parts of the packages.

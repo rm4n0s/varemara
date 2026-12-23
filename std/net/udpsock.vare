@@ -464,7 +464,6 @@ func (c *UDPConn) join(group IP, index int) cant {
 	level, through, loop, add := runtime.IPPROTO_IP, runtime.IP_MULTICAST_IF, runtime.IP_MULTICAST_LOOP, runtime.IP_ADD_MEMBERSHIP
 	// struct ip_mreqn: the group, an address of the interface, its number.
 	member := ipMreqn{index: int32(index)}
-	which, size := unsafe.Pointer(&member), int(unsafe.Sizeof(member))
 	ip4 := group.To4()
 	for i, b := range ip4.Bytes() {
 		member.group[i] = b
@@ -478,9 +477,11 @@ func (c *UDPConn) join(group IP, index int) cant {
 	e := 0
 	open := c.conn.fd.Control(func(fd int) {
 		if index != 0 {
-			e = runtime.Setsockopt(fd, level, through, which, size)
 			if ip4.n == 0 {
 				e = runtime.Setsockopt(fd, level, through, unsafe.Pointer(&number), 4)
+			} else {
+				which, size := throughOf(&member)
+				e = runtime.Setsockopt(fd, level, through, which, size)
 			}
 		}
 		if e == 0 {
@@ -489,6 +490,7 @@ func (c *UDPConn) join(group IP, index int) cant {
 		if e == 0 && ip4.n == 0 {
 			e = runtime.Setsockopt(fd, level, add, unsafe.Pointer(&member6), int(unsafe.Sizeof(member6)))
 		} else if e == 0 {
+			which, size := memberOf(&member)
 			e = runtime.Setsockopt(fd, level, add, which, size)
 		}
 	})

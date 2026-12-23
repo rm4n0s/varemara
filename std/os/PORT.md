@@ -126,6 +126,13 @@ What differs from Unix, as in Go:
 
 The arguments of the program are split from the command line in the way of Go's `commandLineToArgv` (`runtime.NextArg`, in `env_libc_windows.vare`). For the names of variables capital letters and small ones are the same: `Setenv("Path", ...)` sets the variable `PATH`; the letters of ASCII are compared here and other ones by the system (`CompareStringOrdinal`). A name may start with an equals sign: `=C:` is the current directory of a disk. `Environ` gives those too, as Go's does.
 
+Processes (`exec_windows.vare`, and `process_libc_windows.vare` of the runtime, after `os/exec_windows.go` and `syscall/exec_windows.go`):
+
+- The arguments become one line with Go's `EscapeArg`, and a program is looked for relative to `Dir`, as in Go. A process gets its three streams and no other file: `Files` with a fourth is `Failed` with `EWINDOWS`, as Go's `StartProcess` says. The process inherits its streams alone (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), so two threads can start processes at once.
+- `ProcessState.ExitCode` is all 32 bits of the exit code, `Signal` is 0, and `String` writes a code from 65536 on as a hexadecimal number.
+- `Process.Signal` knows `Kill`, which ends the process with the exit code 1, and 0, which asks whether it runs; every other signal is `Failed` with `EWINDOWS`.
+- A program without an extension is not completed here but in `os/exec`, as in Go.
+
 What differs from Go on Windows:
 
 - `File.ReadDir` with `n > 0` asks the system for no more entries than are wanted (`runtime.DirRoom`), since Windows gives an entry of an open directory once and a `File` has no buffer; Go keeps the rest in one.
@@ -357,6 +364,6 @@ Added, 25 tests (before step 41.10): `os_test.vare` has `TestWriteWritten` (a pi
 
 Added by the review of the library (M30), 2 tests: `root_test.vare` has `TestRootReadDirWithoutSearch` (a directory that may be read and not searched: the error of the entry, as in Go) and `tags_test.vare` `TestDirEntryNumber` (a file with the number 0 is an entry).
 
-For Windows, `args_windows_test.vare` (`TestCmdArgs`, with the cases of Go's test and of `testCommandLineArgs`, and `TestVariablesWindows`), and `file_windows_test.vare`: `TestChownWindows`, `TestSplitPathWindows` (the cases of Go's `TestSplitPath`), `TestReadDirParts`, `TestPositions`, `TestVolumeRelativeSymlink` (after `TestStatRelativeSymlink`), `TestRemoveReadOnly` and `TestRootQuestionMark`. The tests that count descriptors count the handles of the process there (`GetProcessHandleCount`), and under Wine, which does not say how many they are, look at the number of the next one. Of `os_windows_test.go` the tests of junctions and mount points (they start `mklink`), of long paths by themselves, of the console and of `syscall` are not here.
+For Windows, `exec_windows_test.vare` (`TestStartProcessWindows`, `TestKillWindows`, `TestExitCodeWindows`, `TestReleaseWindows`, `TestStartProcessFails`, `TestProgramName` and `TestEscapeArg`), `args_windows_test.vare` (`TestCmdArgs`, with the cases of Go's test and of `testCommandLineArgs`, and `TestVariablesWindows`), and `file_windows_test.vare`: `TestChownWindows`, `TestSplitPathWindows` (the cases of Go's `TestSplitPath`), `TestReadDirParts`, `TestPositions`, `TestVolumeRelativeSymlink` (after `TestStatRelativeSymlink`), `TestRemoveReadOnly` and `TestRootQuestionMark`. The tests that count descriptors count the handles of the process there (`GetProcessHandleCount`), and under Wine, which does not say how many they are, look at the number of the next one. Of `os_windows_test.go` the tests of junctions and mount points (they start `mklink`), of long paths by themselves, of the console and of `syscall` are not here.
 
 Two programs: `testdata/run/11.15-os` prints what a session with files gives (create, write, read, seek, stat, rename, a directory with its entries, the errors with their metadata, the environment, the arguments) and is compared with the same program in Go, line by line; `testdata/run/11.15-exit` ends with `os.Exit(3)` after a line of output, and its deferred call does not run.

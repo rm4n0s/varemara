@@ -71,6 +71,16 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 - A name that must not be asked for (`.onion`) is `NoSuchHost`. In Go it is an empty list without an error for an address.
 - The ID of a query comes from the system (`getrandom`).
 
+**On Windows** the sockets are those of `ws2_32.dll` (`std/runtime/net_libc_windows.vare`), which do not block; a thread that waits does so in `WSAPoll`, where Go has a completion port. `sys_windows.vare` has what the package has of its own there, after `dnsconfig_windows.go`, `hook_windows.go`, `sockopt_windows.go` and `sockoptip_windows.go`:
+
+- Names are looked up by the client of this package (`dnsclient.vare`), whose servers are those of the adapters that are up (`GetAdaptersAddresses`, Go's `dnsReadConfig` for Windows); the files are `%SystemRoot%\System32\drivers\etc\hosts` and `services`. Go asks `GetAddrInfoW` and `DnsQuery` unless a program sets `PreferGo`. So a name that only Windows itself can find (by NetBIOS or LLMNR) is not found.
+- A listener does not get `SO_REUSEADDR`, as in Go: on Windows another program could take its port.
+- Of the sockets of Unix Windows has the streams (`unix`), from its release 1803 on; `unixgram` and `unixpacket` are `Failed`. `WriteMsgUnix` hands no descriptor over.
+- A write of less than what a socket has room for never waits; a write of more is made in parts of 128 KB, each of which waits (Go gives the whole to the system).
+- The error of a message that is longer than the buffer (`WSAEMSGSIZE`) is no error here: the rest is lost, as on Unix.
+
+Under Wine 11.23 every test of the package runs but those that Windows itself does not have. `sys_windows_test.vare` has `TestLingerWindows` and `TestLongWriteWindows`, for the struct and the parts above.
+
 ## Left out
 
 | What | Why |

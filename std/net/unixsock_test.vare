@@ -10,6 +10,7 @@ package net
 import (
 	"cancel"
 	"internal/testroutes"
+	"internal/testsys"
 	"mem"
 	"os"
 	"path/filepath"
@@ -27,8 +28,16 @@ func testDir(t *testing.T) string {
 }
 
 func removeDir(dir string) {
-	_ = os.RemoveAll(dir)
+	if dir != "" {
+		_ = os.RemoveAll(dir)
+	}
 	strings.Free(dir)
+}
+
+// systemHas reports whether the system has a kind of Unix sockets: Windows has the
+// streams alone.
+func systemHas(network string) bool {
+	return !windows || network != "unixgram" && network != "unixpacket"
 }
 
 func in(dir, name string) string { return filepath.JoinIn(context.temp, dir, name) }
@@ -41,6 +50,9 @@ func exists(name string) bool {
 // A thread that waits for another thread's read of the same socket looks at its
 // own token.
 func TestUnixCancelBehindAnother(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	routes := testroutes.Of(t,
 		UnixConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded,
 		UnixConn.ReadFromUnix->UnixConn.ReadFrom->conn.ReadFrom->Check.DeadlineExceeded,
@@ -101,6 +113,9 @@ func TestResolveUnixAddr(t *testing.T) {
 }
 
 func TestReadUnixgramWithUnnamedSocket(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	addr := UnixAddr{in(dir, "s"), "unixgram"}
@@ -142,6 +157,9 @@ func TestReadUnixgramWithUnnamedSocket(t *testing.T) {
 }
 
 func TestUnixgramWrite(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	routes := testroutes.Of(t,
 		UnixConn.Write->conn.Write.Failed,
 		UnixConn.WriteMsgUnix->conn.WriteTo.WriteToConnected,
@@ -217,6 +235,9 @@ func TestUnixConnLocalAndRemoteNames(t *testing.T) {
 	dir := testDir(t)
 	defer removeDir(dir)
 	for _, network := range []string{"unix", "unixpacket", "unixgram"} {
+		if !systemHas(network) {
+			continue
+		}
 		for _, local := range []string{"", "local"} {
 			ta := UnixAddr{in(dir, "server"), network}
 			la := UnixAddr{"", network}
@@ -258,7 +279,7 @@ func TestUnixConnLocalAndRemoteNames(t *testing.T) {
 				if n, err := s.Read(b[:]); n != 35 || err != nil {
 					t.Errorf("Read = %d, %v", n, err)
 				}
-				if *s.LocalAddr().(*UnixAddr) != ta || *s.RemoteAddr().(*UnixAddr) != la {
+				if *s.LocalAddr().(*UnixAddr) != ta || *s.RemoteAddr().(*UnixAddr) != la && !testsys.Wine() { // which does not know the name
 					t.Errorf("the other side: the names are %v, %v", s.LocalAddr(), s.RemoteAddr())
 				}
 				s.Free()
@@ -312,7 +333,11 @@ func TestUnixUnlink(t *testing.T) {
 		check(t, "Remove", err)
 	}
 	// Free alone closes and removes.
-	l, err := Listen("unixpacket", name)
+	network := "unix"
+	if systemHas("unixpacket") {
+		network = "unixpacket"
+	}
+	l, err := Listen(network, name)
 	check(t, "Listen", err)
 	l.Free()
 	if exists(name) {
@@ -325,6 +350,9 @@ func TestUnixConnReadEOF(t *testing.T) {
 	dir := testDir(t)
 	defer removeDir(dir)
 	for _, network := range []string{"unix", "unixpacket"} {
+		if !systemHas(network) {
+			continue
+		}
 		addr := UnixAddr{in(dir, "sock"), network}
 		l, err := ListenUnix(network, &addr)
 		check(t, "ListenUnix", err)
@@ -353,6 +381,10 @@ func TestUnixConnReadEOF(t *testing.T) {
 // A descriptor goes with a message to the other side: the structure cmsghdr with
 // SCM_RIGHTS, which a program writes by itself.
 func TestUnixRights(t *testing.T) {
+	if windows {
+		t.Log("not on Windows: a socket gives no descriptor to another program")
+		return
+	}
 	dir := testDir(t)
 	defer removeDir(dir)
 	addr := UnixAddr{in(dir, "sock"), "unix"}
@@ -370,7 +402,7 @@ func TestUnixRights(t *testing.T) {
 	defer file.Free()
 	// The length is a word, then level and type, then the descriptor.
 	var out, got [24]byte
-	out[0], out[8], out[12] = 20, runtime.SOL_SOCKET, 1
+	out[0], out[8], out[12] = 20, runtime.SOL_SOCKET&0xff, 1
 	err = file.Control(func(fd int) { out[16] = byte(fd) })
 	check(t, "Control", err)
 	n, oobn, err := c.WriteMsgUnix(nil, out[:], nil)
@@ -417,7 +449,11 @@ func TestUnixErrors(t *testing.T) {
 	defer removeDir(dir)
 	name := in(dir, "s")
 	addr := UnixAddr{name, "unix"}
-	if _, err := Dial("unix", name); !routes.Fails(err) || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist) {
+	if _, err := Dial("unix", name); windows {
+		if err == nil { // Windows has several numbers for it, none of which says that there is no file
+			t.Error("a connection with nobody")
+		}
+	} else if !routes.Fails(err) || !err.HasRoute(Dial->Dialer.Dial->Dialer.dialUnix->openSocket.NotExist) {
 		t.Error(err)
 	}
 	if _, err := DialUnix("unix", nil, nil); !routes.Fails(err) || !err.HasRoute(DialUnix->Dialer.dialUnix.MissingAddress) {
@@ -455,10 +491,16 @@ func TestUnixErrors(t *testing.T) {
 	if _, err := d.Dial("unix", name); !routes.Fails(err) || err.Tag != Dialer.Dial.MismatchedLocalAddr {
 		t.Error(err)
 	}
+	if windows {
+		return // NotExist is missing
+	}
 	routes.Done()
 }
 
 func TestUnixgramAutobind(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	laddr := UnixAddr{Name: "", Net: "unixgram"}
 	c1, err := ListenUnixgram("unixgram", &laddr)
 	check(t, "ListenUnixgram", err)
@@ -483,6 +525,9 @@ func TestUnixgramAutobind(t *testing.T) {
 
 // Names in no directory that have the most bytes that there can be.
 func TestUnixAbstractLongName(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	for _, first := range []byte{0, '@'} {
 		var name [108]byte
 		copy(name[:], temp("@abstract_test_of_varemara"))
@@ -503,6 +548,9 @@ func TestUnixAbstractLongName(t *testing.T) {
 }
 
 func TestUnixAllocs(t *testing.T) {
+	if !systemHas("unixgram") {
+		return
+	}
 	addr := UnixAddr{"", "unixgram"}
 	c, err := ListenUnixgram("unixgram", &addr)
 	check(t, "ListenUnixgram", err)
@@ -533,6 +581,9 @@ func TestUnixRoutes(t *testing.T) {
 	large := make([]byte, 1<<20)
 	defer free(large)
 	for _, network := range []string{"unix", "unixpacket"} {
+		if !systemHas(network) {
+			continue
+		}
 		at := UnixAddr{in(dir, network), network}
 		l, err := ListenUnix(network, &at)
 		check(t, "ListenUnix", err)

@@ -19,15 +19,10 @@ import (
 	"unsafe"
 )
 
-// The files of the system.
-const (
-	hostsPath    = "/etc/hosts"
-	configPath   = "/etc/resolv.conf"
-	servicesPath = "/etc/services"
-)
-
 // A Resolver looks up names and numbers: in /etc/hosts first, and then it asks the
-// servers of /etc/resolv.conf.
+// servers of /etc/resolv.conf. On Windows it reads the file
+// %SystemRoot%\System32\drivers\etc\hosts, and asks the servers that the network
+// interfaces have.
 //
 // A nil *Resolver is equivalent to a zero Resolver.
 type Resolver struct {
@@ -71,7 +66,7 @@ func (r *Resolver) hostsFile() string {
 	if r != nil && r.hosts != "" {
 		return r.hosts
 	}
-	return hostsPath
+	return hostsPath()
 }
 
 func (r *Resolver) readConfig() dnsConfig {
@@ -418,7 +413,7 @@ func LookupPort(network, service string) (port int) cant InvalidPort, UnknownPor
 		}
 		for _, net := range []string{"tcp", "udp"} {
 			if port == 0 && (network == "ip" || network == "" || strings.HasPrefix(network, net)) {
-				port = lookupServiceFile(servicesPath, net, service)
+				port = lookupServiceFile(servicesPath(), net, service)
 			}
 		}
 		if port == 0 {

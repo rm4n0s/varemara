@@ -1,0 +1,83 @@
+// Written after Go 1.27.3, src/crypto/x509/root_windows.go, which gives a chain to the
+// system to verify; here the certificates of the system's store are read, and the chain
+// is verified by this package, as on every other system.
+
+package x509
+
+import (
+	"internal/errno"
+	"mem"
+	"strings"
+	"unsafe"
+)
+
+// windows says whether the program is one for Windows.
+const windows = true
+
+// The roots are in no file, unless SSL_CERT_FILE or SSL_CERT_DIR names one.
+var (
+	certFiles       [0]string
+	certDirectories [0]string
+)
+
+// A certContext is CERT_CONTEXT.
+type certContext struct {
+	encoding uint32
+	encoded  *byte
+	size     uint32
+	info     unsafe.Pointer
+	store    uintptr
+}
+
+// vet:borrow name
+//
+//vare:import crypt32.dll CertOpenSystemStoreW
+func winCertOpenSystemStore(provider uintptr, name *uint16) uintptr
+
+// vet:borrow last
+//
+//vare:import crypt32.dll CertEnumCertificatesInStore
+func winCertEnumCertificates(store uintptr, last *certContext) *certContext
+
+//vare:import crypt32.dll CertCloseStore
+func winCertCloseStore(store uintptr, flags uint32) int32
+
+//vare:import kernel32.dll GetLastError
+func winGetLastError() uint32
+
+// storeRoots returns the certificates of the store ROOT of the system, which has those of
+// the machine and of the user. (Windows fetches a root that it knows only when a program
+// lets it verify a chain that ends in it: such a one is missing here until then.)
+//
+// vet:result 2 own
+func storeRoots(a mem.Allocator) (roots CertPool, reason string) {
+	roots = NewCertPool(a)
+	roots.begin()
+	const x509ASN = 1 // X509_ASN_ENCODING
+	name := [5]uint16{'R', 'O', 'O', 'T', 0}
+	store := winCertOpenSystemStore(0, &name[0])
+	if store == 0 {
+		return roots, strings.Concat(a, "the certificate store ROOT: ", errno.Text(int(winGetLastError())))
+	}
+	for c := winCertEnumCertificates(store, nil); c != nil; c = winCertEnumCertificates(store, c) {
+		if c.encoding&x509ASN == 0 || c.size == 0 {
+			continue
+		}
+		der := make([]byte, int(c.size))
+		for i := range der {
+			der[i] = *(*byte)(unsafe.Add(unsafe.Pointer(c.encoded), i))
+		}
+		cert, err := ParseCertificate(der, roots.a)
+		free(der)
+		if err != nil {
+			continue
+		}
+		if roots.add(poolCert{cert: cert}) {
+			roots.owned = append(roots.owned, cert)
+		} else {
+			cert.Free()
+		}
+	}
+	winCertCloseStore(store, 0)
+	return roots, ""
+}

@@ -258,7 +258,7 @@ var windowsStructs = []struct{ name, c, fields string }{
 
 // ownStructs are the structs of the files for Windows that Windows does not know, but for linkData: that is
 // REPARSE_DATA_BUFFER, which is in a header for drivers.
-var ownStructs = []string{"Iovec", "Msghdr", "PollFD", "Usage", "direntHead", "ifreq", "linkData", "object", "restart", "utsname"}
+var ownStructs = []string{"Iovec", "Msghdr", "PollFD", "Usage", "child", "direntHead", "ifreq", "linkData", "object", "restart", "utsname"}
 
 // windowsConsts are the numbers of the layer for Windows whose names in its headers do not follow from their names there;
 // the invented ones of consts_windows.vare have "".
@@ -273,7 +273,15 @@ var windowsConsts = map[string]string{
 	"securityImpersonation":        "SecurityImpersonation",
 	"fileFullDirectoryInformation": "FileFullDirectoryInformation", "fileLinkInformation": "FileLinkInformation",
 	"fileRenameInformation": "FileRenameInformation", "fileDispositionInformation": "FileDispositionInformation",
-	"utf8Page": "CP_UTF8",
+	"utf8Page":          "CP_UTF8",
+	"accessSynchronize": "SYNCHRONIZE", "processQuery": "PROCESS_QUERY_INFORMATION", "waitObject0": "WAIT_OBJECT_0",
+	"invalidParameter": "ERROR_INVALID_PARAMETER", "notEnoughMemory": "ERROR_NOT_ENOUGH_MEMORY",
+	"extendedStartupInfo": "EXTENDED_STARTUPINFO_PRESENT", "useStdHandles": "STARTF_USESTDHANDLES", "attributeHandleList": "PROC_THREAD_ATTRIBUTE_HANDLE_LIST",
+	"wsaFlagNoInherit": "WSA_FLAG_NO_HANDLE_INHERIT", "wsaFromProtocol": "FROM_PROTOCOL_INFO", "wsaNonblock": "(unsigned)FIONBIO",
+	"wsaMessageSize": "WSAEMSGSIZE", "wsaShutDown": "WSAESHUTDOWN", "wsaExtension": "(unsigned)SIO_GET_EXTENSION_FUNCTION_POINTER",
+	"wsaUDPConnReset": "(unsigned)SIO_UDP_CONNRESET", "wsaUDPNetReset": "(unsigned)SIO_UDP_NETRESET", "wsaTCPInitialRTO": "(unsigned)SIO_TCP_INITIAL_RTO",
+	"noSynRetransmit": "TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS", "unspecifiedRoundup": "TCP_INITIAL_RTO_UNSPECIFIED_RTT",
+	"controlHead": "sizeof(WSACMSGHDR)",
 }
 
 // ownWindowsConsts are the numbers in lower case of the files for Windows that no header has under a name like theirs: those
@@ -282,8 +290,9 @@ var windowsConsts = map[string]string{
 var ownWindowsConsts = []string{
 	"atFdCwd", "blockHead", "dirBuffer", "direntHeadSize", "fewEntries", "fileDispositionDelete", "fileDispositionIgnoreReadonlyAttribute",
 	"fileDispositionInformationEx", "fileDispositionPosixSemantics", "fileRenameInformationEx",
-	"fileRenamePosixSemantics", "fileRenameReplaceIfExists", "grndInsecure", "grndNonblock", "invalidHandle", "leastEntry", "maxAlign", "mostDirent", "mostEntry", "msgNosignal",
-	"onDisk", "pathLimit", "profKnowsFrames", "shareAll", "signalNotifiable", "surr1", "surr2", "surr3", "ucAside", "ucFP", "ucPC", "ucSP", "unixStart",
+	"fileRenamePosixSemantics", "fileRenameReplaceIfExists", "grndInsecure", "grndNonblock", "invalidHandle", "leastEntry", "maxAlign", "mostDirent", "mostEntry", "msgNosignal", "maxPoll", "mostBytes", "mostSent",
+	"consoleNote", "invalidSocket", "wsaVersion",
+	"onDisk", "onSocket", "pathLimit", "profKnowsFrames", "shareAll", "signalNotifiable", "surr1", "surr2", "surr3", "ucAside", "ucFP", "ucPC", "ucSP", "unixStart",
 }
 
 // snakeCase returns the name of a constant as C writes it: fileShareRead is FILE_SHARE_READ.
@@ -391,7 +400,7 @@ func TestWindowsNumbers(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	src := write(t, dir, "numbers.c", "#define _WIN32_WINNT 0x0A00\n#define WIN32_NO_STATUS\n#include <winsock2.h>\n#include <ws2tcpip.h>\n#include <mswsock.h>\n#include <iphlpapi.h>\n#include <afunix.h>\n#include <windows.h>\n#include <winternl.h>\n#include <winioctl.h>\n#undef WIN32_NO_STATUS\n#include <ntstatus.h>\n#include <stddef.h>\n"+
+	src := write(t, dir, "numbers.c", "#define _WIN32_WINNT 0x0A00\n#define WIN32_NO_STATUS\n#include <winsock2.h>\n#include <ws2tcpip.h>\n#include <mswsock.h>\n#include <mstcpip.h>\n#include <iphlpapi.h>\n#include <afunix.h>\n#include <windows.h>\n#include <winternl.h>\n#include <winioctl.h>\n#undef WIN32_NO_STATUS\n#include <ntstatus.h>\n#include <stddef.h>\n"+
 		"#ifndef TCP_KEEPINTVL\n#define TCP_KEEPINTVL 17\n#endif\n#ifndef MSG_TRUNC // of <ws2def.h>, which MinGW has without them\n#define MSG_TRUNC 0x0100\n#define MSG_CTRUNC 0x0200\n#endif\n"+body.String())
 	if out, err := cc.command("-c", "-o", filepath.Join(dir, "numbers.o"), src).CombinedOutput(); err != nil {
 		t.Errorf("%v\n%s", err, out)

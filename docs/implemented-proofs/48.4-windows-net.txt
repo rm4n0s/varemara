@@ -1,0 +1,167 @@
+Step 48.4: the network, processes, certificates and signals of Windows
+======================================================================
+
+The machine: Linux x86_64; x86_64-w64-mingw32-gcc (GCC) 16.2.1 20261029 (Fedora MinGW 16.2.1-3.fc45); wine-11.23 (Staging)
+
+1. A server and a client in one program, a process that starts itself, and the roots of
+   the system, on Linux and, under Wine, for Windows:
+
+   // A server and a client in one program, a process that starts itself, and the roots of
+   // the system, with the same code on every system.
+   package main
+   
+   import (
+   	"crypto/x509"
+   	"fmt"
+   	"io"
+   	"net/http"
+   	"net/http/httptest"
+   	"os"
+   	"os/exec"
+   	"strings"
+   )
+   
+   func main() {
+   	if len(os.Args) > 1 {
+   		text, _ := io.ReadAll(os.Stdin, context.temp)
+   		fmt.Printf("child: %q reads %q\n", os.Args[1:], strings.FromBytes(text, context.temp))
+   		os.Exit(7)
+   	}
+   	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+   		_, _ = fmt.Fprintf(w, "hello %s", r.URL.Path)
+   	}))
+   	defer server.Free()
+   	res, err := http.Get(strings.Concat(context.temp, server.URL, "/you"))
+   	if err != nil {
+   		panic(err.Message)
+   	}
+   	defer res.Free()
+   	body, _ := io.ReadAll(res.Body, context.temp)
+   	fmt.Println(res.Status, strings.FromBytes(body, context.temp))
+   
+   	self, _ := os.Executable(context.temp)
+   	cmd := exec.Command(self, "a b", `c"d\`, "")
+   	defer cmd.Free()
+   	in := strings.NewReader("from the parent")
+   	cmd.Stdin = &in
+   	cmd.Stdout = os.Stdout
+   	err1 := cmd.Run()
+   	fmt.Println("the child fails:", err1 != nil, cmd.ProcessState.ExitCode())
+   
+   	pool, err2 := x509.SystemCertPool()
+   	fmt.Println("the roots of the system:", err2 == nil)
+   	pool.Free()
+   }
+
+   $ bin/varemara run web
+   200 OK hello /you
+   child: ["a b" "c\"d\\" ""] reads "from the parent"
+   the child fails: true 7
+   the roots of the system: true
+   exit code 0
+
+   $ bin/varemara run -target windows/amd64 web
+   200 OK hello /you
+   child: ["a b" "c\"d\\" ""] reads "from the parent"
+   the child fails: true 7
+   the roots of the system: true
+   exit code 0
+
+2. Before: the compiler of step 48.3 does not build it for Windows.
+
+   $ bin/varemara-48.3 build -target windows/amd64 web 2>&1 | head -5
+   std/mime/type.vare:191:3: undefined: initMimeUnix
+   exit code 0
+
+3. The tests of the packages, each by varemara test -target windows/amd64 -v:
+
+   internal/errno  exit 0 1 passed, 0 failed
+   os              exit 0 249 passed, 0 failed
+   os/exec         exit 0 57 passed, 0 failed
+   os/signal       exit 0 2 passed, 0 failed
+   path/filepath   exit 0 54 passed, 0 failed
+   time            exit 0 157 passed, 0 failed
+   sync            exit 0 36 passed, 0 failed
+   thread          exit 0 31 passed, 0 failed
+   internal/netfd  exit 0 12 passed, 0 failed
+   net             exit 0 159 passed, 0 failed
+   net/http        exit 0 652 passed, 0 failed
+   crypto/rand     exit 0 18 passed, 0 failed
+   crypto/tls      exit 0 181 passed, 0 failed
+   crypto/x509     exit 0 109 passed, 0 failed
+   mime            exit 0 20 passed, 0 failed
+
+4. The tests of the repository: every test program, each built for Windows and run under
+   Wine, and what is not for Windows:
+
+   $ go test ./internal/e2e -run "TestRun/programs/.*/cc-windows" (in three parts)
+   590 programs of testdata/run pass, none fails. Not for Windows (skip-targets):
+     11.15-os: it prints permissions, and the texts of errors, of Unix
+     11.16-path: it prints paths with the separators of Unix
+     11.17-time: Windows has no files of time zones
+     12.1-include: the constants LONG_MIN and RAND_MAX of C have other values there
+     16.3-asm: its assembly is for the calling convention of Unix
+     17.2-empty-context: its assembly is for the calling convention of Unix
+     17.2-panic: its assembly is for the calling convention of Unix
+     19.11-exec: it starts programs of Unix
+     19.14-leftovers: it prints paths and links of Unix
+     20.2-layout: it includes the header arpa/inet.h of Unix
+     20.5-echo: it prints the text of an error of Unix
+     20.6-sockets: Windows has no datagrams between names of files
+     25.2-compare: it calls mprotect
+     26.3-processes: it starts the shell of Unix
+     43.4-thread-profile: the CPU profile needs the signals of Unix
+   $ go test ./internal/e2e -run "TestWindowsPackages|TestWindowsConsole|TestWindows$" -v
+   --- PASS: TestWindows (80.49s)
+       --- PASS: TestWindows/run (4.20s)
+       --- PASS: TestWindows/layer (6.13s)
+       --- PASS: TestWindows/layer_release (12.01s)
+       --- PASS: TestWindows/layer_strict (9.28s)
+       --- PASS: TestWindows/arguments (16.59s)
+       --- PASS: TestWindows/assembly (4.94s)
+       --- PASS: TestWindows/assembly_clang (3.50s)
+       --- PASS: TestWindows/hello (4.71s)
+           --- PASS: TestWindows/hello/cc-windows (4.68s)
+   --- FAIL: TestWindowsPackages (4680.93s)
+       --- PASS: TestWindowsPackages/internal/errno (43.88s)
+       --- FAIL: TestWindowsPackages/os (1500.03s)
+       --- PASS: TestWindowsPackages/time (187.98s)
+       --- PASS: TestWindowsPackages/sync (149.44s)
+       --- PASS: TestWindowsPackages/thread (39.47s)
+       --- PASS: TestWindowsPackages/path/filepath (290.17s)
+       --- PASS: TestWindowsPackages/os/signal (29.54s)
+       --- PASS: TestWindowsPackages/internal/netfd (30.09s)
+       --- PASS: TestWindowsPackages/net (374.55s)
+       --- PASS: TestWindowsPackages/net/http (868.18s)
+       --- PASS: TestWindowsPackages/crypto/rand (36.41s)
+       --- PASS: TestWindowsPackages/crypto/tls (459.85s)
+       --- PASS: TestWindowsPackages/crypto/x509 (205.80s)
+       --- PASS: TestWindowsPackages/mime (28.37s)
+       --- PASS: TestWindowsPackages/os/exec (416.95s)
+   --- PASS: TestWindowsConsole (152.36s)
+   (os had 25 minutes there, which were not enough on the busy machine: it has an hour now, and passes by itself, above.)
+
+5. The breakages: the code is broken in one place at a time, and the tests run:
+
+   - Ctrl-Break ends the program: noticed by TestConsoleEvents | signal_windows_test.vare:51: the event 1 is not handled (71 s)
+   - a signal that is ignored goes on to the system: noticed by TestConsoleEvents | signal_windows_test.vare:67: the event is not ignored (46 s)
+   - the program ends with its console: noticed by TestTerminate | signal_windows_test.vare:109: exit status 1: the command failed (55 s)
+   - an event of the signals that nobody waits for: noticed, for the tests of os/signal do not end (623 s)
+   - a longer datagram is an error: noticed by TestUDPReadSizeError | udpsock_test.vare:277: 0: got 0, system error; want 19 (120 s)
+   - the time to linger has numbers of 32 bits: noticed by TestLingerWindows | sys_windows_test.vare:24: SetLinger(7) gives 0x1, error 0, want 0x70001 (98 s)
+   - a socket that has two descriptors is one: noticed by TestDupWindows | sys_windows_test.vare:65: Send = 0, error 10038 (157 s)
+   - the reader does not learn that its side was ended: noticed by TestCloseReadWakes | sys_windows_test.vare:94: Read: i/o timeout, want its end (182 s)
+   - the writing after its end is another error: noticed by TestCloseWrite | tcpsock_test.vare:507: Write after CloseWrite: system error (186 s)
+   - a call sends as much as it is given: noticed by TestLongWriteWindows | sys_windows_test.vare:41: Write of 67108864 bytes, which nobody reads, returned 67108864, <nil> (133 s)
+   - an argument of nothing is left out: noticed by TestArguments | exec_windows_test.vare:129: the arguments are (69 s)
+   - a backslash in front of a quote is not doubled: noticed by TestArguments | exec_windows_test.vare:129: the arguments are (65 s)
+   - the end of a pipe is not seen: noticed by TestWaitDelayWindows | exec_windows_test.vare:352: Run ended after 1m0.3642139s, with the delay and not with the end of the pipes (113 s)
+   - a process is given its variables without their order: noticed by TestEnvironmentOrder | exec_windows_test.vare:292: the variables are "VAREMARA_ORDERc=1\nVAREMARA_ORDERa=3\nVAREMARA_ORDER_=5\nVAREMARA_ORDERB=2\nVAREMARA_ORDER=4\n", <nil>, (77 s)
+   - an ending without its dot: noticed by TestPathExt | lp_windows_test.vare:596: LookPath finds "", executable file not found in %PATH% (59 s)
+   - a program in the current directory is started without a word: noticed by TestLookPathCurrentDirectory | lp_windows_test.vare:616: LookPath: executable file not found in %PATH% with the path "", want Dot with prog.exe (63 s)
+   - the certificates of the system are not read: noticed by TestStoreRoots | root_windows_test.vare:27: the store ROOT is empty (156 s)
+   - a type of the registry goes under another ending: noticed by TestTypesOfTheRegistry | type_windows_test.vare:74: TypeByExtension(".varemara") = "", want "application/x-varemara" (64 s)
+   - the check of the processor has no errno: noticed by TestRun/programs/24.5-assumed/cc-windows (68 s)
+   - a program for Windows has no ending of its name: noticed by TestRun/programs/21.13-map-seed/cc-windows (114 s)
+   
+   All 20 are noticed.

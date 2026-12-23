@@ -101,7 +101,12 @@ const (
 // systemRootsReason to why not.
 func loadSystemRoots() {
 	var reason string
-	systemRootsMemory, reason = loadOnDiskRoots(os.Getenv(certFileEnv), os.Getenv(certDirEnv), certFiles[:], certDirectories[:], mem.Heap())
+	file, dir := os.Getenv(certFileEnv), os.Getenv(certDirEnv)
+	if windows && file == "" && dir == "" {
+		systemRootsMemory, reason = storeRoots(mem.Heap())
+	} else {
+		systemRootsMemory, reason = loadOnDiskRoots(file, dir, certFiles[:], certDirectories[:], mem.Heap())
+	}
 	systemRoots, systemRootsReason = &systemRootsMemory, ""
 	if reason != "" {
 		systemRoots, systemRootsReason = nil, reason

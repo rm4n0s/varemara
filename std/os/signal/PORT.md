@@ -6,7 +6,7 @@ The package relays incoming signals to channels, as Go's does: `Notify`, `Stop`,
 
 `go run ./cmd/portcheck os/signal` and `go run ./cmd/portcheck -outcomes os/signal` print nothing for this package.
 
-The files have Go's names (ending in `.vare`): `doc.vare` for `doc.go`, `signal.vare`, `signal_unix.vare`. `signal_plan9.go` is Plan 9's. The layer is in `std/runtime`: `signal_hosted.vare` (what both layers share), `signal_sys_linux.vare` (the system calls `rt_sigprocmask` and `eventfd2`), `signal_rt_sys_linux.vare` (`rt_sigaction`, with the function that a handler returns to in `signal_sys_linux_amd64.s`) and `signal_rt_sys_linux_riscv64.vare` (the same for RISC-V, whose kernel has that function itself), `signal_libc.vare` (`pthread_sigmask`) and `signal_libc_linux.vare` (`sigaction`, whose structure each C library has its own way, and `eventfd`); the numbers are in `consts_linux.vare`.
+The files have Go's names (ending in `.vare`): `doc.vare` for `doc.go`, `signal.vare`, `signal_unix.vare`, which is for Windows too (Go's `signal_unix.go` is as well). `signal_plan9.go` is Plan 9's. The layer is in `std/runtime`: `signal_hosted.vare` (what both layers share), `signal_sys_linux.vare` (the system calls `rt_sigprocmask` and `eventfd2`), `signal_rt_sys_linux.vare` (`rt_sigaction`, with the function that a handler returns to in `signal_sys_linux_amd64.s`) and `signal_rt_sys_linux_riscv64.vare` (the same for RISC-V, whose kernel has that function itself), `signal_libc.vare` (`pthread_sigmask`) and `signal_libc_linux.vare` (`sigaction`, whose structure each C library has its own way, and `eventfd`); the numbers are in `consts_linux.vare`.
 
 ## The handler
 
@@ -19,6 +19,12 @@ The system calls a handler of the program on whichever thread it chooses, in the
 5. `Stop` waits until every signal that was delivered before it has been handed on (`SignalWaitUntilIdle`, Go's `signalWaitUntilIdle`: no handler is running, nothing is pending, and the thread sleeps with nothing to do), with the handler kept in the list, marked "stopping", as Go keeps `handlers.stopping`: when `Stop` returns the channel receives nothing more and may be freed.
 
 On the layer of system calls the action is made with `rt_sigaction`, the flags `SA_SIGINFO | SA_RESTORER | SA_RESTART` and every signal blocked while the handler runs, and `vr_sigreturn` of `signal_sys_linux_amd64.s` (the system call `rt_sigreturn`) as the function that the handler returns to. That file is a part of a program that reaches it, as `thread_sys_linux_amd64.s` is a part of a program with threads: a program without signals is the same bytes as before. A program with signals and threads has `thread_signals_sys_linux_amd64.s` in the place of `thread_sys_linux_amd64.s`: the thread blocks every signal before it gives its stack back, since a signal that came after the `munmap` of that stack would have its frame written to memory that is not there (it ended the program with SIGSEGV, found by `TestNotifyCancelNotifications`). On the layer of the C library `sigaction` makes the restorer, and the C library's own thread exit blocks the signals (the runs with the sanitizers and the thread sanitizer show no such crash).
+
+## Windows
+
+As in Go, the events of the console are signals: Ctrl-C and Ctrl-Break are `os.Interrupt`, and the end of the console, of the session and of the machine is `os.SIGTERM`; the program has some seconds then to end by itself, for which the thread of the system waits. Windows has no other signal: asking for one is allowed and brings nothing. `Ignore` of the two takes the event away (in Go it does so too, by `ctrlHandler`). `signal_libc_windows.vare` has the handler (`SetConsoleCtrlHandler`), which Windows calls on a thread of its own, and an event of the system (`CreateEventW`) in place of the eventfd; the bit, the thread of the library, `Stop` and what waits are the same as on Linux, so `signal_hosted.vare` is shared.
+
+Go's `TestCtrlBreak` starts a program in a new group of processes and sends it Ctrl-Break. A program of Varemara makes no such group, so `signal_windows_test.vare` calls what the system calls (`vr_console_event`): `TestConsoleEvents` and `TestTerminate`.
 
 ## Changed
 
@@ -44,7 +50,7 @@ On the layer of system calls the action is made with `rt_sigaction`, the flags `
 | What | Why |
 |---|---|
 | `NotifyContext` | it returns a `context.Context` and a `context.CancelFunc`, which Varemara does not have (SPEC P33); `NotifyCancel` is what a program uses (QUESTIONS 428) |
-| `signal_plan9.go`, the Windows part of `doc.go`, `signal_windows_test.go`, `signal_plan9_test.go` | other systems; Windows gets its own step (48) |
+| `signal_plan9.go`, `signal_plan9_test.go` | Plan 9 |
 | the sections of `doc.go` about cgo, SWIG and `-buildmode=c-archive` and `c-shared` | Varemara's programs that call C have no runtime of Go with handlers to keep working: a program that installs its own handler for a signal with C code and also asks for it here replaces this package's, and `Reset` gives back what was there before the first `Notify` |
 
 ## Errors and their tags
@@ -91,7 +97,8 @@ Nothing: the package has no loop over bytes or numbers whose work a vector would
 | `example_test.go` | 2 | 2, compiled, and a test runs each | |
 | `example_unix_test.go` | 1 | 1 (`ExampleNotifyCancel`, with its output) | |
 | `signal_cgo_test.go` | 1 | 0 | `TestTerminalSignal` needs cgo and a terminal made by a program in C |
-| `signal_plan9_test.go`, `signal_windows_test.go` | 4 | 0 | other systems |
+| `signal_windows_test.go` | 1 | 0 | written anew (above) |
+| `signal_plan9_test.go` | 3 | 0 | Plan 9 |
 
 What changed in the tests that were ported: Go's tests start the test binary again with flags (`-check_sighup_ignored`, `-send_uncaught_sighup`, `-die_from_sighup`, `-check_notify_ctx`, `-ctx_notify_times`) and `GO_TEST_ATOMIC_STOP`; the test binary of Varemara has `-run`, `-v` and a few more, so the tests start it with `-run <name>` and **variables of the environment** that the same test reads (`os.Executable`, `exec.Command`). A subtest is `t.Run`, one after the other (no `t.Parallel`); a goroutine is a thread (`sync.WaitGroup.Go`), and what the threads share is reached through a pointer; `select` with a `default` is `sync.TrySelect`; a timer is a sleep in a loop; the channels are freed. `TestStress` and `TestTime` last 0.5 s (Go's 3 s, 100 ms under `-short`). `TestStop` sends a signal that nobody asked for only for `SIGWINCH` and, as Go's flags say, for `SIGHUP` (see "Changed": a Varemara program does not ignore `SIGUSR1`). `TestAtomicStop` finds the child's death by its signal (`err.Int("signal")`).
 
