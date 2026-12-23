@@ -240,6 +240,7 @@ func TestWhole(t *testing.T) {
 		{"a name behind the end of its section", executable, none, func(m *file) { m.Symbol("more", stdelf.STB_LOCAL, stdelf.STT_NOTYPE, inText, textAt+33, 0) }, Options{}, "1/1 entries, taken errno _start more; more lies outside its section .text"},
 		{"two names over each other", executable, none, func(m *file) { m.Symbol("more", stdelf.STB_LOCAL, stdelf.STT_NOTYPE, inText, textAt+2, 2) }, Options{}, "1/1 entries, taken errno _start more; main and more lie over each other"},
 		{"a name inside of another", executable, none, func(m *file) { m.Symbol("more", stdelf.STB_LOCAL, stdelf.STT_NOTYPE, inText, textAt+2, 0) }, Options{}, "1/1 entries, taken errno _start more"},
+		{"a byte inside of another", executable, none, func(m *file) { m.Symbol("more", stdelf.STB_LOCAL, stdelf.STT_NOTYPE, inText, textAt+2, 1) }, Options{}, "1/1 entries, taken errno _start more; main and more lie over each other"},
 		{"a name for nothing between two", executable, none, func(m *file) { m.Symbol("more", stdelf.STB_LOCAL, stdelf.STT_NOTYPE, inText, textAt+4, 0) }, Options{}, "1/1 entries, taken errno _start more"},
 		{"bytes that a name covers", executable, none, func(m *file) {
 			m.Contents[0][4] = 0x90
@@ -334,6 +335,8 @@ func TestWhole(t *testing.T) {
 		{"zeros right behind the bytes of the file", executable, none, segment(2, func(p *stdelf.Prog64) { p.Filesz = 0xc00 }), Options{}, "right"},
 		{"fewer bytes than the section has", executable, none, segment(2, func(p *stdelf.Prog64) { p.Filesz-- }), Options{}, "the section .data is loaded from other bytes than its own"},
 		{"no bytes for a section", executable, none, segment(1, func(p *stdelf.Prog64) { p.Filesz = 0 }), Options{}, "the section .rodata is loaded from other bytes than its own"},
+		{"a section behind the start of its segment", executable, none, segment(1, func(p *stdelf.Prog64) { p.Vaddr -= 16; p.Off -= 16; p.Memsz += 16; p.Filesz += 16 }), Options{}, "right"},
+		{"a section behind the start of its segment, and a byte less", executable, none, segment(1, func(p *stdelf.Prog64) { p.Vaddr -= 16; p.Off -= 16; p.Memsz += 16; p.Filesz += 15 }), Options{}, "the section .rodata is loaded from other bytes than its own"},
 		{"bytes from another place", executable, none, segment(1, func(p *stdelf.Prog64) { p.Off += 8 }), Options{}, "the section .rodata is loaded from other bytes than its own"},
 		{"a section of no bytes", executable, none, func(m *file) {
 			m.Section(".text", stdelf.Section64{Type: uint32(stdelf.SHT_PROGBITS), Flags: uint64(stdelf.SHF_ALLOC) | code, Addr: 0x500000}, nil)
@@ -357,6 +360,14 @@ func TestWhole(t *testing.T) {
 		{"an entry whose call is its end", executable, none, func(m *file) { m.Symbols[numStart].Size = 6 }, Options{}, "byte 30 of the section .text belongs to no name and is 0x0f"},
 		{"an entry without bytes", executable, none, symbol(numStart, func(s *stdelf.Sym64) { s.Size = 99 }), Options{}, "0/1 entries, taken errno _start; _start lies outside its section .text; byte 24 of the section .text belongs to no name and is 0x90; _start does not call runtime.rt0, where the program starts"},
 		{"a start that is not there", executable, none, symbol(numRt0, func(s *stdelf.Sym64) { s.Name = 0 }), Options{}, "0/1 entries, taken errno _start; _start does not call runtime.rt0, where the program starts"},
+		{"a start that is not there, and a call of the address 0", executable, none, func(m *file) {
+			m.Symbols[numRt0].Name = 0
+			binary.LittleEndian.PutUint32(m.Contents[0][26:], uint32(0xffffffff-0x40021e+1))
+		}, Options{}, "0/1 entries, taken errno _start; _start does not call runtime.rt0, where the program starts"},
+		{"a start whose first instruction is the call", executable, none, func(m *file) {
+			m.Symbols[numStart].Value, m.Symbols[numStart].Size = textAt+25, 7
+			m.Head.Entry++
+		}, Options{}, "byte 24 of the section .text belongs to no name and is 0x90"},
 		{"an object file without a start", object, [2]string{"start @rt0\n", ""}, nil, Options{}, "0/0 entries, taken errno _start"},
 		{"a start that others cannot use", object, none, symbol(numRt0, func(s *stdelf.Sym64) { s.Info &= 15 }), Options{}, "0/1 entries, taken errno _start; the program starts in runtime.rt0, and its name cannot be used from outside"},
 		{"an object file whose start is not there", object, none, symbol(numRt0, func(s *stdelf.Sym64) { s.Name = 0 }), Options{}, "0/1 entries, taken errno _start; the program starts in runtime.rt0, and its name cannot be used from outside"},

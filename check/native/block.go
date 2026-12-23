@@ -417,7 +417,7 @@ func (r *run) Divide(op x86.TermOp, x, by *x86.Term) {
 }
 
 // done goes on to the next stage. What the statement reads is read before it
-// changes anything.
+// changes anything: behind the first stage nothing may be read any more.
 func (r *run) done() {
 	s := r.stage()
 	switch s.kind {
@@ -433,12 +433,8 @@ func (r *run) done() {
 		}
 		clear(r.m.Reads)
 	}
-	if s.kind == writeStage || s.kind == regionStage || s.kind == callStage || s.kind == atomicStage {
-		if !r.start {
-			r.m.Changes++
-			r.allow = nil
-			r.m.Divisions = nil
-		}
+	if !r.start {
+		r.allow = nil
 	}
 	r.cur++
 }
@@ -481,7 +477,6 @@ func (r *run) exec() {
 		r.inst = &r.c.insts[r.p.pc]
 		if r.steps++; r.steps > limit {
 			if r.stage().kind == spinStage {
-				r.cur++
 				return
 			}
 			r.fail("goes round without doing what the lowered form does")
@@ -591,20 +586,15 @@ func (r *run) call() {
 	for i := range s.words {
 		r.argument(&s.words[i], &s.args[i], stack, &spans)
 	}
-	if r.why != "" {
-		return
-	}
 	// What the function may write to is gone: its own words on the stack, and
 	// the place for a result that nobody wants.
 	low := -r.c.size
 	for i, a := range s.args {
 		if a.drop {
-			p.put(chunk{lo: spans[i].lo, size: max(spans[i].size, 1)})
+			p.put(chunk{lo: spans[i].lo, size: spans[i].size})
 		}
 	}
-	if stack > 0 {
-		p.put(chunk{lo: low, size: stack})
-	}
+	p.put(chunk{lo: low, size: stack})
 	r.callerSaved()
 	if s.result != nil && s.float {
 		p.s.Float[0] = s.result
@@ -650,7 +640,7 @@ func (r *run) argument(w *word, a *argument, stack int64, spans *[]chunk) {
 	}
 	mine := chunk{lo: off, size: a.copy.Size}
 	for i, o := range *spans {
-		if o.lo < 0 && o.lo < mine.lo+mine.size && mine.lo < o.lo+o.size && (a.drop || i < len(*spans)-1 && r.stage().args[i].drop) {
+		if o.lo < 0 && o.lo < mine.lo+mine.size && mine.lo < o.lo+o.size && (a.drop || r.stage().args[i].drop) {
 			r.fail("%s of the call lies over another argument", what)
 		}
 	}

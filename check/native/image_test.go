@@ -100,6 +100,7 @@ func TestPlaces(t *testing.T) {
 	}{
 		{"an address", 8, 2, stdelf.R_X86_64_64, 1, "00 00 00 00 00 00 00 00 63 00 40 00 00 00 00 00"},
 		{"an address that is a byte too long", 9, 2, stdelf.R_X86_64_64, 0, "NotLinked map[offset:9 section:.text symbol:x type:R_X86_64_64]"},
+		{"an address above 32 bits", 8, 2, stdelf.R_X86_64_64, 1 << 40, "00 00 00 00 00 00 00 00 62 00 40 00 00 01 00 00"},
 		{"an address of another section", 0, 6, stdelf.R_X86_64_64, 0, "60 00 40 00 00 00 00 00 00 00 00 00 00 00 00 00"},
 		{"a distance", 12, 2, stdelf.R_X86_64_PC32, -4, "00 00 00 00 00 00 00 00 00 00 00 00 52 00 00 00"},
 		{"a call", 12, 2, stdelf.R_X86_64_PLT32, -4, "00 00 00 00 00 00 00 00 00 00 00 00 52 00 00 00"},
@@ -128,6 +129,50 @@ func TestPlaces(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestBytes asks for the bytes of names at the edges of their sections.
+// covers native: VR-1996
+func TestBytes(t *testing.T) {
+	m := testbuild.NewELF(stdelf.ET_EXEC)
+	alloc := uint64(stdelf.SHF_ALLOC)
+	m.Section(".text", stdelf.Section64{Type: uint32(stdelf.SHT_PROGBITS), Flags: alloc, Addr: 0x400000, Addralign: 1}, []byte{1, 2, 3, 4})
+	m.Section(".bss", stdelf.Section64{Type: uint32(stdelf.SHT_NOBITS), Flags: alloc, Addr: 0x401000, Size: 8, Addralign: 1}, nil)
+	m.Section(".symtab", stdelf.Section64{Type: uint32(stdelf.SHT_SYMTAB), Addralign: 8, Link: 4}, nil)
+	m.Section(".strtab", stdelf.Section64{Type: uint32(stdelf.SHT_STRTAB), Addralign: 1}, nil)
+	list := []struct {
+		name     string
+		section  stdelf.SectionIndex
+		at, size uint64
+		want     string
+	}{
+		{"all", 1, 0x400000, 4, "01020304 true"},
+		{"last", 1, 0x400003, 1, "04 true"},
+		{"end", 1, 0x400004, 0, " true"},
+		{"over", 1, 0x400003, 2, " false"},
+		{"behind", 1, 0x400005, 0, " false"},
+		{"before", 1, 0x3fffff, 2, " false"},
+		{"zeros", 2, 0x401000, 8, " false"},
+		{"nothing", 2, 0x401000, 0, " false"},
+		{"number", stdelf.SHN_ABS, 0x400000, 1, " false"},
+	}
+	for _, c := range list {
+		m.Symbol(c.name, stdelf.STB_GLOBAL, stdelf.STT_OBJECT, c.section, c.at, c.size)
+	}
+	f, err := elf.Read(m.Bytes(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := NewImage(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range list {
+		b, ok := img.Bytes(c.name)
+		if got := fmt.Sprintf("%x %t", b, ok); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
 }
@@ -200,6 +245,12 @@ func TestAllLayouts(t *testing.T) {
 	// The fields are right, and the struct has no room between them.
 	list := wrong("type Interface size 16 align 1 packed {\n\ta ptr at 0\n\tb ptr at 8\n}\n")
 	if want := []string{"the struct Interface has the fields word word, and SPEC §21 gives it word word"}; !slices.Equal(list, want) {
+		t.Errorf("%q", list)
+	}
+	// A dynamic array stands where a slice does.
+	list = wrong("type words size 32 align 8 dynamic int64 {\n\tdata *int64 at 0\n\tlen int64 at 8\n\tcap int64 at 16\n\tallocator int64 at 24\n}\n" +
+		"type runtime_ReflFunc size 80 align 8 {\n\ta words at 0\n\tb words at 32\n\tc uint8 at 64\n\td int64 at 72\n}\n")
+	if want := []string{"the struct runtime_ReflFunc has the fields Dynamic Dynamic uint8 word, and SPEC §21 gives it Slice Slice uint8 word"}; !slices.Equal(list, want) {
 		t.Errorf("%q", list)
 	}
 }

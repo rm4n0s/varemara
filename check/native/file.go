@@ -127,9 +127,7 @@ func (w *wholeFile) sections() {
 				continue
 			}
 			w.gap(sec, at, from)
-			if s.Size > 0 {
-				at, last = from+s.Size, s.Name
-			}
+			at, last = from+s.Size, s.Name
 		}
 		w.gap(sec, at, sec.Size)
 	}
@@ -164,7 +162,7 @@ func (w *wholeFile) kind(s *elf.Section) {
 // gap looks at bytes of a section that belong to no name: they are 0, or, among
 // code, the instruction that stops the program, 0xcc.
 func (w *wholeFile) gap(s *elf.Section, from, to uint64) {
-	if from >= to || s.Bytes == nil {
+	if s.Bytes == nil {
 		return
 	}
 	code := s.Flags&stdelf.SHF_EXECINSTR != 0

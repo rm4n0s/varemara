@@ -105,6 +105,34 @@ func TestWidths(t *testing.T) {
 	})
 }
 
+// TestOrder reads or writes something at another time than the lowered form does.
+// covers native: VR-1996
+func TestOrder(t *testing.T) {
+	const begin = "push rbp; mov rbp, rsp; mov r11d, 64; sub rsp, r11; "
+	const two = begin + "mov qword [rbp - 8], rdi; mov qword [rbp - 16], rsi; "
+	none := [2]string{}
+	low := func(text string) [2]string { return [2]string{"", "func @f \"f\" " + text + "}\n"} }
+	verdicts(t, "", []codeCase{
+		{"a word that is read before it is there", "smallStruct", none, [2]string{"mov qword [rbp - 8], rdi;", "mov rax, qword [rbp - 8]; mov qword [rbp - 8], rax;"}, "1: mov rax, qword [rbp - 8]: reads 8 bytes that the code did not keep: (rbp + -8)"},
+		{"a word that is read when it is there", "smallStruct", none, [2]string{"mov qword [rbp - 8], rdi;", "mov qword [rbp - 8], rdi; mov rax, qword [rbp - 8];"}, "shown"},
+		{"the word behind the one that is there", "smallStruct", none, [2]string{"mov qword [rbp - 8], rdi;", "mov qword [rbp - 8], rdi; mov rax, qword [rbp - 16];"}, "1: mov rax, qword [rbp - 16]: reads 8 bytes that the code did not keep: (rbp + -16)"},
+		{"two structs that come", "", low("(%a [3]uint8, %b [1]uint8) void {\n"), [2]string{"", two + "mov rcx, qword [rbp - 8]; mov dl, byte [rcx]; mov byte [rbp - 19], dl; mov dl, byte [rcx + 1]; mov byte [rbp - 18], dl; mov dl, byte [rcx + 2]; mov byte [rbp - 17], dl; mov rcx, qword [rbp - 16]; mov dl, byte [rcx]; mov byte [rbp - 20], dl; leave; ret;"}, "shown"},
+		{"a pointer that is read behind the first byte of a copy", "", low("(%p *[3]uint8, %q *[3]uint8) void {\n\t(*%p) = (*%q)\n"), [2]string{"", two + "mov rax, qword [rbp - 8]; mov rcx, qword [rbp - 16]; mov dl, byte [rcx]; mov byte [rax], dl; mov rcx, qword [rbp - 16]; mov dl, byte [rcx + 1]; mov byte [rax + 1], dl; mov dl, byte [rcx + 2]; mov byte [rax + 2], dl; leave; ret;"}, "1: mov rcx, qword [rbp - 16]: reads memory in the middle of a copy: (rbp + -16): in `(*%p) = (*%q)`"},
+		{"a pointer that is read before", "", low("(%p *[3]uint8, %q *[3]uint8) void {\n\t(*%p) = (*%q)\n"), [2]string{"", two + "mov rax, qword [rbp - 8]; mov rcx, qword [rbp - 16]; mov dl, byte [rcx]; mov byte [rax], dl; mov dl, byte [rcx + 1]; mov byte [rax + 1], dl; mov dl, byte [rcx + 2]; mov byte [rax + 2], dl; leave; ret;"}, "shown"},
+		{"a copy of a byte in one instruction", "", low("(%p *[1]uint8, %q *[1]uint8) void {\n\t(*%p) = (*%q)\n"), [2]string{"", two + "mov rdi, qword [rbp - 8]; mov rsi, qword [rbp - 16]; mov ecx, 1; rep movsb; leave; ret;"}, "shown"},
+		{"a zero of a byte in one instruction", "", low("(%p *[1]uint8, %q *[1]uint8) void {\n\t(*%p) = zero([1]uint8)\n"), [2]string{"", two + "mov rdi, qword [rbp - 8]; mov eax, 0; mov ecx, 1; rep stosb; leave; ret;"}, "shown"},
+		{"8 bytes that go through a copy", "", low("(%p *Context, %q *Context) void {\n\t(*%p) = (*%q)\n"), [2]string{"", two + "lea rdi, [rbp - 32]; mov rsi, qword [rbp - 16]; mov ecx, 8; rep movsb; mov rax, qword [rbp - 32]; mov rdi, qword [rbp - 8]; mov qword [rdi], rax; leave; ret;"}, "1: mov rax, qword [rbp - 32]: reads 8 bytes that the code did not keep: (rbp + -32): in `(*%p) = (*%q)`"},
+		{"zeros where the function ends", "", low("(%p *Context, %q *Context) void {\n"), [2]string{"", two + "lea rdi, [rel number]; mov eax, 0; mov ecx, 8; rep stosb; leave; ret;"}, "1: rep stosb: writes to memory where the lowered form does not: number+0"},
+		{"a division whose upper half is not the sign", "", low("(%a int64, %b int64) int64 {\n\treturn (%a / %b)\n"), [2]string{"", two + "mov rax, qword [rbp - 8]; mov rcx, qword [rbp - 16]; mov edx, 0; idiv rcx; leave; ret;"}, "1: idiv rcx: the upper half of what idiv divides is not the sign of the lower one: in `return (%a / %b)`"},
+		{"a division whose upper half is not 0", "", low("(%a uint64, %b uint64) uint64 {\n\treturn (%a / %b)\n"), [2]string{"", two + "mov rax, qword [rbp - 8]; mov rcx, qword [rbp - 16]; mov rdx, rcx; div rcx; leave; ret;"}, "1: div rcx: the upper half of what div divides is not zero: in `return (%a / %b)`"},
+		{"two parameters that are not read", "", low("(%a int64, %b int64) int64 {\n\treturn ((%b & 0) + (%a & 0))\n"), [2]string{"", two + "mov eax, 0; leave; ret;"}, "1: ret: does not read what the lowered form reads: mem64[(rbp + -16)]: in `return ((%b & 0) + (%a & 0))`"},
+		{"two parameters that are not read, the other way round", "", low("(%a int64, %b int64) int64 {\n\treturn ((%a & 0) + (%b & 0))\n"), [2]string{"", two + "mov eax, 0; leave; ret;"}, "1: ret: does not read what the lowered form reads: mem64[(rbp + -16)]: in `return ((%a & 0) + (%b & 0))`"},
+		{"a struct that is read again behind its copy", "", low("(%p *[1]uint8) [1]uint8 {\n\treturn (*%p)\n"), [2]string{"", two + "mov rcx, qword [rbp - 8]; mov rax, qword [rbp - 16]; mov dl, byte [rcx]; mov byte [rax], dl; mov dl, byte [rcx]; leave; ret;"}, "1: mov dl, byte [rcx]: reads memory that the lowered form does not read: mem8[mem64[(rbp + -8)]]: in `return (*%p)`"},
+		{"a parameter that is read again behind a copy", "", low("(%p *[1]uint8) [1]uint8 {\n\treturn (*%p)\n"), [2]string{"", two + "mov rcx, qword [rbp - 8]; mov rax, qword [rbp - 16]; mov dl, byte [rcx]; mov byte [rax], dl; mov rcx, qword [rbp - 8]; leave; ret;"}, "1: mov rcx, qword [rbp - 8]: reads memory that the lowered form does not read: mem64[(rbp + -8)]: in `return (*%p)`"},
+		{"a wide frame that ends like another", "", low("() void {\n"), [2]string{"", "push rbp; mov r11, rsp; mov rbp, rsp; and rbp, -32; mov rsp, rbp; push r11; mov r11d, 24; sub rsp, r11; mov r10, qword [rbp - 8]; lea rsp, [rbp + 8]; ret;"}, "1: ret: returns with the stack pointer at (rbp + 8)"},
+	})
+}
+
 // functionOf is a function of the lowered form with the types of the shapes document;
 // the text has everything between its names and its last bracket.
 func functionOf(t *testing.T, text string) *lowered.Function {

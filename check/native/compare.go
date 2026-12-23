@@ -267,6 +267,7 @@ func (c *checker) prologue() *run {
 
 	// The words that came.
 	came := make([]*x86.Term, len(c.fr.words))
+	var places []chunk
 	for i := range c.fr.words {
 		w := &c.fr.words[i]
 		switch {
@@ -280,13 +281,14 @@ func (c *checker) prologue() *run {
 		}
 		if w.param < 0 || w.typ.Aggregate() {
 			// The address stays for the whole function.
-			c.above = append(c.above, chunk{lo: w.offset, size: 8, value: came[i]})
+			places = append(places, chunk{lo: w.offset, size: 8, value: came[i]})
 		}
 		if w.param < 0 {
 			c.result = came[i]
 		}
 	}
-	p.kept = slices.Clone(c.above)
+	p.kept = slices.Clone(c.above) // the words are in their places when the code has put them there
+	c.above = append(c.above, places...)
 	place := func(off int64) *x86.Term { return t.Add(c.fp, t.Num(uint64(off))) }
 	r.p = p
 	r.m = c.meaning()

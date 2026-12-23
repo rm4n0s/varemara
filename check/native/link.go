@@ -134,7 +134,7 @@ func (m *Image) Bytes(name string) ([]byte, bool) {
 	}
 	b := m.bytes[s.Section]
 	at := s.Value - s.Section.Addr
-	if b == nil || s.Value < s.Section.Addr || at > uint64(len(b)) || s.Size > uint64(len(b))-at {
+	if b == nil || at > uint64(len(b)) || s.Size > uint64(len(b))-at {
 		return nil, false
 	}
 	return b[at : at+s.Size], true
