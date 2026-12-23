@@ -8,12 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // exit42 ends the program with the exit code 42.
@@ -40,9 +41,7 @@ func writeExe(t *testing.T, img *Image, opts ExeOptions) string {
 // runExe runs the program and returns what it wrote and its exit code.
 func runExe(t *testing.T, name string) (string, int) {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the executable is for Linux on x86-64, and this machine is " + runtime.GOOS + " on " + runtime.GOARCH)
-	}
+	hosttest.LinuxAMD64(t, "the executable")
 	cmd := exec.Command("timeout", "-k", "5", "10", name)
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -230,9 +229,11 @@ func TestNotes(t *testing.T) {
 	if bss := f.Section(".bss"); bss.Addr%PageSize != 0 {
 		t.Errorf(".bss starts at %#x, want a page", bss.Addr)
 	}
-	if _, code := runExe(t, name); code != 42 {
-		t.Errorf("the program ends with %d, want 42", code)
-	}
+	t.Run("run", func(t *testing.T) {
+		if _, code := runExe(t, name); code != 42 {
+			t.Errorf("the program ends with %d, want 42", code)
+		}
+	})
 }
 
 // TestLayout checks the addresses for sections of sizes around a page.

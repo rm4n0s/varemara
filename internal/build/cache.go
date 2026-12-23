@@ -15,6 +15,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	modpkg "github.com/rm4n0s/varemara/internal/mod"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -57,8 +58,8 @@ const (
 // $XDG_CACHE_HOME/varemara, or ~/.cache/varemara; "" when there is no such
 // place, which is a build without a cache.
 func UserCache() string {
-	dir, err := os.UserCacheDir()
-	if err != nil {
+	dir := modpkg.UserCacheDir()
+	if dir == "" {
 		return ""
 	}
 	return filepath.Join(dir, "varemara")

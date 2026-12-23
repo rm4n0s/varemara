@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	vdwarf "github.com/rm4n0s/varemara/internal/obj/dwarf"
 )
 
@@ -112,9 +113,11 @@ func TestExecutableDebug(t *testing.T) {
 	}
 	// The program still runs, and without debug information the file has no
 	// such section.
-	if out, code := runExe(t, name); out != "hello from .rodata\n" || code != 42 {
-		t.Errorf("wrote %q and ended with %d", out, code)
-	}
+	t.Run("run", func(t *testing.T) {
+		if out, code := runExe(t, name); out != "hello from .rodata\n" || code != 42 {
+			t.Errorf("wrote %q and ended with %d", out, code)
+		}
+	})
 	plain, err := elf.Open(writeExe(t, hello(ExeOptions{}), ExeOptions{}))
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +158,7 @@ func TestObjectDebug(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	hosttest.LinuxAMD64(t, "the object file that a C compiler links here")
 	const c = `
 long add(long a, long b);
 long use(void);
