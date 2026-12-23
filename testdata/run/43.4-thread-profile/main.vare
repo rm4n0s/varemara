@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 	"strings"
 	"thread"
-	"time"
 )
 
 // work is a function with a tree of calls, so that it has frames of its own
@@ -27,11 +26,12 @@ func work(n int) int {
 	return work(n-1) + work(n-2)
 }
 
-// spin works for at least d.
-func spin(d time.Duration) int {
+// spin does an amount of work, not a time of it: however busy the machine is, the
+// thread that calls it uses the processor for many ticks of the profile.
+func spin() int {
 	sum := 0
-	for start := time.Now(); time.Since(start) < d; {
-		sum += work(18)
+	for range 40 {
+		sum += work(27)
 	}
 	return sum
 }
@@ -46,18 +46,20 @@ func main() {
 	}
 	var threads [4]*thread.Thread
 	for i := range threads {
-		t, err := thread.Start(func() cant { atomic.AddInt64(&sink, int64(spin(500*time.Millisecond))) })
+		t, err := thread.Start(func() cant { atomic.AddInt64(&sink, int64(spin())) })
 		if err != nil {
 			panic(err.Tag.Name)
 		}
 		threads[i] = t
 	}
-	atomic.AddInt64(&sink, int64(spin(500*time.Millisecond)))
+	atomic.AddInt64(&sink, int64(spin()))
 	for _, t := range threads {
 		if err := t.Join(); err != nil {
 			panic(err.Tag.Name)
 		}
 	}
+	// The main thread is alone now, so the signals of this work go to it.
+	atomic.AddInt64(&sink, int64(spin()))
 	if err := pprof.StopCPUProfile(); err != nil {
 		panic(err.Tag.Name)
 	}
