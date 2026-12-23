@@ -41,6 +41,8 @@ func TestCheckDeclarations(t *testing.T) {
 		{"another file has its own", []string{"void f(void);\nvoid f(void) { }", "static void f(void);\nstatic void f(void) { }"},
 			[]string{"2: f is not static, and no other file uses it"}},
 		{"for C", []string{"void f(void); /* exported */\nvoid f(void) { }"}, nil},
+		{"a variable with more names", []string{"int32_t n = 1; /* exported */\n__asm__(\".globl a\\012\\011.set a, n\"); /* E-21 */"}, nil},
+		{"declared before", []string{"extern int32_t n;\nint32_t n = 1; /* exported */"}, nil},
 		{"for the sanitizer", []string{"const char *__asan_default_options(void);\nconst char *__asan_default_options(void) { return \"\"; }"}, nil},
 		{"no prototype", []string{"void f(void) { }", "void f(void);"}, []string{"1: f has no prototype"}},
 		{"defined twice", []string{"static int32_t n = 1;\nstatic int32_t n = 2;"}, []string{"2: n is defined twice"}},

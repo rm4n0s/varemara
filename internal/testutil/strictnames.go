@@ -28,8 +28,8 @@ func CheckResults(tokens []CToken) []Finding {
 // a prototype before its definition; and what is not static is used by another
 // file, or is for somebody else: the function main, a
 // name that starts with "__", which the C compiler and its libraries call, and
-// a function with the comment "exported" beside its prototype
-// (//vare:export).
+// what has the comment "exported" beside its first declaration or beside its
+// definition: a function with //vare:export, a variable with more names.
 func CheckDeclarations(files []CFile, index int) []Finding {
 	exported := map[int]bool{}
 	for _, t := range files[index].Tokens {
@@ -73,7 +73,7 @@ func CheckDeclarations(files []CFile, index int) []Finding {
 			if d.function && !seen {
 				found = append(found, Finding{d.line, d.name + " has no prototype"})
 			}
-			if !wanted[d.name] && !exported[first.line] && !strings.HasPrefix(d.name, "__") {
+			if !wanted[d.name] && !exported[first.line] && !exported[d.line] && !strings.HasPrefix(d.name, "__") {
 				found = append(found, Finding{d.line, d.name + " is not static, and no other file uses it"})
 			}
 		}
