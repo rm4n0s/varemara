@@ -57,7 +57,7 @@ And the rest:
 - **No `goto`.** `IndexRune` and `EqualFold` have three in Go; the loops are written with a flag and a `break`, as in `bytes`.
 - **`string(r)` in `IndexRune`** is the rune encoded into an array of the function, and a string over it.
 - **`TrimSpace` reads `s[lo]`** where Go ranges over `[]byte(s)`, a conversion that its compiler does not copy for.
-- **`FieldsFunc` keeps its list of spans in `context.temp`.**
+- **`FieldsFunc` keeps its list of spans in `context.temp`**, and gives it back.
 
 **A `Replacer` is a value that is built at once and freed:**
 
@@ -110,7 +110,7 @@ Go's four algorithms are here (`singleStringReplacer` with the search of Boyer a
 - `FromBytes`, `FromRunes` and `FromRune` allocate the string the same way. `Bytes(s, a)` and `Runes(s, a)` allocate a slice, one block of `a`, freed with `free(b, a)`; for the empty string the slice is empty, not nil, and no block.
 - `NewReplacer(a, ...)` allocates an arena over `a` for the tables, which `Replacer.Free` gives back. `Replacer.Replace(s, a)` allocates one block of `a`, the string. `Replacer.WriteString` allocates nothing.
 - `Free(s, a)` frees one block of `a`. It must not be given a part of another string, nor a constant: nothing checks it.
-- `FieldsFunc` takes the memory for its spans from `context.temp`.
+- `FieldsFunc` takes the memory for its spans from `context.temp`, and gives it back (`TestFieldsFuncGivesItsMemoryBack`).
 - `Clone` has a contract of ownership (SPEC §27.5, step 59.3): `// vet:borrow s` and `// vet:result 1 own`. Its body was read for it: it copies `s` into a new block of `a`, or returns the empty string, which is no block; `varemara vet` holds the body and every caller to it (a caller that loses the copy, or uses it after giving it away, is a finding).
 - A `Builder` is one block: of the allocator of the context for a zero `Builder`, of `a` for `NewBuilder(a)`, which allocates nothing itself. A write that does not fit grows it to at least twice its capacity; `Grow(n)` makes room for `n` bytes at once (twice the capacity and `n`). `Builder.Free` gives the block back, or `Free(s, a)` of its string does when the `Builder` is let go.
 - `Builder.String` does not allocate: the string is a view of the bytes of the `Builder` (see "Changed").

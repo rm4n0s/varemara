@@ -14,6 +14,7 @@ import (
 	"internal/stringslite"
 	"math/bits"
 	"mem"
+	"runtime"
 	"simd"
 	"unicode"
 	"unicode/utf8"
@@ -582,7 +583,8 @@ func fieldsGeneric(s string, al mem.Allocator) []string {
 //
 // Allocates: the list is new memory of a, which the caller frees with
 // free(list, a). The substrings are parts of s, and are not freed.
-// What FieldsFunc needs while it runs is memory of context.temp.
+// What FieldsFunc needs while it runs is memory of context.temp, which it
+// gives back.
 //
 // vet:result 1 own
 func FieldsFunc(s string, f func(rune) bool, al mem.Allocator = context.allocator) []string {
@@ -593,6 +595,7 @@ func FieldsFunc(s string, f func(rune) bool, al mem.Allocator = context.allocato
 		end   int
 	}
 	spans := make([dynamic]span, 0, 32, context.temp)
+	defer runtime.GiveBackArray(&spans)
 
 	// Find the field start and end indices.
 	// Doing this in a separate pass (rather than slicing the string s
