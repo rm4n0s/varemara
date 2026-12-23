@@ -396,8 +396,9 @@ func TestSmallModules(t *testing.T) {
 	put(t, mini, "funcs/funcs.vare", "package funcs\n\n// Run runs.\nfunc Run() {}\n")
 	put(t, mini, "fails/fails.vare", tags)
 	put(t, mini, "sizes/sizes_amd64.vare", "package sizes\n\nconst Word = 1\n")
-	put(t, mini, "sizes/fast.vare", "//vare:build fast && !linux\n\npackage sizes\n\nconst Fast = 1\n")
-	put(t, mini, "sizes/sizes_libc_ios_arm64.vare", "package sizes\n\nconst Word = 2\n")
+	put(t, mini, "sizes/other.vare", "//vare:build arm64 && !android\n\npackage sizes\n\nconst Word = 1\n")
+	put(t, mini, "sizes/fast.vare", "//vare:build fast && android\n\npackage sizes\n\nconst Fast = 1\n")
+	put(t, mini, "sizes/sizes_libc_android_arm64.vare", "package sizes\n\nconst Word = 2\n")
 	put(t, mini, "empty/README", "no source\n")
 	here := inModule(t)
 	back(here)
@@ -411,8 +412,8 @@ func TestSmallModules(t *testing.T) {
 		{"the summary of a package of functions", "example.org/mini/funcs", "package funcs // import \"example.org/mini/funcs\"\n\nfunc Run()\n"},
 		{"everything of a package of functions", "-all example.org/mini/funcs", "package funcs // import \"example.org/mini/funcs\"\n\nFUNCTIONS\n\nfunc Run()\n    Run runs.\n"},
 		{"a package with files for a target", "example.org/mini/sizes", "package sizes // import \"example.org/mini/sizes\"\n\nconst Word = 1\n"},
-		{"the package for another target with a tag", "-tags fast -target ios/arm64 example.org/mini/sizes", "package sizes // import \"example.org/mini/sizes\"\n\nconst Fast = 1\n\nconst Word = 2\n"},
-		{"the package for another target", "-target ios-simulator/arm64 example.org/mini/sizes", "package sizes // import \"example.org/mini/sizes\"\n\nconst Word = 2\n"},
+		{"the package for another target with a tag", "-tags fast -target android/arm64 example.org/mini/sizes", "package sizes // import \"example.org/mini/sizes\"\n\nconst Fast = 1\n\nconst Word = 2\n"},
+		{"the package for another target", "-target android/arm64 example.org/mini/sizes", "package sizes // import \"example.org/mini/sizes\"\n\nconst Word = 2\n"},
 	} {
 		args := strings.Fields(tt.args, context.allocator)
 		code, stdout, stderr := do(args...)
