@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -104,6 +106,7 @@ func fuzzVariants(t *testing.T, dir string) []testutil.Variant {
 // to testdata/fuzz/FuzzParse; the next "varemara test" without -fuzz fails with that file; the same seed gives the same file again; and nothing is left.
 // covers: VR-2313 VR-2335
 func TestFuzzFindsThePanic(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-panic")
 	for _, v := range fuzzVariants(t, fixture) {
@@ -158,6 +161,7 @@ func TestFuzzFindsThePanic(t *testing.T) {
 // the lines of progress; -fuzz that names two functions, or none, is a mistake; and nothing
 // is left.
 func TestFuzzCannotFail(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-clean")
 	for _, v := range fuzzVariants(t, fixture) {
@@ -193,6 +197,7 @@ func TestFuzzCannotFail(t *testing.T) {
 // TestFuzzKinds: a function with a text, a number, a boolean and bytes; the input that fails is made small in each of them, and written in Go's format.
 // covers: VR-2313
 func TestFuzzKinds(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-kinds")
 	for _, v := range fuzzVariants(t, fixture) {
@@ -223,6 +228,7 @@ func TestFuzzKinds(t *testing.T) {
 // TestFuzzThreads: the counters of a program whose threads run the same code are added to
 // by all of them, and the thread sanitizer sees no race (the directory has a file tsan).
 func TestFuzzThreads(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-threads")
 	for _, v := range fuzzVariants(t, fixture) {
@@ -244,6 +250,7 @@ func TestFuzzThreads(t *testing.T) {
 // the worker writes while it runs, so the worker is never stopped by a full pipe and taken for a
 // crash, and no failing input is written.
 func TestFuzzNoisy(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-noisy")
 	for _, v := range fuzzVariants(t, fixture) {
@@ -267,6 +274,7 @@ func TestFuzzNoisy(t *testing.T) {
 // passes after -fuzztime 2s: what the worker answers is not joined to that text, and no failing
 // input is written.
 func TestFuzzQuiet(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-quiet")
 	for _, v := range fuzzVariants(t, fixture) {
@@ -294,6 +302,7 @@ func TestFuzzToolRace(t *testing.T) {
 	if _, err := exec.LookPath(cc); err != nil {
 		t.Skip("no clang for the thread sanitizer")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	cmd := exec.Command("timeout", "-k", "5", "300", compiler, "test", "-backend", "c", "-cc", cc, "-sanitize-threads", "-run", "TestWatchedRace", filepath.Join("..", "..", "tools", "fuzz"))
 	cmd.Env = testutil.CompilerEnv(compiler)
@@ -306,9 +315,46 @@ func TestFuzzToolRace(t *testing.T) {
 	}
 }
 
+// pgrepLines returns the flag that asks pgrep for the processes whose command
+// line has a text, each with its number and that line. The -a of Linux means the
+// ancestors of pgrep on a Mac, where -l does this.
+func pgrepLines() string {
+	if runtime.GOOS == "darwin" {
+		return "-lf"
+	}
+	return "-af"
+}
+
+// TestPids: a process is found by a word of its command line, with its number in
+// front, and is not found when it has ended.
+func TestPids(t *testing.T) {
+	word := filepath.Base(filepath.Dir(t.TempDir())) + "-word"
+	cmd := exec.Command("sh", "-c", "read line; exit 0", word)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	found := pids(word)
+	if err := in.Close(); err != nil {
+		t.Error(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+	if len(found) != 1 || !strings.HasPrefix(found[0], strconv.Itoa(cmd.Process.Pid)+" ") || !strings.Contains(found[0], word) {
+		t.Errorf("process %d with the word %s: found %q", cmd.Process.Pid, word, found)
+	}
+	if left := pids(word); len(left) > 0 {
+		t.Errorf("the process has ended, and there is %q", left)
+	}
+}
+
 // pids returns the processes whose command line has the text, one line each.
 func pids(text string) []string {
-	out, _ := exec.Command("pgrep", "-af", text).Output()
+	out, _ := exec.Command("pgrep", pgrepLines(), text).Output()
 	var lines []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line != "" {
@@ -322,6 +368,7 @@ func pids(text string) []string {
 // exits with 143 (128 plus the signal), and the directory /tmp/varemara-fuzz-* that it made is gone.
 // covers: VR-2333
 func TestFuzzSignal(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	fixture := filepath.Join(fuzzDir, "42.11-clean")
 	v := fuzzVariants(t, fixture)[0]

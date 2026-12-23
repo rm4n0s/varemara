@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,6 +117,7 @@ func TestRoutesExamples(t *testing.T) {
 	if len(testutil.Variants(t)) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed for -backend c")
 	}
+	testutil.NeedNative(t) // the two backends are compared
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	for _, ex := range routesExamples {
@@ -346,6 +348,7 @@ const matrixDir = "../../testdata/coverage/matrix"
 // still says the same.
 func TestRoutesMatrix(t *testing.T) {
 	variants := routesVariants(t)
+	testutil.NeedNative(t) // the two backends are compared
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	run := func(t *testing.T, args ...string) []byte {
@@ -449,6 +452,7 @@ func checkMatrix(t *testing.T, data []byte, limited bool) {
 // probes (the writing of a fail, of the end of an error, of a check, the table of the places of the
 // checks), natively and in the C that is written; with -evidence it has them.
 func TestEvidenceAbsent(t *testing.T) {
+	testutil.NeedNative(t) // the two backends are compared
 	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join(examplesDir, "routes-errors")
 	keep := func(args ...string) string {
@@ -509,6 +513,7 @@ func TestEvidenceAbsent(t *testing.T) {
 // which the command passes on to its standard error output; and a profile is written with evidence as
 // without it.
 func TestRoutesDiagnostics(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	durations := regexp.MustCompile(`\([0-9.]+s\)`)
 	for _, dir := range []string{"../../tools/routes/testdata/mod/untested", "../../tools/routes/testdata/mod/locked", "../../tools/routes/testdata/mod/failing", "../../testdata/coverage/diagnostics/leak"} {
@@ -550,6 +555,7 @@ func TestRoutesDiagnostics(t *testing.T) {
 // directory the loader gives as a path inside the library: the tool took it for a package without tests, ran none and reported that no route of it ran (step 63.5).
 // covers: VR-2951
 func TestRoutesOfTheLibrary(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	for _, c := range []struct{ name, dir, pattern string }{
 		{"in its directory", filepath.Join(stdDir, "encoding", "hex"), "."},
@@ -602,6 +608,7 @@ func TestRoutesOfTheLibrary(t *testing.T) {
 // back and nothing changed (step 63.6). An open call is the end of a route of outcomes only when a test
 // ran an outcome through it, and no count has that route (step 63.10).
 func TestRoutesOpenOfTheLibrary(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join(stdDir, "bufio")
 	report := filepath.Join(t.TempDir(), "report.json")
@@ -657,6 +664,7 @@ func TestRoutesOpenOfTheLibrary(t *testing.T) {
 // and the page while it compares with the first. The writer of step 62.3, which built the document
 // whole, took 3 GB for the JSON alone. The two documents are the same but for the comparison.
 func TestRoutesManyRoutes(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := t.TempDir()
 	mod, err := os.ReadFile("../../testdata/coverage/starts/vare.mod")
@@ -697,8 +705,13 @@ func TestRoutesManyRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	limit := "ulimit -d 614400 && "
+	if runtime.GOOS == "darwin" {
+		t.Log("macOS has no limit of the data of a process: the reports are compared, and the memory that they take is not checked")
+		limit = ""
+	}
 	for _, args := range [][]string{{"-json", "first.json"}, {"-json", "second.json", "-html", "page.html", "-baseline", "first.json"}} {
-		cmd := exec.Command("sh", append([]string{"-c", `ulimit -d 614400 && exec "$@"`, "sh", compiler, "routes"}, append(args, "-missing", "-outcomes")...)...)
+		cmd := exec.Command("sh", append([]string{"-c", limit + `exec "$@"`, "sh", compiler, "routes"}, append(args, "-missing", "-outcomes")...)...)
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		// The tests pass and the ledger does not: no test asks for a tag.

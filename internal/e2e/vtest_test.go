@@ -306,6 +306,7 @@ func TestVaremaraTests(t *testing.T) {
 	}
 	sort.Strings(dirs)
 
+	testutil.NeedRuntime(t)
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")

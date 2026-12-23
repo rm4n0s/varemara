@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"debug/elf"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,10 +36,9 @@ func TestKernel(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.cc != "" {
-				for _, tool := range []string{tt.cc, "ld"} {
-					if _, err := exec.LookPath(tool); err != nil {
-						t.Skip(tool + " is not installed")
-					}
+				testutil.NeedCC(t, tt.cc)
+				if _, err := exec.LookPath("ld"); err != nil {
+					t.Skip("ld is not installed")
 				}
 			}
 			// The script works in a directory below this one, which is in
@@ -58,10 +58,45 @@ func TestKernel(t *testing.T) {
 			if !bytes.Equal(out.Bytes(), want) {
 				t.Errorf("the kernel writes\n%swant\n%s", &out, want)
 			}
-			if left, err := exec.Command("pgrep", "-af", work).Output(); err == nil {
+			if left, err := exec.Command("pgrep", pgrepLines(), work).Output(); err == nil {
 				t.Errorf("still running:\n%s", left)
 			}
 		})
+	}
+}
+
+// TestKernelBuild builds the example examples/kernel natively twice, on any
+// machine and without the emulator: the kernel is an executable for x86-64 that
+// starts at the base that the build gives it or behind it, and the two are the
+// same bytes. It is the one program that a machine that is not Linux on x86-64
+// builds with the native backend.
+func TestKernelBuild(t *testing.T) {
+	const base = 0x100000
+	compiler := testutil.BuildCompiler(t)
+	var built [2][]byte
+	for i := range built {
+		kernel := filepath.Join(t.TempDir(), "kernel.elf")
+		cmd := exec.Command("timeout", "-k", "5", "120", compiler, "build", "-no-cache", "-target", "freestanding/amd64", "-backend", "native",
+			"-entry", "start32", "-base", fmt.Sprintf("%#x", base), "-o", kernel, filepath.Join(examplesDir, "kernel"))
+		cmd.Env = testutil.CompilerEnv(compiler)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("varemara build: %v\n%s", err, out)
+		}
+		data, err := os.ReadFile(kernel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		built[i] = data
+	}
+	if !bytes.Equal(built[0], built[1]) {
+		t.Error("two builds of the kernel give two executables")
+	}
+	f, err := elf.NewFile(bytes.NewReader(built[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Type != elf.ET_EXEC || f.Machine != elf.EM_X86_64 || f.Entry < base {
+		t.Errorf("the kernel is a file %v for %v that starts at %#x, want an executable for x86-64 from %#x on", f.Type, f.Machine, f.Entry, base)
 	}
 }
 
@@ -89,10 +124,9 @@ func TestKernelCover(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.cc != "" {
-				for _, tool := range []string{tt.cc, "ld"} {
-					if _, err := exec.LookPath(tool); err != nil {
-						t.Skip(tool + " is not installed")
-					}
+				testutil.NeedCC(t, tt.cc)
+				if _, err := exec.LookPath("ld"); err != nil {
+					t.Skip("ld is not installed")
 				}
 			}
 			work := t.TempDir()
@@ -128,7 +162,7 @@ func TestKernelCover(t *testing.T) {
 				t.Errorf("the profile is\n%s", profile)
 			}
 			profiles[tt.name] = string(profile)
-			if left, err := exec.Command("pgrep", "-af", work).Output(); err == nil {
+			if left, err := exec.Command("pgrep", pgrepLines(), work).Output(); err == nil {
 				t.Errorf("still running:\n%s", left)
 			}
 		})
