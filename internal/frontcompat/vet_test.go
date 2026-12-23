@@ -17,7 +17,7 @@ import (
 func TestVetOfTheRepository(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
-	out, err := run(env, repoRoot, compiler, "vet", "std/...", "tools/...")
+	out, err := runWithin(repoLimit, env, repoRoot, compiler, "vet", "std/...", "tools/...")
 	if err != nil {
 		t.Fatal(err)
 	}
