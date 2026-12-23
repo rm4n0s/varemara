@@ -170,6 +170,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		helpers:   map[string]bool{},
 		bodies:    map[*lower.Func][]lower.Stmt{},
 		externs:   map[string]*lower.Func{},
+		open:      map[string]int{},
 		declared:  map[string]bool{},
 		atomics:   map[string]bool{},
 		excused:   map[int]bool{},
@@ -202,6 +203,7 @@ type generator struct {
 	sanitizer Sanitizer                    // what the strict C is built with
 	bodies    map[*lower.Func][]lower.Stmt // the functions as strict C writes them (body)
 	externs   map[string]*lower.Func       // the one declaration of each function of C in strict C (foreign)
+	open      map[string]int               // the ones with a "..." in C, and how many parameters stand before it
 	declared  map[string]bool              // which of them have their prototype
 	never     map[*lower.Func]bool         // the functions that never return, in strict C (comesBack)
 	atomics   map[string]bool              // the C types that the strict C has atomic operations on
@@ -359,6 +361,7 @@ func (g *generator) collect() {
 	if g.strict {
 		g.links()
 		g.foreign()
+		g.opened()
 	}
 }
 

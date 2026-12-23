@@ -673,7 +673,7 @@ func (check *Checker) declStmt(d ast.Decl) {
 
 		case *ast.ValueSpec:
 			check.notPacked(directives, s.Pos())
-			check.notCPU(directives, s.Pos())
+			check.onlyFunc(directives, s.Pos())
 			// The name is visible after its declaration (Go's rule).
 			scopePos := s.End()
 			switch gen.Tok {
@@ -741,7 +741,7 @@ func (check *Checker) declStmt(d ast.Decl) {
 			}
 
 		case *ast.TypeSpec:
-			check.notCPU(directives, s.Name.Pos())
+			check.onlyFunc(directives, s.Name.Pos())
 			obj := NewTypeName(s.Name.Pos(), pkg, s.Name.Name, nil)
 			// A type can use itself: its name is visible from the name on.
 			check.declare(check.scope, s.Name, obj, s.Name.Pos())

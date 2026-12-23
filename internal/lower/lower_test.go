@@ -1631,3 +1631,33 @@ func main() {}
 		}
 	}
 }
+
+// TestVariadicExtern checks that the lowered form of a function of C says how
+// many parameters stand before its "..." (SPEC §14.1), and that a call of it
+// passes every argument as it is declared.
+func TestVariadicExtern(t *testing.T) {
+	dump := lowerSource(t, `package main
+
+//vare:extern snprintf
+//vare:variadic 3
+func number(buf *byte, n uintptr, format *byte, x int64) int32
+
+//vare:variadic 2
+//vare:extern
+func open(path *byte, flags int32) int32
+
+//vare:extern
+func close(fd int32) int32
+
+func use(b *byte) int32 { return number(b, 1, b, 2) + close(open(b, 0)) }
+`, lower.Options{})
+	for _, want := range []string{
+		` extern "snprintf" variadic 3` + "\n",
+		` extern "open" variadic 2` + "\n",
+		` extern "close"` + "\n",
+	} {
+		if !strings.Contains(dump, want) {
+			t.Errorf("no %q in\n%s", want, dump)
+		}
+	}
+}
