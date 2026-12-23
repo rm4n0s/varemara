@@ -9,9 +9,11 @@ import (
 	"io"
 	"math"
 	"mem"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func vtFail() cant Bad {
@@ -562,5 +564,52 @@ func TestVtReadRune(t *testing.T) {
 	}
 	if _, _, err := r.ReadRune(); err == nil || !err.HasRoute(readRune.ReadRune->readRune.readByte->ReadFull->readAtLeast->vtOneByte.Read->Reader.Read.EOF) {
 		t.Errorf("ReadRune: %v", err)
+	}
+}
+
+type vtDeep struct{ N any }
+
+// TestVaremaraDeepValues prints values as deep as the JSON that Unmarshal of
+// encoding/json takes: the printer calls itself for each level, and has to fit
+// on the stack.
+func TestVaremaraDeepValues(t *testing.T) {
+	arena := mem.NewArena(1<<16, mem.Heap())
+	defer arena.Destroy()
+	// in is an interface that holds the value at data, which stays there.
+	in := func(like any, data unsafe.Pointer) any {
+		return runtime.InterfaceOf(new(runtime.Itab, arena), runtime.TypeOf(like), data)
+	}
+	for _, tt := range [...]struct {
+		name, open, close string
+		levels            int
+	}{
+		{"slices", "[", "]", 9999},
+		// The address sanitizer makes the frames too large for 9999 maps
+		// or structs.
+		{"maps", "map[a:", "]", 3000},
+		{"structs", "{", "}", 3000},
+	} {
+		var v any = 1
+		for range tt.levels {
+			switch tt.name {
+			case "slices":
+				p := new([]any, arena)
+				*p = make([]any, 1, arena)
+				(*p)[0] = v
+				v = in([]any(nil), unsafe.Pointer(p))
+			case "maps":
+				m := make(map[string]any, arena)
+				m["a"] = v
+				v = in(map[string]any(nil), *(*unsafe.Pointer)(unsafe.Pointer(&m)))
+			case "structs":
+				p := new(vtDeep, arena)
+				p.N = v
+				v = in(vtDeep{}, unsafe.Pointer(p))
+			}
+		}
+		want := strings.Concat(arena, strings.Repeat(tt.open, tt.levels, arena), "1", strings.Repeat(tt.close, tt.levels, arena))
+		if got := SprintIn(arena, v); got != want {
+			t.Errorf("%s: %d bytes, want %d", tt.name, len(got), len(want))
+		}
 	}
 }
