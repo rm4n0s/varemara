@@ -31,4 +31,6 @@ The packages that stand on `std/vare/...` (the front end in Varemara, SPEC §25)
 
 `internal/record` is the recording of a tool (`record.Start`, `Recording.End`: the variable `VAREMARA_RECORD`), which `fmt` and every later tool that a user starts have in its `main` (SPEC §25).
 
+`internal/workdir` makes a directory that a tool works in and removes it, also when a signal ends the tool first (SPEC §16.1): `routes`, and `mod` for a download and for `vendor`.
+
 The packages under `tools/internal` are no commands; `varemara dev tool <name>` builds them for the tests.

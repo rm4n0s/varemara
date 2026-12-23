@@ -67,6 +67,7 @@ import (
 	"tools/routes/internal/report"
 	"tools/routes/internal/text"
 	"tools/internal/record"
+	"tools/internal/workdir"
 	"vare/load"
 	"vare/scanner"
 )
@@ -194,12 +195,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// The tests of each package, once.
-	work, err := os.MkdirTemp("", "varemara-routes-")
+	work, err := workdir.Make("", "varemara-routes-")
 	if err != nil {
 		say(stderr, strings.Concat(context.temp, "routes: ", err.Message, "\n"))
 		return exitError
 	}
-	defer removeAll(work)
+	defer workdir.Remove(work)
 	failed := false
 	var streams [dynamic]*evidence.Stream
 	defer func() {
@@ -211,7 +212,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if !p.tests {
 			continue
 		}
-		file := filepath.Join(work, strings.Concat(context.temp, strconv.Itoa(i, context.temp), ".evidence"))
+		file := filepath.Join(work.Path, strings.Concat(context.temp, strconv.Itoa(i, context.temp), ".evidence"))
 		code, ok := runTests(compiler, conf, p.dir, file, stderr)
 		if !ok {
 			return exitError
@@ -865,11 +866,4 @@ func hasTests(dir string) bool cant {
 		}
 	}
 	return false
-}
-
-// removeAll removes the directory of the work; what cannot be removed is left.
-func removeAll(dir string) {
-	if err := os.RemoveAll(dir); err != nil {
-		free(err)
-	}
 }

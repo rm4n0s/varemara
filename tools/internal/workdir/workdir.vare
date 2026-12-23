@@ -1,0 +1,80 @@
+// Package workdir makes the directory that a tool works in, and removes it again when the tool has
+// ended, also when a SIGINT, a SIGTERM or a SIGHUP ends the tool first, as the compiler does with its
+// own (SPEC §16.1). A tool that starts programs would leave it behind otherwise: the terminal sends
+// the signal to all of them.
+package workdir
+
+import (
+	"mem"
+	"os"
+	"os/signal"
+	"sync"
+)
+
+// A Dir is a directory with a random name, which Remove takes away. Its memory is the heap's: a
+// thread of its own waits for the signals.
+type Dir struct {
+	Path string // the directory
+
+	signals *sync.Chan[os.Signal]
+	wait    sync.WaitGroup
+}
+
+// Make makes a directory in parent as os.MkdirTemp does, among the temporary files when parent is "",
+// and fails as that does. A signal that the tool was started to ignore (nohup) stays ignored; another
+// of the three ends the tool with the exit code that a shell gives a program which the signal ended,
+// 128 and its number, once the directory is gone.
+//
+// vet:result 1 own
+func Make(parent, pattern string) *Dir cant {
+	heap := mem.Heap()
+	signals := sync.NewChan[os.Signal](1, heap)
+	// The signals are asked for first: one that comes before the thread is there waits in the channel.
+	for _, sig := range [3]os.Signal{os.SIGINT, os.SIGTERM, os.SIGHUP} {
+		if !signal.Ignored(sig) {
+			signal.Notify(signals, sig)
+		}
+	}
+	path, err := os.MkdirTemp(parent, pattern, heap)
+	if err != nil {
+		signal.Stop(signals)
+		signals.Free()
+		fail err
+	}
+	d := new(Dir, heap)
+	d.Path = path
+	d.signals = signals
+	d.wait.Go(func() { d.watch() }, heap)
+	return d
+}
+
+// watch waits for a signal, or for Remove, which closes the channel.
+func (d *Dir) watch() {
+	context.allocator = mem.Heap()
+	context.fate = nil
+	sig, ok := d.signals.Recv()
+	if !ok {
+		return
+	}
+	if err := os.RemoveAll(d.Path); err != nil {
+		free(err) // what cannot be removed is left
+	}
+	os.Exit(128 + int(sig))
+}
+
+// Remove removes the directory with what is in it, when it is still there under its name, and gives
+// back the memory of d. What cannot be removed is left.
+//
+// vet:own d
+func Remove(d *Dir) {
+	signal.Stop(d.signals)
+	d.signals.Close()
+	d.wait.Wait() // for ever, when a signal came first: the thread ends the tool
+	if err := os.RemoveAll(d.Path); err != nil {
+		free(err)
+	}
+	heap := mem.Heap()
+	d.signals.Free()
+	free(d.Path, heap)
+	free(d, heap)
+}

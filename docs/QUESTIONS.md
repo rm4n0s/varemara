@@ -8126,3 +8126,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** A request with a header `Origin` is answered only when it names the host that the request is for. A server that gives its own name the address 127.0.0.1 has the same name in both, so on a loopback address the host of the request must be `localhost` or a loopback address. Anything else is the status 403. A program without the header (`curl`) is answered as before. With `-addr` and another address only the header `Origin` is looked at, since the names of the machine are not known.
 
 **If you choose otherwise.** `foreign` in `tools/play/server.vare`; the rule is VR-3200 in SPEC §25.9, and the test `TestForeignPage`.
+
+## 2304. How a tool ends when a signal comes (2026-12-23, the review of M30)
+
+**The question.** `routes` keeps the evidence of the tests in a directory among the temporary files, and `mod` makes a module and `vendor` in a directory beside its place. `Ctrl-C` ended the tool and left the directory, the one of `mod` for ever in the cache of the modules. The compiler removes its own directories and then ends by the signal itself (VR-3183, VR-3190).
+
+**What I chose.** `tools/internal/workdir` waits for `SIGINT`, `SIGTERM` and `SIGHUP` on a thread, removes the directory and ends the tool with the exit code 128 and the number of the signal, as `play` does and as a shell reports a program that a signal ended. The tool could give the signal back its meaning (`signal.Reset`) and send it to itself, as the compiler does; it makes no difference to anybody who started it through the compiler. The compiler, which gets the signal of the terminal too, ends by it as before, so a shell sees no difference. A signal that the tool was started to ignore stays ignored.
+
+**If you choose otherwise.** `Dir.watch` in `tools/internal/workdir/workdir.vare`; the rule is VR-3201 in SPEC §16.1, and the test `TestToolsLeaveNothingAtASignal`.
