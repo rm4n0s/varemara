@@ -370,6 +370,7 @@ func TestRenameBuilds(t *testing.T) {
 		{"../../examples/generics", "generics.vare", 54, 5, "Pile", 7},
 		{"../../examples/generics", "generics.vare", 59, 19, "Put", 2},
 		{"testdata/module", "b/b.vare", 3, 5, "Value", 2},
+		{"testdata/embedded", "main.vare", 2, 5, "Ticker", 6},
 	}
 	for _, tt := range tests {
 		root, merr := os.MkdirTemp("", "lsp-rename-", context.temp)
