@@ -7982,3 +7982,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What is not covered.** The other commands are as they were. `varemara test` takes these signals itself while a test program runs, ends the program and removes its directory (`runProgramGroup`, which `run` cannot use: its program reads the terminal). While `test`, `test -fuzz`, `destiny` or `build` still build, nothing takes the signal: I expect their directories among the temporary files (`varemara-test-…`, `varemara-fuzz-…`, `varemara-destiny-…`, `varemara-build-…`) to be left then, and have not tried it.
 
 **If you choose otherwise.** `removeAtSignal` in `cmd/varemara/build.go`, called by `cmdRun`; the rule is VR-3183 in SPEC §16.1, and the test `TestRunLeavesNothingAtASignal` in `cmd/varemara/runsignal_test.go`.
+
+## 1708. A method value that a loop makes again (2026-12-23, the review of M30)
+
+**The question.** `for i := range 3 { gets[i] = xs[i].Get }`, and then `gets[0]()`. §5.2 says that the receiver is worked out when the value is made, a copy of `x` "as it is then" for a value receiver and the address of `x` for a pointer receiver, and that the value is valid while the function that made it runs. §21 says that the receiver is in a hidden variable of the function. It is one variable for each place in the source, so the three values of the loop share it: all of them call `Get` with `xs[2]`, and with a pointer receiver all of them change `xs[2]` (Go gives each its own receiver, on its heap). The spec said this of an interface that a loop fills (§5.1) and of `&T{...}` in a loop (§5), and not of a method value.
+
+**What I chose.** The compiler stays as it is, and §5.2 says it: a place that runs again writes its hidden variable again, and a value of an earlier pass calls the method with the receiver of the last pass. A receiver of its own for every pass needs memory for every pass, which making a function value never takes (P13); `clone(x.m)` is the way to keep one, as it is for a closure that must outlive its variables.
+
+**If you choose otherwise.** `methodValue` in `internal/lower/closure.go` (`hiddenPlace`); the rule is VR-3184, and the test `testdata/run/30.10-method-value-loop`, which would then print 10 20 30 and 11 21 31 in its first two lines.
