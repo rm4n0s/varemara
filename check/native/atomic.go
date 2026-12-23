@@ -77,9 +77,12 @@ func (r *run) Atomic(op x86.AtomicOp, addr, value, expected *x86.Term, size int)
 		return nothing
 	}
 	value = t.Zero(size, value)
+	if s.value == nil {
+		r.fail("does an atomic operation, and the lowered form does an atomic %s", s.op) // a load has no value
+		return nothing
+	}
 	want, exchange := t.Zero(size, s.value), x86.AtomicSwap
 	switch s.op {
-	case "store", "swap":
 	case "add":
 		exchange = x86.AtomicAdd
 	case "cas":
@@ -93,9 +96,6 @@ func (r *run) Atomic(op x86.AtomicOp, addr, value, expected *x86.Term, size int)
 			return nothing
 		}
 		exchange, want = x86.AtomicCAS, r.combined(s, s.guess)
-	default:
-		r.fail("does an atomic operation, and the lowered form does an atomic %s", s.op)
-		return nothing
 	}
 	if op != exchange || value != want {
 		r.fail("does another atomic operation than the lowered form, or with another value: %s in place of %s", r.text(value), r.text(want))

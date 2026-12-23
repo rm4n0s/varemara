@@ -421,10 +421,14 @@ func (r *run) done() {
 	s := r.stage()
 	switch s.kind {
 	case writeStage, regionStage, callStage, atomicStage, branchStage, returnStage:
+		least := "" // the first by its text, so that the message is the same every time
 		for x, seen := range r.m.Reads {
-			if !seen {
-				r.fail("does not read what the lowered form reads: %s", r.text(x))
+			if text := r.text(x); !seen && (least == "" || text < least) {
+				least = text
 			}
+		}
+		if least != "" {
+			r.fail("does not read what the lowered form reads: %s", least)
 		}
 		clear(r.m.Reads)
 	}
