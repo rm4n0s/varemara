@@ -268,6 +268,7 @@ type ClientConn struct {
 	goAway           goAwayInfo               // if present, the GoAwayFrame we received (a copy: the frame is the Framer's)
 	goAwayDebug      string                   // goAway frame's debug data, retained as a string (owned)
 	streams          map[uint32]*clientStream // client-initiated
+	bodies           *clientStream            // the streams whose request body unlockAndCloseBodies closes; each is held
 	streamsReserved  int                      // incr by ReserveNewRequest; decr on RoundTrip
 	nextStreamID     uint32
 	pendingRequests  int                   // requests blocked and waiting to be sent because len(streams) == maxConcurrentStreams
@@ -422,10 +423,11 @@ type clientStream struct {
 	readErr     error   // sticky read error; owned by transportResponseBody.Read (and owned by the stream)
 
 	reqBody              io.ReadCloser
-	reqBodyContentLength int64  // -1 means unknown
-	reqBodyClosing       bool   // Go's reqBodyClosed is non-nil: guarded by cc.mu; set on Close
-	reqBodyClosedDone    bool   // ... and closed when done
-	reqTrailer           Header // req.Trailer: the caller's, read between enterRequest and leaveRequest
+	reqBodyContentLength int64         // -1 means unknown
+	reqBodyClosing       bool          // Go's reqBodyClosed is non-nil: guarded by cc.mu; set on Close
+	reqBodyClosedDone    bool          // ... and closed when done
+	nextBody             *clientStream // the next one of cc.bodies, guarded by cc.mu
+	reqTrailer           Header        // req.Trailer: the caller's, read between enterRequest and leaveRequest
 	hasReqTrailer        bool
 	inRequest            int  // how many threads are in the request of the caller (enterRequest): guarded by cc.mu
 	requestLeft          bool // the request is the caller's again (cancelRequest): guarded by cc.mu
@@ -467,13 +469,15 @@ func (cs *clientStream) got1xx(code int, header textproto.MIMEHeader) (called bo
 }
 
 func (cs *clientStream) abortStream(err error) {
-	cs.cc.mu.Lock()
-	defer cs.cc.mu.Unlock()
+	cc := cs.cc
+	cc.mu.Lock()
 	cs.abortStreamLocked(err)
+	cc.unlockAndCloseBodies()
 }
 
 // abortStreamLocked aborts the stream: the first error counts (it is cloned: err
-// is lent). cs.cc.mu is held.
+// is lent). cs.cc.mu is held, and the caller lets go of it with
+// unlockAndCloseBodies.
 func (cs *clientStream) abortStreamLocked(err error) {
 	if !cs.abort {
 		cs.abort = true
@@ -489,15 +493,17 @@ func (cs *clientStream) abortStreamLocked(err error) {
 func (cs *clientStream) abortRequestBodyWrite() {
 	cc := cs.cc
 	cc.mu.Lock()
-	defer cc.mu.Unlock()
 	if cs.reqBody != nil && !cs.reqBodyClosing {
 		cs.closeReqBodyLocked()
 		cc.broadcast()
 	}
+	cc.unlockAndCloseBodies()
 }
 
 // closeReqBodyLocked closes the request body on a thread of its own: Close can
-// block, and cc.mu is held. cs.cc.mu is held.
+// block, and cc.mu is held. When there is no thread to be had, the stream goes on
+// the list of the bodies that unlockAndCloseBodies closes: the lock stays held, as
+// in Go, for a caller that goes through the streams.
 func (cs *clientStream) closeReqBodyLocked() {
 	if cs.reqBodyClosing {
 		return
@@ -505,11 +511,23 @@ func (cs *clientStream) closeReqBodyLocked() {
 	cs.reqBodyClosing = true
 	cs.cc.holdLocked(cs) // the thread uses cs
 	if !cs.cc.startCloseReqBody(cs) {
-		// No thread to be had: close here, without the lock.
-		cs.cc.mu.Unlock()
+		cs.nextBody = cs.cc.bodies
+		cs.cc.bodies = cs
+	}
+}
+
+// unlockAndCloseBodies lets go of cc.mu, which is held, and closes the request
+// bodies that closeReqBodyLocked had no thread for. Whoever aborts a stream under
+// the lock lets go of the lock with it.
+func (cc *ClientConn) unlockAndCloseBodies() {
+	cs := cc.bodies
+	cc.bodies = nil
+	cc.mu.Unlock()
+	for cs != nil {
+		next := cs.nextBody
 		cs.reqBodyClose()
-		cs.cc.mu.Lock()
-		cs.cc.unholdLocked(cs)
+		cs.unhold() // the hold of closeReqBodyLocked
+		cs = next
 	}
 }
 
@@ -1328,7 +1346,7 @@ func (cc *ClientConn) closeForError(err error) {
 		cs.abortStreamLocked(err)
 	}
 	cc.broadcast()
-	cc.mu.Unlock()
+	cc.unlockAndCloseBodies()
 	cc.closeConn()
 }
 
@@ -1534,16 +1552,6 @@ func (cs *clientStream) free() {
 // vet:borrow cs
 func (cc *ClientConn) holdLocked(cs *clientStream) {
 	cs.holds++
-}
-
-// unholdLocked lets go of cs (cc.mu is held); it must not be the last hold.
-//
-// vet:borrow cs
-func (cc *ClientConn) unholdLocked(cs *clientStream) {
-	cs.holds--
-	if cs.holds == 0 {
-		panic("http2: a stream was given back with the lock held")
-	}
 }
 
 // unhold lets go of cs; the one that lets go last gives it back.
@@ -2820,7 +2828,7 @@ func (rl *clientConnReadLoop) cleanup(readerErr error) {
 	}
 	cc.readerDone = true
 	cc.broadcast()
-	cc.mu.Unlock()
+	cc.unlockAndCloseBodies()
 	cc.closeConn()
 }
 
@@ -3599,7 +3607,7 @@ func (rl *clientConnReadLoop) processGoAway(f *GoAwayFrame) cant {
 	}
 
 	cc.mu.Lock()
-	defer cc.mu.Unlock()
+	defer cc.unlockAndCloseBodies()
 
 	old := cc.goAway
 	cc.goAway = goAwayInfo{present: true, lastStreamID: f.LastStreamID, errCode: f.ErrCode}
@@ -3726,7 +3734,7 @@ func (rl *clientConnReadLoop) processSettingsNoWrite(f *SettingsFrame) cant {
 func (rl *clientConnReadLoop) processWindowUpdate(f *WindowUpdateFrame) cant {
 	cc := rl.cc
 	cc.mu.Lock()
-	defer cc.mu.Unlock()
+	defer cc.unlockAndCloseBodies()
 	if f.StreamID == 0 {
 		if !cc.flow.add(int32(f.Increment)) {
 			try connError(ErrCodeFlowControl)
