@@ -10,7 +10,7 @@ import (
 // sliceOf returns the type of a slice with elements of the type elem:
 // SliceType without Options.TypedSlices.
 func (l *lowerer) sliceOf(elem types.Type) Type {
-	if !l.opts.TypedSlices {
+	if !l.opts.TypedSlices || l.cutAt(elem) {
 		return SliceType
 	}
 	return l.viewOf(SliceType, l.typ(elem), false)
@@ -19,7 +19,7 @@ func (l *lowerer) sliceOf(elem types.Type) Type {
 // dynamicOf returns the type of a dynamic array with elements of the type
 // elem: DynamicType without Options.TypedSlices.
 func (l *lowerer) dynamicOf(elem types.Type) Type {
-	if !l.opts.TypedSlices {
+	if !l.opts.TypedSlices || l.cutAt(elem) {
 		return DynamicType
 	}
 	return l.viewOf(DynamicType, l.typ(elem), true)
@@ -53,13 +53,14 @@ func (l *lowerer) fillView(st, base *Struct, elem Type, dynamic bool) {
 }
 
 // ownElem returns the type that a named type, which is being lowered, has
-// where it is made of itself: a pointer without a type, and with
+// where it is made of itself: a pointer without a type (cut.go), and with
 // Options.TypedSlices for a slice or a dynamic array its struct, which gets its
 // fields when the type of the elements is known (typ).
 func (l *lowerer) ownElem(obj *types.TypeName, t *types.Named) Type {
 	_, dynamic := t.Underlying().(*types.Dynamic)
 	_, slice := t.Underlying().(*types.Slice)
 	if !l.opts.TypedSlices || !dynamic && !slice {
+		l.cuts++
 		return RawPtr
 	}
 	base := SliceType

@@ -415,6 +415,15 @@ func (l *lowerer) localFor(v *types.Var) *Local {
 // place lowers e to the place it names. An expression that names no
 // memory (the result of a call, a literal) gets a temporary for its value.
 func (l *lowerer) place(e ast.Expr) Place {
+	p := l.uncutPlace(e)
+	if l.cuts > 0 {
+		p = l.wholePlace(p, l.typeOf(e))
+	}
+	return p
+}
+
+// uncutPlace is place for a type that does not contain itself (cut.go).
+func (l *lowerer) uncutPlace(e ast.Expr) Place {
 	e = unparen(e)
 	if name := l.qualified(e); name != nil {
 		e = name
@@ -863,6 +872,9 @@ func (l *lowerer) compare(op Op, x, y Expr, t types.Type) Expr {
 	}
 	if isComplex(x.Type()) {
 		return l.complexCompare(op, x, y)
+	}
+	if l.cuts > 0 {
+		y = l.as(y, x.Type())
 	}
 	switch x.Type().(type) {
 	case *Int, *Float, *Bool, *Ptr, *FuncPtr:

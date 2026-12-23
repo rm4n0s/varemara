@@ -1,0 +1,129 @@
+M33 fixes: the two known issues
+================================
+
+1. KI-1, a type that contains itself through a pointer. With the compiler of step
+   33.3, natively, through C, and through C for "a = &b" alone:
+
+   $ varemara run -backend native testdata/run/33.R-pointer-to-itself
+      runtime: goroutine stack exceeds 1000000000-byte limit
+   exit code 2
+
+   $ varemara run -backend c testdata/run/33.R-pointer-to-itself
+      runtime: goroutine stack exceeds 1000000000-byte limit
+   exit code 2
+
+   $ varemara run -backend c one     (type Loop *Loop; var a, b Loop; a = &b)
+          main.vare:7:7: error: assignment to ‘void **’ from incompatible pointer type ‘void ***’ [-Wincompatible-pointer-types]
+          main.vare:8:30: error: comparison of distinct pointer types lacks a cast [-Werror=compare-distinct-pointer-types]
+   exit code 2
+
+   With this commit, compared with want.txt, which is what the same program prints in Go:
+
+   -backend native              exit code 0, the output is right
+   -backend c -cc gcc           exit code 0, the output is right
+   -backend c -cc clang         exit code 0, the output is right
+   -backend c -sanitize         exit code 0, the output is right
+   -release                     exit code 0, the output is right
+   -strict-c                    exit code 0, the output is right
+   -backend native -checked     exit code 0, the output is right
+   -backend c -checked          exit code 0, the output is right
+
+2. The breakages of the first fix:
+
+   1. What a place holds keeps the type that it was cut to
+   internal/lower/expr.go
+     - p = l.wholePlace(p, l.typeOf(e))
+     + _ = p
+   $ go test ./internal/e2e -run TestRun$/^programs$/^33.R-pointer/^(native|gcc|gcc-strict|gcc-checked|native-checked)$
+   the test fails (exit code 1)
+      --- FAIL: TestRun 
+          --- FAIL: TestRun/programs 
+              --- FAIL: TestRun/programs/33.R-pointer-to-itself 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/native 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc-strict 
+      ... 2 more lines
+
+   2. A value goes to a variable of the other type as it is
+   internal/lower/iface.go
+     - x = l.whole(x, to)
+     + _ = x
+   $ go test ./internal/e2e -run TestRun$/^programs$/^33.R-pointer/^(native|gcc|gcc-strict|gcc-checked|native-checked)$
+   the test fails (exit code 1)
+      --- FAIL: TestRun 
+          --- FAIL: TestRun/programs 
+              --- FAIL: TestRun/programs/33.R-pointer-to-itself 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc-strict 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/native-checked 
+      ... 1 more lines
+
+   3. Two addresses are compared as they are
+   internal/lower/expr.go
+     - y = l.as(y, x.Type())
+     + _ = y
+   $ go test ./internal/e2e -run TestRun$/^programs$/^33.R-pointer/^(native|gcc|gcc-strict|gcc-checked|native-checked)$
+   the test fails (exit code 1)
+      --- FAIL: TestRun 
+          --- FAIL: TestRun/programs 
+              --- FAIL: TestRun/programs/33.R-pointer-to-itself 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc-strict 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/native-checked 
+      ... 1 more lines
+
+   4. An assignment that the compiler makes keeps the types
+   internal/lower/lower.go
+     - src = l.as(src, dst.Type())
+     + _ = src
+   $ go test ./internal/e2e -run TestRun$/^programs$/^33.R-pointer/^(native|gcc|gcc-strict|gcc-checked|native-checked)$
+   the test fails (exit code 1)
+      --- FAIL: TestRun 
+          --- FAIL: TestRun/programs 
+              --- FAIL: TestRun/programs/33.R-pointer-to-itself 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc-strict 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/native-checked 
+      ... 1 more lines
+
+   5. An array or a struct keeps its type
+   internal/lower/cut.go
+     - return &Load{X: l.asPlaceOf(l.asPlace(x), want)}
+     + return x
+   $ go test ./internal/e2e -run TestRun$/^programs$/^33.R-pointer/^(native|gcc|gcc-strict|gcc-checked|native-checked)$
+   the test fails (exit code 1)
+      --- FAIL: TestRun 
+          --- FAIL: TestRun/programs 
+              --- FAIL: TestRun/programs/33.R-pointer-to-itself 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc-strict 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/native-checked 
+      ... 1 more lines
+
+   6. An array is cut where a struct holds it
+   internal/lower/cut.go
+     - return lowered == nil && isArray
+     + return lowered != nil && isArray
+   $ go test ./internal/e2e -run TestRun$/^programs$/^33.R-pointer/^(native|gcc|gcc-strict|gcc-checked|native-checked)$
+   the test fails (exit code 1)
+      --- FAIL: TestRun 
+          --- FAIL: TestRun/programs 
+              --- FAIL: TestRun/programs/33.R-pointer-to-itself 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/native 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc-strict 
+      ... 2 more lines
+
+   7. A type that was cut inside of another one stays cut
+   internal/lower/lower.go
+     - delete(l.named, obj)
+     + (nothing)
+   $ go test ./internal/e2e -run TestRun$/^programs$/^33.R-pointer/^(native|gcc|gcc-strict|gcc-checked|native-checked)$
+   the test fails (exit code 1)
+      --- FAIL: TestRun 
+          --- FAIL: TestRun/programs 
+              --- FAIL: TestRun/programs/33.R-pointer-to-itself 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/native 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc 
+                  --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc-strict 
+      ... 2 more lines

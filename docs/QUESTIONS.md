@@ -4017,6 +4017,8 @@ Also chosen: `cant` stays a part of a function type, so `b.Write` as a value is 
 
 **If you choose otherwise.** A step of the fixes: lower a named pointer type that contains itself as `void *` with a cast at each dereference, and add `testdata/run` programs with `type Loop *Loop` (the three lines above) that both backends must print the same for; `TestDeepEqual` can then have Go's rows.
 
+**The outcome** (2026-12-23, a fix of M33). It is fixed, and it was more than the C: the compiler ended with a panic for most programs with such a type, natively too, as soon as something was read through it. The type is still cut where it comes back to itself, since a type of the lowered form has an end, and that gives one type several lowered ones. What is read from a variable, a field or an element, and what goes from one of the types to another, is now taken as the one lowered type of its type (`internal/lower/cut.go`), which is a conversion between pointers in the C and nothing in machine code. An array is cut at the pointer to what holds it, and not where a struct holds it. `testdata/run/33.R-pointer-to-itself` prints what the same program prints in Go, and `TestDeepEqual` has Go's `type Loop *Loop`.
+
 ## 345. How a made `Value` gives its memory back (2026-12-14, step 40.4)
 
 **The question.** A `Value` is a view that owns nothing (§24.6), and `New`, `Zero`, `MakeSlice`, `MakeMap`, `Append`, `Slice`, `Slice3` and `Convert` have to put a new value, a new slice header or a new map somewhere. Where, who owns it, and what gives it back?

@@ -156,7 +156,7 @@ The compiler knows a context, a step of the route and the tables of constants as
 
 ### E-6: SC-6, convert (WhyBytes)
 
-The bytes of a value are read as another type of the same size: a struct converted to another struct type with the same fields (SPEC §5), a vector as one with elements of another width, a float as the integer with its bits in the metadata of an error.
+The bytes of a value are read as another type of the same size: a struct converted to another struct type with the same fields (SPEC §5), a vector as one with elements of another width, a float as the integer with its bits in the metadata of an error, a pointer of a type that contains itself (`type Loop *Loop`), whose C type has an end somewhere.
 
 ### E-7: SC-6, convert (WhyArray)
 

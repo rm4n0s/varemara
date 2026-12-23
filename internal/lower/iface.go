@@ -471,6 +471,9 @@ func (l *lowerer) flow(x Expr, from, to types.Type) Expr {
 		return x
 	}
 	if !isInterface(to) {
+		if l.cuts > 0 {
+			x = l.whole(x, to)
+		}
 		return l.retype(x, to)
 	}
 	if b, ok := from.(*types.Basic); ok && b.Kind() == types.UntypedNil {

@@ -263,6 +263,8 @@ type lowerer struct {
 	named      map[*types.TypeName]Type // the lowered type of every named type seen
 	anon       []anonStruct             // the struct types without a name
 	stepNames  map[*Func]*StaticList    // the entries of the table of writeStepSymbols, with the name of the function as the first part (site.go)
+	open       int                      // how many types that are no struct typ is inside of
+	cuts       int                      // how many times a type that contains itself was cut (cut.go)
 	views      map[string][]*Struct     // the structs of slices and dynamic arrays by their names (Options.TypedSlices, slice.go)
 	vecStructs map[string]*Struct       // with Options.NoSIMD: the struct of each vector type (vector.go)
 	strings    map[string]*Global       // the header of every string constant
@@ -1234,6 +1236,9 @@ func (l *lowerer) assign(dst Place, src Expr) {
 	if l.opts.TypedSlices {
 		src = pointerTo(dst.Type(), src, WhyBlock)
 	}
+	if l.cuts > 0 {
+		src = l.as(src, dst.Type())
+	}
 	l.emit(&Assign{At: l.pos, Dst: dst, Src: src})
 }
 
@@ -1303,13 +1308,21 @@ func (l *lowerer) typ(t types.Type) Type {
 		st, isStruct := t.Underlying().(*types.Struct)
 		if !isStruct {
 			l.named[obj] = nil
+			cuts := l.cuts
+			l.open++
 			lowered := l.typ(t.Underlying())
+			l.open--
 			if own, ok := l.named[obj].(*Struct); ok {
 				// Its elements are made of it (ownElem).
 				st := lowered.(*Struct)
 				own.Fields, own.Elem = st.Fields, st.Elem
 			}
 			l.named[obj] = lowered
+			if l.cuts > cuts && l.open > 0 {
+				// Cut because of a type around it: when that is done, it
+				// is lowered again as if it came first.
+				delete(l.named, obj)
+			}
 			return lowered
 		}
 		lowered := &Struct{Packed: st.Packed()}
@@ -1334,6 +1347,9 @@ func (l *lowerer) typ(t types.Type) Type {
 	case *types.Mask:
 		return l.vecType(&Int{Bits: t.Bits()}, t.Len())
 	case *types.Pointer:
+		if l.cutAt(t.Elem()) {
+			return RawPtr
+		}
 		return &Ptr{Elem: l.typ(t.Elem())}
 	case *types.Array:
 		return &Array{Len: t.Len(), Elem: l.typ(t.Elem())}

@@ -12,13 +12,16 @@ The mistakes of the compiler, the runtime and the library that made a program do
 
 A step that fixes such a mistake adds its entry (rule 12 of [`IMPLEMENTATION.md`](../IMPLEMENTATION.md), "Finishing a step"). `docs/known_issues_test.go` reads the list, and `TestSmith` leaves out the random programs that an open entry names.
 
+## Fixed: a right program did not build, known for long
+
+### KI-1: A type that contains itself through a pointer, and through no struct with a name, did not build
+State: fixed in 0.13.0
+Test: testdata/run/33.R-pointer-to-itself
+Versions: 0.1.0 to 0.12.2 (run for `type Loop *Loop`, 0.1.0, 0.11.0 and the version before the fix; read for the others)
+
+`type Loop *Loop` with `var a, b Loop; a = &b` was right with the native backend, and through C the C compiler refused it: `assignment to 'void **' from incompatible pointer type 'void ***'`. The compiler ended with a panic of its own (`interface conversion: lower.Type is nil`) or a stack overflow, with both backends, for more of such a type: `**a == b`, a field read through `type P *struct{ next P }` or `type P *Node`, and an array that a struct holds which the array points to (`type Slots [2]*Holder` with `type Holder struct{ slots Slots }`). No wrong program is known. (QUESTIONS 344)
+
 ## Open
-
-### KI-1: A pointer type that points to itself does not build through C
-State: open
-Versions: 0.1.0 and later (run)
-
-`type Loop *Loop` with `var a, b Loop; a = &b` is right with the native backend. Through C the C compiler refuses it: `assignment to 'void **' from incompatible pointer type 'void ***'`. No wrong program is made. *Keep away from it* with a struct that holds the pointer, `type Loop struct{ next *Loop }`. (QUESTIONS 344)
 
 ### KI-2: A constraint with a method that names an instance of what it constrains is refused
 State: open
