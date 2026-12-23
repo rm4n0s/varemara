@@ -493,6 +493,8 @@ func TestNesting(t *testing.T) {
 		{"slices", func(n int) string { return "var x " + strings.Repeat("[]", n) + "T" }, 1},
 		{"literals", func(n int) string { return "var x = T" + strings.Repeat("{", n) + strings.Repeat("}", n) }, 1},
 		{"selectors", func(n int) string { return "var x = a" + strings.Repeat(".b", n) }, 1},
+		{"the types of an interface", func(n int) string { return "type T interface{ int" + strings.Repeat(" | int", n) + " }" }, 1},
+		{"the types of a constraint", func(n int) string { return "func f[T ~int" + strings.Repeat(" | ~int", n) + "]() {}" }, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -514,6 +516,19 @@ func TestNesting(t *testing.T) {
 				t.Errorf("%d repetitions: the tree does not hold what was parsed before", over)
 			}
 		})
+	}
+}
+
+// TestNestingOfStars: the stars of an embedded field are a mistake each time and
+// count as levels all the same, so that many of them do not take the stack.
+func TestNestingOfStars(t *testing.T) {
+	src := "package p\nvar before int\ntype T struct {\n\t" + strings.Repeat("*", maxNestLev+10) + "U\n}\n"
+	tree, diags := parse(t, "t.vare", []byte(src))
+	if len(diags) != 2 || !strings.HasSuffix(diags[0], ": embedded field type cannot be a pointer to a pointer") || !strings.HasSuffix(diags[1], ": exceeded max nesting depth") {
+		t.Errorf("diagnostics %q", diags)
+	}
+	if len(tree.Decls) != 1 {
+		t.Errorf("%d declarations, want the one before", len(tree.Decls))
 	}
 }
 
