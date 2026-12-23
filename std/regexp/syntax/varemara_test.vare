@@ -11,7 +11,7 @@ import (
 )
 
 func TestParseTags(t *testing.T) {
-	deep := strings.Concat(context.temp, strings.Repeat("(", 1000, context.temp), strings.Repeat(")", 1000, context.temp))
+	deep := strings.Concat(context.temp, strings.Repeat("(", maxHeight, context.temp), strings.Repeat(")", maxHeight, context.temp))
 	large := strings.Repeat("(xx?){1000}", 1000, context.temp)
 	tests := []struct {
 		re    string

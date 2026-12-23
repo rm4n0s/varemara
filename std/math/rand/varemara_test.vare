@@ -6,6 +6,7 @@
 package rand
 
 import (
+	"math"
 	"mem"
 	"slices"
 	"sync"
@@ -31,6 +32,16 @@ var firstExpFloat64 = [...]float64{0.5872982159059681, 0.5372820936538049, 1.231
 var firstZipf = [...]uint64{2, 0, 1, 5, 6, 1, 144, 41}
 var firstHalf = [...]uint64{6863228888291148866, 8884893995052866446, 945026775563700994, 2505358826103740018, 1773832871032848016, 10802242316755335565, 9494839070671109957, 11828235863197500080}
 
+// firstInts are the first results of Int: an int of 32 bits has the lowest 31 bits of
+// what Int63 returns, as in Go.
+func firstInts() [8]int64 {
+	var want [8]int64
+	for i, v := range firstInt {
+		want[i] = v & math.MaxInt
+	}
+	return want
+}
+
 // checkFirst compares the first results of f with want.
 func checkFirst[T comparable](t *testing.T, name string, want []T, f func() T) {
 	for i, w := range want {
@@ -51,7 +62,8 @@ func TestFirstValues(t *testing.T) {
 	r.Seed(1)
 	checkFirst(t, "Int31", firstInt31[:], r.Int31)
 	r.Seed(1)
-	checkFirst(t, "Int", firstInt[:], func() int64 { return int64(r.Int()) })
+	ints := firstInts()
+	checkFirst(t, "Int", ints[:], func() int64 { return int64(r.Int()) })
 	r.Seed(1)
 	checkFirst(t, "Int63n", firstInt63n[:], func() int64 { return r.Int63n(1000000000001) })
 	r.Seed(1)
@@ -124,7 +136,8 @@ func TestFirstValuesDefault(t *testing.T) {
 	Seed(1)
 	checkFirst(t, "Int31", firstInt31[:], Int31)
 	Seed(1)
-	checkFirst(t, "Int", firstInt[:], func() int64 { return int64(Int()) })
+	ints := firstInts()
+	checkFirst(t, "Int", ints[:], func() int64 { return int64(Int()) })
 	Seed(1)
 	checkFirst(t, "Int63n", firstInt63n[:], func() int64 { return Int63n(1000000000001) })
 	Seed(1)

@@ -1,0 +1,56 @@
+// Two places of the library that took a word for 64 bits: the numbers of an event that a
+// program gives as the types of a word, and the error of a function that reflect calls.
+//
+// covers: VR-0881 VR-2208
+// covers c: VR-3364
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"reflect"
+)
+
+func check(n int) int cant TooLow {
+	if n < 3 {
+		fail TooLow("the number is too low", n: n)
+	}
+	return 2 * n
+}
+
+func grown() grows Filled {
+	grow Filled(litres: 7)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	grown()
+	context.fate = nil
+	tj := tree.ToJson()
+	defer tj.Free()
+	level := uint(len(tj.Leaves) + 40)
+	tj.Leaves[0].Metadata["level"] = level
+	tj.Leaves[0].Metadata["place"] = uintptr(level + 1)
+	again := destiny.FromJson(tj)
+	defer again.Free()
+	leaves := again.Leaves()
+	defer free(leaves)
+	for _, leaf := range leaves {
+		level, _ := leaf.Int("level")
+		place, _ := leaf.Int("place")
+		litres, _ := leaf.Int("litres")
+		fmt.Println(leaf.Tag, litres, level, place)
+	}
+	for _, n := range []int{2, 5} {
+		out, err := reflect.ValueOf(check).Call([]reflect.Value{reflect.ValueOf(n)})
+		if err != nil {
+			fmt.Println(err.Tag.Name, err)
+			free(err)
+			continue
+		}
+		fmt.Println(out[0].Int())
+		reflect.FreeResults(out)
+	}
+}

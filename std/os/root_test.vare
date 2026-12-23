@@ -100,10 +100,32 @@ type rootTest struct {
 	want string
 }
 
+// takesLinks reports whether the system makes the symbolic links of a layout. A host
+// of WASI refuses one that leads above its directory. (It is not in Go, which has no
+// Root made of descriptors there.)
+func takesLinks(t *testing.T, layout []string) bool {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	for _, ent := range layout {
+		if _, link, isLink := strings.Cut(ent, " => "); isLink {
+			link = strings.ReplaceAll(link, "$ABS", dir, context.temp)
+			if err := Symlink(link, in(dir, "link")); err != nil {
+				return false
+			}
+			_ = Remove(in(dir, "link"))
+		}
+	}
+	return true
+}
+
 // run sets up the test filesystem layout, opens the root, and calls f with
 // the full path of the target, the path of the root, and the Root.
 func (test *rootTest) run(t *testing.T, f func(t *testing.T, target string, rootPath string, d *Root)) {
 	t.Run(test.name, func(t *testing.T) {
+		if !takesLinks(t, test.layout) {
+			t.Log("the system refuses a link of the layout")
+			return
+		}
 		rootPath, top := makefs(t, test.layout)
 		defer removeAll(t, top)
 		d, err := OpenRoot(rootPath)

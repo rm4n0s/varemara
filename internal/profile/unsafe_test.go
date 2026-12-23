@@ -14,7 +14,7 @@ import (
 
 var (
 	importsUnsafe = regexp.MustCompile(`(?m)^(import[ \t]+|[ \t]+)(\w+[ \t]+)?"unsafe"$`)
-	unsafeRow     = regexp.MustCompile("(?m)^\\| (`[^|]*`) \\|.* \\| (yes|no) \\| [^|]* \\| `VL-[0-9]{4}`: [^|]* \\|$")
+	unsafeRow     = regexp.MustCompile("(?m)^\\| (`[^|]*`) \\|.* \\| (yes|no) \\| [^|]* \\| [^|]* \\| `VL-[0-9]{4}`: [^|]* \\|$")
 	unsafeNoRow   = regexp.MustCompile(`The packages without a row that import it are ([^.]*)\.`)
 	inBackticks   = regexp.MustCompile("`([^`]+)`")
 )

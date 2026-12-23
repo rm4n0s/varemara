@@ -1,0 +1,6 @@
+//vare:build !wasm32
+
+package filepath
+
+// pathSeparatorsLimit is how many directories deep a pattern of Glob may be: Go's.
+const pathSeparatorsLimit = 10000

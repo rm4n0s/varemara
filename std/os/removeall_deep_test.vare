@@ -10,6 +10,7 @@
 package os
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -150,7 +151,7 @@ func TestRemoveAllDeepErrorPath(t *testing.T) {
 	}
 	defer func() { _ = Chmod(in(dir, "a/b/c/d"), 0777) }()
 	err := RemoveAll(in(dir, "a"))
-	if err == nil || !err.HasRoute(RemoveAll.Permission) || errnoOf(err) != 13 {
+	if err == nil || !err.HasRoute(RemoveAll.Permission) || errnoOf(err) != runtime.EACCES {
 		t.Fatalf("RemoveAll of a tree with a directory that cannot be changed: %s", msg(err))
 	}
 	if got, want := text(err, "path"), in(dir, "a/b/c/d/f"); got != want || text(err, "op") != "unlinkat" {
@@ -305,7 +306,7 @@ func TestRemoveAllFailedAndLink(t *testing.T) {
 		t.Fatal(err.Message)
 	}
 	err := RemoveAll(in(dir, "file/x"))
-	if err == nil || !err.HasRoute(RemoveAll.Failed) || errnoOf(err) != 20 || text(err, "op") != "unlinkat" {
+	if err == nil || !err.HasRoute(RemoveAll.Failed) || errnoOf(err) != runtime.ENOTDIR || text(err, "op") != "unlinkat" {
 		t.Errorf("RemoveAll below a file: %s", msg(err))
 	}
 	if err := Mkdir(in(dir, "target"), 0777); err != nil {
@@ -375,7 +376,7 @@ func testGetwdDeep(t *testing.T, setPWD bool) {
 		}
 		if _, err := Stat(wd); err != nil || len(wd) > 4096 {
 			t.Logf("Done; len(wd)=%d", len(wd))
-			if err != nil && errnoOf(err) != 36 {
+			if err != nil && errnoOf(err) != runtime.ENAMETOOLONG {
 				t.Fatalf("unexpected Stat error: %s", msg(err))
 			}
 			break
@@ -418,7 +419,7 @@ func TestGetwdLongPath(t *testing.T) {
 		}
 	}
 	wd, err := Getwd(context.temp)
-	if err == nil || !err.HasRoute(Getwd.Failed) || errnoOf(err) != 36 || text(err, "op") != "getwd" {
+	if err == nil || !err.HasRoute(Getwd.Failed) || errnoOf(err) != runtime.ENAMETOOLONG || text(err, "op") != "getwd" {
 		t.Errorf("Getwd below %d directories = a path of %d bytes, %s", depth, len(wd), msg(err))
 	}
 	// The way back, and the way to remove it.

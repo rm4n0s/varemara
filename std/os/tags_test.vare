@@ -73,7 +73,7 @@ func TestClosedFile(t *testing.T) {
 // TestBadDescriptor: every method of a File whose descriptor the system
 // does not know fails with its tag Failed and the error number EBADF.
 func TestBadDescriptor(t *testing.T) {
-	const ebadf = 9
+	const ebadf = runtime.EBADF
 	var b [4]byte
 	bad := func() File { return NewFile(1<<20, "no such descriptor") }
 	check := func(what string, err error) {
@@ -279,7 +279,7 @@ func TestInvalidName(t *testing.T) {
 
 	// A name that is longer than the system takes is its error number.
 	long := strings.Repeat("x", 5000, context.temp)
-	if _, err := Stat(long); err == nil || errnoOf(err) != 36 || text(err, "text") != "file name too long" {
+	if _, err := Stat(long); err == nil || errnoOf(err) != runtime.ENAMETOOLONG || text(err, "text") != "file name too long" {
 		t.Errorf("Stat of a long name: %s", msg(err))
 	}
 }
@@ -292,7 +292,7 @@ func TestPathErrors(t *testing.T) {
 	missing := in(dir, "missing")
 	deep := in(dir, "missing/deeper")
 	under := in(dir, "hosts/x")
-	const enotdir = 20
+	const enotdir = runtime.ENOTDIR
 	notDir := func(err error) bool {
 		return err != nil && errnoOf(err) == enotdir && text(err, "text") == "not a directory" && text(err, "path") == under
 	}
@@ -312,10 +312,10 @@ func TestPathErrors(t *testing.T) {
 	}
 
 	// Exist: a directory that is there, and one that is not empty.
-	if err := Mkdir(dir, 0777); !IsExist(err) || !err.HasRoute(Mkdir.Exist) || errnoOf(err) != 17 {
+	if err := Mkdir(dir, 0777); !IsExist(err) || !err.HasRoute(Mkdir.Exist) || errnoOf(err) != runtime.EEXIST {
 		t.Errorf("Mkdir: %s", msg(err))
 	}
-	if err := Remove(dir); !IsExist(err) || !err.HasRoute(Remove.Exist) || errnoOf(err) != 39 || text(err, "text") != "directory not empty" {
+	if err := Remove(dir); !IsExist(err) || !err.HasRoute(Remove.Exist) || errnoOf(err) != runtime.ENOTEMPTY || text(err, "text") != "directory not empty" {
 		t.Errorf("Remove: %s", msg(err))
 	}
 
@@ -433,7 +433,7 @@ func TestGetwdErrors(t *testing.T) {
 	if err := Remove(gone); err != nil {
 		t.Fatal(err.Message)
 	}
-	if wd, err := Getwd(context.temp); err == nil || !err.HasRoute(Getwd.NotExist) || !IsNotExist(err) || text(err, "op") != "getwd" || errnoOf(err) != 2 {
+	if wd, err := Getwd(context.temp); err == nil || !err.HasRoute(Getwd.NotExist) || !IsNotExist(err) || text(err, "op") != "getwd" || errnoOf(err) != runtime.ENOENT {
 		t.Errorf("Getwd in a directory that was removed = %q, %s", wd, msg(err))
 	}
 

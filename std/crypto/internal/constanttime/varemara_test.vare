@@ -1,10 +1,13 @@
 package constanttime
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 const (
-	biggest  = 1<<63 - 1
-	smallest = -1 << 63
+	biggest  = math.MaxInt
+	smallest = math.MinInt
 )
 
 // The functions at the ends of their types, where a subtraction goes past the

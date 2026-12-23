@@ -162,7 +162,12 @@ func TestWithHMACSHA256(t *testing.T) {
 
 func TestMaxKeyLength(t *testing.T) {
 	salt := []byte{'s', 'a', 'l', 't'}
-	for _, keySize := range []int{1<<63 - 1, (1<<32 - 1) * (sha256.Size + 1)} {
+	// As in Go: an int of 32 bits holds no length that is too large.
+	for _, size := range []int64{1<<63 - 1, (1<<32 - 1) * (sha256.Size + 1)} {
+		keySize := int(size)
+		if int64(keySize) != size {
+			continue
+		}
 		_, err := Key(sha256.New, "password", salt, 1, keySize)
 		if err == nil || !err.HasRoute(Key.KeyLengthTooLarge) {
 			t.Fatalf("expected Key to fail with extremely large keyLength: %v", err)

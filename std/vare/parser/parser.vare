@@ -86,8 +86,8 @@ type parser struct {
 // levels when what is nested is parentheses or function literals, at 16,000
 // when it is unary operators, and at 1,645 when it is interfaces (one in the
 // signature of a method of the other), which is why an interface counts as three
-// levels (parseInterfaceType): the lowest is then about 4,000, twice the limit.
-const maxNestLev = 2000
+// levels (parseInterfaceType): the lowest is then about 4,000, twice the limit. (A module of WebAssembly has less: depth.vare.)
+const maxNestLev = nestLimit
 
 // enter goes one level deeper; the caller takes the level back (leave).
 func (p *parser) enter() {

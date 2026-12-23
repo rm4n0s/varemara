@@ -326,7 +326,6 @@ func (l *matchList) pack(a mem.Allocator) []string {
 // vet:borrow matches
 func globWithLimit(pattern string, depth int, matches *matchList) bool {
 	// This limit is used prevent stack exhaustion issues. See CVE-2022-30632.
-	const pathSeparatorsLimit = 10000
 	if depth == pathSeparatorsLimit {
 		return false
 	}

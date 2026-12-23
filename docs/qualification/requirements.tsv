@@ -1438,7 +1438,7 @@ VR-1271	15	both	in force	The report, the leak check and the ledger are those of 
 VR-1272	15	front	in force	A file that is no test file with `package x_test` is a diagnostic, `package x_test; expected package x`;
 VR-1273	15	front	in force	a test file with a third name is one too, `package y_test; expected package x or x_test`;
 VR-1274	15	front	in force	`package <path>_test is the outer test package of <path> in this program`.
-VR-1275	15	front	in force	`varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [dir]` builds a program of the package in `dir` with its test files and runs it.
+VR-1275	15	front	in force	`varemara test [flags] [-run text] [-skip names] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [dir]` builds a program of the package in `dir` with its test files and runs it.
 VR-1276	15	front	in force	its function `main` gives the tests to `testing.Main`, in the order of the source, by the name of the file and then by the place in it.
 VR-1277	15	front	in force	A package `main` is tested like any other;
 VR-1278	15	front	in force	its own function `main` is then a function that nothing calls.
@@ -1492,7 +1492,7 @@ VR-1325	15	both	in force	When every test has passed, `varemara test` lists the t
 VR-1326	15	both	in force	of its functions, its methods, its generic functions and its function literals (`Each.func1.Zero`).
 VR-1327	15	both	in force	The tag of a method of an interface is not one of them;
 VR-1328	15	both	in force	the tags of the methods behind the interface are.
-VR-1329	15	both	in force	not with `-run`, and not while a test fails, which is repaired first.
+VR-1329	15	both	in force	not with `-run` or `-skip`, and not while a test fails, which is repaired first.
 VR-1330	15	front	in force	`-no-ledger` turns it off.
 VR-1331	15	front	in force	when every test has passed, not with `-run`, and not while a test fails.
 VR-1332	15	front	in force	The file holds the tree of `varemara cant` (§16.1) of each function that was locked;
@@ -1520,7 +1520,7 @@ VR-1353	15	both	in force	`ReportAllocs` counts what it takes from the heap, `B/o
 VR-1354	15	both	in force	what comes from an arena, `context.temp` included, is not counted.
 VR-1355	16.1	front	in force	`varemara build [-o file] [dir]` | builds a program
 VR-1356	16.1	front	in force	`varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command
-VR-1357	16.1	front	in force	`varemara test [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it. A package with a `cant.lock` has it compared when every test has passed (§15, §26.10)
+VR-1357	16.1	front	in force	`varemara test [-run text] [-skip names] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it. A package with a `cant.lock` has it compared when every test has passed (§15, §26.10)
 VR-1358	16.1	front	in force	`varemara routes [flags] [dir \| dir/...]` | run tests and compare possible, executed and asserted error and outcome tags and routes (§28). Text, JSON and interactive HTML, with optional thresholds and comparison against a saved report
 VR-1359	16.1	front	in force	`varemara cant [-routes [-limit n]] [-backend native\|c] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line
 VR-1360	16.1	front	in force	`varemara cant -lock [dir] <Func>`, `-lock -all [dir]`, `-check [dir]` | `-lock` writes the tree of a function into the file `cant.lock` of `dir` (the part of that function is added or written again; the other parts stay byte for byte), and `-lock -all` every part of the file again; `-check` compares the file with the program and ends with 1 when a line was printed (§26.10). The tree is the one that `cant` draws, each function once, so the file is as long as the call graph and has no `-limit`; `-lock` with `-check`, `-lock` or `-check` with `-routes`, and `-all` without `-lock` are usage errors
@@ -3545,3 +3545,8 @@ VR-3378	23.1	c	in force	A lock that is held already, and a wait that nobody can 
 VR-3379	23.5	both	in force	the runner hands over the arguments and the environment, and opens the current directory, which is the only one that the module may use.
 VR-3380	16.6	c	in force	The host of a module | the functions of WASI preview 1, declared with `//vare:import` (§14.6), in `os_sys_wasip1.vare`; what no host gives (threads, processes, sockets, signals) in the files `_sys_wasm32`. The heap makes the memory of the module longer with `memory.grow`, which the C backend writes as `__builtin_wasm_memory_grow`, as it writes `memory.copy` and `memory.fill` for the copying and clearing of memory (§16.5); a module gives no memory back, so what is freed stays in the heap | `-target wasip1/wasm32`
 VR-3381	23.1	c	in force	That stack is what `varemara stack` counts;
+VR-3382	15	front	in force	`-skip names` leaves out the tests whose name is one of the list, which has commas between the names; as with `-run`, the list of the tags without a test and the comparison with `cant.lock` are left out then, and `-evidence` does not go with it.
+VR-3383	16.1	front	in force	`-skip <names>` | `test` only: not the tests with these names, which have commas between them (§15)
+VR-3384	15	c	in force	it has the bytes of the report above, and the ledger holds what every run marked.
+VR-3385	15	c	in force	the test above it has failed, and does not go on.
+VR-3386	15	both	in force	A variable that one test set is not there for the next, and `-bench`, `-fuzz`, `-cover`, `-evidence` and the two profiles are refused with `NotAlone`.

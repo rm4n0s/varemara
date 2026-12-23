@@ -1,0 +1,10 @@
+json 50 ok
+xml 50 ok
+regexp 50 ok
+template 50 ok
+json 20000 Syntax
+xml 20000 Depth
+regexp 20000 NestingDepth
+template 20000 Syntax
+x{0,1000} 1000 ok
+true

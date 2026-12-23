@@ -73,6 +73,6 @@ func CallFunc(fr *CallFrame) {
 // vet:borrow fr
 func CallError(fr *CallFrame) error {
 	var err error
-	*(*uint64)(unsafe.Pointer(&err)) = fr.Ret
+	*(*uintptr)(unsafe.Pointer(&err)) = uintptr(fr.Ret) // an error is one word, which may have 32 bits
 	return err
 }

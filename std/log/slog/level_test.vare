@@ -9,11 +9,16 @@ package slog
 import (
 	"flag"
 	"internal/testroutes"
+	"math"
 	"strings"
 	"testing"
 )
 
 func TestLevelString(t *testing.T) {
+	longest := "DEBUG-9223372036854775804"
+	if math.MaxInt == math.MaxInt32 {
+		longest = "DEBUG-2147483644"
+	}
 	for _, test := range []struct {
 		in   Level
 		want string
@@ -29,7 +34,7 @@ func TestLevelString(t *testing.T) {
 		{LevelInfo - 3, "DEBUG+1"},
 		{LevelDebug, "DEBUG"},
 		{LevelDebug - 2, "DEBUG-2"},
-		{-1 << 63, "DEBUG-9223372036854775804"}, // not in Go: the longest name
+		{math.MinInt, longest}, // not in Go: the longest name
 	} {
 		got := test.in.String(context.temp)
 		if got != test.want {

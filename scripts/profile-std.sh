@@ -64,18 +64,18 @@ if [ "$(wc -l <"$work/found")" -ne "$(wc -l <"$work/packages")" ]; then
 	exit 2
 fi
 
-# The column is the fifth from the end: it, unsafe, the outcomes, the rule, and
-# what stands behind the last bar.
+# The column is the sixth from the end: it, unsafe, the outcomes, WebAssembly, the rule,
+# and what stands behind the last bar.
 awk -F'|' -v OFS='|' '
 	NR == FNR { split($0, a, "\t"); said[a[1]] = a[2]; next }
 	/^\| `[^`]*` \| .*`VL-[0-9]*`: / {
 		split($2, name, "`")
-		if (name[2] in said) $(NF-4) = " " said[name[2]] " "
+		if (name[2] in said) $(NF-5) = " " said[name[2]] " "
 	}
 	{ print }' "$work/found" "$readme" >"$work/readme"
 if [ $check = 1 ]; then
-	diff <(sed -n 's/^\(| `[^`]*`\) | .* | \([^|]*\) | [^|]* | [^|]* | `VL-.*/\1 | \2 |/p' "$readme") \
-		<(sed -n 's/^\(| `[^`]*`\) | .* | \([^|]*\) | [^|]* | [^|]* | `VL-.*/\1 | \2 |/p' "$work/readme") && exit 0
+	diff <(sed -n 's/^\(| `[^`]*`\) | .* | \([^|]*\) | [^|]* | [^|]* | [^|]* | `VL-.*/\1 | \2 |/p' "$readme") \
+		<(sed -n 's/^\(| `[^`]*`\) | .* | \([^|]*\) | [^|]* | [^|]* | [^|]* | `VL-.*/\1 | \2 |/p' "$work/readme") && exit 0
 	echo "profile-std.sh: the column \"Safety profile\" of $readme is another one: run scripts/profile-std.sh" >&2
 	exit 1
 fi

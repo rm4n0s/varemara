@@ -331,9 +331,11 @@ func TestPublicKeyErrors(t *testing.T) {
 	if _, err := Encrypt(&pub, []byte{1}); err == nil || !err.HasRoute(Encrypt->checkPublicKey.EvenExponent) {
 		t.Errorf("e = 4: %v", err)
 	}
-	pub.E = 1<<31 + 1
-	if _, err := Encrypt(&pub, []byte{1}); err == nil || !err.HasRoute(Encrypt->checkPublicKey.ExponentTooLarge) {
-		t.Errorf("e = 2**31 + 1: %v", err)
+	if wide := int64(1)<<31 + 1; int64(int(wide)) == wide { // an int of 32 bits holds no such exponent
+		pub.E = int(wide)
+		if _, err := Encrypt(&pub, []byte{1}); err == nil || !err.HasRoute(Encrypt->checkPublicKey.ExponentTooLarge) {
+			t.Errorf("e = 2**31 + 1: %v", err)
+		}
 	}
 	pub.E = 5
 	if _, err := Encrypt(&pub, []byte{35}); err == nil || !err.HasRoute(Encrypt->encrypt->Nat.SetBytes.OverflowsModulus) {

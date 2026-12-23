@@ -23,6 +23,14 @@ const wasmProcessor = "wasm32"
 // isWasm reports whether a program for the target is a module of WebAssembly.
 func (t Target) isWasm() bool { return t.Processor == wasmProcessor }
 
+// TestsAlone reports whether every test of a build for the target runs in a program
+// of its own: a module of WebAssembly cannot jump out of a function, which is how a
+// test ends at once (SPEC §15, §23.1).
+func (o *Options) TestsAlone() bool {
+	target, err := ParseTarget(o.Target)
+	return err == nil && target.isWasm()
+}
+
 // wasmLinker is the linker of LLVM for modules, which clang calls.
 const wasmLinker = "wasm-ld"
 

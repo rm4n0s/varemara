@@ -132,7 +132,7 @@ func TestSitedRoute(t *testing.T) {
 	if file, line, col := runtime.SiteAt(0); file != "" || line != 0 || col != 0 {
 		t.Errorf("SiteAt(0) = %q %d %d", file, line, col)
 	}
-	if file, line, col := runtime.SiteAt(1 << 40); file != "" || line != 0 || col != 0 {
+	if file, line, col := runtime.SiteAt(1 << 30); file != "" || line != 0 || col != 0 {
 		t.Errorf("SiteAt of a number that is none = %q %d %d", file, line, col)
 	}
 	refusing := mem.NewFailing(0)

@@ -424,7 +424,12 @@ func (t *Tree) metaOf(m *runtime.Meta, texts *[dynamic]string, v any) bool {
 	case runtime.KindUint32:
 		n = int64(*(*uint32)(p))
 	case runtime.KindUint, runtime.KindUint64, runtime.KindUintptr:
-		u := *(*uint64)(p)
+		var u uint64
+		if typ.Kind == runtime.KindUint64 {
+			u = *(*uint64)(p)
+		} else {
+			u = uint64(*(*uint)(p)) // a word, as a uintptr is
+		}
 		if u > 1<<63-1 {
 			return floatMeta(m, float64(u))
 		}

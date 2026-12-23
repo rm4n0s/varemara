@@ -2152,11 +2152,11 @@ func (r *random) IntN(n int) int {
 	return int(z % uint64(n))
 }
 
-// num returns the number that err has as the metadata key, or -1 << 62.
+// num returns the number that err has as the metadata key, or -1 << 31.
 func num(err error, key string) int {
 	v, ok := err.Int(key)
 	if !ok {
-		return -1 << 62
+		return -1 << 31
 	}
 	return int(v)
 }

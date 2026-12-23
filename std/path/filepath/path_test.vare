@@ -457,6 +457,10 @@ func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant, errVisit int
 		first := JoinIn(context.temp, root, tree.entries[1].name)
 		second := JoinIn(context.temp, root, tree.entries[3].name)
 
+		if !refuses(root) {
+			t.Log("skipping where a file has no permissions")
+			return
+		}
 		// introduce 2 errors: chmod top-level directories to 0
 		_ = os.Chmod(first, 0)
 		_ = os.Chmod(second, 0)
@@ -512,6 +516,18 @@ func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant, errVisit int
 	})
 }
 
+// refuses reports whether the system keeps a directory without permissions closed. WASI
+// has none.
+func refuses(dir string) bool {
+	closed := JoinIn(context.temp, dir, "closed")
+	if err := os.Mkdir(closed, 0); err != nil {
+		return false
+	}
+	_, err := os.ReadDir(closed, context.temp)
+	_ = os.Remove(closed)
+	return err != nil
+}
+
 // TestWalkUnreadable is not in Go: a walk gets past a directory that it may
 // not read, and visits every other file.
 func TestWalkUnreadable(t *testing.T) {
@@ -521,6 +537,10 @@ func TestWalkUnreadable(t *testing.T) {
 	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
+	if !refuses(dir) {
+		t.Log("skipping where a file has no permissions")
+		return
+	}
 	for _, sub := range []string{"a", "b", "c"} {
 		if err := os.Mkdir(JoinIn(context.temp, dir, sub), 0755); err != nil {
 			t.Fatal(err.Message)
@@ -748,6 +768,10 @@ func TestWalkFileError(t *testing.T) {
 	}
 	td := tempDir(t)
 	defer removeAll(t, td)
+	if !refuses(td) {
+		t.Log("skipping where a file has no permissions")
+		return
+	}
 
 	touch(t, JoinIn(context.temp, td, "foo"))
 	touch(t, JoinIn(context.temp, td, "bar"))

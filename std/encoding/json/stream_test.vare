@@ -1010,10 +1010,10 @@ func (w *brokenWriter) Write(p []byte) int cant Refused {
 	fail Refused("no room", size: len(p))
 }
 
-// The deepest value that the readers of JSON take has 10000 levels. Marshal
+// The deepest value that the readers of JSON take has maxNestingDepth levels. Marshal
 // writes a deeper one, and an indented form of it cannot be made.
 func TestIndentMaxDepth(t *testing.T) {
-	const depth = 10001
+	const depth = maxNestingDepth + 1
 	block := make([]RecursiveSlice, depth)
 	defer free(block)
 	for i := range depth - 1 {

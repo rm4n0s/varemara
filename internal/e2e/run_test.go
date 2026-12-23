@@ -89,26 +89,17 @@ func TestRun(t *testing.T) {
 		variants = append(variants, testutil.NativeCrossVariants(t)...)
 		if !*arm64Only {
 			variants = append(variants, testutil.CrossVariants(t)...)
+			// And as a module of WebAssembly (SPEC §23.1).
+			variants = append(variants, testutil.WasmVariants(t)...)
 		}
 	}
-	// And as a module of WebAssembly (SPEC §23.1): the first programs that are for one.
-	var wasm []testutil.Variant
-	if !*strictOnly && !*checkedOnly {
-		wasm = testutil.WasmVariants(t)
-	}
-	modules := 20
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(dirs)) {
-			list := variants
-			if _, err := os.Stat(filepath.Join(dirs[name], "skip-wasm")); err != nil && modules > 0 && len(wasm) > 0 {
-				list = append(slices.Clone(variants), wasm...)
-				modules--
-			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				testutil.RunProgram(t, compiler, dirs[name], list, *update)
+				testutil.RunProgram(t, compiler, dirs[name], variants, *update)
 			})
 		}
 	})

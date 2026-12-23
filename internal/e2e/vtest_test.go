@@ -310,7 +310,9 @@ func comparesVectors(t *testing.T, dir string) bool {
 // of the standard library that has tests, with the native backend, and with gcc and with
 // clang, plain, under the sanitizers, with the optimizer and with -strict-c
 // (SPEC §15, §22.11), and in the checked mode natively and with gcc (§22.4); the packages that
-// start threads also under the thread sanitizer. With -strict-only there is only
+// start threads also under the thread sanitizer. The packages of testdata/vtest and of
+// the library are tested as modules of WebAssembly too (SPEC §23.1), but for what
+// wasmSkipFile and the files skip-wasm name. With -strict-only there is only
 // -strict-c, with -checked-only only the checked mode, and with -arm64-only only the
 // native backend for Linux on arm64.
 // covers native-arm64: VR-3343
@@ -358,11 +360,16 @@ func TestVaremaraTests(t *testing.T) {
 			}
 		}
 	}
-	// And natively for Linux on arm64, run by the emulator (SPEC §23.5).
-	var arm64 []testutil.Variant
+	// And natively for Linux on arm64, run by the emulator (SPEC §23.5), and as modules of
+	// WebAssembly (SPEC §23.1).
+	var arm64, wasm []testutil.Variant
 	if !*strictOnly && !*checkedOnly {
 		arm64 = testutil.NativeCrossVariants(t)
+		if !*arm64Only {
+			wasm = testutil.WasmVariants(t)
+		}
 	}
+	skips := wasmSkips(t)
 	compiler := testutil.BuildCompiler(t)
 	// The packages run side by side; the group ends when all have.
 	t.Run("packages", func(t *testing.T) {
@@ -383,10 +390,10 @@ func TestVaremaraTests(t *testing.T) {
 							}
 						}
 					}
-					testutil.PassTests(t, compiler, dir, list)
+					testutil.PassTests(t, compiler, dir, append(list, wasmTests(name, skips, wasm)...))
 					return
 				}
-				testutil.RunTests(t, compiler, dir, append(slices.Clone(variants), arm64...), *update)
+				testutil.RunTests(t, compiler, dir, slices.Concat(variants, arm64, wasm), *update)
 			})
 		}
 	})

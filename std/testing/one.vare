@@ -1,0 +1,135 @@
+package testing
+
+import (
+	"mem"
+	"runtime"
+)
+
+// Every test in a program of its own (SPEC §15, §23.1). A test that ends at once
+// goes back to where it was started by a jump (runtime.Jump), and a module of
+// WebAssembly has none without a C library. So "varemara test" asks the program of
+// such a target for its tests ("-list-tests"), starts it once for each of them
+// ("-one n"), and puts the report together from what the runs wrote: it is the
+// report, byte for byte, of the one program that runs them all elsewhere.
+//
+// A run ends its output with a line for the command, which the report does not have.
+// It starts with a byte 0:
+//
+//	\0passed             the test passed, and the ledger was not asked for
+//	\0passed 0 4         and it left the tags 0 and 4 of the ledger without a mark
+//	\0failed             the test failed
+//
+// The names end with the line "passed" and every tag of the ledger. An output without
+// the line is that of a test that ended the program itself, or that a panic ended: no
+// test runs after it, as elsewhere. When every test has passed, a last run
+// ("-untested 0 4") writes the list of the tags that no run marked.
+
+// alone is true in a program that runs one test: FailNow then ends the program.
+var alone bool
+
+// exitGaveUp is the exit code of a run whose test ended at once: with FailNow, or
+// with Fatal or Fatalf. A test that failed otherwise ends with 1, a panic with 2.
+const exitGaveUp = 3
+
+// listNames writes the names of the tests that Main would run with "-run only" and
+// "-skip skip", each with its number before it, and "package" and the import path above
+// them. The fuzz functions, which run as tests, come after the tests.
+//
+// vet:borrow pkg
+// vet:borrow tests
+// vet:borrow only
+// vet:borrow skip
+func listNames(pkg string, tests []Test, only, skip string) {
+	var names buffer
+	names.init()
+	names.text("package ")
+	names.text(pkg)
+	names.char('\n')
+	for i := 0; i < len(tests)+len(fuzzers); i++ {
+		name := ""
+		if i < len(tests) {
+			name = tests[i].Name
+		} else {
+			name = fuzzers[i-len(tests)].Name
+		}
+		if contains(name, only) && !listed(name, skip) {
+			names.int(int64(i))
+			names.char(' ')
+			names.text(name)
+			names.char('\n')
+		}
+	}
+	names.flush()
+	names.free()
+}
+
+// endAlone ends the program for a test that ends at once: the tests that Run started
+// go into the reports of the tests that started them, up to the test of the package,
+// whose report is written. A case that Run would have started next does not run.
+func (t *T) endAlone() {
+	for t.parent != nil {
+		t.report(&t.parent.out)
+		t.parent.failed = true
+		t = t.parent
+	}
+	var out buffer
+	out.init()
+	t.report(&out)
+	out.text("\x00failed\n")
+	out.flush()
+	runtime.Exit(exitGaveUp)
+}
+
+// endOne ends the program after its one test, or after the names, with the line for
+// the command.
+//
+// vet:borrow tags
+func endOne(tags *ledger, withLedger, failed bool) {
+	var out buffer
+	out.init()
+	if failed {
+		out.text("\x00failed\n")
+		out.flush()
+		runtime.Exit(1)
+	}
+	out.text("\x00passed")
+	if withLedger {
+		for i := range tags.seen {
+			if tags.seen[i] == 0 {
+				out.char(' ')
+				out.int(int64(i))
+			}
+		}
+	}
+	out.char('\n')
+	out.flush()
+	runtime.Exit(0)
+}
+
+// listUntested writes the list of the tags whose numbers stand in the text, with a
+// space between them, as the ledger does, and ends the program.
+//
+// vet:borrow numbers
+func listUntested(numbers string) {
+	l := ledger{tags: runtime.TestTags()}
+	l.seen = make([]uint32, len(l.tags), mem.Heap())
+	for i := range l.seen {
+		l.seen[i] = 1
+	}
+	from := 0
+	for i := 0; i <= len(numbers); i++ {
+		if i < len(numbers) && numbers[i] != ' ' {
+			continue
+		}
+		if at := number(numbers[from:i]); at < int64(len(l.seen)) {
+			l.seen[at] = 0
+		}
+		from = i + 1
+	}
+	var list buffer
+	list.init()
+	_ = l.close(&list)
+	list.flush()
+	list.free()
+	runtime.Exit(0)
+}

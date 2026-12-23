@@ -907,7 +907,7 @@ func TestBrokenInputLeavesNothing(t *testing.T) {
 			seed ^= seed << 13
 			seed ^= seed >> 17
 			seed ^= seed << 5
-			work[int(seed)%len(work)] ^= byte(seed>>8) | 1
+			work[int(seed%uint32(len(work)))] ^= byte(seed>>8) | 1
 			r := bytes.NewReader(work)
 			m, err := Decode(&r, a)
 			if err != nil {
@@ -918,7 +918,7 @@ func TestBrokenInputLeavesNothing(t *testing.T) {
 				freeImage(m)
 			}
 			if tr.Live() != 0 {
-				t.Fatalf("%s changed at %d: %d blocks are left", name, int(seed)%len(work), tr.Live())
+				t.Fatalf("%s changed at %d: %d blocks are left", name, int(seed%uint32(len(work))), tr.Live())
 			}
 		}
 		if failed == 0 {

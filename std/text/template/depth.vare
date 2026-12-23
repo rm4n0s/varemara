@@ -1,0 +1,9 @@
+//vare:build !wasm32
+
+package template
+
+// The values of maxExecDepth, which is Go's, and of maxWalkDepth.
+const (
+	execDepthLimit = 100000
+	walkDepthLimit = 3000
+)

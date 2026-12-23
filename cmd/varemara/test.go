@@ -27,15 +27,15 @@ import (
 // writes. A dir that ends in "..." stands
 // for every package below the directory before it (testPackages).
 //
-// The flags are those of a build, and five for the program: -run text
-// runs only the tests that have the text in their name, -v reports
-// every test, not only the ones that fail, -mem-history N keeps the last N
+// The flags are those of a build, and those for the program: -run text
+// runs only the tests that have the text in their name, -skip names leaves
+// out the tests with the names of the list, -v reports every test, not only the ones that fail, -mem-history N keeps the last N
 // releases of each test and explains a free of an address that is no block
 // (memHistoryArgs, SPEC §27.1), -no-leak-check runs the tests without
 // looking for memory that they leak, and -no-ledger does not ask whether
 // every tag of the package has a test. When the directory
 // of a package has a file cant.lock, the command compares it with the
-// program once every test has passed (testPackage); not with -run, and
+// program once every test has passed (testPackage); not with -run or -skip, and
 // -no-lock turns it off (SPEC §15). -bench regexp runs
 // the benchmarks that match after the tests, each for the time or the
 // number of times of -benchtime (testbench.go). -cpuprofile file writes the
@@ -54,7 +54,7 @@ func cmdTest(ctx context.Context, args []string, stdout, stderr io.Writer) (int,
 	}
 	opts.Context = ctx
 	if fs.NArg() > 1 {
-		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [-cpuprofile file] [-memprofile file] [-cover] [-covermode statement] [-coverpkg paths] [-coverprofile file] [dir | dir/...]", "command", "test")
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-skip names] [-v] [-mem-history N] [-no-leak-check] [-no-ledger] [-no-lock] [-bench regexp] [-benchtime 1s|100x] [-cpuprofile file] [-memprofile file] [-cover] [-covermode statement] [-coverpkg paths] [-coverprofile file] [dir | dir/...]", "command", "test")
 	}
 	if opts.NoFate {
 		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
@@ -76,6 +76,10 @@ func cmdTest(ctx context.Context, args []string, stdout, stderr io.Writer) (int,
 	}
 	if only := fs.Lookup("run").Value.String(); only != "" {
 		programArgs = append(programArgs, "-run", only)
+	}
+	skip := fs.Lookup("skip").Value.String()
+	if skip != "" {
+		programArgs = append(programArgs, "-skip", skip)
 	}
 	bench, err := benchArgs(fs)
 	if err != nil {
@@ -108,12 +112,19 @@ func cmdTest(ctx context.Context, args []string, stdout, stderr io.Writer) (int,
 	if err != nil {
 		return exitError, err
 	}
+	if evidence != "" && skip != "" {
+		return exitError, errors.New(tagBuildUsage, "-evidence says which tests -run chose, and has no place for those that -skip leaves out", "command", "test")
+	}
+
+	if err := checkAlone(fs, &opts); err != nil {
+		return exitError, err
+	}
 
 	coverProfile := fs.Lookup("coverprofile").Value.String()
 
 	// What is compared is the whole package, and a run of a part of its
 	// tests has not shown that the rest passes.
-	lock := fs.Lookup("no-lock").Value.String() != "true" && fs.Lookup("run").Value.String() == ""
+	lock := fs.Lookup("no-lock").Value.String() != "true" && fs.Lookup("run").Value.String() == "" && skip == ""
 
 	dir := fs.Arg(0)
 	if dir == "" {
@@ -182,6 +193,37 @@ func testEnv() []string {
 	return host.Env(stdDir)
 }
 
+// testRunner returns the runner for the tests of the package in dir: a module of
+// WebAssembly gets the directory of the module of the package, whose files a test may
+// name with "..", that of the library, which the environment env names, and those of
+// build.HostDirs.
+func testRunner(r build.Runner, dir string, env []string) build.Runner {
+	dirs := append(build.HostDirs(), moduleRoot(dir))
+	for _, entry := range env {
+		if dir, ok := strings.CutPrefix(entry, build.EnvStd+"="); ok {
+			dirs = append(dirs, dir)
+		}
+	}
+	return r.Opens(dirs...)
+}
+
+// moduleRoot returns the directory of the module that the package in dir is in, as an
+// absolute path: the nearest one from dir up with a vare.mod, or else dir itself.
+func moduleRoot(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	for root := abs; ; root = filepath.Dir(root) {
+		if _, err := os.Stat(filepath.Join(root, build.ModFile)); err == nil {
+			return root
+		}
+		if filepath.Dir(root) == root {
+			return abs
+		}
+	}
+}
+
 // testPackage builds the program that tests the package in opts.Dir and
 // runs it with the arguments given and the environment of testEnv, in that
 // directory, so that a test finds the files that stand beside it (SPEC §15). With lock, and when the
@@ -219,6 +261,7 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 	// Every program of tests is told where the compiler and the library are
 	// (SPEC §25), for the tests that read packages while they run.
 	env := testEnv()
+	opts.Runner = testRunner(opts.Runner, opts.Dir, env)
 	if !opts.Counters {
 		return testReport(opts, programArgs, env, lock, evidence, stdout, stderr)
 	}
@@ -257,6 +300,12 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 // its report to stdout, with what the comparison with cant.lock changes.
 func testReport(opts build.Options, programArgs, env []string, lock bool, evidence string, stdout, stderr io.Writer) (int, error) {
 	run := func(out io.Writer) (int, error) {
+		if opts.TestsAlone() {
+			start := func(args []string, out io.Writer) (int, error) {
+				return runTests(contextOf(opts), opts.Runner, opts.Output, opts.Dir, args, env, "", out, stderr)
+			}
+			return runAlone(start, programArgs, out)
+		}
 		return runTests(contextOf(opts), opts.Runner, opts.Output, opts.Dir, programArgs, env, evidence, out, stderr)
 	}
 	if !lock || !hasCantLock(opts.Dir) {

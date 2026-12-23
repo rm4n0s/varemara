@@ -1,0 +1,5 @@
+package printer
+
+// depthLimit is maxDepth for a module of WebAssembly, whose engine has about 1 MB for
+// calls (SPEC §23.1): an eighth of what the main thread of a system has.
+const depthLimit = 62

@@ -230,7 +230,7 @@ func TestSameAsGo(t *testing.T) {
 }
 
 func TestBadLevel(t *testing.T) {
-	for _, level := range []int{-3, 10, 1 << 40} {
+	for _, level := range []int{-3, 10, 1 << 30} {
 		_, err := NewWriter(io.Discard, level)
 		if !err.HasRoute(NewWriter.BadLevel) {
 			t.Errorf("level %d: %s", level, err.Route())

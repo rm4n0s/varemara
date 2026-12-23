@@ -1,6 +1,7 @@
 package base64
 
 import (
+	"strconv"
 	"testing"
 	"testing/simdtest"
 	"unsafe"
@@ -145,7 +146,9 @@ func decodeBy(way int, enc *Encoding, dst, src []byte) (n, corrupt int) {
 }
 
 // decoded is the hash of all that a decoding gives: the numbers and every byte
-// of dst, which has room for extra bytes more than src can need.
+// of dst, which has room for extra bytes more than src can need. Go's loop writes 8
+// bytes at a time, and what stands behind the result is the same in every version; where
+// an int has 32 bits it writes 4, and only the result is.
 func decoded(way int, enc *Encoding, src []byte, size int) uint64 {
 	dst := make([]byte, size)
 	defer free(dst)
@@ -153,6 +156,9 @@ func decoded(way int, enc *Encoding, src []byte, size int) uint64 {
 		dst[i] = 0xAA
 	}
 	n, corrupt := decodeBy(way, enc, dst, src)
+	if strconv.IntSize == 32 {
+		clear(dst[n:])
+	}
 	return simdtest.Hash(dst) ^ uint64(n)*1_000_003 ^ uint64(corrupt+1)*7_919
 }
 

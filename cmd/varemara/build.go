@@ -82,6 +82,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	case "test":
 		// What the program of the tests is told (test.go).
 		fs.String("run", "", "")
+		fs.String("skip", "", "")
 		fs.Bool("v", false, "")
 		fs.Bool("no-leak-check", false, "")
 		fs.String("mem-history", "", "")

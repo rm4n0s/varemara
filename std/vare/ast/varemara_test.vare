@@ -6,6 +6,7 @@ package ast
 
 import (
 	"io"
+	"math/bits"
 	"mem"
 	"reflect"
 	"strings"
@@ -365,7 +366,8 @@ func TestWalkOrderIsChildren(t *testing.T) {
 }
 
 // TestWalkDeep: Walk goes down 1,900 levels, as deep as a file can be that the parser takes (its limit is
-// 2,000), with the stack of the program: Walk calls itself through walkChildren for each level.
+// 2,000), with the stack of the program: Walk calls itself through walkChildren for each level. In a
+// module of WebAssembly the limit is 250, as the stack is smaller.
 func TestWalkDeep(t *testing.T) {
 	arena := mem.NewArena(1 * mem.MB)
 	defer arena.Destroy()
@@ -373,14 +375,18 @@ func TestWalkDeep(t *testing.T) {
 	id := new(Ident)
 	id.Name = "x"
 	var x Expr = id
-	for range 1900 {
+	levels := 1900
+	if bits.UintSize == 32 {
+		levels = 240
+	}
+	for range levels {
 		p := new(ParenExpr)
 		p.X = x
 		x = p
 	}
 	var v nodeCounter
 	Walk(&v, x)
-	if v.n != 1901 {
-		t.Errorf("Walk visited %d nodes, want 1901", v.n)
+	if v.n != levels+1 {
+		t.Errorf("Walk visited %d nodes, want %d", v.n, levels+1)
 	}
 }

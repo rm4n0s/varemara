@@ -909,13 +909,14 @@ func TestRoutesOfAWrongKey(t *testing.T) {
 		list.Look(err)
 	}
 	num := func(n int64) big.Int { return big.NewInt(n, context.temp) }
+	wide := int64(1)<<31 + 1 // more than an int of 32 bits holds, where it is below 0
 	for _, n := range []int64{0, 1, 35, 36, 77} {
-		for _, e := range []int{-3, 1, 4, 5, 1<<31 + 1} {
+		for _, e := range []int{-3, 1, 4, 5, int(wide)} {
 			small := PublicKey{N: num(n), E: e}
 			public(&small)
 			if e == 5 {
 				large := test1024.withPrimes()
-				large.PublicKey.E = []int{-3, 1, 4, 5, 1<<31 + 1}[n%5]
+				large.PublicKey.E = []int{-3, 1, 4, 5, int(wide)}[n%5]
 				public(&large.PublicKey)
 			}
 			for _, d := range []int64{0, 5, 6, 35} {

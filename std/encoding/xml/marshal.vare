@@ -522,7 +522,8 @@ func (p *printer) popPrefix() {
 // to each level (a test goes through one on every level), and it is more than
 // Unmarshal reads, 200 elements (QUESTIONS 399), which Marshal writes back with
 // two values for each element of a slice and the root: 402 (QUESTIONS 457).
-const maxMarshalDepth = 500
+// (depth.vare, and depth_wasm32.vare for a module of WebAssembly, whose stack is smaller)
+const maxMarshalDepth = marshalDepthLimit
 
 // marshalValue writes one or more XML elements representing val.
 // If val was obtained from a struct field, finfo must have its details.

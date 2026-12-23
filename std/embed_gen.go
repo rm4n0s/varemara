@@ -86,9 +86,9 @@ import "embed"
 //go:embed encoding/binary/binary.vare encoding/binary/native_endian_little.vare encoding/binary/simd.vare encoding/binary/varint.vare
 //go:embed encoding/csv/reader.vare encoding/csv/simd.vare encoding/csv/writer.vare
 //go:embed encoding/hex/hex.vare encoding/hex/simd.vare
-//go:embed encoding/json/decode.vare encoding/json/encode.vare encoding/json/fold.vare encoding/json/free.vare encoding/json/indent.vare encoding/json/number.vare encoding/json/scan_simd.vare encoding/json/scanner.vare encoding/json/stream.vare
+//go:embed encoding/json/decode.vare encoding/json/depth.vare encoding/json/depth_wasm32.vare encoding/json/encode.vare encoding/json/fold.vare encoding/json/free.vare encoding/json/indent.vare encoding/json/number.vare encoding/json/scan_simd.vare encoding/json/scanner.vare encoding/json/stream.vare
 //go:embed encoding/pem/pem.vare encoding/pem/simd.vare
-//go:embed encoding/xml/marshal.vare encoding/xml/memory.vare encoding/xml/read.vare encoding/xml/typeinfo.vare encoding/xml/xml.vare encoding/xml/xml_simd.vare
+//go:embed encoding/xml/depth.vare encoding/xml/depth_wasm32.vare encoding/xml/marshal.vare encoding/xml/memory.vare encoding/xml/read.vare encoding/xml/typeinfo.vare encoding/xml/xml.vare encoding/xml/xml_simd.vare
 //go:embed errors/errors.vare
 //go:embed flag/flag.vare
 //go:embed fmt/doc.vare fmt/format.vare fmt/print.vare fmt/print_hosted.vare fmt/scan.vare fmt/scan_hosted.vare fmt/simd.vare
@@ -129,7 +129,7 @@ import "embed"
 //go:embed internal/testoutcomes/testoutcomes.vare
 //go:embed internal/testroutes/testroutes.vare
 //go:embed io/io.vare io/multi.vare io/pipe.vare
-//go:embed io/fs/format.vare io/fs/fs.vare io/fs/glob.vare io/fs/readdir.vare io/fs/readfile.vare io/fs/readlink.vare io/fs/stat.vare io/fs/sub.vare io/fs/walk.vare
+//go:embed io/fs/depth.vare io/fs/depth_wasm32.vare io/fs/format.vare io/fs/fs.vare io/fs/glob.vare io/fs/readdir.vare io/fs/readfile.vare io/fs/readlink.vare io/fs/stat.vare io/fs/sub.vare io/fs/walk.vare
 //go:embed log/error.vare log/log.vare
 //go:embed log/internal/internal.vare
 //go:embed log/slog/attr.vare log/slog/doc.vare log/slog/handler.vare log/slog/json_handler.vare log/slog/level.vare log/slog/logger.vare log/slog/multi_handler.vare log/slog/record.vare log/slog/simd.vare log/slog/text_handler.vare log/slog/value.vare
@@ -162,10 +162,10 @@ import "embed"
 //go:embed os/exec/exec.vare os/exec/lookpath.vare os/exec/start.vare os/exec/start_wasm32.vare
 //go:embed os/signal/doc.vare os/signal/signal.vare os/signal/signal_unix.vare
 //go:embed path/match.vare path/path.vare
-//go:embed path/filepath/match.vare path/filepath/path.vare path/filepath/path_unix.vare path/filepath/symlink.vare
+//go:embed path/filepath/depth.vare path/filepath/depth_wasm32.vare path/filepath/match.vare path/filepath/path.vare path/filepath/path_unix.vare path/filepath/symlink.vare
 //go:embed reflect/call.vare reflect/deepequal.vare reflect/map.vare reflect/swapper.vare reflect/type.vare reflect/value.vare reflect/visiblefields.vare
 //go:embed regexp/backtrack.vare regexp/exec.vare regexp/memory.vare regexp/onepass.vare regexp/regexp.vare regexp/simd.vare
-//go:embed regexp/syntax/compile.vare regexp/syntax/doc.vare regexp/syntax/memory.vare regexp/syntax/op_string.vare regexp/syntax/parse.vare regexp/syntax/perl_groups.vare regexp/syntax/prog.vare regexp/syntax/regexp.vare regexp/syntax/simplify.vare
+//go:embed regexp/syntax/compile.vare regexp/syntax/depth.vare regexp/syntax/depth_wasm32.vare regexp/syntax/doc.vare regexp/syntax/memory.vare regexp/syntax/op_string.vare regexp/syntax/parse.vare regexp/syntax/perl_groups.vare regexp/syntax/prog.vare regexp/syntax/regexp.vare regexp/syntax/simplify.vare
 //go:embed runtime/alloc.vare runtime/arena.vare runtime/asanroute_libc.vare runtime/call.vare runtime/call_amd64.s runtime/call_arm64.s runtime/closure.vare runtime/complex.vare runtime/consts_linux.vare runtime/consts_linux_amd64.vare runtime/consts_linux_arm64.vare runtime/consts_wasm32.vare runtime/context.vare runtime/cover.vare runtime/cover_hosted.vare runtime/dynamic.vare runtime/errjson.vare runtime/error.vare runtime/evidence.vare runtime/evidence_freestanding.vare runtime/evidence_hosted.vare runtime/file_hosted.vare runtime/giveback.vare runtime/hash.vare runtime/heap_sys_linux.vare runtime/heap_sys_wasm32.vare runtime/iface.vare runtime/jump.vare runtime/kernel_hosted_linux.vare runtime/leaf.vare runtime/map.vare runtime/match.vare runtime/mem_freestanding.vare runtime/mem_sys_wasm32.vare runtime/memory_hosted.vare runtime/net_hosted.vare runtime/net_libc.vare runtime/net_libc_linux.vare runtime/net_sys_linux.vare runtime/net_sys_wasm32.vare runtime/os_freestanding.vare runtime/os_libc.vare runtime/os_libc_linux.vare runtime/os_sys_linux.vare runtime/os_sys_wasip1.vare runtime/os_sys_wasm32.vare runtime/page_sys_linux_amd64.vare runtime/page_sys_linux_arm64.vare runtime/panic.vare runtime/panic_freestanding.vare runtime/panic_freestanding_amd64.s runtime/panic_hosted.vare runtime/place.vare runtime/poison_freestanding.vare runtime/poison_libc.vare runtime/poison_sys.vare runtime/print.vare runtime/process_hosted.vare runtime/process_libc.vare runtime/process_libc_linux.vare runtime/process_sys_linux.vare runtime/process_sys_wasm32.vare runtime/profile_hosted.vare runtime/profile_hosted_amd64.vare runtime/profile_hosted_arm64.vare runtime/profile_libc.vare runtime/profile_libc_linux.vare runtime/profile_sys_linux.vare runtime/profile_sys_wasm32.vare runtime/program_hosted.vare runtime/random_freestanding.vare runtime/random_hosted.vare runtime/random_libc_linux.vare runtime/random_sys_linux.vare runtime/reflect.vare runtime/route.vare runtime/runtime.vare runtime/shape.vare runtime/signal_hosted.vare runtime/signal_libc.vare runtime/signal_libc_linux.vare runtime/signal_sys_linux.vare runtime/signal_sys_linux_amd64.s runtime/signal_sys_linux_arm64.s runtime/signal_sys_wasm32.vare runtime/stack_hosted.vare runtime/start_freestanding.vare runtime/start_hosted.vare runtime/start_sys_linux_amd64.s runtime/start_sys_linux_arm64.s runtime/startup.vare runtime/string.vare runtime/sys_sys_linux_amd64.s runtime/sys_sys_linux_arm64.s runtime/sysnum_linux_amd64.vare runtime/sysnum_linux_arm64.vare runtime/thread.vare runtime/thread_freestanding.vare runtime/thread_hosted.vare runtime/thread_signals_sys_linux_amd64.s runtime/thread_signals_sys_linux_arm64.s runtime/thread_sys_linux_amd64.s runtime/thread_sys_linux_arm64.s runtime/time_hosted.vare runtime/types_linux.vare runtime/types_linux_amd64.vare runtime/types_linux_arm64.vare runtime/types_wasm32.vare runtime/words32.vare runtime/words64.vare
 //go:embed runtime/pprof/build.vare runtime/pprof/heap.vare runtime/pprof/pprof.vare runtime/pprof/proto.vare
 //go:embed simd/crypto.vare simd/simd.vare
@@ -175,15 +175,15 @@ import "embed"
 //go:embed strings/builder.vare strings/clone.vare strings/compare.vare strings/convert.vare strings/memory.vare strings/reader.vare strings/replace.vare strings/search.vare strings/simd.vare strings/strings.vare
 //go:embed sync/chan.vare sync/cond.vare sync/mutex.vare sync/once.vare sync/oncefunc.vare sync/runtime.vare sync/rwmutex.vare sync/waitgroup.vare
 //go:embed sync/atomic/doc.vare sync/atomic/doc_64.vare sync/atomic/type.vare
-//go:embed testing/benchmark.vare testing/evidence.vare testing/format.vare testing/fuzz.vare testing/leak.vare testing/ledger.vare testing/match.vare testing/testing.vare testing/worker.vare
+//go:embed testing/benchmark.vare testing/evidence.vare testing/format.vare testing/fuzz.vare testing/leak.vare testing/ledger.vare testing/match.vare testing/one.vare testing/testing.vare testing/worker.vare
 //go:embed testing/fstest/mapfs.vare testing/fstest/reader.vare testing/fstest/testfs.vare
 //go:embed testing/fuzzhost/corpus.vare testing/fuzzhost/host.vare
 //go:embed testing/quick/quick.vare
 //go:embed testing/simdtest/simdtest.vare
 //go:embed testing/slogtest/slogtest.vare
 //go:embed text/tabwriter/simd.vare text/tabwriter/tabwriter.vare
-//go:embed text/template/doc.vare text/template/exec.vare text/template/funcs.vare text/template/helper.vare text/template/option.vare text/template/template.vare text/template/trees.vare
-//go:embed text/template/parse/lex.vare text/template/parse/memory.vare text/template/parse/node.vare text/template/parse/parse.vare
+//go:embed text/template/depth.vare text/template/depth_wasm32.vare text/template/doc.vare text/template/exec.vare text/template/funcs.vare text/template/helper.vare text/template/option.vare text/template/template.vare text/template/trees.vare
+//go:embed text/template/parse/depth.vare text/template/parse/depth_wasm32.vare text/template/parse/lex.vare text/template/parse/memory.vare text/template/parse/node.vare text/template/parse/parse.vare
 //go:embed thread/pool_hosted.vare thread/thread.vare
 //go:embed time/format.vare time/format_rfc3339.vare time/sleep.vare time/tick.vare time/time.vare time/zoneinfo.vare time/zoneinfo_read.vare time/zoneinfo_unix.vare time/zoneinfo_wasm32.vare
 //go:embed unicode/casetables.vare unicode/digit.vare unicode/graphic.vare unicode/letter.vare unicode/names.vare unicode/tables.vare
@@ -192,10 +192,10 @@ import "embed"
 //go:embed unsafe/unsafe.vare
 //go:embed vare/ast/ast.vare vare/ast/clone.vare vare/ast/doc.vare vare/ast/dump.vare vare/ast/walk.vare
 //go:embed vare/doc/doc.vare vare/doc/memory.vare
-//go:embed vare/load/constraint.vare vare/load/files.vare vare/load/host_amd64.vare vare/load/host_arm64.vare vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/target.vare vare/load/tests.vare
+//go:embed vare/load/constraint.vare vare/load/files.vare vare/load/host_amd64.vare vare/load/host_arm64.vare vare/load/host_wasm32.vare vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/target.vare vare/load/tests.vare
 //go:embed vare/mod/dir.vare vare/mod/hash.vare vare/mod/modfile.vare vare/mod/semver.vare
-//go:embed vare/parser/decl.vare vare/parser/doc.vare vare/parser/expr.vare vare/parser/memory.vare vare/parser/parser.vare vare/parser/stmt.vare vare/parser/type.vare
-//go:embed vare/printer/comments.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare
+//go:embed vare/parser/decl.vare vare/parser/depth.vare vare/parser/depth_wasm32.vare vare/parser/doc.vare vare/parser/expr.vare vare/parser/memory.vare vare/parser/parser.vare vare/parser/stmt.vare vare/parser/type.vare
+//go:embed vare/printer/comments.vare vare/printer/depth.vare vare/printer/depth_wasm32.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare
 //go:embed vare/routes/check.vare vare/routes/edges.vare vare/routes/graph.vare vare/routes/memory.vare vare/routes/nofail.vare vare/routes/open.vare vare/routes/route.vare vare/routes/tree.vare vare/routes/values.vare
 //go:embed vare/scanner/diag.vare vare/scanner/doc.vare vare/scanner/file.vare vare/scanner/lexer.vare vare/scanner/pos.vare
 //go:embed vare/token/token.vare

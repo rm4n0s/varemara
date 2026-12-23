@@ -60,7 +60,8 @@ const (
 // maxStackDepth is the maximum depth permitted for nested
 // parenthesized expressions. It is 10000 in Go; the stack of a thread here is
 // 8 MB, which the parser has used up by about 3000 levels, so it is 1000.
-var maxStackDepth = 1000
+// A module of WebAssembly has less (depth_wasm32.vare).
+var maxStackDepth = stackDepthLimit
 
 // maxControlDepth is the maximum depth permitted for nested control
 // structures ({{if}}, {{range}}, {{with}}, {{define}} and {{block}}, and each
@@ -68,7 +69,7 @@ var maxStackDepth = 1000
 // none: its stack grows until it has a gigabyte. A thread here has a stack of
 // 8 MB, so a template that nests deeper is refused with an error before the
 // stack is used up.
-var maxControlDepth = 1000
+var maxControlDepth = controlDepthLimit
 
 // Copy returns a copy of the [Tree]. Any parsing state is discarded. Allocates:
 // the copy and everything in it are memory of a (the allocator of the tree

@@ -1,0 +1,92 @@
+# What is not tested as a module of WebAssembly (SPEC §23.1), a line for a package of the
+# library, or for tests of one, with the reason. internal/e2e/wasmlib_test.go reads it.
+archive/tar TestFileInfoHeaderSymlink: WASI refuses a symbolic link to an absolute path
+archive/zip TestReader: it starts a thread
+archive/zip TestRoutesOfADamagedArchive TestRoutesOfAFullArchive: they keep the memory of thousands of archives, which a module does not have
+bytes TestReaderAtConcurrent TestEmptyReaderConcurrent: they start threads
+c: it calls the C library
+cancel TestThread TestSimultaneousCancels: they start threads
+compress/lzw TestWriter: it starts a thread
+compress/zlib TestWriter TestWriterBig TestWriterDict: they start threads
+crypto/internal/sysrand TestConcurrentRead: it starts a thread
+crypto/internal/sysrand TestUrandom TestReadEmpty: they open /dev/urandom
+crypto/rand TestConcurrentRead: it starts a thread
+crypto/rsa TestRoutesOfAWrongKey: an int of 32 bits holds no exponent that is too large
+crypto/tls: its clients and servers talk from two threads
+crypto/x509 TestMarshalRSAPublicKey TestKeyRoutes TestRoutesOfAWrongKey TestRoutesOfCheckSignature: an int of 32 bits does not hold the exponent of a case
+crypto/x509 TestReadUniqueDirectoryEntries: WASI refuses a symbolic link to an absolute path
+database/sql: its connections have threads
+encoding/base32 TestBufferedDecodingSameError TestBufferedDecodingPadding: they start threads
+encoding/xml TestRace9796 TestParallel: they start threads
+errors TestThread: it starts a thread
+fmt TestScanInts: a Scan that calls itself 1000 times needs more stack than a module has
+hash/crc32 TestCastagnoliRace TestThreads: they start threads
+html/template TestTemplateCloneExecuteRace TestEscapeRace TestParallelExecute: they start threads
+html/template TestEmptyTemplateHTML: it opens /dev/null
+image TestParallelRegisterAndDecode: it starts a thread
+image/draw TestParallel: it starts a thread
+image/png TestParallel: it starts a thread
+internal/netfd: it opens sockets
+internal/testfaults TestThreads: it starts a thread
+internal/testoutcomes TestJoined: it starts a thread
+io TestOffsetWriter_WriteAt TestPipe1 TestPipe2 TestPipe3 TestPipeReadClose TestPipeReadClose2 TestPipeWriteClose TestPipeWriteClose2 TestWriteEmpty TestWriteNil TestWriteAfterWriterClose TestPipeConcurrent: they start threads
+log TestOutputRace: it starts a thread
+log/slog TestThreads TestConcurrentWrites: they start threads
+math/big TestScanPiParallel: it starts a thread
+math/big TestTemp: with words of 32 bits a calculation takes a second block of context.temp, and an arena gives back only the last
+math/rand TestDefaultRace TestConcurrent TestThreads: they start threads
+mem TestHistoryThreads TestHistoryThreadsFreeAll TestSitesThreads: they start threads
+mem TestHistoryDoubleFree TestHistoryReleases TestHistoryCapacityOne TestHistoryCapacityTwo TestHistoryReadsIntoItself TestReuseNeighbour TestFreeAllPastCapacity TestReuseSweep TestTrackingCounts TestTrackingLeaks: they count the bytes of an int of 64 bits
+mime TestTypesStay: it starts a thread
+mime/multipart TestWriterBoundaryThreads: it starts a thread
+net: it opens sockets
+net/http: its servers and clients talk over sockets
+net/http/cookiejar TestExampleNew TestConcurrentUse TestClientWithJar: they start threads
+net/http/httptest: it starts a server
+net/http/httputil TestDumpRequest TestDumpRequestOutIssue38352 TestWholeOfDumpRequestOut: they start threads
+net/http/internal TestChunkReadPartial: it starts a thread
+net/http/internal/http2: its connections have threads
+net/textproto TestWholeOfDial TestDial: they open sockets
+net/textproto TestPipeline TestPipelineWaiters: they start threads
+os TestPipeEOF TestWriteWritten TestRootSwapDirectory TestRootConcurrentClose: they start threads
+os TestWholeOfKill: it starts a program
+os TestRemoveAllSymlinkRemovalFailure TestChown TestIDs TestLeftTags TestChmod TestReadOnlyWriteFile TestRemoveAllDeepErrorPath TestRemoveAllButReadOnlyAndPathError TestRemoveAllWithMoreErrorThanReqSize TestRemoveAll TestRootChown TestRootLchown TestRootTags TestRootTagsOpenRoot TestRootChmod TestPermission TestLayerAt TestRootReadDirWithoutSearch TestRootOutcomes TestCopyFS TestRoutesOfEveryPath: WASI has no permissions and no owners
+os TestSymlink TestSymlinkStats TestLongPath TestRootEscapes TestRootEscapeEveryMethod TestRootDescriptors TestRootSymlinkToRoot TestOpenInRoot TestLinked TestChanged TestReadsOfStateGrowNothing TestCopyFSWithSymlinks: WASI refuses a symbolic link to an absolute path
+os TestProcessAlreadyDone TestNilProcessStateString TestEPIPE TestPipeFails TestStartProcessTags TestProcessLiteral: they are about programs and pipes
+os TestChtimes TestChtimesOmit TestRootChtimes: node gives a file times of whole seconds
+os TestRootConsistencyOpen TestRootConsistencyCreate TestRootConsistencyChmod TestRootConsistencyMkdir TestRootConsistencyMkdirAll TestRootConsistencyRemove TestRootConsistencyStat TestRootConsistencyLstat TestRootConsistencyReadlink TestRootConsistencySymlink TestLayerAtCwd TestRemoveAllDotDotRaw: a path is made short by its text, and ".." behind a link leads elsewhere
+os TestRemoveAllLongPath TestRemoveAllDeepTree TestGetwdDeep TestGetwdDeepWithPWDSet TestGetwdLongPath: node joins every path with that of its directory, which gets too long
+os TestFileChdir TestDevNullFile TestOpenFileDevNull TestExecutable TestHostname TestWholeOfFiles: they need /, /dev/null, the file of the program or the name of the machine
+os TestRootGoneDirectory TestRootRenameAfterOpen: node finds what is below a directory by its path, which is another after a renaming
+os TestGetwdErrors TestChdirChanged: they make a directory whose path is too long, or go to /
+os TestPipeOpened: it opens a pipe
+os/exec: it starts programs
+os/signal: a module gets no signals
+path/filepath TestEvalSymlinks TestIssue13582 TestRelativeSymlinkToAbsolute TestIssue29372 TestEvalSymlinksAboveRoot TestEvalSymlinksTooManyLinks TestWalkSymlinkRoot TestWalkSymlink: WASI refuses a symbolic link to an absolute path, and shows nothing above the directories that are open
+reflect TestSizes TestFieldsOfStruct: they count the bytes of words of 64 bits
+reflect TestCallCallsCall: a function that calls itself 300 times through Value.Call needs more stack than a module has
+regexp TestThreads: it starts a thread
+regexp TestLongChain: the captures of its threads have more bytes than the memory of a module
+runtime TestThreadTime: WASI has no clock for the time that the processor worked
+runtime/pprof: a profile needs a signal of the clock
+strings TestReaderAtConcurrent TestEmptyReaderConcurrent: they start threads
+sync TestChanUnbuffered TestChanProducersConsumers TestSelect TestSelectSend TestSelectBothSides TestPingPong TestChanFreeAfterHandOver TestSelectSendAfterRecv TestSelectCommitsWithTheOther TestSelectCrossed TestSelectFreeAfterMeeting TestCondSignal TestCondSignalGenerations TestCondBroadcast TestRace TestCondSignalStealing TestSemaphore TestMutex TestMutexCounts TestOnce TestOnceFuncThreads TestRWMutex TestParallelReaders TestRLocker TestWaitGroup TestWaitGroupRace TestWaitGroupAlign TestWaitGroupGo: they start threads
+sync/atomic TestHammer32 TestHammer64 TestHammerStoreLoad TestStoreLoadSeqCst32 TestStoreLoadSeqCst64 TestStoreLoadRelAcq32 TestStoreLoadRelAcq64: they start threads
+testing TestCounter TestGuardedSubtests TestGuardedReport TestGuardedLeakRoute TestGuardedLeakRouteSited TestGuardedSited: they count the bytes of an int of 64 bits
+testing TestFuzzAdd TestFuzzRuns TestFuzzReports TestGuardedHistory TestGuarded TestMemProfileKept: a test that they start ends at once, and ends them too there
+testing/fstest TestSymlink: WASI refuses a symbolic link to an absolute path
+testing/fuzzhost TestCorpusFilesOthers: WASI has no permissions
+text/template TestParallelExecute TestReplacingATemplateWhileThreadsRunIt: they start threads
+text/template TestRoutesOfEveryMistake: the limit of the depth is another there, and so is the route of the error
+thread: it starts threads
+time TestMemory TestHasMonotonicClock TestAfterFunc TestTickerStress TestTickerConcurrentStress TestAfterFuncStarvation TestAfter TestAfterTick TestAfterStop TestAfterQueuing TestTimerStopStress TestSleepZeroDeadlock TestReset TestOverflowPeriodRuntimeTimer TestZeroTimer TestTimerModifiedEarlier TestAdjustTimers TestStopResult TestResetResult TestMultiWakeupTicker TestMultiWakeupTimer TestStTimerStop TestStTimerReset TestStAfterFuncStop TestStAfterFuncReset TestOverflowSleep TestLocationRace TestTicker TestTeardown TestTick TestChan TestAfterTimes TestTickTimes TestConcurrentTimerReset TestConcurrentTimerResetStop TestSleepAndTimersGrowNothing TestAfterFuncTree: they start threads
+time TestGoString TestTimeJSON: a table of the test is made before the local time zone is set there
+time TestReadFileLimit: it reads /dev/zero
+vare/load TestPrograms TestLoadModules: they read files that are not below the library
+vare/load TestLoadUnreadable: WASI has no permissions
+vare/mod TestHashDirErrors: WASI refuses a symbolic link to an absolute path
+vare/parser TestGoldenDecls TestGoldenExprs TestGoldenStmts TestTour TestPositions TestParserNeverFails: they read files that are not below the library
+vare/routes TestEachRouteShapes: it starts a thread
+vare/routes TestOpenGrows TestFunctions TestGraph TestInterfaceValue TestPromotedGraph TestAnonymousGraph TestNodes TestBranches TestPlaces TestResumeTree TestInit TestEachGrowsRouteIsGrowsRoutes TestFind: they read files that are not below the library
+vare/scanner TestGolden TestVectorsAgreeInFiles TestCutFiles: they read files that are not below the library
+vare/types TestDecls TestCheckEverythingIsOfTheAllocator TestPortedSearchHasNotice: they read files that are not below the library

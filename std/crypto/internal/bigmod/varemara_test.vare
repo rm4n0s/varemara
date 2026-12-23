@@ -4,6 +4,7 @@ import (
 	"crypto/internal/cryptotest"
 	"math/big"
 	"mem"
+	"slices"
 	"testing"
 )
 
@@ -64,7 +65,11 @@ func TestNewModulusProduct(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Free()
-	if m.BitLen() != 66 || m.Size() != 9 || m.nat.limbs[0] != 1<<64-3 || m.nat.limbs[1] != 2 {
+	limbs := []uint{^uint(0) - 2, 2} // 2**65 + 2**64 - 3
+	if _W == 32 {
+		limbs = []uint{^uint(0) - 2, ^uint(0), 2}
+	}
+	if m.BitLen() != 66 || m.Size() != 9 || !slices.Equal(m.nat.limbs, limbs) {
 		t.Errorf("the product is %v, of %d bits", &m.nat, m.BitLen())
 	}
 	if _, err := NewModulusProduct(nil, []byte{5}); err == nil || !err.HasRoute(NewModulusProduct->newModulus.TooSmall) {
@@ -264,7 +269,8 @@ func TestAgainstBig(t *testing.T) {
 		is("DivShortVarTime", q, quo)
 		if m.nat.IsOdd() == yes {
 			is("Exp", newNat().Exp(a, eb, &m), want.Exp(A, E, M))
-			is("ExpShortVarTime", newNat().ExpShortVarTime(a, uint(E.Uint64()|1), &m), want.Exp(A, E.SetUint64(E.Uint64()|1), M))
+			short := uint(E.Uint64() | 1)
+			is("ExpShortVarTime", newNat().ExpShortVarTime(a, short, &m), want.Exp(A, E.SetUint64(uint64(short)), M))
 		}
 	}
 }

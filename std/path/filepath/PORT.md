@@ -71,6 +71,8 @@ A function that has no use for the error ends the walk with it: `if err != nil {
 - *`glob` reads a directory with `os.ReadDir`*, which sorts, where Go opens it, reads `Readdirnames` and sorts.
 - *`Match`, `matchChunk` and `getEsc`* are changed as the ones of `path` (`std/path/PORT.md`). What Go does only on Windows (no escaping with a backslash) is not here.
 
+The limit of the directories in a pattern of `Glob`, 10000 as in Go, is 1000 in a module of WebAssembly, whose engine has about 1 MB for calls (`depth_wasm32.vare`).
+
 ## Left out
 
 | What | Why |

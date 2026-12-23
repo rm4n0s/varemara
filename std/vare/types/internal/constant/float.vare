@@ -611,7 +611,7 @@ func (z *bigFloat) setString(lit string) bool {
 			if d < 0 || d > 9 {
 				return false
 			}
-			if exp < 1<<40 {
+			if exp < 1<<27 { // an int of 32 bits holds ten times that
 				exp = exp*10 + d
 			}
 		}

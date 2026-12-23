@@ -1,0 +1,10 @@
+package parse
+
+// The values of maxStackDepth and maxControlDepth for a module of WebAssembly, whose
+// engine has about 1 MB for calls (SPEC §23.1): without the optimizer that is used up by
+// about 360 parentheses, and by about 620 control structures. (Go has 1000 there, and a stack
+// that grows.)
+const (
+	stackDepthLimit   = 150
+	controlDepthLimit = 250
+)

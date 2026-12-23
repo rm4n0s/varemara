@@ -2,6 +2,7 @@ package subtle
 
 import (
 	"math"
+	"math/bits"
 	"testing"
 )
 
@@ -9,7 +10,7 @@ import (
 
 // TestConstantTimeSelect: any v but 0 stands for 1, as in Go.
 func TestConstantTimeSelect(t *testing.T) {
-	for _, v := range []int{1, 2, -1, math.MinInt64, math.MaxInt64, 1 << 32} {
+	for _, v := range []int{1, 2, -1, math.MinInt, math.MaxInt, 1 << (bits.UintSize / 2)} {
 		if got := ConstantTimeSelect(v, 7, -9); got != 7 {
 			t.Errorf("ConstantTimeSelect(%d, 7, -9) = %d", v, got)
 		}
@@ -22,7 +23,7 @@ func TestConstantTimeSelect(t *testing.T) {
 // TestConstantTimeLessOrEqAll: the answer is right for numbers that Go's
 // documentation says nothing about, as Go's is.
 func TestConstantTimeLessOrEqAll(t *testing.T) {
-	list := []int{math.MinInt64, math.MinInt64 + 1, -1 << 32, -2, -1, 0, 1, 2, 1 << 31, 1 << 32, math.MaxInt64 - 1, math.MaxInt64}
+	list := []int{math.MinInt, math.MinInt + 1, -1 << (bits.UintSize / 2), -2, -1, 0, 1, 2, 1 << (bits.UintSize/2 - 1), 1 << (bits.UintSize / 2), math.MaxInt - 1, math.MaxInt}
 	for i, x := range list {
 		for j, y := range list {
 			want := 0
