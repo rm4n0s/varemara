@@ -2,6 +2,8 @@ package lower
 
 import (
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/token"
 	"github.com/rm4n0s/varemara/internal/types"
 )
 
@@ -204,12 +206,22 @@ func (l *lowerer) movedOperands(list []ast.Expr, want []types.Type, keep func(i 
 	out := make([]Expr, len(list))
 	var waiting []int // the operands whose error waits in a hidden variable
 	var holders []*Local
+	// What a later try gives back of the operands before it that nothing
+	// has taken yet: the errors and the memory of a literal, and an error
+	// in an interface.
+	saved := l.guards
+	later := &litGuards{all: true}
 	for i, e := range list {
 		var x Expr
+		l.guards = nil
+		mayFail := len(l.scopes) > 0 && l.anyMayFail(list[i+1:])
+		if mayFail && isLiteral(e) {
+			l.guards = later
+		}
 		switch {
 		case i < len(want) && want[i] != nil && (keep == nil || keep(i)):
 			x = l.moved(e, want[i])
-			if l.takesError(e) && Same(x.Type(), ErrorType) && l.anyMayFail(list[i+1:]) {
+			if mayFail && l.takesError(e) && Same(x.Type(), ErrorType) {
 				// A try of a later operand may leave the function before
 				// this error has its new holder. Until all operands are
 				// worked out a hidden variable of the block holds it, and
@@ -219,6 +231,9 @@ func (l *lowerer) movedOperands(list []ast.Expr, want []types.Type, keep func(i 
 				l.own(holder)
 				waiting, holders = append(waiting, i), append(holders, holder)
 				continue
+			}
+			if mayFail && l.takesError(e) && isInterface(want[i]) {
+				x = l.guardError(later, x, want[i]) // the error went into an interface
 			}
 		case blank && l.holdsError(l.unconverted(e)) && isCall(l.unconverted(e)):
 			// "_ = f()": the error goes nowhere, and is freed now.
@@ -239,7 +254,109 @@ func (l *lowerer) movedOperands(list []ast.Expr, want []types.Type, keep func(i 
 		out[i] = l.temp(&Load{X: ref})
 		l.assign(ref, zero(ErrorType))
 	}
+	l.guards = saved
+	later.done()
 	return out
+}
+
+// A litGuards is what a composite literal gives back when a try leaves the
+// function before somebody has the literal (SPEC §9.6): the errors that its
+// elements took, and the memory of a literal of a dynamic array or of a map.
+// Each has a hidden variable of the block, which the way out of a failing try
+// looks at, and which is cleared when the literal, or the statement that it is
+// an operand of, is worked out. Until then nothing of the program can reach
+// what the literal holds, so nothing else can have freed it or kept it.
+type litGuards struct {
+	last   source.Pos // where the last try of the literal stands
+	all    bool       // a try may follow the whole literal, in a later operand of its statement
+	disarm []func()
+}
+
+// mayFailAfter reports whether a try can leave the function after what
+// ends at pos is worked out.
+func (g *litGuards) mayFailAfter(pos source.Pos) bool { return g.all || g.last >= pos }
+
+// done clears the hidden variables: somebody has the literal now.
+func (g *litGuards) done() {
+	for _, clear := range g.disarm {
+		clear()
+	}
+	g.disarm = nil
+}
+
+// guardLit starts to watch over the literal e when it is not a part of one
+// that is watched over already and has a try inside it, and returns the
+// function to call when the literal is built.
+func (l *lowerer) guardLit(e *ast.CompositeLit) func() {
+	if l.guards != nil || len(l.scopes) == 0 {
+		return func() {}
+	}
+	last := source.NoPos
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.TryExpr:
+			last = max(last, n.Pos())
+		}
+		return true
+	})
+	if !last.IsValid() {
+		return func() {}
+	}
+	g := &litGuards{last: last}
+	l.guards = g
+	return func() {
+		l.guards = nil
+		g.done()
+	}
+}
+
+// isLiteral reports whether e is a composite literal, or the address of one:
+// what a literal that it is an element of is made of, and not something
+// that the element calls.
+func isLiteral(e ast.Expr) bool {
+	e = unparen(e)
+	if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.And {
+		e = unparen(u.X)
+	}
+	_, ok := e.(*ast.CompositeLit)
+	return ok
+}
+
+// guardError makes the block free the error that x has taken, a value of the
+// type t (error, or an interface that the error went into), when a try leaves
+// the function before g is done. It returns x.
+func (l *lowerer) guardError(g *litGuards, x Expr, t types.Type) Expr {
+	x = l.settle(x)
+	err := x
+	if isInterface(t) {
+		// The data of an interface that holds an error is the error.
+		err = &Load{X: &FieldOf{X: l.asPlace(x), Index: 1}}
+	}
+	guard := l.newLocal("moving", ErrorType)
+	ref := &LocalRef{Local: guard}
+	l.assign(ref, err)
+	l.own(guard)
+	g.disarm = append(g.disarm, func() { l.assign(ref, zero(ErrorType)) })
+	return x
+}
+
+// guardMemory makes the block call free, which gives the memory of a
+// literal back, when a try leaves the function before g is done.
+func (l *lowerer) guardMemory(g *litGuards, free func()) {
+	armed := l.newLocal("making", BoolType)
+	ref := &LocalRef{Local: armed}
+	l.assign(ref, &Const{Typ: BoolType, Bits: 1})
+	sc := l.scopes[len(l.scopes)-1]
+	sc.pending = append(sc.pending, &pending{pos: l.pos, run: func() {
+		then := l.block(func() {
+			free()
+			l.assign(ref, zero(BoolType))
+		})
+		l.emit(&If{At: l.pos, Cond: &Load{X: ref}, Then: then})
+	}})
+	g.disarm = append(g.disarm, func() { l.assign(ref, zero(BoolType)) })
 }
 
 // takesError reports whether moved takes the error of e from the place that

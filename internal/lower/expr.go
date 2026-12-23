@@ -1338,6 +1338,7 @@ func firstType(l *lowerer, list []ast.Expr) types.Type {
 // temporary of its own, so that its parts may read what it is assigned to
 // ("p = Point{p.y, p.x}").
 func (l *lowerer) compositeLit(e *ast.CompositeLit) Expr {
+	defer l.guardLit(e)()
 	t := l.typeOf(e)
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		// An element "{...}" of a literal whose elements are pointers
@@ -1381,6 +1382,7 @@ func (l *lowerer) listLit(e *ast.CompositeLit, t types.Type) Expr {
 // that writes the literal, or to the package for a literal outside a
 // function (docs/QUESTIONS.md, by the reasoning of SPEC §11.3 and P29).
 func (l *lowerer) hiddenVar(e *ast.CompositeLit) Place {
+	defer l.guardLit(e)()
 	t := l.typeOf(e)
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		t = p.Elem()
@@ -1501,7 +1503,18 @@ func (l *lowerer) element(dst Place, elt ast.Expr, t types.Type) {
 			return
 		}
 	}
-	l.assign(dst, l.moved(elt, t))
+	g := l.guards
+	if !isLiteral(elt) {
+		// What the element calls may keep what it is given: a literal in
+		// there is no part of this one.
+		l.guards = nil
+	}
+	x := l.moved(elt, t)
+	l.guards = g
+	if g != nil && g.mayFailAfter(elt.End()) && l.takesError(elt) {
+		x = l.guardError(g, x, t)
+	}
+	l.assign(dst, x)
 }
 
 // fieldPlace returns the place of the field that the selector e names. The

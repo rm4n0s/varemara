@@ -316,6 +316,7 @@ type lowerer struct {
 	replayAlloc map[*ast.CallExpr]Expr     // and the allocator of the context at its defer statement
 	replayPlace map[ast.Expr]Place         // and the place of a dynamic array that it frees
 	fresh       ast.Expr                   // the call whose result, an error, goes to a holder (errlife.go)
+	guards      *litGuards                 // what the literal that is being built gives back when a try leaves the function first (errlife.go)
 	pkgs        []Package                  // the packages of the program
 	stands      map[*types.TagName]*Global // for a tag of an interface method: the list of the tags it stands for, nil for none (ifacetag.go)
 

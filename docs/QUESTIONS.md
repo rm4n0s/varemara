@@ -7943,7 +7943,7 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 
 **What I chose.** The error is freed on that way out, and the place that it was read from stays nil: the move has happened, the statement that wanted the error did not. While a later operand of the statement has a `try`, the error waits in a hidden variable of the block, which holds it like any variable of the type `error` (so the free is the one of §9.6, in its place among the deferred calls), and is taken out of it when every operand is worked out. A statement without such a `try` is lowered as before.
 
-**What is not covered.** An error that the statement has put into a composite literal before the `try` fails, `Holder{last: give(), n: try count()}`: the literal is a value with an error in a field, and an error in a field is never freed by itself (§9.6). To free it the compiler would have to follow the literal to where it goes, a call that may keep it included; I did not find a way that cannot free an error that something still holds. Such a statement leaves the block behind when its `try` fails, as before; written as two statements it does not.
+**A composite literal** is question 1709.
 
 **If you choose otherwise.** `movedOperands`, `takesError` and `anyMayFail` in `internal/lower/errlife.go`; the rule is VR-3180 in SPEC §9.6, and the test `testdata/run/30.10-error-moving`.
 
@@ -7990,3 +7990,13 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** The compiler stays as it is, and §5.2 says it: a place that runs again writes its hidden variable again, and a value of an earlier pass calls the method with the receiver of the last pass. A receiver of its own for every pass needs memory for every pass, which making a function value never takes (P13); `clone(x.m)` is the way to keep one, as it is for a closure that must outlive its variables.
 
 **If you choose otherwise.** `methodValue` in `internal/lower/closure.go` (`hiddenPlace`); the rule is VR-3184, and the test `testdata/run/30.10-method-value-loop`, which would then print 10 20 30 and 11 21 31 in its first two lines.
+
+## 1709. A `try` that fails while a composite literal is built (2026-12-23, the review of M30)
+
+**The question.** `h := Holder{give(), try count()}`: the error of `give` is in the literal when `count` fails, and the literal is in nobody's hands. Question 1703 left it there, with the reason that an error in a field is never freed by itself and that the compiler cannot follow a literal to where it goes. The same block stays behind for a literal of an array, a slice, a dynamic array and a map, for a literal inside a literal, and for `h, n := Holder{give(), 0}, try count()`, where the literal is built and a later operand fails. A literal of a dynamic array or of a map leaves its own memory behind too (§11.3), with or without errors in it, and the program has no name to free it by.
+
+**What I chose.** While a literal is built, and until every operand of the statement that it is an operand of is worked out, nothing of the program can reach it: a failing `try` in that time frees the errors that its elements took (also through a literal that is an element, `&T{...}` included, and in an interface that the error went into), and gives the memory of a literal of a dynamic array or of a map back. Each of them has a hidden variable of the block for that time, which is cleared when somebody has the literal. A call among the elements is different: it may keep or free what it is given, so a literal among its arguments is watched over only until the call has its arguments, and what the call returned is never freed. An error that an assignment moves into an interface beside a later `try` (`a, n = give(), try count()` with `a` an `any`) is freed the same way; 1703 had left that out without saying so.
+
+**What is not covered.** A literal that is neither built any more nor an operand of the statement when the `try` fails, as the one that is indexed in `[]error{give()}[try at()]`: its errors are in elements, and stay there.
+
+**If you choose otherwise.** `litGuards`, `guardLit`, `guardError` and `guardMemory` in `internal/lower/errlife.go`, called by `element`, `compositeLit` and `hiddenVar` (`expr.go`), `mapLit` and `dynamicLit` (`map.go`) and `movedOperands`; the rules are VR-3185 and VR-3186 in SPEC §9.6, and the test `testdata/run/30.10-literal-unfinished`.

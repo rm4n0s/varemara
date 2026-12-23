@@ -346,6 +346,9 @@ func (l *lowerer) mapLit(e *ast.CompositeLit, mt *types.Map) Expr {
 	hp := &LocalRef{Local: holder}
 	fn := l.runtimeFunc("mapMake", RawPtr, RawPtr, InterfaceType, IntType, BoolType)
 	l.assign(hp, l.callRuntime(fn, l.mapTypeAddr(mt), &Load{X: l.contextAllocator()}, intConst(int64(len(e.Elts))), &Const{Typ: BoolType}))
+	if g := l.guards; g != nil && g.mayFailAfter(e.Lbrace) {
+		l.guardMemory(g, func() { l.callRuntime(l.runtimeFunc("mapFree", nil, RawPtr), &Load{X: hp}) })
+	}
 	vp := &Convert{To: RawPtr, X: &AddrOf{X: hp}}
 	key, elem := l.typ(mt.Key()), l.typ(mt.Elem())
 	set := l.runtimeFunc("mapSet", RawPtr, RawPtr, RawPtr, RawPtr)
@@ -385,6 +388,9 @@ func (l *lowerer) dynamicLit(e *ast.CompositeLit) Expr {
 	a := l.temp(&Load{X: l.contextAllocator()})
 	fn := l.runtimeFunc("makeSlice", RawPtr, InterfaceType, UintType, UintType, IntType, IntType)
 	p := l.callRuntime(fn, a, uintConst(Sizeof(elem)), uintConst(Alignof(elem)), n, n)
+	if g := l.guards; g != nil && g.mayFailAfter(e.Lbrace) {
+		l.guardMemory(g, func() { l.callRuntime(l.runtimeFunc("dealloc", nil, InterfaceType, RawPtr), a, p) })
+	}
 	l.fillParts(&Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(arr)}, X: p, Why: WhyBlock}}, e, arr)
 	made := l.newLocal("t", l.dynamicOf(arr.Elem()))
 	mp := &LocalRef{Local: made}
