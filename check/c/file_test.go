@@ -201,8 +201,8 @@ func parsed(text, sanitizer string) string {
 	return s + "\n"
 }
 
-// TestFile parses small files, and compares what comes out with what a person wrote
-// down: the first number of a line is the one of the source, or 0 for what has none.
+// TestFile parses small files, and compares what comes out with what is written
+// here: the first number of a line is the one of the source, or 0 for what has none.
 // covers c: VR-1964
 func TestFile(t *testing.T) {
 	const pair = "typedef struct Pair Pair;\nstruct Pair { int64_t a; int32_t b; };\n"

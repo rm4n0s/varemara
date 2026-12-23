@@ -133,6 +133,42 @@ func TestOrder(t *testing.T) {
 	})
 }
 
+// TestStack asks for the words on the stack of a call, for places that a way through
+// the code left, and for what is said when the ways have come together again.
+// covers native: VR-1996
+func TestStack(t *testing.T) {
+	low := func(text string) [2]string { return [2]string{"", "func @f \"f\" " + text + "}\n"} }
+	const start = "push rbp; mov rbp, rsp; mov r11d, 80; sub rsp, r11; mov qword [rbp - 8], rdi; mov qword [rbp - 16], rsi; "
+	const end = "mov qword [rbp - 24], rax; mov rax, qword [rbp - 24]; leave; ret;"
+	const call = start + "mov qword [rbp - 24], 0; mov rax, qword [rbp - 16]; mov qword [rsp], 6; mov qword [rsp + 8], 7; mov qword [rsp + 16], 8; mov rdi, qword [rbp - 8]; mov esi, 1; mov edx, 2; mov ecx, 3; mov r8d, 4; mov r9d, 5; "
+	seven := low("(%ctx *Context, %f func(*Context, int64, int64, int64, int64, int64, int64, int64) int64) int64 {\n\tvar %t int64\n\t%t = call %f(%ctx, 1, 2, 3, 4, 5, 6, 7)\n\treturn %t\n")
+	zeros := low("(%ctx *Context, %f func(*Context, int64, int64, int64, int64, Pair, int64, int64) void) void {\n\tcall %f(%ctx, 1, 2, 3, 4, zero(Pair), 0, 0)\n")
+	const before = start + "mov rax, qword [rbp - 16]; mov rdi, qword [rbp - 8]; mov esi, 1; mov edx, 2; mov ecx, 3; mov r8d, 4; mov qword [rsp], 0; mov qword [rsp + 8], 0; mov qword [rsp + 16], 0; mov qword [rsp + 24], 0; "
+	four := low("(%ctx *Context, %f func(*Context, Four) void) void {\n\tcall %f(%ctx, zero(Four))\n")
+	const ask = "push rbp; mov rbp, rsp; mov r11d, 64; sub rsp, r11; mov qword [rbp - 8], rdi; "
+	verdicts(t, "type Four size 16 align 16 vector [4]int32 {\n\tv [4]int32 at 0\n}\n", []codeCase{
+		{"words on the stack", "", seven, [2]string{"", call + "call rax; " + end}, "shown"},
+		{"the first word on the stack behind the call", "", seven, [2]string{"", call + "call rax; mov rcx, qword [rsp]; " + end}, "1: mov rcx, qword [rsp]: reads 8 bytes that the code did not keep: (rbp + -80): in `%t = call %f(%ctx, 1, 2, 3, 4, 5, 6, 7)`"},
+		{"the last word on the stack behind the call", "", seven, [2]string{"", call + "call rax; mov rcx, qword [rsp + 8]; " + end}, "1: mov rcx, qword [rsp + 8]: reads 8 bytes that the code did not keep: (rbp + -72): in `%t = call %f(%ctx, 1, 2, 3, 4, 5, 6, 7)`"},
+		{"what lies over the words on the stack", "", seven, [2]string{"", call + "call rax; mov rcx, qword [rsp + 16]; " + end}, "shown"},
+		{"a call with another stack pointer, which comes back", "", seven, [2]string{"", call + "mov r11d, 16; sub rsp, r11; call rax; mov r11d, 16; add rsp, r11; " + end}, "1: call rax: the stack pointer is (rbp + -96) between two statements: in `%t = call %f(%ctx, 1, 2, 3, 4, 5, 6, 7)`"},
+		{"a struct over the words on the stack", "", zeros, [2]string{"", before + "lea r9, [rsp + 16]; call rax; leave; ret;"}, "shown"},
+		{"a struct among the words on the stack", "", zeros, [2]string{"", before + "lea r9, [rsp + 8]; call rax; leave; ret;"}, "1: call rax: argument 6 of the call is no address of a place of its own: (rbp + -72): in `call %f(%ctx, 1, 2, 3, 4, zero(Pair), 0, 0)`"},
+		{"a struct for the words on the stack", "", zeros, [2]string{"", before + "mov r9, rsp; call rax; leave; ret;"}, "1: call rax: argument 6 of the call is no address of a place of its own: (rbp + -80): in `call %f(%ctx, 1, 2, 3, 4, zero(Pair), 0, 0)`"},
+		{"a struct at a multiple of 16", "", four, [2]string{"", start + "mov rax, qword [rbp - 16]; mov rdi, qword [rbp - 8]; mov qword [rsp], 0; mov qword [rsp + 8], 0; mov rsi, rsp; call rax; leave; ret;"}, "shown"},
+		{"a struct right below the place for a result", "", low("(%ctx *Context, %f func(*Context, Pair) Pair) void {\n\tcall %f(%ctx, zero(Pair))\n"), [2]string{"", start + "mov rax, qword [rbp - 16]; mov rdi, qword [rbp - 8]; mov qword [rsp], 0; mov qword [rsp + 8], 0; mov rdx, rsp; lea rsi, [rsp + 16]; call rax; leave; ret;"}, "shown"},
+		{"a struct right above the place for a result", "", low("(%ctx *Context, %f func(*Context, Pair) Pair) void {\n\tcall %f(%ctx, zero(Pair))\n"), [2]string{"", start + "mov rax, qword [rbp - 16]; mov rdi, qword [rbp - 8]; mov qword [rsp + 16], 0; mov qword [rsp + 24], 0; lea rdx, [rsp + 16]; mov rsi, rsp; call rax; leave; ret;"}, "shown"},
+		{"a struct over the end of the place for a result", "", low("(%ctx *Context, %f func(*Context, Pair) Pair) void {\n\tcall %f(%ctx, zero(Pair))\n"), [2]string{"", start + "mov rax, qword [rbp - 16]; mov rdi, qword [rbp - 8]; mov qword [rsp + 16], 0; mov qword [rsp + 24], 0; lea rdx, [rsp + 16]; lea rsi, [rsp + 8]; call rax; leave; ret;"}, "1: call rax: argument 2 of the call lies over another argument: in `call %f(%ctx, zero(Pair))`"},
+		{"a struct at a multiple of 8", "", four, [2]string{"", start + "mov rax, qword [rbp - 16]; mov rdi, qword [rbp - 8]; mov qword [rsp + 8], 0; mov qword [rsp + 16], 0; lea rsi, [rsp + 8]; call rax; leave; ret;"}, "1: call rax: argument 2 of the call is no address of a place of its own: (rbp + -72): in `call %f(%ctx, zero(Four))`"},
+
+		{"a value that one way keeps", "", low("(%a int64) int64 {\n\treturn 1\n"), [2]string{"", ask + "mov rcx, rsp; test rcx, rcx; jne .1; jmp .2; .1:; mov qword [rbp - 40], 1; .2:; mov rax, qword [rbp - 40]; leave; ret;"}, "4: mov rax, qword [rbp - 40]: reads 8 bytes that the code did not keep: (rbp + -40): in `return 1`"},
+		{"a value that the other way keeps", "", low("(%a int64) int64 {\n\treturn 1\n"), [2]string{"", ask + "mov rcx, rsp; test rcx, rcx; jne .1; mov qword [rbp - 40], 1; .1:; mov rax, qword [rbp - 40]; leave; ret;"}, "3: mov rax, qword [rbp - 40]: reads 8 bytes that the code did not keep: (rbp + -40): in `return 1`"},
+		{"a value that both ways keep", "", low("(%a int64) int64 {\n\treturn 1\n"), [2]string{"", ask + "mov qword [rbp - 40], 1; mov rcx, rsp; test rcx, rcx; jne .1; jmp .2; .1:; mov ecx, 5; .2:; mov rax, qword [rbp - 40]; leave; ret;"}, "shown"},
+		{"a mistake behind two ways that have come together", "", low("(%a bool) void {\n\tif %a {\n\t\t@number = 1\n\t}\n"), [2]string{"", ask + "movzx eax, byte [rbp - 8]; mov rcx, rsp; test rcx, rcx; jne .1; mov ecx, 5; .1:; ud2;"}, "3: ud2: stops the program where the lowered form goes on: in `if %a {`"},
+		{"a mistake on one of two ways", "", low("(%a bool) void {\n\tif %a {\n\t\t@number = 1\n\t}\n"), [2]string{"", ask + "movzx eax, byte [rbp - 8]; mov rcx, rsp; test rcx, rcx; jne .1; ud2; .1:; ud2;"}, "1: jne +31: jumps on ((rbp + -64) below+less|below+greater|above+less|above+greater 0), and the lowered form asks mem8[(rbp + -8)]: in `if %a {`"},
+	})
+}
+
 // functionOf is a function of the lowered form with the types of the shapes document;
 // the text has everything between its names and its last bracket.
 func functionOf(t *testing.T, text string) *lowered.Function {
@@ -151,8 +187,8 @@ func functionOf(t *testing.T, text string) *lowered.Function {
 	return p.Function("f")
 }
 
-// TestPlacesOfFrames works out frames, and compares the places with those that a
-// person found by the five sentences of the shapes document.
+// TestPlacesOfFrames works out frames, and compares the places with those that
+// follow from the five sentences of the shapes document.
 // covers native: VR-1996
 func TestPlacesOfFrames(t *testing.T) {
 	for _, c := range []struct{ name, function, want string }{
@@ -169,6 +205,8 @@ func TestPlacesOfFrames(t *testing.T) {
 		{"a parameter of no bytes, another, and a result of a struct", "(%a Nothing, %b int64) Pair", "-1 of rdi at -8, 1 of rsi at -16; parameters [0 -16], -16, copies -16; variables [], -16; a multiple of 8;  | wide: -1 of rdi at -16, 1 of rsi at -24; parameters [-8 -24], -24, copies -24; variables [], -24; a multiple of 8; "},
 		{"parameters of no bytes at each place", "(%a Nothing, %b int64, %c [0]int64, %d Pair, %e Nothing) void", "1 of rdi at -8, 3 of rsi at -16; parameters [0 -8 -8 -32 -16], -16, copies -32; variables [], -32; a multiple of 8;  | wide: 1 of rdi at -16, 3 of rsi at -24; parameters [-8 -16 -16 -40 -24], -24, copies -40; variables [], -40; a multiple of 8; "},
 		{"no bytes at a multiple of 32", "(%a int64, %b [0]Lanes, %c int64) void", "0 of rdi at -8, 2 of rsi at -40; parameters [-8 -32 -40], -40, copies -40; variables [], -40; a multiple of 32; something in the frame needs a multiple of 32, and the frame does not start at one | wide: 0 of rdi at -16, 2 of rsi at -40; parameters [-16 -32 -40], -40, copies -40; variables [], -40; a multiple of 32; "},
+		{"a parameter of no bytes behind the address of the result", "(%a int64, %b Nothing, %c int64) Pair", "0 of rdi at -8, -1 of rsi at -16, 2 of rdx at -24; parameters [-8 -16 -24], -24, copies -24; variables [], -24; a multiple of 8;  | wide: 0 of rdi at -16, -1 of rsi at -24, 2 of rdx at -32; parameters [-16 -24 -32], -32, copies -32; variables [], -32; a multiple of 8; "},
+		{"a vector in front of a word", "(%a Lanes, %b int64) void", "0 of rdi at -8, 1 of rsi at -16; parameters [-64 -16], -16, copies -64; variables [], -64; a multiple of 32; something in the frame needs a multiple of 32, and the frame does not start at one | wide: 0 of rdi at -16, 1 of rsi at -24; parameters [-64 -24], -24, copies -64; variables [], -64; a multiple of 32; "},
 		{"six integers and the address of the result", "(%a int64, %b int64, %c int64, %d int64, %e int64, %f int64) Pair", "0 of rdi at -8, -1 of rsi at -16, 1 of rdx at -24, 2 of rcx at -32, 3 of r8 at -40, 4 of r9 at -48, 5 of stack 0 at -56; parameters [-8 -24 -32 -40 -48 -56], -56, copies -56; variables [], -56; a multiple of 8;  | wide: 0 of rdi at -16, -1 of rsi at -24, 1 of rdx at -32, 2 of rcx at -40, 3 of r8 at -48, 4 of r9 at -56, 5 of stack 0 at -64; parameters [-16 -32 -40 -48 -56 -64], -64, copies -64; variables [], -64; a multiple of 8; "},
 		{"ten floats", "(%a float64, %b float64, %c float64, %d float64, %e float64, %f float64, %g float64, %h float64, %i float64, %j float32) void", "0 of xmm0 at -8, 1 of xmm1 at -16, 2 of xmm2 at -24, 3 of xmm3 at -32, 4 of xmm4 at -40, 5 of xmm5 at -48, 6 of xmm6 at -56, 7 of xmm7 at -64, 8 of stack 0 at -72, 9 of stack 1 at -80; parameters [-8 -16 -24 -32 -40 -48 -56 -64 -72 -80], -80, copies -80; variables [], -80; a multiple of 8;  | wide: 0 of xmm0 at -16, 1 of xmm1 at -24, 2 of xmm2 at -32, 3 of xmm3 at -40, 4 of xmm4 at -48, 5 of xmm5 at -56, 6 of xmm6 at -64, 7 of xmm7 at -72, 8 of stack 0 at -80, 9 of stack 1 at -88; parameters [-16 -24 -32 -40 -48 -56 -64 -72 -80 -88], -88, copies -88; variables [], -88; a multiple of 8; "},
 		{"a struct on the stack", "(%a int64, %b int64, %c int64, %d int64, %e int64, %f int64, %g Pair, %h float64) void", "0 of rdi at -8, 1 of rsi at -16, 2 of rdx at -24, 3 of rcx at -32, 4 of r8 at -40, 5 of r9 at -48, 6 of stack 0 at -56, 7 of xmm0 at -64; parameters [-8 -16 -24 -32 -40 -48 -80 -64], -64, copies -80; variables [], -80; a multiple of 8;  | wide: 0 of rdi at -16, 1 of rsi at -24, 2 of rdx at -32, 3 of rcx at -40, 4 of r8 at -48, 5 of r9 at -56, 6 of stack 0 at -64, 7 of xmm0 at -72; parameters [-16 -24 -32 -40 -48 -56 -88 -72], -72, copies -88; variables [], -88; a multiple of 8; "},
@@ -235,6 +273,26 @@ func TestWrongPlaces(t *testing.T) {
 		{"a variable at another multiple", false, func(fr *frame) { fr.align = 8; fr.vars[0]--; fr.vars[2]--; fr.end-- }, outside},
 		{"a place of no bytes somewhere else", false, func(fr *frame) { fr.align = 8; fr.vars[1] = 1; fr.params[2] = 1 }, ""},
 	} {
+		fr := newFrame(f, c.wide)
+		c.change(fr)
+		if got := fr.problem(f); got != c.want {
+			t.Errorf("%s: %q, and not %q: %+v", c.name, got, c.want, fr)
+		}
+	}
+	for _, c := range []struct {
+		name, function string
+		wide           bool
+		change         func(fr *frame)
+		want           string
+	}{
+		{"a copy of a byte at its word", "(%a [1]uint8) void", false, func(fr *frame) { fr.params[0] = -8 }, over},
+		{"a copy of a byte behind the end", "(%a [1]uint8) void", false, func(fr *frame) { fr.params[0] = -10 }, outside},
+		{"a byte at the frame pointer", "() void {\n\tvar %a int8\n", false, func(fr *frame) { fr.vars[0] = 0 }, over},
+		{"a byte below the frame pointer", "() void {\n\tvar %a int8\n", false, func(*frame) {}, ""},
+		{"a byte in the first place of a wide frame", "() void {\n\tvar %a int8\n", true, func(fr *frame) { fr.vars[0] = -8 }, over},
+		{"a byte below the first place of a wide frame", "() void {\n\tvar %a int8\n", true, func(*frame) {}, ""},
+	} {
+		f := functionOf(t, c.function)
 		fr := newFrame(f, c.wide)
 		c.change(fr)
 		if got := fr.problem(f); got != c.want {

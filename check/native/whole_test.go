@@ -399,7 +399,7 @@ func TestUnused(t *testing.T) {
 	for _, c := range []struct {
 		at   int
 		said bool
-	}{{287, false}, {288, true}, {511, true}, {544, true}, {4863, true}, {4888, true}, {9215, true}, {9256, true}, {12287, true}, {len(raw), true}} {
+	}{{287, false}, {288, true}, {511, true}, {544, true}, {4863, true}, {4888, true}, {9215, true}, {9256, true}, {12287, true}, {len(raw) - 1, false}, {len(raw), true}} {
 		other := append(slices.Clone(raw), 0)
 		if c.at < len(raw) {
 			other = other[:len(raw)]

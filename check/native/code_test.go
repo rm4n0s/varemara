@@ -53,6 +53,9 @@ func verdicts(t *testing.T, declared string, list []codeCase) {
 		if strings.HasPrefix(line, "global ") {
 			before = "func @runtime_check" // the functions stand behind the variables
 		}
+		if strings.HasPrefix(declared, "type ") {
+			before = "data @text" // all of its lines, in front of the constant bytes
+		}
 		around = strings.Replace(around, before, line+before, 1)
 	}
 	change := func(name, text string, by [2]string) string {

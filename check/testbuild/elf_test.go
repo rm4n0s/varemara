@@ -72,6 +72,10 @@ gg 1 65521 4 5
 	if out.String() != want {
 		t.Errorf("got\n%s", out.String())
 	}
+	// The sizes and the numbers in the head, from the size of the head on.
+	if got := hex.EncodeToString(raw[52:64]); got != "400038000100400008000700" {
+		t.Errorf("the end of the head is %s", got)
+	}
 	if again := m.Bytes(t); !slices.Equal(again, raw) {
 		t.Error("the file is another one the second time")
 	}
