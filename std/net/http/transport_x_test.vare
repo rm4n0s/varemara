@@ -910,6 +910,9 @@ func TestTransportNoReuseAfterEarlyResponse(t *testing.T) {
 	if got := get(t, c, ts.URL); got != "bar" {
 		t.Errorf("GET response: %q", got)
 	}
+	// Nobody reads the pipe when the connection was broken off before the rest of the
+	// body was written: the last byte must not wait for a reader then.
+	finalR.Close()
 	free(last.Join())
 
 	mu.Lock()
