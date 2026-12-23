@@ -233,6 +233,42 @@ func TestCheckedAgain(t *testing.T) {
 	second.Free()
 }
 
+// TestPositionsDoNotRunOut: when the changes of a file have used up the positions of a session,
+// the next snapshot starts a new one, and the answers and the snapshot before are as they were.
+// covers: VR-3196
+func TestPositionsDoNotRunOut(t *testing.T) {
+	dir := writeProgram(t, "main.vare", "package main\n\nfunc main() {}\n")
+	defer removeProgram(t, dir)
+	before := maxPositions
+	defer func() { maxPositions = before }()
+	snap, err := Open(dir, "")
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	defer func() { snap.Free() }()
+	maxPositions = snap.Set().End()
+	for i := range 6 {
+		next, nerr := snap.With("main.vare", "package main\n\nfunc main() {\n\tn := 1\n\tprintln(n, m)\n}\n")
+		if nerr != nil {
+			t.Fatal(nerr.Route())
+		}
+		if got := snap.At("main.vare", 3, 6).String(context.temp); !strings.HasPrefix(got, `"main" `) {
+			t.Errorf("round %d: the snapshot before at 3:6: %s", i, got)
+		}
+		snap.Free()
+		snap = next
+		if end := snap.Set().End(); end > maxPositions+1000 {
+			t.Errorf("round %d: the positions reach to %d", i, end)
+		}
+		if got := snap.At("main.vare", 4, 2).String(context.temp); got != `"n" int, variable n at 4:2` {
+			t.Errorf("round %d: at 4:2: %s", i, got)
+		}
+		if diags := snap.Diagnostics("main.vare"); len(diags) != 1 || diags[0].Msg != "undefined: m" {
+			t.Errorf("round %d: the diagnostics are %v", i, diags)
+		}
+	}
+}
+
 // TestFreeLeavesNothing: snapshots freed in either order give back every block (the tracking
 // allocator of the test finds what is left), and a snapshot whose program cannot be loaded is freed by Open.
 // covers: VR-3116
