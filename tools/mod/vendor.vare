@@ -46,6 +46,10 @@ func vendor(h host, dir string, stdout io.Writer) cant VendorUnwritable {
 		txt.WriteString(strings.Concat(a, "# ", m.Path, " ", m.Version, "\n"))
 		n++
 	}
+	// The old directory goes when nothing but the rename is left to do.
+	if n > 0 {
+		try writeFile(filepath.JoinIn(a, tmp, "modules.txt"), strings.Bytes(txt.String(), a))
+	}
 	if err := os.RemoveAll(target); err != nil {
 		defer free(err)
 		fail VendorUnwritable("the directory vendor cannot be removed", dir: target, text: err.Message)
@@ -54,7 +58,6 @@ func vendor(h host, dir string, stdout io.Writer) cant VendorUnwritable {
 		say(stdout, "vendor: no modules to vendor\n")
 		return
 	}
-	try writeFile(filepath.JoinIn(a, tmp, "modules.txt"), strings.Bytes(txt.String(), a))
 	if err := os.Rename(tmp, target); err != nil {
 		defer free(err)
 		fail VendorUnwritable("the directory vendor cannot be put in its place", dir: target, text: err.Message)
