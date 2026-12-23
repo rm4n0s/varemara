@@ -26,8 +26,9 @@ type script struct {
 	act  int
 	src  *cancel.Source
 	hit  bool
-	fast bool // Exec and Query of the connection work
-	slow bool // the connection has no Exec and no Query
+	time time.Duration // for passDeadline: how long after the start of the operation the deadline passes
+	fast bool          // Exec and Query of the connection work
+	slow bool          // the connection has no Exec and no Query
 
 	// At "argument" the operation gets a wrong one, and fails with wants.
 	arg    any
@@ -271,8 +272,15 @@ var scriptOps = []func(e *scriptEnv) cant{
 	func(e *scriptEnv) cant { try e.db.Close() },
 }
 
-// scripted runs the operation op with the script.
+// scripted runs the operation op with the script. A deadline has to pass at the place of the script and not on the way
+// there, however slow the machine is: an operation that it stopped before runs again with twice the time.
 func scripted(t *testing.T, list *testroutes.List, op int, s script) {
+	for s.time = time.Millisecond; !attempt(t, list, op, s); s.time *= 2 {
+	}
+}
+
+// attempt does the work of scripted once. It returns false, and looks at no error, when the deadline passed too early.
+func attempt(t *testing.T, list *testroutes.List, op int, s script) bool {
 	c := scriptConnector{s: &s}
 	at := s.at
 	s.at = ""
@@ -320,7 +328,7 @@ func scripted(t *testing.T, list *testroutes.List, op int, s script) {
 	s.src = cancel.New()
 	if s.act == passDeadline {
 		s.src.Free()
-		s.src = cancel.WithTimeout(time.Millisecond)
+		s.src = cancel.WithTimeout(s.time)
 	}
 	defer s.src.Free()
 	s.at = at
@@ -335,8 +343,12 @@ func scripted(t *testing.T, list *testroutes.List, op int, s script) {
 	err = scriptOps[op](&e)
 	context.cancel = nil
 	s.at = ""
+	if s.act == passDeadline && !s.hit && s.src.Token().Done() {
+		free(err)
+		return false
+	}
 	if !list.Fails(err) {
-		return
+		return true
 	}
 	want := [...]string{"Cancelled", "DeadlineExceeded", "BadConn", "Broken"}[s.act]
 	// A bad connection closes its Conn, which a statement of that Conn finds closed when it tries again, as in Go.
@@ -346,6 +358,7 @@ func scripted(t *testing.T, list *testroutes.List, op int, s script) {
 	if err.Tag.Name != want && !(s.act == badConn && err.Tag.Name == "ConnDone") {
 		t.Errorf("operation %d, %s: %v; want %s", op, at, err, want)
 	}
+	return true
 }
 
 func TestRoutesOfTheDriver(t *testing.T) {
