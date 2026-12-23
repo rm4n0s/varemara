@@ -49,6 +49,7 @@ func TestLines(t *testing.T) {
 		{"the largest number", "counter \"x\" 9223372036854775807 2 3 4\nend 0 0 0 0\n", ""},
 		{"a number that is too large", "counter \"x\" 9223372036854775808 2 3 4\nend 0 0 0 0\n",
 			"expected a number; column 32; found 9223372036854775808; line 2"},
+		{"a struct without a name", "type { size 1 align 1 {\n}\nend 1 0 0 0\n", `expected a name; column 6; found { size 1 align 1 {; line 2`},
 		{"a struct without a space", "type\"x\" size 1 align 1 {\n}\nend 1 0 0 0\n", `expected " "; column 5; found "x" size 1 align 1 {; line 2`},
 		{"all 64 bits", "global @g uint64 = bits(0xffffffffffffffff, uint64)\nend 0 0 1 0\n", ""},
 		{"65 bits", "global @g uint64 = bits(0x1ffffffffffffffff, uint64)\nend 0 0 1 0\n",
