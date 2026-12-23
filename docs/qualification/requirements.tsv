@@ -886,7 +886,7 @@ VR-0719	9.3	both	in force	A copy is one block, of the size that `fail` asked for
 VR-0720	9.4	both	in force	`fail` asks `context.allocator` for one block that holds the steps of the route and the metadata;
 VR-0721	9.4	both	in force	string values are copied into it, so the error depends on nothing else.
 VR-0722	9.4	both	in force	The block remembers its allocator.
-VR-0723	9.4	both	in force	one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, and the bytes of the strings among the values (on a machine with 64 bits;
+VR-0723	9.4	both	in force	one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, the bytes of the names that `branch` gave the steps, and the bytes of the strings among the values (on a machine with 64 bits;
 VR-0724	9.4	both	in force	the alignment is that of a pointer).
 VR-0725	9.4	both	in force	it has the tag, the message, the file and line and the function, its route is that one function, and it has no metadata.
 VR-0726	9.4	both	in force	`fail` therefore always works and never calls the heap by itself.
@@ -3357,3 +3357,4 @@ VR-3190	16.1	front	in force	`varemara test`, `varemara test -fuzz` until its too
 VR-3191	25	front	in force	The other name starts with `new-`, and a directory of that name which is older than an hour is what a compiler left that a signal ended before the rename, so the next call that writes there removes it.
 VR-3192	16.5	c	in force	Every build with the optimizer of the C compiler (`-release`, `-sanitize`, `-sanitize-threads`) has `-fno-trapping-math` where the compiler knows the flag, since no operation on floats raises anything that a program could see, and gcc 16.2 without it takes the answer of a comparison of floats from an earlier comparison of the same two as if neither were a NaN.
 VR-3193	9.4	both	in force	the place and the length of a string in it have 32 bits each.
+VR-3194	8.3	both	in force	the string need not live longer than the call of the function that gave it.

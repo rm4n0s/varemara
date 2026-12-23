@@ -28,7 +28,7 @@ func tryHerePlace(a Allocator) place {
 	c := currentContext()
 	n := routeLen(c.Route)
 	size := unsafe.Sizeof(Place{}) + uintptr(n)*unsafe.Sizeof(Step{})
-	p := (*Place)(a.Alloc(size, unsafe.Alignof(Place{})))
+	p := (*Place)(a.Alloc(size+routeNames(c.Route), unsafe.Alignof(Place{})))
 	if p == nil {
 		return nil
 	}
@@ -42,7 +42,9 @@ func tryHerePlace(a Allocator) place {
 		p.Test = testOf(c)
 	}
 	view := sliceHeader{data: unsafe.Pointer(placeStep(p, 0)), len: n, cap: n}
-	routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&view)))
+	steps := *(*[]Step)(unsafe.Pointer(&view))
+	routeSteps(c.Route, steps)
+	ownNames(steps, unsafe.Pointer(p), &size)
 	return place(unsafe.Pointer(p))
 }
 

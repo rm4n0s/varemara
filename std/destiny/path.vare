@@ -141,7 +141,7 @@ func sameSteps(a, b []runtime.Step) bool {
 }
 
 // intern returns the path of the tree with the steps given, which it
-// makes, with a copy of the steps, when the tree has none yet. The mutex
+// makes, with a copy of the steps and of their names, when the tree has none yet. The mutex
 // is held. No memory is a panic, as for new.
 //
 // vet:borrow steps
@@ -154,8 +154,10 @@ func (t *Tree) intern(steps []runtime.Step) *Path {
 		}
 	}
 	p := new(Path, t.alloc)
-	p.steps = make([]runtime.Step, len(steps), t.alloc)
-	copy(p.steps, steps)
+	p.steps = runtime.CopyRoute(t.alloc, steps)
+	if p.steps == nil && len(steps) > 0 {
+		panic("destiny: no memory for a route")
+	}
 	p.hash = h
 	p.next = first
 	t.paths[h] = p

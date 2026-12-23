@@ -166,6 +166,43 @@ func routeSteps(fr *Frame, out []Step) int {
 	return n
 }
 
+// routeNames returns the number of bytes of the names that branch gave the
+// steps of the route whose innermost frame is fr. A name is any string, which
+// the program may free when the function that called branch has returned:
+// what keeps a route for longer copies the names (ownNames).
+//
+// vet:borrow fr
+func routeNames(fr *Frame) uintptr {
+	n := uintptr(0)
+	for ; fr != nil; fr = fr.Parent {
+		if fr.Fn == &placeDesc {
+			p := (*PlaceFrame)(unsafe.Pointer(fr)).Place
+			for i := 0; i < p.N; i++ {
+				n += uintptr(len(placeStep(p, i).Name))
+			}
+			return n
+		}
+		if fr.Fn == &branchDesc {
+			n += uintptr(len((*BranchFrame)(unsafe.Pointer(fr)).Name))
+		}
+	}
+	return n
+}
+
+// ownNames copies the names of steps, which routeSteps wrote, into the block
+// at p at the place at, which it moves on: routeNames says how many bytes
+// that takes.
+//
+// vet:borrow steps
+// vet:borrow at
+func ownNames(steps []Step, p unsafe.Pointer, at *uintptr) {
+	for i := range steps {
+		if s := &steps[i]; s.Name != "" {
+			s.Name = copyInto(p, at, s.Name)
+		}
+	}
+}
+
 // StepName returns the name of the step s as a route has it: the name
 // that branch gave, or the function with its type, "Orc.hurt". It is a
 // view of constant data, or of the name as the step holds it.

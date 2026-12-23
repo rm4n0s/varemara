@@ -127,8 +127,8 @@ func (m *moved) tag(t *Tag) {
 }
 
 // moveRecord corrects what the copy at p of the record of size bytes,
-// which stood at old, points to inside itself: the tags that it carries,
-// and, for an error from outside, its Site, its steps and its keys.
+// which stood at old, points to inside itself: the tags that it carries
+// and the names of its steps, and, for an error from outside, its Site, its steps and its keys.
 func moveRecord(p unsafe.Pointer, old, size uintptr) {
 	m := moved{old: old, size: size, delta: uintptr(p) - old}
 	rec := (*ErrorRecord)(p)
@@ -139,6 +139,9 @@ func moveRecord(p unsafe.Pointer, old, size uintptr) {
 		}
 		v.Bits += uint64(m.delta)
 		m.tag((*Tag)(unsafe.Pointer(uintptr(v.Bits))))
+	}
+	for i := 0; i < rec.NSteps; i++ {
+		m.shift(unsafe.Pointer(&stepAt(recordSteps(rec), i).Name))
 	}
 	if rec.Site == nil || rec.Site.Line != outsideLine {
 		return

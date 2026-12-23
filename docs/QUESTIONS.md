@@ -8086,3 +8086,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** The block of an error has less than 4 GiB. A `fail` that would need more makes the reduced error (SPEC §9.4), as it does when the allocator has no memory, without asking the allocator; an error that is read from JSON does the same. The tag and the message are there, the metadata and the route are not. A `Value` of three words would have no limit and would make every error larger for a case that no program has.
 
 **If you choose otherwise.** `maxRecord` in `std/runtime/error.vare`; the rule is VR-3193, the test `std/runtime/error_test.vare`.
+
+## 2102. Who owns the name that `branch` gives (2026-12-23, the review of M30)
+
+**The question.** `branch(name)` takes any string (SPEC §8.3), and the frame of the step holds a view of it. An error, a place and a path of a tree copied the steps of the route and not the texts of the names: when the program freed a name that it had made, `defer free(name)` in the function that called `branch`, the route of an error that left this function was read from freed memory, although §9.4 says that an error depends on nothing else. Question 482 saw the same for the routes of a tracking allocator.
+
+**What I chose.** Whatever keeps a route copies the names into its own block: `fail` and `here()` ask for as many bytes more as the names have, and still make one request; a tree does so once for each path. A route without a name of `branch` costs what it did in memory, and `fail` walks the frames once more to count. `branch` itself copies nothing, so the string must live until the function that gave it returns. A tracking allocator without a history stays as question 482 left it: its report reads the names at the end of the test.
+
+**If you choose otherwise.** (a) `branch` takes constants only: the behaviour trees whose nodes have names from data (§8.3, `branch(n.name)`) would not compile. (b) `branch` copies the name: an allocation for each call. The code is `routeNames` and `ownNames` in `std/runtime/route.vare`, and `intern` in `std/destiny/path.vare`; the rule is VR-3194, the test `testdata/run/30.10-branch-names`.

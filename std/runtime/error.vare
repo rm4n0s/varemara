@@ -159,7 +159,8 @@ const maxRecord = 1<<32 - 1
 // newRecord makes a record in one block of the allocator a: the
 // statement site, the steps innermost steps of the route whose innermost
 // frame is fr, the n pairs of the metadata at metas, and a copy of the
-// bytes of every string among their values. It returns nil when a has no
+// bytes of every string among their values and of every name that branch
+// gave a step. It returns nil when a has no
 // memory, and without asking it when the block would be larger than
 // maxRecord.
 //
@@ -168,7 +169,7 @@ const maxRecord = 1<<32 - 1
 // vet:borrow fr
 func newRecord(site *Site, metas *Meta, n int, a Allocator, fr *Frame, steps int) unsafe.Pointer {
 	fixed := recordFixed(steps, n)
-	text := uint64(0) // no uintptr: the strings may be one string many times
+	text := uint64(routeNames(fr)) // no uintptr: the strings may be one string many times
 	for i := 0; i < n; i++ {
 		switch m := metaAt(metas, i); m.Kind {
 		case metaString:
@@ -190,7 +191,8 @@ func newRecord(site *Site, metas *Meta, n int, a Allocator, fr *Frame, steps int
 	rec.NSteps = steps
 	rec.NMeta = n
 	into := sliceHeader{data: unsafe.Pointer(recordSteps(rec)), len: steps, cap: steps}
-	routeSteps(fr, *(*[]Step)(unsafe.Pointer(&into)))
+	route := *(*[]Step)(unsafe.Pointer(&into))
+	routeSteps(fr, route)
 	at := fixed // where the next tag or string goes
 	// The tags that the record carries first, at multiples of a word.
 	for i := 0; i < n; i++ {
@@ -203,6 +205,7 @@ func newRecord(site *Site, metas *Meta, n int, a Allocator, fr *Frame, steps int
 			d.Bits = carryTag(p, &at, m.Bits)
 		}
 	}
+	ownNames(route, p, &at)
 	for i := 0; i < n; i++ {
 		m := metaAt(metas, i)
 		d := recordValue(rec, i)
@@ -404,12 +407,15 @@ func errKeys(e error) []string {
 }
 
 // recordSize returns the size of the block of a record that newRecord
-// made: what is fixed, the tags that it carries and the bytes of its
-// strings.
+// made: what is fixed, the tags that it carries, the names of its steps
+// and the bytes of its strings.
 //
 // vet:borrow rec
 func recordSize(rec *ErrorRecord) uintptr {
 	size := recordFixed(rec.NSteps, rec.NMeta)
+	for i := 0; i < rec.NSteps; i++ {
+		size += uintptr(len(stepAt(recordSteps(rec), i).Name))
+	}
 	for i := 0; i < rec.NMeta; i++ {
 		switch v := recordValue(rec, i); v.Kind {
 		case metaString:
