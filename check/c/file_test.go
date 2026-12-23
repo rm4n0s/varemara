@@ -456,6 +456,8 @@ func TestFile(t *testing.T) {
 1 static noreturn vr_panic() void {
 4 part main true: int main ( void ) { }
 `},
+		{"a variable with the name of a part, behind a function", "void f(void) {\n}\nstatic int64_t main = INT64_C(1);\n", `error in line 3: a part of the file stands behind one that comes after it: found "="
+`},
 		{"a part with a string for its parenthesis", "int64_t main\"(\" ;", `error in line 1: expected ";": found "("
 `},
 		{"a part without its end", "void f(void) {\n}\nvoid vr_thread_main(void *arg) {\n", `error in line 4: expected a name: found ""
@@ -517,6 +519,7 @@ func TestLex(t *testing.T) {
 		{"a\tb", "1:1:a 1:1:b 1:0:"},
 		{"#line 5 \"x\"\na\n  #line 7\nb\n#line 8", "2:1:a 4:1:b 5:0:"},
 		{`"a\"\\\?\0\12\1234\377"`, "1:3:a\"\\?\x00\nS4\xff 1:0:"},
+		{`"\1!\7"`, "1:3:\x01!\a 1:0:"},
 		{"\"a\"b", "1:3:a 1:1:b 1:0:"},
 		{"\u03b8x", "1:1:\u03b8x 1:0:"},
 		{"\n/* a", "error in line 2: a comment does not end"},
