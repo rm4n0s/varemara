@@ -2163,7 +2163,73 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
-**For another machine.** `varemara build -target linux/arm64` builds a program for Linux on arm64 through C. It needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. `varemara version -targets` lists the targets, with what builds each on this machine.
+### Other systems
+
+`-target` names the system and the processor that a program is for; without it that is the machine that the compiler runs on. This version builds for these, and [SPEC §23.1](SPEC.md) has the ones that come:
+
+| `-target` | Natively | Through C, with | What is built |
+|---|---|---|---|
+| `linux/amd64` | yes | gcc, clang | programs, libraries |
+| `linux/arm64` | no | clang with `-sysroot`, or a cross compiler | programs, libraries |
+| `freestanding/amd64` | yes | gcc, clang | object files, executables ([14](#14-programs-without-an-operating-system)) |
+
+`varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
+
+**For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments.
+
+**A file for one system** says so at the end of its name or in a line `//vare:build` ([1](#1-source-files)). `clock_linux.vare` belongs to every build for Linux, and `clock_android.vare` or `clock_darwin.vare` will be the one of another system. A name can also end in the layer below the library, which stands first: `clock_sys_linux.vare` is for a program that calls the kernel itself, `clock_libc_linux.vare` for one over the C library.
+
+**A library for an app** is a package `main` without a function `main`. Its functions with `//vare:export` are what the app sees:
+
+```vare,lib
+package main
+
+import "unsafe"
+
+var words int64 // of all calls
+
+// count adds the words of the text to the ones that were counted before.
+//
+//vare:export tally_words
+func count(text *byte, n int64) int64 {
+	inside := false
+	for _, r := range unsafe.String(text, int(n)) {
+		if r != ' ' && !inside {
+			words++
+		}
+		inside = r != ' '
+	}
+	return words
+}
+```
+
+`varemara build -lib static -o libtally.a ./tally` writes the library and its header `tally.h` beside it; `-lib shared -o libtally.so` writes the same header:
+
+```h
+/* Written by the Varemara compiler from tally. Do not edit. */
+#include <stdint.h>
+int64_t tally_words(uint8_t *text, int64_t n);
+```
+
+A program in C, or in anything that can call C, uses it as any other library (`cc main.c libtally.a`):
+
+```c
+#include <inttypes.h>
+#include <stdio.h>
+#include "tally.h"
+
+int main(void) {
+    tally_words("one two", 7);
+    printf("%" PRId64 " words\n", tally_words("three", 5));
+    return 0;
+}
+```
+
+```output
+3 words
+```
+
+The section on [C](#11-c-and-assembly) says when the variables of a library get their values. Two static libraries of Varemara cannot be linked into one program; two shared ones can.
 
 ### Strict C
 
@@ -2242,7 +2308,7 @@ varemara build -checked -v -o hello .
 
 ```text
 backend: native
-checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.13.0)
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.13.1)
 taken as written: 2 assembly files of std/runtime
 ```
 
@@ -2405,7 +2471,7 @@ A panic ends the program, as it does in any test, so the report is the panic and
 
 ```text
 $ varemara version -v
-varemara 0.13.0
+varemara 0.13.1
 commit: 3f2c9a1e5b0c... (no changes)
 built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
 this file: sha256 ce9dedfa0c1c...

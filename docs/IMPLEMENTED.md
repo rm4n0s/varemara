@@ -6644,3 +6644,12 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Main files:** `std/runtime/start_hosted.vare`, `internal/build/{lib,flow,stack,build}.go`, `cmd/varemara/manifest.go`, `docs/SPEC.md` (§22.12), `docs/qualification/FLOW.md`, `docs/QUESTIONS.md` (1901).
 - **Tests:** `TestLibraryInProfile` (both kinds with both backends, with the profile, a limit for the stack and `-flow`), `TestManifestLibrary`, two rows of `TestManifestCommand`. Each failed before its change.
 - **Deviations and follow-ups:** (1) The addresses of a static library are places in the section `.text` of its object, as those of a freestanding object file are. (2) SIMD: none.
+
+## 34.6 The end of the milestone
+
+- **Date:** 2026-12-23
+- **Branch:** the commits of M34 as they were joined with M30 to M33.
+- **Summary:** the guide has a section "Other systems": the targets that this version builds, how a program for Linux on arm64 is built and started, the names of files for one system, and a library with its header and the program in C that uses it. The guide for assistants has the rule of the file names since step 34.1. The version is `0.13.1`. `docs/RELEASES.md` says that a file `x_linux.vare` belongs to every build for Linux now, and that `x_sys_linux.vare` is the name for what it meant before (QUESTIONS 1403).
+- **Main files:** `docs/{GUIDE,RELEASES}.md`, `docs/docs_test.go`, `docs/qualification/{SAFETY-MANUAL,VALIDATION}.md`, `cmd/varemara/{run,run_test}.go`, `cmd/varecheck/version.go`.
+- **Tests:** `TestCode` of `docs` builds the library of the guide as a static and as a shared one, compares the header with the block of the guide, and links and runs the program in C with each.
+- **Deviations and follow-ups:** (1) The table of the guide has the three targets that this version builds; the others stand in SPEC §23.1 and in what `version -targets` prints. (2) `docs/RELEASES.md` has no date for this version yet: the commit that publishes it writes it. (3) SIMD: none.

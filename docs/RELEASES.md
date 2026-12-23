@@ -2,6 +2,23 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.13.1 (not released yet)
+
+The ground for other systems, SPEC §23.1 to §23.3 (milestone M34): programs for Linux on arm64, files for one system, and libraries for an app.
+
+**What is new**
+
+- **`-target linux/arm64`** (step 34.4) builds programs for Linux on arm64 through C, with clang and `-sysroot`, or with a cross compiler that `-cc` names. `run` and `test` start them in the emulator of QEMU, or through the command of `-exec`. `varemara version -targets` lists every target, with what builds it on this machine or what it needs; those of Android, macOS and iOS come with later versions.
+- **Files for one system and one processor** (steps 34.1 to 34.3): a name can end in a layer, a system and a processor, and a line `//vare:build` before the package clause has the grammar of Go's `//go:build`. `-tags` names words of your own.
+- **`-lib static` and `-lib shared`** (step 34.5) build a library for a program in C or for an app, with a header beside it. With `-manifest` the header is an output like the library.
+- `docs/GUIDE.md` has a section "Other systems", with a library and the program in C that uses it.
+
+**What changes**
+
+- **`varemara version` prints `0.13.1`.**
+- **A file `x_linux.vare` belongs to every build for Linux now.** Before, the ending `_linux` meant the layer of system calls: the file belonged to a native build without a C library alone. **Rename such a file to `x_sys_linux.vare`**, which means what `x_linux.vare` did. A file that stays `x_linux.vare` beside an `x_libc.vare` with the same functions gives the diagnostic that a name is declared twice. The same holds for `x_linux_amd64.vare` and for assembly files: `x_sys_linux_amd64.s`.
+- A name whose endings stand in another order, such as `x_amd64_linux.vare`, is a mistake; before, it was a file for every build or for one processor.
+
 ## 0.13.0 (not released yet)
 
 The evidence together, SPEC §22.14 (milestone M33).

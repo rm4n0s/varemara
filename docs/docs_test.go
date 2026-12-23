@@ -5,6 +5,7 @@ package docs
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -30,6 +31,8 @@ type block struct {
 	asm     string // the assembly file of the program, when the document has one before it
 	output  string // what the program prints, when the document says so
 	runs    bool   // the document has an output for it
+	header  string // of a library: the header that the compiler writes
+	caller  string // of a library: the program in C that uses it
 }
 
 // outerModule is the module of a block that is marked outer: the package
@@ -46,7 +49,9 @@ const outerModule = "example.org/kit"
 // that the next block needs and the reader can do without. A block
 // ```output behind a block is what that program prints, a block ```library is what
 // the profile says of the packages of the library that it uses, without the lines and
-// columns, and a block ```asm in front of one is its assembly file.
+// columns, and a block ```asm in front of one is its assembly file. A block marked
+// "lib" is built with -lib: a block ```h behind it is its header, a block ```c the
+// program that uses it, and the output is that program's.
 func readBlocks(t *testing.T, name string) []block {
 	t.Helper()
 	data, err := os.ReadFile(name)
@@ -74,7 +79,7 @@ func readBlocks(t *testing.T, name string) []block {
 			b := block{where: name + ":" + strconv.Itoa(i+2), marks: map[string]bool{}, prelude: prelude, asm: asm}
 			prelude, asm = "", ""
 			for _, mark := range strings.Split(line, ",")[1:] {
-				if mark != "fragment" && mark != "wrong" && mark != "outer" && mark != "profile" {
+				if mark != "fragment" && mark != "wrong" && mark != "outer" && mark != "profile" && mark != "lib" {
 					t.Errorf("%s:%d: unknown mark %s", name, i+1, mark)
 				}
 				b.marks[mark] = true
@@ -83,6 +88,10 @@ func readBlocks(t *testing.T, name string) []block {
 			blocks = append(blocks, b)
 		case line == "```asm":
 			asm = until("```")
+		case line == "```h" && len(blocks) > 0 && blocks[len(blocks)-1].marks["lib"]:
+			blocks[len(blocks)-1].header = until("```")
+		case line == "```c" && len(blocks) > 0 && blocks[len(blocks)-1].marks["lib"] && !blocks[len(blocks)-1].runs:
+			blocks[len(blocks)-1].caller = until("```")
 		case line == "```output":
 			if len(blocks) == 0 {
 				t.Fatalf("%s:%d: an output without a program", name, i+1)
@@ -181,6 +190,9 @@ func TestCode(t *testing.T) {
 			t.Run(b.where, func(t *testing.T) {
 				t.Parallel()
 				dir := filepath.Join(t.TempDir(), "example")
+				if b.marks["lib"] {
+					dir = filepath.Join(filepath.Dir(dir), "tally") // the header names it
+				}
 				if err := os.Mkdir(dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -222,6 +234,10 @@ func TestCode(t *testing.T) {
 					t.Logf("the program:\n%s", source)
 					return
 				}
+				if b.marks["lib"] {
+					useLibrary(t, compiler, dir, b)
+					return
+				}
 				if !b.runs {
 					return
 				}
@@ -249,6 +265,42 @@ func TestCode(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// useLibrary builds the block as a static and as a shared library, compares the
+// header with the one of the document, and links the program in C with each.
+func useLibrary(t *testing.T, compiler, dir string, b block) {
+	t.Helper()
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("there is no C compiler cc")
+	}
+	run := func(name string, args ...string) string {
+		out, err := exec.Command(name, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %s: %v\n%s", filepath.Base(name), strings.Join(args, " "), err, out)
+		}
+		return string(out)
+	}
+	for kind, file := range map[string]string{"static": "libtally.a", "shared": "libtally.so"} {
+		work := t.TempDir()
+		library, source, program := filepath.Join(work, file), filepath.Join(work, "main.c"), filepath.Join(work, "main")
+		run(compiler, "build", "-lib", kind, "-o", library, dir)
+		header, err := os.ReadFile(filepath.Join(work, "tally.h"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(header) != b.header {
+			t.Errorf("-lib %s: the header is\n%s", kind, header)
+		}
+		if err := os.WriteFile(source, []byte(b.caller), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		run(cc, "-o", program, source, library, "-Wl,-rpath,"+work, "-pthread")
+		if got := run(program); got != b.output {
+			t.Errorf("-lib %s: the program prints\n%s", kind, got)
 		}
 	}
 }
