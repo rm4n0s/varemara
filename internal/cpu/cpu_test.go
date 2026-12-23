@@ -91,9 +91,40 @@ func TestHost(t *testing.T) {
 	if appErr, ok := errors.FromError(err); !ok || appErr.Route() != "host."+TagHostUnknown {
 		t.Errorf("without the file: %v, want the route host.%s", err, TagHostUnknown)
 	}
-	if runtime.GOOS == "linux" {
-		if _, err := Host(); err != nil {
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		have, err := Host()
+		if err != nil {
 			t.Error(err)
+		}
+		if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" && have != NEON|AES|PMULL|SHA2 {
+			t.Errorf("Host() = %v: every arm64 processor of Apple has them all (internal/cgen/prelude_cpu.h)", have)
+		}
+	}
+}
+
+// TestDarwinFeatures checks how the values of macOS are read.
+func TestDarwinFeatures(t *testing.T) {
+	apple := map[string]uint32{"hw.optional.arm.FEAT_AES": 1, "hw.optional.arm.FEAT_PMULL": 1, "hw.optional.arm.FEAT_SHA256": 1, "hw.optional.arm.AdvSIMD": 1}
+	intel := map[string]string{
+		"machdep.cpu.features":       "FPU SSE SSE2 PCLMULQDQ SSSE3 FMA SSE4.1 SSE4.2 AES AVX1.0",
+		"machdep.cpu.leaf7_features": "BMI1 AVX2 BMI2 SHA",
+	}
+	tests := []struct {
+		name, arch string
+		numbers    map[string]uint32
+		texts      map[string]string
+		want       Features
+	}{
+		{"arm64", "arm64", apple, nil, NEON | AES | PMULL | SHA2},
+		{"arm64 with less", "arm64", map[string]uint32{"hw.optional.arm.AdvSIMD": 1, "hw.optional.arm.FEAT_AES": 0}, nil, NEON},
+		{"x86-64", "amd64", nil, intel, (^Features(0)).On("amd64")},
+		{"an older one", "amd64", nil, map[string]string{"machdep.cpu.features": "SSE2 SSSE3 SSE4.1"}, SSSE3 | SSE41},
+		{"nothing", "arm64", nil, intel, 0},
+	}
+	for _, tt := range tests {
+		got := darwinFeatures(tt.arch, func(n string) uint32 { return tt.numbers[n] }, func(n string) string { return tt.texts[n] })
+		if got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }
