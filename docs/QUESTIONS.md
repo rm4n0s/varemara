@@ -8624,3 +8624,14 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **A jump that does not reach is a mistake.** GNU `as` also has none longer to write in its place.
 
 **If you choose otherwise.** The operands are read in `internal/asm/arm64.go` alone, and the runtime has three short files of assembly for arm64 so far.
+
+## 1408. What an emulator does in another way than Linux (2026-12-23, step 36.5)
+
+**The question.** Programs for arm64 are tested in `qemu-aarch64-static`. Two things are different there from a real system. A new process that the runtime starts shares the memory of its parent until it runs the other program, and leaves there why it could not; the emulator makes a copy of the memory in its place, so `os.StartProcess` of a program that does not exist gives a process that ends with 127 and no error. And the signals above 31 have other numbers for a program that waits for another. The step does not say what to do with the tests that ask for these.
+
+**What I chose.**
+- **The runtime stays as it is.** Go sends the reason through a pipe, which works in the emulator too, but costs four system calls more for each process that is started, on every system, and the descriptor of the pipe has to be kept out of the way of the files that the new process gets.
+- **A program learns from the variable `VAREMARA_EMULATOR` that it runs in an emulator**, which `varemara run` and `varemara test` set when they start one, and not for `-exec`. Eight tests of `std/os` and `std/os/exec` leave out by it what cannot be there. The same tests ask for everything on x86-64, and will on a device.
+- **The ledger of the tags is not asked for in an emulator** (`-no-ledger` in the tests of the compiler): the tags that only those tests see would be missing.
+
+**If you choose otherwise.** With a pipe, `vr_spawn` in `std/runtime/sys_sys_linux_{amd64,arm64}.s` and `process_sys_linux.vare` change, and the checks for the variable go away. It is worth it if programs of Varemara shall run in such an emulator for real, as in a container for arm64 on a machine with x86-64: there a program that cannot be started is not reported today.

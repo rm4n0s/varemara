@@ -150,14 +150,23 @@ func TestThreadPackages(t *testing.T) {
 // too without -arm64-only: those whose results depend the most on what the
 // processor, the generator and the layer to the system do.
 var arm64Packages = map[string]bool{
-	"std/errors":       true,
-	"std/fmt":          true,
-	"std/math":         true,
-	"std/math/bits":    true,
-	"std/math/cmplx":   true,
-	"std/mem":          true,
-	"std/strconv":      true,
-	"std/unicode/utf8": true,
+	"std/errors":        true,
+	"std/fmt":           true,
+	"std/math":          true,
+	"std/math/bits":     true,
+	"std/math/cmplx":    true,
+	"std/mem":           true,
+	"std/net":           true,
+	"std/os":            true,
+	"std/os/exec":       true,
+	"std/path/filepath": true,
+	"std/runtime":       true,
+	"std/strconv":       true,
+	"std/sync":          true,
+	"std/sync/atomic":   true,
+	"std/thread":        true,
+	"std/time":          true,
+	"std/unicode/utf8":  true,
 }
 
 // libraryVariants returns the variants for the tests of the package of the

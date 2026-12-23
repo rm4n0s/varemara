@@ -258,8 +258,14 @@ func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 			t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
 			continue
 		}
+		var extra []string
+		if v.Target != "" {
+			// In an emulator some tests leave something out (SPEC §23.5): whether every
+			// tag has a test is asked by the variants for this machine.
+			extra = []string{"-no-ledger"}
+		}
 		t.Run(v.Name, func(t *testing.T) {
-			got := TestPackage(t, compiler, dir, v)
+			got := TestPackageWith(t, compiler, dir, v, extra...)
 			if got.Exit != 0 {
 				t.Errorf("exit code: got %d, want 0", got.Exit)
 			}

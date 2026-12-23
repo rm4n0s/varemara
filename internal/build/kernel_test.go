@@ -110,7 +110,7 @@ var systemCall = regexp.MustCompile(`(?m)^\t(SYS_\w+) += (\d+)$`)
 // the same and cannot be in one program, and O_LARGEFILE is 0 in the first.
 const (
 	headersOfC = "#define _GNU_SOURCE\n#include <dirent.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <linux/futex.h>\n#include <net/if.h>\n#include <netinet/in.h>\n" +
-		"#include <netinet/tcp.h>\n#include <poll.h>\n#include <signal.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n" +
+		"#include <netinet/tcp.h>\n#include <poll.h>\n#include <signal.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <sys/auxv.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n" +
 		"#include <sys/random.h>\n#include <sys/resource.h>\n#include <sys/socket.h>\n#include <sys/stat.h>\n#include <sys/syscall.h>\n#include <sys/time.h>\n" +
 		"#include <sys/uio.h>\n#include <sys/un.h>\n#include <sys/utsname.h>\n#include <sys/wait.h>\n#include <time.h>\n#include <ucontext.h>\n#include <unistd.h>\n" +
 		"#ifndef SIGCLD // musl has the newer name alone\n#define SIGCLD SIGCHLD\n#endif\n"

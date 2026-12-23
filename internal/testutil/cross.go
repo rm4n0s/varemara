@@ -175,7 +175,7 @@ func skippedOn(t testing.TB, target, dir string) string {
 	for _, other := range []string{"amd64", "arm64"} {
 		theirs, _ := filepath.Glob(filepath.Join(dir, "*_"+other+".s"))
 		ours, _ := filepath.Glob(filepath.Join(dir, "*_"+processor+".s"))
-		if len(theirs) > len(ours) {
+		if len(theirs) > 0 && len(ours) == 0 {
 			return "the program has assembly for " + other + " alone"
 		}
 	}

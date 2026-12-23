@@ -129,6 +129,10 @@ const (
 	mapPrivAnon = 0x02 | 0x20
 )
 
+// AT_PAGESZ is the number of the pair with the size of a page, in the list of pairs
+// that the kernel puts behind the environment of a program (page_sys_linux_arm64.vare).
+const AT_PAGESZ = 6
+
 // The clocks of clock_gettime.
 const (
 	clockRealtime      = 0

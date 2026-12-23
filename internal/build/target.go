@@ -59,7 +59,7 @@ var knownTargets = []struct {
 	needs  string   // what is missing for a build when none of them is there
 }{
 	{"linux/amd64", true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
-	{"linux/arm64", false, []string{"aarch64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (aarch64-linux-gnu-gcc)"},
+	{"linux/arm64", true, []string{"aarch64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C"},
 	{"android/arm64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{"android/amd64", false, nil, "the NDK (ANDROID_NDK_HOME)"},
 	{"darwin/arm64", false, nil, "a Mac with Apple's clang"},

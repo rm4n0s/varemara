@@ -1,0 +1,8 @@
+package runtime
+
+// pageSize is the size of a page: the only one of this processor that a
+// program meets without asking for another.
+const pageSize = 4096
+
+// osInit asks the system what the program needs to know from the start.
+func osInit() {}

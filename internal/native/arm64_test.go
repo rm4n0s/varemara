@@ -412,3 +412,125 @@ func TestARM64Errors(t *testing.T) {
 		}
 	}
 }
+
+// TestARM64Atomics runs every atomic statement on every type that has it, with
+// values at the limits, and compares what it gives and what it leaves in memory with
+// what Go works out. The same program runs for x86-64. The emulator on x86-64 does not
+// show a missing order between threads, since that processor keeps one by itself: so the
+// test reads which instructions stand in the code.
+// covers native: VR-1575
+func TestARM64Atomics(t *testing.T) {
+	values := []int64{0, 1, -1, 7, 1<<31 - 1, -1 << 31, 1 << 31, 1<<32 - 1, 1 << 40, 1<<63 - 1, -1 << 63}
+	ops := []struct {
+		op   lower.AtomicOp
+		args int
+		// what the statement gives, and what is in memory after it
+		want func(cell, a, b int64) (int64, int64)
+		// the instructions that keep an order
+		order string
+	}{
+		{lower.AtomicLoad, 0, func(cell, _, _ int64) (int64, int64) { return cell, cell }, "ldar"},
+		{lower.RegisterLoad, 0, func(cell, _, _ int64) (int64, int64) { return cell, cell }, ""},
+		{lower.AtomicStore, 1, func(_, a, _ int64) (int64, int64) { return 0, a }, "stlr"},
+		{lower.RegisterStore, 1, func(_, a, _ int64) (int64, int64) { return 0, a }, ""},
+		{lower.AtomicSwap, 1, func(cell, a, _ int64) (int64, int64) { return cell, a }, "ldaxr stlxr"},
+		{lower.AtomicAdd, 1, func(cell, a, _ int64) (int64, int64) { return cell + a, cell + a }, "ldaxr stlxr"},
+		{lower.AtomicAnd, 1, func(cell, a, _ int64) (int64, int64) { return cell, cell & a }, "ldaxr stlxr"},
+		{lower.AtomicOr, 1, func(cell, a, _ int64) (int64, int64) { return cell, cell | a }, "ldaxr stlxr"},
+		{lower.AtomicCompareAndSwap, 2, func(cell, a, b int64) (int64, int64) {
+			if cell == a {
+				return 1, b
+			}
+			return 0, cell
+		}, "ldaxr stlxr"},
+	}
+	types := map[string]func(int64) int64{
+		"int8": func(v int64) int64 { return int64(int8(v)) }, "uint16": func(v int64) int64 { return int64(uint16(v)) },
+		"int32": func(v int64) int64 { return int64(int32(v)) }, "uint32": func(v int64) int64 { return int64(uint32(v)) },
+		"int64": func(v int64) int64 { return v }, "uint64": func(v int64) int64 { return v },
+	}
+	for name, cut := range types {
+		t.Run(name, func(t *testing.T) {
+			var src strings.Builder
+			src.WriteString("package main\n\nvar around = [3]" + name + "{85, 0, 85}\n\nfunc result(i int) int64 {\n\tvalues := [...]int64{")
+			for _, v := range values {
+				fmt.Fprintf(&src, "%d, ", v)
+			}
+			n := len(values)
+			fmt.Fprintf(&src, "}\n\tk, c, a := i/%d, i/%d%%%d, i/2%%%d\n\taround[1] = %s(values[c])\n\tx, y := %s(values[a]), %s(values[(a+c)%%%d])\n\tvar r %s\n\tswitch k {\n",
+				2*n*n, 2*n, n, n, name, name, name, n, name)
+			for k := range ops {
+				fmt.Fprintf(&src, "\tcase %d:\n\t\tr = op%d(&around[1], x, y)\n", k, k)
+			}
+			src.WriteString("\t}\n\tif around[0] != 85 || around[2] != 85 { return 12345 }\n\tif i%2 == 0 { return int64(r) }\n\treturn int64(around[1])\n}\n")
+			for k := range ops {
+				fmt.Fprintf(&src, "func op%d(p *%s, x, y %s) %s { return x }\n", k, name, name, name)
+			}
+			program := func() *lower.Program {
+				prog := lowered(t, src.String())
+				for k, op := range ops {
+					f := funcOf(t, prog, fmt.Sprintf("op%d", k))
+					param := func(i int) lower.Expr { return &lower.Load{X: &lower.LocalRef{Local: f.Params[i]}} }
+					s := &lower.Atomic{Op: op.op, Addr: param(1)}
+					for i := range op.args {
+						s.Args = append(s.Args, param(2+i))
+					}
+					r := &lower.Local{Name: "r", Type: f.Result}
+					if op.op == lower.AtomicCompareAndSwap {
+						r.Type = lower.BoolType
+					}
+					f.Locals = []*lower.Local{r}
+					if op.op != lower.AtomicStore && op.op != lower.RegisterStore {
+						s.Dst = &lower.LocalRef{Local: r}
+					}
+					f.Body = []lower.Stmt{s, &lower.Return{Value: &lower.Convert{To: f.Result, X: &lower.Load{X: &lower.LocalRef{Local: r}}}}}
+				}
+				return prog
+			}
+			total := 2 * n * n * len(ops)
+			out, _, code := run(t, imageOf(t, program(), total, Options{}))
+			if code != 0 || len(out) != 8*total {
+				t.Fatalf("x86-64: the program ended with %d after %d of %d results", code, len(out)/8, total)
+			}
+			prog := program()
+			img := imageARM64(t, prog, startARM64(prog, 1))
+			for k, op := range ops {
+				if got := ordered(t, img, fmt.Sprintf("main_op%d", k)); got != op.order {
+					t.Errorf("%v: the instructions that keep an order are %q, want %q", op.op, got, op.order)
+				}
+			}
+			for i, got := range resultsARM64(t, program(), total, "") {
+				k, c, a := i/(2*n*n), i/(2*n)%n, i/2%n
+				given, left := ops[k].want(cut(values[c]), cut(values[a]), cut(values[(a+c)%n]))
+				want := cut(given)
+				if i%2 == 1 {
+					want = cut(left)
+				}
+				if x86 := int64(binary.LittleEndian.Uint64(out[8*i:])); got != want || x86 != want {
+					t.Errorf("%v of %d with %d: result %d is %d, and %d on x86-64, want %d", ops[k].op, cut(values[c]), cut(values[a]), i%2, got, x86, want)
+				}
+			}
+		})
+	}
+}
+
+// ordered returns the names of the instructions of the function that watch a place or
+// keep an order (ldxr, ldaxr, stxr, stlxr, ldar and stlr of every width).
+func ordered(t *testing.T, img *obj.Image, name string) string {
+	t.Helper()
+	i := slices.IndexFunc(img.Symbols, func(s obj.Symbol) bool { return s.Name == name })
+	if i < 0 {
+		t.Fatalf("the image has no function %s", name)
+	}
+	var found []string
+	s := img.Symbols[i]
+	for at := s.Offset; at < s.Offset+s.Size; at += 4 {
+		word := binary.LittleEndian.Uint32(img.Text[at:])
+		if word>>24&0x3f != 0x08 {
+			continue
+		}
+		// the bits 23 (no watching), 22 (a load) and 15 (an order)
+		found = append(found, [...]string{"stxr", "stlxr", "ldxr", "ldaxr", "?", "stlr", "?", "ldar"}[word>>23&1<<2|word>>22&1<<1|word>>15&1])
+	}
+	return strings.Join(found, " ")
+}

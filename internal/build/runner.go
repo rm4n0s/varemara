@@ -24,6 +24,10 @@ var emulators = map[string][]string{
 // shared libraries of a program.
 const emulatorPrefix = "QEMU_LD_PREFIX"
 
+// emulatorVariable tells a program the name of the emulator that it runs in: a test
+// leaves out by it what only a real system does (SPEC §23.5).
+const emulatorVariable = "VAREMARA_EMULATOR"
+
 // FindRunner returns what starts the program of the build: command, the one of
 // -exec, whose words have spaces between them; else nothing for the machine of
 // the compiler; else an emulator, which look finds as exec.LookPath does. It
@@ -45,9 +49,9 @@ func (o *Options) FindRunner(command string, look func(string) (string, error)) 
 		if err != nil {
 			continue
 		}
-		r := Runner{Command: []string{path}}
+		r := Runner{Command: []string{path}, Env: []string{emulatorVariable + "=" + emulator}}
 		if sysroot := o.sysroot(target); sysroot != "" {
-			r.Env = []string{emulatorPrefix + "=" + sysroot}
+			r.Env = append(r.Env, emulatorPrefix+"="+sysroot)
 		}
 		return r, nil
 	}

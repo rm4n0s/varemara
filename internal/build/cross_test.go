@@ -109,7 +109,7 @@ func TestCompilerOfABuild(t *testing.T) {
 }
 
 // TestFindRunner has what starts a program for each target on machines with other programs.
-// covers: VR-3303 VR-3305
+// covers: VR-3303 VR-3305 VR-3345
 // covers c: VR-3306
 func TestFindRunner(t *testing.T) {
 	if hostTarget() == crossTarget {
@@ -126,12 +126,12 @@ func TestFindRunner(t *testing.T) {
 		{name: "this machine", there: []string{"qemu-aarch64-static"}},
 		{name: "this machine by its name", target: hostTarget(), variable: "/arm"},
 		{name: "a command for this machine", exec: " wrapper  -x ", command: "wrapper -x"},
-		{name: "the emulator", target: crossTarget, there: []string{"qemu-aarch64", "qemu-aarch64-static"}, command: "/usr/bin/qemu-aarch64-static"},
-		{name: "the other emulator", target: crossTarget, there: []string{"qemu-aarch64"}, command: "/usr/bin/qemu-aarch64"},
+		{name: "the emulator", target: crossTarget, there: []string{"qemu-aarch64", "qemu-aarch64-static"}, command: "/usr/bin/qemu-aarch64-static", env: "VAREMARA_EMULATOR=qemu-aarch64-static"},
+		{name: "the other emulator", target: crossTarget, there: []string{"qemu-aarch64"}, command: "/usr/bin/qemu-aarch64", env: "VAREMARA_EMULATOR=qemu-aarch64"},
 		{name: "with a sysroot", target: crossTarget, sysroot: "/arm", variable: "/other", there: []string{"qemu-aarch64-static"},
-			command: "/usr/bin/qemu-aarch64-static", env: "QEMU_LD_PREFIX=/arm"},
+			command: "/usr/bin/qemu-aarch64-static", env: "VAREMARA_EMULATOR=qemu-aarch64-static QEMU_LD_PREFIX=/arm"},
 		{name: "with the variable", target: crossTarget, variable: "/arm", there: []string{"qemu-aarch64-static"},
-			command: "/usr/bin/qemu-aarch64-static", env: "QEMU_LD_PREFIX=/arm"},
+			command: "/usr/bin/qemu-aarch64-static", env: "VAREMARA_EMULATOR=qemu-aarch64-static QEMU_LD_PREFIX=/arm"},
 		{name: "a command for another machine", target: crossTarget, exec: "ssh board", there: []string{"qemu-aarch64-static"}, command: "ssh board"},
 		{name: "no emulator", target: crossTarget, wantTag: TagNoRunner, wantMessage: "cannot run a program for linux/arm64 on this machine: give -exec"},
 		{name: "a system without one", target: "darwin/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for darwin/arm64 on this machine: give -exec"},

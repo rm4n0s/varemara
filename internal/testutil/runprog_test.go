@@ -503,6 +503,7 @@ func TestSkippedOn(t *testing.T) {
 		{"not for Linux", map[string]string{skipTargetsFile: "linux: another system\n"}, "another system"},
 		{"not for others", map[string]string{skipTargetsFile: "windows: names /tmp\nriscv64: slow\n"}, ""},
 		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, "assembly for amd64 alone"},
+		{"one file more for x86-64", map[string]string{"add_amd64.s": "", "add_arm64.s": "", "signal_amd64.s": ""}, ""},
 		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
 		{"a feature of x86-64", map[string]string{cpuFile: "aes, pclmul\n"}, "pclmul"},
 		{"a feature of both", map[string]string{cpuFile: "aes\n"}, ""},
