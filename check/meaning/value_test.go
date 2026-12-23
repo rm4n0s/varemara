@@ -79,8 +79,8 @@ func reads(m *Meaning) string {
 	return strings.Join(list, ", ")
 }
 
-// TestValue compares the terms of values with what a person wrote down, and what
-// is read from memory for them.
+// TestValue compares the terms of values with what is written here, and what is
+// read from memory for them.
 func TestValue(t *testing.T) {
 	const (
 		any     = 1 // with AnyCount
@@ -250,7 +250,7 @@ func TestDivided(t *testing.T) {
 		t.Fatalf("the value has %+v", m)
 	}
 	// It is a number of 32 bits: the highest of them may be set, and none above.
-	if x := m.Features; m.T.Zero(4, x) != x || m.T.And(x, m.T.Num(1<<31-1)) == x {
+	if x := m.Features; m.T.Zero(4, x) != x || m.T.Zero(2, x) == x {
 		t.Errorf("what the processor has is taken for a number of %d bits", x.Bits)
 	}
 	m.Reset(7)

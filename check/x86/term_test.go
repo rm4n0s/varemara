@@ -6,7 +6,7 @@ import (
 )
 
 // TestText makes each kind of term, and compares its text and how many of its bits
-// can be other than 0 with what a person wrote down. The text has every part of a
+// can be other than 0 with what is written here. The text has every part of a
 // term but the name of its size where all sizes mean the same.
 func TestText(t *testing.T) {
 	terms := NewTerms()
