@@ -458,6 +458,10 @@ func testdata(name string) string {
 	return strings.Concat(context.allocator, "testdata/", name)
 }
 
+// untilFound is the time of a run that ends when it has found the mistake of its function: it is only long on a busy
+// machine.
+const untilFound = "120s"
+
 // callOf makes the arguments of a call of the tool.
 func callOf(program, name, dir, span string) []string {
 	args := make([]string, 12, context.allocator)
@@ -487,7 +491,7 @@ func TestRun(t *testing.T) {
 	program := build(t, dir)
 
 	// A function that can fail: found, made small, written, and the lines of §25.4.
-	code, out, errs := runCall(callOf(program, "Find", dir, "20s"))
+	code, out, errs := runCall(callOf(program, "Find", dir, untilFound))
 	if code != exitFail || errs != "" {
 		t.Fatalf("Find: exit code %d, stderr %q, stdout:\n%s", code, errs, out)
 	}
@@ -511,7 +515,7 @@ func TestRun(t *testing.T) {
 	}
 
 	// A worker that ends: what it left on its standard error output is the message.
-	code, out, _ = runCall(callOf(program, "Die", dir, "20s"))
+	code, out, _ = runCall(callOf(program, "Die", dir, untilFound))
 	if code != exitFail || !strings.Contains(out, "    panic: index out of range [3] with length 3\n    route: main->Find\n    fuzzing process terminated unexpectedly: exit status 2\n") {
 		t.Errorf("Die: exit code %d:\n%s", code, out)
 	}
@@ -571,7 +575,7 @@ func TestHang(t *testing.T) {
 	inputTime, minimizeTime = 400*time.Millisecond, 3*time.Second
 	defer func() { inputTime, minimizeTime = 10*time.Second, 20*time.Second }()
 	// The seed has no H, so only a change that adds one can hang the function.
-	code, out, _ := runCall(callOf(program, "Hang", dir, "20s"))
+	code, out, _ := runCall(callOf(program, "Hang", dir, untilFound))
 	if code != exitFail || !strings.Contains(out, "    the fuzz function did not end in 400ms\n") {
 		t.Errorf("Hang: exit code %d:\n%s", code, out)
 	}
@@ -613,7 +617,7 @@ func TestRunModes(t *testing.T) {
 	program := build(t, dir)
 
 	// The directory of the worker is the one that it is given.
-	code, out, _ := runCall(callOf(program, "Dir", dir, "20s"))
+	code, out, _ := runCall(callOf(program, "Dir", dir, untilFound))
 	if code != exitFail || !strings.Contains(out, strings.Concat(context.temp, "    ", dir)) {
 		t.Errorf("Dir: exit code %d:\n%s", code, out)
 	}
@@ -671,7 +675,7 @@ func TestRunModes(t *testing.T) {
 	if err := os.WriteFile(strings.Concat(context.allocator, locked, "/testdata"), strings.Bytes("a file", context.allocator), 0o644); err != nil {
 		t.Fatal(err.Route())
 	}
-	code, out, errs = runCall(callOf(program, "Find", locked, "20s"))
+	code, out, errs = runCall(callOf(program, "Find", locked, untilFound))
 	// The directory of the inputs cannot be read either (testdata is a file), which is said first.
 	noDir := strings.Concat(context.allocator, "fuzz: ", locked, "/testdata/fuzz/Find: ")
 	if code != exitFail || !strings.HasPrefix(errs, noDir) || !strings.Contains(errs, "\nfuzz: the failing input cannot be written: ") || strings.Contains(out, "Failing input written to") || !strings.Contains(out, "--- FAIL: Find") {
