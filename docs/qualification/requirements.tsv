@@ -3359,3 +3359,5 @@ VR-3192	16.5	c	in force	Every build with the optimizer of the C compiler (`-rele
 VR-3193	9.4	both	in force	the place and the length of a string in it have 32 bits each.
 VR-3194	8.3	both	in force	the string need not live longer than the call of the function that gave it.
 VR-3195	16.6	both	in force	that thread blocks every signal around the `clone`, and has its own mask again when the call returns, also with an error.
+VR-3196	25.8	front	in force	before they run out, a snapshot loads the whole program again with positions from the start.
+VR-3197	25.1	front	in force	the text is printed again until it stays as it is, and a file whose text could not be read again is left as it is, with a line on the standard error output and the exit code 2 (QUESTIONS 2302).

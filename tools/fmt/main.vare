@@ -198,16 +198,16 @@ func formatFile(name string, opts options, stdout, stderr io.Writer, st *state) 
 		st.failed = true
 		return
 	}
-	var out strings.Builder
-	if err := printer.Fprint(&out, file, tree); err != nil {
-		if err.HasRoute(printer.Fprint.TooDeep) {
-			refuse(stderr, st, name, "nested too deeply to format")
-			return
+	text, err := printer.Format(file, tree)
+	if err != nil {
+		why := "nested too deeply to format"
+		if !err.HasRoute(printer.Format.TooDeep) {
+			why = "a comment stands where the formatter cannot keep it: move it to a line of its own"
 		}
-		refuse(stderr, st, name, "the text cannot be made")
+		refuse(stderr, st, name, why)
 		return
 	}
-	text, old := out.String(), strings.FromBytes(file.Content)
+	old := strings.FromBytes(file.Content)
 	report(text != old, len(text))
 	if text == old {
 		return

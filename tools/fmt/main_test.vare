@@ -199,6 +199,27 @@ func TestCannotWrite(t *testing.T) {
 	}
 }
 
+// TestLeavesABrokenText: a file whose formatted text would have a mistake stays as it is, with a
+// line that says why and the exit code 2.
+// covers: VR-3197
+func TestLeavesABrokenText(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	const src = "package p\n\ntype T [\n/*c*/]int\n"
+	path := w.write("a.vare", src)
+	code, stdout, stderr := do(path)
+	want := cat("fmt: ", path, ": a comment stands where the formatter cannot keep it: move it to a line of its own\n")
+	if code != 2 || stdout != "" || stderr != want {
+		t.Errorf("exit code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if got := w.read("a.vare"); got != src {
+		t.Errorf("the file was changed:\n%s", got)
+	}
+}
+
 // covers: VR-2264
 func TestWritesTheFile(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)

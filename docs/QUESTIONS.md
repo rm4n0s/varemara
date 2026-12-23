@@ -8102,3 +8102,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** What Go does: the fuzz test fails before it runs an input, with Go's text (`failed to read corpus file: ...`, `reading seed corpus from testdata: ...`). A directory that is not there is still no corpus. `varemara test -fuzz` skipped such a file too; it names it now, as it names a file that is no input. One difference stays: a file whose name starts with a dot is left out, and Go reads it as an input, and fails when it is none (`.DS_Store`, the `.x.swp` of an editor).
 
 **If you choose otherwise.** `corpusFiles` in `std/testing/fuzzhost/host.vare`; for the files with a dot in front, take the call of `strings.HasPrefix` out.
+
+## 2302. A comment that the printer has no place for (2026-12-23, the review of M30)
+
+**The question.** `varemara fmt` wrote a file that does not parse for `type T [` with `/*c*/]int` on the next line, for `cant` with a comment behind it at the end of a line, and for a comment between a directive and its declaration; and for a comment behind the brace of a literal it gave another text the second time, against VR-2263. The printer is Go's, and `gofmt` does the same: the tree has no place for the brackets of a slice type, and the comment comes out behind them, where it ends the line. Of 2000 files of the repository whose blanks, line ends and comments were changed at random, 9 did not parse afterwards and 19 changed when they were formatted again.
+
+**What I chose.** `printer.Format` prints, reads what it printed, and prints again until the text stays as it is. When the text has a mistake, the file is left as it is, and `varemara fmt` says that a comment stands where it cannot keep it. `cant` and `context` count as words that end a line, as `return` does. The command takes about twice the time for a file that changes, and one more round for each that changes again; a file that is formatted already is printed once, as before.
+
+**If you choose otherwise.** `Format` in `std/vare/printer/printer.vare`, used by `tools/fmt`, `tools/lsp` and `tools/play`; the better way is a tree that knows the places of all its tokens, which is a change of `vare/ast` and of the parser in both languages. The rule is VR-3197.

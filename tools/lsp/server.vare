@@ -570,14 +570,14 @@ func (s *server) formatting(p DocumentFormattingParams) []TextEdit {
 	if diags.Len() > 0 {
 		return edits // a tree with mistakes is no tree to print
 	}
-	var out strings.Builder
-	if err := printer.Fprint(&out, file, tree); err != nil {
-		return edits // nested too deeply to format
+	text, err := printer.Format(file, tree)
+	if err != nil {
+		return edits // nested too deeply to format, or a comment where the printer cannot keep it
 	}
-	if out.String() == d.text {
+	if text == d.text {
 		return edits
 	}
-	return one(context.allocator, TextEdit{Range: Range{End: endOf(d.text)}, NewText: out.String()})
+	return one(context.allocator, TextEdit{Range: Range{End: endOf(d.text)}, NewText: text})
 }
 
 // publish sends the diagnostics of a file, and the version of its text, or nil for a file that

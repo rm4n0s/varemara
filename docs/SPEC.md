@@ -2940,7 +2940,7 @@ All of them are commands of `varemara`, so there is one thing to install.<!--VR-
 - The tools of §22 that work on the compiler's own Go code or must share nothing with it (`cmd/reqtrace`, `cmd/mutants`, `varecheck`, the generator and the reducer of random programs) stay in Go.<!--no rule-->
 
 ### 25.1 `varemara fmt`
-One way to write a program, which nobody argues about: tabs, and the rules of Go's `gofmt`.<!--VR-2262 front--> Formatting twice gives the same, and no comment is lost.<!--VR-2263 front-->
+One way to write a program, which nobody argues about: tabs, and the rules of Go's `gofmt`.<!--VR-2262 front--> Formatting twice gives the same, and no comment is lost.<!--VR-2263 front--> A comment may stand where the printer has no place for it (`[ // c` of a `[]int`): the text is printed again until it stays as it is, and a file whose text could not be read again is left as it is, with a line on the standard error output and the exit code 2 (QUESTIONS 2302).<!--VR-3197 front-->
 ```
 $ varemara fmt -l ./...
 cmd/brake/filter.vare
