@@ -1,0 +1,115 @@
+# portable.sh: what the scripts of this directory need from the system and what Linux and macOS
+# give in different ways (step 50.1). It is read by the others and does nothing by itself:
+#
+#   . "$(dirname "$0")/portable.sh"
+#
+# It is written for sh, since some of the scripts are, and for the bash 3.2 of macOS. On Linux
+# each function runs the command that the scripts ran before there was this file.
+
+# need <tool>...: ends the script with 2 when a tool is missing, and names every one that is.
+need() {
+	need_missing=
+	for need_tool in "$@"; do
+		command -v "$need_tool" >/dev/null 2>&1 || need_missing="$need_missing $need_tool"
+	done
+	[ -n "$need_missing" ] || return 0
+	echo "$(basename "$0"): not installed:$need_missing" >&2
+	case "$(uname -s):$need_missing " in
+	Darwin:*" timeout "*) echo "$(basename "$0"): an older macOS has no timeout: brew install coreutils, and put \$(brew --prefix coreutils)/libexec/gnubin first in PATH" >&2 ;;
+	esac
+	exit 2
+}
+
+# processors: how many the machine has.
+processors() { nproc 2>/dev/null || getconf _NPROCESSORS_ONLN; }
+
+# memory_gb: the memory of the machine in whole GB.
+memory_gb() {
+	if [ -r /proc/meminfo ]; then
+		awk '/^MemTotal:/ { printf "%d", $2 / 1048576 }' /proc/meminfo
+	else
+		sysctl -n hw.memsize | awk '{ printf "%d", $1 / 1073741824 }'
+	fi
+}
+
+# load_average: the load of the last one, five and fifteen minutes, or "unknown".
+load_average() {
+	if [ -r /proc/loadavg ]; then
+		cut -d' ' -f1-3 /proc/loadavg
+	else
+		# "{ 1.50 2.00 2.50 }", with the comma of the user's language without LC_ALL.
+		LC_ALL=C sysctl -n vm.loadavg 2>/dev/null | awk '{ print $2, $3, $4; n = 1 } END { if (!n) print "unknown" }'
+	fi
+}
+
+# file_size <file>: its bytes.
+file_size() { wc -c <"$1" | tr -d ' '; }
+
+# count_lines: the number of lines of the standard input. The wc of macOS writes blanks before it.
+count_lines() { wc -l | tr -d ' '; }
+
+# sha256 <file>...: "<hash>  <file>" for each file, as sha256sum writes it.
+sha256() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$@"
+	else
+		shasum -a 256 "$@"
+	fi
+}
+
+# measured <file> <command...>: runs the command, writes "<wall> <user> <system> <peak>" to the
+# file (seconds, and the peak of memory in KB), and gives the exit code of the command. The
+# caller sends the output of the command where it wants.
+measured() {
+	measured_file=$1
+	shift
+	if [ "$(uname -s)" != Darwin ]; then
+		/usr/bin/time -f '%e %U %S %M' -o "$measured_file" "$@"
+		return
+	fi
+	# The time of macOS has no format: -l writes the peak in bytes, among other lines.
+	measured_code=0
+	LC_ALL=C /usr/bin/time -l -p -o "$measured_file.all" "$@" || measured_code=$?
+	awk '
+		$1 == "real" { w = $2 } $1 == "user" { u = $2 } $1 == "sys" { s = $2 }
+		/maximum resident set size/ { p = $1 }
+		END { printf "%s %s %s %d\n", w, u, s, p / 1024 }' "$measured_file.all" >"$measured_file"
+	rm -f "$measured_file.all"
+	return "$measured_code"
+}
+
+# is_clang <compiler>: whether it is clang by whatever name: on a Mac, gcc is.
+is_clang() { "$1" -dM -E -x c /dev/null 2>/dev/null | grep '__clang__' >/dev/null; }
+
+# has_native <varemara>: whether its native backend writes programs for this machine.
+has_native() {
+	"$1" version | sed -n 's/^ *native: *//p' | tr -d ' ' | tr ',' '\n' |
+		grep -x "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" >/dev/null
+}
+
+# own_cache <dir>: from here on varemara keeps its cache below the directory; $cache is what to
+# remove for a build from an empty one. On a Mac the cache is in the home directory, whatever
+# XDG_CACHE_HOME says, so the home directory changes, and Go keeps its own places.
+own_cache() {
+	if [ "$(uname -s)" = Darwin ]; then
+		GOENV=$(go env GOENV) GOPATH=$(go env GOPATH) GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE)
+		HOME=$1/home
+		export GOENV GOPATH GOCACHE GOMODCACHE HOME
+		cache=$HOME/Library/Caches
+	else
+		XDG_CACHE_HOME=$1
+		export XDG_CACHE_HOME
+		cache=$XDG_CACHE_HOME
+	fi
+	mkdir -p "$cache"
+}
+
+# need_clock: ends the script with 2 when date cannot count below a second (an older macOS).
+need_clock() {
+	case "$(date +%N)" in
+	*[!0-9]* | '')
+		echo "$(basename "$0"): this date has no %N, the nanoseconds: put the one of GNU coreutils first in PATH" >&2
+		exit 2
+		;;
+	esac
+}

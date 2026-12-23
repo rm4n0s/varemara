@@ -1,7 +1,7 @@
 // routes-html.mjs <page.html> [browser]
 //
 // Checks a page that "varemara routes -html" wrote in a real browser, offline (SPEC §28.5, step
-// 62.4, and the page of step 63.8): it starts the browser headless (google-chrome, or the one named), with the network off,
+// 62.4, and the page of step 63.8): it starts the browser headless (google-chrome, the Chrome of a Mac, or the one named), with the network off,
 // opens the page from its file, and checks the search, the filters by kind and by status, the
 // keys, the focus, a narrow and a wide layout, and the page with scripts off. It prints a line for
 // each check, PASS or FAIL, and the requests that the page made (none but its file), and ends with
@@ -22,7 +22,13 @@ if (!pageArg) {
   process.exit(2);
 }
 const page = pathToFileURL(resolve(pageArg)).href;
-const browser = browserArg || ["/usr/bin/google-chrome", "/usr/bin/chromium-browser", "/usr/bin/chromium"].find(existsSync);
+const browser = browserArg || [
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium-browser",
+  "/usr/bin/chromium",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+].find(existsSync);
 if (!browser) {
   console.log("no browser: the checks in a browser were not run");
   process.exit(2);

@@ -14,6 +14,9 @@
 # scripts of its directory instead, which find the compiler in $VAREMARA: the
 # proof has the sources, .s files included, each script and what it prints.
 #
+# It needs go, timeout and, for -disasm, objdump (GNU's, or LLVM's, which
+# is the one of macOS).
+#
 # Run it from the root of the repository. A proof file is never edited by
 # hand: run the script again.
 set -eu
@@ -35,6 +38,9 @@ if [ ! -d "$dir" ]; then
     exit 2
 fi
 
+. scripts/portable.sh
+need go timeout
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -53,6 +59,7 @@ for flag in "$@"; do
     *) flags="$flags $flag" ;;
     esac
 done
+[ -z "$disasm" ] || need objdump
 shown="varemara build$flags"
 if [ -n "$keep" ]; then
     case $flags in
@@ -82,7 +89,10 @@ if [ -n "$scripts" ]; then
             echo
             echo "\$ $dir/$script"
             status=0
-            VAREMARA=$work/varemara XDG_CACHE_HOME=$work/cache "$dir/$script" 2>&1 || status=$?
+            (
+                own_cache "$work/cache"
+                VAREMARA=$work/varemara "$dir/$script" 2>&1
+            ) || status=$?
             echo "exit code $status"
         done
     } > "$out"
@@ -119,7 +129,13 @@ fi
     if [ -n "$disasm" ] && [ -x "$work/program" ]; then
         echo
         echo "== the instructions of $disasm"
-        objdump -d -M intel --no-show-raw-insn --disassemble="$disasm" "$work/program" |
+        # LLVM's has another flag for one function, whose name has a "_" before
+        # it in an executable of macOS; it warns of the name that is not there.
+        if objdump --version | grep LLVM >/dev/null; then
+            objdump -d -M intel --no-show-raw-insn --disassemble-symbols="$disasm,_$disasm" "$work/program" 2>/dev/null
+        else
+            objdump -d -M intel --no-show-raw-insn --disassemble="$disasm" "$work/program"
+        fi |
             awk '/^[0-9a-f]+ </ { found = 1 } found && NF { print }'
     fi
 

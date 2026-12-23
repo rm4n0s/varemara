@@ -14,6 +14,8 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
+. scripts/portable.sh
+need go
 docs=docs/qualification/strict-c
 
 if [ "${1:-}" = "-from" ]; then
@@ -27,7 +29,12 @@ else
 fi
 
 # 1. The runs of the strict variants: a leaf "TestRun/programs/<program>/<variant>".
-versions="gcc $(gcc -dumpfullversion 2>/dev/null || echo '(not installed)') and clang $(clang --version 2>/dev/null | sed -n 's/.*clang version \([0-9.]*\).*/\1/p' | head -1)"
+if is_clang gcc; then
+	gcc="gcc (clang by another name here)"
+else
+	gcc="gcc $(gcc -dumpfullversion 2>/dev/null || echo '(not installed)')"
+fi
+versions="$gcc and clang $(clang --version 2>/dev/null | sed -n 's/.*clang version \([0-9.]*\).*/\1/p' | head -1)"
 grep -E '"Action":"(pass|fail)","Package":"[^"]*","Test":"TestRun/programs/[^"]*-strict(-sanitize)?"' "$json" |
 	sed -E 's/.*"Action":"([a-z]+)".*"Test":"TestRun\/programs\/([^"]*)\/[a-z]+-strict[a-z-]*".*/\1 \2/' |
 	awk -v v="$versions" '
