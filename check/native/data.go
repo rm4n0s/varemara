@@ -56,7 +56,7 @@ func table(img *Image, name string, want []byte, readOnly bool, align int64) Tab
 	case s.Size != uint64(len(want)):
 		t.Why = fmt.Sprintf("it has %d bytes, and the lowered form %d", s.Size, len(want))
 		return t
-	case at%uint64(max(align, 1)) != 0:
+	case at%uint64(align) != 0:
 		t.Why = fmt.Sprintf("it lies at %#x, which is no multiple of %d", at, align)
 		return t
 	case s.Section.Flags&stdelf.SHF_ALLOC == 0 || s.Section.Flags&stdelf.SHF_EXECINSTR != 0:

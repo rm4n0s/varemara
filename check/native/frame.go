@@ -72,7 +72,6 @@ type frame struct {
 	copies   int64   // the end of the copies of parameters
 	end      int64   // the end of the variables: what a statement keeps lies below
 	align    int64   // the largest alignment that something of it has
-	result   int64   // where the address for the result is kept, or 0
 }
 
 // newFrame works out the frame of a function by the five sentences of the
@@ -106,10 +105,7 @@ func newFrame(f *lowered.Function, wide bool) *frame {
 			empty(min(1, len(f.Params)))
 		}
 		w.offset = place(8, 8)
-		switch {
-		case w.param < 0:
-			fr.result = w.offset
-		case !w.typ.Aggregate():
+		if w.param >= 0 && !w.typ.Aggregate() {
 			fr.params[w.param] = w.offset
 		}
 	}

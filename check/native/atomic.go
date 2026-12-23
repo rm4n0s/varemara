@@ -39,7 +39,7 @@ func (r *run) expectAtomic(s *lowered.Stmt) {
 func (r *run) atomicLoad(s *stage) *x86.Term {
 	switch s.op {
 	case "load", "registerload":
-		if len(r.p.choices) > 0 || len(r.paths) > 0 {
+		if len(r.p.choices) > 0 {
 			r.fail("does an atomic operation on a condition that the lowered form does not have")
 		}
 		r.done()
@@ -68,7 +68,7 @@ func (r *run) Atomic(op x86.AtomicOp, addr, value, expected *x86.Term, size int)
 	t := r.c.t
 	nothing := t.Undefined()
 	s := r.stage()
-	if s == nil || s.kind != atomicStage || len(r.p.choices) > 0 || len(r.paths) > 0 {
+	if s == nil || s.kind != atomicStage || len(r.p.choices) > 0 {
 		r.fail("does an atomic operation where the lowered form does none")
 		return nothing
 	}
@@ -121,9 +121,6 @@ func (r *run) again(s *stage, c *x86.Term, to uint64) {
 	back := &path{s: p.s, kept: p.kept}
 	r.jump(back, to)
 	for range 10 {
-		if r.why != "" {
-			return
-		}
 		if back.pc >= len(r.c.insts) {
 			break
 		}

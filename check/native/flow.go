@@ -24,7 +24,7 @@ func graph(f *lowered.Function) *node {
 }
 
 type grapher struct {
-	labels map[string]*node // where a break of the label goes on
+	labels map[string]*node // where a break of the label goes on; none stands around itself (CheckTypes)
 	nodes  []*node
 }
 
@@ -46,18 +46,12 @@ func (g *grapher) statement(s *lowered.Stmt, next *node) *node {
 	case lowered.If:
 		return g.node(node{kind: branchNode, s: s, next: g.list(s.Body, next), other: g.list(s.Else, next)})
 	case lowered.Block, lowered.Loop:
-		before, had := g.labels[s.Word]
 		g.labels[s.Word] = next
-		var first *node
 		if s.Op == lowered.Block {
-			first = g.list(s.Body, next)
-		} else {
-			first = g.node(node{kind: gotoNode, s: s})
-			first.next = g.list(s.Body, first)
+			return g.list(s.Body, next)
 		}
-		if delete(g.labels, s.Word); had {
-			g.labels[s.Word] = before
-		}
+		first := g.node(node{kind: gotoNode, s: s})
+		first.next = g.list(s.Body, first)
 		return first
 	case lowered.Break:
 		return g.labels[s.Word]
@@ -73,14 +67,16 @@ func (g *grapher) statement(s *lowered.Stmt, next *node) *node {
 	return g.node(node{kind: doNode, s: s, next: next})
 }
 
-// follow goes over the nodes that only go on to another one. Those that come
-// back to themselves are a loop that does nothing.
+// follow goes over the nodes that only go on to another one. Those that come to
+// one of themselves again are a loop that does nothing, or lead into one.
 func follow(n *node) *node {
-	for from := n; n.kind == gotoNode; {
-		n = n.next
-		if n == from {
+	seen := map[*node]bool{}
+	for n.kind == gotoNode {
+		if seen[n] {
 			return &node{kind: spinNode, s: n.s}
 		}
+		seen[n] = true
+		n = n.next
 	}
 	return n
 }
@@ -96,7 +92,7 @@ func (r *run) branch() {
 		r.again(s, c, to)
 		return
 	}
-	if s.kind == branchStage && len(r.paths) == 0 && len(p.choices) == 0 {
+	if s.kind == branchStage && len(p.choices) == 0 {
 		isFalse := t.Compare(x86.Same, s.value, t.Num(0))
 		if c == isFalse || c == t.Xor(isFalse, t.Num(1)) {
 			taken, straight := *p, *p
@@ -143,7 +139,7 @@ func (r *run) pick() bool {
 		here = append(slices.Delete(here, i+1, i+2)[1:], p)
 	}
 	r.p = here[0]
-	if len(r.paths) == 0 && len(r.p.choices) == 0 {
+	if len(r.p.choices) == 0 {
 		r.other = ""
 	}
 	return true

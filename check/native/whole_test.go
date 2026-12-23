@@ -35,7 +35,7 @@ global @half float32 = 0.5:float32
 global @pair Pair = list(Pair, 5:int8, 6)
 global @places Places = list(Places, data(@text), fn(@give))
 global @big [3]int64
-global @errno int32 extern "errno"
+global @cErrno int32 extern "errno"
 global @cover [2]int64 name "cover_start" name "cover_table" endname "cover_end"
 func @main "main.main" () void {
 	return
@@ -225,7 +225,7 @@ func TestWhole(t *testing.T) {
 		{"an address of a name that is not there", executable, none, symbol(numGive, func(s *stdelf.Sym64) { s.Name = 0 }), Options{}, "places: the file has no name give"},
 		{"an address of a variable that is not there", executable, none, symbol(numNumber, func(s *stdelf.Sym64) { s.Name = 0 }), Options{}, "fixed: the file has no name number; number: the file has no such name"},
 		{"an address of a string that is not there", executable, none, symbol(numText, func(s *stdelf.Sym64) { s.Name = 0 }), Options{}, "text: the file has no such name; places: the file has no name text"},
-		{"the address of a variable of C", object, [2]string{"list([2]*int32, &@number", "list([2]*int32, &@errno"}, func(m *file) { m.Contents[6] = nil; m.Sections[6].Size = 0 }, Options{}, "fixed: byte 0 is 0x00, and in the lowered form 0xa0"},
+		{"the address of a variable of C", object, [2]string{"list([2]*int32, &@number", "list([2]*int32, &@cErrno"}, func(m *file) { m.Contents[6] = nil; m.Sections[6].Size = 0 }, Options{}, "fixed: byte 0 is 0x00, and in the lowered form 0xa0"},
 		{"a constant in the section that the linker closes", object, none, func(m *file) { m.Names[1], m.Sections[1].Flags = ".data.rel.ro", m.Sections[1].Flags|write }, Options{}, "right"},
 		{"a constant among the variables", object, none, func(m *file) { m.Names[1], m.Sections[1].Flags = ".data", m.Sections[1].Flags|write }, Options{}, "text: nothing may write to it, and it lies in the section .data; fixed: nothing may write to it, and it lies in the section .data"},
 		{"a constant in the section for a linker, of an executable", executable, none, func(m *file) { m.Names[1], m.Sections[1].Flags = ".data.rel.ro", m.Sections[1].Flags|write }, Options{}, "text: nothing may write to it, and it lies in the section .data.rel.ro; fixed: nothing may write to it, and it lies in the section .data.rel.ro; the section .data.rel.ro is none that the backend writes; the section .data.rel.ro can be read where it is loaded, and should be one that can be read and written to"},
@@ -404,6 +404,18 @@ func TestUnused(t *testing.T) {
 	}
 	if got := wholeText(t, wholeLow, append(slices.Clone(raw), 0, 0), Options{}); got != "right" {
 		t.Errorf("zeros behind the file: %s", got)
+	}
+	// The table of the segments may stand somewhere else: then nothing covers the
+	// first byte behind the head.
+	moved := append(slices.Clone(raw), raw[64:288]...)
+	binary.LittleEndian.PutUint64(moved[32:], uint64(len(raw)))
+	clear(moved[64:288])
+	if got := wholeText(t, wholeLow, moved, Options{}); got != "right" {
+		t.Errorf("a table of the segments behind the file: %s", got)
+	}
+	moved[64] = 1
+	if got := wholeText(t, wholeLow, moved, Options{}); got != "byte 64 of the file belongs to no section and is 0x01" {
+		t.Errorf("a byte behind the head: %s", got)
 	}
 }
 

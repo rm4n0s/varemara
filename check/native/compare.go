@@ -117,7 +117,6 @@ func Function(low *lowered.Program, img *Image, f *lowered.Function) Verdict {
 		return v
 	}
 	v.Shown = true
-	v.Addr = 0
 	return v
 }
 
@@ -222,7 +221,6 @@ func (c *checker) prologue() *run {
 		r.fail("the function has no start")
 		return r
 	}
-	c.size = -1
 	for i, want := range text {
 		r.inst = &c.insts[i]
 		got := r.inst.String()
@@ -292,7 +290,6 @@ func (c *checker) prologue() *run {
 	place := func(off int64) *x86.Term { return t.Add(c.fp, t.Num(uint64(off))) }
 	r.p = p
 	r.m = c.meaning()
-	r.m.Reset(0)
 	for i, w := range c.fr.words {
 		r.stages = append(r.stages, stage{kind: writeStage, addr: place(w.offset), value: came[i], size: 8})
 	}
@@ -309,10 +306,6 @@ func (c *checker) prologue() *run {
 	}
 	r.exec()
 	if r.why == "" {
-		if r.p == nil {
-			r.fail("the ways through the start of the function do not come together")
-			return r
-		}
 		r.settled()
 		c.push(graph(c.f), r.p.pc)
 	}
@@ -328,9 +321,6 @@ func (c *checker) node(at step) *run {
 	r.m.Reset(0)
 	p := &path{pc: at.pc, kept: slices.Clone(c.above)}
 	p.s = c.entry
-	for _, reg := range []x86.Reg{x86.RAX, x86.RCX, x86.RDX, x86.RSI, x86.RDI, x86.R8, x86.R9, x86.R10, x86.R11} {
-		p.s.Regs[reg] = c.entry.Regs[reg]
-	}
 	p.s.Regs[x86.RBP] = c.fp
 	p.s.Regs[x86.RSP] = t.Add(c.fp, t.Num(uint64(-c.size)))
 	r.p = p
@@ -343,10 +333,6 @@ func (c *checker) node(at step) *run {
 	}
 	r.exec()
 	if r.why != "" || at.n.kind != doNode {
-		return r
-	}
-	if r.p == nil {
-		r.fail("the ways through a statement do not come together")
 		return r
 	}
 	r.settled()

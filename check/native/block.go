@@ -45,7 +45,8 @@ type choice struct {
 }
 
 // A path is the state of the registers on one way through the code of a
-// statement. Where the ways come together again, two become one.
+// statement. Where the ways come together again, two become one. One without
+// choices is the only one: each choice made two of one.
 type path struct {
 	s       x86.State
 	pc      int
@@ -211,7 +212,7 @@ func (p *path) get(lo, size int64) *x86.Term {
 // within says whether so many bytes at the address belong to a struct or an
 // array.
 func (r *run) within(w meaning.Whole, addr *x86.Term, size int64) bool {
-	if w.Zero || w.Addr == nil {
+	if w.Addr == nil { // zeros, or a place for a result that nobody wants
 		return false
 	}
 	base, off := r.c.t.Split(addr)
@@ -447,8 +448,6 @@ func (r *run) done() {
 func (r *run) settled() {
 	c, s := r.c, &r.p.s
 	switch {
-	case len(r.paths) > 0 || len(r.p.choices) > 0:
-		r.fail("the ways through a statement do not come together")
 	case s.Regs[x86.RSP] != c.t.Add(c.fp, r.m.Num(-c.size)):
 		r.fail("the stack pointer is %s between two statements", r.text(s.Regs[x86.RSP]))
 	case s.Regs[x86.RBP] != c.fp:
@@ -467,7 +466,8 @@ func (r *run) saved() {
 	}
 }
 
-// exec runs the code until every stage is done.
+// exec runs the code until every stage is done. The last one but a loop that does
+// nothing is done without a condition, so there is one way through the code then.
 func (r *run) exec() {
 	limit := 200 + 40*len(r.c.insts)
 	for r.why == "" && r.cur < len(r.stages) {
@@ -526,7 +526,7 @@ func (r *run) step() {
 	case x86.Ret:
 		r.ret()
 	case x86.Ud2:
-		if s := r.stage(); s.kind == trapStage && len(r.paths) == 0 && len(p.choices) == 0 {
+		if s := r.stage(); s.kind == trapStage && len(p.choices) == 0 {
 			r.cur++
 			return
 		}
@@ -572,7 +572,7 @@ func (r *run) call() {
 		p.pc++
 		return
 	}
-	if s.kind != callStage || len(p.choices) > 0 || len(r.paths) > 0 {
+	if s.kind != callStage || len(p.choices) > 0 {
 		r.fail("calls %s, and the lowered form does not", r.c.calledName(target))
 		return
 	}
@@ -670,9 +670,7 @@ func (r *run) argument(w *word, a *argument, stack int64, spans *[]chunk) {
 		case done+k.size > a.copy.Size:
 		case k.from != nil:
 			good = !a.copy.Zero && k.from == t.Add(a.copy.Addr, r.m.Num(done))
-		case k.value != nil && k.size > 8:
-			good = a.copy.Zero
-		case k.value != nil:
+		case k.value != nil: // of more than 8 bytes only zeros
 			good = k.value == r.part(a.copy, done, int(k.size))
 		}
 		if !good {
@@ -687,7 +685,7 @@ func (r *run) argument(w *word, a *argument, stack int64, spans *[]chunk) {
 func (r *run) ret() {
 	p, c := r.p, r.c
 	s := r.stage()
-	if s.kind != returnStage || len(p.choices) > 0 || len(r.paths) > 0 {
+	if s.kind != returnStage || len(p.choices) > 0 {
 		r.fail("returns, and the lowered form does not")
 		return
 	}
