@@ -30,6 +30,7 @@
 3.4-extern.vare
 3.4-unsafe.vare
 30.8-type-size.vare
+33.R-constraint-names-itself.vare
 37.1-clear.vare
 37.1-go-builtins.vare
 37.1-minmax.vare

@@ -21,13 +21,16 @@ Versions: 0.1.0 to 0.12.2 (run for `type Loop *Loop`, 0.1.0, 0.11.0 and the vers
 
 `type Loop *Loop` with `var a, b Loop; a = &b` was right with the native backend, and through C the C compiler refused it: `assignment to 'void **' from incompatible pointer type 'void ***'`. The compiler ended with a panic of its own (`interface conversion: lower.Type is nil`) or a stack overflow, with both backends, for more of such a type: `**a == b`, a field read through `type P *struct{ next P }` or `type P *Node`, and an array that a struct holds which the array points to (`type Slots [2]*Holder` with `type Holder struct{ slots Slots }`). No wrong program is known. (QUESTIONS 344)
 
+### KI-2: A constraint with a method that names an instance of what it constrains was refused
+State: fixed in 0.13.0
+Test: testdata/run/33.R-constraint-names-itself
+Versions: 0.1.0 to 0.12.2 (run)
+
+`type Linker interface { Link(next *Chain[*Node]) }` with `type Chain[T Linker] struct` was the diagnostic `*Node does not satisfy Linker (*Node missing in Linker)`, with both backends, where Go takes it. No wrong program was made. In an older version, give the method a parameter whose type is no instance, such as an interface. (QUESTIONS 42)
+
 ## Open
 
-### KI-2: A constraint with a method that names an instance of what it constrains is refused
-State: open
-Versions: 0.1.0 and later (run)
-
-`type Linker interface { Link(next *Chain[*Node]) }` with `type Chain[T Linker] struct` is the diagnostic `*Node does not satisfy Linker (*Node missing in Linker)`, with both backends, where Go takes it. No wrong program is made. *Keep away from it* by giving the method a parameter whose type is no instance, such as an interface. (QUESTIONS 42)
+None is known.
 
 ## Fixed: a program did something else
 

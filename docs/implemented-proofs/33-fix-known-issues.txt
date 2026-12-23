@@ -127,3 +127,121 @@ M33 fixes: the two known issues
                   --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc 
                   --- FAIL: TestRun/programs/33.R-pointer-to-itself/gcc-strict 
       ... 2 more lines
+
+3. KI-2, an interface that names an instance of what it constrains. With the compiler
+   of step 33.3:
+
+   testdata/run/33.R-constraint-names-itself/main.vare:11:13: *Node does not satisfy Linker (*Node missing in Linker)
+   testdata/run/33.R-constraint-names-itself/main.vare:27:8: *Node does not satisfy Linker (*Node missing in Linker)
+   testdata/run/33.R-constraint-names-itself/main.vare:30:27: *Node does not satisfy Linker (*Node missing in Linker)
+   testdata/run/33.R-constraint-names-itself/main.vare:40:8: Meters does not satisfy Outer (Meters missing in Outer)
+   testdata/run/33.R-constraint-names-itself/main.vare:51:23: Meters does not satisfy Outer (Meters missing in Outer)
+   exit code 1
+
+   With this commit:
+
+   -backend native              exit code 0, the output is right
+   -backend c -cc gcc           exit code 0, the output is right
+
+   The program with the mistakes:
+
+   testdata/errors/33.R-constraint-names-itself.vare:7:13: *Node does not satisfy Linker (missing method Link)
+   testdata/errors/33.R-constraint-names-itself.vare:16:11: *Pen does not satisfy Marker (wrong type for method Mark: have func(n int), want func(in *main.Set[*main.Pen]))
+   testdata/errors/33.R-constraint-names-itself.vare:27:8: string does not satisfy Outer (string missing in int)
+   testdata/errors/33.R-constraint-names-itself.vare:35:9: bool does not satisfy Whole (missing method Give)
+   testdata/errors/33.R-constraint-names-itself.vare:45:25: int does not satisfy Only (int missing in Only)
+
+4. The breakages of the second:
+
+   1. An interface that is being declared is the list of one type
+   internal/types/constraint.go
+     - if unfinished(t, nil) {
+     + if false {
+   $ go test ./internal/types -run TestErrorFiles/errors/(33.R|9.6-method)
+   the test fails (exit code 1)
+      --- FAIL: TestErrorFiles 
+          --- FAIL: TestErrorFiles/errors/33.R-constraint-names-itself.vare 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:7: no diagnostic with "*Node does not satisfy Linker (missing method Link)"; the line has: *Node does not satisfy Linker (*Node missing i
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:7: unexpected diagnostic: *Node does not satisfy Linker (*Node missing in Linker)
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:16: no diagnostic with "*Pen does not satisfy Marker (wrong type for method Mark: have func(n int), want func(in *main.Set[*main.Pen]))";
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:16: unexpected diagnostic: *Pen does not satisfy Marker (*Pen missing in Marker)
+      ... 2 more lines
+
+   2. It is compared at once
+   internal/types/constraint.go
+     - if unfinished(constraint, nil) {
+     + if false {
+   $ go test ./internal/types -run TestErrorFiles/errors/(33.R|9.6-method)
+   the test fails (exit code 1)
+      --- FAIL: TestErrorFiles 
+          --- FAIL: TestErrorFiles/errors/33.R-constraint-names-itself.vare 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:7: no diagnostic with "*Node does not satisfy Linker (missing method Link)"; the line has: 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:16: no diagnostic with "*Pen does not satisfy Marker (wrong type for method Mark: have func(n int), want func(in *main.Set[*main.Pen]))";
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:27: no diagnostic with "string does not satisfy Outer"; the line has: 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:39: no diagnostic with "bool does not satisfy Whole (missing method Give)"; the line has: 
+      ... 1 more lines
+
+   3. It is not compared at all
+   internal/types/constraint.go
+     - check.later(func() { check.later(compare) })
+     + (nothing)
+   $ go test ./internal/types -run TestErrorFiles/errors/(33.R|9.6-method)
+   the test fails (exit code 1)
+      --- FAIL: TestErrorFiles 
+          --- FAIL: TestErrorFiles/errors/33.R-constraint-names-itself.vare 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:7: no diagnostic with "*Node does not satisfy Linker (missing method Link)"; the line has: 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:16: no diagnostic with "*Pen does not satisfy Marker (wrong type for method Mark: have func(n int), want func(in *main.Set[*main.Pen]))";
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:27: no diagnostic with "string does not satisfy Outer"; the line has: 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:39: no diagnostic with "bool does not satisfy Whole (missing method Give)"; the line has: 
+      ... 1 more lines
+
+   4. It is compared before the lists of types are sorted out
+   internal/types/constraint.go
+     - check.later(func() { check.later(compare) })
+     + check.later(compare)
+   $ go test ./internal/types -run TestErrorFiles/errors/(33.R|9.6-method)
+   the test fails (exit code 1)
+      --- FAIL: TestErrorFiles 
+          --- FAIL: TestErrorFiles/errors/33.R-constraint-names-itself.vare 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:27: no diagnostic with "string does not satisfy Outer (string missing in int)"; the line has: string does not satisfy Outer (missing meth
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:27: unexpected diagnostic: string does not satisfy Outer (missing method Put)
+
+   5. An interface inside of the constraint is not looked at
+   internal/types/constraint.go
+     - if unfinished(e, seen) {
+     + if false && e == nil {
+   $ go test ./internal/types -run TestErrorFiles/errors/(33.R|9.6-method)
+   the test fails (exit code 1)
+      --- FAIL: TestErrorFiles 
+          --- FAIL: TestErrorFiles/errors/33.R-constraint-names-itself.vare 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:35: no diagnostic with "bool does not satisfy Whole (missing method Give)"; the line has: 
+
+   6. A constraint that is no interface lets everything through
+   internal/types/constraint.go
+     - iface = &Interface{unions: [][]*term{{{typ: constraint}}}, implicit: true}
+     + return ""
+   $ go test ./internal/types -run TestErrorFiles/errors/(33.R|9.6-method)
+   the test fails (exit code 1)
+      --- FAIL: TestErrorFiles 
+          --- FAIL: TestErrorFiles/errors/33.R-constraint-names-itself.vare 
+              errors_test.go:28: ../../testdata/errors/33.R-constraint-names-itself.vare:45: no diagnostic with "int does not satisfy Only"; the line has: 
+
+   7. The checker in Varemara compares it at once
+   std/vare/types/constraint.vare
+     - if unfinished(constraint, nil) {
+     + if false {
+   $ go test ./internal/frontcompat -run TestTypesDecls/errors/33
+   the test fails (exit code 1)
+      --- FAIL: TestTypesDecls 
+          --- FAIL: TestTypesDecls/errors/33.R-constraint-names-itself.vare 
+              typesdecl_test.go:325: dump check: line 147 is "../../../testdata/errors/33.R-constraint-names-itself.vare:7:13: *Node does not satisfy Linker (missing method Link)", and "exit 0" with the front end in Varemara (
+
+   8. The checker in Varemara compares it before the lists of types are sorted out
+   std/vare/types/constraint.vare
+     - constraint, check.inst, true
+     + constraint, check.inst, false
+   $ go test ./internal/frontcompat -run TestTypesDecls/errors/33
+   the test fails (exit code 1)
+      --- FAIL: TestTypesDecls 
+          --- FAIL: TestTypesDecls/errors/33.R-constraint-names-itself.vare 
+              typesdecl_test.go:325: dump check: line 149 is "../../../testdata/errors/33.R-constraint-names-itself.vare:27:8: string does not satisfy Outer (string missing in int)", and "../../../testdata/errors/33.R-constrai

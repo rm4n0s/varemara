@@ -643,6 +643,8 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **Not fixed, and found on the way.** An interface that is a constraint and has a method whose signature names an instance of a type that it constrains (`type Linker interface { Link(next *Chain[*Node]) }` with `type Chain[T Linker] struct`) is refused: the constraint is looked at while the interface is still being declared. Go accepts it. It is rare, the message points at the interface, and the fix is to look at constraints when the declarations are resolved; it waits for a step that touches generics again (11.7, `cmp.Ordered`).
 
+**Outcome (2026-12-23, a fix after step 33.3).** It is accepted now, as in Go (KNOWN-ISSUES KI-2). A constraint that is still being declared, or that is made of one, is compared when the declarations of the package are resolved, in both checkers. The programs are `testdata/run/33.R-constraint-names-itself` and `testdata/errors/33.R-constraint-names-itself.vare`.
+
 **What you may want instead.** The library's rule for an error that passes its starter by (the route starts at the thread it came back through); `-sanitize` and `-sanitize-threads` as one flag with a value (`-sanitize=thread`).
 
 ## 43. "Make sure that simd will be used when the ported function can have it" (2026-12-11, said during step 9.6)
