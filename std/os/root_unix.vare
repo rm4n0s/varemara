@@ -3,9 +3,11 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/os/root_unix.go and
-// src/os/root_nonwindows.go.
+// src/os/root_nonwindows.go; the places that say windows are from
+// src/os/root_windows.go, whose other functions are those of the layer to the
+// system (runtime/fileat_libc_windows.vare).
 
-//vare:build unix || wasip1 || js
+//vare:build unix || windows || wasip1 || js
 
 package os
 
@@ -84,6 +86,12 @@ func rootOpenDir(w *rootWalk, parent int, name string) (fd int, code int) {
 		// ENOTSUP and EOPNOTSUPP are often, but not always, the same errno.
 		// Translate both to ENOTDIR, since this indicates a non-terminal
 		// path component was not a directory.
+		code = runtime.ENOTDIR
+	}
+	if windows && code == runtime.ENOENT {
+		// Windows has a number of its own for an element of a path before the
+		// last one that is not there (ERROR_PATH_NOT_FOUND). For consistency
+		// with Open it is that one, since this is such an element.
 		code = runtime.ENOTDIR
 	}
 	return fd, code
@@ -177,7 +185,8 @@ func afterResolvingSymlink(w *rootWalk, parent int, name string) int {
 // vet:borrow w
 // vet:borrow name
 func chmodat(w *rootWalk, parent int, name string, mode FileMode) int {
-	if code := afterResolvingSymlink(w, parent, name); code != 0 {
+	// On Windows Chmod acts on a link, and not on the file that it names.
+	if code := afterResolvingSymlink(w, parent, name); code != 0 && !windows {
 		return code
 	}
 	var buf pathBuf

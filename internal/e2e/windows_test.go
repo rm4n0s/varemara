@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,10 +17,21 @@ const windowsTarget = "windows/amd64"
 // windowsDir holds the programs that are for Windows alone.
 const windowsDir = "../../testdata/e2e/windows/"
 
-// windowsPrograms is how many directories of testdata/run, from the first one, are
-// built for Windows.
-// TODO(step 48.2): the programs of M3 to M12, and from step 48.4 on every one, in TestRun.
-const windowsPrograms = 20
+// lastWindowsProgram is the milestone of the last test programs that are built for
+// Windows: the programs before a step of it ask for what is there.
+// TODO(step 48.4): every program, in TestRun.
+const lastWindowsProgram = 12
+
+// windowsLater are programs of these milestones that ask for what a later step
+// brings: path/filepath is built for Windows from step 48.3 on.
+var windowsLater = []string{"11.27-config", "11.27-words"}
+
+// forWindows reports whether the test program of the directory is run for Windows.
+func forWindows(name string) bool {
+	milestone, _, _ := strings.Cut(name, ".")
+	n, err := strconv.Atoi(milestone)
+	return err == nil && n <= lastWindowsProgram && !slices.Contains(windowsLater, name)
+}
 
 // windowsVariant returns the way to build for Windows, and skips the test without
 // MinGW or without Wine.
@@ -42,14 +54,14 @@ func TestWindows(t *testing.T) {
 	}
 	compiler := testutil.BuildCompiler(t)
 	t.Run("programs", func(t *testing.T) {
-		n := 0
 		for _, entry := range entries {
 			dir := filepath.Join(runDir, entry.Name())
-			if !entry.IsDir() || testutil.SkippedOn(t, windowsTarget, dir) != "" {
+			if !entry.IsDir() || !forWindows(entry.Name()) {
 				continue
 			}
-			if n++; n > windowsPrograms {
-				break
+			if why := testutil.SkippedOn(t, windowsTarget, dir); why != "" {
+				t.Logf("%s is not for Windows: %s", entry.Name(), why)
+				continue
 			}
 			t.Run(entry.Name(), func(t *testing.T) {
 				t.Parallel()
@@ -84,6 +96,36 @@ func TestWindows(t *testing.T) {
 			out, err := cmd.CombinedOutput()
 			if err != nil || string(out) != tt.want {
 				t.Errorf("%s: %v\n%swant\n%s", strings.Join(cmd.Args, " "), err, out, tt.want)
+			}
+		})
+	}
+}
+
+// windowsPackages are packages of std whose tests run under Wine, those that have
+// something of their own for Windows and those that stand on them. With run only the
+// tests with that text in their name are run.
+// TODO(step 48.4): the whole of os, whose other tests start processes.
+var windowsPackages = []struct{ name, run string }{
+	{"internal/errno", ""}, {"time", ""}, {"sync", ""}, {"thread", ""},
+	{"os", "Windows"}, {"os", "Root"}, {"os", "Symlink"}, {"os", "Read"}, {"os", "Remove"}, {"os", "Positions"}, {"os", "Chmod"}, {"os", "Mkdir"}, {"os", "Seek"},
+}
+
+// TestWindowsPackages runs the tests of packages of the library under Wine. The list of
+// the tags that no test asks for is made on Linux: some tags are not for Windows.
+// covers c: VR-3429 VR-3430 VR-3431
+func TestWindowsPackages(t *testing.T) {
+	v := windowsVariant(t)
+	compiler := testutil.BuildCompiler(t)
+	for _, p := range windowsPackages {
+		t.Run(p.name+"/"+p.run, func(t *testing.T) {
+			args := []string{"-k", "5", "1500", compiler, "test", "-no-ledger", "-target", windowsTarget}
+			if p.run != "" {
+				args = append(args, "-run", p.run)
+			}
+			cmd := exec.Command("timeout", append(args, "../../std/"+p.name)...)
+			cmd.Env = append(append(testutil.CompilerEnv(compiler), testutil.PrintFDVar), v.Env...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("%v\n%s", err, out)
 			}
 		})
 	}

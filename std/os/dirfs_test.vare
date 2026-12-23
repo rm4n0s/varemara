@@ -10,6 +10,8 @@
 package os
 
 import (
+	"internal/filepathlite"
+	"internal/testsys"
 	"io/fs"
 	"mem"
 	"runtime"
@@ -65,6 +67,9 @@ func TestDirFS(t *testing.T) {
 }
 
 func TestDirFSRootDir(t *testing.T) {
+	if notOnWindows(t, "a path of Windows does not start with a slash") {
+		return
+	}
 	tmp := tempDir(t)
 	defer removeAll(t, tmp)
 	a := in(testdata(t, tmp), "a")
@@ -115,6 +120,9 @@ func TestDirFSEmptyDir(t *testing.T) {
 }
 
 func TestDirFSPathsValid(t *testing.T) {
+	if notOnWindows(t, "a file cannot have the name") {
+		return
+	}
 	d := tempDir(t)
 	defer removeAll(t, d)
 	for _, name := range []string{"control.txt", `e:xperi\ment.txt`} {
@@ -179,6 +187,9 @@ func TestSymlink(t *testing.T) {
 	}
 	s, err := Readlink(from)
 	defer strings.Free(s)
+	if windows {
+		to = filepathlite.FromSlash(to, context.temp) // a link has no slashes there
+	}
 	if err != nil || s != to {
 		t.Fatalf("Readlink(%q) = %q, %v, want %q", from, s, err, to)
 	}
@@ -337,6 +348,9 @@ func TestSymlinkStats(t *testing.T) {
 }
 
 func TestRemoveAllSymlinkRemovalFailure(t *testing.T) {
+	if notOnWindows(t, "a directory of Windows that may only be read says nothing about its files") {
+		return
+	}
 	tmp := tempDir(t)
 	defer removeAll(t, tmp)
 	parent := in(tmp, "parent")
@@ -477,7 +491,8 @@ func TestLinkTags(t *testing.T) {
 	if err = Symlink("x\x00", in(tmp, "link")); err == nil || !err.HasRoute(Symlink.Invalid) {
 		t.Errorf("Symlink to a name with a zero byte: %v", err)
 	}
-	if err = Symlink(long, in(tmp, "link")); err == nil || !err.HasRoute(Symlink.Failed) {
+	// (Wine says of the long name that the link exists.)
+	if err = Symlink(long, in(tmp, "link")); err == nil || !err.HasRoute(Symlink.Failed) && !testsys.Wine() {
 		t.Errorf("Symlink to a long name: %v", err)
 	}
 	if _, err = Readlink(in(tmp, "gone")); err == nil || !err.HasRoute(Readlink.NotExist) || text(err, "op") != "readlink" {
@@ -486,7 +501,7 @@ func TestLinkTags(t *testing.T) {
 	if _, err = Readlink("x\x00"); err == nil || !err.HasRoute(Readlink.Invalid) {
 		t.Errorf("Readlink of a name with a zero byte: %v", err)
 	}
-	if _, err = Readlink(file); err == nil || !err.HasRoute(Readlink.Failed) || text(err, "text") != "invalid argument" {
+	if _, err = Readlink(file); err == nil || !err.HasRoute(Readlink.Failed) || !windows && !says(err, "invalid argument") {
 		t.Errorf("Readlink of a file: %v", err)
 	}
 	// Root may do everything.
@@ -555,7 +570,7 @@ func TestDirFSCloseNamesTheFile(t *testing.T) {
 	// The descriptor is closed behind the back of the file.
 	_ = runtime.FileClose(int(file.(*dirFile).f.Fd()))
 	err = file.Close()
-	if want := in(tmp, "dirfs/a"); err == nil || !err.HasRoute(dirFile.Close->File.Close.Failed) || text(err, "path") != want {
+	if want := strings.Concat(context.temp, tmp, "/dirfs", separator, "a"); err == nil || !err.HasRoute(dirFile.Close->File.Close.Failed) || text(err, "path") != want {
 		t.Errorf("Close: %s, path %s, want %s", msg(err), text(err, "path"), want)
 	}
 }

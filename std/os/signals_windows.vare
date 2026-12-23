@@ -1,0 +1,46 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/syscall/types_windows.go.
+
+package os
+
+import "runtime"
+
+// The signals that Go's syscall has for Windows, which has none: os/signal gives
+// SIGINT and SIGTERM for the events of a console, and Process.Signal knows Kill.
+const (
+	SIGHUP  Signal = runtime.SIGHUP
+	SIGINT  Signal = runtime.SIGINT
+	SIGQUIT Signal = runtime.SIGQUIT
+	SIGILL  Signal = runtime.SIGILL
+	SIGTRAP Signal = runtime.SIGTRAP
+	SIGABRT Signal = runtime.SIGABRT
+	SIGBUS  Signal = runtime.SIGBUS
+	SIGFPE  Signal = runtime.SIGFPE
+	SIGKILL Signal = runtime.SIGKILL
+	SIGSEGV Signal = runtime.SIGSEGV
+	SIGPIPE Signal = runtime.SIGPIPE
+	SIGALRM Signal = runtime.SIGALRM
+	SIGTERM Signal = runtime.SIGTERM
+)
+
+// signalTexts has the text of each signal, as Go's syscall.Signal.String gives it.
+var signalTexts = [...]string{
+	1:  "hangup",
+	2:  "interrupt",
+	3:  "quit",
+	4:  "illegal instruction",
+	5:  "trace/breakpoint trap",
+	6:  "aborted",
+	7:  "bus error",
+	8:  "floating point exception",
+	9:  "killed",
+	10: "user defined signal 1",
+	11: "segmentation fault",
+	12: "user defined signal 2",
+	13: "broken pipe",
+	14: "alarm clock",
+	15: "terminated",
+}

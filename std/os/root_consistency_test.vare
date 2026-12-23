@@ -364,6 +364,9 @@ func TestRootConsistencySymlink(t *testing.T) {
 }
 
 func TestRootConsistencyChown(t *testing.T) {
+	if notOnWindows(t, "Windows has no owner of a file by its number") {
+		return
+	}
 	gid := Getegid()
 	for i := range consistencyTestCases {
 		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
@@ -391,6 +394,9 @@ func TestRootConsistencyChown(t *testing.T) {
 }
 
 func TestRootConsistencyLchown(t *testing.T) {
+	if notOnWindows(t, "Windows has no owner of a file by its number") {
+		return
+	}
 	gid := Getegid()
 	for i := range consistencyTestCases {
 		consistencyTestCases[i].run(t, func(path string, r *Root, base string) (string, int, bool) {
@@ -411,6 +417,9 @@ func TestRootConsistencyLchown(t *testing.T) {
 // TestRootChown: the group of the file changes to each group that the user has,
 // as Go's test does.
 func TestRootChown(t *testing.T) {
+	if notOnWindows(t, "Windows has no owner of a file by its number") {
+		return
+	}
 	groups := rootGroups(t)
 	for i := range rootTestCases {
 		test := &rootTestCases[i]
@@ -432,6 +441,9 @@ func TestRootChown(t *testing.T) {
 }
 
 func TestRootLchown(t *testing.T) {
+	if notOnWindows(t, "Windows has no owner of a file by its number") {
+		return
+	}
 	groups := rootGroups(t)
 	for i := range rootTestCases {
 		test := rootTestCases[i]

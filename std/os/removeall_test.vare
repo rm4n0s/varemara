@@ -103,7 +103,7 @@ func TestRemoveAll(t *testing.T) {
 	//	* running as root
 	//	* running on a file system without permissions (FAT)
 	err = RemoveAll(path)
-	if err == nil || !IsPermission(err) {
+	if !windows && !IsPermission(err) {
 		t.Errorf("RemoveAll %q with a directory that cannot be read: %s", path, msg(err))
 	}
 	_ = Chmod(dpath, 0777)
@@ -152,9 +152,9 @@ func TestRemoveAllDot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err.Message)
 	}
-	defer func() { _ = Chdir(old) }()
 	dir := tempDir(t)
 	defer removeAll(t, dir)
+	defer func() { _ = Chdir(old) }()
 	if err := Chdir(dir); err != nil {
 		t.Fatal(err.Message)
 	}
@@ -194,6 +194,9 @@ func TestRemoveAllDotDot(t *testing.T) {
 // the files of x go) and cannot remove (the system says ENOTEMPTY). This port
 // of step 11.15 removed x under its shorter name; Go does not.
 func TestRemoveAllDotDotRaw(t *testing.T) {
+	if notOnWindows(t, "a path is cleaned there before it is used") {
+		return
+	}
 	tempDir := tempDir(t)
 	defer removeAll(t, tempDir)
 	subdir := in(tempDir, "x")

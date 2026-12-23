@@ -8,7 +8,6 @@ package os
 
 import (
 	"internal/errno"
-	"runtime"
 )
 
 // Portable analogs of some common system call errors.
@@ -40,19 +39,6 @@ const (
 	kindExist
 	kindPermission
 )
-
-// errnoKind sorts the error numbers as Go's syscall.Errno.Is does.
-func errnoKind(e int) errKind {
-	switch e {
-	case runtime.ENOENT:
-		return kindNotExist
-	case runtime.EEXIST, runtime.ENOTEMPTY:
-		return kindExist
-	case runtime.EACCES, runtime.EPERM:
-		return kindPermission
-	}
-	return kindOther
-}
 
 // errnoOf returns the error number that a failure of this package has as
 // its metadata, and 0 for an error without one.

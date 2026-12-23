@@ -119,6 +119,8 @@ const (
 	F_DUPFD_CLOEXEC = 1030
 	SIOCGIFNAME     = 0x8910
 	SIOCGIFINDEX    = 0x8933
+
+	IFNAMSIZ = 16 // the room for the name of a network interface
 )
 
 // The size of a page, for sysconf; memory that can be read and written, and

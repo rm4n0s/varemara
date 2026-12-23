@@ -419,7 +419,7 @@ func TestTzsetRule(t *testing.T) {
 // ztSystemZoneinfo returns the directory of the system that has the time
 // zone database, and "" when none has.
 func ztSystemZoneinfo() string {
-	for _, dir := range origPlatformZoneSources {
+	for _, dir := range testZones() {
 		data, lf := loadTzinfo("America/Los_Angeles", dir)
 		if lf.kind == loadOK {
 			free(data)
@@ -525,7 +525,11 @@ var ztTempCount int
 // "" when it cannot be made, which is reported. The test removes it with
 // ztRemoveAll.
 func ztTempDir(t *testing.T) string {
-	base, ok := getenv("TMPDIR")
+	variable := "TMPDIR"
+	if windows {
+		variable = "TEMP"
+	}
+	base, ok := getenv(variable)
 	if !ok || base == "" {
 		base = "/tmp"
 	}
@@ -628,7 +632,7 @@ func ztRemoveAll(t *testing.T, dir string) {
 	runtime.FileClose(fd)
 	for _, name := range names {
 		e := runtime.Unlink(ztCPath(name))
-		if e == runtime.EISDIR || e == runtime.EPERM {
+		if e == runtime.EISDIR || e == runtime.EPERM || windows && e == runtime.EACCES {
 			ztRemoveAll(t, name)
 		} else if e != 0 {
 			t.Errorf("unlink %s: errno %d", name, e)
@@ -856,10 +860,13 @@ func TestZtLoadLocationFailed(t *testing.T) {
 	if !ztMkdir(t, ztIn(dir, directory)) {
 		return
 	}
-	check("a directory", directory, runtime.EISDIR)
-
-	// A name with a part that is a file.
-	check("a file as a directory", "Test/NoPermission/Zone", runtime.ENOTDIR)
+	if windows {
+		check("a directory", directory, 1) // ERROR_INVALID_FUNCTION
+	} else {
+		check("a directory", directory, runtime.EISDIR)
+		// A name with a part that is a file. For Windows it is one that is not there.
+		check("a file as a directory", "Test/NoPermission/Zone", runtime.ENOTDIR)
+	}
 
 	// A name that is too long for a path, and one with a zero byte.
 	long := make([]byte, 5000, context.temp)

@@ -6,12 +6,229 @@
 
 package time
 
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
 // Windows has no directory of time zones: a zone is loaded by its name from where
 // the variable ZONEINFO of the environment says, as in Go.
-var platformZoneSources []string
+var platformZoneSources []string // none: Windows uses system calls instead
 
-// initLocal makes the local time zone.
-// TODO(step 48.4): the zone that the system says; it is UTC until then.
+// On Windows, the operating system does not provide complete
+// time zone information.
+// The implementation assumes that this year's rules for daylight savings
+// time apply to all previous and future years as well. (A BUG comment in Go.)
+
+// A systemtime is SYSTEMTIME.
+type systemtime struct {
+	year, month, dayOfWeek, day        uint16
+	hour, minute, second, milliseconds uint16
+}
+
+// A timezoneinformation is DYNAMIC_TIME_ZONE_INFORMATION, which begins with what Go has,
+// TIME_ZONE_INFORMATION.
+type timezoneinformation struct {
+	bias         int32
+	standardName [32]uint16
+	standardDate systemtime
+	standardBias int32
+	daylightName [32]uint16
+	daylightDate systemtime
+	daylightBias int32
+	keyName      [128]uint16
+	noDaylight   byte
+}
+
+// vet:borrow info
+//
+//vare:import kernel32.dll GetDynamicTimeZoneInformation
+func winGetTimeZone(info *timezoneinformation) uint32
+
+// extractCAPS writes the capital letters of the description, n units of UTF-16, into out,
+// and returns how many they are.
+//
+// vet:borrow desc
+// vet:borrow out
+func extractCAPS(desc *uint16, n int, out *[128]byte) int {
+	k := 0
+	for i := 0; i < n; i++ {
+		c := *(*uint16)(unsafe.Add(unsafe.Pointer(desc), 2*i))
+		if 'A' <= c && c <= 'Z' {
+			out[k] = byte(c)
+			k++
+		}
+	}
+	return k
+}
+
+// named returns the abbreviations of the zone with the name, n units of UTF-16.
+//
+// vet:borrow name
+func named(name *uint16, n int) (std, dst string, ok bool) {
+	var text [3 * 128]byte
+	if n == 0 || n > 127 {
+		return "", "", false
+	}
+	k := runtime.UTF16To(name, n, &text[0], len(text))
+	for i := range abbrs {
+		if abbrs[i].name == unsafe.String(&text[0], k) {
+			return abbrs[i].std, abbrs[i].dst, true
+		}
+	}
+	return "", "", false
+}
+
+// unitsOf returns how many units the name in the array has.
+//
+// vet:borrow name
+func unitsOf(name *uint16, room int) int {
+	n := 0
+	for n < room && *(*uint16)(unsafe.Add(unsafe.Pointer(name), 2*n)) != 0 {
+		n++
+	}
+	return n
+}
+
+// abbrev returns the abbreviations to use for the given zone z. The names of a zone are
+// in the language of the machine; the English one, which Go looks for in the registry, is
+// the name of its key, which the system gives.
+//
+// vet:borrow z
+func abbrev(z *timezoneinformation) (std, dst string) {
+	stdName, n := &z.standardName[0], unitsOf(&z.standardName[0], len(z.standardName))
+	if std, dst, ok := named(stdName, n); ok {
+		return std, dst
+	}
+	if std, dst, ok := named(&z.keyName[0], unitsOf(&z.keyName[0], len(z.keyName))); ok {
+		return std, dst
+	}
+	// fallback to using capital letters
+	return capitals(stdName, n), capitals(&z.daylightName[0], unitsOf(&z.daylightName[0], len(z.daylightName)))
+}
+
+// capitals is extractCAPS as a string of the heap: a Location lives as long as the
+// program.
+//
+// vet:borrow desc
+func capitals(desc *uint16, n int) string {
+	var letters [128]byte
+	k := extractCAPS(desc, n, &letters)
+	if k == 0 {
+		return ""
+	}
+	kept := make([]byte, k, mem.Heap())
+	copy(kept, letters[:k])
+	return unsafe.String(&kept[0], k)
+}
+
+// pseudoUnix returns the pseudo-Unix time (seconds since Jan 1 1970 *LOCAL TIME*)
+// denoted by the system date+time d in the given year.
+// It is up to the caller to convert this local time into a UTC-based time.
+//
+// vet:borrow d
+func pseudoUnix(year int, d *systemtime) int64 {
+	// Windows specifies daylight savings information in "day in month" format:
+	// d.month is month number (1-12)
+	// d.dayOfWeek is appropriate weekday (Sunday=0 to Saturday=6)
+	// d.day is week within the month (1 to 5, where 5 is last week of the month)
+	// d.hour, d.minute and d.second are absolute time
+	day := 1
+	t := Date(year, Month(d.month), day, int(d.hour), int(d.minute), int(d.second), 0, UTC)
+	i := int(d.dayOfWeek) - int(t.Weekday())
+	if i < 0 {
+		i += 7
+	}
+	day += i
+	if week := int(d.day) - 1; week < 4 {
+		day += week * 7
+	} else {
+		// "Last" instance of the day.
+		day += 4 * 7
+		if day > daysIn(Month(d.month), year) {
+			day -= 7
+		}
+	}
+	return t.sec() + int64(day-1)*secondsPerDay + internalToUnix
+}
+
+// initLocalFromTZI makes the local time zone from what the system says of it. Its lists
+// are memory of the heap, which lives as long as the program.
+//
+// vet:borrow i
+func initLocalFromTZI(i *timezoneinformation) {
+	l := &localLoc
+
+	l.name = "Local"
+
+	nzone := 1
+	if i.standardDate.month > 0 && i.noDaylight == 0 {
+		nzone++
+	}
+	l.zone = make([]zone, nzone, mem.Heap())
+
+	stdname, dstname := abbrev(i)
+
+	std := &l.zone[0]
+	std.name = stdname
+	if nzone == 1 {
+		// No daylight savings.
+		std.offset = -int(i.bias) * 60
+		l.cacheStart = alpha
+		l.cacheEnd = omega
+		l.cacheZone = std
+		l.tx = make([]zoneTrans, 1, mem.Heap())
+		l.tx[0].when = l.cacheStart
+		l.tx[0].index = 0
+		return
+	}
+
+	// StandardBias must be ignored if StandardDate is not set,
+	// so this computation is delayed until after the nzone==1
+	// return above.
+	std.offset = -int(i.bias+i.standardBias) * 60
+
+	dst := &l.zone[1]
+	dst.name = dstname
+	dst.offset = -int(i.bias+i.daylightBias) * 60
+	dst.isDST = true
+
+	// Arrange so that d0 is first transition date, d1 second,
+	// i0 is index of zone after first transition, i1 second.
+	d0 := &i.standardDate
+	d1 := &i.daylightDate
+	i0 := 0
+	i1 := 1
+	if d0.month > d1.month {
+		d0, d1 = d1, d0
+		i0, i1 = i1, i0
+	}
+
+	// 2 tx per year, 100 years on each side of this year
+	l.tx = make([]zoneTrans, 400, mem.Heap())
+
+	t := Now().UTC()
+	year := t.Year()
+	txi := 0
+	for y := year - 100; y < year+100; y++ {
+		tx := &l.tx[txi]
+		tx.when = pseudoUnix(y, d0) - int64(l.zone[i1].offset)
+		tx.index = uint8(i0)
+		txi++
+
+		tx = &l.tx[txi]
+		tx.when = pseudoUnix(y, d1) - int64(l.zone[i0].offset)
+		tx.index = uint8(i1)
+		txi++
+	}
+}
+
 func initLocal() {
-	localLoc.name = "UTC"
+	var i timezoneinformation
+	if winGetTimeZone(&i) == 0xffffffff { // TIME_ZONE_ID_INVALID
+		localLoc.name = "UTC"
+		return
+	}
+	initLocalFromTZI(&i)
 }

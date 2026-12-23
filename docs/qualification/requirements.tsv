@@ -164,6 +164,7 @@ VL-0162	25	both	in force	`vare/routes`: does what SPEC §25 says
 VL-0163	25.3	both	in force	`vare/doc`: does what SPEC §25.3 says
 VL-0164	25	both	in force	`vare/types`: does what SPEC §25 says
 VL-0165	25.7	both	in force	`vare/mod`: does what SPEC §25.7 says
+VL-0166	23.5	both	in force	`internal/testsys`: does what SPEC §23.5 says
 VR-0001	4.1	front	in force	A source file ends in `.vare` and is UTF-8.
 VR-0002	4.1	front	in force	it is read only by `varemara test`, and belongs to the package of its directory or, with `package x_test`, to the outer test package of the directory (§15).
 VR-0003	4.1	front	in force	A directory is a package, as in Go.
@@ -3592,3 +3593,6 @@ VR-3425	23.2	c	in force	Texts go to the system as UTF-16 and come back as UTF-8,
 VR-3426	23.2	c	in force	An assembly file has the calling convention of Windows, which is another one than on Unix: the arguments are in `rcx`, `rdx`, `r8`, `r9`, and `rdi`, `rsi` and `xmm6` to `xmm15` are kept too. A file that is for both systems does not exist, so it says so in its name: `stubs_windows_amd64.s`.
 VR-3427	23.2	c	in force	An error number is the one of Windows where the system has it: `runtime.EACCES` is 5 (`ERROR_ACCESS_DENIED`) and `runtime.ECONNREFUSED` 10061. For what only Unix knows (`EISDIR`) it is Go's invented number, above 2^29.
 VR-3428	23.2	c	in force	A file descriptor is a handle of Windows, which has 32 bits; 0, 1 and 2 are the three streams of the program.
+VR-3429	23.2	c	in force	A read or a write at an offset leaves the position of a file as it was, also while another thread reads or writes at the position, though Windows moves it.
+VR-3430	23.2	c	in force	`os` finds files as Go does there: a path may be longer than 260 letters, a file with the attribute "read only" has the mode 0444, `Chown` and the numbers of users fail, a link is one that Windows makes, and a file that is open can be renamed and removed.
+VR-3431	23.2	c	in force	The local time zone is made of what Windows says of it, with Go's abbreviations. Windows has no database of time zones: `time.LoadLocation` finds a zone by its name where `ZONEINFO` says, and fails otherwise.

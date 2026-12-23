@@ -13,42 +13,6 @@ import (
 	"unsafe"
 )
 
-// splitPath returns the base name and parent directory.
-func splitPath(path string) (string, string) {
-	// if no better parent is found, the path is relative from "here"
-	dirname := "."
-
-	// Remove all but one leading slash.
-	for len(path) > 1 && path[0] == '/' && path[1] == '/' {
-		path = path[1:]
-	}
-
-	i := len(path) - 1
-
-	// Remove trailing slashes.
-	for ; i > 0 && path[i] == '/'; i-- {
-		path = path[:i]
-	}
-
-	// if no slashes in path, base is path
-	basename := path
-
-	// Remove leading directory path
-	for i--; i >= 0; i-- {
-		if path[i] == '/' {
-			if i == 0 {
-				dirname = path[:1]
-			} else {
-				dirname = path[:i]
-			}
-			basename = path[i+1:]
-			break
-		}
-	}
-
-	return dirname, basename
-}
-
 // reqSize is how many names removeAllFrom asks for at a time.
 const reqSize = 1024
 
@@ -80,7 +44,7 @@ func (e *rmErr) free() {
 //
 // vet:borrow dir
 func (e *rmErr) prefix(dir string) {
-	p := strings.Concat(context.allocator, dir, "/", e.path)
+	p := strings.Concat(context.allocator, dir, separator, e.path)
 	strings.Free(e.path)
 	e.path = p
 }
@@ -149,7 +113,7 @@ func removeAllPath(path string, removed *int) rmErr {
 		*removed++
 		return rmErr{}
 	}
-	if e == runtime.ENOENT {
+	if errnoKind(e) == kindNotExist {
 		return rmErr{}
 	}
 
@@ -162,14 +126,19 @@ func removeAllPath(path string, removed *int) rmErr {
 	if e != 0 {
 		return newRmErr("open", e, parentDir)
 	}
-	parent := -1
+	parent, flags := -1, runtime.O_RDONLY
+	if windows {
+		// The process might not have the right to read the directory, but can
+		// still delete files in it.
+		flags = runtime.O_PATH
+	}
 	for {
-		parent, e = runtime.Openat(runtime.AtCwd, dp, runtime.O_RDONLY|runtime.O_CLOEXEC, 0)
+		parent, e = runtime.Openat(runtime.AtCwd, dp, flags|runtime.O_CLOEXEC, 0)
 		if e != runtime.EINTR {
 			break
 		}
 	}
-	if e == runtime.ENOENT {
+	if errnoKind(e) == kindNotExist {
 		// If parent does not exist, base cannot exist. Fail silently
 		return rmErr{}
 	}
@@ -199,7 +168,7 @@ func removeEnter(parentFd int, base string, removed *int) (res rmErr, uErr int, 
 		*removed++
 		return rmErr{}, 0, false
 	}
-	if err == runtime.ENOENT {
+	if errnoKind(err) == kindNotExist {
 		return rmErr{}, 0, false
 	}
 
@@ -275,7 +244,7 @@ func readNames(fd int, n int) (text []byte, names []string, errno int) {
 	var ends [reqSize]int
 	count := 0
 	for full := false; !full; {
-		m, e := runtime.DirRead(fd, buf[:])
+		m, e := runtime.DirRead(fd, buf[:dirRoom(n-count, true)])
 		if e == runtime.EINTR {
 			continue
 		}
@@ -345,7 +314,7 @@ func removeAllFrom(parentFd int, base string, removed *int) (result rmErr) {
 			// Open the directory to recurse into.
 			fd, code := rootOpenDir(nil, f.parentFd, f.base)
 			if code != 0 {
-				if code == runtime.ENOENT {
+				if errnoKind(code) == kindNotExist {
 					f.err.free()
 					done = true
 					break
@@ -375,7 +344,7 @@ func removeAllFrom(parentFd int, base string, removed *int) (result rmErr) {
 				runtime.FileClose(f.fd)
 				f.fd = -1
 				f.err.free()
-				if e != runtime.ENOENT {
+				if errnoKind(e) != kindNotExist {
 					ret = newRmErr("readdirnames", e, f.base)
 				}
 				done = true
@@ -431,7 +400,7 @@ func removeAllFrom(parentFd int, base string, removed *int) (result rmErr) {
 			case unlinkError == 0:
 				*removed++
 				f.err.free()
-			case unlinkError == runtime.ENOENT:
+			case errnoKind(unlinkError) == kindNotExist:
 				f.err.free()
 			case f.err.failed():
 				ret = f.err

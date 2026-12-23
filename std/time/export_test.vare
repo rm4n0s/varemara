@@ -40,16 +40,24 @@ func ForceUSPacificForTesting() bool {
 // US/Pacific as the local time zone.
 var forcedUSPacific = ForceUSPacificForTesting()
 
+// pacific returns Local. A table that has a Time in it takes the zone from here: its
+// value is made after forcedUSPacific then.
+func pacific() *Location {
+	if !forcedUSPacific {
+		return nil
+	}
+	return Local
+}
+
 func initTestingZone() {
 	// Go loads the zone from the zip file of its own tree, for
 	// hermeticity. Here it is the database of the system.
+	platformZoneSources = testZones()
 	if err := localLoc.loadLocation("America/Los_Angeles", platformZoneSources, mem.Heap()); err.kind != loadOK {
-		panic("cannot load America/Los_Angeles for testing: the tests need the time zone database of the system")
+		panic("cannot load America/Los_Angeles for testing: the tests need the time zone database of the system (on Windows, the directory that ZONEINFO names)")
 	}
 	localLoc.name = "Local"
 }
-
-var origPlatformZoneSources []string = platformZoneSources
 
 // disablePlatformSources takes the directories of the system away from
 // LoadLocation, and restorePlatformSources gives them back: Go's function
@@ -59,7 +67,7 @@ func disablePlatformSources() {
 }
 
 func restorePlatformSources() {
-	platformZoneSources = origPlatformZoneSources
+	platformZoneSources = testZones()
 }
 
 // ResetZoneinfoForTesting makes LoadLocation read the environment

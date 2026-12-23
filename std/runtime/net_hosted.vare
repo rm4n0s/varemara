@@ -326,7 +326,7 @@ func InterfaceIndex(fd int, name string) (index, errno int) {
 }
 
 // vet:borrow buf
-func InterfaceName(fd, index int, buf *[16]byte) (n, errno int) {
+func InterfaceName(fd, index int, buf *[IFNAMSIZ]byte) (n, errno int) {
 	r := ifreq{index: int32(index)}
 	if e := osIoctl(int32(fd), SIOCGIFNAME, unsafe.Pointer(&r)); e != 0 {
 		return 0, e

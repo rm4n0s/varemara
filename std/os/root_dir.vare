@@ -43,7 +43,7 @@ func readDirInRoot(f *File, n int, a mem.Allocator) (list []DirEntry, errno int,
 	defer free(stats)
 
 	for full := false; !full; {
-		m, e := runtime.DirRead(f.fd, buf[:])
+		m, e := runtime.DirRead(f.fd, buf[:dirRoom(n-len(recs), n > 0)])
 		if e == runtime.EINTR {
 			continue
 		}

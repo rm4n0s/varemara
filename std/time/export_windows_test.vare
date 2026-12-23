@@ -1,0 +1,61 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/export_windows_test.go.
+
+package time
+
+import "internal/testsys"
+
+var zonesOfTests [1]string
+
+// testZones returns the directories with the time zones for the tests: Windows has none.
+// It is the one that the variable ZONEINFO names, and under Wine the one of the machine
+// around it.
+func testZones() []string {
+	if dir, ok := getenv("ZONEINFO"); ok {
+		zonesOfTests[0] = dir
+	} else if testsys.Wine() {
+		zonesOfTests[0] = "Z:/usr/share/zoneinfo"
+	}
+	return zonesOfTests[:]
+}
+
+// The two functions make the local time zone from what Windows would say of the zone.
+
+func ForceAusFromTZIForTesting() {
+	ResetLocalOnceForTest()
+	localOnce.Do(func() { initLocalFromTZI(&aus) })
+}
+
+func ForceUSPacificFromTZIForTesting() {
+	ResetLocalOnceForTest()
+	localOnce.Do(func() { initLocalFromTZI(&usPacific) })
+}
+
+var usPacific = timezoneinformation{
+	bias: 8 * 60,
+	standardName: [32]uint16{
+		'P', 'a', 'c', 'i', 'f', 'i', 'c', ' ', 'S', 't', 'a', 'n', 'd', 'a', 'r', 'd', ' ', 'T', 'i', 'm', 'e',
+	},
+	standardDate: systemtime{month: 11, day: 1, hour: 2},
+	daylightName: [32]uint16{
+		'P', 'a', 'c', 'i', 'f', 'i', 'c', ' ', 'D', 'a', 'y', 'l', 'i', 'g', 'h', 't', ' ', 'T', 'i', 'm', 'e',
+	},
+	daylightDate: systemtime{month: 3, day: 2, hour: 2},
+	daylightBias: -60,
+}
+
+var aus = timezoneinformation{
+	bias: -10 * 60,
+	standardName: [32]uint16{
+		'A', 'U', 'S', ' ', 'E', 'a', 's', 't', 'e', 'r', 'n', ' ', 'S', 't', 'a', 'n', 'd', 'a', 'r', 'd', ' ', 'T', 'i', 'm', 'e',
+	},
+	standardDate: systemtime{month: 4, day: 1, hour: 3},
+	daylightName: [32]uint16{
+		'A', 'U', 'S', ' ', 'E', 'a', 's', 't', 'e', 'r', 'n', ' ', 'D', 'a', 'y', 'l', 'i', 'g', 'h', 't', ' ', 'T', 'i', 'm', 'e',
+	},
+	daylightDate: systemtime{month: 10, day: 1, hour: 2},
+	daylightBias: -60,
+}

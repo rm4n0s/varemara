@@ -47,3 +47,8 @@ func osSocket(family, kind, proto int32) (int, int) { return 0, ENOSYS }
 
 // vet:borrow n
 func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) { return 0, ENOSYS }
+
+// isSocket says that the descriptor is no socket: there are none.
+func isSocket(fd int32) bool { return false }
+
+func osCloseSocket(fd int32) int { return ENOSYS }

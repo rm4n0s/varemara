@@ -216,7 +216,8 @@ room:
 	wantError(t, err, obj.TagObjectWriteFailed, "writeAssemblyText.ObjectWriteFailed")
 }
 
-// windowsStructs are the structs of the runtime that Windows reads or writes, as kernelStructs.
+// windowsStructs are the structs of the runtime that Windows reads or writes, as kernelStructs. With a ~ in front of its
+// name one has another size than in C, since it ends with a name of any length or is only read up to a field.
 var windowsStructs = []struct{ name, c, fields string }{
 	{"filetime", "FILETIME", "low=dwLowDateTime high=dwHighDateTime"},
 	{"systemInfo", "SYSTEM_INFO", "oemID=dwOemId pageSize=dwPageSize minimumApplicationAddress=lpMinimumApplicationAddress maximumApplicationAddress=lpMaximumApplicationAddress " +
@@ -225,7 +226,39 @@ var windowsStructs = []struct{ name, c, fields string }{
 	{"SockaddrInet4", "struct sockaddr_in", "Family=sin_family Port=sin_port Addr=sin_addr Zero=sin_zero"},
 	{"SockaddrInet6", "struct sockaddr_in6", "Family=sin6_family Port=sin6_port Flow=sin6_flowinfo Addr=sin6_addr Scope=sin6_scope_id"},
 	{"SockaddrUnix", "struct sockaddr_un", "Family=sun_family Path=sun_path"},
+	{"securityAttributes", "SECURITY_ATTRIBUTES", "length=nLength descriptor=lpSecurityDescriptor inherit=bInheritHandle"},
+	{"overlapped", "OVERLAPPED", "internal=Internal internalHigh=InternalHigh offset=Offset offsetHigh=OffsetHigh event=hEvent"},
+	{"fileInformation", "BY_HANDLE_FILE_INFORMATION", "attributes=dwFileAttributes created=ftCreationTime accessed=ftLastAccessTime written=ftLastWriteTime " +
+		"volume=dwVolumeSerialNumber sizeHigh=nFileSizeHigh sizeLow=nFileSizeLow links=nNumberOfLinks indexHigh=nFileIndexHigh indexLow=nFileIndexLow"},
+	{"findData", "WIN32_FIND_DATAW", "attributes=dwFileAttributes created=ftCreationTime accessed=ftLastAccessTime written=ftLastWriteTime " +
+		"sizeHigh=nFileSizeHigh sizeLow=nFileSizeLow tag=dwReserved0 reserved=dwReserved1 name=cFileName alternate=cAlternateFileName"},
+	{"attributeTag", "FILE_ATTRIBUTE_TAG_INFO", "attributes=FileAttributes tag=ReparseTag"},
+	{"basicInformation", "FILE_BASIC_INFO", "created=CreationTime accessed=LastAccessTime written=LastWriteTime changed=ChangeTime attributes=FileAttributes"},
+	{"unicodeString", "UNICODE_STRING", "length=Length maximum=MaximumLength buffer=Buffer"},
+	{"objectAttributes", "OBJECT_ATTRIBUTES", "length=Length root=RootDirectory name=ObjectName attributes=Attributes descriptor=SecurityDescriptor quality=SecurityQualityOfService"},
+	{"ioStatus", "IO_STATUS_BLOCK", "status=Status information=Information"},
+	{"startupInfo", "STARTUPINFOEXW", "size=StartupInfo.cb reserved=StartupInfo.lpReserved desktop=StartupInfo.lpDesktop title=StartupInfo.lpTitle x=StartupInfo.dwX y=StartupInfo.dwY " +
+		"width=StartupInfo.dwXSize height=StartupInfo.dwYSize columns=StartupInfo.dwXCountChars rows=StartupInfo.dwYCountChars fill=StartupInfo.dwFillAttribute flags=StartupInfo.dwFlags " +
+		"show=StartupInfo.wShowWindow reservedLen=StartupInfo.cbReserved2 reserved2=StartupInfo.lpReserved2 streams=StartupInfo.hStdInput attributes=lpAttributeList"},
+	{"processInformation", "PROCESS_INFORMATION", "process=hProcess thread=hThread pid=dwProcessId tid=dwThreadId"},
+	{"wsaBuf", "WSABUF", "size=len data=buf"},
+	{"wsaMsg", "WSAMSG", "name=name nameSize=namelen parts=lpBuffers count=dwBufferCount control=Control flags=dwFlags"},
+	{"wsaPollFD", "WSAPOLLFD", "s=fd events=events revents=revents"},
+	{"wsaSet", "fd_set", "count=fd_count sockets=fd_array"},
+	{"adapterServer", "IP_ADAPTER_DNS_SERVER_ADDRESS", "length=Length reserved=Reserved next=Next addr=Address.lpSockaddr size=Address.iSockaddrLength"},
+	{"renameInformation", "~FILE_RENAME_INFO", "flags=ReplaceIfExists root=RootDirectory length=FileNameLength name=FileName"},
+	{"directoryEntry", "~FILE_FULL_DIR_INFO", "next=NextEntryOffset index=FileIndex created=CreationTime accessed=LastAccessTime written=LastWriteTime changed=ChangeTime " +
+		"size=EndOfFile allocated=AllocationSize attributes=FileAttributes nameLength=FileNameLength tag=EaSize"},
+	{"tokenPrivilege", "TOKEN_PRIVILEGES", "count=PrivilegeCount low=Privileges[0].Luid.LowPart high=Privileges[0].Luid.HighPart attributes=Privileges[0].Attributes"},
+	{"adapterAddresses", "~IP_ADAPTER_ADDRESSES", "size=Length index=IfIndex next=Next name=AdapterName firstUnicast=FirstUnicastAddress firstAnycast=FirstAnycastAddress " +
+		"firstMulticast=FirstMulticastAddress firstServer=FirstDnsServerAddress suffix=DnsSuffix description=Description friendlyName=FriendlyName physical=PhysicalAddress " +
+		"physicalSize=PhysicalAddressLength flags=Flags mtu=Mtu kind=IfType status=OperStatus index6=Ipv6IfIndex zones=ZoneIndices firstPrefix=FirstPrefix transmitSpeed=TransmitLinkSpeed " +
+		"receiveSpeed=ReceiveLinkSpeed firstWinsServer=FirstWinsServerAddress firstGateway=FirstGatewayAddress"},
 }
+
+// ownStructs are the structs of the files for Windows that Windows does not know, but for linkData: that is
+// REPARSE_DATA_BUFFER, which is in a header for drivers.
+var ownStructs = []string{"Iovec", "Msghdr", "PollFD", "Usage", "direntHead", "ifreq", "linkData", "object", "restart", "utsname"}
 
 // windowsConsts are the numbers of the layer for Windows whose names in its headers do not follow from their names there;
 // the invented ones of consts_windows.vare have "".
@@ -235,6 +268,33 @@ var windowsConsts = map[string]string{
 	"ENOENT":  "ERROR_FILE_NOT_FOUND", "ENOTDIR": "ERROR_PATH_NOT_FOUND", "EACCES": "ERROR_ACCESS_DENIED", "EBADF": "ERROR_INVALID_HANDLE", "EPIPE": "ERROR_BROKEN_PIPE",
 	"ENOTEMPTY": "ERROR_DIR_NOT_EMPTY", "EEXIST": "ERROR_ALREADY_EXISTS", "EAGAIN": "WSAEWOULDBLOCK",
 	"applicationError": "1 << 29", // bit 29, which Windows leaves to programs
+	"deleteAccess":     "DELETE", "fileBasicInfo": "FileBasicInfo", "fileEndOfFileInfo": "FileEndOfFileInfo", "fileAttributeTagInfo": "FileAttributeTagInfo",
+	"statusFileIsADirectory": "(unsigned)STATUS_FILE_IS_A_DIRECTORY", "statusNotADirectory": "(unsigned)STATUS_NOT_A_DIRECTORY",
+	"securityImpersonation":        "SecurityImpersonation",
+	"fileFullDirectoryInformation": "FileFullDirectoryInformation", "fileLinkInformation": "FileLinkInformation",
+	"fileRenameInformation": "FileRenameInformation", "fileDispositionInformation": "FileDispositionInformation",
+}
+
+// ownWindowsConsts are the numbers in lower case of the files for Windows that no header has under a name like theirs: those
+// of this library, and a few that are in the headers for drivers alone (the later classes of NtSetInformationFile and their
+// flags) or that the documentation gives and MinGW has not (GRND_, AT_FDCWD and MSG_NOSIGNAL are of Linux).
+var ownWindowsConsts = []string{
+	"atFdCwd", "blockHead", "dirBuffer", "direntHeadSize", "fewEntries", "fileDispositionDelete", "fileDispositionIgnoreReadonlyAttribute",
+	"fileDispositionInformationEx", "fileDispositionPosixSemantics", "fileRenameInformationEx",
+	"fileRenamePosixSemantics", "fileRenameReplaceIfExists", "grndInsecure", "grndNonblock", "invalidHandle", "leastEntry", "maxAlign", "mostDirent", "mostEntry", "msgNosignal",
+	"onDisk", "pathLimit", "profKnowsFrames", "shareAll", "signalNotifiable", "surr1", "surr2", "surr3", "ucAside", "ucFP", "ucPC", "ucSP", "unixStart",
+}
+
+// snakeCase returns the name of a constant as C writes it: fileShareRead is FILE_SHARE_READ.
+func snakeCase(name string) string {
+	var b strings.Builder
+	for i, c := range name {
+		if i > 0 && c >= 'A' && c <= 'Z' && (name[i-1] < 'A' || name[i-1] > 'Z') {
+			b.WriteByte('_')
+		}
+		b.WriteRune(c)
+	}
+	return strings.ToUpper(b.String())
 }
 
 // TestWindowsNumbers compares what the runtime knows of Windows with the headers of MinGW: the size of each struct and
@@ -276,6 +336,12 @@ func TestWindowsNumbers(t *testing.T) {
 		if value := c.Val().ExactString(); inC == "" && len(value) == 5 && strings.HasPrefix(value, "10") && name[0] == 'E' {
 			inC = "WSA" + name
 		}
+		// What a file for Windows has for itself has the name of the header in the way of Varemara.
+		if inC == "" && name[0] >= 'a' && strings.Contains(set.File(c.Pos()).Name, "_windows") && !slices.Contains(ownWindowsConsts, name) {
+			if inC = snakeCase(name); strings.HasPrefix(name, "status") {
+				inC = "(unsigned)" + inC
+			}
+		}
 		if inC != "" {
 			add(name, c.Val().ExactString(), inC)
 		}
@@ -288,6 +354,16 @@ func TestWindowsNumbers(t *testing.T) {
 	if len(want) < 70 {
 		t.Errorf("%d numbers: the test does not find them", len(want))
 	}
+	for _, name := range scope.Names() {
+		obj, ok := scope.Lookup(name).(*types.TypeName)
+		if !ok || !strings.Contains(set.File(obj.Pos()).Name, "_windows") {
+			continue
+		}
+		if _, isStruct := obj.Type().Underlying().(*types.Struct); isStruct && !slices.Contains(ownStructs, name) &&
+			!slices.ContainsFunc(windowsStructs, func(s struct{ name, c, fields string }) bool { return s.name == name }) {
+			t.Errorf("the struct %s is not compared with a header", name)
+		}
+	}
 	for _, s := range windowsStructs {
 		obj, _ := scope.Lookup(s.name).(*types.TypeName)
 		if obj == nil {
@@ -296,7 +372,10 @@ func TestWindowsNumbers(t *testing.T) {
 		}
 		layout := obj.Type().Underlying().(*types.Struct)
 		offsets := types.Sizes64.Offsetsof(layout)
-		add("sizeof:"+s.name, fmt.Sprint(types.Sizes64.Sizeof(obj.Type())), "sizeof("+s.c+")")
+		inHeader := strings.TrimPrefix(s.c, "~")
+		if inHeader == s.c {
+			add("sizeof:"+s.name, fmt.Sprint(types.Sizes64.Sizeof(obj.Type())), "sizeof("+s.c+")")
+		}
 		fields := strings.Fields(s.fields)
 		if len(fields) != layout.NumFields() {
 			t.Errorf("%s has %d fields, and the test names %d", s.name, layout.NumFields(), len(fields))
@@ -307,11 +386,11 @@ func TestWindowsNumbers(t *testing.T) {
 			if layout.Field(i).Name() != field {
 				t.Errorf("the field %d of %s is %s, want %s", i, s.name, layout.Field(i).Name(), field)
 			}
-			add(s.name+"."+field, fmt.Sprint(offsets[i]), "offsetof("+s.c+", "+inC+")")
+			add(s.name+"."+field, fmt.Sprint(offsets[i]), "offsetof("+inHeader+", "+inC+")")
 		}
 	}
 	dir := t.TempDir()
-	src := write(t, dir, "numbers.c", "#define _WIN32_WINNT 0x0A00\n#include <winsock2.h>\n#include <ws2tcpip.h>\n#include <afunix.h>\n#include <windows.h>\n#include <stddef.h>\n"+
+	src := write(t, dir, "numbers.c", "#define _WIN32_WINNT 0x0A00\n#define WIN32_NO_STATUS\n#include <winsock2.h>\n#include <ws2tcpip.h>\n#include <mswsock.h>\n#include <iphlpapi.h>\n#include <afunix.h>\n#include <windows.h>\n#include <winternl.h>\n#include <winioctl.h>\n#undef WIN32_NO_STATUS\n#include <ntstatus.h>\n#include <stddef.h>\n"+
 		"#ifndef TCP_KEEPINTVL\n#define TCP_KEEPINTVL 17\n#endif\n#ifndef MSG_TRUNC // of <ws2def.h>, which MinGW has without them\n#define MSG_TRUNC 0x0100\n#define MSG_CTRUNC 0x0200\n#endif\n"+body.String())
 	if out, err := cc.command("-c", "-o", filepath.Join(dir, "numbers.o"), src).CombinedOutput(); err != nil {
 		t.Errorf("%v\n%s", err, out)
@@ -342,5 +421,26 @@ func TestWindowsJump(t *testing.T) {
 	want := "int32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"vr_jump_save\") __attribute__((returns_twice));\n"
 	if !strings.Contains(string(code), want) {
 		t.Errorf("the C has no %q", want)
+	}
+}
+
+// TestWindowsHeaderNames builds the tests of a package wint with a variable t, whose
+// name in C would be wint_t: a type of MinGW's headers.
+// covers c: VR-3397
+func TestWindowsHeaderNames(t *testing.T) {
+	mingw(t)
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"vare.mod":       "module wint\n",
+		"wint.vare":      "package wint\n\nvar t = []int{1, 2, 3}\n\nfunc Next() int { t[0]++; return t[0] }\n",
+		"wint_test.vare": "package wint\n\nimport \"testing\"\n\nfunc TestNext(t *testing.T) { t.Log(Next()) }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "tests.exe"), Backend: BackendC, Target: windowsTarget, Test: true})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))
 	}
 }

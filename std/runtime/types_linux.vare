@@ -126,7 +126,7 @@ type Msghdr struct {
 
 // An ifreq is struct ifreq, with the one of its fields that is used here.
 type ifreq struct {
-	name  [16]byte
+	name  [IFNAMSIZ]byte
 	index int32
 	rest  [20]byte
 }

@@ -8877,3 +8877,20 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **The clocks, the threads, the waiting on a word and the random bytes are in this step already,** and not in 48.2 and 48.4, since the first line of every program needs some of them (the seed of a map, the first thread). Files, signals, sockets and processes fail with `ENOSYS` until their steps.
 
 **If you choose otherwise.** `internal/build/windows.go` has the build, `std/runtime/*_windows.vare` the layer; the numbers are in `consts_windows.vare` alone.
+
+## 1602. Files of Windows: what the step left open (2026-12-23, step 48.2)
+
+**The question.** Step 48.2 says that files are opened, read and listed with the functions of the system, and that `os` keeps Go's behaviour. `os` here is written over file descriptors, over reads that say nothing of where they are, and over directories that can go back to an entry; Windows has none of the three.
+
+**What I chose.**
+- **The two lowest bits of a file descriptor say what it is:** the lowest one a file on a disk, the next one a socket. The system ignores the two bits of a handle and leaves them to programs. Without them each read would ask the system what the handle is (`GetFileType`) before it knows whether the position must be kept, or which function closes it. Go has a structure in `internal/poll` for that, which a `File` here has not.
+- **`File.ReadDir(n)` asks for as many entries as are wanted** (`runtime.DirRoom`), and not for a full buffer: an entry that was read cannot be given back.
+- **A read at an offset puts the position back** under a lock (`SRWLOCK`), which reads and writes at the position take as well. Go does the same under the lock of its `FD`; here the locks are a table by the number of the descriptor, since a `File` has none, so two files may share one: a read at the position of the one waits then for a read at an offset of the other.
+- **`os.TempDir` reads the variables** in the order in which `GetTempPath` does, so that the string is a view of the environment as on Unix, and needs no allocator.
+- **`UserCacheDir` and `UserConfigDir` fail with `Relative`** for a relative path, as on Unix: their list of tags is the same on every system.
+- **The English name of the time zone** is what `GetDynamicTimeZoneInformation` calls the name of its key; Go looks for the same name in the registry.
+- **The local time zone is in this step** and not in 48.4, where the plan has it: half of the tests of `time` ask for it.
+- **The tests that a system cannot run say so and return** (`internal/testsys` tells them what they run on, and whether that is Wine), since `testing` has no `Skip`.
+- **What Wine does differently is left out under Wine alone,** with the reason beside it. On Windows these cases run, and nobody has seen them run there: this machine has no Windows.
+
+**If you choose otherwise.** `std/runtime/file_libc_windows.vare` and `fileat_libc_windows.vare` are the layer, `std/os/file_windows.vare` what `os` has of its own.

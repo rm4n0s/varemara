@@ -16,6 +16,8 @@ import (
 const (
 	Separator     = '/' // OS-specific path separator
 	ListSeparator = ':' // OS-specific path list separator
+
+	separatorString = "/" // Go's string(Separator)
 )
 
 func IsPathSeparator(c uint8) bool {
@@ -49,3 +51,8 @@ func IsAbs(path string) bool {
 func volumeNameLen(path string) int {
 	return 0
 }
+
+// toNative makes the slashes of a path separators of this system: they are.
+//
+// vet:borrow path
+func toNative(path string) {}

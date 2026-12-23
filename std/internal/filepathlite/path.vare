@@ -60,8 +60,8 @@ func (b *lazybuf) append(c byte) {
 	b.w++
 }
 
-// Go's lazybuf has the method prepend, which only the file for Windows
-// calls (postClean).
+// Go's lazybuf has the method prepend here: it is in path_windows.vare, which alone
+// calls it.
 
 func (b *lazybuf) string() string {
 	if b.buf == nil {
@@ -106,7 +106,9 @@ func Clean(path string, a mem.Allocator = context.allocator) string {
 			// should be UNC
 			return FromSlash(originalPath, a)
 		}
-		return strings.Concat(a, originalPath, ".")
+		clean := strings.Concat(a, originalPath, ".")
+		toNative(clean)
+		return clean
 	}
 	rooted := IsPathSeparator(path[0])
 
@@ -169,9 +171,11 @@ func Clean(path string, a mem.Allocator = context.allocator) string {
 	}
 
 	postClean(&out) // avoid creating absolute paths on Windows
-	// In Go: return FromSlash(out.string()). Clean wrote every separator
-	// as Separator, so the string is the result, and one block.
-	return out.string()
+	// In Go: return FromSlash(out.string()). The string is the result, and one
+	// block; only a volume in front of it can have slashes.
+	clean := out.string()
+	toNative(clean)
+	return clean
 }
 
 // IsLocal is filepath.IsLocal.
@@ -208,6 +212,12 @@ func unixIsLocal(path string) bool {
 	return true
 }
 
+// IsLocalizable reports whether Localize has a path for path. It is not in Go: os.DirFS
+// asks it, and hands the path itself to the system.
+//
+// vet:borrow path
+func IsLocalizable(path string) bool { return fs.ValidPath(path) && localize(path) }
+
 // Localize is filepath.Localize.
 //
 // Allocates: the path is new memory of a, which the caller frees with
@@ -216,10 +226,10 @@ func unixIsLocal(path string) bool {
 // vet:borrow path
 // vet:result 1 own
 func Localize(path string, a mem.Allocator = context.allocator) string cant InvalidPath {
-	if !fs.ValidPath(path) || !localize(path) {
+	if !IsLocalizable(path) {
 		fail InvalidPath("invalid path", path: path)
 	}
-	return stringslite.Clone(path, a)
+	return FromSlash(path, a)
 }
 
 // ToSlash is filepath.ToSlash.
@@ -325,9 +335,6 @@ func Base(path string) string {
 	return path
 }
 
-// separatorString is Go's string(Separator).
-const separatorString = "/"
-
 // Dir is filepath.Dir.
 //
 // Allocates: the path is new memory of a, which the caller frees with
@@ -348,15 +355,17 @@ func Dir(path string, a mem.Allocator = context.allocator) string {
 	defer strings.Free(dir, a)
 	if dir == "." && len(vol) > 2 {
 		// must be UNC
-		return stringslite.Clone(vol, a)
+		return FromSlash(vol, a)
 	}
-	return strings.Concat(a, vol, dir)
+	whole := strings.Concat(a, vol, dir)
+	toNative(whole)
+	return whole
 }
 
 // VolumeName is filepath.VolumeName.
 //
-// The name is a part of path: where a path has a volume, Go passes it
-// through FromSlash, and no system of this library has one.
+// The name is a part of path, with its slashes: Go passes it through FromSlash,
+// which would be new memory for the few paths that start as //host/share.
 //
 // vet:borrow path
 // vet:result 1 borrow path

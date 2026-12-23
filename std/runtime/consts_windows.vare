@@ -71,6 +71,7 @@ const (
 	EPERM           = applicationError + 101
 	ERANGE          = applicationError + 107
 	ESRCH           = applicationError + 116
+	EWINDOWS        = applicationError + 130 // what Windows does not have
 )
 
 // The type of a file in FileStat.Mode, and the three bits above the
@@ -217,3 +218,7 @@ const (
 	SIOCGIFNAME     = 0x8910
 	SIOCGIFINDEX    = 0x8933
 )
+
+// IFNAMSIZ is the room for the name of a network interface: 256 letters at most
+// (IF_MAX_STRING_SIZE), as UTF-8, and a zero.
+const IFNAMSIZ = 3*256 + 1

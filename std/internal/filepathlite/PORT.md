@@ -1,6 +1,6 @@
 # `internal/filepathlite`, ported
 
-Source: Go 1.27.3, `reference/go/src/internal/filepathlite` (`path.go`, `path_unix.go`, `path_nonwindows.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/internal/filepathlite` (`path.go`, `path_unix.go`, `path_nonwindows.go`, `path_windows.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
 The package has the functions of `path/filepath` that work on the text of a path alone: `Clean`, `IsLocal`, `Localize`, `ToSlash`, `FromSlash`, `Split`, `Ext`, `Base`, `Dir`, `VolumeName`, `VolumeNameLen`, `IsAbs`, `IsPathSeparator` and the two separators. Go has it so that `os` can use them without importing `path/filepath`, which imports `os`. `path/filepath` calls it for each of these. All of Go's package for Unix is here; the files for Windows and Plan 9 are not.
 
@@ -19,7 +19,7 @@ Only the packages of the library can import it (SPEC §4.1).
 | `func Dir(path string) string` | `func Dir(path string, a mem.Allocator = context.allocator) string` | new memory |
 | `func localize(path string) (string, error)` | `func localize(path string) bool` | it says whether the path is one of this system; `Localize` copies the path and fails |
 
-- *`lazybuf` has its allocator*, and its `string` returns new memory in every case, as the one of `path` (`std/path/PORT.md`). The method `prepend` is not here: only the file for Windows calls it.
+- *`lazybuf` has its allocator*, and its `string` returns new memory in every case, as the one of `path` (`std/path/PORT.md`). The method `prepend` is in the file for Windows, which alone calls it.
 - *`Clean` ends with `out.string()`* where Go has `FromSlash(out.string())`: it wrote every separator as `Separator`, and a second copy would be a second block.
 - *`VolumeName` returns a part of the path* where Go passes it through `FromSlash`: no system of this library has volumes, and the name is always "".
 - *`IsLocal` cleans a path with `.` or `..` in memory of `context.allocator`*, which it frees before it returns.
@@ -27,7 +27,7 @@ Only the packages of the library can import it (SPEC §4.1).
 
 ## Left out
 
-Nothing of the files for Unix. Go's `path_windows.go` and `path_plan9.go` are not ported.
+Nothing of the files for Unix. `path_windows.vare` is Go's `path_windows.go`: the names of volumes, the reserved names, `IsLocal`, `Localize` and `IsAbs`; its tests are those of `path/filepath` (`path_windows_test.vare`), as in Go. Go's `path_plan9.go` is not ported.
 
 ## Errors and their tags
 

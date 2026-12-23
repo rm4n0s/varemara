@@ -73,7 +73,6 @@ func TestClosedFile(t *testing.T) {
 // TestBadDescriptor: every method of a File whose descriptor the system
 // does not know fails with its tag Failed and the error number EBADF.
 func TestBadDescriptor(t *testing.T) {
-	const ebadf = runtime.EBADF
 	var b [4]byte
 	bad := func() File { return NewFile(1<<20, "no such descriptor") }
 	check := func(what string, err error) {
@@ -81,7 +80,7 @@ func TestBadDescriptor(t *testing.T) {
 			t.Errorf("%s did not fail", what)
 			return
 		}
-		if errnoOf(err) != ebadf || text(err, "text") != "bad file descriptor" || text(err, "path") != "no such descriptor" || err.Message != "system error" {
+		if errnoOf(err) != runtime.EBADF || !says(err, "bad file descriptor") || text(err, "path") != "no such descriptor" || err.Message != "system error" {
 			t.Errorf("%s: %s, errno %d, text %q", what, err.Route(), errnoOf(err), text(err, "text"))
 		}
 	}
@@ -279,7 +278,7 @@ func TestInvalidName(t *testing.T) {
 
 	// A name that is longer than the system takes is its error number.
 	long := strings.Repeat("x", 5000, context.temp)
-	if _, err := Stat(long); err == nil || errnoOf(err) != runtime.ENAMETOOLONG || text(err, "text") != "file name too long" {
+	if _, err := Stat(long); err == nil || !windows && (errnoOf(err) != runtime.ENAMETOOLONG || !says(err, "file name too long")) {
 		t.Errorf("Stat of a long name: %s", msg(err))
 	}
 }
@@ -292,9 +291,8 @@ func TestPathErrors(t *testing.T) {
 	missing := in(dir, "missing")
 	deep := in(dir, "missing/deeper")
 	under := in(dir, "hosts/x")
-	const enotdir = runtime.ENOTDIR
 	notDir := func(err error) bool {
-		return err != nil && errnoOf(err) == enotdir && text(err, "text") == "not a directory" && text(err, "path") == under
+		return err != nil && errnoOf(err) == runtime.ENOTDIR && says(err, "not a directory") && text(err, "path") == under
 	}
 
 	// NotExist.
@@ -315,10 +313,13 @@ func TestPathErrors(t *testing.T) {
 	if err := Mkdir(dir, 0777); !IsExist(err) || !err.HasRoute(Mkdir.Exist) || errnoOf(err) != runtime.EEXIST {
 		t.Errorf("Mkdir: %s", msg(err))
 	}
-	if err := Remove(dir); !IsExist(err) || !err.HasRoute(Remove.Exist) || errnoOf(err) != runtime.ENOTEMPTY || text(err, "text") != "directory not empty" {
+	if err := Remove(dir); !IsExist(err) || !err.HasRoute(Remove.Exist) || errnoOf(err) != runtime.ENOTEMPTY || !says(err, "directory not empty") {
 		t.Errorf("Remove: %s", msg(err))
 	}
 
+	if windows {
+		return // its number for a file where a directory must be is NotExist
+	}
 	// Failed: a file where a directory must be.
 	if err := Chdir(under); !notDir(err) || !err.HasRoute(Chdir.Failed) {
 		t.Errorf("Chdir: %s", msg(err))
@@ -341,14 +342,14 @@ func TestPathErrors(t *testing.T) {
 	if err := Remove(under); !notDir(err) || !err.HasRoute(Remove.Failed) {
 		t.Errorf("Remove: %s", msg(err))
 	}
-	if err := Rename(under, missing); err == nil || errnoOf(err) != enotdir || !err.HasRoute(Rename.Failed) || text(err, "old") != under || text(err, "new") != missing {
+	if err := Rename(under, missing); err == nil || errnoOf(err) != runtime.ENOTDIR || !err.HasRoute(Rename.Failed) || text(err, "old") != under || text(err, "new") != missing {
 		t.Errorf("Rename: %s", msg(err))
 	}
 	// A directory cannot have the name of a file.
 	if err := Mkdir(in(dir, "d"), 0777); err != nil {
 		t.Fatal(err.Message)
 	}
-	if err := Rename(in(dir, "d"), in(dir, "hosts")); err == nil || errnoOf(err) != enotdir || err.Tag != Rename.Failed {
+	if err := Rename(in(dir, "d"), in(dir, "hosts")); err == nil || errnoOf(err) != runtime.ENOTDIR || err.Tag != Rename.Failed {
 		t.Errorf("Rename of a directory to a file: %s", msg(err))
 	}
 	// IsExist, IsNotExist and IsPermission say no to it.
@@ -360,6 +361,9 @@ func TestPathErrors(t *testing.T) {
 // TestPermission: a directory without any permission stops every function
 // that goes through it.
 func TestPermission(t *testing.T) {
+	if notOnWindows(t, "a file of Windows has no permissions for its owner but the one to write") {
+		return
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	locked := in(dir, "locked")
@@ -415,6 +419,9 @@ func TestPermission(t *testing.T) {
 // one whose path is longer than the system gives out is found by the walk
 // through ".." (TestGetwdLongPath has the walk that fails).
 func TestGetwdErrors(t *testing.T) {
+	if notOnWindows(t, "Windows does not remove its current directory, whose path has 260 units at most") {
+		return
+	}
 	old, err := Getwd(context.temp)
 	if err != nil {
 		t.Fatal(err.Message)
@@ -516,6 +523,9 @@ func TestRoutesOfCallers(t *testing.T) {
 		{all, in(dir, long), MkdirAll->Mkdir.Failed},
 		{all, in(dir, "a\x00b"), MkdirAll->Mkdir.Invalid},
 	} {
+		if windows && strings.HasSuffix(string(tt.want), ".Failed") {
+			continue // the names that are Failed elsewhere are NotExist there
+		}
 		if err := tt.call(tt.name); err == nil || !err.HasRoute(tt.want) {
 			t.Errorf("%.40q: %s, want %s", tt.name, msg(err), string(tt.want))
 		}

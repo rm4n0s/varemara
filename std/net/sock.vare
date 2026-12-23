@@ -160,7 +160,7 @@ func zoneName(index uint32) string {
 	if name, ok := zones.names[index]; ok {
 		return name
 	}
-	var buf [16]byte
+	var buf [runtime.IFNAMSIZ]byte
 	n := 0
 	anySocket(func(fd int) { n, _ = runtime.InterfaceName(fd, int(index), &buf) })
 	name := ""

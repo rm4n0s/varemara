@@ -6,6 +6,9 @@ import (
 )
 
 func TestGetgroupsGivesItsListBack(t *testing.T) {
+	if notOnWindows(t, "it has no groups with numbers") {
+		return
+	}
 	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
 	defer arena.Destroy()
 	context.temp = arena.Allocator()

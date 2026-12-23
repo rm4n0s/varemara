@@ -9,6 +9,7 @@ package os
 import (
 	"runtime"
 	"strings"
+	"unsafe"
 )
 
 // Maximum number of symbolic links we will follow when resolving a file in a root.
@@ -139,7 +140,61 @@ func splitPathInRoot(s string, prefix, suffix []string) (parts []string, endsInS
 	if IsPathSeparator(s[0]) {
 		return nil, false, rootErrEscapes
 	}
+	if windows {
+		// Windows cleans paths before opening them.
+		clean, code := rootCleanPath(s, prefix, suffix)
+		if code != 0 {
+			return nil, false, code
+		}
+		defer strings.Free(clean)
+		views, endsInSlash := splitParts(clean, nil, nil)
+		defer free(views)
+		return cloneParts(views), endsInSlash, 0
+	}
+	parts, endsInSlash = splitParts(s, prefix, suffix)
+	return parts, endsInSlash, 0
+}
 
+// cloneParts returns the parts in memory of context.allocator: one block, which the
+// caller frees as the list, with the bytes of the parts behind it.
+//
+// vet:borrow parts
+// vet:result 1 own
+func cloneParts(parts []string) []string {
+	head := uintptr(len(parts)) * unsafe.Sizeof("")
+	size := head
+	for _, p := range parts {
+		size += uintptr(len(p))
+	}
+	block := context.allocator.Alloc(size, unsafe.Alignof(""))
+	if block == nil {
+		panic("out of memory")
+	}
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: block, len: len(parts), cap: len(parts)}
+	list := *(*[]string)(unsafe.Pointer(&h))
+	at := head
+	for i, p := range parts {
+		to := (*byte)(unsafe.Add(block, at))
+		for j := 0; j < len(p); j++ {
+			*(*byte)(unsafe.Add(unsafe.Pointer(to), j)) = p[j]
+		}
+		list[i] = unsafe.String(to, len(p))
+		at += uintptr(len(p))
+	}
+	return list
+}
+
+// splitParts is splitPathInRoot for a path that is good.
+//
+// vet:borrow prefix
+// vet:borrow suffix
+// vet:result 1 own
+func splitParts(s string, prefix, suffix []string) (parts []string, endsInSlash bool) {
 	// There are at most as many components as separators and one more.
 	n := 1
 	for k := 0; k < len(s); k++ {
@@ -182,7 +237,7 @@ func splitPathInRoot(s string, prefix, suffix []string) (parts []string, endsInS
 		np--
 	}
 	np += copy(parts[np:], suffix)
-	return parts[:np], endsInSlash, 0
+	return parts[:np], endsInSlash
 }
 
 // equalParts reports whether two lists of parts are alike.
@@ -205,7 +260,7 @@ func equalParts(a, b []string) bool {
 //
 // vet:borrow parts
 // vet:result 1 own
-func joinParts(parts []string) string { return strings.Join(parts, "/") }
+func joinParts(parts []string) string { return strings.Join(parts, separator) }
 
 // doInRoot performs an operation on a path in a Root.
 //
@@ -314,7 +369,7 @@ func (r *Root) doInRoot(w *rootWalk, name string, flags int, openDirFunc func(pa
 				var st runtime.FileStat
 				code = lstatat(dirfd, parts[i], &st)
 				switch {
-				case code == runtime.ENOENT && flags&doInRootCreatingDirectory != 0:
+				case errnoKind(code) == kindNotExist && flags&doInRootCreatingDirectory != 0:
 					// The path ends in a slash, the last path component
 					// does not exist, and we creating a directory.
 					// This is fine.
@@ -323,7 +378,11 @@ func (r *Root) doInRoot(w *rootWalk, name string, flags int, openDirFunc func(pa
 					return code
 				case isDirectory(&st):
 				case isLink(&st):
-					code = checkSymlink(w, dirfd, parts[i], runtime.ENOTDIR)
+					if !windows || flags&doInRootAlwaysResolveTerminalSlash != 0 {
+						code = checkSymlink(w, dirfd, parts[i], runtime.ENOTDIR)
+					} else if !isDirectoryLink(&st) {
+						code = runtime.ENOTDIR
+					}
 				default:
 					return runtime.ENOTDIR
 				}

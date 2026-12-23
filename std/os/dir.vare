@@ -44,7 +44,7 @@ func entryPath(f *File, name string) string {
 //
 // vet:borrow dir
 func entryInfo(name, dir string, src any) FileInfo cant {
-	path := strings.Concat(context.allocator, dir, "/", name)
+	path := strings.Concat(context.allocator, dir, separator, name)
 	defer strings.Free(path)
 	fi := try Lstat(path)
 	return fi.WithName(name)
@@ -127,7 +127,7 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 	defer free(names)
 
 	for full := false; !full; {
-		m, e := runtime.DirRead(f.fd, buf[:])
+		m, e := runtime.DirRead(f.fd, buf[:dirRoom(n-len(recs), n > 0)])
 		if e == runtime.EINTR {
 			continue
 		}

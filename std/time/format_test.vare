@@ -332,7 +332,7 @@ var goStringTests = []struct {
 }{
 	{Date(2009, February, 5, 5, 0, 57, 12345600, UTC),
 		"time.Date(2009, time.February, 5, 5, 0, 57, 12345600, time.UTC)"},
-	{Date(2009, February, 5, 5, 0, 57, 12345600, Local),
+	{Date(2009, February, 5, 5, 0, 57, 12345600, pacific()),
 		"time.Date(2009, time.February, 5, 5, 0, 57, 12345600, time.Local)"},
 	{Date(2009, February, 5, 5, 0, 57, 12345600, FixedZone("Europe/Berlin", 3*60*60)),
 		`time.Date(2009, time.February, 5, 5, 0, 57, 12345600, time.Location("Europe/Berlin"))`,

@@ -8,7 +8,7 @@ import "unsafe"
 func cabs(x int32) int32
 
 //vare:extern
-func labs(x int) int
+func llabs(x int) int
 
 //vare:extern
 func strlen(s *byte) uintptr
@@ -33,7 +33,7 @@ func cwrite(fd int32, p unsafe.Pointer, n uintptr) int
 
 func main() {
 	println(cabs(-5), cabs(5))
-	println(labs(-9000000000))
+	println(llabs(-9000000000))
 
 	text := [6]byte{'h', 'e', 'l', 'l', 'o', 0}
 	println(strlen(&text[0]))
@@ -48,6 +48,6 @@ func main() {
 	println(atof(&number[0]))
 	println(toupper('a'))
 
-	raw := [4]byte{'r', 'a', 'w', '\n'}
+	raw := [4]byte{'r', 'a', 'w', ' '} // without an end of the line, which the write of Windows makes longer
 	println(cwrite(1, unsafe.Pointer(&raw), 4))
 }
