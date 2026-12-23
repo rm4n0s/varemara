@@ -7928,3 +7928,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** No: the quotient of a constant by -1 is its negation, worked out exactly. An untyped constant is then 2^63, and a typed one is the diagnostic that `-x` already was: `constant 9223372036854775808 overflows int64`. Nothing changes for two values: the least integer divided by -1 is itself when the program runs (§7.1). The package of the constants stays Go's file, in the compiler and in `std/vare/types/internal/constant`, which is compared with Go's bit for bit; the two checkers ask it for the negation.
 
 **If you choose otherwise.** The four lines are in `binary` of `internal/types/expr.go` and of `std/vare/types/expr.vare`; the tests are `testdata/run/30.10-const-least` and `testdata/errors/30.10-constants.vare`.
+
+## 1702. An error that a deferred call returns (2026-12-23, the review of M30)
+
+**The question.** `defer report()` of a function that returns an `error` (no cant function: that one is refused, §9.1) drops the results of the call (§7). §9.6 says who frees an error that nothing takes for `_ = f()`, for `v, _ := f()` and for a call that is a statement, and says nothing of a deferred call. The compiler freed none: every deferred call that returned an error left its block behind, which the leak sanitizer and a tracking allocator show.
+
+**What I chose.** A deferred call is a call that is a statement, at the moment when it runs: an error among its results is freed when the call has returned, on every way out of the block that runs the call. That is the reading that leaves an error with one holder or none (§9.6); the other one, a diagnostic for `defer f()` of a function with an error among its results, would refuse programs that are fine today.
+
+**If you choose otherwise.** `deferStmt` and `runPending` in `internal/lower/defer.go` (the field `errs` of a pending call); the rule is VR-3179 in SPEC §9.6, and the test `testdata/run/30.10-defer-error`.

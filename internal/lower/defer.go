@@ -34,6 +34,7 @@ type pending struct {
 	// every operand in a variable, written again at each way out.
 	call *CallStmt
 	site *Global // the CallSite of the defer statement, for a function with //vare:caller
+	errs []Expr  // the results of the call that are errors: nothing takes them, and each is freed when the call has returned (SPEC §9.6)
 
 	// What the lowering itself owes at the end of a block: the context
 	// that a resume block changed is put back (place.go).
@@ -167,12 +168,23 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 		}
 	} else {
 		l.keep = call
-		l.call(call)
+		results := l.call(call)
 		d.call, d.site = l.kept, l.keptSite
 		l.keep, l.kept, l.keptSite = nil, nil, nil
 		if d.call == nil {
 			l.bug(s.Pos(), s)
 			return
+		}
+		// The results are dropped (SPEC §7). An error among them has no
+		// holder: it is freed like the one of a call that is a statement.
+		if tuple, several := l.typeOf(call).(*types.Tuple); several {
+			for i := 0; i < tuple.Len() && i < len(results); i++ {
+				if types.HoldsError(tuple.At(i).Type()) {
+					d.errs = append(d.errs, results[i])
+				}
+			}
+		} else if len(results) == 1 && l.holdsError(call) {
+			d.errs = results
 		}
 	}
 	sc.pending = append(sc.pending, d)
@@ -204,6 +216,9 @@ func (l *lowerer) runPending(sc *scope) {
 			}
 			call := *d.call
 			l.emit(&call)
+			for _, x := range d.errs {
+				l.drop(x, nil)
+			}
 			continue
 		}
 		l.replay, l.replayPlace = d.values, d.places

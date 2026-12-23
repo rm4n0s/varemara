@@ -3342,3 +3342,4 @@ VR-3175	22.4	front	in force	the counts, the files that are a part of the program
 VR-3176	16.1	front	in force	`-validator <file>` | with `-checked`: the validator to start, in place of the `varecheck` beside the compiler
 VR-3177	5	front	in force	a larger array or struct is an error where it is written, and in the instance of a generic that makes it.
 VR-3178	22.4	c	in force	With `-sanitize` or `-sanitize-threads` the lowered form names the sanitizer, and the functions that tell the sanitizer something have the texts that the document gives for it; the validator takes no other text there.
+VR-3179	9.6	both	in force	An error among the results that a deferred call drops (§7) is freed when that call has returned, on every way out of the block.
