@@ -3358,3 +3358,4 @@ VR-3191	25	front	in force	The other name starts with `new-`, and a directory of 
 VR-3192	16.5	c	in force	Every build with the optimizer of the C compiler (`-release`, `-sanitize`, `-sanitize-threads`) has `-fno-trapping-math` where the compiler knows the flag, since no operation on floats raises anything that a program could see, and gcc 16.2 without it takes the answer of a comparison of floats from an earlier comparison of the same two as if neither were a NaN.
 VR-3193	9.4	both	in force	the place and the length of a string in it have 32 bits each.
 VR-3194	8.3	both	in force	the string need not live longer than the call of the function that gave it.
+VR-3195	16.6	both	in force	that thread blocks every signal around the `clone`, and has its own mask again when the call returns, also with an error.

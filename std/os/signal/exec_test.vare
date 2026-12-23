@@ -1,0 +1,134 @@
+// What a program that is started knows of the signals of this one: tests written
+// for the port. Go's runtime blocks every signal around a fork and takes the
+// handlers away in the child (runtime/proc.go, syscall_runtime_BeforeFork and
+// syscall_runtime_AfterForkInChild); std/runtime/process_linux_test.vare looks into
+// the child, and these at what comes out of it.
+
+package signal
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"thread"
+)
+
+// field returns the value of the line name of the text of a /proc/.../status, in
+// context.temp.
+//
+// vet:borrow text
+// vet:borrow name
+func field(text, name string) string {
+	for _, line := range strings.Split(text, "\n", context.temp) {
+		if strings.HasPrefix(line, name) {
+			return strings.Clone(strings.TrimSpace(line[len(name):]), context.temp)
+		}
+	}
+	return ""
+}
+
+// statusOf returns the text of the file, in context.temp.
+//
+// vet:borrow name
+func statusOf(t *testing.T, name string) string {
+	data, err := os.ReadFile(name, context.temp)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err.Message)
+	}
+	return strings.FromBytes(data, context.temp)
+}
+
+// covers: VR-3195
+func TestSignalsOfAStartedProgram(t *testing.T) {
+	c := newChan(4)
+	defer c.Free()
+	Notify(c, os.SIGUSR1, os.SIGTERM)
+	defer Stop(c)
+	Ignore(os.SIGUSR2)
+	defer Reset(os.SIGUSR2)
+
+	const self = "/proc/thread-self/status"
+	mask := field(statusOf(t, self), "SigBlk:")
+	caught := field(statusOf(t, self), "SigCgt:")
+
+	cmd := exec.Command("/bin/cat", "/proc/self/status")
+	defer cmd.Free()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("cat: %s", err.Message)
+	}
+	defer free(out)
+	theirs := strings.FromBytes(out, context.temp)
+	if got := field(theirs, "SigBlk:"); got != mask {
+		t.Errorf("the program has the mask %s, want the one of the thread, %s", got, mask)
+	}
+	if got := field(theirs, "SigCgt:"); got != "0000000000000000" {
+		t.Errorf("the program catches %s, want nothing", got)
+	}
+	// SIGUSR2 is the bit 11, 0x800. (The test may have been started with others.)
+	ignored := field(theirs, "SigIgn:")
+	if len(ignored) != 16 || strings.IndexByte("89abcdef", ignored[13]) < 0 {
+		t.Errorf("the program ignores %s, want SIGUSR2 among them", ignored)
+	}
+	if want := field(statusOf(t, self), "SigIgn:"); ignored != want {
+		t.Errorf("the program ignores %s, want what this one does, %s", ignored, want)
+	}
+
+	// The thread is as it was, also after starts that fail: a program that is not
+	// there, and a directory that is not.
+	missing := exec.Command("/bin/there-is-no-such-program")
+	defer missing.Free()
+	nowhere := exec.Command("/bin/true")
+	defer nowhere.Free()
+	nowhere.Dir = "/there/is/no/such/directory"
+	for _, bad := range [...]*exec.Cmd{&missing, &nowhere} {
+		if err := bad.Run(); err == nil {
+			t.Errorf("%s in %q was started", bad.Path, bad.Dir)
+		}
+		if got := field(statusOf(t, self), "SigBlk:"); got != mask {
+			t.Errorf("the mask of the thread is %s after a start that failed, want %s", got, mask)
+		}
+	}
+	if got := field(statusOf(t, self), "SigCgt:"); got != caught {
+		t.Errorf("this program catches %s, want %s as before", got, caught)
+	}
+	kill(os.SIGUSR1)
+	waitSig(t, c, os.SIGUSR1)
+}
+
+// covers: VR-3195
+func TestStartWhileSignalsCome(t *testing.T) {
+	c := newChan(1)
+	defer c.Free()
+	Notify(c, os.SIGUSR1)
+	defer Stop(c)
+	var over, sent atomic.Uint32
+	op, sp := &over, &sent
+	sender, err := thread.Start(func() cant {
+		for op.Load() == 0 {
+			kill(os.SIGUSR1)
+			sp.Add(1)
+			receive(c)
+		}
+	})
+	if err != nil {
+		t.Fatalf("no thread: %s", err.Message)
+	}
+	for i := 0; i < 100; i++ {
+		cmd := exec.Command("/bin/true")
+		if err := cmd.Run(); err != nil {
+			t.Errorf("start %d: %s", i, err.Message)
+		}
+		cmd.Free()
+	}
+	over.Store(1)
+	err = sender.Join()
+	if err != nil {
+		t.Errorf("the sender: %s", err.Message)
+	}
+	if sent.Load() == 0 {
+		t.Error("no signal was sent")
+	}
+}

@@ -23,7 +23,8 @@ vr_syscall:
 // vr_spawn(calls *SpawnCall, n uintptr) int starts a process that makes the n
 // system calls one after the other, the last of which is execve, and returns
 // its number, or an error number with its sign changed. Each is five words:
-// the number of the call and four arguments.
+// the number of the call and four arguments. The row at calls is no call but
+// room for the new process; the n calls stand behind it.
 //
 // The process shares the memory of the caller, whose thread waits until the
 // other program runs or the process has ended (CLONE_VM and CLONE_VFORK, with
@@ -31,6 +32,13 @@ vr_syscall:
 // and it needs no stack. A call that fails, other than a close, ends the
 // process: the number of the call in the list becomes what the kernel
 // returned, which is how the caller knows.
+//
+// The caller has blocked every signal. The process first gives each signal
+// that has a handler its default action, since the handlers are the caller's
+// code, with the caller's memory, and leaves the ones that are ignored: what
+// clearSignalHandlers of Go's runtime does (runtime/signal_unix.go), with the
+// question to the system for each signal that posix_spawn of the C libraries
+// asks. A call of the list then gives it the mask that the caller had.
 .global vr_spawn
 vr_spawn:
 	mov r8, rdi                 // registers that the kernel keeps
@@ -42,8 +50,34 @@ vr_spawn:
 	mov eax, 56                 // clone
 	syscall
 	test rax, rax
-	je .call
+	je .child
 	ret
+.child:
+	mov ebx, 1                  // the signals 1 to 64
+.signal:
+	mov edi, ebx
+	xor esi, esi
+	mov rdx, r8
+	mov r10d, 8
+	mov eax, 13                 // rt_sigaction: what is its action?
+	syscall
+	test rax, rax
+	jne .other
+	cmp qword [r8], 1           // 0 is the default action, 1 ignoring
+	jbe .other
+	mov qword [r8], 0
+	mov qword [r8 + 8], 0
+	mov edi, ebx
+	mov rsi, r8
+	xor edx, edx
+	mov r10d, 8
+	mov eax, 13                 // rt_sigaction: the default one
+	syscall
+.other:
+	inc ebx
+	cmp ebx, 64
+	jbe .signal
+	add r8, 40
 .call:
 	mov rax, qword [r8]
 	mov rdi, qword [r8 + 8]

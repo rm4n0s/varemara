@@ -328,7 +328,9 @@ func TestArena(t *testing.T) {
 		"runtime/profile_test.vare": "package runtime_test\n", // step 43.4: the walk of the frames of a CPU profile
 		"runtime/time_test.vare":    "package runtime_test\n", // the clock of a thread
 		"runtime/error_test.vare":   "package runtime_test\n", // the largest block of an error
-		"relay/relay.vare":          string(relay),
+		// ... and what a signal does in a process that starts.
+		"runtime/process_linux_test.vare": "package runtime_test\n",
+		"relay/relay.vare":                string(relay),
 		"relay/relay_test.vare": `package relay_test
 
 import (

@@ -1,0 +1,112 @@
+// The signals of a process that starts on system calls (process_linux.vare). The
+// new process shares the memory of the test until it runs the other program, so
+// the test puts calls of its own into the list that ask the system for the mask
+// and the actions there, and reads the answers.
+
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+const (
+	sysRtSigaction   = 13
+	sysRtSigprocmask = 14
+	sysExecve        = 59
+)
+
+// An action is struct sigaction as the system call rt_sigaction takes it.
+type action struct {
+	handler  uintptr
+	flags    uint64
+	restorer uintptr
+	mask     uint64
+}
+
+// askMask is the call that stores the signal mask in *mask.
+//
+// vet:borrow mask
+func askMask(mask *uint64) runtime.SpawnCall {
+	return runtime.SpawnCall{N: sysRtSigprocmask, A: 0, B: 0, C: uintptr(unsafe.Pointer(mask)), D: 8}
+}
+
+// askAction is the call that stores the action of the signal in *act.
+//
+// vet:borrow act
+func askAction(s int, act *action) runtime.SpawnCall {
+	return runtime.SpawnCall{N: sysRtSigaction, A: uintptr(s), B: 0, C: uintptr(unsafe.Pointer(act)), D: 8}
+}
+
+// caught is a handler that no signal calls.
+//
+//vare:export varemara_test_caught
+func caught(s int32, info, uc unsafe.Pointer) {}
+
+// covers: VR-3195
+func TestSpawnSignals(t *testing.T) {
+	const handled, ignored, blocked = 12, runtime.SIGHUP, 10 // SIGUSR2 and SIGUSR1
+	const own = uint64(1) << (blocked - 1)
+	runtime.SignalEnable(handled, unsafe.FuncAddr(caught))
+	runtime.SignalIgnore(ignored)
+	mask, before := own, uint64(0)
+	runtime.SignalMask(&mask, &before)
+	defer func() {
+		runtime.SignalMask(&before, nil)
+		runtime.SignalDisable(handled)
+		runtime.SignalDisable(ignored)
+	}()
+
+	const nothing = 77 // what stands where the process writes, before it does
+	for _, tt := range []struct {
+		name string
+		path string
+		want int
+	}{
+		{"a program that runs", "/bin/true\x00", 0},
+		{"a program that is not there", "/bin/there-is-no-such-program\x00", runtime.ENOENT},
+	} {
+		var saved, now uint64
+		first, last := uint64(nothing), uint64(nothing)
+		gone, kept := action{handler: nothing}, action{handler: nothing}
+		path := unsafe.StringData(tt.path)
+		args := [2]*byte{path, nil}
+		calls := [...]runtime.SpawnCall{
+			{},
+			askMask(&first),
+			askAction(handled, &gone),
+			askAction(ignored, &kept),
+			runtime.SpawnMask(&saved),
+			askMask(&last),
+			{N: sysExecve, A: uintptr(unsafe.Pointer(path)), B: uintptr(unsafe.Pointer(&args)), C: uintptr(unsafe.Pointer(&args[1]))},
+		}
+		pid, e := runtime.SpawnCalls(calls[:], &saved)
+		if e != tt.want {
+			t.Errorf("%s: the error is %d, want %d", tt.name, e, tt.want)
+		}
+		if e == 0 {
+			status, e := runtime.ProcessWait(pid, nil)
+			if e != 0 || status != 0 {
+				t.Errorf("%s: the status is %#x, the error %d", tt.name, status, e)
+			}
+		}
+		// SIGKILL and SIGSTOP are never blocked.
+		if all := ^uint64(1<<(9-1) | 1<<(19-1)); first != all {
+			t.Errorf("%s: the process starts with the mask %#x, want %#x", tt.name, first, all)
+		}
+		if gone.handler != 0 {
+			t.Errorf("%s: a signal with a handler has the action %#x in the process, want the default one", tt.name, gone.handler)
+		}
+		if kept.handler != 1 {
+			t.Errorf("%s: an ignored signal has the action %#x in the process, want ignoring", tt.name, kept.handler)
+		}
+		if last != own {
+			t.Errorf("%s: the process runs the program with the mask %#x, want the one of the thread, %#x", tt.name, last, own)
+		}
+		runtime.SignalMask(nil, &now)
+		if now != own {
+			t.Errorf("%s: the mask of the thread is %#x after it, want %#x", tt.name, now, own)
+		}
+	}
+}

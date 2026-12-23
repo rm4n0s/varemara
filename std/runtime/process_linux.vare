@@ -32,15 +32,15 @@ const (
 	sysFaccessat2     = 439
 )
 
-// A spawnCall is a system call of a new process.
-type spawnCall struct {
-	n, a, b, c, d uintptr
+// A SpawnCall is a system call of a new process: its number and four arguments.
+type SpawnCall struct {
+	N, A, B, C, D uintptr
 }
 
 // vet:borrow calls
 //
 //vare:extern vr_spawn
-func spawn0(calls *spawnCall, n uintptr) int
+func spawn0(calls *SpawnCall, n uintptr) int
 
 // osSpawn starts a process that does the operations and runs the program. The
 // calls that it makes are written down before: between its start and the other
@@ -52,33 +52,76 @@ func spawn0(calls *spawnCall, n uintptr) int
 // vet:borrow dir
 // vet:borrow ops
 func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
-	calls := make([]spawnCall, len(ops)+2)
+	calls := make([]SpawnCall, len(ops)+4)
 	defer free(calls)
-	n := 0
+	n := 1 // the first row is room for vr_spawn
 	if dir != nil {
-		calls[0] = spawnCall{n: sysChdir, a: address(dir)}
+		calls[n] = SpawnCall{N: sysChdir, A: address(dir)}
 		n++
 	}
 	for _, op := range ops {
 		switch {
 		case op.From < 0:
-			calls[n] = spawnCall{n: sysClose, a: uintptr(op.To)}
+			calls[n] = SpawnCall{N: sysClose, A: uintptr(op.To)}
 		case op.From == op.To:
 			// Open in the other program too: F_SETFD without FD_CLOEXEC.
-			calls[n] = spawnCall{n: sysFcntl, a: uintptr(op.To), b: 2}
+			calls[n] = SpawnCall{N: sysFcntl, A: uintptr(op.To), B: 2}
 		default:
-			calls[n] = spawnCall{n: sysDup3, a: uintptr(op.From), b: uintptr(op.To)}
+			calls[n] = SpawnCall{N: sysDup3, A: uintptr(op.From), B: uintptr(op.To)}
 		}
 		n++
 	}
-	calls[n] = spawnCall{n: sysExecve, a: address(path), b: uintptr(unsafe.Pointer(argv)), c: uintptr(unsafe.Pointer(envp))}
+	var mask uint64
+	calls[n] = SpawnMask(&mask)
 	n++
-	pid := spawn0(&calls[0], uintptr(n))
+	calls[n] = SpawnCall{N: sysExecve, A: address(path), B: uintptr(unsafe.Pointer(argv)), C: uintptr(unsafe.Pointer(envp))}
+	n++
+	return SpawnCalls(calls[:n], &mask)
+}
+
+// sigSetmask is SIG_SETMASK.
+const sigSetmask = 2
+
+// SpawnMask is the call that gives the new process the signal mask at mask.
+//
+// vet:borrow mask
+func SpawnMask(mask *uint64) SpawnCall {
+	return SpawnCall{N: sysRtSigprocmask, A: sigSetmask, B: uintptr(unsafe.Pointer(mask)), C: 0, D: 8}
+}
+
+// SignalMask makes *mask the signal mask of the thread, unless mask is nil, and
+// stores the one before in *old, unless old is nil.
+//
+// vet:borrow mask
+// vet:borrow old
+func SignalMask(mask, old *uint64) {
+	rawSyscall(sysRtSigprocmask, sigSetmask, uintptr(unsafe.Pointer(mask)), uintptr(unsafe.Pointer(old)), 8, 0, 0)
+}
+
+// SpawnCalls starts a process that makes the calls, the first of which is only
+// room for vr_spawn, and returns its number or the error of the call that failed.
+//
+// Every signal is blocked for this thread while the process starts, as Go's
+// runtime does (syscall_runtime_BeforeFork): the new process begins with the
+// handlers of this one and shares its memory, so a signal to the group of both
+// would run a handler of this program there, and be lost for the other program.
+// The mask that this thread had is stored in *mask, for the SpawnMask among the
+// calls, which the process makes when its handlers are gone, and this thread has
+// it again on every way out. (It has a name of its own for the test, whose process
+// asks for its mask and its actions before it runs a program.)
+//
+// vet:borrow calls
+// vet:borrow mask
+func SpawnCalls(calls []SpawnCall, mask *uint64) (int, int) {
+	all := ^uint64(0)
+	SignalMask(&all, mask)
+	pid := spawn0(&calls[0], uintptr(len(calls)-1))
+	SignalMask(mask, nil)
 	if pid < 0 {
 		return 0, -pid
 	}
-	for i := range n {
-		if e := errnoOf(int(calls[i].n)); e != 0 {
+	for i := 1; i < len(calls); i++ {
+		if e := errnoOf(int(calls[i].N)); e != 0 {
 			// The process has ended: nobody else will ask for it.
 			var status int32
 			for osWait4(int32(pid), &status, nil) == EINTR {
