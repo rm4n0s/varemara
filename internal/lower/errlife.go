@@ -181,11 +181,24 @@ func (l *lowerer) unconverted(e ast.Expr) ast.Expr {
 // out. With blank set, a value that is not kept goes to a "_".
 func (l *lowerer) movedOperands(list []ast.Expr, want []types.Type, keep func(i int) bool, blank bool) []Expr {
 	out := make([]Expr, len(list))
+	var waiting []int // the operands whose error waits in a hidden variable
+	var holders []*Local
 	for i, e := range list {
 		var x Expr
 		switch {
 		case i < len(want) && want[i] != nil && (keep == nil || keep(i)):
 			x = l.moved(e, want[i])
+			if l.takesError(e) && Same(x.Type(), ErrorType) && l.anyMayFail(list[i+1:]) {
+				// A try of a later operand may leave the function before
+				// this error has its new holder. Until all operands are
+				// worked out a hidden variable of the block holds it, and
+				// frees it on that way out.
+				holder := l.newLocal("moving", ErrorType)
+				l.assign(&LocalRef{Local: holder}, x)
+				l.own(holder)
+				waiting, holders = append(waiting, i), append(holders, holder)
+				continue
+			}
 		case blank && l.holdsError(l.unconverted(e)) && isCall(l.unconverted(e)):
 			// "_ = f()": the error goes nowhere, and is freed now.
 			l.dropCall(l.unconverted(e))
@@ -200,7 +213,48 @@ func (l *lowerer) movedOperands(list []ast.Expr, want []types.Type, keep func(i 
 		}
 		out[i] = x
 	}
+	for k, i := range waiting {
+		ref := &LocalRef{Local: holders[k]}
+		out[i] = l.temp(&Load{X: ref})
+		l.assign(ref, zero(ErrorType))
+	}
 	return out
+}
+
+// takesError reports whether moved takes the error of e from the place that
+// held it, or from the call that made it: nothing holds that error until it
+// has reached its new holder.
+func (l *lowerer) takesError(e ast.Expr) bool {
+	u := unparen(e)
+	if _, replayed := l.replay[u]; replayed {
+		return false
+	}
+	u = l.unconverted(u)
+	if l.isNil(u) || !l.holdsError(u) {
+		return false
+	}
+	return isCall(u) || l.mapElem(u) != nil || l.info.Types[u].Addressable()
+}
+
+// anyMayFail reports whether working out one of the expressions of list can
+// leave the function: it has a try, outside every function literal.
+func (l *lowerer) anyMayFail(list []ast.Expr) bool {
+	found := false
+	for _, e := range list {
+		if e == nil || found {
+			continue
+		}
+		ast.Inspect(e, func(n ast.Node) bool {
+			switch n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.TryExpr:
+				found = true
+			}
+			return !found
+		})
+	}
+	return found
 }
 
 // dropCall lowers the call e, whose result is an error that nothing
