@@ -43,6 +43,10 @@ Each row names the document that has the numbers, the commands and the limits. W
 |---|---|---|---|
 | The rules of the specification have tests | `scripts/trace.sh` | [`TRACE.md`](TRACE.md), [`open.tsv`](open.tsv) | the rules that `open.tsv` lists; that the specification says what you mean |
 | The tests reach the code of the compiler and of the library | `scripts/coverage.sh`, `scripts/coverage-std.sh` | [`coverage-floor.tsv`](coverage-floor.tsv) | that a line which ran did the right thing |
+| The tests reach every decision and condition of the runtime, over each layer to the system | `scripts/coverage-runtime.sh` | [`uncovered.tsv`](uncovered.tsv) | the places that the list has, each with the reason |
+| Your program keeps the rules SP-1 to SP-11 | the compiler, in every build with `-profile safety` | SPEC §22.8; the column "Safety profile" of [`std/README.md`](../../std/README.md) says which packages of the library a program can use | the numbers of `//vare:stack`, and what a package that a line `unsafe` names does |
+| No entry of your program takes more stack than the limit | the compiler, in every build with `-stack-limit`; `varemara stack` shows the deepest calls | SPEC §22.9 | the frames of C and assembly, which are taken as written; through C the frames are those that the C compiler reports |
+| Where the calls and the loops of your program are | the file of `-flow` | [`FLOW.md`](FLOW.md) | any time: a tool that knows the processor works that out |
 | Your build does what its lowered form says, function by function | `varecheck`, in every build with `-checked` | [`VALIDATION.md`](VALIDATION.md) | that the lowered form means what the source means; assembly files and C files; what a C compiler and a linker do afterwards |
 | The bytes of every instruction | the tests of `internal/native/amd64` and `internal/asm`, with binutils and LLVM | SPEC §22.6 | that the processor does what its manual says |
 | The rules that rewrite operations (not used with `-checked`) | every value, or the solver `z3` | [`REWRITES.md`](REWRITES.md) | |

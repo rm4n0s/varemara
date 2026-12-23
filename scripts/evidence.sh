@@ -50,7 +50,7 @@ coverage          600  -                                 scripts/coverage.sh -js
 trace             600  -                                 if [ -s "$work/go-test.json" ]; then scripts/trace.sh -o "$out/TRACE.md" -from "$work/go-test.json"; else scripts/trace.sh -o "$out/TRACE.md"; fi
 coverage-std      120  -                                 scripts/coverage-std.sh
 	quick: scripts/coverage-std.sh -root std/unicode
-coverage-runtime  120  scripts/coverage-runtime.sh       scripts/coverage-runtime.sh
+coverage-runtime  120  gcc,qemu-system-x86_64            scripts/coverage-runtime.sh
 encodings          60  -                                 go test -v -count=1 -timeout 0 ./internal/native/amd64 -random 200 && go test -v -count=1 -timeout 0 ./internal/asm ./check/x86
 	quick: go test -v -count=1 -timeout 0 ./internal/native/amd64 ./internal/asm ./check/x86
 rewrites           30  -                                 go test -v -count=1 -timeout 0 ./internal/rewrite
@@ -69,21 +69,21 @@ mutants-obj       300  systemd-run                       scripts/mutants.sh inte
 mutants-cgen      600  systemd-run                       scripts/mutants.sh internal/cgen -sample 50
 	quick: scripts/mutants.sh internal/cgen -sample 500
 	full: 6000 scripts/mutants.sh internal/cgen
-mutants-check     300  systemd-run,check/native/faults_test.go  scripts/mutants.sh check -sample 50
+mutants-check     300  systemd-run                       scripts/mutants.sh check -sample 50
 	quick: scripts/mutants.sh check -sample 500
 	full: 6000 scripts/mutants.sh check
 checked           240  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestRun$' -args -checked-only
 	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$" -args -checked-only
 validation        180  -                                 scripts/validation.sh
 	quick: go test -v -count=1 -timeout 0 ./check -run "^TestEvery(Program|C)\$/^($programs)\$"
-check-faults     1200  scripts/check-faults.sh           scripts/check-faults.sh
+check-faults     1200  -                                 scripts/check-faults.sh
 	quick: scripts/check-faults.sh -sample 500
 strict-c          660  -                                 scripts/strict-c.sh
 	quick: go test -json -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$" -args -strict-only > "$work/strict.json"; scripts/strict-c.sh -from "$work/strict.json"
 strict-rules      240  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestStrictC|TestCheckedC)$'
-profile-std       120  scripts/profile-std.sh            scripts/profile-std.sh
-stack              60  internal/profile/stack_test.go    go test -v -count=1 -timeout 0 ./internal/profile ./internal/build ./internal/e2e ./cmd/varemara -run 'Stack'
-flow               30  internal/build/flow_test.go       go test -v -count=1 -timeout 0 ./internal/build ./cmd/varemara -run '^TestFlow'
+profile-std       120  -                                 scripts/profile-std.sh -check
+stack              60  -                                 go test -v -count=1 -timeout 0 ./internal/profile ./internal/build ./internal/e2e ./cmd/varemara -run 'Stack'
+flow               30  -                                 go test -v -count=1 -timeout 0 ./internal/build ./cmd/varemara -run '^TestFlow'
 repro             120  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestReproNative|TestReproC|TestBuildScript)$'
 ddc               120  -                                 scripts/ddc.sh go $GO2
 	quick: scripts/ddc.sh -programs cmd/mutants/programs.txt go $GO2

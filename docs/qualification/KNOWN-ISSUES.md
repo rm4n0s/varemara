@@ -183,10 +183,10 @@ The distance of a field or a constant index had 32 bits with a sign. The program
 
 ### KI-24: The size of a type that is larger than the address space wrapped around
 State: fixed in 0.12.0
-Test: testdata/errors
+Test: testdata/run/30.8-type-size
 Versions: 0.1.0 to 0.11.1, natively from 0.1.1 (run up to 0.11.0)
 
-`new` of a struct with a `[1 << 62]int` gave a block that was too small and said that it went well, and an assignment to a field behind the array wrote into memory that the program never got. Through C the C compiler refused most of these programs. A type of more than 2^50 bytes is a diagnostic now, as in Go. (`30.8-type-size.vare` there, and a program of that name under `testdata/run`)
+`new` of a struct with a `[1 << 62]int` gave a block that was too small and said that it went well, and an assignment to a field behind the array wrote into memory that the program never got. Through C the C compiler refused most of these programs. A type of more than 2^50 bytes is a diagnostic now, as in Go. (also a program that must not compile, `testdata/errors/30.8-type-size.vare`)
 
 ### KI-25: The cache gave out a program that a changed `vare.mod` no longer describes
 State: fixed in 0.12.2

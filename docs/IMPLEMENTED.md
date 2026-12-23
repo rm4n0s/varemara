@@ -6553,3 +6553,12 @@ These are facts that the review must look at. They are copied here as facts and 
 - **Checks:** gofmt, go vet and golangci-lint without findings. Passed: `go test` of `internal/types`, `internal/lower`, `internal/cgen`, `std` and `docs`; `TestEveryProgram` and `TestEveryC` of `check` for the programs 33.*; `TestRun` for the programs 33.R, 5.*, 6.*, 40.R*, 53.* and 3.5*; `varemara test` of `std/reflect` and `std/vare/...`. `internal/frontcompat` passed but for `TestFmtOfTheRepository`, which found a space in the new test program; the file is formatted, and that test passes. `cmd/reqtrace` fails for the gaps in the numbers of the rules alone, as before this fix: the numbers between belong to milestones that are not joined yet. Not run: the whole `go test -race ./...`.
 - **Proof:** `docs/implemented-proofs/33-fix-known-issues.txt`.
 - **Deviations and follow-ups:** (1) A second use of the same instance is not reported again when the comparison had to wait, as it was for a method. (2) SIMD: none.
+
+## M33 fix: Run what M30 and M31 brought with the evidence
+
+- **Date:** 2026-12-23
+- **Branch:** the commits of M33 as they were joined with M30, M31 and M32.
+- **Summary:** the six checks of `scripts/evidence.sh` that waited for another milestone run now: `coverage-runtime`, `mutants-check`, `check-faults`, `profile-std`, `stack` and `flow`. The list `notThere` of the test is gone, so a row whose script or test is not there fails it. `profile-std` runs with `-check`: without it the script writes `std/README.md` anew, and never finds a difference. `coverage-runtime` asks for gcc and QEMU, without which the script cannot do its work. The safety manual has a row for the runtime's coverage, for the rules of the profile, for the stack and for the file of `-flow`, and `docs/qualification/README.md` says which step made `uncovered.tsv` and `FLOW.md`. KI-24 names the test program of its fix.
+- **Main files:** `scripts/evidence.sh`, `internal/e2e/evidencescript_test.go`, `internal/profile/rules_test.go`, `docs/qualification/{README,SAFETY-MANUAL,KNOWN-ISSUES}.md`.
+- **Tests:** `TestEvidenceTable` (every script, package and test that the table names is there), `TestEvidenceQuick`, `TestKnownIssues`, `TestSafetyManual`. `TestUnsafeOfAModule` names VR-2426 too, whose second half it is about.
+- **Deviations and follow-ups:** (1) SIMD: none.

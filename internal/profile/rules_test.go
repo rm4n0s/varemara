@@ -59,7 +59,7 @@ func TestChecksRemoved(t *testing.T) {
 // TestUnsafeOfAModule: SP-7 holds for a package of a module that the program needs,
 // and the line of the program's vare.mod alone allows it.
 //
-// covers: VR-2020 VR-3220
+// covers: VR-2020 VR-2426 VR-3220
 func TestUnsafeOfAModule(t *testing.T) {
 	const diagnostic = "reg.vare:3:8: profile safety (SP-7): example.org/lib/reg imports unsafe, and no line \"unsafe example.org/lib/reg\" of the program's vare.mod allows it"
 	for _, tt := range []struct {

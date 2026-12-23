@@ -15,10 +15,6 @@ import (
 
 const evidenceScript = "../../scripts/evidence.sh"
 
-// notThere are the checks of scripts/evidence.sh whose script or test comes with
-// another milestone. One that is there now must leave this list: the script runs it.
-var notThere = []string{"coverage-runtime", "mutants-check", "check-faults", "profile-std", "stack", "flow"}
-
 // evidence runs the script, and returns its exit code, what it printed and the
 // summary that it wrote ("" when it wrote none).
 func evidence(t *testing.T, env []string, args ...string) (code int, printed, summary, dir string) {
@@ -228,7 +224,7 @@ func TestEvidenceScript(t *testing.T) {
 }
 
 // TestEvidenceTable reads the table of scripts/evidence.sh, the three ways of it: the
-// scripts, files and tests that a line names are there, but for those of notThere.
+// scripts, files and tests that a line names are there.
 // covers: VR-2108
 func TestEvidenceTable(t *testing.T) {
 	word := regexp.MustCompile(`\bTest\w+`)
@@ -286,8 +282,8 @@ func TestEvidenceTable(t *testing.T) {
 				}
 			}
 		}
-		if !slices.Equal(missing, notThere) {
-			t.Errorf("%q: not there: %v, want %v: the list notThere has to change", args, missing, notThere)
+		if len(missing) > 0 {
+			t.Errorf("%q: the table names what is not there: %v", args, missing)
 		}
 	}
 }
@@ -303,7 +299,7 @@ func TestEvidenceQuick(t *testing.T) {
 	}
 	const hidden = "golangci-lint"
 	env := []string{"EVIDENCE_TEST_FAIL=format", "PATH=" + pathWithout(t, hidden)}
-	code, printed, summary, dir := evidence(t, env, "-quick", "-only", "format vet lint rewrites coverage-runtime")
+	code, printed, summary, dir := evidence(t, env, "-quick", "-only", "format vet lint rewrites")
 	if code != 1 {
 		t.Errorf("exit code %d, want 1\n%s", code, printed)
 	}

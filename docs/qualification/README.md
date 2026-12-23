@@ -8,11 +8,11 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 | `open.tsv` | the rules in force that have no test yet for a backend that they need, each with the reason (SPEC §22.2) | by hand; `scripts/trace.sh` fails for a line whose rule has a test | 27.4 |
 | `TRACE.md` | each rule with the tests that cover it with the front end, the native backend and the C backend | `scripts/trace.sh` | 27.4 |
 | `coverage-floor.tsv` | the least share of the statements of each package of the compiler that the tests run, and of the statements, decisions and conditions of each package of the library that its tests reach (SPEC §22.3) | `scripts/coverage.sh -write-floors`, `scripts/coverage-std.sh -write-floors` | 27.7, 27.11 |
-| `uncovered.tsv` | every statement, decision, case and condition of the package `runtime` that no test covers, each with the reason (SPEC §22.8) | `scripts/coverage-runtime.sh -write`; the reasons by hand |
+| `uncovered.tsv` | every statement, decision, case and condition of the package `runtime` that no test covers, each with the reason (SPEC §22.8) | `scripts/coverage-runtime.sh -write`; the reasons by hand | 31.9 |
 | `strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules SC-1 to SC-12 of strict C with the test or the flag that checks each, and the places where the C does not keep one, with the reasons (SPEC §22.11) | by hand; `TestStrictC` of `internal/e2e` and `scripts/strict-c.sh` compare them with the C | 28.1 |
 | `LOWERED.md` | the file format of the lowered form, which `-checked` leaves beside the program (SPEC §22.4) | by hand; `TestLoweredDocument` of `internal/lower` compares it with the writer | 29.1 |
 | `SHAPES-native.md`, `SHAPES-c.md` | every shape of code that the two backends write in the checked mode (SPEC §22.4) | by hand; `TestShapes` of `internal/native/amd64` and of `internal/cgen` compile each block of them | 29.2, 29.3 |
-| `FLOW.md` | the format of the file of `-flow`, for a tool that works out times (SPEC §22.9) | by hand; `TestFlowDocument` of `internal/build` compares its fields with the writer |
+| `FLOW.md` | the format of the file of `-flow`, for a tool that works out times (SPEC §22.9) | by hand; `TestFlowDocument` of `internal/build` compares its fields with the writer | 31.7 |
 | `REWRITES.md` | every rule that replaces one operation by another, its proof and the places that use it (SPEC §22.6) | by hand; `TestEveryRuleHasItsProof` of `internal/rewrite` compares it with the table | 29.5 |
 | `VALIDATION.md` | what the validator shows of a build with `-checked`, what it does not, and the numbers for the programs of this repository (SPEC §22.5) | the numbers from `scripts/validation.sh`; the rest by hand | 30.3, 30.9 |
 | `MUTATION.md` | how many changes of the code of each backend package the tests notice, the floors, and the changes that no program can show, with the reasons (SPEC §22.7) | `scripts/mutants.sh <package> -record`; the reasons by hand | 29.10 |
@@ -21,7 +21,7 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 | `SAFETY-MANUAL.md` | what somebody who builds software for a product has to know of the compiler and to do (SPEC §22.14) | by hand; `TestSafetyManual` of `docs` looks at what it names | 33.2 |
 | `claims-allowed.tsv` | the sentences that have one of the words of SPEC §22.1 and claim nothing, each with its reason | by hand: `go test ./docs -run TestClaims` lists the sentences that it lacks | 27.1 |
 
-`uncovered.tsv` (§22.8, step 31.9) and `FLOW.md` (§22.9, step 31.7) are not in this version. `scripts/evidence.sh` runs the commands of the column, and every other check of SPEC §22, and writes none of these files.
+`scripts/evidence.sh` runs the commands of the column, and every other check of SPEC §22, and writes none of these files.
 
 ## The whole evidence: `scripts/evidence.sh`
 
