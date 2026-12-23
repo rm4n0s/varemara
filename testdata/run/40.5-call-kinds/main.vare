@@ -6,6 +6,7 @@
 // arguments than the registers of the processor have. What it prints is what
 // the same program prints in Go, but for the lines that free the results, which Go has no memory for.
 // covers: VR-1488 VR-2208
+// covers native: VR-3353
 package main
 
 import (

@@ -14,7 +14,7 @@ import (
 type noCallFS struct{ fs.FS }
 
 func (f noCallFS) ReadFile(name string) ([]byte, error) {
-	if name == "runtime/"+callFile {
+	if name == "runtime/"+callFile+"amd64.s" {
 		return nil, fs.ErrPermission
 	}
 	return fs.ReadFile(f.FS, name)
@@ -42,7 +42,7 @@ func main() {
 	bin := filepath.Join(t.TempDir(), "program")
 	res, err := Build(Options{Dir: dir, Output: bin, Backend: BackendNative, Loader: Config{Std: noCallFS{std.FS}}})
 	meta := wantError(t, err, TagPackageReadFailed, "Build->assembleLibrary->askedObjects.PackageReadFailed")
-	if meta["path"] != "std/runtime/"+callFile {
+	if meta["path"] != "std/runtime/"+callFile+"amd64.s" {
 		t.Errorf("metadata path = %v", meta["path"])
 	}
 	if res == nil {

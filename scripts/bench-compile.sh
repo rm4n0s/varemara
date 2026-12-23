@@ -22,8 +22,10 @@
 # verdict on whether the row is noisy. -runs is the number of builds of the
 # native ways (5 by default) and -c-runs of the ways through C (3, because one
 # build of 50,000 functions with -O2 takes minutes). -ways is a list, with
-# commas, of the ways to measure among native, o0 and o2 (all three by default:
-# the native build, gcc -O0 and gcc -O2; the stages are of the native one).
+# commas, of the ways to measure among native, arm64, o0 and o2 (native, o0 and o2 by
+# default: the native build, gcc -O0 and gcc -O2; the stages are of the native one).
+# arm64 is the native build for linux/arm64, whose programs run in
+# qemu-aarch64-static to see that they print the same.
 # -warmup is the seconds of
 # building before the first measurement (10): a processor that saves power is
 # slow for its first seconds of work.
@@ -32,14 +34,14 @@ cd "$(dirname "$0")/.."
 
 debug=0 runs="" crun=3 warmup=10 ways=native,o0,o2
 usage() {
-    echo "usage: scripts/bench-compile.sh [-debug] [-runs n] [-c-runs n] [-ways native,o0,o2] [-warmup seconds] [functions...]" >&2
+    echo "usage: scripts/bench-compile.sh [-debug] [-runs n] [-c-runs n] [-ways native,arm64,o0,o2] [-warmup seconds] [functions...]" >&2
     exit 2
 }
 while [ $# -gt 0 ]; do
     case $1 in
     -debug) debug=1; shift ;;
     -ways)
-        [ $# -ge 2 ] && [[ $2 =~ ^(native|o0|o2)(,(native|o0|o2))*$ ]] || usage
+        [ $# -ge 2 ] && [[ $2 =~ ^(native|arm64|o0|o2)(,(native|arm64|o0|o2))*$ ]] || usage
         ways=$2
         shift 2 ;;
     -runs | -c-runs | -warmup)
@@ -196,6 +198,14 @@ verdict() {
     }'
 }
 
+# start <program>: runs it, in the emulator when it is one for arm64.
+start() {
+    case $(readelf -h "$1") in
+    *AArch64*) qemu-aarch64-static "$1" ;;
+    *) "$1" ;;
+    esac
+}
+
 # cost_row <size> <name> <runs> <build flags...>: builds the program of the size
 # <runs> times with -no-debug and with -debug, in turn, each from a cold cache,
 # and adds a row to the table of sizes and to the one of times.
@@ -217,7 +227,7 @@ cost_row() {
     done
     # The two programs print the same (the debug information is no code).
     local a b
-    a=$("$work/program.no") b=$("$work/program.yes")
+    a=$(start "$work/program.no") b=$(start "$work/program.yes")
     [ "$a" = "$b" ] || { echo "the programs of $size functions, $name, do not print the same with and without debug information" >&2; exit 1; }
     echo "$a" >>"$work/sums$size"
 
@@ -280,6 +290,7 @@ cost_tables() {
         "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
         : >"$work/sums$size"
         way native && cost_row "$size" "native, cold cache" "$runs" -backend native
+        way arm64 && cost_row "$size" "native for arm64, cold cache" "$runs" -backend native -target linux/arm64
         way o0 && cost_row "$size" "C, \`gcc -O0\`" "$crun" -backend c -cc gcc
         way o2 && cost_row "$size" "C, \`gcc -O2\`" "$crun" -backend c -cc gcc -release
         if [ "$(sort -u "$work/sums$size" | wc -l)" != 1 ]; then

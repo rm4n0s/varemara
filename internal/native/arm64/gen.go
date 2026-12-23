@@ -5,7 +5,9 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/walk"
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 	"github.com/rm4n0s/varemara/internal/rewrite"
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // The generator writes the machine code of one function after the other
@@ -40,6 +42,9 @@ type Gen struct {
 	Buf Buf
 	// Rules is the table of the rewrite rules (SPEC §22.6).
 	Rules rewrite.Table
+	// Notes, when it is not nil, gets what a debugger needs of each function
+	// (SPEC §25.5). The code is the same with it and without.
+	Notes *walk.Notes
 
 	syms  walk.Symbols
 	check *lower.Func // what a Panic calls, or nil
@@ -63,6 +68,12 @@ type Gen struct {
 	far              bool
 
 	patches patches
+
+	body dwarf.FrameRule // the rule of the frame while the body of the function runs
+	// bodyPending says that no statement of the function has started yet: the next one
+	// is where a debugger stops that is asked to stop in the function.
+	bodyPending bool
+	coldNow     bool // the code being written is a check that stands behind the function
 }
 
 type openLabel struct {
@@ -91,6 +102,7 @@ func (g *Gen) Func(f *lower.Func) error {
 	b := &g.Buf
 	start, fixups := len(b.Code), len(b.Fixups)
 	g.large, g.far = false, false
+	lines, frame, vars := g.Notes.Mark()
 	for {
 		g.needLarge, g.missing = false, ""
 		g.write(f)
@@ -100,11 +112,13 @@ func (g *Gen) Func(f *lower.Func) error {
 		}
 		again := g.needLarge && !g.large || b.TooFar && !g.far
 		if !again {
+			g.noteSize()
 			return b.FinishLabels()
 		}
 		g.large, g.far = g.large || g.needLarge, g.far || b.TooFar
 		b.Code, b.Fixups = b.Code[:start], b.Fixups[:fixups]
 		b.DropLabels()
+		g.Notes.Cut(lines, frame, vars)
 	}
 }
 
@@ -115,19 +129,56 @@ func (g *Gen) write(f *lower.Func) {
 	g.frame, g.maxFrame, g.out, g.sret = 0, 0, 0, 0
 	g.labels, g.cold = g.labels[:0], g.cold[:0]
 	g.vars.Scan(f)
+	firstLine, _, _ := g.Notes.Mark()
 
+	g.bodyPending = false
+	g.note(f.Pos)
 	g.enter()
 	g.params()
 	g.variables()
+	// What stands behind the prologue is the code that the compiler wrote for the
+	// function: a debugger that is asked to stop in it stops at the first statement of
+	// the source, or where the prologue ends when there is none.
+	g.bodyPending = true
+	bodyAt := g.Buf.Len()
 	g.stmts(f.Body)
+	if g.bodyPending && g.Notes != nil && f.Pos.IsValid() {
+		g.Notes.Lines = append(g.Notes.Lines, walk.LineNote{Off: bodyAt, Pos: f.Pos, BodyStart: true})
+	}
 	if n := len(f.Body); n == 0 || !leaves(f.Body[n-1]) {
 		g.leave()
 	}
+	g.Notes.AddVars(f, &g.vars, g.large, firstLine, g.Buf.Len())
 	for i := 0; i < len(g.cold); i++ {
 		g.Buf.Bind(g.cold[i].at)
+		g.coldNow = true
+		g.note(g.cold[i].panic.Pos())
 		g.panicNow(g.cold[i].panic)
+		g.coldNow = false
 	}
 	g.finishFrame()
+}
+
+// note notes that a statement at pos starts here. A position that is none is no place:
+// the code that the compiler wrote stays with the statement before it.
+func (g *Gen) note(pos source.Pos) {
+	if g.Notes == nil || !pos.IsValid() {
+		return
+	}
+	g.Notes.Lines = append(g.Notes.Lines, walk.LineNote{Off: g.Buf.Len(), Pos: pos, BodyStart: g.bodyPending, Cold: g.coldNow})
+	g.bodyPending = false
+}
+
+// noteSize notes the sizes of the frame of the function that is written.
+func (g *Gen) noteSize() {
+	if g.Notes == nil {
+		return
+	}
+	var s walk.FrameSize
+	if !g.large {
+		s = walk.FrameSize{Above: g.size() - g.out, Size: g.size()}
+	}
+	g.Notes.Sizes = append(g.Notes.Sizes, s)
 }
 
 // leaves reports whether nothing runs after the statement s in its function.

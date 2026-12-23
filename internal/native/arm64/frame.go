@@ -5,6 +5,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/walk"
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 )
 
 // The frame of a function, from the lowest address up:
@@ -37,17 +38,24 @@ type patches struct {
 func (g *Gen) enter() {
 	b := &g.Buf
 	g.patches.leave = g.patches.leave[:0]
+	g.rule(dwarf.RuleEntry)
 	if !g.large {
+		g.body = dwarf.RuleFramed
 		if g.stackParams() {
 			b.MovSP(X17, SP)
 		}
 		g.patches.enter = b.Len()
 		b.AddI(W64, SP, SP, -saved)
+		g.rule(dwarf.RuleMoved)
 		b.Stp(FP, LR, MemB(SP, 0))
+		g.rule(dwarf.RulePushed)
 		b.MovSP(FP, SP)
+		g.rule(dwarf.RuleFramed)
 		return
 	}
+	g.body = dwarf.RuleWide
 	b.MovSP(X17, SP)
+	g.rule(dwarf.RuleSaved)
 	g.patches.enter = b.Mov32(X16, 0)
 	b.RRR(SUB, W64, X16, X17, X16)
 	b.LogicI(AND, W64, X16, X16, ^uint64(largeAlign-1))
@@ -55,9 +63,13 @@ func (g *Gen) enter() {
 	g.patches.out = b.Mov32(X15, 0)
 	b.RRR(ADD, W64, X15, X16, X15)
 	b.Stp(FP, LR, MemB(X15, 0))
+	b.Str(W64, X17, MemB(X15, int64(g.alloc(8, 8))))
 	b.MovR(FP, X15)
-	b.Str(W64, X17, MemB(FP, int64(g.alloc(8, 8))))
+	g.rule(dwarf.RuleWide)
 }
+
+// rule notes the rule of the frame that holds from here on.
+func (g *Gen) rule(r dwarf.FrameRule) { g.Notes.Rule(g.Buf.Len(), r) }
 
 // largeAlign is what the address in x29 is a multiple of in a large frame.
 const largeAlign = 32
@@ -68,14 +80,21 @@ func (g *Gen) leave() {
 	if g.large {
 		b.Ldr(W64, false, X17, MemB(FP, saved))
 		b.Ldp(FP, LR, MemB(FP, 0))
+		g.rule(dwarf.RuleSaved)
 		b.MovSP(SP, X17)
 	} else {
 		b.Ldp(FP, LR, MemB(FP, 0))
+		g.rule(dwarf.RuleMoved)
 		g.patches.leave = append(g.patches.leave, b.Len())
 		b.AddI(W64, SP, SP, saved)
 	}
+	g.rule(dwarf.RuleEntry)
 	b.Ret()
+	g.rule(g.body)
 }
+
+// size returns the size of the frame of a function whose frame is not a large one.
+func (g *Gen) size() int32 { return (g.out + saved + g.maxFrame + 15) &^ 15 }
 
 // finishFrame fills in the size of the frame.
 func (g *Gen) finishFrame() {
@@ -86,7 +105,7 @@ func (g *Gen) finishFrame() {
 		b.Patch32(g.patches.out, uint32(g.out))
 		return
 	}
-	size := (g.out + saved + g.maxFrame + 15) &^ 15
+	size := g.size()
 	if size > 4095 || g.out > 504 {
 		g.needLarge = true
 		return

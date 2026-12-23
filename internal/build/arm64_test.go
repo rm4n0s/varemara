@@ -10,7 +10,7 @@ import (
 )
 
 // TestNativeARM64Refused asks for what the native backend does not do for arm64
-// yet: the build says so, and writes nothing.
+// : the build says so, and writes nothing.
 // covers front: VR-3342
 func TestNativeARM64Refused(t *testing.T) {
 	t.Setenv(SysrootVariable, "")
@@ -22,12 +22,7 @@ func TestNativeARM64Refused(t *testing.T) {
 		route string
 		want  string
 	}{
-		"-checked": {hello, Options{Checked: true}, "Build->Options.checkARM64.NotImplemented", "the checked mode of the native backend knows amd64 only"},
-		"-debug":   {hello, Options{Debug: true}, "Build->Options.checkARM64.NotImplemented", "-debug"},
-		"a call through reflect": {map[string]string{"main.vare": "package main\n\nimport \"reflect\"\n\nfunc main() { _, _ = reflect.ValueOf(func() {}).Call(nil) }\n"},
-			Options{}, "Build->assembleLibrary->askedObjects.NativeNotYet", "cannot build this program yet"},
-		"a signal": {map[string]string{"main.vare": "package main\n\nimport (\n\t\"os\"\n\t\"os/signal\"\n)\n\nfunc main() { signal.Ignore(os.Interrupt) }\n"},
-			Options{}, "Build->assembleLibrary.NativeNotYet", "cannot build this program yet"},
+		"-checked":                    {hello, Options{Checked: true}, "Build->Options.checkARM64.NotImplemented", "the checked mode of the native backend knows amd64 only"},
 		"C without a compiler for it": {usesC, Options{}, "Build->Options.compiler.NoSysroot", "needs the headers and the libraries of that system"},
 	} {
 		opts := tt.opts
@@ -42,12 +37,6 @@ func TestNativeARM64Refused(t *testing.T) {
 		if !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: the message is %q, want %q in it", name, err, tt.want)
 		}
-	}
-	if o := (Options{Backend: BackendNative, Target: crossTarget}); !o.NoDebugInfo() {
-		t.Error("a native build for arm64 writes debug information")
-	}
-	if o := (Options{Backend: BackendC, Target: crossTarget}); o.NoDebugInfo() {
-		t.Error("a build through C for arm64 writes none")
 	}
 }
 

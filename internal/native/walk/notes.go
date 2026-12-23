@@ -13,7 +13,15 @@ type Notes struct {
 	Lines []LineNote
 	Frame []FrameNote
 	Vars  []VarNote
+	// Sizes has the sizes of the frame of each function, one behind the other, for a
+	// processor where they are not the same for all; it is empty for x86-64.
+	Sizes []FrameSize
 }
+
+// A FrameSize says where the address of the frame of a function is: Above the register
+// of the frame, and Size above the stack pointer behind the prologue. Both are 0 for a
+// frame that keeps the old stack pointer.
+type FrameSize struct{ Above, Size int32 }
 
 // A VarNote says where a parameter or a variable of the source lives, and
 // where in the code its name is visible (SPEC §25.5).

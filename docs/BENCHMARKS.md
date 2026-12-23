@@ -93,6 +93,16 @@ The sizes do not depend on the load, and are the same in all six measurements.
 | 50000 | C, `gcc -O0` | 36828 | 65155 | +28327 | +77% | 28326 |
 | 50000 | C, `gcc -O2` | 27284 | 90171 | +62887 | +230% | 62886 |
 
+And natively for `linux/arm64` (step 36.9, 2026-12-23, the same three programs with the compiler of that step; `-ways arm64`):
+
+| functions | build | without debug information, KB | with, KB | added, KB | added | of which in the sections `.debug_*`, KB |
+|---|---|---|---|---|---|---|
+| 1000 | native for arm64, cold cache | 662 | 925 | +263 | +40% | 263 |
+| 10000 | native for arm64, cold cache | 6349 | 8801 | +2452 | +39% | 2452 |
+| 50000 | native for arm64, cold cache | 31768 | 44095 | +12327 | +39% | 12327 |
+
+The code is 2% to 3% larger than for x86-64, and the table of frames has one register more to say.
+
 The sections are not loaded: the segments that the system maps are the same size with and without them (`TestDebug` in `internal/build` compares them), so a program that runs uses the same memory and starts as fast; the cost is the file, and a program that is shipped is made smaller with `-no-debug` or with `strip`.
 
 ### The time of a native build
@@ -170,7 +180,7 @@ The script itself marks a row noisy (the last column), and these are what it mar
 - **The stage times** have the same noise: `lower` for 50,000 functions is 274 ms longer in measurement 2 and 77 and 95 ms longer in 3 and 4, and the total of that stage table in measurement 2 (+1,649 ms) is no more to be believed than the wall times of the same measurement (+382 ms). `generate` and `write` are stable: +232 to +236 ms and +136 to +153 ms at 50,000 functions in all three.
 - **The peak of memory** is the peak of the largest process, and the native one varies with when the garbage collector ran: +0% to +16% between the same two ways. The peak of `gcc -O2` is stable and is a real figure (+35%, +24% and +34% for 1,000, 10,000 and 50,000 functions).
 - **The size of a file is exact**: it has no noise.
-- **Not measured:** `clang`, `varemara run` and `varemara test` (which write none), a build from a warm cache (the key has the flag, so it is a copy of the file), the arm64 backend (step 36.9 adds its rows to these tables), and the time that the debugger takes.
+- **Not measured:** `clang`, `varemara run` and `varemara test` (which write none), a build from a warm cache (the key has the flag, so it is a copy of the file), the time of a build for arm64 (step 36.9 measured the sizes alone: the load of the machine was above 90 on 16 processors for the whole step; `scripts/bench-compile.sh -debug -ways native,arm64 -runs 15` measures it), and the time that the debugger takes.
 
 ### What the numbers say
 

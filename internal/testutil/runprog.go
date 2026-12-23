@@ -483,7 +483,6 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 			if bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")) {
 				t.Skip("no C compiler is installed, and this program uses C")
 			}
-			skipLater(t, v, out)
 			t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 		if !v.Native {
@@ -585,7 +584,7 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 				continue
 			}
 		}
-		if why := leftOut(t, v, dir); why != "" {
+		if why := LeftOut(t, v, dir); why != "" {
 			t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
 			continue
 		}

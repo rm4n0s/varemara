@@ -39,9 +39,16 @@ func middle(n int) int {
 func empty() {}
 `
 
-// debugged compiles the source with debug information, and returns the image
-// and the lines of the source that the debug information stands for.
-func debugged(t *testing.T, src string, workers int) *debugResult {
+// eachProcessor runs the test for x86-64 and for arm64.
+func eachProcessor(t *testing.T, test func(t *testing.T, arm64 bool)) {
+	for _, arm64 := range []bool{false, true} {
+		t.Run(map[bool]string{false: "amd64", true: "arm64"}[arm64], func(t *testing.T) { test(t, arm64) })
+	}
+}
+
+// debugged compiles the source with debug information, for x86-64 or for arm64, and
+// returns the image and the lines of the source that the debug information stands for.
+func debugged(t *testing.T, src string, workers int, arm64 bool) *debugResult {
 	t.Helper()
 	set := source.NewSet()
 	file := set.Add(&source.File{Name: "main.vare", Content: []byte(src)})
@@ -66,11 +73,11 @@ func debugged(t *testing.T, src string, workers int) *debugResult {
 		at := set.Position(p)
 		return at.File, at.Line
 	}}
-	with, err := compile(prog, Objects{}, Options{Entry: "main_main", Debug: debug}, workers, nil)
+	with, err := compile(prog, Objects{}, Options{ARM64: arm64, Entry: "main_main", Debug: debug}, workers, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	without, err := compile(prog, Objects{}, Options{Entry: "main_main"}, workers, nil)
+	without, err := compile(prog, Objects{}, Options{ARM64: arm64, Entry: "main_main"}, workers, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +105,10 @@ func (r *debugResult) fn(t *testing.T, name string) dwarf.Func {
 // text returns the text of the line of the source.
 func (r *debugResult) text(line int) string { return strings.TrimSpace(r.lines[line-1]) }
 
-func TestDebugLines(t *testing.T) {
-	r := debugged(t, debugSource, 2)
+func TestDebugLines(t *testing.T) { eachProcessor(t, debugLines) }
+
+func debugLines(t *testing.T, arm64 bool) {
+	r := debugged(t, debugSource, 2, arm64)
 	if !r.sameCode || !r.noneWhen {
 		t.Errorf("debug information changes the code: %v, and an image that did not ask has some: %v", !r.sameCode, !r.noneWhen)
 	}
@@ -154,8 +163,10 @@ func slicesContains(list []string, s string) bool {
 	return false
 }
 
-func TestDebugFrames(t *testing.T) {
-	r := debugged(t, debugSource, 2)
+func TestDebugFrames(t *testing.T) { eachProcessor(t, debugFrames) }
+
+func debugFrames(t *testing.T, arm64 bool) {
+	r := debugged(t, debugSource, 2, arm64)
 	middle := r.fn(t, "main.middle")
 	var rules []dwarf.FrameRule
 	for i, c := range middle.Frame {
@@ -171,17 +182,66 @@ func TestDebugFrames(t *testing.T) {
 		dwarf.RuleEntry, dwarf.RuleFramed, // the first return
 		dwarf.RuleEntry, dwarf.RuleFramed, // the second one
 	}
+	if arm64 {
+		want = []dwarf.FrameRule{
+			dwarf.RuleEntry, dwarf.RuleMoved, dwarf.RulePushed, dwarf.RuleFramed,
+			dwarf.RuleMoved, dwarf.RuleEntry, dwarf.RuleFramed,
+			dwarf.RuleMoved, dwarf.RuleEntry, dwarf.RuleFramed,
+		}
+		if middle.Size%16 != 0 || middle.Above <= 16 || middle.Above > middle.Size {
+			t.Errorf("the frame has %d bytes, %d of them above x29", middle.Size, middle.Above)
+		}
+	}
 	if !reflect.DeepEqual(rules, want) {
 		t.Errorf("the rules are %v, want %v", rules, want)
 	}
 }
 
+// TestDebugLargeFrame: a function for arm64 whose frame does not fit into the short
+// start has the longer one, and only that one is in the notes.
+func TestDebugLargeFrame(t *testing.T) {
+	r := debugged(t, `package main
+
+var total int
+
+func main() { total = large(3) }
+
+func large(n int) int {
+	var room [1000]int
+	room[n] = n
+	return room[n]
+}
+`, 1, true)
+	f := r.fn(t, "main.large")
+	var rules []dwarf.FrameRule
+	for _, c := range f.Frame {
+		rules = append(rules, c.Rule)
+	}
+	if want := []dwarf.FrameRule{dwarf.RuleEntry, dwarf.RuleSaved, dwarf.RuleWide, dwarf.RuleSaved, dwarf.RuleEntry, dwarf.RuleWide}; !reflect.DeepEqual(rules, want) {
+		t.Errorf("the rules are %v, want %v", rules, want)
+	}
+	if !r.sameCode || len(f.Vars) != 2 || !f.Vars[0].Wide || !f.Vars[1].Wide || f.Above != 0 {
+		t.Errorf("the same code: %v, the variables: %+v, above x29: %d", r.sameCode, f.Vars, f.Above)
+	}
+	bodies := 0
+	for _, l := range f.Lines {
+		if l.BodyStart {
+			bodies++
+		}
+	}
+	if bodies != 1 {
+		t.Errorf("the body starts %d times", bodies)
+	}
+}
+
 // TestDebugWorkers says that the debug information is the same whatever the
 // number of workers that wrote the code.
-func TestDebugWorkers(t *testing.T) {
-	want := debugged(t, debugSource, 1).program
+func TestDebugWorkers(t *testing.T) { eachProcessor(t, debugWorkers) }
+
+func debugWorkers(t *testing.T, arm64 bool) {
+	want := debugged(t, debugSource, 1, arm64).program
 	for _, workers := range []int{2, 5, 16} {
-		if got := debugged(t, debugSource, workers).program; !reflect.DeepEqual(got, want) {
+		if got := debugged(t, debugSource, workers, arm64).program; !reflect.DeepEqual(got, want) {
 			t.Errorf("%d workers: the debug information is another one than that of 1 worker", workers)
 		}
 	}
@@ -206,8 +266,10 @@ func (r *debugResult) lineAt(f dwarf.Func, off uint64) string {
 // a parameter for the whole function, a variable from the statement behind its
 // declaration to the first one behind its block, each with its place in the frame and its type.
 // covers: VR-2354 VR-2356
-func TestDebugVars(t *testing.T) {
-	r := debugged(t, debugSource, 2)
+func TestDebugVars(t *testing.T) { eachProcessor(t, debugVars) }
+
+func debugVars(t *testing.T, arm64 bool) {
+	r := debugged(t, debugSource, 2, arm64)
 	middle := r.fn(t, "main.middle")
 	vars := map[string]dwarf.Var{}
 	var order []string
@@ -252,8 +314,8 @@ func TestDebugVars(t *testing.T) {
 			t.Errorf("%s and %s are both at %d", v.Name, other, v.Off)
 		}
 		seen[v.Off] = v.Name
-		if v.Off >= 0 || v.Off < -64 {
-			t.Errorf("%s is at %d from rbp", v.Name, v.Off)
+		if !arm64 && (v.Off >= 0 || v.Off < -64) || arm64 && (v.Off < 16 || v.Off >= middle.Above) {
+			t.Errorf("%s is at %d from the register of the frame", v.Name, v.Off)
 		}
 	}
 	if len(r.fn(t, "main.empty").Vars) != 0 {
@@ -263,8 +325,10 @@ func TestDebugVars(t *testing.T) {
 
 // TestDebugColdLines says that the checks that stand behind a function have rows that are marked, and that no statement row is behind one.
 // covers: VR-2353 VR-2365
-func TestDebugColdLines(t *testing.T) {
-	r := debugged(t, debugSource, 2)
+func TestDebugColdLines(t *testing.T) { eachProcessor(t, debugColdLines) }
+
+func debugColdLines(t *testing.T, arm64 bool) {
+	r := debugged(t, debugSource, 2, arm64)
 	middle := r.fn(t, "main.middle")
 	cold := 0
 	for i, l := range middle.Lines {

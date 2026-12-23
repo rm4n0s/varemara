@@ -50,7 +50,7 @@ func (g genAMD64) facts() (amd64.Frame, amd64.Flow) { return g.Stack, g.Flow }
 
 type genARM64 struct{ *arm64.Gen }
 
-func (g genARM64) begin(*walk.Notes) { g.Buf = arm64.Buf{} }
+func (g genARM64) begin(notes *walk.Notes) { g.Buf, g.Notes = arm64.Buf{}, notes }
 
 func (g genARM64) next() {
 	for g.Buf.Len()%codeAlign != 0 {

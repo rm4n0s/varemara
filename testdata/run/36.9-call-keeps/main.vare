@@ -1,0 +1,30 @@
+// A call through reflect keeps the registers that belong to whoever calls the function that
+// makes it (SPEC §16.4): code in assembly puts a number of its own into each, calls a function
+// that calls through reflect, and counts those that came back with another one.
+// covers: VR-1489
+// covers native: VR-3353
+package main
+
+import (
+	"mem"
+	"reflect"
+)
+
+func add(a, b int, c float64) int { return a + b + int(c) }
+
+var sum int
+
+//vare:export call_through_reflect
+func callThroughReflect() {
+	context.allocator = mem.Heap() // C has no context
+	out, _ := reflect.ValueOf(add).Call([]reflect.Value{reflect.ValueOf(1), reflect.ValueOf(2), reflect.ValueOf(3.5)})
+	sum = int(out[0].Int())
+	reflect.FreeResults(out)
+}
+
+//vare:extern count_lost
+func countLost() int
+
+func main() {
+	println("lost:", countLost(), "sum:", sum)
+}

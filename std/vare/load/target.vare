@@ -22,11 +22,6 @@ const layerHosted = "hosted"
 // systemFree is the word of a target that has no operating system.
 const systemFree = "freestanding"
 
-// hostTarget is the machine of the compiler, as -target names it: the native backend, which
-// builds the tools, writes programs for this one alone.
-// TODO(step 36.9): the machine that the tool was built for.
-const hostTarget = "linux/amd64"
-
 // A Target is what a program is built for (SPEC §23.1): the words of -target, and the layer to
 // the system that the build has.
 type Target struct {

@@ -65,6 +65,13 @@ func stable(dir string) int {
 	return n
 }
 
+// emulated reports that the program runs in the emulator of another processor (SPEC
+// §23.5). QEMU keeps the last signals for itself, and they do not arrive. And it reads the
+// action of a signal twice while it calls the handler: when Stop takes the handler away
+// on another thread in between, the program jumps to the address 0. So the tests that stop
+// while a signal arrives are left out there.
+func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
+
 func TestEverySignalArrives(t *testing.T) {
 	c := newChan(4)
 	defer c.Free()
@@ -72,6 +79,9 @@ func TestEverySignalArrives(t *testing.T) {
 	for _, sig := range list {
 		// SIGPROF and the signals that stop or continue a process are
 		// asked for, like the rest.
+		if emulated() && sig > 60 {
+			break
+		}
 		Notify(c, sig)
 		kill(sig)
 		waitSig(t, c, sig)
@@ -591,6 +601,9 @@ func TestNotifyCancelAnySignal(t *testing.T) {
 func TestManyStoppersAndChannelsFromThreads(t *testing.T) {
 	// Threads that start and stop the watching of the same signals while one
 	// sends them: nothing is lost for good, nothing is left, nothing hangs.
+	if emulated() {
+		return
+	}
 	var wg sync.WaitGroup
 	var rounds int32
 	live := &rounds

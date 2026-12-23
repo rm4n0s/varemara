@@ -305,10 +305,60 @@ func TestProfileTable(t *testing.T) {
 	}
 }
 
-// A handler of the program: the one of runtime/pprof is in a package that this
-// one cannot import.
-//
-//vare:export vr_test_profile_handler
-func handler(sig int32, info, ucontext unsafe.Pointer) {
-	runtime.ProfileNote(ucontext)
+// A walk through code that begins almost as a function does, and through memory that
+// cannot be read.
+func TestProfileWalkUnreadable(t *testing.T) {
+	var codes = [...][16]byte{
+		{0xf3, 0x90},
+		{0xf3, 0x0f, 0x90},
+		{0xf3, 0x0f, 0x1e, 0xfb},
+		{0x55, 0x49, 0x90},
+		{0x55, 0x49, 0x89, 0x90},
+		{0x55, 0x48, 0x89, 0xe5, 0x90, 0x90, 0xc9, 0xc3, 0x5d},
+		{0x55, 0x49, 0x89, 0xe3, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xe5, 0xe0},
+	}
+	const wide = 6
+	funcs := make([]runtime.ProfileFunc, len(codes))
+	defer free(funcs)
+	for i := range funcs {
+		funcs[i] = runtime.ProfileFunc{Addr: unsafe.Pointer(&codes[i]), Name: "f"}
+	}
+	start := func(i int) uintptr { return uintptr(unsafe.Pointer(&codes[i])) }
+	const nowhere = 8
+	for i := range codes {
+		for _, off := range []uintptr{0, 1, 5, 7, 8, 12} {
+			s := state{pc: start(i) + off, rbp: nowhere, rsp: nowhere, r11: nowhere}
+			if got := s.walk(t, funcs); got[0] != 1 {
+				t.Errorf("function %d at %d, a stack that is not there: %d frames", i, int(off), got[0])
+			}
+		}
+	}
+	// Code below the first function of the table, and no table at all.
+	var stack [6]uintptr
+	at := func(i int) uintptr { return uintptr(unsafe.Pointer(&stack[i])) }
+	stack[0], stack[1] = nowhere, 4 // an address that no code has
+	for _, table := range [][]runtime.ProfileFunc{funcs, nil} {
+		for _, rsp := range []uintptr{nowhere, at(0)} {
+			s := state{pc: 4096, rbp: at(0), rsp: rsp}
+			if got := s.walk(t, table); got[0] != 1 {
+				t.Errorf("code below every function: %d frames", got[0])
+			}
+		}
+	}
+	// A wide function whose frame has the old stack pointer, and nothing there; then one that
+	// has none.
+	stack[1] = nowhere
+	s := state{pc: start(wide) + 15, rbp: at(2), rsp: at(0), r11: nowhere}
+	if got := s.walk(t, funcs); got[0] != 1 {
+		t.Errorf("a wide function in its prologue: %d frames", got[0])
+	}
+	inner := state{pc: start(5) + 5, rbp: at(2), rsp: at(0)}
+	stack[2], stack[3] = at(2), start(wide)+15
+	if got := inner.walk(t, funcs); got[0] != 2 {
+		t.Errorf("a wide caller: %d frames", got[0])
+	}
+	stack[2] = nowhere
+	if got := inner.walk(t, funcs); got[0] != 2 {
+		t.Errorf("a wide caller whose frame is not there: %d frames", got[0])
+	}
 }

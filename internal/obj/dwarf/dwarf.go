@@ -19,6 +19,12 @@ type Program struct {
 	Files []string
 	// Funcs are the functions that have code, in any order.
 	Funcs []Func
+	// Starts are the pieces of code, as offsets into the section .text, where a stack
+	// begins: they have no caller, and the table of frames says so. A debugger for arm64
+	// looks for one otherwise, since the register for its address is there in any case.
+	Starts [][2]uint64
+	// ARM64 says that the program is for arm64, and not for x86-64.
+	ARM64 bool
 }
 
 // A Func is one function of the program.
@@ -38,6 +44,11 @@ type Func struct {
 	// Frame says how the frame of the caller is found from an address of the
 	// function, by offset; the first entry is at Low.
 	Frame []FrameChange
+	// Above is how far the address of the frame lies above the register of the
+	// frame, and Size how far above the stack pointer behind the prologue. They are
+	// numbers of arm64, where a function saves its registers at the lower end of its
+	// frame; on x86-64 the first is always 16, and nothing needs the second.
+	Above, Size int64
 	// Vars are its parameters and the variables that the source declared in
 	// it, in the order of the source.
 	Vars []Var
@@ -64,6 +75,10 @@ type Line struct {
 // a function that has the frame of the native backend (SPEC §16.4): rbp is
 // pushed first and then holds the address of the pushed copy. A frame that is
 // wide (aligned to 32 bytes) keeps the old rsp in the word below rbp.
+//
+// On arm64 a function moves sp down by its whole frame, stores x29 and x30, which has
+// the address that it returns to, and lets x29 point to them; a large frame has what
+// sp was in the word behind the two.
 type FrameRule uint8
 
 // The rules.
@@ -71,21 +86,25 @@ const (
 	// RuleEntry holds from the first instruction of the function, and again
 	// when the frame is gone and only the return address stands on the stack:
 	// the address that the function returns to is at rsp, and rbp is the one
-	// of the caller.
+	// of the caller. On arm64 x29, x30 and sp are what they were in the caller.
 	RuleEntry FrameRule = iota
 	// RulePushed is the rule behind the instruction that pushed rbp: the
-	// caller's rbp is at rsp, the return address behind it.
+	// caller's rbp is at rsp, the return address behind it. On arm64 the two are
+	// stored, and x29 is still the caller's.
 	RulePushed
 	// RuleFramed is the rule of the body of the function: rbp holds the address
 	// of the copy of the caller's rbp that stands below the return address.
 	RuleFramed
 	// RuleSaved holds between the instructions of the prologue of a wide frame
 	// in which rsp is already the new one: r11 holds what rsp was behind the
-	// push.
+	// push. On arm64 x17 holds what sp was in the caller, whose x29 and x30 are there.
 	RuleSaved
 	// RuleWide is the rule of the body of a wide frame: the word below rbp has
 	// what rsp was behind the push.
 	RuleWide
+	// RuleMoved is one of arm64 alone: sp is moved, and x29 and x30 are still, or
+	// again, those of the caller.
+	RuleMoved
 )
 
 // A FrameChange is the rule that holds from an offset on.
@@ -144,7 +163,7 @@ func Write(p *Program) []Section {
 	files := newFiles(p, funcs)
 	info := writeInfo(p, funcs, files)
 	line := writeLines(funcs, files)
-	frame := writeFrames(funcs)
+	frame := writeFrames(p, funcs)
 	return []Section{
 		{Name: AbbrevSection, Data: writeAbbrev()},
 		info,

@@ -98,9 +98,6 @@ func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNativ
 	}
 	if alone {
 		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
-		if signals && opts.arm64() {
-			return added, errors.New(native.TagNativeNotYet, "the native backend cannot build this program yet", "construct", "os/signal", "processor", opts.processor())
-		}
 		if added.runtime, err = runtimeObjects(&loader, opts.processor(), prog.Thread != nil, signals, res); err != nil {
 			return added, err
 		}

@@ -1,0 +1,72 @@
+// Threads of a program with signals give their stacks back when they end (SPEC §16.6): such a
+// program has a start of a thread of its own, which blocks the signals before. What the
+// program has of its addresses is the same after 64 threads as before, but for less than the
+// half of their stacks.
+// covers: VL-0013 VL-0154
+// covers native: VR-1653
+package main
+
+import (
+	"os"
+	"os/signal"
+	"sync"
+	"thread"
+	"time"
+)
+
+// mapped returns how many bytes the ranges of /proc/self/maps have: "4a0000-4b0000 r-xp ...".
+func mapped() uint64 {
+	data, err := os.ReadFile("/proc/self/maps")
+	if err != nil {
+		panic(err.Tag.Name)
+	}
+	defer free(data)
+	total := uint64(0)
+	var ends [2]uint64
+	at := 0 // which of the two is read, or 2 behind them
+	for _, c := range data {
+		switch {
+		case c == '\n':
+			total += ends[1] - ends[0]
+			ends, at = [2]uint64{}, 0
+		case at == 2:
+		case c >= '0' && c <= '9':
+			ends[at] = ends[at]<<4 | uint64(c-'0')
+		case c >= 'a' && c <= 'f':
+			ends[at] = ends[at]<<4 | uint64(c-'a'+10)
+		default:
+			at++
+		}
+	}
+	return total
+}
+
+func start(n int) {
+	for range n {
+		t, err := thread.Start(func() cant {})
+		if err != nil {
+			panic(err.Tag.Name)
+		}
+		if err := t.Join(); err != nil {
+			panic(err.Tag.Name)
+		}
+	}
+}
+
+func main() {
+	c := sync.NewChan[os.Signal](1)
+	defer c.Free()
+	signal.Notify(c, os.SIGUSR1)
+	defer signal.Stop(c)
+	start(4) // what the runtime takes once
+	before := mapped()
+	start(64)
+	// 64 stacks have 512 MB. The C library keeps some for the next threads, and so much of
+	// its heap for each thread that ran beside another, together less than 150 MB.
+	const most = 256 << 20
+	// A thread that was joined is still on its way out.
+	for i := 0; i < 500 && mapped() > before+most; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	println("the stacks are given back:", mapped() <= before+most)
+}

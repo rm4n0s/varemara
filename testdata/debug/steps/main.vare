@@ -1,0 +1,35 @@
+// Four functions whose frames are made in different ways (SPEC §25.5): the debugger
+// goes through each of them one instruction at a time, and finds the caller at every one.
+package main
+
+import "simd"
+
+func square(n int) int {
+	return n * n
+}
+
+func wide(n int) int {
+	v := simd.SplatI64x4(int64(n))
+	return int((v + v).Sum())
+}
+
+func many(a, b, c, d, e, f, g, h, i, j int) int {
+	var room [700]int
+	room[a] = j
+	return a + b + c + d + e + f + g + h + i + room[a]
+}
+
+func sum(a, b, c, d, e, f, g, h, i, j int) int { return a + b + c + d + e + f + g + h + i + j }
+
+// outer has room for arguments on the stack at the lower end of its frame.
+func outer(n int) int {
+	return sum(n, n, n, n, n, n, n, n, n, n)
+}
+
+func work(n int) int {
+	return square(n) + wide(n) + many(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) + outer(n)
+}
+
+func main() {
+	println(work(5))
+}

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"io"
 	"mem"
+	"os"
 	"runtime"
 	"simd"
 	"strings"
@@ -74,11 +75,20 @@ func (w *fullWriter) Write(p []byte) int cant Full {
 	return len(p)
 }
 
+// emulated reports whether the program runs in an emulator (SPEC §23.5), where these tests
+// are left out: QEMU has no system call process_vm_readv, with which the walk reads a
+// frame that may not be there, and so no CPU profile. TestProfileARM64 of the compiler runs them
+// there with another read.
+func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
+
 // Every sample is a chain of frames that ends in the function that the
 // program started in: the walk is right in the instructions of a prologue and
 // of an epilogue too, which fib is full of, and at 1000 Hz a few hundred samples
 // fall into them.
 func TestWalkReachesTheStart(t *testing.T) {
+	if emulated() {
+		return
+	}
 	if e := runtime.ProfileStart(1000, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
 		t.Fatalf("ProfileStart: %d", e)
 	}
@@ -237,6 +247,9 @@ func order(funcs []runtime.ProfileFunc, stack []uintptr, want string) int {
 // in order: the frames of fib, then those of down, then the function that burns,
 // then the test.
 func TestCallersInOrder(t *testing.T) {
+	if emulated() {
+		return
+	}
 	if e := runtime.ProfileStart(1000, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
 		t.Fatalf("ProfileStart: %d", e)
 	}
@@ -282,6 +295,9 @@ func TestCallersInOrder(t *testing.T) {
 // The file is gzip, which holds the message with the names of the functions
 // that the program ran.
 func TestStartStopWrites(t *testing.T) {
+	if emulated() {
+		return
+	}
 	var out bytes.Buffer
 	defer out.Free()
 	if err := StartCPUProfile(&out); err != nil {
@@ -315,6 +331,9 @@ func TestStartStopWrites(t *testing.T) {
 
 // A profile that is running is the only one.
 func TestAlreadyInUse(t *testing.T) {
+	if emulated() {
+		return
+	}
 	var out bytes.Buffer
 	defer out.Free()
 	if err := StartCPUProfile(&out); err != nil {
@@ -354,6 +373,9 @@ func TestAlreadyInUse(t *testing.T) {
 // then nothing is left: the tracking allocator of the test finds no block, and
 // a profile can start.
 func TestNoMemory(t *testing.T) {
+	if emulated() {
+		return
+	}
 	var out bytes.Buffer
 	defer out.Free()
 	count := mem.NewFailing(-1)
@@ -392,6 +414,9 @@ func TestNoMemory(t *testing.T) {
 
 // What the system does not give the program is a failure of its own.
 func TestNotAvailable(t *testing.T) {
+	if emulated() {
+		return
+	}
 	var out bytes.Buffer
 	defer out.Free()
 	// The table of functions, which the compiler writes: a program that has
@@ -418,6 +443,9 @@ func TestNotAvailable(t *testing.T) {
 // A writer that fails makes StopCPUProfile fail with its error, which is not
 // changed, and the memory of the samples is given back all the same.
 func TestWriterFails(t *testing.T) {
+	if emulated() {
+		return
+	}
 	for good := 0; good < 3; good++ {
 		w := fullWriter{good: good}
 		if err := StartCPUProfile(&w); err != nil {
@@ -443,6 +471,9 @@ func TestWriterFails(t *testing.T) {
 // Four threads at work: every sample is a complete chain that ends in the
 // function that a thread starts in, or the one that the program starts in.
 func TestThreads(t *testing.T) {
+	if emulated() {
+		return
+	}
 	if e := runtime.ProfileStart(1000, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
 		t.Fatalf("ProfileStart: %d", e)
 	}
@@ -502,6 +533,9 @@ func frame32(f runtime.ProfileFunc) bool {
 }
 
 func TestWideFrames(t *testing.T) {
+	if emulated() {
+		return
+	}
 	if e := runtime.ProfileStart(1000, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
 		t.Fatalf("ProfileStart: %d", e)
 	}
@@ -791,6 +825,9 @@ func (d *decoded) hasFunc(name string) bool {
 // The message that writeCPUProfile makes holds what the runtime has: the number
 // of the samples is the sum of the counts, the time of a sample is the period.
 func TestProfileContent(t *testing.T) {
+	if emulated() {
+		return
+	}
 	const hz = 1000
 	if e := runtime.ProfileStart(hz, unsafe.FuncAddr(onProfile), cpuWords); e != 0 {
 		t.Fatalf("ProfileStart: %d", e)
@@ -832,6 +869,9 @@ func TestProfileContent(t *testing.T) {
 // profile says so: they are the samples of runtime/pprof.lostProfileEvent, and the sum of the counts is still the number of the samples that were taken.
 // covers: VR-2386
 func TestLostSamples(t *testing.T) {
+	if emulated() {
+		return
+	}
 	const hz = 1000
 	if e := runtime.ProfileStart(hz, unsafe.FuncAddr(onProfile), 4096); e != 0 {
 		t.Fatalf("ProfileStart: %d", e)
@@ -935,6 +975,9 @@ func TestEncode(t *testing.T) {
 // processor does not get the signal that it has no handler for, which would end
 // it, and no sample is added to the profile that was written.
 func TestStopStopsTheTimer(t *testing.T) {
+	if emulated() {
+		return
+	}
 	var out bytes.Buffer
 	defer out.Free()
 	if err := StartCPUProfile(&out); err != nil {

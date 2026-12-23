@@ -60,3 +60,67 @@ func TestArm64(t *testing.T) {
 		t.Error("the C for arm64 has no pmull in the function that may use it")
 	}
 }
+
+// TestToolsARM64 builds the tools of SPEC §25 for Linux on arm64 with the native backend and
+// starts three of them in the emulator in the directory of a module: they write what the ones for this
+// machine write. Their own tests, and those of the others, run there with -arm64-only.
+func TestToolsARM64(t *testing.T) {
+	variants := testutil.NativeCrossVariants(t)
+	if len(variants) == 0 || !testutil.Native() {
+		t.Skip("the native backend does not build for both processors here")
+	}
+	compiler := testutil.BuildCompiler(t)
+	module := t.TempDir()
+	for name, text := range map[string]string{
+		"vare.mod":  "module app\n",
+		"main.vare": "// Package main counts.\npackage main\nimport \"fmt\"\n// Count returns n, or fails with TooBig.\nfunc Count(n int) int cant TooBig {\nif n>10 {\nfail TooBig(\"n is too big\")\n}\nreturn n\n}\nfunc main(){\nx:=3\nx=x\nn, err := Count(x)\nfmt.Println( n,err==nil )\n}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(module, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	library, err := filepath.Abs(stdDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := testutil.Runner(t, variants[0].Target)
+	bin := t.TempDir()
+	for _, tool := range []struct {
+		name string
+		args []string
+		want string // a line of what it writes
+	}{
+		{"fmt", []string{"-d", "main.vare"}, "+\tfmt.Println(n, err == nil)"},
+		{"doc", []string{"strconv.Atoi"}, "can't:"},
+		{"vet", []string{"."}, "main.vare:13"},
+		{"lsp", nil, ""}, {"play", nil, ""}, {"mod", nil, ""}, {"fuzz", nil, ""}, {"routes", nil, ""}, {"prof", nil, ""},
+	} {
+		t.Run(tool.name, func(t *testing.T) {
+			var wrote [2]string
+			for i, flags := range [][]string{{"-backend", "native"}, variants[0].Flags} {
+				if tool.want == "" && i == 0 {
+					continue
+				}
+				program := filepath.Join(bin, tool.name)
+				args := append(append([]string{"build", "-no-debug", "-o", program}, flags...), filepath.Join(toolsDir, tool.name))
+				build := exec.Command(compiler, args...)
+				build.Env = testutil.CompilerEnv(compiler)
+				if out, err := build.CombinedOutput(); err != nil {
+					t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
+				}
+				if tool.want == "" {
+					continue
+				}
+				words := append([]string{"-k", "5", "600"}, runner.Command[:i*len(runner.Command)]...)
+				cmd := exec.Command("timeout", append(append(words, program), tool.args...)...)
+				cmd.Dir = module
+				cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "VAREMARA_STD="+library)
+				out, _ := cmd.CombinedOutput() // the exit code says that there was something to say
+				wrote[i] = string(out)
+			}
+			if wrote[0] != wrote[1] || !strings.Contains(wrote[1], tool.want) {
+				t.Errorf("for this machine:\n%s\nfor arm64:\n%s\nwant the same, with %q", wrote[0], wrote[1], tool.want)
+			}
+		})
+	}
+}
