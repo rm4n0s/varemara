@@ -43,6 +43,7 @@ type testServerConfig struct {
 	h2                    Config
 	disableClientPriority bool
 	idleTimeout           time.Duration
+	shutdownFirst         bool // GracefulShutdown is called just before the server has the connection in its table
 }
 
 // testConnStates records the calls of ConnState.
@@ -362,6 +363,9 @@ func startServerTesterConn(t *testing.T, handler func(w *responseWriter, r *Serv
 		}
 		stp.h2server.serveConn(c, &stp.opts, func(sc *serverConn) {
 			sc.hooks = stp
+			if stp.cfg.shutdownFirst {
+				stp.h2server.GracefulShutdown()
+			}
 			stp.scc.Send(sc)
 		})
 	})
