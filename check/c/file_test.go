@@ -452,6 +452,10 @@ func TestFile(t *testing.T) {
 `},
 		{"a parenthesis alone", "(", `error in line 1: expected a type: found "("
 `},
+		{"a variable with the name of a part, behind the functions", panics + "static int64_t main = INT64_C(1);\nint main(void) {\n}\n", `3 static int64_t main = (3:number<int64_t> 0x1)
+1 static noreturn vr_panic() void {
+4 part main true: int main ( void ) { }
+`},
 		{"a part with a string for its parenthesis", "int64_t main\"(\" ;", `error in line 1: expected ";": found "("
 `},
 		{"a part without its end", "void f(void) {\n}\nvoid vr_thread_main(void *arg) {\n", `error in line 4: expected a name: found ""

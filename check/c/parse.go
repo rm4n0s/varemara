@@ -78,9 +78,10 @@ func (p *parser) next() token {
 	return t
 }
 
-// peek is the text of the sign or the name that stands so far ahead, or "".
+// peek is the text of the sign or the name that stands so far ahead, or "". One
+// asks only behind a token that is not the end.
 func (p *parser) peek(ahead int) string {
-	if t := &p.list[min(p.i+ahead, len(p.list)-1)]; t.kind == signToken || t.kind == nameToken {
+	if t := &p.list[p.i+ahead]; t.kind == signToken || t.kind == nameToken {
 		return t.text
 	}
 	return ""
