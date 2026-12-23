@@ -370,19 +370,7 @@ func TestModel(t *testing.T) {
 	if testing.Short() || testbuild.Race {
 		records = 400
 	}
-	// The program is linked first, to know where its record lies.
-	_, file, _ := run(t, harness(cases, 0), nil)
-	buffer := file.Symbol("record").Value + 272
-	for n := range cases {
-		s, after := file.Symbol(fmt.Sprintf("case%d", n)), file.Symbol(fmt.Sprintf("after%d", n))
-		s.Size = after.Value - s.Value
-		code, _ := s.Bytes()
-		inst, err := Decode(code, s.Value)
-		if err != nil || inst.Len != len(code) {
-			t.Fatalf("%s: % x: %v", cases[n].text, code, err)
-		}
-		cases[n].inst = inst
-	}
+	buffer := linked(t, cases)
 	// The programs of 2 instructions each run side by side, but no more than 6:
 	// what one reads and writes is some 100 MB.
 	const together = 2
@@ -406,6 +394,32 @@ func TestModel(t *testing.T) {
 			testModel(t, slices.Clone(part), records, buffer)
 		})
 	}
+}
+
+// linked links the program of the instructions, decodes each of them, and returns
+// where the record of the program lies.
+func linked(t *testing.T, cases []modelCase) uint64 {
+	t.Helper()
+	_, file, _ := run(t, harness(cases, 0), nil)
+	buffer := file.Symbol("record").Value + 272
+	for n := range cases {
+		s, after := file.Symbol(fmt.Sprintf("case%d", n)), file.Symbol(fmt.Sprintf("after%d", n))
+		s.Size = after.Value - s.Value
+		code, _ := s.Bytes()
+		inst, err := Decode(code, s.Value)
+		if err != nil || inst.Len != len(code) {
+			t.Fatalf("%s: % x: %v", cases[n].text, code, err)
+		}
+		cases[n].inst = inst
+	}
+	return buffer
+}
+
+// TestModelOnce is TestModel with few records, and with all instructions in one
+// program: most mistakes of the model are seen in a second.
+func TestModelOnce(t *testing.T) {
+	cases := modelCases(t)
+	testModel(t, cases, 40, linked(t, cases))
 }
 
 func testModel(t *testing.T, cases []modelCase, records int, guess uint64) {
