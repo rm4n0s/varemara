@@ -66,6 +66,7 @@ func Getegid() int { return runtime.Getegid() }
 // vet:result 1 own
 func Getgroups(a mem.Allocator = context.allocator) []int cant Failed {
 	var ids []uint32
+	defer func() { runtime.GiveBack(ids, context.temp) }()
 	n, e := runtime.Getgroups(nil)
 	if e == 0 && n > 0 {
 		ids = make([]uint32, n, context.temp)
