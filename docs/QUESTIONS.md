@@ -8939,3 +8939,11 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **The import library has the name of the file that `-o` names,** whatever it is, because the linker is told that name. A shared library without the ending `.dll` can be linked with, too.
 
 **If you choose otherwise.** `DllMain` is in `internal/cgen/windows.go`, the names in `internal/build/lib.go` and `windows.go`.
+
+## 1801. The calling convention of Windows: no tables for finding the caller (2026-12-23, step 49.1)
+
+**The question.** Windows finds the caller of a function in a table of the program (the sections `.pdata` and `.xdata`), which Microsoft's description of the calling convention asks of every function that changes `rsp`. The system reads it when something fails (an access to memory that is not there), for `longjmp` of its C library, and for its own debuggers. Step 49.1 speaks of registers, of the room for them and of the pages of the stack, and no step of M49 names the tables.
+
+**What I chose.** No tables. The runtime jumps back with a function of its own that needs none (`std/runtime/jump_windows_amd64.s`), Varemara has no exceptions, and `gdb` reads `.debug_frame`, which step 49.4 brings. A program that reads memory that is not there ends in any case: the system looks for a handler first, finds no table for the function, and takes it for one without a frame.
+
+**If you choose otherwise.** The tables follow from what the backend already notes for a debugger (`walk.Notes.Frame`): the push of `rbp`, `rbp` as the frame, the size, and the `xmm` registers that are stored. It would be a file beside `internal/obj/dwarf` and two more sections in the files of steps 49.2 and 49.3. The debuggers of Windows and what counts crashes there would then show the callers.

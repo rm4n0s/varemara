@@ -94,6 +94,9 @@ func (l *linker) generator(p *lower.Program) generator {
 	}
 	g := amd64.NewGen(l, p.Check, l.cpu)
 	g.Checked, g.Rules, g.Track = l.checked, l.rules, l.facts != nil
+	if l.windows {
+		g.ForWindows()
+	}
 	return genAMD64{g}
 }
 

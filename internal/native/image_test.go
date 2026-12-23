@@ -456,7 +456,7 @@ func TestCPUGolden(t *testing.T) {
 		need  cpu.Features
 		entry string
 	}{{0, ""}, {cpu.AVX2 | cpu.SHA | cpu.PCLMUL, "main_start"}} {
-		o, err := cpuObject(tt.need, tt.entry)
+		o, err := cpuObject(tt.need, tt.entry, false)
 		if err != nil {
 			t.Fatal(err)
 		}

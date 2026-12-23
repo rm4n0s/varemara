@@ -48,6 +48,7 @@ func TestCPUFeatures(t *testing.T) {
 		{"needs what is not there", Options{CPU: have | missing, NeedCPU: true}, 2, "this program needs a processor with pmull, sha2\n"},
 		{"needs one that is not there", Options{CPU: cpu.SHA2, NeedCPU: true}, 2, "this program needs a processor with sha2\n"},
 		{"is not checked", Options{CPU: have | missing}, 0, ""},
+		{"asks in the way of Windows", Options{Windows: true}, 0, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -79,7 +80,7 @@ func TestCPUShape(t *testing.T) {
 		}
 		want = append(want, b...)
 	}
-	o, err := cpuObject(0, "")
+	o, err := cpuObject(0, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestCPUFeaturesARM64(t *testing.T) {
 // TestCPUObjectError checks the error for code of the compiler itself that
 // cannot be assembled.
 func TestCPUObjectError(t *testing.T) {
-	_, err := cpuObject(cpu.AVX2, "no name")
+	_, err := cpuObject(cpu.AVX2, "no name", false)
 	appErr, ok := errors.FromError(err)
 	if !ok {
 		t.Fatalf("expected *errors.Error, got %T", err)

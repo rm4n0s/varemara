@@ -67,10 +67,14 @@ const startChecked = "vr_cpu_start"
 // has the function startChecked too, where the program starts: it ends the
 // program when the processor lacks one of the features need, and goes on at
 // entry otherwise. It stands before all other code, since that may have the
-// instructions.
-func cpuObject(need cpu.Features, entry string) (*asm.Object, error) {
+// instructions. For Windows the function keeps rsi, as every function does there.
+func cpuObject(need cpu.Features, entry string, windows bool) (*asm.Object, error) {
 	var src strings.Builder
-	src.WriteString(featuresCode)
+	first, last := featuresCode, "\tpop rbx\n\tret\n"
+	if windows {
+		first, last = strings.Replace(first, "\tpush rbx\n", "\tpush rbx\n\tpush rsi\n", 1), "\tpop rsi\n"+last
+	}
+	src.WriteString(first)
 	bits := func(list []featureBit) {
 		for _, b := range list {
 			fmt.Fprintf(&src, "\tmov eax, %s\n\tshr eax, %d\n\tand eax, 1\n", b.reg, b.bit)
@@ -83,7 +87,7 @@ func cpuObject(need cpu.Features, entry string) (*asm.Object, error) {
 	bits(leaf1)
 	src.WriteString("\tcmp r9d, 7\n\tjb .done\n\tmov eax, 7\n\txor ecx, ecx\n\tcpuid\n")
 	bits(leaf7)
-	src.WriteString(".done:\n\tmov eax, r8d\n\tpop rbx\n\tret\n")
+	src.WriteString(".done:\n\tmov eax, r8d\n" + last)
 	if entry != "" {
 		startCode(&src, need, entry)
 	}
@@ -166,9 +170,9 @@ func (l *linker) addFeatures(p *lower.Program, objects Objects, need cpu.Feature
 		o, err = assembleCPU(asm.ARM64, cpuSourceARM64(need, entry))
 		entry = startChecked
 	case need == 0:
-		o, err = cpuObject(0, "")
+		o, err = cpuObject(0, "", l.windows)
 	default:
-		o, err = cpuObject(need, entry)
+		o, err = cpuObject(need, entry, l.windows)
 		entry = startChecked
 	}
 	if err != nil {

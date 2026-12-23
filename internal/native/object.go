@@ -34,7 +34,7 @@ func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.U
 	return CompileUnitWith(p, Options{CPU: assumed, Linking: linking})
 }
 
-// CompileUnitWith is CompileUnit with the options that a unit has: ARM64, CPU,
+// CompileUnitWith is CompileUnit with the options that a unit has: ARM64, Windows, CPU,
 // Debug, Checked, Rules and Linking.
 func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 	l := newLinker()

@@ -57,6 +57,7 @@ type Buf struct {
 	stack   depth
 	track   bool            // backs is wanted
 	backs   []walk.BackJump // the jumps to code in front of them
+	written uint16          // the xmm registers that the methods for one instruction wrote to, a bit for each
 }
 
 // Len returns the number of bytes so far, which is the position of the next

@@ -67,7 +67,16 @@ type Gen struct {
 	maxFrame int32
 	out      int32 // the bytes for arguments on the stack, at the lower end of the frame
 	sret     int32 // where the address for a large result is kept, below rbp
+	size     int32 // the bytes of the whole frame, when the function is written
 	missing  string
+
+	// What the calling convention asks of the function (abiwin64.go): the xmm
+	// registers that it gives back, with their places below rbp, and whether its frame
+	// is taken page after page. Both are found out on the way, as wide is.
+	abi    *abi
+	keepX  uint16
+	keptAt [16]int32
+	down   bool
 
 	// wide says that the function has vectors of 256 bits: its frame is
 	// aligned to 32 bytes. It is found out on the way, and the function is
@@ -96,9 +105,10 @@ type coldPanic struct {
 // NewGen returns a generator for the functions of a program. check is the
 // function of the runtime that a Panic calls; without one a Panic is an
 // instruction that the processor refuses. assumed is what every function may
-// use besides the instructions of all processors.
+// use besides the instructions of all processors. The functions have the calling
+// convention of Linux; see ForWindows.
 func NewGen(syms Symbols, check *lower.Func, assumed cpu.Features) *Gen {
-	return &Gen{syms: syms, check: check, assumed: assumed, vars: walk.NewVars()}
+	return &Gen{syms: syms, check: check, assumed: assumed, vars: walk.NewVars(), abi: &sysV}
 }
 
 // width returns the width of a value of the class classInt or classFloat.
@@ -143,13 +153,12 @@ func (g *Gen) Func(f *lower.Func) error {
 	}
 	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
 	lines, frame, vars := g.Notes.Mark()
-	g.wide, g.needWide = false, false
+	g.wide, g.needWide, g.keepX, g.down = false, false, 0, false
 	g.write(f)
-	if g.needWide {
+	for g.again() {
 		g.Buf.Code, g.Buf.Fixups = g.Buf.Code[:start], g.Buf.Fixups[:fixups]
 		g.Notes.Cut(lines, frame, vars)
 		g.Buf.DropLabels()
-		g.wide, g.needWide = true, false
 		g.write(f)
 	}
 	if err := g.Buf.FinishLabels(); err != nil {
@@ -183,6 +192,7 @@ func (g *Gen) write(f *lower.Func) {
 	g.bodyPending = false
 	g.note(f.Pos)
 	g.Notes.Rule(b.Len(), dwarf.RuleEntry)
+	b.written = 0
 	b.Push(RBP)
 	g.Notes.Rule(b.Len(), dwarf.RulePushed)
 	// The size of the frame is known at the end.
@@ -192,19 +202,30 @@ func (g *Gen) write(f *lower.Func) {
 		b.MovRR(W64, R11, RSP)
 		b.MovRR(W64, RBP, RSP)
 		b.AluRI(AND, W64, RBP, -32)
-		b.Lea(RSP, MemB(RBP, -0x7fffffff))
-		g.Notes.Rule(b.Len(), dwarf.RuleSaved)
+		if g.down {
+			g.Notes.Rule(b.Len(), dwarf.RuleSaved)
+			b.MovRR(W64, RSP, RBP)
+		} else {
+			b.Lea(RSP, MemB(RBP, -0x7fffffff))
+			g.Notes.Rule(b.Len(), dwarf.RuleSaved)
+		}
 	} else {
 		b.MovRR(W64, RBP, RSP)
 		g.Notes.Rule(b.Len(), dwarf.RuleFramed)
-		b.AluRI(SUB, W64, RSP, 0x7fffffff)
+		if !g.down {
+			b.AluRI(SUB, W64, RSP, 0x7fffffff)
+		}
 	}
 	sizeAt := b.Len() - 4
+	if g.down {
+		sizeAt = g.goDown()
+	}
 	b.stack = depth{}
 	if g.wide {
 		b.MovMR(W64, MemB(RBP, g.alloc(8, 8)), R11)
 		g.Notes.Rule(b.Len(), dwarf.RuleWide)
 	}
+	g.keepXs()
 	g.params()
 	g.variables()
 	if g.needWide {
@@ -234,10 +255,11 @@ func (g *Gen) write(f *lower.Func) {
 		g.panicNow(g.cold[i].panic)
 		g.coldNow = false
 	}
-	size := (g.maxFrame + g.out + 15) &^ 15
+	g.size = (g.maxFrame + g.out + 15) &^ 15
+	size := g.size
 	g.Stack = b.stack.frameOf(size, g.wide)
 	g.Flow = g.flow.Done(b.backs)
-	if g.wide {
+	if g.wide && !g.down {
 		size = -size
 	}
 	binary.LittleEndian.PutUint32(b.Code[sizeAt:], uint32(size))
@@ -247,6 +269,7 @@ func (g *Gen) write(f *lower.Func) {
 func (g *Gen) leave() {
 	b := &g.Buf
 	g.clearUpper()
+	g.returnXs()
 	if g.wide {
 		b.MovRM(W64, RSP, MemB(RBP, -8))
 		g.Notes.Rule(b.Len(), dwarf.RulePushed)
@@ -317,44 +340,10 @@ func (g *Gen) allocFor(t lower.Type) int32 {
 	return g.alloc(lower.Sizeof(t), align)
 }
 
-// The registers of the calling convention of the System V ABI, for numbers
-// and pointers. The context is the first argument. The address for a large
-// result comes next, then the parameters. A struct or an array is passed as
-// the address of it.
-var intArgs = [...]Reg{RDI, RSI, RDX, RCX, R8, R9}
-
-const floatArgs = 8 // xmm0 to xmm7
-
-// An argLoc is where an argument is when a function starts.
-type argLoc struct {
-	reg   Reg   // for classInt and classMem, or NoReg
-	xreg  XReg  // for classFloat, when reg is NoReg and stack is below 0
-	stack int32 // the offset in the area of the arguments on the stack, or -1
-}
-
-// An argWalk gives out the places of arguments, in their order.
-type argWalk struct {
-	ints, floats int
-	stack        int32
-}
-
-func (w *argWalk) next(c class) argLoc {
-	switch {
-	case c == classFloat && w.floats < floatArgs:
-		w.floats++
-		return argLoc{reg: NoReg, xreg: XReg(w.floats - 1), stack: -1}
-	case c != classFloat && w.ints < len(intArgs):
-		w.ints++
-		return argLoc{reg: intArgs[w.ints-1], stack: -1}
-	}
-	w.stack += 8
-	return argLoc{reg: NoReg, stack: w.stack - 8}
-}
-
 // params stores what the registers of the arguments hold into the frame.
 func (g *Gen) params() {
 	b := &g.Buf
-	var w argWalk
+	w := g.abi.walk()
 	result := classOf(g.fn.Result) == classMem
 	for i, p := range g.fn.Params {
 		if i == 1 && result {

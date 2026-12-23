@@ -557,6 +557,7 @@ var packed = [9]opcode{W32: op0F, W64: op0F | pfx66}
 
 // MovXX copies the whole of src to dst (movaps).
 func (b *Buf) MovXX(dst, src XReg) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.VexMov(L128, dst, src)
 		return
@@ -566,6 +567,7 @@ func (b *Buf) MovXX(dst, src XReg) {
 
 // MovXM loads a float and makes the rest of dst zero.
 func (b *Buf) MovXM(w Width, dst XReg, m Mem) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.vexM(0x10|scalar[w], L128, uint8(dst), 0, m, 0)
 		return
@@ -584,6 +586,7 @@ func (b *Buf) MovMX(w Width, m Mem, src XReg) {
 
 // MovupsXM loads 16 bytes from any address.
 func (b *Buf) MovupsXM(dst XReg, m Mem) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.VexXM(MOVUPS, L128, dst, m)
 		return
@@ -603,6 +606,7 @@ func (b *Buf) MovupsMX(m Mem, src XReg) {
 // MovdXR copies the 32 or 64 bits of src to the low part of dst and makes
 // the rest of it zero.
 func (b *Buf) MovdXR(w Width, dst XReg, src Reg) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.VexMovdXR(w, dst, src)
 		return
@@ -622,6 +626,7 @@ func (b *Buf) MovdRX(w Width, dst Reg, src XReg) {
 
 // SSE does dst = dst op src, and dst = the root of src for SSESqrt.
 func (b *Buf) SSE(op SSEOp, w Width, dst, src XReg) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.vexRR(opcode(op)|scalar[w], L128, uint8(dst), uint8(dst), uint8(src))
 		return
@@ -631,6 +636,7 @@ func (b *Buf) SSE(op SSEOp, w Width, dst, src XReg) {
 
 // SSEM is SSE with the second operand in memory.
 func (b *Buf) SSEM(op SSEOp, w Width, dst XReg, m Mem) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.vexM(opcode(op)|scalar[w], L128, uint8(dst), uint8(dst), m, 0)
 		return
@@ -652,6 +658,7 @@ func (b *Buf) Ucomi(w Width, x, y XReg) {
 // CvtIntFloat converts the integer of the width iw (W32 or W64, with a sign)
 // in src to a float of the width w.
 func (b *Buf) CvtIntFloat(w Width, dst XReg, iw Width, src Reg) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.VexCvtIntFloat(w, dst, dst, iw, src)
 		return
@@ -673,6 +680,7 @@ func (b *Buf) CvtFloatInt(w, iw Width, dst Reg, src XReg) {
 // CvtFloat converts the float in src, which has the other width, to one of
 // the width to.
 func (b *Buf) CvtFloat(to Width, dst, src XReg) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.vexRR(0x5a|scalar[W32+W64-to], L128, uint8(dst), uint8(src), uint8(src))
 		return
@@ -682,6 +690,7 @@ func (b *Buf) CvtFloat(to Width, dst, src XReg) {
 
 // XorX does dst = dst ^ src on all 128 bits (xorps).
 func (b *Buf) XorX(dst, src XReg) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.VexXXX(XORPS, L128, dst, dst, src)
 		return
@@ -692,6 +701,7 @@ func (b *Buf) XorX(dst, src XReg) {
 // XorpsM does dst = dst ^ memory on all 128 bits. The address is a multiple
 // of 16.
 func (b *Buf) XorpsM(dst XReg, m Mem) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.VexXXM(XORPS, L128, dst, dst, m)
 		return
@@ -701,6 +711,7 @@ func (b *Buf) XorpsM(dst XReg, m Mem) {
 
 // AndX does dst = dst & src on all 128 bits (andps).
 func (b *Buf) AndX(dst, src XReg) {
+	b.written |= 1 << dst
 	if b.avx {
 		b.VexXXX(ANDPS, L128, dst, dst, src)
 		return
