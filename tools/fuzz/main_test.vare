@@ -399,6 +399,42 @@ func TestShrinkBytes(t *testing.T) {
 	}
 }
 
+// The work with a long input keeps one candidate at a time, whether the function fails with it or not:
+// it kept the scratch memory of every try that did not fail, and a copy of the input for each that did.
+func TestShrinkMemory(t *testing.T) {
+	const size = 4000
+	outer, outerTemp := context.allocator, context.temp
+	for _, fails := range []bool{false, true} {
+		a, tmp := mem.NewTracking(mem.Heap()), mem.NewTracking(mem.Heap())
+		context.allocator, context.temp = a.Allocator(), tmp.Allocator()
+		text := make([]byte, size, mem.Heap())
+		for i := range text {
+			text[i] = 'x'
+		}
+		in := make([]testing.FuzzValue, 1, mem.Heap())
+		in[0] = testing.FuzzValue{Kind: testing.FuzzBytes, Bytes: text}
+		most := uintptr(0)
+		tries := 0
+		sh := shrinker{until: time.Now().Add(time.Hour), check: func(sh *shrinker, cand []testing.FuzzValue) bool {
+			most = max(most, tmp.Bytes()+a.Bytes())
+			tries++
+			// A byte is made simple, and none is taken away.
+			return fails && len(cand[0].Bytes) == size
+		}}
+		_, _ = sh.shrink(in)
+		if tries < 1000 || most > 4*size {
+			t.Errorf("fails %v: %d bytes for an input of %d, in %d tries", fails, most, size, tries)
+		}
+		context.allocator, context.temp = outer, outerTemp
+		free(in, mem.Heap())
+		free(text, mem.Heap())
+		tmp.FreeAll()
+		a.FreeAll()
+		tmp.Destroy()
+		a.Destroy()
+	}
+}
+
 func alwaysFails(sh *shrinker, cand []testing.FuzzValue) bool { return true }
 
 func TestShrinkNumbers(t *testing.T) {
