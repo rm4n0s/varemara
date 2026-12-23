@@ -62,7 +62,7 @@ var knownTargets = [...]string{
 	"android/arm64", "android/amd64",
 	"darwin/arm64", "darwin/amd64",
 	"ios/arm64", "ios-simulator/arm64",
-	"wasip1/wasm32",
+	"wasip1/wasm32", "js/wasm32",
 	"freestanding/amd64",
 }
 

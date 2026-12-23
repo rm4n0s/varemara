@@ -1,0 +1,73 @@
+// What a program for a web page gets from the page (SPEC §23.1), and what it does not
+// have.
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"thread"
+	"time"
+	"unsafe"
+)
+
+// check prints what came of a call. It keeps nothing of the error, which is the
+// caller's.
+func check(what string, err error) {
+	if err == nil {
+		fmt.Println(what, "ok")
+		return
+	}
+	fmt.Println(what, err.Tag.Name, err)
+}
+
+// at is an index that is too large for the list in main.
+func at(list []int) int { return list[len(os.Args)+2] }
+
+func main() {
+	fmt.Println(os.Args, unsafe.Sizeof(0), len(os.Environ()), os.Getenv("PATH") == "")
+	_, _ = fmt.Fprintln(os.Stderr, "to the standard error output")
+
+	start := time.Now()
+	time.Sleep(20 * time.Millisecond)
+	fmt.Println(time.Since(start) >= 20*time.Millisecond, start.Year() >= 2026, start.Location())
+	var bytes [100000]byte
+	rand.Read(bytes[:])
+	zeros := 0
+	for _, b := range bytes {
+		if b == 0 {
+			zeros++
+		}
+	}
+	fmt.Println(zeros > 200 && zeros < 600)
+
+	_, err := os.ReadFile("a.txt")
+	check("file", err)
+	free(err)
+	err = os.WriteFile("a.txt", nil, 0o644)
+	check("write", err)
+	free(err)
+	_, err = os.Getwd()
+	check("directory", err)
+	free(err)
+	var line [8]byte
+	n, err := os.Stdin.Read(line[:])
+	fmt.Print(n, " ")
+	check("stdin", err)
+	free(err)
+	_, err = thread.Start(func() cant {})
+	check("thread", err)
+	free(err)
+	cmd := exec.Command("/bin/true")
+	err = cmd.Start()
+	check("exec", err)
+	free(err)
+	cmd.Free()
+	_, err = net.Dial("tcp", "127.0.0.1:1")
+	check("net", err)
+	free(err)
+	fmt.Println("the end")
+	fmt.Println(at([]int{1, 2, 3}))
+}

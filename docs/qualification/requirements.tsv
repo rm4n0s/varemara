@@ -2635,7 +2635,7 @@ VR-2468	25.8	front	in force	Writing | completion, the parameters of the function
 VR-2469	25.8	front	in force	`editors/` has the colours for a source file as a grammar in the TextMate format, which GitHub and several editors read, a syntax file for Vim, and a page on how to set up Neovim, Helix and Emacs.
 VR-2470	25.9	front	in force	A page with an editor and the buttons Run, Format and Vet.
 VR-2471	25.9	front	in force	The server is this machine, it listens only on the machine's own address (`-addr` takes another, after a warning that whoever reaches it can run programs), and a program runs with a limit of time and of output:
-VR-2472	25.9	front	in force	From M46 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it.
+VR-2472	25.9	front	in force	The button "Run in the page" runs the program in the browser itself, as WebAssembly, and the server only builds it (`POST /wasm`).
 VR-2473	25.10	front	in force	The command is `varemara routes`, its tool `tools/routes`, its page `docs/ROUTES.md` (O54).
 VR-2474	25.10	front	in force	`varemara test -cover` and `varemara cover` (§22.3).
 VR-2475	25.10	front	in force	The tool of §28 joins the compiler's route inventory to evidence from tests.
@@ -3363,7 +3363,7 @@ VR-3196	25.8	front	in force	before they run out, a snapshot loads the whole prog
 VR-3197	25.1	front	in force	the text is printed again until it stays as it is, and a file whose text could not be read again is left as it is, with a line on the standard error output and the exit code 2 (QUESTIONS 2302).
 VR-3198	25.1	front	in force	For a symbolic link the file that it names is written, and the link stays; a file that the user may not write is refused, as `gofmt` refuses it.
 VR-3199	25.8	front	in force	The instances that a package makes of the generic declarations of another one, and the mistakes that are found in them, belong to the package that makes them and go with it; two instances of one declaration with identical type arguments are one type, whichever package made each (QUESTIONS 2301).
-VR-3200	25.9	front	in force	A request to run, format or vet that the page of another server sent, as its header `Origin` says, is refused, and so is one for a host that is not this machine while the server listens on its own address (QUESTIONS 2303).
+VR-3200	25.9	front	in force	A request to run, build, format or vet that the page of another server sent, as its header `Origin` says, is refused, and so is one for a host that is not this machine while the server listens on its own address (QUESTIONS 2303).
 VR-3201	16.1	front	in force	The tools (§25) remove theirs at such a signal too, `routes` the one for the evidence, and `mod` and `get` the ones in which they make a module or `vendor` whole; the tool then ends with 128 and the number of the signal as its exit code.
 VR-3202	22.8	front	in force	There is one profile, `safety`, and another name is a mistake of the line (`unknown profile speed`, with the one that there is) and an error of the flag (`UnknownProfile`).
 VR-3203	22.8	front	in force	The line counts in the `vare.mod` of the program alone, and a module that the program needs is held to the rules that the program asks for, whatever its own line says.
@@ -3550,3 +3550,11 @@ VR-3383	16.1	front	in force	`-skip <names>` | `test` only: not the tests with th
 VR-3384	15	c	in force	it has the bytes of the report above, and the ledger holds what every run marked.
 VR-3385	15	c	in force	the test above it has failed, and does not go on.
 VR-3386	15	both	in force	A variable that one test set is not there for the next, and `-bench`, `-fuzz`, `-cover`, `-evidence` and the two profiles are refused with `NotAlone`.
+VR-3387	23.1	c	in force	The build writes `varemara.js`, a module of JavaScript, beside the module.
+VR-3388	23.1	c	in force	A file, like all that WASI gives and a page does not, is a call that the system refuses (`ENOSYS`), and the rest is as for WASI.
+VR-3389	23.1	c	in force	`run(module, options)` of `varemara.js` runs a program and returns its exit code; `load(module, options)` starts a library (§23.3). Both take the bytes of the module and return a promise. `options.write(fd, bytes)` gets what the module writes; without it the lines go to the console. A panic of a program is its exit code 2, one in a function of a library is thrown as an error with the field `code`, and a stack that overflows is the error of the browser.
+VR-3390	23.3	both	in force	**For WebAssembly** `-lib shared` builds a module, `tally.wasm` without `-o`, and no header; there is no static library.
+VR-3391	23.3	c	in force	`vr_alloc(n)` and `vr_free(p)`, which the module has for them, take and give back such memory.
+VR-3392	23.3	c	in force	A program for WebAssembly shows its functions with `//vare:export` too, beside `_start`.
+VR-3393	23.5	c	in force	A program for a web page runs with `varemara.js` under `node`.
+VR-3394	23.5	front	in force	it fails with `NoTestsInPage` for `js/wasm32`.

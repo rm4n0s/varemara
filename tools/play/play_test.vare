@@ -20,10 +20,11 @@ import (
 // A playground of a test: the server of httptest on a free port of the loopback address, with
 // the routes of the tool and a config whose temporary directories go into a directory of the test.
 type playground struct {
-	c   *config
-	ts  *httptest.Server
-	mux *http.ServeMux
-	tmp string
+	c    *config
+	ts   *httptest.Server
+	mux  *http.ServeMux
+	tmp  string
+	kind string // the Content-Type of the last answer
 }
 
 // start starts a playground with the compiler of VAREMARA, which "varemara test" sets.
@@ -82,6 +83,7 @@ func (p *playground) post(t *testing.T, path, source string) (int, []byte) {
 		t.Fatal(err.Route())
 	}
 	defer res.Free()
+	p.kind = strings.Clone(res.Header.Get("Content-Type"), context.temp)
 	data, rerr := io.ReadAll(res.Body, context.temp)
 	if rerr != nil {
 		t.Fatal(rerr.Route())
@@ -183,6 +185,57 @@ func TestRun(t *testing.T) {
 	a = p.runOf(t, program("", "\tfor {\n\t}\n"))
 	if took := time.Since(begin); a.Exit != -1 || strings.Contains(a.Output, "stopped") || took > 30*time.Second {
 		t.Errorf("a program over the limit of processor time: %q %d, after %v", a.Output, a.Exit, took)
+	}
+}
+
+// TestWasm: /wasm answers with a module, which runs under node with varemara.js as the page
+// serves it, and with the diagnostics of a program with a mistake.
+// covers: VR-2472
+func TestWasm(t *testing.T) {
+	for _, tool := range [...]string{"clang", "wasm-ld", "node"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Logf("%s is not installed: no module is built and run", tool)
+			return
+		}
+		strings.Free(path)
+	}
+	p := start(t)
+	defer p.stop(t)
+	status, data := p.post(t, "/wasm", program("", "\tx := 1\n"))
+	var a runAnswer
+	if err := json.Unmarshal(data, &a, context.temp); err != nil || status != http.StatusOK || a.Exit != -1 || len(a.Diagnostics) == 0 || !strings.HasPrefix(a.Diagnostics[0], "main.vare:4:2: declared and not used: x") {
+		t.Errorf("/wasm of a mistake: %d %s", status, data)
+	}
+
+	status, module := p.post(t, "/wasm", program("import (\n\t\"fmt\"\n\t\"os\"\n)\n\n", "\tfmt.Println(\"from the page\", 6*7)\n\tos.Exit(3)\n"))
+	if status != http.StatusOK || p.kind != "application/wasm" || !bytes.HasPrefix(module, []byte{0, 'a', 's', 'm'}) {
+		t.Fatalf("/wasm: status %d, %s: %q", status, p.kind, module[:min(len(module), 200)])
+	}
+	dir, derr := os.MkdirTemp("", "play-wasm-", context.temp)
+	if derr != nil {
+		t.Fatal(derr.Route())
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	write := func(name string, data []byte) {
+		if err := os.WriteFile(strings.Concat(context.temp, dir, "/", name), data, 0o644); err != nil {
+			t.Fatal(err.Route())
+		}
+	}
+	write("program.wasm", module)
+	write("varemara.mjs", strings.Bytes(pageHost, context.temp))
+	write("run.mjs", strings.Bytes(`import { run } from "./varemara.mjs";
+import { readFile } from "node:fs/promises";
+let out = "";
+const code = await run(await readFile("program.wasm"), { write: (fd, b) => { out += fd + ":" + new TextDecoder().decode(b); } });
+console.log(JSON.stringify([out, code]));
+`, context.temp))
+	cmd := exec.Command("timeout", "-k", "5", "100", "node", "run.mjs")
+	defer cmd.Free()
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput(context.temp)
+	if err != nil || strings.FromBytes(out, context.temp) != "[\"1:from the page 42\\n\",3]\n" {
+		t.Errorf("the module under node: %v: %s", err, out)
 	}
 }
 
@@ -324,7 +377,7 @@ func TestSignal(t *testing.T) {
 
 // TestPage: page.vare is what scripts/play-page.sh makes of the files of page/.
 func TestPage(t *testing.T) {
-	for _, f := range []struct{ name, text string }{{"page/index.html", pageHTML}, {"page/play.js", pageJS}, {"page/play.css", pageCSS}} {
+	for _, f := range []struct{ name, text string }{{"page/index.html", pageHTML}, {"page/play.js", pageJS}, {"page/worker.js", pageWorker}, {"page/play.css", pageCSS}, {"../../misc/wasm/varemara.js", pageHost}} {
 		data, err := os.ReadFile(f.name, context.temp)
 		if err != nil {
 			t.Fatal(err.Route())
@@ -333,7 +386,7 @@ func TestPage(t *testing.T) {
 			t.Errorf("%s is not page.vare: run scripts/play-page.sh", f.name)
 		}
 	}
-	if strings.Contains(pageHTML, "http://") || strings.Contains(pageHTML, "https://") || strings.Contains(pageJS, "http") {
+	if strings.Contains(pageHTML, "http://") || strings.Contains(pageHTML, "https://") || strings.Contains(pageJS, "http") || strings.Contains(pageWorker, "http") || strings.Contains(pageHost, "http") {
 		t.Errorf("the page loads something from another server")
 	}
 }

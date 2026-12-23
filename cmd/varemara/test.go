@@ -64,6 +64,9 @@ func cmdTest(ctx context.Context, args []string, stdout, stderr io.Writer) (int,
 		return exitError, err
 	}
 
+	if opts.Target == build.TargetPage {
+		return exitError, errors.New(tagNoTestsInPage, "a page hands no arguments to a program, and the program of the tests needs some: test it with -target "+build.TargetWasi, "command", "test", "target", opts.Target)
+	}
 	if opts.Runner, err = opts.FindRunner(fs.Lookup("exec").Value.String(), exec.LookPath); err != nil {
 		return exitError, err
 	}

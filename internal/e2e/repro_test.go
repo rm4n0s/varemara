@@ -63,8 +63,8 @@ func reproPlaces(t *testing.T) []place {
 func reproCache(p place) string { return filepath.Join(p.root, "home of "+p.name, "cache") }
 
 // reproPrograms copies the programs into the places and returns the flags of
-// each, by its name: every example, the thirty programs that the mutants are
-// tested with, and "modules" (writeReproModules). The files of the second place
+// each, by its name: every example but the library for a page, the thirty programs
+// that the mutants are tested with, and "modules" (writeReproModules). The files of the second place
 // are years older than those of the first.
 func reproPrograms(t *testing.T, places []place) map[string][]string {
 	t.Helper()
@@ -84,8 +84,8 @@ func reproPrograms(t *testing.T, places []place) map[string][]string {
 		t.Fatal(err)
 	}
 	for _, e := range examples {
-		if e.IsDir() {
-			dirs["example-"+e.Name()] = filepath.Join(examplesDir, e.Name())
+		if dir := filepath.Join(examplesDir, e.Name()); e.IsDir() && !testutil.IsPage(dir) {
+			dirs["example-"+e.Name()] = dir
 		}
 	}
 	flags := map[string][]string{"modules": nil}

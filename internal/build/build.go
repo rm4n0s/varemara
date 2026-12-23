@@ -200,9 +200,12 @@ func Build(opts Options) (*Result, error) {
 			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library
 		}
 	}
+	if target.isWasm() && opts.Lib == LibStatic {
+		return res, errors.New(TagNotImplemented, "a library for WebAssembly is a module: -lib shared builds one", "target", opts.Target, "lib", opts.Lib)
+	}
 	freestanding := opts.Target == TargetFreestanding
 	if host := hostTarget(); target.String() != host && !freestanding && !target.isWasm() && target.String() != crossTarget {
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+TargetWasi+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -402,7 +405,7 @@ func Build(opts Options) (*Result, error) {
 		return res, err
 	}
 	res.cc = filepath.Base(cc.Path)
-	if opts.Lib != "" {
+	if opts.Lib != "" && !target.isWasm() {
 		// Every part of a library can be loaded at any address, also that of a
 		// static one, which may become a part of a shared one.
 		cc.Args = append(cc.Args, "-fPIC")
@@ -537,17 +540,19 @@ func Build(opts Options) (*Result, error) {
 	if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
 		return res, err
 	}
-	var header *Output
-	if opts.Lib != "" {
-		header, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
-		defer header.Discard()
+	var beside *Output // the header of a library, or the script of a page
+	tag := TagHeaderWriteFailed
+	if target.isWasm() {
+		tag = TagHostWriteFailed
+		beside, err = linkModule(opts, cc, work, flags, srcs, pkgs)
+		defer beside.Discard()
+	} else if opts.Lib != "" {
+		beside, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
+		defer beside.Discard()
 		if ask != nil && opts.Lib == LibStatic {
 			ask.object = libraryObject(opts, work)
 		}
 	} else {
-		if target.isWasm() {
-			flags = append(flags, wasmLinkFlags()...)
-		}
 		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
 	}
 	if err != nil {
@@ -556,10 +561,10 @@ func Build(opts Options) (*Result, error) {
 	if err := ask.writeFlow(res); err != nil {
 		return res, err
 	}
-	if err := opts.finish(written); err != nil || header == nil {
+	if err := opts.finish(written); err != nil || beside == nil {
 		return res, err
 	}
-	return res, header.Commit(TagHeaderWriteFailed)
+	return res, beside.Commit(tag)
 }
 
 // finish gives the program its name, which is the last thing that a build does.

@@ -81,7 +81,7 @@ func (c *config) Free() {
 	free(c, a)
 }
 
-// newMux returns the routes of the playground: the page and its two files, and the three requests.
+// newMux returns the routes of the playground: the page and its files, and the four requests.
 //
 // vet:borrow c
 func newMux(c *config, a mem.Allocator = context.allocator) *http.ServeMux {
@@ -92,11 +92,20 @@ func newMux(c *config, a mem.Allocator = context.allocator) *http.ServeMux {
 	mux.HandleFunc("GET /play.js", func(w http.ResponseWriter, r *http.Request) {
 		file(w, "text/javascript; charset=utf-8", pageJS)
 	})
+	mux.HandleFunc("GET /worker.js", func(w http.ResponseWriter, r *http.Request) {
+		file(w, "text/javascript; charset=utf-8", pageWorker)
+	})
+	mux.HandleFunc("GET /varemara.js", func(w http.ResponseWriter, r *http.Request) {
+		file(w, "text/javascript; charset=utf-8", pageHost)
+	})
 	mux.HandleFunc("GET /play.css", func(w http.ResponseWriter, r *http.Request) {
 		file(w, "text/css; charset=utf-8", pageCSS)
 	})
 	mux.HandleFunc("POST /run", func(w http.ResponseWriter, r *http.Request) {
 		c.serve(w, r, "run")
+	})
+	mux.HandleFunc("POST /wasm", func(w http.ResponseWriter, r *http.Request) {
+		c.serve(w, r, "wasm")
 	})
 	mux.HandleFunc("POST /fmt", func(w http.ResponseWriter, r *http.Request) {
 		c.serve(w, r, "fmt")
@@ -116,8 +125,9 @@ func file(w http.ResponseWriter, kind, text string) {
 	_, _ = io.WriteString(w, text)
 }
 
-// serve answers a request of the work given ("run", "fmt" or "vet") with JSON: the body of the
-// request is the source, as plain text. What the work needs is memory of an arena of the request.
+// serve answers a request of the work given ("run", "wasm", "fmt" or "vet"): the body of the
+// request is the source, as plain text. The answer is JSON, and for a program that was built for
+// the page the bytes of its module. What the work needs is memory of an arena of the request.
 //
 // vet:borrow r
 // vet:borrow work
@@ -152,6 +162,14 @@ func (c *config) serve(w http.ResponseWriter, r *http.Request, work string) {
 	switch work {
 	case "run":
 		answer = c.run(source)
+	case "wasm":
+		module, mistakes := c.wasm(source)
+		if len(mistakes) == 0 {
+			w.Header().Set("Content-Type", "application/wasm")
+			_, _ = w.Write(module)
+			return
+		}
+		answer = runAnswer{Diagnostics: mistakes, Exit: -1}
 	case "fmt":
 		answer = format(source)
 	default:

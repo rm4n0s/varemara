@@ -124,13 +124,16 @@ func TestNeeds(t *testing.T) {
 	}
 }
 
-// TestPrograms lists the test programs, each once.
+// TestPrograms lists the test programs, each once, and without the library for a page.
 func TestPrograms(t *testing.T) {
 	list := Programs(t)
 	for _, name := range []string{"testdata/run/3.5-wrap", "examples/kernel"} {
 		if !slices.Contains(list, filepath.Join(Root(t), name)) {
 			t.Errorf("%s is not among the programs", name)
 		}
+	}
+	if slices.Contains(list, filepath.Join(Root(t), "examples", "web")) {
+		t.Error("examples/web is among the programs, and is a library for a page")
 	}
 	sorted := slices.Sorted(slices.Values(list))
 	if len(slices.Compact(sorted)) != len(list) {

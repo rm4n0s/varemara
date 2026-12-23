@@ -80,6 +80,7 @@ var knownTargets = []struct {
 	{"ios/arm64", false, nil, "a Mac with Xcode"},
 	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
 	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
+	{TargetPage, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{TargetFreestanding, true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
 }
 

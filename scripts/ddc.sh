@@ -144,7 +144,8 @@ export work letters keep
 if [ -n "$programs" ]; then
     names=$(grep -v '^$' "$programs")
 else
-    names=$( (cd testdata/run && ls -d -- */; cd "$root/examples" && ls -d -- */) | tr -d /)
+    # An example with an index.html is a library for a web page, for which neither way below is.
+    names=$( (cd testdata/run && ls -d -- */; cd "$root/examples" && for dir in */; do [ -f "$dir/index.html" ] || echo "$dir"; done) | tr -d /)
 fi
 if ! xargs -P "$jobs" -I{} bash -c 'set -uo pipefail; program {}' <<< "$names" > "$work/lines"; then
     echo "ddc.sh: a program was not looked at" >&2

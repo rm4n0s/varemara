@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Words</title>
+<style>
+body { font-family: sans-serif; max-width: 40em; margin: 2em auto; }
+textarea { width: 100%; height: 12em; }
+</style>
+</head>
+<body>
+<h1>Words</h1>
+<textarea id="text" aria-label="The text">The compiler writes a module, and the page calls the module.</textarea>
+<pre id="report"></pre>
+<script type="module">
+import { load } from './varemara.js';
+
+const response = await fetch('words.wasm');
+const words = await load(await response.arrayBuffer());
+
+function show() {
+  const { p, n } = words.bytes(document.getElementById('text').value);
+  const report = words.words_report(p, n);
+  document.getElementById('report').textContent = words.text(report, words.words_report_len());
+  words.vr_free(p);
+}
+
+document.getElementById('text').addEventListener('input', show);
+show();
+</script>
+</body>
+</html>

@@ -18,7 +18,7 @@ func TestParseTarget(t *testing.T) {
 		switch name {
 		case TargetFreestanding:
 			layer = LayerFreestanding
-		case TargetWasi:
+		case TargetWasi, TargetPage:
 			layer = LayerSys // the functions of the host
 		}
 		if got.String() != name || got.Layer != layer {
@@ -42,7 +42,7 @@ func TestParseTarget(t *testing.T) {
 // covers: VR-3292
 func TestTargetsThatAreNotBuilt(t *testing.T) {
 	for _, tt := range []struct{ target, backend string }{
-		{"android/arm64", ""}, {"android/arm64", BackendNative}, {"ios/arm64", BackendC}, {TargetWasi, BackendNative},
+		{"android/arm64", ""}, {"android/arm64", BackendNative}, {"ios/arm64", BackendC}, {TargetWasi, BackendNative}, {TargetPage, BackendNative},
 	} {
 		_, err := Build(Options{Dir: "../../testdata/run/3.4-hello", Output: filepath.Join(t.TempDir(), "app"), Target: tt.target, Backend: tt.backend})
 		if meta := wantError(t, err, TagNotImplemented, "Build.NotImplemented"); meta["target"] != tt.target {
@@ -67,11 +67,11 @@ ios-simulator/arm64: needs a Mac with Xcode
 		want  string
 	}{
 		{"every compiler", []string{"gcc", "clang", "aarch64-linux-gnu-gcc", "wasm-ld"},
-			"linux/amd64: native, through C (gcc, clang)\nlinux/arm64: native, through C (aarch64-linux-gnu-gcc with -cc, clang with -sysroot)\n" + others + "wasip1/wasm32: through C (clang with wasm-ld)\nfreestanding/amd64: native, through C (gcc, clang)\n"},
+			"linux/amd64: native, through C (gcc, clang)\nlinux/arm64: native, through C (aarch64-linux-gnu-gcc with -cc, clang with -sysroot)\n" + others + "wasip1/wasm32: through C (clang with wasm-ld)\njs/wasm32: through C (clang with wasm-ld)\nfreestanding/amd64: native, through C (gcc, clang)\n"},
 		{"clang alone", []string{"clang"},
-			"linux/amd64: native, through C (clang)\nlinux/arm64: native, through C (clang with -sysroot)\n" + others + "wasip1/wasm32: needs clang and wasm-ld\nfreestanding/amd64: native, through C (clang)\n"},
+			"linux/amd64: native, through C (clang)\nlinux/arm64: native, through C (clang with -sysroot)\n" + others + "wasip1/wasm32: needs clang and wasm-ld\njs/wasm32: needs clang and wasm-ld\nfreestanding/amd64: native, through C (clang)\n"},
 		{"none", nil,
-			"linux/amd64: native, needs a C compiler (gcc or clang) for a build through C\nlinux/arm64: native, needs clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C\n" + others + "wasip1/wasm32: needs clang and wasm-ld\nfreestanding/amd64: native, needs a C compiler (gcc or clang) for a build through C\n"},
+			"linux/amd64: native, needs a C compiler (gcc or clang) for a build through C\nlinux/arm64: native, needs clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C\n" + others + "wasip1/wasm32: needs clang and wasm-ld\njs/wasm32: needs clang and wasm-ld\nfreestanding/amd64: native, needs a C compiler (gcc or clang) for a build through C\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

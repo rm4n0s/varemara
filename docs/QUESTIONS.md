@@ -8744,3 +8744,20 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **Tests with a constant that an `int` of 32 bits does not hold were changed, not left out.** Where the number is the point of the test (a length of 2^32), the test does nothing with 32 bits, as Go's tests do; elsewhere the number is smaller, or has the type `int64`.
 
 **If you choose otherwise.** `std/testing/one.vare` and `cmd/varemara/testalone.go` are the two sides, `internal/e2e/testdata/wasm-skip.txt` is the list.
+
+## 1314. A module in a web page (2026-12-23, step 46.4)
+
+**The question.** The step gives the page four functions and says that everything else of the layer fails with `Unsupported`. It leaves open what a program sees of that, what `time.Sleep` does, which form a library has, and how the page hands a string over.
+
+**What I chose.**
+- **What a page does not have is refused with the error number `ENOSYS`,** as a socket is under WASI, and the packages make of it the tag that they have for a call that the system refuses: `os.Open` fails with `OpenFile.Failed`. A tag `Unsupported` of its own in every function of `os` would be one more word in each list `cant`, for every target, and only this one could make it. `exec.Cmd.Start` has the tag, as under WASI.
+- **`time.Sleep` works until the time has passed.** The page has one thread, and a function of a module cannot be left and entered again. A program that sleeps long belongs into a worker, as in the playground.
+- **`os.Args` is the name `js` alone,** and the environment is empty: the page has neither.
+- **A library is a module without `_start`,** built with `-lib shared`; `-lib static` is refused with `NotImplemented`, since no other tool links an archive of Varemara into a module. There is no header, because no C reads it. The same holds for `wasip1/wasm32`, whose hosts call `_initialize` too.
+- **A panic in a function of a library is thrown as an error of JavaScript** with the field `code`, and the module must not be called again after it: what it was doing is half done. `varemara.js` does not enforce that.
+- **`load` returns the exported functions as they are.** Numbers go in and out as numbers, those of 64 bits as a `BigInt`, and a string is what `text` and `bytes` make of its bytes. A string that `bytes` made is freed with `vr_free`.
+- **`varemara test` refuses the target** with `NoTestsInPage`: a test program gets its orders as arguments. The tests of the library run for `wasip1/wasm32`, which differs from a page in the layer of the runtime alone.
+- **`varemara run` works for the target** when there is `node`, which runs `varemara.js`: that is how the tests of this step run a page without a browser. No browser was used.
+- **The button of the playground runs the module in a worker,** and ends it after 10 seconds, so that a program that never ends does not stop the page.
+
+**If you choose otherwise.** `std/runtime/os_sys_js.vare` and `misc/wasm/varemara.js` are the two sides, `internal/build/wasm.go` the build.

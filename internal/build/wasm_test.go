@@ -107,3 +107,63 @@ console.log(WebAssembly.Module.imports(m).map((x) => x.module + '.' + x.name).so
 		t.Errorf("the module wants functions that it does not use: %s", lines[2])
 	}
 }
+
+// TestWasmExports: a program shows its functions with //vare:export beside _start, for
+// either host, and the build for a page leaves varemara.js beside the module.
+//
+// covers c: VR-3387 VR-3392
+func TestWasmExports(t *testing.T) {
+	findWasmClang(t)
+	for _, name := range []string{wasmLinker, "node"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skipf("there is no %s on this machine", name)
+		}
+	}
+	src := t.TempDir()
+	text := "package main\n\n//vare:export twice\nfunc twice(n int32) int32 { return 2 * n }\n\nfunc main() { println(4) }\n"
+	if err := os.WriteFile(filepath.Join(src, "main.vare"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ target, shows, files string }{
+		{TargetWasi, "memory _start twice", "x.wasm"},
+		{TargetPage, "memory _start vr_alloc vr_free twice", "varemara.js x.wasm"},
+	} {
+		dir := t.TempDir()
+		res, err := Build(Options{Dir: src, Output: filepath.Join(dir, "x.wasm"), Target: tt.target, Release: true})
+		if err != nil || res.Diags.Len() > 0 {
+			t.Fatalf("%s: %v, %d mistakes", tt.target, err, res.Diags.Len())
+		}
+		const look = `const m = new WebAssembly.Module(require('node:fs').readFileSync(process.argv[1]));
+console.log(WebAssembly.Module.exports(m).map((x) => x.name).join(' '));`
+		out, err := exec.Command("node", "--eval", look, "--", filepath.Join(dir, "x.wasm")).CombinedOutput()
+		if shows := strings.TrimSpace(string(out)); err != nil || shows != tt.shows {
+			t.Errorf("%s: the module shows %s (%v), want %s", tt.target, shows, err, tt.shows)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if got := strings.Join(names, " "); got != tt.files {
+			t.Errorf("%s: the build leaves %s, want %s", tt.target, got, tt.files)
+		}
+	}
+
+	// Where varemara.js cannot be written.
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "varemara.js"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Build(Options{Dir: src, Output: filepath.Join(dir, "x.wasm"), Target: TargetPage})
+	meta := wantError(t, err, TagHostWriteFailed, "linkModule.HostWriteFailed")
+	if meta["file"] != filepath.Join(dir, "varemara.js") {
+		t.Errorf("the metadata is %v", meta)
+	}
+	for _, target := range []string{TargetWasi, TargetPage} {
+		_, err := Build(Options{Dir: src, Output: filepath.Join(dir, "x.a"), Target: target, Lib: LibStatic})
+		wantError(t, err, TagNotImplemented, "Build.NotImplemented")
+	}
+}

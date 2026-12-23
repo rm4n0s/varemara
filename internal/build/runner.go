@@ -70,6 +70,11 @@ func (o *Options) FindRunner(command string, look func(string) (string, error)) 
 			return r, nil
 		}
 	}
+	if name == TargetPage {
+		if r, ok := pageRunner(look); ok {
+			return r, nil
+		}
+	}
 	for _, emulator := range emulators[name] {
 		path, err := look(emulator)
 		if err != nil {

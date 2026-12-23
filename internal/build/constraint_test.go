@@ -156,6 +156,7 @@ func TestKnownWords(t *testing.T) {
 		{targetOf("ios-simulator/arm64", LayerLibc), "darwin ios unix arm64 libc hosted wordsize64"},
 		{targetOf("freestanding/amd64", ""), "amd64 freestanding wordsize64"},
 		{targetOf("wasip1/wasm32", LayerSys), "wasip1 wasm32 sys hosted wordsize32"},
+		{targetOf("js/wasm32", LayerSys), "js wasm32 sys hosted wordsize32"},
 		{Target{System: "linux", Processor: "amd64", Layer: LayerSys, Tags: []string{"mine", "linux"}, Test: true}, "linux unix amd64 sys hosted test wordsize64 mine"},
 	} {
 		var got []string

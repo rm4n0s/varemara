@@ -2,20 +2,28 @@ package build
 
 import (
 	_ "embed"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/misc/wasm"
 )
 
 // A module of WebAssembly (SPEC §23.1): it is built through C by clang and linked
 // by wasm-ld, without a C library.
 
-// TargetWasi is the target of a module for a runtime with WASI preview 1.
-const TargetWasi = "wasip1/wasm32"
+const (
+	// TargetWasi is the target of a module for a runtime with WASI preview 1.
+	TargetWasi = "wasip1/wasm32"
+	// TargetPage is the target of a module for a web page.
+	TargetPage = "js/wasm32"
+)
 
 // wasmProcessor is the processor of the targets of WebAssembly.
 const wasmProcessor = "wasm32"
@@ -83,12 +91,58 @@ func linksWasm(cc Compiler) bool {
 	return err == nil
 }
 
-// wasmLinkFlags are what clang hands to wasm-ld. The stack lies below the data, so
-// one that overflows is a fault of the module and not changed data. The last page of
-// what 32 bits can name is left out: no block then ends at the address 0.
+// linkModule makes the module of the C files, with the flags for the C compiler. It
+// shows its memory, the functions of the program with //vare:export, and the one that
+// the host starts it with: _start for a program, _initialize for a library (SPEC
+// §23.3). For a page it returns varemara.js, which is to stand beside it, and has its
+// name when the module has its own (Output.Commit). It fails with CCFailed and
+// HostWriteFailed.
+func linkModule(opts Options, cc Compiler, work string, flags, srcs []string, pkgs []*Package) (*Output, error) {
+	flags = append(slices.Clone(flags), wasmLinkFlags()...)
+	show := []string{}
+	if opts.Lib != "" {
+		flags = append(flags, "-Wl,--no-entry")
+		show = append(show, wasmInitialize)
+	} else {
+		flags = append(flags, "-Wl,--entry=_start")
+	}
+	page := opts.Target == TargetPage
+	if page {
+		show = append(show, "vr_alloc", "vr_free") // std/runtime/os_sys_js.vare
+	}
+	if !opts.Test {
+		for _, fn := range exportedFuncs(pkgs) {
+			show = append(show, fn.Export())
+		}
+	}
+	for _, name := range show {
+		flags = append(flags, "-Wl,--export="+name)
+	}
+	if err := RunCC(opts.context(), work, cc, flags, srcs, opts.out.Temp, work); err != nil || !page {
+		return nil, err
+	}
+	host := NewOutput(filepath.Join(filepath.Dir(opts.Output), wasm.HostName))
+	if info, err := os.Lstat(host.Name); err == nil && info.IsDir() {
+		return host, errors.New(TagHostWriteFailed, "the script for the page has the name of a directory", "file", host.Name)
+	}
+	opts.made.keep(host.Name)
+	return host, host.create(TagHostWriteFailed, 0o644, func(w io.Writer) error {
+		_, err := io.WriteString(w, wasm.Host)
+		return err
+	})
+}
+
+// wasmInitialize is the function that a host calls once for a module without _start,
+// before any other: the start of a library (std/runtime/os_sys_wasip1.vare,
+// os_sys_js.vare). Runtimes with WASI know the name.
+const wasmInitialize = "_initialize"
+
+// wasmLinkFlags are what clang hands to wasm-ld for every module. The stack lies below
+// the data, so one that overflows is a fault of the module and not changed data. The
+// last page of what 32 bits can name is left out: no block then ends at the address 0.
 func wasmLinkFlags() []string {
 	return []string{
-		"-Wl,-z,stack-size=" + strconv.Itoa(wasmStack), "-Wl,--stack-first", "-Wl,--entry=_start",
+		"-Wl,-z,stack-size=" + strconv.Itoa(wasmStack), "-Wl,--stack-first",
 		"-Wl,--max-memory=" + strconv.FormatInt(1<<32-1<<16, 10),
 	}
 }
@@ -128,6 +182,25 @@ func HostDirs() []string {
 // Linux gives a process.
 const nodeStack = "--stack-size=4000"
 
+// pageTail runs a program for a page in node, behind the text of varemara.js: with the
+// streams of the process, and its exit code.
+const pageTail = `
+import { readFile } from 'node:fs/promises';
+import { writeSync } from 'node:fs';
+const write = (fd, bytes) => { for (let n = 0; n < bytes.length;) n += writeSync(fd, bytes, n); };
+process.exitCode = await run(await readFile(process.argv[1]), { write });
+`
+
+// pageRunner returns what runs a program for a page without one: node, which has what
+// varemara.js asks of a browser.
+func pageRunner(look func(string) (string, error)) (Runner, bool) {
+	path, err := look("node")
+	if err != nil {
+		return Runner{}, false
+	}
+	return Runner{Command: []string{path, nodeStack, "--input-type=module", "--eval", wasm.Host + pageTail, "--"}}, true
+}
+
 // wasiRunner returns what runs a module for WASI: wasmtime, and else node with
 // wasiScript. look finds a program, as exec.LookPath does.
 func wasiRunner(look func(string) (string, error)) (Runner, bool) {
@@ -146,6 +219,10 @@ func wasiRunner(look func(string) (string, error)) (Runner, bool) {
 	}
 	return Runner{}, false
 }
+
+// TagHostWriteFailed is the tag of the error of Build when varemara.js cannot be
+// written beside the module of a page.
+const TagHostWriteFailed = "HostWriteFailed"
 
 // TagNoWasmLinker is the tag of the error of Build for a target of WebAssembly on a
 // machine without wasm-ld.

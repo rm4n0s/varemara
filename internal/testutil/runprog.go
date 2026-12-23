@@ -538,6 +538,13 @@ func Native() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 // has no file "skip-native".
 func NativeFor(dir string) bool { return Variant{Name: "native", Native: true}.For(dir) }
 
+// IsPage reports whether the example in dir is a library for a web page (SPEC §23.3):
+// it has an index.html. It has no main, and its script run.sh alone builds it.
+func IsPage(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "index.html"))
+	return err == nil
+}
+
 // BuildProgram builds the program in dir with the compiler at the path given,
 // the flags of the program (its file "flags") and the flags given, and returns
 // the path of the program that it wrote. The cache is not used. A program that

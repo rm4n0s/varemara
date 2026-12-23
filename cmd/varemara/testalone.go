@@ -120,3 +120,6 @@ func runAlone(start testStarter, args []string, stdout io.Writer) (int, error) {
 // tagNotAlone is the tag of a flag of "varemara test" that a target with a program
 // for each test does not have.
 const tagNotAlone = "NotAlone"
+
+// tagNoTestsInPage is the tag of "varemara test" for the target of a web page.
+const tagNoTestsInPage = "NoTestsInPage"

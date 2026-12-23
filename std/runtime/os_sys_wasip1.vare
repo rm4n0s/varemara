@@ -228,13 +228,26 @@ const (
 
 // The start of the program.
 
-// wasiStart is what the host calls. It puts the arguments and the environment into
-// one block, the way that the kernel of Linux hands them over (envAt), and starts
-// the program.
+// wasiStart is what the host calls for a program.
 //
 //vare:export _start
 //vare:startup
-func wasiStart() {
+func wasiStart() { rt0(wasiLists()) }
+
+// wasiInitialize is what the host calls first for a library (SPEC §23.3): it has the
+// environment, and no arguments.
+//
+//vare:export _initialize
+//vare:startup
+func wasiInitialize() {
+	count, block := wasiLists()
+	libraryStart(-1, unsafe.Add(block, uintptr(count+1)*unsafe.Sizeof(uintptr(0))))
+}
+
+// wasiLists asks the host for the arguments and the environment, and puts them into one
+// block, the way that the kernel of Linux hands them over (envAt). It returns the number
+// of the arguments and the block, which starts with the pointers to them.
+func wasiLists() (int32, unsafe.Pointer) {
 	var argCount, argSize, envCount, envSize uint32
 	wasiArgsSizesGet(&argCount, &argSize)
 	wasiEnvironSizesGet(&envCount, &envSize)
@@ -248,7 +261,7 @@ func wasiStart() {
 	text := unsafe.Add(block, lists)
 	wasiArgsGet(block, text)
 	wasiEnvironGet(env, unsafe.Add(text, argSize))
-	rt0(int32(argCount), block)
+	return int32(argCount), block
 }
 
 func hostExit(code int32) { wasiProcExit(code) }

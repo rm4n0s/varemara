@@ -1,0 +1,204 @@
+package runtime
+
+import "unsafe"
+
+// The layer to the system (SPEC §16.6) for a module in a web page (SPEC §23.1): the
+// four functions that misc/wasm/varemara.js gives it. A page has a clock, random
+// bytes and a place for text, and no files, no arguments and no environment. What it
+// has not returns ENOSYS, from which a package makes its tag for a call that the
+// system refuses.
+
+// jsWrite hands n bytes to the page: 1 is its standard output, 2 the one for errors.
+//
+//vare:import varemara write
+//vare:stack 0
+func jsWrite(fd int32, p *byte, n int32)
+
+// jsNow is the time since 1970, in milliseconds.
+//
+//vare:import varemara now
+//vare:stack 0
+func jsNow() float64
+
+// jsRandom fills the n bytes at p with random ones.
+//
+//vare:import varemara random
+//vare:stack 0
+func jsRandom(p *byte, n int32)
+
+// jsExit ends the program: the page leaves the module, and the call does not return.
+//
+//vare:import varemara exit
+//vare:stack 0
+func jsExit(code int32)
+
+// jsArgs is the list of the arguments, the name of the program alone, and behind the nil
+// at its end the empty one of the environment.
+var jsArgs [3]*byte
+
+// jsStart is what run of varemara.js calls.
+//
+//vare:export _start
+//vare:startup
+func jsStart() {
+	jsArgs[0] = unsafe.StringData("js\x00")
+	rt0(1, unsafe.Pointer(&jsArgs))
+}
+
+// jsInitialize is what load of varemara.js calls for a library (SPEC §23.3): there are
+// no arguments, and the list of the environment is empty.
+//
+//vare:export _initialize
+//vare:startup
+func jsInitialize() { libraryStart(-1, unsafe.Pointer(&jsArgs)) }
+
+// jsAlloc returns n bytes of the heap, in which the page puts what it hands over, at
+// a multiple of 16; nil when there is no memory.
+//
+//vare:export vr_alloc
+func jsAlloc(n int32) *byte {
+	if n < 0 {
+		return nil
+	}
+	return (*byte)(osAlloc(uintptr(n), 16))
+}
+
+// jsFree gives back what jsAlloc returned.
+//
+//vare:export vr_free
+func jsFree(p *byte) {
+	if p != nil {
+		osFree(unsafe.Pointer(p))
+	}
+}
+
+// hostInit has nothing to ask.
+//
+//vare:startup
+func hostInit() {}
+
+func hostExit(code int32) { jsExit(code) }
+
+// The streams.
+
+// osRead finds the standard input at its end: a page has none.
+func osRead(fd int32, p unsafe.Pointer, n int) (int, int) {
+	if fd == 0 {
+		return 0, 0
+	}
+	return 0, EBADF
+}
+
+func osWriteSome(fd int32, p unsafe.Pointer, n int) (int, int) {
+	if fd != 1 && fd != 2 {
+		return 0, EBADF
+	}
+	jsWrite(fd, (*byte)(p), int32(n))
+	return n, 0
+}
+
+// The files.
+
+func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) { return -1, ENOSYS }
+
+func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err int) {
+	return -1, ENOSYS
+}
+
+func osClose(fd int32) int { return ENOSYS }
+
+func osPread(fd int32, p unsafe.Pointer, n int, off int64) (int, int) { return 0, ENOSYS }
+
+func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) { return 0, ENOSYS }
+
+func osSeek(fd int32, off int64, whence int32) (int64, int) { return 0, ENOSYS }
+
+func osStat(path *byte, follow bool, st *FileStat) int { return ENOSYS }
+
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int { return ENOSYS }
+
+func osFstat(fd int32, st *FileStat) int { return ENOSYS }
+
+func osMkdir(path *byte, perm uint32) int { return ENOSYS }
+
+func osRmdir(path *byte) int { return ENOSYS }
+
+func osUnlink(path *byte) int { return ENOSYS }
+
+func osMkdirat(dirfd int32, path *byte, perm uint32) int { return ENOSYS }
+
+func osUnlinkat(dirfd int32, path *byte, dir bool) int { return ENOSYS }
+
+func osRename(from, to *byte) int { return ENOSYS }
+
+func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int { return ENOSYS }
+
+func osSymlink(target, link *byte) int { return ENOSYS }
+
+func osSymlinkat(target *byte, dirfd int32, link *byte) int { return ENOSYS }
+
+func osLink(from, to *byte) int { return ENOSYS }
+
+func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int { return ENOSYS }
+
+func osReadlink(path, buf *byte, n int) (int, int) { return 0, ENOSYS }
+
+func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) { return 0, ENOSYS }
+
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) { return 0, ENOSYS }
+
+// DirentAt reads the entry of a directory at the byte at of buf: there is none.
+func DirentAt(buf []byte, at int) (d Dirent, next int) { return Dirent{}, len(buf) }
+
+func osGetcwd(buf *byte, n int) (int, int) { return 0, ENOSYS }
+
+func osChdir(path *byte) int { return ENOSYS }
+
+func osFchdir(fd int32) int { return ENOSYS }
+
+func osFtruncate(fd int32, size int64) int { return ENOSYS }
+
+func osTruncate(path *byte, size int64) int { return ENOSYS }
+
+func osFsync(fd int32) int { return ENOSYS }
+
+func osChmod(path *byte, mode uint32) int { return ENOSYS }
+
+func osFchmod(fd int32, mode uint32) int { return ENOSYS }
+
+func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int { return ENOSYS }
+
+func osChown(path *byte, uid, gid int32, follow bool) int { return ENOSYS }
+
+func osFchown(fd, uid, gid int32) int { return ENOSYS }
+
+func osFchownat(dirfd int32, path *byte, uid, gid int32, follow bool) int { return ENOSYS }
+
+func osExecutable(path *byte) int { return ENOSYS }
+
+func osUtimes(path *byte, times *[4]int64) int { return ENOSYS }
+
+func osUtimensat(dirfd int32, path *byte, times *[4]int64, follow bool) int { return ENOSYS }
+
+// The clock and random bytes.
+
+func osNow() (sec int64, nsec int32) {
+	ms := jsNow()
+	sec = int64(ms / 1000)
+	return sec, int32((ms - float64(sec)*1000) * 1e6)
+}
+
+func osNanotime() int64 { return int64(jsNow() * 1e6) }
+
+// osSleep asks for the time until it has come: a module cannot let the page go on in
+// the middle of a function.
+func osSleep(ns int64) {
+	start := osNanotime()
+	for osNanotime()-start < ns {
+	}
+}
+
+func osGetrandom(p unsafe.Pointer, n int, flags uint32) (int, int) {
+	jsRandom((*byte)(p), int32(n))
+	return n, 0
+}

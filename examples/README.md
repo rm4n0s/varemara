@@ -16,6 +16,7 @@ The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs t
 | [`routes-errors`](routes-errors) | The checked routes of errors: a route that a test executes and does not assert, and the line that asserts it | 28 |
 | [`routes-events`](routes-events) | The checked routes of outcomes: a tree that a test makes, workers that are joined, a cleanup that is checked | 28 |
 | [`http`](http) | A server with three routes and a client that calls it over TLS | |
+| [`web`](web) | A web page that calls a library, built for WebAssembly | 23.1, 23.3 |
 | [`simd-sum`](simd-sum) | The sum of many numbers with vectors | 5.4 |
 | [`simd-find`](simd-find) | A byte in a file with vectors | 5.4 |
 | [`simd-gray`](simd-gray) | A picture to grey with vectors | 5.4 |

@@ -143,7 +143,7 @@ func writeTables(t *testing.T, library string) string {
 func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflags []string, away *other) {
 	t.Helper()
 	out := t.TempDir()
-	library := filepath.Join(out, build.LibraryOutput(kind, name))
+	library := filepath.Join(out, build.LibraryOutput(kind, name, ""))
 	cmd := exec.Command(compiler, append(append([]string{"build", "-lib", kind, "-o", library}, flags...), "./"+name)...)
 	cmd.Dir, cmd.Env = dir, testutil.CompilerEnv(compiler)
 	if text, err := cmd.CombinedOutput(); err != nil {

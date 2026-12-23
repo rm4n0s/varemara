@@ -32,7 +32,7 @@ func (g *generator) comesBack(f *lower.Func) string {
 func neverReturn(funcs []*lower.Func, body func(*lower.Func) []lower.Stmt) map[*lower.Func]bool {
 	never := map[*lower.Func]bool{}
 	for _, f := range funcs {
-		if endsProgram[f.Extern] && !f.HasBody {
+		if endsProgram[f.Extern] && f.Module == "" && !f.HasBody { // the exit of a page is no function of C
 			never[f] = true
 		}
 	}

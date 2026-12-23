@@ -21,7 +21,7 @@ func TestLibraryNames(t *testing.T) {
 		{"", "", "lib/tally", "lib/tally.h"},
 	} {
 		if tt.kind != "" {
-			if got := LibraryOutput(tt.kind, tt.name); got != tt.output {
+			if got := LibraryOutput(tt.kind, tt.name, ""); got != tt.output {
 				t.Errorf("the %s library of %s is %s, want %s", tt.kind, tt.name, got, tt.output)
 			}
 		}
@@ -125,7 +125,7 @@ func TestHeaderFlags(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "main.vare", "//vare:link -lm\npackage main\n\n//vare:extern sqrt\nfunc sqrt(x float64) float64\n\n//vare:export root\nfunc root(x float64) float64 { return sqrt(x) }\n")
 	for _, tt := range []struct{ kind, link string }{{LibStatic, "/* Link with: -lm */\n"}, {LibShared, ""}} {
-		output := filepath.Join(t.TempDir(), LibraryOutput(tt.kind, "root"))
+		output := filepath.Join(t.TempDir(), LibraryOutput(tt.kind, "root", ""))
 		res, err := Build(Options{Dir: dir, Output: output, Lib: tt.kind, Backend: BackendC})
 		if err != nil {
 			t.Fatal(err)
@@ -165,7 +165,7 @@ func TestLibraryInProfile(t *testing.T) {
 				nativeOnly(t)
 			}
 			work := t.TempDir()
-			res, err := Build(Options{Dir: dir, Output: filepath.Join(work, LibraryOutput(tt.kind, "half")), Lib: tt.kind, Backend: tt.backend, Profile: "safety", StackLimit: 1 << 20, Flow: filepath.Join(work, "flow.json")})
+			res, err := Build(Options{Dir: dir, Output: filepath.Join(work, LibraryOutput(tt.kind, "half", "")), Lib: tt.kind, Backend: tt.backend, Profile: "safety", StackLimit: 1 << 20, Flow: filepath.Join(work, "flow.json")})
 			if err != nil {
 				t.Fatal(err)
 			}

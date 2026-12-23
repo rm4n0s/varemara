@@ -34,8 +34,19 @@ const (
 // LibraryKinds returns the values of -lib.
 func LibraryKinds() []string { return []string{LibStatic, LibShared} }
 
-// LibraryOutput returns the name of the file of a library called name.
-func LibraryOutput(kind, name string) string {
+// ProgramOutput returns the name of the file of a program called name, for the target.
+func ProgramOutput(name, target string) string {
+	if targetOf(target, "").isWasm() {
+		return name + ".wasm"
+	}
+	return name
+}
+
+// LibraryOutput returns the name of the file of a library called name, for the target.
+func LibraryOutput(kind, name, target string) string {
+	if targetOf(target, "").isWasm() {
+		return name + ".wasm"
+	}
 	if kind == LibStatic {
 		return "lib" + name + ".a"
 	}
