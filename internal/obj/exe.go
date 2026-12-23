@@ -219,6 +219,12 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 // kernel.
 func IsNote(name string) bool { return strings.HasPrefix(name, ".note.") }
 
+// IsBSS reports whether a section with the name given starts as zero and has no
+// bytes in a file: .bss, and the parts of it, as .bss.stack.
+func IsBSS(name string) bool {
+	return name == BSS.String() || strings.HasPrefix(name, BSS.String()+".")
+}
+
 // TagExeWriteFailed is the tag of the error of an executable that cannot be
 // written.
 const TagExeWriteFailed = "ExeWriteFailed"

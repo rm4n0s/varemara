@@ -526,11 +526,11 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/vex.go#125` | `0 to 1` | A symbol has no registers beside it, or in 32-bit code ones below 8, whose fourth bit is 0 |
 | `internal/native/native.go#6` | `0 to 1` | GOMAXPROCS(1) returns the same number; the compiler works on one processor from then on, and what it writes does not depend on that |
 | `internal/native/native.go#12` | `0 to 1` | The generator writes no function there, only its buffer is used |
-| `internal/native/native.go#130` | `returns zero values` | The values are the zero values already |
-| `internal/native/native.go#136` | `without the statement` | The sections in front are only for an image, whose .text and .rodata start on a page |
-| `internal/native/native.go#218` | `1 to 0` | Every type has an alignment of 1 or more |
-| `internal/native/native.go#259` | `the condition is false` | A start value that is nil has nothing to write |
-| `internal/native/native.go#261` | `without the statement` | A start value that is nil has nothing to write |
+| `internal/native/native.go#129` | `returns zero values` | The values are the zero values already |
+| `internal/native/native.go#135` | `without the statement` | The sections in front are only for an image, whose .text and .rodata start on a page |
+| `internal/native/native.go#217` | `1 to 0` | Every type has an alignment of 1 or more |
+| `internal/native/native.go#258` | `the condition is false` | A start value that is nil has nothing to write |
+| `internal/native/native.go#260` | `without the statement` | A start value that is nil has nothing to write |
 | `internal/native/object.go#6` | `the condition is false` | Without an entry the code that asks the processor is always the same, and it has no mistake |
 | `internal/native/object.go#8` | `returns zero values` | Without an entry the code that asks the processor is always the same, and it has no mistake |
 | `internal/native/object.go#50` | `returns zero values` | The values are the zero values already |

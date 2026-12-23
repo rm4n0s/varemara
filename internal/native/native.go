@@ -291,7 +291,7 @@ func sectionOf(s asm.Section) obj.Section {
 	switch {
 	case s.Name == obj.ROData.String():
 		return obj.ROData
-	case s.Name == obj.BSS.String():
+	case obj.IsBSS(s.Name):
 		return obj.BSS
 	case s.Code || s.Name == obj.Text.String():
 		return obj.Text

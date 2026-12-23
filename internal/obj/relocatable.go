@@ -3,7 +3,6 @@ package obj
 import (
 	"io"
 	"slices"
-	"strings"
 
 	"github.com/rm4n0s/errors"
 
@@ -107,7 +106,7 @@ func WriteObject(w io.Writer, u *Unit) error {
 		}
 		align := max(s.Align, 1)
 		head := section{name: heads.add(s.Name), kind: shtProgBits, flags: flags, align: align, size: uint64(len(s.Data))}
-		if s.Data == nil && s.Zeros > 0 || strings.HasPrefix(s.Name, BSS.String()) {
+		if s.Data == nil && s.Zeros > 0 || IsBSS(s.Name) {
 			head.kind, head.size = shtNoBits, s.Zeros
 		} else if IsNote(s.Name) {
 			head.kind = shtNote
