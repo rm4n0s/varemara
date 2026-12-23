@@ -17,9 +17,10 @@ var wasmBodies = map[string]string{
 
 // fromHost reports whether f is a function of the host of a module
 // (//vare:import, SPEC §14.6) or one of wasmBodies: neither has a name that the
-// linker looks for.
-func fromHost(f *lower.Func) bool {
-	return f.Module != "" || wasmBodies[f.Extern] != ""
+// linker looks for. In a program for Windows a function with //vare:import is one of
+// a library, which the linker finds by its name.
+func (g *generator) fromHost(f *lower.Func) bool {
+	return g.module && f.Module != "" || wasmBodies[f.Extern] != ""
 }
 
 // hostFunc writes the declaration of a function of fromHost: with clang's

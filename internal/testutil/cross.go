@@ -39,12 +39,14 @@ type crossMachine struct {
 	sysroot string // the variable of the environment with a sysroot for clang; "" when the target has none
 	cc      string // the variable with the command of a cross compiler
 	triple  string // the target as clang names it
+	own     string // the cross compiler that is used without either, for a target that has one of its own
 }
 
 // crossMachines are the machines of CrossVariants.
 var crossMachines = []crossMachine{
-	{arm64Target, "arm64", build.SysrootVariable, crossCompilerVar, "aarch64-linux-gnu"},
-	{riscv64Target, "riscv64", build.SysrootVariableRISCV64, crossCompilerVarRISCV64, "riscv64-linux-gnu"},
+	{arm64Target, "arm64", build.SysrootVariable, crossCompilerVar, "aarch64-linux-gnu", ""},
+	{riscv64Target, "riscv64", build.SysrootVariableRISCV64, crossCompilerVarRISCV64, "riscv64-linux-gnu", ""},
+	{windowsTarget, "windows", "", "VAREMARA_CC_WINDOWS", "x86_64-w64-windows-gnu", mingwCC},
 }
 
 // skipTargetsFile says of a test program which systems and processors it is not
@@ -71,7 +73,8 @@ func crossMachineOf(t testing.TB, target string) crossMachine {
 
 // compiler returns the flags with which "varemara build" finds a C compiler for
 // the machine, and a word for it, "clang" for the one of a sysroot or "cc" for
-// the one that the variable names; "" and a reason when there is none.
+// the one that the variable names or that the target has of its own; "" and a reason
+// when there is none.
 func (m crossMachine) compiler() (word string, flags []string, why string) {
 	if m.sysroot != "" && os.Getenv(m.sysroot) != "" {
 		if _, err := exec.LookPath("clang"); err != nil {
@@ -81,6 +84,12 @@ func (m crossMachine) compiler() (word string, flags []string, why string) {
 	}
 	if cc := os.Getenv(m.cc); cc != "" {
 		return "cc", []string{"-cc", cc}, ""
+	}
+	if m.own != "" {
+		if _, err := exec.LookPath(m.own); err != nil {
+			return "", nil, "the C compiler " + m.own + " is not installed"
+		}
+		return "cc", []string{"-cc", m.own}, ""
 	}
 	return "", nil, "neither " + m.sysroot + " nor " + m.cc + " is set"
 }
@@ -103,11 +112,10 @@ func CrossC(t testing.TB, target string) (command []string, shared bool) {
 
 // CrossVariants returns the ways in which every test program is also built for
 // another machine through C, to be run by its emulator: for each of crossMachines
-// "clang-<machine>", when its variable names a sysroot (VAREMARA_SYSROOT_ARM64,
-// VAREMARA_SYSROOT_RISCV64),
-// or "cc-<machine>", when one names a cross compiler (VAREMARA_CC_ARM64,
-// VAREMARA_CC_RISCV64), and one with
-// "-nosimd" behind it for the programs with vectors (Variants). Without either, and
+// "clang-<machine>" uses the sysroot set by VAREMARA_SYSROOT_ARM64 or
+// VAREMARA_SYSROOT_RISCV64. "cc-<machine>" uses a named cross compiler or
+// the MinGW-w64 compiler for Windows when installed. Builds with vectors also
+// have a variant with "-nosimd" (Variants). Without a compiler and
 // without the emulator, there is none, with a note in the log of the test. The
 // machine itself has none: Variants builds for it. With targets, only the variants
 // for those are returned.
@@ -128,6 +136,12 @@ func CrossVariants(t testing.TB, targets ...string) []Variant {
 			continue
 		}
 		v := Variant{Name: word + "-" + m.short, Flags: append([]string{"-backend", "c", "-target", m.target}, flags...), Target: m.target}
+		if m.target == windowsTarget {
+			if v.Env, why = wineEnv(t); why != "" {
+				t.Logf("the test programs are not built for %s: %s", m.target, why)
+				continue
+			}
+		}
 		list = append(list, v, withoutVectors(v))
 	}
 	return list

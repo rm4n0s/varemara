@@ -22,11 +22,11 @@ var everyEnding = []string{
 	"a.vare", "a_libc.vare", "a_sys.vare", "a_hosted.vare", "a_freestanding.vare",
 	"b_linux.vare", "b_android.vare", "b_darwin.vare", "b_ios.vare",
 	"c_amd64.vare", "c_arm64.vare", "c_riscv64.vare",
-	"d_libc_linux.vare", "d_libc_android.vare", "d_sys_linux_amd64.vare", "d_sys_linux_arm64.vare", "d_linux_arm64.vare", "d_libc_darwin.vare", "d_hosted_ios_arm64.vare",
+	"d_libc_linux.vare", "d_libc_android.vare", "d_sys_linux_amd64.vare", "d_sys_linux_arm64.vare", "d_linux_arm64.vare", "d_libc_darwin.vare", "d_hosted_ios_arm64.vare", "d_libc_windows.vare",
 	"e_test.vare", "e_linux_test.vare", "e_sys_darwin_test.vare",
 	"f_amd64.s", "f_sys_linux_amd64.s", "f_libc_amd64.s", "f_arm64.s", "f_sys_linux_riscv64.s",
 	// No ending: a word that is not one, the whole name, and an ending that stands before such a word.
-	"g_unix.vare", "linux.vare", "sys_linux.vare", "g_linux_x.vare", "g_plan9.vare", "g_windows.vare", "g.c", "g_linux.h", "notes_linux.txt",
+	"g_unix.vare", "linux.vare", "sys_linux.vare", "g_linux_x.vare", "g_plan9.vare", "b_windows.vare", "windows.vare", "g.c", "g_linux.h", "notes_linux.txt",
 }
 
 // TestTargetFiles checks which files of a directory belong to a build for each target, by the endings of their names.
@@ -43,7 +43,7 @@ func TestTargetFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	always := "a g_linux_x g_plan9 g_unix g_windows linux"
+	always := "a g_linux_x g_plan9 g_unix linux windows"
 	tests := []struct {
 		target, layer string
 		want          string // the source files besides those of always, without .vare
@@ -62,6 +62,7 @@ func TestTargetFiles(t *testing.T) {
 		{"ios-simulator/arm64", LayerLibc, "a_hosted a_libc b_darwin b_ios c_arm64 d_hosted_ios_arm64 d_libc_darwin", "e", "f_arm64"},
 		{"linux/riscv64", LayerLibc, "a_hosted a_libc b_linux c_riscv64 d_libc_linux sys_linux", "e_linux e", ""},
 		{"linux/riscv64", LayerSys, "a_hosted a_sys b_linux c_riscv64 sys_linux", "e_linux e", "f_sys_linux_riscv64"},
+		{"windows/amd64", LayerLibc, "a_hosted a_libc b_windows c_amd64 d_libc_windows", "e", "f_amd64 f_libc_amd64"},
 		{"freestanding/amd64", "", "a_freestanding c_amd64", "e", "f_amd64"},
 		// The layer alone says it too.
 		{"linux/amd64", LayerFreestanding, "a_freestanding c_amd64", "e", "f_amd64"},
@@ -111,6 +112,8 @@ func TestWrongNames(t *testing.T) {
 		{"a_libc_sys.vare", "two layers, _libc and _sys"},
 		{"a_linux_linux.vare", "two systems, _linux and _linux"},
 		{"a_android_linux_arm64.vare", "two systems, _android and _linux"},
+		{"a_windows_libc.vare", "the ending _windows before _libc"},
+		{"a_linux_windows.vare", "two systems, _linux and _windows"},
 		{"a_sys_amd64_arm64.vare", "two processors, _amd64 and _arm64"},
 		{"a_linux_hosted_test.vare", "the ending _linux before _hosted"},
 	}

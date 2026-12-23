@@ -34,11 +34,12 @@ func (r Runner) Opens(dirs ...string) Runner {
 	return r
 }
 
-// emulators has the programs that run those of another processor, for each
-// target: the first one that the machine has.
+// emulators has the programs that run those of another processor or system, for
+// each target: the first one that the machine has.
 var emulators = map[string][]string{
-	crossTarget: {"qemu-aarch64-static", "qemu-aarch64"},
-	riscvTarget: {"qemu-riscv64-static", "qemu-riscv64"},
+	crossTarget:   {"qemu-aarch64-static", "qemu-aarch64"},
+	riscvTarget:   {"qemu-riscv64-static", "qemu-riscv64"},
+	windowsTarget: {"wine", "wine64"},
 }
 
 // emulatorPrefix is the variable in which QEMU gets the directory that has the

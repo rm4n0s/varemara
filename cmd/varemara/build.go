@@ -508,7 +508,7 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) (int, 
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	opts.Output, opts.Context = filepath.Join(work, "program"), ctx
+	opts.Output, opts.Context = filepath.Join(work, build.ProgramOutput("program", opts.Target)), ctx
 	if _, code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
 		return code, err
 	}

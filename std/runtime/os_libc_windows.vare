@@ -1,0 +1,120 @@
+package runtime
+
+import "unsafe"
+
+// The layer to the system of a program for Windows (SPEC §16.6, §23.2): the
+// functions osXxx and memXxx that the rest of the runtime uses, over the functions
+// of the libraries of Windows, which //vare:import declares (SPEC §14.6), and over
+// nothing of a C library. The other files that end in _libc_windows have the rest
+// of the layer: memory, threads, clocks, files, processes, sockets. What Windows
+// calls a BOOL is an int32 here, a DWORD a uint32, and a HANDLE a uintptr.
+//
+// A file descriptor is a handle of Windows cut to 32 bits, which Windows allows (a
+// handle has no more, also in a program of 64 bits); 0, 1 and 2 are the three
+// streams of the program, whose handles are asked for when they are used. No other
+// handle is 0, 1 or 2: a handle is a multiple of 4.
+
+//vare:import kernel32.dll GetLastError
+func winGetLastError() uint32
+
+//vare:import kernel32.dll GetStdHandle
+func winGetStdHandle(which uint32) uintptr
+
+// vet:borrow done
+//
+//vare:import kernel32.dll WriteFile
+func winWriteFile(h uintptr, p unsafe.Pointer, n uint32, done *uint32, overlapped unsafe.Pointer) int32
+
+//vare:import kernel32.dll ExitProcess
+func winExitProcess(code uint32)
+
+//vare:import ntdll.dll RtlMoveMemory
+func ntMoveMemory(dst, src unsafe.Pointer, n uintptr)
+
+//vare:import ntdll.dll RtlZeroMemory
+func ntZeroMemory(p unsafe.Pointer, n uintptr)
+
+//vare:import ntdll.dll RtlCompareMemory
+func ntCompareMemory(a, b unsafe.Pointer, n uintptr) uintptr
+
+// errno returns the error number of the call that just failed on this thread.
+func errno() int { return int(winGetLastError()) }
+
+// handleOf returns the handle of a file descriptor.
+func handleOf(fd int32) uintptr {
+	if fd >= 0 && fd <= 2 {
+		// STD_INPUT_HANDLE is -10, STD_OUTPUT_HANDLE -11, STD_ERROR_HANDLE -12.
+		return winGetStdHandle(uint32(-10 - fd))
+	}
+	return uintptr(int64(fd))
+}
+
+// osWrite writes the n bytes at p to the file descriptor fd. What cannot
+// be written is dropped: there is nobody to tell.
+func osWrite(fd int32, p unsafe.Pointer, n int) {
+	for n > 0 {
+		part := uint32(min(n, 1<<30))
+		var done uint32
+		if winWriteFile(handleOf(fd), p, part, &done, nil) == 0 || done == 0 {
+			return
+		}
+		p = unsafe.Add(p, done)
+		n -= int(done)
+	}
+}
+
+// osExit ends the program with the exit code given, after the profile of the
+// counters of statements (cover_hosted.vare). It does not return.
+func osExit(code int32) {
+	sayStack()
+	coverEnd()
+	winExitProcess(uint32(code))
+}
+
+// osExitNow ends the program at once with the exit code given (SPEC §7). On
+// Windows it is osExit: nothing of a C library is there to be left out.
+func osExitNow(code int32) { osExit(code) }
+
+// JumpSave notes where its caller stands and returns 0; after a Jump
+// with buf it returns again, with the value that Jump was given
+// (jump.vare, jump_windows_amd64.s).
+//
+// vet:borrow buf
+//
+//vare:extern vr_jump_save
+func JumpSave(buf *JumpBuf) int32
+
+// Jump goes back to where JumpSave noted buf, in a function that has
+// not returned since; value, which is not 0, is what JumpSave returns
+// there. It does not return.
+//
+// vet:borrow buf
+//
+//vare:extern vr_jump
+func Jump(buf *JumpBuf, value int32)
+
+// memMove copies n bytes from src to dst. The two may lie over each
+// other.
+func memMove(dst, src unsafe.Pointer, n uintptr) {
+	if n > 0 {
+		ntMoveMemory(dst, src, n)
+	}
+}
+
+// memZero makes the n bytes at p zero.
+func memZero(p unsafe.Pointer, n uintptr) {
+	if n > 0 {
+		ntZeroMemory(p, n)
+	}
+}
+
+// memCompare compares the n bytes at a with those at b and returns a
+// number below, equal to or above zero: the order of the first byte that
+// differs.
+func memCompare(a, b unsafe.Pointer, n uintptr) int {
+	same := ntCompareMemory(a, b, n) // the bytes before the first that differs
+	if same >= n {
+		return 0
+	}
+	return int(*(*byte)(unsafe.Add(a, same))) - int(*(*byte)(unsafe.Add(b, same)))
+}

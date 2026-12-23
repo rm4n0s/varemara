@@ -48,6 +48,7 @@ type Variant struct {
 	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
 	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
 	Target  string   // built for this target, and run by its emulator (CrossVariants); "" for this machine
+	Env     []string // with Target: the variables that the emulator needs
 }
 
 // CheckedVariants returns the three ways in which every test program is also
@@ -508,7 +509,7 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	var stdout, stderr bytes.Buffer
 	start := runner.Start(program)
 	cmd := exec.Command("timeout", append([]string{"-k", "5", limit}, start.Args...)...)
-	cmd.Env = append(append(os.Environ(), PrintFDVar), runner.Env...)
+	cmd.Env = append(append(os.Environ(), PrintFDVar), slices.Concat(runner.Env, v.Env)...)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
 	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {

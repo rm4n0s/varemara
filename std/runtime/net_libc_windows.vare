@@ -1,0 +1,49 @@
+package runtime
+
+import "unsafe"
+
+// Sockets of Windows.
+// TODO(step 48.4): every function fails until then.
+
+func osConnect(fd int32, addr unsafe.Pointer, n uint32) int { return ENOSYS }
+
+func osBind(fd int32, addr unsafe.Pointer, n uint32) int { return ENOSYS }
+
+func osListen(fd, backlog int32) int { return ENOSYS }
+
+// vet:borrow n
+func osGetsockname(fd int32, addr unsafe.Pointer, n *uint32) int { return ENOSYS }
+
+// vet:borrow n
+func osGetpeername(fd int32, addr unsafe.Pointer, n *uint32) int { return ENOSYS }
+
+func osSetsockopt(fd, level, name int32, value unsafe.Pointer, size uint32) int { return ENOSYS }
+
+// vet:borrow size
+func osGetsockopt(fd, level, name int32, value unsafe.Pointer, size *uint32) int { return ENOSYS }
+
+func osShutdown(fd, how int32) int { return ENOSYS }
+
+func osSendto(fd int32, p unsafe.Pointer, n int, flags int32, to unsafe.Pointer, size uint32) (int, int) {
+	return 0, ENOSYS
+}
+
+// vet:borrow size
+func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Pointer, size *uint32) (int, int) {
+	return 0, ENOSYS
+}
+
+// vet:borrow m
+func osSendmsg(fd int32, m *Msghdr, flags int32) (int, int) { return 0, ENOSYS }
+
+// vet:borrow m
+func osRecvmsg(fd int32, m *Msghdr, flags int32) (int, int) { return 0, ENOSYS }
+
+func osFcntl(fd, what, value int32) (int, int) { return 0, ENOSYS }
+
+func osIoctl(fd int32, what uintptr, arg unsafe.Pointer) int { return ENOSYS }
+
+func osSocket(family, kind, proto int32) (int, int) { return 0, ENOSYS }
+
+// vet:borrow n
+func osAccept(fd int32, addr unsafe.Pointer, n *uint32) (int, int) { return 0, ENOSYS }

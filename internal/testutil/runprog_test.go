@@ -639,7 +639,7 @@ func TestCrossVariants(t *testing.T) {
 		if other := CrossVariants(t, "linux/other"); len(other) != 0 {
 			t.Errorf("for another target there are %v", other)
 		}
-		if got := written(CrossVariants(t)); got != tt.want {
+		if got := written(CrossVariants(t, arm64Target, riscv64Target)); got != tt.want {
 			t.Errorf("with %q: %q, want %q", tt.values, got, tt.want)
 		}
 	}

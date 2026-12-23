@@ -70,6 +70,10 @@ type Options struct {
 	// another one: the C compilers say by these names how much stack a function takes
 	// (SPEC §22.9).
 	Names map[string]string
+
+	// Taken has the names that the headers of the prelude define for this target
+	// besides those of C11: no function, variable or type of the program gets one.
+	Taken []string
 }
 
 // A Sanitizer is one of those of the C compilers that a program tells
@@ -162,6 +166,7 @@ func Flags(strict bool) []string {
 // more after a jump back to them (runtime.JumpSave is one).
 var returnsTwice = map[string]bool{
 	"setjmp": true, "_setjmp": true, "sigsetjmp": true, "__sigsetjmp": true, "vfork": true,
+	"vr_jump_save": true, // the runtime's own, for Windows
 }
 
 // Generate writes the program as one C11 file: the prelude, the types,
@@ -211,6 +216,9 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		symbols:   map[any]string{},
 		addressed: map[*lower.Global]bool{},
 		global:    newNames(),
+	}
+	for _, name := range opts.Taken {
+		g.global.used[name] = true
 	}
 	g.collect()
 	g.file()
@@ -675,7 +683,7 @@ func (g *generator) program() {
 		if !g.named(f) {
 			continue
 		}
-		if fromHost(f) {
+		if g.fromHost(f) {
 			g.hostFunc(f)
 			continue
 		}

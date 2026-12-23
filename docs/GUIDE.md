@@ -46,7 +46,7 @@ package main
 func main() { println("fast") }
 ```
 
-The words are the systems (`linux`, `android`, `darwin`, `ios`, and `unix` for all four), the processors (`amd64`, `arm64`, `riscv64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
+The words are the systems (`linux`, `android`, `darwin`, `ios`, `unix` for these four, and `windows`), the processors (`amd64`, `arm64`, `riscv64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
 
 There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` and `context`. The last one is no package here.
 
@@ -2233,6 +2233,8 @@ int main(void) {
 ```
 
 The section on [C](#11-c-and-assembly) says when the variables of a library get their values. Two static libraries of Varemara cannot be linked into one program; two shared ones can.
+
+**For Windows.** `varemara build -target windows/amd64` builds a program for Windows on x86-64, `hello.exe`, through the C compiler of MinGW-w64: `x86_64-w64-mingw32-gcc`, or another one that `-cc` names; `-cc clang` uses clang with MinGW's headers and libraries. The program needs no library but those of Windows itself. On Linux `run` and `test` start it with `wine`, and on Windows as it is. The sanitizers are not there for this target. A file `x_windows.vare` is for Windows alone, and `//vare:build unix` keeps a file away from it.
 
 ### WebAssembly
 

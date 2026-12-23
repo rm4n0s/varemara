@@ -1,0 +1,116 @@
+package runtime
+
+import "unsafe"
+
+// Files and directories of Windows.
+// TODO(step 48.2): every function fails until then.
+
+// vet:borrow path
+func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) { return -1, ENOSYS }
+
+func osClose(fd int32) int { return ENOSYS }
+
+func osRead(fd int32, p unsafe.Pointer, n int) (int, int) { return 0, ENOSYS }
+
+func osWriteSome(fd int32, p unsafe.Pointer, n int) (int, int) { return 0, ENOSYS }
+
+func osPread(fd int32, p unsafe.Pointer, n int, off int64) (int, int) { return 0, ENOSYS }
+
+func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) { return 0, ENOSYS }
+
+func osSeek(fd int32, off int64, whence int32) (int64, int) { return 0, ENOSYS }
+
+// vet:borrow path
+func osMkdir(path *byte, perm uint32) int { return ENOSYS }
+
+// vet:borrow path
+func osRmdir(path *byte) int { return ENOSYS }
+
+// vet:borrow path
+func osUnlink(path *byte) int { return ENOSYS }
+
+// vet:borrow from
+// vet:borrow to
+func osRename(from, to *byte) int { return ENOSYS }
+
+// vet:borrow target
+// vet:borrow link
+func osSymlink(target, link *byte) int { return ENOSYS }
+
+// vet:borrow path
+// vet:borrow buf
+func osReadlink(path, buf *byte, n int) (int, int) { return 0, ENOSYS }
+
+// vet:borrow buf
+func osGetcwd(buf *byte, n int) (int, int) { return 0, ENOSYS }
+
+// vet:borrow path
+func osChdir(path *byte) int { return ENOSYS }
+
+func osFtruncate(fd int32, size int64) int { return ENOSYS }
+
+// vet:borrow path
+func osTruncate(path *byte, size int64) int { return ENOSYS }
+
+func osFsync(fd int32) int { return ENOSYS }
+
+// vet:borrow path
+func osChmod(path *byte, mode uint32) int { return ENOSYS }
+
+func osFchmod(fd int32, mode uint32) int { return ENOSYS }
+
+func osGetpid() int { return 0 }
+
+// vet:borrow path
+func osOpenat(dirfd int32, path *byte, flags int32, perm uint32) (fd int32, err int) {
+	return -1, ENOSYS
+}
+
+// vet:borrow path
+func osMkdirat(dirfd int32, path *byte, perm uint32) int { return ENOSYS }
+
+// vet:borrow path
+func osUnlinkat(dirfd int32, path *byte, dir bool) int { return ENOSYS }
+
+// vet:borrow from
+// vet:borrow to
+func osRenameat(olddirfd int32, from *byte, newdirfd int32, to *byte) int { return ENOSYS }
+
+// vet:borrow path
+// vet:borrow buf
+func osReadlinkat(dirfd int32, path, buf *byte, n int) (int, int) { return 0, ENOSYS }
+
+// vet:borrow target
+// vet:borrow link
+func osSymlinkat(target *byte, dirfd int32, link *byte) int { return ENOSYS }
+
+// vet:borrow from
+// vet:borrow to
+func osLinkat(olddirfd int32, from *byte, newdirfd int32, to *byte) int { return ENOSYS }
+
+// vet:borrow path
+func osFchmodat(dirfd int32, path *byte, mode uint32, follow bool) int { return ENOSYS }
+
+// vet:borrow path
+func osFchownat(dirfd int32, path *byte, uid, gid int32, follow bool) int { return ENOSYS }
+
+// vet:borrow path
+// vet:borrow times
+func osUtimensat(dirfd int32, path *byte, times *[4]int64, follow bool) int { return ENOSYS }
+
+// vet:borrow path
+// vet:borrow st
+func osStat(path *byte, follow bool, st *FileStat) int { return ENOSYS }
+
+// vet:borrow st
+func osFstat(fd int32, st *FileStat) int { return ENOSYS }
+
+// vet:borrow path
+// vet:borrow st
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int { return ENOSYS }
+
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) { return 0, ENOSYS }
+
+// DirentAt reads the entry that starts at buf[at], which DirRead wrote,
+// and returns where the next one starts: len(buf) after the last.
+func DirentAt(buf []byte, at int) (d Dirent, next int) { return d, len(buf) }

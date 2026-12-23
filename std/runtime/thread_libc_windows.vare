@@ -1,0 +1,165 @@
+package runtime
+
+import "unsafe"
+
+// Threads, mutexes and condition variables of Windows, and waiting on a word, for
+// which it has calls of its own (Windows 8 and later).
+
+// vet:borrow number
+//
+//vare:import kernel32.dll CreateThread
+func winCreateThread(security unsafe.Pointer, stack uintptr, start, arg unsafe.Pointer, flags uint32, number *uint32) uintptr
+
+//vare:import kernel32.dll CloseHandle
+func winCloseHandle(h uintptr) int32
+
+//vare:import kernel32.dll SwitchToThread
+func winSwitchToThread() int32
+
+//vare:import kernel32.dll AcquireSRWLockExclusive
+func winAcquireLock(m unsafe.Pointer)
+
+//vare:import kernel32.dll TryAcquireSRWLockExclusive
+func winTryAcquireLock(m unsafe.Pointer) byte
+
+//vare:import kernel32.dll ReleaseSRWLockExclusive
+func winReleaseLock(m unsafe.Pointer)
+
+//vare:import kernel32.dll SleepConditionVariableSRW
+func winSleepCondition(c, m unsafe.Pointer, ms, flags uint32) int32
+
+//vare:import kernel32.dll WakeConditionVariable
+func winWakeCondition(c unsafe.Pointer)
+
+//vare:import kernel32.dll WakeAllConditionVariable
+func winWakeAllCondition(c unsafe.Pointer)
+
+// vet:borrow addr
+// vet:borrow expect
+//
+//vare:import api-ms-win-core-synch-l1-2-0.dll WaitOnAddress
+func winWaitOnAddress(addr, expect *uint32, size uintptr, ms uint32) int32
+
+// vet:borrow addr
+//
+//vare:import api-ms-win-core-synch-l1-2-0.dll WakeByAddressAll
+func winWakeByAddressAll(addr *uint32)
+
+// forEver is INFINITE, a time in milliseconds.
+const forEver = 0xffffffff
+
+// threadEntry is where the system starts a thread: a function of C, which has an
+// empty context (SPEC §13.2). What it returns is the exit code of the thread.
+//
+//vare:export vr_windows_thread
+func threadEntry(arg unsafe.Pointer) uint32 {
+	threadMain(arg)
+	return 0
+}
+
+// osThreadStart starts a thread of the system that nobody waits for. The
+// thread calls threadMain(arg) with a zero context. It reports whether
+// the system had a thread to give. Its stack is that of the main thread, which the
+// linker writes into the program (internal/build/windows.go).
+func osThreadStart(arg unsafe.Pointer) bool {
+	h := winCreateThread(nil, 0, unsafe.FuncAddr(threadEntry), arg, 0, nil)
+	if h == 0 {
+		return false
+	}
+	winCloseHandle(h) // the thread goes on without it
+	return true
+}
+
+// osYield lets another thread run, when one waits for a processor.
+func osYield() {
+	winSwitchToThread()
+}
+
+// osMutexSize returns the size of a mutex of the system. It is an SRWLOCK: a
+// word that is zero when nobody holds it.
+func osMutexSize() uintptr { return unsafe.Sizeof(uintptr(0)) }
+
+// osMutexInit makes the block at m a mutex that nobody holds. It reports
+// whether the system could.
+func osMutexInit(m unsafe.Pointer) bool {
+	*(*uintptr)(m) = 0
+	return true
+}
+
+// osMutexLock waits until nobody holds the mutex at m, and holds it. A
+// thread that holds it already waits for ever.
+func osMutexLock(m unsafe.Pointer) { winAcquireLock(m) }
+
+// osMutexTryLock holds the mutex at m when nobody does, and reports
+// whether it holds it now. It does not wait.
+func osMutexTryLock(m unsafe.Pointer) bool { return winTryAcquireLock(m) != 0 }
+
+// osMutexUnlock gives up the mutex at m, which the thread holds.
+func osMutexUnlock(m unsafe.Pointer) { winReleaseLock(m) }
+
+// osMutexDestroy ends the mutex at m, which nobody holds. The system keeps
+// nothing for it.
+func osMutexDestroy(m unsafe.Pointer) {}
+
+// osCondSize returns the size of a condition variable of the system: a word
+// that is zero when nobody waits.
+func osCondSize() uintptr { return unsafe.Sizeof(uintptr(0)) }
+
+// osCondInit makes the block at c a condition variable that nobody waits
+// on. It reports whether the system could.
+func osCondInit(c unsafe.Pointer) bool {
+	*(*uintptr)(c) = 0
+	return true
+}
+
+// osCondWait gives up the mutex at m, which the thread holds, waits
+// until another thread signals the condition variable at c, and holds
+// the mutex again. It may return without a signal: the caller looks at
+// what it waits for in a loop.
+func osCondWait(c, m unsafe.Pointer) { winSleepCondition(c, m, forEver, 0) }
+
+// osCondSignal wakes one thread that waits on the condition variable at
+// c, when one does.
+func osCondSignal(c unsafe.Pointer) { winWakeCondition(c) }
+
+// osCondBroadcast wakes every thread that waits on the condition
+// variable at c.
+func osCondBroadcast(c unsafe.Pointer) { winWakeAllCondition(c) }
+
+// osCondDestroy ends the condition variable at c, which nobody waits on.
+func osCondDestroy(c unsafe.Pointer) {}
+
+// osWaitReady has nothing to do: Windows has the threads that wait.
+func osWaitReady() {}
+
+// osWait puts the thread to sleep while the word at addr has the value
+// expect, until another thread calls osWake for that address. It returns
+// at once when the word has another value, and it may return without a
+// wake-up: the caller looks at the word again.
+//
+// vet:borrow addr
+func osWait(addr *uint32, expect uint32) {
+	winWaitOnAddress(addr, &expect, 4, forEver)
+}
+
+// osWaitFor is osWait that returns after ns nanoseconds at the latest, counted in
+// whole milliseconds. The caller looks at the clock, and waits again for the rest.
+//
+// vet:borrow addr
+func osWaitFor(addr *uint32, expect uint32, ns int64) {
+	if ns > 0 {
+		winWaitOnAddress(addr, &expect, 4, milliseconds(ns))
+	}
+}
+
+// milliseconds returns ns nanoseconds as a time of the system, rounded up, and at
+// most the longest that is not for ever.
+func milliseconds(ns int64) uint32 {
+	return uint32(min((ns-1)/1000000+1, forEver-1))
+}
+
+// osWake wakes the threads that sleep in osWait for the word at addr,
+// which the caller has changed before.
+//
+// vet:borrow addr
+func osWake(addr *uint32) { winWakeByAddressAll(addr) }

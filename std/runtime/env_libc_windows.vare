@@ -1,0 +1,102 @@
+package runtime
+
+import "unsafe"
+
+// The arguments and the environment of a program for Windows. The runtime looks for
+// them where Linux puts them (start_hosted.vare, file_hosted.vare): a list of
+// pointers to strings of C, first the arguments, then nil, then the environment,
+// then nil. Windows has the environment as one block of UTF-16, so the list and the
+// strings are made here, once, when the program first asks for a variable, which
+// the start of every program does (printInit) before it has a second thread. They
+// stay for the life of the program.
+
+//vare:import kernel32.dll GetEnvironmentStringsW
+func winGetEnvironmentStrings() *uint16
+
+//vare:import kernel32.dll FreeEnvironmentStringsW
+func winFreeEnvironmentStrings(block *uint16) int32
+
+// envMade says that the list is made.
+var envMade bool
+
+// makeEnv makes the list, and argv point to it. Without memory for it the program
+// has its arguments and no variable.
+func makeEnv() {
+	envMade = true
+	args := max(int(argc), 0)
+	block := winGetEnvironmentStrings()
+	vars, size := 0, 0
+	if block != nil {
+		for p := block; *p != 0; {
+			n := UTF16Len(p)
+			size += UTF16To(p, n, nil, 0) + 1
+			vars++
+			p = (*uint16)(unsafe.Add(unsafe.Pointer(p), 2*(n+1)))
+		}
+	}
+	const word = unsafe.Sizeof(uintptr(0))
+	lists := uintptr(args+1+vars+1) * word
+	memory := osAlloc(lists+uintptr(size), word)
+	if memory == nil {
+		panicMessage("out of memory: no room for the environment")
+	}
+	for i := 0; i < args; i++ {
+		*(**byte)(unsafe.Add(memory, uintptr(i)*word)) = *(**byte)(unsafe.Add(argv, uintptr(i)*word))
+	}
+	at, text := unsafe.Add(memory, uintptr(args+1)*word), unsafe.Add(memory, lists)
+	if block != nil {
+		for p := block; *p != 0; {
+			n := UTF16Len(p)
+			*(*unsafe.Pointer)(at) = text
+			at = unsafe.Add(at, word)
+			// The memory is zero, so a zero stands behind each.
+			text = unsafe.Add(text, UTF16To(p, n, (*byte)(text), size)+1)
+			p = (*uint16)(unsafe.Add(unsafe.Pointer(p), 2*(n+1)))
+		}
+		winFreeEnvironmentStrings(block)
+	}
+	argv = memory
+	if argc < 0 {
+		// A library has no arguments: envAt looks at argc+1, which is 0.
+		argv = unsafe.Add(memory, word)
+	}
+}
+
+// osGetenv returns the value of the variable of the environment whose
+// name is at name, with a zero byte at its end, as a pointer to bytes
+// that end with a zero byte; nil when there is no such variable. As
+// everywhere on Windows, capital letters and small ones are the same in a
+// name, those of ASCII here: the runtime asks for names of its own alone.
+//
+// vet:borrow name
+func osGetenv(name *byte) *byte {
+	if !envMade {
+		makeEnv()
+	}
+	for i := 0; ; i++ {
+		v := envAt(i)
+		if v == nil {
+			return nil
+		}
+		for k := 0; ; k++ {
+			want := *(*byte)(unsafe.Add(unsafe.Pointer(name), k))
+			have := *(*byte)(unsafe.Add(unsafe.Pointer(v), k))
+			if want == 0 {
+				if have == '=' && k > 0 {
+					return (*byte)(unsafe.Add(unsafe.Pointer(v), k+1))
+				}
+				break
+			}
+			if upperByte(want) != upperByte(have) {
+				break
+			}
+		}
+	}
+}
+
+func upperByte(c byte) byte {
+	if c >= 'a' && c <= 'z' {
+		return c - ('a' - 'A')
+	}
+	return c
+}

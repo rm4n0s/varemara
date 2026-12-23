@@ -257,7 +257,7 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 	if work, err = filepath.Abs(work); err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
-	opts.Output = filepath.Join(work, "tests")
+	opts.Output = filepath.Join(work, build.ProgramOutput("tests", opts.Target))
 	if _, code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}

@@ -30,7 +30,7 @@ type crossBuild struct {
 	variable string // the variable with its sysroot
 }
 
-// crossBuilds has every target that a build through C can have on every machine.
+// crossBuilds has the Linux targets that accept a sysroot for a cross build.
 var crossBuilds = map[string]crossBuild{
 	crossTarget: {"aarch64-linux-gnu", "defined(__aarch64__)", SysrootVariable},
 	riscvTarget: {"riscv64-linux-gnu", "defined(__riscv) && __riscv_xlen == 64", SysrootVariableRISCV64},
@@ -64,6 +64,9 @@ func (o *Options) compiler(target Target) (Compiler, error) {
 		path, err := FindCC(o.CC)
 		return Compiler{Path: path, Args: sysrootArgs(asked)}, err
 	}
+	if target.System == systemWindows {
+		return o.windowsCompiler(asked)
+	}
 	if target.isWasm() {
 		return o.wasmCompiler(target)
 	}
@@ -91,9 +94,8 @@ func (o *Options) compiler(target Target) (Compiler, error) {
 	return cc, nil
 }
 
-// writesFor fails with WrongCompiler when the C compiler writes programs for
-// another processor than the target's: the macros of every C compiler for that one
-// make the condition true.
+// writesFor fails with WrongCompiler when the compiler's predefined macros do
+// not satisfy the condition for the selected target.
 func (cc Compiler) writesFor(target Target, defined string) error {
 	probe := cc.command("-E", "-x", "c", "-")
 	probe.Stdin = strings.NewReader("#if !(" + defined + ")\n#error another processor\n#endif\n")

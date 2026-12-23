@@ -133,3 +133,29 @@ func use(p *byte) {
 		t.Log(strings.TrimPrefix(code, cgen.CheckedHead()))
 	}
 }
+
+// TestLibraryFunctionsOfWindows: in a program for Windows a function with //vare:import is an
+// ordinary function of C, without the attributes of a module, and the one that ends the
+// program does not come back.
+func TestLibraryFunctionsOfWindows(t *testing.T) {
+	const src = `package main
+
+//vare:import kernel32.dll GetLastError
+func lastError() uint32
+
+//vare:import kernel32.dll ExitProcess
+func exitProcess(code uint32)
+
+func use() { exitProcess(lastError()) }
+`
+	path := filepath.Join(t.TempDir(), "a.vare")
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, strict := range []bool{false, true} {
+		code := generateFor(t, types.Config{Target: "windows/amd64"}, path, false, cgen.Options{StrictC: strict}, lower.Options{TypedSlices: strict})
+		if !strings.Contains(code, "GetLastError") || strings.Contains(code, "import_module") || strict && !strings.Contains(code, "_Noreturn void ") {
+			t.Errorf("strict %t:\n%s", strict, code[strings.Index(code, "/* Functions. */"):])
+		}
+	}
+}

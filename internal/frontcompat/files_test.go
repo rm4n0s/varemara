@@ -25,7 +25,7 @@ func TestFiles(t *testing.T) {
 	names := t.TempDir()
 	for _, base := range []string{
 		"a", "a_libc", "a_sys", "a_hosted", "a_freestanding", "b_linux", "b_android", "b_darwin", "b_ios", "c_amd64", "c_arm64",
-		"d_libc_linux", "d_sys_linux_amd64", "d_hosted_ios_arm64", "d_libc_darwin", "e_test", "e_linux_test", "g_unix", "linux", "sys_linux", "g_linux_x", "g_windows",
+		"d_libc_linux", "d_sys_linux_amd64", "d_hosted_ios_arm64", "d_libc_darwin", "e_test", "e_linux_test", "g_unix", "linux", "sys_linux", "g_linux_x", "g_windows", "d_libc_windows_amd64", "windows",
 		"w_linux_libc", "w_amd64_linux", "w_arm64_hosted", "w_libc_sys", "w_ios_ios", "w_android_linux_arm64", "w_amd64_arm64",
 	} {
 		if err := os.WriteFile(filepath.Join(names, base+build.SourceExt), nil, 0o600); err != nil {

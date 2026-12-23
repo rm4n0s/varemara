@@ -425,7 +425,7 @@ func (g *generator) foreign() {
 		}
 	}
 	for _, f := range g.prog.Funcs {
-		if f.Extern == "" || !g.named(f) || defined[f.Extern] || fromHost(f) {
+		if f.Extern == "" || !g.named(f) || defined[f.Extern] || g.fromHost(f) {
 			continue
 		}
 		first := g.externs[f.Extern]
@@ -676,7 +676,7 @@ func (g *generator) byteList(b []byte) string {
 // before anything else of the file gets one.
 func (g *generator) foreignNames() {
 	for _, f := range g.prog.Funcs {
-		if name := f.Extern + f.Export; name != "" && !fromHost(f) { // a function has one of the two
+		if name := f.Extern + f.Export; name != "" && !g.fromHost(f) { // a function has one of the two
 			g.symbols[f] = g.global.add0(name)
 		}
 	}

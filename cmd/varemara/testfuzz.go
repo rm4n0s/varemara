@@ -61,7 +61,7 @@ func testFuzz(opts build.Options, f fuzzArgs, programArgs []string, stdout, stde
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	opts.Counters = true
-	opts.Output = filepath.Join(work, "tests")
+	opts.Output = filepath.Join(work, build.ProgramOutput("tests", opts.Target))
 	if _, code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}

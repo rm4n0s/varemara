@@ -1,0 +1,96 @@
+package runtime
+
+import "unsafe"
+
+// The structures of Windows that the layer hands to the system or gets from it
+// (SPEC §16.6), and those that the rest of the library knows by the names of Unix.
+// No other file of the library declares one of these names
+// (internal/build/sysnames_test.go).
+
+// A filetime is FILETIME: steps of 100 nanoseconds since the start of 1601, the
+// lower half first.
+type filetime struct {
+	low  uint32
+	high uint32
+}
+
+// steps returns the time as one number.
+func (t *filetime) steps() int64 { return int64(uint64(t.high)<<32 | uint64(t.low)) }
+
+// A systemInfo is SYSTEM_INFO.
+type systemInfo struct {
+	oemID                     uint32
+	pageSize                  uint32
+	minimumApplicationAddress uintptr
+	maximumApplicationAddress uintptr
+	activeProcessorMask       uintptr
+	numberOfProcessors        uint32
+	processorType             uint32
+	allocationGranularity     uint32
+	processorLevel            uint16
+	processorRevision         uint16
+}
+
+// A Usage is what the system counted for a process that has ended.
+type Usage struct {
+	UserSec, UserUsec     int64
+	SystemSec, SystemUsec int64
+}
+
+// A PollFD is a socket that Poll waits for. Events is what it waits for, and
+// Revents what is there, POLLERR and POLLHUP also without being asked for.
+type PollFD struct {
+	Fd              int32
+	Events, Revents int16
+}
+
+// utsname has the name of the machine, where uname of Unix has it.
+type utsname struct {
+	nodename [256]byte
+}
+
+// A SockaddrInet4 is struct sockaddr_in. The port has its higher byte first.
+type SockaddrInet4 struct {
+	Family uint16
+	Port   [2]byte
+	Addr   [4]byte
+	Zero   [8]byte
+}
+
+// A SockaddrInet6 is struct sockaddr_in6.
+type SockaddrInet6 struct {
+	Family uint16
+	Port   [2]byte
+	Flow   uint32
+	Addr   [16]byte
+	Scope  uint32
+}
+
+// A SockaddrUnix is struct sockaddr_un.
+type SockaddrUnix struct {
+	Family uint16
+	Path   [108]byte
+}
+
+// An Iovec is a part of a message.
+type Iovec struct {
+	Base unsafe.Pointer
+	Len  uintptr
+}
+
+// A Msghdr is a message of several parts, with the fields of struct msghdr.
+type Msghdr struct {
+	Name       unsafe.Pointer
+	Namelen    uint32
+	Iov        *Iovec
+	Iovlen     uintptr
+	Control    unsafe.Pointer
+	Controllen uintptr
+	Flags      int32
+}
+
+// An ifreq is a network interface by its name or by its number.
+type ifreq struct {
+	name  [16]byte
+	index int32
+}

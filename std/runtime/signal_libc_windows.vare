@@ -1,0 +1,17 @@
+package runtime
+
+// The events of a console, which os/signal gives as signals.
+// TODO(step 48.3): every function fails until then.
+
+func osSigUnblock(s int32) {}
+
+// vet:borrow old
+func osSigAction(s int32, h uintptr, old *uintptr) int { return ENOSYS }
+
+func osSigGet(s int32) (uintptr, int) { return 0, ENOSYS }
+
+func osEventfd() (int32, int) { return 0, ENOSYS }
+
+func osEventWake(fd int32) {}
+
+func osEventWait(fd int32) {}

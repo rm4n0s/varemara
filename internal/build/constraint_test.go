@@ -155,6 +155,7 @@ func TestKnownWords(t *testing.T) {
 		{targetOf("darwin/amd64", LayerLibc), "darwin unix amd64 libc hosted wordsize64"},
 		{targetOf("ios/arm64", LayerLibc), "darwin ios unix arm64 libc hosted wordsize64"},
 		{targetOf("ios-simulator/arm64", LayerLibc), "darwin ios unix arm64 libc hosted wordsize64"},
+		{targetOf("windows/amd64", LayerLibc), "windows amd64 libc hosted wordsize64"},
 		{targetOf("freestanding/amd64", ""), "amd64 freestanding wordsize64"},
 		{targetOf("wasip1/wasm32", LayerSys), "wasip1 wasm32 sys hosted wordsize32"},
 		{targetOf("js/wasm32", LayerSys), "js wasm32 sys hosted wordsize32"},

@@ -1,0 +1,562 @@
+Step 48.1: programs for Windows through C
+=========================================
+
+The machine: Linux x86_64; x86_64-w64-mingw32-gcc (GCC) 16.2.1 20261029 (Fedora MinGW 16.2.1-3.fc45); clang version 23.1.6 (Fedora 23.1.6-1.fc45); wine-11.23 (Staging)
+
+1. What this machine builds:
+
+   $ bin/varemara version -targets
+   linux/amd64: native, through C (gcc, clang)
+   linux/arm64: through C (clang with -sysroot)
+   android/arm64: needs the NDK (ANDROID_NDK_HOME)
+   android/amd64: needs the NDK (ANDROID_NDK_HOME)
+   darwin/arm64: needs a Mac with Apple's clang
+   darwin/amd64: needs a Mac with Apple's clang
+   ios/arm64: needs a Mac with Xcode
+   ios-simulator/arm64: needs a Mac with Xcode
+   windows/amd64: through C (x86_64-w64-mingw32-gcc)
+   freestanding/amd64: native, through C (gcc, clang)
+   exit code 0
+
+2. The first program, built, and started by hand and by the command run. It takes functions from the system's own libraries; the ones of msvcrt.dll are called by MinGW's start code alone:
+
+   // The first program: println writes a line.
+   // covers: VR-0047
+   package main
+   
+   func main() {
+   	println("hello")
+   }
+
+   $ bin/varemara build -target windows/amd64 -o hello.exe hello
+   exit code 0
+
+   $ od -An -c -N2 hello.exe
+      M   Z
+   exit code 0
+
+   $ wine ./hello.exe
+   hello
+   exit code 0
+
+   $ bin/varemara run -target windows/amd64 hello
+   hello
+   exit code 0
+
+   $ x86_64-w64-mingw32-objdump -p hello.exe | grep 'DLL Name'
+   	DLL Name: bcryptPrimitives.dll
+   	DLL Name: KERNEL32.dll
+   	DLL Name: msvcrt.dll
+   exit code 0
+
+   Two builds are the same file:
+
+   $ bin/varemara build -no-cache -target windows/amd64 -o again.exe hello && cmp hello.exe again.exe && echo same
+   same
+   exit code 0
+
+3. A program that asks for what only this layer has:
+
+   // What the layer for Windows is asked for alone (step 48.1): texts of 16 bits, blocks of
+   // the heap at any alignment, and the jump back, which has to leave the registers that a
+   // function of Windows keeps. The program prints what is wrong, and at its end what it did.
+   package main
+   
+   import (
+   	"runtime"
+   	"unsafe"
+   )
+   
+   // wide has texts and their units of 16 bits, both ways: the cases of Go's
+   // syscall/wtf8_windows_test.go.
+   func wide() {
+   	tests := []struct {
+   		text  string
+   		units []uint16
+   		back  string // what the units give, where that is another text
+   	}{
+   		{"", []uint16{}, ""},
+   		{"hello, world", []uint16{'h', 'e', 'l', 'l', 'o', ',', ' ', 'w', 'o', 'r', 'l', 'd'}, ""},
+   		{"\u00e9\u07ff", []uint16{0xe9, 0x7ff}, ""},
+   		{"\u0800\uffff", []uint16{0x800, 0xffff}, ""},
+   		{"\U00010000", []uint16{0xd800, 0xdc00}, ""},
+   		{"\U00012345\U0010ffff", []uint16{0xd808, 0xdf45, 0xdbff, 0xdfff}, ""},
+   		{"\u65e5a\u8a9e", []uint16{0x65e5, 'a', 0x8a9e}, ""},
+   		{"\xed\xa0\x80", []uint16{0xd800}, ""},
+   		{"\xed\xaf\xbf", []uint16{0xdbff}, ""},
+   		{"\xed\xb0\x80", []uint16{0xdc00}, ""},
+   		{"a\xed\xbf\xbfb", []uint16{'a', 0xdfff, 'b'}, ""},
+   		{"\xff", []uint16{0xfffd}, "\ufffd"},
+   		{"a\xffb", []uint16{'a', 0xfffd, 'b'}, "a\ufffdb"},
+   		{"\xc0\x80", []uint16{0xfffd, 0xfffd}, "\ufffd\ufffd"},
+   		{"\xe0\x9f\xbf", []uint16{0xfffd, 0xfffd, 0xfffd}, "\ufffd\ufffd\ufffd"},
+   		{"\xf0\x8f\xbf\xbf", []uint16{0xfffd, 0xfffd, 0xfffd, 0xfffd}, "\ufffd\ufffd\ufffd\ufffd"},
+   		{"\xf4\x90\x80\x80", []uint16{0xfffd, 0xfffd, 0xfffd, 0xfffd}, "\ufffd\ufffd\ufffd\ufffd"},
+   		{"\xe6\x97", []uint16{0xfffd, 0xfffd}, "\ufffd\ufffd"},
+   		{"\xf0\x9f\x98", []uint16{0xfffd, 0xfffd, 0xfffd}, "\ufffd\ufffd\ufffd"},
+   	}
+   	for _, tt := range tests {
+   		var units [32]uint16
+   		for i := range units {
+   			units[i] = 0xaaaa
+   		}
+   		n := runtime.UTF16From(unsafe.StringData(tt.text), len(tt.text), &units[0])
+   		if n != len(tt.units) || units[n] != 0 || units[n+1] != 0xaaaa || runtime.UTF16Len(&units[0]) != n {
+   			println("wrong: the text", tt.text)
+   			continue
+   		}
+   		for i, u := range tt.units {
+   			if units[i] != u {
+   				println("wrong: the text", tt.text)
+   			}
+   		}
+   		back := tt.back
+   		if back == "" {
+   			back = tt.text
+   		}
+   		var out [64]byte
+   		k := runtime.UTF16To(&units[0], n, &out[0], len(out))
+   		if k != len(back) || unsafe.String(&out[0], k) != back || out[k] != 0 {
+   			println("wrong: the text", tt.text)
+   		}
+   		if k = runtime.UTF16To(&units[0], n, nil, 0); k != len(back) {
+   			println("wrong: the text", tt.text)
+   		}
+   	}
+   }
+   
+   // blocks: a block of the heap has the alignment that it was asked for,
+   // keeps its bytes when it grows and shrinks, and what is new in it is zero.
+   func blocks() {
+   	heap := runtime.Heap()
+   	for _, align := range []uintptr{1, 8, 16, 32, 64, 4096, 65536} {
+   		p := heap.Alloc(100, align)
+   		if p == nil || uintptr(p)%max(align, 16) != 0 {
+   			println("wrong:", align)
+   			return
+   		}
+   		b := (*[300]byte)(p)
+   		for i := 0; i < 100; i++ {
+   			if b[i] != 0 {
+   				println("wrong: alignment", align, "byte", i, "is", b[i])
+   			}
+   			b[i] = byte(i + 1)
+   		}
+   		// Shorter, and then longer: the bytes from 40 on are new ones.
+   		p = heap.Resize(p, 100, 40, align)
+   		p = heap.Resize(p, 40, 300, align)
+   		if p == nil || uintptr(p)%max(align, 16) != 0 {
+   			println("wrong:", align)
+   			return
+   		}
+   		b = (*[300]byte)(p)
+   		for i := 0; i < 300; i++ {
+   			want := byte(0)
+   			if i < 40 {
+   				want = byte(i + 1)
+   			}
+   			if b[i] != want {
+   				println("wrong: alignment", align, "byte", i, "is", b[i])
+   				break
+   			}
+   		}
+   		heap.Free(p)
+   	}
+   	heap.Free(nil)
+   }
+   
+   // jumps: a jump back leaves the registers of Windows as they were: the
+   // function has more values alive over the call than there are registers that a
+   // function may change.
+   func jumps() {
+   	var buf runtime.JumpBuf
+   	a, b, c, d := uint64(1), uint64(2), uint64(3), uint64(4)
+   	x, y, z, w := 1.5, 2.5, 3.5, 4.5
+   	for i := 0; i < argcOf(3); i++ {
+   		a, b, c, d = a+1, b+a, c+b, d+c
+   		x, y, z, w = x+0.5, y+x, z+y, w+z
+   	}
+   	count := 0
+   	if v := runtime.JumpSave(&buf); v != 0 {
+   		count += int(v)
+   	}
+   	if count < 3 {
+   		clobber(&buf, 5.5)
+   	}
+   	if count != 3 || a != 4 || b != 8 || c != 13 || d != 20 || x != 3 || y != 8.5 || z != 16 || w != 24 {
+   		println("wrong: after the jump", count, a, b, c, d, x, y, z, w)
+   	}
+   	if n := kept(&buf); n != 0 {
+   		println("wrong:", n, "registers after the jump")
+   	}
+   }
+   
+   // kept is in kept_windows_amd64.s: what a C compiler puts into the registers is its own
+   // matter.
+   //
+   // vet:borrow buf
+   //
+   //vare:extern kept
+   func kept(buf *runtime.JumpBuf) int32
+   
+   // argcOf returns n, which the C compiler does not know.
+   func argcOf(n int) int { return min(n, runtime.NumArgs()+n) }
+   
+   // clobber uses registers of every kind, and jumps back.
+   //
+   // vet:borrow buf
+   func clobber(buf *runtime.JumpBuf, x float64) {
+   	var f [12]float64
+   	for i := range f {
+   		f[i] = x * float64(i)
+   	}
+   	s := 0.0
+   	for i := range f {
+   		s += f[i] * f[len(f)-1-i]
+   	}
+   	if s != 0 {
+   		runtime.Jump(buf, 3)
+   	}
+   }
+   
+   func main() {
+   	wide()
+   	blocks()
+   	jumps()
+   	println("texts, blocks and jumps")
+   }
+
+   $ bin/varemara run -target windows/amd64 layer
+   texts, blocks and jumps
+   exit code 0
+
+   $ bin/varemara run -release -target windows/amd64 layer
+   texts, blocks and jumps
+   exit code 0
+
+   $ bin/varemara run -strict-c -target windows/amd64 layer
+   texts, blocks and jumps
+   exit code 0
+
+4. An assembly file with the calling convention of Windows:
+
+   // A program for Windows with an assembly file: its functions have the convention of Windows, where the arguments come in rcx, rdx, r8 and r9
+   // and a caller leaves room for them (SPEC §14.3). It has every kind of section, of label and of address.
+   package main
+   
+   import "unsafe"
+   
+   //vare:extern
+   func answer() int32
+   
+   //vare:extern
+   func where() *[4]int32
+   
+   //vare:extern
+   func count() int32
+   
+   //vare:extern
+   func fifth(a, b, c, d, e int64) int64
+   
+   //vare:extern
+   func outside(x int32) int32
+   
+   //vare:export from_vare
+   func fromVare(x int32) int32 { return x * 3 }
+   
+   //vare:import kernel32.dll MulDiv
+   func mulDiv(a, b, c int32) int32
+   
+   func main() {
+   	table := where()
+   	own := *(**int32)(unsafe.Add(unsafe.Pointer(table), 16))
+   	println(answer(), table[0], table[1], table[2], uintptr(unsafe.Pointer(table))%16, *own)
+   	_ = count()
+   	println(count(), fifth(1, 2, 3, 4, 5), outside(7), mulDiv(100000, 100000, 1000))
+   	println(uintptr(unsafe.FuncAddr(mulDiv)) != 0)
+   }
+
+   .global answer
+   answer: // () int32
+   	mov eax, dword [rel table + 8]
+   	add eax, dword [rel own]
+   	call twice
+   	jmp .end
+   	nop
+   .end:
+   	ret
+   twice:
+   	add eax, eax
+   	ret
+   
+   .global where
+   where: // () *[4]int32
+   	movabs rax, table
+   	ret
+   
+   .global count
+   count: // () int32, in memory that starts as zero
+   	inc dword [rel counter]
+   	mov eax, dword [rel counter]
+   	ret
+   
+   .global fifth
+   fifth: // (a, b, c, d, e int64) int64: the fifth lies above the room for the first four
+   	mov rax, qword [rsp + 40]
+   	imul rax, r9
+   	add rax, rcx
+   	ret
+   
+   .global outside
+   outside: // (x int32) int32
+   	sub rsp, 40
+   	call from_vare
+   	add rsp, 40
+   	ret
+   
+   .rodata
+   .byte 9
+   .align 16
+   .global table
+   table: .long 1, 2, 3, 0
+   .quad own + 4
+   
+   .data
+   own: .long 4, 77
+   
+   .section .extra
+   more: .asciz "bytes"
+   
+   .bss
+   .zero 12
+   counter: .zero 4
+
+   $ bin/varemara run -target windows/amd64 asm
+   14 1 2 3 0 77
+   2 21 21 10000000
+   true
+   exit code 0
+
+   $ bin/varemara run -cc clang -target windows/amd64 asm
+   14 1 2 3 0 77
+   2 21 21 10000000
+   true
+   exit code 0
+
+5. What is refused:
+
+   $ bin/varemara build -target windows/amd64 -sanitize hello
+   varemara: a program for windows/amd64 is built without the sanitizers: the gcc of MinGW-w64 has none
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     target: windows/amd64
+   exit code 2
+
+   $ bin/varemara build -target windows/amd64 -cc gcc hello
+   varemara: the C compiler does not build for windows/amd64: give -cc the command of one that does: exit status 1
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler->Options.windowsCompiler->Compiler.buildsFor.WrongCompiler
+     cc: /usr/bin/gcc
+     output: <stdin>:2:2: error: #error another processor
+       # 0 "<stdin>"
+       # 0 "<built-in>"
+       # 0 "<command-line>"
+       # 1 "/usr/include/stdc-predef.h" 1 3
+       # 0 "<command-line>" 2
+       # 1 "<stdin>"
+   exit code 2
+
+   $ bin/varemara build -target windows/amd64 -backend native hello
+   varemara: the native backend writes programs for linux/amd64 and freestanding/amd64 alone
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     target: windows/amd64
+   exit code 2
+
+   $ bin/varemara build -target windows/arm64 hello
+   varemara: there is no such target
+     route: dispatch->cmdBuild->runBuild->Build->ParseTarget.UnknownTarget
+     target: windows/arm64
+     targets: linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, windows/amd64, freestanding/amd64
+   exit code 2
+
+6. Before: the compiler of step 34.5 does not build for it.
+
+   $ bin/varemara-34.5 build -target windows/amd64 hello
+   varemara: there is no such target
+     route: dispatch->cmdBuild->runBuild->Build->ParseTarget.UnknownTarget
+     target: windows/amd64
+     targets: linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, freestanding/amd64
+   exit code 2
+
+7. Programs for Linux are what they were. Every directory of testdata/run and examples was built with the compiler of step 34.5 and with this one, and the results compared by their sha256: 620 native programs have the same bytes. The C of the same programs, plain and with -strict-c, is the same but for the line numbers of the files of std/runtime for the C libraries of Unix, which got the line "//vare:build unix" and an empty one: they stand in the directives #line and, in 43.4-thread-profile, in the table of its functions. (examples/kernel is built by a script of its own.)
+
+8. The tests, with a prefix of Wine that the test makes:
+
+   === RUN   TestWindows
+   === RUN   TestWindows/programs
+   === RUN   TestWindows/programs/10.1-no-fate
+   === PAUSE TestWindows/programs/10.1-no-fate
+   === RUN   TestWindows/programs/10.1-outcomes
+   === PAUSE TestWindows/programs/10.1-outcomes
+   === RUN   TestWindows/programs/10.1-roots
+   === PAUSE TestWindows/programs/10.1-roots
+   === RUN   TestWindows/programs/10.2-branch
+   === PAUSE TestWindows/programs/10.2-branch
+   === RUN   TestWindows/programs/10.3-threads
+   === PAUSE TestWindows/programs/10.3-threads
+   === RUN   TestWindows/programs/10.4-json
+   === PAUSE TestWindows/programs/10.4-json
+   === RUN   TestWindows/programs/10.5-read
+   === PAUSE TestWindows/programs/10.5-read
+   === RUN   TestWindows/programs/10.5-tables
+   === PAUSE TestWindows/programs/10.5-tables
+   === RUN   TestWindows/programs/10.6-filters
+   === PAUSE TestWindows/programs/10.6-filters
+   === RUN   TestWindows/programs/10.6-never
+   === PAUSE TestWindows/programs/10.6-never
+   === RUN   TestWindows/programs/10.7-recording
+   === PAUSE TestWindows/programs/10.7-recording
+   === RUN   TestWindows/programs/10.8-replay
+   === PAUSE TestWindows/programs/10.8-replay
+   === RUN   TestWindows/programs/10.8-tape
+   === PAUSE TestWindows/programs/10.8-tape
+   === RUN   TestWindows/programs/11.11-buffer-grow
+   === PAUSE TestWindows/programs/11.11-buffer-grow
+   === RUN   TestWindows/programs/11.11-buffer-negative-read
+   === PAUSE TestWindows/programs/11.11-buffer-negative-read
+   === RUN   TestWindows/programs/11.11-buffer-too-large
+   === PAUSE TestWindows/programs/11.11-buffer-too-large
+   === RUN   TestWindows/programs/11.11-buffer-truncate
+   === PAUSE TestWindows/programs/11.11-buffer-truncate
+   === RUN   TestWindows/programs/11.11-bytes
+   === PAUSE TestWindows/programs/11.11-bytes
+   === RUN   TestWindows/programs/11.11-repeat-negative
+   === PAUSE TestWindows/programs/11.11-repeat-negative
+   === RUN   TestWindows/programs/11.11-repeat-overflow
+   === PAUSE TestWindows/programs/11.11-repeat-overflow
+   === CONT  TestWindows/programs/10.1-no-fate
+   === CONT  TestWindows/programs/10.7-recording
+   === RUN   TestWindows/programs/10.7-recording/cc-windows
+   === RUN   TestWindows/programs/10.1-no-fate/cc-windows
+   === CONT  TestWindows/programs/10.4-json
+   === RUN   TestWindows/programs/10.4-json/cc-windows
+   === CONT  TestWindows/programs/10.6-never
+   === RUN   TestWindows/programs/10.6-never/cc-windows
+   === CONT  TestWindows/programs/10.6-filters
+   === RUN   TestWindows/programs/10.6-filters/cc-windows
+   === CONT  TestWindows/programs/10.5-tables
+   === RUN   TestWindows/programs/10.5-tables/cc-windows
+   === CONT  TestWindows/programs/10.5-read
+   === RUN   TestWindows/programs/10.5-read/cc-windows
+   === CONT  TestWindows/programs/11.11-buffer-too-large
+   === RUN   TestWindows/programs/11.11-buffer-too-large/cc-windows
+   === CONT  TestWindows/programs/11.11-repeat-overflow
+   === RUN   TestWindows/programs/11.11-repeat-overflow/cc-windows
+   === CONT  TestWindows/programs/11.11-repeat-negative
+   === RUN   TestWindows/programs/11.11-repeat-negative/cc-windows
+   === CONT  TestWindows/programs/11.11-bytes
+   === RUN   TestWindows/programs/11.11-bytes/cc-windows
+   === CONT  TestWindows/programs/11.11-buffer-truncate
+   === RUN   TestWindows/programs/11.11-buffer-truncate/cc-windows
+   === CONT  TestWindows/programs/11.11-buffer-grow
+   === RUN   TestWindows/programs/11.11-buffer-grow/cc-windows
+   === CONT  TestWindows/programs/11.11-buffer-negative-read
+   === RUN   TestWindows/programs/11.11-buffer-negative-read/cc-windows
+   === CONT  TestWindows/programs/10.2-branch
+   === RUN   TestWindows/programs/10.2-branch/cc-windows
+   === CONT  TestWindows/programs/10.3-threads
+   === RUN   TestWindows/programs/10.3-threads/cc-windows
+   === CONT  TestWindows/programs/10.1-roots
+   === RUN   TestWindows/programs/10.1-roots/cc-windows
+   === CONT  TestWindows/programs/10.8-tape
+   === RUN   TestWindows/programs/10.8-tape/cc-windows
+   === CONT  TestWindows/programs/10.1-outcomes
+   === RUN   TestWindows/programs/10.1-outcomes/cc-windows
+   === CONT  TestWindows/programs/10.8-replay
+   === RUN   TestWindows/programs/10.8-replay/cc-windows
+   === RUN   TestWindows/hello
+   === PAUSE TestWindows/hello
+   === RUN   TestWindows/run
+   === RUN   TestWindows/layer
+   === RUN   TestWindows/layer_release
+   === RUN   TestWindows/layer_strict
+   === RUN   TestWindows/assembly
+   === RUN   TestWindows/assembly_clang
+   === CONT  TestWindows/hello
+   === RUN   TestWindows/hello/cc-windows
+   --- PASS: TestWindows (255.74s)
+       --- PASS: TestWindows/programs (0.15s)
+           --- PASS: TestWindows/programs/10.1-no-fate (2.91s)
+               --- PASS: TestWindows/programs/10.1-no-fate/cc-windows (2.89s)
+           --- PASS: TestWindows/programs/10.7-recording (5.35s)
+               --- PASS: TestWindows/programs/10.7-recording/cc-windows (5.35s)
+           --- PASS: TestWindows/programs/10.6-never (5.16s)
+               --- PASS: TestWindows/programs/10.6-never/cc-windows (5.15s)
+           --- PASS: TestWindows/programs/10.4-json (11.41s)
+               --- PASS: TestWindows/programs/10.4-json/cc-windows (11.41s)
+           --- PASS: TestWindows/programs/10.6-filters (7.48s)
+               --- PASS: TestWindows/programs/10.6-filters/cc-windows (7.48s)
+           --- PASS: TestWindows/programs/10.5-tables (5.08s)
+               --- PASS: TestWindows/programs/10.5-tables/cc-windows (5.07s)
+           --- PASS: TestWindows/programs/11.11-buffer-too-large (2.10s)
+               --- PASS: TestWindows/programs/11.11-buffer-too-large/cc-windows (2.10s)
+           --- PASS: TestWindows/programs/11.11-repeat-overflow (2.95s)
+               --- PASS: TestWindows/programs/11.11-repeat-overflow/cc-windows (2.95s)
+           --- PASS: TestWindows/programs/10.5-read (9.26s)
+               --- PASS: TestWindows/programs/10.5-read/cc-windows (9.26s)
+           --- PASS: TestWindows/programs/11.11-repeat-negative (4.26s)
+               --- PASS: TestWindows/programs/11.11-repeat-negative/cc-windows (4.26s)
+           --- PASS: TestWindows/programs/11.11-buffer-truncate (2.46s)
+               --- PASS: TestWindows/programs/11.11-buffer-truncate/cc-windows (2.46s)
+           --- PASS: TestWindows/programs/11.11-buffer-grow (3.92s)
+               --- PASS: TestWindows/programs/11.11-buffer-grow/cc-windows (3.92s)
+           --- PASS: TestWindows/programs/11.11-bytes (10.30s)
+               --- PASS: TestWindows/programs/11.11-bytes/cc-windows (10.30s)
+           --- PASS: TestWindows/programs/11.11-buffer-negative-read (6.36s)
+               --- PASS: TestWindows/programs/11.11-buffer-negative-read/cc-windows (6.36s)
+           --- PASS: TestWindows/programs/10.2-branch (9.83s)
+               --- PASS: TestWindows/programs/10.2-branch/cc-windows (9.83s)
+           --- PASS: TestWindows/programs/10.3-threads (6.77s)
+               --- PASS: TestWindows/programs/10.3-threads/cc-windows (6.77s)
+           --- PASS: TestWindows/programs/10.1-roots (5.28s)
+               --- PASS: TestWindows/programs/10.1-roots/cc-windows (5.28s)
+           --- PASS: TestWindows/programs/10.1-outcomes (5.76s)
+               --- PASS: TestWindows/programs/10.1-outcomes/cc-windows (5.76s)
+           --- PASS: TestWindows/programs/10.8-tape (14.37s)
+               --- PASS: TestWindows/programs/10.8-tape/cc-windows (14.37s)
+           --- PASS: TestWindows/programs/10.8-replay (16.38s)
+               --- PASS: TestWindows/programs/10.8-replay/cc-windows (16.38s)
+       --- PASS: TestWindows/run (3.11s)
+       --- PASS: TestWindows/layer (4.08s)
+       --- PASS: TestWindows/layer_release (9.10s)
+       --- PASS: TestWindows/layer_strict (5.74s)
+       --- PASS: TestWindows/assembly (2.07s)
+       --- PASS: TestWindows/assembly_clang (2.95s)
+       --- PASS: TestWindows/hello (3.43s)
+           --- PASS: TestWindows/hello/cc-windows (3.42s)
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/e2e	259.257s
+   exit 0
+
+9. The breakages: the code is broken in one place at a time, and the tests run:
+
+   - a program without an ending is not renamed: noticed by TestLinkWindows | windows_test.go:83: app: 0 bytes, open /tmp/TestLinkWindows126382216/001/app: n (90 s)
+   - -pthread stays: noticed by TestWindowsFlags | windows_test.go:105: for clang: -O2 -pthread -g -D_CRT_ERRNO_DEFINED (35 s)
+   - a library twice in the flags: noticed by TestImportFlags | windows_test.go:108: the flags are -lkernel32 -lkernel32 -lsynchronization -lwinmm (65 s)
+   - an address of 8 bytes written with 4: noticed by TestAssemblyText | windows_test.go:164: the text is (44 s)
+   - a local name of a file written as it is: noticed by TestAssemblyText | windows_test.go:164: the text is (26 s)
+   - clang without its target: noticed by TestWindowsCompiler | windows_test.go:44: clang is {/usr/bin/clang []}, the C compiler does not build for windows/amd64: give -cc the command of one that does: exit status  (26 s)
+   - another compiler is not noticed: noticed by TestWindowsCompiler | windows_test.go:53: tag = "CCFailed", want "WrongCompiler" (48 s)
+   - a program without .exe by default: noticed by TestProgramOutput | windows_test.go:66: windows/amd64: app, want app.exe (25 s)
+   - the errno of stddef.h: noticed by TestWindowsFlags | windows_test.go:105: for clang: -O2 -g (18 s)
+   - the jump does not keep rdi: noticed by TestWindows/layer_strict (63 s)
+   - memory of a new block is not zeroed on growth: noticed by TestWindows/layer_strict (96 s)
+   - a larger alignment is not looked at: noticed by TestWindows/layer_strict (93 s)
+   - half of a pair is lost: noticed by TestWindows/layer_strict (88 s)
+   - a wrong number of an error: noticed by TestWindowsNumbers | windows_test.go:302: exit status 1 (46 s)
+   - a wrong field of a struct: noticed by TestWindowsNumbers | windows_test.go:293: the field 0 of filetime is high, want low (54 s)
+   - the exit code of a program: noticed by TestWindows/hello/cc-windows (55 s)
+   - standard output is standard input: noticed by TestWindows/hello/cc-windows (53 s)
+   - the names of files for Windows are not known: noticed by TestReflectCallFileFails | asmfiles_test.go:131: native: <nil> (89 s)
+   - the function that returns twice: noticed by TestWindowsJump | windows_test.go:329: the C has no "int32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"vr_jump_save\") __attribute__((returns_twice));\n" (36 s)
+   - the target is not in the list: noticed by TestTargetLines/none | target_test.go:78: the lines are (22 s)
+   - a name of the headers of MinGW: noticed by TestTaken | cgen_test.go:440: "struct main_Point {" is in the C without a header that has the name: true, and with one: true (35 s)
+   not noticed or not tried: 0

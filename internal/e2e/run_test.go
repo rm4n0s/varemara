@@ -124,7 +124,7 @@ func TestRun(t *testing.T) {
 		variants = append(variants, testutil.NativeCrossVariants(t, cross...)...)
 	}
 	if all {
-		variants = append(variants, testutil.CrossVariants(t)...)
+		variants = append(variants, testutil.CrossVariants(t, "linux/arm64")...)
 	}
 	// And as a module of WebAssembly (SPEC §23.1).
 	if all || *wasmOnly {

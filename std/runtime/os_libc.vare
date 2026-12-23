@@ -1,3 +1,5 @@
+//vare:build unix
+
 package runtime
 
 import "unsafe"

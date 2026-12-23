@@ -1,0 +1,219 @@
+package runtime
+
+// The numbers of Windows (SPEC §16.6, §23.2), under the names that the rest of the
+// library knows. Where Windows has a number for what a name means, the name has
+// that number: EACCES is ERROR_ACCESS_DENIED, ECONNREFUSED is WSAECONNREFUSED.
+// The other error numbers, the flags of FileOpen, the bits of a mode and the
+// signals are inventions, those of Go's syscall for Windows (types_windows.go,
+// zerrors_windows.go). No other file of the library declares one of these names
+// (internal/build/sysnames_test.go).
+
+// The flags of FileOpen: Go's numbers.
+const (
+	O_RDONLY    = 0x0
+	O_WRONLY    = 0x1
+	O_RDWR      = 0x2
+	O_CREAT     = 0x40
+	O_EXCL      = 0x80
+	O_TRUNC     = 0x200
+	O_APPEND    = 0x400
+	O_NONBLOCK  = 0x800
+	O_SYNC      = 0x1000
+	O_DIRECT    = 0x4000
+	O_LARGEFILE = 0
+	O_CLOEXEC   = 0x80000
+
+	// O_DIRECTORY fails the open of anything that is no directory, O_NOFOLLOW
+	// that of a symbolic link as the last element of the path, and O_PATH opens a
+	// file that is only asked about.
+	O_DIRECTORY = 0x100000
+	O_NOFOLLOW  = 0x200000
+	O_PATH      = 0x400000
+)
+
+// applicationError is where the numbers start that Windows leaves to programs, and
+// that Go gives the errors which only Unix has: errno.Text has their texts.
+const applicationError = 1 << 29
+
+// The error numbers that the library looks at.
+const (
+	ENOENT          = 2     // ERROR_FILE_NOT_FOUND
+	ENOTDIR         = 3     // ERROR_PATH_NOT_FOUND, as in Go
+	EACCES          = 5     // ERROR_ACCESS_DENIED
+	EBADF           = 6     // ERROR_INVALID_HANDLE
+	EPIPE           = 109   // ERROR_BROKEN_PIPE
+	ENOTEMPTY       = 145   // ERROR_DIR_NOT_EMPTY
+	EEXIST          = 183   // ERROR_ALREADY_EXISTS
+	EINTR           = 10004 // WSAEINTR
+	EAGAIN          = 10035 // WSAEWOULDBLOCK
+	EINPROGRESS     = 10036 // WSAEINPROGRESS
+	EALREADY        = 10037 // WSAEALREADY
+	EPROTONOSUPPORT = 10043 // WSAEPROTONOSUPPORT
+	EOPNOTSUPP      = 10045 // WSAEOPNOTSUPP
+	EAFNOSUPPORT    = 10047 // WSAEAFNOSUPPORT
+	EADDRINUSE      = 10048 // WSAEADDRINUSE
+	EADDRNOTAVAIL   = 10049 // WSAEADDRNOTAVAIL
+	ENETUNREACH     = 10051 // WSAENETUNREACH
+	ECONNABORTED    = 10053 // WSAECONNABORTED
+	ECONNRESET      = 10054 // WSAECONNRESET
+	EISCONN         = 10056 // WSAEISCONN
+	ENOTCONN        = 10057 // WSAENOTCONN
+	ETIMEDOUT       = 10060 // WSAETIMEDOUT
+	ECONNREFUSED    = 10061 // WSAECONNREFUSED
+	EHOSTUNREACH    = 10065 // WSAEHOSTUNREACH
+	ECHILD          = applicationError + 18
+	EINVAL          = applicationError + 39
+	EISDIR          = applicationError + 42
+	ELOOP           = applicationError + 57
+	EMLINK          = applicationError + 60
+	ENAMETOOLONG    = applicationError + 63
+	ENOSYS          = applicationError + 87
+	EPERM           = applicationError + 101
+	ERANGE          = applicationError + 107
+	ESRCH           = applicationError + 116
+)
+
+// The type of a file in FileStat.Mode, and the three bits above the
+// permissions.
+const (
+	S_IFMT   = 0xf000
+	S_IFSOCK = 0xc000
+	S_IFLNK  = 0xa000
+	S_IFREG  = 0x8000
+	S_IFBLK  = 0x6000
+	S_IFDIR  = 0x4000
+	S_IFCHR  = 0x2000
+	S_IFIFO  = 0x1000
+	S_ISUID  = 0x800
+	S_ISGID  = 0x400
+	S_ISVTX  = 0x200
+)
+
+// The type of a file in an entry of a directory (Dirent.Type).
+const (
+	DT_UNKNOWN = 0
+	DT_FIFO    = 1
+	DT_CHR     = 2
+	DT_DIR     = 4
+	DT_BLK     = 6
+	DT_REG     = 8
+	DT_LNK     = 10
+	DT_SOCK    = 12
+)
+
+// UTIME_OMIT, as the nanoseconds of a time of Utimes, leaves that time as it is.
+const UTIME_OMIT = 1<<30 - 2
+
+// atFdCwd stands for the current directory in the place of a directory.
+const atFdCwd = -100
+
+// The flags of osGetrandom, which Windows does not need: its random bytes are
+// there from the start.
+const (
+	grndNonblock = 1
+	grndInsecure = 4
+)
+
+// The signals: those of Go's syscall for Windows, with their numbers. Windows has
+// no signals; os/signal gives SIGINT and SIGTERM for the events of a console.
+const (
+	SIGHUP  = 1
+	SIGINT  = 2
+	SIGQUIT = 3
+	SIGILL  = 4
+	SIGTRAP = 5
+	SIGABRT = 6
+	SIGBUS  = 7
+	SIGFPE  = 8
+	SIGKILL = 9
+	SIGSEGV = 11
+	SIGPIPE = 13
+	SIGALRM = 14
+	SIGTERM = 15
+	SIGPROF = 27
+)
+
+// SignalCount is the number of signals that the library knows: the numbers 0
+// to 64, as on Linux.
+const SignalCount = 65
+
+// signalNotifiable has the bit s-1 for every signal s that a program may ask for
+// (SignalNotifiable): the events of a console give SIGINT and SIGTERM.
+const signalNotifiable uint64 = 1<<(SIGINT-1) | 1<<(SIGTERM-1)
+
+// What a PollFD waits for: the numbers of WSAPoll.
+const (
+	POLLIN    = 0x300 // POLLRDNORM and POLLRDBAND
+	POLLOUT   = 0x10
+	POLLERR   = 0x1
+	POLLHUP   = 0x2
+	POLLNVAL  = 0x4
+	POLLRDHUP = 0 // Windows has none
+)
+
+// Sockets.
+const (
+	AF_UNSPEC = 0
+	AF_UNIX   = 1
+	AF_INET   = 2
+	AF_INET6  = 23
+
+	SOCK_STREAM    = 1
+	SOCK_DGRAM     = 2
+	SOCK_RAW       = 3
+	SOCK_SEQPACKET = 5
+
+	IPPROTO_IP   = 0
+	IPPROTO_TCP  = 6
+	IPPROTO_UDP  = 17
+	IPPROTO_IPV6 = 41
+
+	SOL_SOCKET   = 0xffff
+	SO_REUSEADDR = 0x4
+	SO_TYPE      = 0x1008
+	SO_ERROR     = 0x1007
+	SO_BROADCAST = 0x20
+	SO_SNDBUF    = 0x1001
+	SO_RCVBUF    = 0x1002
+	SO_KEEPALIVE = 0x8
+	SO_LINGER    = 0x80
+
+	TCP_NODELAY   = 1
+	TCP_KEEPIDLE  = 3
+	TCP_KEEPCNT   = 16
+	TCP_KEEPINTVL = 17
+
+	IPV6_V6ONLY = 27
+
+	IP_MULTICAST_IF     = 9
+	IP_MULTICAST_TTL    = 10
+	IP_MULTICAST_LOOP   = 11
+	IP_ADD_MEMBERSHIP   = 12
+	IPV6_MULTICAST_IF   = 9
+	IPV6_MULTICAST_HOPS = 10
+	IPV6_MULTICAST_LOOP = 11
+	IPV6_JOIN_GROUP     = 12
+
+	SHUT_RD   = 0
+	SHUT_WR   = 1
+	SHUT_RDWR = 2
+
+	SOMAXCONN = 0x7fffffff
+
+	MSG_CMSG_CLOEXEC = 0
+	MSG_TRUNC        = 0x100
+	MSG_CTRUNC       = 0x200
+
+	msgNosignal = 0
+)
+
+// What fcntl and ioctl are asked for on Unix: the numbers are the layer's own
+// (osFcntl, osIoctl).
+const (
+	F_SETFD         = 2
+	F_GETFL         = 3
+	F_SETFL         = 4
+	F_DUPFD_CLOEXEC = 1030
+	SIOCGIFNAME     = 0x8910
+	SIOCGIFINDEX    = 0x8933
+)

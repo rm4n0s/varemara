@@ -104,7 +104,7 @@ func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNativ
 			return added, err
 		}
 	}
-	added.calls, err = askedObjects(&loader, opts.processor(), prog, isNative, res)
+	added.calls, err = askedObjects(&loader, targetOf(opts.Target, ""), prog, isNative, res)
 	return added, err
 }
 

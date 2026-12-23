@@ -446,6 +446,20 @@ func TestStart(t *testing.T) {
 	}
 }
 
+// TestTaken: a type and a variable whose names the headers of a target define get other
+// ones, at every place of the C.
+// covers c: VR-3423
+func TestTaken(t *testing.T) {
+	const path = "../../testdata/cgen/data.vare"
+	plain := generate(t, path, false, false)
+	taken := generateAs(t, path, false, cgen.Options{Taken: []string{"main_Point", "main_primes"}}, lower.Options{})
+	for _, text := range []string{"struct main_Point {", " main_primes = "} {
+		if !strings.Contains(plain, text) || strings.Contains(taken, text) {
+			t.Errorf("%q is in the C without a header that has the name: %t, and with one: %t", text, strings.Contains(plain, text), strings.Contains(taken, text))
+		}
+	}
+}
+
 // needCCs skips the test on a machine without gcc or without clang: the C
 // that the backend writes is built with both.
 func needCCs(t *testing.T) {

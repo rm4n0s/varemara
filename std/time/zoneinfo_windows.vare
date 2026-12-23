@@ -1,0 +1,17 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/zoneinfo_windows.go.
+
+package time
+
+// Windows has no directory of time zones: a zone is loaded by its name from where
+// the variable ZONEINFO of the environment says, as in Go.
+var platformZoneSources []string
+
+// initLocal makes the local time zone.
+// TODO(step 48.4): the zone that the system says; it is UTC until then.
+func initLocal() {
+	localLoc.name = "UTC"
+}

@@ -206,9 +206,13 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.New(TagNotImplemented, "a library for WebAssembly is a module: -lib shared builds one", "target", opts.Target, "lib", opts.Lib)
 	}
 	freestanding := opts.Target == TargetFreestanding
+	isWindows := target.System == systemWindows
 	_, cross := crossBuilds[target.String()]
-	if host := hostTarget(); target.String() != host && !freestanding && !target.isWasm() && !cross {
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+riscvTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	if host := hostTarget(); target.String() != host && !freestanding && !target.isWasm() && !cross && !isWindows {
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+riscvTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	}
+	if isWindows && (opts.Sanitize || opts.Threads) {
+		return res, errors.New(TagNotImplemented, "a program for "+windowsTarget+" is built without the sanitizers: the gcc of MinGW-w64 has none", "target", opts.Target)
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -280,6 +284,10 @@ func Build(opts Options) (*Result, error) {
 	rules := opts.profileOf(pkgs)
 	if rules != "" && opts.NoBoundsCheck {
 		return res, errors.New(tagChecksRemoved, "the profile keeps the checks of the program (SP-5): -no-bounds-check is refused", "profile", rules, "package", pkgs[len(pkgs)-1].Source)
+	}
+
+	if isWindows && (rules != "" || opts.asksStack()) {
+		return res, errors.New(TagNotImplemented, "how much stack the functions of Windows take is not known, and the safety profile (SP-3) and -stack need it: build for another target", "target", opts.Target)
 	}
 
 	opts.Timings.start(StageLower)
@@ -440,6 +448,9 @@ func Build(opts Options) (*Result, error) {
 	crypto := mode == ModeRelease && hasCrypto(prog)
 	apart := crypto && !opts.Checked // the validator reads one file
 	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
+	if isWindows {
+		texts.Taken = windowsNames
+	}
 	srcs, err := writeParts(work, prog, unit, apart, texts)
 	if err != nil {
 		return res, err
@@ -470,7 +481,7 @@ func Build(opts Options) (*Result, error) {
 
 	opts.Timings.start(StageCompileC)
 	if freestanding {
-		assembled, err := writeAssembly(work, pkgs, added.calls...)
+		assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...))
 		if err != nil {
 			return res, err
 		}
@@ -502,7 +513,11 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	assembled, err := writeAssembly(work, pkgs, added.calls...)
+	write := writeAssembly
+	if isWindows {
+		write = writeAssemblyText
+	}
+	assembled, err := write(work, append(assembly(pkgs), added.calls...))
 	if err != nil {
 		return res, err
 	}
@@ -516,6 +531,10 @@ func Build(opts Options) (*Result, error) {
 		// The handler of the profile walks the frames, each of which holds
 		// the address of the frame of its caller (SPEC §25.6).
 		flags = append(flags, framePointerFlag)
+	}
+	if isWindows {
+		flags = windowsFlags(cc, flags)
+		srcs = append(srcs, importFlags(prog)...)
 	}
 	if opts.CPU != 0 && !target.isWasm() {
 		object, err := compileCheck(ctx, cc, work, opts.Keep, flags, opts.CPU)
@@ -555,6 +574,8 @@ func Build(opts Options) (*Result, error) {
 		if ask != nil && opts.Lib == LibStatic {
 			ask.object = libraryObject(opts, work)
 		}
+	} else if isWindows {
+		err = linkWindows(ctx, work, cc, flags, srcs, opts.out.Temp)
 	} else {
 		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
 	}

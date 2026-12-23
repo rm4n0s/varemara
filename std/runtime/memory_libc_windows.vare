@@ -1,0 +1,149 @@
+package runtime
+
+import "unsafe"
+
+// The memory of a program for Windows: the heap of the process, and pages.
+
+//vare:import kernel32.dll GetProcessHeap
+func winGetProcessHeap() uintptr
+
+//vare:import kernel32.dll HeapAlloc
+func winHeapAlloc(heap uintptr, flags uint32, n uintptr) unsafe.Pointer
+
+//vare:import kernel32.dll HeapReAlloc
+func winHeapReAlloc(heap uintptr, flags uint32, p unsafe.Pointer, n uintptr) unsafe.Pointer
+
+//vare:import kernel32.dll HeapFree
+func winHeapFree(heap uintptr, flags uint32, p unsafe.Pointer) int32
+
+//vare:import kernel32.dll VirtualAlloc
+func winVirtualAlloc(p unsafe.Pointer, n uintptr, kind, protect uint32) unsafe.Pointer
+
+//vare:import kernel32.dll VirtualFree
+func winVirtualFree(p unsafe.Pointer, n uintptr, kind uint32) int32
+
+// vet:borrow info
+//
+//vare:import kernel32.dll GetSystemInfo
+func winGetSystemInfo(info *systemInfo)
+
+const (
+	heapZeroMemory = 0x8
+	memCommit      = 0x1000
+	memReserve     = 0x2000
+	memRelease     = 0x8000
+	pageReadWrite  = 0x4
+)
+
+// maxAlign is what the address of every block of the heap of Windows is a
+// multiple of.
+const maxAlign = 16
+
+// Windows has no block of its heap at an address of a larger alignment, and
+// osFree is not told of one. So every block has 16 bytes in front of it, whose first
+// word is the address of the block of Windows: right before these bytes, or
+// further away for a larger alignment.
+
+// blockHead is the bytes in front of a block.
+const blockHead = maxAlign
+
+// osAlloc returns size bytes whose address is a multiple of align, all
+// zero, or nil when the system has no memory. A block of no bytes has an
+// address too.
+func osAlloc(size, align uintptr) unsafe.Pointer {
+	if size > maxAlloc || align > maxAlloc {
+		return nil
+	}
+	room := uintptr(blockHead)
+	if align > maxAlign {
+		room += align
+	}
+	base := winHeapAlloc(winGetProcessHeap(), heapZeroMemory, size+room)
+	if base == nil {
+		return nil
+	}
+	at := uintptr(base) + blockHead
+	if align > maxAlign {
+		at = (at + align - 1) &^ (align - 1)
+	}
+	p := unsafe.Pointer(at)
+	*(*unsafe.Pointer)(unsafe.Pointer(at - blockHead)) = base
+	if snap.on {
+		// The memory starts a new lifetime (SPEC §27.4).
+		SnapReuse(p, max(size, 1))
+	}
+	return p
+}
+
+// osFree gives back a block of osAlloc or osRealloc.
+func osFree(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	winHeapFree(winGetProcessHeap(), 0, *(*unsafe.Pointer)(unsafe.Pointer(uintptr(p) - blockHead)))
+}
+
+// osRealloc makes the block at p, of oldSize bytes, newSize bytes long:
+// the bytes that both sizes have stay, the new ones are zero. It returns
+// the new address, or nil when the system has no memory; the block at p
+// is then as before.
+func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if newSize > maxAlloc {
+		return nil
+	}
+	base := unsafe.Pointer(uintptr(p) - blockHead)
+	if align > maxAlign || *(*unsafe.Pointer)(base) != base {
+		// The system does not keep a larger alignment, neither the one that is asked
+		// for nor the one that the block was given: a new block, and the bytes are
+		// copied.
+		q := osAlloc(newSize, align)
+		if q == nil {
+			return nil
+		}
+		memMove(q, p, min(oldSize, newSize))
+		osFree(p)
+		return q
+	}
+	base = winHeapReAlloc(winGetProcessHeap(), 0, base, newSize+blockHead)
+	if base == nil {
+		return nil
+	}
+	*(*unsafe.Pointer)(base) = base
+	q := unsafe.Add(base, blockHead)
+	if newSize > oldSize {
+		memZero(unsafe.Add(q, oldSize), newSize-oldSize)
+	}
+	if snap.on {
+		SnapReuse(q, max(newSize, 1))
+	}
+	return q
+}
+
+// pageSize is the size of a page. osInit sets it before the program has
+// a second thread, and nothing changes it afterwards.
+var pageSize uintptr
+
+// osInit asks the system what the program needs to know from the start.
+func osInit() {
+	if !envMade {
+		makeEnv()
+	}
+	var info systemInfo
+	winGetSystemInfo(&info)
+	pageSize = uintptr(info.pageSize)
+}
+
+// osPageSize returns the size of a page of the system.
+func osPageSize() uintptr { return pageSize }
+
+// osPageAlloc takes n bytes of whole pages from the system, all zero, and
+// returns their address, or nil when the system has none.
+func osPageAlloc(n uintptr) unsafe.Pointer {
+	return winVirtualAlloc(nil, n, memReserve|memCommit, pageReadWrite)
+}
+
+// osPageFree gives the n bytes of pages at p, all that one osPageAlloc took, back
+// to the system.
+func osPageFree(p unsafe.Pointer, n uintptr) {
+	winVirtualFree(p, 0, memRelease)
+}

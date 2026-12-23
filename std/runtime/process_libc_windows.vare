@@ -1,0 +1,57 @@
+package runtime
+
+import "unsafe"
+
+// Processes and pipes of Windows, and what Unix asks about users.
+// TODO(step 48.4): every function fails until then.
+
+// vet:borrow path
+// vet:borrow argv
+// vet:borrow envp
+// vet:borrow dir
+// vet:borrow ops
+func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) { return 0, ENOSYS }
+
+func osAwait(pid int32) int { return ENOSYS }
+
+// vet:borrow status
+// vet:borrow usage
+func osWait4(pid int32, status *int32, usage *Usage) int { return ENOSYS }
+
+func osKill(pid, signal int32) int { return ENOSYS }
+
+func osGetppid() int { return 0 }
+
+// vet:borrow path
+func osExecutable(path *byte) int { return ENOSYS }
+
+// vet:borrow fds
+func osPoll(fds *PollFD, n int, ms int32) (int, int) { return 0, ENOSYS }
+
+func osUserID(which int) int { return -1 }
+
+// vet:borrow list
+func osGetgroups(list *uint32, n int32) (int, int) { return 0, ENOSYS }
+
+// vet:borrow name
+func osUname(name *utsname) int { return ENOSYS }
+
+// vet:borrow from
+// vet:borrow to
+func osLink(from, to *byte) int { return ENOSYS }
+
+// vet:borrow path
+func osChown(path *byte, uid, gid int32, follow bool) int { return ENOSYS }
+
+func osFchown(fd, uid, gid int32) int { return ENOSYS }
+
+// vet:borrow path
+// vet:borrow times
+func osUtimes(path *byte, times *[4]int64) int { return ENOSYS }
+
+func osFchdir(fd int32) int { return ENOSYS }
+
+// vet:borrow fds
+func osPipe(fds *[2]int32) int { return ENOSYS }
+
+func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) { return 0, ENOSYS }

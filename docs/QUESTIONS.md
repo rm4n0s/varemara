@@ -8859,3 +8859,21 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **`varemara version` says 0.16.1 from this step on**, as the last step of every milestone sets its version, on top of 0.16.0 (M46).
 
 **If you choose otherwise.** With a line for each processor the check in `cmd/reqtrace/report.go` gets simpler (`onProcessor`), and `open.tsv` grows by the lines of `native` for each of them.
+
+## 1601. Windows through C: what the step left open (2026-12-23, step 48.1)
+
+**The question.** Step 48.1 says that the layer calls the functions of the system's own libraries, that memory is the heap of the process, and that the jump is an assembly file. It leaves open what a file descriptor is on a system that has none, which numbers an error has, how an assembly file reaches the C compiler of MinGW, and what of the flags of a build works.
+
+**What I chose.**
+- **A file descriptor is the handle of Windows,** cut to 32 bits, which Windows allows; 0, 1 and 2 are the three streams. Go has the same with `syscall.Handle`, except for the three.
+- **An error number is the one of Windows** where Windows has it, and Go's invented one (above 2^29) where only Unix has it. `runtime.ENOENT` is 2 on both systems by chance; `EACCES` is 5 here. The other way, translating every number of Windows into one of Linux, would lose what the system said: `errno` of a failure is what `GetLastError` gave.
+- **A block of the heap has 16 bytes in front of it,** with the address of the system's block, since an alignment above 16 (vectors, `Alloc` with an alignment) needs one that `HeapAlloc` does not promise.
+- **An assembly file is assembled by Varemara's assembler and given to MinGW as text,** a list of bytes with the names and the addresses in it, because Varemara writes no object file of Windows before step 49.2. It keeps the one syntax of an assembly file for all systems.
+- **The stack of the first thread has 8 MB,** as on Linux; Windows would give it 1.
+- **The program is linked as `<name>.exe` and gets the name of `-o` afterwards,** because gcc adds `.exe` to a name without an ending by itself. Without `-o` a program for Windows is `<directory>.exe`.
+- **`-sanitize` and `-sanitize-threads` are refused** (`NotImplemented`): MinGW's gcc has no library for them.
+- **`-profile safety`, `-stack` and `-stack-limit` are refused too:** SP-3 wants the stack that each function without a body takes, and nobody has measured those of Windows.
+- **Neither the date nor a random number stands in the file** (`--no-insert-timestamp`): two builds give the same bytes.
+- **The clocks, the threads, the waiting on a word and the random bytes are in this step already,** and not in 48.2 and 48.4, since the first line of every program needs some of them (the seed of a map, the first thread). Files, signals, sockets and processes fail with `ENOSYS` until their steps.
+
+**If you choose otherwise.** `internal/build/windows.go` has the build, `std/runtime/*_windows.vare` the layer; the numbers are in `consts_windows.vare` alone.

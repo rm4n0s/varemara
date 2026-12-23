@@ -34,32 +34,34 @@ const (
 var askedFiles = []struct {
 	extern, file string // the name of the file goes on with the processor, .s
 	c            bool   // a build through C has it too
+	system       string // the only system that has it, or ""
 }{
-	{lower.ReflectCallExtern, callFile, false},
-	{haltExtern, haltFile, true},
+	{lower.ReflectCallExtern, callFile, false, ""},
+	{haltExtern, haltFile, true, ""},
+	{"vr_jump_save", "jump_windows_", true, systemWindows}, // the jump back of a test (SPEC §15)
 }
 
 // askedObjects returns the assembly of the runtime that the program asks for, and none
 // for most programs: a program that never calls through reflect is what it was without
 // the file. It fails with PackageReadFailed; a mistake in a file is a diagnostic.
-func askedObjects(c *Config, processor string, prog *lower.Program, isNative bool, res *Result) ([]*asm.Object, error) {
+func askedObjects(c *Config, target Target, prog *lower.Program, isNative bool, res *Result) ([]*asm.Object, error) {
 	library := c.Std
 	if library == nil {
 		library = std.FS
 	}
 	var objects []*asm.Object
 	for _, asked := range askedFiles {
-		if !isNative && !asked.c || !slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == asked.extern }) {
+		if !isNative && !asked.c || asked.system != "" && asked.system != target.System || !slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == asked.extern }) {
 			continue
 		}
-		full := path.Join(lower.RuntimePath, asked.file+processor+asmExt)
+		full := path.Join(lower.RuntimePath, asked.file+target.Processor+asmExt)
 		content, err := fs.ReadFile(library, full)
 		if err != nil {
 			return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+full)
 		}
 		c.libraryFile(full, content)
 		file := res.Set.Add(&source.File{Name: "std/" + full, Content: content})
-		objects = append(objects, asm.AssembleFor(processor, file, res.Diags))
+		objects = append(objects, asm.AssembleFor(target.Processor, file, res.Diags))
 	}
 	return objects, nil
 }

@@ -36,8 +36,11 @@ func LibraryKinds() []string { return []string{LibStatic, LibShared} }
 
 // ProgramOutput returns the name of the file of a program called name, for the target.
 func ProgramOutput(name, target string) string {
-	if targetOf(target, "").isWasm() {
+	switch t := targetOf(target, ""); {
+	case t.isWasm():
 		return name + ".wasm"
+	case t.System == systemWindows:
+		return name + ExeExt
 	}
 	return name
 }

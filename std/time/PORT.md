@@ -89,7 +89,7 @@ Inside the package the helpers of `Parse` return a bool where Go's return the pl
 | `ParseError`, `ParseError.Error` | the four tags of `Parse` and of `ParseInLocation`; the fields are the metadata `layout`, `value`, `layoutElem`, `valueElem` (and `field`) |
 | `Time.GobEncode`, `Time.GobDecode` | for the package `encoding/gob`, which no step of the plan has; they are `MarshalBinary` and `UnmarshalBinary` |
 
-Go's files for other systems (`sys_windows.go`, `sys_plan9.go`, `zoneinfo_windows.go`, `zoneinfo_plan9.go`, `zoneinfo_js.go`, `zoneinfo_android.go`, `zoneinfo_ios.go`, `zoneinfo_goroot.go`, `zoneinfo_abbrs_windows.go`, `tzdata/`) are not ported.
+Go's files for other systems (`sys_windows.go`, `sys_plan9.go`, `zoneinfo_plan9.go`, `zoneinfo_js.go`, `zoneinfo_android.go`, `zoneinfo_ios.go`, `zoneinfo_goroot.go`, `zoneinfo_abbrs_windows.go`, `tzdata/`) are not ported. `zoneinfo_windows.go` is (`zoneinfo_windows.vare`).
 
 ## Errors and their tags
 

@@ -1,0 +1,18 @@
+package runtime
+
+import "unsafe"
+
+// The random bytes of Windows, from the function that Go calls
+// (crypto/internal/sysrand/rand_windows.go): it does not fail.
+
+//vare:import bcryptprimitives.dll ProcessPrng
+func winProcessPrng(p unsafe.Pointer, n uintptr) int32
+
+// osGetrandom writes n random bytes of the system to p and returns how many, and
+// the error number. The flags are those of Linux: there is nothing to wait for.
+func osGetrandom(p unsafe.Pointer, n int, flags uint32) (int, int) {
+	if winProcessPrng(p, uintptr(n)) == 0 {
+		return 0, errno()
+	}
+	return n, 0
+}

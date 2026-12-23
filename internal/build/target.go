@@ -63,8 +63,7 @@ func (t Target) systems() []string {
 	return []string{t.System}
 }
 
-// knownTargets is the list of SPEC §23.1 without the targets whose milestones
-// (M46, M48) are not there yet, with what builds each.
+// knownTargets lists the targets of SPEC §23.1 and what builds each.
 var knownTargets = []struct {
 	name   string
 	native bool     // the native backend writes programs for it
@@ -79,6 +78,7 @@ var knownTargets = []struct {
 	{"darwin/amd64", false, nil, "a Mac with Apple's clang"},
 	{"ios/arm64", false, nil, "a Mac with Xcode"},
 	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
+	{windowsTarget, false, []string{mingwCC}, "the gcc of MinGW-w64 (" + mingwCC + ")"},
 	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{TargetPage, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{riscvTarget, true, []string{"riscv64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (riscv64-linux-gnu-gcc) for a build through C"},

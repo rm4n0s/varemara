@@ -3450,12 +3450,12 @@ VR-3283	22.14	front	in force	**What cannot be cleaned up:** when the system ends
 VR-3284	22.14	front	in force	A check that cannot do its work, because a tool is missing or the version does not have it, is "not done", with the reason, and stands before the others in the summary; so does a case that a test skipped.
 VR-3285	22.14	front	in force	The script ends with 0 only when no check failed.
 VR-3286	4.1	front	in force	it can end in a layer to the system, a system and a processor, each with `_` in front and in this order, and the file (`os_libc_linux.vare`, `cpu_arm64.vare`) belongs only to a build that has all of them.
-VR-3287	23.2	front	in force	System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. `_wasip1` and `_js`, for a module of WebAssembly with WASI and for one of a web page. With its milestone: `_windows` (M48)
+VR-3287	23.2	front	in force	System | `_linux`, `_android`, `_darwin`, `_ios`, `_windows`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. `_wasip1` and `_js` are for a module of WebAssembly with WASI and for one of a web page.
 VR-3288	23.2	front	in force	Processor | `_amd64`, `_arm64`, `_riscv64`, `_wasm32`
 VR-3289	23.2	front	in force	Only these words choose, and only at the end of a name (`linux.vare`, `path_unix.vare` and `a_linux_x.vare` belong to every build).
 VR-3290	23.2	front	in force	In the name of a test file they stand before `_test` (`os_linux_test.vare`).
 VR-3291	23.2	front	in force	A name whose endings stand in another order, or that has two of a kind, is a mistake in a build for every target, told at the start of the file.
-VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`; so is one whose milestone is not there yet (M48).
+VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`.
 VR-3293	16.1	front	in force	`varemara version -targets` | a line for each target of §23.1: what builds it on this machine, or what is missing for it
 VR-3294	14.3	front	in force	a build assembles the files for its own processor, and those for another one are no part of it.
 VR-3295	23.2	front	in force	The endings are read of files in Varemara and of assembly files. A file of C (§14.2) belongs to every build, whatever its name, since C has a preprocessor for this.
@@ -3585,3 +3585,10 @@ VR-3418	22.9	native-riscv64	in force	the frame of a function has the place for t
 VR-3419	22.9	native-riscv64	in force	the address is that of the first.
 VR-3420	25.5	native-riscv64	in force	On RISC-V the address of the frame is what `sp` was in the caller, and what `s0` has in the body of a function; `s0` and `ra` of the caller lie right below it, and a function with the large frame, whose `s0` is another address, keeps it in the word below the two.
 VR-3421	25.5	native-riscv64	in force	The code where a stack begins has its entry there too, for `ra`.
+VR-3422	23.2	c	in force	The layer calls the functions of the system's own libraries, declared with `//vare:import` (§14.6), and none of a C library, though MinGW's start code calls `main`.
+VR-3423	23.2	c	in force	The file has exactly the name of `-o`, and without `-o` the name of the directory with `.exe`.
+VR-3424	23.2	c	in force	Memory is the heap of the process (`HeapAlloc`). Windows gives a block an address that is a multiple of 16, and does not say the alignment back when the block is freed; so each block has 16 bytes in front of it with the address of the system's.
+VR-3425	23.2	c	in force	Texts go to the system as UTF-16 and come back as UTF-8, and only the functions whose names end in `W` are called. The half of a pair, which the name of a file may have, is written as WTF-8 has it, so that no name is lost: Go's rule. `runtime.UTF16From`, `UTF16To` and `UTF16Len` do it for the library.
+VR-3426	23.2	c	in force	An assembly file has the calling convention of Windows, which is another one than on Unix: the arguments are in `rcx`, `rdx`, `r8`, `r9`, and `rdi`, `rsi` and `xmm6` to `xmm15` are kept too. A file that is for both systems does not exist, so it says so in its name: `stubs_windows_amd64.s`.
+VR-3427	23.2	c	in force	An error number is the one of Windows where the system has it: `runtime.EACCES` is 5 (`ERROR_ACCESS_DENIED`) and `runtime.ECONNREFUSED` 10061. For what only Unix knows (`EISDIR`) it is Go's invented number, above 2^29.
+VR-3428	23.2	c	in force	A file descriptor is a handle of Windows, which has 32 bits; 0, 1 and 2 are the three streams of the program.

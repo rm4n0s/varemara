@@ -28,7 +28,7 @@ const (
 var endingKind = map[string]int{
 	LayerLibc: endingLayer, LayerSys: endingLayer, LayerFreestanding: endingLayer, layerHosted: endingLayer,
 	"linux": endingSystem, "android": endingSystem, "darwin": endingSystem, "ios": endingSystem,
-	"wasip1": endingSystem, "js": endingSystem,
+	"windows": endingSystem, "wasip1": endingSystem, "js": endingSystem,
 	"amd64": endingProcessor, "arm64": endingProcessor, "riscv64": endingProcessor, "wasm32": endingProcessor,
 }
 

@@ -97,17 +97,11 @@ func checkCalled(pkgs []*Package, prog *lower.Program, res *Result) {
 	}
 }
 
-// writeAssembly writes the assembly files of the packages, and the objects
-// that the runtime adds, as object files into the directory work, and returns
+// writeAssembly writes what the assembler made as object files into the directory work, and returns
 // them. It fails with obj.TagObjectWriteFailed.
-func writeAssembly(work string, pkgs []*Package, extra ...*asm.Object) ([]string, error) {
+func writeAssembly(work string, objects []*asm.Object) ([]string, error) {
 	var names []string
-	var all []*asm.Object
-	for _, p := range pkgs {
-		all = append(all, p.Assembly...)
-	}
-	all = append(all, extra...)
-	for _, o := range all {
+	for _, o := range objects {
 		name := filepath.Join(work, "asm"+strconv.Itoa(len(names))+".o")
 		if err := writeObjectFile(name, native.AsmUnit(o)); err != nil {
 			return nil, err

@@ -30,19 +30,20 @@ func TestWants(t *testing.T) {
 		"a.vare", "a_libc.vare", "a_sys.vare", "a_hosted.vare", "a_freestanding.vare",
 		"b_linux.vare", "b_android.vare", "b_darwin.vare", "b_ios.vare", "c_amd64.vare", "c_arm64.vare", "c_riscv64.vare",
 		"d_sys_linux_amd64.vare", "d_libc_darwin.vare", "d_hosted_ios_arm64.vare",
-		"g_unix.vare", "linux.vare", "sys_linux.vare", "g_linux_x.vare", "g_windows.vare", "notes_linux.txt", "e_linux_test.vare",
+		"g_unix.vare", "linux.vare", "sys_linux.vare", "g_linux_x.vare", "windows.vare", "b_windows.vare", "notes_linux.txt", "e_linux_test.vare",
 	}
 	tests := []struct{ target, layer, want string }{
-		{"linux/amd64", LayerLibc, "a a_libc a_hosted b_linux c_amd64 g_unix linux sys_linux g_linux_x g_windows"},
-		{"linux/amd64", LayerSys, "a a_sys a_hosted b_linux c_amd64 d_sys_linux_amd64 g_unix linux sys_linux g_linux_x g_windows"},
-		{"linux/arm64", LayerSys, "a a_sys a_hosted b_linux c_arm64 g_unix linux sys_linux g_linux_x g_windows"},
-		{"android/arm64", "", "a a_libc a_hosted b_linux b_android c_arm64 g_unix linux sys_linux g_linux_x g_windows"},
-		{"darwin/arm64", "", "a a_libc a_hosted b_darwin c_arm64 d_libc_darwin g_unix linux g_linux_x g_windows"},
-		{"ios/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x g_windows"},
-		{"ios-simulator/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x g_windows"},
-		{"linux/riscv64", LayerSys, "a a_sys a_hosted b_linux c_riscv64 g_unix linux sys_linux g_linux_x g_windows"},
-		{"freestanding/amd64", "", "a a_freestanding c_amd64 g_unix linux g_linux_x g_windows"},
-		{"", LayerFreestanding, cat("a a_freestanding c_", machine(), " g_unix linux g_linux_x g_windows")},
+		{"linux/amd64", LayerLibc, "a a_libc a_hosted b_linux c_amd64 g_unix linux sys_linux g_linux_x windows"},
+		{"linux/amd64", LayerSys, "a a_sys a_hosted b_linux c_amd64 d_sys_linux_amd64 g_unix linux sys_linux g_linux_x windows"},
+		{"linux/arm64", LayerSys, "a a_sys a_hosted b_linux c_arm64 g_unix linux sys_linux g_linux_x windows"},
+		{"android/arm64", "", "a a_libc a_hosted b_linux b_android c_arm64 g_unix linux sys_linux g_linux_x windows"},
+		{"darwin/arm64", "", "a a_libc a_hosted b_darwin c_arm64 d_libc_darwin g_unix linux g_linux_x windows"},
+		{"ios/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x windows"},
+		{"ios-simulator/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x windows"},
+		{"windows/amd64", "", "a a_libc a_hosted c_amd64 g_unix linux g_linux_x windows b_windows"},
+		{"linux/riscv64", LayerSys, "a a_sys a_hosted b_linux c_riscv64 g_unix linux sys_linux g_linux_x windows"},
+		{"freestanding/amd64", "", "a a_freestanding c_amd64 g_unix linux g_linux_x windows"},
+		{"", LayerFreestanding, cat("a a_freestanding c_", machine(), " g_unix linux g_linux_x windows")},
 	}
 	for _, tt := range tests {
 		target := targetOf(tt.target, tt.layer)
