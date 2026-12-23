@@ -1,0 +1,12 @@
+//vare:build !windows
+
+package os
+
+// nameStart is the first byte of the name of a variable that may be an equals sign.
+const nameStart = 0
+
+// sameVariable is not called.
+//
+// vet:borrow s
+// vet:borrow key
+func sameVariable(s, key string) bool { return false }

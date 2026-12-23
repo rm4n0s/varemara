@@ -16,14 +16,36 @@ func winGetEnvironmentStrings() *uint16
 //vare:import kernel32.dll FreeEnvironmentStringsW
 func winFreeEnvironmentStrings(block *uint16) int32
 
+//vare:import kernel32.dll GetCommandLineW
+func winGetCommandLine() *uint16
+
 // envMade says that the list is made.
 var envMade bool
 
-// makeEnv makes the list, and argv point to it. Without memory for it the program
-// has its arguments and no variable.
+// makeEnv makes the list, and argv point to it. The arguments are those of the
+// command line, split as Go splits it; MinGW's start code has split it too, into
+// texts in the code page of the machine, which are only used when there is no line.
 func makeEnv() {
 	envMade = true
 	args := max(int(argc), 0)
+	const word = unsafe.Sizeof(uintptr(0))
+	var line *byte
+	length := 0
+	if cmd := winGetCommandLine(); args > 0 && cmd != nil && *cmd != 0 {
+		n := UTF16Len(cmd)
+		length = UTF16To(cmd, n, nil, 0)
+		line = (*byte)(osAlloc(uintptr(length), 1))
+		if line == nil {
+			panicMessage("out of memory: no room for the arguments")
+		}
+		UTF16To(cmd, n, line, length)
+		args = 0
+		for at := 0; ; args++ {
+			if _, at = NextArg(line, length, at, nil); at < 0 {
+				break
+			}
+		}
+	}
 	block := winGetEnvironmentStrings()
 	vars, size := 0, 0
 	if block != nil {
@@ -34,14 +56,27 @@ func makeEnv() {
 			p = (*uint16)(unsafe.Add(unsafe.Pointer(p), 2*(n+1)))
 		}
 	}
-	const word = unsafe.Sizeof(uintptr(0))
 	lists := uintptr(args+1+vars+1) * word
-	memory := osAlloc(lists+uintptr(size), word)
+	// Between two arguments stands a blank at least, so with a zero byte behind each
+	// they are at most one byte longer than the line.
+	memory := osAlloc(lists+uintptr(size)+uintptr(length)+1, word)
 	if memory == nil {
 		panicMessage("out of memory: no room for the environment")
 	}
-	for i := 0; i < args; i++ {
-		*(**byte)(unsafe.Add(memory, uintptr(i)*word)) = *(**byte)(unsafe.Add(argv, uintptr(i)*word))
+	if line == nil {
+		for i := 0; i < args; i++ {
+			*(**byte)(unsafe.Add(memory, uintptr(i)*word)) = *(**byte)(unsafe.Add(argv, uintptr(i)*word))
+		}
+	} else {
+		text := unsafe.Add(memory, lists+uintptr(size))
+		n := 0
+		for i, at := 0, 0; i < args; i++ {
+			*(*unsafe.Pointer)(unsafe.Add(memory, uintptr(i)*word)) = text
+			n, at = NextArg(line, length, at, (*byte)(text))
+			text = unsafe.Add(text, n+1)
+		}
+		osFree(unsafe.Pointer(line))
+		argc = int32(args)
 	}
 	at, text := unsafe.Add(memory, uintptr(args+1)*word), unsafe.Add(memory, lists)
 	if block != nil {
@@ -60,6 +95,67 @@ func makeEnv() {
 		// A library has no arguments: envAt looks at argc+1, which is 0.
 		argv = unsafe.Add(memory, word)
 	}
+}
+
+// NextArg reads the next argument of a command line, the n bytes at line, from the
+// byte at on, and writes it to buf, when that is not nil: the part between two blanks,
+// with what quotes and backslashes mean in it. It returns how long the argument is and
+// where the next one begins, or -1 when there was none. It is Go's readNextArg
+// (os/exec_windows.go), which follows
+// http://daviddeley.com/autohotkey/parameters/parameters.htm#WINARGV.
+//
+// vet:borrow line
+// vet:borrow buf
+func NextArg(line *byte, n, at int, buf *byte) (length, next int) {
+	c := func(i int) byte { return *(*byte)(unsafe.Add(unsafe.Pointer(line), i)) }
+	for at < n && (c(at) == ' ' || c(at) == '\t') {
+		at++
+	}
+	if at >= n {
+		return 0, -1
+	}
+	put := func(c byte, times int) {
+		for ; times > 0; times-- {
+			if buf != nil {
+				*(*byte)(unsafe.Add(unsafe.Pointer(buf), length)) = c
+			}
+			length++
+		}
+	}
+	inquote, nslash := false, 0
+	for ; at < n; at++ {
+		switch c(at) {
+		case ' ', '\t':
+			if !inquote {
+				put('\\', nslash)
+				return length, at + 1
+			}
+		case '"':
+			put('\\', nslash/2)
+			if nslash%2 == 0 {
+				// use "Prior to 2008" rule from
+				// http://daviddeley.com/autohotkey/parameters/parameters.htm
+				// section 5.2 to deal with double double quotes
+				if inquote && at+1 < n && c(at+1) == '"' {
+					put('"', 1)
+					at++
+				}
+				inquote = !inquote
+			} else {
+				put('"', 1)
+			}
+			nslash = 0
+			continue
+		case '\\':
+			nslash++
+			continue
+		}
+		put('\\', nslash)
+		nslash = 0
+		put(c(at), 1)
+	}
+	put('\\', nslash)
+	return length, n
 }
 
 // osGetenv returns the value of the variable of the environment whose

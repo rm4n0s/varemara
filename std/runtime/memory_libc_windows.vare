@@ -131,7 +131,27 @@ func osInit() {
 	var info systemInfo
 	winGetSystemInfo(&info)
 	pageSize = uintptr(info.pageSize)
+	// A console shows the bytes that the program writes, and gives those that are typed,
+	// in a code page of its own, which is another one than UTF-8 on most machines.
+	if winGetConsoleOutputCP() != 0 {
+		winSetConsoleOutputCP(utf8Page)
+		winSetConsoleCP(utf8Page)
+	}
 }
+
+// utf8Page is CP_UTF8.
+const utf8Page = 65001
+
+// winGetConsoleOutputCP returns 0 when the program has no console.
+//
+//vare:import kernel32.dll GetConsoleOutputCP
+func winGetConsoleOutputCP() uint32
+
+//vare:import kernel32.dll SetConsoleOutputCP
+func winSetConsoleOutputCP(page uint32) int32
+
+//vare:import kernel32.dll SetConsoleCP
+func winSetConsoleCP(page uint32) int32
 
 // osPageSize returns the size of a page of the system.
 func osPageSize() uintptr { return pageSize }

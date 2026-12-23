@@ -159,11 +159,11 @@ import "embed"
 //go:embed net/netip/netip.vare net/netip/uint128.vare
 //go:embed net/textproto/header.vare net/textproto/pipeline.vare net/textproto/reader.vare net/textproto/simd.vare net/textproto/textproto.vare net/textproto/writer.vare
 //go:embed net/url/encoding_table.vare net/url/url.vare net/url/url_simd.vare
-//go:embed os/dir.vare os/dirfs.vare os/env.vare os/error.vare os/exec.vare os/file.vare os/file_nonwindows.vare os/file_windows.vare os/getwd.vare os/path.vare os/pipe.vare os/proc.vare os/removeall_at.vare os/root.vare os/root_dir.vare os/root_openat.vare os/root_unix.vare os/signals_linux.vare os/signals_wasm32.vare os/signals_windows.vare os/stat.vare os/statat.vare os/sys.vare os/tempfile.vare os/types.vare os/zerrors_linux.vare
+//go:embed os/dir.vare os/dirfs.vare os/env.vare os/env_nonwindows.vare os/env_windows.vare os/error.vare os/exec.vare os/file.vare os/file_nonwindows.vare os/file_windows.vare os/getwd.vare os/path.vare os/pipe.vare os/proc.vare os/removeall_at.vare os/root.vare os/root_dir.vare os/root_openat.vare os/root_unix.vare os/signals_linux.vare os/signals_wasm32.vare os/signals_windows.vare os/stat.vare os/statat.vare os/sys.vare os/tempfile.vare os/types.vare os/zerrors_linux.vare
 //go:embed os/exec/exec.vare os/exec/lookpath.vare os/exec/start.vare os/exec/start_wasm32.vare
 //go:embed os/signal/doc.vare os/signal/signal.vare os/signal/signal_unix.vare
 //go:embed path/match.vare path/path.vare
-//go:embed path/filepath/depth.vare path/filepath/depth_wasm32.vare path/filepath/match.vare path/filepath/path.vare path/filepath/path_unix.vare path/filepath/symlink.vare
+//go:embed path/filepath/depth.vare path/filepath/depth_wasm32.vare path/filepath/match.vare path/filepath/path.vare path/filepath/path_unix.vare path/filepath/path_windows.vare path/filepath/symlink.vare
 //go:embed reflect/call.vare reflect/deepequal.vare reflect/map.vare reflect/swapper.vare reflect/type.vare reflect/value.vare reflect/visiblefields.vare
 //go:embed regexp/backtrack.vare regexp/exec.vare regexp/memory.vare regexp/onepass.vare regexp/regexp.vare regexp/simd.vare
 //go:embed regexp/syntax/compile.vare regexp/syntax/depth.vare regexp/syntax/depth_wasm32.vare regexp/syntax/doc.vare regexp/syntax/memory.vare regexp/syntax/op_string.vare regexp/syntax/parse.vare regexp/syntax/perl_groups.vare regexp/syntax/prog.vare regexp/syntax/regexp.vare regexp/syntax/simplify.vare

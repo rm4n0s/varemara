@@ -38,7 +38,7 @@ func TestMemory(t *testing.T) {
 		_ = IsLocal(p)
 	}
 	s, err := Localize("a/b")
-	if err != nil || s != "a/b" {
+	if err != nil || s != "a"+separator+"b" {
 		t.Errorf("Localize = %q, %s", s, msg(err))
 	}
 	strings.Free(s)
@@ -51,7 +51,7 @@ func TestMemory(t *testing.T) {
 	}
 	strings.Free(abs)
 	rel, err2 := Rel("/a/b/c", "/a/d")
-	if err2 != nil || rel != "../../d" {
+	if err2 != nil || rel != FromSlash("../../d", context.temp) {
 		t.Errorf("Rel = %q, %s", rel, msg(err2))
 	}
 	strings.Free(rel)
@@ -63,7 +63,11 @@ func TestMemory(t *testing.T) {
 	if _, err := Rel("a", "/a"); err == nil {
 		t.Errorf("Rel of a path that cannot be made relative did not fail")
 	}
-	l := SplitList("/bin:/usr/bin")
+	paths := "/bin:/usr/bin"
+	if windows {
+		paths = `/bin;"/usr/bin"`
+	}
+	l := SplitList(paths)
 	if len(l) != 2 || l[1] != "/usr/bin" {
 		t.Errorf("SplitList = %s", list(l))
 	}
@@ -117,7 +121,7 @@ func TestMemory(t *testing.T) {
 	d := Dir("/a/b", context.temp)
 	j := JoinIn(context.temp, "a", "b")
 	context.allocator = oldAllocator
-	if c != "b" || d != "/a" || j != "a/b" || count.Allocations() != 0 {
+	if c != "b" || d != separator+"a" || j != "a"+separator+"b" || count.Allocations() != 0 {
 		t.Errorf("%q %q %q, and %d allocations of the context", c, d, j, count.Allocations())
 	}
 }
@@ -138,7 +142,7 @@ func TestNoMemory(t *testing.T) {
 	matched, err := Match("*.t[x-z]t", file)
 
 	context.allocator = old
-	if dir != "/a/b/" || file != "c.txt" || ext != ".txt" || base != "b" || vol != "" || !abs || !local || !matched || err != nil {
+	if dir != "/a/b/" || file != "c.txt" || ext != ".txt" || base != "b" || vol != "" || abs == windows || !local || !matched || err != nil {
 		t.Errorf("%q %q %q %q %q %v %v %v %s", dir, file, ext, base, vol, abs, local, matched, msg(err))
 	}
 	if n := count.Allocations(); n != 0 {

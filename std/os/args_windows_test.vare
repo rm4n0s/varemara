@@ -1,0 +1,123 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/os_windows_test.go: the tests of the
+// arguments of a program. TestVariablesWindows is of this repository.
+
+package os
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// split splits a command line as the start of a program does it.
+func split(line string) [dynamic]string {
+	list := make([dynamic]string, context.temp)
+	for at := 0; ; {
+		buf := make([]byte, len(line)+1, context.temp)
+		n, next := runtime.NextArg(unsafe.StringData(line), len(line), at, &buf[0])
+		if next < 0 {
+			return list
+		}
+		if m, _ := runtime.NextArg(unsafe.StringData(line), len(line), at, nil); m != n {
+			list = append(list, "another length without a buffer")
+		}
+		list = append(list, unsafe.String(&buf[0], n))
+		at = next
+	}
+}
+
+// The cases of testCommandLineArgs and TestCmdArgs of Go's os_windows_test.go.
+func TestCmdArgs(t *testing.T) {
+	for _, tt := range []struct {
+		line string
+		want []string
+	}{
+		{``, nil},
+		{`  `, nil},
+		{` a b c`, []string{"a", "b", "c"}},
+		{` "`, []string{""}},
+		{` ""`, []string{""}},
+		{` """`, []string{`"`}},
+		{` "" a`, []string{"", "a"}},
+		{` "123"`, []string{"123"}},
+		{` \"123\"`, []string{`"123"`}},
+		{` \"123 456\"`, []string{`"123`, `456"`}},
+		{` \\"`, []string{`\`}},
+		{` \\\"`, []string{`\"`}},
+		{` \\\\\"`, []string{`\\"`}},
+		{` \\\"x`, []string{`\"x`}},
+		{` """"\""\\\"`, []string{`""\"`}},
+		{` abc`, []string{"abc"}},
+		{` \\\\\""x"""y z`, []string{`\\"x"y z`}},
+		{"\tb\t\"x y\"", []string{"b", "x y"}},
+		{` "Брад" d e`, []string{"Брад", "d", "e"}},
+		// examples from https://learn.microsoft.com/en-us/cpp/cpp/main-function-command-line-args
+		{` "abc" d e`, []string{"abc", "d", "e"}},
+		{` a\\b d"e f"g h`, []string{`a\\b`, "de fg", "h"}},
+		{` a\\\"b c d`, []string{`a\"b`, "c", "d"}},
+		{` a\\\\"b c" d e`, []string{`a\\b c`, "d", "e"}},
+		// http://daviddeley.com/autohotkey/parameters/parameters.htm#WINARGV
+		{` CallMeIshmael`, []string{"CallMeIshmael"}},
+		{` "Call Me Ishmael"`, []string{"Call Me Ishmael"}},
+		{` Cal"l Me I"shmael`, []string{"Call Me Ishmael"}},
+		{` CallMe\"Ishmael`, []string{`CallMe"Ishmael`}},
+		{` "CallMe\"Ishmael"`, []string{`CallMe"Ishmael`}},
+		{` "Call Me Ishmael\\"`, []string{`Call Me Ishmael\`}},
+		{` "CallMe\\\"Ishmael"`, []string{`CallMe\"Ishmael`}},
+		{` a\\\b`, []string{`a\\\b`}},
+		{` "a\\\b"`, []string{`a\\\b`}},
+	} {
+		got := split(tt.line)
+		if strings.Join(got[:], "|", context.temp) != strings.Join(tt.want, "|", context.temp) || len(got) != len(tt.want) {
+			t.Errorf("%q is split into %q, want %q", tt.line, got[:], tt.want)
+		}
+	}
+}
+
+// TestVariablesWindows: capital letters and small ones are the same in the name of a
+// variable, also outside ASCII, and a name may start with an equals sign.
+func TestVariablesWindows(t *testing.T) {
+	const name, other = "Varemara_Größe", "VAREMARA_GRÖßE"
+	defer Unsetenv(name)
+	for _, set := range [][2]string{{name, "one"}, {other, "two"}} {
+		if err := Setenv(set[0], set[1]); err != nil {
+			t.Fatal(err)
+		}
+		for _, ask := range []string{name, other} {
+			if got := Getenv(ask); got != set[1] {
+				t.Errorf("after Setenv(%q, %q) %q is %q", set[0], set[1], ask, got)
+			}
+		}
+	}
+	count := 0
+	for _, s := range Environ(context.temp) {
+		if sameVariable(s, name) {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("the variable is there %d times", count)
+	}
+	Unsetenv(other)
+	if got, found := LookupEnv(name); found {
+		t.Errorf("after Unsetenv it is %q", got)
+	}
+	// The current directory of a disk is a variable for Windows.
+	if err := Setenv("=Q:", `Q:\dir`); err != nil {
+		t.Fatal(err)
+	}
+	if got := Getenv("=q:"); got != `Q:\dir` {
+		t.Errorf("=q: is %q", got)
+	}
+	Unsetenv("=Q:")
+	for _, bad := range []string{"", "a=b", "==", "=a=b"} {
+		if err := Setenv(bad, "x"); err == nil || err.Tag != Setenv.Invalid {
+			t.Errorf("Setenv(%q): %v, want Invalid", bad, err)
+		}
+	}
+}

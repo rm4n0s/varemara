@@ -3596,3 +3596,6 @@ VR-3428	23.2	c	in force	A file descriptor is a handle of Windows, which has 32 b
 VR-3429	23.2	c	in force	A read or a write at an offset leaves the position of a file as it was, also while another thread reads or writes at the position, though Windows moves it.
 VR-3430	23.2	c	in force	`os` finds files as Go does there: a path may be longer than 260 letters, a file with the attribute "read only" has the mode 0444, `Chown` and the numbers of users fail, a link is one that Windows makes, and a file that is open can be renamed and removed.
 VR-3431	23.2	c	in force	The local time zone is made of what Windows says of it, with Go's abbreviations. Windows has no database of time zones: `time.LoadLocation` finds a zone by its name where `ZONEINFO` says, and fails otherwise.
+VR-3432	23.2	c	in force	The command line is one text, which the start of the program splits into `os.Args` by Go's rules for quotes and backslashes.
+VR-3433	23.2	c	in force	In the names of variables capital letters and small ones are the same, for `os.Getenv` and for `os.Setenv`.
+VR-3434	23.2	c	in force	A program that has a console sets both of its pages to UTF-8 (65001) when it starts, and leaves them so.

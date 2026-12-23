@@ -1,0 +1,60 @@
+package os
+
+import (
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+// nameStart is the first byte of the name of a variable that ends it when it is an
+// equals sign: the system has variables such as "=C:", the current directory of a disk.
+const nameStart = 1
+
+// vet:borrow a
+// vet:borrow b
+//
+//vare:import kernel32.dll CompareStringOrdinal
+func winCompareStringOrdinal(a *uint16, na int32, b *uint16, nb int32, ignoreCase int32) int32
+
+// sameVariable reports whether s is the variable key: for Windows capital letters and
+// small ones are the same in the name of a variable. The letters of ASCII are compared
+// here, and only other ones by the system.
+//
+// vet:borrow s
+// vet:borrow key
+func sameVariable(s, key string) bool {
+	if key == "" || s == "" {
+		return false
+	}
+	end := strings.IndexByte(s[nameStart:], '=')
+	if end < 0 || strings.IndexByte(key[nameStart:], '=') >= 0 {
+		return false
+	}
+	name := s[:nameStart+end]
+	other, same := false, len(name) == len(key)
+	for i := 0; i < len(name) || i < len(key); i++ {
+		a, b := byte(0), byte(0)
+		if i < len(name) {
+			a = name[i]
+		}
+		if i < len(key) {
+			b = key[i]
+		}
+		other = other || a >= 0x80 || b >= 0x80
+		if a >= 'a' && a <= 'z' {
+			a -= 'a' - 'A'
+		}
+		if b >= 'a' && b <= 'z' {
+			b -= 'a' - 'A'
+		}
+		same = same && a == b
+	}
+	if same || !other {
+		return same
+	}
+	units := make([]uint16, len(name)+len(key)+2)
+	defer free(units)
+	n := runtime.UTF16From(unsafe.StringData(name), len(name), &units[0])
+	m := runtime.UTF16From(unsafe.StringData(key), len(key), &units[n+1])
+	return winCompareStringOrdinal(&units[0], int32(n), &units[n+1], int32(m), 1) == 2 // CSTR_EQUAL
+}

@@ -2,12 +2,12 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/path/filepath/symlink.go, for paths
-// without the name of a volume.
+// Ported to Varemara from Go 1.27.3, src/path/filepath/symlink.go.
 
 package filepath
 
 import (
+	"internal/filepathlite"
 	"io/fs"
 	"mem"
 	"os"
@@ -43,11 +43,12 @@ func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant 
 	// In Go this is walkSymlinks, which EvalSymlinks calls. It is one
 	// function here: a program can name the tags of an exported one only.
 	given := path
-	// In Go vol is a string, "/" or nothing here.
-	volLen := 0
-	if path != "" && os.IsPathSeparator(path[0]) {
-		volLen = 1
+	volLen := filepathlite.VolumeNameLen(path)
+	if volLen < len(path) && os.IsPathSeparator(path[volLen]) {
+		volLen++
 	}
+	// In Go vol is a string. Here dest starts with it, and what puts it back is
+	// that dest is cut to its length, volLen.
 	dest := make([dynamic]byte, a)
 	defer func() { free(dest) }()
 	dest = append(dest, path[:volLen]...)
@@ -65,11 +66,16 @@ func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant 
 			end++
 		}
 
+		// On Windows, "." can be a symlink.
+		// We look it up, and use the value if it is absolute.
+		// If not, we just return ".".
+		isWindowsDot := windows && path[filepathlite.VolumeNameLen(path):] == "."
+
 		// The next path component is in path[start:end].
 		if end == start {
 			// No more path components.
 			break
-		} else if path[start:end] == "." {
+		} else if path[start:end] == "." && !isWindowsDot {
 			// Ignore path component ".".
 			continue
 		} else if path[start:end] == ".." {
@@ -100,7 +106,7 @@ func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant 
 
 		// Ordinary path component. Add it to result.
 
-		if len(dest) > 0 && !os.IsPathSeparator(dest[len(dest)-1]) {
+		if len(dest) > filepathlite.VolumeNameLen(pathText(dest)) && !os.IsPathSeparator(dest[len(dest)-1]) {
 			dest = append(dest, Separator)
 		}
 
@@ -125,15 +131,30 @@ func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant 
 		}
 
 		link := try os.Readlink(pathText(dest), a)
+		if isWindowsDot && !IsAbs(link) {
+			// On Windows, if "." is a relative symlink,
+			// just return ".".
+			strings.Free(link, a)
+			break
+		}
 		next := strings.Concat(a, link, path[end:])
 		strings.Free(memory, a)
 		memory = next
 		path = next
 
-		if len(link) > 0 && os.IsPathSeparator(link[0]) {
+		if v := filepathlite.VolumeNameLen(link); v > 0 {
+			// Symlink to drive name is an absolute path.
+			if v < len(link) && os.IsPathSeparator(link[v]) {
+				v++
+			}
+			dest = dest[:0]
+			dest = append(dest, link[:v]...)
+			end = v
+			volLen = v
+		} else if len(link) > 0 && os.IsPathSeparator(link[0]) {
 			// Symlink to absolute path.
 			dest = dest[:0]
-			dest = append(dest, Separator)
+			dest = append(dest, link[0])
 			end = 1
 			volLen = 1
 		} else {
@@ -152,5 +173,5 @@ func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant 
 		}
 		strings.Free(link, a)
 	}
-	return Clean(pathText(dest), a)
+	return try normalized(pathText(dest), a)
 }

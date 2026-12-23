@@ -1,0 +1,304 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/path/filepath/path_windows.go and
+// src/path/filepath/symlink_windows.go.
+
+package filepath
+
+import (
+	"internal/errno"
+	"mem"
+	"os"
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+// windows says whether the program is one for Windows, for the few places where Go
+// looks at runtime.GOOS.
+const windows = true
+
+// separator is Go's string(Separator).
+const separator = `\`
+
+// Go has HasPrefix here, which is deprecated: it is strings.HasPrefix.
+
+// splitList splits the path at every ; that does not stand between two quotes, and
+// takes the quotes away. The strings are parts of path, or, for a path with a quote,
+// bytes behind the list in its block.
+//
+// vet:result 1 own
+func splitList(path string, a mem.Allocator) []string {
+	// The same implementation is used in LookPath in os/exec;
+	// consider changing os/exec when changing this.
+	if path == "" {
+		return nil // Go: []string{}
+	}
+	// Split path, respecting but preserving quotes.
+	n, quotes := 1, 0
+	for i, quo := 0, false; i < len(path); i++ {
+		switch c := path[i]; {
+		case c == '"':
+			quo = !quo
+			quotes++
+		case c == ListSeparator && !quo:
+			n++
+		}
+	}
+	size := uintptr(n) * unsafe.Sizeof("")
+	text := 0
+	if quotes > 0 {
+		text = len(path)
+	}
+	block := a.Alloc(size+uintptr(text), unsafe.Alignof(""))
+	if block == nil {
+		panic("out of memory")
+	}
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: block, len: n, cap: n}
+	list := *(*[]string)(unsafe.Pointer(&h))
+	bytes := unsafe.Add(block, size)
+	start, k, quo := 0, 0, false
+	for i := 0; i <= len(path); i++ {
+		if i < len(path) && path[i] == '"' {
+			quo = !quo
+		}
+		if i < len(path) && (path[i] != ListSeparator || quo) {
+			continue
+		}
+		list[k] = path[start:i]
+		if quotes > 0 {
+			// Remove quotes.
+			at := 0
+			for j := start; j < i; j++ {
+				if path[j] != '"' {
+					*(*byte)(unsafe.Add(bytes, at)) = path[j]
+					at++
+				}
+			}
+			list[k] = unsafe.String((*byte)(bytes), at)
+			bytes = unsafe.Add(bytes, at)
+		}
+		k++
+		start = i + 1
+	}
+	return list
+}
+
+// abs is Abs: the current directory of the disk that the path names goes in front of
+// it. The error is Failed of FullPath, with the metadata "path", "errno" and "text".
+//
+// vet:result 1 own
+func abs(path string, a mem.Allocator) string cant {
+	if path == "" {
+		// syscall.FullPath returns an error on empty path, because it's not a valid path.
+		// To implement Abs behavior of returning working directory on empty string input,
+		// special-case empty path by changing it to "." path. See golang.org/issue/24441.
+		path = "."
+	}
+	full := try fullPath(path)
+	defer strings.Free(full)
+	return Clean(full, a)
+}
+
+// longest is how many bytes a path of Windows has at most: 32767 units of 16 bits, each
+// of which is 3 bytes at most.
+const longest = 3 * 32768
+
+// call hands the path to a function of the layer to the system that writes a text, and
+// returns the text, memory of context.allocator.
+//
+// vet:borrow path
+// vet:result 1 own
+func call(path string, f func(path, buf *byte, n int) (int, int)) (string, int) {
+	if strings.IndexByte(path, 0) >= 0 {
+		return "", runtime.EINVAL
+	}
+	name := strings.Concat(context.allocator, path, "\x00")
+	defer strings.Free(name)
+	buf := make([]byte, longest)
+	defer free(buf)
+	n, e := f(unsafe.StringData(name), &buf[0], len(buf))
+	if e != 0 {
+		return "", e
+	}
+	return strings.FromBytes(buf[:n]), 0
+}
+
+// vet:borrow path
+// vet:result 1 own
+func fullPath(path string) string cant Failed {
+	full, e := call(path, runtime.FullPath)
+	if e != 0 {
+		fail Failed("system error", op: "abs", path: path, errno: e, text: errno.Text(e))
+	}
+	return full
+}
+
+// vet:borrow elem
+// vet:result 1 own
+func join(elem []string, a mem.Allocator) string {
+	b := strings.NewBuilder(a)
+	defer b.Free()
+	var lastChar byte
+	for _, e := range elem {
+		switch {
+		case b.Len() == 0:
+			// Add the first non-empty path element unchanged.
+		case os.IsPathSeparator(lastChar):
+			// If the path ends in a slash, strip any leading slashes from the next
+			// path element to avoid creating a UNC path (any path starting with "\\")
+			// from non-UNC elements.
+			//
+			// The correct behavior for Join when the first element is an incomplete UNC
+			// path (for example, "\\") is underspecified. We currently join subsequent
+			// elements so Join("\\", "host", "share") produces "\\host\share".
+			for len(e) > 0 && os.IsPathSeparator(e[0]) {
+				e = e[1:]
+			}
+			// If the path is \ and the next path element is ??,
+			// add an extra .\ to create \.\?? rather than \??\
+			// (a Root Local Device path).
+			if b.Len() == 1 && strings.HasPrefix(e, "??") && (len(e) == len("??") || os.IsPathSeparator(e[2])) {
+				b.WriteString(`.\`)
+			}
+		case lastChar == ':':
+			// If the path ends in a colon, keep the path relative to the current directory
+			// on a drive and don't add a separator. Preserve leading slashes in the next
+			// path element, which may make the path absolute.
+			//
+			// 	Join(`C:`, `f`) = `C:f`
+			//	Join(`C:`, `\f`) = `C:\f`
+		default:
+			// In all other cases, add a separator between elements.
+			b.WriteByte('\\')
+			lastChar = '\\'
+		}
+		if len(e) > 0 {
+			b.WriteString(e)
+			lastChar = e[len(e)-1]
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return Clean(b.String(), a)
+}
+
+// vet:borrow a
+// vet:borrow b
+func sameWord(a, b string) bool {
+	return strings.EqualFold(a, b)
+}
+
+// upperVolume makes the letter of a drive at the start of path a capital one: the
+// result of EvalSymlinks must be unique, so we have
+// EvalSymlinks(`c:\a`) == EvalSymlinks(`C:\a`). It is what Go's normVolumeName does.
+//
+// vet:borrow path
+func upperVolume(path *strings.Builder, volume string) {
+	if len(volume) > 2 { // isUNC
+		path.WriteString(volume)
+		return
+	}
+	for i := 0; i < len(volume); i++ {
+		c := volume[i]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		path.WriteByte(c)
+	}
+}
+
+// normBase returns the last element of path with correct case.
+//
+// vet:borrow path
+// vet:result 1 own
+func normBase(path string) string cant NotExist, Failed {
+	name, e := call(path, runtime.EntryName)
+	if e == runtime.ENOENT || e == runtime.ENOTDIR {
+		fail NotExist("no such file or directory", op: "evalsymlinks", path: path, errno: e, text: errno.Text(e))
+	}
+	if e != 0 {
+		fail Failed("system error", op: "evalsymlinks", path: path, errno: e, text: errno.Text(e))
+	}
+	return name
+}
+
+// toNorm returns the normalized path that is guaranteed to be unique.
+// It should accept the following formats:
+//   - UNC paths                              (e.g \\server\share\foo\bar)
+//   - absolute paths                         (e.g C:\foo\bar)
+//   - relative paths begin with drive letter (e.g C:foo\bar, C:..\foo\bar, C:.., C:.)
+//   - relative paths begin with '\'          (e.g \foo\bar)
+//   - relative paths begin without '\'       (e.g foo\bar, ..\foo\bar, .., .)
+//
+// The returned normalized path will be in the same form (of 5 listed above) as the input path.
+// If two paths A and B are indicating the same file with the same format, toNorm(A) should be equal to toNorm(B).
+// The normBase parameter should be equal to the normBase func, except for in tests.  See docs on the normBase func.
+//
+// The path is memory of a.
+//
+// vet:borrow whole
+// vet:result 1 own
+func toNorm(whole string, normBase func(string) string cant, a mem.Allocator) string cant {
+	if whole == "" {
+		return ""
+	}
+	volume := VolumeName(whole)
+	out := strings.NewBuilder(a)
+	defer out.Free()
+	upperVolume(&out, volume)
+	path := whole[len(volume):]
+
+	// skip special cases
+	if path == "" || path == "." || path == `\` {
+		out.WriteString(path)
+		return strings.Clone(out.String(), a)
+	}
+
+	// The elements from the front, up to the last .. as they are, and the others by
+	// the name that the directory has for them. (Go starts at the back.)
+	i := 0
+	for end := 0; end <= len(path); end++ {
+		if end == len(path) || path[end] == Separator {
+			start := strings.LastIndexByte(path[:end], Separator) + 1
+			if path[start:end] == ".." {
+				i = end
+			}
+		}
+	}
+	out.WriteString(path[:i])
+	for i < len(path) {
+		if path[i] == Separator {
+			out.WriteByte(Separator)
+			i++
+			continue
+		}
+		end := i
+		for end < len(path) && path[end] != Separator {
+			end++
+		}
+		name := try normBase(whole[:len(volume)+end])
+		out.WriteString(name)
+		strings.Free(name)
+		i = end
+	}
+	return strings.Clone(out.String(), a)
+}
+
+// normalized returns the path of EvalSymlinks as the system has it: each element with
+// the name that the file was made with.
+//
+// vet:result 1 own
+func normalized(path string, a mem.Allocator) string cant {
+	clean := Clean(path)
+	defer strings.Free(clean)
+	return try toNorm(clean, func(p string) string cant { return try normBase(p) }, a)
+}

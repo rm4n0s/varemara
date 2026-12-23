@@ -69,7 +69,7 @@ A function that has no use for the error ends the walk with it: `if err != nil {
 - *Go's `walkSymlinks` is a part of `EvalSymlinks`*, so that its two tags are ones that a program can name.
 - *`Glob` returns one block*: the list, and the bytes of the names behind it, freed with `free(matches, a)`. While it runs it gathers the names in a list of `context.allocator` (`matchList`), which it frees; Go appends to a slice. `globWithLimit` and `glob` return a bool, false for a bad pattern, where Go's return `ErrBadPattern`.
 - *`glob` reads a directory with `os.ReadDir`*, which sorts, where Go opens it, reads `Readdirnames` and sorts.
-- *`Match`, `matchChunk` and `getEsc`* are changed as the ones of `path` (`std/path/PORT.md`). What Go does only on Windows (no escaping with a backslash) is not here.
+- *`Match`, `matchChunk` and `getEsc`* are changed as the ones of `path` (`std/path/PORT.md`). On Windows the backslash does not escape, as in Go.
 
 The limit of the directories in a pattern of `Glob`, 10000 as in Go, is 1000 in a module of WebAssembly, whose engine has about 1 MB for calls (`depth_wasm32.vare`).
 
@@ -82,7 +82,15 @@ The limit of the directories in a pattern of `Glob`, 10000 as in Go, is 1000 in 
 | `SkipAll` | the function of a walk fails with a tag of its own |
 | `HasPrefix` | deprecated in Go: it is `strings.HasPrefix` |
 
-Go's files `path_windows.go`, `path_plan9.go`, `symlink_windows.go` and `symlink_plan9.go` are not ported.
+Go's files `path_plan9.go` and `symlink_plan9.go` are not ported.
+
+## Windows
+
+`path_windows.vare` is Go's `path_windows.go` and `symlink_windows.go`: `abs`, `join`, `splitList`, `toNorm`, `normBase` and `evalSymlinks`; `path_unix.vare` has the same for the other systems. `Match`, `Glob`, `EvalSymlinks` and `Join` do on Windows what Go's do: no escaping, the name of a volume in front, the canonical spelling of each name. What differs:
+
+- `Abs` fails with `Failed` (`op` "abs", `path`, `errno`, `text`) for what the system says is no path, and `EvalSymlinks` with `NotExist` and `Failed` of `normBase` for a name that is not there; Go returns the error of `syscall`.
+- `strings.EqualFold` and `strings.ToUpper` of Go's `join` and `toNorm` are the same functions here.
+- The full path and the long path of a name are asked for in the layer to the system (`runtime.FullPath`, `runtime.LongPath`), which hand the names over as UTF-16.
 
 ## Errors and their tags
 
@@ -126,13 +134,13 @@ What became of each is in `docs/SIMD.md`, "Every function of the PORT.md files".
 
 ## Tests
 
-43 tests: 33 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, 2 for memory, and `TestWalkUnreadable` and `TestWalkRootError`. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.
+54 tests on Windows and 43 on the other systems. The 43 are 33 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, 2 for memory, and `TestWalkUnreadable` and `TestWalkRootError`. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `path_test.go` | 34 | 33, ten of them in `symlink_test.vare` | `TestDriveLetterInEvalSymlinks` (Windows); the tables for Windows and Plan 9; the benchmark `BenchmarkIsLocal` |
-| `match_test.go` | 8 | 6 | `TestGlobSymlink`, `TestWindowsGlob`, the benchmark `BenchmarkMatch` |
-| `path_windows_test.go` | 13 | | Windows |
+| `path_test.go` | 34 | 33, ten of them in `symlink_test.vare` | the tables for Plan 9; the benchmark `BenchmarkIsLocal`. `TestDriveLetterInEvalSymlinks` is in `path_windows_test.vare` |
+| `match_test.go` | 8 | 7, `TestWindowsGlob` in `path_windows_test.vare` | `TestGlobSymlink`, the benchmark `BenchmarkMatch` |
+| `path_windows_test.go` | 13 | 6 | `TestWinSplitListTestsAreValid` (it asks `cmd.exe`, and the table is in `TestSplitList`), `TestEvalSymlinksCanonicalNamesWith8dot3Disabled` (it changes a setting of the disk), `TestUNC` (its cases are in `TestClean`), `TestWalkDirectoryJunction`, `TestWalkDirectorySymlink`, `TestEvalSymlinksJunctionToVolumeID`, `TestEvalSymlinksMountPointRecursion` and `TestNTNamespaceSymlink` (they make junctions with `mklink` or `mountvol`, which Wine does not have) |
 | `example_test.go`, `example_unix_test.go`, `example_unix_walk_test.go` | 10 examples | | their cases are lines of the program `testdata/run/11.16-path` |
 
 Tests that changed with the function of a walk:
@@ -140,7 +148,7 @@ Tests that changed with the function of a walk:
 - `TestWalkSkipAllOnFile`: the function fails with its tag `SkipAll` where Go's returns the error `SkipAll`, and the test asks that the walk ended with that tag and visited nothing after.
 - `TestBug3486` walks the directory `unicode` of Go's source in Go, and a directory of the test with `utf16` and `utf8` here. `TestGlob` and `TestNonWindowsGlobEscape` run in the directory of the package in Go, where `match.go` is, and in a directory of the test with that file here.
 - `TestClean`: Go asks that `Clean` of a clean path allocates nothing; here that every call is one block.
-- `TestVolumeName` has Go's table for Windows only, and returns at once elsewhere; here it asks for "" for five paths.
+- `TestVolumeName` has Go's table for Windows, and elsewhere it asks for "" for five paths.
 - `TestGlob` also asks, beyond Go's, that the matches are all there and sorted.
 
 Added: `memory_test.vare` with `TestMemory` (every function that returns new memory, with the allocator of the context, each result freed the way its comment says; `Glob` with a bad pattern at both places where it is found; the two walks) and `TestNoMemory` (the functions that return a part of their argument, counted with `mem.NewFailing(-1)`). Two more tests are of this port, in `path_test.vare`: `TestWalkUnreadable` (a tree with a directory without permissions: every other file is visited by both walks) and `TestWalkRootError` (a root that is not there). Every tag is asserted by its route, which `varemara test` asks for: `Match.BadPattern` in `TestMatch`, `Glob.BadPattern` in `TestGlobError` and `TestCVE202230632`, `Rel.CantMakeRelative` in `TestRel`, `Localize.InvalidPath` in `TestLocalize`.

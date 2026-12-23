@@ -273,6 +273,7 @@ var windowsConsts = map[string]string{
 	"securityImpersonation":        "SecurityImpersonation",
 	"fileFullDirectoryInformation": "FileFullDirectoryInformation", "fileLinkInformation": "FileLinkInformation",
 	"fileRenameInformation": "FileRenameInformation", "fileDispositionInformation": "FileDispositionInformation",
+	"utf8Page": "CP_UTF8",
 }
 
 // ownWindowsConsts are the numbers in lower case of the files for Windows that no header has under a name like theirs: those

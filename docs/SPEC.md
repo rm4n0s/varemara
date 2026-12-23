@@ -2993,6 +2993,8 @@ The numbers of the system (the flags of `open`, the error numbers, the shape of 
 - A read or a write at an offset leaves the position of a file as it was, also while another thread reads or writes at the position, though Windows moves it.<!--VR-3429 c-->
 - `os` finds files as Go does there: a path may be longer than 260 letters, a file with the attribute "read only" has the mode 0444, `Chown` and the numbers of users fail, a link is one that Windows makes, and a file that is open can be renamed and removed.<!--VR-3430 c-->
 - The local time zone is made of what Windows says of it, with Go's abbreviations. Windows has no database of time zones: `time.LoadLocation` finds a zone by its name where `ZONEINFO` says, and fails otherwise.<!--VR-3431 c-->
+- The command line is one text, which the start of the program splits into `os.Args` by Go's rules for quotes and backslashes.<!--VR-3432 c--> In the names of variables capital letters and small ones are the same, for `os.Getenv` and for `os.Setenv`.<!--VR-3433 c-->
+- A program that has a console sets both of its pages to UTF-8 (65001) when it starts, and leaves them so.<!--VR-3434 c-->
 - Clocks have the steps of 100 nanoseconds that Windows has, and a thread that waits for a word waits in the system (`WaitOnAddress`).<!--no rule-->
 
 ### 23.3 A library for an app

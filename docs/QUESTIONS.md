@@ -8894,3 +8894,14 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **What Wine does differently is left out under Wine alone,** with the reason beside it. On Windows these cases run, and nobody has seen them run there: this machine has no Windows.
 
 **If you choose otherwise.** `std/runtime/file_libc_windows.vare` and `fileat_libc_windows.vare` are the layer, `std/os/file_windows.vare` what `os` has of its own.
+
+## 1603. The console, paths and arguments of Windows (2026-12-23, step 48.3)
+
+**The question.** Step 48.3 wants a console in UTF-8, the arguments split by Go's rules, and the environment. It does not say who gives the console its old page back.
+
+**What I chose.**
+- **The page of the console is 65001 from the start of the program on and stays so** when it ends: a program can end in ways that no code of it sees, and two programs of one console that each put a page back would undo each other. What is typed is read by `ReadFile`, which in some versions of Windows gives a zero byte for a letter outside ASCII although the page is 65001; Go reads UTF-16 with `ReadConsoleW` there. Only a terminal with a person before it shows the difference, and this machine has none.
+- **The name of a volume keeps its slashes** (`VolumeName("//host/share/x")` is `//host/share`), as in Go.
+- **`filepath.Abs` and `EvalSymlinks` have one tag more on Windows** (`Failed`), for what the system refuses.
+
+**If you choose otherwise.** `osInit` in `std/runtime/memory_libc_windows.vare` sets the page.
