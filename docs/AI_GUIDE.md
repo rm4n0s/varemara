@@ -225,6 +225,8 @@ func table(counters []Counter, rows *[dynamic][]int, gets *[dynamic]func() int, 
 }
 ```
 
+`varemara vet` reports the two lines of `tableWrong` (the check `loopshare`): a loop that collects, with `append` or in an element, a slice literal or a method value that its passes share.
+
 ### M6. An interface that is kept holds a pointer.
 
 A value that goes into an interface is copied to a hidden variable of this function, one for each place in the source.

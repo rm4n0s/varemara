@@ -1,0 +1,252 @@
+package checks
+
+import (
+	"vare/ast"
+	"vare/scanner"
+	"vare/token"
+	"vare/types"
+)
+
+// loopShare finds a loop that collects what all of its passes share (SPEC §5, §5.2, §25.2):
+//
+//   - a slice literal "[]T{...}" with elements, whose array is one hidden variable of the
+//     function for the place in the source, written again in every pass;
+//   - a method value "x.m": its receiver is one hidden variable for the place too.
+//
+// It is a finding where the loop keeps one for every pass: as an argument of "append" to
+// something that is declared outside the loop, and in an assignment to an element of such a
+// thing, "rows[i] = []int{i}" and "m[k] = x.Get". The value may stand in a literal of a struct
+// or an array that is appended or assigned. Every element that the loop collects is then the
+// same array, or calls the method with the same receiver.
+//
+// It is one only when the passes differ and the loop goes on: the literal or the receiver, and
+// the index of an element, name a variable that the loop declares or changes, or call something;
+// the statements that follow it in its block do not end with a return or a break; and nothing
+// in the loop gives the collection another value or clears it, which a loop does that uses the
+// collection up in every pass.
+//
+// What is given to one place is not found (a variable, a field, an element whose index is the
+// same in every pass: the next pass writes it again, and one value is left), nor what a call is
+// given, which may be over before the next pass. "&T{...}" and a value that goes into an
+// interface share their memory the same way (SPEC §5, §5.1); they are not looked at here.
+func loopShare(p *pass) {
+	p.eachFile(func(file *ast.File) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ForStmt:
+				p.sharedIn(n, n.Body)
+			case *ast.RangeStmt:
+				p.sharedIn(n, n.Body)
+			}
+			return true
+		})
+	})
+}
+
+// sharedIn looks at the statements of the body of the loop, less those of a loop or of a
+// function literal inside it, which are passes and calls of their own.
+func (p *pass) sharedIn(loop ast.Node, body *ast.BlockStmt) {
+	if body == nil {
+		return
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
+			return false
+		case *ast.BlockStmt:
+			p.sharedInList(loop, n.List)
+		case *ast.CaseClause:
+			p.sharedInList(loop, n.Body)
+		}
+		return true
+	})
+}
+
+// sharedInList looks at the assignments among the statements of a block of the loop, unless
+// the block ends by leaving the loop: there is no pass after it then.
+func (p *pass) sharedInList(loop ast.Node, list []ast.Stmt) {
+	if len(list) == 0 {
+		return
+	}
+	switch last := list[len(list)-1].(type) {
+	case *ast.ReturnStmt, *ast.FailStmt:
+		return
+	case *ast.BranchStmt:
+		if last.Tok == token.Break {
+			return
+		}
+	}
+	for _, stmt := range list {
+		n, ok := stmt.(*ast.AssignStmt)
+		if !ok || n.Tok != token.Assign || len(n.Lhs) != len(n.Rhs) {
+			continue
+		}
+		for i, lhs := range n.Lhs {
+			if !p.declaredOutside(lhs, loop) {
+				continue
+			}
+			rhs := unparen(n.Rhs[i])
+			if call, ok := rhs.(*ast.CallExpr); ok && p.builtin(call) == "append" && len(call.Args) > 1 {
+				if call.Ellipsis.IsValid() || text(call.Args[0]) != text(lhs) || p.resetIn(text(lhs), n, loop) {
+					continue // the elements of a slice, which are copied; another collection
+				}
+				for _, arg := range call.Args[1:] {
+					p.reportShared(arg, loop, text(lhs))
+				}
+				continue
+			}
+			if ix, ok := unparen(lhs).(*ast.IndexExpr); ok && len(ix.Indices) == 1 {
+				if p.varies(ix.Indices[0], loop) && !p.resetIn(text(ix.X), n, loop) {
+					p.reportShared(rhs, loop, text(ix.X))
+				}
+			}
+		}
+	}
+}
+
+// resetIn reports whether a statement of the loop other than the assignment at gives the
+// collection that is written as name another value, clears it, frees it or takes its address:
+// the loop may then use the collection up in every pass, and what it holds of the pass before
+// is gone.
+func (p *pass) resetIn(name string, at *ast.AssignStmt, loop ast.Node) bool {
+	found := false
+	ast.Inspect(loop, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if n == at {
+				return true
+			}
+			for i, lhs := range n.Lhs {
+				if text(lhs) != name {
+					continue
+				}
+				// Another append to it collects as this one does.
+				appends := false
+				if len(n.Lhs) == len(n.Rhs) {
+					if c, ok := unparen(n.Rhs[i]).(*ast.CallExpr); ok && p.builtin(c) == "append" {
+						appends = true
+					}
+				}
+				found = found || !appends
+			}
+		case *ast.CallExpr:
+			if b := p.builtin(n); (b == "clear" || b == "free" || b == "delete") && len(n.Args) > 0 && text(n.Args[0]) == name {
+				found = true
+			}
+		case *ast.UnaryExpr:
+			if n.Op == token.And && text(n.X) == name {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// declaredOutside reports whether the place e is a variable that is declared outside the loop,
+// or a field, an element or what a pointer points to of one.
+func (p *pass) declaredOutside(e ast.Expr, loop ast.Node) bool {
+	for {
+		switch x := unparen(e).(type) {
+		case *ast.Ident:
+			v, ok := p.info.Uses[x].(*types.Var)
+			return ok && !within(v.Pos(), loop)
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+// within reports whether pos lies in the loop.
+func within(pos scanner.Pos, loop ast.Node) bool {
+	return pos >= loop.Pos() && pos < loop.End()
+}
+
+// reportShared reports the values in e that every pass of the loop shares, when e is stored in
+// what the message calls into: e itself, or an element of a literal of a struct or an array
+// that e is.
+func (p *pass) reportShared(e ast.Expr, loop ast.Node, into string) {
+	switch x := unparen(e).(type) {
+	case *ast.KeyValueExpr:
+		p.reportShared(x.Value, loop, into)
+	case *ast.CompositeLit:
+		tv, ok := p.info.Types[x]
+		if !ok || tv.Type == nil {
+			return
+		}
+		switch tv.Type.Underlying().(type) {
+		case *types.Slice:
+			if len(x.Elts) > 0 && p.varies(x, loop) {
+				p.report(x.Pos(), "a slice literal in a loop is one array for every pass: each element that ", into, " gets is that array, with what the last pass wrote (use make, or a dynamic array)")
+			}
+		case *types.Struct, *types.Array:
+			for _, elt := range x.Elts {
+				p.reportShared(elt, loop, into)
+			}
+		}
+	case *ast.SelectorExpr:
+		sel := p.info.Selections[x]
+		if sel == nil || sel.Method() == nil || sel.MethodExpr() || !p.varies(x.X, loop) {
+			return
+		}
+		p.report(x.Pos(), "the method value ", text(x), " in a loop has one receiver for every pass: each function that ", into, " gets calls ", x.Sel.Name, " with the receiver of the last pass (use clone)")
+	}
+}
+
+// varies reports whether e may be another value in every pass of the loop: it names a variable
+// that the loop declares, assigns, counts up or down or takes the address of, or it calls
+// something.
+func (p *pass) varies(e ast.Expr, loop ast.Node) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			// A conversion and a builtin are what their operands are.
+			if tv, known := p.info.Types[n.Fun]; (!known || !tv.IsType()) && p.builtin(n) == "" {
+				found = true
+			}
+		case *ast.Ident:
+			if v, isVar := p.info.Uses[n].(*types.Var); isVar && !v.IsField() && (within(v.Pos(), loop) || p.changedIn(v, loop)) {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// changedIn reports whether a statement of the loop assigns to the variable v, counts it up or
+// down, or takes its address.
+func (p *pass) changedIn(v *types.Var, loop ast.Node) bool {
+	is := func(e ast.Expr) bool {
+		id, ok := unparen(e).(*ast.Ident)
+		if !ok {
+			return false
+		}
+		u, isVar := p.info.Uses[id].(*types.Var)
+		return isVar && u == v
+	}
+	found := false
+	ast.Inspect(loop, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range n.Lhs {
+				found = found || is(lhs)
+			}
+		case *ast.IncDecStmt:
+			found = found || is(n.X)
+		case *ast.UnaryExpr:
+			found = found || n.Op == token.And && is(n.X)
+		}
+		return !found
+	})
+	return found
+}

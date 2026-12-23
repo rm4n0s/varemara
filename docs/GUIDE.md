@@ -1138,6 +1138,7 @@ Compare the ones with the same count and look at the spread before the differenc
 | `wrongallocator` | a free through an allocator that is provably not the one that gave the block |
 | `stackescape` | a return of an address or a view of a local through a name (`p := &x; return p`), also when the name holds it on one of the ways only (`p := args; if len(p) == 0 { p = []string{"."} }; return p`), of a block whose field was given one (`b.items = []int{1}; return b`), or of a block that a pending `defer free` releases before the caller can use it |
 | `lostmemory` | a result that is new memory and is dropped |
+| `loopshare` | a loop that collects what all of its passes share: `rows = append(rows, []int{i})` and `gets[i] = xs[i].Get`, whose slice literal and whose receiver are one hidden variable for the place |
 
 ```text
 $ varemara vet ./...
