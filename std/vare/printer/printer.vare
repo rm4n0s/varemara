@@ -761,6 +761,9 @@ func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = c
 	arena := newArena(64*mem.KB, a)
 	defer arena.Destroy()
 	scratch := arena.Allocator()
+	// What outlives the arena is made with the allocator of the caller: the error of a fail
+	// statement, and what w keeps.
+	outer := context.allocator
 	context.allocator = scratch
 
 	all := tree.Comments
@@ -770,6 +773,7 @@ func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = c
 	p.init(file, all, make(map[ast.Node]int, scratch), a)
 	p.printNode(tree, comments)
 	if p.tooDeep {
+		context.allocator = outer
 		fail TooDeep("tree is nested too deeply to print")
 	}
 
@@ -784,12 +788,15 @@ func Fprint(w io.Writer, file *scanner.File, tree *ast.File, a mem.Allocator = c
 	tw := tabwriter.NewWriter(&tr, 0, tabwidth, 1, ' ', tabwriter.DiscardEmptyColumns|tabwriter.TabIndent, scratch)
 	defer tw.Free()
 	if _, err := tw.Write(p.output[:]); err != nil {
+		context.allocator = outer
 		fail PrintWriteFailed("tree cannot be written")
 	}
 	if err := tw.Flush(); err != nil {
+		context.allocator = outer
 		fail PrintWriteFailed("tree cannot be written")
 	}
 	text := tr.out[:]
+	context.allocator = outer
 	n, err := w.Write(text)
 	if err != nil || n != len(text) {
 		fail PrintWriteFailed("tree cannot be written")
