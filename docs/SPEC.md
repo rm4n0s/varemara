@@ -1473,6 +1473,8 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 | `varemara lsp` | the language server, for an editor (§25.8) <!--VR-1373 front--> |
 | `varemara play [-addr host:port]` | the playground, on this machine (§25.9) <!--VR-1374 front--> |
 
+`varemara run` builds the program in a directory of its own among the temporary files and removes it when the program has ended, and also when a `SIGINT`, a `SIGTERM` or a `SIGHUP` that it was not started to ignore ends the compiler first, which then ends by that signal as it did without the directory.<!--VR-3183 front-->
+
 Flags of `build`, `run` and `test`:
 
 | | |

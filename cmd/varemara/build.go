@@ -417,7 +417,13 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
-	defer func() { _ = os.RemoveAll(work) }()
+	// A program that runs until somebody stops it is stopped with a signal
+	// that the compiler gets too, and that ended the compiler at once.
+	unwatch := removeAtSignal(work)
+	defer func() {
+		_ = os.RemoveAll(work)
+		unwatch()
+	}()
 	opts.Output = filepath.Join(work, "program")
 	if code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
 		return code, err
@@ -430,6 +436,57 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 		}
 	}
 	return runProgram(opts.Output, "", programArgs, env, stdout, stderr)
+}
+
+// removeAtSignal removes the directory dir when the compiler gets a SIGINT, a
+// SIGTERM or a SIGHUP, and then lets the signal end the compiler as it would
+// have without this: by the same signal, so that a shell sees what it saw
+// before. The program that "varemara run" started is not touched: the terminal
+// sends it the signal itself, and the system keeps the file of a program that
+// runs. A signal that the compiler was started to ignore (nohup) stays ignored.
+//
+// The function that is returned ends the watch. A signal that has reached the
+// compiler by then still ends it, also when the program ended first: the
+// function does not return then.
+func removeAtSignal(dir string) (unwatch func()) {
+	var watched []os.Signal
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(sig) {
+			watched = append(watched, sig)
+		}
+	}
+	signals := make(chan os.Signal, 1)
+	if len(watched) > 0 {
+		signal.Notify(signals, watched...)
+	}
+	end := func(sig os.Signal) {
+		_ = os.RemoveAll(dir)
+		signal.Reset(sig)
+		number, _ := sig.(syscall.Signal)
+		_ = syscall.Kill(os.Getpid(), number)
+		// The signal ends the process; if it does not, this does.
+		time.Sleep(time.Second)
+		os.Exit(128 + int(number))
+	}
+	done, left := make(chan struct{}), make(chan struct{})
+	go func() {
+		select {
+		case sig := <-signals:
+			end(sig)
+		case <-done:
+			close(left)
+		}
+	}()
+	return func() {
+		signal.Stop(signals) // what has arrived is in the channel now
+		select {
+		case sig := <-signals:
+			end(sig)
+		default:
+		}
+		close(done)
+		<-left // for ever, when the other side has the signal
+	}
 }
 
 // coverPackages returns the import paths of the list of -coverpkg, separated
