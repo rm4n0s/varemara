@@ -192,7 +192,7 @@ func formatFile(name string, opts options, stdout, stderr io.Writer, st *state) 
 	if diags.Len() > 0 {
 		// A tree with mistakes is no tree to print: the file stays as it is.
 		diags.Sort(set)
-		if err := diags.Print(stderr, set); err != nil {
+		if perr := diags.Print(stderr, set); perr != nil {
 			say(stderr, strings.Concat(context.temp, "fmt: ", name, ": the diagnostics cannot be written\n"))
 		}
 		st.failed = true

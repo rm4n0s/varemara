@@ -278,8 +278,6 @@ func (check *Checker) apart(pkg *Package) bool {
 // argScope returns the scope of the names of the type parameters of node, a declaration of pkg or
 // a part of one, inside the scope of its file. The scope of a file of a package that is kept
 // (apart) does not know it.
-//
-// vet:borrow node
 func (check *Checker) argScope(pkg *Package, file *Scope, node ast.Node) *Scope {
 	const comment = "type parameters"
 	if check.apart(pkg) {
@@ -294,6 +292,7 @@ func (check *Checker) argScope(pkg *Package, file *Scope, node ast.Node) *Scope 
 // writes into it.
 //
 // vet:borrow m
+// vet:result 1 borrow m
 func (check *Checker) ownMethod(m *Func, pos scanner.Pos) *Func {
 	if !check.conf.IDE || m.inst == nil || m.inst.Recv == nil || m.inst.Recv.inst.maker == check.maker {
 		return m
