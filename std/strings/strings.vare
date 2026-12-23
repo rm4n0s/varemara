@@ -755,6 +755,10 @@ func Map(mapping func(rune) rune, s string, a mem.Allocator = context.allocator)
 		}
 	}
 
+	if b.Len() == 0 { // nothing is left: the empty string is no memory
+		b.Free()
+		return ""
+	}
 	return b.String()
 }
 
@@ -1084,6 +1088,10 @@ func toValidUTF8Generic(s, replacement string, a mem.Allocator) string {
 		i += wid
 	}
 
+	if b.Len() == 0 { // nothing is left: the empty string is no memory
+		b.Free()
+		return ""
+	}
 	return b.String()
 }
 
