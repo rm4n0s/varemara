@@ -380,3 +380,48 @@ func TestRecording(t *testing.T) {
 		t.Errorf("the requests of the recording: %q", got)
 	}
 }
+
+// TestForeignPage: a source that the page of another server sends is not run, nor one for a name
+// that another gave the address of this machine; the page of the playground, under any name of the
+// machine, and a program without an Origin are answered.
+// covers: VR-3200
+func TestForeignPage(t *testing.T) {
+	const src = "package main\nfunc  main(){}\n"
+	tests := []struct {
+		name, host, origin string
+		local              bool
+		want               int
+	}{
+		{"no browser", "127.0.0.1:8080", "", true, http.StatusOK},
+		{"the page", "127.0.0.1:8080", "http://127.0.0.1:8080", true, http.StatusOK},
+		{"the page, by name", "localhost:8080", "http://localhost:8080", true, http.StatusOK},
+		{"the page, IPv6", "[::1]:8080", "http://[::1]:8080", true, http.StatusOK},
+		{"IPv6 without a port", "[::1]", "", true, http.StatusOK},
+		{"another page", "127.0.0.1:8080", "http://example.org", true, http.StatusForbidden},
+		{"another port of the machine", "127.0.0.1:8080", "http://127.0.0.1:9090", true, http.StatusForbidden},
+		{"a page without an origin of its own", "127.0.0.1:8080", "null", true, http.StatusForbidden},
+		{"a name for the address of this machine", "example.org:8080", "http://example.org:8080", true, http.StatusForbidden},
+		{"another address, with the name of the machine", "box.example.org:8080", "http://box.example.org:8080", false, http.StatusOK},
+		{"another address, another page", "box.example.org:8080", "http://example.org", false, http.StatusForbidden},
+	}
+	c := newConfig("none")
+	defer c.Free()
+	mux := newMux(c)
+	defer mux.Free()
+	for _, tt := range tests {
+		c.local = tt.local
+		body := bytes.NewReader(strings.Bytes(src, context.temp))
+		r := httptest.NewRequest("POST", "/fmt", &body)
+		r.Host = tt.host
+		if tt.origin != "" {
+			r.Header.Set("Origin", tt.origin)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tt.want {
+			t.Errorf("%s: status %d, want %d: %s", tt.name, w.Code, tt.want, w.Body.String())
+		}
+		w.Free()
+		r.Free()
+	}
+}

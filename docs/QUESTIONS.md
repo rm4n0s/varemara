@@ -8118,3 +8118,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** `printer.Format` prints, reads what it printed, and prints again until the text stays as it is. When the text has a mistake, the file is left as it is, and `varemara fmt` says that a comment stands where it cannot keep it. `cant` and `context` count as words that end a line, as `return` does. The command takes about twice the time for a file that changes, and one more round for each that changes again; a file that is formatted already is printed once, as before.
 
 **If you choose otherwise.** `Format` in `std/vare/printer/printer.vare`, used by `tools/fmt`, `tools/lsp` and `tools/play`; the better way is a tree that knows the places of all its tokens, which is a change of `vare/ast` and of the parser in both languages. The rule is VR-3197.
+
+## 2303. Which requests the playground answers (2026-12-23, the review of M30)
+
+**The question.** `varemara play` listens on the machine's own address, and `POST /run` builds and runs what it is sent. Every page that a browser on the machine shows can send such a request (a form or `fetch` with `text/plain` asks nobody first), so a page of any server could run a program on the machine of somebody who has the playground open: a request with `Origin: http://evil.example` was built and run.
+
+**What I chose.** A request with a header `Origin` is answered only when it names the host that the request is for. A server that gives its own name the address 127.0.0.1 has the same name in both, so on a loopback address the host of the request must be `localhost` or a loopback address. Anything else is the status 403. A program without the header (`curl`) is answered as before. With `-addr` and another address only the header `Origin` is looked at, since the names of the machine are not known.
+
+**If you choose otherwise.** `foreign` in `tools/play/server.vare`; the rule is VR-3200 in SPEC §25.9, and the test `TestForeignPage`.
