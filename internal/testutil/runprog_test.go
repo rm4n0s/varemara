@@ -167,6 +167,7 @@ func TestRunProgram(t *testing.T) {
 			t.Fatalf("the variant %s is not in its place: %+v", v.Name, variants)
 		}
 	}
+	NeedRuntime(t)
 	compiler := BuildCompiler(t)
 	dir := t.TempDir()
 	src := "// A program of the test of the harness.\npackage main\n\nfunc main() {\n\ta := [2]int{1, 2}\n\ti := 2\n\tprintln(\"before\")\n\tprintln(a[i])\n}\n"
@@ -368,6 +369,7 @@ func TestThreadVariant(t *testing.T) {
 	if len(variants) == 0 || !variants[len(variants)-1].Threads {
 		t.Skip("no C compiler here builds a program that runs under the thread sanitizer")
 	}
+	NeedRuntime(t)
 	compiler := BuildCompiler(t)
 	// The plain build knows nothing of it.
 	got := BuildAndRun(t, compiler, dir, variants[0])

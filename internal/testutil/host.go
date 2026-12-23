@@ -1,0 +1,105 @@
+package testutil
+
+import (
+	"io/fs"
+	"os/exec"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/std"
+)
+
+// What the machine that runs the tests has: which C compilers, and whether a
+// program of Varemara can run on it (docs/IMPLEMENTATION.md, step 50.1).
+
+// clangBehind returns the first line of what "cc --version" says when the
+// compiler that answers is clang, and "" when it is another. On a Mac the
+// command gcc is Apple's clang under another name.
+func clangBehind(version string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(version), "\n")
+	if strings.Contains(first, "clang version ") {
+		return strings.TrimSpace(first)
+	}
+	return ""
+}
+
+// missingCC says why the C compiler with the name cc cannot be used under that
+// name, or returns "": it is not installed, or it is a gcc that is clang.
+func missingCC(cc string) string {
+	if _, err := exec.LookPath(cc); err != nil {
+		return "the C compiler " + cc + " is not installed"
+	}
+	if cc != "gcc" {
+		return ""
+	}
+	version, err := exec.Command(cc, "--version").Output()
+	if err != nil {
+		return "" // a compiler that does not say what it is counts as what it is called
+	}
+	if clang := clangBehind(string(version)); clang != "" {
+		return "the command gcc of this machine is clang (" + clang + "), and gcc itself is not installed"
+	}
+	return ""
+}
+
+// CCs returns the C compilers that the tests build with, gcc before clang. One
+// that is not here is left out, with a note in the log of the test, and so is a
+// gcc that is clang: what it builds is what the variants of clang build.
+func CCs(t testing.TB) []string {
+	t.Helper()
+	var list []string
+	for _, cc := range []string{"gcc", "clang"} {
+		if why := missingCC(cc); why != "" {
+			t.Logf("%s: the test programs are not built with it", why)
+			continue
+		}
+		list = append(list, cc)
+	}
+	return list
+}
+
+// AnyCC returns the C compiler for a test that needs one and does not ask
+// which: gcc, or clang where there is no gcc. Without any the test is skipped.
+func AnyCC(t testing.TB) string {
+	t.Helper()
+	list := CCs(t)
+	if len(list) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed for this test")
+	}
+	return list[0]
+}
+
+// NeedRuntime skips the test on a system that the runtime of Varemara has no
+// layer for: a program is compiled there, and cannot be linked. The layer is
+// looked for in std/runtime and the program is not tried, so that a layer that
+// does not work fails the tests.
+func NeedRuntime(t testing.TB) {
+	t.Helper()
+	have, err := hasRuntime(std.FS, runtime.GOOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !have {
+		t.Skipf("no program of Varemara runs on %s/%s yet: std/runtime has no file *_libc_%s.vare, the layer over the C library of this system (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS)
+	}
+}
+
+// hasRuntime reports whether the runtime in library, the files of std, has a
+// layer for the system goos: the files without a system in their names are
+// written for Linux, and another system has files of its own (SPEC §23.2),
+// which can have a processor behind it.
+func hasRuntime(library fs.FS, goos string) (bool, error) {
+	if goos == "linux" {
+		return true, nil
+	}
+	entries, err := fs.ReadDir(library, "runtime")
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+		name, isSource := strings.CutSuffix(e.Name(), ".vare")
+		return isSource && (strings.HasSuffix(name, "_libc_"+goos) || strings.Contains(name, "_libc_"+goos+"_"))
+	}), nil
+}

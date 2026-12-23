@@ -3,7 +3,6 @@ package testutil
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,19 +17,14 @@ import (
 
 // StrictVariants returns the three ways in which every test program is also
 // built with -strict-c (SPEC §22.11): with gcc and with clang, and with gcc and
-// the sanitizers. A C compiler that is not installed is left out, with a note
-// in the log of the test; gcc-strict-sanitize falls to clang when only clang
-// is there.
+// the sanitizers. A C compiler that is not here is left out, with a note in the
+// log of the test (CCs); gcc-strict-sanitize falls to clang when only clang is
+// there, as on a Mac.
 func StrictVariants(t testing.TB) []Variant {
 	t.Helper()
 	var list []Variant
-	var installed []string
-	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Logf("the C compiler %s is not installed: the test programs are not built with it and -strict-c", cc)
-			continue
-		}
-		installed = append(installed, cc)
+	installed := CCs(t)
+	for _, cc := range installed {
 		list = append(list, Variant{Name: cc + "-strict", Flags: []string{"-backend", "c", "-cc", cc, "-strict-c"}, Strict: true})
 	}
 	if len(installed) > 0 {
