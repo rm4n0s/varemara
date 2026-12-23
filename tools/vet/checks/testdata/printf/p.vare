@@ -92,6 +92,9 @@ func prints(n int, s string) {
 	fmt.Println("a", n, "b\n", "c")
 	fmt.Print("x\n")
 	fmt.Println("%%")
+	fmt.Println("50% of it", n)
+	fmt.Println("https://example.com/a%20b%2Fc")
+	fmt.Println("the format is", "%d")
 }
 
 // A generic function is checked in its instances (SPEC 5.3): the type of v is the type

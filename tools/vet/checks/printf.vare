@@ -86,10 +86,9 @@ func (p *pass) checkPrint(call *ast.CallExpr, f *types.Func, firstValue int) {
 		return
 	}
 	args = args[firstValue:]
-	for _, arg := range args {
-		if s, ok := p.constString(arg); ok && hasDirective(s) {
+	if len(args) > 0 {
+		if s, ok := p.constString(args[0]); ok && hasDirective(s) {
 			p.report(call.Pos(), name, " call has possible formatting directive ", directiveOf(s))
-			break
 		}
 	}
 	if strings.HasSuffix(name, "ln") || strings.HasSuffix(name, "lnIn") {
@@ -106,22 +105,29 @@ func hasDirective(s string) bool {
 	return directiveOf(s) != ""
 }
 
-// directiveOf returns the first formatting directive of the text, "%d", or "".
+// directiveOf returns the first formatting directive of the text, "%d", or "". As in Go's vet, a
+// text that people read is none: "50% of it", where a space stands behind the %, and the byte of an
+// address, "%2F".
 func directiveOf(s string) string {
 	for i := 0; i+1 < len(s); i++ {
 		if s[i] != '%' {
 			continue
 		}
 		j := i + 1
-		for j < len(s) && strings.IndexByte("+-# 0123456789.*", s[j]) >= 0 {
+		for j < len(s) && strings.IndexByte("+-#0123456789.*", s[j]) >= 0 {
 			j++
 		}
-		if j < len(s) && strings.IndexByte("bcdeEfFgGoOpqstTUvxX", s[j]) >= 0 {
+		if j < len(s) && strings.IndexByte("bcdeEfFgGoOpqstTUvxX", s[j]) >= 0 && !(j >= i+2 && isHex(s[i+1]) && isHex(s[i+2])) {
 			return s[i : j+1]
 		}
 		i = j
 	}
 	return ""
+}
+
+// isHex reports whether c is a hexadecimal digit.
+func isHex(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
 // A verbMask says which kinds of value a verb can write.
