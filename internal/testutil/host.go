@@ -71,19 +71,45 @@ func AnyCC(t testing.TB) string {
 	return list[0]
 }
 
+// HasRuntime reports whether a program of Varemara can be linked and run on this
+// system, as NeedRuntime says.
+func HasRuntime(t testing.TB) bool {
+	t.Helper()
+	have, err := hasRuntime(std.FS, runtime.GOOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return have
+}
+
 // NeedRuntime skips the test on a system that the runtime of Varemara has no
 // layer for: a program is compiled there, and cannot be linked. The layer is
 // looked for in std/runtime and the program is not tried, so that a layer that
 // does not work fails the tests.
 func NeedRuntime(t testing.TB) {
 	t.Helper()
-	have, err := hasRuntime(std.FS, runtime.GOOS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !have {
+	if !HasRuntime(t) {
 		t.Skipf("no program of Varemara runs on %s/%s yet: std/runtime has no file *_libc_%s.vare, the layer over the C library of this system (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS)
 	}
+}
+
+// NeedNative skips the test on a machine that the native backend does not write
+// programs for.
+func NeedNative(t testing.TB) {
+	t.Helper()
+	if !Native() {
+		t.Skipf("the native backend writes programs for linux/amd64, and this machine is %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+}
+
+// AsanLeaks returns the variable of the environment that asks the address
+// sanitizer for its report of leaks. Apple's clang has none, and a program that
+// asks for it there ends at its start: the variable then says no.
+func AsanLeaks() string {
+	if onMac {
+		return "ASAN_OPTIONS=detect_leaks=0"
+	}
+	return "ASAN_OPTIONS=detect_leaks=1"
 }
 
 // hasRuntime reports whether the runtime in library, the files of std, has a

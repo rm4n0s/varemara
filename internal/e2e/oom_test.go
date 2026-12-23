@@ -45,14 +45,18 @@ func TestFprintOutOfMemory(t *testing.T) {
 // each request that it counts, with the number of the request that is refused in
 // the variable env.
 func sweepOutOfMemory(t *testing.T, name, env string, least int) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join("..", "..", "testdata", "run", name)
 	variants := map[string][]string{"native": {"-backend", "native"}}
-	if _, err := exec.LookPath("gcc"); err == nil {
-		variants["gcc-sanitize"] = []string{"-backend", "c", "-cc", "gcc", "-sanitize"}
+	if ccs := testutil.CCs(t); len(ccs) > 0 {
+		variants[ccs[0]+"-sanitize"] = []string{"-backend", "c", "-cc", ccs[0], "-sanitize"}
 	}
 	for name, flags := range variants {
 		t.Run(name, func(t *testing.T) {
+			if name == "native" {
+				testutil.NeedNative(t)
+			}
 			program := filepath.Join(t.TempDir(), "oom")
 			args := append([]string{"build"}, flags...)
 			args = append(args, "-o", program, dir)
@@ -224,6 +228,7 @@ func sweepPackageOutOfMemory(t *testing.T, dir, env, test string, least int) {
 // request may also have the text alternative (time.AfterFunc has its own: "time: AfterFunc:
 // out of memory"), besides "out of memory".
 func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, least, tolerated int, alternative string) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	type variant struct {
@@ -239,13 +244,16 @@ func sweepPackageOutOfMemoryTolerating(t *testing.T, dir, env, test string, leas
 		}
 		return picked
 	}}}
-	if _, err := exec.LookPath("gcc"); err == nil && !testing.Short() {
-		variants = append(variants, variant{"gcc-sanitize", []string{"-backend", "c", "-cc", "gcc", "-sanitize"}, 1, func(requests int) []int { // each one is a build
+	if ccs := testutil.CCs(t); len(ccs) > 0 && !testing.Short() {
+		variants = append(variants, variant{ccs[0] + "-sanitize", []string{"-backend", "c", "-cc", ccs[0], "-sanitize"}, 1, func(requests int) []int { // each one is a build
 			return []int{0, 1, requests / 2, requests - 1 - tolerated}
 		}})
 	}
 	for _, v := range variants {
 		t.Run(v.name, func(t *testing.T) {
+			if v.name == "native" {
+				testutil.NeedNative(t)
+			}
 			// The command is ended by the panic in most runs, so what a test of the package
 			// makes in the temporary directory (tools/fuzz makes a directory and a program) is not
 			// removed by its defers: the directory is one of this test, which removes it.

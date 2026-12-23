@@ -36,9 +36,7 @@ func needTool(t *testing.T, tool string) string {
 // written: it finds no error.
 func TestDebugVerify(t *testing.T) {
 	dwarfdump := needTool(t, "llvm-dwarfdump")
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
-	}
+	testutil.NeedNative(t)
 	compiler := testutil.BuildCompiler(t)
 	dirs := map[string]string{}
 	for root, prefix := range map[string]string{runDir: "", examplesDir: "examples/"} {
@@ -95,9 +93,7 @@ func tail(out []byte) string {
 // covers it, and the entries are as the native backend writes its frames.
 func TestDebugFrames(t *testing.T) {
 	dwarfdump := needTool(t, "llvm-dwarfdump")
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
-	}
+	testutil.NeedNative(t)
 	compiler := testutil.BuildCompiler(t)
 	program := testutil.BuildProgram(t, compiler, filepath.Join(debugDir, "lines"), "-debug", "-backend", "native")
 	out, err := exec.Command("timeout", "-k", "5", "60", dwarfdump, "--debug-frame", program).CombinedOutput()
@@ -130,9 +126,7 @@ var (
 // covers: VR-2363
 func TestDebugGDB(t *testing.T) {
 	gdb := needTool(t, "gdb")
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
-	}
+	testutil.NeedNative(t)
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
@@ -211,9 +205,7 @@ var (
 // out.
 func TestDebugLLDB(t *testing.T) {
 	lldb := needTool(t, "lldb")
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
-	}
+	testutil.NeedNative(t)
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
@@ -289,6 +281,7 @@ func readFile(t *testing.T, name string) []byte {
 // TestDebugSameBytes builds the same module in two directories: the program
 // is the same bytes (SPEC §22.12), natively and through each C compiler.
 func TestDebugSameBytes(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	src, err := os.ReadFile(filepath.Join(debugDir, "methods", "main.vare"))
 	if err != nil {
@@ -313,17 +306,13 @@ func TestDebugSameBytes(t *testing.T) {
 		}
 	}
 	ways := map[string][]string{"native": {"-backend", "native"}}
-	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err == nil {
-			ways[cc] = []string{"-backend", "c", "-cc", cc}
-		} else {
-			t.Logf("%s is not installed: the program is not built with it", cc)
-		}
+	for _, cc := range testutil.CCs(t) {
+		ways[cc] = []string{"-backend", "c", "-cc", cc}
 	}
 	for _, way := range slices.Sorted(maps.Keys(ways)) {
 		t.Run(way, func(t *testing.T) {
-			if way == "native" && !testutil.Native() {
-				t.Skip("the native backend writes programs for linux/amd64, and this machine is another")
+			if way == "native" {
+				testutil.NeedNative(t)
 			}
 			var built [][]byte
 			for _, dir := range dirs[:2] {

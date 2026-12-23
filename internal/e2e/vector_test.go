@@ -3,7 +3,6 @@ package e2e
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -307,13 +306,8 @@ func vecPools() string {
 // that this one has. One program does all of them, on edge values and on
 // 1000 random ones.
 func TestVectorOps(t *testing.T) {
-	if _, err := exec.LookPath("gcc"); err != nil {
-		t.Skip("the C compiler gcc is not installed")
-	}
-	variants := testutil.Variants(t)
-	if len(variants) == 0 || !variants[0].Native {
-		t.Skip("the native backend does not build programs for this machine")
-	}
+	testutil.NeedCC(t, "gcc")
+	testutil.NeedNative(t)
 	dir := t.TempDir()
 	write := func(name, text string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
