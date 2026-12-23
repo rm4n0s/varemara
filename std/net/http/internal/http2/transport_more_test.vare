@@ -11,6 +11,7 @@ import (
 	"net/http/httptrace"
 	"net/textproto"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"thread"
 	"time"
@@ -531,6 +532,42 @@ func TestTransportRetryAfterGoAwayNoConnection(t *testing.T) {
 	err := rt.err()
 	if !IsNoCachedConn(err) {
 		t.Fatalf("RoundTrip error = %v; want NoCachedConn", routeOf(err))
+	}
+}
+
+// A response keeps its connection until it is freed, also when the connection is closed and the
+// pool has forgotten it: its TLS points into it.
+func TestTransportResponseKeepsConnection(t *testing.T) {
+	tc := newTestClientPool(t, nil)
+	defer tc.Close()
+	rt := tc.request("GET", "https://dummy.tld/", nil)
+	tc.wantFrameType(FrameSettings)
+	tc.wantFrameType(FrameWindowUpdate)
+	tc.wantHeaders(clientWantHeader{streamID: 1, endStream: true})
+	tc.writeSettings()
+	tc.writeResponse(rt.streamID(), true, ":status", "200")
+	resp := rt.response()
+	if err := resp.Body.Close(); err != nil {
+		t.Errorf("Body.Close: %v", err.Route())
+	}
+	tc.srv.Close()
+	cc := tc.cc
+	streams := func() int {
+		cc.mu.Lock()
+		defer cc.mu.Unlock()
+		return cc.liveStreams
+	}
+	for atomic.LoadUint32(&cc.readerExited) == 0 || streams() != 0 {
+		time.Sleep(time.Millisecond)
+	}
+	tc.tr.connPool.MarkDead(cc)
+	if cc.reapable() {
+		t.Error("the connection of a response that is not freed can be given back")
+	}
+	rt.resp = nil
+	resp.Free()
+	if !cc.reapable() {
+		t.Error("the connection of a response that is freed cannot be given back")
 	}
 }
 

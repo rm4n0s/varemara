@@ -417,7 +417,7 @@ The protocol is `net/http/internal/http2` (its `PORT.md`); `http2.go` of Go is `
 - The connections, their buffers and the threads are memory of `Server.Memory` and `Transport.Memory`. Each request and each response of the server is an arena, freed after the handler returns. A response of the client is an arena of the allocator of the call.
 - **Who frees what (client).** The caller closes the `Body`, then `Response.Free` gives back the arena, and the `ClientResponse` of the pool with it (`Response.h2`); `Transport.Free` is last. A `Request` that was sent must live until the body was closed.
 - A connection of HTTP/2 has a thread that reads, one that writes, one for each running request (of the client) or each running handler (of the server), and short ones; they are all joined by `Free` or by the end of the connection.
-- `Response.TLS` of a response of HTTP/2 points into the connection of the pool, and is good until that connection is closed (the pool gives it back when it is idle for `IdleConnTimeout`, or at `Transport.Free`). Copy it to keep it.
+- `Response.TLS` of a response of HTTP/2 points into the connection of the pool, which is not given back before `Response.Free`, also when it is closed and out of the pool.
 
 ### Changed
 
@@ -471,7 +471,7 @@ Of the 48 tests that part 3 left (`internal/http2/PORT.md`), the ones ported by 
 ### Questions that this part leaves
 
 1. **HTTP/2 without TLS (h2c).** Not wired. Recommended: leave it out until a program needs it; the package has the settings.
-2. **`Response.TLS` of HTTP/2** points into the connection of the pool. Recommended: keep; copy to keep.
+2. **`Response.TLS` of HTTP/2** points into the connection of the pool, which the response keeps until it is freed. Recommended: keep.
 3. **The TLS sessions of a name are shared** until `Transport.Free` while HTTP/2 is on. Recommended: keep.
 4. **A connection of HTTP/2 is never evicted** when `MaxConns` is reached (the server counts it as serving), and is not closed except by `Close`, `Shutdown` or an idle timeout. Recommended: keep.
 5. **`ErrAbortHandler` and `panic`** of a handler of HTTP/2: not there, as for HTTP/1.

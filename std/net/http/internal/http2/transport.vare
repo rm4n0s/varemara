@@ -331,6 +331,7 @@ type ClientConn struct {
 	liveStreams    int  // the clientStreams that are not freed: running, or with a response body open
 	external       bool // made by NewClientConn: the NetHTTPClientConn is not freed yet
 	inPool         bool // in the pool of the Transport (the pool's mu guards it)
+	pins           int  // who uses the connection without a stream: a response for its TLS, RoundTripOpt behind a request that failed
 
 	// The threads that the connection started besides its reader, and that are not joined.
 	bgs bgSet
@@ -614,6 +615,8 @@ func (t *Transport) RoundTripOpt(req *ClientRequest, opt RoundTripOpt) *ClientRe
 			t.vlogf("http2: Transport failed to get client conn for %s: %v", addr, err.Message)
 			fail err
 		}
+		cc.pin() // the request that fails lets go of it, and it is used below
+		defer cc.unpin() //vare:vet-ignore deferblock the pin is for this pass of the loop
 		reused := !atomic.CompareAndSwapUint32(&cc.atomicReused, 0, 1)
 		traceGotConn(req, cc, reused)
 		res, err := cc.RoundTrip(req)
@@ -1741,6 +1744,8 @@ func (cs *clientStream) handleResponseHeaders(req *ClientRequest) *ClientRespons
 		cs.abortRequestBodyWrite()
 	}
 	res.TLS = cc.tlsState
+	cc.pin()
+	res.conn = cc
 	missing, isMissing := res.Body.(*endedBody) // a body that fails: the response had no data
 	if res.Body == NoBody || isMissing {
 		if actualContentLength(req) == 0 {
@@ -4293,6 +4298,21 @@ func (cc *ClientConn) destroy() {
 	free(cc, a)
 }
 
+// pin keeps the connection from being given back until unpin. The caller has a
+// reservation or a stream of it, or a pin.
+func (cc *ClientConn) pin() {
+	cc.mu.Lock()
+	cc.pins++
+	cc.mu.Unlock()
+}
+
+// unpin ends what pin began: the connection may be gone when it returns.
+func (cc *ClientConn) unpin() {
+	cc.mu.Lock()
+	cc.pins--
+	cc.mu.Unlock()
+}
+
 // reapable reports whether the connection can be given back (Transport.reap).
 func (cc *ClientConn) reapable() bool {
 	if atomic.LoadUint32(&cc.readerExited) == 0 {
@@ -4301,5 +4321,5 @@ func (cc *ClientConn) reapable() bool {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
 	return cc.closed && cc.liveStreams == 0 && len(cc.streams) == 0 && cc.streamsReserved == 0 &&
-		cc.pendingRequests == 0 && !cc.external && !cc.inPool
+		cc.pendingRequests == 0 && cc.pins == 0 && !cc.external && !cc.inPool
 }
