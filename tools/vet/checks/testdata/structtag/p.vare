@@ -37,6 +37,14 @@ type Repeats struct {
 	Sixth  int `json:",omitempty"`
 }
 
+// An attribute and an element of XML may have one name, two attributes may not.
+type Attributes struct {
+	ID     int `xml:"id,attr"`
+	Inner  int `xml:"id"`
+	Again  int `xml:"id,omitempty,attr"` // VET "Again repeats xml tag"
+	Second int `xml:"id"`                // VET "Second repeats xml tag"
+}
+
 // An embedded field has a tag and no name; a field that is not exported is not looked at for
 // a name that another has.
 type Inner struct{ N int }

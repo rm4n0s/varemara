@@ -63,6 +63,9 @@ func (p *pass) structFields(st *ast.StructType) {
 				continue
 			}
 			id := strings.Concat(context.temp, key, ":", name)
+			if key == "xml" && isAttribute(v) {
+				id = strings.Concat(context.temp, "attribute ", id) // the names of attributes are their own
+			}
 			if first, dup := seen[id]; dup {
 				at := p.prog.Set.Position(first)
 				p.report(f.Tag.Pos(), "struct field ", fieldName, " repeats ", key, " tag \"", name, "\" also at ", at.File, ":", itoa(at.Line))
@@ -71,6 +74,16 @@ func (p *pass) structFields(st *ast.StructType) {
 			seen[strings.Clone(id, context.temp)] = f.Tag.Pos()
 		}
 	}
+}
+
+// isAttribute reports whether the value of an xml tag has the option "attr".
+func isAttribute(value string) bool {
+	for i, option := range strings.Split(value, ",", context.temp) {
+		if i > 0 && option == "attr" {
+			return true
+		}
+	}
+	return false
 }
 
 // isExportedName reports whether the name starts with an upper-case letter, of any script.
