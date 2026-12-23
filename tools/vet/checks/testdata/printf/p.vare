@@ -74,6 +74,14 @@ func more(n int, x any, e error, s string, only OnlyError) cant {
 	try fmt.Sscan(s, "%d")
 }
 
+// %s writes a list of bytes as its text, whatever holds it; a list of other numbers is none.
+func bytes(b []byte, d [dynamic]byte, digest [4]byte, m map[string][]byte, n []uint16) {
+	fmt.Sprintf("%s %q %x", b, b, b)
+	fmt.Sprintf("%s %s %s %s", d, digest, &b, m)
+	fmt.Sprintf("%s", n) // VET "Sprintf format %s has arg n of wrong type []uint16"
+	fmt.Sprintf("%t", b) // VET "Sprintf format %t has arg b of wrong type []byte"
+}
+
 func prints(n int, s string) {
 	fmt.Println()
 	fmt.Println("done\n")      // VET "Println arg list ends with redundant newline"

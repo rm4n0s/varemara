@@ -375,11 +375,11 @@ func (p *pass) kindsOf(t types.Type, depth int) kindMask {
 			mask |= p.kindsOf(u.Elem(), depth+1)
 		}
 	case *types.Slice:
-		mask |= kindRef | p.kindsOf(u.Elem(), depth+1)
+		mask |= kindRef | bytesKind(u.Elem()) | p.kindsOf(u.Elem(), depth+1)
 	case *types.Dynamic:
-		mask |= p.kindsOf(u.Elem(), depth+1)
+		mask |= bytesKind(u.Elem()) | p.kindsOf(u.Elem(), depth+1)
 	case *types.Array:
-		mask |= p.kindsOf(u.Elem(), depth+1)
+		mask |= bytesKind(u.Elem()) | p.kindsOf(u.Elem(), depth+1)
 	case *types.Map:
 		mask |= kindRef | p.kindsOf(u.Key(), depth+1)&p.kindsOf(u.Elem(), depth+1)
 	case *types.Struct:
@@ -397,6 +397,15 @@ func (p *pass) kindsOf(t types.Type, depth int) kindMask {
 		mask |= kindString
 	}
 	return mask
+}
+
+// bytesKind returns kindString for the element of a list of bytes, which fmt writes with %s as
+// the text that it holds, and nothing for any other.
+func bytesKind(elem types.Type) kindMask {
+	if b, ok := elem.Underlying().(*types.Basic); ok && b.Kind() == types.Uint8 {
+		return kindString
+	}
+	return 0
 }
 
 // methodKinds returns kindString for a type that has the method String.
