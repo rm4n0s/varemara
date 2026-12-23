@@ -9,8 +9,9 @@
 # its peak and the size of the two reports). Then the command once with an empty cache, where it
 # builds the tool first. The load average before each package is in its row: a row with a load
 # above the number of processors is noisy. A machine that the native backend has no programs for
-# has "-" for their sizes. It needs /usr/bin/time (GNU's, or the one of macOS). The compiler is ./varemara.out by default (go build
-# -o varemara.out ./cmd/varemara), the packages those of testdata/coverage/matrix.
+# has "-" for their sizes. It needs /usr/bin/time (GNU's, or the one of macOS). The compiler is
+# ./varemara.out by default (go build -o varemara.out ./cmd/varemara), the packages those of
+# testdata/coverage/matrix.
 set -euo pipefail
 . "$(dirname "$0")/portable.sh"
 need go /usr/bin/time
