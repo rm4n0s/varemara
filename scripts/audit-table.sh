@@ -22,7 +22,7 @@ routes=${2:-$1}
 [ -f "$routes/packages.tsv" ] || { echo "audit-table.sh: no run in $routes" >&2; exit 2; }
 
 counts() { # json kind : checked/ran/notRun/unreached
-	sed -n '/^ *"summary": *{/,$p;/"routes": *\[/q' "$1" | tr -d ' \n' | grep -oE "\"$2\":\{[^}]*\}" | head -1 | grep -oE '[0-9]+' | paste -sd/
+	sed -n '/^ *"summary": *{/,$p;/"routes": *\[/q' "$1" | tr -d ' \n' | grep -oE "\"$2\":\{[^}]*\}" | head -1 | grep -oE '[0-9]+' | paste -sd/ -
 }
 
 bad=0
