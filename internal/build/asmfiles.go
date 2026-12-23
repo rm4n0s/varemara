@@ -12,8 +12,8 @@ import (
 )
 
 // The assembly files of a package (SPEC §14.3): the files of its directory
-// that end in _amd64.s or _arm64.s and belong to the build. They are assembled when the package is loaded. A
-// native program without C has their bytes in it; any other build gives them
+// that end in _amd64.s, _arm64.s or _riscv64.s and belong to the build. They are
+// assembled when the package is loaded. A native program without C has their bytes in it; any other build gives them
 // to the C compiler as object files.
 
 // asmExt is the ending of an assembly file. The one before it says for which

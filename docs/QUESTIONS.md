@@ -8807,3 +8807,17 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **A conditional jump that does not reach is a mistake** in a file of assembly, as on arm64; `llvm-mc` would write two instructions in its place. The generator writes the longer form itself (step 47.3).
 
 **If you choose otherwise.** A form is one line of the table in `internal/native/riscv64/encode.go`; the tests find it by themselves. `sudo dnf install binutils-riscv64-linux-gnu` gives the tools of GNU, and `commandAs` of the tests for arm64 shows how they are asked.
+
+## 1502. A file of assembly for RISC-V (2026-12-23, step 47.2)
+
+**The question.** Step 47.2 asks for the names of the calling convention for the registers, for the addresses "as for the other processors", and for the short forms `li`, `la`, `mv`, `call` and `ret`. It does not say how the memory at a name is written, and Linux on RISC-V lacks one of the system calls that the runtime uses.
+
+**What I chose.**
+- **An address has brackets**, `ld a0, [a1 + 8]`, where the manual writes `ld a0, 8(a1)`. That is what the step says, and one reader of numbers and sums serves the three processors. The price: a line that is copied from a book has to be changed at its addresses. `ld a0, 8(a1)` is told at the parenthesis.
+- **The memory at a name is `[rel name]`**, as for x86-64, and is two instructions. A store and a load of a float have no register that they may change, so they name one: `sd a0, [rel name], t0`. GNU `as` writes `sd a0, name, t0`, with the same meaning and the same bytes.
+- **`x10` and `f10` are no registers.** Each register has one name (and `s0` a second, `fp`), so that two files read alike.
+- **`SYS_renameat` is 276 on RISC-V**, the number of `renameat2`: the kernel has no `renameat` for the processors that came after 2014. The layer already gives the fifth argument, which holds the flags there, as 0. With `renameat2` on every system the programs for x86-64 and arm64 would change by a byte each, for nothing.
+- **The pages of RISC-V are 4 KB, a constant**, as on x86-64: the processor knows no other size for the smallest page.
+- **There is no `std/cpu/cpu_riscv64.vare`**, which the step names. The package `cpu` has no file for a processor: what it knows comes from the compiler (`lower.CPUFeatures`), and the backend answers 0 for RISC-V, as the C of a program does on a processor that it does not know.
+
+**If you choose otherwise.** The operands are read in `internal/asm/riscv64.go` alone. A second way to write an address, `8(a1)`, would be some ten lines there and in the reader of tokens, which has no parenthesis today.

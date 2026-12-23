@@ -46,7 +46,7 @@ package main
 func main() { println("fast") }
 ```
 
-The words are the systems (`linux`, `android`, `darwin`, `ios`, and `unix` for all four), the processors (`amd64`, `arm64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
+The words are the systems (`linux`, `android`, `darwin`, `ios`, and `unix` for all four), the processors (`amd64`, `arm64`, `riscv64`), `test` for the program of `varemara test`, `freestanding` and its opposite `hosted`, and any word that `-tags slow,other` names.
 
 There are seven more keywords: `cant`, `fail`, `try`, `grows`, `grow`, `resume` and `context`. The last one is no package here.
 
@@ -1054,7 +1054,7 @@ int32_t tally_add(int32_t a, int32_t b);
 
 Above the package clause, `//vare:link -lsqlite3` names a library and `//vare:include <sqlite3.h>` a header: the compiler then compares every declaration with the header. The `.c` files in the directory of a package are built with it.
 
-A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's for x86-64 and is Arm's own for arm64: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s` or `name_arm64.s`, and a build takes the files for its own. A function in it has the calling convention of C (on x86-64 the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
+A package may have assembly files too. The compiler assembles them itself, in a syntax of its own that is close to Intel's for x86-64, is Arm's own for arm64 and has the instructions of the manual for RISC-V: the destination first, one instruction a line. The name of the file says for which processor it is, `name_amd64.s`, `name_arm64.s` or `name_riscv64.s`, and a build takes the files for its own. A function in it has the calling convention of C (on x86-64 the arguments in `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, the result in `rax`), a `.global`, and a declaration in Varemara like a function of C:
 
 ```asm
 // mulHigh(x, y uint64) uint64: the upper half of the product.

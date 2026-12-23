@@ -11,9 +11,13 @@ import (
 // same directories is internal/frontcompat.TestFiles.
 
 // machine returns the processor that the tests run on, asked of the processor and not of the package: every one of
-// arm64 that Linux runs on has NEON, and no other has it.
+// arm64 that Linux runs on has NEON, and no other has it. None of the features is one of RISC-V, so there the compiler
+// that builds the tests says it: it takes machine_riscv64_test.vare for that processor alone.
 func machine() string {
-	if cpu.Has(cpu.NEON) {
+	switch {
+	case onRISCV64:
+		return "riscv64"
+	case cpu.Has(cpu.NEON):
 		return "arm64"
 	}
 	return "amd64"
@@ -24,7 +28,7 @@ func machine() string {
 func TestWants(t *testing.T) {
 	files := []string{
 		"a.vare", "a_libc.vare", "a_sys.vare", "a_hosted.vare", "a_freestanding.vare",
-		"b_linux.vare", "b_android.vare", "b_darwin.vare", "b_ios.vare", "c_amd64.vare", "c_arm64.vare",
+		"b_linux.vare", "b_android.vare", "b_darwin.vare", "b_ios.vare", "c_amd64.vare", "c_arm64.vare", "c_riscv64.vare",
 		"d_sys_linux_amd64.vare", "d_libc_darwin.vare", "d_hosted_ios_arm64.vare",
 		"g_unix.vare", "linux.vare", "sys_linux.vare", "g_linux_x.vare", "g_windows.vare", "notes_linux.txt", "e_linux_test.vare",
 	}
@@ -36,6 +40,7 @@ func TestWants(t *testing.T) {
 		{"darwin/arm64", "", "a a_libc a_hosted b_darwin c_arm64 d_libc_darwin g_unix linux g_linux_x g_windows"},
 		{"ios/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x g_windows"},
 		{"ios-simulator/arm64", "", "a a_libc a_hosted b_darwin b_ios c_arm64 d_libc_darwin d_hosted_ios_arm64 g_unix linux g_linux_x g_windows"},
+		{"linux/riscv64", LayerSys, "a a_sys a_hosted b_linux c_riscv64 g_unix linux sys_linux g_linux_x g_windows"},
 		{"freestanding/amd64", "", "a a_freestanding c_amd64 g_unix linux g_linux_x g_windows"},
 		{"", LayerFreestanding, cat("a a_freestanding c_", machine(), " g_unix linux g_linux_x g_windows")},
 	}

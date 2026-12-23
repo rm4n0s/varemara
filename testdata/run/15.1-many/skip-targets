@@ -1,1 +1,2 @@
 arm64: the memory that it reads in /proc/self/status is the one of the emulator
+riscv64: the memory that it reads in /proc/self/status is the one of the emulator

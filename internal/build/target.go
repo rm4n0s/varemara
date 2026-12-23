@@ -27,7 +27,7 @@ const systemFree = "freestanding"
 // and the layer to the system that the build has.
 type Target struct {
 	System    string // "linux", "android", "ios-simulator", or "freestanding" for none
-	Processor string // "amd64" or "arm64"
+	Processor string // "amd64", "arm64" or "riscv64"
 	Layer     string // LayerLibc, LayerSys or LayerFreestanding
 
 	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
@@ -64,7 +64,7 @@ func (t Target) systems() []string {
 }
 
 // knownTargets is the list of SPEC §23.1 without the targets whose milestones
-// (M46 to M49) are not there yet, with what builds each.
+// (M46, M48) are not there yet, with what builds each.
 var knownTargets = []struct {
 	name   string
 	native bool     // the native backend writes programs for it
@@ -81,8 +81,12 @@ var knownTargets = []struct {
 	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
 	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{TargetPage, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
+	{riscvTarget, false, nil, "the native backend, which writes no programs for it yet"},
 	{TargetFreestanding, true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
 }
+
+// riscvTarget is Linux on RISC-V.
+const riscvTarget = "linux/riscv64"
 
 // Targets returns the names of the targets that this version knows, in the
 // order of SPEC §23.1.

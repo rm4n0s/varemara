@@ -2,7 +2,7 @@ package obj
 
 // relocsARM64 has the numbers of the relocations of the ELF supplement for arm64.
 // A distance in 32 bits is there for data; no instruction has one.
-var relocsARM64 = [RelocMem128 + 1]uint64{
+var relocsARM64 = [relocKindsEnd]uint64{
 	RelocAbs64:  257, // R_AARCH64_ABS64
 	RelocAbs32:  258, // R_AARCH64_ABS32
 	RelocPC32:   261, // R_AARCH64_PREL32

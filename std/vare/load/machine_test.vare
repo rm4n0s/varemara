@@ -1,0 +1,5 @@
+//vare:build !riscv64
+
+package load
+
+const onRISCV64 = false // for machine

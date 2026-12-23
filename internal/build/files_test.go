@@ -21,10 +21,10 @@ import (
 var everyEnding = []string{
 	"a.vare", "a_libc.vare", "a_sys.vare", "a_hosted.vare", "a_freestanding.vare",
 	"b_linux.vare", "b_android.vare", "b_darwin.vare", "b_ios.vare",
-	"c_amd64.vare", "c_arm64.vare",
+	"c_amd64.vare", "c_arm64.vare", "c_riscv64.vare",
 	"d_libc_linux.vare", "d_libc_android.vare", "d_sys_linux_amd64.vare", "d_sys_linux_arm64.vare", "d_linux_arm64.vare", "d_libc_darwin.vare", "d_hosted_ios_arm64.vare",
 	"e_test.vare", "e_linux_test.vare", "e_sys_darwin_test.vare",
-	"f_amd64.s", "f_sys_linux_amd64.s", "f_libc_amd64.s", "f_arm64.s",
+	"f_amd64.s", "f_sys_linux_amd64.s", "f_libc_amd64.s", "f_arm64.s", "f_sys_linux_riscv64.s",
 	// No ending: a word that is not one, the whole name, and an ending that stands before such a word.
 	"g_unix.vare", "linux.vare", "sys_linux.vare", "g_linux_x.vare", "g_plan9.vare", "g_windows.vare", "g.c", "g_linux.h", "notes_linux.txt",
 }
@@ -60,6 +60,8 @@ func TestTargetFiles(t *testing.T) {
 		{"darwin/amd64", LayerSys, "a_hosted a_sys b_darwin c_amd64", "e_sys_darwin e", "f_amd64"},
 		{"ios/arm64", LayerLibc, "a_hosted a_libc b_darwin b_ios c_arm64 d_hosted_ios_arm64 d_libc_darwin", "e", "f_arm64"},
 		{"ios-simulator/arm64", LayerLibc, "a_hosted a_libc b_darwin b_ios c_arm64 d_hosted_ios_arm64 d_libc_darwin", "e", "f_arm64"},
+		{"linux/riscv64", LayerLibc, "a_hosted a_libc b_linux c_riscv64 d_libc_linux sys_linux", "e_linux e", ""},
+		{"linux/riscv64", LayerSys, "a_hosted a_sys b_linux c_riscv64 sys_linux", "e_linux e", "f_sys_linux_riscv64"},
 		{"freestanding/amd64", "", "a_freestanding c_amd64", "e", "f_amd64"},
 		// The layer alone says it too.
 		{"linux/amd64", LayerFreestanding, "a_freestanding c_amd64", "e", "f_amd64"},
@@ -145,13 +147,15 @@ func TestWrongNames(t *testing.T) {
 // covers: VR-0023 VR-3294
 func TestOtherProcessor(t *testing.T) {
 	const seven = ".text\n.global seven\nseven:\n\tmov w0, 7\n\tret\n"
-	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "seven_arm64.s": seven})
+	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "seven_arm64.s": seven,
+		"seven_riscv64.s": ".text\n.global seven\nseven:\n\tli a0, 7\n\tret\n"})
 	for target, want := range map[string]struct {
 		processor string
 		code      []byte
 	}{
-		"linux/amd64": {asm.AMD64, []byte{0xb8, 7, 0, 0, 0, 0xc3}},
-		"linux/arm64": {asm.ARM64, []byte{0xe0, 0, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6}},
+		"linux/amd64":   {asm.AMD64, []byte{0xb8, 7, 0, 0, 0, 0xc3}},
+		"linux/arm64":   {asm.ARM64, []byte{0xe0, 0, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6}},
+		"linux/riscv64": {asm.RISCV64, []byte{0x13, 0x05, 0x70, 0, 0x67, 0x80, 0, 0}},
 	} {
 		set := source.NewSet()
 		var diags source.Diagnostics
@@ -163,7 +167,8 @@ func TestOtherProcessor(t *testing.T) {
 		if o := pkg.Assembly; len(o) != 1 || o[0].Processor != want.processor || !bytes.Equal(o[0].Sections[0].Data, want.code) {
 			t.Errorf("%s: the package has the assembly %+v", target, o)
 		}
-		if u := native.AsmUnit(pkg.Assembly[0]); (u.Machine == obj.ARM64) != (want.processor == asm.ARM64) {
+		machine := map[string]obj.Machine{asm.AMD64: obj.AMD64, asm.ARM64: obj.ARM64, asm.RISCV64: obj.RISCV64}[want.processor]
+		if u := native.AsmUnit(pkg.Assembly[0]); u.Machine != machine {
 			t.Errorf("%s: an object file for the processor %d", target, u.Machine)
 		}
 	}

@@ -30,6 +30,7 @@ type state struct {
 	kind       FixKind
 	sym        Sym
 	to         Label // or a label
+	zero       bool  // the address of a name goes through the zero register
 	stored     Reg   // the register that a store with an address of its own stores, or Zero
 	number     int64 // of a li, whose register is in op
 	li         bool
@@ -45,7 +46,7 @@ var argNames = map[string]arg{
 	"ad":  addressed, "am": stored, "aFd": second(freg(7)), "aFm": second(freg(20)), "temp": temporary,
 	"imm12": imm12, "upper": upper, "bits5": count(31), "bits6": count(63), "any": anyNumber,
 	"mem": memory(false), "memto": memory(true), "base": baseOnly, "rel": relative(PairI), "relto": relative(PairS),
-	"address": toSymbol(PairI), "function": callee, "near": target, "far": target,
+	"address": address, "function": callee, "near": target, "far": target,
 	"before": access(24), "behind": access(20), "rm": rounding,
 }
 
@@ -371,6 +372,12 @@ var instructions = func() map[string][]form {
 // IsInstruction reports whether Encode knows the mnemonic.
 func IsInstruction(mnemonic string) bool { _, ok := instructions[mnemonic]; return ok }
 
+// TakesLabel reports whether the instruction is a jump to a label, in place of a
+// call or an address that the linker fills in.
+func TakesLabel(mnemonic string) bool {
+	return mnemonic[0] == 'b' || mnemonic == "j" || mnemonic == "jal"
+}
+
 // Encode writes the instruction that the assembler reads as the mnemonic and its
 // operands, the destination first and the register that is stored first. A li is as
 // many instructions as its number needs, and an address that the linker fills in
@@ -530,18 +537,19 @@ func second(x arg) arg {
 }
 
 // through takes the register that has the upper part of an address between the two
-// instructions. The zero register forgets it.
-func through(st *state, o Operand) string {
-	msg := first(reg(7)(st, o), second(reg(15))(st, o))
-	if msg == "" && o == Zero {
-		msg = "the address goes through the register, and zero holds none"
-	}
-	return msg
-}
+// instructions.
+func through(st *state, o Operand) string { return first(reg(7)(st, o), second(reg(15))(st, o)) }
+
+// noAddress is what is wrong with the zero register there, which forgets it.
+const noAddress = "the address goes through the register, and zero holds none"
 
 // addressed is the register of an address, or of what is loaded there, which the
-// address goes through.
-func addressed(st *state, o Operand) string { return first(through(st, o), second(reg(7))(st, o)) }
+// address goes through. The operand behind it says whether there is one, and refuses
+// the zero register.
+func addressed(st *state, o Operand) string {
+	st.zero = o == Zero
+	return first(through(st, o), second(reg(7))(st, o))
+}
 
 // stored is a register that is stored at a name.
 func stored(st *state, o Operand) string {
@@ -556,6 +564,9 @@ func stored(st *state, o Operand) string {
 // loads no integer register.
 func temporary(st *state, o Operand) string {
 	msg := through(st, o)
+	if msg == "" && o == Zero {
+		msg = noAddress
+	}
 	if msg == "" && o == st.stored {
 		msg = "the address goes through the register, which is stored: name another one"
 	}
@@ -654,6 +665,9 @@ func relative(kind FixKind) arg {
 		if !ok || m.Sym < 0 {
 			return "the memory at a name is expected"
 		}
+		if st.zero {
+			return noAddress
+		}
 		return toSymbol(kind)(st, Sym{m.Sym, m.Disp})
 	}
 }
@@ -668,6 +682,15 @@ func toSymbol(kind FixKind) arg {
 		st.fix, st.kind, st.sym = true, kind, s
 		return ""
 	}
+}
+
+// address is the name whose address a la gives.
+func address(st *state, o Operand) string {
+	msg := toSymbol(PairI)(st, o)
+	if msg == "" && st.zero {
+		msg = noAddress
+	}
+	return msg
 }
 
 // callee is the name that a call goes to.

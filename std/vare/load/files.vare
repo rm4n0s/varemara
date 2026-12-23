@@ -30,7 +30,7 @@ func endingKind(word string) (int, bool) {
 		return endingLayer, true
 	case "linux", "android", "darwin", "ios", "wasip1", "js":
 		return endingSystem, true
-	case "amd64", "arm64", "wasm32":
+	case "amd64", "arm64", "riscv64", "wasm32":
 		return endingProcessor, true
 	}
 	return 0, false

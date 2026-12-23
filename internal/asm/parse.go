@@ -7,6 +7,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/native/arm64"
+	"github.com/rm4n0s/varemara/internal/native/riscv64"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -34,12 +35,13 @@ const (
 type operand struct {
 	off  int
 	kind operandKind
-	op   amd64.Operand // of an opReady and an opRel, whose symbol is not set
-	arm  arm64.Operand // the same in a file for arm64
-	name string        // the full name of the symbol of an opName or an opRel; "" for a local name in data without a label before it
-	text string        // the same name as the source has it, or the bytes of an opString
-	num  uint64        // of an opInt, as 64 bits, the number added to an opName, and the segment of an opFar
-	neg  bool          // the opInt has a minus
+	op   amd64.Operand   // of an opReady and an opRel, whose symbol is not set
+	arm  arm64.Operand   // the same in a file for arm64
+	risc riscv64.Operand // and in one for RISC-V
+	name string          // the full name of the symbol of an opName or an opRel; "" for a local name in data without a label before it
+	text string          // the same name as the source has it, or the bytes of an opString
+	num  uint64          // of an opInt, as 64 bits, the number added to an opName, and the segment of an opFar
+	neg  bool            // the opInt has a minus
 }
 
 // operandKind says what an operand is.
@@ -69,13 +71,14 @@ type parser struct {
 	scope  string  // the last ordinary label
 	code32 bool    // a .code32 is in force
 	arm64  bool    // the file is for arm64 (arm64.go)
+	risc   bool    // the file is for RISC-V (riscv64.go)
 	stmts  []stmt
 }
 
 // parse returns the statements of a file for the processor.
 func parse(file *source.File, diags *source.Diagnostics, processor string) []stmt {
 	l := lexer{file: file, src: file.Content, diags: diags, arm64: processor == ARM64}
-	p := parser{file: file, diags: diags, arm64: processor == ARM64}
+	p := parser{file: file, diags: diags, arm64: processor == ARM64, risc: processor == RISCV64}
 	for {
 		toks, ok := l.line()
 		if toks == nil {
@@ -120,6 +123,9 @@ func (p *parser) reserved(name string) string {
 	if p.arm64 {
 		return reservedARM64(name)
 	}
+	if p.risc {
+		return reservedRISCV64(name)
+	}
 	if _, ok := amd64.LookupReg(name); ok {
 		return "a register"
 	}
@@ -156,7 +162,7 @@ func (p *parser) line() {
 			s.kind = stmtDirective
 			d, known := directives[t.text]
 			mode := d == dirCode32 || d == dirCode64
-			if !known || mode && p.arm64 {
+			if !known || mode && (p.arm64 || p.risc) {
 				p.fail(t.off, "unknown directive %s", t.text)
 				return
 			}
@@ -170,6 +176,12 @@ func (p *parser) line() {
 				return
 			}
 			s.args, ok = p.operands(p.operandARM64)
+		} else if p.risc {
+			if !riscv64.IsInstruction(t.text) {
+				p.fail(t.off, "unknown instruction %s", t.text)
+				return
+			}
+			s.args, ok = p.operands(func() (operand, bool) { return p.operandRISCV64(t.text) })
 		} else {
 			if n := p.peek(); (t.text == "lock" || t.text == "rep") && n.kind == tokName {
 				s.name += " " + p.next().text

@@ -144,17 +144,23 @@ func TestSysNames(t *testing.T) {
 
 	// What a file for one processor has, those for the others have too: the
 	// rest of the runtime uses the names on all of them.
+	pairs := 0
 	for file, names := range numbers {
 		for other, others := range numbers {
-			if strings.TrimSuffix(other, "arm64.vare") != strings.TrimSuffix(file, "amd64.vare") {
+			of, isAMD64 := strings.CutSuffix(file, "_amd64.vare")
+			if !isAMD64 || other != of+"_arm64.vare" && other != of+"_riscv64.vare" {
 				continue
 			}
+			pairs++
 			// The numbers of the system calls are in the order of the numbers.
 			names, others := slices.Sorted(slices.Values(names)), slices.Sorted(slices.Values(others))
 			if !slices.Equal(names, others) {
 				t.Errorf("%s declares %q, and %s %q", file, names, other, others)
 			}
 		}
+	}
+	if pairs != 6 {
+		t.Errorf("%d files of numbers were compared with those for x86-64, want consts, types and sysnum of two processors", pairs)
 	}
 }
 

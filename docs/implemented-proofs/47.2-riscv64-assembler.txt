@@ -1,0 +1,154 @@
+Step 47.2: files of assembly for RISC-V, and its executables
+============================================================
+
+1. The tools:
+
+   llvm-mc: LLVM version 23.1.6
+   llvm-readelf: LLVM version 23.1.6
+   ld.lld: LLD 23.1.6 (compatible with GNU linkers)
+   qemu-riscv64 version 11.1.3 (qemu-11.1.3-1.fc45)
+   zig cc, whose headers of musl are read: 0.16.0
+
+2. The assembler: the example of the SPEC, every instruction with every kind of operand
+   written in our syntax and read by llvm-mc in its own, the mistakes, and the assembly of
+   the runtime run by the emulator (testdata/riscv64/runtime.s checks each function of it):
+
+   --- PASS: TestAssembleFor
+   --- PASS: TestObjects
+   --- PASS: TestMistakes
+   --- PASS: TestSpec
+       24824 instructions
+   --- PASS: TestAllFormsRISCV64
+   --- PASS: TestAgainstLLVMRISCV64
+   --- PASS: TestRunRISCV64
+   --- PASS: TestRuntimeRISCV64
+   ok  	github.com/rm4n0s/varemara/internal/asm
+
+3. Executables and object files: run by the emulator, read by llvm-readelf, linked by ld.lld:
+
+   --- PASS: TestRunRISCV64
+   --- PASS: TestWriteObjectRISCV64
+   --- PASS: TestLinkObjectRISCV64
+   ok  	github.com/rm4n0s/varemara/internal/obj
+
+4. The files of a build, and the numbers of Linux on RISC-V against Go's lists and against
+   the headers:
+
+   --- PASS: TestKnownWords
+   --- PASS: TestFindRunner
+   --- PASS: TestTargetFiles
+       a program for linux/arm64 needs the headers and the libraries of that system: name their directory with -sysroot or in the variable VAREMARA_SYSROOT_ARM64, or a cross compiler with -cc
+   --- SKIP: TestOtherProcessor
+       a program for linux/arm64 needs the headers and the libraries of that system: name their directory with -sysroot or in the variable VAREMARA_SYSROOT_ARM64, or a cross compiler with -cc
+   --- PASS: TestKernelNumbers
+       --- SKIP: TestKernelNumbers/arm64
+   --- PASS: TestNumbersOfGo
+   --- PASS: TestSysNames
+   --- PASS: TestSysNamesFinds
+   --- PASS: TestTargetLines
+   ok  	github.com/rm4n0s/varemara/internal/build
+
+5. An object file, as llvm-readelf reads it. The source:
+
+   .global hello
+   hello:
+   	addi sp, sp, -16
+   	sd ra, [sp + 8]
+   	la a0, text
+   	ld a1, [rel length]
+   	sd a1, [rel last], t0
+   	call puts
+   	ld ra, [sp + 8]
+   	addi sp, sp, 16
+   	ret
+   .rodata
+   text: .asciz "hello from RISC-V"
+   .data
+   	.align 8
+   length: .quad 17
+   last: .quad 0
+
+     Machine:                           RISC-V
+     Flags:                             0x4, double-float ABI
+   Relocation section '.rela.text' at offset 0x198 contains 7 entries:
+   0000000000000008  0000000100000017 R_RISCV_PCREL_HI20     0000000000000000 text + 0
+   000000000000000c  0000000400000018 R_RISCV_PCREL_LO12_I   0000000000000008 .Lpcrel_hi + 0
+   0000000000000010  0000000200000017 R_RISCV_PCREL_HI20     0000000000000000 length + 0
+   0000000000000014  0000000500000018 R_RISCV_PCREL_LO12_I   0000000000000010 .Lpcrel_hi + 0
+   0000000000000018  0000000300000017 R_RISCV_PCREL_HI20     0000000000000008 last + 0
+   000000000000001c  0000000600000019 R_RISCV_PCREL_LO12_S   0000000000000018 .Lpcrel_hi + 0
+   0000000000000020  0000000800000013 R_RISCV_CALL_PLT       0000000000000000 puts + 0
+
+6. The same file linked by zig cc with a program in C, and run:
+
+   #include <stdio.h>
+   void hello(void);
+   int main(void) { hello(); return 0; }
+
+   hello from RISC-V
+
+7. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+      1. x10 is not told, a name that is no register is an address
+          noticed: --- FAIL: TestMistakes
+      2. a word of fence is a word everywhere
+          noticed: --- FAIL: TestObjects, TestAllFormsRISCV64
+      3. rel can be a label
+          noticed: --- FAIL: TestMistakes
+      4. an instruction at an odd place is not told
+          noticed: --- FAIL: TestMistakes
+      5. a number above the largest int64 is a negative one
+          noticed: --- FAIL: TestMistakes
+      6. a distance is added to a jump, and forgotten
+          noticed: --- FAIL: TestMistakes
+      7. the filling of .align is not up to a multiple of 4 first
+          noticed: --- FAIL: TestMistakes
+      8. a call in the same section is left to the linker
+          noticed: --- FAIL: TestObjects
+      9. a call is no jump to a label: jal is
+          noticed: --- FAIL: TestObjects
+     10. .code32 is read
+          noticed: --- FAIL: TestMistakes
+     11. a file says nothing of floats in registers
+          noticed: --- FAIL: TestWriteObjectRISCV64
+     12. a store has the relocation of a load
+          noticed: --- FAIL: TestWriteObjectRISCV64, TestLinkObjectRISCV64
+     13. the second part of an address names the symbol, not the auipc
+          noticed: --- FAIL: TestWriteObjectRISCV64, TestLinkObjectRISCV64
+     14. the symbol of an auipc stands at the instruction behind it
+          noticed: --- FAIL: TestWriteObjectRISCV64, TestLinkObjectRISCV64
+     15. an executable is for arm64
+          noticed: --- FAIL: TestRunRISCV64, TestWriteObjectRISCV64
+     16. the runtime loses the fifth argument of a call
+          noticed: --- FAIL: TestRuntimeRISCV64
+     17. the runtime loses the sixth argument of a call
+          noticed: --- FAIL: TestRuntimeRISCV64
+     18. a jump back forgets fs11
+          noticed: --- FAIL: TestRuntimeRISCV64
+     19. a jump back returns 0
+          noticed: --- FAIL: TestRuntimeRISCV64
+     20. memory that lies over itself is copied from the start
+          noticed: --- FAIL: TestRuntimeRISCV64
+     21. a word is put together from the wrong bits, forward
+          noticed: --- FAIL: TestRuntimeRISCV64
+     22. the same from the end
+          noticed: --- FAIL: TestRuntimeRISCV64
+     23. a comparison takes the highest byte that differs for the first
+          noticed: --- FAIL: TestRuntimeRISCV64
+     24. memory is made zero in words up to 7 bytes too far
+          noticed: --- FAIL: TestRuntimeRISCV64
+     25. a thread starts with an address to return to
+          noticed: --- FAIL: TestRuntimeRISCV64
+     26. the program does not get the number of its arguments
+          noticed: --- FAIL: TestRuntimeRISCV64
+     27. a file _riscv64 belongs to every build
+          noticed: --- FAIL: TestTargetFiles, TestTargetFiles/linux/amd64_libc, TestTargetFiles/linux/amd64_sys
+     28. the number of a system call is the one of x86-64
+          noticed: --- FAIL: TestNumbersOfGo
+     29. a name is missing in the numbers for RISC-V
+          noticed: --- FAIL: TestSysNames
+     30. the emulator for RISC-V is not known
+          noticed: --- FAIL: TestFindRunner, TestFindRunner/the_emulator_for_RISC-V
+     31. the place of the stack pointer in what a signal saves
+          noticed: --- FAIL: TestSysNames

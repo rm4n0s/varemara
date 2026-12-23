@@ -1,0 +1,20 @@
+package runtime
+
+// profKnowsFrames says that the walk of the CPU profile (profile_hosted.vare)
+// knows the first and the last instructions of a function on this processor:
+// those of RISC-V come with step 47.4. A walk that takes them for the ones of
+// x86-64 would name wrong functions, so ProfileStart does not start.
+const profKnowsFrames = false
+
+// The frame walker stops after the sampled address until the RISC-V frame
+// implementation is available.
+//
+// vet:borrow b
+func profFirst(b *profBlock, pc, fp, sp, aside uintptr) (ra, cfp uintptr, ok bool) {
+	return 0, 0, false
+}
+
+// vet:borrow b
+func profCaller(b *profBlock, pc, fp uintptr) (ra, cfp uintptr, ok bool) {
+	return 0, 0, false
+}

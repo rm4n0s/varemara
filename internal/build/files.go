@@ -29,7 +29,7 @@ var endingKind = map[string]int{
 	LayerLibc: endingLayer, LayerSys: endingLayer, LayerFreestanding: endingLayer, layerHosted: endingLayer,
 	"linux": endingSystem, "android": endingSystem, "darwin": endingSystem, "ios": endingSystem,
 	"wasip1": endingSystem, "js": endingSystem,
-	"amd64": endingProcessor, "arm64": endingProcessor, "wasm32": endingProcessor,
+	"amd64": endingProcessor, "arm64": endingProcessor, "riscv64": endingProcessor, "wasm32": endingProcessor,
 }
 
 // kindNames has what the message for a wrong name calls each kind.

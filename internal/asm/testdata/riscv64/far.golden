@@ -1,0 +1,5 @@
+riscv64/far.s:7:1: a jump to near.b does not reach it: it is too far away, or stands at no multiple of 4
+riscv64/far.s:9:1: a jump to near.c does not reach it: it is too far away, or stands at no multiple of 4
+riscv64/far.s:10:2: bnez: the instruction does not reach the label: it is too far away, or stands at no multiple of 4
+riscv64/far.s:15:1: a jump to near.e does not reach it: it is too far away, or stands at no multiple of 4
+riscv64/far.s:16:2: j: the instruction does not reach the label: it is too far away, or stands at no multiple of 4

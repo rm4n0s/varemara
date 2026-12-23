@@ -1,0 +1,67 @@
+section .text: 676 bytes, align 8, code
+  0000  67 80 00 00 13 00 00 00 13 05 a0 00 13 05 00 01
+  0010  13 05 50 00 13 05 f0 00 37 05 01 00 13 05 f0 ff
+  0020  13 05 f0 ff 13 05 10 00 13 15 f5 01 13 05 05 80
+  0030  37 f5 ff ff 17 15 00 00 13 04 01 00 13 80 0f 00
+  0040  13 95 f5 03 1b d5 f5 41 1b 85 05 00 33 25 b0 00
+  0050  33 ad 4d 02 03 b5 05 00 03 35 81 00 03 b5 85 ff
+  0060  03 b5 85 00 03 b5 f5 7f 03 b5 05 80 03 c5 01 00
+  0070  a3 bf a5 7e 23 80 05 80 07 b5 85 00 27 ae f5 ff
+  0080  2f b5 05 16 2f b5 c5 1a 2f a0 c5 06 53 f5 c5 02
+  0090  53 95 c5 02 53 15 05 c2 53 75 35 c0 53 05 05 d2
+  00a0  43 c4 24 99 0f 00 f0 0f 0f 00 10 03 0f 00 f0 0f
+  00b0  0f 00 40 08 0f 10 00 00 73 00 00 00 73 00 10 00
+  00c0  73 10 00 c0 17 05 00 00 13 05 05 00 17 05 00 00
+  00d0  13 05 05 00 17 05 00 00 13 05 05 00 97 05 00 00
+  00e0  83 b5 05 00 97 05 00 00 83 c5 05 00 97 05 00 00
+  00f0  83 a5 05 00 97 02 00 00 23 b0 b2 00 17 03 00 00
+  0100  23 00 03 00 97 03 00 00 87 a5 03 00 17 0e 00 00
+  0110  27 30 be 00 17 05 00 00 13 05 85 16 17 05 00 00
+  0120  13 05 05 16 17 05 00 00 13 05 05 ee 17 0f 00 00
+  0130  03 3f 4f 15 17 05 00 00 13 05 05 00 97 00 00 00
+  0140  e7 80 00 00 6f f0 df eb 6f 00 40 13 6f 00 80 05
+  0150  63 06 b5 12 e3 66 b5 ea 63 c6 a5 04 63 f4 a5 04
+  0160  63 02 05 04 e3 5e a0 e8 ef 00 40 11 ef 02 00 11
+  0170  67 00 0e 00 e7 80 0e 00 e7 02 c3 ff 97 00 00 00
+  0180  e7 80 40 e8 97 00 00 00 e7 80 40 11 97 00 00 00
+  0190  e7 80 00 00 97 00 00 00 e7 80 00 00 17 03 00 00
+  01a0  67 00 03 00 6f 00 00 00 e3 1e 05 fe 6f f0 5f e5
+  01b0  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  ...
+  0270  00 00 00 00 00 00 00 00 6f f0 df f2 67 80 00 00
+  0280  f0 de bc 9a 78 56 34 12 00 00 00 00 00 00 00 00
+  0290  00 00 00 00 00 00 00 00 6f 00 00 00 6f f0 1f fe
+  02a0  6f f0 5f d6
+section .text.unlikely: 24 bytes, align 4, code
+  0000  97 00 00 00 e7 80 00 00 17 03 00 00 67 00 03 00
+  0010  6f 00 40 00 67 80 00 00
+section .data: 16 bytes, align 1
+  0000  01 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00
+symbol first: .text+0x0, size 4
+symbol main: .text+0x4, size 660
+symbol after: .text+0x298, size 12
+symbol table: .data+0x0, size 16
+symbol other: undefined
+symbol rne: undefined
+symbol rw: undefined
+symbol helper.part: undefined
+symbol main.far: .text+0x27c, size 0
+reloc .text+0xc4: pairi table+0
+reloc .text+0xcc: pairi table+8
+reloc .text+0xd4: pairi other+4088
+reloc .text+0xdc: pairi table+0
+reloc .text+0xe4: pairi other+3
+reloc .text+0xec: pairi other-4
+reloc .text+0xf4: pairs table+8
+reloc .text+0xfc: pairs other+0
+reloc .text+0x104: pairi other+0
+reloc .text+0x10c: pairs table+0
+reloc .text+0x134: pairi rne+0
+reloc .text+0x13c: paircall rw+0
+reloc .text+0x18c: paircall other+0
+reloc .text+0x194: paircall helper.part+0
+reloc .text+0x19c: paircall other+0
+reloc .text+0x288: abs64 first+0
+reloc .text+0x290: abs64 main.far+0
+reloc .text.unlikely+0x0: paircall main+0
+reloc .text.unlikely+0x8: paircall after+0

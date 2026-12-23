@@ -65,6 +65,10 @@ func (k Kind) Size() int {
 	return 4
 }
 
+// Relative reports whether the kind is a distance that is known without the address
+// of the section, when the symbol is in the same one.
+func (k Kind) Relative() bool { return k == Rel32 || k == PairCall || k == PairI || k == PairS }
+
 // Fixup is a place in the code that holds zeros until the address of a
 // symbol is known. Its meaning is that of a relocation of ELF, whose addend
 // is the same number.

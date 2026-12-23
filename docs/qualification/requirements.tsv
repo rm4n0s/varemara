@@ -3451,11 +3451,11 @@ VR-3284	22.14	front	in force	A check that cannot do its work, because a tool is 
 VR-3285	22.14	front	in force	The script ends with 0 only when no check failed.
 VR-3286	4.1	front	in force	it can end in a layer to the system, a system and a processor, each with `_` in front and in this order, and the file (`os_libc_linux.vare`, `cpu_arm64.vare`) belongs only to a build that has all of them.
 VR-3287	23.2	front	in force	System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. `_wasip1` and `_js`, for a module of WebAssembly with WASI and for one of a web page. With its milestone: `_windows` (M48)
-VR-3288	23.2	front	in force	Processor | `_amd64`, `_arm64`, `_wasm32`. With its milestone: `_riscv64` (M47)
+VR-3288	23.2	front	in force	Processor | `_amd64`, `_arm64`, `_riscv64`, `_wasm32`
 VR-3289	23.2	front	in force	Only these words choose, and only at the end of a name (`linux.vare`, `path_unix.vare` and `a_linux_x.vare` belong to every build).
 VR-3290	23.2	front	in force	In the name of a test file they stand before `_test` (`os_linux_test.vare`).
 VR-3291	23.2	front	in force	A name whose endings stand in another order, or that has two of a kind, is a mistake in a build for every target, told at the start of the file.
-VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`; so is one whose milestone is not there yet.
+VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`; so is one whose milestone is not there yet (M48).
 VR-3293	16.1	front	in force	`varemara version -targets` | a line for each target of §23.1: what builds it on this machine, or what is missing for it
 VR-3294	14.3	front	in force	a build assembles the files for its own processor, and those for another one are no part of it.
 VR-3295	23.2	front	in force	The endings are read of files in Varemara and of assembly files. A file of C (§14.2) belongs to every build, whatever its name, since C has a preprocessor for this.
@@ -3496,7 +3496,7 @@ VR-3329	14.3	front	in force	what every processor for arm64 has (§22.6 lists eve
 VR-3330	14.3	front	in force	data in a section of code has an `.align 4` behind it.
 VR-3331	14.3	front	in force	In a section of code `.align` puts zeros up to a multiple of 4 and `nop` from there on.
 VR-3332	14.3	front	in force	There is no `.code32`.
-VR-3333	23.2	front	in force	both have the same names, and where Linux has an older and a newer form of a call the layer uses the newer one, which is there on every processor (`openat` and no `open`, `ppoll` and no `poll`).
+VR-3333	23.2	front	in force	`SYS_renameat` is the number of `renameat2` there, which does the same when its fifth argument is 0, as the layer gives it.
 VR-3334	16.4	native-arm64	in force	The segments of an executable for arm64 lie on pages of 64 KB in memory, since a kernel for that processor may have pages of 4, 16 or 64 KB; in the file they follow each other without the gaps.
 VR-3335	16.4	native-arm64	in force	`-target linux/arm64 -backend native`, on any machine.
 VR-3336	16.4	native-arm64	in force	**On arm64** the code is made in the same way with the registers of that processor: a value is worked out in `x0`, or in `d0` for a float, with `x1`, `x2` and `d1` beside it, and the variables lie above `x29`.
@@ -3507,7 +3507,7 @@ VR-3340	16.4	native-arm64	in force	A call reaches 128 MB, so a program has no mo
 VR-3341	16.4	native-arm64	in force	An operation on a vector (§5.4) uses the instructions of NEON, which every processor for arm64 has: a value is worked out in `v0`, and the upper half of one of 256 bits in `v1`, with the registers up to `v7` and from `v16` on beside them. What NEON has no instruction for is put together from others: the product of integers of 64 bits, the bits of a mask, a number of 64 bits as a `float32`.
 VR-3342	16.4	front	in force	`-checked` is refused there: a build through C is checked on every target.
 VR-3343	23.5	native-arm64	in force	A program that uses C needs one of the two after all, and with it every program is also built over the C library (`native-libc-arm64`).
-VR-3344	16.6	native	in force	The size of a page there | on x86-64 4 KB, a constant; on arm64 what the kernel says when it starts the program, in the pairs of words that it puts behind the environment: a kernel for arm64 has pages of 4, 16 or 64 KB | a native build without C
+VR-3344	16.6	native	in force	The size of a page there | on x86-64 4 KB, a constant; on arm64 what the kernel says when it starts the program, in the pairs of words that it puts behind the environment: a kernel for arm64 has pages of 4, 16 or 64 KB; on RISC-V 4 KB, a constant, since the processor has no other | a native build without C
 VR-3345	23.5	front	in force	The program finds the name of the emulator in the variable `VAREMARA_EMULATOR`, and a test of the library leaves out by it what only a real system does.
 VR-3346	16.4	native-arm64	in force	A program that uses C and a library (`-lib`) are an object file that a C compiler for that processor links, as on x86-64: the one of `-cc` or of the sysroot (§23.1). The code finds a place by its distance (`adrp` and `add`), so it lies at any address.
 VR-3347	16.4	native-arm64	in force	A round of AES in an instruction of arm64 begins with the key, and one of `simd` ends with it: the instruction gets a key of zeros, and the real one comes behind it. `CLMul` is `pmull`. The functions for SHA are code of the package, since the instructions of arm64 do other steps.
@@ -3561,3 +3561,11 @@ VR-3394	23.5	front	in force	it fails with `NoTestsInPage` for `js/wasm32`.
 VR-3395	23.1	c	in force	the layouts in the lowered form are those of a word of 32 bits, and the functions of the host stand in the C under the names that their directives give them.
 VR-3396	22.6	front	in force	For the instructions of RISC-V (`internal/native/riscv64`) the two sources are the tools of LLVM, which agree with every form, and the table of Go's assembler, which was made from the files of the RISC-V foundation and agrees with the bits of every instruction that it has.
 VR-3397	22.6	front	in force	An address that would go through the register `zero`, or through the register that is stored there, is refused.
+VR-3398	14.3	front	in force	`.word` is 16 bits and `.align n` counts bytes, where the tools of RISC-V take 32 bits and a power of two.
+VR-3399	14.3	front	in force	What `llvm-mc` reads with the address in its own form, `8(a1)`, has the same bytes there.
+VR-3400	14.3	front	in force	The names of the registers and `rel` cannot be labels.
+VR-3401	14.3	front	in force	**Memory** is `[a1]` or `[a1 + 8]`, with a distance from -2048 to 2047; no address has a second register. `[rel name + 8]` is the memory at a name, anywhere in the program: it is two instructions, the first of which puts a part of the address into a register. A load into an integer register uses that register; a store and a load of a float name one behind the address, `sd a0, [rel name], t0`.
+VR-3402	14.3	front	in force	`mv`, `not`, `neg`, `seqz`, `sext.w`, `beqz`, `bgt`, `j`, `jr`, `ret`, `fmv.d` and the others of the manual are one instruction each, and `call name` and `tail name` are two and reach every name of the program.
+VR-3403	14.3	front	in force	**Jumps.** The conditional ones reach 4 KB, and `j` and `jal` 1 MB; they go to a label of the same section. One that does not reach it is a mistake, and nothing longer is written in its place.
+VR-3404	14.3	front	in force	the general registers, multiplication and division, the atomic ones, the floats of 32 and 64 bits, `fence`, `ecall` and `ebreak` (§22.6 lists every form with its bytes).
+VR-3405	14.3	native	in force	**Object files** say that the program has no instructions of 2 bytes and passes floats in the registers for them (`rv64g`, `lp64d`). Their relocations are those of an address in two parts, without `R_RISCV_RELAX`: no linker makes the code shorter, so the distances that the assembler wrote stay true.
