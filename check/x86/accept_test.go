@@ -86,3 +86,40 @@ func TestAccepted(t *testing.T) {
 		}
 	}
 }
+
+// TestConditions: the number of a condition is the one that its name has in an
+// instruction.
+//
+// covers native: VR-1996
+func TestConditions(t *testing.T) {
+	for _, test := range []struct {
+		c    Cond
+		want string
+	}{{B, "b"}, {AE, "ae"}, {E, "e"}, {NE, "ne"}, {BE, "be"}, {A, "a"}, {S, "s"}, {P, "p"}, {NP, "np"}, {L, "l"}, {GE, "ge"}, {LE, "le"}, {G, "g"}} {
+		if test.c.String() != test.want {
+			t.Errorf("condition %d is %q, not %q", test.c, test.c, test.want)
+		}
+	}
+}
+
+// TestNames writes registers of each size, and places in memory.
+//
+// covers native: VR-1996
+func TestNames(t *testing.T) {
+	place := func(r Reg, size int, n int64) Arg { return Arg{Kind: Memory, Reg: r, Size: size, Imm: n} }
+	for _, test := range []struct{ got, want string }{
+		{RCX.Name(1) + " " + RCX.Name(2) + " " + RCX.Name(4) + " " + RCX.Name(8), "cl cx ecx rcx"},
+		{RBX.Name(1) + " " + RSP.Name(1) + " " + RDI.Name(1) + " " + RDI.Name(2) + " " + RDI.Name(4), "bl spl dil di edi"},
+		{R8.Name(1) + " " + R8.Name(2) + " " + R8.Name(4) + " " + R15.Name(8), "r8b r8w r8d r15"},
+		{place(RAX, 0, 0).String(), "[rax]"},
+		{place(RAX, 1, 1).String(), "byte [rax + 1]"},
+		{place(R9, 2, -1).String(), "word [r9 - 1]"},
+		{place(RBP, 4, 16).String(), "dword [rbp + 16]"},
+		{place(RSP, 8, -16).String(), "qword [rsp - 16]"},
+		{Arg{Kind: Memory, Rel: true, Size: 8, Imm: 255}.String(), "qword [rel 0xff]"},
+	} {
+		if test.got != test.want {
+			t.Errorf("%q, and not %q", test.got, test.want)
+		}
+	}
+}

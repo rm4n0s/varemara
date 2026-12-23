@@ -348,14 +348,14 @@ func (d *decoder) one(op byte) bool {
 // The instructions that share a number and differ by three bits: numOps stands
 // for one that is in no shape. They are never changed.
 var (
-	group  = [8]Op{Add, Or, numOps, Sbb, And, Sub, Xor, Cmp}
-	shifts = [8]Op{numOps, numOps, numOps, numOps, Shl, Shr, numOps, Sar}
+	group  = [...]Op{Add, Or, numOps, Sbb, And, Sub, Xor, Cmp}
+	shifts = [...]Op{numOps, numOps, numOps, numOps, Shl, Shr, numOps, Sar}
 	// The numbers 50 to 5f behind 0f, for one float32 and for one float64.
-	onFloats = [2][16]Op{
+	onFloats = [...][16]Op{
 		{numOps, numOps, numOps, numOps, numOps, numOps, numOps, numOps, Addss, Mulss, Cvtss2sd, numOps, Subss, numOps, Divss, numOps},
 		{numOps, Sqrtsd, numOps, numOps, numOps, numOps, numOps, numOps, Addsd, Mulsd, Cvtsd2ss, numOps, Subsd, numOps, Divsd, numOps},
 	}
-	onOne = [8]Op{numOps, numOps, Not, Neg, Mul, numOps, Div, Idiv}
+	onOne = [...]Op{numOps, numOps, Not, Neg, Mul, numOps, Div, Idiv}
 )
 
 func (d *decoder) arithmetic(op byte) bool {

@@ -13,6 +13,7 @@ func TestText(t *testing.T) {
 	x, y, z := terms.Start("x", 64), terms.Start("y", 64), terms.Start("z", 64)
 	b, c := terms.Start("b", 1), terms.Start("c", 1)
 	w, h := terms.Start("w", 32), terms.Start("h", 16)
+	two, nine, fifteen := terms.Start("two", 2), terms.Start("nine", 9), terms.Start("fifteen", 15)
 	n := terms.Num
 	const all = math.MaxUint64
 	for _, k := range []struct {
@@ -85,6 +86,10 @@ func TestText(t *testing.T) {
 		{terms.And(w, h), "(low16(w) & h)", 16},
 		{terms.And(x, terms.Neg(b)), "(b ? x : 0)", 64},
 		{terms.And(x, terms.Neg(h)), "(x & neg(h))", 64},
+		{terms.And(x, terms.Neg(two)), "(x & neg(two))", 64},
+		{terms.And(nine, b), "(low8(nine) & b)", 1},
+		{terms.And(b, nine), "(b & low8(nine))", 1},
+		{terms.And(nine, x), "(nine & low16(x))", 9},
 		{terms.And(x, terms.Not(b)), "(x & not(b))", 64},
 		{terms.Or(x, y), "(x | y)", 64},
 		{terms.Or(x, x), "x", 64},
@@ -102,6 +107,9 @@ func TestText(t *testing.T) {
 		{terms.Shift(ShiftSign, x, y), "(x >>s y)", 64},
 		{terms.Shift(ShiftLeft, n(3), n(4)), "48", 6},
 		{terms.Shift(ShiftLeft, n(3), n(68)), "48", 6},
+		{terms.Shift(ShiftLeft, n(3), n(1)), "6", 3},
+		{terms.Shift(ShiftRight, n(1<<63), n(63)), "1", 1},
+		{terms.Shift(ShiftSign, n(1<<63), n(63)), "-1", 64},
 		{terms.Shift(ShiftRight, n(1<<63), n(62)), "2", 2},
 		{terms.Shift(ShiftSign, n(1<<63), n(62)), "-2", 64},
 		{terms.Shift(ShiftLeft, n(3), x), "(3 << x)", 64},
@@ -122,6 +130,8 @@ func TestText(t *testing.T) {
 		{terms.Zero(1, h), "low8(h)", 8},
 		{terms.Zero(2, h), "h", 16},
 		{terms.Zero(1, n(0x1234)), "52", 6},
+		{terms.Zero(1, n(0x1ff)), "255", 8},
+		{terms.Zero(2, n(0x38000)), "32768", 16},
 		{terms.Zero(1, terms.Zero(2, x)), "low8(x)", 8},
 		{terms.Zero(2, terms.Zero(1, x)), "low8(x)", 8},
 		{terms.Zero(2, terms.Sign(2, x)), "low16(x)", 16},
@@ -141,6 +151,7 @@ func TestText(t *testing.T) {
 		{terms.Sign(8, x), "x", 64},
 		{terms.Sign(2, h), "signed16(h)", 64},
 		{terms.Sign(4, h), "h", 16},
+		{terms.Sign(2, fifteen), "fifteen", 15},
 		{terms.Sign(1, n(127)), "127", 7},
 		{terms.Sign(1, n(128)), "-128", 64},
 		{terms.Sign(2, n(0x18000)), "-32768", 64},
@@ -160,6 +171,8 @@ func TestText(t *testing.T) {
 		{terms.Join(1, terms.Join(2, x, y), z), "join8(join16(x, low16(y)), low8(z))", 64},
 		{terms.Join(1, n(255), y), "low8(y)", 8},
 		{terms.Join(1, n(256), y), "join8(256, low8(y))", 64},
+		{terms.Join(4, n(1<<32-1), y), "low32(y)", 32},
+		{terms.Join(4, n(1<<32), y), "join32(0x100000000, low32(y))", 64},
 		{terms.Join(4, x, w), "join32(x, w)", 64},
 
 		{terms.Choose(b, x, y), "(b ? x : y)", 64},
@@ -330,7 +343,9 @@ func TestValue(t *testing.T) {
 		{SignedQuotient, 0, 0, all - 20, 10, all - 1}, // -21 / 10
 		{SignedRemainder, 0, 0, all - 20, 10, all},    // -21 % 10
 		{LowestBit, 0, 0, 0x50, 0, 4},
+		{LowestBit, 0, 0, 0x60, 0, 5},
 		{HighestBit, 0, 0, 0x50, 0, 6},
+		{HighestBit, 0, 0, 0x30, 0, 5},
 		{Zeros, 1, 0, 0x1234, 0, 0x34},
 		{Zeros, 4, 0, all, 0, 0xffffffff},
 		{Zeros, 8, 0, all, 0, all},

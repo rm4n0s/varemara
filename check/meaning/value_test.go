@@ -249,6 +249,10 @@ func TestDivided(t *testing.T) {
 	if m.Features == nil || len(m.Reads) != 1 || len(m.Divisions) != 1 {
 		t.Fatalf("the value has %+v", m)
 	}
+	// It is a number of 32 bits: the highest of them may be set, and none above.
+	if x := m.Features; m.T.Zero(4, x) != x || m.T.And(x, m.T.Num(1<<31-1)) == x {
+		t.Errorf("what the processor has is taken for a number of %d bits", x.Bits)
+	}
 	m.Reset(7)
 	if m.Features != nil || len(slices.Collect(maps.Keys(m.Reads))) != 0 || m.Divisions != nil || m.Changes != 7 {
 		t.Errorf("behind Reset there is %+v", m)
