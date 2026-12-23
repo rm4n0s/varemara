@@ -633,7 +633,8 @@ func (t *Transport) RoundTripOpt(req *ClientRequest, opt RoundTripOpt) *ClientRe
 			t.vlogf("http2: Transport failed to get client conn for %s: %v", addr, err.Message)
 			fail err
 		}
-		cc.pin() // the request that fails lets go of it, and it is used below
+		// GetClientConn has pinned it: the request that fails lets go of it, and it is
+		// used below.
 		defer cc.unpin() //vare:vet-ignore deferblock the pin is for this pass of the loop
 		reused := !atomic.CompareAndSwapUint32(&cc.atomicReused, 0, 1)
 		traceGotConn(req, cc, reused)
@@ -864,12 +865,13 @@ func (t *Transport) expectContinueTimeout() time.Duration {
 func (t *Transport) NewClientConn(c net.Conn, internalStateHook func()) NetHTTPClientConn cant {
 	t.reap()
 	cc := try t.newClientConn(c, t.disableKeepAlives(), internalStateHook)
-	cc.external = true
 
 	// RoundTrip should block when the conn is at its concurrency limit,
 	// not return an error. Setting strictMaxConcurrentStreams enables this.
 	cc.mu.Lock()
 	cc.strictMaxConcurrentStreams = true
+	cc.external = true
+	cc.pins-- // newClientConn's: external holds it now
 	cc.mu.Unlock()
 
 	return NetHTTPClientConn{cc}
@@ -878,6 +880,10 @@ func (t *Transport) NewClientConn(c net.Conn, internalStateHook func()) NetHTTPC
 // newClientConn makes the connection and starts its reader: from then on cc owns c,
 // and gives it back (closed, and freed) when it is given back itself. When it
 // fails c stays the caller's, closed.
+//
+// The connection is pinned: another thread may look for connections to give back as
+// soon as the Transport has it, and the server may have closed it by then. The caller
+// ends the pin when something else keeps the connection.
 //
 // vet:result 1 own
 func (t *Transport) newClientConn(c net.Conn, singleUse bool, internalStateHook func()) *ClientConn cant {
@@ -895,6 +901,7 @@ func (t *Transport) newClientConn(c net.Conn, singleUse bool, internalStateHook 
 	cc.peerMaxHeaderListSize = 0xffffffffffffffff // "infinite", per spec. Use 2^64-1 instead.
 	cc.streams = make(map[uint32]*clientStream, a)
 	cc.singleUse = singleUse
+	cc.pins = 1 // the caller's
 	cc.wantSettingsAck = true
 	cc.readIdleTimeout = conf.SendPingTimeout
 	cc.pingTimeout = conf.PingTimeout
@@ -4307,7 +4314,7 @@ func (cc *ClientConn) destroy() {
 }
 
 // pin keeps the connection from being given back until unpin. The caller has a
-// reservation or a stream of it, or a pin.
+// reservation or a stream of it, or a pin, or p.mu of the pool that has it.
 func (cc *ClientConn) pin() {
 	cc.mu.Lock()
 	cc.pins++
