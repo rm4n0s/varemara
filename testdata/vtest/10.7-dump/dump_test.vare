@@ -345,6 +345,26 @@ func TestLoad_ReturnsWhatItReadBeforeABrokenLine(t *testing.T) {
 	free(err)
 }
 
+// TestLoad_ABrokenLineLeavesTheTick: the leaves of a line that is wrong are not on the tree, and the
+// tree does not go on from their ticks either.
+func TestLoad_ABrokenLineLeavesTheTick(t *testing.T) {
+	const good = "{\"Paths\":[{\"StackFrames\":[{\"FuncName\":\"play\"}]}],\"Leaves\":[{\"Tag\":\"Won\",\"Path\":0,\"Tick\":3}]}\n"
+	const bad = "{\"Paths\":[{\"StackFrames\":[{\"FuncName\":\"play\"}]}],\"Leaves\":[{\"Tag\":\"Won\",\"Path\":0,\"Tick\":900},{\"Tag\":\"Won\",\"Path\":7}]}\n"
+	tree := destiny.NewTree()
+	defer tree.Free()
+	err := open(tree, &Text{text: good + bad, step: 4096})
+	if err == nil || !err.HasRoute(open.LoadDecodeFailed) {
+		t.Fatal("Load of a line with a leaf without a path did not fail")
+	}
+	free(err)
+	if tree.Len() != 1 {
+		t.Errorf("%d leaves, want the one of the first line", tree.Len())
+	}
+	if tick := tree.Tick(); tick != 4 {
+		t.Errorf("the tree goes on at the tick %d, want 4", tick)
+	}
+}
+
 func after() grows After {
 	grow After()
 }
