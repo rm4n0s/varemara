@@ -8315,3 +8315,19 @@ Most of these verdicts come from one build that holds all changes, and not from 
 **A mistake that this found.** `SnapEnable`, which the library calls to keep the routes of blocks of memory for the address sanitizer, lost the address of its old ring when it was called for a larger one: LeakSanitizer said that the program had lost it. The new ring keeps it now.
 
 **If you choose otherwise.** The ways are in `scripts/coverage-runtime.sh`, the list in `docs/qualification/uncovered.tsv`.
+
+## 1210. The example with the profile, and the guides (2026-12-23, step 31.10)
+
+**The question.** The plan asks for a controller that reads numbers, filters them and sets an output, with the limit of its stack in its README, and for a section on the profile in each guide whose code is checked. It does not say where the numbers come from, for which build a limit holds, and how a document shows a program that the profile refuses in the library and not in its own lines.
+
+**What I chose.**
+- **The sensor is the serial line, and the valve the lowest bit of the parallel port.** Both are in the emulator, so the tests give the controller a file of readings and compare every setting of the valve, also the one by the panic handler. A dot alone ends the run, which only an emulator needs.
+- **The program imports neither `fmt` nor `unsafe`**, so its `vare.mod` has the line `profile safety` and no line `unsafe`. It is the shortest form of a program with the profile.
+- **The memory is one array.** The filter has its slices for good, and an arena what one reading needs, which starts again with each reading.
+- **The limits are 6144 bytes natively and 9216 through gcc**, both with `-checked`, as the scripts build. The test asks that the native one is what `varemara stack` says, rounded up to the next 1024. For gcc it asks only that the number is below the limit: another version of gcc has other frames, and a test must not fail for that. clang is below the limit too.
+- **What decides is a package of its own, `control`**, since the tests of a package `main` that is entered by assembly cannot be linked for this machine.
+- **A block of code in the documents may have the mark `profile`**, which gives it a `vare.mod` that asks for the profile, and a block `library` behind it, which is what the profile says of the library.
+- **`docs/claims_test.go` reads the examples whole** now, comments and scripts too, where it read their Markdown files alone.
+- **`CLAUDE.md` is not changed.** Its section "Layout" lacks `internal/profile`; an agent does not change that file. The words for it are in the entry of the step.
+
+**If you choose otherwise.** The limits are in `examples/safety/{run,run-c}.sh` and its README; what the test asks of them is `TestSafetyLimit` in `internal/e2e/safety_test.go`.

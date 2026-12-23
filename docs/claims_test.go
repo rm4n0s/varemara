@@ -68,8 +68,8 @@ type hit struct {
 }
 
 // TestClaims reads every Markdown file of the repository, every string of
-// the Go files under cmd/ and of the .vare files under tools/, and every
-// script, without reference/, third_party/ and testdata/, and fails for
+// the Go files under cmd/ and of the .vare files under tools/, every
+// script, and every other file of the examples, their comments joined, without reference/, third_party/ and testdata/, and fails for
 // each sentence with the words of a claim that is not in
 // claims-allowed.tsv, and for each line of that file that names no such
 // sentence any more.
@@ -145,6 +145,8 @@ func findClaims(root string) ([]hit, error) {
 			units, err = stringsOf(path)
 		case strings.HasPrefix(rel, "scripts/"):
 			units, err = lineSentences(path)
+		case strings.HasPrefix(rel, "examples/"):
+			units, err = commentSentences(path)
 		default:
 			return nil
 		}
@@ -220,6 +222,76 @@ func lineSentences(path string) ([]string, error) {
 		out = append(out, sentences(line)...)
 	}
 	return out, nil
+}
+
+// commentLine is a line of a file of an example that is a comment alone: of Varemara, of
+// assembly or of a script. A directive, and the first line of a script, are none.
+var commentLine = regexp.MustCompile(`^\s*(?://|#)\s+(.*)$`)
+
+// commentSentences returns the sentences of a file of an example: comments that follow
+// each other are joined to a paragraph, which an empty comment ends, and every other line
+// stands alone.
+func commentSentences(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out, para []string
+	flush := func() {
+		out = append(out, sentences(strings.Join(para, " "))...)
+		para = nil
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if m := commentLine.FindStringSubmatch(line); m != nil {
+			para = append(para, m[1])
+			continue
+		}
+		flush()
+		out = append(out, sentences(line)...)
+	}
+	flush()
+	return out, nil
+}
+
+// TestFindClaims: a claim is found in each kind of file that is read, also over the end of
+// a line, and not in the ones that are left out.
+// covers: VR-1909
+func TestFindClaims(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		"docs/GUIDE.md":                  "Text.\n\nWith the profile the program\nis safe. More.\n",
+		"examples/safety/README.md":      "| safe | program |\n",
+		"examples/safety/safety.vare":    "package main\n\n// The controller is one of the\n// certified programs. More.\n//\n// Safe.\n// It is.\n",
+		"examples/safety/run.sh":         "#!/bin/sh\n# The build is\n# compliant.\necho a safe build\n",
+		"cmd/x/x.go":                     "package x\n\nconst a = \"the program is safe\"\n",
+		"scripts/a.sh":                   "echo a qualified compiler\n",
+		"examples/safety/testdata/a.txt": "a safe program\n",
+		"internal/x.go":                  "// a safe program\n",
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := findClaims(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []hit{
+		{"cmd/x/x.go", "the program is safe"},
+		{"docs/GUIDE.md", "With the profile the program is safe"},
+		{"examples/safety/README.md", "| safe | program |"},
+		{"examples/safety/run.sh", "The build is compliant"},
+		{"examples/safety/run.sh", "echo a safe build"},
+		{"examples/safety/safety.vare", "The controller is one of the certified programs"},
+		{"scripts/a.sh", "echo a qualified compiler"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("found\n%q\nwant\n%q", got, want)
+	}
 }
 
 // stringsOf returns the string literals of a file of Go or of Varemara,

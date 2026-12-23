@@ -43,7 +43,7 @@ func TestCheckedFile(t *testing.T) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
 			args := []string{"-k", "5", "300", compiler, "build", "-checked"}
-			if filepath.Base(dir) == "kernel" {
+			if _, err := os.Stat(filepath.Join(dir, "run.sh")); err == nil { // an example without an operating system
 				args = append(args, "-target", "freestanding/amd64")
 			}
 			if flags, err := os.ReadFile(filepath.Join(dir, "flags")); err == nil {

@@ -2,12 +2,24 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
-## 0.12.1 (not released yet)
+## 0.12.1 (date)
 
 The safety profile, SPEC §22.8 to §22.10 (milestone M31): a set of rules that the compiler checks for a program that asks for them, and what a program does when it cannot go on.
 
+**What is new**
+
+- **The safety profile** (steps 31.1 to 31.3): the line `profile safety` in the `vare.mod` of a program, or `-profile safety`, has the compiler check the rules SP-1 to SP-11, in the packages of the library too: the system gives memory and threads only while the program starts, no recursion, a stack with a limit, no error that is dropped, `unsafe` only where the program names it, decisions of at most six conditions, a panic handler, a check of each pointer before it is followed, and no call through `reflect`. The name is that of the set of rules.
+- **`//vare:startup`** (step 31.2) marks the functions that run while the program starts. Behind the start the runtime refuses memory of the system; a program without an operating system says where that is with `runtime.SealStart()`.
+- **The panic handler** (step 31.4): `func onPanic(p *runtime.Panic)` with `//vare:panic` runs once when the program cannot go on, with the kind, the message, the numbers, the line and the route of the panic, and memory of its own. The compiler checks that it never returns and asks for no memory. `//vare:noreturn` is for a function without a body that does not return.
+- **`varemara stack`** and **`-stack-limit <bytes>`** (steps 31.5 and 31.6): the most stack that `main`, each thread and each exported function can use, with the deepest path, natively and through gcc and clang. `//vare:stack <bytes>` says it for a function of C or of assembly.
+- **`-flow <file>`** (step 31.7) writes the functions, the calls and the loops of a program for a tool that works out times. `docs/qualification/FLOW.md` is the format.
+- **The packages of the library in the profile** (step 31.8): `runtime`, `mem`, `unsafe`, `sync/atomic`, `math/bits`, `cmp` and `unicode/utf8` keep every rule. `std/README.md` has a column that says it for each package, and which rule the others break.
+- **The coverage of the runtime** (step 31.9): its decisions and conditions are measured with both backends and for each layer to the system, and what no test reaches is listed with its reason in `docs/qualification/uncovered.tsv`.
+- **An example** (step 31.10): `examples/safety`, a controller for a machine without an operating system, with its tests. The two guides have a section "The safety profile".
+
 **What changes**
 
+- **`varemara version` prints `0.12.1`.**
 - **A freestanding program needs a panic handler** (step 31.4): a function `func onPanic(p *runtime.Panic)` with `//vare:panic` in the package `main`. It takes the place of the exported function `vr_os_panic(msg *byte, n uintptr)` of version 0.2, which nothing calls any more: `n := p.Text(buf[:])` gives the same text in a buffer of the program. A program without a handler is not built, and the diagnostic says what to write.
 ## 0.12.0 (2026-12-24)
 

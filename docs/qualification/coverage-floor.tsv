@@ -24,6 +24,7 @@ internal/native/amd64	90
 internal/obj	90		
 internal/obj/dwarf	98		
 internal/parser	90		
+internal/profile	84		
 internal/routes	90		
 internal/source	99		
 internal/testutil	74		

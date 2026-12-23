@@ -174,7 +174,7 @@ VR-0007	4.1	front	in force	An import path is the module path followed by the dir
 VR-0008	4.1	front	in force	`module <path>`, once;
 VR-0009	4.1	front	in force	`require <path> <version>`, or a block `require ( ... )` with one `<path> <version>` in each line, a module once;
 VR-0010	4.1	front	in force	`replace <path> => <directory>`, or a block, which takes the module at that path, in every version, from a directory (one that is not absolute is taken from the root of the module that has the line);
-VR-0011	4.1	front	in force	`unsafe <import path> [<import path> ...]` and `profile <name>`, the two lines of the safety profile (§22.8), which are read and kept, and which nothing acts on before the steps 31.1 and 31.3.
+VR-0011	4.1	front	in force	`unsafe <import path> [<import path> ...]` and `profile <name>`, the two lines of the safety profile (§22.8).
 VR-0012	4.1	front	in force	A line that is none of these is a diagnostic at its line, and so is every other that is wrong (a path that is no path, a version that is none, a module required or replaced twice, a block that is not closed);
 VR-0013	4.1	front	in force	the file is read to its end, and the module is then the directory of the file under its own name.
 VR-0014	4.1	front	in force	A version is `vMAJOR.MINOR.PATCH`, numbers without a leading zero, with an optional `-` and dot-separated parts of letters, digits and `-`;

@@ -23,7 +23,8 @@ This guide has every difference from Go that a program meets, in the order of th
 19. [Dependencies](#19-dependencies)
 20. [Editors and the playground](#20-editors-and-the-playground)
 21. [Coverage](#21-coverage)
-22. [Not yet in 0.11](#22-not-yet-in-011)
+22. [The safety profile](#22-the-safety-profile)
+23. [Not yet in 0.12](#23-not-yet-in-012)
 
 ## 1. Source files
 
@@ -1516,7 +1517,7 @@ A method value of `Method` and `MethodByName` (and the `Func` of a `Method`) can
 - **Panics, and no `recover`.** A wrong `Kind` (`Int` of a string), a `Set` of what cannot be set, a call with the wrong arguments and an index past the end are a panic with Go's text, and a panic ends the program. In Go a program that reads values it does not know `recover`s and goes on; here the program must ask first (`Kind`, `CanSet`, `IsValid`, `NumIn`) and a mistake of the program is fatal.
 - **Nothing is checked when you compile.** `MethodByName("Aera")` and a tag that is misspelt are found when the program runs, if they are found at all. A call through `reflect` has no `cant` list of its own: the error that comes out is the callee's, and `varemara cant` cannot draw what it does not know.
 - **What the language gives you instead.** An interface (`Area() int`) and a type parameter check the call when the program is compiled and cost nothing at run time; a `switch x := v.(type)` covers the types that a function knows; code that is written by a program (a generator that writes the methods of a type) is read by a person and can be tested. `fmt` and `encoding/json` read the shape of your type without your writing `reflect`. Reach for `reflect` when the types are not known where the code is written: a decoder, a template, a test helper such as `testing/quick`, a plug-in table of functions.
-- **The safety profile.** Code under the profile (milestone M31) does not call through `reflect`, since the compiler cannot know what is called: rule SP-11, which the compiler checks when the profile exists (step 31.3). Until then it is a rule of yours.
+- **The safety profile.** A program that asks for the safety profile ([section 22](#22-the-safety-profile)) does not call through `reflect`, since the compiler cannot know what is called: it refuses `Call` and `CallSlice` of a `Value` (rule SP-11).
 
 ```vare
 type Area interface{ Area() int }
@@ -2532,6 +2533,180 @@ example.org/grade/main.vare:4:20: condition 2 of 2 was not shown to decide alone
 
 The decision was true and false, but no score above 100 showed that `score <= 100` decides it alone. `varemara test -cover` prints the shares of the package under test before its last line, `coverage: 87.5% of statements`. A decision of more than six conditions is not measured. The counters are added in the lowered form, so both backends count the same. A program without an operating system has its counters between the symbols `vr_cover_start` and `vr_cover_end`; `runtime.CoverBytes()` gives them to it, it sends them out by its own means, and `varemara cover -raw <bytes> <executable>` makes a profile of them: [examples/kernel](../examples/kernel/README.md) does so over its serial port. The format of a profile is in [docs/qualification/README.md](qualification/README.md).
 
-## 22. Not yet in 0.11
+## 22. The safety profile
+
+A program can ask for a set of written rules that the compiler checks, in the program and in every package that goes into it, the runtime and the library included (SPEC §22.8): the line `profile safety` in its `vare.mod`, or `-profile safety` for `build` and `run`. The name is that of the set of rules. In short, the program takes all of its memory and starts its threads while it starts, no function calls itself, no error is dropped, and it has a panic handler:
+
+```vare,profile
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+var (
+	memory [4096]byte
+	fixed  mem.Fixed
+	text   [512]byte
+)
+
+// setup runs while the program starts. Only such a function may take memory of the
+// system or start a thread; this one divides an array.
+//
+//vare:startup
+func setup() mem.Allocator {
+	fixed = mem.NewFixed(memory[:])
+	return &fixed
+}
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(text[:])
+	runtime.FileWrite(2, text[:n])
+	runtime.Exit(2)
+}
+
+func main() {
+	context.allocator = setup()
+	// The start ends here. From now on the system gives no memory, but fixed does.
+	speeds := make([]int, 3)
+	for i := range speeds {
+		speeds[i] = 10 * (i + 1)
+	}
+	println(speeds[0] + speeds[1] + speeds[2])
+}
+```
+
+```output
+60
+```
+
+**The start** is the first statements of `main` that call a function with `//vare:startup` or set `context.allocator` and `context.temp`. Behind it memory of the system is a panic, and an arena or a pool that was made before goes on working in the memory that it has. A `main` that takes no memory says `context.allocator = nil`. A program without an operating system has no `main`: its entry function has the directive too, calls the start functions, and then `runtime.SealStart()`.
+
+**The mistakes that are made first.**
+
+*Text through `fmt` after the start.* `fmt.Sprintf` prints a value inside a value by calling itself, so nobody could say how much stack it needs. The compiler refuses it with the lines of the library that break the rule, not with yours:
+
+```vare,wrong,profile
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) { runtime.Exit(2) }
+
+func main() {
+	context.allocator = nil
+	println(fmt.Sprintf("speed %d", 30))
+}
+```
+
+```library
+std:fmt/print.vare: profile safety (SP-2): recursion: fmt.pp.badVerb->fmt.pp.printArg->fmt.pp.badVerb
+std:internal/fmtsort/sort.vare: profile safety (SP-2): recursion: fmtsort.compare->fmtsort.compare
+std:slices/zsortanyfunc.vare: profile safety (SP-2): recursion: slices.symMergeCmpFunc->slices.symMergeCmpFunc
+```
+
+Write the digits into an array of your own, as [`examples/safety`](../examples/safety) does. [std/README.md](../std/README.md) says which packages keep the rules: `runtime`, `mem`, `unsafe`, `sync/atomic`, `math/bits`, `cmp` and `unicode/utf8`.
+
+*A walk that calls itself.* A loop with a stack of its own has a limit that you can read:
+
+```vare,wrong,profile
+package main
+
+import "runtime"
+
+type node struct {
+	value       int
+	left, right *node
+}
+
+func (n *node) sum() int { // ERROR "profile safety (SP-2): recursion: node.sum->node.sum"
+	if n == nil {
+		return 0
+	}
+	return n.value + n.left.sum() + n.right.sum()
+}
+
+// total does the same with the nodes that wait in an array. More than 16 of them are
+// an error, and no overflow of the stack.
+func total(root *node) int cant TooDeep {
+	var waiting [16]*node
+	waiting[0] = root
+	sum := 0
+	for n := 1; n > 0; {
+		n--
+		at := waiting[n]
+		if at == nil {
+			continue
+		}
+		if n+2 > len(waiting) {
+			fail TooDeep("the tree is too deep")
+		}
+		sum += at.value
+		waiting[n], waiting[n+1] = at.left, at.right
+		n += 2
+	}
+	return sum
+}
+
+//vare:panic
+func onPanic(p *runtime.Panic) { runtime.Exit(2) }
+
+func main() {
+	context.allocator = nil
+	leaf := node{value: 2}
+	root := node{value: 1, left: &leaf}
+	println(root.sum())
+	sum, err := total(&root)
+	if err == nil {
+		println(sum)
+	}
+}
+```
+
+*A panic handler that formats with `fmt`*, and *a `main` that keeps the heap*:
+
+```vare,wrong,profile
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+var text [512]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(text[:]) // RIGHT: into memory that was there before
+	runtime.FileWrite(2, text[:n])
+	println(fmt.Sprintf("line %d", p.Line)) // ERROR "the panic handler onPanic calls a function that takes a mem.Allocator"
+	runtime.Exit(2)
+}
+
+func main() { // ERROR "main leaves the heap as context.allocator after the start"
+	list := make([]int, 4)
+	println(len(list))
+}
+```
+
+```library
+std:fmt/print.vare: profile safety (SP-2): recursion
+std:internal/fmtsort/sort.vare: profile safety (SP-2): recursion
+std:slices/zsortanyfunc.vare: profile safety (SP-2): recursion
+```
+
+**The other rules.** `_` takes no error (SP-6). `unsafe` is imported by the packages that a line `unsafe <import path>` of `vare.mod` names (SP-7). A decision has at most six conditions (SP-8). `-no-bounds-check` is refused (SP-5), and so is a call through `reflect` (SP-11). A nil pointer that is followed is the panic `nil pointer`, which it is in no other program (SP-10). A function of C or of assembly says how much stack it uses, `//vare:stack 128` (SP-3).
+
+**The stack.** `varemara stack` prints the most stack that `main`, each thread and each exported function can use, with the deepest way there, natively and through C (SPEC §22.9). `-stack-limit 6144` makes a build fail that could need more. `-flow <file>` writes the calls and the loops of the program for a tool that works out times.
+
+**What the rules do not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, that two threads do not use the same memory, and that the program does what it should. `varemara test` prints no diagnostic of the profile, since the program of the tests has a `main` of its own. [`examples/safety`](../examples/safety) is a whole program with the profile, for a machine without an operating system, with its tests.
+
+## 23. Not yet in 0.12
 
 The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 and HTTP/2 (`net/http`, with `net/http/cookiejar`), logs with structure (`log/slog`), databases (`database/sql`), reflection (`reflect`, `testing/quick`), templates (`text/template`, `html/template`), `encoding/xml`, images (`image`, `image/png`, `image/gif`, `image/jpeg`) and signals (`os/signal`) are already there. What the versions after this one bring is in [IMPLEMENTATION.md](IMPLEMENTATION.md); the compiler refuses a program that asks for one of those things. [std/README.md](../std/README.md) has the table of the packages.

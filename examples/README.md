@@ -1,6 +1,6 @@
 # Examples
 
-The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs to run, two programs whose tests are measured by `varemara routes`, one program that uses the library, and three programs with vectors. Each one starts with a comment that says what it shows and how to run it. The commands are for the root of the repository; `go run ./cmd/varemara` does what `varemara` does.
+The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs to run, two programs whose tests are measured by `varemara routes`, one program that uses the library, three programs with vectors, and a controller with the safety profile. Each one starts with a comment that says what it shows and how to run it. The commands are for the root of the repository; `go run ./cmd/varemara` does what `varemara` does.
 
 | Example | What it shows | SPEC |
 |---|---|---|
@@ -19,5 +19,6 @@ The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs t
 | [`simd-sum`](simd-sum) | The sum of many numbers with vectors | 5.4 |
 | [`simd-find`](simd-find) | A byte in a file with vectors | 5.4 |
 | [`simd-gray`](simd-gray) | A picture to grey with vectors | 5.4 |
+| [`safety`](safety) | A controller without an operating system that asks for the safety profile, which an emulator starts | 22.8 |
 
-`go test` starts the kernel too when QEMU is installed. The tests of the compiler build and run every example (`internal/e2e`) and compare what it prints with its `want.txt`.
+`go test` starts the kernel and the controller too when QEMU is installed. The tests of the compiler build and run every example (`internal/e2e`) and compare what it prints with its `want.txt`.
