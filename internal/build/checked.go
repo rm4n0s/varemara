@@ -138,7 +138,7 @@ func throughFile(opts Options, prog *lower.Program, set *source.Set) (_ *handedO
 	}()
 	dir := opts.Keep
 	if dir == "" {
-		if h.work, err = os.MkdirTemp("", "varemara-checked-"); err != nil {
+		if h.work, err = os.MkdirTemp(opts.TempDir, "varemara-checked-"); err != nil {
 			return nil, nil, nil, errors.NewErr(TagLoweredFileFailed, err)
 		}
 		dir = h.work

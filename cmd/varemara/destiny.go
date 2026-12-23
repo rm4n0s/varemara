@@ -26,12 +26,16 @@ const destinyPath = "destiny/cmd/destiny"
 // when there is no temporary directory for the program, and with the tags of
 // build.Build and of runProgram.
 func cmdDestiny(args []string, stdout, stderr io.Writer) (int, error) {
-	work, err := os.MkdirTemp("", "varemara-destiny-")
+	// A signal that ends the compiler leaves the directory behind no more
+	// than the end of the command does.
+	watch := watchSignals()
+	defer watch.stop()
+	work, err := watch.tempDir("varemara-destiny-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	opts := build.Options{Dir: destinyPath, Library: true, Output: filepath.Join(work, "destiny"), Cache: build.UserCache()}
+	opts := build.Options{Dir: destinyPath, Library: true, Output: filepath.Join(work, "destiny"), Cache: build.UserCache(), TempDir: work}
 	if code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}

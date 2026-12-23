@@ -119,6 +119,16 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		fz := fuzzArgs{pattern: pattern, span: fs.Lookup("fuzztime").Value.String(), seed: fs.Lookup("fuzzseed").Value.String()}
 		return testFuzz(opts, fz, programArgs, stdout, stderr)
 	}
+	// The directory of each package that is tested is made in this one, which
+	// a signal that ends the compiler removes with all of them.
+	watch := watchSignals()
+	defer watch.stop()
+	work, err := watch.tempDir("varemara-test-")
+	if err != nil {
+		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+	opts.TempDir = work
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
 		if len(profile) > 0 {
 			return exitError, errors.New(tagBuildUsage, profile[0]+" is for one package: the packages of a tree are tested at the same time, and each would write the file", "command", "test")
@@ -175,7 +185,8 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 		// its own.
 		opts.Timings = build.NewTimings()
 	}
-	work, err := os.MkdirTemp("", "varemara-test-")
+	// In the directory of the command (cmdTest), which a signal removes.
+	work, err := os.MkdirTemp(opts.TempDir, "varemara-test-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
@@ -186,6 +197,7 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	opts.Output = filepath.Join(work, "tests")
+	opts.TempDir = work
 	if code, err := runBuild(opts, false, stderr); err != nil || code != exitOK {
 		return code, err
 	}

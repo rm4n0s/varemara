@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -256,6 +257,19 @@ func cmdBuild(args []string, stderr io.Writer) (int, error) {
 	if err := sayBackend(fs, opts, stderr); err != nil {
 		return exitError, err
 	}
+	if opts.ChooseBackend() != build.BackendNative || opts.Checked {
+		// Such a build has directories among the temporary files, which a
+		// signal that ends the compiler would leave there. The native
+		// backend makes none.
+		watch := watchSignals()
+		defer watch.stop()
+		work, err := watch.tempDir("varemara-work-")
+		if err != nil {
+			return exitError, errors.NewErr(build.TagWorkDirFailed, err)
+		}
+		defer func() { _ = os.RemoveAll(work) }()
+		opts.TempDir = work
+	}
 	return runBuild(opts, verbose(fs), stderr)
 }
 
@@ -413,18 +427,17 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, err
 	}
 
-	work, err := os.MkdirTemp("", "varemara-run-")
+	// A program that runs until somebody stops it is stopped with a signal
+	// that the compiler gets too, and that ended the compiler at once.
+	watch := watchSignals()
+	defer watch.stop()
+	work, err := watch.tempDir("varemara-run-")
 	if err != nil {
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
-	// A program that runs until somebody stops it is stopped with a signal
-	// that the compiler gets too, and that ended the compiler at once.
-	unwatch := removeAtSignal(work)
-	defer func() {
-		_ = os.RemoveAll(work)
-		unwatch()
-	}()
+	defer func() { _ = os.RemoveAll(work) }()
 	opts.Output = filepath.Join(work, "program")
+	opts.TempDir = work
 	if code, err := runBuild(opts, verbose(fs), stderr); err != nil || code != exitOK {
 		return code, err
 	}
@@ -438,55 +451,91 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 	return runProgram(opts.Output, "", programArgs, env, stdout, stderr)
 }
 
-// removeAtSignal removes the directory dir when the compiler gets a SIGINT, a
-// SIGTERM or a SIGHUP, and then lets the signal end the compiler as it would
-// have without this: by the same signal, so that a shell sees what it saw
-// before. The program that "varemara run" started is not touched: the terminal
-// sends it the signal itself, and the system keeps the file of a program that
-// runs. A signal that the compiler was started to ignore (nohup) stays ignored.
-//
-// The function that is returned ends the watch. A signal that has reached the
-// compiler by then still ends it, also when the program ended first: the
-// function does not return then.
-func removeAtSignal(dir string) (unwatch func()) {
+// A signalWatch removes the directories that a command made among the
+// temporary files when the compiler gets a SIGINT, a SIGTERM or a SIGHUP, and
+// then lets the signal end the compiler as it would have without this: by the
+// same signal, so that a shell sees what it saw before. A program that the
+// command started is not touched: the terminal sends it the signal itself, and
+// the system keeps the file of a program that runs. A signal that the compiler
+// was started to ignore (nohup) stays ignored.
+type signalWatch struct {
+	mu      sync.Mutex // held while a directory is made, and for good by the signal
+	dirs    []string
+	signals chan os.Signal
+	done    chan struct{} // closed by stop
+	left    chan struct{} // closed when the watch has ended without a signal
+	once    sync.Once
+}
+
+// watchSignals starts a watch. It starts before the first directory is made,
+// so that no directory is there without it.
+func watchSignals() *signalWatch {
+	w := &signalWatch{signals: make(chan os.Signal, 1), done: make(chan struct{}), left: make(chan struct{})}
 	var watched []os.Signal
 	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
 		if !signal.Ignored(sig) {
 			watched = append(watched, sig)
 		}
 	}
-	signals := make(chan os.Signal, 1)
 	if len(watched) > 0 {
-		signal.Notify(signals, watched...)
+		signal.Notify(w.signals, watched...)
 	}
-	end := func(sig os.Signal) {
-		_ = os.RemoveAll(dir)
-		signal.Reset(sig)
-		number, _ := sig.(syscall.Signal)
-		_ = syscall.Kill(os.Getpid(), number)
-		// The signal ends the process; if it does not, this does.
-		time.Sleep(time.Second)
-		os.Exit(128 + int(number))
-	}
-	done, left := make(chan struct{}), make(chan struct{})
 	go func() {
 		select {
-		case sig := <-signals:
-			end(sig)
-		case <-done:
-			close(left)
+		case sig := <-w.signals:
+			w.end(sig)
+		case <-w.done:
+			close(w.left)
 		}
 	}()
-	return func() {
-		signal.Stop(signals) // what has arrived is in the channel now
+	return w
+}
+
+// tempDir makes a directory among the temporary files, as os.MkdirTemp does,
+// which the watch removes at a signal. The caller removes it when it is done.
+func (w *signalWatch) tempDir(pattern string) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	dir, err := os.MkdirTemp("", pattern)
+	if err != nil {
+		return "", err
+	}
+	w.dirs = append(w.dirs, dir)
+	return dir, nil
+}
+
+// end removes the directories and ends the compiler by the signal.
+func (w *signalWatch) end(sig os.Signal) {
+	w.mu.Lock() // a directory that is being made is one of them
+	for _, dir := range w.dirs {
+		// A C compiler that got the signal too may still write a file: the
+		// directory is not empty then when it is removed, so once more.
+		for try := 0; os.RemoveAll(dir) != nil && try < 20; try++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	signal.Reset(sig)
+	number, _ := sig.(syscall.Signal)
+	_ = syscall.Kill(os.Getpid(), number)
+	// The signal ends the process; if it does not, this does.
+	time.Sleep(time.Second)
+	os.Exit(128 + int(number))
+}
+
+// stop ends the watch; a second call does nothing. A signal that has reached
+// the compiler by then still ends it, also when the work of the command ended
+// first: the call does not return then.
+func (w *signalWatch) stop() {
+	w.once.Do(func() {
+		signal.Stop(w.signals) // what has arrived is in the channel now
 		select {
-		case sig := <-signals:
-			end(sig)
+		case sig := <-w.signals:
+			w.end(sig)
 		default:
 		}
-		close(done)
-		<-left // for ever, when the other side has the signal
-	}
+		close(w.done)
+		<-w.left // for ever, when the other side has the signal
+	})
 }
 
 // coverPackages returns the import paths of the list of -coverpkg, separated

@@ -986,6 +986,13 @@ func TestBuildErrors(t *testing.T) {
 		_, err := Build(Options{Dir: testdata + "app", Output: bin, Backend: BackendC})
 		wantError(t, err, TagWorkDirFailed, "Build.WorkDirFailed")
 	})
+
+	// The directory that a command names is where the work directory is
+	// made, not the one of the system (Options.TempDir).
+	t.Run("no work directory where the command wants it", func(t *testing.T) {
+		_, err := Build(Options{Dir: testdata + "app", Output: bin, Backend: BackendC, TempDir: filepath.Join(work, "no-such-tmp")})
+		wantError(t, err, TagWorkDirFailed, "Build.WorkDirFailed")
+	})
 }
 
 // TestNativeStartsNothing builds a program with the native backend while no

@@ -59,6 +59,7 @@ type Options struct {
 	Sanitize      bool          // -sanitize: the address and undefined-behaviour sanitizers
 	Threads       bool          // -sanitize-threads: the thread sanitizer, in place of the other two
 	Keep          string        // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
+	TempDir       string        // the directory in which Build makes the directories of its temporary files, or "" for the one of the system: a command names its own, which it removes when a signal ends it (SPEC §16.1)
 	Backend       string        // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
 	Target        string        // -target: "<os>/<cpu>", or "" for the machine of the compiler
 	Entry         string        // -entry: the symbol that a freestanding program starts at; it is then an executable
@@ -289,7 +290,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	work, err := os.MkdirTemp("", "varemara-build-")
+	work, err := os.MkdirTemp(opts.TempDir, "varemara-build-")
 	if err != nil {
 		return res, errors.NewErr(TagWorkDirFailed, err)
 	}
