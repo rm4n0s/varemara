@@ -158,3 +158,85 @@ func TestRoutesOfTheWriter(t *testing.T) {
 	}
 	list.Done()
 }
+
+// onceWriter fails at one call, and works before it and after it.
+type onceWriter struct {
+	at    int
+	calls int
+	out   strings.Builder
+}
+
+func (o *onceWriter) Write(p []byte) int cant Once {
+	o.calls++
+	if o.calls == o.at {
+		fail Once("one time")
+	}
+	return o.out.Write(p)
+}
+
+// TestWriterGoesOn writes on after a Write that failed: the line that was not
+// taken comes first, and nothing is written behind the 78 bytes of the line,
+// where Go's writer panics. The text is given byte by byte, so that each of the
+// lines ends in a Write of its own.
+func TestWriterGoesOn(t *testing.T) {
+	list := testroutes.Of(t,
+		Writer.Write->Writer.write->Writer.insertSoftLineBreak->Writer.insertCRLF->Writer.flush->onceWriter.Write.Once,
+		Writer.Write->Writer.encode->Writer.insertSoftLineBreak->Writer.insertCRLF->Writer.flush->onceWriter.Write.Once,
+		Writer.Write->Writer.write->Writer.insertCRLF->Writer.flush->onceWriter.Write.Once,
+		Writer.Close->Writer.flush->onceWriter.Write.Once)
+	for _, unit := range []string{"x", "\xe9", "\n"} {
+		text := strings.Bytes(strings.Repeat(unit, 200, context.temp), context.temp)
+		var want strings.Builder
+		defer want.Free()
+		w := NewWriter(&want)
+		if _, err := w.Write(text); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for at := 1; at <= 9; at++ {
+			o := onceWriter{at: at}
+			w := NewWriter(&o)
+			failed := 0
+			for i := range text {
+				if _, err := w.Write(text[i : i+1]); err != nil {
+					failed++
+					if !list.Fails(err) {
+						t.Errorf("Write: %s", err.Route())
+					}
+				}
+			}
+			if err := w.Close(); err != nil {
+				failed++
+				if !list.Fails(err) {
+					t.Errorf("Close: %s", err.Route())
+				}
+				if err := w.Close(); err != nil {
+					t.Errorf("the second Close: %s", err.Route())
+				}
+			}
+			if failed > 1 {
+				t.Errorf("%q, a failure at %d: %d calls failed", unit, at, failed)
+			}
+			// The byte that asked for the line is lost with the failure, the
+			// line is not.
+			if got := o.out.String(); !strings.HasPrefix(want.String(), got[:min(len(got), 78)]) {
+				t.Errorf("%q, a failure at %d: %q", unit, at, got)
+			}
+			o.out.Free()
+		}
+	}
+	// A full line is written by Close too.
+	o := onceWriter{at: 1}
+	defer o.out.Free()
+	w2 := NewWriter(&o)
+	line := strings.Repeat("y", 76, context.temp)
+	if _, err := w2.Write(strings.Bytes(line, context.temp)); !list.Fails(err) {
+		t.Errorf("Write: %v", err)
+	}
+	if err := w2.Close(); err != nil || o.out.String() != strings.Concat(context.temp, line[:75], "=\r\n") {
+		t.Errorf("Close: %v, %q", err, o.out.String())
+	}
+	list.Done()
+}
