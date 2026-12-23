@@ -18,10 +18,19 @@ import (
 	"time"
 
 	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/native/fix"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
+
+// processorOf returns the processor of a file: arm64 for one in testdata/arm64.
+func processorOf(name string) string {
+	if strings.HasPrefix(name, "arm64/") {
+		return ARM64
+	}
+	return AMD64
+}
 
 // assemble assembles src and returns the object and the diagnostics as they
 // are printed.
@@ -29,7 +38,7 @@ func assemble(t testing.TB, name, src string) (*Object, string) {
 	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
-	obj := Assemble(set.Add(&source.File{Name: name, Content: []byte(src)}), &diags)
+	obj := AssembleFor(processorOf(name), set.Add(&source.File{Name: name, Content: []byte(src)}), &diags)
 	diags.Sort(set)
 	var out strings.Builder
 	for _, d := range diags.List() {
@@ -97,7 +106,8 @@ func dump(o *Object) string {
 		b.WriteString("\n")
 	}
 	for _, r := range o.Relocs {
-		kind := [...]string{amd64.Rel32: "rel32", amd64.Abs64: "abs64", amd64.Abs32: "abs32"}[r.Kind]
+		kind := [...]string{fix.Rel32: "rel32", fix.Abs64: "abs64", fix.Abs32: "abs32", fix.Call26: "call26", fix.Jump26: "jump26", fix.Page21: "page21",
+			fix.Add12: "add12", fix.Mem8: "mem8", fix.Mem16: "mem16", fix.Mem32: "mem32", fix.Mem64: "mem64", fix.Mem128: "mem128"}[r.Kind]
 		if r.Branch {
 			kind = "branch"
 		}
@@ -127,18 +137,21 @@ func golden(t *testing.T, name, got string) {
 // good are the files of testdata without a mistake.
 var good = []string{"syscall.s", "start.s", "forms.s", "data.s", "boot.s", "simd.s"}
 
+// goodARM64 are the same for arm64.
+var goodARM64 = []string{"arm64/syscall.s", "arm64/start.s", "arm64/forms.s", "arm64/data.s"}
+
 // TestObjects compares the objects with golden dumps.
-// covers: VR-1180 VR-1181 VR-1192 VR-1195 VR-1196 VR-1197 VR-1199 VR-1204 VR-1205 VR-1206 VR-1207 VR-1208 VR-1209 VR-1211 VR-1213 VR-1215 VR-1216 VR-1218 VR-1219 VR-1221 VR-1222 VR-1223 VR-1224 VR-1226 VR-1227
+// covers: VR-1180 VR-1181 VR-1192 VR-1195 VR-1196 VR-1197 VR-1199 VR-1204 VR-1205 VR-1206 VR-1207 VR-1208 VR-1209 VR-1211 VR-1213 VR-1215 VR-1216 VR-1218 VR-1219 VR-1221 VR-1222 VR-1223 VR-1224 VR-1226 VR-1227 VR-3319 VR-3321 VR-3322 VR-3323 VR-3325 VR-3326 VR-3327 VR-3329 VR-3331
 func TestObjects(t *testing.T) {
-	for _, name := range good {
+	for _, name := range append(slices.Clone(good), goodARM64...) {
 		golden(t, strings.TrimSuffix(name, ".s")+".golden", dump(mustAssemble(t, name)))
 	}
 }
 
 // TestMistakes compares the diagnostics of files with mistakes.
-// covers: VR-1193 VR-1194 VR-1198 VR-1200 VR-1201 VR-1203 VR-1212 VR-1214 VR-1220
+// covers: VR-1193 VR-1194 VR-1198 VR-1200 VR-1201 VR-1203 VR-1212 VR-1214 VR-1220 VR-3324 VR-3328 VR-3330 VR-3332
 func TestMistakes(t *testing.T) {
-	for _, name := range []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s"} {
+	for _, name := range []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/far.s", "arm64/odd.s"} {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -338,6 +351,22 @@ func TestAgainstGNU(t *testing.T) {
 	}
 }
 
+// typeOf returns the type of the relocation in a file for the machine.
+func typeOf(machine elf.Machine, r Reloc, sym Symbol) fmt.Stringer {
+	if machine == elf.EM_AARCH64 {
+		return map[fix.Kind]elf.R_AARCH64{
+			fix.Abs64: elf.R_AARCH64_ABS64, fix.Abs32: elf.R_AARCH64_ABS32, fix.Call26: elf.R_AARCH64_CALL26, fix.Jump26: elf.R_AARCH64_JUMP26,
+			fix.Page21: elf.R_AARCH64_ADR_PREL_PG_HI21, fix.Add12: elf.R_AARCH64_ADD_ABS_LO12_NC,
+			fix.Mem8: elf.R_AARCH64_LDST8_ABS_LO12_NC, fix.Mem16: elf.R_AARCH64_LDST16_ABS_LO12_NC, fix.Mem32: elf.R_AARCH64_LDST32_ABS_LO12_NC,
+			fix.Mem64: elf.R_AARCH64_LDST64_ABS_LO12_NC, fix.Mem128: elf.R_AARCH64_LDST128_ABS_LO12_NC,
+		}[r.Kind]
+	}
+	if r.Branch && sym.Section == Undefined {
+		return elf.R_X86_64_PLT32
+	}
+	return map[fix.Kind]elf.R_X86_64{fix.Rel32: elf.R_X86_64_PC32, fix.Abs64: elf.R_X86_64_64, fix.Abs32: elf.R_X86_64_32}[r.Kind]
+}
+
 // compareELF compares an object with a file that GNU as wrote.
 func compareELF(t *testing.T, obj *Object, file string) {
 	t.Helper()
@@ -390,7 +419,10 @@ func compareELF(t *testing.T, obj *Object, file string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if data = bytes.ReplaceAll(data, []byte{gnuNop}, []byte{0x90}); !bytes.Equal(data, s.Data) {
+		if f.Machine == elf.EM_X86_64 {
+			data = bytes.ReplaceAll(data, []byte{gnuNop}, []byte{0x90})
+		}
+		if !bytes.Equal(data, s.Data) {
 			t.Errorf("%s:\n got % x\nwant % x", s.Name, s.Data, data)
 		}
 		var got, want []string
@@ -403,10 +435,7 @@ func compareELF(t *testing.T, obj *Object, file string) {
 			if sym.Section != Undefined {
 				section = obj.Sections[sym.Section].Name
 			}
-			typ := map[amd64.FixKind]elf.R_X86_64{amd64.Rel32: elf.R_X86_64_PC32, amd64.Abs64: elf.R_X86_64_64, amd64.Abs32: elf.R_X86_64_32}[r.Kind]
-			if r.Branch && sym.Section == Undefined {
-				typ = elf.R_X86_64_PLT32
-			}
+			typ := typeOf(f.Machine, r, sym)
 			got = append(got, fmt.Sprintf("%#x %v %s", r.Offset, typ, target(sym.Name, section, int64(sym.Offset), r.Addend)))
 		}
 		if rela := f.Section(".rela" + s.Name); rela != nil {
@@ -421,8 +450,10 @@ func compareELF(t *testing.T, obj *Object, file string) {
 				if sym.Section != elf.SHN_UNDEF {
 					section = f.Sections[sym.Section].Name
 				}
-				typ := elf.R_X86_64(info & 0xffffffff)
-				if section != "" && typ == elf.R_X86_64_PLT32 {
+				var typ fmt.Stringer = elf.R_X86_64(info & 0xffffffff)
+				if f.Machine == elf.EM_AARCH64 {
+					typ = elf.R_AARCH64(info & 0xffffffff)
+				} else if section != "" && typ == elf.R_X86_64_PLT32 {
 					typ = elf.R_X86_64_PC32 // the same where the label is in the file
 				}
 				want = append(want, fmt.Sprintf("%#x %v %s", f.ByteOrder.Uint64(data), typ,
@@ -439,7 +470,7 @@ func compareELF(t *testing.T, obj *Object, file string) {
 
 // link joins objects into a static executable with one segment, which is as
 // much of a linker as the test needs, and returns the file.
-func link(t *testing.T, objs ...*Object) []byte {
+func link(t *testing.T, machine elf.Machine, objs ...*Object) []byte {
 	t.Helper()
 	const base, header = 0x400000, 64 + 56
 	image := make([]byte, header)
@@ -471,7 +502,7 @@ func link(t *testing.T, objs ...*Object) []byte {
 				t.Fatalf("undefined symbol %s", sym.Name)
 			}
 			place := places[i][r.Section] + r.Offset
-			f := amd64.Fixup{Offset: int32(place - base), Kind: r.Kind, Addend: r.Addend}
+			f := fix.Fixup{Offset: int32(place - base), Kind: r.Kind, Addend: r.Addend}
 			if !f.Apply(image, place, at) {
 				t.Fatalf("the address of %s does not fit", sym.Name)
 			}
@@ -482,7 +513,7 @@ func link(t *testing.T, objs ...*Object) []byte {
 	for _, v := range []any{
 		elf.Header64{
 			Ident: [elf.EI_NIDENT]byte{0x7f, 'E', 'L', 'F', byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)},
-			Type:  uint16(elf.ET_EXEC), Machine: uint16(elf.EM_X86_64), Version: uint32(elf.EV_CURRENT),
+			Type:  uint16(elf.ET_EXEC), Machine: uint16(machine), Version: uint32(elf.EV_CURRENT),
 			Entry: symbols["_start"], Phoff: 64, Ehsize: 64, Phentsize: 56, Phnum: 1,
 		},
 		elf.Prog64{
@@ -499,13 +530,21 @@ func link(t *testing.T, objs ...*Object) []byte {
 }
 
 // TestRun runs a program made of two files: _start reads the arguments from
-// the stack, and the function for system calls takes six arguments.
+// the stack, and the function for system calls takes six arguments. The one for
+// arm64 runs in the emulator, or on such a machine.
 func TestRun(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the program needs Linux on x86-64")
 	}
+	runProgram(t, nil, link(t, elf.EM_X86_64, mustAssemble(t, "start.s"), mustAssemble(t, "syscall.s")))
+}
+
+// runProgram runs the program of TestRun with several arguments, under the
+// command when there is one.
+func runProgram(t *testing.T, command []string, program []byte) {
+	t.Helper()
 	file := filepath.Join(t.TempDir(), "program")
-	if err := os.WriteFile(file, link(t, mustAssemble(t, "start.s"), mustAssemble(t, "syscall.s")), 0o700); err != nil {
+	if err := os.WriteFile(file, program, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {
@@ -518,7 +557,8 @@ func TestRun(t *testing.T) {
 		{[]string{"a", "", "last one"}, "last one\n", 4 + 8},
 	}
 	for _, tt := range tests {
-		cmd := exec.Command(file, tt.args...)
+		words := append(append(slices.Clone(command), file), tt.args...)
+		cmd := exec.Command(words[0], words[1:]...)
 		timer := time.AfterFunc(10*time.Second, func() {
 			if err := cmd.Process.Kill(); err != nil {
 				t.Error(err)
@@ -557,28 +597,30 @@ func TestLines(t *testing.T) {
 	}
 }
 
-// TestSpec assembles the example of SPEC §14.3.
+// TestSpec assembles the examples of SPEC §14.3.
 // covers: VR-1184
 func TestSpec(t *testing.T) {
 	spec, err := os.ReadFile(filepath.Join("..", "..", "docs", "SPEC.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, text, ok := strings.Cut(string(spec), "**The syntax on x86-64.**")
-	if !ok {
-		t.Fatal("the syntax is not in SPEC.md")
-	}
-	_, text, _ = strings.Cut(text, "\n```\n")
-	src, _, ok := strings.Cut(text, "```\n")
-	if !ok {
-		t.Fatal("the example is not in SPEC.md")
-	}
-	obj, msgs := assemble(t, "SPEC.md", src)
-	if obj == nil {
-		t.Fatal(msgs)
-	}
-	if s := obj.Symbols[0]; s.Name != "count_spaces" || !s.Global || s.Size != obj.Sections[s.Section].Size {
-		t.Errorf("the function is %+v", s)
+	for heading, name := range map[string]string{"**The syntax on x86-64.**": "SPEC.md", "**The syntax on arm64.**": "arm64/SPEC.md"} {
+		_, text, ok := strings.Cut(string(spec), heading)
+		if !ok {
+			t.Fatalf("%s is not in SPEC.md", heading)
+		}
+		_, text, _ = strings.Cut(text, "\n```\n")
+		src, _, ok := strings.Cut(text, "```\n")
+		if !ok {
+			t.Fatal("the example is not in SPEC.md")
+		}
+		obj, msgs := assemble(t, name, src)
+		if obj == nil {
+			t.Fatal(msgs)
+		}
+		if s := obj.Symbols[0]; s.Name != "count_spaces" || !s.Global || s.Size != obj.Sections[s.Section].Size {
+			t.Errorf("the function is %+v", s)
+		}
 	}
 }
 
@@ -627,7 +669,7 @@ func TestLimits(t *testing.T) {
 		{".bss\n.zero 64\n.zero 1", "3:1: the section .bss has more than 1 GB"},
 	} {
 		set, diags := source.NewSet(), &source.Diagnostics{}
-		obj := assembleWithin(set.Add(&source.File{Name: "x.s", Content: []byte(tt.src + "\n")}), diags, 64)
+		obj := assembleWithin(AMD64, set.Add(&source.File{Name: "x.s", Content: []byte(tt.src + "\n")}), diags, 64)
 		var msgs strings.Builder
 		if err := diags.Print(&msgs, set); err != nil {
 			t.Fatal(err)
@@ -765,9 +807,11 @@ func TestNumbers(t *testing.T) {
 	}
 }
 
-// FuzzAssemble looks for a file that makes the assembler panic.
+// FuzzAssemble looks for a file that makes the assembler panic, for either
+// processor.
 func FuzzAssemble(f *testing.F) {
-	for _, name := range append([]string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s"}, good...) {
+	mistakes := []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/odd.s"}
+	for _, name := range slices.Concat(mistakes, good, goodARM64) {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			f.Fatal(err)
@@ -779,5 +823,6 @@ func FuzzAssemble(f *testing.F) {
 			return // a small file may ask for much memory
 		}
 		assemble(t, "fuzz.s", src)
+		assemble(t, "arm64/fuzz.s", src)
 	})
 }

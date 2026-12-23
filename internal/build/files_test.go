@@ -1,12 +1,17 @@
 package build
 
 import (
+	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/native"
+	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -136,19 +141,65 @@ func TestWrongNames(t *testing.T) {
 	}
 }
 
-// TestOtherProcessor: a build for another processor has the assembly files for that one, which the assembler does not
-// know yet.
+// TestOtherProcessor: a build takes the assembly files for its own processor, and assembles them for that one.
 // covers: VR-0023 VR-3294
 func TestOtherProcessor(t *testing.T) {
-	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "seven_arm64.s": "mov x0, 7\n"})
-	set := source.NewSet()
-	var diags source.Diagnostics
-	if _, err := (&Config{Target: "linux/arm64"}).Load(dir, set, &diags); err != nil {
-		t.Fatal(err)
+	const seven = ".text\n.global seven\nseven:\n\tmov w0, 7\n\tret\n"
+	dir := asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "seven_arm64.s": seven})
+	for target, want := range map[string]struct {
+		processor string
+		code      []byte
+	}{
+		"linux/amd64": {asm.AMD64, []byte{0xb8, 7, 0, 0, 0, 0xc3}},
+		"linux/arm64": {asm.ARM64, []byte{0xe0, 0, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6}},
+	} {
+		set := source.NewSet()
+		var diags source.Diagnostics
+		pkgs, err := (&Config{Target: target}).Load(dir, set, &diags)
+		if err != nil || diags.Len() > 0 {
+			t.Fatalf("%s: %v\n%s", target, err, diagnostics(t, set, &diags))
+		}
+		pkg := pkgs[len(pkgs)-1]
+		if o := pkg.Assembly; len(o) != 1 || o[0].Processor != want.processor || !bytes.Equal(o[0].Sections[0].Data, want.code) {
+			t.Errorf("%s: the package has the assembly %+v", target, o)
+		}
+		if u := native.AsmUnit(pkg.Assembly[0]); (u.Machine == obj.ARM64) != (want.processor == asm.ARM64) {
+			t.Errorf("%s: an object file for the processor %d", target, u.Machine)
+		}
 	}
-	want := "seven_arm64.s:1:1: the assembler knows the processor amd64 alone, and seven_arm64.s is for arm64\n"
-	if got := strings.ReplaceAll(diagnostics(t, set, &diags), dir+"/", ""); got != want {
-		t.Errorf("diagnostics:\n%swant:\n%s", got, want)
+
+	// A mistake in the file for one processor is none of a build for the other.
+	dir = asmProgram(t, map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "seven_arm64.s": asmSeven})
+	for target, want := range map[string]string{
+		"linux/amd64": "",
+		"linux/arm64": "seven_arm64.s:4:6: mov: the instruction takes no name here\n",
+	} {
+		set := source.NewSet()
+		var diags source.Diagnostics
+		if _, err := (&Config{Target: target}).Load(dir, set, &diags); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.ReplaceAll(diagnostics(t, set, &diags), dir+"/", ""); got != want {
+			t.Errorf("%s: diagnostics:\n%swant:\n%s", target, got, want)
+		}
+	}
+
+	// Through C the C compiler gets it as an object file.
+	opts := Options{Dir: asmProgram(t, map[string]string{"main.vare": asmMain, "seven_arm64.s": seven}), Output: filepath.Join(t.TempDir(), "app"),
+		Backend: BackendC, Target: crossTarget, CC: os.Getenv("VAREMARA_CC_ARM64")}
+	if _, err := opts.compiler(targetOf(crossTarget, "")); err != nil {
+		t.Skip(err)
+	}
+	res, err := Build(opts)
+	if err != nil || res.Diags.Len() > 0 {
+		t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
+	}
+	runner, err := opts.FindRunner("", exec.LookPath)
+	if err != nil {
+		t.Skip(err)
+	}
+	if out, err := runner.Start(opts.Output).CombinedOutput(); err != nil || string(out) != "7\n" {
+		t.Errorf("the program for arm64 writes %q (%v), want 7", out, err)
 	}
 }
 

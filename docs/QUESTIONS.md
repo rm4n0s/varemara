@@ -8613,3 +8613,14 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **What the processor leaves open is refused** (SPEC §22.6). GNU `as` warns of it and `llvm-mc` refuses it.
 
 **If you choose otherwise.** A form is one line of the table in `internal/native/arm64/encode.go`; the tests find it by themselves.
+
+## 1407. Assembly for arm64: whose syntax (2026-12-23, step 36.2)
+
+**The question.** Step 36.2 says "the syntax of §14.3 for arm64: the registers, the kinds of address, the same directives". It does not say whether an instruction is written as Arm writes it, or in the way of §14.3 for x86-64 (`[x1 + x2*8]`, `[rel name]`, a size before the bracket).
+
+**What I chose.**
+- **The instructions are Arm's own**, a part of what GNU `as` and `llvm-mc` read: `[x1, x2, lsl #3]`, `[x1, #8]!`, `:lo12:name`. Every manual, every disassembler and every example on the net writes them so, the shifts and extensions of an operand have no form on x86-64 to copy, and the two tools can read the same lines, which is how the assembler is tested. The `#` before a number may be left out, as both tools allow it.
+- **The rest of a file is Varemara's**: comments, local labels, sections, and the directives with their sizes. So `.word` is 16 bits and `.align 8` is 8 bytes, as on x86-64. In the tools of Arm `.word` is 32 bits and `.align 3` is 8 bytes: whoever copies such a file has to look at these two.
+- **A jump that does not reach is a mistake.** GNU `as` also has none longer to write in its place.
+
+**If you choose otherwise.** The operands are read in `internal/asm/arm64.go` alone, and the runtime has three short files of assembly for arm64 so far.

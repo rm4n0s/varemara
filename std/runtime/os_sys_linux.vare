@@ -3,8 +3,10 @@ package runtime
 import "unsafe"
 
 // The layer to the system of a program that is built without C (SPEC
-// §16.6): the system calls of Linux on x86-64. The few functions that
-// cannot be said in Varemara are in sys_sys_linux_amd64.s.
+// §16.6): the system calls of Linux. The few functions that cannot be said in
+// Varemara are in sys_sys_linux_amd64.s, and in the file for arm64. Linux on
+// arm64 has only the newer form of a call where there are two (openat and no
+// open), so that form is used on both.
 
 // rawSyscall makes the system call n and returns what the kernel returns: a
 // number from -4095 to -1 is an error number with its sign changed.
@@ -423,21 +425,21 @@ func osFstat(fd int32, st *FileStat) int {
 //
 // vet:borrow path
 func osMkdir(path *byte, perm uint32) int {
-	return errnoOf(rawSyscall(SYS_mkdir, address(path), uintptr(perm), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_mkdirat, cwd(), address(path), uintptr(perm), 0, 0, 0))
 }
 
 // osRmdir removes a directory that is empty.
 //
 // vet:borrow path
 func osRmdir(path *byte) int {
-	return errnoOf(rawSyscall(SYS_rmdir, address(path), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_unlinkat, cwd(), address(path), atRemoveDir, 0, 0, 0))
 }
 
 // osUnlink removes a file that is no directory.
 //
 // vet:borrow path
 func osUnlink(path *byte) int {
-	return errnoOf(rawSyscall(SYS_unlink, address(path), 0, 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_unlinkat, cwd(), address(path), 0, 0, 0, 0))
 }
 
 // osRename gives the file at from the name to.
@@ -445,7 +447,7 @@ func osUnlink(path *byte) int {
 // vet:borrow from
 // vet:borrow to
 func osRename(from, to *byte) int {
-	return errnoOf(rawSyscall(SYS_rename, address(from), address(to), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_renameat, cwd(), address(from), cwd(), address(to), 0, 0))
 }
 
 // osSymlink makes a symbolic link at the path link that says target.
@@ -453,7 +455,7 @@ func osRename(from, to *byte) int {
 // vet:borrow target
 // vet:borrow link
 func osSymlink(target, link *byte) int {
-	return errnoOf(rawSyscall(SYS_symlink, address(target), address(link), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_symlinkat, address(target), cwd(), address(link), 0, 0, 0))
 }
 
 // osReadlink writes what the symbolic link at path says into the n bytes at
@@ -462,7 +464,7 @@ func osSymlink(target, link *byte) int {
 // vet:borrow path
 // vet:borrow buf
 func osReadlink(path, buf *byte, n int) (int, int) {
-	done, err := syscall(SYS_readlink, address(path), address(buf), uintptr(n), 0, 0, 0)
+	done, err := syscall(SYS_readlinkat, cwd(), address(path), address(buf), uintptr(n), 0, 0)
 	return done, err
 }
 
@@ -522,7 +524,7 @@ func osFsync(fd int32) int {
 //
 // vet:borrow path
 func osChmod(path *byte, mode uint32) int {
-	return errnoOf(rawSyscall(SYS_chmod, address(path), uintptr(mode), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_fchmodat, cwd(), address(path), uintptr(mode), 0, 0, 0))
 }
 
 // osFchmod is osChmod for the open file fd.

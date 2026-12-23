@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// TestMutantsScript runs scripts/mutants.sh for the first change of the assembler,
-// and checks what it prints; and that every program of cmd/mutants/programs.txt is
-// there.
+// TestMutantsScript runs scripts/mutants.sh for the first change of the writers of
+// object files and debug information, and checks what it prints; and that every program
+// of cmd/mutants/programs.txt is there.
 // covers: VR-2008 VR-2009
 func TestMutantsScript(t *testing.T) {
 	const script = "../../scripts/mutants.sh"
@@ -40,7 +40,7 @@ func TestMutantsScript(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	// (The systems without systemd-run have no limit.)
-	cmd := exec.Command(script, "internal/asm", "-sample", "100000", "-jobs", "1", "-again", "-memory", "0")
+	cmd := exec.Command(script, "internal/obj", "-sample", "100000", "-jobs", "1", "-again", "-memory", "0")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil && cmd.ProcessState.ExitCode() != 1 {
 		t.Fatalf("%v\n%s", err, stderr.String())
@@ -52,9 +52,9 @@ func TestMutantsScript(t *testing.T) {
 	// floor is asked of it.
 	for command, want := range map[string]string{
 		"true": "mutants: 1   killed: 0   alive: 1   the same program, by review: 0\nkilled: 0.0% of 1\n",
-		"grep -q '^const Undefined = -1$' internal/asm/asm.go": "mutants: 1   killed: 1   alive: 0   the same program, by review: 0\nkilled: 100.0% of 1\n",
+		"grep -q 'dwTagArray *= 0x01$' internal/obj/dwarf/abbrev.go": "mutants: 1   killed: 1   alive: 0   the same program, by review: 0\nkilled: 100.0% of 1\n",
 	} {
-		out, err := exec.Command(script, "internal/asm", "-test", command, "-sample", "100000", "-jobs", "1", "-again", "-memory", "0").Output()
+		out, err := exec.Command(script, "internal/obj", "-test", command, "-sample", "100000", "-jobs", "1", "-again", "-memory", "0").Output()
 		if err != nil || string(out) != want {
 			t.Errorf("-test %q: %v\n%s", command, err, out)
 		}

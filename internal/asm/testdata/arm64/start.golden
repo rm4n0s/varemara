@@ -1,0 +1,29 @@
+section .text: 212 bytes, align 4, code
+  0000  1d 00 80 d2 1e 00 80 d2 e0 03 40 f9 e1 23 00 91
+  0010  04 00 00 94 c8 0b 80 52 01 00 00 d4 00 00 00 00
+  0020  fd 7b bd a9 fd 03 00 91 f3 53 01 a9 f5 13 00 f9
+  0030  f3 03 00 aa 21 0c 00 8b 34 80 5f f8 c0 1b 80 52
+  0040  01 00 80 d2 02 00 82 52 63 00 80 52 44 04 80 52
+  0050  05 00 80 92 06 00 00 90 c6 00 40 f9 00 00 00 94
+  0060  1f 04 40 b1 e8 02 00 54 f5 03 00 aa 01 00 80 d2
+  0070  82 6a 61 38 82 00 00 34 a2 6a 21 38 21 04 00 91
+  0080  fc ff ff 17 42 01 80 52 a2 6a 21 38 03 00 00 90
+  0090  63 00 00 91 61 00 00 f9 00 08 80 52 21 00 80 52
+  00a0  e2 03 15 aa 63 00 40 f9 63 04 00 91 00 00 00 94
+  00b0  00 00 00 90 00 00 40 f9 00 00 13 8b 02 00 00 14
+  00c0  e0 1f 80 52 f5 13 40 f9 f3 53 41 a9 fd 7b c3 a8
+  00d0  c0 03 5f d6
+section .bss: 16 bytes, align 8
+symbol _start: .text+0x0, size 32, global
+symbol main: .text+0x20, size 180
+symbol lastArgument: .bss+0x0, size 8
+symbol count: .bss+0x8, size 8
+symbol raw_syscall6: undefined
+reloc .text+0x54: page21 lastArgument+0
+reloc .text+0x58: mem64 lastArgument+0
+reloc .text+0x5c: call26 raw_syscall6+0
+reloc .text+0x8c: page21 count+0
+reloc .text+0x90: add12 count+0
+reloc .text+0xac: call26 raw_syscall6+0
+reloc .text+0xb0: page21 count+0
+reloc .text+0xb4: mem64 count+0

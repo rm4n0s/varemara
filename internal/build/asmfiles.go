@@ -12,16 +12,13 @@ import (
 )
 
 // The assembly files of a package (SPEC §14.3): the files of its directory
-// that end in _amd64.s and belong to the build. They are assembled when the package is loaded. A
+// that end in _amd64.s or _arm64.s and belong to the build. They are assembled when the package is loaded. A
 // native program without C has their bytes in it; any other build gives them
 // to the C compiler as object files.
 
-// asmExt is the ending of an assembly file, and asmSuffix the one that says
-// for which processor it is: the only one that the assembler knows.
-const (
-	asmExt    = ".s"
-	asmSuffix = "_amd64" + asmExt
-)
+// asmExt is the ending of an assembly file. The one before it says for which
+// processor it is.
+const asmExt = ".s"
 
 // assemble assembles the files of a package. A mistake in one is a
 // diagnostic.
@@ -34,14 +31,10 @@ func (ld *loader) assemble(files []fileKey) ([]*asm.Object, error) {
 		}
 		ld.set.Add(file)
 		if endings, _ := readEndings(strings.TrimSuffix(filepath.Base(key.name), asmExt)); endings[endingProcessor] == "" {
-			ld.diags.Add(file.Pos(0), "the name of an assembly file says for which processor it is: %s does not end in %s", filepath.Base(key.name), asmSuffix)
+			ld.diags.Add(file.Pos(0), "the name of an assembly file says for which processor it is: %s does not end in _%s%s", filepath.Base(key.name), ld.target.Processor, asmExt)
 			continue
 		}
-		if !strings.HasSuffix(key.name, asmSuffix) {
-			ld.diags.Add(file.Pos(0), "the assembler knows the processor amd64 alone, and %s is for %s", filepath.Base(key.name), ld.target.Processor)
-			continue
-		}
-		objects = append(objects, asm.Assemble(file, ld.diags))
+		objects = append(objects, asm.AssembleFor(ld.target.Processor, file, ld.diags))
 	}
 	return objects, nil
 }

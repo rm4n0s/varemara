@@ -1,0 +1,82 @@
+arm64/mistakes.s:4:2: unknown instruction frob
+arm64/mistakes.s:5:2: unknown instruction syscall
+arm64/mistakes.s:6:10: mov: the registers have different sizes
+arm64/mistakes.s:7:6: mov: the instruction takes no name here
+arm64/mistakes.s:8:10: mov: the number does not fit in the register
+arm64/mistakes.s:9:10: mov: no single instruction makes the number: write movz and movk, or load it
+arm64/mistakes.s:10:14: add: the number has 12 bits, or 12 bits with 12 zeros behind them
+arm64/mistakes.s:12:14: add: the number 18446744073709551615 does not fit
+arm64/mistakes.s:13:14: and: the bits of the number are no run of ones that repeats, which is all that the instruction can write
+arm64/mistakes.s:14:11: fmov: the instruction has the floats of 16 to 31 sixteenths times a power of two from 1/8 to 16, and no others
+arm64/mistakes.s:15:11: invalid number 1.2.3
+arm64/mistakes.s:16:10: the number 5000000000000000000000 does not fit in 64 bits
+arm64/mistakes.s:17:11: the base of an address is a register of 64 bits or sp, not w1
+arm64/mistakes.s:18:10: ldr: the base of an address is a register of 64 bits or sp
+arm64/mistakes.s:19:11: the base of an address is a register of 64 bits or sp, not d1
+arm64/mistakes.s:20:11: unexpected 5 in an address, expected a register
+arm64/mistakes.s:21:11: unexpected name in an address, expected a register
+arm64/mistakes.s:22:13: unexpected end of the line in an address, expected ]
+arm64/mistakes.s:24:10: ldr: the distance is from -256 to 255, or a multiple of 8 up to 32760
+arm64/mistakes.s:25:10: ldr: the distance is from -256 to 255
+arm64/mistakes.s:26:17: a distance behind an address stands behind a register alone: [x1], #8
+arm64/mistakes.s:27:18: a distance behind an address stands behind a register alone: [x1], #8
+arm64/mistakes.s:28:26: a distance behind an address stands behind a register alone: [x1], #8
+arm64/mistakes.s:29:15: the index of an address is an integer register, not d2
+arm64/mistakes.s:30:15: the index is a register of 64 bits, or of 32 with uxtw or sxtw
+arm64/mistakes.s:31:15: the index is a register of 64 bits, or of 32 with uxtw or sxtw
+arm64/mistakes.s:32:15: the index is a register of 64 bits, or of 32 with uxtw or sxtw
+arm64/mistakes.s:33:19: unexpected 3 in an address, expected lsl, uxtw, sxtw or sxtx
+arm64/mistakes.s:34:19: unexpected x3 in an address, expected lsl, uxtw, sxtw or sxtx
+arm64/mistakes.s:35:22: unexpected ], expected an operand
+arm64/mistakes.s:36:10: ldr: the index is shifted by 0 or 3 bits
+arm64/mistakes.s:37:23: unexpected x3, expected an operand
+arm64/mistakes.s:38:15: unexpected main in an address, expected a register, a number or :lo12:
+arm64/mistakes.s:39:15: the distance of an address is an integer
+arm64/mistakes.s:40:10: ldr: a distance cannot be added to the label main of the same section
+arm64/mistakes.s:41:10: ldr: the instruction takes no name here
+arm64/mistakes.s:42:22: the number behind lsl is from 0 to 63
+arm64/mistakes.s:43:22: the number behind lsl is from 0 to 63
+arm64/mistakes.s:44:14: unexpected :, the low bits of an address are :lo12:name
+arm64/mistakes.s:45:20: unexpected 5 after :lo12:, expected a name
+arm64/mistakes.s:46:20: unexpected x3 after :lo12:, expected a name
+arm64/mistakes.s:47:14: unexpected :, the low bits of an address are :lo12:name
+arm64/mistakes.s:48:14: undefined: .nowhere
+arm64/mistakes.s:49:14: an instruction takes no string
+arm64/mistakes.s:50:13: unexpected x2 after an operand
+arm64/mistakes.s:51:13: unexpected end of the line, expected an operand
+arm64/mistakes.s:52:2: add: an operand is missing
+arm64/mistakes.s:53:10: adr: a label of the same section is expected
+arm64/mistakes.s:54:11: undefined: .nowhere
+arm64/mistakes.s:55:4: undefined: .nowhere
+arm64/mistakes.s:56:4: b: a distance cannot be added to the label main of the same section
+arm64/mistakes.s:57:4: b: the instruction takes no register of 64 bits here
+arm64/mistakes.s:58:5: bl: the instruction takes no memory here
+arm64/mistakes.s:59:10: cbz: a label of the same section is expected
+arm64/mistakes.s:60:7: b.ne: a label of the same section is expected
+arm64/mistakes.s:61:2: unknown instruction b.xx
+arm64/mistakes.s:62:10: tbz: the number is from 0 to 31
+arm64/mistakes.s:63:19: csel: a condition is expected
+arm64/mistakes.s:64:6: dmb: a barrier is expected: ish, ishld, ishst or sy
+arm64/mistakes.s:65:6: svc: the number is from 0 to 65535
+arm64/mistakes.s:66:17: illegal character ';'
+arm64/mistakes.s:67:14: illegal character '$'
+arm64/mistakes.s:68:15: unexpected x2, expected an operand
+arm64/mistakes.s:69:2: unexpected !, expected a label, a directive or an instruction
+arm64/mistakes.s:70:2: unexpected 5, expected a label, a directive or an instruction
+arm64/mistakes.s:71:1: x3 is a register and cannot be a label
+arm64/mistakes.s:72:1: sp is a register and cannot be a label
+arm64/mistakes.s:73:1: eq is a condition and cannot be a label
+arm64/mistakes.s:74:1: ish is a barrier and cannot be a label
+arm64/mistakes.s:75:1: lsl is a shift or an extension and cannot be a label
+arm64/mistakes.s:77:1: d0 is a register and cannot be a label
+arm64/mistakes.s:78:1: the label main is defined twice, first on line 3
+arm64/mistakes.s:79:2: unknown directive .code32
+arm64/mistakes.s:80:2: unknown directive .code64
+arm64/mistakes.s:81:8: unexpected #, expected an operand
+arm64/mistakes.s:82:8: x0 is a register and cannot be a name
+arm64/mistakes.s:83:10: x0 is a register and cannot be a name
+arm64/mistakes.s:86:2: an instruction stands at a multiple of 4 bytes: an .align 4 is missing before it
+arm64/mistakes.s:91:1: a jump to main.away does not reach it: it is too far away, or stands at no multiple of 4
+arm64/mistakes.s:93:2: tbnz: the instruction does not reach the label: it is too far away, or stands at no multiple of 4
+arm64/mistakes.s:96:2: an instruction in .rodata: a .text is missing before it
+arm64/mistakes.s:98:8: unexpected 1.5, expected an operand

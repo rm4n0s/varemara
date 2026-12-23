@@ -2,108 +2,37 @@ package arm64
 
 import (
 	"encoding/binary"
-	"math"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/native/fix"
 )
 
 // FixKind says which bits of an instruction, or of data, wait for the address of
-// a symbol. Each is a relocation of the ELF supplement for arm64.
-type FixKind uint8
+// a symbol.
+type FixKind = fix.Kind
 
+// The kinds of this processor.
 const (
-	// Abs64 is the address plus the addend, in 64 bits of data.
-	Abs64 FixKind = iota
-	// Abs32 is the same in 32 bits, which it must fit without a sign.
-	Abs32
-	// Call26 is the distance of a bl in instructions, in its low 26 bits. It
-	// reaches 128 MB.
-	Call26
-	// Jump26 is the same of a b.
-	Jump26
-	// Page21 is the distance of an adrp in pages of 4096 bytes: 21 bits, of
-	// which the two low ones stand in the bits 29 and 30. It reaches 4 GB.
-	Page21
-	// Add12 is the low 12 bits of the address, in the number of an add.
-	Add12
-	// Mem8 is the low 12 bits of the address in a load or a store of 8 bits.
-	Mem8
-	// Mem16 is the same for 16 bits: the address is a multiple of the size.
-	Mem16
-	// Mem32 is the same for 32 bits.
-	Mem32
-	// Mem64 is the same for 64 bits.
-	Mem64
-	// Mem128 is the same for 128 bits.
-	Mem128
+	Abs64  = fix.Abs64
+	Abs32  = fix.Abs32
+	Call26 = fix.Call26
+	Jump26 = fix.Jump26
+	Page21 = fix.Page21
+	Add12  = fix.Add12
+	Mem8   = fix.Mem8
+	Mem16  = fix.Mem16
+	Mem32  = fix.Mem32
+	Mem64  = fix.Mem64
+	Mem128 = fix.Mem128
 )
 
-// Size returns the number of bytes that a fixup of this kind changes.
-func (k FixKind) Size() int {
-	if k == Abs64 {
-		return 8
-	}
-	return 4
-}
-
-// Fixup is a place in the code whose bits are zero until the address of a
-// symbol is known. Its meaning is that of a relocation of ELF, whose addend is
-// the same number.
-type Fixup struct {
-	Offset int32 // of the instruction
-	Kind   FixKind
-	Sym    int32 // the number that the caller gave the symbol
-	Addend int64
-}
-
-// Apply fills the place of f in code in, where place is the address that the
-// byte at f.Offset will have and target is the address of the symbol. It
-// reports false, and changes nothing, when the distance or the address does not
-// fit.
-func (f Fixup) Apply(code []byte, place, target uint64) bool {
-	v := target + uint64(f.Addend)
-	at := code[f.Offset:]
-	var bits uint32
-	switch f.Kind {
-	case Abs64:
-		binary.LittleEndian.PutUint64(at, v)
-		return true
-	case Abs32:
-		if v > math.MaxUint32 {
-			return false
-		}
-		bits = uint32(v)
-	case Call26, Jump26:
-		d := int64(v - place)
-		if d&3 != 0 || !signedFits(d>>2, 26) {
-			return false
-		}
-		bits = uint32(d>>2) & (1<<26 - 1)
-	case Page21:
-		d := int64(v>>12) - int64(place>>12)
-		if !signedFits(d, 21) {
-			return false
-		}
-		bits = adrBits(d)
-	case Add12:
-		bits = uint32(v) & 0xfff << 10
-	default:
-		scale := uint32(f.Kind - Mem8)
-		low := uint32(v) & 0xfff
-		if low&(1<<scale-1) != 0 {
-			return false
-		}
-		bits = low >> scale << 10
-	}
-	binary.LittleEndian.PutUint32(at, binary.LittleEndian.Uint32(at)|bits)
-	return true
-}
+// Fixup is a place in the code whose bits are zero until the address of a symbol
+// is known.
+type Fixup = fix.Fixup
 
 // signedFits reports whether v is a number of that many bits with a sign.
-func signedFits(v int64, bits uint) bool { return v >= -1<<(bits-1) && v < 1<<(bits-1) }
-
-// adrBits returns the 21 bits of an adr or an adrp in their places.
-func adrBits(d int64) uint32 { return uint32(d)&3<<29 | uint32(d>>2)&(1<<19-1)<<5 }
+func signedFits(v int64, bits uint) bool { return fix.Fits(v, bits) }
 
 // Label is a place in the code of one Buf, made by NewLabel. The zero Label is
 // none.
@@ -198,7 +127,7 @@ func distance(op uint32, d int64) (uint32, bool) {
 	words := d >> 2
 	switch {
 	case op&0x1f000000 == 0x10000000: // adr, which counts bytes
-		return adrBits(d), signedFits(d, 21)
+		return fix.AdrBits(d), signedFits(d, 21)
 	case d&3 != 0:
 		return 0, false // data in the code: no jump reaches it
 	case op&0x7c000000 == 0x14000000: // b, bl

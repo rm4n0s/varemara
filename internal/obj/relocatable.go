@@ -24,6 +24,7 @@ const (
 // before it is written. Sections and symbols are named by their positions in
 // the slices.
 type Unit struct {
+	Machine  Machine
 	Sections []UnitSection
 	Symbols  []UnitSymbol
 	Relocs   []Reloc
@@ -65,9 +66,25 @@ const (
 	RelocPLT32                  // the same for a call or a jump, which may go to a function of a shared library
 	RelocAbs64                  // 64 bits: the address
 	RelocAbs32                  // 32 bits: the address, which must fit without a sign
+
+	// Those of the instructions of arm64 (relocarm64.go).
+	RelocCall26
+	RelocJump26
+	RelocPage21
+	RelocAdd12
+	RelocMem8
+	RelocMem16
+	RelocMem32
+	RelocMem64
+	RelocMem128
 )
 
-var relocTypes = [...]uint64{RelocPC32: 2, RelocPLT32: 4, RelocAbs64: 1, RelocAbs32: 10}
+// relocTypes has the number of each kind for each processor, 0 for one that it
+// has not.
+var relocTypes = [...][RelocMem128 + 1]uint64{
+	AMD64: {RelocPC32: 2, RelocPLT32: 4, RelocAbs64: 1, RelocAbs32: 10},
+	ARM64: relocsARM64,
+}
 
 // A Reloc is a place in a section that the linker fills in, with the address
 // of a symbol and Addend.
@@ -79,7 +96,7 @@ type Reloc struct {
 	Addend  int64
 }
 
-// WriteObject writes the unit as a relocatable ELF file for x86-64, which the
+// WriteObject writes the unit as a relocatable ELF file for its processor, which the
 // linker of any C compiler reads (SPEC §16.4). It has a section that says that
 // the stack need not be code (.note.GNU-stack).
 //
@@ -89,7 +106,7 @@ func WriteObject(w io.Writer, u *Unit) error {
 	var heads, names strtab
 	heads.add("")
 	names.add("")
-	f.ehdr(header{kind: etRel})
+	f.ehdr(header{kind: etRel, machine: u.Machine})
 
 	// Section i of the unit is section i+1 of the file.
 	list := []section{{}}
@@ -175,7 +192,7 @@ func WriteObject(w io.Writer, u *Unit) error {
 		head := section{name: heads.add(".rela" + u.Sections[i].Name), kind: shtRela, flags: shfInfo, offset: f.len(), size: uint64(len(relocs)) * relaSize, link: symtabIndex, info: uint32(i + 1), align: 8, entry: relaSize}
 		for _, r := range relocs {
 			f.u64(r.Offset)
-			f.u64(number[r.Symbol]<<32 | relocTypes[r.Kind])
+			f.u64(number[r.Symbol]<<32 | relocTypes[u.Machine][r.Kind])
 			f.u64(uint64(r.Addend))
 		}
 		list = append(list, head)

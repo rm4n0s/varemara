@@ -148,9 +148,16 @@ func osExecutable(path *byte) int {
 	return errnoOf(rawSyscall(SYS_faccessat2, cwd(), address(path), accessExecute, atEaccess, 0, 0))
 }
 
+// osPoll waits for ms milliseconds, or without an end when ms is negative.
+//
 // vet:borrow fds
 func osPoll(fds *PollFD, n int, ms int32) (int, int) {
-	done := rawSyscall(SYS_poll, uintptr(unsafe.Pointer(fds)), uintptr(n), uintptr(ms), 0, 0, 0)
+	ts := timespec{sec: int64(ms / 1000), nsec: int64(ms%1000) * 1000000}
+	limit := uintptr(unsafe.Pointer(&ts))
+	if ms < 0 {
+		limit = 0
+	}
+	done := rawSyscall(SYS_ppoll, uintptr(unsafe.Pointer(fds)), uintptr(n), limit, 0, 0, 0)
 	if e := errnoOf(done); e != 0 {
 		return 0, e
 	}
@@ -186,16 +193,12 @@ func osUname(name *utsname) int {
 // vet:borrow from
 // vet:borrow to
 func osLink(from, to *byte) int {
-	return errnoOf(rawSyscall(SYS_link, address(from), address(to), 0, 0, 0, 0))
+	return errnoOf(rawSyscall(SYS_linkat, cwd(), address(from), cwd(), address(to), 0, 0))
 }
 
 // vet:borrow path
 func osChown(path *byte, uid, gid int32, follow bool) int {
-	call := uintptr(SYS_chown)
-	if !follow {
-		call = SYS_lchown
-	}
-	return errnoOf(rawSyscall(call, address(path), uintptr(uid), uintptr(gid), 0, 0, 0))
+	return osFchownat(atFdCwd, path, uid, gid, follow)
 }
 
 func osFchown(fd, uid, gid int32) int {

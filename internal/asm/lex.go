@@ -2,6 +2,7 @@ package asm
 
 import (
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/rm4n0s/varemara/internal/source"
@@ -15,7 +16,8 @@ const (
 	tokName                  // a mnemonic, a register, a label or a directive
 	tokInt                   // a number
 	tokString                // a string
-	tokPunct                 // one of : , [ ] + - *
+	tokPunct                 // one of : , [ ] + - *, and for arm64 # and !
+	tokFloat                 // a number with a point, for arm64
 )
 
 // token is one token of a .s file. text is as the source has it, but for a
@@ -24,7 +26,8 @@ type token struct {
 	kind tokKind
 	off  int // the offset in the file
 	text string
-	num  uint64 // of a tokInt
+	num  uint64  // of a tokInt
+	real float64 // of a tokFloat
 }
 
 // String returns the token as a diagnostic names it after "unexpected".
@@ -45,6 +48,7 @@ type lexer struct {
 	src   []byte
 	diags *source.Diagnostics
 	off   int
+	arm64 bool // the file is for arm64
 }
 
 // isNameStart reports whether c can start a name.
@@ -113,6 +117,14 @@ func (l *lexer) token(c byte) (t token, msg string) {
 			l.off++
 		}
 		text := string(l.src[start:l.off])
+		if l.arm64 && strings.Contains(text, ".") {
+			f, err := strconv.ParseFloat(text, 64)
+			if err != nil {
+				return t, "invalid number " + text
+			}
+			t.kind, t.real = tokFloat, f
+			break
+		}
 		n, err := strconv.ParseUint(text, 0, 64)
 		if err != nil {
 			if n != 0 { // the largest number stands for one that is too large
@@ -141,7 +153,7 @@ func (l *lexer) token(c byte) (t token, msg string) {
 		}
 		t.text = text
 		return t, ""
-	case c == ':' || c == ',' || c == '[' || c == ']' || c == '+' || c == '-' || c == '*':
+	case c == ':' || c == ',' || c == '[' || c == ']' || c == '+' || c == '-' || c == '*', l.arm64 && (c == '#' || c == '!'):
 		t.kind = tokPunct
 		l.off++
 	default:

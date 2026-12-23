@@ -60,26 +60,25 @@ A change that nothing a program does can show, with the reason, as a person has 
 |---|---|---|
 | `internal/asm/asm.go#1` | `1 to 2` | a name for a number that no section has: everything compares with the name |
 | `internal/asm/asm.go#7` | `30 to 29` | `Assemble` alone uses it, and a test would need a section of half a gigabyte; the limit itself is tested through `assembleWithin` |
-| `internal/asm/asm.go#77` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
-| `internal/asm/asm.go#99` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#105` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#109` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
-| `internal/asm/asm.go#116` | `the condition is true` | a label of .bss is bound in a buffer that has no instructions: nothing jumps to it there |
-| `internal/asm/asm.go#230` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#254` | `1 to 2` | the number of bytes is above the limit in both, so `room` refuses it |
-| `internal/asm/asm.go#300` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#307` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/asm.go#334` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#340` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#78` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
+| `internal/asm/asm.go#100` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#106` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#110` | `1 to 2` | the number is only asked for being below 0, until the symbol has one |
+| `internal/asm/asm.go#237` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#260` | `1 to 2` | the number of bytes is above the limit in both, so `room` refuses it |
+| `internal/asm/asm.go#302` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#309` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/asm.go#337` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
 | `internal/asm/asm.go#343` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#352` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/parse.go#13` | `the condition is true` | after the end of a line the parser reads no other token of it |
-| `internal/asm/parse.go#183` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/parse.go#188` | `0 to 1` | the value stands beside a false, and no caller reads it then |
-| `internal/asm/parse.go#247` | `0 to 1` | the distance is written before the operand is returned |
-| `internal/asm/parse.go#288` | `returns zero values` | the values are the zero values already |
-| `internal/asm/parse.go#354` | `returns zero values` | the values are the zero values already |
-| `internal/asm/parse.go#357` | `returns zero values` | the values are the zero values already |
+| `internal/asm/asm.go#346` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#355` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/parse.go#15` | `the condition is true` | after the end of a line the parser reads no other token of it |
+| `internal/asm/parse.go#196` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/parse.go#201` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `internal/asm/parse.go#260` | `0 to 1` | the distance is written before the operand is returned |
+| `internal/asm/parse.go#301` | `returns zero values` | the values are the zero values already |
+| `internal/asm/parse.go#367` | `returns zero values` | the values are the zero values already |
+| `internal/asm/parse.go#370` | `returns zero values` | the values are the zero values already |
 | `internal/cgen/asan.go#66` | `2 to 3` | Each entry of the table has two texts and nobody asks for a third one |
 | `internal/cgen/cgen.go#44` | `the condition is true` | Every line that linef writes stands in the body of a function, where g.locals is set |
 | `internal/cgen/cgen.go#58` | `the condition is true` | A line that only opens or closes a block has no expression, so no excuse waits for it and excuses returns nothing |
@@ -227,27 +226,27 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/code32.go#174` | `returns zero values` | The value is the zero value already |
 | `internal/native/amd64/code32.go#194` | `0 to 1` | The number of bytes behind the operand moves an address that is relative to the instruction, which 32-bit code does not have |
 | `internal/native/amd64/code32.go#195` | `returns zero values` | The value is the zero value already |
-| `internal/native/amd64/enc.go#31` | `without the statement` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#32` | `0 to 1` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#36` | `1 to 2` | The place is only asked for being below 0, until the label has one |
-| `internal/native/amd64/enc.go#67` | `without the statement` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#68` | `-- to ++` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#72` | `without the statement` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#73` | `0 to 1` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#74` | `the condition is true` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#77` | `> to >=` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#138` | `the condition is true` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
-| `internal/native/amd64/enc.go#190` | `1 to 2` | No other flag has the bit 14 of an opcode |
-| `internal/native/amd64/enc.go#193` | `13 to 14` | No other flag has the bit 14 of an opcode |
-| `internal/native/amd64/enc.go#210` | `9 to 10` | The largest width is 8, so nobody asks for the element behind it |
-| `internal/native/amd64/enc.go#221` | `9 to 10` | The largest width is 8, so nobody asks for the element behind it |
-| `internal/native/amd64/enc.go#356` | `the condition is false` | No instruction that has a register in its opcode has the byte 0F before it |
-| `internal/native/amd64/enc.go#360` | `without the statement` | No instruction that has a register in its opcode has the byte 0F before it |
-| `internal/native/amd64/enc.go#361` | `0x0f to 16` | No instruction that has a register in its opcode has the byte 0F before it |
-| `internal/native/amd64/enc.go#362` | `0x0f to 14` | No instruction that has a register in its opcode has the byte 0F before it |
-| `internal/native/amd64/enc.go#395` | `the condition is true` | The address of a symbol has no register, so there is no bit to add |
-| `internal/native/amd64/enc.go#398` | `< to <=` | The address of a symbol has no register, so there is no bit to add |
-| `internal/native/amd64/enc.go#399` | `0 to 1` | The address of a symbol has no register, so there is no bit to add |
+| `internal/native/amd64/enc.go#8` | `without the statement` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#9` | `0 to 1` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#13` | `1 to 2` | The place is only asked for being below 0, until the label has one |
+| `internal/native/amd64/enc.go#44` | `without the statement` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#45` | `-- to ++` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#49` | `without the statement` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#50` | `0 to 1` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#51` | `the condition is true` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#54` | `> to >=` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#115` | `the condition is true` | The number only spares FinishLabels the walk over the labels, which finds a jump without a target by itself; it is never too low here |
+| `internal/native/amd64/enc.go#167` | `1 to 2` | No other flag has the bit 14 of an opcode |
+| `internal/native/amd64/enc.go#170` | `13 to 14` | No other flag has the bit 14 of an opcode |
+| `internal/native/amd64/enc.go#187` | `9 to 10` | The largest width is 8, so nobody asks for the element behind it |
+| `internal/native/amd64/enc.go#198` | `9 to 10` | The largest width is 8, so nobody asks for the element behind it |
+| `internal/native/amd64/enc.go#333` | `the condition is false` | No instruction that has a register in its opcode has the byte 0F before it |
+| `internal/native/amd64/enc.go#337` | `without the statement` | No instruction that has a register in its opcode has the byte 0F before it |
+| `internal/native/amd64/enc.go#338` | `0x0f to 16` | No instruction that has a register in its opcode has the byte 0F before it |
+| `internal/native/amd64/enc.go#339` | `0x0f to 14` | No instruction that has a register in its opcode has the byte 0F before it |
+| `internal/native/amd64/enc.go#372` | `the condition is true` | The address of a symbol has no register, so there is no bit to add |
+| `internal/native/amd64/enc.go#375` | `< to <=` | The address of a symbol has no register, so there is no bit to add |
+| `internal/native/amd64/enc.go#376` | `0 to 1` | The address of a symbol has no register, so there is no bit to add |
 | `internal/native/amd64/encode.go#96` | `4 to 5` | No instruction has more than four operands |
 | `internal/native/amd64/encode.go#231` | `without the statement` | An address of a symbol has no index, so the next statement goes on too |
 | `internal/native/amd64/encode.go#258` | `returns zero values` | The value is the zero value already |
@@ -548,8 +547,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/native.go#260` | `without the statement` | A start value that is nil has nothing to write |
 | `internal/native/object.go#6` | `the condition is false` | Without an entry the code that asks the processor is always the same, and it has no mistake |
 | `internal/native/object.go#8` | `returns zero values` | Without an entry the code that asks the processor is always the same, and it has no mistake |
-| `internal/native/object.go#50` | `returns zero values` | The values are the zero values already |
-| `internal/native/object.go#90` | `the condition is true` | A symbol of no section has the number -1 in both, no offset and no size |
+| `internal/native/object.go#101` | `the condition is true` | A symbol of no section has the number -1 in both, no offset and no size |
 | `internal/native/unit.go#1` | `64 to 65` | How the functions are divided into units changes no byte of the program |
 | `internal/native/unit.go#2` | `64 to 63` | How the functions are divided into units changes no byte of the program |
 | `internal/native/unit.go#4` | `without the statement` | With debug information the next lines give the generator new notes, and without it no unit has any |
@@ -560,8 +558,8 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/obj/elf.go#54` | `the condition is true` | The places in a file only grow, so there are 0 or more bytes to add, and 0 bytes change nothing |
 | `internal/obj/elf.go#57` | `> to >=` | When nothing is missing, 0 bytes are added |
 | `internal/obj/elf.go#91` | `0 to 1` | The number of segments is 0 in an object file and 4 or 5 in an executable, never 1 |
-| `internal/obj/exe.go#50` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
-| `internal/obj/exe.go#78` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
+| `internal/obj/exe.go#57` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
+| `internal/obj/exe.go#85` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
 | `internal/obj/relocatable.go#12` | `1 to 2` | A name for a number that no section has: everything compares with the name |
 | `check/c/calls.go#106` | `the condition is false` | the result was compared with the variable that it goes to, and that one with the same type of the lowered form |
 | `check/c/calls.go#108` | `without the statement` | the result was compared with the variable that it goes to, and that one with the same type of the lowered form |

@@ -43,7 +43,7 @@ add x, x, x, uxtx              96 b886f48ea56e6adc  add x1, x2, x3, uxtx #1 8b23
 add x, x, x, sxtx              96 9eb1db26e2905cff  add x1, x2, x3, sxtx #1 8b23e441
 add x, x, imm                 155 d7b6cf4115d77b92  add x1, x2, #1 91000441
 add x, x, imm, lsl            130 54db31812e164840  add x1, x2, #1, lsl #0 91000441
-add x, x, lo12                 64 a636996384e4de86  add x1, x2, :lo12:sym1 91000041
+add x, x, lo12                 64 f9cb988c6dc30bc0  add x1, x2, :lo12:sym1 91000041
 add x, sp, w, uxtb             66 307769e260c084b9  add x1, sp, w3, uxtb #1 8b2307e1
 add x, sp, w, uxth             66 f5e4ac9a76623092  add x1, sp, w3, uxth #1 8b2327e1
 add x, sp, w, uxtw             66 3829849487ae434c  add x1, sp, w3, uxtw #1 8b2347e1
@@ -56,7 +56,7 @@ add x, sp, x, uxtx             66 de1b45a734475a6b  add x1, sp, x3, uxtx #1 8b23
 add x, sp, x, sxtx             66 f39dc094f828bf96  add x1, sp, x3, sxtx #1 8b23e7e1
 add x, sp, imm                125 f47d3e2cc86cc4ad  add x1, sp, #1 910007e1
 add x, sp, imm, lsl           100 e428e35bdb6e7390  add x1, sp, #1, lsl #0 910007e1
-add x, sp, lo12                34 681e9fe7850cd000  add x1, sp, :lo12:sym1 910003e1
+add x, sp, lo12                34 5843518daa9704b9  add x1, sp, :lo12:sym1 910003e1
 add wsp, w, w                  62 a3418365642b8b6a  add wsp, w2, w3 0b23405f
 add wsp, w, w, lsl             66 4c11ade04889c7b5  add wsp, w2, w3, lsl #0 0b23405f
 add wsp, w, w, uxtb            66 82344f0378988adb  add wsp, w2, w3, uxtb #1 0b23045f
@@ -89,7 +89,7 @@ add sp, x, x, uxtx             66 a74380263ffebeb3  add sp, x2, x3, uxtx #1 8b23
 add sp, x, x, sxtx             66 5247178086f998f3  add sp, x2, x3, sxtx #1 8b23e45f
 add sp, x, imm                125 41d2c9ba601d4e8c  add sp, x2, #1 9100045f
 add sp, x, imm, lsl           100 9bf48f4d22a4f497  add sp, x2, #1, lsl #0 9100045f
-add sp, x, lo12                34 5a8b54fcdbbbf426  add sp, x2, :lo12:sym1 9100005f
+add sp, x, lo12                34 05923514162cc32e  add sp, x2, :lo12:sym1 9100005f
 add sp, sp, w, uxtb            36 92ed1923a6e30258  add sp, sp, w3, uxtb #1 8b2307ff
 add sp, sp, w, uxth            36 0fb3c7e0365749b6  add sp, sp, w3, uxth #1 8b2327ff
 add sp, sp, w, uxtw            36 5292b9f4229b2728  add sp, sp, w3, uxtw #1 8b2347ff
@@ -102,7 +102,7 @@ add sp, sp, x, uxtx            36 a9ce9b42eedabf59  add sp, sp, x3, uxtx #1 8b23
 add sp, sp, x, sxtx            36 06ca832972b1d505  add sp, sp, x3, sxtx #1 8b23e7ff
 add sp, sp, imm                95 c505f8c17e9ed867  add sp, sp, #1 910007ff
 add sp, sp, imm, lsl           70 fdf7682b76006ff0  add sp, sp, #1, lsl #0 910007ff
-add sp, sp, lo12                4 4b18317e16a6591e  add sp, sp, :lo12:sym1 910003ff
+add sp, sp, lo12                4 72a31b769b140079  add sp, sp, :lo12:sym1 910003ff
 adds w, w, w                   94 e042aabbcf286674  adds w1, w2, w3 2b030041
 adds w, w, w, lsl             125 4051a394e404b46f  adds w1, w2, w3, lsl #0 2b030041
 adds w, w, w, lsr             125 f76af4544477d91e  adds w1, w2, w3, lsr #1 2b430441
@@ -151,7 +151,7 @@ adds x, sp, x, uxtx            67 868d878d9b01db13  adds x1, sp, x3, uxtx #1 ab2
 adds x, sp, x, sxtx            67 91679d40ca498045  adds x1, sp, x3, sxtx #1 ab23e7e1
 adds x, sp, imm               126 e146cf365ffd0f1d  adds x1, sp, #1 b10007e1
 adds x, sp, imm, lsl          101 0b165e296b739c8b  adds x1, sp, #1, lsl #0 b10007e1
-adrp x, sym                    35 0acd9ec085b6b698  adrp x1, sym1 90000001
+adrp x, sym                    35 194ec1cf774f7b02  adrp x1, sym1 90000001
 and w, w, w                    94 7da2bfd810ce8b56  and w1, w2, w3 0a030041
 and w, w, w, lsl              125 8384e3b8386c1ec8  and w1, w2, w3, lsl #0 0a030041
 and w, w, w, lsr              125 8453820ce27720bc  and w1, w2, w3, lsr #1 0a430441
@@ -182,7 +182,7 @@ asr w, w, w                    94 c654cf001b536c71  asr w1, w2, w3 1ac32841
 asr w, w, imm                  75 44f521089ca9058e  asr w1, w2, #1 13017c41
 asr x, x, x                    94 bca8f832f6bea540  asr x1, x2, x3 9ac32841
 asr x, x, imm                  78 360fa03c1fb8a0ea  asr x1, x2, #1 9341fc41
-b sym                           4 5d4c96598a80cf2b  b sym1 14000000
+b sym                           4 242900d8b44d9d96  b sym1 14000000
 bfi w, w, imm, imm             86 b77e9f6536abaee0  bfi w1, w2, #1, #1 331f0041
 bfi x, x, imm, imm             92 914f6b1358794bee  bfi x1, x2, #1, #1 b37f0041
 bfxil w, w, imm, imm           86 ffddfd2e79dcc022  bfxil w1, w2, #1, #1 33010441
@@ -207,7 +207,7 @@ bics x, x, x, lsl             157 53413400d77fbf60  bics x1, x2, x3, lsl #0 ea23
 bics x, x, x, lsr             157 8c891a0472eca2c5  bics x1, x2, x3, lsr #1 ea630441
 bics x, x, x, asr             157 7cabf78f5b2c56dc  bics x1, x2, x3, asr #1 eaa30441
 bics x, x, x, ror             157 6fa24982954ccbea  bics x1, x2, x3, ror #1 eae30441
-bl sym                          4 089190416beedba2  bl sym1 94000000
+bl sym                          4 f61cbb37ae0813e0  bl sym1 94000000
 blr x                          32 c54ccb5573d2a3ce  blr x1 d63f0020
 br x                           32 22acee99318286fc  br x1 d61f0020
 brk imm                        51 1918e4b4df7fa0d8  brk #1 d4200020
@@ -429,7 +429,7 @@ ldr w, [x, x]                 126 f8abcbe4b82afbe8  ldr w1, [x5, x6] b86668a1
 ldr w, [x, w, uxtw]           126 4b6d5a63980f8314  ldr w1, [x5, w6, uxtw] b86648a1
 ldr w, [x, w, sxtw]           126 cb26e6dae84658f5  ldr w1, [x5, w6, sxtw] b866c8a1
 ldr w, [x, x, sxtx]           126 4e0aec3ab69e0b6d  ldr w1, [x5, x6, sxtx] b866e8a1
-ldr w, [x, lo12]               65 d9af614db9023d6b  ldr w1, [x5, :lo12:sym1] b94000a1
+ldr w, [x, lo12]               65 7bbcde87634ccac0  ldr w1, [x5, :lo12:sym1] b94000a1
 ldr x, [x, imm]               226 caa134691dcb7291  ldr x1, [x5] f94000a1
 ldr x, [x, imm]!              172 29209d5a9b1f7a23  ldr x1, [x5, #16]! f8410ca1
 ldr x, [x], imm               172 c08294d453983224  ldr x1, [x5], #16 f84104a1
@@ -437,7 +437,7 @@ ldr x, [x, x]                 126 fd74054feacd6bb2  ldr x1, [x5, x6] f86668a1
 ldr x, [x, w, uxtw]           126 1e7ab58b69ce2c5d  ldr x1, [x5, w6, uxtw] f86648a1
 ldr x, [x, w, sxtw]           126 2809d691a52582c2  ldr x1, [x5, w6, sxtw] f866c8a1
 ldr x, [x, x, sxtx]           126 1273ae052fb353c9  ldr x1, [x5, x6, sxtx] f866e8a1
-ldr x, [x, lo12]               65 0e9a7f05ece3c387  ldr x1, [x5, :lo12:sym1] f94000a1
+ldr x, [x, lo12]               65 6103dd59ab5d913e  ldr x1, [x5, :lo12:sym1] f94000a1
 ldr b, [x, imm]               231 f768d48057772b21  ldr b1, [x5] 3d4000a1
 ldr b, [x, imm]!              174 5318ed1db43a1bec  ldr b1, [x5, #16]! 3c410ca1
 ldr b, [x], imm               174 033b647943c38705  ldr b1, [x5], #16 3c4104a1
@@ -445,7 +445,7 @@ ldr b, [x, x]                  94 1dc3394cd2757744  ldr b1, [x5, x6] 3c6668a1
 ldr b, [x, w, uxtw]            94 29d509af73dafeda  ldr b1, [x5, w6, uxtw] 3c6648a1
 ldr b, [x, w, sxtw]            94 470ce4cfdb491eed  ldr b1, [x5, w6, sxtw] 3c66c8a1
 ldr b, [x, x, sxtx]            94 003e2d071c517a1e  ldr b1, [x5, x6, sxtx] 3c66e8a1
-ldr b, [x, lo12]               65 9fb39b7641bcb64a  ldr b1, [x5, :lo12:sym1] 3d4000a1
+ldr b, [x, lo12]               65 4ade47a46343e2b9  ldr b1, [x5, :lo12:sym1] 3d4000a1
 ldr h, [x, imm]               235 1d288fbe2a0a8aac  ldr h1, [x5] 7d4000a1
 ldr h, [x, imm]!              174 6d999250715d42d4  ldr h1, [x5, #16]! 7c410ca1
 ldr h, [x], imm               174 492c005613ab09be  ldr h1, [x5], #16 7c4104a1
@@ -453,7 +453,7 @@ ldr h, [x, x]                 126 e13a7155b44936fc  ldr h1, [x5, x6] 7c6668a1
 ldr h, [x, w, uxtw]           126 b43db41218110d9c  ldr h1, [x5, w6, uxtw] 7c6648a1
 ldr h, [x, w, sxtw]           126 e8cdba536980623d  ldr h1, [x5, w6, sxtw] 7c66c8a1
 ldr h, [x, x, sxtx]           126 9129dffcba81fb7c  ldr h1, [x5, x6, sxtx] 7c66e8a1
-ldr h, [x, lo12]               65 b7edfacb545e5195  ldr h1, [x5, :lo12:sym1] 7d4000a1
+ldr h, [x, lo12]               65 df7831c157888dec  ldr h1, [x5, :lo12:sym1] 7d4000a1
 ldr s, [x, imm]               233 79a89c7d6481005c  ldr s1, [x5] bd4000a1
 ldr s, [x, imm]!              174 99e96df4f9bd6438  ldr s1, [x5, #16]! bc410ca1
 ldr s, [x], imm               174 f51d165cb9f9ee93  ldr s1, [x5], #16 bc4104a1
@@ -461,7 +461,7 @@ ldr s, [x, x]                 126 5cde3f3d8c5e6130  ldr s1, [x5, x6] bc6668a1
 ldr s, [x, w, uxtw]           126 f1df73d23708e4da  ldr s1, [x5, w6, uxtw] bc6648a1
 ldr s, [x, w, sxtw]           126 61e0920f84f64764  ldr s1, [x5, w6, sxtw] bc66c8a1
 ldr s, [x, x, sxtx]           126 3c862804b7be7fd9  ldr s1, [x5, x6, sxtx] bc66e8a1
-ldr s, [x, lo12]               65 4fcfda2a002c4277  ldr s1, [x5, :lo12:sym1] bd4000a1
+ldr s, [x, lo12]               65 b85417bc9d1fe3e9  ldr s1, [x5, :lo12:sym1] bd4000a1
 ldr d, [x, imm]               226 544650caa4e4a3dc  ldr d1, [x5] fd4000a1
 ldr d, [x, imm]!              174 2544413af51d691c  ldr d1, [x5, #16]! fc410ca1
 ldr d, [x], imm               174 3d989440740905f1  ldr d1, [x5], #16 fc4104a1
@@ -469,7 +469,7 @@ ldr d, [x, x]                 126 a98d443d3a709404  ldr d1, [x5, x6] fc6668a1
 ldr d, [x, w, uxtw]           126 dc84553f5a2ddcd6  ldr d1, [x5, w6, uxtw] fc6648a1
 ldr d, [x, w, sxtw]           126 bbd64c62cf4ca714  ldr d1, [x5, w6, sxtw] fc66c8a1
 ldr d, [x, x, sxtx]           126 8c0e0327f18dae35  ldr d1, [x5, x6, sxtx] fc66e8a1
-ldr d, [x, lo12]               65 d1dbff8ecfcecfa0  ldr d1, [x5, :lo12:sym1] fd4000a1
+ldr d, [x, lo12]               65 5f7361915f25f95f  ldr d1, [x5, :lo12:sym1] fd4000a1
 ldr q, [x, imm]               214 c9275bfff4bf957d  ldr q1, [x5] 3dc000a1
 ldr q, [x, imm]!              174 bd43e969520f1386  ldr q1, [x5, #16]! 3cc10ca1
 ldr q, [x], imm               174 c4cfe376f575b005  ldr q1, [x5], #16 3cc104a1
@@ -477,7 +477,7 @@ ldr q, [x, x]                 126 f267f8579607d29f  ldr q1, [x5, x6] 3ce668a1
 ldr q, [x, w, uxtw]           126 371d2cd72f97ca3b  ldr q1, [x5, w6, uxtw] 3ce648a1
 ldr q, [x, w, sxtw]           126 3674843c4a9c0598  ldr q1, [x5, w6, sxtw] 3ce6c8a1
 ldr q, [x, x, sxtx]           126 7c076d6838ea43f1  ldr q1, [x5, x6, sxtx] 3ce6e8a1
-ldr q, [x, lo12]               65 13b3f2740e62525f  ldr q1, [x5, :lo12:sym1] 3dc000a1
+ldr q, [x, lo12]               65 1fef41faf15812f2  ldr q1, [x5, :lo12:sym1] 3dc000a1
 ldrb w, [x, imm]              231 3500b17c744d9431  ldrb w1, [x5] 394000a1
 ldrb w, [x, imm]!             172 0f759deb59ea43a6  ldrb w1, [x5, #16]! 38410ca1
 ldrb w, [x], imm              172 01f2d17ca96bf857  ldrb w1, [x5], #16 384104a1
@@ -485,7 +485,7 @@ ldrb w, [x, x]                 94 9b9ec946686fa96b  ldrb w1, [x5, x6] 386668a1
 ldrb w, [x, w, uxtw]           94 4de7de027f2238e8  ldrb w1, [x5, w6, uxtw] 386648a1
 ldrb w, [x, w, sxtw]           94 b8fc1fcd118cd96a  ldrb w1, [x5, w6, sxtw] 3866c8a1
 ldrb w, [x, x, sxtx]           94 c5973c8dbe80c104  ldrb w1, [x5, x6, sxtx] 3866e8a1
-ldrb w, [x, lo12]              65 32b6f59e6f3a752e  ldrb w1, [x5, :lo12:sym1] 394000a1
+ldrb w, [x, lo12]              65 d34bf337124ffb3c  ldrb w1, [x5, :lo12:sym1] 394000a1
 ldrh w, [x, imm]              235 d7708eb00d847b93  ldrh w1, [x5] 794000a1
 ldrh w, [x, imm]!             172 baca89c07b7f5e77  ldrh w1, [x5, #16]! 78410ca1
 ldrh w, [x], imm              172 83c7c477dd960ddb  ldrh w1, [x5], #16 784104a1
@@ -493,7 +493,7 @@ ldrh w, [x, x]                126 5e325e58730ecccc  ldrh w1, [x5, x6] 786668a1
 ldrh w, [x, w, uxtw]          126 95d8931b29e0319e  ldrh w1, [x5, w6, uxtw] 786648a1
 ldrh w, [x, w, sxtw]          126 b8f272aff5c8c951  ldrh w1, [x5, w6, sxtw] 7866c8a1
 ldrh w, [x, x, sxtx]          126 a1e6ff33c492b03d  ldrh w1, [x5, x6, sxtx] 7866e8a1
-ldrh w, [x, lo12]              65 048b5dc542d61234  ldrh w1, [x5, :lo12:sym1] 794000a1
+ldrh w, [x, lo12]              65 1b3f9f5265b10c86  ldrh w1, [x5, :lo12:sym1] 794000a1
 ldrsb w, [x, imm]             231 c99943b745967578  ldrsb w1, [x5] 39c000a1
 ldrsb w, [x, imm]!            172 a506f30a86f177f1  ldrsb w1, [x5, #16]! 38c10ca1
 ldrsb w, [x], imm             172 355147a6d636e647  ldrsb w1, [x5], #16 38c104a1
@@ -501,7 +501,7 @@ ldrsb w, [x, x]                94 acde2e2821055dec  ldrsb w1, [x5, x6] 38e668a1
 ldrsb w, [x, w, uxtw]          94 4619c415d6576b20  ldrsb w1, [x5, w6, uxtw] 38e648a1
 ldrsb w, [x, w, sxtw]          94 dcc0746243cddd98  ldrsb w1, [x5, w6, sxtw] 38e6c8a1
 ldrsb w, [x, x, sxtx]          94 ebafafe32fa1a25d  ldrsb w1, [x5, x6, sxtx] 38e6e8a1
-ldrsb w, [x, lo12]             65 a400710043795528  ldrsb w1, [x5, :lo12:sym1] 39c000a1
+ldrsb w, [x, lo12]             65 ac53c1141c8ca5b0  ldrsb w1, [x5, :lo12:sym1] 39c000a1
 ldrsb x, [x, imm]             231 6eb7410de5c29c1d  ldrsb x1, [x5] 398000a1
 ldrsb x, [x, imm]!            172 5159dcb8aef72128  ldrsb x1, [x5, #16]! 38810ca1
 ldrsb x, [x], imm             172 6b8d63ab663ef99c  ldrsb x1, [x5], #16 388104a1
@@ -509,7 +509,7 @@ ldrsb x, [x, x]                94 ffd18c81d88feb93  ldrsb x1, [x5, x6] 38a668a1
 ldrsb x, [x, w, uxtw]          94 314700f01fe89573  ldrsb x1, [x5, w6, uxtw] 38a648a1
 ldrsb x, [x, w, sxtw]          94 36d347feaccc0493  ldrsb x1, [x5, w6, sxtw] 38a6c8a1
 ldrsb x, [x, x, sxtx]          94 839c6dd10742f8e9  ldrsb x1, [x5, x6, sxtx] 38a6e8a1
-ldrsb x, [x, lo12]             65 2b538ba296ecdfad  ldrsb x1, [x5, :lo12:sym1] 398000a1
+ldrsb x, [x, lo12]             65 eece45dbd030100b  ldrsb x1, [x5, :lo12:sym1] 398000a1
 ldrsh w, [x, imm]             235 2c4b5407b80b2d98  ldrsh w1, [x5] 79c000a1
 ldrsh w, [x, imm]!            172 951239819006aab1  ldrsh w1, [x5, #16]! 78c10ca1
 ldrsh w, [x], imm             172 ac4d17a656496821  ldrsh w1, [x5], #16 78c104a1
@@ -517,7 +517,7 @@ ldrsh w, [x, x]               126 bf063a7ffae45f38  ldrsh w1, [x5, x6] 78e668a1
 ldrsh w, [x, w, uxtw]         126 0aaecee5d4f65527  ldrsh w1, [x5, w6, uxtw] 78e648a1
 ldrsh w, [x, w, sxtw]         126 d1a1f3dd80f7e4e0  ldrsh w1, [x5, w6, sxtw] 78e6c8a1
 ldrsh w, [x, x, sxtx]         126 f27e3f657a639765  ldrsh w1, [x5, x6, sxtx] 78e6e8a1
-ldrsh w, [x, lo12]             65 ba31f99865915bb5  ldrsh w1, [x5, :lo12:sym1] 79c000a1
+ldrsh w, [x, lo12]             65 4ed4fb587047fe68  ldrsh w1, [x5, :lo12:sym1] 79c000a1
 ldrsh x, [x, imm]             235 7a99479a587aabba  ldrsh x1, [x5] 798000a1
 ldrsh x, [x, imm]!            172 109c98b0899abfda  ldrsh x1, [x5, #16]! 78810ca1
 ldrsh x, [x], imm             172 f68f1c8e9afc4ea1  ldrsh x1, [x5], #16 788104a1
@@ -525,7 +525,7 @@ ldrsh x, [x, x]               126 15a548ae511f773a  ldrsh x1, [x5, x6] 78a668a1
 ldrsh x, [x, w, uxtw]         126 667adecc25cbb869  ldrsh x1, [x5, w6, uxtw] 78a648a1
 ldrsh x, [x, w, sxtw]         126 741474d1c0853dc8  ldrsh x1, [x5, w6, sxtw] 78a6c8a1
 ldrsh x, [x, x, sxtx]         126 dcd84d038eeb8723  ldrsh x1, [x5, x6, sxtx] 78a6e8a1
-ldrsh x, [x, lo12]             65 97f3191884edd265  ldrsh x1, [x5, :lo12:sym1] 798000a1
+ldrsh x, [x, lo12]             65 1444eac63df76dfd  ldrsh x1, [x5, :lo12:sym1] 798000a1
 ldrsw x, [x, imm]             233 1dde991ddf97ec42  ldrsw x1, [x5] b98000a1
 ldrsw x, [x, imm]!            172 cc450c6e95daa554  ldrsw x1, [x5, #16]! b8810ca1
 ldrsw x, [x], imm             172 b491ef8d21dea0e3  ldrsw x1, [x5], #16 b88104a1
@@ -533,7 +533,7 @@ ldrsw x, [x, x]               126 c51ea83bdcfce996  ldrsw x1, [x5, x6] b8a668a1
 ldrsw x, [x, w, uxtw]         126 7d3757e683c3052b  ldrsw x1, [x5, w6, uxtw] b8a648a1
 ldrsw x, [x, w, sxtw]         126 ffef5e3273c39919  ldrsw x1, [x5, w6, sxtw] b8a6c8a1
 ldrsw x, [x, x, sxtx]         126 c3af73be83f2d9eb  ldrsw x1, [x5, x6, sxtx] b8a6e8a1
-ldrsw x, [x, lo12]             65 0a69a36f4d493ffa  ldrsw x1, [x5, :lo12:sym1] b98000a1
+ldrsw x, [x, lo12]             65 57ebed94c3f4af6d  ldrsw x1, [x5, :lo12:sym1] b98000a1
 ldur w, [x, imm]              174 69541dca735b01b1  ldur w1, [x5] b84000a1
 ldur x, [x, imm]              174 605a8017fc2f130a  ldur x1, [x5] f84000a1
 ldur b, [x, imm]              174 7237497d852ced86  ldur b1, [x5] 3c4000a1
@@ -702,7 +702,7 @@ str w, [x, x]                 126 b515d53b96d3143d  str w1, [x5, x6] b82668a1
 str w, [x, w, uxtw]           126 bce31ef2754d956a  str w1, [x5, w6, uxtw] b82648a1
 str w, [x, w, sxtw]           126 ae98198dac9c0697  str w1, [x5, w6, sxtw] b826c8a1
 str w, [x, x, sxtx]           126 b3722746a68c78f4  str w1, [x5, x6, sxtx] b826e8a1
-str w, [x, lo12]               65 35d494c92bbf1d97  str w1, [x5, :lo12:sym1] b90000a1
+str w, [x, lo12]               65 454892e42662817b  str w1, [x5, :lo12:sym1] b90000a1
 str x, [x, imm]               226 3e55067dc7bf598f  str x1, [x5] f90000a1
 str x, [x, imm]!              172 37fcddb162eda225  str x1, [x5, #16]! f8010ca1
 str x, [x], imm               172 13faf74d41fcbd3c  str x1, [x5], #16 f80104a1
@@ -710,7 +710,7 @@ str x, [x, x]                 126 51870bd29f14c689  str x1, [x5, x6] f82668a1
 str x, [x, w, uxtw]           126 e72ce77918b0698f  str x1, [x5, w6, uxtw] f82648a1
 str x, [x, w, sxtw]           126 e69d54e0d1f930d1  str x1, [x5, w6, sxtw] f826c8a1
 str x, [x, x, sxtx]           126 311606ce3d9083b6  str x1, [x5, x6, sxtx] f826e8a1
-str x, [x, lo12]               65 29c2cbd9d77fee0e  str x1, [x5, :lo12:sym1] f90000a1
+str x, [x, lo12]               65 eed26b9866b729ae  str x1, [x5, :lo12:sym1] f90000a1
 str b, [x, imm]               231 87b6be4a0b56db04  str b1, [x5] 3d0000a1
 str b, [x, imm]!              174 18b180eff85c71de  str b1, [x5, #16]! 3c010ca1
 str b, [x], imm               174 010cde837965d6a2  str b1, [x5], #16 3c0104a1
@@ -718,7 +718,7 @@ str b, [x, x]                  94 f9ff0d5f4b8bbba6  str b1, [x5, x6] 3c2668a1
 str b, [x, w, uxtw]            94 f9a2a8cea5ce3058  str b1, [x5, w6, uxtw] 3c2648a1
 str b, [x, w, sxtw]            94 c744c7477df5feb4  str b1, [x5, w6, sxtw] 3c26c8a1
 str b, [x, x, sxtx]            94 8d859f058f713eb8  str b1, [x5, x6, sxtx] 3c26e8a1
-str b, [x, lo12]               65 0f63625d6a7d53d4  str b1, [x5, :lo12:sym1] 3d0000a1
+str b, [x, lo12]               65 eecf163ea7777bd9  str b1, [x5, :lo12:sym1] 3d0000a1
 str h, [x, imm]               235 a130089244fa61bb  str h1, [x5] 7d0000a1
 str h, [x, imm]!              174 33ca164e77d75eed  str h1, [x5, #16]! 7c010ca1
 str h, [x], imm               174 1cc67116e87c4096  str h1, [x5], #16 7c0104a1
@@ -726,7 +726,7 @@ str h, [x, x]                 126 0711929eee29f7f3  str h1, [x5, x6] 7c2668a1
 str h, [x, w, uxtw]           126 da68b5e124555d01  str h1, [x5, w6, uxtw] 7c2648a1
 str h, [x, w, sxtw]           126 2732dc56d14318ca  str h1, [x5, w6, sxtw] 7c26c8a1
 str h, [x, x, sxtx]           126 62d472330dab69a6  str h1, [x5, x6, sxtx] 7c26e8a1
-str h, [x, lo12]               65 b688df28c0b3699f  str h1, [x5, :lo12:sym1] 7d0000a1
+str h, [x, lo12]               65 4a9a6c30198bbc8a  str h1, [x5, :lo12:sym1] 7d0000a1
 str s, [x, imm]               233 a89f2436490dcd1b  str s1, [x5] bd0000a1
 str s, [x, imm]!              174 e4b2ad815d067e6f  str s1, [x5, #16]! bc010ca1
 str s, [x], imm               174 f48ec36593a99136  str s1, [x5], #16 bc0104a1
@@ -734,7 +734,7 @@ str s, [x, x]                 126 4fd1c3ae5ff30768  str s1, [x5, x6] bc2668a1
 str s, [x, w, uxtw]           126 1a571ea09c0aa7c9  str s1, [x5, w6, uxtw] bc2648a1
 str s, [x, w, sxtw]           126 cacbbc44a74ecd79  str s1, [x5, w6, sxtw] bc26c8a1
 str s, [x, x, sxtx]           126 ef91117a934bde21  str s1, [x5, x6, sxtx] bc26e8a1
-str s, [x, lo12]               65 c89923fa97f68692  str s1, [x5, :lo12:sym1] bd0000a1
+str s, [x, lo12]               65 bfe98fd5bb590886  str s1, [x5, :lo12:sym1] bd0000a1
 str d, [x, imm]               226 1c57b8c758c7f109  str d1, [x5] fd0000a1
 str d, [x, imm]!              174 5329d62de7a438bb  str d1, [x5, #16]! fc010ca1
 str d, [x], imm               174 85556f108a29452b  str d1, [x5], #16 fc0104a1
@@ -742,7 +742,7 @@ str d, [x, x]                 126 35ddce29be78aeb8  str d1, [x5, x6] fc2668a1
 str d, [x, w, uxtw]           126 a753f5edc1a1015a  str d1, [x5, w6, uxtw] fc2648a1
 str d, [x, w, sxtw]           126 ec11a290e174b3f6  str d1, [x5, w6, sxtw] fc26c8a1
 str d, [x, x, sxtx]           126 d68174a0cc463662  str d1, [x5, x6, sxtx] fc26e8a1
-str d, [x, lo12]               65 bc0ff711e9e48c8a  str d1, [x5, :lo12:sym1] fd0000a1
+str d, [x, lo12]               65 b6c1a8ca6a735c2f  str d1, [x5, :lo12:sym1] fd0000a1
 str q, [x, imm]               214 3c465a46e472afb5  str q1, [x5] 3d8000a1
 str q, [x, imm]!              174 c4674b1e49437ebb  str q1, [x5, #16]! 3c810ca1
 str q, [x], imm               174 bc34dd1a0c7d1a5b  str q1, [x5], #16 3c8104a1
@@ -750,7 +750,7 @@ str q, [x, x]                 126 051ad4b8b5983f8b  str q1, [x5, x6] 3ca668a1
 str q, [x, w, uxtw]           126 46995094dd8d36d1  str q1, [x5, w6, uxtw] 3ca648a1
 str q, [x, w, sxtw]           126 8fb8523fc1aca5c8  str q1, [x5, w6, sxtw] 3ca6c8a1
 str q, [x, x, sxtx]           126 87c51d2ad4e4de47  str q1, [x5, x6, sxtx] 3ca6e8a1
-str q, [x, lo12]               65 d68ac05dbc58be46  str q1, [x5, :lo12:sym1] 3d8000a1
+str q, [x, lo12]               65 f248d51e288e6d24  str q1, [x5, :lo12:sym1] 3d8000a1
 strb w, [x, imm]              231 15c2a8df76b9a24c  strb w1, [x5] 390000a1
 strb w, [x, imm]!             172 d39765c457e7d014  strb w1, [x5, #16]! 38010ca1
 strb w, [x], imm              172 b65c963409d7ee70  strb w1, [x5], #16 380104a1
@@ -758,7 +758,7 @@ strb w, [x, x]                 94 e12208d8a3e3857e  strb w1, [x5, x6] 382668a1
 strb w, [x, w, uxtw]           94 a50c98bb9624ae1d  strb w1, [x5, w6, uxtw] 382648a1
 strb w, [x, w, sxtw]           94 14df7ce0b498ff4f  strb w1, [x5, w6, sxtw] 3826c8a1
 strb w, [x, x, sxtx]           94 a2fcd35e77755c65  strb w1, [x5, x6, sxtx] 3826e8a1
-strb w, [x, lo12]              65 9d26f84d0a443158  strb w1, [x5, :lo12:sym1] 390000a1
+strb w, [x, lo12]              65 6f34d70a07181769  strb w1, [x5, :lo12:sym1] 390000a1
 strh w, [x, imm]              235 c4705a22e98cab5c  strh w1, [x5] 790000a1
 strh w, [x, imm]!             172 88555495596ae3b3  strh w1, [x5, #16]! 78010ca1
 strh w, [x], imm              172 f3318121f70259cb  strh w1, [x5], #16 780104a1
@@ -766,7 +766,7 @@ strh w, [x, x]                126 ab3e1ba7cd9adfed  strh w1, [x5, x6] 782668a1
 strh w, [x, w, uxtw]          126 08adcdcbafe84f7f  strh w1, [x5, w6, uxtw] 782648a1
 strh w, [x, w, sxtw]          126 ad9560472afdebba  strh w1, [x5, w6, sxtw] 7826c8a1
 strh w, [x, x, sxtx]          126 9801584c2f5f65ad  strh w1, [x5, x6, sxtx] 7826e8a1
-strh w, [x, lo12]              65 65c25383984e18a1  strh w1, [x5, :lo12:sym1] 790000a1
+strh w, [x, lo12]              65 3a860425265570cd  strh w1, [x5, :lo12:sym1] 790000a1
 stur w, [x, imm]              174 ed8edb18de5a60d5  stur w1, [x5] b80000a1
 stur x, [x, imm]              174 2c66a35fe84a7167  stur x1, [x5] f80000a1
 stur b, [x, imm]              174 a45152ec9cae3973  stur b1, [x5] 3c0000a1

@@ -103,6 +103,9 @@ var ownConsts = []string{"SignalCount", "signalNotifiable"}
 // SYS_openat.
 var nameOfC = regexp.MustCompile(`^(SYS_[a-z0-9_]+|[A-Z][A-Z0-9_]+)$`)
 
+// systemCall is a line of sysnum_linux_<processor>.vare: the name and the number.
+var systemCall = regexp.MustCompile(`(?m)^\t(SYS_\w+) += (\d+)$`)
+
 // The headers of the C library, and those of the kernel: some of their names are
 // the same and cannot be in one program, and O_LARGEFILE is 0 in the first.
 const (
@@ -217,12 +220,17 @@ func main() {
 	}
 	numbers := 0
 	for _, file := range []string{"consts_linux", "consts_linux_" + target.Processor, "types_linux_" + target.Processor, "sysnum_linux_" + target.Processor} {
-		if strings.HasPrefix(file, "sysnum") && target.Layer != LayerSys {
-			continue
-		}
 		text, err := os.ReadFile(filepath.Join("..", "..", "std", "runtime", file+".vare"))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if strings.HasPrefix(file, "sysnum") && target.Layer != LayerSys {
+			// The program of this layer has not the file in it: its text is read.
+			for _, m := range systemCall.FindAllStringSubmatch(string(text), -1) {
+				add(m[1], m[2], m[1])
+				numbers++
+			}
+			continue
 		}
 		names, _ := sysNames(t, map[string]string{"std/runtime/" + file + ".vare": string(text)})
 		for _, name := range names["std/runtime/"+file+".vare"] {
@@ -354,6 +362,26 @@ func TestNumbersOfGo(t *testing.T) {
 			if gos[name] != value {
 				t.Errorf("%s is %s in consts_linux_%s.vare, and %q in Go", name, value, arch, gos[name])
 			}
+		}
+		// The system calls, whose names are in capitals there. Go's lists
+		// do not have the newest ones.
+		calls := numbersOf(filepath.Join(dir, "zsysnum_linux_"+arch+".go"))
+		text, err := os.ReadFile(filepath.Join("..", "..", "std", "runtime", "sysnum_linux_"+arch+".vare"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, m := range systemCall.FindAllStringSubmatch(string(text), -1) {
+			switch gos := calls[strings.ToUpper(m[1])]; gos {
+			case "":
+			case m[2]:
+				found++
+			default:
+				t.Errorf("%s is %s for %s, and %s in Go", m[1], m[2], arch, gos)
+			}
+		}
+		if found < 65 {
+			t.Errorf("%d numbers of system calls for %s are in Go's list: the test does not find them", found, arch)
 		}
 	}
 	if len(both) < 150 || differ != 6 {

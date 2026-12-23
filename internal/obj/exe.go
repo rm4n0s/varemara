@@ -41,6 +41,7 @@ type Symbol struct {
 
 // An Image is a program in memory, before it has addresses.
 type Image struct {
+	Machine Machine
 	Text    []byte
 	ROData  []byte
 	Data    []byte
@@ -61,7 +62,8 @@ type ExeOptions struct {
 	Base uint64 // the address of the first byte of the file, a multiple of PageSize; 0 is DefaultBase
 }
 
-// PageSize is the size of a page of memory: a segment starts on one.
+// PageSize is the size of a page of memory: a segment starts on one. It is that
+// of the smallest page that a processor can have; see Machine.page.
 const PageSize = 4096
 
 // A Layout says where everything of an image will be in memory. Each
@@ -69,9 +71,11 @@ const PageSize = 4096
 // share one.
 type Layout struct {
 	base uint64
-	// The start of each section, from the base. Up to the end of .data this
-	// is its place in the file too.
+	// The start of each section, from the base, and its place in the file. On
+	// x86-64 the two are the same up to the end of .data; elsewhere they lie
+	// equally far behind the start of a page (elfarm64.go).
 	start [4]uint64
+	file  [4]uint64
 	size  [4]uint64
 }
 
@@ -84,12 +88,18 @@ func LayoutOf(img *Image, opts ExeOptions) Layout {
 		l.base = DefaultBase
 	}
 	l.size = [4]uint64{uint64(len(img.Text)), uint64(len(img.ROData)), uint64(len(img.Data)), img.BSS}
-	l.start[Text] = PageSize // the headers have the first page
-	l.start[ROData] = pages(l.start[Text] + l.size[Text])
-	l.start[Data] = pages(l.start[ROData] + l.size[ROData])
+	if img.Machine == ARM64 {
+		l.forARM64()
+	} else {
+		l.start[Text] = PageSize // the headers have the first page
+		l.start[ROData] = pages(l.start[Text] + l.size[Text])
+		l.start[Data] = pages(l.start[ROData] + l.size[ROData])
+		l.file = l.start
+	}
 	// A variable of .bss may need the alignment of a vector, and a table of
 	// the processor that of a page.
 	l.start[BSS] = roundUp(l.start[Data]+l.size[Data], max(img.Align, 64))
+	l.file[BSS] = l.file[Data] + l.size[Data]
 	return l
 }
 
@@ -103,7 +113,7 @@ func pages(n uint64) uint64 { return roundUp(n, PageSize) }
 func roundUp(n, to uint64) uint64 { return (n + to - 1) / to * to }
 
 // WriteExecutable writes the image as a static executable of Linux on
-// x86-64 (SPEC §16.4): an ELF file with a segment for the code, one for the
+// its processor (SPEC §16.4): an ELF file with a segment for the code, one for the
 // data that nothing writes and one for the rest, one more that points at the
 // notes when there are some, the names of the symbols for a debugger, and what
 // else it reads when the image has it (Image.Debug). References between the sections were resolved by
@@ -119,31 +129,33 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 	}
 
 	// The headers.
+	page := img.Machine.page()
 	segments := uint16(4)
 	if img.Notes > 0 {
 		segments++
 	}
 	f.ehdr(header{
 		kind:    etExec,
+		machine: img.Machine,
 		entry:   l.Addr(Text, img.Entry),
 		phnum:   segments,
 		shnum:   uint16(8 + len(debug)),
 		shstrnd: uint16(7 + len(debug)),
 	}) // setShoff has the place of the section headers
-	f.phdr(segment{kind: ptLoad, flags: pfR | pfX, offset: l.start[Text], addr: l.Addr(Text, 0), file: l.size[Text], mem: l.size[Text], align: PageSize})
-	f.phdr(segment{kind: ptLoad, flags: pfR, offset: l.start[ROData], addr: l.Addr(ROData, 0), file: l.size[ROData], mem: l.size[ROData], align: PageSize})
-	f.phdr(segment{kind: ptLoad, flags: pfR | pfW, offset: l.start[Data], addr: l.Addr(Data, 0), file: l.size[Data], mem: l.start[BSS] + l.size[BSS] - l.start[Data], align: PageSize})
+	f.phdr(segment{kind: ptLoad, flags: pfR | pfX, offset: l.file[Text], addr: l.Addr(Text, 0), file: l.size[Text], mem: l.size[Text], align: page})
+	f.phdr(segment{kind: ptLoad, flags: pfR, offset: l.file[ROData], addr: l.Addr(ROData, 0), file: l.size[ROData], mem: l.size[ROData], align: page})
+	f.phdr(segment{kind: ptLoad, flags: pfR | pfW, offset: l.file[Data], addr: l.Addr(Data, 0), file: l.size[Data], mem: l.start[BSS] + l.size[BSS] - l.start[Data], align: page})
 	f.phdr(segment{kind: ptGNUStack, flags: pfR | pfW, align: 16})
 	if img.Notes > 0 {
-		f.phdr(segment{kind: ptNote, flags: pfR, offset: l.start[ROData], addr: l.Addr(ROData, 0), file: img.Notes, mem: img.Notes, align: 4})
+		f.phdr(segment{kind: ptNote, flags: pfR, offset: l.file[ROData], addr: l.Addr(ROData, 0), file: img.Notes, mem: img.Notes, align: 4})
 	}
 
 	// The sections that are loaded.
-	f.padTo(l.start[Text])
+	f.padTo(l.file[Text])
 	f.bytes(img.Text)
-	f.padTo(l.start[ROData])
+	f.padTo(l.file[ROData])
 	f.bytes(img.ROData)
-	f.padTo(l.start[Data])
+	f.padTo(l.file[Data])
 	f.bytes(img.Data)
 
 	// The names, for people.
@@ -184,12 +196,10 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 	for s, flags := range []uint64{Text: shfAlloc | shfExecInstr, ROData: shfAlloc, Data: shfAlloc | shfWrite, BSS: shfAlloc | shfWrite} {
 		sec := Section(s)
 		kind, align := uint32(shtProgBits), uint64(64)
-		offset := l.start[sec]
 		if sec == BSS {
 			kind = shtNoBits
-			offset = l.start[Data] + l.size[Data]
 		}
-		list = append(list, section{name: heads.add(sec.String()), kind: kind, flags: flags, addr: l.Addr(sec, 0), offset: offset, size: l.size[sec], align: align})
+		list = append(list, section{name: heads.add(sec.String()), kind: kind, flags: flags, addr: l.Addr(sec, 0), offset: l.file[sec], size: l.size[sec], align: align})
 	}
 	list = append(list,
 		// info is the index of the first symbol that is not local.
