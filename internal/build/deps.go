@@ -46,6 +46,13 @@ func (c *Config) loadDeps(mod *Module, set *source.Set, diags *source.Diagnostic
 	if err != nil {
 		return nil, err
 	}
+	for _, m := range list {
+		if m.Version != "" && !m.Replaced && !m.Vendored {
+			// A directory vendor/<path> that is there later is where the
+			// module is read from then: the build looked for it.
+			c.inputs.add(inputMissing, filepath.Join(mod.Dir, modpkg.VendorDir, filepath.FromSlash(m.Path)), "")
+		}
+	}
 	d := &deps{list: list, sum: modpkg.NewSum(), checked: map[string]checkResult{}}
 	name := filepath.Join(mod.Dir, modpkg.SumFileName)
 	if _, err := os.Stat(name); err == nil {
