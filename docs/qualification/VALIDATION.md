@@ -131,7 +131,7 @@ and a third line with the names of the functions that are taken as written. Thos
 
 **Values.** An expression of C means what C11 says, with the types that it has there. The functions of the head are taken for the operations that they are named after; `TestHelpers` builds each of them with gcc and with clang from the text of the head and compares what it gives with the term, for the limits of its types, each with each, and random values. A cast to a number with a sign is a value only when the number fits for its type, since C11 (6.3.1.3) leaves open what it gives otherwise; `vr_s8` to `vr_s64` are there for that.
 
-**Data and the rest.** Every constant and every variable starts with the value that the lowered form has. Behind the functions stand the texts of `SHAPES-c.md` and nothing else: the calls by address for `reflect`, whose text follows from the lines `shape`, the hooks of the address sanitizer, the start of a thread, and `main`.
+**Data and the rest.** Every constant and every variable starts with the value that the lowered form has. Behind the functions stand the texts of `SHAPES-c.md` and nothing else: the calls by address for `reflect`, whose text follows from the lines `shape`, the hooks of the address sanitizer, the start of a thread, the options of a sanitizer, and `main`. A build with `-sanitize` or `-sanitize-threads` has other texts there than one without, and the line `sanitize` of the lowered form says which: the text of another build is not shown. Whoever wrote down those of the sanitizers had read the backend, unlike what the first paragraph says of the rest.
 
 **What is taken for granted of C,** besides the C compiler itself:
 

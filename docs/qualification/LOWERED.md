@@ -59,6 +59,7 @@ The file is text in ASCII. Every line ends with a line feed, and says one thing;
 |---|---|
 | `target <text>` | the system and the processor that the program is built for, as `-target` names them; a program for the machine of the compiler has the name of that machine |
 | `entry <text>`, `base <n>` | what `-entry` and `-base` said (SPEC §13.1): the function that a freestanding program starts in and its address in memory. There is no line without the flag |
+| `sanitize <text>` | the sanitizer that the C compiler builds the program with: `"address"` for `-sanitize`, `"thread"` for `-sanitize-threads`. There is no line without the flag |
 | `written <text>` | an assembly file or a C file that is a part of the program and is not made of this file: those of the packages, those of the runtime, and those that the compiler puts beside an object file or beside the C |
 | `file <n> <name>` | the source file with the number n, from 1, for the positions |
 | `type <name> size <n> align <n> ... {` | a struct (Types); its fields follow, a line for each, up to `}` |

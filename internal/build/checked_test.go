@@ -2,6 +2,7 @@ package build
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -214,6 +215,10 @@ func TestOrigin(t *testing.T) {
 		{"native", Options{Dir: runs + "3.4-hello", Backend: BackendNative},
 			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s"}}, "-native", "p.unchecked", false},
 		{"C", Options{Dir: runs + "3.4-hello", Backend: BackendC}, lower.Origin{Target: nativeTarget}, "-c", "program.c", false},
+		{"C, with the address sanitizer", Options{Dir: runs + "3.4-hello", Backend: BackendC, Sanitize: true},
+			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeAddress}, "-c", "program.c", false},
+		{"C, with the thread sanitizer", Options{Dir: runs + "10.3-threads", Backend: BackendC, CC: "clang", Threads: true}, // the library of gcc is often not installed
+			lower.Origin{Target: nativeTarget, Sanitizer: lower.SanitizeThread, Files: []string{"threads.c"}}, "-c", "program.c", false},
 		{"native, with threads", Options{Dir: runs + "10.3-threads", Backend: BackendNative},
 			lower.Origin{Target: nativeTarget, Files: []string{"std/runtime/start_linux_amd64.s", "std/runtime/sys_linux_amd64.s", "std/runtime/thread_linux_amd64.s"}}, "-native", "p.unchecked", false},
 		{"native, with C", Options{Dir: runs + "20.2-layout", Backend: BackendNative},
@@ -228,6 +233,11 @@ func TestOrigin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			keep, said := t.TempDir(), filepath.Join(t.TempDir(), "said")
 			o := tt.opts
+			if o.CC != "" {
+				if _, err := exec.LookPath(o.CC); err != nil {
+					t.Skipf("%s is not installed", o.CC)
+				}
+			}
 			o.Output, o.Keep, o.Checked, o.Version = filepath.Join(t.TempDir(), "p"), keep, true, testVersion
 			o.Validator = validatorOf(t, `echo "$*" > '`+said+"'\n"+saysShown)
 			res, err := Build(o)

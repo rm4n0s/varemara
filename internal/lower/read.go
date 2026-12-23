@@ -244,7 +244,7 @@ func (f *fileReader) program() error {
 		f.rest = rest
 		var err error
 		switch word {
-		case "target", "entry", "base", "written":
+		case "target", "entry", "base", "sanitize", "written":
 			err = f.origin(word)
 		case "file":
 			continue // positions has them
@@ -307,6 +307,11 @@ func (f *fileReader) origin(word string) error {
 		o.Target = text
 	case "entry":
 		o.Entry = text
+	case "sanitize":
+		if text != SanitizeAddress && text != SanitizeThread {
+			return errors.New(TagBadLoweredLine, "the sanitizer of a build is that of addresses or that of threads", "file", f.file, "line", f.n+1, "at", text)
+		}
+		o.Sanitizer = text
 	default:
 		o.Files = append(o.Files, text)
 	}

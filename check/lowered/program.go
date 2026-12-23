@@ -313,12 +313,21 @@ type Renamed struct {
 	New, Old string
 }
 
+// The sanitizers that a line `sanitize` can name.
+const (
+	SanitizeAddress = "address"
+	SanitizeThread  = "thread"
+)
+
 // Program is a whole lowered program.
 type Program struct {
 	Target  string   // what the program was built for
 	Entry   string   // the name of -entry, where an executable of a freestanding program starts, or ""
 	Base    uint64   // the address of -base, or 0
 	Written []string // the assembly files and the C files that are a part of the program
+
+	// Sanitizer is SanitizeAddress or SanitizeThread for a build with one, or "".
+	Sanitizer string
 
 	Files      []File
 	Types      []*StructType

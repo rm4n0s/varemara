@@ -2,12 +2,15 @@ package c
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/check/lowered"
 	"github.com/rm4n0s/varemara/check/meaning"
@@ -161,6 +164,106 @@ func TestWrongEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			if r.Shown() || !strings.Contains(strings.Join(r.Problems, "\n"), c.why) {
+				t.Errorf("no message has %q: %q", c.why, r.Problems)
+			}
+		})
+	}
+}
+
+// TestSanitizers compares the C of programs that are built with a sanitizer, and
+// then with what the sanitizer brings changed, taken out, or put into a build of
+// another kind. In the program with tests the runtime explains a report.
+// covers c: VR-3178
+func TestSanitizers(t *testing.T) {
+	testbuild.NeedTools(t, "gcc", "clang")
+	compiler := testbuild.Compiler(t)
+	type built struct{ low, text string }
+	build := func(dir, command string, flags ...string) built {
+		keep := t.TempDir()
+		args := append([]string{"-k", "5", "300", compiler, command, "-checked", "-backend", "c", "-cc", "gcc", "-keep", keep}, flags...)
+		if command == "build" {
+			args = append(args, "-o", filepath.Join(keep, "program"))
+		}
+		if out, err := exec.Command("timeout", append(args, filepath.Join(testbuild.Root(t), dir))...).CombinedOutput(); err != nil {
+			t.Fatalf("%s %q %s: %v\n%s", command, flags, dir, err, out)
+		}
+		files, err := filepath.Glob(filepath.Join(keep, "*.low"))
+		if err != nil || len(files) != 1 {
+			t.Fatalf("the files with a lowered form: %q (%v)", files, err)
+		}
+		var b built
+		for name, to := range map[string]*string{files[0]: &b.low, filepath.Join(keep, "program.c"): &b.text} {
+			text, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			*to = string(text)
+		}
+		return b
+	}
+	plain := build("examples/threads", "build")
+	address := build("examples/threads", "build", "-sanitize")
+	thread := build("examples/threads", "build", "-sanitize-threads", "-cc", "clang") // the library of gcc is often not installed
+	tests := build("testdata/asan/58.4-routes", "test", "-sanitize", "-mem-history", "16", "-run", "TestClean")
+	const mark = `sanitize "address"` + "\n"
+	const another = " has another text than SHAPES-c.md gives it"
+	for _, c := range []struct {
+		name, low, text string
+		old, now        string // in the C
+		why             string // of what is not shown, or "" when all is
+		route, found    string // of the error, or ""
+	}{
+		{name: "none", low: plain.low, text: plain.text},
+		{name: "address", low: address.low, text: address.text},
+		{name: "thread", low: thread.low, text: thread.text},
+		{name: "tests, with address", low: tests.low, text: tests.text},
+		{name: "address, and the lowered form says none", low: strings.Replace(address.low, mark, "", 1), text: address.text,
+			route: "Check->load->parse->parser.declaration->parser.parameters->parser.name.NotInSubset", found: "const"},
+		{name: "thread, and the lowered form says none", low: strings.Replace(thread.low, `sanitize "thread"`+"\n", "", 1), text: thread.text,
+			route: "Check->load->parse->parser.declaration->parser.typ.NotInSubset", found: "char"},
+		{name: "thread, and the lowered form says address", low: strings.Replace(thread.low, `"thread"`, `"address"`, 1), text: thread.text,
+			route: "parser.declaration->parser.typ.NotInSubset", found: "char"},
+		{name: "none, and the lowered form says address", low: address.low, text: plain.text, why: "vr_asan_poison" + another},
+		{name: "none, and the lowered form says thread", low: thread.low, text: plain.text, why: "main" + another},
+		{name: "another function of the sanitizer", low: address.low, text: address.text, old: "void __asan_poison_memory_region(void const", now: "void __asan_describe_address(void *p);\nvoid __asan_poison_memory_region(void const",
+			route: "parser.declaration->parser.come.NotInSubset", found: "void"},
+		{name: "another type", low: address.low, text: address.text, old: "__asan_unpoison_memory_region(void const volatile *addr, size_t size);", now: "__asan_unpoison_memory_region(void *addr, size_t size);", why: "__asan_unpoison_memory_region" + another},
+		{name: "a range that is a byte longer", low: address.low, text: address.text, old: "(size_t)(hi - lo)", now: "(size_t)(hi - lo + 1)", why: "vr_asan_poison" + another},
+		{name: "a range of too few bytes", low: address.low, text: address.text, old: "if (n > (uintptr_t)0) {", now: "if (n > (uintptr_t)8) {", why: "vr_asan_unpoison" + another},
+		{name: "not active", low: address.low, text: address.text, old: "(void) {\n    return 1;", now: "(void) {\n    return 0;", why: "vr_asan_active" + another},
+		{name: "another option", low: address.low, text: address.text, old: "may_return_null=1", now: "may_return_null=0", why: "__asan_default_options" + another},
+		{name: "another option for threads", low: thread.low, text: thread.text, old: "may_return_null=1", now: "may_return_null=1:report_bugs=0", why: "__tsan_default_options" + another},
+		{name: "a prototype twice", low: thread.low, text: thread.text, old: "const char *__tsan_default_options(void);", now: "const char *__tsan_default_options(void);\nconst char *__tsan_default_options(void);", why: "__tsan_default_options" + another},
+		{name: "a global in front of the options", low: address.low, text: address.text, old: "const char *__asan_default_options(void);", now: "const char *options;\nconst char *__asan_default_options(void);",
+			route: "parser.declaration->parser.typ.NotInSubset", found: "char"},
+		{name: "a report to another function", low: tests.low, text: tests.text, old: "runtime_asanExplain(&ctx, (uint8_t *)text", now: "runtime_writeError(&ctx, (uint8_t *)text", why: "vr_asan_report" + another},
+		{name: "no report", low: tests.low, text: tests.text, old: "    __asan_set_error_report_callback(vr_asan_report);\n", now: "", why: "vr_asan_install" + another},
+		{name: "a report that nothing asks for", low: strings.Replace(tests.low, "asanreport @runtime_asanExplain\n", "", 1), text: tests.text, why: "__asan_set_error_report_callback" + another},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.old != "" && strings.Count(c.text, c.old) != 1 {
+				t.Fatalf("the C has %q %d times", c.old, strings.Count(c.text, c.old))
+			}
+			low, err := lowered.Read([]byte(c.low))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := Check(low, strings.Replace(c.text, c.old, c.now, 1))
+			if c.route != "" {
+				appErr, ok := errors.FromError(err)
+				if !ok {
+					t.Fatalf("expected *errors.Error, got %T", err)
+				}
+				if !appErr.HasRoute(c.route) || appErr.Metadata["found"] != c.found {
+					t.Errorf("unexpected failure path: %s: %v %v", appErr.Route(), err, appErr.Metadata)
+				}
+				return
+			}
+			if err != nil {
+				appErr, _ := errors.FromError(err)
+				t.Fatalf("%v: %v", err, appErr.Metadata)
+			}
+			if r.Shown() != (c.why == "") || !strings.Contains(strings.Join(r.Problems, "\n"), c.why) {
 				t.Errorf("no message has %q: %q", c.why, r.Problems)
 			}
 		})

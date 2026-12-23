@@ -21,6 +21,9 @@ func Write(p *Program) []byte {
 	if p.Base != 0 {
 		w.line("base ", strconv.FormatUint(p.Base, 10))
 	}
+	if p.Sanitizer != "" {
+		w.line("sanitize ", text(p.Sanitizer))
+	}
 	for _, name := range p.Written {
 		w.line("written ", text(name))
 	}

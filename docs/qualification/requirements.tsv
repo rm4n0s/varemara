@@ -3341,3 +3341,4 @@ VR-3174	22.4	c	in force	So the C of a release is one file here, also with functi
 VR-3175	22.4	front	in force	the counts, the files that are a part of the program as they were written, and for a native program that a C compiler linked the line `linked by <the C compiler>: not checked`.
 VR-3176	16.1	front	in force	`-validator <file>` | with `-checked`: the validator to start, in place of the `varecheck` beside the compiler
 VR-3177	5	front	in force	a larger array or struct is an error where it is written, and in the instance of a generic that makes it.
+VR-3178	22.4	c	in force	With `-sanitize` or `-sanitize-threads` the lowered form names the sanitizer, and the functions that tell the sanitizer something have the texts that the document gives for it; the validator takes no other text there.

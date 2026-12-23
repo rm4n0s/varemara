@@ -35,7 +35,7 @@ The grammar is in the notation of SPEC §10.1. `Name`, `Number` and `String` are
 
 ```ebnf
 File        = Head { TypeName } { Struct } PanicProto { Prototype } Panic { Variable } { Function }
-              { CallByAddress } Hooks [ ThreadStart ] [ Main ] .
+              { CallByAddress } Hooks [ ThreadStart ] [ [ Options ] Main ] .
 
 TypeName    = "typedef" "struct" Name Name ";" | "typedef" Type "(" "*" Name ")" "(" Types ")" ";" .
 Struct      = "struct" [ Packed ] Name "{" Field { Field } "}" ";" [ Layout ] .
@@ -75,7 +75,7 @@ Constant    = Number | "true" | "false" | "NULL" | "INT64_MIN" | ( "INT64_C" | "
             | "(" "-" Constant ")" | Cast Number | Cast "-" Number | Cast "{" "0" "}" .
 ```
 
-There is no jump, no label, no `for`, no `switch` but the one of the calls by address, and no operator of C on two numbers: each of those is a call of a function of the head. `Head`, `Panic`, `CallByAddress`, `Hooks`, `ThreadStart`, `Main` and `Atomic` have parts of their own below. `Packed` is `__attribute__((packed))`.
+There is no jump, no label, no `for`, no `switch` but the one of the calls by address, and no operator of C on two numbers: each of those is a call of a function of the head. `Head`, `Panic`, `CallByAddress`, `Hooks`, `ThreadStart`, `Options`, `Main` and `Atomic` have parts of their own below. `Packed` is `__attribute__((packed))`.
 
 ## The file
 
@@ -87,8 +87,8 @@ The parts of a file come in this order:
 4. **`vr_panic`**, which calls the function of the line `check`.
 5. **The variables**: constant bytes with a 0 behind them (a string, or, for more than 4095 bytes, a list of `(uint8_t)<number>`), then the globals with their values. One whose address stands in the value of another one is declared before all of them. Behind a variable with more names (`name` and `endname`) stands a line for each: `__asm__(".globl vr_cover_end\012\011.set vr_cover_end, runtime_cover_counters + 592"); /* E-21 */`, where the number is the size of the variable, and nothing for a `name`. Such a variable is not `static`, so that a C compiler keeps it.
 6. **The functions**, in the order of the lowered form.
-7. **The calls by address**, when the program has the function `vr_reflect_call`, and the functions with which the runtime tells the address sanitizer something, which are empty in a build without it.
-8. **The start of a thread**, when the lowered form has the function `vr_thread_start`, and `main`; a freestanding program has none.
+7. **The calls by address**, when the program has the function `vr_reflect_call`, and the functions with which the runtime tells the address sanitizer something, which do nothing in a build without it.
+8. **The start of a thread**, when the lowered form has the function `vr_thread_start`; then, in a build with a sanitizer, the function that the sanitizer asks for its options; and `main`. A freestanding program has none of them.
 
 Everything that the lowered form has is written, used or not. A function or a variable is `static`, unless the source exports it (`//vare:export`) or it is a variable with more names; the comment `/* exported */` stands behind the prototype or the definition of such a one. In a release with functions of `crypto`, those stand in a file of their own, `crypto.c`, with all types, all prototypes and an `extern` for each variable; what one file defines and the other one uses is then not `static`.
 
@@ -2566,9 +2566,63 @@ static int32_t vr_asan_active(void) {
 }
 ```
 
+With `sanitize "address"` in the lowered form they call the sanitizer, whose functions are declared in front of them:
+
+```c-text
+void __asan_poison_memory_region(void const volatile *addr, size_t size);
+static void vr_asan_poison(void *p, uintptr_t n) {
+    uintptr_t a = (uintptr_t)p;
+    if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
+        uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7;
+        uintptr_t hi = (a + n) & ~(uintptr_t)7;
+        if (hi > lo) {
+            __asan_poison_memory_region((void *)lo, (size_t)(hi - lo)); /* E-9 */
+        }
+    }
+}
+void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+static void vr_asan_unpoison(void *p, uintptr_t n) {
+    if (n > (uintptr_t)0) {
+        __asan_unpoison_memory_region(p, (size_t)n);
+    }
+}
+static int32_t vr_asan_active(void) {
+    return 1;
+}
+```
+
+`vr_asan_install` stays empty there too, unless the lowered form has a line `asanreport`, as in a test that keeps a history (SPEC §27.4). Then it hands the sanitizer a function that calls the one of that line:
+
+```c-text
+void __asan_set_error_report_callback(void (*callback)(const char *));
+void *__asan_get_report_address(void);
+const char *__asan_get_report_description(void);
+static void vr_asan_report(const char *text);
+static void vr_asan_report(const char *text) {
+    vr_ctx ctx = {0};
+    runtime_asanExplain(&ctx, (uint8_t *)text, (uint64_t)(uintptr_t)__asan_get_report_address(), (uint8_t *)__asan_get_report_description()); /* E-9 */
+}
+static void vr_asan_install(void) {
+    __asan_set_error_report_callback(vr_asan_report);
+}
+```
+
+These are texts, like the head: the grammar has no `const` in a type, no `char` and no `size_t`, and C has them nowhere else. The names of the sanitizer's functions stand for these texts only in a build with that sanitizer.
+
 ## The start
 
 `main` calls the function of the line `start` with a zero context and its own two arguments; the start of a thread calls the one of the line `thread` with a zero context and the address that the thread was started with.
+
+In a build with a sanitizer, the function that it asks for its options stands in front of `main`: an allocation that is too large gives `nil`, as it does without the sanitizer (SPEC §11.4). With `sanitize "address"` it is
+
+```c-text
+const char *__asan_default_options(void);
+const char *__asan_default_options(void) {
+    return "allocator_may_return_null=1";
+}
+```
+
+and with `sanitize "thread"` the same under the name `__tsan_default_options`.
 
 ```c-part
 int main(int argc, char **argv) {

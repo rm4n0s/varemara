@@ -39,6 +39,51 @@ static int32_t vr_asan_active(void) {
 	return 0;
 }`
 
+// The same functions in a build with the address sanitizer. REPORT is the
+// function of the line `asanreport`; without such a line vr_asan_install has the
+// text that it has in every other build.
+const (
+	installAddressText = `void __asan_set_error_report_callback(void (*callback)(const char *));
+void *__asan_get_report_address(void);
+const char *__asan_get_report_description(void);
+static void vr_asan_report(const char *text);
+static void vr_asan_report(const char *text) {
+	vr_ctx ctx = {0};
+	REPORT(&ctx, (uint8_t *)text, (uint64_t)(uintptr_t)__asan_get_report_address(), (uint8_t *)__asan_get_report_description());
+}
+static void vr_asan_install(void) {
+	__asan_set_error_report_callback(vr_asan_report);
+}`
+
+	poisonAddressText = `void __asan_poison_memory_region(void const volatile *addr, size_t size);
+static void vr_asan_poison(void *p, uintptr_t n) {
+	uintptr_t a = (uintptr_t)p;
+	if (n <= UINTPTR_MAX - a - (uintptr_t)7) {
+		uintptr_t lo = (a + (uintptr_t)7) & ~(uintptr_t)7;
+		uintptr_t hi = (a + n) & ~(uintptr_t)7;
+		if (hi > lo) {
+			__asan_poison_memory_region((void *)lo, (size_t)(hi - lo));
+		}
+	}
+}
+void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+static void vr_asan_unpoison(void *p, uintptr_t n) {
+	if (n > (uintptr_t)0) {
+		__asan_unpoison_memory_region(p, (size_t)n);
+	}
+}
+static int32_t vr_asan_active(void) {
+	return 1;
+}`
+)
+
+// optionsText is what a program tells the sanitizer that it is built with; OPTIONS
+// is the function that the sanitizer asks (sanitizerNames).
+const optionsText = `const char *OPTIONS(void);
+const char *OPTIONS(void) {
+	return "allocator_may_return_null=1";
+}`
+
 const threadText = `void vr_thread_main(void *arg);
 void vr_thread_main(void *arg) {
 	vr_ctx ctx = {0};
@@ -52,9 +97,21 @@ const mainText = `int main(int argc, char **argv) {
 }`
 
 // isPart says whether the grammar has no text for the function.
-func isPart(name string) bool {
-	return strings.HasPrefix(name, callName) ||
+// sanitizer is that of the build: only a build with one has its functions.
+func isPart(name, sanitizer string) bool {
+	return strings.HasPrefix(name, callName) || slices.Contains(sanitizerNames()[sanitizer], name) ||
 		slices.Contains([]string{reflectName, installName, "vr_asan_poison", "vr_asan_unpoison", "vr_asan_active", "vr_thread_main", "main"}, name)
+}
+
+// sanitizerNames has the functions that the C of a build with a sanitizer has
+// besides those of every build; the first is the one that the sanitizer asks for
+// its options.
+func sanitizerNames() map[string][]string {
+	return map[string][]string{
+		lowered.SanitizeAddress: {"__asan_default_options", "__asan_set_error_report_callback", "__asan_get_report_address", "__asan_get_report_description",
+			"__asan_poison_memory_region", "__asan_unpoison_memory_region", "vr_asan_report"},
+		lowered.SanitizeThread: {"__tsan_default_options"},
+	}
 }
 
 // named finds the function of C for one of the lowered form.
@@ -107,17 +164,27 @@ func (p *program) parts(r *Report, bodies map[string]*function) {
 	if extern[reflectName] {
 		p.calls(r, &rest, next)
 	}
+	install, poison := installText, poisonText
+	if p.low.Sanitizer == lowered.SanitizeAddress {
+		poison = poisonAddressText
+		if p.low.AsanReport != nil {
+			install = strings.Replace(installAddressText, "REPORT", p.named(p.low.AsanReport), 1)
+		}
+	}
 	if extern[installName] {
-		next(installText)
+		next(install)
 	}
 	if extern["vr_asan_poison"] {
-		next(poisonText)
+		next(poison)
 	}
 	if extern[threadName] {
 		next(strings.Replace(threadText, "THREAD", p.named(p.low.Thread), 1))
 	}
 	if p.low.Start != nil {
 		before := len(r.Problems)
+		if names := sanitizerNames()[p.low.Sanitizer]; len(names) > 0 {
+			next(strings.ReplaceAll(optionsText, "OPTIONS", names[0]))
+		}
 		next(strings.Replace(mainText, "START", p.named(p.low.Start), 1))
 		r.Entries = 1
 		if len(r.Problems) == before {

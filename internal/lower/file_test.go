@@ -165,7 +165,7 @@ func TestFileTwice(t *testing.T) {
 // TestFileByHand: what no source has yet: names with other characters, a NaN,
 // an address that is a number, and a field that has the name of another one.
 func TestFileByHand(t *testing.T) {
-	const text = "varemara lowered 2\ntarget \"freestanding/amd64\"\nentry \"start\"\nbase 18446744073709547520\nwritten \"std/\\u03b8.s\"\nwritten \"main/a.c\"\nfile 1 \"odd \\\"name\\\".vare\"\n" + contextTypes + `type "int8" size 16 align 8 {
+	const text = "varemara lowered 2\ntarget \"freestanding/amd64\"\nentry \"start\"\nbase 18446744073709547520\nsanitize \"address\"\nwritten \"std/\\u03b8.s\"\nwritten \"main/a.c\"\nfile 1 \"odd \\\"name\\\".vare\"\n" + contextTypes + `type "int8" size 16 align 8 {
 	_ int64 at 0
 	_ bool at 8
 }
@@ -233,6 +233,7 @@ func TestReadFileErrors(t *testing.T) {
 		{"more behind a brace", "loop L3 { !20:3", "loop L3 { 1 !20:3", "fileReader.stmt->fileReader.inner.BadLoweredLine"},
 		{"an address that is no number", "\nfile 1 ", "\nbase 0x10\nfile 1 ", "ReadFile->fileReader.program->fileReader.origin.BadLoweredLine"},
 		{"an entry without quotes", "\nfile 1 ", "\nentry main\nfile 1 ", "ReadFile->fileReader.program->fileReader.origin.BadLoweredLine"},
+		{"an unknown sanitizer", "\nfile 1 ", "\nsanitize \"memory\"\nfile 1 ", "ReadFile->fileReader.program->fileReader.origin.BadLoweredLine"},
 		{"a file without a name", `file 1 "`, `file 1 `, "ReadFile->fileReader.positions.BadLoweredLine"},
 		{"a file that is not there", "%index = 0 !18:2", "%index = 0 !7:18:2", "fileReader.positions.UnknownLoweredName"},
 		{"a file that is too large", "%index = 0 !18:2", "%index = 0 !18:2000000000", "fileReader.positions.BadLoweredLine"},

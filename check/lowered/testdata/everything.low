@@ -2,6 +2,7 @@ varemara lowered 2
 target "linux/amd64"
 entry "handler"
 base 18446744073709547520
+sanitize "thread"
 written "std/runtime/start_linux_amd64.s"
 written "main/\u03b8.c"
 file 1 "main.vare"

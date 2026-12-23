@@ -58,7 +58,8 @@ func TestParts(t *testing.T) {
 	call := callText("vr_rcall_0", "vr_fn_1", &signature{result: &ctype{kind: f64Kind},
 		params: []*ctype{void, void, {kind: structKind, name: "Pair"}, number, {kind: boolKind}}}, ts)
 	_, thread, _ := strings.Cut(threadText, "\n") // without the prototype
-	for _, have := range []string{panicText, installText + poisonText, thread, mainText} {
+	ofSanitizer := strings.NewReplacer("REPORT", "runtime_asanExplain", "OPTIONS", sanitizerNames()[lowered.SanitizeAddress][0])
+	for _, have := range []string{panicText, installText + poisonText, thread, mainText, poisonAddressText, ofSanitizer.Replace(installAddressText), ofSanitizer.Replace(optionsText)} {
 		if have = tokens(t, named.Replace(have)); !slices.Contains(want, have) {
 			t.Errorf("SHAPES-c.md has no block with the text\n%s", have)
 		}

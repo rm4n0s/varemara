@@ -57,6 +57,8 @@ type parser struct {
 	hidden map[string]bool // names of a function that are not types there
 	f      *file
 	phase  phase
+
+	sanitizer string // that of the build, or ""
 }
 
 func (p *parser) set(err error) {
@@ -121,9 +123,10 @@ func (p *parser) name() string {
 	return p.next().text
 }
 
-// parse reads the tokens behind the head.
-func parse(list []token) (*file, error) {
-	p := &parser{list: list, types: map[string]*ctype{}, f: &file{structs: map[string]*structure{}, functions: map[string]*signature{}}}
+// parse reads the tokens behind the head, of a build with the sanitizer or with
+// none.
+func parse(list []token, sanitizer string) (*file, error) {
+	p := &parser{list: list, sanitizer: sanitizer, types: map[string]*ctype{}, f: &file{structs: map[string]*structure{}, functions: map[string]*signature{}}}
 	p.f.types = p.types
 	for name, k := range baseTypes() {
 		p.types[name] = &ctype{kind: k}
@@ -214,7 +217,7 @@ func (p *parser) special() (name string, line, end int) {
 	i := p.i
 	for ; p.list[i].kind == nameToken || p.list[i].text == "*"; i++ {
 	}
-	if i == p.i || p.list[i].kind != signToken || p.list[i].text != "(" || !isPart(p.list[i-1].text) {
+	if i == p.i || p.list[i].kind != signToken || p.list[i].text != "(" || !isPart(p.list[i-1].text, p.sanitizer) {
 		return "", 0, 0
 	}
 	name, line = p.list[i-1].text, p.list[i-1].line
@@ -231,11 +234,11 @@ func (p *parser) special() (name string, line, end int) {
 				return name, line, i + 1
 			}
 		case ";":
-			if depth == 0 && p.phase == partPhase {
+			if depth == 0 && p.phase >= functionPhase {
 				return name, line, i + 1
 			}
 			if depth == 0 {
-				return "", 0, 0 // the prototype of one that the lowered form has
+				return "", 0, 0 // the prototype of one that the lowered form has, in front of the functions
 			}
 		}
 	}

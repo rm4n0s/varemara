@@ -8,11 +8,22 @@ import (
 // Origin is what the validator has to know of a build besides its files
 // (LOWERED.md). The backends do not read it.
 type Origin struct {
-	Target string   // what the program runs on, as -target names it
-	Entry  string   // the name of -entry, or ""
-	Base   uint64   // the address of -base, or 0
-	Files  []string // the assembly files and the C files that are a part of the program
+	Target string // what the program runs on, as -target names it
+	Entry  string // the name of -entry, or ""
+	Base   uint64 // the address of -base, or 0
+
+	// Sanitizer is SanitizeAddress for a build with -sanitize, SanitizeThread
+	// for one with -sanitize-threads, or "".
+	Sanitizer string
+
+	Files []string // the assembly files and the C files that are a part of the program
 }
+
+// The sanitizers that a build through C can have, as the lowered form names them.
+const (
+	SanitizeAddress = "address"
+	SanitizeThread  = "thread"
+)
 
 // A Program is a whole program in the lowered form: the plain operations
 // that are left when everything special to Varemara is written out (SPEC

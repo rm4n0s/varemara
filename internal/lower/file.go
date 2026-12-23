@@ -139,6 +139,9 @@ func (f *fileWriter) program(p *Program) {
 	if p.Origin.Base != 0 {
 		f.line("base ", strconv.FormatUint(p.Origin.Base, 10))
 	}
+	if p.Origin.Sanitizer != "" {
+		f.line("sanitize ", strconv.QuoteToASCII(p.Origin.Sanitizer))
+	}
 	for _, name := range p.Origin.Files {
 		f.line("written ", strconv.QuoteToASCII(name))
 	}

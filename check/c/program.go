@@ -93,7 +93,7 @@ func load(low *lowered.Program, text string) (*program, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := parse(tokens)
+	f, err := parse(tokens, low.Sanitizer)
 	if err != nil {
 		return nil, err
 	}

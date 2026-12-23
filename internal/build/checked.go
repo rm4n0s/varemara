@@ -57,6 +57,12 @@ func (o *Options) askValidator() error {
 // the lowered form. It fails with the tags of cFiles.
 func (o *Options) origin(pkgs []*Package, prog *lower.Program, set *source.Set, isNative, withC bool) (lower.Origin, error) {
 	from := lower.Origin{Target: o.Target, Entry: o.Entry, Base: o.Base}
+	switch o.mode() {
+	case ModeSanitize:
+		from.Sanitizer = lower.SanitizeAddress
+	case ModeThreads:
+		from.Sanitizer = lower.SanitizeThread
+	}
 	if from.Target == "" {
 		from.Target = runtime.GOOS + "/" + runtime.GOARCH
 	}

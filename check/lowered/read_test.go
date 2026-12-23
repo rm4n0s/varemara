@@ -89,6 +89,8 @@ func TestDamage(t *testing.T) {
 		{"an entry behind the files", "\ntype ", "\nentry \"handler\"\ntype ", "Read->reader.heads.WrongOrder"},
 		{"an address that is too large", "base 1844674407", "base 9844674407", "Read->reader.heads->reader.address.UnexpectedText"},
 		{"an address with zeros in front", "base ", "base 0", "Read->reader.heads->reader.address.UnexpectedText"},
+		{"two sanitizers", "sanitize \"thread\"\n", "sanitize \"thread\"\nsanitize \"address\"\n", "Read->reader.heads.WrongOrder"},
+		{"an unknown sanitizer", "sanitize \"thread\"", "sanitize \"memory\"", "Read->reader.heads.UnknownName"},
 		{"a character outside ASCII", "hell", "hellö", "Read.NotASCII"},
 		{"no end of the last line", "end 8 2 9 5\n", "end 8 2 9 5", "Read.CutOff"},
 		{"no last line", "end 8 2 9 5\n", "", "Read.CutOff"},

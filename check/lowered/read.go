@@ -289,7 +289,7 @@ func (r *reader) names() error {
 
 // sections are the words that a line starts with, in the order of the file.
 func sections() []string {
-	return []string{"target", "entry", "base", "written", "file", "type", "data", "global", "func", "init", "start", "check", "thread", "asanreport",
+	return []string{"target", "entry", "base", "sanitize", "written", "file", "type", "data", "global", "func", "init", "start", "check", "thread", "asanreport",
 		"shape", "site", "counter", "renamed", "end"}
 }
 
@@ -324,6 +324,11 @@ func (r *reader) heads() error {
 			r.p.Entry = r.text()
 		case "base":
 			r.p.Base = r.address()
+		case "sanitize":
+			r.p.Sanitizer = r.text()
+			if r.err == nil && r.p.Sanitizer != SanitizeAddress && r.p.Sanitizer != SanitizeThread {
+				return errors.New(TagUnknownName, "no sanitizer has the name", "line", n+1, "name", r.p.Sanitizer)
+			}
 		case "written":
 			r.p.Written = append(r.p.Written, r.text())
 		case "file":
