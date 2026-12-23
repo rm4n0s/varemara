@@ -17,8 +17,12 @@ import (
 // The test programs built for another machine and run by its emulator (SPEC
 // §23.5).
 
-// arm64Target is the first target of crossMachines.
-const arm64Target = "linux/arm64"
+// The targets that the test programs are built for on another machine: arm64Target is
+// the first one of crossMachines, and riscv64Target is built for natively alone.
+const (
+	arm64Target   = "linux/arm64"
+	riscv64Target = "linux/riscv64"
+)
 
 // crossCompilerVar is the variable of the environment with the command of a C
 // compiler for arm64Target that knows its sysroot itself, for a machine without
@@ -129,35 +133,50 @@ func withoutVectors(v Variant) Variant {
 	return v
 }
 
-// NativeCrossVariants returns the variant "native-arm64": the native backend for
-// Linux on arm64, which needs nothing but the emulator, and a C compiler for a
-// program that uses C, and "native-arm64-nosimd" with -no-simd, for the programs with
-// vectors. Where there is such a compiler (CrossVariants), there is
-// "native-libc-arm64" too, with the C library under the runtime. Without the
-// emulator there is none, with a note in the log of the test.
-func NativeCrossVariants(t testing.TB) []Variant {
+// NativeCrossVariants returns the variants of the native backend for Linux on another
+// processor, which needs nothing but the emulator, and a C compiler for a program that
+// uses C: "native-arm64", "native-arm64-nosimd" with -no-simd, for the programs with
+// vectors, and "native-riscv64", which has no vectors. Where there is a C compiler for
+// arm64 (CrossVariants), there is "native-libc-arm64" too, with the C library under the
+// runtime. Without the emulator there is none, with a note in the log of the test. With
+// targets, only the variants for those are returned.
+func NativeCrossVariants(t testing.TB, targets ...string) []Variant {
 	t.Helper()
-	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
-		t.Logf("the test programs are not built natively for %s: %v", arm64Target, err)
-		return nil
-	}
-	word, cc, _ := crossMachineOf(t, arm64Target).compiler()
-	flags := append([]string{"-backend", "native", "-target", arm64Target}, cc...)
-	v := Variant{Name: "native-arm64", Flags: flags, Native: true, Target: arm64Target}
-	list := []Variant{v, withoutVectors(v)}
-	if word != "" {
-		list = append(list, Variant{Name: nativeLibc + "-arm64", Flags: append(slices.Clone(flags), "-layer", "libc"), Target: arm64Target})
+	var list []Variant
+	for _, target := range []string{arm64Target, riscv64Target} {
+		if len(targets) > 0 && !slices.Contains(targets, target) {
+			continue
+		}
+		if _, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath); err != nil {
+			t.Logf("the test programs are not built natively for %s: %v", target, err)
+			continue
+		}
+		name := "native-" + strings.TrimPrefix(target, "linux/")
+		v := Variant{Name: name, Flags: []string{"-backend", "native", "-target", target}, Native: true, Target: target}
+		if target == riscv64Target {
+			list = append(list, v)
+			continue
+		}
+		word, cc, _ := crossMachineOf(t, target).compiler()
+		v.Flags = append(v.Flags, cc...)
+		list = append(list, v, withoutVectors(v))
+		if word != "" {
+			list = append(list, Variant{Name: nativeLibc + strings.TrimPrefix(name, "native"), Flags: append(slices.Clone(v.Flags), "-layer", "libc"), Target: target})
+		}
 	}
 	return list
 }
 
 // notNativeOn returns why the native backend does not build the test program in dir
 // for another processor than x86-64 yet, or "" when it does.
-func notNativeOn(t testing.TB, dir string) string {
+func notNativeOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	if assembly, _ := filepath.Glob(filepath.Join(dir, "*.s")); callsC(t, dir) && len(assembly) == 0 {
-		if word, _, why := crossMachineOf(t, arm64Target).compiler(); word == "" {
-			return "the program uses C, and there is no C compiler for arm64: " + why
+		if target == riscv64Target {
+			return "the native backend builds no program that uses C for " + target + " until step 47.4"
+		}
+		if word, _, why := crossMachineOf(t, target).compiler(); word == "" {
+			return "the program uses C, and there is no C compiler for " + target + ": " + why
 		}
 	}
 	return ""
@@ -195,7 +214,7 @@ func LeftOut(t testing.TB, v Variant, dir string) string {
 	if why := SkippedOn(t, v.Target, dir); why != "" || !v.ofNative() {
 		return why
 	}
-	return notNativeOn(t, dir)
+	return notNativeOn(t, v.Target, dir)
 }
 
 // skipWasmFile says of a test program that it is not built for WebAssembly, with the

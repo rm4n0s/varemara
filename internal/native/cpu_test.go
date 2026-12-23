@@ -98,7 +98,7 @@ const hasARM64 = cpu.NEON | cpu.AES | cpu.PMULL | cpu.SHA2
 // covers native: VR-0395 VR-0401
 // covers native-arm64: VR-1503 VR-3348
 func TestCPUFeaturesARM64(t *testing.T) {
-	command, ok := emulator()
+	command, ok := onARM64.command()
 	if !ok {
 		t.Skip("qemu-aarch64-static is not installed")
 	}
@@ -118,7 +118,7 @@ func TestCPUFeaturesARM64(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			prog := asking(t)
 			tt.opts.ARM64, tt.opts.Entry = true, "start"
-			img, err := compile(prog, Objects{Runtime: []*asm.Object{assembleARM64(t, startARM64(prog, 1))}}, tt.opts, 1, nil)
+			img, err := compile(prog, Objects{Runtime: []*asm.Object{onARM64.assemble(t, startARM64(prog, 1))}}, tt.opts, 1, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -127,7 +127,7 @@ func TestCPUFeaturesARM64(t *testing.T) {
 				if i > 0 {
 					machine = append(slices.Clone(command), "-cpu", "cortex-a57")
 				}
-				out, stderr, code := startOnARM64(t, machine, img, args...)
+				out, stderr, code := onARM64.startWith(t, machine, img, args...)
 				if code != tt.code || stderr != tt.stderr {
 					t.Fatalf("with %q the program ended with %d and %q, want %d and %q", args, code, stderr, tt.code, tt.stderr)
 				}

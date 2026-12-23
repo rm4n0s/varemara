@@ -30,7 +30,8 @@ vr_syscall:
 // vr_spawn(calls *SpawnCall, n uintptr) int starts a process that makes the n
 // system calls one after the other, the last of which is execve, and returns
 // its number, or an error number with its sign changed. Each is five words:
-// the number of the call and four arguments.
+// the number of the call and four arguments. The row at calls is no call but
+// room for the new process; the n calls stand behind it.
 //
 // The process shares the memory of the caller, whose thread waits until the
 // other program runs or the process has ended (CLONE_VM and CLONE_VFORK, with
@@ -38,6 +39,13 @@ vr_syscall:
 // and it needs no stack. A call that fails, other than a close, ends the
 // process: the number of the call in the list becomes what the kernel
 // returned, which is how the caller knows.
+//
+// The caller has blocked every signal. The process first gives each signal
+// that has a handler its default action, since the handlers are the caller's
+// code, with the caller's memory, and leaves the ones that are ignored: what
+// clearSignalHandlers of Go's runtime does (runtime/signal_unix.go), with the
+// question to the system for each signal that posix_spawn of the C libraries
+// asks. A call of the list then gives it the mask that the caller had.
 .global vr_spawn
 vr_spawn:
 	mv t0, a0                   // registers that the kernel keeps
@@ -50,8 +58,34 @@ vr_spawn:
 	li a4, 0
 	li a7, 220                  // clone
 	ecall
-	beqz a0, .call
+	beqz a0, .child
 	ret
+.child:
+	li t5, 1                    // the signals 1 to 64
+	li t6, 65
+.signal:
+	mv a0, t5
+	li a1, 0
+	mv a2, t0
+	li a3, 8
+	li a7, 134                  // rt_sigaction: what is its action?
+	ecall
+	bnez a0, .other
+	ld t3, [t0]
+	li t4, 1                    // 0 is the default action, 1 ignoring
+	bleu t3, t4, .other
+	sd zero, [t0]
+	sd zero, [t0 + 8]
+	mv a0, t5
+	mv a1, t0
+	li a2, 0
+	li a3, 8
+	li a7, 134                  // rt_sigaction: the default one
+	ecall
+.other:
+	addi t5, t5, 1
+	bltu t5, t6, .signal
+	addi t0, t0, 40
 .call:
 	ld a7, [t0]
 	ld a0, [t0 + 8]

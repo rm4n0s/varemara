@@ -81,7 +81,7 @@ var knownTargets = []struct {
 	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
 	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{TargetPage, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
-	{riscvTarget, false, nil, "the native backend, which writes no programs for it yet"},
+	{riscvTarget, true, nil, "a cross compiler for a build through C, which this version does not know"},
 	{TargetFreestanding, true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
 }
 

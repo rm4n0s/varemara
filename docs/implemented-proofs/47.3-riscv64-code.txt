@@ -1,0 +1,286 @@
+Step 47.3: the code for RISC-V
+==============================
+
+1. A program, built and run on x86-64 (qemu-riscv64-static version 11.1.3, nothing on a board):
+
+   package main
+
+   import "fmt"
+
+   type point struct{ x, y int32 }
+
+   func total(list []point) (sum int) {
+   	for _, p := range list {
+   		sum += int(p.x) * int(p.y)
+   	}
+   	return sum
+   }
+
+   func main() {
+   	list := []point{{1, 2}, {3, 4}, {5, 6}}
+   	fmt.Println("hello from RISC-V:", total(list), uint32(1<<31), 7.0/2)
+   }
+
+   $ varemara run -backend native -target linux/riscv64 ./sum
+   hello from RISC-V: 44 2147483648 3.5
+   $ varemara build -backend native -target linux/riscv64 -o sum.riscv64 ./sum && llvm-readelf -h sum.riscv64
+     Class:                             ELF64
+     Type:                              EXEC (Executable file)
+     Machine:                           RISC-V
+     Flags:                             0x4, double-float ABI
+   $ llvm-objdump -d --mattr=+m,+a,+f,+d --disassemble-symbols=main_total sum.riscv64
+   0000000000429640 <main_total>:
+     429640:      	addi	sp, sp, -0x10
+     429644:      	sd	ra, 0x8(sp)
+     429648:      	sd	s0, 0x0(sp)
+     42964c:      	addi	s0, sp, 0x10
+     429650:      	addi	sp, sp, -0x60
+     429654:      	sd	a0, -0x18(s0)
+     429658:      	sd	a1, -0x20(s0)
+     42965c:      	sd	zero, -0x38(s0)
+     429660:      	sd	zero, -0x30(s0)
+     429664:      	sd	zero, -0x28(s0)
+     429668:      	ld	a0, -0x18(s0)
+     42966c:      	ld	a0, 0x0(a0)
+     429670:      	sd	a0, -0x38(s0)
+     429674:      	auipc	a2, 0x9
+     429678:      	addi	a2, a2, -0x634
+     42967c:      	sd	a2, -0x30(s0)
+     429680:      	ld	a0, -0x18(s0)
+     429684:      	addi	a2, s0, -0x38
+     429688:      	sd	a2, 0x0(a0)
+     42968c:      	ld	a0, -0x20(s0)
+     429690:      	ld	t4, 0x0(a0)
+     429694:      	sd	t4, -0x50(s0)
+     429698:      	ld	t4, 0x8(a0)
+     42969c:      	sd	t4, -0x48(s0)
+     4296a0:      	ld	t4, 0x10(a0)
+     4296a4:      	sd	t4, -0x40(s0)
+     4296a8:      	ld	a2, -0x48(s0)
+     4296ac:      	sd	a2, -0x58(s0)
+     4296b0:      	sd	zero, -0x60(s0)
+     4296b4:      	ld	a0, -0x60(s0)
+     4296b8:      	ld	a1, -0x58(s0)
+     4296bc:      	blt	a0, a1, 0x4296c4 <main_total+0x84>
+     4296c0:      	j	0x429710 <main_total+0xd0>
+     4296c4:      	ld	a0, -0x50(s0)
+     4296c8:      	ld	a1, -0x60(s0)
+     4296cc:      	slli	a1, a1, 0x3
+     4296d0:      	add	a0, a0, a1
+     4296d4:      	lwu	t4, 0x0(a0)
+     4296d8:      	sw	t4, -0x68(s0)
+     4296dc:      	lwu	t4, 0x4(a0)
+     4296e0:      	sw	t4, -0x64(s0)
+     4296e4:      	lw	a0, -0x68(s0)
+     4296e8:      	lw	a1, -0x64(s0)
+     4296ec:      	mul	a0, a0, a1
+     4296f0:      	mv	a1, a0
+     4296f4:      	ld	a0, -0x28(s0)
+     4296f8:      	add	a0, a0, a1
+     4296fc:      	sd	a0, -0x28(s0)
+     429700:      	ld	a0, -0x60(s0)
+     429704:      	addi	a0, a0, 0x1
+     429708:      	sd	a0, -0x60(s0)
+     42970c:      	j	0x4296b4 <main_total+0x74>
+     429710:      	ld	a0, -0x18(s0)
+     429714:      	ld	a2, -0x38(s0)
+     429718:      	sd	a2, 0x0(a0)
+     42971c:      	ld	a0, -0x28(s0)
+     429720:      	ld	ra, -0x8(s0)
+     429724:      	mv	t2, s0
+     429728:      	ld	s0, -0x10(s0)
+     42972c:      	mv	sp, t2
+     429730:      	ret
+     429734:      	unimp
+     429738:      	unimp
+     42973c:      	unimp
+
+2. The tests of the generator:
+
+   --- PASS: TestCode
+   --- PASS: TestFloats
+   --- PASS: TestFloatCalls
+   --- PASS: TestIntegers
+   --- PASS: TestRISCV64Frames
+   --- PASS: TestRISCV64Zero
+   --- PASS: TestRISCV64Calls
+   --- PASS: TestRISCV64Bits
+   --- PASS: TestRISCV64Convention
+   --- PASS: TestRISCV64Widths
+   --- PASS: TestRISCV64Errors
+   --- PASS: TestRISCV64Atomics
+   ok  	github.com/rm4n0s/varemara/internal/native
+
+   --- PASS: TestNativeRISCV64Refused
+   --- PASS: TestTargetLines
+   ok  	github.com/rm4n0s/varemara/internal/build
+
+3. Every program of testdata/run and every example, natively for RISC-V
+   (go test ./internal/e2e -riscv64-only -run 'TestRun$'):
+
+   583 pass, 0 fail, 39 are left out:
+         7 the native backend builds no program that uses C for linux/riscv64 until step 47.4
+        27 the native backend has not a call through reflect for linux/riscv64 until step 47.4
+         1 the program is not for riscv64 (skip-targets): the CPU profile does not know the frames of RISC-V until step 47.4
+         1 the program is not for riscv64 (skip-targets): the memory that it reads in /proc/self/status is the one of the emulator
+         1 the program needs a processor with aes, pclmul, sha
+         1 the program needs a processor with avx2
+         1 the program needs a processor with pclmul
+
+4. The packages with tests, natively for RISC-V
+   (go test ./internal/e2e -riscv64-only -run 'TestVaremaraTests'):
+
+   83 pass, 9 fail, 8 are left out:
+         8 exit code: got 124, want 0
+         1 exit code: got 1, want 0
+         8 standard error output: got
+         6 the native backend has not a call through reflect for linux/riscv64 until step 47.4
+         2 the native backend has not os/signal for linux/riscv64 until step 47.4
+         9 the tests do not pass:
+               --- FAIL: TestVaremaraTests/packages/std/net/http/internal/http2/native-riscv64
+               --- FAIL: TestVaremaraTests/packages/std/net/native-riscv64
+               --- FAIL: TestVaremaraTests/packages/std/strconv/native-riscv64
+               --- FAIL: TestVaremaraTests/packages/std/strings/native-riscv64
+               --- FAIL: TestVaremaraTests/packages/std/net/http/cookiejar/native-riscv64
+               --- FAIL: TestVaremaraTests/packages/std/net/http/native-riscv64
+               --- FAIL: TestVaremaraTests/packages/std/os/native-riscv64
+               --- FAIL: TestVaremaraTests/packages/std/net/textproto/native-riscv64
+               --- FAIL: TestVaremaraTests/packages/std/fmt/native-riscv64
+
+   The ones that fail were stopped after 600 s on a busy machine, or ran short of time. Each alone,
+   with more time (varemara test -backend native -target linux/riscv64 -v <package>):
+
+   std/net/http/internal/http2: exit 1, 390 s, 460 tests pass, 1 fail, 0 skipped
+   std/strings: exit 0, 490 s, 89 tests pass, 0 fail, 0 skipped
+   std/strconv: exit 0, 544 s, 43 tests pass, 0 fail, 0 skipped
+   std/net: exit 1, 560 s, 154 tests pass, 1 fail, 0 skipped
+   std/os: exit 0, 357 s, 232 tests pass, 0 fail, 0 skipped
+   std/fmt: exit 0, 699 s, 72 tests pass, 0 fail, 0 skipped
+   std/net/textproto: exit 0, 789 s, 37 tests pass, 0 fail, 0 skipped
+   std/net/http/cookiejar: exit 0, 1375 s, 41 tests pass, 0 fail, 0 skipped
+   std/net/http: exit 143, 2242 s, 614 tests pass, 0 fail, 0 skipped
+
+   std/net/http, the tests that did not run then, one by one: 38 pass, not: none
+
+   std/net/http was stopped by hand in the test TestTransportNoReuseAfterEarlyResponse, which did not end. It
+   sends the last byte of a request after 200 ms, by when the answer has to be read; and another test gives
+   the end of an answer 50 ms at most. Both depend on the speed of the machine, for every processor:
+   TestTransportNoReuseAfterEarlyResponse
+     linux/amd64
+      12 pass
+     linux/arm64, qemu
+      7 pass
+      17 do not end in 20 s
+     linux/riscv64, qemu
+      6 pass
+      18 do not end in 20 s
+   TestTransportResponseBodyDrainDropsTrailers
+     linux/amd64
+      11 pass
+      1 fail
+     linux/arm64, qemu
+      18 pass
+      6 fail
+     linux/riscv64, qemu
+      15 pass
+      9 fail
+   TestTransportNoReuseAfterEarlyResponse, when the server answers a second after the request has ended
+     linux/amd64
+      12 do not end in 20 s
+
+   std/net/http/internal/http2: TestServer_MaxQueuedControlFrames gives the server 20 s for 10000 answers;
+   six runs at a time with 20 s, and six with 200 s:
+   with const readTimeout = 20 * time.Second:
+         3   ok  	net/http/internal/http2
+         3   server_test.vare:658: the server did not hang up
+   with const readTimeout = 200 * time.Second:
+         6   ok  	net/http/internal/http2
+   std/net: TestWholeOfEveryLookup, whose name of a socket was too long in the directory TMPDIR of the run;
+   with a short one:
+   exit 0, 155 tests pass, 0 fail
+
+5. The programs for x86-64 and for arm64 do not change: every program of testdata/run and every
+   example, built by the compiler of step 36.5 and by this one, compared by their SHA-256:
+
+   linux/amd64: 4 programs: DIFFERENT
+   linux/amd64: 1 programs: refused by both
+   linux/amd64: 618 programs: the same bytes
+   linux/arm64: 41 programs: refused by both
+   linux/arm64: 582 programs: the same bytes
+
+   The four that "differ" were not built by the older compiler from the files of this step: they have a
+   file add_riscv64.s and the like now, whose name it does not know. Built by it from its own files:
+
+   linux/amd64 testdata/run/16.3-asm: the same bytes, 2fcddc5bc60d4f019473ab5ea705a9489c3451a63b8d595b6dcf0ea364eee5de
+   linux/arm64 testdata/run/16.3-asm: refused by both
+   linux/amd64 testdata/run/17.2-empty-context: the same bytes, bf9da27dbd6c4191d91a33b19484b2d838928b5202e655dd291a301017312113
+   linux/arm64 testdata/run/17.2-empty-context: refused by both
+   linux/amd64 testdata/run/17.2-panic: the same bytes, cee0717b54930c6f89a3e4b927adef7bb66715feea2233fd92ddce6a748fbc59
+   linux/arm64 testdata/run/17.2-panic: refused by both
+   linux/amd64 testdata/run/25.2-compare: the same bytes, efeb1621a8c1011333f353e1079496f75ae301fbbce3b1b8edb7089976d28920
+   linux/arm64 testdata/run/25.2-compare: refused by both
+
+6. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+      1. the place of the saved registers is given to a variable
+          noticed: --- FAIL: TestRISCV64Frames, TestRISCV64Frames/a_frame_of_3_KB, TestRISCV64Frames/a_frame_of_40_KB
+      2. a large frame is as small as the other one
+          noticed: --- FAIL: TestRISCV64Frames, TestRISCV64Frames/a_frame_of_40_KB
+      3. a function of the large frame forgets what sp was
+          noticed: --- FAIL: TestRISCV64Frames, TestRISCV64Frames/a_frame_of_3_KB
+      4. s0 of the caller is not given back
+          noticed: --- FAIL: TestRISCV64Frames, TestRISCV64Frames/a_frame_of_40_KB, TestRISCV64Frames/100_arguments
+      5. a jump over more than 1 MB is not written longer
+          noticed: --- FAIL: TestRISCV64Frames, TestRISCV64Frames/a_jump_over_1_MB
+      6. a jump on a condition jumps when it does not hold, in its longer form
+          noticed: --- FAIL: TestRISCV64Frames, TestRISCV64Frames/a_jump_over_1_MB
+      7. a float behind the eighth goes on the stack at once
+          noticed: --- FAIL: TestRISCV64Convention
+      8. a uint32 is passed with zeros above
+          noticed: --- FAIL: TestRISCV64Convention
+      9. a uint32 is returned with zeros above
+          noticed: --- FAIL: TestRISCV64Convention
+     10. a sum of 32 bits is not extended
+          noticed: --- FAIL: TestIntegers, TestIntegers/int32
+     11. a remainder without a sign is one with a sign
+          noticed: --- FAIL: TestIntegers, TestIntegers/uint64
+     12. a shift by 64 is one by 0
+          noticed: --- FAIL: TestIntegers, TestIntegers/int64, TestIntegers/uint64
+     13. a negative number shifted by 64 and more keeps its bits
+          noticed: --- FAIL: TestIntegers, TestIntegers/int64
+     14. the trailing zeros of 0 are 63
+          noticed: --- FAIL: TestRISCV64Bits
+     15. NaN becomes the largest integer
+          noticed: --- FAIL: TestFloats, TestFloats/float32, TestFloats/float64
+     16. a float above the largest uint8 keeps its low bits
+          noticed: --- FAIL: TestFloats, TestFloats/float32, TestFloats/float64
+     17. a > b for floats is !(a <= b), also for NaN
+          noticed: --- FAIL: TestFloats, TestFloats/float32, TestFloats/float64
+     18. a float32 0 is no float for the processor
+          noticed: --- FAIL: TestFloats, TestFloats/float32, TestFloatCalls
+     19. an integer without a sign becomes a float as one with a sign
+          noticed: --- FAIL: TestFloats, TestFloats/float32, TestFloats/float64
+     20. an array of bytes is copied as words wherever it lies
+          noticed: --- FAIL: TestRISCV64Widths
+     21. a short value is copied with 8 bytes at once
+          noticed: --- FAIL: TestRISCV64Widths
+     22. the rest of a copy in the slow loop is left out
+          noticed: --- FAIL: TestRun, TestRun/programs, TestRun/programs/47.3-copies
+     23. the bytes behind the last block are not made zero
+          noticed: --- FAIL: TestRun, TestRun/programs, TestRun/programs/47.3-copies
+     24. a distance beyond 2 KB loses its upper part
+          noticed: --- FAIL: TestRISCV64Frames, TestRISCV64Frames/a_frame_of_3_KB, TestRISCV64Frames/a_frame_of_40_KB
+     25. an atomic load lets what is behind it go before it
+          noticed: --- FAIL: TestRISCV64Atomics, TestRISCV64Atomics/int8, TestRISCV64Atomics/uint16
+     26. an atomic addition gives what was there
+          noticed: --- FAIL: TestRISCV64Atomics, TestRISCV64Atomics/uint32, TestRISCV64Atomics/int64
+     27. an atomic change of 8 bits writes over its neighbours
+          noticed: --- FAIL: TestRISCV64Atomics, TestRISCV64Atomics/int8, TestRISCV64Atomics/uint16
+     28. a swap of 8 bits does not ask whether it wrote
+          noticed: --- FAIL: TestRISCV64Atomics, TestRISCV64Atomics/int8, TestRISCV64Atomics/uint16
+     29. the libraries are not refused
+          noticed: --- FAIL: TestNativeRISCV64Refused
+     30. a build writes debug information
+          noticed: --- FAIL: TestNativeRISCV64Refused
+   done

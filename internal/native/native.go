@@ -34,6 +34,7 @@ type linker struct {
 	aligns  [4]uint64        // the largest alignment that a part of each section needs
 	unit    bool             // it makes an object file (CompileUnit)
 	arm64   bool             // the program is for arm64 (Options.ARM64)
+	riscv64 bool             // and for RISC-V
 	cpu     cpu.Features     // what every function may use (SPEC §5.4, -cpu)
 	front   map[sectionKey]place
 	checked bool // the code is that of the checked mode (Options.Checked)
@@ -121,6 +122,7 @@ func Compile(p *lower.Program, objects Objects, opts Options) (*obj.Image, error
 // Options are the choices of Compile.
 type Options struct {
 	ARM64   bool           // the program is for arm64, and not for x86-64
+	RISCV64 bool           // the program is for RISC-V
 	Entry   string         // the symbol that the program starts at
 	Exe     obj.ExeOptions // where the program will be in memory: WriteExecutable must get the same
 	CPU     cpu.Features   // what every function may use besides the instructions of all processors (SPEC §5.4, -cpu)
@@ -172,8 +174,12 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 // setOptions takes over what the options say of the code.
 func (l *linker) setOptions(opts Options) {
 	l.cpu, l.debug, l.checked, l.rules, l.facts, l.arm64 = opts.CPU, opts.Debug, opts.Checked, opts.Rules, opts.Facts, opts.ARM64
-	if l.arm64 {
+	l.riscv64 = opts.RISCV64
+	switch {
+	case l.arm64:
 		l.img.Machine = obj.ARM64
+	case l.riscv64:
+		l.img.Machine = obj.RISCV64
 	}
 }
 

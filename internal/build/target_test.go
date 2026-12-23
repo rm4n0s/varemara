@@ -60,7 +60,7 @@ darwin/arm64: needs a Mac with Apple's clang
 darwin/amd64: needs a Mac with Apple's clang
 ios/arm64: needs a Mac with Xcode
 ios-simulator/arm64: needs a Mac with Xcode
-linux/riscv64: needs the native backend, which writes no programs for it yet
+linux/riscv64: native, needs a cross compiler for a build through C, which this version does not know
 `
 	tests := []struct {
 		name  string

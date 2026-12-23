@@ -9,6 +9,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/std"
 )
@@ -50,6 +51,9 @@ func askedObjects(c *Config, processor string, prog *lower.Program, isNative boo
 	for _, asked := range askedFiles {
 		if !isNative && !asked.c || !slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == asked.extern }) {
 			continue
+		}
+		if processor == asm.RISCV64 && asked.extern == lower.ReflectCallExtern {
+			return nil, errors.New(native.TagNativeNotYet, "the native backend cannot build this program yet", "construct", "reflect.Value.Call", "processor", processor)
 		}
 		full := path.Join(lower.RuntimePath, asked.file+processor+asmExt)
 		content, err := fs.ReadFile(library, full)

@@ -1,0 +1,132 @@
+// Values of many sizes and alignments are copied and made zero, at places that are
+// multiples of 8 and at places that are none: every byte arrives, and the ones around
+// the place stay what they were.
+// covers: VR-0096
+// covers native: VR-3409
+package main
+
+import (
+	"fmt"
+	"unsafe"
+)
+
+// box puts its values at places that only the alignment of T decides.
+type box[T any] struct {
+	front  byte
+	a      T
+	middle byte
+	b      T
+	back   byte
+}
+
+type mixed struct {
+	a uint16
+	b [5]uint16
+	c uint8
+}
+
+type words struct {
+	a int64
+	b [37]int32
+}
+
+// at is the byte i of the memory of a value.
+func at[T any](p *T, i int) *byte { return (*byte)(unsafe.Add(unsafe.Pointer(p), i)) }
+
+func pattern(seed, i int) byte { return byte(seed + i*7 + i>>5) }
+
+func fill[T any](p *T, seed int) {
+	for i := range int(unsafe.Sizeof(*p)) {
+		*at(p, i) = pattern(seed, i)
+	}
+}
+
+func same[T any](p *T, seed int) bool {
+	for i := range int(unsafe.Sizeof(*p)) {
+		if *at(p, i) != pattern(seed, i) {
+			return false
+		}
+	}
+	return true
+}
+
+func zeros[T any](p *T) bool {
+	for i := range int(unsafe.Sizeof(*p)) {
+		if *at(p, i) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// passed is copied when it is passed, changed and given back.
+func passed[T any](x T, seed int) (T, bool) {
+	ok := same(&x, seed)
+	fill(&x, seed+1)
+	return x, ok
+}
+
+func check[T any](name string) {
+	good := true
+	// In a struct on the stack, where a and b lie differently to the multiples of 8.
+	var x box[T]
+	x.front, x.middle, x.back = 1, 2, 3
+	fill(&x.a, 11)
+	x.b = x.a
+	good = good && same(&x.b, 11) && same(&x.a, 11)
+	var ok bool
+	x.b, ok = passed(x.a, 11)
+	good = good && ok && same(&x.b, 12) && same(&x.a, 11)
+	var none T
+	x.a = none
+	good = good && zeros(&x.a) && zeros(&none) && same(&x.b, 12)
+	x.a = x.b
+	x.b = T{}
+	good = good && zeros(&x.b) && same(&x.a, 12)
+	good = good && x.front == 1 && x.middle == 2 && x.back == 3
+
+	// In a block, whose start is a multiple of 8, one behind the other.
+	list := make([]T, 9)
+	for i := range list {
+		fill(&list[i], i)
+	}
+	for i := range 4 {
+		list[i*2] = list[i*2+1]
+	}
+	list[8] = T{}
+	for i := range 4 {
+		good = good && same(&list[i*2], i*2+1) && same(&list[i*2+1], i*2+1)
+	}
+	good = good && zeros(&list[8])
+	free(list)
+	fmt.Println(name, unsafe.Sizeof(none), unsafe.Alignof(none), good)
+}
+
+func main() {
+	check[[1]byte]("[1]byte")
+	check[[3]byte]("[3]byte")
+	check[[8]byte]("[8]byte")
+	check[[15]byte]("[15]byte")
+	check[[16]byte]("[16]byte")
+	check[[17]byte]("[17]byte")
+	check[[24]byte]("[24]byte")
+	check[[32]byte]("[32]byte")
+	check[[33]byte]("[33]byte")
+	check[[104]byte]("[104]byte")
+	check[[1000]byte]("[1000]byte")
+	check[[1023]byte]("[1023]byte")
+	check[[7]uint16]("[7]uint16")
+	check[[17]uint16]("[17]uint16")
+	check[[100]uint16]("[100]uint16")
+	check[[3]uint32]("[3]uint32")
+	check[[16]uint32]("[16]uint32")
+	check[[17]uint32]("[17]uint32")
+	check[[50]float32]("[50]float32")
+	check[[2]uint64]("[2]uint64")
+	check[[16]uint64]("[16]uint64")
+	check[[17]uint64]("[17]uint64")
+	check[[100]float64]("[100]float64")
+	check[mixed]("mixed")
+	check[[9]mixed]("[9]mixed")
+	check[words]("words")
+}

@@ -592,7 +592,7 @@ func TestCrossVariants(t *testing.T) {
 			}
 			return strings.Join(lines, "\n")
 		}
-		got, native := words(CrossVariants(t)), words(NativeCrossVariants(t))
+		got, native := words(CrossVariants(t)), words(NativeCrossVariants(t, arm64Target))
 		if _, err := exec.LookPath("clang"); err != nil && tt.sysroot != "" {
 			continue
 		}

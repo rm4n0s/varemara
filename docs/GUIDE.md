@@ -2171,13 +2171,14 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 |---|---|---|---|
 | `linux/amd64` | yes | gcc, clang | programs, libraries |
 | `linux/arm64` | yes | clang with `-sysroot`, or a cross compiler | programs, libraries |
+| `linux/riscv64` | yes | not yet | programs |
 | `wasip1/wasm32` | no | clang and `wasm-ld` | a module of [WebAssembly](#webassembly) for a runtime such as node |
 | `js/wasm32` | no | clang and `wasm-ld` | a module for a web page, with a script that loads it |
 | `freestanding/amd64` | yes | gcc, clang | object files, executables ([14](#14-programs-without-an-operating-system)) |
 
 `varemara version -targets` lists all of them, with what builds each on this machine or what it would need.
 
-**For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`.
+**For Linux on arm64** `varemara build -target linux/arm64` needs the headers and the libraries of that system: `-sysroot <dir>`, or the variable `VAREMARA_SYSROOT_ARM64`, names their directory for clang, and `-cc aarch64-linux-gnu-gcc` names a cross compiler that knows them itself. `run` and `test` take `-target` too and start the program in the emulator `qemu-aarch64-static`, or through the command that `-exec "<command>"` names, which gets the path of the program and its arguments. With `-backend native` the compiler writes the program for arm64 by itself and needs none of this, but for a program that uses C and for `-lib`. It writes programs for Linux on RISC-V in the same way, `-target linux/riscv64 -backend native`, which run in `qemu-riscv64-static`; that backend has no `-debug`, no signals and no calls through `reflect` for RISC-V yet, and says so.
 
 **A file for one system** says so at the end of its name or in a line `//vare:build` ([1](#1-source-files)). `clock_linux.vare` belongs to every build for Linux, and `clock_android.vare` or `clock_darwin.vare` will be the one of another system. A name can also end in the layer below the library, which stands first: `clock_sys_linux.vare` is for a program that calls the kernel itself, `clock_libc_linux.vare` for one over the C library.
 

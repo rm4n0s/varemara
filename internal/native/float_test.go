@@ -146,6 +146,7 @@ func work(a, b float64, k int) int64 {
 
 // TestFloats works out every operation on every pair of the edges for both
 // types, and compares the bits with Go's.
+// covers native: VR-3413
 func TestFloats(t *testing.T) {
 	tests := []struct {
 		name string

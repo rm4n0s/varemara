@@ -25,15 +25,32 @@ var checkedOnly = flag.Bool("checked-only", false, "build the test programs with
 
 // arm64Only makes TestRun and TestVaremaraTests build with the native backend for
 // Linux on arm64 alone, and every package of the library with it: without the flag
-// only those of arm64Packages are, since the emulator takes its time.
+// only those of emulatedPackages are, since the emulator takes its time.
 var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and every package with tests, natively for Linux on arm64 only (native-arm64)")
+
+// riscv64Only is arm64Only for Linux on RISC-V (native-riscv64).
+var riscv64Only = flag.Bool("riscv64-only", false, "build the test programs, and every package with tests, natively for Linux on RISC-V only (native-riscv64)")
+
+// crossOnly reports whether the tests build natively for another processor alone,
+// and returns the targets that NativeCrossVariants gets then.
+func crossOnly() (targets []string, only bool) {
+	if *arm64Only {
+		targets = append(targets, "linux/arm64")
+	}
+	if *riscv64Only {
+		targets = append(targets, "linux/riscv64")
+	}
+	return targets, len(targets) > 0
+}
 
 // wasmOnly makes TestRun and TestVaremaraTests build modules of WebAssembly alone
 // (SPEC §23.1).
 var wasmOnly = flag.Bool("wasm-only", false, "build the test programs, and every package with tests, for WebAssembly only (wasm)")
 
 // everyVariant says that none of the flags above asks for a part of the variants.
-func everyVariant() bool { return !*strictOnly && !*checkedOnly && !*arm64Only && !*wasmOnly }
+func everyVariant() bool {
+	return !*strictOnly && !*checkedOnly && !*arm64Only && !*riscv64Only && !*wasmOnly
+}
 
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.
@@ -47,12 +64,13 @@ const (
 // the optimizer, with -strict-c (gcc-strict, clang-strict and
 // gcc-strict-sanitize), and with -checked (native-checked, gcc-checked and
 // clang-checked). Where the emulator is installed, every program is
-// built natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
+// built natively for Linux on arm64 and on RISC-V too. Where a sysroot or a cross compiler for Linux on arm64 is named,
 // every program is built for it too, and run by the emulator. Where clang, wasm-ld and
 // something that runs a module are installed, every program is built for WebAssembly
 // too, plain, with -strict-c and with -checked (wasm, wasm-strict and wasm-checked).
 // covers: VR-1379
 // covers native-arm64: VR-3335 VR-3341 VR-3343
+// covers native: VR-3411 VR-3414
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.
@@ -81,6 +99,7 @@ func TestRun(t *testing.T) {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
 	}
 	all := everyVariant()
+	cross, onlyCross := crossOnly()
 	if !all {
 		variants = nil
 	}
@@ -95,8 +114,8 @@ func TestRun(t *testing.T) {
 		variants = append(variants, testutil.WasmCheckedVariants(t)...)
 	}
 	// And for another processor, run by its emulator (SPEC §23.5).
-	if all || *arm64Only {
-		variants = append(variants, testutil.NativeCrossVariants(t)...)
+	if all || onlyCross {
+		variants = append(variants, testutil.NativeCrossVariants(t, cross...)...)
 	}
 	if all {
 		variants = append(variants, testutil.CrossVariants(t)...)

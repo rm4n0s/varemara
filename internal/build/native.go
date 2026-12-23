@@ -32,7 +32,9 @@ const nativeEntry = "_start"
 const nativeTarget = "linux/amd64"
 
 // hasNative reports whether the native backend writes programs for the target.
-func hasNative(target string) bool { return target == nativeTarget || target == crossTarget }
+func hasNative(target string) bool {
+	return target == nativeTarget || target == crossTarget || target == riscvTarget
+}
 
 // The files of the layer of system calls in assembly that not every program has, by
 // the start of their names, which end in _sys_linux_ and the processor.
@@ -65,7 +67,7 @@ const sigreturnExtern = "vr_sigreturn"
 // ExeWriteFailed. A mistake in an assembly file is a diagnostic.
 func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, ask *stackAsk, res *Result) error {
 	opts.Timings.start(StageGenerate)
-	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil || ask.nativeDone(res) {
 		return err
 	}
@@ -98,6 +100,9 @@ func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNativ
 	}
 	if alone {
 		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
+		if signals && opts.riscv64() {
+			return added, errors.New(native.TagNativeNotYet, "the native backend cannot build this program yet", "construct", "os/signal", "processor", opts.processor())
+		}
 		if added.runtime, err = runtimeObjects(&loader, opts.processor(), prog.Thread != nil, signals, res); err != nil {
 			return added, err
 		}

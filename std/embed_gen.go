@@ -192,7 +192,7 @@ import "embed"
 //go:embed unsafe/unsafe.vare
 //go:embed vare/ast/ast.vare vare/ast/clone.vare vare/ast/doc.vare vare/ast/dump.vare vare/ast/walk.vare
 //go:embed vare/doc/doc.vare vare/doc/memory.vare
-//go:embed vare/load/constraint.vare vare/load/files.vare vare/load/host_amd64.vare vare/load/host_arm64.vare vare/load/host_wasm32.vare vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/target.vare vare/load/tests.vare
+//go:embed vare/load/constraint.vare vare/load/files.vare vare/load/host_amd64.vare vare/load/host_arm64.vare vare/load/host_riscv64.vare vare/load/host_wasm32.vare vare/load/load.vare vare/load/memory.vare vare/load/patterns.vare vare/load/target.vare vare/load/tests.vare
 //go:embed vare/mod/dir.vare vare/mod/hash.vare vare/mod/modfile.vare vare/mod/semver.vare
 //go:embed vare/parser/decl.vare vare/parser/depth.vare vare/parser/depth_wasm32.vare vare/parser/doc.vare vare/parser/expr.vare vare/parser/memory.vare vare/parser/parser.vare vare/parser/stmt.vare vare/parser/type.vare
 //go:embed vare/printer/comments.vare vare/printer/depth.vare vare/printer/depth_wasm32.vare vare/printer/imports.vare vare/printer/nodes.vare vare/printer/printer.vare vare/printer/simd.vare

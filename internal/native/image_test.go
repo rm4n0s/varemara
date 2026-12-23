@@ -394,7 +394,7 @@ func debugGolden(t *testing.T, arm64 bool) {
 	const boot = ".section .boot\n\t.long 1\n" // the code starts behind it
 	golden, front := "debug.golden", assembled
 	if arm64 {
-		golden, front = "debug_arm64.golden", func(t *testing.T, _, src string) *asm.Object { return assembleARM64(t, src) }
+		golden, front = "debug_arm64.golden", func(t *testing.T, _, src string) *asm.Object { return onARM64.assemble(t, src) }
 	}
 	img, err := compile(prog, Objects{Program: []*asm.Object{front(t, "front.s", boot)}}, Options{ARM64: arm64, Entry: "main_lines", Debug: debug}, 1, nil)
 	if err != nil {

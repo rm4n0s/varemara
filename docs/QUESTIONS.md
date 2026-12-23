@@ -8821,3 +8821,15 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **There is no `std/cpu/cpu_riscv64.vare`**, which the step names. The package `cpu` has no file for a processor: what it knows comes from the compiler (`lower.CPUFeatures`), and the backend answers 0 for RISC-V, as the C of a program does on a processor that it does not know.
 
 **If you choose otherwise.** The operands are read in `internal/asm/riscv64.go` alone. A second way to write an address, `8(a1)`, would be some ten lines there and in the reader of tokens, which has no parenthesis today.
+
+## 1503. The code for RISC-V: what it may count on (2026-12-23, step 47.3)
+
+**The question.** Step 47.3 asks for the whole language by the list of step 36.4. It does not say for which processors with RISC-V the code is, and two of its answers are not in the SPEC: how a value is copied that may lie at any address, and which of the two forms a `uint32` has in a register.
+
+**What I chose.**
+- **The code runs on every processor with the extensions M, A, F and D** (`rv64g`), as step 47.1 has the instructions. Those of Zbb (`clz`, `ctz`, `rev8`) and the vectors would make some functions faster, but not every board that is sold has them; counting bits is some thirty instructions here, and a vector is a loop.
+- **A value is copied with no width above its alignment.** Linux lets a program read 8 bytes at any address, but on many boards it does so by catching the mistake, which takes hundreds of times as long as the read. So an array of bytes up to 16 bytes long is copied byte by byte, and a longer one asks first whether both places are multiples of 8, which most are, and goes by words then. GCC does the same unless it is told which processor it builds for.
+- **A `uint32` is passed and returned with its sign extended**, as the calling convention of C has it, by functions of Varemara too. It costs one instruction for each such argument, and in return a function of C, one in assembly and one of Varemara are called in the same way. Nothing in Varemara counts on it: a function stores its parameters first.
+- **`-cpu` with a feature of x86-64 or arm64 does nothing** in a build for RISC-V, as SPEC §5.4 says of one that the target's processors do not have.
+
+**If you choose otherwise.** `copy` and `zero` are in `internal/native/riscv64/place.go`; `atOnce` there says which width an alignment allows. With 8 for all of them the code is shorter, and right as before.

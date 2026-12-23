@@ -49,7 +49,7 @@ func lowered(t *testing.T, src string) *lower.Program {
 // results compiles the program, whose function result gives the numbers that
 // the test wants to see, one for each i from 0 to n-1, and runs it. The
 // start of the program writes them to its standard output as bytes. The same program
-// for arm64 has to give the same (sameOnARM64).
+// for arm64 and for RISC-V has to give the same.
 func results(t *testing.T, src string, n int) []int64 {
 	t.Helper()
 	img := imageOf(t, lowered(t, src), n, Options{})
@@ -61,7 +61,8 @@ func results(t *testing.T, src string, n int) []int64 {
 	for i := range list {
 		list[i] = int64(binary.LittleEndian.Uint64(out[8*i:]))
 	}
-	sameOnARM64(t, src, list)
+	onARM64.same(t, src, list)
+	onRISCV64.same(t, src, list)
 	return list
 }
 

@@ -151,11 +151,11 @@ func TestThreadPackages(t *testing.T) {
 	}
 }
 
-// arm64Packages are the packages of the library whose tests run natively for arm64
-// too without -arm64-only: those whose results depend the most on what the
+// emulatedPackages are the packages of the library whose tests run natively for arm64
+// and for RISC-V too without -arm64-only and -riscv64-only: those whose results depend the most on what the
 // processor, the generator and the layer to the system do, and those where a version
 // with vectors does the work of others.
-var arm64Packages = map[string]bool{
+var emulatedPackages = map[string]bool{
 	"std/c":                 true,
 	"std/cpu":               true,
 	"std/crypto/chacha20":   true,
@@ -313,9 +313,11 @@ func comparesVectors(t *testing.T, dir string) bool {
 // start threads also under the thread sanitizer. The packages of testdata/vtest and of
 // the library are tested as modules of WebAssembly too (SPEC §23.1), but for what
 // wasmSkipFile and the files skip-wasm name. With -strict-only there is only
-// -strict-c, with -checked-only only the checked mode, with -arm64-only only the
-// native backend for Linux on arm64, and with -wasm-only only modules.
+// -strict-c, with -checked-only only the checked mode, with -arm64-only and
+// -riscv64-only only the native backend for Linux on that processor, and with
+// -wasm-only only modules.
 // covers native-arm64: VR-3343
+// covers native: VR-3411
 func TestVaremaraTests(t *testing.T) {
 	entries, err := os.ReadDir(vtestDir)
 	if err != nil {
@@ -346,6 +348,7 @@ func TestVaremaraTests(t *testing.T) {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
 	all := everyVariant()
+	cross, onlyCross := crossOnly()
 	if !all {
 		variants = nil
 	}
@@ -361,11 +364,11 @@ func TestVaremaraTests(t *testing.T) {
 			}
 		}
 	}
-	// And natively for Linux on arm64, run by the emulator (SPEC §23.5), and as modules of
+	// And natively for Linux on arm64 and on RISC-V, run by the emulator (SPEC §23.5), and as modules of
 	// WebAssembly (SPEC §23.1).
-	var arm64, wasm []testutil.Variant
-	if all || *arm64Only {
-		arm64 = testutil.NativeCrossVariants(t)
+	var emulated, wasm []testutil.Variant
+	if all || onlyCross {
+		emulated = testutil.NativeCrossVariants(t, cross...)
 	}
 	if all || *wasmOnly {
 		wasm = testutil.WasmVariants(t)
@@ -383,9 +386,9 @@ func TestVaremaraTests(t *testing.T) {
 				t.Parallel()
 				if mustPass {
 					list := libraryVariants(t, name, dir, variants)
-					if len(arm64) > 0 && (*arm64Only || arm64Packages[name]) {
+					if onlyCross || emulatedPackages[name] {
 						// Over the system calls: the C library is what the other processor tests.
-						for _, v := range libraryVariants(t, name, dir, arm64) {
+						for _, v := range libraryVariants(t, name, dir, emulated) {
 							if v.Native {
 								list = append(list, v)
 							}
@@ -394,7 +397,7 @@ func TestVaremaraTests(t *testing.T) {
 					testutil.PassTests(t, compiler, dir, append(list, wasmTests(name, skips, wasm)...))
 					return
 				}
-				testutil.RunTests(t, compiler, dir, slices.Concat(variants, arm64, wasm), *update)
+				testutil.RunTests(t, compiler, dir, slices.Concat(variants, emulated, wasm), *update)
 			})
 		}
 	})
