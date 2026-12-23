@@ -2445,8 +2445,12 @@ func (es *bodyEOFSignal) Close() cant {
 		es.mu.Lock()
 		es.closeWaits = false
 		if es.reading {
-			// The thread that reads gives the connection back.
-			breakOff(es.pc.conn)
+			// The thread that reads gives the connection back, unless it did
+			// so at the last byte of the body: then its Read looks for the
+			// end, and takes nothing from the connection.
+			if es.pc != nil {
+				breakOff(es.pc.conn)
+			}
 			return
 		}
 	}

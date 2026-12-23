@@ -3409,6 +3409,20 @@ func (drains) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Resp
 	fail SkipAltProtocol("skip")
 }
 
+// TestBodyCloseDuringLastRead: a Read that gave the last bytes of a body has given
+// the connection back, and the next Read of that thread looks for the end alone.
+// A Close of another thread that finds it there, and that waited in vain because
+// the thread got no processor, has no connection to break off.
+func TestBodyCloseDuringLastRead(t *testing.T) {
+	es := bodyEOFSignal{reading: true}
+	if err := es.Close(); err != nil {
+		t.Errorf("Close: %s", err.Route())
+	}
+	if !es.closed || es.closeWaits {
+		t.Errorf("closed = %t, closeWaits = %t", es.closed, es.closeWaits)
+	}
+}
+
 // There is no other body to send then: the request has no GetBody.
 func TestTransportAltProtoCannotRewind(t *testing.T) {
 	tr := newTransport()
