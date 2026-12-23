@@ -1039,13 +1039,21 @@ func TestCCFlags(t *testing.T) {
 	base := "-std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno" +
 		" -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free" +
 		" -pthread"
+	// Every build with the optimizer: floats raise nothing (gcc 16.2 is wrong
+	// about a NaN without the flag), where the compiler knows the flag.
+	quiet := func(cc string) string {
+		if takesFlag(cc, noTrappingMath) {
+			return " " + noTrappingMath
+		}
+		return ""
+	}
 	tests := []struct {
 		mode string
 		want string
 	}{
 		{ModePlain, base + " -O0 -g"},
 		{"", base + " -O0 -g"},
-		{ModeThreads, base + " -O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
+		{ModeThreads, base + quiet("gcc") + " -O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
 	}
 	for _, tt := range tests {
 		if got := strings.Join(CCFlags("gcc", tt.mode), " "); got != tt.want {
@@ -1063,17 +1071,17 @@ func TestCCFlags(t *testing.T) {
 		t.Errorf("the flags of -strict-c = %q", got)
 	}
 	strict += " -Wno-stringop-overflow -Wno-stringop-overread -Wno-array-bounds -Wno-nonnull -Wno-return-local-addr -Wno-return-stack-address"
-	if got := strings.Join(ccFlags("clang", ModeRelease, false, true), " "); got != strict+" -O2" {
+	if got := strings.Join(ccFlags("clang", ModeRelease, false, true), " "); got != strict+quiet("clang")+" -O2" {
 		t.Errorf("the flags of a release with -strict-c = %q", got)
 	}
 	// gcc leaves a function with one caller where it is.
-	if got := strings.Join(ccFlags("gcc", ModeSanitize, false, true), " "); takesFlag("gcc", noSingleCallers) && !strings.HasPrefix(got, strict+" -fno-inline-functions-called-once -O1 ") {
+	if got := strings.Join(ccFlags("gcc", ModeSanitize, false, true), " "); takesFlag("gcc", noSingleCallers) && !strings.HasPrefix(got, strict+" -fno-inline-functions-called-once"+quiet("gcc")+" -O1 ") {
 		t.Errorf("the flags of the sanitizers with -strict-c = %q", got)
 	}
 	// A release: without the CRC loops of gcc, where the compiler has them.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeRelease), " ")
-		want := base + " -O2"
+		want := base + quiet(cc) + " -O2"
 		if got != want && (cc != "gcc" || got != want+" -fno-optimize-crc") {
 			t.Errorf("CCFlags(%s, release) = %q", cc, got)
 		}
@@ -1085,7 +1093,7 @@ func TestCCFlags(t *testing.T) {
 	// the compiler has the library for it and with a trap where not.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeSanitize), " ")
-		want := base + " -O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+		want := base + quiet(cc) + " -O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
 		if got != want && got != want+" -fsanitize-trap=undefined" {
 			t.Errorf("CCFlags(%s, sanitize) = %q", cc, got)
 		}

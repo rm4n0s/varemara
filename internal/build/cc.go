@@ -60,6 +60,9 @@ const (
 // with -sanitize: 84 seconds with -g1 and 347 with -g, on a busy machine;
 // the review of M43, finding 7).
 //
+// Every build with the optimizer has -fno-trapping-math where the compiler
+// knows the flag (noTrappingMath).
+//
 // A release is built without the pass of gcc that looks for loops which
 // work out a CRC, where the compiler has it: gcc 16.2 makes a function that
 // stops with an illegal instruction of the usual loop that fills the table
@@ -93,6 +96,12 @@ func ccFlags(cc, mode string, debug, strict bool) []string {
 		flags = append(flags, cgen.StrictWarnings(optimized)...)
 		if optimized && takesFlag(cc, noSingleCallers) {
 			flags = append(flags, noSingleCallers)
+		}
+	}
+	if mode == ModeRelease || mode == ModeThreads || mode == ModeSanitize {
+		// Every build with the optimizer of the C compiler.
+		if takesFlag(cc, noTrappingMath) {
+			flags = append(flags, noTrappingMath)
 		}
 	}
 	switch mode {
@@ -214,6 +223,15 @@ const noFiniteLoops = "-fno-finite-loops"
 // noCRCLoops turns off the pass -foptimize-crc of gcc, which is a part of
 // -O2 from gcc 15 on. clang and an older gcc do not know the flag.
 const noCRCLoops = "-fno-optimize-crc"
+
+// noTrappingMath says that an operation on floats raises nothing that the
+// program could see, which is so: the language has no such thing. It is what
+// clang takes for granted. gcc does not, and gcc 16.2 with its optimizer then
+// takes the answer of a comparison of floats from an earlier comparison of the
+// same two as if no NaN were there: after "if a < b" it has "!(a >= b)" false
+// for a NaN (testdata/run/30.10-nan-after-compare, QUESTIONS 1717). With the
+// flag it knows the comparisons that are true for a NaN, and works with them.
+const noTrappingMath = "-fno-trapping-math"
 
 // noSingleCallers keeps gcc from putting a function with one caller into it.
 // Every function of strict C is static, so gcc knows who calls it, and a
