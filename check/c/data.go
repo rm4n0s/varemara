@@ -67,8 +67,10 @@ func (p *program) nameVariables(r *Report) {
 	for _, want := range names {
 		r.say("the file has no variable for %s", want.symbol)
 	}
-	for _, v := range early {
-		r.say("line %d: %s has no value", v.line, v.name)
+	for _, v := range p.f.variables {
+		if early[v.name] == v {
+			r.say("line %d: %s has no value", v.line, v.name)
+		}
 	}
 }
 
@@ -156,7 +158,6 @@ func (p *program) starts(v *variable, g *lowered.Global) string {
 		return names[name], true
 	}
 	c := &constants{p: p, want: &meaning.Meaning{T: t, Unsized: true, Name: symbol}, eval: p.evaluator(&meaning.Meaning{T: t}, symbol)}
-	c.want.Reset(0)
 	c.compare(v.typ, v.value, g.Type, g.Value)
 	if len(c.eval.m.Reads) > 0 {
 		c.eval.fail("reads a variable")
@@ -221,7 +222,7 @@ func (c *constants) compare(typ *ctype, v *initial, l *lowered.Type, e *lowered.
 // the list are 0.
 func (c *constants) list(typ *ctype, v *initial, l *lowered.Type, e *lowered.Expr) {
 	part := func(i int) *lowered.Expr {
-		if e == nil || i >= len(e.List) {
+		if e == nil {
 			return nil
 		}
 		return e.List[i]

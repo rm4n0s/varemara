@@ -105,7 +105,9 @@ func (b *body) call(s *lowered.Stmt, c *stmt) {
 // result that the lowered form has.
 func (b *body) given(c, cast *ctype, made *expr, want *lowered.Type) {
 	if want.Aggregate() {
-		if why := b.p.ts.pair(c, want); why != "" || cast != nil || made != nil {
+		if cast != nil || made != nil {
+			b.fail("C has no cast of the struct that the call gives")
+		} else if why := b.p.ts.pair(c, want); why != "" {
 			b.fail("the result of the call: %s", why)
 		}
 		return
@@ -193,7 +195,8 @@ func (b *body) atomic(s *lowered.Stmt, c *stmt) {
 	form := atomicForms()[s.Word]
 	var first *local
 	if c.op == blockStmt && c.local != nil && len(c.body) == 1 {
-		// The variable has the value of `add`, or the expected one of `cas`.
+		// The variable has the value of `add`, or the expected one of `cas`. No
+		// other one of the function has its name: the parser refuses that.
 		first, c = c.local, c.body[0]
 	}
 	if (first != nil) != (s.Word == "add" || s.Word == "cas") {
@@ -204,10 +207,6 @@ func (b *body) atomic(s *lowered.Stmt, c *stmt) {
 		b.stores(first.value, first.typ, s.Args[1], "keeps")
 		if why := b.p.ts.pair(first.typ, of); why != "" {
 			b.fail("%s", why)
-		}
-		if _, ok := b.locals[first.name]; ok || b.private[first.name] {
-			b.fail("the name %s is taken", first.name)
-			return
 		}
 	}
 	e := c.value

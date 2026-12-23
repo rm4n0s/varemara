@@ -50,6 +50,8 @@ func (t *ctype) String() string {
 		text = t.elem.String() + " []"
 	case int(t.kind) < len(names):
 		text = names[t.kind]
+	case t.kind == functionKind && t.name == "":
+		text = "function"
 	}
 	if t.atomic {
 		text = "_Atomic(" + text + ")"

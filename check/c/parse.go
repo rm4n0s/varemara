@@ -607,7 +607,7 @@ func (p *parser) postfix(x *expr) *expr {
 			p.want("]")
 		case p.has("("):
 			call := &expr{op: callExpr, line: line, x: x}
-			for p.peek(0) != ")" {
+			for p.peek(0) != ")" || len(call.args) > 0 {
 				call.args = append(call.args, p.expression())
 				if !p.has(",") {
 					break

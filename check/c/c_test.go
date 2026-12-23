@@ -134,6 +134,9 @@ func (w *writer) typ(x *lowered.Type) string {
 			w.done[name] = true
 			fields, offsets := "", ""
 			for _, f := range x.Struct.Fields {
+				if f.Type.Size() == 0 {
+					continue // the C has no such field
+				}
 				fields += w.typ(f.Type) + " " + f.Name + "; "
 				offsets += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, f.Name, f.Offset)
 			}

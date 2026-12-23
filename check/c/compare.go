@@ -61,12 +61,18 @@ type body struct {
 // fail says why the function is not shown. What is wrong with a value itself
 // comes before what differs because of it.
 func (b *body) fail(format string, args ...any) {
+	if !b.failed() {
+		b.why = fmt.Sprintf(format, args...)
+	}
+}
+
+// failed says whether something is wrong already. What comes behind it is not
+// looked at then: the line of the verdict is the one where it is wrong.
+func (b *body) failed() bool {
 	if b.why == "" {
 		b.why = b.eval.why
 	}
-	if b.why == "" {
-		b.why = fmt.Sprintf(format, args...)
-	}
+	return b.why != ""
 }
 
 // compare compares the C function with the function of the lowered form.
@@ -111,10 +117,7 @@ func (p *program) compare(low *lowered.Function, f *function) Verdict {
 	if b.why == "" && (f.result != "") != (low.Result.Kind != lowered.Void) {
 		b.fail("the function ends without its result, or with one that it does not have")
 	}
-	if b.why == "" {
-		b.why = b.eval.why
-	}
-	v := Verdict{Function: low, Shown: b.why == "", Why: b.why}
+	v := Verdict{Function: low, Shown: !b.failed(), Why: b.why}
 	if !v.Shown {
 		v.Line, v.Pos = b.line, b.pos
 	}
@@ -148,6 +151,10 @@ func (b *body) start() {
 			b.fail("the variable %s does not start as zero", c.name)
 			return
 		}
+		if len(b.eval.m.Reads) > 0 {
+			b.fail("the variable %s starts with what is read from memory", c.name)
+			return
+		}
 		if i < len(low.Vars) {
 			if why := b.p.ts.pair(c.typ, low.Vars[i].Type); why != "" {
 				b.fail("the variable %s: %s", c.name, why)
@@ -157,16 +164,14 @@ func (b *body) start() {
 			continue
 		}
 		b.private[c.name] = true
-		typ := *c.typ
-		typ.volatile = false
 		if c.name == f.result {
-			if why := b.p.ts.pair(&typ, low.Result); why != "" {
+			if why := b.p.ts.pair(c.typ, low.Result); why != "" {
 				b.fail("the variable %s: %s", c.name, why)
 				return
 			}
 			continue
 		}
-		if typ.kind != boolKind {
+		if c.typ.kind != boolKind {
 			b.fail("the lowered form has no variable for %s", c.name)
 			return
 		}
@@ -357,6 +362,9 @@ func (b *body) one(low []*lowered.Stmt, list []*stmt) (set []string, rest []*low
 		}
 		b.asks(c.value, s.Value)
 		b.same()
+		if b.failed() {
+			break
+		}
 		set = union(b.list(s.Body, c.body), b.list(s.Else, c.other))
 	case lowered.Loop, lowered.Block:
 		set, n = b.loop(s, list)
@@ -370,6 +378,9 @@ func (b *body) one(low []*lowered.Stmt, list []*stmt) (set []string, rest []*low
 		set = []string{""}
 		if s.Value != nil && s.Value.Type.Size() > 0 {
 			b.result(s, c)
+			if b.failed() {
+				break
+			}
 			if len(list) < 2 {
 				b.fail("the C goes on behind a `return`")
 				break
@@ -379,28 +390,34 @@ func (b *body) one(low []*lowered.Stmt, list []*stmt) (set []string, rest []*low
 		}
 		b.sets(c, "")
 	}
-	if b.why == "" {
-		b.why = b.eval.why
-	}
+	b.failed()
 	return set, low[1:], n
 }
 
 // same says that both sides read the same memory. What is read changes nothing,
 // but a read that only one side does could stop the program.
 func (b *body) same() {
-	if b.why != "" || b.eval.why != "" {
-		return
+	if x := b.only(b.eval.m.Reads, b.want.Reads); x != "" {
+		b.fail("reads memory that the lowered form does not read: %s", x)
 	}
-	for x := range b.eval.m.Reads {
-		if _, ok := b.want.Reads[x]; !ok {
-			b.fail("reads memory that the lowered form does not read: %s", b.want.T.Text(x))
+	if x := b.only(b.want.Reads, b.eval.m.Reads); x != "" {
+		b.fail("does not read what the lowered form reads: %s", x)
+	}
+}
+
+// only is one of the reads that the other side does not have, or "": of several the
+// first by its text, so that the message is the same every time.
+func (b *body) only(reads, other map[*x86.Term]bool) string {
+	least := ""
+	for x := range reads {
+		if _, ok := other[x]; ok {
+			continue
+		}
+		if text := b.want.T.Text(x); least == "" || text < least {
+			least = text
 		}
 	}
-	for x := range b.want.Reads {
-		if _, ok := b.eval.m.Reads[x]; !ok {
-			b.fail("does not read what the lowered form reads: %s", b.want.T.Text(x))
-		}
-	}
+	return least
 }
 
 func (b *body) asks(c *expr, want *lowered.Expr) {
@@ -486,6 +503,9 @@ func (b *body) loop(s *lowered.Stmt, list []*stmt) (set []string, n int) {
 		}
 		cleared = c.place.text
 		b.flag(s.Word, cleared)
+		if b.failed() {
+			return nil, 2
+		}
 		c, n = list[1], 2
 	}
 	b.line = c.line

@@ -149,8 +149,10 @@ func (p *program) check() *Report {
 	}
 	r.Tables = p.tables(r)
 	p.parts(r, bodies)
-	for _, f := range bodies {
-		r.say("line %d: the lowered form has no function for %s", f.line, f.name)
+	for _, f := range p.f.bodies {
+		if bodies[f.name] == f {
+			r.say("line %d: the lowered form has no function for %s", f.line, f.name)
+		}
 	}
 	return r
 }
