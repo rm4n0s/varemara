@@ -7,18 +7,6 @@ import (
 	"github.com/rm4n0s/varemara/internal/rewrite"
 )
 
-// constant returns an integer, a truth value or a pointer as rax holds it.
-func constant(c *lower.Const) int64 {
-	if t, ok := c.Typ.(*lower.Int); ok && t.Bits < 64 {
-		shift := 64 - uint(t.Bits)
-		if t.Signed {
-			return int64(c.Bits<<shift) >> shift
-		}
-		return int64(c.Bits << shift >> shift)
-	}
-	return int64(c.Bits)
-}
-
 func fits32(v int64) bool { return v >= math.MinInt32 && v <= math.MaxInt32 }
 
 // simple reports whether simpleTo can work the value out: it is a constant,
@@ -65,26 +53,6 @@ func (g *Gen) simpleTo(r Reg, e lower.Expr) {
 	case *lower.Convert:
 		g.simpleTo(r, e.X)
 	}
-}
-
-// keeps reports whether a value of the type from, in a register, is the same
-// 64 bits as a value of the type to.
-func keeps(from, to lower.Type) bool {
-	if classOf(from) != classInt || classOf(to) != classInt {
-		return false
-	}
-	t, ok := to.(*lower.Int)
-	if !ok || t.Bits == 64 {
-		return true
-	}
-	f, ok := from.(*lower.Int)
-	if !ok {
-		return width(from) == W8 // a truth value is 0 or 1
-	}
-	if f.Signed == t.Signed {
-		return f.Bits <= t.Bits
-	}
-	return !f.Signed && f.Bits < t.Bits
 }
 
 // normalize extends what rax holds, whose low bits are a value of the type t,

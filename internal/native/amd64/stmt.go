@@ -369,8 +369,8 @@ func (g *Gen) keep(r Reg) Mem {
 func (g *Gen) largeArg(a *argument) {
 	load, isLoad := a.expr.(*lower.Load)
 	if isLoad {
-		if p, ok := load.X.(*lower.LocalRef); ok && g.locals[p.Local].byAddr {
-			a.from, a.done = MemB(RBP, g.locals[p.Local].off), true
+		if p, ok := load.X.(*lower.LocalRef); ok && g.vars.Slots[p.Local].ByAddr {
+			a.from, a.done = MemB(RBP, g.vars.Slots[p.Local].Off), true
 			return
 		}
 		if v, ok := load.X.(*lower.GlobalRef); ok && v.Global.ReadOnly {
@@ -378,7 +378,7 @@ func (g *Gen) largeArg(a *argument) {
 			return
 		}
 		if l := root(load.X); l != nil {
-			if s := g.locals[l]; !s.addressed && !s.byAddr {
+			if s := g.vars.Slots[l]; !s.Addressed && !s.ByAddr {
 				if m, ok := g.direct(load.X); ok {
 					a.from = m
 					return

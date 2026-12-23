@@ -11,6 +11,8 @@ import (
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/native/fix"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 	"github.com/rm4n0s/varemara/internal/rewrite"
@@ -31,6 +33,7 @@ type linker struct {
 	fixups  [3][]fixup       // by the section that holds the reference
 	aligns  [4]uint64        // the largest alignment that a part of each section needs
 	unit    bool             // it makes an object file (CompileUnit)
+	arm64   bool             // the program is for arm64 (Options.ARM64)
 	cpu     cpu.Features     // what every function may use (SPEC §5.4, -cpu)
 	front   map[sectionKey]place
 	checked bool // the code is that of the checked mode (Options.Checked)
@@ -85,7 +88,7 @@ type symbol struct {
 // or the distance to it.
 type fixup struct {
 	at uint64 // the offset in the section of the Fixup's Offset 0
-	amd64.Fixup
+	fix.Fixup
 }
 
 func newLinker() *linker {
@@ -117,6 +120,7 @@ func Compile(p *lower.Program, objects Objects, opts Options) (*obj.Image, error
 
 // Options are the choices of Compile.
 type Options struct {
+	ARM64   bool           // the program is for arm64, and not for x86-64
 	Entry   string         // the symbol that the program starts at
 	Exe     obj.ExeOptions // where the program will be in memory: WriteExecutable must get the same
 	CPU     cpu.Features   // what every function may use besides the instructions of all processors (SPEC §5.4, -cpu)
@@ -133,7 +137,7 @@ type Options struct {
 // which the test of this package writes with the encoder.
 func compile(p *lower.Program, objects Objects, opts Options, workers int, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
 	l := newLinker()
-	l.cpu, l.debug, l.checked, l.rules, l.facts = opts.CPU, opts.Debug, opts.Checked, opts.Rules, opts.Facts
+	l.setOptions(opts)
 	l.number(p)
 	entry := opts.Entry
 	if start != nil {
@@ -166,6 +170,14 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 	}
 	l.img.Debug = l.program()
 	return l.img, nil
+}
+
+// setOptions takes over what the options say of the code.
+func (l *linker) setOptions(opts Options) {
+	l.cpu, l.debug, l.checked, l.rules, l.facts, l.arm64 = opts.CPU, opts.Debug, opts.Checked, opts.Rules, opts.Facts, opts.ARM64
+	if l.arm64 {
+		l.img.Machine = obj.ARM64
+	}
 }
 
 // join writes the code of the program and puts everything into its section.
@@ -377,7 +389,7 @@ func (l *linker) object(o *asm.Object, runtime bool) error {
 	}
 	for _, r := range o.Relocs {
 		at := starts[r.Section]
-		l.fixups[at.section] = append(l.fixups[at.section], fixup{at.offset + r.Offset, amd64.Fixup{
+		l.fixups[at.section] = append(l.fixups[at.section], fixup{at.offset + r.Offset, fix.Fixup{
 			Kind: r.Kind, Branch: r.Branch, Sym: ids[r.Symbol], Addend: r.Addend,
 		}})
 	}
@@ -425,7 +437,7 @@ func (l *linker) global(g *lower.Global) error {
 // static writes a start value of the type t into data, at the offset given.
 func (l *linker) static(section obj.Section, data []byte, at uint64, t lower.Type, v lower.Static) {
 	address := func(x any) {
-		l.fixups[section] = append(l.fixups[section], fixup{at, amd64.Fixup{Kind: amd64.Abs64, Sym: l.ids[x]}})
+		l.fixups[section] = append(l.fixups[section], fixup{at, fix.Fixup{Kind: fix.Abs64, Sym: l.ids[x]}})
 	}
 	switch v := v.(type) {
 	case *lower.Const:
@@ -489,7 +501,11 @@ func (l *linker) resolve(entry string, exe obj.ExeOptions) error {
 			}
 			place := layout.Addr(obj.Section(section), f.at+uint64(f.Offset))
 			if !f.Apply(data[f.at:], place, layout.Addr(s.section, s.offset)) {
-				return errors.New(TagImageTooLarge, "a program cannot be larger than 2 GB", "symbol", s.name)
+				limit := "2 GB"
+				if f.Kind == fix.Call26 || f.Kind == fix.Jump26 {
+					limit = "128 MB for arm64"
+				}
+				return errors.New(TagImageTooLarge, "a program cannot be larger than "+limit, "symbol", s.name)
 			}
 		}
 	}
@@ -499,7 +515,7 @@ func (l *linker) resolve(entry string, exe obj.ExeOptions) error {
 const (
 	// TagNativeNotYet is the tag of the error of a program that the native
 	// backend cannot build yet.
-	TagNativeNotYet = amd64.TagNativeNotYet
+	TagNativeNotYet = walk.TagNativeNotYet
 	// TagUndefinedSymbol is the tag of the error of a program that refers
 	// to a function or a variable that nothing defines.
 	TagUndefinedSymbol = "UndefinedSymbol"

@@ -34,9 +34,11 @@ const (
 // example, with gcc and with clang, plain, under the sanitizers and with
 // the optimizer, with -strict-c (gcc-strict, clang-strict and
 // gcc-strict-sanitize), and with -checked (native-checked, gcc-checked and
-// clang-checked). Where a sysroot or a cross compiler for Linux on arm64 is named,
+// clang-checked). Where the emulator is installed, the programs of M3 are built
+// natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
 // every program is built for it too, and run by the emulator.
 // covers: VR-1379
+// covers native: VR-3335 VR-3341
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.
@@ -81,12 +83,21 @@ func TestRun(t *testing.T) {
 	if !*strictOnly && !*checkedOnly {
 		variants = append(variants, testutil.CrossVariants(t)...)
 	}
+	// Natively for arm64 the programs of M3 and some with vectors, until step 36.4.
+	withARM64 := variants
+	if !*strictOnly && !*checkedOnly {
+		withARM64 = append(slices.Clone(variants), testutil.NativeCrossVariants(t)...)
+	}
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.
 	t.Run("programs", func(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(dirs)) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
+				variants := variants
+				if strings.HasPrefix(name, "3.") || strings.HasPrefix(name, "24.2-") {
+					variants = withARM64
+				}
 				testutil.RunProgram(t, compiler, dirs[name], variants, *update)
 			})
 		}

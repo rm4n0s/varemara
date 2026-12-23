@@ -9,6 +9,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/std"
 )
@@ -17,7 +18,8 @@ import (
 // reflect has in it (SPEC §16.4, §24.6): the call of a function by its
 // address, for the native backend. It has no system call in it, so it is the
 // same for every layer of the runtime, and its name says the processor alone.
-// A build through C writes the call in C (internal/cgen).
+// A build through C writes the call in C (internal/cgen). It is there for x86-64
+// alone until step 36.9.
 const callFile = "call_amd64.s"
 
 // haltFile is the file of the runtime with the instruction that stops the processor,
@@ -41,7 +43,7 @@ var askedFiles = []struct {
 // askedObjects returns the assembly of the runtime that the program asks for, and none
 // for most programs: a program that never calls through reflect is what it was without
 // the file. It fails with PackageReadFailed; a mistake in a file is a diagnostic.
-func askedObjects(c *Config, prog *lower.Program, isNative bool, res *Result) ([]*asm.Object, error) {
+func askedObjects(c *Config, processor string, prog *lower.Program, isNative bool, res *Result) ([]*asm.Object, error) {
 	library := c.Std
 	if library == nil {
 		library = std.FS
@@ -50,6 +52,9 @@ func askedObjects(c *Config, prog *lower.Program, isNative bool, res *Result) ([
 	for _, asked := range askedFiles {
 		if !isNative && !asked.c || !slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == asked.extern }) {
 			continue
+		}
+		if processor != asm.AMD64 {
+			return nil, errors.New(native.TagNativeNotYet, "the native backend cannot build this program yet", "construct", "a call through reflect", "processor", processor)
 		}
 		full := path.Join(lower.RuntimePath, asked.file)
 		content, err := fs.ReadFile(library, full)

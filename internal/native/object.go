@@ -8,8 +8,8 @@ import (
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/native/fix"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 	"github.com/rm4n0s/varemara/internal/obj"
 )
 
@@ -38,7 +38,8 @@ func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.U
 // Checked, Rules and Linking.
 func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 	l := newLinker()
-	l.unit, l.cpu, l.debug, l.checked, l.rules, l.facts = true, opts.CPU, opts.Debug, opts.Checked, opts.Rules, opts.Facts
+	l.unit = true
+	l.setOptions(opts)
 	l.number(p)
 	objects, err := l.addFeatures(p, Objects{}, 0, "")
 	if err != nil {
@@ -52,7 +53,7 @@ func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 			l.symbols[l.ids[f]].global = true
 		}
 	}
-	if id, ok := l.names[amd64.FeaturesFunc]; ok {
+	if id, ok := l.names[walk.FeaturesFunc]; ok {
 		l.symbols[id].global = false
 	}
 	u := l.asUnit()
@@ -65,7 +66,7 @@ func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 // asUnit is the image as an object file: its sections, the symbols that
 // it defines or needs, and what was left open between them.
 func (l *linker) asUnit() *obj.Unit {
-	u := &obj.Unit{Sections: []obj.UnitSection{
+	u := &obj.Unit{Machine: l.img.Machine, Sections: []obj.UnitSection{
 		obj.Text:   {Name: obj.Text.String(), Data: l.img.Text, Align: l.align(obj.Text), Code: true},
 		obj.ROData: {Name: obj.ROData.String(), Data: l.img.ROData, Align: l.align(obj.ROData)},
 		obj.Data:   {Name: obj.Data.String(), Data: l.img.Data, Align: l.align(obj.Data), Writes: true},

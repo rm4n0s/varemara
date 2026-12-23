@@ -267,6 +267,10 @@ func entryName(opts Options, path, id string) string {
 		// of every other build is what it was.
 		parts = append(parts, "mem-sites")
 	}
+	if target := targetOf(opts.Target, "").String(); target != hostTarget() {
+		// The key of a program for this machine is what it was.
+		parts = append(parts, "target", target)
+	}
 	if opts.StrictC {
 		// The C of -strict-c is another program (SPEC §22.11): the key of
 		// every other build is what it was.

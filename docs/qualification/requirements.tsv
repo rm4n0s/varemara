@@ -1665,7 +1665,7 @@ VR-1498	16.4	native	in force	The frame of a function is at a multiple of 16, as 
 VR-1499	16.4	native	in force	`rbp` is rounded down, the old `rsp` is kept below it, and the arguments that came on the stack are copied into the frame.
 VR-1500	16.4	native	in force	a program without such vectors pays nothing.
 VR-1501	16.4	native	in force	In a function that may use AVX2 and has such a frame, `vzeroupper` stands before every call and every return.
-VR-1502	16.4	both	in force	What the processor has is asked by a function in assembly (`cpuid`, `xgetbv`) that the compiler adds to a program that has the package `cpu`.
+VR-1502	16.4	both	in force	What the processor has is asked on x86-64 by a function in assembly (`cpuid`, `xgetbv`) that the compiler adds to a program that has the package `cpu`.
 VR-1503	16.4	native	in force	A program built with `-cpu` starts in a check that has none of the new instructions;
 VR-1504	16.4	both	in force	one that uses C has the check of the C backend, and a freestanding one has none.
 VR-1505	16.5	c	in force	One C file per program, C11, with `#line` directives so that a debugger and the sanitizers show Varemara lines.
@@ -3498,3 +3498,11 @@ VR-3331	14.3	front	in force	In a section of code `.align` puts zeros up to a mul
 VR-3332	14.3	front	in force	There is no `.code32`.
 VR-3333	23.2	front	in force	both have the same names, and where Linux has an older and a newer form of a call the layer uses the newer one, which is there on every processor (`openat` and no `open`, `ppoll` and no `poll`).
 VR-3334	16.4	native	in force	The segments of an executable for arm64 lie on pages of 64 KB in memory, since a kernel for that processor may have pages of 4, 16 or 64 KB; in the file they follow each other without the gaps.
+VR-3335	16.4	native	in force	`-target linux/arm64 -backend native`, on any machine.
+VR-3336	16.4	native	in force	**On arm64** the code is made in the same way with the registers of that processor: a value is worked out in `x0`, or in `d0` for a float, with `x1`, `x2` and `d1` beside it, and the variables lie above `x29`.
+VR-3337	16.4	native	in force	The calling convention is Arm's (AAPCS64): `x0` to `x7` and `d0` to `d7`, and 8 bytes on the stack for each argument behind them. The address for a large result is the second argument here too, and not `x8`: no function of Varemara returns a struct as C does.
+VR-3338	16.4	native	in force	Most functions make their frame with one instruction, which takes up to 4 KB. One with a larger frame, with more than 500 bytes of arguments on the stack for a call, or with a variable at a multiple of 32 is written once more with a longer start; and so is one in which a jump on a condition does not reach its place (1 MB), with jumps over one without a condition.
+VR-3339	16.4	native	in force	Where the processor gives what §7.1 says, nothing stands around the instruction: the smallest number divided by -1, a float that does not fit an integer of 32 or 64 bits, a NaN.
+VR-3340	16.4	native	in force	A call reaches 128 MB, so a program has no more code than that (`ImageTooLarge`).
+VR-3341	16.4	native	in force	An operation on a vector is a loop over its elements, as with `-no-simd`, until step 36.7.
+VR-3342	16.4	front	in force	A program that uses C, a library (`-lib`), `-cpu`, `-checked` and `-debug` are refused there until their steps, and `build` writes no debug information.

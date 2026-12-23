@@ -7,6 +7,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 	"github.com/rm4n0s/varemara/internal/rewrite"
 	varesource "github.com/rm4n0s/varemara/internal/source"
@@ -23,16 +24,6 @@ import (
 // 64 bits is extended, with its sign when its type has one and with zeros
 // otherwise. An operation that can leave the range of its type is followed
 // by an instruction that extends the result again.
-
-// Symbols gives the number of every function, global and piece of data that
-// the code names: what a Fixup refers to.
-type Symbols interface {
-	Symbol(x any) int32 // x is a *lower.Func, a *lower.Global, a *lower.Data or FeaturesFunc
-}
-
-// FeaturesFunc is the name of the function that returns what the processor has
-// (lower.CPUFeatures). The program brings it with it when a function asks.
-const FeaturesFunc = "vr_cpu_features"
 
 // A Gen writes functions into Buf, one after the other.
 type Gen struct {
@@ -67,9 +58,7 @@ type Gen struct {
 	// bodyPending says that no statement of the function has started yet: the
 	// next place of the source is where its prologue ends (SPEC §25.5).
 	bodyPending bool
-	locals      map[*lower.Local]*slot
-	slots       []slot // the memory behind locals, used again for every function
-	blocks      []bool // see scan
+	vars        walk.Vars
 	labels      []openLabel
 	cold        []coldPanic
 	coldNow     bool // the code being written is a check that stands behind the function
@@ -91,17 +80,6 @@ type Gen struct {
 	ssse3, sse41, sse42, avx2 bool
 }
 
-// A slot is where a parameter or a variable lives.
-type slot struct {
-	off       int32 // from rbp
-	byAddr    bool  // the slot holds the address of the value: a large parameter
-	addressed bool  // the program has a pointer to it, or may write to it in parts
-	written   bool  // something is assigned to it
-	seen      bool
-	zero      bool // it may be read before it is written: it starts as zero
-	block     int  // the block that its first write stands in
-}
-
 type openLabel struct {
 	label *lower.Label
 	at    Label
@@ -120,32 +98,7 @@ type coldPanic struct {
 // instruction that the processor refuses. assumed is what every function may
 // use besides the instructions of all processors.
 func NewGen(syms Symbols, check *lower.Func, assumed cpu.Features) *Gen {
-	return &Gen{syms: syms, check: check, assumed: assumed, locals: map[*lower.Local]*slot{}}
-}
-
-// A class says how a value is handled.
-type class uint8
-
-const (
-	classNone  class = iota // it has no bytes: nothing is passed or stored
-	classInt                // an integer, a truth value or a pointer, in rax
-	classFloat              // a float, in xmm0
-	classMem                // a struct or an array, handled by its address
-)
-
-func classOf(t lower.Type) class {
-	switch t.(type) {
-	case nil:
-		return classNone
-	case *lower.Int, *lower.Bool, *lower.Ptr, *lower.FuncPtr:
-		return classInt
-	case *lower.Float:
-		return classFloat
-	}
-	if lower.Sizeof(t) == 0 {
-		return classNone
-	}
-	return classMem
+	return &Gen{syms: syms, check: check, assumed: assumed, vars: walk.NewVars()}
 }
 
 // width returns the width of a value of the class classInt or classFloat.
@@ -173,11 +126,6 @@ func widthOf(bits int) Width {
 	return W64
 }
 
-func signed(t lower.Type) bool {
-	i, ok := t.(*lower.Int)
-	return ok && i.Signed
-}
-
 // Func writes the code of f at the end of the buffer. It fails with the tag
 // NativeNotYet, and the name of the construct, for what the generator cannot
 // do yet.
@@ -194,12 +142,12 @@ func (g *Gen) Func(f *lower.Func) error {
 		return err
 	}
 	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
-	lines, frame, vars := g.Notes.mark()
+	lines, frame, vars := g.Notes.Mark()
 	g.wide, g.needWide = false, false
 	g.write(f)
 	if g.needWide {
 		g.Buf.Code, g.Buf.Fixups = g.Buf.Code[:start], g.Buf.Fixups[:fixups]
-		g.Notes.cut(lines, frame, vars)
+		g.Notes.Cut(lines, frame, vars)
 		g.Buf.DropLabels()
 		g.wide, g.needWide = true, false
 		g.write(f)
@@ -227,28 +175,15 @@ func (g *Gen) write(f *lower.Func) {
 	g.frame, g.maxFrame, g.out, g.sret = 0, 0, 0, 0
 	g.labels = g.labels[:0]
 	g.cold = g.cold[:0]
-	clear(g.locals)
-	if need := len(f.Params) + len(f.Locals); cap(g.slots) < need {
-		g.slots = make([]slot, need)
-	}
-	g.slots = g.slots[:0]
-	for _, l := range f.Params {
-		g.slots = append(g.slots, slot{seen: true})
-		g.locals[l] = &g.slots[len(g.slots)-1]
-	}
-	for _, l := range f.Locals {
-		g.slots = append(g.slots, slot{})
-		g.locals[l] = &g.slots[len(g.slots)-1]
-	}
-	g.scan(f)
+	g.vars.Scan(f)
 
 	b := &g.Buf
 	g.body = dwarf.RuleFramed
 	g.bodyPending = false
 	g.note(f.Pos)
-	g.Notes.rule(b.Len(), dwarf.RuleEntry)
+	g.Notes.Rule(b.Len(), dwarf.RuleEntry)
 	b.Push(RBP)
-	g.Notes.rule(b.Len(), dwarf.RulePushed)
+	g.Notes.Rule(b.Len(), dwarf.RulePushed)
 	// The size of the frame is known at the end.
 	if g.wide {
 		// rbp is a multiple of 32, and what rsp was is kept below it.
@@ -257,17 +192,17 @@ func (g *Gen) write(f *lower.Func) {
 		b.MovRR(W64, RBP, RSP)
 		b.AluRI(AND, W64, RBP, -32)
 		b.Lea(RSP, MemB(RBP, -0x7fffffff))
-		g.Notes.rule(b.Len(), dwarf.RuleSaved)
+		g.Notes.Rule(b.Len(), dwarf.RuleSaved)
 	} else {
 		b.MovRR(W64, RBP, RSP)
-		g.Notes.rule(b.Len(), dwarf.RuleFramed)
+		g.Notes.Rule(b.Len(), dwarf.RuleFramed)
 		b.AluRI(SUB, W64, RSP, 0x7fffffff)
 	}
 	sizeAt := b.Len() - 4
 	b.stack = depth{}
 	if g.wide {
 		b.MovMR(W64, MemB(RBP, g.alloc(8, 8)), R11)
-		g.Notes.rule(b.Len(), dwarf.RuleWide)
+		g.Notes.Rule(b.Len(), dwarf.RuleWide)
 	}
 	g.params()
 	g.variables()
@@ -284,12 +219,12 @@ func (g *Gen) write(f *lower.Func) {
 		// A function without a statement of the source, as one that the
 		// compiler wrote is: the body starts where the prologue ends, and is
 		// on the line of the name.
-		g.Notes.Lines = append(g.Notes.Lines, LineNote{Off: bodyAt, Pos: f.Pos, BodyStart: true})
+		g.Notes.Lines = append(g.Notes.Lines, walk.LineNote{Off: bodyAt, Pos: f.Pos, BodyStart: true})
 	}
 	if n := len(f.Body); n == 0 || !leaves(f.Body[n-1]) {
 		g.leave()
 	}
-	g.noteVars(f, firstLine, b.Len())
+	g.Notes.AddVars(f, &g.vars, g.wide, firstLine, b.Len())
 	for i := 0; i < len(g.cold); i++ {
 		b.Bind(g.cold[i].at)
 		g.coldNow = true
@@ -313,15 +248,15 @@ func (g *Gen) leave() {
 	g.clearUpper()
 	if g.wide {
 		b.MovRM(W64, RSP, MemB(RBP, -8))
-		g.Notes.rule(b.Len(), dwarf.RulePushed)
+		g.Notes.Rule(b.Len(), dwarf.RulePushed)
 		b.Pop(RBP)
 		b.stack.now += wordSize // it is the push of the prologue
 	} else {
 		b.Leave()
 	}
-	g.Notes.rule(b.Len(), dwarf.RuleEntry)
+	g.Notes.Rule(b.Len(), dwarf.RuleEntry)
 	b.Ret()
-	g.Notes.rule(b.Len(), g.body)
+	g.Notes.Rule(b.Len(), g.body)
 }
 
 // leaves reports whether nothing runs after the statement s in its function.
@@ -361,26 +296,13 @@ func (g *Gen) notYet(what string) {
 
 // alloc gives out a place in the frame and returns where it is, from rbp.
 func (g *Gen) alloc(size, align int64) int32 {
-	end, ok := inFrame(g.frame, size, align)
+	end, ok := walk.InFrame(g.frame, size, align)
 	if !ok {
-		g.notYet(largeFrame)
+		g.notYet(walk.LargeFrame)
 	}
 	g.frame = end
 	g.maxFrame = max(g.maxFrame, g.frame)
 	return -g.frame
-}
-
-// largeFrame is the construct that no stack has the room for.
-const largeFrame = "a function with more than 1 GB of variables"
-
-// inFrame returns where a place of the frame ends, below rbp, when the frame
-// has the given bytes already, and false when that is too far for an
-// instruction.
-func inFrame(frame int32, size, align int64) (int32, bool) {
-	if size > farthest || int64(frame)+size+align > farthest {
-		return frame, false
-	}
-	return int32((int64(frame) + size + align - 1) / align * align), true
 }
 
 // allocFor returns a place in the frame for a value of the type t. The frame
@@ -437,25 +359,25 @@ func (g *Gen) params() {
 		if i == 1 && result {
 			g.sret = g.saveParam(w.next(classMem))
 		}
-		s := g.locals[p]
+		s := g.vars.Slots[p]
 		c := classOf(p.Type)
 		if c == classNone {
-			s.off = g.alloc(0, 1)
+			s.Off = g.alloc(0, 1)
 			continue
 		}
 		loc := w.next(c)
 		switch {
 		case c == classMem:
-			s.off = g.saveParam(loc)
-			s.byAddr = true
+			s.Off = g.saveParam(loc)
+			s.ByAddr = true
 		case loc.stack >= 0:
-			s.off = g.stackParam(loc)
+			s.Off = g.stackParam(loc)
 		case c == classFloat:
-			s.off = g.allocFor(p.Type)
-			b.MovMX(width(p.Type), MemB(RBP, s.off), loc.xreg)
+			s.Off = g.allocFor(p.Type)
+			b.MovMX(width(p.Type), MemB(RBP, s.Off), loc.xreg)
 		default:
-			s.off = g.allocFor(p.Type)
-			b.MovMR(width(p.Type), MemB(RBP, s.off), loc.reg)
+			s.Off = g.allocFor(p.Type)
+			b.MovMR(width(p.Type), MemB(RBP, s.Off), loc.reg)
 		}
 	}
 	if len(g.fn.Params) <= 1 && result {
@@ -464,12 +386,12 @@ func (g *Gen) params() {
 	// A function that changes a large parameter works on a copy of it: what
 	// it was given belongs to its caller.
 	for _, p := range g.fn.Params {
-		s := g.locals[p]
-		if s.byAddr && (s.written || s.addressed) {
+		s := g.vars.Slots[p]
+		if s.ByAddr && (s.Written || s.Addressed) {
 			off := g.allocFor(p.Type)
-			b.MovRM(W64, RAX, MemB(RBP, s.off))
+			b.MovRM(W64, RAX, MemB(RBP, s.Off))
 			g.copy(MemB(RBP, off), MemB(RAX, 0), lower.Sizeof(p.Type))
-			s.off, s.byAddr = off, false
+			s.Off, s.ByAddr = off, false
 		}
 	}
 }
@@ -503,130 +425,17 @@ func (g *Gen) stackParam(loc argLoc) int32 {
 func (g *Gen) variables() {
 	start := g.frame
 	for _, l := range g.fn.Locals {
-		if s := g.locals[l]; s.zero {
-			s.off = g.allocFor(l.Type)
+		if s := g.vars.Slots[l]; s.Zero {
+			s.Off = g.allocFor(l.Type)
 		}
 	}
 	if size := g.frame - start; size > 0 {
 		g.zero(MemB(RBP, -g.frame), int64(size))
 	}
 	for _, l := range g.fn.Locals {
-		if s := g.locals[l]; !s.zero {
-			s.off = g.allocFor(l.Type)
+		if s := g.vars.Slots[l]; !s.Zero {
+			s.Off = g.allocFor(l.Type)
 		}
-	}
-}
-
-// TagNativeNotYet is the tag of the error of a program that the native
-// backend cannot build yet.
-const TagNativeNotYet = "NativeNotYet"
-
-// Notes are what a debugger needs of the code that a generator wrote
-// (SPEC §25.5), by the offsets of the code in its buffer: the place in the
-// source of each statement, and how the frame of the caller is found.
-type Notes struct {
-	Lines []LineNote
-	Frame []FrameNote
-	Vars  []VarNote
-}
-
-// A VarNote says where a parameter or a variable of the source lives, and
-// where in the code its name is visible (SPEC §25.5).
-type VarNote struct {
-	Debug *lower.VarDebug
-	// Off is where its place in the frame is, from rbp. Indirect says that the
-	// place holds the address of the value, as for a parameter that is a
-	// struct (SPEC §16.4).
-	Off      int32
-	Indirect bool
-	// Wide says that the frame of the function is aligned to 32 bytes: its
-	// places are known from rbp only, not from the address of the frame.
-	Wide bool
-	// Low and High are the first byte of the code where the name is visible
-	// and the one behind its last, or both 0 for the whole function.
-	Low, High int
-}
-
-// A LineNote says that the instruction at Off starts a statement of the source
-// at Pos. BodyStart is the first instruction after the prologue.
-type LineNote struct {
-	Off       int
-	Pos       varesource.Pos
-	BodyStart bool
-	// Cold marks the code of a check that stands behind the function.
-	Cold bool
-}
-
-// A FrameNote says that the rule holds from Off on.
-type FrameNote struct {
-	Off  int
-	Rule dwarf.FrameRule
-}
-
-// mark returns how much there is of each note now. It is safe on nil.
-func (n *Notes) mark() (lines, frame, vars int) {
-	if n == nil {
-		return 0, 0, 0
-	}
-	return len(n.Lines), len(n.Frame), len(n.Vars)
-}
-
-// cut forgets the notes after the marks: the code that they were for is gone.
-func (n *Notes) cut(lines, frame, vars int) {
-	if n != nil {
-		n.Lines, n.Frame, n.Vars = n.Lines[:lines], n.Frame[:frame], n.Vars[:vars]
-	}
-}
-
-// noteVars notes the places of the parameters and the variables that the
-// source declared, once the function is written: bodyEnd is the end of its
-// code, not counting the checks that stand behind it, and firstLine is where
-// the places of its statements start among the notes. A name is visible where
-// the statements of its scope are: from the first one that stands at or
-// after its declaration to the first one behind the end of its block, and the
-// code that the compiler wrote between them. A name whose scope has no
-// statement is not noted: nothing can stop there.
-func (g *Gen) noteVars(f *lower.Func, firstLine, bodyEnd int) {
-	if g.Notes == nil {
-		return
-	}
-	lines := g.Notes.Lines[firstLine:]
-	note := func(l *lower.Local) {
-		d := l.Debug
-		s := g.locals[l]
-		if d == nil || s == nil || lower.Sizeof(l.Type) == 0 {
-			return
-		}
-		n := VarNote{Debug: d, Off: s.off, Indirect: s.byAddr, Wide: g.wide}
-		if d.From.IsValid() {
-			first := -1
-			for i, line := range lines {
-				if line.Pos >= d.From && line.Pos <= d.To && line.Off < bodyEnd {
-					first = i
-					break
-				}
-			}
-			if first < 0 {
-				return
-			}
-			n.Low, n.High = lines[first].Off, bodyEnd
-			for _, line := range lines[first+1:] {
-				if line.Pos > d.To {
-					n.High = min(line.Off, bodyEnd)
-					break
-				}
-			}
-			if n.High <= n.Low {
-				return
-			}
-		}
-		g.Notes.Vars = append(g.Notes.Vars, n)
-	}
-	for _, l := range f.Params {
-		note(l)
-	}
-	for _, l := range f.Locals {
-		note(l)
 	}
 }
 
@@ -637,13 +446,6 @@ func (g *Gen) note(pos varesource.Pos) {
 	if g.Notes == nil || !pos.IsValid() {
 		return
 	}
-	g.Notes.Lines = append(g.Notes.Lines, LineNote{Off: g.Buf.Len(), Pos: pos, BodyStart: g.bodyPending, Cold: g.coldNow})
+	g.Notes.Lines = append(g.Notes.Lines, walk.LineNote{Off: g.Buf.Len(), Pos: pos, BodyStart: g.bodyPending, Cold: g.coldNow})
 	g.bodyPending = false
-}
-
-// rule notes the frame rule that holds from off. It is safe on nil.
-func (n *Notes) rule(off int, r dwarf.FrameRule) {
-	if n != nil {
-		n.Frame = append(n.Frame, FrameNote{off, r})
-	}
 }

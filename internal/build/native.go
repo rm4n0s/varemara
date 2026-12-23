@@ -27,25 +27,31 @@ import (
 // (std/runtime/start_sys_linux_amd64.s).
 const nativeEntry = "_start"
 
-// nativeTarget is the one system and processor that the native backend writes
-// programs for (SPEC P25).
+// nativeTarget is the first system and processor that the native backend writes
+// programs for (SPEC P25), and the one that it is the default backend for.
 const nativeTarget = "linux/amd64"
+
+// hasNative reports whether the native backend writes programs for the target.
+func hasNative(target string) bool { return target == nativeTarget || target == crossTarget }
+
+// The files of the layer of system calls in assembly that not every program has, by
+// the start of their names, which end in _sys_linux_ and the processor.
 
 // threadFile is the file of the runtime that only a program with threads
 // has in it: it calls a function that no other program has.
-const threadFile = "thread_sys_linux_amd64.s"
+const threadFile = "thread"
 
 // threadSignalFile is the file that a program with threads and with signals has
 // in the place of threadFile: a thread that ends blocks the signals first, so
 // that the system does not write the frame of a handler on the stack that the
 // thread gave back.
-const threadSignalFile = "thread_signals_sys_linux_amd64.s"
+const threadSignalFile = "thread_signals"
 
 // signalFile is the file of the runtime that only a program with signals has
 // in it (os/signal, step 41.6): the function that a handler returns to, which
 // the system calls when the handler ends. It is a part of a program that
 // reaches the function of C or of assembly that has the name sigreturnExtern.
-const signalFile = "signal_sys_linux_amd64.s"
+const signalFile = "signal"
 
 // sigreturnExtern is the name of the function of assembly that signalFile
 // defines (std/runtime/signal_sys_linux.vare).
@@ -59,7 +65,7 @@ const sigreturnExtern = "vr_sigreturn"
 // ExeWriteFailed. A mistake in an assembly file is a diagnostic.
 func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, ask *stackAsk, res *Result) error {
 	opts.Timings.start(StageGenerate)
-	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil || ask.nativeDone(res) {
 		return err
 	}
@@ -92,11 +98,11 @@ func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNativ
 	}
 	if alone {
 		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
-		if added.runtime, err = runtimeObjects(&loader, prog.Thread != nil, signals, res); err != nil {
+		if added.runtime, err = runtimeObjects(&loader, opts.processor(), prog.Thread != nil, signals, res); err != nil {
 			return added, err
 		}
 	}
-	added.calls, err = askedObjects(&loader, prog, isNative, res)
+	added.calls, err = askedObjects(&loader, opts.processor(), prog, isNative, res)
 	return added, err
 }
 
@@ -231,7 +237,8 @@ func startC(prog *lower.Program, library bool) string {
 // of the signals are a part of the programs that have them, and a program with
 // both has the file of the threads that blocks the signals.
 func hasRuntimeObject(name string, threads, signals bool) bool {
-	switch name {
+	what, _, _ := strings.Cut(name, "_sys_linux_")
+	switch what {
 	case threadFile:
 		return threads && !signals
 	case threadSignalFile:
@@ -243,9 +250,9 @@ func hasRuntimeObject(name string, threads, signals bool) bool {
 }
 
 // runtimeObjects assembles the files of the package runtime that are written
-// in assembly: the ones for the layer of system calls on this processor. The file of
+// in assembly: the ones for the layer of system calls on the processor. The file of
 // the threads and the file of the signals are a part of a program that has them.
-func runtimeObjects(c *Config, threads, signals bool, res *Result) ([]*asm.Object, error) {
+func runtimeObjects(c *Config, processor string, threads, signals bool, res *Result) ([]*asm.Object, error) {
 	library := c.Std
 	if library == nil {
 		library = std.FS
@@ -255,7 +262,7 @@ func runtimeObjects(c *Config, threads, signals bool, res *Result) ([]*asm.Objec
 		return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+lower.RuntimePath)
 	}
 	var objects []*asm.Object
-	for _, name := range targetOf(nativeTarget, LayerSys).list(entries, false).assembly {
+	for _, name := range targetOf("linux/"+processor, LayerSys).list(entries, false).assembly {
 		// The file of the call by address is for every layer (reflectCallObjects).
 		if endings, _ := readEndings(strings.TrimSuffix(name, asmExt)); endings[endingLayer] == "" || !hasRuntimeObject(name, threads, signals) {
 			continue
@@ -267,7 +274,7 @@ func runtimeObjects(c *Config, threads, signals bool, res *Result) ([]*asm.Objec
 		}
 		c.libraryFile(full, content)
 		file := res.Set.Add(&source.File{Name: "std/" + full, Content: content})
-		objects = append(objects, asm.Assemble(file, res.Diags))
+		objects = append(objects, asm.AssembleFor(processor, file, res.Diags))
 	}
 	return objects, nil
 }

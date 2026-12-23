@@ -582,7 +582,11 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 			}
 		}
 		if v.Target != "" {
-			if why := skippedOn(t, v.Target, dir); why != "" {
+			why := skippedOn(t, v.Target, dir)
+			if why == "" && v.Native {
+				why = notNativeOn(t, dir)
+			}
+			if why != "" {
 				t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
 				continue
 			}

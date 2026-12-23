@@ -7,6 +7,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 )
 
 // The generator of the checked mode (SPEC §22.4). It has one shape of code for
@@ -130,9 +131,9 @@ func (s *shapes) leave() {
 
 // alloc gives out a place in the frame and returns where it is, from rbp.
 func (s *shapes) alloc(size, align int64) int32 {
-	end, ok := inFrame(s.frame, size, align)
+	end, ok := walk.InFrame(s.frame, size, align)
 	if !ok {
-		s.lack(largeFrame)
+		s.lack(walk.LargeFrame)
 	}
 	s.frame = end
 	s.maxFrame = max(s.maxFrame, s.frame)

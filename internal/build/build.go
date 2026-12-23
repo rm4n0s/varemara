@@ -170,20 +170,25 @@ func Build(opts Options) (*Result, error) {
 	if err := goOn(ctx); err != nil {
 		return res, err
 	}
-	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
-		if err := opts.askValidator(); err != nil {
-			return res, err
-		}
-	}
 	isNative := opts.Backend == BackendNative
 	target, err := ParseTarget(opts.Target)
 	if err != nil {
 		return res, err
 	}
+	if isNative && opts.arm64() {
+		if err := opts.checkARM64(); err != nil {
+			return res, err
+		}
+	}
+	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
+		if err := opts.askValidator(); err != nil {
+			return res, err
+		}
+	}
 	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
-		if target := targetOf(opts.Target, "").String(); target != nativeTarget {
-			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" and "+TargetFreestanding+" alone", "target", target)
+		if !hasNative(target.String()) {
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+" and "+TargetFreestanding+" alone", "target", target.String())
 		}
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys
@@ -235,6 +240,9 @@ func Build(opts Options) (*Result, error) {
 		if withC, err = usesC(pkgs); err != nil {
 			return res, err
 		}
+		if withC && opts.arm64() {
+			return res, errors.New(TagNotImplemented, "the native backend builds no program for arm64 yet that uses C: build it through C (-backend c)")
+		}
 		if withC {
 			opts.Loader.Layer = LayerLibc
 			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
@@ -277,7 +285,7 @@ func Build(opts Options) (*Result, error) {
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
-	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), target.Processor
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC || isNative && opts.arm64(), opts.CPU.All(), target.Processor
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	handled := !opts.Test && (freestanding || pkgs[len(pkgs)-1].Result.Pkg.PanicHandler() != nil)

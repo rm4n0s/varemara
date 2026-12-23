@@ -145,6 +145,9 @@ vr_cpu_write: // rdx bytes at rsi, to the standard error output
 // runtime, when the program p calls it or is checked for the features need,
 // and the check in front of the entry then.
 func (l *linker) addFeatures(p *lower.Program, objects Objects, need cpu.Features, entry string) (Objects, error) {
+	if l.arm64 {
+		return objects, nil // the code says that it has none, until step 36.7
+	}
 	if need == 0 {
 		if !asksCPU(p) {
 			return objects, nil

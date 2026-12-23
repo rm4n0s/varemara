@@ -135,7 +135,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	}
 	// What a debugger reads is written by build and not by run and test, which
 	// are to stay fast (SPEC §25.5).
-	opts.Debug = *debug || command == "build" && !*noDebug
+	opts.Debug = *debug || command == "build" && !*noDebug && !opts.NoDebugInfo()
 	if opts.Checked && *debug {
 		return opts, nil, errors.New(tagCheckedClash, "-checked writes no debug information: leave -debug out", "command", command)
 	}

@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,6 +56,51 @@ func CrossVariants(t testing.TB) []Variant {
 		return nil
 	}
 	return []Variant{v}
+}
+
+// NativeCrossVariants returns the variant "native-arm64": the native backend for
+// Linux on arm64, which needs nothing but the emulator. Without that there is none,
+// with a note in the log of the test.
+func NativeCrossVariants(t testing.TB) []Variant {
+	t.Helper()
+	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
+		t.Logf("the test programs are not built natively for %s: %v", arm64Target, err)
+		return nil
+	}
+	return []Variant{{Name: "native-arm64", Flags: []string{"-backend", "native", "-target", arm64Target}, Native: true, Target: arm64Target}}
+}
+
+// notNativeOn returns why the native backend does not build the test program in dir
+// for another processor than x86-64 yet, or "" when it does.
+func notNativeOn(t testing.TB, dir string) string {
+	t.Helper()
+	assembly, _ := filepath.Glob(filepath.Join(dir, "*.s"))
+	switch {
+	case strings.Contains(strings.Join(programFlags(t, dir), " "), "-cpu"):
+		return "the native backend knows no features of the processors for arm64 until step 36.7"
+	case callsC(t, dir) && len(assembly) == 0:
+		return "the native backend builds no program that uses C for arm64 until step 36.6"
+	}
+	return ""
+}
+
+// callsC reports whether a file of the program in dir declares a function of
+// C.
+func callsC(t testing.TB, dir string) bool {
+	t.Helper()
+	found := false
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".vare" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		found = found || bytes.Contains(data, []byte("\n//vare:extern"))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
 }
 
 // Runner returns what starts a program that was built for the target, "" for
