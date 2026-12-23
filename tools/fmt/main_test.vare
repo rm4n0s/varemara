@@ -220,6 +220,60 @@ func TestLeavesABrokenText(t *testing.T) {
 	}
 }
 
+// TestWritesBehindALink: the file that a symbolic link names is written, and the link stays.
+// covers: VR-3198
+func TestWritesBehindALink(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	w.write("sub/messy.vare", messy)
+	link := w.path("link.vare")
+	if err := os.Symlink("sub/messy.vare", link); err != nil {
+		t.Fatal(err.Route())
+	}
+	if code, stdout, stderr := do(link); code != 0 || stdout != "" || stderr != "" {
+		t.Errorf("exit code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link became a file: %v", info.Mode())
+	}
+	if got := w.read("sub/messy.vare"); got != neat {
+		t.Errorf("the file is:\n%s\nwant:\n%s", got, neat)
+	}
+}
+
+// TestReadOnlyFile: a file without the permission to write is refused, though its directory would
+// take a new one in its place.
+// covers: VR-3198
+func TestReadOnlyFile(t *testing.T) {
+	a := mem.NewArena(256 * mem.KB)
+	defer a.Destroy()
+	context.allocator = a.Allocator()
+	w := newWorkspace(t)
+	defer w.remove()
+	path := w.write("messy.vare", messy)
+	if err := os.Chmod(path, 0o440); err != nil {
+		t.Fatal(err.Route())
+	}
+	if file, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+		_ = file.Close()
+		return // the process may write it anyway (the owner of the system): nothing to see
+	}
+	code, stdout, stderr := do(path)
+	if code != 2 || stdout != "" || !strings.HasPrefix(stderr, cat("fmt: ", path, ": ")) {
+		t.Errorf("exit code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if w.read("messy.vare") != messy {
+		t.Errorf("the file was changed")
+	}
+}
+
 // covers: VR-2264
 func TestWritesTheFile(t *testing.T) {
 	a := mem.NewArena(256 * mem.KB)
