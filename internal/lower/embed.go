@@ -134,7 +134,7 @@ func (l *lowerer) promotedWrapper(p *types.Promotion, want *types.Func, t types.
 		Stub:    true,
 	}
 	l.iface.wrappers[key] = w
-	w.Params = []*Local{{Name: "ctx", Type: ContextPtr}, {Name: "data", Type: RawPtr}}
+	w.Params = []*Local{{Name: "ctx", Type: l.ContextPtr}, {Name: "data", Type: RawPtr}}
 	for i, typ := range rest {
 		w.Params = append(w.Params, &Local{Name: "a" + strconv.Itoa(i), Type: typ})
 	}

@@ -38,6 +38,10 @@ type Config struct {
 	// ("windows/amd64"). It says whether a function may have //vare:import
 	// (SPEC §14.6): for the empty one it may not.
 	Target string
+
+	// Sizes says how large a word of the target is, and with it an int and a
+	// pointer. It is a word of 64 bits when it is left out.
+	Sizes Sizes
 }
 
 // An importUse is one import declaration of a file.

@@ -31,6 +31,10 @@ type Package struct {
 type Options struct {
 	NoBoundsCheck bool // leave out the checks of indexes and of slice bounds (SPEC §11.5)
 
+	// Sizes says how large a word of the target is: 64 bits when it is left out.
+	// The packages were checked with the same.
+	Sizes types.Sizes
+
 	// Rules is the table of the rewrite rules (SPEC §22.6). With one that is off
 	// every check and every operation of the source is in the program, also where a
 	// constant decides it.
@@ -156,8 +160,10 @@ type Options struct {
 // as "not implemented yet"; the program is then not complete. Lower fails
 // with the tag SymbolClash when two things of the program get one symbol.
 func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Options) (*Program, error) {
+	words := LayoutOf(opts.Sizes)
 	l := &lowerer{
-		prog:       &Program{Types: BuiltinStructs()},
+		Layout:     words,
+		prog:       &Program{Types: words.BuiltinStructs(), words: words},
 		set:        set,
 		diags:      diags,
 		opts:       opts,
@@ -253,6 +259,8 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 }
 
 type lowerer struct {
+	*Layout // the types of the target that depend on its word
+
 	prog  *Program
 	set   *source.Set
 	diags *source.Diagnostics
@@ -609,7 +617,7 @@ func (l *lowerer) declareInits(pkg Package) {
 // when there are several (SPEC §21).
 func (l *lowerer) funcParams(fn *Func, sig *types.Signature) {
 	if fn.Extern == "" && fn.Export == "" {
-		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: l.ContextPtr})
 	}
 	// A method is a function whose first parameter after the context is
 	// the receiver: a struct is copied by the caller.
@@ -693,7 +701,7 @@ func (l *lowerer) lowerInits(pkg Package) {
 		Symbol:  l.symbol(l.prefix+"_init", "the start of the variables of the package "+l.path),
 		Name:    l.path + ".init",
 		HasBody: true,
-		Params:  []*Local{{Name: "ctx", Type: ContextPtr}},
+		Params:  []*Local{{Name: "ctx", Type: l.ContextPtr}},
 	}
 	// The function literals in the values of the variables of the
 	// package are the literals of this function.
@@ -793,7 +801,7 @@ func (l *lowerer) lowerInit(in *types.Initializer) {
 			}
 			return
 		}
-		if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && tv.Value.Kind() == constant.String && g.Type == StringType {
+		if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && tv.Value.Kind() == constant.String && g.Type == l.StringType {
 			// The header of the text is the start value: the bytes
 			// are in the program once, whoever else has the text.
 			g.Init = l.stringStatic(constant.StringVal(tv.Value))
@@ -890,7 +898,7 @@ func (l *lowerer) lowerFuncs(pkg Package) {
 // lowerBody lowers the body of the declared function fn, as a function
 // of its package.
 func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
-	if op, on, args, ok := atomicFunc(d.pkg.Path, d.obj.Name()); ok && d.obj.Signature().Recv() == nil {
+	if op, on, args, ok := l.atomicFunc(d.pkg.Path, d.obj.Name()); ok && d.obj.Signature().Recv() == nil {
 		// An atomic operation: the compiler writes it (atomic.go).
 		l.writeAtomic(fn, op, on, args)
 		return
@@ -978,7 +986,7 @@ func (l *lowerer) roots() {
 	if !l.hasRuntime {
 		return
 	}
-	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
+	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, Int64Type, Int64Type, Int64Type)
 	if !l.opts.Freestanding {
 		start := "rt0"
 		if l.opts.Library {
@@ -989,11 +997,11 @@ func (l *lowerer) roots() {
 	l.runtimeFunc("runMain", nil)
 	if l.opts.Sites && l.opts.Correlate {
 		// What the callback of the address sanitizer calls (cgen).
-		l.prog.AsanReport = l.runtimeFunc("asanExplain", nil, BytePtr, UintType, BytePtr)
+		l.prog.AsanReport = l.runtimeFunc("asanExplain", nil, BytePtr, l.UintType, BytePtr)
 	}
 	if len(l.opts.TestTags) > 0 {
 		// What the start of a test program calls first (start).
-		l.runtimeFunc("setTestTags", nil, RawPtr, IntType)
+		l.runtimeFunc("setTestTags", nil, RawPtr, l.IntType)
 	}
 	if l.coverOn() && !l.opts.Freestanding {
 		// What the end of a program with counters calls: the profile is
@@ -1118,13 +1126,13 @@ func (l *lowerer) startFunc(fn *Func, sig *types.Signature) {
 	}
 	// Nobody passes a context: the function starts with an empty one (SPEC
 	// §13.2), a variable of its own, and its route starts with it.
-	l.ctx = &Local{Name: "ctx", Type: ContextPtr}
+	l.ctx = &Local{Name: "ctx", Type: l.ContextPtr}
 	fn.OwnCtx = l.ctx
 	fn.Locals = append(fn.Locals, l.ctx)
 	if memoryExports[fn.Export] {
 		return
 	}
-	empty := &Local{Name: "empty", Type: ContextType}
+	empty := &Local{Name: "empty", Type: l.ContextType}
 	l.names["empty"] = true
 	fn.Locals = append(fn.Locals, empty)
 	*l.cur = append(*l.cur, &Assign{At: fn.Pos, Dst: &LocalRef{Local: l.ctx}, Src: &AddrOf{X: &LocalRef{Local: empty}}})
@@ -1243,7 +1251,7 @@ func (l *lowerer) emit(s Stmt) {
 // assign emits "dst = src".
 func (l *lowerer) assign(dst Place, src Expr) {
 	if l.opts.TypedSlices {
-		src = pointerTo(dst.Type(), src, WhyBlock)
+		src = l.pointerTo(dst.Type(), src, WhyBlock)
 	}
 	if l.cuts > 0 {
 		src = l.as(src, dst.Type())
@@ -1274,7 +1282,9 @@ func (l *lowerer) typ(t types.Type) Type {
 		switch t.Kind() {
 		case types.Bool, types.UntypedBool:
 			return BoolType
-		case types.Int, types.Int64, types.UntypedInt:
+		case types.Int, types.UntypedInt:
+			return l.IntType
+		case types.Int64:
 			return Int64Type
 		case types.Int8:
 			return Int8Type
@@ -1282,7 +1292,9 @@ func (l *lowerer) typ(t types.Type) Type {
 			return Int16Type
 		case types.Int32, types.UntypedRune:
 			return Int32Type
-		case types.Uint, types.Uint64, types.Uintptr:
+		case types.Uint, types.Uintptr:
+			return l.UintType
+		case types.Uint64:
 			return Uint64Type
 		case types.Uint8:
 			return Uint8Type
@@ -1295,7 +1307,7 @@ func (l *lowerer) typ(t types.Type) Type {
 		case types.Float64, types.UntypedFloat:
 			return Float64Type
 		case types.String, types.UntypedString, types.Route:
-			return StringType
+			return l.StringType
 		case types.Complex64:
 			return l.complexStruct(Complex64Type)
 		case types.Complex128, types.UntypedComplex:
@@ -1369,9 +1381,9 @@ func (l *lowerer) typ(t types.Type) Type {
 	case *types.Map:
 		return RawPtr
 	case *types.Interface:
-		return InterfaceType
+		return l.InterfaceType
 	case *types.Signature:
-		return FuncValueType
+		return l.FuncValueType
 	case *types.Struct:
 		for _, a := range l.anon {
 			if types.Identical(a.typ, t) {
@@ -1475,11 +1487,6 @@ func constValue(t Type, val constant.Value) (*Const, bool) {
 	return nil, false
 }
 
-// intConst returns the int constant n.
-func intConst(n int64) *Const {
-	return &Const{Typ: IntType, Bits: uint64(n)}
-}
-
 // stringGlobal returns the read-only Global that holds the header of the
 // string constant s. A text is in the program once.
 func (l *lowerer) stringGlobal(s string) *Global {
@@ -1487,7 +1494,7 @@ func (l *lowerer) stringGlobal(s string) *Global {
 		return g
 	}
 	symbol := l.unique("str", "a string constant")
-	g := &Global{Symbol: symbol, Type: StringType, ReadOnly: true}
+	g := &Global{Symbol: symbol, Type: l.StringType, ReadOnly: true}
 	if s != "" {
 		data := l.stringData[s]
 		if data == nil {
@@ -1496,7 +1503,7 @@ func (l *lowerer) stringGlobal(s string) *Global {
 			l.prog.Data = append(l.prog.Data, data)
 			l.stringData[s] = data
 		}
-		g.Init = &StaticList{Typ: StringType, Elems: []Static{&DataAddr{Data: data}, intConst(int64(len(s)))}}
+		g.Init = &StaticList{Typ: l.StringType, Elems: []Static{&DataAddr{Data: data}, l.intConst(int64(len(s)))}}
 	}
 	l.strings[s] = g
 	l.prog.Globals = append(l.prog.Globals, g)
@@ -1516,7 +1523,7 @@ func (l *lowerer) stringStatic(s string) Static {
 		l.prog.Data = append(l.prog.Data, data)
 		l.stringData[s] = data
 	}
-	return &StaticList{Typ: StringType, Elems: []Static{&DataAddr{Data: data}, intConst(int64(len(s)))}}
+	return &StaticList{Typ: l.StringType, Elems: []Static{&DataAddr{Data: data}, l.intConst(int64(len(s)))}}
 }
 
 // runtimeFunc returns the function of the package runtime with the name
@@ -1545,17 +1552,17 @@ func (l *lowerer) runtimeDecl(name string, result Type, params ...Type) *Func {
 		}
 		if !same && l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler calls it with",
-				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(result, append([]Type{ContextPtr}, params...)))
+				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(result, append([]Type{l.ContextPtr}, params...)))
 		}
 		l.runtime[name] = fn
 		return fn
 	}
 	if l.hasRuntime && l.err == nil {
 		l.err = errors.New(TagRuntimeMismatch, "the package runtime does not have a function that the compiler calls",
-			"function", RuntimePath+"."+name, "want", signatureString(result, append([]Type{ContextPtr}, params...)))
+			"function", RuntimePath+"."+name, "want", signatureString(result, append([]Type{l.ContextPtr}, params...)))
 	}
 	fn = &Func{Symbol: symbol, Name: RuntimePath + "." + name, Result: result}
-	fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+	fn.Params = append(fn.Params, &Local{Name: "ctx", Type: l.ContextPtr})
 	for i, t := range params {
 		fn.Params = append(fn.Params, &Local{Name: "a" + strconv.Itoa(i), Type: t})
 	}
@@ -1617,12 +1624,12 @@ func (l *lowerer) start() {
 	list := l.testTags()
 	l.writeOutsideTags() // behind testTags, which names tags too
 	if list != nil {
-		set := l.runtimeFunc("setTestTags", nil, RawPtr, IntType)
+		set := l.runtimeFunc("setTestTags", nil, RawPtr, l.IntType)
 		if l.err != nil {
 			return
 		}
 		at := &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: list}}}
-		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: set}, Args: []Expr{ctx, at, intConst(list.Type.(*Array).Len)}})
+		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: set}, Args: []Expr{ctx, at, l.intConst(list.Type.(*Array).Len)}})
 	}
 	if main := l.bySymbol["main_main"]; main != nil && len(main.Params) == 1 && main.Result == nil && !l.opts.Freestanding {
 		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: main}, Args: []Expr{ctx}})

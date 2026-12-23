@@ -60,7 +60,7 @@ func (check *Checker) packedAddress(e ast.Expr, T Type, what string) bool {
 	if T == nil || !isValid(T) {
 		return false
 	}
-	align := Alignof(T)
+	align := check.conf.Sizes.Alignof(T)
 	if align <= 1 {
 		return false
 	}
@@ -82,7 +82,7 @@ func (check *Checker) packedPromoted(e *ast.SelectorExpr, s *Selection, name str
 	if _, isPtr := s.holder.(*Pointer); isPtr || s.holder == nil || !isValid(s.holder) {
 		return false
 	}
-	align := Alignof(s.holder)
+	align := check.conf.Sizes.Alignof(s.holder)
 	if align <= 1 {
 		return false
 	}

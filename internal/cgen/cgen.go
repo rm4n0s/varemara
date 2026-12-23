@@ -182,6 +182,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 	g := &generator{
 		w:         bufio.NewWriter(w),
 		prog:      p,
+		words:     p.Words(),
 		set:       opts.Set,
 		main:      opts.Main && opts.Part != Crypto,
 		library:   opts.Library,
@@ -221,6 +222,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 type generator struct {
 	w       *bufio.Writer
 	prog    *lower.Program
+	words   *lower.Layout // the types that depend on the size of a word
 	set     *source.Set
 	main    bool
 	library bool // with main: the start is the one of a library
@@ -327,7 +329,7 @@ func (g *generator) collect() {
 	if g.strict {
 		g.foreignNames()
 	}
-	types := lower.BuiltinStructs()
+	types := g.words.BuiltinStructs()
 	for _, s := range types {
 		g.structs[s] = g.global.add0(builtinNames[s.Name])
 	}
@@ -619,6 +621,10 @@ func (g *generator) program() {
 		g.printf("%s", preludeCPU)
 	}
 
+	if !g.strict && g.words.Word() != 8 {
+		g.printf("%s", prelude32)
+	}
+
 	// The names of all struct types, so that any of them can be pointed
 	// to before it is defined.
 	g.printf("\n/* Types. */\n")
@@ -898,7 +904,7 @@ func (g *generator) typeDef(t lower.Type) {
 		return
 	}
 	name := g.typeName(t)
-	layout := fmt.Sprintf("sizeof(%s) == %d && _Alignof(%s) == %d", name, lower.Sizeof(t), name, lower.Alignof(t))
+	layout := fmt.Sprintf("sizeof(%s) == %d && _Alignof(%s) == %d", name, g.words.SizeOf(t), name, g.words.AlignOf(t))
 	switch t := t.(type) {
 	case *lower.Struct:
 		packed := ""
@@ -907,12 +913,12 @@ func (g *generator) typeDef(t lower.Type) {
 		}
 		if t.Vec != nil {
 			// The elements of a vector, in a program without vectors.
-			packed = fmt.Sprintf(" __attribute__((aligned(%d)))", lower.Alignof(t))
+			packed = fmt.Sprintf(" __attribute__((aligned(%d)))", g.words.AlignOf(t))
 		}
 		g.printf("\nstruct%s %s {\n", packed, name)
 		for i, f := range t.Fields {
 			g.printf("    %s;\n", g.decl(f.Type, g.fields[t][i]))
-			layout += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, g.fields[t][i], lower.Offsetof(t, i))
+			layout += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, g.fields[t][i], g.words.OffsetOf(t, i))
 		}
 		g.printf("};\n")
 	case *lower.Array:
@@ -947,7 +953,7 @@ func (g *generator) global0(v *lower.Global) {
 	case v.Init != nil:
 		value := g.static(v.Init)
 		g.printf("%s = %s;%s%s\n", decl, value, g.excuses(), exported)
-	case lower.Sizeof(v.Type) == 0 && !g.strict:
+	case lower.Empty(v.Type) && !g.strict:
 		g.printf("%s;\n", decl)
 	case isStruct || isArray || isVec:
 		g.printf("%s = %s;%s\n", decl, g.zeroValue(v.Type), exported)
@@ -960,7 +966,7 @@ func (g *generator) global0(v *lower.Global) {
 		for _, name := range names {
 			at := g.symbols[v]
 			if i == 1 {
-				at += " + " + strconv.FormatInt(lower.Sizeof(v.Type), 10)
+				at += " + " + strconv.FormatInt(g.words.SizeOf(v.Type), 10)
 			}
 			comment := ""
 			if g.strict {
@@ -1079,7 +1085,7 @@ func (g *generator) zeroValue(t lower.Type) string {
 		if g.strict {
 			return "{0}" // the first part has a size (strictTypeDef)
 		}
-		if lower.Sizeof(t) == 0 {
+		if lower.Empty(t) {
 			return "{}"
 		}
 		switch u := t.(type) {

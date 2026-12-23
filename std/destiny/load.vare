@@ -26,7 +26,7 @@ const nesting = 10000
 // there. farTick is what is wrong with a line that names a later one, or a
 // tick before the first one on the tape.
 const (
-	maxTick = 1 << 62
+	maxTick = 1 << (30 + ^uint(0)>>63*32) // 1 << 62, and 1 << 30 where an int has 32 bits
 	farTick = "a tick of a recording is out of range"
 )
 

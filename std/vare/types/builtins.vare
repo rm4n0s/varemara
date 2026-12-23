@@ -233,9 +233,9 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		if x.mode == invalid {
 			return expression
 		}
-		n := Sizeof(x.typ)
+		n := check.conf.Sizes.Sizeof(x.typ)
 		if id == builtinAlignof {
-			n = Alignof(x.typ)
+			n = check.conf.Sizes.Alignof(x.typ)
 		}
 		x.mode = constant_
 		x.typ = Typ[Uintptr]
@@ -279,7 +279,7 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 					return expression
 				}
 				if st, ok := step.strct.Underlying().(*Struct); ok {
-					offset += Offsetsof(st)[step.fieldIdx]
+					offset += check.conf.Sizes.Offsetsof(st)[step.fieldIdx]
 				}
 			}
 		}

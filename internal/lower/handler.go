@@ -88,7 +88,7 @@ func (l *lowerer) placeOf(pos source.Pos) int {
 
 // placeArg returns the number of the place of the statement that is being lowered, for
 // a call of the runtime.
-func (l *lowerer) placeArg() Expr { return intConst(int64(l.placeOf(l.pos))) }
+func (l *lowerer) placeArg() Expr { return l.intConst(int64(l.placeOf(l.pos))) }
 
 // placePanics gives every Panic and every NilCheck of the program its place.
 func (l *lowerer) placePanics() {
@@ -142,7 +142,7 @@ func (l *lowerer) writeHandler() {
 	call.Locals = nil
 	call.Body = []Stmt{
 		&CallStmt{At: call.Pos, Fn: &FuncAddr{Fn: handler}, Args: []Expr{
-			&Convert{To: ContextPtr, X: &Load{X: &LocalRef{Local: call.Params[1]}}, Why: WhyRuntime},
+			&Convert{To: l.ContextPtr, X: &Load{X: &LocalRef{Local: call.Params[1]}}, Why: WhyRuntime},
 			&Load{X: &LocalRef{Local: call.Params[2]}},
 		}},
 		&Return{At: call.Pos},
@@ -156,11 +156,11 @@ func (l *lowerer) writeHandler() {
 		l.mismatch(call, nil, call.Params)
 		return
 	}
-	st := l.runtimeStruct("CallSite", []Field{{"File", StringType}, {"Line", IntType}})
+	st := l.runtimeStruct("CallSite", []Field{{"File", l.StringType}, {"Line", l.IntType}})
 	arr := &Array{Len: int64(len(l.places)), Elem: st}
 	elems := make([]Static, len(l.places))
 	for i, p := range l.places {
-		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.file), intConst(int64(p.line))}}
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.file), l.intConst(int64(p.line))}}
 	}
 	g := &Global{
 		Symbol:   l.symbol(RuntimePath+"_panic_places", "the places of the panics"),

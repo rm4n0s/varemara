@@ -32,16 +32,17 @@ var atomicOps = []struct {
 	{"Or", AtomicOr, 1},
 }
 
-// atomicTypes has what the rest of the name says the operation is on.
+// atomicTypes has what the rest of the name says the operation is on;
+// "Uintptr" is a word of the target.
 var atomicTypes = map[string]Type{
-	"Int32": Int32Type, "Int64": Int64Type, "Uint32": Uint32Type, "Uint64": Uint64Type, "Uintptr": UintType, "Pointer": RawPtr,
+	"Int32": Int32Type, "Int64": Int64Type, "Uint32": Uint32Type, "Uint64": Uint64Type, "Pointer": RawPtr,
 }
 
 // atomicFunc reports whether the function with the name given of the
 // package with the path given is an atomic operation, and which: a
 // function of sync/atomic that is named after an operation and a type,
 // or a function of the runtime with "atomic" in front of such a name.
-func atomicFunc(path, name string) (op AtomicOp, on Type, args int, ok bool) {
+func (l *lowerer) atomicFunc(path, name string) (op AtomicOp, on Type, args int, ok bool) {
 	switch path {
 	case AtomicPath:
 	case RuntimePath:
@@ -55,6 +56,9 @@ func atomicFunc(path, name string) (op AtomicOp, on Type, args int, ok bool) {
 	}
 	for _, o := range atomicOps {
 		if rest := strings.TrimPrefix(name, o.name); rest != name {
+			if rest == "Uintptr" {
+				return o.op, l.UintType, o.args, true
+			}
 			if t := atomicTypes[rest]; t != nil {
 				return o.op, t, o.args, true
 			}

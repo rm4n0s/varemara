@@ -1,6 +1,8 @@
 package lower
 
 import (
+	"strings"
+
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/types"
@@ -59,12 +61,16 @@ func (l *lowerer) inPlace(obj *types.Func, args []Expr) []Expr {
 	u64 := &Int{Bits: 64}
 	n := func(v int64) Expr { return &Const{Typ: u64, Bits: uint64(v)} }
 	op := func(op Op, x, y Expr) Expr { return &Binary{Op: op, X: x, Y: y} }
-	count := func(x Expr) []Expr { return []Expr{l.temp(&Convert{To: IntType, X: x})} }
+	count := func(x Expr) []Expr { return []Expr{l.temp(&Convert{To: l.IntType, X: x})} }
 	for i := range args {
 		args[i] = l.reuse(args[i])
 	}
 	x := args[0]
-	switch obj.Name() {
+	name := obj.Name()
+	if l.Word() != 8 && !strings.HasSuffix(name, "64") {
+		name = strings.TrimSuffix(name, "32") + "32" // a uint has 32 bits
+	}
+	switch name {
 	case "Mul", "Mul64":
 		high := l.temp(op(MulHigh, x, args[1]))
 		return []Expr{high, l.temp(op(Mul, x, args[1]))}
@@ -82,6 +88,8 @@ func (l *lowerer) inPlace(obj *types.Func, args []Expr) []Expr {
 		return count(&Unary{Op: BitLen, X: l.reuse(l.temp(&Convert{To: u64, X: x}))})
 	case "LeadingZeros", "LeadingZeros64":
 		return count(op(Sub, n(64), &Unary{Op: BitLen, X: x}))
+	case "LeadingZeros32":
+		return count(op(Sub, n(32), &Unary{Op: BitLen, X: l.reuse(l.temp(&Convert{To: u64, X: x}))}))
 	case "TrailingZeros", "TrailingZeros64":
 		return count(&Unary{Op: TrailingZeros, X: x})
 	}
@@ -91,15 +99,21 @@ func (l *lowerer) inPlace(obj *types.Func, args []Expr) []Expr {
 }
 
 // isInPlace reports whether a call of obj is written by inPlace.
-func isInPlace(obj *types.Func) bool {
-	return obj.Pkg() != nil && obj.Pkg().Path() == BitsPath && obj.Signature().Recv() == nil && inPlaceNames[obj.Name()]
+// The ones that work with a uint of two words have a body for one of 32 bits.
+func (l *lowerer) isInPlace(obj *types.Func) bool {
+	if obj.Pkg() == nil || obj.Pkg().Path() != BitsPath || obj.Signature().Recv() != nil {
+		return false
+	}
+	wide, known := inPlaceNames[obj.Name()]
+	return known && (l.Word() == 8 || !wide)
 }
 
-// inPlaceNames are the functions of math/bits that inPlace writes.
+// inPlaceNames are the functions of math/bits that inPlace writes, with true for
+// one that it writes only where a uint has 64 bits.
 var inPlaceNames = map[string]bool{
-	"Mul": true, "Mul64": true, "Add": true, "Add64": true, "Sub": true, "Sub64": true,
-	"Len": true, "Len64": true, "Len32": true, "LeadingZeros": true, "LeadingZeros64": true,
-	"TrailingZeros": true, "TrailingZeros64": true, "TrailingZeros32": true,
+	"Mul": true, "Mul64": false, "Add": true, "Add64": false, "Sub": true, "Sub64": false,
+	"Len": false, "Len64": false, "Len32": false, "LeadingZeros": false, "LeadingZeros64": false,
+	"TrailingZeros": false, "TrailingZeros64": false, "TrailingZeros32": false,
 }
 
 // TagInstructionMismatch is the tag of the error that Lower returns

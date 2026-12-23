@@ -94,16 +94,16 @@ func (l *lowerer) vecElem(x Place, i Expr) Place {
 
 // vecLoop emits a loop that runs body for the numbers from 0 to n-1.
 func (l *lowerer) vecLoop(n Expr, body func(i Expr)) {
-	index := l.newLocal("i", IntType)
+	index := l.newLocal("i", l.IntType)
 	ip := &LocalRef{Local: index}
-	l.assign(ip, intConst(0))
+	l.assign(ip, l.intConst(0))
 	label := l.newLabel()
 	label.Used = true
 	pos := l.pos
 	list := l.block(func() {
 		l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: n}, Then: []Stmt{&Break{At: pos, Label: label}}})
 		body(&Load{X: ip})
-		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
+		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: l.intConst(1)})
 	})
 	l.emit(&Loop{At: pos, Label: label, Body: list})
 }
@@ -113,7 +113,7 @@ func (l *lowerer) vecLoop(n Expr, body func(i Expr)) {
 func (l *lowerer) eachElem(t *Vec, fill func(out Place, i Expr)) Expr {
 	result := l.newLocal("v", l.typeOfVec(t))
 	rp := &LocalRef{Local: result}
-	l.vecLoop(intConst(int64(t.N)), func(i Expr) { fill(l.vecElem(rp, i), i) })
+	l.vecLoop(l.intConst(int64(t.N)), func(i Expr) { fill(l.vecElem(rp, i), i) })
 	result.Temp = true // not assigned again
 	return &Load{X: rp}
 }
@@ -241,7 +241,7 @@ func (l *lowerer) vecLit(e *ast.CompositeLit, t *types.Vector) Expr {
 	result := l.newLocal("v", typ)
 	rp := &LocalRef{Local: result}
 	for i, x := range elems {
-		l.assign(l.vecElem(rp, intConst(int64(i))), x)
+		l.assign(l.vecElem(rp, l.intConst(int64(i))), x)
 	}
 	result.Temp = true // not assigned again
 	return &Load{X: rp}
@@ -280,7 +280,7 @@ func (l *lowerer) vecStore(data, x, n Expr) {
 	ptr = l.settle(ptr)
 	xs := l.elemsOf(l.settle(x))
 	if n == nil {
-		n = intConst(int64(t.N))
+		n = l.intConst(int64(t.N))
 	}
 	l.vecLoop(n, func(i Expr) { l.assign(l.elemPlace(ptr, t.Elem, i), xs(i)) })
 }
@@ -318,7 +318,7 @@ func (l *lowerer) vecBits(mask Expr) Expr {
 	result := l.newLocal("bits", &Int{Bits: max(t.N, 8)})
 	rp := &LocalRef{Local: result}
 	l.assign(rp, zero(rp.Type()))
-	l.vecLoop(intConst(int64(t.N)), func(i Expr) {
+	l.vecLoop(l.intConst(int64(t.N)), func(i Expr) {
 		bit := &Binary{Op: And, X: ms(i), Y: &Const{Typ: t.Elem, Bits: 1}}
 		l.assign(rp, &Binary{Op: Or, X: &Load{X: rp}, Y: &Binary{Op: Shl, X: &Convert{To: rp.Type(), X: bit}, Y: l.toUint(i)}})
 	})
@@ -344,7 +344,7 @@ func (l *lowerer) vecPermute(x Expr, index []int) Expr {
 	result := l.newLocal("v", x.Type())
 	rp := &LocalRef{Local: result}
 	for i, from := range index {
-		l.assign(l.vecElem(rp, intConst(int64(i))), &Load{X: l.vecElem(p, intConst(int64(from)))})
+		l.assign(l.vecElem(rp, l.intConst(int64(i))), &Load{X: l.vecElem(p, l.intConst(int64(from)))})
 	}
 	result.Temp = true // not assigned again
 	return &Load{X: rp}
@@ -361,8 +361,8 @@ func (l *lowerer) vecLookup(x, index Expr) Expr {
 		l.assign(out, zero(Uint8Type))
 		// In the same half as the element that it is for.
 		from := &Binary{Op: Or,
-			X: &Binary{Op: And, X: i, Y: intConst(16)},
-			Y: &Convert{To: IntType, X: &Binary{Op: And, X: at, Y: &Const{Typ: Uint8Type, Bits: 15}}}}
+			X: &Binary{Op: And, X: i, Y: l.intConst(16)},
+			Y: &Convert{To: l.IntType, X: &Binary{Op: And, X: at, Y: &Const{Typ: Uint8Type, Bits: 15}}}}
 		l.emit(&If{At: l.pos, Cond: &Binary{Op: Lt, X: at, Y: &Const{Typ: Uint8Type, Bits: 0x80}},
 			Then: []Stmt{&Assign{At: l.pos, Dst: out, Src: &Load{X: l.vecElem(table, from)}}}})
 	})
@@ -381,9 +381,9 @@ func (l *lowerer) vecHalf(x Expr, high bool) Expr {
 // vecPart returns a vector of the type t with the elements of x from the
 // first on, or from the middle on, each converted to the type of t's.
 func (l *lowerer) vecPart(t *Vec, x Expr, high bool) Expr {
-	first := intConst(0)
+	first := l.intConst(0)
 	if high {
-		first = intConst(int64(t.N))
+		first = l.intConst(int64(t.N))
 	}
 	xs := l.elemsOf(x)
 	return l.eachElem(t, func(out Place, i Expr) {
@@ -410,7 +410,7 @@ func (l *lowerer) vecJoin(x, y Expr) Expr {
 	xs, ys := l.elemsOf(x), l.elemsOf(y)
 	result := l.newLocal("v", l.vecType(half.Elem, half.N*2))
 	rp := &LocalRef{Local: result}
-	n := intConst(int64(half.N))
+	n := l.intConst(int64(half.N))
 	l.vecLoop(n, func(i Expr) {
 		l.assign(l.vecElem(rp, i), xs(i))
 		l.assign(l.vecElem(rp, &Binary{Op: Add, X: i, Y: n}), ys(i))
@@ -468,7 +468,7 @@ func (l *lowerer) vecConvert(t *Vec, x Expr, saturate bool) Expr {
 		x = l.reuse(x)
 		elems := make([]Expr, t.N)
 		for i := range elems {
-			elems[i] = converted(t.Elem, &Load{X: l.vecElem(l.asPlace(x), intConst(int64(i)))})
+			elems[i] = converted(t.Elem, &Load{X: l.vecElem(l.asPlace(x), l.intConst(int64(i)))})
 		}
 		return &VecLit{Typ: t, Elems: elems}
 
@@ -524,7 +524,7 @@ func (l *lowerer) vecWiden(t *Vec, x Expr, high bool) Expr {
 	if l.opts.NoSIMD {
 		return l.vecPart(t, x, high)
 	}
-	if Sizeof(t) == 32 {
+	if l.SizeOf(t) == 32 {
 		return l.vecConvert(t, l.vecHalf(x, high), false)
 	}
 	return &VecWiden{To: t, X: x, High: high}
@@ -533,7 +533,7 @@ func (l *lowerer) vecWiden(t *Vec, x Expr, high bool) Expr {
 // vecNarrow returns the elements of x and then those of y, each converted to
 // the type of those of t, which is half as large.
 func (l *lowerer) vecNarrow(t *Vec, x, y Expr, saturate bool) Expr {
-	if Sizeof(t) == 16 {
+	if l.SizeOf(t) == 16 {
 		return l.vecConvert(t, l.vecJoin(x, y), saturate)
 	}
 	half := &Vec{Elem: t.Elem, N: t.N / 2}
@@ -571,14 +571,14 @@ func (l *lowerer) vecReduce(x Expr, combine func(x, y Expr) Expr) Expr {
 		}
 		x = combine(x, l.vecPermute(x, index))
 	}
-	return &Load{X: l.vecElem(l.asPlace(x), intConst(0))}
+	return &Load{X: l.vecElem(l.asPlace(x), l.intConst(0))}
 }
 
 // maskCount returns how many elements of a mask are set, as an int: the
 // number of the bits that are set in VecBits.
 func (l *lowerer) maskCount(mask Expr) Expr {
 	n := vecOf(mask.Type()).N
-	num := func(v uint64) Expr { return &Const{Typ: UintType, Bits: v} }
+	num := func(v uint64) Expr { return &Const{Typ: l.UintType, Bits: v} }
 	x := l.temp(l.toUint(l.vecBits(mask)))
 	// The sums of 2, of 4 and of 8 bits at their places, then of the bytes.
 	for _, s := range []struct{ shift, keep uint64 }{{1, 0x55555555}, {2, 0x33333333}, {4, 0x0F0F0F0F}, {8, 0x00FF00FF}, {16, 0xFFFF}} {
@@ -588,7 +588,7 @@ func (l *lowerer) maskCount(mask Expr) Expr {
 		high := &Binary{Op: And, X: &Binary{Op: Shr, X: x, Y: num(s.shift)}, Y: num(s.keep)}
 		x = l.temp(&Binary{Op: Add, X: &Binary{Op: And, X: x, Y: num(s.keep)}, Y: high})
 	}
-	return &Convert{To: IntType, X: x}
+	return &Convert{To: l.IntType, X: x}
 }
 
 // vecMemory returns the address of the first element of the slice in s, for
@@ -599,15 +599,15 @@ func (l *lowerer) vecMemory(s Expr, n int, part bool) (data, count Expr) {
 	sp := l.asPlace(s)
 	data = &Load{X: &FieldOf{X: sp, Index: 0}}
 	length := Expr(&Load{X: &FieldOf{X: sp, Index: 1}})
-	all := intConst(int64(n))
+	all := l.intConst(int64(n))
 	if !part {
 		if !l.opts.NoBoundsCheck {
 			l.emit(&If{At: l.pos, Cond: &Binary{Op: Lt, X: length, Y: all},
-				Then: []Stmt{&Panic{At: l.pos, Kind: IndexOutOfRange, Args: []Expr{intConst(int64(n - 1)), length}}}})
+				Then: []Stmt{&Panic{At: l.pos, Kind: IndexOutOfRange, Args: []Expr{l.intConst(int64(n - 1)), length}}}})
 		}
 		return data, nil
 	}
-	local := l.newLocal("n", IntType)
+	local := l.newLocal("n", l.IntType)
 	np := &LocalRef{Local: local}
 	l.assign(np, all)
 	l.emit(&If{At: l.pos, Cond: &Binary{Op: Lt, X: length, Y: all}, Then: []Stmt{&Assign{At: l.pos, Dst: np, Src: length}}})

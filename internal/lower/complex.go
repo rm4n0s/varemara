@@ -274,11 +274,11 @@ func (l *lowerer) printComplex(x Expr, t Type) {
 		return v
 	}
 	text := func(s string) {
-		l.callRuntime(l.runtimeFunc("printString", nil, StringType), &Load{X: &GlobalRef{Global: l.stringGlobal(s)}})
+		l.callRuntime(l.runtimeFunc("printString", nil, l.StringType), &Load{X: &GlobalRef{Global: l.stringGlobal(s)}})
 	}
 	text("(")
-	l.callRuntime(l.floatPrinter(), part(complexRe), intConst(bits))
+	l.callRuntime(l.floatPrinter(), part(complexRe), l.intConst(bits))
 	l.callRuntime(l.runtimeFunc("printComplexSign", nil, Float64Type), part(complexIm))
-	l.callRuntime(l.floatPrinter(), part(complexIm), intConst(bits))
+	l.callRuntime(l.floatPrinter(), part(complexIm), l.intConst(bits))
 	text("i)")
 }

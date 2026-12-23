@@ -12,7 +12,7 @@ func TestEmptyArraySlice(t *testing.T) {
 	}{{"no elements", 0, false}, {"two elements", 2, true}} {
 		t.Run(tt.name, func(t *testing.T) {
 			array := &AddrOf{X: &LocalRef{Local: &Local{Name: "a", Type: &Array{Len: tt.n, Elem: Int32Type}}}}
-			got := pointerTo(&Ptr{Elem: Int32Type}, array, WhyArray)
+			got := (&lowerer{Layout: Layout64}).pointerTo(&Ptr{Elem: Int32Type}, array, WhyArray)
 			at, ok := got.(*AddrOf)
 			if ok {
 				_, ok = at.X.(*IndexOf)

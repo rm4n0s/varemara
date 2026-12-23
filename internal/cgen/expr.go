@@ -287,6 +287,9 @@ func (g *generator) binary(e *lower.Binary) string {
 		}
 
 	case lower.MulHigh:
+		if g.words.Word() != 8 {
+			return "vr_mulhigh_u64(" + unwrap(x) + ", " + unwrap(y) + ")" // prelude32
+		}
 		return "((uint64_t)(((unsigned __int128)" + x + " * " + y + ") >> 64))"
 
 	case lower.AndNot:
@@ -300,7 +303,34 @@ func (g *generator) binary(e *lower.Binary) string {
 	return cast + "(" + x + " " + op + " " + y + ")"
 }
 
+// throughWord returns the conversion e, and for one between an address and a
+// number that is wider than it (an uint64 for a word of 32 bits) the same one
+// through a uintptr, as the C compilers ask for it.
+func (g *generator) throughWord(e *lower.Convert) *lower.Convert {
+	if g.words.Word() == 8 {
+		return e
+	}
+	number, address := e.To, e.X.Type()
+	if addressType(number) {
+		number, address = address, number
+	}
+	if t, ok := number.(*lower.Int); !ok || !addressType(address) || t.Bits <= 32 {
+		return e
+	}
+	return &lower.Convert{To: e.To, X: &lower.Convert{To: g.words.UintType, X: e.X, Why: e.Why}, Why: e.Why}
+}
+
+// addressType reports whether a value of the type t is an address.
+func addressType(t lower.Type) bool {
+	switch t.(type) {
+	case *lower.Ptr, *lower.FuncPtr:
+		return true
+	}
+	return false
+}
+
 func (g *generator) convert(e *lower.Convert) string {
+	e = g.throughWord(e)
 	if g.strict {
 		if s, ok := g.strictConvert(e); ok {
 			return s

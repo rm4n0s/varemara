@@ -58,7 +58,7 @@ func (d *dumper) program(p *Program) {
 			packed = "packed "
 		}
 		if t.Vec != nil {
-			packed = "align " + strconv.FormatInt(Alignof(t), 10) + " "
+			packed = "align " + strconv.FormatInt(p.Words().AlignOf(t), 10) + " "
 		}
 		d.printf("type %s %sstruct {", t.Name, packed)
 		d.depth++

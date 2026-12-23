@@ -72,7 +72,7 @@ func goUniverse() string {
 	}
 	for kind := types.Invalid; kind <= types.UnsafePointer; kind++ {
 		t := types.Typ[kind]
-		fmt.Fprintf(&out, "%d\t%s\t%d\t%d\t%d\n", int(t.Kind()), t.Name(), int(t.Info()), types.Sizeof(t), types.Alignof(t))
+		fmt.Fprintf(&out, "%d\t%s\t%d\t%d\t%d\n", int(t.Kind()), t.Name(), int(t.Info()), types.Sizes64.Sizeof(t), types.Sizes64.Alignof(t))
 	}
 	return out.String()
 }

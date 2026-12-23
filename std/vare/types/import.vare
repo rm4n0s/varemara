@@ -49,6 +49,10 @@ type Config struct {
 	// (SPEC §14.6): for the empty one it may not.
 	Target string
 
+	// Sizes says how large a word of the target is, and with it an int and a
+	// pointer. It is a word of 64 bits when it is left out.
+	Sizes Sizes
+
 	// IDE is the mode of an editor (tools/internal/ide, step 45.1): the
 	// checker goes on past a mistake where it would stop, and records what
 	// it could not work out as of an unknown type. Without it the checker

@@ -15,6 +15,11 @@ var prelude string
 //go:embed prelude_int.h
 var preludeInt string
 
+// prelude32 is what the C for a word of 32 bits has besides.
+//
+//go:embed prelude32.h
+var prelude32 string
+
 // Threads is a C file that is built with the C of a program that has a
 // Thread (lower.Program): the start of a thread with pthreads and the
 // sizes of a mutex and of a condition variable, which the layer to the

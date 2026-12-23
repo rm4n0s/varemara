@@ -33,20 +33,20 @@ type PlaceFrame struct {
 	Place *Place
 }
 
-// A Step is one step of a route that is kept, in an error or in a place.
-type Step struct {
-	Fn   *FuncDesc // the function; for a step that branch made, the function that called branch
-	Name string    // set for a step that branch made
-}
-
-// A Place is a route that was kept (SPEC §8.4). N steps follow it in its
-// block, from the outermost inwards.
-type Place struct {
-	Alloc     Allocator
-	RootIndex int // the step that set the fate, or -1 when none of them did
-	N         int
-	Test      *TestRun // the run of a test that the route was kept in (evidence.vare); nil outside the tests and without evidence
-}
+// A route that is kept is a list of Step, from the outermost inwards. In
+// an error they follow the ErrorRecord (error.vare). A place (SPEC §8.4)
+// is a block of its own: a Place and its N steps.
+//
+// A Step has the description of the function, and a name when branch made
+// it. Its Fn is then the function that called branch.
+//
+// A Place has the allocator of its block, the index of the step that set
+// the fate, or -1 when none of them did, and in a test with evidence the
+// run that the route was kept in (evidence.vare).
+//
+// Both are in words64.vare for a word of 64 bits and in words32.vare for
+// one of 32 bits, since a block of steps may go on with numbers of 64
+// bits (error.vare).
 
 // The descriptions that mark the two frames that are no function. Only
 // their addresses are used.

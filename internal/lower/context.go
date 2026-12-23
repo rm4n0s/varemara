@@ -35,12 +35,12 @@ const contextCaller = 6
 func (l *lowerer) callSite(e *ast.CallExpr) *Global {
 	at := l.set.Position(e.Pos())
 	at.File = l.fileName(at.File)
-	st := l.runtimeStruct("CallSite", []Field{{"File", StringType}, {"Line", IntType}})
+	st := l.runtimeStruct("CallSite", []Field{{"File", l.StringType}, {"Line", l.IntType}})
 	site := &Global{
 		Symbol:   l.unique(l.fn.Symbol+"_call", "a call of "+l.fn.Name),
 		Type:     st,
 		ReadOnly: true,
-		Init:     &StaticList{Typ: st, Elems: []Static{l.stringStatic(at.File), intConst(int64(at.Line))}},
+		Init:     &StaticList{Typ: st, Elems: []Static{l.stringStatic(at.File), l.intConst(int64(at.Line))}},
 	}
 	l.prog.Globals = append(l.prog.Globals, site)
 	return site
@@ -127,13 +127,13 @@ func (l *lowerer) ownContext(body *ast.BlockStmt) {
 	if !assignsContext(body) {
 		return
 	}
-	copied := l.newLocal("context", ContextType)
+	copied := l.newLocal("context", l.ContextType)
 	cp := &LocalRef{Local: copied}
 	ctx := &LocalRef{Local: l.ctx}
 	if l.frame != nil {
 		// The frame of this function leaves the route of the caller's
 		// context when the function ends (popFrame).
-		l.given = l.newLocal("given", ContextPtr)
+		l.given = l.newLocal("given", l.ContextPtr)
 		l.given.Temp = true
 		l.assign(&LocalRef{Local: l.given}, &Load{X: ctx})
 	}

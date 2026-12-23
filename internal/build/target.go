@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // The layers to the system (SPEC §16.6).
@@ -30,6 +32,17 @@ type Target struct {
 
 	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
 	Test bool     // the program is the one of "varemara test"
+
+	word32 bool // for a test: a word of 32 bits on a processor that has one of 64
+}
+
+// Sizes returns the sizes that the types have on the processor of the target
+// (SPEC §21).
+func (t Target) Sizes() types.Sizes {
+	if t.Processor == "wasm32" || t.word32 {
+		return types.Sizes32
+	}
+	return types.Sizes64
 }
 
 // String returns the target as -target names it: "linux/arm64".

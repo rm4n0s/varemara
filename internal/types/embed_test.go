@@ -358,10 +358,10 @@ const (
 	typ := func(name string) Type { return res.Pkg.Scope().Lookup(name).Type() }
 	for _, pair := range [][2]string{{"Wide", "WideNamed"}, {"Tiny", "TinyNamed"}, {"Ptrs", "PtrsNamed"}, {"Packed", "PackedNamed"}} {
 		a, b := typ(pair[0]), typ(pair[1])
-		if Sizeof(a) != Sizeof(b) || Alignof(a) != Alignof(b) {
-			t.Errorf("%s has size %d and alignment %d, %s has %d and %d", pair[0], Sizeof(a), Alignof(a), pair[1], Sizeof(b), Alignof(b))
+		if Sizes64.Sizeof(a) != Sizes64.Sizeof(b) || Sizes64.Alignof(a) != Sizes64.Alignof(b) {
+			t.Errorf("%s has size %d and alignment %d, %s has %d and %d", pair[0], Sizes64.Sizeof(a), Sizes64.Alignof(a), pair[1], Sizes64.Sizeof(b), Sizes64.Alignof(b))
 		}
-		if got, want := Offsetsof(a.Underlying().(*Struct)), Offsetsof(b.Underlying().(*Struct)); !slices.Equal(got, want) {
+		if got, want := Sizes64.Offsetsof(a.Underlying().(*Struct)), Sizes64.Offsetsof(b.Underlying().(*Struct)); !slices.Equal(got, want) {
 			t.Errorf("the offsets of %s are %v, those of %s %v", pair[0], got, pair[1], want)
 		}
 	}

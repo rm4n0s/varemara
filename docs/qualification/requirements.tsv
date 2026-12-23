@@ -239,7 +239,7 @@ VR-0072	4.5	both	in force	A call through a function value, a method value or an 
 VR-0073	4.5	both	in force	A function with the directive asks before it calls another one that has it.
 VR-0074	4.5	both	in force	`runtime.CallerFunc(skip int) *FuncDesc` gives the function that asks for 0, the one that called it for 1, and so on, and nil when the route has no such function or goes on in a place (§8.4), as the route of a thread and of a `resume` block does;
 VR-0075	4.5	both	in force	`log/slog` writes its name.
-VR-0076	5	both	in force	**Numbers.** `int` and `uint` have the size of a pointer.
+VR-0076	5	both	in force	64 bits, and 32 bits for WebAssembly (§21).
 VR-0077	5	both	in force	Integer arithmetic wraps around.
 VR-0078	5	both	in force	two floats of 32 or 64 bits.
 VR-0079	5	both	in force	an unchangeable view of UTF-8 bytes.
@@ -886,8 +886,8 @@ VR-0719	9.3	both	in force	A copy is one block, of the size that `fail` asked for
 VR-0720	9.4	both	in force	`fail` asks `context.allocator` for one block that holds the steps of the route and the metadata;
 VR-0721	9.4	both	in force	string values are copied into it, so the error depends on nothing else.
 VR-0722	9.4	both	in force	The block remembers its allocator.
-VR-0723	9.4	both	in force	one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, the bytes of the names that `branch` gave the steps, and the bytes of the strings among the values (on a machine with 64 bits;
-VR-0724	9.4	both	in force	the alignment is that of a pointer).
+VR-0723	9.4	both	in force	one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, the bytes of the names that `branch` gave the steps, and the bytes of the strings among the values;
+VR-0724	9.4	both	in force	the alignment is that of a pointer.
 VR-0725	9.4	both	in force	it has the tag, the message, the file and line and the function, its route is that one function, and it has no metadata.
 VR-0726	9.4	both	in force	`fail` therefore always works and never calls the heap by itself.
 VR-0727	9.5	front	in force	`err == nil`, `err != nil`.
@@ -1917,7 +1917,7 @@ VR-1750	17.5	front	in force	`go run ./cmd/portcheck -outcomes <import path>` pri
 VR-1751	17.5	front	in force	a package is in order when it prints nothing.
 VR-1752	17.5	front	in force	It asks what the body of a function calls and no further, and for the packages that never grow it prints a `grow` statement only.
 VR-1753	21	both	in force	Both backends and the runtime use these layouts.
-VR-1754	21	both	in force	A word is the size of a pointer.
+VR-1754	21	both	in force	A word is the size of a pointer:
 VR-1755	21	both	in force	`string` | `data *byte`, `len int`
 VR-1756	21	both	in force	`[]T` | `data *T`, `len int`, `cap int`
 VR-1757	21	both	in force	`[dynamic]T` | `data *T`, `len int`, `cap int`, `alloc mem.Allocator`
@@ -2295,7 +2295,7 @@ VR-2128	24.3	front	in force	the embedded field has that name.
 VR-2129	24.3	both	in force	a method that the port had of its own, which forwarded to the field (the 20 of `bufio.ReadWriter`, the 17 of `textproto.Conn`, `zip.ReadCloser.Open`, the 3 of `FlushAfterChunkWriter`, `rsa.PrivateKey.Size`), is the method of the field now, so the step `ReadWriter.ReadByte` of a route is `Reader.ReadByte` and a route literal that names the old one is a diagnostic (RELEASES.md 0.6.4, question 308).
 VR-2130	24.4	front	in force	The line stands before the package clause, with empty lines and comments around it or none.
 VR-2131	24.4	front	in force	`!` before `&&` before `||`, and a word is letters, digits, `_` and `.`.
-VR-2132	24.4	front	in force	the systems and processors of §23.1 (`linux` holds for Android too and `darwin` for iOS, as with the endings of names; the word of a system or a processor whose milestone is not there yet is false), `unix` (Linux, Android, macOS and iOS), the layers (`libc`, `sys`, `hosted`, `freestanding`), `test` (the program of `varemara test`, in every package of it), and `wordsize32` and `wordsize64`.
+VR-2132	24.4	front	in force	the systems and processors of §23.1 (`linux` holds for Android too and `darwin` for iOS, as with the endings of names; the word of a system or a processor whose milestone is not there yet is false), `unix` (Linux, Android, macOS and iOS), the layers (`libc`, `sys`, `hosted`, `freestanding`), `test` (the program of `varemara test`, in every package of it), and `wordsize32` and `wordsize64`, of which the one that is the word of the target is true (§21).
 VR-2133	24.4	front	in force	Any other word is a tag of the user, true when `-tags a,b` names it.
 VR-2134	24.4	front	in force	A file belongs to a build when its line is true and the endings of its name fit (§23.2).
 VR-2135	24.4	front	in force	The tags are part of the key of the cache and of the manifest of a build (§22.12).
@@ -3527,3 +3527,11 @@ VR-3360	14.6	front	in force	The directive is a mistake for every other target;
 VR-3361	14.6	front	in force	It takes the module and the name, which is a name of C.
 VR-3362	14.6	front	in force	For Windows the module is the name of the file of a library, in small letters and with `.dll`.
 VR-3363	14.6	front	in force	A function has one of the directives `//vare:extern`, `//vare:import` and `//vare:export`.
+VR-3364	21	both	in force	8 bytes, and 4 bytes for a target of WebAssembly (§23.1).
+VR-3365	21	both	in force	The sizes in bytes, for the two words:
+VR-3366	5	front	in force	`var n int = 1 << 40` is a mistake where an `int` has 32 bits, and right elsewhere.
+VR-3367	11.5	both	in force	An index, a bound or a length of a type that holds more than an `int` does (an `int64`, where an `int` has 32 bits) is checked as it is, and not as what an `int` keeps of it; the message has the number.
+VR-3368	7.1	both	in force	A count of 64 bits counts whole, also where an `int` has 32.
+VR-3369	9.4	both	in force	These are the numbers for a word of 64 bits; with one of 32 bits they are 24, 16 and 24, and the alignment is 8.
+VR-3370	22.10	both	in force	They are of the type `int`, and where a word has 32 bits of the type `int64`, since an index of 64 bits fits no `int` there.
+VR-3371	5	front	in force	Where a word has 32 bits it has at most 2^31-1, the largest `int`.

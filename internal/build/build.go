@@ -279,6 +279,7 @@ func Build(opts Options) (*Result, error) {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
 	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Library: opts.Lib != "", Files: fileNames(pkgs, res.Set)}
+	lowerOpts.Sizes = opts.Loader.target(opts.Test).Sizes()
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).

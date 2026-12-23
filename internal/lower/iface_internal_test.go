@@ -62,6 +62,7 @@ func TestOnePointer(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := &lowerer{
+				Layout:  Layout64,
 				prog:    &Program{},
 				symbols: map[string]string{},
 				numbers: map[string]int{},

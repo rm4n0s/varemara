@@ -160,8 +160,8 @@ func (l *lowerer) typeDescType() *Struct {
 		return l.iface.descType
 	}
 	want := []Field{
-		{"Name", StringType}, {"Size", UintType}, {"Align", UintType}, {"Kind", Uint8Type}, {"Methods", BoolType},
-		{"Shape", RawPtr}, {"Hash", RawPtr}, {"Equal", RawPtr}, {"Itabs", SliceType},
+		{"Name", l.StringType}, {"Size", l.UintType}, {"Align", l.UintType}, {"Kind", Uint8Type}, {"Methods", BoolType},
+		{"Shape", RawPtr}, {"Hash", RawPtr}, {"Equal", RawPtr}, {"Itabs", l.SliceType},
 	}
 	if l.runtimePkg != nil {
 		if obj, ok := l.runtimePkg.Scope().Lookup("Type").(*types.TypeName); ok {
@@ -171,7 +171,7 @@ func (l *lowerer) typeDescType() *Struct {
 					have := st.Fields[i]
 					_, isPtr := have.Type.(*Ptr)
 					_, wantPtr := want[i].Type.(*Ptr)
-					same = have.Name == want[i].Name && (sameField(have.Type, want[i].Type) || isPtr && wantPtr)
+					same = have.Name == want[i].Name && (l.sameField(have.Type, want[i].Type) || isPtr && wantPtr)
 				}
 				if same {
 					l.iface.descType = st
@@ -287,8 +287,8 @@ func (l *lowerer) findDesc(t types.Type) (*typeDesc, bool) {
 	g := &Global{Symbol: l.unique("type", "the description of the type "+name), Type: st, ReadOnly: true}
 	elems := make([]Static, typeFields)
 	elems[typeName] = l.stringStatic(name)
-	elems[typeSize] = &Const{Typ: UintType, Bits: uint64(types.Sizeof(t))}
-	elems[typeAlign] = &Const{Typ: UintType, Bits: uint64(types.Alignof(t))}
+	elems[typeSize] = &Const{Typ: l.UintType, Bits: uint64(l.Sizeof(t))}
+	elems[typeAlign] = &Const{Typ: l.UintType, Bits: uint64(l.Alignof(t))}
 	elems[typeKind] = &Const{Typ: Uint8Type, Bits: uint64(kindOf(t))}
 	g.Init = &StaticList{Typ: st, Elems: elems}
 	l.prog.Globals = append(l.prog.Globals, g)
@@ -405,7 +405,7 @@ func (l *lowerer) wrapper(m, want *types.Func, t types.Type) *Func {
 		Stub:    true,
 	}
 	l.iface.wrappers[key] = w
-	ctx := &Local{Name: "ctx", Type: ContextPtr}
+	ctx := &Local{Name: "ctx", Type: l.ContextPtr}
 	data := &Local{Name: "data", Type: RawPtr}
 	w.Params = []*Local{ctx, data}
 	var recv Expr = &Convert{To: fn.Params[1].Type, X: &Load{X: &LocalRef{Local: data}}, Why: WhyInterface}
@@ -502,7 +502,7 @@ func (l *lowerer) retype(x Expr, to types.Type) Expr {
 	}
 	switch have.(type) {
 	case *Struct, *Array:
-		if Sizeof(have) == Sizeof(want) {
+		if l.SizeOf(have) == l.SizeOf(want) {
 			return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: want}, X: &AddrOf{X: l.asPlace(x)}, Why: WhyBytes}}}
 		}
 	}
@@ -516,7 +516,7 @@ func (l *lowerer) retype(x Expr, to types.Type) Expr {
 // points to the copy. A value of another interface type keeps its data,
 // and the runtime finds the Itab of the new pair.
 func (l *lowerer) toInterface(x Expr, from, to types.Type) Expr {
-	result := l.newLocal("t", InterfaceType)
+	result := l.newLocal("t", l.InterfaceType)
 	result.Temp = true
 	rp := &LocalRef{Local: result}
 
@@ -583,7 +583,7 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 	slot := l.itabWord(tab, int64(2+iface.MethodIndex(m)))
 	fn := l.temp(&Load{X: &Deref{Ptr: slot}})
 
-	ft := &FuncPtr{Params: []Type{ContextPtr, RawPtr}}
+	ft := &FuncPtr{Params: []Type{l.ContextPtr, RawPtr}}
 	for i := 0; i < sig.Params().Len(); i++ {
 		ft.Params = append(ft.Params, l.typ(sig.Params().At(i).Type()))
 	}
@@ -641,8 +641,8 @@ func (l *lowerer) finishInterfaces() {
 		table := &Global{Symbol: d.global.Symbol + "_itabs", Type: arr, Init: list, ReadOnly: true}
 		l.symbols[table.Symbol] = "the Itabs of a type"
 		l.prog.Globals = append(l.prog.Globals, table)
-		n := intConst(int64(len(found)))
-		d.global.Init.(*StaticList).Elems[typeItabs] = &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, n, n}}
+		n := l.intConst(int64(len(found)))
+		d.global.Init.(*StaticList).Elems[typeItabs] = &StaticList{Typ: l.SliceType, Elems: []Static{&GlobalAddr{Global: table}, n, n}}
 		d.hasMethods()
 	}
 }
@@ -713,7 +713,7 @@ func (l *lowerer) interfaceStep() bool {
 func (l *lowerer) itabWord(tab Expr, i int64) Expr {
 	word := &Ptr{Elem: RawPtr}
 	if l.opts.TypedSlices {
-		return &Binary{Op: PtrAdd, X: &Convert{To: word, X: tab, Why: WhyInterface}, Y: intConst(i)}
+		return &Binary{Op: PtrAdd, X: &Convert{To: word, X: tab, Why: WhyInterface}, Y: l.intConst(i)}
 	}
-	return &Convert{To: word, X: &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: tab}, Y: intConst(i * WordSize)}}
+	return &Convert{To: word, X: &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: tab}, Y: l.intConst(i * l.Word())}}
 }

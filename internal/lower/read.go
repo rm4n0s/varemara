@@ -86,6 +86,10 @@ func (f *fileReader) next() error {
 // names makes everything that has a name at the start of a line, so that a line
 // may name what stands behind it.
 func (f *fileReader) names() error {
+	if len(f.lines) > 1 && f.lines[1] == wordLine {
+		f.prog.words = Layout32
+	}
+	words := f.prog.Words()
 	for f.n = 1; f.n < len(f.lines); f.n++ {
 		word, rest, _ := strings.Cut(f.lines[f.n], " ")
 		if word != "type" && word != "data" && word != "global" && word != "func" {
@@ -106,7 +110,7 @@ func (f *fileReader) names() error {
 		case "type":
 			_, taken = f.structs[name]
 			t := &Struct{Name: name}
-			for _, b := range BuiltinStructs() {
+			for _, b := range words.BuiltinStructs() {
 				if b.Name == name {
 					t = b
 				}
@@ -248,6 +252,12 @@ func (f *fileReader) program() error {
 			err = f.origin(word)
 		case "file":
 			continue // positions has them
+		case "word":
+			// names has it, and it stands in one place.
+			if f.n != 1 || f.prog.words != Layout32 {
+				err = errors.New(TagBadLoweredLine, "the word of the target stands in the second line, and is 32", "file", f.file, "line", f.n+1, "at", word+" "+f.rest)
+			}
+			f.rest = ""
 		case "type":
 			err = f.structType()
 		case "data":
@@ -411,8 +421,8 @@ func (f *fileReader) typeOf() (Type, error) {
 		if err != nil || elem == nil {
 			return f.noType(err)
 		}
-		if Same(elem, ContextType) {
-			return ContextPtr, nil
+		if words := f.prog.Words(); Same(elem, words.ContextType) {
+			return words.ContextPtr, nil
 		}
 		return &Ptr{Elem: elem}, nil
 	case f.skip("["):
@@ -577,10 +587,11 @@ type layout struct {
 // fields of each type.
 func (f *fileReader) checkLayouts() error {
 	sized := map[*Struct]bool{}
+	words := f.prog.Words()
 	for _, l := range f.layouts {
-		ok := hasSize(l.t, sized) && Sizeof(l.t) == l.size && Alignof(l.t) == l.align
+		ok := hasSize(l.t, sized) && words.SizeOf(l.t) == l.size && words.AlignOf(l.t) == l.align
 		for i, at := range l.offsets {
-			ok = ok && Offsetof(l.t, i) == at
+			ok = ok && words.OffsetOf(l.t, i) == at
 		}
 		if !ok {
 			return errors.New(TagBadLoweredLayout, "the layout of a type is not the one of its fields", "file", f.file, "line", l.line, "type", l.t.Name)

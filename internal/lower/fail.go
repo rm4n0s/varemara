@@ -45,7 +45,7 @@ func (l *lowerer) runtimeStruct(name string, want []Field) *Struct {
 				for i := 0; same && i < len(want); i++ {
 					_, isPtr := st.Fields[i].Type.(*Ptr)
 					_, wantPtr := want[i].Type.(*Ptr)
-					same = st.Fields[i].Name == want[i].Name && (sameField(st.Fields[i].Type, want[i].Type) || isPtr && wantPtr)
+					same = st.Fields[i].Name == want[i].Name && (l.sameField(st.Fields[i].Type, want[i].Type) || isPtr && wantPtr)
 				}
 				if same {
 					l.rtStructs[name] = st
@@ -67,17 +67,17 @@ func (l *lowerer) runtimeStruct(name string, want []Field) *Struct {
 // tagType, siteType and metaType are runtime.Tag, runtime.Site and
 // runtime.Meta.
 func (l *lowerer) tagType() *Struct {
-	return l.runtimeStruct("Tag", []Field{{"Name", StringType}, {"Func", StringType}, {"Pkg", StringType}})
+	return l.runtimeStruct("Tag", []Field{{"Name", l.StringType}, {"Func", l.StringType}, {"Pkg", l.StringType}})
 }
 
 func (l *lowerer) siteType() *Struct {
 	return l.runtimeStruct("Site", []Field{
-		{"Tag", &Ptr{Elem: l.tagType()}}, {"Message", StringType}, {"File", StringType}, {"Line", IntType}, {"Fn", &Ptr{Elem: l.funcDescType()}},
+		{"Tag", &Ptr{Elem: l.tagType()}}, {"Message", l.StringType}, {"File", l.StringType}, {"Line", l.IntType}, {"Fn", &Ptr{Elem: l.funcDescType()}},
 	})
 }
 
 func (l *lowerer) metaType() *Struct {
-	return l.runtimeStruct("Meta", []Field{{"Key", StringType}, {"Kind", Uint8Type}, {"Bits", Uint64Type}})
+	return l.runtimeStruct("Meta", []Field{{"Key", l.StringType}, {"Kind", Uint8Type}, {"Bits", Uint64Type}})
 }
 
 // tagGlobal returns the Tag of the tag t, which the program has once:
@@ -176,7 +176,7 @@ func (l *lowerer) failStmt(s *ast.FailStmt) {
 		Type:     st,
 		ReadOnly: true,
 		Init: &StaticList{Typ: st, Elems: []Static{
-			&GlobalAddr{Global: l.tagGlobal(tag)}, l.stringStatic(message), l.stringStatic(at.File), intConst(int64(at.Line)),
+			&GlobalAddr{Global: l.tagGlobal(tag)}, l.stringStatic(message), l.stringStatic(at.File), l.intConst(int64(at.Line)),
 			&GlobalAddr{Global: l.step()},
 		}},
 	}
@@ -188,7 +188,7 @@ func (l *lowerer) failStmt(s *ast.FailStmt) {
 		array := l.newLocal("meta", &Array{Len: int64(n), Elem: mt})
 		for i, pair := range call.Pairs {
 			kind, bits := l.metaValue(pair.Value)
-			elem := &IndexOf{X: &LocalRef{Local: array}, Index: intConst(int64(i))}
+			elem := &IndexOf{X: &LocalRef{Local: array}, Index: l.intConst(int64(i))}
 			l.assign(&FieldOf{X: elem, Index: 0}, &Load{X: &GlobalRef{Global: l.stringGlobal(pair.Key.Name)}})
 			l.assign(&FieldOf{X: elem, Index: 1}, &Const{Typ: Uint8Type, Bits: uint64(kind)})
 			l.assign(&FieldOf{X: elem, Index: 2}, bits)
@@ -196,11 +196,11 @@ func (l *lowerer) failStmt(s *ast.FailStmt) {
 		metas = l.pointer(&Ptr{Elem: mt}, &AddrOf{X: &LocalRef{Local: array}}, WhyArray)
 	}
 	l.pos = s.Pos()
-	newError := l.runtimeFunc("newError", ErrorType, &Ptr{Elem: st}, &Ptr{Elem: mt}, IntType)
+	newError := l.runtimeFunc("newError", ErrorType, &Ptr{Elem: st}, &Ptr{Elem: mt}, l.IntType)
 	// The Site is constant data: its address goes through a plain
 	// pointer, as the address of the description of a step does.
 	siteAddr := l.pointer(&Ptr{Elem: st}, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: site}}}, WhyRuntime)
-	err := l.callRuntime(newError, siteAddr, metas, intConst(int64(len(call.Pairs))))
+	err := l.callRuntime(newError, siteAddr, metas, l.intConst(int64(len(call.Pairs))))
 	if l.opts.Evidence {
 		// The error is made: the tag ran (evidence.go).
 		l.callRuntime(l.runtimeFunc("evidenceFail", nil, ErrorType), err)
@@ -235,7 +235,7 @@ func (l *lowerer) metaValue(e ast.Expr) (int, Expr) {
 		l.assign(&LocalRef{Local: value}, &Convert{To: Float64Type, X: x})
 		return metaFloat, &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: Uint64Type}, X: &AddrOf{X: &LocalRef{Local: value}}, Why: WhyBytes}}}
 	case b.Info()&types.IsString != 0:
-		value := l.newLocal("t", StringType)
+		value := l.newLocal("t", l.StringType)
 		value.Temp = true
 		l.assign(&LocalRef{Local: value}, x)
 		return metaString, &Convert{To: Uint64Type, X: &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: value}}}}
@@ -294,7 +294,7 @@ func (l *lowerer) errorCall(e *ast.CallExpr, recv ast.Expr, name string) []Expr 
 	case "Bool":
 		kind = BoolType
 	case "String":
-		kind = StringType
+		kind = l.StringType
 	case "TagOf":
 		kind = RawPtr
 	case "Keys":
@@ -307,15 +307,15 @@ func (l *lowerer) errorCall(e *ast.CallExpr, recv ast.Expr, name string) []Expr 
 			// A check of a test file gives both to the runtime again.
 			err, r = l.settle(err), l.settle(r)
 		}
-		found := l.callRuntime(l.runtimeFunc("errHasRoute", BoolType, ErrorType, StringType), err, r)
+		found := l.callRuntime(l.runtimeFunc("errHasRoute", BoolType, ErrorType, l.StringType), err, r)
 		l.evidenceCheck(e.Pos(), err, r, found)
 		return []Expr{found}
 	case "Clone":
-		return []Expr{l.callRuntime(l.runtimeFunc("errClone", ErrorType, ErrorType, InterfaceType), err, allocator("allocator"))}
+		return []Expr{l.callRuntime(l.runtimeFunc("errClone", ErrorType, ErrorType, l.InterfaceType), err, allocator("allocator"))}
 	case "Route":
-		return []Expr{l.callRuntime(l.runtimeFunc("errRoute", StringType, ErrorType, InterfaceType), err, allocator("temp"))}
+		return []Expr{l.callRuntime(l.runtimeFunc("errRoute", l.StringType, ErrorType, l.InterfaceType), err, allocator("temp"))}
 	case "Trace":
-		return []Expr{l.callRuntime(l.runtimeFunc("errTrace", StringType, ErrorType, InterfaceType), err, allocator("temp"))}
+		return []Expr{l.callRuntime(l.runtimeFunc("errTrace", l.StringType, ErrorType, l.InterfaceType), err, allocator("temp"))}
 	case "Json":
 		return []Expr{l.callRuntime(l.jsonWriter(), err, allocator("allocator"))}
 	default:
@@ -328,7 +328,7 @@ func (l *lowerer) errorCall(e *ast.CallExpr, recv ast.Expr, name string) []Expr 
 	v.Temp = true
 	ok := l.newLocal("t", BoolType)
 	ok.Temp = true
-	fn := l.runtimeFunc("err"+name, nil, ErrorType, StringType, &Ptr{Elem: kind}, &Ptr{Elem: BoolType})
+	fn := l.runtimeFunc("err"+name, nil, ErrorType, l.StringType, &Ptr{Elem: kind}, &Ptr{Elem: BoolType})
 	l.callRuntime(fn, err, key, &AddrOf{X: &LocalRef{Local: v}}, &AddrOf{X: &LocalRef{Local: ok}})
 	return []Expr{&Load{X: &LocalRef{Local: v}}, &Load{X: &LocalRef{Local: ok}}}
 }
@@ -348,11 +348,11 @@ func (l *lowerer) errorMember(e *ast.SelectorExpr) Expr {
 	case b.Kind() == types.Error && e.Sel.Name == "Tag":
 		return l.callRuntime(l.runtimeFunc("errTag", RawPtr, ErrorType), l.expr(e.X))
 	case b.Kind() == types.Error && e.Sel.Name == "Message":
-		return l.callRuntime(l.runtimeFunc("errMessage", StringType, ErrorType), l.expr(e.X))
+		return l.callRuntime(l.runtimeFunc("errMessage", l.StringType, ErrorType), l.expr(e.X))
 	case b.Kind() == types.Tag && e.Sel.Name == "Name":
-		return l.callRuntime(l.runtimeFunc("tagName", StringType, RawPtr), l.expr(e.X))
+		return l.callRuntime(l.runtimeFunc("tagName", l.StringType, RawPtr), l.expr(e.X))
 	case b.Kind() == types.Tag && e.Sel.Name == "Func":
-		return l.callRuntime(l.runtimeFunc("tagFunc", StringType, RawPtr), l.expr(e.X))
+		return l.callRuntime(l.runtimeFunc("tagFunc", l.StringType, RawPtr), l.expr(e.X))
 	}
 	return nil
 }

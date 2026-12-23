@@ -173,16 +173,16 @@ type incident struct {
 const maxRecord = unsafe.Sizeof(incident{})
 
 // countMask is the low half of the field evicted of the Tracking, which
-// holds two counts: the releases that left the ring to make room, in the
-// low 32 bits, and the records that were dropped because their memory was
-// given out again, in the high 32 bits. They share a field so that the
-// type of the Tracking, which every program that links mem declares, is
-// the one that step 54.1 made (QUESTIONS 487). A count stops at 2^32-1.
+// holds two counts, 32 bits each: the releases that left the ring to make
+// room (low), and the records that were dropped because their memory was
+// given out again (high). They share a field so that the type is that
+// of step 54.1 (QUESTIONS 487). A count stops at countMax: 2^32-1 or an int.
 const countMask = 1<<32 - 1
+const countMax = countMask & uint64(^uint(0)>>1)
 
 // addEvicted counts a release that left the ring to make room.
 func (t *Tracking) addEvicted() {
-	if uint(t.evicted)&countMask != countMask {
+	if uint64(t.evicted)&countMask != countMax {
 		t.evicted++
 	}
 }
@@ -190,8 +190,8 @@ func (t *Tracking) addEvicted() {
 // addReused counts a record that was dropped because its memory was given
 // out again.
 func (t *Tracking) addReused() {
-	if uint(t.evicted)>>32 != countMask {
-		t.evicted = int(uint(t.evicted) + 1<<32)
+	if uint64(t.evicted)>>32 != countMax {
+		t.evicted = twoCounts(uint64(t.evicted) + 1<<32)
 	}
 }
 
@@ -264,7 +264,7 @@ func (t *Tracking) Retained() int {
 // the ring has room for count here too, though they were never in it.
 func (t *Tracking) Evicted() int {
 	t.lock()
-	n := int(uint(t.evicted) & countMask)
+	n := int(uint64(t.evicted) & countMask)
 	t.unlock()
 	return n
 }
@@ -274,7 +274,7 @@ func (t *Tracking) Evicted() int {
 // Retained + Evicted + Reused is the number of blocks that were retired.
 func (t *Tracking) Reused() int {
 	t.lock()
-	n := int(uint(t.evicted) >> 32)
+	n := int(uint64(t.evicted) >> 32)
 	t.unlock()
 	return n
 }

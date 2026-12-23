@@ -49,7 +49,7 @@ func vecName(t *lower.Vec) string {
 func wide(t lower.Type) bool {
 	switch t := t.(type) {
 	case *lower.Vec:
-		return lower.Sizeof(t) == 32
+		return lower.Layout64.SizeOf(t) == 32
 	case *lower.Array:
 		return t.Len == 1 && wide(t.Elem)
 	case *lower.Struct:
@@ -58,11 +58,11 @@ func wide(t lower.Type) bool {
 			switch {
 			case wide(f.Type):
 				found = true
-			case lower.Sizeof(f.Type) > 0:
+			case !lower.Empty(f.Type):
 				return false
 			}
 		}
-		return found && lower.Sizeof(t) == 32
+		return found && lower.Layout64.SizeOf(t) == 32
 	}
 	return false
 }
@@ -220,7 +220,7 @@ func (g *generator) vector(e lower.VecExpr) string {
 // that is written with the instructions of the features need, when t has 256
 // bits and the function being written may use them, and "" otherwise.
 func (g *generator) newer(t lower.Type, need cpu.Features, name string) string {
-	if lower.Sizeof(t) == 32 && g.may.Has(need) {
+	if lower.Layout64.SizeOf(t) == 32 && g.may.Has(need) {
 		return name
 	}
 	return ""
@@ -259,7 +259,7 @@ func armNames(f cpu.Features) []string {
 // indexType returns the type of the vector of indexes that the older gcc wants
 // for a permutation of a vector of the type t.
 func indexType(t *lower.Vec) *lower.Vec {
-	return &lower.Vec{Elem: &lower.Int{Bits: int(lower.Sizeof(t.Elem)) * 8}, N: t.N}
+	return &lower.Vec{Elem: &lower.Int{Bits: int(lower.Layout64.SizeOf(t.Elem)) * 8}, N: t.N}
 }
 
 // half returns the index of a half.

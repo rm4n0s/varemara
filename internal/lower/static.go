@@ -142,7 +142,7 @@ func (l *lowerer) staticLit(e *ast.CompositeLit, t types.Type) (Static, bool) {
 		hidden := &Global{Symbol: l.unique(l.prefix+"_hidden", "the hidden variable of a literal"), Type: l.typ(arr), Init: backing}
 		l.looseVars[hidden] = true
 		l.prog.Globals = append(l.prog.Globals, hidden)
-		n := intConst(arr.Len())
+		n := l.intConst(arr.Len())
 		return &StaticList{Typ: l.sliceOf(arr.Elem()), Elems: []Static{&GlobalAddr{Global: hidden}, n, n}}, true
 	}
 	return nil, false
@@ -208,7 +208,7 @@ func (l *lowerer) staticValue(elt ast.Expr, t types.Type) (Static, bool) {
 	}
 	lt := l.typ(t)
 	if tv.Value.Kind() == constant.String {
-		if !Same(lt, StringType) {
+		if !Same(lt, l.StringType) {
 			return nil, false
 		}
 		return l.stringStatic(constant.StringVal(tv.Value)), true

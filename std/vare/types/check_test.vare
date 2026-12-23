@@ -403,14 +403,13 @@ func TestPackageNames(t *testing.T) {
 // newChecker makes a checker for the tests that use a function of part B directly.
 func newChecker(pkg *Package) *Checker {
 	return ptr(context.allocator, Checker{
-		conf:     ptr(context.allocator, Config{}),
-		set:      scanner.NewSet(),
-		diags:    scanner.NewDiagnostics(),
-		pkg:      pkg,
-		info:     newInfo(),
-		wordSize: 8,
-		objMap:   make(map[Object]*declInfo, context.allocator),
-		untyped:  make(map[ast.Expr]exprInfo, context.allocator),
+		conf:    ptr(context.allocator, Config{}),
+		set:     scanner.NewSet(),
+		diags:   scanner.NewDiagnostics(),
+		pkg:     pkg,
+		info:    newInfo(),
+		objMap:  make(map[Object]*declInfo, context.allocator),
+		untyped: make(map[ast.Expr]exprInfo, context.allocator),
 	})
 }
 
@@ -944,7 +943,7 @@ func TestPackedStruct(t *testing.T) {
 		}
 		if got {
 			msg := messageList(check)[before]
-			want := cat("invalid operation: cannot take the address of ", ExprString(tt.e, context.temp), ": it lies in the packed struct ", tt.want, ", where its address need not be a multiple of ", strconv.Itoa(int(Alignof(tt.T))), "; copy it to a variable first")
+			want := cat("invalid operation: cannot take the address of ", ExprString(tt.e, context.temp), ": it lies in the packed struct ", tt.want, ", where its address need not be a multiple of ", strconv.Itoa(int(Sizes64.Alignof(tt.T))), "; copy it to a variable first")
 			if msg != want {
 				t.Errorf("%s: %q, want %q", tt.name, msg, want)
 			}

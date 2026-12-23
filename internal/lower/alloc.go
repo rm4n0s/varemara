@@ -63,8 +63,6 @@ func (l *lowerer) pairOf(e *ast.CallExpr) (types.Type, bool) {
 	return t, false
 }
 
-func uintConst(n int64) *Const { return &Const{Typ: UintType, Bits: uint64(n)} }
-
 // newValue lowers "new(T)" and "new(T, a)": the size and the alignment
 // of T go to the allocator, and no memory ends the program in the
 // runtime. With two values, "p, ok := new(T)", the program goes on with
@@ -84,8 +82,8 @@ func (l *lowerer) newValue(e *ast.CallExpr) []Expr {
 	if pair {
 		name = "tryAlloc"
 	}
-	fn := l.runtimeFunc(name, RawPtr, InterfaceType, UintType, UintType)
-	p := l.callRuntime(fn, l.allocator(e, arg), uintConst(Sizeof(ptr.Elem)), uintConst(Alignof(ptr.Elem)))
+	fn := l.runtimeFunc(name, RawPtr, l.InterfaceType, l.UintType, l.UintType)
+	p := l.callRuntime(fn, l.allocator(e, arg), l.uintConst(l.SizeOf(ptr.Elem)), l.uintConst(l.AlignOf(ptr.Elem)))
 	values := []Expr{&Convert{To: ptr, X: p, Why: WhyBlock}}
 	if pair {
 		values = append(values, &Binary{Op: Ne, X: p, Y: zero(RawPtr)})
@@ -123,10 +121,10 @@ func (l *lowerer) makeSlice(e *ast.CallExpr) []Expr {
 		kinds[len(kinds)-1] = l.allocatorType()
 	}
 	ops := l.operands(e.Args[1:], kinds)
-	n := l.reuse(l.toInt(ops[0]))
+	n := l.length(ops[0])
 	c := n
 	if len(rest) == 2 {
-		c = l.reuse(l.toInt(ops[1]))
+		c = l.length(ops[1])
 	}
 	var a Expr
 	if arg != nil {
@@ -140,8 +138,8 @@ func (l *lowerer) makeSlice(e *ast.CallExpr) []Expr {
 	if pair {
 		name = "tryMakeSlice"
 	}
-	fn := l.runtimeFunc(name, RawPtr, InterfaceType, UintType, UintType, IntType, IntType)
-	p := l.callRuntime(fn, a, uintConst(Sizeof(elem)), uintConst(Alignof(elem)), n, c)
+	fn := l.runtimeFunc(name, RawPtr, l.InterfaceType, l.UintType, l.UintType, l.IntType, l.IntType)
+	p := l.callRuntime(fn, a, l.uintConst(l.SizeOf(elem)), l.uintConst(l.AlignOf(elem)), n, c)
 
 	made := l.newLocal("t", l.sliceOf(slice.Elem()))
 	mp := &LocalRef{Local: made}
@@ -210,7 +208,7 @@ func (l *lowerer) free(e *ast.CallExpr) {
 	} else {
 		p = &Convert{To: RawPtr, X: x}
 	}
-	l.callRuntime(l.runtimeFunc("dealloc", nil, InterfaceType, RawPtr), a, p)
+	l.callRuntime(l.runtimeFunc("dealloc", nil, l.InterfaceType, RawPtr), a, p)
 }
 
 // freeString gives the bytes of the string s back to the allocator a, by
@@ -220,13 +218,13 @@ func (l *lowerer) free(e *ast.CallExpr) {
 func (l *lowerer) freeString(s, a Expr) {
 	place := l.asPlace(s)
 	length := &Load{X: &FieldOf{X: place, Index: 1}}
-	l.emit(&If{At: l.pos, Cond: &Binary{Op: Ne, X: length, Y: intConst(0)}, Then: l.block(func() {
+	l.emit(&If{At: l.pos, Cond: &Binary{Op: Ne, X: length, Y: l.intConst(0)}, Then: l.block(func() {
 		p := &Convert{To: RawPtr, X: &Load{X: &FieldOf{X: place, Index: 0}}}
-		l.callRuntime(l.runtimeFunc("dealloc", nil, InterfaceType, RawPtr), a, p)
+		l.callRuntime(l.runtimeFunc("dealloc", nil, l.InterfaceType, RawPtr), a, p)
 	})})
 }
 
 // freeAll lowers "freeAll(a)".
 func (l *lowerer) freeAll(e *ast.CallExpr) {
-	l.callRuntime(l.runtimeFunc("freeAll", nil, InterfaceType), l.allocator(e, e.Args[0]))
+	l.callRuntime(l.runtimeFunc("freeAll", nil, l.InterfaceType), l.allocator(e, e.Args[0]))
 }

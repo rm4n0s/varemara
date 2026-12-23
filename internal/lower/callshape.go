@@ -59,7 +59,7 @@ func (l *lowerer) finishCallShapes() {
 	for _, d := range l.iface.descs {
 		if d.funcSig != nil {
 			if id := l.callShape(d.funcSig); id != 0 {
-				d.funcElems[rfuncShape] = &Const{Typ: UintType, Bits: id}
+				d.funcElems[rfuncShape] = &Const{Typ: l.UintType, Bits: id}
 			}
 		}
 		for _, m := range d.methods {
@@ -67,7 +67,7 @@ func (l *lowerer) finishCallShapes() {
 				continue
 			}
 			if id := l.callShape(m.sig); id != 0 {
-				m.elems[methodShape] = &Const{Typ: UintType, Bits: id}
+				m.elems[methodShape] = &Const{Typ: l.UintType, Bits: id}
 			}
 		}
 	}

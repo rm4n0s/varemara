@@ -217,15 +217,14 @@ func (check *Checker) genericBody(decl *declInfo, sig *Signature, body *ast.Bloc
 // its own.
 func (check *Checker) sub(pkg *Package) *Checker {
 	return &Checker{
-		conf:     check.conf,
-		set:      check.set,
-		diags:    check.diags,
-		pkg:      pkg,
-		info:     newInfo(),
-		wordSize: check.wordSize,
-		objMap:   map[Object]*declInfo{},
-		untyped:  map[ast.Expr]exprInfo{},
-		isPanic:  map[*ast.CallExpr]bool{},
+		conf:    check.conf,
+		set:     check.set,
+		diags:   check.diags,
+		pkg:     pkg,
+		info:    newInfo(),
+		objMap:  map[Object]*declInfo{},
+		untyped: map[ast.Expr]exprInfo{},
+		isPanic: map[*ast.CallExpr]bool{},
 
 		defaultCalls:    map[*Func][]*Func{},
 		lits:            map[*Scope]*ast.FuncLit{},

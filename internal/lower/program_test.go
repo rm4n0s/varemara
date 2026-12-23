@@ -169,19 +169,19 @@ func TestRuntimeContext(t *testing.T) {
 	if st.NumFields() != len(want.Fields) {
 		t.Fatalf("runtime.Context has %d fields, the context of the lowered form %d", st.NumFields(), len(want.Fields))
 	}
-	if got, size := types.Sizeof(obj.Type()), lower.Sizeof(want); got != size {
+	if got, size := types.Sizes64.Sizeof(obj.Type()), lower.Sizeof(want); got != size {
 		t.Errorf("runtime.Context has %d bytes, the context of the lowered form %d", got, size)
 	}
-	if got, align := types.Alignof(obj.Type()), lower.Alignof(want); got != align {
+	if got, align := types.Sizes64.Alignof(obj.Type()), lower.Alignof(want); got != align {
 		t.Errorf("runtime.Context has the alignment %d, the context of the lowered form %d", got, align)
 	}
-	offsets := types.Offsetsof(st)
+	offsets := types.Sizes64.Offsetsof(st)
 	for i, f := range want.Fields {
 		have := st.Field(i)
 		if !strings.EqualFold(have.Name(), f.Name) {
 			t.Errorf("field %d: runtime.Context has %s, the context of the lowered form %s", i, have.Name(), f.Name)
 		}
-		if got, size := types.Sizeof(have.Type()), lower.Sizeof(f.Type); got != size {
+		if got, size := types.Sizes64.Sizeof(have.Type()), lower.Sizeof(f.Type); got != size {
 			t.Errorf("field %s: %d bytes in runtime.Context, %d in the lowered form", f.Name, got, size)
 		}
 		if offsets[i] != lower.Offsetof(want, i) {
@@ -233,17 +233,17 @@ func TestRuntimeMap(t *testing.T) {
 	if mt.NumFields() != len(want) {
 		t.Fatalf("runtime.MapType has %d fields, want %d", mt.NumFields(), len(want))
 	}
-	offsets := types.Offsetsof(mt)
+	offsets := types.Sizes64.Offsetsof(mt)
 	for i, name := range want {
 		f := mt.Field(i)
-		if f.Name() != name || types.Sizeof(f.Type()) != 8 || offsets[i] != int64(i)*8 {
-			t.Errorf("field %d of runtime.MapType is %s, %d bytes at %d; want %s, 8 bytes at %d", i, f.Name(), types.Sizeof(f.Type()), offsets[i], name, i*8)
+		if f.Name() != name || types.Sizes64.Sizeof(f.Type()) != 8 || offsets[i] != int64(i)*8 {
+			t.Errorf("field %d of runtime.MapType is %s, %d bytes at %d; want %s, 8 bytes at %d", i, f.Name(), types.Sizes64.Sizeof(f.Type()), offsets[i], name, i*8)
 		}
 	}
 
 	it := structOf("mapIter")
-	if it.NumFields() != 3 || types.Sizeof(it) != 24 {
-		t.Errorf("runtime.mapIter has %d fields and %d bytes, want 3 and 24", it.NumFields(), types.Sizeof(it))
+	if it.NumFields() != 3 || types.Sizes64.Sizeof(it) != 24 {
+		t.Errorf("runtime.mapIter has %d fields and %d bytes, want 3 and 24", it.NumFields(), types.Sizes64.Sizeof(it))
 	}
 }
 
@@ -268,7 +268,7 @@ func TestMapEntry(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			keyOffset, elemOffset, size, align := lower.MapEntry(tt.key, tt.elem)
+			keyOffset, elemOffset, size, align := lower.Layout64.MapEntry(tt.key, tt.elem)
 			if keyOffset != tt.keyOffset || elemOffset != tt.elemOffset || size != tt.size || align != tt.a {
 				t.Errorf("MapEntry = %d, %d, %d, %d; want %d, %d, %d, %d", keyOffset, elemOffset, size, align, tt.keyOffset, tt.elemOffset, tt.size, tt.a)
 			}

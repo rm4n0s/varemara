@@ -138,7 +138,7 @@ func (l *lowerer) allocatorIface() (*types.Interface, bool) {
 // offset of the end of a Frame (runtime.frameSite).
 func (l *lowerer) siteFrameType() *Struct {
 	if l.siteFrame == nil {
-		l.siteFrame = &Struct{Name: l.unique(RuntimePath+"_siteFrame", "the frame of a step, with the site of its memory operation"), Fields: []Field{{"frame", FrameType}, {"site", IntType}}}
+		l.siteFrame = &Struct{Name: l.unique(RuntimePath+"_siteFrame", "the frame of a step, with the site of its memory operation"), Fields: []Field{{"frame", l.FrameType}, {"site", l.IntType}}}
 		l.prog.Types = append(l.prog.Types, l.siteFrame)
 	}
 	return l.siteFrame
@@ -165,15 +165,15 @@ func (l *lowerer) emitSited(call *CallStmt) {
 	if n := len(*l.cur); n > 0 && l.noSite != nil && (*l.cur)[n-1] == Stmt(l.noSite) {
 		*l.cur = (*l.cur)[:n-1]
 	}
-	l.noSite = &Assign{At: call.At, Dst: l.siteWord(), Src: intConst(int64(NoSite))}
-	*l.cur = append(*l.cur, &Assign{At: call.At, Dst: l.siteWord(), Src: intConst(int64(call.Site))}, call, l.noSite)
+	l.noSite = &Assign{At: call.At, Dst: l.siteWord(), Src: l.intConst(int64(NoSite))}
+	*l.cur = append(*l.cur, &Assign{At: call.At, Dst: l.siteWord(), Src: l.intConst(int64(call.Site))}, call, l.noSite)
 }
 
 // sitePosType is the struct of one entry of the table that the program holds
 // (runtime.sitePositions): the file, the line and the column, which are the
 // fields of a SitePos.
 func (l *lowerer) sitePosType() *Struct {
-	st := &Struct{Name: l.unique(RuntimePath+"_sitePos", "the position of a memory operation"), Fields: []Field{{"File", StringType}, {"Line", IntType}, {"Col", IntType}}}
+	st := &Struct{Name: l.unique(RuntimePath+"_sitePos", "the position of a memory operation"), Fields: []Field{{"File", l.StringType}, {"Line", l.IntType}, {"Col", l.IntType}}}
 	l.prog.Types = append(l.prog.Types, st)
 	return st
 }
@@ -194,11 +194,11 @@ func (l *lowerer) writeSites() {
 	for _, f := range []struct {
 		fn   *Func
 		want Type
-	}{{count, IntType}, {table, RawPtr}} {
+	}{{count, l.IntType}, {table, RawPtr}} {
 		if !Same(f.fn.Result, f.want) || len(f.fn.Params) != 1 {
 			if l.err == nil {
 				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{ContextPtr}))
+					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{l.ContextPtr}))
 			}
 			return
 		}
@@ -207,7 +207,7 @@ func (l *lowerer) writeSites() {
 	arr := &Array{Len: int64(len(l.prog.Sites)), Elem: st}
 	elems := make([]Static, len(l.prog.Sites))
 	for i, p := range l.prog.Sites {
-		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), intConst(int64(p.Line)), intConst(int64(p.Col))}}
+		elems[i] = &StaticList{Typ: st, Elems: []Static{l.stringStatic(p.File), l.intConst(int64(p.Line)), l.intConst(int64(p.Col))}}
 	}
 	g := &Global{
 		Symbol:   l.symbol(RuntimePath+"_site_positions", "the positions of the memory operations"),
@@ -217,7 +217,7 @@ func (l *lowerer) writeSites() {
 	}
 	l.prog.Globals = append(l.prog.Globals, g)
 	count.Locals, table.Locals = nil, nil
-	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(l.prog.Sites)))}}
+	count.Body = []Stmt{&Return{At: count.Pos, Value: l.intConst(int64(len(l.prog.Sites)))}}
 	table.Body = []Stmt{&Return{At: table.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
 }
 
@@ -237,11 +237,11 @@ func (l *lowerer) writeStepSymbols() {
 	for _, f := range []struct {
 		fn   *Func
 		want Type
-	}{{count, IntType}, {table, RawPtr}} {
+	}{{count, l.IntType}, {table, RawPtr}} {
 		if !Same(f.fn.Result, f.want) || len(f.fn.Params) != 1 {
 			if l.err == nil {
 				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{ContextPtr}))
+					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{l.ContextPtr}))
 			}
 			return
 		}
@@ -254,7 +254,7 @@ func (l *lowerer) writeStepSymbols() {
 			fns = append(fns, fn)
 		}
 	}
-	st := &Struct{Name: l.unique(RuntimePath+"_stepSymbol", "the name in C of a function that is a step, and its description"), Fields: []Field{{"Symbol", StringType}, {"Desc", RawPtr}}}
+	st := &Struct{Name: l.unique(RuntimePath+"_stepSymbol", "the name in C of a function that is a step, and its description"), Fields: []Field{{"Symbol", l.StringType}, {"Desc", RawPtr}}}
 	l.prog.Types = append(l.prog.Types, st)
 	arr := &Array{Len: int64(len(fns)), Elem: st}
 	elems := make([]Static, len(fns))
@@ -274,6 +274,6 @@ func (l *lowerer) writeStepSymbols() {
 	}
 	l.prog.Globals = append(l.prog.Globals, g)
 	count.Locals, table.Locals = nil, nil
-	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(fns)))}}
+	count.Body = []Stmt{&Return{At: count.Pos, Value: l.intConst(int64(len(fns)))}}
 	table.Body = []Stmt{&Return{At: table.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
 }

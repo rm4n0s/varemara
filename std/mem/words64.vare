@@ -1,0 +1,8 @@
+//vare:build wordsize64
+
+package mem
+
+// twoCounts is a number of 64 bits for the field evicted of the Tracking, which
+// has a count in each half (history.vare): an int, as it was before there was another word
+// than one of 64 bits.
+type twoCounts = int

@@ -1,0 +1,350 @@
+Step 46.1: a word of 32 bits
+============================
+
+1. A program that prints sizes, indexes, conversions and the numbers of a panic. Its
+   output is the same for a word of 64 bits and for one of 32 (step 46.2 runs it).
+
+   // The word of the target has 32 or 64 bits: the program prints the same for
+   // both (SPEC §21).
+   //
+   // covers: VR-3364 VR-3367 VR-3368 VR-3369
+   package main
+
+   import (
+       "fmt"
+       "math/bits"
+       "unsafe"
+   )
+
+   type words struct {
+       small uint8
+       p     *int
+       wide  int64
+       last  int
+   }
+
+   type key struct {
+       p  *int
+       n  int
+       at uint64
+   }
+
+   func words32() bool { return unsafe.Sizeof(uintptr(0)) == 4 }
+
+   // sizes compares what unsafe says with the table of the specification.
+   func sizes() {
+       w := unsafe.Sizeof(uintptr(0))
+       var (
+           s  string
+           l  []int64
+           d  [dynamic]int64
+           m  map[string]int
+           a  any
+           f  func()
+           e  error
+           st words
+       )
+       fmt.Println(unsafe.Sizeof(s) == 2*w, unsafe.Sizeof(l) == 3*w, unsafe.Sizeof(d) == 5*w, unsafe.Sizeof(m) == w,
+           unsafe.Sizeof(a) == 2*w, unsafe.Sizeof(f) == 2*w, unsafe.Sizeof(e) == w)
+       want := uintptr(32)
+       if words32() {
+           want = 24
+       }
+       fmt.Println(unsafe.Sizeof(st) == want, unsafe.Alignof(st) == 8, unsafe.Offsetof(st.p) == w, unsafe.Offsetof(st.wide)%8 == 0)
+       fmt.Println(bitsOfInt() == int(w)*8)
+   }
+
+   func bitsOfInt() int {
+       n := 0
+       for x := ^uint(0); x != 0; x >>= 1 {
+           n++
+       }
+       return n
+   }
+
+   // wide indexes, cuts and shifts with numbers that an int of 32 bits has not.
+   func wide(xs []int, i int64, u uint64, small uint8) {
+       fmt.Println(xs[i], xs[u], xs[small], xs[i:u+1], "hello"[i], "hello"[i:u])
+       x := uint64(1)
+       fmt.Println(x<<(u+38), x<<(u<<32), uint32(1)<<(u<<32), int32(-8)>>(u<<40), int64(-8)>>uint(1))
+       made := make([]int, i+1, u+2)
+       defer free(made)
+       fmt.Println(len(made), cap(made))
+       n := int64(1) << 40
+       println(n, uint64(1)<<63, len(xs), uint8(200))
+       fmt.Println(n, n*3, uint64(n)<<20, float64(n))
+   }
+
+   // counts asks for the bits of a uint, which the compiler writes in place.
+   func counts(all, one uint) {
+       const size = bits.UintSize
+       fmt.Println(bits.Len(all) == size, bits.LeadingZeros(one) == size-1, bits.TrailingZeros(0*one) == size, bits.TrailingZeros(one<<5))
+       hi, lo := bits.Mul(all, all)
+       sum, carry := bits.Add(all, one, 0)
+       diff, borrow := bits.Sub(one, all, 1)
+       quo, rem := bits.Div(one, 0, all)
+       fmt.Println(hi == all-1, lo, sum, carry, diff, borrow, quo, rem, bits.OnesCount(all) == size, bits.RotateLeft(one, -1) == one<<(size-1))
+   }
+
+   func maps() {
+       var a, b int
+       m := make(map[key]string)
+       defer free(m)
+       m[key{&a, 1, 1 << 40}] = "a"
+       m[key{&b, 1, 1 << 40}] = "b"
+       m[key{&a, -1, 1 << 40}] = "c"
+       fmt.Println(len(m), m[key{&a, 1, 1 << 40}], m[key{&b, 1, 1 << 40}], m[key{&a, -1, 1 << 40}], len(m[key{&a, 1, 1}]))
+       many := make(map[int]int)
+       defer free(many)
+       for i := range 1000 {
+           many[i*i] = i
+       }
+       fmt.Println(len(many), many[998001])
+       kept := make(map[any]int)
+       defer free(kept)
+       kept[&a] = 1
+       kept[uint64(1)<<40] = 2
+       kept["x"] = 3
+       kept[1.5] = 4
+       fmt.Println(kept[&a], kept[uint64(1)<<40], kept["x"], kept[1.5], kept[&b])
+   }
+
+   // lose fails with a number of 64 bits behind an odd number of words.
+   func lose(n uint64) int cant Lost {
+       if n > 0 {
+           fail Lost("a number that is wide", id: n, name: "it", at: -1)
+       }
+       return 1
+   }
+
+   func main() {
+       sizes()
+       wide([]int{10, 11, 12, 13}, 1, 2, 3)
+       counts(^uint(0), 1)
+       maps()
+       _, err := lose(1<<40 + 7)
+       fmt.Println(err)
+       data := err.Json()
+       fmt.Printf("%s\n", data)
+       free(data)
+       free(err)
+       xs := []int{1, 2, 3}
+       at := int64(1)<<33 + 1 // what an int of 32 bits keeps of it is 1
+       fmt.Println(xs[at])
+   }
+
+   $ varemara run testdata/run/46.1-word
+   true true true true true true true
+   true true true true
+   true
+   11 12 13 [11 12] 101 e
+   1099511627776 0 0 -1 -4
+   2 4
+   1099511627776 3298534883328 1152921504606846976 1.099511627776e+12
+   true true true 5
+   true 1 0 1 1 1 1 1 true true
+   3 a b c 0
+   1000 999
+   1 2 3 4 0
+   a number that is wide
+   {"Tag":"Lost","Message":"a number that is wide","Metadata":{"id":1099511627783,"name":"it","at":-1},"StackFrames":[{"FuncName":"lose","PackageName":"main"},{"FuncName":"main","PackageName":"main"}]}
+   1099511627776 9223372036854775808 4 200
+   panic: index out of range [8589934593] with length 3
+   route: main
+   exit code 2
+
+2. Every program for 64 bits has the same C and the same bytes as before. The hash of the
+   C (plain and -strict-c) and of the native executable of each of the 606 directories of
+   testdata/run, with the compiler of step 34.5 and with this one:
+
+   the same three hashes: 605
+   others: 1, testdata/run/46.1-word, which is new in this step
+
+3. The C of 21 test programs for a word of 32 bits, compiled by clang for wasm32 with
+   the assertions about the layout of every struct in it (VAREMARA_WORD32_ALL compiles
+   that of all of them):
+
+   $ go test -v ./internal/build -run 'TestWord32$'
+   --- PASS: TestWord32
+       --- PASS: TestWord32/10.5-tables
+       --- PASS: TestWord32/11.12-builder-copy
+       --- PASS: TestWord32/11.11-buffer-truncate
+       --- PASS: TestWord32/11.11-repeat-negative
+       --- PASS: TestWord32/11.11-repeat-overflow
+       --- PASS: TestWord32/11.11-bytes
+       --- PASS: TestWord32/10.1-outcomes
+       --- PASS: TestWord32/11.11-buffer-too-large
+       --- PASS: TestWord32/10.2-branch
+       --- PASS: TestWord32/10.6-never
+       --- PASS: TestWord32/10.1-roots
+       --- PASS: TestWord32/11.11-buffer-negative-read
+       --- PASS: TestWord32/11.11-buffer-grow
+       --- PASS: TestWord32/10.5-read
+       --- PASS: TestWord32/10.1-no-fate
+       --- PASS: TestWord32/10.6-filters
+       --- PASS: TestWord32/10.3-threads
+       --- PASS: TestWord32/46.1-word
+       --- PASS: TestWord32/10.4-json
+       --- PASS: TestWord32/10.8-tape
+       --- PASS: TestWord32/10.8-replay
+   PASS
+   ok      github.com/rm4n0s/varemara/internal/build
+
+4. Twelve breakages of this step, each in its copy of the source:
+
+   1. The largest type of a word of 32 bits is as large as the memory.
+   internal/types/sizes.go
+     - return 1<<31 - 1
+     + return 1<<32 - 1
+   $ go test -p 2 ./internal/types -run TestMaxSize
+   the test fails (exit code 1)
+      --- FAIL: TestMaxSize 
+          sizes_test.go:229: {WordSize:4}: the largest size is 4294967295, want 2147483647
+
+   2. A constant is checked against an int of 64 bits.
+   internal/types/sizes.go
+     - return z.WordSize
+}
+     + return 8
+}
+   $ go test -p 2 ./internal/types -run TestSizes|TestWordOfTheTarget
+   the test fails (exit code 1)
+      --- FAIL: TestSizes 
+          --- FAIL: TestSizes/i 
+              sizes_test.go:129: {WordSize:4}: Sizeof(int) = 8, want 4
+              sizes_test.go:132: {WordSize:4}: Alignof(int) = 8, want 4
+          --- FAIL: TestSizes/up 
+              sizes_test.go:129: {WordSize:4}: Sizeof(uintptr) = 8, want 4
+      ... 35 more lines
+
+   3. An index that no int holds is cut off without a check.
+   internal/lower/rules.go
+     - l.emit(&If{
+		At:   l.pos,
+		Cond: &Binary{Op: Gt, X: l.toWord(Uint64Type, x)
+     + _ = (&If{
+		At:   l.pos,
+		Cond: &Binary{Op: Gt, X: l.toWord(Uint64Type, x)
+   $ go test -p 2 ./internal/lower -run TestWord32
+   the test fails (exit code 1)
+      --- FAIL: TestWord32 
+          --- FAIL: TestWord32/an_int64_as_an_index 
+              word_test.go:51: for a word of 4 bytes the lowered form has no
+          --- FAIL: TestWord32/a_uint64_as_a_bound 
+          --- FAIL: TestWord32/an_int64_as_a_length 
+
+   4. The message of the panic shows the number that is left of the index.
+   internal/lower/rules.go
+     - if shown != nil {
+		return shown
+     + if shown == nil {
+		return shown
+   $ go test -p 2 ./internal/lower -run TestWord32
+   the test fails (exit code 1)
+      --- FAIL: TestWord32 
+          --- FAIL: TestWord32/an_int_as_an_index 
+              word_test.go:51: for a word of 4 bytes the lowered form has no
+          --- FAIL: TestWord32/an_int64_as_an_index 
+              word_test.go:51: for a word of 8 bytes the lowered form has no
+          --- FAIL: TestWord32/a_uint32_as_an_index 
+      ... 2 more lines
+
+   5. The count of a shift has 32 bits.
+   internal/lower/rules.go
+     - t.Bits == 64 {
+		return Uint64Type
+     + t.Bits == 65 {
+		return Uint64Type
+   $ go test -p 2 ./internal/lower -run TestWord32
+   the test fails (exit code 1)
+      --- FAIL: TestWord32 
+          --- FAIL: TestWord32/the_count_of_a_shift 
+              word_test.go:51: for a word of 4 bytes the lowered form has no
+
+   6. A slice has a capacity of 64 bits for both words.
+   internal/lower/layout.go
+     - {"data", RawPtr}, {"len", z.IntType}, {"cap", z.IntType},
+	}}
+	z.InterfaceType
+     + {"data", RawPtr}, {"len", z.IntType}, {"cap", Int64Type},
+	}}
+	z.InterfaceType
+   $ go test -p 2 ./internal/lower -run TestLayouts
+   the test fails (exit code 1)
+      --- FAIL: TestLayouts 
+          word_test.go:93: a slice for a word of 4 bytes: 16 bytes in the lowered form and 12 in the checker, want 12
+          word_test.go:96: a slice for a word of 4 bytes: a multiple of 8 in the lowered form and of 4 in the checker, want 4
+
+   7. The product of two uints is that of 64 bits.
+   internal/lower/intrinsic.go
+     - "Mul": true,
+     + "Mul": false,
+   $ go test -p 2 ./internal/lower -run TestInPlace
+   the test fails (exit code 1)
+      --- FAIL: TestInPlace 
+          --- FAIL: TestInPlace/a_product_of_a_uint_of_32_bits 
+              lower_test.go:1556: the dump has no "call math__bits_Mul(":
+              lower_test.go:1560: a call: false, want true:
+
+   8. The zeros of a uint are counted in 64 bits.
+   internal/lower/intrinsic.go
+     - if l.Word() != 8 &&
+     + if l.Word() == 1 &&
+   $ go test -p 2 ./internal/lower -run TestInPlace
+   the test fails (exit code 1)
+      --- FAIL: TestInPlace 
+          --- FAIL: TestInPlace/the_zeros_of_a_uint_of_32_bits 
+              lower_test.go:1556: the dump has no "(32:uint64 - bitlen t)":
+
+   9. The C backend names a type of the word of 64 bits.
+   internal/cgen/expr.go
+     - X: &lower.Convert{To: g.words.UintType,
+     + X: &lower.Convert{To: lower.UintType,
+   $ go test -p 2 ./internal/lower -run TestNoWordAssumed
+   the test fails (exit code 1)
+      --- FAIL: TestNoWordAssumed 
+          word_test.go:145: ../cgen/expr.go:320:62: UintType is that of a word of 64 bits
+
+   10. The upper half of a product has no helper.
+   internal/cgen/cgen.go
+     - if !g.strict && g.words.Word() != 8 {
+     + if !g.strict && g.words.Word() == 1 {
+   $ go test -p 2 -parallel 1 ./internal/build -run TestWord32
+   the test fails (exit code 1)
+      --- FAIL: TestWord32 
+          --- FAIL: TestWord32/10.8-tape 
+              word_test.go:109: clang for wasm32: exit status 1
+          --- FAIL: TestWord32/46.1-word 
+          --- FAIL: TestWord32/11.11-repeat-overflow 
+          --- FAIL: TestWord32/11.11-repeat-negative 
+      ... 6 more lines
+
+   11. The values of an error follow a record of 20 bytes.
+   std/runtime/words32.vare
+     - NMeta  int
+	align  [0]uint64
+     + NMeta  int
+   $ go test -p 2 -parallel 1 ./internal/build -run TestWord32
+   the test fails (exit code 1)
+      --- FAIL: TestWord32 
+          --- FAIL: TestWord32/10.1-no-fate 
+              word_test.go:90: runtime_ErrorRecord has 20 bytes at a multiple of 4, which leaves no place for a number of 64 bits behind it
+          --- FAIL: TestWord32/10.1-roots 
+          --- FAIL: TestWord32/46.1-word 
+          --- FAIL: TestWord32/11.12-builder-copy 
+      ... 17 more lines
+
+
+   12. The tag wordsize32 stands for 64 bits.
+   internal/build/constraint.go
+     - "wordsize32"
+     + "wordsize23"
+   $ go test -p 2 ./internal/build -run TestConstraint|TestWord32
+   the test fails (exit code 1)
+      --- FAIL: TestWord32 
+          --- FAIL: TestWord32/10.5-tables 
+              word_test.go:68: the program has mistakes for a word of 32 bits:
+          --- FAIL: TestWord32/11.11-buffer-grow 
+          --- FAIL: TestWord32/11.12-builder-copy 
+          --- FAIL: TestWord32/11.11-buffer-too-large 
+      ... 16 more lines

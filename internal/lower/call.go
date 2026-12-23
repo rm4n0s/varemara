@@ -14,7 +14,7 @@ func (l *lowerer) callRuntime(fn *Func, args ...Expr) Expr {
 	all := append([]Expr{&Load{X: &LocalRef{Local: l.ctx}}}, args...)
 	if l.opts.TypedSlices {
 		for i := 1; i < len(all) && i < len(fn.Params); i++ {
-			all[i] = pointerTo(fn.Params[i].Type, all[i], WhyRuntime)
+			all[i] = l.pointerTo(fn.Params[i].Type, all[i], WhyRuntime)
 		}
 	}
 	site := l.memorySite(fn)
@@ -101,7 +101,7 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 		through = l.through
 	}
 
-	if direct && isInPlace(obj) {
+	if direct && l.isInPlace(obj) {
 		return l.inPlace(obj, l.arguments(e, sig))
 	}
 
@@ -258,12 +258,12 @@ func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
 		arr := &Array{Len: int64(len(rest)), Elem: l.typ(elem)}
 		hidden := l.hiddenPlace(arr)
 		for i, x := range rest {
-			l.assign(&IndexOf{X: hidden, Index: intConst(int64(i))}, x)
+			l.assign(&IndexOf{X: hidden, Index: l.intConst(int64(i))}, x)
 		}
 		slice := l.newLocal("t", l.sliceOf(elem))
 		slice.Temp = true
 		sp := &LocalRef{Local: slice}
-		n := intConst(int64(len(rest)))
+		n := l.intConst(int64(len(rest)))
 		l.assign(&FieldOf{X: sp, Index: 0}, &Convert{To: RawPtr, X: &AddrOf{X: hidden}})
 		l.assign(&FieldOf{X: sp, Index: 1}, n)
 		l.assign(&FieldOf{X: sp, Index: 2}, n)

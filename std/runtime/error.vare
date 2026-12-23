@@ -26,18 +26,18 @@ type Site struct {
 	Fn      *FuncDesc // the function that the statement stands in
 }
 
-// An ErrorRecord is the memory of an error. In its block it is followed
+// An error is one block. It starts with an ErrorRecord, which is followed
 // by NSteps Step, the route that the error was made under from the
 // outermost step inwards, then the NMeta keys of the metadata, each a
 // string, then their NMeta values, each a Value, then the bytes of the
 // strings among the values. A value that is the tag of an error from
 // outside has its own copy of that tag behind the values too.
-type ErrorRecord struct {
-	Site   *Site
-	Alloc  Allocator
-	NSteps int
-	NMeta  int
-}
+//
+// A Value has a number of 64 bits, so what stands before it is to be a
+// multiple of 8 bytes, whatever the size of a word is. The two structs
+// see to that: they are in words64.vare for a word of 64 bits, where they
+// have words alone, and in words32.vare for one of 32 bits. A string has
+// 8 bytes there.
 
 // A Meta is one key of the metadata with its value, as a fail statement
 // hands it to newError. Bits is the number (a bool as 0 or 1, a float as

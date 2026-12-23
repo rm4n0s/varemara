@@ -227,9 +227,6 @@ type Checker struct {
 
 	takesAddr bool // the argument of unsafe.FuncAddr is being checked: a function with //vare:export may be named
 
-	// wordSize is the size of int, uint and uintptr in bytes.
-	wordSize int64
-
 	objMap  map[Object]*declInfo // the package-level objects
 	objList []Object             // the same, in the order of the source
 	objPath []Object             // the objects being resolved, outermost first
@@ -292,16 +289,15 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 		path = name
 	}
 	check := &Checker{
-		conf:     conf,
-		set:      set,
-		diags:    diags,
-		pkg:      NewPackage(path, name),
-		info:     newInfo(),
-		files:    files,
-		wordSize: 8,
-		objMap:   map[Object]*declInfo{},
-		untyped:  map[ast.Expr]exprInfo{},
-		isPanic:  map[*ast.CallExpr]bool{},
+		conf:    conf,
+		set:     set,
+		diags:   diags,
+		pkg:     NewPackage(path, name),
+		info:    newInfo(),
+		files:   files,
+		objMap:  map[Object]*declInfo{},
+		untyped: map[ast.Expr]exprInfo{},
+		isPanic: map[*ast.CallExpr]bool{},
 
 		defaultCalls: map[*Func][]*Func{},
 		lits:         map[*Scope]*ast.FuncLit{},
@@ -478,7 +474,7 @@ func (check *Checker) bitsOf(t *Basic) uint {
 	case Int64, Uint64:
 		return 64
 	case Int, Uint, Uintptr:
-		return uint(check.wordSize * 8)
+		return uint(check.conf.Sizes.Word() * 8)
 	}
 	return 0
 }

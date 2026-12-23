@@ -37,7 +37,7 @@ func formatUint(buf *[21]byte, v uint64) int {
 }
 
 // writeInt writes v in base 10 to the file descriptor fd.
-func writeInt(fd int32, v int) {
+func writeInt(fd int32, v int64) {
 	var buf [21]byte
 	u := uint64(v)
 	if v < 0 {
@@ -52,9 +52,9 @@ func writeInt(fd int32, v int) {
 }
 
 // writeUint writes v in base 10 to the file descriptor fd.
-func writeUint(fd int32, v uint) {
+func writeUint(fd int32, v uint64) {
 	var buf [21]byte
-	i := formatUint(&buf, uint64(v))
+	i := formatUint(&buf, v)
 	osWrite(fd, unsafe.Pointer(&buf[i]), 21-i)
 }
 
@@ -82,11 +82,11 @@ func printBool(v bool) {
 	}
 }
 
-func printInt(v int) {
+func printInt(v int64) {
 	writeInt(printFD, v)
 }
 
-func printUint(v uint) {
+func printUint(v uint64) {
 	writeUint(printFD, v)
 }
 

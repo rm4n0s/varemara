@@ -57,6 +57,7 @@ The file is text in ASCII. Every line ends with a line feed, and says one thing;
 
 | A line starts with | and says |
 |---|---|
+| `word 32` | only as the second line, and only in the file of a program for a processor whose word has 32 bits (SPEC §21): `int` is an `int32` there, a pointer has 4 bytes, and so the seven types of the runtime and every size, alignment and place are other ones. A file without it is for a word of 64 bits |
 | `target <text>` | the system and the processor that the program is built for, as `-target` names them; a program for the machine of the compiler has the name of that machine |
 | `entry <text>`, `base <n>` | what `-entry` and `-base` said (SPEC §13.1): the function that a freestanding program starts in and its address in memory. There is no line without the flag |
 | `sanitize <text>` | the sanitizer that the C compiler builds the program with: `"address"` for `-sanitize`, `"thread"` for `-sanitize-threads`. There is no line without the flag |

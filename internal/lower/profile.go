@@ -27,7 +27,7 @@ import (
 // the name.
 func (l *lowerer) profileRowType() *Struct {
 	st := &Struct{Name: l.unique(RuntimePath+"_profileFunc", "a row of the table of functions of a profile"), Fields: []Field{
-		{"Addr", RawPtr}, {"Name", StringType}, {"File", StringType}, {"Line", IntType},
+		{"Addr", RawPtr}, {"Name", l.StringType}, {"File", l.StringType}, {"Line", l.IntType},
 	}}
 	l.prog.Types = append(l.prog.Types, st)
 	return st
@@ -47,11 +47,11 @@ func (l *lowerer) writeProfileFuncs() {
 	for _, f := range []struct {
 		fn   *Func
 		want Type
-	}{{count, IntType}, {table, RawPtr}} {
+	}{{count, l.IntType}, {table, RawPtr}} {
 		if !Same(f.fn.Result, f.want) || len(f.fn.Params) != 1 {
 			if l.err == nil {
 				l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{ContextPtr}))
+					"function", f.fn.Name, "have", signatureString(f.fn.Result, paramTypes(f.fn.Params)), "want", signatureString(f.want, []Type{l.ContextPtr}))
 			}
 			return
 		}
@@ -64,7 +64,7 @@ func (l *lowerer) writeProfileFuncs() {
 		}
 		at := l.set.Position(f.Pos)
 		file := l.fileName(at.File)
-		elems = append(elems, &StaticList{Typ: st, Elems: []Static{&FuncAddr{Fn: f}, l.stringStatic(f.Name), l.stringStatic(file), intConst(int64(at.Line))}})
+		elems = append(elems, &StaticList{Typ: st, Elems: []Static{&FuncAddr{Fn: f}, l.stringStatic(f.Name), l.stringStatic(file), l.intConst(int64(at.Line))}})
 	}
 	arr := &Array{Len: int64(len(elems)), Elem: st}
 	g := &Global{
@@ -75,6 +75,6 @@ func (l *lowerer) writeProfileFuncs() {
 	}
 	l.prog.Globals = append(l.prog.Globals, g)
 	count.Locals, table.Locals = nil, nil
-	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(elems)))}}
+	count.Body = []Stmt{&Return{At: count.Pos, Value: l.intConst(int64(len(elems)))}}
 	table.Body = []Stmt{&Return{At: table.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
 }

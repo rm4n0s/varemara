@@ -76,20 +76,20 @@ const (
 // shapeType and shapeFieldType are runtime.Shape and runtime.ShapeField.
 func (l *lowerer) shapeType() *Struct {
 	return l.runtimeStruct("Shape", []Field{
-		{"Elem", RawPtr}, {"Key", RawPtr}, {"Len", IntType}, {"Map", RawPtr}, {"Fields", SliceType}, {"Ptr", RawPtr}, {"JSON", SliceType},
+		{"Elem", RawPtr}, {"Key", RawPtr}, {"Len", l.IntType}, {"Map", RawPtr}, {"Fields", l.SliceType}, {"Ptr", RawPtr}, {"JSON", l.SliceType},
 	})
 }
 
 func (l *lowerer) shapeFieldType() *Struct {
 	return l.runtimeStruct("ShapeField", []Field{
-		{"Name", StringType}, {"Key", StringType}, {"Offset", UintType}, {"Typ", RawPtr}, {"Flags", Uint8Type}, {"Via", SliceType},
+		{"Name", l.StringType}, {"Key", l.StringType}, {"Offset", l.UintType}, {"Typ", RawPtr}, {"Flags", Uint8Type}, {"Via", l.SliceType},
 	})
 }
 
 // shapeViaType is runtime.ShapeVia.
 func (l *lowerer) shapeViaType() *Struct {
 	return l.runtimeStruct("ShapeVia", []Field{
-		{"Name", StringType}, {"Offset", UintType}, {"Typ", RawPtr}, {"Flags", Uint8Type},
+		{"Name", l.StringType}, {"Offset", l.UintType}, {"Typ", RawPtr}, {"Flags", Uint8Type},
 	})
 }
 
@@ -216,13 +216,13 @@ func (l *lowerer) writeShape(d *typeDesc) {
 		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Array:
 		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
-		l.shapeElems(d)[shapeLen] = intConst(u.Len())
+		l.shapeElems(d)[shapeLen] = l.intConst(u.Len())
 	case *types.Vector:
 		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
-		l.shapeElems(d)[shapeLen] = intConst(int64(u.Len()))
+		l.shapeElems(d)[shapeLen] = l.intConst(int64(u.Len()))
 	case *types.Mask:
 		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
-		l.shapeElems(d)[shapeLen] = intConst(int64(u.Len()))
+		l.shapeElems(d)[shapeLen] = l.intConst(int64(u.Len()))
 	case *types.Slice:
 		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Dynamic:
@@ -245,7 +245,7 @@ func (l *lowerer) writeShape(d *typeDesc) {
 		}
 	case *types.Interface:
 		if n := u.NumMethods(); n > 0 {
-			l.shapeElems(d)[shapeLen] = intConst(int64(n))
+			l.shapeElems(d)[shapeLen] = l.intConst(int64(n))
 		}
 	}
 	// A number, a string, a function: the kind says it all.
@@ -260,7 +260,7 @@ func (l *lowerer) shapeFields(d *typeDesc, u *types.Struct, flat []FlatField) St
 	n := u.NumFields()
 	arr := &Array{Len: int64(n), Elem: ft}
 	list := &StaticList{Typ: arr}
-	offsets := types.Offsetsof(u)
+	offsets := l.Offsetsof(u)
 	var keys []JSONField
 	if hasEmbedded(u) {
 		keys = directFields(u, flat)
@@ -272,7 +272,7 @@ func (l *lowerer) shapeFields(d *typeDesc, u *types.Struct, flat []FlatField) St
 		elems := make([]Static, fieldParts)
 		elems[fieldName] = l.stringStatic(f.Name())
 		elems[fieldKey] = l.stringStatic(keys[i].Key)
-		elems[fieldOffset] = &Const{Typ: UintType, Bits: uint64(offsets[i])}
+		elems[fieldOffset] = &Const{Typ: l.UintType, Bits: uint64(offsets[i])}
 		if f.Exported() {
 			elems[fieldTyp] = l.openPartOf(d, f.Type())
 		} else {
@@ -290,8 +290,8 @@ func (l *lowerer) fieldTable(d *typeDesc, suffix string, arr *Array, list *Stati
 	table := &Global{Symbol: d.global.Symbol + suffix, Type: arr, Init: list, ReadOnly: true}
 	l.symbols[table.Symbol] = "the fields of a type"
 	l.prog.Globals = append(l.prog.Globals, table)
-	count := intConst(int64(n))
-	return &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
+	count := l.intConst(int64(n))
+	return &StaticList{Typ: l.SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
 }
 
 // shapeJSON writes the table of the fields that encoding/json writes for
@@ -310,7 +310,7 @@ func (l *lowerer) shapeJSON(d *typeDesc, u *types.Struct, flat []FlatField) Stat
 		elems := make([]Static, fieldParts)
 		elems[fieldName] = l.stringStatic(sf.Name())
 		elems[fieldKey] = l.stringStatic(f.Key)
-		elems[fieldOffset] = &Const{Typ: UintType, Bits: uint64(types.Offsetsof(holder)[f.Index[len(f.Index)-1]])}
+		elems[fieldOffset] = &Const{Typ: l.UintType, Bits: uint64(l.Offsetsof(holder)[f.Index[len(f.Index)-1]])}
 		if sf.Exported() {
 			elems[fieldTyp] = l.openPartOf(d, sf.Type())
 		} else {
@@ -328,7 +328,7 @@ func (l *lowerer) shapeJSON(d *typeDesc, u *types.Struct, flat []FlatField) Stat
 				}
 				vlist.Elems = append(vlist.Elems, &StaticList{Typ: via, Elems: []Static{
 					viaName:   l.stringStatic(step.Name()),
-					viaOffset: &Const{Typ: UintType, Bits: uint64(types.Offsetsof(f.Structs[j])[f.Index[j]])},
+					viaOffset: &Const{Typ: l.UintType, Bits: uint64(l.Offsetsof(f.Structs[j])[f.Index[j]])},
 					viaTyp:    l.partOf(step.Type()),
 					viaFlags:  &Const{Typ: Uint8Type, Bits: uint64(flags)},
 				}})
@@ -336,8 +336,8 @@ func (l *lowerer) shapeJSON(d *typeDesc, u *types.Struct, flat []FlatField) Stat
 			table := &Global{Symbol: d.global.Symbol + "_via" + strconv.Itoa(k), Type: varr, Init: vlist, ReadOnly: true}
 			l.symbols[table.Symbol] = "the embedded fields that lead to a field"
 			l.prog.Globals = append(l.prog.Globals, table)
-			count := intConst(int64(steps))
-			elems[fieldVia] = &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
+			count := l.intConst(int64(steps))
+			elems[fieldVia] = &StaticList{Typ: l.SliceType, Elems: []Static{&GlobalAddr{Global: table}, count, count}}
 		}
 		list.Elems = append(list.Elems, &StaticList{Typ: ft, Elems: elems})
 	}
@@ -347,7 +347,7 @@ func (l *lowerer) shapeJSON(d *typeDesc, u *types.Struct, flat []FlatField) Stat
 			if f := u.Field(i); f.Embedded() {
 				elems[fieldName] = l.stringStatic(f.Name())
 				elems[fieldKey] = l.stringStatic(f.Name())
-				elems[fieldOffset] = &Const{Typ: UintType, Bits: uint64(types.Offsetsof(u)[i])}
+				elems[fieldOffset] = &Const{Typ: l.UintType, Bits: uint64(l.Offsetsof(u)[i])}
 				elems[fieldTyp] = l.partOf(f.Type())
 				break
 			}

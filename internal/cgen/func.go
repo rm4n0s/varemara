@@ -109,14 +109,14 @@ func (g *generator) function(f *lower.Func) {
 	// A C compiler warns about what is never read; the program may well
 	// have a parameter it does not use and a result it drops.
 	for _, p := range f.Params {
-		if !read[p] || lower.Sizeof(p.Type) == 0 || pointsToNothing(p.Type) {
+		if !read[p] || lower.Empty(p.Type) || pointsToNothing(p.Type) {
 			g.linef("(void)%s;", g.locals[p])
 		}
 	}
 	for _, l := range f.Locals {
 		// Nothing is stored in a local without a size, so C sees no
 		// use of it at all.
-		if !read[l] || lower.Sizeof(l.Type) == 0 {
+		if !read[l] || lower.Empty(l.Type) {
 			g.linef("(void)%s;", g.locals[l])
 		}
 	}
@@ -138,7 +138,7 @@ func pointsToNothing(t lower.Type) bool {
 	}
 	switch p.Elem.(type) {
 	case *lower.Struct, *lower.Array:
-		return lower.Sizeof(p.Elem) == 0
+		return lower.Empty(p.Elem)
 	}
 	return false
 }
@@ -194,13 +194,13 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				// What has no size is not stored (stmt), so C sees
 				// neither side: m[k] = struct{}{} leaves a pointer
 				// into the map that nothing reads.
-				if lower.Sizeof(s.Dst.Type()) == 0 {
+				if lower.Empty(s.Dst.Type()) {
 					continue
 				}
 				place(s.Dst, false)
 				expr(s.Src)
 			case *lower.CallStmt:
-				if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
+				if s.Dst != nil && !lower.Empty(s.Dst.Type()) {
 					place(s.Dst, false)
 				}
 				expr(s.Fn)
@@ -244,7 +244,7 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				expr(s.until)
 				stmts(s.Body)
 			case *lower.Return:
-				if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
+				if s.Value != nil && !lower.Empty(s.Value.Type()) {
 					expr(s.Value)
 				}
 			case *lower.Panic:
@@ -298,7 +298,7 @@ func (g *generator) stmt(s lower.Stmt) {
 	g.pos = s.Pos()
 	switch s := s.(type) {
 	case *lower.Assign:
-		if lower.Sizeof(s.Dst.Type()) == 0 {
+		if lower.Empty(s.Dst.Type()) {
 			return // nothing to store
 		}
 		g.linef("%s = %s;", unwrap(g.place(s.Dst)), g.value(s.Src))
@@ -319,7 +319,7 @@ func (g *generator) stmt(s lower.Stmt) {
 		if s.Dst != nil && result != nil && !lower.Same(result, s.Dst.Type()) {
 			call = g.returned(s.Dst.Type(), result, call)
 		}
-		if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
+		if s.Dst != nil && !lower.Empty(s.Dst.Type()) {
 			call = unwrap(g.place(s.Dst)) + " = " + call
 		} else if g.strict && resultOf(s.Fn) != nil {
 			call = "(void)" + call // SC-10
@@ -378,7 +378,7 @@ func (g *generator) stmt(s lower.Stmt) {
 		g.linef("goto %s;", s.Label.Name)
 
 	case *lower.Return:
-		if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
+		if s.Value != nil && !lower.Empty(s.Value.Type()) {
 			g.linef("return %s;", g.passed(s.Value))
 		} else if s.Value != nil {
 			g.linef("return (%s)%s;", g.typeName(s.Value.Type()), g.zeroValue(s.Value.Type()))

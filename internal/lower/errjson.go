@@ -35,17 +35,17 @@ func (l *lowerer) jsonWriter() *Func {
 	if l.writeJSON != nil {
 		return l.reach(l.writeJSON)
 	}
-	params := []Type{ErrorType, InterfaceType}
+	params := []Type{ErrorType, l.InterfaceType}
 	name := ErrJSONPath + ".write"
 	symbol := symbolPrefix(ErrJSONPath) + "_write"
 	fn := l.bySymbol[symbol]
 	if fn == nil {
 		if l.hasRuntime && l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "the program asks for the JSON of an error and has no function of the package internal/errjson that writes it",
-				"function", name, "want", signatureString(l.sliceOf(types.Typ[types.Uint8]), append([]Type{ContextPtr}, params...)))
+				"function", name, "want", signatureString(l.sliceOf(types.Typ[types.Uint8]), append([]Type{l.ContextPtr}, params...)))
 		}
 		fn = &Func{Symbol: symbol, Name: name, Result: l.sliceOf(types.Typ[types.Uint8])}
-		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: l.ContextPtr})
 		for i, param := range []string{"e", "a"} {
 			fn.Params = append(fn.Params, &Local{Name: param, Type: params[i]})
 		}
@@ -59,7 +59,7 @@ func (l *lowerer) jsonWriter() *Func {
 		}
 		if !same && l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "a function of the package internal/errjson does not have the signature that the compiler calls it with",
-				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(l.sliceOf(types.Typ[types.Uint8]), append([]Type{ContextPtr}, params...)))
+				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(l.sliceOf(types.Typ[types.Uint8]), append([]Type{l.ContextPtr}, params...)))
 		}
 	}
 	l.writeJSON = fn
@@ -82,12 +82,12 @@ func (l *lowerer) writeOutsideTags() {
 	}
 	wrong, want := list, Type(RawPtr)
 	if Same(list.Result, RawPtr) && len(list.Params) == 1 {
-		wrong, want = count, IntType
+		wrong, want = count, l.IntType
 	}
 	if !Same(wrong.Result, want) || len(wrong.Params) != 1 {
 		if l.err == nil {
 			l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
-				"function", wrong.Name, "have", signatureString(wrong.Result, paramTypes(wrong.Params)), "want", signatureString(want, []Type{ContextPtr}))
+				"function", wrong.Name, "have", signatureString(wrong.Result, paramTypes(wrong.Params)), "want", signatureString(want, []Type{l.ContextPtr}))
 		}
 		return
 	}
@@ -135,11 +135,11 @@ func (l *lowerer) writeOutsideTags() {
 			Symbol:   l.unique(symbolPrefix(path)+"_"+strings.ReplaceAll(owner, ".", "_")+"_"+t.Name()+"_outside", "the function of a tag from outside"),
 			Type:     desc,
 			ReadOnly: true,
-			Init:     &StaticList{Typ: desc, Elems: []Static{l.stringStatic(owner), l.stringStatic(path), nil, intConst(outsideLine)}},
+			Init:     &StaticList{Typ: desc, Elems: []Static{l.stringStatic(owner), l.stringStatic(path), nil, l.intConst(outsideLine)}},
 		}
 		l.prog.Globals = append(l.prog.Globals, fn)
 		elems[i] = &StaticList{Typ: st, Elems: []Static{
-			&GlobalAddr{Global: l.tagGlobal(t)}, l.stringStatic(lost), nil, intConst(outsideLine), &GlobalAddr{Global: fn},
+			&GlobalAddr{Global: l.tagGlobal(t)}, l.stringStatic(lost), nil, l.intConst(outsideLine), &GlobalAddr{Global: fn},
 		}}
 	}
 	g := &Global{
@@ -151,5 +151,5 @@ func (l *lowerer) writeOutsideTags() {
 	l.prog.Globals = append(l.prog.Globals, g)
 	list.Locals, count.Locals = nil, nil
 	list.Body = []Stmt{&Return{At: list.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
-	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(tags)))}}
+	count.Body = []Stmt{&Return{At: count.Pos, Value: l.intConst(int64(len(tags)))}}
 }

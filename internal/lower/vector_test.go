@@ -27,8 +27,8 @@ func TestVecTypes(t *testing.T) {
 		vec := &lower.Vec{Elem: kinds[v.Elem().Name()], N: v.Len()}
 		st := &lower.Struct{Name: "v", Vec: vec, Fields: []lower.Field{{Name: "v", Type: &lower.Array{Len: int64(vec.N), Elem: vec.Elem}}}}
 		for _, typ := range []lower.Type{vec, st} {
-			if size, align := lower.Sizeof(typ), lower.Alignof(typ); size != types.Sizeof(v) || align != types.Alignof(v) {
-				t.Errorf("%s: %T has the size %d and the alignment %d, want %d", v, typ, size, align, types.Sizeof(v))
+			if size, align := lower.Sizeof(typ), lower.Alignof(typ); size != types.Sizes64.Sizeof(v) || align != types.Sizes64.Alignof(v) {
+				t.Errorf("%s: %T has the size %d and the alignment %d, want %d", v, typ, size, align, types.Sizes64.Sizeof(v))
 			}
 		}
 		if !lower.Same(vec, &lower.Vec{Elem: vec.Elem, N: vec.N}) || lower.Same(vec, st) {

@@ -19,6 +19,10 @@ import (
 // fileHead is the first line of a file, with the version of the format.
 const fileHead = "varemara lowered 2"
 
+// wordLine is the second line of the file of a program for a word of 32 bits. A
+// file without it is for one of 64 bits.
+const wordLine = "word 32"
+
 // The words that stand for a type; a struct with such a name is quoted.
 var typeWords = map[string]Type{
 	"int8": Int8Type, "int16": Int16Type, "int32": Int32Type, "int64": Int64Type,
@@ -63,6 +67,7 @@ type fileWriter struct {
 	files   map[string]int // the numbers of the source files, from 1
 	file    string         // the file of the function that is written
 	depth   int
+	words   *Layout
 	missing string // the first part of the program that the format does not have
 }
 
@@ -130,6 +135,10 @@ func isWord(c byte) bool {
 
 func (f *fileWriter) program(p *Program) {
 	f.line(fileHead)
+	f.words = p.Words()
+	if f.words != Layout64 {
+		f.line(wordLine)
+	}
 	if p.Origin.Target != "" {
 		f.line("target ", strconv.QuoteToASCII(p.Origin.Target))
 	}
@@ -216,7 +225,7 @@ func roles(p *Program) []role {
 }
 
 func (f *fileWriter) structType(t *Struct) {
-	f.begin("type ", f.typeOf(t), " size ", itoa(Sizeof(t)), " align ", itoa(Alignof(t)))
+	f.begin("type ", f.typeOf(t), " size ", itoa(f.words.SizeOf(t)), " align ", itoa(f.words.AlignOf(t)))
 	if t.Builtin {
 		f.put(" builtin")
 	}
@@ -236,7 +245,7 @@ func (f *fileWriter) structType(t *Struct) {
 	f.put(" {\n")
 	f.depth++
 	for i, field := range t.Fields {
-		f.line(name(field.Name), " ", f.typeOf(field.Type), " at ", itoa(Offsetof(t, i)))
+		f.line(name(field.Name), " ", f.typeOf(field.Type), " at ", itoa(f.words.OffsetOf(t, i)))
 	}
 	f.depth--
 	f.line("}")

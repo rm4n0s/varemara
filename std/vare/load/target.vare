@@ -3,6 +3,7 @@ package load
 import (
 	"mem"
 	"strings"
+	"vare/types"
 )
 
 // What a program is built for (SPEC §23.1): the port of internal/build/target.go for what the
@@ -31,6 +32,14 @@ type Target struct {
 
 	Tags []string // the words of -tags, which are true in the lines //vare:build (SPEC §24.4)
 	Test bool     // the program is the one of "varemara test"
+}
+
+// Sizes returns the sizes that the types have on the processor of the target (SPEC §21).
+func (t Target) Sizes() types.Sizes {
+	if t.Processor == "wasm32" {
+		return types.Sizes32
+	}
+	return types.Sizes64
 }
 
 // hasSystem reports whether the ending of a file name is for the system of the target (SPEC

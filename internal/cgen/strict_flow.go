@@ -59,7 +59,7 @@ func strictFunc(f *lower.Func, rules rewrite.Table) *lower.Func {
 	}
 	w.last = last
 	w.single = len(returns) == 1 && returns[0].ret == last
-	hasResult := f.Result != nil && lower.Sizeof(f.Result) != 0
+	hasResult := f.Result != nil && !lower.Empty(f.Result)
 
 	var tail []lower.Stmt // what all the ways out do last
 	var value lower.Expr  // the value of the one Return
@@ -460,11 +460,11 @@ func isPop(s lower.Stmt) bool {
 	if !ok {
 		return false
 	}
-	deref, ok := field.X.(*lower.Deref)
-	if !ok || !lower.Same(deref.Ptr.Type(), lower.ContextPtr) {
+	if _, ok := field.X.(*lower.Deref); !ok {
 		return false
 	}
-	return lower.ContextType.Fields[field.Index].Name == "route"
+	ctx, ok := field.X.Type().(*lower.Struct)
+	return ok && (ctx == lower.Layout64.ContextType || ctx == lower.Layout32.ContextType) && ctx.Fields[field.Index].Name == "route"
 }
 
 // settled reports whether the value of a Return is the same before and after

@@ -38,8 +38,8 @@ func (l *lowerer) mapTypeStruct() *Struct {
 		return l.mapType
 	}
 	st := &Struct{Name: l.unique(RuntimePath+"_MapType", "the description of a map type"), Fields: []Field{
-		{"Key", RawPtr}, {"KeySize", UintType}, {"ElemSize", UintType}, {"EntrySize", UintType},
-		{"KeyOffset", UintType}, {"ElemOffset", UintType}, {"Align", UintType},
+		{"Key", RawPtr}, {"KeySize", l.UintType}, {"ElemSize", l.UintType}, {"EntrySize", l.UintType},
+		{"KeyOffset", l.UintType}, {"ElemOffset", l.UintType}, {"Align", l.UintType},
 	}}
 	l.prog.Types = append(l.prog.Types, st)
 	l.mapType = st
@@ -50,17 +50,17 @@ func (l *lowerer) mapTypeStruct() *Struct {
 // keys of the type key and values of the type elem start, how many bytes
 // an entry has and what its address is a multiple of. An entry starts
 // with its sequence number, a uint64.
-func MapEntry(key, elem Type) (keyOffset, elemOffset, size, align int64) {
+func (z *Layout) MapEntry(key, elem Type) (keyOffset, elemOffset, size, align int64) {
 	up := func(n, to int64) int64 { return (n + to - 1) / to * to }
 	align = 8
-	for _, a := range []int64{Alignof(key), Alignof(elem)} {
+	for _, a := range []int64{z.AlignOf(key), z.AlignOf(elem)} {
 		if a > align {
 			align = a
 		}
 	}
-	keyOffset = up(8, Alignof(key))
-	elemOffset = up(keyOffset+Sizeof(key), Alignof(elem))
-	size = up(elemOffset+Sizeof(elem), align)
+	keyOffset = up(8, z.AlignOf(key))
+	elemOffset = up(keyOffset+z.SizeOf(key), z.AlignOf(elem))
+	size = up(elemOffset+z.SizeOf(elem), align)
 	return keyOffset, elemOffset, size, align
 }
 
@@ -81,15 +81,15 @@ func (l *lowerer) mapDescOf(t *types.Map) *mapDesc {
 		l.iface.compared, l.iface.hashed = true, true
 	}
 	key, elem := l.typ(t.Key()), l.typ(t.Elem())
-	keyOffset, elemOffset, size, align := MapEntry(key, elem)
+	keyOffset, elemOffset, size, align := l.MapEntry(key, elem)
 	st := l.mapTypeStruct()
 	name := types.TypeString(t, packageName)
 	g := &Global{Symbol: l.unique("maptype", "the description of the map type "+name), Type: st, ReadOnly: true}
-	u := func(n int64) Static { return &Const{Typ: UintType, Bits: uint64(n)} }
+	u := func(n int64) Static { return &Const{Typ: l.UintType, Bits: uint64(n)} }
 	elems := make([]Static, mapFields)
 	elems[mapKey] = &GlobalAddr{Global: kd.global}
-	elems[mapKeySize] = u(Sizeof(key))
-	elems[mapElemSize] = u(Sizeof(elem))
+	elems[mapKeySize] = u(l.SizeOf(key))
+	elems[mapElemSize] = u(l.SizeOf(elem))
 	elems[mapEntrySize] = u(size)
 	elems[mapKeyOffset] = u(keyOffset)
 	elems[mapElemOffset] = u(elemOffset)
@@ -293,9 +293,9 @@ func (l *lowerer) makeMap(e *ast.CallExpr, mt *types.Map, pair bool) []Expr {
 		kinds[len(kinds)-1] = l.allocatorType()
 	}
 	ops := l.operands(e.Args[1:], kinds)
-	hint := Expr(intConst(0))
+	hint := Expr(l.intConst(0))
 	if len(rest) > 0 {
-		hint = l.toInt(ops[0])
+		hint, _ = l.asBound(ops[0])
 	}
 	var a Expr
 	if arg != nil {
@@ -307,7 +307,7 @@ func (l *lowerer) makeMap(e *ast.CallExpr, mt *types.Map, pair bool) []Expr {
 	if pair {
 		quiet.Bits = 1
 	}
-	fn := l.runtimeFunc("mapMake", RawPtr, RawPtr, InterfaceType, IntType, BoolType)
+	fn := l.runtimeFunc("mapMake", RawPtr, RawPtr, l.InterfaceType, l.IntType, BoolType)
 	m := l.callRuntime(fn, l.mapTypeAddr(mt), a, hint, quiet)
 	if pair {
 		return []Expr{m, &Binary{Op: Ne, X: m, Y: zero(RawPtr)}}
@@ -344,8 +344,8 @@ func (l *lowerer) mapLit(e *ast.CompositeLit, mt *types.Map) Expr {
 	}
 	holder := l.newLocal("map", RawPtr)
 	hp := &LocalRef{Local: holder}
-	fn := l.runtimeFunc("mapMake", RawPtr, RawPtr, InterfaceType, IntType, BoolType)
-	l.assign(hp, l.callRuntime(fn, l.mapTypeAddr(mt), &Load{X: l.contextAllocator()}, intConst(int64(len(e.Elts))), &Const{Typ: BoolType}))
+	fn := l.runtimeFunc("mapMake", RawPtr, RawPtr, l.InterfaceType, l.IntType, BoolType)
+	l.assign(hp, l.callRuntime(fn, l.mapTypeAddr(mt), &Load{X: l.contextAllocator()}, l.intConst(int64(len(e.Elts))), &Const{Typ: BoolType}))
 	if g := l.guards; g != nil && g.mayFailAfter(e.Lbrace) {
 		l.guardMemory(g, func() { l.callRuntime(l.runtimeFunc("mapFree", nil, RawPtr), &Load{X: hp}) })
 	}
@@ -384,12 +384,12 @@ func (l *lowerer) dynamicLit(e *ast.CompositeLit) Expr {
 		return zero(l.typ(l.typeOf(e)))
 	}
 	elem := l.typ(arr.Elem())
-	n := intConst(arr.Len())
+	n := l.intConst(arr.Len())
 	a := l.temp(&Load{X: l.contextAllocator()})
-	fn := l.runtimeFunc("makeSlice", RawPtr, InterfaceType, UintType, UintType, IntType, IntType)
-	p := l.callRuntime(fn, a, uintConst(Sizeof(elem)), uintConst(Alignof(elem)), n, n)
+	fn := l.runtimeFunc("makeSlice", RawPtr, l.InterfaceType, l.UintType, l.UintType, l.IntType, l.IntType)
+	p := l.callRuntime(fn, a, l.uintConst(l.SizeOf(elem)), l.uintConst(l.AlignOf(elem)), n, n)
 	if g := l.guards; g != nil && g.mayFailAfter(e.Lbrace) {
-		l.guardMemory(g, func() { l.callRuntime(l.runtimeFunc("dealloc", nil, InterfaceType, RawPtr), a, p) })
+		l.guardMemory(g, func() { l.callRuntime(l.runtimeFunc("dealloc", nil, l.InterfaceType, RawPtr), a, p) })
 	}
 	l.fillParts(&Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(arr)}, X: p, Why: WhyBlock}}, e, arr)
 	made := l.newLocal("t", l.dynamicOf(arr.Elem()))
@@ -417,7 +417,7 @@ func (l *lowerer) rangeMap(s *ast.RangeStmt, label string, mt *types.Map) {
 	pos := l.pos
 	d := l.mapDescOf(mt)
 	m := l.temp(l.expr(s.X))
-	iter := l.newLocal("iter", &Array{Len: 3, Elem: IntType})
+	iter := l.newLocal("iter", &Array{Len: 3, Elem: Int64Type})
 	ip := &LocalRef{Local: iter}
 	l.assign(ip, zero(iter.Type))
 	next := l.runtimeFunc("mapNext", RawPtr, RawPtr, RawPtr, RawPtr)
@@ -426,7 +426,7 @@ func (l *lowerer) rangeMap(s *ast.RangeStmt, label string, mt *types.Map) {
 	t := &target{name: label, loop: true, breakTo: l.newLabel()}
 	t.breakTo.Used = true
 	at := func(offset int64, typ Type, e Expr) Expr {
-		p := &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: e, Why: WhyBlock}, Y: intConst(offset)}
+		p := &Binary{Op: PtrAdd, X: &Convert{To: BytePtr, X: e, Why: WhyBlock}, Y: l.intConst(offset)}
 		return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: typ}, X: p, Why: WhyBlock}}}
 	}
 	body := l.block(func() {

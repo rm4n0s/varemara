@@ -275,9 +275,6 @@ type Checker struct {
 
 	takesAddr bool // the argument of unsafe.FuncAddr is being checked: a function with //vare:export may be named
 
-	// wordSize is the size of int, uint and uintptr in bytes.
-	wordSize int64
-
 	objMap  map[Object]*declInfo // the package-level objects
 	objList []Object             // the same, in the order of the source
 	objPath []Object             // the objects being resolved, outermost first
@@ -355,16 +352,15 @@ func (conf *Config) Check(files []*ast.File, set *scanner.Set, diags *scanner.Di
 		path = name
 	}
 	check := ptr(a, Checker{
-		conf:     conf,
-		set:      set,
-		diags:    diags,
-		pkg:      NewPackage(path, name, a),
-		info:     newInfo(),
-		files:    files,
-		wordSize: 8,
-		objMap:   make(map[Object]*declInfo, a),
-		untyped:  make(map[ast.Expr]exprInfo, a),
-		isPanic:  make(map[*ast.CallExpr]bool, a),
+		conf:    conf,
+		set:     set,
+		diags:   diags,
+		pkg:     NewPackage(path, name, a),
+		info:    newInfo(),
+		files:   files,
+		objMap:  make(map[Object]*declInfo, a),
+		untyped: make(map[ast.Expr]exprInfo, a),
+		isPanic: make(map[*ast.CallExpr]bool, a),
 
 		defaultCalls: make(map[*Func][]*Func, a),
 		lits:         make(map[*Scope]*ast.FuncLit, a),
@@ -577,7 +573,7 @@ func (check *Checker) bitsOf(t *Basic) uint {
 	case Int64, Uint64:
 		return 64
 	case Int, Uint, Uintptr:
-		return uint(check.wordSize * 8)
+		return uint(check.conf.Sizes.Word() * 8)
 	}
 	return 0
 }
