@@ -31,6 +31,9 @@ var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and eve
 // riscv64Only is arm64Only for Linux on RISC-V (native-riscv64).
 var riscv64Only = flag.Bool("riscv64-only", false, "build the test programs, and every package with tests, natively for Linux on RISC-V only (native-riscv64)")
 
+// riscv64Target is the target of native-riscv64.
+const riscv64Target = "linux/riscv64"
+
 // crossOnly reports whether the tests build natively for another processor alone,
 // and returns the targets that NativeCrossVariants gets then.
 func crossOnly() (targets []string, only bool) {
@@ -38,7 +41,7 @@ func crossOnly() (targets []string, only bool) {
 		targets = append(targets, "linux/arm64")
 	}
 	if *riscv64Only {
-		targets = append(targets, "linux/riscv64")
+		targets = append(targets, riscv64Target)
 	}
 	return targets, len(targets) > 0
 }

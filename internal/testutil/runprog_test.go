@@ -529,6 +529,34 @@ func TestSkippedOn(t *testing.T) {
 	}
 }
 
+// TestLeftOut: a program with the CPU profile is run for another processor over the
+// system calls alone, since the emulator lacks what the profile asks the C library.
+func TestLeftOut(t *testing.T) {
+	const cpu, heap = "func main() { _ = pprof.StartCPUProfile(w) }\n", "func main() { _ = pprof.WriteHeapProfile(w) }\n"
+	for _, tt := range []struct {
+		v    Variant
+		text string
+		want string // a part of the reason, "" for none
+	}{
+		{Variant{Name: "native-riscv64", Native: true, Target: riscv64Target}, cpu, ""},
+		{Variant{Name: "native-libc-riscv64", Target: riscv64Target}, cpu, "process_vm_readv"},
+		{Variant{Name: "cc-riscv64", Target: riscv64Target}, cpu, "process_vm_readv"},
+		{Variant{Name: "cc-riscv64", Target: riscv64Target}, heap, ""},
+		{Variant{Name: "gcc"}, cpu, ""},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(tt.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if parent := filepath.Dir(dir); LeftOut(t, tt.v, parent) != "" {
+			t.Errorf("%s: the directory above is left out too", tt.v.Name)
+		}
+		if got := LeftOut(t, tt.v, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s: left out for %q, want %q", tt.v.Name, got, tt.want)
+		}
+	}
+}
+
 // TestReadSkipTargets: what a file skip-targets has, and what is wrong with a line.
 func TestReadSkipTargets(t *testing.T) {
 	for _, tt := range []struct{ text, windows, riscv64, wrong string }{
@@ -565,45 +593,63 @@ func TestSkipTargetsFiles(t *testing.T) {
 	}
 }
 
-// TestCrossVariants: the test programs are built for arm64 when a sysroot or a cross compiler is named.
+// TestCrossVariants: the test programs are built for arm64 and for RISC-V when a
+// sysroot or a cross compiler for the processor is named, and the native backend has
+// the C library under its programs too then.
 func TestCrossVariants(t *testing.T) {
-	if targetWords("") == arm64Target {
-		t.Skip("this machine is the target")
-	}
-	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
-		t.Skip(err)
-	}
-	both := func(name, flags string) string {
-		return name + " " + flags + "\n" + name + "-nosimd " + flags + " -no-simd"
-	}
-	const flags = "-backend native -target linux/arm64"
-	native := both("native-arm64", flags)
-	for _, tt := range []struct{ sysroot, cc, want, native string }{
-		{"", "", "", native},
-		{"", "arm-cc", both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc"), both("native-arm64", flags+" -cc arm-cc") + "\nnative-libc-arm64 -backend native -target linux/arm64 -cc arm-cc -layer libc"},
-		{"/arm", "arm-cc", both("clang-arm64", "-backend c -target linux/arm64"), native + "\nnative-libc-arm64 -backend native -target linux/arm64 -layer libc"},
-	} {
-		t.Setenv(build.SysrootVariable, tt.sysroot)
-		t.Setenv(crossCompilerVar, tt.cc)
-		words := func(list []Variant) string {
-			var lines []string
-			for _, v := range list {
-				lines = append(lines, v.Name+" "+strings.Join(v.Flags, " "))
-			}
-			return strings.Join(lines, "\n")
+	for _, target := range []string{arm64Target, riscv64Target} {
+		if targetWords("") == target {
+			t.Skip("this machine is a target")
 		}
-		got, native := words(CrossVariants(t)), words(NativeCrossVariants(t, arm64Target))
-		if _, err := exec.LookPath("clang"); err != nil && tt.sysroot != "" {
+		if _, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath); err != nil {
+			t.Skip(err)
+		}
+	}
+	const arm64, riscv64, layer = "-backend native -target linux/arm64", "-backend native -target linux/riscv64", " -layer libc"
+	both := func(name, flags string) string {
+		return name + " " + flags + "; " + name + "-nosimd " + flags + " -no-simd"
+	}
+	nativeOf := func(cc, rv string) string { return both("native-arm64", arm64+cc) + "; native-riscv64 " + riscv64 + rv }
+	variables := []string{build.SysrootVariable, crossCompilerVar, build.SysrootVariableRISCV64, crossCompilerVarRISCV64}
+	for _, tt := range []struct {
+		values       [4]string // of the variables
+		want, native string
+	}{
+		{[4]string{}, "", nativeOf("", "")},
+		{[4]string{"", "arm-cc"}, both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc"),
+			both("native-arm64", arm64+" -cc arm-cc") + "; native-libc-arm64 " + arm64 + " -cc arm-cc" + layer + "; native-riscv64 " + riscv64},
+		{[4]string{"/arm", "arm-cc"}, both("clang-arm64", "-backend c -target linux/arm64"),
+			both("native-arm64", arm64) + "; native-libc-arm64 " + arm64 + layer + "; native-riscv64 " + riscv64},
+		{[4]string{"", "", "", "rv-cc"}, both("cc-riscv64", "-backend c -target linux/riscv64 -cc rv-cc"),
+			nativeOf("", " -cc rv-cc") + "; native-libc-riscv64 " + riscv64 + " -cc rv-cc" + layer},
+		{[4]string{"", "", "/rv", "rv-cc"}, both("clang-riscv64", "-backend c -target linux/riscv64"),
+			nativeOf("", "") + "; native-libc-riscv64 " + riscv64 + layer},
+		{[4]string{"", "arm-cc", "", "rv-cc"}, both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc") + "; " + both("cc-riscv64", "-backend c -target linux/riscv64 -cc rv-cc"),
+			both("native-arm64", arm64+" -cc arm-cc") + "; native-libc-arm64 " + arm64 + " -cc arm-cc" + layer + "; native-riscv64 " + riscv64 + " -cc rv-cc; native-libc-riscv64 " + riscv64 + " -cc rv-cc" + layer},
+	} {
+		for i, variable := range variables {
+			t.Setenv(variable, tt.values[i])
+		}
+		if got := written(NativeCrossVariants(t)); got != tt.native {
+			t.Errorf("with %q: natively %q, want %q", tt.values, got, tt.native)
+		}
+		if _, err := exec.LookPath("clang"); err != nil && tt.values[0]+tt.values[2] != "" {
 			continue
 		}
 		if other := CrossVariants(t, "linux/other"); len(other) != 0 {
 			t.Errorf("for another target there are %v", other)
 		}
-		if got != tt.want {
-			t.Errorf("with the sysroot %q and the compiler %q: %q, want %q", tt.sysroot, tt.cc, got, tt.want)
-		}
-		if native != tt.native {
-			t.Errorf("with the sysroot %q and the compiler %q natively: %q, want %q", tt.sysroot, tt.cc, native, tt.native)
+		if got := written(CrossVariants(t)); got != tt.want {
+			t.Errorf("with %q: %q, want %q", tt.values, got, tt.want)
 		}
 	}
+}
+
+// written returns the names and the flags of the variants in one line.
+func written(list []Variant) string {
+	var all []string
+	for _, v := range list {
+		all = append(all, v.Name+" "+strings.Join(v.Flags, " "))
+	}
+	return strings.Join(all, "; ")
 }

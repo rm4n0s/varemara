@@ -28,6 +28,14 @@ struct want {
 extern struct name vr_have[]; /* both end with a 0 */
 extern struct want vr_want[];
 
+/* What the relocations of the processor do: a name's address, or the place that the
+ * library lies at. */
+#ifdef __riscv
+enum { NAME = R_RISCV_64, NAME_TOO = R_RISCV_64, NAME_OF_A_CALL = R_RISCV_JUMP_SLOT, PLACE = R_RISCV_RELATIVE };
+#else
+enum { NAME = R_AARCH64_ABS64, NAME_TOO = R_AARCH64_GLOB_DAT, NAME_OF_A_CALL = R_AARCH64_JUMP_SLOT, PLACE = R_AARCH64_RELATIVE };
+#endif
+
 static void stop(const char *why, const char *what) {
 	fprintf(stderr, "load.c: %s %s\n", why, what);
 	exit(99);
@@ -76,9 +84,9 @@ __attribute__((constructor(101))) static void load(void) {
 		for (uint64_t i = 0; i < lists[l].size / sizeof *r; i++) {
 			const Elf64_Sym *s = &symbols[ELF64_R_SYM(r[i].r_info)];
 			uint64_t value = (uint64_t)base + (uint64_t)r[i].r_addend, type = ELF64_R_TYPE(r[i].r_info);
-			if (type == R_AARCH64_ABS64 || type == R_AARCH64_GLOB_DAT || type == R_AARCH64_JUMP_SLOT) {
+			if (type == NAME || type == NAME_TOO || type == NAME_OF_A_CALL) {
 				value = (uint64_t)r[i].r_addend + (s->st_shndx ? (uint64_t)base + s->st_value : have(names + s->st_name));
-			} else if (type != R_AARCH64_RELATIVE) {
+			} else if (type != PLACE) {
 				stop("a relocation that is not known in", file);
 			}
 			int writes = 0;

@@ -60,7 +60,6 @@ darwin/arm64: needs a Mac with Apple's clang
 darwin/amd64: needs a Mac with Apple's clang
 ios/arm64: needs a Mac with Xcode
 ios-simulator/arm64: needs a Mac with Xcode
-linux/riscv64: native, needs a cross compiler for a build through C, which this version does not know
 `
 	tests := []struct {
 		name  string
@@ -68,11 +67,11 @@ linux/riscv64: native, needs a cross compiler for a build through C, which this 
 		want  string
 	}{
 		{"every compiler", []string{"gcc", "clang", "aarch64-linux-gnu-gcc", "wasm-ld"},
-			"linux/amd64: native, through C (gcc, clang)\nlinux/arm64: native, through C (aarch64-linux-gnu-gcc with -cc, clang with -sysroot)\n" + others + "wasip1/wasm32: through C (clang with wasm-ld)\njs/wasm32: through C (clang with wasm-ld)\nfreestanding/amd64: native, through C (gcc, clang)\n"},
+			"linux/amd64: native, through C (gcc, clang)\nlinux/arm64: native, through C (aarch64-linux-gnu-gcc with -cc, clang with -sysroot)\n" + others + "wasip1/wasm32: through C (clang with wasm-ld)\njs/wasm32: through C (clang with wasm-ld)\nlinux/riscv64: native, through C (clang with -sysroot)\nfreestanding/amd64: native, through C (gcc, clang)\n"},
 		{"clang alone", []string{"clang"},
-			"linux/amd64: native, through C (clang)\nlinux/arm64: native, through C (clang with -sysroot)\n" + others + "wasip1/wasm32: needs clang and wasm-ld\njs/wasm32: needs clang and wasm-ld\nfreestanding/amd64: native, through C (clang)\n"},
+			"linux/amd64: native, through C (clang)\nlinux/arm64: native, through C (clang with -sysroot)\n" + others + "wasip1/wasm32: needs clang and wasm-ld\njs/wasm32: needs clang and wasm-ld\nlinux/riscv64: native, through C (clang with -sysroot)\nfreestanding/amd64: native, through C (clang)\n"},
 		{"none", nil,
-			"linux/amd64: native, needs a C compiler (gcc or clang) for a build through C\nlinux/arm64: native, needs clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C\n" + others + "wasip1/wasm32: needs clang and wasm-ld\njs/wasm32: needs clang and wasm-ld\nfreestanding/amd64: native, needs a C compiler (gcc or clang) for a build through C\n"},
+			"linux/amd64: native, needs a C compiler (gcc or clang) for a build through C\nlinux/arm64: native, needs clang, or a cross compiler (aarch64-linux-gnu-gcc) for a build through C\n" + others + "wasip1/wasm32: needs clang and wasm-ld\njs/wasm32: needs clang and wasm-ld\nlinux/riscv64: native, needs clang, or a cross compiler (riscv64-linux-gnu-gcc) for a build through C\nfreestanding/amd64: native, needs a C compiler (gcc or clang) for a build through C\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

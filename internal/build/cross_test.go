@@ -20,7 +20,8 @@ func lookIn(there ...string) func(string) (string, error) {
 	}
 }
 
-// TestCrossArgs has what each C compiler gets in every call of a build for linux/arm64.
+// TestCrossArgs has what each C compiler gets in every call of a build for linux/arm64,
+// and for RISC-V.
 // covers c: VR-3304
 func TestCrossArgs(t *testing.T) {
 	for _, tt := range []struct {
@@ -38,9 +39,13 @@ func TestCrossArgs(t *testing.T) {
 		{"a cross compiler and the variable", "aarch64-linux-gnu-gcc", "/arm", "", nil, ""},
 		{"a cross compiler and -sysroot", "aarch64-linux-gnu-gcc", "/arm", "/arm", nil, "--sysroot=/arm"},
 	} {
-		if got := strings.Join(crossArgs(tt.cc, tt.sysroot, tt.asked, lookIn(tt.there...)), " "); got != tt.want {
+		if got := strings.Join(crossArgs("aarch64-linux-gnu", tt.cc, tt.sysroot, tt.asked, lookIn(tt.there...)), " "); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
+	}
+	got := strings.Join(crossArgs("riscv64-linux-gnu", "clang", "/risc", "", lookIn("riscv64-linux-gnu-ld")), " ")
+	if want := "--target=riscv64-linux-gnu --sysroot=/risc"; got != want {
+		t.Errorf("clang with a linker for RISC-V: %q, want %q", got, want)
 	}
 }
 
@@ -98,6 +103,23 @@ func TestCompilerOfABuild(t *testing.T) {
 		if err != nil || filepath.Base(cc.Path) != "clang" || !slices.Contains(cc.Args, "--sysroot="+tt.want) || cc.Args[0] != "--target=aarch64-linux-gnu" {
 			t.Errorf("the compiler with -sysroot %q is %v, %v", tt.flag, cc, err)
 		}
+	}
+	// For RISC-V there is another variable, another name of the target, and another
+	// question to a compiler, which one for 32 bits answers with no.
+	t.Setenv(SysrootVariableRISCV64, "/risc")
+	risc := targetOf(riscvTarget, "")
+	if cc, err := (&Options{}).compiler(risc); err != nil || cc.Args[0] != "--target=riscv64-linux-gnu" || cc.Args[1] != "--sysroot=/risc" {
+		t.Errorf("the compiler for RISC-V is %v, %v", cc, err)
+	}
+	small := filepath.Join(dir, "clang-32")
+	if err := os.WriteFile(small, []byte("#!/bin/sh\nshift\nexec clang --target=riscv32-linux-gnu \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := (&Options{CC: small}).compiler(risc)
+	wantError(t, err, TagWrongCompiler, "Options.compiler.WrongCompiler")
+	t.Setenv(SysrootVariableRISCV64, "")
+	if _, err := (&Options{}).compiler(risc); err == nil || !strings.Contains(err.Error(), SysrootVariableRISCV64) {
+		t.Errorf("a build for RISC-V without a sysroot: %v", err)
 	}
 	// The variable is for that target alone, and a build for this machine does not ask it.
 	if dir := (&Options{}).sysroot(targetOf("android/arm64", "")); dir != "" {

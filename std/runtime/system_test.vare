@@ -141,17 +141,14 @@ func TestMessages(t *testing.T) {
 	}
 }
 
-// emulated reports whether the program runs in an emulator (SPEC §23.5), where the tests of
-// a CPU profile that runs are left out: QEMU has no system call process_vm_readv, with which
-// the walk reads a frame that may not be there. TestProfileARM64 of the compiler runs them
-// there with another read.
+// emulated reports whether the program runs in an emulator (SPEC §23.5).
 func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
 
-// startProfile starts a profile and reports whether it runs. In an emulator it does not,
-// and says why.
+// startProfile starts a profile and reports whether it runs. QEMU lacks
+// process_vm_readv, which most runtime layers use to read frames.
 func startProfile(t *testing.T) bool {
 	want := 0
-	if emulated() {
+	if emulated() && !profileReadsFramesInEmulator {
 		want = runtime.ProfileNoSyscall
 	}
 	e := runtime.ProfileStart(1, unsafe.FuncAddr(handler), 4096)

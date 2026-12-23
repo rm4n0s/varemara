@@ -125,8 +125,8 @@ func TestRunRISCV64(t *testing.T) {
 func TestRuntimeRISCV64(t *testing.T) {
 	command := emulatedRISCV64(t)
 	var objs []*Object
-	for _, name := range []string{"start", "sys", "thread"} {
-		src, err := os.ReadFile(filepath.Join("..", "..", "std", "runtime", name+"_sys_linux_riscv64.s"))
+	for _, name := range []string{"start_sys_linux", "sys_sys_linux", "thread_sys_linux", "call"} {
+		src, err := os.ReadFile(filepath.Join("..", "..", "std", "runtime", name+"_riscv64.s"))
 		if err != nil {
 			t.Fatal(err)
 		}

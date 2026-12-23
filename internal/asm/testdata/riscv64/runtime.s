@@ -55,6 +55,7 @@ runtime_rt0: // (ctx, argc int32, argv)
 	call testSyscall
 	call testSpawn
 	call testThread
+	call testCall
 	li a0, 42
 .bad:
 	j fail
@@ -567,7 +568,73 @@ runtime_threadMain: // (ctx, arg)
 .bad:
 	j fail
 
+// testCall calls a function through reflect with nine words and nine floats: seven
+// words are in registers behind the context, and what is left of both is on the stack in
+// the order of the words. The words of the stack are more than the registers of the
+// call, and an odd number, so the function sees whether it is aligned.
+testCall:
+	addi sp, sp, -16
+	sd ra, [sp]
+	mv s4, s1
+	la a0, one
+	la a1, frame
+	call vr_reflect_call
+	li a0, 90
+	bne s1, s4, .bad // which vr_reflect_call uses
+	ld t1, [rel frame + 40]
+	li t0, 77
+	bne t1, t0, .bad
+	li a0, 91
+	fld fa1, [rel frame + 48], t0
+	fcvt.l.d t1, fa1
+	li t0, 9
+	bne t1, t0, .bad
+	ld ra, [sp]
+	addi sp, sp, 16
+	ret
+.bad:
+	j fail
+
+// called checks what it gets, and gives 77 and the ninth float.
+called:
+	la t0, one
+	mv t1, a0
+	li a0, 92
+	bne t0, t1, .bad
+	andi t0, sp, 15
+	li a0, 93
+	bnez t0, .bad
+	li a0, 94
+	li t0, 1
+	bne a1, t0, .bad
+	li t0, 7
+	bne a7, t0, .bad
+	li a0, 95
+	ld t1, [sp]
+	li t0, 8
+	bne t0, t1, .bad
+	ld t1, [sp + 8]
+	li t0, 9
+	bne t0, t1, .bad
+	li a0, 96
+	fcvt.l.d t1, fa7
+	li t0, 8
+	bne t0, t1, .bad
+	fld fa0, [sp + 16]
+	li a0, 77
+	ret
+.bad:
+	j fail
+
 .data
+	.align 8
+frame:
+	.quad called, 0, 18, words, classes, 0, 0
+words:
+	.quad 1, 2, 3, 4, 5, 6, 7, 8, 9
+	.quad 0x3ff0000000000000, 0, 0, 0, 0, 0, 0, 0x4020000000000000, 0x4022000000000000
+classes:
+	.byte 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1
 	.align 8
 calls:
 	.quad 57, 1000, 0, 0, 0 // close

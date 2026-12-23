@@ -381,7 +381,7 @@ func profRead2(b *profBlock, addr uintptr, out *[2]uintptr) bool {
 }
 
 // ProfileWalk walks the frames of a thread as the handler does, for the registers
-// in the ucontext at uc (a ucontext_t of Linux on this processor), with the functions
+// in the ucontext at uc (a ucontext_t of Linux on the processor of the program), with the functions
 // given, which are sorted by address (ProfileFuncs gives them so), and writes the
 // addresses into pcs. It returns how many, at most the length of pcs and
 // ProfileMaxDepth. It is the function that the tests of the walk call with a

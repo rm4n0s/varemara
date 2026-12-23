@@ -79,26 +79,42 @@ func TestLibraries(t *testing.T) {
 // takes the place of the one of the system (testdata/e2e/arm64-library/load.c).
 // covers native-arm64: VR-3346 VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
 func TestLibrariesARM64(t *testing.T) {
-	cc, shared := testutil.CrossC(t, "linux/arm64")
-	runner := testutil.Runner(t, "linux/arm64")
-	flags := testutil.NativeCrossVariants(t)[0].Flags
+	testLibrariesFor(t, "linux/arm64", testutil.NativeCrossVariants(t, "linux/arm64")[:1])
+}
+
+// TestLibrariesRISCV64 is the same for Linux on RISC-V, where nothing else builds
+// them through C.
+// covers native: VR-3416
+func TestLibrariesRISCV64(t *testing.T) {
+	native, c := testutil.NativeCrossVariants(t, "linux/riscv64"), testutil.CrossVariants(t, "linux/riscv64")
+	testLibrariesFor(t, "linux/riscv64", slices.Concat(native[:min(1, len(native))], c[:min(1, len(c))]))
+}
+
+// testLibrariesFor builds the libraries for the target in the ways of the variants, and
+// runs the program of C with each in the emulator.
+func testLibrariesFor(t *testing.T, target string, ways []testutil.Variant) {
+	t.Helper()
+	cc, shared := testutil.CrossC(t, target)
+	runner := testutil.Runner(t, target)
 	compiler := testutil.BuildCompiler(t)
 	for _, dir := range []string{"34.5-tally", "34.5-start"} {
 		for _, kind := range build.LibraryKinds() {
-			t.Run(dir+"/"+kind, func(t *testing.T) {
-				t.Parallel()
-				var link func(library string) []string
-				if kind == build.LibShared && !shared {
-					link = func(library string) []string { return []string{writeTables(t, library), arm64Loader} }
-				}
-				tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, flags, nil, &other{runner, link})
-			})
+			for _, way := range ways {
+				t.Run(dir+"/"+way.Name+"/"+kind, func(t *testing.T) {
+					t.Parallel()
+					var link func(library string) []string
+					if kind == build.LibShared && !shared {
+						link = func(library string) []string { return []string{writeTables(t, library), crossLoader} }
+					}
+					tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, way.Flags, nil, &other{runner, link})
+				})
+			}
 		}
 	}
 }
 
-// arm64Loader is the loader of a shared library in a program without one.
-const arm64Loader = "../../testdata/e2e/arm64-library/load.c"
+// crossLoader is the loader of a shared library in a program without one.
+const crossLoader = "../../testdata/e2e/arm64-library/load.c"
 
 // other is what a library for another machine needs besides.
 type other struct {
@@ -121,6 +137,10 @@ func writeTables(t *testing.T, library string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	jump := "\tadrp x16, to_%[1]s\n\tldr x16, [x16, :lo12:to_%[1]s]\n\tbr x16\n"
+	if f.Machine == elf.EM_RISCV {
+		jump = "\tlla t1, to_%[1]s\n\tld t1, 0(t1)\n\tjr t1\n"
+	}
 	var have, want, text strings.Builder
 	for _, s := range symbols {
 		if s.Section == elf.SHN_UNDEF {
@@ -128,7 +148,7 @@ func writeTables(t *testing.T, library string) string {
 			continue
 		}
 		fmt.Fprintf(&want, "\t.quad %#x\nto_%s:\t.quad 0\n", s.Value, s.Name)
-		fmt.Fprintf(&text, "\t.global %s\n%[1]s:\n\tadrp x16, to_%[1]s\n\tldr x16, [x16, :lo12:to_%[1]s]\n\tbr x16\n", s.Name)
+		fmt.Fprintf(&text, "\t.global %s\n%[1]s:\n"+jump, s.Name)
 	}
 	name := filepath.Join(filepath.Dir(library), "tables.c")
 	all := "\t.text\n" + text.String() + "\t.data\n\t.balign 8\n\t.global vr_have, vr_want\nvr_have:\n" + have.String() + "\t.quad 0, 0\nvr_want:\n" + want.String() + "\t.quad 0, 0\n"

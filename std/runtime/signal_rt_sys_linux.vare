@@ -1,0 +1,60 @@
+//vare:build !riscv64
+
+package runtime
+
+import "unsafe"
+
+// The action of a signal for the layer of Linux's system calls (signal_sys_linux.vare),
+// on every processor but RISC-V. The function that the system calls when a handler
+// returns, and that a program without the C library must give it, is vr_sigreturn of
+// signal_sys_linux_amd64.s, which only a program that has signals carries.
+
+// saRestorer is a flag of struct kernel_sigaction: the system calls vr_sigreturn
+// when the handler returns.
+const saRestorer = 0x04000000
+
+// sigreturn is the function that a handler returns to: the system call
+// rt_sigreturn, in assembly.
+//
+//vare:extern vr_sigreturn
+//vare:stack 0
+func sigreturn()
+
+// A kernelAction is struct sigaction as the system call rt_sigaction takes it,
+// which is not the one of the C library.
+type kernelAction struct {
+	handler  uintptr
+	flags    uint64
+	restorer uintptr
+	mask     uint64
+}
+
+// osSigAction makes h the action of the system for the signal: 0 is the
+// default one, 1 ignoring the signal, and any other value is the address of a
+// handler, a function of C with the arguments (int, siginfo_t *, void *) that
+// runs with every signal blocked. It stores the action from before in *old when
+// that is not nil, and returns the error number of the system.
+//
+// vet:borrow old
+func osSigAction(s int32, h uintptr, old *uintptr) int {
+	var act, prev kernelAction
+	act.handler = h
+	if h > sigIgn {
+		act.flags = saSiginfo | saRestorer | saRestart
+		act.restorer = uintptr(unsafe.FuncAddr(sigreturn))
+		act.mask = ^uint64(0)
+	}
+	e := errnoOf(rawSyscall(SYS_rt_sigaction, uintptr(s), uintptr(unsafe.Pointer(&act)), uintptr(unsafe.Pointer(&prev)), 8, 0, 0))
+	if e == 0 && old != nil {
+		*old = prev.handler
+	}
+	return e
+}
+
+// osSigGet returns the action of the system for the signal, as osSigAction
+// takes it.
+func osSigGet(s int32) (uintptr, int) {
+	var prev kernelAction
+	e := errnoOf(rawSyscall(SYS_rt_sigaction, uintptr(s), 0, uintptr(unsafe.Pointer(&prev)), 8, 0, 0))
+	return prev.handler, e
+}

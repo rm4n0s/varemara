@@ -9,7 +9,6 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/std"
 )
@@ -18,7 +17,8 @@ import (
 // reflect has in it (SPEC §16.4, §24.6): the call of a function by its
 // address, for the native backend. It has no system call in it, so it is the
 // same for every layer of the runtime, and its name says the processor alone:
-// call_amd64.s, call_arm64.s. A build through C writes the call in C (internal/cgen).
+// call_amd64.s, call_arm64.s, call_riscv64.s. A build through C writes the call in C
+// (internal/cgen).
 const callFile = "call_"
 
 // haltFile is the start of the name of the file of the runtime with the instruction that stops the processor,
@@ -51,9 +51,6 @@ func askedObjects(c *Config, processor string, prog *lower.Program, isNative boo
 	for _, asked := range askedFiles {
 		if !isNative && !asked.c || !slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == asked.extern }) {
 			continue
-		}
-		if processor == asm.RISCV64 && asked.extern == lower.ReflectCallExtern {
-			return nil, errors.New(native.TagNativeNotYet, "the native backend cannot build this program yet", "construct", "reflect.Value.Call", "processor", processor)
 		}
 		full := path.Join(lower.RuntimePath, asked.file+processor+asmExt)
 		content, err := fs.ReadFile(library, full)

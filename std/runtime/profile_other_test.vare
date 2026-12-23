@@ -1,0 +1,5 @@
+//vare:build !linux || !riscv64 || !sys
+
+package runtime_test
+
+const profileReadsFramesInEmulator = false

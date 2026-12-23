@@ -206,8 +206,9 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.New(TagNotImplemented, "a library for WebAssembly is a module: -lib shared builds one", "target", opts.Target, "lib", opts.Lib)
 	}
 	freestanding := opts.Target == TargetFreestanding
-	if host := hostTarget(); target.String() != host && !freestanding && !target.isWasm() && target.String() != crossTarget && (!isNative || target.String() != riscvTarget) {
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	_, cross := crossBuilds[target.String()]
+	if host := hostTarget(); target.String() != host && !freestanding && !target.isWasm() && !cross {
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+riscvTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -247,9 +248,6 @@ func Build(opts Options) (*Result, error) {
 	if !withC && !freestanding {
 		if withC, err = usesC(pkgs); err != nil {
 			return res, err
-		}
-		if withC && opts.riscv64() {
-			return res, errors.New(TagNotImplemented, "the native backend builds no program for riscv64 yet that uses C")
 		}
 		if withC {
 			opts.Loader.Layer = LayerLibc
@@ -428,7 +426,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		if ask.nativeDone(res) {

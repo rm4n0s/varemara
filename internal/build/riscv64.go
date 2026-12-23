@@ -25,8 +25,6 @@ func (o *Options) checkRISCV64() error {
 		return errors.New(TagNotImplemented, "how much stack a program takes is not known from the native backend for riscv64 yet: ask of a build through C (-backend c)")
 	case o.Flow != "":
 		return errors.New(TagNotImplemented, "the native backend does not say where the calls and loops of a program for riscv64 are yet: leave out -flow, or build through C (-backend c)")
-	case o.Lib != "":
-		return errors.New(TagNotImplemented, "the native backend makes no library for riscv64")
 	case o.Debug:
 		return errors.New(TagNotImplemented, "the native backend writes no debug information for riscv64: leave out -debug")
 	}

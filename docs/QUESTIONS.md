@@ -8833,3 +8833,15 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **`-cpu` with a feature of x86-64 or arm64 does nothing** in a build for RISC-V, as SPEC §5.4 says of one that the target's processors do not have.
 
 **If you choose otherwise.** `copy` and `zero` are in `internal/native/riscv64/place.go`; `atOnce` there says which width an alignment allows. With 8 for all of them the code is shorter, and right as before.
+
+## 1504. The CPU profile and signals on RISC-V (2026-12-23, step 47.4)
+
+**The question.** The walk of the CPU profile reads the stack of a thread that a signal interrupted, where an address may be wrong, and asks the system for the memory (`process_vm_readv`). The emulator `qemu-riscv64-static` does not have that call, so nothing of the profile could be tested here. It also hands on no signal above 60, and it crashes when one thread takes a handler away while another sends the signal.
+
+**What I chose.**
+- **On RISC-V the walk asks with `rt_sigprocmask`** and a way of changing the mask that does not exist: the system reads the 8 bytes at the address first and refuses the way afterwards, so the error says whether the memory is there (`EINVAL`) or not (`EFAULT`). The walk reads it by itself then. This works in the emulator and on Linux, needs no right that a container may take away, and costs one call for each word in place of one for two. x86-64 and arm64 keep their call, so that none of their programs changes.
+- **Over a C library the profile calls that library's `process_vm_readv`, on RISC-V too**, since no function of a C library reads memory and says that it was not there. Linux has the call and the emulator has not (no board was here to try it), so `43.4-thread-profile` and the tests of `runtime/pprof` are left out of the variants with a C library for another processor (`leftOut` in `internal/testutil/cross.go`), and the test of the walk is for the layer of the system calls.
+- **The kernel of RISC-V has another `struct sigaction`**, without the function that a handler returns to: it brings its own. So this processor has no `vr_sigreturn`, and `osSigAction` stands in a file for it.
+- **Two things of the tests of `os/signal` are left out in an emulator** (`VAREMARA_EMULATOR`, QUESTIONS 1408): the signals 61 to 64, and `TestManyStoppersAndChannelsFromThreads`. For the second, a program with the same loop was built for x86-64: it ends well on the machine, and crashes under `qemu-x86_64-static` in the same way, at the address 0.
+
+**If you choose otherwise.** `process_vm_readv` in `std/runtime/profile_vm_sys_linux.vare` would serve RISC-V with its line `//vare:build` taken away; the profile could then only be tried on a board.

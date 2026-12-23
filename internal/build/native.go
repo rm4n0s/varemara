@@ -55,9 +55,9 @@ const threadSignalFile = "thread_signals"
 // reaches the function of C or of assembly that has the name sigreturnExtern.
 const signalFile = "signal"
 
-// sigreturnExtern is the name of the function of assembly that signalFile
-// defines (std/runtime/signal_sys_linux.vare).
-const sigreturnExtern = "vr_sigreturn"
+// signalSymbol is the function of the runtime that every program with signals has:
+// it makes a handler the action of a signal (std/runtime/signal_rt_sys_linux.vare).
+const signalSymbol = "runtime_osSigAction"
 
 // buildNative writes the executable itself (SPEC §16.4): no C compiler, no
 // assembler and no linker is started.
@@ -99,10 +99,7 @@ func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNativ
 		}
 	}
 	if alone {
-		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
-		if signals && opts.riscv64() {
-			return added, errors.New(native.TagNativeNotYet, "the native backend cannot build this program yet", "construct", "os/signal", "processor", opts.processor())
-		}
+		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Symbol == signalSymbol })
 		if added.runtime, err = runtimeObjects(&loader, opts.processor(), prog.Thread != nil, signals, res); err != nil {
 			return added, err
 		}

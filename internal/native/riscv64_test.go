@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -181,6 +184,124 @@ large:
 	out, _ := onRISCV64.run(t, command, onRISCV64.image(t, prog, check))
 	if len(out) != 8 || int64(binary.LittleEndian.Uint64(out)) != math.MinInt32 {
 		t.Errorf("the function gives % x", out)
+	}
+}
+
+// TestRISCV64Unit links an object file with C, as TestCompileUnit does for x86-64, with
+// the C compiler that VAREMARA_CC_RISCV64 names, and runs the program in the emulator:
+// each side calls the other with numbers of every kind, more of them than the registers
+// hold, and with registers whose upper bits C does not promise.
+// covers native: VR-3416
+func TestRISCV64Unit(t *testing.T) {
+	cc := os.Getenv("VAREMARA_CC_RISCV64")
+	command, ok := onRISCV64.command()
+	if cc == "" || !ok {
+		t.Skip("VAREMARA_CC_RISCV64 names no cross compiler, or there is no emulator")
+	}
+	prog := lowered(t, `package main
+
+import "unsafe"
+
+//vare:extern c_mix
+func mix(a int8, b uint16, c uint32, d int64, x float32, y float64, e uint8, f int16, g int32, h int64, i uint32, z float32) int64
+
+//vare:extern c_floats
+func floats(a, b, c, d, e, f, g, h float64, i float64, j float32, k int64) float64
+
+//vare:extern c_wide
+func wide(n int64) uint32
+
+//vare:extern c_small
+func small(n int64) int8
+
+//vare:extern c_back
+func back(f unsafe.Pointer, n int64) int64
+
+//vare:extern c_table
+func table(p *int) int
+
+//vare:export v_take
+func take(a int8, b uint16, c uint32, d uint8, e, f, g, h, i, j int8, x float32) uint32 {
+	if d != 1 {
+		return 0
+	}
+	return uint32(int64(a)+int64(b)+int64(i)+int64(j)) + c + uint32(x)
+}
+
+var numbers = [4]int{1, 2, 3, 4}
+var second = &numbers[1]
+
+func result(i int) int {
+	switch i {
+	case 0:
+		return int(mix(-1, 65535, 1<<31, -4, 1.5, 2.5, 255, -7, -8, 9, 1<<31+1, 0.5))
+	case 1:
+		return int(floats(1, 2, 3, 4, 5, 6, 7, 8, 9, 10.5, 11) * 2)
+	case 2:
+		return int(wide(1<<40 + 1<<31 + 5))
+	case 3:
+		return int(small(0x1ff))
+	case 4:
+		return int(back(unsafe.FuncAddr(take), 7))
+	case 5:
+		*second = 20
+		return table(&numbers[0]) + numbers[3]
+	}
+	return 0
+}
+`)
+	for _, f := range prog.Funcs {
+		if f.Symbol == "main_result" {
+			prog.Start = f // a symbol that C sees
+		}
+	}
+	prog.Thread = prog.Inits[0] // the same: C calls it first
+	u, err := CompileUnitWith(prog, Options{RISCV64: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	object, src, name := writeObject(t, u), filepath.Join(dir, "main.c"), filepath.Join(dir, "program")
+	if err := os.WriteFile(src, []byte(`
+#include <stdint.h>
+#include <stdio.h>
+int64_t main_result(void *ctx, int64_t i);
+void main_init(void *ctx);
+int64_t c_mix(int8_t a, uint16_t b, uint32_t c, int64_t d, float x, double y, uint8_t e, int16_t f, int32_t g, int64_t h, uint32_t i, float z) {
+	return a + b + (int64_t)c + d + (int64_t)(x * 10) + (int64_t)(y * 100) + e + f + g + h + (int64_t)i + (int64_t)(z * 1000);
+}
+double c_floats(double a, double b, double c, double d, double e, double f, double g, double h, double i, float j, int64_t k) {
+	return a + b + c + d + e + f + g + h + i + j + (double)k;
+}
+uint32_t c_wide(int64_t n) { return (uint32_t)n; }
+int8_t c_small(int64_t n) { return (int8_t)n; }
+int64_t c_table(int64_t *p) { p[3] += 10; return p[0] + p[1] + p[2] + p[3]; }
+typedef uint32_t (*taker)(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, float);
+int64_t c_back(taker f, int64_t n) { return f(0x7ff, 0x70002, 0x580000003, 1, 0, 0, 0, 0, 0x1ff, 0x20a, 2.5f) + n; }
+int main(void) {
+	void *ctx[16] = {0};
+	int64_t want[] = {-1 + 65535 + 2147483648 - 4 + 15 + 250 + 255 - 7 - 8 + 9 + 2147483649 + 500, 133, 2147483653, -1,
+		(uint32_t)(-1 + 2 + -1 + 10 + 0x80000003u + 2) + 7ll, 1 + 20 + 3 + 14 + 14};
+	main_init(ctx);
+	for (int i = 0; i < 6; i++) {
+		int64_t got = main_result(ctx, i);
+		if (got != want[i]) { printf("%d: %ld, want %ld\n", i, (long)got, (long)want[i]); return i + 1; }
+	}
+	return 42;
+}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{{"-O0", "-pie"}, {"-O2", "-no-pie"}} {
+		args := append(append([]string{"-Wall", "-fPIE", "-static"}, flags...), "-o", name, src, object)
+		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s %v: %v\n%s", cc, args, err, out)
+		}
+		cmd := exec.Command("timeout", append(append([]string{"-k", "5", "60"}, command...), name)...)
+		out, _ := cmd.CombinedOutput() // the exit code is in the state
+		if code := cmd.ProcessState.ExitCode(); code != 42 {
+			t.Errorf("%v: the program ends with %d, want 42\n%s", flags, code, out)
+		}
 	}
 }
 

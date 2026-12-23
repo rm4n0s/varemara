@@ -85,7 +85,7 @@ func uncheckedFor(v Variant, dir string) string {
 	return ""
 }
 
-// nativeLibc is the name of the variant of the native backend with the C
+// nativeLibc is the name, or the start of it, of the variant of the native backend with the C
 // library under the runtime.
 const nativeLibc = "native-libc"
 

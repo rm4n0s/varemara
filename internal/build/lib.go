@@ -217,7 +217,7 @@ func libraryObject(opts Options, work string) string {
 func arFor(target Target, look func(string) (string, error)) string {
 	names := []string{"ar", "llvm-ar"}
 	if target.String() != hostTarget() {
-		names = []string{crossTriple + "-ar", "llvm-ar", "ar"}
+		names = []string{crossBuilds[target.String()].triple + "-ar", "llvm-ar", "ar"}
 	}
 	for _, name := range names {
 		if path, err := look(name); err == nil {

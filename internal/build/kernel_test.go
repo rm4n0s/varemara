@@ -277,6 +277,9 @@ func main() {
 		t.Fatal(err)
 	}
 	for _, s := range kernelStructs {
+		if s.name == "iovec" && target.Processor == "riscv64" && target.Layer == LayerSys {
+			continue // of the CPU profile, which reads memory without it there (profile_vm_sys_linux_riscv64.vare)
+		}
 		var layout *lower.Struct
 		for _, st := range prog.Types {
 			if st.Name == lower.RuntimePath+"_"+s.name {

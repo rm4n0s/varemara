@@ -17,8 +17,7 @@ import (
 // The test programs built for another machine and run by its emulator (SPEC
 // §23.5).
 
-// The targets that the test programs are built for on another machine: arm64Target is
-// the first one of crossMachines, and riscv64Target is built for natively alone.
+// The targets of crossMachines.
 const (
 	arm64Target   = "linux/arm64"
 	riscv64Target = "linux/riscv64"
@@ -26,8 +25,12 @@ const (
 
 // crossCompilerVar is the variable of the environment with the command of a C
 // compiler for arm64Target that knows its sysroot itself, for a machine without
-// the directory that build.SysrootVariable names.
-const crossCompilerVar = "VAREMARA_CC_ARM64"
+// the directory that build.SysrootVariable names, and crossCompilerVarRISCV64 the one
+// for riscv64Target.
+const (
+	crossCompilerVar        = "VAREMARA_CC_ARM64"
+	crossCompilerVarRISCV64 = "VAREMARA_CC_RISCV64"
+)
 
 // A crossMachine is another machine that the test programs are built for.
 type crossMachine struct {
@@ -41,6 +44,7 @@ type crossMachine struct {
 // crossMachines are the machines of CrossVariants.
 var crossMachines = []crossMachine{
 	{arm64Target, "arm64", build.SysrootVariable, crossCompilerVar, "aarch64-linux-gnu"},
+	{riscv64Target, "riscv64", build.SysrootVariableRISCV64, crossCompilerVarRISCV64, "riscv64-linux-gnu"},
 }
 
 // skipTargetsFile says of a test program which systems and processors it is not
@@ -99,8 +103,10 @@ func CrossC(t testing.TB, target string) (command []string, shared bool) {
 
 // CrossVariants returns the ways in which every test program is also built for
 // another machine through C, to be run by its emulator: for each of crossMachines
-// "clang-<machine>", when its variable names a sysroot (VAREMARA_SYSROOT_ARM64),
-// or "cc-<machine>", when one names a cross compiler (VAREMARA_CC_ARM64), and one with
+// "clang-<machine>", when its variable names a sysroot (VAREMARA_SYSROOT_ARM64,
+// VAREMARA_SYSROOT_RISCV64),
+// or "cc-<machine>", when one names a cross compiler (VAREMARA_CC_ARM64,
+// VAREMARA_CC_RISCV64), and one with
 // "-nosimd" behind it for the programs with vectors (Variants). Without either, and
 // without the emulator, there is none, with a note in the log of the test. The
 // machine itself has none: Variants builds for it. With targets, only the variants
@@ -135,11 +141,12 @@ func withoutVectors(v Variant) Variant {
 
 // NativeCrossVariants returns the variants of the native backend for Linux on another
 // processor, which needs nothing but the emulator, and a C compiler for a program that
-// uses C: "native-arm64", "native-arm64-nosimd" with -no-simd, for the programs with
-// vectors, and "native-riscv64", which has no vectors. Where there is a C compiler for
-// arm64 (CrossVariants), there is "native-libc-arm64" too, with the C library under the
-// runtime. Without the emulator there is none, with a note in the log of the test. With
-// targets, only the variants for those are returned.
+// uses C: "native-arm64" and "native-riscv64", and "native-arm64-nosimd" with -no-simd,
+// for the programs with vectors, which RISC-V has none of. Where there is a C compiler
+// for the processor (CrossVariants), there are "native-libc-arm64" and
+// "native-libc-riscv64" too, with the C library under the runtime. Without the emulator
+// there is none, with a note in the log of the test. With targets, only the variants for
+// those are returned.
 func NativeCrossVariants(t testing.TB, targets ...string) []Variant {
 	t.Helper()
 	var list []Variant
@@ -153,13 +160,11 @@ func NativeCrossVariants(t testing.TB, targets ...string) []Variant {
 		}
 		name := "native-" + strings.TrimPrefix(target, "linux/")
 		v := Variant{Name: name, Flags: []string{"-backend", "native", "-target", target}, Native: true, Target: target}
-		if target == riscv64Target {
-			list = append(list, v)
-			continue
-		}
 		word, cc, _ := crossMachineOf(t, target).compiler()
 		v.Flags = append(v.Flags, cc...)
-		list = append(list, v, withoutVectors(v))
+		if list = append(list, v); target == arm64Target {
+			list = append(list, withoutVectors(v))
+		}
 		if word != "" {
 			list = append(list, Variant{Name: nativeLibc + strings.TrimPrefix(name, "native"), Flags: append(slices.Clone(v.Flags), "-layer", "libc"), Target: target})
 		}
@@ -172,9 +177,6 @@ func NativeCrossVariants(t testing.TB, targets ...string) []Variant {
 func notNativeOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	if assembly, _ := filepath.Glob(filepath.Join(dir, "*.s")); callsC(t, dir) && len(assembly) == 0 {
-		if target == riscv64Target {
-			return "the native backend builds no program that uses C for " + target + " until step 47.4"
-		}
 		if word, _, why := crossMachineOf(t, target).compiler(); word == "" {
 			return "the program uses C, and there is no C compiler for " + target + ": " + why
 		}
@@ -211,8 +213,14 @@ func LeftOut(t testing.TB, v Variant, dir string) string {
 	if v.Target == "" {
 		return ""
 	}
-	if why := SkippedOn(t, v.Target, dir); why != "" || !v.ofNative() {
+	if why := SkippedOn(t, v.Target, dir); why != "" {
 		return why
+	}
+	if strings.HasPrefix(v.Target, "linux/") && !v.Native && profiles(t, dir) { // the other variants have the C library under the runtime
+		return "the CPU profile over the C library calls process_vm_readv, which QEMU does not have"
+	}
+	if !v.ofNative() {
+		return ""
 	}
 	return notNativeOn(t, v.Target, dir)
 }
@@ -263,6 +271,23 @@ func WasmCheckedVariants(t testing.TB) []Variant {
 		list[i].Flags = append(list[i].Flags, "-backend", "c", "-checked")
 	}
 	return list
+}
+
+// profiles reports whether a file in dir itself, and not in a directory below it,
+// starts a CPU profile.
+func profiles(t testing.TB, dir string) bool {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(files, func(file string) bool {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Contains(text, []byte("StartCPUProfile("))
+	})
 }
 
 // Runner returns what starts a program that was built for the target, "" for
