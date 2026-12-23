@@ -8601,3 +8601,15 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 **What I chose.** As for `-validator`: a sysroot inside the module is in the command, with its place in the module, and one outside is not. `varemara manifest check` then takes the directory that `VAREMARA_SYSROOT_ARM64` names, and says so with the error `NoSysroot` when there is none. The files of the sysroot are files of the system, which a manifest does not list for this machine either.
 
 **If you choose otherwise.** `manifestCommand` in `cmd/varemara/manifest.go` leaves the flag out; `manifest check` could take a `-sysroot` of its own.
+
+## 1406. The instructions of arm64: where the encodings come from, and which are left out (2026-12-23, step 36.1)
+
+**The question.** Step 36.1 says to read Arm's manual for the encodings. No document outside the project folder is read, and the manual is not in it. The list of the step also leaves open which of the many names of an instruction are there.
+
+**What I chose.**
+- **The encodings were written from what is known of the instruction set, and every one is compared** with GNU `as` and `llvm-mc` (101,507 instructions), and read back by both disassemblers. Nothing rests on the table being right by itself.
+- **The names are those that a person writes:** `mov`, `cmp`, `lsl`, `cset`, `mul`, `ubfx` and the like, and beside them the instructions that they stand for, where these have a use of their own (`movz`, `subs`, `csinc`, `madd`, `extr`). `ubfm`, `sbfm` and `bfm`, whose numbers nobody writes by hand, are not there.
+- **More than the list of the step, because the backend or the runtime needs it:** `clz`, `rbit`, `rev`, the moves of fields of bits, `csel` and its relatives, `ccmp`, `adr` and `adrp`, `udf` (what `ud2` is on x86-64), the loads and stores of 128 bits, and `ldaxr` and `stlxr`, the exclusive ones that order what stands around them. **Not there:** the multiplication of floats with an addition, their rounding, minimum and maximum, and everything on vectors (step 36.7).
+- **What the processor leaves open is refused** (SPEC §22.6). GNU `as` warns of it and `llvm-mc` refuses it.
+
+**If you choose otherwise.** A form is one line of the table in `internal/native/arm64/encode.go`; the tests find it by themselves.

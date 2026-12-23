@@ -3480,3 +3480,5 @@ VR-3313	23.3	both	in force	An exported function starts with an empty context (§
 VR-3314	23.3	front	in force	The C compiler makes the library, with either backend; the layer is the C library's (§16.6). `-lib` is not for `-checked`, `-cover` and `-target freestanding/...`.
 VR-3315	23.3	both	in force	`print`, `println` and the text of a panic go to the standard error output;
 VR-3316	16.1	front	in force	`-lib static\|shared` | `build` only: a library with a header of C, and no program (§23.3)
+VR-3317	22.6	front	in force	The same holds for the instructions of arm64 (`internal/native/arm64`), where every form agrees with both assemblers, and both disassemblers read back what was meant.
+VR-3318	22.6	front	in force	A combination of registers for which the processor does not say what happens (a pair of loads into one register, a base that changes and is loaded too, an exclusive store whose status is one of its other registers) is refused.
