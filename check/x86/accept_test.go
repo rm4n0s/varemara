@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/rm4n0s/errors"
 )
 
 // TestAccepted decodes every number of an instruction with every byte behind it and
@@ -120,6 +122,25 @@ func TestNames(t *testing.T) {
 	} {
 		if test.got != test.want {
 			t.Errorf("%q, and not %q", test.got, test.want)
+		}
+	}
+}
+
+// TestRefusedBytes gives the decoder a byte that starts nothing with others behind it.
+// The error has the bytes that one instruction can have, 15 at most.
+//
+// covers native: VR-1996
+func TestRefusedBytes(t *testing.T) {
+	for _, test := range []struct{ have, want int }{{1, 1}, {14, 14}, {15, 15}, {16, 15}, {40, 15}} {
+		code := bytes.Repeat([]byte{0x06}, test.have)
+		_, err := Decode(code, 0x1000)
+		appErr, ok := errors.FromError(err)
+		if !ok || !appErr.HasRoute("Decode.NotInModel") {
+			t.Errorf("%d bytes: %v", test.have, err)
+			continue
+		}
+		if got, _ := appErr.Metadata["bytes"].([]byte); len(got) != test.want || !bytes.Equal(got, code[:test.want]) {
+			t.Errorf("of %d bytes, the error has %x", test.have, got)
 		}
 	}
 }
