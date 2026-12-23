@@ -8010,3 +8010,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **If you choose otherwise.** `sliceLit` in `internal/lower/expr.go` (`hiddenPlace`); a literal in a loop would be a dynamic array without a name that somebody must free, which is what `[dynamic]T{...}` is for. The rule is VR-3187, and the test `testdata/run/30.10-slice-literal-loop`.
 
 **Found on the way.** The example of `clear` in the guide freed a slice literal (`row := []int{1, 2, 3}` and `defer free(row)`), which `vet` reports and the address sanitizer stops; natively the free of an address of the stack went unnoticed. The `free` is gone, and the test of the documents now runs every example that frees something under the sanitizers too.
+
+## 1711. The order of the variables of a package, and a constant (2026-12-23, the review of M30)
+
+**The question.** `var v0 = initv0()`, then `var v1 = initv1()`, then `const c = "c"`, where `initv0` reads `c`: the program gave `v1` its value first. The checker takes the order from Go (`internal/types/initorder.go` is Go's algorithm: the object with the fewest things to wait for comes first, then the order of the source), and a constant was an object to wait for like a variable, so `v0` waited for `c` while `v1` waited for nothing. Go had the same mistake and repaired it (go.dev/issue/66575: all constants are taken first). The spec said nothing of the order among the variables of one package, only that they have their values before `init` runs (§6).
+
+**What I chose.** Go's rule with Go's repair, in both front ends (`internal/types` and `std/vare/types`): a constant never holds a variable back. §6 has the rule now (VR-3188): the order of the source, each variable after the variables that its value needs, itself or through the functions that it names. Any other order would make the two languages differ where a program that is moved from Go cannot see it.
+
+**If you choose otherwise.** `nodeQueue.Less` in `internal/types/initorder.go` and in `std/vare/types/initorder.vare`; the tests are `TestInitOrderConstants` (`internal/types/stmt_test.go`), three rows of `TestInitOrder` (`std/vare/types/check_test.vare`) and `testdata/run/30.10-init-order-constant`, which printed `second` before `first`.
