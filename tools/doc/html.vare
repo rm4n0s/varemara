@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 	"vare/doc"
 	"vare/load"
 	"vare/scanner"
@@ -248,9 +249,10 @@ func (k linker) link(text string) string {
 	return strings.Clone(b.String(), context.temp)
 }
 
-// isIdentStart reports whether c can start an identifier.
+// isIdentStart reports whether c can start an identifier. A byte of a character that is not ASCII
+// can: what stands in a declaration outside of a string is a letter then.
 func isIdentStart(c byte) bool {
-	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= utf8.RuneSelf
 }
 
 // isIdentChar reports whether c can be in an identifier.
