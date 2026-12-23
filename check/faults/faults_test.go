@@ -65,6 +65,28 @@ func TestAll(t *testing.T) {
 	}
 }
 
+// TestNoTarget gives code at the address 0, which is the number of an operand that
+// has none: a jump leads there, and nothing else does.
+func TestNoTarget(t *testing.T) {
+	code, err := hex.DecodeString("48c7c005000000ffd0ebf5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insts, err := x86.DecodeAll(code, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []string
+	for _, f := range All(code, 0, insts) {
+		if f.Kind == "a jump to a neighbour" {
+			list = append(list, f.Was+": "+f.Is)
+		}
+	}
+	if !slices.Equal(list, []string{"jmp 0x0: jmp 0x7"}) {
+		t.Errorf("%q", list)
+	}
+}
+
 // TestEvery takes each n-th fault, from the first one on, and stops where the
 // caller does.
 func TestEvery(t *testing.T) {

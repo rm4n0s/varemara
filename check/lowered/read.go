@@ -208,16 +208,16 @@ func (r *reader) text() string {
 	if r.err != nil {
 		return ""
 	}
-	quoted, err := strconv.QuotedPrefix(r.rest())
-	if err != nil || quoted[0] != '"' {
-		r.set(errors.New(TagUnexpectedText, "expected a text in double quotes", "line", r.at+1, "column", r.i+1, "found", r.rest()))
+	rest, s := r.rest(), ""
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err == nil {
+		s, err = strconv.Unquote(quoted)
+	}
+	if err != nil || rest[0] != '"' {
+		r.set(errors.New(TagUnexpectedText, "expected a text in double quotes", "line", r.at+1, "column", r.i+1, "found", rest))
 		return ""
 	}
 	r.i += len(quoted)
-	s, err := strconv.Unquote(quoted)
-	if err != nil {
-		r.set(errors.NewErr(TagUnexpectedText, err).SetMetadata("line", r.at+1, "column", r.i+1, "found", quoted))
-	}
 	return s
 }
 
@@ -462,10 +462,28 @@ func (r *reader) structType(n int) int {
 	return n
 }
 
+// holds says whether the struct is a part of a value of the type. The structs in
+// seen were looked at.
+func holds(t *Type, s *StructType, seen map[*StructType]bool) bool {
+	for t.Kind == Array {
+		t = t.Elem
+	}
+	if t.Kind != Struct || seen[t.Struct] {
+		return false
+	}
+	seen[t.Struct] = true
+	return t.Struct == s || slices.ContainsFunc(t.Struct.Fields, func(f Field) bool { return holds(f.Type, s, seen) })
+}
+
 // layouts works out the layout of every struct from its fields, and compares it
 // with what the file says.
 func (r *reader) layouts() error {
 	for _, s := range r.p.Types {
+		for _, f := range s.Fields {
+			if holds(f.Type, s, map[*StructType]bool{}) {
+				return errors.New(TagWrongLayout, "a struct is a part of itself", "type", s.Name, "field", f.Name)
+			}
+		}
 		size, align := int64(0), int64(1)
 		if s.Vector != nil {
 			align = s.Vector.Size()
@@ -475,7 +493,7 @@ func (r *reader) layouts() error {
 			if s.Packed {
 				a = 1
 			}
-			if a == 0 {
+			if a == 0 { // its struct comes later, and the file does not say one
 				return errors.New(TagWrongLayout, "a field has no alignment", "type", s.Name, "field", f.Name)
 			}
 			align = max(align, a)

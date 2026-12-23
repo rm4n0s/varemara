@@ -52,9 +52,6 @@ func every(nth int, code []byte, addr uint64, insts []x86.Inst, yield func(Fault
 		add := func(kind string, change func(b []byte)) {
 			b := slices.Clone(old)
 			change(b)
-			if slices.Equal(b, old) {
-				return
-			}
 			now, err := x86.DecodeAll(b, inst.Addr)
 			if err != nil || kind != "taken out" && len(now) != 1 || now[0].String() == inst.String() {
 				return
@@ -157,10 +154,10 @@ func one(inst *x86.Inst, old []byte, add func(kind string, change func(b []byte)
 }
 
 // opcodeInside says whether a part of the operation stands in the byte that
-// names the operands.
+// names the operands, and another one there is an instruction too.
 func opcodeInside(op byte) bool {
 	switch op {
-	case 0x81, 0x83, 0xc6, 0xc7, 0xd1, 0xd3, 0xf7, 0xff:
+	case 0x81, 0x83, 0xd1, 0xd3, 0xf7:
 		return true
 	}
 	return false
