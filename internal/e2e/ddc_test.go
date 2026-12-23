@@ -64,10 +64,12 @@ func TestTwoToolchains(t *testing.T) {
 	if second != "" {
 		args = append(args, second)
 	}
-	text, err := exec.Command("timeout", args...).CombinedOutput()
+	cmd := exec.Command("timeout", args...)
+	text, err := cmd.CombinedOutput()
 	out := string(text)
-	if err != nil {
-		t.Fatalf("ddc.sh: %v\n%s", err, out)
+	// Without a second toolchain nothing differs, and the work was not done.
+	if code := cmd.ProcessState.ExitCode(); second != "" && code != 0 || second == "" && code != 77 {
+		t.Fatalf("ddc.sh: exit code %d (%v)\n%s", code, err, out)
 	}
 	t.Log("\n" + out)
 	sums := regexp.MustCompile(`(?m)^compiler (A|B|A without Go's optimizer): (go\S+)(?: -gcflags=all=-N -l)?, sha256 ([0-9a-f]{64})$`).FindAllStringSubmatch(out, -1)
@@ -154,7 +156,7 @@ exit 0
 			cmd.Env = append(os.Environ(), "VAREMARA_DDC_A="+compiler, "VAREMARA_DDC_PLAIN="+wrong, "CASE="+tt.how)
 			text, err := cmd.CombinedOutput()
 			code := cmd.ProcessState.ExitCode()
-			want := 0
+			want := 77 // there is one toolchain
 			if tt.different > 0 {
 				want = 1
 			}

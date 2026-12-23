@@ -8464,3 +8464,21 @@ A debugger that is started somewhere else than in the directory of the module no
 - **An entry may name a mistake whose fix is not published yet**, with the number that the plan has for the version.
 
 **If you choose otherwise.** `docs/qualification/KNOWN-ISSUES.md` says at its head what is in it; `issuesOf` in `docs/known_issues_test.go` says what an entry has.
+
+## 1310. What `scripts/evidence.sh` runs, and what its test runs of it (2026-12-23, step 33.3)
+
+**The question.** The step says that a test runs the script with `-quick`, and that `trace.sh`, `coverage.sh` and `profile-std.sh` have no short form and "run as always". The first two run every test of the repository, and the test of the script is one of them: it would start itself, and without that it would make `go test ./...` three times as long. The step also puts `trace.sh` before `coverage.sh`, wants "not done" for a Go test "whose every subtest was skipped", and names tests of M31 that this branch does not have.
+
+**What I chose.**
+- **The test runs three things.** `TestEvidenceScript` runs the script over a small table of its own (`EVIDENCE_TEST_TABLE`), with a line for each way that a check can end: it takes a minute and shows everything that the script decides. `TestEvidenceTable` reads the real table in its three ways and looks whether every script, file and test that it names is there. `TestEvidenceQuick` runs four real checks with `-quick`, one of them made to fail and one without its tool. What the other lines start is what `go test ./...` runs under the names of those tests anyway. A run of every line but `coverage` and `trace` with `-quick` is in the proof.
+- **The script does not run its own test**: it sets `VAREMARA_EVIDENCE`, and `TestEvidenceQuick` is skipped then. The two others run, so the rules have their tests in `trace` too.
+- **`coverage` before `trace`**: `coverage.sh -json` keeps what the tests said, which `trace.sh -from` reads (step 27.7 made them so). That saves a run of every test, which is hours.
+- **A case that was skipped in a check that passed is told too**, in the part "Not done", with its reason. The step asks for this only when all of them were skipped, and SPEC §22.1 says that what did not run never counts as passed.
+- **A line says what it needs**, a tool or a file. That gives the reason for the lines whose script or test comes with M30.9 or M31, and for a tool that a Go program needs (`golangci-lint`).
+- **`strict-c.sh` fails when a run differed.** It printed the number and ended with 0.
+- **`ddc.sh` with one toolchain ends with 77** when nothing differed: what the check is for was not done.
+- **Two more lines** than the step has: `strict-rules` (`TestStrictC` and `TestCheckedC`, which `strict-c.sh` does not run) and `validation` (the numbers of `VALIDATION.md`), beside `checked`, which runs the programs.
+- **`-only`, `-o` and `-list`** are not in the step. A check that `-only` leaves out counts as not done.
+- **A directory that is there is not written over**, and that of `-quick`, of `-full` and of a tree with changes has that in its name.
+
+**If you choose otherwise.** The table is at the head of `scripts/evidence.sh`, and `internal/e2e/evidencescript_test.go` has the names of the checks that the test runs.

@@ -27,8 +27,9 @@
 # to take in place of the ones that the script would build, for its test.
 #
 # The exit code is 0 when nothing differs, 1 when a file does, or when one of the
-# compilers builds a program and another does not, and 2 when the script could not
-# do its work.
+# compilers builds a program and another does not, 2 when the script could not do its
+# work, and 77 when nothing differs and there was no second toolchain: what was asked
+# for was not done.
 set -euo pipefail
 
 usage() {
@@ -164,3 +165,4 @@ if [ -z "$goB" ]; then
     echo "no second Go toolchain (set VAREMARA_GO2): only the build without Go's optimizer was compared"
 fi
 [ "$different" = 0 ] && [ "$refuses" = 0 ] || exit 1
+[ -n "$goB" ] || exit 77

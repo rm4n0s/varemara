@@ -33,5 +33,8 @@ reference/
 # The releases that scripts/release.sh builds
 /release/
 
+# What scripts/evidence.sh writes
+/evidence/
+
 # env file
 .env

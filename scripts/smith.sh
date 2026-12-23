@@ -10,7 +10,8 @@
 # reference. A program that a way refuses, that prints something else there or ends
 # with another code, or that runs longer than -timeout seconds (20), is kept in a
 # directory of DIR with what the reference and that way did. The last line has the
-# counts; the exit code is 1 when a program was kept, and 2 for a wrong flag.
+# counts; the exit code is 1 when a program was kept, 2 for a wrong flag, and 77 when
+# a way needs a C compiler that is not installed.
 #
 # VAREMARA names the compiler, with varecheck beside it; without it those of this
 # tree are built. A build takes up to a gigabyte: -jobs is half of the processors
@@ -92,6 +93,12 @@ while read -r name rest; do
 	fi
 done <"$root/scripts/smith-ways.txt"
 if [ ${#names[@]} -eq 0 ]; then usage; fi
+for cc in gcc clang; do
+	if [[ " ${flags[*]} " == *" -cc $cc "* ]] && ! command -v "$cc" >/dev/null; then
+		echo "smith.sh: $cc is not installed (-ways names the ways to take)" >&2
+		exit 77
+	fi
+done
 
 # try <seed> <flags of varesmith...>: builds and runs one program in every way, and
 # prints what came of it.

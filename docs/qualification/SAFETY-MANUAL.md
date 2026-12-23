@@ -83,9 +83,9 @@ git checkout v<version>
 scripts/evidence.sh
 ```
 
-It runs every check of section 3 and writes a directory `evidence/<version>-<commit>/` with what each printed, the versions of the tools, and `SUMMARY.md`: a row for each check that **passed**, **failed** or was **not done**, those that were not done first, each with the reason. A check that needs a tool which is not there is not done. It never counts as passed, and it is for you to say whether you need it. [`README.md`](README.md) describes each document and the command that makes it.
+It runs every check of section 3 and writes a directory `evidence/<version>-<commit>/` with what each printed, the versions of the tools, and `SUMMARY.md`: a row for each check that **passed**, **failed** or was **not done**, those that were not done first, each with the reason. A check that needs a tool which is not there is not done. It never counts as passed, and it is for you to say whether you need it. The same holds for a case that a test left out: the check passes with the others, and the first part of the summary names it. [`README.md`](README.md) describes each document and the command that makes it.
 
-It takes hours. `-full` runs the long ones at their full length, and `-quick` is for a look at whether everything runs: its result is no evidence.
+It takes hours, and with `-full`, which runs the long ones at their full length, days; `-quick` is for a look at whether everything runs: its result is no evidence.
 
 ## 7. Reporting a mistake
 

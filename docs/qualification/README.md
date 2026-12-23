@@ -2,23 +2,46 @@
 
 The documents of SPEC §22. Nothing here makes the compiler qualified or certified (SPEC §22.1): each document says what was checked, by which test or tool, and what was not. Every number and every list in this directory is written by a command; what is typed by hand is a reason.
 
-| Document | What it is | The command that writes it again |
-|---|---|---|
-| `requirements.tsv` | the rules of `docs/SPEC.md` and the packages of the library with their identifiers (SPEC §22.2) | `go run ./cmd/reqtrace list` |
-| `open.tsv` | the rules in force that have no test yet for a backend that they need, each with the reason (SPEC §22.2) | by hand; `scripts/trace.sh` fails for a line whose rule has a test |
-| `TRACE.md` | each rule with the tests that cover it with the front end, the native backend and the C backend | `scripts/trace.sh` |
-| `coverage-floor.tsv` | the least share of the statements of each package of the compiler that the tests run, and of the statements, decisions and conditions of each package of the library that its tests reach (SPEC §22.3) | `scripts/coverage.sh -write-floors`, `scripts/coverage-std.sh -write-floors` |
+| Document | What it is | The command that writes it again | Step |
+|---|---|---|---|
+| `requirements.tsv` | the rules of `docs/SPEC.md` and the packages of the library with their identifiers (SPEC §22.2) | `go run ./cmd/reqtrace list` | 27.1 |
+| `open.tsv` | the rules in force that have no test yet for a backend that they need, each with the reason (SPEC §22.2) | by hand; `scripts/trace.sh` fails for a line whose rule has a test | 27.4 |
+| `TRACE.md` | each rule with the tests that cover it with the front end, the native backend and the C backend | `scripts/trace.sh` | 27.4 |
+| `coverage-floor.tsv` | the least share of the statements of each package of the compiler that the tests run, and of the statements, decisions and conditions of each package of the library that its tests reach (SPEC §22.3) | `scripts/coverage.sh -write-floors`, `scripts/coverage-std.sh -write-floors` | 27.7, 27.11 |
 | `uncovered.tsv` | every statement, decision, case and condition of the package `runtime` that no test covers, each with the reason (SPEC §22.8) | `scripts/coverage-runtime.sh -write`; the reasons by hand |
-| `strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules SC-1 to SC-12 of strict C with the test or the flag that checks each, and the places where the C does not keep one, with the reasons (SPEC §22.11) | by hand; `TestStrictC` of `internal/e2e` and `scripts/strict-c.sh` compare them with the C |
-| `LOWERED.md` | the file format of the lowered form, which `-checked` leaves beside the program (SPEC §22.4) | by hand; `TestLoweredDocument` of `internal/lower` compares it with the writer |
-| `SHAPES-native.md`, `SHAPES-c.md` | every shape of code that the two backends write in the checked mode (SPEC §22.4) | by hand; `TestShapes` of `internal/native/amd64` and of `internal/cgen` compile each block of them |
+| `strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules SC-1 to SC-12 of strict C with the test or the flag that checks each, and the places where the C does not keep one, with the reasons (SPEC §22.11) | by hand; `TestStrictC` of `internal/e2e` and `scripts/strict-c.sh` compare them with the C | 28.1 |
+| `LOWERED.md` | the file format of the lowered form, which `-checked` leaves beside the program (SPEC §22.4) | by hand; `TestLoweredDocument` of `internal/lower` compares it with the writer | 29.1 |
+| `SHAPES-native.md`, `SHAPES-c.md` | every shape of code that the two backends write in the checked mode (SPEC §22.4) | by hand; `TestShapes` of `internal/native/amd64` and of `internal/cgen` compile each block of them | 29.2, 29.3 |
 | `FLOW.md` | the format of the file of `-flow`, for a tool that works out times (SPEC §22.9) | by hand; `TestFlowDocument` of `internal/build` compares its fields with the writer |
-| `REWRITES.md` | every rule that replaces one operation by another, its proof and the places that use it (SPEC §22.6) | by hand; `TestEveryRuleHasItsProof` of `internal/rewrite` compares it with the table |
-| `MUTATION.md` | how many changes of the code of each backend package the tests notice, the floors, and the changes that no program can show, with the reasons (SPEC §22.7) | `scripts/mutants.sh <package> -record`; the reasons by hand |
+| `REWRITES.md` | every rule that replaces one operation by another, its proof and the places that use it (SPEC §22.6) | by hand; `TestEveryRuleHasItsProof` of `internal/rewrite` compares it with the table | 29.5 |
+| `VALIDATION.md` | what the validator shows of a build with `-checked`, what it does not, and the numbers for the programs of this repository (SPEC §22.5) | the numbers from `scripts/validation.sh`; the rest by hand | 30.3, 30.9 |
+| `MUTATION.md` | how many changes of the code of each backend package the tests notice, the floors, and the changes that no program can show, with the reasons (SPEC §22.7) | `scripts/mutants.sh <package> -record`; the reasons by hand | 29.10 |
 | `VALIDATION.md` | what `varecheck` shows of a build, what it does not, what it takes for granted, and how much wrong code it reports (SPEC §22.5) | by hand; the numbers are from `scripts/validation.sh`, `scripts/check-faults.sh` and `scripts/mutants.sh -test`, and `TestNumbers` of `check` adds them up |
-| `KNOWN-ISSUES.md` | every known mistake that made a program do something else than the specification says, open or fixed, with the versions that had it (SPEC §22.14) | by hand; `TestKnownIssues` of `docs` reads the entries |
-| `SAFETY-MANUAL.md` | what somebody who builds software for a product has to know of the compiler and to do (SPEC §22.14) | by hand; `TestSafetyManual` of `docs` looks at what it names |
-| `claims-allowed.tsv` | the sentences that have one of the words of SPEC §22.1 and claim nothing, each with its reason | by hand: `go test ./docs -run TestClaims` lists the sentences that it lacks |
+| `KNOWN-ISSUES.md` | every known mistake that made a program do something else than the specification says, open or fixed, with the versions that had it (SPEC §22.14) | by hand; `TestKnownIssues` of `docs` reads the entries | 33.2 |
+| `SAFETY-MANUAL.md` | what somebody who builds software for a product has to know of the compiler and to do (SPEC §22.14) | by hand; `TestSafetyManual` of `docs` looks at what it names | 33.2 |
+| `claims-allowed.tsv` | the sentences that have one of the words of SPEC §22.1 and claim nothing, each with its reason | by hand: `go test ./docs -run TestClaims` lists the sentences that it lacks | 27.1 |
+
+`uncovered.tsv` (§22.8, step 31.9) and `FLOW.md` (§22.9, step 31.7) are not in this version. `scripts/evidence.sh` runs the commands of the column, and every other check of SPEC §22, and writes none of these files.
+
+## The whole evidence: `scripts/evidence.sh`
+
+```
+scripts/evidence.sh            # hours
+scripts/evidence.sh -full      # days: every random program and every change of the backends that the plan asks for
+scripts/evidence.sh -quick     # whether everything runs; no evidence
+```
+
+The script runs the checks of the table at its head, one after the other, each with a limit of time, and writes `evidence/<version>-<commit>/` (SPEC §22.14), which git does not keep:
+
+- `SUMMARY.md`: first what was **not done**, with the reason, then a row for each check: **passed**, **failed** or **not done**. Read the first part as a list of what this run says nothing about.
+- `TOOLS.txt`: the system, `varemara version -v`, the hash of the validator, and the version of each tool, or that it is not installed.
+- `<check>.txt`: the command, what it printed, its exit code and its time; `TRACE.md` as the run made it.
+
+The names of the user's directories are taken out of all of them (`~`, `.`, `<work>`).
+
+**What "not done" is.** The command ended with the exit code 77, which a script of this repository has when a tool that it needs is not installed; or a tool, a script or a test of the row is not there; or a Go test skipped all of its cases. When it skipped some, the check passes with the others, and the ones that it skipped stand in the first part. "Not done" does not make the script fail. **`trace` is the exception that follows from its rules:** a test that is skipped covers nothing, so a rule whose only test needs a missing tool is a rule without a test, and `trace` fails and names it.
+
+**What runs where.** The compiler that the evidence is about is built with `scripts/build.sh`; `smith.sh` and `coverage-std.sh` take it from `$VAREMARA`, and the tests in Go build theirs from the same source. `coverage` keeps the output of its tests, and `trace` reads it, so that every test runs once for both and once more under the race detector (`tests`). `-list` prints the table with what is missing on this machine.
 
 ## `requirements.tsv`
 
