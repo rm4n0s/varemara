@@ -29,9 +29,12 @@ func TestDeepJSON(t *testing.T) {
 			if _, err := exec.LookPath(cc); err != nil {
 				t.Skip("no " + cc)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+			// The limit is only against a program that hangs. Nearly all of the time is that
+			// of the C compiler, which took more than 280 seconds on a machine that had eight
+			// times more to do than it has processors.
+			ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "bash", "-c", `ulimit -s 8192 && exec timeout -k 5 280 "$@"`, "bash",
+			cmd := exec.CommandContext(ctx, "bash", "-c", `ulimit -s 8192 && exec timeout -k 5 880 "$@"`, "bash",
 				compiler, "test", "-sanitize", "-cc", cc, "-mem-history", "1024", "-run", "TestDeepValues", dir)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("%v\n%.2000s", err, out)
