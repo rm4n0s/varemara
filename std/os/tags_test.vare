@@ -3,6 +3,7 @@ package os
 import (
 	"io"
 	"io/fs"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -167,6 +168,26 @@ func TestEndOfFile(t *testing.T) {
 	all, err := io.ReadAll(&f, context.temp)
 	if err != nil || view(all) != fileText {
 		t.Fatalf("ReadAll = %q, %s", view(all), msg(err))
+	}
+}
+
+// TestDirEntryNumber: a file whose number is 0, as some file systems of Linux
+// give one, is an entry of its directory; ReadDir, RemoveAll and the
+// directories of a Root ask isEntry. No file system of a test gives the number.
+func TestDirEntryNumber(t *testing.T) {
+	for _, tt := range []struct {
+		d    runtime.Dirent
+		want bool
+	}{
+		{runtime.Dirent{Ino: 7, Name: "file"}, true},
+		{runtime.Dirent{Ino: 0, Name: "file"}, true},
+		{runtime.Dirent{Ino: 0, Name: "..."}, true},
+		{runtime.Dirent{Ino: 7, Name: "."}, false},
+		{runtime.Dirent{Ino: 7, Name: ".."}, false},
+	} {
+		if got := isEntry(tt.d); got != tt.want {
+			t.Errorf("isEntry(%d, %q) = %t", tt.d.Ino, tt.d.Name, got)
+		}
 	}
 }
 

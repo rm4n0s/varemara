@@ -23,6 +23,11 @@ import (
 // that the caller frees: "" when the directory itself could not be read.
 var readDirOfRoot func(f *File, n int, a mem.Allocator) (list []DirEntry, errno int, entry string)
 
+// isEntry reports whether what the system read from a directory is one of its
+// entries: "." and ".." are none. One whose file has the number 0 is an entry,
+// as in Go on Linux: some file systems (old XFS, FUSE) give a file that number.
+func isEntry(d runtime.Dirent) bool { return d.Name != "." && d.Name != ".." }
+
 // entryPath returns the path of an entry of the directory f, for the error of
 // an entry that the system would not tell about.
 //
@@ -135,10 +140,7 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 		for at := 0; at < m; {
 			d, next := runtime.DirentAt(buf[:m], at)
 			at = next
-			// When removing a directory entry, some systems set
-			// the ino to zero: such an entry is skipped, and so are
-			// "." and "..".
-			if d.Ino == 0 || d.Name == "." || d.Name == ".." {
+			if !isEntry(d) {
 				continue
 			}
 			typ, known := direntType(d.Type)
