@@ -19,6 +19,7 @@ In Go the package stands on the scheduler of goroutines: `runtime_Semacquire`, `
 |---|---|
 | `NewCond(l Locker) *Cond` | `NewCond(l, a mem.Allocator = context.allocator)`: allocates; freed with `free(c, a)`. `sync.Cond{L: &mu}` is a `Cond` too |
 | `OnceFunc(f)`, `OnceValue(f)`, `OnceValues(f)` return a closure | each takes `a mem.Allocator = context.allocator` last: the function they return is a clone (SPEC §5.2), one block of `a`, freed with `free` |
+| the function that `OnceFunc`, `OnceValue` and `OnceValues` return keeps the variables of `f` alive | it does not: `f` is held as it was given, not cloned, so what `f` uses must live until the first call has ended. `OnceValue(clone(f))` is for a function that returns the result, and the clone of `f` is freed too |
 | `(*WaitGroup).Go(f func())` starts a goroutine | `Go(f, a mem.Allocator = context.allocator)` starts a thread of the operating system. It works on a clone of `f`, as a thread of `thread.Start` does, under the route of the function that called `Go`, and gives back what `Go` took from `a` before the task is done. No memory and no thread are panics |
 | a goroutine shares the variables of its closure | a thread has its own copies of them (SPEC §12.1): what it shall change for others it gets as a pointer, and a `WaitGroup` or a `Mutex` that a thread uses is reached through its address |
 | `fatal("sync: unlock of unlocked mutex")` and the other fatal errors | `panic` with the same text |
