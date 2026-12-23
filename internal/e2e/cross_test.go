@@ -19,7 +19,7 @@ const arm64Dir = "../../testdata/e2e/arm64"
 // instruction that only some processors for arm64 have.
 // covers c: VR-3304 VR-3306 VR-0393
 func TestArm64(t *testing.T) {
-	variants := testutil.CrossVariants(t)
+	variants := testutil.CrossVariants(t, "linux/arm64")
 	if len(variants) == 0 {
 		t.Skip("no sysroot and no cross compiler for linux/arm64 is named, or there is no emulator")
 	}

@@ -214,7 +214,7 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 		}
 		t.Run(v.Name, func(t *testing.T) {
 			if v.Target != "" {
-				if why := skippedOn(t, v.Target, dir); why != "" {
+				if why := SkippedOn(t, v.Target, dir); why != "" {
 					t.Skip(why)
 				}
 				if names, _ := skipWasm(t, dir); names != nil && v.Target == build.TargetWasi {

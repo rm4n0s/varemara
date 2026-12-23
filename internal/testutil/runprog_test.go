@@ -357,7 +357,7 @@ func TestNeedCPU(t *testing.T) {
 			}
 		}
 		if tt.name == "not for this processor" {
-			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte("other: names it\n"+runtime.GOARCH+": has another one\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte("js: names it\n"+runtime.GOARCH+": has another one\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -515,6 +515,7 @@ func TestSkippedOn(t *testing.T) {
 		{"one file more for x86-64", map[string]string{"add_amd64.s": "", "add_arm64.s": "", "signal_amd64.s": ""}, ""},
 		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
 		{"a feature of x86-64, which does nothing there", map[string]string{cpuFile: "aes, pclmul\n"}, ""},
+		{"assembly for RISC-V", map[string]string{"add_riscv64.s": ""}, "assembly for riscv64 alone"},
 	} {
 		dir := t.TempDir()
 		for name, text := range tt.files {
@@ -522,8 +523,44 @@ func TestSkippedOn(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got := skippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+		if got := SkippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestReadSkipTargets: what a file skip-targets has, and what is wrong with a line.
+func TestReadSkipTargets(t *testing.T) {
+	for _, tt := range []struct{ text, windows, riscv64, wrong string }{
+		{"", "", "", ""},
+		{"windows: names /tmp\n\nriscv64:its start is assembly: for x86-64\n", "names /tmp", "its start is assembly: for x86-64", ""},
+		{"window: names /tmp\n", "", "", "\"window\" is no system and no processor"},
+		{"linux/arm64: names /tmp\n", "", "", "\"linux/arm64\" is no system and no processor"},
+		{"windows\n", "", "", "the line for windows has no reason"},
+		{"windows: a\nwindows: b\n", "", "", "two lines for windows"},
+	} {
+		reasons, wrong := readSkipTargets([]byte(tt.text))
+		if reasons["windows"] != tt.windows || reasons["riscv64"] != tt.riscv64 || (wrong == "") != (tt.wrong == "") || !strings.Contains(wrong, tt.wrong) {
+			t.Errorf("%q gives %v and %q", tt.text, reasons, wrong)
+		}
+	}
+}
+
+// TestSkipTargetsFiles reads the file skip-targets of every test program and of
+// every package with tests: a word that is no target would keep the program from
+// nothing.
+func TestSkipTargetsFiles(t *testing.T) {
+	files, err := filepath.Glob("../../testdata/*/*/" + skipTargetsFile)
+	if err != nil || len(files) < 3 {
+		t.Fatalf("%d files (%v)", len(files), err)
+	}
+	for _, file := range files {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reasons, wrong := readSkipTargets(text); wrong != "" || len(reasons) == 0 {
+			t.Errorf("%s: %d lines, %s", file, len(reasons), wrong)
 		}
 	}
 }
@@ -558,6 +595,9 @@ func TestCrossVariants(t *testing.T) {
 		got, native := words(CrossVariants(t)), words(NativeCrossVariants(t))
 		if _, err := exec.LookPath("clang"); err != nil && tt.sysroot != "" {
 			continue
+		}
+		if other := CrossVariants(t, "linux/other"); len(other) != 0 {
+			t.Errorf("for another target there are %v", other)
 		}
 		if got != tt.want {
 			t.Errorf("with the sysroot %q and the compiler %q: %q, want %q", tt.sysroot, tt.cc, got, tt.want)

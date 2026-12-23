@@ -101,6 +101,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 - `tsan` (optional, with a line of text inside) marks a program or a package of tests that starts threads: it is also built with `-sanitize-threads` and must run without a report of the thread sanitizer (step 9.6).
 - `cpu` (optional) has features of the processor, as `-cpu` takes them: without one of them the test is skipped (step 24.5).
 - `simd` (optional, with a line of text inside) marks a program with vectors: each of its builds through C (step 24.2) and the native one (step 24.7) are made once more with `-no-simd`; and on a processor with AVX2 it is built with `-cpu avx2` too, natively and with one C compiler.
+- `skip-targets` (optional) has a line for each system or processor that the program is not for, with the reason: `windows: it names /dev/null`, `riscv64: its start is assembly for x86-64` (step 34.4; read by `testutil.SkippedOn`). A program with a file of assembly for one processor, or with a feature of one in its file `cpu`, needs no line for the others.
 - A test program prints only what is the same on every run and with every backend: no addresses, no times, nothing that depends on which thread ran first. It has none of the undefined behaviour of SPEC §7.1.
 - Name: the step id and what it shows, e.g. `7.3-fail-metadata`.
 

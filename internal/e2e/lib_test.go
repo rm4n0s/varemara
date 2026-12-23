@@ -79,7 +79,7 @@ func TestLibraries(t *testing.T) {
 // takes the place of the one of the system (testdata/e2e/arm64-library/load.c).
 // covers native-arm64: VR-3346 VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-2114
 func TestLibrariesARM64(t *testing.T) {
-	cc, shared := testutil.CrossC(t)
+	cc, shared := testutil.CrossC(t, "linux/arm64")
 	runner := testutil.Runner(t, "linux/arm64")
 	flags := testutil.NativeCrossVariants(t)[0].Flags
 	compiler := testutil.BuildCompiler(t)
