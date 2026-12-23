@@ -151,7 +151,7 @@ func appendTextAny(s *handleState, v any) {
 		s.appendString(joined(string(x.Route()), ": ", x.Message))
 	case encoding.TextAppender:
 		buf := make([dynamic]byte, 0, valueBytes, context.temp)
-		defer free(buf)
+		defer runtime.GiveBackArray(&buf)
 		text, err := x.AppendText(buf)
 		if err != nil {
 			s.appendFailure(err)
@@ -168,7 +168,7 @@ func appendTextAny(s *handleState, v any) {
 			return
 		}
 		s.appendString(textOf(text))
-		free(text, context.temp)
+		runtime.GiveBack(text, context.temp)
 	default:
 		if bs, ok := byteSlice(v); ok {
 			s.buf = strconv.AppendQuote(s.buf, textOf(bs))
