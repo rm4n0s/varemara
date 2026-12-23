@@ -1,0 +1,136 @@
+// GiveBack and GiveBackArray (giveback.vare): what a function of the library
+// takes from context.temp for as long as it runs goes back.
+
+package runtime_test
+
+import (
+	"mem"
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+// covers: VR-1024
+func TestGiveBackArena(t *testing.T) {
+	arena := mem.NewArena(256)
+	defer arena.Destroy()
+	keep := make([]int, 3, arena)
+	keep[2] = 7
+	used := arena.Used()
+	for i := range 1000 {
+		s := make([]int, 10, 40, arena)
+		for k := range s {
+			if s[k] != 0 {
+				t.Fatalf("pass %d: the memory is not zero", i)
+			}
+			s[k] = i + 1
+		}
+		runtime.GiveBack(s, arena)
+
+		b := make([dynamic]string, 0, 1, arena)
+		for range 9 { // the block grows where it is, as the last one
+			b = append(b, "x")
+		}
+		runtime.GiveBackArray(&b)
+		if b != nil || len(b) != 0 || cap(b) != 0 {
+			t.Fatalf("pass %d: the array has %d of %d elements", i, len(b), cap(b))
+		}
+		b = append(b, "again") // it knows its allocator
+		runtime.GiveBackArray(&b)
+		if got := arena.Used(); got != used {
+			t.Fatalf("pass %d: the arena has %d bytes in use, want %d", i, got, used)
+		}
+	}
+	if keep[2] != 7 {
+		t.Error("a block that was not given back has changed")
+	}
+
+	// A block that is not the last one stays, and so does what lies above it.
+	below := make([]byte, 16, arena)
+	above := make([]byte, 16, arena)
+	above[15] = 9
+	runtime.GiveBack(below, arena)
+	if more := make([]byte, 64, arena); above[15] != 9 || unsafe.Pointer(&more[0]) == unsafe.Pointer(&below[0]) {
+		t.Error("a block under another one was given out again")
+	}
+
+	// Nothing is no memory.
+	runtime.GiveBack[int](nil, arena)
+	runtime.GiveBack(make([]int, 0, arena), arena)
+	runtime.GiveBack(make([]struct{}, 5, arena), arena)
+	var none [dynamic]int
+	runtime.GiveBackArray(&none)
+	runtime.GiveBackBlock(nil, 0, 1, arena)
+}
+
+// For an allocator whose Free counts, the block is freed once.
+//
+// covers: VR-0988, VR-0992
+func TestGiveBackOthers(t *testing.T) {
+	check := func(name string, a mem.Allocator) {
+		track := mem.NewTracking(a)
+		defer track.Destroy()
+		for range 20 {
+			s := make([]int64, 5, 9, track)
+			s[4] = 1
+			runtime.GiveBack(s, track)
+			b := make([dynamic]byte, 0, 3, track)
+			b = append(b, "some more bytes than three"...)
+			runtime.GiveBackArray(&b)
+			big := make([]byte, 40000, track)
+			big[39999] = 1
+			runtime.GiveBack(big, track)
+		}
+		if track.Live() != 0 || track.Bytes() != 0 || track.DoubleFrees() != 0 {
+			t.Errorf("%s: %d blocks and %d bytes are left, %d wrong frees", name, track.Live(), track.Bytes(), track.DoubleFrees())
+		}
+	}
+	check("the heap", mem.Heap())
+	check("pages", mem.Pages())
+}
+
+// A buffer before an arena, and a buffer alone: both use the memory again. (A
+// Tracking keeps its own list in them, so they are asked themselves.)
+func TestGiveBackBuffers(t *testing.T) {
+	arena := mem.NewArena(1024)
+	defer arena.Destroy()
+	var room [64]byte
+	fallback := mem.NewStackFallback(room[:], arena)
+	var buf [2048]byte
+	fixed := mem.NewFixed(buf[:])
+	for i := range 100 {
+		for _, a := range []mem.Allocator{&fallback, &fixed} {
+			for _, n := range []int{1, 60, 500} { // for the first one, 500 bytes are the arena's
+				runtime.GiveBack(make([]byte, n, a), a)
+				b := make([dynamic]byte, 0, n, a)
+				b = append(b, "some more bytes than one"...)
+				runtime.GiveBackArray(&b)
+			}
+		}
+		if arena.Used() != 0 || fixed.Used() != 0 {
+			t.Fatalf("pass %d: the arena has %d bytes in use, the buffer %d", i, arena.Used(), fixed.Used())
+		}
+	}
+}
+
+// Under an allocator that cannot make a block shorter the block is freed as
+// it is.
+func TestGiveBackWithoutResize(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	stiff := stiff{track}
+	s := make([]int, 4, &stiff)
+	runtime.GiveBack(s, &stiff)
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left, %d wrong frees", track.Live(), track.DoubleFrees())
+	}
+}
+
+type stiff struct{ back mem.Allocator }
+
+func (s *stiff) Alloc(size, align uintptr) unsafe.Pointer { return s.back.Alloc(size, align) }
+func (s *stiff) Free(p unsafe.Pointer)                    { s.back.Free(p) }
+func (s *stiff) FreeAll()                                 {}
+func (s *stiff) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}

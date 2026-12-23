@@ -324,10 +324,11 @@ func TestArena(t *testing.T) {
 		// have: this one takes the place of the real tests of the runtime
 		// (std/runtime/reflect_test.vare), whose report is not the one
 		// that this test is about.
-		"runtime/reflect_test.vare": "package runtime_test\n",
-		"runtime/profile_test.vare": "package runtime_test\n", // step 43.4: the walk of the frames of a CPU profile
-		"runtime/time_test.vare":    "package runtime_test\n", // the clock of a thread
-		"runtime/error_test.vare":   "package runtime_test\n", // the largest block of an error
+		"runtime/reflect_test.vare":  "package runtime_test\n",
+		"runtime/profile_test.vare":  "package runtime_test\n", // step 43.4: the walk of the frames of a CPU profile
+		"runtime/time_test.vare":     "package runtime_test\n", // the clock of a thread
+		"runtime/error_test.vare":    "package runtime_test\n", // the largest block of an error
+		"runtime/giveback_test.vare": "package runtime_test\n", // the memory that goes back to an arena
 		// ... and what a signal does in a process that starts.
 		"runtime/process_linux_test.vare": "package runtime_test\n",
 		"relay/relay.vare":                string(relay),
