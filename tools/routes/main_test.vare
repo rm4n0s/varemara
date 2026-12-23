@@ -554,11 +554,17 @@ func TestCollisions(t *testing.T) {
 	}
 	defer os.Unsetenv("COVERAGE_COUNTER")
 	same := strings.Concat(context.temp, dir, "/report")
+	cwd, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
 	for _, tt := range []struct {
 		args   []string
 		stderr string
 	}{
 		{[]string{"-json", same, "-html", strings.Concat(context.temp, dir, "/./report"), "testdata/mod/tree/..."}, "routes: -json and -html name one file"},
+		{[]string{"-json", "a-report", "-html", strings.Concat(context.temp, cwd, "/a-report"), "testdata/mod/tree/..."}, "routes: -json and -html name one file"},
+		{[]string{"-baseline", strings.Concat(context.temp, cwd, "/a-report"), "-json", "a-report", "testdata/mod/tree/..."}, "routes: -baseline and -json name one file"},
 		{[]string{"-html", "-", "testdata/mod/tree/..."}, "routes: -html writes a file"},
 	} {
 		code, out, errOut := call(t, tt.args...)

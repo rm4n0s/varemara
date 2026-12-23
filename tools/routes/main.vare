@@ -712,7 +712,7 @@ flags:
 		gates = append(gates, policy.Outcomes(minOutcomes))
 	}
 	conf.gates = gates[:]
-	if conf.json != "" && conf.html != "" && conf.json != "-" && filepath.Clean(conf.json, context.temp) == filepath.Clean(conf.html, context.temp) {
+	if conf.json != "" && conf.html != "" && conf.json != "-" && oneFile(conf.json, conf.html) {
 		say(stderr, strings.Concat(context.temp, "routes: -json and -html name one file: ", conf.html, "\n"))
 		return conf, nil, false
 	}
@@ -725,7 +725,7 @@ flags:
 		for _, out := range [2]struct {
 			flag, file string
 		}{{"-json", conf.json}, {"-html", conf.html}} {
-			if out.file != "" && out.file != "-" && filepath.Clean(out.file, context.temp) == filepath.Clean(conf.baseline, context.temp) {
+			if out.file != "" && out.file != "-" && oneFile(out.file, conf.baseline) {
 				say(stderr, strings.Concat(context.temp, "routes: -baseline and ", out.flag, " name one file: ", conf.baseline, "\n"))
 				return conf, nil, false
 			}
@@ -739,6 +739,16 @@ flags:
 		patterns[0] = "."
 	}
 	return conf, patterns, true
+}
+
+// oneFile reports whether the two names lead to one place from the directory of the call.
+func oneFile(a, b string) bool {
+	pa, aerr := filepath.Abs(a, context.temp)
+	pb, berr := filepath.Abs(b, context.temp)
+	same := aerr == nil && berr == nil && pa == pb
+	free(aerr)
+	free(berr)
+	return same
 }
 
 // runTests runs "varemara test -evidence file" with the flags of the call on the package in dir,
