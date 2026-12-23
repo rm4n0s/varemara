@@ -448,6 +448,7 @@ func call(name string, fn reflect.Value, args ...reflect.Value) reflect.Value ca
 	if fn.IsNil() {
 		try failed("reflect.Value.Call: call of nil function")
 	}
+	boxArgs(argv, typ, context.allocator) // the memory of the execution
 	return try safeCall(fn, argv)
 }
 

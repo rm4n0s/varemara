@@ -60,3 +60,74 @@ func TestTempGoesBack(t *testing.T) {
 		freeAll(context.temp)
 	}
 }
+
+func sameAny(x any) any { return x }
+
+func orDefault(def any, given ...any) any {
+	if len(given) == 0 || given[0] == nil {
+		return def
+	}
+	return given[0]
+}
+
+// A keeper is the data of a template whose method keeps what it is given.
+type keeper struct {
+	N    int
+	Same func(any) any
+	kept [3]any
+	next int
+}
+
+func (k *keeper) Keep(x any) string { k.kept[k.next] = x; k.next++; return "" }
+func (k *keeper) Kept(i int) any    { return k.kept[i] }
+
+// A function may return an interface that it was given, or keep it for the
+// template: the value in it lives as long as the execution, whatever the
+// functions do with context.temp.
+func TestInterfaceArgumentsLive(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	const text = `{{same 5}} {{same "a" | same}} {{default "none" .N}} {{default 7}} {{default 7 .N | printf "%v %v" 3}} ` +
+		`{{.Keep 41}}{{.Keep "b"}}{{.Keep .N}}{{wipe}}{{.Kept 0}} {{.Kept 1}} {{.Kept 2}} {{call .Same 6}} {{$x := same 8}}{{wipe}}{{$x}}`
+	funcs := FuncMap{
+		"same":    sameAny,
+		"default": orDefault,
+		"wipe": func() string { // another user of context.temp, which empties it
+			freeAll(context.temp)
+			for i := range 40 {
+				s := make([]byte, 100, context.temp)
+				s[i] = 0xAA
+			}
+			freeAll(context.temp)
+			return ""
+		},
+	}
+	defer free(funcs)
+	tmpl, err := New("x").Funcs(funcs).Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tmpl.Free()
+	k := keeper{N: 12, Same: sameAny}
+	var out strings.Builder
+	defer out.Free()
+	if err := tmpl.Execute(&out, &k); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "5 a 12 7 3 12 41 b 12 6 8"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	// An execution leaves nothing there for the arguments either.
+	freeAll(context.temp)
+	for range 100 {
+		out.Reset()
+		k.next = 0
+		if err := tmpl.Execute(&out, &k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if used := arena.Used(); used != 0 {
+		t.Errorf("%d bytes of context.temp are in use", used)
+	}
+}

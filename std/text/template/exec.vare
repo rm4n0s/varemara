@@ -149,7 +149,31 @@ func copyValue(v reflect.Value, a mem.Allocator) reflect.Value {
 	return p.Elem()
 }
 
-// valueOf is the same for the functions that are called by an execution, which
+// boxArgs puts every argument in argv of a function of the type typ that goes
+// into an interface there, a copy of it in a behind the interface. A function
+// may return an interface that it was given, or put it into the data of the
+// template, so the value must live as long as the execution: reflect would
+// copy it into context.temp.
+func boxArgs(argv []reflect.Value, typ reflect.Type, a mem.Allocator) {
+	last := typ.NumIn() - 1
+	for i, v := range argv {
+		t := typ.In(min(i, last))
+		if typ.IsVariadic() && i >= last {
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Interface || v.Kind() == reflect.Interface {
+			continue
+		}
+		if v.IsValid() && runtime.OnePointer(runtimeType(v.Type())) {
+			continue // a pointer goes into an interface as it is
+		}
+		p := reflect.New(t, a)
+		p.Elem().Set(copyValue(v, a))
+		argv[i] = p.Elem()
+	}
+}
+
+// valueOf is state.valueOf for the functions that are called by an execution, which
 // run with the memory of the execution as the allocator of their context.
 func valueOf(x any) reflect.Value {
 	return copyValue(reflect.ValueOf(x), context.allocator)
@@ -1038,6 +1062,7 @@ func (s *state) evalCall(dot, fun reflect.Value, isBuiltin bool, node parse.Node
 	if fillAllocator {
 		argv = appendValue(argv, s.valueOf(s.arena.Allocator()), s.arena.Allocator())
 	}
+	boxArgs(argv, fun.Type(), s.arena.Allocator())
 	out, err := fun.Call(argv, s.arena.Allocator())
 	// If we have an error that is not nil, stop execution and return that
 	// error to the caller.
