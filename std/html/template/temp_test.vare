@@ -1,0 +1,42 @@
+package template
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The text of a file that is parsed is memory of context.temp only as long as it
+// is needed.
+func TestParseFilesGivesItsMemoryBack(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	for range 100 {
+		tmpl, err := ParseFiles("testdata/file1.tmpl", "testdata/file2.tmpl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("%d bytes of context.temp are in use", used)
+		}
+		// The template kept nothing of that text, which is overwritten here.
+		over := make([]byte, 2000, context.temp)
+		for i := range over {
+			over[i] = 0xAA
+		}
+		var out strings.Builder
+		if err := tmpl.ExecuteTemplate(&out, "nested", "a & b"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tmpl.ExecuteTemplate(&out, "x", nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != "a &amp; bTEXT" {
+			t.Fatalf("got %q", got)
+		}
+		out.Free()
+		tmpl.Free()
+		freeAll(context.temp)
+	}
+}

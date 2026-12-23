@@ -126,13 +126,6 @@ func bytesOf(s string) []byte {
 	return *(*[]byte)(unsafe.Pointer(&h))
 }
 
-func view(b []byte) string {
-	if len(b) == 0 {
-		return ""
-	}
-	return unsafe.String(&b[0], len(b))
-}
-
 // The tests: each function with vectors against Go's loop on the same text.
 // The two give the same string for every input, so these look at the inputs
 // that can tell them apart: every byte at every place of texts of the lengths

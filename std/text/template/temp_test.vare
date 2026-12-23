@@ -1,0 +1,62 @@
+package template
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The text that a builtin escapes and the text of a file that is parsed are
+// memory of context.temp only as long as they are needed.
+func TestTempGoesBack(t *testing.T) {
+	text := strings.Repeat("<some & text>", 500)
+	defer strings.Free(text)
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	for range 100 {
+		for _, s := range []string{HTMLEscaper(text), JSEscaper(text), URLQueryEscaper(text)} {
+			if s == "" {
+				t.Fatal("no text")
+			}
+			strings.Free(s)
+		}
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("the escapers left %d bytes of context.temp in use", used)
+		}
+		// Several arguments are formatted first. That text goes back, and the copies of
+		// their values, 16 bytes each, stay.
+		for _, s := range []string{HTMLEscaper(text, "<"), JSEscaper(text, "<"), URLQueryEscaper(text, "<")} {
+			strings.Free(s)
+		}
+		if used := arena.Used(); used > 100 {
+			t.Fatalf("the escapers left %d bytes of context.temp in use", used)
+		}
+		freeAll(context.temp)
+		tmpl, err := ParseFiles("testdata/file1.tmpl", "testdata/file2.tmpl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("ParseFiles left %d bytes of context.temp in use", used)
+		}
+		// The template kept nothing of that text, which is overwritten here.
+		over := make([]byte, 2000, context.temp)
+		for i := range over {
+			over[i] = 0xAA
+		}
+		var out strings.Builder
+		if err := tmpl.ExecuteTemplate(&out, "nested", 5); err != nil {
+			t.Fatal(err)
+		}
+		if err := tmpl.ExecuteTemplate(&out, "x", nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != "5TEXT" {
+			t.Fatalf("got %q", got)
+		}
+		out.Free()
+		tmpl.Free()
+		freeAll(context.temp)
+	}
+}
