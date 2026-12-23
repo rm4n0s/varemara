@@ -9,6 +9,7 @@ package hpack
 import (
 	"io"
 	"mem"
+	"runtime"
 	"strings"
 )
 
@@ -19,7 +20,7 @@ import (
 // vet:borrow v
 func HuffmanDecode(w io.Writer, v []byte) int cant {
 	buf := make([dynamic]byte, 0, 2*len(v)+1, context.temp)
-	defer free(buf)
+	defer runtime.GiveBackArray(&buf)
 	try huffmanDecode(&buf, 0, v)
 	return try w.Write(buf[:])
 }
@@ -31,7 +32,7 @@ func HuffmanDecode(w io.Writer, v []byte) int cant {
 // vet:result 1 own
 func HuffmanDecodeToString(v []byte, a mem.Allocator = context.allocator) string cant {
 	buf := make([dynamic]byte, 0, 2*len(v)+1, context.temp)
-	defer free(buf)
+	defer runtime.GiveBackArray(&buf)
 	try huffmanDecode(&buf, 0, v)
 	return strings.FromBytes(buf[:], a)
 }
