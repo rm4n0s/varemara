@@ -532,6 +532,9 @@ func Build(opts Options) (*Result, error) {
 	if opts.Lib != "" {
 		header, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
 		defer header.Discard()
+		if ask != nil && opts.Lib == LibStatic {
+			ask.object = libraryObject(opts, work)
+		}
 	} else {
 		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
 	}

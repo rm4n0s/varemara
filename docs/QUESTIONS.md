@@ -8593,3 +8593,11 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **The tag of a wrong combination of flags is `Library`.**
 
 **If you choose otherwise.** `internal/build/lib.go` makes both kinds, `internal/cgen/header.go` the header, `libraryStart` in `std/runtime/start_hosted.vare` the start.
+
+## 1901. The sysroot in the manifest of a build (2026-12-23, the joining of M32 and M34)
+
+**The question.** A manifest has the command that makes the same program again on any machine, and nothing in it says where a file lies (SPEC §22.12). `-sysroot` is a directory, mostly one outside of the module.
+
+**What I chose.** As for `-validator`: a sysroot inside the module is in the command, with its place in the module, and one outside is not. `varemara manifest check` then takes the directory that `VAREMARA_SYSROOT_ARM64` names, and says so with the error `NoSysroot` when there is none. The files of the sysroot are files of the system, which a manifest does not list for this machine either.
+
+**If you choose otherwise.** `manifestCommand` in `cmd/varemara/manifest.go` leaves the flag out; `manifest check` could take a `-sysroot` of its own.

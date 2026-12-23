@@ -173,7 +173,7 @@ func archive(opts Options, cc Compiler, target Target, work string, flags, srcs 
 			objects = append(objects, src)
 		}
 	}
-	whole := filepath.Join(work, strings.TrimSuffix(filepath.Base(opts.Output), filepath.Ext(opts.Output))+".o")
+	whole := libraryObject(opts, work)
 	if err := RunCC(opts.context(), work, cc, []string{"-nostdlib", "-no-pie", "-r"}, objects, whole, work); err != nil {
 		return err
 	}
@@ -193,6 +193,11 @@ func archive(opts Options, cc Compiler, target Target, work string, flags, srcs 
 		return errors.NewErr(TagArchiveFailed, err).SetMetadata("ar", ar, "output", out)
 	}
 	return nil
+}
+
+// libraryObject is the one object of a static library, before the archive has it.
+func libraryObject(opts Options, work string) string {
+	return filepath.Join(work, strings.TrimSuffix(filepath.Base(opts.Output), filepath.Ext(opts.Output))+".o")
 }
 
 // arFor returns the program that writes archives for the target: ar for this

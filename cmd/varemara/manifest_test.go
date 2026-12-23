@@ -306,6 +306,39 @@ func TestManifestFlow(t *testing.T) {
 	}
 }
 
+// TestManifestLibrary: the header of a library is an output beside the library, and
+// the check builds both again.
+// covers: VR-3269
+func TestManifestLibrary(t *testing.T) {
+	if _, err := build.FindCC(""); err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	putFiles(t, dir, map[string]string{"vare.mod": "module example.org/half\n", "main.vare": "package main\n\n//vare:export half\nfunc half(n int32) int32 { return n / 2 }\n"})
+	if code, _, stderr := runCommand("build", "-backend", "c", "-lib", "static", "-o", "libhalf.a", "-manifest", "half.json"); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr)
+	}
+	m, err := build.ReadManifest("half.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var outputs []string
+	for _, f := range m.Outputs {
+		outputs = append(outputs, f.Path)
+	}
+	if want := []string{"half.h", "libhalf.a"}; !slices.Equal(outputs, want) {
+		t.Errorf("the outputs are %v, want %v", outputs, want)
+	}
+	if code, stdout, stderr := runCommand("manifest", "check", "half.json"); code != exitOK || stdout != "" {
+		t.Errorf("exit code %d: %s%s", code, stdout, stderr)
+	}
+	putFiles(t, dir, map[string]string{"main.vare": "package main\n\n//vare:export half\nfunc half(n int64) int64 { return n / 2 }\n"})
+	if code, stdout, _ := runCommand("manifest", "check", "half.json"); code != exitDiagnostics || !strings.Contains(stdout, "differs: output libhalf.a: ") || !strings.Contains(stdout, "differs: output half.h: ") {
+		t.Errorf("after a change: exit code %d: %s", code, stdout)
+	}
+}
+
 func needNative(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -588,6 +621,9 @@ func TestManifestCommand(t *testing.T) {
 	dir := t.TempDir()
 	brakeModule(t, dir)
 	putFiles(t, dir, map[string]string{"cmd/c/main.vare": "package main\n\n//vare:extern abs\nfunc abs(n int32) int32\n\nfunc main() { println(abs(-1)) }\n"})
+	if err := os.Symlink("/", filepath.Join(dir, "root")); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CC", "cc") // the environment names the C compiler, and the manifest does
 	have, err := cpu.Host()
 	if err != nil {
@@ -610,6 +646,8 @@ func TestManifestCommand(t *testing.T) {
 		{"an output elsewhere", ".", []string{"-o", filepath.Join(t.TempDir(), "x"), "-keep", filepath.Join(t.TempDir(), "k"), "cmd/brake"}, "build -backend native -keep k -o x ./cmd/brake"},
 		{"the file for timing tools", "cmd", []string{"-flow", "b.flow", "-o", "b", "brake"}, "build -backend native -flow cmd/b.flow -o cmd/b ./cmd/brake"},
 		{"a program that uses C", ".", []string{"-backend", "native", "cmd/c"}, "build -backend native -cc cc -o c ./cmd/c"},
+		{"a sysroot in the module", "cmd", []string{"-backend", "native", "-sysroot", "../root", "-o", "c/c", "c"}, "build -backend native -cc cc -o cmd/c/c -sysroot root ./cmd/c"},
+		{"a sysroot elsewhere", ".", []string{"-backend", "native", "-sysroot", "/", "cmd/c"}, "build -backend native -cc cc -o c ./cmd/c"},
 		{"flags in another order", ".", []string{"-no-simd", "-no-debug", "-o=b", "cmd/brake"}, "build -backend native -no-debug -no-simd -o b ./cmd/brake"},
 	}
 	for _, tt := range tests {

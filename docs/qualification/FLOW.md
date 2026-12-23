@@ -70,7 +70,7 @@ The file is one object of JSON. A field that has nothing to say is left out, unl
 | `flow` | the version of this format: 1. A change that a reader of the old format would misunderstand has another number |
 | `backend` | `native` or `c` |
 | `checked` | whether the program was built in the checked mode, whose machine code follows the source statement by statement (SPEC §22.4) |
-| `addresses` | what the addresses are: `executable`, those of the symbol table of the program; `object`, places in the section `.text` of the object file that the build gave, before the linker of the user; `none`, there are none, since a C compiler wrote the machine code |
+| `addresses` | what the addresses are: `executable`, those of the symbol table of the program; `object`, places in the section `.text` of the object file that the build gave, or that is in the static library, before the linker of the user; `none`, there are none, since a C compiler wrote the machine code |
 | `cycles` | the groups of functions that can all call each other, by their symbols; always there, and empty for a program without recursion |
 | `functions` | every function that the program reaches, those of the runtime and the library too; always there |
 

@@ -21,6 +21,7 @@ type stackAsk struct {
 	facts   native.Facts
 	names   map[string]string // the symbols of the functions, by their names in C
 	files   map[string]string // how the file of -flow names the files, by their names in the set
+	object  string            // of a static library: the object that is in the archive
 }
 
 // cNames returns where the C backend writes the names of the functions, or nil.

@@ -1,8 +1,10 @@
 package build
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -139,5 +141,49 @@ func TestHeaderFlags(t *testing.T) {
 		if string(got) != want {
 			t.Errorf("%s: the header is\n%swant\n%s", tt.kind, got, want)
 		}
+	}
+}
+
+// TestLibraryInProfile: a library keeps the rules of the safety profile, its start
+// too, and the file of -flow has the addresses of a library that the native backend
+// wrote: those in the object of a static library, and in the file of a shared one.
+// covers: VR-2020 VR-2042
+func TestLibraryInProfile(t *testing.T) {
+	if _, err := FindCC(""); err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\nimport \"runtime\"\n\n//vare:panic\nfunc onPanic(p *runtime.Panic) {\n\tfor {\n\t}\n}\n\n//vare:export half\nfunc half(n int32) int32 { return n / 2 }\n")
+	for _, tt := range []struct{ backend, kind, addresses string }{
+		{BackendC, LibStatic, "none"},
+		{BackendC, LibShared, "none"},
+		{BackendNative, LibStatic, "object"},
+		{BackendNative, LibShared, "executable"},
+	} {
+		t.Run(tt.backend+"/"+tt.kind, func(t *testing.T) {
+			if tt.backend == BackendNative {
+				nativeOnly(t)
+			}
+			work := t.TempDir()
+			res, err := Build(Options{Dir: dir, Output: filepath.Join(work, LibraryOutput(tt.kind, "half")), Lib: tt.kind, Backend: tt.backend, Profile: "safety", StackLimit: 1 << 20, Flow: filepath.Join(work, "flow.json")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Diags.Len() > 0 {
+				t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
+			}
+			text, err := os.ReadFile(filepath.Join(work, "flow.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var file flowFile
+			if err := json.Unmarshal(text, &file); err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(file.Functions, func(f flowFunc) bool { return f.Symbol == "half" })
+			if i < 0 || file.Addresses != tt.addresses || (file.Functions[i].Address != "") != (tt.backend == BackendNative) {
+				t.Errorf("the addresses are %q, and the function is number %d of %d", file.Addresses, i, len(file.Functions))
+			}
+		})
 	}
 }

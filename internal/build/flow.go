@@ -143,7 +143,11 @@ func (f *flowWriter) names(facts map[string]native.FuncFacts) {
 // readAddresses finds the functions in the symbol table of the output. Two that have one
 // name, which a file of C may bring, are told apart by the size.
 func (f *flowWriter) readAddresses(facts map[string]native.FuncFacts) error {
-	out, err := elf.Open(f.ask.opts.out.Temp) // it has no name yet
+	name := f.ask.opts.out.Temp // it has no name yet
+	if f.ask.object != "" {
+		name = f.ask.object // the output is an archive
+	}
+	out, err := elf.Open(name)
 	if err != nil {
 		return errors.NewErr(TagFlowNoAddress, err).SetMetadata("file", f.ask.opts.Output)
 	}
@@ -166,8 +170,8 @@ func (f *flowWriter) readAddresses(facts map[string]native.FuncFacts) error {
 		if s.Section == elf.SHN_UNDEF || s.Name == "" {
 			continue
 		}
-		if object && out.Section(obj.Text.String()) != out.Sections[s.Section] {
-			continue // another section, whose addresses start at 0 as well: that of an assembly file
+		if object && (int(s.Section) >= len(out.Sections) || out.Section(obj.Text.String()) != out.Sections[s.Section]) {
+			continue // the name of a source file, or another section, whose addresses start at 0 as well: that of an assembly file
 		}
 		if size, ok := sizes[s.Name]; ok && uint64(size) != s.Size {
 			continue

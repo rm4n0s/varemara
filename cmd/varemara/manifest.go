@@ -26,14 +26,15 @@ var silentFlags = map[string]bool{"manifest": true, "v": true, "timings": true, 
 
 // pathFlags are the flags of build whose value is a path, which a manifest has
 // from the directory of the module (build.Result.Named).
-var pathFlags = map[string]bool{"o": true, "keep": true, "flow": true, "validator": true}
+var pathFlags = map[string]bool{"o": true, "keep": true, "flow": true, "sysroot": true, "validator": true}
 
 // manifestCommand returns the command that makes the build again, as its manifest
 // has it: "build", the flags in the order of their names, and the package. A flag
 // is as it was given, but for the ones of silentFlags; the backend, the C
 // compiler that ran and the output are named when the flags left them open, and
 // the features of "-cpu native" are named one by one, so that the command does not
-// depend on the machine. A validator that does not lie in the module is not named.
+// depend on the machine. A validator and a sysroot that do not lie in the module are
+// not named.
 func manifestCommand(fs *flag.FlagSet, opts build.Options, res *build.Result) []string {
 	flags := map[string]string{"backend": opts.Backend, "o": opts.Output}
 	if cc := res.CC(); cc != "" {
@@ -50,10 +51,13 @@ func manifestCommand(fs *flag.FlagSet, opts build.Options, res *build.Result) []
 			flags[f.Name] = f.Value.String()
 		}
 	})
-	if name := flags["validator"]; name != "" && !res.InModule(name) {
-		// Another machine has the one beside its compiler, and the hash of this one
-		// says whether they are the same.
-		delete(flags, "validator")
+	for _, name := range []string{"sysroot", "validator"} {
+		// Another machine has its validator beside its compiler, and the hash of this
+		// one says whether they are the same; and it has the files of another system
+		// where VAREMARA_SYSROOT_ARM64 says.
+		if place := flags[name]; place != "" && !res.InModule(place) {
+			delete(flags, name)
+		}
 	}
 	if flags["cpu"] == "native" {
 		flags["cpu"] = strings.Join(opts.CPU.Names(), ",")
@@ -161,7 +165,10 @@ func cmdManifest(ctx context.Context, args []string, stdout, stderr io.Writer) (
 		again.CC = filepath.Join(mod.Dir, filepath.FromSlash(opts.CC))
 	}
 	fs.Visit(func(f *flag.Flag) { // one that the command does not name lies beside the compiler
-		if f.Name == "validator" {
+		switch f.Name {
+		case "sysroot":
+			again.Sysroot = filepath.Join(mod.Dir, filepath.FromSlash(opts.Sysroot))
+		case "validator":
 			again.Validator = filepath.Join(mod.Dir, filepath.FromSlash(opts.Validator))
 		}
 	})

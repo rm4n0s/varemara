@@ -40,6 +40,8 @@ func rt0(c int32, v unsafe.Pointer) {
 // address of the environment: a library has no arguments, and the pointers to the
 // variables stand behind those of the arguments, one of which is nil (envAt). It
 // does what rt0 does, on the thread that loads the library, and returns.
+//
+//vare:startup
 func libraryStart(c int32, v unsafe.Pointer) {
 	argc = c
 	argv = v
