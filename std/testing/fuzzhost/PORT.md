@@ -26,6 +26,7 @@ The package is what the fuzz functions of a test program need of the library, wh
 |---|---|
 | a line that is an expression of Go but not a conversion of a literal (`[]byte("a" + "b")`, `int(1+2)`) | the files that are written by `go test -fuzz` are not like that, and reading them would need Go's parser; `Unmarshal` says `malformed line` |
 | the corpus of `GOCACHE` and the files under `testdata/fuzz` of other packages | `varemara test -fuzz` keeps only what it writes under `testdata/fuzz/<Name>` (QUESTIONS 717) |
+| `internal/fuzz.ReadCorpus(dir, types)` fails for a directory or a file that cannot be read, and the fuzz test fails with it | `corpusFiles(dir)` leaves out a file that cannot be read, and gives none for such a directory: **an input that has lost its permission to be read is not run, and nothing says so** (`TestCorpusFilesOthers`). A name that starts with a dot is left out too, which Go reads as an input |
 
 ## Errors and their tags
 
