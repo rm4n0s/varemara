@@ -1073,3 +1073,37 @@ func TestRoutesOfTheFiles(t *testing.T) {
 	}
 	list.Done()
 }
+
+// pair has a field with a field, for a chain of names in a template.
+type pair struct {
+	In struct{ Name string }
+}
+
+// TestTreeHoldsNoTemporaryMemory parses a text that is in context.temp, empties
+// it and writes over it: the tree that the template keeps has copies of all of
+// it, the names of a chain such as .In.Name, $v.In.Name and (index . 0).In.Name
+// too.
+func TestTreeHoldsNoTemporaryMemory(t *testing.T) {
+	const text = `{{define "part"}}{{.In.Name}}{{end}}` +
+		`{{with $v := index . 0}}{{.In.Name}} {{$v.In.Name}} {{(index $ 1).In.Name}} {{template "part" .}}{{end}} {{printf "%s-%d" "text" 12}}`
+	tmpl := New("root")
+	defer tmpl.Free()
+	if _, err := tmpl.Parse(strings.Clone(text, context.temp)); err != nil {
+		t.Fatal(err)
+	}
+	freeAll(context.temp)
+	for range 8 {
+		_ = strings.Repeat("\xdd", 1000, context.temp)
+	}
+	var data [2]pair
+	data[0].In.Name = "a"
+	data[1].In.Name = "b"
+	var out strings.Builder
+	defer out.Free()
+	if err := tmpl.Execute(&out, &data); err != nil {
+		t.Fatalf("%s: %v", err.Route(), err)
+	}
+	if got := out.String(); got != "a a b a text-12" {
+		t.Errorf("got %q", got)
+	}
+}
