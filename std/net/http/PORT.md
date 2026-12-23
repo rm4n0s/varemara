@@ -495,7 +495,7 @@ What could keep the package out of a program: the compiler links by reachability
 | Go | Here | Why |
 |---|---|---|
 | `Open(name string) (File, error)` of `FileSystem` | `Open(name string, a mem.Allocator = context.allocator) File cant` | the file is memory of `a`, which its `Close` gives back |
-| `Readdir(count int) ([]fs.FileInfo, error)` of `File` | `Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF` | new memory: the list and its names are one block |
+| `Readdir(count int) ([]fs.FileInfo, error)` of `File` | `Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF` | new memory: the list and its names are one block. Go returns the end beside the last files, here the call after them has it (`TestFSReaddirInPieces`) |
 | the file of `Dir.Open` is an `*os.File` | a type that wraps an `os.File` | `os.File` is a value, and its `Readdir` takes no allocator |
 | `FS(fsys fs.FS) FileSystem` | it returns a value; the address of the variable that holds it is the `FileSystem` | an interface that is kept holds a pointer |
 | `FileServer(root)`, `FileServerFS(root)`, `NewFileTransport(fsys)`, `NewFileTransportFS(fsys)` | with `a mem.Allocator = context.allocator`, and pointers as results | `free(x, a)` gives them back. A `Dir` is copied into the handler; another `FileSystem` stays the program's |
@@ -542,4 +542,4 @@ Go has no assembly for these files.
 | `range_test.go` | 2 | 2 | the rows of `TestParseRangeLimit` for `GODEBUG` |
 | `filetransport_test.go` | 2 | 2 | |
 
-Three tests are of this port: `TestDirOpenInvalidPath`, `TestFSWithoutSeek` and `TestFileTransportClose`. `TestDirJoin` uses a file that it makes, where Go's reads `/etc/hosts`; `TestEmptyDirOpenCWD` and `TestServeFileFromCWD` open `fs_test.vare`. The files of `testdata` are Go's.
+Four tests are of this port: `TestDirOpenInvalidPath`, `TestFSReaddirInPieces`, `TestFSWithoutSeek` and `TestFileTransportClose`. `TestDirJoin` uses a file that it makes, where Go's reads `/etc/hosts`; `TestEmptyDirOpenCWD` and `TestServeFileFromCWD` open `fs_test.vare`. The files of `testdata` are Go's.

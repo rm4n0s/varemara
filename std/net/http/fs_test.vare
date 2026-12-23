@@ -1429,6 +1429,57 @@ func TestFSWithoutSeek(t *testing.T) {
 	}
 }
 
+// Of this port: a list in pieces has every file, also when a piece is not full,
+// and the end comes with the call after it. (In Go the end is beside the last
+// files.)
+func TestFSReaddirInPieces(t *testing.T) {
+	file := fstest.MapFile{Data: bytesOf("x")}
+	fsys := make(fstest.MapFS, context.temp)
+	for _, name := range []string{"a", "b", "c"} {
+		fsys[name] = &file
+	}
+	root := FS(&fsys)
+	dname, err := os.MkdirTemp("", "http-readdir-*", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dname) }()
+	for _, name := range []string{"a", "b", "c"} {
+		if err := os.WriteFile(filepath.JoinIn(context.temp, dname, name), bytesOf("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := Dir(dname)
+	for _, count := range []int{1, 2, 3, 4} {
+		readdirInPieces(t, &root, count)
+		readdirInPieces(t, &dir, count)
+	}
+}
+
+func readdirInPieces(t *testing.T, root FileSystem, count int) {
+	f, err := root.Open("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFile(f)
+	var seen [3]int
+	for {
+		list, err := f.Readdir(count, context.temp)
+		if err != nil {
+			if err.Tag != File.Readdir.EOF || !err.HasRoute(ioFile.Readdir.EOF) && !err.HasRoute(osFile.Readdir.EOF) {
+				t.Errorf("Readdir(%d): %v", count, err)
+			}
+			break
+		}
+		for i := range list {
+			seen[list[i].Name()[0]-'a']++ // in no order
+		}
+	}
+	if seen != [3]int{1, 1, 1} {
+		t.Errorf("%T: Readdir(%d) until the end gave a, b and c %v times, want once", f, count, seen)
+	}
+}
+
 // A scrub is an allocator that overwrites a block when it is given back, so
 // that a read of it afterwards shows. It knows its first eight blocks.
 type scrub struct {
