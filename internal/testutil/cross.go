@@ -10,6 +10,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/native"
 )
 
 // The test programs built for another machine and run by its emulator (SPEC
@@ -101,6 +102,42 @@ func callsC(t testing.TB, dir string) bool {
 		t.Fatal(err)
 	}
 	return found
+}
+
+// later returns the construct for which the native backend could not build a program
+// for the target yet, by what the compiler said, or "" when it was none that a later
+// step brings.
+func later(v Variant, said []byte) string {
+	if !v.Native || v.Target == "" || !bytes.Contains(said, []byte("."+native.TagNativeNotYet+"\n")) {
+		return ""
+	}
+	for _, construct := range []string{"a call through reflect", "os/signal"} {
+		if bytes.Contains(said, []byte("construct: "+construct+"\n")) {
+			return construct
+		}
+	}
+	return ""
+}
+
+// skipLater skips the test when the compiler said what later knows.
+func skipLater(t testing.TB, v Variant, said []byte) {
+	t.Helper()
+	if construct := later(v, said); construct != "" {
+		t.Skip("the native backend has not " + construct + " for arm64 until step 36.9")
+	}
+}
+
+// leftOut returns why the variant is not for the test program or the package in dir
+// on the target of the variant, or "" when it is.
+func leftOut(t testing.TB, v Variant, dir string) string {
+	t.Helper()
+	if v.Target == "" {
+		return ""
+	}
+	if why := skippedOn(t, v.Target, dir); why != "" || !v.Native {
+		return why
+	}
+	return notNativeOn(t, dir)
 }
 
 // Runner returns what starts a program that was built for the target, "" for

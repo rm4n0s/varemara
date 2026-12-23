@@ -519,6 +519,27 @@ func TestSkippedOn(t *testing.T) {
 	}
 }
 
+// TestLater: only a native build for another processor may lack a construct, and
+// only one that is known; everything else that the compiler says is a failure.
+func TestLater(t *testing.T) {
+	const said = "varemara: the native backend cannot build this program yet\n  construct: os/signal\n  route: dispatch->Build.NativeNotYet\n"
+	arm64 := Variant{Name: "native-arm64", Native: true, Target: arm64Target}
+	for _, tt := range []struct {
+		v          Variant
+		said, want string
+	}{
+		{arm64, said, "os/signal"},
+		{arm64, strings.Replace(said, "os/signal", "a vector", 1), ""},
+		{arm64, strings.Replace(said, "NativeNotYet", "UndefinedSymbol", 1), ""},
+		{Variant{Name: "native", Native: true}, said, ""},
+		{Variant{Name: "cc-arm64", Target: arm64Target}, said, ""},
+	} {
+		if got := later(tt.v, []byte(tt.said)); got != tt.want {
+			t.Errorf("%s: later is %q for\n%swant %q", tt.v.Name, got, tt.said, tt.want)
+		}
+	}
+}
+
 // TestCrossVariants: the test programs are built for arm64 when a sysroot or a cross compiler is named.
 func TestCrossVariants(t *testing.T) {
 	if targetWords("") == arm64Target {

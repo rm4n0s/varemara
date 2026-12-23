@@ -98,6 +98,9 @@ func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNativ
 	}
 	if alone {
 		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
+		if signals && opts.arm64() {
+			return added, errors.New(native.TagNativeNotYet, "the native backend cannot build this program yet", "construct", "os/signal", "processor", opts.processor())
+		}
 		if added.runtime, err = runtimeObjects(&loader, opts.processor(), prog.Thread != nil, signals, res); err != nil {
 			return added, err
 		}
@@ -263,7 +266,7 @@ func runtimeObjects(c *Config, processor string, threads, signals bool, res *Res
 	}
 	var objects []*asm.Object
 	for _, name := range targetOf("linux/"+processor, LayerSys).list(entries, false).assembly {
-		// The file of the call by address is for every layer (reflectCallObjects).
+		// The file of the call by address is for every layer (askedObjects).
 		if endings, _ := readEndings(strings.TrimSuffix(name, asmExt)); endings[endingLayer] == "" || !hasRuntimeObject(name, threads, signals) {
 			continue
 		}

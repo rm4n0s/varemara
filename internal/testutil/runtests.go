@@ -46,6 +46,9 @@ func TestPackageWith(t testing.TB, compiler, dir string, v Variant, extra ...str
 		}
 		limits[i] = time.Duration(seconds) * time.Second
 	}
+	if v.Target != "" {
+		limits[1] *= 4 // an emulator takes its time
+	}
 	return testPackageWithin(t, compiler, dir, v, limits[0], limits[1], extra...)
 }
 
@@ -76,6 +79,7 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	if bytes.Contains(said, []byte("."+build.TagCCNotFound+"\n")) {
 		t.Skip("no C compiler is installed, and this package uses C")
 	}
+	skipLater(t, v, said)
 	if slices.Contains(args, "-v") && bytes.HasPrefix(said, []byte("backend: ")) {
 		_, said, _ = bytes.Cut(said, []byte("\n"))
 	}
@@ -202,6 +206,10 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 	}
 	want := ReadExpectation(t, dir)
 	for _, v := range variants {
+		if why := leftOut(t, v, dir); why != "" {
+			t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
+			continue
+		}
 		if !v.For(dir) {
 			continue
 		}
@@ -246,6 +254,10 @@ func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 	t.Helper()
 	readAll(t, dir)
 	for _, v := range variants {
+		if why := leftOut(t, v, dir); why != "" {
+			t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
+			continue
+		}
 		t.Run(v.Name, func(t *testing.T) {
 			got := TestPackage(t, compiler, dir, v)
 			if got.Exit != 0 {

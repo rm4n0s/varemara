@@ -3506,3 +3506,4 @@ VR-3339	16.4	native	in force	Where the processor gives what §7.1 says, nothing 
 VR-3340	16.4	native	in force	A call reaches 128 MB, so a program has no more code than that (`ImageTooLarge`).
 VR-3341	16.4	native	in force	An operation on a vector is a loop over its elements, as with `-no-simd`, until step 36.7.
 VR-3342	16.4	front	in force	A program that uses C, a library (`-lib`), `-cpu`, `-checked` and `-debug` are refused there until their steps, and `build` writes no debug information.
+VR-3343	23.5	native	in force	every test program, and every package with tests, is built natively for `linux/arm64` too and does the same there, but for what a later step brings (C, a call through `reflect`).

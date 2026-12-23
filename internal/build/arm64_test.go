@@ -25,14 +25,22 @@ func TestNativeARM64Refused(t *testing.T) {
 		"-lib":     {hello, Options{Lib: LibStatic}, "Build->Options.checkARM64.NotImplemented", "no library for arm64"},
 		"-cpu":     {hello, Options{CPU: cpu.AES}, "Build->Options.checkARM64.NotImplemented", "-cpu"},
 		"-debug":   {hello, Options{Debug: true}, "Build->Options.checkARM64.NotImplemented", "-debug"},
-		"C":        {usesC, Options{}, "Build.NotImplemented", "that uses C"},
+		"a call through reflect": {map[string]string{"main.vare": "package main\n\nimport \"reflect\"\n\nfunc main() { _, _ = reflect.ValueOf(func() {}).Call(nil) }\n"},
+			Options{}, "Build->assembleLibrary->askedObjects.NativeNotYet", "cannot build this program yet"},
+		"a signal": {map[string]string{"main.vare": "package main\n\nimport (\n\t\"os\"\n\t\"os/signal\"\n)\n\nfunc main() { signal.Ignore(os.Interrupt) }\n"},
+			Options{}, "Build->assembleLibrary.NativeNotYet", "cannot build this program yet"},
+		"C": {usesC, Options{}, "Build.NotImplemented", "that uses C"},
 	} {
 		opts := tt.opts
 		opts.Dir, opts.Output = asmProgram(t, tt.files), filepath.Join(t.TempDir(), "app")
 		opts.Backend, opts.Target = BackendNative, crossTarget
-		_, err := Build(opts)
-		wantError(t, err, TagNotImplemented, tt.route)
-		if err != nil && !strings.Contains(err.Error(), tt.want) {
+		res, err := Build(opts)
+		if err == nil {
+			t.Errorf("%s: no error, and the diagnostics %v", name, res.Diags)
+			continue
+		}
+		wantError(t, err, tt.route[strings.LastIndex(tt.route, ".")+1:], tt.route)
+		if !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: the message is %q, want %q in it", name, err, tt.want)
 		}
 	}

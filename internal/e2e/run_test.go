@@ -23,6 +23,11 @@ var strictOnly = flag.Bool("strict-only", false, "build the test programs and th
 // §22.4), and TestVaremaraTests the packages.
 var checkedOnly = flag.Bool("checked-only", false, "build the test programs with -checked only (native-checked, gcc-checked, clang-checked), and the packages with tests (native-checked, gcc-checked)")
 
+// arm64Only makes TestRun and TestVaremaraTests build with the native backend for
+// Linux on arm64 alone, and every package of the library with it: without the flag
+// only those of arm64Packages are, since the emulator takes its time.
+var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and every package with tests, natively for Linux on arm64 only (native-arm64)")
+
 // runDir holds the test programs that run, and examplesDir the examples
 // for people, one directory each.
 const (
@@ -34,11 +39,11 @@ const (
 // example, with gcc and with clang, plain, under the sanitizers and with
 // the optimizer, with -strict-c (gcc-strict, clang-strict and
 // gcc-strict-sanitize), and with -checked (native-checked, gcc-checked and
-// clang-checked). Where the emulator is installed, the programs of M3 are built
-// natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
+// clang-checked). Where the emulator is installed, every program is
+// built natively for Linux on arm64 too. Where a sysroot or a cross compiler for Linux on arm64 is named,
 // every program is built for it too, and run by the emulator.
 // covers: VR-1379
-// covers native: VR-3335 VR-3341
+// covers native: VR-3335 VR-3341 VR-3343
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.
@@ -67,26 +72,24 @@ func TestRun(t *testing.T) {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
 	}
 	// Every program is built with -strict-c too, and does the same (SPEC §22.11).
-	if *strictOnly {
+	if *strictOnly || *arm64Only {
 		variants = nil
 	}
 	if *checkedOnly {
 		variants = nil
-	} else {
+	} else if !*arm64Only {
 		variants = append(variants, testutil.StrictVariants(t)...)
 	}
 	// And in the checked mode (SPEC §22.4).
-	if !*strictOnly {
+	if !*strictOnly && !*arm64Only {
 		variants = append(variants, testutil.CheckedVariants(t)...)
 	}
 	// And for another processor, run by its emulator (SPEC §23.5).
 	if !*strictOnly && !*checkedOnly {
-		variants = append(variants, testutil.CrossVariants(t)...)
-	}
-	// Natively for arm64 the programs of M3 and some with vectors, until step 36.4.
-	withARM64 := variants
-	if !*strictOnly && !*checkedOnly {
-		withARM64 = append(slices.Clone(variants), testutil.NativeCrossVariants(t)...)
+		variants = append(variants, testutil.NativeCrossVariants(t)...)
+		if !*arm64Only {
+			variants = append(variants, testutil.CrossVariants(t)...)
+		}
 	}
 	compiler := testutil.BuildCompiler(t)
 	// The programs run side by side; the group ends when all have.
@@ -94,10 +97,6 @@ func TestRun(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(dirs)) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				variants := variants
-				if strings.HasPrefix(name, "3.") || strings.HasPrefix(name, "24.2-") {
-					variants = withARM64
-				}
 				testutil.RunProgram(t, compiler, dirs[name], variants, *update)
 			})
 		}

@@ -161,6 +161,9 @@ func TestARM64Frames(t *testing.T) {
 		{"the first 4 of 8 bytes behind an index", "type P struct{ a, b int32 }\nfunc result(i int) int {\n\tlist := []P{{1, 2}, {3, 4}, {5, 6}}\n\tlist[i].a += 10\n\treturn int(list[i].a)*10 + int(list[i].b)\n}", []int64{112, 134, 156}},
 		{"two sides that both need work", "func result(i int) int { return (i*7 + 100) - (i*i + 3)*(i+1) }", []int64{97, 99, 93}},
 		{"a call behind one of a large frame", "func large(n int) int {\n\tvar a [5000]int\n\ta[n] = n\n\treturn a[n]\n}\nfunc small(a, b, c int) int { return c }\nfunc result(i int) int {\n\tx := large(i)\n\treturn small(x, 2, 3) + large(i)\n}", []int64{3, 4, 5}},
+		{"a field that lies 2 GB behind the start", "import \"unsafe\"\ntype T struct { a [1 << 31]byte; b, c int }\nfunc result(i int) int {\n\tp := (*T)(unsafe.Pointer(&i))\n\tif i == 0 { return int(uintptr(unsafe.Pointer(&p.b)) - uintptr(unsafe.Pointer(p))) }\n\treturn int(uintptr(unsafe.Pointer(&p.c)) - uintptr(unsafe.Pointer(p)))\n}", []int64{1 << 31, 1<<31 + 8}},
+		{"a float for a place that needs work", "func result(i int) int {\n\tvar a [9]float64\n\tvar b [9]float32\n\tp, q := &a, &b\n\tx := float64(i) + 0.5\n\tp[i*2+1] = x*x + 1\n\tq[i+i] = float32(x) * 3\n\treturn int(a[i*2+1]*100) + int(b[i*2]*1000)\n}", []int64{125 + 1500, 325 + 4500, 725 + 7500}},
+		{"a struct between two places that both need work", "type P struct{ a, b, c int }\nfunc result(i int) int {\n\tfrom := []P{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}\n\tvar place [6]P\n\tto := &place\n\tto[i*2+1] = from[2-i]\n\treturn to[i*2+1].a*100 + to[i*2+1].b*10 + to[i*2+1].c + to[i*2].b\n}", []int64{789, 456, 123}},
 		{"a jump over 1 MB", "func f(x int) int {\n\ty := 0\n\tif x >= 0 {\n" + body + "\t}\n\treturn y + 1\n}\nfunc result(i int) int { return f(i*39998 - 1) }", []int64{1, 39998}},
 	}
 	for _, tt := range tests {
@@ -230,6 +233,58 @@ func result(i int) int { return dirty() + clean(i) }
 		if got != 255 {
 			t.Errorf("the byte %d is %d", i, got-255)
 		}
+	}
+}
+
+// TestARM64Calls has what the lowered form may ask of a call and the lowering does not
+// ask today: a large result that nobody takes, whose place is no variable, and a
+// function whose address needs work before the arguments do.
+func TestARM64Calls(t *testing.T) {
+	prog := lowered(t, `package main
+
+type large struct{ a [40]int }
+
+func fill(i int) large {
+	var l large
+	for j := range 40 {
+		l.a[j] = -1
+	}
+	return l
+}
+
+func add(a, b int) int { return a + b }
+
+func result(i int) int {
+	a, b := i+5, i+7
+	p, q := &a, &b
+	l := fill(i)
+	_ = l
+	return add(*p**q+a+b, i*3)
+}
+`)
+	f, add := funcOf(t, prog, "result"), funcOf(t, prog, "add")
+	pointer := &lower.Local{Name: "pointer", Type: add.Type()}
+	f.Locals = append(f.Locals, pointer)
+	calls := 0
+	for _, s := range f.Body {
+		call, ok := s.(*lower.CallStmt)
+		if !ok {
+			continue
+		}
+		calls++
+		if call.Fn.(*lower.FuncAddr).Fn == add {
+			call.Fn = &lower.Load{X: &lower.Deref{Ptr: &lower.Binary{Op: lower.PtrAdd,
+				X: &lower.AddrOf{X: &lower.LocalRef{Local: pointer}}, Y: &lower.Const{Typ: lower.IntType}}}}
+		} else {
+			call.Dst = nil
+		}
+	}
+	if calls < 2 {
+		t.Fatalf("the function has %d calls, want 2 and more", calls)
+	}
+	f.Body = append([]lower.Stmt{&lower.Assign{Dst: &lower.LocalRef{Local: pointer}, Src: &lower.FuncAddr{Fn: add}}}, f.Body...)
+	if got, want := resultsARM64(t, prog, 3, ""), []int64{47, 65, 85}; !slices.Equal(got, want) {
+		t.Errorf("got  %d\nwant %d", got, want)
 	}
 }
 
