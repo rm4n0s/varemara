@@ -515,7 +515,7 @@ func (inf *inference) typeOf(e ast.Expr) Type {
 	if inf.fn.pkg != check.pkg {
 		c = check.sub(inf.fn.pkg)
 	}
-	scope := NewScope(g.file, e.Pos(), e.End(), "type parameters")
+	scope := check.argScope(inf.fn.pkg, g.file, e)
 	for i, name := range g.names {
 		if inf.targs[i] == nil || name.Name == "_" || scope.Lookup(name.Name) != nil {
 			continue

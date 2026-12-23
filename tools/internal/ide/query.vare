@@ -3,6 +3,7 @@ package ide
 import (
 	"bytes"
 	"mem"
+	"sort"
 	"strconv"
 	"strings"
 	"vare/ast"
@@ -156,12 +157,19 @@ func (spot Spot) String(a mem.Allocator = context.allocator) string {
 func (snap *Snapshot) Diagnostics(file string) []Diagnostic {
 	name := snap.abs(file)
 	var list []Diagnostic
-	if tree, e := snap.file(name); tree != nil {
-		for _, d := range e.diags {
-			if tree.FileStart <= d.Pos && d.Pos <= tree.FileEnd {
-				list = appendTo(list, context.temp, d)
+	if tree, _ := snap.file(name); tree != nil {
+		// The check of another package finds mistakes in the file too, in the instances that it
+		// makes of a generic declaration.
+		for _, e := range snap.pkgs {
+			for _, d := range e.diags {
+				if tree.FileStart <= d.Pos && d.Pos <= tree.FileEnd {
+					list = appendTo(list, context.temp, d)
+				}
 			}
 		}
+		sort.SliceStable(list, func(i, j int) bool {
+			return list[i].Pos < list[j].Pos || list[i].Pos == list[j].Pos && list[i].Msg < list[j].Msg
+		})
 	}
 	for _, d := range snap.failed {
 		if sf := snap.s.set.File(d.Pos); sf != nil && sf.Name == name {

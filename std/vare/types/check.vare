@@ -131,6 +131,19 @@ type Info struct {
 	// that the type arguments make (SPEC §5.3).
 	Instances map[*ast.Ident]*Func
 
+	// MadeFuncs and MadeTypes are the instances that the check of the package made of the generic
+	// functions and types of other packages, in the order of their first use, in the mode of an
+	// editor (Config.IDE): the packages that an editor keeps are not changed by the check of one
+	// that uses them. Without the mode the declaration has them (Func.Instances,
+	// TypeName.Instances), each once for the whole program.
+	MadeFuncs []*Func
+	MadeTypes []*Named
+
+	// Elsewhere has the mistakes that the check of the package found in the source of another
+	// one, inside an instance that it made of a generic declaration there (Config.IDE): they are
+	// of this package, though they stand in a file of the other.
+	Elsewhere []Mistake
+
 	// Routes has every route that the source names (SPEC §8.6): a route
 	// literal, and an expression that names one function, method or tag
 	// where a route is expected. Each is a constant of the type route.
@@ -139,6 +152,12 @@ type Info struct {
 	// InitOrder lists the package-level variables that have an initial
 	// value in the order in which they are initialized.
 	InitOrder []*Initializer
+}
+
+// A Mistake is a diagnostic of a check: its place and its text.
+type Mistake struct {
+	Pos scanner.Pos
+	Msg string
 }
 
 // newInfo returns an Info whose maps are empty: blocks of the allocator of
@@ -282,8 +301,17 @@ type Checker struct {
 	errorTaken      map[*ast.CallExpr]int   // for the call on the right of an assignment: how many places stand on the left (cant.go)
 	tried           map[*ast.CallExpr]bool  // the calls that are the operand of a try, until they are checked
 	inst            *instCtx                // the instance of a generic function or type whose copy is being checked, or nil
+	maker           *instMaker              // the package whose check this is, also in a checker of sub
 
 	checkContext
+}
+
+// An instMaker is the package that is being checked, whose memory everything is that the check
+// makes, the instances of the generic declarations of other packages too.
+type instMaker struct {
+	pkg      *Package
+	info     *Info
+	reported map[instDiag]bool // the diagnostics shown inside those instances (instCtx.reported)
 }
 
 // A Result is a checked package with what was found out about its trees.
@@ -341,6 +369,7 @@ func (conf *Config) Check(files []*ast.File, set *scanner.Set, diags *scanner.Di
 		defaultCalls: make(map[*Func][]*Func, a),
 		lits:         make(map[*Scope]*ast.FuncLit, a),
 	})
+	check.maker = ptr(a, instMaker{pkg: check.pkg, info: check.info, reported: make(map[instDiag]bool, a)})
 	check.pkg.std = conf.Std
 	check.packageDirectives()
 	check.cDirectives()
@@ -453,6 +482,10 @@ func (check *Checker) errorf(pos scanner.Pos, format string, args ...any) {
 		}
 		check.inst.reported[key] = true
 		msg = cat(msg, check.instanceNote())
+		if check.apart(check.pkg) {
+			info := check.maker.info
+			info.Elsewhere = appendTo(info.Elsewhere, context.allocator, Mistake{pos, strings.Clone(msg, context.allocator)})
+		}
 	}
 	check.diags.Add(pos, "%s", msg)
 }

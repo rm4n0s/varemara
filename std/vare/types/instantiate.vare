@@ -101,10 +101,14 @@ func (check *Checker) instantiate(x *operand, e *ast.IndexExpr, fn *Func) {
 // diagnostic at pos.
 func (check *Checker) instanceOf(fn *Func, targs []Type, pos scanner.Pos) *Func {
 	g := fn.generic
-	for _, inst := range g.instances {
-		same := true
+	made, reported := &g.instances, g.reported
+	if check.apart(fn.pkg) {
+		made, reported = &check.maker.info.MadeFuncs, check.maker.reported
+	}
+	for _, inst := range *made {
+		same := inst.inst.Origin == fn
 		for i, t := range inst.inst.TypeArgs {
-			if !Identical(t, targs[i]) {
+			if !same || !Identical(t, targs[i]) {
 				same = false
 				break
 			}
@@ -129,10 +133,10 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos scanner.Pos) *Func 
 		usedAt:   pos,
 		depth:    depth,
 		outer:    check.inst,
-		reported: g.reported,
+		reported: reported,
 	})
 	ctx := inst.inst.ctx
-	g.instances = appendTo(g.instances, context.allocator, inst)
+	*made = appendTo(*made, context.allocator, inst)
 
 	// The copy is checked as a part of the package that declares the
 	// function: its names are looked up there, and its fields that are
@@ -147,7 +151,7 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos scanner.Pos) *Func 
 	inst.inst.Info = c.info
 
 	// Each type parameter is another name of its type argument.
-	scope := NewScope(g.file, decl.Pos(), decl.End(), "type parameters")
+	scope := check.argScope(fn.pkg, g.file, decl)
 	for i, name := range g.names {
 		if name.Name == "_" || scope.Lookup(name.Name) != nil {
 			continue // reported at the declaration
@@ -257,7 +261,53 @@ func (check *Checker) sub(pkg *Package) *Checker {
 		lits:            make(map[*Scope]*ast.FuncLit, a),
 		methodsResolved: true,
 		inst:            check.inst,
+		maker:           check.maker,
 	})
+}
+
+// apart reports whether the instances of the generic declarations of pkg are kept by the package
+// that is being checked and not by pkg: in the mode of an editor (Config.IDE), when pkg is
+// another package. An editor checks a package again and frees the one before, and keeps those
+// that it imports: an instance, which is memory of the package that made it, must not be found
+// in one of them then. Two packages that use one instance each have their own, which are
+// Identical.
+func (check *Checker) apart(pkg *Package) bool {
+	return check.conf.IDE && pkg != check.maker.pkg
+}
+
+// argScope returns the scope of the names of the type parameters of node, a declaration of pkg or
+// a part of one, inside the scope of its file. The scope of a file of a package that is kept
+// (apart) does not know it.
+//
+// vet:borrow node
+func (check *Checker) argScope(pkg *Package, file *Scope, node ast.Node) *Scope {
+	const comment = "type parameters"
+	if check.apart(pkg) {
+		return ptr(context.allocator, Scope{parent: file, pos: node.Pos(), end: node.End(), comment: comment})
+	}
+	return NewScope(file, node.Pos(), node.End(), comment)
+}
+
+// ownMethod returns the method m, or, for a method of an instance of a generic type that another
+// package made, in the mode of an editor (apart), the same method of the instance that the
+// package being checked has of its own: the check of its body, which waits for the first use,
+// writes into it.
+//
+// vet:borrow m
+func (check *Checker) ownMethod(m *Func, pos scanner.Pos) *Func {
+	if !check.conf.IDE || m.inst == nil || m.inst.Recv == nil || m.inst.Recv.inst.maker == check.maker {
+		return m
+	}
+	made := m.inst.Recv.inst
+	own := check.typeInstance(made.Origin, made.TypeArgs, pos)
+	if own != nil {
+		for _, o := range own.allMethods() {
+			if o.name == m.name {
+				return o
+			}
+		}
+	}
+	return m
 }
 
 // inInstance runs f while the checker is inside the instance ctx: a

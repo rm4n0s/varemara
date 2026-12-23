@@ -8103,6 +8103,14 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 
 **If you choose otherwise.** `corpusFiles` in `std/testing/fuzzhost/host.vare`; for the files with a dot in front, take the call of `strings.HasPrefix` out.
 
+## 2301. The instances of generic code of a package that snapshots of the language server share (2026-12-23, the review of M30)
+
+**The question.** A snapshot shares the packages that a change did not touch (QUESTIONS 925), and each is in an arena of its own. The checker kept the instances of a generic function or type with the package that declares it, wherever the use stands: with `slices.Sort(xs)` in `main`, the instance, made of types of `main` and in the memory of the check of `main`, hung on the shared package `slices`. The next edit freed that memory, and the server read it: it ended with a SIGSEGV after a few edits of a file with a call of a generic function of another package. A mistake inside an instance was in the diagnostics of the package that declares it, so it was shown by the first snapshot only, or stayed when the call was gone.
+
+**What I chose.** The package whose check makes an instance keeps it (`Info.MadeFuncs`, `Info.MadeTypes`), and so does a mistake that the check finds in a file of another package (`Info.Elsewhere`). Two packages may then each have made `Box[int]`: instances are the same type when they are of one generic type and have identical arguments, not when they are one object. The compiler, which checks a program once, is as before: one instance for each list of arguments. The rule is VR-3199.
+
+**If you choose otherwise.** `apart` and `instMaker` in `std/vare/types/instantiate.vare`; the other way is to check again, at each edit, every package with a generic declaration that the root uses, which is most of `std`. The test is `TestInstancesOfSharedPackages` in `tools/internal/ide`.
+
 ## 2302. A comment that the printer has no place for (2026-12-23, the review of M30)
 
 **The question.** `varemara fmt` wrote a file that does not parse for `type T [` with `/*c*/]int` on the next line, for `cant` with a comment behind it at the end of a line, and for a comment between a directive and its declaration; and for a comment behind the brace of a literal it gave another text the second time, against VR-2263. The printer is Go's, and `gofmt` does the same: the tree has no place for the brackets of a slice type, and the comment comes out behind them, where it ends the line. Of 2000 files of the repository whose blanks, line ends and comments were changed at random, 9 did not parse afterwards and 19 changed when they were formatted again.
