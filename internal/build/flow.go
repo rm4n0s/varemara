@@ -106,6 +106,7 @@ func (a *stackAsk) writeFlow(res *Result) error {
 	if err := os.WriteFile(a.opts.Flow, append(text, '\n'), 0o644); err != nil {
 		return errors.NewErr(TagFlowWriteFailed, err).SetMetadata("file", a.opts.Flow)
 	}
+	a.opts.made.keep(a.opts.Flow)
 	return nil
 }
 

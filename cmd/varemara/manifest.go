@@ -25,7 +25,7 @@ var silentFlags = map[string]bool{"manifest": true, "v": true, "timings": true, 
 
 // pathFlags are the flags of build whose value is a path, which a manifest has
 // from the directory of the module (build.Result.Named).
-var pathFlags = map[string]bool{"o": true, "keep": true, "validator": true}
+var pathFlags = map[string]bool{"o": true, "keep": true, "flow": true, "validator": true}
 
 // manifestCommand returns the command that makes the build again, as its manifest
 // has it: "build", the flags in the order of their names, and the package. A flag
@@ -171,6 +171,12 @@ func cmdManifest(args []string, stdout, stderr io.Writer) (int, error) {
 	}
 	if opts.Keep != "" {
 		again.Keep = filepath.Join(work, filepath.FromSlash(opts.Keep))
+	}
+	if opts.Flow != "" {
+		again.Flow = filepath.Join(work, filepath.FromSlash(opts.Flow))
+		if err := os.MkdirAll(filepath.Dir(again.Flow), 0o755); err != nil {
+			return exitError, errors.NewErr(build.TagWorkDirFailed, err)
+		}
 	}
 	again.Manifest, again.Cache = true, ""
 

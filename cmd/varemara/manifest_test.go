@@ -269,6 +269,43 @@ func TestManifestSame(t *testing.T) {
 	}
 }
 
+// TestManifestFlow: the file of -flow is an output of the build, and the check writes
+// it anew beside the program that it builds.
+// covers: VR-2104 VR-3269
+func TestManifestFlow(t *testing.T) {
+	needNative(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	brakeModule(t, dir)
+	if err := os.Mkdir("times", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := runCommand("build", "-manifest", "brake.json", "-o", "brake", "-flow", "times/brake.flow", "cmd/brake"); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr)
+	}
+	flow, err := os.ReadFile("times/brake.flow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := build.ReadManifest("brake.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (build.ManifestFile{Path: "times/brake.flow", SHA256: sha(flow)}); len(m.Outputs) != 2 || m.Outputs[1] != want {
+		t.Errorf("the outputs are %v, want the program and %v", m.Outputs, want)
+	}
+	if code, stdout, stderr := runCommand("manifest", "check", "brake.json"); code != exitOK || stdout != "" {
+		t.Errorf("exit code %d: %s%s", code, stdout, stderr)
+	}
+	putFiles(t, ".", map[string]string{"cmd/brake/log.vare": "package main\n\nfunc log() { println(\"a\"); println(\"b\") }\n"})
+	if code, stdout, stderr := runCommand("manifest", "check", "brake.json"); code != exitDiagnostics || !strings.Contains(stdout, "differs: output times/brake.flow: ") {
+		t.Errorf("after a change: exit code %d: %s%s", code, stdout, stderr)
+	}
+	if after, err := os.ReadFile("times/brake.flow"); err != nil || !bytes.Equal(after, flow) {
+		t.Errorf("the check has written the file of -flow (%v)", err)
+	}
+}
+
 func needNative(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -571,6 +608,7 @@ func TestManifestCommand(t *testing.T) {
 		{"from the module", ".", []string{"cmd/brake"}, "build -backend native -o brake ./cmd/brake"},
 		{"flags that change nothing", ".", []string{"-v", "-timings", "-no-cache", "-checked=false", "cmd/brake"}, "build -backend native -o brake ./cmd/brake"},
 		{"an output elsewhere", ".", []string{"-o", filepath.Join(t.TempDir(), "x"), "-keep", filepath.Join(t.TempDir(), "k"), "cmd/brake"}, "build -backend native -keep k -o x ./cmd/brake"},
+		{"the file for timing tools", "cmd", []string{"-flow", "b.flow", "-o", "b", "brake"}, "build -backend native -flow cmd/b.flow -o cmd/b ./cmd/brake"},
 		{"a program that uses C", ".", []string{"-backend", "native", "cmd/c"}, "build -backend native -cc cc -o c ./cmd/c"},
 		{"flags in another order", ".", []string{"-no-simd", "-no-debug", "-o=b", "cmd/brake"}, "build -backend native -no-debug -no-simd -o b ./cmd/brake"},
 	}
