@@ -85,3 +85,34 @@ func TestNoFile(t *testing.T) {
 		t.Errorf("unexpected failure path: %s", appErr.Route())
 	}
 }
+
+// TestWrongHead gives a file that does not start with the text that every file starts
+// with: the line is the one of the first other byte.
+// covers c: VR-1964
+func TestWrongHead(t *testing.T) {
+	lines := strings.SplitAfter(head, "\n")
+	three := strings.Join(lines[:3], "")
+	for _, c := range []struct {
+		name, text string
+		line       int
+	}{
+		{"nothing", "", 1},
+		{"one byte", head[:1], 1},
+		{"another first byte", "x" + head[1:], 1},
+		{"an empty line in front", "\n" + head, 1},
+		{"three lines", three, 4},
+		{"three lines and another one", three + "x\n" + head[len(three):], 4},
+		{"a line that is cut off", three[:len(three)-1], 3},
+		{"all but the last byte", head[:len(head)-1], strings.Count(head[:len(head)-1], "\n") + 1},
+	} {
+		p, err := Check(&lowered.Program{}, c.text)
+		appErr, ok := errors.FromError(err)
+		if !ok || p != nil {
+			t.Errorf("%s: a report, or no error of ours: %v", c.name, err)
+			continue
+		}
+		if !appErr.HasRoute("Check->load.NotInSubset") || appErr.Metadata["line"] != c.line {
+			t.Errorf("%s: %s %v, want the line %d", c.name, appErr.Route(), appErr.Metadata, c.line)
+		}
+	}
+}
