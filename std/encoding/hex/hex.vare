@@ -581,6 +581,13 @@ func (h *dumper) Write(data []byte) (n int) cant Closed {
 	// 00000010  2e 2f 30 31 32 33 34 35  36 37 38 39 3a 3b 3c 3d  |./0123456789:;<=|
 	// ^ offset                          ^ extra space              ^ ASCII of line.
 	for i := range data {
+		if h.used == 16 {
+			// The end of the last line could not be written, and the
+			// caller goes on all the same: it comes first. (Go writes
+			// behind rightChars here, which is a panic.)
+			_ = try h.w.Write(h.rightChars[:])
+			h.used = 0
+		}
 		if h.used == 0 {
 			// At the beginning of a line we print the current
 			// offset in hex.
