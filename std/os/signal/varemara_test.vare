@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	cancelpkg "cancel"
 )
@@ -333,6 +334,33 @@ func burstSender(b *burst, sig os.Signal) {
 	for i := 0; i < b.times; i++ {
 		kill(sig)
 		atomic.AddInt32(&b.sent, 1)
+	}
+}
+
+// TestQuitHandsOnWhatWasNoted: Stop waits until the signals that came before it
+// are handed on, and meanwhile another thread may stop the last other channel
+// and end the thread of the package. The signals that were noted by then are
+// returned first. The test is the thread here, with the runtime alone.
+func TestQuitHandsOnWhatWasNoted(t *testing.T) {
+	if e := runtime.SignalOpen(); e != 0 {
+		t.Fatalf("SignalOpen: %d", e)
+	}
+	defer runtime.SignalClose()
+	first, second := int(os.SIGUSR1), int(os.SIGUSR2)
+	for _, n := range []int{first, second} {
+		if e := runtime.SignalEnable(n, unsafe.FuncAddr(onSignal)); e != 0 {
+			t.Fatalf("SignalEnable(%d): %d", n, e)
+		}
+		runtime.SignalNote(n) // what the handler does
+	}
+	for _, n := range []int{first, second} {
+		runtime.SignalDisable(n)
+	}
+	runtime.SignalQuit()
+	for _, want := range []int{first, second, -1, -1} {
+		if got := runtime.SignalRecv(); got != want {
+			t.Errorf("SignalRecv = %d, want %d", got, want)
+		}
 	}
 }
 

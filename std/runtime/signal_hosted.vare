@@ -218,8 +218,11 @@ func SignalOpen() int {
 }
 
 // SignalQuit makes SignalRecv return -1 on the thread of the library, which is
-// asleep or at work.
+// asleep or at work, when it has returned every signal that was noted before: a
+// channel that another thread is stopping still gets them. No signal is wanted
+// any more; a handler that the system called before that is waited for.
 func SignalQuit() {
+	signalDelivered()
 	atomicStoreUint32(&sig.quit, 1)
 	if efd := atomicLoadUint32(&sig.efd); efd != 0 {
 		osEventWake(int32(efd - 1))
@@ -232,14 +235,19 @@ func SignalQuit() {
 // that starts later finds no descriptor.
 func SignalClose() {
 	efd := atomicSwapUint32(&sig.efd, 0)
+	signalDelivered()
+	if efd != 0 {
+		osClose(int32(efd - 1))
+	}
+}
+
+// signalDelivered waits until no handler is running.
+func signalDelivered() {
 	for n := 0; atomicLoadUint32(&sig.delivering) != 0; n++ {
 		osYield()
 		if n > 1000 {
 			osSleep(50000)
 		}
-	}
-	if efd != 0 {
-		osClose(int32(efd - 1))
 	}
 }
 
@@ -293,7 +301,8 @@ func signalForward(s int) {
 // SignalRecv waits for a signal and returns its number. Signals that arrive
 // together are returned one after the other, in the order of their numbers; a
 // signal that arrives twice before the thread has looked is returned once. It
-// returns -1 after SignalQuit. Only the thread of the library calls it.
+// returns -1 after SignalQuit, behind the signals that were noted before. Only
+// the thread of the library calls it.
 func SignalRecv() int {
 	for {
 		for i := 0; i < SignalCount; i++ {
@@ -303,7 +312,7 @@ func SignalRecv() int {
 				return i
 			}
 		}
-		if atomicLoadUint32(&sig.quit) != 0 {
+		if atomicLoadUint32(&sig.quit) != 0 && !signalPending() {
 			return -1
 		}
 		efd := atomicLoadUint32(&sig.efd)
