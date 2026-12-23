@@ -240,9 +240,6 @@ func Build(opts Options) (*Result, error) {
 		if withC, err = usesC(pkgs); err != nil {
 			return res, err
 		}
-		if withC && opts.arm64() {
-			return res, errors.New(TagNotImplemented, "the native backend builds no program for arm64 yet that uses C: build it through C (-backend c)")
-		}
 		if withC {
 			opts.Loader.Layer = LayerLibc
 			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
@@ -419,7 +416,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		if ask.nativeDone(res) {

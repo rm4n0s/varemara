@@ -51,6 +51,34 @@ func compilers(t *testing.T) []string {
 	return list
 }
 
+// runCrossUnit is linkAndRun for arm64, with the C compiler that the variable
+// VAREMARA_CC_ARM64 names, in the emulator. Without them it does nothing.
+func runCrossUnit(t *testing.T, c, object string) {
+	t.Helper()
+	cc := os.Getenv("VAREMARA_CC_ARM64")
+	command, ok := emulator()
+	if cc == "" || !ok {
+		t.Log("VAREMARA_CC_ARM64 is not set, or there is no emulator: the object file for arm64 is not linked")
+		return
+	}
+	dir := t.TempDir()
+	src, name := filepath.Join(dir, "main.c"), filepath.Join(dir, "program")
+	if err := os.WriteFile(src, []byte(c), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"-pie", "-no-pie"} {
+		if out, err := exec.Command(cc, "-Wall", "-Werror", "-fPIE", "-static", mode, "-o", name, src, object).CombinedOutput(); err != nil {
+			t.Errorf("%s %s: %v\n%s", cc, mode, err, out)
+			continue
+		}
+		cmd := exec.Command("timeout", append(append([]string{"-k", "5", "60"}, command...), name)...)
+		out, _ := cmd.CombinedOutput() // the exit code is in the state
+		if code := cmd.ProcessState.ExitCode(); code != 42 {
+			t.Errorf("arm64 %s: the program ends with %d, want 42\n%s", mode, code, out)
+		}
+	}
+}
+
 // linkAndRun links the objects with the C given and runs the program, as one
 // that the system loads anywhere and as one that it does not. It must end
 // with 42.
@@ -80,9 +108,19 @@ func linkAndRun(t *testing.T, c string, objects ...string) {
 // TestCompileUnit links a program that calls C with that C: numbers of every
 // kind as parameters and results, more of them than the registers hold, a
 // constant of a glue file, the address of a function of C, and variables with
-// addresses in them.
+// addresses in them. C calls a function with registers whose upper bits are not those
+// of the numbers in them.
+// covers native: VR-3346
 func TestCompileUnit(t *testing.T) {
-	prog := lowered(t, `package main
+	const program = `package main
+
+//vare:export c_take
+func take(a int8, b uint16, c int32, d uint8, e, f, g, h, i, j int8) int64 {
+	if d != 1 {
+		return 0
+	}
+	return int64(a) + int64(b) + int64(c) + int64(i) + int64(j)
+}
 
 //vare:extern c_mix
 func mix(a int8, b uint16, c int32, d int64, x float32, y float64, e uint8, f int16, g int32, h int64) int64
@@ -137,21 +175,25 @@ func result(i int) int {
 	}
 	return 0
 }
-`)
-	for _, f := range prog.Funcs {
-		if f.Symbol == "main_result" {
-			prog.Start = f // a symbol that C sees
+`
+	object := func(arm64 bool) string {
+		prog := lowered(t, program)
+		for _, f := range prog.Funcs {
+			if f.Symbol == "main_result" {
+				prog.Start = f // a symbol that C sees
+			}
 		}
+		if len(prog.Inits) != 1 {
+			t.Fatalf("%d functions that give the variables their values, want 1", len(prog.Inits))
+		}
+		prog.Thread = prog.Inits[0] // the same: C calls it first
+		u, err := CompileUnitWith(prog, Options{ARM64: arm64})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return writeObject(t, u)
 	}
-	if len(prog.Inits) != 1 {
-		t.Fatalf("%d functions that give the variables their values, want 1", len(prog.Inits))
-	}
-	prog.Thread = prog.Inits[0] // the same: C calls it first
-	u, err := CompileUnit(prog, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	linkAndRun(t, `
+	const c = `
 #include <stdint.h>
 #include <stdio.h>
 int64_t main_result(void *ctx, int64_t i);
@@ -162,7 +204,12 @@ int64_t c_mix(int8_t a, uint16_t b, int32_t c, int64_t d, float x, double y, uin
 }
 double c_half(double x) { return x / 2; }
 int8_t c_small(int64_t n) { return (int8_t)n; }
+#ifdef __x86_64__
 uint32_t c_wide(int64_t n) { __asm__ volatile("" : "+a"(n)); return (uint32_t)n; }
+#else
+uint32_t c_wide(int64_t n) { register int64_t r __asm__("x0") = n; __asm__ volatile("" : "+r"(r)); return (uint32_t)r; }
+#endif
+int64_t c_take(int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f, int64_t g, int64_t h, int64_t i, int64_t j);
 int64_t c_table(int64_t *p) { p[3] += 10; return p[0] + p[1] + p[2] + p[3]; }
 int main(void) {
 	void *ctx[16] = {0};
@@ -172,9 +219,13 @@ int main(void) {
 		int64_t got = main_result(ctx, i);
 		if (got != want[i]) { printf("%d: %ld, want %ld\n", i, (long)got, (long)want[i]); return i + 1; }
 	}
+	int64_t got = c_take(0x7ff, 0x70002, 0x5fffffffd, 0x301, 0, 0, 0, 0, 0x1ff, 0x20a);
+	if (got != -1 + 2 - 3 - 1 + 10) { printf("take: %ld\n", (long)got); return 20; }
 	return 42;
 }
-`, writeObject(t, u))
+`
+	runCrossUnit(t, c, object(true))
+	linkAndRun(t, c, object(false))
 }
 
 // TestUnitSymbols has the functions of a program as names of the file alone:

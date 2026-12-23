@@ -13,6 +13,7 @@ import (
 // yet: the build says so, and writes nothing.
 // covers front: VR-3342
 func TestNativeARM64Refused(t *testing.T) {
+	t.Setenv(SysrootVariable, "")
 	hello := map[string]string{"main.vare": "package main\n\nfunc main() {}\n"}
 	usesC := map[string]string{"main.vare": "package main\n\n//vare:extern\nfunc abs(n int32) int32\n\nfunc main() { println(abs(-1)) }\n"}
 	for name, tt := range map[string]struct {
@@ -22,14 +23,13 @@ func TestNativeARM64Refused(t *testing.T) {
 		want  string
 	}{
 		"-checked": {hello, Options{Checked: true}, "Build->Options.checkARM64.NotImplemented", "the checked mode of the native backend knows amd64 only"},
-		"-lib":     {hello, Options{Lib: LibStatic}, "Build->Options.checkARM64.NotImplemented", "no library for arm64"},
 		"-cpu":     {hello, Options{CPU: cpu.AES}, "Build->Options.checkARM64.NotImplemented", "-cpu"},
 		"-debug":   {hello, Options{Debug: true}, "Build->Options.checkARM64.NotImplemented", "-debug"},
 		"a call through reflect": {map[string]string{"main.vare": "package main\n\nimport \"reflect\"\n\nfunc main() { _, _ = reflect.ValueOf(func() {}).Call(nil) }\n"},
 			Options{}, "Build->assembleLibrary->askedObjects.NativeNotYet", "cannot build this program yet"},
 		"a signal": {map[string]string{"main.vare": "package main\n\nimport (\n\t\"os\"\n\t\"os/signal\"\n)\n\nfunc main() { signal.Ignore(os.Interrupt) }\n"},
 			Options{}, "Build->assembleLibrary.NativeNotYet", "cannot build this program yet"},
-		"C": {usesC, Options{}, "Build.NotImplemented", "that uses C"},
+		"C without a compiler for it": {usesC, Options{}, "Build->Options.compiler.NoSysroot", "needs the headers and the libraries of that system"},
 	} {
 		opts := tt.opts
 		opts.Dir, opts.Output = asmProgram(t, tt.files), filepath.Join(t.TempDir(), "app")

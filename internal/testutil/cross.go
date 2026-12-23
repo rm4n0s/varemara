@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,6 +30,37 @@ const crossCompilerVar = "VAREMARA_CC_ARM64"
 // which the emulator cannot").
 const skipTargetsFile = "skip-targets"
 
+// crossCompiler returns the flags with which "varemara build" finds a C compiler for
+// arm64Target, and a word for it, "clang" for the one of a sysroot or "cc" for
+// the one that VAREMARA_CC_ARM64 names; "" and a reason when there is none.
+func crossCompiler() (word string, flags []string, why string) {
+	if os.Getenv(build.SysrootVariable) != "" {
+		if _, err := exec.LookPath("clang"); err != nil {
+			return "", nil, "the C compiler clang is not installed"
+		}
+		return "clang", nil, ""
+	}
+	if cc := os.Getenv(crossCompilerVar); cc != "" {
+		return "cc", []string{"-cc", cc}, ""
+	}
+	return "", nil, "neither " + build.SysrootVariable + " nor " + crossCompilerVar + " is set"
+}
+
+// CrossC returns the command of the C compiler for Linux on arm64 with the arguments
+// that it needs, and whether the emulator finds the shared libraries of what it
+// builds, which only a sysroot has. It skips the test where there is none.
+func CrossC(t testing.TB) (command []string, shared bool) {
+	t.Helper()
+	word, flags, why := crossCompiler()
+	switch word {
+	case "":
+		t.Skip("there is no C compiler for " + arm64Target + ": " + why)
+	case "cc":
+		return flags[1:], false
+	}
+	return []string{"clang", "--target=aarch64-linux-gnu", "--sysroot=" + os.Getenv(build.SysrootVariable), "-fuse-ld=lld"}, true
+}
+
 // CrossVariants returns the ways in which every test program is also built for
 // Linux on arm64, to be run by the emulator: "clang-arm64", when the variable
 // VAREMARA_SYSROOT_ARM64 names a sysroot, or "cc-arm64", when VAREMARA_CC_ARM64
@@ -40,18 +72,12 @@ func CrossVariants(t testing.TB) []Variant {
 	if targetWords(arm64Target) == targetWords("") {
 		return nil
 	}
-	v := Variant{Name: "clang-arm64", Flags: []string{"-backend", "c", "-target", arm64Target}, Target: arm64Target}
-	if os.Getenv(build.SysrootVariable) == "" {
-		cc := os.Getenv(crossCompilerVar)
-		if cc == "" {
-			t.Logf("neither %s nor %s is set: the test programs are not built for %s", build.SysrootVariable, crossCompilerVar, arm64Target)
-			return nil
-		}
-		v.Name, v.Flags = "cc-arm64", append(v.Flags, "-cc", cc)
-	} else if _, err := exec.LookPath("clang"); err != nil {
-		t.Logf("the C compiler clang is not installed: the test programs are not built for %s", arm64Target)
+	word, flags, why := crossCompiler()
+	if word == "" {
+		t.Logf("%s: the test programs are not built through C for %s", why, arm64Target)
 		return nil
 	}
+	v := Variant{Name: word + "-arm64", Flags: append([]string{"-backend", "c", "-target", arm64Target}, flags...), Target: arm64Target}
 	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
 		t.Logf("the test programs are not built for %s: %v", arm64Target, err)
 		return nil
@@ -60,15 +86,23 @@ func CrossVariants(t testing.TB) []Variant {
 }
 
 // NativeCrossVariants returns the variant "native-arm64": the native backend for
-// Linux on arm64, which needs nothing but the emulator. Without that there is none,
-// with a note in the log of the test.
+// Linux on arm64, which needs nothing but the emulator, and a C compiler for a
+// program that uses C. Where there is such a compiler (CrossVariants), there is
+// "native-libc-arm64" too, with the C library under the runtime. Without the
+// emulator there is none, with a note in the log of the test.
 func NativeCrossVariants(t testing.TB) []Variant {
 	t.Helper()
 	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
 		t.Logf("the test programs are not built natively for %s: %v", arm64Target, err)
 		return nil
 	}
-	return []Variant{{Name: "native-arm64", Flags: []string{"-backend", "native", "-target", arm64Target}, Native: true, Target: arm64Target}}
+	word, cc, _ := crossCompiler()
+	flags := append([]string{"-backend", "native", "-target", arm64Target}, cc...)
+	list := []Variant{{Name: "native-arm64", Flags: flags, Native: true, Target: arm64Target}}
+	if word != "" {
+		list = append(list, Variant{Name: nativeLibc + "-arm64", Flags: append(slices.Clone(flags), "-layer", "libc"), Target: arm64Target})
+	}
+	return list
 }
 
 // notNativeOn returns why the native backend does not build the test program in dir
@@ -80,7 +114,9 @@ func notNativeOn(t testing.TB, dir string) string {
 	case strings.Contains(strings.Join(programFlags(t, dir), " "), "-cpu"):
 		return "the native backend knows no features of the processors for arm64 until step 36.7"
 	case callsC(t, dir) && len(assembly) == 0:
-		return "the native backend builds no program that uses C for arm64 until step 36.6"
+		if word, _, why := crossCompiler(); word == "" {
+			return "the program uses C, and there is no C compiler for arm64: " + why
+		}
 	}
 	return ""
 }
@@ -108,7 +144,7 @@ func callsC(t testing.TB, dir string) bool {
 // for the target yet, by what the compiler said, or "" when it was none that a later
 // step brings.
 func later(v Variant, said []byte) string {
-	if !v.Native || v.Target == "" || !bytes.Contains(said, []byte("."+native.TagNativeNotYet+"\n")) {
+	if !v.ofNative() || v.Target == "" || !bytes.Contains(said, []byte("."+native.TagNativeNotYet+"\n")) {
 		return ""
 	}
 	for _, construct := range []string{"a call through reflect", "os/signal"} {
@@ -134,7 +170,7 @@ func leftOut(t testing.TB, v Variant, dir string) string {
 	if v.Target == "" {
 		return ""
 	}
-	if why := skippedOn(t, v.Target, dir); why != "" || !v.Native {
+	if why := skippedOn(t, v.Target, dir); why != "" || !v.ofNative() {
 		return why
 	}
 	return notNativeOn(t, dir)

@@ -24,8 +24,6 @@ func (o *Options) checkARM64() error {
 	switch {
 	case o.Checked:
 		return errors.New(TagNotImplemented, "the checked mode of the native backend knows amd64 only; build through C (-backend c), which is checked on every target")
-	case o.Lib != "":
-		return errors.New(TagNotImplemented, "the native backend makes no library for arm64 yet: build it through C (-backend c)")
 	case o.asksStack():
 		return errors.New(TagNotImplemented, "how much stack a program takes is not known from the native backend for arm64 yet: ask of a build through C (-backend c)")
 	case o.Flow != "":

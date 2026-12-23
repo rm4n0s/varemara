@@ -150,6 +150,7 @@ func TestThreadPackages(t *testing.T) {
 // too without -arm64-only: those whose results depend the most on what the
 // processor, the generator and the layer to the system do.
 var arm64Packages = map[string]bool{
+	"std/c":             true,
 	"std/errors":        true,
 	"std/fmt":           true,
 	"std/math":          true,
@@ -363,8 +364,8 @@ func TestVaremaraTests(t *testing.T) {
 				t.Parallel()
 				if mustPass {
 					list := libraryVariants(t, name, dir, variants)
-					if *arm64Only || arm64Packages[name] {
-						list = append(list, arm64...)
+					if len(arm64) > 0 && (*arm64Only || arm64Packages[name]) {
+						list = append(list, arm64[0]) // over the system calls: the C library is what the other processor tests
 					}
 					testutil.PassTests(t, compiler, dir, list)
 					return

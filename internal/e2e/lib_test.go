@@ -3,10 +3,12 @@ package e2e
 import (
 	"bytes"
 	"debug/elf"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -61,7 +63,7 @@ func TestLibraries(t *testing.T) {
 						if way.flags[1] == "native" && !testutil.Native() {
 							t.Skip("the native backend does not write libraries for this machine")
 						}
-						tryLibrary(t, compiler, filepath.Join(libDir, e.Name()), name, kind, way.cc, way.flags, way.c)
+						tryLibrary(t, compiler, filepath.Join(libDir, e.Name()), name, kind, []string{way.cc}, way.flags, way.c, nil)
 					})
 				}
 			}
@@ -69,9 +71,74 @@ func TestLibraries(t *testing.T) {
 	})
 }
 
+// TestLibrariesARM64 is TestLibraries for the native backend and Linux on arm64: the
+// libraries are of code that lies at any address, and the program of C calls them in
+// the emulator. Where the C compiler has no shared C library, a loader in the program
+// takes the place of the one of the system (testdata/e2e/arm64-library/load.c).
+// covers native: VR-3346
+func TestLibrariesARM64(t *testing.T) {
+	cc, shared := testutil.CrossC(t)
+	runner := testutil.Runner(t, "linux/arm64")
+	flags := testutil.NativeCrossVariants(t)[0].Flags
+	compiler := testutil.BuildCompiler(t)
+	for _, dir := range []string{"34.5-tally", "34.5-start"} {
+		for _, kind := range build.LibraryKinds() {
+			t.Run(dir+"/"+kind, func(t *testing.T) {
+				t.Parallel()
+				var link func(library string) []string
+				if kind == build.LibShared && !shared {
+					link = func(library string) []string { return []string{writeTables(t, library), arm64Loader} }
+				}
+				tryLibrary(t, compiler, filepath.Join(libDir, dir), strings.TrimPrefix(dir, "34.5-"), kind, cc, flags, nil, &other{runner, link})
+			})
+		}
+	}
+}
+
+// arm64Loader is the loader of a shared library in a program without one.
+const arm64Loader = "../../testdata/e2e/arm64-library/load.c"
+
+// other is what a library for another machine needs besides.
+type other struct {
+	runner build.Runner
+	// link returns the files that the program is linked with in the place of the
+	// library, which they load; nil when the program is linked with the library.
+	link func(library string) []string
+}
+
+// writeTables writes the assembly, in a file of C, that load.c needs for the library: the names that
+// it needs, and a function for each that it has.
+func writeTables(t *testing.T, library string) string {
+	t.Helper()
+	f, err := elf.Open(library)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	symbols, err := f.DynamicSymbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var have, want, text strings.Builder
+	for _, s := range symbols {
+		if s.Section == elf.SHN_UNDEF {
+			fmt.Fprintf(&have, "\t.quad 1f, %s\n\t.pushsection .rodata\n1:\t.asciz \"%[1]s\"\n\t.popsection\n", s.Name)
+			continue
+		}
+		fmt.Fprintf(&want, "\t.quad %#x\nto_%s:\t.quad 0\n", s.Value, s.Name)
+		fmt.Fprintf(&text, "\t.global %s\n%[1]s:\n\tadrp x16, to_%[1]s\n\tldr x16, [x16, :lo12:to_%[1]s]\n\tbr x16\n", s.Name)
+	}
+	name := filepath.Join(filepath.Dir(library), "tables.c")
+	all := "\t.text\n" + text.String() + "\t.data\n\t.balign 8\n\t.global vr_have, vr_want\nvr_have:\n" + have.String() + "\t.quad 0, 0\nvr_want:\n" + want.String() + "\t.quad 0, 0\n"
+	if err := os.WriteFile(name, []byte("__asm__("+strconv.Quote(all)+");\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
 // tryLibrary builds the library name of the directory dir in one way and runs
 // the program of C with it.
-func tryLibrary(t *testing.T, compiler, dir, name, kind, cc string, flags, cflags []string) {
+func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflags []string, away *other) {
 	t.Helper()
 	out := t.TempDir()
 	library := filepath.Join(out, build.LibraryOutput(kind, name))
@@ -97,18 +164,28 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind, cc string, flags, cflag
 
 	program := filepath.Join(out, "program")
 	args := append([]string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-D_GNU_SOURCE", "-pthread", "-I", out, "-o", program, filepath.Join(dir, "main.c")}, cflags...)
-	args = append(args, "-L"+out, "-l"+name)
+	if away != nil && away.link != nil {
+		args = append(args, away.link(library)...)
+	} else {
+		args = append(args, "-L"+out, "-l"+name)
+	}
 	if kind == build.LibShared {
 		args = append(args, "-Wl,-rpath,"+out)
 	} else {
 		args = append(args, "-lm")
 	}
-	if text, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
-		t.Fatalf("%s %s: %v\n%s", cc, strings.Join(args, " "), err, text)
+	if text, err := exec.Command(cc[0], append(slices.Clone(cc[1:]), args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("%s %s: %v\n%s", strings.Join(cc, " "), strings.Join(args, " "), err, text)
 	}
 	run := exec.Command("timeout", "-k", "5", "60", program)
+	if away != nil {
+		run = exec.Command("timeout", append([]string{"-k", "5", "600"}, away.runner.Start(program).Args...)...)
+	}
 	// The first variable: the runtime finds the environment behind arguments that a library has not.
-	run.Env = append([]string{"START_LIBRARY=set"}, os.Environ()...)
+	run.Env = append([]string{"START_LIBRARY=set", "VR_LIBRARY=" + library}, os.Environ()...)
+	if away != nil {
+		run.Env = append(run.Env, away.runner.Env...)
+	}
 	got, err := run.CombinedOutput()
 	if err != nil {
 		t.Errorf("the program of C: %v", err)

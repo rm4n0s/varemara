@@ -549,22 +549,30 @@ func TestCrossVariants(t *testing.T) {
 	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
 		t.Skip(err)
 	}
-	for _, tt := range []struct{ sysroot, cc, want string }{
-		{"", "", ""},
-		{"", "arm-cc", "cc-arm64 -backend c -target linux/arm64 -cc arm-cc"},
-		{"/arm", "arm-cc", "clang-arm64 -backend c -target linux/arm64"},
+	const native = "native-arm64 -backend native -target linux/arm64"
+	for _, tt := range []struct{ sysroot, cc, want, native string }{
+		{"", "", "", native},
+		{"", "arm-cc", "cc-arm64 -backend c -target linux/arm64 -cc arm-cc", native + " -cc arm-cc\nnative-libc-arm64 -backend native -target linux/arm64 -cc arm-cc -layer libc"},
+		{"/arm", "arm-cc", "clang-arm64 -backend c -target linux/arm64", native + "\nnative-libc-arm64 -backend native -target linux/arm64 -layer libc"},
 	} {
 		t.Setenv(build.SysrootVariable, tt.sysroot)
 		t.Setenv(crossCompilerVar, tt.cc)
-		got := ""
-		for _, v := range CrossVariants(t) {
-			got += v.Name + " " + strings.Join(v.Flags, " ")
+		words := func(list []Variant) string {
+			var lines []string
+			for _, v := range list {
+				lines = append(lines, v.Name+" "+strings.Join(v.Flags, " "))
+			}
+			return strings.Join(lines, "\n")
 		}
+		got, native := words(CrossVariants(t)), words(NativeCrossVariants(t))
 		if _, err := exec.LookPath("clang"); err != nil && tt.sysroot != "" {
 			continue
 		}
 		if got != tt.want {
 			t.Errorf("with the sysroot %q and the compiler %q: %q, want %q", tt.sysroot, tt.cc, got, tt.want)
+		}
+		if native != tt.native {
+			t.Errorf("with the sysroot %q and the compiler %q natively: %q, want %q", tt.sysroot, tt.cc, native, tt.native)
 		}
 	}
 }

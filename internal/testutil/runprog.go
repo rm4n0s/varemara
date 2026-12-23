@@ -202,9 +202,12 @@ func (v Variant) For(dir string) bool {
 			return false
 		}
 	}
-	native := v.Native || v.Name == nativeLibc
-	return (!v.Threads || has(tsanFile)) && (!v.Vectors || has(simdFile)) && (!native || !has(skipNativeFile))
+	return (!v.Threads || has(tsanFile)) && (!v.Vectors || has(simdFile)) && (!v.ofNative() || !has(skipNativeFile))
 }
+
+// ofNative reports whether the native backend writes the program of the variant,
+// also when a C compiler links it.
+func (v Variant) ofNative() bool { return v.Native || strings.HasPrefix(v.Name, nativeLibc) }
 
 // runsThreadSanitizer reports whether the C compiler cc builds a program
 // with the thread sanitizer and whether that program runs: on some

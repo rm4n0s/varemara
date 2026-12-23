@@ -3505,7 +3505,8 @@ VR-3338	16.4	native	in force	Most functions make their frame with one instructio
 VR-3339	16.4	native	in force	Where the processor gives what §7.1 says, nothing stands around the instruction: the smallest number divided by -1, a float that does not fit an integer of 32 or 64 bits, a NaN.
 VR-3340	16.4	native	in force	A call reaches 128 MB, so a program has no more code than that (`ImageTooLarge`).
 VR-3341	16.4	native	in force	An operation on a vector is a loop over its elements, as with `-no-simd`, until step 36.7.
-VR-3342	16.4	front	in force	A program that uses C, a library (`-lib`), `-cpu`, `-checked` and `-debug` are refused there until their steps, and `build` writes no debug information.
-VR-3343	23.5	native	in force	every test program, and every package with tests, is built natively for `linux/arm64` too and does the same there, but for what a later step brings (C, a call through `reflect`).
+VR-3342	16.4	front	in force	`-cpu`, `-checked` and `-debug` are refused there until their steps, and `build` writes no debug information.
+VR-3343	23.5	native	in force	A program that uses C needs one of the two after all, and with it every program is also built over the C library (`native-libc-arm64`).
 VR-3344	16.6	native	in force	The size of a page there | on x86-64 4 KB, a constant; on arm64 what the kernel says when it starts the program, in the pairs of words that it puts behind the environment: a kernel for arm64 has pages of 4, 16 or 64 KB | a native build without C
 VR-3345	23.5	front	in force	The program finds the name of the emulator in the variable `VAREMARA_EMULATOR`, and a test of the library leaves out by it what only a real system does.
+VR-3346	16.4	native	in force	A program that uses C and a library (`-lib`) are an object file that a C compiler for that processor links, as on x86-64: the one of `-cc` or of the sysroot (§23.1). The code finds a place by its distance (`adrp` and `add`), so it lies at any address.
