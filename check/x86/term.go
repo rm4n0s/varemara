@@ -439,6 +439,12 @@ func (t *Terms) CompareF(size int, ways uint64, x, y *Term) *Term {
 func (t *Terms) compared(op TermOp, size int, ways uint64, x, y *Term) *Term {
 	all := uint64(allWays)
 	if op == ComparedF {
+		if x == y {
+			// E: a float is neither less nor greater than itself. The question
+			// stays one, also when no way or both ways are left: the two sides
+			// of a comparison ask it with other ways, and get the same term.
+			return t.make(op, size, ways&(FloatSame|FloatUnordered), 1, x, y, nil)
+		}
 		all = allFloatWays
 	}
 	if ways == 0 || ways == all { // E
