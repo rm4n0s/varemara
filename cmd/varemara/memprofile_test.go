@@ -26,7 +26,7 @@ const (
 // each as the line is written.
 func memRows(t *testing.T, file string) []string {
 	t.Helper()
-	code, stdout, stderr := runCommand("run", "-backend", "native", profTool, "--", file)
+	code, stdout, stderr := runCommand("prof", file)
 	if code != exitOK || stderr != "" {
 		t.Fatalf("prof: exit %d, stderr %q", code, stderr)
 	}

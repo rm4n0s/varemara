@@ -85,14 +85,14 @@ func TestDevToolErrors(t *testing.T) {
 		setup     func(t *testing.T)
 	}{
 		{"no such tool", []string{"dev", "tool", "nosuch"}, tagUnknownCommand, "dispatch->cmdDev->devTool.UnknownCommand", nil},
-		{"a tool that is not written yet", []string{"dev", "tool", "prof"}, tagUnknownCommand, "dispatch->cmdDev->devTool.UnknownCommand", nil},
+		{"a tool that is not written yet", []string{"dev", "tool", "coverage"}, tagUnknownCommand, "dispatch->cmdDev->devTool.UnknownCommand", nil},
 		{"a path is no name", []string{"dev", "tool", "internal/dump"}, tagUnknownCommand, "dispatch->cmdDev->devTool.UnknownCommand", nil},
 		{"no cache", []string{"dev", "tool", "dump"}, build.TagToolCacheNotFound, "dispatch->cmdDev->toolHost->NewToolHost.ToolCacheNotFound", func(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", "")
 			t.Setenv("HOME", "")
 		}},
 		{"no such command", []string{"nosuch"}, tagUnknownCommand, "dispatch.UnknownCommand", nil},
-		{"a tool that the compiler has not got yet", []string{"prof", "x.vare"}, tagUnknownCommand, "dispatch.UnknownCommand", nil},
+		{"a tool that the compiler has not got yet", []string{"coverage", "x.vare"}, tagUnknownCommand, "dispatch.UnknownCommand", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -256,5 +256,26 @@ func TestToolRunner(t *testing.T) {
 		if got := reflect.ValueOf(row.runner()).Pointer(); got != want || row.group != tt.group {
 			t.Errorf("%s: group %v, runner of a group %v; want %v", tt.name, row.group, got == group, tt.group)
 		}
+	}
+}
+
+// TestProfCommand: "varemara prof" is a command that reads a profile, and it is
+// recorded when VAREMARA_RECORD names a file, as every tool that a user starts.
+// covers: VR-1371, VR-2235
+func TestProfCommand(t *testing.T) {
+	native(t)
+	ownCache(t)
+	record := filepath.Join(t.TempDir(), "prof.rec")
+	t.Setenv("VAREMARA_RECORD", record)
+	want, err := os.ReadFile("../../tools/prof/testdata/want.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runCommand("prof", "../../tools/prof/testdata/golden.prof")
+	if code != exitOK || stdout != string(want) || stderr != "" {
+		t.Errorf("exit %d, stdout:\n%s\nstderr: %q", code, stdout, stderr)
+	}
+	if info, err := os.Stat(record); err != nil || info.Size() == 0 {
+		t.Errorf("no recording was written: %v", err)
 	}
 }

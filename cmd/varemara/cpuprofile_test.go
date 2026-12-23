@@ -13,13 +13,12 @@ import (
 )
 
 // The CPU profile (SPEC §25.6, step 43.4): "varemara test -cpuprofile file"
-// writes the profile of the tests, and the tool of tools/prof and "go tool pprof"
+// writes the profile of the tests, and "varemara prof" and "go tool pprof"
 // read it. The package testdata/vtest/43.4-cpuprofile has a function Hot that
 // nearly all of the time of its test is spent in.
 
 const (
 	hotPackage = vtestData + "43.4-cpuprofile"
-	profTool   = "../../tools/prof"
 )
 
 // profileBackends are the ways to build the program of the tests; a C compiler
@@ -95,7 +94,7 @@ type profRow struct {
 // here), and returns its rows.
 func profRows(t *testing.T, file string) []profRow {
 	t.Helper()
-	code, stdout, stderr := runCommand("run", "-backend", "native", profTool, "--", file)
+	code, stdout, stderr := runCommand("prof", file)
 	if code != exitOK || stderr != "" {
 		t.Fatalf("prof: exit %d, stderr %q", code, stderr)
 	}
