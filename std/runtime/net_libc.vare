@@ -50,19 +50,21 @@ func csendto(fd int32, p unsafe.Pointer, n uintptr, flags int32, to unsafe.Point
 //vare:extern recvfrom
 func crecvfrom(fd int32, p unsafe.Pointer, n uintptr, flags int32, from unsafe.Pointer, size *uint32) int
 
-// fcntl and ioctl have a "..." in C, where a number and a pointer are passed as
-// here.
-//
 //vare:extern sendmsg
 func csendmsg(fd int32, m unsafe.Pointer, flags int32) int
 
 //vare:extern recvmsg
 func crecvmsg(fd int32, m unsafe.Pointer, flags int32) int
 
+// fcntl and ioctl have a "..." in C, behind which a number and a pointer are
+// passed here.
+//
 //vare:extern fcntl
+//vare:variadic 2
 func cfcntl(fd, what, value int32) int32
 
 //vare:extern ioctl
+//vare:variadic 2
 func cioctl(fd int32, what uintptr, arg unsafe.Pointer) int32
 
 // sized returns the result of a call that says how many, or which descriptor.

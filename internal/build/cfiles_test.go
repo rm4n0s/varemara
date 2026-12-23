@@ -1,6 +1,7 @@
 package build
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // buildFiles writes the files into a directory and builds the program
@@ -298,5 +300,34 @@ func TestVariadicGlue(t *testing.T) {
 			}
 			t.Error("the program has no function main.printf")
 		})
+	}
+}
+
+// TestVariadicLayer: the layer over a C library says of every function of C
+// with a "..." that it declares where the "..." begins (SPEC §14.1): Apple's
+// arm64 would call it wrongly otherwise.
+func TestVariadicLayer(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\nimport \"os\"\n\nfunc main() { println(len(os.Args)) }\n")
+	set, diags := source.NewSet(), &source.Diagnostics{}
+	pkgs, err := Load(dir, set, diags)
+	if err != nil || diags.Len() > 0 {
+		t.Fatal(err, diags.List())
+	}
+	want := map[string]int{"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2}
+	found := map[string]int{}
+	for _, p := range pkgs {
+		if p.Path != lower.RuntimePath {
+			continue
+		}
+		scope := p.Result.Pkg.Scope()
+		for _, name := range scope.Names() {
+			if fn, ok := scope.Lookup(name).(*types.Func); ok && (fn.Variadic() > 0 || want[fn.Extern()] > 0) {
+				found[fn.Extern()] = fn.Variadic()
+			}
+		}
+	}
+	if !maps.Equal(found, want) {
+		t.Errorf("the parameters before each ...: %v, want %v", found, want)
 	}
 }
