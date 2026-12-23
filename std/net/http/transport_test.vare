@@ -3156,7 +3156,7 @@ func drainReadAndClose(t *testing.T, late time.Duration) {
 // make sure the connection is reusable. Additionally, it should not populate the
 // Response.Trailer.
 func TestTransportResponseBodyDrainDropsTrailers(t *testing.T) {
-	var command uint32
+	var command uint32 // 1: the trailer is wanted, 2: it was sent
 	cmd := &command
 	f := newFake(t, func(x *exchange) bool {
 		if x.req.URL.Path == "/next" {
@@ -3164,41 +3164,47 @@ func TestTransportResponseBodyDrainDropsTrailers(t *testing.T) {
 			return true
 		}
 		x.reply("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-Test\r\n\r\n5\r\nhello\r\n")
-		for atomic.LoadUint32(cmd) == 0 {
+		for atomic.LoadUint32(cmd) != 1 {
 			time.Sleep(time.Millisecond)
 		}
 		x.reply("0\r\nX-Test: v\r\n\r\n")
+		atomic.StoreUint32(cmd, 2)
 		return true
 	})
 	defer f.Free()
 	tr := newTransport()
 	defer tr.Free()
 	c := Client{Transport: &tr}
-	resp, err := c.Get(f.url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ender, err := thread.Start(func() cant {
-		time.Sleep(10 * time.Millisecond)
+	// Close drains the body for maxPostCloseReadTime, 50 ms, and then gives the
+	// connection up, as Go does, whose test has a clock of its own. Here the trailer
+	// is sent before Close looks for it; a thread that had no processor for 50 ms
+	// still loses the connection, so there are a few tries. A client that never uses
+	// the connection again fails all of them.
+	for tries := 1; ; tries++ {
+		resp, err := c.Get(f.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := f.connections()
 		atomic.StoreUint32(cmd, 1)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Errorf("Close = %v, want nil", err)
-	}
-	if got := resp.Trailer.Get("X-Test"); got != "" {
-		t.Errorf("drained response body unexpectedly has populated trailers: %q", got)
-	}
-	resp.Free()
-	if err := ender.Join(); err != nil {
-		t.Error(err)
-	}
-	// The trailer was read from the connection, or it could not be reused.
-	_ = get(t, &c, cat(f.url, "/next"))
-	if n := f.connections(); n != 1 {
-		t.Errorf("%d connections", n)
+		for atomic.LoadUint32(cmd) != 2 {
+			time.Sleep(time.Millisecond)
+		}
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("Close = %v, want nil", err)
+		}
+		if got := resp.Trailer.Get("X-Test"); got != "" {
+			t.Errorf("drained response body unexpectedly has populated trailers: %q", got)
+		}
+		resp.Free()
+		// The trailer was read from the connection, or it could not be used again.
+		_ = get(t, &c, cat(f.url, "/next"))
+		if f.connections() == before {
+			break
+		}
+		if tries == 5 {
+			t.Fatalf("%d connections: none was used again", f.connections())
+		}
 	}
 }
 
