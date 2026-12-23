@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // fakeCompiler writes a file to stand for the compiler and returns its path
@@ -254,6 +255,60 @@ func TestToolPackage(t *testing.T) {
 		if got := ToolPackage(tt.pkg); got != tt.want {
 			t.Errorf("ToolPackage(%q) = %v, want %v", tt.pkg, got, tt.want)
 		}
+	}
+}
+
+// TestToolSweep: a directory "new-..." that a call left in the cache of the
+// tools, because a signal ended the compiler before the call could rename or
+// remove it, is removed by the next call that writes there, once it is older
+// than an hour; a younger one may be that of a call at work and stays.
+// covers: VR-3191
+func TestToolSweep(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the native backend writes programs for linux/amd64")
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	for _, tt := range []struct {
+		name string
+		dir  string // below the directory of the compiler in the cache
+		call func(h *ToolHost) error
+	}{
+		{"the program of a tool", "bin", func(h *ToolHost) error { _, _, err := h.Build("hello"); return err }},
+		{"the files of the tools", "", func(h *ToolHost) error { _, err := h.Source(); return err }},
+		{"the files of the library", "", func(h *ToolHost) error { _, err := h.Std(); return err }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path, _ := fakeCompiler(t, "compiler")
+			h, err := NewToolHost(path, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.ToolFiles, h.StdFiles = toolFiles, toolFiles
+			dir := filepath.Join(h.dir, tt.dir)
+			left, young, other := filepath.Join(dir, "new-left"), filepath.Join(dir, "new-young"), filepath.Join(dir, "kept")
+			for _, d := range []string{left, young, other} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				write(t, d, "program", "half a program")
+			}
+			for _, d := range []string{left, other} {
+				if err := os.Chtimes(d, old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tt.call(h); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(left); !os.IsNotExist(err) {
+				t.Errorf("the directory that was left two hours ago is still there (%v)", err)
+			}
+			for _, d := range []string{young, other} {
+				if _, err := os.Stat(d); err != nil {
+					t.Errorf("%s is gone: %v", filepath.Base(d), err)
+				}
+			}
+		})
 	}
 }
 

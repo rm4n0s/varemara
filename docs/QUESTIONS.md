@@ -8047,6 +8047,16 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 
 **If you choose otherwise.** `entryName` in `internal/build/cache.go`: the directory of modules as a part of the key (`opts.Loader.ModDir`, or `modpkg.CacheDir()`), and the two tests that compare the key with the one of earlier compilers.
 
+## 1715. What a signal leaves in the cache of the tools (2026-12-23, the review of M30)
+
+**The question.** The first use of a tool writes into the cache of the compiler under a name `new-…` and renames it when it is whole (§25: `src`, `std`, and the program in `bin`). Tried: a SIGTERM to `varemara vet .` with an empty cache, while the tool is built, leaves `tools/<hash>/bin/new-2465627263` there, and nothing ever removes it. It is not among the temporary files, so question 1713 does not reach it, and the directory must be in the cache for the rename.
+
+**What I chose.** The next call that writes at the same place removes every directory `new-…` there that is older than an hour (`sweep` in `internal/build/tool.go`). The directory of a call that is at work, in this process or another, is younger and stays; a build of a tool takes seconds, and minutes on a machine that is busy. This also takes away what a SIGKILL or a crash left, which a watch of the signals could not. The other way, the watch of question 1713, would need the command to know the directories that `internal/build` makes inside the cache, and would still miss those two.
+
+**What is not covered.** The cache of another compiler (another hash) is not visited, so what was left there stays until `varemara dev cache clean`, as the whole of that directory does.
+
+**If you choose otherwise.** `sweep` and `staleAfter`; the rule is VR-3191 in SPEC §25, the test `TestToolSweep`.
+
 ## 1716. What `varemara cant` and `varemara routes` do not follow (2026-12-23, the review of M30)
 
 **The question.** Three things that I tried or read and did not change, because each is a choice about what the tree should say.

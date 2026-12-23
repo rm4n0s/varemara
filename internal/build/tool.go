@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rm4n0s/errors"
 
@@ -145,6 +146,7 @@ func (h *ToolHost) write(name string, fsys fs.FS) (string, error) {
 	if err := os.MkdirAll(h.dir, 0o755); err != nil {
 		return "", errors.NewErr(TagToolSourceWriteFailed, err).SetMetadata("dir", h.dir)
 	}
+	sweep(h.dir)
 	work, err := os.MkdirTemp(h.dir, "new-"+name+"-")
 	if err != nil {
 		return "", errors.NewErr(TagToolSourceWriteFailed, err).SetMetadata("dir", h.dir)
@@ -163,6 +165,32 @@ func (h *ToolHost) write(name string, fsys fs.FS) (string, error) {
 		return "", errors.NewErr(TagToolSourceWriteFailed, err).SetMetadata("dir", dir)
 	}
 	return dir, nil
+}
+
+// staleAfter is how old a directory "new-..." of the cache is when nobody
+// writes into it any more.
+const staleAfter = time.Hour
+
+// sweep removes the directories "new-..." of dir that are older than
+// staleAfter: what a call left that was ended before it could rename or
+// remove its directory (a signal that ended the compiler, SPEC §25). The
+// directory of a call that is at work, in this process or in another, is
+// younger and stays. A directory that cannot be read or removed is left: the
+// call that sweeps has its own work to do, and fails there if the cache is
+// broken.
+func sweep(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "new-") {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > staleAfter {
+			_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
+		}
+	}
 }
 
 // writeFS writes every file of fsys into the directory dir, which exists.
@@ -235,6 +263,7 @@ func (h *ToolHost) Build(pkg string) (program string, built bool, err error) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return "", false, errors.NewErr(TagToolSourceWriteFailed, err).SetMetadata("dir", bin)
 	}
+	sweep(bin)
 	work, err := os.MkdirTemp(bin, "new-")
 	if err != nil {
 		return "", false, errors.NewErr(TagToolSourceWriteFailed, err).SetMetadata("dir", bin)
