@@ -57,7 +57,7 @@ const nativeLibc = "native-libc"
 // with the optimizer (-release). The optimizer is where a C compiler uses
 // what C leaves undefined, so a program must do the same with it (SPEC
 // §7.1). A C compiler that is not installed is left out, with a note in
-// the log of the test.
+// the log of the test, and so is a gcc that is clang, as on a Mac (CCs).
 //
 // The first variant on Linux on x86-64 is the native backend, which needs no C
 // compiler for a program without C: every program does the same with both
@@ -78,19 +78,44 @@ const nativeLibc = "native-libc"
 // sanitizer.
 func Variants(t testing.TB) []Variant {
 	t.Helper()
+	host := hostParts{native: Native(), ccs: CCs(t)}
+	if have, err := cpu.Host(); err != nil || !have.Has(cpu.AVX2) {
+		t.Logf("the processor has no avx2: the test programs with vectors are not built with -cpu avx2")
+	} else {
+		host.avx2 = true
+	}
+	// clang first: its thread sanitizer is part of the compiler, the one
+	// of gcc is a library that is often not installed.
+	for _, cc := range slices.Backward(host.ccs) {
+		if runsThreadSanitizer(t, cc) {
+			host.threads = cc
+			break
+		}
+	}
+	if len(host.ccs) > 0 && host.threads == "" {
+		t.Logf("no C compiler here builds a program that runs with -fsanitize=thread: the programs with threads are not run under the thread sanitizer")
+	}
+	return host.variants()
+}
+
+// hostParts is what the variants of a machine depend on.
+type hostParts struct {
+	native  bool     // the native backend writes programs for it
+	ccs     []string // its C compilers (CCs)
+	avx2    bool     // its processor has AVX2
+	threads string   // the C compiler whose thread sanitizer works, or ""
+}
+
+// variants returns the variants of the machine, in the order that Variants
+// describes.
+func (h hostParts) variants() []Variant {
 	var list []Variant
-	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+	if h.native {
 		list = append(list,
 			Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true},
 			Variant{Name: "native-nosimd", Flags: []string{"-backend", "native", "-no-simd"}, Native: true, Vectors: true})
 	}
-	var installed []string
-	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Logf("the C compiler %s is not installed: the test programs are not built with it", cc)
-			continue
-		}
-		installed = append(installed, cc)
+	for _, cc := range h.ccs {
 		list = append(list,
 			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}},
 			Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}},
@@ -99,51 +124,35 @@ func Variants(t testing.TB) []Variant {
 			list = append(list, Variant{Name: v.Name + "-nosimd", Flags: append(slices.Clone(v.Flags), "-no-simd"), Vectors: true})
 		}
 	}
-	if have, err := cpu.Host(); err != nil || !have.Has(cpu.AVX2) {
-		t.Logf("the processor has no avx2: the test programs with vectors are not built with -cpu avx2")
-	} else {
-		if len(list) > 0 && list[0].Native {
-			list = append(list, Variant{Name: "native-avx2", Flags: []string{"-backend", "native", "-cpu", "avx2"}, Native: true, Vectors: true})
-		}
-		if len(installed) > 0 {
-			list = append(list, Variant{Name: installed[0] + "-avx2", Flags: []string{"-backend", "c", "-cc", installed[0], "-cpu", "avx2"}, Vectors: true})
-		}
+	if h.avx2 && h.native {
+		list = append(list, Variant{Name: "native-avx2", Flags: []string{"-backend", "native", "-cpu", "avx2"}, Native: true, Vectors: true})
 	}
-	if len(installed) > 0 && len(list) > 0 && list[0].Native {
+	if h.avx2 && len(h.ccs) > 0 {
+		list = append(list, Variant{Name: h.ccs[0] + "-avx2", Flags: []string{"-backend", "c", "-cc", h.ccs[0], "-cpu", "avx2"}, Vectors: true})
+	}
+	if h.native && len(h.ccs) > 0 {
 		// The flag is for this harness: a program that uses C has that layer
 		// to the system, and the others are to do the same on it.
 		list = append(list, Variant{Name: nativeLibc, Flags: []string{"-backend", "native", "-layer", "libc"}})
 	}
-	// clang first: its thread sanitizer is part of the compiler, the one
-	// of gcc is a library that is often not installed.
-	for i := len(installed) - 1; i >= 0; i-- {
-		cc := installed[i]
-		if runsThreadSanitizer(t, cc) {
-			return append(list, Variant{Name: cc + "-threads", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize-threads"}, Threads: true})
-		}
-	}
-	if len(installed) > 0 {
-		t.Logf("no C compiler here builds a program that runs with -fsanitize=thread: the programs with threads are not run under the thread sanitizer")
+	if h.threads != "" {
+		list = append(list, Variant{Name: h.threads + "-threads", Flags: []string{"-backend", "c", "-cc", h.threads, "-sanitize-threads"}, Threads: true})
 	}
 	return list
 }
 
 // NeedCC skips the test on a machine without the C compilers named, or when
 // none is named, without any: gcc and clang are the ones that the compiler
-// looks for.
+// looks for. A gcc that is clang is not gcc (CCs); a test that takes either
+// asks AnyCC.
 func NeedCC(t testing.TB, names ...string) {
 	t.Helper()
 	if len(names) == 0 {
-		for _, cc := range []string{"gcc", "clang"} {
-			if _, err := exec.LookPath(cc); err == nil {
-				return
-			}
-		}
-		t.Skip("no C compiler is installed: gcc or clang is needed for this test")
+		AnyCC(t)
 	}
 	for _, cc := range names {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Skipf("the C compiler %s is not installed", cc)
+		if why := missingCC(cc); why != "" {
+			t.Skip(why)
 		}
 	}
 }
@@ -435,6 +444,7 @@ func needCPU(t testing.TB, dir string) {
 // that cannot be built fails the test.
 func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
+	NeedRuntime(t)
 	needCPU(t, dir)
 	program := filepath.Join(t.TempDir(), "program")
 	// Without debug information, which build writes unless told not to
@@ -507,6 +517,7 @@ func NativeFor(dir string) bool { return Variant{Name: "native", Native: true}.F
 // lacks skips it.
 func BuildProgram(t testing.TB, compiler, dir string, flags ...string) string {
 	t.Helper()
+	NeedRuntime(t)
 	needCPU(t, dir)
 	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-no-cache", "-o", program}, flags...)

@@ -113,6 +113,30 @@ func fakeCompiler(t *testing.T, body string) string {
 	return path
 }
 
+// copiedSleep returns a program that sleeps for the seconds of its argument and
+// that runs from another place than its own: the sleep of the system, but on a
+// Mac, which kills a copy of a program of its own, one that go builds.
+func copiedSleep(t *testing.T) string {
+	t.Helper()
+	if !onMac {
+		sleeper, err := exec.LookPath("sleep")
+		if err != nil {
+			t.Skip("no sleep")
+		}
+		return sleeper
+	}
+	dir := t.TempDir()
+	const src = "package main\n\nimport (\n\t\"os\"\n\t\"time\"\n)\n\nfunc main() {\n\td, err := time.ParseDuration(os.Args[1] + \"s\")\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\ttime.Sleep(d)\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sleeper := filepath.Join(dir, "sleeper")
+	if out, err := exec.Command("go", "build", "-o", sleeper, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil {
+		t.Fatalf("go build of a program that sleeps: %v\n%s", err, out)
+	}
+	return sleeper
+}
+
 // TestHungRunIsReported: a run whose program of tests is still going at the limit
 // of the run is killed, with the exit code 124, and what it says tells which test
 // program was running and what each of its threads waited for; a build that is
@@ -121,10 +145,7 @@ func fakeCompiler(t *testing.T, body string) string {
 // harness's answer to the runs of 2026-12-17 that were killed at 600 s with no
 // output (QUESTIONS 570).
 func TestHungRunIsReported(t *testing.T) {
-	sleeper, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Skip("no sleep")
-	}
+	sleeper := copiedSleep(t)
 	work := t.TempDir()
 	// The program of tests: a copy of sleep as <varemara-test-*>/tests, as the
 	// compiler makes it, which the compiler waits for. The script takes the
@@ -176,8 +197,8 @@ func TestHungRunIsReported(t *testing.T) {
 					t.Errorf("the report has %q:\n%s", w, got.Stderr)
 				}
 			}
-			if strings.HasPrefix(tt.name, "hung test") && have("gdb") && !strings.Contains(string(got.Stderr), "thread(s) with this stack") {
-				t.Errorf("gdb is installed and the report has no stack:\n%s", got.Stderr)
+			if strings.HasPrefix(tt.name, "hung test") && (have("gdb") || onMac && have("sample")) && !strings.Contains(string(got.Stderr), "thread(s) with this stack") {
+				t.Errorf("gdb, or sample on a Mac, is installed and the report has no stack:\n%s", got.Stderr)
 			}
 			// Nothing of the run is left.
 			for _, p := range processes() {

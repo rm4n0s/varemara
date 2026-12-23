@@ -37,6 +37,7 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 // stand behind those of the file "flags".
 func TestPackageWith(t testing.TB, compiler, dir string, v Variant, extra ...string) Outcome {
 	t.Helper()
+	NeedRuntime(t)
 	var limits [2]time.Duration
 	for i, text := range []string{buildLimit(dir), timeLimit(dir)} {
 		seconds, err := strconv.Atoi(text)
