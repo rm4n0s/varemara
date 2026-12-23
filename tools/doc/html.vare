@@ -63,7 +63,7 @@ func writePages(dir string, stdout, stderr io.Writer) int {
 	for _, root := range program.Roots {
 		l := ptr(context.allocator, loaded{set: set, program: program, pkg: root})
 		l.doc = doc.New(root.Name, root.Path, root.Files, set)
-		pages = appendPage(pages, ptr(context.allocator, page{loaded: l, file: pageFile(root.Path)}))
+		pages = appendPage(pages, ptr(context.allocator, page{loaded: l, file: pageFile(root.Path, pages)}))
 	}
 	for _, p := range pages {
 		if why := writeFile(dir, p.file, p.html(pages)); why != "" {
@@ -95,9 +95,30 @@ func appendPage(list []*page, p *page) []*page {
 	return out
 }
 
-// pageFile returns the name of the file of a package: its path with the slashes taken out.
-func pageFile(path string) string {
-	return strings.Concat(context.allocator, strings.ReplaceAll(path, "/", "_", context.temp), ".html")
+// pageFile returns the name of the file of a package: its path with the slashes taken out, and
+// with a number behind it when that is the name of the index or of one of the pages before: the
+// packages m/a/b and m/a_b have a file each.
+func pageFile(path string, before []*page) string {
+	base := strings.ReplaceAll(path, "/", "_", context.temp)
+	name := strings.Concat(context.allocator, base, ".html")
+	for n := 2; taken(name, before); n++ {
+		name = strings.Concat(context.allocator, base, "_", itoa(n), ".html")
+	}
+	return name
+}
+
+// taken reports whether the name is the one of the index or of one of the pages. Some systems do
+// not tell the case of the letters apart.
+func taken(name string, pages []*page) bool {
+	if strings.EqualFold(name, "index.html") {
+		return true
+	}
+	for _, p := range pages {
+		if strings.EqualFold(name, p.file) {
+			return true
+		}
+	}
+	return false
 }
 
 // writeFile writes the text to dir/name. It returns "" or what went wrong.
