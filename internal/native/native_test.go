@@ -72,13 +72,19 @@ func results(t *testing.T, src string, n int) []int64 {
 // changedRegister when a function did not give back a register that it keeps there.
 func imageOf(t *testing.T, prog *lower.Program, n int, opts Options) *obj.Image {
 	t.Helper()
+	return imageWith(t, prog, Objects{}, n, opts)
+}
+
+// imageWith is imageOf for a program with assembly.
+func imageWith(t *testing.T, prog *lower.Program, objects Objects, n int, opts Options) *obj.Image {
+	t.Helper()
 	opts.Entry = "start"
 	fn := funcOf(t, prog, "result")
 	first, second, home := amd64.RDI, amd64.RSI, int32(0)
 	if opts.Windows {
 		first, second, home = amd64.RCX, amd64.RDX, 32
 	}
-	img, err := compile(prog, Objects{}, opts, 2, func(b *amd64.Buf, l *linker) {
+	img, err := compile(prog, objects, opts, 2, func(b *amd64.Buf, l *linker) {
 		context := int32(lower.Sizeof(lower.ContextType)+15) &^ 15
 		room := home + context + 16
 		b.AluRI(amd64.SUB, amd64.W64, amd64.RSP, room)

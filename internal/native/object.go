@@ -72,7 +72,7 @@ func (l *linker) asUnit() *obj.Unit {
 		obj.Data:   {Name: obj.Data.String(), Data: l.img.Data, Align: l.align(obj.Data), Writes: true},
 		obj.BSS:    {Name: obj.BSS.String(), Zeros: l.img.BSS, Align: l.align(obj.BSS), Writes: true},
 	}}
-	if len(l.fixups[obj.ROData]) > 0 {
+	if len(l.fixups[obj.ROData]) > 0 && !l.windows { // which writes to every section when it loads a program
 		u.Sections[obj.ROData].Name, u.Sections[obj.ROData].Writes = relRO, true
 	}
 

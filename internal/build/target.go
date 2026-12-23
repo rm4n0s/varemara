@@ -78,7 +78,7 @@ var knownTargets = []struct {
 	{"darwin/amd64", false, nil, "a Mac with Apple's clang"},
 	{"ios/arm64", false, nil, "a Mac with Xcode"},
 	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
-	{windowsTarget, false, []string{mingwCC}, "the gcc of MinGW-w64 (" + mingwCC + ")"},
+	{windowsTarget, true, []string{mingwCC}, "the gcc of MinGW-w64 (" + mingwCC + ") for a build through C"},
 	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{TargetPage, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{riscvTarget, true, []string{"riscv64-linux-gnu-gcc with -cc", "clang with -sysroot"}, "clang, or a cross compiler (riscv64-linux-gnu-gcc) for a build through C"},

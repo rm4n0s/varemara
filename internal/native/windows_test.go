@@ -12,10 +12,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/obj"
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // The code with the calling convention of Windows runs on Linux too: only the system
@@ -48,7 +50,13 @@ func sameForWindows(t *testing.T, src string, want []int64) {
 // Windows, on a processor with the features given.
 func resultsWindows(t *testing.T, prog *lower.Program, n int, assumed cpu.Features) []int64 {
 	t.Helper()
-	out, _, code := run(t, imageOf(t, prog, n, Options{Windows: true, CPU: assumed}))
+	return resultsOfWindows(t, imageOf(t, prog, n, Options{Windows: true, CPU: assumed}), n)
+}
+
+// resultsOfWindows runs the image of a program with that convention.
+func resultsOfWindows(t *testing.T, img *obj.Image, n int) []int64 {
+	t.Helper()
+	out, _, code := run(t, img)
 	if code == changedRegister {
 		t.Fatal("in the way of Windows: a function did not keep a register that belongs to its caller")
 	}
@@ -173,6 +181,146 @@ func result(i int) int {
 			got := resultsWindows(t, withProduct(t, src, tt.n), 3, tt.assumed.All())
 			if w := []int64{want(tt.n, 0), want(tt.n, 1), want(tt.n, 2)}; !slices.Equal(got, w) {
 				t.Errorf("got  %d\nwant %d", got, w)
+			}
+		})
+	}
+}
+
+// TestCallByAddress makes calls by the address of a function with the assembly of the
+// runtime for the package reflect, in the convention of each system: from no word behind the
+// context to twelve, of both classes, with a result in each register, a call in a call, and
+// a stack that is a multiple of 16.
+// covers native: VR-1488 VR-1489 VR-3450
+func TestCallByAddress(t *testing.T) {
+	const src = `package main
+
+import "unsafe"
+
+type frame struct {
+	fn unsafe.Pointer
+	shape, n uintptr
+	words, classes unsafe.Pointer
+	ret, retf uint64
+}
+
+//vare:extern vr_reflect_call
+func reflectCall(ctx unsafe.Pointer, fr *frame)
+
+//vare:extern t_stack
+func stack(ctx unsafe.Pointer) int
+
+//vare:export t_none
+func none(ctx unsafe.Pointer) int { return *(*int)(ctx) }
+
+//vare:export t_one
+func one(ctx unsafe.Pointer, a int) int { return a * 2 }
+
+//vare:export t_two
+func two(ctx unsafe.Pointer, a float64, b int8) float64 { return a + float64(b) }
+
+//vare:export t_three
+func three(ctx unsafe.Pointer, a int, x float32, b uint16) float32 { return float32(a) + x*2 + float32(b) }
+
+//vare:export t_four
+func four(ctx unsafe.Pointer, a, b int, x float64, c int) int { return a + b*10 + int(x*2)*100 + c*1000 }
+
+//vare:export t_twelve
+func twelve(ctx unsafe.Pointer, a int, x float64, b int, y float64, c int, z float64, d, e int, u, v float32, f int, p *int) int {
+	return a + int(x)*2 + b*3 + int(y)*5 + c*7 + int(z)*11 + d*13 + e*17 + int(u)*19 + int(v)*23 + f*29 + *p*31
+}
+
+//vare:export t_again
+func again(ctx unsafe.Pointer, n int) int {
+	if n == 0 { return 100 }
+	var w words
+	w.add(uint64(n-1), 0)
+	return int(w.call(unsafe.FuncAddr(again)).ret) + n
+}
+
+type words struct {
+	list [12]uint64
+	classes [12]uint8
+	n int
+}
+
+func (w *words) add(v uint64, class uint8) {
+	w.list[w.n], w.classes[w.n] = v, class
+	w.n++
+}
+
+func (w *words) call(fn unsafe.Pointer) frame {
+	fr := frame{fn: fn, n: uintptr(w.n), words: unsafe.Pointer(&w.list), classes: unsafe.Pointer(&w.classes)}
+	seen := 77
+	reflectCall(unsafe.Pointer(&seen), &fr)
+	return fr
+}
+
+func bits(x float64) uint64 { return *(*uint64)(unsafe.Pointer(&x)) }
+func bits32(x float32) uint64 { return uint64(*(*uint32)(unsafe.Pointer(&x))) }
+
+func result(i int) int {
+	var w words
+	switch i {
+	case 0: return int(w.call(unsafe.FuncAddr(none)).ret)
+	case 1:
+		w.add(21, 0)
+		return int(w.call(unsafe.FuncAddr(one)).ret)
+	case 2:
+		w.add(bits(1.5), 1); w.add(^uint64(0), 0)
+		r := w.call(unsafe.FuncAddr(two))
+		return int(*(*float64)(unsafe.Pointer(&r.retf)) * 100)
+	case 3:
+		w.add(1, 0); w.add(bits32(2.5), 1); w.add(3, 0)
+		r := w.call(unsafe.FuncAddr(three))
+		return int(*(*float32)(unsafe.Pointer(&r.retf)) * 100)
+	case 4:
+		w.add(1, 0); w.add(2, 0); w.add(bits(1.5), 1); w.add(4, 0)
+		return int(w.call(unsafe.FuncAddr(four)).ret)
+	case 5:
+		n := 12
+		w.add(1, 0); w.add(bits(2), 1); w.add(3, 0); w.add(bits(4), 1); w.add(5, 0); w.add(bits(6), 1)
+		w.add(7, 0); w.add(8, 0); w.add(bits32(9), 1); w.add(bits32(10), 1); w.add(11, 0); w.add(uint64(uintptr(unsafe.Pointer(&n))), 0)
+		return int(w.call(unsafe.FuncAddr(twelve)).ret)
+	case 6:
+		w.add(5, 0)
+		return int(w.call(unsafe.FuncAddr(again)).ret)
+	}
+	for k := 0; k < i-7; k++ { w.add(0, 0) }
+	return int(w.call(unsafe.FuncAddr(stack)).ret)
+}
+`
+	want := []int64{77, 42, 50, 900, 4321, 1 + 4 + 9 + 20 + 35 + 66 + 91 + 136 + 171 + 230 + 319 + 372, 100 + 15}
+	want = append(want, make([]int64, 13)...) // the stack is a multiple of 16 with 0 to 12 words
+	for _, tt := range []struct {
+		name, file string
+		opts       Options
+	}{{"Linux", "call_amd64.s", Options{}}, {"Windows", "reflect_windows_amd64.s", Options{Windows: true}}} {
+		t.Run(tt.name, func(t *testing.T) {
+			text, err := os.ReadFile("../../std/runtime/" + tt.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			set := source.NewSet()
+			var diags source.Diagnostics
+			assembled := asm.Assemble(set.Add(&source.File{Name: tt.file, Content: append(text, "\n.global t_stack\nt_stack:\n\tlea rax, [rsp + 8]\n\tand eax, 15\n\tret\n"...)}), &diags)
+			if assembled == nil {
+				t.Fatal(diags.List()[0].Msg)
+			}
+			img := imageWith(t, lowered(t, src), Objects{Runtime: []*asm.Object{assembled}}, len(want), tt.opts)
+			var got []int64
+			if tt.opts.Windows {
+				got = resultsOfWindows(t, img, len(want))
+			} else {
+				out, _, code := run(t, img)
+				if code != 0 || len(out) != 8*len(want) {
+					t.Fatalf("the program ended with %d after %d results", code, len(out)/8)
+				}
+				for i := range want {
+					got = append(got, int64(binary.LittleEndian.Uint64(out[8*i:])))
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("got  %d\nwant %d", got, want)
 			}
 		})
 	}

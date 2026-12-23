@@ -21,6 +21,9 @@ import (
 // (internal/cgen).
 const callFile = "call_"
 
+// callFileWindows is the one for the calling convention of Windows.
+const callFileWindows = "reflect_windows_"
+
 // haltFile is the start of the name of the file of the runtime with the instruction that stops the processor,
 // for the panics of a program without an operating system (SPEC §22.10), and
 // haltExtern its function there.
@@ -34,9 +37,10 @@ const (
 var askedFiles = []struct {
 	extern, file string // the name of the file goes on with the processor, .s
 	c            bool   // a build through C has it too
-	system       string // the only system that has it, or ""
+	system       string // the only system that has it, or "" for all but Windows, which has a convention of its own
 }{
 	{lower.ReflectCallExtern, callFile, false, ""},
+	{lower.ReflectCallExtern, callFileWindows, false, systemWindows},
 	{haltExtern, haltFile, true, ""},
 	{"vr_jump_save", "jump_windows_", true, systemWindows},     // the jump back of a test (SPEC §15)
 	{"vr_windows_call5", "call_windows_", true, systemWindows}, // the call of a function of the system by its address
@@ -52,7 +56,7 @@ func askedObjects(c *Config, target Target, prog *lower.Program, isNative bool, 
 	}
 	var objects []*asm.Object
 	for _, asked := range askedFiles {
-		if !isNative && !asked.c || asked.system != "" && asked.system != target.System || !slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == asked.extern }) {
+		if !isNative && !asked.c || asked.system != target.System && (asked.system != "" || target.System == systemWindows) || !slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == asked.extern }) {
 			continue
 		}
 		full := path.Join(lower.RuntimePath, asked.file+target.Processor+asmExt)

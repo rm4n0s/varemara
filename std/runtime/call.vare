@@ -6,7 +6,7 @@ import "unsafe"
 // §24.6): the library puts the arguments of a call into a CallFrame, where
 // the calling convention of the backend wants them, and CallFunc makes the
 // call and takes the results. Natively that is a piece of assembly
-// (call_amd64.s); through C it is one small function for each signature
+// (call_amd64.s, reflect_windows_amd64.s); through C it is one small function for each signature
 // that the program has (internal/cgen, reflectcall.go).
 //
 // There is no reflection for a program (SPEC §5.1): only the standard

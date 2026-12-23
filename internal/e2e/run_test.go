@@ -124,7 +124,12 @@ func TestRun(t *testing.T) {
 		variants = append(variants, testutil.NativeCrossVariants(t, cross...)...)
 	}
 	if all {
-		variants = append(variants, testutil.CrossVariants(t, "linux/arm64", windowsTarget)...)
+		cross := testutil.CrossVariants(t, "linux/arm64", windowsTarget)
+		variants = append(variants, cross...)
+		// And natively for Windows.
+		if i := slices.IndexFunc(cross, func(v testutil.Variant) bool { return v.Target == windowsTarget }); i >= 0 {
+			variants = append(variants, testutil.NativeWindows(cross[i]))
+		}
 	}
 	// And as a module of WebAssembly (SPEC §23.1).
 	if all || *wasmOnly {

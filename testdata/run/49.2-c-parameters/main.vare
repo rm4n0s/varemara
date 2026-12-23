@@ -1,0 +1,660 @@
+// Functions of C and of Varemara with every kind of number and pointer, from none to fourteen parameters, integers and floats
+// in turn: in the registers and on the stack each is where the calling convention of the system has it, in both directions.
+// covers: VR-1481 VR-3418 VR-3419
+package main
+
+//vare:extern
+func number(n int32) *int32
+
+//vare:extern c_0
+func c0() int64
+
+//vare:extern back_0
+func back0() int32
+
+//vare:export vare_0
+func vare0() int64 { return own0() }
+
+func own0() int64 {
+	h := uint64(7)
+	return int64(h)
+}
+
+//vare:extern c_1
+func c1(a0 int64) float64
+
+//vare:extern back_1
+func back1() int32
+
+//vare:export vare_1
+func vare1(a0 int64) float64 { return own1(a0) }
+
+func own1(a0 int64) float64 {
+	h := uint64(8)
+	h = h*31 + uint64(int64(a0))
+	return float64(int32(h % 100000))
+}
+
+//vare:extern c_2
+func c2(a0 int64, a1 int8) int8
+
+//vare:extern back_2
+func back2() int32
+
+//vare:export vare_2
+func vare2(a0 int64, a1 int8) int8 { return own2(a0, a1) }
+
+func own2(a0 int64, a1 int8) int8 {
+	h := uint64(9)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	return int8(h)
+}
+
+//vare:extern c_3
+func c3(a0 int64, a1 int8, a2 uint16) uint32
+
+//vare:extern back_3
+func back3() int32
+
+//vare:export vare_3
+func vare3(a0 int64, a1 int8, a2 uint16) uint32 { return own3(a0, a1, a2) }
+
+func own3(a0 int64, a1 int8, a2 uint16) uint32 {
+	h := uint64(10)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	return uint32(h)
+}
+
+//vare:extern c_4
+func c4(a0 int64, a1 int8, a2 uint16, a3 int32) float32
+
+//vare:extern back_4
+func back4() int32
+
+//vare:export vare_4
+func vare4(a0 int64, a1 int8, a2 uint16, a3 int32) float32 { return own4(a0, a1, a2, a3) }
+
+func own4(a0 int64, a1 int8, a2 uint16, a3 int32) float32 {
+	h := uint64(11)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3))
+	return float32(int32(h % 100000))
+}
+
+//vare:extern c_5
+func c5(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8) uint8
+
+//vare:extern back_5
+func back5() int32
+
+//vare:export vare_5
+func vare5(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8) uint8 { return own5(a0, a1, a2, a3, a4) }
+
+func own5(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8) uint8 {
+	h := uint64(12)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3))
+	h = h*31 + uint64(int64(a4))
+	return uint8(h)
+}
+
+//vare:extern c_6
+func c6(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32) int32
+
+//vare:extern back_6
+func back6() int32
+
+//vare:export vare_6
+func vare6(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32) int32 {
+	return own6(a0, a1, a2, a3, a4, a5)
+}
+
+func own6(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32) int32 {
+	h := uint64(13)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(*a5))
+	return int32(h)
+}
+
+//vare:extern c_7
+func c7(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16) uint64
+
+//vare:extern back_7
+func back7() int32
+
+//vare:export vare_7
+func vare7(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16) uint64 {
+	return own7(a0, a1, a2, a3, a4, a5, a6)
+}
+
+func own7(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16) uint64 {
+	h := uint64(14)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(*a5))
+	h = h*31 + uint64(int64(a6))
+	return h
+}
+
+//vare:extern c_8
+func c8(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32) int16
+
+//vare:extern back_8
+func back8() int32
+
+//vare:export vare_8
+func vare8(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32) int16 {
+	return own8(a0, a1, a2, a3, a4, a5, a6, a7)
+}
+
+func own8(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32) int16 {
+	h := uint64(15)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(*a5))
+	h = h*31 + uint64(int64(a6))
+	h = h*31 + uint64(int64(a7))
+	return int16(h)
+}
+
+//vare:extern c_9
+func c9(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32, a8 uint64) uint16
+
+//vare:extern back_9
+func back9() int32
+
+//vare:export vare_9
+func vare9(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32, a8 uint64) uint16 {
+	return own9(a0, a1, a2, a3, a4, a5, a6, a7, a8)
+}
+
+func own9(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32, a8 uint64) uint16 {
+	h := uint64(16)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(*a5))
+	h = h*31 + uint64(int64(a6))
+	h = h*31 + uint64(int64(a7))
+	h = h*31 + uint64(int64(a8))
+	return uint16(h)
+}
+
+//vare:extern c_10
+func c10(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32, a8 uint64, a9 int64, a10 uint8) *int32
+
+//vare:extern back_10
+func back10() int32
+
+//vare:export vare_10
+func vare10(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32, a8 uint64, a9 int64, a10 uint8) *int32 {
+	return own10(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10)
+}
+
+func own10(a0 int64, a1 int8, a2 uint16, a3 int32, a4 uint8, a5 *int32, a6 int16, a7 uint32, a8 uint64, a9 int64, a10 uint8) *int32 {
+	h := uint64(17)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(*a5))
+	h = h*31 + uint64(int64(a6))
+	h = h*31 + uint64(int64(a7))
+	h = h*31 + uint64(int64(a8))
+	h = h*31 + uint64(int64(a9))
+	h = h*31 + uint64(int64(a10))
+	return number(int32(h%2 + 1))
+}
+
+//vare:extern c_11
+func c11(a0 float64) int64
+
+//vare:extern back_11
+func back11() int32
+
+//vare:export vare_11
+func vare11(a0 float64) int64 { return own11(a0) }
+
+func own11(a0 float64) int64 {
+	h := uint64(18)
+	h = h*31 + uint64(int64(a0*4))
+	return int64(h)
+}
+
+//vare:extern c_12
+func c12(a0 float64, a1 float32, a2 float64) float64
+
+//vare:extern back_12
+func back12() int32
+
+//vare:export vare_12
+func vare12(a0 float64, a1 float32, a2 float64) float64 { return own12(a0, a1, a2) }
+
+func own12(a0 float64, a1 float32, a2 float64) float64 {
+	h := uint64(19)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2*4))
+	return float64(int32(h % 100000))
+}
+
+//vare:extern c_13
+func c13(a0 float64, a1 float32, a2 float64, a3 float32) int8
+
+//vare:extern back_13
+func back13() int32
+
+//vare:export vare_13
+func vare13(a0 float64, a1 float32, a2 float64, a3 float32) int8 { return own13(a0, a1, a2, a3) }
+
+func own13(a0 float64, a1 float32, a2 float64, a3 float32) int8 {
+	h := uint64(20)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2*4))
+	h = h*31 + uint64(int64(a3*4))
+	return int8(h)
+}
+
+//vare:extern c_14
+func c14(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64) uint32
+
+//vare:extern back_14
+func back14() int32
+
+//vare:export vare_14
+func vare14(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64) uint32 {
+	return own14(a0, a1, a2, a3, a4)
+}
+
+func own14(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64) uint32 {
+	h := uint64(21)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2*4))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4*4))
+	return uint32(h)
+}
+
+//vare:extern c_15
+func c15(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32) float32
+
+//vare:extern back_15
+func back15() int32
+
+//vare:export vare_15
+func vare15(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32) float32 {
+	return own15(a0, a1, a2, a3, a4, a5, a6, a7)
+}
+
+func own15(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32) float32 {
+	h := uint64(22)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2*4))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4*4))
+	h = h*31 + uint64(int64(a5*4))
+	h = h*31 + uint64(int64(a6*4))
+	h = h*31 + uint64(int64(a7*4))
+	return float32(int32(h % 100000))
+}
+
+//vare:extern c_16
+func c16(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32, a8 float64) uint8
+
+//vare:extern back_16
+func back16() int32
+
+//vare:export vare_16
+func vare16(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32, a8 float64) uint8 {
+	return own16(a0, a1, a2, a3, a4, a5, a6, a7, a8)
+}
+
+func own16(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32, a8 float64) uint8 {
+	h := uint64(23)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2*4))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4*4))
+	h = h*31 + uint64(int64(a5*4))
+	h = h*31 + uint64(int64(a6*4))
+	h = h*31 + uint64(int64(a7*4))
+	h = h*31 + uint64(int64(a8*4))
+	return uint8(h)
+}
+
+//vare:extern c_17
+func c17(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32, a8 float64, a9 float32) int32
+
+//vare:extern back_17
+func back17() int32
+
+//vare:export vare_17
+func vare17(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32, a8 float64, a9 float32) int32 {
+	return own17(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
+}
+
+func own17(a0 float64, a1 float32, a2 float64, a3 float32, a4 float64, a5 float32, a6 float64, a7 float32, a8 float64, a9 float32) int32 {
+	h := uint64(24)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2*4))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4*4))
+	h = h*31 + uint64(int64(a5*4))
+	h = h*31 + uint64(int64(a6*4))
+	h = h*31 + uint64(int64(a7*4))
+	h = h*31 + uint64(int64(a8*4))
+	h = h*31 + uint64(int64(a9*4))
+	return int32(h)
+}
+
+//vare:extern c_18
+func c18(a0 int64, a1 float32) uint64
+
+//vare:extern back_18
+func back18() int32
+
+//vare:export vare_18
+func vare18(a0 int64, a1 float32) uint64 { return own18(a0, a1) }
+
+func own18(a0 int64, a1 float32) uint64 {
+	h := uint64(25)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1*4))
+	return h
+}
+
+//vare:extern c_19
+func c19(a0 int64, a1 float32, a2 uint16, a3 float64) int16
+
+//vare:extern back_19
+func back19() int32
+
+//vare:export vare_19
+func vare19(a0 int64, a1 float32, a2 uint16, a3 float64) int16 { return own19(a0, a1, a2, a3) }
+
+func own19(a0 int64, a1 float32, a2 uint16, a3 float64) int16 {
+	h := uint64(26)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	return int16(h)
+}
+
+//vare:extern c_20
+func c20(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8) uint16
+
+//vare:extern back_20
+func back20() int32
+
+//vare:export vare_20
+func vare20(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8) uint16 {
+	return own20(a0, a1, a2, a3, a4)
+}
+
+func own20(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8) uint16 {
+	h := uint64(27)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4))
+	return uint16(h)
+}
+
+//vare:extern c_21
+func c21(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16) *int32
+
+//vare:extern back_21
+func back21() int32
+
+//vare:export vare_21
+func vare21(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16) *int32 {
+	return own21(a0, a1, a2, a3, a4, a5, a6)
+}
+
+func own21(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16) *int32 {
+	h := uint64(28)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(a5*4))
+	h = h*31 + uint64(int64(a6))
+	return number(int32(h%2 + 1))
+}
+
+//vare:extern c_22
+func c22(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16, a7 float64, a8 uint64) int64
+
+//vare:extern back_22
+func back22() int32
+
+//vare:export vare_22
+func vare22(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16, a7 float64, a8 uint64) int64 {
+	return own22(a0, a1, a2, a3, a4, a5, a6, a7, a8)
+}
+
+func own22(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16, a7 float64, a8 uint64) int64 {
+	h := uint64(29)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(a5*4))
+	h = h*31 + uint64(int64(a6))
+	h = h*31 + uint64(int64(a7*4))
+	h = h*31 + uint64(int64(a8))
+	return int64(h)
+}
+
+//vare:extern c_23
+func c23(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16, a7 float64, a8 uint64, a9 float32, a10 uint8, a11 float64) float64
+
+//vare:extern back_23
+func back23() int32
+
+//vare:export vare_23
+func vare23(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16, a7 float64, a8 uint64, a9 float32, a10 uint8, a11 float64) float64 {
+	return own23(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11)
+}
+
+func own23(a0 int64, a1 float32, a2 uint16, a3 float64, a4 uint8, a5 float32, a6 int16, a7 float64, a8 uint64, a9 float32, a10 uint8, a11 float64) float64 {
+	h := uint64(30)
+	h = h*31 + uint64(int64(a0))
+	h = h*31 + uint64(int64(a1*4))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(a5*4))
+	h = h*31 + uint64(int64(a6))
+	h = h*31 + uint64(int64(a7*4))
+	h = h*31 + uint64(int64(a8))
+	h = h*31 + uint64(int64(a9*4))
+	h = h*31 + uint64(int64(a10))
+	h = h*31 + uint64(int64(a11*4))
+	return float64(int32(h % 100000))
+}
+
+//vare:extern c_24
+func c24(a0 float64, a1 int32, a2 int16) int8
+
+//vare:extern back_24
+func back24() int32
+
+//vare:export vare_24
+func vare24(a0 float64, a1 int32, a2 int16) int8 { return own24(a0, a1, a2) }
+
+func own24(a0 float64, a1 int32, a2 int16) int8 {
+	h := uint64(31)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	return int8(h)
+}
+
+//vare:extern c_25
+func c25(a0 float64, a1 int32, a2 int16, a3 float32) uint32
+
+//vare:extern back_25
+func back25() int32
+
+//vare:export vare_25
+func vare25(a0 float64, a1 int32, a2 int16, a3 float32) uint32 { return own25(a0, a1, a2, a3) }
+
+func own25(a0 float64, a1 int32, a2 int16, a3 float32) uint32 {
+	h := uint64(32)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	return uint32(h)
+}
+
+//vare:extern c_26
+func c26(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8) float32
+
+//vare:extern back_26
+func back26() int32
+
+//vare:export vare_26
+func vare26(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8) float32 {
+	return own26(a0, a1, a2, a3, a4, a5)
+}
+
+func own26(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8) float32 {
+	h := uint64(33)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(a5))
+	return float32(int32(h % 100000))
+}
+
+//vare:extern c_27
+func c27(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8, a6 float64, a7 uint8, a8 uint16, a9 float32) uint8
+
+//vare:extern back_27
+func back27() int32
+
+//vare:export vare_27
+func vare27(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8, a6 float64, a7 uint8, a8 uint16, a9 float32) uint8 {
+	return own27(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
+}
+
+func own27(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8, a6 float64, a7 uint8, a8 uint16, a9 float32) uint8 {
+	h := uint64(34)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(a5))
+	h = h*31 + uint64(int64(a6*4))
+	h = h*31 + uint64(int64(a7))
+	h = h*31 + uint64(int64(a8))
+	h = h*31 + uint64(int64(a9*4))
+	return uint8(h)
+}
+
+//vare:extern c_28
+func c28(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8, a6 float64, a7 uint8, a8 uint16, a9 float32, a10 uint64, a11 int64, a12 float64, a13 int16) int32
+
+//vare:extern back_28
+func back28() int32
+
+//vare:export vare_28
+func vare28(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8, a6 float64, a7 uint8, a8 uint16, a9 float32, a10 uint64, a11 int64, a12 float64, a13 int16) int32 {
+	return own28(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13)
+}
+
+func own28(a0 float64, a1 int32, a2 int16, a3 float32, a4 int8, a5 uint8, a6 float64, a7 uint8, a8 uint16, a9 float32, a10 uint64, a11 int64, a12 float64, a13 int16) int32 {
+	h := uint64(35)
+	h = h*31 + uint64(int64(a0*4))
+	h = h*31 + uint64(int64(a1))
+	h = h*31 + uint64(int64(a2))
+	h = h*31 + uint64(int64(a3*4))
+	h = h*31 + uint64(int64(a4))
+	h = h*31 + uint64(int64(a5))
+	h = h*31 + uint64(int64(a6*4))
+	h = h*31 + uint64(int64(a7))
+	h = h*31 + uint64(int64(a8))
+	h = h*31 + uint64(int64(a9*4))
+	h = h*31 + uint64(int64(a10))
+	h = h*31 + uint64(int64(a11))
+	h = h*31 + uint64(int64(a12*4))
+	h = h*31 + uint64(int64(a13))
+	return int32(h)
+}
+
+var wrong int
+
+// check counts what does not fit: the result of the function k of C against the one of Varemara, and the calls back.
+func check(k int, same bool, back int32) {
+	if !same || back != 1 {
+		println("wrong: function", k, same, back)
+		wrong++
+	}
+}
+
+func main() {
+	check(0, c0() == own0(), back0())
+	check(1, c1(77) == own1(77), back1())
+	check(2, c2(-5000000000, -5) == own2(-5000000000, -5), back2())
+	check(3, c3(77, 100, 9) == own3(77, 100, 9), back3())
+	check(4, c4(-5000000000, -128, 65000, 2000000000) == own4(-5000000000, -128, 65000, 2000000000), back4())
+	check(5, c5(77, -5, 9, -70000, 3) == own5(77, -5, 9, -70000, 3), back5())
+	check(6, c6(-5000000000, 100, 65000, 2000000000, 250, number(2)) == own6(-5000000000, 100, 65000, 2000000000, 250, number(2)), back6())
+	check(7, c7(77, -128, 9, -70000, 3, number(1), 32000) == own7(77, -128, 9, -70000, 3, number(1), 32000), back7())
+	check(8, c8(-5000000000, -5, 65000, 2000000000, 250, number(2), -300, 11) == own8(-5000000000, -5, 65000, 2000000000, 250, number(2), -300, 11), back8())
+	check(9, c9(77, 100, 9, -70000, 3, number(1), 32000, 4000000000, 13) == own9(77, 100, 9, -70000, 3, number(1), 32000, 4000000000, 13), back9())
+	check(10, c10(-5000000000, -128, 65000, 2000000000, 250, number(2), -300, 11, 10000000000, 77, 250) == own10(-5000000000, -128, 65000, 2000000000, 250, number(2), -300, 11, 10000000000, 77, 250), back10())
+	check(11, c11(3.75) == own11(3.75), back11())
+	check(12, c12(-0.5, -2.25, 3.75) == own12(-0.5, -2.25, 3.75), back12())
+	check(13, c13(123456.25, 1000.75, -0.5, -2.25) == own13(123456.25, 1000.75, -0.5, -2.25), back13())
+	check(14, c14(3.75, 1.5, 123456.25, 1000.75, -0.5) == own14(3.75, 1.5, 123456.25, 1000.75, -0.5), back14())
+	check(15, c15(-0.5, -2.25, 3.75, 1.5, 123456.25, 1000.75, -0.5, -2.25) == own15(-0.5, -2.25, 3.75, 1.5, 123456.25, 1000.75, -0.5, -2.25), back15())
+	check(16, c16(123456.25, 1000.75, -0.5, -2.25, 3.75, 1.5, 123456.25, 1000.75, -0.5) == own16(123456.25, 1000.75, -0.5, -2.25, 3.75, 1.5, 123456.25, 1000.75, -0.5), back16())
+	check(17, c17(3.75, 1.5, 123456.25, 1000.75, -0.5, -2.25, 3.75, 1.5, 123456.25, 1000.75) == own17(3.75, 1.5, 123456.25, 1000.75, -0.5, -2.25, 3.75, 1.5, 123456.25, 1000.75), back17())
+	check(18, c18(-5000000000, -2.25) == own18(-5000000000, -2.25), back18())
+	check(19, c19(77, 1000.75, 9, 123456.25) == own19(77, 1000.75, 9, 123456.25), back19())
+	check(20, c20(-5000000000, 1.5, 65000, 3.75, 250) == own20(-5000000000, 1.5, 65000, 3.75, 250), back20())
+	check(21, c21(77, -2.25, 9, -0.5, 3, 1000.75, 32000) == own21(77, -2.25, 9, -0.5, 3, 1000.75, 32000), back21())
+	check(22, c22(-5000000000, 1000.75, 65000, 123456.25, 250, 1.5, -300, 3.75, 10000000000) == own22(-5000000000, 1000.75, 65000, 123456.25, 250, 1.5, -300, 3.75, 10000000000), back22())
+	check(23, c23(77, 1.5, 9, 3.75, 3, -2.25, 32000, -0.5, 13, 1000.75, 3, 123456.25) == own23(77, 1.5, 9, 3.75, 3, -2.25, 32000, -0.5, 13, 1000.75, 3, 123456.25), back23())
+	check(24, c24(-0.5, 2000000000, -300) == own24(-0.5, 2000000000, -300), back24())
+	check(25, c25(123456.25, -70000, 32000, -2.25) == own25(123456.25, -70000, 32000, -2.25), back25())
+	check(26, c26(3.75, 2000000000, -300, 1000.75, -5, 3) == own26(3.75, 2000000000, -300, 1000.75, -5, 3), back26())
+	check(27, c27(-0.5, -70000, 32000, 1.5, 100, 250, -0.5, 250, 9, 1.5) == own27(-0.5, -70000, 32000, 1.5, 100, 250, -0.5, 250, 9, 1.5), back27())
+	check(28, c28(123456.25, 2000000000, -300, -2.25, -128, 3, 123456.25, 3, 65000, -2.25, 10000000000, 77, 123456.25, 32000) == own28(123456.25, 2000000000, -300, -2.25, -128, 3, 123456.25, 3, 65000, -2.25, 10000000000, 77, 123456.25, 32000), back28())
+	println("29 functions, each called from both sides,", wrong, "wrong")
+}

@@ -8947,3 +8947,15 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 **What I chose.** No tables. The runtime jumps back with a function of its own that needs none (`std/runtime/jump_windows_amd64.s`), Varemara has no exceptions, and `gdb` reads `.debug_frame`, which step 49.4 brings. A program that reads memory that is not there ends in any case: the system looks for a handler first, finds no table for the function, and takes it for one without a frame.
 
 **If you choose otherwise.** The tables follow from what the backend already notes for a debugger (`walk.Notes.Frame`): the push of `rbp`, `rbp` as the frame, the size, and the `xmm` registers that are stored. It would be a file beside `internal/obj/dwarf` and two more sections in the files of steps 49.2 and 49.3. The debuggers of Windows and what counts crashes there would then show the callers.
+
+## 1802. Native programs for Windows while MinGW links them (2026-12-23, step 49.2)
+
+**The question.** Step 49.2 builds "every test program natively for Windows under `wine`", while the library for Windows is not there yet (M48 is worked on beside it: `std/os` does not build for Windows before step 48.2), and debug information comes with step 49.4.
+
+**What I chose.**
+- **`-backend native` has to be asked for**, as with every target before its last step; without it `-target windows/amd64` is built through C.
+- **`-debug` and `-checked` are refused** with a message each, and `varemara build` without `-debug` or `-no-debug` writes none, as on arm64. The writer of object files knows the sections of a debugger already, with its places as Windows has them (`IMAGE_REL_AMD64_SECREL`), and `llvm-dwarfdump --verify` finds nothing wrong with such a file; what is left for step 49.4 is to allow it and to look at a linked program.
+- **`TestWindows` runs a program natively wherever it runs it through C**: `testutil.NativeWindows` turns the variant of the C backend into the native one, with the same prefix of Wine. When M48 lets it run more programs, those run natively too.
+- **An assembly file is an object file for the C backend too**, in place of the text that step 48.1 wrote for MinGW's assembler.
+
+**If you choose otherwise.** Each of the four is a few lines in `internal/build/{arm64,windows}.go` and `internal/e2e/windows_test.go`.

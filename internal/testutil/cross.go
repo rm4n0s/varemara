@@ -237,6 +237,9 @@ func LeftOut(t testing.TB, v Variant, dir string) string {
 	if why := SkippedOn(t, v.Target, dir); why != "" {
 		return why
 	}
+	if v.Target == windowsTarget {
+		return "" // a program that uses C is linked by the compiler of cc-windows, which is there
+	}
 	if strings.HasPrefix(v.Target, "linux/") && !v.Native && profiles(t, dir) { // the other variants have the C library under the runtime
 		return "the CPU profile over the C library calls process_vm_readv, which QEMU does not have"
 	}

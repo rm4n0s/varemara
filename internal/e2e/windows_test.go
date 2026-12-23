@@ -36,12 +36,13 @@ func windowsVariant(t *testing.T) testutil.Variant {
 // TestWindows builds programs for Windows and runs them under Wine (SPEC §23.5); the
 // programs of testdata/run are TestRun's.
 // covers c: VR-3422 VR-3423 VR-3424 VR-3425 VR-3426 VR-3428
+// covers native: VR-3445 VR-3446 VR-3449
 func TestWindows(t *testing.T) {
 	v := windowsVariant(t)
 	compiler := testutil.BuildCompiler(t)
 	t.Run("hello", func(t *testing.T) {
 		t.Parallel()
-		testutil.RunProgram(t, compiler, filepath.Join(runDir, "3.4-hello"), []testutil.Variant{v}, false)
+		testutil.RunProgram(t, compiler, filepath.Join(runDir, "3.4-hello"), []testutil.Variant{v, testutil.NativeWindows(v)}, false)
 	})
 	// The command run starts the program with wine itself. The programs of windowsDir ask for what only this layer has:
 	// texts of 16 bits, the jump back, and assembly.
@@ -53,6 +54,10 @@ func TestWindows(t *testing.T) {
 		{"run", "hello\n", []string{"run", "-target", windowsTarget, filepath.Join(runDir, "3.4-hello")}},
 		{"layer", "texts, blocks and jumps\n", []string{"run", "-target", windowsTarget, windowsDir + "layer"}},
 		{"layer release", "texts, blocks and jumps\n", []string{"run", "-release", "-target", windowsTarget, windowsDir + "layer"}},
+		{"run natively", "hello\n", []string{"run", "-backend", "native", "-target", windowsTarget, filepath.Join(runDir, "3.4-hello")}},
+		{"layer natively", "texts, blocks and jumps\n", []string{"run", "-backend", "native", "-target", windowsTarget, windowsDir + "layer"}},
+		{"assembly natively", assembly, []string{"run", "-backend", "native", "-target", windowsTarget, windowsDir + "asm"}},
+		{"assembly natively clang", assembly, []string{"run", "-backend", "native", "-cc", "clang", "-target", windowsTarget, windowsDir + "asm"}},
 		{"layer strict", "texts, blocks and jumps\n", []string{"run", "-strict-c", "-target", windowsTarget, windowsDir + "layer"}},
 		{"arguments", "0 \"a b\"\n1 \"c\\\"d\\\\\"\n2 \"Größe\"\n3 \"\"\nж 語\n", []string{"run", "-target", windowsTarget, windowsDir + "console", "--", "a b", `c"d\`, "Größe", ""}},
 		{"assembly", assembly, []string{"run", "-target", windowsTarget, windowsDir + "asm"}},

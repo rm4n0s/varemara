@@ -1,6 +1,7 @@
 package build
 
 import (
+	"debug/pe"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,6 +29,7 @@ func mingw(t *testing.T) Compiler {
 
 // TestWindowsCompiler: which C compiler a build for Windows calls, and what is wrong with another one.
 // covers c: VR-3423
+// covers: VR-3451
 func TestWindowsCompiler(t *testing.T) {
 	if hostTarget() == windowsTarget {
 		t.Skip("this machine is the target")
@@ -53,8 +55,12 @@ func TestWindowsCompiler(t *testing.T) {
 		wantError(t, build(Options{CC: "gcc"}), TagWrongCompiler, "Build->Options.compiler->Options.windowsCompiler->Compiler.writesFor.WrongCompiler")
 	}
 	wantError(t, build(Options{CC: "no-such-gcc"}), TagCCNotFound, "Build->Options.compiler->Options.windowsCompiler.CCNotFound")
-	for _, o := range []Options{{Sanitize: true}, {Threads: true}, {Backend: BackendNative}, {Stack: true}, {StackLimit: 1 << 16}, {Profile: "safety"}} {
+	for _, o := range []Options{{Sanitize: true}, {Threads: true}, {Stack: true}, {StackLimit: 1 << 16}, {Profile: "safety"}} {
 		wantError(t, build(o), TagNotImplemented, "Build.NotImplemented")
+	}
+	for _, o := range []Options{{Checked: true}, {Debug: true}} {
+		o.Backend = BackendNative
+		wantError(t, build(o), TagNotImplemented, "Build->Options.checkNativeWindows.NotImplemented")
 	}
 }
 
@@ -121,7 +127,7 @@ func TestWithoutTimes(t *testing.T) {
 }
 
 // TestProgramOutput has the names of programs without -o.
-// covers c: VR-3423
+// covers c: VR-3449
 func TestProgramOutput(t *testing.T) {
 	for target, want := range map[string]string{windowsTarget: "app.exe", crossTarget: "app", "linux/amd64": "app", TargetFreestanding: "app"} {
 		if got := ProgramOutput("app", target); got != want {
@@ -131,7 +137,7 @@ func TestProgramOutput(t *testing.T) {
 }
 
 // TestLinkWindows: the program has the name that was asked for, with an ending and without, and a place for it that is taken is an error.
-// covers c: VR-3423
+// covers c: VR-3449
 func TestLinkWindows(t *testing.T) {
 	cc := mingw(t)
 	dir := t.TempDir()
@@ -175,7 +181,7 @@ func TestLinkWindowsDirectory(t *testing.T) {
 }
 
 // TestWindowsFlags: the flags of the C compilers of Unix that Windows has not go, and the ones that MinGW needs come.
-// covers c: VR-3423
+// covers c: VR-3449
 func TestWindowsFlags(t *testing.T) {
 	flags := []string{"-O2", "-pthread", "-g"}
 	if got := strings.Join(windowsFlags(Compiler{Path: "/usr/bin/clang"}, flags), " "); got != "-O2 -g "+noErrnoMacro+" "+noAddressSection {
@@ -192,7 +198,7 @@ func TestWindowsFlags(t *testing.T) {
 }
 
 // TestImportFlags: what MinGW links for the functions with //vare:import.
-// covers c: VR-3422
+// covers c: VR-3448
 func TestImportFlags(t *testing.T) {
 	prog := &lower.Program{Funcs: []*lower.Func{
 		{Symbol: "a", Extern: "Sleep", Module: "kernel32.dll"}, {Symbol: "b", Extern: "WaitOnAddress", Module: "api-ms-win-core-synch-l1-2-0.dll"},
@@ -211,10 +217,10 @@ func TestImportFlags(t *testing.T) {
 	}
 }
 
-// TestAssemblyText has the text of an assembled file for the compilers of Windows: each section under its name there,
-// the labels where they stand, and the addresses as expressions. internal/e2e.TestWindows runs such a file.
-// covers c: VR-3426
-func TestAssemblyText(t *testing.T) {
+// TestWindowsAssembly: an assembled file reaches the linkers of Windows as an object file of that system, with each section
+// under its name there. internal/e2e.TestWindows runs such a file, and internal/obj has the tests of the format.
+// covers: VR-3426
+func TestWindowsAssembly(t *testing.T) {
 	const text = ".global f\nf:\n\tcall g\n\tmov eax, dword [rel own + 4]\n\tret\n.rodata\n.align 8\ntable: .quad own + 4\n.data\nown: .long 1, 2\n.section .extra\n.byte 7\n.bss\n.zero 4\n.global room\nroom: .zero 12\n"
 	file := source.NewSet().Add(&source.File{Name: "a_amd64.s", Content: []byte(text)})
 	var diags source.Diagnostics
@@ -222,60 +228,34 @@ func TestAssemblyText(t *testing.T) {
 	if diags.Len() > 0 {
 		t.Fatal(diags.List())
 	}
-	got := assemblyText(object)
-	const want = `.globl f
-.globl room
-.text
-f:
-.byte 232
-.long g-4 - .
-.byte 139
-.byte 5
-.long vr_l_2+0 - .
-.byte 195
-.section .rdata,"dr"
-.balign 8
-vr_l_1:
-.quad vr_l_2+4
-.data
-vr_l_2:
-.byte 1
-.byte 0
-.byte 0
-.byte 0
-.byte 2
-.byte 0
-.byte 0
-.byte 0
-.section .extra,"dw"
-.byte 7
-.bss
-.zero 4
-room:
-.zero 12
-`
-	if got != want {
-		t.Errorf("the text is\n%s", got)
+	files, err := writeAssembly(t.TempDir(), []*asm.Object{object, object}, true)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range []string{"", "clang"} {
-		cc, err := (&Options{CC: name}).windowsCompiler("")
-		if err != nil {
-			t.Skip(err)
-		}
-		dir := t.TempDir()
-		files, err := writeAssemblyText(dir, []*asm.Object{object, object})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(files) != 2 || files[0] == files[1] {
-			t.Fatalf("the files are %v", files)
-		}
-		if out, err := cc.command("-c", "-o", filepath.Join(dir, "a.o"), files[0]).CombinedOutput(); err != nil {
-			t.Errorf("%s: %v\n%s", cc.Path, err, out)
-		}
+	if len(files) != 2 || files[0] == files[1] {
+		t.Fatalf("the files are %v", files)
 	}
-	_, err := writeAssemblyText(filepath.Join(t.TempDir(), "none"), []*asm.Object{object})
-	wantError(t, err, obj.TagObjectWriteFailed, "writeAssemblyText.ObjectWriteFailed")
+	f, err := pe.Open(files[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	var sections, symbols []string
+	for _, s := range f.Sections {
+		sections = append(sections, fmt.Sprintf("%s:%d:%d", s.Name, s.Size, len(s.Relocs)))
+	}
+	for _, s := range f.Symbols {
+		symbols = append(symbols, fmt.Sprintf("%s:%d:%d:%d", s.Name, s.SectionNumber, s.Value, s.StorageClass))
+	}
+	if got := strings.Join(sections, " "); got != ".text:12:2 .rdata:8:1 .data:8:0 .extra:1:0 .bss:16:0" {
+		t.Errorf("the sections are %s", got)
+	}
+	slices.Sort(symbols)
+	if got := strings.Join(symbols, " "); got != "f:1:0:2 g:0:0:2 own:3:0:3 room:5:4:2 table:2:0:3" {
+		t.Errorf("the symbols are %s", got)
+	}
+	_, err = writeAssembly(filepath.Join(t.TempDir(), "none"), []*asm.Object{object}, true)
+	wantError(t, err, obj.TagObjectWriteFailed, "writeAssembly->writeObjectFile->WriteFile->Output.create.ObjectWriteFailed")
 }
 
 // windowsStructs are the structs of the runtime that Windows reads or writes, as kernelStructs. With a ~ in front of its
@@ -477,7 +457,7 @@ func TestWindowsNumbers(t *testing.T) {
 // TestWindowsJump asks for the C of a program for Windows that notes a place to jump
 // back to: the function that does it is said to return twice, or the C compiler of an
 // optimized build may take a value from where the second return does not find it.
-// covers c: VR-3422
+// covers c: VR-3448
 func TestWindowsJump(t *testing.T) {
 	mingw(t)
 	work := t.TempDir()
@@ -498,7 +478,7 @@ func TestWindowsJump(t *testing.T) {
 
 // TestWindowsHeaderNames builds the tests of a package wint with a variable t, whose
 // name in C would be wint_t: a type of MinGW's headers.
-// covers c: VR-3423
+// covers c: VR-3449
 func TestWindowsHeaderNames(t *testing.T) {
 	mingw(t)
 	dir := t.TempDir()

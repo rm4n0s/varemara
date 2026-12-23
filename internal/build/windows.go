@@ -2,7 +2,6 @@ package build
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,10 +11,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
-	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/native/amd64"
-	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // A build for Windows through C (SPEC §23.1): with the gcc of MinGW-w64, or with
@@ -233,107 +229,15 @@ func withoutTimes(name string) error {
 	return nil
 }
 
-// writeAssemblyText writes each of the objects of the assembler as a file of
-// assembly in the form that every C compiler for Windows reads, and returns the
-// files: the assembler of the compiler writes object files of ELF, which the
-// linkers of Windows do not read.
-// TODO(step 49.2): object files of Windows.
-func writeAssemblyText(work string, objects []*asm.Object) ([]string, error) {
-	var names []string
-	for i, o := range objects {
-		name := filepath.Join(work, "asm"+strconv.Itoa(i)+".s")
-		if err := os.WriteFile(name, []byte(assemblyText(o)), 0o644); err != nil {
-			return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
-		}
-		names = append(names, name)
-	}
-	return names, nil
-}
-
-// assemblyText returns the object as assembly: its bytes, its global names, and
-// an expression where the address of a name stands. A name that is no global one
-// gets a name of its own, which the file keeps for itself.
-func assemblyText(o *asm.Object) string {
-	name := func(i int) string {
-		s := o.Symbols[i]
-		if s.Global || s.Section == asm.Undefined {
-			return s.Name
-		}
-		return "vr_l_" + strconv.Itoa(i)
-	}
-	var b strings.Builder
-	for _, s := range o.Symbols {
-		if s.Global {
-			fmt.Fprintf(&b, ".globl %s\n", s.Name)
-		}
-	}
-	for n, s := range o.Sections {
-		b.WriteString(windowsSection(s))
-		if s.Align > 1 {
-			fmt.Fprintf(&b, ".balign %d\n", s.Align)
-		}
-		// What stands at an offset: labels, then an address.
-		labels, places := map[uint64][]string{}, map[uint64]asm.Reloc{}
-		for i, sym := range o.Symbols {
-			if sym.Section == n {
-				labels[sym.Offset] = append(labels[sym.Offset], name(i))
-			}
-		}
-		for _, r := range o.Relocs {
-			if r.Section == n {
-				places[r.Offset] = r
-			}
-		}
-		for at := uint64(0); at <= s.Size; {
-			for _, l := range labels[at] {
-				fmt.Fprintf(&b, "%s:\n", l)
-			}
-			r, isPlace := places[at]
-			switch {
-			case at == s.Size:
-				at++
-			case isPlace:
-				word, from := ".long", ""
-				if r.Kind == amd64.Abs64 {
-					word = ".quad"
-				}
-				if r.Kind == amd64.Rel32 {
-					from = " - ."
-				}
-				fmt.Fprintf(&b, "%s %s%+d%s\n", word, name(r.Symbol), r.Addend, from)
-				at += uint64(r.Kind.Size())
-			case s.Data == nil:
-				next := s.Size
-				for off := range labels {
-					if off > at {
-						next = min(next, off)
-					}
-				}
-				fmt.Fprintf(&b, ".zero %d\n", next-at)
-				at = next
-			default:
-				fmt.Fprintf(&b, ".byte %d\n", s.Data[at])
-				at++
-			}
-		}
-	}
-	return b.String()
-}
-
-// windowsSection is the directive that starts the section, under the name that
-// it has in a file of Windows.
-func windowsSection(s asm.Section) string {
+// checkNativeWindows looks at the flags of a native build for Windows.
+func (o *Options) checkNativeWindows() error {
 	switch {
-	case s.Name == ".text" || s.Name == ".data" || s.Name == ".bss":
-		return s.Name + "\n"
-	case s.Name == ".rodata":
-		return ".section .rdata,\"dr\"\n"
-	case s.Code:
-		return ".section " + s.Name + ",\"xr\"\n"
-	case s.Data == nil:
-		return ".section " + s.Name + ",\"bw\"\n"
+	case o.Checked:
+		return errors.New(TagNotImplemented, "the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target")
+	case o.Debug:
+		return errors.New(TagNotImplemented, "the native backend writes no debug information for Windows yet: leave out -debug, or build through C (-backend c)")
 	}
-	return ".section " + s.Name + ",\"dw\"\n"
+	return nil
 }
 
 // TagOutputWriteFailed is the tag of the error of Build when the program that
@@ -344,3 +248,10 @@ const TagOutputWriteFailed = "OutputWriteFailed"
 // TagImportLibraryBroken is the tag of the error of Build when the linker wrote an import
 // library that cannot be read.
 const TagImportLibraryBroken = "ImportLibraryBroken"
+
+// NoDebugInfo reports whether the build cannot write what a debugger reads: a
+// program gets none then when the call does not ask for it.
+func (o *Options) NoDebugInfo() bool {
+	// TODO(step 49.4): Windows has it.
+	return o.ChooseBackend() == BackendNative && targetOf(o.Target, "").System == systemWindows
+}

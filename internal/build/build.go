@@ -185,6 +185,12 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 	}
+	isWindows := target.System == systemWindows
+	if isNative && isWindows {
+		if err := opts.checkNativeWindows(); err != nil {
+			return res, err
+		}
+	}
 	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
 		if err := opts.askValidator(); err != nil {
 			return res, err
@@ -193,20 +199,19 @@ func Build(opts Options) (*Result, error) {
 	opts.Loader.Target = opts.Target
 	if isNative && opts.Target != TargetFreestanding {
 		if !hasNative(target.String()) {
-			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+", "+riscvTarget+" and "+TargetFreestanding+" alone", "target", target.String())
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+", "+crossTarget+", "+riscvTarget+", "+windowsTarget+" and "+TargetFreestanding+" alone", "target", target.String())
 		}
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys
 		}
-		if opts.Lib != "" {
-			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library
+		if opts.Lib != "" || isWindows {
+			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library; and Windows has this one layer
 		}
 	}
 	if target.isWasm() && opts.Lib == LibStatic {
 		return res, errors.New(TagNotImplemented, "a library for WebAssembly is a module: -lib shared builds one", "target", opts.Target, "lib", opts.Lib)
 	}
 	freestanding := opts.Target == TargetFreestanding
-	isWindows := target.System == systemWindows
 	_, cross := crossBuilds[target.String()]
 	if host := hostTarget(); target.String() != host && !freestanding && !target.isWasm() && !cross && !isWindows {
 		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+riscvTarget+", "+windowsTarget+", "+TargetWasi+", "+TargetPage+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
@@ -434,7 +439,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: isWindows, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		if ask.nativeDone(res) {
@@ -456,12 +461,12 @@ func Build(opts Options) (*Result, error) {
 			}
 		}
 	}
-	srcs, err := writeParts(work, prog, unit, apart, texts)
+	srcs, err := writeParts(work, prog, unit, isWindows, apart, texts)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		kept, err := writeParts(opts.Keep, prog, unit, apart, texts)
+		kept, err := writeParts(opts.Keep, prog, unit, isWindows, apart, texts)
 		if err != nil {
 			return res, err
 		}
@@ -486,7 +491,7 @@ func Build(opts Options) (*Result, error) {
 
 	opts.Timings.start(StageCompileC)
 	if freestanding {
-		assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...))
+		assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), false)
 		if err != nil {
 			return res, err
 		}
@@ -518,11 +523,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	write := writeAssembly
-	if isWindows {
-		write = writeAssemblyText
-	}
-	assembled, err := write(work, append(assembly(pkgs), added.calls...))
+	assembled, err := writeAssembly(work, append(assembly(pkgs), added.calls...), isWindows)
 	if err != nil {
 		return res, err
 	}
@@ -848,9 +849,9 @@ func writtenNames(pkgs []*Package, set *source.Set) *source.Set {
 
 // writeParts writes the files of the program for the C compiler into dir: the
 // object file unit, or the program as C when there is none.
-func writeParts(dir string, prog *lower.Program, unit *obj.Unit, apart bool, opts cgen.Options) ([]string, error) {
+func writeParts(dir string, prog *lower.Program, unit *obj.Unit, windows, apart bool, opts cgen.Options) ([]string, error) {
 	if unit != nil {
-		return writeObject(dir, unit, prog, opts.Library)
+		return writeObject(dir, unit, prog, windows, opts.Library)
 	}
 	return writeC(dir, prog, apart, opts)
 }

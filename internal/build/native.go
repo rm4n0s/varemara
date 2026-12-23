@@ -33,7 +33,7 @@ const nativeTarget = "linux/amd64"
 
 // hasNative reports whether the native backend writes programs for the target.
 func hasNative(target string) bool {
-	return target == nativeTarget || target == crossTarget || target == riscvTarget
+	return target == nativeTarget || target == crossTarget || target == riscvTarget || target == windowsTarget
 }
 
 // The files of the layer of system calls in assembly that not every program has, by
@@ -174,12 +174,12 @@ func usesC(pkgs []*Package) (bool, error) {
 // its threads: the file start.c, and for a program with threads threads.c. It
 // returns the files, for the C compiler. It fails with the tags of
 // native.CompileUnit, with obj.TagObjectWriteFailed and with CWriteFailed.
-func writeObject(dir string, unit *obj.Unit, prog *lower.Program, library bool) ([]string, error) {
+func writeObject(dir string, unit *obj.Unit, prog *lower.Program, windows, library bool) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("dir", dir)
 	}
 	name := filepath.Join(dir, "program.o")
-	if err := writeObjectFile(name, unit); err != nil {
+	if err := writeObjectFile(name, unit, windows); err != nil {
 		return nil, err
 	}
 	parts := map[string]string{"start.c": startC(prog, library)}
@@ -281,9 +281,14 @@ func runtimeObjects(c *Config, processor string, threads, signals bool, res *Res
 	return objects, nil
 }
 
-// writeObjectFile writes the object file name.
-func writeObjectFile(name string, unit *obj.Unit) error {
-	return WriteFile(obj.TagObjectWriteFailed, name, 0o644, func(w io.Writer) error { return obj.WriteObject(w, unit) })
+// writeObjectFile writes the object file name, in the format of the system.
+func writeObjectFile(name string, unit *obj.Unit, windows bool) error {
+	return WriteFile(obj.TagObjectWriteFailed, name, 0o644, func(w io.Writer) error {
+		if windows {
+			return obj.WriteCOFF(w, unit)
+		}
+		return obj.WriteObject(w, unit)
+	})
 }
 
 // writeExecutable writes the image to the output, which can be run once it has

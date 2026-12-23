@@ -1,0 +1,154 @@
+Step 49.2: object files of Windows
+==================================
+
+1. The tools: x86_64-w64-mingw32-gcc (GCC) 16.2.1 20261029 (Fedora MinGW 16.2.1-3.fc45); GNU ld version 2.46.0.20260210; LLVM version 23.1.6; wine-11.23 (Staging)
+
+2. A program built natively for Windows, linked by MinGW, under Wine; two builds:
+
+   // The first program: println writes a line.
+   // covers: VR-0047
+   package main
+   
+   func main() {
+   	println("hello")
+   }
+
+   $ varemara build -backend native -target windows/amd64 -keep kept -o hello.exe 3.4-hello
+   $ wine hello.exe
+   hello
+   $ varemara build -backend native -target windows/amd64 -o again.exe 3.4-hello
+   $ cmp hello.exe again.exe && echo the same bytes
+   the same bytes
+
+3. Its object file, as llvm-readobj and the objdump of MinGW read it:
+
+   $ llvm-readobj --file-headers kept/program.o
+   
+   File: kept/program.o
+   Format: COFF-x86-64
+   Arch: x86_64
+   AddressSize: 64bit
+   ImageFileHeader {
+     Machine: IMAGE_FILE_MACHINE_AMD64 (0x8664)
+     SectionCount: 4
+     TimeDateStamp: 1970-01-01 00:00:00 (0x0)
+     PointerToSymbolTable: 0x4B98
+     SymbolCount: 166
+     StringTableSize: 2372
+     OptionalHeaderSize: 0
+     Characteristics [ (0x0)
+     ]
+   }
+   $ x86_64-w64-mingw32-objdump -h kept/program.o
+   
+   kept/program.o:     file format pe-x86-64
+   
+   Sections:
+   Idx Name          Size      VMA               LMA               File off  Algn
+     0 .text         000039ec  0000000000000000  0000000000000000  000000b4  2**4
+                     CONTENTS, ALLOC, LOAD, RELOC, READONLY, CODE
+     1 .rdata        000004b8  0000000000000000  0000000000000000  00004540  2**4
+                     CONTENTS, ALLOC, LOAD, RELOC, READONLY, DATA
+     2 .data         00000024  0000000000000000  0000000000000000  00004b74  2**4
+                     CONTENTS, ALLOC, LOAD, DATA
+     3 .bss          000000f8  0000000000000000  0000000000000000  00000000  2**4
+                     ALLOC
+   $ x86_64-w64-mingw32-objdump -dr -M intel --disassemble=runtime_osYield kept/program.o
+   
+   kept/program.o:     file format pe-x86-64
+   
+   
+   Disassembly of section .text:
+   
+   00000000000032f0 <runtime_osYield>:
+       32f0:	55                   	push   rbp
+       32f1:	48 89 e5             	mov    rbp,rsp
+       32f4:	48 81 ec 30 00 00 00 	sub    rsp,0x30
+       32fb:	48 89 4d f8          	mov    QWORD PTR [rbp-0x8],rcx
+       32ff:	e8 00 00 00 00       	call   3304 <runtime_osYield+0x14>
+   			3300: IMAGE_REL_AMD64_REL32	SwitchToThread
+       3304:	89 45 f4             	mov    DWORD PTR [rbp-0xc],eax
+       3307:	c9                   	leave
+       3308:	c3                   	ret
+       3309:	cc                   	int3
+       330a:	cc                   	int3
+       330b:	cc                   	int3
+       330c:	cc                   	int3
+       330d:	cc                   	int3
+       330e:	cc                   	int3
+       330f:	cc                   	int3
+
+4. 29 functions of C and 29 of Varemara, with every kind of number and none to fourteen parameters, called
+   from both sides; and what only the layer for Windows has (assembly, texts, the jump back, a function of
+   the system):
+
+   $ varemara build -backend native -target windows/amd64 -o p.exe 49.2-c-parameters
+   $ wine p.exe
+   29 functions, each called from both sides, 0 wrong
+   $ varemara build -backend native -target windows/amd64 -o p.exe testdata/e2e/windows/asm
+   $ wine p.exe
+   14 1 2 3 0 77
+   2 21 21 10000000
+   true
+   $ varemara build -backend native -target windows/amd64 -o p.exe testdata/e2e/windows/layer
+   $ wine p.exe
+   texts, blocks and jumps
+   $ varemara build -backend native -target windows/amd64 -o p.exe 9.2-threads
+   $ wine p.exe
+   a mutex has bytes: true a condition variable: true
+   try: true false
+   total: 2002000
+   thread 1 route: main->note heap: true temp: 11 false
+   thread 2 route: main->note heap: true temp: 22 false
+   thread 3 route: main->note heap: true temp: 33 false
+   thread 4 route: main->note heap: true temp: 44 false
+   thread 9 route: work->note
+   done
+   $ varemara build -backend native -target windows/amd64 -o p.exe 24.7-frames
+   $ wine p.exe
+   465.75 true 1 40
+   36
+   118
+   253 332 212 4616
+   208.41031869128346 true
+
+5. What is refused:
+
+   $ varemara build -backend native -target windows/amd64 -debug -o p.exe 3.4-hello
+   varemara: the native backend writes no debug information for Windows yet: leave out -debug, or build through C (-backend c)
+     route: dispatch->cmdBuild->runBuild->Build->Options.checkNativeWindows.NotImplemented
+   $ varemara build -backend native -target windows/amd64 -checked -o p.exe 3.4-hello
+   varemara: the checked mode of the native backend knows programs for Linux on amd64 only; build through C (-backend c), which is checked on every target
+     route: dispatch->cmdBuild->runBuild->Build->Options.checkNativeWindows.NotImplemented
+
+6. The tests:
+
+   --- PASS: TestWriteCOFF
+   --- PASS: TestReadCOFF
+   --- PASS: TestLinkCOFF
+       --- PASS: TestLinkCOFF/x86_64-w64-mingw32-gcc
+       --- PASS: TestLinkCOFF/x86_64-w64-mingw32-gcc_-Wl,--image-base,0x180000000
+       --- PASS: TestLinkCOFF/clang_--target=x86_64-w64-mingw32_-fuse-ld=lld
+   --- PASS: TestCOFFManyRelocs
+       --- PASS: TestCOFFManyRelocs/65534
+           --- PASS: TestCOFFManyRelocs/65534/x86_64-w64-mingw32-gcc
+           --- PASS: TestCOFFManyRelocs/65534/x86_64-w64-mingw32-gcc_-Wl,--image-base,0x180000000
+           --- PASS: TestCOFFManyRelocs/65534/clang_--target=x86_64-w64-mingw32_-fuse-ld=lld
+       --- PASS: TestCOFFManyRelocs/65535
+           --- PASS: TestCOFFManyRelocs/65535/x86_64-w64-mingw32-gcc
+           --- PASS: TestCOFFManyRelocs/65535/x86_64-w64-mingw32-gcc_-Wl,--image-base,0x180000000
+           --- PASS: TestCOFFManyRelocs/65535/clang_--target=x86_64-w64-mingw32_-fuse-ld=lld
+       --- PASS: TestCOFFManyRelocs/70000
+           --- PASS: TestCOFFManyRelocs/70000/x86_64-w64-mingw32-gcc
+           --- PASS: TestCOFFManyRelocs/70000/x86_64-w64-mingw32-gcc_-Wl,--image-base,0x180000000
+           --- PASS: TestCOFFManyRelocs/70000/clang_--target=x86_64-w64-mingw32_-fuse-ld=lld
+   --- PASS: TestCOFFDebug
+   --- PASS: TestWriteCOFFError
+   ok  	github.com/rm4n0s/varemara/internal/obj
+   --- PASS: TestCallByAddress
+       --- PASS: TestCallByAddress/Linux
+       --- PASS: TestCallByAddress/Windows
+   ok  	github.com/rm4n0s/varemara/internal/native
+   --- PASS: TestWindowsCompiler
+   --- PASS: TestWindowsAssembly
+   ok  	github.com/rm4n0s/varemara/internal/build
