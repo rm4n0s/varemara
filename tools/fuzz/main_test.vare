@@ -288,7 +288,8 @@ func TestInputs(t *testing.T) {
 			t.Fatal(err.Route())
 		}
 	}
-	if err := os.WriteFile(strings.Concat(context.temp, where, "/yy-locked"), strings.Bytes("go test fuzz v1\nstring(\"l\")\nint(1)\n", context.temp), 0o000); err != nil {
+	// A link to nothing: nobody can read it, the user root included.
+	if err := os.Symlink("nothing", strings.Concat(context.temp, where, "/yy-gone")); err != nil {
 		t.Fatal(err.Route())
 	}
 	if err := os.Mkdir(strings.Concat(context.temp, where, "/yy-dir"), 0o755); err != nil {
@@ -301,7 +302,7 @@ func TestInputs(t *testing.T) {
 	if got := inputs[0]; len(got) != 2 || strings.FromBytes(got[0].Bytes, context.temp) != "a\"b" || got[1].Int != -7 {
 		t.Errorf("the input that was read: %v", got)
 	}
-	if len(bad) != 2 || !strings.HasPrefix(bad[0], "zz-kinds: the values are not those") || !strings.HasPrefix(bad[1], "zz-text: malformed") && !strings.HasPrefix(bad[1], "zz-text: unknown encoding") {
+	if len(bad) != 3 || !strings.HasPrefix(bad[0], "yy-gone: ") || !strings.HasPrefix(bad[1], "zz-kinds: the values are not those") || !strings.HasPrefix(bad[2], "zz-text: malformed") && !strings.HasPrefix(bad[2], "zz-text: unknown encoding") {
 		t.Errorf("the files that cannot be used: %v", bad)
 	}
 	// The same input again is the same file.
@@ -671,7 +672,9 @@ func TestRunModes(t *testing.T) {
 		t.Fatal(err.Route())
 	}
 	code, out, errs = runCall(callOf(program, "Find", locked, "20s"))
-	if code != exitFail || !strings.HasPrefix(errs, "fuzz: the failing input cannot be written: ") || strings.Contains(out, "Failing input written to") || !strings.Contains(out, "--- FAIL: Find") {
+	// The directory of the inputs cannot be read either (testdata is a file), which is said first.
+	noDir := strings.Concat(context.allocator, "fuzz: ", locked, "/testdata/fuzz/Find: ")
+	if code != exitFail || !strings.HasPrefix(errs, noDir) || !strings.Contains(errs, "\nfuzz: the failing input cannot be written: ") || strings.Contains(out, "Failing input written to") || !strings.Contains(out, "--- FAIL: Find") {
 		t.Errorf("an input that cannot be written: exit code %d, stderr %q, stdout:\n%s", code, errs, out)
 	}
 	// A file that cannot be written into: what went wrong, and no path.

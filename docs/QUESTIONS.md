@@ -8094,3 +8094,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** Whatever keeps a route copies the names into its own block: `fail` and `here()` ask for as many bytes more as the names have, and still make one request; a tree does so once for each path. A route without a name of `branch` costs what it did in memory, and `fail` walks the frames once more to count. `branch` itself copies nothing, so the string must live until the function that gave it returns. A tracking allocator without a history stays as question 482 left it: its report reads the names at the end of the test.
 
 **If you choose otherwise.** (a) `branch` takes constants only: the behaviour trees whose nodes have names from data (§8.3, `branch(n.name)`) would not compile. (b) `branch` copies the name: an allocation for each call. The code is `routeNames` and `ownNames` in `std/runtime/route.vare`, and `intern` in `std/destiny/path.vare`; the rule is VR-3194, the test `testdata/run/30.10-branch-names`.
+
+## 2103. A file of a fuzz corpus that cannot be read (2026-12-23, the review of M30)
+
+**The question.** `corpusFiles`, which gives a fuzz test the inputs that were kept under `testdata/fuzz/<Name>`, left out a file that could not be read, and gave none for a directory that could not be read. A test said so, and nothing else: an input that was kept because it had found a mistake was not run any more, and the test passed. Go's `internal/fuzz.ReadCorpus` fails the test.
+
+**What I chose.** What Go does: the fuzz test fails before it runs an input, with Go's text (`failed to read corpus file: ...`, `reading seed corpus from testdata: ...`). A directory that is not there is still no corpus. `varemara test -fuzz` skipped such a file too; it names it now, as it names a file that is no input. One difference stays: a file whose name starts with a dot is left out, and Go reads it as an input, and fails when it is none (`.DS_Store`, the `.x.swp` of an editor).
+
+**If you choose otherwise.** `corpusFiles` in `std/testing/fuzzhost/host.vare`; for the files with a dot in front, take the call of `strings.HasPrefix` out.

@@ -19,6 +19,7 @@ The package is what the fuzz functions of a test program need of the library, wh
 | `internal/fuzz.marshalCorpusFile(vals ...any) []byte`, `unmarshalCorpusFile(b []byte) ([]any, error)` | `Marshal(args []testing.FuzzValue, a)`, `Unmarshal(data, a) ([]testing.FuzzValue, string)` | the values are `testing.FuzzValue`, which carry their kind (no `any` that is then switched on); the allocator is the last parameter (SPEC §17.1); the text of what is wrong is the second result because `fail` has a constant message and the text is the metadata of the caller |
 | the values are read with `go/parser`, and a line is any expression of Go that has a value of the type | a line is `type(literal)` read by `strconv` | the front end of Go is not part of the library that every test program has; the files that `go test -fuzz` writes are all of this form |
 | `testing.(*F).Fuzz` checks the types with `reflect` in `testing` | `kindsOf` of this package, called through `testing.FuzzHost` | `testing` cannot import `reflect` |
+| `internal/fuzz.ReadCorpus(dir, types) ([]CorpusEntry, error)` | `corpusFiles(dir) (files, wrong)`, called through `testing.FuzzHost`: a directory or a file that cannot be read has the text of Go's error, and the fuzz test fails with it before it runs an input. A file whose name starts with a dot is left out, which Go reads as an input (QUESTIONS 2103) | the text in the place of an error, as `Unmarshal` has it: `testing` cannot import `os`; a file with a dot in front is one that an editor or the system left there |
 
 ## Left out
 
@@ -26,7 +27,6 @@ The package is what the fuzz functions of a test program need of the library, wh
 |---|---|
 | a line that is an expression of Go but not a conversion of a literal (`[]byte("a" + "b")`, `int(1+2)`) | the files that are written by `go test -fuzz` are not like that, and reading them would need Go's parser; `Unmarshal` says `malformed line` |
 | the corpus of `GOCACHE` and the files under `testdata/fuzz` of other packages | `varemara test -fuzz` keeps only what it writes under `testdata/fuzz/<Name>` (QUESTIONS 717) |
-| `internal/fuzz.ReadCorpus(dir, types)` fails for a directory or a file that cannot be read, and the fuzz test fails with it | `corpusFiles(dir)` leaves out a file that cannot be read, and gives none for such a directory: **an input that has lost its permission to be read is not run, and nothing says so** (`TestCorpusFilesOthers`). A name that starts with a dot is left out too, which Go reads as an input |
 
 ## Errors and their tags
 
@@ -49,7 +49,7 @@ The functions whose work is a loop over bytes or numbers, and the answer for eac
 | `TestUnmarshalErrors` | an empty file, a file with the version only, another version, a line that is no value, a wrong literal, a value out of the range of the type, and the other wrong literals |
 | `TestKinds` | the kinds of the arguments of a function, and the text for a function that is not usable (not a function, no `*testing.T` or no argument after it, a result, a variadic one, a type of its own, a struct, a slice of strings) |
 | `TestCall` | the call of a function with several kinds of arguments, and what `t.Fatalf` does through it |
-| `TestCorpusFiles`, `TestHost` | the files of a directory (a hidden file, a directory and a missing one left out) and `Host()` as a whole |
+| `TestCorpusFiles`, `TestHost` | the files of a directory (a hidden file and a directory left out, none for a directory that is not there) and `Host()` as a whole |
 
 ## Mutation runs
 
