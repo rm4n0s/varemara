@@ -7946,3 +7946,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What is not covered.** An error that the statement has put into a composite literal before the `try` fails, `Holder{last: give(), n: try count()}`: the literal is a value with an error in a field, and an error in a field is never freed by itself (§9.6). To free it the compiler would have to follow the literal to where it goes, a call that may keep it included; I did not find a way that cannot free an error that something still holds. Such a statement leaves the block behind when its `try` fails, as before; written as two statements it does not.
 
 **If you choose otherwise.** `movedOperands`, `takesError` and `anyMayFail` in `internal/lower/errlife.go`; the rule is VR-3180 in SPEC §9.6, and the test `testdata/run/30.10-error-moving`.
+
+## 1704. An output that is a directory (2026-12-23, the review of M30)
+
+**The question.** `varemara build -o out` with a directory `out`. The spec says what a build writes and not what it does to something that has the name already. The native backend removes the old program first, so that a program that runs is not written into, and took an empty directory for one: the directory was gone, and a program had its name. A directory with something in it was an error (`directory not empty`), and through C the linker refuses both. A build with `-checked` that wrote no program did the same when it removed "the file of an earlier build" (§22.4): an empty directory with the name of the output was removed.
+
+**What I chose.** A directory is never removed and never replaced. The native backend reports it before it writes anything (`the output is a directory: a program is written as a file`, the tag `OutputIsDirectory`), and the checked mode removes only what is no directory. `go build -o dir` writes the program into the directory; that would be a new rule of the language's tools, and I did not make it.
+
+**If you choose otherwise.** `writeProgram` in `internal/build/native.go` and `removeProgram` in `internal/build/checked.go`; the tests are the row "an output that is a directory" of `TestBuildErrors` and `TestCheckedKeepsADirectory`.

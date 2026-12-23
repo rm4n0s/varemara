@@ -929,6 +929,16 @@ func TestBuildErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := write(t, work, "file", "in the way")
+	// A directory in the place of the program: an empty one is not removed.
+	dir := filepath.Join(work, "dir")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			t.Errorf("the directory in the place of the program is gone: %v", err)
+		}
+	})
 
 	tests := []struct {
 		name      string
@@ -940,6 +950,7 @@ func TestBuildErrors(t *testing.T) {
 		{"C with the native backend and no C compiler", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
 		{"an object file that cannot be kept", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, obj.TagObjectWriteFailed, "Build->writeParts->writeObject.ObjectWriteFailed"},
 		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->writeProgram.ExeWriteFailed"},
+		{"an output that is a directory", Options{Dir: testdata + "app", Output: dir, Backend: BackendNative}, TagOutputIsDirectory, "Build->buildNative->writeExecutable->writeProgram.OutputIsDirectory"},
 		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->keepImage.KeepWriteFailed"},
 		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},

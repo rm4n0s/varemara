@@ -42,11 +42,11 @@ func (o *Options) checkedOptions() {
 func (o *Options) askValidator() error {
 	out, err := exec.Command(o.Validator, "-version").Output()
 	if err != nil {
-		_ = os.Remove(o.Output) // what an earlier build left would pass for a checked program
+		removeProgram(o.Output) // what an earlier build left would pass for a checked program
 		return errors.NewErrf(TagValidatorMissing, "-checked needs the validator varecheck beside the compiler, or the one that -validator names (go build -o <file> ./cmd/varecheck makes it): %w", err).SetMetadata("validator", o.Validator)
 	}
 	if got, want := strings.TrimSpace(string(out)), "varecheck "+o.Version; got != want {
-		_ = os.Remove(o.Output)
+		removeProgram(o.Output)
 		return errors.New(TagWrongValidator, "the validator is not that of this version of the compiler: it says "+strconv.Quote(got)+" and not "+strconv.Quote(want), "validator", o.Validator)
 	}
 	return nil
@@ -197,6 +197,15 @@ func (h *handedOver) nativeProgram(opts Options, write func(Options) error, res 
 	return nil
 }
 
+// removeProgram removes the program with the name of the output, which an
+// earlier build left or this one wrote. A directory is neither: os.Remove
+// would take an empty one away.
+func removeProgram(name string) {
+	if info, err := os.Lstat(name); err == nil && !info.IsDir() {
+		_ = os.Remove(name)
+	}
+}
+
 // Validation is what the validator said of a program (SPEC §22.5).
 type Validation struct {
 	Version        string   `json:"version"` // of the validator
@@ -241,12 +250,12 @@ func (h *handedOver) validate(opts Options, what, file string, res *Result) (boo
 		}
 	}
 	if err != nil || all != (code == 0) || v.Shown() != (code == 0) {
-		_ = os.Remove(opts.Output)
+		removeProgram(opts.Output)
 		return false, errors.New(TagValidatorFailed, "the validator failed: no file was written", "validator", opts.Validator, "exit code", code, "output", strings.TrimSpace(out.String()+errOut.String()))
 	}
 	res.Validation = v
 	if code == 1 {
-		_ = os.Remove(opts.Output)
+		removeProgram(opts.Output)
 	}
 	return code == 0, nil
 }

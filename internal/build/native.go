@@ -257,6 +257,10 @@ func writeExecutable(name string, img *obj.Image, opts obj.ExeOptions) error {
 func writeProgram(name string, write func(w io.Writer) error) error {
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
+	// A directory is no old program: an empty one would be removed like one.
+	if info, err := os.Lstat(name); err == nil && info.IsDir() {
+		return errors.New(TagOutputIsDirectory, "the output is a directory: a program is written as a file", "file", name)
+	}
 	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
 		return errors.NewErr(obj.TagExeWriteFailed, err).SetMetadata("file", name)
 	}
@@ -302,3 +306,7 @@ func keepImage(dir string, img *obj.Image, opts obj.ExeOptions) error {
 // TagKeepWriteFailed is the tag of the error of what -keep asks for and that
 // cannot be written.
 const TagKeepWriteFailed = "KeepWriteFailed"
+
+// TagOutputIsDirectory is the tag of the error of a program whose output file
+// is a directory.
+const TagOutputIsDirectory = "OutputIsDirectory"

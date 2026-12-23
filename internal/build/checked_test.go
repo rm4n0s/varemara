@@ -194,6 +194,46 @@ func TestValidator(t *testing.T) {
 	}
 }
 
+// TestCheckedKeepsADirectory: a build with -checked that writes no program
+// removes the file of an earlier build with the name of the output, and not a
+// directory that has that name. An empty one was removed.
+func TestCheckedKeepsADirectory(t *testing.T) {
+	const dir = "../../testdata/run/3.4-hello"
+	other := filepath.Join(t.TempDir(), "varecheck")
+	if err := os.WriteFile(other, []byte("#!/bin/sh\necho varecheck 1.2.4\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, validator string
+	}{
+		{"none", filepath.Join(dir, "varecheck")},
+		{"another version", other},
+		{"not shown", validatorOf(t, saysNot)},
+		{"a crash", validatorOf(t, "echo 'panic: x' >&2; exit 2")},
+	} {
+		for _, backend := range []string{BackendNative, BackendC} {
+			t.Run(tt.name+"/"+backend, func(t *testing.T) {
+				t.Parallel()
+				if backend == BackendC {
+					needCC(t)
+				} else if runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
+					t.Skip("the native backend writes programs for linux/amd64 alone")
+				}
+				output := filepath.Join(t.TempDir(), "hello")
+				if err := os.Mkdir(output, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				// Whether the build fails, and how, is for TestValidator and
+				// TestBuildErrors: here it must leave the directory.
+				_, buildErr := Build(Options{Dir: dir, Output: output, Backend: backend, Checked: true, Validator: tt.validator, Version: testVersion})
+				if info, err := os.Stat(output); err != nil || !info.IsDir() {
+					t.Errorf("the directory with the name of the output is gone (%v); the build said: %v", err, buildErr)
+				}
+			})
+		}
+	}
+}
+
 // TestOrigin: what the lowered form says of the build that it is of, and the file
 // that the validator gets beside it: the program, or the object file or the C
 // before a C compiler has seen it.
