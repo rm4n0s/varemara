@@ -124,6 +124,10 @@ var (
 	gdbProcess = regexp.MustCompile(`process \d+`)
 )
 
+// startLine is a line of the file of the library that starts every program: it is in
+// each backtrace, and moves with every change of that file.
+var startLine = regexp.MustCompile(`(\bstart_hosted\.vare):\d+`)
+
 // TestDebugGDB runs gdb on the programs of testdata/debug with the commands of
 // their gdb.txt: break, run, backtrace and the like. What gdb says is the
 // golden file, after the addresses are taken out. It is what the gdb of the machine says: another version may word a line differently.
@@ -175,6 +179,7 @@ func TestDebugGDB(t *testing.T) {
 			}
 			got := gdbAddress.ReplaceAll(out.Bytes(), []byte("0xADDR"))
 			got = gdbProcess.ReplaceAll(got, []byte("process PID"))
+			got = startLine.ReplaceAll(got, []byte("$1:LINE"))
 			got = bytes.ReplaceAll(got, []byte(program), []byte("PROGRAM"))
 			compareGolden(t, filepath.Join(dir, "want.txt"), got)
 		})
@@ -248,6 +253,7 @@ func TestDebugLLDB(t *testing.T) {
 			got = bytes.ReplaceAll(got, []byte(filepath.Join(dir, "lldb.txt")), []byte("lldb.txt"))
 			got = gdbAddress.ReplaceAll(got, []byte("0xADDR"))
 			got = lldbProcess.ReplaceAll(got, []byte("Process PID"))
+			got = startLine.ReplaceAll(got, []byte("$1:LINE"))
 			got = lldbOffset.ReplaceAll(got, []byte(" + OFFSET at "))
 			compareGolden(t, filepath.Join(dir, "want-lldb.txt"), got)
 		})
