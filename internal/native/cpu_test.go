@@ -7,6 +7,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 )
 
@@ -26,6 +27,7 @@ func asking(t *testing.T) *lower.Program {
 // what the system says, and checks the start of a program that needs some of
 // it (SPEC §5.4, -cpu).
 func TestCPUFeatures(t *testing.T) {
+	hosttest.LinuxAMD64(t, "a program that asks for the features of its processor")
 	have, err := cpu.Host()
 	if err != nil {
 		t.Skip(err)

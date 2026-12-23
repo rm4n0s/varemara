@@ -8,12 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 )
@@ -36,9 +36,7 @@ func writeObject(t *testing.T, u *obj.Unit) string {
 // when it has none, or cannot run what they build.
 func compilers(t *testing.T) []string {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the code is for Linux on x86-64, and this machine is " + runtime.GOOS + " on " + runtime.GOARCH)
-	}
+	hosttest.LinuxAMD64(t, "the object file that a C compiler links here")
 	var list []string
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err == nil {
@@ -203,10 +201,7 @@ func TestUnitSymbols(t *testing.T) {
 // as, and compares the places that are left open: their kinds, their symbols
 // and how far from the symbol they point.
 func TestAsmUnit(t *testing.T) {
-	as, err := exec.LookPath("as")
-	if err != nil {
-		t.Skip("there is no assembler as")
-	}
+	as := hosttest.GNUAs(t)
 	const ours = `.text
 .global entry
 entry:
@@ -262,7 +257,7 @@ table:
 		t.Fatal(err)
 	}
 	other := filepath.Join(dir, "unit.o")
-	if out, err := exec.Command(as, "-o", other, filepath.Join(dir, "unit.s")).CombinedOutput(); err != nil {
+	if out, err := exec.Command(as, "--64", "-o", other, filepath.Join(dir, "unit.s")).CombinedOutput(); err != nil {
 		t.Fatalf("as: %v\n%s", err, out)
 	}
 	got, want := openPlaces(t, mine), openPlaces(t, other)

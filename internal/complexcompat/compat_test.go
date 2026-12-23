@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -45,15 +44,9 @@ var notGo = map[string]string{
 	"39.2-complex-generic": "has a dynamic array, which Go has not",
 }
 
-// goTool returns the go command, and skips the test when there is none or
-// when the processor is not the one that the output is for.
+// goTool returns the go command, and skips the test when there is none.
 func goTool(t *testing.T) string {
 	t.Helper()
-	if runtime.GOARCH != "amd64" {
-		// Go's compiler fuses a product and a sum on arm64, ppc64 and
-		// s390x, as the language allows: the bits are those of amd64.
-		t.Skip("the golden output is what Go prints on amd64, where it does not fuse x*y+z")
-	}
 	path, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("go is not installed: the programs cannot be run in Go")
@@ -118,13 +111,24 @@ func TestGoPrintsTheGoldenOutput(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, goCmd, "run", ".")
+			// On arm64, ppc64 and s390x Go's compiler fuses x*y+z into one
+			// operation, which rounds once. fmahash=n is a fusion nowhere,
+			// so every processor gives the bits of the golden output. The
+			// compiler may write about the switch, so the program is built
+			// first: its standard error output is what the test compares.
+			program := filepath.Join(work, "program")
+			compile := exec.CommandContext(ctx, goCmd, "build", "-o", program, ".")
+			compile.Dir = work
+			compile.Env = append(os.Environ(), "GOFLAGS=-mod=mod -gcflags=all=-d=fmahash=n", "GOPROXY=off", "GOWORK=off")
+			if out, err := compile.CombinedOutput(); err != nil {
+				t.Fatalf("go build: %v\n%s", err, out)
+			}
+			cmd := exec.CommandContext(ctx, program)
 			cmd.Dir = work
-			cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off")
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			if err := cmd.Run(); err != nil {
-				t.Fatalf("go run: %v\n%s", err, stderr.String())
+				t.Fatalf("the program: %v\n%s", err, stderr.String())
 			}
 			if stdout.Len() != 0 {
 				t.Errorf("the program wrote to its standard output: %q", stdout.String())

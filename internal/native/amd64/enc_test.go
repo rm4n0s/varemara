@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 var update = flag.Bool("update", false, "write testdata/enc.golden again, from the bytes of GNU as")
@@ -90,13 +92,10 @@ type assembled struct {
 // gnuAssemble runs GNU as on the lines, each of which is one or more
 // instructions, and returns what became of each. The mode is the directive for
 // the code of the processor's mode, .code64 or .code32. It skips the test when
-// there is no as.
+// there is no GNU as.
 func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 	t.Helper()
-	as, err := exec.LookPath("as")
-	if err != nil {
-		t.Skip("GNU as is not installed")
-	}
+	as := hosttest.GNUAs(t)
 	var src strings.Builder
 	src.WriteString(".intel_syntax noprefix\n.text\n" + mode + "\n")
 	for i, l := range lines {

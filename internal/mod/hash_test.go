@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -165,6 +166,28 @@ func TestSumErrors(t *testing.T) {
 }
 
 // covers: VR-1464 VR-2429
+// TestUserCacheDir checks that a Mac has the places of Linux.
+func TestUserCacheDir(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the cache directory is another one on " + runtime.GOOS)
+	}
+	for _, tt := range []struct{ xdg, home, want string }{
+		{"/xdg", "/home/u", "/xdg"},
+		{"/xdg", "", "/xdg"},
+		{"", "/home/u", "/home/u/.cache"},
+		{"some-dir", "/home/u", ""},
+		{"", "", ""},
+	} {
+		t.Setenv("XDG_CACHE_HOME", tt.xdg)
+		t.Setenv("HOME", tt.home)
+		for _, system := range []string{runtime.GOOS, "darwin"} {
+			if got := userCacheDir(system); got != tt.want {
+				t.Errorf("%s: with XDG_CACHE_HOME=%q and HOME=%q the directory is %q, want %q", system, tt.xdg, tt.home, got, tt.want)
+			}
+		}
+	}
+}
+
 func TestCacheDir(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "/xdg")
 	dir, err := CacheDir()

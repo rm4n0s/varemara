@@ -11,12 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/source"
 )
@@ -313,10 +313,7 @@ func target(name, section string, offset, addend int64) string {
 // TestAgainstGNU translates the files of testdata for GNU as and compares the sections, the labels and the relocations.
 // covers: VR-1210
 func TestAgainstGNU(t *testing.T) {
-	as, err := exec.LookPath("as")
-	if err != nil {
-		t.Skip("GNU as is not installed")
-	}
+	as := hosttest.GNUAs(t)
 	for _, name := range good {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("testdata", name))
@@ -501,13 +498,11 @@ func link(t *testing.T, objs ...*Object) []byte {
 // TestRun runs a program made of two files: _start reads the arguments from
 // the stack, and the function for system calls takes six arguments.
 func TestRun(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the program needs Linux on x86-64")
-	}
 	file := filepath.Join(t.TempDir(), "program")
 	if err := os.WriteFile(file, link(t, mustAssemble(t, "start.s"), mustAssemble(t, "syscall.s")), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	hosttest.LinuxAMD64(t, "the program")
 	tests := []struct {
 		args []string
 		out  string

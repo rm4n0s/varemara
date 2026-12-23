@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +30,13 @@ const (
 	licenceLine = "// license that can be found in the LICENSE file.\n"
 	portLine    = "//\n// Ported to Varemara from Go 1.27.3, src/math/"
 )
+
+// goFlags are the flags for the go command that runs a program. On arm64,
+// ppc64 and s390x Go's compiler fuses x*y+z into one operation, which rounds
+// once, as its language allows; Varemara never does (SPEC §7.1), nor does Go
+// on amd64. The switch fmahash of Go's compiler names the places where it may
+// fuse, and "n" is none, so every processor gives the same bits.
+const goFlags = "GOFLAGS=-mod=mod -gcflags=all=-d=fmahash=n"
 
 // goMath returns the directory of Go's package math, and skips the test
 // when the reference source is not there.
@@ -171,7 +177,7 @@ func TestBits(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "run", ".")
 	cmd.Dir = work
-	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off")
+	cmd.Env = append(os.Environ(), goFlags, "GOPROXY=off", "GOWORK=off")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	got, err := cmd.Output()
@@ -275,11 +281,6 @@ func TestCmplxFiles(t *testing.T) {
 // numbers. The end-to-end tests compare the same file with what the
 // program prints when Varemara builds it, with every C compiler and mode.
 func TestCmplxBits(t *testing.T) {
-	if runtime.GOARCH != "amd64" {
-		// Go's compiler fuses a product and a sum on arm64, ppc64 and
-		// s390x, as the language allows: the bits are those of amd64.
-		t.Skip("the golden output is what Go prints on amd64, where it does not fuse x*y+z")
-	}
 	root, dir := goMath(t)
 	_, cdir := goCmplx(t)
 	work := t.TempDir()
@@ -336,7 +337,7 @@ func TestCmplxBits(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "run", ".")
 	cmd.Dir = work
-	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off")
+	cmd.Env = append(os.Environ(), goFlags, "GOPROXY=off", "GOWORK=off")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	got, err := cmd.Output()
