@@ -2,6 +2,7 @@ package scene
 
 import (
 	"destiny"
+	"strings"
 	"testing"
 )
 
@@ -394,4 +395,44 @@ func TestHere_OnAForkKeepsThePathOfTheFork(t *testing.T) {
 	}}).run()
 
 	wantRoutes(t, tree, route("TestHere_OnAForkKeepsThePathOfTheFork->TestHere_OnAForkKeepsThePathOfTheFork.func1->Sim.handle.Handled"))
+}
+
+// decide names its step with a string that its caller frees.
+func decide(name string) grows Decided {
+	branch(name)
+	grow Decided()
+}
+
+// decideOn makes the name of the step while the program runs, and frees it: the next name lies
+// where this one was.
+func decideOn(kind string) {
+	name := strings.Concat(context.allocator, "Node", kind)
+	defer free(name)
+	decide(name)
+}
+
+// TestBranch_ANameThatIsFreed: the tree has a copy of the name, so the route stays, and another name
+// at the same address is another path.
+// covers: VR-3194
+func TestBranch_ANameThatIsFreed(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	decideOn("A")
+	decideOn("B")
+	decideOn("A")
+	context.fate = nil
+
+	wantRoutes(t, tree, route("TestBranch_ANameThatIsFreed->decideOn->NodeA.Decided"), route("TestBranch_ANameThatIsFreed->decideOn->NodeB.Decided"))
+	counts := tree.Counts()
+	defer free(counts)
+	if n := counts[route("TestBranch_ANameThatIsFreed->decideOn->NodeA.Decided")]; n != 2 {
+		t.Errorf("%d leaves at NodeA, want 2", n)
+	}
+	// So does a part of the tree that lives longer than the tree.
+	part := tree.Only(route("NodeB"))
+	defer part.Free()
+	if got := part.At(0).Route(); got != route("TestBranch_ANameThatIsFreed->decideOn->NodeB.Decided") {
+		t.Errorf("the route of the part is %q", got)
+	}
 }
