@@ -220,8 +220,9 @@ func TestCode(t *testing.T) {
 				}
 				// A program that makes memory with reflect or a template is also run with a
 				// leak check: the documents say that a test that forgets to give
-				// a block back fails, and what they show must not forget one.
-				if strings.Contains(b.code, "reflect.") || strings.Contains(b.code, "template.") {
+				// a block back fails, and what they show must not forget one. So is
+				// a program that frees something: what it frees must be a block.
+				if strings.Contains(b.code, "reflect.") || strings.Contains(b.code, "template.") || strings.Contains(b.code, "free(") {
 					for _, v := range variants {
 						if strings.HasSuffix(v.Name, "-sanitize") {
 							got := testutil.BuildAndRun(t, compiler, dir, v)

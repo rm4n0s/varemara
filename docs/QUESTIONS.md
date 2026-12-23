@@ -8000,3 +8000,13 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What is not covered.** A literal that is neither built any more nor an operand of the statement when the `try` fails, as the one that is indexed in `[]error{give()}[try at()]`: its errors are in elements, and stay there.
 
 **If you choose otherwise.** `litGuards`, `guardLit`, `guardError` and `guardMemory` in `internal/lower/errlife.go`, called by `element`, `compositeLit` and `hiddenVar` (`expr.go`), `mapLit` and `dynamicLit` (`map.go`) and `movedOperands`; the rules are VR-3185 and VR-3186 in SPEC §9.6, and the test `testdata/run/30.10-literal-unfinished`.
+
+## 1710. A slice literal that a loop writes again (2026-12-23, the review of M30)
+
+**The question.** `for i := range 3 { rows[i] = []int{i, i * 10} }` leaves three rows that are one array: `rows[0][1]` is 20. The elements of a slice literal are a hidden variable of the function, one for each place in the source (§5.2 and §11.2 say whose memory they are, for a clone and for a `return`), and the loop writes it again in every pass. The spec said what a loop does to `&T{...}`, to an interface and, since question 1708, to a method value, and not to a slice literal; the two guides said nothing of a loop either. Go gives every evaluation of the literal a new array.
+
+**What I chose.** The compiler stays as it is: a slice literal takes no memory (§11.3), and an array for every pass would need some. §5 says it now beside `&T{...}`, both guides show the loop with a slice literal and with a method value and what to write in its place, and `varemara vet` reports the two where a loop collects them (question 1712).
+
+**If you choose otherwise.** `sliceLit` in `internal/lower/expr.go` (`hiddenPlace`); a literal in a loop would be a dynamic array without a name that somebody must free, which is what `[dynamic]T{...}` is for. The rule is VR-3187, and the test `testdata/run/30.10-slice-literal-loop`.
+
+**Found on the way.** The example of `clear` in the guide freed a slice literal (`row := []int{1, 2, 3}` and `defer free(row)`), which `vet` reports and the address sanitizer stops; natively the free of an address of the stack went unnoticed. The `free` is gone, and the test of the documents now runs every example that frees something under the sanitizers too.

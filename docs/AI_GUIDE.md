@@ -197,6 +197,34 @@ func push(list **Node, v int, a mem.Allocator = context.allocator) {
 }
 ```
 
+The elements of a slice literal, and the receiver of a method value `x.m`, are hidden variables of the function as well, one for each place in the source. A loop writes the same one in every pass:
+
+```vare
+type Counter struct{ n int }
+
+func (c Counter) Get() int { return c.n }
+
+// WRONG: the rows are one array, with what the last pass wrote, and every
+// function calls Get with the last counter.
+func tableWrong(counters []Counter, rows *[dynamic][]int, gets *[dynamic]func() int) {
+	for i := range counters {
+		*rows = append(*rows, []int{i, i * 10})
+		*gets = append(*gets, counters[i].Get)
+	}
+}
+
+// RIGHT: each row is memory of its own and each function a clone, which the
+// caller frees.
+func table(counters []Counter, rows *[dynamic][]int, gets *[dynamic]func() int, a mem.Allocator = context.allocator) {
+	for i := range counters {
+		row := make([]int, 2, a)
+		row[0], row[1] = i, i*10
+		*rows = append(*rows, row)
+		*gets = append(*gets, clone(counters[i].Get, a))
+	}
+}
+```
+
 ### M6. An interface that is kept holds a pointer.
 
 A value that goes into an interface is copied to a hidden variable of this function, one for each place in the source.

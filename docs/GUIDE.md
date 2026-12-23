@@ -189,6 +189,41 @@ func newOrc(name string, a mem.Allocator = context.allocator) *Orc {
 }
 ```
 
+The elements of a slice literal `[]T{...}` are such a variable too, an array, and so is the receiver of a method value `x.m`. Each place in the source has one of them. A loop writes it again in every pass, so what an earlier pass made sees what the last pass wrote. A loop that collects slices takes each from `make` (or collects dynamic arrays), and one that collects method values clones them:
+
+```vare
+type Counter struct{ n int }
+
+func (c Counter) Get() int { return c.n }
+
+func main() {
+	counters := [3]Counter{{10}, {20}, {30}}
+	var rows, made [3][]int
+	var gets, kept [3]func() int
+	for i := range 3 {
+		rows[i] = []int{i, i * 10}       // one array for the three rows
+		made[i] = make([]int, 2)         // an array for each
+		made[i][1] = i * 10
+		gets[i] = counters[i].Get        // one receiver for the three
+		kept[i] = clone(counters[i].Get) // a receiver for each
+	}
+	println(rows[0][1], rows[1][1], rows[2][1])
+	println(made[0][1], made[1][1], made[2][1])
+	println(gets[0](), gets[1](), gets[2]())
+	println(kept[0](), kept[1](), kept[2]())
+	for i := range 3 {
+		free(made[i])
+		free(kept[i])
+	}
+}
+```
+```output
+20 20 20
+0 10 20
+30 30 30
+10 20 30
+```
+
 ### Complex numbers
 
 `complex64` and `complex128` are as in Go: two floats, the real part first, a literal that ends in `i`, the built-in functions `complex`, `real` and `imag`, and `+ - * /`, `==` and `!=` on two numbers of one type. There is no order, and a conversion goes from one complex type to the other only: `real(z)` and `imag(z)` take a part. The bits of every result are Go's, also for infinities, NaN and the two zeros: a `complex64` multiplies in `float64` and rounds the parts, and divides as a `complex128`. A division by zero is no panic. `println` writes a complex number as Go does. A complex number is a key of a map, a value in an interface and an element of a channel like any other value.
@@ -407,7 +442,6 @@ func main() {
 	seen := map[string]bool{"ann": true}
 	defer free(seen)
 	row := []int{1, 2, 3}
-	defer free(row)
 	clear(seen)
 	clear(row)
 	println(best, max(best, 100), len(seen), len(row), row[2])
