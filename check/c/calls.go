@@ -249,9 +249,7 @@ func (b *body) atomic(s *lowered.Stmt, c *stmt) {
 	}
 	switch {
 	case c.op == assignStmt && s.Place != nil:
-		if to := b.place(c.place, s.Place); s.Word == "cas" && to.kind != boolKind {
-			b.fail("keeps the answer of an atomic cas as a %s", to)
-		}
+		b.place(c.place, s.Place)
 	case c.op == assignStmt || s.Place != nil:
 		b.fail("one side keeps the result of the atomic operation, and the other does not")
 	}

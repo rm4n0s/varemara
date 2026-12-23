@@ -52,7 +52,6 @@ type body struct {
 	locals  map[string]object
 	private map[string]bool // the result and the flags: the lowered form has no name for them
 	flags   []flag
-	open    []string // the labels of the loops and blocks around the statement
 	line    int
 	pos     lowered.Pos
 	why     string
@@ -128,9 +127,6 @@ func (p *program) compare(low *lowered.Function, f *function) Verdict {
 // behind them is the result and the flags.
 func (b *body) start() {
 	f, low := b.f, b.low
-	if f.static != (low.Export == "") {
-		b.fail("the function can be called from outside, or cannot, and the lowered form says otherwise")
-	}
 	if why := b.p.ts.signature(&f.signature, low.Type); why != "" {
 		b.fail("%s", why)
 		return
@@ -144,7 +140,6 @@ func (b *body) start() {
 	}
 	for i, c := range f.locals {
 		b.line = c.line
-		b.eval.m.Reset(0)
 		first := b.eval.value(c.value)
 		zero := first.typ.kind == structKind && first.all.Zero || first.typ.kind != structKind && first.term == b.want.Num(0)
 		if !zero || !b.assignable(first.typ, c.typ) {
@@ -371,9 +366,6 @@ func (b *body) one(low []*lowered.Stmt, list []*stmt) (set []string, rest []*low
 	case lowered.Break:
 		set = []string{s.Word}
 		b.sets(c, s.Word)
-		if !slices.Contains(b.open, s.Word) {
-			b.fail("a `break` stands outside of %s", s.Word)
-		}
 	case lowered.Return:
 		set = []string{""}
 		if s.Value != nil && s.Value.Type.Size() > 0 {
@@ -443,7 +435,7 @@ func (b *body) sets(c *stmt, label string) {
 
 // result compares `result = value` with the `return` of the lowered form.
 func (b *body) result(s *lowered.Stmt, c *stmt) {
-	if c.op != assignStmt || c.place.op != nameExpr || c.place.text != b.f.result || b.f.result == "" {
+	if c.op != assignStmt || c.place.op != nameExpr || c.place.text != b.f.result {
 		b.fail("the C does not keep the result of a `return`")
 		return
 	}
@@ -487,14 +479,11 @@ func (b *body) assign(s *lowered.Stmt, c *stmt) {
 }
 
 // loop compares a loop or a block. The flag of its label is cleared in front of
-// it.
+// it. CheckTypes has looked at the labels: a `break` stands inside of its loop, and
+// no loop in another one with the same label.
 func (b *body) loop(s *lowered.Stmt, list []*stmt) (set []string, n int) {
 	n = 1
 	c := list[0]
-	if slices.Contains(b.open, s.Word) {
-		b.fail("two loops or blocks inside of each other have the label %s", s.Word)
-		return nil, n
-	}
 	cleared := ""
 	if c.op == assignStmt && len(list) > 1 {
 		if c.place.op != nameExpr || !b.private[c.place.text] || c.place.text == b.f.result || c.value.op != numberExpr || c.value.typ.kind != boolKind || c.value.bits != 0 {
@@ -514,9 +503,7 @@ func (b *body) loop(s *lowered.Stmt, list []*stmt) (set []string, n int) {
 		return nil, n
 	}
 	line := c.line
-	b.open = append(b.open, s.Word)
 	set = b.list(s.Body, c.body)
-	b.open = b.open[:len(b.open)-1]
 	if b.why != "" {
 		return nil, n
 	}

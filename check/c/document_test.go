@@ -22,6 +22,9 @@ func TestWrongDocument(t *testing.T) {
 			t.Fatalf("%s is not shown", b.name)
 		}
 		f := low.Function(b.name)
+		if why := again(p, f, b.c); why != "" {
+			t.Fatalf("%s is not shown again: %s", b.name, why)
+		}
 		for _, m := range mistakes() {
 			pattern := regexp.MustCompile(m.pattern)
 			for _, at := range pattern.FindAllStringSubmatchIndex(b.c, -1) {

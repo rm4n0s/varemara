@@ -130,6 +130,7 @@ func TestVariables(t *testing.T) {
 		{"a parameter of another type", "add", none, [2]string{"int64_t y)", "uint64_t y)"}, "0: the C has the type uint64_t, and the lowered form int64"},
 		{"a parameter too many", "add", none, [2]string{"int64_t y)", "int64_t y, bool z)"}, "0: the function of C has 3 parameters, and the one of the lowered form 2"},
 		{"a variable that starts with a read", "", [2]string{"", "func @f \"f\" (%p *int64) void {\n\tvar %t int64\n}\n"}, [2]string{"", "static void f(int64_t *p) {\n    int64_t t = vr_and_s64((*p), INT64_C(0));\n}\n"}, "1: the variable t starts with what is read from memory"},
+		{"a variable that starts with one read", "", [2]string{"", "func @f \"f\" () void {\n\tvar %t int64\n}\n"}, [2]string{"", "static void f(void) {\n    int64_t t = vr_and_s64(number, INT64_C(0));\n}\n"}, "1: the variable t starts with what is read from memory"},
 		{"a volatile variable that is read", "", [2]string{"", "func @f \"f\" (%p *int64) void {\n\tvar %t int64\n\t(*%p) = %t\n}\n"}, [2]string{"", "static void f(int64_t *p) {\n    int64_t volatile t = INT64_C(0);\n    (*p) = t;\n}\n"}, "shown"},
 		{"a function that gives a number and never ends", "", [2]string{"", "func @f \"f\" () int64 {\n\tloop A {\n\t}\n}\n"}, [2]string{"", "static int64_t f(void) {\n    while (true) {\n    }\n}\n"}, "1: the function ends without its result, or with one that it does not have"},
 		{"a function that gives a number and ends", "", [2]string{"", "func @f \"f\" () int64 {\n\tloop A {\n\t}\n}\n"}, [2]string{"", "static int64_t f(void) {\n    int64_t result = INT64_C(0);\n    while (true) {\n    }\n    return result;\n}\n"}, "shown"},
@@ -212,6 +213,9 @@ func TestValues(t *testing.T) {
 		{"a function with a cast", "addressOfFunction", none, [2]string{"= callee", "= (vr_fn_1)callee"}, "shown"},
 		{"a constant of 0 without a sign", "constantSmall", [2]string{"return 7", "return 0"}, [2]string{"INT64_C(7)", "(int64_t)UINT64_C(0)"}, "shown"},
 		{"a cast to an atomic number", "add", none, [2]string{"(x, y)", "((_Atomic(int64_t))x, y)"}, "3: line 3: C has no cast of a int64_t to a _Atomic(int64_t)"},
+		{"an atomic object that is read", "load_uint32", none, [2]string{"(*p)", "(*(_Atomic(uint32_t) *)p)"}, "3: reads a _Atomic(uint32_t) as a value"},
+		{"a struct as a number", "ifOnly", none, [2]string{"if (b)", "if (pair)"}, "1: asks for a struct in place of a number"},
+		{"the highest bit of the address of a variable of the program", "constantSmall", [2]string{"int64 {\n\treturn 7", "uint64 {\n\treturn 0:uint64"}, [2]string{"static int64_t constantSmall(void) {\n    int64_t result = INT64_C(0);\n    bool done = false;\n    result = INT64_C(7)", "static uint64_t constantSmall(void) {\n    uint64_t result = UINT64_C(0);\n    bool done = false;\n    result = vr_shr_u64((uint64_t)(uintptr_t)&number, UINT64_C(63))"}, "3: returns (&number >> 63), and the lowered form 0"},
 		{"a number as a struct", "smallStruct", none, [2]string{"result = p", "result = (Pair)INT64_C(0)"}, "3: line 3: C has no cast of a int64_t to a Pair"},
 		{"an array of bytes as a number", "addressOfData", none, [2]string{"(uint8_t *)text", "(uint8_t *)(uintptr_t)text"}, "3: reads a uint8_t [] as a value"},
 		{"a pointer as a function", "rawToFunction", none, [2]string{"(vr_fn_1)(uintptr_t)p", "p"}, "3: returns a void * as a vr_fn_1, which C would convert"},
@@ -245,6 +249,7 @@ func TestStatements(t *testing.T) {
 		{"no result kept", "returnEarly", none, [2]string{"        result = INT64_C(1);\n", ""}, "4: the C does not keep the result of a `return`"},
 		{"another result", "returnEarly", none, [2]string{"result = INT64_C(1)", "result = INT64_C(2)"}, "4: returns 2, and the lowered form 1"},
 		{"a result into another variable", "add", none, [2]string{"result = vr_add_s64(x, y)", "x = vr_add_s64(x, y)"}, "3: the C does not keep the result of a `return`"},
+		{"a call for a result", "add", none, [2]string{"result = vr_add_s64(x, y)", "callee(NULL, x)"}, "3: the C does not keep the result of a `return`"},
 		{"a result that is stored through a pointer", "", [2]string{"", "func @f \"f\" (%p *int64) int64 {\n\treturn 5\n}\n"}, [2]string{"", "static int64_t f(int64_t *p) {\n    int64_t result = INT64_C(0);\n    bool done = false;\n    (*p) = INT64_C(5);\n    done = true;\n    return result;\n}\n"}, "3: the C does not keep the result of a `return`"},
 		{"a result without a size", "", [2]string{"", "func @f \"f\" (%n Nothing) Nothing {\n\treturn %n\n}\n"}, [2]string{"", "static Nothing f(Nothing n) {\n    Nothing result = {0};\n    bool done = false;\n    done = true;\n    return result;\n}\n"}, "shown"},
 		{"the result cleared in front of a loop", "", [2]string{"", "func @f \"f\" () bool {\n\tloop A {\n\t}\n}\n"}, [2]string{"", "static bool f(void) {\n    bool result = false;\n    result = false;\n    while (true) {\n    }\n    return result;\n}\n"}, "2: the C has a statement that the lowered form does not have"},
@@ -287,6 +292,11 @@ func TestStatements(t *testing.T) {
 		own("a condition with a cast that C leaves open", "\tif (convert(uint32, %x) == 5:uint32) {\n\t\t@number = 1\n\t}\n", "    if (vr_eq_u32((uint32_t)(int32_t)x, (uint32_t)5)) {\n        number = INT64_C(1);\n    } else {\n    }\n", "2: line 2: a int64_t may not fit into a int32_t, and C11 leaves open what the cast gives"),
 		own("a break that leads nowhere", "\tbreak A\n", "    bool left = false;\n    left = true;\n", "0: the lowered form does not fit its types: no loop and no block around it has the label"),
 		own("a loop in a loop with the same label", "\tloop A {\n\t\tloop A {\n\t\t}\n\t}\n", "    while (true) {\n        while (true) {\n        }\n    }\n", "0: the lowered form does not fit its types: the label stands around itself"),
+		own("an if whose sides leave in one way", "\tif %b {\n\t\treturn\n\t} else {\n\t\treturn\n\t}\n\t@number = 2\n",
+			"    bool done = false;\n    if (b) {\n        done = true;\n    } else {\n        done = true;\n    }\n    if (!(done)) {\n        number = INT64_C(2);\n    }\n", "shown"),
+		codeCase{"a panic by a variable with its name", "", [2]string{"", "func @f \"f\" () void {\n\tvar %t int64\n\tpanic IndexOutOfRange(1, 2, 3)\n}\n"},
+			[2]string{"", "static void f(void) {\n    int64_t vr_panic = INT64_C(0);\n    vr_panic(NULL, 2, INT64_C(1), INT64_C(2), INT64_C(3));\n}\n"}, "2: vr_panic is a variable here"},
+		own("the highest bit of the address of a variable", "\t@number = 0\n", "    number = (int64_t)vr_shr_u64((uint64_t)(uintptr_t)&t, UINT64_C(63));\n", "2: line 2: a uint64_t may not fit into a int64_t, and C11 leaves open what the cast gives"),
 		own("a place of another type", "\t(*%p) = %x\n", "    (*(uint64_t *)p) = (uint64_t)x;\n", "2: the C has the type uint64_t, and the lowered form int64"),
 		own("a volatile place", "\t(*%p) = %x\n", "    (*(int64_t volatile *)p) = x;\n", "2: writes to a int64_t volatile"),
 		own("an atomic place", "\t(*%p) = %x\n", "    (*(_Atomic(int64_t) *)p) = x;\n", "2: writes to a _Atomic(int64_t)"),
@@ -348,6 +358,7 @@ func TestCalls(t *testing.T) {
 		{"a panic that reads what nobody wants", "panics", none, [2]string{", INT64_C(0))", ", vr_and_s64(number, INT64_C(0)))"}, "1: reads memory that the lowered form does not read: mem64[&number]"},
 		{"an atomic store that reads what nobody wants", "atomicStore", none, [2]string{"p, x)", "p, vr_add_s64(x, vr_and_s64(number, INT64_C(0))))"}, "1: reads memory that the lowered form does not read: mem64[&number]"},
 		{"a register store that reads what nobody wants", "registerStore", [2]string{", %x)", ", 0:uint16)"}, [2]string{"= x", "= vr_and_u16((*p), (uint16_t)0)"}, "1: reads memory that the lowered form does not read: mem16[mem64[&p]]"},
+		{"a register load that reads what nobody wants", "registerLoad", none, [2]string{"*)p;", "*)(p + vr_and_s64(number, INT64_C(0)));"}, "4: reads memory that the lowered form does not read: mem64[&number]"},
 		{"an add with one value", "atomicAdd", none, [2]string{"p, vr_more), vr_more)", "p, vr_more))"}, "4: the C does not work out what an atomic add gives"},
 		{"an add with three values", "atomicAdd", none, [2]string{"p, vr_more), vr_more)", "p, vr_more), vr_more, vr_more)"}, "4: the C does not work out what an atomic add gives"},
 		{"the variable of an add without a sum", "atomicAdd", none, [2]string{"t = vr_add_s64(atomic_fetch_add((_Atomic(int64_t) *)p, vr_more), vr_more)", "t = vr_more"}, "4: the C does not work out what an atomic add gives"},
@@ -367,6 +378,8 @@ func TestCalls(t *testing.T) {
 		{"a struct for another one", "callWithStruct", none, [2]string{"(*p), (*q)", "(*p), (*p)"}, "2: argument 3 is a Pair and the parameter a Large, which C would convert"},
 
 		{"a panic that is no call", "panics", none, [2]string{"vr_panic(ctx, 2, vr_s64((uint64_t)i), vr_s64((uint64_t)n), INT64_C(0));", "number = i;"}, "1: the C has no vr_panic for a `panic`"},
+		{"a panic that is kept", "panics", none, [2]string{"vr_panic(ctx", "number = vr_panic(ctx"}, "1: the C has no vr_panic for a `panic`"},
+		{"a panic that is a number", "panics", none, [2]string{"vr_panic(ctx, 2, vr_s64((uint64_t)i), vr_s64((uint64_t)n), INT64_C(0));", "number;"}, "1: the C has no vr_panic for a `panic`"},
 		{"a panic with a cast", "panics", none, [2]string{"vr_panic(", "(void)vr_panic("}, "1: the C has no vr_panic for a `panic`"},
 		{"a panic of another function", "panics", none, [2]string{"vr_panic(ctx, 2,", "runtime_check(ctx, 2,"}, "1: the C has no vr_panic for a `panic`"},
 		{"a panic with too few values", "panics", none, [2]string{", INT64_C(0));", ");"}, "1: the C has no vr_panic for a `panic`"},
@@ -422,4 +435,20 @@ func TestCalls(t *testing.T) {
 		{"another register", "registerStore", none, [2]string{"*)p = x", "*)&x = x"}, "1: the operation is on &x, and in the lowered form on mem64[&p]"},
 		{"a call for a register", "registerStore", none, [2]string{"*(uint16_t volatile *)p = x", "callee(NULL, INT64_C(0))"}, "1: the C has no access for an atomic registerstore"},
 	})
+}
+
+// TestFieldOfTheResult stores the result of a function into a field that has the name
+// of the variable for it.
+func TestFieldOfTheResult(t *testing.T) {
+	around, _ := blocks(t)
+	around = "type Named size 8 align 8 {\n\tresult int64 at 0\n}\n" + around
+	b := block{"f", "func @f \"f\" (%p Named) int64 {\n\treturn 5\n}\n",
+		"static int64_t f(Named p) {\n    int64_t result = INT64_C(0);\n    bool done = false;\n    p.result = INT64_C(5);\n    done = true;\n    return result;\n}\n"}
+	if got := verdictOf(t, around, b); got != "3: the C does not keep the result of a `return`" {
+		t.Error(got)
+	}
+	b.c = strings.Replace(b.c, "p.result", "result", 1)
+	if got := verdictOf(t, around, b); got != "shown" {
+		t.Error(got)
+	}
 }

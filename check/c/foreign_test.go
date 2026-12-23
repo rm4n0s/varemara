@@ -177,6 +177,8 @@ void check(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);
 		{"a field of a struct without a body", "() void", "(%x int64, %p *int64)", "%x = (*%p)", "void ext(void);", "int64_t x, int64_t *p", "x = (*(Gone *)p).a;", "Gone has no body"},
 		{"a field whose place nobody says", "() void", "(%x int64, %p *int64)", "%x = (*%p)", "void ext(void);", "int64_t x, int64_t *p", "x = (*(Loose *)p).a;", "Loose has no field a with a known place"},
 		{"the field of another struct at the same place", "() void", "(%x int64, %p *int64)", "%x = (*%p)", "void ext(void);", "int64_t x, int64_t *p", "x = (*(Pair *)p).a;", "shown"},
+		{"a register with the address of another struct", "() void", "(%x *Pair, %p **Pair)", "%x = atomic registerload(%p)", "void ext(void);", "Pair *x, Pair **p", "x = *(Other *volatile *)p;", "a Other * is kept as a Pair *, which C would convert"},
+		{"a register with an address", "() void", "(%x *Pair, %p **Pair)", "%x = atomic registerload(%p)", "void ext(void);", "Pair *x, Pair **p", "x = *(Pair *volatile *)p;", "shown"},
 		{"an address that is a number", "() void", "(%x int64, %g func(int64) int64)", "%x = call %g(%x)", "void ext(void);", "int64_t x, fn_1 g", "x = ((uintptr_t)g)(x);", "calls a uint64_t"},
 	} {
 		low := "varemara lowered 2\n" + types + "func @ext \"ext\" " + c.ext + " extern \"ext\"\nfunc @f \"f\" " + c.f + " void {\n\t" + c.call + "\n}\ncheck @check\nend 4 0 0 3\n"

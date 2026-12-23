@@ -597,7 +597,7 @@ func (p *parser) unary() *expr {
 }
 
 func (p *parser) postfix(x *expr) *expr {
-	for p.err == nil {
+	for {
 		line := p.at().line
 		switch {
 		case p.has("."):
@@ -616,10 +616,9 @@ func (p *parser) postfix(x *expr) *expr {
 			p.want(")")
 			x = call
 		default:
-			return x
+			return x // also behind an error: the end of the file is no sign
 		}
 	}
-	return x
 }
 
 func (p *parser) primary() *expr {

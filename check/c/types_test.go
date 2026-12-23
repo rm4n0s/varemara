@@ -196,3 +196,18 @@ func TestSameType(t *testing.T) {
 		}
 	}
 }
+
+// TestVerdict is what people read of a function.
+func TestVerdict(t *testing.T) {
+	for _, c := range []struct {
+		v    Verdict
+		want string
+	}{
+		{Verdict{Taken: true, Shown: true}, "taken as written"}, {Verdict{Shown: true, Line: 5}, "shown"},
+		{Verdict{Why: "x"}, "not shown: x"}, {Verdict{Why: "x", Line: 1}, "not shown: line 1: x"},
+	} {
+		if got := c.v.String(); got != c.want {
+			t.Errorf("%q, want %q", got, c.want)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package c
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -301,6 +302,7 @@ func TestEnd(t *testing.T) {
 		{"another thread", nil, []string{"thread(&ctx, arg);", "rt0(&ctx, arg);"}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 135: vr_thread_main has another text than SHAPES-c.md gives it"},
 		{"a thread function without its prototype", nil, []string{"void vr_thread_main(void *arg);\n", ""}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 134: vr_thread_main has another text than SHAPES-c.md gives it"},
 		{"a thread that the lowered form does not name", []string{"thread @thread\n", ""}, nil, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 135: vr_thread_main has another text than SHAPES-c.md gives it"},
+		{"a thread that nobody names, and nothing is called", []string{"thread @thread\n", ""}, []string{"    thread(&ctx, arg);", "    (&ctx, arg);"}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 135: vr_thread_main has another text than SHAPES-c.md gives it"},
 		{"no hooks", []string{"func @poison \"poison\" (%p ptr, %n uint64) void extern \"vr_asan_poison\"\n", ""}, []string{lines("static void vr_asan_poison(void *p, uintptr_t n);"), "", hooks, ""}, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
 		{"a hook changed", nil, []string{"return 0;\n}\nvoid vr", "return 1;\n}\nvoid vr"}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 131: vr_asan_active has another text than SHAPES-c.md gives it"},
 		{"no install", []string{"func @install \"install\" () void extern \"vr_asan_install\"\n", ""}, []string{lines("static void vr_asan_install(void);"), "", lines("static void vr_asan_install(void) {}"), ""}, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
@@ -317,6 +319,7 @@ func TestEnd(t *testing.T) {
 		{"no calls by address", []string{"func @reflectCall \"reflectCall\" (%ctx ptr, %fr *runtime_CallFrame) void extern \"vr_reflect_call\"\n", ""}, []string{lines("static void vr_reflect_call(void *ctx, runtime_CallFrame *fr);"), "", calls, ""}, "true 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start"},
 		{"calls that nothing asks for", []string{"func @reflectCall \"reflectCall\" (%ctx ptr, %fr *runtime_CallFrame) void extern \"vr_reflect_call\"\n", ""}, []string{lines("static void vr_reflect_call(void *ctx, runtime_CallFrame *fr);"), ""}, "false 4/4 functions, 2/2 tables, 0/1 entries, taken check elsewhere puts vr_thread_start; line 53: vr_rcall_0 has another text than SHAPES-c.md gives it; line 60: vr_rcall_1 has another text than SHAPES-c.md gives it; line 65: vr_rcall_2 has another text than SHAPES-c.md gives it; line 70: vr_rcall_3 has another text than SHAPES-c.md gives it; line 75: nothing asks for vr_rcall_4; line 80: nothing asks for vr_rcall_5; line 85: nothing asks for vr_rcall_6; line 92: nothing asks for vr_reflect_call; line 121: nothing asks for vr_asan_install; line 122: nothing asks for vr_asan_poison; line 126: nothing asks for vr_asan_unpoison; line 130: nothing asks for vr_asan_active; line 133: nothing asks for vr_thread_main; line 134: nothing asks for vr_thread_main; line 138: nothing asks for main"},
 		{"no calls, and they are asked for", nil, []string{calls, ""}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; the file has no vr_rcall_0 for the type func(*Context, ptr, Pair, int32, bool, int64, float32, *int64, Nothing, uint16, int8) float64"},
+		{"the file ends behind the functions", nil, []string{endC[strings.Index(endC, "static void vr_rcall_0"):], ""}, "false 4/4 functions, 2/2 tables, 0/1 entries, taken check elsewhere puts vr_thread_start; the file has no vr_rcall_0 for the type func(*Context, ptr, Pair, int32, bool, int64, float32, *int64, Nothing, uint16, int8) float64; the file ends before the function with the text static void vr_asan_install ( void ) { }; the file ends before the function with the text static void vr_asan_poison ( void * p ,; the file ends before the function with the text void vr_thread_main ( void * arg ) ;; the file ends before the function with the text int main ( int argc , char *"},
 		{"a line shape missing", []string{"shape func(*Context) float32\n", ""}, nil, "false 4/4 functions, 2/2 tables, 0/1 entries, taken check elsewhere puts vr_thread_start; line 86: vr_rcall_6 has another text than SHAPES-c.md gives it; line 93: vr_reflect_call has another text than SHAPES-c.md gives it; line 122: vr_asan_install has another text than SHAPES-c.md gives it; line 123: vr_asan_poison has another text than SHAPES-c.md gives it; line 127: vr_asan_unpoison has another text than SHAPES-c.md gives it; line 131: nothing asks for vr_asan_active; line 134: nothing asks for vr_thread_main; line 135: nothing asks for vr_thread_main; line 139: nothing asks for main"},
 		{"all lines shape missing", []string{shapes, ""}, nil, "false 4/4 functions, 2/2 tables, 0/1 entries, taken check elsewhere puts vr_thread_start; line 54: vr_rcall_0 has another text than SHAPES-c.md gives it; line 61: vr_rcall_1 has another text than SHAPES-c.md gives it; line 66: vr_rcall_2 has another text than SHAPES-c.md gives it; line 71: vr_rcall_3 has another text than SHAPES-c.md gives it; line 76: vr_rcall_4 has another text than SHAPES-c.md gives it; line 81: nothing asks for vr_rcall_5; line 86: nothing asks for vr_rcall_6; line 93: nothing asks for vr_reflect_call; line 122: nothing asks for vr_asan_install; line 123: nothing asks for vr_asan_poison; line 127: nothing asks for vr_asan_unpoison; line 131: nothing asks for vr_asan_active; line 134: nothing asks for vr_thread_main; line 135: nothing asks for vr_thread_main; line 139: nothing asks for main"},
 		{"another shape", []string{"shape func(*Context) float32", "shape func(*Context) uint32"}, nil, "false 4/4 functions, 2/2 tables, 0/1 entries, taken check elsewhere puts vr_thread_start; vr_rcall_6: the C has the type float, and the lowered form uint32; line 86: vr_rcall_6 has another text than SHAPES-c.md gives it; line 93: vr_reflect_call has another text than SHAPES-c.md gives it; line 122: vr_asan_install has another text than SHAPES-c.md gives it; line 123: vr_asan_poison has another text than SHAPES-c.md gives it; line 127: nothing asks for vr_asan_unpoison; line 131: nothing asks for vr_asan_active; line 134: nothing asks for vr_thread_main; line 135: nothing asks for vr_thread_main; line 139: nothing asks for main"},
@@ -329,6 +332,7 @@ func TestEnd(t *testing.T) {
 		{"a frame with a field that nothing is said of", nil, []string{" && offsetof(runtime_CallFrame, N) == 16", ""}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; the field N of runtime_CallFrame lies somewhere else"},
 		{"a frame with another name in the lowered form", []string{"type runtime_CallFrame size", "type runtime_Frame size", "%fr *runtime_CallFrame", "%fr *runtime_Frame"}, nil, "false 4/4 functions, 2/2 tables, 0/1 entries, taken check elsewhere puts vr_thread_start; the file has no runtime_CallFrame, and calls by address; line 54: vr_rcall_0 has another text than SHAPES-c.md gives it; line 61: vr_rcall_1 has another text than SHAPES-c.md gives it; line 66: vr_rcall_2 has another text than SHAPES-c.md gives it; line 71: vr_rcall_3 has another text than SHAPES-c.md gives it; line 76: nothing asks for vr_rcall_4; line 81: nothing asks for vr_rcall_5; line 86: nothing asks for vr_rcall_6; line 93: nothing asks for vr_reflect_call; line 122: nothing asks for vr_asan_install; line 123: nothing asks for vr_asan_poison; line 127: nothing asks for vr_asan_unpoison; line 131: nothing asks for vr_asan_active; line 134: nothing asks for vr_thread_main; line 135: nothing asks for vr_thread_main; line 139: nothing asks for main"},
 
+		{"no function for the panic", []string{"check @check\n", ""}, nil, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 30: vr_panic does something else than to call the function of the line `check`"},
 		{"another panic", nil, []string{"check(ctx, kind, a, b, c);", "check(ctx, kind, a, c, b);"}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 30: vr_panic does something else than to call the function of the line `check`"},
 		{"a panic that calls another function", nil, []string{"    check(ctx, kind, a, b, c);", "    rt0(ctx, kind, a, b, c);"}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 30: vr_panic does something else than to call the function of the line `check`"},
 		{"a panic with a variable", nil, []string{"    check(ctx, kind, a, b, c);", "    int64_t d = INT64_C(0);\n    check(ctx, kind, a, b, c);"}, "false 4/4 functions, 2/2 tables, 1/1 entries, taken check elsewhere puts vr_thread_start; line 30: vr_panic does something else than to call the function of the line `check`"},
@@ -395,5 +399,42 @@ func TestEnd(t *testing.T) {
 				t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
 			}
 		})
+	}
+}
+
+// TestCutOff ends the C file behind each of its tokens: the validator says that it is
+// no C, or what is missing.
+func TestCutOff(t *testing.T) {
+	list, err := lex(endC, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := 0
+	for n := range list[1:] {
+		f, err := parse(append(slices.Clone(list[:n]), list[len(list)-1]), "")
+		if err == nil {
+			whole++
+			continue
+		}
+		if appErr, ok := errors.FromError(err); !ok || appErr.Tag != TagNotInSubset || f != nil {
+			t.Fatalf("behind token %d: %v", n, err)
+		}
+	}
+	// It is a file behind each of its parts alone.
+	if want := 53; whole != want {
+		t.Errorf("%d of the %d are files, and not %d", whole, len(list), want)
+	}
+	low := "varemara lowered 2\n" + endLow
+	count := func(word string) int { return strings.Count(low, "\n"+word+" ") }
+	p, err := lowered.Read([]byte(low + fmt.Sprintf("end %d %d %d %d\n", count("type"), count("data"), count("global"), count("func"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Check(p, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(r.Problems, "; "); r.Shown() || got != "the file has no prototype of vr_panic; the file has no prototype for check; the file has no variable for text; the file has no variable for number; the file has no variable for elsewhere" {
+		t.Error(got)
 	}
 }

@@ -266,6 +266,8 @@ func TestFile(t *testing.T) {
 `},
 		{"a constant function", "const int64_t f(void);", `error in line 1: a function has a word that the grammar does not have: found "f"
 `},
+		{"the largest array", "int64_t a[9223372036854775807];", `1 int64_t[9223372036854775807] a
+`},
 		{"an array of an unknown number", "int64_t a[x];", `error in line 1: expected a number: found "x"
 `},
 		{"an array of a number that is too large", "int64_t a[9223372036854775808];", `error in line 1: expected a number: found "9223372036854775808"
@@ -426,6 +428,8 @@ func TestFile(t *testing.T) {
 `},
 		{"an octal constant", "void f(int64_t a) {\n    a = UINT64_C(010);\n}", `error in line 2: a number does not fit into its type: found "010"
 `},
+		{"a string for a sign", "void f(int64_t a) {\n    a = INT64_C\"(\"5);\n}", `error in line 2: expected "(": found "("
+`},
 		{"a string in a function", "void f(uint8_t *a) {\n    a = \"x\";\n}", `error in line 2: expected a name: found "x"
 `},
 		{"a constant without its end", "void f(int64_t a) {\n    a = INT64_C(5;\n}", `error in line 2: expected ")": found ";"
@@ -443,6 +447,12 @@ func TestFile(t *testing.T) {
 4 part vr_thread_main true: void vr_thread_main ( void * arg ) { }
 `},
 		{"the prototype of a part in front of the functions", "void vr_asan_poison(void *arg);\n", `1 vr_asan_poison(void * arg) void
+`},
+		{"a part whose name stands alone in its line", "int\nmain\n(\nvoid) {\n}\n", `2 part main true: int main ( void ) { }
+`},
+		{"a parenthesis alone", "(", `error in line 1: expected a type: found "("
+`},
+		{"a part with a string for its parenthesis", "int64_t main\"(\" ;", `error in line 1: expected ";": found "("
 `},
 		{"a part without its end", "void f(void) {\n}\nvoid vr_thread_main(void *arg) {\n", `error in line 4: expected a name: found ""
 `},
@@ -493,6 +503,13 @@ func TestLex(t *testing.T) {
 		{"... == || && ( ) { } [ ] ; , * & = . + - ! : ? < > | ~ / % ^", "1:4:... 1:4:== 1:4:|| 1:4:&& 1:4:( 1:4:) 1:4:{ 1:4:} 1:4:[ 1:4:] 1:4:; 1:4:, 1:4:* 1:4:& 1:4:= 1:4:. 1:4:+ 1:4:- 1:4:! 1:4:: 1:4:? 1:4:< 1:4:> 1:4:| 1:4:~ 1:4:/ 1:4:% 1:4:^ 1:0:"},
 		{"a/* x\ny */b\n/**/c", "1:1:a 2:1:b 3:1:c 3:0:"},
 		{"/*/ a */ b", "1:1:b 1:0:"},
+		{"/* a */\nb", "2:1:b 2:0:"},
+		{"/* a */ #line 5\nb", "2:1:b 2:0:"},
+		{"\x80", "1:1:\x80 1:0:"},
+		{"#line 5 xab\"", "error in line 1: the grammar has no \"#\" here"},
+		{`"\1`, "error in line 1: a string has something that the grammar does not have"},
+		{`"\12`, "error in line 1: a string has something that the grammar does not have"},
+		{`"\"`, "error in line 1: a string has something that the grammar does not have"},
 		{"a\tb", "1:1:a 1:1:b 1:0:"},
 		{"#line 5 \"x\"\na\n  #line 7\nb\n#line 8", "2:1:a 4:1:b 5:0:"},
 		{`"a\"\\\?\0\12\1234\377"`, "1:3:a\"\\?\x00\nS4\xff 1:0:"},
