@@ -382,18 +382,24 @@ func evidenceClaim() bool {
 // parent, starts, and makes it the run of the context of the caller: what
 // the caller calls from now on is done for it. occurrence is the number of
 // the earlier cases of parent with the same name. It returns nil in a
-// program without evidence, and when the system has no memory for the run.
+// program without evidence, when the system has no memory for the run, and
+// once the stream is closed, which has given the memory of every run back:
+// a thread that outlives the tests may still start one.
 //
 // vet:borrow name
 func EvidenceStart(name string, parent *TestRun, occurrence int) *TestRun {
 	if !EvidenceBuild() {
 		return nil
 	}
+	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.closed {
+		return nil
+	}
 	run := (*TestRun)(osAlloc(unsafe.Sizeof(TestRun{}), unsafe.Alignof(TestRun{})))
 	if run == nil {
 		return nil
 	}
-	evidenceLock()
 	evidenceGroupEnd()
 	evidence.count++
 	run.ID = evidence.count
@@ -419,7 +425,6 @@ func EvidenceStart(name string, parent *TestRun, occurrence int) *TestRun {
 	if evidence.opened {
 		evidenceFlush()
 	}
-	evidenceUnlock()
 	currentContext().Test = run
 	return run
 }
@@ -434,6 +439,11 @@ func EvidenceEnd(run *TestRun, passed bool) {
 		return
 	}
 	evidenceLock()
+	defer evidenceUnlock()
+	if evidence.closed {
+		currentContext().Test = nil // the run is gone, and the one that started it too
+		return
+	}
 	evidenceGroupEnd()
 	run.ended = true
 	evidenceText("end ")
@@ -446,7 +456,6 @@ func EvidenceEnd(run *TestRun, passed bool) {
 	if evidence.opened {
 		evidenceFlush()
 	}
-	evidenceUnlock()
 	currentContext().Test = run.Parent
 }
 

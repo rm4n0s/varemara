@@ -1,0 +1,54 @@
+// Package closed closes the stream in the middle of a test: what comes after it is not written.
+package closed
+
+import (
+	"bytes"
+	"destiny"
+	"runtime"
+	"testing"
+)
+
+func broken() cant Broken { fail Broken("broken") }
+
+func hit() grows Hit { grow Hit() }
+
+func TestClosed(t *testing.T) {
+	if !runtime.EvidenceBuild() {
+		return // this program writes no evidence
+	}
+	// It is open: the package testing asked for it.
+	if !runtime.EvidenceOpen(0, "", "", "") {
+		t.Error("the stream is not open")
+	}
+	runtime.EvidenceCheckLeaf(nil, "", nil)
+	runtime.EvidenceMark("the last one")
+	runtime.EvidenceClose()
+	runtime.EvidenceClose()
+
+	t.Run("a case", func(t *testing.T) { runtime.EvidenceMark("late") })
+	err := broken()
+	if !err.HasRoute(broken.Broken) {
+		t.Error("the route")
+	}
+	free(err)
+	tree := destiny.NewTree()
+	context.fate = tree
+	hit()
+	context.fate = nil
+	if !tree.HasRoute(hit.Hit) {
+		t.Error("no leaf")
+	}
+	copied := tree.Tagged("Hit")
+	copied.Free()
+	var buf bytes.Buffer
+	if err := tree.Dump(&buf); err != nil {
+		t.Fatal(err.Message)
+	}
+	tree.Free()
+	back, err := destiny.Load(&buf)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	back.Free()
+	buf.Free()
+}
