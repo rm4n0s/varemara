@@ -3,6 +3,8 @@ package checks
 import (
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 	"vare/ast"
 	"vare/scanner"
 )
@@ -71,9 +73,10 @@ func (p *pass) structFields(st *ast.StructType) {
 	}
 }
 
-// isExportedName reports whether the name starts with an upper-case letter.
+// isExportedName reports whether the name starts with an upper-case letter, of any script.
 func isExportedName(name string) bool {
-	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
 }
 
 // validTag returns what is wrong with the tag, or "" for a good one: pairs of a key and a

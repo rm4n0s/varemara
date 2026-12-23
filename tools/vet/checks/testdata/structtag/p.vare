@@ -22,6 +22,12 @@ type Unexported struct {
 	other  int `db:"other"`
 }
 
+// An upper-case letter of any script starts a name that is exported.
+type Letters struct {
+	Élan int `json:"elan"`
+	élan int `json:"small"` // VET "struct field élan has json tag but is not exported"
+}
+
 type Repeats struct {
 	First  int `json:"id"`
 	Second int `json:"id"` // VET "Second repeats json tag"
