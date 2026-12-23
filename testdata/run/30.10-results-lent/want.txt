@@ -1,0 +1,9 @@
+2158 28 0
+2 pair->give->full.Full: the log is full
+both->give->full.Full: the log is fullnil
+3 pair->give->full.Full: the log is full
+0
+606 true 0
+0 the log is full 1
+9 1
+0

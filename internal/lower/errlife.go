@@ -98,10 +98,31 @@ func (l *lowerer) held(e ast.Expr, x Expr) Expr {
 	if call, ok := e.(*ast.CallExpr); ok && l.info.Types[call.Fun].IsType() {
 		return x // a conversion makes no error
 	}
+	return l.hold(x)
+}
+
+// hold gives the error x, which a call made and nothing takes, its holder:
+// the hidden variable of held.
+func (l *lowerer) hold(x Expr) Expr {
 	local := l.newLocal("held", ErrorType)
 	l.storeError(&LocalRef{Local: local}, x)
 	l.own(local)
 	return &Load{X: &LocalRef{Local: local}}
+}
+
+// lentResults gives the errors among the results of the call e, which are the
+// arguments of another call, "log(pair())", their holders: each is lent to
+// that call like any argument, and no place takes it (SPEC §9.6). over says
+// which results the call is given, for a parameter of a type parameter.
+func (l *lowerer) lentResults(e ast.Expr, tuple *types.Tuple, values []Expr, over func(i int) bool) {
+	if _, replayed := l.replay[unparen(e)]; replayed || !isCall(e) {
+		return
+	}
+	for i := 0; i < tuple.Len() && i < len(values); i++ {
+		if types.HoldsError(tuple.At(i).Type()) && !over(i) {
+			values[i] = l.hold(values[i])
+		}
+	}
 }
 
 // moved lowers e as a value of the type want that goes to a new holder.

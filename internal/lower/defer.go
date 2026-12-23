@@ -148,8 +148,9 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 				continue
 			}
 			var values []Expr
-			if _, several := l.typeOf(arg).(*types.Tuple); several {
+			if tuple, several := l.typeOf(arg).(*types.Tuple); several {
 				values = l.callResults(arg)
+				l.lentResults(arg, tuple, values, func(int) bool { return false })
 			} else {
 				saved := l.fresh
 				if name == "free" {

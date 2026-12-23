@@ -1221,6 +1221,7 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 	if tuple, ok := firstType(l, e.Args).(*types.Tuple); ok && len(e.Args) == 1 {
 		// "println(f())": the results of one call.
 		values = l.callResults(e.Args[0])
+		l.lentResults(e.Args[0], tuple, values, func(int) bool { return false })
 		for i := 0; i < tuple.Len(); i++ {
 			kinds = append(kinds, tuple.At(i).Type())
 		}

@@ -228,7 +228,9 @@ func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
 		for i := range kinds {
 			kinds[i] = want(i)
 		}
-		values = l.flowResults(l.callResults(e.Args[0]), e.Args[0], kinds)
+		results := l.callResults(e.Args[0])
+		l.lentResults(e.Args[0], tuple, results, handedOver(kinds))
+		values = l.flowResults(results, e.Args[0], kinds)
 	} else {
 		kinds := make([]types.Type, len(e.Args))
 		for i := range kinds {
