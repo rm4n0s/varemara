@@ -14,6 +14,7 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 - Test: `go test -race ./...`
 - Format, vet, lint: `git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l` (never `gofmt -l .`: `reference/` holds Go files that are not ours), `go vet ./...`, `golangci-lint run`
 - The compiler's own commands (SPEC §16.1): `varemara build`, `run`, `test`, `cant <Func>`, `grows <Func>`, `version`, run during development as `go run ./cmd/varemara ...`
+- On a Mac: `gcc` is clang, so the C compiler is `clang` alone; the scripts run with the tools of macOS (`scripts/README.md` has a table of what is different, and `go test ./scripts` refuses a script that uses what a Mac lacks); `scripts/repro-compare.sh` compares the Linux programs that a compiler on a Mac writes with those of Linux
 
 ## Definition of done
 Before reporting a task as finished, run `gofmt`, `go vet ./...`, `golangci-lint run` and `go test -race ./...`, and fix anything they report. Say so explicitly if any step was skipped or failed. Also:

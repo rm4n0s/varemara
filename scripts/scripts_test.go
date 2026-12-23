@@ -127,7 +127,11 @@ func TestFunctions(t *testing.T) {
 			{"measured keeps the exit code", `measured "$T/m" sh -c 'exit 7' || echo "code $?"`, 0, `code 7\n`},
 		}...)
 	}
-	for _, shell := range []string{"sh", "bash"} {
+	shells := []string{"sh", "bash"}
+	if _, err := exec.LookPath("dash"); err == nil {
+		shells = append(shells, "dash") // the sh of many a Linux
+	}
+	for _, shell := range shells {
 		for _, tt := range tests {
 			t.Run(shell+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -247,6 +251,106 @@ func TestReproCompare(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(repo, file)); got != good {
 		t.Errorf("the file of hashes was changed:\n%s", got)
+	}
+}
+
+// stubGo is a go command that builds a stub in place of the compiler, and is
+// the real one for everything else.
+const stubGo = `#!/bin/sh
+if [ "$1" = build ]; then cp "$STUB" "$3"; exit; fi
+exec "$REAL_GO" "$@"
+`
+
+// stubCompiler is a compiler for the benchmarks: its programs print 42, it has
+// times for one function with a SIMD version, and its native backend writes
+// programs for $NATIVE. Each call goes to $CALLS.
+const stubCompiler = `#!/bin/sh
+echo "$*" >>"$CALLS"
+[ "$1" != version ] || { echo "varemara 1"; echo "  native: $NATIVE"; exit; }
+timings= out= keep=
+for a in "$@"; do
+	case $prev in
+	-o) out=$a ;;
+	-keep) keep=$a ;;
+	-json | -html | -evidence) echo report >"$a" ;;
+	esac
+	[ "$a" != -timings ] || timings=1
+	prev=$a
+done
+case $1 in
+build) printf '#!/bin/sh\necho 42\n' >"$out"; chmod +x "$out" ;;
+test) printf 'pkg: p\ncpu: c\nBenchmarkF/8-4 100 2.5 ns/op\nBenchmarkFGeneric/8-4 100 5.0 ns/op\n' ;;
+esac
+[ -z "$timings" ] || printf 'lower 1.5\ntotal 2.5\n' >&2
+case "$keep $NATIVE" in ?*' linux/none') ;; ?*' '*) mkdir -p "$keep"; printf 1234 >"$keep/text.bin" ;; esac
+`
+
+// TestBenchmarks runs the benchmarks with the stub, once for a machine that the
+// native backend writes programs for and once for one that it does not, and
+// reads their tables: the measuring itself is that of this machine.
+func TestBenchmarks(t *testing.T) {
+	for _, tool := range []string{"gcc", "clang", "timeout", "/usr/bin/time"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed: the benchmarks cannot run", tool)
+		}
+	}
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go is not installed: the benchmarks cannot run")
+	}
+	bin := t.TempDir()
+	stub := filepath.Join(bin, "stub")
+	for path, text := range map[string]string{filepath.Join(bin, "go"): stubGo, stub: stubCompiler} {
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := goEnv(t, "GOHOSTOS") + "/" + goEnv(t, "GOHOSTARCH")
+	gcc := "gcc"
+	if exec.Command("sh", "-c", ". ./portable.sh; is_clang gcc").Run() == nil {
+		gcc = "clang"
+	}
+	simd := "| `p.F` | 8 | 5.0 | 2.5 | 2.00 |"
+	if gcc == "gcc" {
+		simd += " 5.0 | 2.5 | 2.00 |"
+	}
+	const row = ` \| [0-9]+\.[0-9] \| 0 \| [0-9]+\.[0-9] \| ` + "`42`" + ` \|\n`
+	cRows := `\| 100 \| C, ` + "`" + gcc + " -O0`" + row + `\| 100 \| C, ` + "`" + gcc + " -O2`" + row
+	for _, tt := range []struct {
+		name, native string
+		args         []string
+		want         string // a regular expression of the end of the output
+	}{
+		{"compile", host, []string{"bench-compile.sh", "-runs", "1", "-warmup", "0", "100"},
+			`\| 100 \| native, cold cache` + row + `\| 100 \| native, warm cache` + row + cRows + `(?s:.*)\| lower \| 1\.5 \|\n\| total \| 2\.5 \|\n`},
+		{"compile without native", "linux/none", []string{"bench-compile.sh", "-runs", "1", "-warmup", "0", "100"},
+			`\|---\|---\|---\|---\|---\|---\|\n` + cRows},
+		{"simd", host, []string{"bench-simd.sh", "std/bytes"}, regexp.QuoteMeta(simd+" 5.0 | 2.5 | 2.00 |") + `\n`},
+		{"simd without native", "linux/none", []string{"bench-simd.sh"}, regexp.QuoteMeta(simd) + `\n`},
+		{"routes", host, []string{"bench-routes.sh", "-runs", "1", stub, "p"},
+			`\| p \| [0-9]+\.[0-9]+ \| .* \| 4 B \| 4 B \| 7 B \| .* \| 7 B \| 7 B \|\n\nall the packages at once: .*\n`},
+		{"routes without native", "linux/none", []string{"bench-routes.sh", "-runs", "1", stub, "p"},
+			`\| p \| [0-9]+\.[0-9]+ \| .* \| - \| - \| 7 B \| .* \| 7 B \| 7 B \|\n\nall the packages at once: .*\n`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			calls := filepath.Join(t.TempDir(), "calls")
+			cmd := exec.Command("bash", tt.args...)
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB="+stub, "REAL_GO="+realGo, "NATIVE="+tt.native, "CALLS="+calls)
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("%q: %v\n%s%s", tt.args, err, out, stderr.String())
+			}
+			if !regexp.MustCompile(tt.want + `$`).Match(out) {
+				t.Errorf("%q wrote:\n%s\nwant at its end: %s", tt.args, out, tt.want)
+			}
+			native := strings.Contains(read(t, calls), "-backend native")
+			if tt.native != host && native && tt.args[0] != "bench-routes.sh" {
+				t.Errorf("%q builds natively for a machine that has no native backend", tt.args)
+			}
+		})
 	}
 }
 
