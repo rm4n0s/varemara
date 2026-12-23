@@ -15,11 +15,12 @@ import (
 // skipped.
 type recorder struct {
 	testing.TB
-	dir  string
-	said string
+	dir    string
+	said   string
+	helped bool
 }
 
-func (r *recorder) Helper()         {}
+func (r *recorder) Helper()         { r.helped = true }
 func (r *recorder) TempDir() string { return r.dir }
 func (r *recorder) Fatal(args ...any) {
 	r.said = "fatal: " + fmt.Sprint(args...)
@@ -48,6 +49,9 @@ func record(t *testing.T, f func(t testing.TB)) string {
 		f(r)
 	}()
 	<-done
+	if !r.helped {
+		t.Error("a failure names a line of the helper")
+	}
 	return r.said
 }
 
@@ -83,6 +87,15 @@ func TestRoot(t *testing.T) {
 	}
 	t.Chdir(string(filepath.Separator))
 	if said := record(t, func(t testing.TB) { Root(t) }); said != "fatal: no directory above the test has a go.mod" {
+		t.Errorf("%q", said)
+	}
+	gone := filepath.Join(want, "gone")
+	write(t, filepath.Join(gone, "x"), "", 0o644)
+	t.Chdir(gone)
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	if said := record(t, func(t testing.TB) { Root(t) }); !strings.HasPrefix(said, "fatal: ") || !strings.HasSuffix(said, "no such file or directory") {
 		t.Errorf("%q", said)
 	}
 }
@@ -127,6 +140,12 @@ func TestPrograms(t *testing.T) {
 	write(t, filepath.Join(dir, "go.mod"), "module a\n", 0o644)
 	t.Chdir(dir)
 	if said := record(t, func(t testing.TB) { Programs(t) }); said != "fatal: there are no test programs" {
+		t.Errorf("%q", said)
+	}
+	dir = filepath.Join(dir, "a[")
+	write(t, filepath.Join(dir, "go.mod"), "module a\n", 0o644)
+	t.Chdir(dir)
+	if said := record(t, func(t testing.TB) { Programs(t) }); said != "fatal: syntax error in pattern" {
 		t.Errorf("%q", said)
 	}
 }
@@ -225,10 +244,48 @@ func TestCompiler(t *testing.T) {
 	}
 }
 
+// TestCompilerCalls builds the compiler with a script in place of go.
+func TestCompilerCalls(t *testing.T) {
+	NeedTools(t, "sh", "dirname", "rm", "touch")
+	dir := t.TempDir()
+	there := filepath.Join(dir, "there")
+	write(t, there, "", 0o644)
+	t.Setenv("PATH", dir+string(filepath.ListSeparator)+os.Getenv("PATH"))
+	const build = `if [ "$1" = build ]; then `
+	for _, c := range []struct{ name, script, said string }{
+		{"all is well", build + `touch "$3"; else echo ` + there + `; fi`, ""},
+		{"no build", build + `echo no; exit 3; fi`, "fatal: go build of the compiler: exit status 3\nno\n"},
+		{"no directory", build + `rm -r "$(dirname "$3")"; fi`, "fatal: open DIR/varecheck: no such file or directory"},
+		{"no list", build + `exit 0; fi; exit 4`, "fatal: go list of the compiler: exit status 4"},
+		{"a file that is not there", build + `exit 0; fi; echo ` + there + ` /no/such/file`, "fatal: stat /no/such/file: no such file or directory"},
+	} {
+		write(t, filepath.Join(dir, "go"), "#!/bin/sh\n"+c.script+"\n", 0o755)
+		var path string
+		said := record(t, func(tb testing.TB) {
+			defer func() { path = tb.TempDir() + "\n" + path }()
+			path = Compiler(tb)
+		})
+		where, path, _ := strings.Cut(path, "\n")
+		if got := strings.ReplaceAll(said, where, "DIR"); got != c.said {
+			t.Errorf("%s: %q", c.name, got)
+		}
+		if said != "" {
+			continue
+		}
+		if want := filepath.Join(where, "varemara"); path != want {
+			t.Errorf("the compiler is %q, want %q", path, want)
+		}
+		if out, err := exec.Command(filepath.Join(where, "varecheck"), "-version").Output(); err != nil || string(out) != "varecheck \n" {
+			t.Errorf("the validator beside it: %q, %v", out, err)
+		}
+	}
+}
+
 // TestRewrite gives lines as objdump writes them.
 func TestRewrite(t *testing.T) {
 	for _, c := range []struct{ line, want string }{
 		{"ret", "ret"},
+		{" <main_f>", ""},
 		{"push   rbp", "push rbp"},
 		{"mov    rbp,rsp", "mov rbp, rsp"},
 		{"mov    QWORD PTR [rbp-0x8],rdi", "mov qword [rbp - 8], rdi"},
@@ -288,5 +345,27 @@ func TestObjdump(t *testing.T) {
 	})
 	if !strings.HasPrefix(said, "fatal: open ") {
 		t.Errorf("%q", said)
+	}
+}
+
+// TestObjdumpCalls reads what a script in place of objdump writes.
+func TestObjdumpCalls(t *testing.T) {
+	NeedTools(t, "sh", "cat")
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "objdump"), "#!/bin/sh\necho \"$@\" >'"+dir+"/called'\ncat '"+dir+"/list'\n", 0o755)
+	t.Setenv("PATH", dir+string(filepath.ListSeparator)+os.Getenv("PATH"))
+	for _, c := range []struct{ name, list, want, said string }{
+		{"a head, and two lines", "file: elf64\n\n 10:\tret\nffffffffffffff80:\tleave\n", "map[16:ret 18446744073709551488:leave]", ""},
+		{"no address", "zz:\tret\n", "map[]", "fatal: objdump: \"zz:\\tret\\n\": strconv.ParseUint: parsing \"zz\": invalid syntax"},
+	} {
+		write(t, filepath.Join(dir, "list"), c.list, 0o644)
+		var got map[uint64]string
+		said := record(t, func(t testing.TB) { got = Objdump(t, "file", "-x") })
+		if fmt.Sprint(got) != c.want || said != c.said {
+			t.Errorf("%s: %v, %q", c.name, got, said)
+		}
+		if text, err := os.ReadFile(filepath.Join(dir, "called")); err != nil || string(text) != "-x -d -w -M intel --no-show-raw-insn file\n" {
+			t.Errorf("objdump was called with %q, %v", text, err)
+		}
 	}
 }

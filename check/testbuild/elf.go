@@ -60,11 +60,7 @@ func (m *ELF) Reloc(at uint64, symbol uint32, kind elf.R_X86_64, addend int64) {
 func (m *ELF) Bytes(t testing.TB) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	put := func(x any) {
-		if err := binary.Write(&out, binary.LittleEndian, x); err != nil {
-			t.Fatal(err)
-		}
-	}
+	put := func(x any) { out.Write(little(t, x)) }
 	head := m.Head
 	head.Phoff, head.Phnum = elfHead, uint16(len(m.Segments))
 	put(head)
@@ -89,11 +85,8 @@ func (m *ELF) Bytes(t testing.TB) []byte {
 		content := m.Contents[i]
 		switch elf.SectionType(s.Type) {
 		case elf.SHT_SYMTAB:
-			var b bytes.Buffer
-			if err := binary.Write(&b, binary.LittleEndian, m.Symbols); err != nil {
-				t.Fatal(err)
-			}
-			content, s.Size = b.Bytes(), uint64(b.Len())
+			content = little(t, m.Symbols)
+			s.Size = uint64(len(content))
 		case elf.SHT_STRTAB:
 			content, s.Size = m.Strings, uint64(len(m.Strings))
 		}
@@ -103,10 +96,16 @@ func (m *ELF) Bytes(t testing.TB) []byte {
 	head.Shoff, head.Shnum, head.Shstrndx = uint64(out.Len()), uint16(len(all)), uint16(len(all)-1)
 	put(all)
 	raw := out.Bytes()
-	var first bytes.Buffer
-	if err := binary.Write(&first, binary.LittleEndian, head); err != nil {
+	copy(raw, little(t, head))
+	return raw
+}
+
+// little is the value as the file has it, the lowest byte first.
+func little(t testing.TB, x any) []byte {
+	t.Helper()
+	b, err := binary.Append(nil, binary.LittleEndian, x)
+	if err != nil {
 		t.Fatal(err)
 	}
-	copy(raw, first.Bytes())
-	return raw
+	return b
 }
