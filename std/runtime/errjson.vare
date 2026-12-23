@@ -255,7 +255,8 @@ type OutsideError struct {
 
 // NewOutsideError asks a for the one block of an error from outside with
 // the number of steps given, room for that many pairs of metadata, and
-// text bytes of names and strings. Failed reports whether there is none.
+// text bytes of names and strings. Failed reports whether there is none,
+// which is also so when the block would be larger than maxRecord.
 func NewOutsideError(steps, pairs, text int, a Allocator) OutsideError {
 	var o OutsideError
 	if a == nil {
@@ -264,6 +265,9 @@ func NewOutsideError(steps, pairs, text int, a Allocator) OutsideError {
 	tailAt := recordFixed(steps, pairs)
 	funcsAt := tailAt + unsafe.Sizeof(outsideTail{})
 	textAt := funcsAt + uintptr(steps)*unsafe.Sizeof(FuncDesc{})
+	if uint64(textAt)+uint64(text) > maxRecord {
+		return o
+	}
 	size := textAt + uintptr(text)
 	p := a.Alloc(size, unsafe.Alignof(ErrorRecord{}))
 	if p == nil {

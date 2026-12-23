@@ -151,27 +151,36 @@ func newError(site *Site, metas *Meta, n int) error {
 	return error(p)
 }
 
+// maxRecord is the largest size of the block of an error (SPEC §9.4): the
+// value of a string is the place of its bytes in the block and their
+// number, 32 bits each.
+const maxRecord = 1<<32 - 1
+
 // newRecord makes a record in one block of the allocator a: the
 // statement site, the steps innermost steps of the route whose innermost
 // frame is fr, the n pairs of the metadata at metas, and a copy of the
 // bytes of every string among their values. It returns nil when a has no
-// memory.
+// memory, and without asking it when the block would be larger than
+// maxRecord.
 //
 // vet:borrow site
 // vet:borrow metas
 // vet:borrow fr
 func newRecord(site *Site, metas *Meta, n int, a Allocator, fr *Frame, steps int) unsafe.Pointer {
 	fixed := recordFixed(steps, n)
-	text := uintptr(0)
+	text := uint64(0) // no uintptr: the strings may be one string many times
 	for i := 0; i < n; i++ {
 		switch m := metaAt(metas, i); m.Kind {
 		case metaString:
-			text += uintptr((*stringHeader)(unsafe.Pointer(uintptr(m.Bits))).len)
+			text += uint64((*stringHeader)(unsafe.Pointer(uintptr(m.Bits))).len)
 		case metaTag:
-			text += carriedSize(m.Bits)
+			text += uint64(carriedSize(m.Bits))
 		}
 	}
-	p := a.Alloc(fixed+text, unsafe.Alignof(ErrorRecord{}))
+	if uint64(fixed)+text > maxRecord {
+		return nil
+	}
+	p := a.Alloc(fixed+uintptr(text), unsafe.Alignof(ErrorRecord{}))
 	if p == nil {
 		return nil
 	}

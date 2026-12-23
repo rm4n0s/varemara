@@ -8078,3 +8078,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What is not known.** Whether gcc has other places where it is wrong about a NaN with the default; the test program and the probes of the review (all six comparisons of float64 and float32 with NaN, infinities and both zeros, as values and as conditions) are right with the flag in `-sanitize`, and were right in a release without it.
 
 **If you choose otherwise.** `noTrappingMath` in `internal/build/cc.go` (`ccFlags`); the rule is VR-3192 in SPEC §16.5, the tests `testdata/run/30.10-nan-after-compare` and `TestCCFlags`.
+
+## 2101. An error with 4 GiB of metadata (2026-12-23, the review of M30)
+
+**The question.** An error keeps a string of its metadata as the place of the bytes in its block and their number, 32 bits each (`runtime.Value`). Nothing looked at the size: with 4 GiB of strings in one `fail` the two numbers ran into each other, and reading the string would have read outside the block. The spec named no limit.
+
+**What I chose.** The block of an error has less than 4 GiB. A `fail` that would need more makes the reduced error (SPEC §9.4), as it does when the allocator has no memory, without asking the allocator; an error that is read from JSON does the same. The tag and the message are there, the metadata and the route are not. A `Value` of three words would have no limit and would make every error larger for a case that no program has.
+
+**If you choose otherwise.** `maxRecord` in `std/runtime/error.vare`; the rule is VR-3193, the test `std/runtime/error_test.vare`.

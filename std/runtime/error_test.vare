@@ -1,0 +1,80 @@
+// The size of the block of an error (error.vare, errjson.vare).
+
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+// An askedAllocator has no memory, and keeps the size that it was asked for.
+type askedAllocator struct {
+	calls int
+	size  uintptr
+}
+
+func (a *askedAllocator) Alloc(size, align uintptr) unsafe.Pointer {
+	a.calls++
+	a.size = size
+	return nil
+}
+
+func (a *askedAllocator) Free(p unsafe.Pointer) {}
+
+func (a *askedAllocator) FreeAll() {}
+
+func (a *askedAllocator) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+
+// vet:borrow first
+// vet:borrow second
+func failWith(first, second string) cant TooMuch {
+	fail TooMuch("too much", first: first, second: second)
+}
+
+// The value of a string in an error is its place in the block and its length, 32
+// bits each. Before there was a limit, a block of 4 GiB and more was asked for,
+// and the numbers of its strings ran into each other: a string of 4 GiB came
+// back empty and moved the place of its bytes. The strings here are never read:
+// the allocator gives no memory.
+//
+// covers: VR-3193
+func TestErrorOfFourGigabytes(t *testing.T) {
+	var b byte
+	half := unsafe.String(&b, 1<<31)
+	for _, tt := range []struct {
+		name          string
+		first, second string
+		asks          bool
+	}{
+		{"small", "a", "b", true},
+		{"2 GiB", half, "b", true},
+		{"twice the same 2 GiB", half, half, false},
+	} {
+		asked := askedAllocator{}
+		func() {
+			context.allocator = &asked
+			err := failWith(tt.first, tt.second)
+			if err.Tag != failWith.TooMuch || err.Message != "too much" {
+				t.Errorf("%s: the error is %s: %s", tt.name, err.Tag.Name, err.Message)
+			}
+			if _, ok := err.String("first"); ok {
+				t.Errorf("%s: an error without memory has metadata", tt.name)
+			}
+		}()
+		if got := asked.calls == 1; got != tt.asks {
+			t.Errorf("%s: %d calls of Alloc, the last for %d bytes", tt.name, asked.calls, uint64(asked.size))
+		}
+		// An error that is read from JSON.
+		asked = askedAllocator{}
+		o := runtime.NewOutsideError(1, 2, len(tt.first)+len(tt.second), &asked)
+		if !o.Failed() {
+			t.Errorf("%s: NewOutsideError has a block and no memory", tt.name)
+		}
+		if got := asked.calls == 1; got != tt.asks {
+			t.Errorf("%s: %d calls of Alloc for an error from outside, the last for %d bytes", tt.name, asked.calls, uint64(asked.size))
+		}
+	}
+}
