@@ -771,7 +771,6 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 	}
 	res := l.sig.Results()
 	n := res.Len()
-	deferred := l.leaving(0)
 	if n == 0 {
 		l.leave(0)
 		l.ret(l.pos, nil)
@@ -802,7 +801,10 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 		l.bug(s.Pos(), s)
 		return
 	}
-	if deferred {
+	// Asked when the values are worked out: a call among them whose error is
+	// only looked at, "return len(give().Message)", has made the block hold
+	// that error, and the way out frees it also when nothing else is pending.
+	if l.leaving(0) {
 		pos := l.pos
 		if len(s.Results) > 0 {
 			for i := range values {

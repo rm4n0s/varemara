@@ -1,0 +1,9 @@
+1 0
+the log is full 0
+3 true 0
+5 Full 0
+7 0
+9 9 0
+22 true 0
+0 the log is full 1
+24 0
