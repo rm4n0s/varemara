@@ -16,6 +16,26 @@ A mutant that is alive says that no test looks at that place. It does not say th
 | `internal/obj` | 90% | 914b3a72 | 2026-12-24 | 1219 | 1213 | 0 | 6 |
 | `internal/cgen` | 90% | 914b3a72 | 2026-12-24 | 3019 | 2897 | 0 | 122 |
 | `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10499 | 0 | 355 |
+| `check` | 90% | 38a371ee | 2026-12-23 | 9779 | 9465 | 0 | 314 |
+
+## The packages of the validator
+
+They are in the row `check` together, and the floor is for each of them.
+
+| Package | Mutants | Killed | Alive | The same program | Share |
+|---|---|---|---|---|---|
+| `check/c` | 2726 | 2652 | 0 | 74 | 100.0% |
+| `check/elf` | 142 | 142 | 0 | 0 | 100.0% |
+| `check/faults` | 342 | 335 | 0 | 7 | 100.0% |
+| `check/lowered` | 1713 | 1675 | 0 | 38 | 100.0% |
+| `check/meaning` | 322 | 319 | 0 | 3 | 100.0% |
+| `check/native` | 2170 | 2100 | 0 | 70 | 100.0% |
+| `check/testbuild` | 213 | 204 | 0 | 9 | 100.0% |
+| `check/x86` | 2151 | 2038 | 0 | 113 | 100.0% |
+
+A run of `check` in the way of the script takes days, since each change is a build of its own and the tests of the validator build programs. The verdicts of this row were found in another way: all changes of a package stand in one build side by side, a variable of the environment chooses the one that runs, and a test runs for a change when it comes to the line of it. The changes that no running program can choose, those of constants, were built one by one. A change whose tests did not end within thirty times their usual time counts as killed; those are 77 of the 9465. The way of the script itself was tried on a sample of 58 changes, with the short tests of these packages, before the last tests were written: 56 were killed, and the two that were alive there (one in `check/c/parse.go` and one in `check/c/program.go`) are killed by tests that were written after it.
+
+The reasons of these packages, in the table below, are from the code as Claude has read and tried it while the tests were written; nobody else has looked at them yet.
 
 ## Taken out of the count
 
@@ -528,3 +548,317 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/obj/exe.go#50` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
 | `internal/obj/exe.go#78` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
 | `internal/obj/relocatable.go#12` | `1 to 2` | A name for a number that no section has: everything compares with the name |
+| `check/c/calls.go#106` | `the condition is false` | the result was compared with the variable that it goes to, and that one with the same type of the lowered form |
+| `check/c/calls.go#108` | `without the statement` | the result was compared with the variable that it goes to, and that one with the same type of the lowered form |
+| `check/c/calls.go#119` | `8 to 7` | both sides are made of this one term, and a cast between two types of its size that asks for the highest bit is refused before (C11 6.3.1.3) |
+| `check/c/calls.go#120` | `* to /` | both sides are made of this one term, and a cast between two types of its size that asks for the highest bit is refused before (C11 6.3.1.3) |
+| `check/c/calls.go#244` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
+| `check/c/calls.go#341` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
+| `check/c/calls.go#356` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
+| `check/c/compare.go#23` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/c/compare.go#32` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/c/compare.go#42` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#54` | `the condition is true` | list and run ask the same before each statement |
+| `check/c/compare.go#141` | `without the statement` | the flag that has the label already stands behind this one: the next steps of the loop find it |
+| `check/c/compare.go#205` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#236` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#283` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#284` | `1 to 2` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#285` | `1 to 0` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#301` | `without the statement` | what follows looks for a second mistake, and the first one stays |
+| `check/c/compare.go#306` | `without the statement` | what follows looks for a second mistake, and the first one stays |
+| `check/c/compare.go#358` | `< to <=` | two texts that are the same are one text |
+| `check/c/compare.go#409` | `the condition is true` | the reason is empty when the types fit, and to fail with an empty reason changes nothing |
+| `check/c/compare.go#446` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#451` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#452` | `2 to 3` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#453` | `2 to 1` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#466` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/compare.go#471` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/data.go#128` | `64 to 65` | every address has the same width there, and one above 64 bits says no more than 64 |
+| `check/c/data.go#129` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/c/eval.go#8` | `0 to 1` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/c/eval.go#137` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |
+| `check/c/eval.go#139` | `\|\| to &&` | a struct is in none of the other cases, and what stands behind them says the same of it |
+| `check/c/eval.go#176` | `<= to <` | two types with a sign and one size are one type, which has its own case |
+| `check/c/eval.go#201` | `returns zero values` | the types were compared before the values, so this is not the first mistake |
+| `check/c/lex.go#31` | `4 to 3` | the last byte of a comment is a / |
+| `check/c/lex.go#41` | `without the statement` | the next byte is the end of the line, which says that a line starts |
+| `check/c/lex.go#43` | `1 to 0` | the loop takes the first character too: the case has asked that it is a letter or a digit |
+| `check/c/lex.go#56` | `1 to 0` | the loop takes the first character too: the case has asked that it is a letter or a digit |
+| `check/c/lex.go#142` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/c/lex.go#155` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/c/lex.go#158` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/c/lex.go#164` | `1 to 2` | a text that ends behind this byte has no quote at its end, and is no string in both |
+| `check/c/lex.go#193` | `1 to 2` | a text that ends behind this byte has no quote at its end, and is no string in both |
+| `check/c/lex.go#233` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/c/lex.go#240` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/c/parse.go#135` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
+| `check/c/parse.go#136` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
+| `check/c/parse.go#182` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
+| `check/c/parse.go#183` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
+| `check/c/parse.go#184` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
+| `check/c/parse.go#185` | `0 to 1` | the values stand beside an empty name, and no caller reads them then |
+| `check/c/parse.go#319` | `returns zero values` | the values are the zero values already |
+| `check/c/parse.go#542` | `64 to 65` | strconv takes every size but 32 for 64 |
+| `check/c/parse.go#543` | `64 to 63` | strconv takes every size but 32 for 64 |
+| `check/c/parts.go#23` | `1 to 2` | the text is compared without its lines |
+| `check/c/parts.go#24` | `1 to 0` | the text is compared without its lines |
+| `check/c/parts.go#26` | `the condition is false` | the texts are constants of this file, and lex takes all of them |
+| `check/c/parts.go#28` | `without the statement` | the texts are constants of this file, and lex takes all of them |
+| `check/c/parts.go#37` | `0 to 1` | a part of a text has more than one token |
+| `check/c/parts.go#66` | `1 to 2` | the word stands once in the text |
+| `check/c/parts.go#77` | `1 to 2` | the word stands once in the text |
+| `check/c/parts.go#90` | `1 to 2` | the word stands once in the text |
+| `check/c/parts.go#106` | `1 to 2` | the word stands once in the text |
+| `check/c/parts.go#108` | `1 to 2` | the word stands once in the text |
+| `check/c/parts.go#109` | `1 to 0` | the function is compared without its lines |
+| `check/c/parts.go#116` | `the condition is false` | the text is a constant of this file, which the parser takes; without a function to call it stops in the body, which is then another one than that of any file |
+| `check/c/parts.go#118` | `\|\| to &&` | the text is a constant of this file, which the parser takes; without a function to call it stops in the body, which is then another one than that of any file |
+| `check/c/parts.go#153` | `\|\| to &&` | two expressions with one operation have the same parts |
+| `check/c/program.go#22` | `< to <=` | a text that has all of the head has it in front, and is not asked here |
+| `check/c/program.go#96` | `< to <=` | with another number of parameters the two are not the same already |
+| `check/c/program.go#145` | `0 to 1` | the number tells reads apart that stand between writes, and each side of a start value has none |
+| `check/c/program.go#150` | `returns zero values` | the values are the zero values already |
+| `check/c/syntax.go#13` | `< to <=` | the kind with the number of the length is that of an address, which has the first case |
+| `check/c/types.go#102` | `returns zero values` | the value stands beside a false, and no caller reads it then |
+| `check/faults/faults.go#9` | `the condition is false` | add asks the same before it hands out a fault |
+| `check/faults/faults.go#49` | `> to >=` | a call by a register has no number, and to move a number of no bytes changes nothing |
+| `check/faults/faults.go#107` | `8 to 7` | no bit of the list is 7 |
+| `check/faults/faults.go#114` | `8 to 7` | no bit of the list is 7 |
+| `check/faults/faults.go#182` | `4 to 5` | the lowest bit is shifted out |
+| `check/faults/faults.go#275` | `> to >=` | to move a number of no bytes changes nothing |
+| `check/faults/faults.go#285` | `== to !=` | an instruction with a place in memory and no number at its end has another operand, which is a register |
+| `check/lowered/read.go#55` | `without the statement` | every loop of the reader asks for the mistake itself or goes on in the line, so each one ends without this too |
+| `check/lowered/read.go#107` | `the condition is false` | behind a mistake the rest of the line is empty, and so is the word |
+| `check/lowered/read.go#135` | `the condition is false` | behind a mistake the rest of the line is empty, so this finds no text, and the first mistake stays |
+| `check/lowered/read.go#137` | `the condition is true` | a text that is not found is empty, and Unquote gives an error for it as well |
+| `check/lowered/read.go#164` | `\|\| to &&` | word takes no sign, so n is not below 0, and what ParseInt gives with an error is never the word itself |
+| `check/lowered/read.go#179` | `0 to 1` | the mistake is kept, and nobody uses the number behind one |
+| `check/lowered/read.go#199` | `0 to 1` | the mistake is kept, and nobody uses the number behind one |
+| `check/lowered/read.go#203` | `returns zero values` | the values are the zero values already |
+| `check/lowered/read.go#381` | `returns zero values` | a struct is not found only when its name has a mistake in it, and heads ends with that mistake whatever the number is |
+| `check/lowered/read.go#515` | `0 to 1` | every kind of list sets the number, and behind a mistake nobody asks for it |
+| `check/lowered/read.go#557` | `the condition is false` | what follows compares the value with its place, which it can behind a mistake too, and the first mistake stays |
+| `check/lowered/read.go#559` | `returns zero values` | the mistake is kept, and nobody uses the value behind one |
+| `check/lowered/read.go#652` | `the condition is false` | what follows looks for the end of the function, which it finds or not, and heads ends with the first mistake |
+| `check/lowered/read.go#654` | `returns zero values` | the mistake is kept, and heads ends with it whatever the number is |
+| `check/lowered/read.go#662` | `returns zero values` | the mistake is kept, and heads ends with it whatever the number is |
+| `check/lowered/read.go#685` | `returns zero values` | the mistake is kept, and heads ends with it whatever the number is |
+| `check/lowered/read.go#711` | `the condition is false` | the reader goes on to the end of the function, and heads ends with the first mistake |
+| `check/lowered/read.go#713` | `returns zero values` | the mistake is kept, and heads ends with it whatever the number is |
+| `check/lowered/read.go#722` | `returns zero values` | the mistake is kept, and heads ends with it whatever the number is |
+| `check/lowered/read.go#724` | `without the statement` | r.i stands at the end of the line that is open, so the line ends there too, and the next one is opened by its number |
+| `check/lowered/read.go#736` | `the condition is false` | what follows gives the variable a name or finds a second mistake, and the first one stays |
+| `check/lowered/read.go#773` | `returns zero values` | behind a mistake nobody reads the statements |
+| `check/lowered/read.go#843` | `without the statement` | Assign is the zero value |
+| `check/lowered/read.go#914` | `the condition is false` | the name behind a mistake is empty: what follows finds no type or the one with an empty name, and nobody uses it |
+| `check/lowered/read.go#963` | `the condition is true` | behind a mistake nothing is taken, and the loop ends with its default |
+| `check/lowered/read.go#969` | `the condition is false` | what follows makes a place or finds a second mistake, and the first one stays |
+| `check/lowered/read.go#984` | `1 to 2` | every number below 0 says that there is none |
+| `check/lowered/read.go#990` | `the condition is false` | what follows makes a field or finds a second mistake, and the first one stays |
+| `check/lowered/read.go#1028` | `the condition is false` | behind a mistake the line is at its end, where the next lines give the same value and the first mistake stays |
+| `check/lowered/read.go#1043` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1061` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1077` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1095` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1141` | `the condition is false` | what follows makes a value or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1237` | `the condition is false` | what follows reads a number or finds a second mistake, the first one stays, and nobody uses the value |
+| `check/lowered/read.go#1241` | `64 to 65` | ParseFloat takes every size but 32 for 64 |
+| `check/lowered/read.go#1242` | `64 to 63` | ParseFloat takes every size but 32 for 64 |
+| `check/lowered/write.go#357` | `1 to 2` | every precision below 0 asks for the shortest text |
+| `check/meaning/meaning.go#13` | `returns zero values` | the name that is missing is reported, and nobody asks for the value |
+| `check/meaning/meaning.go#14` | `0 to 1` | the name that is missing is reported, and nobody asks for the value |
+| `check/meaning/meaning.go#80` | `32 to 31` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 31 bits need the 4 as 32 do |
+| `check/native/atomic.go#91` | `\|\| to &&` | every other atomic instruction has no expected value, so the last question finds it |
+| `check/native/block.go#6` | `the condition is true` | exec asks the same before each instruction, and an instruction ends one stage at most |
+| `check/native/block.go#9` | `< to <=` | exec asks the same before each instruction, and an instruction ends one stage at most |
+| `check/native/block.go#18` | `returns zero values` | the second value is asked for only when the first one is a place of the frame |
+| `check/native/block.go#19` | `0 to 1` | the second value is asked for only when the first one is a place of the frame |
+| `check/native/block.go#31` | `returns zero values` | the second value is asked for only when the first one is a place of the frame |
+| `check/native/block.go#37` | `0 to 1` | no word of the frame ends one byte above the frame pointer, so nothing is found there |
+| `check/native/block.go#54` | `returns zero values` | the second value is asked for only when the first one is a place of the frame |
+| `check/native/block.go#118` | `returns zero values` | a mistake was found before: the verdict stands, and nobody asks for the value |
+| `check/native/block.go#301` | `< to <=` | two texts that are the same are one text |
+| `check/native/block.go#322` | `8 to 9` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/native/block.go#323` | `8 to 7` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/native/block.go#327` | `40 to 41` | how many instructions are looked at before the code is said to go round: each number above the longest way through a statement says the same |
+| `check/native/block.go#328` | `40 to 39` | how many instructions are looked at before the code is said to go round: each number above the longest way through a statement says the same |
+| `check/native/block.go#377` | `without the statement` | decode has asked the same of every jump of the function before |
+| `check/native/block.go#456` | `the condition is true` | a call whose result nobody wants is the last thing of its statement, and nobody asks for the register behind it |
+| `check/native/block.go#485` | `1 to 2` | every number that is not below 0 says that the word is no address of a place |
+| `check/native/block.go#486` | `1 to 0` | every number that is not below 0 says that the word is no address of a place |
+| `check/native/block.go#512` | `16 to 17` | an alignment is a power of two |
+| `check/native/block.go#519` | `< to <=` | an address of a place of the code is below 0, and 1 stands for none |
+| `check/native/block.go#520` | `0 to 1` | an address of a place of the code is below 0, and 1 stands for none |
+| `check/native/block.go#549` | `< to <=` | the first one of the list is what the caller left, which no argument is |
+| `check/native/block.go#550` | `0 to 1` | the first one of the list is what the caller left, which no argument is |
+| `check/native/block.go#603` | `the condition is true` | the number of another term is a small one, and no function lies there |
+| `check/native/block.go#612` | `1 to 2` | the places of the function are below 0 and those of the caller are not, so any number that is not below 0 keeps them apart |
+| `check/native/block.go#613` | `1 to 0` | the places of the function are below 0 and those of the caller are not, so any number that is not below 0 keeps them apart |
+| `check/native/block.go#614` | `<< to >>` | the places of the function are below 0 and those of the caller are not, so any number that is not below 0 keeps them apart |
+| `check/native/block.go#615` | `40 to 41` | the places of the function are below 0 and those of the caller are not, so any number that is not below 0 keeps them apart |
+| `check/native/block.go#616` | `40 to 39` | the places of the function are below 0 and those of the caller are not, so any number that is not below 0 keeps them apart |
+| `check/native/compare.go#24` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/native/compare.go#147` | `8 to 9` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/native/compare.go#148` | `8 to 7` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/native/compare.go#151` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/native/compare.go#154` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/native/compare.go#156` | `1 to 2` | no value of the lowered form has a flag of the caller in it, and no width makes a number of one, so code that uses one is refused with each |
+| `check/native/compare.go#157` | `1 to 0` | no value of the lowered form has a flag of the caller in it, and no width makes a number of one, so code that uses one is refused with each |
+| `check/native/compare.go#161` | `1 to 2` | a function of two instructions has no start in either form of the frame |
+| `check/native/compare.go#202` | `64 to 65` | every address has the same width there, and one above 64 bits says no more than 64 |
+| `check/native/compare.go#203` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/native/compare.go#205` | `64 to 65` | every address has the same width there, and one above 64 bits says no more than 64 |
+| `check/native/compare.go#206` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/native/compare.go#256` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/native/compare.go#273` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/native/compare.go#286` | `the condition is true` | the place of any other word is a parameter, which is read from the memory of the frame and never from this list |
+| `check/native/compare.go#288` | `< to >=` | the place of any other word is a parameter, which is read from the memory of the frame and never from this list |
+| `check/native/compare.go#289` | `< to <=` | the place of any other word is a parameter, which is read from the memory of the frame and never from this list |
+| `check/native/compare.go#290` | `0 to 1` | the place of any other word is a parameter, which is read from the memory of the frame and never from this list |
+| `check/native/compare.go#298` | `< to <=` | the word for the result stands behind the first parameter, so it is the last one that this takes |
+| `check/native/compare.go#299` | `0 to 1` | the word for the result stands behind the first parameter, so it is the last one that this takes |
+| `check/native/compare.go#333` | `0 to 1` | the number tells reads apart that stand between writes; both sides start with the same one |
+| `check/native/compare.go#406` | `64 to 63` | the rules of the terms ask only whether a value fits into 1, 2, 4 or 8 bytes, and 63 bits need the 8 as 64 do |
+| `check/native/data.go#83` | `0 to 1` | the size is of the elements of an array; a struct takes its places from its fields |
+| `check/native/data.go#117` | `8 to 9` | a value has 8 bytes at most, and the ninth is copied nowhere |
+| `check/native/file.go#2` | `64 to 63` | byte 63 is the upper half of the number of the section with the names, which is 0 for every file with fewer than 256 sections |
+| `check/native/file.go#292` | `> to >=` | a section that lies there has bytes, and the next question finds that none are left for it |
+| `check/native/file.go#330` | `0 to 1` | the first part is the head, which starts at byte 0 |
+| `check/native/file.go#337` | `< to <=` | the reader takes only tables and sections that end inside of the file, so the last part starts at its length |
+| `check/native/flow.go#164` | `&& to \|\|` | two ways that chose the same before part at one jump, so the condition is one and the ways are its two |
+| `check/native/frame.go#32` | `1 to 2` | every number below 0 says that the word is not on the stack |
+| `check/native/frame.go#87` | `>= to >` | no word stands in front of the one of the first parameter, and this one has bytes, so nothing lies there without any |
+| `check/native/frame.go#88` | `0 to 1` | no word stands in front of the one of the first parameter, and this one has bytes, so nothing lies there without any |
+| `check/native/frame.go#95` | `8 to 7` | the place is rounded up to 8 bytes |
+| `check/native/frame.go#103` | `&& to \|\|` | the place of a struct is the one of its copy, which is worked out behind this, and the result is a struct |
+| `check/native/frame.go#121` | `>= to >` | what lies at the frame pointer or above it lies over the words of the caller, which is found below |
+| `check/native/frame.go#122` | `0 to 1` | what lies at the frame pointer or above it lies over the words of the caller, which is found below |
+| `check/native/frame.go#131` | `the condition is true` | every caller asks for a place with bytes |
+| `check/native/frame.go#134` | `> to >=` | every caller asks for a place with bytes |
+| `check/native/frame.go#135` | `0 to 1` | every caller asks for a place with bytes |
+| `check/native/frame.go#172` | `16 to 17` | an alignment is a power of two |
+| `check/native/report.go#10` | `0 to 1` | how many functions are compared side by side changes nothing of the report |
+| `check/testbuild/elf.go#27` | `without the statement` | only the line that a failure of a test names changes |
+| `check/testbuild/elf.go#44` | `> to >=` | to write no bytes changes nothing |
+| `check/testbuild/objdump.go#20` | `0o644 to 421` | the file stays readable for its owner, who is the one that uses it |
+| `check/testbuild/objdump.go#21` | `0o644 to 419` | the file stays readable for its owner, who is the one that uses it |
+| `check/testbuild/testbuild.go#20` | `0o755 to 494` | the script stays readable and runnable for its owner, who is the one that uses it |
+| `check/testbuild/testbuild.go#21` | `0o755 to 492` | the script stays readable and runnable for its owner, who is the one that uses it |
+| `check/testbuild/testbuild.go#39` | `\|\| to &&` | where the tests run both are false; only a machine of another kind tells them apart |
+| `check/testbuild/testbuild.go#41` | `without the statement` | the tests run on linux/amd64, where the test is not skipped |
+| `check/testbuild/testbuild.go#47` | `without the statement` | only the line that a failure of a test names changes |
+| `check/x86/decode.go#32` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/x86/decode.go#81` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/x86/decode.go#98` | `8 to 9` | nobody asks for the size of an address in the code |
+| `check/x86/decode.go#99` | `8 to 7` | nobody asks for the size of an address in the code |
+| `check/x86/decode.go#102` | `returns zero values` | the values are the zero values already |
+| `check/x86/decode.go#103` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/x86/decode.go#156` | `returns zero values` | the values are the zero values already |
+| `check/x86/decode.go#157` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/x86/decode.go#168` | `returns zero values` | the values are the zero values already |
+| `check/x86/decode.go#169` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/x86/decode.go#170` | `3 to 4` | the number is below 3 there |
+| `check/x86/decode.go#206` | `returns zero values` | the values are the zero values already |
+| `check/x86/decode.go#207` | `0 to 1` | the value stands beside a false, and no caller reads it then |
+| `check/x86/decode.go#222` | `the condition is true` | every caller has asked for a register before |
+| `check/x86/decode.go#228` | `the condition is false` | a byte that is not there is 0, which starts no instruction of the shapes |
+| `check/x86/decode.go#259` | `the condition is false` | for 0 and for the bytes 40 to 4f no instruction of the shapes is found either |
+| `check/x86/decode.go#260` | `\|\| to &&` | for 0 and for the bytes 40 to 4f no instruction of the shapes is found either |
+| `check/x86/decode.go#261` | `& to \|` | for 0 and for the bytes 40 to 4f no instruction of the shapes is found either |
+| `check/x86/decode.go#262` | `0xf0 to 241` | for 0 and for the bytes 40 to 4f no instruction of the shapes is found either |
+| `check/x86/decode.go#265` | `0x40 to 65` | for 0 and for the bytes 40 to 4f no instruction of the shapes is found either |
+| `check/x86/decode.go#266` | `0x40 to 63` | for 0 and for the bytes 40 to 4f no instruction of the shapes is found either |
+| `check/x86/decode.go#277` | `the condition is false` | a byte that is not there is 0, and 0f 00 is no instruction of the shapes |
+| `check/x86/decode.go#352` | `8 to 9` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#353` | `8 to 7` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#453` | `8 to 9` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#454` | `8 to 7` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#460` | `8 to 9` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#461` | `8 to 7` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#601` | `8 to 9` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#602` | `8 to 7` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#615` | `16 to 17` | the number that is asked for is below 16 |
+| `check/x86/decode.go#632` | `8 to 9` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#633` | `8 to 7` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#704` | `8 to 9` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#705` | `8 to 7` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#757` | `8 to 9` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#758` | `8 to 7` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#800` | `returns zero values` | the numbers are none of an instruction for floats, so the next question refuses them |
+| `check/x86/decode.go#900` | `8 to 9` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#901` | `8 to 7` | the operand is one that is only read, all 64 bits of it: nobody asks for its size but its name, which is the same for every size but 1, 2 and 4 |
+| `check/x86/decode.go#923` | `>= to >` | the list has no instruction for 0f 50 |
+| `check/x86/decode.go#924` | `0x50 to 81` | the list has no instruction for 0f 50 |
+| `check/x86/decode.go#930` | `0x60 to 95` | the list has no instruction for 0f 5f |
+| `check/x86/inst.go#14` | `8 to 9` | a size that the list does not have has no letter either |
+| `check/x86/inst.go#15` | `8 to 7` | a size that the list does not have has no letter either |
+| `check/x86/inst.go#104` | `8 to 9` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/x86/inst.go#105` | `8 to 7` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/x86/inst.go#117` | `8 to 9` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/x86/inst.go#118` | `8 to 7` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/x86/inst.go#127` | `8 to 9` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/x86/inst.go#128` | `8 to 7` | every size but 1, 2 and 4 gives the name of all 64 bits |
+| `check/x86/model.go#285` | `without the statement` | the model has every instruction that the decoder gives |
+| `check/x86/term.go#31` | `0 to 1` | the number for nothing: an operation has nothing at the same place each time, so no two terms are taken for one |
+| `check/x86/term.go#42` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#45` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#51` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#91` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#92` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#108` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#109` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#127` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#128` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#136` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#144` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#145` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#153` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#161` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#248` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#249` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#265` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#266` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#304` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#305` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#310` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#311` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#330` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#331` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#336` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#379` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#417` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#448` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#460` | `the condition is false` | two values that are the same are taken apart and put together to the same term |
+| `check/x86/term.go#493` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#494` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#540` | `> to >=` | two terms with one number are one term, which has its answer before |
+| `check/x86/term.go#574` | `< to <=` | two numbers that are the same have the first case |
+| `check/x86/term.go#577` | `< to <=` | two numbers that are the same have the first case |
+| `check/x86/term.go#580` | `< to <=` | two numbers that are the same have the first case |
+| `check/x86/term.go#583` | `< to <=` | two numbers that are the same have the first case |
+| `check/x86/term.go#588` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#600` | `8 to 9` | a term has 64 bits at most |
+| `check/x86/term.go#604` | `without the statement` | it is asked for with 8 bytes alone, and a term has 64 bits at most |
+| `check/x86/term.go#605` | `8 to 9` | it is asked for with 8 bytes alone, and a term has 64 bits at most |
+| `check/x86/term.go#610` | `8 to 9` | a term has 64 bits at most |
+| `check/x86/term.go#618` | `0 to 1` | every term of this operation has the same number there, and nobody asks for it |
+| `check/x86/term.go#634` | `0 to 1` | the number for nothing: an operation has nothing at the same place each time, so no two terms are taken for one |
+| `check/x86/term.go#643` | `0 to 1` | the address is one of what is read from memory, and nobody asks for it here |
+| `check/x86/term.go#661` | `the condition is true` | an operation without a size does not ask for the mask, and 1<<64 - 1 is the mask for 8 bytes in Go |
+| `check/x86/term.go#664` | `> to >=` | an operation without a size does not ask for the mask, and 1<<64 - 1 is the mask for 8 bytes in Go |
+| `check/x86/term.go#666` | `&& to \|\|` | an operation without a size does not ask for the mask, and 1<<64 - 1 is the mask for 8 bytes in Go |
+| `check/x86/term.go#668` | `< to <=` | an operation without a size does not ask for the mask, and 1<<64 - 1 is the mask for 8 bytes in Go |
+| `check/x86/term.go#669` | `8 to 9` | an operation without a size does not ask for the mask, and 1<<64 - 1 is the mask for 8 bytes in Go |
+| `check/x86/term.go#670` | `8 to 7` | an operation without a size does not ask for the mask, and 1<<64 - 1 is the mask for 8 bytes in Go |
+| `check/x86/term.go#808` | `the condition is false` | Go converts with the instruction that this is the model of, so what does not fit gives the same number on x86-64 |
+| `check/x86/term.go#810` | `>= to >` | Go converts with the instruction that this is the model of, so what does not fit gives the same number on x86-64 |
+| `check/x86/term.go#811` | `1 to 2` | Go converts with the instruction that this is the model of, so what does not fit gives the same number on x86-64 |
+| `check/x86/term.go#814` | `63 to 64` | Go converts with the instruction that this is the model of, so what does not fit gives the same number on x86-64 |
+| `check/x86/term.go#816` | `&& to \|\|` | Go converts with the instruction that this is the model of, so what does not fit gives the same number on x86-64 |
+| `check/x86/term.go#818` | `< to <=` | Go converts with the instruction that this is the model of, so what does not fit gives the same number on x86-64 |
+| `check/x86/term.go#819` | `1 to 2` | Go converts with the instruction that this is the model of, so what does not fit gives the same number on x86-64 |
+| `check/x86/term.go#822` | `63 to 64` | Go converts with the instruction that this is the model of, so what does not fit gives the same number on x86-64 |
+| `check/x86/term.go#835` | `< to <=` | two numbers that are the same have the first case |
+| `check/x86/term.go#838` | `> to >=` | two numbers that are the same have the first case |
