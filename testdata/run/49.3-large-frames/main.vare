@@ -1,0 +1,55 @@
+// Functions whose frames are larger than a page of the stack, on the first thread and on three more: Windows gives a thread its
+// stack one page at a time, so such a function has to touch every page on its way down (SPEC §16.4). Each writes the end of
+// its frame first, where nothing was before; some take arguments on the stack, and one calls itself down through a megabyte.
+// covers: VR-3421
+package main
+
+import "thread"
+
+// page has one page and a little, and writes far from what was there.
+func page(n int) int {
+	var a [520]int
+	a[0] = n
+	return a[0] + a[519]
+}
+
+// far has 256 KB, and arguments of both classes on the stack.
+func far(a, b, c, d, e, f int, x, y float64) int {
+	var room [32768]int
+	room[0] = a + b*2 + c*3 + d*4 + e*5 + f*6
+	room[32767] = int(x*2) + int(y*4)
+	return room[0]*1000 + room[32767] + page(room[1])
+}
+
+// deep calls itself n times, with 64 KB for each call.
+func deep(n int) int {
+	var a [8192]int
+	a[n] = n
+	if n > 0 {
+		return deep(n-1) + a[n] + a[n+1]
+	}
+	return page(1)
+}
+
+func all(k int) int { return far(k, 2, 3, 4, 5, 6, 1.5, 0.25)*100 + deep(15+k) }
+
+func main() {
+	println(all(0))
+	var results [3]int
+	var threads [3]*thread.Thread
+	for i := range 3 {
+		out := &results[i]
+		t, err := thread.Start(func() cant { *out = all(i + 1) })
+		if err != nil {
+			println("no thread")
+			return
+		}
+		threads[i] = t
+	}
+	for i := range 3 {
+		if err := threads[i].Join(); err != nil {
+			println("a thread failed")
+		}
+	}
+	println(results[0], results[1], results[2])
+}

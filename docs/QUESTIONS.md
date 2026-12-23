@@ -8959,3 +8959,15 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **An assembly file is an object file for the C backend too**, in place of the text that step 48.1 wrote for MinGW's assembler.
 
 **If you choose otherwise.** Each of the four is a few lines in `internal/build/{arm64,windows}.go` and `internal/e2e/windows_test.go`.
+
+## 1803. An executable for Windows that cannot be moved, and what else the step left open (2026-12-23, step 49.3)
+
+**The question.** Step 49.3 asks for a fixed address and no table for moving the image, and to write that down, since the system likes an image that can move: Windows chooses another address for a program at each start when it may, so that an attacker does not know where its code is. MinGW's linker writes such a table, so a program that it links (one with C, or with `-layer libc`) is moved; one that the compiler writes is not. The step also left open where the image lies and how it calls the functions of the system.
+
+**What I chose.**
+- **The fixed address is 0x140000000**, where the linkers of Windows and of MinGW put a program of 64 bits. An address of the program has more than 32 bits there, so an assembly file with `.long name` is refused (`AddressTooLarge`), as MinGW's linker refuses it.
+- **A call goes through a jump** behind the code of the program, and not through the word of the table itself. The code of a call is then the same with a linker and without one, and the address of such a function (`unsafe.FuncAddr`) is one of the program. It costs one jump a call.
+- **8 MB for the stack**, the number that step 48.1 gives MinGW's linker, and not the 2 MB that the linker takes by itself. The other sizes are read from a file that it linked (`TestPENumbers`).
+- **The start gives the runtime no arguments.** The runtime takes them from the command line of the system in every program for Windows (step 48.3), so nothing more is needed.
+
+**If you choose otherwise.** The table for moving is a section `.reloc` with the places of all addresses in 64 bits, which the linker of the native backend knows (its fixups of the kind `Abs64`): some 40 lines in `internal/obj/pe_exe.go`, and two bits of the header.

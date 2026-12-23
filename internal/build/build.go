@@ -204,12 +204,18 @@ func Build(opts Options) (*Result, error) {
 		if opts.Loader.Layer == "" {
 			opts.Loader.Layer = LayerSys
 		}
-		if opts.Lib != "" || isWindows {
-			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library; and Windows has this one layer
+		if opts.Lib != "" {
+			opts.Loader.Layer = LayerLibc // the C compiler makes it, for a program that has a C library
 		}
 	}
 	if target.isWasm() && opts.Lib == LibStatic {
 		return res, errors.New(TagNotImplemented, "a library for WebAssembly is a module: -lib shared builds one", "target", opts.Target, "lib", opts.Lib)
+	}
+	// Whether the C compiler links the program whatever is in it. Windows has the layer
+	// of the C library alone, which only says so when it is asked for.
+	overC := opts.Loader.Layer == LayerLibc
+	if isWindows {
+		opts.Loader.Layer = LayerLibc
 	}
 	freestanding := opts.Target == TargetFreestanding
 	_, cross := crossBuilds[target.String()]
@@ -247,7 +253,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	// A native program that uses C stands on the C library (SPEC §14.2). Only
 	// its packages say whether it does, so they are loaded again then.
-	withC := !isNative || opts.Loader.Layer == LayerLibc
+	withC := !isNative || overC
 	if freestanding {
 		withC = !isNative
 		if err := freestandingProgram(pkgs, res); err != nil {
@@ -258,7 +264,7 @@ func Build(opts Options) (*Result, error) {
 		if withC, err = usesC(pkgs); err != nil {
 			return res, err
 		}
-		if withC {
+		if withC && !isWindows {
 			opts.Loader.Layer = LayerLibc
 			res.Set, res.Diags = source.NewSet(), &source.Diagnostics{}
 			if opts.made != nil {

@@ -24,12 +24,15 @@ const (
 // seconds to more than a minute. The tests otherwise make their own.
 const winePrefixVar = "VAREMARA_WINEPREFIX"
 
-// NativeWindows returns the variant "native-windows" for a variant of CrossVariants that
-// builds for Windows: the native backend, the same C compiler as the linker, and the same
-// prefix of Wine, which takes long to make.
-func NativeWindows(v Variant) Variant {
-	flags := []string{"-backend", "native"}
-	return Variant{Name: "native-windows", Flags: append(flags, v.Flags[2:]...), Native: true, Target: v.Target, Env: v.Env}
+// NativeWindows returns the variants of the native backend for a variant of CrossVariants
+// that builds for Windows, with the same prefix of Wine, which takes long to make:
+// "native-windows", whose C compiler links a program that uses C and no other, and
+// "native-mingw", where it links every one.
+func NativeWindows(v Variant) []Variant {
+	own := Variant{Name: "native-windows", Flags: append([]string{"-backend", "native"}, v.Flags[2:]...), Native: true, Target: v.Target, Env: v.Env}
+	linked := own
+	linked.Name, linked.Flags = "native-mingw", append(slices.Clone(own.Flags), "-layer", "libc")
+	return []Variant{own, linked}
 }
 
 // wineEnv returns the variables for programs under Wine. Its prefix, the

@@ -141,6 +141,13 @@ const unalignedVectors = "-Wa,-muse-unaligned-vector-move"
 // functions of the C compiler's own library in the program itself.
 var windowsLinkFlags = []string{"-Wl,--stack," + strconv.Itoa(windowsStack), "-Wl,--no-insert-timestamp", "-static-libgcc"}
 
+// startFileWindows is the file of the runtime with the entry of a program that the compiler
+// writes itself, and windowsEntry its symbol.
+const (
+	startFileWindows = "start_windows_amd64.s"
+	windowsEntry     = "vr_windows_start"
+)
+
 // linkWindows calls the C compiler in work, the directory of the build, for the program output. The gcc of
 // MinGW writes a program without an ending under another name, with .exe, so the
 // program is written with that and gets its name afterwards. It fails with

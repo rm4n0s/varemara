@@ -67,17 +67,21 @@ const signalSymbol = "runtime_osSigAction"
 // ExeWriteFailed. A mistake in an assembly file is a diagnostic.
 func buildNative(opts Options, pkgs []*Package, prog *lower.Program, added libraryObjects, ask *stackAsk, res *Result) error {
 	opts.Timings.start(StageGenerate)
-	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Entry: nativeEntry, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+	entry, exe := nativeEntry, obj.ExeOptions{}
+	if targetOf(opts.Target, "").System == systemWindows {
+		entry, exe = windowsEntry, obj.ExeOptions{Windows: true, Stack: windowsStack}
+	}
+	img, err := native.Compile(prog, native.Objects{Runtime: append(added.runtime, added.calls...), Program: assembly(pkgs)}, native.Options{ARM64: opts.arm64(), RISCV64: opts.riscv64(), Windows: exe.Windows, Entry: entry, Exe: exe, CPU: opts.CPU, NeedCPU: true, Checked: opts.Checked, Rules: opts.Rules, Facts: ask.native(), Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil || ask.nativeDone(res) {
 		return err
 	}
 	opts.Timings.start(StageWrite)
 	if opts.Keep != "" {
-		if err := opts.keepImage(img, obj.ExeOptions{}); err != nil {
+		if err := opts.keepImage(img, exe); err != nil {
 			return err
 		}
 	}
-	return writeExecutable(opts.out, img, obj.ExeOptions{})
+	return writeExecutable(opts.out, img, exe)
 }
 
 // libraryObjects are the assembly files of the library that a build adds to a
@@ -98,13 +102,14 @@ func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, isNativ
 			loader.Std = treeFS{os.DirFS(p.stdDir), p.stdDir, opts.Loader.inputs}
 		}
 	}
+	target := targetOf(opts.Target, "")
 	if alone {
 		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Symbol == signalSymbol })
-		if added.runtime, err = runtimeObjects(&loader, opts.processor(), prog.Thread != nil, signals, res); err != nil {
+		if added.runtime, err = runtimeObjects(&loader, target, prog.Thread != nil, signals, res); err != nil {
 			return added, err
 		}
 	}
-	added.calls, err = askedObjects(&loader, targetOf(opts.Target, ""), prog, isNative, res)
+	added.calls, err = askedObjects(&loader, target, prog, isNative, res)
 	return added, err
 }
 
@@ -144,7 +149,8 @@ func assembly(pkgs []*Package) []*asm.Object {
 
 // usesC reports whether the program is one that uses C (SPEC §14.2): a
 // package has files of C, names a library or a header, or declares a function
-// that no assembly file of its own defines. Such a program is linked by a C compiler with the C library, so the
+// that no assembly file of its own defines; one of a library of Windows
+// (//vare:import) is none of C. Such a program is linked by a C compiler with the C library, so the
 // runtime stands on that too. The runtime itself does not count: what it
 // declares is its layer to the system.
 func usesC(pkgs []*Package) (bool, error) {
@@ -161,7 +167,7 @@ func usesC(pkgs []*Package) (bool, error) {
 		}
 		scope, assembled := p.Result.Pkg.Scope(), p.Assembled()
 		for _, name := range scope.Names() {
-			if fn, ok := scope.Lookup(name).(*types.Func); ok && fn.Extern() != "" && !assembled[fn.Extern()] {
+			if fn, ok := scope.Lookup(name).(*types.Func); ok && fn.Extern() != "" && fn.Module() == "" && !assembled[fn.Extern()] {
 				return true, nil
 			}
 		}
@@ -253,8 +259,9 @@ func hasRuntimeObject(name string, threads, signals bool) bool {
 
 // runtimeObjects assembles the files of the package runtime that are written
 // in assembly: the ones for the layer of system calls on the processor. The file of
-// the threads and the file of the signals are a part of a program that has them.
-func runtimeObjects(c *Config, processor string, threads, signals bool, res *Result) ([]*asm.Object, error) {
+// the threads and the file of the signals are a part of a program that has them. For
+// Windows it is the file with the entry alone.
+func runtimeObjects(c *Config, target Target, threads, signals bool, res *Result) ([]*asm.Object, error) {
 	library := c.Std
 	if library == nil {
 		library = std.FS
@@ -263,12 +270,18 @@ func runtimeObjects(c *Config, processor string, threads, signals bool, res *Res
 	if err != nil {
 		return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+lower.RuntimePath)
 	}
-	var objects []*asm.Object
-	for _, name := range targetOf("linux/"+processor, LayerSys).list(entries, false).assembly {
+	var names []string
+	for _, name := range targetOf("linux/"+target.Processor, LayerSys).list(entries, false).assembly {
 		// The file of the call by address is for every layer (askedObjects).
-		if endings, _ := readEndings(strings.TrimSuffix(name, asmExt)); endings[endingLayer] == "" || !hasRuntimeObject(name, threads, signals) {
-			continue
+		if endings, _ := readEndings(strings.TrimSuffix(name, asmExt)); endings[endingLayer] != "" && hasRuntimeObject(name, threads, signals) {
+			names = append(names, name)
 		}
+	}
+	if target.System == systemWindows {
+		names = []string{startFileWindows}
+	}
+	var objects []*asm.Object
+	for _, name := range names {
 		full := path.Join(lower.RuntimePath, name)
 		content, err := fs.ReadFile(library, full)
 		if err != nil {
@@ -276,7 +289,7 @@ func runtimeObjects(c *Config, processor string, threads, signals bool, res *Res
 		}
 		c.libraryFile(full, content)
 		file := res.Set.Add(&source.File{Name: "std/" + full, Content: content})
-		objects = append(objects, asm.AssembleFor(processor, file, res.Diags))
+		objects = append(objects, asm.AssembleFor(target.Processor, file, res.Diags))
 	}
 	return objects, nil
 }
@@ -294,7 +307,12 @@ func writeObjectFile(name string, unit *obj.Unit, windows bool) error {
 // writeExecutable writes the image to the output, which can be run once it has
 // its name.
 func writeExecutable(out *Output, img *obj.Image, opts obj.ExeOptions) error {
-	return out.create(obj.TagExeWriteFailed, 0o755, func(w io.Writer) error { return obj.WriteExecutable(w, img, opts) })
+	return out.create(obj.TagExeWriteFailed, 0o755, func(w io.Writer) error {
+		if opts.Windows {
+			return obj.WritePE(w, img, opts)
+		}
+		return obj.WriteExecutable(w, img, opts)
+	})
 }
 
 // keepImage writes what the executable was made of into the directory dir

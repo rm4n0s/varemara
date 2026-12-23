@@ -1,0 +1,1 @@
+it checks stack growth on threads, which WebAssembly does not support

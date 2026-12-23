@@ -24,14 +24,15 @@ var envMade bool
 
 // makeEnv makes the list, and argv point to it. The arguments are those of the
 // command line, split as Go splits it; MinGW's start code has split it too, into
-// texts in the code page of the machine, which are only used when there is no line.
+// texts in the code page of the machine, which are only used when there is no line. A
+// program that the compiler writes itself starts with none (start_windows_amd64.s).
 func makeEnv() {
 	envMade = true
 	args := max(int(argc), 0)
 	const word = unsafe.Sizeof(uintptr(0))
 	var line *byte
 	length := 0
-	if cmd := winGetCommandLine(); args > 0 && cmd != nil && *cmd != 0 {
+	if cmd := winGetCommandLine(); argc >= 0 && cmd != nil && *cmd != 0 {
 		n := UTF16Len(cmd)
 		length = UTF16To(cmd, n, nil, 0)
 		line = (*byte)(osAlloc(uintptr(length), 1))

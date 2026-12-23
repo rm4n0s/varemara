@@ -47,6 +47,7 @@ type linker struct {
 	sources []string                         // the files of funcs
 	dtypes  map[*lower.DebugType]*dwarf.Type // the types of the variables of funcs, each once
 	aliases []alias                          // the more names of globals (lower.Global.Names, EndNames)
+	imports []imported                       // the functions of the libraries of Windows, for an executable
 }
 
 // An alias is another name of the address of a global, or of the address
@@ -166,6 +167,7 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 	if err := l.join(p, objects, workers, opts.Linking); err != nil {
 		return nil, err
 	}
+	l.importAll()
 	if err := l.resolve(entry, opts.Exe); err != nil {
 		return nil, err
 	}
@@ -254,6 +256,10 @@ func (l *linker) number(p *lower.Program) {
 		if f.Extern == "" {
 			l.own[f.Symbol] = int32(len(l.symbols))
 			add(f, f.Symbol)
+			continue
+		}
+		if f.Module != "" && !l.unit {
+			l.ids[f] = l.imported(f.Module, f.Extern)
 			continue
 		}
 		// Two packages may declare the same function.
@@ -506,12 +512,24 @@ func (l *linker) resolve(entry string, exe obj.ExeOptions) error {
 			}
 			place := layout.Addr(obj.Section(section), f.at+uint64(f.Offset))
 			if !f.Apply(data[f.at:], place, layout.Addr(s.section, s.offset)) {
+				if f.Kind == fix.Abs32 && l.windows {
+					return errors.New(TagAddressTooLarge, "an address of a program for Windows has 64 bits, and the program wants one in 32", "symbol", s.name)
+				}
 				limit := "2 GB"
 				if f.Kind == fix.Call26 || f.Kind == fix.Jump26 {
 					limit = "128 MB for arm64"
 				}
 				return errors.New(TagImageTooLarge, "a program cannot be larger than "+limit, "symbol", s.name)
 			}
+		}
+	}
+	for _, i := range l.imports {
+		if i.at == 0 {
+			continue
+		}
+		word := fix.Fixup{Kind: fix.Rel32, Addend: -4}
+		if at := i.at + 2; !word.Apply(l.img.Text[at:], layout.Addr(obj.Text, at), layout.Import(l.img, i.library, i.number)) {
+			return errors.New(TagImageTooLarge, "a program cannot be larger than 2 GB", "symbol", i.name)
 		}
 	}
 	return nil
@@ -530,4 +548,7 @@ const (
 	// TagImageTooLarge is the tag of the error of a program whose parts lie
 	// too far from each other for a reference of 32 bits.
 	TagImageTooLarge = "ImageTooLarge"
+	// TagAddressTooLarge is the tag of the error of a program for Windows whose
+	// assembly has the address of something in 32 bits: it lies above them.
+	TagAddressTooLarge = "AddressTooLarge"
 )

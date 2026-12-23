@@ -89,7 +89,11 @@ func cpuObject(need cpu.Features, entry string, windows bool) (*asm.Object, erro
 	bits(leaf7)
 	src.WriteString(".done:\n\tmov eax, r8d\n" + last)
 	if entry != "" {
-		startCode(&src, need, entry)
+		code := checkLinux
+		if windows {
+			code = checkWindows
+		}
+		startCode(&src, need, entry, code)
 	}
 
 	return assembleCPU(asm.AMD64, src.String())
@@ -106,23 +110,62 @@ func assembleCPU(processor, src string) (*asm.Object, error) {
 	return o, nil
 }
 
+// A checkCode has the instructions of startChecked that differ from one system to the
+// other: the first ones, what is in front of the texts when a feature is missing, how a
+// text is written (the format gets its number and its length), and the end of the program
+// with 2, with the function that writes. They keep rbx and r12.
+type checkCode struct{ first, missing, write, end string }
+
+var checkLinux = checkCode{
+	write: "\tlea rsi, [rel vr_cpu_text%d]\n\tmov edx, %d\n\tcall vr_cpu_write\n",
+	end: `	mov eax, 231 // exit_group
+	mov edi, 2
+	syscall
+	ud2
+vr_cpu_write: // rdx bytes at rsi, to the standard error output
+	mov eax, 1
+	mov edi, 2
+	syscall
+	ret
+`,
+}
+
+var checkWindows = checkCode{
+	first: "\tand rsp, -16\n\tsub rsp, 32 // the room of the functions that are called\n",
+	missing: `	mov ecx, -12 // STD_ERROR_HANDLE
+	call GetStdHandle
+	mov rsi, rax
+`,
+	write: "\tlea rdx, [rel vr_cpu_text%d]\n\tmov r8d, %d\n\tcall vr_cpu_write\n",
+	end: `	mov ecx, 2
+	call ExitProcess
+	ud2
+vr_cpu_write: // r8 bytes at rdx, to the handle in rsi
+	sub rsp, 56
+	mov rcx, rsi
+	lea r9, [rsp + 48] // how many were written
+	mov qword [rsp + 32], 0
+	call WriteFile
+	add rsp, 56
+	ret
+`,
+}
+
 // startCode writes the function startChecked.
-func startCode(src *strings.Builder, need cpu.Features, entry string) {
+func startCode(src *strings.Builder, need cpu.Features, entry string, code checkCode) {
 	texts := []string{"this program needs a processor with ", ", ", "\n"}
 	fmt.Fprintf(src, `
 %s:
-	call %s
+%s	call %s
 	not eax
 	and eax, %d
 	jne .missing
 	jmp %s
 .missing:
 	mov ebx, eax
-	xor r12d, r12d // whether a name is written
-`, startChecked, walk.FeaturesFunc, uint32(need), entry)
-	write := func(n int) {
-		fmt.Fprintf(src, "\tlea rsi, [rel vr_cpu_text%d]\n\tmov edx, %d\n\tcall vr_cpu_write\n", n, len(texts[n]))
-	}
+%s	xor r12d, r12d // whether a name is written
+`, startChecked, code.first, walk.FeaturesFunc, uint32(need), entry, code.missing)
+	write := func(n int) { fmt.Fprintf(src, code.write, n, len(texts[n])) }
 	write(0)
 	for i, name := range need.Names() {
 		bit, _ := cpu.Parse(name)
@@ -134,17 +177,7 @@ func startCode(src *strings.Builder, need cpu.Features, entry string) {
 		fmt.Fprintf(src, ".has%d:\n", i)
 	}
 	write(2)
-	src.WriteString(`	mov eax, 231 // exit_group
-	mov edi, 2
-	syscall
-	ud2
-vr_cpu_write: // rdx bytes at rsi, to the standard error output
-	mov eax, 1
-	mov edi, 2
-	syscall
-	ret
-.rodata
-`)
+	src.WriteString(code.end + ".rodata\n")
 	for i, text := range texts {
 		fmt.Fprintf(src, "vr_cpu_text%d: .ascii %q\n", i, text)
 	}
@@ -172,6 +205,11 @@ func (l *linker) addFeatures(p *lower.Program, objects Objects, need cpu.Feature
 	case need == 0:
 		o, err = cpuObject(0, "", l.windows)
 	default:
+		if l.windows {
+			for _, name := range []string{"ExitProcess", "GetStdHandle", "WriteFile"} {
+				l.imported("kernel32.dll", name)
+			}
+		}
 		o, err = cpuObject(need, entry, l.windows)
 		entry = startChecked
 	}

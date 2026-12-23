@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"debug/pe"
 	"fmt"
 	"os"
@@ -256,6 +257,59 @@ func TestWindowsAssembly(t *testing.T) {
 	}
 	_, err = writeAssembly(filepath.Join(t.TempDir(), "none"), []*asm.Object{object}, true)
 	wantError(t, err, obj.TagObjectWriteFailed, "writeAssembly->writeObjectFile->WriteFile->Output.create.ObjectWriteFailed")
+}
+
+// TestNativeWindows builds programs for Windows on a machine without any other tool: twice the same bytes, for the console, with
+// the functions of the system and with room for the stack. One with C, and one for which -layer libc asks, needs a C compiler.
+// covers native: VR-3449 VR-3452 VR-3453 VR-3455
+func TestNativeWindows(t *testing.T) {
+	t.Setenv("PATH", "")
+	t.Setenv("CC", "")
+	build := func(dir, layer string) ([]byte, error) {
+		output := filepath.Join(t.TempDir(), "app.exe")
+		opts := Options{Dir: "../../testdata/" + dir, Output: output, Target: windowsTarget, Backend: BackendNative, Keep: filepath.Join(t.TempDir(), "kept")}
+		opts.Loader.Layer = layer
+		res, err := Build(opts)
+		if err != nil {
+			return nil, err
+		}
+		if res.Diags.Len() > 0 {
+			t.Fatalf("%s: %s", dir, diagnostics(t, res.Set, res.Diags))
+		}
+		symbols, err := os.ReadFile(filepath.Join(opts.Keep, "symbols.txt"))
+		if err != nil || !strings.Contains(string(symbols), " "+windowsEntry+"\n") {
+			t.Errorf("%s: -keep has %d bytes of symbols (%v)", dir, len(symbols), err)
+		}
+		data, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data, nil
+	}
+	for _, dir := range []string{"run/3.4-hello", "run/9.2-threads", "e2e/windows/asm"} {
+		data, err := build(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again, err := build(dir, ""); err != nil || !slices.Equal(again, data) {
+			t.Errorf("%s: the second build has other bytes (%v)", dir, err)
+		}
+		f, err := pe.NewFile(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h := f.OptionalHeader.(*pe.OptionalHeader64); h.SizeOfStackReserve != windowsStack || h.Subsystem != 3 {
+			t.Errorf("%s: %d bytes for the stack, the subsystem %d", dir, h.SizeOfStackReserve, h.Subsystem)
+		}
+		names, err := f.ImportedSymbols()
+		if err != nil || !slices.Contains(names, "WriteFile:kernel32.dll") || !slices.Contains(names, "GetCommandLineW:kernel32.dll") {
+			t.Errorf("%s: the functions of the system are %v (%v)", dir, names, err)
+		}
+	}
+	for _, tt := range []struct{ dir, layer string }{{"run/49.2-c-parameters", ""}, {"run/3.4-hello", LayerLibc}} {
+		_, err := build(tt.dir, tt.layer)
+		wantError(t, err, TagCCNotFound, "Build->Options.compiler->Options.windowsCompiler.CCNotFound")
+	}
 }
 
 // windowsStructs are the structs of the runtime that Windows reads or writes, as kernelStructs. With a ~ in front of its
