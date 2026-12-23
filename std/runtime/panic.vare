@@ -82,10 +82,7 @@ func newPanic(kind PanicKind, message string) *Panic {
 // raise calls the handler with the panic p, which the statement with the number place
 // began: 0 when the runtime found the mistake. It does not return.
 func raise(p *Panic, place int) {
-	c := currentContext()
-	if c != nil {
-		panicContext = *c
-	}
+	panicContext = *currentContext()
 	p.route = panicContext.Route
 	if hasHandler() {
 		panicContext.Allocator = &refuses
@@ -104,7 +101,7 @@ func raise(p *Panic, place int) {
 //
 // vet:borrow route
 func panicPlace(place int, route *Frame) (file string, line int) {
-	if place > 0 && place <= placeCount() {
+	if place > 0 {
 		site := (*CallSite)(unsafe.Add(placePositions(), uintptr(place-1)*unsafe.Sizeof(CallSite{})))
 		return site.File, site.Line
 	}
@@ -114,12 +111,10 @@ func panicPlace(place int, route *Frame) (file string, line int) {
 	return "", 0
 }
 
-// placeCount returns how many entries the table of the places of the panics has, and
-// placePositions the address of the first, a CallSite: the statement with the number n
-// has the entry n-1. The compiler writes both bodies (internal/lower, handler.go) in a
-// program with a handler of its own. The bodies here are those of every other one.
-func placeCount() int { return 0 }
-
+// placePositions returns the address of the first entry of the table of the places of
+// the panics, a CallSite: the statement with the number n has the entry n-1. The
+// compiler writes the body (internal/lower, handler.go) in a program with a handler of
+// its own. The body here is that of every other one.
 func placePositions() unsafe.Pointer { return nil }
 
 // A refusing is the allocator of the handler: it has no memory.
@@ -200,8 +195,6 @@ func checkMessage(kind PanicKind) string {
 		return "slice bounds out of range"
 	case PanicShift:
 		return "negative shift amount"
-	case PanicUnreachable:
-		return "the program is at a place that it cannot get to (a mistake of the compiler)"
 	case PanicNilInterface:
 		return "call of a method of a nil interface value"
 	case PanicNilFunc:
@@ -209,7 +202,8 @@ func checkMessage(kind PanicKind) string {
 	case PanicNilPointer:
 		return "nil pointer"
 	}
-	return "unknown check"
+	// PanicUnreachable, the one that is left.
+	return "the program is at a place that it cannot get to (a mistake of the compiler)"
 }
 
 // Text writes the two lines that a program without a handler of its own prints for the
@@ -333,11 +327,9 @@ func (w *panicWriter) text(s string) {
 	}
 }
 
-// flush writes what was collected.
+// flush writes what was collected, which is something: the text of a panic is not empty.
 func (w *panicWriter) flush() {
-	if w.n > 0 {
-		osWrite(w.fd, unsafe.Pointer(&w.buf[0]), w.n)
-	}
+	osWrite(w.fd, unsafe.Pointer(&w.buf[0]), w.n)
 	w.n = 0
 }
 

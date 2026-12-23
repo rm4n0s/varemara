@@ -1,0 +1,28 @@
+// Package leftout is run with -evidence-limit 3: an error whose records were left out, since the same ones are in the
+// stream, leaves one function more when the limit is reached.
+package leftout
+
+import "testing"
+
+func broken() cant Broken { fail Broken("broken") }
+
+func inner() cant Inner { fail Inner("inner") }
+
+// outer passes the error of inner on, and makes another one in between.
+func outer() cant {
+	defer func() {
+		if err := broken(); err != nil {
+			free(err)
+		}
+	}()
+	try inner()
+}
+
+// TestTwice has "fail" and "exit" of Inner and "fail" of Broken in the stream the first time, and nothing the second time.
+func TestTwice(t *testing.T) {
+	for range 2 {
+		if err := outer(); err != nil {
+			free(err)
+		}
+	}
+}

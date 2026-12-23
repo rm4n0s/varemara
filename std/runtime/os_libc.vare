@@ -54,8 +54,8 @@ func osWrite(fd int32, p unsafe.Pointer, n int) {
 // osExit ends the program with the exit code given, after the profile of the
 // counters of statements (cover_hosted.vare). It does not return.
 func osExit(code int32) {
-	coverEnd()
 	sayStack()
+	coverEnd()
 	exit(code)
 	abort()
 }
@@ -69,8 +69,8 @@ func exitNow(code int32)
 // the program so (SPEC §7): the program stops where it is, and writes no more
 // than the profile of the counters of statements (cover_hosted.vare).
 func osExitNow(code int32) {
-	coverEnd()
 	sayStack()
+	coverEnd()
 	exitNow(code)
 	abort()
 }

@@ -138,9 +138,7 @@ func evidenceWas(h uint64) bool {
 	if evidence.seen == nil {
 		return false
 	}
-	if h == 0 {
-		h = 1 // 0 is a free place
-	}
+	h |= 1 // 0 is a free place
 	if evidence.seenN >= evidenceSeen/4*3 {
 		memZero(evidence.seen, evidenceSeen*8)
 		evidence.seenN = 0
@@ -280,11 +278,12 @@ func evidenceOfGroup(e error, run *TestRun) bool {
 			continue
 		}
 		evidence.gone[i].rec = nil
-		if evidenceRoom(evidenceErrorSize(e, 0)) && evidenceCount() {
+		// The channel is open: only then is a group left out. So there is room.
+		if evidenceCount() {
 			evidenceHead(run, "fail")
 			evidenceError(e, 0)
 		}
-		if x.from >= 0 && evidenceRoom(evidenceErrorSize(e, x.from)) && evidenceCount() {
+		if x.from >= 0 && evidenceCount() {
 			evidenceHead(run, "exit")
 			evidenceError(e, x.from)
 		}
@@ -555,14 +554,11 @@ func evidenceExit(e error, frame unsafe.Pointer) {
 // vet:borrow rec
 // vet:borrow fr
 func evidenceBelow(rec *ErrorRecord, fr *Frame, k int) bool {
-	if k == 0 || rec.NSteps < k {
+	if rec.NSteps < k {
 		return false
 	}
 	route := currentContext().Route
-	n := routeLen(route)
-	if n < k {
-		return false
-	}
+	n := routeLen(route) // not below k: a block of resume that the function returns from is left
 	here := (*Step)(osAlloc(uintptr(n)*unsafe.Sizeof(Step{}), unsafe.Alignof(Step{})))
 	if here == nil {
 		return false
@@ -713,15 +709,12 @@ func EvidenceGrow(site *Site, leaf unsafe.Pointer) {
 	if root < 0 {
 		root = 0
 	}
-	steps := (*Step)(nil)
-	if n > 0 {
-		steps = (*Step)(osAlloc(uintptr(n)*unsafe.Sizeof(Step{}), unsafe.Alignof(Step{})))
-		if steps == nil {
-			return
-		}
-		view := sliceHeader{data: unsafe.Pointer(steps), len: n, cap: n}
-		routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&view)))
+	steps := (*Step)(osAlloc(uintptr(n)*unsafe.Sizeof(Step{}), unsafe.Alignof(Step{})))
+	if steps == nil {
+		return
 	}
+	view := sliceHeader{data: unsafe.Pointer(steps), len: n, cap: n}
+	routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&view)))
 	evidenceLock()
 	evidenceGroupEnd()
 	size := len(site.Tag.Pkg) + len(site.Tag.Func) + len(site.Tag.Name) + len(site.File) + 64
@@ -746,9 +739,7 @@ func EvidenceGrow(site *Site, leaf unsafe.Pointer) {
 		evidenceText("\n")
 	}
 	evidenceUnlock()
-	if steps != nil {
-		osFree(unsafe.Pointer(steps))
-	}
+	osFree(unsafe.Pointer(steps))
 }
 
 // EvidenceCopy is what destiny calls, in a program with evidence, when a
@@ -887,7 +878,7 @@ func EvidenceQuery() unsafe.Pointer {
 	p := uintptr(unsafe.Pointer(currentContext().Caller))
 	first := uintptr(evidenceSites())
 	size := unsafe.Sizeof(EvidenceSite{})
-	if first == 0 || p < first || p >= first+uintptr(evidenceSiteCount())*size || (p-first)%size != 0 {
+	if first == 0 || p < first || p >= first+uintptr(evidenceSiteCount())*size {
 		return nil
 	}
 	return unsafe.Pointer(p)
@@ -953,6 +944,7 @@ func EvidenceClose() {
 		evidenceFlush()
 	}
 	evidence.closed = true
+	evidence.broken = true // a stream that is opened only after this has no head
 	// Only the lock's holder looks into a run, and only before the close.
 	for run := evidence.runs; run != nil; {
 		next := run.next
@@ -1035,19 +1027,10 @@ func evidenceText(s string) {
 	}
 }
 
-// evidenceInt puts v in base 10 into the buffer.
+// evidenceInt puts v, which is not negative, in base 10 into the buffer.
 func evidenceInt(v int) {
 	var digits [21]byte
-	neg := v < 0
-	u := uint64(v)
-	if neg {
-		u = uint64(-v)
-	}
-	i := formatUint(&digits, u)
-	if neg {
-		i--
-		digits[i] = '-'
-	}
+	i := formatUint(&digits, uint64(v))
 	evidenceText(unsafe.String(&digits[i], 21-i))
 }
 

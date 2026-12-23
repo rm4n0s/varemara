@@ -1,0 +1,301 @@
+// The calls of the system that the packages os, net, os/exec, os/signal and
+// runtime/pprof are written over, with what those packages never give them (SPEC §22.8,
+// step 31.9): nothing to read or write, descriptors that are not open, names that are
+// too long, and signals that nobody asked for.
+
+package runtime_test
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+func TestNothingToRead(t *testing.T) {
+	const closed = -1
+	for _, c := range []struct {
+		name string
+		call func() (int, int)
+	}{
+		{"FileRead", func() (int, int) { return runtime.FileRead(closed, nil) }},
+		{"FileWrite", func() (int, int) { return runtime.FileWrite(closed, nil) }},
+		{"FileReadAt", func() (int, int) { return runtime.FileReadAt(closed, nil, 0) }},
+		{"FileWriteAt", func() (int, int) { return runtime.FileWriteAt(closed, nil, 0) }},
+		{"PipeWrite", func() (int, int) { return runtime.PipeWrite(closed, nil) }},
+	} {
+		if n, e := c.call(); n != 0 || e != 0 {
+			t.Errorf("%s of nothing: %d, %d", c.name, n, e)
+		}
+	}
+	if _, e := runtime.Getcwd(nil); e != runtime.ERANGE {
+		t.Errorf("Getcwd into nothing: %d", e)
+	}
+	if _, e := runtime.DirRead(closed, nil); e != runtime.EINVAL {
+		t.Errorf("DirRead into nothing: %d", e)
+	}
+	if _, e := runtime.Poll(nil, 0); e != runtime.EINVAL {
+		t.Errorf("Poll of nothing: %d", e)
+	}
+	var few [2]byte
+	if n, e := runtime.Hostname(few[:]); n == 0 || e != 0 {
+		t.Errorf("Hostname into two bytes: %d, %d", n, e)
+	}
+	if n, e := runtime.PipeWrite(closed, few[:]); n != 0 || e != runtime.EBADF {
+		t.Errorf("PipeWrite to no descriptor: %d, %d", n, e)
+	}
+	runtime.Sleep(0)
+	runtime.Sleep(-5)
+	var word uint32
+	runtime.WaitFor(&word, 0, 0)
+	// The word has changed already, and the end of the wait is in another second.
+	word = 1
+	runtime.WaitFor(&word, 0, 999999999)
+}
+
+func TestNoChild(t *testing.T) {
+	if _, e := runtime.ProcessWait(1<<30, nil); e != runtime.ECHILD {
+		t.Errorf("a process that is no child: %d", e)
+	}
+	if e := runtime.ProcessAwait(1 << 30); e != runtime.ECHILD {
+		t.Errorf("a process that is no child: %d", e)
+	}
+}
+
+func TestAddresses(t *testing.T) {
+	var a runtime.SockAddr
+	var buf [108]byte
+	if n := a.Unix(&buf); n != 0 {
+		t.Errorf("no address has a path of %d bytes", n)
+	}
+	a.SetUnix("x")
+	raw := (*[112]byte)(unsafe.Pointer(&a.Raw()[0]))
+	for i := 2; i < len(raw); i++ {
+		raw[i] = 'p'
+	}
+	for _, size := range []uint32{110, 112} {
+		a.Len = size
+		if n := a.Unix(&buf); n != 108 || buf[107] != 'p' {
+			t.Errorf("a path without a zero, %d bytes: %d", int(size), n)
+		}
+	}
+	raw[2] = 0
+	a.Len = 3
+	if n := a.Unix(&buf); n != 0 {
+		t.Errorf("the name of one zero: %d", n)
+	}
+	a.Len = 5
+	if n := a.Unix(&buf); n != 3 || buf[0] != '@' {
+		t.Errorf("a name that is in no directory: %d, %q", n, buf[:3])
+	}
+}
+
+func TestMessages(t *testing.T) {
+	fd, e := runtime.Socket(runtime.AF_INET, runtime.SOCK_DGRAM, 0)
+	if e != 0 {
+		t.Fatalf("a socket: %d", e)
+	}
+	defer runtime.FileClose(fd)
+	var here runtime.SockAddr
+	here.SetInet4([4]byte{127, 0, 0, 1}, 0)
+	if e := runtime.Bind(fd, &here); e != 0 {
+		t.Fatalf("bind: %d", e)
+	}
+	runtime.Getsockname(fd, &here)
+	// A message of no parts, and its receipt without a buffer and without an address.
+	if n, e := runtime.Sendmsg(fd, nil, nil, &here); n != 0 || e != 0 {
+		t.Errorf("a message of nothing: %d, %d", n, e)
+	}
+	if n, oobn, _, e := runtime.Recvmsg(fd, nil, nil, nil, 0); n != 0 || oobn != 0 || e != 0 {
+		t.Errorf("the message of nothing: %d, %d, %d", n, oobn, e)
+	}
+	if _, _, _, e := runtime.Recvmsg(-1, nil, nil, nil, 0); e != runtime.EBADF {
+		t.Errorf("a message of no descriptor: %d", e)
+	}
+	if e := runtime.SetNonblock(-1, true); e != runtime.EBADF {
+		t.Errorf("no descriptor that does not block: %d", e)
+	}
+	// Without the flag a receipt would wait for ever; setting it twice changes nothing.
+	for _, on := range []bool{true, true, false, false, true} {
+		if e := runtime.SetNonblock(fd, on); e != 0 {
+			t.Errorf("SetNonblock %t: %d", on, e)
+		}
+	}
+	if _, _, _, e := runtime.Recvmsg(fd, nil, nil, nil, 0); e != runtime.EAGAIN {
+		t.Errorf("a receipt that does not wait: %d", e)
+	}
+	// The interface with the number 1 is the one of the machine itself.
+	var name [16]byte
+	n, e := runtime.InterfaceName(fd, 1, &name)
+	if e != 0 || n == 0 {
+		t.Fatalf("the name of an interface: %d, %d", n, e)
+	}
+	if index, e := runtime.InterfaceIndex(fd, unsafe.String(&name[0], n)); index != 1 || e != 0 {
+		t.Errorf("the number of an interface: %d, %d", index, e)
+	}
+	if _, e := runtime.InterfaceIndex(fd, "a name that is longer"); e != runtime.EINVAL {
+		t.Errorf("a name that no interface has: %d", e)
+	}
+	if _, e := runtime.InterfaceName(fd, 1<<30, &name); e == 0 {
+		t.Error("the name of no interface")
+	}
+}
+
+func TestProfileMisuse(t *testing.T) {
+	if runtime.ProfileStop() || runtime.ProfileSamples() != nil || runtime.ProfileLost() != 0 || runtime.ProfileHz() != 0 || runtime.ProfileFuncs() != nil {
+		t.Error("a profile that was not started has something")
+	}
+	runtime.ProfileFree()
+	h := unsafe.FuncAddr(handler)
+	for _, tt := range []struct {
+		hz, words int
+		handler   unsafe.Pointer
+	}{{0, 4096, h}, {1001, 4096, h}, {100, 4095, h}, {100, 4096, nil}} {
+		if e := runtime.ProfileStart(tt.hz, tt.handler, tt.words); e != runtime.ProfileBadArg {
+			t.Errorf("a profile of %d Hz and %d words: %d", tt.hz, tt.words, e)
+		}
+	}
+	// A signal that comes when no profile runs.
+	var uc [32]uintptr
+	runtime.ProfileNote(unsafe.Pointer(&uc))
+	if e := runtime.ProfileStart(1, h, 4096); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	if !runtime.ProfileStop() || runtime.ProfileStop() {
+		t.Error("a profile is stopped once")
+	}
+	runtime.ProfileFree()
+}
+
+// A walk through code that begins almost as a function does, and through memory that
+// cannot be read.
+func TestProfileWalkUnreadable(t *testing.T) {
+	var codes = [...][16]byte{
+		{0xf3, 0x90},
+		{0xf3, 0x0f, 0x90},
+		{0xf3, 0x0f, 0x1e, 0xfb},
+		{0x55, 0x49, 0x90},
+		{0x55, 0x49, 0x89, 0x90},
+		{0x55, 0x48, 0x89, 0xe5, 0x90, 0x90, 0xc9, 0xc3, 0x5d},
+		{0x55, 0x49, 0x89, 0xe3, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xe5, 0xe0},
+	}
+	const wide = 6
+	funcs := make([]runtime.ProfileFunc, len(codes))
+	defer free(funcs)
+	for i := range funcs {
+		funcs[i] = runtime.ProfileFunc{Addr: unsafe.Pointer(&codes[i]), Name: "f"}
+	}
+	start := func(i int) uintptr { return uintptr(unsafe.Pointer(&codes[i])) }
+	const nowhere = 8
+	for i := range codes {
+		for _, off := range []uintptr{0, 1, 5, 7, 8, 12} {
+			s := state{pc: start(i) + off, rbp: nowhere, rsp: nowhere, r11: nowhere}
+			if got := s.walk(t, funcs); got[0] != 1 {
+				t.Errorf("function %d at %d, a stack that is not there: %d frames", i, int(off), got[0])
+			}
+		}
+	}
+	// Code below the first function of the table, and no table at all.
+	var stack [6]uintptr
+	at := func(i int) uintptr { return uintptr(unsafe.Pointer(&stack[i])) }
+	stack[0], stack[1] = nowhere, 4 // an address that no code has
+	for _, table := range [][]runtime.ProfileFunc{funcs, nil} {
+		for _, rsp := range []uintptr{nowhere, at(0)} {
+			s := state{pc: 4096, rbp: at(0), rsp: rsp}
+			if got := s.walk(t, table); got[0] != 1 {
+				t.Errorf("code below every function: %d frames", got[0])
+			}
+		}
+	}
+	// A wide function whose frame has the old stack pointer, and nothing there; then one that
+	// has none.
+	stack[1] = nowhere
+	s := state{pc: start(wide) + 15, rbp: at(2), rsp: at(0), r11: nowhere}
+	if got := s.walk(t, funcs); got[0] != 1 {
+		t.Errorf("a wide function in its prologue: %d frames", got[0])
+	}
+	inner := state{pc: start(5) + 5, rbp: at(2), rsp: at(0)}
+	stack[2], stack[3] = at(2), start(wide)+15
+	if got := inner.walk(t, funcs); got[0] != 2 {
+		t.Errorf("a wide caller: %d frames", got[0])
+	}
+	stack[2] = nowhere
+	if got := inner.walk(t, funcs); got[0] != 2 {
+		t.Errorf("a wide caller whose frame is not there: %d frames", got[0])
+	}
+}
+
+//vare:export vr_test_signal_handler
+func noteSignal(sig int32, info, ucontext unsafe.Pointer) { runtime.SignalNote(int(sig)) }
+
+// The signals that the test uses do nothing to a program that has no handler for them:
+// SIGWINCH and SIGURG.
+const (
+	sigWinch = 28
+	sigUrg   = 23
+	sigProf  = 27
+)
+
+func TestSignalMisuse(t *testing.T) {
+	const most = runtime.SignalCount
+	for _, s := range []int{-1, 0, most, 9} {
+		if runtime.SignalNotifiable(s) || runtime.SignalIgnored(s) || runtime.SignalDisable(s) || runtime.SignalEnable(s, nil) != 0 {
+			t.Errorf("the signal %d is for no program", s)
+		}
+		runtime.SignalIgnore(s)
+	}
+	// No thread waits for signals: nothing is received, and there is nothing to close.
+	if s := runtime.SignalRecv(); s != -1 {
+		t.Errorf("a signal without a descriptor: %d", s)
+	}
+	runtime.SignalQuit()
+	runtime.SignalClose()
+	runtime.SignalWaitUntilIdle()
+	runtime.SignalNote(-1)
+	runtime.SignalNote(most)
+	if runtime.SignalDisable(sigUrg) {
+		t.Error("an action that was never changed")
+	}
+	// A signal that nobody wants goes to what the program did with it before: nothing.
+	runtime.SignalNote(sigWinch)
+	h := unsafe.FuncAddr(noteSignal)
+	if e := runtime.SignalEnable(sigWinch, h); e != 0 {
+		t.Fatalf("SignalEnable: %d", e)
+	}
+	// It is wanted, and nobody waits; the second one finds the first.
+	runtime.SignalNote(sigWinch)
+	runtime.SignalNote(sigWinch)
+	if e := runtime.SignalOpen(); e != 0 {
+		t.Fatalf("SignalOpen: %d", e)
+	}
+	runtime.SignalNote(sigWinch)
+	if s := runtime.SignalRecv(); s != sigWinch {
+		t.Errorf("the signal received is %d", s)
+	}
+	if !runtime.SignalDisable(sigWinch) {
+		t.Error("the action of the signal is given back")
+	}
+	runtime.SignalNote(sigWinch)
+	runtime.SignalQuit()
+	if s := runtime.SignalRecv(); s != -1 {
+		t.Errorf("a signal after the end: %d", s)
+	}
+	runtime.SignalClose()
+	// What the program did with the signal before is a handler: the signal is not sent again.
+	if e := runtime.ProfileStart(1, unsafe.FuncAddr(handler), 4096); e != 0 {
+		t.Fatalf("ProfileStart: %d", e)
+	}
+	runtime.SignalIgnore(sigProf)
+	if !runtime.SignalIgnored(sigProf) {
+		t.Error("a signal that the program ignores")
+	}
+	runtime.SignalNote(sigProf)
+	runtime.SignalDisable(sigProf)
+	runtime.ProfileFree()
+	// A signal that was ignored when the program started, as nohup does it, is gone.
+	runtime.SignalIgnore(runtime.SIGHUP)
+	runtime.SignalInit()
+	runtime.SignalNote(runtime.SIGHUP)
+	if !runtime.SignalIgnored(runtime.SIGHUP) {
+		t.Error("SIGHUP is not ignored")
+	}
+}

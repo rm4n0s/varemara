@@ -67,7 +67,7 @@ func rootIndex(c *Context, n int) int {
 			return n - 1 - inner
 		}
 		inner++
-		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First {
 			fr = fr.Parent // the name stands for the step of that frame
 			if fr == c.FateRoot {
 				return n - inner

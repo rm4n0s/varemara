@@ -1,0 +1,159 @@
+// Every way in which the runtime itself ends a program, each in a child of this program: no memory, sizes that nothing can have, and calls that it refuses.
+// covers: VR-0572 VR-0948 VR-0966 VR-0968
+package main
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+type big [1 << 40]byte
+
+// after has the first n of its requests answered by the heap, and refuses the others.
+func after(n int) mem.Failing { return mem.NewFailing(n, mem.Heap()) }
+
+func broken() cant Broken { fail Broken("broken") }
+
+func failed() error {
+	err := broken()
+	return err
+}
+
+type item struct {
+	name string
+	run  func()
+}
+
+// The numbers are variables, so that the compiler does not see what they do.
+var (
+	none     mem.Allocator
+	minusOne = -1
+	most     = int(^uint(0) >> 1)
+	noMap    map[string]int
+	noError  error
+	noPlace  place
+)
+
+func assign(m map[string]int) { m["a"] = 1 }
+
+func sized() map[string]int { return noMap }
+
+var cases = []item{
+	{"free without an allocator", func() {
+		p := new(int)
+		context.allocator = none
+		free(p)
+	}},
+	{"new without an allocator", func() { _ = new(int, none) }},
+	{"new without memory", func() {
+		a := after(0)
+		_ = new(int, &a)
+	}},
+	{"make of a length below zero", func() { _ = make([]int, minusOne) }},
+	{"make of a length that is too large", func() { _ = make([]int, most) }},
+	{"make of a capacity below the length", func() { _ = make([]int, 2, minusOne+2) }},
+	{"make of a capacity that is too large", func() { _ = make([]int, 2, most) }},
+	{"route without an allocator", func() { _ = failed().Route(none) }},
+	{"route without memory", func() {
+		a := after(0)
+		_ = failed().Trace(&a)
+	}},
+	{"append to more than the memory", func() {
+		var d [dynamic]big
+		runtime.GrowDynamic(unsafe.Pointer(&d), 1<<30, unsafe.Sizeof(big{}), 1)
+	}},
+	{"append to more than an int", func() {
+		var d [dynamic]struct{}
+		d = append(d, struct{}{})
+		runtime.GrowDynamic(unsafe.Pointer(&d), most, 0, 1)
+	}},
+	{"room for less than nothing", func() {
+		var d [dynamic]int
+		runtime.GrowDynamic(unsafe.Pointer(&d), minusOne, 8, 8)
+	}},
+	{"append without an allocator", func() {
+		context.allocator = none
+		var d [dynamic]int
+		d = append(d, 1)
+	}},
+	{"append without memory", func() {
+		a := after(0)
+		d := make([dynamic]int, &a)
+		d = append(d, 1)
+	}},
+	{"clone of a function without an allocator", func() {
+		n := minusOne
+		_ = clone(func() { println(n) }, none)
+	}},
+	{"clone of a function without memory", func() {
+		n := minusOne
+		a := after(0)
+		_ = clone(func() { println(n) }, &a)
+	}},
+	{"map with a size below zero", func() { _ = make(map[int]int, minusOne) }},
+	{"map with a size that is too large", func() { _ = make(map[int]int, most) }},
+	{"map without an allocator", func() { _ = make(map[int]int, none) }},
+	{"map without memory", func() {
+		a := after(0)
+		_ = make(map[int]int, &a)
+	}},
+	{"map without memory for its size", func() {
+		a := after(1)
+		_ = make(map[int]int, 100, &a)
+	}},
+	{"map without memory for an entry", func() {
+		a := after(1)
+		m := make(map[int]int, &a)
+		m[1] = 1
+	}},
+	{"entry of a nil map that is a parameter", func() { assign(noMap) }},
+	{"entry of a nil map that is a result", func() { sized()["a"] = 1 }},
+	{"here without an allocator", func() { _ = here(none) }},
+	{"here without memory", func() {
+		a := after(0)
+		_ = here(&a)
+	}},
+	{"resume of a nil place", func() {
+		resume noPlace {
+			println("not here")
+		}
+	}},
+	{"the message of a nil error", func() { println(noError.Message) }},
+	{"the steps of a nil error", func() { _ = noError.Route() }},
+	{"a message that is longer than the buffer", func() { panic(strings.Repeat("0123456789abcdef", 200)) }},
+}
+
+func main() {
+	if len(os.Args) > 1 {
+		for _, c := range cases {
+			if c.name == os.Args[1] {
+				c.run()
+			}
+		}
+		return
+	}
+	for _, c := range cases {
+		cmd := exec.Command(os.Args[0], c.name)
+		var out strings.Builder
+		cmd.Stderr = &out
+		if err := cmd.Run(); err == nil {
+			fmt.Println("no panic")
+		}
+		text := out.String()
+		fmt.Printf("%s: %d\n", c.name, cmd.ProcessState.ExitCode())
+		if len(text) > 400 {
+			fmt.Printf("%s ... %d bytes\n", text[:40], len(text))
+		} else {
+			fmt.Print(text)
+		}
+		cmd.Free()
+		out.Free()
+	}
+	// Every digit of an address.
+	println(unsafe.Pointer(uintptr(0x123456789abcdef0)))
+}

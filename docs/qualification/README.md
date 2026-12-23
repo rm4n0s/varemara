@@ -8,6 +8,7 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 | `open.tsv` | the rules in force that have no test yet for a backend that they need, each with the reason (SPEC §22.2) | by hand; `scripts/trace.sh` fails for a line whose rule has a test |
 | `TRACE.md` | each rule with the tests that cover it with the front end, the native backend and the C backend | `scripts/trace.sh` |
 | `coverage-floor.tsv` | the least share of the statements of each package of the compiler that the tests run, and of the statements, decisions and conditions of each package of the library that its tests reach (SPEC §22.3) | `scripts/coverage.sh -write-floors`, `scripts/coverage-std.sh -write-floors` |
+| `uncovered.tsv` | every statement, decision, case and condition of the package `runtime` that no test covers, each with the reason (SPEC §22.8) | `scripts/coverage-runtime.sh -write`; the reasons by hand |
 | `strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules SC-1 to SC-12 of strict C with the test or the flag that checks each, and the places where the C does not keep one, with the reasons (SPEC §22.11) | by hand; `TestStrictC` of `internal/e2e` and `scripts/strict-c.sh` compare them with the C |
 | `LOWERED.md` | the file format of the lowered form, which `-checked` leaves beside the program (SPEC §22.4) | by hand; `TestLoweredDocument` of `internal/lower` compares it with the writer |
 | `SHAPES-native.md`, `SHAPES-c.md` | every shape of code that the two backends write in the checked mode (SPEC §22.4) | by hand; `TestShapes` of `internal/native/amd64` and of `internal/cgen` compile each block of them |
@@ -77,9 +78,27 @@ The exit code is 1 when a package is below its floor or has none, and 2 when a t
 
 `scripts/coverage-std.sh [-root DIR] [-floor FILE] [-write-floors] [-runs N] [-keep DIR | -from DIR]` runs `varemara test -covermode mcdc ./...` in `std` (or `DIR`), with the compiler in `$VAREMARA` or one built from the repository and the flags of `$VAREMARA_TEST_FLAGS`, and prints for each package with tests its three shares and its floors. The exit codes are those of `scripts/coverage.sh`: 1 for a package below one of its floors or without them, 2 when a test failed; a package two points above a floor is named. The tests of some packages reach more or less from one run to the next (threads, time: ten packages did in the runs of step 27.11, among them `std/cancel` by four points and `std/internal/netfd` by two; QUESTIONS 1008), so `-runs N` runs them N times and takes the lowest share of each; `-write-floors` writes the shares as the floors, rounded down, a point lower, and lower by as many whole points more as the runs lay apart (rounded up), and never lowers a floor of the file. `-keep DIR` keeps the output of each run, `DIR/test-<n>.txt`, and `-from DIR` reads them again without running a test. The floors of step 27.11 come from the outputs of `-runs 3`, read again with `-from`. The numbers are what the tests reach, most of them ported from Go: no package was brought to a number.
 
+## `uncovered.tsv`: `scripts/coverage-runtime.sh`
+
+`file`, `line`, `column`, `what`, `never` or `sometimes`, `reason`, separated by a tab, after a line with these names, sorted by file, line and column: a line for each thing of `std/runtime` that the tests do not cover, with what `varemara cover -uncovered` says of it. `never`: no test can reach it, for the reason. `sometimes`: whether a run reaches it is a matter of time (two threads that meet, a signal that comes between two instructions), so it may be covered or not. "Not reached yet" is no reason. `TestUncovered` of `std` compares the places with the sources, so that a file that changes takes its lines along.
+
+`scripts/coverage-runtime.sh [-keep DIR] [-from DIR] [-jobs N] [-list FILE] [-write] [-only REGEXP] [WAY]...` builds every program of `testdata/run`, every package of tests of `std`, `testdata/vtest` and `testdata/coverage`, and the programs of `testdata/deny` with `-covermode mcdc -coverpkg runtime`, runs them, adds the profiles up and compares what is left with the list. The ways, all of them without an argument:
+
+| Way | What is built |
+|---|---|
+| `native` | the native backend, over the calls of Linux |
+| `libc` | the native backend, over the C library |
+| `gcc` | the C backend, with gcc |
+| `sanitize` | the C backend with the address sanitizer, for the code that is there for it alone |
+| `kernel` | a program without an operating system, with both backends, in the emulator |
+
+The programs of `testdata/deny` run under `testdata/deny/tool/deny.c`, which stops the program at chosen system calls and answers them with an error: so the ways on which the system has no memory, no descriptor or no thread are run. `testdata/coverage` has what only the runtime itself is tested with.
+
+The exit code is 1 when something is not covered and not listed, is listed as `never` and covered, has no reason (`?`), or is covered by one of `libc` and `gcc` alone and not listed as `sometimes`; 2 when a program did not build or a test failed, since the measure is then not whole. `-keep DIR` keeps the profiles, and a program whose profiles are there is not run again; `-from DIR` compares them and runs nothing; `-write` writes the list anew with the reasons that it has.
+
 ## The profile of a Varemara program: `-cover`
 
-A program built with `-cover` (`build`, `run`, `test`; SPEC §22.3) has a counter in front of every run of statements that are always executed together: in the packages of its own module, in the package under test with `test` (its `_test.vare` files not counted), and in the packages that `-coverpkg` names, separated by commas, those of the library too. The counters are added in the lowered form, so both backends count the same; a counter is added to by an atomic operation. When the program ends (its `main` returns, `os.Exit`, a panic), it writes the profile to the file that the variable `VAREMARA_COVER_FILE` of its environment names, and nowhere without it; `-coverprofile <file>` of `run` and `test` starts the program with that variable. A freestanding program writes nothing: see below.
+A program built with `-cover` (`build`, `run`, `test`; SPEC §22.3) has a counter in front of every run of statements that are always executed together: in the packages of its own module, in the package under test with `test` (its `_test.vare` files not counted), and in the packages that `-coverpkg` names, separated by commas, those of the library too. The counters are added in the lowered form, so both backends count the same; a counter is added to by an atomic operation. When the program ends (its `main` returns, `os.Exit`, a panic), it writes the profile to the file that the variable `VAREMARA_COVER_FILE` of its environment names, and nowhere without it (`%p` in the name stands for the number of the process); `-coverprofile <file>` of `run` and `test` starts the program with that variable. A freestanding program writes nothing: see below.
 
 The profile is text. Its first line is `mode: statement`; then comes a line for each counter, sorted by file, line and column, with no time and nothing else:
 

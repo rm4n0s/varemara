@@ -22,13 +22,13 @@
 ../../../testdata/run/6.4-panic-assert 220 c462f10957fdd292c41d3e8744729ec99973f6250b8babd6177448328b439992
 ../../../testdata/run/6.4-shared 442 087736dda00fca13818009c3741a2bfa1cf94841af0c4c635fff1048ce5e32d3
 ../../../testdata/run/7.1-panic-init 141 8d9125360b03ab891d96a7f6348d80775bf4a2f99d430c792e620b433f227502
-../../../testdata/run/7.2-packages 583 1933ea12ac459c71258bebc26545108ed2bcd84de32916802681a50ffad7db85
-../../../testdata/run/7.3-packages 644 3553e2a60482a625150c6ec87db729d0acf9c436295d72864ad664ed949e453d
-../../../testdata/run/7.4-route 1257 5cf76212ce0eae5b0f937b76b185a510d47b12ae6bb0a4b59df74028ea3ecd0a
-../../../testdata/run/7.4-trace 556 1e93af0d38e18ec667c67bedafd7fdcc122736f1c028cb8fccafe40562cfaad6
-../../../testdata/run/7.6-routes 1178 6758f37aaf968b9cbc1c8e4a9e2c31b69eead89ff2f74c0112d858caaecdb79a
-../../../testdata/run/7.7-accepted 1320 84b9eb142e22c227e0c47a3d4bc5cac07743790aa0e68e18a03250e1feebf5c8
-../../../testdata/run/7.8-packages 802 9939539730ca9042a2fa21f9a54734e4d6f5a2f4e36d498b5640b68be8c4b9ab
+../../../testdata/run/7.2-packages 583 5d7d78c7cb951b3e2b47e2a59597d6c03eeae5e2892a84c138c0d633ae2b09ca
+../../../testdata/run/7.3-packages 644 6e26787c268a3423836aea1d026fb6471e56a30d978f56b28616f4d727782c44
+../../../testdata/run/7.4-route 1257 4d84a1a0f9567e6aa2af3a423ccd0eb7ab60457e9fef46671fc7035176bea82e
+../../../testdata/run/7.4-trace 556 d671e5c396fdfa728d57c8b7fea5296de17840ebcb78c290130e43b23909d179
+../../../testdata/run/7.6-routes 1178 e9b1ecef30468243ffb4c090737c2d291a6b8b6b80d5add199e1fa3a992d98ed
+../../../testdata/run/7.7-accepted 1320 daa01c0bc913b2ecaf18c9aefe1bb44c19ec7d96172c9b19a8c4e92737ff339c
+../../../testdata/run/7.8-packages 802 3a5263dddefd7534e65df8a0f79b89ffce131527d79c375df7e7362ef43cd1dc
 
 testdata/programs/routes 9 0ef49db6b16f8721d18eabb614ec10141ff423591b867b2816b837eb2a118f1f
 testdata/programs/methods 4 32f944dbf9d3d9805a71b619fa73f8bf67110f85a04f9947b906c211d1b19956
@@ -42,11 +42,8 @@ testdata/programs/methods 4 32f944dbf9d3d9805a71b619fa73f8bf67110f85a04f9947b906
 ../../../testdata/errors/38.4-forwarding-routes.vare 3 39496517a45a45f8c0455934ae31f6d8a524b6ea6fa6d0dc56a2d0eef625dc99
 ../../../testdata/run/38.4-forwarding-routes 189 cdb23d854d215644e5258ef83c6ed476e33eff703a839b3fc756f616cf85167f
 ../../../testdata/run/7.6-challenge 176 ff29fe6a124d62d4ed3ba932c125917febb08af7cc643c3ba05a6af1a9df9736
-../../../testdata/run/9.1-events 567 45adda05ac892e2b2088104378cd45687fa58483c071f3e35649985a305048ca
-../../../testdata/run/9.1-resume 878 0cfbe6b555bf28067ef3d90bbff20c21ff23a92976f08eacef74bd6fd2628d1b
-../../../testdata/run/38.2-anon-routes 466 53fb895ebec2a7c567c6e9563e920c93828ba8ebf41b3309f491510b22f24b62
-../../../testdata/run/38.2-promoted-routes 791 0474bea4b2856932a69a35dedbc97a2d5d43dfbd9b085cf8f3c51b3c0f4bd1af
+../../../testdata/run/9.1-events 567 dbb2844f1d83d34c8522f798ac3df447db48f690989eee6609b62d2d9ccf2d7a
+../../../testdata/run/9.1-resume 878 c3ca7c7479ae9a6d47c51442fc75e840b15aa8aaace5db53bf57f1bef32053d2
+../../../testdata/run/38.2-anon-routes 466 96a2773acba875ba4c89dcce43510073d48bde86eb4a1312de86c89470c4e6a6
+../../../testdata/run/38.2-promoted-routes 791 a87ff2a0772a7282abf4b1a0fff58293333441ff5a86a54970d8e0ce860ebafb
 ../../../testdata/run/14.6-interface-value 126 8428ae9002fba6147ad11cab4ffbc45cf5e73f60c6a279ff0b7a34ac2fcfc34a
-
-
-

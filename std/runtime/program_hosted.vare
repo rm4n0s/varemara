@@ -14,13 +14,10 @@ func NumArgs() int { return int(argc) }
 // that the system gave it: the name of the program for 0, and "" for an
 // argument that it does not have.
 func Arg(i int) string {
-	if i < 0 || i >= int(argc) || argv == nil {
+	if i < 0 || i >= int(argc) {
 		return ""
 	}
 	p := *(**byte)(unsafe.Add(argv, uintptr(i)*unsafe.Sizeof(argv)))
-	if p == nil {
-		return ""
-	}
 	n := 0
 	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
 		n++

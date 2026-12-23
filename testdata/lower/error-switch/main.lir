@@ -56,7 +56,7 @@ func main_which(ctx *Context, err ptr, r String) int64 {
 			}
 		}
 		if (t != nil) {
-			t_2 = call runtime_errHasRoute(ctx, t, @str_36)
+			t_2 = call runtime_errHasRoute(ctx, t, @str_35)
 			if t_2 {
 				sel = 2
 				break L1
@@ -70,7 +70,7 @@ func main_which(ctx *Context, err ptr, r String) int64 {
 			}
 		}
 		if (t != nil) {
-			t_4 = call runtime_errHasRoute(ctx, t, @str_37)
+			t_4 = call runtime_errHasRoute(ctx, t, @str_36)
 			if t_4 {
 				sel = 3
 				break L1

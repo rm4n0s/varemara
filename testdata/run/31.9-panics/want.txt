@@ -1,0 +1,90 @@
+free without an allocator: 2
+panic: free without an allocator: the allocator is nil
+route: main->init.func1
+new without an allocator: 2
+panic: out of memory: the allocator is nil
+route: main->init.func2
+new without memory: 2
+panic: out of memory
+route: main->init.func3
+make of a length below zero: 2
+panic: make: length -1 out of range
+route: main->init.func4
+make of a length that is too large: 2
+panic: make: length 9223372036854775807 out of range
+route: main->init.func5
+make of a capacity below the length: 2
+panic: make: capacity 1 out of range
+route: main->init.func6
+make of a capacity that is too large: 2
+panic: make: capacity 9223372036854775807 out of range
+route: main->init.func7
+route without an allocator: 2
+panic: out of memory: the allocator is nil
+route: main->init.func8
+route without memory: 2
+panic: out of memory
+route: main->init.func9
+append to more than the memory: 2
+panic: append: more elements than memory can hold
+route: main->init.func10
+append to more than an int: 2
+panic: append: more elements than memory can hold
+route: main->init.func11
+room for less than nothing: 2
+panic: GrowDynamic: a negative number of elements
+route: main->init.func12
+append without an allocator: 2
+panic: out of memory: the allocator is nil
+route: main->init.func13
+append without memory: 2
+panic: out of memory
+route: main->init.func14
+clone of a function without an allocator: 2
+panic: out of memory: the allocator is nil
+route: main->init.func15
+clone of a function without memory: 2
+panic: out of memory
+route: main->init.func17
+map with a size below zero: 2
+panic: make: size -1 out of range
+route: main->init.func19
+map with a size that is too large: 2
+panic: map: more entries than a map can hold
+route: main->init.func20
+map without an allocator: 2
+panic: out of memory: the allocator is nil
+route: main->init.func21
+map without memory: 2
+panic: out of memory
+route: main->init.func22
+map without memory for its size: 2
+panic: out of memory
+route: main->init.func23
+map without memory for an entry: 2
+panic: out of memory
+route: main->init.func24
+entry of a nil map that is a parameter: 2
+panic: assignment to entry in nil map
+route: main->init.func25->assign
+entry of a nil map that is a result: 2
+panic: assignment to an entry of a nil map that is not a variable
+route: main->init.func26
+here without an allocator: 2
+panic: out of memory: the allocator is nil
+route: main->init.func27
+here without memory: 2
+panic: out of memory
+route: main->init.func28
+resume of a nil place: 2
+panic: resume of a nil place
+route: main->init.func29
+the message of a nil error: 2
+panic: nil error
+route: main->init.func30
+the steps of a nil error: 2
+panic: nil error
+route: main->init.func31
+a message that is longer than the buffer: 2
+panic: 0123456789abcdef0123456789abcdef0 ... 3233 bytes
+0x123456789abcdef0

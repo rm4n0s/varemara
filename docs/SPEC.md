@@ -2245,7 +2245,7 @@ std/unicode/utf8/utf8.vare:431:9: condition 2 of 3 was not shown to decide alone
 |---|---|
 | `-cover` | `build`, `run` and `test`: count the statements that run <!--VR-1947--> |
 | `-covermode statement\|decision\|mcdc` | what is counted; each mode has the ones before it <!--VR-1948--> |
-| `-coverprofile <file>` | where a program writes its counts when it ends; `test` prints the shares either way <!--VR-1949--> |
+| `-coverprofile <file>` | where a program writes its counts when it ends; `%p` in the name stands for the number of the process, so that a program that starts itself writes a file for each; `test` prints the shares either way <!--VR-1949--> |
 | `-coverpkg <import paths>` | more packages that get counters, separated by commas, those of the library too (`-coverpkg runtime`); without it the packages of the program's own module get them, and with `test` the package under test <!--VR-3136--> |
 | `varemara cover [-uncovered] [-func] <file>...` | reads profiles, adds them up, and prints the shares or what is not covered <!--VR-1950 front--> |
 
@@ -2414,7 +2414,7 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
   - A tracking allocator is for the tests of a program: its notes are memory that it asks for while it gives some. A program with the profile that names `mem.NewTracking` has a diagnostic (SP-2), and `Tracking.Allocator` returns nil there.<!--VR-3255 front-->
 - **What the profile does not show:** that a loop ends, that an arena is large enough, that the numbers of `//vare:stack` are right, and that two threads do not use the same memory.<!--no rule-->
 
-**Coverage of the runtime.** The decisions and conditions of the package `runtime` are measured with `-covermode mcdc` (§22.3) over the test programs and the tests of the library, with both backends.<!--VR-2030 front--> Every one that no test covers stands in `uncovered.tsv` with its reason, such as a line that only another system than Linux reaches.<!--VR-2031 front--> The check fails for one that is not covered and not listed, and for one that is listed and covered.<!--VR-2032 front-->
+**Coverage of the runtime.** The decisions and conditions of the package `runtime` are measured with `-covermode mcdc` (§22.3) over the test programs and the tests of the library, with both backends and for each layer to the system: the calls of Linux, the C library, and none.<!--VR-2030 front--> Every one that no test covers stands in `uncovered.tsv` with its reason, such as a line that only another system than Linux reaches.<!--VR-2031 front--> The check fails for one that is not covered and not listed, and for one that is listed and covered.<!--VR-2032 front--> It fails too for one that only one of the two backends reached over the C library; what a run reaches only when two threads or a signal meet at the right moment is listed as `sometimes`, and may be covered or not.<!--VR-3259 front--> `scripts/coverage-runtime.sh` is the check (`docs/qualification/README.md`).
 
 ### 22.9 The stack, and what a timing tool gets
 **The stack.** `varemara stack` prints the most stack that each entry of the program can use: `main`, the function of every thread, and every exported function.<!--VR-2033 front--> It needs a program without recursion (SP-2) and says `no limit: recursion f->g->f` for another one.<!--VR-2034 front-->

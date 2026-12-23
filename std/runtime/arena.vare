@@ -132,16 +132,10 @@ func (a *Arena) Alloc(size, align uintptr) unsafe.Pointer {
 	if a.backing == nil {
 		return nil
 	}
-	room := a.chunkSize
-	if need := size + align; need > room {
-		if need < size {
-			return nil
-		}
-		room = need
-	}
-	if room > maxAlloc-arenaChunkHeader {
+	if size > maxAlloc-arenaChunkHeader-align || a.chunkSize > maxAlloc-arenaChunkHeader {
 		return nil
 	}
+	room := max(a.chunkSize, size+align)
 	c := (*arenaChunk)(a.more(arenaChunkHeader + room))
 	if c == nil {
 		return nil

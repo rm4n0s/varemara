@@ -7,7 +7,7 @@ func main_Guard_update(ctx *Context, g *main_Guard) ptr {
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_Guard_update_step)
 	(*ctx).route = &frame
-	call runtime_pushBranch(ctx, convert(ptr, &branch), @str_33, convert(ptr, &frame))
+	call runtime_pushBranch(ctx, convert(ptr, &branch), @str_32, convert(ptr, &frame))
 	t = call runtime_stringEqual(ctx, (*g).state, @str_3)
 	if t {
 		t_1 = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_Guard_update_fail_1)), nil, 0)

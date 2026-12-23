@@ -141,7 +141,7 @@ func main_halt(ctx *Context, n int64) int64 {
 	(*ctx).route = &frame
 	atomic add(&@runtime_cover_counters[17], 1:uint64)
 	call main_note(ctx)
-	call runtime_panicCall(ctx, @str_47, 0)
+	call runtime_panicCall(ctx, @str_46, 0)
 	panic Unreachable()
 	atomic add(&@runtime_cover_counters[18], 1:uint64)
 	n = (n + 1)

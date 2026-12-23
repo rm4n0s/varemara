@@ -42,7 +42,7 @@ type snapRoute struct {
 
 // A snapRecord is one retired block.
 type snapRecord struct {
-	state  uint32 // 0: empty, dropped or being written; otherwise the order of the record, from 1
+	state  uint32 // 0: empty, dropped or being written; otherwise the order of the record
 	reason int    // 1 a free, 2 a resize that moved the block, 3 a freeAll
 	base   uintptr
 	size   uintptr
@@ -57,10 +57,10 @@ type snapRecord struct {
 var snap struct {
 	lock    uint32 // the lock of the writers
 	on      bool
-	recs    unsafe.Pointer // cap records, memory of the system
+	recs    unsafe.Pointer // cap records and one more, memory of the system
 	cap     int
 	next    int    // where the next record goes
-	order   uint32 // the order of the last record
+	order   uint32 // the order of the last record, an odd number: never 0
 	install bool   // the callback of the sanitizer is set
 }
 
@@ -106,7 +106,7 @@ func SnapEnable(n int) {
 	larger := n > snap.cap
 	snapUnlock()
 	var p unsafe.Pointer
-	size := uintptr(n) * unsafe.Sizeof(snapRecord{})
+	size := uintptr(n+1) * unsafe.Sizeof(snapRecord{}) // one more, for the ring before
 	if larger {
 		p = osAlloc(size, unsafe.Alignof(snapRecord{}))
 	}
@@ -114,15 +114,19 @@ func SnapEnable(n int) {
 	if p != nil && n > snap.cap {
 		// The old records stay readable: a reader may hold the old
 		// address. They are not moved; the new ring starts empty, and
-		// what the old one knew is no longer matched.
+		// what the old one knew is no longer matched. The record behind the
+		// ring has its address, so that the sanitizer does not take it for a
+		// leak of the program.
+		old := uintptr(snap.recs)
 		snap.recs = p
 		snap.cap = n
+		snapAt(n).base = old
 		snap.next = 0
 		p = nil
 	}
 	snap.on = snap.cap > 0
-	install := snap.on && !snap.install
-	snap.install = snap.install || install
+	install := !snap.install
+	snap.install = true
 	snapUnlock()
 	if p != nil {
 		// Another tracker made the ring as large while this one asked.
@@ -158,10 +162,7 @@ func SnapRetire(base, size uintptr, reason int, alloc, freed []Step) {
 	r.used = 0
 	snapCopy(r, &r.alloc, alloc)
 	snapCopy(r, &r.freed, freed)
-	snap.order++
-	if snap.order == 0 {
-		snap.order = 1
-	}
+	snap.order = (snap.order + 2) | 1
 	atomicStoreUint32(&r.state, snap.order)
 	snap.next = (snap.next + 1) % snap.cap
 	snapUnlock()
@@ -303,9 +304,6 @@ func asanExplain(text *byte, addr uintptr, kind *byte) {
 //
 // vet:borrow out
 func snapMatch(addr uintptr, out *snapRecord) bool {
-	if !snap.on {
-		return false
-	}
 	matches := 0
 	for i := 0; i < snap.cap; i++ {
 		r := snapAt(i)
@@ -435,7 +433,7 @@ func accessLine(text *byte) {
 		}
 	}
 	asanWrite("  ")
-	if where == nil || line == 0 {
+	if line == 0 {
 		asanWrite("unavailable\n")
 		return
 	}
@@ -618,9 +616,7 @@ func cEquals(p *byte, s string) bool {
 //
 // vet:borrow s
 func asanWrite(s string) {
-	if len(s) > 0 {
-		osWrite(2, unsafe.Pointer(unsafe.StringData(s)), len(s))
-	}
+	osWrite(2, unsafe.Pointer(unsafe.StringData(s)), len(s))
 }
 
 // asanInt writes the decimal digits of v, which is not negative, to the standard
@@ -632,7 +628,7 @@ func asanInt(v int) {
 		i--
 		digits[i] = byte('0' + v%10)
 		v /= 10
-		if v == 0 || i == 0 {
+		if v == 0 {
 			break
 		}
 	}

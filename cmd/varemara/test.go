@@ -214,16 +214,18 @@ func testPackage(opts build.Options, programArgs []string, lock bool, evidence, 
 		return exitError, err
 	}
 	// A profile from before is not taken for the one of this run.
-	if err := os.Remove(coverProfile); err != nil && !os.IsNotExist(err) {
-		return exitError, errors.NewErr(tagCoverProfileRead, err).SetMetadata("file", coverProfile)
+	for _, name := range coverFiles(coverProfile) {
+		if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+			return exitError, errors.NewErr(tagCoverProfileRead, err).SetMetadata("file", name)
+		}
 	}
 	var report bytes.Buffer
 	code, err := testReport(opts, programArgs, env, lock, evidence, &report, stderr)
 	text := report.String()
 	if err == nil {
 		// A program that a signal ended wrote no profile.
-		if _, serr := os.Stat(coverProfile); serr == nil {
-			line, lerr := coverLine(coverProfile)
+		if files := coverFiles(coverProfile); len(files) > 0 {
+			line, lerr := coverLine(files)
 			if lerr != nil {
 				return exitError, lerr
 			}

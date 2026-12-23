@@ -444,11 +444,44 @@ func (s coverShares) text(mode string) string {
 	return text
 }
 
+// coverFiles returns the profiles that are there under the name that
+// -coverprofile gave: the file itself, or, for a name with "%p", which every
+// process writes its number for (std/runtime, cover_hosted.vare), the files with
+// a number in that place, sorted.
+func coverFiles(name string) []string {
+	dir, base := filepath.Split(name)
+	before, after, each := strings.Cut(base, "%p")
+	if !each {
+		if _, err := os.Stat(name); err != nil {
+			return nil
+		}
+		return []string{name}
+	}
+	if dir == "" {
+		dir = "."
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil // no profile was written there
+	}
+	var files []string
+	for _, e := range entries {
+		number, ok := strings.CutPrefix(e.Name(), before)
+		if ok {
+			number, ok = strings.CutSuffix(number, after)
+		}
+		if _, err := strconv.ParseUint(number, 10, 32); ok && err == nil {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	return files
+}
+
 // coverLine is the line that "varemara test -cover" prints for the profile
-// in the file name: "coverage: 87.5% of statements", or "coverage: [no
+// in the files given: "coverage: 87.5% of statements", or "coverage: [no
 // statements]" for a package that has none, as Go's.
-func coverLine(name string) (string, error) {
-	p, err := readCoverProfiles([]string{name})
+func coverLine(names []string) (string, error) {
+	p, err := readCoverProfiles(names)
 	if err != nil {
 		return "", err
 	}

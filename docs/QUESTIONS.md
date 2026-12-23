@@ -8299,3 +8299,19 @@ Most of these verdicts come from one build that holds all changes, and not from 
 - **A start function that is called by its name in C is not seen by the compiler**; the runtime refuses what it asks for (`testdata/run/31.2-late-thread`).
 
 **If you choose otherwise.** What is looked at is in `internal/build/whole.go` and `internal/lower/whole.go`; the order of the allocators in `std/mem/under.vare`; the keys of the comparisons in `internal/lower/links.go`.
+
+## 1209. The coverage of the runtime (2026-12-23, step 31.9)
+
+**The question.** SPEC §22.8 says that every decision of the runtime is covered or listed with its reason, and that both backends are measured. It does not say what counts when a line is reached only now and then, how the runtime is brought to the ways on which the system refuses something, and what becomes of a condition that nothing can decide.
+
+**What I chose.**
+- **The list says `never` or `sometimes`.** `never` is a claim: the check fails when a test reaches it after all. `sometimes` is for what needs two threads or a signal to meet at the right moment, and may be covered or not. Without the second word the check would fail now and then, and a check that does so is one that nobody reads.
+- **A condition that nothing can decide was taken out** where the code says itself that it cannot be: a test for nil behind a caller that has made the same test, a bound that another bound contains. Each is a line less to give a reason for. Where the condition is the protection against a mistake of the compiler or of the kernel, it stays, and is listed.
+- **The system refuses by a tool**, `testdata/deny/tool/deny.c`: it starts a program under `ptrace`, and answers chosen system calls with an error once the program is ready. The program itself is the one that everybody builds. A library that is loaded in front of the C library would not reach the layer that calls Linux itself.
+- **The two backends are compared over the C library**, where both of them run the same files. What one alone reaches is a mistake, unless it is listed as `sometimes`.
+- **`%p` in the name of the file of counts** is the number of the process. A test of `os/exec`, and a program that ends in a panic for each of its cases, start themselves, and the last one to end wrote over the others.
+- **What the address sanitizer alone has** is measured in a way of its own (`sanitize`), and what a kernel alone has in another (`kernel`), so a line of the list is covered in none of the five.
+
+**A mistake that this found.** `SnapEnable`, which the library calls to keep the routes of blocks of memory for the address sanitizer, lost the address of its old ring when it was called for a larger one: LeakSanitizer said that the program had lost it. The new ring keeps it now.
+
+**If you choose otherwise.** The ways are in `scripts/coverage-runtime.sh`, the list in `docs/qualification/uncovered.tsv`.

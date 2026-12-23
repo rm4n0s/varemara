@@ -624,3 +624,42 @@ func TestAsanRoutes(t *testing.T) {
 		})
 	}
 }
+
+// oddReports is the package that gives the explanation of a report texts that no
+// sanitizer here writes, through the function that the callback calls.
+const oddReports = "../../testdata/asan/31.9-reports"
+
+// TestAsanOddReports runs it with gcc and with clang: what it writes is in
+// want.stderr, without the warnings of the sanitizer for the requests that are too
+// large for it, and the program ends with 0, so the sanitizer finds no leak either:
+// not the one of the snapshot that a larger one took the place of.
+func TestAsanOddReports(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the tests with the sanitizers")
+	}
+	compiler := testutil.BuildCompiler(t)
+	want, err := os.ReadFile(filepath.Join(oddReports, "want.stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ASAN_OPTIONS", "allocator_may_return_null=1")
+	for _, cc := range []string{"gcc", "clang"} {
+		t.Run(cc, func(t *testing.T) {
+			testutil.NeedCC(t, cc)
+			v := testutil.Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}}
+			got := testutil.TestPackageWith(t, compiler, oddReports, v, "-mem-history", "4")
+			var lines strings.Builder
+			for line := range strings.Lines(string(got.Stderr)) {
+				if !strings.Contains(line, "WARNING: AddressSanitizer failed to allocate") {
+					lines.WriteString(line)
+				}
+			}
+			if got.Exit != 0 {
+				t.Errorf("exit code %d:\n%s", got.Exit, got.Output)
+			}
+			if lines.String() != string(want) {
+				t.Errorf("the program writes\n%s--- want\n%s", lines.String(), want)
+			}
+		})
+	}
+}

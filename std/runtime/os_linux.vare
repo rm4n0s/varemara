@@ -97,8 +97,8 @@ func osExit(code int32) {
 // osExitNow is osExit: nothing is kept for the end of a program here but the
 // profile of the counters of statements (cover_hosted.vare).
 func osExitNow(code int32) {
-	coverEnd()
 	sayStack()
+	coverEnd()
 	for {
 		rawSyscall(sysExitGroup, uintptr(code), 0, 0, 0, 0, 0)
 	}

@@ -1,0 +1,9 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/noquery
+start 1 0 0 TestSeen
+grow 1 example.org/evidence/noquery:Hit:Hit example.org/evidence/noquery/noquery.vare:7 #1 example.org/evidence/noquery:Seen example.org/evidence/noquery:Hit
+end 1 pass
+dropped 0
+done

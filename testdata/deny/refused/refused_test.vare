@@ -1,0 +1,143 @@
+// Package refused is a program of tests with evidence (varemara test -evidence) that starts itself again under the tool deny.c, which refuses it its channel or its memory: what the tests do and how they end stays the same, and the stream ends where it could not go on. The variable VAREMARA_TEST_DENY names the tool; without it, or without evidence, there is nothing to test.
+package refused
+
+import (
+	"destiny"
+	"mem"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+const child = "REFUSED_IS_CHILD"
+
+func broken() cant Broken { fail Broken("broken") }
+
+func above() cant { try broken() }
+
+func hit() grows Hit { grow Hit() }
+
+// work is what the child does: with what the variable says it takes all the memory that the heap has first.
+func work(t *testing.T, how string) {
+	arena := mem.NewArena(1<<20, mem.Heap())
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	_ = new([100]byte) // the arena has its chunk now
+	_ = runtime.Getppid()
+	if how == "dry" {
+		for _, size := range []uintptr{16, 32, 48, 64, 96, 128, 192, 256, 384, 512} {
+			for mem.Heap().Alloc(size, 16) != nil {
+			}
+		}
+	}
+	tree := destiny.NewTree()
+	context.fate = tree
+	for range 2 {
+		if err := above(); err == nil || !err.HasRoute(broken.Broken) {
+			t.Error("the route")
+		}
+		hit()
+	}
+	context.fate = nil
+	runtime.EvidenceMark("after")
+	if how == "dry" {
+		if runtime.EvidenceStart("case", nil, 0) != nil {
+			t.Error("a run without memory")
+		}
+		return
+	}
+	runtime.EvidenceMark(strings.Repeat("a", 70000)) // more than the buffer holds
+	t.Run("case", func(t *testing.T) { runtime.EvidenceMark("in the case") })
+}
+
+// A child may close the channel before the package testing opens it.
+func init() {
+	if os.Getenv(child) == "early" {
+		_ = runtime.Getppid()
+		runtime.EvidenceClose()
+	}
+}
+
+func TestRefused(t *testing.T) {
+	if how := os.Getenv(child); how != "" {
+		work(t, how)
+		return
+	}
+	tool := os.Getenv("VAREMARA_TEST_DENY")
+	if tool == "" || !runtime.EvidenceBuild() {
+		return
+	}
+	for _, tt := range []struct {
+		how, rules string
+		// done says whether the stream has its end, and marks how often it has the word "mark".
+		done  bool
+		marks int
+	}{
+		{"wet", "", true, 3},
+		{"wet", "!write:0==3@2=-EINTR", true, 3},
+		{"wet", "!write:0==3=-EPIPE", false, 0},
+		{"wet", "!write:0==3@2+=0", false, 0},
+		{"wet", "write:0==3=-ENOSPC", false, 0},
+		{"wet", "!fcntl:0==3=-EBADF", false, 0},
+		{"dry", "mmap=-ENOMEM brk=0", true, 1},
+		{"early", "mmap:1==69632=-ENOMEM", false, 0},
+	} {
+		how := strings.Concat(context.temp, child, "=", tt.how)
+		stream := run(t, tool, how, tt.rules)
+		if strings.HasSuffix(stream, "\ndone\n") != tt.done || strings.Count(stream, "mark ") != tt.marks {
+			t.Errorf("%s %q: the stream is\n%s", tt.how, tt.rules, stream)
+		}
+		free(stream)
+	}
+	// The memory that the channel takes before the first test, one request after the other: a stream
+	// that is there starts as every one does.
+	for _, rule := range []string{"!mmap:1==69632=-ENOMEM", "!mmap:1==65536@1=-ENOMEM", "!mmap:1==65536@2=-ENOMEM", "!mmap:1==65536@3=-ENOMEM", "!mmap:1==65536@4=-ENOMEM", "!mmap:1==65536@5=-ENOMEM", "!mmap:1==65536@6=-ENOMEM"} {
+		stream := run(t, tool, "REFUSED_IS_CHILD=wet", rule)
+		if stream != "" && !strings.HasPrefix(stream, "varemara-evidence 1\n") {
+			t.Errorf("%s: the stream is\n%s", rule, stream)
+		}
+		free(stream)
+	}
+}
+
+// run runs the program again with the rules and returns the stream that it wrote.
+func run(t *testing.T, tool, how, rules string) string {
+	exe, err := os.Executable(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.CreateTemp("", "refused", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := make([dynamic]string, context.temp)
+	args = append(args, strings.Fields(rules, context.temp)...)
+	args = append(args, "--")
+	args = append(args, exe)
+	env := make([dynamic]string, context.temp)
+	env = append(env, os.Environ(context.temp)...)
+	env = append(env, how)
+	cmd := exec.Command(tool, args[:]...)
+	defer cmd.Free()
+	cmd.Env = env[:]
+	extra := [...]*os.File{&f}
+	cmd.ExtraFiles = extra[:]
+	var out strings.Builder
+	defer out.Free()
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		t.Logf("%s: %d, %s", rules, cmd.ProcessState.ExitCode(), out.String())
+		free(err)
+	}
+	data, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(f.Name())
+	_ = f.Close()
+	defer free(data)
+	return strings.FromBytes(data)
+}

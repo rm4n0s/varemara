@@ -263,11 +263,7 @@ func ProfileSamples() []uintptr {
 		return nil
 	}
 	b := (*profBlock)(unsafe.Pointer(p))
-	used := atomicLoadUint64(&b.next)
-	if used > uint64(len(b.buf)) {
-		used = uint64(len(b.buf))
-	}
-	return b.buf[:used]
+	return b.buf[:atomicLoadUint64(&b.next)]
 }
 
 // ProfileLost returns how many samples did not fit in the buffer.
@@ -318,9 +314,9 @@ func ProfileFree() {
 func ProfileNote(uc unsafe.Pointer) {
 	atomicAddUint32(&prof.running, 1)
 	if atomicLoadUint32(&prof.active) != 0 {
-		if p := atomicLoadUintptr(&prof.block); p != 0 {
-			profSample((*profBlock)(unsafe.Pointer(p)), uc)
-		}
+		// The block is there: it is made before active is set, and given back when no
+		// handler runs any more (profWait).
+		profSample((*profBlock)(unsafe.Pointer(atomicLoadUintptr(&prof.block))), uc)
 	}
 	atomicAddUint32(&prof.running, ^uint32(0))
 }

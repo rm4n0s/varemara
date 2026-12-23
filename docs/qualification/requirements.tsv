@@ -2112,7 +2112,7 @@ VR-1945	22.3	front	in force	`coverage-floor.tsv` has the least share of each pac
 VR-1946	22.3	front	in force	The floor of a package only goes up.
 VR-1947	22.3	both	in force	`-cover` | `build`, `run` and `test`: count the statements that run
 VR-1948	22.3	both	in force	`-covermode statement\|decision\|mcdc` | what is counted; each mode has the ones before it
-VR-1949	22.3	both	in force	`-coverprofile <file>` | where a program writes its counts when it ends; `test` prints the shares either way
+VR-1949	22.3	both	in force	`-coverprofile <file>` | where a program writes its counts when it ends; `%p` in the name stands for the number of the process, so that a program that starts itself writes a file for each; `test` prints the shares either way
 VR-1950	22.3	front	in force	`varemara cover [-uncovered] [-func] <file>...` | reads profiles, adds them up, and prints the shares or what is not covered
 VR-1951	22.3	both	in force	**A statement** is covered when it ran.
 VR-1952	22.3	both	in force	**A decision** is the condition of an `if` or a `for`, a `range` loop (true when it runs its body, false when it ran over nothing), a case of a `switch`, and every expression with `&&` or `||` wherever it stands.
@@ -2193,7 +2193,7 @@ VR-2026	22.8	front	in force	`//vare:stack <bytes>` stands above a function witho
 VR-2027	22.8	front	in force	A package of the library is in the profile when all of it passes.
 VR-2028	22.8	front	in force	`std/README.md` says which are, and for the others which rule they break.
 VR-2029	22.8	front	in force	A program with the profile that uses one of the others gets the diagnostics of the lines of it that it reaches.
-VR-2030	22.8	front	in force	**Coverage of the runtime.** The decisions and conditions of the package `runtime` are measured with `-covermode mcdc` (§22.3) over the test programs and the tests of the library, with both backends.
+VR-2030	22.8	front	in force	the calls of Linux, the C library, and none.
 VR-2031	22.8	front	in force	Every one that no test covers stands in `uncovered.tsv` with its reason, such as a line that only another system than Linux reaches.
 VR-2032	22.8	front	in force	The check fails for one that is not covered and not listed, and for one that is listed and covered.
 VR-2033	22.9	front	in force	`main`, the function of every thread, and every exported function.
@@ -3422,3 +3422,4 @@ VR-3255	22.8	front	in force	A tracking allocator is for the tests of a program: 
 VR-3256	22.8	front	in force	The file is then written as `std:` and its path in the library, `std:math/pow.vare:50:6`, and a cycle that goes through a function of the program is told there and not in the library.
 VR-3257	22.8	front	in force	All of a package is every function and method of it, whether something calls it or not, and of a generic one the instance for `int`, or for what its constraint asks for, natively and over the C library.
 VR-3258	22.8	front	in force	The function of the runtime that makes the call, `runtime.CallFunc`, counts as one too, and needs no number for SP-3.
+VR-3259	22.8	front	in force	It fails too for one that only one of the two backends reached over the C library; what a run reaches only when two threads or a signal meet at the right moment is listed as `sometimes`, and may be covered or not.

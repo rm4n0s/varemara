@@ -153,11 +153,8 @@ func allocPages(size, align uintptr) unsafe.Pointer {
 	return p
 }
 
-// osFree gives back a block of osAlloc or osRealloc.
+// osFree gives back a block of osAlloc or osRealloc, which is not nil.
 func osFree(p unsafe.Pointer) {
-	if p == nil {
-		return
-	}
 	h := headOf(p)
 	if h.info >= numClasses {
 		osPageFree(h.base, h.info)
@@ -173,11 +170,8 @@ func osFree(p unsafe.Pointer) {
 // osRealloc makes the block at p, of oldSize bytes, newSize bytes long:
 // the bytes that both sizes have stay, the new ones are zero. It returns
 // the new address, or nil when the system has no memory; the block at p
-// is then as before.
+// is then as before. p is not nil.
 func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
-	if p == nil {
-		return osAlloc(newSize, align)
-	}
 	h := headOf(p)
 	if h.info < numClasses {
 		if newSize <= maxSmall && classOf(newSize) == h.info {

@@ -256,9 +256,7 @@ func Accept(fd int, from *SockAddr) (conn, errno int) {
 
 // cut corrects the length of an address that the system had to cut off.
 func (s *SockAddr) cut() {
-	if s.Len > sockAddrSize {
-		s.Len = sockAddrSize
-	}
+	s.Len = min(s.Len, sockAddrSize)
 }
 
 // Getsockname returns the address of the socket itself, and Getpeername the one

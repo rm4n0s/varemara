@@ -125,7 +125,7 @@ func EachStmt(list []Stmt, f func(Stmt)) {
 
 // writeHandler writes the body of runtime.callHandler, the call of the handler with the
 // context and the record that it is given, and in a program with a handler of its own
-// those of runtime.placeCount and runtime.placePositions: the table of the places.
+// that of runtime.placePositions: the table of the places.
 func (l *lowerer) writeHandler() {
 	call := l.bySymbol[RuntimePath+"_callHandler"]
 	if call == nil || !l.reached(call) {
@@ -151,8 +151,8 @@ func (l *lowerer) writeHandler() {
 		return
 	}
 	l.placePanics()
-	count, table := l.bySymbol[RuntimePath+"_placeCount"], l.bySymbol[RuntimePath+"_placePositions"]
-	if count == nil || table == nil || !l.reached(count) || !l.reached(table) || !Same(count.Result, IntType) || !Same(table.Result, RawPtr) {
+	table := l.bySymbol[RuntimePath+"_placePositions"]
+	if table == nil || !l.reached(table) || !Same(table.Result, RawPtr) {
 		l.mismatch(call, nil, call.Params)
 		return
 	}
@@ -169,8 +169,7 @@ func (l *lowerer) writeHandler() {
 		Init:     &StaticList{Typ: arr, Elems: elems},
 	}
 	l.prog.Globals = append(l.prog.Globals, g)
-	count.Locals, table.Locals = nil, nil
-	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(l.places)))}}
+	table.Locals = nil
 	table.Body = []Stmt{&Return{At: table.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
 }
 

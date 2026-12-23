@@ -50,9 +50,6 @@ const (
 //
 // vet:borrow s
 func decodeRune(s string, k int) (rune, int) {
-	if k < 0 || k >= len(s) {
-		return runeError, k + 1
-	}
 	rest := s[k:]
 	b0 := rest[0]
 	switch {
