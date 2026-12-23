@@ -1,0 +1,99 @@
+// What Copy and the functions around it take from context.temp goes back, so a
+// program that copies in a loop and never empties it does not fill it. The
+// file is not Go's.
+
+package io
+
+import (
+	"mem"
+	"testing"
+)
+
+// A copySource gives left bytes, at most 1000 at a time, and then fails: with
+// Broken when broken is set, and with EOF otherwise. It has no WriteTo.
+type copySource struct {
+	left   int
+	broken bool
+}
+
+func (s *copySource) Read(p []byte) int cant EOF, Broken {
+	if s.left == 0 {
+		if s.broken {
+			fail Broken("the source is broken")
+		}
+		fail EOF("EOF")
+	}
+	n := min(len(p), s.left, 1000)
+	s.left -= n
+	return n
+}
+
+// A copySink takes everything, until it has got room bytes. Then a write
+// fails, or takes less than it was given, or says that it took more.
+type copySink struct {
+	room, got int
+	how       string
+}
+
+func (s *copySink) Write(p []byte) int cant Broken {
+	if s.how != "" && s.got+len(p) > s.room {
+		switch s.how {
+		case "fails":
+			fail Broken("the sink is broken")
+		case "short":
+			return len(p) - 1
+		case "more":
+			return len(p) + 1
+		}
+	}
+	s.got += len(p)
+	return len(p)
+}
+
+func TestCopyGivesItsBufferBack(t *testing.T) {
+	const size = 3000
+	copied := func(dst Writer, src Reader) int64 cant { return try Copy(dst, src) }
+	for _, tt := range []struct {
+		name   string
+		broken bool   // the source
+		how    string // the sink
+		f      func(dst Writer, src Reader) int64 cant
+		ok     bool
+	}{
+		{"Copy", false, "", copied, true},
+		{"Copy, a Read that fails", true, "", copied, false},
+		{"Copy, a Write that fails", false, "fails", copied, false},
+		{"Copy, a short Write", false, "short", copied, false},
+		{"Copy, a wrong count", false, "more", copied, false},
+		{"CopyBuffer without a buffer", false, "", func(dst Writer, src Reader) int64 cant { return try CopyBuffer(dst, src, nil) }, true},
+		{"CopyN", false, "", func(dst Writer, src Reader) int64 cant { return try CopyN(dst, src, size) }, true},
+		{"CopyN, the source ends", false, "", func(dst Writer, src Reader) int64 cant { return try CopyN(dst, src, size+1) }, false},
+		{"MultiReader", false, "", func(dst Writer, src Reader) int64 cant {
+			m := MultiReader(src)
+			defer free(m)
+			return try Copy(dst, m)
+		}, true},
+		{"MultiReader, a Write that fails", false, "fails", func(dst Writer, src Reader) int64 cant {
+			m := MultiReader(src)
+			defer free(m)
+			return try Copy(dst, m)
+		}, false},
+	} {
+		arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+		context.temp = arena.Allocator()
+		for i := range 200 {
+			src := copySource{left: size, broken: tt.broken}
+			dst := copySink{room: 1500, how: tt.how}
+			n, err := tt.f(&dst, &src)
+			if (err == nil) != tt.ok || tt.ok && (n != size || dst.got != size) {
+				t.Errorf("%s: %d bytes, %d written, %v", tt.name, n, dst.got, err)
+				break
+			}
+			if used := arena.Used(); used != 0 {
+				t.Errorf("%s: %d bytes of context.temp are in use after copy %d", tt.name, used, i+1)
+				break
+			}
+		}
+		arena.Destroy()
+	}
+}
