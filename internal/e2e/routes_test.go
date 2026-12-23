@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -704,8 +705,13 @@ func TestRoutesManyRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	limit := "ulimit -d 614400 && "
+	if runtime.GOOS == "darwin" {
+		t.Log("macOS has no limit of the data of a process: the reports are compared, and the memory that they take is not checked")
+		limit = ""
+	}
 	for _, args := range [][]string{{"-json", "first.json"}, {"-json", "second.json", "-html", "page.html", "-baseline", "first.json"}} {
-		cmd := exec.Command("sh", append([]string{"-c", `ulimit -d 614400 && exec "$@"`, "sh", compiler, "routes"}, append(args, "-missing", "-outcomes")...)...)
+		cmd := exec.Command("sh", append([]string{"-c", limit + `exec "$@"`, "sh", compiler, "routes"}, append(args, "-missing", "-outcomes")...)...)
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		// The tests pass and the ledger does not: no test asks for a tag.

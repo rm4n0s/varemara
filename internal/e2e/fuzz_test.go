@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -313,9 +315,46 @@ func TestFuzzToolRace(t *testing.T) {
 	}
 }
 
+// pgrepLines returns the flag that asks pgrep for the processes whose command
+// line has a text, each with its number and that line. The -a of Linux means the
+// ancestors of pgrep on a Mac, where -l does this.
+func pgrepLines() string {
+	if runtime.GOOS == "darwin" {
+		return "-lf"
+	}
+	return "-af"
+}
+
+// TestPids: a process is found by a word of its command line, with its number in
+// front, and is not found when it has ended.
+func TestPids(t *testing.T) {
+	word := filepath.Base(filepath.Dir(t.TempDir())) + "-word"
+	cmd := exec.Command("sh", "-c", "read line; exit 0", word)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	found := pids(word)
+	if err := in.Close(); err != nil {
+		t.Error(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+	if len(found) != 1 || !strings.HasPrefix(found[0], strconv.Itoa(cmd.Process.Pid)+" ") || !strings.Contains(found[0], word) {
+		t.Errorf("process %d with the word %s: found %q", cmd.Process.Pid, word, found)
+	}
+	if left := pids(word); len(left) > 0 {
+		t.Errorf("the process has ended, and there is %q", left)
+	}
+}
+
 // pids returns the processes whose command line has the text, one line each.
 func pids(text string) []string {
-	out, _ := exec.Command("pgrep", "-af", text).Output()
+	out, _ := exec.Command("pgrep", pgrepLines(), text).Output()
 	var lines []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line != "" {

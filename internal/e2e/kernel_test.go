@@ -58,7 +58,7 @@ func TestKernel(t *testing.T) {
 			if !bytes.Equal(out.Bytes(), want) {
 				t.Errorf("the kernel writes\n%swant\n%s", &out, want)
 			}
-			if left, err := exec.Command("pgrep", "-af", work).Output(); err == nil {
+			if left, err := exec.Command("pgrep", pgrepLines(), work).Output(); err == nil {
 				t.Errorf("still running:\n%s", left)
 			}
 		})
@@ -162,7 +162,7 @@ func TestKernelCover(t *testing.T) {
 				t.Errorf("the profile is\n%s", profile)
 			}
 			profiles[tt.name] = string(profile)
-			if left, err := exec.Command("pgrep", "-af", work).Output(); err == nil {
+			if left, err := exec.Command("pgrep", pgrepLines(), work).Output(); err == nil {
 				t.Errorf("still running:\n%s", left)
 			}
 		})
