@@ -44,6 +44,8 @@ func FindCC(asked string) (string, error) {
 type Compiler struct {
 	Path string
 	Args []string // what every call has first: the target and the sysroot of a build for another machine (Options.compiler)
+
+	Module bool // it writes modules of WebAssembly, which have one thread
 }
 
 // command returns the command that calls the compiler with the arguments.
@@ -108,7 +110,10 @@ func (o Options) ccFlags(cc Compiler, mode string, debug bool) []string {
 // costs the C compiler several times as long. With strict they are the flags
 // for the C of -strict-c (SPEC §22.11).
 func ccFlags(cc Compiler, mode string, debug, strict bool) []string {
-	flags := append(cgen.Flags(strict), "-pthread")
+	flags := cgen.Flags(strict)
+	if !cc.Module {
+		flags = append(flags, "-pthread")
+	}
 	if strict {
 		if takesFlag(cc, noFiniteLoops) {
 			flags = append(flags, noFiniteLoops)

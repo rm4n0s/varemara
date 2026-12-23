@@ -425,7 +425,7 @@ func (g *generator) foreign() {
 		}
 	}
 	for _, f := range g.prog.Funcs {
-		if f.Extern == "" || !g.named(f) || defined[f.Extern] {
+		if f.Extern == "" || !g.named(f) || defined[f.Extern] || fromHost(f) {
 			continue
 		}
 		first := g.externs[f.Extern]
@@ -501,6 +501,7 @@ const (
 	exceptionPacked = 12 // //vare:packed
 	exceptionJump   = 13 // setjmp
 	exceptionNames  = 21 // more names of a variable
+	exceptionHost   = 22 // a function of the host of a module
 	exceptionWord   = 17 // the address of a function as a pointer to an object
 )
 
@@ -675,7 +676,7 @@ func (g *generator) byteList(b []byte) string {
 // before anything else of the file gets one.
 func (g *generator) foreignNames() {
 	for _, f := range g.prog.Funcs {
-		if name := f.Extern + f.Export; name != "" { // a function has one of the two
+		if name := f.Extern + f.Export; name != "" && !fromHost(f) { // a function has one of the two
 			g.symbols[f] = g.global.add0(name)
 		}
 	}

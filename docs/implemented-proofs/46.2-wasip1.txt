@@ -1,0 +1,503 @@
+Step 46.2: a module of WebAssembly
+==================================
+
+1. The first program. This machine has node and no wasmtime.
+
+   $ varemara run -v -target wasip1/wasm32 testdata/run/3.4-hello
+   backend: c
+   hello
+   exit code 0
+
+   With the compiler of step 46.1:
+
+   varemara: there is no such target
+     route: dispatch->cmdRun->Options.FindRunner->ParseTarget.UnknownTarget
+     target: wasip1/wasm32
+     targets: linux/amd64, linux/arm64, android/arm64, android/amd64, darwin/arm64, darwin/amd64, ios/arm64, ios-simulator/arm64, freestanding/amd64
+   exit code 2
+
+   The module without a flag, 70859 bytes:
+
+   shows memory memory
+   shows function _start
+   wants wasi_snapshot_preview1.args_sizes_get
+   wants wasi_snapshot_preview1.environ_sizes_get
+   wants wasi_snapshot_preview1.proc_exit
+   wants wasi_snapshot_preview1.args_get
+   wants wasi_snapshot_preview1.environ_get
+   wants wasi_snapshot_preview1.fd_prestat_get
+   wants wasi_snapshot_preview1.fd_prestat_dir_name
+   wants wasi_snapshot_preview1.fd_write
+   wants wasi_snapshot_preview1.random_get
+
+   The module -release, 134241 bytes:
+
+   shows memory memory
+   shows function _start
+   wants wasi_snapshot_preview1.fd_write
+   wants wasi_snapshot_preview1.proc_exit
+   wants wasi_snapshot_preview1.args_sizes_get
+   wants wasi_snapshot_preview1.environ_sizes_get
+   wants wasi_snapshot_preview1.args_get
+   wants wasi_snapshot_preview1.environ_get
+   wants wasi_snapshot_preview1.random_get
+   wants wasi_snapshot_preview1.fd_prestat_get
+   wants wasi_snapshot_preview1.fd_prestat_dir_name
+
+2. What WASI gives a program, and what no module has.
+
+   // What a module of WebAssembly gets from a host with WASI (SPEC §23.1), and what it
+   // cannot have.
+   package main
+
+   import (
+       "crypto/rand"
+       "fmt"
+       "math/bits"
+       "net"
+       "os"
+       "os/exec"
+       "path/filepath"
+       "strings"
+       "thread"
+       "time"
+       "unsafe"
+   )
+
+   // check prints what came of a call. It keeps nothing of the error, which is the
+   // caller's.
+   func check(what string, err error) {
+       if err == nil {
+           fmt.Println(what, "ok")
+           return
+       }
+       fmt.Println(what, err.Tag.Name, err)
+   }
+
+   func files() cant {
+       home := try os.Getwd()
+       fmt.Println(home == os.Getenv("PWD"), len(home) > 1)
+       free(home)
+       try os.MkdirAll("made/deep", 0o755)
+       try os.WriteFile("made/deep/a.txt", strings.Bytes("first\n"), 0o644)
+       f := try os.OpenFile("made/deep/a.txt", os.O_APPEND|os.O_WRONLY, 0)
+       try f.WriteString("second\n")
+       try f.Close()
+       b := try os.ReadFile("made/deep/../deep/a.txt")
+       defer free(b)
+       fmt.Printf("%q\n", b)
+       st := try os.Stat("made/deep/a.txt")
+       fmt.Println(st.Name(), st.Size(), st.Mode(), st.IsDir(), time.Since(st.ModTime()) < time.Hour)
+       for i := range 40 {
+           var name [32]byte
+           n := copy(name[:], strings.Bytes("made/f00"))
+           name[n-2] = byte('0' + i/10)
+           name[n-1] = byte('0' + i%10)
+           try os.WriteFile(strings.FromBytes(name[:n]), nil, 0o644)
+       }
+       entries := try os.ReadDir("made")
+       defer free(entries)
+       fmt.Println(len(entries), entries[0].Name(), entries[0].IsDir(), entries[40].Name())
+       try os.Rename("made/f00", "made/g")
+       try os.Symlink("g", "made/link")
+       to := try os.Readlink("made/link")
+       fmt.Println(to)
+       free(to)
+       try os.Truncate("made/deep/a.txt", 3)
+       was := time.Unix(1000000000, 0)
+       try os.Chtimes("made/deep/a.txt", was, was)
+       st2 := try os.Stat("made/deep/a.txt")
+       fmt.Println(st2.Size(), st2.ModTime().Unix())
+       try os.Chdir("made/deep")
+       dir := try os.Getwd()
+       fmt.Println(strings.HasSuffix(dir, "/made/deep"))
+       abs := try filepath.Abs("a.txt")
+       c := try os.ReadFile(abs)
+       fmt.Printf("%q\n", c)
+       free(c)
+       free(abs)
+       free(dir)
+       try os.Chdir("../..")
+       try os.RemoveAll("made")
+       _, err := os.Stat("made")
+       check("removed", err)
+       free(err)
+   }
+
+   // why prints the tag of an error and the text of the system.
+   func why(what string, err error) {
+       if err == nil {
+           fmt.Println(what, "ok")
+           return
+       }
+       text, _ := err.String("text")
+       fmt.Printf("%s %s, %s\n", what, err.Tag.Name, text)
+   }
+
+   // wrongPaths asks for what no system does, which the host says in words of its own, or
+   // does.
+   func wrongPaths() cant {
+       try os.MkdirAll("made/deep", 0o755)
+       try os.WriteFile("made/file", strings.Bytes("text"), 0o644)
+       _, err := os.ReadDir("made/file")
+       why("the entries of a file:", err)
+       free(err)
+       _, err = os.ReadFile("made/deep")
+       why("the bytes of a directory:", err)
+       free(err)
+       err = os.Remove("made/deep/.")
+       why("without the directory a dot:", err)
+       free(err)
+       err = os.Remove("made/deep/..")
+       why("without the one above:", err)
+       free(err)
+       try os.Symlink("nowhere", "made/link")
+       f, err := os.OpenFile("made/link", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+       why("a new file with the name of a link:", err)
+       if err == nil {
+           try f.Close()
+       }
+       free(err)
+       try os.Symlink("deep", "made/other")
+       r := try os.OpenRoot("made")
+       g := try r.Create("other/new")
+       try g.Close()
+       _, err = r.Stat("deep/new")
+       why("a root, through a link in it:", err)
+       free(err)
+       _, err = r.Open("file/x")
+       why("a root, below a file:", err)
+       free(err)
+       try r.Close()
+       try os.RemoveAll("made")
+   }
+
+   // upper is the upper half of a product, from the products of the halves. clang knows
+   // the steps, and with -release calls a function for a product of 128 bits.
+   func upper(x, y uint64) uint64 {
+       const low = 1<<32 - 1
+       a, b, c, d := x&low, x>>32, y&low, y>>32
+       m := b*c + (a*c)>>32
+       n := a*d + m&low
+       return b*d + m>>32 + n>>32
+   }
+
+   func main() {
+       fmt.Println(os.Args[1:], unsafe.Sizeof(0))
+       fmt.Println(os.Getenv("WASM_TEST"), os.Getpid())
+       _, _ = fmt.Fprintln(os.Stderr, "to the standard error output")
+       err := files()
+       check("files", err)
+       free(err)
+       err = wrongPaths()
+       check("wrong paths", err)
+       free(err)
+
+       start := time.Now()
+       time.Sleep(20 * time.Millisecond)
+       fmt.Println(time.Since(start) >= 20*time.Millisecond, start.Year() >= 2026)
+       var bytes [32]byte
+       rand.Read(bytes[:])
+       sum := 0
+       for _, b := range bytes {
+           sum += int(b)
+       }
+       fmt.Println(sum > 0)
+       a := uint64(len(os.Args)) * 0x5555555555555555
+       b := uint64(len(os.Args)) << 62 * 0xfedcba9876543210
+       hi, _ := bits.Mul64(a, a-b)
+       fmt.Printf("%x %x %t\n", a, upper(a, a-7), upper(a, a-b) == hi)
+
+       _, err = thread.Start(func() cant {})
+       check("thread", err)
+       free(err)
+       cmd := exec.Command("true")
+       err = cmd.Start()
+       check("exec", err)
+       free(err)
+       cmd.Free()
+       _, err = net.Dial("tcp", "127.0.0.1:1")
+       check("net", err)
+       free(err)
+       _, _, err = os.Pipe()
+       check("pipe", err)
+       free(err)
+       var line [8]byte
+       n, err := os.Stdin.Read(line[:])
+       check("stdin", err)
+       free(err)
+       fmt.Printf("%q\n", line[:n])
+       os.Exit(7)
+   }
+
+   $ echo hi | WASM_TEST=set varemara run -target wasip1/wasm32 testdata/e2e/wasm -- x -y
+   [x -y] 4
+   set 1
+   true true
+   "first\nsecond\n"
+   a.txt 13 -rw------- false true
+   41 deep true f39
+   g
+   3 1000000000
+   true
+   "fir"
+   removed NotExist no such file or directory
+   files ok
+   the entries of a file: Failed, not a directory
+   the bytes of a directory: Failed, is a directory
+   without the directory a dot: Failed, invalid argument
+   without the one above: Exist, directory not empty
+   a new file with the name of a link: Exist, file exists
+   a root, through a link in it: ok
+   a root, below a file: Failed, not a directory
+   wrong paths ok
+   true true
+   true
+   ffffffffffffffff fffffffffffffff7 true
+   thread StartFailed the system has no thread to give
+   exec Unsupported exec: this system starts no other program
+   net Failed system error
+   pipe Failed system error
+   stdin ok
+   "hi\n"
+   to the standard error output
+   exit code 7
+
+3. A stack that overflows, and a lock that nobody gives back.
+
+   // Two programs that a module of WebAssembly cannot end by itself: one whose stack
+   // has no end, and one that waits for a lock that it holds.
+   package main
+
+   import (
+       "fmt"
+       "os"
+       "sync"
+   )
+
+   var data = [...]int{1, 2, 3}
+
+   func deep(n int, before *[64]int) int {
+       var here [64]int
+       here[n%64] = n + before[(n+1)%64]
+       if data[0] != 1 || data[1] != 2 || data[2] != 3 {
+           fmt.Println("the data was changed", data)
+           os.Exit(0)
+       }
+       return deep(n+1, &here) + here[(n+3)%64]
+   }
+
+   func main() {
+       fmt.Println("start", data[0], data[1], data[2])
+       switch os.Args[1] {
+       case "stack":
+           var first [64]int
+           fmt.Println(deep(0, &first))
+       case "lock":
+           var m sync.Mutex
+           m.Lock()
+           m.Lock()
+       }
+       fmt.Println("end")
+   }
+
+   $ varemara run -target wasip1/wasm32 testdata/e2e/wasm-stack -- stack     (the first lines)
+   start 1 2 3
+   wasm://wasm/program-00156e66:1
+   RuntimeError: memory access out of bounds
+       at program.main_deep (wasm://wasm/program-00156e66:wasm-function[224]:0x10a13)
+       at program.main_deep (wasm://wasm/program-00156e66:wasm-function[224]:0x10d8f)
+       at program.main_deep (wasm://wasm/program-00156e66:wasm-function[224]:0x10d8f)
+   exit code 1
+
+   $ varemara run -target wasip1/wasm32 testdata/e2e/wasm-stack -- lock     (the first lines)
+   start 1 2 3
+   panic: all threads are asleep: a module of WebAssembly has one
+   route: main
+   exit code 2
+
+4. What is refused:
+
+   $ varemara build -target wasip1/wasm32 -sanitize testdata/run/3.4-hello
+   varemara: the sanitizers are not there for WebAssembly
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler->Options.wasmCompiler.NotImplemented
+     target: wasip1/wasm32
+   exit code 2
+
+   $ varemara build -target wasip1/wasm32 -backend native testdata/run/3.4-hello
+   varemara: the native backend writes programs for linux/amd64 and freestanding/amd64 alone
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     target: wasip1/wasm32
+   exit code 2
+
+   $ varemara build -target wasip1/wasm32 -cc gcc testdata/run/3.4-hello
+   varemara: the C compiler does not build for wasip1/wasm32: give -cc the command of one that does: exit status 1
+     route: dispatch->cmdBuild->runBuild->Build->Options.compiler->Options.wasmCompiler->Compiler.writesFor.WrongCompiler
+     cc: /usr/bin/gcc
+     output: gcc: error: unrecognized command-line option ‘--target=wasm32’
+       gcc: error: unrecognized command-line option ‘-mbulk-memory’
+       gcc: error: unrecognized command-line option ‘-msimd128’
+   exit code 2
+
+   $ varemara build -target wasip1/wasm32 -checked testdata/run/3.4-hello
+   varemara: the validator of the checked mode knows a word of 64 bits alone
+     route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+     target: wasip1/wasm32
+   exit code 2
+
+5. 13 breakages, each in its copy of the source:
+
+   1. An import of the host has no name of its own.
+   internal/cgen/wasm.go
+     - import_name(%s))) %s;%s\n", cString([]byte(f.Module)), cString([]byte(f.Extern))
+     + import_name(%s))) %s;%s\n", cString([]byte(f.Module)), cString([]byte(f.Module))
+   $ go test -count=1 -p 2 -parallel 2 ./internal/cgen -run TestHostFunctions
+   the test fails (exit code 1)
+      --- FAIL: TestHostFunctions 
+          wasm_test.go:59: strict false: the line of "\n__attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(\"fd_close\"))) int32_t " is ""
+          wasm_test.go:63: /* Functions. */
+          wasm_test.go:59: strict true: the line of "\n__attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(\"fd_close\"))) int32_t " is ""
+
+
+   2. Strict C does not say that it leaves the language there.
+   internal/cgen/wasm.go
+     - if g.strict {
+     + if false {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/cgen -run TestHostFunctions
+   the test fails (exit code 1)
+      --- FAIL: TestHostFunctions 
+          wasm_test.go:59: strict true: the line of "\n__attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(\"fd_close\"))) int32_t " is "__attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(\
+          wasm_test.go:59: strict true: the line of "return (uint32_t)__builtin_wasm_memory_grow(0, " is "eturn (uint32_t)__builtin_wasm_memory_grow(0, pages);"
+          wasm_test.go:59: strict true: the line of "(void)__builtin_memset(" is "void)__builtin_memset(p, c, n);"
+          wasm_test.go:63: /* Functions. */
+
+
+   3. A product of 128 bits calls the library of clang.
+   internal/cgen/prelude_wasm.h
+     - void __multi3(uint64_t *result, uint64_t a, uint64_t a_high, uint64_t b, uint64_t b_high) {
+     + void vr_multi3(uint64_t *result, uint64_t a, uint64_t a_high, uint64_t b, uint64_t b_high) {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasm$
+   the test fails (exit code 1)
+      --- FAIL: TestWasm 
+          --- FAIL: TestWasm/run_-release 
+              wasm_test.go:57: the output is
+              wasm_test.go:60: the standard error output is "varemara: exit status 1\n  route: dispatch->cmdRun->runBuild->Build->RunCC.CCFailed\n  cc: /usr/bin/clang\n  output: wasm-ld: error: <dir>
+              wasm_test.go:63: the program ends with 7, and the command with exit status 2
+
+
+   4. The stack lies above the data.
+   internal/build/wasm.go
+     - "-Wl,--stack-first",
+     + "-Wl,--no-stack-first",
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasmStack
+   the test fails (exit code 1)
+      --- FAIL: TestWasmStack 
+          --- FAIL: TestWasmStack/stack 
+              wasm_test.go:90: the program went on to its end
+
+
+   5. The compiler of the variable CC builds a module.
+   internal/build/wasm.go
+     - name = "clang" //
+     + name = os.Getenv("CC") //
+   $ go test -count=1 -p 2 -parallel 2 ./internal/build -run TestWasmCompiler
+   the test fails (exit code 1)
+      --- FAIL: TestWasmCompiler 
+          wasm_test.go:61: without -cc the compiler is {Path: Args:[] Module:false}, the C compiler does not build for wasip1/wasm32: give -cc the command of one that does: exit status 1
+
+
+   6. A build with a sanitizer goes on.
+   internal/build/wasm.go
+     - if o.Sanitize || o.Threads {
+     + if o.Sanitize && o.Threads {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/build -run TestWasmCompiler
+   the test fails (exit code 1)
+      --- FAIL: TestWasmCompiler 
+          wasm_test.go:51: tag = "CCFailed", want "NotImplemented"
+          wasm_test.go:51: unexpected failure path: tRunner->TestWasmCompiler->TestWasmCompiler.func2->Build->RunCC.CCFailed
+
+
+   7. A module shows no memory at the start of its page: the entry has another name.
+   internal/build/wasm.go
+     - "-Wl,--entry=_start"
+     + "-Wl,--entry=start"
+   $ go test -count=1 -p 2 -parallel 2 ./internal/build -run TestWasmModule
+   the test fails (exit code 1)
+      --- FAIL: TestWasmModule 
+          wasm_test.go:76: exit status 1, 0 mistakes
+
+
+   8. A lock that is held is waited for.
+   std/runtime/os_sys_wasm32.vare
+     - const stuck = "all threads are asleep
+     + const stuck = "deadlock
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasmStack
+   the test fails (exit code 1)
+      --- FAIL: TestWasmStack 
+          --- FAIL: TestWasmStack/lock 
+              wasm_test.go:93: the output is "start 1 2 3\n" and "panic: deadlock: a module of WebAssembly has one\nroute: main\n", want "start 1 2 3\n" and "panic: all threads are asleep: a module of WebAssembly has one\nrout
+
+
+   9. A call below a file says what the host says.
+   std/runtime/os_sys_wasip1.vare
+     - x.filetype != wasiFolder {
+     + x.filetype == wasiFolder {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasm$
+   the test fails (exit code 1)
+      --- FAIL: TestWasm 
+          --- FAIL: TestWasm/run 
+              wasm_test.go:57: the output is
+          --- FAIL: TestWasm/run_-release
+
+
+   10. A new file may have the name of a link.
+   std/runtime/os_sys_wasip1.vare
+     - return -1, EEXIST
+     + break
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasm$
+   the test fails (exit code 1)
+      --- FAIL: TestWasm 
+          --- FAIL: TestWasm/run 
+              wasm_test.go:57: the output is
+              wasm_test.go:60: the standard error output is "std/runtime/os_sys_wasip1.vare:519:5: break is not in a loop or a switch\n"
+              wasm_test.go:63: the program ends with 7, and the command with exit status 1
+          --- FAIL: TestWasm/run_-release
+
+
+   11. A directory is removed by the name of a dot.
+   std/runtime/os_sys_wasip1.vare
+     - last == "." || last == ".." {
+     + last == "/" {
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasm$
+   the test fails (exit code 1)
+      --- FAIL: TestWasm 
+          --- FAIL: TestWasm/run 
+              wasm_test.go:57: the output is
+              wasm_test.go:67: the program removes what it made, and left [d made/], <nil>
+          --- FAIL: TestWasm/run_-release
+
+
+   12. A program does not know its current directory.
+   std/runtime/os_sys_wasip1.vare
+     - unsafe.StringData("PWD\x00")
+     + unsafe.StringData("OLD\x00")
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasm$
+   the test fails (exit code 1)
+      --- FAIL: TestWasm 
+          --- FAIL: TestWasm/run 
+              wasm_test.go:57: the output is
+          --- FAIL: TestWasm/run_-release
+
+
+   13. A second program is refused with the tag for a system call.
+   std/os/exec/start_wasm32.vare
+     - fail Unsupported(
+     + fail AlreadyStarted(
+   $ go test -count=1 -p 2 -parallel 2 ./internal/e2e -run TestWasm$
+   the test fails (exit code 1)
+      --- FAIL: TestWasm 
+          --- FAIL: TestWasm/run 
+              wasm_test.go:57: the output is
+              wasm_test.go:60: the standard error output is "std/os/exec/start_wasm32.vare:8:67: tag Unsupported is declared and never used\n"
+              wasm_test.go:63: the program ends with 7, and the command with exit status 1
+          --- FAIL: TestWasm/run_-release

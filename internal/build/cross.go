@@ -54,6 +54,9 @@ func (o *Options) compiler(target Target) (Compiler, error) {
 		path, err := FindCC(o.CC)
 		return Compiler{Path: path, Args: sysrootArgs(asked)}, err
 	}
+	if target.isWasm() {
+		return o.wasmCompiler(target)
+	}
 	sysroot, err := fromHere(o.sysroot(target))
 	if err != nil {
 		return Compiler{}, err
@@ -71,13 +74,23 @@ func (o *Options) compiler(target Target) (Compiler, error) {
 		return Compiler{}, err
 	}
 	cc := Compiler{Path: path, Args: crossArgs(name, sysroot, asked, exec.LookPath)}
-	probe := cc.command("-E", "-x", "c", "-")
-	probe.Stdin = strings.NewReader("#if !defined(" + crossMacro + ")\n#error another processor\n#endif\n")
-	if out, err := probe.CombinedOutput(); err != nil {
-		return Compiler{}, errors.NewErrf(TagWrongCompiler, "the C compiler does not build for %s: give -cc the command of one that does: %w", target, err).
-			SetMetadata("cc", path, "output", string(out))
+	if err := cc.writesFor(target, crossMacro); err != nil {
+		return Compiler{}, err
 	}
 	return cc, nil
+}
+
+// writesFor fails with WrongCompiler when the C compiler writes programs for
+// another processor than the target's, which every C compiler for it has as the
+// macro given.
+func (cc Compiler) writesFor(target Target, macro string) error {
+	probe := cc.command("-E", "-x", "c", "-")
+	probe.Stdin = strings.NewReader("#if !defined(" + macro + ")\n#error another processor\n#endif\n")
+	if out, err := probe.CombinedOutput(); err != nil {
+		return errors.NewErrf(TagWrongCompiler, "the C compiler does not build for %s: give -cc the command of one that does: %w", target, err).
+			SetMetadata("cc", cc.Path, "output", string(out))
+	}
+	return nil
 }
 
 // fromHere returns the path of the directory from the root of the disk, and "" for "":

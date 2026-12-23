@@ -94,7 +94,8 @@ func sysNames(t *testing.T, files map[string]string) (numbers map[string][]strin
 	for _, name := range paths {
 		inRuntime := path.Dir(name) == "std/runtime"
 		base := strings.TrimSuffix(strings.TrimSuffix(path.Base(name), ".vare"), "_test")
-		if endings, _ := readEndings(base); inRuntime && endings[endingSystem] != "" {
+		// The two systems of WebAssembly share the files of its processor.
+		if endings, _ := readEndings(base); inRuntime && (endings[endingSystem] != "" || endings[endingProcessor] == wasmProcessor) {
 			continue
 		}
 		for _, d := range declaredIn(trees[name]) {
@@ -187,6 +188,7 @@ func TestSysNamesFinds(t *testing.T) {
 		{"a file of a layer", "std/runtime/os_libc.vare", "package runtime\n\ntype timespec struct{ sec int }\n",
 			"std/runtime/os_libc.vare:3:6: timespec is declared in std/runtime/types_linux.vare"},
 		{"a file of the runtime for the system", "std/runtime/os_sys_linux.vare", "package runtime\n\nconst EPERM = 1\n", ""},
+		{"a file of the runtime for every module", "std/runtime/consts_wasm32.vare", "package runtime\n\nconst EPERM = 63\n", ""},
 		{"the value of the runtime", "std/os/signals_linux.vare", "package os\n\nimport \"runtime\"\n\nconst SIGHUP int = runtime.SIGHUP\n", ""},
 		{"another value of the runtime", "std/os/signals_linux.vare", "package os\n\nimport \"runtime\"\n\nconst SIGHUP int = runtime.EPERM\n",
 			"std/os/signals_linux.vare:5:7: SIGHUP is declared in std/runtime/consts_linux.vare"},

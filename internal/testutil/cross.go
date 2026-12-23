@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -159,15 +160,41 @@ func LeftOut(t testing.TB, v Variant, dir string) string {
 	return notNativeOn(t, dir)
 }
 
+// skipWasmFile says of a test program that it is not built for WebAssembly, with the
+// reason in its one line: it starts a thread, or it has a constant that no int of 32
+// bits holds. Of a package with tests it may name some, "TestA TestB: they start
+// threads": the others run.
+const skipWasmFile = "skip-wasm"
+
+// WasmVariants returns the way in which every test program is also built for WASI
+// (SPEC §23.1), "wasm", to be run by wasmtime or by node; none, with a note in the
+// log of the test, on a machine without clang, wasm-ld or something that runs a
+// module.
+func WasmVariants(t testing.TB) []Variant {
+	t.Helper()
+	for _, name := range []string{"clang", "wasm-ld"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Logf("%s is not installed: the test programs are not built for %s", name, build.TargetWasi)
+			return nil
+		}
+	}
+	if _, err := (&build.Options{Target: build.TargetWasi}).FindRunner("", exec.LookPath); err != nil {
+		t.Logf("the test programs are not built for %s: %v", build.TargetWasi, err)
+		return nil
+	}
+	return []Variant{{Name: "wasm", Flags: []string{"-target", build.TargetWasi}, Target: build.TargetWasi}}
+}
+
 // Runner returns what starts a program that was built for the target, "" for
-// this machine. It skips the test when there is no emulator for it.
+// this machine, and for a module of WebAssembly opens the directories that
+// build.HostDirs names besides the current one. It skips the test when there is no emulator for it.
 func Runner(t testing.TB, target string) build.Runner {
 	t.Helper()
 	r, err := (&build.Options{Target: target}).FindRunner("", exec.LookPath)
 	if err != nil {
 		t.Skip(err)
 	}
-	return r
+	return r.Opens(build.HostDirs()...)
 }
 
 // targetWords is the target with "" for this machine as its words.
@@ -191,6 +218,20 @@ func notFor(t testing.TB, dir string, words ...string) string {
 	return ""
 }
 
+// skipWasm returns what skipWasmFile of the directory says: the tests that are left out,
+// none when it is for the whole program, and the reason, "" without the file.
+func skipWasm(t testing.TB, dir string) (names []string, why string) {
+	t.Helper()
+	why = strings.TrimSpace(string(readOptional(t, filepath.Join(dir, skipWasmFile))))
+	if list, reason, ok := strings.Cut(why, ": "); ok && testNames.MatchString(list) {
+		return strings.Fields(list), reason
+	}
+	return nil, why
+}
+
+// testNames matches the names of tests, with a space between them.
+var testNames = regexp.MustCompile(`^Test\w+( Test\w+)*$`)
+
 // skippedOn returns why the test program in dir is not built for the target, or
 // "" when it is: its file skip-targets has the system or the processor, or it has a
 // file of assembly for another processor alone. A feature of another kind of processor
@@ -198,6 +239,11 @@ func notFor(t testing.TB, dir string, words ...string) string {
 func skippedOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	system, processor, _ := strings.Cut(target, "/")
+	if processor == "wasm32" {
+		if names, why := skipWasm(t, dir); why != "" && len(names) == 0 {
+			return "the program is not for WebAssembly (" + skipWasmFile + "): " + why
+		}
+	}
 	if why := notFor(t, dir, system, processor); why != "" {
 		return why
 	}

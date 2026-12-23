@@ -81,7 +81,7 @@ func TestStack(t *testing.T) {
 // TestStackThroughC: the report of a program that is built through C says which C
 // compiler gave the numbers, and with which flags.
 //
-// covers c: VR-2036 VR-2037
+// covers c: VR-2036 VR-2037 VR-3381
 func TestStackThroughC(t *testing.T) {
 	for _, tt := range []struct {
 		cc    string
@@ -93,6 +93,7 @@ func TestStackThroughC(t *testing.T) {
 		{"gcc", "gcc", []string{"-release"}, []string{"-O2", "-fno-ipa-icf"}},
 		{"gcc", "gcc", []string{"-release", "-strict-c"}, []string{"-O2", "-pedantic-errors"}}, // every function is static: some are gone
 		{"clang", "clang version ", []string{"-release"}, []string{"-O2", "-Wl,-z,now"}},
+		{"clang", "clang version ", []string{"-target", "wasip1/wasm32"}, []string{"-O0"}},
 	} {
 		t.Run(tt.cc+strings.Join(tt.flags, " "), func(t *testing.T) {
 			if _, err := exec.LookPath(tt.cc); err != nil {

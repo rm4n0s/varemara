@@ -10,7 +10,7 @@ The package does not import `os`, which imports it (`os.FileInfo.ModTime`): it r
 
 `go run ./cmd/portcheck time` prints nothing for this package.
 
-The files have Go's names (ending in `.vare`), Go's declarations in Go's order and Go's comments. `sys_unix.go` (the calls of the system that read a file) has no file: `zoneinfo_read.vare` calls the runtime.
+The files have Go's names (ending in `.vare`), Go's declarations in Go's order and Go's comments. `sys_unix.go` (the calls of the system that read a file) has no file: `zoneinfo_read.vare` calls the runtime. `zoneinfo_wasm32.vare` is Go's `zoneinfo_wasip1.go`, for a web page too: the local time of a module of WebAssembly is UTC (Go asks a browser for its zone), and `LoadLocation` looks into the directories of the other systems, which a host may have opened (Go looks nowhere under WASI).
 
 ## Changed
 
@@ -89,7 +89,7 @@ Inside the package the helpers of `Parse` return a bool where Go's return the pl
 | `ParseError`, `ParseError.Error` | the four tags of `Parse` and of `ParseInLocation`; the fields are the metadata `layout`, `value`, `layoutElem`, `valueElem` (and `field`) |
 | `Time.GobEncode`, `Time.GobDecode` | for the package `encoding/gob`, which no step of the plan has; they are `MarshalBinary` and `UnmarshalBinary` |
 
-Go's files for other systems (`sys_windows.go`, `sys_plan9.go`, `zoneinfo_windows.go`, `zoneinfo_plan9.go`, `zoneinfo_js.go`, `zoneinfo_wasip1.go`, `zoneinfo_android.go`, `zoneinfo_ios.go`, `zoneinfo_goroot.go`, `zoneinfo_abbrs_windows.go`, `tzdata/`) are not ported.
+Go's files for other systems (`sys_windows.go`, `sys_plan9.go`, `zoneinfo_windows.go`, `zoneinfo_plan9.go`, `zoneinfo_js.go`, `zoneinfo_android.go`, `zoneinfo_ios.go`, `zoneinfo_goroot.go`, `zoneinfo_abbrs_windows.go`, `tzdata/`) are not ported.
 
 ## Errors and their tags
 

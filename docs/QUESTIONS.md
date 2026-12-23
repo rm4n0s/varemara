@@ -8699,3 +8699,29 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **The file of the lowered form gets the line `word 32`** for such a program, and nothing for one of 64 bits.
 
 **If you choose otherwise.** `internal/types/sizes.go` and `internal/lower/layout.go` have the numbers, `asBound` in `internal/lower/rules.go` the indexes.
+
+## 1312. The first target of WebAssembly: what the layer does where WASI has no word for it (2026-12-23, step 46.2)
+
+**The question.** The step names the functions of the host and the runner. It leaves open what a program sees where WASI preview 1 has no such thing: a current directory, permissions, an owner, a second thread.
+
+**What I chose.**
+- **The current directory is the one of the variable `PWD`,** which the runner sets, and the directory that the host opened with the name `.` stands for it. The runtime makes an absolute path of every path and looks for the directory of the host with the longest name that it starts with. A path that no directory has is `NotExist` and not `Permission`: for the program it is not there.
+- **The numbers of the errors are those of WASI,** which the package `syscall` of Go has for the target too; their texts are those of Linux, so that a program prints the same.
+- **`exec.Cmd.Start` fails with `Unsupported`,** as the step says. A socket, a pipe, a signal and a process are refused with `ENOSYS`, which their packages turn into the tag that they have.
+- **A lock that is held, a wait without another thread, and the end of all timers are a panic.** The one thread would sleep for ever, and a module in a web page would stop the page.
+- **The heap is the runtime's own over `memory.grow`,** in steps of 64 KB, the page of a module. A module gives no memory back to its host, so what is freed stays in the heap. The last page of the 4 GB is never asked for: no block ends at the address 0.
+- **The script for `node` goes in with `--eval`** and not as a file in the cache: nothing has to be written to run a program, and two compilers cannot fight for the file.
+- **`-checked` is refused** (`NotImplemented`): the validator reads the lowered form of a program with words of 64 bits. To know those of 32 it would need its own table of the layouts for them (`check/`).
+- **A program is built by a clang and by nothing else.** `-cc` may name another clang; the variable `CC` is not asked, since it names the compiler of this machine.
+- **A module has the instructions for vectors of 128 bits** (`-msimd128`), so that the vectors of a program and of the library are vectors there too (O28). Browsers and runtimes have had them since 2023. With `-no-simd` the module has none, for a host that is older.
+- **The function `__multi3` stands in the C of a module.** With `-release` clang sees the product of two numbers of 64 bits in the steps of `bits.Mul64`, and calls a function of its library for it, which a module is not linked with. EXCEPTIONS E-22 names it.
+- **node gets `--stack-size=4000`.** Without it node stops a program that calls itself often before the 1 MB of the module is used.
+- **The local time is UTC.** `time.LoadLocation` looks into the directories that other systems have for the zones, which a host may have opened (Go looks nowhere under WASI).
+- **What a system says of a wrong path is made of what the host says.** A host answers a call below a file, and the reading of a directory, with "the rights are missing"; the runtime asks what the descriptor is and returns `ENOTDIR` or `EISDIR`. It refuses to remove `.` and `..`, which a host makes short by their text, and would then remove the directory itself.
+- **`O_NOFOLLOW` and `O_EXCL` ask for the kind of the file first.** node follows a link in spite of the flags, and an `os.Root` is made of not following one. Between the question and the opening another program could put a link there; a host that heeds the flags has no such gap.
+- **A file of the runtime for memory that a sanitizer watches is called `poison_sys.vare` now** (it was `poison_sys_linux.vare`): it has nothing of Linux in it, and the new target needs the same.
+- **A directory entry whose number is 0 gets the number 1.** node gives 0 for every entry, and a reader of directories takes 0 for an entry that was removed.
+
+**Found on the way.** Nothing in commit c9dd95d6 (the directive `//vare:import`) had to change.
+
+**If you choose otherwise.** `std/runtime/os_sys_wasip1.vare` has the host, the files `std/runtime/*_sys_wasm32.vare` what no module has, `internal/build/wasm.go` the build and the runner.

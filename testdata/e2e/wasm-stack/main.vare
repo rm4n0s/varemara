@@ -1,0 +1,35 @@
+// Two programs that a module of WebAssembly cannot end by itself: one whose stack
+// has no end, and one that waits for a lock that it holds.
+package main
+
+import (
+	"fmt"
+	"os"
+	"sync"
+)
+
+var data = [...]int{1, 2, 3}
+
+func deep(n int, before *[64]int) int {
+	var here [64]int
+	here[n%64] = n + before[(n+1)%64]
+	if data[0] != 1 || data[1] != 2 || data[2] != 3 {
+		fmt.Println("the data was changed", data)
+		os.Exit(0)
+	}
+	return deep(n+1, &here) + here[(n+3)%64]
+}
+
+func main() {
+	fmt.Println("start", data[0], data[1], data[2])
+	switch os.Args[1] {
+	case "stack":
+		var first [64]int
+		fmt.Println(deep(0, &first))
+	case "lock":
+		var m sync.Mutex
+		m.Lock()
+		m.Lock()
+	}
+	fmt.Println("end")
+}

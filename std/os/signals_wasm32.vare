@@ -1,0 +1,25 @@
+package os
+
+import "runtime"
+
+// The signals of a module of WebAssembly, which no system sends one: those that
+// Go's package syscall has for WASI, with the numbers of Linux. A program that
+// names another one does not build for the target, as in Go.
+const (
+	SIGCHLD Signal = runtime.SIGCHLD
+	SIGINT  Signal = runtime.SIGINT
+	SIGKILL Signal = runtime.SIGKILL
+	SIGQUIT Signal = runtime.SIGQUIT
+	SIGTERM Signal = runtime.SIGTERM
+	SIGTRAP Signal = runtime.SIGTRAP
+)
+
+// signalTexts has the text of each of them, that of Linux.
+var signalTexts = [...]string{
+	runtime.SIGINT:  "interrupt",
+	runtime.SIGQUIT: "quit",
+	runtime.SIGTRAP: "trace/breakpoint trap",
+	runtime.SIGKILL: "killed",
+	runtime.SIGTERM: "terminated",
+	runtime.SIGCHLD: "child exited",
+}

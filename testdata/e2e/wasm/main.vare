@@ -1,0 +1,189 @@
+// What a module of WebAssembly gets from a host with WASI (SPEC §23.1), and what it
+// cannot have.
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+	"math/bits"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"thread"
+	"time"
+	"unsafe"
+)
+
+// check prints what came of a call. It keeps nothing of the error, which is the
+// caller's.
+func check(what string, err error) {
+	if err == nil {
+		fmt.Println(what, "ok")
+		return
+	}
+	fmt.Println(what, err.Tag.Name, err)
+}
+
+func files() cant {
+	home := try os.Getwd()
+	fmt.Println(home == os.Getenv("PWD"), len(home) > 1)
+	free(home)
+	try os.MkdirAll("made/deep", 0o755)
+	try os.WriteFile("made/deep/a.txt", strings.Bytes("first\n"), 0o644)
+	f := try os.OpenFile("made/deep/a.txt", os.O_APPEND|os.O_WRONLY, 0)
+	try f.WriteString("second\n")
+	try f.Close()
+	b := try os.ReadFile("made/deep/../deep/a.txt")
+	defer free(b)
+	fmt.Printf("%q\n", b)
+	st := try os.Stat("made/deep/a.txt")
+	fmt.Println(st.Name(), st.Size(), st.Mode(), st.IsDir(), time.Since(st.ModTime()) < time.Hour)
+	for i := range 40 {
+		var name [32]byte
+		n := copy(name[:], strings.Bytes("made/f00"))
+		name[n-2] = byte('0' + i/10)
+		name[n-1] = byte('0' + i%10)
+		try os.WriteFile(strings.FromBytes(name[:n]), nil, 0o644)
+	}
+	entries := try os.ReadDir("made")
+	defer free(entries)
+	fmt.Println(len(entries), entries[0].Name(), entries[0].IsDir(), entries[40].Name())
+	try os.Rename("made/f00", "made/g")
+	try os.Symlink("g", "made/link")
+	to := try os.Readlink("made/link")
+	fmt.Println(to)
+	free(to)
+	try os.Truncate("made/deep/a.txt", 3)
+	was := time.Unix(1000000000, 0)
+	try os.Chtimes("made/deep/a.txt", was, was)
+	st2 := try os.Stat("made/deep/a.txt")
+	fmt.Println(st2.Size(), st2.ModTime().Unix())
+	try os.Chdir("made/deep")
+	dir := try os.Getwd()
+	fmt.Println(strings.HasSuffix(dir, "/made/deep"))
+	abs := try filepath.Abs("a.txt")
+	c := try os.ReadFile(abs)
+	fmt.Printf("%q\n", c)
+	free(c)
+	free(abs)
+	free(dir)
+	try os.Chdir("../..")
+	try os.RemoveAll("made")
+	_, err := os.Stat("made")
+	check("removed", err)
+	free(err)
+}
+
+// why prints the tag of an error and the text of the system.
+func why(what string, err error) {
+	if err == nil {
+		fmt.Println(what, "ok")
+		return
+	}
+	text, _ := err.String("text")
+	fmt.Printf("%s %s, %s\n", what, err.Tag.Name, text)
+}
+
+// wrongPaths asks for what no system does, which the host says in words of its own, or
+// does.
+func wrongPaths() cant {
+	try os.MkdirAll("made/deep", 0o755)
+	try os.WriteFile("made/file", strings.Bytes("text"), 0o644)
+	_, err := os.ReadDir("made/file")
+	why("the entries of a file:", err)
+	free(err)
+	_, err = os.ReadFile("made/deep")
+	why("the bytes of a directory:", err)
+	free(err)
+	err = os.Remove("made/deep/.")
+	why("without the directory a dot:", err)
+	free(err)
+	err = os.Remove("made/deep/..")
+	why("without the one above:", err)
+	free(err)
+	try os.Symlink("nowhere", "made/link")
+	f, err := os.OpenFile("made/link", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	why("a new file with the name of a link:", err)
+	if err == nil {
+		try f.Close()
+	}
+	free(err)
+	try os.Symlink("deep", "made/other")
+	r := try os.OpenRoot("made")
+	g := try r.Create("other/new")
+	try g.Close()
+	_, err = r.Stat("deep/new")
+	why("a root, through a link in it:", err)
+	free(err)
+	_, err = r.Open("file/x")
+	why("a root, below a file:", err)
+	free(err)
+	try r.Close()
+	try os.RemoveAll("made")
+}
+
+// upper is the upper half of a product, from the products of the halves. clang knows
+// the steps, and with -release calls a function for a product of 128 bits.
+func upper(x, y uint64) uint64 {
+	const low = 1<<32 - 1
+	a, b, c, d := x&low, x>>32, y&low, y>>32
+	m := b*c + (a*c)>>32
+	n := a*d + m&low
+	return b*d + m>>32 + n>>32
+}
+
+func main() {
+	fmt.Println(os.Args[1:], unsafe.Sizeof(0))
+	fmt.Println(os.Getenv("WASM_TEST"), os.Getpid())
+	_, _ = fmt.Fprintln(os.Stderr, "to the standard error output")
+	err := files()
+	check("files", err)
+	free(err)
+	err = wrongPaths()
+	check("wrong paths", err)
+	free(err)
+
+	start, early := time.Now(), 0
+	for range 100 {
+		before := time.Now()
+		time.Sleep(time.Millisecond)
+		if time.Since(before) < time.Millisecond {
+			early++
+		}
+	}
+	fmt.Println(early == 0 && time.Since(start) >= 100*time.Millisecond, start.Year() >= 2026)
+	var bytes [32]byte
+	rand.Read(bytes[:])
+	sum := 0
+	for _, b := range bytes {
+		sum += int(b)
+	}
+	fmt.Println(sum > 0)
+	a := uint64(len(os.Args)) * 0x5555555555555555
+	b := uint64(len(os.Args)) << 62 * 0xfedcba9876543210
+	hi, _ := bits.Mul64(a, a-b)
+	fmt.Printf("%x %x %t\n", a, upper(a, a-7), upper(a, a-b) == hi)
+
+	_, err = thread.Start(func() cant {})
+	check("thread", err)
+	free(err)
+	cmd := exec.Command("true")
+	err = cmd.Start()
+	check("exec", err)
+	free(err)
+	cmd.Free()
+	_, err = net.Dial("tcp", "127.0.0.1:1")
+	check("net", err)
+	free(err)
+	_, _, err = os.Pipe()
+	check("pipe", err)
+	free(err)
+	var line [8]byte
+	n, err := os.Stdin.Read(line[:])
+	check("stdin", err)
+	free(err)
+	fmt.Printf("%q\n", line[:n])
+	os.Exit(7)
+}

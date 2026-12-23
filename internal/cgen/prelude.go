@@ -20,6 +20,12 @@ var preludeInt string
 //go:embed prelude32.h
 var prelude32 string
 
+// preludeWasm has the function that clang calls by itself in a module of WebAssembly,
+// and that is in no library there.
+//
+//go:embed prelude_wasm.h
+var preludeWasm string
+
 // Threads is a C file that is built with the C of a program that has a
 // Thread (lower.Program): the start of a thread with pthreads and the
 // sizes of a mutex and of a condition variable, which the layer to the

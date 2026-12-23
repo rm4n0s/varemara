@@ -35,6 +35,10 @@ type Options struct {
 	// the library.
 	Library bool
 
+	// Module says that the file is a module of WebAssembly: the function that the
+	// host starts is one of the runtime, and there is no C function main.
+	Module bool
+
 	// Part says which functions the file defines.
 	Part Part
 
@@ -184,7 +188,8 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		prog:      p,
 		words:     p.Words(),
 		set:       opts.Set,
-		main:      opts.Main && opts.Part != Crypto,
+		main:      opts.Main && opts.Part != Crypto && !opts.Module,
+		module:    opts.Module,
 		library:   opts.Library,
 		part:      opts.Part,
 		cpu:       opts.CPU,
@@ -225,6 +230,7 @@ type generator struct {
 	words   *lower.Layout // the types that depend on the size of a word
 	set     *source.Set
 	main    bool
+	module  bool // Options.Module
 	library bool // with main: the start is the one of a library
 	part    Part
 	cpu     cpu.Features // what every function may use
@@ -624,6 +630,9 @@ func (g *generator) program() {
 	if !g.strict && g.words.Word() != 8 {
 		g.printf("%s", prelude32)
 	}
+	if g.module && g.part != Crypto {
+		g.printf("%s", preludeWasm)
+	}
 
 	// The names of all struct types, so that any of them can be pointed
 	// to before it is defined.
@@ -664,6 +673,10 @@ func (g *generator) program() {
 	}
 	for _, f := range g.prog.Funcs {
 		if !g.named(f) {
+			continue
+		}
+		if fromHost(f) {
+			g.hostFunc(f)
 			continue
 		}
 		if g.strict && (f.Extern != "" || f.Export != "") {

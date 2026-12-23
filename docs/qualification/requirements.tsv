@@ -3450,12 +3450,12 @@ VR-3283	22.14	front	in force	**What cannot be cleaned up:** when the system ends
 VR-3284	22.14	front	in force	A check that cannot do its work, because a tool is missing or the version does not have it, is "not done", with the reason, and stands before the others in the summary; so does a case that a test skipped.
 VR-3285	22.14	front	in force	The script ends with 0 only when no check failed.
 VR-3286	4.1	front	in force	it can end in a layer to the system, a system and a processor, each with `_` in front and in this order, and the file (`os_libc_linux.vare`, `cpu_arm64.vare`) belongs only to a build that has all of them.
-VR-3287	23.2	front	in force	System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. With their milestones: `_wasip1` and `_js` (M46), `_windows` (M48)
-VR-3288	23.2	front	in force	Processor | `_amd64`, `_arm64`. With their milestones: `_wasm32` (M46), `_riscv64` (M47)
+VR-3287	23.2	front	in force	System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. `_wasip1` and `_js`, for a module of WebAssembly with WASI and for one of a web page. With its milestone: `_windows` (M48)
+VR-3288	23.2	front	in force	Processor | `_amd64`, `_arm64`, `_wasm32`. With its milestone: `_riscv64` (M47)
 VR-3289	23.2	front	in force	Only these words choose, and only at the end of a name (`linux.vare`, `path_unix.vare` and `a_linux_x.vare` belong to every build).
 VR-3290	23.2	front	in force	In the name of a test file they stand before `_test` (`os_linux_test.vare`).
 VR-3291	23.2	front	in force	A name whose endings stand in another order, or that has two of a kind, is a mistake in a build for every target, told at the start of the file.
-VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`; so is one whose milestone is not there yet (M46 to M49).
+VR-3292	23.1	front	in force	A `-target` that is not in the list is an error that names the list, `UnknownTarget`; so is one whose milestone is not there yet.
 VR-3293	16.1	front	in force	`varemara version -targets` | a line for each target of §23.1: what builds it on this machine, or what is missing for it
 VR-3294	14.3	front	in force	a build assembles the files for its own processor, and those for another one are no part of it.
 VR-3295	23.2	front	in force	The endings are read of files in Varemara and of assembly files. A file of C (§14.2) belongs to every build, whatever its name, since C has a preprocessor for this.
@@ -3535,3 +3535,13 @@ VR-3368	7.1	both	in force	A count of 64 bits counts whole, also where an `int` h
 VR-3369	9.4	both	in force	These are the numbers for a word of 64 bits; with one of 32 bits they are 24, 16 and 24, and the alignment is 8.
 VR-3370	22.10	both	in force	They are of the type `int`, and where a word has 32 bits of the type `int64`, since an index of 64 bits fits no `int` there.
 VR-3371	5	front	in force	Where a word has 32 bits it has at most 2^31-1, the largest `int`.
+VR-3372	23.1	c	in force	it runs the program and ends with its exit code.
+VR-3373	23.1	both	in force	There is no native backend, no sanitizer and no checked mode for the target.
+VR-3374	23.1	c	in force	the standard streams, the clocks, random bytes, the arguments and the environment, and files.
+VR-3375	23.1	c	in force	A path is looked up, without `.` and `..`, in the directory of the host with the longest name that it starts with, and is `NotExist` when there is none.
+VR-3376	23.1	c	in force	a directory shows 0700 and a file 0600, and `os.Chmod` changes nothing, as in Go.
+VR-3377	23.1	c	in force	The call of the runtime returns the error number `ENOSYS`, and the package fails with the tag that it has for a call that the system refuses, `Failed`; `exec.Cmd.Start` fails with `Unsupported`, and `thread.Start` with `StartFailed`.
+VR-3378	23.1	c	in force	A lock that is held already, and a wait that nobody can end, is a panic, since the one thread would sleep for ever.
+VR-3379	23.5	both	in force	the runner hands over the arguments and the environment, and opens the current directory, which is the only one that the module may use.
+VR-3380	16.6	c	in force	The host of a module | the functions of WASI preview 1, declared with `//vare:import` (§14.6), in `os_sys_wasip1.vare`; what no host gives (threads, processes, sockets, signals) in the files `_sys_wasm32`. The heap makes the memory of the module longer with `memory.grow`, which the C backend writes as `__builtin_wasm_memory_grow`, as it writes `memory.copy` and `memory.fill` for the copying and clearing of memory (§16.5); a module gives no memory back, so what is freed stays in the heap | `-target wasip1/wasm32`
+VR-3381	23.1	c	in force	That stack is what `varemara stack` counts;

@@ -1,0 +1,127 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec/exec.go.
+
+//vare:build !wasm32
+
+package exec
+
+// Start for the systems that can start a program (SPEC §23.4): start_wasm32.vare has
+// the one for WebAssembly.
+
+import (
+	"cancel"
+	"mem"
+	"os"
+	"thread"
+)
+
+// Start starts the specified command but does not wait for it to complete.
+//
+// If Start succeeds, the c.Process field will be set.
+//
+// After a successful call to Start the [Cmd.Wait] method must be called in
+// order to release associated system resources.
+//
+// Start fails with AlreadyStarted at a second call, also when the first one
+// failed; with the error of [LookPath] in c.Err; with NoCommand for a Cmd
+// without a Path; with InvalidEnv when a variable of Env has a zero byte; and
+// with the errors of os.StartProcess, os.Pipe and thread.Start.
+//
+// When context.cancel has a token, it is the one that stops the command (Cancel
+// and WaitDelay say how): in Go CommandContext takes it. Start fails with
+// the error of [cancel.Check] when it is done already. The token must live
+// until Wait has returned.
+func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
+	// Check for doubled Start calls before we defer failure cleanup. If the prior
+	// call to Start succeeded, we don't want to spuriously close its pipes.
+	if c.started {
+		fail AlreadyStarted("exec: already started")
+	}
+	c.started = true
+
+	ready := false
+	defer func() {
+		closeAll(c.childFiles[:])
+		if !ready {
+			closeAll(c.pipes[:])
+		}
+	}()
+
+	if c.Err != nil {
+		// A copy: c.Err stays what it was.
+		fail c.Err.Clone()
+	}
+	if c.Path == "" {
+		fail NoCommand("exec: no command")
+	}
+
+	try cancel.Check()
+
+	// What the process is started with is given back before the first thread
+	// runs: the threads share context.allocator.
+	{
+		files := make([]*os.File, 3+len(c.ExtraFiles))
+		defer free(files)
+		files[0] = try c.childStdin()
+		files[1] = try c.writerDescriptor(c.Stdout)
+		files[2] = try c.childStderr(files[1])
+		copy(files[3:], c.ExtraFiles)
+
+		env, ok := c.environ(context.allocator)
+		defer free(env)
+		if !ok {
+			fail InvalidEnv("exec: environment variable contains NUL")
+		}
+
+		argv := c.Args
+		if len(argv) == 0 {
+			argv = []string{c.Path}
+		}
+		c.Process = try os.StartProcess(c.Path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env})
+		c.running = true
+	}
+	// The memory of the watcher is taken before the first thread runs, and
+	// given back by Wait after the last one has ended.
+	if context.cancel != nil {
+		if c.alloc == nil {
+			c.alloc = context.allocator // a Cmd that Command did not make
+		}
+		w := new(watcher, c.alloc)
+		w.source = cancel.New(c.alloc)
+		w.process, w.cancel, w.delay = &c.Process, c.Cancel, c.WaitDelay
+		c.watch = w
+	}
+
+	for _, p := range c.copies {
+		// The blocks of the thread come from the heap: Wait gives them back
+		// while other threads of the Cmd may still write.
+		p.limited = c.WaitDelay != 0
+		t, err := thread.Start(func() cant {
+			context.cancel = nil // the copying ends with its data
+			try p.run()
+		}, mem.Heap())
+		if err != nil {
+			// The command cannot get its data: it ends here, as if it
+			// had not been started.
+			_ = c.Process.Kill()
+			closeAll(c.childFiles[:])
+			_ = c.Wait()
+			fail err
+		}
+		p.thread = t
+	}
+	if w := c.watch; w != nil {
+		t, err := thread.Start(func() cant { try w.run() }, mem.Heap())
+		if err != nil {
+			_ = c.Process.Kill()
+			closeAll(c.childFiles[:])
+			_ = c.Wait()
+			fail err
+		}
+		w.thread = t
+	}
+	ready = true
+}

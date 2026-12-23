@@ -18,16 +18,15 @@ func (g *generator) signature(f *lower.Func) string {
 		return g.decl(t, name)
 	}
 	for i, p := range f.Params {
-		name := "p" + strconv.Itoa(i)
+		name := paramName(f, i)
 		if g.locals != nil {
+			name = "p" + strconv.Itoa(i)
 			if n, ok := g.locals[p]; ok {
 				name = n
 				if wide(p.Type) {
 					name = "vr_p" + strconv.Itoa(i) // the function takes it apart
 				}
 			}
-		} else if !isReserved(p.Name) {
-			name = p.Name
 		}
 		params = append(params, passed(p.Type, name))
 	}
@@ -35,6 +34,14 @@ func (g *generator) signature(f *lower.Func) string {
 		params = []string{"void"}
 	}
 	return passed(f.Result, g.symbols[f]) + "(" + strings.Join(params, ", ") + ")"
+}
+
+// paramName returns the name of a parameter of a function that is only declared.
+func paramName(f *lower.Func, i int) string {
+	if name := f.Params[i].Name; !isReserved(name) {
+		return name
+	}
+	return "p" + strconv.Itoa(i)
 }
 
 // function writes the definition of a function: its locals, declared at

@@ -180,6 +180,9 @@ func Build(opts Options) (*Result, error) {
 			return res, err
 		}
 	}
+	if opts.Checked && target.isWasm() {
+		return res, errors.New(TagNotImplemented, "the validator of the checked mode knows a word of 64 bits alone", "target", opts.Target)
+	}
 	if opts.Checked && !opts.CheckOnly && !opts.Stack { // which write no program
 		if err := opts.askValidator(); err != nil {
 			return res, err
@@ -198,8 +201,8 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 	freestanding := opts.Target == TargetFreestanding
-	if host := hostTarget(); target.String() != host && !freestanding && target.String() != crossTarget {
-		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
+	if host := hostTarget(); target.String() != host && !freestanding && !target.isWasm() && target.String() != crossTarget {
+		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+", "+TargetWasi+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	if freestanding {
 		opts.Loader.Layer = LayerFreestanding
@@ -430,7 +433,7 @@ func Build(opts Options) (*Result, error) {
 	mode := opts.mode()
 	crypto := mode == ModeRelease && hasCrypto(prog)
 	apart := crypto && !opts.Checked // the validator reads one file
-	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Library: opts.Lib != "", Names: ask.cNames()}
+	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
 	srcs, err := writeParts(work, prog, unit, apart, texts)
 	if err != nil {
 		return res, err
@@ -508,7 +511,7 @@ func Build(opts Options) (*Result, error) {
 		// the address of the frame of its caller (SPEC §25.6).
 		flags = append(flags, framePointerFlag)
 	}
-	if opts.CPU != 0 {
+	if opts.CPU != 0 && !target.isWasm() {
 		object, err := compileCheck(ctx, cc, work, opts.Keep, flags, opts.CPU)
 		if err != nil {
 			return res, err
@@ -520,7 +523,7 @@ func Build(opts Options) (*Result, error) {
 		flags = append(flags, cpuFlags(opts.CPU, target.Processor)...)
 	}
 	if rules != "" || opts.asksStack() {
-		flags = append(flags, stackFlags(cc, true)...)
+		flags = append(flags, stackFlags(cc, !cc.Module)...)
 	}
 	if crypto && !apart {
 		flags = cryptoFlags(flags)
@@ -542,6 +545,9 @@ func Build(opts Options) (*Result, error) {
 			ask.object = libraryObject(opts, work)
 		}
 	} else {
+		if target.isWasm() {
+			flags = append(flags, wasmLinkFlags()...)
+		}
 		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
 	}
 	if err != nil {

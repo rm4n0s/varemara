@@ -35,6 +35,12 @@ func generate(t *testing.T, path string, lines, strict bool) string {
 // generateAs is generate with the options of the lowering and of the backend.
 func generateAs(t *testing.T, path string, lines bool, opts cgen.Options, how lower.Options) string {
 	t.Helper()
+	return generateFor(t, types.Config{}, path, lines, opts, how)
+}
+
+// generateFor is generateAs with the configuration of the checker.
+func generateFor(t *testing.T, conf types.Config, path string, lines bool, opts cgen.Options, how lower.Options) string {
+	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
 	files, err := build.ParsePackage(path, set, &diags)
@@ -48,7 +54,8 @@ func generateAs(t *testing.T, path string, lines bool, opts cgen.Options, how lo
 		// golden file.
 		empty := set.Add(&source.File{Name: "simd.vare", Content: []byte("package simd\n")})
 		simd := (&types.Config{Path: types.SimdPath, Std: true}).Check([]*ast.File{parser.ParseFile(empty, &diags)}, set, &diags)
-		res := (&types.Config{Imports: map[string]*types.Package{types.SimdPath: simd.Pkg}}).Check(files, set, &diags)
+		conf.Imports = map[string]*types.Package{types.SimdPath: simd.Pkg}
+		res := conf.Check(files, set, &diags)
 		if diags.Len() == 0 {
 			prog, err = lower.Lower([]lower.Package{{Path: types.SimdPath, Result: simd}, {Path: res.Pkg.Name(), Result: res}}, set, &diags, how)
 			if err != nil {

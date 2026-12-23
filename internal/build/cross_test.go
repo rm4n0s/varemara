@@ -77,7 +77,7 @@ func TestCompilerOfABuild(t *testing.T) {
 			t.Errorf("%v does not name %s", err, name)
 		}
 	}
-	meta = wantError(t, build(Options{CC: other}), TagWrongCompiler, "Build->Options.compiler.WrongCompiler")
+	meta = wantError(t, build(Options{CC: other}), TagWrongCompiler, "Build->Options.compiler->Compiler.writesFor.WrongCompiler")
 	if meta["cc"] != other || !strings.Contains(meta["output"].(string), "another processor") {
 		t.Errorf("the metadata is %v", meta)
 	}
@@ -135,6 +135,10 @@ func TestFindRunner(t *testing.T) {
 		{name: "a command for another machine", target: crossTarget, exec: "ssh board", there: []string{"qemu-aarch64-static"}, command: "ssh board"},
 		{name: "no emulator", target: crossTarget, wantTag: TagNoRunner, wantMessage: "cannot run a program for linux/arm64 on this machine: give -exec"},
 		{name: "a system without one", target: "darwin/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for darwin/arm64 on this machine: give -exec"},
+		{name: "a module", target: TargetWasi, there: []string{"node", "wasmtime"}, command: "/usr/bin/wasmtime run --dir=. -S inherit-env=y"},
+		{name: "a module in node", target: TargetWasi, there: []string{"node"}, command: "/usr/bin/node --no-warnings --stack-size=4000 --input-type=module --eval " + wasiScript + " --"},
+		{name: "a module and a command", target: TargetWasi, exec: "wasmer run", there: []string{"node"}, command: "wasmer run"},
+		{name: "nothing for a module", target: TargetWasi, wantTag: TagNoRunner, wantMessage: "cannot run a program for wasip1/wasm32 on this machine: give -exec"},
 		{name: "no target", target: "plan9/mips", wantTag: TagUnknownTarget, wantMessage: "there is no such target"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,10 +161,35 @@ func TestFindRunner(t *testing.T) {
 			if strings.Join(r.Command, " ") != tt.command || strings.Join(r.Env, " ") != tt.env {
 				t.Errorf("the runner is %q with %q, want %q with %q", r.Command, r.Env, tt.command, tt.env)
 			}
-			want := append(strings.Fields(tt.command), "/tmp/app", "a", "b c")
+			want := append(slices.Clone(r.Command), "/tmp/app", "a", "b c")
 			if got := r.Start("/tmp/app", "a", "b c").Args; !slices.Equal(got, want) {
 				t.Errorf("the program is started with %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// TestRunnerOpens: what runs a module is told which directories the module may open files
+// in; a program that opens its files itself needs nothing.
+//
+// covers c: VR-3379
+func TestRunnerOpens(t *testing.T) {
+	for _, tt := range []struct {
+		target, there string
+		command, env  []string // what comes in addition
+	}{
+		{"", "", nil, nil},
+		{crossTarget, "qemu-aarch64-static", nil, nil},
+		{TargetWasi, "wasmtime", []string{"--dir=/a", "--dir=/b c"}, nil},
+		{TargetWasi, "node", nil, []string{"VAREMARA_WASI_DIRS=/a:/b c"}},
+	} {
+		r, err := (&Options{Target: tt.target}).FindRunner("", lookIn(tt.there))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := r.Opens("/a", "", "relative", "/b c")
+		if !slices.Equal(got.Command, append(slices.Clone(r.Command), tt.command...)) || !slices.Equal(got.Env, append(slices.Clone(r.Env), tt.env...)) {
+			t.Errorf("%s with %s: %q and %q", tt.target, tt.there, got.Command, got.Env)
+		}
 	}
 }

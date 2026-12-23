@@ -1,0 +1,72 @@
+package runtime
+
+import "unsafe"
+
+// The memory of a module (SPEC §13.1, §23.1): copying, clearing and comparing it,
+// and making it longer. A module has no C library, so the functions that a C
+// compiler calls by itself are here.
+
+// memoryGrow makes the memory of the module n pages of 64 KB longer and returns
+// how many it had, or the largest uintptr when the host gives no more. The C
+// backend writes the instruction memory.grow for it.
+//
+//vare:extern vr_wasm_memory_grow
+//vare:stack 0
+func memoryGrow(n uintptr) uintptr
+
+// memoryCopy and memoryFill are the instructions memory.copy and memory.fill.
+//
+//vare:extern vr_wasm_memory_copy
+//vare:stack 0
+func memoryCopy(dst, src unsafe.Pointer, n uintptr)
+
+//vare:extern vr_wasm_memory_fill
+//vare:stack 0
+func memoryFill(p unsafe.Pointer, c int32, n uintptr)
+
+// memMove copies n bytes from src to dst. The two may lie over each
+// other.
+func memMove(dst, src unsafe.Pointer, n uintptr) { memoryCopy(dst, src, n) }
+
+// memZero makes the n bytes at p zero.
+func memZero(p unsafe.Pointer, n uintptr) { memoryFill(p, 0, n) }
+
+// memCompare compares the n bytes at a with those at b and returns a
+// number below, equal to or above zero: the order of the first byte that
+// differs.
+func memCompare(a, b unsafe.Pointer, n uintptr) int {
+	i := uintptr(0)
+	for i+8 <= n && read8(unsafe.Add(a, i)) == read8(unsafe.Add(b, i)) {
+		i += 8
+	}
+	for ; i < n; i++ {
+		x, y := *(*byte)(unsafe.Add(a, i)), *(*byte)(unsafe.Add(b, i))
+		if x != y {
+			return int(x) - int(y)
+		}
+	}
+	return 0
+}
+
+//vare:export memcpy
+func cMemcpy(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer {
+	memoryCopy(dst, src, n)
+	return dst
+}
+
+//vare:export memmove
+func cMemmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer {
+	memoryCopy(dst, src, n)
+	return dst
+}
+
+//vare:export memset
+func cMemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer {
+	memoryFill(p, c, n)
+	return p
+}
+
+//vare:export memcmp
+func cMemcmp(a, b unsafe.Pointer, n uintptr) int32 {
+	return int32(memCompare(a, b, n))
+}

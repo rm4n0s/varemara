@@ -5,7 +5,7 @@
 // Ported to Varemara from Go 1.27.3, src/os/root_unix.go and
 // src/os/root_nonwindows.go.
 
-//vare:build unix
+//vare:build unix || wasip1 || js
 
 package os
 

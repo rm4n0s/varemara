@@ -29,6 +29,7 @@ Other differences:
 - *A pipe is an `os.File`, which is for one thread at a time.* `Wait` closes the pipes: a thread that writes to the one of `StdinPipe` is joined before `Wait`. (Go's files have a lock inside, so there it may still run.)
 - *`Cancel` and `WaitDelay` work without a `CommandContext`.* When `context.cancel` has a token at `Start`, a thread waits for it and calls `Cancel`, or kills the command when `Cancel` is nil. (In Go a nil `Cancel` does nothing: `CommandContext` sets one. A program that wants nothing to happen gives a function that does nothing.) `Cancel` is called on that thread, with `context.cancel` nil, as a function of Go that has no context: the token of `Start` is done by then. What it fails with comes from `Wait` as it is, where Go wraps it.
 - *`WaitDelay` stops the copying and not the reading.* Go closes the pipe below whoever reads it, which its poller allows. Here a thread that copies waits in `poll` for 50 ms at a time when there is a `WaitDelay`, and looks whether it shall stop. A program's own `Read` of the file of `StdoutPipe` is not stopped.
+- *`Cmd.Start` is in `start.vare`*, and in `start_wasm32.vare` for a module of WebAssembly, which can start no program: there it fails with `Unsupported` (SPEC §23.4), where Go fails with the `ENOSYS` of the system call.
 - *An entry of `Env` with a zero byte* fails with `InvalidEnv` at `Start`. In Go the same is an `errors.New`.
 - *The environment variable `GODEBUG=execerrdot`* is not read.
 

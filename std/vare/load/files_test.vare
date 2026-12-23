@@ -126,8 +126,11 @@ func TestParseTarget(t *testing.T) {
 			t.Fatalf("%s: %s", name, err.Message)
 		}
 		layer := LayerLibc
-		if name == "freestanding/amd64" {
+		switch {
+		case name == "freestanding/amd64":
 			layer = LayerFreestanding
+		case target.Processor == "wasm32":
+			layer = LayerSys
 		}
 		if cat(target.System, "/", target.Processor) != name || target.Layer != layer {
 			t.Errorf("%s: %s/%s with the layer %s", name, target.System, target.Processor, target.Layer)

@@ -39,7 +39,7 @@ type Target struct {
 // Sizes returns the sizes that the types have on the processor of the target
 // (SPEC §21).
 func (t Target) Sizes() types.Sizes {
-	if t.Processor == "wasm32" || t.word32 {
+	if t.isWasm() || t.word32 {
 		return types.Sizes32
 	}
 	return types.Sizes64
@@ -79,6 +79,7 @@ var knownTargets = []struct {
 	{"darwin/amd64", false, nil, "a Mac with Apple's clang"},
 	{"ios/arm64", false, nil, "a Mac with Xcode"},
 	{"ios-simulator/arm64", false, nil, "a Mac with Xcode"},
+	{TargetWasi, false, []string{"clang with wasm-ld"}, "clang and wasm-ld"},
 	{TargetFreestanding, true, []string{"gcc", "clang"}, "a C compiler (gcc or clang) for a build through C"},
 }
 
@@ -122,6 +123,8 @@ func targetOf(name, layer string) Target {
 	switch {
 	case t.System == systemFree || layer == LayerFreestanding:
 		t.System, t.Layer = systemFree, LayerFreestanding
+	case layer == "" && t.isWasm():
+		t.Layer = LayerSys // the functions of the host: there is no C library
 	case layer == "":
 		t.Layer = LayerLibc
 	}
@@ -142,8 +145,12 @@ func TargetLines(look func(string) (string, error)) []string {
 			ways = append(ways, "native")
 		}
 		for _, cc := range t.cc {
-			program, _, _ := strings.Cut(cc, " ")
-			if _, err := look(program); err == nil {
+			program, with, _ := strings.Cut(cc, " with ")
+			_, err := look(program)
+			if err == nil && with == wasmLinker {
+				_, err = look(with)
+			}
+			if err == nil {
 				found = append(found, cc)
 			}
 		}
