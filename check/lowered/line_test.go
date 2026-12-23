@@ -17,8 +17,8 @@ func TestMoreBehindEveryLine(t *testing.T) {
 	lines := strings.Split(strings.TrimSuffix(everything(t), "\n"), "\n")
 	others := map[string]string{
 		"varemara lowered 2": `the file does not start with the line "varemara lowered 2"; line varemara lowered 2 x`,
-		"block L2 {":         "the line starts with no word of the format; found notnil %p at 65536 !37:2; line 91",
-		"} else {":           "the line starts with no word of the format; found notnil %p at 65536 !37:2; line 91",
+		"block L2 {":         "the line starts with no word of the format; found notnil %p at 65536 !37:2; line 92",
+		"} else {":           "the line starts with no word of the format; found notnil %p at 65536 !37:2; line 92",
 	}
 	for i, line := range lines {
 		changed := append([]string{}, lines...)

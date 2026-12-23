@@ -178,13 +178,20 @@ func @"f.g" "main.f" (%"x y" *"int8", %t int32 temp) func(int64) void { !1:3:4
 	(*%"x y")._ = convert.source(int64, bits(0x10, *uint8))
 	return nil:func(int64) void !9:1
 }
+func @"p.now" "main.now" (%x ptr) uint64 extern "GetTickCount64" import "kernel32.dll"
 init @"f.g"
 shape func(ptr, *Context) void
-end 4 1 1 1
+end 4 1 1 2
 `
 	p, set := readFile(t, text)
 	if again := fileOf(t, p, set); again != text {
 		t.Errorf("read and written again, the file is another one: %s", fileDifference(text, again))
+	}
+	if fn := p.Funcs[1]; fn.Extern != "GetTickCount64" || fn.Module != "kernel32.dll" {
+		t.Errorf("the function of a library is %q of %q", fn.Extern, fn.Module)
+	}
+	if dump := textOf(t, p); !strings.Contains(dump, `extern "GetTickCount64" import "kernel32.dll"`) {
+		t.Errorf("the dump does not have the library of the function:\n%s", dump)
 	}
 	at := set.Position(p.Funcs[0].Body[0].Pos())
 	if at.File != `odd "name".vare` || at.Line != 5 || at.Col != 6 {

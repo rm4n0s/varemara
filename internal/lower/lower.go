@@ -525,10 +525,10 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			}
 			// A function of C or of assembly receives no context (SPEC
 			// §14.1).
-			fn.Extern = obj.Extern()
+			fn.Extern, fn.Module = obj.Extern(), obj.Module()
 			if fn.Extern != "" {
 				fn.HasBody = false
-				if len(pkg.Result.Pkg.Includes()) > 0 && !pkg.Assembled[fn.Extern] {
+				if fn.Module == "" && len(pkg.Result.Pkg.Includes()) > 0 && !pkg.Assembled[fn.Extern] {
 					fn.Extern = GlueFunc(pkg.Path, obj.Name())
 				}
 			}

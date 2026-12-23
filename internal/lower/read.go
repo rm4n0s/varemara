@@ -754,6 +754,11 @@ func (f *fileReader) function() error {
 			return err
 		}
 	}
+	if f.attribute("import") {
+		if fn.Module, err = f.quoted(); err != nil {
+			return err
+		}
+	}
 	if f.attribute("export") {
 		if fn.Export, err = f.quoted(); err != nil {
 			return err

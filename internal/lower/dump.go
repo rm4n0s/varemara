@@ -129,6 +129,9 @@ func (d *dumper) function(f *Func) {
 	if f.Extern != "" {
 		head += " extern " + strconv.Quote(f.Extern)
 	}
+	if f.Module != "" {
+		head += " import " + strconv.Quote(f.Module)
+	}
 	if f.Export != "" {
 		head += " export " + strconv.Quote(f.Export)
 	}

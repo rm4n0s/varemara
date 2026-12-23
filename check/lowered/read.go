@@ -659,6 +659,9 @@ func (r *reader) function(n int) int {
 	if r.has(" extern ") {
 		f.Extern = r.text()
 	}
+	if r.has(" import ") {
+		f.Module = r.text()
+	}
 	if r.has(" export ") {
 		f.Export = r.text()
 	}

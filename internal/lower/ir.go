@@ -143,6 +143,7 @@ type Func struct {
 	Body    []Stmt       // nil for a function whose body is somewhere else
 	HasBody bool         // the function is defined here, even when Body is empty
 	Extern  string       // for a function of C or of assembly (SPEC §14.1): its name there; it has no context parameter and no body
+	Module  string       // for a function with //vare:import (SPEC §14.6): the module or the library that has it under the name Extern
 	Export  string       // for a function that C calls (SPEC §13.2): its name there; it has no context parameter and makes an empty one itself
 	CPU     cpu.Features // //vare:cpu (SPEC §5.4): the instructions that the function may use besides those of every processor
 	OwnCtx  *Local       // with Export: the variable that holds the pointer to that context

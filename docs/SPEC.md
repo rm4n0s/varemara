@@ -479,7 +479,7 @@ A comment that starts with `//vare:` directly above a declaration (`//vare:build
 | `//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2) <!--VR-0054--> |
 | `//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14) <!--VR-0055--> |
 | `//vare:variadic <n>` | a function with `//vare:extern` (from M50 on) | the C function takes a variable number of arguments behind its first n parameters (§14.1) <!--VR-0056--> |
-| `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§23.1) <!--VR-0057--> |
+| `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§14.6) <!--VR-0057--> |
 | `//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3` <!--VR-0058--> |
 | `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) <!--VR-0059 front--> |
 | `//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1) <!--VR-0060 front--> |
@@ -1422,6 +1422,21 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
   - The header is read as `gnu11`, so that the headers of the system show what belongs to POSIX.<!--VR-1246 front--> `"name.h"` is looked for in the directory of the package.<!--VR-1247 front--> A header with a mistake is told at its directive.<!--VR-1248 front-->
 - `//vare:extern NAME` above a package-level `var` without a value, in such a package, gives the variable the value of the C constant or macro `NAME` when the program starts.<!--VR-1249--> Its type is a number or a pointer, and a whole number that does not fit it is a mistake of the declaration.<!--VR-1250 front--> It cannot be assigned, and its address cannot be taken.<!--VR-1251 front-->
 - A program that uses this needs a C compiler, as every program that uses C (§14.2).<!--VR-1252 front-->
+
+### 14.6 A function of a module or of a library of the system
+A program for WebAssembly reaches its host, and a program for Windows the system, through functions that somebody else has: the host gives a module its functions, each under the name of a module and its own, and Windows has them in libraries, each under the name of a file. `//vare:import <module> <name>` above a function without a body declares one:
+
+```go
+//vare:import kernel32.dll GetTickCount64
+func tickCount64() uint64
+
+//vare:import wasi_snapshot_preview1 random_get
+func randomGet(p *byte, n int32) int32
+```
+
+- The directive is a mistake for every other target;<!--VR-3360 front--> the function stands in a file for the system (§23.2).
+- It takes the module and the name, which is a name of C.<!--VR-3361 front--> For Windows the module is the name of the file of a library, in small letters and with `.dll`.<!--VR-3362 front-->
+- The rules are those of `//vare:extern` (§14.1): parameters and one result that are numbers and pointers, no context, no `cant`, no `...`, no method, no type parameters. A function has one of the directives `//vare:extern`, `//vare:import` and `//vare:export`.<!--VR-3363 front--> `//vare:include` (§14.5) compares no such function with a header.
 
 ## 15. Tests
 

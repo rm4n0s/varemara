@@ -350,7 +350,7 @@ func (ld *loader) check(p, runtime *Package) {
 		return
 	}
 	ld.timings.start(StageCheck)
-	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}, Std: p.Std}
+	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}, Std: p.Std, Target: ld.target.String()}
 	if p.Tested {
 		// The package under test may have no file of its own, only
 		// outer test files.

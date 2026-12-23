@@ -220,7 +220,7 @@ VR-0053	4.4	both	in force	It is for the tests of the compiler, which compare one
 VR-0054	4.5	both	in force	`//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2)
 VR-0055	4.5	both	in force	`//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14)
 VR-0056	4.5	both	in force	`//vare:variadic <n>` | a function with `//vare:extern` (from M50 on) | the C function takes a variable number of arguments behind its first n parameters (§14.1)
-VR-0057	4.5	both	in force	`//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§23.1)
+VR-0057	4.5	both	in force	`//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M46 on) or of Windows (from M48 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§14.6)
 VR-0058	4.5	both	in force	`//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3`
 VR-0059	4.5	front	in force	`//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5)
 VR-0060	4.5	front	in force	`//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1)
@@ -3523,3 +3523,7 @@ VR-3356	22.2	front	in force	whether a program that uses C runs for it depends on
 VR-3357	22.7	front	in force	They build it natively for arm64 too and run it in the emulator, when that is installed.
 VR-3358	22.7	front	in force	The generator for arm64 is one too (`internal/native/arm64`), whose programs run in the emulator.
 VR-3359	22.9	native-arm64	in force	the frame of a function has the place for the address that it returns to, and a frame with the longer start (§16.4) counts what it may lose when it is aligned to 32 bytes.
+VR-3360	14.6	front	in force	The directive is a mistake for every other target;
+VR-3361	14.6	front	in force	It takes the module and the name, which is a name of C.
+VR-3362	14.6	front	in force	For Windows the module is the name of the file of a library, in small letters and with `.dll`.
+VR-3363	14.6	front	in force	A function has one of the directives `//vare:extern`, `//vare:import` and `//vare:export`.

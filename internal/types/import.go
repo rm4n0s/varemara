@@ -33,6 +33,11 @@ type Config struct {
 	// Std says that the package is one of the standard library: only
 	// such a package may have //vare:nostep (SPEC §4.5).
 	Std bool
+
+	// Target is what the program is for, as -target names it
+	// ("windows/amd64"). It says whether a function may have //vare:import
+	// (SPEC §14.6): for the empty one it may not.
+	Target string
 }
 
 // An importUse is one import declaration of a file.

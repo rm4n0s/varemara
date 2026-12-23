@@ -56,7 +56,7 @@ func glueFile(p *Package) (string, map[int]source.Pos) {
 	for _, name := range scope.Names() {
 		switch obj := scope.Lookup(name).(type) {
 		case *types.Func:
-			if obj.Extern() != "" && !assembled[obj.Extern()] {
+			if obj.Extern() != "" && obj.Module() == "" && !assembled[obj.Extern()] {
 				write(obj.Pos(), glueFunc(p.Path, obj))
 			}
 		case *types.Var:

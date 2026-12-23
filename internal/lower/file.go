@@ -287,6 +287,9 @@ func (f *fileWriter) function(fn *Func) {
 	if fn.Extern != "" {
 		f.put(" extern ", strconv.QuoteToASCII(fn.Extern))
 	}
+	if fn.Module != "" {
+		f.put(" import ", strconv.QuoteToASCII(fn.Module))
+	}
 	if fn.Export != "" {
 		f.put(" export ", strconv.QuoteToASCII(fn.Export))
 	}

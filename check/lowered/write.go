@@ -179,6 +179,9 @@ func (w *writer) function(f *Function) {
 	if f.Extern != "" {
 		b.WriteString(" extern " + text(f.Extern))
 	}
+	if f.Module != "" {
+		b.WriteString(" import " + text(f.Module))
+	}
 	if f.Export != "" {
 		b.WriteString(" export " + text(f.Export))
 	}

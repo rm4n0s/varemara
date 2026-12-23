@@ -104,7 +104,7 @@ Behind the alignment there may be: `builtin`, for the structs of the runtime (SP
 func @main_clamp "main.clamp" (%ctx *Context, %xs *[4]int64, %i int64) int64 { !1:10:6
 ```
 
-The symbol, the name for people, the parameters, the result. Behind it, when there is one: `extern <text>`, a function of C or of assembly by its name there; `export <text>`, a function that C calls, by its name there; `cpu <text>`, the instructions that it may use besides those of every processor; `context %x`, the variable of an exported function that holds the pointer to its context. A line without `{` is of a function whose code is somewhere else.
+The symbol, the name for people, the parameters, the result. Behind it, when there is one: `extern <text>`, a function of C or of assembly by its name there; `import <text>` behind that, the module of WebAssembly or the library of Windows that has it; `export <text>`, a function that C calls, by its name there; `cpu <text>`, the instructions that it may use besides those of every processor; `context %x`, the variable of an exported function that holds the pointer to its context. A line without `{` is of a function whose code is somewhere else.
 
 The variables come first, `var %x <type>`: each starts with every byte 0. `temp` behind a type is for a variable that the compiler made for one value, which does not change once it is set. Then come the statements.
 

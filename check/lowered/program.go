@@ -203,6 +203,7 @@ type Function struct {
 	Result   *Type
 	Type     *Type // func(...) of the parameters and the result
 	Extern   string
+	Module   string // the module or the library that has the function Extern (//vare:import)
 	Export   string
 	CPU      string
 	Context  *Local
