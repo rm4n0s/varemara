@@ -2,11 +2,11 @@ package build
 
 import (
 	"bytes"
+	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 // TestNativeARM64Refused asks for what the native backend does not do for arm64
@@ -23,7 +23,6 @@ func TestNativeARM64Refused(t *testing.T) {
 		want  string
 	}{
 		"-checked": {hello, Options{Checked: true}, "Build->Options.checkARM64.NotImplemented", "the checked mode of the native backend knows amd64 only"},
-		"-cpu":     {hello, Options{CPU: cpu.AES}, "Build->Options.checkARM64.NotImplemented", "-cpu"},
 		"-debug":   {hello, Options{Debug: true}, "Build->Options.checkARM64.NotImplemented", "-debug"},
 		"a call through reflect": {map[string]string{"main.vare": "package main\n\nimport \"reflect\"\n\nfunc main() { _, _ = reflect.ValueOf(func() {}).Call(nil) }\n"},
 			Options{}, "Build->assembleLibrary->askedObjects.NativeNotYet", "cannot build this program yet"},
@@ -49,6 +48,27 @@ func TestNativeARM64Refused(t *testing.T) {
 	}
 	if o := (Options{Backend: BackendC, Target: crossTarget}); o.NoDebugInfo() {
 		t.Error("a build through C for arm64 writes none")
+	}
+}
+
+// TestVectorsARM64: a native program for arm64 has the versions with vectors of the library
+// in it, and with -no-simd it has none (SPEC §5.4).
+// covers native: VR-3341
+func TestVectorsARM64(t *testing.T) {
+	dir := asmProgram(t, map[string]string{"main.vare": "package main\n\nimport \"simd\"\n\nfunc main() { println(simd.Enabled()) }\n"})
+	for _, noSIMD := range []bool{false, true} {
+		opts := Options{Dir: dir, Backend: BackendNative, Target: crossTarget, NoSIMD: noSIMD, Output: filepath.Join(t.TempDir(), "app")}
+		runner, err := opts.FindRunner("", exec.LookPath)
+		if err != nil {
+			t.Skip(err)
+		}
+		if _, err := Build(opts); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runner.Start(opts.Output).CombinedOutput()
+		if want := fmt.Sprintln(!noSIMD); err != nil || string(out) != want {
+			t.Errorf("without vectors: %v: %v, %q, want %q", noSIMD, err, out, want)
+		}
 	}
 }
 

@@ -47,6 +47,11 @@ var kinds = []kind{
 	{"wsp", []Operand{GP{SP, W32}}}, {"sp", []Operand{GP{SP, W64}}},
 	{"b", []Operand{FReg{V1, W8}}}, {"h", []Operand{FReg{V1, W16}}}, {"s", []Operand{FReg{V1, W32}}},
 	{"d", []Operand{FReg{V1, W64}}}, {"q", []Operand{FReg{V1, W128}}},
+	{"v.16b", []Operand{VecReg{V1, B16}}}, {"v.8h", []Operand{VecReg{V1, H8}}}, {"v.4s", []Operand{VecReg{V1, S4}}}, {"v.2d", []Operand{VecReg{V1, D2}}},
+	{"v.8b", []Operand{VecReg{V1, B8}}}, {"v.4h", []Operand{VecReg{V1, H4}}}, {"v.2s", []Operand{VecReg{V1, S2}}}, {"v.1d", []Operand{VecReg{V1, D1}}},
+	{"v.1q", []Operand{VecReg{V1, Q1}}},
+	{"v.b[i]", []Operand{Elem{V1, W8, 1}}}, {"v.h[i]", []Operand{Elem{V1, W16, 1}}}, {"v.s[i]", []Operand{Elem{V1, W32, 1}}}, {"v.d[i]", []Operand{Elem{V1, W64, 1}}},
+	{"{v.16b}", []Operand{VecList{V1, 1}}}, {"{v.16b, v.16b}", []Operand{VecList{V1, 2}}},
 	{"imm", []Operand{Imm(1)}}, {"float", []Operand{Float(1), Float(0)}},
 	{"lsl", []Operand{Mod{LSL, 0}}}, {"lsr", []Operand{Mod{LSR, 1}}}, {"asr", []Operand{Mod{ASR, 1}}}, {"ror", []Operand{Mod{ROR, 1}}},
 	{"uxtb", []Operand{Mod{UXTB, 1}}}, {"uxth", []Operand{Mod{UXTH, 1}}}, {"uxtw", []Operand{Mod{UXTW, 1}}}, {"uxtx", []Operand{Mod{UXTX, 1}}},
@@ -127,6 +132,12 @@ func inPlace(o Operand, i int) Operand {
 		}
 	case FReg:
 		return FReg{VReg(i + 1), o.Width}
+	case VecReg:
+		return VecReg{VReg(i + 1), o.Arr}
+	case Elem:
+		return Elem{VReg(i + 1), o.Width, o.Index}
+	case VecList:
+		return VecList{VReg(i + 1), o.N}
 	case Mem:
 		if o.Index != NoReg {
 			o.Index = X6
@@ -199,6 +210,21 @@ func values(o Operand) []Operand {
 	case FReg:
 		for r := range VReg(32) {
 			list = append(list, FReg{r, o.Width})
+		}
+	case VecReg:
+		for r := range VReg(32) {
+			list = append(list, VecReg{r, o.Arr})
+		}
+	case Elem:
+		for r := range VReg(32) {
+			list = append(list, Elem{r, o.Width, o.Index})
+		}
+		for i := range 16 / uint8(o.Width) {
+			list = append(list, Elem{o.Reg, o.Width, i})
+		}
+	case VecList:
+		for r := range VReg(32) {
+			list = append(list, VecList{r, o.N})
 		}
 	case Imm:
 		for _, v := range limits {

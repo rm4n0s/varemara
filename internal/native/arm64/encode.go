@@ -36,7 +36,8 @@ type state struct {
 	// halved says that the last register is smaller than the instruction, so that
 	// an extension must stand behind it.
 	halved bool
-	fix    bool // the operand is a symbol, which the linker fills in:
+	elem   uint32 // the power of two of the bytes of an element of the vectors
+	fix    bool   // the operand is a symbol, which the linker fills in:
 	kind   FixKind
 	sym    Sym
 	to     Label // or a label
@@ -315,7 +316,7 @@ ucvtf    1e230000 Fd Rn
 var instructions = func() map[string][]form {
 	argNames["Xd|sp"], argNames["Xn|sp"] = reg(0, W64, true), reg(5, W64, true)
 	m := map[string][]form{}
-	for line := range strings.Lines(table) {
+	for line := range strings.Lines(table + tableNEON) {
 		fields := strings.Fields(line)
 		if len(fields) == 0 {
 			continue
@@ -331,7 +332,11 @@ var instructions = func() map[string][]form {
 		}
 		for _, a := range rest[1:] {
 			name, optional := strings.CutPrefix(a, "[")
-			x := argNames[strings.TrimSuffix(name, "]")]
+			name = strings.TrimSuffix(name, "]")
+			x := argNames[name]
+			if x == nil {
+				x = argNEON(name)
+			}
 			if x == nil {
 				panic("arm64: no operand " + name)
 			}
@@ -452,6 +457,10 @@ func kindName(o Operand) string {
 		return fmt.Sprintf("register of %d bits", o.Width*8)
 	case FReg:
 		return fmt.Sprintf("register %s", o)
+	case VecReg, VecList:
+		return "vector register"
+	case Elem:
+		return "element of a vector register"
 	case Imm, Float:
 		return "number " + strings.TrimPrefix(o.String(), "#")
 	case Mod:

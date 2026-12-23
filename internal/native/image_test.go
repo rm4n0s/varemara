@@ -310,7 +310,7 @@ func TestLinkErrors(t *testing.T) {
 
 	prog, outside := parts()
 	_, err := Compile(prog, Objects{}, Options{Entry: "no name", CPU: cpu.AVX2, NeedCPU: true})
-	if appErr, ok := errors.FromError(err); !ok || !appErr.HasRoute("compile->linker.addFeatures->cpuObject.CPUCheckFailed") {
+	if appErr, ok := errors.FromError(err); !ok || !appErr.HasRoute("compile->linker.addFeatures->cpuObject->assembleCPU.CPUCheckFailed") {
 		t.Errorf("an entry that the assembler cannot read gives %v", err)
 	}
 	prog.Globals = append(prog.Globals, outside)

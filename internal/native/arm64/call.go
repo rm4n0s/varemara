@@ -146,7 +146,8 @@ func (g *Gen) largeArg(a *argument) {
 	case isLoad:
 		g.copy(a.from, g.addr(load.X), size)
 	case isVec:
-		g.notYet("a vector")
+		g.vec(a.expr)
+		g.storeVec(a.from, vecX, size)
 	default:
 		g.zero(a.from, size)
 	}

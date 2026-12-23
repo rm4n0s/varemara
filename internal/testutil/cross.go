@@ -64,7 +64,8 @@ func CrossC(t testing.TB) (command []string, shared bool) {
 // CrossVariants returns the ways in which every test program is also built for
 // Linux on arm64, to be run by the emulator: "clang-arm64", when the variable
 // VAREMARA_SYSROOT_ARM64 names a sysroot, or "cc-arm64", when VAREMARA_CC_ARM64
-// names a cross compiler. Without either, and without the emulator, there is
+// names a cross compiler, and one with "-nosimd" behind it for the programs with
+// vectors (Variants). Without either, and without the emulator, there is
 // none, with a note in the log of the test. A machine that is linux/arm64
 // itself has none: Variants builds for it.
 func CrossVariants(t testing.TB) []Variant {
@@ -82,12 +83,19 @@ func CrossVariants(t testing.TB) []Variant {
 		t.Logf("the test programs are not built for %s: %v", arm64Target, err)
 		return nil
 	}
-	return []Variant{v}
+	return []Variant{v, withoutVectors(v)}
+}
+
+// withoutVectors is the variant v with -no-simd, for the programs with vectors.
+func withoutVectors(v Variant) Variant {
+	v.Name, v.Flags, v.Vectors = v.Name+"-nosimd", append(slices.Clone(v.Flags), "-no-simd"), true
+	return v
 }
 
 // NativeCrossVariants returns the variant "native-arm64": the native backend for
 // Linux on arm64, which needs nothing but the emulator, and a C compiler for a
-// program that uses C. Where there is such a compiler (CrossVariants), there is
+// program that uses C, and "native-arm64-nosimd" with -no-simd, for the programs with
+// vectors. Where there is such a compiler (CrossVariants), there is
 // "native-libc-arm64" too, with the C library under the runtime. Without the
 // emulator there is none, with a note in the log of the test.
 func NativeCrossVariants(t testing.TB) []Variant {
@@ -98,7 +106,8 @@ func NativeCrossVariants(t testing.TB) []Variant {
 	}
 	word, cc, _ := crossCompiler()
 	flags := append([]string{"-backend", "native", "-target", arm64Target}, cc...)
-	list := []Variant{{Name: "native-arm64", Flags: flags, Native: true, Target: arm64Target}}
+	v := Variant{Name: "native-arm64", Flags: flags, Native: true, Target: arm64Target}
+	list := []Variant{v, withoutVectors(v)}
 	if word != "" {
 		list = append(list, Variant{Name: nativeLibc + "-arm64", Flags: append(slices.Clone(flags), "-layer", "libc"), Target: arm64Target})
 	}
@@ -109,11 +118,7 @@ func NativeCrossVariants(t testing.TB) []Variant {
 // for another processor than x86-64 yet, or "" when it does.
 func notNativeOn(t testing.TB, dir string) string {
 	t.Helper()
-	assembly, _ := filepath.Glob(filepath.Join(dir, "*.s"))
-	switch {
-	case strings.Contains(strings.Join(programFlags(t, dir), " "), "-cpu"):
-		return "the native backend knows no features of the processors for arm64 until step 36.7"
-	case callsC(t, dir) && len(assembly) == 0:
+	if assembly, _ := filepath.Glob(filepath.Join(dir, "*.s")); callsC(t, dir) && len(assembly) == 0 {
 		if word, _, why := crossCompiler(); word == "" {
 			return "the program uses C, and there is no C compiler for arm64: " + why
 		}

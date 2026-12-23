@@ -110,7 +110,10 @@ func TestAgainstGNUARM64(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the comparisons with other tools are left out with -short")
 	}
-	for _, command := range [][]string{{"aarch64-linux-gnu-as"}, {"llvm-mc", "--triple=aarch64", "-filetype=obj"}} {
+	for _, command := range [][]string{
+		{"aarch64-linux-gnu-as", "-march=armv8-a+aes+sha2"},
+		{"llvm-mc", "--triple=aarch64", "-mattr=+aes,+sha2", "-filetype=obj"},
+	} {
 		t.Run(command[0], func(t *testing.T) {
 			tool, err := exec.LookPath(command[0])
 			if err != nil {

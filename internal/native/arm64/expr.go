@@ -79,8 +79,10 @@ func (g *Gen) value(e lower.Expr) {
 		g.binary(e)
 	case *lower.Convert:
 		g.convert(e)
+	case *lower.VecBits:
+		g.vecBits(e)
 	case *lower.CPUFeatures:
-		g.Buf.MovI(X0, 0) // none of those that only some processors have
+		g.Buf.CallSym(g.syms.Symbol(walk.FeaturesFunc))
 	default:
 		g.notYet("a value")
 	}

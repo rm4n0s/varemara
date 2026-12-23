@@ -154,6 +154,89 @@ func typedCalls() []typedCall {
 			add("IntToF", func(b *Buf) { b.IntToF(w, 4, to, false, X9) }, "ucvtf", f(4), GP{X9, to})
 		}
 	}
+	return append(list, typedVectors()...)
+}
+
+// typedVectors has every method of insts_neon.go.
+func typedVectors() []typedCall {
+	var list []typedCall
+	add := func(method string, call func(b *Buf), name string, ops ...Operand) {
+		list = append(list, typedCall{method, call, in(name, ops...)})
+	}
+	v := func(r VReg, a Arrangement) Operand { return VecReg{r, a} }
+	type sizes struct{ from, to uint8 }
+	all, small, floats := sizes{0, 3}, sizes{0, 2}, sizes{2, 3}
+	for name, op := range map[string]struct {
+		op VOp
+		sizes
+	}{
+		"add": {VADD, all}, "sub": {VSUB, all}, "mul": {VMUL, small}, "addp": {VADDP, all}, "cmeq": {CMEQ, all}, "cmgt": {CMGT, all},
+		"cmge": {CMGE, all}, "cmhi": {CMHI, all}, "cmhs": {CMHS, all}, "sqadd": {SQADD, all}, "uqadd": {UQADD, all}, "sqsub": {SQSUB, all},
+		"uqsub": {UQSUB, all}, "sshl": {SSHL, all}, "ushl": {USHL, all}, "and": {VAND, sizes{}}, "bic": {VBIC, sizes{}}, "orr": {VORR, sizes{}},
+		"eor": {VEOR, sizes{}}, "bsl": {VBSL, sizes{}}, "zip1": {ZIP1, all}, "uzp1": {UZP1, all}, "fadd": {FVADD, floats}, "fsub": {FVSUB, floats},
+		"fmul": {FVMUL, floats}, "fdiv": {FVDIV, floats}, "fcmeq": {FCMEQ, floats}, "fcmge": {FCMGE, floats}, "fcmgt": {FCMGT, floats},
+	} {
+		for size := op.from; size <= op.to; size++ {
+			a := Arrangement(size)
+			add("VRRR", func(b *Buf) { b.VRRR(op.op, size, 1, 2, 31) }, name, v(1, a), v(2, a), v(31, a))
+		}
+	}
+	for name, op := range map[string]struct {
+		op VOp
+		sizes
+	}{
+		"mvn": {VMVN, sizes{}}, "neg": {VNEG, all}, "rev64": {REV64, small}, "fneg": {FVNEG, floats}, "fsqrt": {FVSQRT, floats}, "scvtf": {SCVTF, floats},
+		"ucvtf": {UCVTF, floats}, "fcvtzs": {FCVTZS, floats}, "aese": {AESE, sizes{}}, "aesd": {AESD, sizes{}}, "aesmc": {AESMC, sizes{}}, "aesimc": {AESIMC, sizes{}},
+	} {
+		for size := op.from; size <= op.to; size++ {
+			a := Arrangement(size)
+			add("VRR", func(b *Buf) { b.VRR(op.op, size, 1, 31) }, name, v(1, a), v(31, a))
+		}
+	}
+	for size := range uint8(4) {
+		a, bits, w := Arrangement(size), uint8(8)<<size, Width(1)<<size
+		g := GP{X30, max(w, W32)}
+		last := uint8(16/w) - 1
+		if size < 3 {
+			wide, half := a+1, a+B8
+			add("VRR", func(b *Buf) { b.VRR(ADDV, size, 1, 31) }, "addv", FReg{1, w}, v(31, a))
+			add("VRRR", func(b *Buf) { b.VRRR(UMULL, size, 1, 2, 31) }, "umull", v(1, wide), v(2, half), v(31, half))
+			for name, op := range map[string]VOp{"xtn": XTN, "sqxtn": SQXTN} {
+				add("VRR", func(b *Buf) { b.VRR(op, size, 1, 31) }, name, v(1, half), v(31, wide))
+				add("VRR", func(b *Buf) { b.VRR(op|upper, size, 1, 31) }, name+"2", v(1, a), v(31, wide))
+			}
+			for name, op := range map[string]VOp{"sshll": SSHLL, "ushll": USHLL} {
+				add("VShiftI", func(b *Buf) { b.VShiftI(op, size, 1, 31, 0) }, name, v(1, wide), v(31, half), Imm(0))
+				add("VShiftI", func(b *Buf) { b.VShiftI(op|upper, size, 1, 31, bits-1) }, name+"2", v(1, wide), v(31, a), Imm(bits-1))
+			}
+		}
+		add("VShiftI", func(b *Buf) { b.VShiftI(VSHL, size, 1, 31, 0) }, "shl", v(1, a), v(31, a), Imm(0))
+		add("VShiftI", func(b *Buf) { b.VShiftI(VSHL, size, 1, 31, bits-1) }, "shl", v(1, a), v(31, a), Imm(bits-1))
+		for name, op := range map[string]VOp{"sshr": SSHR, "ushr": USHR} {
+			add("VShiftI", func(b *Buf) { b.VShiftI(op, size, 1, 31, 1) }, name, v(1, a), v(31, a), Imm(1))
+			add("VShiftI", func(b *Buf) { b.VShiftI(op, size, 1, 31, bits) }, name, v(1, a), v(31, a), Imm(bits))
+		}
+		add("VDup", func(b *Buf) { b.VDup(size, 1, X30) }, "dup", v(1, a), g)
+		for _, i := range []uint8{0, last} {
+			add("VDupElem", func(b *Buf) { b.VDupElem(size, 1, 31, i) }, "dup", v(1, a), Elem{31, w, i})
+			add("VIns", func(b *Buf) { b.VIns(size, 1, i, X30) }, "ins", Elem{1, w, i}, g)
+			add("VInsElem", func(b *Buf) { b.VInsElem(size, 1, i, 31, last-i) }, "ins", Elem{1, w, i}, Elem{31, w, last - i})
+			add("VUmov", func(b *Buf) { b.VUmov(size, X30, 1, i) }, "umov", g, Elem{1, w, i})
+		}
+	}
+	add("VRR", func(b *Buf) { b.VRR(FCVTL, 3, 1, 31) }, "fcvtl", v(1, D2), v(31, S2))
+	add("VRR", func(b *Buf) { b.VRR(FCVTL|upper, 3, 1, 31) }, "fcvtl2", v(1, D2), v(31, S4))
+	add("VRR", func(b *Buf) { b.VRR(FCVTN, 3, 1, 31) }, "fcvtn", v(1, S2), v(31, D2))
+	add("VRR", func(b *Buf) { b.VRR(FCVTN|upper, 3, 1, 31) }, "fcvtn2", v(1, S4), v(31, D2))
+	add("VRRR", func(b *Buf) { b.VRRR(PMULL, 0, 1, 2, 31) }, "pmull", v(1, Q1), v(2, D1), v(31, D1))
+	add("VRRR", func(b *Buf) { b.VRRR(PMULL2, 0, 1, 2, 31) }, "pmull2", v(1, Q1), v(2, D2), v(31, D2))
+	add("VMov", func(b *Buf) { b.VMov(1, 31) }, "orr", v(1, B16), v(31, B16), v(31, B16))
+	for _, n := range []uint8{0, 1, 0x80, 0xa5, 0xff} {
+		add("VMovI", func(b *Buf) { b.VMovI(31, n) }, "movi", v(31, B16), Imm(n))
+	}
+	add("VExt", func(b *Buf) { b.VExt(1, 2, 31, 15) }, "ext", v(1, B16), v(2, B16), v(31, B16), Imm(15))
+	add("VTbl", func(b *Buf) { b.VTbl(1, 2, 1, 31) }, "tbl", v(1, B16), VecList{2, 1}, v(31, B16))
+	add("VTbl", func(b *Buf) { b.VTbl(1, 31, 2, 3) }, "tbl", v(1, B16), VecList{31, 2}, v(3, B16))
 	return list
 }
 
@@ -174,9 +257,13 @@ func TestTypedMethods(t *testing.T) {
 			t.Errorf("%s: got %x %v, want %s: %08x %v", c.method, b.Code[4:], b.Fixups, c.want, code, fixups)
 		}
 	}
-	src, err := os.ReadFile("insts.go")
-	if err != nil {
-		t.Fatal(err)
+	var src []byte
+	for _, name := range []string{"insts.go", "insts_neon.go"} {
+		text, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = append(src, text...)
 	}
 	others := []string{"B", "BCond", "Cbz", "MovI", "Mov32", "Patch32"} // TestLabels, TestMovI and TestMov32 have them
 	for _, m := range regexp.MustCompile(`(?m)^func \(b \*Buf\) ([A-Z]\w*)\(`).FindAllSubmatch(src, -1) {
@@ -548,7 +635,35 @@ func TestErrors(t *testing.T) {
 		{in("stxr", x(X1), x(X2), MemB(X3, 0)), 0, "takes no register of 64 bits here"},
 		{in("fadd", d(1), d(2), s(3)), 2, "different sizes"},
 		{in("fadd", FReg{1, W128}, d(2), d(3)), 0, "another size"},
-		{in("fadd", x(X1), d(2), d(3)), 0, "a register for floats is expected"},
+		{in("fadd", x(X1), d(2), d(3)), 0, "takes no register of 64 bits here"},
+		{in("fdiv", d(1), d(2), VecReg{3, D2}), 2, "takes no vector register here"},
+		{in("cmeq", VecReg{1, S2}, VecReg{2, S2}, VecReg{3, S2}), 0, "does not take the arrangement 2s"},
+		{in("cmeq", VecReg{1, S4}, VecReg{2, D2}, VecReg{3, S4}), 1, "expected as 4s"},
+		{in("cmeq", VecReg{1, S4}, VecReg{2, S4}, d(3)), 2, "a vector register is expected"},
+		{in("cmeq", VecReg{32, S4}, VecReg{2, S4}, VecReg{3, S4}), 0, "no such register"},
+		{in("umax", VecReg{1, D2}, VecReg{2, D2}, VecReg{3, D2}), 0, "does not take the arrangement 2d"},
+		{in("fcmeq", VecReg{1, H8}, VecReg{2, H8}, VecReg{3, H8}), 0, "does not take the arrangement 8h"},
+		{in("umull", VecReg{1, B16}, VecReg{2, B8}, VecReg{3, B8}), 0, "does not take the arrangement 16b"},
+		{in("umull", VecReg{1, H8}, VecReg{2, B16}, VecReg{3, B8}), 1, "takes no vector register here"},
+		{in("umull2", VecReg{1, H8}, VecReg{2, B8}, VecReg{3, B8}), 1, "expected as 16b"},
+		{in("xtn", VecReg{1, B16}, VecReg{2, H8}), 0, "does not take the arrangement 16b"},
+		{in("xtn2", VecReg{1, B16}, VecReg{2, S4}), 1, "expected as 8h"},
+		{in("shl", VecReg{1, B16}, VecReg{2, B16}, Imm(8)), 2, "from 0 to 7"},
+		{in("sshr", VecReg{1, D2}, VecReg{2, D2}, Imm(0)), 2, "from 1 to 64"},
+		{in("ushr", VecReg{1, H8}, VecReg{2, H8}, Imm(17)), 2, "from 1 to 16"},
+		{in("sshll", VecReg{1, D2}, VecReg{2, S2}, Imm(32)), 2, "from 0 to 31"},
+		{in("addv", d(1), VecReg{2, D2}), 0, "8, 16 or 32 bits"},
+		{in("addv", s(1), VecReg{2, H8}), 1, "expected as 4s"},
+		{in("ins", Elem{1, W32, 4}, w(X2)), 0, "no such element"},
+		{in("ins", Elem{1, W32, 1}, x(X2)), 1, "takes no register of 64 bits here"},
+		{in("ins", Elem{1, W64, 1}, Elem{2, W32, 1}), 1, "the elements have different sizes"},
+		{in("umov", w(X1), Elem{1, W64, 1}), 1, "another size"},
+		{in("umov", x(X1), Elem{1, W32, 1}), 1, "another size"},
+		{in("dup", VecReg{1, S4}, Elem{1, W16, 1}), 1, "the elements have different sizes"},
+		{in("ext", VecReg{1, B16}, VecReg{2, B16}, VecReg{3, B16}, Imm(16)), 3, "from 0 to 15"},
+		{in("tbl", VecReg{1, B16}, VecList{2, 3}, VecReg{3, B16}), 1, "one or two registers"},
+		{in("tbl", VecReg{1, B16}, VecReg{2, B16}, VecReg{3, B16}), 1, "in braces are expected"},
+		{in("movi", VecReg{1, B16}, Imm(256)), 1, "from 0 to 255"},
 		{in("fcvt", d(1), d(2)), 1, "another size"},
 		{in("fmov", d(1), Float(0.1)), 1, "16 to 31 sixteenths"},
 		{in("fmov", d(1), w(X2)), 1, "takes no register of 32 bits"},
@@ -677,10 +792,10 @@ func TestLookup(t *testing.T) {
 			t.Errorf("%s: got %v, %v", name, got, ok)
 		}
 	}
-	if want := 2*33 + 2 + 5*32; len(registers) != want {
+	if want := 2*33 + 2 + 5*32 + 9*32; len(registers) != want {
 		t.Errorf("%d registers, want %d", len(registers), want)
 	}
-	for _, name := range []string{"", "X1", "x31", "w31", "r1", "d32", "v1", "zr", "x01"} {
+	for _, name := range []string{"", "X1", "x31", "w31", "r1", "d32", "v1", "zr", "x01", "v1.3s", "v32.4s", "v1.s"} {
 		if r, ok := LookupReg(name); ok {
 			t.Errorf("%q is the register %v", name, r)
 		}
@@ -692,6 +807,9 @@ func TestLookup(t *testing.T) {
 	}
 	if x, ok := LookupWord("nv"); ok {
 		t.Errorf("nv is %v", x)
+	}
+	if e, ok := LookupElem("v31.h"); !ok || e != (Elem{31, W16, 0}) || len(elements) != 4*32 {
+		t.Errorf("v31.h is %v, %v, and there are %d", e, ok, len(elements))
 	}
 	for k := LSL; k <= SXTX; k++ {
 		if got, ok := LookupMod(k.String()); !ok || got != k {

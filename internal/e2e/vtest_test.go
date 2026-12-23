@@ -148,26 +148,32 @@ func TestThreadPackages(t *testing.T) {
 
 // arm64Packages are the packages of the library whose tests run natively for arm64
 // too without -arm64-only: those whose results depend the most on what the
-// processor, the generator and the layer to the system do.
+// processor, the generator and the layer to the system do, and those where a version
+// with vectors does the work of others.
 var arm64Packages = map[string]bool{
-	"std/c":             true,
-	"std/errors":        true,
-	"std/fmt":           true,
-	"std/math":          true,
-	"std/math/bits":     true,
-	"std/math/cmplx":    true,
-	"std/mem":           true,
-	"std/net":           true,
-	"std/os":            true,
-	"std/os/exec":       true,
-	"std/path/filepath": true,
-	"std/runtime":       true,
-	"std/strconv":       true,
-	"std/sync":          true,
-	"std/sync/atomic":   true,
-	"std/thread":        true,
-	"std/time":          true,
-	"std/unicode/utf8":  true,
+	"std/c":                 true,
+	"std/cpu":               true,
+	"std/crypto/chacha20":   true,
+	"std/errors":            true,
+	"std/fmt":               true,
+	"std/hash/crc32":        true,
+	"std/internal/bytealg":  true,
+	"std/internal/bytescan": true,
+	"std/math":              true,
+	"std/math/bits":         true,
+	"std/math/cmplx":        true,
+	"std/mem":               true,
+	"std/net":               true,
+	"std/os":                true,
+	"std/os/exec":           true,
+	"std/path/filepath":     true,
+	"std/runtime":           true,
+	"std/strconv":           true,
+	"std/sync":              true,
+	"std/sync/atomic":       true,
+	"std/thread":            true,
+	"std/time":              true,
+	"std/unicode/utf8":      true,
 }
 
 // libraryVariants returns the variants for the tests of the package of the
@@ -365,7 +371,12 @@ func TestVaremaraTests(t *testing.T) {
 				if mustPass {
 					list := libraryVariants(t, name, dir, variants)
 					if len(arm64) > 0 && (*arm64Only || arm64Packages[name]) {
-						list = append(list, arm64[0]) // over the system calls: the C library is what the other processor tests
+						// Over the system calls: the C library is what the other processor tests.
+						for _, v := range libraryVariants(t, name, dir, arm64) {
+							if v.Native {
+								list = append(list, v)
+							}
+						}
 					}
 					testutil.PassTests(t, compiler, dir, list)
 					return

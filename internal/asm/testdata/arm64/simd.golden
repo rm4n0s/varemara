@@ -1,0 +1,14 @@
+section .text: 136 bytes, align 4, code
+  0000  00 e4 00 4f 01 04 c1 3c 00 d4 21 4e 21 10 00 f1
+  0010  a1 ff ff 54 00 d4 20 6e 00 d4 20 6e c0 03 5f d6
+  0020  41 1c a2 4e 83 0c 04 4e 83 04 18 4e c5 1c 1f 4e
+  0030  c5 74 02 6e 07 3d 1c 0e 07 3d 18 4e 20 78 02 6e
+  0040  20 00 02 4e e0 23 02 4e 20 84 e2 4e 20 34 62 6e
+  0050  20 1c 62 6e 20 54 1f 4f 20 04 40 4f 20 a4 08 2f
+  0060  20 a4 08 6f 20 28 21 0e 20 28 21 4e 20 b8 a1 4e
+  0070  20 48 28 4e 00 68 28 4e 20 e0 e2 0e 20 e0 e2 4e
+  0080  20 40 02 5e 20 18 28 5e
+symbol sum: .text+0x0, size 32, global
+symbol moves: .text+0x20, size 40
+symbol elements: .text+0x48, size 40
+symbol crypto: .text+0x70, size 24

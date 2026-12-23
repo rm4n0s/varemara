@@ -549,11 +549,15 @@ func TestCrossVariants(t *testing.T) {
 	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
 		t.Skip(err)
 	}
-	const native = "native-arm64 -backend native -target linux/arm64"
+	both := func(name, flags string) string {
+		return name + " " + flags + "\n" + name + "-nosimd " + flags + " -no-simd"
+	}
+	const flags = "-backend native -target linux/arm64"
+	native := both("native-arm64", flags)
 	for _, tt := range []struct{ sysroot, cc, want, native string }{
 		{"", "", "", native},
-		{"", "arm-cc", "cc-arm64 -backend c -target linux/arm64 -cc arm-cc", native + " -cc arm-cc\nnative-libc-arm64 -backend native -target linux/arm64 -cc arm-cc -layer libc"},
-		{"/arm", "arm-cc", "clang-arm64 -backend c -target linux/arm64", native + "\nnative-libc-arm64 -backend native -target linux/arm64 -layer libc"},
+		{"", "arm-cc", both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc"), both("native-arm64", flags+" -cc arm-cc") + "\nnative-libc-arm64 -backend native -target linux/arm64 -cc arm-cc -layer libc"},
+		{"/arm", "arm-cc", both("clang-arm64", "-backend c -target linux/arm64"), native + "\nnative-libc-arm64 -backend native -target linux/arm64 -layer libc"},
 	} {
 		t.Setenv(build.SysrootVariable, tt.sysroot)
 		t.Setenv(crossCompilerVar, tt.cc)

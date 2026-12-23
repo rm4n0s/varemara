@@ -14,6 +14,9 @@ func reservedARM64(name string) string {
 	if _, ok := arm64.LookupReg(name); ok {
 		return "a register"
 	}
+	if _, ok := arm64.LookupElem(name); ok {
+		return "a register"
+	}
 	if x, ok := arm64.LookupWord(name); ok {
 		if _, ok := x.(arm64.Barrier); ok {
 			return "a barrier"
@@ -34,6 +37,8 @@ func (p *parser) operandARM64() (operand, bool) {
 		return p.lowBits()
 	case t.kind == tokPunct && t.text == "[":
 		return p.addressARM64()
+	case t.kind == tokPunct && t.text == "{":
+		return p.registerList()
 	case t.kind == tokString:
 		return operand{}, p.fail(t.off, "an instruction takes no string")
 	case t.kind != tokName:
@@ -43,6 +48,9 @@ func (p *parser) operandARM64() (operand, bool) {
 	if r, ok := arm64.LookupReg(t.text); ok {
 		return operand{off: t.off, arm: r}, true
 	}
+	if e, ok := arm64.LookupElem(t.text); ok {
+		return p.element(t, e)
+	}
 	if w, ok := arm64.LookupWord(t.text); ok {
 		return operand{off: t.off, arm: w}, true
 	}
@@ -51,6 +59,54 @@ func (p *parser) operandARM64() (operand, bool) {
 		return operand{off: t.off, arm: m}, ok
 	}
 	return p.nameARM64(t)
+}
+
+// element reads the index of the element of a vector register behind its name:
+// v1.s[2].
+func (p *parser) element(t token, e arm64.Elem) (operand, bool) {
+	if at := p.peek(); !p.accept("[") {
+		return operand{}, p.fail(at.off, "unexpected %s after %s, expected [ and the number of an element", at, t.text)
+	}
+	at := p.peek()
+	n, ok := p.number()
+	if !ok {
+		return operand{}, false
+	}
+	if last := uint64(16/e.Width - 1); n.kind != opInt || n.num > last {
+		return operand{}, p.fail(at.off, "the elements of %s have the numbers from 0 to %d", t.text, last)
+	}
+	if at := p.peek(); !p.accept("]") {
+		return operand{}, p.fail(at.off, "unexpected %s after the number of an element, expected ]", at)
+	}
+	e.Index = uint8(n.num)
+	return operand{off: t.off, arm: e}, true
+}
+
+// registerList reads the table of a tbl: one or two vector registers in braces.
+func (p *parser) registerList() (operand, bool) {
+	start := p.next()
+	var list arm64.VecList
+	for {
+		t := p.next()
+		r, _ := arm64.LookupReg(t.text)
+		v, ok := r.(arm64.VecReg)
+		switch {
+		case t.kind != tokName || !ok || v.Arr != arm64.B16:
+			return operand{}, p.fail(t.off, "unexpected %s in braces, expected a vector register with the arrangement 16b", t)
+		case list.N == 0:
+			list.Reg = v.Reg
+		case v.Reg != (list.Reg+arm64.VReg(list.N))%32:
+			return operand{}, p.fail(t.off, "the registers in braces follow each other: %s does not follow the one before it", t.text)
+		}
+		list.N++
+		if !p.accept(",") {
+			break
+		}
+	}
+	if t := p.peek(); !p.accept("}") {
+		return operand{}, p.fail(t.off, "unexpected %s in braces, expected }", t)
+	}
+	return operand{off: start.off, arm: list}, true
 }
 
 // nameARM64 reads the rest of a name with a number added to it.

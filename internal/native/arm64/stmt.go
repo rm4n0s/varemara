@@ -57,6 +57,9 @@ func (g *Gen) stmt(s lower.Stmt) {
 		}
 		g.notYet("a break out of no block")
 
+	case *lower.VecStore:
+		g.vecStore(s)
+
 	case *lower.Return:
 		g.result(s.Value)
 		g.leave()
@@ -169,7 +172,7 @@ func (g *Gen) assignMem(dst lower.Place, src lower.Expr) {
 	load, ok := src.(*lower.Load)
 	if !ok {
 		if _, isVec := src.(lower.VecExpr); isVec {
-			g.notYet("a vector")
+			g.assignVec(dst, src)
 			return
 		}
 		g.zero(g.addr(dst), size) // a Zero: there is no other value of this class
@@ -208,7 +211,8 @@ func (g *Gen) result(v lower.Expr) {
 			return
 		}
 		if _, isVec := v.(lower.VecExpr); isVec {
-			g.notYet("a vector")
+			g.vec(v)
+			g.storeVec(g.pointer(X2, inFrame(g.sret)), vecX, size)
 			return
 		}
 		g.zero(g.pointer(X2, inFrame(g.sret)), size)

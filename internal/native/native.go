@@ -155,12 +155,9 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 	if opts.NeedCPU {
 		need = opts.CPU
 	}
-	objects, err := l.addFeatures(p, objects, need, entry)
+	objects, entry, err := l.addFeatures(p, objects, need, entry)
 	if err != nil {
 		return nil, err
-	}
-	if need != 0 {
-		entry = startChecked
 	}
 	if err := l.join(p, objects, workers, opts.Linking); err != nil {
 		return nil, err

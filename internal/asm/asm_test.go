@@ -138,10 +138,10 @@ func golden(t *testing.T, name, got string) {
 var good = []string{"syscall.s", "start.s", "forms.s", "data.s", "boot.s", "simd.s"}
 
 // goodARM64 are the same for arm64.
-var goodARM64 = []string{"arm64/syscall.s", "arm64/start.s", "arm64/forms.s", "arm64/data.s"}
+var goodARM64 = []string{"arm64/syscall.s", "arm64/start.s", "arm64/forms.s", "arm64/data.s", "arm64/simd.s"}
 
 // TestObjects compares the objects with golden dumps.
-// covers: VR-1180 VR-1181 VR-1192 VR-1195 VR-1196 VR-1197 VR-1199 VR-1204 VR-1205 VR-1206 VR-1207 VR-1208 VR-1209 VR-1211 VR-1213 VR-1215 VR-1216 VR-1218 VR-1219 VR-1221 VR-1222 VR-1223 VR-1224 VR-1226 VR-1227 VR-3319 VR-3321 VR-3322 VR-3323 VR-3325 VR-3326 VR-3327 VR-3329 VR-3331
+// covers: VR-1180 VR-1181 VR-1192 VR-1195 VR-1196 VR-1197 VR-1199 VR-1204 VR-1205 VR-1206 VR-1207 VR-1208 VR-1209 VR-1211 VR-1213 VR-1215 VR-1216 VR-1218 VR-1219 VR-1221 VR-1222 VR-1223 VR-1224 VR-1226 VR-1227 VR-3319 VR-3321 VR-3322 VR-3323 VR-3325 VR-3326 VR-3327 VR-3329 VR-3331 VR-3349 VR-3350
 func TestObjects(t *testing.T) {
 	for _, name := range append(slices.Clone(good), goodARM64...) {
 		golden(t, strings.TrimSuffix(name, ".s")+".golden", dump(mustAssemble(t, name)))
@@ -149,9 +149,9 @@ func TestObjects(t *testing.T) {
 }
 
 // TestMistakes compares the diagnostics of files with mistakes.
-// covers: VR-1193 VR-1194 VR-1198 VR-1200 VR-1201 VR-1203 VR-1212 VR-1214 VR-1220 VR-3324 VR-3328 VR-3330 VR-3332
+// covers: VR-1193 VR-1194 VR-1198 VR-1200 VR-1201 VR-1203 VR-1212 VR-1214 VR-1220 VR-3324 VR-3328 VR-3330 VR-3332 VR-3349
 func TestMistakes(t *testing.T) {
-	for _, name := range []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/far.s", "arm64/odd.s"} {
+	for _, name := range []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/far.s", "arm64/odd.s", "arm64/simd_mistakes.s"} {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -810,7 +810,7 @@ func TestNumbers(t *testing.T) {
 // FuzzAssemble looks for a file that makes the assembler panic, for either
 // processor.
 func FuzzAssemble(f *testing.F) {
-	mistakes := []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/odd.s"}
+	mistakes := []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s", "arm64/mistakes.s", "arm64/odd.s", "arm64/simd_mistakes.s"}
 	for _, name := range slices.Concat(mistakes, good, goodARM64) {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {

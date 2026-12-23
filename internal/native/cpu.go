@@ -10,7 +10,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -20,8 +20,8 @@ import (
 // system saves them, which xgetbv says.
 const featuresCode = `
 .text
-.global ` + amd64.FeaturesFunc + `
-` + amd64.FeaturesFunc + `: // () uint32
+.global ` + walk.FeaturesFunc + `
+` + walk.FeaturesFunc + `: // () uint32
 	push rbx
 	xor r8d, r8d // the result
 	xor eax, eax
@@ -88,9 +88,14 @@ func cpuObject(need cpu.Features, entry string) (*asm.Object, error) {
 		startCode(&src, need, entry)
 	}
 
+	return assembleCPU(asm.AMD64, src.String())
+}
+
+// assembleCPU assembles the code that asks the processor.
+func assembleCPU(processor, src string) (*asm.Object, error) {
 	set := source.NewSet()
 	var diags source.Diagnostics
-	o := asm.Assemble(set.Add(&source.File{Name: "cpu.s", Content: []byte(src.String())}), &diags)
+	o := asm.AssembleFor(processor, set.Add(&source.File{Name: "cpu.s", Content: []byte(src)}), &diags)
 	if o == nil {
 		return nil, errors.New(TagCPUCheckFailed, "the code that asks the processor has a mistake", "mistake", diags.List()[0].Msg)
 	}
@@ -110,7 +115,7 @@ func startCode(src *strings.Builder, need cpu.Features, entry string) {
 .missing:
 	mov ebx, eax
 	xor r12d, r12d // whether a name is written
-`, startChecked, amd64.FeaturesFunc, uint32(need), entry)
+`, startChecked, walk.FeaturesFunc, uint32(need), entry)
 	write := func(n int) {
 		fmt.Fprintf(src, "\tlea rsi, [rel vr_cpu_text%d]\n\tmov edx, %d\n\tcall vr_cpu_write\n", n, len(texts[n]))
 	}
@@ -142,25 +147,33 @@ vr_cpu_write: // rdx bytes at rsi, to the standard error output
 }
 
 // addFeatures adds the function that asks the processor to the objects of the
-// runtime, when the program p calls it or is checked for the features need,
-// and the check in front of the entry then.
-func (l *linker) addFeatures(p *lower.Program, objects Objects, need cpu.Features, entry string) (Objects, error) {
-	if l.arm64 {
-		return objects, nil // the code says that it has none, until step 36.7
+// runtime, when the program p calls it or is checked for the features need, and
+// what has to run in front of the entry then. It returns the symbol where the
+// program starts. An object file has no entry, and nothing is checked there.
+func (l *linker) addFeatures(p *lower.Program, objects Objects, need cpu.Features, entry string) (Objects, string, error) {
+	if need == 0 && !asksCPU(p) {
+		return objects, entry, nil
 	}
-	if need == 0 {
-		if !asksCPU(p) {
-			return objects, nil
-		}
-		entry = ""
+	var o *asm.Object
+	var err error
+	switch {
+	case l.arm64 && l.unit:
+		o, err = assembleCPU(asm.ARM64, cpuSourceC())
+	case l.arm64:
+		o, err = assembleCPU(asm.ARM64, cpuSourceARM64(need, entry))
+		entry = startChecked
+	case need == 0:
+		o, err = cpuObject(0, "")
+	default:
+		o, err = cpuObject(need, entry)
+		entry = startChecked
 	}
-	o, err := cpuObject(need, entry)
 	if err != nil {
-		return objects, err
+		return objects, entry, err
 	}
-	l.ids[amd64.FeaturesFunc] = l.named(amd64.FeaturesFunc)
+	l.ids[walk.FeaturesFunc] = l.named(walk.FeaturesFunc)
 	objects.Runtime = append(slices.Clone(objects.Runtime), o)
-	return objects, nil
+	return objects, entry, nil
 }
 
 // asksCPU reports whether a function of the program asks what the processor

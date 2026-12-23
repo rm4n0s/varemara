@@ -30,8 +30,8 @@ const gnu = "aarch64-linux-gnu-"
 
 // The commands of the two assemblers.
 var (
-	commandAs = []string{gnu + "as"}
-	commandMC = []string{"llvm-mc", "--triple=aarch64", "-filetype=obj"}
+	commandAs = []string{gnu + "as", "-march=armv8-a+crypto"}
+	commandMC = []string{"llvm-mc", "--triple=aarch64", "-mattr=+aes,+sha2", "-filetype=obj"}
 )
 
 // ins is one instruction as Encode takes it.
@@ -331,7 +331,7 @@ func TestAllReadBack(t *testing.T) {
 		word, _ := i.encode(t)
 		code = binary.LittleEndian.AppendUint32(code, word)
 	}
-	for _, command := range [][]string{{gnu + "objdump", "-d", "-z"}, {"llvm-objdump", "-d", "-z"}} {
+	for _, command := range [][]string{{gnu + "objdump", "-d", "-z"}, {"llvm-objdump", "-d", "-z", "--mattr=+aes,+sha2"}} {
 		t.Run(command[0], func(t *testing.T) {
 			t.Parallel()
 			path := need(t, command[0])
@@ -391,6 +391,9 @@ func meaning(text string) string {
 	text, _, _ = strings.Cut(text, " <")
 	text = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(text, "\t", " ")))
 	name, rest, _ := strings.Cut(text, " ")
+	if vectorText.MatchString(rest) {
+		return meaningOfVector(name, rest)
+	}
 	var ops []string
 	depth, part := 0, ""
 	for _, c := range rest + "," {
@@ -574,6 +577,45 @@ func meaning(text string) string {
 	return name + " " + strings.Join(ops, ", ")
 }
 
+// vectorText finds the operands of an instruction for vectors.
+var (
+	vectorText = regexp.MustCompile(`\bv\d+\.`)
+	listText   = regexp.MustCompile(`\{ *v(\d+)\.16b(?:[-, ]+v(\d+)\.16b)? *\}`)
+	hexText    = regexp.MustCompile(`#?(0x[0-9a-f]+)`)
+)
+
+// meaningOfVector is meaning for an instruction for vectors.
+func meaningOfVector(name, rest string) string {
+	rest = listText.ReplaceAllStringFunc(rest, func(list string) string {
+		return strings.NewReplacer("{", "<", "}", ">", "-", "+", ",", "+", " ", "").Replace(list)
+	})
+	rest = hexText.ReplaceAllStringFunc(rest, func(n string) string {
+		v, _ := numberOf(strings.TrimPrefix(n, "#"))
+		return strconv.FormatUint(v, 10)
+	})
+	ops := strings.Split(strings.ReplaceAll(rest, "#", ""), ",")
+	for i := range ops {
+		ops[i] = strings.TrimSpace(ops[i])
+	}
+	switch name {
+	case "not":
+		name = "mvn"
+	case "sxtl", "sxtl2", "uxtl", "uxtl2": // a shift by nothing
+		name = map[byte]string{'s': "sshll", 'u': "ushll"}[name[0]] + name[4:]
+		ops = append(ops, "0")
+	case "mov":
+		switch {
+		case strings.HasSuffix(ops[0], ".16b"):
+			name, ops = "orr", append(ops, ops[1])
+		case ops[0][0] == 'v':
+			name = "ins"
+		default:
+			name = "umov"
+		}
+	}
+	return name + " " + strings.Join(ops, ", ")
+}
+
 var numberText = regexp.MustCompile(`#?(-?(?:0x[0-9a-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?))`)
 
 // plain writes an operand without the signs that may be left out, and its numbers
@@ -660,6 +702,20 @@ func TestMeanings(t *testing.T) {
 		{"fmov d1, #1.5", "fmov	d1, #1.50000000", true},
 		{"fmov d1, #1.5", "fmov	d1, #1.25", false},
 		{"ret", "ret	x30", true},
+		{"add v1.4s, v2.4s, v3.4s", "add	v1.4s, v2.4s, v3.4s", true},
+		{"add v1.4s, v2.4s, v3.4s", "add	v1.2d, v2.2d, v3.2d", false},
+		{"orr v1.16b, v2.16b, v2.16b", "mov	v1.16b, v2.16b", true},
+		{"orr v1.16b, v2.16b, v3.16b", "mov	v1.16b, v2.16b", false},
+		{"mvn v1.16b, v2.16b", "not	v1.16b, v2.16b", true},
+		{"sshll v1.8h, v2.8b, #0", "sxtl	v1.8h, v2.8b", true},
+		{"sshll v1.8h, v2.8b, #1", "sxtl	v1.8h, v2.8b", false},
+		{"ushll2 v1.8h, v2.16b, #0", "uxtl2	v1.8h, v2.16b", true},
+		{"ins v1.s[2], w3", "mov	v1.s[2], w3", true},
+		{"ins v1.s[2], w3", "mov	v1.s[1], w3", false},
+		{"umov w1, v3.s[2]", "mov	w1, v3.s[2]", true},
+		{"tbl v1.16b, { v2.16b, v3.16b }, v4.16b", "tbl	v1.16b, {v2.16b-v3.16b}, v4.16b", true},
+		{"tbl v1.16b, { v2.16b, v3.16b }, v4.16b", "tbl	v1.16b, {v2.16b}, v4.16b", false},
+		{"movi v1.16b, #255", "movi	v1.16b, #0xff", true},
 	} {
 		if got := meaning(tt.ours) == meaning(tt.read); got != tt.same {
 			t.Errorf("%q is %q, and %q is %q", tt.ours, meaning(tt.ours), tt.read, meaning(tt.read))

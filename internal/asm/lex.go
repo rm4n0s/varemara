@@ -153,7 +153,7 @@ func (l *lexer) token(c byte) (t token, msg string) {
 		}
 		t.text = text
 		return t, ""
-	case c == ':' || c == ',' || c == '[' || c == ']' || c == '+' || c == '-' || c == '*', l.arm64 && (c == '#' || c == '!'):
+	case c == ':' || c == ',' || c == '[' || c == ']' || c == '+' || c == '-' || c == '*', l.arm64 && (c == '#' || c == '!' || c == '{' || c == '}'):
 		t.kind = tokPunct
 		l.off++
 	default:

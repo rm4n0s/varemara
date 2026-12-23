@@ -41,7 +41,7 @@ func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 	l.unit = true
 	l.setOptions(opts)
 	l.number(p)
-	objects, err := l.addFeatures(p, Objects{}, 0, "")
+	objects, _, err := l.addFeatures(p, Objects{}, 0, "")
 	if err != nil {
 		return nil, err
 	}

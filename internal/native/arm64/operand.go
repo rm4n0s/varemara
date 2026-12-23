@@ -273,8 +273,8 @@ func (m Mem) String() string {
 	return b.String()
 }
 
-// Operand is an operand of Encode: a GP, an FReg, an Imm, a Float, a Mod, a Cond,
-// a Barrier, a Mem, a Label, a Sym or a Lo12.
+// Operand is an operand of Encode: a GP, an FReg, a VecReg, an Elem, a VecList, an
+// Imm, a Float, a Mod, a Cond, a Barrier, a Mem, a Label, a Sym or a Lo12.
 type Operand interface {
 	// String returns the operand as the assembler reads it.
 	String() string
@@ -404,6 +404,9 @@ var registers = func() map[string]Operand {
 	for r := range VReg(32) {
 		for _, w := range []Width{W8, W16, W32, W64, W128} {
 			m[FReg{r, w}.String()] = FReg{r, w}
+		}
+		for a := B16; a <= Q1; a++ {
+			m[VecReg{r, a}.String()] = VecReg{r, a}
 		}
 	}
 	return m

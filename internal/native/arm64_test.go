@@ -97,6 +97,14 @@ func imageARM64(t *testing.T, prog *lower.Program, start string) *obj.Image {
 // runARM64 runs the image and returns what it wrote and its exit code.
 func runARM64(t *testing.T, command []string, img *obj.Image) ([]byte, int) {
 	t.Helper()
+	out, _, code := startOnARM64(t, command, img)
+	return out, code
+}
+
+// startOnARM64 runs the image with the arguments given and returns what it wrote to
+// the standard output, and to the one for errors, and its exit code.
+func startOnARM64(t *testing.T, command []string, img *obj.Image, args ...string) (stdout []byte, stderr string, code int) {
+	t.Helper()
 	var buf bytes.Buffer
 	if err := obj.WriteExecutable(&buf, img, obj.ExeOptions{}); err != nil {
 		t.Fatal(err)
@@ -105,14 +113,14 @@ func runARM64(t *testing.T, command []string, img *obj.Image) ([]byte, int) {
 	if err := os.WriteFile(name, buf.Bytes(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	words := append(append([]string{"-k", "5", "60"}, command...), name)
+	words := slices.Concat([]string{"-k", "5", "60"}, command, []string{name}, args)
 	cmd := exec.Command("timeout", words...)
-	var out bytes.Buffer
-	cmd.Stdout = &out
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
 	if err := cmd.Run(); cmd.ProcessState == nil {
 		t.Fatal(err)
 	}
-	return out.Bytes(), cmd.ProcessState.ExitCode()
+	return out.Bytes(), errs.String(), cmd.ProcessState.ExitCode()
 }
 
 // sameOnARM64 compiles the program of results for arm64 too, when this machine can

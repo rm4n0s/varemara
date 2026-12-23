@@ -28,8 +28,6 @@ func (o *Options) checkARM64() error {
 		return errors.New(TagNotImplemented, "how much stack a program takes is not known from the native backend for arm64 yet: ask of a build through C (-backend c)")
 	case o.Flow != "":
 		return errors.New(TagNotImplemented, "the native backend does not say where the calls and loops of a program for arm64 are yet: leave out -flow, or build through C (-backend c)")
-	case o.CPU != 0:
-		return errors.New(TagNotImplemented, "the native backend knows no features of the processors for arm64 yet: leave out -cpu, or build through C (-backend c)")
 	case o.Debug:
 		return errors.New(TagNotImplemented, "the native backend writes no debug information for arm64 yet: leave out -debug, or build through C (-backend c)")
 	}

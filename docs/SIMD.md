@@ -2,7 +2,7 @@
 
 The functions of the library that have a SIMD version ([SPEC §17.4](SPEC.md)), each measured against the code that was ported from Go, with gcc, clang and the native backend. `scripts/bench-simd.sh` writes the table.
 
-**All numbers in this document are of x86-64.** Nothing of it has run on arm64: there the lengths where the versions begin, and whether a version stays, are measured again (step 36.7).
+**All numbers in this document are of x86-64.** On arm64 the versions run with NEON, natively and through C, from the same lengths, and the tests compare each with the ported code there too. Nothing was measured there: the machine of step 36.7 has no arm64 processor, and the times of an emulator say nothing. Whether a version begins at another length there, or stays at all, is open ([QUESTIONS](QUESTIONS.md), 1409).
 
 The versions have a cost that is not in the tables, in the time and the size of a build: a program that imports `fmt` and `strings` compiles in 0.31 s natively where it took 0.28 s before them, and in 3.72 s with gcc and `-release` where it took 2.76 s; its native executable has 369 KB where it had 288.
 

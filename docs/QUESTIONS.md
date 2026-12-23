@@ -8635,3 +8635,14 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **The ledger of the tags is not asked for in an emulator** (`-no-ledger` in the tests of the compiler): the tags that only those tests see would be missing.
 
 **If you choose otherwise.** With a pipe, `vr_spawn` in `std/runtime/sys_sys_linux_{amd64,arm64}.s` and `process_sys_linux.vare` change, and the checks for the variable go away. It is worth it if programs of Varemara shall run in such an emulator for real, as in a container for arm64 on a machine with x86-64: there a program that cannot be started is not reported today.
+
+## 1409. Vectors on arm64: the lengths where they begin, and the instructions for SHA (2026-12-23, step 36.7)
+
+**The question.** Two things of step 36.7 have no answer in the spec. Its task 4 measures the functions of M25 again on an arm64 processor, and the machine of the step has none: what the emulator needs for an instruction of NEON says nothing about a processor. And its task 3 wants "the instructions for AES, carry-less multiplication and SHA behind `//vare:cpu`". The functions of the package `simd` for SHA are the instructions of x86-64 (SPEC §5.4), and those of arm64 are cut in another way: `sha256h` does four rounds on two halves of the state in another order, `sha256rnds2` two.
+
+**What I chose.**
+- **Every version with vectors runs on arm64 from the length where it begins on x86-64.** `docs/SIMD.md` has no reason for another one that could be seen without a measurement. The tests compare each version with the ported code there, natively, with vectors and with `-no-simd`.
+- **What is open is measured on a real processor** (a device, a server, or the Mac of M51): `scripts/bench-simd.sh` for `linux/arm64`, and then the rule of `docs/SIMD.md`, 1.5 times as fast from 64 bytes on. The rows most in doubt are those whose gain on x86-64 is small (1.5 to 2 times), and those that look for a byte by the bits of a mask: x86-64 has one instruction for these bits and NEON needs six.
+- **`simd.SHA1Rounds4`, `simd.SHA256Rounds2` and the others stay functions of x86-64**, and are slow code of the package elsewhere, as through C. SHA-1 and SHA-256 of the library are Go's plain code on arm64. The assembler has `sha256h`, `sha1c` and the rest, so a package can have its own file `name_arm64.s`.
+
+**If you choose otherwise.** For SHA on arm64 `simd` would get functions of its own (`simd.SHA256H`, `simd.SHA256H2`, `simd.SHA256SU0`, `simd.SHA256SU1` behind `sha2`), and `std/crypto/internal/sha256` a version with them. This is a new part of the language for both backends, a step of its own.

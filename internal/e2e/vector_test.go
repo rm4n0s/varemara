@@ -304,7 +304,7 @@ func vecPools() string {
 
 // TestVectorOps compares every operation on vectors, each by itself, with the
 // C backend: natively with the instructions of every processor, and with those
-// that this one has. One program does all of them, on edge values and on
+// that this one has, and for arm64 in the emulator. One program does all of them, on edge values and on
 // 1000 random ones.
 func TestVectorOps(t *testing.T) {
 	if _, err := exec.LookPath("gcc"); err != nil {
@@ -323,14 +323,14 @@ func TestVectorOps(t *testing.T) {
 	write("vare.mod", "module ops\n")
 	write("main.vare", vectorProgram())
 	compiler := testutil.BuildCompiler(t)
-	run := func(t *testing.T, flags ...string) []string {
-		got := testutil.BuildAndRun(t, compiler, dir, testutil.Variant{Name: t.Name(), Flags: flags})
+	run := func(t *testing.T, v testutil.Variant) []string {
+		got := testutil.BuildAndRun(t, compiler, dir, v)
 		if got.Exit != 0 {
 			t.Fatalf("the program ended with %d: %s", got.Exit, got.Stderr)
 		}
 		return strings.Split(string(got.Output), "\n")
 	}
-	want := run(t, "-backend", "c", "-cc", "gcc")
+	want := run(t, testutil.Variant{Name: "gcc", Flags: []string{"-backend", "c", "-cc", "gcc"}})
 	if len(want) < 1000 {
 		t.Errorf("the program did %d operations, want 1000 or more", len(want))
 	}
@@ -350,10 +350,15 @@ func TestVectorOps(t *testing.T) {
 		}
 		list = append(list, testutil.Variant{Name: "native-" + f.String(), Flags: []string{"-backend", "native", "-cpu", f.String()}})
 	}
+	for _, v := range testutil.NativeCrossVariants(t) {
+		if v.Native {
+			list = append(list, v) // the same operations with NEON (SPEC §16.4)
+		}
+	}
 	for _, v := range list {
 		t.Run(v.Name, func(t *testing.T) {
 			t.Parallel()
-			got := run(t, v.Flags...)
+			got := run(t, v)
 			if len(got) != len(want) {
 				t.Fatalf("%d lines, want %d", len(got), len(want))
 			}

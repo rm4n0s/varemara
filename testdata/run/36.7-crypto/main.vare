@@ -1,0 +1,112 @@
+// The instructions for cryptography that arm64 has too (SPEC §5.4), on a processor
+// with them (the file cpu): AES-128 with the example of FIPS 197, where a round of
+// arm64 begins with the key and one of simd ends with it, and the product without
+// carries of each half with each half. The results are those of 24.5-crypto, and
+// with -no-simd the functions are code of the package simd.
+// covers: VR-0410 VR-0411
+// covers native: VR-3347
+package main
+
+import "simd"
+
+//vare:cpu aes
+func expandKey(key simd.U8x16) [11]simd.U8x16 {
+	var keys [11]simd.U8x16
+	keys[0] = key
+	round := uint32(1)
+	for i := 1; i < 11; i++ {
+		k := keys[i-1].AsU32x4()
+		// The last round on four equal columns is the S-box alone.
+		last := simd.SplatU32x4(k[3]>>8 | k[3]<<24)
+		t := simd.AESEncLast(last.AsU8x16(), simd.U8x16{}).AsU32x4()[0] ^ round
+		k[0] ^= t
+		k[1] ^= k[0]
+		k[2] ^= k[1]
+		k[3] ^= k[2]
+		keys[i] = k.AsU8x16()
+		round = round<<1 ^ round>>7*0x11b
+	}
+	return keys
+}
+
+//vare:cpu aes
+func encrypt(keys *[11]simd.U8x16, block simd.U8x16) simd.U8x16 {
+	s := block ^ keys[0]
+	for i := 1; i < 10; i++ {
+		s = simd.AESEnc(s, keys[i])
+	}
+	return simd.AESEncLast(s, keys[10])
+}
+
+//vare:cpu aes
+func decrypt(keys *[11]simd.U8x16, block simd.U8x16) simd.U8x16 {
+	s := block ^ keys[10]
+	for i := 9; i > 0; i-- {
+		inverse := simd.AESDec(simd.AESEncLast(keys[i], simd.U8x16{}), simd.U8x16{})
+		s = simd.AESDec(s, inverse)
+	}
+	return simd.AESDecLast(s, keys[0])
+}
+
+func product(x, y uint64) simd.U64x2 {
+	var lo, hi uint64
+	for i := 63; i >= 0; i-- {
+		hi = hi<<1 | lo>>63
+		lo <<= 1
+		if y>>uint(i)&1 != 0 {
+			lo ^= x
+		}
+	}
+	return simd.U64x2{lo, hi}
+}
+
+//vare:cpu pmull
+func products() (int, uint64) {
+	same := 0
+	var sum uint64
+	a, b := simd.U64x2{0x9E3779B97F4A7C15, 0xC2B2AE3D27D4EB4F}, simd.U64x2{0x165667B19E3779F9, 0xFFFFFFFFFFFFFFFF}
+	for range 100 {
+		if simd.CLMul(a, b, 0).Eq(product(a[0], b[0])).All() && simd.CLMul(a, b, 1).Eq(product(a[1], b[0])).All() &&
+			simd.CLMul(a, b, 2).Eq(product(a[0], b[1])).All() && simd.CLMul(a, b, 3).Eq(product(a[1], b[1])).All() {
+			same++
+		}
+		next := simd.CLMul(a, b, 1) + simd.CLMul(b, a, 1)
+		a, b = b^next, next+simd.SplatU64x2(0x2545F4914F6CDD1D)
+		sum ^= a[0] + b[1]
+	}
+	return same, sum
+}
+
+func hex(v simd.U8x16) {
+	for i := range 16 {
+		const digits = "0123456789abcdef"
+		print(digits[v[i]>>4:v[i]>>4+1], digits[v[i]&15:v[i]&15+1])
+	}
+	println()
+}
+
+//vare:cpu aes
+func rounds(s, k simd.U8x16) {
+	hex(simd.AESEnc(s, k))
+	hex(simd.AESEncLast(s, k))
+	hex(simd.AESDec(s, k))
+	hex(simd.AESDecLast(s, k))
+}
+
+func main() {
+	var key, block simd.U8x16
+	for i := range 16 {
+		key[i], block[i] = byte(i), byte(i*0x11)
+	}
+	rounds(block, key)
+	keys := expandKey(key)
+	c := encrypt(&keys, block)
+	hex(c)
+	hex(decrypt(&keys, c))
+	for range 1000 {
+		c = encrypt(&keys, c) ^ decrypt(&keys, c+key)
+	}
+	hex(c)
+
+	println(products())
+}
