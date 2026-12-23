@@ -1,0 +1,296 @@
+code 55
+	another register: 0: push rbp: push rsp: 54
+	another operation: 0: push rbp: pop rbp: 5d
+code 5b
+	another register: 0: pop rbx: pop rdx: 5a
+	another operation: 0: pop rbx: push rbx: 53
+code 41 54
+	another register: 0: push r12: push rsp: 40 54
+	another register: 0: push r12: push r13: 41 55
+	another operation: 0: push r12: pop r12: 41 5c
+	taken out: 0: push r12: jmp 0x1002: eb 00
+code c9
+	another operation: 0: leave: ret: c3
+code c3
+code 48 89 e5
+	another register: 0: mov rbp, rsp: mov rsp, rsp: 48 89 e4
+	another register: 0: mov rbp, rsp: mov rdi, rsp: 48 89 e7
+	another register: 0: mov rbp, rsp: mov rcx, rsp: 48 89 e1
+	another register: 0: mov rbp, rsp: mov rbp, rbp: 48 89 ed
+	another register: 0: mov rbp, rsp: mov rbp, rsi: 48 89 f5
+	another register: 0: mov rbp, rsp: mov rbp, rax: 48 89 c5
+	operands swapped: 0: mov rbp, rsp: mov rsp, rbp: 48 89 ec
+	another size: 0: mov rbp, rsp: mov bpl, spl: 48 88 e5
+	another operation: 0: mov rbp, rsp: mov rsp, rbp: 48 8b e5
+	another size: 0: mov rbp, rsp: mov ebp, esp: 40 89 e5
+	another register: 0: mov rbp, rsp: mov r13, rsp: 49 89 e5
+	taken out: 0: mov rbp, rsp: jmp 0x1003: eb 01 c3
+code 4c 89 c8
+	another register: 0: mov rax, r9: mov rcx, r9: 4c 89 c9
+	another register: 0: mov rax, r9: mov rdx, r9: 4c 89 ca
+	another register: 0: mov rax, r9: mov rsp, r9: 4c 89 cc
+	another register: 0: mov rax, r9: mov rax, r8: 4c 89 c0
+	another register: 0: mov rax, r9: mov rax, r11: 4c 89 d8
+	another register: 0: mov rax, r9: mov rax, r13: 4c 89 e8
+	operands swapped: 0: mov rax, r9: mov r9, rax: 49 89 c1
+	another size: 0: mov rax, r9: mov al, r9b: 4c 88 c8
+	another operation: 0: mov rax, r9: mov r9, rax: 4c 8b c8
+	another size: 0: mov rax, r9: mov eax, r9d: 44 89 c8
+	another register: 0: mov rax, r9: mov r8, r9: 4d 89 c8
+	taken out: 0: mov rax, r9: jmp 0x1003: eb 01 c3
+code 45 88 c8
+	another register: 0: mov r8b, r9b: mov r9b, r9b: 45 88 c9
+	another register: 0: mov r8b, r9b: mov r10b, r9b: 45 88 ca
+	another register: 0: mov r8b, r9b: mov r12b, r9b: 45 88 cc
+	another register: 0: mov r8b, r9b: mov r8b, r8b: 45 88 c0
+	another register: 0: mov r8b, r9b: mov r8b, r11b: 45 88 d8
+	another register: 0: mov r8b, r9b: mov r8b, r13b: 45 88 e8
+	operands swapped: 0: mov r8b, r9b: mov r9b, r8b: 45 88 c1
+	another size: 0: mov r8b, r9b: mov r8d, r9d: 45 89 c8
+	another operation: 0: mov r8b, r9b: mov r9b, r8b: 45 8a c8
+	another register: 0: mov r8b, r9b: mov al, r9b: 44 88 c8
+	taken out: 0: mov r8b, r9b: jmp 0x1003: eb 01 c3
+code 41 bb 10 01 00 00
+	another register: 0: mov r11d, 272: mov ebx, 272: 40 bb 10 01 00 00
+	another number: 0: mov r11d, 272: mov r11d, 280: 41 bb 18 01 00 00
+	another number: 0: mov r11d, 272: mov r11d, 264: 41 bb 08 01 00 00
+	another number: 0: mov r11d, 272: mov r11d, 273: 41 bb 11 01 00 00
+	taken out: 0: mov r11d, 272: jmp 0x1006: eb 04 c3 c3 c3 c3
+code 48 89 7d f8
+	another register: 0: mov qword [rbp - 8], rdi: mov qword [rbp - 8], rsi: 48 89 75 f8
+	another register: 0: mov qword [rbp - 8], rdi: mov qword [rbp - 8], rbp: 48 89 6d f8
+	another register: 0: mov qword [rbp - 8], rdi: mov qword [rbp - 8], rbx: 48 89 5d f8
+	another register: 0: mov qword [rbp - 8], rdi: mov qword [rdi - 8], rdi: 48 89 7f f8
+	another size: 0: mov qword [rbp - 8], rdi: mov byte [rbp - 8], dil: 48 88 7d f8
+	another operation: 0: mov qword [rbp - 8], rdi: mov rdi, qword [rbp - 8]: 48 8b 7d f8
+	another size: 0: mov qword [rbp - 8], rdi: mov dword [rbp - 8], edi: 40 89 7d f8
+	another register: 0: mov qword [rbp - 8], rdi: mov qword [r13 - 8], rdi: 49 89 7d f8
+	a neighbouring place: 0: mov qword [rbp - 8], rdi: mov qword [rbp], rdi: 48 89 7d 00
+	a neighbouring place: 0: mov qword [rbp - 8], rdi: mov qword [rbp - 16], rdi: 48 89 7d f0
+	a neighbouring place: 0: mov qword [rbp - 8], rdi: mov qword [rbp - 7], rdi: 48 89 7d f9
+	taken out: 0: mov qword [rbp - 8], rdi: jmp 0x1004: eb 02 c3 c3
+code 48 8b 85 80 fe ff ff
+	another register: 0: mov rax, qword [rbp - 384]: mov rcx, qword [rbp - 384]: 48 8b 8d 80 fe ff ff
+	another register: 0: mov rax, qword [rbp - 384]: mov rdx, qword [rbp - 384]: 48 8b 95 80 fe ff ff
+	another register: 0: mov rax, qword [rbp - 384]: mov rsp, qword [rbp - 384]: 48 8b a5 80 fe ff ff
+	another register: 0: mov rax, qword [rbp - 384]: mov rax, qword [rdi - 384]: 48 8b 87 80 fe ff ff
+	another size: 0: mov rax, qword [rbp - 384]: mov al, byte [rbp - 384]: 48 8a 85 80 fe ff ff
+	another operation: 0: mov rax, qword [rbp - 384]: mov qword [rbp - 384], rax: 48 89 85 80 fe ff ff
+	another size: 0: mov rax, qword [rbp - 384]: mov eax, dword [rbp - 384]: 40 8b 85 80 fe ff ff
+	another register: 0: mov rax, qword [rbp - 384]: mov rax, qword [r13 - 384]: 49 8b 85 80 fe ff ff
+	a neighbouring place: 0: mov rax, qword [rbp - 384]: mov rax, qword [rbp - 376]: 48 8b 85 88 fe ff ff
+	a neighbouring place: 0: mov rax, qword [rbp - 384]: mov rax, qword [rbp - 392]: 48 8b 85 78 fe ff ff
+	a neighbouring place: 0: mov rax, qword [rbp - 384]: mov rax, qword [rbp - 383]: 48 8b 85 81 fe ff ff
+	taken out: 0: mov rax, qword [rbp - 384]: jmp 0x1007: eb 05 c3 c3 c3 c3 c3
+code 4c 8b 44 24 08
+	another register: 0: mov r8, qword [rsp + 8]: mov r9, qword [rsp + 8]: 4c 8b 4c 24 08
+	another register: 0: mov r8, qword [rsp + 8]: mov r10, qword [rsp + 8]: 4c 8b 54 24 08
+	another register: 0: mov r8, qword [rsp + 8]: mov r12, qword [rsp + 8]: 4c 8b 64 24 08
+	another size: 0: mov r8, qword [rsp + 8]: mov r8b, byte [rsp + 8]: 4c 8a 44 24 08
+	another operation: 0: mov r8, qword [rsp + 8]: mov qword [rsp + 8], r8: 4c 89 44 24 08
+	another size: 0: mov r8, qword [rsp + 8]: mov r8d, dword [rsp + 8]: 44 8b 44 24 08
+	another register: 0: mov r8, qword [rsp + 8]: mov r8, qword [r12 + 8]: 4d 8b 44 24 08
+	a neighbouring place: 0: mov r8, qword [rsp + 8]: mov r8, qword [rsp + 16]: 4c 8b 44 24 10
+	a neighbouring place: 0: mov r8, qword [rsp + 8]: mov r8, qword [rsp]: 4c 8b 44 24 00
+	a neighbouring place: 0: mov r8, qword [rsp + 8]: mov r8, qword [rsp + 9]: 4c 8b 44 24 09
+	taken out: 0: mov r8, qword [rsp + 8]: jmp 0x1005: eb 03 c3 c3 c3
+code 0f b6 00
+	another register: 0: movzx eax, byte [rax]: movzx ecx, byte [rax]: 0f b6 08
+	another register: 0: movzx eax, byte [rax]: movzx edx, byte [rax]: 0f b6 10
+	another register: 0: movzx eax, byte [rax]: movzx esp, byte [rax]: 0f b6 20
+	another register: 0: movzx eax, byte [rax]: movzx eax, byte [rcx]: 0f b6 01
+	another register: 0: movzx eax, byte [rax]: movzx eax, byte [rdx]: 0f b6 02
+	another size: 0: movzx eax, byte [rax]: movzx eax, word [rax]: 0f b7 00
+	taken out: 0: movzx eax, byte [rax]: jmp 0x1003: eb 01 c3
+code 0f b6 40 44
+	another register: 0: movzx eax, byte [rax + 68]: movzx ecx, byte [rax + 68]: 0f b6 48 44
+	another register: 0: movzx eax, byte [rax + 68]: movzx edx, byte [rax + 68]: 0f b6 50 44
+	another register: 0: movzx eax, byte [rax + 68]: movzx esp, byte [rax + 68]: 0f b6 60 44
+	another register: 0: movzx eax, byte [rax + 68]: movzx eax, byte [rcx + 68]: 0f b6 41 44
+	another register: 0: movzx eax, byte [rax + 68]: movzx eax, byte [rdx + 68]: 0f b6 42 44
+	another size: 0: movzx eax, byte [rax + 68]: movzx eax, word [rax + 68]: 0f b7 40 44
+	a neighbouring place: 0: movzx eax, byte [rax + 68]: movzx eax, byte [rax + 76]: 0f b6 40 4c
+	a neighbouring place: 0: movzx eax, byte [rax + 68]: movzx eax, byte [rax + 60]: 0f b6 40 3c
+	a neighbouring place: 0: movzx eax, byte [rax + 68]: movzx eax, byte [rax + 69]: 0f b6 40 45
+	taken out: 0: movzx eax, byte [rax + 68]: jmp 0x1004: eb 02 c3 c3
+code 48 83 c0 05
+	another register: 0: add rax, 5: add rcx, 5: 48 83 c1 05
+	another register: 0: add rax, 5: add rdx, 5: 48 83 c2 05
+	another register: 0: add rax, 5: add rsp, 5: 48 83 c4 05
+	another operation: 0: add rax, 5: or rax, 5: 48 83 c8 05
+	another operation: 0: add rax, 5: and rax, 5: 48 83 e0 05
+	another register: 0: add rax, 5: add r8, 5: 49 83 c0 05
+	another number: 0: add rax, 5: add rax, 13: 48 83 c0 0d
+	another number: 0: add rax, 5: add rax, -3: 48 83 c0 fd
+	another number: 0: add rax, 5: add rax, 6: 48 83 c0 06
+	taken out: 0: add rax, 5: jmp 0x1004: eb 02 c3 c3
+code 48 81 c0 00 01 00 00
+	another register: 0: add rax, 256: add rcx, 256: 48 81 c1 00 01 00 00
+	another register: 0: add rax, 256: add rdx, 256: 48 81 c2 00 01 00 00
+	another register: 0: add rax, 256: add rsp, 256: 48 81 c4 00 01 00 00
+	another operation: 0: add rax, 256: or rax, 256: 48 81 c8 00 01 00 00
+	another operation: 0: add rax, 256: and rax, 256: 48 81 e0 00 01 00 00
+	another register: 0: add rax, 256: add r8, 256: 49 81 c0 00 01 00 00
+	another number: 0: add rax, 256: add rax, 264: 48 81 c0 08 01 00 00
+	another number: 0: add rax, 256: add rax, 248: 48 81 c0 f8 00 00 00
+	another number: 0: add rax, 256: add rax, 257: 48 81 c0 01 01 00 00
+	taken out: 0: add rax, 256: jmp 0x1007: eb 05 c3 c3 c3 c3 c3
+code 48 0f af c1
+	another register: 0: imul rax, rcx: imul rax, rax: 48 0f af c0
+	another register: 0: imul rax, rcx: imul rax, rbx: 48 0f af c3
+	another register: 0: imul rax, rcx: imul rax, rbp: 48 0f af c5
+	another register: 0: imul rax, rcx: imul rcx, rcx: 48 0f af c9
+	another register: 0: imul rax, rcx: imul rdx, rcx: 48 0f af d1
+	another register: 0: imul rax, rcx: imul rsp, rcx: 48 0f af e1
+	operands swapped: 0: imul rax, rcx: imul rcx, rax: 48 0f af c8
+	another register: 0: imul rax, rcx: imul rax, r9: 49 0f af c1
+	taken out: 0: imul rax, rcx: jmp 0x1004: eb 02 c3 c3
+code 0f 94 c0
+	another register: 0: sete al: sete cl: 0f 94 c1
+	another register: 0: sete al: sete dl: 0f 94 c2
+	another size: 0: sete al: setne al: 0f 95 c0
+	another operation: 0: sete al: setl al: 0f 9c c0
+	another operation: 0: sete al: setbe al: 0f 96 c0
+	the opposite condition: 0: sete al: setne al: 0f 95 c0
+	taken out: 0: sete al: jmp 0x1003: eb 01 c3
+code 48 0f 44 c1
+	another register: 0: cmove rax, rcx: cmove rax, rax: 48 0f 44 c0
+	another register: 0: cmove rax, rcx: cmove rax, rbx: 48 0f 44 c3
+	another register: 0: cmove rax, rcx: cmove rax, rbp: 48 0f 44 c5
+	another register: 0: cmove rax, rcx: cmove rcx, rcx: 48 0f 44 c9
+	another register: 0: cmove rax, rcx: cmove rdx, rcx: 48 0f 44 d1
+	another register: 0: cmove rax, rcx: cmove rsp, rcx: 48 0f 44 e1
+	operands swapped: 0: cmove rax, rcx: cmove rcx, rax: 48 0f 44 c8
+	another size: 0: cmove rax, rcx: cmovne rax, rcx: 48 0f 45 c1
+	another operation: 0: cmove rax, rcx: cmovl rax, rcx: 48 0f 4c c1
+	another operation: 0: cmove rax, rcx: cmovbe rax, rcx: 48 0f 46 c1
+	another register: 0: cmove rax, rcx: cmove rax, r9: 49 0f 44 c1
+	the opposite condition: 0: cmove rax, rcx: cmovne rax, rcx: 48 0f 45 c1
+	taken out: 0: cmove rax, rcx: jmp 0x1004: eb 02 c3 c3
+code 48 f7 d8
+	another register: 0: neg rax: neg rcx: 48 f7 d9
+	another register: 0: neg rax: neg rdx: 48 f7 da
+	another register: 0: neg rax: neg rsp: 48 f7 dc
+	another operation: 0: neg rax: not rax: 48 f7 d0
+	another operation: 0: neg rax: idiv rax: 48 f7 f8
+	another register: 0: neg rax: neg r8: 49 f7 d8
+	taken out: 0: neg rax: jmp 0x1003: eb 01 c3
+code 48 d3 e0
+	another register: 0: shl rax, cl: shl rcx, cl: 48 d3 e1
+	another register: 0: shl rax, cl: shl rdx, cl: 48 d3 e2
+	another register: 0: shl rax, cl: shl rsp, cl: 48 d3 e4
+	another operation: 0: shl rax, cl: shr rax, cl: 48 d3 e8
+	another operation: 0: shl rax, cl: shl rax, 1: 48 d1 e0
+	another register: 0: shl rax, cl: shl r8, cl: 49 d3 e0
+	taken out: 0: shl rax, cl: jmp 0x1003: eb 01 c3
+code 48 d1 e0
+	another register: 0: shl rax, 1: shl rcx, 1: 48 d1 e1
+	another register: 0: shl rax, 1: shl rdx, 1: 48 d1 e2
+	another register: 0: shl rax, 1: shl rsp, 1: 48 d1 e4
+	another operation: 0: shl rax, 1: shr rax, 1: 48 d1 e8
+	another operation: 0: shl rax, 1: shl rax, cl: 48 d3 e0
+	another register: 0: shl rax, 1: shl r8, 1: 49 d1 e0
+	taken out: 0: shl rax, 1: jmp 0x1003: eb 01 c3
+code 49 b8 ef cd ab 89 67 45 23 01
+	another register: 0: mov r8, 81985529216486895: mov rax, 81985529216486895: 48 b8 ef cd ab 89 67 45 23 01
+	another number: 0: mov r8, 81985529216486895: mov r8, 81985529216486903: 49 b8 f7 cd ab 89 67 45 23 01
+	another number: 0: mov r8, 81985529216486895: mov r8, 81985529216486887: 49 b8 e7 cd ab 89 67 45 23 01
+	another number: 0: mov r8, 81985529216486895: mov r8, 81985529216486896: 49 b8 f0 cd ab 89 67 45 23 01
+	taken out: 0: mov r8, 81985529216486895: jmp 0x100a: eb 08 c3 c3 c3 c3 c3 c3 c3 c3
+code 66 c7 45 f0 34 12
+	another register: 0: mov word [rbp - 16], 4660: mov word [rdi - 16], 4660: 66 c7 47 f0 34 12
+	another number: 0: mov word [rbp - 16], 4660: mov word [rbp - 16], 4668: 66 c7 45 f0 3c 12
+	another number: 0: mov word [rbp - 16], 4660: mov word [rbp - 16], 4652: 66 c7 45 f0 2c 12
+	another number: 0: mov word [rbp - 16], 4660: mov word [rbp - 16], 4661: 66 c7 45 f0 35 12
+	taken out: 0: mov word [rbp - 16], 4660: jmp 0x1006: eb 04 c3 c3 c3 c3
+code c6 45 f0 05
+	another register: 0: mov byte [rbp - 16], 5: mov byte [rdi - 16], 5: c6 47 f0 05
+	another number: 0: mov byte [rbp - 16], 5: mov byte [rbp - 16], 13: c6 45 f0 0d
+	another number: 0: mov byte [rbp - 16], 5: mov byte [rbp - 16], -3: c6 45 f0 fd
+	another number: 0: mov byte [rbp - 16], 5: mov byte [rbp - 16], 6: c6 45 f0 06
+	taken out: 0: mov byte [rbp - 16], 5: jmp 0x1004: eb 02 c3 c3
+code 48 c7 c0 05 00 00 00
+	another register: 0: mov rax, 5: mov rcx, 5: 48 c7 c1 05 00 00 00
+	another register: 0: mov rax, 5: mov rdx, 5: 48 c7 c2 05 00 00 00
+	another register: 0: mov rax, 5: mov rsp, 5: 48 c7 c4 05 00 00 00
+	another register: 0: mov rax, 5: mov r8, 5: 49 c7 c0 05 00 00 00
+	another number: 0: mov rax, 5: mov rax, 13: 48 c7 c0 0d 00 00 00
+	another number: 0: mov rax, 5: mov rax, -3: 48 c7 c0 fd ff ff ff
+	another number: 0: mov rax, 5: mov rax, 6: 48 c7 c0 06 00 00 00
+	taken out: 0: mov rax, 5: jmp 0x1007: eb 05 c3 c3 c3 c3 c3
+code f2 0f 58 c1
+	another register: 0: addsd xmm0, xmm1: addsd xmm0, xmm0: f2 0f 58 c0
+	another register: 0: addsd xmm0, xmm1: addsd xmm0, xmm3: f2 0f 58 c3
+	another register: 0: addsd xmm0, xmm1: addsd xmm0, xmm5: f2 0f 58 c5
+	another register: 0: addsd xmm0, xmm1: addsd xmm1, xmm1: f2 0f 58 c9
+	another register: 0: addsd xmm0, xmm1: addsd xmm2, xmm1: f2 0f 58 d1
+	another register: 0: addsd xmm0, xmm1: addsd xmm4, xmm1: f2 0f 58 e1
+	operands swapped: 0: addsd xmm0, xmm1: addsd xmm1, xmm0: f2 0f 58 c8
+	another size: 0: addsd xmm0, xmm1: mulsd xmm0, xmm1: f2 0f 59 c1
+	another operation: 0: addsd xmm0, xmm1: cvtsd2ss xmm0, xmm1: f2 0f 5a c1
+	taken out: 0: addsd xmm0, xmm1: jmp 0x1004: eb 02 c3 c3
+code f0 48 0f b1 0a
+	another register: 0: lock cmpxchg qword [rdx], rcx: lock cmpxchg qword [rdx], rax: f0 48 0f b1 02
+	another register: 0: lock cmpxchg qword [rdx], rcx: lock cmpxchg qword [rdx], rbx: f0 48 0f b1 1a
+	another register: 0: lock cmpxchg qword [rdx], rcx: lock cmpxchg qword [rdx], rbp: f0 48 0f b1 2a
+	another register: 0: lock cmpxchg qword [rdx], rcx: lock cmpxchg qword [rbx], rcx: f0 48 0f b1 0b
+	another register: 0: lock cmpxchg qword [rdx], rcx: lock cmpxchg qword [rax], rcx: f0 48 0f b1 08
+	another size: 0: lock cmpxchg qword [rdx], rcx: lock cmpxchg byte [rdx], cl: f0 48 0f b0 0a
+	another size: 0: lock cmpxchg qword [rdx], rcx: lock cmpxchg dword [rdx], ecx: f0 40 0f b1 0a
+	another register: 0: lock cmpxchg qword [rdx], rcx: lock cmpxchg qword [r10], rcx: f0 49 0f b1 0a
+	taken out: 0: lock cmpxchg qword [rdx], rcx: jmp 0x1005: eb 03 c3 c3 c3
+code 48 8d 05 10 00 00 00
+	another register: 0: lea rax, [rel 0x1017]: lea rcx, [rel 0x1017]: 48 8d 0d 10 00 00 00
+	another register: 0: lea rax, [rel 0x1017]: lea rdx, [rel 0x1017]: 48 8d 15 10 00 00 00
+	another register: 0: lea rax, [rel 0x1017]: lea rsp, [rel 0x1017]: 48 8d 25 10 00 00 00
+	a neighbouring place: 0: lea rax, [rel 0x1017]: lea rax, [rel 0x101f]: 48 8d 05 18 00 00 00
+	a neighbouring place: 0: lea rax, [rel 0x1017]: lea rax, [rel 0x100f]: 48 8d 05 08 00 00 00
+	a neighbouring place: 0: lea rax, [rel 0x1017]: lea rax, [rel 0x1018]: 48 8d 05 11 00 00 00
+	taken out: 0: lea rax, [rel 0x1017]: jmp 0x1007: eb 05 c3 c3 c3 c3 c3
+code ff d0
+	another register: 0: call rax: call rcx: ff d1
+	another register: 0: call rax: call rdx: ff d2
+	another register: 0: call rax: call rsp: ff d4
+	taken out: 0: call rax: jmp 0x1002: eb 00
+code 74 03 55 5b c3 c9
+	the opposite condition: 0: je 0x1005: jne 0x1005: 75 03 55 5b c3 c9
+	another operation: 0: je 0x1005: jbe 0x1005: 76 03 55 5b c3 c9
+	taken out: 0: je 0x1005: jmp 0x1002: eb 00 55 5b c3 c9
+	a jump to a neighbour: 0: je 0x1005: je 0x1006: 74 04 55 5b c3 c9
+	a jump to a neighbour: 0: je 0x1005: je 0x1004: 74 02 55 5b c3 c9
+	another register: 1: push rbp: push rsp: 74 03 54 5b c3 c9
+	another operation: 1: push rbp: pop rbp: 74 03 5d 5b c3 c9
+	another register: 2: pop rbx: pop rdx: 74 03 55 5a c3 c9
+	another operation: 2: pop rbx: push rbx: 74 03 55 53 c3 c9
+	another operation: 4: leave: ret: 74 03 55 5b c3 c3
+code 0f 85 02 00 00 00 eb 01 55 5b
+	the opposite condition: 0: jne 0x1008: je 0x1008: 0f 84 02 00 00 00 eb 01 55 5b
+	another operation: 0: jne 0x1008: ja 0x1008: 0f 87 02 00 00 00 eb 01 55 5b
+	taken out: 0: jne 0x1008: jmp 0x1006: eb 04 c3 c3 c3 c3 eb 01 55 5b
+	a jump to a neighbour: 0: jne 0x1008: jne 0x1009: 0f 85 03 00 00 00 eb 01 55 5b
+	a jump to a neighbour: 0: jne 0x1008: jne 0x1006: 0f 85 00 00 00 00 eb 01 55 5b
+	taken out: 1: jmp 0x1009: jmp 0x1008: 0f 85 02 00 00 00 eb 00 55 5b
+	a jump to a neighbour: 1: jmp 0x1009: jmp 0x100a: 0f 85 02 00 00 00 eb 02 55 5b
+	a jump to a neighbour: 1: jmp 0x1009: jmp 0x1008: 0f 85 02 00 00 00 eb 00 55 5b
+	another register: 2: push rbp: push rsp: 0f 85 02 00 00 00 eb 01 54 5b
+	another operation: 2: push rbp: pop rbp: 0f 85 02 00 00 00 eb 01 5d 5b
+	another register: 3: pop rbx: pop rdx: 0f 85 02 00 00 00 eb 01 55 5a
+	another operation: 3: pop rbx: push rbx: 0f 85 02 00 00 00 eb 01 55 53
+code 50 e8 fa ff ff ff c3
+	another register: 0: push rax: push rcx: 51 e8 fa ff ff ff c3
+	another operation: 0: push rax: pop rax: 58 e8 fa ff ff ff c3
+	taken out: 1: call 0x1000: jmp 0x1006: 50 eb 03 c3 c3 c3 c3
+	a jump to a neighbour: 1: call 0x1000: call 0x1001: 50 e8 fb ff ff ff c3
+	a jump to a neighbour: 1: call 0x1000: call 0x1001: 50 e8 fb ff ff ff c3
+code 50 e8 fb ff ff ff c3
+	another register: 0: push rax: push rcx: 51 e8 fb ff ff ff c3
+	another operation: 0: push rax: pop rax: 58 e8 fb ff ff ff c3
+	taken out: 1: call 0x1001: jmp 0x1006: 50 eb 03 c3 c3 c3 c3
+	a jump to a neighbour: 1: call 0x1001: call 0x1006: 50 e8 00 00 00 00 c3
+	a jump to a neighbour: 1: call 0x1001: call 0x1000: 50 e8 fa ff ff ff c3
+	a jump to a neighbour: 1: call 0x1001: call 0x1002: 50 e8 fc ff ff ff c3
+code 55 eb fd c3
+	another register: 0: push rbp: push rsp: 54 eb fd c3
+	another operation: 0: push rbp: pop rbp: 5d eb fd c3
+	taken out: 1: jmp 0x1000: jmp 0x1003: 55 eb 00 c3
+	a jump to a neighbour: 1: jmp 0x1000: jmp 0x1001: 55 eb fe c3
