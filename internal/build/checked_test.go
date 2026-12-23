@@ -356,3 +356,62 @@ func TestCheckedRelease(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckedStack: a build in the checked mode that writes no program, since it
+// only says how much stack the program takes or since that is above its limit, does
+// not start the validator; and the file of -flow is there for a program that was
+// shown, and not for another one.
+func TestCheckedStack(t *testing.T) {
+	const dir = "../../testdata/run/3.4-hello"
+	for _, tt := range []struct {
+		name, validator string
+		stack           bool
+		limit           int
+		flow            bool
+		written         bool // the program, and the file of -flow
+		validated       bool
+		mistakes        int
+	}{
+		{name: "the stack alone", stack: true},
+		{name: "above the limit", validator: validatorOf(t, "exit 2"), limit: 1, mistakes: 1},
+		{name: "below the limit", validator: validatorOf(t, saysShown), limit: 1 << 30, written: true, validated: true},
+		{name: "the calls of a program that is shown", validator: validatorOf(t, saysShown), flow: true, written: true, validated: true},
+		{name: "the calls of a program that is not", validator: validatorOf(t, saysNot), flow: true, validated: true},
+	} {
+		for _, backend := range []string{BackendNative, BackendC} {
+			t.Run(tt.name+"/"+backend, func(t *testing.T) {
+				t.Parallel()
+				if backend == BackendC {
+					needCC(t)
+				} else if runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
+					t.Skip("the native backend writes programs for linux/amd64 alone")
+				}
+				validator := tt.validator
+				if backend == BackendC && tt.limit == 1 {
+					validator = validatorOf(t, saysShown) // it reads the C, which is there before the frames are known
+				}
+				work := t.TempDir()
+				o := Options{Dir: dir, Output: filepath.Join(work, "hello"), Backend: backend, Checked: true, Validator: validator, Version: testVersion, Stack: tt.stack, StackLimit: tt.limit}
+				if tt.flow {
+					o.Flow = filepath.Join(work, "flow.json")
+				}
+				res, err := Build(o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.Diags.Len() != tt.mistakes || (res.Stack != nil) != (tt.stack || tt.limit > 0) {
+					t.Errorf("%d mistakes, and the stack is %v", res.Diags.Len(), res.Stack)
+				}
+				if backend == BackendNative && (res.Validation != nil) != tt.validated {
+					t.Errorf("the validation is %+v", res.Validation)
+				}
+				if _, err := os.Stat(o.Output); (err == nil) != tt.written {
+					t.Errorf("the program: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(work, "flow.json")); (err == nil) != (tt.written && tt.flow) {
+					t.Errorf("the file of -flow: %v", err)
+				}
+			})
+		}
+	}
+}

@@ -272,7 +272,7 @@ func TestFlowOfSource(t *testing.T) {
 			if !bytes.Equal(text, again) {
 				t.Error("a second build writes another file")
 			}
-			tt.opts.Output = filepath.Join(t.TempDir(), "program")
+			tt.opts.Output, tt.opts.Validator, tt.opts.Version = filepath.Join(t.TempDir(), "program"), validatorOf(t, saysShown), testVersion
 			if _, err := Build(tt.opts); err != nil {
 				t.Fatal(err)
 			}
