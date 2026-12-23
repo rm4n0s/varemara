@@ -251,7 +251,7 @@ func Build(opts Options) (*Result, error) {
 	var added libraryObjects
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if added, err = assembleLibrary(opts, prog, !withC && !freestanding, res); err != nil || res.Diags.Len() > 0 {
+		if added, err = assembleLibrary(opts, pkgs, prog, !withC && !freestanding, res); err != nil || res.Diags.Len() > 0 {
 			return res, err
 		}
 	}

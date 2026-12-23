@@ -160,6 +160,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	if !library {
 		tested.Module = mod.Path
 	}
+	tested.stdDir = ld.stdDir
 	ld.pkgs[importPath] = tested
 	ld.untested = tested
 	var outer *Package

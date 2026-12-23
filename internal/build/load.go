@@ -49,6 +49,7 @@ type Package struct {
 
 	loading bool     // its imports are being loaded: importing it now closes a cycle
 	outerOf *Package // for the outer test package of a test program, the package under test (SPEC §15)
+	stdDir  string   // for a package under test that is one of the library: the directory of the tree that the program is built from, its library too
 }
 
 // importer returns the import path that the rule of the directories named

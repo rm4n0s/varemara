@@ -80,19 +80,42 @@ type libraryObjects struct {
 	calls   []*asm.Object // the call by the address of a function, when the program has it
 }
 
-// assembleLibrary assembles them. It fails with PackageReadFailed; a mistake in
-// a file is a diagnostic.
-func assembleLibrary(opts Options, prog *lower.Program, alone bool, res *Result) (libraryObjects, error) {
+// assembleLibrary assembles them, from the library that the packages pkgs were
+// loaded with. It fails with PackageReadFailed; a mistake in a file is a diagnostic.
+func assembleLibrary(opts Options, pkgs []*Package, prog *lower.Program, alone bool, res *Result) (libraryObjects, error) {
 	var added libraryObjects
 	var err error
+	library := opts.Loader.Std
+	for _, p := range pkgs {
+		if p.stdDir != "" {
+			library = treeFS{os.DirFS(p.stdDir), p.stdDir, opts.Loader.inputs}
+		}
+	}
 	if alone {
 		signals := slices.ContainsFunc(prog.Funcs, func(f *lower.Func) bool { return f.Extern == sigreturnExtern })
-		if added.runtime, err = runtimeObjects(opts.Loader.Std, prog.Thread != nil, signals, res); err != nil {
+		if added.runtime, err = runtimeObjects(library, prog.Thread != nil, signals, res); err != nil {
 			return added, err
 		}
 	}
-	added.calls, err = reflectCallObjects(opts.Loader.Std, prog, res)
+	added.calls, err = reflectCallObjects(library, prog, res)
 	return added, err
+}
+
+// treeFS is the library in a tree on the disk (LoadTest). It notes the files that
+// are read, as the loader does, so that the cache sees when one changes.
+type treeFS struct {
+	fs.FS
+	dir    string
+	inputs *inputs
+}
+
+// ReadFile implements fs.ReadFileFS.
+func (t treeFS) ReadFile(name string) ([]byte, error) {
+	content, err := fs.ReadFile(t.FS, name)
+	if err == nil {
+		t.inputs.file(filepath.Join(t.dir, filepath.FromSlash(name)), content)
+	}
+	return content, err
 }
 
 // assembly returns the assembly files of the packages.
