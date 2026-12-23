@@ -101,12 +101,12 @@ func TestPluralAndVerbs(t *testing.T) {
 		t.Errorf("plural: %q %q %q", plural(1, "value"), plural(0, "verb"), plural(12, "verb"))
 	}
 	for _, verb := range strings.Bytes("bcdeEfFgGoOpqstTUvxX", context.temp) {
-		if _, ok := verbKinds(verb); !ok {
+		if _, ok := verbKinds(rune(verb)); !ok {
 			t.Errorf("%c is a verb", verb)
 		}
 	}
 	for _, verb := range strings.Bytes("zZ0 %-", context.temp) {
-		if _, ok := verbKinds(verb); ok {
+		if _, ok := verbKinds(rune(verb)); ok {
 			t.Errorf("%c is no verb", verb)
 		}
 	}
@@ -211,6 +211,7 @@ func TestParseFormat(t *testing.T) {
 		{"%d %z", "dz", false, badVerb},
 		{"%5.2k", "k", false, badVerb},
 		{"%!", "!", false, badVerb},
+		{"%é", "é", false, badVerb},
 		{"%[1]z", "z", true, badVerb},
 	}
 	for _, tt := range tests {

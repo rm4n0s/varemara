@@ -2,6 +2,7 @@ package checks
 
 import (
 	"strings"
+	"unicode/utf8"
 	"vare/ast"
 	"vare/types"
 )
@@ -146,7 +147,7 @@ const (
 
 // verbKinds returns the kinds of value that the verb writes, and false for a verb that
 // does not exist.
-func verbKinds(verb byte) (kindMask, bool) {
+func verbKinds(verb rune) (kindMask, bool) {
 	switch verb {
 	case 'v', 'T':
 		return kindAny, true
@@ -175,7 +176,7 @@ func verbKinds(verb byte) (kindMask, bool) {
 // A directive is one verb of a format, or a * that stands for a width or a precision, which
 // takes a value of its own.
 type directive struct {
-	verb byte // the verb, or '*'
+	verb rune // the verb, or '*'
 }
 
 // What is wrong with a format, as parseFormat says it.
@@ -249,8 +250,9 @@ func parseFormat(format string) (verbs []directive, indexed bool, indexes []int,
 		if i >= len(format) {
 			return verbs, indexed, indexes, badEnd
 		}
-		verb := format[i]
-		i++
+		// The verb is a character, not a byte: "%é" has the verb é, which is none.
+		verb, size := utf8.DecodeRuneInString(format[i:])
+		i += size
 		if verb == '%' {
 			continue
 		}
@@ -423,6 +425,6 @@ func (p *pass) methodKinds(t types.Type) kindMask {
 }
 
 // verbText returns the verb as the one character that it is, in memory of context.temp.
-func verbText(verb byte) string {
-	return strings.FromRune(rune(verb), context.temp)
+func verbText(verb rune) string {
+	return strings.FromRune(verb, context.temp)
 }
