@@ -571,14 +571,19 @@ func loadedWell(set *scanner.Set, diags *scanner.Diagnostics, err error, stderr 
 // the flags of the C compiler ask for the C backend, as in "varemara test".
 func layerOf(test []string) string {
 	layer := load.LayerLinux
-	for i, f := range test {
-		switch f {
+	for i := 0; i < len(test); i++ {
+		switch test[i] {
 		case "-backend":
 			if test[i+1] == "native" {
 				return load.LayerLinux
 			}
 			return load.LayerLibc
-		case "-cc", "-sanitize", "-sanitize-threads":
+		case "-run":
+			i++ // the filter may be the text of a flag
+		case "-cc":
+			layer = load.LayerLibc
+			i++
+		case "-sanitize", "-sanitize-threads":
 			layer = load.LayerLibc
 		}
 	}
