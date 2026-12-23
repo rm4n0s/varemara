@@ -100,6 +100,15 @@ func TestSmallReadBack(t *testing.T) {
 file 2 "b"
 type Nothing size 0 align 1 {
 }
+type "void" size 1 align 1 {
+	a uint8 at 0
+}
+type "func" size 1 align 1 {
+	a "void" at 0
+}
+type "int8" size 1 align 1 {
+	a "func" at 0
+}
 global @"" int64
 global @e Nothing = list(Nothing)
 global @f float64 = 1.25:float64
@@ -111,7 +120,7 @@ func @one "one" (%"" int64) void { !2:3:4
 `
 	const two = "func @two \"two\" () void { !2:9:10\n\treturn !11:12\n}\n"
 	p := parse(t, lines+two)
-	want := "varemara lowered 2\n" + lines + two + "end 1 0 4 2\n"
+	want := "varemara lowered 2\n" + lines + two + "end 4 0 4 2\n"
 	if got := string(Write(p)); got != want {
 		t.Errorf("written again, the file is\n%s", got)
 	}
