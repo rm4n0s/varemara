@@ -109,6 +109,7 @@ func TestCoverErrors(t *testing.T) {
 		{"an end before the start", []string{write("backwards.out", "mode: statement\nmain.vare:6.9,6.2 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
 		{"a decision in a profile of statements", []string{write("decision.out", "mode: statement\nmain.vare:6.2,6.9 decision 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
 		{"a kind that is none", []string{write("kind.out", "mode: decision\nmain.vare:6.2,6.9 branch 1 0\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
+		{"a condition that stands nowhere", []string{write("condition.out", "mode: mcdc\nmain.vare:6.2,6.9 mcdc 0 0.0,0.0;6.4,6.9 TT:T;F-:F\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
 		{"a case of another switch", []string{write("case1.out", "mode: decision\nmain.vare:6.2,6.9 case 5.1 1\n"), write("case2.out", "mode: decision\nmain.vare:6.2,6.9 case 4.1 1\n")}, "cmdCover->readCoverProfiles->coverProfile.add.CoverProfileMismatch"},
 		{"the source of a decision", []string{"-uncovered", write("nosource.out", "mode: decision\nexample.org/app/main.vare:6.2,6.9 decision 1 0\n")}, "cmdCover->writeUncovered->writeUncovered.func1->coverSource.CoverSourceNotFound"},
 		{"a block twice", []string{write("twice.out", "mode: statement\nmain.vare:6.2,6.9 1 0\nmain.vare:6.2,6.9 1 1\n")}, "cmdCover->readCoverProfiles->parseCoverProfile.CoverProfileLine"},
@@ -127,6 +128,37 @@ func TestCoverErrors(t *testing.T) {
 			}
 			if !appErr.HasRoute(tt.route) {
 				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+		})
+	}
+}
+
+// TestCoverLine: the parts of a line, also for a file whose name has blanks, a colon or the form of
+// a place.
+func TestCoverLine(t *testing.T) {
+	block := func(file, kind string) coverBlock {
+		return coverBlock{File: file, Line: 6, Col: 2, EndLine: 7, EndCol: 9, Kind: kind}
+	}
+	tests := []struct {
+		name, line string
+		want       coverBlock
+		count      uint64
+		ok         bool
+	}{
+		{"statements", "m/a.vare:6.2,7.9 3 5", block("m/a.vare", ""), 5, true},
+		{"a blank in the name", "m/my file.vare:6.2,7.9 3 5", block("m/my file.vare", ""), 5, true},
+		{"a decision, two blanks in the name", "m/a  b.vare:6.2,7.9 decision 5 1", block("m/a  b.vare", coverDecision), 5, true},
+		{"ways, a blank in the name", "m/a b.vare:6.2,7.9 mcdc 2 6.2,6.4;6.8,7.9 TT:T;F-:F", block("m/a b.vare", coverMCDC), 2, true},
+		{"a colon in the name", "m/a:1.1,2.2.vare:6.2,7.9 3 5", block("m/a:1.1,2.2.vare", ""), 5, true},
+		{"no name", ":6.2,7.9 3 5", coverBlock{}, 0, false},
+		{"an end in the column 0", "m/a.vare:6.2,7.0 3 5", coverBlock{}, 0, false},
+		{"nothing behind the place", "m/a.vare:6.2,7.9", coverBlock{}, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, c, ok := parseCoverLine(tt.line)
+			if ok != tt.ok || ok && (b != tt.want || c.Count != tt.count) {
+				t.Errorf("parseCoverLine(%q) = %+v, %d, %v; want %+v, %d, %v", tt.line, b, c.Count, ok, tt.want, tt.count, tt.ok)
 			}
 		})
 	}
