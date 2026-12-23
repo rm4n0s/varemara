@@ -1,0 +1,8 @@
+package c
+
+// errnoLocation returns where the variable errno of this thread is. It is the one of
+// Microsoft's C library, which the functions of C set; a function of Windows itself says
+// with GetLastError what went wrong.
+//
+//vare:extern _errno
+func errnoLocation() *int32

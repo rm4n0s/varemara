@@ -23,12 +23,13 @@ import (
 // the functions init, is a function of C with the attribute constructor, whose
 // address the C compiler puts into the section .init_array. The system calls
 // what stands there when it loads a shared library, and when it starts a program
-// that a static one is a part of.
+// that a static one is a part of. The start code of MinGW does the same for a program,
+// and a shared library of Windows has a function DllMain in its place (windows.go).
 
 // The kinds of a library, as -lib names them.
 const (
 	LibStatic = "static" // an archive, .a
-	LibShared = "shared" // a shared object, .so
+	LibShared = "shared" // a shared object, .so, or .dll with an import library
 )
 
 // LibraryKinds returns the values of -lib.
@@ -47,11 +48,14 @@ func ProgramOutput(name, target string) string {
 
 // LibraryOutput returns the name of the file of a library called name, for the target.
 func LibraryOutput(kind, name, target string) string {
-	if targetOf(target, "").isWasm() {
+	t := targetOf(target, "")
+	switch {
+	case t.isWasm():
 		return name + ".wasm"
-	}
-	if kind == LibStatic {
+	case kind == LibStatic:
 		return "lib" + name + ".a"
+	case t.System == systemWindows:
+		return name + dllExt
 	}
 	return "lib" + name + ".so"
 }
@@ -143,7 +147,12 @@ func linkLibrary(opts Options, cc Compiler, target Target, work string, flags, s
 	}
 	funcs := exportedFuncs(pkgs)
 	link := slices.DeleteFunc(slices.Clone(srcs), func(s string) bool { return !strings.HasPrefix(s, "-") })
-	if opts.Lib == LibShared {
+	if opts.Lib == LibShared && target.System == systemWindows {
+		link = nil // the library names its own libraries
+		if err := linkDLL(opts, cc, work, flags, srcs); err != nil {
+			return header, err
+		}
+	} else if opts.Lib == LibShared {
 		text := "{\n  global:\n"
 		for _, fn := range funcs {
 			text += "    " + fn.Export() + ";\n"
@@ -221,6 +230,9 @@ func arFor(target Target, look func(string) (string, error)) string {
 	names := []string{"ar", "llvm-ar"}
 	if target.String() != hostTarget() {
 		names = []string{crossBuilds[target.String()].triple + "-ar", "llvm-ar", "ar"}
+	}
+	if target.System == systemWindows {
+		names[0] = mingwTriple + "-ar"
 	}
 	for _, name := range names {
 		if path, err := look(name); err == nil {

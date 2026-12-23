@@ -154,7 +154,7 @@ func use() { exitProcess(lastError()) }
 	}
 	for _, strict := range []bool{false, true} {
 		code := generateFor(t, types.Config{Target: "windows/amd64"}, path, false, cgen.Options{StrictC: strict}, lower.Options{TypedSlices: strict})
-		if !strings.Contains(code, "GetLastError") || strings.Contains(code, "import_module") || strict && !strings.Contains(code, "_Noreturn void ") {
+		if !strings.Contains(code, "GetLastError") || strings.Contains(code, "import_module") || strict && !strings.Contains(code, "_Noreturn void main_use(") {
 			t.Errorf("strict %t:\n%s", strict, code[strings.Index(code, "/* Functions. */"):])
 		}
 	}

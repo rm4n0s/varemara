@@ -34,7 +34,7 @@ func TestStrictC(t *testing.T) {
 	// some program, or it leaves EXCEPTIONS.md.
 	t.Run("exceptions", func(t *testing.T) {
 		for _, e := range exceptions.List {
-			if e.Number == checkedException || e.Number == hostException && len(testutil.WasmVariants(t)) == 0 {
+			if e.Number == checkedException || e.Number == shownException || e.Number == hostException && len(testutil.WasmVariants(t)) == 0 {
 				continue
 			}
 			if !numbers[e.Number] {
@@ -61,6 +61,10 @@ const checkedException = 20
 // hostException is the number of the exception that the C of a module of WebAssembly
 // alone has.
 const hostException = 22
+
+// shownException is the number of the exception that only a shared library for Windows has:
+// TestShownFunctions of internal/cgen reads it.
+const shownException = 23
 
 // The flags that ask for the C that the tests read.
 var (
@@ -471,7 +475,7 @@ func TestStrictLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := map[string]bool{}
-	files := []string{"../../std/c/c.vare"}
+	files := []string{"../../std/c/c.vare", "../../std/c/errno_nonwindows.vare"}
 	for _, layer := range []string{"*_libc.vare", "*_libc_linux.vare"} {
 		found, err := filepath.Glob("../../std/runtime/" + layer)
 		if err != nil {

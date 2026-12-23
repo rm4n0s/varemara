@@ -58,6 +58,68 @@ func TestWindowsCompiler(t *testing.T) {
 	}
 }
 
+// TestImportLibrary: the name of the import library of a shared library, which -l finds, and what is wrong with a place
+// for it that is taken: nothing is written then.
+// covers c: VR-3439
+func TestImportLibrary(t *testing.T) {
+	for output, want := range map[string]string{
+		"tally.dll": "libtally.dll.a", "out/tally.dll": "out/libtally.dll.a", "libtally.dll": "libtally.dll.a", "tally.bin": "libtally.bin.dll.a",
+	} {
+		if got := importLibraryOf(filepath.FromSlash(output)); got != filepath.FromSlash(want) {
+			t.Errorf("the import library of %s is %s, want %s", output, got, want)
+		}
+	}
+	mingw(t)
+	dir, out := t.TempDir(), t.TempDir()
+	write(t, dir, "main.vare", "package main\n\n//vare:export one\nfunc one() int32 { return 1 }\n")
+	taken := filepath.Join(out, "libone.dll.a")
+	if err := os.Mkdir(taken, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Build(Options{Dir: dir, Output: filepath.Join(out, "one.dll"), Target: windowsTarget, Lib: LibShared})
+	if meta := wantError(t, err, TagOutputWriteFailed, "Build.OutputWriteFailed"); meta["file"] != taken {
+		t.Errorf("the metadata is %v", meta)
+	}
+	if entries, err := os.ReadDir(out); err != nil || len(entries) != 1 {
+		t.Errorf("the build left %v, %v", entries, err)
+	}
+}
+
+// TestWithoutTimes: the time, the user and the group of each file of an archive go, and the rest stays; an odd size has a
+// byte behind it that belongs to no file.
+// covers c: VR-3439
+func TestWithoutTimes(t *testing.T) {
+	head := func(when, who string, size int) string {
+		return fmt.Sprintf("%-16s%-12s%-6s%-6s%-8s%-10d`\n", "a.o/", when, who, who, "644", size)
+	}
+	for _, tt := range []struct{ name, data, want, tag string }{
+		{"archive", archiveMagic + head("1798071915", "1003", 3) + "abc\n" + head("1798071916", "1004", 2) + "de",
+			archiveMagic + head("0", "0", 3) + "abc\n" + head("0", "0", 2) + "de", ""},
+		{"another file", "MZ 1798071915", "MZ 1798071915", ""},
+		{"broken", archiveMagic + strings.Repeat("x", archiveHead), "", TagImportLibraryBroken},
+		{"nothing", "", "", TagOutputWriteFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			name := filepath.Join(t.TempDir(), "libtally.dll.a")
+			if tt.data != "" {
+				if err := os.WriteFile(name, []byte(tt.data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := withoutTimes(name)
+			if tt.tag != "" {
+				if meta := wantError(t, err, tt.tag, "withoutTimes."+tt.tag); meta["file"] != name {
+					t.Errorf("the metadata is %v", meta)
+				}
+				return
+			}
+			if got, reading := os.ReadFile(name); err != nil || reading != nil || string(got) != tt.want {
+				t.Errorf("%v, %v, %q, want %q", err, reading, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestProgramOutput has the names of programs without -o.
 // covers c: VR-3423
 func TestProgramOutput(t *testing.T) {
@@ -116,7 +178,7 @@ func TestLinkWindowsDirectory(t *testing.T) {
 // covers c: VR-3423
 func TestWindowsFlags(t *testing.T) {
 	flags := []string{"-O2", "-pthread", "-g"}
-	if got := strings.Join(windowsFlags(Compiler{Path: "/usr/bin/clang"}, flags), " "); got != "-O2 -g "+noErrnoMacro {
+	if got := strings.Join(windowsFlags(Compiler{Path: "/usr/bin/clang"}, flags), " "); got != "-O2 -g "+noErrnoMacro+" "+noAddressSection {
 		t.Errorf("for clang: %s", got)
 	}
 	cc := mingw(t)
@@ -436,7 +498,7 @@ func TestWindowsJump(t *testing.T) {
 
 // TestWindowsHeaderNames builds the tests of a package wint with a variable t, whose
 // name in C would be wint_t: a type of MinGW's headers.
-// covers c: VR-3397
+// covers c: VR-3423
 func TestWindowsHeaderNames(t *testing.T) {
 	mingw(t)
 	dir := t.TempDir()

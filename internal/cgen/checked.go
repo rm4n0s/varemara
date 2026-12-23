@@ -320,6 +320,7 @@ func (g *generator) checkedFunction(f *lower.Func) {
 	g.lineDirective(true)
 	g.printf("%s%s {\n", g.linkage(f), g.signature(f))
 	g.depth, g.head = 1, true
+	g.takeParams(f)
 	for _, l := range f.Locals {
 		g.linef("%s = %s;", g.decl(l.Type, g.locals[l]), g.startValue(l.Type))
 	}

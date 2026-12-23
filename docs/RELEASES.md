@@ -2,6 +2,24 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.16.2 (not released yet)
+
+Windows on x86-64 through C, SPEC §23 (milestone M48).
+
+**What is new**
+
+- **`-target windows/amd64`** builds programs for Windows 10 and later with the gcc of MinGW-w64, or with clang and MinGW's files (`-cc clang`). The program is one file, `hello.exe`, and needs no library but those of Windows. `run` and `test` start it with `wine` on Linux.
+- **The library is there for Windows:** files with the paths and the links of Windows, the console in UTF-8, the clocks and the local time zone, processes (`os/exec` with `PATHEXT`), the network with IPv4, IPv6 and `unix` sockets, TLS with the certificates that Windows trusts, and `os/signal` for the keys of the console. `std/README.md` has a column with what each package does not do there.
+- **Libraries** (step 48.5): `-lib shared` writes `tally.dll` with its import library `libtally.dll.a`, and `-lib static` writes `libtally.a`.
+- **Files for one system:** `x_windows.vare`, and `windows` and `unix` in `//vare:build`. `//vare:import kernel32.dll GetTickCount64` declares a function of a library of Windows.
+- **`-strict-c` and `-checked`** (through C) work for Windows.
+
+**What changes**
+
+- **`varemara version` prints `0.16.2`.**
+
+**What is not there:** the native backend for Windows, which is the next milestone; the sanitizers, which MinGW's gcc does not have; `-profile safety`, `-stack` and `-stack-limit`, since nobody has measured the stack that the functions of Windows take. The tests ran under Wine and not on Windows.
+
 ## 0.16.1 (not released yet)
 
 Linux on RISC-V, SPEC §23 (milestone M47).

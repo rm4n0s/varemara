@@ -19,21 +19,31 @@ import (
 // one.
 const wasmSkipFile = "testdata/wasm-skip.txt"
 
-// A wasmSkip is what wasmSkipFile says of a package: tests are the names of the tests
-// that are left out, and none for the whole package; reasons has one for each line.
-type wasmSkip struct {
+// windowsSkipFile is the same for the tests under Wine.
+const windowsSkipFile = "testdata/windows-skip.txt"
+
+// A packageSkip is what wasmSkipFile or windowsSkipFile says of a package: tests are the
+// names of the tests that are left out, and none for the whole package; reasons has one for
+// each line.
+type packageSkip struct {
 	tests   []string
 	reasons []string
 }
 
 // wasmSkips reads wasmSkipFile. The key is the import path of the package.
-func wasmSkips(t testing.TB) map[string]wasmSkip {
+func wasmSkips(t testing.TB) map[string]packageSkip {
 	t.Helper()
-	data, err := os.ReadFile(wasmSkipFile)
+	return readSkips(t, wasmSkipFile)
+}
+
+// readSkips reads wasmSkipFile or windowsSkipFile.
+func readSkips(t testing.TB, name string) map[string]packageSkip {
+	t.Helper()
+	data, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	skips := map[string]wasmSkip{}
+	skips := map[string]packageSkip{}
 	for i, line := range strings.Split(string(data), "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -41,13 +51,13 @@ func wasmSkips(t testing.TB) map[string]wasmSkip {
 		what, why, ok := strings.Cut(line, ": ")
 		words := strings.Fields(what)
 		if !ok || len(words) == 0 || strings.TrimSpace(why) == "" {
-			t.Fatalf("%s:%d: a line is a package, or a package and tests, a colon and the reason", wasmSkipFile, i+1)
+			t.Fatalf("%s:%d: a line is a package, or a package and tests, a colon and the reason", name, i+1)
 		}
 		known, twice := skips[words[0]]
 		if twice && (len(known.tests) == 0 || len(words) == 1) {
-			t.Fatalf("%s:%d: the package %s is there already", wasmSkipFile, i+1, words[0])
+			t.Fatalf("%s:%d: the package %s is there already", name, i+1, words[0])
 		}
-		skips[words[0]] = wasmSkip{append(known.tests, words[1:]...), append(known.reasons, strings.TrimSpace(why))}
+		skips[words[0]] = packageSkip{append(known.tests, words[1:]...), append(known.reasons, strings.TrimSpace(why))}
 	}
 	return skips
 }
@@ -57,7 +67,7 @@ func wasmSkips(t testing.TB) map[string]wasmSkip {
 // one that the skips name. The C is optimized: some tests need much time without that,
 // and clang calls functions for a module then that it does not call otherwise. The ledger
 // is that of the other variants: a tag can be one that a word of 32 bits never makes.
-func wasmTests(name string, skips map[string]wasmSkip, wasm []testutil.Variant) []testutil.Variant {
+func wasmTests(name string, skips map[string]packageSkip, wasm []testutil.Variant) []testutil.Variant {
 	path, library := strings.CutPrefix(name, "std/")
 	skip, listed := skips[path]
 	if !library || listed && len(skip.tests) == 0 {
@@ -98,18 +108,20 @@ func hasTest(t *testing.T, dir, name string) bool {
 	return false
 }
 
-// TestWasmSkips: every line of wasmSkipFile names a package of the library that has
-// tests, and tests that it has.
-func TestWasmSkips(t *testing.T) {
-	for path, skip := range wasmSkips(t) {
-		dir := filepath.Join(stdDir, filepath.FromSlash(path))
-		if !hasTest(t, dir, "Test") {
-			t.Errorf("%s names %s, which has no tests", wasmSkipFile, path)
-			continue
-		}
-		for _, name := range skip.tests {
-			if !hasTest(t, dir, name) {
-				t.Errorf("%s names %s of %s, which is no test", wasmSkipFile, name, path)
+// TestSkips: every line of wasmSkipFile and of windowsSkipFile names a package of the
+// library that has tests, and tests that it has.
+func TestSkips(t *testing.T) {
+	for _, file := range []string{wasmSkipFile, windowsSkipFile} {
+		for path, skip := range readSkips(t, file) {
+			dir := filepath.Join(stdDir, filepath.FromSlash(path))
+			if !hasTest(t, dir, "Test") {
+				t.Errorf("%s names %s, which has no tests", file, path)
+				continue
+			}
+			for _, name := range skip.tests {
+				if !hasTest(t, dir, name) {
+					t.Errorf("%s names %s of %s, which is no test", file, name, path)
+				}
 			}
 		}
 	}
@@ -147,15 +159,12 @@ func TestSkipWasmFiles(t *testing.T) {
 	}
 }
 
-// readmeFile has the table of the packages of the library, whose column wasmColumn
-// TestWasmColumn keeps.
-const (
-	readmeFile = "../../std/README.md"
-	wasmColumn = "WebAssembly"
-)
+// readmeFile has the table of the packages of the library, whose columns TestSkipColumns
+// keeps.
+const readmeFile = "../../std/README.md"
 
-// wasmCell is what the column says of the package.
-func wasmCell(path string, skips map[string]wasmSkip) string {
+// skipCell is what the column of a system says of the package.
+func skipCell(path string, skips map[string]packageSkip) string {
 	skip, listed := skips[path]
 	switch {
 	case !listed:
@@ -168,58 +177,48 @@ func wasmCell(path string, skips map[string]wasmSkip) string {
 	return "yes, but " + strconv.Itoa(len(skip.tests)) + " tests: " + strings.Join(skip.reasons, "; ")
 }
 
-// TestWasmColumn: the column WebAssembly of the table of the packages says what
-// wasmSkipFile says. With -update the test writes the column, before the last one.
-func TestWasmColumn(t *testing.T) {
+// TestSkipColumns: the columns WebAssembly and Windows of the table of the packages say
+// what wasmSkipFile and windowsSkipFile say. With -update the test writes them.
+func TestSkipColumns(t *testing.T) {
 	data, err := os.ReadFile(readmeFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	skips := wasmSkips(t)
 	lines := strings.Split(string(data), "\n")
-	inTable, rows, changed := false, 0, false
-	for i, line := range lines {
-		if !strings.HasPrefix(line, "| ") && !strings.HasPrefix(line, "|-") {
-			inTable = false
-			continue
-		}
-		cells := strings.Split(strings.Trim(line, "|"), "|")
-		if strings.HasPrefix(line, "| Package | Tier |") {
-			inTable = true
-		} else if !inTable {
-			continue
-		}
-		want := " " + wasmCell(strings.Trim(strings.TrimSpace(cells[0]), "`"), skips) + " "
-		switch {
-		case strings.HasPrefix(line, "| Package | Tier |"):
-			want = " " + wasmColumn + " "
-		case strings.HasPrefix(line, "|-"):
-			want = "---"
-		default:
+	for column, file := range map[string]string{"WebAssembly": wasmSkipFile, "Windows": windowsSkipFile} {
+		skips := readSkips(t, file)
+		at, rows := 0, 0 // the column in the table that the line is in, 0 for none
+		for i, line := range lines {
+			cells := strings.Split(line, "|") // the first one stands in front of the first bar
+			switch {
+			case !strings.HasPrefix(line, "|"):
+				at = 0
+				continue
+			case strings.HasPrefix(line, "| Package | Tier |"):
+				if at = slices.Index(cells, " "+column+" "); at < 0 {
+					t.Fatalf("%s:%d: the table has no column %s", readmeFile, i+1, column)
+				}
+				continue
+			case at == 0 || strings.HasPrefix(line, "|-"):
+				continue
+			}
 			rows++
-		}
-		head := strings.Split(strings.Trim(lines[i-min(i, 1)], "|"), "|") // the row above has the same columns
-		at := len(cells) - 2
-		if cells[at] == want {
-			continue
-		}
-		if !*update {
-			t.Errorf("%s:%d: the column %s has %q, want %q (go test ./internal/e2e -run TestWasmColumn -update)", readmeFile, i+1, wasmColumn, cells[at], want)
-			continue
-		}
-		changed = true
-		if strings.HasPrefix(line, "| Package | Tier |") || strings.HasPrefix(line, "|-") || len(head) == len(cells)+1 {
-			cells = slices.Insert(cells, len(cells)-1, want)
-		} else {
+			want := " " + skipCell(strings.Trim(cells[1], " `"), skips) + " "
+			if cells[at] == want {
+				continue
+			}
+			if !*update {
+				t.Errorf("%s:%d: the column %s has %q, want %q (go test ./internal/e2e -run TestSkipColumns -update)", readmeFile, i+1, column, cells[at], want)
+			}
 			cells[at] = want
+			lines[i] = strings.Join(cells, "|")
 		}
-		lines[i] = "|" + strings.Join(cells, "|") + "|"
+		if rows == 0 {
+			t.Fatalf("%s has no table of the packages", readmeFile)
+		}
 	}
-	if rows == 0 {
-		t.Fatalf("%s has no table of the packages", readmeFile)
-	}
-	if changed {
-		if err := os.WriteFile(readmeFile, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	if text := strings.Join(lines, "\n"); *update && text != string(data) {
+		if err := os.WriteFile(readmeFile, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

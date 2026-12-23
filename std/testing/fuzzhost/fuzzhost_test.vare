@@ -386,7 +386,7 @@ func TestCorpusFilesOthers(t *testing.T) {
 		t.Fatal(err.Route())
 	}
 	files, wrong := corpusFiles(dir)
-	if files != nil || !strings.HasPrefix(wrong, "failed to read corpus file: ") || !strings.Contains(wrong, "/gone: ") {
+	if files != nil || !strings.HasPrefix(wrong, "failed to read corpus file: ") || !strings.Contains(wrong, "gone: ") {
 		t.Errorf("a file that cannot be read: %v %q", files, wrong)
 	}
 }

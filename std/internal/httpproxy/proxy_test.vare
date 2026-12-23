@@ -7,6 +7,7 @@
 package httpproxy
 
 import (
+	"internal/testsys"
 	"net/url"
 	"os"
 	"strings"
@@ -308,6 +309,9 @@ func TestFromEnvironmentUpperAndLowerCase(t *testing.T) {
 		HTTPProxy:  "httpproxyupper",
 		HTTPSProxy: "httpsproxyupper",
 		NoProxy:    "noproxyupper",
+	}
+	if testsys.Windows { // the two names are one variable there, and the last value stays
+		want = Config{HTTPProxy: "httpproxylower", HTTPSProxy: "httpsproxylower", NoProxy: "noproxylower"}
 	}
 	if got != want {
 		t.Errorf("unexpected proxy config, got %v want %v", got, want)

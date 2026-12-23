@@ -1,9 +1,13 @@
 package testutil
 
 import (
+	_ "embed" // the source of the library that separates the output of Wine
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -49,6 +53,7 @@ func wineEnv(t testing.TB) (env []string, why string) {
 		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
 		"DISPLAY=", "WAYLAND_DISPLAY=",
 	}
+	env = append(env, separateWine(t)...)
 	if !made {
 		return env, ""
 	}
@@ -95,4 +100,70 @@ func wineEnv(t testing.TB) (env []string, why string) {
 		t.Fatal(err)
 	}
 	return env, ""
+}
+
+// wineStderr is the source of the library that gives each process of Wine itself a file for its standard error output, and
+// wineStderrVar the variable with the directory of the files.
+//
+//go:embed winestderr.c.txt
+var wineStderr string
+
+const wineStderrVar = "VAREMARA_WINE_STDERR"
+
+// separateWine returns the variables with which the processes that Wine starts by itself write their complaints into files
+// and not into the output of the program under test, which they inherit. At the end of the test the log has what they
+// wrote. On a machine without a C compiler there are no such variables, and the log says so.
+func separateWine(t testing.TB) []string {
+	t.Helper()
+	dir := t.TempDir()
+	source, library, files := filepath.Join(dir, "winestderr.c"), filepath.Join(dir, "winestderr.so"), filepath.Join(dir, "stderr")
+	if err := os.WriteFile(source, []byte(wineStderr), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(files, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cc", "-O1", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-o", library, source).CombinedOutput(); err != nil {
+		t.Logf("the processes of Wine write into the output of the programs, and one line of theirs is left out there: %v\n%s", err, out)
+		return nil
+	}
+	t.Cleanup(func() {
+		names, err := filepath.Glob(filepath.Join(files, "*"))
+		if err != nil {
+			t.Error(err)
+		}
+		for _, name := range names {
+			text, err := os.ReadFile(name)
+			if err != nil {
+				t.Error(err)
+			}
+			if command, said, _ := strings.Cut(string(text), "\n"); said != "" {
+				t.Logf("a process of Wine, %s: %s", strings.TrimSpace(command), said)
+			}
+		}
+	})
+	if other := os.Getenv("LD_PRELOAD"); other != "" {
+		library += ":" + other
+	}
+	return []string{"LD_PRELOAD=" + library, wineStderrVar + "=" + files}
+}
+
+// wineGone is the line of Wine itself in the output of a program that ends while another of its threads runs, when that
+// thread finds the server of Wine gone. The process of the program writes it, and it says nothing of the program: one in C
+// that calls nothing but CreateThread, Sleep and ExitProcess has it in 9 of 396 runs (step 48.5).
+var wineGone = regexp.MustCompile(`(?m)^wine client error:[0-9a-f]+: .*\n?`)
+
+// wineMemory is the line of glibc about the memory of winedevice.exe, a process of Wine that runs its drivers and nothing of
+// the program (step 48.5). It is left out only when the processes of Wine have no files of their own: in the output of the
+// program alone it would mean that the program wrote where it may not.
+var wineMemory = regexp.MustCompile(`(?m)^tcache_thread_shutdown\(\): unaligned tcache chunk detected\n?`)
+
+// withoutWine returns the standard error output of a program under Wine, which had the variables env, without the lines of
+// Wine itself.
+func withoutWine(stderr []byte, env []string) []byte {
+	stderr = wineGone.ReplaceAll(stderr, nil)
+	if slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, wineStderrVar+"=") }) {
+		return stderr
+	}
+	return wineMemory.ReplaceAll(stderr, nil)
 }

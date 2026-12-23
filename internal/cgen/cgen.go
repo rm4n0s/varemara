@@ -35,6 +35,12 @@ type Options struct {
 	// the library.
 	Library bool
 
+	// Windows says that the file is for Windows. Shown has, for a shared library there, the
+	// names of its functions with //vare:export, which say so to the linker (those of the
+	// runtime do not); the start of the library is DllMain then.
+	Windows bool
+	Shown   []string
+
 	// Module says that the file is a module of WebAssembly: the function that the
 	// host starts is one of the runtime, and there is no C function main.
 	Module bool
@@ -196,6 +202,8 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		main:      opts.Main && opts.Part != Crypto && !opts.Module,
 		module:    opts.Module,
 		library:   opts.Library,
+		windows:   opts.Windows,
+		shown:     opts.Shown,
 		part:      opts.Part,
 		cpu:       opts.CPU,
 		strict:    opts.StrictC || opts.Checked,
@@ -238,8 +246,10 @@ type generator struct {
 	words   *lower.Layout // the types that depend on the size of a word
 	set     *source.Set
 	main    bool
-	module  bool // Options.Module
-	library bool // with main: the start is the one of a library
+	module  bool     // Options.Module
+	library bool     // with main: the start is the one of a library
+	windows bool     // Options.Windows
+	shown   []string // Options.Shown
 	part    Part
 	cpu     cpu.Features // what every function may use
 
@@ -707,7 +717,7 @@ func (g *generator) program() {
 		if f.Export != "" {
 			// C knows it by another name. The declaration says so, and the
 			// definition below is that of the same function.
-			g.printf("%s __asm__(%s);\n", g.signature(f), cString([]byte(f.Export)))
+			g.printf("%s%s __asm__(%s);\n", g.export(f), g.signature(f), cString([]byte(f.Export)))
 			continue
 		}
 		g.printf("%s%s;\n", g.storage(f), g.signature(f))
@@ -861,14 +871,25 @@ func (g *generator) start() {
 	} else {
 		g.printf("%s", asanOptions)
 	}
+	if g.shown != nil {
+		g.dllMain()
+		return
+	}
 	if g.library {
 		// No arguments, and what stands behind them in a program: the
-		// environment (std/runtime/start_hosted.vare).
+		// environment (std/runtime/start_hosted.vare). That of Windows is asked
+		// for by the runtime.
+		environment := "environ"
+		if g.windows {
+			environment = "0"
+		}
 		g.printf("\n/* The start of the library: the system calls it when it loads it. */\n")
-		g.printf("extern char **environ;\n")
+		if !g.windows {
+			g.printf("extern char **environ;\n")
+		}
 		g.printf("__attribute__((constructor)) static void vr_library_start(void) {\n")
 		g.printf("    vr_ctx ctx = {0};\n")
-		g.printf("    %s(&ctx, -1, (void *)environ);\n}\n", g.symbols[g.prog.Start])
+		g.printf("    %s(&ctx, -1, (void *)%s);\n}\n", g.symbols[g.prog.Start], environment)
 		return
 	}
 	g.printf("\n/* The start of the program. */\n")

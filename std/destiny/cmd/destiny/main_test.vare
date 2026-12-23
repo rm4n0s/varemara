@@ -11,10 +11,12 @@ import (
 	"compress/gzip"
 	"destiny"
 	"fmt"
+	"internal/errno"
 	"internal/testroutes"
 	"io"
 	"mem"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -311,6 +313,7 @@ func TestExplain(t *testing.T) {
 	defer d.Free()
 	broken := session(t, &d, "broken", "{not a line of a dump\n")
 	odd := d.write(t, "odd", []byte{0x1f, 0x8b, 'x', 'y'})
+	missing := strings.Concat(context.temp, "open no-such-file: ", errno.Text(runtime.ENOENT)) // each system has its own words
 	for _, c := range [...]struct {
 		args []string
 		want string
@@ -319,7 +322,7 @@ func TestExplain(t *testing.T) {
 		{[]string{"-nothing", "a"}, "flag provided but not defined: -nothing"},
 		{[]string{"-first", "many", "a"}, `invalid value "many" for flag -first: parse error`},
 		{[]string{"-during", "x", "a"}, "-during needs a tick, or two as N-M"},
-		{[]string{"no-such-file"}, "open no-such-file: no such file or directory"},
+		{[]string{"no-such-file"}, missing},
 		{[]string{odd}, "open FILE: unexpected EOF"},
 		{[]string{broken}, "the recording could not be read, line 3: the recording ends in the middle of a line"},
 	} {

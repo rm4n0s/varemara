@@ -132,8 +132,9 @@ func osInit() {
 	winGetSystemInfo(&info)
 	pageSize = uintptr(info.pageSize)
 	// A console shows the bytes that the program writes, and gives those that are typed,
-	// in a code page of its own, which is another one than UTF-8 on most machines.
-	if winGetConsoleOutputCP() != 0 {
+	// in a code page of its own, which is another one than UTF-8 on most machines. It is
+	// the business of the program: a library leaves it alone.
+	if argc >= 0 && winGetConsoleOutputCP() != 0 {
 		winSetConsoleOutputCP(utf8Page)
 		winSetConsoleCP(utf8Page)
 	}

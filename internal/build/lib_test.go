@@ -12,16 +12,18 @@ import (
 // TestLibraryNames: the names of a library and of its header.
 // covers: VR-3310
 func TestLibraryNames(t *testing.T) {
-	for _, tt := range []struct{ kind, name, output, header string }{
-		{LibStatic, "tally", "libtally.a", "tally.h"},
-		{LibShared, "tally", "libtally.so", "tally.h"},
-		{"", "", "out/libtally.so.1.2", "out/tally.h"},
-		{"", "", "out/tally.so", "out/tally.h"},
-		{"", "", "out/lib.so", "out/lib.h"},
-		{"", "", "lib/tally", "lib/tally.h"},
+	for _, tt := range []struct{ kind, name, target, output, header string }{
+		{LibStatic, "tally", "", "libtally.a", "tally.h"},
+		{LibShared, "tally", "", "libtally.so", "tally.h"},
+		{LibStatic, "tally", windowsTarget, "libtally.a", "tally.h"},
+		{LibShared, "tally", windowsTarget, "tally.dll", "tally.h"},
+		{"", "", "", "out/libtally.so.1.2", "out/tally.h"},
+		{"", "", "", "out/tally.so", "out/tally.h"},
+		{"", "", "", "out/lib.so", "out/lib.h"},
+		{"", "", "", "lib/tally", "lib/tally.h"},
 	} {
 		if tt.kind != "" {
-			if got := LibraryOutput(tt.kind, tt.name, ""); got != tt.output {
+			if got := LibraryOutput(tt.kind, tt.name, tt.target); got != tt.output {
 				t.Errorf("the %s library of %s is %s, want %s", tt.kind, tt.name, got, tt.output)
 			}
 		}
@@ -109,6 +111,8 @@ func TestArFor(t *testing.T) {
 		{"", nil, "ar"},
 		{crossTarget, []string{"ar", "llvm-ar", "aarch64-linux-gnu-ar"}, "/usr/bin/aarch64-linux-gnu-ar"},
 		{crossTarget, []string{"ar", "llvm-ar"}, "/usr/bin/llvm-ar"},
+		{windowsTarget, []string{"ar", "llvm-ar", "aarch64-linux-gnu-ar", "x86_64-w64-mingw32-ar"}, "/usr/bin/x86_64-w64-mingw32-ar"},
+		{windowsTarget, []string{"ar", "llvm-ar"}, "/usr/bin/llvm-ar"},
 	} {
 		if got := arFor(targetOf(tt.target, ""), lookIn(tt.there...)); got != tt.want {
 			t.Errorf("the ar for %q with %q is %s, want %s", tt.target, tt.there, got, tt.want)

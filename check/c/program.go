@@ -189,14 +189,19 @@ func (p *program) nameFunctions(r *Report) {
 		exported[f.Export] = true
 	}
 	for _, f := range p.low.Functions {
-		symbol := meaning.Symbol(f)
-		inModule := p.inModule(f)
-		if !inModule && (seen[symbol] || !f.HasBody && exported[symbol]) {
+		symbol, inModule := meaning.Symbol(f), p.inModule(f)
+		linked := symbol // what the linker knows it by
+		if f.Module != "" && !inModule {
+			// A function of a library of Windows has its own name in C. The linker cannot
+			// tell two of one name apart, so a call of the second one is not shown.
+			linked = f.Extern
+		}
+		if !inModule && (seen[linked] || !f.HasBody && exported[linked]) {
 			continue // its prototype stands where the other one is
 		}
-		seen[symbol] = true
+		seen[linked] = true
 		if len(list) == 0 {
-			r.say("the file has no prototype for %s", symbol)
+			r.say("the file has no prototype for %s", linked)
 			return
 		}
 		c := list[0]
@@ -208,8 +213,8 @@ func (p *program) nameFunctions(r *Report) {
 			if why := p.isHosted(c, f); why != "" {
 				r.say("line %d: %s %s", c.line, c.name, why)
 			}
-		case (!f.HasBody || f.Export != "") && c.name != symbol:
-			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.name, symbol)
+		case (!f.HasBody || f.Export != "") && c.name != linked:
+			r.say("line %d: %s is called %s in the lowered form, and other files know it by that name", c.line, c.name, linked)
 		case !f.HasBody:
 			// The first use says the types of a function of C. They are compared
 			// at every call.

@@ -3,6 +3,7 @@ package c
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rm4n0s/varemara/check/lowered"
@@ -123,6 +124,10 @@ func (p *program) compare(low *lowered.Function, f *function) Verdict {
 	return v
 }
 
+// copiedName starts the name of a parameter that the function copies into a variable; its
+// number among the parameters follows.
+const copiedName = "vr_p"
+
 // start pairs the parameters and the variables, in their order. What the C has
 // behind them is the result and the flags.
 func (b *body) start() {
@@ -131,14 +136,26 @@ func (b *body) start() {
 		b.fail("%s", why)
 		return
 	}
+	locals := f.locals
 	for i, v := range low.Params {
-		b.locals[f.names[i]] = object{f.params[i], b.want.Local(v)}
+		name := f.names[i]
+		// The C for Windows copies some parameters into variables. The variable is the
+		// parameter then, and the name in the head is none that a statement may use.
+		if len(locals) > 0 && name == copiedName+strconv.Itoa(i) && locals[0].value.op == nameExpr && locals[0].value.text == name {
+			if !sameType(locals[0].typ, f.params[i]) {
+				b.line = locals[0].line
+				b.fail("the variable %s is a copy of a parameter of another type", locals[0].name)
+				return
+			}
+			name, locals = locals[0].name, locals[1:]
+		}
+		b.locals[name] = object{f.params[i], b.want.Local(v)}
 	}
-	if len(f.locals) < len(low.Vars) {
-		b.fail("the function has %d variables, and in the lowered form %d", len(f.locals), len(low.Vars))
+	if len(locals) < len(low.Vars) {
+		b.fail("the function has %d variables, and in the lowered form %d", len(locals), len(low.Vars))
 		return
 	}
-	for i, c := range f.locals {
+	for i, c := range locals {
 		b.line = c.line
 		first := b.eval.value(c.value)
 		zero := first.typ.kind == structKind && first.all.Zero || first.typ.kind != structKind && first.term == b.want.Num(0)

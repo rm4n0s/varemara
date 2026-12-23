@@ -119,7 +119,7 @@ func TestRun(t *testing.T) {
 		variants = append(variants, testutil.CheckedVariants(t)...)
 		variants = append(variants, testutil.WasmCheckedVariants(t)...)
 	}
-	// And for another processor, run by its emulator, and for Windows, run by Wine (SPEC §23.5).
+	// And for another processor, run by its emulator, and for Windows, run by Wine with -strict-c and -checked too (SPEC §23.5).
 	if all || onlyCross {
 		variants = append(variants, testutil.NativeCrossVariants(t, cross...)...)
 	}

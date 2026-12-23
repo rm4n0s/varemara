@@ -1,0 +1,8 @@
+//vare:build !windows
+
+package c
+
+// errnoLocation returns where the variable errno of this thread is.
+//
+//vare:extern __errno_location
+func errnoLocation() *int32

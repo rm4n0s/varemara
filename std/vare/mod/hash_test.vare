@@ -3,6 +3,7 @@ package mod
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"internal/testsys"
 	"mem"
 	"os"
 	"path/filepath"
@@ -139,17 +140,20 @@ func TestHashDirErrors(t *testing.T) {
 	}
 	free(err)
 
-	line := tempDir(t)
-	defer removeDir(t, line)
-	write(t, line, "a\nb", "")
-	_, err = HashDir(line, context.temp)
-	if !err.HasRoute(HashDir->collect.BadModuleFile) {
-		t.Errorf("a line break in a name: %v", err)
+	if !testsys.Windows { // which has no line break in a name
+		line := tempDir(t)
+		defer removeDir(t, line)
+		write(t, line, "a\nb", "")
+		_, err = HashDir(line, context.temp)
+		if !err.HasRoute(HashDir->collect.BadModuleFile) {
+			t.Errorf("a line break in a name: %v", err)
+		}
+		free(err)
 	}
-	free(err)
 
-	// A file that cannot be read (the owner of every file, root, reads it all the same).
-	if os.Getuid() != 0 {
+	// A file that cannot be read (the owner of every file, root, reads it all the same, and
+	// everybody on Windows, where a mode says nothing of reading).
+	if os.Getuid() != 0 && !testsys.Windows {
 		locked := tempDir(t)
 		defer removeDir(t, locked)
 		write(t, locked, "a", "x")
@@ -236,6 +240,22 @@ func setenv(t *testing.T, key, value string) {
 
 // covers: VR-1464
 func TestCacheDir(t *testing.T) {
+	if testsys.Windows {
+		local := strings.Clone(os.Getenv("LocalAppData"), context.temp)
+		defer setenv(t, "LocalAppData", local)
+		setenv(t, "LocalAppData", `C:\u\Local`)
+		if dir, err := CacheDir(context.temp); err != nil || dir != `C:\u\Local\varemara\mod` {
+			t.Errorf("CacheDir = %q", dir)
+			free(err)
+		}
+		setenv(t, "LocalAppData", "")
+		_, err := CacheDir(context.temp)
+		if !err.HasRoute(CacheDir.NoModuleDir) {
+			t.Errorf("no cache directory: %v", err)
+		}
+		free(err)
+		return
+	}
 	xdg, home := strings.Clone(os.Getenv("XDG_CACHE_HOME"), context.temp), strings.Clone(os.Getenv("HOME"), context.temp)
 	defer setenv(t, "XDG_CACHE_HOME", xdg)
 	defer setenv(t, "HOME", home)
@@ -259,7 +279,7 @@ func TestCacheDir(t *testing.T) {
 }
 
 func TestModuleDir(t *testing.T) {
-	if got := ModuleDir("/m", "github.com/rm4n0s/units", "v1.2.0", context.temp); got != "/m/github.com/rm4n0s/units@v1.2.0" {
+	if got := ModuleDir("/m", "github.com/rm4n0s/units", "v1.2.0", context.temp); filepath.ToSlash(got, context.temp) != "/m/github.com/rm4n0s/units@v1.2.0" {
 		t.Errorf("ModuleDir = %q", got)
 	}
 }

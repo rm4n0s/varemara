@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,29 +72,36 @@ func TestWindows(t *testing.T) {
 	}
 }
 
-// windowsPackages are the packages of std whose tests run under Wine, those that have
-// something of their own for Windows and those that stand on them.
-var windowsPackages = []string{
-	"internal/errno", "os", "time", "sync", "thread",
-	"path/filepath", "os/signal",
-	"internal/netfd", "net", "net/http", "crypto/rand", "crypto/tls", "crypto/x509", "mime", "os/exec",
-}
-
-// TestWindowsPackages runs the tests of packages of the library under Wine. The list of
-// the tags that no test asks for is made on Linux: some tags are not for Windows.
-// covers c: VR-3429 VR-3430 VR-3431 VR-3432 VR-3433 VR-3435 VR-3436 VR-3437 VR-3438
+// TestWindowsPackages runs the tests of every package of the library under Wine, but for
+// what windowsSkipFile names. The list of the tags that no test asks for is made on Linux:
+// some tags are not for Windows.
+// covers c: VR-3429 VR-3430 VR-3431 VR-3432 VR-3433 VR-3435 VR-3436 VR-3437 VR-3438 VR-3442
 func TestWindowsPackages(t *testing.T) {
 	v := windowsVariant(t)
 	compiler := testutil.BuildCompiler(t)
-	for _, name := range windowsPackages {
-		t.Run(name, func(t *testing.T) {
-			cmd := exec.Command("timeout", "-k", "5", "3600", compiler, "test", "-no-ledger", "-target", windowsTarget, "../../std/"+name)
-			cmd.Env = append(append(testutil.CompilerEnv(compiler), testutil.PrintFDVar), v.Env...)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Errorf("%v\n%s", err, out)
-			}
-		})
+	packages, err := passingPackages(map[string]string{stdDir: ""})
+	if err != nil {
+		t.Fatal(err)
 	}
+	skips := readSkips(t, windowsSkipFile)
+	t.Run("packages", func(t *testing.T) {
+		for dir, name := range packages {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				args := []string{"-k", "5", "3600", compiler, "test", "-no-ledger", "-target", windowsTarget}
+				if skip, listed := skips[name]; listed && len(skip.tests) == 0 {
+					t.Skip(skip.reasons[0])
+				} else if listed {
+					args = append(args, "-skip", strings.Join(skip.tests, ","))
+				}
+				cmd := exec.Command("timeout", append(args, dir)...)
+				cmd.Env = append(append(testutil.CompilerEnv(compiler), testutil.PrintFDVar), v.Env...)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Errorf("%v\n%s", err, out)
+				}
+			})
+		}
+	})
 }
 
 // TestWindowsConsole runs a program in a console, which Wine makes of a terminal: its
@@ -108,8 +116,20 @@ func TestWindowsConsole(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	out := runInTerminal(t, v, program)
+	for _, want := range []string{"ж 語", "the pages of the console: 65001 65001"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the console shows %q, which has no %q", out, want)
+		}
+	}
+}
+
+// runInTerminal runs the program under Wine in a console, which Wine makes of a new
+// terminal, and returns what the terminal showed.
+func runInTerminal(t *testing.T, v testutil.Variant, program string, args ...string) string {
+	t.Helper()
 	terminal, other := openTerminal(t)
-	cmd := exec.Command("timeout", "-k", "5", "100", "wine", program)
+	cmd := exec.Command("timeout", append([]string{"-k", "5", "600", "wine", program}, args...)...)
 	cmd.Env = append(os.Environ(), v.Env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = other, other, other
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
@@ -126,9 +146,39 @@ func TestWindowsConsole(t *testing.T) {
 	if err := cmd.Wait(); err != nil {
 		t.Error(err)
 	}
-	for _, want := range []string{"ж 語", "the pages of the console: 65001 65001"} {
-		if !strings.Contains(string(out), want) {
-			t.Errorf("the console shows %q, which has no %q", out, want)
+	return shownText(string(out))
+}
+
+// terminalCode is an order to a terminal: a number, or none, and a letter.
+var terminalCode = regexp.MustCompile("\x1b\\[[?]?([0-9;]*)([A-Za-z])")
+
+// shownText is the text that a terminal shows of what a console of Wine wrote to it. The
+// console writes what is new since it last looked, on a busy machine each letter for itself,
+// with orders between them; for a space it moves the cursor.
+func shownText(out string) string {
+	return terminalCode.ReplaceAllStringFunc(out, func(code string) string {
+		parts := terminalCode.FindStringSubmatch(code)
+		if parts[2] != "C" {
+			return ""
+		}
+		n, err := strconv.Atoi(parts[1])
+		if err != nil {
+			n = 1 // without a number it moves by one
+		}
+		return strings.Repeat(" ", n)
+	})
+}
+
+// TestShownText reads what Wine 11.23 wrote for a line at once, and letter by letter.
+func TestShownText(t *testing.T) {
+	const hide, show = "\x1b[?25l", "\x1b[?25h"
+	for _, out := range []string{
+		hide + "the page: 1252" + show + "\r\n",
+		hide + "the page:" + "\x1b[K\x1b[1C" + show + hide + "1" + show + hide + "252" + show + "\r\n",
+		"the page:\x1b[C1252\r\n",
+	} {
+		if got := shownText(out); got != "the page: 1252\r\n" {
+			t.Errorf("%q shows %q", out, got)
 		}
 	}
 }

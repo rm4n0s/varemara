@@ -284,15 +284,20 @@ func TestRemoveAllWithMoreErrorThanReqSize(t *testing.T) {
 }
 
 // TestRemoveAllManyEntries removes a directory of 3000 files: the names are read
-// in parts of 1024.
+// in parts of 1024. On Windows there are 1100: Wine looks at every name of a directory for
+// each file that it opens there.
 func TestRemoveAllManyEntries(t *testing.T) {
+	files := 3000
+	if windows {
+		files = 1100
+	}
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 	many := in(dir, "many")
 	if err := Mkdir(many, 0777); err != nil {
 		t.Fatal(err.Message)
 	}
-	for i := 0; i < 3000; i++ {
+	for i := 0; i < files; i++ {
 		fpath := in(many, strconv.Itoa(i, context.temp))
 		fd, err := Create(fpath)
 		if err != nil {
@@ -304,8 +309,8 @@ func TestRemoveAllManyEntries(t *testing.T) {
 	if res := removeAllPath(many, &removed); res.failed() {
 		t.Fatalf("removeAllPath: %s %d", res.op, res.errno)
 	}
-	if removed != 3001 {
-		t.Errorf("removed %d, want 3001", removed)
+	if removed != files+1 {
+		t.Errorf("removed %d, want %d", removed, files+1)
 	}
 	if _, err := Lstat(many); err == nil {
 		t.Errorf("the directory is still there")

@@ -122,6 +122,8 @@ The parameters have the types of the lowered form. The variables come first, eac
 - In a list of statements, all those behind one that can set a flag stand in `if (!(<flags>)) { … }`: the next ones, up to and with the next one that can set a flag, in one such `if`; the ones behind that in another one, one after the other and not one inside the other. It asks all flags that the statements of the list before it can set, in the order in which the function first sets each.
 - A loop is `while (!(<flags>)) { … }` with all flags that its statements can set, its own among them, and `while (true)` when there are none.
 
+In a program for Windows a parameter whose type has an alignment above 16, a struct with a vector of 256 bits in it, has the name `vr_p<number>` in the head, and the first variable is a copy of it with the name of the parameter: `Big x = vr_p1;`. The gcc of MinGW passes such a value at a multiple of 16 (its bug 54412), and a variable lies where its type says. Nothing else uses the name in the head.
+
 In a function that calls `setjmp` the result and the flags are `volatile`: C11 (7.13.2.1) gives up the value of any other variable that changed since.
 
 ```lowered

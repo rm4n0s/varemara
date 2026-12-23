@@ -90,8 +90,8 @@ func (c *Config) LoadPatterns(patterns []string, set *scanner.Set, diags *scanne
 		dir := pattern
 		if pattern == "..." {
 			dir, recursive = ".", true
-		} else if d, ok := strings.CutSuffix(pattern, "/..."); ok {
-			dir, recursive = d, true
+		} else if strings.HasSuffix(filepath.ToSlash(pattern, context.temp), "/...") {
+			dir, recursive = pattern[:len(pattern)-len("/...")], true
 		}
 		if recursive {
 			dirs = try ListPackages(dir, a)
@@ -143,7 +143,7 @@ func (c *Config) libraryModule(mod *Module, dir string) *Module {
 		return mod
 	}
 	rel, err := filepath.Rel(absStd, abs, context.temp)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+	if err != nil || rel == ".." || strings.HasPrefix(filepath.ToSlash(rel, context.temp), "../") {
 		return mod
 	}
 	return ptr(context.allocator, Module{Path: StdModule, Dir: strings.Clone(absStd, context.allocator)})

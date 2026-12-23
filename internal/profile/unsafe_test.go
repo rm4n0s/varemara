@@ -14,9 +14,10 @@ import (
 
 var (
 	importsUnsafe = regexp.MustCompile(`(?m)^(import[ \t]+|[ \t]+)(\w+[ \t]+)?"unsafe"$`)
-	unsafeRow     = regexp.MustCompile("(?m)^\\| (`[^|]*`) \\|.* \\| (yes|no) \\| [^|]* \\| [^|]* \\| `VL-[0-9]{4}`: [^|]* \\|$")
-	unsafeNoRow   = regexp.MustCompile(`The packages without a row that import it are ([^.]*)\.`)
-	inBackticks   = regexp.MustCompile("`([^`]+)`")
+	// The unsafe column follows the five package details. Target columns can precede the rule.
+	unsafeRow   = regexp.MustCompile("(?m)^\\| (`[^|\\n]*`) \\|(?:[^|\\n]*\\|){5} (yes|no) \\|(?:[^|\\n]*\\|)* `VL-[0-9]{4}`: [^|\\n]* \\|$")
+	unsafeNoRow = regexp.MustCompile(`The packages without a row that import it are ([^.]*)\.`)
+	inBackticks = regexp.MustCompile("`([^`]+)`")
 )
 
 // TestUnsafeInLibrary: the packages of the library that import unsafe are those of

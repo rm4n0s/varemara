@@ -313,7 +313,7 @@ func TestLines(t *testing.T) {
 		if err := diags.Print(&text, out.set); err != nil {
 			t.Fatal(err.Route())
 		}
-		out.msgs = one(context.allocator, strings.ReplaceAll(text.String(), tr.dir, "$DIR"))
+		out.msgs = one(context.allocator, tr.short(text.String(), context.allocator))
 		return out
 	}
 	std := tr.in("std")

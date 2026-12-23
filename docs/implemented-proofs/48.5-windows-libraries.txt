@@ -1,0 +1,125 @@
+Step 48.5: Windows shared and static libraries, strict C and checked builds
+===========================================================================
+
+   $ wineserver -p
+   exit code 0
+
+   $ wineboot -i
+   exit code 0
+
+   $ wine --version
+   wine-11.23 (Staging)
+   exit code 0
+
+   $ varemara build -target windows/amd64 -lib shared -o start.dll .
+   exit code 0
+
+   $ cat start.h
+   /* Written by the Varemara compiler from start. Do not edit. */
+   #include <stdint.h>
+   int64_t start_twice(int64_t x);
+   int32_t start_calls(void);
+   exit code 0
+
+   $ x86_64-w64-mingw32-gcc -o main.exe main.c -L. -lstart
+   exit code 0
+
+   $ wine main.exe
+   the variables of names
+   init of names
+   the variables of main
+   the first init of main
+   the second init of main, 0 arguments, set
+   main of C
+   hello from  1
+   hello from  2
+   2 calls, 42
+   exit code 0
+
+   $ x86_64-w64-mingw32-gcc -o load.exe load.c
+   exit code 0
+
+   $ wine load.exe start.dll
+   main of C
+   the variables of names
+   init of names
+   the variables of main
+   the first init of main
+   the second init of main, 0 arguments, set
+   the library is loaded
+   hello from  1
+   hello from  2
+   again: 1
+   hello from  3
+   exit code 0
+
+   $ varemara build -target windows/amd64 -lib static -o static/libstart.a .
+   exit code 0
+
+   $ x86_64-w64-mingw32-gcc -Istatic -o static.exe main.c static/libstart.a -lbcryptprimitives -lkernel32 -lntdll -lsynchronization
+   exit code 0
+
+   $ wine static.exe
+   the variables of names
+   init of names
+   the variables of main
+   the first init of main
+   the second init of main, 0 arguments, set
+   main of C
+   hello from  1
+   hello from  2
+   2 calls, 42
+   exit code 0
+
+   $ varemara run -target windows/amd64 -strict-c testdata/run/3.4-hello
+   hello
+   exit code 0
+
+   $ varemara run -target windows/amd64 -checked testdata/run/3.4-hello
+   hello
+   exit code 0
+
+   $ varemara stack -target windows/amd64 testdata/run/3.4-hello
+   varemara: how much stack the functions of Windows take is not known, and the safety profile (SP-3) and -stack need it: build for another target
+     route: dispatch->cmdStack->Build.NotImplemented
+     target: windows/amd64
+   exit code 2
+
+Rebased Windows library checks
+
+   PASS TestThreadPackages
+   PASS TestLibraryVariants
+   PASS TestLibrariesWindows
+   PASS TestLoadLibraryWindows
+
+Saved Windows evidence before integration
+
+   40 groups: 1894 passed, 0 failed, 139 skipped after reruns.
+   182 packages built through C under Wine: 6563 tests passed.
+
+Deliberate breakages from the saved test run
+
+   - every exported function is shown: noticed by TestShownFunctions | windows_test.go:38: shared: 2 words, want "__declspec(dllexport) int32_t main_add(int32_t a, int32_t b) __asm__(\"tally_add\");"
+   - no function is shown: noticed by TestShownFunctions | windows_test.go:38: shared: 0 words, want "__declspec(dllexport) int32_t main_add(int32_t a, int32_t b) __asm__(\"tally_add\");"
+   - strict C does not say which exception the word is: noticed by TestShownFunctions | windows_test.go:38: shared strict: 1 words, want "__declspec(dllexport) int32_t tally_add(int32_t a, int32_t b); /* exported, E-23 */"
+   - DllMain starts the library for each thread too: noticed by TestLoadLibraryWindows | windowslib_test.go:107: DllMain does not ask for the reason in any of [Tes
+   - DllMain says that it failed: noticed by TestLoadLibraryWindows | windowslib_test.go:53: the program of C: exit status 66
+   - a static library asks for environ: noticed by TestLibrariesWindows/libraries/34.5-start/gcc-static | windowslib_test.go:54: TestLibrariesWindows2348903146/001/varemara build -
+   - the linker is not told the name of the library: noticed by TestLoadLibraryWindows | windowslib_test.go:54: the program of C: exit status 53
+   - the import library keeps lib twice: noticed by TestImportLibrary | windows_test.go:69: the import library of libtally.dll is liblibtally.dll.a, want libtally.dll.a
+   - the import library does not get its name: noticed by TestLoadLibraryWindows | windowslib_test.go:54: x86_64-w64-mingw32-gcc -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -pthread -I /home/dev/ai-projects/github-projects/varemara/
+   - a taken place of the import library is found at the end: noticed by TestImportLibrary | windows_test.go:80: unexpected failure path: tRunner->TestImportLibrary->Build->Output.Commit.OutputWriteFailed
+   - a shared library is called libtally.so: noticed by TestLibraryNames | lib_test.go:27: the shared library of tally is libtally.so, want tally.dll
+   - the ar of arm64 for Windows: noticed by TestArFor | lib_test.go:118: the ar for "windows/amd64" with ["ar" "llvm-ar" "aarch64-linux-gnu-ar" "x86_64-w64-mingw32-ar"] is /usr/bin/aarch64-linux-gnu-ar, wan
+   - clang writes the section for LLVM's linker: noticed by TestWindowsFlags | windows_test.go:167: for clang: -O2 -g -D_CRT_ERRNO_DEFINED
+   - the header names no libraries of Windows: noticed by TestLibrariesWindows/libraries/34.5-start/gcc-static | windowslib_test.go:54: x86_64-w64-mingw32-gcc -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -pthread -I /home/dev/ai-projects/github-projects/varemara/
+   - the linker makes the address out of the name of the file: noticed by TestLoadLibraryWindows | windowslib_test.go:90: a second build writes another libkeep, it.dll
+   - the import library keeps the time: noticed by TestLoadLibraryWindows | windowslib_test.go:90: a second build writes another libkeep, it.dll.a
+   - the import library keeps the user: noticed by TestWithoutTimes/archive | windows_test.go:117: <nil>, <nil>, "!<arch>\na.o/            0           1003  1003  644     3         `\nabc\na.o/            0           1004  1004
+   - a library sets the page of the console: noticed by TestLoadLibraryWindows | windowslib_test.go:133: the console shows
+   - //vare:import has the attributes of a module everywhere: noticed by TestLibraryFunctionsOfWindows | wasm_test.go:91: strict false:
+   - ExitProcess comes back: noticed by TestLibraryFunctionsOfWindows | wasm_test.go:91: strict true:
+   - -stack is taken for Windows: noticed by TestWindowsCompiler | windows_test.go:57: expected *errors.Error, got <nil>: <nil>
+   - a column that says another thing: noticed by TestSkipColumns | wasmlib_test.go:211: ../../std/README.md:203: the column WebAssembly has " no ", want " yes " (go test ./internal/e2e -run TestSkipColumns -update)
+
+   All 22 are noticed.

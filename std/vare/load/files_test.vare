@@ -106,7 +106,7 @@ func TestWrongNames(t *testing.T) {
 		if err := diags.Print(&out, set); err != nil {
 			t.Fatal(err.Route())
 		}
-		if got := strings.ReplaceAll(out.String(), tr.dir, "$DIR"); got != want {
+		if got := tr.short(out.String(), context.allocator); got != want {
 			t.Errorf("Load: the diagnostics are\n%s\nwant\n%s", got, want)
 		}
 

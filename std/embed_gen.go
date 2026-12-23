@@ -13,7 +13,7 @@ import "embed"
 //go:embed archive/zip/reader.vare archive/zip/register.vare archive/zip/simd.vare archive/zip/struct.vare archive/zip/writer.vare
 //go:embed bufio/bufio.vare bufio/scan.vare
 //go:embed bytes/buffer.vare bytes/bytes.vare bytes/reader.vare bytes/simd.vare
-//go:embed c/c.vare
+//go:embed c/c.vare c/errno_nonwindows.vare c/errno_windows.vare
 //go:embed cancel/cancel.vare
 //go:embed cmp/cmp.vare
 //go:embed compress/bzip2/bit_reader.vare compress/bzip2/bzip2.vare compress/bzip2/huffman.vare compress/bzip2/move_to_front.vare compress/bzip2/simd.vare

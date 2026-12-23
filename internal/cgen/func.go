@@ -23,8 +23,8 @@ func (g *generator) signature(f *lower.Func) string {
 			name = "p" + strconv.Itoa(i)
 			if n, ok := g.locals[p]; ok {
 				name = n
-				if wide(p.Type) {
-					name = "vr_p" + strconv.Itoa(i) // the function takes it apart
+				if wide(p.Type) || g.copiesParam(p.Type) {
+					name = "vr_p" + strconv.Itoa(i) // the function takes it apart, or copies it
 				}
 			}
 		}
@@ -87,11 +87,7 @@ func (g *generator) function(f *lower.Func) {
 	g.printf("%s%s {\n", g.storage(whole), g.signature(whole))
 	g.depth = 1
 	g.head = true
-	for i, p := range f.Params {
-		if wide(p.Type) {
-			g.linef("%s = VR_TAKE(%s, vr_p%d);", g.decl(p.Type, g.locals[p]), g.typeName(p.Type), i)
-		}
-	}
+	g.takeParams(f)
 	for i, l := range f.Locals {
 		name := g.locals[l]
 		if i >= volatileFrom {
@@ -132,6 +128,19 @@ func (g *generator) function(f *lower.Func) {
 	g.depth = 0
 	g.printf("}\n")
 	g.locals = nil
+}
+
+// takeParams writes the variables for the parameters that the function does not use where
+// they were passed.
+func (g *generator) takeParams(f *lower.Func) {
+	for i, p := range f.Params {
+		switch {
+		case wide(p.Type):
+			g.linef("%s = VR_TAKE(%s, vr_p%d);", g.decl(p.Type, g.locals[p]), g.typeName(p.Type), i)
+		case g.copiesParam(p.Type):
+			g.linef("%s = vr_p%d;", g.decl(p.Type, g.locals[p]), i)
+		}
+	}
 }
 
 // pointsToNothing reports whether t is a pointer to a struct or an array

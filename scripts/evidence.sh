@@ -95,6 +95,8 @@ strict-c          660  -                                 scripts/strict-c.sh
 wasm              600  clang,wasm-ld,node                go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestRun$|TestVaremaraTests$|TestWasm|TestSkipWasm|TestPage|TestWebExample)' -args -wasm-only && go test -v -count=1 -timeout 0 ./internal/build ./internal/cgen ./internal/lower ./check/c ./check/lowered -run '^(TestWasm|TestWord|TestLayouts|TestHost|TestModule)'
 	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$|^TestWasm" -args -wasm-only
 strict-rules      240  -                                 go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestStrictC|TestCheckedC)$'
+windows           600  x86_64-w64-mingw32-gcc,wine       go test -v -count=1 -timeout 0 ./internal/e2e -run '^TestRun$/^programs$/./^cc-windows' && go test -v -count=1 -timeout 0 ./internal/e2e -run '^(TestWindows|TestLibrariesWindows$|TestLoadLibraryWindows$|TestSkip)'
+	quick: go test -v -count=1 -timeout 0 ./internal/e2e -run "^TestRun\$/^programs\$/^($programs)\$/^cc-windows"
 profile-std       120  -                                 scripts/profile-std.sh -check
 stack              60  -                                 go test -v -count=1 -timeout 0 ./internal/profile ./internal/build ./internal/e2e ./cmd/varemara -run 'Stack'
 flow               30  -                                 go test -v -count=1 -timeout 0 ./internal/build ./cmd/varemara -run '^TestFlow'

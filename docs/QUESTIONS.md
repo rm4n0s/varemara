@@ -8920,3 +8920,15 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **`Process.Signal`** knows `Kill` and the question 0; the others fail with `EWINDOWS`, as in Go.
 
 **If you choose otherwise.** `std/runtime/{net,process}_libc_windows.vare` are the layer, and `signal_libc_windows.vare` has the events; `std/net/sys_windows.vare` and `std/crypto/x509/root_windows.vare` the parts of the packages.
+
+## 1605. Libraries for Windows (2026-12-23, step 48.5)
+
+**The question.** Step 48.5 gives the names of the files, the word `__declspec(dllexport)` and `DllMain`. It leaves open what strict C says of the word, what a function `init` may do while Windows holds the lock of its loader, and what a library does to the console of the program that loads it.
+
+**What I chose.**
+- **The word is an exception of strict C,** E-23, and stands only in a shared library. A list of the names in a file for the linker would have kept the C free of it, but the plan asks for the word, and somebody who compiles the C of `-keep` gets the same library.
+- **`init` runs inside `DllMain`,** as the plan says. A thread that it starts runs after the library is loaded; one that it waits for never does, and the program stands still. The guide says so. The compiler does not look for it. Go has the same problem and starts its runtime on a thread of its own, on which every exported function then waits.
+- **A library leaves the pages of the console alone.** A program sets them to UTF-8 (step 48.3), but a library is a guest. What it prints is still UTF-8.
+- **The import library has the name of the file that `-o` names,** whatever it is, because the linker is told that name. A shared library without the ending `.dll` can be linked with, too.
+
+**If you choose otherwise.** `DllMain` is in `internal/cgen/windows.go`, the names in `internal/build/lib.go` and `windows.go`.

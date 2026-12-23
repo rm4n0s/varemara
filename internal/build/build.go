@@ -449,7 +449,12 @@ func Build(opts Options) (*Result, error) {
 	apart := crypto && !opts.Checked // the validator reads one file
 	texts := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], Library: opts.Lib != "", Module: target.isWasm(), Names: ask.cNames()}
 	if isWindows {
-		texts.Taken = windowsNames
+		texts.Taken, texts.Windows = windowsNames, true
+		if opts.Lib == LibShared {
+			for _, fn := range exportedFuncs(pkgs) {
+				texts.Shown = append(texts.Shown, fn.Export())
+			}
+		}
 	}
 	srcs, err := writeParts(work, prog, unit, apart, texts)
 	if err != nil {
@@ -562,15 +567,32 @@ func Build(opts Options) (*Result, error) {
 	if srcs, err = compileCrypto(ctx, cc, work, flags, srcs); err != nil {
 		return res, err
 	}
-	var beside *Output // the header of a library, or the script of a page
-	tag := TagHeaderWriteFailed
+	var beside []besideFile
+	defer func() {
+		for _, b := range beside {
+			b.Discard()
+		}
+	}()
 	if target.isWasm() {
-		tag = TagHostWriteFailed
-		beside, err = linkModule(opts, cc, work, flags, srcs, pkgs)
-		defer beside.Discard()
+		var script *Output
+		script, err = linkModule(opts, cc, work, flags, srcs, pkgs)
+		beside = []besideFile{{script, TagHostWriteFailed}}
 	} else if opts.Lib != "" {
-		beside, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
-		defer beside.Discard()
+		if isWindows && opts.Lib == LibShared {
+			imports := NewOutput(importLibraryOf(opts.Output))
+			beside = append(beside, besideFile{imports, TagOutputWriteFailed})
+			if info, err := os.Lstat(imports.Name); err == nil && info.IsDir() {
+				return res, errors.New(TagOutputWriteFailed, "the import library has the name of a directory", "file", imports.Name)
+			}
+			flags = append(flags, "-Xlinker", "--out-implib", "-Xlinker", imports.Temp)
+			opts.made.keep(imports.Name)
+		}
+		var header *Output
+		header, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
+		beside = append(beside, besideFile{header, TagHeaderWriteFailed})
+		if err == nil && isWindows && opts.Lib == LibShared {
+			err = withoutTimes(beside[0].Temp)
+		}
 		if ask != nil && opts.Lib == LibStatic {
 			ask.object = libraryObject(opts, work)
 		}
@@ -585,10 +607,23 @@ func Build(opts Options) (*Result, error) {
 	if err := ask.writeFlow(res); err != nil {
 		return res, err
 	}
-	if err := opts.finish(written); err != nil || beside == nil {
+	if err := opts.finish(written); err != nil {
 		return res, err
 	}
-	return res, beside.Commit(tag)
+	for _, b := range beside {
+		if err := b.Commit(b.tag); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+// A besideFile is a file that a build leaves beside its output (the header of a library, its
+// import library, the script of a page; nil for none), with the tag of the error when it
+// cannot get its name.
+type besideFile struct {
+	*Output
+	tag string
 }
 
 // finish gives the program its name, which is the last thing that a build does.

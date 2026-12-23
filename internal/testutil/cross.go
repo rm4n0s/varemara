@@ -117,7 +117,8 @@ func CrossC(t testing.TB, target string) (command []string, shared bool) {
 // the MinGW-w64 compiler for Windows when installed. Builds with vectors also
 // have a variant with "-nosimd" (Variants). Without a compiler and
 // without the emulator, there is none, with a note in the log of the test. The
-// machine itself has none: Variants builds for it. With targets, only the variants
+// machine itself has none: Variants builds for it. For Windows there are two more, with
+// "-strict" and with "-checked" behind the name (SPEC §22.11, §22.4). With targets, only the variants
 // for those are returned.
 func CrossVariants(t testing.TB, targets ...string) []Variant {
 	t.Helper()
@@ -143,6 +144,12 @@ func CrossVariants(t testing.TB, targets ...string) []Variant {
 			}
 		}
 		list = append(list, v, withoutVectors(v))
+		if m.target == windowsTarget {
+			strict, checked := v, v
+			strict.Name, strict.Strict, strict.Flags = v.Name+"-strict", true, append(slices.Clone(v.Flags), "-strict-c")
+			checked.Name, checked.Checked, checked.Flags = v.Name+"-checked", true, append(slices.Clone(v.Flags), "-checked")
+			list = append(list, strict, checked)
+		}
 	}
 	return list
 }
@@ -356,11 +363,14 @@ func notFor(t testing.TB, dir string, words ...string) string {
 	return ""
 }
 
+// safetyProfile is the line of a vare.mod with the profile that is refused for Windows (SPEC §23.5).
+var safetyProfile = regexp.MustCompile(`(?m)^profile safety\b`)
+
 // SkippedOn returns why the test program or the package in dir is not built for
 // the target, or "" when it is: its file skip-targets has the system or the
-// processor, or it has a file of assembly for another processor alone. A feature of
-// another kind of processor in its file cpu is no reason: it does nothing there
-// (SPEC §5.4).
+// processor, or it has a file of assembly for another processor alone. A feature
+// of another kind of processor in its file cpu is no reason: it does nothing there
+// (SPEC §5.4). For Windows it also gives back a module with the safety profile.
 func SkippedOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	system, processor, _ := strings.Cut(target, "/")
@@ -371,6 +381,9 @@ func SkippedOn(t testing.TB, target, dir string) string {
 	}
 	if why := notFor(t, dir, system, processor); why != "" {
 		return why
+	}
+	if system == "windows" && safetyProfile.Match(readOptional(t, filepath.Join(dir, "vare.mod"))) {
+		return "the module has the profile safety, which needs to know how much stack the functions of Windows take"
 	}
 	for _, other := range assembledFor {
 		theirs, _ := filepath.Glob(filepath.Join(dir, "*_"+other+".s"))

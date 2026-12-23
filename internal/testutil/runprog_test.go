@@ -516,12 +516,16 @@ func TestSkippedOn(t *testing.T) {
 		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
 		{"a feature of x86-64, which does nothing there", map[string]string{cpuFile: "aes, pclmul\n"}, ""},
 		{"assembly for RISC-V", map[string]string{"add_riscv64.s": ""}, "assembly for riscv64 alone"},
+		{"the safety profile", map[string]string{"vare.mod": "module m\nprofile safety\n"}, ""},
 	} {
 		dir := t.TempDir()
 		for name, text := range tt.files {
 			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if got := SkippedOn(t, windowsTarget, dir); strings.Contains(got, "profile safety") != (tt.files["vare.mod"] != "") {
+			t.Errorf("%s: left out for %q on Windows", tt.name, got)
 		}
 		if got := SkippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)

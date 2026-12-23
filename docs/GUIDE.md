@@ -2236,6 +2236,15 @@ The section on [C](#11-c-and-assembly) says when the variables of a library get 
 
 **For Windows.** `varemara build -target windows/amd64` builds a program for Windows on x86-64, `hello.exe`, through the C compiler of MinGW-w64: `x86_64-w64-mingw32-gcc`, or another one that `-cc` names; `-cc clang` uses clang with MinGW's headers and libraries. The program needs no library but those of Windows itself. On Linux `run` and `test` start it with `wine`, and on Windows as it is. The sanitizers are not there for this target. A file `x_windows.vare` is for Windows alone, and `//vare:build unix` keeps a file away from it.
 
+A library for Windows has the names that MinGW gives it. `varemara build -target windows/amd64 -lib shared -o tally.dll ./tally` writes `tally.dll`, `tally.h` and `libtally.dll.a`, with which a program in C is linked (`x86_64-w64-mingw32-gcc main.c -L. -ltally`) and which it does not need to run; `-lib static` writes `libtally.a`, and its header names the libraries of Windows that the program is linked with besides. Do not wait for a thread in a function `init` of a shared library: Windows starts no thread before the library is loaded.
+
+**Tested under Wine, and not on Windows.** Every test of Varemara for Windows ran on Linux under Wine 11.23, a program that gives a Windows program the functions of Windows, and none on Windows itself. What Wine does otherwise, or cannot show, is not tested:
+
+- `Close` of a connection that still has data to send, the name of the other end that `Accept` gives for a `unix` socket, and a datagram socket that is connected to a broadcast address.
+- That Windows calls the program for Ctrl-C and Ctrl-Break, which `os/signal` tells of.
+- What a thread does that a function `init` of a shared library starts, while Windows loads the library.
+- How much stack the functions of Windows take: so `-profile safety`, `-stack` and `-stack-limit` are refused for this target.
+
 ### WebAssembly
 
 A module of WebAssembly is built through C with clang and `wasm-ld`, the linker of LLVM; nothing else is needed to build one. There are two targets, for the two kinds of host that a module has.
@@ -2367,7 +2376,7 @@ varemara build -checked -v -o hello .
 
 ```text
 backend: native
-checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.16.1)
+checked: 79 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.16.2)
 taken as written: 2 assembly files of std/runtime
 ```
 
@@ -2530,7 +2539,7 @@ A panic ends the program, as it does in any test, so the report is the panic and
 
 ```text
 $ varemara version -v
-varemara 0.16.1
+varemara 0.16.2
 commit: 3f2c9a1e5b0c... (no changes)
 built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
 this file: sha256 ce9dedfa0c1c...

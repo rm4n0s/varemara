@@ -1,1 +1,0 @@
-windows: the safety profile needs stack bounds for Windows system library functions, which the compiler does not have

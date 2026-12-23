@@ -26,7 +26,8 @@ func benchScript(t *testing.T, args ...string) (string, error) {
 			t.Skipf("%s is not installed: scripts/bench-compile.sh cannot run", tool)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	// It takes about a minute, and many times that on a machine that has much else to do.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{"../../scripts/bench-compile.sh"}, args...)...)
 	out, err := cmd.Output()

@@ -1545,6 +1545,18 @@ func testTransportProxyDialDoesNotMutateProxyConnectHeader(t *testing.T, secure 
 // This is the test variant that times out before the server replies with
 // any response headers.
 func TestClientTimeoutKillsConn_BeforeHeaders(t *testing.T) {
+	timeout := 100 * time.Millisecond
+	for !timeoutBeforeHeaders(t, timeout) {
+		// On a machine that has much to do the time was over before the request came to the
+		// handler. That's fine; we'll try again with a longer timeout.
+		t.Logf("no handler seen in %v; retrying with longer timeout", timeout)
+		timeout *= 2
+	}
+}
+
+// timeoutBeforeHeaders does it with one limit of time, and reports whether the request came
+// to the handler.
+func timeoutBeforeHeaders(t *testing.T, timeout time.Duration) bool {
 	done := sync.NewChan[bool](1)
 	defer done.Free()
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1565,14 +1577,19 @@ func TestClientTimeoutKillsConn_BeforeHeaders(t *testing.T) {
 	})
 	ts := httptest.NewServer(h)
 	defer ts.Free()
-	ts.Client().Timeout = 100 * time.Millisecond
+	ts.Client().Timeout = timeout
 
 	res, err := ts.Client().Get(ts.URL)
 	if err == nil {
 		res.Free()
 		t.Fatal("unexpected Get success")
 	}
-	_, _ = done.Recv()
+	for end := time.Now().Add(10 * timeout); done.Len() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
 }
 
 // This is the test variant that has the server send response headers

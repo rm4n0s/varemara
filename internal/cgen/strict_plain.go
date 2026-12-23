@@ -502,6 +502,7 @@ const (
 	exceptionJump   = 13 // setjmp
 	exceptionNames  = 21 // more names of a variable
 	exceptionHost   = 22 // a function of the host of a module
+	exceptionShown  = 23 // a function that a shared library of Windows shows
 	exceptionWord   = 17 // the address of a function as a pointer to an object
 )
 
@@ -698,7 +699,11 @@ func (g *generator) foreignFunc(f *lower.Func) {
 	switch {
 	case f.Export != "":
 		// Another file calls it, which the compiler does not see.
-		g.printf("%s; /* exported */\n", g.signature(f))
+		note, word := "exported", g.export(f)
+		if word != "" {
+			note += fmt.Sprintf(", E-%d", exceptionShown)
+		}
+		g.printf("%s%s; /* %s */\n", word, g.signature(f), note)
 		return
 	case f.Extern == lower.ReflectCallExtern || asanBodies[f.Extern] != "" || f.Extern == lower.InstallExtern:
 		g.printf("%s%s;\n", g.linkage(f), g.signature(f)) // defined below

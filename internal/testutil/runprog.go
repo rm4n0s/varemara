@@ -528,6 +528,9 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	// program did is in its state.
 	_ = cmd.Wait()
 	got := Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+	if v.Target == windowsTarget {
+		got.Stderr = withoutWine(got.Stderr, v.Env)
+	}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
 	}

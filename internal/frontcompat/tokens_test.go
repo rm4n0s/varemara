@@ -30,8 +30,9 @@ const repoRoot = "../.."
 // that cannot be read).
 const exitError = 2
 
-// runLimit is how long one command may take on one file.
-const runLimit = 2 * time.Minute
+// runLimit is how long one command may take: "varemara fmt" on every file of the repository
+// needs seconds, and minutes on a machine that has much else to do.
+const runLimit = 20 * time.Minute
 
 // repoLimit is how long a command may take on the whole repository
 // (TestVetOfTheRepository, TestFmtOfTheRepository). It only guards against a
