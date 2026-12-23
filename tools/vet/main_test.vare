@@ -115,7 +115,8 @@ func TestFlagsAndExitCodes(t *testing.T) {
 		{"-- ends the flags", []string{"--", w.path("loops")}, 1, finding, ""},
 		{"a package with a mistake of the program", []string{w.path("wrong")}, 2, "", cat(w.path("wrong/r.vare"), ":3:23: ")},
 		{"a mistake keeps the findings of the others back", []string{w.path("loops"), w.path("wrong")}, 2, "", cat(w.path("wrong/r.vare"), ":3:23: ")},
-		{"a directory that is not there", []string{w.path("none")}, 2, "", "vet: "},
+		{"a directory that is not there", []string{w.path("none")}, 2, "", cat("vet: the directory cannot be read: ", w.path("none"))},
+		{"a file in the place of a directory", []string{w.path("loops/p.vare")}, 2, "", cat("vet: not a directory: ", w.path("loops/p.vare"), "\n")},
 		{"a directory with no source file", []string{w.dir}, 2, "", "vet: "},
 	}
 	for _, tt := range tests {

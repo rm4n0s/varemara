@@ -115,7 +115,14 @@ flags:
 	programs, err := conf.LoadPatterns(patterns, set, diags)
 	freeAll(context.temp)
 	if err != nil {
-		say(stderr, strings.Concat(context.temp, "vet: ", err.Message, "\n"))
+		// What cannot be read, and what the compiler or the system said of it.
+		line := err.Message
+		for _, key := range [3]string{"dir", "path", "text"} {
+			if v, ok := err.String(key); ok && v != "" {
+				line = strings.Concat(context.temp, line, ": ", v)
+			}
+		}
+		say(stderr, strings.Concat(context.temp, "vet: ", line, "\n"))
 		return exitError
 	}
 	if diags.Len() > 0 {
