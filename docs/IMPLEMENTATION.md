@@ -60,6 +60,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     - **Read every proof file** and check that it shows what **Proof** describes. If it doesn't, fix the code. The step isn't done.
     - Never edit a proof file, and never reuse an older one.
 12. **Record the step.** On the step branch, add an entry to `docs/IMPLEMENTED.md`, using the format at the top of that file.
+    - **A mistake that made a program do something else than the specification says,** or that refused a program which it allows, and that a published version has: the step or the fix that ends it adds its entry to `docs/qualification/KNOWN-ISSUES.md`, with the versions that had it and the test that finds it now (step 33.2). One that is found and not fixed gets an entry with `State: open` and a way to keep away from it.
 13. **Commit on the step branch.** Use one commit per step, with the message `Step <id>: <imperative summary>`:
     ```sh
     git add -A && git commit -m "Step 1.3: Add the lexer"

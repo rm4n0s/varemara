@@ -8450,3 +8450,17 @@ A debugger that is started somewhere else than in the directory of the module no
 **Left as it is.** A program with counters drops what it cannot write of its profile (step 27.7), so a disk that is full while it ends can leave a profile that stops in the middle. `varemara dev` is not covered: it prints, and writes only what the tests of the compiler ask of it.
 
 **If you choose otherwise.** `internal/build/output.go` has the names, `internal/build/stop.go` and `cmd/varemara/session.go` what a signal does.
+
+## 1309. Which mistakes are in the list of known issues (2026-12-23, step 33.2)
+
+**The question.** SPEC §22.14 says "every mistake of the compiler that made a wrong program", and the step "every mistake of the compiler, the runtime and the library that made a program do something else than the specification says". Neither says from which version on, whether a program that is refused counts, or a mistake that no published version had, or one of the tools; and the logs of the work name several hundred mistakes, most of them found and fixed within a step.
+
+**What I chose.**
+- **From 0.1.0 on, and only what a published version had.** The versions before have no users to warn, and the changes since would fill the list. A mistake that was there and gone between two versions concerns nobody who builds with a version.
+- **A right program that is refused is in the list**, in a part of its own: the specification allows it and the compiler says something else. It is less serious, since no program is made.
+- **The tools that read a program and do not build it are left out** (`vet`, `cant`, `grows`, `routes`, `doc`, `fmt`, `lsp`), and what costs only time or memory. `cant` and `grows` are the doubtful ones: somebody may rely on "never", and a mistake of theirs is a wrong statement about a program. The evidence of §22 does not rest on them.
+- **Each entry has a line `Versions:`** besides the two that the format of step 29.8 has, and says whether the versions were found by running the old compilers or by reading the commits. 19 of the 31 entries were run.
+- **An open entry says how to keep away from the mistake**, and the test asks for that.
+- **An entry may name a mistake whose fix is not published yet**, with the number that the plan has for the version.
+
+**If you choose otherwise.** `docs/qualification/KNOWN-ISSUES.md` says at its head what is in it; `issuesOf` in `docs/known_issues_test.go` says what an entry has.

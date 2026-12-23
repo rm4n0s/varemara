@@ -16,6 +16,8 @@ The documents of SPEC §22. Nothing here makes the compiler qualified or certifi
 | `REWRITES.md` | every rule that replaces one operation by another, its proof and the places that use it (SPEC §22.6) | by hand; `TestEveryRuleHasItsProof` of `internal/rewrite` compares it with the table |
 | `MUTATION.md` | how many changes of the code of each backend package the tests notice, the floors, and the changes that no program can show, with the reasons (SPEC §22.7) | `scripts/mutants.sh <package> -record`; the reasons by hand |
 | `VALIDATION.md` | what `varecheck` shows of a build, what it does not, what it takes for granted, and how much wrong code it reports (SPEC §22.5) | by hand; the numbers are from `scripts/validation.sh`, `scripts/check-faults.sh` and `scripts/mutants.sh -test`, and `TestNumbers` of `check` adds them up |
+| `KNOWN-ISSUES.md` | every known mistake that made a program do something else than the specification says, open or fixed, with the versions that had it (SPEC §22.14) | by hand; `TestKnownIssues` of `docs` reads the entries |
+| `SAFETY-MANUAL.md` | what somebody who builds software for a product has to know of the compiler and to do (SPEC §22.14) | by hand; `TestSafetyManual` of `docs` looks at what it names |
 | `claims-allowed.tsv` | the sentences that have one of the words of SPEC §22.1 and claim nothing, each with its reason | by hand: `go test ./docs -run TestClaims` lists the sentences that it lacks |
 
 ## `requirements.tsv`
