@@ -1,0 +1,41 @@
+// Functions of a program with the safety profile, for the tests of the validator: a look
+// at a pointer in front of each place that follows it, and panics with the number of
+// their place, since the program has a handler of its own.
+package main
+
+import "runtime"
+
+type node struct {
+	value int
+	small int8
+	next  *node
+}
+
+func read(p *int) int { return *p }
+
+func write(p *int8, v int8) { *p = v }
+
+func field(n *node) int { return n.next.value }
+
+func element(list *[4]int, i int) int { return list[i] }
+
+func divide(a, b int) int { return a / b }
+
+func stop(n *node) {
+	if n.small > 3 {
+		panic("too small")
+	}
+}
+
+//vare:panic
+func onPanic(p *runtime.Panic) { runtime.Exit(2) }
+
+func main() {
+	context.allocator = nil
+	last := node{value: 7}
+	first := node{small: 2, next: &last}
+	list := [4]int{1, 2, 3, 4}
+	write(&first.small, 1)
+	stop(&first)
+	println(read(&first.value), field(&first), element(&list, 2), divide(8, 2))
+}

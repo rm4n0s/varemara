@@ -128,7 +128,7 @@ func Flags(t testing.TB, dir string, native bool) []string {
 			t.Skipf("the program is built with %s, which the checked mode does not have", f)
 		}
 	}
-	if filepath.Base(dir) == "kernel" {
+	if fileExists(filepath.Join(dir, "run.sh")) { // an example without an operating system
 		flags = append(flags, "-target", "freestanding/amd64")
 	}
 	return flags

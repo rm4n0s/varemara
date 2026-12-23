@@ -64,7 +64,7 @@ func TestCheckedBuild(t *testing.T) {
 		{"native, with C files", []string{"-backend", "native", "-v", "../../testdata/run/20.2-layout"}, exitOK,
 			`backend: native\n` + counts + `taken as written: 1 C file of 20\.2-layout, 2 C files of the compiler\nlinked by .*: not checked\n`},
 		{"a kernel", []string{"-target", "freestanding/amd64", "-backend", "native", "-entry", "start32", "-base", "0x100000", "-v", "../../examples/kernel"}, exitOK,
-			`backend: native\n` + counts + `taken as written: 3 assembly files of kernel\n`},
+			`backend: native\n` + counts + `taken as written: 3 assembly files of kernel, 1 assembly file of std/runtime\n`},
 		{"not shown, natively", []string{"-backend", "native", "-v", "-validator", wrong, dir}, exitDiagnostics,
 			`backend: native\nmain\.rest: not shown: .* \(.*main\.vare:3:24\)\n` + notChecked + `\n`},
 		{"not shown, through C", []string{"-backend", "c", "-validator", wrong, dir}, exitDiagnostics,

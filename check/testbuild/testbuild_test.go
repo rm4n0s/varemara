@@ -166,7 +166,7 @@ func TestFlags(t *testing.T) {
 		{"no-native", map[string]string{"skip-native": "", "flags": "-x"}, false, "-x", ""},
 		{"cpu", map[string]string{"flags": "-x -cpu=v3"}, false, "", "skip: the program is built with -cpu=v3, which the checked mode does not have"},
 		{"layer", map[string]string{"flags": "-layer os"}, true, "", "skip: the program is built with -layer, which the checked mode does not have"},
-		{"kernel", map[string]string{"flags": "-x"}, true, "-x -target freestanding/amd64", ""},
+		{"kernel", map[string]string{"flags": "-x", "run.sh": ""}, true, "-x -target freestanding/amd64", ""},
 	} {
 		dir := filepath.Join(t.TempDir(), c.name)
 		write(t, filepath.Join(dir, "main.vare"), "", 0o644)
