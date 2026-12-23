@@ -129,6 +129,31 @@ func typeArgsString(targs []Type, qf Qualifier) string {
 	return b.String()
 }
 
+// paramsAgain reports the receiver, the parameters and the results of the
+// declaration fdecl that have the name of one of its type parameters, tparams:
+// those are names of the block of the function, as the parameters are, and a
+// block has a name once ("func f[a any](a a)", as in Go).
+func (check *Checker) paramsAgain(fdecl *ast.FuncDecl, tparams []*ast.Ident) {
+	for _, list := range []*ast.FieldList{fdecl.Recv, fdecl.Type.Params, fdecl.Type.Results} {
+		if list == nil {
+			continue
+		}
+		for _, field := range list.List {
+			for _, name := range field.Names {
+				if name.Name == "_" {
+					continue
+				}
+				for _, first := range tparams {
+					if first.Name == name.Name {
+						check.errorf(name.Pos(), "%s redeclared in this block (the other declaration is at %s)", name.Name, check.posString(first.Pos()))
+						break
+					}
+				}
+			}
+		}
+	}
+}
+
 // genericDecl resolves the declaration of a function with type
 // parameters: the names are kept, and nothing else of it is checked until
 // it is used with type arguments (P31).
@@ -152,6 +177,7 @@ func (check *Checker) genericDecl(obj *Func, d *declInfo) {
 			check.errorf(field.Pos(), "a type parameter needs a name before its constraint")
 		}
 	}
+	check.paramsAgain(fdecl, g.names)
 	obj.generic = g
 	obj.typ = &Generic{fn: obj}
 	// The tags belong to the generic function: every instance has them.

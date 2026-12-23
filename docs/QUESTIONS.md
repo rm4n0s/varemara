@@ -7954,3 +7954,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What I chose.** A directory is never removed and never replaced. The native backend reports it before it writes anything (`the output is a directory: a program is written as a file`, the tag `OutputIsDirectory`), and the checked mode removes only what is no directory. `go build -o dir` writes the program into the directory; that would be a new rule of the language's tools, and I did not make it.
 
 **If you choose otherwise.** `writeProgram` in `internal/build/native.go` and `removeProgram` in `internal/build/checked.go`; the tests are the row "an output that is a directory" of `TestBuildErrors` and `TestCheckedKeepsADirectory`.
+
+## 1705. A parameter with the name of a type parameter (2026-12-23, the review of M30)
+
+**The question.** `func f[a any](a a) {}` was accepted: the type parameters stand in a scope of their own around the one of the function, so the parameter `a` hid the type parameter. Go refuses it (`a redeclared in this block`), because there the type parameters are names of the block of the function. §5.3 says that type parameters are "written as in Go" and did not say whose names they are. The same held for a result, for the receiver of a method of a generic type (`func (T Box[T]) m()`), and for `var T int`, `const T`, `type T` and `T := x` directly in the body.
+
+**What I chose.** Go's rule, in both front ends, with Go's positions: each of them is `T redeclared in this block (the other declaration is at …)`, and `T := x` is `cannot assign to T`, as Go says it. The receiver, the parameters and the results are reported where the function is declared, whether it is used or not; a declaration in the body with its copy, as everything in a body is (P31). A block inside the function, a function literal, a function type and a field may have the name, as in Go.
+
+**If you choose otherwise.** `paramsAgain` (`typeparam.go`), `Scope.typeParam` (`scope.go`) and its two callers, `declare` and `shortVarDecl`, in `internal/types` and the same in `std/vare/types`; the rule is VR-3181, the test `testdata/errors/30.10-type-parameter-names.vare`. No file of the repository had such a name.

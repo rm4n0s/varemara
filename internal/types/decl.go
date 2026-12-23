@@ -15,6 +15,10 @@ import (
 func (check *Checker) declare(scope *Scope, ident *ast.Ident, obj Object, pos source.Pos) {
 	// "_" declares nothing, and may be declared any number of times.
 	if obj.Name() != "_" {
+		if alt := scope.typeParam(obj.Name()); alt != nil {
+			check.errorf(obj.Pos(), "%s redeclared in this block (the other declaration is at %s)", obj.Name(), check.posString(alt.Pos()))
+			return
+		}
 		if alt := scope.Insert(obj); alt != nil {
 			check.errorf(obj.Pos(), "%s redeclared in this block (the other declaration is at %s)", obj.Name(), check.posString(alt.Pos()))
 			return

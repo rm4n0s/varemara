@@ -197,6 +197,7 @@ func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
 		return true
 	}
 	seen := map[string]bool{}
+	var names []*ast.Ident
 	for _, p := range params {
 		id, isName := unparenExpr(p).(*ast.Ident)
 		switch {
@@ -208,7 +209,9 @@ func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
 			return true
 		}
 		seen[id.Name] = true
+		names = append(names, id)
 	}
+	check.paramsAgain(fdecl, names)
 	if fdecl.Body == nil {
 		check.errorf(fdecl.Name.Pos(), "missing function body")
 		return true

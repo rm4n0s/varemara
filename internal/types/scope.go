@@ -63,6 +63,21 @@ func (s *Scope) IsFunc() bool { return s.isFunc }
 // Lookup returns the object that name stands for in s itself, or nil.
 func (s *Scope) Lookup(name string) Object { return s.elems[name] }
 
+// typeParam returns the type parameter with the name that the function of the
+// scope s has, or nil. The type parameters of a function, and those that the
+// receiver of a method names, stand in a scope of their own around the one of
+// the function; they are names of the block of the function all the same, as
+// in Go, so that block declares none of them again.
+func (s *Scope) typeParam(name string) Object {
+	if !s.isFunc || s.parent == nil {
+		return nil
+	}
+	if tn, ok := s.parent.elems[name].(*TypeName); ok && tn.tparam {
+		return tn
+	}
+	return nil
+}
+
 // LookupParent looks for name in s and then in the scopes around it, and
 // returns the scope it was found in with the object, or nil and nil. When
 // pos is valid, an object of a function that is declared after pos is not
