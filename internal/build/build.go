@@ -199,7 +199,7 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 	freestanding := opts.Target == TargetFreestanding
-	if host := hostTarget(); target.String() != host && !freestanding && target.String() != crossTarget {
+	if host := hostTarget(); !target.ofHost() && !freestanding && target.String() != crossTarget {
 		return res, errors.New(TagNotImplemented, "this version builds programs for the machine of the compiler, "+crossTarget+" and "+TargetFreestanding+" alone", "target", opts.Target, "host", host)
 	}
 	system, err := systemFlags(target, opts.MinOS)
@@ -411,6 +411,11 @@ func Build(opts Options) (*Result, error) {
 		// Every part of a library can be loaded at any address, also that of a
 		// static one, which may become a part of a shared one.
 		cc.Args = append(cc.Args, "-fPIC")
+		if isMac(target) {
+			// The clang of Apple makes a variable without a value a common one, which the
+			// linker does not hide in the object of a static library (joinFlags).
+			cc.Args = append(cc.Args, "-fno-common")
+		}
 	}
 	work, err := os.MkdirTemp("", "varemara-build-")
 	if err != nil {
@@ -545,13 +550,14 @@ func Build(opts Options) (*Result, error) {
 	var header *Output
 	var symbols macSymbols
 	if opts.Lib != "" {
-		header, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
+		header, symbols, err = linkLibrary(opts, cc, target, work, flags, srcs, pkgs)
 		defer header.Discard()
+		defer symbols.discard()
 		if ask != nil && opts.Lib == LibStatic {
 			ask.object = libraryObject(opts, work)
 		}
 	} else if isMac(target) {
-		symbols, err = opts.linkMac(cc, mode, work, flags, srcs)
+		symbols, err = opts.linkMac(cc, work, flags, mainStackFlags(mode), srcs)
 		defer symbols.discard()
 	} else {
 		err = RunCC(ctx, work, cc, flags, srcs, opts.out.Temp, work)
@@ -565,8 +571,8 @@ func Build(opts Options) (*Result, error) {
 	if err := opts.finish(written); err != nil {
 		return res, err
 	}
-	if header == nil {
-		return res, symbols.commit()
+	if err := symbols.commit(); err != nil || header == nil {
+		return res, err
 	}
 	return res, header.Commit(TagHeaderWriteFailed)
 }
