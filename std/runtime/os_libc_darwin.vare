@@ -4,7 +4,7 @@ import "unsafe"
 
 // What the layer of the C library (os_libc.vare) has of the library of macOS
 // alone: where the error number is, the jump, what is said of a file, and the entries of a
-// directory. The functions of stat and of directories have names of their own on
+// directory. The functions of stat have names of their own on
 // each processor (os_libc_darwin_<processor>.vare).
 
 // errnoLocation returns where the error number of the calling thread is.
@@ -13,9 +13,11 @@ import "unsafe"
 //vare:stack 512
 func errnoLocation() *int32
 
-//vare:extern closedir
+// vet:borrow list
+//
+//vare:extern getattrlistbulk
 //vare:stack 1024
-func cclosedir(d unsafe.Pointer) int32
+func cgetattrlistbulk(fd int32, list *attrList, buf unsafe.Pointer, size uintptr, options uint64) int32
 
 // fillStat writes what stat said as a FileStat. A number of a device has the major
 // number in its upper 8 bits of 32.
@@ -80,112 +82,143 @@ func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
 	return 0
 }
 
-// The layout of struct dirent: the number of the file (8 bytes), a place that the
-// system leaves 0 (8), the length of the entry (2), that of the name (2), the type
-// (1) and the name with a zero behind it.
+// An attrList is struct attrlist: which attributes of a file are asked for.
+type attrList struct {
+	count                           uint16 // of the words of bits
+	reserved                        uint16
+	common, volume, dir, file, fork uint32
+}
+
+// The attributes that an entry is made of, and where they stand in what the system
+// writes for a file: the length of the whole (4 bytes), the bits of those that it has
+// (attrSet, 20), then each one that it has, in this order: an error (4), the name (the
+// distance to it from here, and its length with the zero behind it: 8), the type
+// (4) and the number of the file (8, not aligned).
 const (
-	direntOff    = 8
-	direntReclen = 16
-	direntNamlen = 18
-	direntType   = 20
-	direntName   = 21
+	attrBitMapCount = 5
+	attrReturned    = 0x80000000
+	attrName        = 0x1
+	attrType        = 0x8
+	attrFileID      = 0x2000000
+	attrError       = 0x20000000
+
+	attrSet   = 4
+	attrFirst = 24
+)
+
+// The types of a file (enum vtype).
+const (
+	vnodeRegular   = 1
+	vnodeDirectory = 2
+	vnodeBlock     = 3
+	vnodeCharacter = 4
+	vnodeLink      = 5
+	vnodeSocket    = 6
+	vnodeFifo      = 7
+)
+
+// What osGetdents leaves of it for DirentAt, in the place of the bits: the type
+// (DT_...), where the name starts, how long it is, and the number of the file.
+const (
+	direntType   = 4
+	direntName   = 8
+	direntNamlen = 12
+	direntIno    = 16
 )
 
 // osGetdents reads entries of the open directory fd into the n bytes at buf and
 // returns how many bytes it wrote: none at the end.
 //
-// The call of the system for it is not one that a program may make, and an entry
-// does not say where the next one is. So it is done nearly as Go does it
-// (Getdirentries of syscall/syscall_darwin.go): the position of the descriptor,
-// which nothing else uses for a directory, is the number of entries that were read,
-// and each call reads the directory from its start and passes over so many. The
-// number stands in each entry (Dirent.Off), so that a reader can go back to one. The
-// end of the reading closes its descriptor, so it gets a copy of fd. Go opens "."
-// there, for a position of its own; that needs the right to search the directory,
-// which reading it does not, and the position is written anew here in any case.
+// getdirentries, which readdir calls, is not a call that a program may make, and an
+// entry of readdir does not say where the next one is, so that one cannot go on from
+// it. getattrlistbulk is public, and the system keeps the position in the descriptor:
+// files that are removed or made between two calls hide no others. It leaves "." and
+// ".." out.
 func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
-	passed, e := osSeek(fd, 0, 1)
-	if e != 0 {
-		return 0, e
-	}
-	again, e := osFcntl(fd, F_DUPFD_CLOEXEC, 0)
-	if e != 0 {
-		return 0, e
-	}
-	if _, e = osSeek(fd, 0, 0); e != 0 {
-		osClose(int32(again))
-		return 0, e
-	}
-	d := cfdopendir(int32(again))
-	if d == nil {
-		e = errno()
-		osClose(int32(again))
-		osSeek(fd, passed, 0)
-		return 0, e
-	}
-	done, at := 0, int64(0)
-	where := errnoLocation()
-	for {
-		*where = 0
-		entry := creaddir(d)
-		if entry == nil {
-			e = int(*where)
-			break
+	list := attrList{count: attrBitMapCount, common: attrReturned | attrError | attrName | attrType | attrFileID}
+	entries := cgetattrlistbulk(fd, &list, buf, uintptr(n), 0)
+	if entries < 0 {
+		e := errno()
+		if e == ERANGE {
+			e = EINVAL // no room for one, as Linux says it
 		}
-		at++
-		if at <= passed {
-			continue
-		}
-		size := int(*(*uint16)(unsafe.Add(entry, direntReclen)))
-		if done+size > n {
-			if done == 0 {
-				e = EINVAL // no room for one, as Linux says it
-			}
-			at--
-			break
-		}
-		to := unsafe.Add(buf, done)
-		memMove(to, entry, uintptr(size))
-		*(*int64)(unsafe.Add(to, direntOff)) = at
-		typeEntry(fd, to)
-		done += size
-	}
-	cclosedir(d)
-	if done == 0 {
-		osSeek(fd, passed, 0)
 		return 0, e
 	}
-	// An error behind some entries comes again in the next call.
-	if _, e = osSeek(fd, at, 0); e != 0 {
-		return 0, e
+	done := 0
+	for ; entries > 0; entries-- {
+		entry := unsafe.Add(buf, done)
+		makeEntry(fd, entry)
+		done += int(*(*uint32)(entry))
 	}
 	return done, 0
 }
 
-// typeEntry asks for the type of a file whose entry does not say it. In /dev/fd none
-// does, and the descriptor that the directory is read with is one of its files, about
-// which nobody can ask when the reading is over.
-func typeEntry(fd int32, entry unsafe.Pointer) {
-	kind := (*uint8)(unsafe.Add(entry, direntType))
-	if *kind != DT_UNKNOWN {
-		return
+// makeEntry writes over the bits of the attributes what DirentAt reads. In /dev/fd no
+// file has a type, and the descriptor that the directory is read with is one of its
+// files, about which nobody can ask when the reading is over: so the file is asked now.
+func makeEntry(fd int32, entry unsafe.Pointer) {
+	has := *(*uint32)(unsafe.Add(entry, attrSet))
+	at := attrFirst
+	if has&attrError != 0 {
+		at += 4
 	}
-	var x darwinStat
-	if cfstatat(fd, (*byte)(unsafe.Add(entry, direntName)), &x, atSymlinkNoFollow) == 0 {
-		*kind = uint8(x.mode & S_IFMT >> 12)
+	var name, length, kind uint32
+	var ino uint64
+	if has&attrName != 0 {
+		name = uint32(at) + *(*uint32)(unsafe.Add(entry, at))
+		length = *(*uint32)(unsafe.Add(entry, at+4)) - 1
+		at += 8
 	}
+	if has&attrType != 0 {
+		kind = *(*uint32)(unsafe.Add(entry, at))
+		at += 4
+	}
+	if has&attrFileID != 0 {
+		ino = uint64(*(*uint32)(unsafe.Add(entry, at))) | uint64(*(*uint32)(unsafe.Add(entry, at+4)))<<32
+	}
+	typ := direntKind(kind)
+	if typ == DT_UNKNOWN && length > 0 {
+		var x darwinStat
+		if cfstatat(fd, (*byte)(unsafe.Add(entry, name)), &x, atSymlinkNoFollow) == 0 {
+			typ = uint8(x.mode & S_IFMT >> 12)
+		}
+	}
+	*(*uint32)(unsafe.Add(entry, direntType)) = uint32(typ)
+	*(*uint32)(unsafe.Add(entry, direntName)) = name
+	*(*uint32)(unsafe.Add(entry, direntNamlen)) = length
+	*(*uint64)(unsafe.Add(entry, direntIno)) = ino
+}
+
+// direntKind returns the DT_... of a type of a file.
+func direntKind(kind uint32) uint8 {
+	switch kind {
+	case vnodeRegular:
+		return DT_REG
+	case vnodeDirectory:
+		return DT_DIR
+	case vnodeBlock:
+		return DT_BLK
+	case vnodeCharacter:
+		return DT_CHR
+	case vnodeLink:
+		return DT_LNK
+	case vnodeSocket:
+		return DT_SOCK
+	case vnodeFifo:
+		return DT_FIFO
+	}
+	return DT_UNKNOWN
 }
 
 // DirentAt reads the entry that starts at buf[at], which DirRead wrote,
-// and returns where the next one starts: len(buf) after the last. The
-// layout is struct dirent.
+// and returns where the next one starts: len(buf) after the last. Off is 0: the
+// system has no place in a directory that one can go back to.
 func DirentAt(buf []byte, at int) (d Dirent, next int) {
 	p := unsafe.Pointer(&buf[at])
-	d.Ino = *(*uint64)(p)
-	d.Off = *(*int64)(unsafe.Add(p, direntOff))
-	d.Type = *(*uint8)(unsafe.Add(p, direntType))
-	d.Name = unsafe.String((*byte)(unsafe.Add(p, direntName)), int(*(*uint16)(unsafe.Add(p, direntNamlen))))
-	return d, at + int(*(*uint16)(unsafe.Add(p, direntReclen)))
+	d.Ino = *(*uint64)(unsafe.Add(p, direntIno))
+	d.Type = uint8(*(*uint32)(unsafe.Add(p, direntType)))
+	d.Name = unsafe.String((*byte)(unsafe.Add(p, *(*uint32)(unsafe.Add(p, direntName)))), int(*(*uint32)(unsafe.Add(p, direntNamlen))))
+	return d, at + int(*(*uint32)(p))
 }
 
 // ucRegisters returns where the registers of the interrupted thread are counted

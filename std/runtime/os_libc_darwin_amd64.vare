@@ -1,7 +1,5 @@
 package runtime
 
-import "unsafe"
-
 // The functions of the library of macOS whose names differ from one processor to the
 // other: on x86-64 those without $INODE64 are for programs of before macOS
 // 10.6, with other structures (TestSystemNames of internal/cgen asks the headers).
@@ -18,11 +16,3 @@ func cfstat(fd int32, st *darwinStat) int32
 //vare:extern fstatat$INODE64
 //vare:stack 512
 func cfstatat(dir int32, path *byte, st *darwinStat, flags int32) int32
-
-//vare:extern fdopendir$INODE64
-//vare:stack 1024
-func cfdopendir(fd int32) unsafe.Pointer
-
-//vare:extern readdir$INODE64
-//vare:stack 1024
-func creaddir(d unsafe.Pointer) unsafe.Pointer
