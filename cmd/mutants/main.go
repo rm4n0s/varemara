@@ -16,12 +16,13 @@
 // a change that does not build is no mutant and is not counted.
 //
 //	-root DIR     the module (.)
+//	-only PATTERN the files with such a name only ('macho*.go'); the floor is that of the package
 //	-sample N     every N-th change only
 //	-jobs N       so many at once, each in a copy of its own (2)
 //	-timeout D    the time for the command (five times what it takes without a change)
 //	-work DIR     where the copies are made (the directory for temporary files)
 //	-table FILE   the table with the floors and the reviewed mutants: MUTATION.md
-//	-record       write the numbers into the table; not with -sample
+//	-record       write the numbers into the table; not with -sample or -only
 //	-commit NAME  what the numbers are recorded for
 //	-alive FILE   write the mutants that are alive there
 //	-log FILE     write each verdict there as it comes; the ones that it has already,
@@ -76,11 +77,11 @@ const (
 
 // options are the flags of the command.
 type options struct {
-	root, test, work, table, commit, alive, log string
-	sample, jobs                                int
-	timeout                                     time.Duration
-	record, again, list                         bool
-	packages                                    []string
+	root, test, work, table, commit, alive, log, only string
+	sample, jobs                                      int
+	timeout                                           time.Duration
+	record, again, list                               bool
+	packages                                          []string
 }
 
 func parseFlags(args []string, stderr io.Writer) (*options, error) {
@@ -94,6 +95,7 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	flags.StringVar(&o.commit, "commit", "", "what the numbers are recorded for")
 	flags.StringVar(&o.alive, "alive", "", "the file for the mutants that are alive")
 	flags.StringVar(&o.log, "log", "", "the file for the verdicts")
+	flags.StringVar(&o.only, "only", "", "the files with a name of this pattern only")
 	flags.IntVar(&o.sample, "sample", 1, "every so many changes one")
 	flags.IntVar(&o.jobs, "jobs", 2, "how many at once")
 	flags.DurationVar(&o.timeout, "timeout", 0, "the time for the command")
@@ -111,8 +113,11 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 		return nil, errors.New(tagUsage, "-test names the command that runs the tests")
 	case o.sample < 1 || o.jobs < 1:
 		return nil, errors.New(tagUsage, "-sample and -jobs are 1 or more")
-	case o.record && (o.sample > 1 || o.table == ""):
+	case o.record && (o.sample > 1 || o.only != "" || o.table == ""):
 		return nil, errors.New(tagUsage, "-record needs -table, and all of the mutants")
+	}
+	if _, err := path.Match(o.only, ""); err != nil {
+		return nil, errors.NewErr(tagUsage, err).SetMetadata("only", o.only)
 	}
 	return o, nil
 }
@@ -136,6 +141,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) (int, err
 	reviewed, err := t.reviewedOf(mutants)
 	if err != nil {
 		return exitError, err
+	}
+	if o.only != "" {
+		// Here and not in collect: the reviews of the other files are right too.
+		mutants = slices.DeleteFunc(mutants, func(m *mutant) bool {
+			same, err := path.Match(o.only, path.Base(m.file))
+			return err != nil || !same
+		})
+		if len(mutants) == 0 {
+			return exitError, errors.New(tagNoMutants, "no file of the packages with such a name has anything to change", "only", o.only)
+		}
 	}
 	if o.sample > 1 {
 		var some []*mutant

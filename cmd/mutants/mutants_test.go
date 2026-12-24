@@ -130,6 +130,22 @@ func TestRun(t *testing.T) {
 	if got := runTool(t, exitOK, "-root", dir, "-work", work, "-test", "go test ./calc", "-sample", "5", "calc"); !strings.HasPrefix(got, "mutants: 3   killed: 3   alive: 0 ") {
 		t.Errorf("every fifth:\n%s", got)
 	}
+	// The files of a name alone, with their numbers, and the sample is one of those.
+	list := func(args ...string) string {
+		return runTool(t, exitOK, append([]string{"-list", "-root", dir}, args...)...)
+	}
+	var deep strings.Builder
+	for line := range strings.Lines(list("calc/...")) {
+		if strings.HasPrefix(line, "calc/deep/deep.go#") {
+			deep.WriteString(line)
+		}
+	}
+	if got := list("-only", "d*.go", "calc/..."); got == "" || got != deep.String() {
+		t.Errorf("the changes of d*.go:\n%s\nwant\n%s", got, deep.String())
+	}
+	if first, _, _ := strings.Cut(deep.String(), "\n"); list("-only", "d*.go", "-sample", "100", "calc/...") != first+"\n" {
+		t.Errorf("the first change of d*.go is not %s", first)
+	}
 }
 
 // TestSlow: a change that makes a loop endless is killed by the time, with a note,
@@ -225,6 +241,9 @@ func TestErrors(t *testing.T) {
 		{"no package", []string{"-test", "true"}, "run->parseFlags." + tagUsage},
 		{"no command", []string{"calc"}, "run->parseFlags." + tagUsage},
 		{"an unknown flag", []string{"-x"}, "run->parseFlags." + tagUsage},
+		{"a pattern that is none", []string{"-test", "true", "-only", "[", "calc"}, "run->parseFlags." + tagUsage},
+		{"a record of a file", []string{"-test", "true", "-only", "calc.go", "-record", "-table", "x", "calc"}, "run->parseFlags." + tagUsage},
+		{"a name that no file has", append(base, "-only", "x*.go", "calc"), "run." + tagNoMutants},
 		{"a sample of none", []string{"-test", "true", "-sample", "0", "calc"}, "run->parseFlags." + tagUsage},
 		{"a record of a sample", []string{"-test", "true", "-sample", "2", "-record", "-table", "x", "calc"}, "run->parseFlags." + tagUsage},
 		{"a package that is not there", append(base, "none"), "run->collect." + tagWalkFailed},

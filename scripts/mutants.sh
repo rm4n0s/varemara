@@ -2,7 +2,7 @@
 # mutants.sh: how many changes of the code of a package of the compiler the tests
 # notice (SPEC §22.7).
 #
-#   scripts/mutants.sh <package> [-sample N] [-record] [-again] [-jobs N] [-memory GB]
+#   scripts/mutants.sh <package> [-only PATTERN] [-sample N] [-record] [-again] [-jobs N] [-memory GB]
 #
 # The package is internal/native (with the packages below it), internal/asm,
 # internal/obj (with those below it) or internal/cgen. cmd/mutants changes one place
@@ -11,10 +11,12 @@
 # C backend, also as strict C and in the checked mode. A mutant is killed when one of
 # them fails.
 #
-# -sample N takes every N-th change. -record writes the numbers and the floor into
-# docs/qualification/MUTATION.md. The verdicts are kept in <git dir>/mutants, so a run
-# that was stopped goes on where it was; -again runs those that are alive again, after
-# a test was written. The ones that are alive are listed in <package>.alive there.
+# -only takes the files with such a name (-only 'macho*.go') and -sample N every N-th
+# change, with the floor of the package. Neither goes with -record, which writes the
+# numbers and the floor of a whole package into docs/qualification/MUTATION.md. The
+# verdicts are kept in <git dir>/mutants, so a run that was stopped goes on where it
+# was; -again runs those that are alive again, after a test was written. The ones that
+# are alive are listed in <package>.alive there.
 #
 # -jobs says how many run at once (a quarter of the processors when it is left out),
 # each with -memory gigabytes at most (3; 0 for no limit, which a machine without
@@ -41,7 +43,7 @@ shift
 flags=()
 jobs=$(($(processors) / 4))
 memory=3
-sample=
+part=
 while [ $# -gt 0 ]; do
 	case $1 in
 	-record | -again)
@@ -52,12 +54,18 @@ while [ $# -gt 0 ]; do
 		flags+=("$1")
 		shift
 		;;
+	-only)
+		[ $# -ge 2 ] && [ -n "$2" ] || usage
+		flags+=("$1" "$2")
+		part=$part-only # with verdicts of its own
+		shift 2
+		;;
 	-sample | -jobs | -memory)
 		[ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
 		case $1 in
 		-sample)
 			flags+=("$1" "$2")
-			sample=-sample # with verdicts of its own
+			part=$part-sample # as above
 			;;
 		-jobs) jobs=$2 ;;
 		-memory) memory=$2 ;;
@@ -83,7 +91,7 @@ esac
 if is_clang gcc; then variants=${variants//gcc/clang}; fi
 
 cd "$(dirname "$0")/.."
-name=${package//\//-}$sample
+name=${package//\//-}$part
 kept=$(git rev-parse --path-format=absolute --git-common-dir)/mutants
 mkdir -p "$kept"
 # On the disk, with a cache of Go's own: thousands of builds are not for the cache of

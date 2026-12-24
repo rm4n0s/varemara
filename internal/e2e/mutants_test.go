@@ -35,7 +35,7 @@ func TestMutantsScript(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for _, args := range [][]string{{}, {"internal/lower"}, {"internal/asm", "-sample"}, {"internal/asm", "-sample", "x"}, {"internal/asm", "-x"}} {
+	for _, args := range [][]string{{}, {"internal/lower"}, {"internal/asm", "-sample"}, {"internal/asm", "-sample", "x"}, {"internal/asm", "-only"}, {"internal/asm", "-x"}} {
 		out, err := exec.Command(script, args...).CombinedOutput()
 		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 2 || !bytes.HasPrefix(out, []byte("scripts/mutants.sh <package>")) {
 			t.Errorf("%q: %v\n%s", args, err, out)
