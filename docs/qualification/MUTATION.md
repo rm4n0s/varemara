@@ -570,12 +570,12 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/obj/elf.go#91` | `0 to 1` | The number of segments is 0 in an object file and 4 or 5 in an executable, never 1 |
 | `internal/obj/exe.go#57` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
 | `internal/obj/exe.go#85` | `0 to 1` | A note of ELF has a head of 12 bytes: the notes of a program are never one byte long |
-| `internal/obj/macho.go#39` | `32 to 33` | The header and the commands end 8 bytes behind a multiple of 16, whatever the sections are, and the sections start at the next one |
-| `internal/obj/macho.go#40` | `32 to 31` | The header and the commands end 8 bytes behind a multiple of 16, whatever the sections are, and the sections start at the next one |
-| `internal/obj/macho.go#168` | `3 to 4` | No symbol is of a fourth group, so nothing reads its count and it numbers none |
-| `internal/obj/macho.go#276` | `<< to >>` | The kind is the number 0, which every shift leaves as it is |
-| `internal/obj/macho.go#277` | `28 to 29` | The kind is the number 0, which every shift leaves as it is |
-| `internal/obj/macho.go#278` | `28 to 27` | The kind is the number 0, which every shift leaves as it is |
+| `internal/obj/macho.go#49` | `32 to 33` | The header and the commands end 8 bytes behind a multiple of 16, whatever the sections are, and the sections start at the next one |
+| `internal/obj/macho.go#50` | `32 to 31` | The header and the commands end 8 bytes behind a multiple of 16, whatever the sections are, and the sections start at the next one |
+| `internal/obj/macho.go#292` | `3 to 4` | No symbol is of a fourth group, so nothing reads its count and it numbers none |
+| `internal/obj/macho.go#163` | `<< to >>` | The kind is the number 0, which every shift leaves as it is |
+| `internal/obj/macho.go#164` | `28 to 29` | The kind is the number 0, which every shift leaves as it is |
+| `internal/obj/macho.go#165` | `28 to 27` | The kind is the number 0, which every shift leaves as it is |
 | `internal/obj/relocatable.go#12` | `1 to 2` | A name for a number that no section has: everything compares with the name |
 | `check/c/calls.go#117` | `the condition is false` | the result was compared with the variable that it goes to, and that one with the same type of the lowered form |
 | `check/c/calls.go#119` | `without the statement` | the result was compared with the variable that it goes to, and that one with the same type of the lowered form |

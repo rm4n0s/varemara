@@ -12,12 +12,13 @@ import (
 )
 
 // The numbers of the format of macOS (Mach-O), with the names that the headers
-// mach-o/loader.h, mach-o/nlist.h and mach-o/x86_64/reloc.h of Apple's SDK give
-// them.
+// mach-o/loader.h, mach-o/nlist.h, mach-o/x86_64/reloc.h and mach-o/arm64/reloc.h
+// of Apple's SDK give them. The kinds of relocations of arm64 have arm in front.
 const (
 	mhMagic64       = 0xfeedfacf
 	cpuTypeX86_64   = 0x01000007
-	cpuSubtypeAll   = 3
+	cpuTypeARM64    = 0x0100000c
+	cpuSubtypeAll   = 3 // of x86-64; the one of arm64 is 0
 	mhObject        = 1
 	lcSegment64     = 0x19
 	lcSymtab        = 2
@@ -33,6 +34,10 @@ const (
 	relocUnsigned   = 0
 	relocSigned     = 1
 	relocBranch     = 2
+	armBranch26     = 2
+	armPage21       = 3
+	armPageOff12    = 4
+	armAddend       = 10
 	machHeaderSize  = 32
 	segmentSize     = 72
 	machSectionSize = 80
@@ -58,6 +63,7 @@ type machSection struct {
 	addr          uint64 // in the one segment of an object file
 	offset        uint64 // in the file
 	relocs        []Reloc
+	entries       uint64 // the entries of the relocations, of which one can have two
 	relocsAt      uint64
 }
 
@@ -83,13 +89,67 @@ func machPlace(s UnitSection, zeros, relocated bool) (segment, name string, flag
 	return "__TEXT", name, 0
 }
 
-// WriteMachO writes the unit as an object file for macOS on x86-64, which Apple's
-// linker reads: the assembly of a program that is built through C there (SPEC
+// machAddend returns the number of an Addend that an entry of its own says, in front
+// of the one of the relocation, and 0 when there is none. Only a reference from an
+// instruction of arm64 has such an entry; any other has the number in its place.
+func machAddend(m Machine, r Reloc) int64 {
+	if m == ARM64 && r.Kind != RelocAbs64 {
+		return r.Addend
+	}
+	return 0
+}
+
+// machFill writes what is added to an address into the place of the relocation, when
+// the format has it there, and reports whether a program for macOS can have the
+// reference.
+func machFill(m Machine, r Reloc, data []byte) bool {
+	if r.Kind == RelocAbs64 {
+		binary.LittleEndian.PutUint64(data[r.Offset:], uint64(r.Addend))
+		return true
+	}
+	if m == ARM64 {
+		// The entry of the number has 24 bits for it, one of them for the sign.
+		return r.Kind >= RelocCall26 && r.Addend >= -1<<23 && r.Addend < 1<<23
+	}
+	value := r.Addend + 4 // a distance is counted from behind its 4 bytes
+	if r.Kind != RelocPC32 && r.Kind != RelocPLT32 || value != int64(int32(value)) {
+		return false
+	}
+	binary.LittleEndian.PutUint32(data[r.Offset:], uint32(int32(value)))
+	return true
+}
+
+// machInfo returns the second word of the entry of a relocation: the number of the
+// symbol, a distance or not, the size as a power of 2, that the number is one of a
+// symbol, and the kind.
+func machInfo(m Machine, kind RelocKind, symbol uint32) uint32 {
+	const distance, word, long, external = 1 << 24, 2 << 25, 3 << 25, 1 << 27
+	info := symbol | external
+	switch {
+	case kind == RelocAbs64:
+		return info | long | relocUnsigned<<28
+	case kind == RelocPLT32:
+		return info | distance | word | relocBranch<<28
+	case m == AMD64:
+		return info | distance | word | relocSigned<<28
+	case kind == RelocCall26 || kind == RelocJump26:
+		return info | distance | word | armBranch26<<28
+	case kind == RelocPage21:
+		return info | distance | word | armPage21<<28
+	}
+	// The low 12 bits of an address. The linker reads from the instruction by how
+	// much it divides them.
+	return info | word | armPageOff12<<28
+}
+
+// WriteMachO writes the unit as an object file for macOS, which Apple's linker
+// reads: the assembly of a program that is built through C there (SPEC
 // §14.3, §23.1). The names get the _ that C has in front of its names on macOS.
 //
 // It fails with the tag NotInMachO for what the format or the linker does not
 // have: an address of 32 bits, since a program for macOS is loaded above the first
-// 4 GB; a section for a debugger, which has such addresses; a name of a section
+// 4 GB; a place more than 8 MB from the symbol that an instruction of arm64 names; a
+// distance in the data of arm64; a section for a debugger, which has such addresses; a name of a section
 // that is longer than 16 bytes; and more than 255 sections. It fails with the tag
 // ObjectWriteFailed when w does.
 func WriteMachO(w io.Writer, u *Unit) error {
@@ -99,8 +159,14 @@ func WriteMachO(w io.Writer, u *Unit) error {
 // writeMachOWithin is WriteMachO with another limit for the bytes of the file, whose
 // places are numbers of 32 bits.
 func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
-	if u.Machine != AMD64 {
-		return errors.New(TagNotInMachO, "the assembler writes object files for macOS on x86-64 alone", "machine", u.Machine)
+	var cpu, subtype uint32
+	switch u.Machine {
+	case AMD64:
+		cpu, subtype = cpuTypeX86_64, cpuSubtypeAll
+	case ARM64:
+		cpu = cpuTypeARM64
+	default:
+		return errors.New(TagNotInMachO, "macOS does not run on this processor", "machine", u.Machine)
 	}
 	if len(u.Sections) > maxMachSections {
 		return errors.New(TagNotInMachO, "an object file for macOS has 255 sections at most", "sections", len(u.Sections))
@@ -121,15 +187,12 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 			out.data, out.size = nil, s.Zeros
 		}
 		for _, r := range out.relocs {
-			// The format has no field for what is added: it stands in the
-			// place itself. A distance is counted from behind its 4 bytes.
-			switch value := r.Addend + 4; {
-			case r.Kind == RelocAbs64:
-				binary.LittleEndian.PutUint64(out.data[r.Offset:], uint64(r.Addend))
-			case r.Kind == RelocAbs32 || value != int64(int32(value)):
-				return errors.New(TagNotInMachO, "a program for macOS cannot have this reference: its addresses need 64 bits", "symbol", u.Symbols[r.Symbol].Name, "section", s.Name, "offset", r.Offset)
-			default:
-				binary.LittleEndian.PutUint32(out.data[r.Offset:], uint32(int32(value)))
+			if !machFill(u.Machine, r, out.data) {
+				return errors.New(TagNotInMachO, "a program for macOS cannot have this reference", "symbol", u.Symbols[r.Symbol].Name, "section", s.Name, "offset", r.Offset)
+			}
+			out.entries++
+			if machAddend(u.Machine, r) != 0 {
+				out.entries++
 			}
 		}
 	}
@@ -154,7 +217,7 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 	}
 	end := roundUp(start+fileSize, 8)
 	for i := range sections {
-		if n := uint64(len(sections[i].relocs)); n > 0 {
+		if n := sections[i].entries; n > 0 {
 			sections[i].relocsAt = end
 			end += 8 * n
 		}
@@ -202,7 +265,7 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 	}
 
 	var f fileWriter
-	for _, v := range []uint32{mhMagic64, cpuTypeX86_64, cpuSubtypeAll, mhObject, 4, uint32(commands), 0, 0} {
+	for _, v := range []uint32{mhMagic64, cpu, subtype, mhObject, 4, uint32(commands), 0, 0} {
 		f.u32(v)
 	}
 	f.u32(lcSegment64)
@@ -220,7 +283,7 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 		f.u64(s.addr)
 		f.u64(s.size)
 		align := uint32(bits.Len64(max(u.Sections[i].Align, 1)) - 1)
-		for _, v := range []uint32{uint32(s.offset), align, uint32(s.relocsAt), uint32(len(s.relocs)), s.flags, 0, 0, 0} {
+		for _, v := range []uint32{uint32(s.offset), align, uint32(s.relocsAt), uint32(s.entries), s.flags, 0, 0, 0} {
 			f.u32(v)
 		}
 	}
@@ -243,19 +306,12 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 	f.align(8)
 	for _, s := range sections {
 		for _, r := range s.relocs {
-			// The number of the symbol, a distance or not, the size as a power
-			// of 2, that the number is one of a symbol, and the kind.
-			info := number[r.Symbol] | 1<<27
-			switch r.Kind {
-			case RelocAbs64:
-				info |= 3<<25 | relocUnsigned<<28
-			case RelocPLT32:
-				info |= 1<<24 | 2<<25 | relocBranch<<28
-			default:
-				info |= 1<<24 | 2<<25 | relocSigned<<28
+			if n := machAddend(u.Machine, r); n != 0 {
+				f.u32(uint32(r.Offset))
+				f.u32(uint32(n)&(1<<24-1) | 2<<25 | armAddend<<28)
 			}
 			f.u32(uint32(r.Offset))
-			f.u32(info)
+			f.u32(machInfo(u.Machine, r.Kind, number[r.Symbol]))
 		}
 	}
 	f.bytes(symbols.buf)

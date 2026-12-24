@@ -172,8 +172,8 @@ func TestAssemblyFiles(t *testing.T) {
 const exitMain = "package main\n\nimport \"os\"\n\n//vare:extern\nfunc seven() int64\n\nfunc main() { os.Exit(int(seven())) }\n"
 
 // TestAssemblyMac: on a Mac the C compiler gets the assembly of a program as an object
-// file for macOS. One for x86-64 is linked here with a function main of C, and runs
-// where the Mac runs such programs.
+// file for macOS. Those for both processors are linked here with a function main of C,
+// and run where the Mac runs such programs.
 // covers: VR-1179
 func TestAssemblyMac(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -183,30 +183,42 @@ func TestAssemblyMac(t *testing.T) {
 		"main.vare":      asmMain,
 		"seven_amd64.s":  ".data\nfirst:\n\t.quad 3\n\n.text\n.global seven\nseven:\n\tpush rbx\n\tcall four\n\tadd rax, qword [rel first]\n\tpop rbx\n\tret\n",
 		"unused_amd64.s": ".text\n.global seven_of_two\nseven_of_two:\n\tjmp seven\n",
+		"seven_arm64.s":  ".data\n\t.quad 100\nfirst:\n\t.quad 3\n\n.text\n.global seven\nseven:\n\tstp x29, x30, [sp, -16]!\n\tbl four\n\tadrp x9, first\n\tldr x10, [x9, :lo12:first]\n\tadd x0, x0, x10\n\tldp x29, x30, [sp], 16\n\tret\n",
+		"unused_arm64.s": ".text\n.global seven_of_two\nseven_of_two:\n\tb seven\n",
 	})
-	set, diags := source.NewSet(), &source.Diagnostics{}
-	pkgs, err := (&Config{Target: "darwin/amd64"}).LoadProgram(dir, set, diags)
-	if err != nil || diags.Len() > 0 {
-		t.Fatalf("%v\n%s", err, diagnostics(t, set, diags))
-	}
-	work := t.TempDir()
-	objects, err := writeAssembly(work, true, pkgs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, work, "main.c", "long seven(void);\nlong seven_of_two(void);\nlong four(void) { return 4; }\nint main(void) { return seven() * 10 + seven_of_two(); }\n")
-	bin := filepath.Join(work, "app")
-	if err := RunCC(t.Context(), work, Compiler{Path: "clang"}, []string{"-arch", "x86_64", "-Wall", "-Werror", "-Wl,-fatal_warnings"}, append(objects, filepath.Join(work, "main.c")), bin, work); err != nil {
-		t.Fatal(err)
-	}
-	if why := hosttest.NoIntel(t); why != "" {
-		t.Skip("the program was linked and not run: " + why)
-	}
-	// The program is one of C, which needs no runtime of Varemara.
-	cmd := hosttest.Timed(t, 20, bin)
-	out, err := cmd.CombinedOutput()
-	if code := cmd.ProcessState.ExitCode(); code != 77 {
-		t.Errorf("the program ends with %d (%v), want 77\n%s", code, err, out)
+	for _, tt := range []struct{ target, arch string }{{"darwin/amd64", "x86_64"}, {"darwin/arm64", "arm64"}} {
+		t.Run(tt.target, func(t *testing.T) {
+			set, diags := source.NewSet(), &source.Diagnostics{}
+			pkgs, err := (&Config{Target: tt.target}).LoadProgram(dir, set, diags)
+			if err != nil || diags.Len() > 0 {
+				t.Fatalf("%v\n%s", err, diagnostics(t, set, diags))
+			}
+			work := t.TempDir()
+			objects, err := writeAssembly(work, true, pkgs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, work, "main.c", "long seven(void);\nlong seven_of_two(void);\nlong four(void);\nlong four(void) { return 4; }\nint main(void) { return (int)(seven() * 10 + seven_of_two()); }\n")
+			bin := filepath.Join(work, "app")
+			if err := RunCC(t.Context(), work, Compiler{Path: "clang"}, []string{"-arch", tt.arch, "-Wall", "-Werror", "-Wl,-fatal_warnings"}, append(objects, filepath.Join(work, "main.c")), bin, work); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tt.target == hostTarget():
+			case tt.arch == "arm64":
+				t.Skip("the program was linked and not run: a Mac with an Intel processor runs none for arm64")
+			default:
+				if why := hosttest.NoIntel(t); why != "" {
+					t.Skip("the program was linked and not run: " + why)
+				}
+			}
+			// The program is one of C, which needs no runtime of Varemara.
+			cmd := hosttest.Timed(t, 20, bin)
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != 77 {
+				t.Errorf("the program ends with %d (%v), want 77\n%s", code, err, out)
+			}
+		})
 	}
 }
 

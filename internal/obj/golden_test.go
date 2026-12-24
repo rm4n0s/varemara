@@ -61,12 +61,13 @@ func TestGolden(t *testing.T) {
 	noted := &Image{Text: append([]byte{0xcc}, exit42...), Entry: 1, ROData: append(bytes.Clone(note), 1, 2, 3), Notes: uint64(len(note)), Data: []byte{1}, BSS: 8192, Align: 4096}
 
 	files := map[string]func(*bytes.Buffer) error{
-		"object":     func(b *bytes.Buffer) error { return WriteObject(b, unit) },
-		"zeros":      func(b *bytes.Buffer) error { return WriteObject(b, zeros) },
-		"macho":      func(b *bytes.Buffer) error { return WriteMachO(b, machSample()) },
-		"far":        func(b *bytes.Buffer) error { return WriteObject(b, far) },
-		"executable": func(b *bytes.Buffer) error { return WriteExecutable(b, img, ExeOptions{}) },
-		"notes":      func(b *bytes.Buffer) error { return WriteExecutable(b, noted, ExeOptions{Base: 0x100000}) },
+		"object":      func(b *bytes.Buffer) error { return WriteObject(b, unit) },
+		"zeros":       func(b *bytes.Buffer) error { return WriteObject(b, zeros) },
+		"macho":       func(b *bytes.Buffer) error { return WriteMachO(b, machSample()) },
+		"macho-arm64": func(b *bytes.Buffer) error { return WriteMachO(b, machARM64Sample()) },
+		"far":         func(b *bytes.Buffer) error { return WriteObject(b, far) },
+		"executable":  func(b *bytes.Buffer) error { return WriteExecutable(b, img, ExeOptions{}) },
+		"notes":       func(b *bytes.Buffer) error { return WriteExecutable(b, noted, ExeOptions{Base: 0x100000}) },
 	}
 	for name, write := range files {
 		var b bytes.Buffer
