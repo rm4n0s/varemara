@@ -327,6 +327,19 @@ func TestErrors(t *testing.T) {
 		if err := os.Remove(gone); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := os.Getwd(); err == nil {
+			// macOS still gives a directory that was removed, but not one that
+			// the user may not read.
+			locked := filepath.Join(t.TempDir(), "locked")
+			if err := os.Mkdir(locked, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(locked)
+			shut(t, locked, 0)
+			if _, err := os.Getwd(); err == nil {
+				t.Skip("the system gives the directory of a process that was removed, and one that nobody may read")
+			}
+		}
 		_, err := run(t.Context(), []string{"-root", dir, "-work", "here", "-test", "true", "calc"}, &bytes.Buffer{}, &bytes.Buffer{})
 		if e, ok := errors.FromError(err); !ok || !e.HasRoute("run->runAll."+tagRootFailed) {
 			t.Errorf("unexpected error: %v", err)

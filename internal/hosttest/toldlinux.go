@@ -35,49 +35,25 @@ func ToldLinux(t *testing.T, markers []string, dirs ...string) {
 		t.Skip("this machine is linux/amd64: no test was skipped")
 	}
 	t.Parallel()
+	overlay := tellLinux(t, dirs)
 	var tests []string
-	work, replace := t.TempDir(), map[string]string{}
-	for _, dir := range dirs {
-		names, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range names {
-			src, err := os.ReadFile(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if dir == "." && strings.HasSuffix(name, "_test.go") {
-				found, err := testsThatCall(markers, src)
-				if err != nil {
-					t.Fatal(err)
-				}
-				tests = append(tests, found...)
-			}
-			text := onLinux(string(src))
-			if text == string(src) {
-				continue
-			}
-			abs, err := filepath.Abs(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			replace[abs] = filepath.Join(work, strconv.Itoa(len(replace))+".go")
-			if err := os.WriteFile(replace[abs], []byte(text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if len(tests) == 0 {
-		t.Fatalf("no test calls one of %v", markers)
-	}
-	list, err := json.Marshal(map[string]any{"Replace": replace})
+	names, err := filepath.Glob("*_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlay := filepath.Join(work, "overlay.json")
-	if err := os.WriteFile(overlay, list, 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range names {
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := testsThatCall(markers, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tests = append(tests, found...)
+	}
+	if len(tests) == 0 {
+		t.Fatalf("no test calls one of %v", markers)
 	}
 	cmd := exec.Command("timeout", "-k", "5", "600", "go", "test", "-overlay", overlay, "-count=1", "-timeout", "590s", "-v",
 		"-run", "^("+strings.Join(tests, "|")+")$", ".")
@@ -96,6 +72,62 @@ func ToldLinux(t *testing.T, markers []string, dirs ...string) {
 			t.Log(strings.TrimRight(line, "\n"))
 		}
 	}
+}
+
+// LinuxCompiler builds the compiler as one that is told that it runs on
+// linux/amd64, as ToldLinux does, and returns its path: on every machine it writes
+// programs for Linux natively, which must not be run elsewhere. The word root is
+// the directory of the module.
+func LinuxCompiler(t testing.TB, root string) string {
+	t.Helper()
+	overlay := tellLinux(t, []string{filepath.Join(root, "cmd/varemara"), filepath.Join(root, "internal/build")})
+	path := filepath.Join(t.TempDir(), "varemara")
+	cmd := exec.Command("go", "build", "-overlay", overlay, "-o", path, "./cmd/varemara")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build of the compiler: %v\n%s", err, out)
+	}
+	return path
+}
+
+// tellLinux writes copies of the Go files in the directories in which the machine
+// is linux/amd64, and returns the file that names them for the flag -overlay.
+func tellLinux(t testing.TB, dirs []string) string {
+	t.Helper()
+	work, replace := t.TempDir(), map[string]string{}
+	for _, dir := range dirs {
+		names, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			src, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := onLinux(string(src))
+			if text == string(src) {
+				continue
+			}
+			abs, err := filepath.Abs(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replace[abs] = filepath.Join(work, strconv.Itoa(len(replace))+".go")
+			if err := os.WriteFile(replace[abs], []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	list, err := json.Marshal(map[string]any{"Replace": replace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := filepath.Join(work, "overlay.json")
+	if err := os.WriteFile(overlay, list, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return overlay
 }
 
 // onLinux returns the source of a Go file with the machine that it runs on

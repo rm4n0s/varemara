@@ -172,7 +172,7 @@ var builtFiles = []struct {
 // uses of the other, and what nothing uses is not in strict C.
 // covers: VR-1580 VR-2082
 func TestBuiltProgram(t *testing.T) {
-	needCCs(t)
+	ccs := needCCs(t)
 	for _, f := range builtFiles {
 		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()
@@ -198,7 +198,7 @@ func TestBuiltProgram(t *testing.T) {
 			if err := os.WriteFile(src, out.Bytes(), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			for _, cc := range []string{"gcc", "clang"} {
+			for _, cc := range ccs {
 				args := append(append([]string{}, cgen.Flags(f.opts.StrictC || f.opts.Checked)...), "-O1", "-c", "-o", src+"."+cc+".o", src)
 				if f.opts.StrictC || f.opts.Checked {
 					args = append(args, cgen.StrictWarnings(true)...)
