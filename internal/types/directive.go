@@ -159,7 +159,7 @@ func (check *Checker) cName(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) 
 	switch words := strings.Fields(dir.Args); {
 	case len(words) > 1:
 		check.errorf(at, "//vare:%s takes one name, the name of the function in C; found %d", dir.Name, len(words))
-	case len(words) == 1 && !isCName(words[0]):
+	case len(words) == 1 && !isCName(words[0]) && (dir.Name != "extern" || !isLinkName(words[0])):
 		check.errorf(at, "//vare:%s %s: %s is not a name of C", dir.Name, words[0], words[0])
 	case len(words) == 1:
 		return words[0]
@@ -343,6 +343,13 @@ func isCName(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+// isLinkName reports whether s is the name of a function that a system has for
+// the linker alone: a name of C with a "$" in it, which does not stand first.
+// The headers of macOS give some functions such a name (SPEC §14.1).
+func isLinkName(s string) bool {
+	return !strings.HasPrefix(s, "$") && isCName(strings.ReplaceAll(s, "$", "_"))
 }
 
 // packageDirectives looks at the directives above the package clauses of

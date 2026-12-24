@@ -6,6 +6,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -442,7 +443,7 @@ func (g *generator) foreign() {
 			merged.Params = append(merged.Params, &lower.Local{Name: p.Name, Type: commonPointer(p.Type, f.Params[i].Type)})
 		}
 		merged.Result = commonPointer(first.Result, f.Result)
-		g.symbols[&merged] = f.Extern
+		g.symbols[&merged] = g.symbols[f]
 		g.externs[f.Extern] = &merged
 	}
 	g.opened()
@@ -491,7 +492,7 @@ func (g *generator) opened() {
 func (g *generator) foreignDecl(name string) string {
 	c := *g.externs[name]
 	c.Variadic = g.open[name]
-	g.symbols[&c] = name
+	g.symbols[&c] = g.symbols[g.externs[name]]
 	return g.signature(&c)
 }
 
@@ -525,6 +526,7 @@ const (
 	exceptionJump   = 13 // setjmp
 	exceptionNames  = 21 // more names of a variable
 	exceptionWord   = 17 // the address of a function as a pointer to an object
+	exceptionLink   = 22 // a function whose name for the linker is no name of C
 )
 
 // functionWord writes x, whose lowered type is from, as a value of the type to
@@ -695,10 +697,19 @@ func (g *generator) byteList(b []byte) string {
 }
 
 // foreignNames gives the functions and the constants of C their own names,
-// before anything else of the file gets one.
+// before anything else of the file gets one. A function of C with a "$" in its
+// name (SPEC §14.1), which C11 has in no name, gets one that starts like the
+// names of the compiler, so that nothing of the program has it.
 func (g *generator) foreignNames() {
+	spelled := map[string]string{} // the names in C of the ones with a "$"
 	for _, f := range g.prog.Funcs {
 		if name := f.Extern + f.Export; name != "" { // a function has one of the two
+			if strings.Contains(name, "$") {
+				if spelled[name] == "" {
+					spelled[name] = "vr_c" + strconv.Itoa(len(spelled)+1) + "_" + strings.ReplaceAll(name, "$", "_")
+				}
+				name = spelled[name]
+			}
 			g.symbols[f] = g.global.add0(name)
 		}
 	}
@@ -729,11 +740,15 @@ func (g *generator) foreignFunc(f *lower.Func) {
 		return
 	}
 	g.declared[f.Extern] = true
-	note := ""
-	if returnsTwice[f.Extern] {
+	link, note := "", ""
+	switch {
+	case returnsTwice[f.Extern]:
 		note = fmt.Sprintf(" /* E-%d */", exceptionJump)
+	case strings.Contains(f.Extern, "$"):
+		link = " __asm__(" + g.linkName(f.Extern) + ")"
+		note = fmt.Sprintf(" /* E-%d */", exceptionLink)
 	}
-	g.printf("%s%s;%s\n", g.comesBack(f), g.foreignDecl(f.Extern), note)
+	g.printf("%s%s%s;%s\n", g.comesBack(f), g.foreignDecl(f.Extern), link, note)
 }
 
 // returned writes call, whose C type is from, as a value of the type to.

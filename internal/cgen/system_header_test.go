@@ -174,6 +174,35 @@ func functionsOfC(t *testing.T, skip func(path string) bool) map[string]string {
 	return where
 }
 
+// inHeaders returns the functions of C by the names that a header has for them:
+// readdir for readdir$INODE64, which is its name for the linker (SPEC §14.1).
+func inHeaders(where map[string]string) map[string]string {
+	names := map[string]string{}
+	for name, path := range where {
+		name, _, _ = strings.Cut(name, "$")
+		names[name] = path
+	}
+	return names
+}
+
+// misnamed returns those of the functions of C that the library declares by
+// another name than the linker of macOS knows them by, each with that name: the
+// headers give a function the name in links, or the one that it has in C.
+func misnamed(where, links map[string]string) map[string]string {
+	wrong := map[string]string{}
+	for name := range where {
+		inC, _, _ := strings.Cut(name, "$")
+		link := links[inC]
+		if link == "" {
+			link = inC
+		}
+		if link != name && !slices.Contains(asInGo, name) {
+			wrong[name] = link
+		}
+	}
+	return wrong
+}
+
 // TestSystemFunctions: the oldest macOS that a program runs on has every
 // function of C that the library declares for it, but the ones of
 // waitsForDarwin. Neither the C compiler nor the linker says it: the C that this
@@ -193,7 +222,7 @@ func TestSystemFunctions(t *testing.T) {
 		t.Errorf("absent from macOS 12: %q, want %q", got, want)
 	}
 
-	where := functionsOfC(t, otherSystem.MatchString)
+	where := inHeaders(functionsOfC(t, otherSystem.MatchString))
 	for _, name := range absent(t, clang, "12.0", slices.Sorted(maps.Keys(where))) {
 		if !slices.Contains(waitsForDarwin, name) {
 			t.Errorf("%s: macOS 12 has no function %s", where[name], name)
@@ -218,9 +247,10 @@ func TestSystemNames(t *testing.T) {
 	for _, tt := range []struct {
 		arch, other string // for clang; and the end of the names of the files for the other processor
 		want        map[string]string
+		wrong       map[string]string
 	}{
-		{"arm64", "_amd64.vare", map[string]string{}},
-		{"x86_64", "_arm64.vare", map[string]string{"fstat": "fstat$INODE64"}},
+		{"arm64", "_amd64.vare", map[string]string{}, map[string]string{"close$OLD": "close", "fstat$INODE64": "fstat"}},
+		{"x86_64", "_arm64.vare", map[string]string{"fstat": "fstat$INODE64"}, map[string]string{"close$OLD": "close", "fstat": "fstat$INODE64"}},
 	} {
 		t.Run(tt.arch, func(t *testing.T) {
 			// The test sees a name of another kind, and none in a function without.
@@ -233,12 +263,16 @@ func TestSystemNames(t *testing.T) {
 				}
 				return otherSystem.MatchString(path) && !strings.HasSuffix(path, "_darwin_amd64.vare")
 			})
-			names := renamed(t, clang, tt.arch, slices.Sorted(maps.Keys(where)))
-			for _, name := range slices.Sorted(maps.Keys(names)) {
-				if slices.Contains(asInGo, name) {
-					continue
-				}
-				t.Errorf("%s: the function %s is %s for the linker", where[name], name, names[name])
+			wrong := misnamed(where, renamed(t, clang, tt.arch, slices.Sorted(maps.Keys(inHeaders(where)))))
+			for _, name := range slices.Sorted(maps.Keys(wrong)) {
+				t.Errorf("%s: the function %s is %s for the linker", where[name], name, wrong[name])
+			}
+
+			// A declaration may have the name for the linker, and no other one.
+			of := map[string]string{"close": "", "fstat": "", "fstat$INODE64": "", "close$OLD": "", "getgroups": ""}
+			got := misnamed(of, renamed(t, clang, tt.arch, slices.Sorted(maps.Keys(inHeaders(of)))))
+			if !maps.Equal(got, tt.wrong) {
+				t.Errorf("wrong names: %q, want %q", got, tt.wrong)
 			}
 		})
 	}

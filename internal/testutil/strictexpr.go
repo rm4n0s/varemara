@@ -328,6 +328,9 @@ func (r *typeReader) external() {
 			r.fn = ""
 			return
 		}
+		if t.kind == cFunction && r.accept("__asm__") {
+			r.skipGroup() // its name for the linker, which is an exception (CheckPlain)
+		}
 		r.start(t)
 		if !r.accept(",") {
 			break

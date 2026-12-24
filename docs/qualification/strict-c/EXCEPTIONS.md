@@ -219,3 +219,7 @@ The C of the checked mode (SPEC §22.4) has everything that the lowered form has
 ### E-21: SC-1, exceptionNames
 
 The counters of a freestanding program that is built with `-cover`, the table of their places and the mode have names that a debugger or an emulator finds in the object file: `vr_cover_start`, `vr_cover_end`, `vr_cover_table`, `vr_cover_mode` (SPEC §22.3). Two of them are names of one variable, for its first byte and for the place behind its last one. In C11 an address behind an object has no name, and a variable has one. So the C has a line of assembly for each, `.set`, which makes a name and no instruction. No other program has such a line.
+
+### E-22: SC-1, foreignFunc
+
+A system may have a function under a name for the linker that is no name of C: the headers of macOS give `readdir` the name `readdir$INODE64` on an Intel processor, since the function called `readdir` there is one for old programs (SPEC §14.1). C11 has no `$` in a name and no way to say another one for the linker. gcc and clang have `__asm__` behind a prototype, which makes a name and no instruction. No function without a `$` has it.

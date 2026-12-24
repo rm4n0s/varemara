@@ -33,6 +33,12 @@ func open(h handle) code
 //vare:extern
 func abort()
 
+//vare:extern readdir$INODE64
+func readdir(dir unsafe.Pointer) unsafe.Pointer
+
+//vare:extern a$b$
+func dollars()
+
 // What is not.
 
 func missing() // ERROR "missing function body (a function without a body needs //vare:extern)"
@@ -48,6 +54,12 @@ func badName() // ERROR "//vare:extern 9lives: 9lives is not a name of C"
 
 //vare:extern a-b
 func dash() // ERROR "//vare:extern a-b: a-b is not a name of C"
+
+//vare:extern $first
+func dollarFirst() // ERROR "//vare:extern $first: $first is not a name of C"
+
+//vare:extern a$b-c
+func dollarDash() // ERROR "//vare:extern a$b-c: a$b-c is not a name of C"
 
 //vare:extern
 func byValue(p point) // ERROR "a parameter of the //vare:extern function byValue has the struct type point: a struct is given to C by a pointer to it (SPEC P23)"

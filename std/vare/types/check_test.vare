@@ -2058,6 +2058,11 @@ func TestCDirectives(t *testing.T) {
 			t.Errorf("isCName(%q) = %v", text, got)
 		}
 	}
+	for text, want := range map[string]bool{"a$B": true, "a$b$c": true, "a$": true, "a": true, "$a": false, "$": false, "a$-": false, "": false} {
+		if got := isLinkName(text); got != want {
+			t.Errorf("isLinkName(%q) = %v", text, got)
+		}
+	}
 	for _, tt := range []struct {
 		t    Type
 		want bool

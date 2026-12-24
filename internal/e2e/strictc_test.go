@@ -190,7 +190,7 @@ func externsOf(src string) map[string]bool {
 	return names
 }
 
-var externLine = regexp.MustCompile(`(?m)^//vare:extern *(\w*)\n(?://.*\n)*func (\w+)`)
+var externLine = regexp.MustCompile(`(?m)^//vare:extern *([\w$]*)\n(?://.*\n)*func (\w+)`)
 
 // writtenC has the files of C that the backend writes. What else -keep leaves
 // belongs to the program or to the C that it uses (SPEC §14.2).

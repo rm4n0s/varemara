@@ -23,7 +23,7 @@ The checker of Varemara: the names of a program and the types of its expressions
 | `constraint.go` | 97 | `constraint.vare` | 42.7 part B (done: `needsComparable` in 42.5 part A, the methods of the Checker in 42.7) |
 | `context.go` | 120 | `context.vare` | part B (done) |
 | `decl.go` | 694 | `decl.vare` | part B (done) |
-| `directive.go` | 278 | `directive.vare` | 42.7 part A (done: `directive`, `notExported`, `isCValue`, `isCName`, `packageDirectives` in 42.5 part B; `cpuDecl`, `externDecl`, `exportDecl`, `callerDecl`, `funcAddr` and `CPUFeatures` in 42.7) |
+| `directive.go` | 278 | `directive.vare` | 42.7 part A (done: `directive`, `notExported`, `isCValue`, `isCName`, `isLinkName`, `packageDirectives` in 42.5 part B; `cpuDecl`, `externDecl`, `exportDecl`, `callerDecl`, `funcAddr` and `CPUFeatures` in 42.7) |
 | `doc.go` | 3 | `doc.vare` | done |
 | `dynamic.go` | 200 | `dynamic.vare` | 42.6 part A (done) |
 | `embed.go` | 140 | `embed.vare` | 42.6 part A (done; the rest of the file, with `embeddedField` and `promotedName`, was 42.7's in the table of part B) |
