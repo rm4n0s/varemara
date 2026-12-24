@@ -160,6 +160,35 @@ int main(void) {
 	}
 }
 
+// TestWriteMachOLimit writes a file as long as the limit, and refuses one that is a
+// byte longer. The limit of WriteMachO is 4 GB, which no test writes.
+func TestWriteMachOLimit(t *testing.T) {
+	var whole bytes.Buffer
+	if err := WriteMachO(&whole, machSample()); err != nil {
+		t.Fatal(err)
+	}
+	size := uint64(whole.Len())
+	var b bytes.Buffer
+	if err := writeMachOWithin(&b, machSample(), size); err != nil || !bytes.Equal(b.Bytes(), whole.Bytes()) {
+		t.Errorf("a file of %d bytes, which is the limit: %d bytes, %v", size, b.Len(), err)
+	}
+	b.Reset()
+	err := writeMachOWithin(&b, machSample(), size-1)
+	appErr, ok := errors.FromError(err)
+	if !ok {
+		t.Fatalf("expected *errors.Error, got %T", err)
+	}
+	if !appErr.HasRoute("writeMachOWithin.NotInMachO") {
+		t.Errorf("unexpected failure path: %s", appErr.Route())
+	}
+	if appErr.Metadata["size"] != size {
+		t.Errorf("metadata %v, want the size %d", appErr.Metadata, size)
+	}
+	if b.Len() > 0 {
+		t.Errorf("%d bytes were written", b.Len())
+	}
+}
+
 // TestWriteMachOErrors has units that cannot be an object file for macOS, and a
 // writer that fails.
 func TestWriteMachOErrors(t *testing.T) {
@@ -186,7 +215,7 @@ func TestWriteMachOErrors(t *testing.T) {
 			if !ok {
 				t.Fatalf("expected *errors.Error, got %T", err)
 			}
-			if !appErr.HasRoute("WriteMachO.NotInMachO") {
+			if !appErr.HasRoute("WriteMachO->writeMachOWithin.NotInMachO") {
 				t.Errorf("unexpected failure path: %s", appErr.Route())
 			}
 			if tt.key != "" && appErr.Metadata[tt.key] != tt.value {
@@ -202,7 +231,7 @@ func TestWriteMachOErrors(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *errors.Error, got %T", err)
 	}
-	if !appErr.HasRoute("WriteMachO.ObjectWriteFailed") {
+	if !appErr.HasRoute("WriteMachO->writeMachOWithin.ObjectWriteFailed") {
 		t.Errorf("unexpected failure path: %s", appErr.Route())
 	}
 }
