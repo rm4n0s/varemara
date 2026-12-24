@@ -168,7 +168,7 @@ func TestKernelNumbers(t *testing.T) {
 	if out, err := exec.Command(cc, "-o", program, src).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	out, err := exec.Command(program).Output()
+	out, err := hosttest.Timed(t, 20, program).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
