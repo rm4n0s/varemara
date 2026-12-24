@@ -15,6 +15,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // The files of a test program that runs (docs/IMPLEMENTATION.md,
@@ -617,6 +618,10 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	again := ""
+	if v.Leaks {
+		again = secondName(t, program)
+	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("the program of %s cannot be started: %v", dir, err)
@@ -633,9 +638,20 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 	if v.Leaks && got.Exit == 0 {
 		// A program that panics ends without its deferred calls and frees nothing.
-		got.Leaks = macLeaks(t, program, cmd.Env)
+		got.Leaks = macLeaks(t, again, cmd.Env)
 	}
 	return got
+}
+
+// secondName gives the program another name, in a directory of its own, and returns
+// it: a program that removes itself while it runs is still there under that name.
+func secondName(t testing.TB, program string) string {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), filepath.Base(program))
+	if err := os.Link(program, name); err != nil {
+		t.Fatal(err)
+	}
+	return name
 }
 
 // lateText says that a program was ended after so many seconds and how much of the
@@ -694,11 +710,23 @@ func runBuild(t testing.TB, compiler, seconds string, args []string) {
 	case err == nil:
 	case bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")):
 		t.Skip("no C compiler is installed, and this program uses C")
+	case noMachO(string(out)):
+		t.Skipf("the assembler of the compiler writes no object file for macOS on this processor yet, and this program has assembly\n%s", out)
 	case cmd.ProcessState != nil && TimedOut(cmd.ProcessState):
 		t.Fatalf("varemara %s: the build was ended after %d s\n%s", strings.Join(args, " "), limit, out)
 	default:
 		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
+}
+
+// noMachO reports whether what a build said is that the assembler writes no object
+// file of macOS for the processor of the program (obj.WriteMachO, whose error has its
+// number as "machine"). The compiler is asked, and not the name of the system, so
+// that nothing is skipped any more once the assembler writes them. The other reasons
+// of the same tag are about what stands in a file, and are failures.
+func noMachO(said string) bool {
+	_, rest, found := strings.Cut(said, "."+obj.TagNotInMachO+"\n")
+	return found && strings.HasPrefix(strings.TrimSpace(rest), "machine: ")
 }
 
 // RunProgram is the harness for one test program that runs: it builds

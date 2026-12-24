@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/errors"
+
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // TestCompare checks what the harness reports for a run that is not the
@@ -287,6 +290,55 @@ func TestBuildAndRunWithoutCC(t *testing.T) {
 	})
 	if !skipped {
 		t.Error("the test of the program is not skipped")
+	}
+}
+
+// TestNoMachO: only the error of the assembler for a processor whose object files for
+// macOS it does not write is one, and not what is wrong with a file.
+func TestNoMachO(t *testing.T) {
+	said := func(meta string) string {
+		return "varemara: no object file\n  route: dispatch->Build->WriteMachO." + obj.TagNotInMachO + "\n  " + meta + "\n"
+	}
+	for _, tt := range []struct {
+		name, said string
+		want       bool
+	}{
+		{"another processor", said("machine: 1"), true},
+		{"too many sections", said("sections: 256"), false},
+		{"a reference", said("symbol: machine: 1"), false},
+		{"another error", "varemara: no\n  route: dispatch->Build.AsmFailed\n  machine: 1\n", false},
+		{"nothing", "", false},
+	} {
+		if got := noMachO(tt.said); got != tt.want {
+			t.Errorf("%s: %t, want %t", tt.name, got, tt.want)
+		}
+	}
+	// The assembler itself says it in this way.
+	var out bytes.Buffer
+	err := obj.WriteMachO(&out, &obj.Unit{Machine: obj.ARM64})
+	appErr, ok := errors.FromError(err)
+	if err == nil {
+		return // it writes them: the case is for nothing any more
+	}
+	if !ok || appErr.Tag != obj.TagNotInMachO || appErr.Metadata["machine"] == nil {
+		t.Errorf("the assembler says %v for arm64", err)
+	}
+}
+
+// TestSecondName: a program that removes itself runs once more under its second name.
+func TestSecondName(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "program")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nrm \"$0\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	again := secondName(t, program)
+	for _, name := range []string{program, again} {
+		if out, err := exec.Command(name).CombinedOutput(); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+		if _, err := os.Stat(name); err == nil {
+			t.Errorf("%s did not remove itself: the test shows nothing", name)
+		}
 	}
 }
 

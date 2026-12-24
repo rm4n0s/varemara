@@ -528,7 +528,7 @@ func Build(opts Options) (*Result, error) {
 		flags = append(flags, cpuFlags(opts.CPU, target.Processor, isMac(target))...)
 	}
 	if rules != "" || opts.asksStack() {
-		flags = append(flags, stackFlags(cc, true)...)
+		flags = append(flags, stackFlags(cc, bindFlag(target))...)
 	}
 	if crypto && !apart {
 		flags = cryptoFlags(flags)
