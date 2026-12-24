@@ -8144,3 +8144,11 @@ A type had no largest size. The size of `[1 << 62]int` wrapped around to 0, so `
 **What it costs.** With an allocator other than an arena as `context.temp`, a program that calls such functions through `reflect` has to empty it, or loses the size of each value.
 
 **If you choose otherwise.** `scratchList.box` in `std/reflect/call.vare`: the copy could go into `a` with the results, and `FreeResults` would have to know of it.
+
+## 1731. How deeply the templates of a set may nest for `html/template` (2026-12-24, the review of M30)
+
+**The question.** Before a set is executed the first time, the escaper walks through its templates, and into each template where it is called. Nothing counted how deeply: six templates of 500 nested `{{if}}` each, which call one another, ended the program with the end of the stack (natively at about 2900 levels, through gcc between 2500 and 3000, through clang between 1500 and 2000). The parser counts only inside one template (1000 levels), and the count of an execution (3000 nodes) comes later. Go walks on until its stack has a gigabyte.
+
+**What I chose.** The escaper refuses more than 500 nodes inside one another with its own error, code `ErrOutputContext`, text `exceeded maximum template depth (500)`. A template that is called counts as three: about 160 templates may call one another in a row. The number is a third of the weakest build that I measured, since a sanitizer makes the frames larger. A template with 501 to 1000 nested `{{if}}`, which `text/template` takes, is refused by `html/template` now, where it worked before.
+
+**If you choose otherwise.** `maxEscapeDepth` and `templateDepth` in `std/html/template/escape.vare`, `TestEscapeDepth`, and the row in `PORT.md`.
