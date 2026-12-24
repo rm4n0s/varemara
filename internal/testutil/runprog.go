@@ -89,13 +89,12 @@ func Variants(t testing.TB) []Variant {
 	// clang first: its thread sanitizer is part of the compiler, the one
 	// of gcc is a library that is often not installed.
 	for _, cc := range slices.Backward(host.ccs) {
-		if runsThreadSanitizer(t, cc) {
+		why := noThreadSanitizer(t, cc)
+		if why == "" {
 			host.threads = cc
 			break
 		}
-	}
-	if len(host.ccs) > 0 && host.threads == "" {
-		t.Logf("no C compiler here builds a program that runs with -fsanitize=thread: the programs with threads are not run under the thread sanitizer")
+		t.Logf("%s: the programs with threads are not run under its thread sanitizer", why)
 	}
 	return host.variants()
 }
@@ -180,22 +179,41 @@ func (v Variant) For(dir string) bool {
 	return (!v.Threads || has(tsanFile)) && (!v.Vectors || has(simdFile)) && (!native || !has(skipNativeFile))
 }
 
-// runsThreadSanitizer reports whether the C compiler cc builds a program
-// with the thread sanitizer and whether that program runs: on some
-// systems the sanitizer cannot place its memory and ends the program
-// before main.
-func runsThreadSanitizer(t testing.TB, cc string) bool {
+// noThreadSanitizer says why no program runs under the thread sanitizer of the C
+// compiler cc, or returns "" when one does: the compiler may have no library for
+// it, and on some systems the sanitizer cannot place its memory and ends the
+// program before main. A machine without the command timeout, which every
+// program of the tests runs under and which older versions of macOS lack, is
+// told that, and not that its sanitizer does not work.
+func noThreadSanitizer(t testing.TB, cc string) string {
 	t.Helper()
+	timeout, err := exec.LookPath("timeout")
+	if err != nil {
+		return "the command timeout, which the tests run a program with, is not installed, so that " + cc + " was not asked for a program with -fsanitize=thread"
+	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "probe.c")
 	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	program := filepath.Join(dir, "probe")
-	if err := exec.Command(cc, "-fsanitize=thread", "-pthread", "-o", program, src).Run(); err != nil {
-		return false
+	if out, err := exec.Command(cc, "-fsanitize=thread", "-pthread", "-o", program, src).CombinedOutput(); err != nil {
+		return cc + " builds no program with -fsanitize=thread (" + failure(err, out) + ")"
 	}
-	return exec.Command("timeout", "-k", "5", "30", program).Run() == nil
+	if out, err := exec.Command(timeout, "-k", "5", "30", program).CombinedOutput(); err != nil {
+		return "a program that " + cc + " built with -fsanitize=thread does not run (" + failure(err, out) + ")"
+	}
+	return ""
+}
+
+// failure returns how a command failed: its error and the first line of what it
+// said.
+func failure(err error, said []byte) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(string(said)), "\n")
+	if first == "" {
+		return err.Error()
+	}
+	return err.Error() + ": " + first
 }
 
 // BuildCompiler builds the command varemara into a temporary directory

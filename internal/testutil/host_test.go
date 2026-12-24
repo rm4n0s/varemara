@@ -103,6 +103,43 @@ func TestCCs(t *testing.T) {
 	}
 }
 
+// TestNoThreadSanitizer: why no program runs under the thread sanitizer of a C
+// compiler is said as it is, also where the command timeout is what is missing.
+func TestNoThreadSanitizer(t *testing.T) {
+	const timeout = "#!/bin/sh\nshift 3\nexec \"$@\"\n"
+	// A C compiler that writes the program given to the path behind -o.
+	writes := func(program string) string {
+		return "#!/bin/sh\nprintf '#!/bin/sh\\n" + program + "\\n' > \"$4\"\n/bin/chmod +x \"$4\"\n"
+	}
+	for _, tt := range []struct{ name, cc, timeout, want string }{
+		{"it works", writes("exit 0"), timeout, ""},
+		{"no library", "#!/bin/sh\necho 'cannot find -ltsan' >&2\necho more >&2\nexit 1\n", timeout,
+			"clang builds no program with -fsanitize=thread (exit status 1: cannot find -ltsan)"},
+		{"no place for its memory", writes("echo FATAL: ThreadSanitizer; exit 66"), timeout,
+			"a program that clang built with -fsanitize=thread does not run (exit status 66: FATAL: ThreadSanitizer)"},
+		{"it says nothing", writes("exit 1"), timeout,
+			"a program that clang built with -fsanitize=thread does not run (exit status 1)"},
+		{"no timeout", writes("exit 0"), "",
+			"the command timeout, which the tests run a program with, is not installed, so that clang was not asked for a program with -fsanitize=thread"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, script := range map[string]string{"clang": tt.cc, "timeout": tt.timeout} {
+				if script == "" {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", dir)
+			if got := noThreadSanitizer(t, "clang"); got != tt.want {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestVariantNames: which variants a machine has, in their order, without
 // asking this one.
 func TestVariantNames(t *testing.T) {
