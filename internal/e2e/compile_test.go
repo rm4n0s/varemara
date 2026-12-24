@@ -210,18 +210,16 @@ func compileTests(t *testing.T, compiler, cc, dir string, flags ...string) {
 	}
 }
 
-// TestCompilesOthers is TestCompilesVariants for the programs and the packages
-// that other tests of this package build, and that are skipped where no program
-// can be linked: those of the address sanitizer, of the debuggers, of the heap
-// that says no, of the evidence and of the fuzzer. The programs are written as
-// strict C too, and the packages with evidence.
-func TestCompilesOthers(t *testing.T) {
-	cc := noLinkCC(t, "the test that each belongs to")
-	variants := append(testutil.Variants(t), testutil.StrictVariants(t)...)
-	compiler := testutil.BuildCompiler(t)
-	programs, packages := 0, 0
-	for _, root := range []string{"asan", "debug", "e2e", "coverage", "fuzzrun"} {
-		root = filepath.Join("../../testdata", root)
+// otherPrograms returns the directories of the programs, and of the packages with
+// tests, that other tests of this package and the scripts build, by their names
+// in a test: those of the address sanitizer, of the debuggers, of the heap that
+// says no, of the evidence, of the fuzzer, of the benchmarks and of the recording
+// of TLS.
+func otherPrograms(t *testing.T) (programs, packages map[string]string) {
+	t.Helper()
+	programs, packages = map[string]string{}, map[string]string{}
+	for _, root := range []string{"../../testdata/asan", "../../testdata/debug", "../../testdata/e2e", "../../testdata/coverage", "../../testdata/fuzzrun", "../../testdata/bench", "testdata"} {
+		before := len(programs) + len(packages)
 		err := filepath.WalkDir(root, func(dir string, d os.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
 				return err
@@ -230,44 +228,54 @@ func TestCompilesOthers(t *testing.T) {
 			if err != nil || len(sources) == 0 {
 				return err
 			}
-			name, err := filepath.Rel("../../testdata", dir)
-			if err != nil {
-				return err
+			name := strings.TrimPrefix(filepath.ToSlash(dir), "../../testdata/")
+			switch {
+			case slices.ContainsFunc(sources, func(s string) bool { return strings.HasSuffix(s, "_test.vare") }):
+				packages[name] = dir
+			case slices.ContainsFunc(sources, func(s string) bool { return strings.Contains(string(readFile(t, s)), "\nfunc main()") }):
+				programs[name] = dir
 			}
-			if slices.ContainsFunc(sources, func(s string) bool { return strings.HasSuffix(s, "_test.vare") }) {
-				packages++
-				for way, flags := range map[string][]string{
-					"evidence": {"-evidence", filepath.Join(t.TempDir(), "tests.evidence")},
-					"sanitize": {"-sanitize"},
-				} {
-					t.Run(name+"/"+way, func(t *testing.T) {
-						t.Parallel()
-						compileTests(t, compiler, cc, dir, flags...)
-					})
-				}
-				return nil
-			}
-			if !slices.ContainsFunc(sources, func(s string) bool { return strings.Contains(string(readFile(t, s)), "\nfunc main()") }) {
-				return nil // a package that others import
-			}
-			programs++
-			for _, v := range variants {
-				if v.Native || !v.Threads && !v.For(dir) {
-					continue
-				}
-				t.Run(name+"/"+v.Name, func(t *testing.T) {
-					t.Parallel()
-					compileProgram(t, compiler, cc, dir, v.Flags...)
-				})
-			}
-			return nil
+			return nil // what is neither is a package that others import
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
+		if len(programs)+len(packages) == before {
+			t.Errorf("%s has no program and no package with tests", root)
+		}
 	}
-	if programs == 0 || packages == 0 {
-		t.Errorf("%d programs and %d packages were found", programs, packages)
+	return programs, packages
+}
+
+// TestCompilesOthers is TestCompilesVariants for otherPrograms, whose tests are
+// skipped where no program can be linked. The programs are written as strict C
+// too, and the packages with evidence.
+func TestCompilesOthers(t *testing.T) {
+	cc := noLinkCC(t, "the test that each belongs to")
+	variants := append(testutil.Variants(t), testutil.StrictVariants(t)...)
+	programs, packages := otherPrograms(t)
+	compiler := testutil.BuildCompiler(t)
+	for _, name := range slices.Sorted(maps.Keys(packages)) {
+		for way, flags := range map[string][]string{
+			"evidence": {"-evidence", filepath.Join(t.TempDir(), "tests.evidence")},
+			"sanitize": {"-sanitize"},
+		} {
+			t.Run(name+"/"+way, func(t *testing.T) {
+				t.Parallel()
+				compileTests(t, compiler, cc, packages[name], flags...)
+			})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(programs)) {
+		for _, v := range variants {
+			if v.Native || !v.Threads && !v.For(programs[name]) {
+				continue
+			}
+			t.Run(name+"/"+v.Name, func(t *testing.T) {
+				t.Parallel()
+				compileProgram(t, compiler, cc, programs[name], v.Flags...)
+			})
+		}
 	}
 }
 

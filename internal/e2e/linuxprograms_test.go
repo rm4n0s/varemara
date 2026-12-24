@@ -73,6 +73,21 @@ func TestLinuxVariants(t *testing.T) {
 	}
 }
 
+// TestLinuxOthers is TestLinuxPrograms for the programs of otherPrograms.
+func TestLinuxOthers(t *testing.T) {
+	if testutil.Native() {
+		t.Skip("this machine runs the programs that the native backend writes: the test that each belongs to builds it")
+	}
+	programs, _ := otherPrograms(t)
+	compiler := testutil.BuildLinuxCompiler(t)
+	for _, name := range slices.Sorted(maps.Keys(programs)) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			buildLinuxTwice(t, compiler, programs[name])
+		})
+	}
+}
+
 // TestLinuxTests is TestLinuxPrograms for the packages that TestVaremaraTests
 // runs: "varemara test" writes the program of the tests of each natively, and
 // this machine then cannot start it.
