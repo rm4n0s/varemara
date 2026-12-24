@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -321,6 +322,9 @@ func TestEvidenceQuick(t *testing.T) {
 	}
 	if !strings.Contains(string(tools), "\n"+hidden+": not installed\n") || !regexp.MustCompile(`(?m)^go: go version go1\.`).Match(tools) {
 		t.Errorf("TOOLS.txt:\n%s", tools)
+	}
+	if runtime.GOOS == "darwin" && bytes.Contains(tools, []byte(":  (")) {
+		t.Errorf("a tool of this Mac stands in TOOLS.txt without its version:\n%s", tools)
 	}
 	if t.Failed() {
 		t.Logf("the script prints:\n%s\nthe summary:\n%s", printed, summary)

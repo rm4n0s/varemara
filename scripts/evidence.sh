@@ -99,6 +99,11 @@ TABLE
 
 set -uo pipefail
 . "$(dirname "$0")/portable.sh"
+# Xcode has LLVM's objdump, but not in the path. Behind the rest, so nothing else changes.
+if ! on_linux && ! command -v llvm-objdump >/dev/null && tool=$(xcrun -f llvm-objdump 2>/dev/null); then
+	PATH=$PATH:$(dirname "$tool")
+	export PATH
+fi
 usage() {
 	sed -n '5s/^#  *//p' "$0" >&2
 	exit 2
@@ -251,6 +256,11 @@ private() {
 	tool go go version
 	if [ -n "$GO2" ]; then GOTOOLCHAIN=local tool 'second go' "$GO2" version; else echo "second go: not installed"; fi
 	for name in golangci-lint gcc clang clang-tidy as ld objdump llvm-mc llvm-objdump z3 gdb lldb qemu-system-x86_64 qemu-aarch64-static systemd-run git bash; do
+		if [ "$name" = ld ] && ! on_linux; then
+			# Apple's linker refuses --version, and has a number without a point.
+			echo "ld: $(ld -v 2>&1 | sed -n '1s/.*PROJECT://p') ($(command -v ld))"
+			continue
+		fi
 		tool "$name" "$name" --version
 	done
 } >"$out/TOOLS.txt"
