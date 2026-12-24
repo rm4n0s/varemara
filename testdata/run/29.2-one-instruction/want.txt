@@ -1,0 +1,12 @@
+Sqrt 1040 compared, 0 different
+Len 1040 compared, 0 different
+Zeros 1560 compared, 0 different
+Add 270400 compared, 0 different
+Sub 270400 compared, 0 different
+Mul 135200 compared, 0 different
+1.4142135623730951 NaN -Inf 2.2227587494850775e-162 1.3407807929942596e+154
+atomic int32 2080 compared, 0 different
+atomic uint32 2080 compared, 0 different
+atomic int64 2080 compared, 0 different
+atomic uint64 2080 compared, 0 different
+atomic uintptr 2080 compared, 0 different

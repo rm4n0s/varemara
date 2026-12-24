@@ -433,12 +433,14 @@ func StrictHelpers(names ...string) string {
 			}
 		}
 	}
+	return helperText(slices.DeleteFunc(all, func(f strictFunction) bool { return !needed[f.name] }))
+}
+
+// helperText writes helper functions, with a comment before each group.
+func helperText(list []strictFunction) string {
 	var b strings.Builder
 	said := ""
-	for _, f := range all {
-		if !needed[f.name] {
-			continue
-		}
+	for _, f := range list {
 		if f.note != "" && f.note != said {
 			open, end := "/* ", " */"
 			if strings.Contains(f.note, "\n") {

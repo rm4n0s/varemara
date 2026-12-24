@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# mutants.sh: how many changes of the code of a package of the compiler the tests
+# notice (SPEC §22.7).
+#
+#   scripts/mutants.sh <package> [-sample N] [-record] [-again] [-jobs N] [-memory GB]
+#
+# The package is internal/native (with the packages below it), internal/asm,
+# internal/obj (with those below it) or internal/cgen. cmd/mutants changes one place
+# at a time, and the tests of a change are those of the package and then the thirty
+# test programs that cmd/mutants/programs.txt lists, natively, or through gcc for the
+# C backend, also as strict C and in the checked mode. A mutant is killed when one of
+# them fails.
+#
+# -sample N takes every N-th change. -record writes the numbers and the floor into
+# docs/qualification/MUTATION.md. The verdicts are kept in <git dir>/mutants, so a run
+# that was stopped goes on where it was; -again runs those that are alive again, after
+# a test was written. The ones that are alive are listed in <package>.alive there.
+#
+# -jobs says how many run at once (a quarter of the processors when it is left out),
+# each with -memory gigabytes at most (3; 0 for no limit, which a machine without
+# systemd-run needs). A whole package takes hours.
+#
+# The exit code is 1 when the share of the killed ones is below the floor of
+# MUTATION.md, and 2 when the run could not be made.
+set -euo pipefail
+
+usage() {
+	sed -n '5s/^#  *//p' "$0" >&2
+	exit 2
+}
+
+[ $# -ge 1 ] || usage
+package=${1%/}
+shift
+flags=()
+jobs=$(($(nproc) / 4))
+memory=3
+sample=
+while [ $# -gt 0 ]; do
+	case $1 in
+	-record | -again)
+		flags+=("$1")
+		shift
+		;;
+	-sample | -jobs | -memory)
+		[ $# -ge 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
+		case $1 in
+		-sample)
+			flags+=("$1" "$2")
+			sample=-sample # with verdicts of its own
+			;;
+		-jobs) jobs=$2 ;;
+		-memory) memory=$2 ;;
+		esac
+		shift 2
+		;;
+	*) usage ;;
+	esac
+done
+[ "$jobs" -gt 0 ] || jobs=1
+
+below=
+quick=
+variants='native|native-checked'
+case $package in
+internal/native) below=/... quick=1 ;;
+internal/obj) below=/... ;;
+internal/asm) ;;
+internal/cgen) quick=1 variants='gcc|gcc-strict|gcc-checked' ;;
+*) usage ;;
+esac
+
+cd "$(dirname "$0")/.."
+name=${package//\//-}$sample
+kept=$(git rev-parse --path-format=absolute --git-common-dir)/mutants
+mkdir -p "$kept"
+# On the disk, with a cache of Go's own: thousands of builds are not for the cache of
+# the user, and a test that is ended leaves its files.
+work=$(mktemp -d "$kept/work.XXXXXX")
+trap 'chmod -R u+w "$work" && rm -rf "$work"' EXIT
+mkdir "$work/tmp" "$work/copies"
+
+programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|')
+# Most changes fail a test that takes a second, so the tests run with -short first. A
+# comparison of the encoder with the tools of others is left out: the golden files have
+# the bytes of every form, which were compared with them.
+if [ -n "$quick" ]; then
+	# Most changes of the code generator show in the listings, which one package has.
+	[ "$package" != internal/native ] ||
+		echo "go test -vet=off -count=1 -run '^TestListing\$' ./internal/native/amd64 &&" >"$work/test.sh"
+	echo "go test -vet=off -short -failfast -count=1 -timeout 0 ./$package$below &&" >>"$work/test.sh"
+fi
+cat >>"$work/test.sh" <<X
+go test -vet=off -failfast -count=1 -timeout 0 -skip '^(TestAllGNU|TestAllLLVM|TestAllReadBack|TestAgainstGNU.*)\$' ./$package$below &&
+go test -vet=off -failfast -count=1 -timeout 0 -parallel 4 -run '^TestRun\$/^programs\$/^($programs)\$/^($variants)\$' ./internal/e2e
+X
+test="sh '$work/test.sh'"
+if [ "$memory" -gt 0 ]; then
+	if ! systemd-run --user --scope --quiet --collect -p MemoryMax=64M true 2>/dev/null; then
+		echo "mutants.sh: systemd-run cannot limit the memory of a command here: -memory 0 runs without a limit" >&2
+		exit 2
+	fi
+	test="exec systemd-run --user --scope --quiet --collect -p MemoryMax=${memory}G -p MemorySwapMax=0 -p OOMPolicy=kill -- $test"
+fi
+
+go build -o "$work/mutants" ./cmd/mutants
+commit=$(git rev-parse --short=8 HEAD)
+[ -z "$(git status --porcelain -- "$package")" ] || commit="$commit and changes"
+code=0
+TMPDIR="$work/tmp" GOCACHE="$work/cache" "$work/mutants" -test "$test" -work "$work/copies" -jobs "$jobs" \
+	-table docs/qualification/MUTATION.md -commit "$commit" -log "$kept/$name.log" -alive "$kept/$name.alive" \
+	"${flags[@]}" "$package$below" || code=$?
+[ "$code" -eq 2 ] || echo "the ones that are alive: $kept/$name.alive" >&2
+exit "$code"

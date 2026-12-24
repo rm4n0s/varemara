@@ -68,6 +68,15 @@ func CCFlags(cc, mode string) []string {
 	return ccFlags(cc, mode, mode == ModePlain || mode == "", false)
 }
 
+// ccFlags returns the flags for the C that the options ask for.
+func (o Options) ccFlags(cc, mode string, debug bool) []string {
+	flags := ccFlags(cc, mode, debug, o.StrictC)
+	if o.Checked {
+		flags = append(flags, cgen.CheckedWarnings()...)
+	}
+	return flags
+}
+
 // ccFlags is CCFlags for a build with or without debug information (SPEC
 // §25.5): the flag -g, with the lines of the Varemara source that the
 // directives #line give. A sanitizer needs the lines for its reports, so a

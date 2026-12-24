@@ -10,6 +10,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/token"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -29,6 +30,11 @@ type Package struct {
 // Options change what the lowering writes.
 type Options struct {
 	NoBoundsCheck bool // leave out the checks of indexes and of slice bounds (SPEC §11.5)
+
+	// Rules is the table of the rewrite rules (SPEC §22.6). With one that is off
+	// every check and every operation of the source is in the program, also where a
+	// constant decides it.
+	Rules rewrite.Table
 
 	// Files is how the program names its own files, in the trace of an
 	// error (SPEC §9.3), by the name each has in the set: the import

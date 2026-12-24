@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 )
 
 // direct returns the address of a place that needs no instruction: a
@@ -17,14 +18,11 @@ func (g *Gen) direct(p lower.Place) (Mem, bool) {
 		return MemSym(g.syms.Symbol(p.Global), 0), true
 	case *lower.FieldOf:
 		m, ok := g.direct(p.X)
-		if ok {
-			m.Disp += int32(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
-		}
-		return m, ok
+		return m.near(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index), ok)
 	case *lower.IndexOf:
 		return g.directElem(p, p.X, p.Index)
 	case *lower.Deref:
-		if a, ok := p.Ptr.(*lower.AddrOf); ok {
+		if a, ok := p.Ptr.(*lower.AddrOf); ok && g.applies(rewrite.PlaceOfAddress, address) {
 			return g.direct(a.X)
 		}
 	case *lower.VecElem: // which lies in memory as that of an array
@@ -36,19 +34,81 @@ func (g *Gen) direct(p lower.Place) (Mem, bool) {
 // directElem is direct for the place p, the element index of the array or the
 // vector x.
 func (g *Gen) directElem(p, x lower.Place, index lower.Expr) (Mem, bool) {
-	c, ok := index.(*lower.Const)
+	n, ok := g.distance(index, lower.Sizeof(p.Type()))
 	if !ok {
 		return Mem{}, false
 	}
 	m, ok := g.direct(x)
-	return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
+	return m.near(n, ok)
 }
 
-// at returns the address that lies n bytes behind m. A distance that does
-// not fit an instruction belongs to an index that the program cannot reach.
+// at returns the address that lies n bytes behind m, which is near.
 func (m Mem) at(n int64) Mem {
 	m.Disp = int32(int64(m.Disp) + n)
 	return m
+}
+
+// farthest is the distance from a register or a symbol up to which it stands
+// in the instruction. One has room for twice as much; the rest is for what
+// lies behind the place.
+const farthest = 1 << 30
+
+// near returns the address that lies n bytes behind m, and whether that is
+// near enough for an instruction. It is not when ok is false.
+func (m Mem) near(n int64, ok bool) (Mem, bool) {
+	if n < 0 || n > farthest || int64(m.Disp)+n > farthest {
+		return Mem{}, false
+	}
+	return m.at(n), ok
+}
+
+// far returns the address that lies n bytes behind m, for any n. It may use
+// rax and r11.
+func (g *Gen) far(m Mem, n int64) Mem {
+	if near, ok := m.near(n, true); ok {
+		return near
+	}
+	b := &g.Buf
+	b.Lea(RAX, m)
+	b.MovRI(R11, n)
+	b.AluRR(ADD, W64, RAX, R11)
+	return MemB(RAX, 0)
+}
+
+// isNear reports whether the parts at a fixed distance that the place p is
+// made of lie near what it starts with, together.
+func isNear(p lower.Place) bool {
+	for n := int64(0); n >= 0 && n <= farthest; {
+		switch q := p.(type) {
+		case *lower.FieldOf:
+			n += lower.Offsetof(q.X.Type().(*lower.Struct), q.Index)
+			p = q.X
+		case *lower.IndexOf:
+			n += fixed(q, q.Index)
+			p = q.X
+		case *lower.VecElem:
+			n += fixed(q, q.Index)
+			p = q.X
+		case *lower.Deref:
+			a, ok := q.Ptr.(*lower.AddrOf)
+			if !ok {
+				return true
+			}
+			p = a.X
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// fixed returns how far the place p, an element, lies behind the first one,
+// when the index is a constant.
+func fixed(p lower.Place, index lower.Expr) int64 {
+	if c, ok := index.(*lower.Const); ok {
+		return int64(c.Bits) * lower.Sizeof(p.Type())
+	}
+	return 0
 }
 
 // semi returns the address of a place that needs one register: what a
@@ -59,6 +119,9 @@ func (m Mem) at(n int64) Mem {
 func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 	if m, ok := g.direct(p); ok {
 		return m, true
+	}
+	if !isNear(p) {
+		return Mem{}, false
 	}
 	switch p := p.(type) {
 	case *lower.LocalRef: // a large parameter
@@ -82,7 +145,9 @@ func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 				return MemB(r, 0), true
 			}
 		case *lower.AddrOf:
-			return g.semi(ptr.X, r)
+			if g.applies(rewrite.PlaceOfAddress, address) {
+				return g.semi(ptr.X, r)
+			}
 		case *lower.Convert: // from one pointer type to another
 			if load, ok := ptr.X.(*lower.Load); ok && classOf(load.Type()) == classInt && width(load.Type()) == W64 {
 				if m, ok := g.direct(load.X); ok {
@@ -98,15 +163,15 @@ func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 // semiElem is semi for the place p, the element index of the array or the
 // vector x.
 func (g *Gen) semiElem(p, x lower.Place, index lower.Expr, r Reg) (Mem, bool) {
-	c, ok := index.(*lower.Const)
+	n, ok := g.distance(index, lower.Sizeof(p.Type()))
 	if !ok {
 		return Mem{}, false
 	}
 	m, ok := g.semi(x, r)
-	return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
+	return m.at(n), ok
 }
 
-// addr returns the address of any place. It may use rax and rcx for it, and
+// addr returns the address of any place. It may use rax, rcx and r11 for it, and
 // what it returns may name them.
 func (g *Gen) addr(p lower.Place) Mem {
 	if m, ok := g.semi(p, RAX); ok {
@@ -114,10 +179,10 @@ func (g *Gen) addr(p lower.Place) Mem {
 	}
 	switch p := p.(type) {
 	case *lower.FieldOf:
-		return g.addr(p.X).at(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
+		return g.far(g.addr(p.X), lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
 
 	case *lower.Deref:
-		if a, ok := p.Ptr.(*lower.AddrOf); ok {
+		if a, ok := p.Ptr.(*lower.AddrOf); ok && g.applies(rewrite.PlaceOfAddress, address) {
 			return g.addr(a.X)
 		}
 		// An element of a slice: the pointer and the index stay apart.
@@ -136,7 +201,7 @@ func (g *Gen) addr(p lower.Place) Mem {
 		return g.addrElem(p, p.X, p.Index)
 	}
 	g.notYet("a place")
-	return Mem{}
+	return MemB(RAX, 0) // the code goes on until the function ends
 }
 
 // addrElem is addr for the place p, the element index of the array or the
@@ -144,8 +209,8 @@ func (g *Gen) addr(p lower.Place) Mem {
 func (g *Gen) addrElem(p, x lower.Place, index lower.Expr) Mem {
 	b := &g.Buf
 	size := lower.Sizeof(p.Type())
-	if c, ok := index.(*lower.Const); ok {
-		return g.addr(x).at(int64(c.Bits) * size)
+	if n, ok := g.distance(index, size); ok {
+		return g.far(g.addr(x), n)
 	}
 	if g.simple(index) {
 		// The index changes rcx alone, and comes second.
@@ -178,24 +243,22 @@ func (g *Gen) scaled(m Mem, r Reg, size int64) Mem {
 	case 1, 2, 4, 8:
 		return MemBI(m.Base, r, uint8(size), m.Disp)
 	case 0:
-		return m
+		if _, ok := g.Rules.Apply(rewrite.OffsetOfNothing, address, 0, 0); ok {
+			return m
+		}
 	}
-	g.times(r, size)
+	g.times(r, lower.IntType, size)
 	return MemBI(m.Base, r, 1, m.Disp)
 }
 
-// times multiplies the 64 bits in r by n.
-func (g *Gen) times(r Reg, n int64) {
+// times multiplies the 64 bits in r by n. The bits above those of the type t do
+// not count.
+func (g *Gen) times(r Reg, t lower.Type, n int64) {
 	b := &g.Buf
+	shift, isPower := g.ruled(rewrite.MultiplyPower, t, uint64(n))
 	switch {
-	case n > 0 && n&(n-1) == 0:
-		shift := uint8(0)
-		for n>>shift > 1 {
-			shift++
-		}
-		if shift > 0 {
-			b.ShiftI(SHL, W64, r, shift)
-		}
+	case isPower:
+		g.shiftLeft(r, shift)
 	case n >= math.MinInt32 && n <= math.MaxInt32:
 		b.ImulRRI(W64, r, r, int32(n))
 	default:

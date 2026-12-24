@@ -1,0 +1,11 @@
+native -backend native
+gcc -backend c -cc gcc
+gcc-release -backend c -cc gcc -release
+gcc-sanitize -backend c -cc gcc -sanitize
+clang -backend c -cc clang
+clang-release -backend c -cc clang -release
+clang-sanitize -backend c -cc clang -sanitize
+gcc-no-simd -backend c -cc gcc -no-simd
+gcc-strict -backend c -cc gcc -strict-c
+native-checked -backend native -checked
+gcc-checked -backend c -cc gcc -checked

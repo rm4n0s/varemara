@@ -55,7 +55,7 @@ func writeFrames(funcs []Func) Section {
 
 	// The common entry. Its identifier is all ones; the return address is at
 	// the address of the frame minus 8; rbp is the one of the caller.
-	b = appendU32(b, 0)
+	b = appendRoom(b)
 	b = appendU32(b, 0xffffffff)
 	b = append(b, 4, 0, 8, 0) // the version, no augmentation, the size of an address, of a segment selector
 	b = appendULEB(b, 1)      // the unit of the distances of the code
@@ -66,31 +66,32 @@ func writeFrames(funcs []Func) Section {
 	b = appendULEB(b, 8)
 	b = append(b, cfaOffset|regReturn)
 	b = appendULEB(b, 1)
-	b = padFrame(b, 0)
-	putU32(b, 0, uint32(len(b)-4))
+	b = padFrame(b)
+	fillRoom(b, 0)
 
 	for _, f := range funcs {
 		if len(f.Frame) == 0 {
 			continue
 		}
 		at := len(b)
-		b = appendU32(b, 0)
+		b = appendRoom(b)
 		s.Relocs = append(s.Relocs, Reloc{Offset: uint64(len(b)), Size: 4, Target: ToSection, Section: FrameSection})
 		b = appendU32(b, 0) // the common entry, at the start of the section
 		s.Relocs = append(s.Relocs, Reloc{Offset: uint64(len(b)), Size: 8, Target: ToText})
 		b = appendU64(b, f.Low)
 		b = appendU64(b, f.High-f.Low)
 		b = appendInstructions(b, f)
-		b = padFrame(b, at)
-		putU32(b, at, uint32(len(b)-at-4))
+		b = padFrame(b)
+		fillRoom(b, at)
 	}
 	s.Data = b
 	return s
 }
 
-// padFrame pads the entry that starts at start to a multiple of 8 bytes.
-func padFrame(b []byte, start int) []byte {
-	for (len(b)-start)%8 != 0 {
+// padFrame pads the last entry to a multiple of 8 bytes. The entries before it are
+// padded, so it is the length of the section that counts.
+func padFrame(b []byte) []byte {
+	for len(b)%8 != 0 {
 		b = append(b, cfaNop)
 	}
 	return b

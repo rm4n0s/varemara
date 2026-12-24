@@ -1502,7 +1502,7 @@ Flags of `build`, `run` and `test`:
 | `-bench <regexp>` | `test` only: the benchmarks to run (§15) <!--VR-1396 front--> |
 | `-benchtime <time>\|<n>x` | with `-bench`: how long each benchmark runs at least, or how many times (§15) <!--VR-1397 front--> |
 | `-cover`, `-covermode statement\|decision\|mcdc`, `-coverprofile <file>` | count what runs: statements, decisions, or conditions by MC/DC (§22.3) <!--VR-1398 front--> |
-| `-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4) <!--VR-1399 front--> |
+| `-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4); refused with `-cpu` and with `-debug` <!--VR-1399 front--> |
 | `-profile safety` | check the rules of the safety profile (§22.8) <!--VR-1401 front--> |
 | `-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9) <!--VR-1402 front--> |
 | `-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9) <!--VR-1403 front--> |
@@ -2181,7 +2181,7 @@ A test reads the documents and the messages of the compiler for the words above 
 | `coverage-floor.tsv` | the least coverage of each package of the compiler and of the library (§22.3) <!--VR-1919 front--> |
 | `LOWERED.md`, `SHAPES-native.md`, `SHAPES-c.md` | the file format of the lowered form, and every shape of code that a backend writes in the checked mode (§22.4) <!--VR-1920 front--> |
 | `VALIDATION.md` | what the validator shows of a build and what it does not (§22.5) <!--VR-1921 front--> |
-| `REWRITES.md`, `MUTATION.md` | every rule that replaces one piece of code by another, with its proof; the mutants of the backends that the tests catch (§22.6, §22.7) <!--VR-1922 front--> |
+| `REWRITES.md`, `MUTATION.md` | every rule that replaces one piece of code by another, with its proof and the places that use it; the mutants of the backends that the tests catch (§22.6, §22.7) <!--VR-1922 front--> |
 | `strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules of strict C with what checks each, and the places where the C does not keep one (§22.11) <!--VR-1923 front--> |
 | `uncovered.tsv` | the decisions of the runtime that no test covers, each with its reason (§22.8) <!--VR-1924 front--> |
 | `FLOW.md` | the format of the file for a tool that works out times (§22.9) <!--VR-1925 front--> |
@@ -2261,15 +2261,17 @@ taken as written: 3 assembly files of std/runtime
 
 With `-checked` the compiler:
 
-- **Makes no change for speed.** A backend writes each operation of the lowered form as the shape of code that its document has for that operation: `SHAPES-native.md` for the native backend, whose way of working (§16.4) is the starting point, and `SHAPES-c.md` for the C backend.<!--VR-1963 front--> The validator (§22.5) is written from these documents and not from the backends.<!--VR-1964 front-->
+- **Makes no change for speed.** A backend writes each operation of the lowered form as the shape of code that its document has for that operation: `SHAPES-native.md` for the native backend, and `SHAPES-c.md` for the C backend.<!--VR-1963 front--> The native shapes are written by a small generator of their own (`internal/native/amd64/checked.go`) next to the one of §16.4: the code of an operation depends on the operation and on the types of its operands and on nothing else, every value is worked out in `rax`, and every parameter and variable lives in the frame, which starts as zeros.<!--VR-3163 native--> That costs speed: the programs of `testdata/bench` take 1.4 to 2.9 times as long as with the native backend by itself. The validator (§22.5) is written from these documents and not from the backends.<!--VR-1964 front-->
 - **Writes vectors as loops**, as `-no-simd` does (§5.4), and refuses `-cpu`.<!--VR-1965 front--> The shapes then have no vector instruction.<!--VR-1966 front-->
-- **Through C, writes strict C** (§22.11), in the shapes of its document.<!--VR-1967 c--> The C compiler's own optimizer (`-release`) is allowed: what a C compiler does with the C is the business of that compiler's qualification.
-- **Compiles every function from its source**, but for the short list of the shapes documents of functions that are one instruction (`math.Sqrt`, §16.5) or one atomic statement.<!--VR-1968 front--> Each of those is tested against its source.<!--VR-1969 front-->
+- **Through C, writes strict C** (§22.11), in the shapes of its document: each operation is a call of a helper function, each early way out a flag, and nothing is left out or put together.<!--VR-1967 c--> The file starts with one text for every program, the headers and all helper functions, so the rule of §16.5 that only what a program reaches is written does not hold here: everything that the lowered form has is written, and the warnings about what nothing uses are off (exception E-20).<!--VR-3154 c--> No function is `_Noreturn` but the one that every check calls.<!--VR-3155 c--> The C compiler's own optimizer (`-release`) is allowed: what a C compiler does with the C is the business of that compiler's qualification.
+- **Compiles every function from its source**, but for the short list of the shapes documents of functions that are one instruction (`math.Sqrt`, §16.5) or one atomic statement, and of calls of `math/bits` that are a few operations.<!--VR-1968 front--> Each of those is tested against its source.<!--VR-1969-->
 - **Does not use the cache** (§16.2), neither to read nor to write.<!--VR-1970 front-->
 - **Writes no debug information** (§25.5, P69): `-checked` is as `-no-debug`, and `-debug` with it is refused.<!--VR-1971 front--> Every byte of the file is then one that the lowered form accounts for (§22.5).<!--VR-1972 front-->
-- **Hands the lowered form over as a file**, in the format of `LOWERED.md`.<!--VR-1973 front--> The backend reads the program from that file again, and the validator reads the same file.<!--VR-1974 front--> So the two work from the same bytes, and the code that writes the file is not something to trust: a mistake in it gives a program that differs from its tests, not a check that passes wrongly.
+- **Hands the lowered form over as a file**, in the format of `LOWERED.md`.<!--VR-1973 front--> It is `<name of the program>.low`, in the directory of `-keep` or in a temporary one.<!--VR-3156 front--> The backend reads the program from that file again, and the validator reads the same file.<!--VR-1974 front--> So the two work from the same bytes, and the code that writes the file is not something to trust: a mistake in it gives a program that differs from its tests, not a check that passes wrongly.
 - **Runs the validator on what it wrote**, and fails when the validator cannot show something: the message names the function and the reason, the exit code is 1, and no output file is left.<!--VR-1975 front-->
 - **Validates the panic handler too**: the program's own, or the one of the runtime when a hosted program has none (§22.10).<!--VR-1976 front-->
+
+Until the validator is there (step 30.8) every build with `-checked` says `not checked: the validator comes with step 30.8` on the standard error output.
 
 Without `-v` a build that passes prints nothing;<!--VR-1977 front--> the manifest of the build (§22.12) has the result of the check.<!--VR-1978 front-->
 
@@ -2308,22 +2310,40 @@ exit status 1
 - That the validator itself is right. It is small, it is independent, and it is tested with wrong code: outputs with one changed instruction, and backends with one changed line (§22.7), each of which it has to report.<!--VR-1996 front--> `VALIDATION.md` has the share that it catches.<!--VR-1997 front-->
 
 ### 22.6 Instructions and rewrite rules
-**Every encoding.** A test writes every instruction that the native backend and the assembler (§14.3) can write, with every kind of operand, every register, and the smallest and largest numbers of each size, and compares the bytes with two tools that share nothing with Varemara: the assembler and disassembler of GNU binutils (`as`, `objdump`) and those of LLVM (`llvm-mc`, `llvm-objdump`).<!--VR-1998 front--> The bytes are also a golden file, with the versions of the tools that agreed with it, so that they cannot change unseen on a machine without the tools.<!--VR-1999 front-->
+**Every encoding.** A test writes every instruction that the native backend and the assembler (§14.3) can write, with every kind of operand, every register, and the smallest and largest numbers of each size, and compares the bytes with two tools that share nothing with Varemara: the assembler and disassembler of GNU binutils (`as`, `objdump`) and those of LLVM (`llvm-mc`, `llvm-objdump`).<!--VR-1998 front--> Which operands an instruction takes is asked of the encoder itself, for every combination of the kinds of operands, so no form can be missing from the list. A golden file has a line for each form, with a digest of the bytes of all its instructions and the versions of the tools that agreed with them, so that the bytes cannot change unseen on a machine without the tools.<!--VR-1999 front--> The few choices between two encodings of one instruction that `llvm-mc` makes in another way than `as` are a list in the test, each with its reason; the bytes of Varemara are always those of `as`.<!--VR-3157 front-->
 
-**Every rewrite rule.** A rule that replaces one piece of code by another that does the same (a multiplication by a shift, a comparison by a simpler one) is an entry of one table, listed in `REWRITES.md`, and has one of two things: a test with every value of its operands, when those are at most 2^32 cases, or a proof by a solver (`z3`) of a file that states the rule for the full width.<!--VR-2000 front--> A test fails for a rule that has neither.<!--VR-2001 front--> The checked mode uses no rule at all.<!--VR-2002 front-->
+**Every rewrite rule.** A rule that replaces one piece of code by another that does the same (a multiplication by a shift, a comparison by a simpler one) is an entry of one table, listed in `REWRITES.md`, and has one of two things: a test with every value of its operands, when those are at most 2^32 cases, or a proof by a solver (`z3`) of a file that states the rule for the full width.<!--VR-2000 front--> A test fails for a rule that has neither.<!--VR-2001 front-->
+
+A rule is two small trees of operations and a condition on their constants, as values of the compiler. The lowering and the backends ask the table for it at each place, with the constants that they have, and the table works the condition out for those; the file for the solver is written from the same trees.<!--VR-3158 front--> So what is proved is what is used, but for the code that a backend writes for the right side, which the tests of the programs cover.
+
+In the checked mode the backends use no rule at all: the shape of an operation is the same for a constant 0, 1 or a power of two as for a variable, and the validator needs to know none of the rules.<!--VR-2002 front--> The rules of the lowering stay: they come before the lowered form, which is where the validator starts.<!--VR-3159 front--> They leave out a check that a constant decides, as `3 == 0` before `x / 3`; with them the program has no condition that is never true, which no test could cover (§22.3).
 
 ### 22.7 Random programs and mutants
-**Random programs.** `cmd/varesmith` writes a valid program from a number: `go run ./cmd/varesmith -seed 7`.<!--VR-2003 front--> Such a program ends, since its loops have fixed ends and its calls have no cycle; it prints the same in every run, since it has no time, no address, no thread, and nothing that §7.1 leaves undefined; and it prints its values as it goes and a sum of all of them at its end.<!--VR-2004 front--> The tests and the script build it every way and compare the output and the exit code: natively, through gcc and through clang without and with the optimizer, with the sanitizers, with `-no-simd`, with `-strict-c` and with `-checked`.<!--VR-2005 front-->
+**Random programs.** `cmd/varesmith` writes a valid program from a number: `go run ./cmd/varesmith -seed 7`, with 100 statements or as many as `-size` says.<!--VR-2003 front--> Such a program ends, since its loops have fixed ends and its calls have no cycle; it prints the same in every run, since it has no time, no address, no thread, and nothing that §7.1 leaves undefined; and it prints its values as it goes and a sum of all of them at its end.<!--VR-2004 front--> The tests and the script build it every way and compare the output and the exit code: natively, through gcc and through clang without and with the optimizer, with the sanitizers, with `-no-simd`, with `-strict-c` and with `-checked`.<!--VR-2005 front--> All of these have the front end and the lowering in common, so a mistake there is the same in each. A program has integers, arrays, structs, control flow and functions, and the features below, of which `-only maps,strings` keeps the named ones and `-no-maps` leaves one out, so that a difference can be narrowed.<!--VR-3160 front--> With `-pure` it has only what means the same in Go, and a test compares such programs with what Go makes of them.<!--VR-3161 front-->
+
+| Feature | What it adds | Also with `-pure` |
+|---|---|---|
+| `floats`, `complex` | `float32`, `float64`, `complex64`, `complex128`, `math`; every value is printed by its bits, and each NaN as 1 (§7.1) | yes <!--no rule--> |
+| `strings`, `vectors` | parts of strings, joining, `range`, `switch`; operators and methods of `simd`, masks | <!--no rule--> |
+| `slices`, `dynamic`, `maps` | slice expressions, `append`, `copy`, `delete`, `clear`, `range`; a nil map that is a parameter | <!--no rule--> |
+| `pointers`, `memory`, `arenas` | pointers to variables that live as long; `new`, `make` and `free` in pairs; functions whose context has an arena | <!--no rule--> |
+| `defer`, `closures`, `errors` | deferred calls and function literals; function values, method values, clones; `cant`, `fail`, `try`, `switch` on an error, its route and its metadata | <!--no rule--> |
+| `methods`, `embedding`, `generics`, `init` | with both kinds of receivers; promoted fields and methods; functions and a type with type parameters; functions `init` | yes, without pointer receivers and the type <!--no rule--> |
+| `interfaces` | interfaces with and without `cant`, `any`, type switches, assertions | <!--no rule--> |
+
+A program gives back all the memory that it takes: a test runs programs under the tracking allocator.<!--VR-3162 front-->
 
 ```
-$ scripts/smith.sh -minutes 30
-programs: 41250   ways: 11   differences: 0   refused by the compiler: 0   too slow: 0
+$ scripts/smith.sh -minutes 60
+programs: 860   ways: 11   differences: 0   refused by the compiler: 0   too slow: 0
 ```
 
-- A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.<!--VR-2006 front-->
+The eleven ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.<!--VR-3164 front--> The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.<!--VR-3165 front-->
+
+- A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.<!--VR-2006 front--> It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:<!--VR-3166 front--> `go run ./cmd/varereduce -keep 'scripts/smith-differs.sh native gcc-release' main.vare`.
 - `testdata/smith/` has 200 such programs as files, which the tests run every time.<!--VR-2007 front--> The script is for long runs with new numbers.
 
-**Mutants.** `cmd/mutants` changes one thing in the Go code of a backend (an operator, a number, a condition, a line that is taken out) and runs the tests: a mutant that no test notices is alive.<!--VR-2008 front-->
+**Mutants.** `cmd/mutants` changes one thing in the Go code of a backend (an operator, a number, a condition, a line that is taken out) and runs the tests: a mutant that no test notices is alive.<!--VR-2008 front--> The tests of a mutant are those of its package, and then thirty test programs that go through its backend. One that does not build is not counted, and one whose tests do not end counts as killed.<!--VR-3167 front-->
 
 ```
 $ scripts/mutants.sh internal/native/amd64
@@ -2331,7 +2351,7 @@ mutants: 1840   killed: 1711   alive: 96   the same program, by review: 33
 killed: 94.7% of 1807 (floor: 90%)
 ```
 
-The packages are the native backend, the assembler, the writer of object files, the C backend, and the validator itself.<!--VR-2009 front--> A mutant that changes nothing that a program could show is taken out of the count only with a reason in `MUTATION.md`, written by a person.<!--VR-2010 front--> The script fails below the floor.<!--VR-2011 front-->
+The packages are the native backend, the assembler, the writer of object files, the C backend, and the validator itself.<!--VR-2009 front--> A mutant that changes nothing that a program could show is taken out of the count only with a reason in `MUTATION.md`, written by a person.<!--VR-2010 front--> The script fails below the floor.<!--VR-2011 front--> The floor and the numbers of each package are a table of that document, which `scripts/mutants.sh -record` writes; the floor only goes up.<!--VR-3168 front-->
 
 ### 22.8 The safety profile
 A profile is a set of written rules that the compiler checks, for the program and for every package that goes into it, the runtime and the library included.<!--VR-2012 front--> A program asks for it with the line `profile safety` in its `vare.mod`, or a build with `-profile safety`.<!--VR-2013 front--> The name is that of the set of rules: the compiler does not say that a program is safe.

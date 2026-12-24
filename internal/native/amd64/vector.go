@@ -1,9 +1,8 @@
 package amd64
 
 import (
-	"math"
-
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 )
 
 // Vectors (SPEC §5.4) are worked out in the xmm registers. The value of an
@@ -189,13 +188,15 @@ func (g *Gen) vecConst(r XReg, words [4]uint64, size int64) {
 // four words must be the same, into both halves of it.
 func (g *Gen) vecWords(r XReg, lo, hi uint64) {
 	b := &g.Buf
-	switch {
-	case lo == 0 && hi == 0:
-		b.VecXX(PXOR, r, r)
-		return
-	case lo == math.MaxUint64 && hi == lo:
-		b.VecXX(PCMPEQD, r, r)
-		return
+	if lo == hi {
+		if _, ok := g.Rules.Apply(rewrite.ZeroByXor, address, lo, 0); ok {
+			b.VecXX(PXOR, r, r)
+			return
+		}
+		if _, ok := g.Rules.Apply(rewrite.OnesByCompare, address, lo, 0); ok {
+			b.VecXX(PCMPEQD, r, r)
+			return
+		}
 	}
 	b.MovRI(RAX, int64(lo))
 	b.MovdXR(W64, r, RAX)
@@ -657,10 +658,9 @@ func (g *Gen) vecShift(e *lower.VecShift) {
 	sign := signed(t.Elem) && e.Op == lower.Shr
 	var by vecCount
 	if c, ok := e.Count.(*lower.Const); ok {
-		by = vecCount{true, uint8(min(c.Bits, 255))}
-		if sign && i == 3 {
-			by.n = min(by.n, 63)
-		}
+		by.n, by.constant = g.vecShiftConst(e.Op, t.Elem, c.Bits)
+	}
+	if by.constant {
 		g.vec(e.X)
 	} else {
 		if g.simple(e.Count) {
@@ -701,6 +701,24 @@ func (g *Gen) vecShift(e *lower.VecShift) {
 			g.vecShiftBy(vecShr[i], d, by)
 		}
 	}
+}
+
+// vecShiftConst returns the count for the instructions of a shift of every
+// element by the constant n, when there is a rule for it. Those with a count of
+// 255 leave zeros.
+func (g *Gen) vecShiftConst(op lower.Op, elem lower.Type, n uint64) (uint8, bool) {
+	plain, all := rewrite.ShiftRightPlain, rewrite.ShiftRightAll
+	if op == lower.Shl {
+		plain, all = rewrite.ShiftLeftPlain, rewrite.ShiftLeftAll
+	}
+	if _, ok := g.ruled(plain, elem, n); ok {
+		return uint8(n), true
+	}
+	if _, ok := g.ruled(all, elem, n); ok {
+		return 255, true
+	}
+	d, ok := g.ruled(rewrite.ShiftRightSigns, elem, n)
+	return uint8(d), ok && op == lower.Shr
 }
 
 // vecShiftBytes shifts the bytes of d: those with an odd number and those with
@@ -832,7 +850,7 @@ func (g *Gen) vecStore(s *lower.VecStore) {
 func (g *Gen) vecPart(t *lower.Vec, m Mem, load bool) {
 	b := &g.Buf
 	each := lower.Sizeof(t.Elem)
-	g.times(RCX, each)
+	g.times(RCX, lower.IntType, each)
 	b.Lea(RDX, m)
 	outside, inside := MemB(RAX, 0), MemB(RDX, 0)
 	src, dst := inside, outside

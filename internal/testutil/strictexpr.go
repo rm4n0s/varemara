@@ -282,6 +282,12 @@ func (r *typeReader) external() {
 		r.skipGroup()
 		r.expect(";")
 		return
+	case "__asm__":
+		// One more name of a variable, which is an exception (CheckPlain).
+		r.i++
+		r.skipGroup()
+		r.expect(";")
+		return
 	}
 	first := r.i
 	isTypedef := r.accept("typedef")

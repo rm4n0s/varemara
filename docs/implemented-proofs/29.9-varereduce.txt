@@ -1,0 +1,105 @@
+Step 29.9: the reducer
+======================
+
+1. The tests:
+
+   --- PASS: TestReduce
+       --- PASS: TestReduce/a_number
+       --- PASS: TestReduce/a_call
+       --- PASS: TestReduce/a_function_and_a_call_of_it
+       --- PASS: TestReduce/a_tag
+       --- PASS: TestReduce/everything
+   --- PASS: TestReduceErrors
+       --- PASS: TestReduceErrors/a_command_that_never_says_yes
+       --- PASS: TestReduceErrors/a_command_that_is_not_there
+       --- PASS: TestReduceErrors/a_program_that_does_not_compile
+       --- PASS: TestReduceErrors/a_program_that_cannot_be_parsed
+       --- PASS: TestReduceErrors/no_file
+       --- PASS: TestReduceErrors/a_directory_that_cannot_be_written
+       --- PASS: TestReduceErrors/a_file_that_cannot_be_written
+       --- PASS: TestReduceErrors/wrong_arguments
+   ok  	github.com/rm4n0s/varemara/cmd/varereduce
+   --- PASS: TestSmithDiffers
+       --- PASS: TestSmithDiffers/the_same
+       --- PASS: TestSmithDiffers/another_output
+       --- PASS: TestSmithDiffers/refused_by_the_second
+       --- PASS: TestSmithDiffers/refused_by_the_first
+       --- PASS: TestSmithDiffers/refused_by_both
+       --- PASS: TestSmithDiffers/no_such_way
+       --- PASS: TestSmithDiffers/no_such_file
+       --- PASS: TestSmithDiffers/too_few_arguments
+       --- PASS: TestSmithDiffers/made_small
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+
+2. Programs of the corpus made small with a compiler whose native backend writes a wrong &^ on
+   purpose, while its native programs do something else than those through gcc:
+
+   testdata/smith/0003.vare: 575 lines, then 12
+   | package main
+   | 
+   | type S2 int
+   | 
+   | func f74[T int8](p76 T, p77 bool, p78 T) (int, S2) cant T75 {
+   | 	fail T75("", a: 0, b: 0)
+   | }
+   | 
+   | func main() {
+   | 	_, _, e123 := f74(0, false, int8(0))
+   | 	println(0, e123.Route(), 0, 0)
+   | }
+
+   testdata/smith/0005.vare: 761 lines, then 17
+   | package main
+   | 
+   | import (
+   | 	"strings"
+   | )
+   | 
+   | func init() {
+   | 	if strings.HasPrefix(join("", "héllo"), "") {
+   | }
+   | }
+   | 
+   | func main() {
+   | }
+   | 
+   | func join(a, b string) string {
+   | 	return strings.Concat(context.temp, "", b)
+   | }
+
+   testdata/smith/0006.vare: 672 lines, then 9
+   | package main
+   | 
+   | import (
+   | 	"simd"
+   | )
+   | 
+   | func main() {
+   | 	_ = new(simd.I32x8)
+   | }
+
+3. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== statements: no statement is taken out
+   exit 1: --- FAIL: TestReduce (3.36s) | reduce_test.go:89: the program that is left: | reduce_test.go:89: the program that is left:
+== unwrap: a statement with a block stays around it
+   exit 1: --- FAIL: TestReduce (4.71s) | reduce_test.go:89: the program that is left: | reduce_test.go:89: the program that is left:
+== expressions: expressions stay as they are
+   exit 1: --- FAIL: TestReduce (3.14s) | reduce_test.go:89: the program that is left: | reduce_test.go:89: the program that is left:
+== names: the name of a declaration is taken for an expression
+   exit 1: --- FAIL: TestReduce (9.07s) | reduce_test.go:89: the program that is left: | reduce_test.go:89: the program that is left:
+== one: a list is cut into halves and no further
+   exit 1: --- FAIL: TestReduce (4.23s) | reduce_test.go:89: the program that is left: | reduce_test.go:89: the program that is left:
+== values: the value of a variable without a use always goes
+   exit 1: --- FAIL: TestReduce (4.21s) | reduce_test.go:89: the program that is left:
+== valid: a program that does not compile is asked about
+   exit 1: --- FAIL: TestReduce (8.94s) | reduce_test.go:89: the program that is left: | reduce_test.go:89: the program that is left:
+== no: a command that says no is taken for one that says yes
+   exit 1: --- FAIL: TestReduce (1.74s) | reduce_test.go:89: the program that is left: | reduce_test.go:89: the program that is left:
+== command: a command that is not there is one that says no
+   exit 1: --- FAIL: TestReduceErrors (2.61s) | reduce_test.go:125: unexpected failure path: reduceFile->reducer.reduce.NotKept | reduce_test.go:129: exit code 1, want 2; it prints "" and "varereduce: the command does not say yes 
+== refused: a way that refuses the program does not differ
+   exit 1: --- FAIL: TestSmithDiffers (21.88s) | smith_test.go:277: exit code 1, want 0
+== output: the output of the two ways is not compared
+   exit 1: --- FAIL: TestSmithDiffers (6.42s) | smith_test.go:274: exit code 1, want 0 | smith_test.go:288: exit status 1

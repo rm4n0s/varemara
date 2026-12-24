@@ -7677,3 +7677,133 @@ What stays C's and the machine's: a float that becomes a smaller float outside i
 - **A CPU profile of strict C without `-release`** books the time of the helper functions (`vr_add_s64`) under the function that the C compiler placed before them, since they are not in the table of functions; SPEC §25.6 says so. They would need a row each in a table whose length the lowered program has before the C is written.
 
 **If you choose otherwise.** `core.NullDereference` could stay with a list of the places that were read, which every change of the library would have to follow.
+
+## 944. The file of the lowered form (2026-12-22, step 29.1)
+
+**The question.** The step asks for a text that a person can read a function in and that is read back without loss, and leaves the form open.
+
+**What I chose.**
+- **A form of its own, near the dump** that `varemara dev lower` prints: one statement in a line, operations between their values, names of the program with `@` and of the function with `%`, as LLVM has them. The dump itself loses types, reasons and positions. S-expressions or JSON are easier to read for a program and much harder for a person.
+- **Everything that a backend reads is in it**, the positions too: strict C has them in its `#line` lines. A test reads and writes the file of every test program, and what both backends made of the file was once compared with what they made of the program in memory: the same bytes, for 604 programs. That comparison is no test, since step 29.2 gives the checked mode shapes of its own.
+- **Every struct has its size, its alignment and its offsets** in the file, and the reader refuses one that does not fit its fields. The validator then takes nothing about a layout from the compiler's code.
+- **The reader checks names, places and layouts and nothing more.** Whether a statement fits its types is for the validator of M30.
+- **The file ends with the numbers of what it has**, so a file that was cut is an error and not a smaller program.
+- **`-checked` with the C backend is strict C with every one of its rules**, and `cpu.Has` is false there and asks the processor natively, as in the builds without `-checked`.
+
+**If you choose otherwise.** Another form is a change of `internal/lower/{file,read}.go` and of the document; the version in the first line is there for it.
+
+## 945. The shapes of the native backend (2026-12-22, step 29.2)
+
+**The question.** The step says to write the document from the backend's code, and where that has several forms for speed, to keep the ones that the document lists. The generator of §16.4 has a great many: operands read from memory, conditions that become jumps, values that go straight to where they are wanted, the code of failed checks behind the function. Each would be a shape that the validator has to know, for each kind of operand.
+
+**What I chose.**
+- **A generator of its own for the checked mode**, 950 lines beside the other one, with one shape for each operation. What an operation becomes depends on the operation and the types, never on what its operands are or on what stands beside it. The validator of M30 then has one case for each operation, and the document fits in 157 small functions. The price is that the everyday builds do not test this generator; so every test program, and every test of the library, of the examples and of the tools, now runs in the variant `native-checked` too.
+- **All variables are made zero at the start of the function**, in one piece. The lowered form says that each starts as zero (`LOWERED.md`); the generator of §16.4 leaves it out for the ones that are set before they are read, which would have to be shown for each.
+- **A struct is copied by the caller and again by the callee.** The convention of §16.4 leaves out the second copy where nobody changes the parameter, which would have to be shown each time.
+- **The price in speed**, measured on the programs of `testdata/bench` on a machine that was busy: 1.4 times the processor time for `ints`, 2.2 to 2.5 times for `maps`, `game` and `floats`, 2.9 times for `values`, and executables 1.7 to 1.9 times as large.
+- **The calls of `math/bits`** that the lowering writes as a few operations are in the list of functions that are not compiled from their source, which the step names only `math.Sqrt` and the atomic operations for.
+
+**If you choose otherwise.** Single shapes can become faster later, each with its line in the document, its block and its case in the validator: comparing two values and jumping at once would be the first.
+
+## 946. The shapes of the C backend (2026-12-22, step 29.3)
+
+**The question.** Strict C (M28) already has no jumps and few forms, but it looks at what stands beside an operation: a comparison with one result is written as that result, the end that all ways out share stands once, a flag that nothing asks is left out, a loop takes its first question into its condition. The step says that the checked mode has only the forms of its document.
+
+**What I chose.**
+- **A small generator of its own**, as for the native backend (QUESTIONS 945), which shares with strict C the names, the types and the start values of the variables. The validator then need not follow any of those decisions.
+- **Every operation on numbers is a call of a helper function**, also `x + y` of two `uint64` and `x < y`. The C compilers then see no comparison to warn about, so nothing has to be left out for them, and an expression of this C is a name, a constant, a call, a cast or an address.
+- **Early ways out are flags** by one rule, which the document has in five sentences. Every `if` has its `else`.
+- **Everything that the lowered form has is written**, used or not, and three warnings are off for that (exception E-20): `-Wno-unused`, `-Wno-unused-parameter`, `-Wno-self-assign`. Otherwise the validator would have to work out what a program reaches.
+- **No `_Noreturn`** but for `vr_panic`: a function that says so and returns has no meaning in C11, so each would have to be shown.
+- **One text at the start for all programs**, `<stdatomic.h>` included. The step wants one for the hosted programs and one for the freestanding ones, which differ by that header; but a freestanding program may have atomic operations too, and both compilers have the header without a C library.
+- **The grammar is a part of the document and no test reads it yet**: the validator of M30 is what parses by it. Till then the blocks and the checks of SC-1 to SC-12 hold the C.
+
+**If you choose otherwise.** A second text without `<stdatomic.h>` is a few lines, if a compiler for a freestanding target turns out not to have the header.
+
+## 947. The list of all encodings (2026-12-22, step 29.4)
+
+**The question.** The step asks for a function that goes through every instruction with every kind of operand, and for a golden file with every form and its bytes. A list that a person writes can lack a form, and the bytes of every register, address and number in every place are 400,000 lines.
+
+**What I chose.**
+- **The list asks the encoder**: each instruction with each combination of the 22 kinds of operands; what `Encode` does not refuse is a form. There are 3133 in 64-bit code and 820 in 32-bit code. (The tests of what it must refuse are those of steps 13.2 and 24.6.)
+- **In each form every operand goes through all its values while the others stand still**: every register, 240 addresses, and the numbers at and beside the limits of each size. The products of two operands are compared with `as` alone, by the tests that were there (230,000 instructions).
+- **The golden file has a line for each form and not for each instruction**: how many it has, the first one with its bytes, and a digest over all of them. It has 418 kB in place of some 20 MB. The test that fails names the form; the tools, or `git diff` of `enc.golden`, say which bytes.
+- **Three choices of `llvm-mc` differ from those of `as`**, and are a list in the test: the size prefix before a move between a segment register and one of 16 bits, the order of the two registers of `xchg`, and the order of the two sources of an operation behind a VEX prefix where the result is the same. Ours are those of `as`.
+- **One reading of `objdump` is wrong** and is passed over: it takes the numbers 2 and 3 behind `pclmulqdq` for 16 and 17.
+
+**If you choose otherwise.** The golden file could have every instruction; `TestAllGolden` would write `line(...)` for each.
+
+## 948. The rewrite rules (2026-12-22, step 29.5)
+
+**The question.** The step asks for every place where the code of an operation depends on a constant or on the operation beside it, in one table that the backends ask, with a proof for each rule. The lowering has such places too, before there is any lowered form: it leaves out the check of a constant index, of a constant divisor and of a constant count of a shift. SPEC §22.6 says that the checked mode uses no rule at all.
+
+**What I chose.**
+- **The lowering asks the same table, and in the checked mode only the backends go without rules.** The sentence of §22.6 is there so that the validator needs no rule, and it starts at the lowered form. I first turned the rules off in the lowering too, and took that back: the tests of `crypto/sha3` through gcc took 162 seconds in place of 105, since each of its constant indexes and shifts got a check, and ran into the limit of five minutes on a busy machine; and such a check (`3 == 0` before `x / 3`) is a condition that is never true, which no test can cover (§22.3). SPEC §22.6 says it so now. All 608 test programs passed that way as well.
+- **The table proves the condition and not only the rule.** A place asks with its constants; the table works the condition out for them, and with it the constant that the rule derives (the 3 of a multiplication by 8). A mistake in the function that derives it loses a rewrite and nothing else.
+- **The files for `z3` are written from the rules**, and a test compares them. The step has them written by hand; then a rule and its file could say two things.
+- **The powers of two are proved one by one**, 124 questions for a division: with an unknown power of two of 64 bits `z3` does not end.
+- **A proof with every value up to 2^21 cases**, and not up to 2^32, since the solver answers for all types in three seconds. The types of 8 bits have both.
+- **What is a rule and what is a form** is drawn as the step says; the places that I took for forms are a table at the end of `REWRITES.md`, each with its reason: the numbers in an instruction, the addresses, a constant that is put into a register, and what is decided from a whole function (a variable that need not start as zero, a parameter that is not copied, the control flow of strict C).
+- **Strict C cannot do without its rules**: a C compiler warns about a comparison that is always true, and the warnings are errors. The checked mode has other C for that (QUESTIONS 946).
+
+**Two mistakes that the reading found**, both fixed before this step with a test program each: a slice of a constant string with bounds that are variables (`"hello"[low:high]`) was never checked and read the memory behind the string, with every backend, since step 4.6; and the native backend took the wrong place for a field or a constant index two gigabytes or more behind the start of a variable.
+
+**If you choose otherwise.** `o.Rules.Off = true` in `checkedOptions` of `internal/build/checked.go` is the one line that takes the rules out of the lowering in the checked mode; the programs do the same with it.
+
+## 949. The generator of random programs (2026-12-22, step 29.6)
+
+**The question.** How a random program prints, how often it may panic, and what tells that a program is right when every way of building it has the same front end.
+
+**What I chose.**
+- **It prints with `println`**, which writes to the standard error output, and imports nothing. A program with `fmt` takes four times as long to build natively and eight times with the optimizer of gcc, and the number of programs is what finds mistakes. Step 29.8 compares only the first line of that output; it will have to compare all of it.
+- **Eight programs of a hundred panic** (40 of the seeds 1 to 500): once in 50 an index is not held inside its array and a divisor may be 0, once in 40 the count of a shift may be negative. A panic ends the program, and what stands behind it is not tested; with more of them it was one program in five.
+- **A call costs what the function does**: the generator counts how often each statement runs at most, and calls a function only when that stays below 200,000 for the program. So no program runs for more than a moment, and none needs a counter that ends it.
+- **`-pure` makes programs that are Go too**, and a test runs 60 of them with both compilers. That is not in the step. The eleven ways of step 29.8 share the front end and the lowering, and Go shares nothing. Only the order in which a call and a variable beside it are read is open in Go; with `-pure` a function changes no variable of the package but the sum.
+
+**If you choose otherwise.** `print` in `cmd/varesmith/stmt.go` is the only place that prints.
+
+## 950. The random programs for the rest of the language (2026-12-22, step 29.7)
+
+**The question.** The step wants 500 programs of each feature alone in the tests. With 18 features those are 9000 builds, which take longer than all other tests of the package together. And a random program must not use memory that is gone, which nothing checks for it.
+
+**What I chose.**
+- **The tests run 20 programs of each feature, 200 with all of them, 100 with none and 40 large ones**; with the flag `-full` (`go test ./cmd/varesmith -full -timeout 2h`) each kind has 500. That run is in the proof of the step. The script of step 29.8 is for the many.
+- **What owns memory is a variable of a block with `defer free` on the next line**, and nothing assigns to it. A pointer points to a variable of its own block or of one around it. No view of a dynamic array is kept in a variable, and a function literal never appends, so nothing moves while something looks at it. A closure that reads a dynamic array is not cloned.
+- **A joined string is short**: a program that doubles a string in a loop has no end. It comes from `context.temp`, which the programs never empty.
+- **A NaN is printed as 1**: which NaN an operation gives is not defined (SPEC §7.1).
+- **An error does not leave a function with an arena**: its memory would be gone (SPEC §9.6).
+- **`-pure` has six of the features too**, and the test that compares with Go has 80 programs in place of 60. The step does not ask for it; Go is the only one of the ways that does not share our front end.
+
+**If you choose otherwise.** The numbers stand in `TestPrograms`, `TestLeaks` and `TestGo` of `cmd/varesmith/gen_test.go`.
+
+## 951. What the reducer takes out by itself (2026-12-22, step 29.9)
+
+**The question.** The step takes out functions, statements and parts of expressions, and keeps a change when the program still compiles. In a program where every variable is used, hardly any single cut leaves a valid program: the use of a variable cannot go before its declaration, nor a function before its calls.
+
+**What I chose.**
+- **What a cut leaves without a use or a declaration goes with it**: a statement that names something that is gone, a variable that nothing uses, an import, a label, a tag that nothing fails with. When the command then says no, the value of the unused variable is kept as `_ = ...` and the command is asked once more.
+- **The program is checked in the process itself**, with the packages that it imports loaded once: a few milliseconds in place of a build. The command is asked about valid programs only, and never twice about one.
+- **A way that refuses a program differs** for `scripts/smith-differs.sh`, so such a program can be made small too.
+
+**If you choose otherwise.** `follow` in `cmd/varereduce/reduce.go` is the function for the first point; without it the reducer does what the step says and no more.
+
+## 952. The mutants: how they are run and counted (2026-12-22, step 29.10)
+
+**The question.** The four packages have some 18,000 changes, and each needs a build and its tests. The step says nothing about a run that is stopped, about a change that takes all of the memory, or about a file that changes after a person has reviewed its mutants.
+
+**What I chose.**
+- **A run that was stopped goes on**: every verdict is written to a log with the sum of its file, and one whose file is the same is not run again. `-again` runs the ones that were alive, after a test was written. A test that is taken out later is therefore not noticed by the log; a fresh run, without the log, is what notices that.
+- **Each change has a limit on its memory** (3 GB), in a control group of its own, and a time: five times what the tests take without a change, and ten seconds. One that goes past either counts as killed.
+- **A reviewed mutant has its change in the table besides its number.** When a file changes, its numbers move, and the tool refuses a row whose number names another change.
+- **The thirty programs** are those that go through the most of a backend in little time: numbers, layouts, calls, vectors, closures, maps, errors, threads, assembly.
+- **A `return` gives zero values as `*new(T)`**, which is right for every type without asking what the type is.
+
+**If you choose otherwise.** The list of programs is `cmd/mutants/programs.txt`, and the table of the operators is `others` in `cmd/mutants/mutate.go`.
+
+## 955. The limits of the tests on a busy machine (2026-12-23, step 29.11)
+
+**The question.** Since the owner allowed any number of parallel agents, the full run of a milestone shares the machine with the work on others, at load averages of 110 to 180 on 16 processors. In the full run of M29 four tests failed by their limits alone: `TestSlow` of `cmd/mutants` (4 s for a `go test`), `TestLeaks` of `cmd/varesmith` (10 s for a program), `TestAuditScript` (20 s for a package), `TestDebugLLDB` (120 s), and `std/crypto/sha3` in the checked mode through gcc (300 s, with 122 s of processor time).
+
+**What I chose.** These limits are there against a program that hangs, not to measure. The four have limits that a busy machine keeps, and those of `varemara test` in the suite (`timeLimit`, `buildLimit`) are three times as long for every package, in place of one more name in the list. A program that hangs is found later: after 15 minutes in place of 5.
+
+**Not done.** A limit in processor time would not depend on the load, but a program that waits for ever uses none.

@@ -1,0 +1,9 @@
+section 0 .text zeros 0 align 16 code true writes false 13
+  0000 55 48 89 e5 48 81 ec 00 00 00 00 c9 c3
+section 1 .rodata zeros 0 align 16 code false writes false 8
+  0000 68 65 6c 6c 6f 61 62 63
+section 2 .data zeros 0 align 16 code false writes true 0
+section 3 .bss zeros 0 align 16 code false writes true 0
+symbol 0 main_helper 0+0x0 13 global false
+symbol 1 text 1+0x0 5 global false
+symbol 2 more 1+0x5 3 global false

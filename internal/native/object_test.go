@@ -202,7 +202,7 @@ func TestUnitSymbols(t *testing.T) {
 // TestVariadicCall: a call of a function of C with //vare:variadic says in al
 // how many arguments are in the registers of floats, which is where such a
 // function looks before it saves them (the System V convention of x86-64); a
-// call of any other function says nothing.
+// call of any other function says nothing. The checked mode does the same.
 func TestVariadicCall(t *testing.T) {
 	const decl = "package main\n\n//vare:extern\n%sfunc f(p *byte, %s)\n\nfunc main() { f(nil, %s) }\n"
 	for _, tt := range []struct {
@@ -215,29 +215,31 @@ func TestVariadicCall(t *testing.T) {
 		{"//vare:variadic 1\n", "a, b, c, d, e, f, g, h, i, j float64", "1, 2, 3, 4, 5, 6, 7, 8, 9, 10", 8},
 		{"", "x int, y, z float64", "7, 1.5, 2.5", -1},
 	} {
-		prog := lowered(t, fmt.Sprintf(decl, tt.directive, tt.params, tt.args))
-		u, err := CompileUnit(prog, 0, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		calls := 0
-		for _, r := range u.Relocs {
-			if u.Symbols[r.Symbol].Name != "f" {
-				continue
+		for _, checked := range []bool{false, true} {
+			prog := lowered(t, fmt.Sprintf(decl, tt.directive, tt.params, tt.args))
+			u, err := CompileUnitWith(prog, Options{Checked: checked})
+			if err != nil {
+				t.Fatal(err)
 			}
-			calls++
-			// mov eax, n; call f
-			code := u.Sections[r.Section].Data[:r.Offset]
-			found := -1
-			if n := len(code); n >= 6 && code[n-6] == 0xb8 && code[n-1] == 0xe8 {
-				found = int(binary.LittleEndian.Uint32(code[n-5:]))
+			calls := 0
+			for _, r := range u.Relocs {
+				if u.Symbols[r.Symbol].Name != "f" {
+					continue
+				}
+				calls++
+				// mov eax, n; call f
+				code := u.Sections[r.Section].Data[:r.Offset]
+				found := -1
+				if n := len(code); n >= 6 && code[n-6] == 0xb8 && code[n-1] == 0xe8 {
+					found = int(binary.LittleEndian.Uint32(code[n-5:]))
+				}
+				if found != tt.want {
+					t.Errorf("%q, (%s), checked %v: al is %d, want %d; the code before the call is % x", tt.directive, tt.params, checked, found, tt.want, code[max(0, len(code)-12):])
+				}
 			}
-			if found != tt.want {
-				t.Errorf("%q, (%s): al is %d, want %d; the code before the call is % x", tt.directive, tt.params, found, tt.want, code[max(0, len(code)-12):])
+			if calls != 1 {
+				t.Errorf("(%s), checked %v: %d calls of f, want 1", tt.params, checked, calls)
 			}
-		}
-		if calls != 1 {
-			t.Errorf("(%s): %d calls of f, want 1", tt.params, calls)
 		}
 	}
 }
@@ -257,11 +259,12 @@ func run(kinds *byte) int32 {
 	return sum(kinds, -100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37)
 }
 `)
-	u, err := CompileUnit(prog, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	linkAndRun(t, `#include <stdarg.h>
+	for _, checked := range []bool{false, true} {
+		u, err := CompileUnitWith(prog, Options{Checked: checked})
+		if err != nil {
+			t.Fatal(err)
+		}
+		linkAndRun(t, `#include <stdarg.h>
 #include <stdint.h>
 int sum(const char *kinds, ...) {
 	va_list list;
@@ -276,6 +279,7 @@ int sum(const char *kinds, ...) {
 int run(const char *kinds);
 int main(void) { return run("ildulllldddddddd"); }
 `, writeObject(t, u))
+	}
 }
 
 // TestAsmUnit assembles the same code with the assembler of Varemara and with
