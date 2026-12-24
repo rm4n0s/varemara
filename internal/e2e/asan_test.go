@@ -182,8 +182,8 @@ func TestAsanHooksCache(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program four times")
 	}
-	testutil.NeedCC(t, "gcc")
 	testutil.NeedNative(t)
+	testutil.NeedCC(t, "gcc")
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	steps := []struct {

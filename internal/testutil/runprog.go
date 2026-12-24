@@ -79,7 +79,9 @@ const nativeLibc = "native-libc"
 func Variants(t testing.TB) []Variant {
 	t.Helper()
 	host := hostParts{native: Native(), ccs: CCs(t)}
-	if have, err := cpu.Host(); err != nil || !have.Has(cpu.AVX2) {
+	if have, err := cpu.Host(); err != nil {
+		t.Logf("the system does not say what its processor has: the test programs with vectors are not built with -cpu avx2 (%v)", err)
+	} else if !have.Has(cpu.AVX2) {
 		t.Logf("the processor has no avx2: the test programs with vectors are not built with -cpu avx2")
 	} else {
 		host.avx2 = true
