@@ -135,6 +135,12 @@ func missingAssembly(program fs.FS, arch string) (string, error) {
 	return why, err
 }
 
+// macAsan are the options with which the address sanitizer of a Mac does what the
+// one of clang does on Linux without any: it ends the program with an exit code
+// and not with a signal, and it reports the use of a variable of a function that has
+// returned, which Apple's compiles in and leaves off.
+const macAsan = ":abort_on_error=0:detect_stack_use_after_return=1"
+
 // AsanLeaks returns the variable of the environment that asks the address
 // sanitizer for its report of leaks. Apple's clang has none, and a program that
 // asks for it there ends at its start: the variable then says no, and what
@@ -152,7 +158,7 @@ func AsanLeaks() string {
 func AsanNoLeaks() string {
 	const none = "ASAN_OPTIONS=detect_leaks=0"
 	if onMac {
-		return symbolized(none+":abort_on_error=0", NoAttach())
+		return symbolized(none+macAsan, NoAttach())
 	}
 	return none
 }
@@ -168,7 +174,7 @@ func sanitizerEnv() []string {
 	}
 	why := NoAttach()
 	return []string{
-		symbolized("ASAN_OPTIONS=abort_on_error=0", why),
+		symbolized("ASAN_OPTIONS=detect_leaks=0"+macAsan, why),
 		symbolized("UBSAN_OPTIONS=abort_on_error=0", why),
 		symbolized("TSAN_OPTIONS=abort_on_error=0", why),
 	}

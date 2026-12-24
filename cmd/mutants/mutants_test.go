@@ -5,8 +5,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -218,6 +220,22 @@ func TestTable(t *testing.T) {
 		t.Errorf("the report:\n%s", got)
 	}
 
+	// One whose tests did not end in time was not noticed by them: it stays
+	// reviewed, and -again asks once more.
+	kept := read(t, log)
+	slowLog := regexp.MustCompile(`(calc/calc\.go#3\t\w+\t)killed\n`).ReplaceAllString(kept, "${1}slow\n")
+	if slowLog == kept {
+		t.Fatalf("no verdict of calc/calc.go#3 to change:\n%s", kept)
+	}
+	write(t, log, slowLog)
+	const unsure = "calc/calc.go#3 is in the list of the reviewed ones, and its tests did not end in time"
+	if got := runTool(t, exitOK, append(args, "calc")...); !strings.Contains(got, unsure) || !strings.Contains(got, "by review: 1\n") || strings.Contains(got, "a test kills it") {
+		t.Errorf("the report:\n%s", got)
+	}
+	if got := runTool(t, exitOK, append(args, "-again", "calc")...); strings.Contains(got, unsure) || !strings.Contains(got, "calc/calc.go#3 is in the list of the reviewed ones, and a test kills it") {
+		t.Errorf("the report with -again:\n%s", got)
+	}
+
 	// A package without a row gets one.
 	write(t, file, document)
 	write(t, log, "")
@@ -225,6 +243,45 @@ func TestTable(t *testing.T) {
 	if text := read(t, file); !strings.Contains(text, "| 0 | 0 |\n| `calc/deep` | 90% | def | ") {
 		t.Errorf("the document:\n%s", text)
 	}
+}
+
+// closedPipe makes a pipe with a name, which opens and reads as empty, and whose
+// reader is gone after it was opened for writing, so that no write to it works. It
+// returns its name and the command that waits until the reader is gone.
+func closedPipe(t *testing.T) (name, wait string) {
+	t.Helper()
+	dir := t.TempDir()
+	name, gone := filepath.Join(dir, "pipe"), filepath.Join(dir, "gone")
+	if err := syscall.Mkfifo(name, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		// Each open waits for the other end: the one that reads the log, then the one
+		// that writes it.
+		for _, flag := range []int{os.O_WRONLY, os.O_RDONLY} {
+			f, err := os.OpenFile(name, flag, 0)
+			if err == nil {
+				err = f.Close()
+			}
+			if err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- os.WriteFile(gone, nil, 0o600)
+	}()
+	t.Cleanup(func() {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("nobody read the pipe and then wrote to it")
+		}
+	})
+	return name, "n=0; until [ -e '" + gone + "' ] || [ $n = 300 ]; do sleep 0.1; n=$((n+1)); done"
 }
 
 // TestErrors checks what the command cannot do, with the route of each.
@@ -334,11 +391,9 @@ func TestErrors(t *testing.T) {
 			t.Errorf("unexpected error: %v", err)
 		}
 	})
-	t.Run("a log that is full", func(t *testing.T) {
-		if _, err := os.Stat("/dev/full"); err != nil {
-			t.Skip("there is no /dev/full")
-		}
-		_, err := run(t.Context(), append(base, "-log", "/dev/full", "calc"), &bytes.Buffer{}, &bytes.Buffer{})
+	t.Run("a log that takes nothing more", func(t *testing.T) {
+		pipe, wait := closedPipe(t)
+		_, err := run(t.Context(), []string{"-root", dir, "-work", work, "-test", wait, "-timeout", "30s", "-log", pipe, "calc"}, &bytes.Buffer{}, &bytes.Buffer{})
 		if e, ok := errors.FromError(err); !ok || e.Tag != tagLogWriteFailed || !strings.Contains(e.Route(), "runner.run") {
 			t.Errorf("unexpected error: %v", err)
 		}

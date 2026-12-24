@@ -49,6 +49,12 @@ func TestTimed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// What a program that was ended used of the processor is known, also when
+			// timeout stands between (lateText).
+			cmd = timed(t, tool, 3, "sh", []string{"-c", "while :; do :; done"})
+			if err := cmd.Run(); err == nil || !TimedOut(cmd.ProcessState) || cmd.ProcessState.UserTime() < 10*time.Millisecond {
+				t.Errorf("a loop without an end: %v, timed out: %t, %v of the processor", err, TimedOut(cmd.ProcessState), cmd.ProcessState.UserTime())
+			}
 			// The system may take a moment to bury it.
 			for deadline := time.Now().Add(20 * time.Second); syscall.Kill(child, 0) == nil; time.Sleep(20 * time.Millisecond) {
 				if time.Now().After(deadline) {

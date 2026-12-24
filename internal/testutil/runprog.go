@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
@@ -48,6 +50,7 @@ type Variant struct {
 	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
 	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
 	Target  string   // built for this target, and run by its emulator (CrossVariants); "" for this machine
+	Leaks   bool     // a program that ends with 0 is run once more under the command leaks of macOS (macLeaks)
 }
 
 // CheckedVariants returns the three ways in which every test program is also
@@ -109,6 +112,10 @@ const nativeLibc = "native-libc"
 // that start threads are built with it (Variant.For). It is left out,
 // with a note, where no C compiler can build and run a program with that
 // sanitizer.
+//
+// On a Mac, where the address sanitizer reports no leaks, the plain variant of the
+// first C compiler looks for them (Variant.Leaks) in the programs that end with 0.
+// The tests of a package have the leak check of std/testing on every system.
 func Variants(t testing.TB) []Variant {
 	t.Helper()
 	host := hostParts{native: Native(), ccs: CCs(t)}
@@ -116,6 +123,11 @@ func Variants(t testing.TB) []Variant {
 		t.Logf("%s: the test programs with vectors are not built with -cpu avx2", why)
 	} else {
 		host.avx2 = true
+	}
+	if why := missingLeaks(runtime.GOOS, have); why != "" {
+		t.Logf("%s: the test programs are not looked at for memory that they never free", why)
+	} else {
+		host.leaks = onMac
 	}
 	// clang first: its thread sanitizer is part of the compiler, the one
 	// of gcc is a library that is often not installed.
@@ -135,6 +147,7 @@ type hostParts struct {
 	native  bool     // the native backend writes programs for it
 	ccs     []string // its C compilers (CCs)
 	avx2    bool     // its processor has AVX2
+	leaks   bool     // it has the command leaks of macOS, and no report of leaks of a sanitizer
 	threads string   // the C compiler whose thread sanitizer works, or ""
 }
 
@@ -147,9 +160,9 @@ func (h hostParts) variants() []Variant {
 			Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true},
 			Variant{Name: "native-nosimd", Flags: []string{"-backend", "native", "-no-simd"}, Native: true, Vectors: true})
 	}
-	for _, cc := range h.ccs {
+	for i, cc := range h.ccs {
 		list = append(list,
-			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}},
+			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}, Leaks: h.leaks && i == 0},
 			Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}},
 			Variant{Name: cc + "-release", Flags: []string{"-backend", "c", "-cc", cc, "-release"}})
 		for _, v := range list[len(list)-3:] {
@@ -392,6 +405,8 @@ type Outcome struct {
 	Exit   int
 	Stderr []byte
 	Cover  []byte // the profile that the program wrote, when it has a file want.cover
+	Leaks  string // the report of the memory that the program never freed (Variant.Leaks), or ""
+	Late   string // how long the program ran and what it used of the processor when it was ended for its time, or ""
 }
 
 // ReadExpectation reads the files want.txt, want.exit, want.stderr and
@@ -440,7 +455,14 @@ func Compare(want Expectation, got Outcome) []string {
 		diffs = append(diffs, "profile of the counters:\n--- got\n"+string(got.Cover)+"--- want\n"+string(want.Cover)+"---")
 	}
 	if want.Exit != got.Exit {
-		diffs = append(diffs, "exit code: got "+strconv.Itoa(got.Exit)+", want "+strconv.Itoa(want.Exit))
+		diff := "exit code: got " + strconv.Itoa(got.Exit) + ", want " + strconv.Itoa(want.Exit)
+		if got.Late != "" {
+			diff += ": " + got.Late
+		}
+		diffs = append(diffs, diff)
+	}
+	if got.Leaks != "" {
+		diffs = append(diffs, "memory that is never freed:\n"+got.Leaks+"---")
 	}
 	if len(want.Stderr) == 0 && len(got.Stderr) > 0 {
 		diffs = append(diffs, "standard error output: got\n"+string(got.Stderr)+"--- want nothing")
@@ -530,8 +552,8 @@ func missingCPU(need cpu.Features, arch string, host func() (cpu.Features, error
 }
 
 // BuildAndRun builds the test program in dir with the compiler at the
-// path given and the flags of the variant, and runs it, for at most a
-// minute, with print and println sent to the standard output. A program
+// path given and the flags of the variant, and runs it, for at most
+// programTime seconds, with print and println sent to the standard output. A program
 // that cannot be built fails the test.
 func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
@@ -543,11 +565,18 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	return buildAndRun(t, compiler, dir, v)
 }
 
+// programTime is how many seconds a test program may run, against one that hangs. The
+// longest uses 2 to 3 seconds of the processor. The limit was 60, and beside the runs
+// of other work, at a load average of 85 on 12 processors, a Mac gave 21.9-ecdsa 2.3
+// seconds of the processor in 32 and ended it in another run: it is three times as
+// long now, as those of the packages are (timeLimit).
+const programTime = 180
+
 // buildAndRun is BuildAndRun for a compiler that may be any program: whether this
 // machine runs programs of Varemara is no matter.
 func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	runner, limit := Runner(t, v.Target), 60
+	runner, limit := Runner(t, v.Target), programTime
 	if runner.Command != nil {
 		limit = 600 // an emulator takes its time
 	}
@@ -577,8 +606,8 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
-	start := runner.Start(program)
-	cmd := Timed(t, limit, start.Args[0], start.Args[1:]...)
+	command := runner.Start(program)
+	cmd := Timed(t, limit, command.Args[0], command.Args[1:]...)
 	cmd.Env = append(append(append(os.Environ(), sanitizerEnv()...), PrintFDVar), runner.Env...)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
@@ -588,6 +617,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("the program of %s cannot be started: %v", dir, err)
 	}
@@ -595,10 +625,23 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	// program did is in its state.
 	_ = cmd.Wait()
 	got := Outcome{Output: stdout.Bytes(), Exit: ExitCode(cmd.ProcessState), Stderr: stderr.Bytes()}
+	if TimedOut(cmd.ProcessState) && time.Since(start) >= time.Duration(limit)*time.Second { // and it did not end so by itself
+		got.Late = lateText(limit, cmd.ProcessState.UserTime(), cmd.ProcessState.SystemTime())
+	}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
 	}
+	if v.Leaks && got.Exit == 0 {
+		// A program that panics ends without its deferred calls and frees nothing.
+		got.Leaks = macLeaks(t, program, cmd.Env)
+	}
 	return got
+}
+
+// lateText says that a program was ended after so many seconds and how much of the
+// processor it had until then, which tells a slow machine from a program that hangs.
+func lateText(seconds int, user, system time.Duration) string {
+	return fmt.Sprintf("the program was ended after %d s, in which it had the processor for %.1f s and the system for %.1f s", seconds, user.Seconds(), system.Seconds())
 }
 
 // Native reports whether this machine is one that the native backend writes

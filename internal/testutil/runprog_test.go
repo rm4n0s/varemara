@@ -58,6 +58,8 @@ func TestCompare(t *testing.T) {
 		{"an output that nobody expects", Expectation{}, Outcome{Output: []byte("b\n")}, []string{"standard output:"}},
 		{"another exit code", Expectation{Exit: 2}, Outcome{Exit: 1}, []string{"exit code: got 1, want 2"}},
 		{"a program that should have ended with 0", Expectation{}, Outcome{Exit: 124}, []string{"exit code: got 124, want 0"}},
+		{"memory that is never freed", Expectation{}, Outcome{Leaks: "1 leak\n"}, []string{"memory that is never freed:\n1 leak\n---"}},
+		{"a program that was ended for its time", Expectation{}, Outcome{Exit: 124, Late: lateText(180, 2300*time.Millisecond, 0)}, []string{"exit code: got 124, want 0: the program was ended after 180 s, in which it had the processor for 2.3 s and the system for 0.0 s"}},
 		{"a standard error output that nobody expects", Expectation{}, Outcome{Stderr: []byte("warning\n")}, []string{"standard error output: got\nwarning\n--- want nothing"}},
 		{
 			"a line that is missing",
@@ -236,6 +238,7 @@ func TestBuildAndRun(t *testing.T) {
 		{"a profile that is not asked for", `echo "[$VAREMARA_COVER_FILE]"`, false, Outcome{Output: []byte("[]\n")}},
 		{"a profile that is not written", `:`, true, Outcome{}},
 		{"a signal", `kill -TERM $$`, false, Outcome{Exit: 143}},
+		{"the code of the time limit, by itself", `exit 124`, false, Outcome{Exit: 124}},
 		{"no input", `cat`, false, Outcome{}},
 	}
 	t.Setenv(coverFileVar, "")
@@ -255,7 +258,8 @@ func TestBuildAndRun(t *testing.T) {
 			compiler := fakeCompiler(t, `[ "$1 $2 $3 $5 $6 $7" = "build -no-debug -o -of-the-variant -of-the-program `+dir+`" ] || { echo "$@"; exit 1; }
 printf "%s\n" "#!/bin/sh" `+quote+tt.program+quote+` > "$4" && chmod +x "$4"`)
 			got := buildAndRun(t, compiler, dir, Variant{Name: "fake", Flags: []string{"-of-the-variant"}})
-			if !bytes.Equal(got.Output, tt.want.Output) || !bytes.Equal(got.Stderr, tt.want.Stderr) || !bytes.Equal(got.Cover, tt.want.Cover) || got.Exit != tt.want.Exit {
+			if !bytes.Equal(got.Output, tt.want.Output) || !bytes.Equal(got.Stderr, tt.want.Stderr) || !bytes.Equal(got.Cover, tt.want.Cover) || got.Exit != tt.want.Exit || got.Late != "" {
+				t.Errorf("late: %q", got.Late)
 				t.Errorf("got %q, %q, %q and the exit code %d, want %q, %q, %q and %d", got.Output, got.Stderr, got.Cover, got.Exit, tt.want.Output, tt.want.Stderr, tt.want.Cover, tt.want.Exit)
 			}
 		})
