@@ -65,6 +65,44 @@ func TestRunToolStops(t *testing.T) {
 	}
 }
 
+// TestRunToolWaitsForTheSignal: when a signal has ended the tool, runTool gives the
+// context the time to end by the same signal. For a tool that ended in another way it
+// does not wait.
+// covers: VR-3280
+func TestRunToolWaitsForTheSignal(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	file := filepath.Join(t.TempDir(), "pid")
+	ended := make(chan error, 1)
+	go func() {
+		ended <- runTool(ctx, tool(ctx, "sh", "-c", `echo $$ > "$0.new"; mv "$0.new" "$0"; kill -TERM $$`, file))
+	}()
+	waitFor(t, "the tool has not ended", func() bool {
+		text, err := os.ReadFile(file)
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(text)))
+		return err == nil && syscall.Kill(pid, 0) != nil
+	})
+	select {
+	case err := <-ended:
+		t.Errorf("runTool did not wait: %v", err)
+	case <-time.After(100 * time.Millisecond):
+		stop()
+		if err := <-ended; err == nil {
+			t.Error("the tool ended well")
+		}
+	}
+
+	for _, script := range []string{"exit 1", "kill -KILL $$"} {
+		began := time.Now()
+		if err := runTool(t.Context(), tool(t.Context(), "sh", "-c", script)); err == nil {
+			t.Errorf("%s: the tool ended well", script)
+		}
+		if took := time.Since(began); took >= signalGrace {
+			t.Errorf("%s: runTool waited for %v", script, took)
+		}
+	}
+}
+
 // zombie reports whether the process has ended and nobody has asked for its code.
 func zombie(pid int) bool {
 	text, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")

@@ -8486,3 +8486,15 @@ A debugger that is started somewhere else than in the directory of the module no
 - **A directory that is there is not written over**, and that of `-quick`, of `-full` and of a tree with changes has that in its name.
 
 **If you choose otherwise.** The table is at the head of `scripts/evidence.sh`, and `internal/e2e/evidencescript_test.go` has the names of the checks that the test runs.
+
+## 1720. A signal that the C compiler sees before the compiler does (2026-12-24, after step 33.1)
+
+**The question.** A signal from a terminal or to a process group goes to everything that runs in the group. Step 33.1 gives the C compiler a group of its own, but a C compiler that is just being started is still in the group of the compiler for a moment. When the signal comes then, the C compiler ends by it, and the build failed with `CCFailed` and the exit code 2 before the compiler had taken its own signal (once in some hundred tries). In the same way an interrupt that came just before the program of `run` or `test` was there reached the compiler alone, which left it to the program, as it does with every interrupt, and waited for a program that knew nothing of it.
+
+**What I chose.**
+- **A tool that ended by `SIGINT`, `SIGTERM` or `SIGHUP`** makes the build wait for the same signal, for five seconds at most, and the build is stopped when it comes. A signal that was for the C compiler alone is a failure of the C compiler as before, with the exit code 2, five seconds later.
+- **At the end of a command that failed** the session takes every signal that has arrived, and the command ends with `Stopped` and 128 plus the number of the signal, whatever failed.
+- **An interrupt while a program is being started** is sent on to the program. It may get it twice then, from the terminal and from the compiler.
+- **A command that has done its work** when the signal comes keeps its exit code, as before.
+
+**If you choose otherwise.** The wait is in `runTool` of `internal/build/stop.go` (`signalGrace`), the rest in `cmd/varemara/session.go` (`end`, `start`).

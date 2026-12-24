@@ -49,12 +49,25 @@ func tool(ctx context.Context, path string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// signalGrace is how long a build waits for a signal that has ended its tool.
+const signalGrace = 5 * time.Second
+
 // runTool runs a command of tool, with the same context. When that ends first, the
-// tool and what it has started are asked to end, and are ended after toolGrace.
+// tool and what it has started are asked to end, and are ended after toolGrace. When
+// a signal that stops a build has ended the tool, runTool waits for the context to end
+// too: a signal for the whole group of the compiler also ends a tool that is just being
+// started, perhaps before the compiler has seen it. If that does not happen, the signal
+// was for the tool alone.
 func runTool(ctx context.Context, cmd *exec.Cmd) error {
 	runtime.LockOSThread() // endWithParent
 	defer runtime.UnlockOSThread()
 	err := cmd.Run()
+	if ctx.Done() != nil && stopSignal(cmd) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(signalGrace):
+		}
+	}
 	if ctx.Err() != nil && cmd.Process != nil {
 		endGroup(cmd)
 	}

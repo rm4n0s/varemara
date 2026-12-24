@@ -66,7 +66,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // exit code of a command that could do its work (exitDiagnostics when the
 // program it read has mistakes, which went to stderr), or an error of the
 // compiler.
-func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
+func dispatch(args []string, stdout, stderr io.Writer) (code int, err error) {
 	if len(args) == 0 {
 		return exitError, errors.New(tagUnknownCommand, "no command given (try: varemara version)")
 	}
@@ -83,7 +83,7 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitOK, cmdVersion(rest, stdout)
 	}
 	ctx, end := newSession()
-	defer end()
+	defer func() { err = end(err) }()
 	switch args[0] {
 	case "build":
 		return cmdBuild(ctx, rest, stderr)

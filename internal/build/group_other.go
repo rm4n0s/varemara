@@ -11,3 +11,6 @@ func ownGroup(*exec.Cmd) {}
 
 // endGroup does nothing there.
 func endGroup(*exec.Cmd) {}
+
+// stopSignal says there that no signal has ended the tool.
+func stopSignal(*exec.Cmd) bool { return false }
