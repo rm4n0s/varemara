@@ -165,7 +165,6 @@ func TestSumErrors(t *testing.T) {
 	}
 }
 
-// covers: VR-1464 VR-2429
 // TestUserCacheDir checks that a Mac has the places of Linux.
 func TestUserCacheDir(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
@@ -188,6 +187,7 @@ func TestUserCacheDir(t *testing.T) {
 	}
 }
 
+// covers: VR-1464 VR-2429
 func TestCacheDir(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "/xdg")
 	dir, err := CacheDir()
