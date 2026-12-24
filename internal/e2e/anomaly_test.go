@@ -171,10 +171,12 @@ func anomalies(t *testing.T) []anomaly {
 
 // TestAnomalies makes each of them happen. Every time the compiler says what went
 // wrong and ends with a code that is not 0; the program of an earlier build is as it
-// was, and no other file is there.
+// was, and no other file is there. On a machine that runs no program of the native
+// backend, that backend writes one for Linux (testutil.BuildLinuxCompiler): what goes
+// wrong around the build is the same.
 // covers: VR-2110 VR-2111 VR-3278 VR-3279 VR-3280 VR-3282 VR-3283
 func TestAnomalies(t *testing.T) {
-	compiler := testutil.BuildCompiler(t)
+	compilers := map[string]string{"native": testutil.BuildLinuxCompiler(t), "c": testutil.BuildCompiler(t)}
 	for _, a := range anomalies(t) {
 		backends := a.backends
 		if backends == nil {
@@ -182,14 +184,11 @@ func TestAnomalies(t *testing.T) {
 		}
 		for _, backend := range backends {
 			t.Run(a.name+"/"+backend, func(t *testing.T) {
-				if backend == "native" {
-					testutil.NeedNative(t)
-				}
 				if backend == "c" {
 					testutil.NeedCC(t)
 				}
 				t.Parallel()
-				a.run(t, compiler, backend)
+				a.run(t, compilers[backend], backend)
 			})
 		}
 	}
@@ -293,9 +292,7 @@ func (a anomaly) run(t *testing.T, compiler, backend string) {
 	case err != nil:
 		t.Errorf("the program is gone: %v", err)
 	case a.built:
-		if out, err := exec.Command(filepath.Join(s.bin, "app")).CombinedOutput(); err != nil || string(out) != "7\n" {
-			t.Errorf("the program says %q (%v)", out, err)
-		}
+		saysSeven(t, filepath.Join(s.bin, "app"), backend)
 	case string(program) != before:
 		t.Errorf("the program of the earlier build is another one, of %d bytes", len(program))
 	}
@@ -305,12 +302,32 @@ func (a anomaly) run(t *testing.T, compiler, backend string) {
 	if a.weak {
 		return
 	}
-	want := programFiles(runtime.GOOS, a.gone, a.built)
+	goos := runtime.GOOS
+	if backend == "native" {
+		goos = "linux"
+	}
+	want := programFiles(goos, a.gone, a.built)
 	if got := names(t, s.bin); !slices.Equal(got, want) {
 		t.Errorf("the directory of the program has %q, want %q", got, want)
 	}
 	if got := names(t, s.tmp); len(got) > 0 {
 		t.Errorf("the directory for temporary files has %q", got)
+	}
+}
+
+// saysSeven asks that the program, which the backend wrote, writes 7. One of the native
+// backend is for Linux, and where it does not run it is looked at.
+func saysSeven(t *testing.T, program, backend string) {
+	t.Helper()
+	if backend == "native" && !testutil.Native() {
+		if info, err := os.Stat(program); err != nil || info.Mode()&0o100 == 0 {
+			t.Errorf("the program cannot be started (%v)", err)
+		}
+		checkLinuxProgram(t, readFile(t, program))
+		return
+	}
+	if out, err := exec.Command(program).CombinedOutput(); err != nil || string(out) != "7\n" {
+		t.Errorf("the program says %q (%v)", out, err)
 	}
 }
 
@@ -426,8 +443,8 @@ func processesGone(t *testing.T, text string) {
 // built again, whatever part of the entry is damaged.
 // covers: VR-2110
 func TestDamagedCache(t *testing.T) {
-	testutil.NeedNative(t) // its programs alone are in the cache
-	compiler, root := testutil.BuildCompiler(t), t.TempDir()
+	// The programs of the native backend alone are in the cache.
+	compiler, root := testutil.BuildLinuxCompiler(t), t.TempDir()
 	module := filepath.Join(root, "module")
 	if err := os.MkdirAll(module, 0o755); err != nil {
 		t.Fatal(err)
@@ -437,18 +454,17 @@ func TestDamagedCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	build := func() {
+	build := func() []byte {
 		t.Helper()
 		cmd := exec.Command(compiler, "build", "-backend", "native", "-o", "app", ".")
 		cmd.Dir, cmd.Env = module, append(os.Environ(), "XDG_CACHE_HOME="+filepath.Join(root, "cache"))
 		if said, err := cmd.CombinedOutput(); err != nil || len(said) > 0 {
 			t.Fatalf("%v\n%s", err, said)
 		}
-		if out, err := exec.Command(filepath.Join(module, "app")).CombinedOutput(); err != nil || string(out) != "7\n" {
-			t.Errorf("the program says %q (%v)", out, err)
-		}
+		saysSeven(t, filepath.Join(module, "app"), "native")
+		return readFile(t, filepath.Join(module, "app"))
 	}
-	build()
+	first := build()
 	for _, damage := range []struct {
 		name, ending string
 		do           func(content []byte) []byte
@@ -470,7 +486,9 @@ func TestDamagedCache(t *testing.T) {
 		if err := os.WriteFile(entries[0], damage.do(bytes.Clone(content)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		build()
+		if !bytes.Equal(build(), first) {
+			t.Errorf("%s: the program is not the one of the first build", damage.name)
+		}
 		if again, err := os.ReadFile(entries[0]); err != nil || !bytes.Equal(again, content) {
 			t.Errorf("%s: the entry is still damaged (%v)", damage.name, err)
 		}
@@ -481,10 +499,15 @@ func TestDamagedCache(t *testing.T) {
 // "varemara run" runs: SIGTERM goes to the program too, and SIGINT, which a terminal
 // gives to both, does not. The compiler waits for the program each time, has its
 // exit code, and leaves no temporary file. A profile that the program did not come
-// to write leaves the one from before.
+// to write leaves the one from before. The program is built through C where the native
+// backend writes none that runs.
 // covers: VR-3278 VR-3281
 func TestSignalsOfARun(t *testing.T) {
-	testutil.NeedNative(t)
+	how := []string{"-backend", "native"}
+	if !testutil.Native() {
+		testutil.NeedRuntime(t)
+		how = []string{"-backend", "c", "-cc", testutil.AnyCC(t)}
+	}
 	compiler := testutil.BuildCompiler(t)
 	const counts = "\nmode: statement\n"
 	program := func(ends string) string {
@@ -531,7 +554,7 @@ func main() {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command(compiler, "run", "-backend", "native", "-cover", "-coverprofile", "cover.out", ".")
+			cmd := exec.Command(compiler, append(append([]string{"run"}, how...), "-cover", "-coverprofile", "cover.out", ".")...)
 			var stderr bytes.Buffer
 			cmd.Dir, cmd.Env, cmd.Stderr = module, append(testutil.CompilerEnv(compiler), "TMPDIR="+tmp), &stderr
 			if err := cmd.Start(); err != nil {

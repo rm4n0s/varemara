@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"debug/elf"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -536,5 +538,120 @@ func TestDebugSameBytes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// debugPlace finds where a debugger of a list of commands stops: the line of
+// main.vare, or the function of the package main, by its name in Varemara or in C.
+var debugPlace = regexp.MustCompile(`(?m)^(?:t?break |breakpoint set )(?:main\.vare:|--file main\.vare --line )(\d+)$|^(?:t?break |breakpoint set --name )(?:\*main_|main\.)(\w+(?:\.\w+)?)$`)
+
+// TestDebugMac: a program that is built through C for macOS has its debug
+// information in the directory PROGRAM.dSYM, where the debugger of that system looks
+// for it (SPEC §25.5). dwarfdump finds nothing wrong in it, and lldb, which starts no
+// program here, finds the places of gdb.txt and lldb.txt at the lines of the Varemara
+// source: a line at itself, and a function between its head and its last line.
+func TestDebugMac(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the debug information of a program for macOS is read on a Mac, and this machine is %s", runtime.GOOS)
+	}
+	testutil.NeedRuntime(t)
+	testutil.NeedCC(t, "clang")
+	lldb, dwarfdump := needTool(t, "lldb"), needDwarfdump(t)
+	sources, err := filepath.Glob(filepath.Join(debugDir, "*", "main.vare"))
+	if err != nil || len(sources) == 0 {
+		t.Fatalf("no program in %s: %v", debugDir, err)
+	}
+	compiler := testutil.BuildCompiler(t)
+	for _, source := range sources {
+		dir := filepath.Dir(source)
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			t.Parallel()
+			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "c", "-cc", "clang")
+			if out, err := testutil.Timed(t, 120, dwarfdump, "--verify", "--quiet", program+".dSYM").CombinedOutput(); err != nil {
+				t.Errorf("dwarfdump: %v\n%s", err, out)
+			}
+			heads := functionLines(readFile(t, source))
+			var commands string
+			for _, list := range []string{"gdb.txt", "lldb.txt"} {
+				if hasFile(t, dir, list) {
+					commands += string(readFile(t, filepath.Join(dir, list)))
+				}
+			}
+			places := debugPlace.FindAllStringSubmatch(commands, -1)
+			if len(places) == 0 {
+				t.Fatal("gdb.txt and lldb.txt name no line and no function")
+			}
+			args, wants := []string{"--batch", "--no-lldbinit"}, []functionLine(nil)
+			for _, place := range places {
+				ask, want := "--file main.vare --line "+place[1], functionLine{name: "line " + place[1]}
+				if name := place[2]; name != "" {
+					ask = "--name main_" + strings.ReplaceAll(name, ".", "_")
+					i := slices.IndexFunc(heads, func(h functionLine) bool { return h.name == name })
+					if i < 0 { // the function literal f.func1 is in f
+						outer, _, _ := strings.Cut(name, ".")
+						i = slices.IndexFunc(heads, func(h functionLine) bool { return h.name == outer })
+					}
+					if i < 0 {
+						t.Fatalf("main.vare has no function %s", name)
+					}
+					want = heads[i]
+				} else if want.first, err = strconv.Atoi(place[1]); err != nil {
+					t.Fatal(err)
+				} else {
+					want.last = want.first
+				}
+				args, wants = append(args, "-o", "breakpoint set "+ask), append(wants, want)
+			}
+			out, err := testutil.Timed(t, 120, lldb, append(args, "-o", "breakpoint list", program)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("lldb: %v\n%s", err, out)
+			}
+			for i, want := range wants {
+				found := regexp.MustCompile(fmt.Sprintf("(?m)^  %d\\.\\d+: where = .*`.* at main\\.vare:(\\d+)", i+1)).FindAllSubmatch(out, -1)
+				if len(found) == 0 {
+					t.Errorf("breakpoint %d, %s: no place in main.vare\n%s", i+1, want.name, out)
+				}
+				for _, at := range found {
+					if line, err := strconv.Atoi(string(at[1])); err != nil || line < want.first || line > want.last {
+						t.Errorf("breakpoint %d, %s: at the line %s, want %d to %d\n%s", i+1, want.name, at[1], want.first, want.last, out)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A functionLine is a function of a source with its first and its last line.
+type functionLine struct {
+	name        string
+	first, last int
+}
+
+// functionLines returns the functions of a formatted Varemara source, a method as
+// Type.Method: each ends at the first line that is a brace alone.
+func functionLines(source []byte) []functionLine {
+	var list []functionLine
+	open, number := false, 0
+	for line := range strings.Lines(string(source)) {
+		number++
+		if head := functionHead.FindStringSubmatch(line); head != nil {
+			list, open = append(list, functionLine{strings.TrimPrefix(head[1]+"."+head[2], "."), number, number}), true
+		}
+		if open {
+			list[len(list)-1].last = number
+			open = line != "}\n"
+		}
+	}
+	return list
+}
+
+var functionHead = regexp.MustCompile(`^func (?:\(\w+ \*?(\w+)\) )?(\w+)\(`)
+
+// TestFunctionLines: a function has the lines up to its brace, and a method has the
+// name of its type in front.
+func TestFunctionLines(t *testing.T) {
+	got := functionLines([]byte("package main\n\nfunc a() {\n\tif x {\n\t}\n}\n\nfunc (t *T) b() {\n}\n\nfunc c(n int) int {\n\treturn n\n}\n"))
+	if want := []functionLine{{"a", 3, 6}, {"T.b", 8, 9}, {"c", 11, 13}}; !slices.Equal(got, want) {
+		t.Errorf("the functions are %v, want %v", got, want)
 	}
 }
