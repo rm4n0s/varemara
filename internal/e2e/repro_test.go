@@ -303,9 +303,7 @@ func differing(got [2]map[string]string) []string {
 // covers native: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 // covers native-arm64: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 func TestReproNative(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64 alone")
-	}
+	testutil.NeedNative(t)
 	ways := []reproWay{
 		{name: "debug", flags: []string{"-backend", "native"}},
 		{name: "no-debug", flags: []string{"-backend", "native", "-no-debug"}},
