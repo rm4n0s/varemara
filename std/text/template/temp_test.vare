@@ -14,7 +14,7 @@ func TestTempGoesBack(t *testing.T) {
 	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
 	defer arena.Destroy()
 	context.temp = arena.Allocator()
-	for range 100 {
+	for i := range 100 {
 		for _, s := range []string{HTMLEscaper(text), JSEscaper(text), URLQueryEscaper(text)} {
 			if s == "" {
 				t.Fatal("no text")
@@ -24,12 +24,11 @@ func TestTempGoesBack(t *testing.T) {
 		if used := arena.Used(); used != 0 {
 			t.Fatalf("the escapers left %d bytes of context.temp in use", used)
 		}
-		// Several arguments are formatted first. That text goes back, and the copies of
-		// their values, 16 bytes each, stay.
-		for _, s := range []string{HTMLEscaper(text, "<"), JSEscaper(text, "<"), URLQueryEscaper(text, "<")} {
+		// Several arguments, and one that is no string, are formatted first.
+		for _, s := range []string{HTMLEscaper(text, "<"), JSEscaper(text, "<"), URLQueryEscaper(text, "<"), HTMLEscaper(-i), JSEscaper(&i), URLQueryEscaper(1.5, i)} {
 			strings.Free(s)
 		}
-		if used := arena.Used(); used > 100 {
+		if used := arena.Used(); used != 0 {
 			t.Fatalf("the escapers left %d bytes of context.temp in use", used)
 		}
 		freeAll(context.temp)

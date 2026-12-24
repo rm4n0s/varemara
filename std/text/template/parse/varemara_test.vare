@@ -152,6 +152,28 @@ func TestNestingTooDeep(t *testing.T) {
 	}
 }
 
+// The text of a tree takes nothing from context.temp that stays there.
+func TestStringLeavesNoTemp(t *testing.T) {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	trees := make(map[string]*Tree)
+	const text = `some text{{if .X}}more{{else}}{{template "other" .Y}}{{end}}{{with $x := 1}}{{$x}}{{end}}{{range .Z}}{{.}}{{break}}{{end}}`
+	tree, err := New("root").Parse(text, "", "", trees)
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer temp.Destroy()
+	context.temp = temp.Allocator()
+	if s := tree.Root.String(); s != text {
+		t.Errorf("got %s", s)
+	}
+	if used := temp.Used(); used != 0 {
+		t.Errorf("%d bytes of context.temp are in use", used)
+	}
+}
+
 // TestRoutesOfTheParser asks where in the parser each template of TestParse and TestErrors fails. Parse says only
 // what is wrong, and where in the text.
 func TestRoutesOfTheParser(t *testing.T) {

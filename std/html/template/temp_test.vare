@@ -40,3 +40,49 @@ func TestParseFilesGivesItsMemoryBack(t *testing.T) {
 		freeAll(context.temp)
 	}
 }
+
+// The escapers take nothing from context.temp that stays there, whatever the
+// place and the type of a value.
+func TestExecuteLeavesNoTemp(t *testing.T) {
+	type data struct {
+		Text  string
+		Bad   string // with noncharacters, which an unquoted attribute has as numbers
+		N     int
+		F     float64
+		List  []string
+		Map   map[string]int
+		Ptr   *int
+		URL   URL
+		Pairs [3]int
+	}
+	const text = `<b title={{.Bad}} class="{{.Text}}">{{.Text}} {{.N}} {{.F}} {{.List}} {{.Pairs}}</b>` +
+		`<script>var a = {{.List}}, b = {{.Map}}, c = "{{.Text}}", d = {{.Text}}, e = {{.Ptr}}, f = {{.N}}, g = /{{.Text}}/;</script>` +
+		`<a href="/q?x={{.Text}}&amp;y={{.N}}" style="color: {{.Text}}; width: {{.N}}">x</a><a href="{{.URL}}">y</a><img srcset="{{.Text}}">` +
+		`{{range $i, $x := .List}}{{$i}}{{$x}}{{end}}{{range 3}}{{.}}{{end}}{{len .List}}{{index .List 0}}{{printf "%d %s" .N .Text}}{{eq .N 5}}{{with $y := .Map}}{{$y.a}}{{end}}`
+	tmpl, err := New("x").Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tmpl.Free()
+	n := 7
+	m := map[string]int{"a": 1, "b": 2}
+	defer free(m)
+	d := data{"a < b & \"c\" '日本' \u2028 -->", "x\ufdd0y \uffff", 5, 1.5, []string{"p", "q<r"}, m, &n, "http://a/b?c=d e", [3]int{1, 2, 3}}
+	arena := mem.NewArena(64 * mem.KB) // as context.temp of a program
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	var out strings.Builder
+	defer out.Free()
+	for range 20 {
+		out.Reset()
+		if err := tmpl.Execute(&out, &d); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(out.String(), `<b title=x&#xfdd0;y&#32;&#xffff; class="a &lt; b &amp; &#34;c&#34;`) {
+			t.Fatalf("got %s", out.String())
+		}
+		if used := arena.Used(); used != 0 {
+			t.Fatalf("%d bytes of context.temp are in use", used)
+		}
+	}
+}

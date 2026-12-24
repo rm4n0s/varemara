@@ -819,8 +819,10 @@ func HTMLEscaper(args ...any) string {
 //
 // vet:result 1 own
 func HTMLEscaperIn(a mem.Allocator, args ...any) string {
-	s, own := evalArgs(args)
-	defer giveBackText(s, own)
+	var room [argsBytes]byte
+	scratch := mem.NewStackFallback(room[:], context.temp)
+	s, own := evalArgs(args, &scratch)
+	defer giveBackText(s, own, &scratch)
 	return HTMLEscapeString(s, a)
 }
 
@@ -952,8 +954,10 @@ func JSEscaper(args ...any) string {
 //
 // vet:result 1 own
 func JSEscaperIn(a mem.Allocator, args ...any) string {
-	s, own := evalArgs(args)
-	defer giveBackText(s, own)
+	var room [argsBytes]byte
+	scratch := mem.NewStackFallback(room[:], context.temp)
+	s, own := evalArgs(args, &scratch)
+	defer giveBackText(s, own, &scratch)
 	return JSEscapeString(s, a)
 }
 
@@ -969,8 +973,10 @@ func URLQueryEscaper(args ...any) string {
 //
 // vet:result 1 own
 func URLQueryEscaperIn(a mem.Allocator, args ...any) string {
-	s, own := evalArgs(args)
-	defer giveBackText(s, own)
+	var room [argsBytes]byte
+	scratch := mem.NewStackFallback(room[:], context.temp)
+	s, own := evalArgs(args, &scratch)
+	defer giveBackText(s, own, &scratch)
 	return url.QueryEscape(s, a)
 }
 
@@ -980,31 +986,37 @@ func URLQueryEscaperIn(a mem.Allocator, args ...any) string {
 //
 // except that each argument is indirected (if a pointer), as required,
 // using the same rules as the default string evaluation during template
-// execution. The string is an argument itself, or in context.temp when own is
-// true: giveBackText is for it then.
+// execution. The string is an argument itself, or memory of a when own is true:
+// giveBackText is for it then. (Go puts the values that it prints into args.
+// Here they are memory of a, so args stays as it is.)
 //
 // vet:borrow args
-func evalArgs(args []any) (s string, own bool) {
+func evalArgs(args []any, a mem.Allocator) (s string, own bool) {
 	ok := false
 	// Fast path for simple common case.
 	if len(args) == 1 {
 		s, ok = args[0].(string)
 	}
 	if !ok {
+		values := make([]any, len(args), a)
+		copy(values, args)
 		for i, arg := range args {
-			a, ok := printableValue(reflect.ValueOf(arg), context.temp)
+			v, ok := printableValue(reflect.ValueOf(arg), a)
 			if ok {
-				args[i] = a
+				values[i] = v
 			} // else let fmt do its thing
 		}
-		s = fmt.SprintIn(context.temp, args...)
+		s = fmt.SprintIn(a, values...)
 	}
 	return s, !ok
 }
 
+// argsBytes is the room on the stack of an escaper for what evalArgs makes.
+const argsBytes = 512
+
 // giveBackText frees the string that evalArgs made.
-func giveBackText(s string, own bool) {
+func giveBackText(s string, own bool, a mem.Allocator) {
 	if own && len(s) > 0 {
-		runtime.GiveBackBlock(unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)), 1, context.temp)
+		runtime.GiveBackBlock(unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)), 1, a)
 	}
 }
