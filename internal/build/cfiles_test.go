@@ -299,7 +299,7 @@ func TestFrameworkBuild(t *testing.T) {
 		t.Errorf("%v %v", diags, err)
 	}
 	_, _, err := buildFiles(t, cc, files("NoSuchFramework"))
-	wantError(t, err, TagCCFailed, "Build->RunCC.CCFailed")
+	wantError(t, err, TagCCFailed, "Build->Options.linkMac->RunCC.CCFailed")
 
 	// The header of a framework, without a file of C: a declaration is compared
 	// with it as with any other header.
@@ -581,7 +581,7 @@ func TestVariadicFileErrors(t *testing.T) {
 		t.Fatal(err, diags.List())
 	}
 	err = checkVariadic(t.Context(), Compiler{Path: cc}, nil, filepath.Join(dir, "none", "a.c"), p, diags)
-	wantError(t, err, TagGlueWriteFailed, "checkVariadic.GlueWriteFailed")
+	wantError(t, err, TagGlueWriteFailed, "checkVariadic->writeText->WriteFile->Output.create.GlueWriteFailed")
 	err = checkVariadic(t.Context(), Compiler{Path: cc}, []string{"-no-such-flag"}, filepath.Join(dir, "a.c"), p, diags)
 	wantError(t, err, TagCCFailed, "checkVariadic.CCFailed")
 }
@@ -776,7 +776,7 @@ func TestVariadicPackages(t *testing.T) {
 		}
 	})
 	t.Run("a function of assembly", func(t *testing.T) {
-		dir := asmProgram(t, map[string]string{"vare.mod": "module example.com/p\n", "lib/lib.vare": lib + two, "main.vare": head + none, "mine_amd64.s": ".text\n.global dprintf\ndprintf:\n\tret\n"})
+		dir := asmProgram(t, map[string]string{"vare.mod": "module example.com/p\n", "lib/lib.vare": lib + two, "main.vare": head + none, "mine_" + runtime.GOARCH + ".s": ".text\n.global dprintf\ndprintf:\n\tret\n"})
 		res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
 		pkgs, err := new(Config).LoadProgram(dir, res.Set, res.Diags)
 		if err != nil {

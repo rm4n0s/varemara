@@ -42,3 +42,28 @@ func DirentAt(buf []byte, at int) (d Dirent, next int) {
 	d.Name = unsafe.String(name, n)
 	return d, at + reclen
 }
+
+// ucRegisters returns where the registers of the interrupted thread are counted
+// from (ucPC and the others), for the third argument of a handler of a signal.
+func ucRegisters(uc unsafe.Pointer) unsafe.Pointer { return uc }
+
+// osInterfaceIndex returns the number of the network interface with the name, which
+// has a zero behind it, and osInterfaceName writes the name of the one with the
+// number. fd is any socket.
+//
+// vet:borrow name
+func osInterfaceIndex(fd int32, name *[16]byte) (index, errno int) {
+	r := ifreq{name: *name}
+	e := osIoctl(fd, SIOCGIFINDEX, unsafe.Pointer(&r))
+	return int(r.index), e
+}
+
+// vet:borrow name
+func osInterfaceName(fd, index int32, name *[16]byte) int {
+	r := ifreq{index: index}
+	e := osIoctl(fd, SIOCGIFNAME, unsafe.Pointer(&r))
+	if e == 0 {
+		*name = r.name
+	}
+	return e
+}

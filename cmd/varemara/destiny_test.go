@@ -32,7 +32,7 @@ func destinyBuilt(t *testing.T, cached int) {
 		openCC(t)
 		var stderr bytes.Buffer
 		opts := build.Options{Dir: destinyPath, Library: true, Output: filepath.Join(t.TempDir(), "destiny")}
-		if code, err := runBuild(opts, &stderr); err != nil || code != exitOK || stderr.Len() != 0 {
+		if _, code, err := runBuild(opts, false, &stderr); err != nil || code != exitOK || stderr.Len() != 0 {
 			t.Fatalf("exit code %d, %v, stderr:\n%s", code, err, stderr.String())
 		}
 		hosttest.NeedRuntime(t)

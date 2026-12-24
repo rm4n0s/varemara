@@ -215,9 +215,12 @@ func TestBuildTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	code = lineDirectives.ReplaceAll(code, nil)
-	prefix := symbolPrefix(targetOf("", ""))
+	prefix, save := symbolPrefix(targetOf("", "")), "_setjmp"
+	if targetOf("", "").System == "darwin" {
+		save = "setjmp" // std/runtime/os_libc_darwin.vare says why
+	}
 	for _, want := range []string{
-		"\nint32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"" + prefix + "_setjmp\") __attribute__((returns_twice));\n",
+		"\nint32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"" + prefix + save + "\") __attribute__((returns_twice));\n",
 		"\nvoid runtime_Jump(runtime_JumpBuf *buf, int32_t value) __asm__(\"" + prefix + "longjmp\");\n",
 		"\nvoid _8_1_fatal_TestFatal(vr_ctx *ctx, testing_T *t) {\n",
 	} {

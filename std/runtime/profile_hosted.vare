@@ -406,6 +406,7 @@ func ProfileWalk(funcs []ProfileFunc, uc unsafe.Pointer, pcs []uintptr) int {
 // vet:borrow b
 // vet:borrow pcs
 func profWalk(b *profBlock, uc unsafe.Pointer, pcs *[ProfileMaxDepth]uintptr) int {
+	uc = ucRegisters(uc)
 	pc := *(*uintptr)(unsafe.Add(uc, ucPC))
 	fp := *(*uintptr)(unsafe.Add(uc, ucFP))
 	sp := *(*uintptr)(unsafe.Add(uc, ucSP))

@@ -1,0 +1,27 @@
+package runtime
+
+import "unsafe"
+
+// The functions of the library of macOS whose names differ from one processor to the
+// other. Here they are those of C (TestSystemNames of internal/cgen asks the headers).
+
+// vet:borrow st
+//
+//vare:extern fstat
+//vare:stack 512
+func cfstat(fd int32, st *darwinStat) int32
+
+// vet:borrow path
+// vet:borrow st
+//
+//vare:extern fstatat
+//vare:stack 512
+func cfstatat(dir int32, path *byte, st *darwinStat, flags int32) int32
+
+//vare:extern fdopendir
+//vare:stack 1024
+func cfdopendir(fd int32) unsafe.Pointer
+
+//vare:extern readdir
+//vare:stack 1024
+func creaddir(d unsafe.Pointer) unsafe.Pointer

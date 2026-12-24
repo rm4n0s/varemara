@@ -93,10 +93,12 @@ func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int)
 		if e != 0 {
 			break
 		}
-		if op.From < 0 {
+		switch {
+		case op.From < 0:
 			e = cactionsClose(actions, op.To)
-		} else {
-			// With two equal numbers the descriptor stays open.
+		case op.From == op.To:
+			e = actionsKeep(actions, op.To)
+		default:
 			e = cactionsDup2(actions, op.From, op.To)
 		}
 	}

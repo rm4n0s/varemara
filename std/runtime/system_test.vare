@@ -62,6 +62,9 @@ func TestNoChild(t *testing.T) {
 }
 
 func TestAddresses(t *testing.T) {
+	if !runtime.UnixAbstract {
+		return // the lengths and the names below are those of Linux
+	}
 	var a runtime.SockAddr
 	var buf [108]byte
 	if n := a.Unix(&buf); n != 0 {

@@ -50,12 +50,12 @@ type state struct {
 
 // walk runs the walk for the state and returns the frames, their number first.
 func (s state) walk(funcs []runtime.ProfileFunc) [maxDepth + 1]uintptr {
-	// A ucontext_t of Linux on arm64 has x0 to x30 from the byte 184 on, then sp and pc.
-	var uc [184/8 + 33]uintptr
-	regs := uc[184/8:]
+	// x0 to x30 stand together, then sp and pc.
+	var uc interrupted
+	regs := uc.registers()
 	regs[29], regs[30], regs[31], regs[32] = s.fp, s.x30, s.sp, s.pc
 	var pcs [maxDepth]uintptr
-	n := runtime.ProfileWalk(funcs, unsafe.Pointer(&uc), pcs[:])
+	n := runtime.ProfileWalk(funcs, uc.address(), pcs[:])
 	var out [maxDepth + 1]uintptr
 	out[0] = uintptr(n)
 	copy(out[1:], pcs[:n])

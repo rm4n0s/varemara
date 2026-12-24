@@ -20,7 +20,7 @@ import (
 
 // numberHeaders are the headers of macOS with the numbers and the structs that
 // the runtime gives to its functions, besides systemHeaders.
-var numberHeaders = []string{"dirent.h", "net/if.h", "netinet/in.h", "netinet/tcp.h", "stddef.h", "sys/un.h"}
+var numberHeaders = []string{"dirent.h", "net/if.h", "netinet/in.h", "netinet/tcp.h", "stddef.h", "sys/event.h", "sys/un.h"}
 
 // nameInC matches a constant that has the name of a macro of C.
 var nameInC = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`)
@@ -29,22 +29,15 @@ var nameInC = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`)
 // that a function of the system is given.
 var numbersInC = map[string]string{
 	"atEaccess":          "AT_EACCESS",
-	"atEmptyPath":        "AT_EMPTY_PATH",
 	"atFdCwd":            "AT_FDCWD",
 	"atRemoveDir":        "AT_REMOVEDIR",
 	"atSymlinkNoFollow":  "AT_SYMLINK_NOFOLLOW",
 	"clockMonotonic":     "CLOCK_MONOTONIC",
 	"clockRealtime":      "CLOCK_REALTIME",
 	"clockThreadCPUTime": "CLOCK_THREAD_CPUTIME_ID",
-	"fDupfdCloexec":      "F_DUPFD_CLOEXEC",
-	"fGetfl":             "F_GETFL",
-	"fSetfd":             "F_SETFD",
-	"fSetfl":             "F_SETFL",
-	"fdCloexec":          "FD_CLOEXEC",
 	"itimerProf":         "ITIMER_PROF",
 	"mapPrivAnon":        "MAP_PRIVATE | MAP_ANON",
 	"msgNosignal":        "MSG_NOSIGNAL",
-	"pPid":               "P_PID",
 	"protRW":             "PROT_READ | PROT_WRITE",
 	"saRestart":          "SA_RESTART",
 	"saSiginfo":          "SA_SIGINFO",
@@ -54,100 +47,21 @@ var numbersInC = map[string]string{
 	"sigIgn":             "SIG_IGN",
 	"sigSetmask":         "SIG_SETMASK",
 	"sigUnblock":         "SIG_UNBLOCK",
-	"siocgifindex":       "SIOCGIFINDEX",
-	"siocgifname":        "SIOCGIFNAME",
-	"sockCloexec":        "SOCK_CLOEXEC",
-	"sockNonblock":       "SOCK_NONBLOCK",
-	"statxBasicStats":    "STATX_BASIC_STATS",
-	"wExited":            "WEXITED",
-	"wNowait":            "WNOWAIT",
+	"waitExited":         "WEXITED",
+	"waitNowait":         "WNOWAIT",
+	"waitPid":            "P_PID",
+	"accessExecute":      "X_OK",
+	"TCP_KEEPIDLE":       "TCP_KEEPALIVE", // the same option by another name
 }
 
-// numbersOfDarwin are the constants of the runtime that have another number on
-// macOS, each with that number, or "none" when macOS has no such thing. The
-// files for macOS have them so (step 50.2, which empties this list).
-var numbersOfDarwin = map[string]string{
-	"AF_INET6":            "30",
-	"EADDRINUSE":          "48",
-	"EADDRNOTAVAIL":       "49",
-	"EAFNOSUPPORT":        "47",
-	"EAGAIN":              "35",
-	"EALREADY":            "37",
-	"ECONNABORTED":        "53",
-	"ECONNREFUSED":        "61",
-	"ECONNRESET":          "54",
-	"EHOSTUNREACH":        "65",
-	"EINPROGRESS":         "36",
-	"EISCONN":             "56",
-	"ELOOP":               "62",
-	"ENAMETOOLONG":        "63",
-	"ENETUNREACH":         "51",
-	"ENOSYS":              "78",
-	"ENOTCONN":            "57",
-	"ENOTSUP":             "45",
-	"ENOTEMPTY":           "66",
-	"EOPNOTSUPP":          "102",
-	"EPROTONOSUPPORT":     "43",
-	"ETIMEDOUT":           "60",
-	"IPV6_JOIN_GROUP":     "12",
-	"IPV6_MULTICAST_HOPS": "10",
-	"IPV6_MULTICAST_IF":   "9",
-	"IPV6_MULTICAST_LOOP": "11",
-	"IPV6_V6ONLY":         "27",
-	"IP_ADD_MEMBERSHIP":   "12",
-	"IP_MULTICAST_IF":     "9",
-	"IP_MULTICAST_LOOP":   "11",
-	"IP_MULTICAST_TTL":    "10",
-	"MSG_CMSG_CLOEXEC":    "none",
-	"MSG_CTRUNC":          "32",
-	"MSG_TRUNC":           "16",
-	"O_APPEND":            "8",
-	"O_CLOEXEC":           "16777216",
-	"O_CREAT":             "512",
-	"O_DIRECTORY":         "1048576",
-	"O_EXCL":              "2048",
-	"O_NOFOLLOW":          "256",
-	"O_PATH":              "none",
-	"O_SYNC":              "128",
-	"O_TRUNC":             "1024",
-	"POLLRDHUP":           "none",
-	"SOL_SOCKET":          "65535",
-	"SOMAXCONN":           "128",
-	"SO_BROADCAST":        "32",
-	"SO_ERROR":            "4103",
-	"SO_KEEPALIVE":        "8",
-	"SO_LINGER":           "128",
-	"SO_RCVBUF":           "4098",
-	"SO_REUSEADDR":        "4",
-	"SO_SNDBUF":           "4097",
-	"SO_TYPE":             "4104",
-	"TCP_KEEPCNT":         "258",
-	"TCP_KEEPIDLE":        "none",
-	"TCP_KEEPINTVL":       "257",
-	"UTIME_OMIT":          "-2",
-	"atEaccess":           "16",
-	"atEmptyPath":         "none",
-	"atFdCwd":             "-2",
-	"atRemoveDir":         "128",
-	"atSymlinkNoFollow":   "32",
-	"clockMonotonic":      "6",
-	"clockThreadCPUTime":  "16",
-	"fDupfdCloexec":       "67",
-	"mapPrivAnon":         "4098",
-	"msgNosignal":         "524288",
-	"saRestart":           "2",
-	"saSiginfo":           "64",
-	"scPageSize":          "29",
-	"sigBlock":            "1",
-	"sigSetmask":          "3",
-	"sigUnblock":          "2",
-	"siocgifindex":        "none",
-	"siocgifname":         "none",
-	"sockCloexec":         "none",
-	"sockNonblock":        "none",
-	"statxBasicStats":     "none",
-	"wNowait":             "32",
-}
+// notInC are the constants of the runtime with the name of a macro of Linux that
+// macOS does not have: the layer for it does without what they say, and gives them
+// a number that changes nothing (std/runtime/consts_darwin.vare).
+var notInC = []string{"MSG_CMSG_CLOEXEC", "POLLRDHUP"}
+
+// msgNosignal is 0 on purpose: MSG_NOSIGNAL is in the headers, and no header says
+// since which macOS (SO_NOSIGPIPE is there instead).
+var otherOnPurpose = map[string]string{"msgNosignal": "524288"}
 
 // A systemStruct is a struct of the runtime that a function of the system reads
 // or fills in: its name in C, and where its fields are there.
@@ -156,8 +70,7 @@ type systemStruct struct {
 	fields    [][2]string
 }
 
-// systemStructs are those structs. The timeval of macOS has 4 bytes of
-// microseconds and 4 that say nothing.
+// systemStructs are those structs.
 var systemStructs = []systemStruct{
 	{"Iovec", "struct iovec", [][2]string{{"Base", "iov_base"}, {"Len", "iov_len"}}},
 	{"JumpBuf", "jmp_buf", nil}, // long enough for every system, so no field and no length
@@ -167,41 +80,13 @@ var systemStructs = []systemStruct{
 	{"SockaddrInet6", "struct sockaddr_in6", [][2]string{{"Family", "sin6_family"}, {"Port", "sin6_port"}, {"Flow", "sin6_flowinfo"}, {"Addr", "sin6_addr"}, {"Scope", "sin6_scope_id"}}},
 	{"SockaddrUnix", "struct sockaddr_un", [][2]string{{"Family", "sun_family"}, {"Path", "sun_path"}}},
 	{"Usage", "struct rusage", [][2]string{{"UserSec", "ru_utime.tv_sec"}, {"UserUsec", "ru_utime.tv_usec"}, {"SystemSec", "ru_stime.tv_sec"}, {"SystemUsec", "ru_stime.tv_usec"}}},
-	{"ifreq", "struct ifreq", [][2]string{{"name", "ifr_name"}, {"index", "ifr_ifru"}}},
+	{"darwinStat", "struct stat", [][2]string{{"dev", "st_dev"}, {"mode", "st_mode"}, {"nlink", "st_nlink"}, {"ino", "st_ino"}, {"uid", "st_uid"}, {"gid", "st_gid"}, {"rdev", "st_rdev"}, {"atime", "st_atimespec"}, {"mtime", "st_mtimespec"}, {"ctime", "st_ctimespec"}, {"birthtime", "st_birthtimespec"}, {"size", "st_size"}, {"blocks", "st_blocks"}, {"blksize", "st_blksize"}}},
 	{"iovec", "struct iovec", [][2]string{{"base", "iov_base"}, {"len", "iov_len"}}},
 	{"itimerval", "struct itimerval", [][2]string{{"intervalSec", "it_interval.tv_sec"}, {"intervalUsec", "it_interval.tv_usec"}, {"valueSec", "it_value.tv_sec"}, {"valueUsec", "it_value.tv_usec"}}},
+	{"keventArgs", "struct kevent", [][2]string{{"ident", "ident"}, {"filter", "filter"}, {"flags", "flags"}, {"fflags", "fflags"}, {"data", "data"}, {"udata", "udata"}}},
 	{"libcAction", "struct sigaction", [][2]string{{"handler", "sa_handler"}, {"mask", "sa_mask"}, {"flags", "sa_flags"}}},
 	{"timespec", "struct timespec", [][2]string{{"sec", "tv_sec"}, {"nsec", "tv_nsec"}}},
 	{"utsname", "struct utsname", [][2]string{{"sysname", "sysname"}, {"nodename", "nodename"}, {"release", "release"}, {"version", "version"}, {"machine", "machine"}}},
-}
-
-// shapesOfDarwin says where the structs of the runtime are others on macOS, as
-// TestSystemStructs reports it (step 50.2, which empties this list).
-var shapesOfDarwin = []string{
-	"Msghdr: 56 bytes, 48 on macOS",
-	"Msghdr.Iovlen: 8 bytes at 24, 4 at 24 on macOS",
-	"Msghdr.Controllen: 8 bytes at 40, 4 at 40 on macOS",
-	"Msghdr.Flags: 4 bytes at 48, 4 at 44 on macOS",
-	"SockaddrInet4.Family: 2 bytes at 0, 1 at 1 on macOS",
-	"SockaddrInet6.Family: 2 bytes at 0, 1 at 1 on macOS",
-	"SockaddrUnix: 110 bytes, 106 on macOS",
-	"SockaddrUnix.Family: 2 bytes at 0, 1 at 1 on macOS",
-	"SockaddrUnix.Path: 108 bytes at 2, 104 at 2 on macOS",
-	"Usage.UserUsec: 8 bytes at 8, 4 at 8 on macOS",
-	"Usage.SystemUsec: 8 bytes at 24, 4 at 24 on macOS",
-	"ifreq: 40 bytes, 32 on macOS",
-	"ifreq.index: 4 bytes at 16, 16 at 16 on macOS",
-	"itimerval.intervalUsec: 8 bytes at 8, 4 at 8 on macOS",
-	"itimerval.valueUsec: 8 bytes at 24, 4 at 24 on macOS",
-	"libcAction: 152 bytes, 16 on macOS",
-	"libcAction.mask: 128 bytes at 8, 4 at 8 on macOS",
-	"libcAction.flags: 4 bytes at 136, 4 at 12 on macOS",
-	"utsname: 390 bytes, 1280 on macOS",
-	"utsname.sysname: 65 bytes at 0, 256 at 0 on macOS",
-	"utsname.nodename: 65 bytes at 65, 256 at 256 on macOS",
-	"utsname.release: 65 bytes at 130, 256 at 512 on macOS",
-	"utsname.version: 65 bytes at 195, 256 at 768 on macOS",
-	"utsname.machine: 65 bytes at 260, 256 at 1024 on macOS",
 }
 
 // runtimeDecls reads the files of std/runtime that a program for macOS through
@@ -324,13 +209,13 @@ func TestSystemNumbers(t *testing.T) {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(found)) {
-		if numbersOfDarwin[name] != found[name] {
+		if otherOnPurpose[name] != found[name] && (found[name] != "none" || !slices.Contains(notInC, name)) {
 			t.Errorf("%s is %s here, and %s on macOS", name, consts[name], found[name])
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(numbersOfDarwin)) {
+	for _, name := range slices.Concat(notInC, slices.Sorted(maps.Keys(otherOnPurpose))) {
 		if found[name] == "" {
-			t.Errorf("%s is the one of macOS: take it out of numbersOfDarwin", name)
+			t.Errorf("%s is the one of macOS: it needs no exception", name)
 		}
 	}
 }
@@ -352,6 +237,14 @@ func inC(t *testing.T, name string, typ ast.Expr) string {
 		switch typ.Name {
 		case "byte":
 			return "uint8_t " + name
+		case "int":
+			return "int64_t " + name
+		case "microseconds":
+			return "int32_t " + name
+		case "messageLen":
+			return "uint32_t " + name
+		case "timespec":
+			return "struct timespec " + name
 		case "uintptr", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64":
 			return typ.Name + "_t " + name
 		}
@@ -399,7 +292,7 @@ func TestSystemStructs(t *testing.T) {
 		}
 	}
 	got := askHeaders(t, before.String(), body.String())
-	if !slices.Equal(got, shapesOfDarwin) {
-		t.Errorf("the structs that are others on macOS:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(shapesOfDarwin, "\n"))
+	if text := strings.Join(got, "\n"); text != "" {
+		t.Errorf("the structs that are others on macOS:\n%s", text)
 	}
 }

@@ -1,0 +1,11 @@
+package runtime
+
+// Where the registers of the interrupted thread are in what ucRegisters returns on
+// arm64 (struct __darwin_mcontext64): behind 16 bytes about the fault stand the
+// registers. The place of the code, the frame pointer x29, the stack pointer, and x30, the address that the function returns to.
+const (
+	ucPC    = 16 + 32*8
+	ucFP    = 16 + 29*8
+	ucSP    = 16 + 31*8
+	ucAside = 16 + 30*8
+)

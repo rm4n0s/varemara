@@ -1,0 +1,14 @@
+package os
+
+import "strings"
+
+// hostnameFile says that /proc/sys/kernel/hostname has the name of the machine too.
+const hostnameFile = true
+
+// executable is Executable in context.temp.
+func executable() string cant {
+	path := try Readlink("/proc/self/exe", context.temp)
+	// When the executable has been deleted then Readlink returns a
+	// path appended with " (deleted)".
+	return strings.TrimSuffix(path, " (deleted)")
+}

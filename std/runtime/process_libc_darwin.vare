@@ -1,0 +1,71 @@
+package runtime
+
+import "unsafe"
+
+// Processes and pipes for the layer of the C library, what that of macOS has alone:
+// the directory of a new process, and a pipe that gets its flags after it is made.
+
+// vet:borrow dir
+//
+//vare:extern posix_spawn_file_actions_addchdir_np
+//vare:stack 1024
+func cactionsChdir(actions unsafe.Pointer, dir *byte) int32
+
+//vare:extern posix_spawn_file_actions_addinherit_np
+//vare:stack 1024
+func cactionsInherit(actions unsafe.Pointer, fd int32) int32
+
+// actionsKeep has the new process keep the descriptor fd. A dup2 with two equal
+// numbers does nothing there, and the descriptor is closed.
+func actionsKeep(actions unsafe.Pointer, fd int32) int32 { return cactionsInherit(actions, fd) }
+
+// vet:borrow buf
+// vet:borrow size
+//
+//vare:extern _NSGetExecutablePath
+//vare:stack 4096
+func cexecutablePath(buf *byte, size *uint32) int32
+
+// ExecutablePath writes the path of the program, as it was started, into buf, with a
+// zero behind it, and returns its length. It is ENAMETOOLONG when buf is too short.
+//
+// vet:borrow buf
+func ExecutablePath(buf []byte) (n, errno int) {
+	size := uint32(len(buf))
+	if size == 0 || cexecutablePath(&buf[0], &size) != 0 {
+		return 0, ENAMETOOLONG
+	}
+	for buf[n] != 0 {
+		n++
+	}
+	return n, 0
+}
+
+//vare:extern pipe
+//vare:stack 512
+func cpipe(fds unsafe.Pointer) int32
+
+// osPipe makes a pipe that the programs which this one starts do not have. pipe2 is
+// there from macOS 27 on; a thread that starts a program between the two calls here
+// gives it the pipe.
+//
+// vet:borrow fds
+func osPipe(fds *[2]int32) int {
+	if cpipe(unsafe.Pointer(fds)) < 0 {
+		return errno()
+	}
+	if cfcntl(fds[0], F_SETFD, FD_CLOEXEC) < 0 || cfcntl(fds[1], F_SETFD, FD_CLOEXEC) < 0 {
+		e := errno()
+		cclose(fds[0])
+		cclose(fds[1])
+		return e
+	}
+	return 0
+}
+
+// osPipeWrite writes without a SIGPIPE when nobody reads: the pipe is told so. A
+// descriptor that refuses it is no pipe.
+func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
+	cfcntl(fd, F_SETNOSIGPIPE, 1)
+	return osWriteSome(fd, p, n)
+}

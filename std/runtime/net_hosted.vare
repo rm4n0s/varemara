@@ -4,8 +4,8 @@ import "unsafe"
 
 // Sockets, for std/internal/netfd (SPEC §16.6). Each function is one call of the
 // system and returns its result and the error number, 0 when it worked. The
-// numbers and the structures are the system's (consts_linux.vare,
-// types_linux.vare).
+// numbers and the structures are the system's (consts_<system>.vare,
+// types_<system>.vare).
 
 // A SockAddr is the address of a socket, of any of the three kinds: Len bytes
 // at the start of data are it. The zero value is no address.
@@ -21,7 +21,7 @@ func (s *SockAddr) Family() int {
 	if s.Len < 2 {
 		return AF_UNSPEC
 	}
-	return int(*(*uint16)(unsafe.Pointer(&s.data)))
+	return int((*SockaddrInet4)(unsafe.Pointer(&s.data)).Family) // where each kind has it
 }
 
 func portBytes(port int) [2]byte { return [2]byte{byte(port >> 8), byte(port)} }
@@ -42,7 +42,8 @@ func (s *SockAddr) SetInet6(addr [16]byte, port int, scope uint32) {
 }
 
 // SetUnix makes s the address of the socket with the path given. A path that
-// starts with @, or with a zero byte, is a name that is in no directory. It
+// starts with @, or with a zero byte, is a name that is in no directory on a
+// system that has such names (UnixAbstract). It
 // reports false for a path that is too long.
 //
 // vet:borrow path
@@ -50,7 +51,7 @@ func (s *SockAddr) SetUnix(path string) bool {
 	*s = SockAddr{}
 	u := (*SockaddrUnix)(unsafe.Pointer(&s.data))
 	n := len(path)
-	abstract := n > 0 && (path[0] == '@' || path[0] == 0)
+	abstract := UnixAbstract && n > 0 && (path[0] == '@' || path[0] == 0)
 	if n > len(u.Path) || n == len(u.Path) && !abstract {
 		return false
 	}
@@ -97,9 +98,11 @@ func (s *SockAddr) Unix(buf *[108]byte) int {
 	if n > len(u.Path) {
 		n = len(u.Path)
 	}
-	*buf = u.Path
+	for i := range u.Path {
+		buf[i] = u.Path[i]
+	}
 	if u.Path[0] == 0 {
-		if n == 1 {
+		if n == 1 || !UnixAbstract {
 			return 0
 		}
 		buf[0] = '@'
@@ -245,11 +248,14 @@ func Sendmsg(fd int, parts []Iovec, oob []byte, to *SockAddr) (n, errno int) {
 	if to != nil {
 		m.Name, m.Namelen = unsafe.Pointer(&to.data), to.Len
 	}
+	// macOS refuses a message of no parts, so that one has an empty part.
+	var none Iovec
+	m.Iov, m.Iovlen = &none, 1
 	if len(parts) > 0 {
-		m.Iov, m.Iovlen = &parts[0], uintptr(len(parts))
+		m.Iov, m.Iovlen = &parts[0], messageLen(len(parts))
 	}
 	if len(oob) > 0 {
-		m.Control, m.Controllen = unsafe.Pointer(&oob[0]), uintptr(len(oob))
+		m.Control, m.Controllen = unsafe.Pointer(&oob[0]), messageLen(len(oob))
 	}
 	return osSendmsg(int32(fd), &m, msgNosignal)
 }
@@ -268,7 +274,7 @@ func Recvmsg(fd int, p, oob []byte, from *SockAddr, flags int) (n, oobn, got, er
 	}
 	m.Iov, m.Iovlen = &part, 1
 	if len(oob) > 0 {
-		m.Control, m.Controllen = unsafe.Pointer(&oob[0]), uintptr(len(oob))
+		m.Control, m.Controllen = unsafe.Pointer(&oob[0]), messageLen(len(oob))
 	}
 	if from != nil {
 		*from = SockAddr{}
@@ -314,24 +320,21 @@ func Dup(fd int) (copied, errno int) {
 //
 // vet:borrow name
 func InterfaceIndex(fd int, name string) (index, errno int) {
-	var r ifreq
-	if len(name) >= len(r.name) {
+	var with [16]byte
+	if len(name) >= len(with) {
 		return 0, EINVAL
 	}
 	for i := 0; i < len(name); i++ {
-		r.name[i] = name[i]
+		with[i] = name[i]
 	}
-	e := osIoctl(int32(fd), SIOCGIFINDEX, unsafe.Pointer(&r))
-	return int(r.index), e
+	return osInterfaceIndex(int32(fd), &with)
 }
 
 // vet:borrow buf
 func InterfaceName(fd, index int, buf *[16]byte) (n, errno int) {
-	r := ifreq{index: int32(index)}
-	if e := osIoctl(int32(fd), SIOCGIFNAME, unsafe.Pointer(&r)); e != 0 {
+	if e := osInterfaceName(int32(fd), int32(index), buf); e != 0 {
 		return 0, e
 	}
-	*buf = r.name
 	for n < len(buf) && buf[n] != 0 {
 		n++
 	}

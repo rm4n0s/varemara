@@ -16,6 +16,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // coverStd is a profile of RuneLen of the library (std/unicode/utf8), whose

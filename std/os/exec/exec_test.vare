@@ -17,6 +17,7 @@ import (
 	"io"
 	"mem"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"thread"
@@ -768,7 +769,7 @@ func TestWaitid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const stop, cont = 19, 18
+	const stop, cont = runtime.SIGSTOP, runtime.SIGCONT
 	if err := cmd.Process.Signal(stop); err != nil {
 		_ = cmd.Process.Kill()
 		t.Fatal(err)

@@ -30,17 +30,7 @@ var (
 	}
 )
 
-// Where the registers are in the ucontext_t that the system gives a handler of a
-// signal on Linux on x86-64: 40 bytes, then the registers in the order of
-// REG_R8 to REG_RIP.
-const (
-	ucR11 = 40 + 3*8
-	ucRBP = 40 + 10*8
-	ucRSP = 40 + 15*8
-	ucRIP = 40 + 16*8
-
-	maxDepth = runtime.ProfileMaxDepth
-)
+const maxDepth = runtime.ProfileMaxDepth
 
 // A state is what the system gives a handler of what the thread was doing: the
 // registers that the walk reads, and the memory that they point to.
@@ -52,13 +42,11 @@ type state struct {
 // one more, "caller", which the return addresses are in, and returns the
 // frames.
 func (s state) walk(t *testing.T, funcs []runtime.ProfileFunc) [maxDepth + 1]uintptr {
-	var uc [32]uintptr // a ucontext_t has 40 bytes before its registers, and 8 each
-	uc[ucRIP/8] = s.pc
-	uc[ucRBP/8] = s.rbp
-	uc[ucRSP/8] = s.rsp
-	uc[ucR11/8] = s.r11
+	var uc interrupted
+	regs := uc.registers()
+	regs[inRIP], regs[inRBP], regs[inRSP], regs[inR11] = s.pc, s.rbp, s.rsp, s.r11
 	var pcs [maxDepth]uintptr
-	n := runtime.ProfileWalk(funcs, unsafe.Pointer(&uc), pcs[:])
+	n := runtime.ProfileWalk(funcs, uc.address(), pcs[:])
 	var out [maxDepth + 1]uintptr
 	out[0] = uintptr(n)
 	copy(out[1:], pcs[:n])
