@@ -41,6 +41,59 @@ var linuxOnly = []struct {
 	{"bash 4: declare -A, local -n", regexp.MustCompile(`\b(declare|local|typeset)\s+-[a-zA-Z]*[An]`), "awk"},
 	{"bash 4: ${x,,}", regexp.MustCompile(`\$\{\w+(,,?|\^\^?)[^}]*\}`), "tr"},
 	{"bash 5: EPOCHREALTIME", regexp.MustCompile(`\bEPOCH(REALTIME|SECONDS)\b`), "date"},
+	{"bash 4: |&, &>>, ;& and ;;&", regexp.MustCompile(`\|&|&>>|;&`), "2>&1"},
+	{"bash 4: wait -n", regexp.MustCompile(`\bwait\s+-`), "xargs -P"},
+	{"bash 4: ${a[-1]}, which is empty and no failure", regexp.MustCompile(`\$\{\w+\[-`), "${a[${#a[@]}-1]}"},
+	{"bash 4: ${x@Q}", regexp.MustCompile(`\$\{\w+(\[[^]]*\])?@[A-Za-z]\}`), "printf %q"},
+	{"bash 4: globstar, coproc", regexp.MustCompile(`\b(globstar|coproc)\b`), "find, a pipe"},
+	{"bash 4: printf %(...)T", regexp.MustCompile(`\bprintf\b.*%\([^)]*\)T`), "date"},
+	// The sed and the awk of a Mac take the first two for a letter: they
+	// find nothing, and nothing fails.
+	{`\s, \w and \b in sed and awk`, regexp.MustCompile(`\b(sed|awk)\b[^|]*\\[sSwWbB<>]`), "[[:space:]], [[:alnum:]_]"},
+	{`\|, \+ and \? in sed without -E`, regexp.MustCompile(`\bsed\s+(-[ne]\s+)*['"][^'"]*\\[|+?]`), "sed -E"},
+	{`\U, \L in sed`, regexp.MustCompile(`\bsed\b.*\\[ULE]`), "tr"},
+	{"sed -z, sed -s", regexp.MustCompile(`\bsed\s+(-\w+\s+)*-[a-zA-Z]*[zs]\b`), "tr, a loop"},
+	{"a line of text in the command a, i or c of sed", regexp.MustCompile(`\bsed\b.*['"]([0-9]+|\$|/[^/]*/)?[aic] ?\w`), "awk or printf"},
+	{"the functions of GNU's awk", regexp.MustCompile(`\b(gensub|strftime|systime|asorti?|PROCINFO)\b`), "sort, date"},
+	{"realpath, comm, tail, cut, uniq, ls, du, ps or tee with a long flag", regexp.MustCompile(`\b(realpath|comm|cut|uniq|ls|du|ps|tee)\s+(-\w+\s+)*--[a-z]|\btail\b.*--pid`), "their short flags"},
+	{"mktemp --suffix", regexp.MustCompile(`\bmktemp\s+(-\w+\s+)*--`), "mktemp -d and a name in it"},
+	{"cp -t, cp -u, ln -r, install -D", regexp.MustCompile(`\bcp\s+-[a-zA-Z]*[tu]|\bln\s+-[a-zA-Z]*r|\binstall\s+-[a-zA-Z]*D`), "mkdir -p and cp"},
+	{"du -b, base64 -w, xargs -a, find -executable", regexp.MustCompile(`\bdu\s+-[a-zA-Z]*b|\bbase64\s+-w|\bxargs\b.*\s-a|\bfind\b.*\s-executable`), "file_size, base64 | tr, <file, find -perm"},
+	{"head -c with K or M", regexp.MustCompile(`\bhead\s+-c\s*[0-9]+[A-Za-z]`), "the number of bytes"},
+	{"touch -d @seconds", regexp.MustCompile(`\btouch\s+-d\s*["']?@`), "touch -t"},
+	{"tar --sort, --transform", regexp.MustCompile(`\btar\b.*--(sort|transform|owner|group|mtime)`), "a list of sorted names"},
+	{"a limit of ulimit on memory", regexp.MustCompile(`\bulimit\s+-[a-zA-Z]*[vm]`), "a check of uname, and no limit"},
+	{"names from pgrep -a", regexp.MustCompile(`\bpgrep\s+-[a-zA-Z]*a`), "pgrep -fl"},
+}
+
+// optional are the tools that a machine may not have: a script that runs one
+// asks for it first, with need or with command -v, so that it ends with the
+// name of the tool and not in the middle of its work.
+var optional = strings.Fields(`go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
+	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c`)
+
+// unasked returns the optional tools that the script runs without asking.
+func unasked(script string) []string {
+	var code []string
+	for _, line := range strings.Split(script, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			code = append(code, line)
+		}
+	}
+	text := strings.Join(code, "\n")
+	var tools []string
+	for _, tool := range optional {
+		if !strings.Contains(text, tool) {
+			continue
+		}
+		name := regexp.QuoteMeta(tool)
+		runs := regexp.MustCompile(`(?m)(^|[|;&({]|\b(then|do|else|if|while|exec)\s|!)\s*(\w+=\S*\s+)*` + name + `\s+["'$\w./-]`)
+		asks := regexp.MustCompile(`(?m)\bneed (.* )?` + name + `( |$)|\bcommand -v ` + name + `\b|\bif ! ` + name + `\s.*\btrue\b`)
+		if runs.MatchString(text) && !asks.MatchString(text) {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
 }
 
 // allowed are the lines that use one of them behind a check of their own: the
@@ -72,6 +125,93 @@ func TestPortable(t *testing.T) {
 					t.Errorf("%s:%d: a Mac has no %s; use %s (portable.sh): %s", file, n+1, l.name, l.instead, strings.TrimSpace(line))
 				}
 			}
+		}
+	}
+}
+
+// TestAsks: each script asks for the tools that a machine may lack.
+func TestAsks(t *testing.T) {
+	files, err := filepath.Glob("*.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if file == "portable.sh" {
+			continue
+		}
+		if tools := unasked(read(t, file)); len(tools) > 0 {
+			t.Errorf("%s runs %q and does not ask for them: need %s (portable.sh)", file, tools, strings.Join(tools, " "))
+		}
+	}
+}
+
+// TestRules holds the two rules themselves to lines that they must find and to
+// their neighbours that run on both systems.
+func TestRules(t *testing.T) {
+	for _, tt := range []struct {
+		line string
+		bad  bool
+	}{
+		{`sed 's/a\|b/x/' f`, true},
+		{`sed -n 's/a\+/x/p' f`, true},
+		{`sed -E 's/(a|b)+\|/x/' f`, false},
+		{`grep -c 'a\|b' f`, false},
+		{`sed -E 's/^\s+//' f`, true},
+		{`sed -E 's/^[[:space:]]+//' f`, false},
+		{`grep -oE '\b[0-9a-f]+\b' f`, false},
+		{`awk '{ gsub(/\s/, "") }' f`, true},
+		{`awk '{ gsub(/\t/, "") }' f`, false},
+		{`sed '1a text' f`, true},
+		{`sed -i 's/a/b/' f`, true},
+		{`sed -z 's/a/b/' f`, true},
+		{`sed -n '/a/p' f`, false},
+		{`sed 's/^/found here, not by: /' f`, false},
+		{`echo "${a[-1]}"`, true},
+		{`echo "${a[$((i - 1))]}"`, false},
+		{`go test ./... |& tee log`, true},
+		{`go test ./... >log 2>&1 &`, false},
+		{`case $x in a) y ;;& esac`, true},
+		{`wait -n`, true},
+		{`wait "$pid"`, false},
+		{`echo "${x@Q}"`, true},
+		{`echo "${x[@]}"`, false},
+		{`echo "${x:-1}"`, false},
+		{`mktemp --suffix=.c`, true},
+		{`mktemp -d`, false},
+		{`cp -t dir f`, true},
+		{`cp -R a b`, false},
+		{`head -c 1M f`, true},
+		{`head -c1`, false},
+		{`ulimit -v 1000`, true},
+		{`ulimit -n 1000`, false},
+		{`realpath --relative-to=. f`, true},
+		{`ls -A "$dir"`, false},
+		{`pgrep -af name`, true},
+		{`pgrep -fl name`, false},
+	} {
+		found := false
+		for _, l := range linuxOnly {
+			found = found || l.pattern.MatchString(tt.line)
+		}
+		if found != tt.bad {
+			t.Errorf("%s: found %v, want %v", tt.line, found, tt.bad)
+		}
+	}
+	for _, tt := range []struct{ script, want string }{
+		{"go build ./...", "go"},
+		{"need go\ngo build ./...", ""},
+		{"need git go timeout\ngo build ./...", ""},
+		{"need gofmt\ngo build ./...", "go"},
+		{"# go build ./...\necho go build", ""},
+		{"top=$(git rev-parse HEAD)", "git"},
+		{"if ! A=1 B=$c go test ./...; then exit 2; fi", "go"},
+		{"(cd x && timeout -k 1 2 y)", "timeout"},
+		{"x | shuf -n 1", "shuf"},
+		{"if command -v shuf >/dev/null; then shuf f; fi", ""},
+		{"if ! systemd-run --user true; then exit 2; fi\nsystemd-run --user x", ""},
+	} {
+		if got := strings.Join(unasked(tt.script), " "); got != tt.want {
+			t.Errorf("%q: does not ask for %q, want %q", tt.script, got, tt.want)
 		}
 	}
 }
@@ -349,6 +489,98 @@ func TestBenchmarks(t *testing.T) {
 			native := strings.Contains(read(t, calls), "-backend native")
 			if tt.native != host && native && tt.args[0] != "bench-routes.sh" {
 				t.Errorf("%q builds natively for a machine that has no native backend", tt.args)
+			}
+		})
+	}
+}
+
+// auditCompiler is a compiler for audit-std.sh: the loader finds the packages
+// a, fails, slow and none, the tests of fails fail and those of slow do not end.
+const auditCompiler = `#!/bin/sh
+for last in "$@"; do :; done
+case $1:$last:${PWD##*/} in
+version:*) echo "varemara 1"; echo "  native: $NATIVE" ;;
+test:./...:*) printf 'ok  \tm/a\t0.1s\nFAIL\tm/fails\t0.1s\nok  \tm/slow\t0.1s\n?   \tm/none\t[no test files]\n' ;;
+routes:*) while [ "$1" != -json ]; do shift; done; echo '{}' >"$2" ;;
+test:*:fails) echo "f_test.vare:3: no"; exit 1 ;;
+test:*:slow) exec sleep 60 ;;
+esac
+`
+
+// TestAudit runs audit-std.sh without a limit on memory, as it runs where there
+// is no systemd-run, with a gcc that is clang, for a machine that the native
+// backend writes programs for and for one that it does not. The run with the
+// limit is TestAuditScript of internal/e2e.
+func TestAudit(t *testing.T) {
+	for _, tool := range []string{"clang", "timeout", "git", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed: audit-std.sh cannot run", tool)
+		}
+	}
+	dir := t.TempDir()
+	root := filepath.Join(dir, "mod")
+	compiler := filepath.Join(dir, "varemara")
+	for path, text := range map[string]string{
+		compiler:                                  auditCompiler,
+		filepath.Join(root, "vare.mod"):           "module m\n",
+		filepath.Join(root, "a/a.vare"):           "package a\n",
+		filepath.Join(root, "a/a_test.vare"):      "package a\n\nimport \"thread\"\n",
+		filepath.Join(root, "fails/f_test.vare"):  "package fails\n",
+		filepath.Join(root, "slow/s_test.vare"):   "package slow\n",
+		filepath.Join(root, "none/n.vare"):        "package none\n",
+		filepath.Join(root, "a/testdata/no.vare"): "package no\n",
+		filepath.Join(root, "other/vare.mod"):     "module other\n",
+		filepath.Join(root, "other/pkg/pkg.vare"): "package pkg\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := goEnv(t, "GOHOSTOS") + "/" + goEnv(t, "GOHOSTARCH")
+	const without = "unsupported\t-\t0\t-\tthe native backend writes no programs for this machine\n"
+	for _, tt := range []struct {
+		name, native string
+		want         []string
+		failed       string
+	}{
+		{"native", host, []string{"a\tnative\tpass\t0\t", "fails\tnative\tfail\t1\t", "slow\tnative\ttimeout\t124\t", "a\troutes-native\tpass\t0\t"}, "4 commands failed"},
+		{"without native", "linux/none", []string{"a\tnative\t" + without, "slow\tnative\t" + without, "a\troutes-native\t" + without}, "2 commands failed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			out := filepath.Join(t.TempDir(), "out")
+			cmd := exec.Command("bash", "audit-std.sh", "-root", root, "-out", out, "-varemara", compiler, "-gcc", "clang", "-memory", "0", "-jobs", "2", "-timeout", "3",
+				"-modes", "native,gcc,clang,clang-tsan,vet,routes-native")
+			cmd.Env = append(os.Environ(), "NATIVE="+tt.native)
+			text, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(string(text), tt.failed) {
+				t.Fatalf("exit code %d, want 1 and %q: %v\n%s", code, tt.failed, err, text)
+			}
+			index := read(t, filepath.Join(out, "index.tsv"))
+			for _, want := range append(tt.want,
+				"a\tgcc\tunsupported\t-\t0\t-\tgcc is clang on this machine\n",
+				"a\tclang\tpass\t0\t", "fails\tclang\tfail\t1\t", "slow\tclang\ttimeout\t124\t",
+				"none\tclang\tuntested\t", "slow\tclang-tsan\tskipped\t", "none\tvet\tpass\t0\t") {
+				if !strings.Contains(index, want) {
+					t.Errorf("index.tsv has no %q", want)
+				}
+			}
+			if n := strings.Count(index, "\n"); n != 4*6 {
+				t.Errorf("index.tsv has %d results, want 24 (4 packages, 6 modes)", n)
+			}
+			if t.Failed() {
+				t.Logf("index.tsv:\n%s", index)
+			}
+			for file, want := range map[string]string{"sets.txt": "", "missing.txt": "", "packages.tsv": "a\tyes\tyes\timport\t2\t\nfails\tyes\tno\t\t1\t\nnone\tno\tno\t\t1\t\nslow\tyes\tno\t\t1\t\n"} {
+				if got := read(t, filepath.Join(out, file)); got != want {
+					t.Errorf("%s: %q, want %q", file, got, want)
+				}
+			}
+			if env := read(t, filepath.Join(out, "env.txt")); !strings.Contains(env, "memory no limit\n") {
+				t.Errorf("env.txt does not say that there was no limit:\n%s", env)
 			}
 		})
 	}

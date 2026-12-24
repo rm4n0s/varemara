@@ -32,6 +32,8 @@
 set -u
 usage() { sed -n '6p' "$0" | sed 's/^# *//' >&2; exit 2; }
 repo=$(cd "$(dirname "$0")/.." && pwd) || exit 2
+. "$repo/scripts/portable.sh"
+need git
 root=$repo/std
 floor=$repo/docs/qualification/coverage-floor.tsv
 write=0
@@ -83,6 +85,7 @@ if [ -n "$from" ]; then
 else
 	compiler=${VAREMARA:-}
 	if [ -z "$compiler" ]; then
+		need go
 		compiler=$work/varemara
 		(cd "$repo" && go build -o "$compiler" ./cmd/varemara) || exit 2
 	fi

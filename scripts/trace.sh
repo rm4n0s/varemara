@@ -15,6 +15,8 @@
 # needs and is not in docs/qualification/open.tsv, or is there and has one,
 # and 2 when the report could not be made.
 set -u
+. "$(dirname "$0")/portable.sh"
+need git go
 cd "$(git rev-parse --show-toplevel)" || exit 2
 from=""
 if [ "${1:-}" = "-from" ]; then
