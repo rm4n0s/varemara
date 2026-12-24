@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 )
 
@@ -314,7 +315,7 @@ int main(void) {
 	if out, err := exec.Command(ccs[0], append(cgen.Flags(true), "-O2", "-o", program, src, "-lm")...).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if err := exec.Command("timeout", "-k", "5", "120", program).Run(); err != nil {
+	if err := hosttest.Timed(t, 120, program).Run(); err != nil {
 		t.Errorf("the root of a float32 is wrong: %v", err)
 	}
 }

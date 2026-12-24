@@ -5,14 +5,17 @@
 package hosttest
 
 import (
+	"context"
 	"debug/macho"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/varemara/std"
 )
@@ -72,6 +75,29 @@ func findGNUAs(names []string) (string, []string) {
 		refused = append(refused, path)
 	}
 	return "", refused
+}
+
+// Timed returns the command that runs the program with the arguments and ends it
+// after so many seconds: under timeout, which ends what the program started too
+// and gives the exit code 124, or, on a machine without that tool, as a Mac before
+// macOS 27, with a signal to the program alone.
+func Timed(t testing.TB, seconds int, program string, args ...string) *exec.Cmd {
+	t.Helper()
+	return timed(t.Context(), "timeout", seconds, program, args)
+}
+
+func timed(ctx context.Context, tool string, seconds int, program string, args []string) *exec.Cmd {
+	if path, err := exec.LookPath(tool); err == nil {
+		return exec.Command(path, append([]string{"-k", "5", strconv.Itoa(seconds), program}, args...)...)
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Cancel = func() error {
+		cancel()
+		return cmd.Process.Kill()
+	}
+	cmd.WaitDelay = 5 * time.Second // what the program started may hold its output open
+	return cmd
 }
 
 // RunsLinuxAMD64 reports whether this machine runs programs for Linux on x86-64.

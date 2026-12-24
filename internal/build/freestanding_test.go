@@ -169,7 +169,7 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 			if out, err := exec.Command(cc, append(flags, "-fno-builtin", "-pthread", "-o", bin, source, object)...).CombinedOutput(); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			cmd := exec.Command("timeout", "-k", "5", "20", bin)
+			cmd := hosttest.Timed(t, 20, bin)
 			out, _ := cmd.Output()
 			if code := cmd.ProcessState.ExitCode(); code != wantCode || strings.TrimSpace(string(out)) != strings.TrimSpace(want) {
 				t.Errorf("the program ends with %d, want %d, and says\n%swant\n%s", code, wantCode, out, want)

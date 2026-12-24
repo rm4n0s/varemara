@@ -5,7 +5,6 @@ package docs
 import (
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -251,7 +250,7 @@ func TestCode(t *testing.T) {
 func buildOpen(t *testing.T, compiler, dir string) {
 	t.Helper()
 	cc := hosttest.OpenCC(t, testutil.AnyCC(t))
-	cmd := exec.Command("timeout", "-k", "5", "120", compiler, "build", "-no-debug", "-backend", "c", "-cc", cc, "-o", filepath.Join(t.TempDir(), "program"), dir)
+	cmd := hosttest.Timed(t, 120, compiler, "build", "-no-debug", "-backend", "c", "-cc", cc, "-o", filepath.Join(t.TempDir(), "program"), dir)
 	cmd.Env = testutil.CompilerEnv(compiler)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)

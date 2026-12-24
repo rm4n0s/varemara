@@ -1,12 +1,14 @@
 package hosttest
 
 import (
+	stderrors "errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestFindGNUAs has programs that say what an assembler says of itself.
@@ -73,8 +75,27 @@ func TestTwin(t *testing.T) {
 	if out, err := exec.Command("clang", append(TwinFlags(t, twin), "-o", bin, host, twin)...).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	cmd := exec.Command("timeout", "-k", "5", "20", bin)
+	cmd := Timed(t, 20, bin)
 	if out, _ := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != 42 { // the exit code is in the state
 		t.Errorf("the program ends with %d, want 42\n%s", cmd.ProcessState.ExitCode(), out)
+	}
+}
+
+// TestTimed runs programs with the tool timeout and on a machine without it.
+func TestTimed(t *testing.T) {
+	for _, tool := range []string{"timeout", "no-such-timeout"} {
+		if _, err := exec.LookPath(tool); err != nil && tool == "timeout" {
+			t.Log("timeout is not installed: it is not tested")
+			continue
+		}
+		out, err := timed(t.Context(), tool, 20, "sh", []string{"-c", "echo $1; exit 3", "sh", "one two"}).Output()
+		var exit *exec.ExitError
+		if !stderrors.As(err, &exit) || exit.ExitCode() != 3 || string(out) != "one two\n" {
+			t.Errorf("%s: %q, %v", tool, out, err)
+		}
+		start := time.Now()
+		if err := timed(t.Context(), tool, 1, "sleep", []string{"30"}).Run(); err == nil || time.Since(start) > 20*time.Second {
+			t.Errorf("%s: a program that sleeps 30 seconds ends with %v after %v", tool, err, time.Since(start))
+		}
 	}
 }

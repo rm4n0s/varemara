@@ -225,7 +225,7 @@ func TestBuildTests(t *testing.T) {
 		}
 	}
 	hosttest.NeedRuntime(t)
-	out, err := exec.Command("timeout", "-k", "5", "60", bin, "-run", "TestFatalNoFormat").Output()
+	out, err := hosttest.Timed(t, 60, bin, "-run", "TestFatalNoFormat").Output()
 	exit, isExit := err.(*exec.ExitError)
 	if !isExit || exit.ExitCode() != 1 {
 		t.Errorf("the tests end with %v, want the exit code 1", err)

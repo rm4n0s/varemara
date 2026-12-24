@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -45,7 +46,7 @@ func TestStrictHelpers(t *testing.T) {
 				if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 					t.Fatalf("%v\n%s", err, out)
 				}
-				out, err := exec.Command("timeout", "-k", "5", "60", program).CombinedOutput()
+				out, err := hosttest.Timed(t, 60, program).CombinedOutput()
 				if err != nil {
 					t.Fatalf("%v\n%.2000s", err, out)
 				}

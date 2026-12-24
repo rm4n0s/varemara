@@ -2,7 +2,6 @@ package build
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -267,7 +266,7 @@ func TestCFilesOfTests(t *testing.T) {
 			t.Fatalf("%s: diagnostics:\n%s", backend, diagnostics(t, res.Set, res.Diags))
 		}
 		needRun(t, backend)
-		out, err := exec.Command("timeout", "-k", "5", "60", bin).CombinedOutput()
+		out, err := hosttest.Timed(t, 60, bin).CombinedOutput()
 		if err != nil || string(out) != "PASS\nok  \texample.com/two\n" {
 			t.Errorf("%s: %v\n%s", backend, err, out)
 		}

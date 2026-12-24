@@ -478,7 +478,7 @@ func TestLoadErrors(t *testing.T) {
 func run(t *testing.T, bin string) int {
 	t.Helper()
 	hosttest.NeedRuntime(t)
-	cmd := exec.Command("timeout", "-k", "5", "60", bin)
+	cmd := hosttest.Timed(t, 60, bin)
 	if err := cmd.Run(); err != nil {
 		exit, ok := err.(*exec.ExitError)
 		if !ok {
@@ -994,7 +994,7 @@ func TestBuildErrors(t *testing.T) {
 func TestNativeStartsNothing(t *testing.T) {
 	nativeOnly(t)
 	timeout, err := exec.LookPath("timeout")
-	if err != nil {
+	if err != nil && hosttest.RunsLinuxAMD64() {
 		t.Skip("there is no program timeout to run the result under")
 	}
 	t.Setenv("PATH", "")

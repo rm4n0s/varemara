@@ -244,7 +244,7 @@ func trapFlags(t *testing.T, cc string) []string {
 // with a last line for its exit code.
 func runProgram(t *testing.T, bin string) string {
 	t.Helper()
-	cmd := exec.Command("timeout", "-k", "5", "60", bin)
+	cmd := hosttest.Timed(t, 60, bin)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if err != nil {

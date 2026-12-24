@@ -66,7 +66,7 @@ func linkAndRun(t *testing.T, c string, objects ...string) {
 				t.Errorf("%s %s: %v\n%s", cc, mode, err, out)
 				continue
 			}
-			cmd := exec.Command("timeout", "-k", "5", "20", name)
+			cmd := hosttest.Timed(t, 20, name)
 			out, _ := cmd.CombinedOutput() // the exit code is in the state
 			if code := cmd.ProcessState.ExitCode(); code != 42 {
 				t.Errorf("%s %s: the program ends with %d, want 42\n%s", cc, mode, code, out)

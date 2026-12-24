@@ -3,7 +3,6 @@ package build
 import (
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -82,7 +81,7 @@ func TestNoStep(t *testing.T) {
 				t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 			}
 			hosttest.NeedRuntime(t)
-			cmd := exec.Command("timeout", "-k", "5", "60", bin)
+			cmd := hosttest.Timed(t, 60, bin)
 			cmd.Env = append(os.Environ(), "VAREMARA_PRINT_FD=1")
 			out, err := cmd.CombinedOutput()
 			if err != nil {

@@ -55,7 +55,7 @@ func ToldLinux(t *testing.T, markers []string, dirs ...string) {
 	if len(tests) == 0 {
 		t.Fatalf("no test calls one of %v", markers)
 	}
-	cmd := exec.Command("timeout", "-k", "5", "600", "go", "test", "-overlay", overlay, "-count=1", "-timeout", "590s", "-v",
+	cmd := Timed(t, 600, "go", "test", "-overlay", overlay, "-count=1", "-timeout", "590s", "-v",
 		"-run", "^("+strings.Join(tests, "|")+")$", ".")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

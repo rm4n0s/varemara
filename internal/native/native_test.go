@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -133,7 +132,7 @@ func run(t *testing.T, img *obj.Image) (stdout, stderr []byte, code int) {
 		}
 	}
 	hosttest.LinuxAMD64(t, "the program")
-	cmd := exec.Command("timeout", "-k", "5", "20", name)
+	cmd := hosttest.Timed(t, 20, name)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Start(); err != nil {

@@ -42,7 +42,7 @@ func writeExe(t *testing.T, img *Image, opts ExeOptions) string {
 func runExe(t *testing.T, name string) (string, int) {
 	t.Helper()
 	hosttest.LinuxAMD64(t, "the executable")
-	cmd := exec.Command("timeout", "-k", "5", "10", name)
+	cmd := hosttest.Timed(t, 10, name)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Start(); err != nil {

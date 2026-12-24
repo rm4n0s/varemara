@@ -2,7 +2,6 @@ package build
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -81,7 +80,7 @@ func runTestProgram(t *testing.T, conf Config, dir, want string) {
 			t.Fatalf("%s: diagnostics:\n%s", backend, diagnostics(t, res.Set, res.Diags))
 		}
 		needRun(t, backend)
-		cmd := exec.Command("timeout", "-k", "5", "60", bin, "-v")
+		cmd := hosttest.Timed(t, 60, bin, "-v")
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		if err != nil {
