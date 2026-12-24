@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/std"
 )
 
@@ -117,14 +118,19 @@ func TestInterruptsStay(t *testing.T) {
 		{Backend: BackendC, CC: "gcc"}, {Backend: BackendC, CC: "gcc", Release: true}, {Backend: BackendC, CC: "clang"},
 	} {
 		t.Run(strings.TrimSpace(fmt.Sprintf("%s %s checked=%t release=%t", opts.Backend, opts.CC, opts.Checked, opts.Release)), func(t *testing.T) {
+			commands := func() []string { return nil }
 			if opts.CC != "" {
 				if _, err := exec.LookPath(opts.CC); err != nil {
 					t.Skip(opts.CC + " is not installed")
 				}
+				opts.CC, commands = loggingCC(t, hosttest.ObjectCC(t, opts.CC))
 			}
 			opts.Dir, opts.Output, opts.Target = dir, filepath.Join(t.TempDir(), "kernel.o"), TargetFreestanding
 			opts.Validator, opts.Version = validatorOf(t, saysShown), testVersion
 			res, err := Build(opts)
+			if list := commands(); err != nil && len(list) > 0 && stoppedJoining(list) {
+				hosttest.LinuxAMD64(t, joiner)
+			}
 			if err != nil || res.Diags.Len() > 0 {
 				t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
 			}
