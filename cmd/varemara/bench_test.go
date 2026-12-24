@@ -11,6 +11,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
@@ -34,7 +35,11 @@ func TestGenBench(t *testing.T) {
 		if len(backends) == 0 {
 			t.Skip("no C compiler is installed, and the native backend writes programs for linux/amd64")
 		}
-		testutil.NeedRuntime(t)
+		if !hosttest.HasRuntime(t) {
+			// Built here, and run where there is a runtime.
+			buildInPlace(t, []string{"run", "-backend", build.BackendC, dir})
+			continue
+		}
 		want := ""
 		for _, backend := range backends {
 			stdout.Reset()
@@ -49,6 +54,7 @@ func TestGenBench(t *testing.T) {
 			}
 		}
 	}
+	testutil.NeedRuntime(t) // the programs were built; without one nothing ran
 }
 
 // TestTimings has the stages of each build, in their order.
