@@ -78,7 +78,7 @@ fi
 # What the script does not write must not be taken for what it wrote.
 rm -f "$work/tree/$hashes"
 echo "commit $commit, $(go env GOHOSTOS)/$(go env GOHOSTARCH), $(go version)"
-if ! (cd "$work/tree" && timeout -k 10 "${VAREMARA_REPRO_TIMEOUT:-1800}" bash scripts/repro-hashes.sh) >"$work/log" 2>&1; then
+if ! limited -k 10 "${VAREMARA_REPRO_TIMEOUT:-1800}" sh -c 'cd "$1" && exec bash scripts/repro-hashes.sh' sh "$work/tree" >"$work/log" 2>&1; then
 	tail -n 20 "$work/log" >&2
 	fail "scripts/repro-hashes.sh failed on this machine"
 fi

@@ -723,6 +723,21 @@ func TestFunctions(t *testing.T) {
 		{"own_cache without telemetry", `own_cache "$T/own"; if [ "$(uname -s)" = Darwin ]; then go telemetry; else echo off; fi`, 0, `off\n`},
 		{"own_cache", `own_cache "$T/own"; test -d "$cache"; case $cache in "$T"/own*) echo below ;; esac; go env GOMODCACHE`, 0, `below\n` + regexp.QuoteMeta(goEnv(t, "GOMODCACHE")) + `\n`},
 	}
+	if _, err := exec.LookPath("timeout"); err == nil {
+		tests = append(tests, []struct {
+			name, script string
+			code         int
+			want         string
+		}{
+			{"limited keeps the exit code", `limited 30 sh -c 'exit 7' || echo "code $?"`, 0, `code 7\n`},
+			{"limited ends a command", `limited -k 5 1 sleep 30 || echo "code $?"`, 0, `code 124\n`},
+			{"limited gives the input and the words as they are", `echo in | limited 30 sh -c 'cat; printf "%s|" "$@"' sh 'a b' '' '*'`, 0, `in\na b\|\|\*\|`},
+			{"limited of a script that a signal ends", `(at_exit 'echo removed'; limited -k 5 30 sh -c 'echo $$ >"$T/new"; mv "$T/new" "$T/pid"; exec sleep 29'; finish) &
+				script=$!; until [ -s "$T/pid" ]; do sleep 0.1; done
+				kill "$script"; code=0; wait "$script" || code=$?
+				kill -0 "$(cat "$T/pid")" 2>/dev/null || echo "gone, code $code"`, 0, `removed\ngone, code 143\n`},
+		}...)
+	}
 	if _, err := os.Stat("/usr/bin/time"); err == nil {
 		tests = append(tests, []struct {
 			name, script string
@@ -955,6 +970,19 @@ func TestReproCompare(t *testing.T) {
 	write("none.sh", unbuilt("echo 'FAILED program'"))
 	write("fails.sh", "echo it broke; exit 3\n")
 	write("silent.sh", "exit 0\n")
+	// A signal to the script alone ends the hashing too.
+	hashing := filepath.Join(t.TempDir(), "pid")
+	write("waits.sh", "echo $$ >'"+hashing+".new'; mv '"+hashing+".new' '"+hashing+"'; exec sleep 60\n")
+	t.Run("a signal", func(t *testing.T) {
+		t.Parallel()
+		out, code := run("sh", "-c", `bash scripts/repro-compare.sh -script waits.sh & script=$!
+			i=0; until [ -s "$0" ] || [ $i -ge 300 ]; do sleep 0.1; i=$((i + 1)); done
+			kill "$script"; code=0; wait "$script" || code=$?
+			kill -0 "$(cat "$0")" && echo "it still runs"; exit "$code"`, hashing)
+		if code != 143 || strings.Contains(out, "it still runs") {
+			t.Errorf("exit code %d, want 143 and no process:\n%s", code, out)
+		}
+	})
 	// Each works in a clone of its own, and none changes the file of hashes.
 	t.Cleanup(func() {
 		if got := read(t, filepath.Join(repo, file)); got != good {

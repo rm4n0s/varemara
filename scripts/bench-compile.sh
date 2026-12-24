@@ -85,7 +85,7 @@ fi
 ms() {
     local start end
     start=$(date +%s%N)
-    timeout -k 10 3600 "$@" >"$work/out" 2>"$work/err" || { cat "$work/err" >&2; exit 1; }
+    limited -k 10 3600 "$@" >"$work/out" 2>"$work/err" || { cat "$work/err" >&2; exit 1; }
     end=$(date +%s%N)
     echo $(((end - start) / 100000))
 }

@@ -180,7 +180,7 @@ if [ -n "${AUDIT_RUN_ONE:-}" ]; then
 	start=$(date +%s.%N)
 	used=$dir/$name.memory
 	if [ "$AUDIT_MEMORY" = 0 ]; then
-		(cd "$pkgdir" && exec timeout -k 10 "$AUDIT_LIMIT" "$AUDIT_VAREMARA" "${cmd[@]}" .) >"$log" 2>&1
+		(cd "$pkgdir" && limited -k 10 "$AUDIT_LIMIT" "$AUDIT_VAREMARA" "${cmd[@]}" .) >"$log" 2>&1
 		code=$?
 		killed=0 peak=-
 	else
@@ -459,7 +459,7 @@ cut -f1 "$out/packages.tsv" | while read -r p; do importpath "$p"; done | sort >
 if [ -z "$only" ]; then
 	loader=native
 	[ "$(sed -n 's/^native //p' "$out/sanitizers.txt")" = yes ] || loader=c
-	(cd "$root" && timeout -k 10 "$limit" "$varemara" test -backend "$loader" -run AuditListsNoTest ./... 2>&1) | awk -F'\t' '/^(ok|\?|FAIL)[ \t]/ { print $2 }' | sed 's/[[:space:]].*//' | sort -u >"$out/loader.txt"
+	(cd "$root" && limited -k 10 "$limit" "$varemara" test -backend "$loader" -run AuditListsNoTest ./... 2>&1) | awk -F'\t' '/^(ok|\?|FAIL)[ \t]/ { print $2 }' | sed 's/[[:space:]].*//' | sort -u >"$out/loader.txt"
 fi
 
 export AUDIT_RUN_ONE=1 AUDIT_OUT=$out AUDIT_ROOT=$root AUDIT_LIMIT=$limit AUDIT_MEMORY=$memory AUDIT_VAREMARA=$varemara AUDIT_GCC=$gcc AUDIT_CLANG=$clang
