@@ -66,14 +66,18 @@ func needCC(t *testing.T, args []string) {
 // the flag -backend it is the native one, and the other one for what a C compiler does.
 // covers: VR-1375 VR-1377 VR-1391
 func TestDefaultBackend(t *testing.T) {
-	onlyNative(t)
+	// For a machine that the native backend does not know it is the C backend.
+	host := build.BackendC
+	if testutil.Native() {
+		host = build.BackendNative
+	}
 	tests := []struct {
 		flags string
 		want  string
 	}{
-		{"", build.BackendNative},
-		{"-no-bounds-check", build.BackendNative},
-		{"-target linux/amd64", build.BackendNative},
+		{"", host},
+		{"-no-bounds-check", host},
+		{"-target " + runtime.GOOS + "/" + runtime.GOARCH, host},
 		{"-backend native", build.BackendNative},
 		{"-backend native -cc gcc", build.BackendNative},
 		{"-backend c", build.BackendC},
@@ -86,6 +90,9 @@ func TestDefaultBackend(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.flags, func(t *testing.T) {
+			if strings.HasPrefix(tt.flags, "-backend native") {
+				onlyNative(t)
+			}
 			// The program has a mistake, so that no C compiler is run.
 			args := append([]string{"build", "-v", "-o", filepath.Join(t.TempDir(), "x")}, strings.Fields(tt.flags)...)
 			var stdout, stderr bytes.Buffer
