@@ -25,7 +25,15 @@ need go gcc clang
 time=1s
 count=1
 bench=.
+usage() {
+    echo "usage: scripts/bench-simd.sh [-benchtime 1s] [-count 1] [-bench regexp] [directory...]" >&2
+    exit 2
+}
 while true; do
+    case "${1:-}" in
+    -benchtime | -count | -bench) [ $# -ge 2 ] || usage ;;
+    -*) usage ;;
+    esac
     case "${1:-}" in
     -benchtime) time=$2 ;;
     -count) count=$2 ;;
@@ -34,6 +42,7 @@ while true; do
     esac
     shift 2
 done
+[[ $count =~ ^[1-9][0-9]*$ ]] || usage
 packages=("$@")
 if [ ${#packages[@]} = 0 ]; then
     # No mapfile: the bash of macOS is 3.2.
