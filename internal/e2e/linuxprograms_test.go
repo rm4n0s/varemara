@@ -28,11 +28,62 @@ func TestLinuxPrograms(t *testing.T) {
 	for _, name := range slices.Sorted(maps.Keys(dirs)) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			program := readFile(t, testutil.BuildLinuxProgram(t, compiler, dirs[name]))
-			if again := readFile(t, testutil.BuildLinuxProgram(t, compiler, dirs[name])); !bytes.Equal(program, again) {
-				t.Error("two builds of the program give two files")
-			}
-			checkLinuxProgram(t, program)
+			buildLinuxTwice(t, compiler, dirs[name])
+		})
+	}
+}
+
+// buildLinuxTwice builds the program in dir natively for linux/amd64 with the
+// flags given, twice, with a compiler of testutil.BuildLinuxCompiler: the two are
+// the same bytes, and a file for Linux.
+func buildLinuxTwice(t *testing.T, compiler, dir string, flags ...string) {
+	t.Helper()
+	program := readFile(t, testutil.BuildLinuxProgram(t, compiler, dir, flags...))
+	if again := readFile(t, testutil.BuildLinuxProgram(t, compiler, dir, flags...)); !bytes.Equal(program, again) {
+		t.Error("two builds of the program give two files")
+	}
+	checkLinuxProgram(t, program)
+}
+
+// TestLinuxVariants is TestLinuxPrograms for the other native variants of
+// linux/amd64: the programs with vectors with a loop in the place of each
+// operation, and with the instructions of AVX2, which this machine need not have
+// to write them.
+func TestLinuxVariants(t *testing.T) {
+	if testutil.Native() {
+		t.Skip("this machine runs the programs that the native backend writes: TestRun builds all of these")
+	}
+	dirs := nativePrograms(t)
+	compiler := testutil.BuildLinuxCompiler(t)
+	found := false
+	for _, name := range slices.Sorted(maps.Keys(dirs)) {
+		if !hasFile(t, dirs[name], "simd") {
+			continue
+		}
+		found = true
+		for variant, flags := range map[string][]string{"native-nosimd": {"-no-simd"}, "native-avx2": {"-cpu", "avx2"}} {
+			t.Run(name+"/"+variant, func(t *testing.T) {
+				t.Parallel()
+				buildLinuxTwice(t, compiler, dirs[name], flags...)
+			})
+		}
+	}
+	if !found {
+		t.Error("no program with vectors was found")
+	}
+}
+
+// TestLinuxOthers is TestLinuxPrograms for the programs of otherPrograms.
+func TestLinuxOthers(t *testing.T) {
+	if testutil.Native() {
+		t.Skip("this machine runs the programs that the native backend writes: the test that each belongs to builds it")
+	}
+	programs, _ := otherPrograms(t)
+	compiler := testutil.BuildLinuxCompiler(t)
+	for _, name := range slices.Sorted(maps.Keys(programs)) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			buildLinuxTwice(t, compiler, programs[name])
 		})
 	}
 }
