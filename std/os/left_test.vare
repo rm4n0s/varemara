@@ -344,7 +344,7 @@ func TestExecutable(t *testing.T) {
 	var magic [4]byte
 	_, _ = f.Read(magic[:])
 	_ = f.Close()
-	if magic != [4]byte{0x7f, 'E', 'L', 'F'} {
+	if magic != magicOfProgram {
 		t.Errorf("%s is no executable file: %x", path, magic)
 	}
 }

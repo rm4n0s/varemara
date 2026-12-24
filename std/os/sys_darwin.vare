@@ -8,14 +8,14 @@ import (
 // hostnameFile says that a file has the name of the machine too: none has here.
 const hostnameFile = false
 
-// executable is Executable in context.temp. The system gives the path as the program
-// was started with it, so one that does not start at the root is taken from the
-// current directory, as Go does.
-func executable() string cant Failed {
-	var buf [pathMax]byte
-	n, e := runtime.ExecutablePath(buf[:])
-	if e != 0 {
-		fail Failed("system error", op: "executable", errno: e, text: errnoText(e))
+// executable is Executable in context.temp. A path that does not start at the root is one
+// that the system could not say better, and is taken from the current directory.
+func executable() string cant {
+	buf := make([]byte, 1024, context.temp)
+	n := runtime.ExecutablePath(buf)
+	for n >= len(buf) {
+		buf = make([]byte, n, context.temp)
+		n = runtime.ExecutablePath(buf)
 	}
 	path := strings.FromBytes(buf[:n], context.temp)
 	if strings.HasPrefix(path, "/") {

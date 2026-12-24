@@ -108,6 +108,11 @@ func TestMessages(t *testing.T) {
 	if n, e := runtime.Sendmsg(fd, nil, nil, &here); n != 0 || e != 0 {
 		t.Errorf("a message of nothing: %d, %d", n, e)
 	}
+	// (macOS gives 0 at once to a receipt without room, also before the message is there.)
+	ready := [1]runtime.PollFD{{Fd: int32(fd), Events: runtime.POLLIN}}
+	if n, e := runtime.Poll(ready[:], 10000); n != 1 || e != 0 {
+		t.Fatalf("the message of nothing does not come: %d, %d", n, e)
+	}
 	if n, oobn, _, e := runtime.Recvmsg(fd, nil, nil, nil, 0); n != 0 || oobn != 0 || e != 0 {
 		t.Errorf("the message of nothing: %d, %d, %d", n, oobn, e)
 	}
@@ -123,7 +128,7 @@ func TestMessages(t *testing.T) {
 			t.Errorf("SetNonblock %t: %d", on, e)
 		}
 	}
-	// (With room for a byte: macOS says 0 at once to a receipt that has none.)
+	// (With room for a byte, for the same reason.)
 	var room [1]byte
 	if _, _, _, e := runtime.Recvmsg(fd, room[:], nil, nil, 0); e != runtime.EAGAIN {
 		t.Errorf("a receipt that does not wait: %d", e)
