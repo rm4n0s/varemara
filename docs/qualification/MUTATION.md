@@ -152,12 +152,12 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/cgen/strict_plain.go#209` | `1 to 0` | Every alignment is at least 1 |
 | `internal/cgen/strict_plain.go#211` | `1 to 0` | Every alignment is at least 1 |
 | `internal/cgen/strict_plain.go#225` | `1 to 0` | Every alignment is at least 1 |
-| `internal/cgen/strict_plain.go#375` | `the condition is false` | Every function that is called has a declaration, and its own one has its own types, so nothing is converted |
-| `internal/cgen/strict_plain.go#377` | `\|\| to &&` | Every function that is called has a declaration, and its own one has its own types, so nothing is converted |
-| `internal/cgen/strict_plain.go#514` | `the condition is true` | A function without one of the two gets its own name afterwards |
-| `internal/cgen/strict_plain.go#520` | `the condition is false` | The variable gets its own name afterwards, and nobody asks for the name that is empty |
-| `internal/cgen/strict_plain.go#522` | `without the statement` | The variable gets its own name afterwards, and nobody asks for the name that is empty |
-| `internal/cgen/strict_plain.go#524` | `the condition is true` | One declaration of the constant is written either way |
+| `internal/cgen/strict_plain.go#399` | `the condition is false` | Every function that is called has a declaration, and its own one has its own types, so nothing is converted |
+| `internal/cgen/strict_plain.go#401` | `\|\| to &&` | Every function that is called has a declaration, and its own one has its own types, so nothing is converted |
+| `internal/cgen/strict_plain.go#538` | `the condition is true` | A function without one of the two gets its own name afterwards |
+| `internal/cgen/strict_plain.go#544` | `the condition is false` | The variable gets its own name afterwards, and nobody asks for the name that is empty |
+| `internal/cgen/strict_plain.go#546` | `without the statement` | The variable gets its own name afterwards, and nobody asks for the name that is empty |
+| `internal/cgen/strict_plain.go#548` | `the condition is true` | One declaration of the constant is written either way |
 | `internal/cgen/strict_types.go#34` | `the condition is true` | A struct that is no slice has its name already, which viewName returns |
 | `internal/cgen/strict_types.go#71` | `the condition is false` | An empty list writes nothing either |
 | `internal/cgen/types.go#38` | `the condition is false` | The type that is nil is written void, so the pointer comes out the same |

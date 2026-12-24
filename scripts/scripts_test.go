@@ -943,6 +943,80 @@ func TestRenumberMutants(t *testing.T) {
 	}
 }
 
+// reviewedRow is a change that docs/qualification/MUTATION.md takes out of the
+// count: its name, and what it does, with a \| for each |.
+var reviewedRow = regexp.MustCompile("(?m)^\\| `([^`#]+#[0-9]+)` \\| `(.*?)` \\|")
+
+// staleReviews returns the reviewed changes of the table that are another change
+// in the list of "cmd/mutants -list", or none, and how many the table has.
+func staleReviews(table, list string) (stale []string, reviewed int) {
+	now := map[string]string{}
+	for line := range strings.Lines(list) {
+		place, what, _ := strings.Cut(strings.TrimSpace(line), ": ")
+		name, _, _ := strings.Cut(place, ":")
+		now[name] = what
+	}
+	for _, row := range reviewedRow.FindAllStringSubmatch(table, -1) {
+		reviewed++
+		what := strings.ReplaceAll(row[2], `\|`, "|")
+		if !strings.HasPrefix(now[row[1]], what+": ") {
+			stale = append(stale, fmt.Sprintf("%s: reviewed %q, now %q", row[1], what, now[row[1]]))
+		}
+	}
+	return stale, reviewed
+}
+
+func TestStaleReviews(t *testing.T) {
+	t.Parallel()
+	const list = "a/b.go#1:3: 0 to 1: x = 0\na/b.go#2:9: || to &&: if a || b {\n"
+	for _, tt := range []struct {
+		name, table string
+		want        []string
+	}{
+		{"the same", "| `a/b.go#1` | `0 to 1` | one |\n| `a/b.go#2` | `\\|\\| to &&` | two |\n", nil},
+		{"another change", "| `a/b.go#2` | `0 to 1` | one |\n", []string{`a/b.go#2: reviewed "0 to 1", now "|| to &&: if a || b {"`}},
+		{"a number that is gone", "| `a/b.go#3` | `0 to 1` | one |\n", []string{`a/b.go#3: reviewed "0 to 1", now ""`}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got, reviewed := staleReviews(tt.table, list); !slices.Equal(got, tt.want) || reviewed != strings.Count(tt.table, "\n") {
+				t.Errorf("%d reviewed, stale %q, want %q", reviewed, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestReviewedMutants: an edit of a backend moves the numbers of its reviewed
+// changes, and mutants.sh, which takes hours and so runs seldom, is the first to
+// refuse the table (OldReview). A number that is now another change of the same
+// kind is not found here; renumber-mutants.py, which compares the lines, moves it
+// with the others.
+func TestReviewedMutants(t *testing.T) {
+	t.Parallel()
+	table := read(t, "../docs/qualification/MUTATION.md")
+	var packages []string
+	for _, row := range reviewedRow.FindAllStringSubmatch(table, -1) {
+		if dir := row[1][:strings.LastIndex(row[1], "/")]; !slices.Contains(packages, dir) {
+			packages = append(packages, dir)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", append([]string{"run", "./cmd/mutants", "-list"}, packages...)...)
+	cmd.Dir = ".."
+	list, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("cmd/mutants -list: %v", err)
+	}
+	stale, reviewed := staleReviews(table, string(list))
+	if reviewed == 0 {
+		t.Fatal("docs/qualification/MUTATION.md has no reviewed change")
+	}
+	if len(stale) > 0 {
+		t.Errorf("%d of %d reviewed changes have an old number: run python3 scripts/renumber-mutants.py <commit>, with the last commit at which the numbers were right\n%s", len(stale), reviewed, strings.Join(stale, "\n"))
+	}
+}
+
 // TestAuditRoutes runs audit-routes.py, with every Python that is here, on the
 // reports of two packages: an end that one of them checks and the other only
 // runs, one that no test checks, and one that a test makes itself.
