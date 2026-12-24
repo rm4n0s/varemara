@@ -1,19 +1,36 @@
 package e2e
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // TestMain gives the tests a cache of the user that is an empty directory, and
 // fails when one of them has written into it: it ran the compiler without the
 // environment of testutil.CompilerCommand, and would have left the sources of the
-// tools in the cache of whoever runs the tests, once more for each compiler.
-func TestMain(m *testing.M) { os.Exit(withoutCache(m.Run)) }
+// tools in the cache of whoever runs the tests, once more for each compiler. A run that
+// reaches its limit leaves no process behind (testutil.EndChildren).
+func TestMain(m *testing.M) {
+	flag.Parse()
+	limit, err := time.ParseDuration(flag.Lookup("test.timeout").Value.String())
+	if err != nil {
+		os.Exit(failed("-test.timeout", err))
+	}
+	stop := testutil.EndChildren(limit)
+	code := withoutCache(m.Run)
+	stop()
+	os.Exit(code)
+}
 
 // withoutCache returns what run returns, which runs the tests, and 1 when they
 // wrote into the cache of the user.
@@ -86,4 +103,44 @@ func TestWithoutCache(t *testing.T) {
 			}
 		})
 	}
+}
+
+// sleeperVar names the file in which TestSleeper writes the number of its process.
+const sleeperVar = "VAREMARA_TEST_SLEEPER"
+
+// TestSleeper is started by TestLeavesNothing alone: it waits for a program that
+// outlives the limit of the run.
+func TestSleeper(t *testing.T) {
+	file := os.Getenv(sleeperVar)
+	if file == "" {
+		t.Skip("TestLeavesNothing starts this test")
+	}
+	cmd := testutil.Timed(t, 120, "sh", "-c", `echo $$ > "$0.new" && mv "$0.new" "$0" && exec sleep 100`, file)
+	err := cmd.Run()
+	t.Logf("the program ended: %v", err)
+	time.Sleep(time.Minute) // the panic of testing comes before
+}
+
+// TestLeavesNothing: a run of these tests that reaches -test.timeout fails, says so,
+// and has ended the program that a test was waiting for.
+func TestLeavesNothing(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "pid")
+	cmd := testutil.Timed(t, 60, os.Args[0], "-test.run", "^TestSleeper$", "-test.timeout", "10s")
+	cmd.Env = append(os.Environ(), sleeperVar+"="+file)
+	out, err := cmd.CombinedOutput()
+	if err == nil || testutil.TimedOut(cmd.ProcessState) || !strings.Contains(string(out), "the tests reach their limit of 10s") || !strings.Contains(string(out), "panic: test timed out") {
+		t.Fatalf("the run ends with %v\n%s", err, out)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(readFile(t, file))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		if syscall.Kill(pid, 0) == syscall.ESRCH {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Errorf("the program %d of the run goes on\n%s", pid, out)
 }
