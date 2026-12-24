@@ -2,6 +2,8 @@ package native
 
 import (
 	"encoding/binary"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -60,6 +62,42 @@ func TestCPUFeatures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCPUFeaturesOfC compares what a program finds out about the processor with
+// what the C compiler's own way of asking says, which a Mac has too: there it is
+// the processor that Rosetta shows. Not every compiler knows the name sha.
+func TestCPUFeaturesOfC(t *testing.T) {
+	prog := asking(t)
+	for _, f := range prog.Funcs {
+		if f.Symbol == "main_result" {
+			prog.Start = f // a symbol that C sees
+		}
+	}
+	u, err := CompileUnit(prog, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := cpu.AVX2.All() | cpu.BMI2 | cpu.AES | cpu.PCLMUL
+	var questions strings.Builder
+	for _, name := range asked.Names() {
+		f, unknown := cpu.Parse(name)
+		if len(unknown) > 0 {
+			t.Fatalf("no feature has the name %v", unknown)
+		}
+		fmt.Fprintf(&questions, "\tif (__builtin_cpu_supports(%q)) want |= %d;\n", name, f)
+	}
+	linkAndRun(t, fmt.Sprintf(`#include <stdint.h>
+#include <stdio.h>
+int64_t main_result(void *context, int64_t i);
+int main(void) {
+	void *context[16] = {0};
+	int64_t want = 0, got = main_result(context, 0) & %d;
+	__builtin_cpu_init();
+%s	if (got != want) { printf("the program found %%#x, want %%#x\n", (unsigned)got, (unsigned)want); return 1; }
+	return got & %d ? 42 : 2;
+}
+`, asked, questions.String(), cpu.SSSE3), u)
 }
 
 // TestCPUObjectError checks the error for code of the compiler itself that
