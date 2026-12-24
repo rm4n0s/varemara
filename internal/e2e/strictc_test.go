@@ -405,11 +405,15 @@ func TestStrictLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := map[string]bool{}
-	files, err := filepath.Glob("../../std/runtime/*_libc.vare")
-	if err != nil {
-		t.Fatal(err)
+	files := []string{"../../std/c/c.vare"}
+	for _, layer := range []string{"*_libc.vare", "*_libc_linux.vare"} {
+		found, err := filepath.Glob("../../std/runtime/" + layer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, found...)
 	}
-	for _, file := range append(files, "../../std/c/c.vare") {
+	for _, file := range files {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
