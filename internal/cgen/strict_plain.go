@@ -427,8 +427,9 @@ func (g *generator) strictTypeDef(t lower.Type) {
 // this is the number for the ones that a program is likely to declare without
 // it.
 var variadic = map[string]int{
-	"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2, "prctl": 1, "syscall": 1, "execl": 2, "execlp": 2,
-	"printf": 1, "fprintf": 2, "dprintf": 2, "sprintf": 2, "snprintf": 3, "scanf": 1, "fscanf": 2, "sscanf": 2,
+	"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2, "prctl": 1, "syscall": 1, "execl": 2, "execlp": 2, "execle": 2,
+	"sem_open": 2, "semctl": 3, "syslog": 2,
+	"printf": 1, "fprintf": 2, "dprintf": 2, "sprintf": 2, "snprintf": 3, "asprintf": 2, "scanf": 1, "fscanf": 2, "sscanf": 2,
 }
 
 // foreign works out the one declaration of each function of C and of assembly
