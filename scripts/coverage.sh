@@ -42,6 +42,8 @@
 # that is wrong).
 set -u
 usage() { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
+. "$(dirname "$0")/portable.sh"
+need git go
 root=$(git rev-parse --show-toplevel) || exit 2
 module=$root
 floor=$root/docs/qualification/coverage-floor.tsv

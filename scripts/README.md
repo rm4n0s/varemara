@@ -2,7 +2,13 @@
 
 The scripts of this repository, one line each.
 
-They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. What the two systems give in different ways is in `portable.sh`; a tool that is missing is named and the exit code is 2. `go test ./scripts` runs the functions of `portable.sh` and refuses a script that uses what a Mac lacks. What is different on a Mac:
+They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. What the two systems give in different ways is in `portable.sh`; a tool that is missing is named and the exit code is 2. `go test ./scripts` runs the functions of `portable.sh`, and refuses a script that uses what a Mac lacks or that runs a tool which a machine may not have (`go`, `git`, `timeout`, `readelf`, `clang-tidy` and so on) without asking for it with `need` or `command -v`. Three things fail on a Mac without a word, so a new script is best written without them:
+
+- `\s`, `\w`, `\b`, `\|`, `\+` and `\?` in `sed`, and the first three in `awk`, find nothing: write `[[:space:]]` and `sed -E`. (`grep` knows them.)
+- `${a[-1]}` is empty, with exit code 0: write `${a[${#a[@]}-1]}`.
+- `"${a[@]}"` of an empty array ends a script with `set -u`: ask for `${#a[@]}` first. No test finds this one.
+
+What is different on a Mac:
 
 | Script | On a Mac |
 |---|---|

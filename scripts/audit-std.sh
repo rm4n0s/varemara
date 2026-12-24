@@ -206,6 +206,7 @@ fi
 # --- The run. ---
 
 set -o pipefail
+need git
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "audit-std.sh: run it in the repository" >&2; exit 2; }
 root=$(cd "$root" 2>/dev/null && pwd) || { echo "audit-std.sh: no directory $root" >&2; exit 2; }
 rev=$(git -C "$top" rev-parse --short=12 HEAD)
@@ -449,9 +450,11 @@ loader=native
 
 export AUDIT_RUN_ONE=1 AUDIT_OUT=$out AUDIT_ROOT=$root AUDIT_LIMIT=$limit AUDIT_MEMORY=$memory AUDIT_VAREMARA=$varemara AUDIT_GCC=$gcc AUDIT_CLANG=$clang
 for m in "${mode_list[@]}"; do mkdir -p "$out/$m"; done
+# With bash before the name: "bash audit-std.sh" in this directory gives a name
+# without a slash, which a shell looks for in PATH.
 cut -f1 "$out/packages.tsv" | while read -r p; do
 	for m in "${mode_list[@]}"; do printf '%s\t%s\n' "$p" "$m"; done
-done | tr '\n' '\0' | xargs -0 -n 1 -P "$jobs" bash -c 'IFS=$'"'"'\t'"'"' read -r p m <<<"$1"; "$0" -run-one "$p" "$m"' "$0"
+done | tr '\n' '\0' | xargs -0 -n 1 -P "$jobs" bash -c 'IFS=$'"'"'\t'"'"' read -r p m <<<"$1"; bash "$0" -run-one "$p" "$m"' "$0"
 
 reconcile
 exit $?
