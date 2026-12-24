@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -361,6 +362,28 @@ func pids(text string) []string {
 	return lines
 }
 
+// notBuilding returns the lines of pids without the processes of a build through C:
+// the C compiler, and what it starts, read the files of a varemara-build-* directory.
+func notBuilding(lines []string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return strings.Contains(line, "/varemara-build-") })
+}
+
+// TestNotBuilding: the tool and its worker are told from a C compiler that writes the
+// program of the tests into the directory of the same run.
+func TestNotBuilding(t *testing.T) {
+	const tool, worker = "10 /cache/bin/fuzz -dir /t/003/varemara-fuzz-1", "11 /t/003/varemara-fuzz-1/tests -worker"
+	lines := []string{
+		"8 clang -O0 -o /t/003/varemara-fuzz-1/tests /t/003/varemara-build-2/program.c", tool,
+		"9 /usr/bin/clang -cc1 -o /t/003/program-1.o /t/003/varemara-build-2/program.c", worker,
+	}
+	if got, want := notBuilding(lines), []string{tool, worker}; !slices.Equal(got, want) {
+		t.Errorf("the processes that build nothing are %q, want %q", got, want)
+	}
+	if got := notBuilding(lines[:1]); len(got) > 0 {
+		t.Errorf("a C compiler counts as a process of the run: %q", got)
+	}
+}
+
 // TestFuzzSignal: a SIGTERM to "varemara test -fuzz" in the middle of a run ends the tool and its worker too (they are a process group of their own, which the compiler ends), the compiler
 // exits with 143 (128 plus the signal), and the directory /tmp/varemara-fuzz-* that it made is gone.
 // covers: VR-2333
@@ -402,9 +425,10 @@ func TestFuzzSignal(t *testing.T) {
 			}
 		}
 	})
-	// The tool and its worker run: both have the directory of the run in their command lines.
+	// The tool and its worker run: both have the directory of the run in their command lines,
+	// and so does the C compiler that builds the program of the tests before.
 	deadline := time.Now().Add(90 * time.Second)
-	for len(pids(tmp)) < 2 {
+	for len(notBuilding(pids(tmp))) < 2 {
 		select {
 		case <-finished:
 			t.Fatalf("the run ended before the signal:\n%s", output())

@@ -253,13 +253,47 @@ func firstDifference(a, b testutil.Outcome) string {
 	return fmt.Sprintf("%d lines and %d", len(x), len(y))
 }
 
+// scriptWays returns two ways of scripts/smith-ways.txt that this machine runs, a
+// plain one and the checked mode: the native ones, or those of a C compiler where the
+// native backend writes no programs. The ways of gcc are there on a Mac too, whose
+// gcc is clang: the script says so and builds with it.
+func scriptWays(t *testing.T) (plain, checked string) {
+	t.Helper()
+	if testutil.Native() {
+		return "native", "native-checked"
+	}
+	return plainCC(t), "gcc-checked"
+}
+
+// needScriptWays skips the test on a machine that cannot build and run a program in
+// the ways given of scripts/smith-ways.txt: the ones of scriptWays, and those of gcc.
+func needScriptWays(t *testing.T, ways ...string) {
+	t.Helper()
+	testutil.NeedRuntime(t)
+	if !slices.ContainsFunc(ways, func(way string) bool { return strings.HasPrefix(way, "gcc") }) {
+		return
+	}
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skipf("there is no command gcc, which one of the ways %v builds with", ways)
+	}
+}
+
 // TestSmithScript runs scripts/smith.sh for two programs in three ways, and with a
 // compiler that is wrong in one of them: a program that does something else there,
 // one that it refuses and one that does not end are each counted and kept.
 // covers: VR-2005 VR-3164 VR-3165
 func TestSmithScript(t *testing.T) {
-	testutil.NeedNative(t)
 	compiler := testutil.BuildCompiler(t)
+	plain, checked := scriptWays(t)
+	// What the script keeps of a program that the ways given ran.
+	ran := func(ways ...string) []string {
+		names := []string{"main.vare"}
+		for _, way := range ways {
+			names = append(names, way+".exit", way+".stderr", way+".stdout")
+		}
+		return names
+	}
+	both := ran("gcc-no-simd", plain)
 	// The builds with -no-simd of the wrong compiler are what broken makes of them.
 	wrong := func(t *testing.T, broken string) string {
 		t.Helper()
@@ -280,22 +314,17 @@ func TestSmithScript(t *testing.T) {
 		kept     []string
 	}{
 		{"no difference", compiler, 0, "programs: 2   ways: 3   differences: 0   refused by the compiler: 0   too slow: 0", nil},
-		{"another output", wrong(t, `printf '#!/bin/sh\necho other\n' > "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0",
-			[]string{"gcc-no-simd.exit", "gcc-no-simd.stderr", "gcc-no-simd.stdout", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
-		{"another exit code", wrong(t, `mv "$2" "$2.right"; printf '#!/bin/sh\n"$0.right"\nexit 3\n' > "$2"; chmod +x "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0",
-			[]string{"gcc-no-simd.exit", "gcc-no-simd.stderr", "gcc-no-simd.stdout", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
-		{"one line more of the errors", wrong(t, `mv "$2" "$2.right"; printf '#!/bin/sh\n"$0.right"\ncode=$?\necho more >&2\nexit $code\n' > "$2"; chmod +x "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0",
-			[]string{"gcc-no-simd.exit", "gcc-no-simd.stderr", "gcc-no-simd.stdout", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
-		{"refused", wrong(t, `echo no >&2; exit 1`), 1, "programs: 2   ways: 3   differences: 0   refused by the compiler: 2   too slow: 0",
-			[]string{"gcc-no-simd.build", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
-		{"no end", wrong(t, `printf '#!/bin/sh\nexec sleep 60\n' > "$2"`), 1, "programs: 2   ways: 3   differences: 0   refused by the compiler: 0   too slow: 2",
-			[]string{"gcc-no-simd.exit", "gcc-no-simd.stderr", "gcc-no-simd.stdout", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
+		{"another output", wrong(t, `printf '#!/bin/sh\necho other\n' > "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0", both},
+		{"another exit code", wrong(t, `mv "$2" "$2.right"; printf '#!/bin/sh\n"$0.right"\nexit 3\n' > "$2"; chmod +x "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0", both},
+		{"one line more of the errors", wrong(t, `mv "$2" "$2.right"; printf '#!/bin/sh\n"$0.right"\ncode=$?\necho more >&2\nexit $code\n' > "$2"; chmod +x "$2"`), 1, "programs: 2   ways: 3   differences: 2   refused by the compiler: 0   too slow: 0", both},
+		{"refused", wrong(t, `echo no >&2; exit 1`), 1, "programs: 2   ways: 3   differences: 0   refused by the compiler: 2   too slow: 0", append(ran(plain), "gcc-no-simd.build")},
+		{"no end", wrong(t, `printf '#!/bin/sh\nexec sleep 60\n' > "$2"`), 1, "programs: 2   ways: 3   differences: 0   refused by the compiler: 0   too slow: 2", both},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			testutil.NeedCC(t, "gcc")
+			needScriptWays(t, plain, "gcc-no-simd", checked)
 			keep := filepath.Join(t.TempDir(), "keep")
-			cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-jobs", "2", "-timeout", "5", "-ways", "native gcc-no-simd native-checked", "-keep", keep, "--", "-size", "20")
+			cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-jobs", "2", "-timeout", "5", "-ways", plain+" gcc-no-simd "+checked, "-keep", keep, "--", "-size", "20")
 			cmd.Env = append(os.Environ(), "VAREMARA="+tt.compiler)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -318,7 +347,7 @@ func TestSmithScript(t *testing.T) {
 				for _, e := range entries {
 					names = append(names, e.Name())
 				}
-				if !slices.Equal(names, tt.kept) {
+				if !slices.Equal(names, slices.Sorted(slices.Values(tt.kept))) {
 					t.Errorf("of the program %s the script keeps %v, want %v", seed, names, tt.kept)
 				}
 			}
@@ -343,8 +372,8 @@ func TestSmithScript(t *testing.T) {
 // difference. Then varereduce makes a program small with it.
 // covers: VR-2006 VR-3166
 func TestSmithDiffers(t *testing.T) {
-	testutil.NeedNative(t)
 	compiler := testutil.BuildCompiler(t)
+	plain, checked := scriptWays(t)
 	dir := t.TempDir()
 	write := func(name, text string, mode os.FileMode) string {
 		path := filepath.Join(dir, name)
@@ -365,16 +394,19 @@ func TestSmithDiffers(t *testing.T) {
 		args           []string
 		exit           int
 	}{
-		{"the same", compiler, []string{"native", "native-checked", program}, 1},
-		{"another output", wrong, []string{"native", "native-checked", program}, 0},
-		{"refused by the second", refuses, []string{"native", "native-checked", program}, 0},
-		{"refused by the first", refuses, []string{"native-checked", "native", program}, 1},
-		{"refused by both", compiler, []string{"native", "native-checked", invalid}, 1},
-		{"no such way", compiler, []string{"native", "none", program}, 2},
-		{"no such file", compiler, []string{"native", "native-checked", filepath.Join(dir, "none.vare")}, 2},
-		{"too few arguments", compiler, []string{"native", program}, 2},
+		{"the same", compiler, []string{plain, checked, program}, 1},
+		{"another output", wrong, []string{plain, checked, program}, 0},
+		{"refused by the second", refuses, []string{plain, checked, program}, 0},
+		{"refused by the first", refuses, []string{checked, plain, program}, 1},
+		{"refused by both", compiler, []string{plain, checked, invalid}, 1},
+		{"no such way", compiler, []string{plain, "none", program}, 2},
+		{"no such file", compiler, []string{plain, checked, filepath.Join(dir, "none.vare")}, 2},
+		{"too few arguments", compiler, []string{plain, program}, 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.exit != 2 { // the script says 2 before it builds a program
+				needScriptWays(t, plain, checked)
+			}
 			cmd := exec.Command(script, tt.args...)
 			cmd.Env = append(os.Environ(), "VAREMARA="+tt.compiler)
 			out, _ := cmd.CombinedOutput()
@@ -384,11 +416,12 @@ func TestSmithDiffers(t *testing.T) {
 		})
 	}
 	t.Run("made small", func(t *testing.T) {
+		needScriptWays(t, plain, checked)
 		abs, err := filepath.Abs(script)
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command("go", "run", "../../cmd/varereduce", "-keep", "'"+abs+"' native native-checked", program)
+		cmd := exec.Command("go", "run", "../../cmd/varereduce", "-keep", "'"+abs+"' "+plain+" "+checked, program)
 		cmd.Env = append(os.Environ(), "VAREMARA="+wrong)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
