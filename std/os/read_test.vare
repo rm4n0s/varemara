@@ -7,6 +7,7 @@
 package os
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -97,7 +98,7 @@ func TestReadOnlyWriteFile(t *testing.T) {
 	if err == nil {
 		t.Fatalf("Expected an error when writing to read-only file %s", filename)
 	}
-	if !IsPermission(err) || !err.HasRoute(WriteFile->OpenFile.Permission) || errnoOf(err) != 13 {
+	if !IsPermission(err) || !err.HasRoute(WriteFile->OpenFile.Permission) || errnoOf(err) != runtime.EACCES {
 		t.Fatalf("WriteFile %s: %s, errno %d", filename, err.Route(), errnoOf(err))
 	}
 	got, err := ReadFile(filename, context.temp)
@@ -127,7 +128,7 @@ func TestReadDir(t *testing.T) {
 	}
 	_ = f.Close()
 
-	if list, err := ReadDir(filename); list != nil || err == nil || errnoOf(err) != 20 || !err.HasRoute(ReadDir->File.ReadDir.Failed) {
+	if list, err := ReadDir(filename); list != nil || err == nil || errnoOf(err) != runtime.ENOTDIR || !err.HasRoute(ReadDir->File.ReadDir.Failed) {
 		t.Fatalf("ReadDir %s: (nil, ENOTDIR) expected, got (%d entries, %s)", filename, len(list), msg(err))
 	}
 

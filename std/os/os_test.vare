@@ -12,6 +12,7 @@ package os
 import (
 	"io"
 	"mem"
+	"runtime"
 	"strings"
 	"testing"
 	"thread"
@@ -80,7 +81,7 @@ func TestStatError(t *testing.T) {
 		t.Errorf("got %q, want the zero FileInfo", fi.Name())
 	}
 	// In Go the error is a *PathError; here it has that as its metadata.
-	if !err.HasRoute(Stat.NotExist) || text(err, "op") != "stat" || text(err, "path") != path || errnoOf(err) != 2 || text(err, "text") != "no such file or directory" {
+	if !err.HasRoute(Stat.NotExist) || text(err, "op") != "stat" || text(err, "path") != path || errnoOf(err) != runtime.ENOENT || text(err, "text") != "no such file or directory" {
 		t.Errorf("got %s, op %q, path %q, errno %d", err.Route(), text(err, "op"), text(err, "path"), errnoOf(err))
 	}
 }
@@ -347,7 +348,7 @@ func TestRenameToDirFailed(t *testing.T) {
 	if err == nil {
 		t.Fatalf("rename %q, %q: expected error, got nil", from, to)
 	}
-	if !err.HasRoute(Rename.Exist) || !IsExist(err) || errnoOf(err) != 17 {
+	if !err.HasRoute(Rename.Exist) || !IsExist(err) || errnoOf(err) != runtime.EEXIST {
 		t.Errorf("rename %q, %q: %s, errno %d", from, to, err.Route(), errnoOf(err))
 	}
 	if text(err, "op") != "rename" || text(err, "old") != from || text(err, "new") != to {
@@ -544,7 +545,7 @@ func TestSeekError(t *testing.T) {
 	if err == nil {
 		t.Fatal("Seek before the start should fail")
 	}
-	if !err.HasRoute(File.Seek.Failed) || errnoOf(err) != 22 || text(err, "text") != "invalid argument" || text(err, "op") != "seek" {
+	if !err.HasRoute(File.Seek.Failed) || errnoOf(err) != runtime.EINVAL || text(err, "text") != "invalid argument" || text(err, "op") != "seek" {
 		t.Errorf("Seek returned error %s, errno %d, want EINVAL", err.Route(), errnoOf(err))
 	}
 }
