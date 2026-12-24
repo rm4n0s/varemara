@@ -121,7 +121,7 @@ func anomalies(t *testing.T) []anomaly {
 			code: 2, says: `program\.c: file too large`, route: "Generate.CWriteFailed"},
 		{name: "no room for the lowered form", shell: "ulimit -f 8", flags: []string{"-checked"},
 			code: 2, says: `app\.low: file too large`, route: "WriteFile.LoweredWriteFailed"},
-		{name: "too little memory", shell: "ulimit -v 300000", code: 2, says: `(?i)memory`, weak: true},
+		{name: "too little memory", shell: littleMemory(runtime.GOOS), code: 2, says: `(?i)memory`, weak: true},
 
 		{name: "no C compiler", flags: []string{"-cc", "tools/none"}, backends: throughC,
 			code: 2, says: `no C compiler found`, route: "FindCC.CCNotFound"},
@@ -305,15 +305,57 @@ func (a anomaly) run(t *testing.T, compiler, backend string) {
 	if a.weak {
 		return
 	}
-	want := []string{"app"}
-	if a.gone {
-		want = nil
-	}
+	want := programFiles(runtime.GOOS, a.gone, a.built)
 	if got := names(t, s.bin); !slices.Equal(got, want) {
 		t.Errorf("the directory of the program has %q, want %q", got, want)
 	}
 	if got := names(t, s.tmp); len(got) > 0 {
 		t.Errorf("the directory for temporary files has %q", got)
+	}
+}
+
+// littleMemory is what a shell on the system goos does to give the compiler 300 MB of
+// addresses. A process of a Mac has more than 400 GB of them when it starts, and a
+// limit below those is refused: there the 300 MB are counted from what the shell has.
+func littleMemory(goos string) string {
+	if goos == "darwin" {
+		return "ulimit -v $(($(ps -o vsz= -p $$) + 300000))"
+	}
+	return "ulimit -v 300000"
+}
+
+// programFiles returns the names that lie in the directory of the program app after a
+// build on the system goos: none when the program was taken away, and app otherwise. A
+// program that was built for macOS has its debug information in a directory beside it
+// (SPEC §23.1), and the one of the earlier build, which is no program, has none.
+func programFiles(goos string, gone, built bool) []string {
+	switch {
+	case gone:
+		return nil
+	case built && goos == "darwin":
+		return []string{"app", "app.dSYM"}
+	}
+	return []string{"app"}
+}
+
+// TestProgramFiles has the names for both systems, and TestAnomalies asks for those of
+// this one.
+func TestProgramFiles(t *testing.T) {
+	for _, tt := range []struct {
+		goos        string
+		gone, built bool
+		want        []string
+	}{
+		{"linux", false, true, []string{"app"}},
+		{"linux", false, false, []string{"app"}},
+		{"linux", true, false, nil},
+		{"darwin", false, true, []string{"app", "app.dSYM"}},
+		{"darwin", false, false, []string{"app"}},
+		{"darwin", true, false, nil},
+	} {
+		if got := programFiles(tt.goos, tt.gone, tt.built); !slices.Equal(got, tt.want) {
+			t.Errorf("%s, gone %t, built %t: %q, want %q", tt.goos, tt.gone, tt.built, got, tt.want)
+		}
 	}
 }
 
