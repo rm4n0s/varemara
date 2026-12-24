@@ -121,6 +121,8 @@ func TestStartValues(t *testing.T) {
 		{"an array of too few with zeros", "global @x [3]int64 = list([3]int64, 5, _, zero(int64))\n", "static vr_array_1 x = {{INT64_C(5)}};\n", ""},
 		{"an array of zeros", "global @x [3]int64\n", "static vr_array_1 x = {0};\n", ""},
 		{"an array of zeros in a list", "global @x [3]int64\n", "static vr_array_1 x = {{INT64_C(0)}};\n", ""},
+		{"an array without elements", "global @x [0]int64 = list([0]int64)\n", "static vr_array_1 x = {0};\n", ""},
+		{"zeros for an array of one byte", "global @x [1]bool = list([1]bool, true)\n", "static vr_array_1 x = {0};\n", "x: line 0: has zeros, and the lowered form a value"},
 		{"an array with another element", "global @x [3]int64 = list([3]int64, 5, 6, 7)\n", "static vr_array_1 x = {{INT64_C(5), INT64_C(7), INT64_C(6)}};\n", "x: line 0: has 7 as a int64_t, and the lowered form 6"},
 
 		{"bytes", "data @d \"abc\"\n", "static const uint8_t d[4] = \"abc\";\n", ""},

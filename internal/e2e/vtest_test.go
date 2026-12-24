@@ -28,10 +28,14 @@ const (
 // threadPackages are the packages of the standard library whose tests
 // start threads: they are run under the thread sanitizer too.
 var threadPackages = map[string]bool{
-	"std/log":       true,
-	"std/log/slog":  true,
-	"std/math/rand": true,
-	"std/math/big":  true,
+	"std/sync":        true,
+	"std/sync/atomic": true,
+	"std/thread":      true,
+	"std/time":        true,
+	"std/log":         true,
+	"std/log/slog":    true,
+	"std/math/rand":   true,
+	"std/math/big":    true,
 	// Threads that allocate, resize and free through one guarded tracker (step 54.2).
 	"std/mem": true,
 	// The tests of its streams have a writer and a reader at once.
@@ -44,9 +48,6 @@ var threadPackages = map[string]bool{
 	"std/archive/zip": true,
 	// A thread copies each stream of a command that is no file.
 	"std/os/exec": true,
-	"std/sync":    true,
-	"std/thread":  true,
-	"std/time":    true,
 	// A thread writes into a pipe that the test reads.
 	"std/os": true,
 	// The thread that hands the signals on, and threads that send them.
