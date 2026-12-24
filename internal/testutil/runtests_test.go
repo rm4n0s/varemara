@@ -197,8 +197,12 @@ func TestHungRunIsReported(t *testing.T) {
 					t.Errorf("the report has %q:\n%s", w, got.Stderr)
 				}
 			}
-			if strings.HasPrefix(tt.name, "hung test") && (have("gdb") || onMac && have("sample")) && !strings.Contains(string(got.Stderr), "thread(s) with this stack") {
-				t.Errorf("gdb, or sample on a Mac, is installed and the report has no stack:\n%s", got.Stderr)
+			stack := "thread(s) with this stack"
+			if why := NoAttach(); why != "" {
+				stack = why // the report says why it has none
+			}
+			if strings.HasPrefix(tt.name, "hung test") && (have("gdb") || onMac && have("sample")) && !strings.Contains(string(got.Stderr), stack) {
+				t.Errorf("gdb, or sample on a Mac, is installed and the report has no %q:\n%s", stack, got.Stderr)
 			}
 			// Nothing of the run is left. The same test in another working copy has
 			// processes too, so only those below the directory of this one count.

@@ -141,7 +141,7 @@ func missingAssembly(program fs.FS, arch string) (string, error) {
 // sanitizerEnv says of this sanitizer.
 func AsanLeaks() string {
 	if onMac {
-		return "ASAN_OPTIONS=detect_leaks=0:abort_on_error=0"
+		return symbolized("ASAN_OPTIONS=detect_leaks=0:abort_on_error=0", NoAttach())
 	}
 	return "ASAN_OPTIONS=detect_leaks=1"
 }
@@ -149,12 +149,18 @@ func AsanLeaks() string {
 // sanitizerEnv returns the variables of the environment with which a program that
 // a sanitizer reports something in ends as on Linux: with the exit code 1, or 66
 // for the thread sanitizer. On a Mac it aborts otherwise, which is the signal 6
-// for all of them, and the system writes a report of a crash each time.
+// for all of them, and the system writes a report of a crash each time. Where no tool
+// may read another process (NoAttach) the reports have no names of functions.
 func sanitizerEnv() []string {
 	if !onMac {
 		return nil
 	}
-	return []string{"ASAN_OPTIONS=abort_on_error=0", "UBSAN_OPTIONS=abort_on_error=0", "TSAN_OPTIONS=abort_on_error=0"}
+	why := NoAttach()
+	return []string{
+		symbolized("ASAN_OPTIONS=abort_on_error=0", why),
+		symbolized("UBSAN_OPTIONS=abort_on_error=0", why),
+		symbolized("TSAN_OPTIONS=abort_on_error=0", why),
+	}
 }
 
 // ReportHangs is what a test says when a program with a mistake that a sanitizer

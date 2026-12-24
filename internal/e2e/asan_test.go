@@ -302,10 +302,25 @@ func reportedFile(path string) string {
 	return path
 }
 
+// reportedNames returns the names that a report of the address sanitizer has to
+// have: all of them, or none on a machine where the sanitizer cannot ask for them,
+// with a note in the log of the test.
+func reportedNames(t *testing.T, names ...string) []string {
+	t.Helper()
+	if why := testutil.NoAttach(); why != "" {
+		t.Logf("the report is not asked for %q: %s", names, why)
+		return nil
+	}
+	return names
+}
+
 // TestReportedFile: a report of the address sanitizer has the file and the line of
 // a #line directive as reportedFile says, so that TestAsanArena and TestAsanScoped
 // ask for what this machine writes. The C is not of Varemara.
 func TestReportedFile(t *testing.T) {
+	if why := testutil.NoAttach(); why != "" {
+		t.Skip("a report of the address sanitizer has no names of files here: " + why)
+	}
 	cc := testutil.AnyCC(t)
 	dir := t.TempDir()
 	src, program := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")
@@ -396,7 +411,7 @@ func TestAsanArena(t *testing.T) {
 					if op < 0 || report < op {
 						t.Errorf("want %q, then a report of %s\nstderr:\n%s", c.op, c.category, errOut)
 					}
-					for _, want := range []string{c.access, c.in, reportedFile("58.2-arena/main.vare")} {
+					for _, want := range append([]string{c.access}, reportedNames(t, c.in, reportedFile("58.2-arena/main.vare"))...) {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
@@ -536,7 +551,7 @@ func TestAsanScoped(t *testing.T) {
 					if op < 0 || report < op {
 						t.Errorf("want %q, then a report of use-after-poison\nstderr:\n%s", c.op, errOut)
 					}
-					for _, want := range []string{c.access, c.in, reportedFile("58.3-scoped/main.vare")} {
+					for _, want := range append([]string{c.access}, reportedNames(t, c.in, reportedFile("58.3-scoped/main.vare"))...) {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
