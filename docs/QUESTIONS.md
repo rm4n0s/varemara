@@ -8155,6 +8155,14 @@ Most of these verdicts come from one build that holds all changes, and not from 
 
 **If you choose otherwise.** `Dir.watch` in `tools/internal/workdir/workdir.vare`; the rule is VR-3201 in SPEC §16.1, and the test `TestToolsLeaveNothingAtASignal`.
 
+## 1721. The versions 0.12.1 to 0.13.1 have no tag (2026-12-25, after step 36.8)
+
+**The question.** Every milestone gets a version tag on its last commit when its whole run has passed (rule 14 of IMPLEMENTATION.md). M31, M32, M33, M34 and M36 came to `main` together, before that, and what their run found was repaired above all of them. So the last commits of M31 to M34 (`27cc1281`, `90b9111f`, `32047c88`, `c31b1a91`) have tests that fail, among them `TestDenied` and `TestSafetyLimit`, and a tag can never be moved.
+
+**What I chose.** The steps have their tags, and `v0.15.0` stands on the commit where the run has passed; it has everything that the four versions were to have. `v0.12.1`, `v0.12.2`, `v0.13.0` and `v0.13.1` are not made. The notes of the four versions stay in RELEASES.md, with a word that they are part of 0.15.0.
+
+**If you choose otherwise.** The four tags can be made at any time on the commits above: `git tag -a v0.12.1 27cc1281` and so on. The programs that these versions build are right as far as we know; it is their tests that are stale, and `varemara test dir/...` has the wrong exit code after a signal in all four.
+
 ## 1730. How long the value of an interface argument of `reflect.Value.Call` lives (2026-12-24, the review of M30)
 
 **The question.** `Call` copies a value that goes into an interface parameter into its scratch memory (question 366) and gave that back before it returned. A function may return an interface that it was given (§5.1): `func same(x any) any { return x }`, called through `Call` with 5, returned an interface whose value was gone. With an arena as `context.temp` nobody noticed, since its `Free` does nothing; with an allocator whose `Free` counts the result was what the next user of the memory wrote. `text/template` calls its functions this way, and `{{default 7 .N}}`, with a function `func(any, ...any) any`, is common. A function of a template that emptied `context.temp` broke the values that others had returned, with an arena too.
