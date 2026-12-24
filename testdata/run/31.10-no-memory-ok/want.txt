@@ -1,0 +1,10 @@
+empty new true false
+empty make true 0 false
+empty clone true false
+empty here true false
+asked 4
+heap new false true
+heap make false 5 true
+heap clone false true
+heap clone called 6
+heap here false true

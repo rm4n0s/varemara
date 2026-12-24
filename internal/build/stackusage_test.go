@@ -16,7 +16,7 @@ import (
 
 // TestReadStackUsage: what the lines of a C compiler about the stack mean.
 //
-// covers: VR-2037 VR-2039
+// covers c: VR-2037 VR-2039
 func TestReadStackUsage(t *testing.T) {
 	const text = "std/runtime/alloc.vare:30:7:runtime_tryAlloc.part.0\t48\tstatic\n" +
 		"std/runtime/alloc.vare:30:7:runtime_tryAlloc\t16\tstatic\n" +
@@ -61,7 +61,7 @@ func TestReadStackUsage(t *testing.T) {
 
 // TestCFrames: the frames that the report of a program through C is made of.
 //
-// covers: VR-2039
+// covers c: VR-2039
 func TestCFrames(t *testing.T) {
 	a := &stackAsk{opts: Options{Target: TargetFreestanding}, names: map[string]string{"main_a": "main_a", "entry": "main_a", "main_b": "main_b"}}
 	frames := a.cFrames(map[string]stackUse{
@@ -86,7 +86,7 @@ func TestCFrames(t *testing.T) {
 // TestSameCode: two functions that do the same have a number each, although gcc makes
 // one of them where it may.
 //
-// covers: VR-2038
+// covers c: VR-2038
 func TestSameCode(t *testing.T) {
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err != nil {
@@ -147,7 +147,8 @@ func kmain(n int32) int32 {
 // TestFreestandingStackC: a program without an operating system that is held to a limit is
 // built from the object files whose stack was counted.
 //
-// covers: VR-2041 VR-2036
+// covers: VR-2041
+// covers c: VR-2036
 func TestFreestandingStackC(t *testing.T) {
 	dir := freestandingDir(t)
 	for _, cc := range []string{"gcc", "clang"} {
@@ -214,7 +215,8 @@ func TestNoStackUsage(t *testing.T) {
 // safety profile, is bound to the C library when it starts: the dynamic linker takes no
 // stack later.
 //
-// covers: VR-3247
+// covers native: VR-3247
+// covers c: VR-3247
 func TestBoundAtStart(t *testing.T) {
 	if _, err := exec.LookPath("gcc"); err != nil {
 		t.Skip("gcc is not on this machine")
@@ -256,7 +258,8 @@ func TestBoundAtStart(t *testing.T) {
 // TestCLibraryStack measures how much stack the functions of the C library take that
 // the runtime calls, and compares each with its number in std/runtime.
 //
-// covers: VR-3247
+// covers native: VR-3247
+// covers c: VR-3247
 func TestCLibraryStack(t *testing.T) {
 	declared := regexp.MustCompile(`(?m)^//vare:extern ?(\w*)\n//vare:stack ([0-9]+)\nfunc (\w+)\(`)
 	numbers := map[string]int{"memcpy": memoryCall}

@@ -74,6 +74,8 @@ func pack(a, b simd.I16x8, t simd.U8x16) simd.U8x16 {
 
 func whole(v simd.F32x4) (simd.I32x4, simd.U32x4, simd.F64x2) { return v.ToI32x4(), v.ToU32x4(), v.WidenHi() }
 
+func once(a simd.I64x4, b simd.U64x4) (simd.F32x4, simd.F32x4) { return a.ToF32x4(), b.ToF32x4() }
+
 func twins(a, b simd.F64x2) simd.F32x8 { return simd.Join(a.Narrow(b), b.Narrow()) }
 
 // With the instructions of AVX2 and the ones for AES.

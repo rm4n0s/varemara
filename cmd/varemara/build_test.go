@@ -217,6 +217,61 @@ func TestExecFlag(t *testing.T) {
 	}
 }
 
+// TestSysrootFlag: the directory of -sysroot goes to the C compiler for another machine, in
+// every call that reads a header or links, with its path from the root of the disk. The compiler
+// is a script that writes its arguments down.
+// covers: VR-3302
+func TestSysrootFlag(t *testing.T) {
+	const target = "linux/arm64"
+	if runtime.GOOS+"/"+runtime.GOARCH == target {
+		t.Skip("this machine is the target")
+	}
+	app, err := filepath.Abs(buildData + "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cc, log := filepath.Join(dir, "arm-gcc"), filepath.Join(dir, "log")
+	script := "#!/bin/sh\necho \" $* \" >>" + log + "\nwhile [ $# -gt 0 ]; do\n\t[ \"$1\" != -o ] || echo program >\"$2\"\n\tshift\ndone\n"
+	if err := os.WriteFile(cc, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, tt := range []struct {
+		flags []string
+		want  string // the argument of the C compiler, or "" for none
+	}{
+		{[]string{"-sysroot", "root"}, " --sysroot=" + filepath.Join(dir, "root") + " "},
+		{nil, ""},
+	} {
+		if err := os.WriteFile(log, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		args := slices.Concat([]string{"build", "-backend", "c", "-target", target, "-cc", cc, "-no-cache", "-o", "program"}, tt.flags, []string{app})
+		if code := run(args, &stdout, &stderr); code != exitOK {
+			t.Fatalf("%q: exit code %d\n%s%s", tt.flags, code, stdout.String(), stderr.String())
+		}
+		text, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		written := 0
+		for line := range strings.Lines(string(text)) {
+			if !strings.Contains(line, " -o ") {
+				continue
+			}
+			written++
+			if tt.want != "" && !strings.Contains(line, tt.want) || tt.want == "" && strings.Contains(line, "sysroot") {
+				t.Errorf("%q: a call of the C compiler is%swant it with %q", tt.flags, line, tt.want)
+			}
+		}
+		if written == 0 {
+			t.Errorf("%q: the C compiler wrote nothing:\n%s", tt.flags, text)
+		}
+	}
+}
+
 // TestTagsFlag: -tags chooses files by their lines //vare:build in build, run and test, and the word test is true in the
 // program of the tests alone.
 // covers: VR-1407 VR-2132 VR-2133
@@ -392,7 +447,7 @@ func TestBuildDebugSections(t *testing.T) {
 // TestBuildCommandErrors checks the errors of the compiler that build and
 // run can end with, by their routes.
 // covers: VR-1400 VR-2073 VR-3146
-// covers: VR-1965 VR-1971 VR-3202
+// covers: VR-1965 VR-1971 VR-3202 VR-3314
 func TestBuildCommandErrors(t *testing.T) {
 	tests := []struct {
 		name      string

@@ -2,6 +2,7 @@ package lowered
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,33 @@ func TestMoreBehindEveryLine(t *testing.T) {
 		} else if got := said(err); got != want {
 			t.Errorf("%s x:\n got %s\nwant %s", line, got, want)
 		}
+	}
+}
+
+// TestNotNil reads a line `notnil` and the question that it stands for: they are one
+// statement, with the panic and the positions, but for the note that says which was written.
+func TestNotNil(t *testing.T) {
+	const text = `varemara lowered 2
+file 1 "x"
+func @f "f" (%p *int64) void {
+	notnil %p at 5 !3:4
+	if (%p == nil:*int64) { !3:4
+		panic NilPointer() at 5 !3:4
+	}
+}
+end 0 0 0 1
+`
+	p, err := Read([]byte(text))
+	if err != nil {
+		t.Fatal(said(err))
+	}
+	short, long := p.Function("f").Body[0], p.Function("f").Body[1]
+	if !short.NotNil || long.NotNil {
+		t.Errorf("the notes are %t and %t", short.NotNil, long.NotNil)
+	}
+	short.NotNil = false
+	if !reflect.DeepEqual(short, long) {
+		t.Errorf("the line is %+v with %+v, and the question %+v with %+v", short, short.Body[0], long, long.Body[0])
 	}
 }
 

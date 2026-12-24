@@ -330,6 +330,49 @@ func TestNotYet(t *testing.T) {
 	}
 }
 
+// TestPlacesLieApart looks at the frame of functions with a vector of 256 bits, which copy
+// the arguments that came on the stack: whatever stands in front of a truth value, no
+// variable lies over another one.
+// covers: VR-1491
+func TestPlacesLieApart(t *testing.T) {
+	double := listed.Vec(listed.Double, 32)
+	for before := range 8 {
+		m := listed.New(fmt.Sprintf("apart%d", before))
+		sizes := map[string]int32{}
+		noted := func(p *lower.LocalRef) *lower.LocalRef {
+			p.Local.Debug = &lower.VarDebug{Name: p.Local.Name}
+			sizes[p.Local.Name] = int32(lower.Sizeof(p.Local.Type))
+			return p
+		}
+		for range before {
+			noted(m.Param(lower.Int64Type))
+		}
+		on, last, v := noted(m.Param(lower.BoolType)), noted(m.Param(lower.Int64Type)), noted(m.Local(double))
+		m.Set(v, &lower.Zero{Typ: double})
+		m.Set(on, listed.Num(lower.BoolType, 1))
+		m.Set(last, listed.Num(lower.Int64Type, 1))
+
+		g := amd64.NewGen(&named{}, nil, 0)
+		g.Notes = &amd64.Notes{}
+		if err := g.Func(m.Func); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Notes.Vars) != len(sizes) {
+			t.Fatalf("%s: %d variables have a place, want %d", m.Symbol, len(g.Notes.Vars), len(sizes))
+		}
+		for i, a := range g.Notes.Vars {
+			if !a.Wide {
+				t.Errorf("%s: the frame does not lie at a multiple of 32", m.Symbol)
+			}
+			for _, b := range g.Notes.Vars[:i] {
+				if a.Off < b.Off+sizes[b.Debug.Name] && b.Off < a.Off+sizes[a.Debug.Name] {
+					t.Errorf("%s: %s at %d lies over %s at %d", m.Symbol, a.Debug.Name, a.Off, b.Debug.Name, b.Off)
+				}
+			}
+		}
+	}
+}
+
 // TestNotes compares what a debugger is told of some functions with a golden file: the
 // place in the source of each statement, how the frame of the caller is found, and
 // where each variable lives and is visible. A function that stands there twice, as a

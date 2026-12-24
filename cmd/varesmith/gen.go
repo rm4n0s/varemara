@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -134,16 +135,18 @@ func generate(seed uint64, size int, pure bool, on map[string]bool) string {
 	g.linef("// Written by varesmith -seed %d -size %d.", seed, size)
 	g.linef("package main")
 	g.linef("")
+	// The text says which packages it uses: an expression that was made is not always written.
+	body += g.helpers()
 	var imports []string
 	for _, name := range []string{"math", "mem", "simd", "strings"} {
-		if g.uses[name] {
+		if regexp.MustCompile(`\b` + name + `\.[A-Z]`).MatchString(body) {
 			imports = append(imports, strconv.Quote(name))
 		}
 	}
 	if len(imports) > 0 {
 		g.linef("import (\n\t%s\n)\n", strings.Join(imports, "\n\t"))
 	}
-	return g.out.String() + body + g.helpers()
+	return g.out.String() + body
 }
 
 // has reports whether the programs may have a feature.
@@ -244,7 +247,6 @@ func (g *generator) anyType() *typ {
 		}
 	case 2:
 		if g.has("vectors") {
-			g.uses["simd"] = true
 			return pick(&g.source, vectors)
 		}
 	}
