@@ -3,7 +3,9 @@ package e2e
 import (
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -254,6 +256,83 @@ func TestLibraryVariants(t *testing.T) {
 	}
 }
 
+// linuxAsks is what a test file has in it that asks for something of Linux alone:
+// a file of /proc, and the processes of one parent from the ps of Linux.
+var linuxAsks = []string{`"/proc/`, `"--ppid"`}
+
+// linuxTests has the test files of the library and of the tools with one of
+// linuxAsks, and what becomes of them on another system: most of them pass there
+// without a check, and TestVaremaraTests says it in its log
+// (docs/IMPLEMENTATION.md, step 50.1). The files are named from the directory
+// of their package, whose name is in front.
+var linuxTests = map[string]string{
+	"std/os/left_test.vare":            "TestHostname does not compare the name with the one that the kernel says",
+	"std/os/os_test.vare":              "TestReadFileProc reads no file whose size is said to be 0, and logs that it is skipped",
+	"std/os/root_escape_test.vare":     "TestRootDescriptors does not count the open descriptors, and logs that it is skipped",
+	"std/os/signal/varemara_test.vare": "the tests that count the threads and the descriptors find none, and those that wait for one more fail",
+	"std/thread/pool_test.vare":        "the test of the arena of a task does not measure how much memory the program takes",
+	"tools/fuzz/main_test.vare":        "ps refuses the flag --ppid, and no process that a worker left behind is found",
+	"tools/fuzz/worker_test.vare":      "the descriptors that a worker leaves open are not counted",
+	"tools/play/play_test.vare":        "a process that was left behind is taken for one that has ended",
+}
+
+// uncheckedOn returns what the tests of the package with the name given do not
+// check on the system goos because it is not Linux, a line for each file, sorted.
+func uncheckedOn(name, goos string) []string {
+	if goos == "linux" {
+		return nil
+	}
+	var list []string
+	for file, what := range linuxTests {
+		if path.Dir(file) == name {
+			list = append(list, file+" asks for something of Linux, and this system is "+goos+": "+what)
+		}
+	}
+	slices.Sort(list)
+	return list
+}
+
+// TestLinuxAsks: the test files of the packages that TestVaremaraTests runs and
+// that have one of linuxAsks are those of linuxTests, so that a new one is noticed
+// on Linux, where it passes, and not on another system only.
+func TestLinuxAsks(t *testing.T) {
+	dirs, passing := testedPackages(t)
+	found := map[string]bool{}
+	for _, dir := range dirs {
+		name, mustPass := passing[dir]
+		if !mustPass {
+			name = "vtest/" + filepath.Base(dir)
+		}
+		files, err := filepath.Glob(filepath.Join(dir, "*"+build.TestSuffix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			source := string(readFile(t, file))
+			if !slices.ContainsFunc(linuxAsks, func(ask string) bool { return strings.Contains(source, ask) }) {
+				continue
+			}
+			file = name + "/" + filepath.Base(file)
+			found[file] = true
+			if linuxTests[file] == "" {
+				t.Errorf("%s has one of %q, which Linux alone has: say in linuxTests what the test does without it", file, linuxAsks)
+			}
+		}
+	}
+	for file := range linuxTests {
+		if !found[file] {
+			t.Errorf("linuxTests has %s, which is no test file with one of %q", file, linuxAsks)
+		}
+	}
+	if got := uncheckedOn("std/os", "linux"); got != nil {
+		t.Errorf("not checked on Linux: %q", got)
+	}
+	got := uncheckedOn("std/os", "darwin")
+	if len(got) != 3 || !strings.HasPrefix(got[0], "std/os/left_test.vare asks for something of Linux, and this system is darwin: ") {
+		t.Errorf("not checked in std/os on macOS: %q, want a line for each of its three files", got)
+	}
+}
+
 // comparesVectors reports whether a test file of the package in dir imports
 // testing/simdtest, which a package does that has a version with vectors and
 // the plain one beside it.
@@ -345,6 +424,9 @@ func TestVaremaraTests(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				if mustPass {
+					for _, line := range uncheckedOn(name, runtime.GOOS) {
+						t.Log(line)
+					}
 					testutil.PassTests(t, compiler, dir, libraryVariants(t, name, dir, variants))
 					return
 				}
