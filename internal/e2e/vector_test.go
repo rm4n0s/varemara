@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -301,6 +302,23 @@ func vecPools() string {
 	return s.String() + fill.String()
 }
 
+// writeVectorProgram writes the program of vectorProgram into a directory of the
+// test, which it returns.
+func writeVectorProgram(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{"vare.mod": "module ops\n", "main.vare": vectorProgram()} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// vectorCPUs are the features that have instructions of their own for some
+// operations on vectors.
+var vectorCPUs = []cpu.Features{cpu.SSSE3, cpu.SSE41, cpu.SSE42, cpu.AVX2}
+
 // TestVectorOps compares every operation on vectors, each by itself, with the
 // C backend: natively with the instructions of every processor, and with those
 // that this one has. One program does all of them, on edge values and on
@@ -308,14 +326,7 @@ func vecPools() string {
 func TestVectorOps(t *testing.T) {
 	testutil.NeedNative(t)
 	testutil.NeedCC(t, "gcc")
-	dir := t.TempDir()
-	write := func(name, text string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("vare.mod", "module ops\n")
-	write("main.vare", vectorProgram())
+	dir := writeVectorProgram(t)
 	compiler := testutil.BuildCompiler(t)
 	run := func(t *testing.T, flags ...string) []string {
 		got := testutil.BuildAndRun(t, compiler, dir, testutil.Variant{Name: t.Name(), Flags: flags})
@@ -336,8 +347,7 @@ func TestVectorOps(t *testing.T) {
 	if err != nil {
 		t.Log(err)
 	}
-	// Each of these has instructions of its own for some operations.
-	for _, f := range []cpu.Features{cpu.SSSE3, cpu.SSE41, cpu.SSE42, cpu.AVX2} {
+	for _, f := range vectorCPUs {
 		if !have.Has(f) {
 			t.Logf("the processor has no %v: the operations are not done with it", f)
 			continue
@@ -356,6 +366,42 @@ func TestVectorOps(t *testing.T) {
 					t.Errorf("got  %s\nwant %s", got[i], want[i])
 				}
 			}
+		})
+	}
+}
+
+// TestCompilesVectorOps is TestCompiles and TestLinuxPrograms for the program of
+// TestVectorOps, where that cannot run: the C compiler of the machine takes the C
+// of every operation on vectors, in every variant and as strict C, and the native
+// backend writes the program for Linux with the instructions of every processor,
+// twice with the same bytes.
+func TestCompilesVectorOps(t *testing.T) {
+	cc := noLinkCC(t, "TestVectorOps")
+	variants := append(testutil.Variants(t), testutil.StrictVariants(t)...)
+	dir := writeVectorProgram(t)
+	compiler := testutil.BuildCompiler(t)
+	for _, v := range variants {
+		if v.Native || v.Name == "native-libc" {
+			continue
+		}
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			compileProgram(t, compiler, cc, dir, v.Flags...)
+		})
+	}
+	linux := testutil.BuildLinuxCompiler(t)
+	ways := map[string][]string{"native": nil, "native-nosimd": {"-no-simd"}}
+	for _, f := range vectorCPUs {
+		ways["native-"+f.String()] = []string{"-cpu", f.String()}
+	}
+	for name, flags := range ways {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			program := readFile(t, testutil.BuildLinuxProgram(t, linux, dir, flags...))
+			if again := readFile(t, testutil.BuildLinuxProgram(t, linux, dir, flags...)); !bytes.Equal(program, again) {
+				t.Error("two builds of the program give two files")
+			}
+			checkLinuxProgram(t, program)
 		})
 	}
 }
