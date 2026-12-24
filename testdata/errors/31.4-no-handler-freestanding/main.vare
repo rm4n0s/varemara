@@ -1,7 +1,7 @@
 // A program without an operating system has a panic handler (SPEC §22.10). A function
 // with the name that the layer of version 0.2 had is one that nothing calls.
 //
-// covers: VR-2051 VR-3237
+// covers: VR-1143 VR-2051 VR-3237
 package main // ERROR "a freestanding program needs a function with //vare:panic: it says what happens when the program cannot go on"
 
 //vare:export vr_os_panic
