@@ -104,6 +104,16 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 	}
 
 	check.exprOrType(x, e.X)
+	check.selected(x, e)
+}
+
+// selected is the rest of selector, for the operand x that stands before the
+// period. It is a function of its own for the stack: selector calls itself for each
+// period of a.b.c, and through a C compiler without its optimizer the variables
+// of this part took 3.5 KB of every one of those calls.
+//
+// vet:borrow x
+func (check *Checker) selected(x *operand, e *ast.SelectorExpr) {
 	switch x.mode {
 	case invalid:
 		return
