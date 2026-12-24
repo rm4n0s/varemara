@@ -2,6 +2,7 @@ package build
 
 import (
 	"debug/elf"
+	"debug/macho"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -178,9 +179,16 @@ func TestFreestandingCrypto(t *testing.T) {
 	}
 }
 
+// cryptoHost calls the program of freestandingCrypto, and ends with 0 when both
+// answers are right.
+const cryptoHost = `#include <stdint.h>
+int32_t kmain(int32_t v);
+int main(void) { return kmain(5) == 1 && kmain(4) == 0 ? 0 : 1; }
+`
+
 // freestandingCrypto is TestFreestandingCrypto for one C compiler. The linker of
-// a Mac does not join two object files for Linux: there the test ends behind the
-// commands that compile them.
+// a Mac does not join two object files for Linux: there the names are read from
+// the twin of the object file (hosttest.TwinCC), and that is run.
 func freestandingCrypto(t *testing.T, cc string) {
 	needCC(t, cc)
 	dir := t.TempDir()
@@ -195,7 +203,8 @@ func onPanic(msg *byte, n uintptr) { for {} }
 func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }
 `)
 	object := filepath.Join(dir, "kernel.o")
-	script, commands := loggingCC(t, hosttest.ObjectCC(t, cc))
+	compiler, twin := hosttest.TwinCC(t, cc)
+	script, commands := loggingCC(t, compiler)
 	res, err := Build(Options{Dir: dir, Output: object, CC: script, Backend: BackendC, Release: true, Target: TargetFreestanding})
 	list := commands()
 	joining := stoppedJoining(list)
@@ -211,27 +220,54 @@ func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }
 			t.Errorf("crypto.c is built without %s: %q", want, crypto)
 		}
 	}
-	if err != nil {
-		hosttest.LinuxAMD64(t, joiner)
-	}
-	file, err := elf.Open(object)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = file.Close() }()
-	symbols, err := file.Symbols()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defined := map[string]bool{}
-	for _, s := range symbols {
-		if s.Section != elf.SHN_UNDEF {
-			defined[s.Name] = true
+	defined, flags := map[string]bool{}, []string{"-no-pie"}
+	if twin != "" {
+		file, err := macho.Open(twin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range file.Symtab.Syms {
+			// 0 is the section of a name that the file needs, and the C compiler of
+			// a Mac puts a _ in front of one that the C does not fix.
+			if s.Sect != 0 {
+				defined[strings.TrimPrefix(s.Name, "_")] = true
+			}
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		object, flags = twin, hosttest.TwinFlags(t, twin)
+	} else {
+		if err != nil {
+			hosttest.LinuxAMD64(t, joiner)
+		}
+		file, err := elf.Open(object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = file.Close() }()
+		symbols, err := file.Symbols()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range symbols {
+			if s.Section != elf.SHN_UNDEF {
+				defined[s.Name] = true
+			}
 		}
 	}
 	for _, want := range []string{"kmain", "crypto__subtle_ConstantTimeEq"} {
 		if !defined[want] {
 			t.Errorf("the object file has no %s", want)
 		}
+	}
+
+	host, bin := write(t, t.TempDir(), "host.c", cryptoHost), filepath.Join(dir, "program")
+	if out, err := exec.Command(cc, append(flags, "-o", bin, host, object)...).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	cmd := hosttest.Timed(t, 20, bin)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("the program that calls the object file: %v\n%s", err, out)
 	}
 }
