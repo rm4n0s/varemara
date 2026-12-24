@@ -44,15 +44,20 @@ func TestCPUCheck(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
+	system, err := systemFlags("", runtime.GOOS+"/"+runtime.GOARCH, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, cc := range []string{"gcc", "clang"} {
 		if why := hosttest.MissingCC(cc); why != "" {
 			t.Log(why)
 			continue
 		}
+		flags := append(CCFlags(cc, ModePlain), system...)
 		run := func(f cpu.Features) (int, string) {
 			t.Helper()
 			work := t.TempDir()
-			object, err := compileCheck(cc, work, "", CCFlags(cc, ModePlain), f)
+			object, err := compileCheck(cc, work, "", flags, f)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,7 +65,7 @@ func TestCPUCheck(t *testing.T) {
 			if err := os.WriteFile(src, []byte("int main(void) { return 7; }\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := RunCC(cc, CCFlags(cc, ModePlain), []string{src, object}, program); err != nil {
+			if err := RunCC(cc, flags, []string{src, object}, program); err != nil {
 				t.Fatal(err)
 			}
 			cmd := hosttest.Timed(t, 20, program)

@@ -63,6 +63,7 @@ func TestGolden(t *testing.T) {
 	files := map[string]func(*bytes.Buffer) error{
 		"object":     func(b *bytes.Buffer) error { return WriteObject(b, unit) },
 		"zeros":      func(b *bytes.Buffer) error { return WriteObject(b, zeros) },
+		"macho":      func(b *bytes.Buffer) error { return WriteMachO(b, machSample()) },
 		"far":        func(b *bytes.Buffer) error { return WriteObject(b, far) },
 		"executable": func(b *bytes.Buffer) error { return WriteExecutable(b, img, ExeOptions{}) },
 		"notes":      func(b *bytes.Buffer) error { return WriteExecutable(b, noted, ExeOptions{Base: 0x100000}) },

@@ -201,7 +201,7 @@ func CheckHeaders(ccName string, pkgs []*Package, diags *source.Diagnostics) err
 		return errors.NewErr(TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
-	system, err := systemFlags("", runtime.GOOS, "")
+	system, err := systemFlags("", runtime.GOOS+"/"+runtime.GOARCH, "")
 	if err != nil {
 		return err
 	}

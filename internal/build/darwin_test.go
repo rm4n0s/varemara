@@ -15,31 +15,34 @@ import (
 	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
-// TestSystemFlags: a program for macOS says from which version on it runs, and
-// -min-os stands with no other target, whatever system the compiler runs on.
+// TestSystemFlags: a program for macOS says for which processor it is and from
+// which version on it runs, and -min-os stands with no other target, whatever
+// machine the compiler runs on.
 func TestSystemFlags(t *testing.T) {
 	for _, tt := range []struct {
 		target, host, asked string
 		want                string // the flags, or "refused"
 	}{
-		{"", "darwin", "", "-mmacosx-version-min=12.0"},
-		{"darwin/arm64", "darwin", "", "-mmacosx-version-min=12.0"},
-		{"darwin/amd64", "linux", "13", "-mmacosx-version-min=13"},
-		{"", "darwin", "12.3.1", "-mmacosx-version-min=12.3.1"},
-		{"", "darwin", "26.0", "-mmacosx-version-min=26.0"},
-		{"", "darwin", "11.7", "refused"},
-		{"", "darwin", "10.15", "refused"},
-		{"", "darwin", "monterey", "refused"},
-		{"", "darwin", "12.", "refused"},
-		{"", "darwin", "12.0 -O3", "refused"},
-		{"", "darwin", "-12", "refused"},
-		{"", "darwin", "12.0\n", "refused"},
-		{"", "linux", "", ""},
-		{"", "linux", "12.0", "refused"},
-		{"linux/amd64", "darwin", "", ""},
-		{"linux/amd64", "darwin", "12.0", "refused"},
-		{TargetFreestanding, "darwin", "", ""},
-		{TargetFreestanding, "darwin", "12.0", "refused"},
+		{"", "darwin/arm64", "", "-arch arm64 -mmacosx-version-min=12.0"},
+		{"darwin/arm64", "darwin/arm64", "", "-arch arm64 -mmacosx-version-min=12.0"},
+		{"darwin/amd64", "linux/amd64", "13", "-arch x86_64 -mmacosx-version-min=13"},
+		{"", "darwin/amd64", "", "-arch x86_64 -mmacosx-version-min=12.0"},
+		{"darwin/amd64", "darwin/arm64", "", "-arch x86_64 -mmacosx-version-min=12.0"},
+		{"", "darwin/arm64", "12.3.1", "-arch arm64 -mmacosx-version-min=12.3.1"},
+		{"", "darwin/arm64", "26.0", "-arch arm64 -mmacosx-version-min=26.0"},
+		{"", "darwin/arm64", "11.7", "refused"},
+		{"", "darwin/arm64", "10.15", "refused"},
+		{"", "darwin/arm64", "monterey", "refused"},
+		{"", "darwin/arm64", "12.", "refused"},
+		{"", "darwin/arm64", "12.0 -O3", "refused"},
+		{"", "darwin/arm64", "-12", "refused"},
+		{"", "darwin/arm64", "12.0\n", "refused"},
+		{"", "linux/amd64", "", ""},
+		{"", "linux/amd64", "12.0", "refused"},
+		{"linux/amd64", "darwin/arm64", "", ""},
+		{"linux/amd64", "darwin/arm64", "12.0", "refused"},
+		{TargetFreestanding, "darwin/arm64", "", ""},
+		{TargetFreestanding, "darwin/arm64", "12.0", "refused"},
 	} {
 		t.Run(fmt.Sprintf("%s on %s %q", tt.target, tt.host, tt.asked), func(t *testing.T) {
 			got, err := systemFlags(tt.target, tt.host, tt.asked)
@@ -123,6 +126,9 @@ func TestMinOS(t *testing.T) {
 				compiled++
 				if n := strings.Count(line, minOSFlag); n != 1 || !slices.Contains(words, flag) {
 					t.Errorf("the C compiler was not told %s: %s", flag, line)
+				}
+				if at := slices.Index(words, "-arch"); at < 0 || words[at+1] != machArch[runtime.GOARCH] {
+					t.Errorf("the C compiler was not told the processor %s: %s", machArch[runtime.GOARCH], line)
 				}
 			}
 			if compiled < 3 {

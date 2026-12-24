@@ -27,25 +27,33 @@ const minOSFlag = "-mmacosx-version-min="
 // 12.3.1.
 var versionOfOS = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,2}){0,2}$`)
 
+// machArch has the names that Apple's clang has for the processors, by those of Go.
+var machArch = map[string]string{"amd64": "x86_64", "arm64": "arm64"}
+
 // systemFlags returns the flags that every file of C and the linker get for the
-// system of the target: for macOS the oldest version that the program runs on,
-// which is asked (-min-os), or oldestMacOS when that is "". The system of a
-// target that names none is host, the one of the compiler.
+// system of the target: for macOS the processor, and the oldest version that the
+// program runs on, which is asked (-min-os), or oldestMacOS when that is "". A
+// target that names no system is for host, "<os>/<cpu>", the machine that the
+// compiler was built for. Without the processor clang builds for the one of the
+// Mac, and a compiler for x86-64 that runs on arm64 would get another program than
+// the one that it wrote the C for.
 //
 // It fails with the tag MinOSRefused for a version that is none or is too old,
 // and for a target that is not macOS.
 func systemFlags(target, host, asked string) ([]string, error) {
-	if target != "" {
-		host, _, _ = strings.Cut(target, "/")
+	if target == "" {
+		target = host
 	}
-	if host != "darwin" {
+	system, processor, _ := strings.Cut(target, "/")
+	if system != "darwin" {
 		if asked != "" {
-			return nil, errors.New(TagMinOSRefused, "-min-os is for a program for macOS", "min-os", asked, "system", host)
+			return nil, errors.New(TagMinOSRefused, "-min-os is for a program for macOS", "min-os", asked, "system", system)
 		}
 		return nil, nil
 	}
+	arch := []string{"-arch", machArch[processor]}
 	if asked == "" {
-		return []string{minOSFlag + strconv.Itoa(oldestMacOS) + ".0"}, nil
+		return append(arch, minOSFlag+strconv.Itoa(oldestMacOS)+".0"), nil
 	}
 	if !versionOfOS.MatchString(asked) {
 		return nil, errors.New(TagMinOSRefused, "-min-os needs a version of macOS, such as 12.0 or 14", "min-os", asked)
@@ -58,7 +66,7 @@ func systemFlags(target, host, asked string) ([]string, error) {
 	if major < oldestMacOS {
 		return nil, errors.New(TagMinOSRefused, "the oldest macOS that a program can run on is "+strconv.Itoa(oldestMacOS), "min-os", asked)
 	}
-	return []string{minOSFlag + asked}, nil
+	return append(arch, minOSFlag+asked), nil
 }
 
 // sameBytesFlags returns the flags with which the linker of macOS writes the same
