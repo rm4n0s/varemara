@@ -17,7 +17,7 @@ import (
 )
 
 // toldLinux is the variable that the tests of ToldLinux have in their environment.
-const toldLinux = "VAREMARA_TEST_TOLD_LINUX"
+const toldLinux = "HOSTTEST_TOLD_LINUX"
 
 // hostName finds where a source asks which machine it runs on.
 var hostName = regexp.MustCompile(`\bruntime\.(GOOS|GOARCH)\b`)
