@@ -453,6 +453,22 @@ VR_HELPER vr_F64x2 VR_SQRT_F64x2(vr_F64x2 x) {
 #endif
 
 /*
+ * Four whole numbers of 64 bits, of the type W, as floats of 32 bits, each rounded
+ * once. For arm64, without -O, the clang 21.0 of Android's NDK makes floats of 64
+ * bits of a vector of them first, and rounds twice; it converts one number rightly.
+ */
+#if defined(__clang__) && defined(__aarch64__)
+#define VR_TO_F32x4(W, X)                                                      \
+    __extension__({                                                            \
+        W vr_w = (X);                                                          \
+        (vr_F32x4){(float)vr_w[0], (float)vr_w[1], (float)vr_w[2],             \
+                   (float)vr_w[3]};                                            \
+    })
+#else
+#define VR_TO_F32x4(W, X) __builtin_convertvector((X), vr_F32x4)
+#endif
+
+/*
  * One half of the elements of a vector of 128 bits, of the type W with the
  * elements E, each converted to the type of those of T, twice as large.
  */
@@ -709,6 +725,7 @@ void main_sat(vr_ctx *ctx, vr_I8x16 a, vr_I8x16 b, vr_pass c, vr_pass d, vr_I8x1
 void main_halves(vr_ctx *ctx, vr_pass v, vr_U8x16 *result0, vr_U16x8 *result1, vr_U32x8 *result2);
 vr_U8x16 main_pack(vr_ctx *ctx, vr_I16x8 a, vr_I16x8 b, vr_U8x16 t);
 void main_whole(vr_ctx *ctx, vr_F32x4 v, vr_I32x4 *result0, vr_U32x4 *result1, vr_F64x2 *result2);
+void main_once(vr_ctx *ctx, vr_pass a, vr_pass b, vr_F32x4 *result0, vr_F32x4 *result1);
 vr_pass main_twins(vr_ctx *ctx, vr_F64x2 a, vr_F64x2 b);
 VR_X86(__attribute__((target("ssse3,sse4.1,sse4.2,avx,avx2,aes")))) VR_ARM64(__attribute__((target("+aes")))) void main_newer(vr_ctx *ctx, vr_pass a, vr_pass b, vr_pass f, vr_U8x32 *result0, uint32_t *result1, vr_F32x8 *result2, vr_U8x16 *result3);
 void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x);
@@ -1048,65 +1065,78 @@ void main_whole(vr_ctx *ctx, vr_F32x4 v, vr_I32x4 *result0, vr_U32x4 *result1, v
 }
 
 #line 77 "../../testdata/cgen/vectors.vare"
-vr_pass main_twins(vr_ctx *ctx, vr_F64x2 a, vr_F64x2 b) {
+void main_once(vr_ctx *ctx, vr_pass vr_p1, vr_pass vr_p2, vr_F32x4 *result0, vr_F32x4 *result1) {
+    vr_I64x4 a = VR_TAKE(vr_I64x4, vr_p1);
+    vr_U64x4 b = VR_TAKE(vr_U64x4, vr_p2);
     (void)ctx;
 #line 77
+    *result0 = VR_TO_F32x4(vr_I64x4, a);
+#line 77
+    *result1 = VR_TO_F32x4(vr_U64x4, b);
+#line 77
+    return;
+}
+
+#line 79 "../../testdata/cgen/vectors.vare"
+vr_pass main_twins(vr_ctx *ctx, vr_F64x2 a, vr_F64x2 b) {
+    (void)ctx;
+#line 79
     return VR_PASS(vr_F32x8, (VR_JOIN(vr_F32x8, vr_F32x4, __builtin_convertvector((VR_JOIN(vr_F64x4, vr_F64x2, a, b)), vr_F32x4), (__builtin_convertvector((VR_JOIN(vr_F64x4, vr_F64x2, b, ((vr_F64x2){0}))), vr_F32x4)))));
 }
 
-#line 81 "../../testdata/cgen/vectors.vare"
+#line 83 "../../testdata/cgen/vectors.vare"
 VR_X86(__attribute__((target("ssse3,sse4.1,sse4.2,avx,avx2,aes")))) VR_ARM64(__attribute__((target("+aes")))) void main_newer(vr_ctx *ctx, vr_pass vr_p1, vr_pass vr_p2, vr_pass vr_p3, vr_U8x32 *result0, uint32_t *result1, vr_F32x8 *result2, vr_U8x16 *result3) {
     vr_U8x32 a = VR_TAKE(vr_U8x32, vr_p1);
     vr_U8x32 b = VR_TAKE(vr_U8x32, vr_p2);
     vr_F32x8 f = VR_TAKE(vr_F32x8, vr_p3);
     (void)ctx;
-#line 82
+#line 84
     *result0 = VR_ADDSAT_U8x32_AVX2(VR_LOOKUP_8x32_AVX2(a, b), b);
-#line 82
+#line 84
     *result1 = (uint32_t)VR_BITS_8x32_AVX2((vr_U8x32)(a == b));
-#line 82
+#line 84
     *result2 = VR_SQRT_F32x8_AVX(f);
-#line 82
+#line 84
     *result3 = VR_AESEnc(VR_HALF(vr_U8x16, vr_U8x32, 0, a), VR_LOOKUP_8x16_SSSE3(VR_HALF(vr_U8x16, vr_U8x32, 0, b), VR_HALF(vr_U8x16, vr_U8x32, 1, a)));
-#line 82
+#line 84
     return;
 }
 
-#line 85 "../../testdata/cgen/vectors.vare"
+#line 87 "../../testdata/cgen/vectors.vare"
 void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x) {
     vr_U16x8 v = {0};
     vr_slice t = {0};
     int64_t n = 0;
-#line 86
+#line 88
     v = (vr_U16x8){x, x, x, x, x, x, x, x};
-#line 87
+#line 89
     if (s.len < 8) {
-#line 87
+#line 89
         vr_panic(ctx, 2, 7, s.len, 0); /* IndexOutOfRange */
     }
-#line 87
+#line 89
     VR_STORE(vr_U16x8, (uint16_t *)s.data, v);
-#line 88
+#line 90
     if (UINT64_C(8) > (uint64_t)s.len) {
-#line 88
+#line 90
         vr_panic(ctx, 3, 8, s.len, s.cap); /* SliceOutOfRange */
     }
-#line 88
+#line 90
     t.data = (void *)((uint16_t *)s.data + 8);
-#line 88
+#line 90
     t.len = s.len - 8;
-#line 88
+#line 90
     t.cap = s.cap - 8;
-#line 88
+#line 90
     n = 8;
-#line 88
+#line 90
     if (t.len < 8) {
-#line 88
+#line 90
         n = t.len;
     }
-#line 88
+#line 90
     VR_STORE_PART(vr_U16x8, (uint16_t *)t.data, v, n);
-#line 89
+#line 91
     return;
 }
 
