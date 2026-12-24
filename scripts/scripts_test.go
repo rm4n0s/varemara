@@ -316,6 +316,96 @@ func TestSyntax(t *testing.T) {
 	}
 }
 
+// TestExecutable: a script that is run by its name can be.
+func TestExecutable(t *testing.T) {
+	t.Parallel()
+	for _, pattern := range []string{"*.sh", "*.py"} {
+		files, err := filepath.Glob(pattern)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no scripts %s: %v", pattern, err)
+		}
+		for _, file := range files {
+			info, err := os.Stat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(read(t, file), "#!") && info.Mode()&0o111 == 0 {
+				t.Errorf("%s has the name of its shell in its first line and cannot be executed: chmod +x", file)
+			}
+		}
+	}
+}
+
+// TestUsage: a flag without its value, or with a wrong one, ends a script with 2
+// and the way to call it, before it does any work.
+func TestUsage(t *testing.T) {
+	t.Parallel()
+	for _, tt := range [][]string{
+		{"audit-std.sh", "-out"},
+		{"audit-std.sh", "-nothing", "x"},
+		{"bench-compile.sh", "-runs"},
+		{"bench-compile.sh", "-ways", "o3"},
+		{"bench-routes.sh", "-runs"},
+		{"bench-routes.sh", "-runs", "0"},
+		{"bench-run.sh", "-warmup"},
+		{"bench-simd.sh", "-count"},
+		{"bench-simd.sh", "-count", "0"},
+		{"bench-simd.sh", "-nothing"},
+		{"coverage.sh", "-floor"},
+		{"coverage-std.sh", "-runs"},
+		{"play-page.sh", "-nothing"},
+		{"proof.sh", "name"},
+		{"repro-compare.sh", "-keep"},
+		{"strict-c.sh", "-from"},
+		{"trace.sh", "-from"},
+	} {
+		t.Run(strings.Join(tt, " "), func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command("bash", tt...)
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != 2 || !strings.Contains(string(out), "scripts/"+tt[0]) {
+				t.Errorf("exit code %d, want 2 and how to call the script: %v\n%s", code, err, out)
+			}
+		})
+	}
+}
+
+// TestBenchRoutesFails: bench-routes.sh has no table for a compiler that cannot
+// build the tests, as on a system without a runtime, and names a test that failed.
+func TestBenchRoutesFails(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"go", "/usr/bin/time"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed: bench-routes.sh cannot run", tool)
+		}
+	}
+	for _, tt := range []struct {
+		name, fails string // the command that fails, and how
+		code        int
+		want        string
+		row         bool
+	}{
+		{"no program", "test) echo no linker >&2; exit 2", 2, "no linker\nbench-routes.sh: exit code 2, so nothing was measured: ", false},
+		{"no report", "routes) echo no tool >&2; exit 2", 2, "no tool\nbench-routes.sh: exit code 2, so nothing was measured: ", false},
+		{"a signal", "routes) kill -9 $$", 2, "bench-routes.sh: exit code 137, so nothing was measured: ", false},
+		{"a test that fails", "test) exit 1", 0, "bench-routes.sh: exit code 1, measured as it is: ", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			compiler := filepath.Join(t.TempDir(), "varemara")
+			text := "#!/bin/sh\nfor a in \"$@\"; do\n\tcase $prev in -json | -html | -evidence) echo report >\"$a\" ;; esac\n\tprev=$a\ndone\ncase $1 in " + tt.fails + " ;; esac\n"
+			if err := os.WriteFile(compiler, []byte(text), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", "bench-routes.sh", "-runs", "2", compiler, "p")
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != tt.code || !strings.Contains(string(out), tt.want) || strings.Contains(string(out), "| p |") != tt.row {
+				t.Errorf("exit code %d, want %d, %q and a row %v: %v\n%s", code, tt.code, tt.want, tt.row, err, out)
+			}
+		})
+	}
+}
+
 // TestNoBrowser: routes-html.mjs ends with 2 when the browser cannot be started,
 // and with 1 only for a check that failed.
 func TestNoBrowser(t *testing.T) {
@@ -429,7 +519,9 @@ func TestFunctions(t *testing.T) {
 			want         string
 		}{
 			{"measured", `measured "$T/m" sh -c 'echo out'; cat "$T/m"`, 0, `out\n[0-9]+\.[0-9]+ [0-9]+\.[0-9]+ [0-9]+\.[0-9]+ [1-9][0-9]*\n`},
-			{"measured keeps the exit code", `measured "$T/m" sh -c 'exit 7' || echo "code $?"`, 0, `code 7\n`},
+			{"measured keeps the exit code", `measured "$T/m" sh -c 'exit 7' || echo "code $?"; cat "$T/m"`, 0, `code 7\n[0-9]+\.[0-9]+ [0-9]+\.[0-9]+ [0-9]+\.[0-9]+ [1-9][0-9]*\n`},
+			{"measured of what a signal ends", `measured "$T/m" sh -c 'kill -9 $$' 2>"$T/err" || echo "code $?"; wc -l <"$T/m" | tr -d ' '`, 0, `code 137\n1\n`},
+			{"measured gives the words as they are", `measured "$T/m" printf '%s|' 'a b' '' '$x' '*'`, 0, `a b\|\|\$x\|\*\|`},
 		}...)
 	}
 	shells := []string{"sh", "bash"}
@@ -930,6 +1022,17 @@ func TestAuditOnly(t *testing.T) {
 	}
 	if got := read(t, calls); strings.Contains(got, "./...") || !strings.Contains(got, "vet .\n") {
 		t.Errorf("the compiler was called with:\n%s\nwant vet and no ./...", got)
+	}
+	// No package at all is a mistake of the call, and not an audit that passed.
+	none := filepath.Join(dir, "none")
+	cmd = exec.Command("bash", "audit-std.sh", "-root", dir, "-out", none, "-varemara", compiler, "-memory", "0", "-jobs", "1", "-modes", "vet", "-only", "^c$")
+	cmd.Env = append(os.Environ(), "CALLS="+calls)
+	out, err := cmd.CombinedOutput()
+	if code := cmd.ProcessState.ExitCode(); code != 2 || !strings.Contains(string(out), "no package whose name matches ^c$ below ") {
+		t.Errorf("without a package: exit code %d, want 2: %v\n%s", code, err, out)
+	}
+	if _, err := os.Stat(none); err == nil {
+		t.Errorf("without a package: %s stays, and the next run would refuse it", none)
 	}
 }
 

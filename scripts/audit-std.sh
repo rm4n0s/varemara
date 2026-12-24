@@ -78,6 +78,10 @@ usage() {
 
 while [ $# -gt 0 ]; do
 	case $1 in
+	-reconcile-only | -run-one) ;;
+	-*) [ $# -ge 2 ] || usage ;;
+	esac
+	case $1 in
 	-root) root=$2; shift 2 ;;
 	-out) out=$2; shift 2 ;;
 	-modes) modes=$2; shift 2 ;;
@@ -440,6 +444,12 @@ discover | { if [ -n "$only" ]; then grep -E "$only"; else cat; fi; } | while re
 	target=$(ls "$d"/*.vare | sed 's#.*/##' | grep -E '_(linux|libc|hosted|freestanding|amd64|arm64)(_test)?\.vare$' | tr '\n' ' ')
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pkg" "$tests" "$threads" "${why%,}" "$files" "${target% }"
 done >"$out/packages.tsv"
+# A run of no package has nothing that fails.
+if [ ! -s "$out/packages.tsv" ]; then
+	echo "audit-std.sh: no package${only:+ whose name matches $only} below $root" >&2
+	rm -rf "$out"
+	exit 2
+fi
 
 # The sets: the packages found here, those that the runner of the tests names
 # (the loader), and the directories of the embedded library. The runner builds

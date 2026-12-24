@@ -20,13 +20,13 @@
 set -u
 . "$(dirname "$0")/portable.sh"
 need git go
-cd "$(git rev-parse --show-toplevel)" || exit 2
 from=""
 if [ "${1:-}" = "-from" ]; then
 	[ $# -eq 2 ] || { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
-	from=$2
+	case $2 in /*) from=$2 ;; *) from=$PWD/$2 ;; esac
 	shift 2
 fi
+cd "$(git rev-parse --show-toplevel)" || exit 2
 dir="$(git rev-parse --absolute-git-dir)/trace"
 mkdir -p "$dir" || exit 2
 if [ -z "$from" ]; then

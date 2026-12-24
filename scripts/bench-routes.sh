@@ -8,8 +8,10 @@
 # -keep), the size of the stream, and "varemara routes -json -html" with a warm cache (its time,
 # its peak and the size of the two reports). Then the command once with an empty cache, where it
 # builds the tool first. The load average before each package is in its row: a row with a load
-# above the number of processors is noisy. A machine that the native backend has no programs for
-# has "-" for their sizes. It needs /usr/bin/time (GNU's, or the one of macOS). The compiler is
+# above the number of processors is noisy. A command that ends with 1 (a test that failed) is
+# measured and named; after any other exit code but 0 there is nothing to measure, and the script
+# prints what the command wrote and ends with 2. A machine that the native backend has no programs
+# for has "-" for their sizes. It needs /usr/bin/time (GNU's, or the one of macOS). The compiler is
 # ./varemara.out by default (go build -o varemara.out ./cmd/varemara), the packages those of
 # testdata/coverage/matrix.
 set -euo pipefail
@@ -17,6 +19,10 @@ set -euo pipefail
 need go /usr/bin/time
 runs=3
 if [ "${1:-}" = "-runs" ]; then
+	if ! [[ "${2:-}" =~ ^[1-9][0-9]*$ ]]; then
+		echo "usage: scripts/bench-routes.sh [-runs n] [compiler] [package dir...]" >&2
+		exit 2
+	fi
 	runs=$2
 	shift 2
 fi
@@ -31,7 +37,14 @@ own_cache "$work/cache"
 
 # measure prints "wall cpu peak" of the command: seconds, seconds and megabytes.
 measure() {
-	measured "$work/time" "$@" >/dev/null 2>&1 || true
+	local code=0
+	measured "$work/time" "$@" >"$work/log" 2>&1 || code=$?
+	if [ "$code" -gt 1 ]; then
+		tail -n 20 "$work/log" >&2
+		echo "bench-routes.sh: exit code $code, so nothing was measured: $*" >&2
+		exit 2
+	fi
+	[ "$code" = 0 ] || echo "bench-routes.sh: exit code 1, measured as it is: $*" >&2
 	read -r wall user sys peak <"$work/time"
 	awk -v w="$wall" -v u="$user" -v s="$sys" -v p="$peak" 'BEGIN { printf "%.2f %.2f %.0f\n", w, u + s, p / 1024 }'
 }

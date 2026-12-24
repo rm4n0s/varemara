@@ -75,12 +75,17 @@ measured() {
 	measured_file=$1
 	shift
 	if [ "$(uname -s)" != Darwin ]; then
-		/usr/bin/time -f '%e %U %S %M' -o "$measured_file" "$@"
-		return
+		measured_code=0
+		/usr/bin/time -f '%e %U %S %M' -o "$measured_file.all" "$@" || measured_code=$?
+		# GNU's writes a line about a command that failed before the one with the numbers.
+		sed -n '$p' "$measured_file.all" >"$measured_file"
+		rm -f "$measured_file.all"
+		return "$measured_code"
 	fi
-	# The time of macOS has no format: -l writes the peak in bytes, among other lines.
+	# The time of macOS has no format: -l writes the peak in bytes, among other lines. It ends
+	# with 1 for a command that a signal ended, where a shell gives 128 and the number.
 	measured_code=0
-	/usr/bin/time -l -p -o "$measured_file.all" "$@" || measured_code=$?
+	/usr/bin/time -l -p -o "$measured_file.all" sh -c '"$@"; exit $?' sh "$@" || measured_code=$?
 	awk '
 		$1 == "real" { w = $2 } $1 == "user" { u = $2 } $1 == "sys" { s = $2 }
 		/maximum resident set size/ { p = $1 }
