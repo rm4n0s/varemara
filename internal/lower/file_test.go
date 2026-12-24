@@ -163,7 +163,9 @@ func TestFileTwice(t *testing.T) {
 }
 
 // TestFileByHand: what no source has yet: names with other characters, a NaN,
-// an address that is a number, and a field that has the name of another one.
+// an address that is a number, a field that has the name of another one, and a
+// function of C with a "...".
+// covers: VR-0056
 func TestFileByHand(t *testing.T) {
 	const text = "varemara lowered 1\nfile 1 \"odd \\\"name\\\".vare\"\n" + contextTypes + `type "int8" size 16 align 8 {
 	_ int64 at 0
@@ -178,9 +180,10 @@ func @"f.g" "main.f" (%"x y" *"int8", %t int32 temp) func(int64) void { !1:3:4
 	(*%"x y")._ = convert.source(int64, bits(0x10, *uint8))
 	return nil:func(int64) void !9:1
 }
+func @printf "main.printf" (%format *uint8, %x int64) int32 extern "printf" variadic 1 !1:2:6
 init @"f.g"
 shape func(ptr, *Context) void
-end 4 1 1 1
+end 4 1 1 2
 `
 	p, set := readFile(t, text)
 	if again := fileOf(t, p, set); again != text {
@@ -288,6 +291,48 @@ func TestReadFileErrors(t *testing.T) {
 			}
 			if appErr.Metadata["file"] != "a.low" {
 				t.Errorf("the error names no file: %v", appErr.Metadata)
+			}
+		})
+	}
+}
+
+// TestReadFileVariadic: the "..." of a function of C stands behind one of the
+// parameters that the function has, and only a function of C has one.
+// covers: VR-0056
+func TestReadFileVariadic(t *testing.T) {
+	const function = "varemara lowered 1\nfunc @open \"main.open\" (%%path *uint8, %%flags int32) int32%s\nend 0 0 0 1\n"
+	for _, tt := range []struct {
+		behind string
+		want   int    // Func.Variadic
+		route  string // or the error
+	}{
+		{` extern "open"`, 0, ""},
+		{` extern "open" variadic 1`, 1, ""},
+		{` extern "open" variadic 2`, 2, ""},
+		{` extern "open" variadic 0`, 0, "ReadFile->fileReader.program->fileReader.function.BadLoweredLine"},
+		{` extern "open" variadic 3`, 0, "ReadFile->fileReader.program->fileReader.function.BadLoweredLine"},
+		{` extern "open" variadic`, 0, "fileReader.function->fileReader.number.BadLoweredLine"},
+		{` variadic 1`, 0, "ReadFile->fileReader.program.BadLoweredLine"},
+	} {
+		t.Run(tt.behind, func(t *testing.T) {
+			text := fmt.Sprintf(function, tt.behind)
+			if tt.route == "" {
+				p, set := readFile(t, text)
+				if got := p.Funcs[0].Variadic; got != tt.want {
+					t.Errorf("Variadic is %d, want %d", got, tt.want)
+				}
+				if again := fileOf(t, p, set); again != text {
+					t.Errorf("read and written again, the file is another one: %s", fileDifference(text, again))
+				}
+				return
+			}
+			_, _, err := lower.ReadFile("a.low", strings.NewReader(text))
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T", err)
+			}
+			if !appErr.HasRoute(tt.route) {
+				t.Errorf("unexpected failure path: %s (%v)", appErr.Route(), appErr.Metadata)
 			}
 		})
 	}

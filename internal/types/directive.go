@@ -85,6 +85,35 @@ func (check *Checker) variadicDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signatur
 	}
 }
 
+// sameVariadic reports the functions of the package that are declared with the
+// name of one function of C and differ about its "..." (SPEC §14.1): it begins
+// at one place in C, so one of the two would be called wrongly where a system
+// passes what is behind it elsewhere. In a package with //vare:include the
+// header says where it is, and a declaration may say nothing.
+func (check *Checker) sameVariadic() {
+	said := make(map[string]*Func) // by the name in C, the first declaration that says where the "..." is
+	for _, obj := range check.objList {
+		if f, ok := obj.(*Func); ok && f.variadic > 0 && said[f.extern] == nil {
+			said[f.extern] = f
+		}
+	}
+	for _, obj := range check.objList {
+		f, ok := obj.(*Func)
+		if !ok || f.extern == "" {
+			continue
+		}
+		first := said[f.extern]
+		if first == nil || f.variadic == first.variadic {
+			continue
+		}
+		if f.variadic > 0 {
+			check.errorf(f.pos, "the C function %s has its ... behind %d of the parameters of %s, and behind %d of those of %s: it begins at one place", f.extern, first.variadic, first.name, f.variadic, f.name)
+		} else if len(check.pkg.includes) == 0 && directive(check.objMap[obj].directives, "variadic") == nil {
+			check.errorf(f.pos, "the function %s needs //vare:variadic %d: %s says so of the C function %s", f.name, first.variadic, first.name, f.extern)
+		}
+	}
+}
+
 // smallNumber reads a whole number of at most three digits, and reports
 // whether s is one, written without a sign and without a zero in front.
 func smallNumber(s string) (int, bool) {

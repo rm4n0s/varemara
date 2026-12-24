@@ -461,6 +461,11 @@ func (s *shapes) call(dst lower.Place, fn lower.Expr, args []lower.Expr) {
 		}
 	}
 	if isName {
+		if named.Fn.Variadic > 0 {
+			// A function with a "..." reads in al how many of its arguments
+			// came in the registers of floats.
+			b.MovRI(RAX, int64(walk.floats))
+		}
 		b.CallSym(s.syms.Symbol(named.Fn))
 	} else {
 		b.MovRM(W64, RAX, target)

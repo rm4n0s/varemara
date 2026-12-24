@@ -120,9 +120,9 @@ const kernelBase = 0x100000
 func buildKernel(t *testing.T, compiler string, flags ...string) string {
 	t.Helper()
 	kernel := filepath.Join(t.TempDir(), "kernel.elf")
-	args := append([]string{"-k", "5", "120", compiler, "build", "-no-cache", "-target", "freestanding/amd64", "-backend", "native",
+	args := append([]string{"build", "-no-cache", "-target", "freestanding/amd64", "-backend", "native",
 		"-entry", "start32", "-base", fmt.Sprintf("%#x", kernelBase), "-o", kernel}, flags...)
-	cmd := exec.Command("timeout", append(args, filepath.Join(examplesDir, "kernel"))...)
+	cmd := testutil.Timed(t, 120, compiler, append(args, filepath.Join(examplesDir, "kernel"))...)
 	cmd.Env = testutil.CompilerEnv(compiler)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("varemara build: %v\n%s", err, out)
@@ -205,8 +205,8 @@ func TestKernelC(t *testing.T) {
 			var built [2][]byte
 			for i := range built {
 				object := filepath.Join(t.TempDir(), "kernel.o")
-				args := append([]string{"-k", "5", "120", compiler, "build", "-no-cache", "-no-debug", "-target", "freestanding/amd64", "-backend", "c", "-cc", cc, "-o", object}, flags...)
-				if out, err := exec.Command("timeout", append(args, dir)...).CombinedOutput(); err != nil {
+				args := append([]string{"build", "-no-cache", "-no-debug", "-target", "freestanding/amd64", "-backend", "c", "-cc", cc, "-o", object}, flags...)
+				if out, err := testutil.Timed(t, 120, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 					t.Fatalf("varemara build: %v\n%s", err, out)
 				}
 				built[i] = readFile(t, object)

@@ -51,7 +51,7 @@ func TestRecordingOfHandshake(t *testing.T) {
 			if out, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("varemara build: %v\n%s", err, out)
 			}
-			if out, err := exec.Command("timeout", "-k", "5", "60", binary, dir).CombinedOutput(); err != nil {
+			if out, err := testutil.Timed(t, 60, binary, dir).CombinedOutput(); err != nil {
 				t.Fatalf("the program: %v\n%s", err, out)
 			}
 

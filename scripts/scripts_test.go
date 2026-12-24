@@ -4,11 +4,14 @@ package scripts
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,13 +30,13 @@ var linuxOnly = []struct {
 	{"/proc", regexp.MustCompile(`/proc/`), "load_average, memory_gb"},
 	{"stat -c", regexp.MustCompile(`\bstat (-c|--)`), "file_size"},
 	{"time -f", regexp.MustCompile(`/usr/bin/time\s+-`), "measured"},
-	{"sha256sum", regexp.MustCompile(`\bsha256sum\s`), "sha256"},
+	{"sha256sum", regexp.MustCompile(`\bsha256sum\b`), "sha256"},
 	{"wc -l without its blanks", regexp.MustCompile(`\bwc -[lc]\b`), "count_lines, file_size"},
 	{"xargs -d", regexp.MustCompile(`\bxargs\b.*\s(-d|--)`), "tr '\\n' '\\0' | xargs -0"},
 	{"xargs -I", regexp.MustCompile(`\bxargs\b.*\s-I`), "xargs -n 1 (a Mac's -I ends at 255 bytes)"},
 	{"sed -i", regexp.MustCompile(`\bsed\b.*\s(-i|--in-place)`), "a file and mv"},
 	{"grep -P", regexp.MustCompile(`\bgrep\s+-[a-zA-Z]*P`), "grep -E"},
-	{"paste without a file", regexp.MustCompile(`\bpaste -s\S*\s*($|[|)])`), "paste -sd, -"},
+	{"paste without a file", regexp.MustCompile(`\bpaste\s+-s\S*(\s+('[^']*'|"[^"]*"))?\s*($|[|)])`), "paste -sd, -"},
 	{"date -d", regexp.MustCompile(`\bdate\s+(-d|--)`), "date +"},
 	{"cp with a long flag", regexp.MustCompile(`\bcp\s+(-\S+\s+)*--`), "cp -R"},
 	{"find -printf", regexp.MustCompile(`\bfind\b.*\s-printf`), "find and awk"},
@@ -57,18 +60,19 @@ var linuxOnly = []struct {
 	{`\|, \+ and \? in sed without -E`, regexp.MustCompile(`\bsed\s+(-[ne]\s+)*['"][^'"]*\\[|+?]`), "sed -E"},
 	{`\U, \L in sed`, regexp.MustCompile(`\bsed\b.*\\[ULE]`), "tr"},
 	{"sed -z, sed -s", regexp.MustCompile(`\bsed\s+(-\w+\s+)*-[a-zA-Z]*[zs]\b`), "tr, a loop"},
-	{"a line of text in the command a, i or c of sed", regexp.MustCompile(`\bsed\b.*['"]([0-9]+|\$|/[^/]*/)?[aic] ?\w`), "awk or printf"},
+	{"a line of text in the command a, i or c of sed", regexp.MustCompile(`\bsed\s+(-\w+\s+|'[^']*'\s+|"[^"]*"\s+)*['"]([0-9]+|\$|/[^/]*/)?[aic] ?\w`), "awk or printf"},
 	{"the functions of GNU's awk", regexp.MustCompile(`\b(gensub|strftime|systime|asorti?|PROCINFO)\b`), "sort, date"},
 	{"realpath, comm, tail, cut, uniq, ls, du, ps or tee with a long flag", regexp.MustCompile(`\b(realpath|comm|cut|uniq|ls|du|ps|tee)\s+(-\w+\s+)*--[a-z]|\btail\b.*--pid`), "their short flags"},
 	{"mktemp --suffix", regexp.MustCompile(`\bmktemp\s+(-\w+\s+)*--`), "mktemp -d and a name in it"},
 	{"cp -t, cp -u, ln -r, install -D", regexp.MustCompile(`\bcp\s+-[a-zA-Z]*[tu]|\bln\s+-[a-zA-Z]*r|\binstall\s+-[a-zA-Z]*D`), "mkdir -p and cp"},
 	{"du -b, base64 -w, xargs -a, find -executable", regexp.MustCompile(`\bdu\s+-[a-zA-Z]*b|\bbase64\s+-w|\bxargs\b.*\s-a|\bfind\b.*\s-executable`), "file_size, base64 | tr, <file, find -perm"},
 	{"head -c with K or M", regexp.MustCompile(`\bhead\s+-c\s*[0-9]+[A-Za-z]`), "the number of bytes"},
-	{"touch -d @seconds", regexp.MustCompile(`\btouch\s+-d\s*["']?@`), "touch -t"},
-	{"tar --sort, --transform", regexp.MustCompile(`\btar\b.*--(sort|transform|owner|group|mtime)`), "a list of sorted names"},
+	{"touch -d @seconds, and -d with a day and no time", regexp.MustCompile(`\btouch\s+-d\s*["']?(@|[0-9-]+["']?(\s|$))`), "touch -t"},
+	{"tar --sort, --transform, --format=gnu", regexp.MustCompile(`\btar\b.*--(sort|transform|owner|group|mtime|format=gnu)`), "a list of sorted names"},
 	{"a limit of ulimit on memory", regexp.MustCompile(`\bulimit\s+-[a-zA-Z]*[vm]`), "a check of uname, and no limit"},
 	// These two do something else on a Mac, and nothing fails.
 	{"mktemp with a text behind the last X: the name is taken as it stands", regexp.MustCompile(`\bmktemp\b.*XXX[^\s"')X]`), "mktemp -d and a name in it"},
+	{"mktemp -t with a template: the letters X stay in the name", regexp.MustCompile(`\bmktemp\s+(-\w+\s+)*-\w*t\b`), "mktemp -d \"${TMPDIR:-/tmp}/a.XXXXXX\""},
 	{"seq that prints nothing when the last number is below the first: it counts down", regexp.MustCompile(`(^|[|;(]|\bin )\s*seq\s`), "for ((i = 1; i <= n; i++))"},
 	{"date -Is", regexp.MustCompile(`\bdate\s+(-u\s+)*-I[a-z]`), "date +%Y-%m-%dT%H:%M:%S"},
 	{"getopt with long flags", regexp.MustCompile(`(^|[|;(]\s*)getopt\s`), "a loop over the arguments"},
@@ -91,12 +95,18 @@ var linuxOnly = []struct {
 	{"{,n} in a regular expression", regexp.MustCompile(`\b(grep|sed|awk)\b.*[^$]\{,\d`), "{0,n}"},
 	{`\d in grep, which GNU's does not know`, regexp.MustCompile(`\bgrep\b.*\\d`), "[0-9]"},
 	{"IGNORECASE, BEGINFILE, ENDFILE, FPAT, strtonum, and()", regexp.MustCompile(`\b(IGNORECASE|BEGINFILE|ENDFILE|FPAT|FIELDWIDTHS|strtonum)\b|\bawk\b.*\b(and|or|xor|lshift|rshift)\(`), "tolower, FNR == 1, $((0x1f))"},
-	{"test -v x", regexp.MustCompile(`(^|\s)(\[|test)\s+(!\s+)?-v\s`), "[ -n \"${x+set}\" ]"},
+	{"test -v x", regexp.MustCompile(`(^|\s)\[\s+(!\s+)?-v\s|(^|[|;&(!]|\b(if|elif|while|until|then|do|else)\s)\s*test\s+(!\s+)?-v\s`), "[ -n \"${x+set}\" ]"},
 	{"fallocate, getent, factor, base32, unbuffer", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(fallocate|getent|factor|base32|unbuffer)\s`), "head -c n /dev/zero, id"},
 	{"chmod, rm, mv, ln, join, split or touch with a long flag", regexp.MustCompile(`\b(chmod|rm|mv|ln|join|split|touch)\s+(-\w+\s+)*--[a-z]`), "their short flags"},
 	{"readlink -e, realpath -m, mv -T, ln -T, uniq -w, uniq -z, cut -z, pgrep -c", regexp.MustCompile(`\b(readlink|realpath)\s+-[a-z]*[em]\b|\b(mv|ln)\s+-[a-zA-Z]*T|\buniq\s+-[a-z]*[wz]|\bcut\s+-[a-z]*z|\bp(grep|kill)\s+-[a-z]*c`), "readlink -f, awk, tr"},
 	{"find without a directory, -regextype, -perm /", regexp.MustCompile(`\bfind\s+-(name|type|path|iname|maxdepth|mindepth|newer|size)\b|\bfind\b.*\s(-regextype|-perm\s+/)`), "find ., grep -E, -perm +"},
 	{"expr with length, substr or index", regexp.MustCompile(`\bexpr\s+(length|substr|index)\s`), "${#x}, cut"},
+	{"/dev/full, /dev/shm, /etc/os-release", regexp.MustCompile(`/dev/(full|shm)\b|/etc/os-release\b`), "a check of on_linux, a directory of mktemp, uname"},
+	{"env, truncate, mkdir, rmdir, wc, tr, nice, cat, join, id, df, pgrep or pkill with a long flag", regexp.MustCompile(`\b(env|truncate|mkdir|rmdir|wc|tr|nice|cat|join|id|df|pgrep|pkill)\s+(-\w+\s+)*--[a-z]`), "their short flags"},
+	{"cat -A, head -q, df -B, dd oflag=append", regexp.MustCompile(`\bcat\s+-[a-z]*[AET]|\bhead\s+(-n\s*\d+\s+)?-q|\bdf\s+(-\w+\s+)*-B|\bdd\b.*\boflag=\S*append`), "cat -v, a loop, df -k, >>"},
+	{"ps with etimes or a long flag", regexp.MustCompile(`\bps\s.*(\betimes\b|\s--[a-z])`), "etime, and -o with a = behind each name"},
+	{"ar with D", regexp.MustCompile(`\bar\s+-?[a-zA-Z]*D[a-zA-Z]*\s`), "ZERO_AR_DATE=1"},
+	{"pidof, setarch, pmap, losetup, ldconfig", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(pidof|setarch|pmap|losetup|ldconfig)\b`), "pgrep -x, a check of on_linux"},
 	{"names from pgrep -a", regexp.MustCompile(`\bpgrep\s+-[a-zA-Z]*a`), "pgrep -fl"},
 }
 
@@ -106,12 +116,14 @@ var linuxOnly = []struct {
 var optional = strings.Fields(`golangci-lint gcc clang qemu-system-x86_64 qemu-aarch64-static qemu-riscv64-static
 	x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc xcodebuild xcrun codesign lipo otool perf patchelf gpg openssl
 	go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
-	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c`)
+	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c
+	x86_64-w64-mingw32-gcc wasmtime wasm-ld ld.lld llvm-dwarfdump emulator z3 wget gawk`)
 
 // nanoseconds finds the %N that the date of an older macOS writes as a letter.
 var nanoseconds = regexp.MustCompile(`(?m)^[^#\n]*\bdate\s[^\n]*%N`)
 
-// unasked returns the optional tools that the script runs without asking.
+// unasked returns the optional tools that the script runs without asking, on their
+// own or under timeout.
 func unasked(script string) []string {
 	var code []string
 	for _, line := range strings.Split(script, "\n") {
@@ -126,7 +138,7 @@ func unasked(script string) []string {
 			continue
 		}
 		name := regexp.QuoteMeta(tool)
-		runs := regexp.MustCompile(`(?m)(^|[|;&({]|\b(then|do|else|if|while|exec)\s|!)\s*(\w+=\S*\s+)*` + name + `\s+["'$\w./-]`)
+		runs := regexp.MustCompile(`(?m)(^|[|;&({]|\b(then|do|else|if|while|exec)\s|!)\s*(\w+=\S*\s+)*((timeout|limited)\s+(-\S+\s+(\w+\s+)?)*\S+\s+)?` + name + `\s+["'$\w./-]`)
 		asks := regexp.MustCompile(`(?m)\bneed (.* )?` + name + `( |$)|\bcommand -v ` + name + `([^-\w]|$)|\bif ! ` + name + `\s.*\btrue\b`)
 		if runs.MatchString(text) && !asks.MatchString(text) {
 			tools = append(tools, tool)
@@ -144,6 +156,32 @@ var allowed = map[string]string{
 // sorts finds what counts and sorts by the language of the user: a Mac's awk
 // reads the number 2.5 as 2 where one writes 2,5.
 var sorts = regexp.MustCompile(`(?m)^[^#\n]*\b(awk|sort|comm)\s`)
+
+// emptyArrays returns the arrays that start empty in a script with set -u and are
+// used as "${a[@]}", where the bash of macOS ends the script while they are empty:
+// without a look at ${#a[@]} anywhere, and not as ${a[@]+"${a[@]}"}.
+func emptyArrays(script string) []string {
+	if !regexp.MustCompile(`(?m)^\s*set\s+-\w*u`).MatchString(script) {
+		return nil
+	}
+	var names []string
+	for _, m := range regexp.MustCompile(`\b(\w+)=\(\)`).FindAllStringSubmatch(script, -1) {
+		name, use := m[1], `"${`+m[1]+`[@]}"`
+		if strings.Contains(strings.ReplaceAll(script, `${`+name+`[@]+`+use+`}`, ""), use) &&
+			!strings.Contains(script, `${#`+name+`[@]}`) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// filled are the arrays that start empty and have an element wherever they are
+// used: the file and the name.
+var filled = map[string]string{
+	"audit-std.sh":  "cmd",     // each mode sets it
+	"bench-simd.sh": "results", // -count is 1 or more
+	"smith.sh":      "differ",  // used for a program with a difference
+}
 
 // shEcho finds the flags that echo has in bash and in dash, or in bash alone.
 var shEcho = regexp.MustCompile(`\becho\s+-[neE]+\s`)
@@ -163,15 +201,84 @@ func unsafeTrap(script string) bool {
 // not have it takes the one of C.
 const greek = "LC_ALL=el_GR.UTF-8"
 
+// shellLine is the first line of a script of a shell.
+var shellLine = regexp.MustCompile(`^#!.*[/ ](ba|da|z)?sh\b`)
+
+// shellScripts returns the scripts of a shell in this directory and below it: the
+// files that end in .sh, and those whose first line names a shell.
+func shellScripts(t *testing.T) []string {
+	t.Helper()
+	files, err := scriptsBelow(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no scripts")
+	}
+	return files
+}
+
+// scriptsBelow returns the scripts of a shell below the directory.
+func scriptsBelow(dir string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		if filepath.Ext(path) != ".sh" {
+			text, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if first, _, _ := strings.Cut(string(text), "\n"); !shellLine.MatchString(first) {
+				return nil
+			}
+		}
+		files = append(files, path)
+		return nil
+	})
+	return files, err
+}
+
+// TestScriptsBelow: a script that comes later is found wherever it lies and
+// whatever its name is.
+func TestScriptsBelow(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"a.sh": "", "deep/b.sh": "#!/bin/sh\n", "deep/c": "#!/usr/bin/env bash\n", "d": "#!/bin/dash -e\n",
+		"e.py": "#!/usr/bin/env python3\n", "f.txt": "sh\n", "g": "", "h.mjs": "#!/usr/bin/env node\n// sh\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := scriptsBelow(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, file := range files {
+		name, err := filepath.Rel(dir, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, filepath.ToSlash(name))
+	}
+	slices.Sort(got)
+	if want := []string{"a.sh", "d", "deep/b.sh", "deep/c"}; !slices.Equal(got, want) {
+		t.Errorf("the scripts are %q, want %q", got, want)
+	}
+}
+
 // TestPortable reads every script, so that one that comes later is held to the
 // same: none uses what a Mac lacks but through portable.sh.
 func TestPortable(t *testing.T) {
 	t.Parallel()
-	files, err := filepath.Glob("*.sh")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no scripts: %v", err)
-	}
-	for _, file := range files {
+	for _, file := range shellScripts(t) {
 		if file == "portable.sh" {
 			continue
 		}
@@ -182,6 +289,11 @@ func TestPortable(t *testing.T) {
 		inSh := strings.HasPrefix(text, "#!/bin/sh\n")
 		if unsafeTrap(text) {
 			t.Errorf("%s has set -e and a trap of EXIT, and the bash of macOS then ends it with 0 at a variable without a value; use at_exit and finish (portable.sh)", file)
+		}
+		for _, name := range emptyArrays(text) {
+			if filled[file] != name {
+				t.Errorf("%s: a Mac ends the script at \"${%s[@]}\" while it is empty; use ${%s[@]+\"${%s[@]}\"}", file, name, name, name)
+			}
 		}
 		for n, line := range strings.Split(text, "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "#") {
@@ -204,11 +316,7 @@ func TestPortable(t *testing.T) {
 
 // TestAsks: each script asks for the tools that a machine may lack.
 func TestAsks(t *testing.T) {
-	files, err := filepath.Glob("*.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
+	for _, file := range shellScripts(t) {
 		if file == "portable.sh" {
 			continue
 		}
@@ -238,6 +346,12 @@ func TestRules(t *testing.T) {
 		{`awk '{ gsub(/\s/, "") }' f`, true},
 		{`awk '{ gsub(/\t/, "") }' f`, false},
 		{`sed '1a text' f`, true},
+		{`sed -n -e 's/a/b/' -e '$a text' f`, true},
+		{`sed -E 's/^ *//' f | grep -E 'call|^j'`, false},
+		{`if test -v x; then y; fi`, true},
+		{`[ ! -v x ] || y`, true},
+		{`go test -v ./...`, false},
+		{`"$varemara" test -v std/fmt`, false},
 		{`sed -i 's/a/b/' f`, true},
 		{`sed -z 's/a/b/' f`, true},
 		{`sed -n '/a/p' f`, false},
@@ -327,6 +441,46 @@ func TestRules(t *testing.T) {
 		{`find . -perm /111`, true},
 		{`find "$d" -name x -print`, false},
 		{`expr length abc`, true},
+		{`x=$(cat f | paste -sd '|')`, true},
+		{`x=$(cat f | paste -sd '|' -)`, false},
+		{`paste -sd, f`, false},
+		{`mktemp -d -t a.XXXXXX`, true},
+		{`mktemp -dt a.XXXXXX`, true},
+		{`mktemp -d "$base/a-t.XXXXXX"`, false},
+		{`cat f | sha256sum`, true},
+		{`x=$(sha256sum)`, true},
+		{`cat testdata/repro/linux.sha256`, false},
+		{`varemara build -o /dev/full .`, true},
+		{`work=/dev/shm/work`, true},
+		{`cat f >/dev/null`, false},
+		{`. /etc/os-release`, true},
+		{`env --chdir=/ pwd`, true},
+		{`env -C / pwd`, false},
+		{`truncate --size=1K f`, true},
+		{`truncate -s 1K f`, false},
+		{`mkdir --parents a/b`, true},
+		{`mkdir -p a/b`, false},
+		{`cat f | tr --delete a`, true},
+		{`cat -A f`, true},
+		{`cat -v f`, false},
+		{`cat -- "$f"`, false},
+		{`head -q -n 1 a b`, true},
+		{`df -B1 .`, true},
+		{`df -k .`, false},
+		{`ps -eo pid,etimes`, true},
+		{`ps -eo pid,args --no-headers`, true},
+		{`ps -o pid= -p 1`, false},
+		{`pkill --signal KILL -f name`, true},
+		{`pkill -TERM -P "$pid"`, false},
+		{`touch -d 2020-01-01 f`, true},
+		{`touch -d 2020-01-01T00:00:00 f`, false},
+		{`dd if=a of=b oflag=append`, true},
+		{`dd if=a of=b bs=1M count=1 status=none`, false},
+		{`ar rcsD a.a b.o`, true},
+		{`ar rcs a.a b.o`, false},
+		{`tar --format=gnu -cf a.tar b`, true},
+		{`setarch -R ./program`, true},
+		{`kill "$(pidof name)"`, true},
 	} {
 		found := false
 		for _, l := range linuxOnly {
@@ -347,6 +501,18 @@ func TestRules(t *testing.T) {
 	} {
 		if got := unsafeTrap(tt.script); got != tt.want {
 			t.Errorf("%q: an unsafe trap is %v, want %v", tt.script, got, tt.want)
+		}
+	}
+	for _, tt := range []struct{ script, want string }{
+		{"set -u\na=()\nb \"${a[@]}\"\n", "a"},
+		{"set -euo pipefail\nlocal x=1 a=()\nb \"${a[@]}\"\n", "a"},
+		{"set -u\na=()\nb ${a[@]+\"${a[@]}\"}\n", ""},
+		{"set -u\na=()\n[ ${#a[@]} -eq 0 ] || b \"${a[@]}\"\n", ""},
+		{"set -u\na=(1)\nb \"${a[@]}\"\n", ""},
+		{"set -e\na=()\nb \"${a[@]}\"\n", ""},
+	} {
+		if got := strings.Join(emptyArrays(tt.script), " "); got != tt.want {
+			t.Errorf("%q: the empty arrays are %q, want %q", tt.script, got, tt.want)
 		}
 	}
 	for _, tt := range []struct {
@@ -375,6 +541,10 @@ func TestRules(t *testing.T) {
 		{"if command -v shuf >/dev/null; then shuf f; fi", ""},
 		{"if command -v clang-tidy; then clang-tidy f; fi; clang f.c", "clang"},
 		{"if ! systemd-run --user true; then exit 2; fi\nsystemd-run --user x", ""},
+		{"x86_64-w64-mingw32-gcc -o a.exe a.c", "x86_64-w64-mingw32-gcc"},
+		{"need wasm-ld\nwasm-ld -o a.wasm a.o; wasmtime a.wasm", "wasmtime"},
+		{"timeout 5 wasmtime a.wasm", "timeout wasmtime"},
+		{"need timeout\nlimited -k 1 5 qemu-riscv64-static a", "qemu-riscv64-static"},
 	} {
 		if got := strings.Join(unasked(tt.script), " "); got != tt.want {
 			t.Errorf("%q: does not ask for %q, want %q", tt.script, got, tt.want)
@@ -387,11 +557,7 @@ func TestRules(t *testing.T) {
 // one of Xcode is 3.9. Node reads each script of its own, where it is.
 func TestSyntax(t *testing.T) {
 	t.Parallel()
-	files, err := filepath.Glob("*.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
+	for _, file := range shellScripts(t) {
 		shell := "sh"
 		if first, _, _ := strings.Cut(read(t, file), "\n"); strings.Contains(first, "bash") {
 			shell = "bash"
@@ -411,7 +577,7 @@ func TestSyntax(t *testing.T) {
 			}
 		}
 	}
-	files, err = filepath.Glob("*.py")
+	files, err := filepath.Glob("*.py")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no scripts in Python: %v", err)
 	}
@@ -427,19 +593,17 @@ func TestSyntax(t *testing.T) {
 // TestExecutable: a script that is run by its name can be.
 func TestExecutable(t *testing.T) {
 	t.Parallel()
-	for _, pattern := range []string{"*.sh", "*.py"} {
-		files, err := filepath.Glob(pattern)
-		if err != nil || len(files) == 0 {
-			t.Fatalf("no scripts %s: %v", pattern, err)
+	files, err := filepath.Glob("*.py")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no scripts in Python: %v", err)
+	}
+	for _, file := range append(files, shellScripts(t)...) {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
 		}
-		for _, file := range files {
-			info, err := os.Stat(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.HasPrefix(read(t, file), "#!") && info.Mode()&0o111 == 0 {
-				t.Errorf("%s has the name of its shell in its first line and cannot be executed: chmod +x", file)
-			}
+		if strings.HasPrefix(read(t, file), "#!") && info.Mode()&0o111 == 0 {
+			t.Errorf("%s has the name of its shell in its first line and cannot be executed: chmod +x", file)
 		}
 	}
 }
@@ -461,9 +625,14 @@ func TestUsage(t *testing.T) {
 		{"bench-simd.sh", "-nothing"},
 		{"coverage.sh", "-floor"},
 		{"coverage-std.sh", "-runs"},
+		{"mutants.sh", "internal/lower"},
+		{"mutants.sh", "internal/asm", "-jobs"},
 		{"play-page.sh", "-nothing"},
 		{"proof.sh", "name"},
 		{"repro-compare.sh", "-keep"},
+		{"smith.sh", "-minutes"},
+		{"smith.sh", "-minutes", "x"},
+		{"smith-differs.sh", "native"},
 		{"strict-c.sh", "-from"},
 		{"trace.sh", "-from"},
 	} {
@@ -638,6 +807,130 @@ func pythons() []string {
 	return list
 }
 
+// TestConvertFiat: without Go's source nothing was compared, which is not the
+// exit code of a file that differs, and the script runs in any directory.
+func TestConvertFiat(t *testing.T) {
+	t.Parallel()
+	list := pythons()
+	if len(list) == 0 {
+		t.Skip("python3 is not installed: convert-fiat.py cannot run")
+	}
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(repo, "scripts", "convert-fiat.py")
+	if err := os.WriteFile(script, []byte(read(t, "convert-fiat.py")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := os.Stat("../reference/go/src/crypto/internal/fips140/nistec/fiat")
+	fetched := err == nil
+	for _, python := range list {
+		for _, tt := range []struct {
+			script string
+			args   []string
+			code   int
+			want   string
+		}{
+			{script, []string{"--check"}, 2, "run scripts/fetch-reference.sh\n"},
+			{script, nil, 2, "run scripts/fetch-reference.sh\n"},
+			{script, []string{"--chek"}, 2, "usage: python3 scripts/convert-fiat.py [--check]\n"},
+			{"convert-fiat.py", []string{"--check"}, 0, ""}, // from this directory, which is not the root
+		} {
+			if tt.code == 0 && !fetched {
+				continue
+			}
+			cmd := exec.Command(python, append([]string{"-I", tt.script}, tt.args...)...)
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != tt.code || !strings.HasSuffix(string(out), tt.want) || strings.Contains(string(out), "Traceback") {
+				t.Errorf("%s %s %q: exit code %d, want %d and %q: %v\n%s", python, tt.script, tt.args, code, tt.code, tt.want, err, out)
+			}
+		}
+	}
+}
+
+// TestRenumberMutants runs renumber-mutants.py, with every Python that is here, in
+// a small repository, whose cmd/mutants prints the lines of a file: a number moves
+// with its line of code, among lines that are the same too, and one whose line has
+// changed is named and stays.
+func TestRenumberMutants(t *testing.T) {
+	t.Parallel()
+	list := pythons()
+	if len(list) == 0 {
+		t.Skip("python3 is not installed: renumber-mutants.py cannot run")
+	}
+	for _, tool := range []string{"git", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	table := func(first, second, third int) string {
+		return fmt.Sprintf("# Mutants\n\n## Results\n\n| `a/b.go#1` | 90%% |\n\n## Taken out of the count\n\n| Mutant | Change | Reason |\n|---|---|---|\n"+
+			"| `a/b.go#%d` | `0 to 1` | one |\n| `a/b.go#%d` | `\\|\\| to &&` | two |\n| `a/c.go#%d` | `0 to 1` | three |\n", first, second, third)
+	}
+	const (
+		old   = "a/b.go#1:3: 0 to 1: x = 0\na/b.go#2:4: 0 to 1: x = 0\na/b.go#3:9: || to &&: if a || b {\na/c.go#1:1: 0 to 1: y = 0\n"
+		added = "a/b.go#1:3: 0 to 1: x = 0\na/b.go#2:4: 5 to 6: z = 5\na/b.go#3:5: 0 to 1: x = 0\na/b.go#4:11: || to &&: if a || b {\na/c.go#1:1: 0 to 1: y = 0\n"
+		lost  = "a/b.go#1:3: 0 to 1: x = 0\na/b.go#2:4: 0 to 1: x = 0\na/b.go#3:9: || to &&: if a || c {\na/c.go#1:1: 0 to 1: y = 0\n"
+	)
+	for _, python := range list {
+		for _, tt := range []struct {
+			name, now  string
+			args       []string
+			code       int
+			said, want string // want is the table afterwards
+		}{
+			{"nothing moved", old, []string{"HEAD"}, 0, "0 numbers changed\n", table(2, 3, 1)},
+			{"a line above", added, []string{"HEAD"}, 0, "2 numbers changed\n", table(3, 4, 1)},
+			{"a line above, -check", added, []string{"--check", "HEAD"}, 1, "2 numbers to change\n", table(2, 3, 1)},
+			{"another line", lost, []string{"HEAD"}, 1, "a/b.go#3: its line is another one now, or is gone: look at it again\n0 numbers changed\n", table(2, 3, 1)},
+			{"no commit", old, nil, 2, "usage: python3 scripts/renumber-mutants.py [--check] <commit>\n", table(2, 3, 1)},
+			{"no such commit", old, []string{"nothing"}, 2, "renumber-mutants.py: git rev-parse --verify nothing^{commit} ends with 128\n", table(2, 3, 1)},
+			{"numbers that do not go up", "a/b.go#2:3: 0 to 1: x = 0\n", []string{"HEAD"}, 2, "renumber-mutants.py: the numbers of a/b.go do not go up one by one\n", table(2, 3, 1)},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				write := func(name, text string) {
+					t.Helper()
+					path := filepath.Join(dir, filepath.FromSlash(name))
+					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				const document = "docs/qualification/MUTATION.md"
+				write("go.mod", "module small\n\ngo 1.24\n")
+				write("cmd/mutants/main.go", "package main\n\nimport (\n\t_ \"embed\"\n\t\"fmt\"\n)\n\n//go:embed list.txt\nvar list string\n\nfunc main() { fmt.Print(list) }\n")
+				write("cmd/mutants/list.txt", old)
+				write("a/b.go", "package a\n")
+				write(document, table(2, 3, 1))
+				for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "old"}} {
+					if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+						t.Fatalf("git %v: %v\n%s", args, err, out)
+					}
+				}
+				write("cmd/mutants/list.txt", tt.now)
+				script, err := filepath.Abs("renumber-mutants.py")
+				if err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.Command(python, append([]string{script}, tt.args...)...)
+				cmd.Dir = dir
+				out, _ := cmd.CombinedOutput()
+				if code := cmd.ProcessState.ExitCode(); code != tt.code || !strings.HasSuffix(string(out), tt.said) {
+					t.Errorf("exit code %d, want %d; it said\n%swant\n%s", code, tt.code, out, tt.said)
+				}
+				if got := read(t, filepath.Join(dir, document)); got != tt.want {
+					t.Errorf("the table is\n%s\nwant\n%s", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
 // TestAuditRoutes runs audit-routes.py, with every Python that is here, on the
 // reports of two packages: an end that one of them checks and the other only
 // runs, one that no test checks, and one that a test makes itself.
@@ -711,6 +1004,7 @@ func TestFunctions(t *testing.T) {
 		{"is_clang of what is no compiler", "is_clang no-such-compiler || echo no", 0, `no\n`},
 		{"has_native", hasNative("linux/none, $(go env GOHOSTOS)/$(go env GOHOSTARCH)"), 0, `yes\n`},
 		{"has_native without it", hasNative("linux/none, freestanding/amd64"), 0, `no\n`},
+		{"way_lacks", `printf '#!/bin/sh\necho "  native: none/none"\n' >"$T/v"; chmod +x "$T/v"; way_lacks "$T/v" -backend native -checked; way_lacks "$T/v" -backend c -cc no-such-cc; way_lacks "$T/v" -backend c -cc sh`, 0, `a native backend for this machine\nno-such-cc\n`},
 		{"at_exit and finish", `at_exit 'rm "$T/f"; echo removed'; : >"$T/f"; echo on; finish; echo no`, 0, `on\nremoved\n`},
 		{"at_exit keeps the exit code", `at_exit 'echo removed'; exit 7`, 7, `removed\n`},
 		{"at_exit after a command that fails", `at_exit 'echo removed'; (exit 5); echo no`, 5, `removed\n`},
@@ -1004,9 +1298,9 @@ func TestReproCompare(t *testing.T) {
 		{"no hashes", []string{"-baseline", "empty.sha256"}, 2, []string{"has no hash"}},
 		{"no file", []string{"-baseline", "none.sha256"}, 2, []string{"no hashes of Linux"}},
 		{"a line without a hash in the file", []string{"-baseline", "hashless.sha256"}, 2, []string{"no hash: FAILED third\n", "has lines without a hash"}},
-		{"a program not built here", []string{"-script", "unbuilt.sh"}, 2, []string{"no hash: FAILED second\n", "on Linux: " + second, "not the same: 1 of 2", "1 programs could not be compared"}},
+		{"a program not built here", []string{"-script", "unbuilt.sh"}, 2, []string{"no hash: FAILED second\n", "on Linux: " + second, "not the same: 1 of 2", "the same: 1 hashes\n", "1 programs could not be compared"}},
 		{"a program not built and another that differs", []string{"-script", "changed.sh"}, 1, []string{"no hash: FAILED second\n", "here:     ", "not the same: 2 of 2"}},
-		{"no program built here", []string{"-script", "none.sh"}, 2, []string{"not the same: 2 of 2", "2 programs could not be compared"}},
+		{"no program built here", []string{"-script", "none.sh"}, 2, []string{"not the same: 2 of 2", "the same: 0 hashes\n", "2 programs could not be compared"}},
 		{"a script that fails", []string{"-script", "fails.sh"}, 2, []string{"it broke", "failed on this machine"}},
 		{"a script that writes nothing", []string{"-script", "silent.sh"}, 2, []string{"wrote no " + file}},
 		{"no such flag", []string{"-x", "y"}, 2, []string{"scripts/repro-compare.sh [-baseline FILE]"}},

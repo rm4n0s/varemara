@@ -275,24 +275,24 @@ var disassemblers = []disassembler{
 	{"llvm-objdump", []string{"-d", "-M", "intel", "--mattr=+avx2,+aes,+pclmul,+sha,+popcnt,+lzcnt,+bmi"}, []string{"--triple=i386"}},
 }
 
-// find returns the path of the tool, and skips the test when it is not there. The
-// objdump of a Mac is the one of LLVM under the other name: it is taken for that
-// one, and GNU's is missing there.
-func (d disassembler) find(t *testing.T) string {
+// path returns the path of the tool, and skips the test when it is not here. The
+// objdump of a Mac is the one of LLVM, which goes by the name llvm-objdump
+// elsewhere: it is that one here too, and no objdump of GNU.
+func (d disassembler) path(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath(d.name)
 	other, otherErr := exec.LookPath("objdump")
-	isLLVM := false
 	if otherErr == nil {
-		version, err := exec.Command(other, "--version").Output()
-		isLLVM = err == nil && strings.Contains(string(version), "LLVM version")
+		if version, err := exec.Command(other, "--version").Output(); err == nil && bytes.Contains(version, []byte("LLVM")) {
+			if d.name == "objdump" {
+				t.Skipf("%s is the one of LLVM, and the objdump of GNU is not installed", other)
+			}
+			if path == "" {
+				return other
+			}
+		}
 	}
-	switch {
-	case d.name == "objdump" && isLLVM:
-		t.Skip("the objdump of this machine is the one of LLVM, and GNU's is not installed: the encodings are not read back with it")
-	case d.name == "llvm-objdump" && err != nil && isLLVM:
-		return other
-	case err != nil:
+	if err != nil {
 		t.Skipf("%s is not installed: the encodings are not read back with it", d.name)
 	}
 	return path
@@ -316,12 +316,12 @@ func TestAllReadBack(t *testing.T) {
 	t.Parallel()
 	for _, tool := range disassemblers {
 		t.Run(tool.name, func(t *testing.T) {
-			path := tool.find(t)
+			path := tool.path(t)
 			t.Parallel()
 			inModes(t, func(t *testing.T, bits32 bool) {
 				t.Parallel()
 				_, list, _ := allForms(bits32)
-				readBack(t, list, tool, path, bits32)
+				readBack(t, list, tool, path)
 			})
 		})
 	}
@@ -329,7 +329,7 @@ func TestAllReadBack(t *testing.T) {
 
 // readBack writes the instructions into an object file and compares what the
 // disassembler finds there.
-func readBack(t *testing.T, list []ins, tool disassembler, path string, bits32 bool) {
+func readBack(t *testing.T, list []ins, tool disassembler, path string) {
 	t.Helper()
 	var code []byte
 	at := map[uint64]int{} // the instructions by the places where they start
@@ -339,13 +339,13 @@ func readBack(t *testing.T, list []ins, tool disassembler, path string, bits32 b
 		code = append(code, b...)
 	}
 	bad, read := 0, 0
-	disassemble(t, code, path, tool.flags(bits32), func(offset uint64, text string) {
+	disassemble(t, code, path, tool.flags(len(list) > 0 && list[0].bits32), func(offset uint64, text string) {
 		n, ok := at[offset]
 		if !ok {
 			t.Fatalf("an instruction is read where none starts, at %#x: %s", offset, text)
 		}
 		read++
-		if !sameMeaning(meaningOf(list[n].String(), list[n].bits32), meaningOf(text, list[n].bits32)) && !misread(tool, list[n]) {
+		if !sameMeaning(meaningOf(list[n].String(), list[n].bits32), meaningOf(text, list[n].bits32)) && !misread(tool.name, list[n]) {
 			if bad++; bad <= 40 {
 				b, _ := list[n].encode(t)
 				t.Errorf("%s: %x is read as %s", list[n], b, text)
@@ -431,9 +431,9 @@ func TestAllJumps(t *testing.T) {
 		}
 		for _, name := range []string{"as", "llvm-mc"} {
 			t.Run(name, func(t *testing.T) {
-				command := []string{name, "-triple=x86_64", "-filetype=obj"}
+				command := []string{"llvm-mc", "-triple=x86_64", "-filetype=obj"}
 				if name == "as" {
-					command, _ = hosttest.X86As(t)
+					command, _ = hosttest.X86As(t) // clang on a Mac: a jump has one short form
 				} else if _, err := exec.LookPath(name); err != nil {
 					t.Skipf("%s is not installed", name)
 				}
@@ -446,7 +446,7 @@ func TestAllJumps(t *testing.T) {
 		}
 		for _, d := range disassemblers {
 			t.Run(d.name, func(t *testing.T) {
-				path := d.find(t)
+				path := d.path(t)
 				read := 0
 				disassemble(t, b.Code, path, d.flags(bits32), func(offset uint64, text string) {
 					read++
@@ -468,8 +468,8 @@ func TestAllJumps(t *testing.T) {
 // misread has what a disassembler reads wrongly: objdump looks at the numbers 2
 // and 3 behind pclmulqdq as if they were 16 and 17. The processor looks at the
 // bits 0 and 4.
-func misread(tool disassembler, i ins) bool {
-	return tool.name == "objdump" && strings.HasSuffix(i.name, "pclmulqdq") && slices.Contains(i.ops, Operand(Imm(3)))
+func misread(tool string, i ins) bool {
+	return tool == "objdump" && strings.HasSuffix(i.name, "pclmulqdq") && slices.Contains(i.ops, Operand(Imm(3)))
 }
 
 // dumpLine is a line of a disassembler: the offset, the bytes, the instruction.

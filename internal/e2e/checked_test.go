@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"debug/elf"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,13 +18,12 @@ import (
 // TestCheckedFile builds every test program and every example natively in the
 // checked mode (SPEC §22.4), reads the lowered form that it leaves with -keep,
 // and writes it again: the two files are the same, byte for byte. The program
-// has no section for a debugger, and the build says that nothing was checked.
+// has no section for a debugger, and the build says that nothing was checked. No
+// program is run, so that a machine that is not linux/amd64 writes them too
+// (testutil.BuildLinuxCompiler).
 // covers: VR-1971 VR-1973 VR-1974 VR-2346
 func TestCheckedFile(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes programs for linux/amd64 alone")
-	}
-	compiler := testutil.BuildCompiler(t)
+	compiler := testutil.BuildLinuxCompiler(t)
 	var dirs []string
 	for _, root := range []string{runDir, examplesDir} {
 		mains, err := filepath.Glob(filepath.Join(root, "*", "*.vare"))
@@ -41,7 +39,7 @@ func TestCheckedFile(t *testing.T) {
 	for _, dir := range dirs {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
-			args := []string{"-k", "5", "300", compiler, "build", "-checked"}
+			args := append([]string{"build", "-checked"}, testutil.LinuxFlags(t)...)
 			if filepath.Base(dir) == "kernel" {
 				args = append(args, "-target", "freestanding/amd64")
 			}
@@ -52,7 +50,7 @@ func TestCheckedFile(t *testing.T) {
 				args = append(args, strings.Fields(string(flags))...)
 			}
 			keep, program := t.TempDir(), filepath.Join(t.TempDir(), "program")
-			out, err := exec.Command("timeout", append(args, "-keep", keep, "-o", program, dir)...).CombinedOutput()
+			out, err := testutil.Timed(t, 300, compiler, append(args, "-keep", keep, "-o", program, dir)...).CombinedOutput()
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}

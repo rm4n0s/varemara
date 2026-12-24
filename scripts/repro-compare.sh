@@ -101,6 +101,7 @@ echo "not the same: $different of $(count_lines <"$work/linux") hashes of Linux 
 # Programs that could not be built here are not programs that differ: when they
 # are all that lacks, nothing was found to be wrong.
 if [ "$none" -ge "$different" ] && [ "$none" -gt 0 ] && [ -z "$(LC_ALL=C comm -13 "$work/linux" "$work/here")" ]; then
+	echo "the same: $(($(count_lines <"$work/linux") - different)) hashes"
 	fail "$none programs could not be compared: they have no hash on this machine"
 fi
 exit 1

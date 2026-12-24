@@ -123,3 +123,20 @@ func local() {
 	//vare:variadic 1
 	type inside int // ERROR "//vare:variadic is for a function with //vare:extern"
 }
+
+// One function of C has its "..." at one place, whatever declares it.
+
+//vare:extern dprintf
+//vare:variadic 2
+func dprint(fd int32, format *byte, x int32) int32
+
+//vare:extern dprintf
+//vare:variadic 1
+func dprintOther(fd int32, format *byte, x int32) int32 // ERROR "the C function dprintf has its ... behind 2 of the parameters of dprint, and behind 1 of those of dprintOther: it begins at one place"
+
+//vare:extern dprintf
+func dprintSilent(fd int32, format *byte, x int32) int32 // ERROR "the function dprintSilent needs //vare:variadic 2: dprint says so of the C function dprintf"
+
+//vare:extern dprintf
+//vare:variadic 4
+func dprintWrong(fd int32, format *byte, x int32) int32 // ERROR "1 to 3 here (found "4")"

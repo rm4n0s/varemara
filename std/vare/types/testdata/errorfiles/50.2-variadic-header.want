@@ -1,0 +1,52 @@
+package p 3 names
+one	function one	func(format *byte, x int32, y int32) int32
+silent	function silent	func(format *byte, x int32) int32
+two	function two	func(format *byte, x int32, y int32) int32
+recorded: 12 defs, 9 uses, 12 types, 4 scopes, 0 initializers
+types
+00008:0017	*byte	type	*byte
+00008:0018	byte	type	byte
+00008:0029	int32	type	int32
+00008:0036	int32	type	int32
+00011:0020	*byte	type	*byte
+00011:0021	byte	type	byte
+00011:0029	int32	type	int32
+00011:0036	int32	type	int32
+00015:0017	*byte	type	*byte
+00015:0018	byte	type	byte
+00015:0029	int32	type	int32
+00015:0036	int32	type	int32
+defs
+00004:0009	p	-
+00008:0006	one	function one	func(format *byte, x int32, y int32) int32
+00008:0010	format	variable format	*byte
+00008:0024	x	variable x	int32
+00008:0027	y	variable y	int32
+00011:0006	silent	function silent	func(format *byte, x int32) int32
+00011:0013	format	variable format	*byte
+00011:0027	x	variable x	int32
+00015:0006	two	function two	func(format *byte, x int32, y int32) int32
+00015:0010	format	variable format	*byte
+00015:0024	x	variable x	int32
+00015:0027	y	variable y	int32
+uses
+00008:0018	byte	type byte	-
+00008:0029	int32	type int32	-
+00008:0036	int32	type int32	-
+00011:0021	byte	type byte	-
+00011:0029	int32	type int32	-
+00011:0036	int32	type int32	-
+00015:0018	byte	type byte	-
+00015:0029	int32	type int32	-
+00015:0036	int32	type int32	-
+selections
+routes
+slicelits
+implicits
+captures
+instances
+generics
+initorder
+---
+../../../testdata/errors/50.2-variadic-header.vare:15:6: the C function printf has its ... behind 1 of the parameters of one, and behind 2 of those of two: it begins at one place
+exit 1

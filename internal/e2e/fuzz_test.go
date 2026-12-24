@@ -27,11 +27,10 @@ type fuzzOutcome struct {
 }
 
 // fuzzRun runs "varemara test" with the flags in the package dir, as a command of the
-// shell would, under timeout -k, and returns what it said.
-func fuzzRun(t *testing.T, compiler, dir string, limit string, flags ...string) fuzzOutcome {
+// shell would, for limit seconds at most, and returns what it said.
+func fuzzRun(t *testing.T, compiler, dir string, limit int, flags ...string) fuzzOutcome {
 	t.Helper()
-	args := append([]string{"-k", "5", limit, compiler, "test"}, flags...)
-	cmd := exec.Command("timeout", append(args, ".")...)
+	cmd := testutil.Timed(t, limit, compiler, append(append([]string{"test"}, flags...), ".")...)
 	cmd.Dir = dir
 	// The programs that the compiler makes and starts are in a directory of the
 	// test, so that noneLeft can tell them from those of others.
@@ -43,7 +42,7 @@ func fuzzRun(t *testing.T, compiler, dir string, limit string, flags ...string) 
 		t.Fatal(err)
 	}
 	_ = cmd.Wait() // an exit code that is not 0 is an answer
-	return fuzzOutcome{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode(), time.Since(start)}
+	return fuzzOutcome{stdout.String(), stderr.String(), testutil.ExitCode(cmd.ProcessState), time.Since(start)}
 }
 
 // copyPackage copies the package of testdata/fuzzrun/<name> to a directory of the
@@ -114,7 +113,7 @@ func TestFuzzFindsThePanic(t *testing.T) {
 			t.Parallel()
 			dir := copyPackage(t, "42.11-panic")
 			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzParse", "-fuzztime", "30s", "-fuzzseed", "1")
-			out := fuzzRun(t, compiler, dir, "400", flags...)
+			out := fuzzRun(t, compiler, dir, 400, flags...)
 			if out.exit != 1 {
 				t.Fatalf("exit code %d, want 1; stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
 			}
@@ -138,13 +137,13 @@ func TestFuzzFindsThePanic(t *testing.T) {
 				t.Errorf("the name of the file is %q, want 8 digits of the hash", filepath.Base(files[0]))
 			}
 			// From now on the file is an input of every run of the tests.
-			again := fuzzRun(t, compiler, dir, "400", append(append([]string{}, v.Flags...), "-v")...)
+			again := fuzzRun(t, compiler, dir, 400, append(append([]string{}, v.Flags...), "-v")...)
 			if again.exit == 0 || !strings.Contains(again.stdout+again.stderr, "panic: index out of range [2] with length 0") || !strings.Contains(again.stdout, "=== RUN   FuzzParse/"+filepath.Base(files[0])+"\n") {
 				t.Errorf("the next test: exit code %d, stdout:\n%s\nstderr:\n%s", again.exit, again.stdout, again.stderr)
 			}
 			// The same seed, the same input: in another copy of the package.
 			other := copyPackage(t, "42.11-panic")
-			if second := fuzzRun(t, compiler, other, "120", flags...); second.exit != 1 {
+			if second := fuzzRun(t, compiler, other, 120, flags...); second.exit != 1 {
 				t.Errorf("the second run: exit code %d\n%s", second.exit, second.stdout)
 			}
 			files2, _ := filepath.Glob(filepath.Join(other, "testdata", "fuzz", "FuzzParse", "*"))
@@ -169,7 +168,7 @@ func TestFuzzCannotFail(t *testing.T) {
 			t.Parallel()
 			dir := copyPackage(t, "42.11-clean")
 			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzCount", "-fuzztime", "2s", "-fuzzseed", "5")
-			out := fuzzRun(t, compiler, dir, "400", flags...)
+			out := fuzzRun(t, compiler, dir, 400, flags...)
 			if out.exit != 0 || !strings.HasSuffix(out.stdout, "PASS\nok  \texample.org/clean\n") || !strings.Contains(out.stdout, "fuzz: elapsed: ") || !strings.Contains(out.stdout, ", execs: ") {
 				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
 			}
@@ -177,13 +176,13 @@ func TestFuzzCannotFail(t *testing.T) {
 				t.Errorf("files were written: %v", files)
 			}
 			// A number of runs ends it too.
-			byCount := fuzzRun(t, compiler, dir, "400", append(append([]string{}, v.Flags...), "-fuzz", "FuzzOther", "-fuzztime", "300x", "-fuzzseed", "2")...)
+			byCount := fuzzRun(t, compiler, dir, 400, append(append([]string{}, v.Flags...), "-fuzz", "FuzzOther", "-fuzztime", "300x", "-fuzzseed", "2")...)
 			if byCount.exit != 0 || !strings.Contains(byCount.stdout, "execs: 301 ") && !strings.Contains(byCount.stdout, "execs: 300 ") {
 				t.Errorf("300x: exit code %d, stdout:\n%s\nstderr:\n%s", byCount.exit, byCount.stdout, byCount.stderr)
 			}
 			if v.Native {
 				for _, tt := range []struct{ pattern, want string }{{"Fuzz", "matches more than one fuzz function"}, {"Nothing", "no fuzz function"}} {
-					bad := fuzzRun(t, compiler, dir, "400", append(append([]string{}, v.Flags...), "-fuzz", tt.pattern, "-fuzztime", "1s")...)
+					bad := fuzzRun(t, compiler, dir, 400, append(append([]string{}, v.Flags...), "-fuzz", tt.pattern, "-fuzztime", "1s")...)
 					if bad.exit != 2 || !strings.Contains(bad.stderr, tt.want) {
 						t.Errorf("-fuzz %s: exit code %d, stderr:\n%s", tt.pattern, bad.exit, bad.stderr)
 					}
@@ -205,7 +204,7 @@ func TestFuzzKinds(t *testing.T) {
 			t.Parallel()
 			dir := copyPackage(t, "42.11-kinds")
 			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzCheck", "-fuzztime", "30s", "-fuzzseed", "1")
-			out := fuzzRun(t, compiler, dir, "400", flags...)
+			out := fuzzRun(t, compiler, dir, 400, flags...)
 			if out.exit != 1 || !strings.Contains(out.stdout, "kinds_test.vare:9: Check(\"!\", 101, true) failed\n") {
 				t.Fatalf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
 			}
@@ -236,7 +235,7 @@ func TestFuzzThreads(t *testing.T) {
 			t.Parallel()
 			dir := copyPackage(t, "42.11-threads")
 			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzSum", "-fuzztime", "3s", "-fuzzseed", "3")
-			out := fuzzRun(t, compiler, dir, "180", flags...)
+			out := fuzzRun(t, compiler, dir, 180, flags...)
 			if out.exit != 0 || !strings.HasSuffix(out.stdout, "PASS\nok  \texample.org/threads\n") || strings.Contains(out.stdout+out.stderr, "ThreadSanitizer") {
 				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
 			}
@@ -258,7 +257,7 @@ func TestFuzzNoisy(t *testing.T) {
 			t.Parallel()
 			dir := copyPackage(t, "42.11-noisy")
 			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzNoisy", "-fuzztime", "2s", "-fuzzseed", "1")
-			out := fuzzRun(t, compiler, dir, "400", flags...)
+			out := fuzzRun(t, compiler, dir, 400, flags...)
 			if out.exit != 0 || !strings.HasSuffix(out.stdout, "PASS\nok  \texample.org/noisy\n") || strings.Contains(out.stdout, "did not end in") {
 				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
 			}
@@ -282,7 +281,7 @@ func TestFuzzQuiet(t *testing.T) {
 			t.Parallel()
 			dir := copyPackage(t, "42.11-quiet")
 			flags := append(append([]string{}, v.Flags...), "-fuzz", "FuzzQuiet", "-fuzztime", "2s", "-fuzzseed", "1")
-			out := fuzzRun(t, compiler, dir, "400", flags...)
+			out := fuzzRun(t, compiler, dir, 400, flags...)
 			if out.exit != 0 || !strings.HasSuffix(out.stdout, "PASS\nok  \texample.org/quiet\n") || strings.Contains(out.stdout, "did not end in") {
 				t.Errorf("exit code %d, stdout:\n%s\nstderr:\n%s", out.exit, out.stdout, out.stderr)
 			}
@@ -298,13 +297,11 @@ func TestFuzzQuiet(t *testing.T) {
 // expired on a thread of its own while the tool points it at the next process) run under the
 // thread sanitizer, which reports no race.
 func TestFuzzToolRace(t *testing.T) {
-	cc := "clang"
-	if _, err := exec.LookPath(cc); err != nil {
-		t.Skip("no clang for the thread sanitizer")
-	}
+	const cc = "clang"
 	testutil.NeedRuntime(t)
+	testutil.NeedThreadSanitizer(t, cc)
 	compiler := testutil.BuildCompiler(t)
-	cmd := exec.Command("timeout", "-k", "5", "300", compiler, "test", "-backend", "c", "-cc", cc, "-sanitize-threads", "-run", "TestWatchedRace", filepath.Join("..", "..", "tools", "fuzz"))
+	cmd := testutil.Timed(t, 300, compiler, "test", "-backend", "c", "-cc", cc, "-sanitize-threads", "-run", "TestWatchedRace", filepath.Join("..", "..", "tools", "fuzz"))
 	cmd.Env = testutil.CompilerEnv(compiler)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

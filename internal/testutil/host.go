@@ -104,12 +104,24 @@ func NeedNative(t testing.TB) {
 
 // AsanLeaks returns the variable of the environment that asks the address
 // sanitizer for its report of leaks. Apple's clang has none, and a program that
-// asks for it there ends at its start: the variable then says no.
+// asks for it there ends at its start: the variable then says no, and what
+// sanitizerEnv says of this sanitizer.
 func AsanLeaks() string {
 	if onMac {
-		return "ASAN_OPTIONS=detect_leaks=0"
+		return "ASAN_OPTIONS=detect_leaks=0:abort_on_error=0"
 	}
 	return "ASAN_OPTIONS=detect_leaks=1"
+}
+
+// sanitizerEnv returns the variables of the environment with which a program that
+// a sanitizer reports something in ends as on Linux: with the exit code 1, or 66
+// for the thread sanitizer. On a Mac it aborts otherwise, which is the signal 6
+// for all of them, and the system writes a report of a crash each time.
+func sanitizerEnv() []string {
+	if !onMac {
+		return nil
+	}
+	return []string{"ASAN_OPTIONS=abort_on_error=0", "UBSAN_OPTIONS=abort_on_error=0", "TSAN_OPTIONS=abort_on_error=0"}
 }
 
 // hasRuntime reports whether the runtime in library, the files of std, has a

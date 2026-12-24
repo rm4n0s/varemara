@@ -22,34 +22,168 @@ const (
 
 // smithWays returns the ways in which a random program is built and compared
 // (SPEC §22.7), of the file that the script reads too, but for those that this
-// machine has no compiler for. The first one is the reference.
+// machine has no compiler for (waysOn). The first one is the reference.
 func smithWays(t *testing.T) []testutil.Variant {
 	t.Helper()
 	data, err := os.ReadFile("../../scripts/smith-ways.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ways []testutil.Variant
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	if len(lines) != 11 {
 		t.Fatalf("smith-ways.txt has %d ways, want 11", len(lines))
 	}
+	ways, notes := waysOn(lines, testutil.Native(), testutil.CCs(t))
+	for _, note := range notes {
+		t.Log(note)
+	}
+	return ways
+}
+
+// waysOn returns the ways of the lines of smith-ways.txt for a machine that the
+// native backend writes programs for, or not, and that has the C compilers ccs
+// (testutil.CCs), and a note for each line that is another way there or none. A
+// way of a compiler that is not here goes to the other one, unless that one has
+// the same way in a line of its own: on a Mac, where gcc is clang, gcc-strict is
+// clang-strict, and gcc-release is left out beside clang-release.
+func waysOn(lines []string, native bool, ccs []string) (ways []testutil.Variant, notes []string) {
 	for _, line := range lines {
-		words := strings.Fields(line)
-		way := testutil.Variant{Name: words[0], Flags: words[1:], Native: slices.Contains(words, "native")}
-		if way.Native && !testutil.Native() {
-			t.Logf("%s: the native backend writes no programs for this machine", way.Name)
+		name, rest, _ := strings.Cut(line, " ")
+		flags := strings.Fields(rest)
+		way := testutil.Variant{Name: name, Flags: flags, Native: slices.Contains(flags, "native")}
+		if way.Native && !native {
+			notes = append(notes, name+" is left out: the native backend writes no programs for this machine")
 			continue
 		}
-		if i := slices.Index(words, "-cc"); i > 0 {
-			if _, err := exec.LookPath(words[i+1]); err != nil {
-				t.Logf("%s: %s is not installed", way.Name, words[i+1])
+		if i := slices.Index(flags, "-cc") + 1; i > 0 && !slices.Contains(ccs, flags[i]) {
+			if len(ccs) == 0 {
+				notes = append(notes, name+" is left out: no C compiler is here")
 				continue
 			}
+			missing := flags[i]
+			flags[i] = ccs[0]
+			way.Name = strings.Replace(name, missing, ccs[0], 1)
+			if slices.Contains(lines, way.Name+" "+strings.Join(flags, " ")) {
+				notes = append(notes, name+" is left out: "+missing+" is not here, and "+way.Name+" is a way of its own")
+				continue
+			}
+			notes = append(notes, name+" is "+way.Name+": "+missing+" is not here")
 		}
 		ways = append(ways, way)
 	}
-	return ways
+	return ways, notes
+}
+
+// TestWaysOn: the ways of smith-ways.txt on a machine with everything, on a Mac
+// before and after the native backend writes programs for it, and with less.
+func TestWaysOn(t *testing.T) {
+	data, err := os.ReadFile("../../scripts/smith-ways.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	const clangs = "clang clang-release clang-sanitize clang-no-simd clang-strict"
+	for _, tt := range []struct {
+		name   string
+		native bool
+		ccs    []string
+		want   string
+		notes  int
+	}{
+		{"both C compilers", true, []string{"gcc", "clang"}, "native gcc gcc-release gcc-sanitize clang clang-release clang-sanitize gcc-no-simd gcc-strict native-checked gcc-checked", 0},
+		{"a Mac", false, []string{"clang"}, clangs + " clang-checked", 8},
+		{"a Mac with the native backend", true, []string{"clang"}, "native " + clangs + " native-checked clang-checked", 6},
+		{"gcc alone", true, []string{"gcc"}, "native gcc gcc-release gcc-sanitize gcc-no-simd gcc-strict native-checked gcc-checked", 3},
+		{"no C compiler", true, nil, "native native-checked", 9},
+		{"nothing", false, nil, "", 11},
+	} {
+		ways, notes := waysOn(lines, tt.native, tt.ccs)
+		var names []string
+		for _, way := range ways {
+			names = append(names, way.Name)
+			if cc, _, _ := strings.Cut(way.Name, "-"); cc != "native" && way.Flags[slices.Index(way.Flags, "-cc")+1] != cc {
+				t.Errorf("%s: %s is built with %q", tt.name, way.Name, way.Flags)
+			}
+		}
+		if got := strings.Join(names, " "); got != tt.want {
+			t.Errorf("%s:\n%s\nwant\n%s", tt.name, got, tt.want)
+		}
+		if len(notes) != tt.notes {
+			t.Errorf("%s: %d notes, want %d: %q", tt.name, len(notes), tt.notes, notes)
+		}
+	}
+}
+
+// smithPrograms returns the programs of testdata/smith, and fails the test when
+// one is missing.
+func smithPrograms(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(smithDir, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 200 {
+		t.Fatalf("%d programs in %s, want 200", len(files), smithDir)
+	}
+	return files
+}
+
+// eachSmith calls test in a subtest for each program of testdata/smith, side by
+// side, with a directory that has it as main.vare. One that an open entry of
+// KNOWN-ISSUES.md names is skipped.
+func eachSmith(t *testing.T, test func(t *testing.T, dir string)) {
+	t.Helper()
+	issues, err := os.ReadFile(knownIssues)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	open := openIssues(string(issues))
+	for _, file := range smithPrograms(t) {
+		name := filepath.Base(file)
+		t.Run(strings.TrimSuffix(name, ".vare"), func(t *testing.T) {
+			t.Parallel()
+			if issue := open["testdata/smith/"+name]; issue != "" {
+				t.Skipf("%s of KNOWN-ISSUES.md is open", issue)
+			}
+			dir := t.TempDir()
+			text, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "main.vare"), text, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			test(t, dir)
+		})
+	}
+}
+
+// TestCompilesSmith is TestCompiles for the programs of testdata/smith, in the
+// ways of TestSmith that go through C.
+func TestCompilesSmith(t *testing.T) {
+	cc := noLinkCC(t, "TestSmith")
+	ways := smithWays(t)
+	compiler := testutil.BuildCompiler(t)
+	eachSmith(t, func(t *testing.T, dir string) {
+		for _, way := range ways {
+			if !way.Native {
+				t.Run(way.Name, func(t *testing.T) { compileProgram(t, compiler, cc, dir, way.Flags...) })
+			}
+		}
+	})
+}
+
+// TestLinuxSmith is TestLinuxPrograms for the programs of testdata/smith, in the
+// two native ways of TestSmith.
+func TestLinuxSmith(t *testing.T) {
+	if testutil.Native() {
+		t.Skip("this machine runs the programs that the native backend writes: TestSmith builds all of these")
+	}
+	compiler := testutil.BuildLinuxCompiler(t)
+	eachSmith(t, func(t *testing.T, dir string) {
+		buildLinuxTwice(t, compiler, dir)
+		buildLinuxTwice(t, compiler, dir, "-checked")
+	})
 }
 
 // openIssues returns the programs that the open entries of KNOWN-ISSUES.md name
@@ -87,50 +221,25 @@ func TestOpenIssues(t *testing.T) {
 // first way.
 // covers: VR-2005 VR-2007
 func TestSmith(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join(smithDir, "*.vare"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 200 {
-		t.Fatalf("%d programs in %s, want 200", len(files), smithDir)
-	}
+	smithPrograms(t)
+	testutil.NeedRuntime(t)
 	ways := smithWays(t)
 	if len(ways) < 2 {
 		t.Skip("this machine has one way to build a program at most: gcc or clang is needed")
 	}
-	issues, err := os.ReadFile(knownIssues)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	open := openIssues(string(issues))
 	compiler := testutil.BuildCompiler(t)
-	for _, file := range files {
-		name := filepath.Base(file)
-		t.Run(strings.TrimSuffix(name, ".vare"), func(t *testing.T) {
-			t.Parallel()
-			if issue := open["testdata/smith/"+name]; issue != "" {
-				t.Skipf("%s of KNOWN-ISSUES.md is open", issue)
+	eachSmith(t, func(t *testing.T, dir string) {
+		first := testutil.BuildAndRun(t, compiler, dir, ways[0])
+		if first.Exit != 0 && first.Exit != 2 {
+			t.Errorf("%s: the program ends with %d", ways[0].Name, first.Exit)
+		}
+		for _, way := range ways[1:] {
+			got := testutil.BuildAndRun(t, compiler, dir, way)
+			if got.Exit != first.Exit || !bytes.Equal(got.Output, first.Output) || !bytes.Equal(got.Stderr, first.Stderr) {
+				t.Errorf("%s does something else than %s (exit %d and %d):\n%s", way.Name, ways[0].Name, got.Exit, first.Exit, firstDifference(got, first))
 			}
-			dir := t.TempDir()
-			text, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "main.vare"), text, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			first := testutil.BuildAndRun(t, compiler, dir, ways[0])
-			if first.Exit != 0 && first.Exit != 2 {
-				t.Errorf("%s: the program ends with %d", ways[0].Name, first.Exit)
-			}
-			for _, way := range ways[1:] {
-				got := testutil.BuildAndRun(t, compiler, dir, way)
-				if got.Exit != first.Exit || !bytes.Equal(got.Output, first.Output) || !bytes.Equal(got.Stderr, first.Stderr) {
-					t.Errorf("%s does something else than %s (exit %d and %d):\n%s", way.Name, ways[0].Name, got.Exit, first.Exit, firstDifference(got, first))
-				}
-			}
-		})
-	}
+		}
+	})
 }
 
 // firstDifference returns the first line in which two outcomes differ.
@@ -149,9 +258,7 @@ func firstDifference(a, b testutil.Outcome) string {
 // one that it refuses and one that does not end are each counted and kept.
 // covers: VR-2005 VR-3164 VR-3165
 func TestSmithScript(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes no programs for this machine")
-	}
+	testutil.NeedNative(t)
 	compiler := testutil.BuildCompiler(t)
 	// The builds with -no-simd of the wrong compiler are what broken makes of them.
 	wrong := func(t *testing.T, broken string) string {
@@ -186,9 +293,7 @@ func TestSmithScript(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := exec.LookPath("gcc"); err != nil {
-				t.Skip("gcc is not installed")
-			}
+			testutil.NeedCC(t, "gcc")
 			keep := filepath.Join(t.TempDir(), "keep")
 			cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-jobs", "2", "-timeout", "5", "-ways", "native gcc-no-simd native-checked", "-keep", keep, "--", "-size", "20")
 			cmd.Env = append(os.Environ(), "VAREMARA="+tt.compiler)
@@ -238,9 +343,7 @@ func TestSmithScript(t *testing.T) {
 // difference. Then varereduce makes a program small with it.
 // covers: VR-2006 VR-3166
 func TestSmithDiffers(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes no programs for this machine")
-	}
+	testutil.NeedNative(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := t.TempDir()
 	write := func(name, text string, mode os.FileMode) string {

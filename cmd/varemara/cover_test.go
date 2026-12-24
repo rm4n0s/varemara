@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -502,7 +503,10 @@ func TestCoverRaw(t *testing.T) {
 	// that the optimizer of a C compiler keeps.
 	for _, flags := range [][]string{{"-backend", "c"}, {"-strict-c"}, {"-strict-c", "-release"}, {"-backend", "c", "-checked", "-release"}} {
 		for _, cc := range []string{"gcc", "clang"} {
-			t.Run(strings.Join(append(flags, cc), " "), func(t *testing.T) {
+			t.Run(strings.Join(flags, " ")+"/"+cc, func(t *testing.T) {
+				if _, err := exec.LookPath(cc); err != nil {
+					t.Skipf("the C compiler %s is not installed", cc)
+				}
 				object := filepath.Join(tmp, "object.o")
 				args := append([]string{"build", "-target", "freestanding/amd64", "-cover", "-cc", hosttest.ObjectCC(t, cc), "-o", object}, flags...)
 				if code, _, stderr := runCommand(append(args, dir)...); code != exitOK {

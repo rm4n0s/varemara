@@ -719,6 +719,16 @@ func (f *fileReader) function() error {
 		if fn.Extern, err = f.quoted(); err != nil {
 			return err
 		}
+		if f.attribute("variadic") {
+			n, err := f.number()
+			if err != nil {
+				return err
+			}
+			if n < 1 || n > int64(len(fn.Params)) {
+				return errors.New(TagBadLoweredLine, "a function of C has its \"...\" behind one of its parameters", "file", f.file, "line", f.n+1, "at", itoa(n)+f.rest)
+			}
+			fn.Variadic = int(n)
+		}
 	}
 	if f.attribute("export") {
 		if fn.Export, err = f.quoted(); err != nil {

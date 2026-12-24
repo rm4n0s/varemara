@@ -248,6 +248,7 @@ func (check *Checker) packageObjects() {
 			}
 		}
 	}
+	check.sameVariadic()
 }
 
 // objDecl resolves the declaration of obj unless that was done before. An

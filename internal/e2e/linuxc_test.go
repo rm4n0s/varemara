@@ -89,9 +89,9 @@ func buildLinuxC(t *testing.T, compiler, cc, dir string, flags ...string) {
 		t.Skipf("this program includes %s, and the headers of the C library of Linux are not on this machine", header)
 	}
 	program := filepath.Join(t.TempDir(), "program")
-	args := append([]string{"-k", "5", "300", compiler, "build", "-no-cache", "-no-debug", "-o", program}, flags...)
+	args := append([]string{"build", "-no-cache", "-no-debug", "-o", program}, flags...)
 	args = append(append(args, "-backend", "c", "-cc", cc), testutil.ReadFlags(t, dir)...)
-	if out, err := exec.Command("timeout", append(args, dir)...).CombinedOutput(); err != nil {
+	if out, err := testutil.Timed(t, 300, compiler, append(args, dir)...).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%.3000s", err, out)
 	}
 	checkLinuxProgram(t, readFile(t, program))
@@ -210,8 +210,8 @@ func TestLinuxCTests(t *testing.T) {
 		for way, flags := range map[string][]string{"plain": nil, "avx2": {"-cpu", "avx2"}} {
 			t.Run(name+"/"+way, func(t *testing.T) {
 				t.Parallel()
-				args := append([]string{"-k", "5", "300", compiler, "test", "-no-cache", "-no-lock", "-backend", "c", "-cc", cc}, flags...)
-				cmd := exec.Command("timeout", append(append(args, testutil.ReadFlags(t, packages[name])...), packages[name])...)
+				args := append([]string{"test", "-no-cache", "-no-lock", "-backend", "c", "-cc", cc}, flags...)
+				cmd := testutil.Timed(t, 300, compiler, append(append(args, testutil.ReadFlags(t, packages[name])...), packages[name])...)
 				cmd.Env = testutil.CompilerEnv(compiler)
 				// The program is built when what fails is its start.
 				if out, err := cmd.CombinedOutput(); err == nil || !notStarted(out) {
