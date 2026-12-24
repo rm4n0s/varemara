@@ -3,8 +3,10 @@ package native
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -47,11 +49,20 @@ func lowered(t *testing.T, src string) *lower.Program {
 
 // results compiles the program, whose function result gives the numbers that
 // the test wants to see, one for each i from 0 to n-1, and runs it. The
-// start of the program writes them to its standard output as bytes.
+// start of the program writes them to its standard output as bytes. On a Mac the
+// program for Linux is written, and the same functions run in one for macOS.
 func results(t *testing.T, src string, n int) []int64 {
 	t.Helper()
-	img := imageOf(t, lowered(t, src), n, Options{})
-	out, _, code := run(t, img)
+	prog := lowered(t, src)
+	img := imageOf(t, prog, n, Options{})
+	var out []byte
+	var code int
+	if runtime.GOOS == "darwin" {
+		writeProgram(t, img)
+		out, code = runOnMac(t, prog, n)
+	} else {
+		out, _, code = run(t, img)
+	}
 	if code != 0 || len(out) != 8*n {
 		t.Fatalf("the program ended with %d after %d of %d results", code, len(out)/8, n)
 	}
@@ -114,9 +125,56 @@ func imageOf(t *testing.T, prog *lower.Program, n int, opts Options) *obj.Image 
 	return img
 }
 
-// run writes the image as an executable and runs it. It returns the two
-// outputs and the exit code.
-func run(t *testing.T, img *obj.Image) (stdout, stderr []byte, code int) {
+// runOnMac runs the program for results with a start in C, which does what the
+// one of imageOf does, and returns its output and its exit code.
+func runOnMac(t *testing.T, prog *lower.Program, n int) (stdout []byte, code int) {
+	t.Helper()
+	// The names that C sees: the start of a program and that of its threads.
+	for _, f := range prog.Funcs {
+		if f.Symbol == "main_result" {
+			prog.Start = f
+		}
+	}
+	init := ""
+	switch len(prog.Inits) {
+	case 0:
+	case 1:
+		prog.Thread = prog.Inits[0]
+		init = prog.Thread.Symbol + "(context);"
+	default:
+		t.Fatalf("the program has %d functions that give the variables their values, want 1 at most", len(prog.Inits))
+	}
+	u, err := CompileUnit(prog, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := linkOnMac(t, fmt.Sprintf(`#include <stdint.h>
+#include <stdio.h>
+int64_t main_result(void *context, int64_t i);
+void main_init(void *context);
+int main(void) {
+	static _Alignas(16) char context[%d];
+	%s
+	for (int64_t i = 0; i < %d; i++) {
+		int64_t v = main_result(context, i);
+		if (fwrite(&v, sizeof v, 1, stdout) != 1) return 1;
+	}
+	return fflush(stdout) != 0;
+}
+`, lower.Sizeof(lower.ContextType), init, n), u)
+	cmd := hosttest.Timed(t, 20, name)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Wait fails for every exit code but 0: the code is in the state.
+	_ = cmd.Wait()
+	return out.Bytes(), cmd.ProcessState.ExitCode()
+}
+
+// writeProgram writes the image as an executable for Linux and returns its name.
+func writeProgram(t *testing.T, img *obj.Image) string {
 	t.Helper()
 	var buf bytes.Buffer
 	if err := obj.WriteExecutable(&buf, img, obj.ExeOptions{}); err != nil {
@@ -131,6 +189,14 @@ func run(t *testing.T, img *obj.Image) (stdout, stderr []byte, code int) {
 			t.Fatal(err)
 		}
 	}
+	return name
+}
+
+// run writes the image as an executable and runs it. It returns the two
+// outputs and the exit code.
+func run(t *testing.T, img *obj.Image) (stdout, stderr []byte, code int) {
+	t.Helper()
+	name := writeProgram(t, img)
 	hosttest.LinuxAMD64(t, "the program")
 	cmd := hosttest.Timed(t, 20, name)
 	var out, errOut bytes.Buffer

@@ -9,8 +9,8 @@ import (
 )
 
 // TestFreestandingRandom: a program without an operating system that asks for
-// random bytes supplies them itself. This machine runs it, since the entry
-// asks Linux to end it.
+// random bytes supplies them itself. The one with its entry in assembly runs on
+// Linux on x86-64, which the entry asks to end it.
 func TestFreestandingRandom(t *testing.T) {
 	const program = `
 //vare:export
@@ -47,10 +47,20 @@ func random(p *byte, n uintptr) {
 	}
 	// 6 and 7 of the second call, 5 of the first.
 	if !hosttest.RunsLinuxAMD64() {
-		t.Log("the program is for Linux on x86-64, and is not run on this machine")
+		t.Log("the program with its entry is for Linux on x86-64, and is not run on this machine")
 	} else if got := run(t, opts.Output); got != 6+2*7+3*5 {
 		t.Errorf("the program ends with %d, want 35", got)
 	}
+
+	// The same with a start in C, which other machines run too, through C as well.
+	runFree(t, asmProgram(t, map[string]string{"main.vare": main + hook}), `#include <stdint.h>
+int32_t kmain(void);
+void vr_init(void);
+int main(void) {
+	vr_init();
+	return kmain();
+}
+`, nil, "", 6+2*7+3*5)
 
 	main = strings.Replace(main, "\t\"unsafe\"\n", "", 1)
 	opts.Dir = asmProgram(t, map[string]string{"main.vare": main, "entry_amd64.s": entry})
