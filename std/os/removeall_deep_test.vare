@@ -267,8 +267,61 @@ func TestRemoveAllWithMoreErrorThanReqSize(t *testing.T) {
 	}
 }
 
+// TestReadNames reads the names of a directory in parts: each call goes on
+// behind the one before, so that every name comes once, and a call that gives
+// fewer than it was asked for was the last one with a name.
+func TestReadNames(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	const files = 700
+	for i := 0; i < files; i++ {
+		fd, err := Create(in(dir, strconv.Itoa(i, context.temp)))
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		_ = fd.Close()
+	}
+	for _, n := range []int{1, 100, files, files + 1} {
+		d, err := Open(dir)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		var seen [files]int
+		last := false
+		for calls := 0; calls <= files; calls++ {
+			text, names, e := readNames(d.fd, n)
+			if e != 0 {
+				t.Fatalf("readNames(%d): error %d", n, e)
+			}
+			if last && len(names) > 0 {
+				t.Errorf("readNames(%d) gives %d names behind the end", n, len(names))
+			}
+			last = len(names) < n
+			for _, name := range names {
+				i, err := strconv.Atoi(name)
+				if err != nil {
+					t.Fatalf("readNames(%d) gives the name %q", n, name)
+				}
+				seen[i]++
+			}
+			done := len(names) == 0
+			free(names)
+			free(text)
+			if done {
+				break
+			}
+		}
+		for i, times := range seen {
+			if times != 1 {
+				t.Fatalf("readNames(%d) gives the name %d %d times", n, i, times)
+			}
+		}
+		_ = d.Close()
+	}
+}
+
 // TestRemoveAllManyEntries removes a directory of 3000 files: the names are read
-// in parts of 1024.
+// in parts of 1024 or some more.
 func TestRemoveAllManyEntries(t *testing.T) {
 	dir := tempDir(t)
 	defer removeAll(t, dir)
