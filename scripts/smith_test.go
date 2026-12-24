@@ -253,6 +253,8 @@ func TestMutantsWays(t *testing.T) {
 		{"the C backend on a Mac", "Darwin", isClang, forOthers, []string{"internal/cgen", "-memory", "0"}, 0, []string{variants + `clang|clang-strict|clang-checked)$'`}},
 		{"the native backend", "Linux", isGCC, forHost, []string{"internal/native", "-memory", "0", "-again"}, 0, []string{variants + `native|native-checked)$'`, "-again internal/native/...\n"}},
 		{"the native backend on a Mac", "Darwin", isClang, forOthers, []string{"internal/asm", "-memory", "0"}, 0, []string{"mutants.sh: no native backend for this machine: the test programs do not run"}},
+		{"a limit on a Mac", "Darwin", isClang, forOthers, []string{"internal/native", "-memory", "2"}, 0, []string{"ulimit -v $(($(ps -o vsz= -p $$) + 2048 * 1024)) || exit 1\ngo test -vet=off -count=1 -run '^TestListing$' ./internal/native/amd64 &&\n"}},
+		{"no limit for the address sanitizer on a Mac", "Darwin", isClang, forOthers, []string{"internal/cgen"}, 2, []string{"mutants.sh: the address sanitizer in the tests of internal/cgen cannot run with a limit"}},
 		{"the files of a name", "Darwin", isClang, forOthers, []string{"internal/asm", "-memory", "0", "-only", "a*.go", "-sample", "7"}, 0, []string{"internal-asm-only-sample.alive", "-only a*.go -sample 7 internal/asm\n"}},
 		{"a record on Linux", "Linux", isGCC, forHost, []string{"internal/asm", "-memory", "0", "-record"}, 0, []string{"-record internal/asm\n"}},
 		{"a record on a Mac", "Darwin", isClang, forOthers, []string{"internal/asm", "-memory", "0", "-record"}, 2, []string{"is of runs on Linux"}},

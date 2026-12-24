@@ -19,14 +19,16 @@
 # are alive are listed in <package>.alive there.
 #
 # -jobs says how many run at once (a quarter of the processors when it is left out),
-# each with -memory gigabytes at most (3; 0 for no limit, which a machine without
+# each with -memory gigabytes at most (3; 0 for no limit, which a Linux without
 # systemd-run needs). A whole package takes hours.
 #
 # The exit code is 1 when the share of the killed ones is below the floor of
 # MUTATION.md, and 2 when the run could not be made.
 #
 # On a system that is not Linux there is no -record, since the table is of runs on
-# Linux, and -memory must be 0. What the tests skip there they do not notice, so a
+# Linux, and -memory is the limit of each process of a change and not of all of them.
+# internal/cgen needs -memory 0 there: some of its tests are built with the address
+# sanitizer, which takes terabytes of addresses. What the tests skip there they do not notice, so a
 # share can be below the floor. Where gcc is clang, internal/cgen is tested with clang.
 set -euo pipefail
 . "$(dirname "$0")/portable.sh"
@@ -100,6 +102,20 @@ work=$(mktemp -d "$kept/work.XXXXXX")
 at_exit 'chmod -R u+w "$work" && rm -rf "$work"'
 mkdir "$work/tmp" "$work/copies"
 
+: >"$work/test.sh"
+if [ "$memory" -gt 0 ] && ! on_linux; then
+	if [ "$package" = internal/cgen ]; then
+		echo "mutants.sh: the address sanitizer in the tests of internal/cgen cannot run with a limit on memory here: -memory 0 runs without one" >&2
+		exit 2
+	fi
+	if ! has_memory_limit; then
+		echo "mutants.sh: this system does not hold a command to a limit on its memory: -memory 0 runs without one" >&2
+		exit 2
+	fi
+	memory_limit $((memory * 1024)) >"$work/test.sh"
+	memory=0 # the limit is in the script of the tests
+fi
+
 programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|' -)
 # Most changes fail a test that takes a second, so the tests run with -short first. A
 # comparison of the encoder with the tools of others is left out: the golden files have
@@ -107,7 +123,7 @@ programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|' -)
 if [ -n "$quick" ]; then
 	# Most changes of the code generator show in the listings, which one package has.
 	[ "$package" != internal/native ] ||
-		echo "go test -vet=off -count=1 -run '^TestListing\$' ./internal/native/amd64 &&" >"$work/test.sh"
+		echo "go test -vet=off -count=1 -run '^TestListing\$' ./internal/native/amd64 &&" >>"$work/test.sh"
 	echo "go test -vet=off -short -failfast -count=1 -timeout 0 ./$package$below &&" >>"$work/test.sh"
 fi
 cat >>"$work/test.sh" <<X

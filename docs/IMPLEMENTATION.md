@@ -4522,6 +4522,7 @@ What a Mac says (macOS 27.2 on arm64, go1.27.3, measured on 2026-12-24 with the 
 **Read:** SPEC §24.6, §25.5, §25.6; steps 40.5, 41.6 and 43.1 to 43.5.
 **Files:** `internal/obj/dwarf`, `internal/obj/macho*.go`, `std/runtime/{profile,call}_*_darwin*`, `std/os/signal`, tests.
 **Tasks:** debug information in the executables of macOS, where `lldb` looks for it; the CPU profile with the timer of macOS; `os/signal` over the layer of step 50.2; the piece of assembly for `reflect.Value.Call` with Apple's convention; `varemara fmt`, `vet`, `doc`, `lsp`, `play`, `get` and fuzzing pass their own tests on the Mac.
+What a Mac says (macOS 27.2 on arm64, measured on 2026-12-24): the limit of the playground on the memory of a program (SPEC §25.9), `sh -c 'ulimit -v 524288; exec "$0"'`, is refused there (`cannot modify limit: Invalid argument`), so the program runs without one and the message stands at the head of its output. `ulimit -v` counts addresses, and a process has 489 GB of them when it starts; `ulimit -d` and `ulimit -m` take nothing. A limit counted from there holds, for each process: `ulimit -v $(($(ps -o vsz= -p $$) + 524288))` stops an arm64 program at 512 MB, by `malloc` and by `mmap`. It does not hold a program for x86-64 under Apple's translator, and the address sanitizer cannot start under it. `memory_limit` of `scripts/portable.sh` is this command. An Intel processor was not asked.
 **Tests:** the `lldb` scripts of M43 on the Mac; the tests of M40 to M45 there, natively and through C.
 
 ### 51.5 The evidence on a Mac, release 0.18
@@ -4529,6 +4530,7 @@ What a Mac says (macOS 27.2 on arm64, go1.27.3, measured on 2026-12-24 with the 
 **Read:** SPEC §22, §23.5; step 36.8.
 **Files:** `scripts/evidence.sh`, `docs/qualification/*`, `docs/BENCHMARKS.md`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
 **Tasks:** the native backend is the default for `darwin/arm64`; the random programs and the mutants of `internal/obj`'s new files on the Mac; `scripts/evidence.sh` on the Mac with its rows; the encodings of arm64 once more against Apple's assembler as one more tool; the times of compiling on the Mac; version `0.18.0`; tags; publish.
+What a Mac says (macOS 27.2 on arm64, measured on 2026-12-24) of the limits that `anomaly_test.go` (step 33.1) sets: too little memory needs the limit of step 51.4, counted from the size of the process (under 1 GB more a program of Go ends with `runtime: out of memory`, and `go build` of the compiler too; under 3 GB it works). `ulimit -f 8` is 8 KB in `bash` and in the `sh` of macOS, and 4 KB in `dash` and `zsh`, which count blocks of 512 bytes. A program of Go that goes past it gets the error `file too large`, as on Linux; one of C, such as `clang`, is ended by the signal `SIGXFSZ`.
 **Tests:** all tests on the Mac, natively and through C.
 
 ## M52: iOS

@@ -152,6 +152,20 @@ limited() {
 	return "$limited_code"
 }
 
+# memory_limit <MB>: prints the command after which a shell, and each process that it starts,
+# gets no more than so much memory. It is for a Mac, which has no systemd-run: "ulimit -v" counts
+# addresses, a process there has more than 400 GB of them when it starts, and a limit below those
+# is refused, so this one counts from there. The limit is of each process and not of all of them;
+# a program for x86-64 that Apple's translator runs goes past it; and one with the address or the
+# thread sanitizer cannot start, since it takes terabytes of addresses.
+memory_limit() { echo "ulimit -v \$((\$(ps -o vsz= -p \$\$) + $1 * 1024)) || exit 1"; }
+
+# has_memory_limit: whether the system holds a program to it.
+has_memory_limit() {
+	sh -c "$(memory_limit 64)" 2>/dev/null &&
+		! sh -c "$(memory_limit 64); exec dd if=/dev/zero of=/dev/null bs=200000000 count=1" 2>/dev/null
+}
+
 # on_linux: whether this is Linux, whose tests are the ones that the committed evidence in
 # docs/qualification is of. On another system some are skipped, and what is measured is less.
 on_linux() { [ "$(uname -s)" = Linux ]; }

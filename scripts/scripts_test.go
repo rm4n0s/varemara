@@ -70,7 +70,7 @@ var linuxOnly = []struct {
 	{"head -c with K or M", regexp.MustCompile(`\bhead\s+-c\s*[0-9]+[A-Za-z]`), "the number of bytes"},
 	{"touch -d @seconds, and -d with a day and no time", regexp.MustCompile(`\btouch\s+-d\s*["']?(@|[0-9-]+["']?(\s|$))`), "touch -t"},
 	{"tar --sort, --transform, --format=gnu", regexp.MustCompile(`\btar\b.*--(sort|transform|owner|group|mtime|format=gnu)`), "a list of sorted names"},
-	{"a limit of ulimit on memory", regexp.MustCompile(`\bulimit\s+-[a-zA-Z]*[vm]`), "a check of uname, and no limit"},
+	{"a limit of ulimit on memory", regexp.MustCompile(`\bulimit\s+-[a-zA-Z]*[vmd]`), "memory_limit, has_memory_limit"},
 	// These two do something else on a Mac, and nothing fails.
 	{"mktemp with a text behind the last X: the name is taken as it stands", regexp.MustCompile(`\bmktemp\b.*XXX[^\s"')X]`), "mktemp -d and a name in it"},
 	{"mktemp -t with a template: the letters X stay in the name", regexp.MustCompile(`\bmktemp\s+(-\w+\s+)*-\w*t\b`), "mktemp -d \"${TMPDIR:-/tmp}/a.XXXXXX\""},
@@ -1388,6 +1388,9 @@ func TestFunctions(t *testing.T) {
 		{"is_clang of what is no compiler", "is_clang no-such-compiler || echo no", 0, `no\n`},
 		{"has_native", hasNative("linux/none, $(go env GOHOSTOS)/$(go env GOHOSTARCH)"), 0, `yes\n`},
 		{"has_native without it", hasNative("linux/none, freestanding/amd64"), 0, `no\n`},
+		{"memory_limit of what takes less", `sh -c "$(memory_limit 1024); exec sh -c 'exec dd if=/dev/zero of=/dev/null bs=200000000 count=1 2>/dev/null'" && echo on`, 0, `on\n`},
+		{"memory_limit of a process of a process", `sh -c "$(memory_limit 64); sh -c 'exec dd if=/dev/zero of=/dev/null bs=200000000 count=1 2>/dev/null'; echo \"code \$?\""`, 0, `code [1-9][0-9]*\n`},
+		{"has_memory_limit", `has_memory_limit && echo yes`, 0, `yes\n`},
 		{"way_lacks", `printf '#!/bin/sh\necho "  native: none/none"\n' >"$T/v"; chmod +x "$T/v"; way_lacks "$T/v" -backend native -checked; way_lacks "$T/v" -backend c -cc no-such-cc; way_lacks "$T/v" -backend c -cc sh`, 0, `a native backend for this machine\nno-such-cc\n`},
 		{"at_exit and finish", `at_exit 'rm "$T/f"; echo removed'; : >"$T/f"; echo on; finish; echo no`, 0, `on\nremoved\n`},
 		{"at_exit keeps the exit code", `at_exit 'echo removed'; exit 7`, 7, `removed\n`},
