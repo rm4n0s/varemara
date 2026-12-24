@@ -144,7 +144,7 @@ func Build(opts Options) (*Result, error) {
 	if opts.Target != "" && opts.Target != host && !freestanding {
 		return res, errors.New(TagNotImplemented, "the targets are the machine of the compiler and "+TargetFreestanding, "target", opts.Target, "host", host)
 	}
-	system, err := systemFlags(opts.Target, runtime.GOOS, opts.MinOS)
+	system, err := systemFlags(opts.Target, host, opts.MinOS)
 	if err != nil {
 		return res, err
 	}
