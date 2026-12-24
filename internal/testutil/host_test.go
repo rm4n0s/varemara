@@ -168,6 +168,10 @@ func TestSanitizerEnv(t *testing.T) {
 	const address = `#include <stdlib.h>
 int main(int argc, char **argv) { char *p = malloc(8); (void)argv; free(p); return p[argc]; }
 `
+	const returned = `static int *volatile keep;
+__attribute__((noinline)) static void leave(void) { int a[8] = {1}; keep = a; }
+int main(void) { leave(); return keep[0] == 7; }
+`
 	const undefined = `#include <limits.h>
 int main(int argc, char **argv) { volatile int x = INT_MAX; (void)argv; x = x + argc; return 0; }
 `
@@ -185,12 +189,16 @@ int main(void) { pthread_t t; if (pthread_create(&t, 0, add, 0)) return 3; n++; 
 			{"address", address, "address", sanitizerEnv(), 1},
 			{"address, leaks", address, "address", []string{AsanLeaks()}, 1},
 			{"address, no leaks", address, "address", []string{AsanNoLeaks()}, 1},
+			{"address, a variable of a function that returned", returned, "address", sanitizerEnv(), 1},
 			{"undefined", undefined, "undefined", sanitizerEnv(), 1},
 			{"thread", threads, "thread", sanitizerEnv(), 66},
 		} {
 			t.Run(cc+"/"+tt.name, func(t *testing.T) {
 				if tt.flag == "thread" {
 					NeedThreadSanitizer(t, cc)
+				}
+				if tt.source == returned && !onMac {
+					t.Skip("whether this is reported without an option is for the version of the C compiler to say; the harness asks for it on a Mac")
 				}
 				dir := t.TempDir()
 				source, program := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")

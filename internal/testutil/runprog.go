@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
@@ -413,6 +415,7 @@ type Outcome struct {
 	Stderr []byte
 	Cover  []byte // the profile that the program wrote, when it has a file want.cover
 	Leaks  string // the report of the memory that the program never freed (Variant.Leaks), or ""
+	Late   string // how long the program ran and what it used of the processor when it was ended for its time, or ""
 }
 
 // ReadExpectation reads the files want.txt, want.exit, want.stderr and
@@ -461,7 +464,11 @@ func Compare(want Expectation, got Outcome) []string {
 		diffs = append(diffs, "profile of the counters:\n--- got\n"+string(got.Cover)+"--- want\n"+string(want.Cover)+"---")
 	}
 	if want.Exit != got.Exit {
-		diffs = append(diffs, "exit code: got "+strconv.Itoa(got.Exit)+", want "+strconv.Itoa(want.Exit))
+		diff := "exit code: got " + strconv.Itoa(got.Exit) + ", want " + strconv.Itoa(want.Exit)
+		if got.Late != "" {
+			diff += ": " + got.Late
+		}
+		diffs = append(diffs, diff)
 	}
 	if got.Leaks != "" {
 		diffs = append(diffs, "memory that is never freed:\n"+got.Leaks+"---")
@@ -550,8 +557,8 @@ func missingCPU(need cpu.Features, arch string, host func() (cpu.Features, error
 }
 
 // BuildAndRun builds the test program in dir with the compiler at the
-// path given and the flags of the variant, and runs it, for at most a
-// minute, with print and println sent to the standard output. A program
+// path given and the flags of the variant, and runs it, for at most
+// programTime seconds, with print and println sent to the standard output. A program
 // that cannot be built fails the test.
 func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
@@ -560,6 +567,13 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	needAssembly(t, dir)
 	return buildAndRun(t, compiler, dir, v)
 }
+
+// programTime is how many seconds a test program may run, against one that hangs. The
+// longest uses 2 to 3 seconds of the processor. The limit was 60, and beside the runs
+// of other work, at a load average of 85 on 12 processors, a Mac gave 21.9-ecdsa 2.3
+// seconds of the processor in 32 and ended it in another run: it is three times as
+// long now, as those of the packages are (timeLimit).
+const programTime = 180
 
 // buildAndRun is BuildAndRun for a compiler that may be any program: whether this
 // machine runs programs of Varemara is no matter.
@@ -591,7 +605,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
-	cmd := Timed(t, 60, program)
+	cmd := Timed(t, programTime, program)
 	cmd.Env = append(append(os.Environ(), sanitizerEnv()...), PrintFDVar)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
@@ -601,6 +615,7 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("the program of %s cannot be started: %v", dir, err)
 	}
@@ -608,6 +623,9 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	// program did is in its state.
 	_ = cmd.Wait()
 	got := Outcome{Output: stdout.Bytes(), Exit: ExitCode(cmd.ProcessState), Stderr: stderr.Bytes()}
+	if TimedOut(cmd.ProcessState) && time.Since(start) >= programTime*time.Second { // and it did not end so by itself
+		got.Late = lateText(programTime, cmd.ProcessState.UserTime(), cmd.ProcessState.SystemTime())
+	}
 	if profile != "" {
 		got.Cover = readOptional(t, profile)
 	}
@@ -616,6 +634,12 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 		got.Leaks = macLeaks(t, program, cmd.Env)
 	}
 	return got
+}
+
+// lateText says that a program was ended after so many seconds and how much of the
+// processor it had until then, which tells a slow machine from a program that hangs.
+func lateText(seconds int, user, system time.Duration) string {
+	return fmt.Sprintf("the program was ended after %d s, in which it had the processor for %.1f s and the system for %.1f s", seconds, user.Seconds(), system.Seconds())
 }
 
 // Native reports whether this machine is one that the native backend writes
