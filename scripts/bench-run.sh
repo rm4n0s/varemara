@@ -3,16 +3,26 @@
 # the builds of the programs of this repository take, and prints the tables of
 # docs/BENCHMARKS.md to the standard output.
 #
-#   scripts/bench-run.sh
+#   scripts/bench-run.sh [-warmup seconds]
 #
 # The programs of testdata/bench are built and run five times in each way; the
 # table has the shortest time, which is the one that something else on the
 # machine disturbed least. Run it on a machine that does nothing else: it takes
 # some ten minutes, nearly all of them in gcc. Where the native backend has no programs for the
 # machine that column is left out, and where gcc is clang (a Mac) the names say clang.
+# -warmup is the seconds of building before the first measurement (10): a
+# processor that saves power is slow for its first seconds of work.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/portable.sh
+warmup=10
+if [ $# -gt 0 ]; then
+    if [ $# -ne 2 ] || [ "$1" != -warmup ] || ! [[ $2 =~ ^[0-9]+$ ]]; then
+        echo "usage: scripts/bench-run.sh [-warmup seconds]" >&2
+        exit 2
+    fi
+    warmup=$2
+fi
 need go timeout gcc
 need_clock
 runs=5
@@ -53,8 +63,7 @@ header() {
     echo
 }
 
-# A processor that saves power is slow for its first seconds of work.
-end=$((SECONDS + 10))
+end=$((SECONDS + warmup))
 while [ $SECONDS -lt $end ]; do
     # shellcheck disable=SC2086
     "$varemara" build -no-cache -no-debug ${flags[0]} -o "$work/program" testdata/bench/values

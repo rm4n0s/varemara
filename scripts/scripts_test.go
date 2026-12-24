@@ -451,9 +451,10 @@ func TestReproCompare(t *testing.T) {
 		}
 	}
 	const file = "testdata/repro/linux.sha256"
+	second, other := strings.Repeat("0a", 32), strings.Repeat("1b", 32)
 	write("scripts/portable.sh", read(t, "portable.sh"))
 	write("scripts/repro-compare.sh", read(t, "repro-compare.sh"))
-	write("scripts/repro-hashes.sh", "set -eu\n. scripts/portable.sh\nmkdir -p testdata/repro\n{ echo \"commit $(git rev-parse HEAD)\"; sha256 program; echo '00  second'; } >"+file+"\n")
+	write("scripts/repro-hashes.sh", "set -eu\n. scripts/portable.sh\nmkdir -p testdata/repro\n{ echo \"commit $(git rev-parse HEAD)\"; sha256 program; echo '"+second+"  second'; } >"+file+"\n")
 	write("program", "one\n")
 	must("git", "init", "-q")
 	must("git", "add", ".")
@@ -465,10 +466,19 @@ func TestReproCompare(t *testing.T) {
 	must("git", "add", ".")
 	must("git", "commit", "-q", "-m", "two")
 
-	write("bad.sha256", strings.Replace(good, "00  second", "11  second", 1))
+	write("bad.sha256", strings.Replace(good, second, other, 1))
 	write("nameless.sha256", strings.Replace(good, first, "unknown", 1))
 	write("unknown.sha256", strings.Replace(good, first, strings.Repeat("ab", 20), 1))
 	write("empty.sha256", "commit "+first+"\n")
+	write("hashless.sha256", good+"FAILED third\n")
+	// A script whose second program cannot be built here, alone and with another
+	// first program, and one that can build none.
+	unbuilt := func(first string) string {
+		return "set -eu\n. scripts/portable.sh\nmkdir -p testdata/repro\n{ echo; " + first + "; echo 'FAILED second'; } >" + file + "\n"
+	}
+	write("unbuilt.sh", unbuilt("sha256 program"))
+	write("changed.sh", unbuilt("sha256 scripts/portable.sh"))
+	write("none.sh", unbuilt("echo 'FAILED program'"))
 	write("fails.sh", "echo it broke; exit 3\n")
 	write("silent.sh", "exit 0\n")
 	for _, tt := range []struct {
@@ -480,11 +490,15 @@ func TestReproCompare(t *testing.T) {
 		{"the same", nil, 0, []string{"commit " + first, "the same: 2 hashes"}},
 		{"the commit given", []string{"-baseline", "nameless.sha256", "-commit", first}, 0, []string{"the same: 2 hashes"}},
 		{"another commit", []string{"-commit", "HEAD"}, 1, []string{"on Linux: ", "here:     ", "not the same: 1 of 2"}},
-		{"another hash", []string{"-baseline", "bad.sha256"}, 1, []string{"on Linux: 11  second\n", "here:     00  second\n", "not the same: 1 of 2"}},
+		{"another hash", []string{"-baseline", "bad.sha256"}, 1, []string{"on Linux: " + other + "  second\n", "here:     " + second + "  second\n", "not the same: 1 of 2"}},
 		{"no commit in the file", []string{"-baseline", "nameless.sha256"}, 2, []string{"names no commit"}},
 		{"a commit that is not here", []string{"-baseline", "unknown.sha256"}, 2, []string{"has no commit"}},
 		{"no hashes", []string{"-baseline", "empty.sha256"}, 2, []string{"has no hash"}},
 		{"no file", []string{"-baseline", "none.sha256"}, 2, []string{"no hashes of Linux"}},
+		{"a line without a hash in the file", []string{"-baseline", "hashless.sha256"}, 2, []string{"no hash: FAILED third\n", "has lines without a hash"}},
+		{"a program not built here", []string{"-script", "unbuilt.sh"}, 2, []string{"no hash: FAILED second\n", "on Linux: " + second, "not the same: 1 of 2", "1 programs could not be compared"}},
+		{"a program not built and another that differs", []string{"-script", "changed.sh"}, 1, []string{"no hash: FAILED second\n", "here:     ", "not the same: 2 of 2"}},
+		{"no program built here", []string{"-script", "none.sh"}, 2, []string{"not the same: 2 of 2", "2 programs could not be compared"}},
 		{"a script that fails", []string{"-script", "fails.sh"}, 2, []string{"it broke", "failed on this machine"}},
 		{"a script that writes nothing", []string{"-script", "silent.sh"}, 2, []string{"wrote no " + file}},
 		{"no such flag", []string{"-x", "y"}, 2, []string{"scripts/repro-compare.sh [-baseline FILE]"}},
@@ -556,6 +570,27 @@ func TestBenchmarks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// bench-run.sh builds every program of the repository above it: a small one,
+	// where the program with flags of its own and the kernel are not built.
+	small := t.TempDir()
+	for _, name := range []string{"testdata/bench/values/main.vare", "testdata/run/a/main.vare", "testdata/run/b/main.vare", "testdata/run/c/flags", "examples/e/main.vare", "examples/kernel/run.sh"} {
+		path := filepath.Join(small, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	benchRun := filepath.Join(small, "scripts", "bench-run.sh")
+	if err := os.Mkdir(filepath.Dir(benchRun), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bench-run.sh", "portable.sh"} {
+		if err := os.WriteFile(filepath.Join(small, "scripts", name), []byte(read(t, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	host := goEnv(t, "GOHOSTOS") + "/" + goEnv(t, "GOHOSTARCH")
 	gcc := "gcc"
 	if exec.Command("sh", "-c", ". ./portable.sh; is_clang gcc").Run() == nil {
@@ -576,6 +611,10 @@ func TestBenchmarks(t *testing.T) {
 			`\| 100 \| native, cold cache` + row + `\| 100 \| native, warm cache` + row + cRows + `(?s:.*)\| lower \| 1\.5 \|\n\| total \| 2\.5 \|\n`},
 		{"compile without native", "linux/none", []string{"bench-compile.sh", "-runs", "1", "-warmup", "0", "100"},
 			`\|---\|---\|---\|---\|---\|---\|\n` + cRows},
+		{"run", host, []string{benchRun, "-warmup", "0"},
+			`\| run time, ms \| native \| C, ` + "`" + gcc + " -O0`" + ` \| C, ` + "`" + gcc + " -O2`" + ` \|\n(?s:.*)\n` + "\\| the 2 programs of `testdata/run` (?s:.*)\n\\| the 1 examples (?s:.*)\n\\| `varemara test std/...`" + `, the tests included \|( [0-9]+\.[0-9] \|){3}\n`},
+		{"run without native", "linux/none", []string{benchRun, "-warmup", "0"},
+			`\| run time, ms \| C, ` + "`" + gcc + " -O0`" + ` \| C, ` + "`" + gcc + " -O2`" + ` \|\n(?s:.*)\n` + "\\| the 2 programs of `testdata/run` (?s:.*)\n\\| the 1 examples (?s:.*)\n\\| `varemara test std/...`" + `, the tests included \|( [0-9]+\.[0-9] \|){2}\n`},
 		{"simd", host, []string{"bench-simd.sh", "std/bytes"}, regexp.QuoteMeta(simd+" 5.0 | 2.5 | 2.00 |") + `\n`},
 		{"simd without native", "linux/none", []string{"bench-simd.sh"}, regexp.QuoteMeta(simd) + `\n`},
 		{"routes", host, []string{"bench-routes.sh", "-runs", "1", stub, "p"},

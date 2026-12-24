@@ -19,7 +19,9 @@
 #
 # Exit code: 0 when every line is the same; 1 when a line differs or is in one
 # of the files only, and each is printed; 2 when the two could not be compared
-# (no file of hashes, no such commit, a script that failed).
+# (no file of hashes, no such commit, a script that failed), or not all of them:
+# a line without a SHA-256, as for a program that could not be built on this
+# machine, is printed and is never the same as another.
 set -euo pipefail
 top=$(git rev-parse --show-toplevel) || exit 2
 . "$(dirname "$0")/portable.sh"
@@ -54,6 +56,17 @@ trap 'rm -rf "$work"' EXIT
 lines() { sed 1d "$1" | sed '/^[[:space:]]*$/d' | LC_ALL=C sort; }
 lines "$baseline" >"$work/linux"
 [ -s "$work/linux" ] || fail "$baseline has no hash"
+# split <name>: moves the lines of the file without a SHA-256 to <name>.none.
+split() {
+	grep -vwE '[0-9a-f]{64}' "$work/$1" >"$work/$1.none" || true
+	grep -wE '[0-9a-f]{64}' "$work/$1" >"$work/$1.hashes" || true
+	mv "$work/$1.hashes" "$work/$1"
+}
+split linux
+if [ -s "$work/linux.none" ]; then
+	sed 's/^/no hash: /' "$work/linux.none" >&2
+	fail "$baseline has lines without a hash"
+fi
 
 git clone --quiet --shared --no-checkout "$top" "$work/tree" || fail "cannot clone $top"
 git -C "$work/tree" -c advice.detachedHead=false checkout --quiet "$commit" || fail "cannot check out $commit"
@@ -72,12 +85,22 @@ fi
 [ -f "$work/tree/$hashes" ] || fail "scripts/repro-hashes.sh wrote no $hashes"
 [ -z "$keep" ] || cp "$work/tree/$hashes" "$keep"
 lines "$work/tree/$hashes" >"$work/here"
+split here
 
+sed 's/^/no hash: /' "$work/here.none"
+none=$(count_lines <"$work/here.none")
 if cmp -s "$work/linux" "$work/here"; then
+	[ "$none" = 0 ] || fail "$none lines of this machine have no hash"
 	echo "the same: $(count_lines <"$work/linux") hashes"
 	exit 0
 fi
 LC_ALL=C comm -23 "$work/linux" "$work/here" | sed 's/^/on Linux: /'
 LC_ALL=C comm -13 "$work/linux" "$work/here" | sed 's/^/here:     /'
-echo "not the same: $(LC_ALL=C comm -23 "$work/linux" "$work/here" | count_lines) of $(count_lines <"$work/linux") hashes of Linux are not those of this machine"
+different=$(LC_ALL=C comm -23 "$work/linux" "$work/here" | count_lines)
+echo "not the same: $different of $(count_lines <"$work/linux") hashes of Linux are not those of this machine"
+# Programs that could not be built here are not programs that differ: when they
+# are all that lacks, nothing was found to be wrong.
+if [ "$none" -ge "$different" ] && [ "$none" -gt 0 ] && [ -z "$(LC_ALL=C comm -13 "$work/linux" "$work/here")" ]; then
+	fail "$none programs could not be compared: they have no hash on this machine"
+fi
 exit 1
