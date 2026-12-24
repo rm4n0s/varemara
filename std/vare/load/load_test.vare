@@ -452,6 +452,7 @@ func TestListPackages(t *testing.T) {
 		"sub/s.vare", "package s\n",
 		"empty/readme.txt", "no source\n",
 		"empty/in/in.vare", "package in\n",
+		"mac/._mac.vare", "the attributes of a file of macOS\n",
 	)
 	defer tr.remove()
 	list, err := ListPackages(tr.dir)

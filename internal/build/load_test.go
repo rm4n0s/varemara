@@ -8,6 +8,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -18,6 +19,59 @@ func write(t *testing.T, dir, name, content string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// TestHiddenFiles: a file whose name starts with a dot belongs to no package,
+// whatever its ending. macOS writes the attributes of a file into one beside it on
+// a disk that keeps none (AppleDouble), and Emacs marks a file that it changes with
+// a link that leads nowhere.
+// covers: VR-0001
+func TestHiddenFiles(t *testing.T) {
+	needCC(t)
+	const attributes = "\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        \xff"
+	files := map[string]string{
+		"main_test.vare":  "package main\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) {}\n",
+		"empty/._no.vare": attributes,
+	}
+	for name, text := range twiceProgram {
+		files[name] = text
+	}
+	for _, name := range []string{"._main.vare", "._main_test.vare", "._twice.c", "._twice.h", "._x_amd64.s", "._x.s"} {
+		files[name] = attributes
+	}
+	dir := writeTree(t, files)
+	if err := os.Symlink("somebody@somewhere.1234", filepath.Join(dir, ".#main.vare")); err != nil {
+		t.Fatal(err)
+	}
+
+	cc, err := FindCC("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "program"), CC: hosttest.OpenCC(t, cc), Backend: BackendC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Diags.Len() > 0 {
+		t.Errorf("diagnostics: %v", res.Diags)
+	}
+	var diags source.Diagnostics
+	if _, err := (&Config{}).LoadTest(dir, source.NewSet(), &diags); err != nil || diags.Len() > 0 {
+		t.Errorf("the package with its tests: %v %v", err, &diags)
+	}
+	list, err := ListPackages(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Dir != dir || !list[0].HasTests {
+		t.Errorf("the packages are %+v, want the one in %s alone, with tests", list, dir)
+	}
+	if err := os.Remove(filepath.Join(dir, "main_test.vare")); err != nil {
+		t.Fatal(err)
+	}
+	if list, err = ListPackages(dir); err != nil || len(list) != 1 || list[0].HasTests {
+		t.Errorf("without the test file: %+v %v, want one package without tests", list, err)
+	}
 }
 
 // TestParsePackage reads the files of a package: a test file is not one of

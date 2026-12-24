@@ -31,6 +31,9 @@ const (
 // a build with the loader's layer to the system. One with a name that says
 // nothing of the processor is wanted too: it is a mistake (assemble).
 func (ld *loader) wantedAsm(name string) bool {
+	if isHidden(name) {
+		return false
+	}
 	base, ok := strings.CutSuffix(name, asmSuffix)
 	if !ok {
 		return filepath.Ext(name) == asmExt

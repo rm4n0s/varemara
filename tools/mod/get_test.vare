@@ -155,6 +155,7 @@ func TestTidy(t *testing.T) {
 		"vendor/v.vare", "package v\n\nimport \"example.org/nothere\"\n",
 		".hidden/h.vare", "package h\n\nimport \"example.org/nothere\"\n",
 		"_skip/s.vare", "package s\n\nimport \"example.org/nothere\"\n",
+		"._main.vare", "package s\n\nimport \"example.org/nothere\"\n",
 		"nested/vare.mod", "module nested\n",
 		"nested/n.vare", "package n\n\nimport \"example.org/nothere\"\n")
 	code, stdout, stderr := w.out("tidy")

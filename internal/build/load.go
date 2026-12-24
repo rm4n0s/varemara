@@ -741,12 +741,19 @@ func internalRule(importPath, from string, std bool) string {
 // build with the loader's layer to the system; a test file only with
 // tests.
 func (ld *loader) wanted(name string, tests bool) bool {
-	if !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) && !tests {
+	if isHidden(name) || !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) && !tests {
 		return false
 	}
 	base := strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), "_test")
 	return ld.ofLayer(base)
 }
+
+// isHidden reports whether a file with the name given is no file of a package,
+// whatever its ending: its name starts with a dot. On a disk that keeps no
+// attributes of files (FAT, ExFAT, some disks of a network) macOS writes them
+// into a file "._main.vare" beside main.vare, and Emacs marks a file that it
+// changes with a link ".#main.vare". Go leaves such files out too.
+func isHidden(name string) bool { return strings.HasPrefix(name, ".") }
 
 // ofLayer reports whether a file belongs to a build with the loader's layer
 // to the system, by its name without its ending.
