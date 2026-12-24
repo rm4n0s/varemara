@@ -100,7 +100,7 @@ TABLE
 set -uo pipefail
 . "$(dirname "$0")/portable.sh"
 # Xcode has LLVM's objdump, but not in the path. Behind the rest, so nothing else changes.
-if ! on_linux && ! command -v llvm-objdump >/dev/null && tool=$(xcrun -f llvm-objdump 2>/dev/null); then
+if ! command -v llvm-objdump >/dev/null && command -v xcrun >/dev/null && tool=$(xcrun -f llvm-objdump 2>/dev/null); then
 	PATH=$PATH:$(dirname "$tool")
 	export PATH
 fi
