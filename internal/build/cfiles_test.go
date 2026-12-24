@@ -256,6 +256,18 @@ func TestFrameworkBuild(t *testing.T) {
 	}
 	_, _, err := buildFiles(t, cc, files("NoSuchFramework"))
 	wantError(t, err, TagCCFailed, "Build->RunCC.CCFailed")
+
+	// The header of a framework, without a file of C: a declaration is compared
+	// with it as with any other header.
+	for _, tt := range []struct{ result, want string }{
+		{"uint64", ""},
+		{"int32", "main.vare:6: "},
+	} {
+		_, diags, err := buildFiles(t, cc, map[string]string{"main.vare": "//vare:link -framework CoreFoundation\n//vare:include <CoreFoundation/CoreFoundation.h>\npackage main\n\n//vare:extern\nfunc CFStringGetTypeID() " + tt.result + "\n\nfunc main() { println(CFStringGetTypeID()) }\n"})
+		if err != nil || len(diags) > 1 || (len(diags) == 1) != (tt.want != "") || !strings.HasPrefix(strings.Join(diags, ""), tt.want) {
+			t.Errorf("the function with the result %s: %q, %v, want %q", tt.result, diags, err, tt.want)
+		}
+	}
 }
 
 // TestPackageLibraries links a library in a directory of the package, which
