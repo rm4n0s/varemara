@@ -84,7 +84,8 @@ int main(void) {
 // TestVariadicPrototype: a function with //vare:variadic is declared with the
 // "..." of C behind its first parameters, in both kinds of C; what a call
 // gives there has its type written out in the plain one, since no prototype
-// converts it. A function without the directive is declared as it stands.
+// converts it. A function without the directive is declared as it stands, but in
+// strict C for one that is known to have a "...".
 // covers: VR-0056
 func TestVariadicPrototype(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.vare")
@@ -92,8 +93,11 @@ func TestVariadicPrototype(t *testing.T) {
 //vare:extern
 func abs(x int32) int32
 
+//vare:extern
+func dprintf(fd int32, format *byte, x int32) int32
+
 //vare:export other
-func other(x int32) int32 { return abs(x) }
+func other(x int32) int32 { return abs(x) + dprintf(x, nil, x) }
 `
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
@@ -108,12 +112,14 @@ func other(x int32) int32 { return abs(x) }
 			"\nint32_t main_number(uint8_t *buf, uint64_t n, uint8_t *format, ...) __asm__(\"snprintf\");\n",
 			"\nint32_t main_float(void *buf, uint64_t n, uint8_t *format, ...) __asm__(\"snprintf\");\n",
 			"\nint32_t main_abs(int32_t x) __asm__(\"abs\");\n",
+			"\nint32_t main_dprintf(int32_t fd, uint8_t *format, int32_t x) __asm__(\"dprintf\");\n",
 			"main_number(buf, UINT64_C(32), long_, (int64_t)(x));",
 		}},
 		{true, []string{
 			"\ndouble sum(uint8_t *kinds, ...);\n",
 			"\nint32_t snprintf(void *buf, uint64_t n, uint8_t *format, ...);\n",
 			"\nint32_t abs(int32_t x);\n",
+			"\nint32_t dprintf(int32_t fd, uint8_t *format, ...);\n",
 		}},
 	} {
 		code := generate(t, path, false, tt.strict)
@@ -135,18 +141,18 @@ func other(x int32) int32 { return abs(x) }
 func TestVariadicCalls(t *testing.T) {
 	needCCs(t)
 	const want = "-10999999788.5|-5000000000|2.50 %lld\n"
+	opts := cgen.Options{}
+	if runtime.GOOS == "darwin" {
+		opts.SymbolPrefix = "_"
+	}
 	for _, strict := range []bool{false, true} {
+		opts.StrictC = strict
 		dir := t.TempDir()
 		source, piece, main := filepath.Join(dir, "a.vare"), filepath.Join(dir, "a.c"), filepath.Join(dir, "main.c")
 		if err := os.WriteFile(source, []byte(variadicSource), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		code := generateAs(t, source, false, cgen.Options{StrictC: strict}, lower.Options{TypedSlices: strict, NoBoundsCheck: true})
-		if runtime.GOOS == "darwin" {
-			// The names of C have a "_" in front in the files of this system,
-			// which the backend does not know yet (step 50.2).
-			code = strings.ReplaceAll(code, `__asm__("`, `__asm__("_`)
-		}
+		code := generateAs(t, source, false, opts, lower.Options{TypedSlices: strict, NoBoundsCheck: true})
 		for file, text := range map[string]string{piece: code, main: variadicMain} {
 			if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 				t.Fatal(err)
@@ -165,6 +171,58 @@ func TestVariadicCalls(t *testing.T) {
 				if err != nil || string(out) != want {
 					t.Errorf("strict %v, %s %s: %v, %q, want %q", strict, cc, level, err, out, want)
 				}
+			}
+		}
+	}
+}
+
+// TestSymbolPrefix: the names that the C gives to the linker itself have in
+// front of them what the object files of the system have there; the names that
+// the C compiler makes of C's own have nothing, and strict C has no others.
+func TestSymbolPrefix(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.vare")
+	const src = `package main
+
+//vare:extern labs
+func abs(x int64) int64
+
+//vare:export twice
+func double(x int64) int64 { return abs(x) + abs(x) }
+`
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"", "_"} {
+		code := generateAs(t, path, false, cgen.Options{SymbolPrefix: prefix}, lower.Options{})
+		for _, want := range []string{
+			"int64_t main_abs(int64_t x) __asm__(\"" + prefix + "labs\");\n",
+			"int64_t main_double(int64_t x) __asm__(\"" + prefix + "twice\");\n",
+		} {
+			if !strings.Contains(code, want) {
+				t.Errorf("the prefix %q: no %q in\n%s", prefix, want, code)
+			}
+		}
+		strict := generateAs(t, path, false, cgen.Options{SymbolPrefix: prefix, StrictC: true}, lower.Options{TypedSlices: true})
+		if !strings.Contains(strict, "\nint64_t labs(int64_t x);\n") || strings.Contains(strict, "__asm__") {
+			t.Errorf("the prefix %q: strict C has another name than labs in\n%s", prefix, strict)
+		}
+
+		// A variable of C; and more names of the address of a variable, and of
+		// the address behind it.
+		data := &lower.Global{Symbol: "data", Type: lower.Int64Type, Names: []string{"start"}, EndNames: []string{"stop"}}
+		limit := &lower.Global{Symbol: "limit", Extern: "limit", Type: lower.Int64Type}
+		var out strings.Builder
+		if err := cgen.Generate(&out, &lower.Program{Globals: []*lower.Global{data, limit}}, cgen.Options{SymbolPrefix: prefix}); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			`extern int64_t limit __asm__("%limit");`,
+			`__asm__(".globl %start\n\t.set %start, %data");`,
+			`__asm__(".globl %stop\n\t.set %stop, %data + 8");`,
+		} {
+			want = strings.ReplaceAll(want, "%", prefix)
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("the prefix %q: no %q in\n%s", prefix, want, out.String())
 			}
 		}
 	}
