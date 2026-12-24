@@ -3,6 +3,7 @@ package build
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -88,13 +89,13 @@ func compileC(cc, mode string, debug, frames bool, work string, files []string) 
 
 // linkFlags returns the flags of every //vare:link directive, in the order
 // of the packages from the last to the first: a library stands behind what
-// uses it. Only -l, -L and -pthread are let through: any other flag could
-// make another program of the rest. A directory of -L that is not absolute
-// is one of the package.
+// uses it. Only -l, -L and -pthread are let through, and "-framework <name>"
+// when frameworks is set: any other flag could make another program of the
+// rest. A directory of -L that is not absolute is one of the package.
 //
 // It fails with the tag LinkFlagRefused for another flag.
-func linkFlags(pkgs []*Package, set *source.Set) ([]string, error) {
-	var flags []string
+func linkFlags(pkgs []*Package, set *source.Set, frameworks bool) ([]string, error) {
+	var flags [][]string // each with its argument, when that is a word of its own
 	seen := map[string]bool{}
 	for i := len(pkgs) - 1; i >= 0; i-- {
 		p := pkgs[i]
@@ -102,18 +103,23 @@ func linkFlags(pkgs []*Package, set *source.Set) ([]string, error) {
 			continue
 		}
 		for _, d := range p.Result.Pkg.LinkDirectives() {
-			for _, flag := range strings.Fields(d.Args) {
-				dir, isDir := strings.CutPrefix(flag, "-L")
-				isLib := strings.HasPrefix(flag, "-l") && len(flag) > 2
-				if flag != "-pthread" && !isLib && (!isDir || dir == "") {
+			words := strings.Fields(d.Args)
+			for len(words) > 0 {
+				flag := words[:1]
+				if flag[0] == frameworkFlag && len(words) > 1 {
+					flag = words[:2]
+				}
+				words = words[len(flag):]
+				if why := refusedLinkFlag(flag, frameworks); why != "" {
 					pos := set.Position(d.Pos)
-					return nil, errors.New(TagLinkFlagRefused, "//vare:link takes -l<library>, -L<directory> and -pthread only", "flag", flag, "file", pos.File, "line", pos.Line)
+					return nil, errors.New(TagLinkFlagRefused, why, "flag", strings.Join(flag, " "), "file", pos.File, "line", pos.Line)
 				}
+				dir, isDir := strings.CutPrefix(flag[0], "-L")
 				if base, ok := sourceDir(p); isDir && ok && !filepath.IsAbs(dir) {
-					flag = "-L" + filepath.Join(base, dir)
+					flag = []string{"-L" + filepath.Join(base, dir)}
 				}
-				if !seen[flag] {
-					seen[flag] = true
+				if key := strings.Join(flag, " "); !seen[key] {
+					seen[key] = true
 					flags = append(flags, flag)
 				}
 			}
@@ -121,9 +127,49 @@ func linkFlags(pkgs []*Package, set *source.Set) ([]string, error) {
 	}
 	// The directories before the libraries that are looked for in them.
 	sort.SliceStable(flags, func(i, j int) bool {
-		return strings.HasPrefix(flags[i], "-L") && !strings.HasPrefix(flags[j], "-L")
+		return strings.HasPrefix(flags[i][0], "-L") && !strings.HasPrefix(flags[j][0], "-L")
 	})
-	return flags, nil
+	return slices.Concat(flags...), nil
+}
+
+// frameworkFlag is the flag for a framework of macOS and iOS, whose name is the
+// next word.
+const frameworkFlag = "-framework"
+
+// refusedLinkFlag says why a flag of a //vare:link directive, with its argument,
+// is not let through to the linker, or returns "".
+func refusedLinkFlag(flag []string, frameworks bool) string {
+	name := flag[0]
+	switch {
+	case name == frameworkFlag && !frameworks:
+		return "//vare:link takes -framework <name> for macOS and iOS only"
+	case name == frameworkFlag && (len(flag) < 2 || !isFrameworkName(flag[1])):
+		return "-framework of //vare:link needs the name of a framework, of letters, digits and _"
+	case name == frameworkFlag, name == "-pthread",
+		len(name) > 2 && (strings.HasPrefix(name, "-l") || strings.HasPrefix(name, "-L")):
+		return ""
+	case frameworks:
+		return "//vare:link takes -l<library>, -L<directory>, -pthread and -framework <name> only"
+	}
+	return "//vare:link takes -l<library>, -L<directory> and -pthread only"
+}
+
+// isFrameworkName reports whether the linker reads the word as the name of a
+// framework and nothing else: behind a comma it takes options (",weak").
+func isFrameworkName(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_'
+	})
+}
+
+// hasFrameworks reports whether the system that a program for the target runs
+// on has frameworks, which macOS and iOS do; host is the system of the compiler,
+// which a target that names none means.
+func hasFrameworks(target, host string) bool {
+	if target != "" {
+		host, _, _ = strings.Cut(target, "/")
+	}
+	return host == "darwin" || host == "ios"
 }
 
 // TagLinkFlagRefused is the tag of the error of a //vare:link directive with

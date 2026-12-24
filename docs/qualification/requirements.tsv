@@ -1340,7 +1340,7 @@ VR-1173	14.2	front	in force	**Files of C.** Every file that ends in `.c` in the 
 VR-1174	14.2	front	in force	A warning in it is no error.
 VR-1175	14.2	front	in force	A `.h` file is for those files and for `//vare:include`.
 VR-1176	14.2	front	in force	A package that is built as one source file has none of them.
-VR-1177	14.2	front	in force	`-l<library>`, `-L<directory>` and `-pthread`, and no others, which are an error of the build (`LinkFlagRefused`).
+VR-1177	14.2	front	in force	`-l<library>`, `-L<directory>` and `-pthread`, for macOS and iOS also `-framework <name>`, and no others, which are an error of the build (`LinkFlagRefused`).
 VR-1178	14.2	front	in force	A directory that is not absolute is one of the package.
 VR-1179	14.3	both	in force	A `.s` file is assembled by the compiler itself, with either backend: a native build links the result itself, and a build through C hands it to the C compiler as an object file.
 VR-1180	14.3	front	in force	One instruction a line with the destination first, labels, directives for data and for sections.

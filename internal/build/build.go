@@ -313,7 +313,7 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return res, err
 	}
-	linkFlags, err := linkFlags(pkgs, res.Set)
+	linkFlags, err := linkFlags(pkgs, res.Set, hasFrameworks(opts.Target, runtime.GOOS))
 	if err != nil {
 		return res, err
 	}

@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -153,7 +154,7 @@ func TestLinkFlags(t *testing.T) {
 	if err != nil || diags.Len() > 0 {
 		t.Fatal(err, diags.List())
 	}
-	got, err := linkFlags(pkgs, set)
+	got, err := linkFlags(pkgs, set, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,6 +162,95 @@ func TestLinkFlags(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Errorf("flags %q, want %q", got, want)
 	}
+}
+
+// TestFrameworks: -framework is a flag with the name behind it, for a system
+// that has frameworks, and an error of the build for another.
+// covers: VR-1177
+func TestFrameworks(t *testing.T) {
+	for _, tt := range []struct {
+		name, args string
+		frameworks bool
+		want       string // the flags
+		refused    string // or the flag that is refused
+	}{
+		{"two, one of them twice", "-framework Security -lm -framework CoreFoundation -framework Security -Llib", true, "-L$DIR/lib -framework Security -lm -framework CoreFoundation", ""},
+		{"another system", "-lm -framework Security", false, "", "-framework Security"},
+		{"no name", "-lm -framework", true, "", "-framework"},
+		{"a flag for a name", "-framework -lm", true, "", "-framework -lm"},
+		{"an option behind the name", "-framework Security,weak", true, "", "-framework Security,weak"},
+		{"a name alone", "Security", true, "", "Security"},
+		{"in one word", "-frameworkSecurity", true, "", "-frameworkSecurity"},
+		{"another flag of the linker", "-F/tmp", true, "", "-F/tmp"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "main.vare", "//vare:link "+tt.args+"\npackage main\n\nfunc main() {}\n")
+			set, diags := source.NewSet(), &source.Diagnostics{}
+			pkgs, err := (&Config{}).LoadProgram(dir, set, diags)
+			if err != nil || diags.Len() > 0 {
+				t.Fatal(err, diags.List())
+			}
+			got, err := linkFlags(pkgs, set, tt.frameworks)
+			if tt.refused != "" {
+				wantError(t, err, TagLinkFlagRefused, "linkFlags.LinkFlagRefused")
+				if appErr, _ := errors.FromError(err); appErr != nil && appErr.Metadata["flag"] != tt.refused {
+					t.Errorf("the flag %q is refused, want %q", appErr.Metadata["flag"], tt.refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.ReplaceAll(tt.want, "$DIR", dir); strings.Join(got, " ") != want {
+				t.Errorf("flags %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestHasFrameworks: macOS and iOS have frameworks, whatever system the compiler
+// runs on.
+func TestHasFrameworks(t *testing.T) {
+	for _, tt := range []struct {
+		target, host string
+		want         bool
+	}{
+		{"", "darwin", true},
+		{"", "linux", false},
+		{"darwin/arm64", "linux", true},
+		{"ios/arm64", "darwin", true},
+		{"linux/amd64", "darwin", false},
+		{TargetFreestanding, "darwin", false},
+	} {
+		if got := hasFrameworks(tt.target, tt.host); got != tt.want {
+			t.Errorf("hasFrameworks(%q, %q) = %v, want %v", tt.target, tt.host, got, tt.want)
+		}
+	}
+}
+
+// TestFrameworkBuild builds a program that names a framework: on a Mac the linker
+// finds the one that is there and not the other; elsewhere the build is refused.
+// covers: VR-1177
+func TestFrameworkBuild(t *testing.T) {
+	needCC(t)
+	files := func(framework string) map[string]string {
+		return map[string]string{
+			"main.vare": "//vare:link -framework " + framework + "\npackage main\n\n//vare:extern\nfunc kind() uint64\n\nfunc main() { println(kind()) }\n",
+			"kind.c":    "#ifdef __APPLE__\n#include <CoreFoundation/CoreFoundation.h>\nunsigned long kind(void) { return CFStringGetTypeID(); }\n#endif\n",
+		}
+	}
+	if runtime.GOOS != "darwin" {
+		_, _, err := buildFiles(t, "", files("CoreFoundation"))
+		wantError(t, err, TagLinkFlagRefused, "Build->linkFlags.LinkFlagRefused")
+		return
+	}
+	cc := hosttest.OpenCC(t, "clang")
+	if _, diags, err := buildFiles(t, cc, files("CoreFoundation")); err != nil || len(diags) > 0 {
+		t.Errorf("%v %v", diags, err)
+	}
+	_, _, err := buildFiles(t, cc, files("NoSuchFramework"))
+	wantError(t, err, TagCCFailed, "Build->RunCC.CCFailed")
 }
 
 // TestGlueFile reads the glue file of a package.
