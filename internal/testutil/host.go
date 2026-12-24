@@ -157,6 +157,12 @@ func sanitizerEnv() []string {
 	return []string{"ASAN_OPTIONS=abort_on_error=0", "UBSAN_OPTIONS=abort_on_error=0", "TSAN_OPTIONS=abort_on_error=0"}
 }
 
+// ReportHangs is what a test says when a program with a mistake that a sanitizer
+// reports was ended for its time (TimedOut). The mistake is there and the program
+// waits in the report: the sanitizer asks a tool for the names of the functions,
+// on a Mac atos, which hangs for every program when the service behind it does.
+const ReportHangs = "the program was ended for its time inside the report of the sanitizer, which asks a tool of this machine for the names of functions (llvm-symbolizer or addr2line, on a Mac atos); when that tool hangs for every program, it is the machine and not the test"
+
 // hasRuntime reports whether the runtime in library, the files of std, has a
 // layer for the system goos on the processor goarch: the files without a system in
 // their names are written for Linux, and another system has files of its own (SPEC

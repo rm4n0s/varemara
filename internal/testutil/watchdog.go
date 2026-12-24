@@ -328,7 +328,11 @@ var (
 // stacks are the same together, from gdb, or from eu-stack when gdb is not
 // installed; "" when neither is, or when none of them may attach.
 func stacks(pid int) string {
-	ctx, stop := context.WithTimeout(context.Background(), gdbTime)
+	limit := gdbTime
+	if onMac {
+		limit = sampleTime
+	}
+	ctx, stop := context.WithTimeout(context.Background(), limit)
 	defer stop()
 	var out []byte
 	var err error

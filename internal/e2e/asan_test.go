@@ -317,9 +317,12 @@ func TestReportedFile(t *testing.T) {
 	if out, err := testutil.Timed(t, 60, cc, "-g", "-fsanitize=address", "-o", program, src).CombinedOutput(); err != nil {
 		t.Skipf("%s has no address sanitizer here: %v\n%s", cc, err, out)
 	}
-	cmd := testutil.Timed(t, 60, program)
+	cmd := testutil.Timed(t, 30, program)
 	cmd.Env = append(os.Environ(), testutil.AsanLeaks())
 	out, err := cmd.CombinedOutput()
+	if testutil.TimedOut(cmd.ProcessState) {
+		t.Fatalf("%s:\n%s", testutil.ReportHangs, out)
+	}
 	if want := reportedFile("58.2-arena/main.vare") + ":7"; err == nil || !strings.Contains(string(out), want) {
 		t.Errorf("the program ends with %v, and the report has no %q:\n%s", err, want, out)
 	}

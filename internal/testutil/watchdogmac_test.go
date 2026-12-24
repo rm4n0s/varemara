@@ -1,9 +1,13 @@
 package testutil
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseProcesses(t *testing.T) {
@@ -84,5 +88,40 @@ Total number in stack (recursive counted multiple, when >=5):
 	}
 	if got := sampleBlocks("nothing"); got != nil {
 		t.Errorf("a report without a call graph has the stacks %q", got)
+	}
+}
+
+// TestMacStacks: what the report of a hung program says for each way that sample
+// ends, with a script in the place of sample, so that every system runs it.
+func TestMacStacks(t *testing.T) {
+	const graph = `for a; do file="$a"; done; printf 'Call graph:\n    8 Thread_1\n    + 8 main_Hang  (in tests) + 16  [0x1]\n\nTotal\n' > "$file"`
+	for _, tt := range []struct {
+		name, script string
+		limit        time.Duration
+		want         string
+	}{
+		{"answers", graph, time.Minute, "1 thread(s) with this stack:\n    main_Hang  (in tests)\n"},
+		{"refuses", "echo no such process; exit 1", time.Minute, "could not be read: exit status 1)\nno such process\n"},
+		// The sleep stays behind the script and holds its output open.
+		{"hangs", "sleep 20; exit 0", 500 * time.Millisecond, "sample did not answer in time"},
+		{"writes no file", "exit 0", time.Minute, "could not be read: open "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "sample"), []byte("#!/bin/sh\n"+tt.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			ctx, stop := context.WithTimeout(t.Context(), tt.limit)
+			defer stop()
+			start := time.Now()
+			got := macStacks(ctx, 7)
+			if !strings.Contains(got, tt.want) {
+				t.Errorf("no %q in\n%s", tt.want, got)
+			}
+			if took := time.Since(start); took > 15*time.Second {
+				t.Errorf("took %v", took)
+			}
+		})
 	}
 }
