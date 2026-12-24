@@ -84,6 +84,7 @@ var numbersOfDarwin = map[string]string{
 	"ENETUNREACH":         "51",
 	"ENOSYS":              "78",
 	"ENOTCONN":            "57",
+	"ENOTSUP":             "45",
 	"ENOTEMPTY":           "66",
 	"EOPNOTSUPP":          "102",
 	"EPROTONOSUPPORT":     "43",
