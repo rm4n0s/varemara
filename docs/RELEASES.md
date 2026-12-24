@@ -117,6 +117,19 @@ Translation validation, SPEC §22.4 and §22.5 (milestone M30): a second program
 - **`varemara version` prints `0.12.0`.**
 - A type larger than 2^50 bytes is an error. The size of `[1 << 62]int` wrapped around to 0, so `new` gave a block without room for it and said that it went well.
 - The C of a release with `-checked` is one file, also with functions of the packages under `std/crypto`.
+- `html/template` refuses more than 500 nodes inside one another, over all the templates that call each other, with an error; six templates of 500 nested `{{if}}` each ended the stack.
+- A page that comes from another server cannot send a program to `varemara play` any more: the answer is 403.
+- `varemara fmt` leaves a file as it is when the text that it would write does not parse.
+
+**What was wrong**
+
+The code of the compiler, the library and the tools was reviewed for this release. These are the repairs that a program or its author can have met:
+
+- **Wrong results.** Through gcc 16.2 with the optimizer, a program that compared the same two floats twice took another way when one of them was a NaN. The constant `-9223372036854775808 / -1` was the least integer again. A constant that a function reads could change the order in which the variables of a package get their values. `{{continue}}` in the `{{else}}` of a `range` of a template went on behind the inner range and not with the next element of the outer one.
+- **Memory.** The errors that a literal holds were not given back when a `try` left it unfinished, nor some that a `return`, a deferred call or a package variable only looked at. A response of HTTP/2 could point into a connection that had been given back, and a `Close` of a statement of `database/sql` could take it from a `Tx.Stmt` in another thread.
+- **Deep values.** `fmt` prints a value of 10000 levels, the deepest that `encoding/json` reads, in every kind of build; it ended the stack at about 4000. `text/tabwriter` formats lines of 50000 cells.
+- **Files and signals.** `http.FS` and `http.Dir` lost the last files of a directory that is read in pieces, and `os.ReadDir` and `os.RemoveAll` passed over a file with the number 0. A signal that came just before `signal.Stop` could be lost, and one that came while another program was started ran the handler of this one in it. `Shutdown` of an HTTP/2 server could wait for a connection that had just begun.
+- **The commands.** `varemara build -o out` removed an empty directory `out`. A build did not notice that the program had got a directory `vendor`, and `mod vendor` removed the old one before the new one was whole. `varemara prof` was an unknown command. A signal left files of a build among the temporary files. The language server ended at a file that stops in the middle of a declaration, and a rename could change what other names mean.
 
 ## 0.11.2 (2026-12-24)
 
