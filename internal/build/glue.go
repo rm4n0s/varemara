@@ -134,9 +134,10 @@ var cNumbers = map[types.BasicKind]string{
 // added to diags. With keep, a directory, the files are written there too.
 //
 // The files are compiled as gnu11: a header of the system shows what
-// belongs to POSIX only then. It fails with the tag GlueWriteFailed, and
-// with CCFailed when the C compiler fails and says nothing about the file.
-func buildGlue(cc, mode string, system []string, work, keep string, pkgs []*Package, diags *source.Diagnostics) ([]string, error) {
+// belongs to POSIX only then. The flags more are those of the build for every
+// file of C. It fails with the tag GlueWriteFailed, and with CCFailed when the C
+// compiler fails and says nothing about the file.
+func buildGlue(cc, mode string, more []string, work, keep string, pkgs []*Package, diags *source.Diagnostics) ([]string, error) {
 	var objects []string
 	var limit []string // clang stops after 20 errors by itself
 	for _, p := range pkgs {
@@ -166,7 +167,7 @@ func buildGlue(cc, mode string, system []string, work, keep string, pkgs []*Pack
 		}
 		args = append(args, limit...)
 		object := filepath.Join(work, base+".o")
-		args = append(append(append(args, system...), sanitizers(cc, mode)...), "-c", "-o", object, file)
+		args = append(append(append(args, more...), sanitizers(cc, mode)...), "-c", "-o", object, file)
 		cmd := exec.Command(cc, args...)
 		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		output, err := cmd.CombinedOutput()

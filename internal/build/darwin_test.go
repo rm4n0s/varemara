@@ -1,8 +1,11 @@
 package build
 
 import (
+	"bytes"
+	"debug/dwarf"
 	"debug/macho"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -68,6 +71,15 @@ func TestMinOSRefused(t *testing.T) {
 	}
 }
 
+// twiceProgram is a program with a header and a file of C, by the names of its
+// files.
+var twiceProgram = map[string]string{
+	"vare.mod":  "module example.com/m\n",
+	"main.vare": "//vare:include \"twice.h\"\npackage main\n\n//vare:extern\nfunc twice(n int32) int32\n\nfunc main() { println(twice(21)) }\n",
+	"twice.h":   "int twice(int n);\n",
+	"twice.c":   "#include \"twice.h\"\nint twice(int n) { return 2 * n; }\n",
+}
+
 // TestMinOS builds a program with a header, a file of C and a check of the
 // processor on a Mac: the C compiler is told the oldest macOS each time that it
 // compiles or links, and the program has it, whatever the environment says.
@@ -76,12 +88,7 @@ func TestMinOS(t *testing.T) {
 		t.Skipf("the test reads a program for macOS, and this machine is %s", runtime.GOOS)
 	}
 	t.Setenv("MACOSX_DEPLOYMENT_TARGET", "13.1")
-	dir := writeTree(t, map[string]string{
-		"vare.mod":  "module example.com/m\n",
-		"main.vare": "//vare:include \"twice.h\"\npackage main\n\n//vare:extern\nfunc twice(n int32) int32\n\nfunc main() { println(twice(21)) }\n",
-		"twice.h":   "int twice(int n);\n",
-		"twice.c":   "#include \"twice.h\"\nint twice(int n) { return 2 * n; }\n",
-	})
+	dir := writeTree(t, twiceProgram)
 	for _, tt := range []struct {
 		name    string
 		opts    Options
@@ -110,8 +117,8 @@ func TestMinOS(t *testing.T) {
 			}
 			for _, line := range commands() {
 				words := strings.Fields(line)
-				if strings.Contains(line, "varemara-probe-") || strings.Contains(line, " -E ") {
-					continue // a question about a flag
+				if strings.Contains(line, "varemara-probe-") || strings.Contains(line, " -E ") || strings.HasPrefix(line, "-print-prog-name=") {
+					continue // a question
 				}
 				compiled++
 				if n := strings.Count(line, minOSFlag); n != 1 || !slices.Contains(words, flag) {
@@ -123,6 +130,125 @@ func TestMinOS(t *testing.T) {
 			}
 			if got := minimumOS(t, opts.Output); got != tt.version {
 				t.Errorf("the program is for macOS %s and later, want %s", got, tt.version)
+			}
+		})
+	}
+}
+
+// TestSameBytesC builds a program with a header and a file of C in two
+// directories, with debug information and without: it is the same bytes (SPEC
+// §22.12). On a Mac the debug information is beside it, for all of its C. The
+// sanitizers are left out: clang writes the name of the file that it compiles,
+// which is one of a work directory, into what the address sanitizer reads.
+func TestSameBytesC(t *testing.T) {
+	needCC(t)
+	cc := "" // the one of the machine
+	if runtime.GOOS == "darwin" {
+		cc = hosttest.OpenCC(t, "clang")
+	}
+	for _, tt := range []struct {
+		name string
+		opts Options
+	}{
+		{"debug", Options{Debug: true}},
+		{"no debug", Options{}},
+		{"release", Options{Release: true, Debug: true}},
+		{"strict C", Options{StrictC: true, Debug: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var programs [][]byte
+			for _, below := range []string{"a", filepath.Join("x", "y", "a")} {
+				dir := filepath.Join(t.TempDir(), below)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for name, text := range twiceProgram {
+					write(t, dir, name, text)
+				}
+				t.Chdir(dir)
+				opts := tt.opts
+				opts.Output, opts.CC, opts.Backend = filepath.Join(t.TempDir(), "program"), cc, BackendC
+				if res, err := Build(opts); err != nil || res.Diags.Len() > 0 {
+					t.Fatalf("%v %v", res.Diags, err)
+				}
+				data, err := os.ReadFile(opts.Output)
+				if err != nil {
+					t.Fatal(err)
+				}
+				programs = append(programs, data)
+				if runtime.GOOS == "darwin" {
+					checkSymbols(t, opts.Output, opts.Debug)
+				}
+			}
+			if !bytes.Equal(programs[0], programs[1]) {
+				t.Error("the same program in two directories is not the same bytes")
+			}
+		})
+	}
+}
+
+// checkSymbols looks at the debug information beside a program for macOS: with
+// debug it has the program and its file of C, and otherwise there is none.
+func checkSymbols(t *testing.T, program string, debug bool) {
+	t.Helper()
+	file := filepath.Join(program+".dSYM", "Contents", "Resources", "DWARF", filepath.Base(program))
+	if !debug {
+		if _, err := os.Stat(program + ".dSYM"); !os.IsNotExist(err) {
+			t.Errorf("there is debug information without -debug (%v)", err)
+		}
+		return
+	}
+	f, err := macho.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := f.DWARF()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var units []string
+	for r := info.Reader(); ; r.SkipChildren() {
+		entry, err := r.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry == nil {
+			break
+		}
+		if name, ok := entry.Val(dwarf.AttrName).(string); ok && entry.Tag == dwarf.TagCompileUnit {
+			units = append(units, filepath.Base(name))
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"program.c", "twice.c"} {
+		if !slices.Contains(units, want) {
+			t.Errorf("the debug information is of %v, and not of %s", units, want)
+		}
+	}
+}
+
+// TestSymbolsFailed: the debug information of a program cannot be put together, with a C compiler that names no dsymutil and with one that names a
+// tool which fails.
+func TestSymbolsFailed(t *testing.T) {
+	dir := t.TempDir()
+	script := func(name, text string) string {
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+text+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for _, tt := range []struct{ name, answer, output string }{
+		{"no answer", "exit 1", ""},
+		{"a tool that fails", "echo '" + script("tool", "echo no symbols; exit 1") + "'", "no symbols\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cc := script("cc", tt.answer)
+			err := bundleSymbols(cc, dir, filepath.Join(dir, "program"))
+			if meta := wantError(t, err, TagSymbolsFailed, "bundleSymbols.SymbolsFailed"); tt.output != "" && meta["output"] != tt.output {
+				t.Errorf("metadata %v, want the output %q", meta, tt.output)
 			}
 		})
 	}

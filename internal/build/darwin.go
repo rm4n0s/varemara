@@ -1,7 +1,10 @@
 package build
 
 import (
+	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -57,6 +60,50 @@ func systemFlags(target, host, asked string) ([]string, error) {
 	}
 	return []string{minOSFlag + asked}, nil
 }
+
+// sameBytesFlags returns the flags with which the linker of macOS writes the same
+// program each time (SPEC §22.12). Without -reproducible the identifier of the
+// program depends on the name of the file and on the object files, and the
+// program has the times of those; -oso_prefix takes the directory work off their
+// names, which a program with debug information has.
+func sameBytesFlags(work string) []string {
+	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator)}
+}
+
+// hasLines reports whether the C compiler writes debug information with the
+// flags: all of it (-g), or the lines for the reports of a sanitizer (-g1).
+func hasLines(flags []string) bool {
+	return slices.Contains(flags, "-g") || slices.Contains(flags, "-g1")
+}
+
+// namedObject returns the object file in work for the file of C src, and false
+// when src is something else. A program for macOS with debug information has the
+// names of its object files, and clang draws them by chance when it compiles and
+// links in one command.
+func namedObject(work, src string) (string, bool) {
+	name, isC := strings.CutSuffix(filepath.Base(src), ".c")
+	return filepath.Join(work, name+".o"), isC
+}
+
+// bundleSymbols writes the debug information of a program for macOS into the
+// directory <program>.dSYM, where lldb and the sanitizers look for it: the linker
+// leaves it in the object files, in work. clang runs dsymutil by itself only when
+// it compiles and links in one command. It fails with the tag SymbolsFailed.
+func bundleSymbols(cc, work, program string) error {
+	tool, err := exec.Command(cc, "-print-prog-name=dsymutil").Output()
+	if err != nil {
+		return errors.NewErr(TagSymbolsFailed, err).SetMetadata("cc", cc)
+	}
+	name := strings.TrimSpace(string(tool))
+	if output, err := exec.Command(name, "-oso-prepend-path", work, program).CombinedOutput(); err != nil {
+		return errors.NewErr(TagSymbolsFailed, err).SetMetadata("dsymutil", name, "output", string(output))
+	}
+	return nil
+}
+
+// TagSymbolsFailed is the tag of the error of Build when the debug information of
+// a program for macOS cannot be put together beside it.
+const TagSymbolsFailed = "SymbolsFailed"
 
 // TagMinOSRefused is the tag of the error of Build for a -min-os that is no
 // version of macOS from 12 on, or that stands with another target.
