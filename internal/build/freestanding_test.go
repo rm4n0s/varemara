@@ -140,16 +140,20 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 	}
 	for _, b := range builds {
 		t.Run(b.name, func(t *testing.T) {
-			twin := ""
+			twin, commands := "", func() []string { return nil }
 			if b.opts.CC != "" {
 				if _, err := exec.LookPath(b.opts.CC); err != nil {
 					t.Skip(b.opts.CC + " is not installed")
 				}
 				b.opts.CC, twin = hosttest.TwinCC(t, b.opts.CC)
+				b.opts.CC, commands = loggingCC(t, b.opts.CC)
 			}
 			object := filepath.Join(t.TempDir(), "kernel.o")
 			b.opts.Dir, b.opts.Output, b.opts.Target = dir, object, TargetFreestanding
 			res, err := Build(b.opts)
+			if list := commands(); err != nil && len(list) > 0 && stoppedJoining(list) {
+				hosttest.LinuxAMD64(t, joiner)
+			}
 			if err != nil || res.Diags.Len() > 0 {
 				t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
 			}

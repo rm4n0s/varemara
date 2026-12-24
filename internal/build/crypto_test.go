@@ -59,6 +59,16 @@ func loggingCC(t *testing.T, cc string) (string, func() []string) {
 	}
 }
 
+// joiner names what stoppedJoining misses.
+const joiner = "the linker that joins the two object files, which were compiled,"
+
+// stoppedJoining reports whether the last command of a build that failed is the one
+// that joins two object files for Linux, on a machine without a linker for them:
+// everything was compiled by then.
+func stoppedJoining(list []string) bool {
+	return !hosttest.RunsLinuxAMD64() && slices.Contains(strings.Fields(list[len(list)-1]), "-r")
+}
+
 // compiles returns the command of the list that compiles the file of C with
 // the base name given, or "".
 func compiles(list []string, file string) string {
@@ -188,7 +198,7 @@ func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }
 	script, commands := loggingCC(t, hosttest.ObjectCC(t, cc))
 	res, err := Build(Options{Dir: dir, Output: object, CC: script, Backend: BackendC, Release: true, Target: TargetFreestanding})
 	list := commands()
-	joining := !hosttest.RunsLinuxAMD64() && strings.Contains(" "+list[len(list)-1]+" ", " -r ")
+	joining := stoppedJoining(list)
 	if err != nil && !joining {
 		t.Fatal(err)
 	}
@@ -202,7 +212,7 @@ func kmain(v int32) int32 { return int32(subtle.ConstantTimeEq(v, 5)) }
 		}
 	}
 	if err != nil {
-		hosttest.LinuxAMD64(t, "the linker that joins the two object files, which were compiled,")
+		hosttest.LinuxAMD64(t, joiner)
 	}
 	file, err := elf.Open(object)
 	if err != nil {
