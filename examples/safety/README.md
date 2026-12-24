@@ -32,7 +32,7 @@ varemara test -covermode mcdc examples/safety/control
 
   | Backend | What `varemara stack` says of `kmain` | `-stack-limit` |
   |---|---|---|
-  | native | 6040 | 6144 |
+  | native | 6072 | 6144 |
   | C, gcc 16.2.1 | 9016 | 9216 |
 
   The command is `varemara stack -target freestanding/amd64 -checked -backend native examples/safety`, or with `-backend c -cc gcc`. The limit is the number rounded up to the next 1024. Another version of the C compiler has other frames, and with them another number. The stack that `boot_amd64.s` sets aside has 16384 bytes.
