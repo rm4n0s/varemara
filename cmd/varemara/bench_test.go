@@ -53,11 +53,14 @@ func TestGenBench(t *testing.T) {
 
 // TestTimings has the stages of each build, in their order.
 func TestTimings(t *testing.T) {
+	free := t.TempDir()
+	putFiles(t, free, map[string]string{"main.vare": freeProgram})
 	tests := []struct {
 		name   string
 		args   []string
 		stages []string
 	}{
+		{"freestanding", []string{"-target", build.TargetFreestanding, "-entry", "vr_os_panic"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"c", []string{"-backend", "c"}, []string{"parse", "check", "routes", "lower", "write C", "compile C", "total"}},
 		{"native", []string{"-backend", "native", "-no-cache"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"native, not in the cache", []string{"-backend", "native"}, []string{"cache", "parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
@@ -75,7 +78,11 @@ func TestTimings(t *testing.T) {
 			}
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"build", "-timings", "-o", filepath.Join(t.TempDir(), "app")}, tt.args...)
-			if code := run(append(args, buildData+"app"), &stdout, &stderr); code != exitOK {
+			dir := buildData + "app"
+			if tt.name == "freestanding" {
+				dir = free
+			}
+			if code := run(append(args, dir), &stdout, &stderr); code != exitOK {
 				t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
 			}
 			lines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")

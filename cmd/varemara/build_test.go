@@ -199,14 +199,16 @@ func TestDebugFlags(t *testing.T) {
 	}
 }
 
+// freeProgram is a freestanding program, which the native backend builds on
+// every machine.
+const freeProgram = "package main\n\n//vare:export vr_os_panic\nfunc onPanic(msg *byte, n uintptr) {\n\tfor {\n\t}\n}\n"
+
 // TestBuildDebugSections builds with the command: the program has the sections of a debugger by default, and none with -no-debug.
 // The freestanding program is built on every machine.
 // covers: VR-1410
 func TestBuildDebugSections(t *testing.T) {
 	free := t.TempDir()
-	if err := os.WriteFile(filepath.Join(free, "main.vare"), []byte("package main\n\n//vare:export vr_os_panic\nfunc onPanic(msg *byte, n uintptr) {\n\tfor {\n\t}\n}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	putFiles(t, free, map[string]string{"main.vare": freeProgram})
 	programs := []struct {
 		name string
 		args []string

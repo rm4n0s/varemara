@@ -12,9 +12,13 @@ import (
 	"testing"
 )
 
+// debugMain is the function main of the program of debugModule.
+const debugMain = "package main\n\nimport \"mod/text\"\n\nfunc main() {\n\tprintln(text.Width(40))\n\tprintln(text.Width(4))\n}\n"
+
 // debugModule writes the module mod with a program of two packages, in the
-// directory dir, and returns the directory of its program.
-func debugModule(t *testing.T, dir string) string {
+// directory dir, and returns the directory of its program, whose file is
+// main.
+func debugModule(t *testing.T, dir, main string) string {
 	t.Helper()
 	app := filepath.Join(dir, "app")
 	if err := os.MkdirAll(filepath.Join(dir, "text"), 0o700); err != nil {
@@ -25,7 +29,7 @@ func debugModule(t *testing.T, dir string) string {
 	}
 	write(t, dir, ModFile, "module mod\n")
 	write(t, filepath.Join(dir, "text"), "text.vare", "package text\n\nfunc Width(n int) int {\n\tif n > 10 {\n\t\treturn 10\n\t}\n\treturn n * 2\n}\n")
-	write(t, app, "main.vare", "package main\n\nimport \"mod/text\"\n\nfunc main() {\n\tprintln(text.Width(40))\n\tprintln(text.Width(4))\n}\n")
+	write(t, app, "main.vare", main)
 	return app
 }
 
@@ -47,15 +51,31 @@ func debugSections(t *testing.T, program []byte) []string {
 
 // TestDebug builds a program with and without debug information: the sections
 // are only there when asked for, name the files by their place in the module, and the same
-// program is the same bytes wherever the module is.
+// program is the same bytes wherever the module is. The freestanding program is
+// built on every machine.
 func TestDebug(t *testing.T) {
-	nativeOnly(t)
-	app := debugModule(t, t.TempDir())
-	plain, _ := cachedBuild(t, Options{Dir: app})
+	t.Run("hosted", func(t *testing.T) {
+		nativeOnly(t)
+		debugProgram(t, debugMain, "std/runtime/start_hosted.vare", Options{})
+	})
+	t.Run("freestanding", func(t *testing.T) {
+		main := strings.Replace(freeHook, "main\n", "main\n\nimport \"mod/text\"\n", 1) + "\n//vare:export\nfunc kmain(n int) int { return text.Width(n) }\n"
+		debugProgram(t, main, "", Options{Target: TargetFreestanding, Entry: "kmain"})
+	})
+}
+
+// debugProgram builds the program of debugModule with the options, with and
+// without debug information, and checks what the information says. Its table of
+// lines has the file of the runtime given, when there is one.
+func debugProgram(t *testing.T, main, runtimeFile string, opts Options) {
+	t.Helper()
+	opts.Dir = debugModule(t, t.TempDir(), main)
+	plain, _ := cachedBuild(t, opts)
 	if got := debugSections(t, plain); len(got) > 0 {
 		t.Errorf("a build without debug information has %v", got)
 	}
-	debug, _ := cachedBuild(t, Options{Dir: app, Debug: true})
+	opts.Debug = true
+	debug, _ := cachedBuild(t, opts)
 	want := []string{".debug_abbrev", ".debug_info", ".debug_line", ".debug_frame"}
 	if got := debugSections(t, debug); !slices.Equal(got, want) {
 		t.Errorf("sections %v, want %v", got, want)
@@ -96,8 +116,8 @@ func TestDebug(t *testing.T) {
 			files[f.Name] = true
 		}
 	}
-	for _, name := range []string{"app/main.vare", "text/text.vare", "std/runtime/start_hosted.vare"} {
-		if !files[name] {
+	for _, name := range []string{"app/main.vare", "text/text.vare", runtimeFile} {
+		if name != "" && !files[name] {
 			t.Errorf("the table of lines has no file %s: %v", name, files)
 		}
 	}
@@ -143,8 +163,8 @@ func TestDebug(t *testing.T) {
 
 	// The same module somewhere else gives the same bytes; the cache is the
 	// same too, and it keeps the program with debug information apart.
-	other := debugModule(t, filepath.Join(t.TempDir(), "deeper", "still"))
-	again, _ := cachedBuild(t, Options{Dir: other, Debug: true})
+	opts.Dir = debugModule(t, filepath.Join(t.TempDir(), "deeper", "still"), main)
+	again, _ := cachedBuild(t, opts)
 	if !bytes.Equal(debug, again) {
 		t.Error("the same module in another directory gives another program")
 	}
@@ -154,7 +174,7 @@ func TestDebug(t *testing.T) {
 // without are two entries of the cache.
 func TestDebugCache(t *testing.T) {
 	nativeOnly(t)
-	app := debugModule(t, t.TempDir())
+	app := debugModule(t, t.TempDir(), debugMain)
 	cache := t.TempDir()
 	var first [2][]byte
 	for i, debug := range []bool{false, true} {
