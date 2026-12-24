@@ -1731,7 +1731,7 @@ VR-1564	16.5	c	in force	a function that runs before `main` and ends the program 
 VR-1565	16.5	c	in force	`cpuid` and `xgetbv` stand in the prelude of a program that has the package `cpu`;
 VR-1566	16.5	c	in force	on arm64 the answer comes from `getauxval`.
 VR-1567	16.5	c	in force	A program that starts threads (§12) is built from two C files.
-VR-1568	16.5	c	in force	it includes `<pthread.h>`, starts a thread, and tells the runtime the sizes of a mutex and of a condition variable.
+VR-1568	16.5	c	in force	it includes `<pthread.h>`, starts a thread, whose stack has room for 8 MB at least, as in a build without C, and tells the runtime the sizes of a mutex and of a condition variable.
 VR-1569	16.5	c	in force	The file of the program has the function that a new thread starts in, `vr_thread_main`, which calls `runtime.threadMain` with a zero context as `main` calls `runtime.rt0`.
 VR-1570	16.5	c	in force	Every program is built with `-pthread`.
 VR-1571	16.5	c	in force	`-keep` keeps both files.

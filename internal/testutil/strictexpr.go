@@ -137,6 +137,8 @@ var cNames = map[string]*cType{
 
 	"pthread_attr_init":           {kind: cFunction, elem: int32Type, params: []*cType{pointerType}},
 	"pthread_attr_setdetachstate": {kind: cFunction, elem: int32Type, params: []*cType{pointerType, int32Type}},
+	"pthread_attr_getstacksize":   {kind: cFunction, elem: int32Type, params: []*cType{pointerType, pointerType}},
+	"pthread_attr_setstacksize":   {kind: cFunction, elem: int32Type, params: []*cType{pointerType, uint64Type}},
 	"pthread_attr_destroy":        {kind: cFunction, elem: int32Type, params: []*cType{pointerType}},
 	"pthread_create":              {kind: cFunction, elem: int32Type, params: []*cType{pointerType, pointerType, pointerType, pointerType}},
 }
