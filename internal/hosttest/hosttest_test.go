@@ -97,5 +97,12 @@ func TestTimed(t *testing.T) {
 		if err := timed(t.Context(), tool, 1, "sleep", []string{"30"}).Run(); err == nil || time.Since(start) > 20*time.Second {
 			t.Errorf("%s: a program that sleeps 30 seconds ends with %v after %v", tool, err, time.Since(start))
 		}
+
+		// What a program leaves behind holds its output open, and is not waited for.
+		start = time.Now()
+		out, err = timed(t.Context(), tool, 20, "sh", []string{"-c", "sleep 25 & echo left"}).Output()
+		if !stderrors.Is(err, exec.ErrWaitDelay) || string(out) != "left\n" || time.Since(start) > 15*time.Second {
+			t.Errorf("%s: a program that leaves another one behind ends with %q, %v after %v", tool, out, err, time.Since(start))
+		}
 	}
 }
