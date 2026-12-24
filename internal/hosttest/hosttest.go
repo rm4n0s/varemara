@@ -134,6 +134,32 @@ func SetOpenCC(t testing.TB) {
 	t.Setenv("CC", OpenCC(t, "clang"))
 }
 
+// ObjectCC returns the C compiler cc for a test that builds a freestanding
+// program into an object file for x86-64 and need not run it. On another
+// machine than Linux on x86-64 clang is told the target, since it writes
+// objects for every one; gcc writes them for one, so the test is skipped.
+func ObjectCC(t testing.TB, cc string) string {
+	t.Helper()
+	if RunsLinuxAMD64() {
+		return cc
+	}
+	if why := MissingCC(cc); why != "" {
+		t.Skip(why)
+	}
+	if cc != "clang" {
+		t.Skipf("the %s of this machine writes object files for %s on %s, and the program is for x86-64", cc, runtime.GOOS, runtime.GOARCH)
+	}
+	path, err := exec.LookPath(cc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), cc)
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec '"+path+"' --target=x86_64-unknown-linux-gnu \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
 // MissingCC says why the C compiler cc cannot be used under that name, or
 // returns "": it is not installed, or it is a gcc that is clang, as on a Mac.
 func MissingCC(cc string) string {
