@@ -68,6 +68,15 @@ func more() []*lower.Func {
 		funcs = append(funcs, f, caller.Func)
 	}
 
+	m = listed.New("shifts_by_one")
+	for _, elem := range []lower.Type{listed.Int(true, 16), listed.Int(false, 64)} {
+		x := m.Local(listed.Vec(elem, 16))
+		for _, op := range []lower.Op{lower.Shl, lower.Shr} {
+			m.Set(x, &lower.VecShift{Op: op, X: listed.Get(x), Count: listed.Num(lower.UintType, 1), Wide: true})
+		}
+	}
+	funcs = append(funcs, m.Func)
+
 	// A frame at a multiple of 32, with one argument on the stack, whose place has to be larger then.
 	f := &lower.Func{Symbol: "takes_9", Name: "main.takes_9"}
 	caller := listed.New("aligned_calls")

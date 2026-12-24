@@ -3,6 +3,7 @@ package arm64
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"math/bits"
 	"math/rand/v2"
@@ -330,6 +331,8 @@ func TestMovI(t *testing.T) {
 		0: 1, 1: 1, -1: 1, 0xffff: 1, 0x10000: 1, 0x10001: 1, 0x12345: 2, -2: 1, -65536: 1, -65537: 1, 0x12345678: 2, 0x5555555555555555: 1,
 		0xffffffff: 1, 0xfffffffe: 1, 0xffff1234: 1, 0x7fffffffffffffff: 1, -1 << 63: 1, 0x123400000000: 1, 0x1234_0000_5678: 2,
 		0x1234_5678_9abc: 3, 0x1234_5678_9abc_def0: 4, -0x1234_5678: 2, -0x1234_5678_9abc: 3, 0x1234_ffff_ffff_5678: 2, 0x1234_ffff_0000_5678: 3,
+		0x1234_0000_0000_ffff: 2, 0x1234_0000_ffff_0000: 2, // two pieces of zeros and one of ones
+		0x1234_5678_ffff_1abc: 3,
 	}
 	check := func(v int64, want int) {
 		t.Helper()
@@ -456,6 +459,8 @@ func TestLabels(t *testing.T) {
 		{"Cbz", 19, func(b *Buf, l Label) { b.Cbz(W64, X3, false, l) }, 0xb4000003, 5},
 		{"Cbnz", 19, func(b *Buf, l Label) { b.Cbz(W32, X3, true, l) }, 0x35000003, 5},
 		{"tbz", 14, func(b *Buf, l Label) { _ = b.Encode("tbz", GP{X3, W64}, Imm(33), l) }, 0xb6080003, 5},
+		{"tbz of an even bit", 14, func(b *Buf, l Label) { _ = b.Encode("tbz", GP{X3, W64}, Imm(32), l) }, 0xb6000003, 5},
+		{"adr", 19, func(b *Buf, l Label) { _ = b.Encode("adr", GP{X3, W64}, l) }, 0x10000003, 5},
 	}
 	for _, k := range kinds {
 		t.Run(k.name, func(t *testing.T) {
@@ -527,6 +532,21 @@ func TestLabels(t *testing.T) {
 	b.Bind(l)
 	if err := b.FinishLabels(); err == nil {
 		t.Error("a jump goes to a place that is no instruction")
+	}
+
+	// The address of such data is one that adr gives.
+	b.Reset()
+	l = b.NewLabel()
+	if err := b.Encode("adr", GP{X3, W64}, l); err != nil {
+		t.Fatal(err)
+	}
+	b.Code = append(b.Code, 0)
+	b.Bind(l)
+	if err := b.FinishLabels(); err != nil {
+		t.Fatal(err)
+	}
+	if got := binary.LittleEndian.Uint32(b.Code); got != 0x30000023 {
+		t.Errorf("adr of a place 5 bytes behind it: got %08x, want 30000023", got)
 	}
 }
 
@@ -625,6 +645,12 @@ func TestErrors(t *testing.T) {
 		{in("stp", x(X1), w(X2), MemB(X2, 0)), 1, "takes no register of 32 bits here"},
 		{in("stp", x(X1), x(X2), MemB(X3, 512)), 2, "a multiple of 8 from -512 to 504"},
 		{in("stp", x(X1), x(X2), MemB(X3, 4)), 2, "a multiple of 8"},
+		// The first symbol of a file has the number 0.
+		{in("ldr", x(X1), Mem{Base: X2, Index: X3, Sym: 0}), 1, "not both"},
+		{in("ldr", x(X1), Mem{Base: X2, Index: NoReg, Mode: Pre, Sym: 0}), 1, "leaves its base"},
+		{in("ldur", x(X1), MemSym(X2, 0, 0)), 1, "from -256 to 255"},
+		{in("stp", x(X1), x(X2), MemSym(X3, 0, 0)), 2, "a multiple of 8 from -512 to 504"},
+		{in("ldxr", x(X1), MemSym(X3, 0, 0)), 1, "a register alone"},
 		{in("ldp", x(X1), x(X1), MemB(X3, 0)), 2, "the same"},
 		{in("ldp", d(1), d(1), MemB(X3, 0)), 2, "the same"},
 		{in("ldp", x(X1), x(X2), mode(X2, Post, 16)), 2, "the base of the address changes"},
@@ -662,7 +688,11 @@ func TestErrors(t *testing.T) {
 		{in("dup", VecReg{1, S4}, Elem{1, W16, 1}), 1, "the elements have different sizes"},
 		{in("ext", VecReg{1, B16}, VecReg{2, B16}, VecReg{3, B16}, Imm(16)), 3, "from 0 to 15"},
 		{in("tbl", VecReg{1, B16}, VecList{2, 3}, VecReg{3, B16}), 1, "one or two registers"},
+		{in("tbl", VecReg{1, B16}, VecList{2, 0}, VecReg{3, B16}), 1, "one or two registers"},
+		{in("tbl", VecReg{1, B16}, VecList{32, 1}, VecReg{3, B16}), 1, "one or two registers"},
 		{in("tbl", VecReg{1, B16}, VecReg{2, B16}, VecReg{3, B16}), 1, "in braces are expected"},
+		{in("umov", w(X1), Elem{32, W8, 0}), 1, "no such element"},
+		{in("addv", FReg{32, W32}, VecReg{2, S4}), 0, "no such register"},
 		{in("movi", VecReg{1, B16}, Imm(256)), 1, "from 0 to 255"},
 		{in("fcvt", d(1), d(2)), 1, "another size"},
 		{in("fmov", d(1), Float(0.1)), 1, "16 to 31 sixteenths"},
@@ -781,6 +811,27 @@ func TestApply(t *testing.T) {
 	Fixup{Kind: Page21}.Apply(code, 0, 0x3000)
 	if got := binary.LittleEndian.Uint32(code); got != 0xf000001f {
 		t.Errorf("got %08x", got)
+	}
+}
+
+// TestTexts checks what is printed of operands that no instruction has, or that are the
+// first of their kind: they stand in the messages about a mistake in a file of assembly.
+func TestTexts(t *testing.T) {
+	for _, tt := range []struct {
+		x    fmt.Stringer
+		want string
+	}{
+		{MemSym(X1, 0, 8), "[x1, " + Lo12{0, 8}.String() + "]"},
+		{ModKind(12), "ModKind(12)"},
+		{GP{Reg(40), W64}, "Reg(40)"},
+		{FReg{32, W64}, "VReg(32)"},
+		{FReg{3, 3}, "VReg(3)"},
+		{Arrangement(9), "Arrangement(9)"},
+		{Label(7), "label7"},
+	} {
+		if got := tt.x.String(); got != tt.want {
+			t.Errorf("%#v is %q, want %q", tt.x, got, tt.want)
+		}
 	}
 }
 

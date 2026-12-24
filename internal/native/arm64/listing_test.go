@@ -1,6 +1,7 @@
 package arm64_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"flag"
 	"fmt"
@@ -90,7 +91,7 @@ func TestListing(t *testing.T) {
 			}
 			g := arm64.NewGen(syms, check)
 			g.Rules.Off = strings.HasSuffix(tt.name, "_no_rules")
-			codes, places := map[string][]byte{}, map[string]string{}
+			codes, places, starts := map[string][]byte{}, map[string]string{}, map[string]int{}
 			for i, f := range tt.funcs {
 				if i == len(tt.funcs)-1 {
 					// One that is too large stands between two that have code.
@@ -109,9 +110,14 @@ func TestListing(t *testing.T) {
 				for _, rule := range slices.Sorted(maps.Keys(used)) {
 					places[f.Symbol] += "@rule " + rule + "\n"
 				}
-				codes[f.Symbol] = slices.Clone(g.Buf.Code[start:])
+				codes[f.Symbol], starts[f.Symbol] = slices.Clone(g.Buf.Code[start:]), start
 				for _, x := range g.Buf.Fixups[fixups:] {
 					places[f.Symbol] += fmt.Sprintf("@%x %d %s%+d\n", int(x.Offset)-start, x.Kind, syms.names[x.Sym], x.Addend)
+				}
+			}
+			for _, f := range tt.funcs {
+				if code := codes[f.Symbol]; !bytes.Equal(g.Buf.Code[starts[f.Symbol]:][:len(code)], code) {
+					t.Errorf("a function behind %s has changed its code", f.Symbol)
 				}
 			}
 			compareListing(t, "listing_"+tt.name, tt.funcs, codes, places)

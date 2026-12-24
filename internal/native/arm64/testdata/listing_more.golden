@@ -356,6 +356,32 @@ a9407bbd	ldp x29, x30, [x29]
 910143ff	add sp, sp, #0x50
 d65f03c0	ret
 @24 3 large_4+0
+shifts_by_one:
+d10103ff	sub sp, sp, #0x40
+a9007bfd	stp x29, x30, [sp]
+910003fd	mov x29, sp
+f9000ba0	str x0, [x29, #0x10]
+910063b1	add x17, x29, #0x18
+a9007e3f	stp xzr, xzr, [x17]
+a9017e3f	stp xzr, xzr, [x17, #0x10]
+f900123f	str xzr, [x17, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+4f115400	shl v0.8h, v0.8h, #0x1
+3d800ba0	str q0, [x29, #0x20]
+3dc00ba0	ldr q0, [x29, #0x20]
+4f1f0400	sshr v0.8h, v0.8h, #0x1
+3d800ba0	str q0, [x29, #0x20]
+3dc00fa0	ldr q0, [x29, #0x30]
+4f415400	shl v0.2d, v0.2d, #0x1
+3d800fa0	str q0, [x29, #0x30]
+3dc00fa0	ldr q0, [x29, #0x30]
+6f7f0400	ushr v0.2d, v0.2d, #0x1
+3d800fa0	str q0, [x29, #0x30]
+a9407bbd	ldp x29, x30, [x29]
+910103ff	add sp, sp, #0x40
+d65f03c0	ret
+@rule shift-left-plain
+@rule shift-right-plain
 aligned_calls:
 910003f1	mov x17, sp
 d2801010	mov x16, #0x80              // =128
