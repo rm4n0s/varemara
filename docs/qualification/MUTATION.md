@@ -16,7 +16,7 @@ A mutant that is alive says that no test looks at that place. It does not say th
 | `internal/obj` | 90% | 914b3a72 | 2026-12-24 | 1219 | 1213 | 0 | 6 |
 | `internal/cgen` | 90% | 914b3a72 | 2026-12-24 | 3019 | 2897 | 0 | 122 |
 | `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10500 | 0 | 354 |
-| `internal/native/arm64` | 90% | 8f8128fb | 2026-12-24 | 5836 | 5579 | 257 | 0 |
+| `internal/native/arm64` | 90% | 0c4d59f1 and changes | 2026-12-24 | 5836 | 5580 | 256 | 0 |
 | `check` | 90% | b3a07641 | 2026-12-24 | 9790 | 9374 | 97 | 319 |
 
 ## The packages of the validator
