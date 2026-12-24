@@ -108,6 +108,9 @@ var linuxOnly = []struct {
 	{"ar with D", regexp.MustCompile(`\bar\s+-?[a-zA-Z]*D[a-zA-Z]*\s`), "ZERO_AR_DATE=1"},
 	{"pidof, setarch, pmap, losetup, ldconfig", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(pidof|setarch|pmap|losetup|ldconfig)\b`), "pgrep -x, a check of on_linux"},
 	{"names from pgrep -a", regexp.MustCompile(`\bpgrep\s+-[a-zA-Z]*a`), "pgrep -fl"},
+	// A program that a Mac cannot start, as one for x86-64 whose Rosetta does not
+	// answer, stays after the first signal, and timeout then waits for it for ever.
+	{"timeout without -k", regexp.MustCompile(`(^|[|;&({!]|\b(then|do|else|if|while|until|exec)\s)\s*(\w+=\S*\s+)*(timeout|limited)\s+((-s\s*\S+|--signal=\S+|-[fpv]|--foreground|--preserve-status|--verbose)\s+)*("?\$[^@]|[1-9]|0\.)`), "timeout -k 10 60"},
 }
 
 // optional are the tools that a machine may not have: a script that runs one
@@ -403,6 +406,15 @@ func TestRules(t *testing.T) {
 		{`shopt -s lastpipe`, true},
 		{`pgrep -af name`, true},
 		{`pgrep -fl name`, false},
+		{`timeout 60 "$program"`, true},
+		{`if ! timeout "$limit" "$program"; then`, true},
+		{`out=$(timeout -s INT 5 "$program")`, true},
+		{`X=1 limited 2.5 "$program" &`, true},
+		{`timeout -k 10 60 "$program"`, false},
+		{`timeout --signal=INT -k 10 "$limit" "$program"`, false},
+		{`limited 0 "$program"`, false},
+		{`124) s=timeout ;;`, false},
+		{`go test -timeout 600m ./...`, false},
 		{`	[[ $a = b ]]`, true},
 		{`((i++))`, true},
 		{`[[ $a = b ]] || exit 1`, false},
