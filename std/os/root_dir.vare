@@ -43,7 +43,7 @@ func readDirInRoot(f *File, n int, a mem.Allocator) (list []DirEntry, errno int,
 	defer free(stats)
 
 	for full := false; !full; {
-		m, e := runtime.DirRead(f.fd, buf[:])
+		m, e := readEntries(f, buf[:])
 		if e == runtime.EINTR {
 			continue
 		}
@@ -75,7 +75,7 @@ func readDirInRoot(f *File, n int, a mem.Allocator) (list []DirEntry, errno int,
 				// The system has read further than this entry: the
 				// next ReadDir goes on behind it.
 				if at < m {
-					_, _ = runtime.FileSeek(f.fd, d.Off, 0)
+					keepEntries(f, buf[at:m], d.Off)
 				}
 				full = true
 				break

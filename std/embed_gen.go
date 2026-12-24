@@ -158,7 +158,7 @@ import "embed"
 //go:embed net/netip/netip.vare net/netip/uint128.vare
 //go:embed net/textproto/header.vare net/textproto/pipeline.vare net/textproto/reader.vare net/textproto/simd.vare net/textproto/textproto.vare net/textproto/writer.vare
 //go:embed net/url/encoding_table.vare net/url/url.vare net/url/url_simd.vare
-//go:embed os/dir.vare os/dirfs.vare os/env.vare os/error.vare os/exec.vare os/file.vare os/getwd.vare os/path.vare os/pipe.vare os/proc.vare os/removeall_at.vare os/root.vare os/root_dir.vare os/root_openat.vare os/root_unix.vare os/signals_darwin.vare os/signals_linux.vare os/stat.vare os/statat.vare os/sys.vare os/sys_darwin.vare os/sys_linux.vare os/tempfile.vare os/types.vare os/zerrors_darwin.vare os/zerrors_linux.vare
+//go:embed os/dir.vare os/dirfs.vare os/dirrest_darwin.vare os/dirrest_linux.vare os/env.vare os/error.vare os/exec.vare os/file.vare os/getwd.vare os/path.vare os/pipe.vare os/proc.vare os/removeall_at.vare os/root.vare os/root_dir.vare os/root_openat.vare os/root_unix.vare os/signals_darwin.vare os/signals_linux.vare os/stat.vare os/statat.vare os/sys.vare os/sys_darwin.vare os/sys_linux.vare os/tempfile.vare os/types.vare os/zerrors_darwin.vare os/zerrors_linux.vare
 //go:embed os/exec/exec.vare os/exec/lookpath.vare
 //go:embed os/signal/doc.vare os/signal/signal.vare os/signal/signal_unix.vare
 //go:embed path/match.vare path/path.vare
