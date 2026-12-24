@@ -283,16 +283,65 @@ func TestDebugLLDB(t *testing.T) {
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("lldb: %v\n%s", err, out.String())
 			}
-			got := bytes.ReplaceAll(out.Bytes(), []byte(program), []byte("PROGRAM"))
-			got = bytes.ReplaceAll(got, []byte(filepath.Join(dir, "lldb.txt")), []byte("lldb.txt"))
-			got = gdbAddress.ReplaceAll(got, []byte("0xADDR"))
-			got = lldbProcess.ReplaceAll(got, []byte("Process PID"))
-			got = lldbOffset.ReplaceAll(got, []byte(" + OFFSET at "))
-			compareGolden(t, filepath.Join(dir, "want-lldb.txt"), got)
+			got := bytes.ReplaceAll(out.Bytes(), []byte(filepath.Join(dir, "lldb.txt")), []byte("lldb.txt"))
+			compareGolden(t, filepath.Join(dir, "want-lldb.txt"), withoutPlaces(got, program))
 		})
 	}
 	if !found {
 		t.Fatal("no program of testdata/debug has a file lldb.txt")
+	}
+}
+
+// withoutPlaces returns what lldb says of the program without what another build
+// or another run has in another place: the path, the addresses and the number of
+// the process.
+func withoutPlaces(said []byte, program string) []byte {
+	said = bytes.ReplaceAll(said, []byte(program), []byte("PROGRAM"))
+	said = gdbAddress.ReplaceAll(said, []byte("0xADDR"))
+	said = lldbProcess.ReplaceAll(said, []byte("Process PID"))
+	return lldbOffset.ReplaceAll(said, []byte(" + OFFSET at "))
+}
+
+// TestDebugBreakpoints is the part of TestDebugLLDB that starts no program, on
+// any machine with lldb: it reads the program for Linux, and finds the lines and
+// the functions of the breakpoints of lldb.txt where want-lldb.txt has them.
+func TestDebugBreakpoints(t *testing.T) {
+	lldb := needTool(t, "lldb")
+	lists, err := filepath.Glob(filepath.Join(debugDir, "*", "lldb.txt"))
+	if err != nil || len(lists) == 0 {
+		t.Fatalf("no program of testdata/debug has a file lldb.txt: %v", err)
+	}
+	compiler := testutil.BuildLinuxCompiler(t)
+	for _, list := range lists {
+		dir := filepath.Dir(list)
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			t.Parallel()
+			program := testutil.BuildLinuxProgram(t, compiler, dir, "-debug")
+			args := []string{"-k", "5", "120", lldb, "--batch", "--no-lldbinit"}
+			for command := range strings.Lines(string(readFile(t, list))) {
+				if strings.HasPrefix(command, "breakpoint set ") {
+					args = append(args, "-o", strings.TrimSpace(command))
+				}
+			}
+			cmd := exec.Command("timeout", append(args, program)...)
+			cmd.Env = append(os.Environ(), "LC_ALL=C", "NO_COLOR=1")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("lldb: %v\n%s", err, out)
+			}
+			breakpoints := func(said []byte) (list []string) {
+				for line := range strings.Lines(string(said)) {
+					if strings.HasPrefix(line, "Breakpoint ") {
+						list = append(list, line)
+					}
+				}
+				return list
+			}
+			got, want := breakpoints(withoutPlaces(out, program)), breakpoints(readFile(t, filepath.Join(dir, "want-lldb.txt")))
+			if len(want) == 0 || !slices.Equal(got, want) {
+				t.Errorf("the breakpoints are\n%swant\n%s%s", strings.Join(got, ""), strings.Join(want, ""), out)
+			}
+		})
 	}
 }
 

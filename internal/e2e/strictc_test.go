@@ -464,6 +464,9 @@ func TestStrictGuide(t *testing.T) {
 	}
 }
 
+// strictReleased are the test programs that TestStrictRelease builds.
+var strictReleased = []string{"21.10-rsa", "28.3-limits"}
+
 // TestStrictRelease: strict C is also built with the optimizer, by gcc and by
 // clang, in a program with a file crypto.c, which has helper functions of its
 // own, and in one that takes the arithmetic to its limits; it prints what it
@@ -472,7 +475,7 @@ func TestStrictGuide(t *testing.T) {
 func TestStrictRelease(t *testing.T) {
 	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
-	for _, name := range []string{"21.10-rsa", "28.3-limits"} {
+	for _, name := range strictReleased {
 		for _, cc := range []string{"gcc", "clang"} {
 			t.Run(name+"/"+cc, func(t *testing.T) {
 				testutil.NeedCC(t, cc)
