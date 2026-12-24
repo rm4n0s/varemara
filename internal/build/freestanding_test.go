@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // freeMain is a freestanding program. It imports packages of every kind that
@@ -108,7 +110,6 @@ int main(void) {
 // it needs nothing but the two functions that its machine has, and runs when a C program has them.
 // covers: VR-1134
 func TestFreestanding(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": strings.Replace(freeMain, "\t\"strings\"\n", "\t\"strings\"\n\t\"unsafe\"\n", 1)})
 	want := "an odd number\ntrue look.Odd [1 2 3] 0\n"
 	want += want + "panic: index out of range [3] with length 3\nroute: kmain\n"
@@ -135,6 +136,7 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 	for _, b := range builds {
 		t.Run(b.name, func(t *testing.T) {
 			if b.opts.CC != "" {
+				hosttest.LinuxAMD64(t, "the object file that the C compiler of the system must write")
 				if _, err := exec.LookPath(b.opts.CC); err != nil {
 					t.Skip(b.opts.CC + " is not installed")
 				}
@@ -148,6 +150,7 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 			if got := undefined(t, object); !slices.Equal(got, needs) {
 				t.Errorf("the object file needs %q, want %q alone", got, needs)
 			}
+			hosttest.LinuxAMD64(t, "the program that the object file is linked into")
 			cc, err := FindCC("")
 			if err != nil {
 				t.Skip("no C compiler is installed")
@@ -195,7 +198,6 @@ func kmain() int32 { return int32(calls*100 + squares[7]) }
 // TestFreestandingInit builds a program whose functions init vr_init runs, in
 // their order (SPEC §13.1).
 func TestFreestandingInit(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeInit})
 	host := `#include <stdint.h>
 #include <stdio.h>
@@ -395,7 +397,6 @@ int main(void) {
 // TestFreestandingThreads runs threads on a layer that the machine supplies.
 // covers: VR-1142
 func TestFreestandingThreads(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeThreads})
 	runFree(t, dir, threadHost, []string{"halt", "vr_os_cond_broadcast", "vr_os_cond_signal", "vr_os_cond_wait", "vr_os_mutex_lock",
 		"vr_os_mutex_unlock", "vr_os_thread_exit", "vr_os_thread_start", "vr_os_yield"}, "0 4 -1", 0)
@@ -436,7 +437,6 @@ const (
 // TestFreestandingMistakes has programs that cannot be freestanding ones.
 // covers: VR-1127 VR-1141 VR-1126 VR-1128 VR-1130 VR-0060
 func TestFreestandingMistakes(t *testing.T) {
-	nativeOnly(t)
 	if _, err := FindCC(""); err != nil {
 		t.Skip("no C compiler is installed")
 	}
@@ -510,14 +510,15 @@ _start:
 // TestFreestandingEntry builds an executable with its entry and its address
 // given. This machine runs it, since the entry asks Linux to end it.
 func TestFreestandingEntry(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeHook + "\n//vare:export\nfunc kmain() int32 { return 5 }\n", "entry_amd64.s": entryAsm})
 	bin := filepath.Join(t.TempDir(), "kernel")
 	res, err := Build(Options{Dir: dir, Output: bin, Backend: BackendNative, Target: TargetFreestanding, Entry: "_start", Base: 0x10000000})
 	if err != nil || res.Diags.Len() > 0 {
 		t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
 	}
-	if got := run(t, bin); got != 5 {
+	if !hosttest.RunsLinuxAMD64() {
+		t.Log("the program is for Linux on x86-64, and is not run on this machine")
+	} else if got := run(t, bin); got != 5 {
 		t.Errorf("the program ends with %d, want 5", got)
 	}
 	data, err := os.ReadFile(bin)
@@ -549,7 +550,6 @@ func TestFreestandingEntry(t *testing.T) {
 // TestFreestandingTwice has an object file of two that define one name.
 // covers: VR-0022
 func TestFreestandingTwice(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeHook, "hook_amd64.s": ".text\n.global vr_os_panic\nvr_os_panic:\n\thlt\n"})
 	_, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "kernel.o"), Backend: BackendNative, Target: TargetFreestanding})
 	appErr, ok := errors.FromError(err)

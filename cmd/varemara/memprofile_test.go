@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -183,9 +182,6 @@ func TestMemProfileOfTesting(t *testing.T) {
 // "test" says so with a tag of its own, for each of the two flags, and runs
 // nothing.
 func TestProfilePathFailure(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the directory of a process that was removed cannot be read on Linux only")
-	}
 	old, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // TestMemHistoryArgs: what -mem-history gives the program of the tests (SPEC
@@ -106,6 +109,7 @@ func TestMemHistoryErrors(t *testing.T) {
 // the default, and with a count a second release is told from a free of an address that is no block, with the exit code of the tests.
 // covers: VR-2500 VR-2506 VR-2533
 func TestMemHistoryCommand(t *testing.T) {
+	testutil.NeedRuntime(t)
 	// The lines of a history with positions (SPEC §27.2, step 55.3), for
 	// TestDoubleFree of testdata/vtest/8.2-leak and of 54.3-history.
 	const doubleFreeLeak = "    double free\n" +
@@ -184,7 +188,7 @@ func TestMemHistoryCommand(t *testing.T) {
 			}
 			wantStderr := ""
 			if slices.Contains(tt.args, "-v") {
-				wantStderr = "backend: native\n"
+				wantStderr = "backend: " + (&build.Options{}).ChooseBackend() + "\n"
 			}
 			if stderr.String() != wantStderr {
 				t.Errorf("stderr = %q, want %q", stderr.String(), wantStderr)
@@ -205,6 +209,7 @@ func TestMemHistoryCommand(t *testing.T) {
 // TestMemHistoryEveryPackage: the count goes to the program of every package
 // of "dir/...", and a package that passes says only "ok".
 func TestMemHistoryEveryPackage(t *testing.T) {
+	testutil.NeedRuntime(t)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "vare.mod"), []byte("module example.com/hist\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -239,6 +244,7 @@ func TestMemHistoryEveryPackage(t *testing.T) {
 // no test runs. The arguments are given to the program as the command gives
 // them, without its own check.
 func TestMemHistoryProgramChecks(t *testing.T) {
+	testutil.NeedRuntime(t)
 	const bad = "testing: -mem-history takes a decimal integer from 0 to 2147483647\n"
 	const unguarded = "testing: -mem-history needs the leak check: it cannot be used with -no-leak-check\n"
 	const end = "FAIL\nFAIL\t54.3-history-small\n"
@@ -296,6 +302,7 @@ func TestMemHistoryProgramChecks(t *testing.T) {
 // (the mistake that the test is for) the report would be the block of SPEC
 // §27.2 with a position behind every route.
 func TestMemHistoryWithoutSites(t *testing.T) {
+	testutil.NeedRuntime(t)
 	opts, _, err := buildFlags("test", nil)
 	if err != nil {
 		t.Fatal(err)
