@@ -125,10 +125,12 @@ const (
 )
 
 // The clocks of clock_gettime. The one that only goes forward goes on while the
-// machine sleeps, as that of Go does not (it asks mach_absolute_time).
+// machine sleeps, as that of Go does not (it asks mach_absolute_time). It is
+// CLOCK_MONOTONIC_RAW: CLOCK_MONOTONIC (6) counts whole microseconds here, so what
+// is shorter took no time.
 const (
 	clockRealtime      = 0
-	clockMonotonic     = 6
+	clockMonotonic     = 4
 	clockThreadCPUTime = 16
 )
 

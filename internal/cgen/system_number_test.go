@@ -32,7 +32,7 @@ var numbersInC = map[string]string{
 	"atFdCwd":            "AT_FDCWD",
 	"atRemoveDir":        "AT_REMOVEDIR",
 	"atSymlinkNoFollow":  "AT_SYMLINK_NOFOLLOW",
-	"clockMonotonic":     "CLOCK_MONOTONIC",
+	"clockMonotonic":     "CLOCK_MONOTONIC_RAW", // the other one counts microseconds
 	"clockRealtime":      "CLOCK_REALTIME",
 	"clockThreadCPUTime": "CLOCK_THREAD_CPUTIME_ID",
 	"itimerProf":         "ITIMER_PROF",
