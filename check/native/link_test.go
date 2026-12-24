@@ -4,7 +4,6 @@ import (
 	"bytes"
 	stdelf "debug/elf"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -16,15 +15,12 @@ import (
 
 func object(t *testing.T, text string) *elf.File {
 	t.Helper()
-	testbuild.NeedTools(t, "as")
 	dir := t.TempDir()
 	in, out := filepath.Join(dir, "in.s"), filepath.Join(dir, "out.o")
 	if err := os.WriteFile(in, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if msg, err := exec.Command("as", "--64", "-o", out, in).CombinedOutput(); err != nil {
-		t.Fatalf("as: %v\n%s", err, msg)
-	}
+	testbuild.Assemble(t, out, in)
 	f, err := elf.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)

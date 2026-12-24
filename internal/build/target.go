@@ -2,6 +2,7 @@ package build
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -34,6 +35,10 @@ type Target struct {
 
 // String returns the target as -target names it: "linux/arm64".
 func (t Target) String() string { return t.System + "/" + t.Processor }
+
+// isDarwin reports whether the target is a system of Apple, whose linker and
+// whose files of libraries are its own.
+func (t Target) isDarwin() bool { return slices.Contains(t.systems(), "darwin") }
 
 // systems returns the endings of file names that are for the system of the
 // target (SPEC §23.2): its own and, as in Go, those of the system that it
