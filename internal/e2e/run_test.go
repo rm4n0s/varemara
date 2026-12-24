@@ -69,6 +69,7 @@ func TestRun(t *testing.T) {
 	t.Run("programs", func(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(dirs)) {
 			t.Run(name, func(t *testing.T) {
+				needLinuxC(t, dirs[name])
 				t.Parallel()
 				testutil.RunProgram(t, compiler, dirs[name], variants, *update)
 			})
