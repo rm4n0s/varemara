@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -291,6 +292,39 @@ func TestAsanSymbols(t *testing.T) {
 	}
 }
 
+// reportedFile returns how a report of the address sanitizer names the file with
+// the path given. On a Mac the sanitizer asks atos, a tool of the system, for the
+// position of a frame, which gives the name of the file without its directory.
+func reportedFile(path string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Base(path)
+	}
+	return path
+}
+
+// TestReportedFile: a report of the address sanitizer has the file and the line of
+// a #line directive as reportedFile says, so that TestAsanArena and TestAsanScoped
+// ask for what this machine writes. The C is not of Varemara.
+func TestReportedFile(t *testing.T) {
+	cc := testutil.AnyCC(t)
+	dir := t.TempDir()
+	src, program := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")
+	text := "#include <stdlib.h>\n#line 7 \"" + dir + "/58.2-arena/main.vare\"\n" +
+		"int main(int argc, char **argv) { char *p = malloc(8); (void)argv; free(p); return p[argc]; }\n"
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := testutil.Timed(t, 60, cc, "-g", "-fsanitize=address", "-o", program, src).CombinedOutput(); err != nil {
+		t.Skipf("%s has no address sanitizer here: %v\n%s", cc, err, out)
+	}
+	cmd := testutil.Timed(t, 60, program)
+	cmd.Env = append(os.Environ(), testutil.AsanLeaks())
+	out, err := cmd.CombinedOutput()
+	if want := reportedFile("58.2-arena/main.vare") + ":7"; err == nil || !strings.Contains(string(out), want) {
+		t.Errorf("the program ends with %v, and the report has no %q:\n%s", err, want, out)
+	}
+}
+
 // arenaProgram is the program of the arenas under the address sanitizer (SPEC
 // §27.4, step 58.2).
 const arenaProgram = "../../testdata/asan/58.2-arena"
@@ -359,7 +393,7 @@ func TestAsanArena(t *testing.T) {
 					if op < 0 || report < op {
 						t.Errorf("want %q, then a report of %s\nstderr:\n%s", c.op, c.category, errOut)
 					}
-					for _, want := range []string{c.access, c.in, "58.2-arena/main.vare"} {
+					for _, want := range []string{c.access, c.in, reportedFile("58.2-arena/main.vare")} {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
@@ -499,7 +533,7 @@ func TestAsanScoped(t *testing.T) {
 					if op < 0 || report < op {
 						t.Errorf("want %q, then a report of use-after-poison\nstderr:\n%s", c.op, errOut)
 					}
-					for _, want := range []string{c.access, c.in, "58.3-scoped/main.vare"} {
+					for _, want := range []string{c.access, c.in, reportedFile("58.3-scoped/main.vare")} {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
