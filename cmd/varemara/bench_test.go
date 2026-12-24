@@ -11,6 +11,8 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/hosttest"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // TestGenBench writes a small program of "dev gen-bench" and runs it with
@@ -30,6 +32,14 @@ func TestGenBench(t *testing.T) {
 		if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 			backends = append(backends, build.BackendNative)
 		}
+		if len(backends) == 0 {
+			t.Skip("no C compiler is installed, and the native backend writes programs for linux/amd64")
+		}
+		if !hosttest.HasRuntime(t) {
+			// Built here, and run where there is a runtime.
+			buildInPlace(t, []string{"run", "-backend", build.BackendC, dir})
+			continue
+		}
 		want := ""
 		for _, backend := range backends {
 			stdout.Reset()
@@ -44,30 +54,41 @@ func TestGenBench(t *testing.T) {
 			}
 		}
 	}
+	testutil.NeedRuntime(t) // the programs were built; without one nothing ran
 }
 
 // TestTimings has the stages of each build, in their order.
 func TestTimings(t *testing.T) {
+	free := t.TempDir()
+	putFiles(t, free, map[string]string{"main.vare": freeProgram})
 	tests := []struct {
 		name   string
 		args   []string
 		stages []string
 	}{
+		{"freestanding", []string{"-target", build.TargetFreestanding, "-entry", "vr_os_panic"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"c", []string{"-backend", "c"}, []string{"parse", "check", "routes", "lower", "write C", "compile C", "total"}},
 		{"native", []string{"-backend", "native", "-no-cache"}, []string{"parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"native, not in the cache", []string{"-backend", "native"}, []string{"cache", "parse", "check", "routes", "lower", "generate", "link", "write", "total"}},
 		{"native, in the cache", []string{"-backend", "native"}, []string{"cache", "total"}},
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if !testutil.Native() {
+		openCC(t)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
-			if strings.HasPrefix(tt.name, "native") && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
-				t.Skip("the native backend writes programs for linux/amd64")
+			if strings.HasPrefix(tt.name, "native") {
+				builtNative(t)
 			}
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"build", "-timings", "-o", filepath.Join(t.TempDir(), "app")}, tt.args...)
-			if code := run(append(args, buildData+"app"), &stdout, &stderr); code != exitOK {
+			dir := buildData + "app"
+			if tt.name == "freestanding" {
+				dir = free
+			}
+			if code := run(append(args, dir), &stdout, &stderr); code != exitOK {
 				t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
 			}
 			lines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")

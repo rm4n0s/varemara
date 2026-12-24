@@ -271,6 +271,7 @@ func declsGolden(compiler string, env []string, name string) (string, error) {
 // same files, and so does this test: "dump check" has to write the golden file
 // byte for byte, the diagnostics and the exit code included.
 func TestTypesDecls(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)
@@ -336,6 +337,7 @@ func TestTypesDecls(t *testing.T) {
 // what they need). The list never gets shorter, and step 42.8 checks every program
 // without it.
 func TestTypesErrorFiles(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)

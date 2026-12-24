@@ -14,6 +14,7 @@ import (
 // so the repository is formatted (step 42.4). testdata/errors is left out: a file
 // there may be wrong on purpose.
 func TestFmtOfTheRepository(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	out, err := run(env, repoRoot, compiler, "fmt", "-l", "std/...", "tools/...", "examples/...", "testdata/run/...", "testdata/vtest/...")
@@ -29,6 +30,7 @@ func TestFmtOfTheRepository(t *testing.T) {
 // testutil builds: the flags, the exit codes, the file that is written again, the
 // file with a mistake that is left alone, and the recording.
 func TestFmtCommand(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dir := t.TempDir()

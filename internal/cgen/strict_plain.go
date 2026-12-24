@@ -397,11 +397,13 @@ func (g *generator) strictTypeDef(t lower.Type) {
 }
 
 // A function of C that takes any number of arguments after the first few is
-// declared so. The number of the first few, for the ones that a program is
-// likely to declare.
+// declared so. //vare:variadic says how many the first few are (SPEC §14.1);
+// this is the number for the ones that a program is likely to declare without
+// it.
 var variadic = map[string]int{
-	"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2, "prctl": 1, "syscall": 1, "execl": 2, "execlp": 2,
-	"printf": 1, "fprintf": 2, "dprintf": 2, "sprintf": 2, "snprintf": 3, "scanf": 1, "fscanf": 2, "sscanf": 2,
+	"open": 2, "openat": 3, "fcntl": 2, "ioctl": 2, "prctl": 1, "syscall": 1, "execl": 2, "execlp": 2, "execle": 2,
+	"sem_open": 2, "semctl": 3, "syslog": 2,
+	"printf": 1, "fprintf": 2, "dprintf": 2, "sprintf": 2, "snprintf": 3, "asprintf": 2, "scanf": 1, "fscanf": 2, "sscanf": 2,
 }
 
 // foreign works out the one declaration of each function of C and of assembly
@@ -410,7 +412,7 @@ var variadic = map[string]int{
 // *", and any other one has the type that the first declaration gives it. The
 // calls through the others convert what they give and get (call). A function
 // that the program itself defines under the name (//vare:export) is declared as
-// it is defined.
+// it is defined. Which of them have a "..." is part of the declaration (opened).
 func (g *generator) foreign() {
 	defined := map[string]bool{}
 	for _, f := range g.prog.Funcs {
@@ -440,6 +442,7 @@ func (g *generator) foreign() {
 		g.symbols[&merged] = f.Extern
 		g.externs[f.Extern] = &merged
 	}
+	g.opened()
 }
 
 // commonPointer returns t, or a pointer without a type when t and u are
@@ -453,35 +456,57 @@ func commonPointer(t, u lower.Type) lower.Type {
 	return t
 }
 
+// opened works out which functions of C take any number of arguments, and how
+// many parameters stand before their "...": what a declaration says with
+// //vare:variadic, the least when several say it, or else what the table says,
+// or else as many as every declaration has, when one has more than another.
+func (g *generator) opened() {
+	said := map[string]int{}
+	for _, f := range g.prog.Funcs {
+		if n := said[f.Extern]; f.Variadic > 0 && g.named(f) && (n == 0 || f.Variadic < n) {
+			said[f.Extern] = f.Variadic
+		}
+	}
+	for name, decl := range g.externs {
+		fixed := said[name]
+		if fixed == 0 {
+			fixed = variadic[name]
+		}
+		for _, other := range g.prog.Funcs {
+			if fixed == 0 && other.Extern == name && len(other.Params) > len(decl.Params) {
+				fixed = len(decl.Params)
+			}
+		}
+		if fixed > 0 && fixed <= len(decl.Params) && !decl.HasBody {
+			g.open[name] = fixed
+		}
+	}
+}
+
 // foreignDecl writes the declaration of the function of C with the name given,
 // without the semicolon.
 func (g *generator) foreignDecl(name string) string {
-	f := g.externs[name]
-	fixed, open := variadic[name]
-	for _, other := range g.prog.Funcs {
-		if other.Extern == name && len(other.Params) > len(f.Params) && !open {
-			fixed, open = len(f.Params), true
-		}
-	}
-	if !open || fixed == 0 || fixed > len(f.Params) || f.HasBody {
-		return g.signature(f)
-	}
-	c := *f
-	c.Params = f.Params[:fixed]
+	c := *g.externs[name]
+	c.Variadic = g.open[name]
 	g.symbols[&c] = name
-	return strings.TrimSuffix(g.signature(&c), ")") + ", ...)"
+	return g.signature(&c)
 }
 
 // foreignCall returns the arguments of a call of f, a function of C, as its
-// declaration has them, and the type of what the call returns.
+// declaration has them, and the type of what the call returns. An argument
+// behind the "..." keeps the type that the caller's own declaration gives it.
 func (g *generator) foreignCall(f *lower.Func, args []lower.Expr) ([]lower.Expr, lower.Type) {
 	decl := g.externs[f.Extern]
 	if decl == nil || decl == f {
 		return args, f.Result
 	}
+	fixed := len(decl.Params)
+	if n := g.open[f.Extern]; n > 0 {
+		fixed = n
+	}
 	out := make([]lower.Expr, len(args))
 	for i, a := range args {
-		if i < len(decl.Params) && !lower.Same(decl.Params[i].Type, a.Type()) {
+		if i < fixed && !lower.Same(decl.Params[i].Type, a.Type()) {
 			a = &lower.Convert{To: decl.Params[i].Type, X: a, Why: lower.WhySource}
 		}
 		out[i] = a

@@ -1,6 +1,9 @@
-#define strlen strlen_of_the_header /* strict C declares the function itself */
+/* Strict C declares the two functions itself, with a uint64_t that is no size_t on macOS. */
+#define strlen strlen_of_the_header
+#define memset memset_of_the_header
 #include "driver.h"
 #undef strlen
+#undef memset
 
 int main(void) {
     vr_ctx ctx = {0};

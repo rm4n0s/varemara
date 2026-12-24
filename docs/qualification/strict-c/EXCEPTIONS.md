@@ -78,8 +78,10 @@ The functions that the library of Varemara declares for a program that stands on
 - `pread`
 - `process_vm_readv`
 - `pthread_attr_destroy`
+- `pthread_attr_getstacksize`
 - `pthread_attr_init`
 - `pthread_attr_setdetachstate`
+- `pthread_attr_setstacksize`
 - `pthread_cond_broadcast`
 - `pthread_cond_destroy`
 - `pthread_cond_init`

@@ -603,7 +603,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 	}
 	if inModule {
 		q.Dir, q.Module = dir, modPath
-		if info, statErr := os.Stat(q.Dir); statErr != nil || !info.IsDir() {
+		if info, statErr := os.Stat(q.Dir); statErr != nil || !info.IsDir() || !spelled(q.Dir, importPath, modPath) {
 			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, modPath, q.Dir)
 			ld.pkgs[importPath] = nil
 			return nil, nil

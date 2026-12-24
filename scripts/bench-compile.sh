@@ -27,8 +27,14 @@
 # -warmup is the seconds of
 # building before the first measurement (10): a processor that saves power is
 # slow for its first seconds of work.
+#
+# Where the native backend has no programs for the machine its rows are left
+# out, and where gcc is clang (a Mac) the names say clang. -debug reads the
+# sections of the executables with readelf, which macOS lacks, and needs
+# /usr/bin/time.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/portable.sh
 
 debug=0 runs="" crun=3 warmup=10 ways=native,o0,o2
 usage() {
@@ -53,19 +59,33 @@ done
 [ -n "$runs" ] || { [ $debug = 1 ] && runs=5 || runs=3; }
 [ "$runs" -ge 1 ] && [ "$crun" -ge 1 ] || usage
 
+need go timeout gcc
+need_clock
+[ $debug = 0 ] || need readelf /usr/bin/time
+
 sizes=("$@")
 [ ${#sizes[@]} -gt 0 ] || sizes=(1000 10000 50000)
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-export XDG_CACHE_HOME="$work/cache" VAREMARA_PRINT_FD=1
+at_exit 'rm -rf "$work"'
+own_cache "$work/cache"
+export VAREMARA_PRINT_FD=1
 go build -o "$work/varemara" ./cmd/varemara
+
+cc=gcc
+if is_clang gcc; then cc=clang; fi
+native=1
+if ! has_native "$work/varemara"; then
+    native=0
+    echo "bench-compile.sh: the native backend writes no programs for this machine: no rows of it" >&2
+    [ "$ways" != native ] || { echo "bench-compile.sh: -ways native leaves nothing to measure here" >&2; exit 2; }
+fi
 
 # ms <command...>: the tenths of a millisecond that the command takes.
 ms() {
     local start end
     start=$(date +%s%N)
-    timeout -k 10 3600 "$@" >"$work/out" 2>"$work/err" || { cat "$work/err" >&2; exit 1; }
+    limited -k 10 3600 "$@" >"$work/out" 2>"$work/err" || { cat "$work/err" >&2; exit 1; }
     end=$(date +%s%N)
     echo $(((end - start) / 100000))
 }
@@ -79,9 +99,10 @@ median() {
 # A processor that saves power is slow for its first seconds of work.
 warm_up() {
     "$work/varemara" dev gen-bench -funcs 10000 -o "$work/warm"
-    local end=$((SECONDS + warmup))
+    local end=$((SECONDS + warmup)) way=(-backend native)
+    [ $native = 1 ] || way=(-backend c -cc $cc)
     while [ $SECONDS -lt $end ]; do
-        "$work/varemara" build -no-cache -no-debug -backend native -o "$work/program" "$work/warm"
+        "$work/varemara" build -no-cache -no-debug "${way[@]}" -o "$work/program" "$work/warm"
     done
 }
 
@@ -93,7 +114,7 @@ row() {
     shift 3
     local times="" i
     for ((i = 0; i < runs; i++)); do
-        [ "$before" = warm ] || rm -rf "$XDG_CACHE_HOME"
+        [ "$before" = warm ] || rm -rf "$cache"
         times+=$(ms "$work/varemara" build -no-debug "$@" -o "$work/program" "$work/bench$size")$'\n'
     done
     local build run
@@ -102,7 +123,7 @@ row() {
     local sum
     sum=$(cat "$work/out")
     echo "$sum" >>"$work/sums$size"
-    echo "| $size | $name | $build | $(($(stat -c %s "$work/program") / 1024)) | $run | \`$sum\` |"
+    echo "| $size | $name | $build | $(($(file_size "$work/program") / 1024)) | $run | \`$sum\` |"
 }
 
 compile_tables() {
@@ -111,15 +132,18 @@ compile_tables() {
     echo "|---|---|---|---|---|---|"
     for size in "${sizes[@]}"; do
         "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
-        row "$size" "native, cold cache" cold -backend native
-        row "$size" "native, warm cache" warm -backend native
-        row "$size" "C, \`gcc -O0\`" cold -backend c -cc gcc
-        row "$size" "C, \`gcc -O2\`" cold -backend c -cc gcc -release
-        if [ "$(sort -u "$work/sums$size" | wc -l)" != 1 ]; then
+        if [ $native = 1 ]; then
+            row "$size" "native, cold cache" cold -backend native
+            row "$size" "native, warm cache" warm -backend native
+        fi
+        row "$size" "C, \`$cc -O0\`" cold -backend c -cc $cc
+        row "$size" "C, \`$cc -O2\`" cold -backend c -cc $cc -release
+        if [ "$(sort -u "$work/sums$size" | count_lines)" != 1 ]; then
             echo "the programs of $size functions do not print the same" >&2
             exit 1
         fi
     done
+    [ $native = 1 ] || return 0
 
     echo
     echo "| stage of the native build, ms |$(printf ' %s functions |' "${sizes[@]}")"
@@ -138,10 +162,8 @@ compile_tables() {
 
 # ---- the tables of step 43.3: what debug information costs
 
-command -v /usr/bin/time >/dev/null || { [ $debug = 0 ] || { echo "bench-compile.sh -debug needs GNU time (/usr/bin/time)" >&2; exit 1; }; }
-
 # load: the load average of the last minute, as a number with two decimals.
-load() { cut -d' ' -f1 /proc/loadavg; }
+load() { load_average | cut -d' ' -f1; }
 
 # stats: the median, the smallest and the largest of the numbers on the
 # standard input (the mean of the two middle ones when there are two).
@@ -172,9 +194,9 @@ measure() {
     shift
     l=$(load)
     start=$(date +%s%N)
-    /usr/bin/time -f '%U %S %M' -o "$work/time" timeout -k 10 7200 "$@" >"$work/out" 2>"$work/err" || { cat "$work/err" >&2; exit 1; }
+    measured "$work/time" timeout -k 10 7200 "$@" >"$work/out" 2>"$work/err" || { cat "$work/err" >&2; exit 1; }
     end=$(date +%s%N)
-    read -r user sys peak <"$work/time"
+    read -r _ user sys peak <"$work/time"
     echo "$(((end - start) / 1000000)) $(awk -v u="$user" -v s="$sys" 'BEGIN { printf "%d", (u + s) * 1000 }') $peak $l" >>"$out"
 }
 
@@ -207,11 +229,11 @@ cost_row() {
     for ((i = 0; i < n; i++)); do
         # The one that comes first changes with every run.
         for v in $([ $((i % 2)) = 0 ] && echo "no yes" || echo "yes no"); do
-            rm -rf "$XDG_CACHE_HOME"
+            rm -rf "$cache"
             local flag=-no-debug
             [ $v = yes ] && flag=-debug
             measure "$files/$v" "$work/varemara" build "$@" "$flag" -o "$work/program.$v" "$work/bench$size"
-            stat -c %s "$work/program.$v" >>"$files/$v.size"
+            file_size "$work/program.$v" >>"$files/$v.size"
             debug_bytes "$work/program.$v" >>"$files/$v.dbg"
         done
     done
@@ -271,7 +293,7 @@ stage_tables() {
 }
 
 # way <name>: whether the way is one of those that -ways asks for.
-way() { [[ ",$ways," == *",$1,"* ]]; }
+way() { [[ ",$ways," == *",$1,"* ]] && [ "$1$native" != native0 ]; }
 
 cost_tables() {
     warm_up
@@ -280,9 +302,9 @@ cost_tables() {
         "$work/varemara" dev gen-bench -funcs "$size" -o "$work/bench$size"
         : >"$work/sums$size"
         way native && cost_row "$size" "native, cold cache" "$runs" -backend native
-        way o0 && cost_row "$size" "C, \`gcc -O0\`" "$crun" -backend c -cc gcc
-        way o2 && cost_row "$size" "C, \`gcc -O2\`" "$crun" -backend c -cc gcc -release
-        if [ "$(sort -u "$work/sums$size" | wc -l)" != 1 ]; then
+        way o0 && cost_row "$size" "C, \`$cc -O0\`" "$crun" -backend c -cc $cc
+        way o2 && cost_row "$size" "C, \`$cc -O2\`" "$crun" -backend c -cc $cc -release
+        if [ "$(sort -u "$work/sums$size" | count_lines)" != 1 ]; then
             echo "the programs of $size functions do not print the same" >&2
             exit 1
         fi
@@ -298,3 +320,4 @@ cost_tables() {
 }
 
 if [ $debug = 1 ]; then cost_tables; else compile_tables; fi
+finish

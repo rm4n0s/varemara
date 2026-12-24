@@ -71,8 +71,10 @@ func accessors(v constant.Value) string {
 			fmt.Fprintf(&b, " i64 %d %v u64 %d %v bitlen %d", i, ok, u, uok, constant.BitLen(v))
 		}
 		f, ok := constant.Float64Val(v)
+		ok = ok && !roundedUp(v, f)
 		fmt.Fprintf(&b, " f64 %s %v", strconv.FormatFloat(f, 'g', -1, 64), ok)
 		g, ok := constant.Float32Val(v)
+		ok = ok && !roundedUp(v, float64(g))
 		fmt.Fprintf(&b, " f32 %s %v", strconv.FormatFloat(float64(g), 'g', -1, 32), ok)
 		fmt.Fprintf(&b, " num %s denom %s", describe(constant.Num(v)), describe(constant.Denom(v)))
 	}
@@ -87,6 +89,15 @@ func accessors(v constant.Value) string {
 		fmt.Fprintf(&b, " toint %s tofloat %s tocomplex %s", describe(constant.ToInt(v)), describe(constant.ToFloat(v)), describe(constant.ToComplex(v)))
 	}
 	return b.String()
+}
+
+// roundedUp reports whether f is 2**63 and v an int64, which is smaller: f is
+// not the exact value of v. The package go/constant compares int64(f) with v, and what that
+// conversion gives is up to the processor: the smallest int64 on x86-64, so that
+// f is not exact, and the largest on arm64, so that it is.
+func roundedUp(v constant.Value, f float64) bool {
+	_, ok := constant.Int64Val(constant.ToInt(v))
+	return v.Kind() == constant.Int && ok && f == 1<<63
 }
 
 func numeric(v constant.Value) bool {

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // sample has a function that adds, one that calls a function of C, reads a
@@ -158,6 +160,7 @@ int main(void) {
 }
 `
 	object := writeUnit(t, sample())
+	hosttest.LinuxAMD64(t, "the object file that a C compiler links here")
 	src := filepath.Join(t.TempDir(), "main.c")
 	if err := os.WriteFile(src, []byte(c), 0o644); err != nil {
 		t.Fatal(err)

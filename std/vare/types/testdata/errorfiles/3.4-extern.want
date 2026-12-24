@@ -210,7 +210,7 @@ initorder
 ../../../testdata/errors/3.4-extern.vare:71:14: a result of the //vare:extern function isSet has the type bool: a function of C takes and returns only numbers and pointers (SPEC P23)
 ../../../testdata/errors/3.4-extern.vare:74:18: the //vare:extern function two has 2 results: a function of C returns one value
 ../../../testdata/errors/3.4-extern.vare:77:6: the //vare:extern function canFail cannot fail: the function that calls it turns what C reports into fail (SPEC §14.1)
-../../../testdata/errors/3.4-extern.vare:80:6: the //vare:extern function printf has a ... parameter: a C function with a variable number of arguments cannot be called (SPEC §14.1)
+../../../testdata/errors/3.4-extern.vare:80:6: the //vare:extern function printf has a ... parameter, which is a slice here: declare the arguments that a call gives, and //vare:variadic <n> (SPEC §14.1)
 ../../../testdata/errors/3.4-extern.vare:83:6: the //vare:extern function grower cannot grow an outcome
 ../../../testdata/errors/3.4-extern.vare:86:6: the //vare:extern function preset has a parameter with a default value
 ../../../testdata/errors/3.4-extern.vare:89:6: //vare:extern needs the name of the function in C: μέτρο is not a name of C

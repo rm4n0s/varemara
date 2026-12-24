@@ -298,6 +298,9 @@ const (
 	TagCCNotFound = "CCNotFound"
 	// TagCCFailed is the tag of the error of RunCC.
 	TagCCFailed = "CCFailed"
+	// TagObjectOfOtherMachine is the tag of the error for a C compiler that
+	// writes the object file of a freestanding program for another machine.
+	TagObjectOfOtherMachine = "ObjectOfOtherMachine"
 )
 
 // debugPaths returns the flags that keep the directory of the build and the

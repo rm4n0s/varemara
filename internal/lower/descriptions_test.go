@@ -1,11 +1,13 @@
 package lower_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +15,8 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // A describer reads the descriptions of types out of a lowered program and
@@ -234,9 +238,30 @@ func TestOneNumber(t *testing.T) {
 // that imports the package reflect, and one that calls a method by a name,
 // which keeps every exported method of the types that the program puts into
 // an interface. Each prints the same.
+//
+// On another machine than Linux on x86-64 the native backend writes the same
+// programs as object files for Linux, whose sizes are compared, and nothing is
+// run.
 func TestReflectSizes(t *testing.T) {
 	names := []string{"plain", "reflect", "call"}
 	sizes := map[string]int64{}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Logf("the programs are for linux/amd64, and this machine is %s/%s: they are not run", runtime.GOOS, runtime.GOARCH)
+		for _, name := range names {
+			prog, _ := loadProgramIn(t, filepath.Join("../../testdata/descriptions", "size-"+name), &build.Config{Layer: build.LayerLinux}, lower.Options{})
+			unit, err := native.CompileUnit(prog, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var object bytes.Buffer
+			if err := obj.WriteObject(&object, unit); err != nil {
+				t.Fatal(err)
+			}
+			sizes[name] = int64(object.Len())
+		}
+		compareSizes(t, sizes)
+		return
+	}
 	var want string
 	for _, name := range names {
 		out := filepath.Join(t.TempDir(), name)
@@ -269,7 +294,14 @@ func TestReflectSizes(t *testing.T) {
 			t.Errorf("size-%s prints %q, size-plain %q", name, got, want)
 		}
 	}
-	t.Logf("sizes of the executables: plain %d, reflect %d, call %d", sizes["plain"], sizes["reflect"], sizes["call"])
+	compareSizes(t, sizes)
+}
+
+// compareSizes checks that each program of TestReflectSizes is larger than the
+// one before.
+func compareSizes(t *testing.T, sizes map[string]int64) {
+	t.Helper()
+	t.Logf("sizes of the programs: plain %d, reflect %d, call %d", sizes["plain"], sizes["reflect"], sizes["call"])
 	if sizes["reflect"] <= sizes["plain"] {
 		t.Errorf("the program that imports reflect is %d bytes, not more than the one that does not (%d)", sizes["reflect"], sizes["plain"])
 	}

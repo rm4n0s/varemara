@@ -3,6 +3,9 @@ package build
 import (
 	"bytes"
 	"debug/elf"
+	"debug/macho"
+	"encoding/binary"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +14,9 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/hosttest"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // freeMain is a freestanding program. It imports packages of every kind that
@@ -108,7 +114,6 @@ int main(void) {
 // it needs nothing but the two functions that its machine has, and runs when a C program has them.
 // covers: VR-1134
 func TestFreestanding(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": strings.Replace(freeMain, "\t\"strings\"\n", "\t\"strings\"\n\t\"unsafe\"\n", 1)})
 	want := "an odd number\ntrue look.Odd [1 2 3] 0\n"
 	want += want + "panic: index out of range [3] with length 3\nroute: kmain\n"
@@ -138,6 +143,7 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 				if _, err := exec.LookPath(b.opts.CC); err != nil {
 					t.Skip(b.opts.CC + " is not installed")
 				}
+				b.opts.CC = hosttest.ObjectCC(t, b.opts.CC)
 			}
 			object := filepath.Join(t.TempDir(), "kernel.o")
 			b.opts.Dir, b.opts.Output, b.opts.Target = dir, object, TargetFreestanding
@@ -148,6 +154,7 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 			if got := undefined(t, object); !slices.Equal(got, needs) {
 				t.Errorf("the object file needs %q, want %q alone", got, needs)
 			}
+			hosttest.LinuxAMD64(t, "the program that the object file is linked into")
 			cc, err := FindCC("")
 			if err != nil {
 				t.Skip("no C compiler is installed")
@@ -195,7 +202,6 @@ func kmain() int32 { return int32(calls*100 + squares[7]) }
 // TestFreestandingInit builds a program whose functions init vr_init runs, in
 // their order (SPEC §13.1).
 func TestFreestandingInit(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeInit})
 	host := `#include <stdint.h>
 #include <stdio.h>
@@ -395,7 +401,6 @@ int main(void) {
 // TestFreestandingThreads runs threads on a layer that the machine supplies.
 // covers: VR-1142
 func TestFreestandingThreads(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeThreads})
 	runFree(t, dir, threadHost, []string{"halt", "vr_os_cond_broadcast", "vr_os_cond_signal", "vr_os_cond_wait", "vr_os_mutex_lock",
 		"vr_os_mutex_unlock", "vr_os_thread_exit", "vr_os_thread_start", "vr_os_yield"}, "0 4 -1", 0)
@@ -433,10 +438,66 @@ const (
 	freeStart = "\nimport \"thread\"\n\n//vare:export\nfunc kmain() {\n\t_, _ = thread.Start(func() cant {})\n}\n"
 )
 
+// TestFreestandingOtherMachine has C compilers that write the object file for
+// another machine, with an assembly file beside the C and without: the build fails
+// and leaves no file, and does not say that it is done.
+func TestFreestandingOtherMachine(t *testing.T) {
+	object := func(machine elf.Machine) string {
+		var b bytes.Buffer
+		header := elf.Header64{Ident: [16]byte{0x7f, 'E', 'L', 'F', 2, 1, 1}, Type: uint16(elf.ET_REL), Machine: uint16(machine), Version: 1, Ehsize: 64, Shentsize: 64}
+		if err := binary.Write(&b, binary.LittleEndian, header); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	var mach bytes.Buffer
+	if err := binary.Write(&mach, binary.LittleEndian, []uint32{macho.Magic64, uint32(macho.CpuArm64), 0, uint32(macho.TypeObj), 0, 0, 0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	asmFile := map[string]string{"seven_amd64.s": asmSeven}
+	tests := []struct {
+		name, object string
+		files        map[string]string
+		want         string // the machine in the metadata, or "" for a build that is done
+	}{
+		{"x86-64", object(elf.EM_X86_64), nil, ""},
+		{"arm64", object(elf.EM_AARCH64), nil, "ELF EM_AARCH64"},
+		{"a Mac", mach.String(), nil, "Mach-O CpuArm64"},
+		{"a Mac, with assembly", mach.String(), asmFile, "Mach-O CpuArm64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			work := t.TempDir()
+			dir := asmProgram(t, map[string]string{"main.vare": freeHook})
+			for name, content := range tt.files {
+				write(t, dir, name, content)
+			}
+			// It writes the object to the file behind -o.
+			cc := write(t, work, "cc", "#!/bin/sh\nout= last=\nfor a; do [ \"$last\" = -o ] && out=$a; last=$a; done\n[ -z \"$out\" ] || cp '"+write(t, work, "object", tt.object)+"' \"$out\"\n")
+			if err := os.Chmod(cc, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			output := filepath.Join(work, "kernel.o")
+			_, err := Build(Options{Dir: dir, Output: output, Backend: BackendC, CC: cc, Target: TargetFreestanding})
+			if tt.want == "" {
+				if err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			if meta := wantError(t, err, TagObjectOfOtherMachine, "Build->freestandingC->checkObject.ObjectOfOtherMachine"); meta["object"] != tt.want || meta["cc"] != cc {
+				t.Errorf("metadata %v, want the object %s", meta, tt.want)
+			}
+			if _, err := os.Stat(output); err == nil {
+				t.Error("the object file for another machine is still there")
+			}
+		})
+	}
+}
+
 // TestFreestandingMistakes has programs that cannot be freestanding ones.
 // covers: VR-1127 VR-1141 VR-1126 VR-1128 VR-1130 VR-0060
 func TestFreestandingMistakes(t *testing.T) {
-	nativeOnly(t)
 	if _, err := FindCC(""); err != nil {
 		t.Skip("no C compiler is installed")
 	}
@@ -508,16 +569,18 @@ _start:
 `
 
 // TestFreestandingEntry builds an executable with its entry and its address
-// given. This machine runs it, since the entry asks Linux to end it.
+// given. This machine runs it when it is Linux on x86-64, since the entry asks
+// Linux to end it. What cannot be written is an error with its tag and route.
 func TestFreestandingEntry(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeHook + "\n//vare:export\nfunc kmain() int32 { return 5 }\n", "entry_amd64.s": entryAsm})
 	bin := filepath.Join(t.TempDir(), "kernel")
 	res, err := Build(Options{Dir: dir, Output: bin, Backend: BackendNative, Target: TargetFreestanding, Entry: "_start", Base: 0x10000000})
 	if err != nil || res.Diags.Len() > 0 {
 		t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
 	}
-	if got := run(t, bin); got != 5 {
+	if !hosttest.RunsLinuxAMD64() {
+		t.Log("the program is for Linux on x86-64, and is not run on this machine")
+	} else if got := run(t, bin); got != 5 {
 		t.Errorf("the program ends with %d, want 5", got)
 	}
 	data, err := os.ReadFile(bin)
@@ -544,12 +607,48 @@ func TestFreestandingEntry(t *testing.T) {
 	if !ok || !appErr.HasRoute("Build->buildFreestanding->Compile->compile->linker.resolve.UndefinedSymbol") {
 		t.Errorf("an entry that nobody defines: %v", err)
 	}
+
+	opts := Options{Dir: dir, Output: "/no/such/directory/kernel", Backend: BackendNative, Target: TargetFreestanding, Entry: "_start"}
+	_, err = Build(opts)
+	wantError(t, err, obj.TagExeWriteFailed, "Build->buildFreestanding->writeExecutable->writeProgram.ExeWriteFailed")
+	opts.Output, opts.Keep = bin, filepath.Join(write(t, t.TempDir(), "file", "in the way"), "sub")
+	_, err = Build(opts)
+	wantError(t, err, TagKeepWriteFailed, "Build->buildFreestanding->keepImage.KeepWriteFailed")
+	opts.Output, opts.Keep, opts.Entry = "/no/such/directory/kernel.o", "", ""
+	_, err = Build(opts)
+	wantError(t, err, obj.TagObjectWriteFailed, "Build->buildFreestanding.ObjectWriteFailed")
+}
+
+// TestFreestandingCPU builds a program with an instruction for cryptography
+// that x86-64 has: the target decides about it, and not the machine of the
+// compiler, so the program is the same on every one.
+func TestFreestandingCPU(t *testing.T) {
+	const program = `
+//vare:export
+//vare:cpu %s
+func kmain(a, b *simd.U64x2) { *a = simd.CLMul(*a, *b, 0) }
+`
+	pclmulqdq := []byte{0x0f, 0x3a, 0x44}
+	for feature, want := range map[string]bool{"pclmul": true, "pmull": false} {
+		dir := asmProgram(t, map[string]string{"main.vare": strings.Replace(freeHook, "main\n", "main\n\nimport \"simd\"\n", 1) + fmt.Sprintf(program, feature)})
+		bin := filepath.Join(t.TempDir(), "kernel")
+		res, err := Build(Options{Dir: dir, Output: bin, Backend: BackendNative, Target: TargetFreestanding, Entry: "kmain"})
+		if err != nil || res.Diags.Len() > 0 {
+			t.Fatalf("%s: %v\n%s", feature, err, diagnostics(t, res.Set, res.Diags))
+		}
+		data, err := os.ReadFile(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Contains(data, pclmulqdq); got != want {
+			t.Errorf("//vare:cpu %s: the program has the instruction pclmulqdq: %v, want %v", feature, got, want)
+		}
+	}
 }
 
 // TestFreestandingTwice has an object file of two that define one name.
 // covers: VR-0022
 func TestFreestandingTwice(t *testing.T) {
-	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": freeHook, "hook_amd64.s": ".text\n.global vr_os_panic\nvr_os_panic:\n\thlt\n"})
 	_, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "kernel.o"), Backend: BackendNative, Target: TargetFreestanding})
 	appErr, ok := errors.FromError(err)

@@ -55,6 +55,12 @@ type Options struct {
 	// it has the lines for that build alone, where the other C has an #if
 	// (SPEC §22.11, SC-8).
 	Sanitizer Sanitizer
+
+	// SymbolPrefix is what the object files of the system have in front of
+	// each name of C: "_" on macOS, and "" elsewhere. The names that the C
+	// gives to the linker itself, in __asm__, need it; the C compiler puts it
+	// in front of all others.
+	SymbolPrefix string
 }
 
 // A Sanitizer is one of those of the C compilers that a program tells
@@ -179,9 +185,11 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		checked:   opts.Checked,
 		rules:     opts.Rules,
 		sanitizer: opts.Sanitizer,
+		prefix:    opts.SymbolPrefix,
 		helpers:   map[string]bool{},
 		bodies:    map[*lower.Func][]lower.Stmt{},
 		externs:   map[string]*lower.Func{},
+		open:      map[string]int{},
 		declared:  map[string]bool{},
 		atomics:   map[string]bool{},
 		excused:   map[int]bool{},
@@ -221,8 +229,10 @@ type generator struct {
 	writing   string                       // the function that is written now
 	ways      *ways                        // its flags
 	sanitizer Sanitizer                    // what the strict C is built with
+	prefix    string                       // what the linker has in front of each name of C (Options.SymbolPrefix)
 	bodies    map[*lower.Func][]lower.Stmt // the functions as strict C writes them (body)
 	externs   map[string]*lower.Func       // the one declaration of each function of C in strict C (foreign)
+	open      map[string]int               // the ones with a "..." in C, and how many parameters stand before it
 	declared  map[string]bool              // which of them have their prototype
 	never     map[*lower.Func]bool         // the functions that never return, in strict C (comesBack)
 	atomics   map[string]bool              // the C types that the strict C has atomic operations on
@@ -657,13 +667,13 @@ func (g *generator) program() {
 			if returnsTwice[f.Extern] {
 				twice = " __attribute__((returns_twice))"
 			}
-			g.printf("%s __asm__(%s)%s;\n", g.signature(f), cString([]byte(f.Extern)), twice)
+			g.printf("%s __asm__(%s)%s;\n", g.signature(f), g.linkName(f.Extern), twice)
 			continue
 		}
 		if f.Export != "" {
 			// C knows it by another name. The declaration says so, and the
 			// definition below is that of the same function.
-			g.printf("%s __asm__(%s);\n", g.signature(f), cString([]byte(f.Export)))
+			g.printf("%s __asm__(%s);\n", g.signature(f), g.linkName(f.Export))
 			continue
 		}
 		g.printf("%s%s;\n", g.storage(f), g.signature(f))
@@ -887,7 +897,7 @@ func (g *generator) global0(v *lower.Global) {
 			}
 			return
 		}
-		g.printf("extern %s __asm__(%s);\n", decl, cString([]byte(v.Extern)))
+		g.printf("extern %s __asm__(%s);\n", decl, g.linkName(v.Extern))
 		return
 	}
 	_, isStruct := v.Type.(*lower.Struct)
@@ -912,7 +922,8 @@ func (g *generator) global0(v *lower.Global) {
 	// files see (a freestanding program's vr_cover_start, SPEC §22.3).
 	for i, names := range [][]string{v.Names, v.EndNames} {
 		for _, name := range names {
-			at := g.symbols[v]
+			name = g.prefix + name
+			at := g.prefix + g.symbols[v]
 			if i == 1 {
 				at += " + " + strconv.FormatInt(lower.Sizeof(v.Type), 10)
 			}
@@ -923,6 +934,12 @@ func (g *generator) global0(v *lower.Global) {
 			g.printf("__asm__(%s);%s\n", cString([]byte(".globl "+name+"\n\t.set "+name+", "+at)), comment)
 		}
 	}
+}
+
+// linkName returns the string for the __asm__ behind a declaration, which
+// gives it the name of C that the linker knows it by.
+func (g *generator) linkName(name string) string {
+	return cString([]byte(g.prefix + name))
 }
 
 // globalDecl writes the type and the name of a global variable.

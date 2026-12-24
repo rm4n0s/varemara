@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/routes"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/std"
@@ -61,7 +62,6 @@ an outcome of the package: true true
 // package is a step of a route, and the routes that the program names
 // are checked as if the package were not between (SPEC §8.6).
 func TestNoStep(t *testing.T) {
-	needCC(t)
 	for _, tt := range []struct {
 		name     string
 		cc       string
@@ -71,15 +71,17 @@ func TestNoStep(t *testing.T) {
 		{"clang with the sanitizers", "clang", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			needCC(t, tt.cc)
 			t.Parallel()
 			bin := filepath.Join(t.TempDir(), "nostep")
-			res, err := Build(Options{Dir: testdata + "nostep", Output: bin, CC: tt.cc, Sanitize: tt.sanitize, Loader: relayLibrary()})
+			res, err := Build(Options{Dir: testdata + "nostep", Output: bin, CC: hosttest.OpenCC(t, tt.cc), Sanitize: tt.sanitize, Loader: relayLibrary()})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if res.Diags.Len() != 0 {
 				t.Fatalf("diagnostics:\n%s", diagnostics(t, res.Set, res.Diags))
 			}
+			hosttest.NeedRuntime(t)
 			cmd := exec.Command("timeout", "-k", "5", "60", bin)
 			cmd.Env = append(os.Environ(), "VAREMARA_PRINT_FD=1")
 			out, err := cmd.CombinedOutput()

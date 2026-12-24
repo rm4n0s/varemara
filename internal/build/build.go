@@ -51,6 +51,16 @@ func (o *Options) ChooseBackend() string {
 	return BackendC
 }
 
+// Arch returns the processor that a program for the target is for, by its name
+// in Go: the one of a freestanding program whatever the machine of the
+// compiler is, and otherwise the one of that machine.
+func Arch(target string) string {
+	if target == TargetFreestanding {
+		return "amd64"
+	}
+	return runtime.GOARCH
+}
+
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
 	Dir           string        // the directory of the package main, or one source file; "." when empty
@@ -110,8 +120,8 @@ type Result struct {
 // only for what the compiler itself could not do: the tags of Load and
 // of LoadTest,
 // NotImplemented for a backend or a target that does not exist yet,
-// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, and the tags of
-// lower.Lower.
+// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, ObjectOfOtherMachine, and
+// the tags of lower.Lower.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
 	if !HasBackend(opts.Backend) {
@@ -198,7 +208,7 @@ func Build(opts Options) (*Result, error) {
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
-	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), runtime.GOARCH
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), Arch(opts.Target)
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	if opts.Test {
@@ -275,7 +285,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	mode := opts.mode()
 	apart := mode == ModeRelease && hasCrypto(prog)
-	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode]}
+	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(opts.Target, runtime.GOOS)}
 	srcs, err := writeParts(work, prog, unit, apart, written)
 	if err != nil {
 		return res, err
@@ -373,6 +383,17 @@ func (o *Options) mode() string {
 
 // sanitizerOf has the sanitizer that each way of building the C has.
 var sanitizerOf = map[string]cgen.Sanitizer{ModeSanitize: cgen.Address, ModeThreads: cgen.Thread}
+
+// symbolPrefix returns what the object files of the target have in front of the
+// names of C (cgen.Options.SymbolPrefix), on a machine whose system is host: a
+// program is for the machine of the compiler or for none (SPEC §13.1), and one
+// for none is an ELF file.
+func symbolPrefix(target, host string) string {
+	if host == "darwin" && target != TargetFreestanding {
+		return "_"
+	}
+	return ""
+}
 
 // hasCrypto reports whether the program has a function of a package under
 // std/crypto.

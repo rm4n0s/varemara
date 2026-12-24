@@ -1,0 +1,125 @@
+// The rules of //vare:variadic (SPEC §4.5, §14.1): it stands with //vare:extern, says how many parameters the C function has before its "...", and what is behind them has a type that C passes there.
+// covers: VR-1165
+package p
+
+import "unsafe"
+
+type short int16
+
+type half float32
+
+type mode uint32
+
+// What is allowed.
+
+//vare:extern
+//vare:variadic 2
+func open(path *byte, flags int32, m mode) int32
+
+//vare:variadic 2
+//vare:extern open
+func openOld(path *byte, flags int32) int32
+
+//vare:extern
+//vare:variadic 1
+func printf(format *byte, a int, b float64, c *short, d unsafe.Pointer, e uint32) int32
+
+//vare:extern
+//vare:variadic 3
+func fixed(a int8, b uint16, c float32, d int64)
+
+// What is not.
+
+//vare:variadic 1
+func body(x int) {} // ERROR "the function body has //vare:variadic and no //vare:extern: it is for a function of C"
+
+//vare:export
+//vare:variadic 1
+func exported(x int) {} // ERROR "the function exported has //vare:variadic and no //vare:extern: it is for a function of C"
+
+//vare:variadic 1
+func missing(x int) // ERROR "missing function body (a function without a body needs //vare:extern)"
+
+//vare:variadic 1
+func generic[T any](x T) {} // ERROR "//vare:variadic is for a function without type parameters: a function of C has one type"
+
+//vare:variadic 1
+func init() {} // ERROR "func init cannot have //vare:variadic"
+
+//vare:extern
+//vare:variadic
+func noNumber(x int32) // ERROR "//vare:variadic takes the number of the parameters before the ... of the C function, 1 to 1 here (found "")"
+
+//vare:extern
+//vare:variadic 0
+func zero(x int32) // ERROR "//vare:variadic takes the number of the parameters before the ... of the C function, 1 to 1 here (found "0")"
+
+//vare:extern
+//vare:variadic 3
+func tooMany(x, y int32) // ERROR "//vare:variadic takes the number of the parameters before the ... of the C function, 1 to 2 here (found "3")"
+
+//vare:extern
+//vare:variadic -1
+func negative(x, y int32) // ERROR "1 to 2 here (found "-1")"
+
+//vare:extern
+//vare:variadic 01
+func zeroInFront(x, y int32) // ERROR "1 to 2 here (found "01")"
+
+//vare:extern
+//vare:variadic 1 2
+func twoNumbers(x, y int32) // ERROR "1 to 2 here (found "1 2")"
+
+//vare:extern
+//vare:variadic 99999999999999999999
+func large(x, y int32) // ERROR "1 to 2 here (found "99999999999999999999")"
+
+//vare:extern
+//vare:variadic 1
+//vare:variadic 2
+func twice(x, y int32) // ERROR "the function twice has //vare:variadic twice"
+
+//vare:extern
+//vare:variadic 1
+func nothing() // ERROR "the function nothing has //vare:variadic and no parameter: a function of C has one before its ..."
+
+//vare:extern
+//vare:variadic 1
+func small(
+	a int32,
+	b int8, // ERROR "a parameter behind the ... of the C function small has the type int8: C passes an int there, so declare it as int32"
+	c uint8, // ERROR "has the type uint8: C passes an int there, so declare it as int32"
+	d int16, // ERROR "has the type int16: C passes an int there, so declare it as int32"
+	e short, // ERROR "has the type short: C passes an int there, so declare it as int32"
+	f uint16, // ERROR "has the type uint16: C passes an int there, so declare it as int32"
+)
+
+//vare:extern
+//vare:variadic 1
+func single(
+	a, b float32, // ERROR "a parameter behind the ... of the C function single has the type float32: C passes a double there, so declare it as float64"
+	c half, // ERROR "has the type half: C passes a double there, so declare it as float64"
+)
+
+//vare:extern
+//vare:variadic 1
+func list(a int32, rest ...int32) // ERROR "the //vare:extern function list has a ... parameter, which is a slice here: declare the arguments that a call gives, and //vare:variadic <n> (SPEC §14.1)"
+
+//vare:variadic 1
+type number int // ERROR "//vare:variadic is for a function with //vare:extern"
+
+//vare:variadic 1
+var variable int // ERROR "//vare:variadic is for a function with //vare:extern"
+
+//vare:variadic 1
+const constant = 1 // ERROR "//vare:variadic is for a function with //vare:extern"
+
+type box[T any] struct{ x T }
+
+//vare:variadic 1
+func (b *box[T]) method(x int32) {} // ERROR "//vare:variadic is for a function without type parameters: a function of C has one type"
+
+func local() {
+	//vare:variadic 1
+	type inside int // ERROR "//vare:variadic is for a function with //vare:extern"
+}

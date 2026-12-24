@@ -6,6 +6,8 @@
 # The first run clones the tags below and writes reference/VERSION. Later runs
 # check out exactly the commits recorded there.
 set -euo pipefail
+. "$(dirname "$0")/portable.sh"
+need git
 
 ERRORS_TAG=v0.3.2
 DESTINY_TAG=v0.6.2

@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 const withBenchmarks = vtestData + "25.1-bench"
@@ -36,6 +39,7 @@ func runBench(t *testing.T, args ...string) (int, string, map[string][]string) {
 // TestBench runs the benchmarks of a package natively: which ones run, and what their lines say.
 // covers: VR-1343
 func TestBench(t *testing.T) {
+	onlyNative(t)
 	native := []string{"-backend", "native", "-benchtime", "100x"}
 	tests := []struct {
 		pattern  string
@@ -107,6 +111,7 @@ type spinRun struct{ turns, setup, timed, untimed float64 }
 // here is a fixed time: the turns and the time are held to what the clock of the benchmark itself measured.
 // covers: VR-1397
 func TestBenchTime(t *testing.T) {
+	onlyNative(t)
 	const turn, asked = 200 * time.Microsecond, 20 * time.Millisecond
 	for try := 1; ; try++ {
 		code, report, results := runBench(t, "-backend", "native", "-bench", "Spin", "-benchtime", asked.String(), withBenchmarks)
@@ -183,5 +188,19 @@ func TestBenchRelease(t *testing.T) {
 		if opts.Release != tt.release || opts.Backend != tt.backend || !opts.Loader.Bench {
 			t.Errorf("%q: release %v, backend %s, benchmarks %v", tt.args, opts.Release, opts.Backend, opts.Loader.Bench)
 		}
+	}
+}
+
+// TestBenchHost: the report says the system, and the processor by the name that
+// the system has for it.
+func TestBenchHost(t *testing.T) {
+	want := "goos: " + runtime.GOOS + "\ngoarch: " + runtime.GOARCH + "\n"
+	if name := cpu.Name(); name != "" {
+		want += "cpu: " + name + "\n"
+	} else if runtime.GOOS == "darwin" {
+		t.Error("a Mac says no name of its processor")
+	}
+	if got := benchHost(); got != want {
+		t.Errorf("benchHost() = %q, want %q", got, want)
 	}
 }

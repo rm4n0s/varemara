@@ -19,6 +19,7 @@ import (
 // testdata/errors whose mistakes are all of types parses without a diagnostic in both.
 // covers: VR-2252
 func TestAST(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)
@@ -101,6 +102,7 @@ func parserSeeds(t *testing.T) []string {
 // that does not belong put into them, a span cut out of them, or the end cut off,
 // at places that a generator of fixed seed picks.
 func TestASTMalformed(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)
@@ -183,6 +185,7 @@ func TestASTMalformed(t *testing.T) {
 // 100000: QUESTIONS 580), for each of the constructs that nest; "fmt" and "dump
 // types" do not crash on the same files (QUESTIONS 772).
 func TestASTNesting(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	dump := buildDump(t, compiler, env)
@@ -248,6 +251,7 @@ func TestASTNesting(t *testing.T) {
 // (its file main_test.vare), which no other harness reaches: "dump ast" under the tracking allocator leaves no block (step 42.2).
 // covers: VR-2252
 func TestDumpProgramTests(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	env := testutil.CompilerEnv(compiler)
 	out, err := run(env, repoRoot, compiler, "test", "tools/internal/dump")

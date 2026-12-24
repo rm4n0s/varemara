@@ -20,7 +20,8 @@
 # floors of each package, rounded down, a point lower, and lower by as many
 # whole points more as the N shares lay apart (rounded up), and keeps the lines
 # of the other packages; a floor of FILE above that stays: a floor only goes
-# up. -keep DIR
+# up. On a system that is not Linux -write-floors needs -floor: the floors of
+# the repository are of the tests on Linux. -keep DIR
 # keeps the output of each run in DIR/test-<n>.txt, and -from DIR reads such
 # outputs, every DIR/test-*.txt, without running a test.
 #
@@ -32,8 +33,10 @@
 set -u
 usage() { sed -n '6p' "$0" | sed 's/^# *//' >&2; exit 2; }
 repo=$(cd "$(dirname "$0")/.." && pwd) || exit 2
+. "$repo/scripts/portable.sh"
+need git
 root=$repo/std
-floor=$repo/docs/qualification/coverage-floor.tsv
+floor=
 write=0
 runs=1
 keep=""
@@ -51,6 +54,11 @@ while [ $# -gt 0 ]; do
 done
 case $runs in '' | *[!0-9]* | 0) usage ;; esac
 [ -z "$keep" ] || [ -z "$from" ] || usage
+if [ $write = 1 ] && [ -z "$floor" ] && ! on_linux; then
+	echo "coverage-std.sh: the floors of the repository are of the tests on Linux, and here some are skipped: give -floor FILE for others" >&2
+	exit 2
+fi
+floor=${floor:-$repo/docs/qualification/coverage-floor.tsv}
 abs() { case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
 floor=$(abs "$floor")
 root=$(abs "$root")
@@ -83,6 +91,7 @@ if [ -n "$from" ]; then
 else
 	compiler=${VAREMARA:-}
 	if [ -z "$compiler" ]; then
+		need go
 		compiler=$work/varemara
 		(cd "$repo" && go build -o "$compiler" ./cmd/varemara) || exit 2
 	fi

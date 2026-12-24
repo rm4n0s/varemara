@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +41,9 @@ func TestEvidenceErrors(t *testing.T) {
 		{"a directory below a file", []string{"test", "-backend", "native", "-evidence", filepath.Join(notADir, "streams"), evidenceData + "..."}, tagEvidenceDir, "dispatch->cmdTest->testPackages.EvidenceDir"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if slices.Contains(tt.args, build.BackendNative) {
+				builtNative(t)
+			}
 			var stdout, stderr bytes.Buffer
 			code, err := dispatch(tt.args, &stdout, &stderr)
 			appErr, ok := errors.FromError(err)
@@ -58,14 +63,15 @@ func TestEvidenceErrors(t *testing.T) {
 // TestEvidenceBuildLine: the line build names the version, the target, the backend and the options that change the program, and no path.
 // covers: VR-3036
 func TestEvidenceBuildLine(t *testing.T) {
+	host := " " + runtime.GOOS + "/" + runtime.GOARCH
 	for _, tt := range []struct {
 		opts build.Options
 		want string
 	}{
-		{build.Options{Backend: build.BackendNative}, version + " linux/amd64 native"},
-		{build.Options{Backend: build.BackendC, CC: "/usr/bin/gcc", Sanitize: true}, version + " linux/amd64 c sanitize"},
-		{build.Options{Backend: build.BackendC, Release: true, NoSIMD: true, NoBoundsCheck: true}, version + " linux/amd64 c release no-bounds-check no-simd"},
-		{build.Options{Backend: build.BackendC, Threads: true, CPU: cpu.AVX2}, version + " linux/amd64 c sanitize-threads cpu=avx2"},
+		{build.Options{Backend: build.BackendNative}, version + host + " native"},
+		{build.Options{Backend: build.BackendC, CC: "/usr/bin/gcc", Sanitize: true}, version + host + " c sanitize"},
+		{build.Options{Backend: build.BackendC, Release: true, NoSIMD: true, NoBoundsCheck: true}, version + host + " c release no-bounds-check no-simd"},
+		{build.Options{Backend: build.BackendC, Threads: true, CPU: cpu.AVX2}, version + host + " c sanitize-threads cpu=avx2"},
 		{build.Options{Target: build.TargetFreestanding, Backend: build.BackendNative}, version + " " + build.TargetFreestanding + " native"},
 	} {
 		if got := evidenceBuildLine(tt.opts); got != tt.want {
@@ -91,6 +97,7 @@ func TestEvidenceFile(t *testing.T) {
 // TestEvidenceRun: the stream of a run of one package is in the file, and the report on the standard output is that of the run without evidence.
 // covers: VR-2923
 func TestEvidenceRun(t *testing.T) {
+	onlyNative(t)
 	file := filepath.Join(t.TempDir(), "s.evidence")
 	code, stdout, stderr := runCommand("test", "-backend", "native", "-run", "Kept", "-evidence", file, evidenceData+"filtered")
 	plainCode, plainOut, plainErr := runCommand("test", "-backend", "native", "-run", "Kept", evidenceData+"filtered")

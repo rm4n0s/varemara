@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,8 +13,8 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // coverStd is a profile of RuneLen of the library (std/unicode/utf8), whose
@@ -224,6 +223,7 @@ func TestWithCoverLine(t *testing.T) {
 // and the report but for the line of the share, before its last line.
 // covers: VR-1949
 func TestCoverWithEvidence(t *testing.T) {
+	onlyNative(t)
 	plain := filepath.Join(t.TempDir(), "plain.evidence")
 	counted := filepath.Join(t.TempDir(), "counted.evidence")
 	plainCode, plainOut, plainErr := runCommand("test", "-backend", "native", "-evidence", plain, evidenceData+"basic")
@@ -463,9 +463,6 @@ func onPanic(msg *byte, n uintptr) {
 // symbols, files that cannot be read, and a table that no section has.
 // covers: VR-1961 VR-1962
 func TestCoverRaw(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend writes no program for this machine")
-	}
 	tmp := t.TempDir()
 	dir := filepath.Join(tmp, "lib")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -505,35 +502,34 @@ func TestCoverRaw(t *testing.T) {
 	// that the optimizer of a C compiler keeps.
 	for _, flags := range [][]string{{"-backend", "c"}, {"-strict-c"}, {"-strict-c", "-release"}, {"-backend", "c", "-checked", "-release"}} {
 		for _, cc := range []string{"gcc", "clang"} {
-			if _, err := exec.LookPath(cc); err != nil {
-				continue
-			}
-			object := filepath.Join(tmp, "object.o")
-			args := append([]string{"build", "-target", "freestanding/amd64", "-cover", "-cc", cc, "-o", object}, flags...)
-			if code, _, stderr := runCommand(append(args, dir)...); code != exitOK {
-				t.Fatalf("build: %s", stderr)
-			}
-			file, err := debugelf.Open(object)
-			if err != nil {
-				t.Fatal(err)
-			}
-			symbols, err := file.Symbols()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, name := range []string{lower.CoverStart, lower.CoverEnd, lower.CoverTable, lower.CoverMode} {
-				if !slices.ContainsFunc(symbols, func(s debugelf.Symbol) bool { return s.Name == name && s.Section != debugelf.SHN_UNDEF }) {
-					t.Errorf("%s %q: the object file has no %s", cc, flags, name)
+			t.Run(strings.Join(append(flags, cc), " "), func(t *testing.T) {
+				object := filepath.Join(tmp, "object.o")
+				args := append([]string{"build", "-target", "freestanding/amd64", "-cover", "-cc", hosttest.ObjectCC(t, cc), "-o", object}, flags...)
+				if code, _, stderr := runCommand(append(args, dir)...); code != exitOK {
+					t.Fatalf("build: %s", stderr)
 				}
-			}
-			if err := file.Close(); err != nil {
-				t.Error(err)
-			}
+				file, err := debugelf.Open(object)
+				if err != nil {
+					t.Fatal(err)
+				}
+				symbols, err := file.Symbols()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range []string{lower.CoverStart, lower.CoverEnd, lower.CoverTable, lower.CoverMode} {
+					if !slices.ContainsFunc(symbols, func(s debugelf.Symbol) bool { return s.Name == name && s.Section != debugelf.SHN_UNDEF }) {
+						t.Errorf("the object file has no %s", name)
+					}
+				}
+				if err := file.Close(); err != nil {
+					t.Error(err)
+				}
+			})
 		}
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+	bare := filepath.Join(tmp, "bare.elf")
+	if code, _, stderr := runCommand("build", "-target", "freestanding/amd64", "-backend", "native", "-entry", "twice", "-o", bare, dir); code != exitOK {
+		t.Fatalf("build: %s", stderr)
 	}
 	for _, tt := range []struct {
 		name  string
@@ -541,7 +537,7 @@ func TestCoverRaw(t *testing.T) {
 		route string
 	}{
 		{"three counters of four", []string{"-raw", write("three", 1, 2, 0), elf}, "cmdCover->coverRaw.CoverRawSize"},
-		{"an executable without counters", []string{"-raw", write("none"), self}, "cmdCover->coverRaw.CoverRawSymbol"},
+		{"an executable without counters", []string{"-raw", write("none"), bare}, "cmdCover->coverRaw.CoverRawSymbol"},
 		{"bytes that are not there", []string{"-raw", filepath.Join(tmp, "nothing"), elf}, "cmdCover->coverRaw.CoverRawRead"},
 		{"an executable that is no ELF file", []string{"-raw", write("four", 1, 2, 0, 1), write("four", 1, 2, 0, 1)}, "cmdCover->coverRaw.CoverRawRead"},
 		{"one file", []string{"-raw", elf}, "cmdCover.CoverUsage"},

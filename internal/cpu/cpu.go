@@ -6,7 +6,7 @@ package cpu
 
 import (
 	"os"
-	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -36,22 +36,23 @@ const (
 var table = [...]struct {
 	name    string   // how //vare:cpu and -cpu write it; "" for one that every processor of its target has
 	system  string   // how Linux names it in /proc/cpuinfo
+	darwin  string   // how macOS names it: in machdep.cpu for x86-64, below hw.optional.arm for arm64
 	amd64   bool     // a processor for x86-64 can have it
 	arm64   bool     // a processor for arm64 can have it
 	implies Features // what a processor with it has too
 }{
-	{name: "ssse3", system: "ssse3", amd64: true},
-	{name: "sse4.1", system: "sse4_1", amd64: true, implies: SSSE3},
-	{name: "sse4.2", system: "sse4_2", amd64: true, implies: SSE41 | SSSE3},
-	{name: "avx", system: "avx", amd64: true, implies: SSE42 | SSE41 | SSSE3},
-	{name: "avx2", system: "avx2", amd64: true, implies: AVX | SSE42 | SSE41 | SSSE3},
-	{name: "bmi2", system: "bmi2", amd64: true},
-	{name: "aes", system: "aes", amd64: true, arm64: true},
-	{name: "pclmul", system: "pclmulqdq", amd64: true},
-	{name: "sha", system: "sha_ni", amd64: true},
-	{name: "", system: "asimd", arm64: true},
-	{name: "pmull", system: "pmull", arm64: true},
-	{name: "sha2", system: "sha2", arm64: true},
+	{name: "ssse3", system: "ssse3", darwin: "SSSE3", amd64: true},
+	{name: "sse4.1", system: "sse4_1", darwin: "SSE4.1", amd64: true, implies: SSSE3},
+	{name: "sse4.2", system: "sse4_2", darwin: "SSE4.2", amd64: true, implies: SSE41 | SSSE3},
+	{name: "avx", system: "avx", darwin: "AVX1.0", amd64: true, implies: SSE42 | SSE41 | SSSE3},
+	{name: "avx2", system: "avx2", darwin: "AVX2", amd64: true, implies: AVX | SSE42 | SSE41 | SSSE3},
+	{name: "bmi2", system: "bmi2", darwin: "BMI2", amd64: true},
+	{name: "aes", system: "aes", darwin: "AES", amd64: true, arm64: true},
+	{name: "pclmul", system: "pclmulqdq", darwin: "PCLMULQDQ", amd64: true},
+	{name: "sha", system: "sha_ni", darwin: "SHA", amd64: true},
+	{name: "", system: "asimd", darwin: "AdvSIMD", arm64: true},
+	{name: "pmull", system: "pmull", darwin: "FEAT_PMULL", arm64: true},
+	{name: "sha2", system: "sha2", darwin: "FEAT_SHA256", arm64: true},
 }
 
 // Parse returns the features of a list with commas between the names, and
@@ -120,14 +121,6 @@ func (f Features) On(arch string) Features {
 	return on
 }
 
-// cpuinfo is where Linux says what the processor has, less what the system
-// does not allow: without the saving of the ymm registers it names no avx.
-const cpuinfo = "/proc/cpuinfo"
-
-// Host returns the features of the processor that the compiler runs on. It
-// fails with the tag HostUnknown on a system that does not say it.
-func Host() (Features, error) { return host(cpuinfo, runtime.GOARCH) }
-
 // host reads the features of a processor of the architecture given from the
 // file.
 func host(file, arch string) (Features, error) {
@@ -136,6 +129,17 @@ func host(file, arch string) (Features, error) {
 		return 0, errors.NewErr(TagHostUnknown, err).SetMetadata("file", file)
 	}
 	return parseInfo(string(data)).On(arch), nil
+}
+
+// infoName returns the name of the first processor in what Linux says of the
+// processors, or "" when it says none, as on arm64.
+func infoName(text string) string {
+	for line := range strings.Lines(text) {
+		if key, name, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(key) == "model name" {
+			return strings.TrimSpace(name)
+		}
+	}
+	return ""
 }
 
 // parseInfo returns the features of the first processor of the file.
@@ -156,6 +160,31 @@ func parseInfo(text string) Features {
 		break
 	}
 	return f
+}
+
+// darwinFeatures returns the features of a processor of the architecture given
+// from what macOS says: number and text read a value of the system by its
+// name, and are 0 and "" for one that it does not have. For x86-64 the values
+// are lists of names, for arm64 there is one for each feature.
+func darwinFeatures(arch string, number func(string) uint32, text func(string) string) Features {
+	var words []string
+	if arch == "amd64" {
+		words = strings.Fields(text("machdep.cpu.features") + " " + text("machdep.cpu.leaf7_features"))
+	}
+	var f Features
+	for i, e := range table {
+		name := e.darwin
+		if arch == "arm64" && 1<<i == AES {
+			name = "FEAT_AES" // the one feature of both
+		}
+		if arch == "amd64" && slices.Contains(words, name) {
+			f |= 1 << i
+		}
+		if arch == "arm64" && name != "" && number("hw.optional.arm."+name) != 0 {
+			f |= 1 << i
+		}
+	}
+	return f.On(arch)
 }
 
 // TagHostUnknown is the tag of the error of Host when the system does not say

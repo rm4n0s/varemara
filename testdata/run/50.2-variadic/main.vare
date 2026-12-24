@@ -1,0 +1,55 @@
+// Functions of C with a "...", declared with //vare:variadic (SPEC §14.1): what stands behind it arrives, numbers of every kind and pointers, more of them than there are registers, and none.
+// covers: VR-0056
+package main
+
+import "unsafe"
+
+type Mode uint32
+
+//vare:extern
+//vare:variadic 3
+func snprintf(buf *byte, n uintptr, format *byte, a int32, b int64, c float64, d *byte, e Mode, f, g, h, i int64, j, k, l, m, n1, o, p, q float64) int32
+
+//vare:variadic 3
+//vare:extern snprintf
+func plain(buf *byte, n uintptr, format *byte) int32
+
+//vare:extern snprintf
+//vare:variadic 3
+func pointer(buf unsafe.Pointer, n uintptr, format *byte, p unsafe.Pointer, x float64) int32
+
+//vare:extern
+//vare:variadic 2
+func sscanf(text, format *byte, a *int32, b *float64) int32
+
+//vare:extern
+func strlen(s *byte) uintptr
+
+func show(buf []byte, n int32) {
+	println(n, strlen(&buf[0]), unsafe.String(&buf[0], int(n)))
+}
+
+func main() {
+	var room [256]byte
+	buf := room[:]
+	word := "word\x00"
+	at := unsafe.StringData(word)
+
+	all := "%d %lld %.2f %s %u|%lld %lld %lld %lld|%.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f\x00"
+	small, big := int32(-7), int64(-5000000000)
+	n := snprintf(&buf[0], 256, unsafe.StringData(all), small+1, big-1, 0.25, at, 4000000000, 1, -2, 3, -4, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5)
+	show(buf, n)
+
+	none := "100%%\x00"
+	show(buf, plain(&buf[0], 256, unsafe.StringData(none)))
+
+	// As a value, a function of C is called through one of Varemara.
+	f := pointer
+	two := "%s %.3f\x00"
+	show(buf, f(unsafe.Pointer(&buf[0]), 256, unsafe.StringData(two), unsafe.Pointer(at), -0.125))
+
+	var a int32
+	var b float64
+	text, read := "42 2.5\x00", "%d %lf\x00"
+	println(sscanf(unsafe.StringData(text), unsafe.StringData(read), &a, &b), a, b*4 == 10)
+}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/hosttest"
 )
 
 // TestCPUFlags checks what a C compiler is told for -cpu.
@@ -45,8 +46,8 @@ func TestCPUCheck(t *testing.T) {
 		t.Skip(err)
 	}
 	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Logf("%s is not installed", cc)
+		if why := hosttest.MissingCC(cc); why != "" {
+			t.Log(why)
 			continue
 		}
 		run := func(f cpu.Features) (int, string) {

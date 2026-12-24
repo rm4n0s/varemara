@@ -1,0 +1,223 @@
+// Package hosttest says what the machine that runs the tests can do, for the
+// tests of the packages that internal/testutil itself stands on, which cannot
+// import that package. Each function skips the test with the reason when the
+// machine lacks what it needs.
+package hosttest
+
+import (
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/std"
+)
+
+// assemblers are the names of GNU as for x86-64: the one of the system, and
+// those of the cross tools of Linux and of Homebrew.
+var assemblers = []string{"as", "x86_64-linux-gnu-as", "x86_64-elf-as"}
+
+// GNUAs returns the path of a GNU as that assembles for x86-64 with the flag
+// --64, and skips the test when there is none. The as of macOS is clang: it
+// has other flags, and it chooses another of two encodings that mean the same,
+// so nothing can be compared with it.
+func GNUAs(t testing.TB) string {
+	t.Helper()
+	path, refused := findGNUAs(assemblers)
+	if path == "" {
+		reason := "none of " + strings.Join(assemblers, ", ") + " is installed"
+		if len(refused) > 0 {
+			reason = strings.Join(refused, ", ") + " is another assembler"
+		}
+		t.Skip("the test compares with GNU as for x86-64, which is not here: " + reason)
+	}
+	return path
+}
+
+// X86As returns the command of an assembler for x86-64 that reads the syntax of
+// GNU as and writes an object file for Linux, with its flags: GNU as, or clang
+// where there is none, as on a Mac. Of two encodings that mean the same clang
+// chooses another one here and there, which a test that compares bytes has to know.
+// Without either the test is skipped.
+func X86As(t testing.TB) (command []string, isClang bool) {
+	t.Helper()
+	if path, _ := findGNUAs(assemblers); path != "" {
+		return []string{path, "--64"}, false
+	}
+	path, err := exec.LookPath("clang")
+	if err != nil {
+		GNUAs(t) // which says what is missing
+	}
+	return []string{path, "--target=x86_64-unknown-linux-gnu", "-c", "-x", "assembler"}, true
+}
+
+// findGNUAs returns the path of the first of the names that is a GNU as for
+// x86-64, or "" with the paths of the programs that are something else.
+func findGNUAs(names []string) (string, []string) {
+	var refused []string
+	for _, name := range names {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		// One for another processor does not know --64.
+		out, err := exec.Command(path, "--64", "--version").Output()
+		if err == nil && strings.Contains(string(out), "GNU assembler") {
+			return path, nil
+		}
+		refused = append(refused, path)
+	}
+	return "", refused
+}
+
+// RunsLinuxAMD64 reports whether this machine runs programs for Linux on x86-64.
+func RunsLinuxAMD64() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
+// LinuxAMD64 skips the test on a machine that does not run programs for Linux
+// on x86-64. The word what names the thing that the test would run or link.
+func LinuxAMD64(t testing.TB, what string) {
+	t.Helper()
+	if !RunsLinuxAMD64() {
+		t.Skipf("%s is for Linux on x86-64, and this machine is %s on %s", what, runtime.GOOS, runtime.GOARCH)
+	}
+}
+
+// HasRuntime reports whether a program of Varemara can be linked and run on
+// this machine through C: std/runtime has the layer over the C library of its
+// system. The files without a system in their names are for Linux, and another
+// system has files of its own (SPEC §23.2). internal/testutil has the same
+// check (NeedRuntime) for the packages that can import it.
+func HasRuntime(t testing.TB) bool {
+	t.Helper()
+	if runtime.GOOS == "linux" {
+		return true
+	}
+	for _, pattern := range []string{"runtime/*_libc_" + runtime.GOOS + ".vare", "runtime/*_libc_" + runtime.GOOS + "_" + runtime.GOARCH + ".vare"} {
+		files, err := fs.Glob(std.FS, pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// NeedRuntime skips the test on a system without the runtime (HasRuntime). It
+// stands before the program is run, behind everything that does not need it.
+func NeedRuntime(t testing.TB) {
+	t.Helper()
+	if !HasRuntime(t) {
+		t.Skipf("no program of Varemara runs on %s on %s yet: std/runtime has no file *_libc_%s.vare (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS)
+	}
+}
+
+// OpenCC returns the C compiler cc for a test that builds a program and reads
+// the C, the flags or the diagnostics of the build. Where programs run it is cc
+// itself. On a Mac without the runtime it is a script that runs cc and lets the
+// linker leave the names of the missing layer open: the C is compiled with
+// every flag and warning, and the program that comes out must not be run
+// (NeedRuntime).
+func OpenCC(t testing.TB, cc string) string {
+	t.Helper()
+	if runtime.GOOS != "darwin" || HasRuntime(t) {
+		return cc
+	}
+	path, err := exec.LookPath(cc)
+	if err != nil {
+		t.Skipf("the C compiler %s is not installed", cc)
+	}
+	script := filepath.Join(t.TempDir(), filepath.Base(cc))
+	// With -c nothing is linked, and a flag for the linker is a warning.
+	text := "#!/bin/sh\nfor a; do [ \"$a\" = -c ] && exec '" + path + "' \"$@\"; done\nexec '" + path + "' \"$@\" -Wl,-undefined,dynamic_lookup\n"
+	if err := os.WriteFile(script, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// SetOpenCC makes the C compiler that a build finds by itself (the variable CC)
+// the one of OpenCC, for a test that builds programs and does not run them.
+// Where programs run nothing changes.
+func SetOpenCC(t testing.TB) {
+	t.Helper()
+	if runtime.GOOS != "darwin" || HasRuntime(t) {
+		return
+	}
+	t.Setenv("CC", OpenCC(t, "clang"))
+}
+
+// ObjectCC returns the C compiler cc for a test that builds a freestanding
+// program into an object file for x86-64 and need not run it. On another
+// machine than Linux on x86-64 clang is told the target, since it writes
+// objects for every one; gcc writes them for one, so the test is skipped.
+func ObjectCC(t testing.TB, cc string) string {
+	t.Helper()
+	if RunsLinuxAMD64() {
+		return cc
+	}
+	if why := MissingCC(cc); why != "" {
+		t.Skip(why)
+	}
+	if cc != "clang" {
+		t.Skipf("the %s of this machine writes object files for %s on %s, and the program is for x86-64", cc, runtime.GOOS, runtime.GOARCH)
+	}
+	path, err := exec.LookPath(cc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), cc)
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec '"+path+"' --target=x86_64-unknown-linux-gnu \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// objectLinker is a C compiler that compiles and links nothing: what it is asked
+// to link is the object file of the native backend, which it copies in the place
+// of the program, and what it is asked to compile is an empty file.
+const objectLinker = `#!/bin/sh
+out= last= object=
+for a in "$@"; do
+	case $last in -o) out=$a ;; esac
+	case $a in */program.o) object=$a ;; esac
+	last=$a
+done
+[ -n "$out" ] || exit 0
+if [ -n "$object" ]; then cp "$object" "$out"; else : > "$out"; fi
+chmod +x "$out"
+`
+
+// LinkCC returns the C compiler cc for a test that links a native program for
+// Linux on x86-64 with C and does not run it. A machine of another kind has no C
+// library for that system: there it is a script, and the program is the object
+// file that the native backend wrote for the linker.
+func LinkCC(t testing.TB, cc string) string {
+	t.Helper()
+	if RunsLinuxAMD64() {
+		return cc
+	}
+	script := filepath.Join(t.TempDir(), "cc")
+	if err := os.WriteFile(script, []byte(objectLinker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// MissingCC says why the C compiler cc cannot be used under that name, or
+// returns "": it is not installed, or it is a gcc that is clang, as on a Mac.
+func MissingCC(cc string) string {
+	if _, err := exec.LookPath(cc); err != nil {
+		return "the C compiler " + cc + " is not installed"
+	}
+	if cc == "gcc" {
+		if out, err := exec.Command(cc, "--version").Output(); err == nil && strings.Contains(string(out), "clang version ") {
+			return "the command gcc of this machine is clang, and gcc itself is not installed"
+		}
+	}
+	return ""
+}

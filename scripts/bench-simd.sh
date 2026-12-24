@@ -15,14 +15,25 @@
 # native backend, one after the other, -count times over, and takes the least
 # time of each. Run it on a machine that does nothing else; where that is not to
 # be had, a -count of 5 or more keeps most of what the others do out of the
-# numbers, and the load that is printed says what they were measured under.
+# numbers, and the load that is printed says what they were measured under. Where gcc is clang (a
+# Mac), or the native backend has no programs for the machine, that column is left out.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/portable.sh
+need go gcc clang
 
 time=1s
 count=1
 bench=.
+usage() {
+    echo "usage: scripts/bench-simd.sh [-benchtime 1s] [-count 1] [-bench regexp] [directory...]" >&2
+    exit 2
+}
 while true; do
+    case "${1:-}" in
+    -benchtime | -count | -bench) [ $# -ge 2 ] || usage ;;
+    -*) usage ;;
+    esac
     case "${1:-}" in
     -benchtime) time=$2 ;;
     -count) count=$2 ;;
@@ -31,9 +42,11 @@ while true; do
     esac
     shift 2
 done
+[[ $count =~ ^[1-9][0-9]*$ ]] || usage
 packages=("$@")
 if [ ${#packages[@]} = 0 ]; then
-    mapfile -t packages < <(grep -rlE --include='*_test.vare' '^func Benchmark[A-Za-z0-9_]+Generic\(' std | xargs -r -n1 dirname | sort -u)
+    # No mapfile: the bash of macOS is 3.2.
+    while IFS= read -r dir; do packages+=("$dir"); done < <(grep -rlE --include='*_test.vare' '^func Benchmark[A-Za-z0-9_]+Generic\(' std | xargs -r -n1 dirname | sort -u)
 fi
 if [ ${#packages[@]} = 0 ]; then
     echo "no package of std has a benchmark of a SIMD version" >&2
@@ -41,20 +54,30 @@ if [ ${#packages[@]} = 0 ]; then
 fi
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 go build -o "$work/varemara" ./cmd/varemara
 
-names=("gcc" "clang" "native")
-flags=("-cc gcc -release" "-cc clang -release" "-backend native")
-# The load average, where the system says it.
-load() { cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo unknown; }
+names=() flags=()
+if is_clang gcc; then
+    echo "bench-simd.sh: gcc is clang on this machine: no column of gcc" >&2
+else
+    names+=("gcc") flags+=("-cc gcc -release")
+fi
+names+=("clang") flags+=("-cc clang -release")
+if has_native "$work/varemara"; then
+    names+=("native") flags+=("-backend native")
+else
+    echo "bench-simd.sh: the native backend writes no programs for this machine: no column of it" >&2
+fi
 
-before=$(load)
-: >"$work/0"
-: >"$work/1"
-: >"$work/2"
+before=$(load_average)
+results=()
+for i in "${!names[@]}"; do
+    : >"$work/$i"
+    results+=("$work/$i")
+done
 for ((run = 0; run < count; run++)); do
-    for i in 0 1 2; do
+    for i in "${!names[@]}"; do
         for dir in "${packages[@]}"; do
             # shellcheck disable=SC2086
             "$work/varemara" test ${flags[$i]} -run NoTestHasThisName -bench "$bench" -benchtime "$time" "$dir" >"$work/out" || { cat "$work/out" >&2; exit 1; }
@@ -64,8 +87,8 @@ for ((run = 0; run < count; run++)); do
 done
 
 # A line for each function and case: the nanoseconds of the reference and of the
-# SIMD version, and how many times as fast that one is, for each of the three.
-awk -v names="${names[*]}" -v note="Each number is the least of $count runs of $time each. The load average was $before at the start and $(load) at the end." '
+# SIMD version, and how many times as fast that one is, for each of the ways.
+awk -v names="${names[*]}" -v note="Each number is the least of $count runs of $time each. The load average was $before at the start and $(load_average) at the end." '
 function base(n) { sub(/-[0-9]+$/, "", n); sub(/^Benchmark/, "", n); return n }
 FNR == 1 { file++ }
 /^cpu: / { cpu = substr($0, 6) }
@@ -101,4 +124,5 @@ END {
         }
         print ""
     }
-}' "$work/0" "$work/1" "$work/2"
+}' "${results[@]}"
+finish
