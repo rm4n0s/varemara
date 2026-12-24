@@ -11,6 +11,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // The C that the packages of a program bring (SPEC §14.2): files of C in
@@ -174,3 +175,62 @@ func hasFrameworks(target, host string) bool {
 // TagLinkFlagRefused is the tag of the error of a //vare:link directive with
 // a flag that is not let through to the linker.
 const TagLinkFlagRefused = "LinkFlagRefused"
+
+// checkVariadics reports the functions of C that two packages of the program
+// declare with another place of the "..." (SPEC §14.1): it begins at one, and a
+// system that passes what is behind it elsewhere calls one of the two wrongly.
+// The checker does the same inside of a package. What the standard library
+// declares is taken as right, also when it says that there is no "...", then
+// what a package with a header says, then the first package that says something.
+// A package with a header is not reported: its calls go through the glue file,
+// and buildGlue compares it with the header. Nor is a function of an assembly
+// file of the package, which is another one of that name.
+func checkVariadics(pkgs []*Package, res *Result) {
+	type place struct {
+		fn   *types.Func
+		p    *Package
+		rank int
+	}
+	var all []place
+	right := map[string]place{} // by the name in C
+	for _, p := range pkgs {
+		if p.Result == nil || p.Result.Pkg == nil {
+			continue
+		}
+		rank := 1
+		if p.Std {
+			rank = 3
+		} else if len(p.Result.Pkg.Includes()) > 0 {
+			rank = 2
+		}
+		scope, assembled := p.Result.Pkg.Scope(), p.Assembled()
+		for _, name := range scope.Names() {
+			fn, ok := scope.Lookup(name).(*types.Func)
+			if !ok || fn.Extern() == "" || assembled[fn.Extern()] {
+				continue
+			}
+			here := place{fn, p, rank}
+			all = append(all, here)
+			if (fn.Variadic() > 0 || p.Std) && rank > right[fn.Extern()].rank {
+				right[fn.Extern()] = here
+			}
+		}
+	}
+	for _, f := range all {
+		first := right[f.fn.Extern()]
+		if first.fn == nil || first.p == f.p || f.rank > 1 {
+			continue
+		}
+		name, n, want := f.fn.Name(), f.fn.Variadic(), first.fn.Variadic()
+		who := first.fn.Name() + " of the package " + first.p.Path
+		switch {
+		case n == want:
+		case n == 0:
+			res.Diags.Add(f.fn.Pos(), "the function %s needs //vare:variadic %d: %s says so of the C function %s", name, want, who, f.fn.Extern())
+		case want == 0:
+			res.Diags.Add(f.fn.Pos(), "the function %s has //vare:variadic %d, and the C function %s has no ...: %s is declared without one", name, n, f.fn.Extern(), who)
+		default:
+			res.Diags.Add(f.fn.Pos(), "the C function %s has its ... behind %d of the parameters of %s, and behind %d of those of %s: it begins at one place", f.fn.Extern(), want, who, n, name)
+		}
+	}
+}

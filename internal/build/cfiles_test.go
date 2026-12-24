@@ -665,3 +665,81 @@ func TestVariadicLayer(t *testing.T) {
 		t.Errorf("the parameters before each ...: %v, want %v", found, want)
 	}
 }
+
+// TestVariadicPackages: the packages of a program agree about where the "..." of
+// a function of C begins, as the declarations of one package do (SPEC §14.1).
+// The library is right about what it declares, and a header about its own
+// package, which is not reported.
+// covers: VR-1165
+func TestVariadicPackages(t *testing.T) {
+	const (
+		head   = "package main\n\nimport _ \"example.com/p/lib\"\n\nfunc main() {}\n\n" // the declaration starts at line 7
+		lib    = "package lib\n\n"
+		two    = "//vare:extern dprintf\n//vare:variadic 2\nfunc Two(fd int32, format *byte, x int32) int32\n"
+		one    = "//vare:extern dprintf\n//vare:variadic 1\nfunc one(fd int32, format *byte) int32\n"
+		none   = "//vare:extern dprintf\nfunc none(fd int32, format *byte) int32\n"
+		header = "//vare:include <stdio.h>\n"
+		places = "main.vare:9: the C function dprintf has its ... behind 2 of the parameters of Two of the package example.com/p/lib, and behind 1 of those of one: it begins at one place"
+	)
+	tests := []struct {
+		name, lib, main string
+		want            string // or "" when nothing is wrong
+	}{
+		{"one says nothing", lib + two, head + none,
+			"main.vare:8: the function none needs //vare:variadic 2: Two of the package example.com/p/lib says so of the C function dprintf"},
+		{"the imported one says nothing", lib + none, head + two,
+			"lib.vare:4: the function none needs //vare:variadic 2: Two of the package main says so of the C function dprintf"},
+		{"another number", lib + two, head + one, places},
+		{"the same number", lib + two, head + two, ""},
+		{"nobody says it", lib + none, head + none, ""},
+		{"the library says it", lib, head + "//vare:extern open\nfunc create(path *byte, flags, mode int32) int32\n",
+			"main.vare:8: the function create needs //vare:variadic 2: copen of the package runtime says so of the C function open"},
+		{"the library says that there is none", lib, head + "//vare:extern close\n//vare:variadic 1\nfunc shut(fd int32) int32\n",
+			"main.vare:9: the function shut has //vare:variadic 1, and the C function close has no ...: cclose of the package runtime is declared without one"},
+		{"as the library", lib, head + "//vare:extern close\nfunc shut(fd int32) int32\n", ""},
+		{"a header is right", header + lib + two, head + one, places},
+		{"a header is right about what is imported", lib + strings.Replace(one, "one", "One", 1), header + head + two,
+			"lib.vare:5: the C function dprintf has its ... behind 2 of the parameters of Two of the package main, and behind 1 of those of One: it begins at one place"},
+		{"a package with a header says nothing", lib + two, header + head + none, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := asmProgram(t, map[string]string{"vare.mod": "module example.com/p\n", "lib/lib.vare": tt.lib, "main.vare": tt.main})
+			res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
+			pkgs, err := new(Config).LoadProgram(dir, res.Set, res.Diags)
+			if err != nil || res.Diags.Len() > 0 {
+				t.Fatal(err, res.Diags.List())
+			}
+			checkVariadics(pkgs, res)
+			var lines []string
+			for _, d := range res.Diags.List() {
+				pos := res.Set.Position(d.Pos)
+				lines = append(lines, filepath.Base(pos.File)+":"+strconv.Itoa(pos.Line)+": "+d.Msg)
+			}
+			if got := strings.Join(lines, "\n"); got != tt.want {
+				t.Errorf("diagnostics:\n%s\nwant:\n%s", got, tt.want)
+			}
+		})
+	}
+	t.Run("in a build", func(t *testing.T) {
+		dir := asmProgram(t, map[string]string{"vare.mod": "module example.com/p\n", "lib/lib.vare": lib + two, "main.vare": head + one})
+		res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "prog"), Backend: BackendC})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list := res.Diags.List(); len(list) != 1 || "main.vare:9: "+list[0].Msg != places {
+			t.Errorf("diagnostics %v, want %q", list, places)
+		}
+	})
+	t.Run("a function of assembly", func(t *testing.T) {
+		dir := asmProgram(t, map[string]string{"vare.mod": "module example.com/p\n", "lib/lib.vare": lib + two, "main.vare": head + none, "mine_amd64.s": ".text\n.global dprintf\ndprintf:\n\tret\n"})
+		res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
+		pkgs, err := new(Config).LoadProgram(dir, res.Set, res.Diags)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if checkVariadics(pkgs, res); res.Diags.Len() > 0 {
+			t.Errorf("diagnostics: %v", res.Diags.List())
+		}
+	})
+}
