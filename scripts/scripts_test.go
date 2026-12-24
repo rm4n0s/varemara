@@ -28,7 +28,7 @@ var linuxOnly = []struct {
 	{"/proc", regexp.MustCompile(`/proc/`), "load_average, memory_gb"},
 	{"stat -c", regexp.MustCompile(`\bstat (-c|--)`), "file_size"},
 	{"time -f", regexp.MustCompile(`/usr/bin/time\s+-`), "measured"},
-	{"sha256sum", regexp.MustCompile(`\bsha256sum\s`), "sha256"},
+	{"sha256sum", regexp.MustCompile(`\bsha256sum\b`), "sha256"},
 	{"wc -l without its blanks", regexp.MustCompile(`\bwc -[lc]\b`), "count_lines, file_size"},
 	{"xargs -d", regexp.MustCompile(`\bxargs\b.*\s(-d|--)`), "tr '\\n' '\\0' | xargs -0"},
 	{"xargs -I", regexp.MustCompile(`\bxargs\b.*\s-I`), "xargs -n 1 (a Mac's -I ends at 255 bytes)"},
@@ -65,8 +65,8 @@ var linuxOnly = []struct {
 	{"cp -t, cp -u, ln -r, install -D", regexp.MustCompile(`\bcp\s+-[a-zA-Z]*[tu]|\bln\s+-[a-zA-Z]*r|\binstall\s+-[a-zA-Z]*D`), "mkdir -p and cp"},
 	{"du -b, base64 -w, xargs -a, find -executable", regexp.MustCompile(`\bdu\s+-[a-zA-Z]*b|\bbase64\s+-w|\bxargs\b.*\s-a|\bfind\b.*\s-executable`), "file_size, base64 | tr, <file, find -perm"},
 	{"head -c with K or M", regexp.MustCompile(`\bhead\s+-c\s*[0-9]+[A-Za-z]`), "the number of bytes"},
-	{"touch -d @seconds", regexp.MustCompile(`\btouch\s+-d\s*["']?@`), "touch -t"},
-	{"tar --sort, --transform", regexp.MustCompile(`\btar\b.*--(sort|transform|owner|group|mtime)`), "a list of sorted names"},
+	{"touch -d @seconds, and -d with a day and no time", regexp.MustCompile(`\btouch\s+-d\s*["']?(@|[0-9-]+["']?(\s|$))`), "touch -t"},
+	{"tar --sort, --transform, --format=gnu", regexp.MustCompile(`\btar\b.*--(sort|transform|owner|group|mtime|format=gnu)`), "a list of sorted names"},
 	{"a limit of ulimit on memory", regexp.MustCompile(`\bulimit\s+-[a-zA-Z]*[vm]`), "a check of uname, and no limit"},
 	// These two do something else on a Mac, and nothing fails.
 	{"mktemp with a text behind the last X: the name is taken as it stands", regexp.MustCompile(`\bmktemp\b.*XXX[^\s"')X]`), "mktemp -d and a name in it"},
@@ -99,6 +99,12 @@ var linuxOnly = []struct {
 	{"readlink -e, realpath -m, mv -T, ln -T, uniq -w, uniq -z, cut -z, pgrep -c", regexp.MustCompile(`\b(readlink|realpath)\s+-[a-z]*[em]\b|\b(mv|ln)\s+-[a-zA-Z]*T|\buniq\s+-[a-z]*[wz]|\bcut\s+-[a-z]*z|\bp(grep|kill)\s+-[a-z]*c`), "readlink -f, awk, tr"},
 	{"find without a directory, -regextype, -perm /", regexp.MustCompile(`\bfind\s+-(name|type|path|iname|maxdepth|mindepth|newer|size)\b|\bfind\b.*\s(-regextype|-perm\s+/)`), "find ., grep -E, -perm +"},
 	{"expr with length, substr or index", regexp.MustCompile(`\bexpr\s+(length|substr|index)\s`), "${#x}, cut"},
+	{"/dev/full, /dev/shm, /etc/os-release", regexp.MustCompile(`/dev/(full|shm)\b|/etc/os-release\b`), "a check of on_linux, a directory of mktemp, uname"},
+	{"env, truncate, mkdir, rmdir, wc, tr, nice, cat, join, id, df, pgrep or pkill with a long flag", regexp.MustCompile(`\b(env|truncate|mkdir|rmdir|wc|tr|nice|cat|join|id|df|pgrep|pkill)\s+(-\w+\s+)*--[a-z]`), "their short flags"},
+	{"cat -A, head -q, df -B, dd oflag=append", regexp.MustCompile(`\bcat\s+-[a-z]*[AET]|\bhead\s+(-n\s*\d+\s+)?-q|\bdf\s+(-\w+\s+)*-B|\bdd\b.*\boflag=\S*append`), "cat -v, a loop, df -k, >>"},
+	{"ps with etimes or a long flag", regexp.MustCompile(`\bps\s.*(\betimes\b|\s--[a-z])`), "etime, and -o with a = behind each name"},
+	{"ar with D", regexp.MustCompile(`\bar\s+-?[a-zA-Z]*D[a-zA-Z]*\s`), "ZERO_AR_DATE=1"},
+	{"pidof, setarch, pmap, losetup, ldconfig", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(pidof|setarch|pmap|losetup|ldconfig)\b`), "pgrep -x, a check of on_linux"},
 	{"names from pgrep -a", regexp.MustCompile(`\bpgrep\s+-[a-zA-Z]*a`), "pgrep -fl"},
 }
 
@@ -108,12 +114,14 @@ var linuxOnly = []struct {
 var optional = strings.Fields(`golangci-lint gcc clang qemu-system-x86_64 qemu-aarch64-static qemu-riscv64-static
 	x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc xcodebuild xcrun codesign lipo otool perf patchelf gpg openssl
 	go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
-	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c`)
+	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c
+	x86_64-w64-mingw32-gcc wasmtime wasm-ld ld.lld llvm-dwarfdump emulator z3 wget gawk`)
 
 // nanoseconds finds the %N that the date of an older macOS writes as a letter.
 var nanoseconds = regexp.MustCompile(`(?m)^[^#\n]*\bdate\s[^\n]*%N`)
 
-// unasked returns the optional tools that the script runs without asking.
+// unasked returns the optional tools that the script runs without asking, on their
+// own or under timeout.
 func unasked(script string) []string {
 	var code []string
 	for _, line := range strings.Split(script, "\n") {
@@ -128,7 +136,7 @@ func unasked(script string) []string {
 			continue
 		}
 		name := regexp.QuoteMeta(tool)
-		runs := regexp.MustCompile(`(?m)(^|[|;&({]|\b(then|do|else|if|while|exec)\s|!)\s*(\w+=\S*\s+)*` + name + `\s+["'$\w./-]`)
+		runs := regexp.MustCompile(`(?m)(^|[|;&({]|\b(then|do|else|if|while|exec)\s|!)\s*(\w+=\S*\s+)*((timeout|limited)\s+(-\S+\s+(\w+\s+)?)*\S+\s+)?` + name + `\s+["'$\w./-]`)
 		asks := regexp.MustCompile(`(?m)\bneed (.* )?` + name + `( |$)|\bcommand -v ` + name + `([^-\w]|$)|\bif ! ` + name + `\s.*\btrue\b`)
 		if runs.MatchString(text) && !asks.MatchString(text) {
 			tools = append(tools, tool)
@@ -366,6 +374,40 @@ func TestRules(t *testing.T) {
 		{`mktemp -d -t a.XXXXXX`, true},
 		{`mktemp -dt a.XXXXXX`, true},
 		{`mktemp -d "$base/a-t.XXXXXX"`, false},
+		{`cat f | sha256sum`, true},
+		{`x=$(sha256sum)`, true},
+		{`cat testdata/repro/linux.sha256`, false},
+		{`varemara build -o /dev/full .`, true},
+		{`work=/dev/shm/work`, true},
+		{`cat f >/dev/null`, false},
+		{`. /etc/os-release`, true},
+		{`env --chdir=/ pwd`, true},
+		{`env -C / pwd`, false},
+		{`truncate --size=1K f`, true},
+		{`truncate -s 1K f`, false},
+		{`mkdir --parents a/b`, true},
+		{`mkdir -p a/b`, false},
+		{`cat f | tr --delete a`, true},
+		{`cat -A f`, true},
+		{`cat -v f`, false},
+		{`cat -- "$f"`, false},
+		{`head -q -n 1 a b`, true},
+		{`df -B1 .`, true},
+		{`df -k .`, false},
+		{`ps -eo pid,etimes`, true},
+		{`ps -eo pid,args --no-headers`, true},
+		{`ps -o pid= -p 1`, false},
+		{`pkill --signal KILL -f name`, true},
+		{`pkill -TERM -P "$pid"`, false},
+		{`touch -d 2020-01-01 f`, true},
+		{`touch -d 2020-01-01T00:00:00 f`, false},
+		{`dd if=a of=b oflag=append`, true},
+		{`dd if=a of=b bs=1M count=1 status=none`, false},
+		{`ar rcsD a.a b.o`, true},
+		{`ar rcs a.a b.o`, false},
+		{`tar --format=gnu -cf a.tar b`, true},
+		{`setarch -R ./program`, true},
+		{`kill "$(pidof name)"`, true},
 	} {
 		found := false
 		for _, l := range linuxOnly {
@@ -426,6 +468,10 @@ func TestRules(t *testing.T) {
 		{"if command -v shuf >/dev/null; then shuf f; fi", ""},
 		{"if command -v clang-tidy; then clang-tidy f; fi; clang f.c", "clang"},
 		{"if ! systemd-run --user true; then exit 2; fi\nsystemd-run --user x", ""},
+		{"x86_64-w64-mingw32-gcc -o a.exe a.c", "x86_64-w64-mingw32-gcc"},
+		{"need wasm-ld\nwasm-ld -o a.wasm a.o; wasmtime a.wasm", "wasmtime"},
+		{"timeout 5 wasmtime a.wasm", "timeout wasmtime"},
+		{"need timeout\nlimited -k 1 5 qemu-riscv64-static a", "qemu-riscv64-static"},
 	} {
 		if got := strings.Join(unasked(tt.script), " "); got != tt.want {
 			t.Errorf("%q: does not ask for %q, want %q", tt.script, got, tt.want)
