@@ -59,6 +59,7 @@ func TestRun(t *testing.T) {
 			t.Fatalf("no program in %s", root)
 		}
 	}
+	testutil.NeedRuntime(t)
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test programs")
@@ -81,6 +82,7 @@ func TestRun(t *testing.T) {
 	t.Run("programs", func(t *testing.T) {
 		for _, name := range slices.Sorted(maps.Keys(dirs)) {
 			t.Run(name, func(t *testing.T) {
+				needLinuxC(t, dirs[name])
 				t.Parallel()
 				testutil.RunProgram(t, compiler, dirs[name], variants, *update)
 			})
@@ -136,6 +138,7 @@ const noMemoryDir = "../../testdata/e2e/no-memory"
 // same habit, so the program is built with it too, though it starts no
 // thread.
 func TestNoMemory(t *testing.T) {
+	testutil.NeedRuntime(t)
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the test program")

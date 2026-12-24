@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -44,10 +45,13 @@ const hungry = "package hungry\n\nimport \"testing\"\n\nfunc TestHungry(t *testi
 // baseline is not written over.
 func TestAuditScript(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
-		t.Skip("no clang")
+		t.Skip("clang is not installed: scripts/audit-std.sh was not run")
 	}
-	if err := exec.Command("systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=64M", "true").Run(); err != nil {
-		t.Skip("systemd-run cannot limit the memory of a command here")
+	if _, err := exec.LookPath("systemd-run"); err != nil {
+		t.Skipf("scripts/audit-std.sh was not run: it limits the memory of a command with systemd-run, which is part of Linux alone and is not on this machine (%s)", runtime.GOOS)
+	}
+	if out, err := exec.Command("systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=64M", "true").CombinedOutput(); err != nil {
+		t.Skipf("scripts/audit-std.sh was not run: systemd-run cannot limit the memory of a command here: %v\n%s", err, out)
 	}
 	compiler := testutil.BuildCompiler(t)
 	tmp := t.TempDir()

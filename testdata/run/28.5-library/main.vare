@@ -23,9 +23,11 @@ func strchr(s *byte, c int32) *byte
 func find(s unsafe.Pointer, c int32) unsafe.Pointer
 
 //vare:extern snprintf
+//vare:variadic 3
 func number(buf *byte, n uintptr, format *byte, x int64) int32
 
 //vare:extern snprintf
+//vare:variadic 3
 func two(buf unsafe.Pointer, n uintptr, format *byte, x int32, s *byte) int32
 
 func main() {

@@ -34,6 +34,7 @@ func TestEvidence(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	t.Run("packages", func(t *testing.T) {
 		for _, dir := range dirs {
@@ -71,9 +72,10 @@ func TestEvidence(t *testing.T) {
 func TestEvidenceOfATree(t *testing.T) {
 	dirs := evidencePackages(t)
 	testutil.NeedCC(t)
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	out := filepath.Join(t.TempDir(), "streams")
-	v := testutil.Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true}
+	v := testutil.Variants(t)[0] // the native backend, or the first C compiler where that writes no programs
 	got := testutil.TestPackageWith(t, compiler, evidenceDir+"/...", v, "-evidence", out)
 	if got.Exit != 1 {
 		t.Errorf("exit code %d, want 1: basic fails, and interrupted ends with 3\n%s", got.Exit, got.Output)
@@ -139,15 +141,16 @@ const childrenDir = "../../testdata/coverage/children"
 // the middle of it (step 64.2); and the child that has a pipe there writes nothing
 // into it. The package checks that and the closed descriptor itself.
 func TestEvidenceOfChildren(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c", "-cc", "gcc"}, {"-backend", "c", "-cc", "clang", "-sanitize"}} {
 		v := testutil.Variant{Name: strings.TrimLeft(strings.Join(flags[1:], ""), "-"), Flags: flags, Native: flags[1] == "native"}
 		t.Run(v.Name, func(t *testing.T) {
 			t.Parallel()
-			if !v.Native {
-				if _, err := exec.LookPath(flags[3]); err != nil {
-					t.Skip("no " + flags[3])
-				}
+			if v.Native {
+				testutil.NeedNative(t)
+			} else {
+				testutil.NeedCC(t, flags[3])
 			}
 			file := filepath.Join(t.TempDir(), "tests.evidence")
 			got := testutil.TestPackageWith(t, compiler, childrenDir, v, "-evidence", file)
@@ -191,13 +194,16 @@ const deepDir = "../../testdata/coverage/deep"
 // here, and the one of text/template 1 GB, which varemara routes could not read (step
 // 64.2). The report still has the route of the inventory and the one that ran.
 func TestEvidenceOfARecursion(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
-	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c", "-cc", "gcc"}} {
+	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c"}} {
 		t.Run(flags[1], func(t *testing.T) {
 			t.Parallel()
 			native := flags[1] == "native"
-			if !native {
-				testutil.NeedCC(t)
+			if native {
+				testutil.NeedNative(t)
+			} else {
+				flags = append(flags, "-cc", testutil.AnyCC(t))
 			}
 			file := filepath.Join(t.TempDir(), "tests.evidence")
 			got := testutil.TestPackageWith(t, compiler, deepDir, testutil.Variant{Name: flags[1], Flags: flags, Native: native}, "-evidence", file)
@@ -259,13 +265,16 @@ const repeatsDir = "../../testdata/coverage/repeats"
 // the stream once, so that a loop does not fill it (step 64.4), and no route is lost: an error that was like
 // an earlier one, and then leaves one function more, has its records after all.
 func TestEvidenceOfALoop(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
-	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c", "-cc", "gcc"}} {
+	for _, flags := range [][]string{{"-backend", "native"}, {"-backend", "c"}} {
 		t.Run(flags[1], func(t *testing.T) {
 			t.Parallel()
 			native := flags[1] == "native"
-			if !native {
-				testutil.NeedCC(t)
+			if native {
+				testutil.NeedNative(t)
+			} else {
+				flags = append(flags, "-cc", testutil.AnyCC(t))
 			}
 			file := filepath.Join(t.TempDir(), "tests.evidence")
 			got := testutil.TestPackageWith(t, compiler, repeatsDir, testutil.Variant{Name: flags[1], Flags: flags, Native: native}, "-evidence", file, "-evidence-limit", "100")
@@ -323,6 +332,7 @@ func TestEvidenceOfBasic(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	stored := filepath.Join(coverageBasic, "evidence")
 	entries, err := os.ReadDir(stored)
@@ -465,6 +475,7 @@ func TestEvidenceStress(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build the tests")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	var large strings.Builder
 	for i := 0; i < 100000; i++ {

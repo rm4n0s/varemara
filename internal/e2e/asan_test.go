@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"debug/elf"
+	"debug/macho"
 	stderrors "errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,7 +50,7 @@ func asanRun(t *testing.T, program, name string) (stdout, stderr string, exit in
 	cmd.WaitDelay = 5 * time.Second
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	cmd.Env = append(os.Environ(), testutil.AsanLeaks())
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		t.Fatalf("case %s did not end in 60 s\nstderr:\n%s", name, errOut.String())
@@ -70,6 +72,7 @@ func TestAsanHooks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program with the sanitizers")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	clean := []struct{ name, want string }{
 		{"restored", "restored 2016"},
@@ -131,6 +134,7 @@ func TestAsanHooksOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program in several ways")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	ways := []struct {
 		name  string
@@ -152,6 +156,9 @@ func TestAsanHooksOff(t *testing.T) {
 		t.Run(w.name, func(t *testing.T) {
 			if w.cc != "" {
 				testutil.NeedCC(t, w.cc)
+			}
+			if slices.Contains(w.flags, "native") {
+				testutil.NeedNative(t)
 			}
 			program := asanBuild(t, compiler, asanProgram, w.flags...)
 			for _, c := range cases {
@@ -175,6 +182,7 @@ func TestAsanHooksCache(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program four times")
 	}
+	testutil.NeedNative(t)
 	testutil.NeedCC(t, "gcc")
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
@@ -207,28 +215,77 @@ func TestAsanHooksCache(t *testing.T) {
 // symbols. A table that the executable does not have is empty.
 func asanSymbols(t *testing.T, program string) []string {
 	t.Helper()
-	f, err := elf.Open(program)
+	data, err := os.ReadFile(program)
 	if err != nil {
 		t.Fatal(err)
 	}
-	syms, err := f.Symbols()
-	if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
-		t.Fatal(err)
+	all, err := symbolNames(data)
+	if err != nil {
+		t.Fatalf("%s: %v", program, err)
 	}
-	dyn, err := f.DynamicSymbols()
-	if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
+	return slices.DeleteFunc(all, func(name string) bool { return !strings.Contains(name, "__asan") })
+}
+
+// symbolNames returns the names of the symbols of an executable of Linux, from
+// both of its tables, or of macOS, whose one table has those of its libraries
+// too.
+func symbolNames(program []byte) ([]string, error) {
 	var names []string
-	for _, s := range append(syms, dyn...) {
-		if strings.Contains(s.Name, "__asan") {
+	if !bytes.HasPrefix(program, []byte(elf.ELFMAG)) {
+		f, err := macho.NewFile(bytes.NewReader(program))
+		if err != nil {
+			return nil, err
+		}
+		if f.Symtab != nil {
+			for _, s := range f.Symtab.Syms {
+				names = append(names, s.Name)
+			}
+		}
+		return names, nil
+	}
+	f, err := elf.NewFile(bytes.NewReader(program))
+	if err != nil {
+		return nil, err
+	}
+	for _, table := range []func() ([]elf.Symbol, error){f.Symbols, f.DynamicSymbols} {
+		symbols, err := table()
+		if err != nil && !stderrors.Is(err, elf.ErrNoSymbols) {
+			return nil, err
+		}
+		for _, s := range symbols {
 			names = append(names, s.Name)
 		}
 	}
-	return names
+	return names, nil
+}
+
+// TestAsanSymbols: the symbols of the address sanitizer are found in what the C
+// compiler of this machine writes with it, and not in what it writes without,
+// so that TestAsanHooksOff looks at something. The C is not of Varemara.
+func TestAsanSymbols(t *testing.T) {
+	cc := testutil.AnyCC(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.c")
+	if err := os.WriteFile(src, []byte("int main(int argc, char **argv) { return argv[argc - 1][0] == 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, sanitized := range []bool{true, false} {
+		program := filepath.Join(dir, "plain")
+		args := []string{"-o", program, src}
+		if sanitized {
+			program = filepath.Join(dir, "sanitized")
+			args = []string{"-fsanitize=address", "-o", program, src}
+		}
+		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+			if sanitized {
+				t.Skipf("%s has no address sanitizer here: %v\n%s", cc, err, out)
+			}
+			t.Fatalf("%s %q: %v\n%s", cc, args, err, out)
+		}
+		if names := asanSymbols(t, program); (len(names) > 0) != sanitized {
+			t.Errorf("sanitized is %t, and the symbols of the sanitizer are %q", sanitized, names)
+		}
+	}
 }
 
 // arenaProgram is the program of the arenas under the address sanitizer (SPEC
@@ -261,6 +318,7 @@ func TestAsanArena(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program with the sanitizers")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	stale := []struct{ name, op, category, access, in string }{
 		{"stale-reset", "released by ar.Reset()", "use-after-poison", "READ of size 1", "main_staleReset"},
@@ -318,6 +376,7 @@ func TestAsanArenaOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program in several ways")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	ways := []struct {
 		name  string
@@ -333,6 +392,9 @@ func TestAsanArenaOff(t *testing.T) {
 		t.Run(w.name, func(t *testing.T) {
 			if w.cc != "" {
 				testutil.NeedCC(t, w.cc)
+			}
+			if slices.Contains(w.flags, "native") {
+				testutil.NeedNative(t)
 			}
 			program := asanBuild(t, compiler, arenaProgram, w.flags...)
 			for _, c := range arenaClean {
@@ -387,6 +449,7 @@ func TestAsanScoped(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program with the sanitizers")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	stale := []struct{ name, op, access, in string }{
 		{"stale-pool", "released by a.Free(p) of the pool", "READ of size 1", "main_stalePool"},
@@ -449,6 +512,7 @@ func TestAsanScopedOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the program in several ways")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	ways := []struct {
 		name  string
@@ -464,6 +528,9 @@ func TestAsanScopedOff(t *testing.T) {
 		t.Run(w.name, func(t *testing.T) {
 			if w.cc != "" {
 				testutil.NeedCC(t, w.cc)
+			}
+			if slices.Contains(w.flags, "native") {
+				testutil.NeedNative(t)
 			}
 			program := asanBuild(t, compiler, scopedProgram, w.flags...)
 			for _, c := range scopedClean {
@@ -527,6 +594,7 @@ func TestAsanRoutes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the tests with the sanitizers, once for each test")
 	}
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	const file = "58.4-routes/routes.vare"
 	const tests = "58.4-routes/routes_test.vare"

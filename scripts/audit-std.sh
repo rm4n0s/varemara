@@ -30,7 +30,11 @@
 # number of commands at a time (-jobs) is at most half of the processors, and
 # the sum of their limits stays 8 GB below the memory of the machine; a -jobs
 # that asks for more is refused. A machine without systemd-run needs
-# -memory 0, which is no limit, and says so in OUT/env.txt.
+# -memory 0, which is no limit, and says so in OUT/env.txt: a Mac is one.
+#
+# A machine whose gcc is clang by another name, as on a Mac, has no gcc: its
+# modes are unsupported, unless -gcc names a real one, and so are the native modes on a
+# machine that the native backend writes no programs for.
 #
 # The default OUT is <git dir>/audit-std/<revision>, outside std; a run never
 # writes into a directory that holds results: give another -out. At the end
@@ -53,6 +57,7 @@
 #                                      varemara routes -json, the JSON kept
 #                                      next to the log
 set -u
+. "$(dirname "$0")/portable.sh"
 
 root=std
 out=
@@ -72,6 +77,10 @@ usage() {
 }
 
 while [ $# -gt 0 ]; do
+	case $1 in
+	-reconcile-only | -run-one) ;;
+	-*) [ $# -ge 2 ] || usage ;;
+	esac
 	case $1 in
 	-root) root=$2; shift 2 ;;
 	-out) out=$2; shift 2 ;;
@@ -135,10 +144,19 @@ if [ -n "${AUDIT_RUN_ONE:-}" ]; then
 	clang* | routes-clang*) cc=clang ;;
 	*) cc= ;;
 	esac
-	if [ -n "$cc" ] && [ "$(sed -n "s/^cc $cc //p" "$AUDIT_OUT/sanitizers.txt")" != yes ]; then
-		state "$st" "$pkg" "$mode" unsupported - 0 - "$cc is not on this machine"
-		exit 0
+	if [ -n "$cc" ]; then
+		case $(sed -n "s/^cc $cc //p" "$AUDIT_OUT/sanitizers.txt") in
+		yes) ;;
+		clang) state "$st" "$pkg" "$mode" unsupported - 0 - "$cc is clang on this machine"; exit 0 ;;
+		*) state "$st" "$pkg" "$mode" unsupported - 0 - "$cc is not on this machine"; exit 0 ;;
+		esac
 	fi
+	case $mode in
+	native* | routes-native) if [ "$(sed -n 's/^native //p' "$AUDIT_OUT/sanitizers.txt")" != yes ]; then
+		state "$st" "$pkg" "$mode" unsupported - 0 - "the native backend writes no programs for this machine"
+		exit 0
+	fi ;;
+	esac
 	case $mode in
 	*-asan*) if [ "$(sed -n "s/^asan $cc //p" "$AUDIT_OUT/sanitizers.txt")" != yes ]; then
 		state "$st" "$pkg" "$mode" unsupported - 0 - "$cc cannot build and run -fsanitize=address,undefined"
@@ -162,7 +180,7 @@ if [ -n "${AUDIT_RUN_ONE:-}" ]; then
 	start=$(date +%s.%N)
 	used=$dir/$name.memory
 	if [ "$AUDIT_MEMORY" = 0 ]; then
-		(cd "$pkgdir" && exec timeout -k 10 "$AUDIT_LIMIT" "$AUDIT_VAREMARA" "${cmd[@]}" .) >"$log" 2>&1
+		(cd "$pkgdir" && limited -k 10 "$AUDIT_LIMIT" "$AUDIT_VAREMARA" "${cmd[@]}" .) >"$log" 2>&1
 		code=$?
 		killed=0 peak=-
 	else
@@ -192,6 +210,7 @@ fi
 # --- The run. ---
 
 set -o pipefail
+need git
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "audit-std.sh: run it in the repository" >&2; exit 2; }
 root=$(cd "$root" 2>/dev/null && pwd) || { echo "audit-std.sh: no directory $root" >&2; exit 2; }
 rev=$(git -C "$top" rev-parse --short=12 HEAD)
@@ -279,16 +298,16 @@ reconcile() {
 	done
 	{
 		echo "revision $rev"
-		echo "packages $(wc -l <"$out/packages.tsv")"
-		echo "with tests $(awk -F'\t' '$2 == "yes"' "$out/packages.tsv" | wc -l)"
-		echo "without tests $(awk -F'\t' '$2 != "yes"' "$out/packages.tsv" | wc -l)"
-		echo "using threads $(awk -F'\t' '$3 == "yes"' "$out/packages.tsv" | wc -l)"
+		echo "packages $(count_lines <"$out/packages.tsv")"
+		echo "with tests $(awk -F'\t' '$2 == "yes"' "$out/packages.tsv" | count_lines)"
+		echo "without tests $(awk -F'\t' '$2 != "yes"' "$out/packages.tsv" | count_lines)"
+		echo "using threads $(awk -F'\t' '$3 == "yes"' "$out/packages.tsv" | count_lines)"
 		for m in "${mode_list[@]}"; do
 			printf '%-20s' "$m"
 			for s in pass fail timeout memory untested skipped unsupported; do
-				printf ' %s %d' "$s" "$(awk -F'\t' -v m="$m" -v s="$s" '$2 == m && $3 == s' "$out/index.tsv" | wc -l)"
+				printf ' %s %d' "$s" "$(awk -F'\t' -v m="$m" -v s="$s" '$2 == m && $3 == s' "$out/index.tsv" | count_lines)"
 			done
-			printf ' missing %d\n' "$(awk -v m="$m" '$2 == m' "$out/missing.txt" | wc -l)"
+			printf ' missing %d\n' "$(awk -v m="$m" '$2 == m' "$out/missing.txt" | count_lines)"
 		done
 	} >"$out/counts.txt"
 	# The issues: every failure, timeout and command past its memory, with the first line of its log that
@@ -298,10 +317,10 @@ reconcile() {
 		where=$(grep -m1 -oE '[A-Za-z0-9_./-]+\.(vare|c|h):[0-9]+(:[0-9]+)?' "$out/$log" 2>/dev/null)
 		printf '%s\t%s\t%s\t%s\t%s\n' "$pkg" "$m" "$s" "${where:--}" "$log"
 	done >"$out/issues.tsv"
-	failed=$(wc -l <"$out/issues.tsv")
+	failed=$(count_lines <"$out/issues.tsv")
 	cat "$out/counts.txt"
 	if [ -s "$out/missing.txt" ]; then
-		echo "reconciliation: $(wc -l <"$out/missing.txt") results missing or unknown:"
+		echo "reconciliation: $(count_lines <"$out/missing.txt") results missing or unknown:"
 		head -20 "$out/missing.txt"
 		bad=1
 	fi
@@ -323,9 +342,11 @@ fi
 
 # The limits: the sum of what the commands may take at one time stays 8 GB below
 # the memory of the machine.
+need go timeout
+need_clock
 [[ "$memory" =~ ^[0-9]+$ ]] || { echo "audit-std.sh: -memory is a number of GB, not $memory" >&2; exit 2; }
-total=$(awk '/^MemTotal:/ { printf "%d", $2 / 1048576 }' /proc/meminfo)
-half=$(($(nproc) / 2))
+total=$(memory_gb)
+half=$(($(processors) / 2))
 [ "$half" -lt 1 ] && half=1
 if [ "$memory" -gt 0 ]; then
 	most=$(((total - 8) / memory))
@@ -365,10 +386,15 @@ probe() { # cc flags... : yes when cc builds and runs a program with them
 	rm -rf "$dir"
 }
 {
+	if has_native "$varemara"; then echo "native yes"; else echo "native no"; fi
 	for c in gcc clang; do
 		cc=$gcc
 		[ $c = clang ] && cc=$clang
-		if command -v "$cc" >/dev/null 2>&1; then
+		if [ $c = gcc ] && is_clang "$cc"; then
+			echo "cc gcc clang"
+			echo "asan gcc no"
+			echo "tsan gcc no"
+		elif command -v "$cc" >/dev/null 2>&1; then
 			echo "cc $c yes"
 			echo "asan $c $(probe "$cc" -fsanitize=address,undefined)"
 			echo "tsan $c $(probe "$cc" -fsanitize=thread -pthread)"
@@ -386,7 +412,7 @@ probe() { # cc flags... : yes when cc builds and runs a program with them
 	echo "module $module"
 	echo "compiler $("$varemara" version 2>&1 | head -1)"
 	echo "host $(uname -srm)"
-	echo "processors $(nproc)"
+	echo "processors $(processors)"
 	echo "gcc $($gcc --version 2>/dev/null | head -1)"
 	echo "clang $($clang --version 2>/dev/null | head -1)"
 	sed 's/^/sanitizer /' "$out/sanitizers.txt"
@@ -414,21 +440,35 @@ discover | { if [ -n "$only" ]; then grep -E "$only"; else cat; fi; } | while re
 	grep -x -- "$pkg" <<<"$threadlist" >/dev/null && why="${why}list,"
 	grep -lqE '^[[:space:]]*"thread"$|^import "thread"$' "$d"/*.vare 2>/dev/null && why="${why}import,"
 	[ -n "$why" ] && threads=yes
-	files=$(ls "$d"/*.vare | wc -l)
+	files=$(ls "$d"/*.vare | count_lines)
 	target=$(ls "$d"/*.vare | sed 's#.*/##' | grep -E '_(linux|libc|hosted|freestanding|amd64|arm64)(_test)?\.vare$' | tr '\n' ' ')
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pkg" "$tests" "$threads" "${why%,}" "$files" "${target% }"
 done >"$out/packages.tsv"
+# A run of no package has nothing that fails.
+if [ ! -s "$out/packages.tsv" ]; then
+	echo "audit-std.sh: no package${only:+ whose name matches $only} below $root" >&2
+	rm -rf "$out"
+	exit 2
+fi
 
 # The sets: the packages found here, those that the runner of the tests names
-# (the loader), and the directories of the embedded library.
+# (the loader), and the directories of the embedded library. The runner builds
+# every package to name them, so it is not asked for a run of some, which
+# compares nothing.
 cut -f1 "$out/packages.tsv" | while read -r p; do importpath "$p"; done | sort >"$out/found.txt"
-(cd "$root" && timeout -k 10 "$limit" "$varemara" test -backend native -run AuditListsNoTest ./... 2>&1) | awk -F'\t' '/^(ok|\?|FAIL)[ \t]/ { print $2 }' | sed 's/[[:space:]].*//' | sort -u >"$out/loader.txt"
+if [ -z "$only" ]; then
+	loader=native
+	[ "$(sed -n 's/^native //p' "$out/sanitizers.txt")" = yes ] || loader=c
+	(cd "$root" && limited -k 10 "$limit" "$varemara" test -backend "$loader" -run AuditListsNoTest ./... 2>&1) | awk -F'\t' '/^(ok|\?|FAIL)[ \t]/ { print $2 }' | sed 's/[[:space:]].*//' | sort -u >"$out/loader.txt"
+fi
 
 export AUDIT_RUN_ONE=1 AUDIT_OUT=$out AUDIT_ROOT=$root AUDIT_LIMIT=$limit AUDIT_MEMORY=$memory AUDIT_VAREMARA=$varemara AUDIT_GCC=$gcc AUDIT_CLANG=$clang
 for m in "${mode_list[@]}"; do mkdir -p "$out/$m"; done
+# With bash before the name: "bash audit-std.sh" in this directory gives a name
+# without a slash, which a shell looks for in PATH.
 cut -f1 "$out/packages.tsv" | while read -r p; do
 	for m in "${mode_list[@]}"; do printf '%s\t%s\n' "$p" "$m"; done
-done | xargs -d '\n' -P "$jobs" -I{} bash -c 'IFS=$'"'"'\t'"'"' read -r p m <<<"$1"; "$0" -run-one "$p" "$m"' "$0" {}
+done | tr '\n' '\0' | xargs -0 -n 1 -P "$jobs" bash -c 'IFS=$'"'"'\t'"'"' read -r p m <<<"$1"; bash "$0" -run-one "$p" "$m"' "$0"
 
 reconcile
 exit $?

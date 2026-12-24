@@ -34,6 +34,9 @@ func (g *generator) signature(f *lower.Func) string {
 	if len(params) == 0 {
 		params = []string{"void"}
 	}
+	if f.Variadic > 0 {
+		params = append(params[:f.Variadic], "...") // SPEC §14.1
+	}
 	return passed(f.Result, g.symbols[f]) + "(" + strings.Join(params, ", ") + ")"
 }
 
@@ -303,11 +306,26 @@ func (g *generator) stmt(s lower.Stmt) {
 	case *lower.CallStmt:
 		var args []string
 		passed, result := s.Args, lower.Type(nil)
-		if f, ok := s.Fn.(*lower.FuncAddr); ok && g.strict && f.Fn.Extern != "" {
-			passed, result = g.foreignCall(f.Fn, passed)
+		behind := len(passed) // the first argument behind the "..." of a function of C
+		if f, ok := s.Fn.(*lower.FuncAddr); ok && f.Fn.Extern != "" {
+			fixed := f.Fn.Variadic
+			if g.strict {
+				passed, result = g.foreignCall(f.Fn, passed)
+				fixed = g.open[f.Fn.Extern]
+			}
+			if fixed > 0 {
+				behind = fixed
+			}
 		}
-		for _, a := range passed {
-			args = append(args, g.passed(a))
+		for i, a := range passed {
+			text := g.passed(a)
+			if i >= behind && (!g.strict || text == "NULL") {
+				// No prototype converts it: it goes with the type that it
+				// is written with. Strict C writes every number with its
+				// type already, but NULL may be a 0 there (C11 7.19).
+				text = "(" + g.typeName(a.Type()) + ")(" + unwrap(text) + ")"
+			}
+			args = append(args, text)
 		}
 		call := g.callee(s.Fn) + "(" + strings.Join(args, ", ") + ")"
 		if s.Dst != nil && wide(s.Dst.Type()) {

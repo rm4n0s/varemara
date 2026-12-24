@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,6 +117,12 @@ func TestRoutesExamples(t *testing.T) {
 	if len(testutil.Variants(t)) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed for -backend c")
 	}
+	testutil.NeedRuntime(t)
+	backends := []string{"native", "c"}
+	if !testutil.Native() {
+		t.Log("the native backend writes no programs for this machine: the reports are checked through C, and compared with no other backend")
+		backends = []string{"c"}
+	}
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	for _, ex := range routesExamples {
@@ -134,8 +141,8 @@ func TestRoutesExamples(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				var texts, docs [2]string
-				for i, backend := range []string{"native", "c"} {
+				texts, docs := make([]string, len(backends)), make([]string, len(backends))
+				for i, backend := range backends {
 					out := t.TempDir()
 					report, page, recording := filepath.Join(out, "r.json"), filepath.Join(out, "r.html"), filepath.Join(out, "r.destiny")
 					cmd := exec.Command(compiler, "routes", "-backend", backend, "-func", ex.fn, "-json", report, "-html", page, ".")
@@ -158,10 +165,11 @@ func TestRoutesExamples(t *testing.T) {
 					checkRoutesPage(t, name, page, ex.kind, ex.unchecked, stage == "before")
 					checkRoutesRecording(t, name, compiler, cache, recording, ex.secrets)
 				}
-				if texts[0] != texts[1] {
-					t.Errorf("%s: the text of the native backend\n%s\nand of C\n%s", stage, texts[0], texts[1])
+				last := len(backends) - 1
+				if texts[0] != texts[last] {
+					t.Errorf("%s: the text of the native backend\n%s\nand of C\n%s", stage, texts[0], texts[last])
 				}
-				if docs[0] != docs[1] {
+				if docs[0] != docs[last] {
 					t.Errorf("%s: the JSON of the two backends differs beyond the backend", stage)
 				}
 			}
@@ -343,9 +351,14 @@ const matrixDir = "../../testdata/coverage/matrix"
 // the statuses, the counts, the limitations and the paths outside the inventory). The first native run
 // has an empty cache and the second one the same, full: the bytes are the same. With -limit 5 the
 // searches of the dense fixture overflow, the counts of the error routes are partial, and every variant
-// still says the same.
+// still says the same. Where the native backend writes no programs, the first C compiler takes its place.
 func TestRoutesMatrix(t *testing.T) {
 	variants := routesVariants(t)
+	testutil.NeedRuntime(t)
+	first := testutil.Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true}
+	if !testutil.Native() {
+		first, variants = variants[0], variants[1:]
+	}
 	compiler := testutil.BuildCompiler(t)
 	cache := t.TempDir()
 	run := func(t *testing.T, args ...string) []byte {
@@ -360,21 +373,21 @@ func TestRoutesMatrix(t *testing.T) {
 		}
 		return stdout.Bytes()
 	}
-	cold := run(t, "-backend", "native")
-	if hot := run(t, "-backend", "native"); !bytes.Equal(cold, hot) {
+	cold := run(t, first.Flags...)
+	if hot := run(t, first.Flags...); !bytes.Equal(cold, hot) {
 		t.Errorf("the run with a full cache wrote other bytes")
 	}
 	want := normalizeReport(t, cold)
 	checkMatrix(t, cold, false)
-	limited := normalizeReport(t, run(t, "-backend", "native", "-limit", "5"))
+	limited := normalizeReport(t, run(t, append(slices.Clone(first.Flags), "-limit", "5")...))
 	checkMatrix(t, []byte(limited), true)
 	for _, v := range variants {
 		t.Run(v.Name, func(t *testing.T) {
 			if got := normalizeReport(t, run(t, v.Flags...)); got != want {
-				t.Errorf("the report of %s differs from the native one:\n%s\n--- native:\n%s", v.Name, got, want)
+				t.Errorf("the report of %s differs from the one of %s:\n%s\n--- %s:\n%s", v.Name, first.Name, got, first.Name, want)
 			}
 			if got := normalizeReport(t, run(t, append(slices.Clone(v.Flags), "-limit", "5")...)); got != limited {
-				t.Errorf("with -limit 5 the report of %s differs from the native one", v.Name)
+				t.Errorf("with -limit 5 the report of %s differs from the one of %s", v.Name, first.Name)
 			}
 		})
 	}
@@ -449,16 +462,15 @@ func checkMatrix(t *testing.T, data []byte, limited bool) {
 // probes (the writing of a fail, of the end of an error, of a check, the table of the places of the
 // checks), natively and in the C that is written; with -evidence it has them.
 func TestEvidenceAbsent(t *testing.T) {
-	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join(examplesDir, "routes-errors")
-	keep := func(args ...string) string {
+	keep := func(compiler string, args ...string) string {
 		out := filepath.Join(t.TempDir(), "kept")
 		cmd := exec.Command(compiler, append(append([]string{args[0], "-keep", out}, args[1:]...), dir)...)
 		cmd.Env = testutil.CompilerEnv(compiler)
 		if args[0] == "build" {
 			cmd.Args = append(cmd.Args[:len(cmd.Args)-1], "-o", filepath.Join(t.TempDir(), "program"), dir)
 		}
-		if msg, err := cmd.CombinedOutput(); err != nil {
+		if msg, err := cmd.CombinedOutput(); err != nil && (testutil.Native() || !notStarted(msg)) {
 			t.Fatalf("%v: %v\n%s", cmd.Args, err, msg)
 		}
 		var text []byte
@@ -481,18 +493,24 @@ func TestEvidenceAbsent(t *testing.T) {
 		return string(text)
 	}
 	probes := []string{"runtime_evidenceFail", "runtime_evidenceExit", "runtime_evidenceBelow", "runtime_evidenceCheckError", "runtime_evidence_sites", "testing_SetEvidence"}
-	if s := keep("build", "-backend", "native"); strings.Contains(strings.ToLower(s), "evidence") {
+	linux := testutil.BuildLinuxCompiler(t) // what it writes is read, and need not run
+	if s := keep(linux, "build", "-backend", "native"); strings.Contains(strings.ToLower(s), "evidence") {
 		t.Errorf("an ordinary program has a symbol of the evidence")
 	}
 	for _, backend := range []string{"native", "c"} {
+		compiler, flags := linux, []string{"-backend", backend}
 		if backend == "c" {
 			testutil.NeedCC(t)
+			compiler = testutil.BuildCompiler(t)
+			if !testutil.HasRuntime(t) {
+				flags = append(flags, "-cc", noLinkCC(t, "")) // the C is read, and the program is not linked
+			}
 		}
-		ordinary := keep("test", "-backend", backend)
+		ordinary := keep(compiler, append([]string{"test"}, flags...)...)
 		if !strings.Contains(ordinary, "runtime_EvidenceStart") {
 			t.Errorf("%s: the program of the tests has no bookkeeping of the runtime: the check reads the wrong file", backend)
 		}
-		evidence := keep("test", "-backend", backend, "-evidence", filepath.Join(t.TempDir(), "tests.evidence"))
+		evidence := keep(compiler, append([]string{"test", "-evidence", filepath.Join(t.TempDir(), "tests.evidence")}, flags...)...)
 		for _, p := range probes {
 			if strings.Contains(ordinary, p) {
 				t.Errorf("%s: an ordinary program of tests has %s", backend, p)
@@ -509,6 +527,7 @@ func TestEvidenceAbsent(t *testing.T) {
 // which the command passes on to its standard error output; and a profile is written with evidence as
 // without it.
 func TestRoutesDiagnostics(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	durations := regexp.MustCompile(`\([0-9.]+s\)`)
 	for _, dir := range []string{"../../tools/routes/testdata/mod/untested", "../../tools/routes/testdata/mod/locked", "../../tools/routes/testdata/mod/failing", "../../testdata/coverage/diagnostics/leak"} {
@@ -550,6 +569,7 @@ func TestRoutesDiagnostics(t *testing.T) {
 // directory the loader gives as a path inside the library: the tool took it for a package without tests, ran none and reported that no route of it ran (step 63.5).
 // covers: VR-2951
 func TestRoutesOfTheLibrary(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	for _, c := range []struct{ name, dir, pattern string }{
 		{"in its directory", filepath.Join(stdDir, "encoding", "hex"), "."},
@@ -602,6 +622,7 @@ func TestRoutesOfTheLibrary(t *testing.T) {
 // back and nothing changed (step 63.6). An open call is the end of a route of outcomes only when a test
 // ran an outcome through it, and no count has that route (step 63.10).
 func TestRoutesOpenOfTheLibrary(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := filepath.Join(stdDir, "bufio")
 	report := filepath.Join(t.TempDir(), "report.json")
@@ -657,6 +678,7 @@ func TestRoutesOpenOfTheLibrary(t *testing.T) {
 // and the page while it compares with the first. The writer of step 62.3, which built the document
 // whole, took 3 GB for the JSON alone. The two documents are the same but for the comparison.
 func TestRoutesManyRoutes(t *testing.T) {
+	testutil.NeedRuntime(t)
 	compiler := testutil.BuildCompiler(t)
 	dir := t.TempDir()
 	mod, err := os.ReadFile("../../testdata/coverage/starts/vare.mod")
@@ -697,8 +719,13 @@ func TestRoutesManyRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	limit := "ulimit -d 614400 && "
+	if runtime.GOOS == "darwin" {
+		t.Log("macOS has no limit of the data of a process: the reports are compared, and the memory that they take is not checked")
+		limit = ""
+	}
 	for _, args := range [][]string{{"-json", "first.json"}, {"-json", "second.json", "-html", "page.html", "-baseline", "first.json"}} {
-		cmd := exec.Command("sh", append([]string{"-c", `ulimit -d 614400 && exec "$@"`, "sh", compiler, "routes"}, append(args, "-missing", "-outcomes")...)...)
+		cmd := exec.Command("sh", append([]string{"-c", limit + `exec "$@"`, "sh", compiler, "routes"}, append(args, "-missing", "-outcomes")...)...)
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		// The tests pass and the ledger does not: no test asks for a tag.

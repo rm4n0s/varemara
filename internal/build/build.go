@@ -285,7 +285,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	mode := opts.mode()
 	apart := mode == ModeRelease && hasCrypto(prog)
-	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode]}
+	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode], SymbolPrefix: symbolPrefix(opts.Target, runtime.GOOS)}
 	srcs, err := writeParts(work, prog, unit, apart, written)
 	if err != nil {
 		return res, err
@@ -383,6 +383,17 @@ func (o *Options) mode() string {
 
 // sanitizerOf has the sanitizer that each way of building the C has.
 var sanitizerOf = map[string]cgen.Sanitizer{ModeSanitize: cgen.Address, ModeThreads: cgen.Thread}
+
+// symbolPrefix returns what the object files of the target have in front of the
+// names of C (cgen.Options.SymbolPrefix), on a machine whose system is host: a
+// program is for the machine of the compiler or for none (SPEC §13.1), and one
+// for none is an ELF file.
+func symbolPrefix(target, host string) string {
+	if host == "darwin" && target != TargetFreestanding {
+		return "_"
+	}
+	return ""
+}
 
 // hasCrypto reports whether the program has a function of a package under
 // std/crypto.
