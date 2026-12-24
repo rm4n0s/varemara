@@ -35,6 +35,7 @@ func TestVetChecksSanitized(t *testing.T) {
 	cache := t.TempDir() // the three runs build the package once
 	for _, name := range []string{"TestDoublefree", "TestUseafterfree", "TestBranchMemory"} {
 		cmd := exec.CommandContext(ctx, compiler, "test", "-backend", "c", "-cc", cc, "-sanitize", "-run", name, "-v", dir)
+		cmd.WaitDelay = 5 * time.Second // the program of the tests has the output too
 		cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache, testutil.AsanLeaks())
 		var out, errOut bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errOut
