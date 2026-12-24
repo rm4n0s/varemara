@@ -304,7 +304,8 @@ func TestNoSIMDVariants(t *testing.T) {
 func TestNeedCPU(t *testing.T) {
 	have, err := cpu.Host()
 	if err != nil {
-		t.Skip(err)
+		t.Logf("a test for what this processor has is not made: %v", err)
+		have = 0
 	}
 	for _, tt := range []struct {
 		name, list string
@@ -327,6 +328,33 @@ func TestNeedCPU(t *testing.T) {
 		})
 		if skipped != tt.skipped {
 			t.Errorf("%s: skipped is %t, want %t", tt.name, skipped, tt.skipped)
+		}
+	}
+}
+
+// TestMissingCPU checks the reason that a program is not run for its processor,
+// for the processors and the systems that this machine is not.
+func TestMissingCPU(t *testing.T) {
+	has := func(f cpu.Features) func() (cpu.Features, error) {
+		return func() (cpu.Features, error) { return f, nil }
+	}
+	silent := func() (cpu.Features, error) { return 0, os.ErrNotExist }
+	for _, tt := range []struct {
+		name string
+		need cpu.Features
+		arch string
+		host func() (cpu.Features, error)
+		want string
+	}{
+		{"nothing", 0, "arm64", silent, ""},
+		{"there", cpu.AVX2, "amd64", has(cpu.AVX2.All()), ""},
+		{"an older processor", cpu.AVX2 | cpu.AES, "amd64", has(cpu.AES), "the processor of this machine has no avx2"},
+		{"another architecture", cpu.AVX2 | cpu.AES, "arm64", has(cpu.AES), "no processor for arm64 has avx2"},
+		{"another architecture, a Mac", cpu.AVX2, "arm64", silent, "no processor for arm64 has avx2"},
+		{"a Mac", cpu.AES, "arm64", silent, "the system does not say what its processor has (file does not exist)"},
+	} {
+		if got := missingCPU(tt.need, tt.arch, tt.host); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }

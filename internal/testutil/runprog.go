@@ -79,10 +79,8 @@ const nativeLibc = "native-libc"
 func Variants(t testing.TB) []Variant {
 	t.Helper()
 	host := hostParts{native: Native(), ccs: CCs(t)}
-	if have, err := cpu.Host(); err != nil {
-		t.Logf("the system does not say what its processor has: the test programs with vectors are not built with -cpu avx2 (%v)", err)
-	} else if !have.Has(cpu.AVX2) {
-		t.Logf("the processor has no avx2: the test programs with vectors are not built with -cpu avx2")
+	if why := missingCPU(cpu.AVX2, runtime.GOARCH, cpu.Host); why != "" {
+		t.Logf("%s: the test programs with vectors are not built with -cpu avx2", why)
 	} else {
 		host.avx2 = true
 	}
@@ -456,13 +454,31 @@ func needCPU(t testing.TB, dir string) {
 	if len(unknown) > 0 {
 		t.Fatalf("%s: there is no feature %q", filepath.Join(dir, cpuFile), unknown[0])
 	}
-	have, err := cpu.Host()
+	if why := missingCPU(need, runtime.GOARCH, cpu.Host); why != "" {
+		t.Skipf("%s needs a processor with %s: %s", dir, need, why)
+	}
+}
+
+// missingCPU says why a program that needs the features need does not run on a
+// processor of the architecture arch, whose features host returns, or returns "":
+// no such processor has them, the system does not say what the processor has, or
+// this one lacks them. The first needs no answer of the system, which a Mac does
+// not give.
+func missingCPU(need cpu.Features, arch string, host func() (cpu.Features, error)) string {
+	if never := need &^ need.On(arch); never != 0 {
+		return "no processor for " + arch + " has " + never.String()
+	}
+	if need == 0 {
+		return ""
+	}
+	have, err := host()
 	if err != nil {
-		t.Skipf("%s needs %s, and this system does not say what its processor has: %v", dir, need, err)
+		return "the system does not say what its processor has (" + err.Error() + ")"
 	}
 	if missing := need &^ have; missing != 0 {
-		t.Skipf("%s needs a processor with %s", dir, missing)
+		return "the processor of this machine has no " + missing.String()
 	}
+	return ""
 }
 
 // BuildAndRun builds the test program in dir with the compiler at the
