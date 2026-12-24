@@ -8495,7 +8495,8 @@ A debugger that is started somewhere else than in the directory of the module no
 - **A tool that ended by `SIGINT`, `SIGTERM` or `SIGHUP`** makes the build wait for the same signal, for five seconds at most, and the build is stopped when it comes. A signal that was for the C compiler alone is a failure of the C compiler as before, with the exit code 2, five seconds later.
 - **At the end of a command that failed** the session takes every signal that has arrived, and the command ends with `Stopped` and 128 plus the number of the signal, whatever failed.
 - **An interrupt while a program is being started** is sent on to the program. It may get it twice then, from the terminal and from the compiler.
-- **A command that has done its work** when the signal comes keeps its exit code, as before.
+- **`test` with the packages of a tree** (`dir/...`) runs several programs, and a program that the signal ended was a package that failed, with the exit code 1. Now the command ends with `Stopped` and 128 plus the number of the signal when a package did not pass and a signal has come, after the report.
+- **A command that has done its work** when the signal comes keeps its exit code, as before; so does a tree whose packages all passed.
 
 **If you choose otherwise.** The wait is in `runTool` of `internal/build/stop.go` (`signalGrace`), the rest in `cmd/varemara/session.go` (`end`, `start`).
 
