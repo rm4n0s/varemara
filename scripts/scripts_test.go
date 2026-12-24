@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -1285,26 +1286,41 @@ func TestReviewedMutants(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
+	// The script looks at the commits while the numbers of this tree are listed.
+	unchecked := ""
+	list := pythons()
+	if len(list) == 0 {
+		unchecked = "python3 is not installed"
+	} else if shallow, err := exec.Command("git", "rev-parse", "--is-shallow-repository").Output(); err != nil || strings.TrimSpace(string(shallow)) != "false" {
+		unchecked = "this is no clone with all of its history"
+	}
+	var said []byte
+	var differs error
+	var check sync.WaitGroup
+	if unchecked == "" {
+		check.Go(func() {
+			said, differs = exec.CommandContext(ctx, list[0], "renumber-mutants.py", "--check").CombinedOutput()
+		})
+	}
 	cmd := exec.CommandContext(ctx, "go", append([]string{"run", "./cmd/mutants", "-list"}, packages...)...)
 	cmd.Dir = ".."
-	list, err := cmd.Output()
+	changes, err := cmd.Output()
+	check.Wait()
 	if err != nil {
 		t.Fatalf("cmd/mutants -list: %v", err)
 	}
-	stale, reviewed := staleReviews(table, string(list))
+	stale, reviewed := staleReviews(table, string(changes))
 	if reviewed == 0 {
 		t.Fatal("docs/qualification/MUTATION.md has no reviewed change")
 	}
 	if len(stale) > 0 {
-		t.Errorf("%d of %d reviewed changes have an old number: run python3 scripts/renumber-mutants.py\n%s", len(stale), reviewed, strings.Join(stale, "\n"))
+		t.Fatalf("%d of %d reviewed changes have an old number: run python3 scripts/renumber-mutants.py\n%s", len(stale), reviewed, strings.Join(stale, "\n"))
 	}
-	if list := pythons(); len(list) > 0 && len(stale) == 0 {
-		if shallow, err := exec.Command("git", "rev-parse", "--is-shallow-repository").Output(); err != nil || strings.TrimSpace(string(shallow)) != "false" {
-			t.Skip("the numbers were not compared with their commits: this is no clone with all of its history")
-		}
-		if out, err := exec.CommandContext(ctx, list[0], "renumber-mutants.py", "--check").CombinedOutput(); err != nil {
-			t.Errorf("python3 scripts/renumber-mutants.py --check: %v\n%s", err, out)
-		}
+	if differs != nil {
+		t.Errorf("python3 scripts/renumber-mutants.py --check: %v\n%s", differs, said)
+	}
+	if unchecked != "" {
+		t.Skipf("the numbers were not compared with their commits: %s", unchecked)
 	}
 }
 
