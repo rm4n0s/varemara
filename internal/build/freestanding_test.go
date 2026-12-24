@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -156,9 +157,15 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 				t.Errorf("the object file needs %q, want %q alone", got, needs)
 			}
 			flags := []string{"-no-pie"}
-			if twin != "" {
+			switch {
+			case twin != "":
 				object, flags = twin, hosttest.TwinFlags(t, twin)
-			} else {
+			case runtime.GOOS == "darwin" && b.opts.Backend == BackendNative:
+				if why := hosttest.NoIntel(t); why != "" {
+					t.Skip(why)
+				}
+				object, flags = machObject(t, object), []string{"-arch", "x86_64"}
+			default:
 				hosttest.LinuxAMD64(t, "the program that the object file is linked into")
 			}
 			cc, err := FindCC("")
@@ -176,6 +183,72 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 			}
 		})
 	}
+}
+
+// machObject writes the object file that the native backend wrote once more, for
+// macOS on x86-64, and returns its name. A freestanding program calls no system, so
+// its code is right there too, and a Mac runs it, on arm64 with Rosetta.
+func machObject(t *testing.T, object string) string {
+	t.Helper()
+	file, err := elf.Open(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	u := &obj.Unit{}
+	number := map[elf.SectionIndex]int{elf.SHN_UNDEF: obj.UndefinedSection}
+	for i, s := range file.Sections {
+		if s.Flags&elf.SHF_ALLOC == 0 {
+			continue // the tables, which the other format has in its own way
+		}
+		out := obj.UnitSection{Name: s.Name, Align: s.Addralign, Code: s.Flags&elf.SHF_EXECINSTR != 0, Writes: s.Flags&elf.SHF_WRITE != 0}
+		if s.Type == elf.SHT_NOBITS {
+			out.Zeros = s.Size
+		} else if out.Data, err = s.Data(); err != nil {
+			t.Fatal(err)
+		}
+		number[elf.SectionIndex(i)] = len(u.Sections)
+		u.Sections = append(u.Sections, out)
+	}
+	symbols, err := file.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range symbols {
+		section, ok := number[s.Section]
+		if !ok {
+			t.Fatalf("the symbol %q is in the section %v, which is not a part of the program", s.Name, s.Section)
+		}
+		u.Symbols = append(u.Symbols, obj.UnitSymbol{Name: s.Name, Section: section, Offset: s.Value, Size: s.Size,
+			Global: elf.ST_BIND(s.Info) == elf.STB_GLOBAL, OfSection: elf.ST_TYPE(s.Info) == elf.STT_SECTION})
+	}
+	kinds := map[elf.R_X86_64]obj.RelocKind{elf.R_X86_64_PC32: obj.RelocPC32, elf.R_X86_64_PLT32: obj.RelocPLT32, elf.R_X86_64_64: obj.RelocAbs64, elf.R_X86_64_32: obj.RelocAbs32}
+	for _, s := range file.Sections {
+		if s.Type != elf.SHT_RELA {
+			continue
+		}
+		data, err := s.Data()
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := make([]elf.Rela64, len(data)/24)
+		if err := binary.Read(bytes.NewReader(data), binary.LittleEndian, list); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range list {
+			kind, ok := kinds[elf.R_X86_64(elf.R_TYPE64(r.Info))]
+			if !ok {
+				t.Fatalf("a reference of the kind %v in %s", elf.R_X86_64(elf.R_TYPE64(r.Info)), s.Name)
+			}
+			// The first symbol of the file is none, and Symbols leaves it out.
+			u.Relocs = append(u.Relocs, obj.Reloc{Section: number[elf.SectionIndex(s.Info)], Offset: r.Off, Kind: kind, Symbol: int(elf.R_SYM64(r.Info)) - 1, Addend: r.Addend})
+		}
+	}
+	var buf bytes.Buffer
+	if err := obj.WriteMachO(&buf, u); err != nil {
+		t.Fatal(err)
+	}
+	return write(t, t.TempDir(), "mach.o", buf.String())
 }
 
 // freeInit is a freestanding program with functions init, whose variables
