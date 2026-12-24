@@ -252,7 +252,10 @@ func ObjectCC(t testing.TB, cc string) string {
 // path of "" that is the one of the build. A freestanding program has no system of
 // its own, so a Mac runs it too, on arm64 with Rosetta: there cc is clang as
 // ObjectCC gives it, which compiles each file a second time with the same flags,
-// for macOS on x86-64, into the object file at the path. The path is "" as well
+// for macOS on x86-64, into the object file at the path. When the build joins
+// object files, their twins are joined into that file before the linker of the Mac
+// refuses the ones for Linux; there is no file at the path when one of them has no
+// twin, as the ones that the assembler of Varemara wrote. The path is "" as well
 // where neither can run; LinuxAMD64 says so.
 func TwinCC(t testing.TB, cc string) (compiler, twin string) {
 	t.Helper()
@@ -265,13 +268,45 @@ func TwinCC(t testing.TB, cc string) (compiler, twin string) {
 		return compiler, ""
 	}
 	dir := t.TempDir()
-	script, twin := filepath.Join(dir, cc), filepath.Join(dir, "twin.o")
-	text := "#!/bin/sh\n'" + compiler + "' \"$@\" || exit\nfor a; do [ \"$a\" = -c ] && exec " + cc + " -arch x86_64 \"$@\" -o '" + twin + "'; done\nexit 0\n"
-	if err := os.WriteFile(script, []byte(text), 0o755); err != nil {
+	script := filepath.Join(dir, cc)
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ncompiler='"+compiler+"' cc='"+cc+"' dir='"+dir+"'\n"+twinScript), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return script, twin
+	return script, filepath.Join(dir, "twin.o")
 }
+
+// twinScript is the C compiler of TwinCC behind the line that names the compiler
+// for Linux, the one of the Mac and the directory of the twins. The twin of the
+// object file x.o is part-x.o, and twin.o is the last one that was written.
+const twinScript = `kind= out= last=
+for a; do
+	case $a in -c | -r) kind=$a ;; esac
+	[ "$last" = -o ] && out=$a
+	last=$a
+done
+case $kind in
+-c)
+	"$compiler" "$@" || exit
+	part=$dir/part-${out##*/}
+	"$cc" -arch x86_64 "$@" -o "$part" && cp "$part" "$dir/twin.o"
+	;;
+-r)
+	rm -f "$dir/twin.o"
+	(
+		last=
+		for a; do
+			shift
+			case $last$a in -o*) ;; *.o) set -- "$@" "$dir/part-${a##*/}" ;; esac
+			last=$a
+		done
+		for a; do [ -f "$a" ] || exit 0; done
+		"$cc" -arch x86_64 -nostdlib -r -o "$dir/twin.o" "$@"
+	) || exit
+	exec "$compiler" "$@"
+	;;
+*) exec "$compiler" "$@" ;;
+esac
+`
 
 // TwinFlags returns the flags of clang that link a C program with the object file
 // twin of TwinCC. The C of a freestanding program names what it exports and what

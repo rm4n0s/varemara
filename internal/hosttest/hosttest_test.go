@@ -1,7 +1,9 @@
 package hosttest
 
 import (
+	"debug/macho"
 	stderrors "errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,6 +80,73 @@ func TestTwin(t *testing.T) {
 	cmd := Timed(t, 20, bin)
 	if out, _ := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != 42 { // the exit code is in the state
 		t.Errorf("the program ends with %d, want 42\n%s", cmd.ProcessState.ExitCode(), out)
+	}
+}
+
+// TestTwinJoined joins the twins of two object files, whose own linker a Mac does
+// not have, and finds no twin when one of the object files has none.
+func TestTwinJoined(t *testing.T) {
+	cc, twin := TwinCC(t, "clang")
+	if twin == "" {
+		t.Skip("the object files have no twins on this machine: a Mac that runs programs for x86-64 makes them")
+	}
+	dir := filepath.Join(t.TempDir(), "with a blank")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var objects []string
+	for name, text := range map[string]string{
+		"one": "int add(int, int) __asm__(\"add\");\nint twice(int) __asm__(\"twice\");\nint twice(int n) { return add(n, n); }\n",
+		"two": "int add(int, int) __asm__(\"add\");\nint add(int a, int b) { return a + b; }\n",
+	} {
+		source, object := filepath.Join(dir, name+".c"), filepath.Join(dir, name+".o")
+		if err := os.WriteFile(source, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(cc, "-c", "-o", object, source).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		objects = append(objects, object)
+	}
+	other := filepath.Join(dir, "other.o") // one that this compiler did not write
+	if err := os.WriteFile(other, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		objects []string
+		want    []string // the names that the twin has, or nil for no twin
+	}{
+		{"both", objects, []string{"add", "twice"}},
+		{"one without a twin", append(slices.Clone(objects), other), nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// It fails where the linker reads no object file for Linux, and the
+			// twin is there all the same.
+			out, err := exec.Command(cc, append([]string{"-nostdlib", "-r", "-o", filepath.Join(dir, "joined.o")}, tt.objects...)...).CombinedOutput()
+			file, openErr := macho.Open(twin)
+			if tt.want == nil {
+				if !stderrors.Is(openErr, fs.ErrNotExist) {
+					t.Errorf("there is a twin: %v", openErr)
+				}
+				return
+			}
+			if openErr != nil {
+				t.Fatalf("%v; the command says %v\n%s", openErr, err, out)
+			}
+			defer func() { _ = file.Close() }()
+			var names []string
+			for _, s := range file.Symtab.Syms {
+				if s.Sect != 0 {
+					names = append(names, s.Name)
+				}
+			}
+			slices.Sort(names)
+			if !slices.Equal(names, tt.want) {
+				t.Errorf("the twin has %q, want %q", names, tt.want)
+			}
+		})
 	}
 }
 
