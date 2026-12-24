@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """renumber-mutants.py: the numbers of the reviewed mutants after a change.
 
-  python3 scripts/renumber-mutants.py [--check] <commit>
+  python3 scripts/renumber-mutants.py [--check] [<commit>]
 
 docs/qualification/MUTATION.md names a change that is taken out of the count by its
 number among those of its file, so an edit above it moves it, and cmd/mutants refuses the
-table. The commit is one at which the numbers were right: the script lists the changes of
-the files of the table there (cmd/mutants -list, in a clone) and here, lines them up, and
-writes the new numbers. Two changes are the same one when both the change and its line of
-code are, in the same order among their neighbours.
+table. The script lists the changes of the files of the table at the commit where a number
+was right (cmd/mutants -list, in a clone) and here, lines them up, and writes the new
+number. That is for each row the commit that wrote it (git blame), so it is right after a
+merge too, where the rows of the two sides have the numbers of two trees, before the merge
+is committed as well as after. A row that is not committed has the number of the tree as it
+is. With <commit> all the numbers are those of that commit. Two changes are the same one
+when both the change and its line of code are, in the same order among their neighbours.
 
 A reviewed change whose line is another one now, or is gone, is printed and stays as it
 is: a person looks at its reason again. The exit code is then 1, as with --check when a
@@ -23,7 +26,8 @@ import tempfile
 
 TABLE = "docs/qualification/MUTATION.md"
 HEAD = "\n## Taken out of the count\n"
-ROW = re.compile(r"^\| `([^`#]+)#(\d+)` \|", re.M)
+ROW = re.compile(r"^\| `([^`#]+)#(\d+)` \|(?= `(.*?)` \|)?", re.M)
+BLAME = re.compile(r"^([0-9a-f]{40,64}) \d+ (\d+)")
 ENTRY = re.compile(r"^(\S+)#(\d+):\d+: (.*)$")
 
 
@@ -64,47 +68,72 @@ def moved(old, new):
     return numbers
 
 
+def writers(top):
+    """The commit that wrote each line of the table, by its number; None for one that is not committed."""
+    commits = {}
+    for line in output(["git", "blame", "--line-porcelain", "--", TABLE], top).splitlines():
+        m = BLAME.match(line)
+        if m:
+            commits[int(m.group(2))] = m.group(1) if m.group(1).strip("0") else None
+    return commits
+
+
 def main():
     args = sys.argv[1:]
     check = args[:1] == ["--check"]
     if check:
         args = args[1:]
-    if len(args) != 1 or args[0].startswith("-"):
-        print("usage: python3 scripts/renumber-mutants.py [--check] <commit>", file=sys.stderr)
+    if len(args) > 1 or (args and args[0].startswith("-")):
+        print("usage: python3 scripts/renumber-mutants.py [--check] [<commit>]", file=sys.stderr)
         sys.exit(2)
     top = output(["git", "rev-parse", "--show-toplevel"], None).strip()
-    commit = output(["git", "rev-parse", "--verify", args[0] + "^{commit}"], top).strip()
+    commit = output(["git", "rev-parse", "--verify", args[0] + "^{commit}"], top).strip() if args else None
     with open(os.path.join(top, TABLE), encoding="utf-8") as f:
         text = f.read()
     at = text.find(HEAD)
     if at < 0:
         fail(TABLE + " has no table of the reviewed mutants")
-    packages = sorted({os.path.dirname(m.group(1)) for m in ROW.finditer(text, at)})
+    written = {} if commit else writers(top)
+
+    def source(m):
+        """The commit at which the number of a row was right, None for the tree as it is."""
+        return commit or written.get(text.count("\n", 0, m.start()) + 1)
+
+    packages = {}  # of each commit
+    for m in ROW.finditer(text, at):
+        packages.setdefault(source(m), set()).add(os.path.dirname(m.group(1)))
     if not packages:
         fail(TABLE + " has no reviewed mutant")
+    now = changes(top, sorted(set().union(*packages.values())))
+    lines = {None: {name: moved(new, new) for name, new in now.items()}}
     with tempfile.TemporaryDirectory() as work:
         tree = os.path.join(work, "tree")
         output(["git", "clone", "--quiet", "--shared", "--no-checkout", top, tree], top)
-        output(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", commit], tree)
-        before = changes(tree, packages)
-    now = changes(top, packages)
+        for at_commit in packages:
+            if at_commit is None:
+                continue
+            output(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", at_commit], tree)
+            before = changes(tree, sorted(packages[at_commit]))
+            lines[at_commit] = {name: moved(old, now.get(name, [])) for name, old in before.items()}
 
-    lines = {name: moved(old, now.get(name, [])) for name, old in before.items() if old != now.get(name)}
     count, lost = 0, []
 
     def row(m):
         nonlocal count
         name, number = m.group(1), int(m.group(2))
-        if name in before and name not in lines:
-            return m.group(0)
-        to = lines.get(name, {}).get(number)
-        if to is None:
+        to = lines[source(m)].get(name, {}).get(number)
+        # A number that was not right at its commit either is no change of the row's kind.
+        if to is None or not now[name][to - 1].startswith((m.group(3) or "").replace("\\|", "|")):
             lost.append("%s#%d" % (name, number))
             return m.group(0)
         count += to != number
         return "| `%s#%d` |" % (name, to)
 
-    changed = text[:at] + ROW.sub(row, text[at:])
+    last, parts = at, [text[:at]]
+    for m in ROW.finditer(text, at):  # not sub, whose places would begin at the table
+        parts += [text[last:m.start()], row(m)]
+        last = m.end()
+    changed = "".join(parts) + text[last:]
     for name in lost:
         print(name + ": its line is another one now, or is gone: look at it again")
     if check:

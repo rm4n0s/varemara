@@ -1045,51 +1045,185 @@ func TestRenumberMutants(t *testing.T) {
 			{"a line above", added, []string{"HEAD"}, 0, "2 numbers changed\n", table(3, 4, 1)},
 			{"a line above, -check", added, []string{"--check", "HEAD"}, 1, "2 numbers to change\n", table(2, 3, 1)},
 			{"another line", lost, []string{"HEAD"}, 1, "a/b.go#3: its line is another one now, or is gone: look at it again\n0 numbers changed\n", table(2, 3, 1)},
-			{"no commit", old, nil, 2, "usage: python3 scripts/renumber-mutants.py [--check] <commit>\n", table(2, 3, 1)},
+			{"no commit", added, nil, 0, "2 numbers changed\n", table(3, 4, 1)},
+			{"no commit, -check", added, []string{"--check"}, 1, "2 numbers to change\n", table(2, 3, 1)},
+			{"no commit, another line", lost, nil, 1, "a/b.go#3: its line is another one now, or is gone: look at it again\n0 numbers changed\n", table(2, 3, 1)},
+			{"two commits", old, []string{"HEAD", "HEAD"}, 2, "usage: python3 scripts/renumber-mutants.py [--check] [<commit>]\n", table(2, 3, 1)},
 			{"no such commit", old, []string{"nothing"}, 2, "renumber-mutants.py: git rev-parse --verify nothing^{commit} ends with 128\n", table(2, 3, 1)},
 			{"numbers that do not go up", "a/b.go#2:3: 0 to 1: x = 0\n", []string{"HEAD"}, 2, "renumber-mutants.py: the numbers of a/b.go do not go up one by one\n", table(2, 3, 1)},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				dir := t.TempDir()
-				write := func(name, text string) {
-					t.Helper()
-					path := filepath.Join(dir, filepath.FromSlash(name))
-					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-						t.Fatal(err)
-					}
-				}
-				const document = "docs/qualification/MUTATION.md"
-				write("go.mod", "module small\n\ngo 1.24\n")
-				write("cmd/mutants/main.go", "package main\n\nimport (\n\t_ \"embed\"\n\t\"fmt\"\n)\n\n//go:embed list.txt\nvar list string\n\nfunc main() { fmt.Print(list) }\n")
-				write("cmd/mutants/list.txt", old)
-				write("a/b.go", "package a\n")
-				write(document, table(2, 3, 1))
-				for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "old"}} {
-					if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-						t.Fatalf("git %v: %v\n%s", args, err, out)
-					}
-				}
-				write("cmd/mutants/list.txt", tt.now)
-				script, err := filepath.Abs("renumber-mutants.py")
-				if err != nil {
-					t.Fatal(err)
-				}
-				cmd := exec.Command(python, append([]string{script}, tt.args...)...)
-				cmd.Dir = dir
-				out, _ := cmd.CombinedOutput()
-				if code := cmd.ProcessState.ExitCode(); code != tt.code || !strings.HasSuffix(string(out), tt.said) {
+				small := newMutantsRepo(t, old, table(2, 3, 1))
+				small.write(t, mutantsList, tt.now)
+				out, code := small.renumber(t, python, tt.args...)
+				if code != tt.code || !strings.HasSuffix(out, tt.said) {
 					t.Errorf("exit code %d, want %d; it said\n%swant\n%s", code, tt.code, out, tt.said)
 				}
-				if got := read(t, filepath.Join(dir, document)); got != tt.want {
+				if got := small.table(t); got != tt.want {
 					t.Errorf("the table is\n%s\nwant\n%s", got, tt.want)
 				}
 			})
 		}
 	}
+}
+
+// TestRenumberMerged runs renumber-mutants.py without a commit after a merge of two
+// branches that both have a new line in one file: one has it at the top, and the
+// other in the middle with a review of its own. Each side wrote the numbers of its
+// own tree, so no single commit has the numbers of all the rows, and git merges the
+// row that both sides moved to the same number without a conflict.
+func TestRenumberMerged(t *testing.T) {
+	t.Parallel()
+	list := pythons()
+	if len(list) == 0 {
+		t.Skip("python3 is not installed: renumber-mutants.py cannot run")
+	}
+	for _, tool := range []string{"git", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	numbered := func(changes ...string) string {
+		var b strings.Builder
+		for i, change := range changes {
+			fmt.Fprintf(&b, "a/b.go#%d:%d: %s\n", i+1, i+3, change)
+		}
+		return b.String()
+	}
+	table := func(rows ...string) string {
+		return "# Mutants\n\n## Taken out of the count\n\n| Mutant | Change | Reason |\n|---|---|---|\n" + strings.Join(rows, "")
+	}
+	row := func(number int, reason string) string {
+		return fmt.Sprintf("| `a/b.go#%d` | `0 to 1` | %s |\n", number, reason)
+	}
+	const x, last, top, middle = "0 to 1: x = 0", "0 to 1: y = 0", "5 to 6: z = 5", "0 to 1: w = 0"
+	for _, python := range list {
+		for _, committed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("committed=%v", committed), func(t *testing.T) {
+				t.Parallel()
+				small := newMutantsRepo(t, numbered(x, x, last), table(row(2, "x"), row(3, "last")))
+				small.git(t, "branch", "other")
+				small.write(t, mutantsList, numbered(top, x, x, last))
+				small.write(t, mutantsTable, table(row(3, "x"), row(4, "last")))
+				small.git(t, "commit", "-qam", "one side")
+				small.git(t, "checkout", "-q", "other")
+				small.write(t, mutantsList, numbered(x, x, middle, last))
+				small.write(t, mutantsTable, table(row(2, "x"), row(4, "last"), row(3, "middle")))
+				small.git(t, "commit", "-qam", "the other side")
+				small.git(t, "checkout", "-q", "-")
+				small.git(t, "merge", "-q", "--no-commit", "-s", "ours", "other")
+				small.write(t, mutantsList, numbered(top, x, x, middle, last))
+				small.write(t, mutantsTable, table(row(3, "x"), row(4, "last"), row(3, "middle")))
+				if committed {
+					small.git(t, "commit", "-qam", "merge")
+				}
+				out, code := small.renumber(t, python)
+				if want := "2 numbers changed\n"; code != 0 || out != want {
+					t.Errorf("exit code %d, it said\n%swant 0 and\n%s", code, out, want)
+				}
+				if got, want := small.table(t), table(row(3, "x"), row(5, "last"), row(4, "middle")); got != want {
+					t.Errorf("the table is\n%s\nwant\n%s", got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestRenumberWrong: a row whose number is another change in the tree of its
+// commit, or in the one that it was not committed to yet, is named.
+func TestRenumberWrong(t *testing.T) {
+	t.Parallel()
+	list := pythons()
+	if len(list) == 0 {
+		t.Skip("python3 is not installed: renumber-mutants.py cannot run")
+	}
+	for _, tool := range []string{"git", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	const wrong = "## Taken out of the count\n\n| `a/b.go#2` | `0 to 1` | one |\n"
+	for _, committed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("committed=%v", committed), func(t *testing.T) {
+			t.Parallel()
+			small := newMutantsRepo(t, "a/b.go#1:3: 0 to 1: x = 0\na/b.go#2:3: 5 to 6: x = 5\n", "# Mutants\n")
+			small.write(t, mutantsTable, "# Mutants\n\n"+wrong)
+			if committed {
+				small.git(t, "commit", "-qam", "wrong")
+			}
+			out, code := small.renumber(t, list[0])
+			if want := "a/b.go#2: its line is another one now, or is gone: look at it again\n0 numbers changed\n"; code != 1 || out != want {
+				t.Errorf("exit code %d, it said\n%swant 1 and\n%s", code, out, want)
+			}
+		})
+	}
+}
+
+// The files of a mutantsRepo that its tests change.
+const (
+	mutantsTable = "docs/qualification/MUTATION.md"
+	mutantsList  = "cmd/mutants/list.txt"
+)
+
+// mutantsRepo is the directory of a small repository whose cmd/mutants prints
+// the lines of mutantsList.
+type mutantsRepo string
+
+// newMutantsRepo makes one with a commit that has the list and the table.
+func newMutantsRepo(t *testing.T, list, table string) mutantsRepo {
+	t.Helper()
+	repo := mutantsRepo(t.TempDir())
+	repo.write(t, "go.mod", "module small\n\ngo 1.24\n")
+	repo.write(t, "cmd/mutants/main.go", "package main\n\nimport (\n\t_ \"embed\"\n\t\"fmt\"\n)\n\n//go:embed list.txt\nvar list string\n\nfunc main() { fmt.Print(list) }\n")
+	repo.write(t, mutantsList, list)
+	repo.write(t, "a/b.go", "package a\n")
+	repo.write(t, mutantsTable, table)
+	repo.git(t, "init", "-q")
+	repo.git(t, "add", ".")
+	repo.git(t, "commit", "-qm", "old")
+	return repo
+}
+
+func (r mutantsRepo) write(t *testing.T, name, text string) {
+	t.Helper()
+	path := filepath.Join(string(r), filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r mutantsRepo) git(t *testing.T, args ...string) {
+	t.Helper()
+	args = append([]string{"-C", string(r), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+	if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func (r mutantsRepo) table(t *testing.T) string {
+	t.Helper()
+	return read(t, filepath.Join(string(r), filepath.FromSlash(mutantsTable)))
+}
+
+// renumber runs renumber-mutants.py in the repository, and returns what it
+// said and its exit code.
+func (r mutantsRepo) renumber(t *testing.T, python string, args ...string) (string, int) {
+	t.Helper()
+	script, err := filepath.Abs("renumber-mutants.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(python, append([]string{script}, args...)...)
+	cmd.Dir = string(r)
+	out, err := cmd.CombinedOutput()
+	if cmd.ProcessState == nil {
+		t.Fatalf("%s: %v", python, err)
+	}
+	return string(out), cmd.ProcessState.ExitCode()
 }
 
 // reviewedRow is a change that docs/qualification/MUTATION.md takes out of the
@@ -1138,8 +1272,8 @@ func TestStaleReviews(t *testing.T) {
 // TestReviewedMutants: an edit of a backend moves the numbers of its reviewed
 // changes, and mutants.sh, which takes hours and so runs seldom, is the first to
 // refuse the table (OldReview). A number that is now another change of the same
-// kind is not found here; renumber-mutants.py, which compares the lines, moves it
-// with the others.
+// kind is found by renumber-mutants.py, which compares the lines of code with those
+// of the commits that wrote the rows.
 func TestReviewedMutants(t *testing.T) {
 	t.Parallel()
 	table := read(t, "../docs/qualification/MUTATION.md")
@@ -1162,7 +1296,15 @@ func TestReviewedMutants(t *testing.T) {
 		t.Fatal("docs/qualification/MUTATION.md has no reviewed change")
 	}
 	if len(stale) > 0 {
-		t.Errorf("%d of %d reviewed changes have an old number: run python3 scripts/renumber-mutants.py <commit>, with the last commit at which the numbers were right\n%s", len(stale), reviewed, strings.Join(stale, "\n"))
+		t.Errorf("%d of %d reviewed changes have an old number: run python3 scripts/renumber-mutants.py\n%s", len(stale), reviewed, strings.Join(stale, "\n"))
+	}
+	if list := pythons(); len(list) > 0 && len(stale) == 0 {
+		if shallow, err := exec.Command("git", "rev-parse", "--is-shallow-repository").Output(); err != nil || strings.TrimSpace(string(shallow)) != "false" {
+			t.Skip("the numbers were not compared with their commits: this is no clone with all of its history")
+		}
+		if out, err := exec.CommandContext(ctx, list[0], "renumber-mutants.py", "--check").CombinedOutput(); err != nil {
+			t.Errorf("python3 scripts/renumber-mutants.py --check: %v\n%s", err, out)
+		}
 	}
 }
 
