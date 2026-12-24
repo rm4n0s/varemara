@@ -146,7 +146,6 @@ func copiedSleep(t *testing.T) string {
 // output (QUESTIONS 570).
 func TestHungRunIsReported(t *testing.T) {
 	sleeper := copiedSleep(t)
-	work := t.TempDir()
 	// The program of tests: a copy of sleep as <varemara-test-*>/tests, as the
 	// compiler makes it, which the compiler waits for. The script takes the
 	// directory for the program from its last argument, the package.
@@ -176,6 +175,8 @@ func TestHungRunIsReported(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			work := t.TempDir()
 			start := time.Now()
 			got := testPackageWithin(t, tt.compiler, work, Variant{Name: "fake"}, tt.build, tt.run)
 			if got.Exit != tt.exit {
