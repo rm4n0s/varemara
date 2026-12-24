@@ -1,0 +1,237 @@
+// The cases of the test TestDenied (internal/e2e): what a program does when the system refuses it something. Each case prepares, calls runtime.Getppid, from which on the tool deny.c refuses what the line of cases.txt says, and tells what came.
+package main
+
+import (
+	"mem"
+	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"thread"
+	"unsafe"
+)
+
+type item struct {
+	name string
+	run  func()
+}
+
+// from is where the rules begin.
+func from() { _ = runtime.Getppid() }
+
+// path returns the file for the cases that need one, with the zero that ends it.
+func path() *byte {
+	name := strings.Concat(context.allocator, os.Args[2], "\x00")
+	return unsafe.StringData(name)
+}
+
+func say(what string, n, errno int) { println(what, n, "error", errno) }
+
+func none(p unsafe.Pointer) {}
+
+// dry takes what the heap still has, when the system gives it no more.
+func dry() {
+	h := mem.Heap()
+	for _, size := range []uintptr{65536, 4096, 512, 64, 16} {
+		for h.Alloc(size, 16) != nil {
+		}
+	}
+}
+
+//vare:export vr_denied_handler
+func handler(sig int32, info, ucontext unsafe.Pointer) {}
+
+var woken uint32
+
+var cases = []item{
+	{"print", func() { println("printed") }},
+	{"write", func() {
+		from()
+		println("one")
+		println("two")
+	}},
+	{"thread", func() {
+		from()
+		println("started", runtime.StartThread(none, nil))
+	}},
+	{"thread-package", func() {
+		from()
+		_, err := thread.Start(func() cant {})
+		println("no thread", err != nil)
+	}},
+	{"heap", func() {
+		h := mem.Heap()
+		small := h.Alloc(1000, 16)
+		large := h.Alloc(100000, 16)
+		aligned := h.Alloc(100000, 4096)
+		from()
+		for range 200 {
+			if h.Alloc(1000, 16) == nil {
+				println("no small block")
+				break
+			}
+		}
+		println("no large block", h.Alloc(1<<20, 16) == nil, h.Alloc(100000, 4096) == nil)
+		println("a block does not grow", h.Resize(small, 1000, 100000, 16) == nil, h.Resize(large, 100000, 1<<20, 16) == nil, h.Resize(aligned, 100000, 1<<20, 4096) == nil)
+		println("no pages", mem.Pages().Alloc(10, 16) == nil)
+	}},
+	{"huge", func() {
+		// More than the machine has, and less than the addresses reach: the system refuses it by itself.
+		h := mem.Heap()
+		p, ok := new([1 << 58][3]byte)
+		println("no value", ok, p == nil)
+		b := h.Alloc(100000, 16)
+		println("no block", h.Alloc(1<<46, 1<<20) == nil, h.Resize(b, 100000, 1<<46, 16) == nil)
+	}},
+	{"thread-memory", func() {
+		h := mem.Heap()
+		from()
+		// Until the heap has no block of the size that a thread needs.
+		for h.Alloc(64, 16) != nil {
+		}
+		println("started", runtime.StartThread(none, nil))
+	}},
+	{"chmod", func() {
+		for range 12 {
+			_, _ = runtime.Dup(0) // the descriptor of the file has two digits
+		}
+		from()
+		say("chmod", 0, runtime.Fchmodat(runtime.AtCwd, path(), 0o600, false))
+	}},
+	{"chmod-link", func() {
+		p := path()
+		link := strings.Concat(context.allocator, os.Args[2], ".link\x00")
+		runtime.Symlinkat(p, runtime.AtCwd, unsafe.StringData(link))
+		from()
+		say("chmod of a link", 0, runtime.Fchmodat(runtime.AtCwd, unsafe.StringData(link), 0o600, false))
+	}},
+	{"uname", func() {
+		var name [64]byte
+		from()
+		n, e := runtime.Hostname(name[:])
+		say("the name", n, e)
+	}},
+	{"poll", func() {
+		var fds [1]runtime.PollFD
+		from()
+		n, e := runtime.Poll(fds[:], 0)
+		say("ready", n, e)
+	}},
+	{"groups", func() {
+		from()
+		n, e := runtime.Getgroups(nil)
+		say("groups", n, e)
+	}},
+	{"spawn", func() {
+		from()
+		say("started", 0, start("/bin/true\x00"))
+	}},
+	{"spawn-gone", func() {
+		from()
+		say("started", 0, start("/no/such/program\x00"))
+	}},
+	{"spawn-dry", func() {
+		from()
+		dry()
+		say("started", 0, start("/bin/true\x00"))
+	}},
+	{"wait-dry", func() {
+		from()
+		dry()
+		var word uint32
+		runtime.Wait(&word, 1)
+		println("not waited")
+	}},
+	{"pipe-none", func() {
+		from()
+		_, _, e := runtime.Pipe()
+		say("pipe", 0, e)
+	}},
+	{"pipe", func() {
+		r, w, _ := runtime.Pipe()
+		runtime.FileClose(r)
+		var b [1]byte
+		n, e := runtime.PipeWrite(w, b[:])
+		say("written", n, e)
+	}},
+	{"signal", func() {
+		from()
+		say("enabled", 0, runtime.SignalEnable(28, unsafe.FuncAddr(handler)))
+	}},
+	{"signal-init", func() {
+		from()
+		runtime.SignalInit()
+		println("ignored", runtime.SignalIgnored(runtime.SIGHUP))
+	}},
+	{"signal-open", func() {
+		from()
+		say("open", 0, runtime.SignalOpen())
+	}},
+	{"profile", func() {
+		from()
+		say("profile", runtime.ProfileStart(100, unsafe.FuncAddr(handler), 4096), 0)
+	}},
+	{"sleep", func() {
+		runtime.SignalEnable(28, unsafe.FuncAddr(handler))
+		t, _ := thread.Start(func() cant {
+			for atomic.LoadUint32(&woken) == 0 {
+				runtime.ProcessSignal(runtime.Getpid(), 28)
+				runtime.Sleep(1000000)
+			}
+		})
+		before := runtime.Nanotime()
+		runtime.Sleep(50000000)
+		println("slept", runtime.Nanotime()-before >= 50000000)
+		atomic.StoreUint32(&woken, 1)
+		t.Join()
+	}},
+	{"sleep-refused", func() {
+		from()
+		before := runtime.Nanotime()
+		runtime.Sleep(2000000000)
+		println("slept", runtime.Nanotime()-before >= 2000000000)
+	}},
+	{"random", func() {
+		var b [16]byte
+		from()
+		n, e := runtime.Getrandom(b[:])
+		say("random", n, e)
+	}},
+	{"cwd", func() {
+		var b [4096]byte
+		b[0] = '(' // the kernel writes "(unreachable)" in front of a directory that the program cannot get to
+		from()
+		_, e := runtime.Getcwd(b[:])
+		say("directory", 0, e)
+	}},
+	// An address is another one each time: the rule keeps it from the output.
+	{"pointer", func() {
+		x := new(int)
+		from()
+		println(unsafe.Pointer(nil))
+		println(x)
+	}},
+}
+
+// start starts the program and waits for it.
+func start(name string) int {
+	file := unsafe.StringData(name)
+	argv := [2]*byte{file, nil}
+	var fds [3]int32
+	fds[1], fds[2] = 1, 2
+	var ops [16]runtime.SpawnOp
+	pid, e := runtime.ProcessStart(file, &argv[0], runtime.Environment(), nil, fds[:], ops[:])
+	if e != 0 {
+		return e
+	}
+	_, e = runtime.ProcessWait(pid, nil)
+	return e
+}
+
+func main() {
+	for _, c := range cases {
+		if strings.HasPrefix(os.Args[1], c.name) && len(os.Args[1]) == len(c.name) {
+			c.run()
+		}
+	}
+}

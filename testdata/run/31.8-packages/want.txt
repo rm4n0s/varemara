@@ -1,0 +1,12 @@
+least -1 false 7
+bits 10 8 128 63
+product 3 0
+rune 97 1 1
+rune 223 2 2
+rune 8364 3 3
+rune 128512 4 4
+valid true false true
+encoded 3 226 130 172
+last 2 4 6
+second 4 16
+used true 1024 true

@@ -2,6 +2,135 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.15.0 (not released yet)
+
+Native programs for Linux on arm64, SPEC §23.5 (milestone M36): the native backend writes them itself, from any machine.
+
+**What is new**
+
+- **`-target linux/arm64 -backend native`** (steps 36.1 to 36.5) writes the machine code and the executable for arm64, without a C compiler, an assembler or a linker. `run` and `test` start the program in `qemu-aarch64-static`, or through the command of `-exec`. `varemara version -targets` says `linux/arm64: native`.
+- **C and libraries** (step 36.6): a program that uses C, and `-lib static` and `-lib shared`, are an object file that the C compiler for arm64 links (`-cc`, or clang with `-sysroot`).
+- **Vectors with NEON** (step 36.7): a type of `simd` uses the vector registers, which every arm64 processor has, also in a build through C. `-cpu` and `cpu.Has` know the features `aes`, `sha1`, `sha2` and `pmull`, and `simd.AESEnc` and `simd.CLMul` are instructions in a function that may use them.
+- **Files of assembly for arm64** (step 36.2) have the names and the instructions of Arm's manual, the destination first and an address in brackets.
+- **`-debug`, `os/signal`, `reflect.Value.Call` and the CPU profile** (step 36.9) for native programs for arm64. `gdb` reads the first over the stub of the emulator or on the machine.
+- **`varemara stack`, `-stack-limit` and `-flow`** (step 36.8) for native programs for arm64: the most stack that a program can use, and the calls and loops with their addresses.
+- **The evidence** (step 36.8): `docs/qualification/TRACE.md` has a column for arm64, the random programs run natively for it, `docs/qualification/MUTATION.md` has what the tests notice of changes in its code generator, and `scripts/repro-hashes.sh` writes the hashes of thirty programs for a comparison with another machine.
+
+**What was tried, and where.** Every test program and every package of the library ran in the emulator `qemu-aarch64-static` on x86-64. Nothing ran on an arm64 processor. No time of a program for arm64 was measured, and so no version with vectors either: each begins at the length that was measured on x86-64.
+
+**What changes**
+
+- **`varemara version` prints `0.15.0`.**
+
+**What stays out**
+
+- **`-checked` with the native backend** knows x86-64 only. Through C (`-backend c`) the checked mode is there for arm64.
+- Android (`android/arm64`) natively, which waits for M35.
+
+## 0.13.1 (not released yet)
+
+The ground for other systems, SPEC §23.1 to §23.3 (milestone M34): programs for Linux on arm64, files for one system, and libraries for an app.
+
+**What is new**
+
+- **`-target linux/arm64`** (step 34.4) builds programs for Linux on arm64 through C, with clang and `-sysroot`, or with a cross compiler that `-cc` names. `run` and `test` start them in the emulator of QEMU, or through the command of `-exec`. `varemara version -targets` lists every target, with what builds it on this machine or what it needs; those of Android, macOS and iOS come with later versions.
+- **Files for one system and one processor** (steps 34.1 to 34.3): a name can end in a layer, a system and a processor, and a line `//vare:build` before the package clause has the grammar of Go's `//go:build`. `-tags` names words of your own.
+- **`-lib static` and `-lib shared`** (step 34.5) build a library for a program in C or for an app, with a header beside it. With `-manifest` the header is an output like the library.
+- `docs/GUIDE.md` has a section "Other systems", with a library and the program in C that uses it.
+
+**What changes**
+
+- **`varemara version` prints `0.13.1`.**
+- **A file `x_linux.vare` belongs to every build for Linux now.** Before, the ending `_linux` meant the layer of system calls: the file belonged to a native build without a C library alone. **Rename such a file to `x_sys_linux.vare`**, which means what `x_linux.vare` did. A file that stays `x_linux.vare` beside an `x_libc.vare` with the same functions gives the diagnostic that a name is declared twice. The same holds for `x_linux_amd64.vare` and for assembly files: `x_sys_linux_amd64.s`.
+- A name whose endings stand in another order, such as `x_amd64_linux.vare`, is a mistake; before, it was a file for every build or for one processor.
+
+## 0.13.0 (not released yet)
+
+The evidence together, SPEC §22.14 (milestone M33).
+
+This version has the evidence of SPEC §22, made by one script, `scripts/evidence.sh`: what was checked of the compiler, by which test or tool, with what each one printed. It is not a qualified or certified compiler. The ones who use a tool qualify it, for their use of it, and no assessor has looked at this evidence.
+
+**What is new**
+
+- **`scripts/evidence.sh`** (step 33.3) runs every check of §22 on your machine and writes a directory with what each printed, the versions of the tools and a summary, in which what was not done stands first. It takes hours, and days with `-full`.
+- **`docs/qualification/KNOWN-ISSUES.md`** (step 33.2) lists every known mistake that made a program do something else than the specification says, with the versions that had it. Read it for the version that you use, also an older one.
+- **`docs/qualification/SAFETY-MANUAL.md`** (step 33.2) is for somebody who builds software for a product: the flags that the evidence is for, what is checked, what is not shown, and what is left for you to do.
+- **The compiler under bad conditions** (step 33.1): a full disk, a file that changes or goes away, a tool that fails or is killed, a signal. It says what went wrong, ends with an exit code of its own, and leaves nothing behind. A program gets its name only when it is whole, so a build that fails leaves the program of the last one as it was.
+
+**What changes**
+
+- **`varemara version` prints `0.13.0`.**
+- A type that contains itself through a pointer alone (`type Loop *Loop`) builds through C, and natively in the places in which the compiler ended with a panic.
+- A type argument is accepted for an interface that names an instance of the type which has the interface as its constraint, as in Go.
+
+## 0.12.2 (not released yet)
+
+The supply chain, SPEC §22.12 and §22.13 (milestone M32): what a program and the compiler are made of, and how to find out.
+
+**What is new**
+
+- **The same inputs give the same bytes** (step 32.1), wherever the program lies, whoever builds it and when, with an empty or a full cache. A native program is the same byte for byte, the C of the C backend too, and what gcc and clang make of it as far as they repeat themselves.
+- **`scripts/build.sh`** (step 32.2) builds the compiler with the same bytes from the same commit and the same Go toolchain, and **`varemara version -v`** says which commit, which toolchain, and the hashes of the file and of the library in it.
+- **`varemara build -manifest <file>`** (step 32.3) writes every input, tool, module and output of a build with its hash, and the command that makes it again; **`varemara manifest check <file>`** builds again and says what differs. With `-checked` the manifest has what the validator showed.
+- **Releases with checksums** (step 32.4): `scripts/release.sh` builds the compiler and `varecheck` for five targets from the tag, each twice, and writes `SHA256SUMS`. This is the first release that the script builds. **It has no signature**: the owner has not put a key into the repository yet, and `docs/RELEASING.md` says what that means. The files for arm64, macOS and Windows were built and not run.
+- **Two toolchains** (step 32.5): `scripts/ddc.sh` builds the compiler with two Go toolchains and compares what both write for every test program and every example.
+- `docs/GUIDE.md` has a section "What built this".
+
+**What changes**
+
+- **`varemara version` prints `0.12.2`.**
+- A program that `varemara run` takes from its cache is built again when a module that it needs asks for another version of a third one; before, the program of the last build ran.
+- The files of a program have one name in everything that a build writes, their place in the module: the `#line` lines of the C, the lowered form, the debug information and the reports of the sanitizers. Before, they were named from the directory that the compiler was started in.
+
+## 0.12.1 (date)
+
+The safety profile, SPEC §22.8 to §22.10 (milestone M31): a set of rules that the compiler checks for a program that asks for them, and what a program does when it cannot go on.
+
+**What is new**
+
+- **The safety profile** (steps 31.1 to 31.3): the line `profile safety` in the `vare.mod` of a program, or `-profile safety`, has the compiler check the rules SP-1 to SP-11, in the packages of the library too: the system gives memory and threads only while the program starts, no recursion, a stack with a limit, no error that is dropped, `unsafe` only where the program names it, decisions of at most six conditions, a panic handler, a check of each pointer before it is followed, and no call through `reflect`. The name is that of the set of rules.
+- **`//vare:startup`** (step 31.2) marks the functions that run while the program starts. Behind the start the runtime refuses memory of the system; a program without an operating system says where that is with `runtime.SealStart()`.
+- **The panic handler** (step 31.4): `func onPanic(p *runtime.Panic)` with `//vare:panic` runs once when the program cannot go on, with the kind, the message, the numbers, the line and the route of the panic, and memory of its own. The compiler checks that it never returns and asks for no memory. `//vare:noreturn` is for a function without a body that does not return.
+- **`varemara stack`** and **`-stack-limit <bytes>`** (steps 31.5 and 31.6): the most stack that `main`, each thread and each exported function can use, with the deepest path, natively and through gcc and clang. `//vare:stack <bytes>` says it for a function of C or of assembly.
+- **`-flow <file>`** (step 31.7) writes the functions, the calls and the loops of a program for a tool that works out times. `docs/qualification/FLOW.md` is the format.
+- **The packages of the library in the profile** (step 31.8): `runtime`, `mem`, `unsafe`, `sync/atomic`, `math/bits`, `cmp` and `unicode/utf8` keep every rule. `std/README.md` has a column that says it for each package, and which rule the others break.
+- **The coverage of the runtime** (step 31.9): its decisions and conditions are measured with both backends and for each layer to the system, and what no test reaches is listed with its reason in `docs/qualification/uncovered.tsv`.
+- **An example** (step 31.10): `examples/safety`, a controller for a machine without an operating system, with its tests. The two guides have a section "The safety profile".
+
+**What changes**
+
+- **`varemara version` prints `0.12.1`.**
+- **A freestanding program needs a panic handler** (step 31.4): a function `func onPanic(p *runtime.Panic)` with `//vare:panic` in the package `main`. It takes the place of the exported function `vr_os_panic(msg *byte, n uintptr)` of version 0.2, which nothing calls any more: `n := p.Text(buf[:])` gives the same text in a buffer of the program. A program without a handler is not built, and the diagnostic says what to write.
+## 0.12.0 (2026-12-24)
+
+Translation validation, SPEC §22.4 and §22.5 (milestone M30): a second program compares what a backend wrote with the lowered form of the same build.
+
+**What is new**
+
+- **`varecheck`** (steps 30.1 to 30.7), the validator: a program of its own under `check/`, which imports nothing of the compiler and was written from its documents. It reads the lowered form and an executable, an object file or the C of one build, and says for each function and each table of data that it is shown equal to the lowered form, or which block, instruction or line is not. `docs/qualification/VALIDATION.md` says what is shown, what is not, and what is taken for granted.
+- **`-checked` runs it** (step 30.8): `varemara build`, `run` and `test` with `-checked` compile, start the `varecheck` beside the compiler or the one that `-validator <file>` names, and leave no program when something is not shown. `-v` prints the counts.
+- **How much wrong code it reports** is measured (step 30.9): `scripts/check-faults.sh` changes the machine code of thirty programs one instruction at a time, and `scripts/mutants.sh -test` the backends. The numbers are in `VALIDATION.md`.
+- `docs/GUIDE.md` says in "The checked mode" how a build uses it.
+
+**What changes**
+
+- **`varemara version` prints `0.12.0`.**
+- A type larger than 2^50 bytes is an error. The size of `[1 << 62]int` wrapped around to 0, so `new` gave a block without room for it and said that it went well.
+- The C of a release with `-checked` is one file, also with functions of the packages under `std/crypto`.
+- `html/template` refuses more than 500 nodes inside one another, over all the templates that call each other, with an error; six templates of 500 nested `{{if}}` each ended the stack.
+- A page that comes from another server cannot send a program to `varemara play` any more: the answer is 403.
+- `varemara fmt` leaves a file as it is when the text that it would write does not parse.
+
+**What was wrong**
+
+The code of the compiler, the library and the tools was reviewed for this release. These are the repairs that a program or its author can have met:
+
+- **Wrong results.** Through gcc 16.2 with the optimizer, a program that compared the same two floats twice took another way when one of them was a NaN. The constant `-9223372036854775808 / -1` was the least integer again. A constant that a function reads could change the order in which the variables of a package get their values. `{{continue}}` in the `{{else}}` of a `range` of a template went on behind the inner range and not with the next element of the outer one.
+- **Memory.** The errors that a literal holds were not given back when a `try` left it unfinished, nor some that a `return`, a deferred call or a package variable only looked at. A response of HTTP/2 could point into a connection that had been given back, and a `Close` of a statement of `database/sql` could take it from a `Tx.Stmt` in another thread.
+- **Deep values.** `fmt` prints a value of 10000 levels, the deepest that `encoding/json` reads, in every kind of build; it ended the stack at about 4000. `text/tabwriter` formats lines of 50000 cells.
+- **Files and signals.** `http.FS` and `http.Dir` lost the last files of a directory that is read in pieces, and `os.ReadDir` and `os.RemoveAll` passed over a file with the number 0. A signal that came just before `signal.Stop` could be lost, and one that came while another program was started ran the handler of this one in it. `Shutdown` of an HTTP/2 server could wait for a connection that had just begun.
+- **The commands.** `varemara build -o out` removed an empty directory `out`. A build did not notice that the program had got a directory `vendor`, and `mod vendor` removed the old one before the new one was whole. `varemara prof` was an unknown command. A signal left files of a build among the temporary files. The language server ended at a file that stops in the middle of a declaration, and a rename could change what other names mean.
+
 ## 0.11.2 (2026-12-24)
 
 The backends checked, SPEC §22.4 to §22.7 (milestone M29): a build whose output a second program can compare with what the compiler worked from, and the ways to look for mistakes that no test was written for.

@@ -179,14 +179,25 @@ has_native() {
 		grep -x "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" >/dev/null
 }
 
+# way_runner <flags of a build...>: prints the command that starts the program of such a build, an
+# emulator, and nothing when this machine runs it by itself.
+way_runner() {
+	case " $* " in
+	*' -target linux/arm64 '*) echo qemu-aarch64-static ;;
+	esac
+}
+
 # way_lacks <varemara> <flags of a build...>: prints what this machine lacks for a build with the
-# flags, the native backend or a compiler of C, and nothing when it has all.
+# flags and for running its program, the native backend, a compiler of C or an emulator, and
+# nothing when it has all.
 way_lacks() {
 	way_compiler=$1 way_previous=
 	shift
+	way_emulator=$(way_runner "$@")
+	[ -z "$way_emulator" ] || command -v "$way_emulator" >/dev/null 2>&1 || echo "$way_emulator"
 	for way_flag in "$@"; do
 		case "$way_previous $way_flag" in
-		"-backend native") has_native "$way_compiler" || echo "a native backend for this machine" ;;
+		"-backend native") [ -n "$way_emulator" ] || has_native "$way_compiler" || echo "a native backend for this machine" ;;
 		"-cc "*) command -v "$way_flag" >/dev/null 2>&1 || echo "$way_flag" ;;
 		esac
 		way_previous=$way_flag

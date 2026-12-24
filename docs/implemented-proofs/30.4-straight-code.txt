@@ -1,0 +1,125 @@
+Step 30.4: straight code: values, memory and calls
+==================================================
+
+1. The tests (GNU assembler version 2.47.20260726). TestStraight changes every instruction of every
+   function of check/native/testdata/straight in every way of check/faults. What the
+   validator does not report was run with numbers: it does the same as before.
+
+   --- PASS: TestImage
+   --- PASS: TestNotLinked
+   --- PASS: TestIntegers
+        5495 of another register,          316 not reported, and they make no difference
+         157 of operands swapped,           75 not reported, and they make no difference
+        1038 of another size,                4 not reported, and they make no difference
+           1 of the opposite condition,      0 not reported, and they make no difference
+         888 of another operation,          13 not reported, and they make no difference
+        1479 of a neighbouring place,        0 not reported, and they make no difference
+         549 of another number,              3 not reported, and they make no difference
+          31 of a jump to a neighbour,       0 not reported, and they make no difference
+        1145 of taken out,                 110 not reported, and they make no difference
+   --- PASS: TestStraight
+   --- PASS: TestStraightReasons
+       --- PASS: TestStraightReasons/integers_sub_rcx,_rax
+       --- PASS: TestStraightReasons/integers_taken_out
+       --- PASS: TestStraightReasons/integers_mov_qword_[rbp_-_16],_rdx
+       --- PASS: TestStraightReasons/narrow_movzx_eax,_byte_[rax]
+       --- PASS: TestStraightReasons/narrow_xor_rcx,_rax
+       --- PASS: TestStraightReasons/narrow_movzx_esp,_al
+       --- PASS: TestStraightReasons/compare_seta_al
+       --- PASS: TestStraightReasons/swap_mov_dword_[rax],_ecx
+       --- PASS: TestStraightReasons/global_mov_byte_[rax],_cl
+       --- PASS: TestStraightReasons/global_not_rax
+       --- PASS: TestStraightReasons/largeCopy_mov_ecx,_96
+       --- PASS: TestStraightReasons/largeCopy_mov_ecx,_80
+       --- PASS: TestStraightReasons/calls_taken_out
+       --- PASS: TestStraightReasons/calls_mov_rsi,_qword_[rbp_-_136]
+       --- PASS: TestStraightReasons/seven_mov_rax,_qword_[rbp_+_16]
+       --- PASS: TestStraightReasons/masked_taken_out
+       --- PASS: TestStraightReasons/integers_ret
+       --- PASS: TestStraightReasons/move_sub_r11,_rsp
+   --- PASS: TestFrame
+       98 of 157 blocks are shown
+   --- PASS: TestShapes
+   ok  	github.com/rm4n0s/varemara/check/native
+   --- PASS: TestReadBack
+   --- PASS: TestDocument
+   --- PASS: TestDamage
+   --- PASS: TestEveryLineCutOff
+   --- PASS: TestTypes
+   ok  	github.com/rm4n0s/varemara/check/lowered
+   --- PASS: TestRun
+       --- PASS: TestRun/the_version
+       --- PASS: TestRun/a_file
+       --- PASS: TestRun/a_damaged_file
+       --- PASS: TestRun/no_such_file
+       --- PASS: TestRun/a_program_that_is_none
+       --- PASS: TestRun/no_such_program
+       --- PASS: TestRun/nothing
+       --- PASS: TestRun/both
+       --- PASS: TestRun/a_file_without_its_flag
+       --- PASS: TestRun/an_unknown_flag
+   --- PASS: TestNative
+   ok  	github.com/rm4n0s/varemara/cmd/varecheck
+
+2. varecheck on that program, and on it with one instruction changed (sub rax, rcx of
+   main.integers is sub rcx, rax). The functions with jumps come with step 30.5:
+
+   $ varecheck -lowered straight.low -native exe
+   taken as written: vr_syscall, vr_memmove, vr_memzero, vr_memcmp
+   57 of 93 functions shown
+   (and 36 lines for functions of the runtime)
+   exit code 1
+   $ varecheck -lowered straight.low -native wrong
+   main.integers: not shown: block 1, instruction at 0x407ee1: returns mem64[(rbp + -16)], and the lowered form (mem64[(rbp + -16)] - (mem64[(rbp + -24)] * 3)): in `return (%a - (%b * 3))` (check/native/testdata/straight/main.vare:19:2)
+   taken as written: vr_syscall, vr_memmove, vr_memzero, vr_memcmp
+   56 of 93 functions shown
+   (and 36 lines for functions of the runtime)
+   exit code 1
+
+3. The same over all test programs that the checked mode builds, by hand:
+   73729 of 176092 functions shown, all others with the reason that a jump, a division, a
+   shift, a float or an atomic operation comes with step 30.5.
+
+4. Breakages: each change is made, the tests run (the short form), and the change is taken
+   back. Each one makes a test fail; below each, the tests that failed.
+
+    1. the address of a write is not looked at
+       TestStraight, TestStraightReasons/integers_mov_qword_[rbp_-_16],_rdx
+    2. the size of a write is not looked at
+       TestStraight, TestStraightReasons/swap_mov_dword_[rax],_ecx, TestStraightReasons/global_mov_byte_[rax],_cl
+    3. the value of a write is not looked at
+       TestStraight, TestStraightReasons/global_not_rax, TestStraightReasons/seven_mov_rax,_qword_[rbp_+_16]
+    4. a read that the lowered form does not have passes
+       TestStraightReasons/narrow_movzx_eax,_byte_[rax]
+    5. a read that is left out passes
+       TestStraightReasons/masked_taken_out
+    6. the words of a call are not compared
+       TestStraight, TestStraightReasons/calls_taken_out, TestStraightReasons/calls_mov_rsi,_qword_[rbp_-_136]
+    7. the copy of a struct for a call is not looked at
+       TestStraight
+    8. the callee is not compared
+       TestStraight
+    9. the result is not compared
+       TestStraight, TestStraightReasons/integers_sub_rcx,_rax, TestStraightReasons/integers_taken_out and 2 more
+   10. the stack pointer at a return is not looked at
+       TestStraightReasons/integers_ret
+   11. the stack pointer may leave the stack
+       TestStraightReasons/narrow_movzx_esp,_al
+   12. a region ends early
+       TestStraightReasons/integers_sub_rcx,_rax, TestStraightReasons/integers_taken_out, TestStraightReasons/narrow_movzx_eax,_byte_[rax] and 9 more
+   13. a field lies at the start of its struct
+       TestStraightReasons/integers_sub_rcx,_rax, TestStraightReasons/integers_taken_out, TestStraightReasons/narrow_movzx_eax,_byte_[rax] and 9 more
+   14. an int8 has no sign
+       TestIntegers, TestShapes
+   15. below and less are taken for each other
+       TestIntegers, TestShapes
+   16. the address of a result stands in front
+       TestStraightReasons/largeCopy_mov_ecx,_80, TestStraightReasons/calls_mov_rsi,_qword_[rbp_-_136], TestShapes
+   17. a place is not rounded
+       TestShapes
+   18. the frame of 32 is taken for the other one
+       TestShapes
+   19. a relocation counts from its section
+       TestImage, TestShapes
+   20. the types of a statement are not looked at
+       TestTypes

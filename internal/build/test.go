@@ -98,17 +98,15 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		diags:    diags,
 		mod:      mod,
 		std:      c.Std,
-		layer:    c.Layer,
+		target:   c.target(true),
 		inputs:   c.inputs,
 		timings:  c.timings,
+		stop:     c.stop,
 		pkgs:     map[string]*Package{},
 		relative: !filepath.IsAbs(dir),
 	}
 	if ld.std == nil {
 		ld.std = std.FS
-	}
-	if ld.layer == "" {
-		ld.layer = LayerLibc
 	}
 	if ld.deps, err = c.loadDeps(mod, set, diags); err != nil {
 		return nil, err
@@ -160,6 +158,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	if !library {
 		tested.Module = mod.Path
 	}
+	tested.stdDir = ld.stdDir
 	ld.pkgs[importPath] = tested
 	ld.untested = tested
 	var outer *Package
@@ -174,7 +173,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 
 	// The package main of the test program. What it imports is loaded
 	// in its name: the runtime first, as for any program.
-	root := &Package{Path: "main", Name: "main", Dir: dir, Source: shown, Imports: map[string]*Package{}}
+	root := &Package{Path: "main", Name: "main", Dir: dir, Source: shown, Mod: mod, Imports: map[string]*Package{}}
 	if _, err := fs.Stat(ld.std, lower.RuntimePath); err != nil {
 		return nil, errors.NewErr(TagRuntimeNotFound, err).SetMetadata("package", lower.RuntimePath)
 	}

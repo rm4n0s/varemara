@@ -7,6 +7,9 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/native/arm64"
+	"github.com/rm4n0s/varemara/internal/native/fix"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 	"github.com/rm4n0s/varemara/internal/obj"
 )
 
@@ -15,47 +18,110 @@ import (
 // out costs nothing beside writing its code.
 const unitFuncs = 64
 
+// A generator writes the code of functions, one after the other: that of a
+// processor.
+type generator interface {
+	// begin starts with no code. The notes, for a debugger, may be nil.
+	begin(notes *walk.Notes)
+	// next goes on at the next multiple of codeAlign: what lies between two
+	// functions is never run.
+	next()
+	Func(f *lower.Func) error
+	// made returns the code so far, and what it refers to.
+	made() ([]byte, []fix.Fixup)
+	// facts returns how much stack the function takes that was written last, and
+	// where its calls and loops are when somebody asks (Options.Facts).
+	facts() (walk.Frame, walk.Flow)
+}
+
+type genAMD64 struct{ *amd64.Gen }
+
+func (g genAMD64) begin(notes *walk.Notes) { g.Buf, g.Notes = amd64.Buf{}, notes }
+
+func (g genAMD64) next() {
+	for g.Buf.Len()%codeAlign != 0 {
+		g.Buf.Int3()
+	}
+}
+
+func (g genAMD64) made() ([]byte, []fix.Fixup) { return g.Buf.Code, g.Buf.Fixups }
+
+func (g genAMD64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
+
+type genARM64 struct{ *arm64.Gen }
+
+func (g genARM64) begin(notes *walk.Notes) { g.Buf, g.Notes = arm64.Buf{}, notes }
+
+func (g genARM64) next() {
+	for g.Buf.Len()%codeAlign != 0 {
+		g.Buf.Udf()
+	}
+}
+
+func (g genARM64) made() ([]byte, []fix.Fixup) { return g.Buf.Code, g.Buf.Fixups }
+
+func (g genARM64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
+
+// generator returns a generator for the processor of the program.
+func (l *linker) generator(p *lower.Program) generator {
+	if l.arm64 {
+		g := arm64.NewGen(l, p.Check)
+		g.Rules, g.Track = l.rules, l.facts != nil
+		if l.unit {
+			g.FeaturesStack = featuresStackC
+		}
+		return genARM64{g}
+	}
+	g := amd64.NewGen(l, p.Check, l.cpu)
+	g.Checked, g.Rules, g.Track = l.checked, l.rules, l.facts != nil
+	return genAMD64{g}
+}
+
 // A unit is the code of some functions that follow each other in the program.
 // It is written without a look at the others, so that the units of a program
 // are written at the same time (SPEC §16.4).
 type unit struct {
 	funcs  []*lower.Func
-	starts []int // where the code of each function starts and ends in buf
+	starts []int // where the code of each function starts and ends in code
 	ends   []int
-	buf    amd64.Buf
+	stacks []walk.Frame // how much stack each takes
+	flows  []walk.Flow  // where the calls and loops of each are, when somebody asks
+	code   []byte
+	fixups []fix.Fixup
 	// With debug information: what the generator noted, and how much of it
 	// belongs to each function (the end of each).
-	notes     *amd64.Notes
+	notes     *walk.Notes
 	lineEnds  []int
 	frameEnds []int
 	varEnds   []int
 }
 
 // write generates the code of the unit.
-func (u *unit) write(g *amd64.Gen, debug bool) error {
-	g.Buf = amd64.Buf{}
-	g.Notes = nil
+func (u *unit) write(g generator, debug bool) error {
 	if debug {
-		g.Notes = &amd64.Notes{}
-		u.notes = g.Notes
+		u.notes = &walk.Notes{}
+	}
+	g.begin(u.notes)
+	at := func() int {
+		code, _ := g.made()
+		return len(code)
 	}
 	for _, f := range u.funcs {
-		// What lies between two functions is never run.
-		for g.Buf.Len()%codeAlign != 0 {
-			g.Buf.Int3()
-		}
-		u.starts = append(u.starts, g.Buf.Len())
+		g.next()
+		u.starts = append(u.starts, at())
 		if err := g.Func(f); err != nil {
 			return err
 		}
-		u.ends = append(u.ends, g.Buf.Len())
+		u.ends = append(u.ends, at())
+		stack, flow := g.facts()
+		u.stacks, u.flows = append(u.stacks, stack), append(u.flows, flow)
 		if debug {
-			u.lineEnds = append(u.lineEnds, len(g.Notes.Lines))
-			u.frameEnds = append(u.frameEnds, len(g.Notes.Frame))
-			u.varEnds = append(u.varEnds, len(g.Notes.Vars))
+			u.lineEnds = append(u.lineEnds, len(u.notes.Lines))
+			u.frameEnds = append(u.frameEnds, len(u.notes.Frame))
+			u.varEnds = append(u.varEnds, len(u.notes.Vars))
 		}
 	}
-	u.buf = g.Buf
+	u.code, u.fixups = g.made()
 	return nil
 }
 
@@ -78,11 +144,9 @@ func (l *linker) code(p *lower.Program, workers int) error {
 
 	// A worker is a generator: a unit waits until one is free.
 	workers = min(workers, len(units))
-	free := make(chan *amd64.Gen, workers)
+	free := make(chan generator, workers)
 	for range workers {
-		g := amd64.NewGen(l, p.Check, l.cpu)
-		g.Checked, g.Rules = l.checked, l.rules
-		free <- g
+		free <- l.generator(p)
 	}
 	errs := make([]error, len(units))
 	var wg sync.WaitGroup
@@ -102,22 +166,25 @@ func (l *linker) code(p *lower.Program, workers int) error {
 		if errs[i] != nil {
 			return errs[i]
 		}
-		size += len(u.buf.Code) + codeAlign
+		size += len(u.code) + codeAlign
 	}
 	text := append(make([]byte, 0, size), l.img.Text...)
 	for _, u := range units {
 		for len(text)%codeAlign != 0 {
-			text = append(text, int3)
+			text = append(text, l.filler())
 		}
 		at := len(text)
-		text = append(text, u.buf.Code...)
+		text = append(text, u.code...)
 		for i, f := range u.funcs {
 			l.define(f, at+u.starts[i], at+u.ends[i])
+			if l.facts != nil {
+				l.facts.Funcs = append(l.facts.Funcs, FuncFacts{Func: f, Symbol: l.symbols[l.ids[f]].name, Size: u.ends[i] - u.starts[i], Stack: u.stacks[i], Flow: u.flows[i]})
+			}
 			if l.debug != nil {
 				l.note(u, i, f, at)
 			}
 		}
-		for _, f := range u.buf.Fixups {
+		for _, f := range u.fixups {
 			l.fixups[obj.Text] = append(l.fixups[obj.Text], fixup{uint64(at), f})
 		}
 	}
@@ -125,6 +192,11 @@ func (l *linker) code(p *lower.Program, workers int) error {
 	return nil
 }
 
-// int3 is the instruction that stops the program: it fills the bytes between
-// two functions.
-const int3 = 0xcc
+// filler is the byte between two units: on x86-64 the instruction int3, and on
+// arm64 a part of udf. Both stop the program.
+func (l *linker) filler() byte {
+	if l.arm64 {
+		return 0
+	}
+	return 0xcc
+}

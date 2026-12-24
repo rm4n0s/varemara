@@ -1,0 +1,6 @@
+// Package tagged has a file for a tag of the build and one for a build without
+// it (SPEC §24.4): the routes are those of the files that the tests were built with.
+package tagged
+
+// Open opens nothing, in the way of the layer.
+func Open(name string) int cant { return try open(name) }

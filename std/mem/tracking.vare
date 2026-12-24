@@ -155,8 +155,17 @@ func (t *Tracking) unlock() {
 	}
 }
 
-// Allocator returns the Tracking as an allocator.
-func (t *Tracking) Allocator() Allocator { return t }
+// Allocator returns the Tracking as an allocator, and nil in a program with the safety
+// profile, which has none: the notes of a Tracking are memory that it asks for while it
+// gives some, and that is recursion (SPEC §22.8, SP-2). The tests of such a program have
+// it.
+func (t *Tracking) Allocator() Allocator {
+	if runtime.SealBuild() {
+		return nil
+	} else {
+		return t
+	}
+}
 
 // note keeps the block at p, of size bytes. The route is that of the
 // function that called the method of the Tracking: the two innermost

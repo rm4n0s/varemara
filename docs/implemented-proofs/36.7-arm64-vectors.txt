@@ -1,0 +1,291 @@
+Step 36.7: vectors with NEON
+============================
+
+1. A program with vectors, natively for arm64, in the emulator:
+
+   package main
+   
+   import (
+   	"cpu"
+   	"simd"
+   )
+   
+   func dot(a, b simd.F32x4) float32 { return (a * b).Sum() }
+   
+   //vare:cpu aes
+   func round(s, k simd.U8x16) simd.U8x16 { return simd.AESEnc(s, k) }
+   
+   func main() {
+   	println("vectors:", simd.Enabled(), "neon:", cpu.Has(cpu.NEON), "aes:", cpu.Has(cpu.AES), "avx2:", cpu.Has(cpu.AVX2))
+   	println(dot(simd.F32x4{1, 2, 3, 4}, simd.F32x4{5, 6, 7, 8}))
+   	if cpu.Has(cpu.AES) {
+   		println(round(simd.SplatU8x16(3), simd.SplatU8x16(9)).AsU64x2()[0])
+   	}
+   	println(simd.U32x4{1, 9, 3, 9}.Eq(simd.SplatU32x4(9)).Bits())
+   }
+
+   $ ./varemara run -backend native -target linux/arm64 ./app
+   vectors: true neon: true aes: true avx2: false
+   70
+   8246779703540740722
+   10
+   $ ./varemara run -backend native -target linux/arm64 -no-simd ./app
+   vectors: false neon: true aes: true avx2: false
+   70
+   8246779703540740722
+   10
+   $ ./varemara run -backend native ./app
+   vectors: true neon: false aes: true avx2: true
+   70
+   8246779703540740722
+   10
+   $ ./varemara build -no-debug -backend native -target linux/arm64 -o x ./app
+   $ llvm-objdump -d --disassemble-symbols=main_dot x | grep -E "fmul|faddp"
+     40d324: 6e22dc00     	fmul	v0.4s, v0.4s, v2.4s
+   $ llvm-objdump -d --mattr=+aes --disassemble-symbols=main_round x | grep -E "aes|eor"
+     40d3e4: 4e2848c0     	aese	v0.16b, v6.16b
+     40d3e8: 4e286800     	aesmc	v0.16b, v0.16b
+     40d3ec: 6e221c00     	eor	v0.16b, v0.16b, v2.16b
+
+2. -cpu (a processor without the feature is in TestCPUFeaturesARM64, below):
+
+   $ ./varemara run -backend native -target linux/arm64 -cpu aes,pmull ./app
+   vectors: true neon: true aes: true avx2: false
+   70
+   8246779703540740722
+   10
+3. The new forms against GNU as and llvm-mc, and read back by both disassemblers:
+
+       122053 instructions, 0 wrong
+   --- PASS: TestAllGNU
+       122053 instructions, 0 wrong
+   --- PASS: TestAllLLVM
+   --- PASS: TestAllGolden
+   --- PASS: TestAllMnemonics
+   --- PASS: TestAllJumps
+       --- PASS: TestAllJumps/aarch64-linux-gnu-as
+       --- PASS: TestAllJumps/llvm-mc
+       122053 instructions, 0 read as another one
+       122053 instructions, 0 read as another one
+   --- PASS: TestAllReadBack
+       --- PASS: TestAllReadBack/llvm-objdump
+       --- PASS: TestAllReadBack/aarch64-linux-gnu-objdump
+   --- PASS: TestMeanings
+   --- PASS: TestTypedMethods
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/native/arm64
+       122053 instructions
+   --- PASS: TestAllFormsARM64
+   --- PASS: TestAgainstGNUARM64
+       --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/syscall.s
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/start.s
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/forms.s
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/data.s
+           --- PASS: TestAgainstGNUARM64/aarch64-linux-gnu-as/simd.s
+       --- PASS: TestAgainstGNUARM64/llvm-mc
+           --- PASS: TestAgainstGNUARM64/llvm-mc/syscall.s
+           --- PASS: TestAgainstGNUARM64/llvm-mc/start.s
+           --- PASS: TestAgainstGNUARM64/llvm-mc/forms.s
+           --- PASS: TestAgainstGNUARM64/llvm-mc/data.s
+           --- PASS: TestAgainstGNUARM64/llvm-mc/simd.s
+   --- PASS: TestObjects
+   --- PASS: TestMistakes
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/asm
+
+4. Every operation of SPEC 5.4 against gcc, and what the processor has:
+
+   --- PASS: TestVectorOps
+       --- PASS: TestVectorOps/native-arm64
+       --- PASS: TestVectorOps/native-arm64-nosimd
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/e2e
+   --- PASS: TestCPUFeatures
+       --- PASS: TestCPUFeatures/asks
+       --- PASS: TestCPUFeatures/needs_what_is_there
+       --- PASS: TestCPUFeatures/needs_what_is_not_there
+       --- PASS: TestCPUFeatures/needs_one_that_is_not_there
+       --- PASS: TestCPUFeatures/is_not_checked
+   --- PASS: TestCPUFeaturesARM64
+       --- PASS: TestCPUFeaturesARM64/asks
+       --- PASS: TestCPUFeaturesARM64/needs_what_is_there
+       --- PASS: TestCPUFeaturesARM64/needs_what_is_not_there
+       --- PASS: TestCPUFeaturesARM64/needs_one_that_is_not_there
+       --- PASS: TestCPUFeaturesARM64/is_not_checked
+   --- PASS: TestCPUObjectError
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/native
+   --- PASS: TestVectorsARM64
+   PASS
+   ok  	github.com/rm4n0s/varemara/internal/build
+
+5. Every test program, and the packages with versions with vectors, natively for arm64:
+
+   programs of testdata/run, native-arm64: 602 passed, 10 skipped, 0 failed
+   programs of testdata/run, native-arm64-nosimd: 29 passed, 10 skipped, 0 failed
+   programs of testdata/run, native-libc-arm64: 601 passed, 10 skipped, 0 failed
+   why, for all of them:
+      12  the program has assembly for amd64 alone
+       3  the program is not for arm64 (skip-targets): the memory that it reads in /proc/self/status is the one of the emulator
+       3  the program needs a processor with pclmul
+       3  the program is not for arm64 (skip-targets): the features of its flag are those of arm64, which the program has there
+       3  the program needs a processor with pclmul, sha
+       3  the program needs a processor with avx2
+       3  the program is not for arm64 (skip-targets): QEMU has no system call process_vm_readv, so there is no CPU profile in it; TestProfileARM64 of internal/build runs the program with another read
+   packages of testdata/vtest, native-arm64: 63 passed, 0 skipped, 0 failed
+   packages of testdata/vtest, native-libc-arm64: 63 passed, 0 skipped, 0 failed
+   (29.5-far over the C library passed by hand and is not counted: it needs 3.2 GB, more than the 3 GB of the run)
+
+   The packages of std/crypto, std/hash and std/cpu, native-arm64:
+   ok     std/cpu
+   ok     std/crypto
+   ok     std/crypto/aes
+   ok     std/crypto/chacha20
+   ok     std/crypto/chacha20poly1305
+   ok     std/crypto/cipher
+   ok     std/crypto/cryptobyte
+   ok     std/crypto/cryptobyte/asn1
+   ok     std/crypto/ecdh
+   ok     std/crypto/ecdsa
+   ok     std/crypto/ed25519
+   ok     std/crypto/elliptic
+   ok     std/crypto/hkdf
+   ok     std/crypto/hmac
+   ok     std/crypto/internal/aes
+   ok     std/crypto/internal/aes/gcm
+   ok     std/crypto/internal/alias
+   ok     std/crypto/internal/bigmod
+   ok     std/crypto/internal/constanttime
+   ok     std/crypto/internal/cryptotest
+   ok     std/crypto/internal/drbg
+   ok     std/crypto/internal/ecdh
+   ok     std/crypto/internal/ecdsa
+   ok     std/crypto/internal/edwards25519
+   ok     std/crypto/internal/edwards25519/field
+   ok     std/crypto/internal/hkdf
+   ok     std/crypto/internal/nistec
+   ok     std/crypto/internal/nistec/fiat
+   ok     std/crypto/internal/poly1305
+   ok     std/crypto/internal/rand
+   ok     std/crypto/internal/rsa
+   ok     std/crypto/internal/sha3
+   ok     std/crypto/internal/subtle
+   ok     std/crypto/internal/sysrand
+   ok     std/crypto/internal/tls12
+   ok     std/crypto/internal/tls13
+   ok     std/crypto/md5
+   ok     std/crypto/pbkdf2
+   ok     std/crypto/rand
+   ok     std/crypto/rsa
+   ok     std/crypto/sha1
+   ok     std/crypto/sha256
+   ok     std/crypto/sha3
+   ok     std/crypto/sha512
+   ok     std/crypto/subtle
+   ok     std/crypto/tls
+   ok     std/crypto/x509
+   ok     std/crypto/x509/pkix
+   ok     std/hash
+   ok     std/hash/adler32
+   ok     std/hash/crc32
+   ok     std/hash/crc64
+   ok     std/hash/fnv
+   and with -no-simd, the three that take longest:
+   ok     std/crypto/internal/aes
+   ok     std/crypto/sha3
+   ok     std/crypto/tls
+
+   These runs were made with the code of step 36.9, which stands on this step and leaves the vectors as they are.
+
+6. Breakages: each change is made, the test that should see it runs, and the change is
+   taken back. Each one makes a test fail.
+
+    1. the upper half of a vector of 256 bits is not worked out
+       noticed: --- FAIL: TestRun (89.10s)
+    2. an operand that waits is not read back
+       noticed: --- FAIL: TestRun (47.50s)
+    3. a constant vector has its first half twice
+       noticed: --- FAIL: TestRun (54.22s)
+    4. a constant loses its upper word
+       noticed: --- FAIL: TestRun (55.31s)
+    5. numbers without a sign are compared as ones with one
+       noticed: --- FAIL: TestVectorOps (87.54s)
+    6. "less" is "not less"
+       noticed: --- FAIL: TestRun (36.67s)
+    7. "not equal" is "equal"
+       noticed: --- FAIL: TestRun (53.08s)
+    8. the product of 64 bits lacks what crosses the halves
+       noticed: --- FAIL: TestVectorOps (75.88s)
+    9. the product of 64 bits has the crossing part once
+       noticed: --- FAIL: TestVectorOps (64.32s)
+   10. an addition that saturates wraps
+       noticed: --- FAIL: TestVectorOps (86.45s)
+   11. a subtraction with a sign saturates as one without
+       noticed: --- FAIL: TestVectorOps (68.02s)
+   12. a shift by the width and more is one by its lowest bits
+       noticed: --- FAIL: TestVectorOps (77.04s)
+   13. a shift to the right goes to the left
+       noticed: --- FAIL: TestVectorOps (74.09s)
+   14. a shift to the right loses the sign
+       noticed: --- FAIL: TestVectorOps (68.48s)
+   15. a shift by a constant loses the sign
+       noticed: --- FAIL: TestRun (39.79s)
+   16. a select takes the other side
+       noticed: --- FAIL: TestRun (39.80s)
+   17. a lookup takes every bit of an index
+       noticed: --- FAIL: TestVectorOps (64.59s)
+   18. a lookup ignores the highest bit
+       noticed: --- FAIL: TestVectorOps (53.93s)
+   19. the bits of a mask stand in the other order
+       noticed: --- FAIL: TestRun (49.11s)
+   20. the bits of a mask of 256 bits have the first half twice
+       noticed: --- FAIL: TestRun (47.29s)
+   21. a permutation of 256 bits reads one half
+       noticed: --- FAIL: TestRun (38.27s)
+   22. a rotation of 256 bits by a half and more is one by less
+       noticed: --- FAIL: TestVectorOps (60.66s)
+   23. the second half is widened as the first
+       noticed: --- FAIL: TestRun (42.39s)
+   24. a number of 64 bits becomes a float32 by way of a float64
+       noticed: --- FAIL: TestRun (34.46s)
+   25. the second half of a narrow result is missing
+       noticed: --- FAIL: TestRun (44.13s)
+   26. a narrow result keeps the low bits in place of the nearest value
+       noticed: --- FAIL: TestVectorOps (43.87s)
+   27. a part of a vector is one of all its bytes
+       noticed: panic: test timed out after 10m0s
+   28. what is behind a part is not zero
+       noticed: --- FAIL: TestRun (59.06s)
+   29. a store writes one register of two
+       noticed: --- FAIL: TestRun (55.92s)
+   30. a vector that a function returns is not stored
+       noticed: --- FAIL: TestRun (29.55s)
+   31. a vector that is worked out for a call is not stored
+       noticed: --- FAIL: TestRun (44.21s)
+   32. the key of a round of AES comes first
+       noticed: --- FAIL: TestRun (34.26s)
+   33. the last round of AES mixes the columns
+       noticed: --- FAIL: TestRun (55.87s)
+   34. a product without carries takes the lower half of the second number
+       noticed: --- FAIL: TestRun (71.93s)
+   35. the first pair behind the environment is not looked at
+       noticed: --- FAIL: TestCPUFeaturesARM64 (2.13s)
+   36. the feature of pmull is that of sha2
+       noticed: --- FAIL: TestCPUFeaturesARM64 (3.18s)
+   37. a program starts without a feature that it needs
+       noticed: --- FAIL: TestCPUFeaturesARM64 (3.68s)
+   38. two names of features have nothing between them
+       noticed: --- FAIL: TestCPUFeaturesARM64 (6.33s)
+   39. a program with C asks for another word
+       noticed: --- FAIL: TestRun (83.56s)
+   40. a program for arm64 is built without vectors
+       noticed: --- FAIL: TestVectorsARM64 (4.65s)
+   41. an element of a register has any number
+       noticed: --- FAIL: TestMistakes (0.06s)
+   42. the table of a tbl is of any two registers
+       noticed: --- FAIL: TestMistakes (0.05s)
+   43. v1.4s can be a label
+       noticed: --- FAIL: TestMistakes (0.01s)
+   44. there is no variant without vectors for arm64
+       noticed: --- FAIL: TestCrossVariants (0.04s)

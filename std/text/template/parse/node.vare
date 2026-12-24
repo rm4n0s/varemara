@@ -170,7 +170,7 @@ func (t *TextNode) String(a mem.Allocator = context.allocator) string {
 
 // vet:borrow sb
 func (t *TextNode) writeTo(sb *strings.Builder) {
-	sb.WriteString(fmt.SprintfIn(context.temp, textFormat, t.Text))
+	_, _ = fmt.Fprintf(sb, textFormat, t.Text)
 }
 
 func (t *TextNode) tree() *Tree {
@@ -1199,7 +1199,7 @@ func (t *TemplateNode) String(a mem.Allocator = context.allocator) string {
 func (t *TemplateNode) writeTo(sb *strings.Builder) {
 	sb.WriteString(t.tr.leftDelim)
 	sb.WriteString("template ")
-	sb.WriteString(strconv.Quote(t.Name, context.temp))
+	_, _ = fmt.Fprintf(sb, "%q", t.Name)
 	if t.Pipe != nil {
 		sb.WriteByte(' ')
 		t.Pipe.writeTo(sb)

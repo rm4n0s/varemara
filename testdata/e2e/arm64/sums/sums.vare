@@ -1,0 +1,13 @@
+// Package sums adds numbers with vectors.
+package sums
+
+import "simd"
+
+// Of returns the sum of the numbers.
+func Of(xs []int32) int32 {
+	total := simd.I32x4{}
+	for i := 0; i < len(xs); i += 4 {
+		total += simd.LoadPartI32x4(xs[i:])
+	}
+	return total.Sum()
+}

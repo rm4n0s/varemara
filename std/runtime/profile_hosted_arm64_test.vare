@@ -1,0 +1,158 @@
+// The walk of the frames of a CPU profile on arm64 (step 36.9, profile_hosted_arm64.vare), as
+// profile_hosted_amd64_test.vare tries that of x86-64: at every instruction of some functions,
+// without a signal.
+
+package runtime_test
+
+import (
+	"os"
+	"runtime"
+	"testing"
+	"unsafe"
+)
+
+// The code of the functions, as the backends write their first and last instructions.
+// A nop stands for every other instruction.
+var (
+	// sub sp, sp, 48; stp x29, x30, [sp]; mov x29, sp; nop; nop; ldp x29, x30, [x29];
+	// add sp, sp, 48; ret
+	shortCode = [...]uint32{0xd100c3ff, 0xa9007bfd, 0x910003fd, nop, nop, 0xa9407bbd, 0x9100c3ff, ret}
+	// The large frame: mov x17, sp; the size; sub x16, x17, x16; and x16, x16, -32;
+	// mov sp, x16; the arguments; add x15, x16, x15; stp x29, x30, [x15]; str x17, [x15, 16];
+	// mov x29, x15; nop; ldr x17, [x29, 16]; ldp x29, x30, [x29]; mov sp, x17; ret
+	largeCode = [...]uint32{
+		0x910003f1, nop, nop, 0xcb100230, 0x927bea10, 0x9100021f, nop, nop, 0x8b0f020f, 0xa9007dfd, 0xf90009f1,
+		0xaa0f03fd, nop, 0xf9400bb1, 0xa9407bbd, 0x9100023f, ret,
+	}
+	// What C compilers write: stp x29, x30, [sp, -32]!; mov x29, sp; nop;
+	// ldp x29, x30, [sp], 32; ret
+	pushCode = [...]uint32{0xa9be7bfd, 0x910003fd, nop, 0xa8c27bfd, ret}
+	// sub sp, sp, 64; stp x29, x30, [sp, 48]; add x29, sp, 48; nop;
+	// ldp x29, x30, [sp, 48]; add sp, sp, 64; ret
+	aboveCode = [...]uint32{0xd10103ff, 0xa9037bfd, 0x9100c3fd, nop, 0xa9437bfd, 0x910103ff, ret}
+	// A function without a frame.
+	leafCode = [...]uint32{nop, nop, nop, ret}
+	// What the return addresses point into.
+	callerCode [16]uint32
+)
+
+const (
+	nop = 0xd503201f
+	ret = 0xd65f03c0
+
+	maxDepth = runtime.ProfileMaxDepth
+)
+
+// A state is what the walk reads of the registers of a thread.
+type state struct {
+	pc, fp, sp, x30 uintptr
+}
+
+// walk runs the walk for the state and returns the frames, their number first.
+func (s state) walk(funcs []runtime.ProfileFunc) [maxDepth + 1]uintptr {
+	// x0 to x30 stand together, then sp and pc.
+	var uc interrupted
+	regs := uc.registers()
+	regs[29], regs[30], regs[31], regs[32] = s.fp, s.x30, s.sp, s.pc
+	var pcs [maxDepth]uintptr
+	n := runtime.ProfileWalk(funcs, uc.address(), pcs[:])
+	var out [maxDepth + 1]uintptr
+	out[0] = uintptr(n)
+	copy(out[1:], pcs[:n])
+	return out
+}
+
+// codeOf is the table of the functions, sorted by address.
+func codeOf() []runtime.ProfileFunc {
+	funcs := make([]runtime.ProfileFunc, 6)
+	for i, p := range [...]unsafe.Pointer{
+		unsafe.Pointer(&shortCode), unsafe.Pointer(&largeCode), unsafe.Pointer(&pushCode),
+		unsafe.Pointer(&aboveCode), unsafe.Pointer(&leafCode), unsafe.Pointer(&callerCode),
+	} {
+		funcs[i] = runtime.ProfileFunc{Addr: p, Name: "f"}
+		for j := i; j > 0 && uintptr(funcs[j-1].Addr) > uintptr(funcs[j].Addr); j-- {
+			funcs[j-1], funcs[j] = funcs[j], funcs[j-1]
+		}
+	}
+	return funcs
+}
+
+// emulated reports whether the program runs in an emulator (SPEC §23.5), where these tests
+// are left out: QEMU has no system call process_vm_readv, with which the walk reads a
+// frame that may not be there, and so no CPU profile. TestProfileARM64 of the compiler runs them
+// there with another read.
+func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
+
+// covers: VR-2383
+func TestProfileWalkStates(t *testing.T) {
+	if emulated() {
+		return
+	}
+	funcs := codeOf()
+	defer free(funcs)
+	caller := uintptr(unsafe.Pointer(&callerCode))
+	// The frames of the thread, each the frame pointer of the one above it and the
+	// address that its function returns to: that of the function that was interrupted,
+	// that of its caller, and the first, whose 0 ends the walk.
+	var stack [6]uintptr
+	at := func(i int) uintptr { return uintptr(unsafe.Pointer(&stack[i])) }
+	stack[0], stack[1] = at(2), caller+4
+	stack[2], stack[3] = at(4), caller+8
+	stack[4], stack[5] = 0, caller+12
+
+	for _, f := range []struct {
+		name        string
+		start       unsafe.Pointer
+		n           int // its instructions
+		first, last int // the ones from first to last, but last itself, run with its frame
+	}{
+		{"short", unsafe.Pointer(&shortCode), len(shortCode), 3, 6},
+		{"large", unsafe.Pointer(&largeCode), len(largeCode), 12, 15},
+		{"push", unsafe.Pointer(&pushCode), len(pushCode), 2, 4},
+		{"above", unsafe.Pointer(&aboveCode), len(aboveCode), 3, 5},
+		{"leaf", unsafe.Pointer(&leafCode), len(leafCode), 0, 0},
+	} {
+		for i := range f.n {
+			// Without its frame, x29 and x30 are the caller's; with it, x30 has the address
+			// behind a call that the function made.
+			s := state{pc: uintptr(f.start) + uintptr(4*i), fp: at(2), sp: 0xdead, x30: caller + 4}
+			if i >= f.first && i < f.last {
+				s.fp, s.x30 = at(0), 0xdead0
+			}
+			got := s.walk(funcs)
+			if got[0] != 3 || got[1] != s.pc || got[2] != caller+4 || got[3] != caller+8 {
+				t.Errorf("%s at the instruction %d: %d frames %x, want that one, %#x and %#x", f.name, i, got[0], got[1:1+got[0]], caller+4, caller+8)
+			}
+		}
+	}
+}
+
+// A frame that cannot be read ends the walk, and so does one that is not above the last.
+func TestProfileWalkStops(t *testing.T) {
+	if emulated() {
+		return
+	}
+	funcs := codeOf()
+	defer free(funcs)
+	body, caller := uintptr(unsafe.Pointer(&shortCode))+12, uintptr(unsafe.Pointer(&callerCode))
+	if got := (state{pc: body, fp: 8}).walk(funcs); got[0] != 1 {
+		t.Errorf("a frame pointer that is no address: %d frames", got[0])
+	}
+	var loop [2]uintptr
+	loop[0], loop[1] = uintptr(unsafe.Pointer(&loop)), caller+4
+	if got := (state{pc: body, fp: loop[0]}).walk(funcs); got[0] > 3 {
+		t.Errorf("a chain that goes round: %d frames", got[0])
+	}
+	// Code in no function of the table: with an address of the table in x30 it has no
+	// frame, and with another one x29 is taken for its own.
+	var stack [4]uintptr
+	stack[0], stack[1] = uintptr(unsafe.Pointer(&stack[2])), caller+8
+	stack[3] = caller + 12
+	fp := uintptr(unsafe.Pointer(&stack))
+	if got := (state{pc: 1 << 40, fp: fp, x30: caller + 4}).walk(funcs); got[0] != 3 || got[2] != caller+4 || got[3] != caller+8 {
+		t.Errorf("code without a frame that is in no function: %d frames %x", got[0], got[1:1+got[0]])
+	}
+	if got := (state{pc: 1 << 40, fp: fp, x30: 1<<40 + 8}).walk(funcs); got[0] != 2 || got[2] != caller+8 {
+		t.Errorf("code with a frame that is in no function: %d frames %x", got[0], got[1:1+got[0]])
+	}
+}

@@ -1,0 +1,6 @@
+add 42
+sum 5050 -1
+threads: well, well
+total 6000
+mean 1.50 65542.00
+no room -1

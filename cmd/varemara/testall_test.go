@@ -110,7 +110,7 @@ func TestTestAllErrors(t *testing.T) {
 		{"no package", []string{"test", t.TempDir() + "/..."}, "dispatch->cmdTest->testPackages.NoPackages"},
 		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none") + "/..."}, "dispatch->cmdTest->testPackages->ListPackages->FindModule.ModuleNotFound"},
 		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", testAllData + "..."},
-			"dispatch->cmdTest->testPackages->testPackages.func1->testPackage->runBuild->Build->FindCC.CCNotFound"},
+			"dispatch->cmdTest->testPackages->testPackages.func1->testPackage->runBuild->Build->Options.compiler->FindCC.CCNotFound"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

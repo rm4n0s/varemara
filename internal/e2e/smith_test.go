@@ -22,7 +22,7 @@ const (
 
 // smithWays returns the ways in which a random program is built and compared
 // (SPEC §22.7), of the file that the script reads too, but for those that this
-// machine has no compiler for (waysOn). The first one is the reference.
+// machine has no compiler or no emulator for (waysOn). The first one is the reference.
 func smithWays(t *testing.T) []testutil.Variant {
 	t.Helper()
 	data, err := os.ReadFile("../../scripts/smith-ways.txt")
@@ -30,10 +30,10 @@ func smithWays(t *testing.T) []testutil.Variant {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) != 11 {
-		t.Fatalf("smith-ways.txt has %d ways, want 11", len(lines))
+	if len(lines) != 12 {
+		t.Fatalf("smith-ways.txt has %d ways, want 12", len(lines))
 	}
-	ways, notes := waysOn(lines, testutil.Native(), testutil.CCs(t))
+	ways, notes := waysOn(lines, testutil.Native(), len(testutil.NativeCrossVariants(t)) > 0, testutil.CCs(t))
 	for _, note := range notes {
 		t.Log(note)
 	}
@@ -41,17 +41,23 @@ func smithWays(t *testing.T) []testutil.Variant {
 }
 
 // waysOn returns the ways of the lines of smith-ways.txt for a machine that the
-// native backend writes programs for, or not, and that has the C compilers ccs
-// (testutil.CCs), and a note for each line that is another way there or none. A
+// native backend writes programs for, or not, that has the emulator for another one
+// or not, and that has the C compilers ccs (testutil.CCs), and a note for each line that is another way there or none. A
 // way of a compiler that is not here goes to the other one, unless that one has
 // the same way in a line of its own: on a Mac, where gcc is clang, gcc-strict is
 // clang-strict, and gcc-release is left out beside clang-release.
-func waysOn(lines []string, native bool, ccs []string) (ways []testutil.Variant, notes []string) {
+func waysOn(lines []string, native, emulated bool, ccs []string) (ways []testutil.Variant, notes []string) {
 	for _, line := range lines {
 		name, rest, _ := strings.Cut(line, " ")
 		flags := strings.Fields(rest)
 		way := testutil.Variant{Name: name, Flags: flags, Native: slices.Contains(flags, "native")}
-		if way.Native && !native {
+		if i := slices.Index(flags, "-target"); i >= 0 {
+			if !emulated {
+				notes = append(notes, name+" is left out: no emulator for "+flags[i+1]+" is here")
+				continue
+			}
+			way.Target = flags[i+1]
+		} else if way.Native && !native {
 			notes = append(notes, name+" is left out: the native backend writes no programs for this machine")
 			continue
 		}
@@ -84,20 +90,21 @@ func TestWaysOn(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	const clangs = "clang clang-release clang-sanitize clang-no-simd clang-strict"
 	for _, tt := range []struct {
-		name   string
-		native bool
-		ccs    []string
-		want   string
-		notes  int
+		name     string
+		native   bool
+		emulated bool
+		ccs      []string
+		want     string
+		notes    int
 	}{
-		{"both C compilers", true, []string{"gcc", "clang"}, "native gcc gcc-release gcc-sanitize clang clang-release clang-sanitize gcc-no-simd gcc-strict native-checked gcc-checked", 0},
-		{"a Mac", false, []string{"clang"}, clangs + " clang-checked", 8},
-		{"a Mac with the native backend", true, []string{"clang"}, "native " + clangs + " native-checked clang-checked", 6},
-		{"gcc alone", true, []string{"gcc"}, "native gcc gcc-release gcc-sanitize gcc-no-simd gcc-strict native-checked gcc-checked", 3},
-		{"no C compiler", true, nil, "native native-checked", 9},
-		{"nothing", false, nil, "", 11},
+		{"both C compilers", true, true, []string{"gcc", "clang"}, "native gcc gcc-release gcc-sanitize clang clang-release clang-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64", 0},
+		{"a Mac", false, false, []string{"clang"}, clangs + " clang-checked", 9},
+		{"a Mac with the native backend", true, false, []string{"clang"}, "native " + clangs + " native-checked clang-checked", 7},
+		{"gcc alone", true, true, []string{"gcc"}, "native gcc gcc-release gcc-sanitize gcc-no-simd gcc-strict native-checked gcc-checked native-arm64", 3},
+		{"no C compiler", true, false, nil, "native native-checked", 10},
+		{"nothing", false, false, nil, "", 12},
 	} {
-		ways, notes := waysOn(lines, tt.native, tt.ccs)
+		ways, notes := waysOn(lines, tt.native, tt.emulated, tt.ccs)
 		var names []string
 		for _, way := range ways {
 			names = append(names, way.Name)
@@ -216,7 +223,7 @@ func TestOpenIssues(t *testing.T) {
 	}
 }
 
-// TestSmith builds and runs each program of testdata/smith in the eleven ways of
+// TestSmith builds and runs each program of testdata/smith in the twelve ways of
 // SPEC §22.7, and compares all that it prints and its exit code with those of the
 // first way.
 // covers: VR-2005 VR-2007
@@ -281,7 +288,7 @@ func needScriptWays(t *testing.T, ways ...string) {
 // TestSmithScript runs scripts/smith.sh for two programs in three ways, and with a
 // compiler that is wrong in one of them: a program that does something else there,
 // one that it refuses and one that does not end are each counted and kept.
-// covers: VR-2005 VR-3164 VR-3165
+// covers: VR-2005 VR-3164 VR-3165 VR-3357
 func TestSmithScript(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	plain, checked := scriptWays(t)
@@ -356,6 +363,27 @@ func TestSmithScript(t *testing.T) {
 			}
 		})
 	}
+	t.Run("in an emulator", func(t *testing.T) {
+		if len(testutil.NativeCrossVariants(t)) == 0 {
+			t.Skip("there is no emulator for arm64")
+		}
+		// The machine may start such a program without a word, so the emulator tells.
+		emulator := testutil.Runner(t, "linux/arm64").Command[0]
+		tools := t.TempDir()
+		mark := filepath.Join(tools, "mark")
+		if err := os.WriteFile(filepath.Join(tools, "qemu-aarch64-static"), []byte("#!/bin/sh\necho >> '"+mark+"'\nexec '"+emulator+"' \"$@\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-ways", "native native-arm64", "-keep", filepath.Join(t.TempDir(), "keep"), "--", "-size", "20")
+		cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "PATH="+tools+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if want := "programs: 2   ways: 2   differences: 0   refused by the compiler: 0   too slow: 0\n"; err != nil || string(out) != want {
+			t.Errorf("%v\n%swant\n%s", err, out, want)
+		}
+		if marks, err := os.ReadFile(mark); err != nil || len(marks) != 2 {
+			t.Errorf("the emulator started %d programs, want 2 (%v)", len(marks), err)
+		}
+	})
 	t.Run("a wrong flag", func(t *testing.T) {
 		for _, args := range [][]string{{}, {"-minutes"}, {"-minutes", "x"}, {"-programs", "1", "-ways", "none"}, {"-seed", "7"}} {
 			out, err := exec.Command(smithScript, args...).CombinedOutput()

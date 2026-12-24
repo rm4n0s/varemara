@@ -16,3 +16,4 @@ VR-0013	4	front	in force	M.
 VR-0014	4	front	in force	N.
 VR-0015	14.3	front	in force	O.
 VR-0016	22.11	c	in force	The C has no jump.
+VR-0017	16.4	native-arm64	in force	The registers of arm64.

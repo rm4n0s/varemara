@@ -1,0 +1,33 @@
+// Package main is a library whose start prints (SPEC §23.3, §24.2): the variables and the functions init run once, in the
+// order of a program, when the system loads it.
+package main
+
+import (
+	"os"
+	"start/names"
+)
+
+var greeting = join("hello from ", names.Count)
+
+func join(s string, n int) string {
+	println("the variables of main")
+	if n == 3 {
+		return s
+	}
+	return "wrong"
+}
+
+func init() { println("the first init of main") }
+
+func init() {
+	println("the second init of main,", len(os.Args), "arguments,", os.Getenv("START_LIBRARY"))
+}
+
+var calls int
+
+//vare:export start_calls
+func howOften() int32 {
+	calls++
+	println(greeting, calls)
+	return int32(calls)
+}

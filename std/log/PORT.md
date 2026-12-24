@@ -46,7 +46,7 @@ The package makes no errors. `Output` fails with what the `Write` of its destina
 - `New(out, prefix, flag, a)` allocates the Logger, which the caller frees with `free(l, a)`.
 - `Prefix` (the function and the method `Logger.Prefix`) does not allocate: it returns the string that `SetPrefix` got.
 - `(*ErrorJson).Route(a)` and `(*ErrorJson).String(key, a)` allocate one block of `a`, freed with `strings.Free`.
-- The `Print` and `Fatal` families, `Output` and `Error` give nothing back: a line is made on the stack, and in `context.temp` when it is longer than 512 bytes (1024 for `Error`). `HasRoute` uses `context.temp` too. A Logger whose output is `io.Discard` takes nothing at all.
+- The `Print` and `Fatal` families, `Output` and `Error` give nothing back: a line is made on the stack, and in `context.temp` when it is longer than 512 bytes (1024 for `Error`), which gets it back when the line is written (`TestLongLinesGiveTheirMemoryBack`). `HasRoute` uses `context.temp` too. A Logger whose output is `io.Discard` takes nothing at all.
 
 ## SIMD
 

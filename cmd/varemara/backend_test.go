@@ -124,7 +124,7 @@ func buildTests(t *testing.T, args []string) {
 	for _, dir := range dirs {
 		opts.Dir, opts.Output = dir, filepath.Join(t.TempDir(), "tests")
 		var stderr bytes.Buffer
-		code, err := runBuild(opts, &stderr)
+		_, code, err := runBuild(opts, false, &stderr)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +261,7 @@ func TestWithoutCCompiler(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	_, err := dispatch([]string{"run", "../../testdata/run/17.2-callback"}, &stdout, &stderr)
 	appErr, ok := errors.FromError(err)
-	if !ok || !appErr.HasRoute("dispatch->cmdRun->runBuild->Build->FindCC.CCNotFound") {
+	if !ok || !appErr.HasRoute("dispatch->cmdRun->runBuild->Build->Options.compiler->FindCC.CCNotFound") {
 		t.Errorf("a program that uses C: %v", err)
 	}
 }

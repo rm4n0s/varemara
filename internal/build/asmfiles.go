@@ -1,12 +1,10 @@
 package build
 
 import (
-	"os"
+	"io"
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
@@ -16,30 +14,13 @@ import (
 )
 
 // The assembly files of a package (SPEC §14.3): the files of its directory
-// that end in _amd64.s. They are assembled when the package is loaded. A
+// that end in _amd64.s or _arm64.s and belong to the build. They are assembled when the package is loaded. A
 // native program without C has their bytes in it; any other build gives them
 // to the C compiler as object files.
 
-// asmExt is the ending of an assembly file, and asmSuffix the one that says
-// for which processor it is: the only one that the assembler knows.
-const (
-	asmExt    = ".s"
-	asmSuffix = "_amd64" + asmExt
-)
-
-// wantedAsm reports whether the assembly file with the name given belongs to
-// a build with the loader's layer to the system. One with a name that says
-// nothing of the processor is wanted too: it is a mistake (assemble).
-func (ld *loader) wantedAsm(name string) bool {
-	if isHidden(name) {
-		return false
-	}
-	base, ok := strings.CutSuffix(name, asmSuffix)
-	if !ok {
-		return filepath.Ext(name) == asmExt
-	}
-	return ld.ofLayer(base)
-}
+// asmExt is the ending of an assembly file. The one before it says for which
+// processor it is.
+const asmExt = ".s"
 
 // assemble assembles the files of a package. A mistake in one is a
 // diagnostic.
@@ -51,11 +32,11 @@ func (ld *loader) assemble(files []fileKey) ([]*asm.Object, error) {
 			return nil, err
 		}
 		ld.set.Add(file)
-		if !strings.HasSuffix(key.name, asmSuffix) {
-			ld.diags.Add(file.Pos(0), "the name of an assembly file says for which processor it is: %s does not end in %s", filepath.Base(key.name), asmSuffix)
+		if endings, _ := readEndings(strings.TrimSuffix(filepath.Base(key.name), asmExt)); endings[endingProcessor] == "" {
+			ld.diags.Add(file.Pos(0), "the name of an assembly file says for which processor it is: %s does not end in _%s%s", filepath.Base(key.name), ld.target.Processor, asmExt)
 			continue
 		}
-		objects = append(objects, asm.Assemble(file, ld.diags))
+		objects = append(objects, asm.AssembleFor(ld.target.Processor, file, ld.diags))
 	}
 	return objects, nil
 }
@@ -123,9 +104,9 @@ func checkCalled(pkgs []*Package, prog *lower.Program, res *Result) {
 // them. They are for macOS when mac is set, and otherwise ELF files. It fails with
 // obj.TagObjectWriteFailed, and with obj.TagNotInMachO.
 func writeAssembly(work string, mac bool, pkgs []*Package, extra ...*asm.Object) ([]string, error) {
-	writeObject := obj.WriteObject
+	write := obj.WriteObject
 	if mac {
-		writeObject = obj.WriteMachO
+		write = obj.WriteMachO
 	}
 	var names []string
 	var all []*asm.Object
@@ -135,16 +116,8 @@ func writeAssembly(work string, mac bool, pkgs []*Package, extra ...*asm.Object)
 	all = append(all, extra...)
 	for _, o := range all {
 		name := filepath.Join(work, "asm"+strconv.Itoa(len(names))+".o")
-		file, err := os.Create(name)
-		if err != nil {
-			return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
-		}
-		if err := writeObject(file, native.AsmUnit(o)); err != nil {
-			_ = file.Close()
+		if err := WriteFile(obj.TagObjectWriteFailed, name, 0o644, func(w io.Writer) error { return write(w, native.AsmUnit(o)) }); err != nil {
 			return nil, err
-		}
-		if err := file.Close(); err != nil {
-			return nil, errors.NewErr(obj.TagObjectWriteFailed, err).SetMetadata("file", name)
 		}
 		names = append(names, name)
 	}

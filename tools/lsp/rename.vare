@@ -63,6 +63,10 @@ func (s *server) rename(p RenameParams) (any, string) {
 		oset := other.snap.Set()
 		for _, use := range other.snap.References(at) {
 			add(s.location(oset, use, use+size))
+			// Where a struct embeds the type, the use declares a field with its name.
+			for _, field := range other.snap.References(use) {
+				add(s.location(oset, field, field+size))
+			}
 		}
 	}
 	for uri, list := range edits {

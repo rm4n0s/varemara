@@ -25,7 +25,7 @@ const (
 // each as the line is written.
 func memRows(t *testing.T, file string) []string {
 	t.Helper()
-	code, stdout, stderr := runCommand("run", profTool, "--", file)
+	code, stdout, stderr := runCommand("prof", file)
 	if code != exitOK || stderr != "" {
 		t.Fatalf("prof: exit %d, stderr %q", code, stderr)
 	}
@@ -150,9 +150,11 @@ func TestMemProfileErrors(t *testing.T) {
 	t.Run("a directory that is not there", func(t *testing.T) {
 		needHost(t, cleanPackage)
 		file := filepath.Join(t.TempDir(), "no", "such", "dir", "mem.prof")
-		code, stdout, _ := runCommand("test", "-backend", hostBackend(), "-memprofile", file, cleanPackage)
-		if code != 1 || !strings.Contains(stdout, "testing: cannot write the memory profile: ") || !strings.HasSuffix(stdout, "FAIL\nFAIL\t43.4-cpuprofile\n") {
-			t.Errorf("exit %d, stdout %q", code, stdout)
+		var stdout, stderr bytes.Buffer
+		code, err := dispatch([]string{"test", "-backend", hostBackend(), "-memprofile", file, cleanPackage}, &stdout, &stderr)
+		appErr, ok := errors.FromError(err)
+		if code != exitError || !ok || !appErr.HasRoute("dispatch->cmdTest->placeProfiles->newProfile->Output.Create.ProfileWriteFailed") || stdout.Len() > 0 {
+			t.Errorf("exit %d, %v, stdout %q", code, err, &stdout)
 		}
 		if _, err := os.Stat(file); err == nil {
 			t.Errorf("the file was made")

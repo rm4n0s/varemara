@@ -181,8 +181,8 @@ func (check *Checker) dependencyGraph(order map[Object]int) []*graphNode {
 	return list
 }
 
-// A nodeQueue is a priority queue of graph nodes: fewest dependencies
-// first, then the order of the source.
+// A nodeQueue is a priority queue of graph nodes: the constants first, then
+// fewest dependencies first, then the order of the source.
 type nodeQueue []*graphNode
 
 func (q nodeQueue) Len() int { return len(q) }
@@ -194,6 +194,14 @@ func (q nodeQueue) Swap(i, j int) {
 
 func (q nodeQueue) Less(i, j int) bool {
 	x, y := q[i], q[j]
+	// Every constant before what is none (go.dev/issue/66575): a constant
+	// has no value to work out, and a variable that waits for one only is
+	// as ready as one that waits for nothing.
+	_, xConst := x.obj.(*Const)
+	_, yConst := y.obj.(*Const)
+	if xConst != yConst {
+		return xConst
+	}
 	if x.ndeps != y.ndeps {
 		return x.ndeps < y.ndeps
 	}

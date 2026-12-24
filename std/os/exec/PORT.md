@@ -88,7 +88,7 @@ Nothing: the work is done by the system and by the other program. The copying is
 
 ## Tests
 
-52 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing.
+52 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing. Five of them leave out in an emulator (`VAREMARA_EMULATOR`, SPEC §23.5) that a program which cannot be started is an error, since the emulator does not say so.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|

@@ -147,6 +147,12 @@ func TestRun(t *testing.T) {
 	if first, _, _ := strings.Cut(deep.String(), "\n"); list("-only", "d*.go", "-sample", "100", "calc/...") != first+"\n" {
 		t.Errorf("the first change of d*.go is not %s", first)
 	}
+	// The command knows the file of the change. It runs twice without one.
+	files := filepath.Join(t.TempDir(), "files")
+	runTool(t, exitOK, "-root", dir, "-work", work, "-test", `echo "<$MUTANT_FILE>" >>'`+files+"'", "-jobs", "1", "-sample", "5", "calc")
+	if got, want := read(t, files), "<>\n<>\n"+strings.Repeat("<calc/calc.go>\n", 3); got != want {
+		t.Errorf("the command got\n%swant\n%s", got, want)
+	}
 }
 
 // TestSlow: a change that makes a loop endless is killed by the time, with a note,

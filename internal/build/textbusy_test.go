@@ -29,7 +29,7 @@ func TestProgramNotBusy(t *testing.T) {
 		wg.Go(func() {
 			name := filepath.Join(dir, "program"+strconv.Itoa(i))
 			for range 100 {
-				err := writeProgram(name, func(w io.Writer) error {
+				err := WriteFile("ProgramWrite", name, 0o755, func(w io.Writer) error {
 					_, err := w.Write(content)
 					return err
 				})

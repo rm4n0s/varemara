@@ -1,0 +1,57 @@
+package runtime
+
+import "unsafe"
+
+// Processes and pipes for the layer of the C library, what Linux's has alone:
+// the directory of a new process, pipe2 and sigtimedwait.
+
+// vet:borrow dir
+//
+//vare:extern posix_spawn_file_actions_addchdir_np
+//vare:stack 1024
+func cactionsChdir(actions unsafe.Pointer, dir *byte) int32
+
+//vare:extern pipe2
+//vare:stack 512
+func cpipe2(fds unsafe.Pointer, flags int32) int32
+
+//vare:extern sigtimedwait
+//vare:stack 512
+func csigtimedwait(set, info, timeout unsafe.Pointer) int32
+
+// actionsKeep has the new process keep the descriptor fd: a dup2 with two equal
+// numbers does that there.
+func actionsKeep(actions unsafe.Pointer, fd int32) int32 { return cactionsDup2(actions, fd, fd) }
+
+// vet:borrow fds
+func osPipe(fds *[2]int32) int {
+	if cpipe2(unsafe.Pointer(fds), O_CLOEXEC) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osPipeWrite writes with SIGPIPE blocked for this thread. The signal also comes
+// with a short count, when the last reader goes in the middle of a write.
+func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
+	var mask, old [32]uint64
+	csigemptyset(unsafe.Pointer(&mask))
+	csigaddset(unsafe.Pointer(&mask), SIGPIPE)
+	csigmask(sigBlock, unsafe.Pointer(&mask), unsafe.Pointer(&old))
+	done, e := osWriteSome(fd, p, n)
+	if (e == EPIPE || done < n) && csigismember(unsafe.Pointer(&old), SIGPIPE) == 0 {
+		var now [2]int64 // do not wait
+		csigtimedwait(unsafe.Pointer(&mask), nil, unsafe.Pointer(&now))
+	}
+	csigmask(sigSetmask, unsafe.Pointer(&old), nil)
+	return done, e
+}
+
+// osAwait waits until the child pid has ended, and leaves it as it is.
+func osAwait(pid int32) int {
+	var info [32]uint64
+	if cwaitid(waitPid, pid, unsafe.Pointer(&info), waitExited|waitNowait) < 0 {
+		return errno()
+	}
+	return 0
+}

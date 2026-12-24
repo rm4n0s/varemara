@@ -57,6 +57,16 @@ func (s *Set) Add(f *File) *File {
 // Files returns the files of the set in the order they were added.
 func (s *Set) Files() []*File { return s.files }
 
+// Renamed returns a set with the same files under other names: name gives the
+// name of each. A position of s is the same place in it.
+func (s *Set) Renamed(name func(string) string) *Set {
+	out := &Set{next: s.next, files: make([]*File, len(s.files))}
+	for i, f := range s.files {
+		out.files[i] = &File{Name: name(f.Name), Content: f.Content, base: f.base}
+	}
+	return out
+}
+
 // File returns the file that p lies in, or nil.
 func (s *Set) File(p Pos) *File {
 	if !p.IsValid() {

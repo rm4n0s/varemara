@@ -1,0 +1,578 @@
+Step 31.8: the library in the safety profile
+============================================
+
+1. A program with the profile that uses a function of the library which breaks a rule, and the same program without that function.
+
+$ cat main.vare
+package main
+
+import (
+	"math"
+	"runtime"
+)
+
+func main() {
+	context.allocator = nil
+	println(math.Sqrt(16), math.Pow(2, 10))
+}
+
+//vare:panic
+func onPanic(p *runtime.Panic) { runtime.Exit(3) }
+
+$ varemara build -profile safety -o a pow/main.vare
+std:math/pow.vare:50:6: profile safety (SP-2): recursion: math.Pow->math.pow->math.Pow
+exit code 1
+
+$ sed -i 's/, math.Pow(2, 10)//' main.vare
+
+$ varemara build -profile safety -o a pow/main.vare
+exit code 0
+
+2. The packages that have to be in the profile, every function of them: natively and over the C library, and without an operating system.
+
+$ varemara dev profile runtime mem unsafe sync/atomic math/bits cmp unicode/utf8
+runtime	yes
+mem	yes
+unsafe	yes
+sync/atomic	yes
+math/bits	yes
+cmp	yes
+unicode/utf8	yes
+exit code 0
+
+$ varemara dev profile -target freestanding/amd64 runtime mem unsafe sync/atomic math/bits cmp unicode/utf8
+runtime	yes
+mem	yes
+unsafe	yes
+sync/atomic	yes
+math/bits	yes
+cmp	yes
+unicode/utf8	yes
+exit code 0
+
+3. Some that are not, and what breaks a rule in two of them.
+
+$ varemara dev profile math math/cmplx sort strings thread os net/http
+math	SP-2 pow.vare:50
+math/cmplx	SP-2 std:math/pow.vare:50
+sort	SP-2 zsortfunc.vare:63
+strings	SP-2 replace.vare:202
+thread	SP-2 pool_hosted.vare:229
+os	SP-6 dir.vare:218
+net/http	SP-6 client.vare:400
+exit code 0
+
+$ varemara dev profile -all math cancel
+math	SP-2 pow.vare:50
+	std:math/pow.vare:50:6: profile safety (SP-2): recursion: math.Pow->math.pow->math.Pow
+cancel	SP-2 cancel.vare:148
+	std:cancel/cancel.vare:148:17: profile safety (SP-2): recursion: cancel.Token.stop->cancel.Token.stop
+exit code 0
+
+4. The column of std/README.md is what the compiler says, and the numbers of its cells:
+
+$ scripts/profile-std.sh -check
+exit code 0
+
+$ (the first word of each cell of the column, counted)
+      1 a
+     10 SP-1
+      2 SP-11
+     51 SP-2
+      1 SP-3
+      2 SP-4
+     25 SP-6
+     11 SP-8
+     62 yes
+
+5. An arena behind a lock, and two values in interfaces: the stack has a limit now. (The path is cut here.)
+
+$ varemara stack testdata/run/31.2-threads
+entry                    bytes   deepest path
+main                      8616   main->workers->thread.Start->destiny.growLeaf->destiny.Tree.intern->runtime.mapSet->runtime.mapMake->runtime.mapGrow-
+
+$ varemara stack testdata/run/31.8-equal
+entry     bytes   deepest path
+main       6264   main->runtime.mapSet->runtime.mapMake->runtime.mapGrow->runtime.keyHash->hash(any)->runtime.hashIface->runtime.callHash->hash(string
+
+6. The allocators that work over others, and one that may not stand under them.
+
+$ cat testdata/run/31.8-allocators/want.txt
+asked 2 room true arena 512
+list 40 0 39 8 0
+one more false 1
+room 0
+pool true true
+pool resized true 4
+fixed true true
+fixed resized true 4
+
+$ cat testdata/run/31.8-under/want.stderr
+panic: mem: with the safety profile an allocator works over the heap, the pages, an Arena, a Fixed or a Pool, a Failing also over a StackFallback, and a Locked over both
+route: main->memory->NewLocked->checkUnder
+
+7. The tests:
+
+$ go test -v ./internal/build -run TestCheckLibrary|TestFreestandingProfile|TestCLibraryStack
+    stackusage_test.go:318: gcc: none 40, memcpy 56, write 64, exit 512, _exit 56, abort 344, getenv 120, memmove 56, memcmp 56, memset 56, calloc 456, malloc 440, free 488, realloc 584, posix_memalign 552, sysconf 168, getrandom 296, mmap 80, munmap 96, vr_thread_start 800, sched_yield 56, pthread_mutex_init 72, pthread_mutex_lock 88, pthread_mutex_trylock 64, pthread_mutex_unlock 88, pthread_mutex_destroy 56, pthread_cond_init 56, pthread_cond_wait 296, pthread_cond_signal 56, pthread_cond_broadcast 88, pthread_cond_destroy 56, pthread_cond_timedwait 328, __errno_location 56, open 136, close 56, read 64, pread 64, pwrite 64, lseek 56, clock_gettime 112, nanosleep 88, _setjmp 56, longjmp 120, statx 312, mkdir 56, rmdir 56, unlink 56, rename 56, symlink 56, readlink 56, getdents64 136, getcwd 304, chdir 56, ftruncate 56, truncate 56, fsync 56, chmod 56, fchmod 136, getpid 56, openat 160, mkdirat 56, unlinkat 56, renameat 56, readlinkat 56, symlinkat 56, linkat 56, fchmodat 72, fchownat 56, link 56, chown 56, lchown 56, fchown 152, utimensat 88, fchdir 136, faccessat 88, posix_spawn_file_actions_init 56, posix_spawn_file_actions_addclose 280, posix_spawn_file_actions_adddup2 296, posix_spawn_file_actions_addchdir_np 384, posix_spawn_file_actions_destroy 400, posix_spawn 848, waitid 56, wait4 56, kill 56, getppid 56, pipe2 72, sigemptyset 56, sigfillset 56, sigaddset 56, sigismember 56, pthread_sigmask 72, sigtimedwait 88, sigaction 720, eventfd 56, poll 72, getuid 56, geteuid 56, getgid 55, getegid 56, getgroups 88, uname 56, setitimer 88, process_vm_readv 104, socket 56, connect 56, bind 72, listen 56, accept4 104, getsockname 104, getpeername 104, setsockopt 104, getsockopt 120, shutdown 56, sendto 64, recvfrom 64, sendmsg 144, recvmsg 144, fcntl 184, ioctl 160
+    stackusage_test.go:318: clang: none 40, memcpy 56, write 48, exit 512, _exit 56, abort 344, getenv 120, memmove 56, memcmp 56, memset 56, calloc 456, malloc 440, free 456, realloc 568, posix_memalign 536, sysconf 168, getrandom 280, mmap 80, munmap 80, vr_thread_start 784, sched_yield 40, pthread_mutex_init 56, pthread_mutex_lock 88, pthread_mutex_trylock 64, pthread_mutex_unlock 88, pthread_mutex_destroy 40, pthread_cond_init 40, pthread_cond_wait 296, pthread_cond_signal 64, pthread_cond_broadcast 72, pthread_cond_destroy 40, pthread_cond_timedwait 328, __errno_location 56, open 136, close 40, read 48, pread 48, pwrite 48, lseek 40, clock_gettime 112, nanosleep 88, _setjmp 56, longjmp 120, statx 312, mkdir 56, rmdir 56, unlink 56, rename 56, symlink 56, readlink 56, getdents64 136, getcwd 304, chdir 56, ftruncate 56, truncate 56, fsync 56, chmod 56, fchmod 136, getpid 56, openat 176, mkdirat 56, unlinkat 56, renameat 56, readlinkat 56, symlinkat 56, linkat 56, fchmodat 72, fchownat 56, link 56, chown 56, lchown 56, fchown 152, utimensat 88, fchdir 136, faccessat 88, posix_spawn_file_actions_init 40, posix_spawn_file_actions_addclose 280, posix_spawn_file_actions_adddup2 296, posix_spawn_file_actions_addchdir_np 384, posix_spawn_file_actions_destroy 384, posix_spawn 848, waitid 56, wait4 56, kill 56, getppid 56, pipe2 72, sigemptyset 40, sigfillset 40, sigaddset 40, sigismember 56, pthread_sigmask 72, sigtimedwait 88, sigaction 704, eventfd 72, poll 72, getuid 56, geteuid 56, getgid 56, getegid 56, getgroups 88, uname 40, setitimer 56, process_vm_readv 104, socket 72, connect 56, bind 72, listen 56, accept4 88, getsockname 88, getpeername 88, setsockopt 88, getsockopt 104, shutdown 56, sendto 64, recvfrom 64, sendmsg 144, recvmsg 144, fcntl 184, ioctl 160
+--- PASS: TestCLibraryStack
+--- PASS: TestCheckLibrary
+    --- PASS: TestCheckLibrary/a_package_that_keeps_the_rules
+    --- PASS: TestCheckLibrary/a_function_that_nothing_calls
+    --- PASS: TestCheckLibrary/a_method
+    --- PASS: TestCheckLibrary/a_generic_function
+    --- PASS: TestCheckLibrary/a_method_of_a_generic_type
+    --- PASS: TestCheckLibrary/a_function_of_C
+    --- PASS: TestCheckLibrary/unsafe,_which_the_list_of_the_compiler_does_not_have
+    --- PASS: TestCheckLibrary/the_memory_of_the_system
+    --- PASS: TestCheckLibrary/the_side_of_an_if_statement_that_the_program_does_not_have
+    --- PASS: TestCheckLibrary/a_tracking_allocator
+    --- PASS: TestCheckLibrary/a_call_of_a_function_that_only_the_running_program_knows
+--- PASS: TestCheckLibraryErrors
+--- PASS: TestFreestandingProfile
+    --- PASS: TestFreestandingProfile/native
+    --- PASS: TestFreestandingProfile/gcc
+    --- PASS: TestFreestandingProfile/gcc,_release
+    --- PASS: TestFreestandingProfile/clang
+    --- PASS: TestFreestandingProfile/clang,_release
+ok  	github.com/rm4n0s/varemara/internal/build
+
+$ go test -v ./internal/profile -run TestLibraryPlaces
+--- PASS: TestLibraryPlaces
+    --- PASS: TestLibraryPlaces/a_function_that_breaks_a_rule
+    --- PASS: TestLibraryPlaces/another_function_of_the_package
+    --- PASS: TestLibraryPlaces/a_cycle_that_goes_through_the_program
+    --- PASS: TestLibraryPlaces/two_values_that_hold_their_like
+    --- PASS: TestLibraryPlaces/two_values_in_interfaces
+ok  	github.com/rm4n0s/varemara/internal/profile
+
+$ go test -v ./cmd/varemara -run TestDevProfile|TestDevErrors/.*profile
+--- PASS: TestDevErrors
+    --- PASS: TestDevErrors/profile_of_no_package
+    --- PASS: TestDevErrors/profile_with_another_flag
+    --- PASS: TestDevErrors/profile_of_a_package_that_is_not_there
+    --- PASS: TestDevErrors/profile_that_cannot_be_written
+    --- PASS: TestDevErrors/lines_of_profile_cannot_be_written
+--- PASS: TestDevProfile
+ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+$ go test -v ./internal/e2e -run TestProfile|TestRun$/programs/^31\.8 -parallel 4
+--- PASS: TestProfileOfTheRuntime
+--- PASS: TestProfileStdScript
+--- PASS: TestRun
+    --- PASS: TestRun/programs
+        --- PASS: TestRun/programs/31.8-under
+            --- PASS: TestRun/programs/31.8-under/native
+            --- PASS: TestRun/programs/31.8-under/gcc
+            --- PASS: TestRun/programs/31.8-under/gcc-sanitize
+            --- PASS: TestRun/programs/31.8-under/gcc-release
+            --- PASS: TestRun/programs/31.8-under/clang
+            --- PASS: TestRun/programs/31.8-under/clang-sanitize
+            --- PASS: TestRun/programs/31.8-under/clang-release
+            --- PASS: TestRun/programs/31.8-under/native-libc
+            --- PASS: TestRun/programs/31.8-under/gcc-strict
+            --- PASS: TestRun/programs/31.8-under/clang-strict
+            --- PASS: TestRun/programs/31.8-under/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.8-under/native-checked
+            --- PASS: TestRun/programs/31.8-under/gcc-checked
+            --- PASS: TestRun/programs/31.8-under/clang-checked
+        --- PASS: TestRun/programs/31.8-equal
+            --- PASS: TestRun/programs/31.8-equal/native
+            --- PASS: TestRun/programs/31.8-equal/gcc
+            --- PASS: TestRun/programs/31.8-equal/gcc-sanitize
+            --- PASS: TestRun/programs/31.8-equal/gcc-release
+            --- PASS: TestRun/programs/31.8-equal/clang
+            --- PASS: TestRun/programs/31.8-equal/clang-sanitize
+            --- PASS: TestRun/programs/31.8-equal/clang-release
+            --- PASS: TestRun/programs/31.8-equal/native-libc
+            --- PASS: TestRun/programs/31.8-equal/gcc-strict
+            --- PASS: TestRun/programs/31.8-equal/clang-strict
+            --- PASS: TestRun/programs/31.8-equal/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.8-equal/native-checked
+            --- PASS: TestRun/programs/31.8-equal/gcc-checked
+            --- PASS: TestRun/programs/31.8-equal/clang-checked
+        --- PASS: TestRun/programs/31.8-allocators
+            --- PASS: TestRun/programs/31.8-allocators/native
+            --- PASS: TestRun/programs/31.8-allocators/gcc
+            --- PASS: TestRun/programs/31.8-allocators/gcc-sanitize
+            --- PASS: TestRun/programs/31.8-allocators/gcc-release
+            --- PASS: TestRun/programs/31.8-allocators/clang
+            --- PASS: TestRun/programs/31.8-allocators/clang-sanitize
+            --- PASS: TestRun/programs/31.8-allocators/clang-release
+            --- PASS: TestRun/programs/31.8-allocators/native-libc
+            --- PASS: TestRun/programs/31.8-allocators/gcc-strict
+            --- PASS: TestRun/programs/31.8-allocators/clang-strict
+            --- PASS: TestRun/programs/31.8-allocators/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.8-allocators/native-checked
+            --- PASS: TestRun/programs/31.8-allocators/gcc-checked
+            --- PASS: TestRun/programs/31.8-allocators/clang-checked
+        --- PASS: TestRun/programs/31.8-packages
+            --- PASS: TestRun/programs/31.8-packages/native
+            --- PASS: TestRun/programs/31.8-packages/gcc
+            --- PASS: TestRun/programs/31.8-packages/gcc-sanitize
+            --- PASS: TestRun/programs/31.8-packages/gcc-release
+            --- PASS: TestRun/programs/31.8-packages/clang
+            --- PASS: TestRun/programs/31.8-packages/clang-sanitize
+            --- PASS: TestRun/programs/31.8-packages/clang-release
+            --- PASS: TestRun/programs/31.8-packages/native-libc
+            --- PASS: TestRun/programs/31.8-packages/gcc-strict
+            --- PASS: TestRun/programs/31.8-packages/clang-strict
+            --- PASS: TestRun/programs/31.8-packages/gcc-strict-sanitize
+            --- PASS: TestRun/programs/31.8-packages/native-checked
+            --- PASS: TestRun/programs/31.8-packages/gcc-checked
+            --- PASS: TestRun/programs/31.8-packages/clang-checked
+--- PASS: TestProfileOfTheLibrary
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+$ go test -v ./internal/e2e -run TestStackUsed/.*/31.*(threads|thread|equal|allocators|packages|under) -parallel 4
+    stack_test.go:92: : 4146 of 6664 bytes
+    stack_test.go:92: : 2472 of 6264 bytes
+    stack_test.go:92: : 3218 of 5512 bytes
+    stack_test.go:92: : 1376 of 7544 bytes
+    stack_test.go:92: : 2056 of 8616 bytes
+    stack_test.go:92: : 3682 of 9368 bytes
+    stack_test.go:92: : 5296 of 8568 bytes
+    stack_test.go:92: : 4048 of 7256 bytes
+    stack_test.go:92: : 1728 of 6520 bytes
+    stack_test.go:92: : 2880 of 7688 bytes
+    stack_test.go:92: : 2704 of 10632 bytes
+    stack_test.go:92: : 4656 of 11240 bytes
+    stack_test.go:92: : 3218 of 6280 bytes
+    stack_test.go:92: : 1376 of 8296 bytes
+    stack_test.go:92: : 2472 of 7016 bytes
+    stack_test.go:92: : 4146 of 7432 bytes
+    stack_test.go:92: : 3682 of 9368 bytes
+    stack_test.go:92: : 2056 of 9384 bytes
+    stack_test.go:92: : 5056 of 8232 bytes
+    stack_test.go:92: : 6096 of 9688 bytes
+    stack_test.go:92: : 1416 of 11720 bytes
+    stack_test.go:92: : 2616 of 9080 bytes
+    stack_test.go:92: : 2096 of 12920 bytes
+    stack_test.go:92: : 5504 of 12872 bytes
+    stack_test.go:92: : 1136 of 4440 bytes
+    stack_test.go:92: : 2296 of 4248 bytes
+    stack_test.go:92: : 2440 of 4696 bytes
+    stack_test.go:92: : 1392 of 6528 bytes
+    stack_test.go:92: : 1136 of 4960 bytes
+    stack_test.go:92: : 2488 of 6496 bytes
+    stack_test.go:92: : 5176 of 8440 bytes
+    stack_test.go:92: : 1448 of 8008 bytes
+    stack_test.go:92: : 2664 of 9224 bytes
+    stack_test.go:92: : 6280 of 9896 bytes
+    stack_test.go:92: : 2192 of 13176 bytes
+    stack_test.go:92: : 5640 of 13128 bytes
+    stack_test.go:92: : 2856 of 10080 bytes
+    stack_test.go:92: : 5368 of 9064 bytes
+    stack_test.go:92: : 1584 of 8968 bytes
+    stack_test.go:92: : 6456 of 10568 bytes
+    stack_test.go:92: : 5832 of 14032 bytes
+    stack_test.go:92: : 2384 of 14144 bytes
+    stack_test.go:92: : 2608 of 9016 bytes
+    stack_test.go:92: : 5977 of 9912 bytes
+    stack_test.go:92: : 1520 of 14104 bytes
+    stack_test.go:92: : 5017 of 8200 bytes
+    stack_test.go:92: : 2168 of 12840 bytes
+    stack_test.go:92: : 5481 of 12824 bytes
+    stack_test.go:92: : 2152 of 4616 bytes
+    stack_test.go:92: : 2360 of 4688 bytes
+    stack_test.go:92: : 1104 of 4840 bytes
+    stack_test.go:92: : 2520 of 6632 bytes
+    stack_test.go:92: : 1104 of 4432 bytes
+    stack_test.go:92: : 1392 of 6616 bytes
+    stack_test.go:92: : 2256 of 9144 bytes
+    stack_test.go:92: : 6408 of 10856 bytes
+    stack_test.go:92: : 5800 of 14056 bytes
+    stack_test.go:92: : 3024 of 10232 bytes
+    stack_test.go:92: : 5352 of 8984 bytes
+    stack_test.go:92: : 2552 of 14136 bytes
+--- PASS: TestStackUsed
+    --- PASS: TestStackUsed/native
+        --- PASS: TestStackUsed/native/31.8-allocators
+        --- PASS: TestStackUsed/native/31.8-equal
+        --- PASS: TestStackUsed/native/31.8-under
+        --- PASS: TestStackUsed/native/31.8-packages
+        --- PASS: TestStackUsed/native/31.2-threads
+        --- PASS: TestStackUsed/native/31.2-late-thread
+    --- PASS: TestStackUsed/native-checked
+        --- PASS: TestStackUsed/native-checked/31.8-allocators
+        --- PASS: TestStackUsed/native-checked/31.8-under
+        --- PASS: TestStackUsed/native-checked/31.8-packages
+        --- PASS: TestStackUsed/native-checked/31.8-equal
+        --- PASS: TestStackUsed/native-checked/31.2-threads
+        --- PASS: TestStackUsed/native-checked/31.2-late-thread
+    --- PASS: TestStackUsed/native-libc
+        --- PASS: TestStackUsed/native-libc/31.8-under
+        --- PASS: TestStackUsed/native-libc/31.8-packages
+        --- PASS: TestStackUsed/native-libc/31.8-equal
+        --- PASS: TestStackUsed/native-libc/31.8-allocators
+        --- PASS: TestStackUsed/native-libc/31.2-late-thread
+        --- PASS: TestStackUsed/native-libc/31.2-threads
+    --- PASS: TestStackUsed/gcc
+        --- PASS: TestStackUsed/gcc/31.8-under
+        --- PASS: TestStackUsed/gcc/31.8-allocators
+        --- PASS: TestStackUsed/gcc/31.8-packages
+        --- PASS: TestStackUsed/gcc/31.8-equal
+        --- PASS: TestStackUsed/gcc/31.2-threads
+        --- PASS: TestStackUsed/gcc/31.2-late-thread
+    --- PASS: TestStackUsed/gcc-release
+        --- PASS: TestStackUsed/gcc-release/31.8-equal
+        --- PASS: TestStackUsed/gcc-release/31.8-under
+        --- PASS: TestStackUsed/gcc-release/31.8-allocators
+        --- PASS: TestStackUsed/gcc-release/31.2-threads
+        --- PASS: TestStackUsed/gcc-release/31.8-packages
+        --- PASS: TestStackUsed/gcc-release/31.2-late-thread
+    --- PASS: TestStackUsed/gcc-strict
+        --- PASS: TestStackUsed/gcc-strict/31.8-under
+        --- PASS: TestStackUsed/gcc-strict/31.8-packages
+        --- PASS: TestStackUsed/gcc-strict/31.8-equal
+        --- PASS: TestStackUsed/gcc-strict/31.8-allocators
+        --- PASS: TestStackUsed/gcc-strict/31.2-threads
+        --- PASS: TestStackUsed/gcc-strict/31.2-late-thread
+    --- PASS: TestStackUsed/gcc-checked
+        --- PASS: TestStackUsed/gcc-checked/31.8-equal
+        --- PASS: TestStackUsed/gcc-checked/31.8-under
+        --- PASS: TestStackUsed/gcc-checked/31.8-packages
+        --- PASS: TestStackUsed/gcc-checked/31.8-allocators
+        --- PASS: TestStackUsed/gcc-checked/31.2-late-thread
+        --- PASS: TestStackUsed/gcc-checked/31.2-threads
+    --- PASS: TestStackUsed/clang
+        --- PASS: TestStackUsed/clang/31.8-equal
+        --- PASS: TestStackUsed/clang/31.8-allocators
+        --- PASS: TestStackUsed/clang/31.8-packages
+        --- PASS: TestStackUsed/clang/31.8-under
+        --- PASS: TestStackUsed/clang/31.2-threads
+        --- PASS: TestStackUsed/clang/31.2-late-thread
+    --- PASS: TestStackUsed/clang-release
+        --- PASS: TestStackUsed/clang-release/31.8-under
+        --- PASS: TestStackUsed/clang-release/31.8-allocators
+        --- PASS: TestStackUsed/clang-release/31.8-packages
+        --- PASS: TestStackUsed/clang-release/31.2-late-thread
+        --- PASS: TestStackUsed/clang-release/31.8-equal
+        --- PASS: TestStackUsed/clang-release/31.2-threads
+    --- PASS: TestStackUsed/clang-checked
+        --- PASS: TestStackUsed/clang-checked/31.8-packages
+        --- PASS: TestStackUsed/clang-checked/31.8-allocators
+        --- PASS: TestStackUsed/clang-checked/31.2-late-thread
+        --- PASS: TestStackUsed/clang-checked/31.8-equal
+        --- PASS: TestStackUsed/clang-checked/31.8-under
+        --- PASS: TestStackUsed/clang-checked/31.2-threads
+ok  	github.com/rm4n0s/varemara/internal/e2e
+
+8. Breakages: each change is made, the tests run, and the change is taken back. Each one makes a test fail.
+
+== breakage: what nothing calls is not looked at
+   internal/lower/whole.go: for _, fn := range list { l.reach(fn) }  =>  _ = list
+$ timeout -k 10 900 go test -count=1 ./internal/build -run TestCheckLibrary
+--- FAIL: TestCheckLibrary
+    --- FAIL: TestCheckLibrary/a_function_that_nothing_calls
+        whole_test.go:57: backend "native", target "":
+        whole_test.go:57: backend "c", target "":
+        whole_test.go:57: backend "", target "freestanding/amd64":
+    --- FAIL: TestCheckLibrary/a_method
+        whole_test.go:57: backend "native", target "":
+        whole_test.go:57: backend "c", target "":
+        whole_test.go:57: backend "", target "freestanding/amd64":
+    --- FAIL: TestCheckLibrary/a_function_of_C
+        whole_test.go:57: backend "native", target "":
+        whole_test.go:57: backend "c", target "":
+        whole_test.go:57: backend "", target "freestanding/amd64":
+    --- FAIL: TestCheckLibrary/the_memory_of_the_system
+   caught
+
+== breakage: the instances of what is generic are not looked at
+   internal/lower/whole.go: l.reachInstances(pkg)  =>  _ = pkg
+$ timeout -k 10 900 go test -count=1 ./internal/build -run TestCheckLibrary
+--- FAIL: TestCheckLibrary
+    --- FAIL: TestCheckLibrary/a_generic_function
+        whole_test.go:57: backend "native", target "":
+        whole_test.go:57: backend "c", target "":
+        whole_test.go:57: backend "", target "freestanding/amd64":
+    --- FAIL: TestCheckLibrary/a_method_of_a_generic_type
+        whole_test.go:57: backend "native", target "":
+        whole_test.go:57: backend "c", target "":
+        whole_test.go:57: backend "", target "freestanding/amd64":
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the places in the library are hidden
+   internal/profile/calls.go: if n.Func.Stub || !c.known(n.Func.Pos) {  =>  if n.Func.Stub || !c.shown(n.Func.Pos) {
+$ timeout -k 10 900 go test -count=1 ./internal/profile -run TestLibraryPlaces
+--- FAIL: TestLibraryPlaces
+    --- FAIL: TestLibraryPlaces/a_function_that_breaks_a_rule
+        rules_test.go:147:
+    --- FAIL: TestLibraryPlaces/two_values_that_hold_their_like
+        rules_test.go:147:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a cycle through the program is told in the library
+   internal/profile/calls.go: first == nil || c.shown(n.Func.Pos) && !c.shown(first.Func.Pos) ||  =>  first == nil ||
+$ timeout -k 10 900 go test -count=1 ./internal/profile -run TestLibraryPlaces
+--- FAIL: TestLibraryPlaces
+    --- FAIL: TestLibraryPlaces/a_cycle_that_goes_through_the_program
+        rules_test.go:147:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: a file of the library has the name of a file of the program
+   internal/profile/profile.go: return "std:" + strings.TrimPrefix(name, "std/")  =>  return name
+$ timeout -k 10 900 go test -count=1 ./internal/profile -run TestLibraryPlaces
+--- FAIL: TestLibraryPlaces
+    --- FAIL: TestLibraryPlaces/a_function_that_breaks_a_rule
+        rules_test.go:147:
+    --- FAIL: TestLibraryPlaces/two_values_that_hold_their_like
+        rules_test.go:147:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: an interface type counts as the type of a value in an interface
+   internal/lower/assert.go: if !isInterface(d.typ) { l.link(linkEqual, fn) }  =>  l.link(linkEqual, fn)
+$ timeout -k 10 900 go test -count=1 ./internal/profile -run TestLibraryPlaces
+--- FAIL: TestLibraryPlaces
+    --- FAIL: TestLibraryPlaces/two_values_in_interfaces
+        rules_test.go:147:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/profile
+FAIL
+   caught
+
+== breakage: the side of an if statement that is not in the program is looked at
+   internal/profile/startup.go: fullName(pkg.Info.Uses[name]) == sealBuild {  =>  fullName(pkg.Info.Uses[name]) == sealFunc {
+$ timeout -k 10 900 go test -count=1 ./internal/build -run TestCheckLibrary
+--- FAIL: TestCheckLibrary
+    --- FAIL: TestCheckLibrary/the_side_of_an_if_statement_that_the_program_does_not_have
+        whole_test.go:57: backend "native", target "":
+        whole_test.go:57: backend "c", target "":
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the call through the runtime is no call through reflect
+   internal/profile/rules.go: if !method && fullName(fn) != callFunc {  =>  if !method {
+$ timeout -k 10 900 go test -count=1 ./internal/build -run TestCheckLibrary
+--- FAIL: TestCheckLibrary
+    --- FAIL: TestCheckLibrary/a_call_of_a_function_that_only_the_running_program_knows
+        whole_test.go:57: backend "native", target "":
+        whole_test.go:57: backend "c", target "":
+        whole_test.go:57: backend "", target "freestanding/amd64":
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a tracking allocator may be named
+   internal/profile/startup.go: {"mem.NewTracking": true}  =>  {}
+$ timeout -k 10 900 go test -count=1 ./internal/build -run TestCheckLibrary
+--- FAIL: TestCheckLibrary
+    --- FAIL: TestCheckLibrary/a_tracking_allocator
+        whole_test.go:57: backend "native", target "":
+        whole_test.go:57: backend "c", target "":
+        whole_test.go:57: backend "", target "freestanding/amd64":
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: a Locked calls the methods of what is under it
+   std/mem/locked_hosted.vare: p = fallbackAlloc(l.backing, size, align)  =>  p = l.backing.Alloc(size, align)
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestProfileOfTheRuntime
+--- FAIL: TestProfileOfTheRuntime
+    profile_test.go:51: dev profile -all runtime mem unsafe sync/atomic math/bits cmp unicode/utf8: <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: any allocator may stand under a Locked
+   std/mem/under.vare: if a == nil || levelOf(a) < level {  =>  if a == nil || levelOf(a) <= level {
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestRun$/programs/^31.8-under$/^native$
+--- FAIL: TestRun
+    --- FAIL: TestRun/programs
+        --- FAIL: TestRun/programs/31.8-under
+            --- FAIL: TestRun/programs/31.8-under/native
+                runprog.go:595: standard output:
+                runprog.go:595: exit code: got 0, want 2
+                runprog.go:595: standard error output: no line "panic: mem: with the safety profile an allocator works over the heap, the pages, an Arena, a Fixed or a Pool, a Failing also over a StackFallback, and a Locked over b
+                runprog.go:595: standard error output: no line "route: main->memory->NewLocked->checkUnder" in
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the runtime has a decision of seven conditions
+   std/runtime/string.vare: if len(rest) > 3 && locb <= rest[1] && rest[1] <= hicb {  =>  if len(rest) > 3 && locb <= rest[1] && rest[1] <= hicb && k >= 0 && k >= 0 && k >= 0 && k >= 0 {
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestProfileOfTheRuntime
+--- FAIL: TestProfileOfTheRuntime
+    profile_test.go:51: dev profile -all runtime mem unsafe sync/atomic math/bits cmp unicode/utf8: <nil>
+    profile_test.go:51: dev profile -all -target freestanding/amd64 runtime mem unsafe sync/atomic math/bits cmp unicode/utf8: <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a function of the C library has no number
+   std/runtime/net_libc.vare: //vare:stack 512 func csocket  =>  func csocket
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestProfileOfTheRuntime
+--- FAIL: TestProfileOfTheRuntime
+    profile_test.go:51: dev profile -all runtime mem unsafe sync/atomic math/bits cmp unicode/utf8: <nil>
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: a number of the C library is too small
+   std/runtime/process_libc.vare: //vare:stack 2048 func cposixSpawn  =>  //vare:stack 512 func cposixSpawn
+$ timeout -k 10 900 go test -count=1 ./internal/build -run TestCLibraryStack
+--- FAIL: TestCLibraryStack
+    stackusage_test.go:315: gcc: posix_spawn takes 848 bytes of the stack, and its number is 512
+    stackusage_test.go:318: gcc: none 40, memcpy 56, write 64, exit 512, _exit 56, abort 344, getenv 120, memmove 56, memcmp 56, memset 56, calloc 456, malloc 440, free 488, realloc 584, posix_memalign 552, sysconf 168, getrandom 
+    stackusage_test.go:315: clang: posix_spawn takes 848 bytes of the stack, and its number is 512
+    stackusage_test.go:318: clang: none 40, memcpy 56, write 48, exit 512, _exit 56, abort 344, getenv 120, memmove 56, memcmp 56, memset 56, calloc 456, malloc 440, free 456, realloc 568, posix_memalign 536, sysconf 168, getrando
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/build
+FAIL
+   caught
+
+== breakage: the column says yes for a package that breaks a rule
+   std/README.md: | SP-2 pow.vare:50 |  =>  | yes |
+$ timeout -k 10 900 go test -count=1 ./internal/e2e -run TestProfileOfTheLibrary|TestProfileStdScript
+--- FAIL: TestProfileStdScript
+    profile_test.go:81: std/README.md does not say of math that it breaks SP-2
+--- FAIL: TestProfileOfTheLibrary
+    profile_test.go:37: scripts/profile-std.sh -check ends with 1:
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/e2e
+FAIL
+   caught
+
+== breakage: the place in another package comes first
+   cmd/varemara/devprofile.go: !strings.Contains(own, "/"); inside {  =>  !strings.Contains(own, "/"); inside && first == "" {
+$ timeout -k 10 900 go test -count=1 ./cmd/varemara -run TestDevProfile
+--- FAIL: TestDevProfile
+    dev_test.go:446: [net/textproto]: exit code 0 and
+FAIL
+FAIL	github.com/rm4n0s/varemara/cmd/varemara
+FAIL
+   caught
+
+== breakage: what the profile finds in the library is not named
+   testdata/errors/31.2-startup/library: std:thread/pool_hosted.vare  =>  # std:thread/pool_hosted.vare
+$ timeout -k 10 900 go test -count=1 ./internal/types -run TestErrorFiles/errors/31.2-startup
+--- FAIL: TestErrorFiles
+    --- FAIL: TestErrorFiles/errors/31.2-startup
+        errors_test.go:28: ../../testdata/errors/31.2-startup: unexpected diagnostic in the library: std:thread/pool_hosted.vare: profile safety (SP-2): recursion: thread.Pool.work->thread.Pool.run->thread.Pool.work
+FAIL
+FAIL	github.com/rm4n0s/varemara/internal/types
+FAIL
+   caught
+

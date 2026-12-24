@@ -127,8 +127,8 @@ func (m *moved) tag(t *Tag) {
 }
 
 // moveRecord corrects what the copy at p of the record of size bytes,
-// which stood at old, points to inside itself: the tags that it carries,
-// and, for an error from outside, its Site, its steps and its keys.
+// which stood at old, points to inside itself: the tags that it carries
+// and the names of its steps, and, for an error from outside, its Site, its steps and its keys.
 func moveRecord(p unsafe.Pointer, old, size uintptr) {
 	m := moved{old: old, size: size, delta: uintptr(p) - old}
 	rec := (*ErrorRecord)(p)
@@ -139,6 +139,9 @@ func moveRecord(p unsafe.Pointer, old, size uintptr) {
 		}
 		v.Bits += uint64(m.delta)
 		m.tag((*Tag)(unsafe.Pointer(uintptr(v.Bits))))
+	}
+	for i := 0; i < rec.NSteps; i++ {
+		m.shift(unsafe.Pointer(&stepAt(recordSteps(rec), i).Name))
 	}
 	if rec.Site == nil || rec.Site.Line != outsideLine {
 		return
@@ -255,7 +258,8 @@ type OutsideError struct {
 
 // NewOutsideError asks a for the one block of an error from outside with
 // the number of steps given, room for that many pairs of metadata, and
-// text bytes of names and strings. Failed reports whether there is none.
+// text bytes of names and strings. Failed reports whether there is none,
+// which is also so when the block would be larger than maxRecord.
 func NewOutsideError(steps, pairs, text int, a Allocator) OutsideError {
 	var o OutsideError
 	if a == nil {
@@ -264,6 +268,9 @@ func NewOutsideError(steps, pairs, text int, a Allocator) OutsideError {
 	tailAt := recordFixed(steps, pairs)
 	funcsAt := tailAt + unsafe.Sizeof(outsideTail{})
 	textAt := funcsAt + uintptr(steps)*unsafe.Sizeof(FuncDesc{})
+	if uint64(textAt)+uint64(text) > maxRecord {
+		return o
+	}
 	size := textAt + uintptr(text)
 	p := a.Alloc(size, unsafe.Alignof(ErrorRecord{}))
 	if p == nil {

@@ -1,0 +1,182 @@
+// The kernel of the test TestFreestandingRuntime (internal/e2e) and of scripts/coverage-runtime.sh: the parts of the runtime that a program without an operating system has of its own (SPEC §16.6), with what examples/kernel never asks of them. It is built with the files of examples/kernel, without its kernel.vare, shell.vare and vfs.vare.
+package main
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// kmain is called by boot_amd64.s.
+//
+//vare:export
+func kmain() {
+	com1.init()
+	com1.print("the runtime without a system\n")
+	context.allocator = bootPool()
+	initSched()
+
+	moves()
+	compares()
+	calls()
+	systems()
+	waits()
+	threads()
+	send()
+
+	// A panic while a panic runs stops the processor at once: the handler ends the emulator
+	// before, and what is written after it is not there.
+	panic("the end")
+}
+
+// send writes the counters, behind the line that "varemara cover -raw" looks for.
+func send() {
+	if counts := runtime.CoverBytes(); len(counts) > 0 {
+		com1.print("--- cover ")
+		number(len(counts))
+		com1.print(" bytes ---\n")
+		_, _ = com1.Write(counts)
+	}
+}
+
+func number(n int) {
+	if n >= 10 {
+		number(n / 10)
+	}
+	com1.put(byte('0' + n%10))
+}
+
+func check(what string, ok bool) {
+	com1.print(what)
+	if ok {
+		com1.print(": ok\n")
+	} else {
+		com1.print(": WRONG\n")
+	}
+}
+
+var bytes, others [40]byte
+
+// moves copies bytes to a place that overlaps with where they are, behind it and before it.
+func moves() {
+	ok := true
+	for _, n := range []int{0, 1, 7, 8, 9, 20, 31} {
+		for i := range bytes {
+			bytes[i] = byte(i)
+		}
+		mem.Copy(unsafe.Pointer(&bytes[3]), unsafe.Pointer(&bytes[0]), uintptr(n))
+		for i := range n {
+			ok = ok && bytes[3+i] == byte(i)
+		}
+		for i := range bytes {
+			bytes[i] = byte(i)
+		}
+		mem.Copy(unsafe.Pointer(&bytes[0]), unsafe.Pointer(&bytes[3]), uintptr(n))
+		for i := range n {
+			ok = ok && bytes[i] == byte(i+3)
+		}
+		mem.Zero(unsafe.Pointer(&bytes[1]), uintptr(n))
+		for i := range n {
+			ok = ok && bytes[1+i] == 0
+		}
+	}
+	check("moves", ok)
+}
+
+// compares compares strings, which the runtime does byte by byte behind the words that are equal.
+func compares() {
+	bytes, others = [40]byte{}, [40]byte{}
+	a, b := unsafe.String(&bytes[0], 40), unsafe.String(&others[0], 40)
+	ok := a == b && !(a < b) && bytes == others
+	for _, i := range []int{0, 7, 8, 39} {
+		others[i] = 1
+		ok = ok && a < b && b > a && a != b && a[:i] == b[:i] && !(a[:i] < b[:i]) && bytes != others
+		others[i] = 0
+	}
+	check("compares", ok)
+}
+
+// The functions that a C compiler calls where its source has no call. They are the
+// runtime's in such a program.
+
+//vare:extern memcpy
+func cMemcpy(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer
+
+//vare:extern memmove
+func cMemmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer
+
+//vare:extern memset
+func cMemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
+
+//vare:extern memcmp
+func cMemcmp(a, b unsafe.Pointer, n uintptr) int32
+
+// calls calls them itself: which of them a C compiler calls is its choice.
+func calls() {
+	p, q := unsafe.Pointer(&bytes[0]), unsafe.Pointer(&others[0])
+	ok := cMemset(p, 0x107, 40) == p && bytes[39] == 7
+	ok = ok && cMemcpy(q, p, 39) == q && others[38] == 7 && others[39] == 0
+	ok = ok && cMemcmp(p, q, 39) == 0 && cMemcmp(p, q, 40) > 0 && cMemcmp(q, p, 40) < 0
+	bytes[0] = 1
+	ok = ok && cMemmove(unsafe.Pointer(&bytes[1]), p, 20) == unsafe.Pointer(&bytes[1]) && bytes[1] == 1 && bytes[2] == 7
+	check("calls", ok)
+}
+
+// systems asks for the memory of a system that is not there.
+func systems() {
+	a := context.allocator
+	ok := !runtime.IsSystem(a) && runtime.SystemAlloc(a, 8, 8) == nil && runtime.SystemResize(a, nil, 0, 8, 8) == nil
+	runtime.SystemFree(a, nil)
+	check("no memory of a system", ok)
+}
+
+var word uint32
+
+func waiter(arg unsafe.Pointer) {
+	runtime.Wait(&word, 0)
+	*(*int)(arg) += 1
+}
+
+// waits waits for a word that another thread changes, and for one that has changed already.
+func waits() {
+	woken := 0
+	ok := runtime.StartThread(waiter, unsafe.Pointer(&woken))
+	runtime.Yield()
+	ok = ok && woken == 0
+	word = 1
+	runtime.Wake(&word)
+	runtime.Yield()
+	ok = ok && woken == 1
+	runtime.Wait(&word, 0)
+	check("waits", ok)
+	word = 0
+}
+
+// threads starts more threads than there is room for, and one without memory.
+func threads() {
+	woken, started := 0, 0
+	for runtime.StartThreadFate(waiter, unsafe.Pointer(&woken), nil) {
+		started++
+	}
+	free := context.allocator
+	context.allocator = nil
+	ok := !runtime.StartThread(waiter, nil)
+	context.allocator = free
+	word = 1
+	runtime.Wake(&word)
+	runtime.Yield()
+	check("threads", ok && started == maxTasks-1 && woken == started)
+}
+
+// panicText has the text of the panic.
+var panicText [1024]byte
+
+// onPanic is the panic handler: it prints what happened and ends the emulator.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	com1.print(unsafe.String(&panicText[0], n))
+	outb(0xf4, 0x10)
+	halt()
+}

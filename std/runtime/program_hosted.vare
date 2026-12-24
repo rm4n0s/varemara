@@ -7,20 +7,17 @@ import "unsafe"
 // end. The package testing uses them.
 
 // NumArgs returns how many arguments the program was started with, its
-// own name included.
-func NumArgs() int { return int(argc) }
+// own name included. A library has none.
+func NumArgs() int { return max(int(argc), 0) }
 
 // Arg returns the argument i of the program, as a view of the memory
 // that the system gave it: the name of the program for 0, and "" for an
 // argument that it does not have.
 func Arg(i int) string {
-	if i < 0 || i >= int(argc) || argv == nil {
+	if i < 0 || i >= int(argc) {
 		return ""
 	}
 	p := *(**byte)(unsafe.Add(argv, uintptr(i)*unsafe.Sizeof(argv)))
-	if p == nil {
-		return ""
-	}
 	n := 0
 	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
 		n++
@@ -38,6 +35,8 @@ func Output(s string) {
 
 // Exit ends the program with the exit code given. It does not return:
 // no deferred call runs.
+//
+//vare:noreturn
 func Exit(code int) {
 	osExit(int32(code))
 }

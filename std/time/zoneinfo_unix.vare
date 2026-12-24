@@ -4,6 +4,8 @@
 //
 // Ported to Varemara from Go 1.27.3, src/time/zoneinfo_unix.go.
 
+//vare:build unix && !android && !ios
+
 // Parse "zoneinfo" time zone file.
 // This is a fairly standard file format used on OS X, Linux, BSD, Sun, and others.
 // See tzfile(5), https://en.wikipedia.org/wiki/Zoneinfo,

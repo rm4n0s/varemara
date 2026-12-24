@@ -26,6 +26,11 @@ func noShell() bool {
 	return err != nil
 }
 
+// emulated reports that the program runs in the emulator of another processor (SPEC
+// §23.5), which does not say when it could not start a program, and has its own
+// numbers for the signals above 31.
+func emulated() bool { return Getenv("VAREMARA_EMULATOR") != "" }
+
 // run starts the shell with the script, waits for it, and returns what it
 // wrote.
 func run(t *testing.T, script string, attr ProcAttr) (string, ProcessState) {
@@ -383,6 +388,9 @@ func TestEnvOfProcess(t *testing.T) {
 
 // TestStartProcessTags is not in Go.
 func TestStartProcessTags(t *testing.T) {
+	if emulated() {
+		return
+	}
 	tmp := tempDir(t)
 	defer removeAll(t, tmp)
 	argv := []string{"x"}
@@ -471,7 +479,7 @@ func TestSignalWithoutName(t *testing.T) {
 			t.Errorf("Signal(%d).String() = %q, want %q", int(tt.sig), got, tt.want)
 		}
 	}
-	if noShell() {
+	if noShell() || emulated() {
 		return
 	}
 	_, state := run(t, "kill -34 $$", ProcAttr{})

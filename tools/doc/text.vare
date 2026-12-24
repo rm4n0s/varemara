@@ -138,6 +138,14 @@ func (l *loaded) writeSummary(out *strings.Builder) {
 		out.WriteString("\n")
 		out.WriteString(summaryOf(t.Decl))
 		out.WriteString("\n")
+		// The constants and the variables of the type (the months of time.Month), as in Go.
+		for _, list := range [2][]*doc.Value{t.Consts, t.Vars} {
+			for _, v := range list {
+				out.WriteString("\n")
+				out.WriteString(v.Decl)
+				out.WriteString("\n")
+			}
+		}
 		for _, f := range t.Funcs {
 			out.WriteString("\n")
 			out.WriteString(f.Decl)

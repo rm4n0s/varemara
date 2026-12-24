@@ -1,0 +1,102 @@
+// A program whose deepest path is known (SPEC §22.9): main calls first, second and third,
+// each with a larger array than what lies beside it, and third ends the program, so the
+// handler runs below it. TestStack of cmd/varemara reads its report, and
+// TestStackUsed of internal/e2e compares that with the stack that it really used.
+//
+// covers: VR-2035 VR-2040 VR-2062
+package main
+
+import (
+	"mem"
+	"runtime"
+	"thread"
+)
+
+type shape interface {
+	area(n int) int
+}
+
+type small struct{}
+
+func (s small) area(n int) int { return n }
+
+type large struct{}
+
+func (l large) area(n int) int {
+	var room [600]byte
+	room[n] = 1
+	return int(room[n])
+}
+
+func first(n int) int {
+	var room [1000]byte
+	room[n] = 2
+	return second(n) + int(room[n])
+}
+
+func second(n int) int {
+	var room [2000]byte
+	room[n] = 3
+	return third(n) + int(room[n])
+}
+
+func third(n int) int {
+	var room [4000]byte
+	room[n] = 4
+	return int(room[n*n*n])
+}
+
+// beside is called by main too, and needs less.
+func beside(f func(n int) int, s shape) int { return f(1) + s.area(2) }
+
+func work() cant {
+	var room [6000]byte
+	room[len(room)-1] = 1
+}
+
+func idle() cant {}
+
+//vare:startup
+func start() {
+	for _, f := range []func() cant{work, idle} {
+		t, err := thread.Start(f)
+		if err != nil {
+			panic("no thread")
+		}
+		err = t.Join()
+		if err != nil {
+			panic("an error of a thread")
+		}
+	}
+}
+
+//vare:startup
+func memory() *mem.Arena { return mem.NewArena(4096, mem.Heap()) }
+
+//vare:export stack_entry
+func entry(n int32) int32 {
+	var room [500]byte
+	room[n] = 1
+	return int32(room[n])
+}
+
+func main() {
+	arena := memory()
+	context.allocator = arena
+	start()
+	println(beside(func(n int) int { return n + 1 }, small{}), beside(first3, large{}))
+	println(first(20))
+}
+
+func first3(n int) int { return n * 3 }
+
+var panicText [1024]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	var room [700]byte
+	n := p.Text(panicText[:])
+	room[n] = 1
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

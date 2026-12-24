@@ -1,0 +1,198 @@
+package runtime
+
+import "unsafe"
+
+// What the layer of the C library (os_libc.vare) has of the library of macOS
+// alone: where the error number is, the jump, what is said of a file, and the entries of a
+// directory. The functions of stat and of directories have names of their own on
+// each processor (os_libc_darwin_<processor>.vare).
+
+// errnoLocation returns where the error number of the calling thread is.
+//
+//vare:extern __error
+//vare:stack 512
+func errnoLocation() *int32
+
+//vare:extern closedir
+//vare:stack 1024
+func cclosedir(d unsafe.Pointer) int32
+
+// fillStat writes what stat said as a FileStat. A number of a device has the major
+// number in its upper 8 bits of 32.
+//
+// vet:borrow st
+// vet:borrow x
+func fillStat(st *FileStat, x *darwinStat) {
+	st.Mode = uint32(x.mode)
+	st.Size = x.size
+	st.Nlink = uint64(x.nlink)
+	st.Uid = x.uid
+	st.Gid = x.gid
+	st.Ino = x.ino
+	st.Dev = darwinDevice(x.dev)
+	st.Rdev = darwinDevice(x.rdev)
+	st.Blocks = x.blocks
+	st.Blksize = int64(x.blksize)
+	st.AtimeSec, st.AtimeNsec = x.atime.sec, x.atime.nsec
+	st.MtimeSec, st.MtimeNsec = x.mtime.sec, x.mtime.nsec
+	st.CtimeSec, st.CtimeNsec = x.ctime.sec, x.ctime.nsec
+}
+
+func darwinDevice(dev int32) uint64 {
+	d := uint64(uint32(dev))
+	return d>>24<<32 | d&0xffffff
+}
+
+// osStat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+//
+// vet:borrow path
+// vet:borrow st
+func osStat(path *byte, follow bool, st *FileStat) int { return osFstatat(atFdCwd, path, follow, st) }
+
+// osFstat asks about the open file fd.
+//
+// vet:borrow st
+func osFstat(fd int32, st *FileStat) int {
+	var x darwinStat
+	if cfstat(fd, &x) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osFstatat asks about the file at path, relative to the directory dirfd, as osStat
+// does.
+//
+// vet:borrow path
+// vet:borrow st
+func osFstatat(dirfd int32, path *byte, follow bool, st *FileStat) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x darwinStat
+	if cfstatat(dirfd, path, &x, flags) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// The layout of struct dirent: the number of the file (8 bytes), a place that the
+// system leaves 0 (8), the length of the entry (2), that of the name (2), the type
+// (1) and the name with a zero behind it.
+const (
+	direntOff    = 8
+	direntReclen = 16
+	direntNamlen = 18
+	direntType   = 20
+	direntName   = 21
+)
+
+// osGetdents reads entries of the open directory fd into the n bytes at buf and
+// returns how many bytes it wrote: none at the end.
+//
+// The call of the system for it is not one that a program may make, and an entry
+// does not say where the next one is. So it is done as Go does it (Getdirentries of
+// syscall/syscall_darwin.go, with its reasons): the position of the descriptor,
+// which nothing else uses for a directory, is the number of entries that were read,
+// and each call opens the directory again and passes over so many. The number stands in
+// each entry (Dirent.Off), so that a reader can go back to one. The descriptor of fd
+// itself cannot be used, since the end of the reading closes it.
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
+	passed, e := osSeek(fd, 0, 1)
+	if e != 0 {
+		return 0, e
+	}
+	var here [2]byte
+	here[0] = '.'
+	again, e := osOpenat(fd, &here[0], O_RDONLY|O_DIRECTORY|O_CLOEXEC, 0)
+	if e != 0 {
+		return 0, e
+	}
+	d := cfdopendir(again)
+	if d == nil {
+		e = errno()
+		osClose(again)
+		return 0, e
+	}
+	done, at := 0, int64(0)
+	where := errnoLocation()
+	for {
+		*where = 0
+		entry := creaddir(d)
+		if entry == nil {
+			e = int(*where)
+			break
+		}
+		at++
+		if at <= passed {
+			continue
+		}
+		size := int(*(*uint16)(unsafe.Add(entry, direntReclen)))
+		if done+size > n {
+			if done == 0 {
+				e = EINVAL // no room for one, as Linux says it
+			}
+			at--
+			break
+		}
+		to := unsafe.Add(buf, done)
+		memMove(to, entry, uintptr(size))
+		*(*int64)(unsafe.Add(to, direntOff)) = at
+		done += size
+	}
+	cclosedir(d)
+	if done == 0 {
+		return 0, e
+	}
+	// An error behind some entries comes again in the next call.
+	if _, e = osSeek(fd, at, 0); e != 0 {
+		return 0, e
+	}
+	return done, 0
+}
+
+// DirentAt reads the entry that starts at buf[at], which DirRead wrote,
+// and returns where the next one starts: len(buf) after the last. The
+// layout is struct dirent.
+func DirentAt(buf []byte, at int) (d Dirent, next int) {
+	p := unsafe.Pointer(&buf[at])
+	d.Ino = *(*uint64)(p)
+	d.Off = *(*int64)(unsafe.Add(p, direntOff))
+	d.Type = *(*uint8)(unsafe.Add(p, direntType))
+	d.Name = unsafe.String((*byte)(unsafe.Add(p, direntName)), int(*(*uint16)(unsafe.Add(p, direntNamlen))))
+	return d, at + int(*(*uint16)(unsafe.Add(p, direntReclen)))
+}
+
+// ucRegisters returns where the registers of the interrupted thread are counted
+// from (ucPC and the others), for the third argument of a handler of a signal: in a
+// ucontext_t of macOS stands a pointer to them, uc_mcontext, behind the flag of the
+// stack, the blocked signals, the stack, the link and the size.
+func ucRegisters(uc unsafe.Pointer) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Add(uc, 48))
+}
+
+// JumpSave notes where its caller stands and returns 0; after a Jump
+// with buf it returns again, with the value that Jump was given
+// (jump.vare). It is setjmp of the C library, which on macOS notes the signals that the
+// thread blocks: longjmp blocks what stands in buf, and _setjmp writes nothing there.
+// (_longjmp, which leaves them alone, does not work under the thread sanitizer.)
+//
+// vet:borrow buf
+//
+//vare:extern setjmp
+//vare:stack 512
+func JumpSave(buf *JumpBuf) int32
+
+// Jump goes back to where JumpSave noted buf, in a function that has
+// not returned since; value, which is not 0, is what JumpSave returns
+// there. It does not return.
+//
+// vet:borrow buf
+//
+//vare:extern longjmp
+//vare:stack 512
+func Jump(buf *JumpBuf, value int32)

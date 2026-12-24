@@ -1,8 +1,8 @@
 // Command doc is "varemara doc" (SPEC §25.3, step 42.10): it prints what a package says about
 // itself, and what only Varemara can say about a function: the tags that it can fail with.
 //
-//	varemara doc [-all] <name>
-//	varemara doc -html <dir>
+//	varemara doc [-all] [-target system/processor] [-tags a,b] <name>
+//	varemara doc [-target system/processor] [-tags a,b] -html <dir>
 //
 // A name is a package (os), a name in a package (os.ReadFile) or a method (os.File.Read). The
 // package is one of the standard library (the directory that VAREMARA_STD names) or one of the
@@ -13,7 +13,9 @@
 // most ten, then "and <n> more". With -all every exported name of the package is printed with
 // its comment. With -html <dir> one page for each package of the module of the current
 // directory is written to dir, with an index and links between the names; a page loads nothing
-// from another server.
+// from another server. -target and -tags choose the files of the packages, by the endings of
+// their names (SPEC §23.2) and their lines //vare:build (§24.4): those of a build for that target,
+// and of one for this machine without it, with the words of -tags.
 //
 // The exit code is 0, 1 for a name that does not exist ("doc: no such name: <name>"), and 2 for a
 // program with a mistake or a call that is wrong.
@@ -45,7 +47,7 @@ const (
 	exitError    = 2 // a mistake of the program or of the call
 )
 
-const usage = "usage: varemara doc [-all] <name> | varemara doc -html <dir>"
+const usage = "usage: varemara doc [-all] [-target system/processor] [-tags a,b] <name> | varemara doc [-target system/processor] [-tags a,b] -html <dir>"
 
 func main() {
 	rec := record.Start()
@@ -77,6 +79,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	all := false
 	htmlDir := ""
+	var build load.Config // which files the packages have
+	tags := ""
 	i := 0
 flags:
 	for ; i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "-"; i++ {
@@ -90,6 +94,20 @@ flags:
 			}
 			i++
 			htmlDir = args[i]
+		case "-target", "--target":
+			if i+1 >= len(args) {
+				say(stderr, strings.Concat(context.temp, "doc: flag needs an argument: -target\n", usage, "\n"))
+				return exitError
+			}
+			i++
+			build.Target = args[i]
+		case "-tags", "--tags":
+			if i+1 >= len(args) {
+				say(stderr, strings.Concat(context.temp, "doc: flag needs an argument: -tags\n", usage, "\n"))
+				return exitError
+			}
+			i++
+			tags = args[i]
 		case "--":
 			i++
 			break flags
@@ -98,18 +116,29 @@ flags:
 			return exitError
 		}
 	}
+	words, terr := load.ParseTags(tags)
+	if terr != nil {
+		word, _ := terr.String("word")
+		say(stderr, strings.Concat(context.temp, "doc: ", terr.Message, ": ", strconv.Quote(word, context.temp), "\n"))
+		return exitError
+	}
+	if _, err := load.ParseTarget(build.Target); err != nil {
+		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, ": ", build.Target, " (the targets are ", strings.Join(load.Targets(), ", ", context.temp), ")\n"))
+		return exitError
+	}
+	build.Tags = words
 	names := args[i:]
 	switch {
 	case htmlDir != "" && (len(names) != 0 || all):
 		say(stderr, strings.Concat(context.temp, "doc: -html takes no name and no -all\n", usage, "\n"))
 		return exitError
 	case htmlDir != "":
-		return writePages(htmlDir, stdout, stderr)
+		return writePages(htmlDir, build, stdout, stderr)
 	case len(names) != 1:
 		say(stderr, strings.Concat(context.temp, usage, "\n"))
 		return exitError
 	}
-	return show(names[0], all, stdout, stderr)
+	return show(names[0], build, all, stdout, stderr)
 }
 
 // A target is what a name asks for in a package: the package itself, or a name in it.
@@ -201,13 +230,12 @@ type loaded struct {
 	graph   *routes.Graph // made when a "can't" line is asked for
 }
 
-// loadPackage loads and checks the package in dir. A mistake of the program is written to
+// loadPackage loads and checks the package in dir with the files of the build. A mistake of the program is written to
 // stderr and the code is not 0.
-func loadPackage(dir string, stderr io.Writer) (*loaded, int) {
+func loadPackage(dir string, build load.Config, stderr io.Writer) (*loaded, int) {
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
-	var conf load.Config
-	programs, err := conf.LoadPatterns([]string{dir}, set, diags)
+	programs, err := build.LoadPatterns([]string{dir}, set, diags)
 	if err != nil {
 		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
 		return nil, exitError
@@ -271,13 +299,13 @@ func (l *loaded) cantLine(f *doc.Func) string {
 }
 
 // show prints what the name asks for.
-func show(name string, all bool, stdout, stderr io.Writer) int {
+func show(name string, build load.Config, all bool, stdout, stderr io.Writer) int {
 	t, dir := parseName(name)
 	if dir == "" {
 		say(stderr, strings.Concat(context.temp, "doc: no such name: ", name, "\n"))
 		return exitNotFound
 	}
-	l, code := loadPackage(dir, stderr)
+	l, code := loadPackage(dir, build, stderr)
 	if code != exitOK {
 		return code
 	}

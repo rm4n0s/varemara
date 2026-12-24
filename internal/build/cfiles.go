@@ -60,7 +60,7 @@ func sourceDir(p *Package) (string, bool) {
 // whose -g1 stays (ccFlags). With frames, the program profiles itself (SPEC
 // §25.6), they keep the frame pointer as the rest of the program does, so that
 // a sample in their code finds the Varemara function that called them.
-func cFileFlags(cc, mode string, debug, frames bool) []string {
+func cFileFlags(cc Compiler, mode string, debug, frames bool) []string {
 	flags := append([]string{"-std=c11", "-O2", "-pthread"}, sanitizers(cc, mode)...)
 	if len(sanitizers(cc, mode)) == 0 {
 		flags = append(flags, cDebug(debug)...)
@@ -71,20 +71,48 @@ func cFileFlags(cc, mode string, debug, frames bool) []string {
 	return flags
 }
 
-// compileC compiles each file of C with the flags into an object file in work,
+// compileC compiles each file of C into an object file in work,
 // and returns the objects. The files are not the compiler's output: a warning
 // in them is no error. A header is found next to the file that includes it.
-// It fails with the tag CCFailed when a file is wrong.
-func compileC(cc string, flags []string, work string, files []string) ([]string, error) {
+// The debug information and __FILE__ name a file by its place in the module, as
+// those of Varemara are named (debugNames). It fails with the tag CCFailed when a
+// file is wrong.
+func (o *Options) compileC(cc Compiler, mode string, frames bool, work string, files []string, pkgs []*Package) ([]string, error) {
+	flags := cFileFlags(cc, mode, o.Debug, frames)
+	places, own := map[string]string{}, ownModule(pkgs)
+	for _, p := range pkgs {
+		if dir, ok := sourceDir(p); ok {
+			places[filepath.Clean(dir)] = writtenDir(p, own)
+		}
+	}
 	var objects []string
 	for i, file := range files {
 		object := filepath.Join(work, strconv.Itoa(i)+"_"+strings.TrimSuffix(filepath.Base(file), ".c")+".o")
-		if err := RunCC(cc, append(flags[:len(flags):len(flags)], "-c"), []string{file}, object); err != nil {
+		dir := filepath.Dir(file)
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return nil, errors.NewErr(TagWorkDirFailed, err).SetMetadata("file", file)
+		}
+		of := append(slices.Clone(flags), prefixMap(abs, places[dir]), "-c")
+		if o.made != nil {
+			of = append(of, listHeaders(object)...)
+		}
+		if err := RunCC(o.context(), abs, cc, of, []string{file}, object, work); err != nil {
+			return nil, err
+		}
+		if err := o.made.headers(object, abs, work); err != nil {
 			return nil, err
 		}
 		objects = append(objects, object)
 	}
 	return objects, nil
+}
+
+// writtenDir returns the name that a C compiler writes for the directory of the
+// package p, with own the module of the program: "." for the root of it, "./cmd"
+// for a directory below.
+func writtenDir(p *Package, own string) string {
+	return strings.TrimSuffix("./"+placeOf(p, own), "/")
 }
 
 // linkFlags returns the flags of every //vare:link directive, in the order
@@ -163,14 +191,8 @@ func isFrameworkName(name string) bool {
 }
 
 // hasFrameworks reports whether the system that a program for the target runs
-// on has frameworks, which macOS and iOS do; host is the system of the compiler,
-// which a target that names none means.
-func hasFrameworks(target, host string) bool {
-	if target != "" {
-		host, _, _ = strings.Cut(target, "/")
-	}
-	return host == "darwin" || host == "ios"
-}
+// on has frameworks, which macOS and iOS do.
+func hasFrameworks(target Target) bool { return slices.Contains(target.systems(), "darwin") }
 
 // TagLinkFlagRefused is the tag of the error of a //vare:link directive with
 // a flag that is not let through to the linker.

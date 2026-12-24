@@ -1,0 +1,131 @@
+// An error on its way to a new holder when a try of a later operand of the
+// same statement fails (SPEC §9.6): the function returns the error of the
+// try, and the one that was on its way, held by nothing yet, is freed. It was
+// lost: "a, n := give(), try count()" left a block behind whenever count
+// failed. When the try does not fail the error reaches its holder as before.
+// covers: VR-3180
+package main
+
+import "mem"
+
+type Holder struct {
+	last error
+	n    int
+}
+
+type Stack[T any] struct{ top T }
+
+func (s *Stack[T]) Push(v T, n int) { s.top = v }
+
+func count(n int) int cant Odd {
+	if n%2 == 1 {
+		fail Odd("an odd number", n: n)
+	}
+	return n
+}
+
+func full(n int) error cant Full {
+	if n%2 == 1 {
+		fail Full("full", n: n)
+	}
+	return nil
+}
+
+func give() error {
+	_, err := count(1)
+	return err
+}
+
+func define(n int) cant {
+	a, b := give(), try count(n)
+	println("define", a.Message, b)
+}
+
+func assign(n int) cant {
+	var h Holder
+	defer free(h.last)
+	h.last, h.n = give(), try count(n)
+	println("assign", h.last.Message, h.n)
+}
+
+func results(n int) (error, int) cant {
+	return give(), try count(n)
+}
+
+func add(n int) cant {
+	var list [dynamic]error
+	defer free(list)
+	list = append(list, give(), try full(n))
+	println("add", len(list), list[0].Message, list[1] == nil)
+	free(list[0])
+}
+
+func fromVariable(n int) cant {
+	var h Holder
+	defer free(h.last)
+	err := give()
+	h.last, h.n = err, try count(n)
+	println("from a variable", err == nil, h.last.Message)
+}
+
+func fromField(src *Holder, n int) cant {
+	var h Holder
+	defer free(h.last)
+	h.last, h.n = error(src.last), try count(n)
+	println("from a field", src.last == nil, h.last.Message)
+}
+
+func fromMap(m map[string]error, n int) cant {
+	var kept error
+	kept, n = m["a"], try count(n)
+	println("from a map", m["a"] == nil, kept.Message, n)
+}
+
+func handOver(s *Stack[error], n int) cant {
+	s.Push(give(), try count(n))
+	println("handed over", s.top.Message)
+}
+
+var blocks *mem.Tracking
+
+// done frees the error that a function of the test returned, and says how
+// many blocks are in use then.
+func done(name string, err *error) {
+	failed := *err != nil
+	free(*err)
+	println(name, failed, blocks.Live())
+}
+
+func main() {
+	blocks = mem.NewTracking(mem.Heap(), false)
+	defer blocks.Destroy()
+	context.allocator = blocks.Allocator()
+	for n := range 2 {
+		err := define(n)
+		done("define", &err)
+		err = assign(n)
+		done("assign", &err)
+		a, b, err2 := results(n)
+		println(a != nil, b)
+		free(a)
+		done("results", &err2)
+		err = add(n)
+		done("add", &err)
+		err = fromVariable(n)
+		done("from a variable", &err)
+		src := Holder{last: give()}
+		err = fromField(&src, n)
+		done("from a field", &err)
+		println(src.last == nil)
+		m := map[string]error{"a": give()}
+		err = fromMap(m, n)
+		done("from a map", &err)
+		println(len(m), m["a"] == nil)
+		free(m)
+		var s Stack[error]
+		err = handOver(&s, n)
+		done("handed over", &err)
+		free(s.top)
+		println(blocks.Live())
+	}
+}

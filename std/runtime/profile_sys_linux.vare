@@ -1,0 +1,33 @@
+package runtime
+
+import "unsafe"
+
+// The CPU profile (profile_hosted.vare) for the layer of Linux's system calls
+// (os_sys_linux.vare): the interval timer, and the reads of memory that cannot
+// fault.
+
+// osProfTimer starts the timer of the profile: SIGPROF every 1/hz seconds of
+// processor time. It returns the error number of the system, 0 when it worked.
+func osProfTimer(hz int) int {
+	usec := int64(1000000 / hz)
+	t := itimerval{intervalSec: usec / 1000000, intervalUsec: microseconds(usec % 1000000), valueSec: usec / 1000000, valueUsec: microseconds(usec % 1000000)}
+	return errnoOf(rawSyscall(SYS_setitimer, itimerProf, uintptr(unsafe.Pointer(&t)), 0, 0, 0, 0))
+}
+
+// osProfTimerOff stops the timer of the profile.
+func osProfTimerOff() {
+	var t itimerval
+	rawSyscall(SYS_setitimer, itimerProf, uintptr(unsafe.Pointer(&t)), 0, 0, 0, 0)
+}
+
+// osProfRead copies n bytes from the address addr of the process pid into dst,
+// and reports whether it could: an address that is not there gives false and
+// nothing else (the system call process_vm_readv answers with an error number,
+// where a plain read would be a signal). It is made of one system call and
+// nothing else, so the handler of a signal may call it.
+func osProfRead(pid int, addr uintptr, dst unsafe.Pointer, n uintptr) bool {
+	local := iovec{base: uintptr(dst), len: n}
+	remote := iovec{base: addr, len: n}
+	r := rawSyscall(SYS_process_vm_readv, uintptr(pid), uintptr(unsafe.Pointer(&local)), 1, uintptr(unsafe.Pointer(&remote)), 1, 0)
+	return r == int(n)
+}

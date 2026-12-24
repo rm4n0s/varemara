@@ -1,0 +1,167 @@
+Step 30.8: -checked runs the validator
+======================================
+
+1. A program that is shown, natively, through C, with C files, and a kernel:
+
+   $ bin/varemara build -checked -v -o out -backend native rest
+   backend: native
+   checked: 80 functions, 59 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.11.1)
+   taken as written: 2 assembly files of std/runtime
+   exit code 0
+
+   $ bin/varemara build -checked -v -o out -backend c -release rest
+   backend: c
+   checked: 73 functions, 61 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.11.1)
+   exit code 0
+
+   $ bin/varemara build -checked -v -o out -backend native testdata/run/20.2-layout
+   backend: native
+   checked: 423 functions, 1107 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.11.1)
+   taken as written: 1 C file of 20.2-layout, 2 C files of the compiler
+   linked by /usr/bin/gcc: not checked
+   exit code 0
+
+   $ bin/varemara build -checked -v -o out -target freestanding/amd64 -entry start32 -base 0x100000 examples/kernel
+   backend: native
+   checked: 460 functions, 1064 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.11.1)
+   taken as written: 3 assembly files of kernel
+   exit code 0
+
+2. The head of the lowered form of the kernel:
+
+   varemara lowered 2
+   target "freestanding/amd64"
+   entry "start32"
+   base 1048576
+   written "kernel/boot_amd64.s"
+   written "kernel/io_amd64.s"
+   written "kernel/switch_amd64.s"
+   file 1 ".../examples/kernel/vare.mod"
+
+3. A validator that reads another operation (% 8 for % 7) shows the difference, and no file is left:
+
+   $ bin/varemara build -checked -v -o out -backend native -validator wrong rest
+   backend: native
+   main.rest: not shown: block 2, instruction at 0x407d78: divides mem64[(rbp + -16)] by 7, and the lowered form does not: in `return (%n % 8)` (rest/main.vare:3:24)
+   varemara: the build is not checked; no file was written
+   exit code 1
+
+   $ ls out
+   ls: cannot access 'out': No such file or directory
+   exit code 2
+
+4. No validator, and one of another version:
+
+   $ bin/varemara build -checked -v -o out -backend native -validator none rest
+   backend: native
+   varemara: -checked needs the validator varecheck beside the compiler, or the one that -validator names (go build -o <file> ./cmd/varecheck makes it): fork/exec none: no such file or directory
+     route: dispatch->cmdBuild->runBuild->Build->Options.askValidator.ValidatorMissing
+     validator: none
+   exit code 2
+
+   $ bin/varemara build -checked -v -o out -backend native -validator old rest
+   backend: native
+   varemara: the validator is not that of this version of the compiler: it says "varecheck 0.0.1" and not "varecheck 0.11.1"
+     route: dispatch->cmdBuild->runBuild->Build->Options.askValidator.WrongValidator
+     validator: old
+   exit code 2
+
+5. The tests:
+
+   --- PASS: TestChecked
+   --- PASS: TestCheckedOptions
+   --- PASS: TestValidator
+       --- PASS: TestValidator/no_name/c
+       --- PASS: TestValidator/a_result_of_another_version/c
+       --- PASS: TestValidator/a_function_too_few,_and_the_code_of_shown/native
+       --- PASS: TestValidator/no_result/c
+       --- PASS: TestValidator/none/native
+       --- PASS: TestValidator/no_name/native
+       --- PASS: TestValidator/none/c
+       --- PASS: TestValidator/another_version/native
+       --- PASS: TestValidator/another_version/c
+       --- PASS: TestValidator/a_signal/native
+       --- PASS: TestValidator/nothing/native
+       --- PASS: TestValidator/shown,_and_the_code_of_not_shown/native
+       --- PASS: TestValidator/a_crash/c
+       --- PASS: TestValidator/shown/native
+       --- PASS: TestValidator/a_signal/c
+       --- PASS: TestValidator/shown,_and_the_code_of_not_shown/c
+       --- PASS: TestValidator/a_message,_and_the_code_of_shown/native
+       --- PASS: TestValidator/a_result_of_another_version/native
+       --- PASS: TestValidator/a_crash/native
+       --- PASS: TestValidator/a_message,_and_the_code_of_shown/c
+       --- PASS: TestValidator/no_result/native
+       --- PASS: TestValidator/a_table_too_few,_and_the_code_of_shown/native
+       --- PASS: TestValidator/a_function_too_few,_and_the_code_of_shown/c
+       --- PASS: TestValidator/nothing/c
+       --- PASS: TestValidator/not_shown/c
+       --- PASS: TestValidator/a_table_too_few,_and_the_code_of_shown/c
+       --- PASS: TestValidator/not_shown/native
+       --- PASS: TestValidator/shown/c
+   --- PASS: TestOrigin
+       --- PASS: TestOrigin/native
+       --- PASS: TestOrigin/C
+       --- PASS: TestOrigin/native,_with_threads
+       --- PASS: TestOrigin/native,_with_C
+       --- PASS: TestOrigin/C,_with_C
+       --- PASS: TestOrigin/a_kernel
+       --- PASS: TestOrigin/a_kernel_through_C
+   --- PASS: TestCheckedRelease
+   ok  	github.com/rm4n0s/varemara/internal/build
+   --- PASS: TestTheVersionsAreOne
+   --- PASS: TestCheckedBuild
+       --- PASS: TestCheckedBuild/native
+       --- PASS: TestCheckedBuild/native,_with_-v
+       --- PASS: TestCheckedBuild/C,_with_-v
+       --- PASS: TestCheckedBuild/native,_with_C_files
+       --- PASS: TestCheckedBuild/a_kernel
+       --- PASS: TestCheckedBuild/not_shown,_natively
+       --- PASS: TestCheckedBuild/not_shown,_through_C
+       --- PASS: TestCheckedBuild/a_program_with_a_mistake
+   --- PASS: TestFilesTaken
+   ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+6. Every test program and every package with tests in the checked variants (TestRun and
+   TestVaremaraTests with -checked-only), each build checked by varecheck:
+
+   native-checked: 894 PASS, 2 SKIP
+   gcc-checked: 894 PASS, 2 SKIP
+   clang-checked: 618 PASS, 2 SKIP
+   24 of them did not pass at first, and were run again after the repair: what each lacked is in the entry of the step
+
+7. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== name: a native program has its name before it is checked
+   exit 1: --- FAIL: TestValidator (0.00s) | checked_test.go:179: the build left [] | --- FAIL: TestOrigin (20.34s)
+== left: a program that is not shown stays
+   exit 1: --- FAIL: TestValidator (0.01s) | checked_test.go:179: the build left ["hello"] | checked_test.go:179: the build left ["hello"]
+== version: the version of the validator is not compared
+   exit 1: --- FAIL: TestValidator (0.01s) | checked_test.go:165: tag = "ValidatorFailed", want "WrongValidator" | checked_test.go:165: unexpected failure path: tRunner->TestValidator.func1->Build->handedOver.validate.ValidatorFai
+== missing: a validator that is not there leaves the program of an earlier build
+   exit 1: --- FAIL: TestValidator (0.00s) | checked_test.go:179: the build left ["hello"] | checked_test.go:179: the build left ["hello"]
+== counts: the counts are not compared with the exit code
+   exit 1: --- FAIL: TestValidator (0.00s) | checked_test.go:165: expected *errors.Error, got <nil>: <nil> | checked_test.go:165: expected *errors.Error, got <nil>: <nil>
+== message: the lines of the validator are not looked at
+   exit 1: --- FAIL: TestValidator (0.00s) | checked_test.go:165: expected *errors.Error, got <nil>: <nil> | checked_test.go:165: expected *errors.Error, got <nil>: <nil>
+== flags: the one file of C of a release has the flags of an ordinary one
+   exit 1: --- FAIL: TestCheckedRelease (4.19s) | checked_test.go:305: 21.13-crypto: built with ["-std=c11" "-pedantic-errors" "-Wall" "-Wextra" "-Werror" "-Wconversion" "-Wsign-conversion" "-Wmissing-prototypes" "-fno-strict-alia
+== two: a release in the checked mode is two files of C
+   exit 1: --- FAIL: TestCheckedRelease (3.79s) | checked_test.go:287: 21.13-crypto: the C has a second file (<nil>) | checked_test.go:305: 21.13-crypto: built with ["-std=c11" "-pedantic-errors" "-Wall" "-Wextra" "-Werror" "-Wcon
+== cfiles: the files of C are not named
+   exit 1: --- FAIL: TestOrigin (12.85s) | checked_test.go:247: the file says {Target:linux/amd64 Entry: Base:0 Files:[]}, want {Target:linux/amd64 Entry: Base:0 Files:[20.2-layout/addr.c start.c threads.c]}
+== object: the validator does not see a program that a C compiler links
+   exit 1: --- FAIL: TestCheckedBuild (21.71s) | checked_test.go:84: exit code 0, stdout "", stderr "backend: native\n"
+== entry: the validator does not get the entry of a kernel
+   exit 1: --- FAIL: TestCheckedBuild (21.73s) | checked_test.go:84: exit code 1, stdout "", stderr "backend: native\nthe file: not shown: the lowered form does not say where the program starts, and -entry was not given\nvaremara:
+== base: the lowered form does not say the address of a kernel
+   exit 1: --- FAIL: TestOrigin (9.77s) | checked_test.go:247: the file says {Target:freestanding/amd64 Entry:start32 Base:0 Files:[kernel/boot_amd64.s kernel/io_amd64.s kernel/switch_amd64.s]}, want {Target:freestanding/amd64 Ent
+== linker: -v does not say that a C compiler linked the program
+   exit 1: --- FAIL: TestCheckedBuild (52.11s) | checked_test.go:84: exit code 0, stdout "", stderr "backend: native\nchecked: 423 functions, 1107 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.11.1)\ntaken 
+== exit: a program that is not shown ends the build with 0
+   exit 1: --- FAIL: TestCheckedBuild (37.11s) | checked_test.go:84: exit code 0, stdout "", stderr "backend: native\nmain.rest: not shown: block 2, instruction at 0x407d78: divides mem64[(rbp + -16)] by 7, and the lowered form do
+== release: the validator is of another version than the compiler
+   exit 1: --- FAIL: TestTheVersionsAreOne (0.00s) | checked_test.go:27: the validator is of version 1.11.1, and the compiler of 0.11.1
+== order: the validator takes a line of the head behind the files
+   exit 1: --- FAIL: TestDamage (0.02s) | read_test.go:163: expected *errors.Error, got <nil>, and the program true

@@ -40,7 +40,7 @@ func TestMCDCWays(t *testing.T) {
 				t.Fatalf("%d mistakes in %q", diags.Len(), src)
 			}
 			e := f.Decls[0].(*ast.GenDecl).Specs[0].(*ast.ValueSpec).Values[0]
-			leaves := mcdcLeaves(e)
+			leaves := Conditions(e)
 			index := map[ast.Expr]int{}
 			for i, c := range leaves {
 				index[c] = i

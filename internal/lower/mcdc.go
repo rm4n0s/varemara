@@ -25,19 +25,21 @@ import (
 // measured: it has a counter of the kind CoverMCDC that is never set, whose
 // text has its conditions and "-" for the ways.
 
-// mcdcLimit is the most conditions that a decision with a word has.
-const mcdcLimit = 6
+// MaxConditions is the most conditions that a decision with a word has: the coverage
+// of the conditions of a larger one is not measured.
+const MaxConditions = 6
 
-// mcdcLeaves returns the conditions of the decision e, from left to right.
-func mcdcLeaves(e ast.Expr) []ast.Expr {
+// Conditions returns the conditions of the decision e, from left to right: e alone
+// when it has no && and no ||.
+func Conditions(e ast.Expr) []ast.Expr {
 	switch x := unparen(e).(type) {
 	case *ast.BinaryExpr:
 		if x.Op == token.LAnd || x.Op == token.LOr {
-			return append(mcdcLeaves(x.X), mcdcLeaves(x.Y)...)
+			return append(Conditions(x.X), Conditions(x.Y)...)
 		}
 	case *ast.UnaryExpr:
 		if x.Op == token.Not && hasLogical(x.X) {
-			return mcdcLeaves(x.X)
+			return Conditions(x.X)
 		}
 	}
 	return []ast.Expr{e}
@@ -184,7 +186,7 @@ func (l *lowerer) mcdcCondition(e ast.Expr) (cond Expr, ok bool) {
 	if !counted {
 		return nil, false
 	}
-	leaves := mcdcLeaves(e)
+	leaves := Conditions(e)
 	if len(leaves) == 1 {
 		return nil, false
 	}
@@ -193,7 +195,7 @@ func (l *lowerer) mcdcCondition(e ast.Expr) (cond Expr, ok bool) {
 	for i, c := range leaves {
 		index[c] = i
 	}
-	if len(leaves) > mcdcLimit {
+	if len(leaves) > MaxConditions {
 		pos.Text = l.mcdcText(leaves, nil)
 		l.addCounter(pos)
 		return nil, false

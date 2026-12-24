@@ -14,8 +14,8 @@
 #
 #   go run ./cmd/varereduce -keep 'scripts/smith-differs.sh native gcc-release' main.vare
 #
-# VAREMARA names the compiler; without it the one of this tree is built, which takes a
-# moment each time.
+# VAREMARA names the compiler, with varecheck beside it; without it those of this
+# tree are built, which takes a moment each time.
 set -euo pipefail
 
 if [ $# -ne 3 ] || [ ! -r "$3" ]; then
@@ -34,7 +34,7 @@ compiler=${VAREMARA:-}
 if [ -z "$compiler" ]; then
 	need go
 	compiler=$work/varemara
-	(cd "$root" && go build -o "$compiler" ./cmd/varemara)
+	(cd "$root" && go build -o "$work/" ./cmd/varemara ./cmd/varecheck) # the validator lies beside the compiler
 fi
 
 # flags_of <way>: its flags, or the end of the script when this machine cannot build
@@ -68,7 +68,8 @@ run() {
 	local code=0
 	# shellcheck disable=SC2086 # the flags are words
 	limited -k 5 300 "$compiler" build -no-cache $1 -o "$work/$2" "$work/program/main.vare" >"$work/$2.build" 2>&1 || return 1
-	limited -k 1 10 "$work/$2" >"$work/$2.stdout" 2>"$work/$2.stderr" || code=$?
+	# shellcheck disable=SC2046,SC2086 # without an emulator there is no word
+	limited -k 1 10 $(way_runner $1) "$work/$2" >"$work/$2.stdout" 2>"$work/$2.stderr" || code=$?
 	echo "$code" >"$work/$2.exit"
 	[ "$code" -ne 124 ] && [ "$code" -ne 137 ]
 }

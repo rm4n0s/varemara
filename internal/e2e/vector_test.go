@@ -320,7 +320,7 @@ var vectorCPUs = []cpu.Features{cpu.SSSE3, cpu.SSE41, cpu.SSE42, cpu.AVX2}
 
 // TestVectorOps compares every operation on vectors, each by itself, with the
 // C backend: natively with the instructions of every processor, and with those
-// that this one has. One program does all of them, on edge values and on
+// that this one has, and for arm64 in the emulator. One program does all of them, on edge values and on
 // 1000 random ones. On a machine that the native backend writes no programs for,
 // as a Mac, it compares the C backend with itself: with the vectors of the C
 // compiler, and with a loop in the place of each operation, also as a release.
@@ -329,21 +329,21 @@ func TestVectorOps(t *testing.T) {
 	cc := testutil.AnyCC(t)
 	dir := writeVectorProgram(t)
 	compiler := testutil.BuildCompiler(t)
-	run := func(t *testing.T, flags ...string) []string {
-		got := testutil.BuildAndRun(t, compiler, dir, testutil.Variant{Name: t.Name(), Flags: flags})
+	run := func(t *testing.T, v testutil.Variant) []string {
+		got := testutil.BuildAndRun(t, compiler, dir, v)
 		if got.Exit != 0 {
 			t.Fatalf("the program ended with %d: %s", got.Exit, got.Stderr)
 		}
 		return strings.Split(string(got.Output), "\n")
 	}
-	want := run(t, "-backend", "c", "-cc", cc)
+	want := run(t, testutil.Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}})
 	if len(want) < 1000 {
 		t.Errorf("the program did %d operations, want 1000 or more", len(want))
 	}
 	for _, v := range vectorVariants(t, cc) {
 		t.Run(v.Name, func(t *testing.T) {
 			t.Parallel()
-			got := run(t, v.Flags...)
+			got := run(t, v)
 			if len(got) != len(want) {
 				t.Fatalf("%d lines, want %d", len(got), len(want))
 			}
@@ -382,6 +382,11 @@ func vectorVariants(t *testing.T, cc string) []testutil.Variant {
 			continue
 		}
 		list = append(list, testutil.Variant{Name: "native-" + f.String(), Flags: []string{"-backend", "native", "-cpu", f.String()}})
+	}
+	for _, v := range testutil.NativeCrossVariants(t) {
+		if v.Native {
+			list = append(list, v) // the same operations with NEON (SPEC §16.4)
+		}
 	}
 	return list
 }

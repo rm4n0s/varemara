@@ -1,0 +1,95 @@
+# The cases of TestDenied (internal/e2e) and of scripts/coverage-runtime.sh: what the program of this directory, or of one in it, does
+# when the system refuses it something. A case is a line "LAYERS[/PROGRAM] RULES -- ARGUMENTS": the layers of the runtime that it
+# is for (linux, libc, all), the directory of the program when it is another one, the rules and options of deny.c, and the arguments of the program, with FILE for a file that
+# is there and NOFILE for one that is not. The lines under it that begin with a tab are what the program writes, and
+# "exit N" when it does not end with 0.
+
+all -e VAREMARA_PRINT_FDX=1 -e VAREMARA_PRINT_FD -- print
+	printed
+all -e VAREMARA_PRINT_FD=2 -- print
+	printed
+all -e VAREMARA_PRINT_FD=10 -- print
+	printed
+all write:0==2=-EBADF -- write
+all write:0==2=-EBADF -- pointer
+all mmap:1>=8388608=-ENOMEM -- thread
+	started false
+all mmap:1>=8388608=-ENOMEM -- thread-package
+	no thread true
+all clone=-EAGAIN clone3=-EAGAIN -- thread
+	started false
+all mmap=-ENOMEM mremap=-ENOMEM brk=0 -- heap
+	no small block
+	no large block true true
+	a block does not grow true true true
+	no pages true
+all -- huge
+	no value false true
+	no block true true
+all mmap=-ENOMEM brk=0 -- thread-memory
+	started false
+all fchmodat2=-ENOSYS -- chmod FILE
+	chmod 0 error 0
+all fchmodat2=-ENOSYS -- chmod NOFILE
+	chmod 0 error 2
+linux fchmodat2=-ENOSYS statx=-ENOENT -- chmod FILE
+	chmod 0 error 95
+all fchmodat2=-ENOSYS statx=-EIO newfstatat=-EIO -- chmod FILE
+	chmod 0 error 5
+all fchmodat2=-ENOSYS -- chmod-link FILE
+	chmod of a link 0 error 95
+all uname=-EIO -- uname
+	the name 0 error 5
+all poll=-EINTR ppoll=-EINTR -- poll
+	ready 0 error 4
+linux poll=-5000 -- poll
+	ready -5000 error 0
+all getgroups=-EPERM -- groups
+	groups 0 error 1
+all clone=-EAGAIN clone3=-EAGAIN vfork=-EAGAIN -- spawn
+	started 0 error 11
+all wait4@1=-EINTR -- spawn-gone
+	started 0 error 2
+libc mmap=-ENOMEM brk=0 -- spawn-dry
+	started 0 error 12
+libc mmap=-ENOMEM brk=0 -- wait-dry
+	panic: out of memory: no table for the threads that wait
+	route: main->init.func17
+	exit 2
+all pipe2=-EMFILE -- pipe-none
+	pipe 0 error 24
+all -- pipe
+	written 0 error 32
+all -b 13 -- pipe
+	written 0 error 32
+all rt_sigaction:0==28=-EINVAL -- signal
+	enabled 0 error 22
+all rt_sigaction=-EINVAL -- signal-init
+	ignored false
+all eventfd2=-EMFILE -- signal-open
+	open 0 error 24
+all process_vm_readv=-EPERM -- profile
+	profile -5 error 0
+all rt_sigaction:0==27=-EINVAL -- profile
+	profile 22 error 0
+all setitimer=-EINVAL -- profile
+	profile 22 error 0
+all -- sleep
+	slept true
+all nanosleep=-EINVAL clock_nanosleep=-EINVAL -- sleep-refused
+	slept false
+all !getrandom@1=-EINVAL -- random
+	random 16 error 0
+all !getrandom=-ENOSYS -- random
+	random 0 error 38
+linux getcwd=-5000 -- cwd
+	directory 0 error 2
+linux getcwd=0 -- cwd
+	directory 0 error 2
+all getcwd=-ENOENT -- cwd
+	directory 0 error 2
+all write:0==2=-EBADF -e VAREMARA_TEST_STACK=20000x -- write
+all write:0==2=-EBADF -e VAREMARA_TEST_STACK=0 -- write
+all/sealed clone=-EAGAIN clone3=-EAGAIN -- run
+	started false
+	goes on

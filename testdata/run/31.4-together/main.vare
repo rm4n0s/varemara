@@ -1,0 +1,36 @@
+// Threads that panic at the same moment in a program without a handler of its own
+// (SPEC §22.10): one of them writes its two lines, whole, and the others wait until the
+// program has ended.
+//
+// covers: VR-2052 VR-3234
+package main
+
+import (
+	"sync/atomic"
+	"thread"
+)
+
+const threads = 6
+
+var ready uint32
+
+func work() cant {
+	atomic.AddUint32(&ready, 1)
+	for atomic.LoadUint32(&ready) < threads {
+	}
+	panic("all of them at once")
+}
+
+func start() cant {
+	for range threads - 1 {
+		t := try thread.Start(work)
+		t.Detach()
+	}
+	t := try thread.Start(work)
+	fail t.Join()
+}
+
+func main() {
+	err := start()
+	println(err == nil)
+}

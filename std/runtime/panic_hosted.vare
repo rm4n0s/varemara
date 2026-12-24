@@ -1,0 +1,24 @@
+package runtime
+
+// defaultHandler is the panic handler of a program that has none of its own: it writes
+// the two lines of SPEC §7 to the standard error output, and ends the program with the
+// exit code 2. A text that is longer than the buffer is written in parts.
+//
+// vet:borrow p
+func defaultHandler(p *Panic) {
+	var text [1024]byte
+	w := panicWriter{buf: text[:], fd: stderr}
+	p.writeText(&w)
+	w.flush()
+	osExitNow(panicExit)
+}
+
+// panicAgain is what a panic does while another one runs (SPEC §22.10). With a handler
+// of its own the program ends, and nothing is written. Without one a panic of another
+// thread waits, and the first one ends the program when its text is written.
+func panicAgain() {
+	if hasHandler() || currentContext() == &panicContext {
+		osExitNow(panicExit)
+	}
+	osYield()
+}

@@ -268,6 +268,7 @@ type ClientConn struct {
 	goAway           goAwayInfo               // if present, the GoAwayFrame we received (a copy: the frame is the Framer's)
 	goAwayDebug      string                   // goAway frame's debug data, retained as a string (owned)
 	streams          map[uint32]*clientStream // client-initiated
+	bodies           *clientStream            // the streams whose request body unlockAndCloseBodies closes; each is held
 	streamsReserved  int                      // incr by ReserveNewRequest; decr on RoundTrip
 	nextStreamID     uint32
 	pendingRequests  int                   // requests blocked and waiting to be sent because len(streams) == maxConcurrentStreams
@@ -331,6 +332,7 @@ type ClientConn struct {
 	liveStreams    int  // the clientStreams that are not freed: running, or with a response body open
 	external       bool // made by NewClientConn: the NetHTTPClientConn is not freed yet
 	inPool         bool // in the pool of the Transport (the pool's mu guards it)
+	pins           int  // who uses the connection without a stream: a response for its TLS, RoundTripOpt behind a request that failed
 
 	// The threads that the connection started besides its reader, and that are not joined.
 	bgs bgSet
@@ -421,10 +423,11 @@ type clientStream struct {
 	readErr     error   // sticky read error; owned by transportResponseBody.Read (and owned by the stream)
 
 	reqBody              io.ReadCloser
-	reqBodyContentLength int64  // -1 means unknown
-	reqBodyClosing       bool   // Go's reqBodyClosed is non-nil: guarded by cc.mu; set on Close
-	reqBodyClosedDone    bool   // ... and closed when done
-	reqTrailer           Header // req.Trailer: the caller's, read between enterRequest and leaveRequest
+	reqBodyContentLength int64         // -1 means unknown
+	reqBodyClosing       bool          // Go's reqBodyClosed is non-nil: guarded by cc.mu; set on Close
+	reqBodyClosedDone    bool          // ... and closed when done
+	nextBody             *clientStream // the next one of cc.bodies, guarded by cc.mu
+	reqTrailer           Header        // req.Trailer: the caller's, read between enterRequest and leaveRequest
 	hasReqTrailer        bool
 	inRequest            int  // how many threads are in the request of the caller (enterRequest): guarded by cc.mu
 	requestLeft          bool // the request is the caller's again (cancelRequest): guarded by cc.mu
@@ -466,13 +469,15 @@ func (cs *clientStream) got1xx(code int, header textproto.MIMEHeader) (called bo
 }
 
 func (cs *clientStream) abortStream(err error) {
-	cs.cc.mu.Lock()
-	defer cs.cc.mu.Unlock()
+	cc := cs.cc
+	cc.mu.Lock()
 	cs.abortStreamLocked(err)
+	cc.unlockAndCloseBodies()
 }
 
 // abortStreamLocked aborts the stream: the first error counts (it is cloned: err
-// is lent). cs.cc.mu is held.
+// is lent). cs.cc.mu is held, and the caller lets go of it with
+// unlockAndCloseBodies.
 func (cs *clientStream) abortStreamLocked(err error) {
 	if !cs.abort {
 		cs.abort = true
@@ -488,15 +493,17 @@ func (cs *clientStream) abortStreamLocked(err error) {
 func (cs *clientStream) abortRequestBodyWrite() {
 	cc := cs.cc
 	cc.mu.Lock()
-	defer cc.mu.Unlock()
 	if cs.reqBody != nil && !cs.reqBodyClosing {
 		cs.closeReqBodyLocked()
 		cc.broadcast()
 	}
+	cc.unlockAndCloseBodies()
 }
 
 // closeReqBodyLocked closes the request body on a thread of its own: Close can
-// block, and cc.mu is held. cs.cc.mu is held.
+// block, and cc.mu is held. When there is no thread to be had, the stream goes on
+// the list of the bodies that unlockAndCloseBodies closes: the lock stays held, as
+// in Go, for a caller that goes through the streams.
 func (cs *clientStream) closeReqBodyLocked() {
 	if cs.reqBodyClosing {
 		return
@@ -504,11 +511,23 @@ func (cs *clientStream) closeReqBodyLocked() {
 	cs.reqBodyClosing = true
 	cs.cc.holdLocked(cs) // the thread uses cs
 	if !cs.cc.startCloseReqBody(cs) {
-		// No thread to be had: close here, without the lock.
-		cs.cc.mu.Unlock()
+		cs.nextBody = cs.cc.bodies
+		cs.cc.bodies = cs
+	}
+}
+
+// unlockAndCloseBodies lets go of cc.mu, which is held, and closes the request
+// bodies that closeReqBodyLocked had no thread for. Whoever aborts a stream under
+// the lock lets go of the lock with it.
+func (cc *ClientConn) unlockAndCloseBodies() {
+	cs := cc.bodies
+	cc.bodies = nil
+	cc.mu.Unlock()
+	for cs != nil {
+		next := cs.nextBody
 		cs.reqBodyClose()
-		cs.cc.mu.Lock()
-		cs.cc.unholdLocked(cs)
+		cs.unhold() // the hold of closeReqBodyLocked
+		cs = next
 	}
 }
 
@@ -614,6 +633,9 @@ func (t *Transport) RoundTripOpt(req *ClientRequest, opt RoundTripOpt) *ClientRe
 			t.vlogf("http2: Transport failed to get client conn for %s: %v", addr, err.Message)
 			fail err
 		}
+		// GetClientConn has pinned it: the request that fails lets go of it, and it is
+		// used below.
+		defer cc.unpin() //vare:vet-ignore deferblock the pin is for this pass of the loop
 		reused := !atomic.CompareAndSwapUint32(&cc.atomicReused, 0, 1)
 		traceGotConn(req, cc, reused)
 		res, err := cc.RoundTrip(req)
@@ -843,12 +865,13 @@ func (t *Transport) expectContinueTimeout() time.Duration {
 func (t *Transport) NewClientConn(c net.Conn, internalStateHook func()) NetHTTPClientConn cant {
 	t.reap()
 	cc := try t.newClientConn(c, t.disableKeepAlives(), internalStateHook)
-	cc.external = true
 
 	// RoundTrip should block when the conn is at its concurrency limit,
 	// not return an error. Setting strictMaxConcurrentStreams enables this.
 	cc.mu.Lock()
 	cc.strictMaxConcurrentStreams = true
+	cc.external = true
+	cc.pins-- // newClientConn's: external holds it now
 	cc.mu.Unlock()
 
 	return NetHTTPClientConn{cc}
@@ -857,6 +880,10 @@ func (t *Transport) NewClientConn(c net.Conn, internalStateHook func()) NetHTTPC
 // newClientConn makes the connection and starts its reader: from then on cc owns c,
 // and gives it back (closed, and freed) when it is given back itself. When it
 // fails c stays the caller's, closed.
+//
+// The connection is pinned: another thread may look for connections to give back as
+// soon as the Transport has it, and the server may have closed it by then. The caller
+// ends the pin when something else keeps the connection.
 //
 // vet:result 1 own
 func (t *Transport) newClientConn(c net.Conn, singleUse bool, internalStateHook func()) *ClientConn cant {
@@ -874,6 +901,7 @@ func (t *Transport) newClientConn(c net.Conn, singleUse bool, internalStateHook 
 	cc.peerMaxHeaderListSize = 0xffffffffffffffff // "infinite", per spec. Use 2^64-1 instead.
 	cc.streams = make(map[uint32]*clientStream, a)
 	cc.singleUse = singleUse
+	cc.pins = 1 // the caller's
 	cc.wantSettingsAck = true
 	cc.readIdleTimeout = conf.SendPingTimeout
 	cc.pingTimeout = conf.PingTimeout
@@ -1325,7 +1353,7 @@ func (cc *ClientConn) closeForError(err error) {
 		cs.abortStreamLocked(err)
 	}
 	cc.broadcast()
-	cc.mu.Unlock()
+	cc.unlockAndCloseBodies()
 	cc.closeConn()
 }
 
@@ -1533,16 +1561,6 @@ func (cc *ClientConn) holdLocked(cs *clientStream) {
 	cs.holds++
 }
 
-// unholdLocked lets go of cs (cc.mu is held); it must not be the last hold.
-//
-// vet:borrow cs
-func (cc *ClientConn) unholdLocked(cs *clientStream) {
-	cs.holds--
-	if cs.holds == 0 {
-		panic("http2: a stream was given back with the lock held")
-	}
-}
-
 // unhold lets go of cs; the one that lets go last gives it back.
 func (cs *clientStream) unhold() {
 	cc := cs.cc
@@ -1741,6 +1759,8 @@ func (cs *clientStream) handleResponseHeaders(req *ClientRequest) *ClientRespons
 		cs.abortRequestBodyWrite()
 	}
 	res.TLS = cc.tlsState
+	cc.pin()
+	res.conn = cc
 	missing, isMissing := res.Body.(*endedBody) // a body that fails: the response had no data
 	if res.Body == NoBody || isMissing {
 		if actualContentLength(req) == 0 {
@@ -2815,7 +2835,7 @@ func (rl *clientConnReadLoop) cleanup(readerErr error) {
 	}
 	cc.readerDone = true
 	cc.broadcast()
-	cc.mu.Unlock()
+	cc.unlockAndCloseBodies()
 	cc.closeConn()
 }
 
@@ -3594,7 +3614,7 @@ func (rl *clientConnReadLoop) processGoAway(f *GoAwayFrame) cant {
 	}
 
 	cc.mu.Lock()
-	defer cc.mu.Unlock()
+	defer cc.unlockAndCloseBodies()
 
 	old := cc.goAway
 	cc.goAway = goAwayInfo{present: true, lastStreamID: f.LastStreamID, errCode: f.ErrCode}
@@ -3721,7 +3741,7 @@ func (rl *clientConnReadLoop) processSettingsNoWrite(f *SettingsFrame) cant {
 func (rl *clientConnReadLoop) processWindowUpdate(f *WindowUpdateFrame) cant {
 	cc := rl.cc
 	cc.mu.Lock()
-	defer cc.mu.Unlock()
+	defer cc.unlockAndCloseBodies()
 	if f.StreamID == 0 {
 		if !cc.flow.add(int32(f.Increment)) {
 			try connError(ErrCodeFlowControl)
@@ -4293,6 +4313,21 @@ func (cc *ClientConn) destroy() {
 	free(cc, a)
 }
 
+// pin keeps the connection from being given back until unpin. The caller has a
+// reservation or a stream of it, or a pin, or p.mu of the pool that has it.
+func (cc *ClientConn) pin() {
+	cc.mu.Lock()
+	cc.pins++
+	cc.mu.Unlock()
+}
+
+// unpin ends what pin began: the connection may be gone when it returns.
+func (cc *ClientConn) unpin() {
+	cc.mu.Lock()
+	cc.pins--
+	cc.mu.Unlock()
+}
+
 // reapable reports whether the connection can be given back (Transport.reap).
 func (cc *ClientConn) reapable() bool {
 	if atomic.LoadUint32(&cc.readerExited) == 0 {
@@ -4301,5 +4336,5 @@ func (cc *ClientConn) reapable() bool {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
 	return cc.closed && cc.liveStreams == 0 && len(cc.streams) == 0 && cc.streamsReserved == 0 &&
-		cc.pendingRequests == 0 && !cc.external && !cc.inPool
+		cc.pendingRequests == 0 && cc.pins == 0 && !cc.external && !cc.inPool
 }

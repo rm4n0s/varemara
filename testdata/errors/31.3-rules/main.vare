@@ -1,0 +1,132 @@
+// SP-6, SP-7, SP-8 and SP-11 of the safety profile (SPEC §22.8): no error is dropped,
+// unsafe is imported where vare.mod says so, a decision has at most six conditions, and
+// nothing is called through reflect.
+//
+// covers: VR-1958 VR-2019 VR-2020 VR-2021 VR-2024 VR-2225 VR-3219 VR-3220 VR-3221 VR-3222 VR-3223 VR-3227
+package main
+
+import (
+	"example.org/rules/port"
+	"example.org/rules/reg"
+	"example.org/rules/sensor"
+	"math" // it imports unsafe, and is one of the list of the library
+	"reflect"
+	"runtime"
+)
+
+// The values of the variables of a package run too.
+var first, _ = sensor.Read(0) // ERROR "profile safety (SP-6): the error of sensor.Read is dropped"
+
+type meter struct {
+	last int
+}
+
+func (m *meter) check() cant Negative {
+	if m.last < 0 {
+		fail Negative("no")
+	}
+}
+
+func (m *meter) each(n int) {
+	m.last = n
+	_ = m.check() // ERROR "the error of m.check is dropped"
+}
+
+type source interface {
+	Next() int cant
+}
+
+func read(s source) int {
+	n, _ := s.Next()   // ERROR "the error of s.Next is dropped"
+	n, _ = (s.Next())  // ERROR "the error of s.Next is dropped"
+	_, err := s.Next() // a value that nothing needs is no error
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+type fixed int
+
+func (f fixed) Next() int cant Zero {
+	if f == 0 {
+		fail Zero("no")
+	}
+	return int(f)
+}
+
+func check() cant { try sensor.Check(1) }
+
+func main() {
+	context.allocator = nil
+	m := &meter{}
+	m.each(first)
+	println(read(fixed(2)))
+	var _, err = 1, check()
+	a, _ := 2, check() // ERROR "the error of check is dropped"
+	println(err == nil, a, port.Size(), reg.Size(), math.Sqrt(4))
+	func() {
+		_ = check() // ERROR "the error of check is dropped"
+	}()
+	decide(true, false)
+	call(nothing)
+}
+
+func decide(p, q bool) {
+	if p && q && p && q && p && q {
+		println("six")
+	}
+	if p && q && p || (q && p && !(q || p)) { // ERROR "profile safety (SP-8): a decision of 7 conditions: its coverage is measured up to 6"
+		println("seven")
+	}
+	for p && q && p && q && p && q && p { // ERROR "a decision of 7 conditions"
+		println("a loop")
+	}
+	all := p || q || p || q || p || q || p || q // ERROR "a decision of 8 conditions"
+	println(all)
+	// A condition may have a decision of its own: neither of the two is too large.
+	if p && q && one(p || q || p || q) && p && q {
+		println("two decisions")
+	}
+	if one(p || q || p || q || p || q || p) && p { // ERROR "a decision of 7 conditions"
+		println("the inner one")
+	}
+	// The conditions stay one by one in a switch.
+	switch {
+	case p && q, q && p, p, q, !p, !q, p || q:
+		println("a switch")
+	}
+}
+
+func one(p bool) bool { return p }
+
+func nothing() {}
+
+func call(f func()) {
+	v := reflect.ValueOf(f)
+	r, err := v.Call(nil) // ERROR "profile safety (SP-11): call through reflect: the compiler cannot know what is called"
+	println(len(r), err == nil)
+	_, err = v.CallSlice(nil) // ERROR "call through reflect: the compiler cannot know what is called"
+	later := v.Call           // ERROR "call through reflect: the compiler cannot know what is called"
+	r, err = later(nil, nil)
+	println(len(r), err == nil, v.Kind() == reflect.Func)
+}
+
+// Nothing calls this one: it is no part of the program.
+func unused(p bool) {
+	_ = check()
+	if p && p && p && p && p && p && p {
+		println("unused")
+	}
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

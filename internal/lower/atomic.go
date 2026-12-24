@@ -99,6 +99,9 @@ func (l *lowerer) writeAtomic(fn *Func, op AtomicOp, on Type, args int) {
 	}
 	fn.Locals = nil
 	fn.Body = []Stmt{s}
+	if l.opts.NilChecks {
+		fn.Body = []Stmt{&NilCheck{At: fn.Pos, Ptr: s.Addr}, s}
+	}
 	if result == nil {
 		fn.Body = append(fn.Body, &Return{At: fn.Pos})
 		return

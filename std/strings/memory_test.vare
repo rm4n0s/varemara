@@ -271,3 +271,27 @@ func TestConversions(t *testing.T) {
 		Free(got)
 	}
 }
+
+// TestMemoryOfNothing calls the functions that take a block before they know
+// that nothing is left: the result is the empty string, which is no block, so
+// the function gives the block back itself.
+func TestMemoryOfNothing(t *testing.T) {
+	drop := func(rune) rune { return -1 }
+	tests := []struct {
+		name string
+		f    func(a mem.Allocator) string
+	}{
+		{"Map", func(a mem.Allocator) string { return Map(drop, "abc", a) }},
+		{"Map beyond ASCII", func(a mem.Allocator) string { return Map(drop, "λ\xff", a) }},
+		{"ToValidUTF8", func(a mem.Allocator) string { return ToValidUTF8("\xff", "", a) }},
+		{"ToValidUTF8 of many", func(a mem.Allocator) string { return ToValidUTF8(Repeat("\xc3", 300, context.temp), "", a) }},
+		{"Replace", func(a mem.Allocator) string { return Replace("aaa", "a", "", -1, a) }},
+		{"Join", func(a mem.Allocator) string { return Join([]string{"", ""}, "", a) }},
+	}
+	for _, tt := range tests {
+		// The allocator of the test reports a block that stays.
+		if got := tt.f(context.allocator); got != "" {
+			t.Errorf("%s = %q; want the empty string", tt.name, got)
+		}
+	}
+}

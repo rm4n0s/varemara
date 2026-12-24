@@ -1,0 +1,53 @@
+// SP-3 of the safety profile (SPEC §22.8): a function without a body that the program
+// calls says how much stack it uses, one that the runtime asks for too, unless the
+// program supplies it in the language.
+//
+// covers: VR-2016 VR-3245
+package main // ERROR "profile safety (SP-3): vr_os_mutex_unlock has no body and no //vare:stack"
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	stop()
+}
+
+//vare:extern
+//vare:noreturn
+//vare:stack 0
+func stop()
+
+//vare:extern adc_read
+func read(channel int32) int32 // ERROR "profile safety (SP-3): read has no body and no //vare:stack"
+
+//vare:extern adc_start
+//vare:stack 128
+func begin(channel int32)
+
+// Nothing calls this one.
+//
+//vare:extern
+func unused()
+
+//vare:extern vr_os_mutex_lock
+//vare:stack 32
+func lock(m *uint32)
+
+//vare:export vr_os_yield
+func yield() {}
+
+var word [16]byte
+
+//vare:export
+//vare:startup
+func kmain() int32 {
+	runtime.SealStart()
+	begin(1)
+	runtime.Yield()
+	runtime.MutexLock(unsafe.Pointer(&word[0]))
+	runtime.MutexUnlock(unsafe.Pointer(&word[0]))
+	return read(1)
+}

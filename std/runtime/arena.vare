@@ -62,7 +62,8 @@ func (c *arenaChunk) show(from, to uintptr) {
 
 // NewArena returns a new arena that takes chunks of at least chunkSize
 // bytes from backing. Allocates: Destroy gives everything back. It
-// returns nil when backing has no memory for the arena itself.
+// returns nil when backing has no memory for the arena itself. For a program with
+// the safety profile see [Arena.Init].
 //
 // vet:result 1 own
 func NewArena(chunkSize uintptr, backing Allocator) *Arena {
@@ -79,9 +80,20 @@ func NewArena(chunkSize uintptr, backing Allocator) *Arena {
 }
 
 // Init makes a an empty arena over backing, for an Arena that is a
-// variable of the program and not a block of an allocator.
+// variable of the program and not a block of an allocator. It takes its first
+// chunk at its first block, but in a program with the safety profile (SPEC §22.8)
+// now: an arena that is made while the program starts has its memory then. There
+// a further chunk comes from the heap or the pages of the system alone, which
+// refuse it when the start is over; an arena over another allocator has its first
+// chunk and no other, so the calls of an allocator that works over allocators
+// have an end.
 func (a *Arena) Init(chunkSize uintptr, backing Allocator) {
 	*a = Arena{backing: backing, chunkSize: chunkSize}
+	if SealBuild() {
+		if backing != nil && chunkSize <= maxAlloc-arenaChunkHeader {
+			a.add((*arenaChunk)(backing.Alloc(arenaChunkHeader+chunkSize, 16)), chunkSize)
+		}
+	}
 }
 
 // Allocator returns the arena as an allocator.
@@ -120,19 +132,34 @@ func (a *Arena) Alloc(size, align uintptr) unsafe.Pointer {
 	if a.backing == nil {
 		return nil
 	}
-	room := a.chunkSize
-	if need := size + align; need > room {
-		if need < size {
-			return nil
-		}
-		room = need
-	}
-	if room > maxAlloc-arenaChunkHeader {
+	if size > maxAlloc-arenaChunkHeader-align || a.chunkSize > maxAlloc-arenaChunkHeader {
 		return nil
 	}
-	c := (*arenaChunk)(a.backing.Alloc(arenaChunkHeader+room, 16))
+	room := max(a.chunkSize, size+align)
+	c := (*arenaChunk)(a.more(arenaChunkHeader + room))
 	if c == nil {
 		return nil
+	}
+	a.add(c, room)
+	p := c.take(size, align)
+	a.last = p
+	return p
+}
+
+// more returns the memory of a further chunk, of size bytes.
+func (a *Arena) more(size uintptr) unsafe.Pointer {
+	if SealBuild() {
+		return SystemAlloc(a.backing, size, 16)
+	} else {
+		return a.backing.Alloc(size, 16)
+	}
+}
+
+// add makes c, which has room bytes behind its header, the chunk in use. Without
+// memory, when c is nil, it does nothing.
+func (a *Arena) add(c *arenaChunk, room uintptr) {
+	if c == nil {
+		return
 	}
 	c.size = room
 	if asanOn {
@@ -144,9 +171,6 @@ func (a *Arena) Alloc(size, align uintptr) unsafe.Pointer {
 		a.current.next = c // the chunk in use is always the last one
 	}
 	a.current = c
-	p := c.take(size, align)
-	a.last = p
-	return p
 }
 
 // Free does nothing: an arena gives its blocks back together.

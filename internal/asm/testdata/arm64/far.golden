@@ -1,0 +1,7 @@
+arm64/far.s:5:1: a jump to near.a does not reach it: it is too far away, or stands at no multiple of 4
+arm64/far.s:7:1: a jump to near.b does not reach it: it is too far away, or stands at no multiple of 4
+arm64/far.s:7:5: tbz: the instruction does not reach the label: it is too far away, or stands at no multiple of 4
+arm64/far.s:10:1: a jump to near.c does not reach it: it is too far away, or stands at no multiple of 4
+arm64/far.s:10:5: cbz: the instruction does not reach the label: it is too far away, or stands at no multiple of 4
+arm64/far.s:11:2: b.ne: the instruction does not reach the label: it is too far away, or stands at no multiple of 4
+arm64/far.s:13:2: ldr: the instruction does not reach the label: it is too far away, or stands at no multiple of 4

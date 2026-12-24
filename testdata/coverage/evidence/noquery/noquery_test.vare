@@ -1,0 +1,9 @@
+package noquery
+
+import "testing"
+
+func TestSeen(t *testing.T) {
+	if !Seen() {
+		t.Error("no leaf")
+	}
+}

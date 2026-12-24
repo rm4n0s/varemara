@@ -18,7 +18,25 @@ import (
 )
 
 // readDirOfRoot is File.ReadDir for a File that a Root opened: root_dir.vare.
-var readDirOfRoot func(f *File, n int, a mem.Allocator) ([]DirEntry, int)
+// Beside the list it returns the error number of a failure, and the path of the
+// entry that the system would not tell about, in memory of context.allocator
+// that the caller frees: "" when the directory itself could not be read.
+var readDirOfRoot func(f *File, n int, a mem.Allocator) (list []DirEntry, errno int, entry string)
+
+// isEntry reports whether what the system read from a directory is one of its
+// entries: "." and ".." are none. One whose file has the number 0 is an entry,
+// as in Go on Linux: some file systems (old XFS, FUSE) give a file that number.
+func isEntry(d runtime.Dirent) bool { return d.Name != "." && d.Name != ".." }
+
+// entryPath returns the path of an entry of the directory f, for the error of
+// an entry that the system would not tell about.
+//
+// vet:borrow f
+// vet:borrow name
+// vet:result 1 own
+func entryPath(f *File, name string) string {
+	return strings.Concat(context.allocator, f.name, "/", name)
+}
 
 // entryInfo is what an entry of [File.ReadDir] returns for Info: what the
 // system says of the file now, with the name of the entry. It joins the two
@@ -88,7 +106,11 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 		// A directory that a Root opened is read by the code of the Root, which
 		// a program without a Root does not carry (readDirOfRoot is set when the
 		// first Root opens a file).
-		list, e := readDirOfRoot(f, n, a)
+		list, e, entry := readDirOfRoot(f, n, a)
+		defer strings.Free(entry)
+		if entry != "" {
+			fail Failed("system error", op: "fstatat", path: entry, errno: e, text: errnoText(e))
+		}
 		if e != 0 {
 			fail Failed("system error", op: "readdirent", path: f.name, errno: e, text: errnoText(e))
 		}
@@ -118,10 +140,7 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 		for at := 0; at < m; {
 			d, next := runtime.DirentAt(buf[:m], at)
 			at = next
-			// When removing a directory entry, some systems set
-			// the ino to zero: such an entry is skipped, and so are
-			// "." and "..".
-			if d.Ino == 0 || d.Name == "." || d.Name == ".." {
+			if !isEntry(d) {
 				continue
 			}
 			typ, known := direntType(d.Type)
@@ -129,8 +148,14 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 				// The file system does not say: ask about the file. One
 				// that is gone since the directory was read is skipped.
 				var st runtime.FileStat
-				if !f.statEntry(d.Name, &st) {
+				e := f.lstatat(d.Name, &st)
+				if e == runtime.ENOENT {
 					continue
+				}
+				if e != 0 {
+					entry := entryPath(f, d.Name)
+					defer strings.Free(entry)
+					fail Failed("system error", op: "fstatat", path: entry, errno: e, text: errnoText(e))
 				}
 				typ = fileMode(st.Mode).Type()
 			}
@@ -182,24 +207,6 @@ func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry ca
 	}
 	grow Listed(name: f.name, entries: len(entries))
 	return entries
-}
-
-// statEntry asks the system about the entry name of the directory f,
-// without following a link, and reports whether the file is there.
-//
-// vet:borrow name
-// vet:borrow st
-func (f *File) statEntry(name string, st *runtime.FileStat) bool {
-	var buf pathBuf
-	if len(f.name)+1+len(name) >= pathMax {
-		return false
-	}
-	n := copy(buf[:], bytesOf(f.name))
-	buf[n] = '/'
-	n++
-	n += copy(buf[n:], bytesOf(name))
-	buf[n] = 0
-	return runtime.FileStatAt(&buf[0], false, st) == 0
 }
 
 // ReadDir reads the named directory,

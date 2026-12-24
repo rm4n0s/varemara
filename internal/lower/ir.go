@@ -5,6 +5,26 @@ import (
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
+// Origin is what the validator has to know of a build besides its files
+// (LOWERED.md). The backends do not read it.
+type Origin struct {
+	Target string // what the program runs on, as -target names it
+	Entry  string // the name of -entry, or ""
+	Base   uint64 // the address of -base, or 0
+
+	// Sanitizer is SanitizeAddress for a build with -sanitize, SanitizeThread
+	// for one with -sanitize-threads, or "".
+	Sanitizer string
+
+	Files []string // the assembly files and the C files that are a part of the program
+}
+
+// The sanitizers that a build through C can have, as the lowered form names them.
+const (
+	SanitizeAddress = "address"
+	SanitizeThread  = "thread"
+)
+
 // A Program is a whole program in the lowered form: the plain operations
 // that are left when everything special to Varemara is written out (SPEC
 // §16.2). Both backends read it and nothing else.
@@ -13,16 +33,26 @@ type Program struct {
 	Globals []*Global // the variables of the packages and the constant values with an address
 	Funcs   []*Func   // every function that the start of the program reaches (SPEC §16.5), in the order of the source; of a piece without a start, every function
 	Data    []*Data   // constant bytes, each content once
+	Origin  Origin    // the build that the program is of, for the validator (SPEC §22.5)
 	Inits   []*Func   // what the start calls, in this order: for each package the function that gives its variables their values, then its functions init
 
 	// Start is the function rt0 of the runtime, which the entry of the
 	// program calls with a zero context, the number of arguments and
-	// their address; it never returns. Check is the function of the
+	// their address; it never returns. For a library (Options.Library) it is
+	// libraryStart, which returns. Check is the function of the
 	// runtime that a Panic calls, with the context, the kind and three
 	// ints, the Args and zeros. Both are nil in a program without the
 	// package runtime: a piece of one, in a test.
 	Start *Func
 	Check *Func
+
+	// Handler is the panic handler of the program (SPEC §22.10), its function
+	// with //vare:panic, or nil: the runtime calls it (handler.go).
+	Handler *Func
+
+	// Allocator is, with Options.Links, what the keys of the calls of a method of a
+	// mem.Allocator start with (CallStmt.Through): "<Allocator>.Alloc".
+	Allocator string
 
 	// Thread is the function threadMain of the runtime, which a new
 	// thread starts in: the layer to the system calls it there with a
@@ -62,6 +92,10 @@ type Program struct {
 	// Renamed is what Options.ShortNames changed, in the order of the
 	// symbols that it changed.
 	Renamed []Renamed
+
+	// Values has, with Options.Links and by the keys of CallStmt.Through, the
+	// functions that such a call can reach (links.go).
+	Values map[string][]*Func
 }
 
 // The values of CallStmt.Site (SPEC §27.2). A number above SiteUnavailable
@@ -114,6 +148,8 @@ type Func struct {
 	CPU      cpu.Features // //vare:cpu (SPEC §5.4): the instructions that the function may use besides those of every processor
 	OwnCtx   *Local       // with Export: the variable that holds the pointer to that context
 	Pos      source.Pos   // the position of its name
+	Stub     bool         // the lowering wrote it around another function, whose name it has: for an Itab, or for a function as a value
+	Outer    *Func        // with Options.Links, for the function of a function literal: the function that it is written in
 }
 
 // Context returns the variable that holds the pointer to the context of the
@@ -220,12 +256,17 @@ type Assign struct {
 // 55.2, site.go): it writes the number into the word of the frame of the
 // function before the call and NoSite after it, so a backend writes those
 // statements as it writes any other and does nothing with this field.
+//
+// Through is "", or with Options.Links, for a call that is not one of a
+// function by its name, the key of the functions that it can reach
+// (Program.Values, links.go). No backend reads it.
 type CallStmt struct {
-	At   source.Pos
-	Dst  Place
-	Fn   Expr
-	Args []Expr
-	Site int
+	At      source.Pos
+	Dst     Place
+	Fn      Expr
+	Args    []Expr
+	Site    int
+	Through string
 }
 
 // If runs Then when Cond is true, and Else otherwise.
@@ -237,10 +278,16 @@ type If struct {
 }
 
 // Loop runs Body again and again, until a Break with its label.
+//
+// Limit is the most times that Body runs each time that the loop is entered, when Limited
+// is set (looplimit.go). It is no part of what the program does, and the dump and the file
+// of a program leave it out.
 type Loop struct {
-	At    source.Pos
-	Label *Label
-	Body  []Stmt
+	At      source.Pos
+	Label   *Label
+	Body    []Stmt
+	Limit   int64
+	Limited bool
 }
 
 // Block runs Stmts once. A Break with its label goes on after the block.
@@ -267,7 +314,22 @@ type Panic struct {
 	At   source.Pos
 	Kind PanicKind
 	Args []Expr // what the message shows: for IndexOutOfRange the index and the length
+
+	Place int // in a program with a panic handler the number of its line in the table of the runtime, from 1 (handler.go); else 0
 }
+
+// NilCheck ends the program, as the Panic of the kind NilPointer does, when the
+// pointer Ptr is nil. It is only in a program that is lowered with
+// Options.NilChecks (nilcheck.go).
+type NilCheck struct {
+	At  source.Pos
+	Ptr Expr // a variable, a field of one or a constant
+
+	Place int // that of the Panic
+}
+
+// Panic returns what the check does when the pointer is nil.
+func (s *NilCheck) Panic() *Panic { return &Panic{At: s.At, Kind: NilPointer, Place: s.Place} }
 
 // Atomic is one operation on the value that Addr points to, an integer
 // or a pointer, which no other thread sees half done and which every
@@ -321,6 +383,9 @@ func (op AtomicOp) String() string {
 func (s *Atomic) Pos() source.Pos { return s.At }
 
 // Pos returns the position in the source that the statement comes from.
+func (s *NilCheck) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
 func (s *Assign) Pos() source.Pos { return s.At }
 
 // Pos returns the position in the source that the statement comes from.
@@ -353,6 +418,7 @@ func (*Break) stmt()    {}
 func (*Return) stmt()   {}
 func (*Panic) stmt()    {}
 func (*Atomic) stmt()   {}
+func (*NilCheck) stmt() {}
 
 // A PanicKind says which mistake of the program a Panic reports.
 type PanicKind int
@@ -369,6 +435,7 @@ const (
 	StringSliceOutOfRange                      // the bounds of a slice expression of a string; Args: low, high, the length
 	UintOutOfRange                             // an index whose type is unsigned and that is above the largest int; Args: the index, the length
 	MaxOutOfRange                              // the third bound of a slice expression; Args: high, the third bound, the capacity
+	NilPointer                                 // a pointer that is nil is followed; in a program with Options.NilChecks alone
 )
 
 var panicNames = [...]string{
@@ -383,6 +450,7 @@ var panicNames = [...]string{
 	StringSliceOutOfRange: "StringSliceOutOfRange",
 	UintOutOfRange:        "UintOutOfRange",
 	MaxOutOfRange:         "MaxOutOfRange",
+	NilPointer:            "NilPointer",
 }
 
 // String returns the name of the kind.

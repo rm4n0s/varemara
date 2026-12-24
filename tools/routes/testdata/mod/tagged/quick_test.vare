@@ -1,0 +1,11 @@
+//vare:build quick
+
+package tagged
+
+import "testing"
+
+func check(t *testing.T, err error) {
+	if err == nil || !err.HasRoute(Open->open.NotQuick) {
+		t.Errorf("an empty name: %v", err)
+	}
+}

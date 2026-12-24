@@ -12,14 +12,6 @@ import (
 // integer does. Every operation is the one of IEEE 754 on its type, rounded
 // by itself (SPEC §7.1): the instructions of SSE2 are just that.
 
-// floatBits returns the bits of a float constant in memory.
-func floatBits(c *lower.Const) int64 {
-	if width(c.Typ) == W32 {
-		return int64(math.Float32bits(float32(c.Float)))
-	}
-	return int64(math.Float64bits(c.Float))
-}
-
 // simpleFloat reports whether simpleFloatTo can work the float out.
 func (g *Gen) simpleFloat(e lower.Expr) bool {
 	switch e := e.(type) {

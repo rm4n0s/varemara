@@ -1,13 +1,24 @@
 package types
 
+import "github.com/rm4n0s/varemara/internal/source"
+
 // WordSize is the size of a pointer in bytes on the targets of this
 // version (SPEC P25).
 const WordSize = 8
 
+// MaxSize is the number of bytes of the largest type (SPEC §5), the limit that
+// Go has on the same machines. No size, no distance of a field and no sum of a
+// few of them comes near the end of an int64.
+const MaxSize = 1 << 50
+
+// tooLarge stands for every size above MaxSize.
+const tooLarge = MaxSize + 1
+
 // Sizeof returns the number of bytes that a value of type t takes, its
 // padding included: what unsafe.Sizeof gives. The layouts are those of
 // SPEC §21 and, for a struct, those of C, so that the lowered form, both
-// backends and C code agree with it.
+// backends and C code agree with it. A type that is too large
+// for a program, which the checker reports, has a size above MaxSize.
 func Sizeof(t Type) int64 {
 	return (&sizes{}).sizeof(t)
 }
@@ -71,18 +82,17 @@ func (s *sizes) sizeof(t Type) int64 {
 		if u.len <= 0 {
 			return 0
 		}
-		return u.len * s.sizeof(u.elem)
+		elem := s.sizeof(u.elem)
+		if elem > 0 && u.len > MaxSize/elem {
+			return tooLarge
+		}
+		return u.len * elem
 	case *Vector:
 		return int64(u.size())
 	case *Mask:
 		return int64(u.bits / 8 * u.n)
 	case *Struct:
-		offsets := s.offsetsof(u)
-		n := len(offsets)
-		if n == 0 {
-			return 0
-		}
-		return roundUp(offsets[n-1]+s.sizeof(u.fields[n-1].typ), s.alignof(u))
+		return min(roundUp(s.layout(u, nil), s.alignof(u)), tooLarge)
 	}
 	return 0
 }
@@ -124,15 +134,46 @@ func (s *sizes) alignof(t Type) int64 {
 
 func (s *sizes) offsetsof(u *Struct) []int64 {
 	offsets := make([]int64, len(u.fields))
+	s.layout(u, offsets)
+	return offsets
+}
+
+// layout writes where each field starts into offsets, unless that is nil, and
+// returns where the last one ends.
+func (s *sizes) layout(u *Struct, offsets []int64) int64 {
 	var offset int64
 	for i, f := range u.fields {
 		if !u.packed {
 			offset = roundUp(offset, s.alignof(f.typ))
 		}
-		offsets[i] = offset
-		offset += s.sizeof(f.typ)
+		if offsets != nil {
+			offsets[i] = offset
+		}
+		offset = min(offset+s.sizeof(f.typ), tooLarge)
 	}
-	return offsets
+	return offset
+}
+
+// checkSize reports the type t, which the source writes at pos, when it is larger
+// than MaxSize. A part of it that is too large itself is reported where the
+// source writes that one.
+func (check *Checker) checkSize(pos source.Pos, t Type) {
+	if Sizeof(t) <= MaxSize {
+		return
+	}
+	switch t := t.(type) {
+	case *Array:
+		if Sizeof(t.elem) > MaxSize {
+			return
+		}
+	case *Struct:
+		for _, f := range t.fields {
+			if Sizeof(f.typ) > MaxSize {
+				return
+			}
+		}
+	}
+	check.errorf(pos, "type %s is larger than the address space", t)
 }
 
 // basicSize returns the size of a predeclared type. A constant without a

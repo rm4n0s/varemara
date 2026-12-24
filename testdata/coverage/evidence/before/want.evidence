@@ -1,0 +1,34 @@
+varemara-evidence 1
+build *
+source *
+package example.org/evidence/before
+outside mark one
+outside mark two
+outside mark three
+outside mark a{20000}
+outside mark a{15100}
+outside mark a{10000}
+outside mark a{6700}
+outside mark a{4400}
+outside mark a{3000}
+outside mark a{2000}
+outside mark a{1300}
+outside mark a{850}
+outside mark a{550}
+outside mark a{350}
+outside mark a{250}
+outside mark aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+outside mark aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+outside mark aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+outside mark aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+outside mark aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+outside mark aaaaaaaaaaaaaaaaaaaa
+outside mark aaaaaaaaaaaaaaa
+outside mark aaaaaaaaaa
+outside mark aaaaa
+start 1 0 0 early
+end 1 pass
+start 2 0 0 TestNothing
+end 2 pass
+dropped 33
+done

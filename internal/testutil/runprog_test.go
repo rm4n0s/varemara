@@ -456,17 +456,25 @@ func TestNeedCPU(t *testing.T) {
 		t.Logf("a test for what this processor has is not made: %v", err)
 		have = 0
 	}
+	lacking := (^cpu.Features(0)).On(runtime.GOARCH) &^ have
 	for _, tt := range []struct {
 		name, list string
 		skipped    bool
 	}{
 		{"none", "", false},
+		{"not for this processor", "", true},
+		{"what it lacks", strings.Join(lacking.Names(), ", ") + "\n", lacking != 0},
 		{"this machine", strings.Join(have.Names(), ", ") + "\n", false},
-		{"two kinds of processor", "avx2, sha2\n", true},
+		{"another kind of processor, whose features do nothing here", strings.Join((^cpu.Features(0)&^(^cpu.Features(0)).On(runtime.GOARCH)).Names(), ", ") + "\n", false},
 	} {
 		dir := t.TempDir()
 		if tt.list != "" {
 			if err := os.WriteFile(filepath.Join(dir, cpuFile), []byte(tt.list), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tt.name == "not for this processor" {
+			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte("other: names it\n"+runtime.GOARCH+": has another one\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -634,5 +642,73 @@ func TestCoverWrapper(t *testing.T) {
 				t.Errorf("got %q, want %q", out, want)
 			}
 		})
+	}
+}
+
+// TestSkippedOn: which test programs are not built for another processor, and why.
+func TestSkippedOn(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		want  string // a part of the reason, "" for none
+	}{
+		{"a program for every processor", nil, ""},
+		{"not for arm64", map[string]string{skipTargetsFile: "windows: names /tmp\narm64: starts itself\n"}, "starts itself"},
+		{"not for Linux", map[string]string{skipTargetsFile: "linux: another system\n"}, "another system"},
+		{"not for others", map[string]string{skipTargetsFile: "windows: names /tmp\nriscv64: slow\n"}, ""},
+		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, "assembly for amd64 alone"},
+		{"one file more for x86-64", map[string]string{"add_amd64.s": "", "add_arm64.s": "", "signal_amd64.s": ""}, ""},
+		{"assembly for both", map[string]string{"add_amd64.s": "", "add_arm64.s": ""}, ""},
+		{"a feature of x86-64, which does nothing there", map[string]string{cpuFile: "aes, pclmul\n"}, ""},
+	} {
+		dir := t.TempDir()
+		for name, text := range tt.files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := skippedOn(t, arm64Target, dir); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s: left out for %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestCrossVariants: the test programs are built for arm64 when a sysroot or a cross compiler is named.
+func TestCrossVariants(t *testing.T) {
+	if targetWords("") == arm64Target {
+		t.Skip("this machine is the target")
+	}
+	if _, err := (&build.Options{Target: arm64Target}).FindRunner("", exec.LookPath); err != nil {
+		t.Skip(err)
+	}
+	both := func(name, flags string) string {
+		return name + " " + flags + "\n" + name + "-nosimd " + flags + " -no-simd"
+	}
+	const flags = "-backend native -target linux/arm64"
+	native := both("native-arm64", flags)
+	for _, tt := range []struct{ sysroot, cc, want, native string }{
+		{"", "", "", native},
+		{"", "arm-cc", both("cc-arm64", "-backend c -target linux/arm64 -cc arm-cc"), both("native-arm64", flags+" -cc arm-cc") + "\nnative-libc-arm64 -backend native -target linux/arm64 -cc arm-cc -layer libc"},
+		{"/arm", "arm-cc", both("clang-arm64", "-backend c -target linux/arm64"), native + "\nnative-libc-arm64 -backend native -target linux/arm64 -layer libc"},
+	} {
+		t.Setenv(build.SysrootVariable, tt.sysroot)
+		t.Setenv(crossCompilerVar, tt.cc)
+		words := func(list []Variant) string {
+			var lines []string
+			for _, v := range list {
+				lines = append(lines, v.Name+" "+strings.Join(v.Flags, " "))
+			}
+			return strings.Join(lines, "\n")
+		}
+		got, native := words(CrossVariants(t)), words(NativeCrossVariants(t))
+		if _, err := exec.LookPath("clang"); err != nil && tt.sysroot != "" {
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("with the sysroot %q and the compiler %q: %q, want %q", tt.sysroot, tt.cc, got, tt.want)
+		}
+		if native != tt.native {
+			t.Errorf("with the sysroot %q and the compiler %q natively: %q, want %q", tt.sysroot, tt.cc, native, tt.native)
+		}
 	}
 }

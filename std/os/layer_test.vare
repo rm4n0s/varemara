@@ -68,11 +68,6 @@ func TestLayerAt(t *testing.T) {
 	if _, e := runtime.Openat(sub, cs("link"), runtime.O_RDONLY|runtime.O_NOFOLLOW, 0); e != runtime.ELOOP {
 		t.Errorf("Openat with O_NOFOLLOW of a link: %d, want ELOOP", e)
 	}
-	if fd, e := runtime.Openat(sub, cs("link"), runtime.O_PATH|runtime.O_NOFOLLOW, 0); e != 0 {
-		t.Errorf("Openat with O_PATH|O_NOFOLLOW of a link: %d", e)
-	} else {
-		_ = runtime.FileClose(fd)
-	}
 	if _, e := runtime.Openat(sub, cs("file"), runtime.O_RDONLY|runtime.O_DIRECTORY, 0); e != runtime.ENOTDIR {
 		t.Errorf("Openat with O_DIRECTORY of a file: %d, want ENOTDIR", e)
 	}

@@ -1,0 +1,25 @@
+// A program with the safety profile that the system gives no thread: what the thread was to have is given back (../cases.txt).
+package main
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+func none(p unsafe.Pointer) {}
+
+//vare:startup
+func start() mem.Allocator {
+	_ = runtime.Getppid()
+	println("started", runtime.StartThread(none, nil))
+	return mem.NewArena(1000, mem.Heap())
+}
+
+func main() {
+	context.allocator = start()
+	println("goes on")
+}
+
+//vare:panic
+func onPanic(p *runtime.Panic) { runtime.Exit(3) }

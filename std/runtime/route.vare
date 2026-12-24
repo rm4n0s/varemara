@@ -69,13 +69,6 @@ func placeStep(p *Place, i int) *Step {
 	return (*Step)(unsafe.Add(first, uintptr(i)*unsafe.Sizeof(Step{})))
 }
 
-// isFuncFrame reports whether fr is the frame of a function.
-//
-// vet:borrow fr
-func isFuncFrame(fr *Frame) bool {
-	return fr != nil && fr.Fn != &branchDesc && fr.Fn != &placeDesc
-}
-
 // frameOwner returns the description of the function that the frame fr,
 // or the nearest frame of a function outside it, belongs to: nil when
 // there is none before the route ends or goes on in a place.
@@ -93,18 +86,18 @@ func frameOwner(fr *Frame) *FuncDesc {
 
 // pushBranch is "branch(name)" (SPEC §8.3): the BranchFrame at frame, a
 // hidden variable of the function that asks, becomes the innermost frame
-// of its route, with the name. own is the frame of that function. While
-// it is still the innermost one, this is the first branch of the call of
-// the function, and the name stands in place of the step of the
-// function; a later one adds a step below. The frames of a function
-// leave the route together, when the function returns.
+// of its route, with the name. own is the frame of that function, which is a
+// step: no package with //vare:nostep calls branch. While it is still the
+// innermost one, this is the first branch of the call, and the name stands in
+// place of the step of the function; a later one adds a step below. The frames
+// of a function leave the route together, when the function returns.
 func pushBranch(frame unsafe.Pointer, name string, own unsafe.Pointer) {
 	c := currentContext()
 	b := (*BranchFrame)(frame)
 	b.Frame.Parent = c.Route
 	b.Frame.Fn = &branchDesc
 	b.Name = name
-	b.First = own != nil && unsafe.Pointer(c.Route) == own
+	b.First = unsafe.Pointer(c.Route) == own
 	c.Route = &b.Frame
 }
 
@@ -119,7 +112,7 @@ func routeLen(fr *Frame) int {
 			return n + (*PlaceFrame)(unsafe.Pointer(fr)).Place.N
 		}
 		n++
-		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First {
 			fr = fr.Parent // the name stands for the step of that frame
 		}
 		fr = fr.Parent
@@ -155,7 +148,7 @@ func routeSteps(fr *Frame, out []Step) int {
 		if fr.Fn == &branchDesc {
 			b := (*BranchFrame)(unsafe.Pointer(fr))
 			out[i] = Step{Fn: frameOwner(fr.Parent), Name: b.Name}
-			if b.First && isFuncFrame(fr.Parent) {
+			if b.First {
 				fr = fr.Parent
 			}
 		} else {
@@ -164,6 +157,43 @@ func routeSteps(fr *Frame, out []Step) int {
 		fr = fr.Parent
 	}
 	return n
+}
+
+// routeNames returns the number of bytes of the names that branch gave the
+// steps of the route whose innermost frame is fr. A name is any string, which
+// the program may free when the function that called branch has returned:
+// what keeps a route for longer copies the names (ownNames).
+//
+// vet:borrow fr
+func routeNames(fr *Frame) uintptr {
+	n := uintptr(0)
+	for ; fr != nil; fr = fr.Parent {
+		if fr.Fn == &placeDesc {
+			p := (*PlaceFrame)(unsafe.Pointer(fr)).Place
+			for i := 0; i < p.N; i++ {
+				n += uintptr(len(placeStep(p, i).Name))
+			}
+			return n
+		}
+		if fr.Fn == &branchDesc {
+			n += uintptr(len((*BranchFrame)(unsafe.Pointer(fr)).Name))
+		}
+	}
+	return n
+}
+
+// ownNames copies the names of steps, which routeSteps wrote, into the block
+// at p at the place at, which it moves on: routeNames says how many bytes
+// that takes.
+//
+// vet:borrow steps
+// vet:borrow at
+func ownNames(steps []Step, p unsafe.Pointer, at *uintptr) {
+	for i := range steps {
+		if s := &steps[i]; s.Name != "" {
+			s.Name = copyInto(p, at, s.Name)
+		}
+	}
 }
 
 // StepName returns the name of the step s as a route has it: the name
@@ -187,30 +217,6 @@ func stepName(s *Step) string {
 // innermost ones of a route that is longer.
 const panicSteps = 64
 
-// errorRoute writes the route of the moment to the standard error
-// output, as the second line of a panic: "route: main->Game.run". A
-// route of more than panicSteps steps starts with "...->". Nothing is
-// written when no step runs.
-func errorRoute() {
-	var steps [panicSteps]Step
-	n := routeSteps(currentContext().Route, steps[:])
-	if n == 0 {
-		return
-	}
-	errorString("route: ")
-	if n > panicSteps {
-		errorString("...->")
-		n = panicSteps
-	}
-	for i := 0; i < n; i++ {
-		if i > 0 {
-			errorString("->")
-		}
-		errorString(stepName(&steps[i]))
-	}
-	errorString("\n")
-}
-
 // RouteLen returns the number of steps of the route of the function
 // that asks, that function included.
 func RouteLen() int {
@@ -228,7 +234,7 @@ func RouteLen() int {
 func CaptureRoute(a Allocator, skip int) []Step {
 	fr := currentContext().Route
 	for ; skip > 0 && fr != nil && fr.Fn != &placeDesc; skip-- {
-		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First {
 			fr = fr.Parent // the name stands for the step of that frame
 		}
 		fr = fr.Parent
@@ -379,7 +385,7 @@ func siteWord() uintptr {
 //
 // vet:borrow fr
 func frameSite(fr *Frame) int {
-	for fr != nil && fr.Fn != &placeDesc {
+	for fr.Fn != &placeDesc {
 		if fr.Fn != &branchDesc {
 			return *(*int)(unsafe.Add(unsafe.Pointer(fr), unsafe.Sizeof(*fr)))
 		}
@@ -400,7 +406,7 @@ func frameSite(fr *Frame) int {
 func CaptureSited(a Allocator, skip int) []Step {
 	fr := currentContext().Route
 	for ; skip > 0 && fr != nil && fr.Fn != &placeDesc; skip-- {
-		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First {
 			fr = fr.Parent // the name stands for the step of that frame
 		}
 		fr = fr.Parent

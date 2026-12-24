@@ -24,7 +24,7 @@ const (
 	flagsFile      = "flags"       // more flags for "varemara build", one a line
 	tsanFile       = "tsan"        // the program starts threads: it is built with the thread sanitizer too
 	simdFile       = "simd"        // the program has vectors: it is built with -no-simd too
-	cpuFile        = "cpu"         // features that the processor needs for the program, as -cpu takes them: without one the test is skipped
+	cpuFile        = "cpu"         // features that the processor needs for the program, as -cpu takes them: without one of its kind the test is skipped
 	skipNativeFile = "skip-native" // the native backend cannot build the program yet; the file names the step after which it can
 	wantCoverFile  = "want.cover"  // the profile of its counters (SPEC §22.3): the program is run with VAREMARA_COVER_FILE, and its flags have -cover
 )
@@ -47,6 +47,7 @@ type Variant struct {
 	Vectors bool     // only for the test programs with vectors: the ones with a file "simd"
 	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
 	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
+	Target  string   // built for this target, and run by its emulator (CrossVariants); "" for this machine
 }
 
 // CheckedVariants returns the three ways in which every test program is also
@@ -205,9 +206,12 @@ func (v Variant) For(dir string) bool {
 			return false
 		}
 	}
-	native := v.Native || v.Name == nativeLibc
-	return (!v.Threads || has(tsanFile)) && (!v.Vectors || has(simdFile)) && (!native || !has(skipNativeFile))
+	return (!v.Threads || has(tsanFile)) && (!v.Vectors || has(simdFile)) && (!v.ofNative() || !has(skipNativeFile))
 }
+
+// ofNative reports whether the native backend writes the program of the variant,
+// also when a C compiler links it.
+func (v Variant) ofNative() bool { return v.Native || strings.HasPrefix(v.Name, nativeLibc) }
 
 // noThreadSanitizer says why no program runs under the thread sanitizer of the C
 // compiler cc, or returns "" when one does: the compiler may have no library for
@@ -251,7 +255,7 @@ func failure(err error, said []byte) string {
 }
 
 // BuildCompiler builds the command varemara into a temporary directory
-// of the test and returns its path. The test must run inside the module
+// of the test, with the validator beside it, and returns its path. The test must run inside the module
 // of the compiler. When the variable VAREMARA_TEST_COVER of the environment
 // is 1 (scripts/coverage.sh, SPEC §22.3) the compiler is built with Go's
 // counters of statements, and writes them where GOCOVERDIR says. go test -cover
@@ -267,7 +271,10 @@ func BuildCompiler(t testing.TB) string {
 // buildCompiler is BuildCompiler with more flags for "go build".
 func buildCompiler(t testing.TB, flags ...string) string {
 	t.Helper()
-	const command = "github.com/rm4n0s/varemara/cmd/varemara"
+	const (
+		command   = "github.com/rm4n0s/varemara/cmd/varemara"
+		validator = "github.com/rm4n0s/varemara/cmd/varecheck"
+	)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "varemara")
 	cover := os.Getenv(coverVariable) == "1"
@@ -276,9 +283,12 @@ func buildCompiler(t testing.TB, flags ...string) string {
 	if cover && counters != "" {
 		binary = filepath.Join(dir, "bin", "varemara")
 	}
-	cmd := exec.Command("go", compilerBuildArgs(cover, binary, command, flags...)...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build of the compiler: %v\n%s", err, out)
+	// The validator lies beside the compiler (SPEC §22.4).
+	for file, command := range map[string]string{binary: command, filepath.Join(filepath.Dir(binary), "varecheck"): validator} {
+		cmd := exec.Command("go", compilerBuildArgs(cover, file, command, flags...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go build of %s: %v\n%s", command, err, out)
+		}
 	}
 	if binary != path {
 		if err := os.WriteFile(path, []byte(coverWrapper(counters, binary)), 0o755); err != nil {
@@ -290,7 +300,7 @@ func buildCompiler(t testing.TB, flags ...string) string {
 	// where it imports the packages: the linker leaves out what the test does
 	// not call, such as the backends. So it looks at every file here.
 	const files = `{{if .Module}}{{if .Module.Main}}{{$d := .Dir}}{{range .GoFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{range .EmbedFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{end}}{{end}}`
-	list, err := exec.Command("go", "list", "-deps", "-f", files, command).Output()
+	list, err := exec.Command("go", "list", "-deps", "-f", files, command, validator).Output()
 	if err != nil {
 		t.Fatalf("go list of the compiler: %v", err)
 	}
@@ -331,25 +341,6 @@ func compilerBuildArgs(cover bool, path, command string, flags ...string) []stri
 		args = append(args, "-cover", "-covermode=set")
 	}
 	return append(append(args, flags...), "-o", path, command)
-}
-
-// callsC reports whether a file of the program in dir declares a function of
-// C.
-func callsC(t testing.TB, dir string) bool {
-	t.Helper()
-	found := false
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || filepath.Ext(path) != ".vare" {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		found = found || bytes.Contains(data, []byte("\n//vare:extern"))
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return found
 }
 
 // CompilerEnv returns the environment for a run of the compiler that
@@ -495,10 +486,14 @@ func programFlags(t testing.TB, dir string) []string {
 	return flags
 }
 
-// needCPU skips the test when the processor lacks a feature of the file "cpu"
-// of the test program in dir: "aes, pclmul" (SPEC §5.4).
+// needCPU skips the test when the test program in dir is not for the processor of this
+// machine (its file "skip-targets"), and when the processor lacks a feature of its file
+// "cpu": "aes, pclmul" (SPEC §5.4).
 func needCPU(t testing.TB, dir string) {
 	t.Helper()
+	if why := notFor(t, dir, runtime.GOARCH); why != "" {
+		t.Skip(why)
+	}
 	list := strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile))))
 	if list == "" {
 		return
@@ -540,9 +535,11 @@ func missingCPU(need cpu.Features, arch string, host func() (cpu.Features, error
 // that cannot be built fails the test.
 func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	NeedRuntime(t)
-	needCPU(t, dir)
-	needAssembly(t, dir)
+	if v.Target == "" {
+		NeedRuntime(t)
+		needCPU(t, dir)
+		needAssembly(t, dir)
+	}
 	return buildAndRun(t, compiler, dir, v)
 }
 
@@ -550,6 +547,10 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 // machine runs programs of Varemara is no matter.
 func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
+	runner, limit := Runner(t, v.Target), 60
+	if runner.Command != nil {
+		limit = 600 // an emulator takes its time
+	}
 	program := filepath.Join(t.TempDir(), "program")
 	// Without debug information, which build writes unless told not to
 	// (SPEC §25.5): what these variants look at is what the program does, and
@@ -568,16 +569,17 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 		}
 		return data
 	}
-	if built := run(); v.Native && !bytes.Equal(built, run()) && !callsC(t, dir) {
-		// The second build takes the program from the cache (SPEC §16.2). A
-		// program with C has no place in it, and the linker of a C compiler
-		// does not write the same bytes twice.
+	if built := run(); v.Native && !bytes.Equal(built, run()) {
+		// The second build takes the program from the cache (SPEC §16.2). One
+		// that uses C has no place there and is built again: the same bytes too
+		// (SPEC §22.12).
 		t.Errorf("varemara %s: the second build gives another program than the first", strings.Join(args, " "))
 	}
 
 	var stdout, stderr bytes.Buffer
-	cmd := Timed(t, 60, program)
-	cmd.Env = append(append(os.Environ(), sanitizerEnv()...), PrintFDVar)
+	start := runner.Start(program)
+	cmd := Timed(t, limit, start.Args[0], start.Args[1:]...)
+	cmd.Env = append(append(append(os.Environ(), sanitizerEnv()...), PrintFDVar), runner.Env...)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
 	if _, err := os.Stat(filepath.Join(dir, wantCoverFile)); err == nil {
@@ -682,6 +684,10 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 				t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
 				continue
 			}
+		}
+		if why := LeftOut(t, v, dir); why != "" {
+			t.Run(v.Name, func(t *testing.T) { t.Skip(why) })
+			continue
 		}
 		if !v.For(dir) {
 			continue

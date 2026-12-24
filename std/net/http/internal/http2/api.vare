@@ -115,9 +115,10 @@ type ClientResponse struct {
 	Header        Header
 	Trailer       Header
 	Body          io.ReadCloser
-	TLS           *tls.ConnectionState
+	TLS           *tls.ConnectionState // it lies in the connection, which the response keeps until Free
 
-	memory *mem.Arena // nil when the response has none
+	memory *mem.Arena  // nil when the response has none
+	conn   *ClientConn // pinned until Free, for TLS; nil when nobody has got the response
 }
 
 // Allocator returns the memory of the response, the arena that its texts and
@@ -131,12 +132,18 @@ func (r *ClientResponse) Allocator() mem.Allocator {
 
 // Free gives the memory of the response back: its arena, with everything that
 // is in it. The Body is the caller's; Free does not close it. Nobody uses the
-// response, or anything that came from it, afterwards.
+// response, or anything that came from it, afterwards. The Transport is freed
+// after its responses.
 func (r *ClientResponse) Free() {
+	cc := r.conn
+	r.conn = nil
 	if r.memory != nil {
 		m := r.memory
 		r.memory = nil
-		m.Destroy()
+		m.Destroy() // r is in it
+	}
+	if cc != nil {
+		cc.unpin()
 	}
 }
 

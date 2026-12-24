@@ -95,8 +95,13 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	} else {
 		sig = obj.Signature()
 	}
+	_, direct := callee.(*FuncAddr)
+	through := "" // read now: the arguments may have calls of their own
+	if !direct {
+		through = l.through
+	}
 
-	if _, direct := callee.(*FuncAddr); direct && isInPlace(obj) {
+	if direct && isInPlace(obj) {
 		return l.inPlace(obj, l.arguments(e, sig))
 	}
 
@@ -109,11 +114,11 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	}
 	args = append(args, l.arguments(e, sig)...)
 
-	call := &CallStmt{At: l.pos, Fn: callee, Args: args, Site: site}
+	call := &CallStmt{At: l.pos, Fn: callee, Args: args, Site: site, Through: through}
 	var results []Expr
-	returned, through := l.resultShape(sig)
+	returned, pointers := l.resultShape(sig)
 	if extern && sig.Results().Len() == 1 {
-		returned, through = l.typ(sig.Results().At(0).Type()), nil
+		returned, pointers = l.typ(sig.Results().At(0).Type()), nil
 	}
 	// The error of a function that can fail is one of the values of the
 	// call, the last, where an assignment takes it (SPEC §9.1).
@@ -122,7 +127,7 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	taken := l.info.ErrorCalls[e]
 	withError := sig.Cant() && taken
 	// SPEC §21: the results are written through pointers.
-	for _, t := range through {
+	for _, t := range pointers {
 		local := l.newLocal("t", t)
 		local.Temp = true
 		if withError {
@@ -228,7 +233,9 @@ func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
 		for i := range kinds {
 			kinds[i] = want(i)
 		}
-		values = l.flowResults(l.callResults(e.Args[0]), e.Args[0], kinds)
+		results := l.callResults(e.Args[0])
+		l.lentResults(e.Args[0], tuple, results, handedOver(kinds))
+		values = l.flowResults(results, e.Args[0], kinds)
 	} else {
 		kinds := make([]types.Type, len(e.Args))
 		for i := range kinds {
@@ -338,7 +345,7 @@ func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
 		// A method of an embedded field (SPEC §24.3): the field is the
 		// receiver.
 		field, typ := l.holder(sel, s)
-		return holderReceiver(field, typ, s.Method())
+		return l.holderReceiver(field, typ, s.Method())
 	}
 	_, wantsPointer := s.Method().Signature().Recv().Type().(*types.Pointer)
 	switch {
@@ -347,7 +354,7 @@ func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
 	case wantsPointer:
 		return &AddrOf{X: l.place(sel.X)}
 	case s.Indirect():
-		return &Load{X: &Deref{Ptr: l.expr(sel.X)}}
+		return &Load{X: &Deref{Ptr: l.follow(l.expr(sel.X))}}
 	}
 	return l.expr(sel.X)
 }

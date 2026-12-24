@@ -1,0 +1,304 @@
+package main 12 names
+Beyond	type Beyond	main.Beyond = [1125899906842625]byte
+Buffer	type Buffer	generic type Buffer
+Far	type Far	main.Far = struct{p *main.Fits; s []main.Fits; d [dynamic]main.Fits}
+Fits	type Fits	main.Fits = [1125899906842624]byte
+Holds	type Holds	main.Holds = struct{n int; wide [2305843009213693952]int; last int}
+Later	type Later	main.Later = [1099511627776]main.Small
+Nothing	type Nothing	main.Nothing = [4611686018427387904]struct{}
+Pair	type Pair	main.Pair = struct{a [562949953421312]byte; b [562949953421312]byte; c byte}
+Small	type Small	main.Small = [2048]byte
+Wraps	type Wraps	main.Wraps = [4611686018427387904]int
+main	function main	func()
+room	function room	generic function room
+recorded: 46 defs, 53 uses, 156 types, 4 scopes, 0 initializers
+types
+00007:0011	[1 << 50]byte	type	[1125899906842624]byte
+00007:0012	1	const 1	untyped int
+00007:0012	1 << 50	const 1125899906842624	untyped int
+00007:0017	50	const 50	untyped int
+00007:0020	byte	type	byte
+00009:0013	[1 << 50 + 1]byte	type	[1125899906842625]byte
+00009:0014	1	const 1	untyped int
+00009:0014	1 << 50	const 1125899906842624	untyped int
+00009:0014	1 << 50 + 1	const 1125899906842625	untyped int
+00009:0017	50	const 50	untyped int
+00009:0022	1	const 1	untyped int
+00009:0024	byte	type	byte
+00011:0012	[1 << 62]int	type	[4611686018427387904]int
+00011:0013	1	const 1	untyped int
+00011:0013	1 << 62	const 4611686018427387904	untyped int
+00011:0018	62	const 62	untyped int
+00011:0021	int	type	int
+00014:0011	struct{a [1 << 49]byte; b [1 << 49]byte; c byte}	type	struct{a [562949953421312]byte; b [562949953421312]byte; c byte}
+00015:0004	[1 << 49]byte	type	[562949953421312]byte
+00015:0005	1	const 1	untyped int
+00015:0005	1 << 49	const 562949953421312	untyped int
+00015:0010	49	const 49	untyped int
+00015:0013	byte	type	byte
+00016:0004	[1 << 49]byte	type	[562949953421312]byte
+00016:0005	1	const 1	untyped int
+00016:0005	1 << 49	const 562949953421312	untyped int
+00016:0010	49	const 49	untyped int
+00016:0013	byte	type	byte
+00017:0004	byte	type	byte
+00021:0012	struct{n int; wide [1 << 61]int; last int}	type	struct{n int; wide [2305843009213693952]int; last int}
+00022:0007	int	type	int
+00023:0007	[1 << 61]int	type	[2305843009213693952]int
+00023:0008	1	const 1	untyped int
+00023:0008	1 << 61	const 2305843009213693952	untyped int
+00023:0013	61	const 61	untyped int
+00023:0016	int	type	int
+00024:0007	int	type	int
+00028:0014	[1 << 62]struct{}	type	[4611686018427387904]struct{}
+00028:0015	1	const 1	untyped int
+00028:0015	1 << 62	const 4611686018427387904	untyped int
+00028:0020	62	const 62	untyped int
+00028:0023	struct{}	type	struct{}
+00031:0010	struct{p *Fits; s []Fits; d [dynamic]Fits}	type	struct{p *main.Fits; s []main.Fits; d [dynamic]main.Fits}
+00032:0004	*Fits	type	*main.Fits
+00032:0005	Fits	type	main.Fits
+00033:0004	[]Fits	type	[]main.Fits
+00033:0006	Fits	type	main.Fits
+00034:0004	[dynamic]Fits	type	[dynamic]main.Fits
+00034:0013	Fits	type	main.Fits
+00037:0012	[1 << 40]Small	type	[1099511627776]main.Small
+00037:0013	1	const 1	untyped int
+00037:0013	1 << 40	const 1099511627776	untyped int
+00037:0018	40	const 40	untyped int
+00037:0021	Small	type	main.Small
+00039:0012	[1 << 11]byte	type	[2048]byte
+00039:0013	1	const 1	untyped int
+00039:0013	1 << 11	const 2048	untyped int
+00039:0018	11	const 11	untyped int
+00039:0021	byte	type	byte
+00041:0015	any	type	any
+00041:0015	any	type	any
+00041:0020	struct{items [1 << 48]T}	type	struct{items [281474976710656]byte}
+00041:0020	struct{items [1 << 48]T}	type	struct{items [281474976710656]int}
+00042:0008	[1 << 48]T	type	[281474976710656]byte
+00042:0008	[1 << 48]T	type	[281474976710656]int
+00042:0009	1	const 1	untyped int
+00042:0009	1	const 1	untyped int
+00042:0009	1 << 48	const 281474976710656	untyped int
+00042:0009	1 << 48	const 281474976710656	untyped int
+00042:0014	48	const 48	untyped int
+00042:0014	48	const 48	untyped int
+00042:0017	T	type	byte
+00042:0017	T	type	int
+00045:0013	any	type	any
+00045:0013	any	type	any
+00045:0020	bool	type	bool
+00045:0020	bool	type	bool
+00046:0011	new	builtin	invalid type
+00046:0011	new	builtin	invalid type
+00046:0011	new([1 << 48]T)	value	(*[281474976710656]byte, bool)
+00046:0011	new([1 << 48]T)	value	(*[281474976710656]int, bool)
+00046:0015	[1 << 48]T	type	[281474976710656]byte
+00046:0015	[1 << 48]T	type	[281474976710656]int
+00046:0016	1	const 1	untyped int
+00046:0016	1	const 1	untyped int
+00046:0016	1 << 48	const 281474976710656	untyped int
+00046:0016	1 << 48	const 281474976710656	untyped int
+00046:0021	48	const 48	untyped int
+00046:0021	48	const 48	untyped int
+00046:0024	T	type	byte
+00046:0024	T	type	int
+00047:0002	free	builtin	invalid type
+00047:0002	free	builtin	invalid type
+00047:0002	free(p)	void	()
+00047:0002	free(p)	void	()
+00047:0007	p	var	*[281474976710656]byte
+00047:0007	p	var	*[281474976710656]int
+00048:0009	ok	var	bool
+00048:0009	ok	var	bool
+00052:0012	Buffer	type	generic type Buffer
+00052:0012	Buffer[byte]	type	main.Buffer[byte]
+00052:0019	byte	type	byte
+00053:0012	Buffer	type	generic type Buffer
+00053:0012	Buffer[int]	type	main.Buffer[int]
+00053:0019	int	type	int
+00054:0009	&small	value	*main.Buffer[byte]
+00054:0010	small	var	main.Buffer[byte]
+00054:0017	&large	value	*main.Buffer[int]
+00054:0018	large	var	main.Buffer[int]
+00055:0009	room	value	generic function room
+00055:0009	room[byte]	value	func() bool
+00055:0009	room[byte]()	value	bool
+00055:0014	byte	type	byte
+00055:0023	room	value	generic function room
+00055:0023	room[int]	value	func() bool
+00055:0023	room[int]()	value	bool
+00055:0028	int	type	int
+00056:0011	new	builtin	invalid type
+00056:0011	new([1 << 62]int)	value	(*[4611686018427387904]int, bool)
+00056:0015	[1 << 62]int	type	[4611686018427387904]int
+00056:0016	1	const 1	untyped int
+00056:0016	1 << 62	const 4611686018427387904	untyped int
+00056:0021	62	const 62	untyped int
+00056:0024	int	type	int
+00057:0009	p	var	*[4611686018427387904]int
+00057:0012	ok	var	bool
+00058:0011	new	builtin	invalid type
+00058:0011	new(struct{a, b, c [1 << 49]byte})	value	(*struct{a [562949953421312]byte; b [562949953421312]byte; c [562949953421312]byte}, bool)
+00058:0015	struct{a, b, c [1 << 49]byte}	type	struct{a [562949953421312]byte; b [562949953421312]byte; c [562949953421312]byte}
+00059:0011	[1 << 49]byte	type	[562949953421312]byte
+00059:0012	1	const 1	untyped int
+00059:0012	1 << 49	const 562949953421312	untyped int
+00059:0017	49	const 49	untyped int
+00059:0020	byte	type	byte
+00061:0006	q	var	*struct{a [562949953421312]byte; b [562949953421312]byte; c [562949953421312]byte}
+00062:0006	[...]int	type	[281474976710657]int
+00062:0006	[...]int{…}	value	[281474976710657]int
+00062:0011	int	type	int
+00062:0015	1	const 1	untyped int
+00062:0015	1 << 48	const 281474976710656	int
+00062:0020	48	const 48	untyped int
+00062:0024	1	const 1	int
+00063:0006	[]int	type	[]int
+00063:0006	[]int{…}	value	[]int
+00063:0008	int	type	int
+00063:0012	1	const 1	untyped int
+00063:0012	1 << 48	const 281474976710656	int
+00063:0017	48	const 48	untyped int
+00063:0021	1	const 1	int
+00064:0006	[dynamic]int	type	[dynamic]int
+00064:0006	[dynamic]int{…}	value	[dynamic]int
+00064:0015	int	type	int
+00064:0019	1	const 1	untyped int
+00064:0019	1 << 48	const 281474976710656	int
+00064:0024	48	const 48	untyped int
+00064:0028	1	const 1	int
+defs
+00005:0009	main	-
+00007:0006	Fits	type Fits	main.Fits
+00009:0006	Beyond	type Beyond	main.Beyond
+00011:0006	Wraps	type Wraps	main.Wraps
+00014:0006	Pair	type Pair	main.Pair
+00015:0002	a	field a	[562949953421312]byte
+00016:0002	b	field b	[562949953421312]byte
+00017:0002	c	field c	byte
+00021:0006	Holds	type Holds	main.Holds
+00022:0002	n	field n	int
+00023:0002	wide	field wide	[2305843009213693952]int
+00024:0002	last	field last	int
+00028:0006	Nothing	type Nothing	main.Nothing
+00031:0006	Far	type Far	main.Far
+00032:0002	p	field p	*main.Fits
+00033:0002	s	field s	[]main.Fits
+00034:0002	d	field d	[dynamic]main.Fits
+00037:0006	Later	type Later	main.Later
+00039:0006	Small	type Small	main.Small
+00041:0006	Buffer	type Buffer	generic type Buffer
+00042:0002	items	field items	[281474976710656]byte
+00042:0002	items	field items	[281474976710656]int
+00045:0006	room	function room	generic function room
+00046:0002	p	variable p	*[281474976710656]byte
+00046:0002	p	variable p	*[281474976710656]int
+00046:0005	ok	variable ok	bool
+00046:0005	ok	variable ok	bool
+00051:0006	main	function main	func()
+00052:0006	small	variable small	main.Buffer[byte]
+00053:0006	large	variable large	main.Buffer[int]
+00054:0002	_	-
+00054:0005	_	-
+00055:0002	_	-
+00055:0005	_	-
+00056:0002	p	variable p	*[4611686018427387904]int
+00056:0005	ok	variable ok	bool
+00057:0002	_	-
+00057:0005	_	-
+00058:0002	q	variable q	*struct{a [562949953421312]byte; b [562949953421312]byte; c [562949953421312]byte}
+00059:0003	a	field a	[562949953421312]byte
+00059:0006	b	field b	[562949953421312]byte
+00059:0009	c	field c	[562949953421312]byte
+00061:0002	_	-
+00062:0002	_	-
+00063:0002	_	-
+00064:0002	_	-
+uses
+00007:0020	byte	type byte	-
+00009:0024	byte	type byte	-
+00011:0021	int	type int	-
+00015:0013	byte	type byte	-
+00016:0013	byte	type byte	-
+00017:0004	byte	type byte	-
+00022:0007	int	type int	-
+00023:0016	int	type int	-
+00024:0007	int	type int	-
+00032:0005	Fits	type Fits	00007:0006
+00033:0006	Fits	type Fits	00007:0006
+00034:0013	Fits	type Fits	00007:0006
+00037:0021	Small	type Small	00039:0006
+00039:0021	byte	type byte	-
+00041:0015	any	type any	-
+00041:0015	any	type any	-
+00042:0017	T	type T	00041:0013
+00042:0017	T	type T	00041:0013
+00045:0013	any	type any	-
+00045:0013	any	type any	-
+00045:0020	bool	type bool	-
+00045:0020	bool	type bool	-
+00046:0011	new	builtin new	-
+00046:0011	new	builtin new	-
+00046:0024	T	type T	00045:0011
+00046:0024	T	type T	00045:0011
+00047:0002	free	builtin free	-
+00047:0002	free	builtin free	-
+00047:0007	p	variable p	00046:0002
+00047:0007	p	variable p	00046:0002
+00048:0009	ok	variable ok	00046:0005
+00048:0009	ok	variable ok	00046:0005
+00052:0012	Buffer	type Buffer	00041:0006
+00052:0019	byte	type byte	-
+00053:0012	Buffer	type Buffer	00041:0006
+00053:0019	int	type int	-
+00054:0010	small	variable small	00052:0006
+00054:0018	large	variable large	00053:0006
+00055:0009	room	function room	00045:0006
+00055:0014	byte	type byte	-
+00055:0023	room	function room	00045:0006
+00055:0028	int	type int	-
+00056:0011	new	builtin new	-
+00056:0024	int	type int	-
+00057:0009	p	variable p	00056:0002
+00057:0012	ok	variable ok	00056:0005
+00058:0005	ok	variable ok	00056:0005
+00058:0011	new	builtin new	-
+00059:0020	byte	type byte	-
+00061:0006	q	variable q	00058:0002
+00062:0011	int	type int	-
+00063:0008	int	type int	-
+00064:0015	int	type int	-
+selections
+routes
+slicelits
+00063:0006	[]int{…}	[281474976710657]int
+00064:0006	[dynamic]int{…}	[281474976710657]int
+implicits
+captures
+instances
+00055:0009	room	func() bool	byte
+00055:0023	room	func() bool	int
+generics
+Buffer	type
+Buffer	instance	main.Buffer[byte]	struct{items [281474976710656]byte}
+Buffer	instance	main.Buffer[int]	struct{items [281474976710656]int}
+room	func	T
+room	instance	byte	func() bool
+room	instance	int	func() bool
+initorder
+---
+../../../testdata/errors/30.8-type-size.vare:9:13: type [1125899906842625]byte is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:11:12: type [4611686018427387904]int is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:14:11: type struct{a [562949953421312]byte; b [562949953421312]byte; c byte} is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:23:7: type [2305843009213693952]int is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:37:12: type [1099511627776]Small is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:42:8: type [281474976710656]int is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:46:15: type [281474976710656]int is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:56:15: type [4611686018427387904]int is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:58:15: type struct{a [562949953421312]byte; b [562949953421312]byte; c [562949953421312]byte} is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:62:6: type [281474976710657]int is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:63:6: type [281474976710657]int is larger than the address space
+../../../testdata/errors/30.8-type-size.vare:64:6: type [281474976710657]int is larger than the address space
+exit 1

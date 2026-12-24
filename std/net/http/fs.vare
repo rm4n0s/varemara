@@ -125,8 +125,14 @@ func (f *osFile) ReadDir(n int, a mem.Allocator = context.allocator) []fs.DirEnt
 // [os.Lstat] says of each entry.
 //
 // vet:result 1 own
-func (f *osFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant {
-	entries := try f.f.ReadDir(count, context.temp)
+func (f *osFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF {
+	entries, err := f.f.ReadDir(count, context.temp)
+	if err != nil {
+		if err.Tag == fs.ReadDirFile.ReadDir.EOF {
+			fail EOF("EOF") // the tag that File.Readdir.EOF stands for
+		}
+		fail err
+	}
 	infos := make([dynamic]fs.FileInfo, 0, len(entries), context.temp)
 	for i := range entries {
 		info, err := entries[i].Info()
@@ -1084,14 +1090,25 @@ func (f *ioFile) ReadDir(count int, a mem.Allocator = context.allocator) []fs.Di
 }
 
 // vet:result 1 own
-func (f *ioFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant MissingReadDir {
+func (f *ioFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF, MissingReadDir {
 	d, ok := f.file.(fs.ReadDirFile)
 	if !ok {
 		fail MissingReadDir("io.File directory missing ReadDir method")
 	}
 	list := make([dynamic]fs.FileInfo, context.temp)
 	for {
-		dirs := try d.ReadDir(count-len(list), context.temp)
+		dirs, dirErr := d.ReadDir(count-len(list), context.temp)
+		if dirErr != nil {
+			if dirErr.Tag != fs.ReadDirFile.ReadDir.EOF {
+				fail dirErr
+			}
+			if len(list) == 0 {
+				fail EOF("EOF") // the tag that File.Readdir.EOF stands for
+			}
+			// Go returns the end beside the last files. Here the next call
+			// tells of it.
+			break
+		}
 		for i := range dirs {
 			info, err := dirs[i].Info()
 			if err != nil {

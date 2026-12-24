@@ -272,7 +272,7 @@ func TestLoadStd(t *testing.T) {
 		"text/internal/low/low.vare": {Data: []byte("package low\n\nconst Width = 40\n")},
 		"sys/sys.vare":               {Data: []byte("package sys\n\nconst Name = name\n")},
 		"sys/os_libc.vare":           {Data: []byte("package sys\n\nconst name = 1\n")},
-		"sys/os_linux.vare":          {Data: []byte("package sys\n\nconst name = 2\n")},
+		"sys/os_sys.vare":            {Data: []byte("package sys\n\nconst name = 2\n")},
 		"sys/os_freestanding.vare":   {Data: []byte("package sys\n\nconst name = 3\n")},
 		"broken/broken.vare":         {Data: []byte("package broken\n\nvar = 1\n")},
 		"empty/readme.txt":           {Data: []byte("no source file here")},
@@ -285,7 +285,7 @@ func TestLoadStd(t *testing.T) {
 		wantFile string
 	}{
 		{"", "std/sys/os_libc.vare"},
-		{LayerLinux, "std/sys/os_linux.vare"},
+		{LayerSys, "std/sys/os_sys.vare"},
 		{LayerFreestanding, "std/sys/os_freestanding.vare"},
 	} {
 		set := source.NewSet()
@@ -468,7 +468,7 @@ func TestLoadErrors(t *testing.T) {
 	write(t, prog, "main.vare", "package main\n\nimport \"text\"\n\nfunc main() { _ = text.X }\n")
 	lib := failingFS{fstest.MapFS{"text/text.vare": {Data: []byte("package text\n")}}}
 	_, err = (&Config{Std: lib}).Load(prog, set, &diags)
-	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->Config.load->loader.imports->loader.load->loader.parseStd->loader.parseFile->loader.read.PackageReadFailed")
+	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->Config.load->loader.imports->loader.load->loader.parseStd->loader.parseFiles->loader.parseFile->loader.read.PackageReadFailed")
 	if meta["path"] != "std/text/text.vare" {
 		t.Errorf("metadata path = %v", meta["path"])
 	}
@@ -531,6 +531,7 @@ func TestBuild(t *testing.T) {
 
 // TestBuildOptions checks -keep and -no-bounds-check, and the C compiler
 // that the environment names.
+// covers: VR-3262
 func TestBuildOptions(t *testing.T) {
 	needCC(t)
 	work := t.TempDir()
@@ -544,7 +545,7 @@ func TestBuildOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"int main(int argc, char **argv) {", "    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);\n", "    main_main(ctx);\n", "#line 11 \"../../testdata/build/bounds/main.vare\"\n"} {
+	for _, want := range []string{"int main(int argc, char **argv) {", "    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);\n", "    main_main(ctx);\n", "#line 11 \"main.vare\"\n"} {
 		if !strings.Contains(string(code), want) {
 			t.Errorf("the C that was kept has no %q", want)
 		}
@@ -751,9 +752,9 @@ func TestReached(t *testing.T) {
 // TestFileNames builds a program once from a path that starts at the
 // current directory and once from an absolute one: the names that the
 // program has for its files, in the trace of an error (SPEC §9.3), are
-// the import path of each package and the name of the file, so the two
-// builds write the same C but for the lines that tell the C compiler
-// where the source is.
+// the import path of each package and the name of the file, and the lines
+// that tell the C compiler where the source is have its place in the module,
+// so the two builds write the same C.
 func TestFileNames(t *testing.T) {
 	needCC(t)
 	tests := []struct {
@@ -790,25 +791,19 @@ func TestFileNames(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				var lines []string
-				for _, line := range strings.Split(string(data), "\n") {
-					if !strings.HasPrefix(line, "#line ") {
-						lines = append(lines, line)
-					}
-				}
-				code := strings.Join(lines, "\n")
+				code := string(data)
 				for _, want := range tt.want {
 					if !strings.Contains(code, want) {
 						t.Errorf("build %d: the C has no %s", i, want)
 					}
 				}
 				if strings.Contains(code, abs) {
-					t.Errorf("build %d: the C has the directory of the program outside its #line lines", i)
+					t.Errorf("build %d: the C has the directory of the program", i)
 				}
 				built = append(built, code)
 			}
 			if built[0] != built[1] {
-				t.Error("the C of the two builds differs outside the #line lines")
+				t.Error("the C of the two builds differs")
 			}
 		})
 	}
@@ -860,7 +855,7 @@ func TestFrames(t *testing.T) {
 		{"main", "void main_main(vr_ctx *ctx) {\n", true},
 		{"the function of a method in an Itab", "void main_World_Step_iface_1(vr_ctx *ctx, void *data, int64_t a0) {\n", false},
 		{"the function of a method value", "void main_World_walk_bound(vr_ctx *ctx, void *env, int64_t a0) {\n", false},
-		{"a function of the runtime", "void runtime_panicMessage(vr_ctx *ctx, vr_string msg) {\n", false},
+		{"a function of the runtime", "void runtime_panicCall(vr_ctx *ctx, vr_string msg, int64_t place) {\n", false},
 		{"the function that starts the program", "void runtime_runMain(vr_ctx *ctx) {\n", false},
 	}
 	for _, tt := range tests {
@@ -938,6 +933,16 @@ func TestBuildErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := write(t, work, "file", "in the way")
+	// A directory in the place of the program: an empty one is not removed.
+	dir := filepath.Join(work, "dir")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			t.Errorf("the directory in the place of the program is gone: %v", err)
+		}
+	})
 
 	tests := []struct {
 		name      string
@@ -946,14 +951,16 @@ func TestBuildErrors(t *testing.T) {
 		wantRoute string
 	}{
 		{"no such backend", Options{Dir: testdata + "app", Output: bin, Backend: "llvm"}, TagNotImplemented, "Build.NotImplemented"},
-		{"C with the native backend and no C compiler", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
+		{"C with the native backend and no C compiler", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->Options.compiler->FindCC.CCNotFound"},
 		{"an object file that cannot be kept", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, obj.TagObjectWriteFailed, "Build->writeParts->writeObject.ObjectWriteFailed"},
-		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->writeProgram.ExeWriteFailed"},
-		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->keepImage.KeepWriteFailed"},
-		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
+		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable->Output.create.ExeWriteFailed"},
+		{"an output that is a directory", Options{Dir: testdata + "app", Output: dir, Backend: BackendNative}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},
+		{"an output that is a directory, through C", Options{Dir: testdata + "app", Output: dir, Backend: BackendC}, TagOutputIsDirectory, "Build->Options.finish.OutputIsDirectory"},
+		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->Options.keepImage.KeepWriteFailed"},
+		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagUnknownTarget, "Build->ParseTarget.UnknownTarget"},
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->loadFor->Config.LoadProgram->Config.load->Config.findModule->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
-		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
+		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->Options.compiler->FindCC.CCNotFound"},
 		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},
 		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendC, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeParts->writeC.CWriteFailed"},
 	}
@@ -1034,13 +1041,21 @@ func TestCCFlags(t *testing.T) {
 	base := "-std=c11 -Wall -Wextra -Werror -Wno-overflow -Wno-type-limits -Wno-tautological-compare -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno" +
 		" -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free" +
 		" -pthread"
+	// Every build with the optimizer: floats raise nothing (gcc 16.2 is wrong
+	// about a NaN without the flag), where the compiler knows the flag.
+	quiet := func(cc string) string {
+		if takesFlag(Compiler{Path: cc}, noTrappingMath) {
+			return " " + noTrappingMath
+		}
+		return ""
+	}
 	tests := []struct {
 		mode string
 		want string
 	}{
 		{ModePlain, base + " -O0 -g"},
 		{"", base + " -O0 -g"},
-		{ModeThreads, base + " -O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
+		{ModeThreads, base + quiet("gcc") + " -O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
 	}
 	for _, tt := range tests {
 		if got := strings.Join(CCFlags("gcc", tt.mode), " "); got != tt.want {
@@ -1054,21 +1069,21 @@ func TestCCFlags(t *testing.T) {
 	strict := "-std=c11 -pedantic-errors -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wmissing-prototypes" +
 		" -fno-strict-aliasing -ffp-contract=off -fno-builtin -pthread -fno-finite-loops" +
 		" -Wno-unknown-warning-option -Wno-infinite-recursion -Wno-dangling-pointer -Wno-type-limits -Wno-tautological-compare"
-	if got := strings.Join(ccFlags("gcc", ModePlain, true, true), " "); got != strict+" -O0 -g" {
+	if got := strings.Join(ccFlags(Compiler{Path: "gcc"}, ModePlain, true, true), " "); got != strict+" -O0 -g" {
 		t.Errorf("the flags of -strict-c = %q", got)
 	}
 	strict += " -Wno-stringop-overflow -Wno-stringop-overread -Wno-array-bounds -Wno-nonnull -Wno-return-local-addr -Wno-return-stack-address"
-	if got := strings.Join(ccFlags("clang", ModeRelease, false, true), " "); got != strict+" -O2" {
+	if got := strings.Join(ccFlags(Compiler{Path: "clang"}, ModeRelease, false, true), " "); got != strict+quiet("clang")+" -O2" {
 		t.Errorf("the flags of a release with -strict-c = %q", got)
 	}
 	// gcc leaves a function with one caller where it is.
-	if got := strings.Join(ccFlags("gcc", ModeSanitize, false, true), " "); takesFlag("gcc", noSingleCallers) && !strings.HasPrefix(got, strict+" -fno-inline-functions-called-once -O1 ") {
+	if got := strings.Join(ccFlags(Compiler{Path: "gcc"}, ModeSanitize, false, true), " "); takesFlag(Compiler{Path: "gcc"}, noSingleCallers) && !strings.HasPrefix(got, strict+" -fno-inline-functions-called-once"+quiet("gcc")+" -O1 ") {
 		t.Errorf("the flags of the sanitizers with -strict-c = %q", got)
 	}
 	// A release: without the CRC loops of gcc, where the compiler has them.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeRelease), " ")
-		want := base + " -O2"
+		want := base + quiet(cc) + " -O2"
 		if got != want && (cc != "gcc" || got != want+" -fno-optimize-crc") {
 			t.Errorf("CCFlags(%s, release) = %q", cc, got)
 		}
@@ -1080,7 +1095,7 @@ func TestCCFlags(t *testing.T) {
 	// the compiler has the library for it and with a trap where not.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeSanitize), " ")
-		want := base + " -O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+		want := base + quiet(cc) + " -O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
 		if got != want && got != want+" -fsanitize-trap=undefined" {
 			t.Errorf("CCFlags(%s, sanitize) = %q", cc, got)
 		}

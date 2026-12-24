@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/native/arm64"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -34,6 +35,7 @@ type operand struct {
 	off  int
 	kind operandKind
 	op   amd64.Operand // of an opReady and an opRel, whose symbol is not set
+	arm  arm64.Operand // the same in a file for arm64
 	name string        // the full name of the symbol of an opName or an opRel; "" for a local name in data without a label before it
 	text string        // the same name as the source has it, or the bytes of an opString
 	num  uint64        // of an opInt, as 64 bits, the number added to an opName, and the segment of an opFar
@@ -45,7 +47,7 @@ type operandKind uint8
 
 const (
 	opReady  operandKind = iota // a register, or memory without a symbol
-	opRel                       // [rel name + n], and in 32-bit code [name + ...]
+	opRel                       // [rel name + n], and in 32-bit code [name + ...]; for arm64 :lo12:name, also in an address
 	opInt                       // a number
 	opName                      // a name, with a number added to it in data
 	opString                    // a string
@@ -66,13 +68,14 @@ type parser struct {
 	toks   []token // the rest of the line
 	scope  string  // the last ordinary label
 	code32 bool    // a .code32 is in force
+	arm64  bool    // the file is for arm64 (arm64.go)
 	stmts  []stmt
 }
 
-// parse returns the statements of a file.
-func parse(file *source.File, diags *source.Diagnostics) []stmt {
-	l := lexer{file: file, src: file.Content, diags: diags}
-	p := parser{file: file, diags: diags}
+// parse returns the statements of a file for the processor.
+func parse(file *source.File, diags *source.Diagnostics, processor string) []stmt {
+	l := lexer{file: file, src: file.Content, diags: diags, arm64: processor == ARM64}
+	p := parser{file: file, diags: diags, arm64: processor == ARM64}
 	for {
 		toks, ok := l.line()
 		if toks == nil {
@@ -113,7 +116,10 @@ func (p *parser) accept(s string) bool {
 
 // reserved says what a name means to the assembler, or "" for a name that is
 // free for a label.
-func reserved(name string) string {
+func (p *parser) reserved(name string) string {
+	if p.arm64 {
+		return reservedARM64(name)
+	}
 	if _, ok := amd64.LookupReg(name); ok {
 		return "a register"
 	}
@@ -148,14 +154,22 @@ func (p *parser) line() {
 		ok := false
 		if strings.HasPrefix(t.text, ".") {
 			s.kind = stmtDirective
-			if _, known := directives[t.text]; !known {
+			d, known := directives[t.text]
+			mode := d == dirCode32 || d == dirCode64
+			if !known || mode && p.arm64 {
 				p.fail(t.off, "unknown directive %s", t.text)
 				return
 			}
-			if d := directives[t.text]; d == dirCode32 || d == dirCode64 {
+			if mode {
 				p.code32 = d == dirCode32
 			}
 			s.args, ok = p.operands(p.dataOperand)
+		} else if p.arm64 {
+			if !arm64.IsInstruction(t.text) {
+				p.fail(t.off, "unknown instruction %s", t.text)
+				return
+			}
+			s.args, ok = p.operands(p.operandARM64)
 		} else {
 			if n := p.peek(); (t.text == "lock" || t.text == "rep") && n.kind == tokName {
 				s.name += " " + p.next().text
@@ -175,7 +189,7 @@ func (p *parser) line() {
 
 // label adds the label t.
 func (p *parser) label(t token) bool {
-	if what := reserved(t.text); what != "" {
+	if what := p.reserved(t.text); what != "" {
 		return p.fail(t.off, "%s is %s and cannot be a label", t.text, what)
 	}
 	if !strings.HasPrefix(t.text, ".") {
@@ -236,7 +250,7 @@ func (p *parser) dataOperand() (operand, bool) {
 		return operand{off: t.off, kind: opString, text: t.text}, true
 	case tokName:
 		p.next()
-		if what := reserved(t.text); what != "" {
+		if what := p.reserved(t.text); what != "" {
 			return operand{}, p.fail(t.off, "%s is %s and cannot be a name", t.text, what)
 		}
 		name := t.text
@@ -276,7 +290,7 @@ func (p *parser) numberOrFar() (operand, bool) {
 		return o, ok
 	}
 	t := p.next()
-	if t.kind != tokName || reserved(t.text) != "" {
+	if t.kind != tokName || p.reserved(t.text) != "" {
 		return operand{}, p.fail(t.off, "unexpected %s after the segment, expected a name", t)
 	}
 	if o.num > math.MaxUint16 {
@@ -403,7 +417,7 @@ func (p *parser) memory(off int, size amd64.Width) (operand, bool) {
 		}
 		reg, ok := amd64.LookupReg(t.text)
 		if !ok && p.code32 && sym.kind != opRel && !minus {
-			if what := reserved(t.text); what != "" {
+			if what := p.reserved(t.text); what != "" {
 				return operand{}, p.fail(t.off, "%s is %s and cannot be a name", t.text, what)
 			}
 			sym.kind, sym.text = opRel, t.text
@@ -456,7 +470,7 @@ func (p *parser) memory(off int, size amd64.Width) (operand, bool) {
 // relative reads the rest of [rel name + n].
 func (p *parser) relative(off int, size amd64.Width) (operand, bool) {
 	t := p.next()
-	if t.kind != tokName || reserved(t.text) != "" {
+	if t.kind != tokName || p.reserved(t.text) != "" {
 		return operand{}, p.fail(t.off, "unexpected %s after rel, expected a name", t)
 	}
 	name, ok := p.fullName(t)

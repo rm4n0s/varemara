@@ -1,7 +1,7 @@
 // The functions of compare_generic.vare with vectors (SPEC §17.4). Go has them
 // in assembly. Here the comparison of strings of the runtime is such code
 // already: memcmp of the C library in a build through C, and the SSE2 routine
-// of std/runtime/sys_linux_amd64.s in a native one. A comparison written here
+// of std/runtime/sys_sys_linux_amd64.s in a native one. A comparison written here
 // with the package simd from end to end was slower than that (docs/SIMD.md).
 // So the first 16 bytes are compared here, which answers without a call for
 // strings that differ early, and the runtime compares the rest. Below 16 bytes

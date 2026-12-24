@@ -18,10 +18,11 @@ func TestWholeOfCorpus(t *testing.T) {
 	host := Host()
 	tree := destiny.NewTree(a)
 	context.fate = tree
-	here, there := corpusFiles("."), host.Corpus(".")
+	here, wrong := corpusFiles(".")
+	there, wrong2 := host.Corpus(".")
 	context.fate = nil
-	if len(here) == 0 || len(here) != len(there) {
-		t.Errorf("%d and %d files", len(here), len(there))
+	if wrong != "" || wrong2 != "" || len(here) == 0 || len(here) != len(there) {
+		t.Errorf("%d and %d files, %q and %q", len(here), len(there), wrong, wrong2)
 	}
 	testoutcomes.Closed(t, tree)
 	testoutcomes.Whole(t, tree,

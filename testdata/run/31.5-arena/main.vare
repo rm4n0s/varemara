@@ -1,0 +1,66 @@
+// The chunks of an arena in a program with the safety profile (SPEC §22.8): each arena
+// takes its first one when it is made, or when Init makes it empty; a further one comes
+// from the heap or the pages, while the program starts; an arena over another arena has
+// its first chunk and no other.
+//
+// covers: VR-3243
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+var (
+	fixed mem.Arena
+	made  [5]*mem.Arena // they live as long as the program
+)
+
+// chunks returns how many blocks of 1000 bytes the arena gives, up to 10.
+func chunks(a *mem.Arena) int {
+	for i := range 10 {
+		if a.Alloc(1000, 8) == nil {
+			return i
+		}
+	}
+	return 10
+}
+
+//vare:startup
+func start() *mem.Arena {
+	early := mem.NewArena(2048, mem.Heap())
+	made[0] = early
+	println("over the heap, while the program starts:", chunks(early))
+	pages := mem.NewArena(2048, mem.Pages())
+	made[1] = pages
+	println("over the pages:", chunks(pages))
+	outer := mem.NewArena(20000, mem.Heap())
+	inner := mem.NewArena(2048, outer)
+	made[2], made[3] = outer, inner
+	println("over an arena:", chunks(inner))
+	fixed.Init(3072, outer)
+	println("a variable over an arena:", chunks(&fixed))
+	inner.Reset()
+	println("after Reset:", chunks(inner))
+	made[4] = mem.NewArena(4096, mem.Heap())
+	return made[4]
+}
+
+func main() {
+	arena := start()
+	context.allocator = arena
+	println("over the heap, after the start:", chunks(arena))
+}
+
+var text [256]byte
+
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	for _, a := range made {
+		if a == nil {
+			runtime.Exit(4)
+		}
+	}
+	_, _ = runtime.FileWrite(1, text[:p.Text(text[:])])
+	runtime.Exit(3)
+}

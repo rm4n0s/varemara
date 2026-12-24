@@ -154,10 +154,10 @@ func readCantLock(dir string) (*cantLock, error) {
 // tag CantLockWrite.
 func writeCantLock(dir string, lock *cantLock) error {
 	file := filepath.Join(dir, cantLockFile)
-	if err := os.WriteFile(file, []byte(lock.String()), 0o644); err != nil {
-		return errors.NewErr(tagCantLockWrite, err).SetMetadata("file", file)
-	}
-	return nil
+	return build.WriteFile(tagCantLockWrite, file, 0o644, func(w io.Writer) error {
+		_, err := io.WriteString(w, lock.String())
+		return err
+	})
 }
 
 // loadCant loads the program of "varemara cant": the package in dir with

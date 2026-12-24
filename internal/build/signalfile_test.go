@@ -35,7 +35,7 @@ func TestRuntimeObjectOfSignals(t *testing.T) {
 			if got := hasRuntimeObject(signalFile, tt.threads, tt.signals); got != tt.sig {
 				t.Errorf("%s: %v, want %v", signalFile, got, tt.sig)
 			}
-			if !hasRuntimeObject("sys_linux_amd64.s", tt.threads, tt.signals) {
+			if !hasRuntimeObject("sys_sys_linux_amd64.s", tt.threads, tt.signals) {
 				t.Error("the file of the system calls is not there")
 			}
 		})

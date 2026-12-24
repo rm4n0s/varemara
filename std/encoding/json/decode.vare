@@ -209,6 +209,7 @@ func (d *decodeState) init(data []byte, a mem.Allocator) {
 	d.a = a
 	d.rawType = rawMessageType()
 	d.numberType = numberType()
+	d.counted = 0
 	d.saved = false
 	d.ctxStruct = ""
 	d.fieldDepth = 0
@@ -251,6 +252,8 @@ type decodeState struct {
 	scan    scanner
 	a       mem.Allocator
 	rawType *runtime.Type // the type RawMessage
+
+	counted int // how many bytes countArray has looked at
 
 	numberType            *runtime.Type // the type Number
 	useNumber             bool
@@ -455,11 +458,11 @@ func numberEnd(data []byte, i int) int {
 // countArray returns the number of elements of the JSON array whose
 // first byte after the opening bracket is data[i]. The data is valid
 // JSON. A slice has no room to grow into as in Go, so its elements are
-// counted before its block is taken.
+// counted before its block is taken. end is the index of the closing
+// bracket.
 //
 // vet:borrow data
-func countArray(data []byte, i int) int {
-	n := 0
+func countArray(data []byte, i int) (n, end int) {
 	depth := 0
 	inValue := false
 	for {
@@ -479,7 +482,7 @@ func countArray(data []byte, i int) int {
 			depth++
 		case ']', '}':
 			if depth == 0 {
-				return n
+				return n, i
 			}
 			depth--
 		case ',':
@@ -761,6 +764,10 @@ func (d *decodeState) array(outer *runtime.Type, at unsafe.Pointer) bool {
 			break
 		}
 
+		if i == n && typ.Kind != runtime.KindArray {
+			n = d.extend(typ, p, n)
+			base = (*sliceHeader)(p).data
+		}
 		if i < n {
 			// Decode into element.
 			ok = d.value(elem, unsafe.Add(base, uintptr(i)*elem.Size))
@@ -785,7 +792,11 @@ func (d *decodeState) array(outer *runtime.Type, at unsafe.Pointer) bool {
 		}
 	}
 	if i < n {
-		d.zeroRest(elem, base, i, n)
+		if typ.Kind == runtime.KindArray {
+			d.zeroRest(elem, base, i, n)
+		} else {
+			d.resize(typ, p, i, i)
+		}
 	}
 	return true
 }
@@ -795,13 +806,23 @@ func (d *decodeState) array(outer *runtime.Type, at unsafe.Pointer) bool {
 // many as the JSON array has, in a new block, which takes the place of the
 // one that the value held.
 //
+// An array in an array is counted twice, and one in a value that holds itself
+// as often as it is deep. When the counting has looked at maxCounted times the
+// input, there is no room at first, and extend makes some: the time of an
+// Unmarshal grows with the input and not with the input times its depth.
+//
 // vet:borrow typ
 func (d *decodeState) room(typ *runtime.Type, p unsafe.Pointer) int {
 	if typ.Kind == runtime.KindArray {
 		return typ.Shape.Len
 	}
 	elem := typ.Shape.Elem
-	n := countArray(d.data, d.off)
+	n := 0
+	if d.counted <= maxCounted*len(d.data) {
+		end := 0
+		n, end = countArray(d.data, d.off)
+		d.counted += end - d.off
+	}
 	freeValue(typ, p, d.a)
 	// For no elements this is no block: the slice is empty and not nil.
 	base := d.alloc(uintptr(n)*elem.Size, elem.Align)
@@ -813,6 +834,36 @@ func (d *decodeState) room(typ *runtime.Type, p unsafe.Pointer) int {
 		(*dynamicHeader)(p).alloc = d.a
 	}
 	return n
+}
+
+// maxCounted is how many times the input the arrays are counted. A value whose
+// arrays are no deeper is counted throughout.
+const maxCounted = 16
+
+// extend makes room for more than the n elements that the slice or the dynamic
+// array at p has, and returns for how many. The new ones are zero, and are the
+// value's already, so that a failure leaves nothing that Free does not find.
+//
+// vet:borrow typ
+func (d *decodeState) extend(typ *runtime.Type, p unsafe.Pointer, n int) int {
+	size := max(4, 2*n)
+	d.resize(typ, p, n, size)
+	return size
+}
+
+// resize gives the slice or the dynamic array at p a block of size elements,
+// of which the first n are the ones that it has.
+//
+// vet:borrow typ
+func (d *decodeState) resize(typ *runtime.Type, p unsafe.Pointer, n, size int) {
+	elem := typ.Shape.Elem
+	base := d.alloc(uintptr(size)*elem.Size, elem.Align)
+	h := (*sliceHeader)(p)
+	mem.Copy(base, h.data, uintptr(n)*elem.Size)
+	freeBlock(typ, p, d.a)
+	h.data = base
+	h.len = size
+	h.cap = size
 }
 
 // zeroRest zeroes the elements of the array at base from the one with the

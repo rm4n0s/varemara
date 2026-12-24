@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 	"vare/doc"
 	"vare/load"
 	"vare/scanner"
@@ -23,8 +24,8 @@ const style = `body{font-family:sans-serif;max-width:60em;margin:2em auto;paddin
 	`.cant{color:#7a1f1f}.doc{margin-left:1.5em}nav a{margin-right:1em}`
 
 // writePages is "doc -html <dir>": one page for each package of the module of the current
-// directory, and an index, in dir.
-func writePages(dir string, stdout, stderr io.Writer) int {
+// directory, and an index, in dir, with the files of the build.
+func writePages(dir string, build load.Config, stdout, stderr io.Writer) int {
 	set := scanner.NewSet()
 	diags := scanner.NewDiagnostics()
 	mod, err := load.FindModule(".", set, diags)
@@ -32,8 +33,7 @@ func writePages(dir string, stdout, stderr io.Writer) int {
 		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
 		return exitError
 	}
-	var conf load.Config
-	programs, err := conf.LoadPatterns([]string{strings.Concat(context.temp, mod.Dir, "/...")}, set, diags)
+	programs, err := build.LoadPatterns([]string{strings.Concat(context.temp, mod.Dir, "/...")}, set, diags)
 	if err != nil {
 		say(stderr, strings.Concat(context.temp, "doc: ", err.Message, "\n"))
 		return exitError
@@ -63,7 +63,7 @@ func writePages(dir string, stdout, stderr io.Writer) int {
 	for _, root := range program.Roots {
 		l := ptr(context.allocator, loaded{set: set, program: program, pkg: root})
 		l.doc = doc.New(root.Name, root.Path, root.Files, set)
-		pages = appendPage(pages, ptr(context.allocator, page{loaded: l, file: pageFile(root.Path)}))
+		pages = appendPage(pages, ptr(context.allocator, page{loaded: l, file: pageFile(root.Path, pages)}))
 	}
 	for _, p := range pages {
 		if why := writeFile(dir, p.file, p.html(pages)); why != "" {
@@ -95,9 +95,30 @@ func appendPage(list []*page, p *page) []*page {
 	return out
 }
 
-// pageFile returns the name of the file of a package: its path with the slashes taken out.
-func pageFile(path string) string {
-	return strings.Concat(context.allocator, strings.ReplaceAll(path, "/", "_", context.temp), ".html")
+// pageFile returns the name of the file of a package: its path with the slashes taken out, and
+// with a number behind it when that is the name of the index or of one of the pages before: the
+// packages m/a/b and m/a_b have a file each.
+func pageFile(path string, before []*page) string {
+	base := strings.ReplaceAll(path, "/", "_", context.temp)
+	name := strings.Concat(context.allocator, base, ".html")
+	for n := 2; taken(name, before); n++ {
+		name = strings.Concat(context.allocator, base, "_", itoa(n), ".html")
+	}
+	return name
+}
+
+// taken reports whether the name is the one of the index or of one of the pages. Some systems do
+// not tell the case of the letters apart.
+func taken(name string, pages []*page) bool {
+	if strings.EqualFold(name, "index.html") {
+		return true
+	}
+	for _, p := range pages {
+		if strings.EqualFold(name, p.file) {
+			return true
+		}
+	}
+	return false
 }
 
 // writeFile writes the text to dir/name. It returns "" or what went wrong.
@@ -227,9 +248,10 @@ func (k linker) link(text string) string {
 	return strings.Clone(b.String(), context.temp)
 }
 
-// isIdentStart reports whether c can start an identifier.
+// isIdentStart reports whether c can start an identifier. A byte of a character that is not ASCII
+// can: what stands in a declaration outside of a string is a letter then.
 func isIdentStart(c byte) bool {
-	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= utf8.RuneSelf
 }
 
 // isIdentChar reports whether c can be in an identifier.

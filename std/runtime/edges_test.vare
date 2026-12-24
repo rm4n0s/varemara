@@ -1,0 +1,703 @@
+// The sides of the runtime that no other test comes to (SPEC §22.8, step 31.9): no
+// memory, no route, a number that is out of range, and values that only a package of the
+// library gives. What ends the program is in testdata/run/31.9-panics.
+
+package runtime_test
+
+import (
+	"fmt"
+	"mem"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// first has the first n of its requests answered by the heap, and refuses the others.
+func first(n int) mem.Failing { return mem.NewFailing(n, mem.Heap()) }
+
+// inPlace and named have a step in the route: named has the name that branch gives it,
+// and a second one below.
+func named(f func()) {
+	branch("one")
+	branch("two")
+	f()
+}
+
+func lost() cant Lost { fail Lost("lost") }
+
+// reader has two names in the route when it looks at the route of an error.
+func reader() {
+	branch("one")
+	branch("two")
+	err := lost()
+	if !err.HasRoute(lost.Lost) {
+		panic("the route of an error under two names")
+	}
+	free(err)
+}
+
+func TestRouteCapture(t *testing.T) {
+	a := context.allocator
+	at := here()
+	none, one := first(0), first(1)
+	// A route without names is its own, and one without steps too.
+	plain := runtime.CaptureRoute(a, 0)
+	if own := runtime.OwnRoute(a, plain); len(plain) == 0 || len(own) != len(plain) || &own[0] != &plain[0] || runtime.OwnRoute(a, nil) != nil {
+		t.Error("a route without names was copied")
+	}
+	free(plain, a)
+	named(func() {
+		// The names count as steps, the first in place of the function.
+		n := runtime.RouteLen()
+		for skip := range n + 3 {
+			steps := runtime.CaptureRoute(a, skip)
+			sited := runtime.CaptureSited(a, skip)
+			if want := max(n-skip, 0); len(steps) != want || len(sited) != want {
+				t.Errorf("%d and %d steps without the last %d of %d", len(steps), len(sited), skip, n)
+			}
+			free(steps, a)
+			free(sited, a)
+		}
+		steps := runtime.CaptureRoute(a, 0)
+		if runtime.CaptureRoute(nil, 0) != nil || runtime.CaptureRoute(&none, 0) != nil || runtime.CaptureSited(nil, 0) != nil || runtime.CaptureSited(&none, 0) != nil {
+			t.Error("a route without memory")
+		}
+		if runtime.CopyRoute(nil, steps) != nil || runtime.CopyRoute(a, nil) != nil || runtime.CopyRoute(&none, steps) != nil {
+			t.Error("a copy of a route without memory")
+		}
+		if runtime.CopySited(nil, steps) != nil || runtime.CopySited(a, nil) != nil || runtime.CopySited(&none, steps) != nil {
+			t.Error("a copy of a route with its site without memory")
+		}
+		// The steps are there, and the copy that owns the names is not.
+		if runtime.CaptureSited(&one, 0) != nil {
+			t.Error("a route whose names have no memory")
+		}
+		own := runtime.CopyRoute(a, steps)
+		if len(own) != n || own[n-2].Name != "two" || runtime.SiteOf(own) != 0 || runtime.SiteOf(nil) != 0 {
+			t.Error("a copy of a route")
+		}
+		// A function of the route, and not the names that branch gave.
+		if fn := runtime.CallerFunc(1); fn == nil || fn.Name != "named" {
+			t.Error("the caller under two names")
+		}
+		own = runtime.OwnRoute(a, own)
+		free(own, a)
+		free(steps, a)
+	})
+	// Under a place the route ends at the place, however many steps are left out.
+	resume at {
+		all := runtime.RouteLen()
+		steps := runtime.CaptureRoute(a, 100)
+		sited := runtime.CaptureSited(a, 100)
+		if len(steps) != all || len(sited) != all {
+			t.Errorf("%d and %d steps of a place with %d", len(steps), len(sited), all)
+		}
+		free(steps, a)
+		free(sited, a)
+		if runtime.CallerFunc(0) != nil {
+			t.Error("a function in front of a place")
+		}
+		// A name that is given there belongs to no function.
+		branch("in the place")
+		steps = runtime.CaptureSited(a, 0)
+		if len(steps) != all+1 || steps[all].Name != "in the place" || steps[all].Fn != nil || runtime.StepName(&steps[all]) != "in the place" {
+			t.Error("a name in a place")
+		}
+		free(steps, a)
+	}
+	free(at)
+	// A function with two names reads the route of an error that it caused.
+	reader()
+	if file, line, col := runtime.SiteAt(1 << 40); file != "" || line != 0 || col != 0 {
+		t.Error("a site that the program has no entry for")
+	}
+	if file, _, _ := runtime.SiteAt(0); file != "" {
+		t.Error("the site of no operation")
+	}
+	if runtime.StepName(&runtime.Step{}) != "" {
+		t.Error("the name of no step")
+	}
+	if runtime.CallerFunc(1000) != nil {
+		t.Error("a caller above the first")
+	}
+}
+
+func TestNoError(t *testing.T) {
+	a := context.allocator
+	if runtime.ErrorMessage(nil) != "" || runtime.ErrorTag(nil) != nil || runtime.ErrorTrace(nil, a) != "" || runtime.ErrorSteps(nil, a) != nil || runtime.ErrorRecordSteps(nil) != nil {
+		t.Error("no error has something")
+	}
+	if runtime.PlaceSteps(nil) != 0 {
+		t.Error("no place has steps")
+	}
+	if n, ok := runtime.RecordInt(nil, "n"); n != 0 || ok {
+		t.Error("an integer of no record")
+	}
+	if n, ok := runtime.RecordFloat(nil, "n"); n != 0 || ok {
+		t.Error("a float of no record")
+	}
+	if b, ok := runtime.RecordBool(nil, "n"); b || ok {
+		t.Error("a bool of no record")
+	}
+	if s, ok := runtime.RecordString(nil, "n"); s != "" || ok {
+		t.Error("a string of no record")
+	}
+	if _, ok := runtime.RecordTag(nil, "n"); ok {
+		t.Error("a tag of no record")
+	}
+	if runtime.RecordKeys(nil) != nil || runtime.CloneRecord(nil, a) != nil {
+		t.Error("the keys and the copy of no record")
+	}
+	runtime.FreeRecord(nil)
+	if runtime.PtrOf(nil) != nil || runtime.ReflOf(nil) != nil || runtime.MethodFull(nil) != nil || runtime.MethodFunc(nil) != nil || runtime.ItabOf(nil, nil) != nil {
+		t.Error("no type and no method have something")
+	}
+}
+
+// A reduced error, which was made without memory, has no steps.
+func TestReducedError(t *testing.T) {
+	none := first(0)
+	err := broken(&none)
+	if err == nil || err.Full() || runtime.ErrorRecordSteps(*(*unsafe.Pointer)(unsafe.Pointer(&err))) != nil {
+		t.Error("an error without memory")
+	}
+}
+
+func broken(a mem.Allocator) cant Broken {
+	context.allocator = a
+	fail Broken("broken")
+}
+
+func TestRecords(t *testing.T) {
+	a := context.allocator
+	tag := runtime.Tag{Name: "Broken", Func: "f", Pkg: "p"}
+	site := runtime.Site{Tag: &tag, Message: "broken"}
+	metas := []runtime.Meta{{"n", runtime.MetaInt, 5}, {"t", runtime.MetaTag, uint64(uintptr(unsafe.Pointer(&tag)))}, {"none", runtime.MetaTag, 0}}
+	none := first(0)
+	if runtime.NewRecord(&site, &metas[0], len(metas), nil) != nil || runtime.NewRecord(&site, &metas[0], len(metas), &none) != nil {
+		t.Error("a record without memory")
+	}
+	rec := runtime.NewRecord(&site, &metas[0], len(metas), a)
+	if runtime.CloneRecord(rec, nil) != nil || runtime.CloneRecord(rec, &none) != nil {
+		t.Error("a copy of a record without memory")
+	}
+	c := runtime.CloneRecord(rec, a)
+	if n, ok := runtime.RecordInt(c, "n"); n != 5 || !ok {
+		t.Errorf("the copy has %d, %v", n, ok)
+	}
+	runtime.FreeRecord(c)
+	runtime.FreeRecord(rec)
+
+	// The tag of an error from outside, which a record carries with it, and one that lies
+	// behind the record in memory.
+	arena := runtime.NewArena(4096, a)
+	defer arena.Destroy()
+	o := runtime.NewOutsideError(0, 0, 3, a)
+	text := o.Reserve(3)
+	mem.Copy(unsafe.Pointer(&text[0]), unsafe.Pointer(unsafe.StringData("Odd")), 3)
+	err := o.Finish(unsafe.String(&text[0], 3), "")
+	defer free(err)
+	outer := runtime.ErrorTag(*(*unsafe.Pointer)(unsafe.Pointer(&err)))
+	before := new(runtime.Tag, arena)
+	*before = tag
+	carried := []runtime.Meta{{"o", runtime.MetaTag, uint64(uintptr(unsafe.Pointer(outer)))}, {"t", runtime.MetaTag, uint64(uintptr(unsafe.Pointer(before)))}, {"u", runtime.MetaTag, 0}}
+	low := runtime.NewRecord(&site, &carried[0], len(carried), arena)
+	behind := new(runtime.Tag, arena)
+	*behind = tag
+	carried[2].Bits = uint64(uintptr(unsafe.Pointer(behind)))
+	high := runtime.NewRecord(&site, &carried[0], len(carried), arena)
+	for _, r := range []unsafe.Pointer{low, high} {
+		moved := runtime.CloneRecord(r, a)
+		o, ok := runtime.RecordTag(moved, "o")
+		got := *(**runtime.Tag)(unsafe.Pointer(&o))
+		if !ok || got == nil || got == outer || got.Name != "Odd" || got.Func != "" {
+			t.Error("a tag from outside that goes with its record")
+		}
+		if t1, _ := runtime.RecordTag(moved, "t"); *(**runtime.Tag)(unsafe.Pointer(&t1)) != before {
+			t.Error("a tag that is not of the record")
+		}
+		runtime.FreeRecord(moved)
+	}
+
+	steps := []runtime.Step{{Name: "a"}, {Name: "b"}}
+	if s := runtime.StepsRoute(steps, nil, a); string(s) != "" {
+		t.Error("a route without a tag")
+	}
+	if s := runtime.StepsRoute(nil, &tag, a); string(s) != "" {
+		t.Error("a route without steps")
+	}
+	for _, tt := range []struct {
+		part string
+		want bool
+	}{
+		{"", false}, {"a", true}, {"b", true}, {"b.Broken", true}, {"a->b", true}, {"->b", true}, {"-b", false}, {"-", false},
+		{"a->", true}, {"a-", false}, {".Broken", true}, {"b.", true}, {".", true}, {"a.", false}, {">b", false}, {"Broken", true}, {"Broke", false},
+		{"->", true}, {"c", false},
+	} {
+		if runtime.StepsHas(steps, &tag, route(tt.part)) != tt.want {
+			t.Errorf("a->b.Broken has %q: %v, want %v", tt.part, !tt.want, tt.want)
+		}
+	}
+	if runtime.StepsHas(nil, &tag, route("a")) || runtime.StepsHas(steps, nil, route("a")) {
+		t.Error("no route has a part")
+	}
+	// Names with the characters of the separators.
+	odd := []runtime.Step{{Name: "x-y"}, {Name: "->z"}, {Name: "w-"}, {Name: "v>"}, {Name: "-"}, {Name: "-qk"}}
+	if runtime.StepsHas(odd, &tag, route("k")) || runtime.StepsHas(odd, &tag, route("qk")) {
+		t.Error("a part behind half a separator")
+	}
+	for _, part := range []string{"x", "y", "z", "w", "v"} {
+		runtime.StepsHas(odd, &tag, route(part))
+	}
+	dash := runtime.Tag{Name: "d-", Func: "f", Pkg: "p"}
+	if runtime.StepsHas(steps, &dash, route("d")) || !runtime.StepsHas(steps, &dash, route("d-")) {
+		t.Error("a tag that ends with half a separator")
+	}
+	if !runtime.StepsHas(odd, &tag, route("z")) || runtime.StepsHas(odd, &tag, route("x")) || runtime.StepsHas(odd, &tag, route("w")) {
+		t.Error("a name with a separator in it")
+	}
+}
+
+func TestOutsideErrors(t *testing.T) {
+	a := context.allocator
+	none := first(0)
+	o := runtime.NewOutsideError(1, 1, 4, nil)
+	p := runtime.NewOutsideError(1, 1, 4, &none)
+	if !o.Failed() || !p.Failed() {
+		t.Error("an error from outside without memory")
+	}
+	// Without steps, without a tag that the program has, and with a key that is given twice.
+	q := runtime.NewOutsideError(0, 2, 8, a)
+	if q.Reserve(0) != nil {
+		t.Error("no room is asked for, and some is given")
+	}
+	text := q.Reserve(8)
+	mem.Copy(unsafe.Pointer(&text[0]), unsafe.Pointer(unsafe.StringData("Oddkeymm")), 8)
+	s := unsafe.String(&text[0], 8)
+	q.SetValue(s[3:6], runtime.MetaInt, 1, "")
+	q.SetValue(s[3:6], runtime.MetaString, 0, "")
+	if !q.Has("key") || q.Has("no") {
+		t.Error("the keys of an error from outside")
+	}
+	err := q.Finish(s[:3], s[6:])
+	r0 := err.Route(a)
+	if string(r0) != "Odd" || err.Message != "mm" {
+		t.Error("an error from outside without steps")
+	}
+	free(string(r0))
+	free(err)
+	// No values at all, and room for some.
+	r := runtime.NewOutsideError(1, 1, 4, a)
+	text = r.Reserve(4)
+	mem.Copy(unsafe.Pointer(&text[0]), unsafe.Pointer(unsafe.StringData("fTag")), 4)
+	s = unsafe.String(&text[0], 4)
+	r.SetStep(0, s[:1], 0, "")
+	err = r.Finish(s[1:], "")
+	if err.Message != "" {
+		t.Error("a message that nobody gave")
+	}
+	free(err)
+	// A step with a name that lies behind the error in memory stays where it is.
+	arena := runtime.NewArena(4096, a)
+	defer arena.Destroy()
+	r5 := runtime.NewOutsideError(1, 0, 1, arena)
+	text = r5.Reserve(1)
+	text[0] = 'T'
+	name := (*[1]byte)(arena.Alloc(1, 1))
+	name[0] = 'g'
+	r5.SetStep(0, unsafe.String(&name[0], 1), 0, "")
+	err = r5.Finish(unsafe.String(&text[0], 1), "")
+	moved := runtime.CloneRecord(*(*unsafe.Pointer)(unsafe.Pointer(&err)), a)
+	if steps := runtime.ErrorRecordSteps(moved); len(steps) != 1 || steps[0].Fn.Name != "g" || unsafe.StringData(steps[0].Fn.Name) != &name[0] {
+		t.Error("the copy of an error from outside")
+	}
+	runtime.FreeRecord(moved)
+	free(err)
+	// A step that nobody set has no name, and no function whose place a trace could say.
+	r4 := runtime.NewOutsideError(2, 0, 1, a)
+	text = r4.Reserve(1)
+	text[0] = 'f'
+	s = unsafe.String(&text[0], 1)
+	r4.SetStep(1, s, 0, "")
+	err = r4.Finish(s, "")
+	if got := err.Trace(a); got != "->f.f\n    \n    f at (from outside)" {
+		t.Errorf("a trace with a step that nobody set: %q", got)
+	} else {
+		free(got)
+	}
+	free(err)
+	// Neither a step nor a name: the route has no bytes, and no steps to give.
+	r2 := runtime.NewOutsideError(0, 0, 0, a)
+	err = r2.Finish("", "")
+	if string(err.Route(a)) != "." && string(err.Route(a)) != "" {
+		t.Errorf("the route of nothing is %q", string(err.Route(a)))
+	}
+	if n := len(runtime.ErrorSteps(*(*unsafe.Pointer)(unsafe.Pointer(&err)), a)); n != 0 {
+		t.Errorf("%d steps of an error without steps", n)
+	}
+	free(err)
+	// The name of a step that has the length of a type, a dot and a function, and no dot there.
+	r3 := runtime.NewOutsideError(1, 0, 9, a)
+	text = r3.Reserve(9)
+	mem.Copy(unsafe.Pointer(&text[0]), unsafe.Pointer(unsafe.StringData("Orc.hurtX")), 9)
+	s = unsafe.String(&text[0], 9)
+	r3.SetStep(0, s[:8], 3, "runtime_test")
+	err = r3.Finish(s[8:], "")
+	if err.Tag == Orcxhurt.X {
+		t.Error("the tag of another function")
+	}
+	free(err)
+	r6 := runtime.NewOutsideError(1, 0, 9, a)
+	text = r6.Reserve(9)
+	mem.Copy(unsafe.Pointer(&text[0]), unsafe.Pointer(unsafe.StringData("OrcxhurtX")), 9)
+	s = unsafe.String(&text[0], 9)
+	r6.SetStep(0, s[:8], 0, "runtime_test")
+	err = r6.Finish(s[8:], "")
+	if err.Tag != Orcxhurt.X {
+		t.Error("the tag of the function")
+	}
+	free(err)
+	lost := runtime.NoMemoryOutsideError("No", "T", "f", "p")
+	if lost.Full() {
+		t.Error("the error that stands for one without memory")
+	}
+}
+
+// The name of this function has the length of "Orc.hurt".
+func Orcxhurt() cant X { fail X("x") }
+
+func TestArenaEdges(t *testing.T) {
+	if runtime.NewArena(100, nil) != nil {
+		t.Error("an arena over nothing")
+	}
+	none, one, two := first(0), first(1), first(2)
+	if runtime.NewArena(100, &none) != nil {
+		t.Error("an arena without memory for itself")
+	}
+	var bare runtime.Arena
+	if bare.Alloc(8, 8) != nil || bare.Used() != 0 {
+		t.Error("an arena that nobody made")
+	}
+	bare.Reset()
+	var x [4]byte
+	if bare.Resize(unsafe.Pointer(&x), 4, 2, 1) != unsafe.Pointer(&x) || bare.Resize(unsafe.Pointer(&x), 4, 8, 1) != nil {
+		t.Error("a block of an arena that nobody made")
+	}
+	huge := runtime.NewArena(^uintptr(0)>>1, runtime.Heap())
+	if huge.Alloc(8, 8) != nil {
+		t.Error("a chunk that no memory has room for")
+	}
+	huge.Destroy()
+	a := runtime.NewArena(100, &one)
+	if a.Alloc(8, 8) != nil {
+		t.Error("an arena without a chunk")
+	}
+	if a.Resize(nil, 0, 8, 8) != nil {
+		t.Error("a block of an arena without a chunk")
+	}
+	a.Destroy()
+	b := runtime.NewArena(100, &two)
+	p := b.Alloc(64, 8)
+	if p == nil || b.Alloc(^uintptr(0)-4, 8) != nil || b.Alloc(1<<62, 8) != nil {
+		t.Error("a block that no arena has")
+	}
+	q := b.Alloc(8, 8)
+	if b.Resize(p, 64, 32, 8) != p || b.Resize(p, 64, 80, 8) != nil {
+		t.Error("a block that is not the last")
+	}
+	if b.Resize(q, 8, 16, 8) != q || b.Resize(q, 16, 4, 8) != q || b.Resize(q, 8, 60, 8) != nil {
+		t.Error("the last block")
+	}
+	b.Destroy()
+	// A size that wraps around with the alignment is refused before a chunk is asked for: the one that is left comes later.
+	three := first(3)
+	c := runtime.NewArena(100, &three)
+	if c.Alloc(8, 8) == nil || c.Alloc(^uintptr(0)-4, 8) != nil || c.Alloc(200, 8) == nil {
+		t.Error("a chunk was taken for a block that no arena has")
+	}
+	c.Destroy()
+}
+
+func TestSystemMemory(t *testing.T) {
+	heap, pages := runtime.Heap(), runtime.Pages()
+	page := runtime.PageSize()
+	if pages.Alloc(8, 2*page) != nil || pages.Alloc(^uintptr(0)-page, 8) != nil || pages.Alloc(1<<62, 8) != nil {
+		t.Error("pages that the system does not have")
+	}
+	p := pages.Alloc(0, 8)
+	if p == nil || uintptr(p)%page != 0 {
+		t.Error("a block of no bytes has no address")
+	}
+	q := pages.Resize(p, 0, 10, 8)
+	r := pages.Resize(q, 10, 2*page, 8)
+	if q == nil || r == nil || pages.Resize(r, 2*page, 1<<62, 8) != nil {
+		t.Error("a block of pages that grows")
+	}
+	s := pages.Resize(r, 2*page, 1, 8)
+	pages.Free(s)
+	pages.Free(nil)
+	n := pages.Resize(nil, 0, 1, 8)
+	pages.Free(n)
+	pages.FreeAll()
+
+	var other runtime.Arena
+	for _, a := range []runtime.Allocator{heap, pages} {
+		if !runtime.IsSystem(a) {
+			t.Error("the heap and the pages are of the system")
+		}
+		b := runtime.SystemAlloc(a, 10, 8)
+		b = runtime.SystemResize(a, b, 10, 20, 8)
+		if b == nil {
+			t.Error("a block of the system")
+		}
+		runtime.SystemFree(a, b)
+	}
+	if runtime.IsSystem(&other) || runtime.SystemAlloc(&other, 1, 1) != nil || runtime.SystemResize(&other, nil, 0, 1, 1) != nil {
+		t.Error("an arena is none of the system")
+	}
+	runtime.SystemFree(&other, nil)
+
+	// The blocks of the heap, from the smallest to those with pages of their own.
+	if heap.Alloc(^uintptr(0), 8) != nil {
+		t.Error("a block that no heap has")
+	}
+	for _, size := range []uintptr{0, 1, 16, 17, 64, 65, 96, 97, 32 << 10, 32<<10 + 1, 200000} {
+		for _, align := range []uintptr{1, 16, 64, 2 * page} {
+			b := heap.Alloc(size, align)
+			if b == nil || uintptr(b)%align != 0 {
+				t.Errorf("%d bytes at a multiple of %d", int(size), int(align))
+			}
+			b = heap.Resize(b, size, size+100000, align)
+			b = heap.Resize(b, size+100000, size+50000, align)
+			b = heap.Resize(b, size+50000, size+50001, align)
+			b = heap.Resize(b, size+50001, size+4*page, align)
+			b = heap.Resize(b, size+4*page, size/2, align)
+			if b == nil {
+				t.Error("a block that changes its size")
+			}
+			heap.Free(b)
+		}
+	}
+	// The alignment that a block was given is no matter of the one that is asked for later.
+	far := heap.Alloc(100000, 2*page)
+	far = heap.Resize(far, 100000, 200000, 16)
+	if far == nil {
+		t.Error("a block with a large alignment that grows")
+	}
+	heap.Free(far)
+	b := heap.Alloc(100000, 16)
+	if heap.Resize(b, 100000, ^uintptr(0)-100, 16) != nil {
+		t.Error("a block grows into memory that is not there")
+	}
+	heap.Free(b)
+	heap.Free(nil)
+}
+
+type empty struct{}
+
+// A dynamicHeader is what a dynamic array is.
+type dynamicHeader struct {
+	data     unsafe.Pointer
+	len, cap int
+	alloc    mem.Allocator
+}
+
+// pretend is an allocator that says that it has every block, and has none.
+type pretend struct{ x int }
+
+var pretender pretend
+
+func (p *pretend) Alloc(size, align uintptr) unsafe.Pointer { return unsafe.Pointer(&p.x) }
+
+func (p *pretend) Free(q unsafe.Pointer) {}
+
+func (p *pretend) Resize(q unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer { return q }
+
+func (p *pretend) FreeAll() {}
+
+func TestContainers(t *testing.T) {
+	// Elements of no bytes.
+	var none [dynamic]empty
+	runtime.GrowDynamic(unsafe.Pointer(&none), 3, 0, 1)
+	if cap(none) < 3 {
+		t.Error("room for elements of no bytes")
+	}
+	runtime.GrowDynamic(unsafe.Pointer(&none), 100, 0, 1)
+	free(none)
+	if s := make([]empty, 1, int(^uint(0)>>1)); len(s) != 1 {
+		t.Error("a slice of values of no bytes")
+	}
+	// Twice the elements are too many, and one more is not.
+	full := dynamicHeader{unsafe.Pointer(&none), 1 << 22, 1 << 22, &pretender}
+	runtime.GrowDynamic(unsafe.Pointer(&full), 1, 1<<40, 1)
+	if full.cap != 1<<22+1 {
+		t.Errorf("a dynamic array with room for %d", full.cap)
+	}
+	// No memory for a map with a size, for its block and for the map itself.
+	for n := range 2 {
+		few := first(n)
+		if m, ok := make(map[int]int, 100, &few); ok || m != nil {
+			t.Error("a map without memory")
+		}
+	}
+	few := first(1)
+	if m, ok := make(map[int][1 << 40]byte, 1<<29, &few); ok || m != nil {
+		t.Error("a map that is larger than the memory")
+	}
+	// A key of an interface type that is not in the map, and in an empty one.
+	m := make(map[any]int)
+	delete(m, 1)
+	m["a"] = 1
+	delete(m, 2)
+	clear(m)
+	_ = m[any(1)]
+	free(m)
+	if runtime.Arg(-1) != "" || runtime.Arg(1000) != "" || runtime.Arg(0) == "" || runtime.Env(-1) != "" || runtime.Env(1<<20) != "" {
+		t.Error("an argument or a variable that is not there")
+	}
+	if n, e := runtime.Getrandom(nil); n != 0 || e != 0 {
+		t.Error("no random bytes")
+	}
+}
+
+func TestMarks(t *testing.T) {
+	var marks [1]uint32
+	own := !runtime.Watching()
+	if own {
+		runtime.WatchTags(marks[:])
+	}
+	runtime.MarkOutcome(nil, route("a.b"))
+	tag := runtime.Tag{Name: "b", Func: "a"}
+	runtime.MarkOutcome(&tag, route("a.b"))
+	runtime.MarkOutcome(&tag, route("a.c"))
+	runtime.MarkOutcome(&tag, route(".b"))
+	runtime.MarkOutcome(&tag, route("a>b"))
+	err := odd()
+	if !err.HasRoute(route("a-b.Broken")) || err.HasRoute(route("a-b.Broke")) {
+		t.Error("a name with half a separator")
+	}
+	free(err)
+	err = deep()
+	if !err.HasRoute(route("a-b->odd.Broken")) && !err.HasRoute(route("a-b")) {
+		t.Error("two steps, one of them a name with half a separator")
+	}
+	free(err)
+	// An error that was made under one name, read under another one of the same function.
+	first := other("one", nil)
+	if err := other("two", first); err != nil {
+		t.Error("the same error")
+	}
+	free(first)
+	if own {
+		runtime.WatchTags(nil)
+	}
+}
+
+func deep() cant { branch("a-b"); try odd() }
+
+// other makes an error under the name, or reads the one that it is given there.
+func other(name string, made error) error {
+	branch(name)
+	if made == nil {
+		err := odd()
+		return err
+	}
+	if !made.HasRoute(route("one->a-b.Broken")) {
+		println("the route does not have the name", string(made.Route(context.temp)))
+	}
+	return nil
+}
+
+func odd() cant Broken {
+	branch("a-b")
+	fail Broken("broken")
+}
+
+type hidden struct{ a, b int }
+
+func outside() runtime.OutsideError { return runtime.NewOutsideError(1, 1, 4, context.allocator) }
+
+// The mistakes that only a package of the library can make, each in a child of the program
+// of the tests, which init runs in place of the tests.
+var mistakes = []struct {
+	want string
+	run  func()
+}{
+	{"an error from outside has more text than was asked for", func() {
+		o := outside()
+		_ = o.Reserve(1000)
+	}},
+	{"an error from outside has no step with that number", func() {
+		o := outside()
+		o.SetStep(1, "a", 0, "")
+	}},
+	{"an error from outside has no step with that number", func() {
+		o := outside()
+		o.SetStep(-1, "a", 0, "")
+	}},
+	{"an error from outside has more values than were asked for", func() {
+		o := outside()
+		o.SetValue("a", runtime.MetaInt, 1, "")
+		o.SetValue("b", runtime.MetaInt, 1, "")
+	}},
+	{"reflect: a type that the program never put into an interface has no description to make an interface of", func() {
+		_ = runtime.AnyOf(nil, nil)
+	}},
+}
+
+const mistakeVariable = "VAREMARA_TEST_MISTAKE"
+
+func init() {
+	if text := os.Getenv(mistakeVariable); text != "" {
+		mistakes[int(text[0]-'0')].run()
+	}
+}
+
+func TestMistakes(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(exe)
+	for i := range mistakes {
+		var env [dynamic]string
+		vars := os.Environ()
+		env = append(env, vars...)
+		own := fmt.Sprintf("%s=%d", mistakeVariable, i)
+		env = append(env, own)
+		cmd := exec.Command(exe)
+		cmd.Env = env[:]
+		var out strings.Builder
+		cmd.Stderr = &out
+		failed := cmd.Run()
+		if failed == nil || cmd.ProcessState.ExitCode() != 2 || !strings.HasPrefix(out.String(), "panic: ") || !strings.Contains(out.String(), mistakes[i].want) {
+			t.Errorf("%d: %d, %q", i, cmd.ProcessState.ExitCode(), out.String())
+		}
+		free(failed)
+		out.Free()
+		cmd.Free()
+		free(own)
+		free(env)
+		free(vars)
+	}
+}
+
+// A program that was built without evidence has no channel for it.
+func TestNoEvidence(t *testing.T) {
+	if runtime.EvidenceBuild() {
+		return // this program writes evidence
+	}
+	if runtime.EvidenceOpen(0, "", "", "") {
+		t.Error("the channel is open")
+	}
+	run := runtime.EvidenceStart("a", nil, 0)
+	if run != nil {
+		t.Error("a run")
+	}
+	runtime.EvidenceMark("a")
+	runtime.EvidenceEnd(run, true)
+	runtime.EvidenceClose()
+}

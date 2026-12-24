@@ -34,6 +34,10 @@ Step 55.2 (SPEC §11.4 and §27.2). In the program of a test that keeps a histor
 - **Where it is kept.** With a history a route is made by `runtime.CaptureSited` and copied by `runtime.CopySited`: the steps, in a program with positions one word behind them (`runtime.SiteOf` reads it), and the texts of the names that `branch` gave. It is the same block as before with 8 bytes more, so no struct of the package changed and no request for memory was added. `runtime.CaptureRoute`, `OwnRoute` and `CopyRoute` are as they were.
 - **What it does not know.** A `resume` block that holds an operation of its own function: its route goes on in a place, whose frame has no word, so the position is unavailable (QUESTIONS 518); the position of an operation that a function value or an interface method does for another function is that of the function that holds the operation, not of the caller.
 
+## The safety profile
+
+Every function of the package keeps the rules of the safety profile (SPEC §22.8, step 31.8). An allocator that works over another one calls the methods of an `Allocator`, which counts there as calling itself. So in a program with the profile (`runtime.SealBuild`, a constant of the build) `Failing`, `StackFallback` and `Locked` ask by a switch on the type what is under them, and take only what stands lower in the order of `under.vare`; the functions that make them end the program for anything else. A `Tracking` cannot do that, since its notes are a map and lists of the language, which ask the allocator under it by its interface: a program with the profile has none, `NewTracking` is a diagnostic there and `Allocator` returns nil. In every other program nothing changed.
+
 ## Memory
 
 - `NewTracking(backing, routes)` allocates the tracker and its map: `Destroy` gives them back, with the history, the routes, the list of routes of the invalid operations and the mutex.

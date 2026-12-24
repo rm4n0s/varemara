@@ -1,0 +1,84 @@
+starts [0 1c a4 108 120]
+line 0 10 start false cold false
+line 10 10 start true cold false
+line 1c 100 start false cold false
+line 40 110 start true cold false
+line 4c 120 start false cold false
+line 54 130 start false cold false
+line 5c 140 start false cold false
+line 64 145 start false cold false
+line 74 180 start false cold false
+line 7c 185 start false cold false
+line 88 146 start false cold true
+line a4 200 start false cold false
+line dc 210 start true cold false
+line e8 220 start false cold false
+line e8 221 start false cold false
+line 120 300 start false cold false
+line 168 310 start true cold false
+line 170 320 start false cold false
+line 1ac 330 start false cold false
+line 1ac 331 start false cold false
+frame 0 0
+frame 4 5
+frame 8 1
+frame c 2
+frame 14 5
+frame 18 0
+frame 1c 2
+frame 1c 0
+frame 20 5
+frame 24 1
+frame 28 2
+frame 80 5
+frame 84 0
+frame 88 2
+frame a4 0
+frame a8 3
+frame d4 4
+frame f0 3
+frame f4 0
+frame f8 4
+frame 100 3
+frame 104 0
+frame 108 4
+frame 108 0
+frame 10c 5
+frame 110 1
+frame 114 2
+frame 118 5
+frame 11c 0
+frame 120 2
+frame 120 0
+frame 128 5
+frame 12c 1
+frame 130 2
+frame 1b0 5
+frame 1b4 0
+frame 1b8 2
+frame 1bc 5
+frame 1c0 0
+frame 1c4 2
+size above 32 whole 32
+size above 80 whole 80
+size above 0 whole 0
+size above 16 whole 16
+size above 112 whole 144
+variable p2 24 indirect false wide false from 0 to 0
+variable p3 32 indirect false wide false from 0 to 0
+variable p4 40 indirect true wide false from 0 to 0
+variable l1 48 indirect false wide false from 40 to 88
+variable l2 56 indirect false wide false from 54 to 74
+variable l4 72 indirect false wide false from 74 to 88
+variable p2 32 indirect true wide true from 0 to 0
+variable l1 64 indirect false wide true from dc to 108
+variable p2 24 indirect false wide false from 0 to 0
+variable p3 32 indirect false wide false from 0 to 0
+variable p4 40 indirect false wide false from 0 to 0
+variable p5 48 indirect false wide false from 0 to 0
+variable p6 56 indirect false wide false from 0 to 0
+variable p7 64 indirect false wide false from 0 to 0
+variable p8 72 indirect false wide false from 0 to 0
+variable p9 80 indirect false wide false from 0 to 0
+variable p10 88 indirect false wide false from 0 to 0
+variable p11 96 indirect false wide false from 0 to 0

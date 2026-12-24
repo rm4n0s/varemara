@@ -14,7 +14,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
+	"runtime"
+	"unsafe"
 )
 
 // Functions and methods to parse templates.
@@ -97,7 +98,8 @@ func parseFiles(a mem.Allocator, t *Template, fsys fs.FS, filenames []string) *T
 			}
 			fail err
 		}
-		s := strings.FromBytes(b, context.temp)
+		defer runtime.GiveBack(b, context.temp) //vare:vet-ignore deferblock the text belongs to this pass of the loop: Parse copies it
+		s := view(b)
 		// First template becomes return value if not already defined,
 		// and we use that one for subsequent New calls to associate
 		// all the templates together. Also, if this file has the same name
@@ -224,4 +226,12 @@ func readFile(fsys fs.FS, file string) (name string, b []byte) cant {
 	name = path.Base(file)
 	b = try fs.ReadFile(fsys, file, context.temp)
 	return name, b
+}
+
+// view returns the bytes of b as a string, without a copy.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
 }

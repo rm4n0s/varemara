@@ -327,15 +327,15 @@ func compose2to0[A, B any](f1, f2 func(A, B)) (func(A, B), bool) {
 	}), true
 }
 
-func compose2to1[A, B, R any](f1, f2 func(A, B) R) (func(A, B) R, bool) {
+func compose2to1[A, B any](f1, f2 func(A, B) error) (func(A, B) error, bool) {
 	if f1 == nil {
 		return f2, false
 	}
 	if f2 == nil {
 		return f1, false
 	}
-	return clone(func(a A, b B) R {
-		f1(a, b)
+	return clone(func(a A, b B) error {
+		f1(a, b) // Go drops this error too
 		return f2(a, b)
 	}), true
 }

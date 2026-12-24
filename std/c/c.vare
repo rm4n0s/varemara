@@ -69,6 +69,3 @@ func malloc(n uintptr) unsafe.Pointer
 
 //vare:extern free
 func free_(p unsafe.Pointer)
-
-//vare:extern __errno_location
-func errnoLocation() *int32

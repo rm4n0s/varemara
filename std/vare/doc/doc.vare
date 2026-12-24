@@ -10,6 +10,8 @@ import (
 	"mem"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 	"vare/ast"
 	"vare/printer"
 	"vare/scanner"
@@ -57,11 +59,12 @@ type Func struct {
 	Pos       scanner.Pos
 }
 
-// IsExported reports whether name starts with an upper-case letter.
+// IsExported reports whether name starts with an upper-case letter, of any script (SPEC §4.1).
 //
 // vet:borrow name
 func IsExported(name string) bool {
-	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
 }
 
 // New reads the package whose files are given. importPath is what an import writes for the

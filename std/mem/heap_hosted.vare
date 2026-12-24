@@ -5,4 +5,6 @@ import "runtime"
 // Heap returns the heap of the runtime: memory for general use, safe for
 // several threads. It is context.allocator when main starts. Its FreeAll
 // does nothing.
+//
+//vare:startup
 func Heap() Allocator { return runtime.Heap() }

@@ -33,7 +33,9 @@ type shrinker struct {
 // minimize returns the smallest input that it finds that makes the function
 // fail, and the answer for it.
 func (s *session) minimize(in []testing.FuzzValue, a answer) ([]testing.FuzzValue, answer) {
-	sh := &shrinker{s: s, check: viaWorker, until: time.Now().Add(minimizeTime), last: a}
+	sh := &shrinker{s: s, check: viaWorker, until: time.Now().Add(minimizeTime)}
+	// The answer is scratch memory, which the work gives back after each try.
+	sh.last = answer{kind: a.kind, text: copyText(a.text), how: copyText(a.how)}
 	return sh.shrink(in)
 }
 
@@ -59,13 +61,18 @@ func (sh *shrinker) over() bool {
 	return sh.tries >= minimizeTries || time.Now().After(sh.until)
 }
 
-// fails reports whether the function fails with the input.
+// fails reports whether the function fails with the input. When it does not, the input and what the
+// try needed are given back: the thousands of tries with a long input would keep gigabytes.
 func (sh *shrinker) fails(cand []testing.FuzzValue) bool {
 	if sh.over() {
 		return false
 	}
 	sh.tries++
-	return sh.check(sh, cand)
+	if sh.check(sh, cand) {
+		return true
+	}
+	freeAll(context.temp)
+	return false
 }
 
 // viaWorker runs the input with the worker and reports whether the function
@@ -98,9 +105,15 @@ func copyText(s string) string {
 	return strings.Clone(s, context.allocator)
 }
 
-// accept makes the candidate the best input, in memory that stays.
+// accept makes the candidate the best input, in the memory that the best one has: no candidate is
+// longer.
 func (sh *shrinker) accept(cand []testing.FuzzValue) {
-	sh.best = cloneInput(cand, context.allocator)
+	for i := range cand {
+		bytes := sh.best[i].Bytes[:len(cand[i].Bytes)]
+		copy(bytes, cand[i].Bytes)
+		sh.best[i] = cand[i]
+		sh.best[i].Bytes = bytes
+	}
 	freeAll(context.temp)
 }
 

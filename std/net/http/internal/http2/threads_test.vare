@@ -9,10 +9,12 @@ import (
 	"internal/testroutes"
 	"io"
 	"log"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"thread"
+	"time"
 )
 
 // fewThreads is a client and a server of which one gets its threads from an allocator of the test.
@@ -137,6 +139,77 @@ func TestNoThreadForTheClient(t *testing.T) {
 	h.Free()
 	f.Free()
 	list.Done()
+}
+
+// A waitingBody is a request body whose Read waits until Close, which counts the streams of the connection that are not
+// aborted yet.
+type waitingBody struct {
+	cc     *ClientConn
+	left   atomic.Int32
+	read   atomic.Uint32
+	closed uint32
+}
+
+func (b *waitingBody) Read(p []byte) (n int) cant EOF {
+	b.read.Store(1)
+	for atomic.LoadUint32(&b.closed) == 0 {
+		runtime.Wait(&b.closed, 0)
+	}
+	fail EOF("EOF")
+}
+
+func (b *waitingBody) Close() cant {
+	b.cc.mu.Lock()
+	for _, cs := range b.cc.streams {
+		if !cs.abort {
+			b.left.Add(1)
+		}
+	}
+	b.cc.mu.Unlock()
+	atomic.StoreUint32(&b.closed, 1)
+	runtime.Wake(&b.closed)
+}
+
+// The connection goes through its streams and aborts them. Without a thread that closes their bodies it closes them itself,
+// and only when it is through: Close is code of the program, and the streams are not to change meanwhile.
+func TestNoThreadForTheBodies(t *testing.T) {
+	const n = 3
+	f := startFew(t, false, 1+n, func(w *responseWriter, r *ServerRequest) { _, _ = io.Copy(io.Discard, r.Body) })
+	h, err := f.tr.NewClientConn(f.cli, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bodies [n]waitingBody
+	var asking [n]*thread.Thread
+	for i := range bodies {
+		b := &bodies[i]
+		b.cc = h.cc
+		th, err := thread.Start(func() cant {
+			if got, err := ask(t, h.cc, "POST", b); err == nil {
+				t.Errorf("a request on a connection that was closed: %q", got)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		asking[i] = th
+	}
+	for i := range bodies {
+		if !waitCondition(readTimeout, time.Millisecond, func() bool { return bodies[i].read.Load() == 1 }) {
+			t.Fatal("a body is not read")
+		}
+	}
+	f.allow(0)
+	_ = h.cc.Close()
+	for i, th := range asking {
+		free(th.Join())
+		if left := bodies[i].left.Load(); left != 0 {
+			t.Errorf("the body %d was closed while %d streams were still to be aborted", i, left)
+		}
+	}
+	f.allow(enough)
+	h.Free()
+	f.Free()
 }
 
 func TestNoThreadForTheServer(t *testing.T) {

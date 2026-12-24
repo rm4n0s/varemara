@@ -1,0 +1,178 @@
+// A program that keeps the rules of the safety profile (SPEC §22.8), and that follows
+// pointers in every way there is: none is nil, so no check changes what it does.
+//
+// covers: VR-2020 VR-2023 VR-3224
+package main
+
+import (
+	"runtime"
+	"sync/atomic"
+	"unsafe"
+)
+
+type point struct {
+	x, y int
+}
+
+func (p point) sum() int    { return p.x + p.y }
+func (p *point) move(n int) { p.x += n }
+
+type summer interface {
+	sum() int
+}
+
+type inner struct {
+	n    int
+	next *inner
+}
+
+func (i inner) get() int { return i.n }
+
+type outer struct {
+	*inner
+	name string
+}
+
+type getter interface {
+	get() int
+}
+
+type table struct {
+	rows [4][3]int
+	used int
+}
+
+func parse(s string) int cant Empty, Digit {
+	if len(s) == 0 {
+		fail Empty("there is no number")
+	}
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			fail Digit("no digit")
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// Every error is looked at, and every value that nothing needs is no error.
+func errors() {
+	for _, s := range []string{"12", "", "1x"} {
+		n, err := parse(s)
+		if err != nil {
+			println(s, err.Tag)
+			continue
+		}
+		println(s, n)
+	}
+	_, err := parse("7")
+	println(err == nil)
+}
+
+// A decision of six conditions, and a condition with a decision of its own.
+func decide(a, b, c bool) bool {
+	return a && b || b && !(a || c) && twice(a || b || c || a || b)
+}
+
+func twice(p bool) bool { return p }
+
+func pointers() {
+	p := &point{1, 2}
+	q := &p
+	(*q).x = 3
+	(*p).y += 4
+	p.move(2)
+	r := *p
+	r.x++
+	println(p.x, p.y, p.sum(), r.x, (&r).y)
+	f := p.sum
+	g := (*point).sum
+	p.x = 100
+	println(f(), g(p))
+	var s summer = p
+	println(s.sum())
+	address := &p.y
+	*address -= 1
+	println(p.y)
+}
+
+func arrays() {
+	a := [5]int{1, 2, 3, 4, 5}
+	p := &a
+	p[1] = 20
+	p[2]++
+	total := 0
+	for i, x := range p {
+		total += i * x
+	}
+	s := p[1:4]
+	s[0] = 7
+	println(total, p[1], p[2], len(p), len(s), cap(s))
+	for i := range p {
+		total += i
+	}
+	println(total)
+	t := &table{}
+	t.rows[2][1] = 9
+	row := &t.rows[2]
+	row[0] = row[1] + 1
+	t.used++
+	println(t.rows[2][0], t.used)
+}
+
+func embedded() {
+	second := inner{n: 2}
+	o := outer{&inner{1, &second}, "o"}
+	o.n += 10
+	println(o.n, o.next.n, o.get(), o.next.next == nil)
+	var g getter = &o
+	println(g.get())
+	g = o
+	println(g.get())
+}
+
+func words() {
+	var w uint32
+	p := &w
+	atomic.AddUint32(p, 5)
+	unsafe.Store(p, unsafe.Load(p)+1)
+	println(atomic.LoadUint32(p), w)
+}
+
+// A pointer that is nil is compared, copied and given on: that follows nothing.
+func nothing() {
+	var p *point
+	q := p
+	var a *[3]int
+	println(p == nil, q == p, len(a))
+	n := 0
+	for i := range a {
+		n += i
+	}
+	println(n)
+	var s summer = p
+	println(s != nil)
+}
+
+func main() {
+	context.allocator = nil
+	errors()
+	println(decide(true, true, false), decide(false, true, false), decide(false, false, false))
+	pointers()
+	arrays()
+	embedded()
+	words()
+	nothing()
+}
+
+var panicText [1024]byte
+
+// The panic handler says what the runtime says for a program without one.
+//
+//vare:panic
+func onPanic(p *runtime.Panic) {
+	n := p.Text(panicText[:])
+	_, _ = runtime.FileWrite(2, panicText[:n])
+	runtime.Exit(2)
+}

@@ -19,6 +19,7 @@ const (
 	StageLink     = "link"      // native: the sections, and the addresses in them
 	StageWrite    = "write"     // native: the executable, and the entry of the cache
 	StageWriteC   = "write C"   // C: the text of the program
+	StageValidate = "validate"  // -checked: the validator
 	StageCompileC = "compile C" // C: the C compiler
 )
 

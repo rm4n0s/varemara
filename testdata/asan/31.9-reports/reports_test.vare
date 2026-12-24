@@ -1,0 +1,180 @@
+// Package reports gives the explanation of a report (SPEC §27.4) texts that the sanitizers of the compilers here do not write: without a stack, with frames that are cut off, and with places of every form. It is built with -sanitize and -mem-history; what it writes to the standard error output is in want.stderr (internal/e2e, TestAsanOddReports).
+package reports
+
+import (
+	"mem"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+//vare:extern c_explain
+func cExplain(text, addr, kind unsafe.Pointer)
+
+// explain explains the report text of an access of p.
+func explain(name, text, kind string, p unsafe.Pointer) {
+	println("--", name)
+	t, k := cString(text), cString(kind)
+	cExplain(t, p, k)
+}
+
+// cString returns the texts behind each other with a zero at the end, in the temporary memory.
+func cString(parts ...string) unsafe.Pointer {
+	return unsafe.Pointer(unsafe.StringData(strings.Concat(context.temp, strings.Join(parts, "", context.temp), "\x00")))
+}
+
+const (
+	freed    = "heap-use-after-free"
+	poisoned = "use-after-poison"
+)
+
+func TestKinds(t *testing.T) {
+	explain("another kind", "READ of size 1\n", "heap-buffer-overflow", nil)
+	explain("a kind that starts like one", "READ of size 1\n", "heap-use-after-free-x", nil)
+	explain("no stack", "", freed, nil)
+	explain("no frame", "READ of size 1\n\n", poisoned, nil)
+	println("-- no text and no kind")
+	cExplain(nil, nil, nil)
+	cExplain(nil, nil, cString(freed))
+}
+
+func TestFrames(t *testing.T) {
+	for _, line := range []string{
+		"    #0 0x1 in example_org__reports_TestFrames /a/b.vare:12:3",
+		"    #0 0x1 in example_org__reports_TestFrames /a/b.vare:12",
+		"    #0 0x1 in example_org__reports_TestFrames.constprop.0 b.vare:7:1",
+		"    #0 0x1 in example_org__reports_TestFrames b.vare",
+		"    #0 0x1 in example_org__reports_TestFrames 12",
+		"    #0 0x1 in example_org__reports_TestFrames :12",
+		"    #0 0x1 in example_org__reports_TestFrames",
+		"    #0 0x1 in nobody b.vare:1:1",
+		"    #0 0x1 in ",
+		"    #0 0x1 i",
+		"    #0 0x1  in",
+		"    #0 0x1 ix example_org__reports_TestFrames",
+		"    #0 0x1 iny example_org__reports_TestFrames",
+		"    #",
+		"    ",
+		"a line of another kind",
+		"    #0 0x1 in example_org__reports_TestFrames b.vare:12:3 (BuildId: 1)",
+		"    #0 0x1 in example_org__reports_TestFrames b.vare-12",
+		"    #0 0x1 in example_org__reports_TestFrames b.vare-12:3",
+	} {
+		explain(line, strings.Concat(context.temp, "==1==ERROR\nWRITE of size 8 at 0x1\n", line, "\n"), poisoned, nil)
+	}
+	// The text ends in the middle of a line.
+	for _, line := range []string{"    ", "    #0 0x1", "    #0 0x1 in example_org__reports_TestFrames", "    #0 0x1 in example_org__reports_TestFrames  ", "    #0 0x1 in example_org__reports_TestFrames b.vare:9"} {
+		explain(strings.Concat(context.temp, line, ", the end"), strings.Concat(context.temp, "READ of size 1\n", line), poisoned, nil)
+	}
+	explain("no line behind", "READ of size 1", poisoned, nil)
+	// The stack ends at the first empty line, and at the package testing.
+	explain("two steps", "READ of size 1\n    #0 0x1 in example_org__reports_deep /b.vare:5:1\n    #1 0x2 in example_org__reports_TestFrames /b.vare:6:1\n    #2 0x3 in testing_T_run /t.vare:1:1\n    #3 0x4 in example_org__reports_deep /b.vare:5:1\n\n    #0 0x1 in example_org__reports_TestFrames /c.vare:1:1\n", poisoned, nil)
+	// More steps than are shown.
+	const frame = "    #0 0x1 in example_org__reports_deep /b.vare:5:1\n"
+	explain("many steps", strings.Concat(context.temp, "READ of size 1\n", strings.Repeat(frame, 26, context.temp)), poisoned, nil)
+	_ = deep(1, func() {})
+}
+
+// deep calls f under n calls of itself.
+func deep(n int, f func()) int {
+	if n == 0 {
+		f()
+		return 0
+	}
+	return deep(n-1, f) + 1
+}
+
+const stack = "READ of size 1\n    #0 0x1 in example_org__reports_deep /b.vare:5:1\n"
+
+func TestBlocks(t *testing.T) {
+	// The snapshot has room for the largest history that it was asked for.
+	for _, n := range []int{0, 8, 2} {
+		runtime.SnapEnable(n)
+	}
+	tr := mem.NewTracking(mem.Heap(), true)
+	defer tr.Destroy()
+	if !tr.EnableHistory(4) {
+		t.Fatal("no history")
+	}
+	// A route that is longer than a record keeps, and names that have no room in it.
+	var p *[16]byte
+	deep(30, func() {
+		p = new([16]byte, tr)
+		free(p, tr)
+	})
+	explain("a long route", stack, freed, unsafe.Pointer(p))
+	named := func(name string) {
+		branch(name)
+		p = new([16]byte, tr)
+		free(p, tr)
+	}
+	named("short")
+	explain("a name", stack, freed, unsafe.Pointer(p))
+	long := strings.Repeat("0123456789", 10, context.temp)
+	deep(1, func() {
+		branch(long)
+		named(long)
+	})
+	explain("names that are too long", stack, freed, unsafe.Pointer(p))
+	// Names that are given in a place belong to no function; the second has no room in the record.
+	at := here()
+	resume at {
+		branch("in a place")
+		p = new([16]byte, tr)
+		free(p, tr)
+	}
+	explain("a name in a place", stack, freed, unsafe.Pointer(p))
+	resume at {
+		branch(strings.Repeat("0123456789", 30, context.temp))
+		p = new([16]byte, tr)
+		free(p, tr)
+	}
+	explain("a long name in a place", stack, freed, unsafe.Pointer(p))
+	free(at)
+	// Blocks without bytes, by the runtime's own functions: the same range twice, and one that
+	// begins before another ends.
+	low := uintptr(1 << 20)
+	runtime.SnapRetire(low, 0, 1, nil, nil)
+	explain("a block of no bytes", stack, freed, unsafe.Pointer(low))
+	runtime.SnapRetire(low, 8, 2, nil, nil)
+	explain("two blocks at an address", stack, freed, unsafe.Pointer(low))
+	explain("the second one alone", stack, freed, unsafe.Pointer(low+4))
+	explain("behind both", stack, freed, unsafe.Pointer(low+8))
+	runtime.SnapForget(low, 1)
+	runtime.SnapForget(low+1, 8)
+	runtime.SnapForget(low, 0)
+	explain("one is forgotten", stack, freed, unsafe.Pointer(low))
+	runtime.SnapReuse(unsafe.Pointer(low-8), 8)
+	runtime.SnapReuse(unsafe.Pointer(low+8), 8)
+	runtime.SnapRetire(low+64, 0, 3, nil, nil)
+	explain("the memory beside it is used again", stack, freed, unsafe.Pointer(low))
+	explain("released with everything", stack, freed, unsafe.Pointer(low+64))
+	runtime.SnapReuse(unsafe.Pointer(low+4), 0)
+	runtime.SnapReuse(unsafe.Pointer(low+60), 8)
+	explain("the memory is used again", stack, freed, unsafe.Pointer(low))
+	explain("the memory of the last one is used again", stack, freed, unsafe.Pointer(low+64))
+	runtime.SnapRetire(low, 8, 9, nil, nil)
+	explain("a reason that is none", stack, freed, unsafe.Pointer(low))
+}
+
+// Requests that the sanitizer refuses, when ASAN_OPTIONS has allocator_may_return_null=1.
+func TestTooMuch(t *testing.T) {
+	if !strings.Contains(os.Getenv("ASAN_OPTIONS"), "allocator_may_return_null=1") {
+		return
+	}
+	h := mem.Heap()
+	if h.Alloc(1<<45, 16) != nil || h.Alloc(1<<45, 64) != nil {
+		t.Error("a block that nothing has room for")
+	}
+	p := h.Alloc(16, 16)
+	if h.Resize(p, 16, 1<<45, 16) != nil {
+		t.Error("a block grows into memory that is not there")
+	}
+	p = h.Resize(p, 16, 32, 16)
+	h.Free(p)
+	p = h.Alloc(16, 64)
+	p = h.Resize(p, 16, 32, 64)
+	h.Free(p)
+}

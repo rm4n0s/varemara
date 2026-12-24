@@ -8,7 +8,8 @@ import (
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
-	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/native/fix"
+	"github.com/rm4n0s/varemara/internal/native/walk"
 	"github.com/rm4n0s/varemara/internal/obj"
 )
 
@@ -33,13 +34,14 @@ func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.U
 	return CompileUnitWith(p, Options{CPU: assumed, Linking: linking})
 }
 
-// CompileUnitWith is CompileUnit with the options that a unit has: CPU, Debug,
-// Checked, Rules and Linking.
+// CompileUnitWith is CompileUnit with the options that a unit has: ARM64, CPU,
+// Debug, Checked, Rules and Linking.
 func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 	l := newLinker()
-	l.unit, l.cpu, l.debug, l.checked, l.rules = true, opts.CPU, opts.Debug, opts.Checked, opts.Rules
+	l.unit = true
+	l.setOptions(opts)
 	l.number(p)
-	objects, err := l.addFeatures(p, Objects{}, 0, "")
+	objects, _, err := l.addFeatures(p, Objects{}, 0, "")
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +53,7 @@ func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 			l.symbols[l.ids[f]].global = true
 		}
 	}
-	if id, ok := l.names[amd64.FeaturesFunc]; ok {
+	if id, ok := l.names[walk.FeaturesFunc]; ok {
 		l.symbols[id].global = false
 	}
 	u := l.asUnit()
@@ -64,7 +66,7 @@ func CompileUnitWith(p *lower.Program, opts Options) (*obj.Unit, error) {
 // asUnit is the image as an object file: its sections, the symbols that
 // it defines or needs, and what was left open between them.
 func (l *linker) asUnit() *obj.Unit {
-	u := &obj.Unit{Sections: []obj.UnitSection{
+	u := &obj.Unit{Machine: l.img.Machine, Sections: []obj.UnitSection{
 		obj.Text:   {Name: obj.Text.String(), Data: l.img.Text, Align: l.align(obj.Text), Code: true},
 		obj.ROData: {Name: obj.ROData.String(), Data: l.img.ROData, Align: l.align(obj.ROData)},
 		obj.Data:   {Name: obj.Data.String(), Data: l.img.Data, Align: l.align(obj.Data), Writes: true},
@@ -100,16 +102,18 @@ func (l *linker) asUnit() *obj.Unit {
 	return u
 }
 
-func relocKind(f amd64.Fixup) obj.RelocKind {
-	switch {
-	case f.Kind == amd64.Abs64:
-		return obj.RelocAbs64
-	case f.Kind == amd64.Abs32:
-		return obj.RelocAbs32
-	case f.Branch:
+// relocKinds has the kind of a relocation for each kind of a fixup.
+var relocKinds = [...]obj.RelocKind{
+	fix.Rel32: obj.RelocPC32, fix.Abs64: obj.RelocAbs64, fix.Abs32: obj.RelocAbs32,
+	fix.Call26: obj.RelocCall26, fix.Jump26: obj.RelocJump26, fix.Page21: obj.RelocPage21, fix.Add12: obj.RelocAdd12,
+	fix.Mem8: obj.RelocMem8, fix.Mem16: obj.RelocMem16, fix.Mem32: obj.RelocMem32, fix.Mem64: obj.RelocMem64, fix.Mem128: obj.RelocMem128,
+}
+
+func relocKind(f fix.Fixup) obj.RelocKind {
+	if f.Kind == fix.Rel32 && f.Branch {
 		return obj.RelocPLT32
 	}
-	return obj.RelocPC32
+	return relocKinds[f.Kind]
 }
 
 // Join returns the units as one object file: a name that one of them defines
@@ -117,6 +121,9 @@ func relocKind(f amd64.Fixup) obj.RelocKind {
 // SymbolDefinedTwice.
 func Join(units ...*obj.Unit) (*obj.Unit, error) {
 	all := &obj.Unit{}
+	if len(units) > 0 {
+		all.Machine = units[0].Machine
+	}
 	names := map[string]int{} // the symbols that other files see, or that are not defined yet
 	for _, u := range units {
 		first := len(all.Sections)
@@ -157,6 +164,9 @@ func Join(units ...*obj.Unit) (*obj.Unit, error) {
 // links (SPEC §14.3).
 func AsmUnit(o *asm.Object) *obj.Unit {
 	u := &obj.Unit{}
+	if o.Processor == asm.ARM64 {
+		u.Machine = obj.ARM64
+	}
 	for _, s := range o.Sections {
 		out := obj.UnitSection{Name: s.Name, Data: s.Data, Align: uint64(s.Align), Code: s.Code, Writes: !s.Code && s.Name != obj.ROData.String() && !obj.IsNote(s.Name)}
 		if s.Data == nil {
@@ -172,7 +182,7 @@ func AsmUnit(o *asm.Object) *obj.Unit {
 		u.Symbols = append(u.Symbols, out)
 	}
 	for _, r := range o.Relocs {
-		u.Relocs = append(u.Relocs, obj.Reloc{Section: r.Section, Offset: r.Offset, Kind: relocKind(amd64.Fixup{Kind: r.Kind, Branch: r.Branch}), Symbol: r.Symbol, Addend: r.Addend})
+		u.Relocs = append(u.Relocs, obj.Reloc{Section: r.Section, Offset: r.Offset, Kind: relocKind(fix.Fixup{Kind: r.Kind, Branch: r.Branch}), Symbol: r.Symbol, Addend: r.Addend})
 	}
 	return u
 }

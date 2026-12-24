@@ -196,3 +196,113 @@ func TestBreaksAreTheLoop(t *testing.T) {
 		}
 	}
 }
+
+// TestFormat: what Format gives is what formatting it again gives, also where one Fprint is not
+// enough, a comment that ends a line behind "cant" stays in front of the word, and a source whose
+// text cannot be read again is refused.
+// covers: VR-2263 VR-3197
+func TestFormat(t *testing.T) {
+	const broken = "" // Format fails with Broken
+	tests := []struct {
+		name, src, want string
+	}{
+		{"as it is", "package p\n\nvar x = 1\n", "package p\n\nvar x = 1\n"},
+		{"a comment behind a brace", "package p\n\nfunc f() int { // c\nreturn 1 }\n", "package p\n\nfunc f() int { // c\n\treturn 1\n}\n"},
+		{"a comment behind a brace of a literal", "package p\n\nvar x = []int{ // c\n\n// d\n\n1, 2}\n", "package p\n\nvar x = []int{ // c\n\n\t// d\n\n\t1, 2}\n"},
+		{"a comment before a declaration", "package p\n\nvar a = 1\n /**/ var b = 2\n", "package p\n\nvar a = 1\n\n/**/\nvar b = 2\n"},
+		{"a comment in the brackets of a slice", "package p\n\nfunc f(key [ /*a\n b*/ ]byte) int cant Bad {\n\tfail Bad(\"no\")\n}\n", "package p\n\nfunc f(key []byte) int cant Bad { /*a\n\tb*/\n\tfail Bad(\"no\")\n}\n"},
+		{"a comment on the line of the bracket", "package p\n\ntype T [\n/*c*/]int\n", broken},
+		{"a comment between a directive and its declaration", "package p\n\n//vare:packed\n /*c*/ type T struct{ a int }\n", broken},
+	}
+	for _, tt := range tests {
+		arena := mem.NewArena(64 * mem.KB)
+		a := arena.Allocator()
+		file, tree := load(t, tt.src, a)
+		got, err := Format(file, tree, a)
+		switch {
+		case tt.want == broken:
+			if err == nil {
+				t.Errorf("%s: the text is\n%s", tt.name, got)
+			} else if !err.HasRoute(Format.Broken) {
+				t.Errorf("%s: %s", tt.name, err.Route())
+			}
+		case err != nil:
+			t.Errorf("%s: %s", tt.name, err.Route())
+		default:
+			if got != tt.want {
+				t.Errorf("%s: the text is\n%s\nwant\n%s", tt.name, got, tt.want)
+			}
+			file, tree = load(t, got, a)
+			if again, err := Format(file, tree, a); err != nil || again != got {
+				t.Errorf("%s: formatted again the text is\n%s", tt.name, again)
+			}
+		}
+		arena.Destroy()
+	}
+}
+
+// TestFormatMemory: a tree that Fprint does not go into is refused by Format too, and the text of
+// Format is the only block that it leaves.
+func TestFormatMemory(t *testing.T) {
+	source := mem.NewArena(64 * mem.KB)
+	defer source.Destroy()
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	file, tree := load(t, "package p\nvar  x=1\n", source.Allocator())
+	text, err := Format(file, tree, track.Allocator())
+	if err != nil {
+		t.Fatal(err.Route())
+	}
+	if text != "package p\n\nvar x = 1\n" || track.Live() != 1 {
+		t.Errorf("the text is %q, with %d blocks", text, track.Live())
+	}
+	strings.Free(text, track.Allocator())
+	freed(t, track, "Format")
+	deep := strings.Concat(source.Allocator(), "package p\nvar x = ", strings.Repeat("(", 1500, source.Allocator()), "1", strings.Repeat(")", 1500, source.Allocator()), "\n")
+	file, tree = load(t, deep, source.Allocator())
+	if _, err := Format(file, tree, track.Allocator()); err == nil || !err.HasRoute(Format.TooDeep) {
+		t.Errorf("a tree of 1500 levels was printed")
+	}
+	freed(t, track, "Format of a tree that is too deep")
+}
+
+// refusing is a writer that fails.
+type refusing struct{}
+
+func (refusing) Write(p []byte) int cant Refused { fail Refused("no", bytes: len(p)) }
+
+// TestWhatOutlivesFprint: the error of Fprint, and what its writer keeps, are memory of the
+// allocator of the caller, not of the arena that Fprint destroys.
+func TestWhatOutlivesFprint(t *testing.T) {
+	source := mem.NewArena(256 * mem.KB)
+	defer source.Destroy()
+	sa := source.Allocator()
+	file, tree := load(t, "package p\nvar  x=1\n", sa)
+	deepFile, deepTree := load(t, strings.Concat(sa, "package p\nvar x = ", strings.Repeat("(", 1500, sa), "1", strings.Repeat(")", 1500, sa), "\n"), sa)
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	context.allocator = track
+	{
+		err := Fprint(refusing{}, file, tree, mem.Heap())
+		if err == nil || track.Live() != 1 || !err.HasRoute(Fprint.PrintWriteFailed) {
+			t.Errorf("a writer that fails: %d blocks of the caller", track.Live())
+		}
+	}
+	{
+		var out strings.Builder
+		err := Fprint(&out, deepFile, deepTree, mem.Heap())
+		if err == nil || track.Live() != 1 || !err.HasRoute(Fprint.TooDeep) {
+			t.Errorf("a tree that is too deep: %d blocks of the caller", track.Live())
+		}
+	}
+	freed(t, track, "the errors")
+	var out strings.Builder
+	if err := Fprint(&out, file, tree, mem.Heap()); err != nil {
+		t.Fatal(err.Route())
+	}
+	if track.Live() != 1 || out.String() != "package p\n\nvar x = 1\n" {
+		t.Errorf("the text is %q, in %d blocks of the caller", out.String(), track.Live())
+	}
+	out.Free()
+	freed(t, track, "the text")
+}

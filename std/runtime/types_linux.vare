@@ -1,0 +1,141 @@
+package runtime
+
+import "unsafe"
+
+// The structures of Linux that are the same on every processor (SPEC §16.6):
+// what the system fills in or reads. types_linux_<processor>.vare has the ones
+// that differ. No other file of the library declares one of these names
+// (internal/build/sysnames_test.go).
+
+// timespec is struct timespec of a 64-bit system: seconds and nanoseconds.
+type timespec struct {
+	sec  int64
+	nsec int64
+}
+
+// statx is struct statx of Linux, which is the same on every processor:
+// the reason that the three functions that ask about a file are statx
+// here, and not stat, lstat and fstat, whose struct differs.
+type statx struct {
+	mask           uint32
+	blksize        uint32
+	attributes     uint64
+	nlink          uint32
+	uid            uint32
+	gid            uint32
+	mode           uint16
+	spare0         uint16
+	ino            uint64
+	size           uint64
+	blocks         uint64
+	attributesMask uint64
+	atime          statxTime
+	btime          statxTime
+	ctime          statxTime
+	mtime          statxTime
+	rdevMajor      uint32
+	rdevMinor      uint32
+	devMajor       uint32
+	devMinor       uint32
+	spare          [14]uint64
+}
+
+// statxTime is struct statx_timestamp.
+type statxTime struct {
+	sec      int64
+	nsec     uint32
+	reserved int32
+}
+
+// A Usage is what the system counted for a process that has ended and for the
+// processes that it waited for: struct rusage. The numbers are those of Linux.
+type Usage struct {
+	UserSec, UserUsec     int64
+	SystemSec, SystemUsec int64
+	rest                  [14]int64
+}
+
+// A PollFD is a descriptor that Poll waits for: struct pollfd. Events is what
+// it waits for, and Revents what is there, POLLERR and POLLHUP also without
+// being asked for.
+type PollFD struct {
+	Fd              int32
+	Events, Revents int16
+}
+
+// utsname is struct utsname: what uname says of the system.
+type utsname struct {
+	sysname, nodename, release, version, machine, domain [65]byte
+}
+
+// microseconds is suseconds_t, of a struct timeval.
+type microseconds = int64
+
+// An itimerval is struct itimerval of the C library on x86-64 and arm64: the
+// interval and the time until the first signal, each with seconds and
+// microseconds.
+type itimerval struct {
+	intervalSec  int64
+	intervalUsec microseconds
+	valueSec     int64
+	valueUsec    microseconds
+}
+
+// An iovec is struct iovec.
+type iovec struct {
+	base uintptr
+	len  uintptr
+}
+
+// UnixAbstract says that a socket can have a name that is in no directory.
+const UnixAbstract = true
+
+// A SockaddrInet4 is struct sockaddr_in. The port has its higher byte first.
+type SockaddrInet4 struct {
+	Family uint16
+	Port   [2]byte
+	Addr   [4]byte
+	Zero   [8]byte
+}
+
+// A SockaddrInet6 is struct sockaddr_in6.
+type SockaddrInet6 struct {
+	Family uint16
+	Port   [2]byte
+	Flow   uint32
+	Addr   [16]byte
+	Scope  uint32
+}
+
+// A SockaddrUnix is struct sockaddr_un.
+type SockaddrUnix struct {
+	Family uint16
+	Path   [108]byte
+}
+
+// An Iovec is a part of a message, as struct iovec of the system has it.
+type Iovec struct {
+	Base unsafe.Pointer
+	Len  uintptr
+}
+
+// messageLen is the type of the two lengths of a Msghdr.
+type messageLen = uintptr
+
+// A Msghdr is struct msghdr of the system.
+type Msghdr struct {
+	Name       unsafe.Pointer
+	Namelen    uint32
+	Iov        *Iovec
+	Iovlen     messageLen
+	Control    unsafe.Pointer
+	Controllen messageLen
+	Flags      int32
+}
+
+// An ifreq is struct ifreq, with the one of its fields that is used here.
+type ifreq struct {
+	name  [16]byte
+	index int32
+	rest  [20]byte
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -20,7 +21,8 @@ func TestRun(t *testing.T) {
 		wantStdout string
 		wantStderr []string // parts that the standard error output must contain
 	}{
-		{"version", []string{"version"}, exitOK, "varemara 0.11.2\nbackends and their targets:\n  native: linux/amd64, freestanding/amd64\n  c (through gcc or clang): " + runtime.GOOS + "/" + runtime.GOARCH + ", freestanding/amd64\n", nil},
+		{"version", []string{"version"}, exitOK, "varemara 0.15.0\nbackends and their targets:\n  native: linux/amd64, freestanding/amd64\n  c (through gcc or clang): " + runtime.GOOS + "/" + runtime.GOARCH + ", freestanding/amd64\n", nil},
+		{"version with another word", []string{"version", "x"}, exitError, "", []string{"varemara: usage: varemara version [-v | -targets]\n  route: dispatch->cmdVersion.VersionUsage\n"}},
 		// The directory of this test has no source file of Varemara.
 		{"build", []string{"build"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdBuild->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.parse->loader.sources.NoSourceFiles"}},
 		{"run", []string{"run"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdRun->runBuild->Build->loadFor->Config.LoadProgram->Config.load->loader.parse->loader.sources.NoSourceFiles"}},
@@ -91,6 +93,25 @@ func TestDispatchRoutes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestVersionTargets: "varemara version -targets" has a line for every target, in the order of SPEC §23.1.
+// covers: VR-3293
+func TestVersionTargets(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"version", "-targets"}, &stdout, &stderr); code != exitOK || stderr.Len() != 0 {
+		t.Fatalf("exit code %d, stderr %q", code, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
+	targets := build.Targets()
+	if len(lines) != len(targets) {
+		t.Fatalf("%d lines for %d targets:\n%s", len(lines), len(targets), stdout.String())
+	}
+	for i, line := range lines {
+		if !strings.HasPrefix(line, targets[i]+": ") {
+			t.Errorf("line %d is %q, want the target %s", i+1, line, targets[i])
+		}
 	}
 }
 

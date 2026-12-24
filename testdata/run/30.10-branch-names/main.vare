@@ -1,0 +1,96 @@
+// The names that branch gives are any strings (SPEC §8.3): here each one is
+// freed when the function that gave it returns, and its memory is written over.
+// The route of an error, of its copy, of a place, of a tree, and of what runs
+// under the place has the name all the same. Before, all of them held a view of
+// the text.
+// covers: VR-3194
+package main
+
+import (
+	"destiny"
+	"fmt"
+	"mem"
+)
+
+// text returns a name in memory of the heap.
+func text(what string, n int) string {
+	return fmt.SprintfIn(mem.Heap(), "%s-%d-of-the-machine", what, n)
+}
+
+// overwrite takes the blocks that were freed last and writes into them.
+func overwrite() {
+	var blocks [8][]byte
+	for i := range blocks {
+		blocks[i] = make([]byte, 24, mem.Heap())
+		for j := range blocks[i] {
+			blocks[i][j] = 'X'
+		}
+	}
+	for _, b := range blocks {
+		free(b, mem.Heap())
+	}
+}
+
+func failing(n int) cant Failed {
+	first, second := text("state", n), text("part", n)
+	defer free(first, mem.Heap())
+	defer free(second, mem.Heap())
+	branch(first)
+	branch(second)
+	value := text("value", n)
+	defer free(value, mem.Heap())
+	fail Failed("no", value: value, n: n)
+}
+
+func keep(n int) place {
+	name := text("place", n)
+	defer free(name, mem.Heap())
+	branch(name)
+	return here()
+}
+
+func growing(n int) grows Grown {
+	name := text("leaf", n)
+	defer free(name, mem.Heap())
+	branch(name)
+	grow Grown(n: n)
+}
+
+func show(err error) {
+	value, _ := err.String("value")
+	n, _ := err.Int("n")
+	println(err.Route(), value, n)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	growing(1)
+	growing(1) // the same path
+	overwrite()
+	println(tree.String())
+
+	p := keep(2)
+	overwrite()
+	println(p)
+
+	err := failing(3)
+	overwrite()
+	show(err)
+	copied := err.Clone(mem.Heap())
+	err = nil
+	overwrite()
+	show(copied)
+
+	// An error whose route goes on in a place has the names of the place, also
+	// when the place is gone.
+	var under error
+	resume p {
+		under = failing(4)
+	}
+	free(p)
+	overwrite()
+	show(under)
+	println(under.Trace())
+}
