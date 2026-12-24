@@ -139,7 +139,7 @@ func HasRuntime(t testing.TB) bool {
 func NeedRuntime(t testing.TB) {
 	t.Helper()
 	if !HasRuntime(t) {
-		t.Skipf("no program of Varemara runs on %s on %s yet: std/runtime has no file *_libc_%s.vare (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS)
+		t.Skipf("no program of Varemara runs on %s/%s yet: std/runtime has no file *_libc_%s.vare or *_libc_%s_%s.vare, the layer over the C library of this system (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOOS, runtime.GOARCH)
 	}
 }
 

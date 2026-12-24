@@ -171,10 +171,6 @@ func TestPrograms(t *testing.T) {
 				return // the text alone
 			}
 
-			if name == "extern" && runtime.GOOS == "darwin" && !hosttest.HasRuntime(t) {
-				t.Skip("the C was compared and is not built: the functions of C have a _ in front for the linker of macOS, and uint64_t is another type than size_t there, so a declaration of memset clashes with the one of <string.h> (docs/IMPLEMENTATION.md, step 50.2)")
-			}
-
 			// One file: the driver sees the types and the prototypes
 			// of the generated C above it.
 			work := t.TempDir()
