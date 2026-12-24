@@ -14,23 +14,28 @@ import (
 	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
-// onlyNative skips a test that runs a native program on a machine that the
-// native backend does not write programs for. The arguments are the call of
-// "varemara test" whose program the test runs: where TestToldLinux runs the
-// test, that program is built, and only its run is skipped.
-func onlyNative(t *testing.T, args ...string) {
-	t.Helper()
-	if testutil.Native() {
-		return
-	}
-	builtNative(t)
-	buildTests(t, args)
-	hosttest.LinuxAMD64(t, "the program, which was built and not run,")
-}
-
 // nativeHost reports whether the compiler of this package writes programs for its
 // machine natively. TestToldLinux makes it so on every machine.
 func nativeHost() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
+// hostBackend returns the backend that builds for the machine of this package:
+// the native one where there is one, and otherwise the C backend. A test that needs
+// one backend, and not a certain one, names it.
+func hostBackend() string {
+	if nativeHost() {
+		return build.BackendNative
+	}
+	return build.BackendC
+}
+
+// needHost skips a test that runs "varemara test" with the backend of hostBackend
+// and the arguments, on a machine that cannot run the program: see needRun.
+func needHost(t *testing.T, args ...string) {
+	t.Helper()
+	call := append([]string{"test", "-backend", hostBackend()}, args...)
+	needCC(t, call)
+	needRun(t, call)
+}
 
 // builtNative skips what builds natively and runs nothing on a machine that the
 // native backend does not write programs for. There TestToldLinux runs the test:
@@ -42,10 +47,10 @@ func builtNative(t *testing.T) {
 	}
 }
 
-// TestToldLinux runs the tests that builtNative and onlyNative skip on this
-// machine.
+// TestToldLinux runs the tests that builtNative, needRun and needHost skip on
+// this machine.
 func TestToldLinux(t *testing.T) {
-	hosttest.ToldLinux(t, []string{"builtNative", "onlyNative", "needRun"}, ".", "../../internal/build")
+	hosttest.ToldLinux(t, []string{"builtNative", "needRun", "needHost"}, ".", "../../internal/build")
 }
 
 // needRun skips the test when the command with the arguments, "run" or "test"

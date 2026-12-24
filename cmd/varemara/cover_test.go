@@ -224,11 +224,11 @@ func TestWithCoverLine(t *testing.T) {
 // and the report but for the line of the share, before its last line.
 // covers: VR-1949
 func TestCoverWithEvidence(t *testing.T) {
-	onlyNative(t, "test", "-backend", "native", "-cover", "-evidence", "counted", evidenceData+"basic")
+	needHost(t, "-cover", "-evidence", "counted", evidenceData+"basic")
 	plain := filepath.Join(t.TempDir(), "plain.evidence")
 	counted := filepath.Join(t.TempDir(), "counted.evidence")
-	plainCode, plainOut, plainErr := runCommand("test", "-backend", "native", "-evidence", plain, evidenceData+"basic")
-	code, stdout, stderr := runCommand("test", "-backend", "native", "-cover", "-evidence", counted, evidenceData+"basic")
+	plainCode, plainOut, plainErr := runCommand("test", "-backend", hostBackend(), "-evidence", plain, evidenceData+"basic")
+	code, stdout, stderr := runCommand("test", "-backend", hostBackend(), "-cover", "-evidence", counted, evidenceData+"basic")
 	if code != plainCode || stderr != plainErr {
 		t.Fatalf("exit %d, %q; without -cover exit %d, %q", code, stderr, plainCode, plainErr)
 	}
