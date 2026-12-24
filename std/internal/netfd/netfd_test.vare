@@ -7,6 +7,7 @@ import (
 	"testing"
 	"thread"
 	"time"
+	"unsafe"
 )
 
 const hour = time.Hour
@@ -167,6 +168,62 @@ func TestLargeWrite(t *testing.T) {
 		t.Error(err)
 	}
 	b.Close()
+}
+
+// One call of the system never gets more than maxRW bytes of a stream, since
+// macOS refuses 2 GB, and no byte is left out. Nothing touches the bytes here: the
+// slices are longer than the memory behind them.
+func TestMaxRW(t *testing.T) {
+	var b [8]byte
+	big := func(n int) []byte { return (*[3 * maxRW]byte)(unsafe.Pointer(&b[0]))[:n] }
+
+	stream, datagram := FD{Kind: runtime.SOCK_STREAM}, FD{Kind: runtime.SOCK_DGRAM}
+	for _, n := range []int{0, 1, maxRW - 1, maxRW, maxRW + 1, 3 * maxRW} {
+		if got := len(stream.atOnce(big(n))); got != min(n, maxRW) {
+			t.Errorf("%d bytes of a stream: %d at once", n, got)
+		}
+		if got := len(datagram.atOnce(big(n))); got != n {
+			t.Errorf("a datagram of %d bytes: %d at once", n, got)
+		}
+	}
+
+	for _, tt := range []struct {
+		lens []int
+		skip int
+		want []int // the parts, of which there is room for three
+	}{
+		{nil, 0, nil},
+		{[]int{0}, 0, nil},
+		{[]int{5}, 5, nil},
+		{[]int{5, 0, 7}, 2, []int{3, 7}},
+		{[]int{0, 1, 2, 3, 4}, 0, []int{1, 2, 3}},
+		{[]int{maxRW}, 0, []int{maxRW}},
+		{[]int{3 * maxRW}, 1, []int{maxRW}},
+		{[]int{3 * maxRW}, 3*maxRW - 1, []int{1}},
+		{[]int{4, maxRW, 9}, 1, []int{3, maxRW - 3}},
+		{[]int{maxRW, 9}, 0, []int{maxRW}},
+		{[]int{maxRW - 1, 9}, 0, []int{maxRW - 1, 1}},
+	} {
+		var buffers [5][]byte
+		for i, n := range tt.lens {
+			buffers[i] = big(n)
+		}
+		var parts [3]runtime.Iovec
+		count := gather(parts[:], buffers[:len(tt.lens)], tt.skip)
+		if count != len(tt.want) {
+			t.Errorf("%v behind %d: %d parts, want %v", tt.lens, tt.skip, count, tt.want)
+			continue
+		}
+		for i, n := range tt.want {
+			skip := 0
+			if i == 0 && tt.lens[0] > tt.skip {
+				skip = tt.skip
+			}
+			if parts[i].Len != uintptr(n) || parts[i].Base != unsafe.Add(unsafe.Pointer(&b[0]), skip) {
+				t.Errorf("%v behind %d: part %d has %d bytes, want %v", tt.lens, tt.skip, i, parts[i].Len, tt.want)
+			}
+		}
+	}
 }
 
 func TestDeadlines(t *testing.T) {
