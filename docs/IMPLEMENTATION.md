@@ -4431,9 +4431,16 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 ### 50.2 The layer over the system's library
 **Goal:** `hello`, files, time, memory and threads on macOS through C.
 **Read:** SPEC §16.6, §23.1, §23.2; rule 2: Go's `syscall/*_darwin*.go`, `zerrors_darwin_arm64.go`, `ztypes_darwin_arm64.go`, and `runtime/sys_darwin.go` for which functions of the system's library Go calls.
-**Files:** `std/runtime/{consts_darwin.vare,types_darwin_arm64.vare,types_darwin_amd64.vare,*_libc_darwin.vare,*_libc.vare}`, `internal/types/directive.go`, `internal/cgen`, `internal/build/darwin.go`, `docs/SPEC.md` (§4.5, §14.1), tests.
+**Files:** `std/runtime/{consts_darwin.vare,types_darwin_arm64.vare,types_darwin_amd64.vare,*_libc_darwin.vare,*_libc.vare}`, `std/c`, `internal/types/directive.go`, `internal/cgen`, `internal/build/darwin.go`, `docs/SPEC.md` (§4.5, §14.1), tests.
 **Tasks:**
 1. The numbers and the shapes of macOS (step 34.3's files for Darwin).
+   What a Mac says (macOS 27.2 on arm64, measured on 2026-12-24):
+   - `TestSystemNumbers` of `internal/cgen` compares the constants of the runtime with the headers, and `TestSystemStructs` the structs that it shares with the system: 79 constants have another number there or none, and 9 structs another shape. The lists `numbersOfDarwin` and `shapesOfDarwin` have each one with what macOS has; both are empty when this step is done. A constant whose name is not the one in C is asked about when it stands in `numbersInC`.
+   - `uname` writes 1,280 bytes, and `utsname` has 390: called as it is, it writes over the stack. The first byte of the address of a socket is its length, and the family is the second one alone.
+   - macOS has two numbers for an operation that is not supported, `ENOTSUP` (45) and `EOPNOTSUPP` (102). `std/os/root_unix.vare` asks for the second alone.
+   - `fchmodat` with `AT_SYMLINK_NOFOLLOW` changes a symbolic link there and returns 0; `std/os/layer_test.vare` wants `EOPNOTSUPP`.
+   - The header has `MSG_NOSIGNAL` and does not say since which macOS; it was tried on macOS 27.2 alone, where `send` gives `EPIPE` and no signal. The option `SO_NOSIGPIPE` of a socket, which the header has too, is the other way.
+   - `std/c` declares `__errno_location` itself, for `c.Errno`, outside the runtime: it needs a file for each system too.
 2. A function of C with `...`. On Apple's arm64 the arguments behind the `...` go on the stack, so a declaration that hides the `...` (the runtime declares `open` with three parameters) calls it wrongly, through C too. A new directive, `//vare:variadic <n>`, stands with `//vare:extern` and says that the `...` of the C function begins behind its first n parameters: the C backend writes the prototype with `...`, and the native backend (step 51.1) puts the other arguments where the system wants them. Give it to `open`, `openat`, `fcntl` and `ioctl` in the layer over a C library, for every system, and change SPEC §14.1, which says today that such a function cannot be called, and the table of §4.5.
 3. The functions of the layer over the ones that macOS has: where the error number is found; `stat` in place of `statx`; reading a directory; a socket and a pipe that are made first and get their flags after; random bytes; the clocks; waiting for a child without the call that macOS lacks.
    What a Mac says (macOS 27.2 on arm64, measured on 2026-12-24):
