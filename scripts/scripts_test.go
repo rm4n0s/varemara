@@ -892,7 +892,8 @@ exec "$REAL_GO" "$@"
 
 // stubCompiler is a compiler for the benchmarks: its programs print 42, it has
 // times for one function with a SIMD version, and its native backend writes
-// programs for $NATIVE. Each call goes to $CALLS.
+// programs for $NATIVE. It cannot build the directory $FAILS. Each call goes to
+// $CALLS.
 const stubCompiler = `#!/bin/sh
 echo "$*" >>"$CALLS"
 [ "$1" != version ] || { echo "varemara 1"; echo "  native: $NATIVE"; exit; }
@@ -906,6 +907,7 @@ for a in "$@"; do
 	[ "$a" != -timings ] || timings=1
 	prev=$a
 done
+[ "$1 $a" != "build ${FAILS:-}" ] || { echo "$a does not build" >&2; exit 1; }
 case $1 in
 build) printf '#!/bin/sh\necho 42\n' >"$out"; chmod +x "$out" ;;
 test) printf 'pkg: p\ncpu: c\nBenchmarkF/8-4 100 2.5 ns/op\nBenchmarkFGeneric/8-4 100 5.0 ns/op\n' ;;
@@ -1007,6 +1009,21 @@ func TestBenchmarks(t *testing.T) {
 			native := strings.Contains(read(t, calls), "-backend native")
 			if tt.native != host && native && tt.args[0] != "bench-routes.sh" {
 				t.Errorf("%q builds natively for a machine that has no native backend", tt.args)
+			}
+		})
+	}
+	// The time of a build that failed is no time: there is no row with it.
+	for _, dir := range []string{"testdata/run/b", "examples/e"} {
+		t.Run(filepath.Base(dir)+" does not build", func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command("bash", benchRun, "-warmup", "0")
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB="+stub, "REAL_GO="+realGo, "NATIVE="+host, "FAILS="+dir, "CALLS="+filepath.Join(t.TempDir(), "calls"))
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != 1 {
+				t.Errorf("exit code %d, want 1: %v", code, err)
+			}
+			if !strings.Contains(string(out), dir+" does not build\n") || strings.Contains(string(out), "`varemara test std/...`") {
+				t.Errorf("the program is not named, or the tables go on:\n%s", out)
 			}
 		})
 	}
