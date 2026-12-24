@@ -184,11 +184,11 @@ func TestAsanHooksOff(t *testing.T) {
 	cases := []string{"restored", "neighbours", "zero", "stale-read", "stale-write", "inside"}
 	for _, w := range ways {
 		t.Run(w.name, func(t *testing.T) {
-			if w.cc != "" {
-				testutil.NeedCC(t, w.cc)
-			}
 			if slices.Contains(w.flags, "native") {
 				testutil.NeedNative(t)
+			}
+			if w.cc != "" {
+				testutil.NeedCC(t, w.cc)
 			}
 			if slices.Contains(w.flags, "-sanitize-threads") {
 				testutil.NeedThreadSanitizer(t, w.cc)
@@ -475,11 +475,11 @@ func TestAsanArenaOff(t *testing.T) {
 	}
 	for _, w := range ways {
 		t.Run(w.name, func(t *testing.T) {
-			if w.cc != "" {
-				testutil.NeedCC(t, w.cc)
-			}
 			if slices.Contains(w.flags, "native") {
 				testutil.NeedNative(t)
+			}
+			if w.cc != "" {
+				testutil.NeedCC(t, w.cc)
 			}
 			if slices.Contains(w.flags, "-sanitize-threads") {
 				testutil.NeedThreadSanitizer(t, w.cc)
@@ -615,11 +615,11 @@ func TestAsanScopedOff(t *testing.T) {
 	}
 	for _, w := range ways {
 		t.Run(w.name, func(t *testing.T) {
-			if w.cc != "" {
-				testutil.NeedCC(t, w.cc)
-			}
 			if slices.Contains(w.flags, "native") {
 				testutil.NeedNative(t)
+			}
+			if w.cc != "" {
+				testutil.NeedCC(t, w.cc)
 			}
 			if slices.Contains(w.flags, "-sanitize-threads") {
 				testutil.NeedThreadSanitizer(t, w.cc)
