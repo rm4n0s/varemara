@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // threadsMain starts a thread that writes over 6 MB of its stack. A thread that
@@ -68,6 +69,24 @@ func TestThreadStack(t *testing.T) {
 			if err != nil || string(out) != "6144\n" {
 				t.Errorf("%s, %q: %v, %q, want 6144", cc, limit, err, out)
 			}
+		}
+	}
+}
+
+// TestThreadsStrict holds threads.c, which goes with every program of strict C
+// that starts a thread, to the rules of SPEC §22.11 that look at one file:
+// TestStrictC of internal/e2e does it with whole programs, and takes minutes.
+func TestThreadsStrict(t *testing.T) {
+	tokens, err := testutil.TokenizeC("threads.c", []byte(cgen.Threads))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rule, check := range map[string]func([]testutil.CToken) []testutil.Finding{
+		"SC-1": testutil.CheckPlain, "SC-2": testutil.CheckArithmetic, "SC-3": testutil.CheckReturns, "SC-4": testutil.CheckJumps,
+		"SC-5": testutil.CheckBraces, "SC-6": testutil.CheckPointers, "SC-7": testutil.CheckConversions, "SC-10": testutil.CheckResults,
+	} {
+		for _, f := range check(tokens) {
+			t.Errorf("%s: threads.c:%d: %s", rule, f.Line, f.Text)
 		}
 	}
 }
