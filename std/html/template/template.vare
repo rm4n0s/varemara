@@ -648,7 +648,7 @@ func parseFiles(a mem.Allocator, t *Template, fsys fs.FS, filenames []string) *T
 			}
 			fail err
 		}
-		defer runtime.GiveBack(b, context.temp) // at the end of this pass: Parse copies the text
+		defer runtime.GiveBack(b, context.temp) //vare:vet-ignore deferblock the text belongs to this pass of the loop: Parse copies it
 		s := view(b)
 		// First template becomes return value if not already defined,
 		// and we use that one for subsequent New calls to associate

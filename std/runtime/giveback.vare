@@ -28,8 +28,6 @@ func GiveBack[T any](s []T, a Allocator) {
 // allocator. It takes a pointer, so that a defer frees the block that the
 // array has at the end of the function and not the one that it had at the
 // defer.
-//
-// vet:own b
 func GiveBackArray[T any](b *[dynamic]T) {
 	h := (*dynamic)(unsafe.Pointer(b))
 	if h.cap == 0 {
@@ -41,8 +39,6 @@ func GiveBackArray[T any](b *[dynamic]T) {
 }
 
 // GiveBackBlock is [GiveBack] for the block at p, which has size bytes.
-//
-// vet:own p
 func GiveBackBlock(p unsafe.Pointer, size, align uintptr, a Allocator) {
 	if p == nil || size == 0 { // no memory of an allocator
 		return
