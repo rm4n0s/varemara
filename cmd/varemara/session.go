@@ -22,9 +22,9 @@ type session struct {
 	watched []os.Signal    // the signals that the session takes
 	signals chan os.Signal // where they come in
 	stop    context.CancelCauseFunc
-	settled chan struct{} // gives a value when no signal is on its way from signals to the context
-	done    chan struct{} // closed when the command has done its work
-	left    chan struct{} // closed when nobody takes signals any more
+	settle  chan chan struct{} // asks for the signals that have arrived to be passed; the answer is the close
+	done    chan struct{}      // closed when the command has done its work
+	left    chan struct{}      // closed when nobody takes signals any more
 
 	mu       sync.Mutex
 	programs map[*exec.Cmd]bool // the programs that run
@@ -36,7 +36,7 @@ type sessionKey struct{}
 // which has the session, and the function that ends it (session.end). A signal that
 // whoever started the compiler has set to be ignored (nohup) stays so.
 func newSession() (context.Context, func(err error) error) {
-	s := &session{signals: make(chan os.Signal, 8), programs: map[*exec.Cmd]bool{}, settled: make(chan struct{}), done: make(chan struct{}), left: make(chan struct{})}
+	s := &session{signals: make(chan os.Signal, 8), programs: map[*exec.Cmd]bool{}, settle: make(chan chan struct{}), done: make(chan struct{}), left: make(chan struct{})}
 	ctx, stop := context.WithCancelCause(context.WithValue(context.Background(), sessionKey{}, s))
 	s.stop = stop
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
@@ -51,7 +51,9 @@ func newSession() (context.Context, func(err error) error) {
 			select {
 			case sig := <-s.signals:
 				s.pass(sig)
-			case s.settled <- struct{}{}:
+			case answer := <-s.settle:
+				s.drain()
+				close(answer)
 			case <-s.done:
 				return
 			}
@@ -67,9 +69,7 @@ func (s *session) end(ctx context.Context, err error) error {
 	signal.Stop(s.signals) // what has arrived is in the channel now
 	close(s.done)
 	<-s.left
-	for len(s.signals) > 0 {
-		s.pass(<-s.signals)
-	}
+	s.drain()
 	s.stop(nil)
 	var cause signalCause
 	if err != nil && !errors.As(err, &cause) && errors.As(context.Cause(ctx), &cause) {
@@ -78,28 +78,50 @@ func (s *session) end(ctx context.Context, err error) error {
 	return err
 }
 
-// pass ends the context, and sends the signal to every program that runs.
-func (s *session) pass(sig os.Signal) {
-	s.halt(sig) // before the lock, which start holds
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.tell(sig)
-}
-
-// halt ends the context.
-func (s *session) halt(sig os.Signal) {
-	if number, ok := sig.(syscall.Signal); ok {
-		s.stop(signalCause{number})
+// drain passes the signals that have come in. Only one goroutine may take them at a
+// time.
+func (s *session) drain() {
+	for len(s.signals) > 0 {
+		s.pass(<-s.signals)
 	}
 }
 
-// tell sends the signal to every program that runs; the caller has the lock. An
+// caught returns the signalCause of a signal that the process has got, also when the
+// session has not seen it yet, and nil when there was none. It is for a command that
+// is still at work: the session has not ended.
+func caught(ctx context.Context) error {
+	s, _ := ctx.Value(sessionKey{}).(*session)
+	if s == nil || len(s.watched) == 0 {
+		return context.Cause(ctx)
+	}
+	// Stop returns when what has arrived is in every channel, s.signals too.
+	arrived := make(chan os.Signal, 1)
+	signal.Notify(arrived, s.watched...)
+	signal.Stop(arrived)
+	s.settled()
+	return context.Cause(ctx)
+}
+
+// settled returns when every signal that was in s.signals at the call has ended the
+// context and has been sent to the programs. The caller does not have the lock.
+func (s *session) settled() {
+	answer := make(chan struct{})
+	s.settle <- answer
+	<-answer
+}
+
+// pass ends the context, and sends the signal to every program that runs. An
 // interrupt is not sent: the terminal gives it to the program too, which may have a
 // use for it, and the compiler waits for what it does, as "go run" does.
-func (s *session) tell(sig os.Signal) {
+func (s *session) pass(sig os.Signal) {
+	if number, ok := sig.(syscall.Signal); ok {
+		s.stop(signalCause{number}) // before the lock, which start holds
+	}
 	if sig == os.Interrupt {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for cmd := range s.programs {
 		_ = cmd.Process.Signal(sig) // one that has ended needs none
 	}
@@ -129,15 +151,9 @@ func start(ctx context.Context, cmd *exec.Cmd) error {
 				}
 			}()
 		}
-		<-s.settled
+		s.settled()
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		select {
-		case sig := <-s.signals: // the session has not seen it yet
-			s.halt(sig)
-			s.tell(sig)
-		default:
-		}
 	}
 	if ctx.Err() != nil {
 		return errors.NewErrf(build.TagStopped, "the program was not started: %w", context.Cause(ctx))

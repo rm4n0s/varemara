@@ -42,7 +42,7 @@ all uname=-EIO -- uname
 	the name 0 error 5
 all poll=-EINTR ppoll=-EINTR -- poll
 	ready 0 error 4
-linux poll=-5000 -- poll
+linux ppoll=-5000 -- poll
 	ready -5000 error 0
 all getgroups=-EPERM -- groups
 	groups 0 error 1

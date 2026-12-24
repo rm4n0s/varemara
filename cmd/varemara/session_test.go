@@ -53,7 +53,7 @@ func TestInterruptWhileAProgramStarts(t *testing.T) {
 	if signal.Ignored(os.Interrupt) {
 		t.Skip("whoever started the test ignores the signal")
 	}
-	t.Run("before the start", func(t *testing.T) {
+	for range 50 { // the session may take the signal before start or in it
 		ctx, end := newSession()
 		interruptSelf(t)
 		cmd := exec.Command("sleep", "60")
@@ -69,7 +69,7 @@ func TestInterruptWhileAProgramStarts(t *testing.T) {
 		if after := end(err); after != err {
 			t.Errorf("the end of the session made %v of it", after)
 		}
-	})
+	}
 	t.Run("in the start", func(t *testing.T) {
 		ctx, end := newSession()
 		poked := &pokedContext{Context: context.Background(), poke: func() { interruptSelf(t) }}
@@ -163,5 +163,30 @@ func TestEndOfASession(t *testing.T) {
 				t.Errorf("unexpected error: %v", err)
 			}
 		})
+	}
+}
+
+// TestCaught: a command that is still at work knows of a signal that has come, also
+// when the session has not taken it yet, and of none when none has.
+// covers: VR-3281
+func TestCaught(t *testing.T) {
+	if signal.Ignored(os.Interrupt) {
+		t.Skip("whoever started the test ignores the signal")
+	}
+	for range 50 {
+		ctx, end := newSession()
+		if cause := caught(ctx); cause != nil {
+			t.Errorf("before the signal: %v", cause)
+		}
+		interruptSelf(t)
+		if cause, ok := caught(ctx).(signalCause); !ok || cause.signal != syscall.SIGINT {
+			t.Errorf("after the signal: %v", caught(ctx))
+		}
+		if err := end(nil); err != nil {
+			t.Errorf("the end of the session gives %v", err)
+		}
+	}
+	if cause := caught(context.Background()); cause != nil {
+		t.Errorf("without a session: %v", cause)
 	}
 }

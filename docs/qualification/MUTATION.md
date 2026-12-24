@@ -15,9 +15,9 @@ A mutant that is alive says that no test looks at that place. It does not say th
 | `internal/asm` | 90% | 914b3a72 | 2026-12-24 | 878 | 856 | 0 | 22 |
 | `internal/obj` | 90% | 914b3a72 | 2026-12-24 | 1219 | 1213 | 0 | 6 |
 | `internal/cgen` | 90% | 914b3a72 | 2026-12-24 | 3019 | 2897 | 0 | 122 |
-| `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10499 | 0 | 355 |
-| `internal/native/arm64` | 90% | 8f8128fb | 2026-12-24 | 5836 | 5579 | 257 | 0 |
-| `check` | 90% | b3a07641 | 2026-12-24 | 9790 | 9374 | 97 | 319 |
+| `internal/native` | 90% | 914b3a72 | 2026-12-24 | 10854 | 10500 | 0 | 354 |
+| `internal/native/arm64` | 90% | 0c4d59f1 and changes | 2026-12-24 | 5836 | 5580 | 256 | 0 |
+| `check` | 90% | cb771b76 | 2026-12-24 | 9866 | 9546 | 0 | 320 |
 
 ## The packages of the validator
 
@@ -25,31 +25,35 @@ They are in the row `check` together, and the floor is for each of them.
 
 | Package | Mutants | Killed | Alive | The same program | Share |
 |---|---|---|---|---|---|
-| `check/c` | 2726 | 2600 | 52 | 74 | 98.0% |
+| `check/c` | 2737 | 2663 | 0 | 74 | 100.0% |
 | `check/elf` | 142 | 142 | 0 | 0 | 100.0% |
-| `check/faults` | 342 | 334 | 1 | 7 | 99.7% |
-| `check/lowered` | 1713 | 1659 | 16 | 38 | 99.0% |
+| `check/faults` | 342 | 335 | 0 | 7 | 100.0% |
+| `check/lowered` | 1764 | 1725 | 0 | 39 | 100.0% |
 | `check/meaning` | 322 | 319 | 0 | 3 | 100.0% |
-| `check/native` | 2181 | 2091 | 15 | 75 | 99.3% |
-| `check/testbuild` | 213 | 204 | 0 | 9 | 100.0% |
-| `check/x86` | 2151 | 2025 | 13 | 113 | 99.4% |
+| `check/native` | 2196 | 2121 | 0 | 75 | 100.0% |
+| `check/testbuild` | 212 | 203 | 0 | 9 | 100.0% |
+| `check/x86` | 2151 | 2038 | 0 | 113 | 100.0% |
 
-**The 97 that are alive are ones that the script had not run when this row was written.** Their tests had not ended within thirty times the usual time in the first count, described below. Nobody had confirmed then that a test fails for them, so they count as alive. No other change without a reason is alive.
+The numbers hold for the code of the commit in the row, with the tests of the commit that writes the row (`TestNotNil` and two cases of `TestStartValues` are new). The changes were counted in two parts:
+
+- **The code of b3a07641 (M30):** 9790 changes, 9471 killed, 319 the same program. How they were counted stands below. 9764 of them are in the code still, and keep their verdicts: they did not run again on the later commit.
+- **What M31 added for the safety profile:** 111 changes in nine files, of which 9 do not build. All ran in the way of the script, each alone, with 3 GB at most. A test failed for 97. The other 5 were alive. For 4 of them tests were written, and those failed when the 4 ran again. The fifth, `check/lowered/read.go#858`, has a reason in the table below. One of the 4, `check/c/data.go#171`, was a real gap in the tests: with it the validator took C that has zeros in place of the value of an array of one byte.
 
 A run of `check` in the way of the script takes days, since each change is a build of its own and the tests of the validator build programs. So most verdicts come from another way:
 
 - **One build with all changes.** All changes of a package stand in one build side by side, a variable of the environment chooses the one that runs, and a test runs for a change when it comes to the line of it. The changes that no running program can choose, those of constants, were built one by one.
 - **It was wrong at first.** A changed function has another name in that build, and the name stands in the route of an error. So every test that asks for a route failed for each change on its way, whether the change did anything or not. A copy of the package `errors` that takes the added part of the name off was put in its place, and the changes that such a test had killed were to run once more. That repair was not complete, as the next list shows.
 
-Then 655 changes ran in the way of the script: each a build of its own, with the command of `scripts/mutants.sh`, through a copy of `cmd/mutants` that takes a list of changes:
+Then 752 changes of b3a07641 ran in the way of the script: each a build of its own, with the command of `scripts/mutants.sh`, through a copy of `cmd/mutants` that takes a list of changes:
 
 - **Killed by a test that asks for a route, 712.** For 206 of them nothing showed that they had run again after the repair. All of these ran: 202 are killed and 4 were alive, all in `check/native/link.go`. One of the 4 has a test now, and three have a reason in the table below. Of the other 506 a sample of 100 ran, and all 100 are killed.
 - **Killed by another test.** A sample of 252, at least 10 of each package, chosen by a fixed seed before any of them ran: all 252 are killed.
 - **Where the first log and the table below did not agree, 42.** 39 are alive, each with its reason in the table, and 3 are killed.
 - **New or changed after the first count, 55:** all of `check/native/features.go` and `check/native/report.go`. 41 are killed, 3 have a reason, and 11 do not build.
 - **One in `check/elf/elf.go`** that the limit of memory had ended ran again with 3 GB: it is a loop without an end, and counts as killed.
+- **Without an end in the first count, 97.** Their tests had not ended there within thirty times the usual time. All 97 are killed. For 2 a test fails, and for 12 the stack grows until Go stops the program. The other 83 are loops without an end: 45 were stopped after 300 seconds of the processor (all these tests without a change take 180 together), and 38 when they had filled 3 GB. No test says what is wrong with these 83; Claude has read each, and it takes away what ends a loop.
 
-The last one is in the sample too. So of the 9374 killed ones the script has confirmed 599, and 8775 rest on the repaired build alone. Of the 319 with a reason the script has seen 45 alive.
+The one in `check/elf/elf.go` is in the sample too. With those of M31 the script has confirmed 797 of the 9546 killed ones, and 8749 rest on the repaired build alone. Of the 320 with a reason the script has seen 46 alive.
 
 The reasons of these packages, in the table below, are from the code as Claude has read and tried it while the tests were written; nobody else has looked at them yet.
 
@@ -62,6 +66,8 @@ The changes stood in one build side by side there too, as for the validator abov
 ## Taken out of the count
 
 A change that nothing a program does can show, with the reason, as a person has found it. The number is the place of the change among those of its file (`go run ./cmd/mutants -list <package>`), so it holds for the file as it is: the tool fails when the number names another change, and `scripts/renumber-mutants.py` writes the new numbers after an edit.
+
+One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a place of 7 bytes in place of 8 for an argument that came on the stack) was said to give the same program. It does not when a truth value stands in front of it in a frame with a vector of 256 bits. The generator was right; `TestPlacesLieApart` and the program `29.11-odd-frame` notice the change now, and it counts as killed.
 
 | Mutant | Change | Reason |
 |---|---|---|
@@ -76,7 +82,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/asm/asm.go#302` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `internal/asm/asm.go#309` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `internal/asm/asm.go#337` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
-| `internal/asm/asm.go#346` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
+| `internal/asm/asm.go#343` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
 | `internal/asm/asm.go#346` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
 | `internal/asm/asm.go#355` | `without the statement` | there is a diagnostic already, so the bytes that follow are thrown away |
 | `internal/asm/parse.go#15` | `the condition is true` | after the end of a line the parser reads no other token of it |
@@ -206,8 +212,8 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/cgen/types.go#38` | `the condition is false` | The type that is nil is written void, so the pointer comes out the same |
 | `internal/cgen/types.go#55` | `returns zero values` | Every kind of type has a case before it |
 | `internal/cgen/vector.go#17` | `0 to 1` | A struct with something beside the vector has more than 32 bytes, which the last line asks |
-| `internal/cgen/vector.go#241` | `returns zero values` | Every operation on vectors has a case before it |
-| `internal/cgen/vector.go#250` | `the condition is false` | Storage, the only caller, does not ask for a function of strict C |
+| `internal/cgen/vector.go#255` | `returns zero values` | Every operation on vectors has a case before it |
+| `internal/cgen/vector.go#264` | `the condition is false` | Storage, the only caller, does not ask for a function of strict C |
 | `internal/native/amd64/checked.go#8` | `without the statement` | The first try writes the whole function, so every label has its place and no jump waits |
 | `internal/native/amd64/checked.go#12` | `the condition is false` | The checked mode gives every label that it makes a place, so FinishLabels has no error for it |
 | `internal/native/amd64/checked.go#14` | `returns zero values` | The checked mode gives every label that it makes a place, so FinishLabels has no error for it |
@@ -246,7 +252,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/enc.go#169` | `1 to 2` | No other flag has the bit 14 of an opcode |
 | `internal/native/amd64/enc.go#172` | `13 to 14` | No other flag has the bit 14 of an opcode |
 | `internal/native/amd64/enc.go#189` | `9 to 10` | The largest width is 8, so nobody asks for the element behind it |
-| `internal/native/amd64/enc.go#189` | `9 to 10` | The largest width is 8, so nobody asks for the element behind it |
+| `internal/native/amd64/enc.go#200` | `9 to 10` | The largest width is 8, so nobody asks for the element behind it |
 | `internal/native/amd64/enc.go#335` | `the condition is false` | No instruction that has a register in its opcode has the byte 0F before it |
 | `internal/native/amd64/enc.go#339` | `without the statement` | No instruction that has a register in its opcode has the byte 0F before it |
 | `internal/native/amd64/enc.go#340` | `0x0f to 16` | No instruction that has a register in its opcode has the byte 0F before it |
@@ -395,7 +401,6 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/gen.go#192` | `16 to 17` | Every alignment is a power of 2 |
 | `internal/native/amd64/gen.go#209` | `1 to 2` | The number is only asked for being below 0 |
 | `internal/native/amd64/gen.go#221` | `1 to 2` | The number is only asked for being below 0 |
-| `internal/native/amd64/gen.go#294` | `8 to 7` | The place gets a whole number of 8 bytes, so 7 take as much room as 8 |
 | `internal/native/amd64/gen.go#307` | `the condition is true` | Nothing is written for no bytes |
 | `internal/native/amd64/gen.go#310` | `> to >=` | Nothing is written for no bytes |
 | `internal/native/walk/notes.go#4` | `0 to 1` | Without notes nothing is cut off |
@@ -676,6 +681,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/lowered/read.go#754` | `the condition is false` | what follows gives the variable a name or finds a second mistake, and the first one stays |
 | `check/lowered/read.go#791` | `returns zero values` | behind a mistake nobody reads the statements |
 | `check/lowered/read.go#863` | `without the statement` | Assign is the zero value |
+| `check/lowered/read.go#876` | `the condition is false` | the file has a mistake already: the first one stays, nothing more is taken from the line, and no caller sees the statement |
 | `check/lowered/read.go#965` | `the condition is false` | the name behind a mistake is empty: what follows finds no type or the one with an empty name, and nobody uses it |
 | `check/lowered/read.go#1014` | `the condition is true` | behind a mistake nothing is taken, and the loop ends with its default |
 | `check/lowered/read.go#1020` | `the condition is false` | what follows makes a place or finds a second mistake, and the first one stays |
@@ -777,7 +783,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `check/testbuild/testbuild.go#21` | `0o755 to 492` | the script stays readable and runnable for its owner, who is the one that uses it |
 | `check/testbuild/testbuild.go#39` | `\|\| to &&` | where the tests run both are false; only a machine of another kind tells them apart |
 | `check/testbuild/testbuild.go#41` | `without the statement` | the tests run on linux/amd64, where the test is not skipped |
-| `check/testbuild/testbuild.go#47` | `without the statement` | only the line that a failure of a test names changes |
+| `check/testbuild/testbuild.go#80` | `without the statement` | only the line that a failure of a test names changes |
 | `check/x86/decode.go#32` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `check/x86/decode.go#81` | `0 to 1` | the value stands beside a false, and no caller reads it then |
 | `check/x86/decode.go#98` | `8 to 9` | nobody asks for the size of an address in the code |

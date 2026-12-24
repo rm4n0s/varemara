@@ -33,7 +33,7 @@ func (g *generator) otherLiteral(t *typ) string {
 // bits returns the bits of a float as a number. All NaNs have one: which of them
 // an operation gives is not defined (SPEC §7.1).
 func (g *generator) bits(x string, t *typ) string {
-	g.uses["bits"], g.uses["math"] = true, true
+	g.uses["bits"] = true
 	if t == float32Type {
 		x = "float64(" + x + ")"
 	}
@@ -101,10 +101,8 @@ func (g *generator) floatExpr(t *typ, depth int) expr {
 	case 10:
 		return expr{fmt.Sprintf("%s(%s, %s)", pick(&g.source, []string{"min", "max"}), g.operand(t, depth).text, g.expr(t, depth).text), false}
 	case 11:
-		g.uses["math"] = true
 		return expr{fmt.Sprintf("%s(math.%s(float64(%s)))", t.name, pick(&g.source, []string{"Sqrt", "Floor", "Trunc", "Abs"}), g.operand(t, depth).text), false}
 	case 12:
-		g.uses["math"] = true
 		return expr{t.name + "(math." + pick(&g.source, []string{"Inf(1)", "Inf(-1)", "NaN()"}) + ")", false}
 	case 13:
 		if g.has("complex") {
@@ -137,7 +135,7 @@ func (g *generator) stringExpr(depth int) expr {
 	s := g.operand(stringType, depth).text
 	switch g.below(12) {
 	case 0, 1, 2:
-		g.uses["join"], g.uses["strings"] = true, true
+		g.uses["join"] = true
 		return expr{fmt.Sprintf("join(%s, %s)", s, g.expr(stringType, depth).text), false}
 	case 3, 4:
 		g.uses["cut"] = true
@@ -151,10 +149,8 @@ func (g *generator) stringExpr(depth int) expr {
 			return expr{fmt.Sprintf("%s[%s:%s]", s, g.operand(intType, 0).text, g.operand(intType, 0).text), false}
 		}
 	case 7:
-		g.uses["strings"] = true
 		return expr{"strings.TrimSpace(" + s + ")", false}
 	case 8:
-		g.uses["strings"] = true
 		return expr{"strings.ToUpper(" + s + ", context.temp)", false}
 	case 9:
 		return expr{fmt.Sprintf("%s(%s, %s)", pick(&g.source, []string{"min", "max"}), s, g.expr(stringType, depth).text), false}
@@ -220,7 +216,6 @@ func (g *generator) sumOf(t *typ, depth int) expr {
 	if len(list) == 0 {
 		return expr{}
 	}
-	g.uses["simd"] = true
 	return expr{g.vector(pick(&g.source, list), depth) + "." + pick(&g.source, []string{"Sum", "MinOf", "MaxOf"}) + "()", false}
 }
 
@@ -244,7 +239,6 @@ func (g *generator) otherInt(t *typ, depth int) expr {
 				g.uses["at"] = true
 				return expr{fmt.Sprintf("%s(at(%s, uint(%s)))", t.name, s, g.operand(pick(&g.source, ints), depth).text), false}
 			}
-			g.uses["strings"] = true
 			return expr{fmt.Sprintf("%s(strings.Index(%s, %s))", t.name, s, g.expr(stringType, depth).text), false}
 		}
 	case 3:
@@ -253,7 +247,6 @@ func (g *generator) otherInt(t *typ, depth int) expr {
 		}
 	case 4:
 		if g.has("vectors") {
-			g.uses["simd"] = true
 			return expr{fmt.Sprintf("%s(%s.%s())", t.name, g.mask(pick(&g.source, vectors), depth), pick(&g.source, []string{"Count", "Bits"})), false}
 		}
 	case 5:
@@ -276,12 +269,10 @@ func (g *generator) otherBool(depth int) expr {
 	switch g.below(3) {
 	case 0:
 		if g.has("strings") {
-			g.uses["strings"] = true
 			return expr{fmt.Sprintf("strings.%s(%s, %s)", pick(&g.source, []string{"HasPrefix", "HasSuffix", "Contains"}), g.operand(stringType, depth).text, g.expr(stringType, depth).text), false}
 		}
 	case 1:
 		if g.has("vectors") {
-			g.uses["simd"] = true
 			return expr{g.mask(pick(&g.source, vectors), depth) + "." + pick(&g.source, []string{"Any", "All"}) + "()", false}
 		}
 	case 2:

@@ -71,7 +71,8 @@ func osProfRead(pid int, addr uintptr, dst unsafe.Pointer, n uintptr) bool {
 }
 
 // TestProfileARM64 runs what the CPU profile does on arm64 in the emulator, natively: the
-// walk of the frames at every instruction of the two ends of a function, the tests of
+// walk of the frames at every instruction of the two ends of a function, what a program
+// asks of a profile and of a signal that it should not, the tests of
 // runtime/pprof, whose samples come while real functions run, and a program with threads.
 // With the library as it is all of them are left out in an emulator.
 // covers native-arm64: VR-2383 VR-2387
@@ -90,6 +91,7 @@ func TestProfileARM64(t *testing.T) {
 		want      string
 	}{
 		{"walk", filepath.Join(library, "runtime"), true, []string{"-v", "-run", "TestProfileWalk"}, "--- PASS: TestProfileWalkStops"},
+		{"misuse", filepath.Join(library, "runtime"), true, []string{"-v", "-run", "Misuse"}, "--- PASS: TestSignalMisuse"},
 		{"pprof", filepath.Join(library, "runtime", "pprof"), true, []string{"-v"}, "--- PASS: TestWalkReachesTheStart"},
 		{"threads", "../../testdata/run/43.4-thread-profile", false, nil, "profile read: true"},
 	} {

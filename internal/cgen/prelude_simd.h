@@ -334,6 +334,22 @@ VR_HELPER vr_F64x2 VR_SQRT_F64x2(vr_F64x2 x) {
 #endif
 
 /*
+ * Four whole numbers of 64 bits, of the type W, as floats of 32 bits, each rounded
+ * once. For arm64, without -O, the clang 21.0 of Android's NDK makes floats of 64
+ * bits of a vector of them first, and rounds twice; it converts one number rightly.
+ */
+#if defined(__clang__) && defined(__aarch64__)
+#define VR_TO_F32x4(W, X)                                                      \
+    __extension__({                                                            \
+        W vr_w = (X);                                                          \
+        (vr_F32x4){(float)vr_w[0], (float)vr_w[1], (float)vr_w[2],             \
+                   (float)vr_w[3]};                                            \
+    })
+#else
+#define VR_TO_F32x4(W, X) __builtin_convertvector((X), vr_F32x4)
+#endif
+
+/*
  * One half of the elements of a vector of 128 bits, of the type W with the
  * elements E, each converted to the type of those of T, twice as large.
  */

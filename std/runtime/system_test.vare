@@ -6,6 +6,7 @@
 package runtime_test
 
 import (
+	"os"
 	"runtime"
 	"testing"
 	"unsafe"
@@ -143,6 +144,26 @@ func TestMessages(t *testing.T) {
 	}
 }
 
+// emulated reports whether the program runs in an emulator (SPEC §23.5), where the tests of
+// a CPU profile that runs are left out: QEMU has no system call process_vm_readv, with which
+// the walk reads a frame that may not be there. TestProfileARM64 of the compiler runs them
+// there with another read.
+func emulated() bool { return os.Getenv("VAREMARA_EMULATOR") != "" }
+
+// startProfile starts a profile and reports whether it runs. In an emulator it does not,
+// and says why.
+func startProfile(t *testing.T) bool {
+	want := 0
+	if emulated() {
+		want = runtime.ProfileNoSyscall
+	}
+	e := runtime.ProfileStart(1, unsafe.FuncAddr(handler), 4096)
+	if e != want {
+		t.Errorf("ProfileStart: %d, want %d", e, want)
+	}
+	return e == 0
+}
+
 func TestProfileMisuse(t *testing.T) {
 	if runtime.ProfileStop() || runtime.ProfileSamples() != nil || runtime.ProfileLost() != 0 || runtime.ProfileHz() != 0 || runtime.ProfileFuncs() != nil {
 		t.Error("a profile that was not started has something")
@@ -160,10 +181,7 @@ func TestProfileMisuse(t *testing.T) {
 	// A signal that comes when no profile runs.
 	var uc [32]uintptr
 	runtime.ProfileNote(unsafe.Pointer(&uc))
-	if e := runtime.ProfileStart(1, h, 4096); e != 0 {
-		t.Fatalf("ProfileStart: %d", e)
-	}
-	if !runtime.ProfileStop() || runtime.ProfileStop() {
+	if started := startProfile(t); runtime.ProfileStop() != started || runtime.ProfileStop() {
 		t.Error("a profile is stopped once")
 	}
 	runtime.ProfileFree()
@@ -226,16 +244,15 @@ func TestSignalMisuse(t *testing.T) {
 	}
 	runtime.SignalClose()
 	// What the program did with the signal before is a handler: the signal is not sent again.
-	if e := runtime.ProfileStart(1, unsafe.FuncAddr(handler), 4096); e != 0 {
-		t.Fatalf("ProfileStart: %d", e)
+	if startProfile(t) {
+		runtime.SignalIgnore(sigProf)
+		if !runtime.SignalIgnored(sigProf) {
+			t.Error("a signal that the program ignores")
+		}
+		runtime.SignalNote(sigProf)
+		runtime.SignalDisable(sigProf)
+		runtime.ProfileFree()
 	}
-	runtime.SignalIgnore(sigProf)
-	if !runtime.SignalIgnored(sigProf) {
-		t.Error("a signal that the program ignores")
-	}
-	runtime.SignalNote(sigProf)
-	runtime.SignalDisable(sigProf)
-	runtime.ProfileFree()
 	// A signal that was ignored when the program started, as nohup does it, is gone.
 	runtime.SignalIgnore(runtime.SIGHUP)
 	runtime.SignalInit()

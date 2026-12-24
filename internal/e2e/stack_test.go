@@ -59,8 +59,9 @@ func stackPrograms(t *testing.T) map[string][]string {
 // says. The start of the program writes a pattern below itself, and its end says how far
 // down something else was written (VAREMARA_TEST_STACK).
 //
-// covers: VR-2035 VR-2036 VR-2038 VR-2062 VR-3240 VR-3246
-// covers native-arm64: VR-2035 VR-2062 VR-3240 VR-3246
+// covers native: VR-2035 VR-2062 VR-3246
+// covers c: VR-2036 VR-2038 VR-2062 VR-3246
+// covers native-arm64: VR-2035 VR-2062 VR-3246
 func TestStackUsed(t *testing.T) {
 	compiler := testutil.BuildCompiler(t)
 	for _, v := range []struct {

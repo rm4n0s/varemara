@@ -48,7 +48,9 @@ var handlerKinds = []struct {
 // TestHandlerKinds: the panic handler of a program gets every kind of panic, with its
 // message, its numbers, its place, its text and its route, whatever the backend is.
 //
-// covers: VR-2050 VR-2053 VR-2054 VR-2055 VR-2066 VR-2067 VR-3231 VR-3232 VR-3233
+// covers native: VR-2050 VR-2053 VR-2054 VR-2055 VR-2066 VR-2067 VR-3231 VR-3232 VR-3233
+// covers native-arm64: VR-2050 VR-2053 VR-2054 VR-2055 VR-2066 VR-2067 VR-3231 VR-3232 VR-3233
+// covers c: VR-2050 VR-2053 VR-2054 VR-2055 VR-2066 VR-2067 VR-3231 VR-3232 VR-3233
 func TestHandlerKinds(t *testing.T) {
 	needCC(t)
 	source, err := os.ReadFile(testdata + "handler/main.vare")
