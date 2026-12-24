@@ -76,7 +76,7 @@ func stackFlags(cc Compiler, bind string) []string {
 
 // bindFlag returns the one of bindNow and bindNowMac that the linker of the target knows.
 func bindFlag(target Target) string {
-	if target.isDarwin() {
+	if isMac(target) {
 		return bindNowMac
 	}
 	return bindNow

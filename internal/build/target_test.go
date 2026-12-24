@@ -2,6 +2,8 @@ package build
 
 import (
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,11 +53,12 @@ func TestTargetsThatAreNotBuilt(t *testing.T) {
 // TestTargetLines has the lines of "varemara version -targets" on machines with other programs.
 // covers: VR-3293
 func TestTargetLines(t *testing.T) {
+	const mac = `darwin/arm64: needs a Mac with Apple's clang
+darwin/amd64: needs a Mac with Apple's clang
+`
 	const others = `android/arm64: needs the NDK (ANDROID_NDK_HOME)
 android/amd64: needs the NDK (ANDROID_NDK_HOME)
-darwin/arm64: needs a Mac with Apple's clang
-darwin/amd64: needs a Mac with Apple's clang
-ios/arm64: needs a Mac with Xcode
+` + mac + `ios/arm64: needs a Mac with Xcode
 ios-simulator/arm64: needs a Mac with Xcode
 `
 	tests := []struct {
@@ -72,6 +75,13 @@ ios-simulator/arm64: needs a Mac with Xcode
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if runtime.GOOS == "darwin" && len(tt.there) > 0 { // whose clang builds for both processors
+				found := "clang"
+				if slices.Contains(tt.there, "gcc") {
+					found = "gcc, clang"
+				}
+				tt.want = strings.ReplaceAll(tt.want, mac, "darwin/arm64: through C ("+found+")\ndarwin/amd64: through C ("+found+")\n")
+			}
 			lines := TargetLines(lookIn(tt.there...))
 			if got := strings.Join(lines, "\n") + "\n"; got != tt.want {
 				t.Errorf("the lines are\n%swant\n%s", got, tt.want)

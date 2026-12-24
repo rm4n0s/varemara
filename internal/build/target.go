@@ -2,7 +2,6 @@ package build
 
 import (
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -35,10 +34,6 @@ type Target struct {
 
 // String returns the target as -target names it: "linux/arm64".
 func (t Target) String() string { return t.System + "/" + t.Processor }
-
-// isDarwin reports whether the target is a system of Apple, whose linker and
-// whose files of libraries are its own.
-func (t Target) isDarwin() bool { return slices.Contains(t.systems(), "darwin") }
 
 // systems returns the endings of file names that are for the system of the
 // target (SPEC §23.2): its own and, as in Go, those of the system that it
@@ -87,6 +82,12 @@ func Targets() []string {
 // hostTarget is the machine of the compiler, as -target names it.
 func hostTarget() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
+// ofHost reports whether the C compiler of this machine builds for the target by
+// itself: for the machine, and on a Mac for both processors of a Mac.
+func (t Target) ofHost() bool {
+	return t.String() == hostTarget() || isMac(t) && runtime.GOOS == "darwin"
+}
+
 // ParseTarget returns the target that -target names, with the layer of a
 // build through C; the machine of the compiler for "". It fails with the tag
 // UnknownTarget for a name that is neither that machine nor in the list of
@@ -126,7 +127,7 @@ func targetOf(name, layer string) Target {
 func TargetLines(look func(string) (string, error)) []string {
 	var lines []string
 	for _, t := range knownTargets {
-		if t.name == hostTarget() {
+		if targetOf(t.name, "").ofHost() {
 			t.cc = []string{"gcc", "clang"} // the machine's own compilers, without a flag
 		}
 		var ways, found []string

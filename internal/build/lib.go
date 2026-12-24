@@ -40,7 +40,7 @@ func LibraryOutput(kind, name, target string) string {
 	switch {
 	case kind == LibStatic:
 		return "lib" + name + ".a"
-	case targetOf(target, "").isDarwin():
+	case isMac(targetOf(target, "")):
 		return "lib" + name + ".dylib"
 	}
 	return "lib" + name + ".so"
@@ -125,29 +125,37 @@ const exportsFile = "exports.map"
 // linkLibrary makes the library of the C files, the objects and the flags for
 // the linker in srcs, with the flags for the C compiler, and writes its header,
 // which it returns and which gets its name after the library. It fails with
-// CCFailed, ArchiveFailed, CWriteFailed and HeaderWriteFailed.
-func linkLibrary(opts Options, cc Compiler, target Target, work string, flags, srcs []string, pkgs []*Package) (*Output, error) {
+// CCFailed, ArchiveFailed, CWriteFailed and HeaderWriteFailed, and for macOS, where
+// it returns the debug information of a shared library too, with the tags of linkMac.
+func linkLibrary(opts Options, cc Compiler, target Target, work string, flags, srcs []string, pkgs []*Package) (*Output, macSymbols, error) {
+	var symbols macSymbols
 	header := NewOutput(headerOf(opts.Output))
 	if info, err := os.Lstat(header.Name); err == nil && info.IsDir() {
-		return header, errors.New(TagHeaderWriteFailed, "the header of the library has the name of a directory", "file", header.Name)
+		return header, symbols, errors.New(TagHeaderWriteFailed, "the header of the library has the name of a directory", "file", header.Name)
 	}
 	funcs := exportedFuncs(pkgs)
 	link := slices.DeleteFunc(slices.Clone(srcs), func(s string) bool { return !strings.HasPrefix(s, "-") })
 	exports, err := writeExports(work, target, funcs)
 	if err != nil {
-		return header, err
+		return header, symbols, err
 	}
 	if opts.Lib == LibShared {
 		link = nil // the library names its own libraries
-		if err := RunCC(opts.context(), work, cc, append(slices.Clone(flags), sharedFlags(target, exports, opts.Output)...), srcs, opts.out.Temp, work); err != nil {
-			return header, err
+		shared := sharedFlags(target, exports, opts.Output)
+		if isMac(target) {
+			symbols, err = opts.linkMac(cc, work, flags, shared, srcs)
+		} else {
+			err = RunCC(opts.context(), work, cc, append(slices.Clone(flags), shared...), srcs, opts.out.Temp, work)
+		}
+		if err != nil {
+			return header, symbols, err
 		}
 	} else if err := archive(opts, cc, target, work, exports, flags, srcs); err != nil {
-		return header, err
+		return header, symbols, err
 	}
 	opts.made.keep(header.Name)
 	text := cgen.Header(pkgs[len(pkgs)-1].Source, prototypes(funcs), link)
-	return header, header.create(TagHeaderWriteFailed, 0o644, func(w io.Writer) error {
+	return header, symbols, header.create(TagHeaderWriteFailed, 0o644, func(w io.Writer) error {
 		_, err := io.WriteString(w, text)
 		return err
 	})
@@ -174,7 +182,11 @@ func archive(opts Options, cc Compiler, target Target, work, exports string, fla
 		}
 	}
 	whole := libraryObject(opts, work)
-	if err := RunCC(opts.context(), work, cc, joinFlags(target, exports), objects, whole, work); err != nil {
+	join, err := joinFlags(target, work, exports)
+	if err != nil {
+		return err
+	}
+	if err := RunCC(opts.context(), work, cc, join, objects, whole, work); err != nil {
 		return err
 	}
 	ar := arFor(target, exec.LookPath)
@@ -186,7 +198,7 @@ func archive(opts Options, cc Compiler, target Target, work, exports string, fla
 	}
 	ctx := opts.context()
 	command := tool(ctx, ar, "rcsD", opts.out.Temp, whole)
-	if target.isDarwin() {
+	if isMac(target) {
 		// The ar of Apple does not know D, and asks the environment for the same bytes
 		// each time (SPEC §22.12).
 		command = tool(ctx, ar, "rcs", opts.out.Temp, whole)
@@ -207,7 +219,7 @@ func archive(opts Options, cc Compiler, target Target, work, exports string, fla
 // line with the _ that every function of C has there.
 func writeExports(work string, target Target, funcs []*types.Func) (string, error) {
 	start, before, after, end := "{\n  global:\n", "    ", ";\n", "  local: *;\n};\n"
-	if target.isDarwin() {
+	if isMac(target) {
 		start, before, after, end = "", "_", "\n", ""
 	}
 	text := start
@@ -224,7 +236,7 @@ func writeExports(work string, target Target, funcs []*types.Func) (string, erro
 // @rpath and the name of the file, so that the program says with -rpath where its
 // libraries are, and not the path at which this one was built.
 func sharedFlags(target Target, exports, output string) []string {
-	if target.isDarwin() {
+	if isMac(target) {
 		return []string{"-dynamiclib", "-Wl,-exported_symbols_list," + exports, "-Wl,-install_name,@rpath/" + filepath.Base(output)}
 	}
 	return []string{"-shared", "-Wl,--version-script=" + exports}
@@ -233,12 +245,16 @@ func sharedFlags(target Target, exports, output string) []string {
 // joinFlags returns the flags with which the C compiler joins the object files of a
 // static library for the target into one. For macOS the names that the file exports
 // does not have are hidden: two libraries that both have the runtime could not be
-// linked into one program.
-func joinFlags(target Target, exports string) []string {
-	if target.isDarwin() {
-		return []string{"-nostdlib", "-r", "-Wl,-exported_symbols_list," + exports}
+// linked into one program. It fails with WorkDirFailed.
+func joinFlags(target Target, work, exports string) ([]string, error) {
+	if !isMac(target) {
+		return []string{"-nostdlib", "-no-pie", "-r"}, nil
 	}
-	return []string{"-nostdlib", "-no-pie", "-r"}
+	real, err := realDir(work)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{"-nostdlib", "-r", "-Wl,-exported_symbols_list," + exports}, sameObjectFlags(real)...), nil
 }
 
 // libraryObject is the one object of a static library, before the archive has it.

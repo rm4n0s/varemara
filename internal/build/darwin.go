@@ -67,13 +67,32 @@ func systemFlags(target Target, asked string) ([]string, error) {
 }
 
 // sameBytesFlags returns the flags with which the linker of macOS writes the same
-// program each time (SPEC §22.12). Without -reproducible the identifier of the
-// program depends on the name of the file and on the object files, and the
-// program has the times of those; -oso_prefix takes the directory work off their
-// names, which a program with debug information has, and -final_output signs the
-// program with the name that it gets, not with that of the unfinished file.
+// program each time (SPEC §22.12): those of sameObjectFlags, and -final_output,
+// which signs the program with the name that it gets, not with that of the
+// unfinished file.
 func sameBytesFlags(work, program string) []string {
-	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator), "-Xlinker", "-final_output", "-Xlinker", filepath.Base(program)}
+	return append(sameObjectFlags(work), "-Xlinker", "-final_output", "-Xlinker", filepath.Base(program))
+}
+
+// sameObjectFlags returns the flags with which the linker of macOS writes the same
+// file each time, also an object file. Without -reproducible the identifier of a
+// program depends on the name of the file and on the object files, and the
+// program has the times of those; -oso_prefix takes the directory work, without
+// symbolic links (realDir), off their names, which a file with debug information
+// has.
+func sameObjectFlags(work string) []string {
+	return []string{"-Wl,-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", work + string(filepath.Separator)}
+}
+
+// realDir returns the work directory without symbolic links, as the linker of macOS
+// writes the names of the object files: the directory of temporary files of macOS has
+// one. It fails with the tag WorkDirFailed.
+func realDir(work string) (string, error) {
+	real, err := filepath.EvalSymlinks(work)
+	if err != nil {
+		return "", errors.NewErr(TagWorkDirFailed, err).SetMetadata("dir", work)
+	}
+	return real, nil
 }
 
 // sanitizeStack is the stack of the main thread, and the least one of another
@@ -103,39 +122,36 @@ func hasLines(flags []string) bool {
 
 // namedObject returns the object file in work for the file of C src, and false
 // when src is something else. A program for macOS with debug information has the
-// names of its object files, and clang draws them by chance when it compiles and
+// names of its object files, and so has every shared library, and clang draws them by chance when it compiles and
 // links in one command.
 func namedObject(work, src string) (string, bool) {
 	name, isC := strings.CutSuffix(filepath.Base(src), ".c")
 	return filepath.Join(work, name+".o"), isC
 }
 
-// linkMac makes the program for macOS of the C files, the objects and the flags
-// for the linker in srcs, at the place where it is written, and its debug
-// information, which it returns and which gets its name after the program. It fails
+// linkMac makes the program for macOS, or the shared library, of the C files, the
+// objects and the flags for the linker in srcs, at the place where it is written,
+// with the flags link of the command that links alone, and its debug information, which it returns and which gets its name after the program. It fails
 // with CCFailed, WorkDirFailed and SymbolsFailed.
-func (o *Options) linkMac(cc Compiler, mode, work string, flags, srcs []string) (macSymbols, error) {
+func (o *Options) linkMac(cc Compiler, work string, flags, link, srcs []string) (macSymbols, error) {
 	symbols := hasLines(flags)
-	if symbols {
+	if symbols || o.Lib != "" {
 		// The error of a file of C has the route that it has elsewhere.
 		srcs = slices.Clone(srcs)
 		for i, src := range srcs {
 			if object, isC := namedObject(work, src); isC {
-				if err := RunCC(o.context(), work, cc, append(slices.Clone(flags), "-c"), []string{src}, object, work); err != nil {
+				if err := RunCC(o.context(), work, cc, append(without(flags, bindNowMac), "-c"), []string{src}, object, work); err != nil {
 					return macSymbols{}, err
 				}
 				srcs[i] = object
 			}
 		}
 	}
-	// The linker writes the names of the object files without the symbolic links in
-	// them, which the directory of temporary files of macOS has.
-	real, err := filepath.EvalSymlinks(work)
+	real, err := realDir(work)
 	if err != nil {
-		return macSymbols{}, errors.NewErr(TagWorkDirFailed, err).SetMetadata("dir", work)
+		return macSymbols{}, err
 	}
-	// Only the last command links: the others take no flag for the linker.
-	flags = slices.Concat(flags, sameBytesFlags(real, o.out.Name), mainStackFlags(mode))
+	flags = slices.Concat(flags, sameBytesFlags(real, o.out.Name), link)
 	if err := RunCC(o.context(), work, cc, flags, srcs, o.out.Temp, work); err != nil || !symbols || o.out.Temp == o.out.Name {
 		return macSymbols{}, err
 	}

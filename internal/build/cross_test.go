@@ -134,7 +134,7 @@ func TestFindRunner(t *testing.T) {
 			command: "/usr/bin/qemu-aarch64-static", env: "VAREMARA_EMULATOR=qemu-aarch64-static QEMU_LD_PREFIX=/arm"},
 		{name: "a command for another machine", target: crossTarget, exec: "ssh board", there: []string{"qemu-aarch64-static"}, command: "ssh board"},
 		{name: "no emulator", target: crossTarget, wantTag: TagNoRunner, wantMessage: "cannot run a program for linux/arm64 on this machine: give -exec"},
-		{name: "a system without one", target: "darwin/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for darwin/arm64 on this machine: give -exec"},
+		{name: "a system without one", target: "android/arm64", there: []string{"qemu-aarch64-static"}, wantTag: TagNoRunner, wantMessage: "cannot run a program for android/arm64 on this machine: give -exec"},
 		{name: "no target", target: "plan9/mips", wantTag: TagUnknownTarget, wantMessage: "there is no such target"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
