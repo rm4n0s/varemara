@@ -219,7 +219,7 @@ func TestBuildDebugSections(t *testing.T) {
 	for _, p := range programs {
 		t.Run(p.name, func(t *testing.T) {
 			if p.name == "hosted" {
-				onlyNative(t)
+				builtNative(t)
 			}
 			for _, tt := range []struct {
 				flag string

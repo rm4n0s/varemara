@@ -42,7 +42,7 @@ func TestEvidenceErrors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if slices.Contains(tt.args, build.BackendNative) {
-				onlyNative(t)
+				builtNative(t)
 			}
 			var stdout, stderr bytes.Buffer
 			code, err := dispatch(tt.args, &stdout, &stderr)

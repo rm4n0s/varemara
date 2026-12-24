@@ -74,7 +74,7 @@ func TestTimings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
 			if strings.HasPrefix(tt.name, "native") {
-				onlyNative(t)
+				builtNative(t)
 			}
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"build", "-timings", "-o", filepath.Join(t.TempDir(), "app")}, tt.args...)
