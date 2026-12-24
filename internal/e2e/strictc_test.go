@@ -351,6 +351,7 @@ func writeStrict(t *testing.T, read func(t *testing.T, b strictBuild, keep strin
 	t.Run("programs", func(t *testing.T) {
 		for _, b := range builds {
 			t.Run(b.name(), func(t *testing.T) {
+				needLinuxC(t, b.dir)
 				t.Parallel()
 				keep := t.TempDir()
 				args := append([]string{"-k", "5", "300", compiler, "build", "-strict-c", "-no-cache", "-cc", cc, "-keep", keep, "-o", filepath.Join(t.TempDir(), "program")}, b.flags...)
