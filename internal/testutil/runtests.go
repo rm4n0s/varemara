@@ -81,6 +81,9 @@ func testPackageWithin(t testing.TB, compiler, dir string, v Variant, buildLimit
 	if bytes.Contains(said, []byte("."+build.TagCCNotFound+"\n")) {
 		t.Skip("no C compiler is installed, and this package uses C")
 	}
+	if noMachO(stderr.String()) {
+		t.Skipf("the assembler of the compiler writes no object file for macOS on this processor yet, and this package has assembly\n%s", said)
+	}
 	if slices.Contains(args, "-v") && bytes.HasPrefix(said, []byte("backend: ")) {
 		_, said, _ = bytes.Cut(said, []byte("\n"))
 	}

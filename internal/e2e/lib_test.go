@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"debug/elf"
+	"debug/macho"
 	"fmt"
 	"os"
 	"os/exec"
@@ -34,6 +35,7 @@ var libraryWays = []struct {
 	{"gcc-release", "gcc", []string{"-cc", "gcc", "-release"}, nil},
 	{"clang-release", "clang", []string{"-cc", "clang", "-release"}, nil},
 	{"gcc-strict", "gcc", []string{"-cc", "gcc", "-strict-c"}, nil},
+	{"clang-strict", "clang", []string{"-cc", "clang", "-strict-c"}, nil}, // a Mac has no gcc
 	{"clang-sanitize", "clang", []string{"-cc", "clang", "-sanitize"}, []string{"-fsanitize=address,undefined"}},
 	{"clang-threads", "clang", []string{"-cc", "clang", "-sanitize-threads"}, []string{"-fsanitize=thread"}},
 }
@@ -61,8 +63,8 @@ func TestLibraries(t *testing.T) {
 					t.Run(e.Name()+"/"+way.name+"-"+kind, func(t *testing.T) {
 						t.Parallel()
 						testutil.NeedCC(t, way.cc)
-						if way.flags[1] == "native" && !testutil.Native() {
-							t.Skip("the native backend does not write libraries for this machine")
+						if way.flags[1] == "native" {
+							testutil.NeedNative(t)
 						}
 						tryLibrary(t, compiler, filepath.Join(libDir, e.Name()), name, kind, []string{way.cc}, way.flags, way.c, nil)
 					})
@@ -142,7 +144,11 @@ func writeTables(t *testing.T, library string) string {
 func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflags []string, away *other) {
 	t.Helper()
 	out := t.TempDir()
-	library := filepath.Join(out, build.LibraryOutput(kind, name))
+	target := "" // of this machine
+	if away != nil {
+		target = "linux/arm64"
+	}
+	library := filepath.Join(out, build.LibraryOutput(kind, name, target))
 	cmd := exec.Command(compiler, append(append([]string{"build", "-lib", kind, "-o", library}, flags...), "./"+name)...)
 	cmd.Dir, cmd.Env = dir, testutil.CompilerEnv(compiler)
 	if text, err := cmd.CombinedOutput(); err != nil {
@@ -196,10 +202,26 @@ func tryLibrary(t *testing.T, compiler, dir, name, kind string, cc, flags, cflag
 	}
 }
 
-// checkSymbols demands that a shared library shows the names of its header and
-// no others.
-func checkSymbols(t *testing.T, library, header string) {
+// shownNames returns the names that a shared library shows: those of its symbols for
+// the dynamic linker, for macOS without the _ that C puts in front of each.
+func shownNames(t *testing.T, library string) []string {
 	t.Helper()
+	var names []string
+	if strings.HasSuffix(library, ".dylib") {
+		f, err := macho.Open(library)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = f.Close() }()
+		if f.Symtab == nil || f.Dysymtab == nil {
+			t.Fatalf("%s has no symbols", library)
+		}
+		first := f.Dysymtab.Iextdefsym
+		for _, s := range f.Symtab.Syms[first : first+f.Dysymtab.Nextdefsym] {
+			names = append(names, strings.TrimPrefix(s.Name, "_"))
+		}
+		return names
+	}
 	f, err := elf.Open(library)
 	if err != nil {
 		t.Fatal(err)
@@ -209,12 +231,19 @@ func checkSymbols(t *testing.T, library, header string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got, want []string
 	for _, s := range symbols {
 		if s.Section != elf.SHN_UNDEF {
-			got = append(got, s.Name)
+			names = append(names, s.Name)
 		}
 	}
+	return names
+}
+
+// checkSymbols demands that a shared library shows the names of its header and
+// no others.
+func checkSymbols(t *testing.T, library, header string) {
+	t.Helper()
+	got, want := shownNames(t, library), []string(nil)
 	for line := range strings.Lines(header) {
 		if head, _, ok := strings.Cut(line, "("); ok && !strings.HasPrefix(line, "/*") {
 			want = append(want, strings.TrimLeft(head[strings.LastIndexByte(head, ' ')+1:], "*"))
@@ -233,9 +262,7 @@ func checkSymbols(t *testing.T, library, header string) {
 // one behind that nothing asks for, which the start may be.
 // covers native: VR-3309 VR-3311
 func TestLibraryReaches(t *testing.T) {
-	if !testutil.Native() {
-		t.Skip("the native backend does not write libraries for this machine")
-	}
+	testutil.NeedNative(t)
 	testutil.NeedCC(t, "gcc")
 	compiler, out := testutil.BuildCompiler(t), t.TempDir()
 	cmd := exec.Command(compiler, "build", "-backend", "native", "-lib", "static", "-o", filepath.Join(out, "libtally.a"), "./tally")

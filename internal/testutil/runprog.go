@@ -15,6 +15,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // The files of a test program that runs (docs/IMPLEMENTATION.md,
@@ -49,8 +50,8 @@ type Variant struct {
 	Vectors bool     // only for the test programs with vectors: the ones with a file "simd"
 	Strict  bool     // built with -strict-c (StrictVariants, SPEC §22.11)
 	Checked bool     // built with -checked (CheckedVariants, SPEC §22.4)
-	Target  string   // built for this target, and run by its emulator (CrossVariants); "" for this machine
 	Leaks   bool     // a program that ends with 0 is run once more under the command leaks of macOS (macLeaks)
+	Target  string   // built for this target, and run by its emulator (CrossVariants); "" for this machine
 }
 
 // CheckedVariants returns the three ways in which every test program is also
@@ -531,13 +532,10 @@ func needCPU(t testing.TB, dir string) {
 
 // missingCPU says why a program that needs the features need does not run on a
 // processor of the architecture arch, whose features host returns, or returns "":
-// no such processor has them, the system does not say what the processor has, or
-// this one lacks them. The first needs no answer of the system, which a Mac does
-// not give.
+// the system does not say what the processor has, or this one lacks them. A feature
+// of another kind of processor does nothing here (SPEC §5.4) and is not asked for.
 func missingCPU(need cpu.Features, arch string, host func() (cpu.Features, error)) string {
-	if never := need &^ need.On(arch); never != 0 {
-		return "no processor for " + arch + " has " + never.String()
-	}
+	need = need.On(arch)
 	if need == 0 {
 		return ""
 	}
@@ -553,8 +551,8 @@ func missingCPU(need cpu.Features, arch string, host func() (cpu.Features, error
 
 // BuildAndRun builds the test program in dir with the compiler at the
 // path given and the flags of the variant, and runs it, for at most
-// programTime seconds, with print and println sent to the standard output. A program
-// that cannot be built fails the test.
+// programTime seconds (emulatorTime in an emulator), with print and println sent
+// to the standard output. A program that cannot be built fails the test.
 func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
 	if v.Target == "" {
@@ -572,13 +570,16 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 // long now, as those of the packages are (timeLimit).
 const programTime = 180
 
+// emulatorTime is the same for a program that an emulator runs, which takes its time.
+const emulatorTime = 600
+
 // buildAndRun is BuildAndRun for a compiler that may be any program: whether this
 // machine runs programs of Varemara is no matter.
 func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
 	runner, limit := Runner(t, v.Target), programTime
 	if runner.Command != nil {
-		limit = 600 // an emulator takes its time
+		limit = emulatorTime
 	}
 	program := filepath.Join(t.TempDir(), "program")
 	// Without debug information, which build writes unless told not to
@@ -606,8 +607,8 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 
 	var stdout, stderr bytes.Buffer
-	command := runner.Start(program)
-	cmd := Timed(t, limit, command.Args[0], command.Args[1:]...)
+	ran := runner.Start(program)
+	cmd := Timed(t, limit, ran.Args[0], ran.Args[1:]...)
 	cmd.Env = append(append(append(os.Environ(), sanitizerEnv()...), PrintFDVar), runner.Env...)
 	// A program with a profile to compare writes it next to itself.
 	profile := ""
@@ -617,6 +618,10 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	again := ""
+	if v.Leaks {
+		again = secondName(t, program)
+	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("the program of %s cannot be started: %v", dir, err)
@@ -633,9 +638,20 @@ func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	}
 	if v.Leaks && got.Exit == 0 {
 		// A program that panics ends without its deferred calls and frees nothing.
-		got.Leaks = macLeaks(t, program, cmd.Env)
+		got.Leaks = macLeaks(t, again, cmd.Env)
 	}
 	return got
+}
+
+// secondName gives the program another name, in a directory of its own, and returns
+// it: a program that removes itself while it runs is still there under that name.
+func secondName(t testing.TB, program string) string {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), filepath.Base(program))
+	if err := os.Link(program, name); err != nil {
+		t.Fatal(err)
+	}
+	return name
 }
 
 // lateText says that a program was ended after so many seconds and how much of the
@@ -694,11 +710,23 @@ func runBuild(t testing.TB, compiler, seconds string, args []string) {
 	case err == nil:
 	case bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")):
 		t.Skip("no C compiler is installed, and this program uses C")
+	case noMachO(string(out)):
+		t.Skipf("the assembler of the compiler writes no object file for macOS on this processor yet, and this program has assembly\n%s", out)
 	case cmd.ProcessState != nil && TimedOut(cmd.ProcessState):
 		t.Fatalf("varemara %s: the build was ended after %d s\n%s", strings.Join(args, " "), limit, out)
 	default:
 		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
+}
+
+// noMachO reports whether what a build said is that the assembler writes no object
+// file of macOS for the processor of the program (obj.WriteMachO, whose error has its
+// number as "machine"). The compiler is asked, and not the name of the system, so
+// that nothing is skipped any more once the assembler writes them. The other reasons
+// of the same tag are about what stands in a file, and are failures.
+func noMachO(said string) bool {
+	_, rest, found := strings.Cut(said, "."+obj.TagNotInMachO+"\n")
+	return found && strings.HasPrefix(strings.TrimSpace(rest), "machine: ")
 }
 
 // RunProgram is the harness for one test program that runs: it builds

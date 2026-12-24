@@ -82,6 +82,12 @@ func Targets() []string {
 // hostTarget is the machine of the compiler, as -target names it.
 func hostTarget() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
+// ofHost reports whether the C compiler of this machine builds for the target by
+// itself: for the machine, and on a Mac for both processors of a Mac.
+func (t Target) ofHost() bool {
+	return t.String() == hostTarget() || isMac(t) && runtime.GOOS == "darwin"
+}
+
 // ParseTarget returns the target that -target names, with the layer of a
 // build through C; the machine of the compiler for "". It fails with the tag
 // UnknownTarget for a name that is neither that machine nor in the list of
@@ -121,7 +127,7 @@ func targetOf(name, layer string) Target {
 func TargetLines(look func(string) (string, error)) []string {
 	var lines []string
 	for _, t := range knownTargets {
-		if t.name == hostTarget() {
+		if targetOf(t.name, "").ofHost() {
 			t.cc = []string{"gcc", "clang"} // the machine's own compilers, without a flag
 		}
 		var ways, found []string

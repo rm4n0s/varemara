@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -52,11 +53,15 @@ var leakVerdict = regexp.MustCompile(`(?m)^Process \d+: \d+ leaks? for \d+ total
 
 // leakReport reads what leaks wrote, behind the output of the program, and its exit
 // code: 0 without a leak, 1 with one, and another when it could not look. An answer
-// without the number of the leaks is none, whatever the code is.
+// without the number of the leaks is none, whatever the code is. A program that was
+// ended for its time here ended by itself in the run before (buildAndRun): one that
+// hangs in some of its runs is seen like that.
 func leakReport(exit int, out string) string {
 	found := leakVerdict.FindAllStringIndex(out, -1)
 	report := out
 	switch {
+	case exit == timedOutExit || exit == 128+int(syscall.SIGKILL):
+		report = fmt.Sprintf("the program was ended after %d s under %s, exit code %d, and the run before ended by itself: it hangs in some of its runs, or the machine is very busy\n%s", leaksTime, leaksTool, exit, out)
 	case exit > 1 || len(found) == 0:
 		report = fmt.Sprintf("%s did not look at the program, exit code %d:\n%s", leaksTool, exit, out)
 	case exit == 0:
