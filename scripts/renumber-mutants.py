@@ -14,7 +14,9 @@ is. With <commit> all the numbers are those of that commit. Two changes are the 
 when both the change and its line of code are, in the same order among their neighbours.
 
 A reviewed change whose line is another one now, or is gone, is printed and stays as it
-is: a person looks at its reason again. The exit code is then 1, as with --check when a
+is: a person looks at its reason again. Rows that say the same but for the number are looked
+at together: the new number of one may be the old one of the next, and git blame then takes
+the new row for the old one, before a commit and in one of a merge. The exit code is then 1, as with --check when a
 number would change, for which nothing is written; and 2 when the changes cannot be listed.
 """
 import concurrent.futures
@@ -89,6 +91,31 @@ def writers(top):
     return commits
 
 
+def groups(text, at):
+    """The numbers of the rows of a table that say the same but for them, in their order."""
+    found = {}
+    for m in ROW.finditer(text, at):
+        end = text.find("\n", m.end())
+        found.setdefault((m.group(1), text[m.end():end if end >= 0 else len(text)]), []).append(int(m.group(2)))
+    return found
+
+
+def together(top, text, at, sources, lines):
+    """The new numbers of the rows that say the same as another one, by the row and its number."""
+    numbers, tables = {}, {}
+    for key, here in groups(text, at).items():
+        commits = {source for number in here for source in sources[key + (number,)]} - {None}
+        for commit in commits if len(here) > 1 else ():
+            if commit not in tables:
+                old = output(["git", "show", commit + ":" + TABLE], top)
+                tables[commit] = groups(old, max(old.find(HEAD), 0))
+            to = [lines[commit].get(key[0], {}).get(number) for number in tables[commit].get(key, [])]
+            # Of several commits, as in a merge, one can only say that all of them are right.
+            if len(to) == len(here) and None not in to and (len(commits) == 1 or to == here):
+                numbers.update({key + (number,): new for number, new in zip(here, to)})
+    return numbers
+
+
 def main():
     args = sys.argv[1:]
     check = args[:1] == ["--check"]
@@ -110,6 +137,11 @@ def main():
         """The commit at which the number of a row was right, None for the tree as it is."""
         return commit or written.get(text.count("\n", 0, m.start()) + 1)
 
+    def name_of(m):
+        """What tells a row: its file, what it says behind the number, and the number."""
+        end = text.find("\n", m.end())
+        return m.group(1), text[m.end():end if end >= 0 else len(text)], int(m.group(2))
+
     packages = {}  # of each commit
     for m in ROW.finditer(text, at):
         packages.setdefault(source(m), set()).add(os.path.dirname(m.group(1)))
@@ -124,12 +156,16 @@ def main():
         for at_commit, listed in before.items():
             lines[at_commit] = {name: moved(old, now.get(name, [])) for name, old in listed.result().items()}
 
+    sources = {}
+    for m in ROW.finditer(text, at):
+        sources.setdefault(name_of(m), []).append(source(m))
+    same = {} if commit else together(top, text, at, sources, lines)
     count, lost = 0, []
 
     def row(m):
         nonlocal count
         name, number = m.group(1), int(m.group(2))
-        to = lines[source(m)].get(name, {}).get(number)
+        to = same.get(name_of(m)) or lines[source(m)].get(name, {}).get(number)
         # A number that was not right at its commit either is no change of the row's kind.
         if to is None or not now[name][to - 1].startswith((m.group(3) or "").replace("\\|", "|")):
             lost.append("%s#%d" % (name, number))

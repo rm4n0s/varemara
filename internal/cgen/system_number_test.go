@@ -20,7 +20,7 @@ import (
 
 // numberHeaders are the headers of macOS with the numbers and the structs that
 // the runtime gives to its functions, besides systemHeaders.
-var numberHeaders = []string{"dirent.h", "net/if.h", "netinet/in.h", "netinet/tcp.h", "stddef.h", "sys/event.h", "sys/un.h"}
+var numberHeaders = []string{"dirent.h", "net/if.h", "netinet/in.h", "netinet/tcp.h", "stddef.h", "sys/attr.h", "sys/event.h", "sys/un.h"}
 
 // nameInC matches a constant that has the name of a macro of C.
 var nameInC = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`)
@@ -32,6 +32,12 @@ var numbersInC = map[string]string{
 	"atFdCwd":            "AT_FDCWD",
 	"atRemoveDir":        "AT_REMOVEDIR",
 	"atSymlinkNoFollow":  "AT_SYMLINK_NOFOLLOW",
+	"attrBitMapCount":    "ATTR_BIT_MAP_COUNT",
+	"attrError":          "ATTR_CMN_ERROR",
+	"attrFileID":         "ATTR_CMN_FILEID",
+	"attrName":           "ATTR_CMN_NAME",
+	"attrReturned":       "ATTR_CMN_RETURNED_ATTRS",
+	"attrType":           "ATTR_CMN_OBJTYPE",
 	"clockMonotonic":     "CLOCK_MONOTONIC_RAW", // the other one counts microseconds
 	"clockRealtime":      "CLOCK_REALTIME",
 	"clockThreadCPUTime": "CLOCK_THREAD_CPUTIME_ID",
@@ -81,6 +87,7 @@ var systemStructs = []systemStruct{
 	{"SockaddrUnix", "struct sockaddr_un", [][2]string{{"Family", "sun_family"}, {"Path", "sun_path"}}},
 	{"Usage", "struct rusage", [][2]string{{"UserSec", "ru_utime.tv_sec"}, {"UserUsec", "ru_utime.tv_usec"}, {"SystemSec", "ru_stime.tv_sec"}, {"SystemUsec", "ru_stime.tv_usec"}}},
 	{"darwinStat", "struct stat", [][2]string{{"dev", "st_dev"}, {"mode", "st_mode"}, {"nlink", "st_nlink"}, {"ino", "st_ino"}, {"uid", "st_uid"}, {"gid", "st_gid"}, {"rdev", "st_rdev"}, {"atime", "st_atimespec"}, {"mtime", "st_mtimespec"}, {"ctime", "st_ctimespec"}, {"birthtime", "st_birthtimespec"}, {"size", "st_size"}, {"blocks", "st_blocks"}, {"blksize", "st_blksize"}}},
+	{"attrList", "struct attrlist", [][2]string{{"count", "bitmapcount"}, {"reserved", "reserved"}, {"common", "commonattr"}, {"volume", "volattr"}, {"dir", "dirattr"}, {"file", "fileattr"}, {"fork", "forkattr"}}},
 	{"iovec", "struct iovec", [][2]string{{"base", "iov_base"}, {"len", "iov_len"}}},
 	{"itimerval", "struct itimerval", [][2]string{{"intervalSec", "it_interval.tv_sec"}, {"intervalUsec", "it_interval.tv_usec"}, {"valueSec", "it_value.tv_sec"}, {"valueUsec", "it_value.tv_usec"}}},
 	{"keventArgs", "struct kevent", [][2]string{{"ident", "ident"}, {"filter", "filter"}, {"flags", "flags"}, {"fflags", "fflags"}, {"data", "data"}, {"udata", "udata"}}},

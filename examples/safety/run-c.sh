@@ -4,7 +4,12 @@
 # files in it too; ld gives everything its place.
 set -euo pipefail
 readings=$(realpath "${READINGS:-$(dirname "$0")/readings.txt}")
-valve=$(realpath -m "${VALVE:-/dev/null}")
+valve=${VALVE:-/dev/null}
+case $valve in /*) ;; *) valve=$PWD/$valve ;; esac
+if ! command -v timeout >/dev/null || ! command -v qemu-system-x86_64 >/dev/null; then
+    echo "$(basename "$0"): needs timeout and qemu-system-x86_64" >&2
+    exit 2
+fi
 cd "$(dirname "$0")"
 
 work=$(mktemp -d)

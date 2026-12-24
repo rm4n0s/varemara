@@ -55,7 +55,7 @@ func searchTree(t *testing.T, gcc, native string, env ...string) (string, []stri
 	}
 	repo := t.TempDir()
 	files := map[string]string{
-		"bin/go": stubGo, "bin/gcc": stubGCC, "bin/clang": stubGCC, "stub": stubWays,
+		"bin/go": stubGo, "bin/gcc": stubGCC, "bin/clang": stubGCC, "bin/qemu-aarch64-static": "#!/bin/sh\nexec \"$@\"\n", "stub": stubWays,
 		"cmd/mutants/programs.txt": "3.1-hello\n4.2-more\n", "program.vare": "program\n",
 	}
 	for _, name := range []string{"portable.sh", "smith.sh", "smith-differs.sh", "smith-ways.txt", "mutants.sh"} {
@@ -129,14 +129,14 @@ func TestSmithWays(t *testing.T) {
 		want              []string
 		kept              []string // of the program 7
 	}{
-		{"every way", isGCC, forHost, nil, nil, 0, []string{"programs: 2   ways: 11   differences: 0   refused by the compiler: 0   too slow: 0\n"}, nil},
+		{"every way", isGCC, forHost, nil, nil, 0, []string{"programs: 2   ways: 12   differences: 0   refused by the compiler: 0   too slow: 0\n"}, nil},
 		{"on a Mac", isClang, forOthers, nil, nil, 0, []string{noNative, "without the way native-checked, which", "without the way gcc: gcc is clang here\n",
-			"without the way gcc-release: gcc", "smith.sh: the way gcc-strict: gcc is clang here\n", "programs: 2   ways: 6   differences: 0"}, nil},
-		{"a difference on a Mac", isClang, forOthers, []string{"WRONG=-strict-c"}, nil, 1, []string{"seed 7: different: gcc-strict", "ways: 6   differences: 2   refused by the compiler: 0"},
+			"without the way gcc-release: gcc", "smith.sh: the way gcc-strict: gcc is clang here\n", "programs: 2   ways: 7   differences: 0"}, nil},
+		{"a difference on a Mac", isClang, forOthers, []string{"WRONG=-strict-c"}, nil, 1, []string{"seed 7: different: gcc-strict", "ways: 7   differences: 2   refused by the compiler: 0"},
 			[]string{"clang.exit", "clang.stderr", "clang.stdout", "gcc-strict.exit", "gcc-strict.stderr", "gcc-strict.stdout", "main.vare"}},
 		{"a program that is refused", isGCC, forHost, []string{"REFUSES=-release"}, nil, 1, []string{"seed 8: refused: gcc-release clang-release", "refused by the compiler: 2"},
 			[]string{"clang-release.build", "gcc-release.build", "main.vare", "native.exit", "native.stderr", "native.stdout"}},
-		{"a way that is named and not here", isClang, forOthers, nil, []string{"-ways", "native gcc"}, 2, []string{"smith.sh: the way native needs what is not here: a native backend for this machine\n"}, nil},
+		{"a way that is named and not here", isClang, forOthers, nil, []string{"-ways", "native gcc"}, 77, []string{"smith.sh: the way native needs what is not here: a native backend for this machine\n"}, nil},
 		{"the ways of gcc by name", isClang, forOthers, nil, []string{"-ways", "gcc gcc-strict"}, 0, []string{"the way gcc: gcc is clang here\n", "ways: 2   differences: 0"}, nil},
 		{"no such way", isGCC, forHost, nil, []string{"-ways", "none"}, 2, []string{"scripts/smith.sh -minutes N"}, nil},
 	} {
@@ -285,7 +285,7 @@ func TestMutantsWays(t *testing.T) {
 	}{
 		{"the C backend with gcc", "Linux", isGCC, forHost, []string{"internal/cgen", "-memory", "0"}, 0, []string{variants + `gcc|gcc-strict|gcc-checked)$'`, ".alive internal/cgen\n"}},
 		{"the C backend on a Mac", "Darwin", isClang, forOthers, []string{"internal/cgen", "-memory", "0"}, 0, []string{variants + `clang|clang-strict|clang-checked)$'`}},
-		{"the native backend", "Linux", isGCC, forHost, []string{"internal/native", "-memory", "0", "-again"}, 0, []string{variants + `native|native-checked)$'`, "-again internal/native/...\n"}},
+		{"the native backend", "Linux", isGCC, forHost, []string{"internal/native", "-memory", "0", "-again"}, 0, []string{variants + `native|native-checked)$'`, "-again internal/native internal/native/amd64 internal/native/fix internal/native/walk\n"}},
 		{"the native backend on a Mac", "Darwin", isClang, forOthers, []string{"internal/asm", "-memory", "0"}, 0, []string{"mutants.sh: no native backend for this machine: the test programs do not run"}},
 		{"a limit on a Mac", "Darwin", isClang, forOthers, []string{"internal/native", "-memory", "2"}, 0, []string{"ulimit -v $(($(ps -o vsz= -p $$) + 2048 * 1024)) || exit 1\ngo test -vet=off -count=1 -run '^TestListing$' ./internal/native/amd64 &&\n"}},
 		{"no limit for the address sanitizer on a Mac", "Darwin", isClang, forOthers, []string{"internal/cgen"}, 2, []string{"mutants.sh: the address sanitizer in the tests of internal/cgen cannot run with a limit"}},

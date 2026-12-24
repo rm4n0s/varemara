@@ -26,8 +26,6 @@ need git go
 from=()
 trace=
 usage() { sed -n '5p' "$0" | sed 's/^# *//' >&2; exit 2; }
-# absolute <path>: the path from the root of the disk: the script goes to the root of the tree.
-absolute() { case $1 in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 if [ "${1:-}" = "-o" ]; then
 	[ $# -ge 2 ] || usage
 	trace=$(absolute "$2")
@@ -39,6 +37,10 @@ while [ "${1:-}" = "-from" ]; do
 	shift 2
 done
 [ ${#from[@]} -eq 0 ] || [ $# -eq 0 ] || usage
+# cat would go on with the other files, and the tests of this one would be missing in the table.
+for file in ${from[@]+"${from[@]}"}; do
+	[ -r "$file" ] || { echo "trace.sh: cannot read $file" >&2; exit 2; }
+done
 cd "$(git rev-parse --show-toplevel)" || exit 2
 dir="$(git rev-parse --absolute-git-dir)/trace"
 mkdir -p "$dir" || exit 2

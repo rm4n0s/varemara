@@ -175,17 +175,20 @@ exec clang --target=x86_64-unknown-linux-gnu "$@"
 // on any machine, without the emulator and a linker, in the ways of TestKernel and
 // with -cover: the C has no warning, two builds give the same bytes, the object
 // file has the start of the kernel, and all that it lacks is in the assembly of
-// the kernel.
+// the kernel and of the runtime, which the C compiler of the test does not join to
+// the object file.
 func TestKernelC(t *testing.T) {
 	testutil.NeedCC(t, "clang")
 	dir := filepath.Join(examplesDir, "kernel")
-	sources, err := filepath.Glob(filepath.Join(dir, "*.s"))
-	if err != nil || len(sources) == 0 {
-		t.Fatalf("no assembly in %s: %v", dir, err)
-	}
 	var assembly []byte
-	for _, source := range sources {
-		assembly = append(append(assembly, '\n'), readFile(t, source)...)
+	for _, pattern := range []string{filepath.Join(dir, "*.s"), filepath.Join(stdDir, "runtime", "*_freestanding_amd64.s")} {
+		sources, err := filepath.Glob(pattern)
+		if err != nil || len(sources) == 0 {
+			t.Fatalf("no assembly in %s: %v", pattern, err)
+		}
+		for _, source := range sources {
+			assembly = append(append(assembly, '\n'), readFile(t, source)...)
+		}
 	}
 	cc := filepath.Join(t.TempDir(), "cc")
 	if err := os.WriteFile(cc, []byte(kernelCC), 0o755); err != nil {
@@ -227,7 +230,7 @@ func TestKernelC(t *testing.T) {
 			starts := false
 			for _, s := range symbols {
 				if s.Section == elf.SHN_UNDEF && s.Name != "" && !bytes.Contains(assembly, []byte("\n"+s.Name+":")) {
-					t.Errorf("the kernel needs %s, which its assembly does not have", s.Name)
+					t.Errorf("the kernel needs %s, which neither its assembly nor that of the runtime has", s.Name)
 				}
 				starts = starts || s.Name == "kmain" && s.Section != elf.SHN_UNDEF
 			}

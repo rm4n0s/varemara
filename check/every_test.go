@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -101,12 +102,15 @@ func validate(t *testing.T, p *lowered.Program, file *elf.File) *native.Report {
 
 // TestEveryC builds every test program and every example through C in the
 // checked mode, and demands that every function and every table of the C file is
-// shown. The C is the same for every C compiler.
+// shown. The C is the same for every C compiler: a Mac has clang alone.
 // covers: VR-1980 VR-1983
 // covers c: VR-1992 VR-1993 VR-1994
 func TestEveryC(t *testing.T) {
-	testbuild.NeedNative(t)
-	testbuild.NeedTools(t, "gcc")
+	cc := "gcc"
+	if runtime.GOOS == "darwin" {
+		cc = "clang" // gcc is another name of it there
+	}
+	testbuild.NeedTools(t, cc)
 	compiler := testbuild.Compiler(t)
 	sum := tally{taken: map[string]bool{}}
 	t.Cleanup(func() {
@@ -117,7 +121,11 @@ func TestEveryC(t *testing.T) {
 	for _, dir := range testbuild.Programs(t) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			t.Parallel()
-			b := testbuild.Build(t, compiler, dir, append(testbuild.Flags(t, dir, false), "-backend", "c", "-cc", "gcc")...)
+			flags := testbuild.Flags(t, dir, false)
+			if runtime.GOOS == "darwin" {
+				flags = flagsOfMac(t, dir, flags)
+			}
+			b := testbuild.Build(t, compiler, dir, append(flags, "-backend", "c", "-cc", cc)...)
 			p := readBack(t, b.Lowered)
 			text, err := os.ReadFile(filepath.Join(b.Dir, "program.c"))
 			if err != nil {
@@ -156,6 +164,30 @@ func TestEveryC(t *testing.T) {
 			}
 		})
 	}
+}
+
+// flagsOfMac adds to the flags of a program what it needs on a Mac: one with assembly
+// is built for x86-64, since the assembler writes object files of macOS for no other
+// processor yet (step 51.1). The test is skipped for a program without an operating
+// system, and for one whose own C is for Linux.
+func flagsOfMac(t *testing.T, dir string, flags []string) []string {
+	t.Helper()
+	if slices.Contains(flags, "freestanding/amd64") {
+		t.Skip("the program needs a C compiler that writes files of the format ELF, which the clang of macOS does not")
+	}
+	if filepath.Base(dir) == "20.2-layout" {
+		t.Skip("its file in C has the numbers of the sockets of Linux")
+	}
+	for _, pattern := range []string{"*_amd64.s", "*/*_amd64.s"} {
+		files, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) > 0 {
+			return append(flags, "-target", "darwin/amd64")
+		}
+	}
+	return flags
 }
 
 // readBack reads the lowered form from its file, and demands that it is the

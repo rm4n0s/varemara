@@ -207,29 +207,36 @@ func TestDescriptions(t *testing.T) {
 
 // TestOneNumber dumps the descriptions of a program that prints one number
 // and has no package reflect: they have no method, no tag and nothing of
-// what reflect reads (SPEC §24.6).
+// what reflect reads (SPEC §24.6), on the system of the test too. The dump is
+// that of Linux: an os.File of macOS has one field more (dirrest_darwin.vare).
 func TestOneNumber(t *testing.T) {
-	prog, _ := loadProgramIn(t, "../../testdata/descriptions/one-number", &build.Config{}, lower.Options{})
-	d := newDescriber(t, prog)
-	var names []string
-	for _, g := range prog.Globals {
-		if isDescription(g) {
-			names = append(names, d.text(g.Init.(*lower.StaticList).Elems[0]))
-		}
+	for _, target := range []string{"linux/amd64", ""} {
+		t.Run("target="+target, func(t *testing.T) {
+			prog, _ := loadProgramIn(t, "../../testdata/descriptions/one-number", &build.Config{Target: target}, lower.Options{})
+			d := newDescriber(t, prog)
+			var names []string
+			for _, g := range prog.Globals {
+				if isDescription(g) {
+					names = append(names, d.text(g.Init.(*lower.StaticList).Elems[0]))
+				}
+			}
+			for _, name := range names {
+				d.describe(name)
+			}
+			got := d.out.String()
+			for _, g := range prog.Globals {
+				if strings.HasSuffix(g.Symbol, "_refl") || strings.HasSuffix(g.Symbol, "_methods") || strings.HasSuffix(g.Symbol, "_rfields") {
+					t.Errorf("the program has the table %s, which only a program that reaches runtime.ReflOf has", g.Symbol)
+				}
+			}
+			if strings.Contains(got, "Refl") {
+				t.Errorf("a description has a Refl:\n%s", got)
+			}
+			if target != "" {
+				compareText(t, filepath.Join("../../testdata/descriptions/one-number", "want.txt"), got)
+			}
+		})
 	}
-	for _, name := range names {
-		d.describe(name)
-	}
-	got := d.out.String()
-	for _, g := range prog.Globals {
-		if strings.HasSuffix(g.Symbol, "_refl") || strings.HasSuffix(g.Symbol, "_methods") || strings.HasSuffix(g.Symbol, "_rfields") {
-			t.Errorf("the program has the table %s, which only a program that reaches runtime.ReflOf has", g.Symbol)
-		}
-	}
-	if strings.Contains(got, "Refl") {
-		t.Errorf("a description has a Refl:\n%s", got)
-	}
-	compareText(t, filepath.Join("../../testdata/descriptions/one-number", "want.txt"), got)
 }
 
 // TestReflectSizes builds three programs that differ only by what they

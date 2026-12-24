@@ -1,0 +1,76 @@
+package os
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// File represents an open file descriptor.
+//
+// In Go a *File is a pointer to a value that the collector frees, which
+// closes the descriptor then. Here a File is closed with Close, and only
+// with Close.
+type File struct {
+	fd         int
+	state      fileState
+	name       string   // as presented to Open: a view of that string
+	appendMode bool     // whether file is opened for appending
+	pipe       bool     // whether it is an end of a Pipe
+	rest       *dirRest // what ReadDir keeps of a directory, nil until it has to
+}
+
+// A dirRest is what the system has given of a directory and ReadDir(n) has not: no
+// entry says where the next one is, and going back is not possible, so the File keeps
+// them, as Go's does (dirInfo). It is a page of the system and not memory of
+// an allocator, since a File knows none; it is made when the first entry is left over,
+// and Close gives it back.
+type dirRest struct {
+	at, end int // buf[at:end] is left
+	buf     [8192]byte
+}
+
+// readEntries reads the next entries of the directory into buf, which has room for
+// those of a dirRest: the ones that are left first.
+//
+// vet:borrow f
+// vet:borrow buf
+func readEntries(f *File, buf []byte) (n, errno int) {
+	if r := f.rest; r != nil && r.at < r.end {
+		n = copy(buf, r.buf[r.at:r.end])
+		r.at += n
+		return n, 0
+	}
+	return runtime.DirRead(f.fd, buf)
+}
+
+// keepEntries keeps rest, the entries behind the last one that was given, for the next
+// readEntries. (off is where they are, for the systems that say it.)
+//
+// vet:borrow rest
+func keepEntries(f *File, rest []byte, off int64) {
+	if f.rest == nil {
+		f.rest = (*dirRest)(mem.Pages().Alloc(unsafe.Sizeof(*f.rest), unsafe.Alignof(*f.rest)))
+		if f.rest == nil {
+			panic("out of memory")
+		}
+	}
+	f.rest.at, f.rest.end = 0, copy(f.rest.buf[:], rest)
+}
+
+// forgetEntries is for a Seek, after which the directory is read from another place.
+//
+// vet:borrow f
+func forgetEntries(f *File) {
+	if f.rest != nil {
+		f.rest.at, f.rest.end = 0, 0
+	}
+}
+
+// dropEntries gives the memory back, for Close.
+func dropEntries(f *File) {
+	if f.rest != nil {
+		mem.Pages().Free(unsafe.Pointer(f.rest))
+		f.rest = nil
+	}
+}

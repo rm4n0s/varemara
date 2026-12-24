@@ -95,7 +95,7 @@ func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int)
 		}
 		switch {
 		case op.From < 0:
-			e = cactionsClose(actions, op.To)
+			e = actionsClose(actions, op.To)
 		case op.From == op.To:
 			e = actionsKeep(actions, op.To)
 		default:

@@ -34,6 +34,15 @@ if (!browser) {
   console.log("no browser: the checks in a browser were not run");
   process.exit(2);
 }
+// The browser is in a group of its own, so what ends this script (timeout, Ctrl-C) does not reach it.
+// Before it is started: a signal that comes in between would leave it behind.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    console.log(`stopped by ${signal}: not every check was made`);
+    done(2);
+  });
+}
+
 const profile = mkdtempSync(join(tmpdir(), "routes-html-"));
 const port = 9300 + Math.floor(Math.random() * 500);
 // The browser leads a process group of its own, which the end kills whole: its renderers too.
@@ -72,14 +81,6 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
   process.on(event, (e) => {
     console.log(`FAIL ${e.message || e}`);
     done(1);
-  });
-}
-
-// The browser is in a group of its own, so what ends this script (timeout, Ctrl-C) does not reach it.
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-  process.on(signal, () => {
-    console.log(`stopped by ${signal}: not every check was made`);
-    done(2);
   });
 }
 

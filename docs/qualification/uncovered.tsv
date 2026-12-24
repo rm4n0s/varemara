@@ -68,7 +68,7 @@ std/runtime/profile_hosted.vare	224	3	2 statements never ran	sometimes	A handler
 std/runtime/profile_hosted.vare	225	6	decision was never false: n > 1000	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
 std/runtime/profile_hosted.vare	225	6	decision was never true: n > 1000	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
 std/runtime/profile_hosted.vare	226	4	1 statement never ran	sometimes	A handler has to run on another thread at the moment at which the profile ends, and for a thousand turns of the loop.
-std/runtime/profile_hosted.vare	333	6	decision was never false: atomicCompareAndSwapUint64(&b.next, at, at+need)	sometimes	Two handlers have to write a sample at the same moment, on two threads.
+std/runtime/profile_hosted.vare	341	6	decision was never false: atomicCompareAndSwapUint64(&b.next, at, at+need)	sometimes	Two handlers have to write a sample at the same moment, on two threads.
 std/runtime/route.vare	61	34	1 statement never ran	never	The compiler writes the body of this function in every program that reads a route (internal/lower/frame.go), and in every other one nothing calls it.
 std/runtime/route.vare	78	6	condition 1 of 2 was not shown to decide alone: fr != nil	never	Every route starts with the step of a function, main or the one that a thread was started with, and no frame of branch stands outside it.
 std/runtime/route.vare	278	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
@@ -78,19 +78,19 @@ std/runtime/route.vare	430	2	decision was never false: for i := range steps	neve
 std/runtime/route.vare	453	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
 std/runtime/route.vare	465	2	decision was never false: for i := range steps	never	The function has returned before for a route without steps.
 std/runtime/signal_hosted.vare	99	2	decision was never false: for _, s := range [...]int{SIGHUP, SIGINT}	never	An array of two: a loop over it always runs.
-std/runtime/signal_hosted.vare	193	2	decision was never false: for i := range sig.pending	never	An array of a fixed length: a loop over it always runs.
-std/runtime/signal_hosted.vare	229	14	decision was never true: atomicLoadUint32(&sig.delivering) != 0	sometimes	A handler has to run on another thread at the moment at which the last channel is given back.
-std/runtime/signal_hosted.vare	230	3	2 statements never ran	sometimes	A handler has to run on another thread at the moment at which the last channel is given back.
-std/runtime/signal_hosted.vare	231	6	decision was never false: n > 1000	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
-std/runtime/signal_hosted.vare	231	6	decision was never true: n > 1000	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
-std/runtime/signal_hosted.vare	232	4	1 statement never ran	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
-std/runtime/signal_hosted.vare	256	7	condition 1 of 2 was not shown to decide alone: old&bit != 0	sometimes	Two handlers have to note a signal of the same word at the same moment, on two threads.
-std/runtime/signal_hosted.vare	256	7	decision was never false: old&bit != 0 || atomicCompareAndSwapUint32(&sig.pending[i], old, old|bit)	sometimes	Two handlers have to note a signal of the same word at the same moment, on two threads.
-std/runtime/signal_hosted.vare	256	23	condition 2 of 2 was not shown to decide alone: atomicCompareAndSwapUint32(&sig.pending[i], old, old|bit)	sometimes	Two handlers have to note a signal of the same word at the same moment, on two threads.
-std/runtime/signal_hosted.vare	310	3	decision was never false: for i := range sig.pending	never	An array of a fixed length: a loop over it always runs.
-std/runtime/signal_hosted.vare	320	14	decision was never true: !signalIdle()	sometimes	A handler, or the thread of the library, has to be at work still when SignalWaitUntilIdle asks.
-std/runtime/signal_hosted.vare	321	3	2 statements never ran	sometimes	A handler, or the thread of the library, has to be at work still when SignalWaitUntilIdle asks.
-std/runtime/signal_hosted.vare	322	6	decision was never false: n > 1000	sometimes	A handler, or the thread of the library, has to be at work still when SignalWaitUntilIdle asks.
-std/runtime/signal_hosted.vare	322	6	decision was never true: n > 1000	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
-std/runtime/signal_hosted.vare	323	4	1 statement never ran	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
-std/runtime/signal_hosted.vare	333	2	decision was never false: for i := range sig.pending	never	An array of a fixed length: a loop over it always runs.
+std/runtime/signal_hosted.vare	197	2	decision was never false: for i := range sig.pending	never	An array of a fixed length: a loop over it always runs.
+std/runtime/signal_hosted.vare	233	14	decision was never true: atomicLoadUint32(&sig.delivering) != 0	sometimes	A handler has to run on another thread at the moment at which the last channel is given back.
+std/runtime/signal_hosted.vare	234	3	2 statements never ran	sometimes	A handler has to run on another thread at the moment at which the last channel is given back.
+std/runtime/signal_hosted.vare	235	6	decision was never false: n > 1000	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
+std/runtime/signal_hosted.vare	235	6	decision was never true: n > 1000	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
+std/runtime/signal_hosted.vare	236	4	1 statement never ran	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
+std/runtime/signal_hosted.vare	260	7	condition 1 of 2 was not shown to decide alone: old&bit != 0	sometimes	Two handlers have to note a signal of the same word at the same moment, on two threads.
+std/runtime/signal_hosted.vare	260	7	decision was never false: old&bit != 0 || atomicCompareAndSwapUint32(&sig.pending[i], old, old|bit)	sometimes	Two handlers have to note a signal of the same word at the same moment, on two threads.
+std/runtime/signal_hosted.vare	260	23	condition 2 of 2 was not shown to decide alone: atomicCompareAndSwapUint32(&sig.pending[i], old, old|bit)	sometimes	Two handlers have to note a signal of the same word at the same moment, on two threads.
+std/runtime/signal_hosted.vare	314	3	decision was never false: for i := range sig.pending	never	An array of a fixed length: a loop over it always runs.
+std/runtime/signal_hosted.vare	324	14	decision was never true: !signalIdle()	sometimes	A handler, or the thread of the library, has to be at work still when SignalWaitUntilIdle asks.
+std/runtime/signal_hosted.vare	325	3	2 statements never ran	sometimes	A handler, or the thread of the library, has to be at work still when SignalWaitUntilIdle asks.
+std/runtime/signal_hosted.vare	326	6	decision was never false: n > 1000	sometimes	A handler, or the thread of the library, has to be at work still when SignalWaitUntilIdle asks.
+std/runtime/signal_hosted.vare	326	6	decision was never true: n > 1000	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
+std/runtime/signal_hosted.vare	327	4	1 statement never ran	sometimes	A handler, or the thread of the library, has to be at work for a thousand turns of the loop.
+std/runtime/signal_hosted.vare	337	2	decision was never false: for i := range sig.pending	never	An array of a fixed length: a loop over it always runs.

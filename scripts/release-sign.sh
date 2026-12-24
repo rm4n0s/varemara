@@ -26,4 +26,8 @@ if [ ! -f "$sums" ]; then
     echo "release-sign.sh: there is no $sums: scripts/release.sh writes it" >&2
     exit 2
 fi
+if ! command -v ssh-keygen >/dev/null 2>&1; then
+    echo "release-sign.sh: not installed: ssh-keygen" >&2
+    exit 2
+fi
 exec ssh-keygen -Y sign -f "$1" -n varemara "$sums"

@@ -24,9 +24,13 @@ const arm64Target = "linux/arm64"
 const crossCompilerVar = "VAREMARA_CC_ARM64"
 
 // skipTargetsFile says of a test program which systems and processors it is not
-// for: a line for each, with the reason behind it ("arm64: starts itself again,
-// which the emulator cannot").
+// for: a line for each, with the reason behind it ("darwin: it reads /proc"). What
+// only the emulator of another processor cannot do stands behind emulatorWord: a
+// machine with that processor runs the program.
 const skipTargetsFile = "skip-targets"
+
+// emulatorWord is the word of skipTargetsFile for every program that an emulator runs.
+const emulatorWord = "emulator"
 
 // crossCompiler returns the flags with which "varemara build" finds a C compiler for
 // arm64Target, and a word for it, "clang" for the one of a sysroot or "cc" for
@@ -192,13 +196,13 @@ func notFor(t testing.TB, dir string, words ...string) string {
 }
 
 // skippedOn returns why the test program in dir is not built for the target, or
-// "" when it is: its file skip-targets has the system or the processor, or it has a
-// file of assembly for another processor alone. A feature of another kind of processor
+// "" when it is: its file skip-targets has the system, the processor or the emulator that
+// runs programs of another machine, or it has a file of assembly for another processor alone. A feature of another kind of processor
 // in its file cpu is no reason: it does nothing there (SPEC §5.4).
 func skippedOn(t testing.TB, target, dir string) string {
 	t.Helper()
 	system, processor, _ := strings.Cut(target, "/")
-	if why := notFor(t, dir, system, processor); why != "" {
+	if why := notFor(t, dir, system, processor, emulatorWord); why != "" {
 		return why
 	}
 	for _, other := range []string{"amd64", "arm64"} {

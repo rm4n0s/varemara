@@ -31,13 +31,16 @@
 #
 # The compiler is the one in $VAREMARA, or one built from the repository.
 #
+# On a system that is not Linux nothing runs, since those are the layers of Linux, and the exit
+# code is 77; -from works there, and -write with a -list of its own.
+#
 # Exit code: 0; 1 when something is not covered and not in the list, is in the list and
 # covered, has no reason, or is reached by one backend alone; 2 when the measure could
 # not be made (a program that does not build, a test of the library that fails).
 set -u
+. "$(dirname "$0")/portable.sh"
 repo=$(cd "$(dirname "$0")/.." && pwd) || exit 2
 usage() { sed -n '6p' "$0" | sed 's/^# *//' >&2; exit 2; }
-abs() { case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
 
 counters="-covermode mcdc -coverpkg runtime"
 san="allocator_may_return_null=1:halt_on_error=0:detect_leaks=0"
@@ -136,7 +139,7 @@ one() {
 		;;
 	kernel)
 		# NAME is run.sh or run-c.sh, and the kernel: the one of the examples or of testdata/freestanding.
-		local script=${name%% *} dir=$work/kernel bytes head
+		local script=${name%% *} dir=$work/kernel bytes head line
 		cp -r "$repo/examples/kernel" "$dir"
 		if [ "${name#* }" = freestanding ]; then
 			rm "$dir"/kernel.vare "$dir"/shell.vare "$dir"/vfs.vare
@@ -147,7 +150,8 @@ one() {
 		else
 			head=$(grep -a -m 1 -b '^--- cover [0-9]* bytes ---$' "$work/said")
 			bytes=${head#*cover }
-			tail -c +$((${head%%:*} + $(printf '%s\n' "${head#*:}" | wc -c) + 1)) "$work/said" | head -c "${bytes%% *}" > "$work/raw"
+			line=${head#*:} # letters of one byte alone, with the end of the line behind them
+			tail -c +$((${head%%:*} + ${#line} + 2)) "$work/said" | head -c "${bytes%% *}" > "$work/raw"
 			$VAREMARA cover -raw "$work/raw" "$work/elf" > "$work/prof" 2> "$work/log"
 			keep_runtime "${key// /-}" "$work/prof" || echo "FAILED $way $kind $name: $(head -n 1 "$work/log")"
 		fi
@@ -165,10 +169,10 @@ fi
 keep="" from=0 jobs=2 list=$repo/docs/qualification/uncovered.tsv write=0 only=""
 while [ $# -gt 0 ]; do
 	case $1 in
-	-keep) [ $# -ge 2 ] || usage; keep=$(abs "$2"); shift 2 ;;
-	-from) [ $# -ge 2 ] || usage; keep=$(abs "$2"); from=1; shift 2 ;;
+	-keep) [ $# -ge 2 ] || usage; keep=$(absolute "$2"); shift 2 ;;
+	-from) [ $# -ge 2 ] || usage; keep=$(absolute "$2"); from=1; shift 2 ;;
 	-jobs) [ $# -ge 2 ] || usage; jobs=$2; shift 2 ;;
-	-list) [ $# -ge 2 ] || usage; list=$(abs "$2"); shift 2 ;;
+	-list) [ $# -ge 2 ] || usage; list=$(absolute "$2"); shift 2 ;;
 	-write) write=1; shift ;;
 	-only) [ $# -ge 2 ] || usage; only=$2; shift 2 ;;
 	-*) usage ;;
@@ -178,12 +182,25 @@ done
 ways=${*:-native libc gcc sanitize kernel}
 for way in $ways; do case $way in native | libc | gcc | sanitize | kernel) ;; *) usage ;; esac; done
 
+need git
+if ! on_linux; then
+	if [ $from = 0 ]; then
+		echo "coverage-runtime.sh: not done: the ways, and the list of what is not covered, are of the runtime on Linux; -from reads the profiles of a run there" >&2
+		exit 77
+	fi
+	if [ $write = 1 ] && [ "$list" = "$repo/docs/qualification/uncovered.tsv" ]; then
+		echo "coverage-runtime.sh: the list of the repository is of runs on Linux: name another one with -list" >&2
+		exit 2
+	fi
+fi
+[ $from = 1 ] || need gcc timeout
 base=$(git -C "$repo" rev-parse --absolute-git-dir 2>/dev/null) || base=${TMPDIR:-/tmp}
 work=$(mktemp -d "$base/coverage-runtime.XXXXXX") || exit 2
 short=$(mktemp -d "${TMPDIR:-/tmp}/r.XXXX") || exit 2
 trap 'rm -rf "$work" "$short"' EXIT
 if [ -z "${VAREMARA:-}" ]; then
 	VAREMARA=$work/varemara
+	need go
 	(cd "$repo" && go build -buildvcs=false -o "$VAREMARA" ./cmd/varemara) || exit 2
 fi
 [ -n "$keep" ] || keep=$work/profiles
@@ -226,8 +243,10 @@ plan() {
 [ $from = 1 ] || for way in $ways; do
 	mkdir -p "$keep/$way"
 	plan "$way" | grep -E -- "${only:-.}" > "$work/plan"
-	echo "== $way: $(wc -l < "$work/plan") programs and packages"
-	while read -r a b c; do printf '%s\0%s\0%s\0' "$a" "$b" "$c"; done < "$work/plan" | xargs -0 -n 3 -P "$jobs" "$0" -one | tee -a "$work/said"
+	echo "== $way: $(count_lines < "$work/plan") programs and packages"
+	while read -r a b c; do printf '%s\0%s\0%s\0' "$a" "$b" "$c"; done < "$work/plan" |
+		xargs -0 -n 3 -P "$jobs" "$0" -one |
+		tee -a "$work/said"
 done
 broken=0
 ! grep -q '^FAILED ' "$work/said" || broken=1

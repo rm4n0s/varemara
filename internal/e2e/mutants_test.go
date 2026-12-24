@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -89,14 +90,23 @@ func TestNotDone(t *testing.T) {
 	}
 	write("systemd-run", "exit 1\n")
 	write("go", "echo '=== RUN   TestFaults'; echo '    testbuild.go:7: the native backend is for linux on amd64'; echo '--- SKIP: TestFaults (0.00s)'; echo PASS\n")
-	for _, tt := range []struct {
+	type call struct {
 		script string
 		args   []string
 		want   string
-	}{
-		{"mutants.sh", []string{"internal/asm"}, "mutants.sh: systemd-run cannot limit the memory of a command here: -memory 0 runs without a limit\n"},
-		{"check-faults.sh", nil, "check-faults.sh: not done: the native backend is for linux on amd64\n"},
-	} {
+	}
+	calls := []call{{"check-faults.sh", nil, "check-faults.sh: not done: the native backend is for linux on amd64\n"}}
+	if runtime.GOOS == "linux" {
+		calls = append(calls, call{"mutants.sh", []string{"internal/asm"}, "mutants.sh: systemd-run cannot limit the memory of a command here: -memory 0 runs without a limit\n"})
+	} else {
+		// There the script holds a command to its memory with ulimit, and asks no
+		// systemd-run: with the go of this test it would go on.
+		t.Logf("mutants.sh is not asked what it says when systemd-run fails: this system is %s, which has none", runtime.GOOS)
+	}
+	if _, err := exec.LookPath("qemu-aarch64-static"); err != nil {
+		calls = append(calls, call{"mutants.sh", []string{"internal/native/arm64"}, "mutants.sh: qemu-aarch64-static is not installed\n"})
+	}
+	for _, tt := range calls {
 		cmd := exec.Command("../../scripts/"+tt.script, tt.args...)
 		cmd.Env = append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 		out, err := cmd.CombinedOutput()

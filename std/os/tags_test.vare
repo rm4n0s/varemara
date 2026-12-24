@@ -4,6 +4,7 @@ import (
 	"io"
 	"io/fs"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -188,6 +189,54 @@ func TestDirEntryNumber(t *testing.T) {
 		if got := isEntry(tt.d); got != tt.want {
 			t.Errorf("isEntry(%d, %q) = %t", tt.d.Ino, tt.d.Name, got)
 		}
+	}
+}
+
+// TestReadDirWhileRemoving: files that go between two calls of ReadDir with a count
+// hide no others, also in a directory that the system gives in several parts, and a
+// Seek to the start begins again.
+func TestReadDirWhileRemoving(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	const files = 700
+	path := func(name string) string { return strings.Concat(context.temp, dir, "/", name) }
+	for i := 0; i < files; i++ {
+		if err := WriteFile(path(strings.Concat(context.temp, "a-file-with-a-name-", strconv.Itoa(i, context.temp))), nil, 0666); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	f, err := Open(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+	first, err := f.ReadDir(1)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer free(first)
+	if _, err = f.Seek(0, 0); err != nil {
+		t.Fatal(err.Message)
+	}
+	gone := 0
+	for {
+		part, err := f.ReadDir(7)
+		if err != nil {
+			break
+		}
+		if gone == 0 && part[0].Name() != first[0].Name() {
+			t.Errorf("after Seek the first entry is %q, and it was %q", part[0].Name(), first[0].Name())
+		}
+		for _, e := range part {
+			if err := Remove(path(e.Name())); err != nil {
+				t.Errorf("Remove %q: %s", e.Name(), err.Message)
+			}
+			gone++
+		}
+		free(part)
+	}
+	if gone != files {
+		t.Errorf("%d entries of %d", gone, files)
 	}
 }
 
@@ -507,12 +556,12 @@ func TestRoutesOfCallers(t *testing.T) {
 		name string
 		want route
 	}{
-		{create, in(dir, "new/"), Create->OpenFile.Failed},
+		{create, in(dir, "new/"), routeOfNewSlash},
 		{create, in(dir, "a\x00b"), Create->OpenFile.Invalid},
 		{create, in(dir, "none/new"), Create->OpenFile.NotExist},
 		{rootCreate, long, Root.Create->Root.OpenFile.Failed},
 		{rootCreate, "a\x00b", Root.Create->Root.OpenFile.Invalid},
-		{all, in(dir, "file/"), MkdirAll->Mkdir.Exist},
+		{all, in(dir, "file/"), routeOfFileSlash},
 		{all, in(dir, long), MkdirAll->Mkdir.Failed},
 		{all, in(dir, "a\x00b"), MkdirAll->Mkdir.Invalid},
 	} {

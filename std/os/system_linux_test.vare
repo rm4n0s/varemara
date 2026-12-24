@@ -1,0 +1,26 @@
+package os
+
+import "runtime"
+
+// What the tests of this package expect of Linux, where the systems differ.
+
+const (
+	modeOfLink  = runtime.EOPNOTSUPP // Fchmodat of a symbolic link itself
+	unlinkOfDir = runtime.EISDIR     // Unlinkat of a directory as a file
+
+	errnoOfDotDot = runtime.ENOTEMPTY // RemoveAll of a path that ends in ".."
+
+	partWritten  = true // a write that fails in the middle says how many bytes went out
+	signalNumber = 34   // a signal without a name
+)
+
+// magicOfProgram is how the file of a program begins.
+var magicOfProgram = [4]byte{0x7f, 'E', 'L', 'F'}
+
+// The routes of RemoveAll of a path that ends in "..", of Create of "new/" and of
+// MkdirAll of "file/", which is a file.
+var (
+	routeOfDotDot    route = RemoveAll.Exist
+	routeOfNewSlash  route = Create->OpenFile.Failed
+	routeOfFileSlash route = MkdirAll->Mkdir.Exist
+)

@@ -54,19 +54,6 @@ import (
 	"unsafe"
 )
 
-// File represents an open file descriptor.
-//
-// In Go a *File is a pointer to a value that the collector frees, which
-// closes the descriptor then. Here a File is closed with Close, and only
-// with Close.
-type File struct {
-	fd         int
-	state      fileState
-	name       string // as presented to Open: a view of that string
-	appendMode bool   // whether file is opened for appending
-	pipe       bool   // whether it is an end of a Pipe
-}
-
 // fileState says whether a File holds a descriptor. The zero value of a
 // File holds none: it is what a nil *File is in Go. A File that a Root opened
 // is open too, with a state of its own (fileInRoot): its name is no path of the
@@ -407,6 +394,7 @@ func (f *File) Seek(offset int64, whence int) (ret int64) cant Closed, Invalid, 
 	if e != 0 {
 		fail Failed("system error", op: "seek", path: f.name, errno: e, text: errnoText(e))
 	}
+	forgetEntries(f)
 	return r
 }
 
@@ -422,6 +410,7 @@ func (f *File) Close() cant Closed, Invalid, Failed grows Shut {
 	case fileClosed:
 		fail Closed("file already closed", op: "close", path: f.name)
 	}
+	dropEntries(f)
 	e := runtime.FileClose(f.fd)
 	f.state = fileClosed
 	f.fd = -1
