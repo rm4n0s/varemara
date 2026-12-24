@@ -130,10 +130,10 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/cgen/strict_names.go#1` | `the condition is true` | Only strict C and the checked mode look at the names |
 | `internal/cgen/strict_names.go#31` | `returns zero values` | The value is the zero value already |
 | `internal/cgen/strict_names.go#46` | `without the statement` | The comment that is left stands without a function, and the next condition takes it out |
-| `internal/cgen/strict_names.go#93` | `++ to --` | The number is only compared with 0 |
-| `internal/cgen/strict_names.go#121` | `without the statement` | The start of a thread is no function of the program and has no names of its own |
-| `internal/cgen/strict_names.go#125` | `without the statement` | The mark for a read is no name that anybody asks for |
-| `internal/cgen/strict_names.go#134` | `without the statement` | The mark for a check was noted for the file already, and has no names of its own |
+| `internal/cgen/strict_names.go#101` | `++ to --` | The number is only compared with 0 |
+| `internal/cgen/strict_names.go#129` | `without the statement` | The start of a thread is no function of the program and has no names of its own |
+| `internal/cgen/strict_names.go#133` | `without the statement` | The mark for a read is no name that anybody asks for |
+| `internal/cgen/strict_names.go#142` | `without the statement` | The mark for a check was noted for the file already, and has no names of its own |
 | `internal/cgen/strict_never.go#3` | `the condition is true` | The list is worked out once more, with the same result |
 | `internal/cgen/strict_never.go#40` | `without the statement` | Nobody asks about a label outside of its own statement |
 | `internal/cgen/strict_never.go#43` | `without the statement` | A label belongs to one statement, so nobody asks for it behind that one |
