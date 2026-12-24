@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
@@ -209,6 +211,67 @@ func TestRunProgram(t *testing.T) {
 	got = BuildAndRun(t, compiler, unchecked, variants[0])
 	if diffs := Compare(Expectation{Exit: 2, Stderr: []string{"panic: index out of range [2] with length 2"}}, got); len(diffs) != 0 {
 		t.Errorf("without the file flags: %q", diffs)
+	}
+}
+
+// TestBuildAndRun checks what the harness does with a program, on every system,
+// also where no program of Varemara runs: a script takes the place of the
+// compiler, and the program that it writes is another. The program gets the
+// variables of the environment, and how it ends reaches the outcome.
+func TestBuildAndRun(t *testing.T) {
+	const quote = "'"
+	tests := []struct {
+		name    string
+		program string // the program, in the language of the shell, without a "'"
+		cover   bool   // the directory has a file want.cover
+		want    Outcome
+	}{
+		{"ends well", `echo out`, false, Outcome{Output: []byte("out\n")}},
+		{"a panic", `echo out; echo "panic: no" >&2; exit 2`, false, Outcome{Output: []byte("out\n"), Stderr: []byte("panic: no\n"), Exit: 2}},
+		{"print", `echo "$VAREMARA_PRINT_FD"`, false, Outcome{Output: []byte("1\n")}},
+		{"a profile", `echo counted > "$VAREMARA_COVER_FILE"`, true, Outcome{Cover: []byte("counted\n")}},
+		{"a profile that is not asked for", `echo "[$VAREMARA_COVER_FILE]"`, false, Outcome{Output: []byte("[]\n")}},
+		{"a profile that is not written", `:`, true, Outcome{}},
+		{"a signal", `kill -TERM $$`, false, Outcome{Exit: 143}},
+		{"no input", `cat`, false, Outcome{}},
+	}
+	t.Setenv(coverFileVar, "")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.cover {
+				if err := os.WriteFile(filepath.Join(dir, wantCoverFile), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, flagsFile), []byte("-of-the-program\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// The compiler: "build -no-debug -o <program> <flags of the variant>
+			// <flags of the program> <directory>".
+			compiler := fakeCompiler(t, `[ "$1 $2 $3 $5 $6 $7" = "build -no-debug -o -of-the-variant -of-the-program `+dir+`" ] || { echo "$@"; exit 1; }
+printf "%s\n" "#!/bin/sh" `+quote+tt.program+quote+` > "$4" && chmod +x "$4"`)
+			got := buildAndRun(t, compiler, dir, Variant{Name: "fake", Flags: []string{"-of-the-variant"}})
+			if got.Exit == -1 {
+				got.Exit = 143 // timeout ended by the signal itself, and did not say 128 plus its number
+			}
+			if !bytes.Equal(got.Output, tt.want.Output) || !bytes.Equal(got.Stderr, tt.want.Stderr) || !bytes.Equal(got.Cover, tt.want.Cover) || got.Exit != tt.want.Exit {
+				t.Errorf("got %q, %q, %q and the exit code %d, want %q, %q, %q and %d", got.Output, got.Stderr, got.Cover, got.Exit, tt.want.Output, tt.want.Stderr, tt.want.Cover, tt.want.Exit)
+			}
+		})
+	}
+}
+
+// TestBuildAndRunWithoutCC: a program that uses C is skipped, and does not fail,
+// where the compiler finds no C compiler.
+func TestBuildAndRunWithoutCC(t *testing.T) {
+	skipped := false
+	t.Run("program", func(t *testing.T) {
+		defer func() { skipped = t.Skipped() }()
+		buildAndRun(t, fakeCompiler(t, `echo "varemara: no C compiler"; echo "  route: Build->FindCC.`+build.TagCCNotFound+`"; exit 1`), t.TempDir(), Variant{Name: "fake"})
+	})
+	if !skipped {
+		t.Error("the test of the program is not skipped")
 	}
 }
 

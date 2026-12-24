@@ -489,6 +489,13 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
 	NeedRuntime(t)
 	needCPU(t, dir)
+	return buildAndRun(t, compiler, dir, v)
+}
+
+// buildAndRun is BuildAndRun for a compiler that may be any program: whether this
+// machine runs programs of Varemara is no matter.
+func buildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
+	t.Helper()
 	program := filepath.Join(t.TempDir(), "program")
 	// Without debug information, which build writes unless told not to
 	// (SPEC §25.5): what these variants look at is what the program does, and
