@@ -111,7 +111,7 @@ func writeMachOWithin(w io.Writer, u *Unit, limit uint64) error {
 	}
 	for i, s := range u.Sections {
 		out := &sections[i]
-		zeros := s.Data == nil && s.Zeros > 0 || strings.HasPrefix(s.Name, BSS.String())
+		zeros := s.Data == nil && s.Zeros > 0 || IsBSS(s.Name)
 		out.segment, out.name, out.flags = machPlace(s, zeros, len(out.relocs) > 0)
 		if s.Debug || len(out.name) > machNameSize {
 			return errors.New(TagNotInMachO, "an object file for macOS cannot have this section", "section", s.Name)

@@ -160,6 +160,40 @@ int main(void) {
 	}
 }
 
+// TestWriteMachOZeros: a section whose name only starts as .bss does keeps its bytes,
+// and a part of .bss has none.
+func TestWriteMachOZeros(t *testing.T) {
+	for _, tt := range []struct {
+		section UnitSection
+		zeros   bool
+	}{
+		{UnitSection{Name: ".bssdata", Data: []byte{42, 0, 0, 0}, Align: 4, Writes: true}, false},
+		{UnitSection{Name: ".bss.stack", Zeros: 4, Align: 4, Writes: true}, true},
+		{UnitSection{Name: ".bss", Zeros: 4, Align: 4, Writes: true}, true},
+	} {
+		t.Run(tt.section.Name, func(t *testing.T) {
+			var b bytes.Buffer
+			if err := WriteMachO(&b, &Unit{Machine: AMD64, Sections: []UnitSection{tt.section}}); err != nil {
+				t.Fatal(err)
+			}
+			f, err := macho.NewFile(bytes.NewReader(b.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := f.Sections[0]
+			if zeros := got.Flags == sZeroFill; zeros != tt.zeros || got.Size != 4 {
+				t.Fatalf("the section is %+v, want zeros: %t, and 4 bytes", got.SectionHeader, tt.zeros)
+			}
+			if tt.zeros {
+				return
+			}
+			if data, err := got.Data(); err != nil || !bytes.Equal(data, tt.section.Data) {
+				t.Errorf("the section has %v (%v), want %v", data, err, tt.section.Data)
+			}
+		})
+	}
+}
+
 // TestWriteMachOLimit writes a file as long as the limit, and refuses one that is a
 // byte longer. The limit of WriteMachO is 4 GB, which no test writes.
 func TestWriteMachOLimit(t *testing.T) {
