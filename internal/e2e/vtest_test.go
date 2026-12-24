@@ -44,7 +44,11 @@ var threadPackages = map[string]bool{
 	"std/archive/zip": true,
 	// A thread copies each stream of a command that is no file.
 	"std/os/exec": true,
+	"std/sync":    true,
+	"std/thread":  true,
+	"std/time":    true,
 	// A thread writes into a pipe that the test reads.
+	"std/os": true,
 	// The thread that hands the signals on, and threads that send them.
 	"std/os/signal": true,
 	// Threads that read one Reader, or one side of a pipe, at once.
@@ -291,14 +295,16 @@ var linuxAsks = []string{`"/proc/`, `"--ppid"`}
 // (docs/IMPLEMENTATION.md, step 50.1). The files are named from the directory
 // of their package, whose name is in front.
 var linuxTests = map[string]string{
-	"std/os/left_test.vare":            "TestHostname does not compare the name with the one that the kernel says",
-	"std/os/os_test.vare":              "TestReadFileProc reads no file whose size is said to be 0, and logs that it is skipped",
-	"std/os/root_escape_test.vare":     "TestRootDescriptors does not count the open descriptors, and logs that it is skipped",
-	"std/os/signal/varemara_test.vare": "the tests that count the threads and the descriptors find none, and those that wait for one more fail",
-	"std/thread/pool_test.vare":        "the test of the arena of a task does not measure how much memory the program takes",
-	"tools/fuzz/main_test.vare":        "ps refuses the flag --ppid, and no process that a worker left behind is found",
-	"tools/fuzz/worker_test.vare":      "the descriptors that a worker leaves open are not counted",
-	"tools/play/play_test.vare":        "a process that was left behind is taken for one that has ended",
+	"std/os/left_test.vare":                    "TestHostname does not compare the name with the one that the kernel says",
+	"std/os/os_test.vare":                      "TestReadFileProc reads no file whose size is said to be 0, and logs that it is skipped",
+	"std/os/root_escape_test.vare":             "TestRootDescriptors does not count the open descriptors, and logs that it is skipped",
+	"std/os/signal/exec_test.vare":             "TestSignalsOfAStartedProgram, which reads the signals of a thread and of a program in /proc, fails",
+	"std/os/signal/varemara_test.vare":         "the tests that count the threads and the descriptors find none, and those that wait for one more fail",
+	"std/thread/pool_test.vare":                "the test of the arena of a task does not measure how much memory the program takes",
+	"tools/internal/workdir/workdir_test.vare": "nothing is left out: no system lets a program make a directory below /proc/no",
+	"tools/fuzz/main_test.vare":                "ps refuses the flag --ppid, and no process that a worker left behind is found",
+	"tools/fuzz/worker_test.vare":              "the descriptors that a worker leaves open are not counted",
+	"tools/play/play_test.vare":                "a process that was left behind is taken for one that has ended",
 }
 
 // uncheckedOn returns what the tests of the package with the name given do not
