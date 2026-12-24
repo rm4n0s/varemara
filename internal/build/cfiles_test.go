@@ -281,6 +281,12 @@ func TestPackageLibraries(t *testing.T) {
 						t.Fatalf("%s %q: %v\n%s", tool, args, err, out)
 					}
 				}
+				// clang builds for the processor of the Mac, which is another one than the
+				// program's when the test runs through Rosetta.
+				system, err := systemFlags("", runtime.GOOS+"/"+runtime.GOARCH, "")
+				if err != nil {
+					t.Fatal(err)
+				}
 				dir := t.TempDir()
 				write(t, dir, "main.vare", "//vare:link -lseven -Llib\npackage main\n\n//vare:extern\nfunc seven() int32\n\nfunc main() {\n\tif seven() != 7 {\n\t\tpanic(\"wrong\")\n\t}\n}\n")
 				lib := filepath.Join(dir, "lib")
@@ -289,12 +295,12 @@ func TestPackageLibraries(t *testing.T) {
 				}
 				work := t.TempDir()
 				source, object := write(t, work, "seven.c", "int seven(void) { return 7; }\n"), filepath.Join(work, "seven.o")
-				command(cc, "-fPIC", "-c", "-o", object, source)
+				command(cc, append(system, "-fPIC", "-c", "-o", object, source)...)
 				path := filepath.Join(lib, shared)
 				if isShared {
 					// With its whole path for a name it is found from every directory. -Wl
 					// would end at a comma in the path.
-					command(cc, "-shared", "-Xlinker", name, "-Xlinker", path, "-o", path, object)
+					command(cc, append(system, "-shared", "-Xlinker", name, "-Xlinker", path, "-o", path, object)...)
 				} else {
 					command("ar", "rcs", filepath.Join(lib, "libseven.a"), object)
 				}
