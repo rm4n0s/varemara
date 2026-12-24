@@ -104,6 +104,8 @@ func TestCheckTypes(t *testing.T) {
 			"SC-6 1: int32_t * becomes an atomic int32_t *; SC-6 1: int64_t * becomes int32_t *"},
 		{"atomic, of an object that is none", "a = atomic_load(&a);", "SC-7 1: atomic_load of an object that is not atomic"},
 		{"too few arguments before the others", "(void)open2(&u8);", "SC-7 1: a call with 1 arguments of a function with 2"},
+		{"NULL behind the ...", "(void)open2(&u8, a, NULL, NULL);\n(void)open2(&u8, a, (uint8_t *)(NULL), (void *)NULL);",
+			"SC-7 1: NULL behind the ... of a function without a cast; SC-7 1: NULL behind the ... of a function without a cast"},
 		{"number as pointer", "p = a;", "SC-6 1: int32_t becomes point *; SC-7 1: int32_t becomes a pointer without a cast"},
 
 		{"a type for a void pointer", "void *v = p;\np = (point *)v;", "SC-6 2: void * becomes point *"},
