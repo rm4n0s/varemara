@@ -302,6 +302,7 @@ func differing(got [2]map[string]string) []string {
 // mode; and the cache gives the bytes that a build gives.
 // covers native: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 // covers native-arm64: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
+// covers native-riscv64: VR-2097 VR-2098 VR-2099 VR-3261 VR-3263
 func TestReproNative(t *testing.T) {
 	if !testutil.Native() {
 		t.Skip("the native backend writes programs for linux/amd64 alone")
@@ -312,6 +313,7 @@ func TestReproNative(t *testing.T) {
 		{name: "checked", keep: true, flags: []string{"-backend", "native", "-checked"}},
 		{name: "cover", flags: []string{"-backend", "native", "-covermode", "mcdc"}, only: []string{"modules", "example-service"}},
 		{name: "arm64", flags: []string{"-backend", "native", "-target", "linux/arm64"}, only: []string{"3.5-wrap", "4.3-type-switch", "5.4-maps", "7.4-metadata", "16.3-asm"}},
+		{name: "riscv64", flags: []string{"-backend", "native", "-target", "linux/riscv64"}, only: []string{"3.5-wrap", "4.3-type-switch", "5.4-maps", "7.4-metadata", "16.3-asm"}},
 	}
 	repro(t, ways, func(t *testing.T, program string, way reproWay, places []place, compiler string, flags []string, got [2]map[string]string) {
 		if names := differing(got); len(names) > 0 {

@@ -31,8 +31,8 @@ func smithWays(t *testing.T) []testutil.Variant {
 	}
 	var ways []testutil.Variant
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) != 12 {
-		t.Fatalf("smith-ways.txt has %d ways, want 12", len(lines))
+	if len(lines) != 13 {
+		t.Fatalf("smith-ways.txt has %d ways, want 13", len(lines))
 	}
 	for _, line := range lines {
 		words := strings.Fields(line)
@@ -48,7 +48,7 @@ func smithWays(t *testing.T) []testutil.Variant {
 			}
 		}
 		if i := slices.Index(words, "-target"); i > 0 {
-			cross := testutil.NativeCrossVariants(t)
+			cross := testutil.NativeCrossVariants(t, words[i+1])
 			if len(cross) == 0 { // it says why
 				continue
 			}
@@ -89,7 +89,7 @@ func TestOpenIssues(t *testing.T) {
 	}
 }
 
-// TestSmith builds and runs each program of testdata/smith in the twelve ways of
+// TestSmith builds and runs each program of testdata/smith in the thirteen ways of
 // SPEC §22.7, and compares all that it prints and its exit code with those of the
 // first way.
 // covers: VR-2005 VR-2007
@@ -229,27 +229,32 @@ func TestSmithScript(t *testing.T) {
 			}
 		})
 	}
-	t.Run("in an emulator", func(t *testing.T) {
-		if len(testutil.NativeCrossVariants(t)) == 0 {
-			t.Skip("there is no emulator for arm64")
-		}
-		// The machine may start such a program without a word, so the emulator tells.
-		emulator := testutil.Runner(t, "linux/arm64").Command[0]
-		tools := t.TempDir()
-		mark := filepath.Join(tools, "mark")
-		if err := os.WriteFile(filepath.Join(tools, "qemu-aarch64-static"), []byte("#!/bin/sh\necho >> '"+mark+"'\nexec '"+emulator+"' \"$@\"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-ways", "native native-arm64", "-keep", filepath.Join(t.TempDir(), "keep"), "--", "-size", "20")
-		cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "PATH="+tools+":"+os.Getenv("PATH"))
-		out, err := cmd.CombinedOutput()
-		if want := "programs: 2   ways: 2   differences: 0   refused by the compiler: 0   too slow: 0\n"; err != nil || string(out) != want {
-			t.Errorf("%v\n%swant\n%s", err, out, want)
-		}
-		if marks, err := os.ReadFile(mark); err != nil || len(marks) != 2 {
-			t.Errorf("the emulator started %d programs, want 2 (%v)", len(marks), err)
-		}
-	})
+	for _, tt := range []struct{ target, way, emulator string }{
+		{arm64Target, "native-arm64", "qemu-aarch64-static"},
+		{riscv64Target, "native-riscv64", "qemu-riscv64-static"},
+	} {
+		t.Run("in the emulator of "+tt.way, func(t *testing.T) {
+			if len(testutil.NativeCrossVariants(t, tt.target)) == 0 {
+				t.Skip("there is no emulator for " + tt.target)
+			}
+			// The machine may start such a program without a word, so the emulator tells.
+			emulator := testutil.Runner(t, tt.target).Command[0]
+			tools := t.TempDir()
+			mark := filepath.Join(tools, "mark")
+			if err := os.WriteFile(filepath.Join(tools, tt.emulator), []byte("#!/bin/sh\necho >> '"+mark+"'\nexec '"+emulator+"' \"$@\"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(smithScript, "-programs", "2", "-from", "1", "-ways", "native "+tt.way, "-keep", filepath.Join(t.TempDir(), "keep"), "--", "-size", "20")
+			cmd.Env = append(os.Environ(), "VAREMARA="+compiler, "PATH="+tools+":"+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			if want := "programs: 2   ways: 2   differences: 0   refused by the compiler: 0   too slow: 0\n"; err != nil || string(out) != want {
+				t.Errorf("%v\n%swant\n%s", err, out, want)
+			}
+			if marks, err := os.ReadFile(mark); err != nil || len(marks) != 2 {
+				t.Errorf("the emulator started %d programs, want 2 (%v)", len(marks), err)
+			}
+		})
+	}
 	t.Run("a wrong flag", func(t *testing.T) {
 		for _, args := range [][]string{{}, {"-minutes"}, {"-minutes", "x"}, {"-programs", "1", "-ways", "none"}, {"-seed", "7"}} {
 			out, err := exec.Command(smithScript, args...).CombinedOutput()

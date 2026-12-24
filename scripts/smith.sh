@@ -92,6 +92,7 @@ while read -r name rest; do
 	if [ -z "$chosen" ] || [[ " $chosen " == *" $name "* ]]; then
 		case " $rest " in
 		*' -target linux/arm64 '*) runner=qemu-aarch64-static ;;
+		*' -target linux/riscv64 '*) runner=qemu-riscv64-static ;;
 		*) runner= ;;
 		esac
 		if [ -n "$runner" ] && ! command -v "$runner" >/dev/null; then

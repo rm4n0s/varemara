@@ -102,6 +102,28 @@ func TestTimeLimit(t *testing.T) {
 	}
 }
 
+// TestEmulatedProgram: the program of tests is found behind an emulator, so a slow run
+// in one is not taken for a slow build.
+func TestEmulatedProgram(t *testing.T) {
+	const tests = "/tmp/varemara-test-12/tests"
+	list := []struct {
+		name, exe string
+		args      []string
+		want      string
+	}{
+		{"an emulator", "/usr/bin/qemu-riscv64-static", []string{"/usr/bin/qemu-riscv64-static", tests, "-no-ledger"}, tests},
+		{"with an option", "/usr/bin/qemu-aarch64", []string{"qemu-aarch64", "-L", "/sysroot", tests}, tests},
+		{"another program in it", "/usr/bin/qemu-riscv64-static", []string{"qemu-riscv64-static", "/tmp/hello"}, "/usr/bin/qemu-riscv64-static"},
+		{"no emulator", tests, []string{tests, "-v"}, tests},
+		{"a program that names it", "/usr/bin/cat", []string{"cat", tests}, "/usr/bin/cat"},
+	}
+	for _, tt := range list {
+		if got := emulatedProgram(tt.exe, tt.args); got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.name, got, tt.want)
+		}
+	}
+}
+
 // fakeCompiler writes a script that stands in for "varemara test": it runs the
 // shell command body.
 func fakeCompiler(t *testing.T, body string) string {

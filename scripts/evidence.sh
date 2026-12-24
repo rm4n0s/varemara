@@ -47,12 +47,12 @@ lint               30  golangci-lint                     golangci-lint run
 tests             600  -                                 go test -race -v -count=1 -timeout 0 ./...
 	quick: go test -race -v -count=1 -timeout 0 ./internal/source ./internal/token ./internal/lexer ./internal/parser
 coverage          600  -                                 scripts/coverage.sh -json "$work/go-test.json"
-trace             600  -                                 if [ -s "$work/go-test.json" ]; then if command -v qemu-aarch64-static >/dev/null; then go test -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' -arm64-only >"$work/go-test-arm64.json"; else : >"$work/go-test-arm64.json"; fi; scripts/trace.sh -o "$out/TRACE.md" -from "$work/go-test.json" -from "$work/go-test-arm64.json"; else scripts/trace.sh -o "$out/TRACE.md"; fi
+trace             600  -                                 if [ -s "$work/go-test.json" ]; then for p in "arm64 aarch64" "riscv64 riscv64"; do if command -v "qemu-${p#* }-static" >/dev/null; then go test -json -timeout 0 ./internal/e2e -run '^TestVaremaraTests$' "-${p% *}-only"; fi >"$work/go-test-${p% *}.json"; done; scripts/trace.sh -o "$out/TRACE.md" -from "$work/go-test.json" -from "$work/go-test-arm64.json" -from "$work/go-test-riscv64.json"; else scripts/trace.sh -o "$out/TRACE.md"; fi
 coverage-std      120  -                                 scripts/coverage-std.sh
 	quick: scripts/coverage-std.sh -root std/unicode
 coverage-runtime  120  gcc,qemu-system-x86_64            scripts/coverage-runtime.sh
-encodings          60  -                                 go test -v -count=1 -timeout 0 ./internal/native/amd64 -random 200 && go test -v -count=1 -timeout 0 ./internal/asm ./internal/native/arm64 ./check/x86
-	quick: go test -v -count=1 -timeout 0 ./internal/native/amd64 ./internal/asm ./internal/native/arm64 ./check/x86
+encodings          60  -                                 go test -v -count=1 -timeout 0 ./internal/native/amd64 -random 200 && go test -v -count=1 -timeout 0 ./internal/asm ./internal/native/arm64 ./internal/native/riscv64 ./check/x86
+	quick: go test -v -count=1 -timeout 0 ./internal/native/amd64 ./internal/asm ./internal/native/arm64 ./internal/native/riscv64 ./check/x86
 rewrites           30  -                                 go test -v -count=1 -timeout 0 ./internal/rewrite
 smith              60  -                                 scripts/smith.sh -minutes 30 -keep "$out/smith"
 	quick: scripts/smith.sh -minutes 1 -keep "$out/smith"
@@ -60,9 +60,15 @@ smith              60  -                                 scripts/smith.sh -minut
 smith-arm64        60  qemu-aarch64-static               scripts/smith.sh -minutes 15 -ways "native native-arm64" -keep "$out/smith-arm64"
 	quick: scripts/smith.sh -minutes 1 -ways "native native-arm64" -keep "$out/smith-arm64"
 	full: 300 scripts/smith.sh -minutes 240 -ways "native native-arm64" -keep "$out/smith-arm64"
+smith-riscv64      60  qemu-riscv64-static               scripts/smith.sh -minutes 15 -ways "native native-riscv64" -keep "$out/smith-riscv64"
+	quick: scripts/smith.sh -minutes 1 -ways "native native-riscv64" -keep "$out/smith-riscv64"
+	full: 300 scripts/smith.sh -minutes 240 -ways "native native-riscv64" -keep "$out/smith-riscv64"
 mutants-arm64     600  systemd-run,qemu-aarch64-static   scripts/mutants.sh internal/native/arm64 -sample 50
 	quick: scripts/mutants.sh internal/native/arm64 -sample 500
 	full: 6000 scripts/mutants.sh internal/native/arm64
+mutants-riscv64   600  systemd-run,qemu-riscv64-static   scripts/mutants.sh internal/native/riscv64 -sample 50
+	quick: scripts/mutants.sh internal/native/riscv64 -sample 500
+	full: 6000 scripts/mutants.sh internal/native/riscv64
 mutants-native    600  systemd-run                       scripts/mutants.sh internal/native -sample 50
 	quick: scripts/mutants.sh internal/native -sample 500
 	full: 6000 scripts/mutants.sh internal/native
@@ -240,7 +246,7 @@ private() { sed -i -e "s|$work|<work>|g" -e "s|$root|.|g" -e "s|${HOME:-/nonexis
 	}
 	tool go go version
 	if [ -n "$GO2" ]; then GOTOOLCHAIN=local tool 'second go' "$GO2" version; else echo "second go: not installed"; fi
-	for name in golangci-lint gcc clang clang-tidy as ld objdump llvm-mc llvm-objdump z3 gdb lldb qemu-system-x86_64 qemu-aarch64-static systemd-run git bash; do
+	for name in golangci-lint gcc clang clang-tidy as ld objdump llvm-mc llvm-objdump z3 gdb lldb qemu-system-x86_64 qemu-aarch64-static qemu-riscv64-static systemd-run git bash; do
 		tool "$name" "$name" --version
 	done
 } >"$out/TOOLS.txt"

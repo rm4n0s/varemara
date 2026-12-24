@@ -31,14 +31,17 @@ var arm64Only = flag.Bool("arm64-only", false, "build the test programs, and eve
 // riscv64Only is arm64Only for Linux on RISC-V (native-riscv64).
 var riscv64Only = flag.Bool("riscv64-only", false, "build the test programs, and every package with tests, natively for Linux on RISC-V only (native-riscv64)")
 
-// riscv64Target is the target of native-riscv64.
-const riscv64Target = "linux/riscv64"
+// The targets of native-arm64 and native-riscv64.
+const (
+	arm64Target   = "linux/arm64"
+	riscv64Target = "linux/riscv64"
+)
 
 // crossOnly reports whether the tests build natively for another processor alone,
 // and returns the targets that NativeCrossVariants gets then.
 func crossOnly() (targets []string, only bool) {
 	if *arm64Only {
-		targets = append(targets, "linux/arm64")
+		targets = append(targets, arm64Target)
 	}
 	if *riscv64Only {
 		targets = append(targets, riscv64Target)
@@ -73,7 +76,7 @@ const (
 // too, plain, with -strict-c and with -checked (wasm, wasm-strict and wasm-checked).
 // covers: VR-1379
 // covers native-arm64: VR-3335 VR-3341 VR-3343
-// covers native: VR-3411 VR-3414
+// covers native-riscv64: VR-3411 VR-3414
 // covers c: VR-2090 VR-3144
 func TestRun(t *testing.T) {
 	// The directory of each program, under its name in the test.

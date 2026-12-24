@@ -95,12 +95,15 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 	}
 	switch {
 	case named:
+		g.flow.Call(b.Len(), name.Fn)
 		b.CallSym(g.syms.Symbol(name.Fn))
 	case simple:
 		g.simpleTo(T2, fn)
+		g.flow.Call(b.Len(), nil)
 		b.CallR(T2)
 	default:
 		g.load(lower.Uint64Type, T2, target)
+		g.flow.Call(b.Len(), nil)
 		b.CallR(T2)
 	}
 
@@ -167,6 +170,6 @@ func (g *Gen) argTo(r Reg, a *argument) {
 		g.simpleTo(r, a.expr)
 	}
 	if a.class == walk.ClassInt && a.expr != nil && width(a.expr.Type()) == W32 && !walk.Signed(a.expr.Type()) {
-		g.extend(W32, true, r, r) // as the calling convention has it (frame.go)
+		g.extend(W32, true, r) // as the calling convention has it (frame.go)
 	}
 }

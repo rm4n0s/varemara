@@ -2,6 +2,27 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.16.1 (not released yet)
+
+Linux on RISC-V, SPEC §23 (milestone M47).
+
+**What is new**
+
+- **`-target linux/riscv64`** builds programs for Linux on RISC-V with 64 bits (`rv64gc` boards, and every other processor with the extensions M, A, F and D). `-backend native` writes the machine code and the executable by itself, from any machine and without other tools (steps 47.1 to 47.4); through C the target needs a cross compiler, which `-cc` names, or clang with a sysroot (`-sysroot`, `VAREMARA_SYSROOT_RISCV64`). `run` and `test` start the program in `qemu-riscv64-static`, or through the command of `-exec`.
+- **Everything of the language and the library is there:** threads, C in both directions, libraries (`-lib`), `reflect.Value.Call`, `os/signal`, the CPU and the memory profile. A vector of `simd` is worked out in a loop: the extension for vectors is not on every board, and is not used.
+- **Files of assembly for RISC-V** (step 47.2) have the names and the instructions of its manual, the destination first and an address in brackets, as SPEC §14.3 has it for the other processors.
+- **Debug information, `varemara stack` and `-flow`** (step 47.5) for native programs for RISC-V. `gdb` reads the first over the stub of the emulator or on the machine.
+
+**What changes**
+
+- **`varemara version` prints `0.16.1`.**
+
+**What was tried, and where.** The native program suite, debugger fixtures and runtime tests ran under `qemu-riscv64-static` on x86-64. C calls and libraries were tested with Zig and musl under the same emulator. RISC-V hardware testing is pending.
+
+**What stays out**
+
+- **`-checked` with the native backend** knows x86-64 only. Through C (`-backend c`) the checked mode is there for every target.
+
 ## 0.16.0 (not released yet)
 
 WebAssembly, SPEC §23.1 (milestone M46): modules for a runtime with WASI and for a web page.

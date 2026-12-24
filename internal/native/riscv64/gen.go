@@ -5,7 +5,9 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/walk"
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 	"github.com/rm4n0s/varemara/internal/rewrite"
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // The generator writes the machine code of one function after the other
@@ -43,6 +45,17 @@ type Gen struct {
 	Buf Buf
 	// Rules is the table of the rewrite rules (SPEC §22.6).
 	Rules rewrite.Table
+	// Notes, when it is not nil, gets what a debugger needs of each function
+	// (SPEC §25.5). The code is the same with it and without.
+	Notes *walk.Notes
+
+	// Stack is how much stack the function that Func wrote last takes.
+	Stack walk.Frame
+
+	// Track makes Func note the calls and the loops of the function, into Flow.
+	Track bool
+	Flow  walk.Flow
+	flow  *walk.Tracker // nil without Track
 
 	syms  walk.Symbols
 	check *lower.Func // what a Panic calls, or nil
@@ -65,6 +78,12 @@ type Gen struct {
 	jumps            reach
 
 	patches patches
+
+	body dwarf.FrameRule // the rule of the frame while the body of the function runs
+	// bodyPending says that no statement of the function has started yet: the next one
+	// is where a debugger stops that is asked to stop in the function.
+	bodyPending bool
+	coldNow     bool // the code being written is a check that stands behind the function
 }
 
 // A reach is how the jumps of a function are written, from the shortest to the
@@ -87,6 +106,7 @@ type openLabel struct {
 type coldPanic struct {
 	at    Label
 	panic *lower.Panic
+	from  lower.Stmt // the statement that it is for: the Panic, or the NilCheck that it was made of
 }
 
 // NewGen returns a generator for the functions of a program. check is the
@@ -102,7 +122,11 @@ func NewGen(syms walk.Symbols, check *lower.Func) *Gen {
 func (g *Gen) Func(f *lower.Func) error {
 	b := &g.Buf
 	start, fixups := len(b.Code), len(b.Fixups)
+	lines, frame, vars := g.Notes.Mark()
 	g.large, g.jumps = false, near
+	if g.flow = nil; g.Track {
+		g.flow = &walk.Tracker{}
+	}
 	for {
 		g.needLarge, g.missing = false, ""
 		g.write(f)
@@ -112,6 +136,9 @@ func (g *Gen) Func(f *lower.Func) error {
 		}
 		again := g.needLarge && !g.large || b.TooFar && g.jumps < farthest
 		if !again {
+			if g.Notes != nil {
+				g.Notes.Sizes = append(g.Notes.Sizes, walk.FrameSize{Size: saved})
+			}
 			return b.FinishLabels()
 		}
 		g.large = g.large || g.needLarge
@@ -120,6 +147,7 @@ func (g *Gen) Func(f *lower.Func) error {
 		}
 		b.Code, b.Fixups = b.Code[:start], b.Fixups[:fixups]
 		b.DropLabels()
+		g.Notes.Cut(lines, frame, vars)
 	}
 }
 
@@ -127,22 +155,51 @@ func (g *Gen) Func(f *lower.Func) error {
 // g.jumps says.
 func (g *Gen) write(f *lower.Func) {
 	g.fn = f
+	g.flow.Begin(g.Buf.Len())
+	g.Buf.TrackBacks(g.flow != nil)
 	g.frame, g.maxFrame, g.out, g.sret = 0, 0, 0, 0
 	g.labels, g.cold = g.labels[:0], g.cold[:0]
 	g.vars.Scan(f)
+	firstLine, _, _ := g.Notes.Mark()
 
+	g.bodyPending = false
+	g.note(f.Pos)
 	g.enter()
 	g.params()
 	g.variables()
+	// What stands behind the prologue is the code that the compiler wrote for the
+	// function: a debugger that is asked to stop in it stops at the first statement of
+	// the source, or where the prologue ends when there is none.
+	g.bodyPending = true
+	bodyAt := g.Buf.Len()
 	g.stmts(f.Body)
+	if g.bodyPending && g.Notes != nil && f.Pos.IsValid() {
+		g.Notes.Lines = append(g.Notes.Lines, walk.LineNote{Off: bodyAt, Pos: f.Pos, BodyStart: true})
+	}
 	if n := len(f.Body); n == 0 || !leaves(f.Body[n-1]) {
 		g.leave()
 	}
+	g.Notes.AddVars(f, &g.vars, g.large, firstLine, g.Buf.Len())
 	for i := 0; i < len(g.cold); i++ {
 		g.Buf.Bind(g.cold[i].at)
+		g.flow.Statement(g.cold[i].from)
+		g.coldNow = true
+		g.note(g.cold[i].panic.Pos())
 		g.panicNow(g.cold[i].panic)
+		g.coldNow = false
 	}
 	g.finishFrame()
+	g.Flow = g.flow.Done(g.Buf.backs)
+}
+
+// note notes that a statement at pos starts here. A position that is none is no place:
+// the code that the compiler wrote stays with the statement before it.
+func (g *Gen) note(pos source.Pos) {
+	if g.Notes == nil || !pos.IsValid() {
+		return
+	}
+	g.Notes.Lines = append(g.Notes.Lines, walk.LineNote{Off: g.Buf.Len(), Pos: pos, BodyStart: g.bodyPending, Cold: g.coldNow})
+	g.bodyPending = false
 }
 
 // leaves reports whether nothing runs after the statement s in its function.
@@ -190,27 +247,24 @@ func widthOf(bits int) Width {
 // they work on 32 bits and extend the result with its sign.
 func inWords(t lower.Type) bool { return width(t) == W32 && walk.Signed(t) }
 
-// extend writes d = the low bits of n, W8, W16 or W32, extended to 64 bits with
-// their sign or with zeros.
-func (g *Gen) extend(w Width, signed bool, d, n Reg) {
+// extend writes r = the low bits of r, all of them or those of W8, W16 or W32, extended to
+// 64 bits with their sign or with zeros.
+func (g *Gen) extend(w Width, signed bool, r Reg) {
 	b := &g.Buf
 	switch {
 	case w == W64:
-		if d != n {
-			b.MovR(d, n)
-		}
 	case w == W32 && signed:
-		b.RRI(ADDIW, d, n, 0)
+		b.RRI(ADDIW, r, r, 0)
 	case w == W8 && !signed:
-		b.RRI(ANDI, d, n, 0xff)
+		b.RRI(ANDI, r, r, 0xff)
 	default:
 		op := SRLI
 		if signed {
 			op = SRAI
 		}
 		bits := 64 - 8*int64(w)
-		b.RRI(SLLI, d, n, bits)
-		b.RRI(op, d, d, bits)
+		b.RRI(SLLI, r, r, bits)
+		b.RRI(op, r, r, bits)
 	}
 }
 

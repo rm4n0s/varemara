@@ -53,9 +53,7 @@ func (g *Gen) simpleTo(r Reg, e lower.Expr) {
 // normalize extends what a0 holds, whose low bits are a value of the type t,
 // to 64 bits.
 func (g *Gen) normalize(t lower.Type) {
-	if w := width(t); w != W64 {
-		g.extend(w, walk.Signed(t), A0, A0)
-	}
+	g.extend(width(t), walk.Signed(t), A0)
 }
 
 // value works out a value of the class walk.ClassInt into a0. It may change

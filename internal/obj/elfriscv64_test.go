@@ -85,7 +85,7 @@ func emulatorRISCV64(t *testing.T) []string {
 
 // TestRunRISCV64 runs a program in assembly alone, at two places in memory, and
 // checks what its file says of itself.
-// covers native: VR-3405
+// covers native-riscv64: VR-3405
 func TestRunRISCV64(t *testing.T) {
 	qemu := emulatorRISCV64(t)
 	for _, opts := range []ExeOptions{{}, {Base: 0x10000000}} {
@@ -210,10 +210,32 @@ func relocLinesRISCV64(t *testing.T, name string) []string {
 	return lines
 }
 
+// placesRISCV64 returns the names of the local symbols in the code of an object file
+// that are not its start: the instructions that the second relocation of a pair names.
+func placesRISCV64(t *testing.T, name string) []string {
+	t.Helper()
+	f, err := elf.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range syms {
+		if elf.ST_BIND(s.Info) == elf.STB_LOCAL && elf.ST_TYPE(s.Info) != elf.STT_SECTION && int(s.Section) < len(f.Sections) && f.Sections[s.Section].Name == ".text" {
+			names = append(names, s.Name)
+		}
+	}
+	return names
+}
+
 // TestWriteObjectRISCV64 writes an object file with every relocation of RISC-V: it
 // has those that llvm-mc writes for the same source, llvm-readelf reads it without a
 // complaint, and none of them lets a linker shorten the code.
-// covers native: VR-3405
+// covers native-riscv64: VR-3405
 func TestWriteObjectRISCV64(t *testing.T) {
 	name := writeUnit(t, unitRISCV64(assembleRISCV64(t, everyRelocRISCV64)))
 	checkHeaderRISCV64(t, name, elf.ET_REL)
@@ -239,6 +261,9 @@ func TestWriteObjectRISCV64(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("relocations:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if names := placesRISCV64(t, name); len(names) != 7 || slices.ContainsFunc(names, func(s string) bool { return s != pairName }) {
+		t.Errorf("the instructions that a relocation names are %q, want %q for 7 of them", names, pairName)
 	}
 	if testing.Short() {
 		return

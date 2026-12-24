@@ -19,15 +19,15 @@ const profileReadsFramesInEmulator = true
 // write them, and a nop for every other one.
 var (
 	// addi sp, sp, -16; sd ra, [sp + 8]; sd s0, [sp]; addi s0, sp, 16; addi sp, sp, -32; nop;
-	// ld ra, [s0 - 8]; mv t2, s0; ld s0, [s0 - 16]; mv sp, t2; ret
+	// ld ra, [s0 - 8]; mv t3, s0; ld s0, [s0 - 16]; mv sp, t3; ret
 	plainCode = [...]uint32{0xff010113, 0x00113423, 0x00813023, 0x01010413, 0xfe010113, 0x00000013,
-		0xff843083, 0x00040393, 0xff043403, 0x00038113, 0x00008067}
+		0xff843083, 0x00040e13, 0xff043403, 0x000e0113, 0x00008067}
 	// mv t3, sp; andi sp, sp, -32; addi sp, sp, -32; sd ra, [sp + 24]; sd s0, [sp + 16]; sd t3, [sp + 8];
 	// addi s0, sp, 32; lui t2, 1; addi t2, t2, 0; sub sp, sp, t2; nop;
-	// ld ra, [s0 - 8]; ld t2, [s0 - 24]; ld s0, [s0 - 16]; mv sp, t2; ret
+	// ld ra, [s0 - 8]; ld t3, [s0 - 24]; ld s0, [s0 - 16]; mv sp, t3; ret
 	largeCode = [...]uint32{0x00010e13, 0xfe017113, 0xfe010113, 0x00113c23, 0x00813823, 0x01c13423,
 		0x02010413, 0x000013b7, 0x00038393, 0x40710133, 0x00000013,
-		0xff843083, 0xfe843383, 0xff043403, 0x00038113, 0x00008067}
+		0xff843083, 0xfe843e03, 0xff043403, 0x000e0113, 0x00008067}
 	// The first and the last instruction of a function of C, whose return has 2 bytes:
 	// addi sp, sp, -16; three nops; nop; ret and half of a nop
 	shortCode  = [...]uint32{0xff010113, 0x13, 0x13, 0x13, 0x13, 0x00018082}

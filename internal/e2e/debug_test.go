@@ -34,7 +34,7 @@ func needTool(t *testing.T, tool string) string {
 
 // TestDebugVerify builds every program of testdata/run and every example with
 // debug information, natively, and asks llvm-dwarfdump to check what was
-// written: it finds no error. For arm64 it does so for the programs with vectors, whose
+// written: it finds no error. For arm64 and RISC-V it does so for the programs with vectors, whose
 // functions have both kinds of frame, the examples and the programs of the debugger tests.
 func TestDebugVerify(t *testing.T) {
 	dwarfdump := needTool(t, "llvm-dwarfdump")
@@ -66,7 +66,12 @@ func TestDebugVerify(t *testing.T) {
 		flags []string
 	}
 	builds := map[string]build{}
-	arm64 := testutil.NativeCrossVariants(t)
+	var others []testutil.Variant
+	for _, target := range []string{arm64Target, riscv64Target} {
+		if list := testutil.NativeCrossVariants(t, target); len(list) > 0 {
+			others = append(others, list[0])
+		}
+	}
 	entries, err := os.ReadDir(debugDir)
 	if err != nil {
 		t.Fatal(err)
@@ -77,8 +82,10 @@ func TestDebugVerify(t *testing.T) {
 	for name, dir := range dirs {
 		builds[name] = build{dir, []string{"-backend", "native"}}
 		_, err := os.Stat(filepath.Join(dir, "simd"))
-		if len(arm64) > 0 && (err == nil || strings.Contains(name, "/")) && testutil.LeftOut(t, arm64[0], dir) == "" {
-			builds[name+"-arm64"] = build{dir, arm64[0].Flags}
+		for _, v := range others {
+			if (err == nil || strings.Contains(name, "/")) && testutil.LeftOut(t, v, dir) == "" {
+				builds[name+strings.TrimPrefix(v.Name, "native")] = build{dir, v.Flags}
+			}
 		}
 	}
 	t.Run("programs", func(t *testing.T) {
@@ -168,10 +175,17 @@ func TestDebugGDB(t *testing.T) {
 // gdb asks for (its flag -g), so gdb joins a program that has started in the place of
 // starting it. The golden files are want-arm64.txt.
 // covers native-arm64: VR-2354 VR-2357 VR-2360 VR-3351
-func TestDebugGDBARM64(t *testing.T) {
-	flags := testutil.NativeCrossVariants(t)
+func TestDebugGDBARM64(t *testing.T) { debugInEmulator(t, arm64Target, "want-arm64.txt") }
+
+// TestDebugGDBRISCV64 is TestDebugGDBARM64 for RISC-V, with want-riscv64.txt.
+// covers native-riscv64: VR-2355 VR-2357 VR-2360 VR-2368 VR-3420
+func TestDebugGDBRISCV64(t *testing.T) { debugInEmulator(t, riscv64Target, "want-riscv64.txt") }
+
+func debugInEmulator(t *testing.T, target, golden string) {
+	t.Helper()
+	flags := testutil.NativeCrossVariants(t, target)
 	if len(flags) == 0 {
-		t.Skip("there is no emulator for arm64")
+		t.Skip("there is no emulator for " + target)
 	}
 	runner := testutil.Runner(t, flags[0].Target)
 	eachDebugged(t, func(t *testing.T, compiler, dir string) {
@@ -205,7 +219,7 @@ func TestDebugGDBARM64(t *testing.T) {
 		// What the program printed stands behind it. It ends by itself, or with gdb.
 		_ = cmd.Wait()
 		got = append(got, out.Bytes()...)
-		compareGolden(t, filepath.Join(dir, "want-arm64.txt"), bytes.ReplaceAll(got, []byte(socket), []byte("SOCKET")))
+		compareGolden(t, filepath.Join(dir, golden), bytes.ReplaceAll(got, []byte(socket), []byte("SOCKET")))
 	})
 }
 

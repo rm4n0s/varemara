@@ -74,9 +74,6 @@ type asker struct {
 func (a *asker) takes(ops []Operand) (bool, int) {
 	a.buf.Reset()
 	at, msg := a.buf.encode(a.forms, ops)
-	if at < 0 {
-		at = len(ops)
-	}
 	return msg == "", at
 }
 
@@ -110,9 +107,6 @@ func inPlace(o Operand, i int) Operand {
 // every returns the operands of a form in every place, with the others as they
 // are.
 func (a *asker) every(ops []Operand) [][]Operand {
-	if len(ops) == 0 {
-		return [][]Operand{{}}
-	}
 	list := [][]Operand{ops}
 	for i, o := range ops {
 		for _, x := range values(o) {
@@ -132,12 +126,12 @@ func (a *asker) every(ops []Operand) [][]Operand {
 // limits are numbers at and beside the limits of each field, and numbers that take
 // a li of each length.
 var limits = func() []int64 {
-	list := []int64{0, -1, 1<<63 - 1, -1 << 63}
+	list := []int64{1<<63 - 1, -1 << 63}
 	for i := range 63 {
 		n := int64(1) << i
 		list = append(list, n-1, n, n+1, -n-1, -n, -n+1, n|0x800, n<<1-n>>1)
 	}
-	list = append(list, 0xffffffff, 0xfffff000, 0xfffff800, 0x12345, 0x12345678, 0x12345fff, 0x7ffff7ff, 0x7ffff800, -0x7ffff801,
+	list = append(list, 0xfffff000, 0xfffff800, 0x12345, 0x12345678, 0x12345fff, 0x7ffff7ff, 0x7ffff800, -0x7ffff801,
 		0x123456789ab, 0x123456789abcdef0, -0x123456789abcdef0, 0x7ffffffffffff7ff, 0x7ffffffffffff800, 0x5555555555555555, 0xff00ff00ff00ff, 0xffffffff0000)
 	slices.Sort(list)
 	return slices.Compact(list)

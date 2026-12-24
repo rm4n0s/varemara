@@ -84,7 +84,7 @@ func TestLibrariesARM64(t *testing.T) {
 
 // TestLibrariesRISCV64 is the same for Linux on RISC-V, where nothing else builds
 // them through C.
-// covers native: VR-3416
+// covers native-riscv64: VR-2114 VR-3307 VR-3309 VR-3310 VR-3311 VR-3312 VR-3313 VR-3315 VR-3416
 func TestLibrariesRISCV64(t *testing.T) {
 	native, c := testutil.NativeCrossVariants(t, "linux/riscv64"), testutil.CrossVariants(t, "linux/riscv64")
 	testLibrariesFor(t, "linux/riscv64", slices.Concat(native[:min(1, len(native))], c[:min(1, len(c))]))

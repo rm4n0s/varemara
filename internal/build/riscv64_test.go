@@ -1,39 +1,30 @@
 package build
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestNativeRISCV64Refused asks for what the native backend does not do for RISC-V:
-// the build says so, and writes nothing.
+// TestNativeRISCV64Refused asks for the checked mode, which the native backend does not
+// have for RISC-V: the build says so, and writes nothing.
 // covers front: VR-3410
 func TestNativeRISCV64Refused(t *testing.T) {
-	hello := map[string]string{"main.vare": "package main\n\nfunc main() {}\n"}
-	for name, tt := range map[string]struct {
-		opts  Options
-		route string
-		want  string
-	}{
-		"-checked": {Options{Checked: true}, "Build->Options.checkRISCV64.NotImplemented", "the checked mode of the native backend knows amd64 only"},
-		"stack":    {Options{Stack: true}, "Build->Options.checkRISCV64.NotImplemented", "how much stack"},
-		"-flow":    {Options{Flow: "x.json"}, "Build->Options.checkRISCV64.NotImplemented", "-flow"},
-		"-debug":   {Options{Debug: true}, "Build->Options.checkRISCV64.NotImplemented", "-debug"},
-	} {
-		opts := tt.opts
-		opts.Dir, opts.Output, opts.Target, opts.Backend = asmProgram(t, hello), filepath.Join(t.TempDir(), "app"), riscvTarget, BackendNative
-		res, err := Build(opts)
-		if err == nil {
-			t.Errorf("%s: no error, and the diagnostics %v", name, res.Diags)
-			continue
-		}
-		wantError(t, err, tt.route[strings.LastIndex(tt.route, ".")+1:], tt.route)
-		if !strings.Contains(err.Error(), tt.want) {
-			t.Errorf("%s: the message is %q, want %q in it", name, err, tt.want)
-		}
+	bin := filepath.Join(t.TempDir(), "app")
+	_, err := Build(Options{
+		Dir: asmProgram(t, map[string]string{"main.vare": "package main\n\nfunc main() {}\n"}), Output: bin,
+		Target: riscvTarget, Backend: BackendNative, Checked: true,
+	})
+	if err == nil {
+		t.Fatal("a native build for RISC-V takes -checked")
 	}
-	if o := (Options{Backend: BackendNative, Target: riscvTarget}); !o.NoDebugInfo() {
-		t.Error("a native build for RISC-V writes debug information")
+	wantError(t, err, TagNotImplemented, "Build->Options.checkRISCV64.NotImplemented")
+	const want = "the checked mode of the native backend knows amd64 only; build through C (-backend c), which is checked on every target"
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("the message is %q, want %q in it", err, want)
+	}
+	if _, err := os.Stat(bin); !os.IsNotExist(err) {
+		t.Errorf("there is a program: %v", err)
 	}
 }

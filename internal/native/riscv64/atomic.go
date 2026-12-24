@@ -81,7 +81,7 @@ func amoOf(op lower.AtomicOp) AtomicOp {
 func (g *Gen) compareAndSwap(w Width) {
 	b := &g.Buf
 	// lr extends with the sign, so the value that is expected does too.
-	g.extend(w, true, A1, A1)
+	g.extend(w, true, A1)
 	again, done := b.NewLabel(), b.NewLabel()
 	b.Bind(again)
 	b.Lr(w, A0, T0)

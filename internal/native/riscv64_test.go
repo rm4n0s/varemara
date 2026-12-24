@@ -72,7 +72,7 @@ start:
 
 // TestRISCV64Frames is TestARM64Frames for RISC-V, whose limits are lower: 2 KB of
 // variables, a jump on a condition of 4 KB, and one without of 1 MB.
-// covers native: VR-3406
+// covers native-riscv64: VR-3406
 func TestRISCV64Frames(t *testing.T) { testFrames(t, onRISCV64) }
 
 // TestRISCV64Zero is TestARM64Zero for RISC-V.
@@ -83,14 +83,14 @@ func TestRISCV64Calls(t *testing.T) { testCalls(t, onRISCV64) }
 
 // TestRISCV64Bits is TestARM64Bits for RISC-V, which has no instruction for the first
 // two of the three.
-// covers native: VR-3412
+// covers native-riscv64: VR-3412
 func TestRISCV64Bits(t *testing.T) { testBits(t, onRISCV64) }
 
 // TestRISCV64Convention calls functions in assembly as those of C are called. The first
 // eight floats are in the registers for them, the next ones take the registers for
 // integers that are left, and what finds none of either lies on the stack. A number
 // of 32 bits without a sign is extended as if it had one.
-// covers native: VR-3407
+// covers native-riscv64: VR-3407
 func TestRISCV64Convention(t *testing.T) {
 	prog := lowered(t, `package main
 
@@ -191,7 +191,7 @@ large:
 // the C compiler that VAREMARA_CC_RISCV64 names, and runs the program in the emulator:
 // each side calls the other with numbers of every kind, more of them than the registers
 // hold, and with registers whose upper bits C does not promise.
-// covers native: VR-3416
+// covers native-riscv64: VR-1172 VR-1483 VR-3416
 func TestRISCV64Unit(t *testing.T) {
 	cc := os.Getenv("VAREMARA_CC_RISCV64")
 	command, ok := onRISCV64.command()
@@ -310,7 +310,7 @@ int main(void) {
 // processor may be very slow at an address that is no multiple of the width. The
 // emulator does not show it. A long value is looked at first, and copied as words when
 // both places allow it.
-// covers native: VR-3409
+// covers native-riscv64: VR-3409
 func TestRISCV64Widths(t *testing.T) {
 	for _, tt := range []struct {
 		of, widths string
@@ -344,6 +344,127 @@ func TestRISCV64Widths(t *testing.T) {
 				t.Errorf("%s of a %s: the widths are %s, want %s; it asks for the address: %v", name, tt.of, got, tt.widths, asks)
 			}
 		}
+	}
+}
+
+// TestRISCV64Aligned gives a variable the type that a vector of 256 bits has on this
+// processor, a struct at a multiple of 32: it is there whatever the stack was like.
+// covers native-riscv64: VR-0357
+func TestRISCV64Aligned(t *testing.T) {
+	prog := lowered(t, `package main
+
+import "unsafe"
+
+type Wide struct{ a [4]int }
+
+func where(n int) int {
+	var v Wide
+	v.a[n] = n
+	return int(uintptr(unsafe.Pointer(&v))%32)*10 + v.a[n]
+}
+
+// deeper has a frame of another size, so the stack moves by 16 bytes and by 32.
+func deeper(n int, more [2]int) int {
+	if n == 0 { return more[1] }
+	return deeper(n-1, [2]int{0, where(n)}) + where(n)
+}
+
+func result(i int) int { return where(i) + deeper(i, [2]int{}) }
+`)
+	for _, l := range funcOf(t, prog, "where").Locals {
+		if s, ok := l.Type.(*lower.Struct); ok {
+			s.Vec = &lower.Vec{Elem: lower.Int64Type, N: 4}
+		}
+	}
+	if got, want := onRISCV64.results(t, prog, 4, ""), []int64{0, 3, 6, 10}; !slices.Equal(got, want) {
+		t.Errorf("got %d, want %d", got, want)
+	}
+}
+
+// TestRISCV64FrameSize: a frame has the two registers, a place of 8 bytes for each variable
+// and for each value that the function keeps, and nothing else, up to a multiple of 16. The
+// first function needs four places and the second five.
+func TestRISCV64FrameSize(t *testing.T) {
+	prog := lowered(t, `package main
+
+func two(n int) int {
+	a := n
+	return a
+}
+
+func three(n int) int {
+	a, b := n, n+1
+	return a + b
+}
+
+func result(i int) int { return two(i) + three(i) }
+`)
+	img := onRISCV64.image(t, prog, startRISCV64(prog, 1))
+	for name, want := range map[string]int{"main_two": 16 + 32, "main_three": 16 + 48} {
+		takes := 0
+		for _, word := range wordsOf(t, img, name) {
+			if word&0xfffff == 0x10113 { // addi sp, sp
+				takes -= int(int32(word) >> 20)
+			}
+		}
+		if takes != want {
+			t.Errorf("%s takes %d bytes of the stack, want %d", name, takes, want)
+		}
+	}
+}
+
+// TestRISCV64NilCheck puts the check of a pointer in front of a function that reads
+// nothing: without a runtime a nil pointer ends the program at the instruction that is none.
+func TestRISCV64NilCheck(t *testing.T) {
+	command, ok := onRISCV64.command()
+	if !ok {
+		t.Skip(onRISCV64.qemu + " is not installed")
+	}
+	prog := lowered(t, `package main
+
+func look(p *int, n int) int { return n }
+
+func result(i int) int {
+	if i == 2 { return look(nil, i) }
+	return look(&i, i)
+}
+`)
+	look := funcOf(t, prog, "look")
+	p := look.Params[slices.IndexFunc(look.Params, func(l *lower.Local) bool { return l.Name == "p" })]
+	look.Body = slices.Insert(look.Body, 0, lower.Stmt(&lower.NilCheck{Ptr: &lower.Load{X: &lower.LocalRef{Local: p}}}))
+	for n, ends := range map[int]bool{2: true, 3: false} { // the third call has the nil pointer
+		if _, code := onRISCV64.run(t, command, onRISCV64.image(t, prog, startRISCV64(prog, n))); (code == 0) != ends {
+			t.Errorf("the program with %d calls ends with %d", n, code)
+		}
+	}
+}
+
+// TestRISCV64ConstantCond: a condition that is known is not asked in the program. The
+// function has no jump on a condition, whichever way it goes.
+func TestRISCV64ConstantCond(t *testing.T) {
+	prog := lowered(t, `package main
+
+func never(n int) int { return n }
+
+func always(n int) int { return n }
+
+func result(i int) int { return never(i)*10 + always(i) }
+`)
+	for name, bits := range map[string]uint64{"never": 0, "always": 1} {
+		f := funcOf(t, prog, name)
+		seven := &lower.Return{Value: &lower.Const{Typ: lower.Int64Type, Bits: 7}}
+		f.Body = slices.Insert(f.Body, 0, lower.Stmt(&lower.If{Cond: &lower.Const{Typ: lower.BoolType, Bits: bits}, Then: []lower.Stmt{seven}}))
+	}
+	img := onRISCV64.image(t, prog, startRISCV64(prog, 1))
+	for _, name := range []string{"main_never", "main_always"} {
+		for i, word := range wordsOf(t, img, name) {
+			if word&0x7f == 0x63 { // beq, bne, blt, bge, bltu, bgeu
+				t.Errorf("%s: instruction %d is a jump on a condition: %#08x", name, i, word)
+			}
+		}
+	}
+	if got, want := onRISCV64.results(t, prog, 3, ""), []int64{7, 17, 27}; !slices.Equal(got, want) {
+		t.Errorf("got %d, want %d", got, want)
 	}
 }
 
@@ -395,7 +516,7 @@ func TestRISCV64Errors(t *testing.T) {
 }
 
 // TestRISCV64Atomics is TestARM64Atomics for RISC-V.
-// covers native: VR-3408
+// covers native-riscv64: VR-3408
 func TestRISCV64Atomics(t *testing.T) {
 	testAtomics(t, onRISCV64, orderedRISCV64, func(op lower.AtomicOp, typeName string) string {
 		part := typeName == "int8" || typeName == "uint16"

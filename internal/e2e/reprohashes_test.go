@@ -36,7 +36,7 @@ func TestReproHashes(t *testing.T) {
 		}
 		return string(out)
 	}
-	if got, want := run(0, nil, "-o", file), "programs: 54   targets: 2   written: "+file+"\n"; got != want {
+	if got, want := run(0, nil, "-o", file), "programs: 81   targets: 3   written: "+file+"\n"; got != want {
 		t.Errorf("the script prints %q, want %q", got, want)
 	}
 	data, err := os.ReadFile(file)
@@ -48,11 +48,11 @@ func TestReproHashes(t *testing.T) {
 		sum := sha256.Sum256([]byte("build -no-cache -backend native -target " + target + flags + " testdata/run/" + program + " \n"))
 		return hex.EncodeToString(sum[:]) + "  " + target + "/" + program
 	}
-	if len(lines) != 1+60 || !strings.HasPrefix(lines[0], "# commit ") {
+	if len(lines) != 1+90 || !strings.HasPrefix(lines[0], "# commit ") {
 		t.Errorf("%d lines, the first of them %q", len(lines), lines[0])
 	}
 	for _, want := range []string{
-		hash("linux/amd64", "3.5-wrap", ""), hash("linux/arm64", "3.5-wrap", ""),
+		hash("linux/amd64", "3.5-wrap", ""), hash("linux/arm64", "3.5-wrap", ""), hash("linux/riscv64", "3.5-wrap", ""),
 		hash("linux/arm64", "27.10-mcdc", " -covermode mcdc"),
 		"# linux/arm64/3.4-extern: some of its functions are in C, or in assembly for another processor",
 	} {
@@ -68,6 +68,7 @@ func TestReproHashes(t *testing.T) {
 		want []string
 	}{
 		{"the same", 0, nil, []string{"linux/arm64"}, []string{"programs: 27   targets: 1   differences: 0\n"}},
+		{"the same for RISC-V", 0, nil, []string{"linux/riscv64"}, []string{"programs: 27   targets: 1   differences: 0\n"}},
 		{"others", 1, []string{"MORE=x"}, []string{"linux/arm64"}, []string{"< " + hash("linux/arm64", "3.5-wrap", "") + "\n", "programs: 27   targets: 1   differences: 27\n"}},
 		{"not built", 1, []string{"REFUSES=linux/arm64 -o"}, []string{"linux/arm64"}, []string{"repro-hashes.sh: linux/arm64/3.5-wrap is not built:\nno\n"}},
 	} {

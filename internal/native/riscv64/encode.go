@@ -413,11 +413,8 @@ func (b *Buf) encode(forms []form, ops []Operand) (at int, msg string) {
 			b.put(&st)
 			return 0, ""
 		}
-		switch {
-		case bad > at || bad == at && (general(msg) && why != tooMany || msg == tooMany):
+		if bad > at || bad == at && (general(msg) && why != tooMany || msg == tooMany) {
 			at, msg = bad, why
-		case bad == at && why != msg && bad < len(ops) && !general(why):
-			msg = "the instruction takes no " + kindName(ops[bad]) + " here"
 		}
 	}
 	if at < len(ops) && general(msg) && len(forms) > 1 {

@@ -1,0 +1,26 @@
+Breakpoint 1 at 0xADDR: file main.vare, line 12.
+Breakpoint 2 at 0xADDR: file main.vare, line 8.
+0xADDR in _start ()
+
+Breakpoint 1, main.total (limit=4) at main.vare:12
+12		t := 0
+#0  main.total (limit=4) at main.vare:12
+#1  0xADDR in main.main () at main.vare:20
+#2  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+#3  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
+#4  0xADDR in _start ()
+
+Breakpoint 2, main.square (n=1) at main.vare:8
+8		return n * n
+#0  main.square (n=1) at main.vare:8
+#1  0xADDR in main.total (limit=4) at main.vare:14
+#2  0xADDR in main.main () at main.vare:20
+#3  0xADDR in runtime.runMain () at std/runtime/start_hosted.vare:LINE
+#4  0xADDR in runtime.rt0 (c=1, v=0xADDR) at std/runtime/start_hosted.vare:LINE
+#5  0xADDR in _start ()
+Line 7 of "main.vare" starts at address 0xADDR <main.square> and ends at 0xADDR <main.square+72>.
+Temporary breakpoint 3 at 0xADDR: file main.vare, line 21.
+
+Temporary breakpoint 3, main.main () at main.vare:21
+21		if sum != 30 {
+24	}

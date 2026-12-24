@@ -8845,3 +8845,17 @@ The scripts of the packages run as programs for arm64 and may fail without the e
 - **Two things of the tests of `os/signal` are left out in an emulator** (`VAREMARA_EMULATOR`, QUESTIONS 1408): the signals 61 to 64, and `TestManyStoppersAndChannelsFromThreads`. For the second, a program with the same loop was built for x86-64: it ends well on the machine, and crashes under `qemu-x86_64-static` in the same way, at the address 0.
 
 **If you choose otherwise.** `process_vm_readv` in `std/runtime/profile_vm_sys_linux.vare` would serve RISC-V with its line `//vare:build` taken away; the profile could then only be tried on a board.
+
+## 1505. The evidence for a second and a third processor (2026-12-23, step 47.5)
+
+**The question.** Step 47.5 asks for "a column for each native processor" in `reqtrace`, for the changes of the generator for RISC-V with the floor of 90%, for the random programs and for `varemara stack` and `-flow`. It does not say what a line of `open.tsv` means for a processor, nor how long the changes may take on a machine that has other work.
+
+**What I chose.**
+- **A line that is open for `native` is open for every processor**, so the nine hundred lines there are not written a second time. A line for `native-riscv64` is one that x86-64 does not have. Such a line may have a test that passed: whether a program that uses C runs for RISC-V depends on whether the machine has a C compiler for it, and the list should not have to change with the machine.
+- **A rule about RISC-V alone has `native-riscv64` in its mark** in the SPEC, and needs no test on x86-64. It is the way of `native-arm64` (step 36.8): one word more in `processors` of `cmd/reqtrace/spec.go`.
+- **`scripts/smith.sh` takes RISC-V with the other ways when its emulator is installed**, and says so when it is not. Named with `-ways` and missing, it ends with 77.
+- **All changes of the generator were tried, and not a sample**, with the changes of a file side by side in one build, as for the validator (`docs/qualification/MUTATION.md` says how). `scripts/mutants.sh`, which builds the tests for each change, then tried again a hundred of the killed ones, chosen by a number that was fixed before.
+- **The end of a function leaves the old stack pointer in `t3`**, where it was in `t2`: the start of a function with the large frame has it there too, and one register in the rules for a debugger serves both.
+- **`varemara version` says 0.16.1 from this step on**, as the last step of every milestone sets its version, on top of 0.16.0 (M46).
+
+**If you choose otherwise.** With a line for each processor the check in `cmd/reqtrace/report.go` gets simpler (`onProcessor`), and `open.tsv` grows by the lines of `native` for each of them.

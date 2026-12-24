@@ -131,10 +131,26 @@ func processes() []process {
 		p.exe, _ = os.Readlink("/proc/" + e.Name() + "/exe")
 		if cmdline, err := os.ReadFile("/proc/" + e.Name() + "/cmdline"); err == nil {
 			p.args = strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
+			p.exe = emulatedProgram(p.exe, p.args)
 		}
 		list = append(list, p)
 	}
 	return list
+}
+
+// emulatedProgram returns the program of tests that the process with the executable
+// exe and the arguments args runs when exe is an emulator (SPEC §23.5), and exe for
+// every other process: the time of the run counts from there too, not as the build.
+func emulatedProgram(exe string, args []string) string {
+	if !strings.HasPrefix(filepath.Base(exe), "qemu-") {
+		return exe
+	}
+	for _, arg := range args[1:] {
+		if isTestProgram(process{exe: arg}) {
+			return arg
+		}
+	}
+	return exe
 }
 
 // below returns the processes that have root as an ancestor, root excluded.

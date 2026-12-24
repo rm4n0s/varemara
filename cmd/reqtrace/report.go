@@ -157,7 +157,7 @@ func coveredFor(u unit, res results) []string {
 // processorOf returns the processor that the name of a variant of the native backend has
 // in it (native-libc-arm64), or "" for x86-64.
 func processorOf(variant string) string {
-	for _, p := range []string{"arm64", "riscv64"} {
+	for _, p := range processors {
 		if slices.Contains(strings.Split(variant, "-"), p) {
 			return p
 		}

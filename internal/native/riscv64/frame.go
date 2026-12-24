@@ -5,6 +5,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/walk"
+	"github.com/rm4n0s/varemara/internal/obj/dwarf"
 )
 
 // The frame of a function, from the lowest address up:
@@ -34,6 +35,10 @@ const oldStack = -saved - 8
 // largeAlign is what the address in s0 is a multiple of in a large frame.
 const largeAlign = 32
 
+// largeLoss is the most that sp loses when it becomes a multiple of largeAlign: it is one
+// of 16 before.
+const largeLoss = largeAlign - 16
+
 // patches are the places in the code of a function that wait for the size of its
 // frame.
 type patches struct {
@@ -43,27 +48,38 @@ type patches struct {
 // enter writes the start of the function.
 func (g *Gen) enter() {
 	b := &g.Buf
+	g.rule(dwarf.RuleEntry)
 	if !g.large {
+		g.body = dwarf.RuleFramed
 		b.RRI(ADDI, SP, SP, -saved)
+		g.rule(dwarf.RuleMoved)
 		b.Store(W64, RA, SP, 8)
 		b.Store(W64, S0, SP, 0)
+		g.rule(dwarf.RulePushed)
 		b.RRI(ADDI, S0, SP, saved)
+		g.rule(dwarf.RuleFramed)
 		g.patches.enter = b.Len()
 		b.RRI(ADDI, SP, SP, 0)
 		return
 	}
 	// t3 keeps what sp was for params.
+	g.body = dwarf.RuleWide
 	b.MovR(T3, SP)
+	g.rule(dwarf.RuleSaved)
 	b.RRI(ANDI, SP, SP, -largeAlign)
 	b.RRI(ADDI, SP, SP, -largeAlign)
 	b.Store(W64, RA, SP, largeAlign-8)
 	b.Store(W64, S0, SP, largeAlign-16)
 	b.Store(W64, T3, SP, largeAlign+oldStack)
 	b.RRI(ADDI, S0, SP, largeAlign)
+	g.rule(dwarf.RuleWide)
 	g.patches.enter = b.Mov32(T2, 0)
 	b.RRR(SUB, SP, SP, T2)
 	g.alloc(8, 8) // for oldStack
 }
+
+// rule notes the rule of the frame that holds from here on.
+func (g *Gen) rule(r dwarf.FrameRule) { g.Notes.Rule(g.Buf.Len(), r) }
 
 // arguments is the memory of the arguments that the function got on the stack.
 // Until the end of params it is there in a large frame too.
@@ -80,20 +96,25 @@ func (g *Gen) leave() {
 	b := &g.Buf
 	b.Load(W64, false, RA, S0, -8)
 	if g.large {
-		b.Load(W64, false, T2, S0, oldStack)
+		b.Load(W64, false, T3, S0, oldStack)
 	} else {
-		b.MovR(T2, S0)
+		b.MovR(T3, S0)
 	}
 	b.Load(W64, false, S0, S0, -saved)
-	b.MovR(SP, T2)
+	g.rule(dwarf.RuleSaved)
+	b.MovR(SP, T3)
+	g.rule(dwarf.RuleEntry)
 	b.Ret()
+	g.rule(g.body)
 }
 
 // finishFrame fills in the size of the frame.
 func (g *Gen) finishFrame() {
 	b := &g.Buf
 	size := (g.out + g.maxFrame + 15) &^ 15
+	g.Stack = walk.Frame{Size: saved + size}
 	if g.large {
+		g.Stack.Size = largeLoss + largeAlign + size
 		b.Patch32(g.patches.enter, uint32(size))
 		return
 	}
@@ -123,7 +144,7 @@ func (g *Gen) alloc(size, align int64) int32 {
 
 // allocFor returns a place in the frame for a value of the type t.
 func (g *Gen) allocFor(t lower.Type) int32 {
-	return g.alloc(lower.Sizeof(t), max(lower.Alignof(t), 1))
+	return g.alloc(lower.Sizeof(t), lower.Alignof(t))
 }
 
 // inFrame returns the memory at a distance from s0.
@@ -206,7 +227,7 @@ func (g *Gen) eachParam(f func(p *lower.Local, loc argLoc)) {
 			f(nil, w.next(walk.ClassMem))
 		}
 		if c := walk.ClassOf(p.Type); c == walk.ClassNone {
-			f(p, argLoc{stack: -1})
+			f(p, argLoc{})
 		} else {
 			f(p, w.next(c))
 		}

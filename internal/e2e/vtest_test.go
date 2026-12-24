@@ -317,7 +317,7 @@ func comparesVectors(t *testing.T, dir string) bool {
 // -riscv64-only only the native backend for Linux on that processor, and with
 // -wasm-only only modules.
 // covers native-arm64: VR-3343
-// covers native: VR-3411
+// covers native-riscv64: VR-3411
 func TestVaremaraTests(t *testing.T) {
 	entries, err := os.ReadDir(vtestDir)
 	if err != nil {

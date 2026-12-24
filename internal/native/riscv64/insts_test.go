@@ -3,6 +3,7 @@ package riscv64
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -150,6 +151,7 @@ func TestMovI(t *testing.T) {
 		math.MaxInt32: 2, math.MinInt32: 1, 0x7ffff800: 2, 0x80000000: 2, 0xffffffff: 2, 0xfffff000: 3, 0x1_0000_0000: 2,
 		math.MaxInt64: 2, math.MinInt64: 2, 0x7fff_ffff_ffff_f7ff: 3, 0xffff_ffff_ffff: 2, 0x1234_5000_0000: 2, 0x1234_5000_0001: 3,
 		0x1234_5678_9abc: 6, 0x1234_5678_9abc_def0: 8, -0x1234_5678_9abc_def0: 8, 0x5555_5555_5555_5555: 8,
+		0x5_5555_0000_0000: 2,
 	}
 	check := func(v int64, want int) {
 		t.Helper()
@@ -178,6 +180,9 @@ func TestMov32(t *testing.T) {
 		var b Buf
 		b.Nop()
 		at := b.Mov32(S3, 0x7ffff7ff)
+		if got := number64(t, words(b.Code[4:]), S3); got != 0x7ffff7ff {
+			t.Errorf("%x makes %#x before the change, want 0x7ffff7ff", b.Code, got)
+		}
 		b.Patch32(at, v)
 		if got := number64(t, words(b.Code[4:]), S3); at != 4 || b.Len() != 12 || got != int64(v) {
 			t.Errorf("%x at %d makes %#x, want %#x", b.Code, at, got, v)
@@ -299,12 +304,14 @@ func TestLabels(t *testing.T) {
 	}
 
 	// A jump does not reach data between the instructions.
-	l := b.NewLabel()
-	b.J(l)
-	b.Code = append(b.Code, 0, 0)
-	b.Bind(l)
-	if err := b.FinishLabels(); err == nil {
-		t.Error("a jump goes to a place that is no instruction")
+	for n := 1; n < 4; n++ {
+		l := b.NewLabel()
+		b.J(l)
+		b.Code = append(b.Code, make([]byte, n)...)
+		b.Bind(l)
+		if err := b.FinishLabels(); err == nil {
+			t.Errorf("a jump goes %d bytes behind an instruction", n)
+		}
 	}
 }
 
@@ -314,6 +321,37 @@ func TestCond(t *testing.T) {
 	for c, want := range map[Cond]string{EQ: "bne", NE: "beq", LT: "bge", GE: "blt", LTU: "bgeu", GEU: "bltu"} {
 		if got := uint32(c.Not()); got != instructions[want][0].op {
 			t.Errorf("the opposite of %#x is %#x, want %s", uint32(c), got, want)
+		}
+	}
+}
+
+// TestOperandNames: how operands are written, and that a register, a way to round and a set of
+// accesses that the processor does not have are written with their numbers.
+func TestOperandNames(t *testing.T) {
+	for o, want := range map[fmt.Stringer]string{
+		RTZ: "rtz", DYN: "dyn", Rounding(5): "Rounding(5)",
+		Reads | Writes: "rw", Inputs | Outputs | Reads | Writes: "iorw", Access(0): "Access(0)", Access(16): "Access(16)",
+		T6: "t6", Reg(32): "Reg(32)", Reg(33): "Reg(33)", FT11: "ft11", FReg(32): "FReg(32)", FReg(33): "FReg(33)", Label(3): "label3",
+		MemSym(0, 8): "[rel sym0 + 8]", MemSym(2, 0): "[rel sym2]", MemB(A1, -8): "[a1 - 8]", MemB(A1, 0): "[a1]",
+	} {
+		if got := o.String(); got != want {
+			t.Errorf("%#v is called %s, want %s", o, got, want)
+		}
+	}
+}
+
+// TestKindNames: what a message calls an operand that has no place in an instruction.
+func TestKindNames(t *testing.T) {
+	for _, tt := range []struct {
+		o    Operand
+		want string
+	}{
+		{A1, "register a1"}, {FA1, "register for floats"}, {Imm(4), "number 4"}, {MemB(A1, 8), "memory"},
+		{MemSym(0, 8), "memory at a name"}, {MemSym(3, 0), "memory at a name"}, {RTZ, "way to round"},
+		{Reads, "set of accesses"}, {Sym{1, 0}, "name"}, {Label(1), "name"},
+	} {
+		if got := kindName(tt.o); got != tt.want {
+			t.Errorf("%v is called %q, want %q", tt.o, got, tt.want)
 		}
 	}
 }
@@ -351,6 +389,10 @@ func TestErrors(t *testing.T) {
 		{in("ld", A1, MemB(Reg(33), 0)), 1, "no such register"},
 		{in("ld", A1, A2), 1, "takes no register a2 here"},
 		{in("ld", FA1, MemB(A2, 0)), 0, "takes no register for floats here"},
+		{in("ld", A1, MemSym(0, 4), A2), 2, "one operand more"},
+		{in("jal", Reg(40), Sym{0, 0}), 0, "no such register"},
+		{in("jalr", A1, FA1), 1, "takes no register for floats here"},
+		{in("amoadd.w", A1, A2, MemSym(0, 0)), 2, "a register with an address is expected"},
 		{in("sd", A1, MemB(A2, -2049)), 1, "the distance is from -2048 to 2047"},
 		{in("sd", A1, MemSym(1, 0)), -1, "an operand is missing"},
 		{in("sd", A1, MemSym(1, 0), A1), 2, "name another one"},
@@ -396,18 +438,71 @@ func TestErrors(t *testing.T) {
 		t.Errorf("movabs: got %v", appErr)
 	}
 
-	b.Nop()
+	// Labels that have their places, one of them without a jump, are none that is missing.
+	if err := b.FinishLabels(); err != nil {
+		t.Fatal(err)
+	}
+	near := b.NewLabel()
+	b.Branch(EQ, A0, Zero, near)
+	b.Bind(near)
+	b.Bind(b.NewLabel())
 	b.J(b.NewLabel())
 	appErr, ok = errors.FromError(b.FinishLabels())
 	if !ok || !appErr.HasRoute("Buf.FinishLabels.UnboundLabel") {
 		t.Fatalf("FinishLabels: %v", appErr)
 	}
-	if appErr.Metadata["label"] != 2 || appErr.Metadata["offset"] != 4 {
+	if appErr.Metadata["label"] != 3 || appErr.Metadata["offset"] != 4 {
 		t.Errorf("metadata = %v", appErr.Metadata)
 	}
+	b.CallSym(1)
 	b.Reset()
-	if err := b.FinishLabels(); err != nil || b.Len() != 0 {
-		t.Errorf("after Reset: %v, %d bytes", err, b.Len())
+	if err := b.FinishLabels(); err != nil || b.Len() != 0 || len(b.Fixups) != 0 {
+		t.Errorf("after Reset: %v, %d bytes, %d fixups", err, b.Len(), len(b.Fixups))
+	}
+	if first := b.NewLabel(); first != 1 {
+		t.Errorf("the first label after Reset is %d", first)
+	}
+}
+
+// TestEncodeName: the memory at the first symbol, whose number is 0, is memory at a name.
+func TestEncodeName(t *testing.T) {
+	var b Buf
+	if err := b.Encode("ld", A1, MemSym(0, 8)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []Fixup{{Offset: 0, Kind: PairI, Sym: 0, Addend: 8}}; !slices.Equal(b.Fixups, want) || !slices.Equal(words(b.Code), []uint32{0x597, 0x5b583}) {
+		t.Errorf("%08x, %v", words(b.Code), b.Fixups)
+	}
+}
+
+// TestTakesLabel: the instructions that Encode takes a label for are those that TakesLabel
+// names, and the label gets into them.
+func TestTakesLabel(t *testing.T) {
+	for name := range instructions {
+		var taken []uint32
+		for _, ops := range [][]Operand{{}, {A1}, {A1, A2}} {
+			var b Buf
+			b.Nop()
+			l := b.NewLabel()
+			if b.Encode(name, append(ops, l)...) != nil {
+				continue
+			}
+			b.Bind(l)
+			if err := b.FinishLabels(); err != nil {
+				t.Fatal(err)
+			}
+			taken = words(b.Code)[1:]
+		}
+		if TakesLabel(name) != (taken != nil) {
+			t.Errorf("%s: it takes a label: %v, and TakesLabel says %v", name, taken != nil, TakesLabel(name))
+		}
+		if taken == nil {
+			continue
+		}
+		dist := distanceOf(taken[0])
+		if len(taken) != 1 || dist != 4 {
+			t.Errorf("%s: %08x, whose distance is %d, want 4", name, taken, dist)
+		}
 	}
 }
 

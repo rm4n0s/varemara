@@ -355,6 +355,8 @@ func TestScriptsWithoutTheirTools(t *testing.T) {
 		{"smith", "gcc", "smith.sh", []string{"-programs", "1", "-ways", "native gcc"}, 77, "smith.sh: gcc is not installed (-ways names the ways to take)\n"},
 		{"smith for arm64", "qemu-aarch64-static", "smith.sh", []string{"-programs", "1", "-ways", "native native-arm64"}, 77, "smith.sh: qemu-aarch64-static is not installed (-ways names the ways to take)\n"},
 		{"the changes of the generator for arm64", "qemu-aarch64-static", "mutants.sh", []string{"internal/native/arm64"}, 77, "mutants.sh: qemu-aarch64-static is not installed\n"},
+		{"smith for RISC-V", "qemu-riscv64-static", "smith.sh", []string{"-programs", "1", "-ways", "native native-riscv64"}, 77, "smith.sh: qemu-riscv64-static is not installed (-ways names the ways to take)\n"},
+		{"the changes of the generator for RISC-V", "qemu-riscv64-static", "mutants.sh", []string{"internal/native/riscv64"}, 77, "mutants.sh: qemu-riscv64-static is not installed\n"},
 		{"strict C", "clang-tidy", "strict-c.sh", []string{"-from", same}, 77, "strict-c.sh: not all of it was done: not installed: clang-tidy\n"},
 		{"strict C with a difference", "clang-tidy", "strict-c.sh", []string{"-from", differs}, 1, "clang-tidy is not installed: the C was not read by it\n"},
 		{"the validator", "gcc", "validation.sh", []string{"-from", skipped}, 77, "validation.sh: not done: gcc is not installed\n"},

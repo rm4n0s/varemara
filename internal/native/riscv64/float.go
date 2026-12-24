@@ -182,7 +182,7 @@ func (g *Gen) toInt(e *lower.Convert) {
 		g.limit(GE, -1<<(t.Bits-1))
 		g.limit(LT, 1<<(t.Bits-1))
 	case t.Bits < 32 && e.Saturating:
-		g.extend(W32, false, A0, A0)
+		g.extend(W32, false, A0)
 		g.limit(LTU, 1<<t.Bits)
 	}
 	g.normalize(t)

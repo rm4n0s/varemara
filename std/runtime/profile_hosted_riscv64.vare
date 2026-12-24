@@ -16,7 +16,7 @@ const profKnowsFrames = true
 // of the return.
 const (
 	profKeepSP     = 0x00010e13 // mv t3, sp: the first one of a function with the large frame
-	profGiveSP     = 0x00038113 // mv sp, t2: the last one but the return
+	profGiveSP     = 0x000e0113 // mv sp, t3: the last one but the return
 	profReturn     = 0x00008067 // ret
 	profShortRet   = 0x8082     // the same in 2 bytes
 	profPrologue   = 16         // addi sp, sp, -16; sd ra, [sp + 8]; sd s0, [sp]; addi s0, sp, 16

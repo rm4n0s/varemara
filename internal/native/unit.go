@@ -65,7 +65,7 @@ func (g genARM64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
 
 type genRISCV64 struct{ *riscv64.Gen }
 
-func (g genRISCV64) begin(*walk.Notes) { g.Buf = riscv64.Buf{} }
+func (g genRISCV64) begin(notes *walk.Notes) { g.Buf, g.Notes = riscv64.Buf{}, notes }
 
 func (g genRISCV64) next() {
 	for g.Buf.Len()%codeAlign != 0 {
@@ -75,8 +75,7 @@ func (g genRISCV64) next() {
 
 func (g genRISCV64) made() ([]byte, []fix.Fixup) { return g.Buf.Code, g.Buf.Fixups }
 
-// facts returns nothing: a build for RISC-V is not asked (build.Options.checkRISCV64).
-func (g genRISCV64) facts() (walk.Frame, walk.Flow) { return walk.Frame{}, walk.Flow{} }
+func (g genRISCV64) facts() (walk.Frame, walk.Flow) { return g.Stack, g.Flow }
 
 // generator returns a generator for the processor of the program.
 func (l *linker) generator(p *lower.Program) generator {
@@ -90,7 +89,7 @@ func (l *linker) generator(p *lower.Program) generator {
 	}
 	if l.riscv64 {
 		g := riscv64.NewGen(l, p.Check)
-		g.Rules = l.rules
+		g.Rules, g.Track = l.rules, l.facts != nil
 		return genRISCV64{g}
 	}
 	g := amd64.NewGen(l, p.Check, l.cpu)

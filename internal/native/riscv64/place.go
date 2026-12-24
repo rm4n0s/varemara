@@ -148,13 +148,6 @@ func (g *Gen) addr(p lower.Place) Mem {
 		if a, ok := p.Ptr.(*lower.AddrOf); ok && g.applies(rewrite.PlaceOfAddress, ofAddress) {
 			return g.addr(a.X)
 		}
-		// An element of a slice: the pointer and the index stay apart.
-		if sum, ok := p.Ptr.(*lower.Binary); ok && sum.Op == lower.PtrAdd {
-			if _, constant := sum.Y.(*lower.Const); !constant {
-				g.xy(sum.X, sum.Y)
-				return g.scaled(MemB(A0, 0), lower.Sizeof(p.Type()))
-			}
-		}
 		g.value(p.Ptr)
 		return MemB(A0, 0)
 
@@ -309,7 +302,7 @@ func (g *Gen) spread(m Mem, n int64, tmp Reg) Mem {
 // atOnce returns the largest width that a value with the alignment may be read and
 // written with. A processor may be very slow at an address that is no multiple of
 // the width.
-func atOnce(align int64) Width { return Width(min(max(align, 1), 8)) }
+func atOnce(align int64) Width { return Width(min(align, 8)) }
 
 // copy copies a value of the type t from src to dst. It may change t2 to t6.
 func (g *Gen) copy(dst, src Mem, t lower.Type) {

@@ -1,0 +1,35 @@
+// A value that waits in the frame lies beside a variable of one byte, not over it. In
+// each function the bool is the last thing that has a place before the value gets its
+// own: a float that waits for another one, a number that waits, and an
+// argument that came on the stack and is copied.
+// covers: VR-0096
+package main
+
+import "fmt"
+
+func less(a, b float64, n int) bool {
+	on := n > 3
+	if (a+b)*(a-b) < (a*a)-(b*b)*(a+b) {
+		return true
+	}
+	return on
+}
+
+func waits(a, b, n int) bool {
+	on := n > 3
+	if (a+b)*(a-b) < (a*a)-(b*b)*(a+b) {
+		return true
+	}
+	return on
+}
+
+func ninth(a, b, c, d, e, f int, on bool, last int) (bool, int) {
+	return on, last + a + b + c + d + e + f
+}
+
+func main() {
+	fmt.Println(less(1.5, 2.25, 1), less(8, 0.5, 1), less(1, 1, 1), less(8, 0.5, 4))
+	fmt.Println(waits(-7, 5, 1), waits(9, 3, 2), waits(9, 3, 9))
+	fmt.Println(ninth(1, 2, 3, 4, 5, 6, false, -100))
+	fmt.Println(ninth(1, 2, 3, 4, 5, 6, true, 1<<30))
+}

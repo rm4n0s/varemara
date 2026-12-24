@@ -16,11 +16,17 @@ func (g *Gen) stmts(list []lower.Stmt) {
 
 func (g *Gen) stmt(s lower.Stmt) {
 	b := &g.Buf
+	// A statement that stands at the name of the function is one that the compiler
+	// wrote for it: no statement of the source is there.
+	if pos := s.Pos(); pos != g.fn.Pos {
+		g.note(pos)
+	}
 	switch s := s.(type) {
 	case *lower.Assign:
 		g.assign(s.Dst, s.Src)
 
 	case *lower.CallStmt:
+		g.flow.Statement(s)
 		g.call(s.Dst, s.Fn, s.Args)
 
 	case *lower.Atomic:
@@ -35,9 +41,11 @@ func (g *Gen) stmt(s lower.Stmt) {
 	case *lower.Loop:
 		top, after := b.NewLabel(), b.NewLabel()
 		b.Bind(top)
+		loop := g.flow.Loop(b.Len(), s)
 		g.labels = append(g.labels, openLabel{s.Label, after})
 		g.stmts(s.Body)
 		g.labels = g.labels[:len(g.labels)-1]
+		g.flow.Back(b.Len(), loop)
 		g.goTo(top)
 		b.Bind(after)
 
@@ -62,6 +70,7 @@ func (g *Gen) stmt(s lower.Stmt) {
 		g.leave()
 
 	case *lower.Panic:
+		g.flow.Statement(s)
 		g.panicNow(s)
 
 	default:
@@ -77,7 +86,7 @@ func (g *Gen) ifStmt(s *lower.If) {
 		if p, ok := s.Then[0].(*lower.Panic); ok {
 			at := b.NewLabel()
 			g.jump(s.Cond, true, at)
-			g.cold = append(g.cold, coldPanic{at, p})
+			g.cold = append(g.cold, coldPanic{at, p, p})
 			return
 		}
 	}
@@ -100,7 +109,7 @@ func (g *Gen) ifStmt(s *lower.If) {
 func (g *Gen) nilCheck(s *lower.NilCheck) {
 	at := g.Buf.NewLabel()
 	g.jump(&lower.Binary{Op: lower.Eq, X: s.Ptr, Y: &lower.Const{Typ: s.Ptr.Type()}}, true, at)
-	g.cold = append(g.cold, coldPanic{at, s.Panic()})
+	g.cold = append(g.cold, coldPanic{at, s.Panic(), s})
 }
 
 // panicNow ends the program through the runtime.
@@ -199,7 +208,7 @@ func (g *Gen) result(v lower.Expr) {
 	case walk.ClassInt:
 		g.value(v)
 		if width(v.Type()) == W32 && !walk.Signed(v.Type()) {
-			g.extend(W32, true, A0, A0) // as the calling convention has it (frame.go)
+			g.extend(W32, true, A0) // as the calling convention has it (frame.go)
 		}
 	case walk.ClassFloat:
 		g.float(v)
