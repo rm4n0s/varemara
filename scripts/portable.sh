@@ -1,10 +1,21 @@
 # portable.sh: what the scripts of this directory need from the system and what Linux and macOS
-# give in different ways (step 50.1). It is read by the others and does nothing by itself:
+# give in different ways (step 50.1). It is read by the others:
 #
 #   . "$(dirname "$0")/portable.sh"
 #
 # It is written for sh, since some of the scripts are, and for the bash 3.2 of macOS. On Linux
 # each function runs the command that the scripts ran before there was this file.
+
+# Numbers have a point and names the order of their bytes, whatever the language of the user. In
+# one that writes 2,5 the awk of macOS reads the number 2.5 as 2 and nothing fails, and sort -n,
+# GNU's too, puts 2.45 behind 2.5. The language of the messages and the letters stay.
+if [ -n "${LC_ALL:-}" ]; then
+	LANG=$LC_ALL
+	export LANG
+	unset LC_ALL LC_CTYPE LC_MESSAGES
+fi
+LC_NUMERIC=C LC_COLLATE=C
+export LC_NUMERIC LC_COLLATE
 
 # need <tool>...: ends the script with 2 when a tool is missing, and names every one that is.
 need() {
@@ -37,8 +48,8 @@ load_average() {
 	if [ -r /proc/loadavg ]; then
 		cut -d' ' -f1-3 /proc/loadavg
 	else
-		# "{ 1.50 2.00 2.50 }", with the comma of the user's language without LC_ALL.
-		LC_ALL=C sysctl -n vm.loadavg 2>/dev/null | awk '{ print $2, $3, $4; n = 1 } END { if (!n) print "unknown" }'
+		# "{ 1.50 2.00 2.50 }"
+		sysctl -n vm.loadavg 2>/dev/null | awk '{ print $2, $3, $4; n = 1 } END { if (!n) print "unknown" }'
 	fi
 }
 
@@ -69,7 +80,7 @@ measured() {
 	fi
 	# The time of macOS has no format: -l writes the peak in bytes, among other lines.
 	measured_code=0
-	LC_ALL=C /usr/bin/time -l -p -o "$measured_file.all" "$@" || measured_code=$?
+	/usr/bin/time -l -p -o "$measured_file.all" "$@" || measured_code=$?
 	awk '
 		$1 == "real" { w = $2 } $1 == "user" { u = $2 } $1 == "sys" { s = $2 }
 		/maximum resident set size/ { p = $1 }
@@ -89,13 +100,17 @@ has_native() {
 
 # own_cache <dir>: from here on varemara keeps its cache below the directory; $cache is what to
 # remove for a build from an empty one. On a Mac the cache is in the home directory, whatever
-# XDG_CACHE_HOME says, so the home directory changes, and Go keeps its own places.
+# XDG_CACHE_HOME says, so the home directory changes, and Go keeps its own places. The telemetry
+# of Go is off in the new one: a process of it that outlives the go command writes there while
+# the script removes the directory, which then fails.
 own_cache() {
 	if [ "$(uname -s)" = Darwin ]; then
 		GOENV=$(go env GOENV) GOPATH=$(go env GOPATH) GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE)
 		HOME=$1/home
 		export GOENV GOPATH GOCACHE GOMODCACHE HOME
 		cache=$HOME/Library/Caches
+		mkdir -p "$HOME/Library/Application Support/go/telemetry"
+		echo off >"$HOME/Library/Application Support/go/telemetry/mode"
 	else
 		XDG_CACHE_HOME=$1
 		export XDG_CACHE_HOME

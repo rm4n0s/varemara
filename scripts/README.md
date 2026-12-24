@@ -2,11 +2,12 @@
 
 The scripts of this repository, one line each.
 
-They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. What the two systems give in different ways is in `portable.sh`; a tool that is missing is named and the exit code is 2. `go test ./scripts` runs the functions of `portable.sh`, and refuses a script that uses what a Mac lacks or that runs a tool which a machine may not have (`go`, `git`, `timeout`, `readelf`, `clang-tidy` and so on) without asking for it with `need` or `command -v`. Three things fail on a Mac without a word, so a new script is best written without them:
+They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. What the two systems give in different ways is in `portable.sh`; a tool that is missing is named and the exit code is 2. `go test ./scripts` runs the functions of `portable.sh`, and refuses a script that uses what a Mac lacks or that runs a tool which a machine may not have (`go`, `git`, `timeout`, `readelf`, `clang-tidy` and so on) without asking for it with `need` or `command -v`. Four things fail on a Mac without a word, so a new script is best written without them:
 
 - `\s`, `\w`, `\b`, `\|`, `\+` and `\?` in `sed`, and the first three in `awk`, find nothing: write `[[:space:]]` and `sed -E`. (`grep` knows them.)
 - `${a[-1]}` is empty, with exit code 0: write `${a[${#a[@]}-1]}`.
 - `"${a[@]}"` of an empty array ends a script with `set -u`: ask for `${#a[@]}` first. No test finds this one.
+- In a language that writes `2,5`, `awk` reads the number `2.5` as `2`. `portable.sh` sets `LC_NUMERIC` and `LC_COLLATE` to `C`, so a script that runs `awk`, `sort` or `comm` reads it, and lists have the same order on every machine.
 
 What is different on a Mac:
 
@@ -19,6 +20,8 @@ What is different on a Mac:
 | `audit-std.sh` | needs `-memory 0`: there is no `systemd-run`, so no limit on memory and no peak. The modes of gcc are `unsupported` unless `-gcc` names a real one, and the native modes too when there is no native backend for the machine |
 | `strict-c.sh` | needs `clang-tidy` for its third line, which Xcode lacks (`brew install llvm`); the first line says that gcc is clang |
 | `proof.sh -disasm` | uses LLVM's `objdump`, whose text is not that of GNU's, so the proof of a step that was made on Linux looks different when it is made again |
+| `proof.sh -script` | the scripts beside the programs are records of steps that were made on Linux: `testdata/vtest/55.3-corpus/proof.sh` needs GNU's `cp`, and those of `testdata/asan` end where they build with the native backend when there is none for the machine |
+| `audit-routes.py`, `convert-fiat.py` | run with the Python 3.9 of Xcode |
 | `gdb/varemara.py` | there is no `gdb` for Apple's processors |
 | `routes-html.mjs` | finds Chrome or Chromium in `/Applications` |
 

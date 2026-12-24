@@ -10,6 +10,8 @@ package. With -list, every end that no test checks is printed with the number of
 
 With -std, the directory of the library, an end whose tag is the one of a function of a test file counts apart: it is
 an error that a test makes itself, to see that the library passes it on.
+
+It needs Python 3.9 or later: 3.9 is the one of Xcode.
 """
 import collections
 import glob
@@ -98,8 +100,9 @@ def main(args):
         print(f"\n{name}")
         print(f"  routes: {counts['checked']} checked, {counts['ran']} ran and not checked, "
               f"{counts['notRun']} not run, {counts['unreached']} of functions that no test reaches")
+        own = by["a test's"]
         print(f"  ends:   {by['checked']} checked, {by['ran']} ran and not checked, {by['not run']} not run"
-              + (f", {by["a test's"]} that a test makes itself" if std else ""))
+              + (f", {own} that a test makes itself" if std else ""))
         print(f"  routes that no test checks and whose end one does: {elsewhere}")
         if show:
             for end in sorted(state):
