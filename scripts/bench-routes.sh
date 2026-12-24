@@ -48,6 +48,12 @@ median() {
 	}'
 }
 
+# repeat measures the command as many times as -runs says.
+repeat() {
+	local i
+	for ((i = 0; i < runs; i++)); do measure "$@"; done
+}
+
 # size prints the bytes of the sections of a native program that -keep kept in the directory, and
 # "-" when there is none.
 size() {
@@ -66,12 +72,12 @@ echo "|---|---|---|---|---|---|---|---|---|---|"
 "$compiler" test "$1" >/dev/null 2>&1 || true # the library, built once into the cache
 for dir in "$@"; do
 	load=$(load_average | cut -d' ' -f1)
-	plain=$(for _ in $(seq "$runs"); do measure "$compiler" test "$dir"; done | median)
-	evid=$(for _ in $(seq "$runs"); do measure "$compiler" test -evidence "$work/tests.evidence" "$dir"; done | median)
+	plain=$(repeat "$compiler" test "$dir" | median)
+	evid=$(repeat "$compiler" test -evidence "$work/tests.evidence" "$dir" | median)
 	rm -rf "$work/k0" "$work/k1"
 	"$compiler" test -backend native -keep "$work/k0" "$dir" >/dev/null 2>&1 || true
 	"$compiler" test -backend native -keep "$work/k1" -evidence "$work/tests.evidence" "$dir" >/dev/null 2>&1 || true
-	cov=$(for _ in $(seq "$runs"); do measure "$compiler" routes -json "$work/r.json" -html "$work/r.html" "$dir"; done | median)
+	cov=$(repeat "$compiler" routes -json "$work/r.json" -html "$work/r.html" "$dir" | median)
 	read -r pw pc pp <<<"$plain"
 	read -r ew ec ep <<<"$evid"
 	read -r cw cc cp <<<"$cov"
