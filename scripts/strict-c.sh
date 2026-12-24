@@ -12,7 +12,8 @@
 # which builds every test program in the strict variants only (gcc-strict, clang-strict,
 # gcc-strict-sanitize) and says so when none ran, as where the tests skip them; with -from FILE it is
 # read from the output of such a run instead. The exit code is 2 when there is no such file, or when
-# the test itself did not run.
+# the test itself did not run or stopped before its end (a panic, a signal, the limit of its time):
+# the programs behind that place were not compared.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -34,6 +35,17 @@ else
 	if ! grep '"Test":"TestRun' "$json" >/dev/null; then
 		tail -n 20 "$json" >&2
 		echo "strict-c.sh: the test of the programs did not run" >&2
+		exit 2
+	fi
+fi
+
+# The test of the programs has a result of its own when it came to its end; one that a panic ended
+# has it too.
+if grep '"Test":"TestRun["/]' "$json" >/dev/null; then
+	stopped=$(grep -E '"Test":"TestRun(/[^"]*)?","Output":"(panic|signal): ' "$json" | sed -n '1s/.*"Output":"\(.*\)\\n"}.*/\1/p')
+	grep -E '"Action":"(pass|fail|skip)","Package":"[^"]*","Test":"TestRun"' "$json" >/dev/null || stopped=${stopped:-no result of TestRun}
+	if [ -n "$stopped" ]; then
+		echo "strict-c.sh: the test of the programs stopped before its end: $stopped" >&2
 		exit 2
 	fi
 fi
