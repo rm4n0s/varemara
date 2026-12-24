@@ -58,7 +58,7 @@ func TestCDirectives(t *testing.T) {
 			[]string{"main.vare:2: the C header cannot be used: "}},
 		{"a header with a mistake", map[string]string{"main.vare": "//vare:include \"bad.h\"\n" + body, "bad.h": "\nint abs(int n)\n"},
 			[]string{"main.vare:1: the C header cannot be used: "}},
-		{"a declaration that does not fit", map[string]string{"main.vare": "//vare:include <stdlib.h>\n//vare:include \"seven.h\"\npackage main\n\n//vare:extern\nfunc abs(n int64) int32\n\nfunc main() {}\n"},
+		{"a declaration that does not fit", map[string]string{"main.vare": "//vare:include <stdlib.h>\npackage main\n\n//vare:extern\nfunc abs(n int64) int32\n\nfunc main() {}\n"},
 			[]string{"main.vare:5: the declaration does not fit the C header: "}},
 	}
 	for _, tt := range tests {
