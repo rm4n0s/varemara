@@ -47,10 +47,10 @@ func builtNative(t *testing.T) {
 	}
 }
 
-// TestToldLinux runs the tests that builtNative, needRun and needHost skip on
-// this machine.
+// TestToldLinux runs the tests that builtNative, needRun, needHost and
+// destinyBuilt skip on this machine.
 func TestToldLinux(t *testing.T) {
-	hosttest.ToldLinux(t, []string{"builtNative", "needRun", "needHost"}, ".", "../../internal/build")
+	hosttest.ToldLinux(t, []string{"builtNative", "needRun", "needHost", "destinyBuilt"}, ".", "../../internal/build")
 }
 
 // needRun skips the test when the command with the arguments, "run" or "test"

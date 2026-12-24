@@ -9,18 +9,34 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/hosttest"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // gameRecording is a recording of a small game.
 const gameRecording = "../../testdata/vtest/10.7-compat/go-game.destiny"
 
-// destinyBuilt skips a test where the command would be built through C: such a
-// program has no place in the cache. Told that it runs on linux/amd64
-// (TestToldLinux), another machine builds the program and cannot start it: that
-// is checked, with the number of programs in the cache of the user afterwards.
+// destinyBuilt skips a test on a machine that cannot run the command. Told that it
+// runs on linux/amd64 (TestToldLinux), such a machine builds the program and cannot
+// start it: that is checked, with the number of programs in the cache of the user
+// afterwards. A machine without the native backend builds it through C, which
+// has no cache, for every call; without the runtime it is built and not run.
 func destinyBuilt(t *testing.T, cached int) {
 	t.Helper()
+	if !nativeHost() {
+		testutil.AnyCC(t)
+		if hosttest.HasRuntime(t) {
+			return
+		}
+		openCC(t)
+		var stderr bytes.Buffer
+		opts := build.Options{Dir: destinyPath, Library: true, Output: filepath.Join(t.TempDir(), "destiny")}
+		if code, err := runBuild(opts, &stderr); err != nil || code != exitOK || stderr.Len() != 0 {
+			t.Fatalf("exit code %d, %v, stderr:\n%s", code, err, stderr.String())
+		}
+		hosttest.NeedRuntime(t)
+	}
 	if hosttest.RunsLinuxAMD64() {
 		return
 	}
@@ -42,10 +58,13 @@ func destinyBuilt(t *testing.T, cached int) {
 // builds into the cache. What the command prints for each of its flags is
 // tested where it is written (std/destiny/cmd/destiny).
 func TestDestiny(t *testing.T) {
-	builtNative(t)
 	home := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", home)
 	destinyBuilt(t, 1)
+	cached := 1
+	if !nativeHost() {
+		cached = 0 // through C every call builds it
+	}
 	tests := []struct {
 		name       string
 		args       []string
@@ -76,8 +95,8 @@ func TestDestiny(t *testing.T) {
 			if !strings.HasPrefix(stderr.String(), tt.wantStderr) || tt.wantStderr == "" && stderr.Len() != 0 {
 				t.Errorf("stderr:\n%swant:\n%s", stderr.String(), tt.wantStderr)
 			}
-			if n := entries(t, filepath.Join(home, "varemara")); n != 1 {
-				t.Errorf("%d programs in the cache, want 1", n)
+			if n := entries(t, filepath.Join(home, "varemara")); n != cached {
+				t.Errorf("%d programs in the cache, want %d", n, cached)
 			}
 		})
 	}
@@ -86,7 +105,6 @@ func TestDestiny(t *testing.T) {
 // TestDestinyWithoutCache has no place for a cache: the program is built for
 // the call.
 func TestDestinyWithoutCache(t *testing.T) {
-	builtNative(t)
 	file := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
