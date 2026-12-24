@@ -5,7 +5,8 @@
 // opens the page from its file, and checks the search, the filters by kind and by status, the
 // keys, the focus, a narrow and a wide layout, and the page with scripts off. It prints a line for
 // each check, PASS or FAIL, and the requests that the page made (none but its file), and ends with
-// the exit code 1 when a check failed, 2 when no browser could be started.
+// the exit code 1 when a check failed, 2 when no browser could be started or not every check was made
+// (a signal, a browser that ended). The browser and its profile are gone then too.
 //
 // It needs Node 22 or later (its WebSocket) and a Chromium browser. Run it from anywhere:
 //
@@ -74,11 +75,24 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
   });
 }
 
+// The browser is in a group of its own, so what ends this script (timeout, Ctrl-C) does not reach it.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    console.log(`stopped by ${signal}: not every check was made`);
+    done(2);
+  });
+}
+
 const t = await target().catch((e) => {
   console.log(`no browser: ${e.message}`);
   done(2);
 });
 const ws = new WebSocket(t.webSocketDebuggerUrl);
+// Without the browser no answer comes, and the script would wait for one without an end.
+ws.addEventListener("close", () => {
+  console.log("no browser: it closed the connection, and not every check was made");
+  done(2);
+});
 await new Promise((r) => ws.addEventListener("open", r, { once: true }));
 let next = 0;
 const waiting = new Map();

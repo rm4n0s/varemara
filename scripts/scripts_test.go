@@ -3,13 +3,17 @@
 package scripts
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // linuxOnly is what GNU's tools, the kernel of Linux and a bash newer than the
@@ -524,6 +528,101 @@ func TestNoBrowser(t *testing.T) {
 	}
 }
 
+// TestBrowserStopped: a routes-html.mjs that a signal ends, as that of timeout,
+// or whose browser closes the connection ends with 2, and leaves neither the
+// browser, which is in a process group of its own, nor its profile.
+func TestBrowserStopped(t *testing.T) {
+	t.Parallel()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed: routes-html.mjs cannot run")
+	}
+	// Both write their number when they are up. The second one speaks as much of
+	// the protocol as brings the script to its socket, and closes that.
+	const silent = "#!/bin/sh\necho $$ >\"$STARTED.new\" && mv \"$STARTED.new\" \"$STARTED\"\nexec sleep 60\n"
+	const closing = `#!/usr/bin/env node
+const port = Number(process.argv.find((a) => a.startsWith("--remote-debugging-port=")).split("=")[1]);
+const server = require("http").createServer((_, r) => r.end(JSON.stringify([{ type: "page", webSocketDebuggerUrl: "ws://127.0.0.1:" + port + "/" }])));
+server.on("upgrade", (_, socket) => socket.destroy());
+server.listen(port, "127.0.0.1", () => require("fs").writeFileSync(process.env.STARTED, process.pid + "\n"));
+setTimeout(() => process.exit(), 60000);
+`
+	for _, tt := range []struct {
+		name, browser string
+		signal        bool
+		want          string
+	}{
+		{"a signal", silent, true, "stopped by SIGTERM"},
+		{"a closed connection", closing, false, "no browser: it closed the connection"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			profiles, browser, started := filepath.Join(dir, "tmp"), filepath.Join(dir, "browser"), filepath.Join(dir, "started")
+			if err := os.Mkdir(profiles, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(browser, []byte(tt.browser), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, node, "routes-html.mjs", "page.html", browser)
+			cmd.Env = append(os.Environ(), "TMPDIR="+profiles, "STARTED="+started)
+			var out strings.Builder
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			var pid int
+			for pid == 0 && ctx.Err() == nil {
+				if text, err := os.ReadFile(started); err == nil {
+					pid, _ = strconv.Atoi(strings.TrimSpace(string(text)))
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if tt.signal {
+				if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+					t.Error(err)
+				}
+			}
+			err := cmd.Wait()
+			if code := cmd.ProcessState.ExitCode(); code != 2 || !strings.Contains(out.String(), tt.want) {
+				t.Errorf("exit code %d, want 2 and %q: %v\n%s", code, tt.want, err, out.String())
+			}
+			if pid == 0 {
+				t.Fatal("the browser was not started")
+			}
+			// It is killed, and gone once the system has taken its exit code.
+			process, err := os.FindProcess(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			alive := true
+			for i := 0; i < 250 && alive; i++ {
+				if alive = process.Signal(syscall.Signal(0)) == nil; alive {
+					time.Sleep(20 * time.Millisecond)
+				}
+			}
+			if alive {
+				t.Errorf("the browser still runs")
+				if err := process.Kill(); err != nil {
+					t.Error(err)
+				}
+			}
+			left, err := os.ReadDir(profiles)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range left {
+				if strings.HasPrefix(entry.Name(), "routes-html-") {
+					t.Errorf("the profile %s stays", entry.Name())
+				}
+			}
+		})
+	}
+}
+
 // pythons are the Pythons of this machine: the first of PATH, and the one of the
 // system when that is another. A Mac without Xcode has a /usr/bin/python3 that
 // only asks for it.
@@ -856,6 +955,12 @@ func TestReproCompare(t *testing.T) {
 	write("none.sh", unbuilt("echo 'FAILED program'"))
 	write("fails.sh", "echo it broke; exit 3\n")
 	write("silent.sh", "exit 0\n")
+	// Each works in a clone of its own, and none changes the file of hashes.
+	t.Cleanup(func() {
+		if got := read(t, filepath.Join(repo, file)); got != good {
+			t.Errorf("the file of hashes was changed:\n%s", got)
+		}
+	})
 	for _, tt := range []struct {
 		name string
 		args []string
@@ -878,18 +983,18 @@ func TestReproCompare(t *testing.T) {
 		{"a script that writes nothing", []string{"-script", "silent.sh"}, 2, []string{"wrote no " + file}},
 		{"no such flag", []string{"-x", "y"}, 2, []string{"scripts/repro-compare.sh [-baseline FILE]"}},
 	} {
-		out, code := run("bash", append([]string{"scripts/repro-compare.sh"}, tt.args...)...)
-		if code != tt.code {
-			t.Errorf("%s: exit code %d, want %d:\n%s", tt.name, code, tt.code, out)
-		}
-		for _, want := range tt.want {
-			if !strings.Contains(out, want) {
-				t.Errorf("%s: no %q in:\n%s", tt.name, want, out)
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			out, code := run("bash", append([]string{"scripts/repro-compare.sh"}, tt.args...)...)
+			if code != tt.code {
+				t.Errorf("exit code %d, want %d:\n%s", code, tt.code, out)
 			}
-		}
-	}
-	if got := read(t, filepath.Join(repo, file)); got != good {
-		t.Errorf("the file of hashes was changed:\n%s", got)
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("no %q in:\n%s", want, out)
+				}
+			}
+		})
 	}
 }
 
