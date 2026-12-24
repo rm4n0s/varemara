@@ -138,7 +138,7 @@ func TestObjects(t *testing.T) {
 // TestMistakes compares the diagnostics of files with mistakes.
 // covers: VR-1193 VR-1194 VR-1198 VR-1200 VR-1201 VR-1203 VR-1212 VR-1214 VR-1220
 func TestMistakes(t *testing.T) {
-	for _, name := range []string{"mistakes.s", "mistakes2.s", "scope.s", "simd_mistakes.s"} {
+	for _, name := range []string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s"} {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -585,7 +585,7 @@ func TestSpec(t *testing.T) {
 // TestSizes checks where a symbol ends.
 // covers: VR-1229
 func TestSizes(t *testing.T) {
-	src := "a: ret\n.local: ret\n.align 4\n.align 16\nb:\n.align 32\nnop\nc: d: .byte 1\n.data\n.byte 2\n.text\n.byte 3\n.align 64\n"
+	src := "a: ret\n.local: ret\n.align 4\n.align 16\nb:\n.align 32\nnop\nc: d: .byte 1\n.data\n.byte 2\n.text\n.byte 3\n.align 64\ne:\n.align 256\n"
 	obj, msgs := assemble(t, "sizes.s", src)
 	if obj == nil {
 		t.Fatal(msgs)
@@ -594,14 +594,180 @@ func TestSizes(t *testing.T) {
 	for _, s := range obj.Symbols {
 		got = append(got, fmt.Sprintf("%s:%d+%d", s.Name, s.Offset, s.Size))
 	}
-	if want := []string{"a:0+2", "b:16+17", "c:33+0", "d:33+2"}; !slices.Equal(got, want) {
+	if want := []string{"a:0+2", "b:16+17", "c:33+0", "d:33+2", "e:64+0"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// TestLimits: a section takes as many bytes as the limit says, and what would
+// make it larger is a mistake. An instruction is written without a question, and
+// the next thing in the section is the mistake.
+func TestLimits(t *testing.T) {
+	text := func(n int) string { return `.ascii "` + strings.Repeat("x", n) + `"` }
+	const tooLarge = "the section .text has more than 1 GB"
+	for _, tt := range []struct {
+		src  string
+		want string // the mistake, with its line and column
+	}{
+		{".zero 64", ""},
+		{".zero 65", "1:1: " + tooLarge},
+		{".zero 18446744073709551615", "1:1: " + tooLarge},
+		{".zero 9223372036854775807", "1:1: " + tooLarge},
+		{".zero 1\n.zero 18446744073709551615", "2:1: " + tooLarge},
+		{".zero 60\n.long 1", ""},
+		{".zero 61\n.long 1", "2:7: " + tooLarge},
+		{text(63), ""}, // a 0 behind it would have its place
+		{text(64), "1:8: " + tooLarge},
+		{".zero 64\nret", ""},
+		{".zero 64\nret\nret", "3:1: " + tooLarge},
+		{".zero 64\nret\n.align 1", "3:1: " + tooLarge},
+		{".zero 63\n.align 4", ""},
+		{".zero 62\nret\nret\n.align 128", "4:1: " + tooLarge},
+		{".bss\n.zero 64", ""},
+		{".bss\n.zero 64\n.zero 1", "3:1: the section .bss has more than 1 GB"},
+	} {
+		set, diags := source.NewSet(), &source.Diagnostics{}
+		obj := assembleWithin(set.Add(&source.File{Name: "x.s", Content: []byte(tt.src + "\n")}), diags, 64)
+		var msgs strings.Builder
+		if err := diags.Print(&msgs, set); err != nil {
+			t.Fatal(err)
+		}
+		got := strings.TrimPrefix(strings.TrimSuffix(msgs.String(), "\n"), "x.s:")
+		if got != tt.want || (obj == nil) != (tt.want != "") {
+			t.Errorf("%q: %q, want %q", tt.src, got, tt.want)
+		}
+	}
+}
+
+// TestTokens: the tokens of pieces of a file, line by line, with what is wrong.
+func TestTokens(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"", "[]"},
+		{"az_AZ.09:", "[name(az_AZ.09) :]"},
+		{"@", "[] illegal character '@'"}, // the neighbours of A, Z, a, z, 0 and 9
+		{"`", "[] illegal character '`'"},
+		{"{", "[] illegal character '{'"},
+		{"^", "[] illegal character '^'"},
+		{";", "[] illegal character ';'"},
+		{"x /", "[name(x)] illegal character '/'"},
+		{"x / /", "[name(x)] illegal character '/'"},
+		{"x /*", "[name(x)] illegal character '/'"},
+		{"x *//", "[name(x) *]"},
+		{"x //", "[name(x)]"},
+		{"x // y /\nz", "[name(x)][name(z)]"},
+		{"x//", "[name(x)]"},
+		{"\r\t x \r\n", "[name(x)][]"},
+		{"$ 1 \"\n2", "[] illegal character '$'[int(2)]"},
+		{"0x1F 0b11 0o17 1_000", "[int(31) int(3) int(15) int(1000)]"},
+		{"18446744073709551615 0", "[int(18446744073709551615) int(0)]"},
+		{"18446744073709551616", "[] the number 18446744073709551616 does not fit in 64 bits"},
+		{"0x", "[] invalid number 0x"},
+		{"+-*,[]", "[+ - * , [ ]]"},
+		{`"a\"b" "\\" ""`, `[string(a"b) string(\) string()]`},
+		{`"a`, `[] string literal not terminated`},
+		{`"a\`, `[] string literal not terminated`},
+		{"\"a\\\nx", "[] string literal not terminated[name(x)]"},
+		{`"\"`, `[] string literal not terminated`},
+	} {
+		set, diags := source.NewSet(), &source.Diagnostics{}
+		l := &lexer{file: set.Add(&source.File{Name: "x.s", Content: []byte(tt.src)}), src: []byte(tt.src), diags: diags}
+		var got strings.Builder
+		for {
+			before := diags.Len()
+			toks, ok := l.line()
+			if toks == nil {
+				if !ok {
+					t.Errorf("%q: no line, and a mistake", tt.src)
+				}
+				break
+			}
+			var parts []string
+			for i, x := range toks {
+				switch last := i == len(toks)-1; {
+				case last != (x.kind == tokEOL):
+					t.Errorf("%q: the end of the line is token %d of %d", tt.src, i, len(toks))
+				case x.kind == tokName:
+					parts = append(parts, "name("+x.text+")")
+				case x.kind == tokInt:
+					parts = append(parts, fmt.Sprintf("int(%d)", x.num))
+				case x.kind == tokString:
+					parts = append(parts, "string("+x.text+")")
+				case !last:
+					parts = append(parts, x.text)
+				}
+			}
+			got.WriteString("[" + strings.Join(parts, " ") + "]")
+			if ok != (diags.Len() == before) {
+				t.Errorf("%q: the line is right: %t, with %d mistakes", tt.src, ok, diags.Len()-before)
+			}
+			if !ok {
+				var msgs strings.Builder
+				if err := diags.Print(&msgs, set); err != nil {
+					t.Fatal(err)
+				}
+				lines := strings.Split(strings.TrimSpace(msgs.String()), "\n")
+				_, msg, _ := strings.Cut(lines[len(lines)-1], ": ")
+				got.WriteString(" " + msg)
+			}
+		}
+		if got.String() != tt.want {
+			t.Errorf("%q gives %s, want %s", tt.src, got.String(), tt.want)
+		}
+	}
+}
+
+// TestNumbers: the numbers in addresses and in far jumps at their limits, in code
+// of 64 and of 32 bits, and what a .code32 is in force for.
+func TestNumbers(t *testing.T) {
+	const (
+		displacement = "the displacement does not fit in 32 bits with a sign"
+		distance     = "the distance does not fit in 32 bits with a sign"
+	)
+	for _, tt := range []struct {
+		src  string
+		want string // the bytes of .text, or the mistake with its line and column
+	}{
+		{"mov eax, [rbx + 0x7fffffff]", "8b 83 ff ff ff 7f"},
+		{"mov eax, [rbx + 0x80000000]", "1:17: " + displacement},
+		{"mov eax, [rbx - 0x80000000]", "8b 83 00 00 00 80"},
+		{"mov eax, [rbx - 0x80000001]", "1:17: " + displacement},
+		{"mov eax, [rbx + 0xffffffff80000000]", "8b 83 00 00 00 80"},
+		{"mov eax, [rbx + 0xffffffff7fffffff]", "1:17: " + displacement},
+		{"mov eax, [rbx - 1 + 0x80000000]", "8b 83 ff ff ff 7f"},
+		{"mov eax, [rbx - 2 + 0x8000000000000001]", "1:21: " + displacement},
+		{"x: mov eax, [rel x + 0x7fffffff]", "8b 05 f9 ff ff 7f"},
+		{"x: mov eax, [rel x + 0x80000000]", "1:22: " + distance},
+		{"x: mov eax, [rel x - 0x80000001]", "1:22: " + distance},
+		{".code32\nmov eax, [ebx + 0xffffffff]", "8b 43 ff"},
+		{".code32\nmov eax, [ebx + 0x100000000]", "2:17: " + displacement},
+		{".code32\nmov eax, [ebx - 0x80000000]", "8b 83 00 00 00 80"},
+		{".code32\nmov eax, [ebx - 0x80000001]", "2:17: " + displacement},
+		{".code32\n.align 4\n.byte 1\nmov eax, [ebx]", "01 8b 03"},
+		{".code32\nmov eax, [.x]", "2:11: the local label .x has no ordinary label before it"},
+		{"mov eax, [rel .x]", "1:15: the local label .x has no ordinary label before it"},
+		{".code32\nx: jmp 65535:x", "ea 00 00 00 00 ff ff"},
+		{".code32\nx: jmp 65536:x", "2:8: the number of a segment is from 0 to 65535"},
+		{`mov eax, dword "["`, "1:16: unexpected string, expected [ after dword"},
+		{"mov eax, dword ]", "1:16: unexpected ], expected [ after dword"},
+	} {
+		obj, msgs := assemble(t, "x.s", tt.src+"\n")
+		got := strings.TrimPrefix(strings.TrimSuffix(msgs, "\n"), "x.s:")
+		if obj != nil {
+			got = fmt.Sprintf("% x", obj.Sections[0].Data)
+		}
+		if got != tt.want {
+			t.Errorf("%q: %s, want %s", tt.src, got, tt.want)
+		}
+	}
+	// A section of one byte is there without a name in it, and an empty one is not.
+	if obj, msgs := assemble(t, "x.s", ".data\n.byte 7\n.rodata\n"); obj == nil || len(obj.Sections) != 1 || obj.Sections[0].Name != ".data" {
+		t.Errorf("one byte in .data: %+v %s", obj, msgs)
 	}
 }
 
 // FuzzAssemble looks for a file that makes the assembler panic.
 func FuzzAssemble(f *testing.F) {
-	for _, name := range append([]string{"mistakes.s", "mistakes2.s", "scope.s", "simd_mistakes.s"}, good...) {
+	for _, name := range append([]string{"mistakes.s", "mistakes2.s", "mistakes3.s", "scope.s", "simd_mistakes.s"}, good...) {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			f.Fatal(err)

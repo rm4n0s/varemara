@@ -1,0 +1,264 @@
+Step 29.5: rewrite rules
+========================
+
+1. The rules with their proofs. TestEveryValue works out both sides, TestSolver asks z3
+   (Z3 version 5.3.2 - 64 bit), TestSolverSays asks it about rules that are wrong:
+
+   --- PASS: TestEveryValue
+       --- PASS: TestEveryValue/address-of-place
+       --- PASS: TestEveryValue/if-same
+       --- PASS: TestEveryValue/place-of-address
+       --- PASS: TestEveryValue/if-twice
+       --- PASS: TestEveryValue/if-or
+       --- PASS: TestEveryValue/if-and
+       --- PASS: TestEveryValue/if-not
+       --- PASS: TestEveryValue/if-true
+       --- PASS: TestEveryValue/if-false
+       --- PASS: TestEveryValue/equal-too-exact
+       --- PASS: TestEveryValue/not-not
+       --- PASS: TestEveryValue/ones-by-compare
+       --- PASS: TestEveryValue/zero-by-xor
+       --- PASS: TestEveryValue/assign-itself
+       --- PASS: TestEveryValue/shift-right-signs
+       --- PASS: TestEveryValue/shift-right-all
+       --- PASS: TestEveryValue/divide-power-of-two
+       --- PASS: TestEveryValue/shift-left-zero
+       --- PASS: TestEveryValue/shift-right-plain
+       --- PASS: TestEveryValue/shift-right-zero
+       --- PASS: TestEveryValue/multiply-power-of-two
+       --- PASS: TestEveryValue/shift-left-all
+       --- PASS: TestEveryValue/shift-left-plain
+       --- PASS: TestEveryValue/remainder-plain
+       --- PASS: TestEveryValue/subtract-zero
+       --- PASS: TestEveryValue/equal-beyond-limits
+       --- PASS: TestEveryValue/divide-plain
+       --- PASS: TestEveryValue/remainder-power-of-two
+       --- PASS: TestEveryValue/address-not-nil
+       --- PASS: TestEveryValue/fold-subtract
+       --- PASS: TestEveryValue/compare-itself
+       --- PASS: TestEveryValue/compare-zero
+       --- PASS: TestEveryValue/compare-mirrored
+       --- PASS: TestEveryValue/fold-convert
+       --- PASS: TestEveryValue/not-compare
+       --- PASS: TestEveryValue/fold-compare
+       --- PASS: TestEveryValue/order-beyond-limits
+       --- PASS: TestEveryValue/offset-of-nothing
+       --- PASS: TestEveryValue/offset-zero
+       --- PASS: TestEveryValue/if-compare
+       --- PASS: TestEveryValue/fold-offset
+   --- PASS: TestFiles
+   --- PASS: TestSolver
+       --- PASS: TestSolver/address-of-place
+       --- PASS: TestSolver/zero-by-xor
+       --- PASS: TestSolver/place-of-address
+       --- PASS: TestSolver/address-not-nil
+       --- PASS: TestSolver/ones-by-compare
+       --- PASS: TestSolver/offset-zero
+       --- PASS: TestSolver/divide-plain
+       --- PASS: TestSolver/remainder-plain
+       --- PASS: TestSolver/assign-itself
+       --- PASS: TestSolver/offset-of-nothing
+       --- PASS: TestSolver/shift-left-all
+       --- PASS: TestSolver/fold-offset
+       --- PASS: TestSolver/shift-left-plain
+       --- PASS: TestSolver/shift-right-zero
+       --- PASS: TestSolver/shift-right-plain
+       --- PASS: TestSolver/shift-left-zero
+       --- PASS: TestSolver/shift-right-signs
+       --- PASS: TestSolver/subtract-zero
+       --- PASS: TestSolver/shift-right-all
+       --- PASS: TestSolver/fold-subtract
+       --- PASS: TestSolver/not-compare
+       --- PASS: TestSolver/fold-compare
+       --- PASS: TestSolver/if-compare
+       --- PASS: TestSolver/equal-beyond-limits
+       --- PASS: TestSolver/compare-itself
+       --- PASS: TestSolver/compare-zero
+       --- PASS: TestSolver/compare-mirrored
+       --- PASS: TestSolver/fold-convert
+       --- PASS: TestSolver/remainder-power-of-two
+       --- PASS: TestSolver/divide-power-of-two
+       --- PASS: TestSolver/order-beyond-limits
+       --- PASS: TestSolver/equal-too-exact
+       --- PASS: TestSolver/multiply-power-of-two
+   --- PASS: TestSolverSays
+       --- PASS: TestSolverSays/a_division_by_-1
+       --- PASS: TestSolverSays/a_shift_by_the_width
+       --- PASS: TestSolverSays/a_signed_quotient
+       --- PASS: TestSolverSays/an_opposite_of_floats
+       --- PASS: TestSolverSays/values_left_out
+   --- PASS: TestEveryRuleHasItsProof
+   --- PASS: TestApply
+       --- PASS: TestApply/times_8
+       --- PASS: TestApply/times_1
+       --- PASS: TestApply/times_6
+       --- PASS: TestApply/times_0
+       --- PASS: TestApply/times_the_least_int8
+       --- PASS: TestApply/by_16
+       --- PASS: TestApply/an_int8_by_16
+       --- PASS: TestApply/rest_of_16
+       --- PASS: TestApply/by_-1
+       --- PASS: TestApply/by_255
+       --- PASS: TestApply/3_==_0
+       --- PASS: TestApply/-1_<_0
+       --- PASS: TestApply/uint8_<_256
+       --- PASS: TestApply/uint8_<_255
+       --- PASS: TestApply/int8_!=_128
+       --- PASS: TestApply/float32_==_0.1
+       --- PASS: TestApply/float32_==_0.5
+       --- PASS: TestApply/not_of_two_uint8
+       --- PASS: TestApply/not_of_two_floats
+   --- PASS: TestLog2
+   ok  	github.com/rm4n0s/varemara/internal/rewrite
+
+2. How many questions z3 answers for each file, and its answers:
+
+   address-not-nil               2 unsat 
+   address-of-place              1 unsat 
+   assign-itself                 8 unsat 
+   compare-itself                50 unsat 
+   compare-mirrored              62 unsat 
+   compare-zero                  50 unsat 
+   divide-plain                  4 unsat 
+   divide-power-of-two           124 unsat 
+   equal-beyond-limits           36 unsat 
+   equal-too-exact               2 unsat 
+   fold-compare                  48 unsat 
+   fold-convert                  64 unsat 
+   fold-offset                   1 unsat 
+   fold-subtract                 8 unsat 
+   if-compare                    62 unsat 
+   multiply-power-of-two         248 unsat 
+   not-compare                   50 unsat 
+   offset-of-nothing             1 unsat 
+   offset-zero                   1 unsat 
+   ones-by-compare               1 unsat 
+   order-beyond-limits           104 unsat 
+   place-of-address              1 unsat 
+   remainder-plain               4 unsat 
+   remainder-power-of-two        124 unsat 
+   shift-left-all                8 unsat 
+   shift-left-plain              8 unsat 
+   shift-left-zero               8 unsat 
+   shift-right-all               4 unsat 
+   shift-right-plain             8 unsat 
+   shift-right-signs             4 unsat 
+   shift-right-zero              8 unsat 
+   subtract-zero                 8 unsat 
+   zero-by-xor                   1 unsat 
+
+3. The file of one rule:
+
+   ; shift-right-signs: x >> c
+   ;   becomes x plain>> d
+   ;   when (c >= bits) & (d == (bits - 1))
+   ; Written by internal/rewrite. Each question is whether the two sides differ for
+   ; some value, or the right one has none; each answer must be "unsat".
+   
+   ; T is int8
+   (declare-const x (_ BitVec 8))
+   (declare-const c (_ BitVec 64))
+   (declare-const d (_ BitVec 64))
+   (assert (and (bvuge c (_ bv8 64)) (= d (bvsub (_ bv8 64) (_ bv1 64)))))
+   (assert (or (not (= (ite (bvult c (_ bv8 64)) (bvashr x ((_ extract 7 0) c)) (bvashr x (_ bv7 8))) (bvashr x ((_ extract 7 0) d)))) (not (bvult d (_ bv8 64)))))
+   (check-sat)
+   (reset)
+   
+   ; T is int16
+   (declare-const x (_ BitVec 16))
+   (declare-const c (_ BitVec 64))
+   (declare-const d (_ BitVec 64))
+   (assert (and (bvuge c (_ bv16 64)) (= d (bvsub (_ bv16 64) (_ bv1 64)))))
+   (assert (or (not (= (ite (bvult c (_ bv16 64)) (bvashr x ((_ extract 15 0) c)) (bvashr x (_ bv15 16))) (bvashr x ((_ extract 15 0) d)))) (not (bvult d (_ bv16 64)))))
+   (check-sat)
+   (reset)
+   
+
+4. A machine without z3 (the test runs without a PATH):
+
+       z3 is not installed: these rules are not proved on this machine: fold-compare, fold-convert, fold-subtract, fold-offset, subtract-zero, offset-zero, offset-of-nothing, shift-left-zero, shift-right-zero, assign-itself, multiply-power-of-two, divide-power-of-two, remainder-power-of-two, divide-plain, remainder-plain, shift-left-plain, shift-right-plain, shift-left-all, shift-right-all, shift-right-signs, compare-zero, compare-mirrored, compare-itself, order-beyond-limits, equal-beyond-limits, equal-too-exact, address-not-nil, not-compare, if-compare, place-of-address, address-of-place, zero-by-xor, ones-by-compare
+   --- SKIP: TestSolver
+
+5. One program with every rule: each is used by a backend, none in the checked mode or with a
+   table that is off, and the program prints the same:
+
+   --- PASS: TestRules
+       --- PASS: TestRules/native
+       --- PASS: TestRules/native_without_rules
+       --- PASS: TestRules/native,_checked
+       --- PASS: TestRules/strict_C
+       --- PASS: TestRules/C_without_rules
+       --- PASS: TestRules/C,_checked
+   ok  	github.com/rm4n0s/varemara/internal/build
+
+6. The shapes of the checked mode with constants in place of variables:
+
+   ./internal/native/amd64: functions with a constant that pass: 1006
+   ./internal/native/amd64: that fail: 0
+   ./internal/cgen: functions with a constant that pass: 925
+   ./internal/cgen: that fail: 0
+
+7. The two mistakes that the reading found, with the compiler of step 29.4 and with this one:
+
+   $ varemara run testdata/run/29.5-panic-constant-string   # before
+   el o he ell
+   0 0 0
+   7
+   exit code 0
+   $ varemara run testdata/run/29.5-panic-constant-string   # now
+   el o he ell
+   0 0 0
+   panic: slice bounds out of range [2:9] with length 5
+   route: main->part
+   exit code 2
+   $ varemara run testdata/run/29.5-far   # before
+   exit code 139
+   $ varemara run testdata/run/29.5-far   # now
+   6
+   8 8 0
+   42 1 6
+   10 0
+   321225472 8
+   exit code 0
+
+8. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== le: a shift by the width itself is plain
+   exit 1: --- FAIL: TestEveryValue (0.00s) | rewrite_test.go:88: shift-left-plain, T is uint8: x << c is {t:{Kind:1 Bits:8} bits:0}, and x plain<< c is {t:{Kind:1 Bits:8} bits:0} (false), for {v:{T:{Kind:1 Bits:8} From:{Kind:0 Bi
+== signed: a quotient by a power of two is a shift with a sign too
+   exit 1: --- FAIL: TestEveryValue (0.00s) | rewrite_test.go:88: divide-power-of-two, T is int8: x / c is {t:{Kind:2 Bits:8} bits:1}, and x plain>> d is {t:{Kind:2 Bits:8} bits:255} (true), for {v:{T:{Kind:2 Bits:8} From:{Kind:0 
+== nan: a float is equal to itself
+   exit 1: --- FAIL: TestEveryValue (0.00s) | rewrite_test.go:88: compare-itself, T is float32, ~ is ==: x ~ x is {t:{Kind:3 Bits:1} bits:0}, and d is {t:{Kind:3 Bits:1} bits:1} (true), for {v:{T:{Kind:4 Bits:32} From:{Kind:0 Bits
+== limit: one limit decides an order
+   exit 1: --- FAIL: TestEveryValue (0.00s) | rewrite_test.go:88: order-beyond-limits, T is uint8, From is uint8, ~ is <: T(x) ~ c is {t:{Kind:3 Bits:1} bits:0}, and d is {t:{Kind:3 Bits:1} bits:1} (true), for {v:{T:{Kind:1 Bits:8
+== minus1: the divisor -1 is plain, seen by its file
+   exit 1: --- FAIL: TestFiles (0.01s) | rewrite_test.go:153: smt/divide-plain.smt2 is not what the rule writes (go test ./internal/rewrite -update): <nil>
+== derive: the function that works out a shift is wrong
+   exit 1: --- FAIL: TestEveryValue (0.00s) | rewrite_test.go:106: T is uint8: the rule applies to no value | rewrite_test.go:106: T is uint16: the rule applies to no value
+== file: a file for the solver lacks a condition
+   exit 1: --- FAIL: TestSolver (0.00s) | rewrite_test.go:204: question 3: sat
+== heading: a rule has another name in the document
+   exit 1: --- FAIL: TestEveryRuleHasItsProof (0.00s) | rewrite_test.go:257: REWRITES.md has no heading if-same | rewrite_test.go:283: REWRITES.md has a rule if-equal, which the table has not
+== text: the document has another condition
+   exit 1: --- FAIL: TestEveryRuleHasItsProof (0.00s) | rewrite_test.go:269: REWRITES.md does not have this under shift-right-all:
+== checked: the checked C is made plain by the rules of strict C
+   exit 1: --- FAIL: TestShapesOfConstants (0.71s) | shapes_test.go:28: the checked mode uses the rule address-of-place | shapes_test.go:28: the checked mode uses the rule address-of-place
+== off: a place of the native backend does not ask
+   exit 1: --- FAIL: TestRules (10.30s) | rules_test.go:104: no backend uses these rules: if-not
+== shift: the shift of a quotient is one too far
+   exit 1: --- FAIL: TestRules (5.65s) | rules_test.go:86: the program prints
+== jump: the jump of an or is the one of an and
+   exit 1: --- FAIL: TestRules (5.83s) | rules_test.go:86: the program prints
+== signs: a shift of vectors leaves no copy of the sign
+   exit 1: --- FAIL: TestRules (5.61s) | rules_test.go:86: the program prints
+== lower: the lowering does not ask for a divisor
+   exit 1: --- FAIL: TestRules (0.00s) | rules_test.go:47: without the rules there is no "if (3 == 0) {":
+== native-0: the checked mode puts a 0 into rax by xor
+   exit 1: --- FAIL: TestShapesOfConstants (0.14s) | shapes_test.go:128: line 86 of the document: the checked mode writes something else for the constant: | shapes_test.go:128: line 114 of the document: the checked mode writes som
+== c-0: the checked C adds no 0
+   exit 1: --- FAIL: TestShapesOfConstants (0.95s) | shapes_test.go:134: line 947 of the document: the checked mode writes something else for the constant: | shapes_test.go:134: line 1067 of the document: the checked mode writes s
+== string: the bounds of a constant string are not compared
+   exit 1: --- FAIL: TestRun (1.70s) | runprog.go:530: standard error output: no line "panic: slice bounds out of range [2:9] with length 5" in
+== far: a distance of three gigabytes is near
+   exit 1: --- FAIL: TestRun (5.35s)

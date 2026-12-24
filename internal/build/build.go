@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/obj"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
 )
@@ -52,32 +53,34 @@ func (o *Options) ChooseBackend() string {
 
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
-	Dir           string       // the directory of the package main, or one source file; "." when empty
-	Output        string       // where the program is written; required
-	CC            string       // the C compiler; see FindCC
-	Release       bool         // -release: the optimizer of the C compiler
-	Sanitize      bool         // -sanitize: the address and undefined-behaviour sanitizers
-	Threads       bool         // -sanitize-threads: the thread sanitizer, in place of the other two
-	Keep          string       // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
-	Backend       string       // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
-	Target        string       // -target: "<os>/<cpu>", or "" for the machine of the compiler
-	Entry         string       // -entry: the symbol that a freestanding program starts at; it is then an executable
-	Base          uint64       // -base: its address in memory, with Entry; 0 is obj.DefaultBase
-	NoBoundsCheck bool         // -no-bounds-check
-	NoSIMD        bool         // -no-simd: every operation on a vector as a loop over its elements (SPEC §5.4)
-	CPU           cpu.Features // -cpu: what the program may assume of the processor besides what all of its target have (SPEC §5.4)
-	NoFate        bool         // -no-fate: the program is built without its grow statements (SPEC §10.4)
-	StrictC       bool         // -strict-c: the C backend writes the C of the rules SC-1 to SC-12 (SPEC §22.11)
-	Debug         bool         // -debug: the program has what a debugger reads (SPEC §25.5): the lines, the functions and the frames, natively; the C compiler's -g through C
-	Library       bool         // Dir is the import path of a program of the standard library inside the compiler
-	Test          bool         // the program of "varemara test": the package of Dir with its tests (LoadTest)
-	MemSites      bool         // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
-	Counters      bool         // -cover: the program has the counters of statements (SPEC §22.3, §25.4, lower.Options.CoverFiles): the package under test of a test, otherwise the packages that are not the library's, and those of CoverPkgs; -fuzz of "test" sets it too
-	CoverPkgs     []string     // -coverpkg: the import paths of more packages that get counters with Counters, those of the library too
-	CoverMode     string       // -covermode: what Counters counts, "statement" (or ""), "decision" or "mcdc"
-	Cache         string       // the directory of the cache (UserCache, LocalCache), or "" to build without one
-	Timings       *Timings     // measures the stages (-timings), or nil
-	Loader        Config       // where the packages come from
+	Dir           string        // the directory of the package main, or one source file; "." when empty
+	Output        string        // where the program is written; required
+	CC            string        // the C compiler; see FindCC
+	Release       bool          // -release: the optimizer of the C compiler
+	Sanitize      bool          // -sanitize: the address and undefined-behaviour sanitizers
+	Threads       bool          // -sanitize-threads: the thread sanitizer, in place of the other two
+	Keep          string        // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
+	Backend       string        // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
+	Target        string        // -target: "<os>/<cpu>", or "" for the machine of the compiler
+	Entry         string        // -entry: the symbol that a freestanding program starts at; it is then an executable
+	Base          uint64        // -base: its address in memory, with Entry; 0 is obj.DefaultBase
+	NoBoundsCheck bool          // -no-bounds-check
+	NoSIMD        bool          // -no-simd: every operation on a vector as a loop over its elements (SPEC §5.4)
+	CPU           cpu.Features  // -cpu: what the program may assume of the processor besides what all of its target have (SPEC §5.4)
+	NoFate        bool          // -no-fate: the program is built without its grow statements (SPEC §10.4)
+	StrictC       bool          // -strict-c: the C backend writes the C of the rules SC-1 to SC-12 (SPEC §22.11)
+	Checked       bool          // -checked: the checked mode (SPEC §22.4), which decides about NoSIMD, StrictC, Debug and Cache itself
+	Debug         bool          // -debug: the program has what a debugger reads (SPEC §25.5): the lines, the functions and the frames, natively; the C compiler's -g through C
+	Library       bool          // Dir is the import path of a program of the standard library inside the compiler
+	Test          bool          // the program of "varemara test": the package of Dir with its tests (LoadTest)
+	MemSites      bool          // with Test, and -mem-history N above 0: every memory operation of the program carries its source position (SPEC §27.2, lower.Options.Sites)
+	Counters      bool          // -cover: the program has the counters of statements (SPEC §22.3, §25.4, lower.Options.CoverFiles): the package under test of a test, otherwise the packages that are not the library's, and those of CoverPkgs; -fuzz of "test" sets it too
+	CoverPkgs     []string      // -coverpkg: the import paths of more packages that get counters with Counters, those of the library too
+	CoverMode     string        // -covermode: what Counters counts, "statement" (or ""), "decision" or "mcdc"
+	Cache         string        // the directory of the cache (UserCache, LocalCache), or "" to build without one
+	Rules         rewrite.Table // the rewrite rules (SPEC §22.6), which the backends do not use with Checked; for the tests
+	Timings       *Timings      // measures the stages (-timings), or nil
+	Loader        Config        // where the packages come from
 }
 
 // A Result is what Build made of a program.
@@ -115,6 +118,7 @@ func Build(opts Options) (*Result, error) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
 	opts.Backend = opts.ChooseBackend()
+	opts.checkedOptions()
 	isNative := opts.Backend == BackendNative
 	if isNative && opts.Target != TargetFreestanding {
 		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
@@ -190,7 +194,7 @@ func Build(opts Options) (*Result, error) {
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
-	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
+	lowerOpts := lower.Options{Rules: opts.Rules, NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
@@ -231,6 +235,12 @@ func Build(opts Options) (*Result, error) {
 	if res.Diags.Len() > 0 {
 		return res, nil
 	}
+	positions := res.Set
+	if opts.Checked {
+		if prog, positions, err = throughFile(opts, prog, res.Set); err != nil {
+			return res, err
+		}
+	}
 	if freestanding && isNative {
 		return res, buildFreestanding(opts, pkgs, prog, res)
 	}
@@ -256,7 +266,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnitDebug(prog, opts.CPU, nil, debugOf(opts, pkgs, res.Set)); err != nil {
+		if unit, err = native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set)}); err != nil {
 			return res, err
 		}
 		opts.Timings.start(StageWrite)
@@ -265,7 +275,7 @@ func Build(opts Options) (*Result, error) {
 	}
 	mode := opts.mode()
 	apart := mode == ModeRelease && hasCrypto(prog)
-	written := cgen.Options{Set: res.Set, CPU: opts.CPU.All(), StrictC: opts.StrictC, Sanitizer: sanitizerOf[mode]}
+	written := cgen.Options{Set: positions, CPU: opts.CPU.All(), StrictC: opts.StrictC, Checked: opts.Checked, Rules: opts.Rules, Sanitizer: sanitizerOf[mode]}
 	srcs, err := writeParts(work, prog, unit, apart, written)
 	if err != nil {
 		return res, err
@@ -325,7 +335,7 @@ func Build(opts Options) (*Result, error) {
 	// What the native backend wrote has its own debug information; the C of
 	// the program beside it is the glue that the compiler wrote, which has
 	// none, and the files of the packages, which are compiled one by one.
-	flags := ccFlags(cc, mode, opts.Debug && !isNative, opts.StrictC)
+	flags := opts.ccFlags(cc, mode, opts.Debug && !isNative)
 	if opts.Debug && !isNative {
 		flags = append(flags, debugPaths(work)...)
 	}

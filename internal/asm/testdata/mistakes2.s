@@ -78,3 +78,5 @@ main:
 .code64
 	mov eax, [ebx]
 	mov eax, [main]
+	frob [
+	mov rax, [rel main +

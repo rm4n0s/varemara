@@ -1,6 +1,9 @@
 package dwarf
 
-import "slices"
+import (
+	"cmp"
+	"slices"
+)
 
 // A Var is a parameter or a variable of a function that the source declared.
 type Var struct {
@@ -45,10 +48,10 @@ func blocksOf(vars []Var) []*block {
 		}
 	}
 	slices.SortStableFunc(ranged, func(a, b Var) int {
-		if c := cmpU64(a.Low, b.Low); c != 0 {
+		if c := cmp.Compare(a.Low, b.Low); c != 0 {
 			return c
 		}
-		return cmpU64(b.High, a.High)
+		return cmp.Compare(b.High, a.High)
 	})
 	var roots []*block
 	var stack []*block

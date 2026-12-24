@@ -1,0 +1,110 @@
+crypto:
+55	push rbp
+4989e3	mov r11, rsp
+4889e5	mov rbp, rsp
+4883e5e0	and rbp, -0x20
+488da5a0ffffff	lea rsp, [rbp - 0x60]
+4c895df8	mov qword ptr [rbp - 0x8], r11
+48897df0	mov qword ptr [rbp - 0x10], rdi
+c4410057ff	vxorps xmm15, xmm15, xmm15
+c578117dc0	vmovups xmmword ptr [rbp - 0x40], xmm15
+c578117dd0	vmovups xmmword ptr [rbp - 0x30], xmm15
+c578117de0	vmovups xmmword ptr [rbp - 0x20], xmm15
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e279dcc2	vaesenc xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e279ddc2	vaesenclast xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e279dec2	vaesdec xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e279dfc2	vaesdeclast xmm0, xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f38c8c2	sha1nexte xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f38c9c2	sha1msg1 xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f38cac2	sha1msg2 xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f38ccc2	sha256msg1 xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f38cdc2	sha256msg2 xmm0, xmm2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e37944c200	vpclmulqdq xmm0, xmm0, xmm2, 0x0
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f3accc200	sha1rnds4 xmm0, xmm2, 0x0
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e37944c201	vpclmulqdq xmm0, xmm0, xmm2, 0x1
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f3accc201	sha1rnds4 xmm0, xmm2, 0x1
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e37944c210	vpclmulqdq xmm0, xmm0, xmm2, 0x10
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f3accc202	sha1rnds4 xmm0, xmm2, 0x2
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c4e37944c211	vpclmulqdq xmm0, xmm0, xmm2, 0x11
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f3accc203	sha1rnds4 xmm0, xmm2, 0x3
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f81065c0	vmovups xmm4, xmmword ptr [rbp - 0x40]
+c5f877	vzeroupper
+0f28f0	movaps xmm6, xmm0
+0f28c4	movaps xmm0, xmm4
+0f38cbf2	sha256rnds2 xmm6, xmm2, xmm0
+0f28c6	movaps xmm0, xmm6
+c5f81145e0	vmovups xmmword ptr [rbp - 0x20], xmm0
+c5f81045e0	vmovups xmm0, xmmword ptr [rbp - 0x20]
+c5f81055d0	vmovups xmm2, xmmword ptr [rbp - 0x30]
+c5f877	vzeroupper
+0f38c9c2	sha1msg1 xmm0, xmm2
+c5f81055c0	vmovups xmm2, xmmword ptr [rbp - 0x40]
+c5f828ca	vmovaps xmm1, xmm2
+c4e37d38c101	vinserti128 ymm0, ymm0, xmm1, 0x1
+c5fc1145a0	vmovups ymmword ptr [rbp - 0x60], ymm0
+c5f877	vzeroupper
+488b65f8	mov rsp, qword ptr [rbp - 0x8]
+5d	pop rbp
+c3	ret

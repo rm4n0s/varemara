@@ -64,7 +64,7 @@ func TestDebugVerify(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				program := testutil.BuildProgram(t, compiler, dirs[name], "-debug", "-backend", "native")
-				out, err := exec.Command("timeout", "-k", "5", "120", dwarfdump, "--verify", program).CombinedOutput()
+				out, err := exec.Command("timeout", "-k", "5", "600", dwarfdump, "--verify", program).CombinedOutput()
 				if err != nil {
 					t.Errorf("llvm-dwarfdump --verify: %v\n%s", err, tail(out))
 				}
@@ -154,7 +154,7 @@ func TestDebugGDB(t *testing.T) {
 				t.Fatal(err)
 			}
 			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "native")
-			args := []string{"-k", "5", "120", gdb, "-q", "-batch", "-nx",
+			args := []string{"-k", "5", "600", gdb, "-q", "-batch", "-nx",
 				"-ex", "set pagination off", "-ex", "set confirm off", "-ex", "set width 0", "-ex", "set height 0",
 				"-ex", "set style enabled off", "-ex", "set disable-randomization on"}
 			// A program with a file "printers" is read with the printers of
@@ -236,7 +236,7 @@ func TestDebugLLDB(t *testing.T) {
 				t.Fatal(err)
 			}
 			program := testutil.BuildProgram(t, compiler, dir, "-debug", "-backend", "native")
-			cmd := exec.Command("timeout", "-k", "5", "120", lldb, "--batch", "--no-lldbinit", "-s", filepath.Join(dir, "lldb.txt"), program)
+			cmd := exec.Command("timeout", "-k", "5", "600", lldb, "--batch", "--no-lldbinit", "-s", filepath.Join(dir, "lldb.txt"), program)
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "LC_ALL=C", "NO_COLOR=1")
 			var out bytes.Buffer

@@ -1,0 +1,106 @@
+line 0 10 start false cold false
+line f 10 start true cold false
+line 11 100 start false cold false
+line 33 110 start true cold false
+line 3f 120 start false cold false
+line 49 130 start false cold false
+line 51 140 start false cold false
+line 59 145 start false cold false
+line 6b 180 start false cold false
+line 73 185 start false cold false
+line 75 146 start false cold true
+line 85 100 start false cold false
+line a7 110 start true cold false
+line b3 120 start false cold false
+line bd 130 start false cold false
+line c5 140 start false cold false
+line cd 145 start false cold false
+line df 180 start false cold false
+line e7 185 start false cold false
+line e9 146 start false cold true
+line f9 200 start false cold false
+line 137 210 start true cold false
+line 15d 220 start false cold false
+line 178 100 start false cold false
+line 19a 110 start true cold false
+line 1a6 120 start false cold false
+line 1b0 130 start false cold false
+line 1b8 140 start false cold false
+line 1c0 145 start false cold false
+line 1d2 180 start false cold false
+line 1da 185 start false cold false
+line 1dc 146 start false cold true
+line 1ec 300 start false cold false
+line 1fb 310 start true cold false
+line 203 320 start false cold false
+line 20b 340 start false cold false
+line 213 330 start false cold false
+line 21b 345 start false cold false
+line 223 350 start false cold false
+line 223 360 start false cold false
+frame 0 0
+frame 1 1
+frame 4 2
+frame 10 0
+frame 11 2
+frame 11 0
+frame 12 1
+frame 15 2
+frame 74 0
+frame 75 2
+frame 85 0
+frame 86 1
+frame 89 2
+frame e8 0
+frame e9 2
+frame f9 0
+frame fa 1
+frame 10b 3
+frame 10f 4
+frame 169 1
+frame 16a 0
+frame 16b 4
+frame 16b 0
+frame 16c 1
+frame 16f 2
+frame 177 0
+frame 178 2
+frame 178 0
+frame 179 1
+frame 17c 2
+frame 1db 0
+frame 1dc 2
+frame 1ec 0
+frame 1ed 1
+frame 1f0 2
+frame 22c 0
+frame 22d 2
+variable p2 -16 indirect false wide false from 0 to 0
+variable p3 -17 indirect false wide false from 0 to 0
+variable p4 -32 indirect true wide false from 0 to 0
+variable l1 -40 indirect false wide false from 33 to 75
+variable l2 -48 indirect false wide false from 49 to 6b
+variable l4 -64 indirect false wide false from 6b to 75
+variable p2 -16 indirect false wide false from 0 to 0
+variable p3 -17 indirect false wide false from 0 to 0
+variable p4 -32 indirect true wide false from 0 to 0
+variable l1 -40 indirect false wide false from a7 to e9
+variable l2 -48 indirect false wide false from bd to df
+variable l4 -64 indirect false wide false from df to e9
+variable p2 -24 indirect true wide true from 0 to 0
+variable p3 -32 indirect false wide true from 0 to 0
+variable p4 -40 indirect false wide true from 0 to 0
+variable p5 -48 indirect false wide true from 0 to 0
+variable p6 -56 indirect false wide true from 0 to 0
+variable p7 -64 indirect false wide true from 0 to 0
+variable p8 -72 indirect false wide true from 0 to 0
+variable l1 -128 indirect false wide true from 137 to 16b
+variable p2 -16 indirect false wide false from 0 to 0
+variable p3 -17 indirect false wide false from 0 to 0
+variable p4 -32 indirect true wide false from 0 to 0
+variable l1 -40 indirect false wide false from 19a to 1dc
+variable l2 -48 indirect false wide false from 1b0 to 1d2
+variable l4 -64 indirect false wide false from 1d2 to 1dc
+variable l1 -16 indirect false wide false from 1ec to 20b
+variable l2 -24 indirect false wide false from 1fb to 203
+variable l3 -32 indirect false wide false from 213 to 21b

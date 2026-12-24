@@ -2,36 +2,11 @@ package amd64
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/rm4n0s/errors"
 )
-
-// mem32 returns an operand in memory as 32-bit code has it.
-func mem32(m Mem) string {
-	var parts []string
-	if m.Sym >= 0 {
-		parts = append(parts, Sym(m.Sym).String())
-	}
-	if m.Base != NoReg {
-		parts = append(parts, m.Base.Name(W32))
-	}
-	if m.Index != NoReg {
-		parts = append(parts, m.Index.Name(W32)+"*"+strconv.Itoa(int(m.Scale)))
-	}
-	s := strings.Join(parts, " + ")
-	switch d := int64(m.Disp); {
-	case s == "":
-		s = strconv.FormatInt(d&0xffffffff, 10)
-	case d > 0:
-		s += " + " + strconv.FormatInt(d, 10)
-	case d < 0:
-		s += " - " + strconv.FormatInt(-d, 10)
-	}
-	return "[" + s + "]"
-}
 
 // in32 makes an ins of 32-bit code.
 func in32(name string, ops ...Operand) ins { return ins{name: name, ops: ops, bits32: true} }
@@ -46,6 +21,7 @@ func table32() []ins {
 		return Mem{Base: base, Index: index, Scale: 4, Disp: disp, Sym: 1}
 	}
 	low := MemB(RBX, 8)
+	bare := Mem{Base: RBX, Index: NoReg, Sym: NoSym} // without an index nobody asks for the scale
 	list := []ins{
 		in32("mov", eax, Sym(1)), in32("mov", ebp, Sym(2)),
 		in32("mov", eax, at(0, sym(NoReg, NoReg, 0))), in32("mov", at(0, sym(NoReg, NoReg, 8)), eax),
@@ -56,6 +32,9 @@ func table32() []ins {
 		in32("mov", ecx, at(0, sym(NoReg, NoReg, -4))), in32("mov", at(W32, sym(NoReg, NoReg, 4)), Imm(3)),
 		in32("mov", at(W32, sym(RCX, NoReg, 0)), eax), in32("mov", at(W32, sym(NoReg, RCX, 0)), eax),
 		in32("mov", at(W32, sym(RDI, RCX, 4)), eax), in32("mov", at(W32, sym(RSP, NoReg, 4)), eax),
+		in32("mov", eax, at(W32, sym(NoReg, NoReg, 4))), in32("mov", at(W32, sym(NoReg, NoReg, 4)), eax),
+		in32("mov", ecx, Sym(0)), in32("mov", eax, at(0, Mem{Base: NoReg, Index: NoReg, Scale: 1, Sym: 0})), in32("mov", ecx, at(0, Mem{Base: RBX, Index: NoReg, Scale: 1, Sym: 0})),
+		in32("mov", eax, at(0, bare)),
 		in32("mov", CR0, eax), in32("mov", eax, CR0), in32("mov", CR3, ecx), in32("mov", CR4, edx), in32("mov", ecx, CR2),
 		in32("mov", eax, Imm(1<<32-1)), in32("mov", eax, Imm(-1)), in32("mov", bl, Imm(7)), in32("mov", dx, Imm(0x3f8)),
 		in32("mov", DS, eax), in32("mov", SS, ax), in32("mov", GS, dx), in32("mov", eax, CS), in32("mov", dx, FS),
@@ -69,7 +48,7 @@ func table32() []ins {
 		in32("push", eax), in32("push", dx), in32("push", at(W32, low)), in32("push", at(W16, low)), in32("push", Imm(8)), in32("push", Imm(4096)), in32("push", Imm(1<<32-1)),
 		in32("pop", ebp), in32("pop", ax), in32("pop", at(W32, sym(NoReg, NoReg, 0))),
 		in32("call", Sym(1)), in32("jmp", Sym(1)), in32("call", eax), in32("jmp", ecx), in32("call", at(W32, low)), in32("jmp", at(W32, sym(NoReg, RAX, 0))),
-		in32("jmp", Far{8, 1}), in32("jmp", Far{0x18, 2}),
+		in32("jmp", Far{8, 1}), in32("jmp", Far{0x18, 2}), in32("jmp", Far{8, 0}),
 		in32("lgdt", at(0, sym(NoReg, NoReg, 0))), in32("lgdt", at(0, low)), in32("lidt", at(0, MemB(RSP, 0))), in32("invlpg", at(0, MemB(RAX, 0))), in32("ltr", ax), in32("ltr", at(W16, low)),
 		in32("in", al, dx), in32("in", eax, Imm(0x71)), in32("in", ax, dx), in32("out", dx, al), in32("out", Imm(0xf4), eax), in32("out", dx, ax),
 		in32("int", Imm(0x10)), in32("int", Imm(3)),
@@ -136,6 +115,7 @@ func TestEncode32Errors(t *testing.T) {
 		{in32("push", Ptr{W64, MemB(RAX, 0)}), 0, "push: 32-bit code has no operands of 64 bits"},
 		{in32("push", GP{RAX, W8}), 0, "push: the stack takes 32 or 16 bits"},
 		{in32("mov", GP{RAX, W16}, Sym(1)), 0, "mov: an address has 32 bits"},
+		{in32("mov", eax, Ptr{W16, Mem{Base: NoReg, Index: NoReg, Scale: 1, Sym: 1}}), 1, "mov: the operands have different sizes"},
 		{in32("mov", CR0, GP{RAX, W16}), 1, "mov: a control register has 32 bits"},
 		{in32("call", GP{RAX, W16}), 0, "call: an address has 32 bits"},
 		{in32("call", Far{8, 1}), -1, "call: there is no form of the instruction with these operands"},

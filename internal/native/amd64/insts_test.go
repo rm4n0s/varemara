@@ -22,9 +22,13 @@ type typedCall struct {
 
 // typedCalls has every method of Buf that writes an instruction without a
 // label. TestEncodeGolden has shown that the instructions themselves are
-// right.
+// right. Each one that takes memory stands there with registers and with a symbol,
+// whose place depends on the bytes behind it.
 func typedCalls() []typedCall {
-	m := MemBI(R13, RCX, 4, -8)
+	return append(typedCallsWith(MemBI(R13, RCX, 4, -8)), typedCallsWith(MemSym(1, -16))...)
+}
+
+func typedCallsWith(m Mem) []typedCall {
 	sym := MemSym(2, 8)
 	mem := func(w Width) Operand { return Ptr{w, m} }
 	var list []typedCall
@@ -328,6 +332,7 @@ func TestErrors(t *testing.T) {
 		{in("mov", eax, rcx), 1, "different sizes"},
 		{in("mov", eax, mem(W64)), 1, "different sizes"},
 		{in("mov", mem(0), Imm(1)), 0, "write byte, word, dword or qword"},
+		{in("mov", eax, Ptr{0, Mem{Base: RBX, Index: NoReg, Scale: 1, Sym: 0}}), 1, "the address of a symbol takes no register"},
 		{in("mov", mem(0), mem(0)), -1, "no form"},
 		{in("mov", eax), -1, "no form"},
 		{in("mov", eax, Sym(1)), 1, "target of a jump"},
@@ -479,9 +484,36 @@ func TestErrors(t *testing.T) {
 	if appErr.Metadata["label"] != 2 || appErr.Metadata["offset"] != 4 {
 		t.Errorf("metadata = %v", appErr.Metadata)
 	}
+	b.CallSym(1)
 	b.Reset()
-	if err := b.FinishLabels(); err != nil || b.Len() != 0 {
-		t.Errorf("after Reset: %v, %d bytes", err, b.Len())
+	if err := b.FinishLabels(); err != nil || b.Len() != 0 || len(b.Fixups) != 0 {
+		t.Errorf("after Reset: %v, %d bytes, %d places", err, b.Len(), len(b.Fixups))
+	}
+}
+
+// TestLabelsLeft: a jump to a label without a place is found whatever the labels
+// before it were, one that nothing jumps to and one that has its jumps filled in,
+// and a buffer that was emptied, or whose labels were dropped, starts again with
+// the first number.
+func TestLabelsLeft(t *testing.T) {
+	var b Buf
+	b.Nop(1)
+	b.Bind(b.NewLabel())
+	filled := b.NewLabel()
+	b.Jmp(filled)
+	b.Bind(filled)
+	b.Jmp(b.NewLabel())
+	appErr, ok := errors.FromError(b.FinishLabels())
+	if !ok || appErr.Tag != TagUnboundLabel || appErr.Metadata["label"] != 3 {
+		t.Fatalf("FinishLabels gives %v", appErr)
+	}
+	b.Reset()
+	if l := b.NewLabel(); l != 1 {
+		t.Errorf("the first label after Reset is %d", l)
+	}
+	b.DropLabels()
+	if l := b.NewLabel(); l != 1 {
+		t.Errorf("the first label after DropLabels is %d", l)
 	}
 }
 
@@ -495,6 +527,8 @@ func TestMisuse(t *testing.T) {
 		{"rsp as an index", func(b *Buf) { b.Lea(RAX, MemBI(RAX, RSP, 1, 0)) }},
 		{"scale 3", func(b *Buf) { b.Lea(RAX, MemBI(RAX, RCX, 3, 0)) }},
 		{"zero Mem", func(b *Buf) { b.Lea(RAX, Mem{}) }},
+		{"a symbol and a base", func(b *Buf) { b.Lea(RAX, Mem{Base: RBX, Index: NoReg, Scale: 1, Sym: 0}) }},
+		{"a symbol and an index", func(b *Buf) { b.Lea(RAX, Mem{Base: NoReg, Index: RBX, Scale: 1, Sym: 0}) }},
 		{"label bound twice", func(b *Buf) { l := b.NewLabel(); b.Bind(l); b.Bind(l) }},
 		{"zero Label", func(b *Buf) { b.Jmp(0) }},
 	}
@@ -526,6 +560,7 @@ func TestApply(t *testing.T) {
 		{Rel32, -1, 1 << 31, 0, nil},
 		{Abs64, 8, 0, 0x1122334455667700, []byte{0x08, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11}},
 		{Abs32, 1, 0, 0x401000, []byte{0x01, 0x10, 0x40, 0, 0, 0, 0, 0}},
+		{Abs32, 0, 0, math.MaxUint32, []byte{0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0}},
 		{Abs32, 1, 0, math.MaxUint32, nil},
 		{Abs32, -1, 0, 0, nil},
 	}

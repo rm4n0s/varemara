@@ -1,0 +1,125 @@
+Step 29.4: every encoding against two tools
+===========================================
+
+1. The tools:
+
+   as: GNU assembler version 2.47.20260726
+   objdump: GNU objdump version 2.47.20260726
+   llvm-mc: LLVM version 23.1.6
+   llvm-objdump: LLVM version 23.1.6
+
+2. Every form of every instruction, with every register in each place, every kind of address
+   and the numbers at the limits, in 64-bit and in 32-bit code ("wrong" are bytes that differ
+   from those of the assembler, "another choice" the three pairs of the test):
+
+   --- PASS: TestAllJumps
+       --- PASS: TestAllJumps/64
+           --- PASS: TestAllJumps/64/as
+           --- PASS: TestAllJumps/64/llvm-mc
+           --- PASS: TestAllJumps/64/objdump
+           --- PASS: TestAllJumps/64/llvm-objdump
+       --- PASS: TestAllJumps/32
+           --- PASS: TestAllJumps/32/as
+           --- PASS: TestAllJumps/32/llvm-mc
+           --- PASS: TestAllJumps/32/objdump
+           --- PASS: TestAllJumps/32/llvm-objdump
+   --- PASS: TestMeanings
+       50925 instructions, 0 read as another one
+       50925 instructions, 0 read as another one
+   --- PASS: TestAllGolden
+       350270 instructions, 0 wrong, 727 with another choice
+       50923 instructions, 0 wrong, 25 with another choice
+   --- PASS: TestAllLLVM
+       --- PASS: TestAllLLVM/64
+       --- PASS: TestAllLLVM/32
+       350270 instructions, 0 wrong
+       50925 instructions, 0 wrong
+   --- PASS: TestAllGNU
+       --- PASS: TestAllGNU/64
+       --- PASS: TestAllGNU/32
+       350270 instructions, 0 read as another one
+       350270 instructions, 0 read as another one
+   --- PASS: TestAllReadBack
+       --- PASS: TestAllReadBack/objdump
+           --- PASS: TestAllReadBack/objdump/32
+           --- PASS: TestAllReadBack/objdump/64
+       --- PASS: TestAllReadBack/llvm-objdump
+           --- PASS: TestAllReadBack/llvm-objdump/32
+           --- PASS: TestAllReadBack/llvm-objdump/64
+   ok  	github.com/rm4n0s/varemara/internal/native/amd64
+
+3. The same list, written in the syntax of SPEC 14.3 and read by the assembler:
+
+       350270 instructions
+       50925 instructions
+   --- PASS: TestAllForms
+       --- PASS: TestAllForms/.code64
+       --- PASS: TestAllForms/.code32
+   ok  	github.com/rm4n0s/varemara/internal/asm
+
+4. Some lines of testdata/all.golden: the form, its instructions, the digest of their bytes,
+   the first one (3953 forms):
+
+   cmovng r32, m                                          23 b81c8055b3199ecf  cmovng eax, [rcx] 0f4e01
+   int imm                                                 6 09e114babc249c1d  int 0 cd00
+   movsx r64, m16                                        255 265a3a14de8a1ae7  movsx rax, word [rcx] 480fbf01
+   pop m16                                               240 30bbf048f1b3fcdd  pop word [rcx] 668f01
+   shl r32, r8                                            16 1dc636b17d35bdd6  shl eax, cl d3e0
+   vcvttpd2dq xmm, m128                                  255 9be39cb46a0cfd9b  vcvttpd2dq xmm0, xmmword [rcx] c5f9e601
+   vpaddq xmm, xmm, m128                                 270 9834df99798b38b6  vpaddq xmm0, xmm2, xmmword [rcx] c5e9d401
+   vpmovsxbw ymm, m128                                   255 8199ab627952f42d  vpmovsxbw ymm0, xmmword [rcx] c4e27d2001
+   vpunpcklwd xmm, xmm, xmm                               46 9c11b5904bc9708d  vpunpcklwd xmm0, xmm2, xmm3 c5e961c3
+   cmovnb r32, m32                                       143 2f56c071b7fb7b41  cmovnb eax, dword [ecx] 0f4301
+   mov sreg, r16                                          12 ec831b51ae23cecf  mov es, dx 8ec2
+   xor m32, imm                                          155 071f4c62a35fd5f3  xor dword [ecx], 1 833101
+
+5. Without the tools (the test runs without a PATH), the golden file still holds the bytes, and
+   the comparisons say what is missing:
+
+       llvm-mc is not installed: the encodings are not compared with it
+   --- SKIP: TestAllLLVM
+       objdump is not installed: the encodings are not read back with it
+       llvm-objdump is not installed: the encodings are not read back with it
+   --- PASS: TestAllReadBack
+       --- SKIP: TestAllReadBack/objdump
+       --- SKIP: TestAllReadBack/llvm-objdump
+       GNU as is not installed
+       GNU as is not installed
+   --- PASS: TestAllGNU
+       --- SKIP: TestAllGNU/32
+       --- SKIP: TestAllGNU/64
+   --- PASS: TestAllGolden
+
+6. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== rex-golden: the high bit of an index is lost, without the tools
+   exit 1: --- FAIL: TestAllGolden (10.51s) | all_test.go:116: got  adc r8, m8                                            255 3307568bfd8fedfe  adc al, byte [rcx] 1201 | all_test.go:116: got  adc r16, m16                                          255 9b411a28cc04aab1  adc ax, word [rcx] 661301
+== rex-as: the same, seen by as
+   exit 1: --- FAIL: TestAllGNU (9.37s) | all_test.go:127: adc cl, byte [r8 + r8*1] | all_test.go:127: adc cl, byte [r8*1]
+== rex-llvm: the same, seen by llvm-mc
+   exit 1: --- FAIL: TestAllLLVM (7.81s) | all_test.go:213: adc cl, byte [r8 + r8*1] | all_test.go:213: adc cl, byte [r8*1]
+== rex-objdump: the same, seen by objdump
+   exit 1: --- FAIL: TestAllReadBack (0.00s) | all_test.go:286: adc cl, byte [r8 + r8*1]: 41120c00 is read as adc    cl,BYTE PTR [r8+rax*1] | all_test.go:286: adc cl, byte [r8*1]: 120c0500000000 is read as adc    cl,BYTE PTR [rax*1+0x0]
+== rex-llvm-objdump: the same, seen by llvm-objdump
+   exit 1: --- FAIL: TestAllReadBack (0.00s) | all_test.go:286: adc cl, byte [r8 + r8*1]: 41120c00 is read as adc	cl, byte ptr [r8 + rax] | all_test.go:286: adc cl, byte [r8*1]: 120c0500000000 is read as adc	cl, byte ptr [1*rax]
+== vex: the high bit of a base is lost behind a VEX prefix
+   exit 1: --- FAIL: TestAllGolden (6.06s) | all_test.go:116: got  vaddpd xmm, xmm, m128                                 270 788b31fb0706a14a  vaddpd xmm0, xmm2, xmmword [rcx] c5e95801 | all_test.go:116: got  vaddpd ymm, ymm, m256                                 270 526c6d6b00cd4539  vaddpd ymm0, ymm2, ymmword [rcx] c5ed5801
+== scale: an index is taken 4 times in place of 8
+   exit 1: --- FAIL: TestAllReadBack (0.00s) | all_test.go:286: adc cl, [rdi*8 + 64]: 120cbd40000000 is read as adc    cl,BYTE PTR [rdi*4+0x40] | all_test.go:286: adc cl, byte [rdi*8 + 64]: 120cbd40000000 is read as adc    cl,BYTE PTR [rdi*4+0x40]
+== addend: the place that the linker fills in is counted from elsewhere
+   exit 1: --- FAIL: TestAllGNU (5.98s) | all_test.go:127: adc byte [rel sym1], 1 | all_test.go:127: adc byte [rel sym2 - 12], 1
+== jump: a short jump has the opposite condition
+   exit 1: --- FAIL: TestAllJumps (0.07s) | all_test.go:374: jno line21: got 70fe, want 71fe | all_test.go:374: jo line25: got 71fe, want 70fe
+== new: an instruction takes a form that it has not
+   exit 1: --- FAIL: TestAllGolden (5.72s) | all_test.go:110: there are 3976 forms, and testdata/all.golden has 3955 | all_test.go:116: got  lock cmp m, r8                                         23 872ac74c9428e5b3  lock cmp [rcx], dl f03811
+== gone: an instruction loses a form
+   exit 1: --- FAIL: TestAllGolden (5.30s) | all_test.go:110: there are 3953 forms, and testdata/all.golden has 3955 | all_test.go:116: got  lock adc m, r8                                         23 8a25c2630e30645d  lock adc [rcx], dl f01011
+== asm: the assembler reads another scale
+   exit 1: --- FAIL: TestAllForms (5.97s) | all_test.go:45: adc cl, [rbx + rsi*4 - 8]: got 124c73f8, want 124cb3f8 | all_test.go:45: adc cl, [ebx + esi*4 - 8]: got 124c73f8, want 124cb3f8
+== pair: a choice that no instruction needs
+   exit 1: --- FAIL: TestAllLLVM (6.60s) | all_test.go:213: xchg al, dl | all_test.go:213: xchg cl, dl
+== blind: the comparison does not look at the index of an address
+   exit 1: --- FAIL: TestMeanings (0.00s) | all_test.go:712: "mov dword [rcx + rdx*4 + 8], 5" and "mov    DWORD PTR [rcx+rsi*4+0x8],0x5": the same true, want false
+== digest: a digest of the golden file is another one
+   exit 1: --- FAIL: TestAllGolden (5.37s) | all_test.go:116: got  adc r8, r8                                             31 ea5a198c0f9e67ca  adc al, dl 10d0

@@ -1,0 +1,231 @@
+Step 29.1: -checked, and the lowered form as a file
+===================================================
+
+1. A program, built natively and through C in the checked mode, and what each build says:
+
+   package main
+   
+   func gcd(a, b uint32) uint32 {
+   	for b != 0 {
+   		a, b = b, a%b
+   	}
+   	return a
+   }
+   
+   func main() { println(gcd(1071, 462)) }
+
+   $ varemara build -checked -backend native -keep kept -o gcd . && ./gcd
+   not checked: the validator comes with step 30.8
+   21
+   $ varemara build -checked -backend c -cc gcc -keep kept -o gcd . && ./gcd
+   not checked: the validator comes with step 30.8
+   21
+   $ varemara build -checked -backend c -cc clang -release -keep kept -o gcd . && ./gcd
+   not checked: the validator comes with step 30.8
+   21
+
+2. Its function gcd in kept/gcd.low, with the first and the last line of the file:
+
+   varemara lowered 1
+   func @main_gcd "main.gcd" (%ctx *Context, %a uint32, %b uint32) uint32 { !1:3:6
+   	var %frame Frame
+   	var %t uint32 temp
+   	var %t_1 uint32 temp
+   	%frame.parent = (*%ctx).route !3:6
+   	%frame.fn = convert(ptr, &@main_gcd_step) !3:6
+   	(*%ctx).route = &%frame !3:6
+   	loop L1 { !4:2
+   		if not((%b != 0:uint32)) { !4:2
+   			break L1 !4:2
+   		}
+   		if (%b == 0:uint32) { !5:3
+   			panic DivideByZero() !5:3
+   		}
+   		%t = (%a % %b) !5:3
+   		%t_1 = %b !5:3
+   		%a = %t_1 !5:3
+   		%b = %t !5:3
+   	}
+   	(*%ctx).route = %frame.parent !7:2
+   	return %a !7:2
+   }
+   end 91 24 37 91
+
+3. The flags that do not go with it:
+
+   varemara: -checked writes no instruction that only some processors have: leave -cpu out
+     route: dispatch->cmdBuild->buildFlags.CheckedClash
+     command: build
+   varemara: -checked writes no debug information: leave -debug out
+     route: dispatch->cmdBuild->buildFlags.CheckedClash
+     command: build
+
+4. What the backends wrote from the file, against what they wrote from the program in memory
+   (-no-simd natively, -strict-c through C), for every test program and example (once, for this step):
+
+   604 native same ['challenge', 'closures', 'generics', 'http', 'interfaces', 'memory']
+   604 c same ['challenge', 'closures', 'generics', 'http', 'interfaces', 'memory']
+   2 native build: varemara: -checked writes no instruction that only some processors have: leave -cpu out ['24.5-assumed', '24.5-other-assumed']
+   2 c build: varemara: strict C is plain C11, which has no instructions of one processor: leave out -strict-c or -cpu ['24.5-assumed', '24.5-other-assum
+   1 left out ['kernel']
+
+5. The tests of the step:
+
+--- PASS: TestFile
+    --- PASS: TestFile/native/38.2-promoted.vare
+    --- PASS: TestFile/native/arith.vare
+    --- PASS: TestFile/native/assert.vare
+    --- PASS: TestFile/native/calls.vare
+    --- PASS: TestFile/native/closures.vare
+    --- PASS: TestFile/native/control.vare
+    --- PASS: TestFile/native/data.vare
+    --- PASS: TestFile/native/globals.vare
+    --- PASS: TestFile/native/interfaces.vare
+    --- PASS: TestFile/native/methods.vare
+    --- PASS: TestFile/native/runtime.vare
+    --- PASS: TestFile/native/stringops.vare
+    --- PASS: TestFile/native/strings.vare
+    --- PASS: TestFile/native/variadic.vare
+    --- PASS: TestFile/strict/38.2-promoted.vare
+    --- PASS: TestFile/strict/arith.vare
+    --- PASS: TestFile/strict/assert.vare
+    --- PASS: TestFile/strict/calls.vare
+    --- PASS: TestFile/strict/closures.vare
+    --- PASS: TestFile/strict/control.vare
+    --- PASS: TestFile/strict/data.vare
+    --- PASS: TestFile/strict/globals.vare
+    --- PASS: TestFile/strict/interfaces.vare
+    --- PASS: TestFile/strict/methods.vare
+    --- PASS: TestFile/strict/runtime.vare
+    --- PASS: TestFile/strict/stringops.vare
+    --- PASS: TestFile/strict/strings.vare
+    --- PASS: TestFile/strict/variadic.vare
+--- PASS: TestFileOdd
+--- PASS: TestFileByHand
+--- PASS: TestReadFileErrors
+    --- PASS: TestReadFileErrors/another_version
+    --- PASS: TestReadFileErrors/no_last_line
+    --- PASS: TestReadFileErrors/another_number_of_types
+    --- PASS: TestReadFileErrors/something_behind_the_last_line
+    --- PASS: TestReadFileErrors/an_open_function
+    --- PASS: TestReadFileErrors/a_word_that_is_none
+    --- PASS: TestReadFileErrors/more_behind_a_line
+    --- PASS: TestReadFileErrors/more_behind_a_statement
+    --- PASS: TestReadFileErrors/more_behind_a_variable
+    --- PASS: TestReadFileErrors/more_behind_a_brace
+    --- PASS: TestReadFileErrors/a_file_without_a_name
+    --- PASS: TestReadFileErrors/a_file_that_is_not_there
+    --- PASS: TestReadFileErrors/a_file_that_is_too_large
+    --- PASS: TestReadFileErrors/no_name
+    --- PASS: TestReadFileErrors/no_name_of_a_type
+    --- PASS: TestReadFileErrors/two_types
+    --- PASS: TestReadFileErrors/two_variables
+    --- PASS: TestReadFileErrors/two_labels
+    --- PASS: TestReadFileErrors/a_type_that_is_not_there
+    --- PASS: TestReadFileErrors/a_size
+    --- PASS: TestReadFileErrors/an_alignment
+    --- PASS: TestReadFileErrors/an_offset
+    --- PASS: TestReadFileErrors/a_type_that_holds_itself
+    --- PASS: TestReadFileErrors/a_type_of_the_runtime
+    --- PASS: TestReadFileErrors/void
+    --- PASS: TestReadFileErrors/a_number
+    --- PASS: TestReadFileErrors/a_text
+    --- PASS: TestReadFileErrors/a_start_value
+    --- PASS: TestReadFileErrors/a_start_value_that_is_worked_out
+    --- PASS: TestReadFileErrors/a_variable_that_is_not_there
+    --- PASS: TestReadFileErrors/a_global_that_is_not_there
+    --- PASS: TestReadFileErrors/constant_bytes_that_are_not_there
+    --- PASS: TestReadFileErrors/a_function_that_is_not_there
+    --- PASS: TestReadFileErrors/a_label_that_is_not_there
+    --- PASS: TestReadFileErrors/a_panic_that_is_not_there
+    --- PASS: TestReadFileErrors/an_operation_that_is_not_there
+    --- PASS: TestReadFileErrors/a_reason_that_is_not_there
+    --- PASS: TestReadFileErrors/a_statement_that_is_not_there
+    --- PASS: TestReadFileErrors/a_value_that_is_not_there
+    --- PASS: TestReadFileErrors/no_value
+    --- PASS: TestReadFileErrors/a_parenthesis
+    --- PASS: TestReadFileErrors/a_number_that_is_too_large
+    --- PASS: TestReadFileErrors/a_number_of_a_type_that_has_none
+    --- PASS: TestReadFileErrors/a_field_that_is_not_there
+    --- PASS: TestReadFileErrors/an_element_of_a_number
+    --- PASS: TestReadFileErrors/what_a_number_points_to
+--- PASS: TestFileFails
+--- PASS: TestReadFileDamaged
+--- PASS: TestLoweredDocument
+ok  	github.com/rm4n0s/varemara/internal/lower
+--- PASS: TestChecked
+--- PASS: TestCheckedOptions
+ok  	github.com/rm4n0s/varemara/internal/build
+--- PASS: TestUncheckedFor
+ok  	github.com/rm4n0s/varemara/internal/testutil
+--- PASS: TestBuildCommandErrors
+    --- PASS: TestBuildCommandErrors/build:_the_checked_mode_for_a_processor
+    --- PASS: TestBuildCommandErrors/build:_the_checked_mode_for_another_processor
+    --- PASS: TestBuildCommandErrors/build:_the_checked_mode_for_a_debugger
+ok  	github.com/rm4n0s/varemara/cmd/varemara
+
+6. TestRun -checked-only: every program, by variant:
+
+   clang-checked: 604 pass
+   clang-checked: 2 skip
+   gcc-checked: 604 pass
+   gcc-checked: 2 skip
+   native-checked: 604 pass
+   native-checked: 2 skip
+
+7. TestCheckedFile: the file of every program, read and written again:
+
+    605 PASS:
+      2 SKIP:
+
+8. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== pos: the position of a statement is not written
+   exit 1: --- FAIL: TestFileByHand (0.00s) | file_test.go:165: read and written again, the file is another one: line 29 | --- FAIL: TestReadFileErrors (0.00s)
+== wide: a shift by the width is not said
+   exit 1: --- FAIL: TestFile (0.03s) | file_test.go:69: the program that was read is another one: line 40 | file_test.go:69: the program that was read is another one: line 40
+== why: the reason of a conversion is lost
+   exit 1: --- FAIL: TestFileByHand (0.00s) | file_test.go:165: read and written again, the file is another one: line 31 | --- FAIL: TestReadFileErrors (0.00s)
+== temp: the reader forgets temp
+   exit 1: --- FAIL: TestFile (0.07s) | file_test.go:66: read and written again, the file is another one: line 103 | file_test.go:66: read and written again, the file is another one: line 49
+== sign: a small number loses its sign
+   exit 1: --- FAIL: TestFile (0.03s) | file_test.go:64: strconv.ParseInt: parsing "128": value out of range: map[file:a.low line:46] | file_test.go:64: strconv.ParseInt: parsing "128": value out of range: map[file:a.low line:51]
+== single: a float is written with fewer digits
+   exit 1: --- FAIL: TestFileOdd (0.00s) | file_test.go:134: the file does not have "1e-320:float64" | --- FAIL: TestReadFileErrors (0.00s)
+== field: a field is found by its name alone
+   exit 1: --- FAIL: TestFileByHand (0.00s) | file_test.go:165: read and written again, the file is another one: line 30
+== quoted: a struct with the name of a word is not quoted
+   exit 1: --- FAIL: TestFileByHand (0.00s) | file_test.go:165: read and written again, the file is another one: line 21
+== layout: the layouts are not compared
+   exit 1: --- FAIL: TestReadFileErrors (0.01s) | file_test.go:262: expected *errors.Error, got <nil> | file_test.go:262: expected *errors.Error, got <nil>
+== itself: a struct may hold itself
+   exit 1: fatal error: stack overflow | internal/lower/file_test.go:253 +0x146 fp=0x31f3813edf70 sp=0x31f3813edec8 pc=0x84ae46 | internal/lower/file_test.go:249 +0x9f fp=0x31f340f9bf70 sp=0x31f340f9b310 pc=0x82c4df
+== counts: the last line is not compared
+   exit 1: --- FAIL: TestReadFileErrors (0.01s) | file_test.go:262: expected *errors.Error, got <nil>
+== label: a label may stand for two loops
+   exit 1: --- FAIL: TestReadFileErrors (0.01s) | file_test.go:265: unexpected failure path: ReadFile->fileReader.program->fileReader.function->fileReader.stmts->fileReader.stmt->fileReader.inner->fileReader.stmts->fileReader.stmt->fileRead
+== context: the context is another type than the one of the runtime
+   exit 1: --- FAIL: TestRun (4.71s) | std/runtime/print.vare:28:43: error: unused parameter ‘ctx’ [-Werror=unused-parameter] | output: std/runtime/print.vare:28:43: error: unused parameter 'ctx' [-Werror,-Wunused-parameter]
+== shapes: the types of the calls by address are lost
+   exit 1: --- FAIL: TestFileByHand (0.00s) | file_test.go:165: read and written again, the file is another one: line 35
+== memory: the backend gets the program in memory
+   exit 1: --- FAIL: TestChecked (0.40s) | checked_test.go:64: expected *errors.Error, got <nil>: <nil>
+== left: the file stays in the directory for temporary files
+   exit 1: --- FAIL: TestChecked (0.62s) | checked_test.go:34: the directory for temporary files has [d varemara-checked-3300702417/] (<nil>)
+== cache: the cache is used
+   exit 1: --- FAIL: TestChecked (0.43s) | checked_test.go:30: a build in the checked mode left /tmp/TestChecked1187425581/001/cache (<nil>) | checked_test.go:43: the checked mode took the program from the cache (<nil>)
+== debug: the program has debug information
+   exit 1: --- FAIL: TestCheckedFile (0.90s) | checked_test.go:82: the program has the section .debug_abbrev | checked_test.go:82: the program has the section .debug_info
+== strict: the C is no strict C
+   exit 1: --- FAIL: TestCheckedOptions (0.00s) | checked_test.go:83: c: {Dir: Output: CC: Release:false Sanitize:false Threads:false Keep: Backend:c Target: Entry: Base:0 NoBoundsCheck:false NoSIMD:true CPU: NoFate:false StrictC:false Chec
+== clash: -debug is taken
+   exit 1: --- FAIL: TestBuildCommandErrors (0.25s) | build_test.go:266: exit code = 0, want 2 | build_test.go:270: expected *errors.Error, got <nil>: <nil>
+== other: a feature of another processor is taken
+   exit 1: --- FAIL: TestBuildCommandErrors (0.17s) | build_test.go:269: exit code = 0, want 2 | build_test.go:273: expected *errors.Error, got <nil>: <nil>
+== silent: the build looks checked
+   exit 1: --- FAIL: TestCheckedFile (0.89s) | checked_test.go:59: the build says "", want "not checked: the validator comes with step 30.8\n" | checked_test.go:59: the build says "", want "not checked: the validator comes with step 30.8\n"
+== skip: a program with -cpu is built all the same
+   exit 1: --- FAIL: TestUncheckedFor (0.00s) | runprog_test.go:325: a processor: native-checked is left out for "", want "-cpu" | runprog_test.go:325: a processor: gcc-checked is left out for "", want "-cpu"
+== word: the document lacks a word
+   exit 1: --- FAIL: TestLoweredDocument (0.00s) | file_test.go:359: LOWERED.md does not say what "registerload" is | file_test.go:359: LOWERED.md does not say what "registerstore" is

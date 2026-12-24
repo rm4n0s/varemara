@@ -1,0 +1,342 @@
+Step 29.2: the shapes of the native backend
+===========================================
+
+1. A program, and its function gcd as objdump reads it, first from the native backend by
+   itself and then from the checked mode:
+
+   package main
+   
+   func gcd(a, b uint32) uint32 {
+   	for b != 0 {
+   		a, b = b, a%b
+   	}
+   	return a
+   }
+   
+   func main() { println(gcd(1071, 462)) }
+
+   $ varemara build -backend native -no-debug -o gcd . && objdump -d -M intel gcd
+   <main_gcd>:
+   	push   rbp
+   	mov    rbp,rsp
+   	sub    rsp,0x30
+   	mov    QWORD PTR [rbp-0x8],rdi
+   	mov    DWORD PTR [rbp-0xc],esi
+   	mov    DWORD PTR [rbp-0x10],edx
+   	xorps  xmm15,xmm15
+   	movups XMMWORD PTR [rbp-0x20],xmm15
+   	mov    rax,QWORD PTR [rbp-0x8]
+   	mov    rax,QWORD PTR [rax]
+   	mov    QWORD PTR [rbp-0x20],rax
+   	lea    rdx,[rip+0x1288]        # <main_gcd_step>
+   	mov    QWORD PTR [rbp-0x18],rdx
+   	mov    rax,QWORD PTR [rbp-0x8]
+   	lea    rdx,[rbp-0x20]
+   	mov    QWORD PTR [rax],rdx
+   	mov    eax,DWORD PTR [rbp-0x10]
+   	test   eax,eax
+   	jne    <main_gcd+0x4f>
+   	jmp    <main_gcd+0x7e>
+   	mov    eax,DWORD PTR [rbp-0x10]
+   	test   eax,eax
+   	je     <main_gcd+0x8e>
+   	mov    eax,DWORD PTR [rbp-0xc]
+   	mov    ecx,DWORD PTR [rbp-0x10]
+   	xor    edx,edx
+   	div    ecx
+   	mov    rax,rdx
+   	mov    DWORD PTR [rbp-0x24],eax
+   	mov    edx,DWORD PTR [rbp-0x10]
+   	mov    DWORD PTR [rbp-0x28],edx
+   	mov    edx,DWORD PTR [rbp-0x28]
+   	mov    DWORD PTR [rbp-0xc],edx
+   	mov    edx,DWORD PTR [rbp-0x24]
+   	mov    DWORD PTR [rbp-0x10],edx
+   	jmp    <main_gcd+0x3f>
+   	mov    rax,QWORD PTR [rbp-0x8]
+   	mov    rdx,QWORD PTR [rbp-0x20]
+   	mov    QWORD PTR [rax],rdx
+   	mov    eax,DWORD PTR [rbp-0xc]
+   	leave
+   	ret
+   	mov    rdi,QWORD PTR [rbp-0x8]
+   	mov    esi,0x1
+   	mov    edx,0x0
+   	mov    ecx,0x0
+   	mov    r8d,0x0
+   	call   <runtime_panicCheck>
+   	ud2
+
+   $ varemara build -backend native -checked -o gcd . && objdump -d -M intel gcd
+   not checked: the validator comes with step 30.8
+   <main_gcd>:
+   	push   rbp
+   	mov    rbp,rsp
+   	mov    r11d,0x60
+   	sub    rsp,r11
+   	mov    QWORD PTR [rbp-0x8],rdi
+   	mov    QWORD PTR [rbp-0x10],rsi
+   	mov    QWORD PTR [rbp-0x18],rdx
+   	lea    rax,[rbp-0x30]
+   	mov    QWORD PTR [rax],0x0
+   	mov    QWORD PTR [rax+0x8],0x0
+   	mov    QWORD PTR [rax+0x10],0x0
+   	lea    rax,[rbp-0x8]
+   	mov    rax,QWORD PTR [rax]
+   	mov    ecx,0x0
+   	add    rax,rcx
+   	mov    rax,QWORD PTR [rax]
+   	push   rax
+   	lea    rax,[rbp-0x28]
+   	mov    ecx,0x0
+   	add    rax,rcx
+   	pop    rcx
+   	mov    QWORD PTR [rax],rcx
+   	lea    rax,[rip+0x173a]        # <main_gcd_step>
+   	push   rax
+   	lea    rax,[rbp-0x28]
+   	mov    ecx,0x8
+   	add    rax,rcx
+   	pop    rcx
+   	mov    QWORD PTR [rax],rcx
+   	lea    rax,[rbp-0x28]
+   	push   rax
+   	lea    rax,[rbp-0x8]
+   	mov    rax,QWORD PTR [rax]
+   	mov    ecx,0x0
+   	add    rax,rcx
+   	pop    rcx
+   	mov    QWORD PTR [rax],rcx
+   	mov    eax,0x0
+   	push   rax
+   	lea    rax,[rbp-0x18]
+   	mov    eax,DWORD PTR [rax]
+   	pop    rcx
+   	cmp    rax,rcx
+   	setne  al
+   	movzx  eax,al
+   	xor    rax,0x1
+   	test   rax,rax
+   	je     <main_gcd+0xb4>
+   	jmp    <main_gcd+0x172>
+   	jmp    <main_gcd+0xb4>
+   	mov    eax,0x0
+   	push   rax
+   	lea    rax,[rbp-0x18]
+   	mov    eax,DWORD PTR [rax]
+   	pop    rcx
+   	cmp    rax,rcx
+   	sete   al
+   	movzx  eax,al
+   	test   rax,rax
+   	je     <main_gcd+0x122>
+   	lea    rax,[rbp-0x8]
+   	mov    rax,QWORD PTR [rax]
+   	mov    QWORD PTR [rbp-0x38],rax
+   	mov    eax,0x1
+   	mov    QWORD PTR [rbp-0x40],rax
+   	mov    eax,0x0
+   	mov    QWORD PTR [rbp-0x48],rax
+   	mov    eax,0x0
+   	mov    QWORD PTR [rbp-0x50],rax
+   	mov    eax,0x0
+   	mov    QWORD PTR [rbp-0x58],rax
+   	mov    rdi,QWORD PTR [rbp-0x38]
+   	mov    rsi,QWORD PTR [rbp-0x40]
+   	mov    rdx,QWORD PTR [rbp-0x48]
+   	mov    rcx,QWORD PTR [rbp-0x50]
+   	mov    r8,QWORD PTR [rbp-0x58]
+   	call   <runtime_panicCheck>
+   	ud2
+   	jmp    <main_gcd+0x122>
+   	lea    rax,[rbp-0x18]
+   	mov    eax,DWORD PTR [rax]
+   	push   rax
+   	lea    rax,[rbp-0x10]
+   	mov    eax,DWORD PTR [rax]
+   	pop    rcx
+   	xor    rdx,rdx
+   	div    rcx
+   	mov    rax,rdx
+   	mov    eax,eax
+   	push   rax
+   	lea    rax,[rbp-0x2c]
+   	pop    rcx
+   	mov    DWORD PTR [rax],ecx
+   	lea    rax,[rbp-0x18]
+   	mov    eax,DWORD PTR [rax]
+   	push   rax
+   	lea    rax,[rbp-0x30]
+   	pop    rcx
+   	mov    DWORD PTR [rax],ecx
+   	lea    rax,[rbp-0x30]
+   	mov    eax,DWORD PTR [rax]
+   	push   rax
+   	lea    rax,[rbp-0x10]
+   	pop    rcx
+   	mov    DWORD PTR [rax],ecx
+   	lea    rax,[rbp-0x2c]
+   	mov    eax,DWORD PTR [rax]
+   	push   rax
+   	lea    rax,[rbp-0x18]
+   	pop    rcx
+   	mov    DWORD PTR [rax],ecx
+   	jmp    <main_gcd+0x87>
+   	lea    rax,[rbp-0x28]
+   	mov    ecx,0x0
+   	add    rax,rcx
+   	mov    rax,QWORD PTR [rax]
+   	push   rax
+   	lea    rax,[rbp-0x8]
+   	mov    rax,QWORD PTR [rax]
+   	mov    ecx,0x0
+   	add    rax,rcx
+   	pop    rcx
+   	mov    QWORD PTR [rax],rcx
+   	lea    rax,[rbp-0x10]
+   	mov    eax,DWORD PTR [rax]
+   	leave
+   	ret
+   	leave
+   	ret
+
+2. A block of the document, the one of the atomic operation "and":
+
+   ```lowered
+   func @atomicAnd "atomicAnd" (%p *uint32, %x uint32) uint32 {
+   	var %t uint32
+   	%t = atomic and(%p, %x)
+   	return %t
+   }
+   ```
+   ```asm
+   	push rbp
+   	mov rbp, rsp
+   	mov r11d, 32
+   	sub rsp, r11
+   	mov qword [rbp - 8], rdi
+   	mov qword [rbp - 16], rsi
+   	lea rax, [rbp - 20]
+   	mov dword [rax], 0
+   	lea rax, [rbp - 16]
+   	mov eax, dword [rax]
+   	mov qword [rbp - 32], rax
+   	lea rax, [rbp - 8]
+   	mov rax, qword [rax]
+   	mov r8, rax
+   	mov rcx, qword [rbp - 32]
+   	mov eax, dword [r8]
+   .1:
+   	mov rdx, rax
+   	and rdx, rcx
+   	lock cmpxchg dword [r8], edx
+   	jne .1
+   	push rax
+   	lea rax, [rbp - 20]
+   	pop rcx
+   	mov dword [rax], ecx
+   	lea rax, [rbp - 20]
+   	mov eax, dword [rax]
+   	leave
+   	ret
+   	leave
+   	ret
+   ```
+
+3. The tests of the shapes (157 blocks):
+
+   157 blocks pass, 0 fail
+   --- PASS: TestShapes
+   --- PASS: TestShapesAreAll
+   --- PASS: TestWideStart
+   --- PASS: TestShapeMissing
+   ok  	github.com/rm4n0s/varemara/internal/native/amd64
+
+4. The functions that are not compiled from their source, against copies of it
+   (testdata/run/29.2-one-instruction), in the checked mode:
+
+   not checked: the validator comes with step 30.8
+   Sqrt 1040 compared, 0 different
+   Len 1040 compared, 0 different
+   Zeros 1560 compared, 0 different
+   Add 270400 compared, 0 different
+   Sub 270400 compared, 0 different
+   Mul 135200 compared, 0 different
+   1.4142135623730951 NaN -Inf 2.2227587494850775e-162 1.3407807929942596e+154
+   atomic int32 2080 compared, 0 different
+   atomic uint32 2080 compared, 0 different
+   atomic int64 2080 compared, 0 different
+   atomic uint64 2080 compared, 0 different
+   atomic uintptr 2080 compared, 0 different
+
+5. The programs of testdata/bench: processor time in seconds, the median of five runs, and
+   the size of the executable, by itself and in the checked mode:
+
+   program    itself  checked  times      bytes    checked  times
+   floats       0.71     1.74    2.4     101592     171224    1.7
+   game         0.32     0.81    2.5     285016     484336    1.7
+   ints         0.72     1.25    1.7      56928      97888    1.7
+   maps         1.56     3.82    2.5      58304     103360    1.8
+   values       4.05    10.65    2.6     445344     823952    1.9
+
+6. TestRun -checked-only, by variant, and the packages with tests in the checked mode
+   (TestVaremaraTests -checked-only: the library, the examples, the tools, testdata/vtest):
+
+   native-checked: 590 pass
+   native-checked: 2 skip
+   and the examples:
+   native-checked: 15 pass
+   native-checked: 274 pass
+
+7. Other tests of the step:
+
+--- PASS: TestFileTwice
+ok  	github.com/rm4n0s/varemara/internal/lower
+--- PASS: TestWithoutLine
+ok  	github.com/rm4n0s/varemara/internal/testutil
+
+8. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== order: the second operand is not first
+   exit 1: --- FAIL: TestShapes (0.03s) | shapes_test.go:159: line 1150 of the document: the checked mode writes something else: | shapes_test.go:159: line 1175 of the document: the checked mode writes something else:
+== direct: a constant is read directly
+   exit 1: --- FAIL: TestShapes (0.03s) | shapes_test.go:159: line 2348 of the document: the checked mode writes something else: | shapes_test.go:159: line 3591 of the document: the checked mode writes something else:
+== upper: the upper half of a float32 is not made zero
+   exit 1: --- FAIL: TestShapes (0.02s) | shapes_test.go:159: line 2882 of the document: the checked mode writes something else:
+== gap: a break out of nothing has no error
+   exit 1: --- FAIL: TestShapeMissing (0.00s) | shapes_test.go:276: expected *errors.Error, got <nil>
+== empty: a jump over nothing is left out
+   exit 1: --- FAIL: TestShapes (0.02s) | shapes_test.go:159: line 3456 of the document: the checked mode writes something else: | shapes_test.go:159: line 3520 of the document: the checked mode writes something else:
+== start: a wide frame starts in another way
+   exit 1: --- FAIL: TestWideStart (0.00s) | shapes_test.go:261: the start is 554989e34889e54883e5e0, and 554989e24889e54883e5e0 in the checked mode
+== doc-byte: an instruction of the document is another one
+   exit 1: --- FAIL: TestShapes (0.10s) | shapes_test.go:159: line 1070 of the document: the checked mode writes something else:
+== doc-name: a call of the document goes elsewhere
+   exit 1: --- FAIL: TestShapes (0.02s) | shapes_test.go:159: line 3941 of the document: the checked mode writes something else:
+== doc-block: the document has no block for *high
+   exit 1: --- FAIL: TestShapes (0.03s) | shapes_test.go:159: line 1326 of the document: the checked mode writes something else: | --- FAIL: TestShapesAreAll (0.02s)
+== doc-reg: the document has no block for registerstore
+   exit 1: --- FAIL: TestShapes (0.03s) | shapes_test.go:159: line 4281 of the document: the checked mode writes something else: | --- FAIL: TestShapesAreAll (0.01s)
+== run-zero: the variables are not made zero
+   exit 1: --- FAIL: TestRun (197.82s) | panic: call of a method of a nil interface value | panic: call of a method of a nil interface value
+== run-copy: the callee works on the struct of the caller
+   exit 1: --- FAIL: TestRun (40.46s) | runprog.go:530: standard error output: no line "panic: slice bounds out of range [2:9] with capacity 8" in | runprog.go:530: standard error output: no line "panic: assignment to entry in nil map" in
+== run-frame: what a statement keeps stays
+   exit 1: --- FAIL: TestShapes (0.03s) | shapes_test.go:159: line 3657 of the document: the checked mode writes something else:
+== run-divide: the smallest number by -1 is not looked for
+   exit 1: --- FAIL: TestRun (1.83s)
+== run-shift: a count above the width is taken as it is
+   exit 1: --- FAIL: TestRun (1.56s)
+== run-nan: a NaN is equal to itself
+   exit 1: --- FAIL: TestRun (2.97s)
+== run-sat: a float above the limits is not saturated
+   exit 1: --- FAIL: TestRun (109.28s)
+== run-add: an atomic addition returns the value from before
+   exit 1: --- FAIL: TestRun (3.12s)
+== twice: a source file that a program has twice has two numbers
+   exit 1: --- FAIL: TestFileTwice (0.00s) | file_test.go:159: a position names a source file that the program does not have: map[file:a.low line:56 name:3]
+== line: the note stays in the output of the tests
+   exit 1: --- FAIL: TestVaremaraTests (5.73s)
+== second: each line goes that begins so
+   exit 1: --- FAIL: TestWithoutLine (0.00s) | runtests_test.go:231: "a\nnote: 1\nnote: 2\n" without the line is "a\n", want "a\nnote: 2\n"

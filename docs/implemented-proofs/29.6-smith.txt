@@ -1,0 +1,131 @@
+Step 29.6: random programs: integers, control flow, functions
+=============================================================
+
+1. A small program, and what it prints:
+
+   $ varesmith -seed 22 -size 12 > main.vare; varemara run main.vare
+   | // Written by varesmith -seed 22 -size 12.
+   | package main
+   | 
+   | // check is a sum over every variable of the program.
+   | var check uint64 = 14695981039346656037
+   | 
+   | // some is a number that the compiler does not know.
+   | var some uint64 = 879847738397528
+   | 
+   | func mix(v uint64) { check = (check ^ v) * 1099511628211 }
+   | 
+   | func bit(b bool) uint64 {
+   | 	if b {
+   | 		return 1
+   | 	}
+   | 	return 0
+   | }
+   | 
+   | var g1 int
+   | var g2 int = 86
+   | var g3 int8
+   | var g4 int32 = 27
+   | var g5 int
+   | 
+   | func main() {
+   | 	var v6 int32
+   | 	println("p6", g1)
+   | 	v7 := ((g2 &^ (g1 >> uint(some))) &^ int(13))
+   | 	for i8 := int16(0); i8 < 1; i8++ {
+   | 		mix(uint64(i8))
+   | 		g4 >>= 32
+   | 		for range 10 {
+   | 			var v9 int64
+   | 			println("p9", v9)
+   | 			g4 /= (v6 | 1)
+   | 			v10 := g2
+   | 			mix(uint64(v9))
+   | 			mix(uint64(v10))
+   | 		}
+   | 		var v11 int
+   | 		{
+   | 			for i12 := range 2 {
+   | 				mix(uint64(i12))
+   | 			}
+   | 		}
+   | 		mix(uint64(v11))
+   | 	}
+   | 	if ((some != 0) && ((some != 0) || (uint16(some) == uint16(some)))) {
+   | 	} else {
+   | 	}
+   | 	mix(uint64(v6))
+   | 	mix(uint64(v7))
+   | 	mix(uint64(g1))
+   | 	mix(uint64(g2))
+   | 	mix(uint64(g3))
+   | 	mix(uint64(g4))
+   | 	mix(uint64(g5))
+   | 	println("check", check)
+   | }
+   p6 0
+   p9 0
+   p9 0
+   p9 0
+   p9 0
+   p9 0
+   p9 0
+   p9 0
+   p9 0
+   p9 0
+   p9 0
+   check 16496912091458238384
+
+2. The tests: 500 programs of 100 statements and 60 of 1000 that compile, end and do the same twice;
+   60 that Go runs too:
+
+   --- PASS: TestGolden
+   --- PASS: TestSource
+   --- PASS: TestPrograms
+   --- PASS: TestGo
+   --- PASS: TestKinds
+   --- PASS: TestSize
+   ok  	github.com/rm4n0s/varemara/cmd/varesmith
+   programs that passed: 560 and 60
+
+3. The same seed gives the same bytes, another seed or size others:
+
+   varesmith -seed 5: 15029b3596505176
+   varesmith -seed 5: 15029b3596505176
+   varesmith -seed 6: a648d8ed0730c55f
+   varesmith -seed 5 -size 50: e4c801a072b0f1d6
+   varesmith -seed 5 -pure: a4590a1398abfb65
+
+4. The programs of the seeds 1 to 40, each built in the eleven ways that step 29.8 compares:
+
+        40 same
+
+5. What the random programs found, with the compiler before the fix and with this one
+   (testdata/run/29.6-warnings, the number of errors of the C compiler):
+
+   varemara build -backend c -cc gcc: before: 4
+   varemara build -backend c -cc gcc: now: 0
+   varemara build -backend c -cc gcc -strict-c: before: 12
+   varemara build -backend c -cc gcc -strict-c: now: 0
+   varemara build -backend c -cc clang -strict-c: before: 0
+   varemara build -backend c -cc clang -strict-c: now: 0
+
+6. Breakages: each change is made, the test that should see it runs, and the change is taken
+   back. Each one makes a test fail.
+
+== counter: a program may assign to the counter of a loop
+   exit 1: --- FAIL: TestPrograms (2.23s) | gen_test.go:92: /tmp/TestPrograms1000484039195278/001/program runs for more than 10 seconds | gen_test.go:92: /tmp/TestPrograms1000521714467009/001/program runs for more than 10 seconds
+== constant: a constant is taken for a value that the compiler does not know
+   exit 1: --- FAIL: TestPrograms (1.78s) | gen_test.go:92: the program is not valid: exit status 1 | gen_test.go:92: the program is not valid: exit status 1
+== unused: a variable that nothing uses
+   exit 1: --- FAIL: TestPrograms (1.95s) | gen_test.go:92: the program is not valid: exit status 1 | gen_test.go:92: the program is not valid: exit status 1
+== order: the generator depends on something but the seed
+   exit 1: --- FAIL: TestGolden (0.00s) | gen_test.go:25: the same seed gives two programs
+== kinds: no shift is ever written
+   exit 1: --- FAIL: TestKinds (0.55s) | gen_test.go:164: 300 programs have no " << " | gen_test.go:164: 300 programs have no " >> "
+== work: a call costs nothing
+   exit 1: --- FAIL: TestPrograms (2.06s) | gen_test.go:92: /tmp/TestPrograms100093658804860/001/program runs for more than 10 seconds | gen_test.go:92: /tmp/TestPrograms100010349655820/001/program runs for more than 10 seconds
+== native: the native backend shifts one too far for a product
+   exit 1: --- FAIL: TestGo (2.38s) | gen_test.go:143: the program prints | gen_test.go:143: the program prints
+== lowering: the lowering turns a comparison around, for every backend alike
+   exit 1: --- FAIL: TestGo (2.77s) | gen_test.go:143: the program prints | gen_test.go:143: the program prints

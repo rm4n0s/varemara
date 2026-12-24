@@ -1562,7 +1562,7 @@ VR-1395	16.1	front	in force	`-no-lock` | `test` only: `cant.lock` is not compare
 VR-1396	16.1	front	in force	`-bench <regexp>` | `test` only: the benchmarks to run (§15)
 VR-1397	16.1	front	in force	`-benchtime <time>\|<n>x` | with `-bench`: how long each benchmark runs at least, or how many times (§15)
 VR-1398	16.1	front	in force	`-cover`, `-covermode statement\|decision\|mcdc`, `-coverprofile <file>` | count what runs: statements, decisions, or conditions by MC/DC (§22.3)
-VR-1399	16.1	front	in force	`-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4)
+VR-1399	16.1	front	in force	`-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4); refused with `-cpu` and with `-debug`
 VR-1400	16.1	front	in force	`-strict-c` | through C, which keeps the rules of strict C (§22.11); refused with `-backend native` and with `-cpu`
 VR-1401	16.1	front	in force	`-profile safety` | check the rules of the safety profile (§22.8)
 VR-1402	16.1	front	in force	`-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9)
@@ -2085,7 +2085,7 @@ VR-1918	22.1	front	in force	`requirements.tsv`, `open.tsv`, `TRACE.md` | the rul
 VR-1919	22.1	front	in force	`coverage-floor.tsv` | the least coverage of each package of the compiler and of the library (§22.3)
 VR-1920	22.1	front	in force	`LOWERED.md`, `SHAPES-native.md`, `SHAPES-c.md` | the file format of the lowered form, and every shape of code that a backend writes in the checked mode (§22.4)
 VR-1921	22.1	front	in force	`VALIDATION.md` | what the validator shows of a build and what it does not (§22.5)
-VR-1922	22.1	front	in force	`REWRITES.md`, `MUTATION.md` | every rule that replaces one piece of code by another, with its proof; the mutants of the backends that the tests catch (§22.6, §22.7)
+VR-1922	22.1	front	in force	`REWRITES.md`, `MUTATION.md` | every rule that replaces one piece of code by another, with its proof and the places that use it; the mutants of the backends that the tests catch (§22.6, §22.7)
 VR-1923	22.1	front	in force	`strict-c/RULES.tsv`, `strict-c/EXCEPTIONS.md` | the rules of strict C with what checks each, and the places where the C does not keep one (§22.11)
 VR-1924	22.1	front	in force	`uncovered.tsv` | the decisions of the runtime that no test covers, each with its reason (§22.8)
 VR-1925	22.1	front	in force	`FLOW.md` | the format of the file for a tool that works out times (§22.9)
@@ -2126,13 +2126,13 @@ VR-1959	22.3	both	in force	The counters are added in the lowered form, so both b
 VR-1960	22.3	front	in force	the format is in `docs/qualification/README.md`.
 VR-1961	22.3	both	in force	Its counters lie between two symbols, `vr_cover_start` and `vr_cover_end`, and the program sends them out by its own means;
 VR-1962	22.3	front	in force	`varemara cover -raw` reads them with the executable beside them.
-VR-1963	22.4	front	in force	`SHAPES-native.md` for the native backend, whose way of working (§16.4) is the starting point, and `SHAPES-c.md` for the C backend.
+VR-1963	22.4	front	in force	`SHAPES-native.md` for the native backend, and `SHAPES-c.md` for the C backend.
 VR-1964	22.4	front	in force	The validator (§22.5) is written from these documents and not from the backends.
 VR-1965	22.4	front	in force	**Writes vectors as loops**, as `-no-simd` does (§5.4), and refuses `-cpu`.
 VR-1966	22.4	front	in force	The shapes then have no vector instruction.
-VR-1967	22.4	c	in force	**Through C, writes strict C** (§22.11), in the shapes of its document.
-VR-1968	22.4	front	in force	**Compiles every function from its source**, but for the short list of the shapes documents of functions that are one instruction (`math.Sqrt`, §16.5) or one atomic statement.
-VR-1969	22.4	front	in force	Each of those is tested against its source.
+VR-1967	22.4	c	in force	each operation is a call of a helper function, each early way out a flag, and nothing is left out or put together.
+VR-1968	22.4	front	in force	**Compiles every function from its source**, but for the short list of the shapes documents of functions that are one instruction (`math.Sqrt`, §16.5) or one atomic statement, and of calls of `math/bits` that are a few operations.
+VR-1969	22.4	both	in force	Each of those is tested against its source.
 VR-1970	22.4	front	in force	**Does not use the cache** (§16.2), neither to read nor to write.
 VR-1971	22.4	front	in force	`-checked` is as `-no-debug`, and `-debug` with it is refused.
 VR-1972	22.4	front	in force	Every byte of the file is then one that the lowered form accounts for (§22.5).
@@ -2162,14 +2162,14 @@ VR-1995	22.5	front	in force	They are taken as written, and the report lists them
 VR-1996	22.5	front	in force	outputs with one changed instruction, and backends with one changed line (§22.7), each of which it has to report.
 VR-1997	22.5	front	in force	`VALIDATION.md` has the share that it catches.
 VR-1998	22.6	front	in force	the assembler and disassembler of GNU binutils (`as`, `objdump`) and those of LLVM (`llvm-mc`, `llvm-objdump`).
-VR-1999	22.6	front	in force	The bytes are also a golden file, with the versions of the tools that agreed with it, so that they cannot change unseen on a machine without the tools.
+VR-1999	22.6	front	in force	A golden file has a line for each form, with a digest of the bytes of all its instructions and the versions of the tools that agreed with them, so that the bytes cannot change unseen on a machine without the tools.
 VR-2000	22.6	front	in force	a test with every value of its operands, when those are at most 2^32 cases, or a proof by a solver (`z3`) of a file that states the rule for the full width.
 VR-2001	22.6	front	in force	A test fails for a rule that has neither.
-VR-2002	22.6	front	in force	The checked mode uses no rule at all.
-VR-2003	22.7	front	in force	`go run ./cmd/varesmith -seed 7`.
+VR-2002	22.6	front	in force	the shape of an operation is the same for a constant 0, 1 or a power of two as for a variable, and the validator needs to know none of the rules.
+VR-2003	22.7	front	in force	`go run ./cmd/varesmith -seed 7`, with 100 statements or as many as `-size` says.
 VR-2004	22.7	front	in force	Such a program ends, since its loops have fixed ends and its calls have no cycle; it prints the same in every run, since it has no time, no address, no thread, and nothing that §7.1 leaves undefined; and it prints its values as it goes and a sum of all of them at its end.
 VR-2005	22.7	front	in force	natively, through gcc and through clang without and with the optimizer, with the sanitizers, with `-no-simd`, with `-strict-c` and with `-checked`.
-VR-2006	22.7	front	in force	A difference is a mistake of a backend or of this specification. `cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.
+VR-2006	22.7	front	in force	`cmd/varereduce` makes the program small while the difference stays, and the small program becomes a test program with the fix.
 VR-2007	22.7	front	in force	`testdata/smith/` has 200 such programs as files, which the tests run every time.
 VR-2008	22.7	front	in force	a mutant that no test notices is alive.
 VR-2009	22.7	front	in force	The packages are the native backend, the assembler, the writer of object files, the C backend, and the validator itself.
@@ -3317,3 +3317,18 @@ VR-3150	22.11	c	in force	the function is `static`: no other file uses it | SC-9
 VR-3151	16.5	c	in force	Strict C (§22.11) has the functions of `<stdatomic.h>` in place of the builtins (`atomic_fetch_add`, `atomic_compare_exchange_strong`).
 VR-3152	25.6	c	in force	The optimizer puts them into their callers; without it (`-strict-c` without `-release` has the most of them) their time is booked under the function that the C compiler placed before them.
 VR-3153	7.1	both	in force	A loop that never ends does not end, whatever a C compiler may take for granted of it.
+VR-3154	22.4	c	in force	everything that the lowered form has is written, and the warnings about what nothing uses are off (exception E-20).
+VR-3155	22.4	c	in force	No function is `_Noreturn` but the one that every check calls.
+VR-3156	22.4	front	in force	It is `<name of the program>.low`, in the directory of `-keep` or in a temporary one.
+VR-3157	22.6	front	in force	The few choices between two encodings of one instruction that `llvm-mc` makes in another way than `as` are a list in the test, each with its reason; the bytes of Varemara are always those of `as`.
+VR-3158	22.6	front	in force	The lowering and the backends ask the table for it at each place, with the constants that they have, and the table works the condition out for those; the file for the solver is written from the same trees.
+VR-3159	22.6	front	in force	they come before the lowered form, which is where the validator starts.
+VR-3160	22.7	front	in force	A program has integers, arrays, structs, control flow and functions, and the features below, of which `-only maps,strings` keeps the named ones and `-no-maps` leaves one out, so that a difference can be narrowed.
+VR-3161	22.7	front	in force	With `-pure` it has only what means the same in Go, and a test compares such programs with what Go makes of them.
+VR-3162	22.7	front	in force	a test runs programs under the tracking allocator.
+VR-3163	22.4	native	in force	the code of an operation depends on the operation and on the types of its operands and on nothing else, every value is worked out in `rax`, and every parameter and variable lives in the frame, which starts as zeros.
+VR-3164	22.7	front	in force	The eleven ways are `scripts/smith-ways.txt`; the first one, the native backend, is the one that the others are compared with, in all that a program prints and in its exit code.
+VR-3165	22.7	front	in force	The script keeps a program with a difference, one that a way refuses and one that does not end in time, with what each of the ways did, and ends with 1.
+VR-3166	22.7	front	in force	It takes out declarations, statements and parts of expressions, half of a list first and then less, and keeps each change after which the program is valid and a command still ends with 0:
+VR-3167	22.7	front	in force	One that does not build is not counted, and one whose tests do not end counts as killed.
+VR-3168	22.7	front	in force	The floor and the numbers of each package are a table of that document, which `scripts/mutants.sh -record` writes; the floor only goes up.

@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 )
 
 // Floats are worked out in xmm0, with xmm1 for the right side of an
@@ -46,7 +47,7 @@ func (g *Gen) simpleFloatTo(r XReg, e lower.Expr) {
 
 // floatConst puts the bits of a float into r, by way of the register tmp.
 func (g *Gen) floatConst(r XReg, tmp Reg, w Width, bits int64) {
-	if bits == 0 {
+	if _, ok := g.Rules.Apply(rewrite.ZeroByXor, address, uint64(bits), 0); ok {
 		g.Buf.XorX(r, r)
 		return
 	}

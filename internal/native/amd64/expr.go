@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/rewrite"
 )
 
 // constant returns an integer, a truth value or a pointer as rax holds it.
@@ -111,7 +112,7 @@ func (g *Gen) value(e lower.Expr) {
 	case *lower.Load:
 		g.load(e.Type(), RAX, g.addr(e.X))
 	case *lower.AddrOf:
-		if m := g.addr(e.X); m != MemB(RAX, 0) {
+		if m := g.addr(e.X); m != MemB(RAX, 0) || !g.applies(rewrite.AddressOfPlace, address) {
 			b.Lea(RAX, m)
 		}
 	case *lower.Unary:
@@ -272,7 +273,7 @@ func (g *Gen) binary(e *lower.Binary) {
 	case lower.Mul:
 		if c, ok := e.Y.(*lower.Const); ok {
 			g.value(e.X)
-			g.times(RAX, constant(c))
+			g.times(RAX, t, constant(c))
 			g.normalize(t)
 			return
 		}
@@ -305,9 +306,9 @@ func (g *Gen) ptrAdd(e *lower.Binary) {
 	if p := e.X.Type().(*lower.Ptr); p.Elem != nil {
 		size = lower.Sizeof(p.Elem)
 	}
-	if c, ok := e.Y.(*lower.Const); ok && fits32(constant(c)*size) {
+	if n, ok := g.distance(e.Y, size); ok && fits32(n) {
 		g.value(e.X)
-		if n := constant(c) * size; n != 0 {
+		if n != 0 {
 			b.AluRI(ADD, W64, RAX, int32(n))
 		}
 		return
@@ -330,19 +331,17 @@ func (g *Gen) divide(e *lower.Binary) {
 	c, constantY := e.Y.(*lower.Const)
 	if !signed(t) {
 		if constantY {
-			if n := uint64(constant(c)); n&(n-1) == 0 && n != 0 {
+			if shift, ok := g.ruled(rewrite.DividePower, t, c.Bits); ok && !rem {
 				g.value(e.X)
-				shift := uint8(0)
-				for n>>shift > 1 {
-					shift++
-				}
-				switch {
-				case !rem && shift > 0:
-					b.ShiftI(SHR, W64, RAX, shift)
-				case rem && n-1 <= math.MaxInt32:
-					b.AluRI(AND, W64, RAX, int32(n-1))
-				case rem:
-					b.MovRI(RCX, int64(n-1))
+				g.shiftRight(RAX, shift)
+				return
+			}
+			if mask, ok := g.ruled(rewrite.RemainderPower, t, c.Bits); ok && rem {
+				g.value(e.X)
+				if mask <= math.MaxInt32 {
+					b.AluRI(AND, W64, RAX, int32(mask))
+				} else {
+					b.MovRI(RCX, int64(mask))
 					b.AluRR(AND, W64, RAX, RCX)
 				}
 				return
@@ -359,7 +358,15 @@ func (g *Gen) divide(e *lower.Binary) {
 
 	g.xy(e.X, e.Y)
 	var special, done Label
-	mayBeMinus1 := !constantY || constant(c) == -1
+	mayBeMinus1 := true
+	if constantY {
+		plain := rewrite.DividePlain
+		if rem {
+			plain = rewrite.RemainderPlain
+		}
+		_, ok := g.ruled(plain, t, c.Bits)
+		mayBeMinus1 = !ok
+	}
 	if mayBeMinus1 {
 		special, done = b.NewLabel(), b.NewLabel()
 		b.AluRI(CMP, W64, RCX, -1)
@@ -395,26 +402,7 @@ func (g *Gen) shift(e *lower.Binary) {
 	b := &g.Buf
 	t := e.X.Type()
 	sign := signed(t)
-	if c, ok := e.Y.(*lower.Const); ok {
-		n := uint64(constant(c))
-		if n >= 64 {
-			if e.Op == lower.Shl || !sign {
-				b.MovRI(RAX, 0)
-				return
-			}
-			n = 63
-		}
-		g.value(e.X)
-		switch {
-		case n == 0:
-		case e.Op == lower.Shl:
-			b.ShiftI(SHL, W64, RAX, uint8(n))
-			g.normalize(t)
-		case sign:
-			b.ShiftI(SAR, W64, RAX, uint8(n))
-		default:
-			b.ShiftI(SHR, W64, RAX, uint8(n))
-		}
+	if c, ok := e.Y.(*lower.Const); ok && g.shiftConst(e, c.Bits) {
 		return
 	}
 
@@ -444,6 +432,42 @@ func (g *Gen) shift(e *lower.Binary) {
 	}
 }
 
+// shiftConst works out a shift by a constant, when there is a rule for it.
+func (g *Gen) shiftConst(e *lower.Binary, n uint64) bool {
+	t := e.X.Type()
+	zero, plain, all := rewrite.ShiftRightZero, rewrite.ShiftRightPlain, rewrite.ShiftRightAll
+	op := SHR
+	switch {
+	case e.Op == lower.Shl:
+		zero, plain, all = rewrite.ShiftLeftZero, rewrite.ShiftLeftPlain, rewrite.ShiftLeftAll
+		op = SHL
+	case signed(t):
+		op = SAR
+	}
+	if _, ok := g.ruled(zero, t, n); ok {
+		g.value(e.X)
+		return true
+	}
+	if _, ok := g.ruled(all, t, n); ok {
+		g.Buf.MovRI(RAX, 0)
+		return true
+	}
+	if _, ok := g.ruled(plain, t, n); !ok {
+		if op != SAR {
+			return false
+		}
+		if n, ok = g.ruled(rewrite.ShiftRightSigns, t, n); !ok {
+			return false
+		}
+	}
+	g.value(e.X)
+	g.Buf.ShiftI(op, W64, RAX, uint8(n))
+	if op == SHL {
+		g.normalize(t)
+	}
+	return true
+}
+
 func (g *Gen) convert(e *lower.Convert) {
 	from := e.X.Type()
 	if classOf(from) == classFloat {
@@ -467,8 +491,13 @@ func (g *Gen) setCond(c Cond) {
 func (g *Gen) compare(e *lower.Binary) Cond {
 	t := e.X.Type()
 	w := opWidth(t)
-	if o := g.operands(e.X, e.Y, w); o.kind == inImm && o.imm == 0 {
-		g.Buf.TestRR(w, RAX, RAX) // as a comparison with 0, and shorter
+	o := g.operands(e.X, e.Y, w)
+	byZero := false
+	if o.kind == inImm {
+		_, byZero = g.Rules.Apply(rewrite.CompareZero, compared(e), uint64(o.imm), 0)
+	}
+	if byZero {
+		g.Buf.TestRR(w, RAX, RAX)
 	} else {
 		g.alu(CMP, w, o)
 	}
@@ -500,17 +529,28 @@ func (g *Gen) compare(e *lower.Binary) Cond {
 	return CondAE
 }
 
+// compared returns the variant of the rules about a comparison.
+func compared(e *lower.Binary) rewrite.Variant {
+	return rewrite.Variant{T: lower.RuleType(e.X.Type()), Cmp: e.Op.Rule()}
+}
+
 // jump goes to the label when the value of e, a truth value, is want.
 func (g *Gen) jump(e lower.Expr, want bool, to Label) {
 	b := &g.Buf
 	switch e := e.(type) {
 	case *lower.Const:
-		if (e.Bits != 0) == want {
-			b.Jmp(to)
+		rule := rewrite.IfFalse
+		if e.Bits != 0 {
+			rule = rewrite.IfTrue
 		}
-		return
+		if _, ok := g.Rules.Apply(rule, condition, e.Bits, 0); ok {
+			if (e.Bits != 0) == want {
+				b.Jmp(to)
+			}
+			return
+		}
 	case *lower.Unary:
-		if e.Op == lower.Not {
+		if e.Op == lower.Not && g.applies(rewrite.IfNot, condition) {
 			g.jump(e.X, !want, to)
 			return
 		}
@@ -523,10 +563,11 @@ func (g *Gen) jump(e lower.Expr, want bool, to Label) {
 	case *lower.Binary:
 		_, isBool := e.X.Type().(*lower.Bool)
 		switch {
+		case e.Op.IsComparison() && !g.applies(rewrite.IfCompare, compared(e)):
 		case e.Op.IsComparison() && classOf(e.X.Type()) == classFloat:
 			g.jumpFloats(e, want, to)
 			return
-		case e.Op.IsComparison():
+		case e.Op.IsComparison() && (want || g.applies(rewrite.NotCompare, compared(e))):
 			c := g.compare(e)
 			if !want {
 				c = c.Not()
@@ -535,11 +576,13 @@ func (g *Gen) jump(e lower.Expr, want bool, to Label) {
 			return
 		// Both sides of an And and of an Or can be worked out, and the
 		// second need not be when the first decides.
-		case isBool && (e.Op == lower.And) != want && (e.Op == lower.And || e.Op == lower.Or):
+		case !isBool || e.Op != lower.And && e.Op != lower.Or:
+		case e.Op == lower.And && !g.applies(rewrite.IfAnd, condition), e.Op == lower.Or && !g.applies(rewrite.IfOr, condition):
+		case (e.Op == lower.And) != want:
 			g.jump(e.X, want, to)
 			g.jump(e.Y, want, to)
 			return
-		case isBool && (e.Op == lower.And || e.Op == lower.Or):
+		default:
 			skip := b.NewLabel()
 			g.jump(e.X, !want, skip)
 			g.jump(e.Y, want, to)

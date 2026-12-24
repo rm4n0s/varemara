@@ -113,7 +113,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *
 	objects = append(objects, calls...)
 	if opts.Entry != "" {
 		exe := obj.ExeOptions{Base: opts.Base}
-		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
+		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 		if err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program, res *
 		}
 		return writeExecutable(opts.Output, img, exe)
 	}
-	unit, err := native.CompileUnitDebug(prog, opts.CPU, func() { opts.Timings.start(StageLink) }, debugOf(opts, pkgs, res.Set))
+	unit, err := native.CompileUnitWith(prog, native.Options{CPU: opts.CPU, Checked: opts.Checked, Rules: opts.Rules, Debug: debugOf(opts, pkgs, res.Set), Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 // freestandingC builds the program through C into one object file: program.c
 // in the directory work, joined with the object files of its assembly.
 func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string) error {
-	flags := append(ccFlags(cc, mode, opts.Debug, opts.StrictC), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
+	flags := append(opts.ccFlags(cc, mode, opts.Debug), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
 	flags = without(flags, "-pthread")
 	// No check that the processor has them: the program has no system to say it
 	// to, and starts in code of its own.

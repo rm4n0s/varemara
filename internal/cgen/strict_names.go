@@ -49,7 +49,7 @@ func (g *generator) visitStore(p lower.Place) {
 // the memory that it kept would be lost to the sanitizer that looks for leaks.
 // So it is volatile.
 func (g *generator) unread(v *lower.Global) bool {
-	return g.usage != nil && v.Extern == "" && !v.ReadOnly && !g.usage.read[v]
+	return !g.checked && g.usage != nil && v.Extern == "" && !v.ReadOnly && !g.usage.read[v]
 }
 
 // panics stands among the names of a function that has a check: it calls
@@ -58,14 +58,14 @@ type panics struct{}
 
 // panics reports whether the file has the function vr_panic.
 func (g *generator) panics() bool {
-	return g.usage == nil || g.usage.used[g.part][panics{}]
+	return g.checked || g.usage == nil || g.usage.used[g.part][panics{}]
 }
 
 // usage is what the files of a program use of each other.
 type usage struct {
 	used     map[Part]map[any]bool  // what the functions and variables of a file name
 	read     map[*lower.Global]bool // the variables that something reads
-	external map[any]bool           // what a file defines and another one uses, or C does (//vare:export)
+	external map[any]bool           // what a file defines and another one uses, or C does (//vare:export), or somebody by another name (lower.Global.Names)
 }
 
 // home returns the file that has the definition of s.
@@ -160,6 +160,12 @@ func (g *generator) links() {
 			roots++
 		}
 	}
+	for _, v := range g.prog.Globals {
+		if isNamed(v) {
+			use(main, v)
+			u.external[v], u.read[v] = true, true
+		}
+	}
 	if g.prog.Start == nil && roots == 0 {
 		return
 	}
@@ -196,7 +202,7 @@ func (g *generator) links() {
 // written reports whether the file has the definition of s, a function with a
 // body, a variable or constant bytes, when it is the one of this file.
 func (g *generator) written(s any) bool {
-	if g.usage == nil {
+	if g.usage == nil || g.checked {
 		return true
 	}
 	for _, used := range g.usage.used {
@@ -210,8 +216,12 @@ func (g *generator) written(s any) bool {
 
 // named reports whether the file has to declare s: it uses it, or defines it.
 func (g *generator) named(s any) bool {
-	return g.usage == nil || g.usage.used[g.part][s] || g.home(s) == g.part && g.written(s)
+	return g.checked || g.usage == nil || g.usage.used[g.part][s] || g.home(s) == g.part && g.written(s)
 }
+
+// isNamed reports whether others find the variable by names that the program does
+// not use (exceptionNames), so that it is there and no C compiler takes it out.
+func isNamed(v *lower.Global) bool { return len(v.Names)+len(v.EndNames) > 0 }
 
 // linkage returns "static " for what only this file uses.
 func (g *generator) linkage(s any) string {
