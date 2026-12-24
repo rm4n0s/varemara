@@ -112,7 +112,7 @@ func TestAsanHooks(t *testing.T) {
 					if exit == 0 {
 						t.Fatalf("a clean exit: the access of a poisoned range was not reported\nstdout:\n%s\nstderr:\n%s", out, errOut)
 					}
-					for _, want := range []string{"AddressSanitizer: use-after-poison", c.access, c.in, "main.vare"} {
+					for _, want := range append([]string{"AddressSanitizer: use-after-poison", c.access}, reportedNames(t, c.in, "main.vare")...) {
 						if !strings.Contains(errOut, want) {
 							t.Errorf("the report has no %q\nstderr:\n%s", want, errOut)
 						}
@@ -709,18 +709,22 @@ func TestAsanRoutes(t *testing.T) {
 					if exit == 0 {
 						t.Fatalf("a clean exit: the stale access was not reported\n%s", out)
 					}
+					// The route of the access comes from the names in the stack of
+					// the report, and the others from the history.
+					accessed := strings.Join(reportedNames(t, c.accessed), "")
+					want := "\n" + c.heading + "\n" +
+						"    allocated  " + c.allocated + "\n" +
+						"    released   " + c.released + "\n" +
+						"    accessed   " + accessed
 					report := strings.Index(out, "ERROR: AddressSanitizer: "+c.category)
-					lines := strings.Index(out, "\n"+c.heading+"\n"+
-						"    allocated  "+c.allocated+"\n"+
-						"    released   "+c.released+"\n"+
-						"    accessed   "+c.accessed)
+					lines := strings.Index(out, want)
 					if report < 0 || lines < report {
 						t.Fatalf("want the report of %s, then %q with its three lines\n%s", c.category, c.heading, out)
 					}
 					// The position of the access is the line: the column of a
 					// report is one of the C.
-					rest := out[lines+len("\n"+c.heading+"\n    allocated  "+c.allocated+"\n    released   "+c.released+"\n    accessed   "+c.accessed):]
-					if !strings.HasPrefix(rest, "\n") {
+					rest := out[lines+len(want):]
+					if accessed != "" && !strings.HasPrefix(rest, "\n") {
 						t.Errorf("the position of the access goes on with %q\n%s", rest[:strings.IndexByte(rest+"\n", '\n')], out)
 					}
 				})
