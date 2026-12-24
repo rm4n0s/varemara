@@ -93,6 +93,11 @@ var linuxOnly = []struct {
 	{`\b, \w, \s and \d in =~, which find nothing`, regexp.MustCompile(`=~\s.*\\[bBwWsSdD<>]`), "[[:space:]], [[:alnum:]_]"},
 	{"date +%3N, which writes 3N", regexp.MustCompile(`\bdate\b.*%[0-9]N`), "%N, and a division"},
 	{"sed 0,/a/ and a label with a command behind it", regexp.MustCompile(`\bsed\b.*(['"\s]0,/|['"];?:\w+;)`), "awk, or a -e for each"},
+	{`[ \t] and [^\n] in sed: a Mac takes the letter t or n for one of them`, regexp.MustCompile(`\bsed\b[^|]*\[[^]|]*\\[tnrfv]`), "[[:space:]], [[:blank:]], awk"},
+	{"sed {p} without a ; behind the command, sed 1~2p", regexp.MustCompile(`\bsed\b.*([^$\\]\{([^}]*;)?\s*[pdqDPNhHgGxn=]\}|['"\s;]\d+~\d)`), "{p;}, awk"},
+	{"cp -R of a name with a / at its end, which copies what is in the directory", regexp.MustCompile(`\bcp\s+(-\w+\s+)*-\w*[rRa]\w*\s+(\S+\s+)*\S*[^\s.]/["']?\s+[^\s|;&#]`), "cp -R a b, or cp -R a/. b"},
+	{"substr from 0 or below, which gives as many letters as from 1", regexp.MustCompile(`\bsubstr\([^,()]+,\s*(0|-\d+)\s*,`), "substr(x, 1, n)"},
+	{"/bin/true and the like: what is in /bin is not what is in /usr/bin", regexp.MustCompile(`(^|[\s"'=;(!])(/bin/(true|false|env|grep|sed|awk|sort|find|tar|touch|uname|which)|/usr/bin/(bash|sh|cat|cp|mv|rm|ls|ln|echo|date|kill|sleep|mkdir|chmod|ps|pwd|dd|df|test))\b`), "the name alone"},
 	{"{,n} in a regular expression", regexp.MustCompile(`\b(grep|sed|awk)\b.*[^$]\{,\d`), "{0,n}"},
 	{`\d in grep, which GNU's does not know`, regexp.MustCompile(`\bgrep\b.*\\d`), "[0-9]"},
 	{"IGNORECASE, BEGINFILE, ENDFILE, FPAT, strtonum, and()", regexp.MustCompile(`\b(IGNORECASE|BEGINFILE|ENDFILE|FPAT|FIELDWIDTHS|strtonum)\b|\bawk\b.*\b(and|or|xor|lshift|rshift)\(`), "tolower, FNR == 1, $((0x1f))"},
@@ -187,8 +192,11 @@ var filled = map[string]string{
 	"smith.sh":      "differ",  // used for a program with a difference
 }
 
-// shEcho finds the flags that echo has in bash and in dash, or in bash alone.
-var shEcho = regexp.MustCompile(`\becho\s+-[neE]+\s`)
+// shEcho finds the flags that echo has in bash and in dash, or in bash alone, and
+// text with a backslash: the echo of the sh of macOS and of dash writes a new line
+// for \n and ends at \c, also when they come from a variable, as in the output of a
+// command that is given to another.
+var shEcho = regexp.MustCompile(`\becho\s+-[neE]+\s|\becho\s[^|;&]*\\[abcefnrtv0\\]|\becho\s+"\$\{?\w+\}?"\s*\|`)
 
 var (
 	exitsAtError = regexp.MustCompile(`(?m)^\s*set\s+-\w*e`)
@@ -314,7 +322,7 @@ func lacking(file, text string) []string {
 			continue
 		}
 		if inSh && shEcho.MatchString(line) {
-			mistakes = append(mistakes, fmt.Sprintf("%s:%d: the sh of a Mac prints the flag of echo; use printf: %s", file, n+1, strings.TrimSpace(line)))
+			mistakes = append(mistakes, fmt.Sprintf("%s:%d: the echo of the sh of a Mac prints its flags and reads a backslash in the text; use printf: %s", file, n+1, strings.TrimSpace(line)))
 		}
 		if part := allowed[file]; part != "" && strings.Contains(line, part) {
 			continue
@@ -467,6 +475,29 @@ func TestRules(t *testing.T) {
 		{`"$varemara" test -v std/fmt`, false},
 		{`sed -i 's/a/b/' f`, true},
 		{`sed -z 's/a/b/' f`, true},
+		{`sed 's/[ \t]*$//' f`, true},
+		{`sed -E 's/^[^\n]+//' f`, true},
+		{`sed 's/a\tb/c/' f`, false},
+		{`sed 's/[ab]/c/' f | tr -d '[\n]'`, false},
+		{`awk '{ sub(/[ \t]+$/, "") }' f`, false},
+		{`sed -n '/a/{p}' f`, true},
+		{`sed -n '1{s/a/b/;p}' f`, true},
+		{`sed -n '1{p;}' f`, false},
+		{`sed "s/a/${n}/" f`, false},
+		{`sed -E 's/a{2}/b/' f`, false},
+		{`sed -n '1~2p' f`, true},
+		{`cp -R "$from/" "$to"`, true},
+		{`cp -pR a/ b`, true},
+		{`cp -R "$from/." "$to"`, false},
+		{`cp -R "$from" "$to/"`, false},
+		{`cp a "$to/" && echo b`, false},
+		{`cp -R a "$to/" && echo b`, false},
+		{`awk '{ print substr($1, 0, 3) }' f`, true},
+		{`awk '{ print substr($1, 10, 3) }' f`, false},
+		{`timeout -k 5 9 /bin/true`, true},
+		{`/usr/bin/bash a.sh`, true},
+		{`/bin/sh a.sh`, false},
+		{`x=/usr/bin/env`, false},
 		{`sed -n '/a/p' f`, false},
 		{`sed 's/^/found here, not by: /' f`, false},
 		{`echo "${a[-1]}"`, true},
@@ -648,9 +679,14 @@ func TestRules(t *testing.T) {
 		{`echo -e 'a\tb'`, true},
 		{`echo "$a -n x"`, false},
 		{`echo - x`, false},
+		{`echo 'a\tb'`, true},
+		{`echo "$text" | sed 5q`, true},
+		{`echo "\$ $command"`, false},
+		{`echo "$text"; a | b`, false},
+		{`echo a | sed 's/a/\n/'`, false},
 	} {
 		if got := shEcho.MatchString(tt.line); got != tt.want {
-			t.Errorf("%s: a flag of echo is %v, want %v", tt.line, got, tt.want)
+			t.Errorf("%s: a mistake with echo is %v, want %v", tt.line, got, tt.want)
 		}
 	}
 	for _, tt := range []struct{ script, want string }{
@@ -1311,6 +1347,7 @@ func TestLinuxEvidence(t *testing.T) {
 		{"floors of the library on Linux", "Linux", []string{"coverage-std.sh", "-write-floors", "-from", "runs"}, 0, "std/a ", floors},
 		{"floors in another file on a Mac", "Darwin", []string{"coverage-std.sh", "-write-floors", "-from", "runs", "-floor", "mine.tsv"}, 0, "std/a ", "mine.tsv"},
 		{"strict C", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 0, "with -strict-c: 2 programs built and run, 1 differences\n", ""},
+		{"what clang-tidy found, behind a backslash", "Linux", []string{"strict-c.sh", "-from", "run.json"}, 0, "\nclang-tidy 1.0: the C of 0 programs\n", ""},
 		{"strict C of a file that is not there", "Linux", []string{"strict-c.sh", "-from", "none.json"}, 2, "strict-c.sh: cannot read none.json\n", ""},
 		{"strict C with a test that does not run", "Linux", []string{"strict-c.sh"}, 2, "strict-c.sh: the test of the programs did not run\n", ""},
 		{"strict C with a panic", "Linux", []string{"strict-c.sh", "-from", "panic.json"}, 2, "stopped before its end: panic: x [recovered, repanicked]\n", ""},
@@ -1331,7 +1368,7 @@ func TestLinuxEvidence(t *testing.T) {
 				"cmd/reqtrace/main.go":      reqtrace,
 				"bin/uname":                 "#!/bin/sh\necho " + tt.system + "\n",
 				"bin/clang-tidy":            "#!/bin/sh\n",
-				"internal/e2e/tidy_test.go": "package e2e\n\nimport \"testing\"\n\nfunc TestStrictTidy(t *testing.T) { t.Log(\"clang-tidy 1.0: the C of 0 programs\") }\n",
+				"internal/e2e/tidy_test.go": "package e2e\n\nimport \"testing\"\n\nfunc TestStrictTidy(t *testing.T) { t.Log(`a\\cb`); t.Log(\"clang-tidy 1.0: the C of 0 programs\") }\n",
 			}
 			for _, name := range []string{"portable.sh", "trace.sh", "coverage.sh", "coverage-std.sh", "strict-c.sh"} {
 				files["scripts/"+name] = read(t, name)
@@ -1348,7 +1385,8 @@ func TestLinuxEvidence(t *testing.T) {
 			if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
 				t.Fatalf("git init: %v\n%s", err, out)
 			}
-			cmd := exec.Command("bash", append([]string{"scripts/" + tt.args[0]}, tt.args[1:]...)...)
+			// By its first line: the echo of sh is not the one of bash.
+			cmd := exec.Command(filepath.Join(repo, "scripts", tt.args[0]), tt.args[1:]...)
 			cmd.Dir = repo
 			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(repo, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "GOFLAGS=", "GOWORK=off")
 			out, err := cmd.CombinedOutput()

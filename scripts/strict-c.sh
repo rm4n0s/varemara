@@ -96,6 +96,6 @@ if ! command -v clang-tidy > /dev/null; then
 	echo "clang-tidy is not installed: the C was not read by it"
 else
 	tidy=$(go test -count=1 -v -timeout 600m ./internal/e2e -run '^TestStrictTidy$' 2>&1) || true
-	echo "$tidy" | sed -n 's/.*: \(clang-tidy [0-9.]*: the C of .*\)/\1/p' | grep . || { echo "$tidy" | tail -20 >&2; exit 1; }
+	printf '%s\n' "$tidy" | sed -n 's/.*: \(clang-tidy [0-9.]*: the C of .*\)/\1/p' | grep . || { printf '%s\n' "$tidy" | tail -20 >&2; exit 1; }
 fi
 finish

@@ -5,6 +5,8 @@ The scripts of this repository, one line each.
 They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. What the two systems give in different ways is in `portable.sh`; a tool that is missing is named and the exit code is 2. `go test ./scripts` runs the functions of `portable.sh`, and refuses a script, in this directory or below it, that uses what a Mac lacks or that runs a tool which a machine may not have (`go`, `git`, `timeout`, `readelf`, `clang-tidy` and so on) without asking for it with `need` or `command -v`. It holds the scripts of `examples/`, `tools/` and `editors/` to the same, but for what `portable.sh` gives. These things fail on a Mac without a word, so a new script is best written without them (`go test ./scripts` finds each of them but the ones that say so):
 
 - `\s`, `\w`, `\b`, `\|`, `\+` and `\?` in `sed`, and the first three in `awk`, find nothing: write `[[:space:]]` and `sed -E`. (`grep` knows them.)
+- `[ \t]` and `[^\n]` in `sed` stand for a backslash and the letter `t` or `n`: `sed 's/[ \t]*$//'` takes the `t` from the end of a word. Write `[[:space:]]`. (`awk` knows them.)
+- `cp -R a/ b` copies what is in `a` where the one of GNU copies `a` into a `b` that is there: write `cp -R a b` or `cp -R a/. b`. `substr(x, 0, 3)` in `awk` gives three letters and not two.
 - `${a[-1]}` is empty, with exit code 0: write `${a[${#a[@]}-1]}`.
 - `"${a[@]}"` of an empty array ends a script with `set -u`: ask for `${#a[@]}` first, or write `${a[@]+"${a[@]}"}`.
 - `mktemp a.XXXXXX.c` makes a file of that very name, since the letters are not at its end, and fails the second time: write `mktemp -d` and a name in it.
@@ -13,7 +15,7 @@ They run on Linux and on macOS, with the bash 3.2 and the tools that macOS has. 
 - `[[ a = b ]]` or `((n > 3))` on a line of its own does not end a script with `set -e`: write `[ a = b ]`, or `|| exit 1` behind it.
 - `"${x/a/"b"}"` keeps the inner quotes in the text, `{01..10}` loses its zeros and `{1..9..2}` stays as it is written.
 - `\b`, `\w` and `\s` in `[[ $x =~ ... ]]` match nothing.
-- `echo -n` in a script of `/bin/sh` prints `-n`: write `printf`.
+- `echo -n` in a script of `/bin/sh` prints `-n`, and `echo "$text"` writes a new line for each `\n` in the text and ends at a `\c`, as in dash: write `printf '%s\n' "$text"`.
 - `date +%3N` writes `3N`; `%N` is right.
 - `IGNORECASE`, `BEGINFILE` and `ENDFILE` are names like any other for `awk`, which reads the text `"0x1f"` as 31 where GNU's reads 0 (no test finds the last one); `sed '0,/a/d'` and `{,3}` in a regular expression match nothing. The other way round, `\d` in `grep -E` is a digit on a Mac only.
 - `sort`, `tr`, `cut` and `sed` end at a byte that is no UTF-8 (`Illegal byte sequence`), and a pipe hides it without `pipefail`: write `LC_ALL=C` before them for such a text. No test finds this one.
