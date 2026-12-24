@@ -154,6 +154,20 @@ has_native() {
 		grep -x "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" >/dev/null
 }
 
+# way_lacks <varemara> <flags of a build...>: prints what this machine lacks for a build with the
+# flags, the native backend or a compiler of C, and nothing when it has all.
+way_lacks() {
+	way_compiler=$1 way_previous=
+	shift
+	for way_flag in "$@"; do
+		case "$way_previous $way_flag" in
+		"-backend native") has_native "$way_compiler" || echo "a native backend for this machine" ;;
+		"-cc "*) command -v "$way_flag" >/dev/null 2>&1 || echo "$way_flag" ;;
+		esac
+		way_previous=$way_flag
+	done
+}
+
 # own_cache <dir>: from here on varemara keeps its cache below the directory; $cache is what to
 # remove for a build from an empty one. On a Mac the cache is in the home directory, whatever
 # XDG_CACHE_HOME says, so the home directory changes, and Go keeps its own places. The telemetry

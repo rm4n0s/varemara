@@ -14,7 +14,15 @@
 #
 # VAREMARA names the compiler; without it the one of this tree is built. A build
 # takes up to a gigabyte: -jobs is half of the processors when it is left out.
+#
+# A way that this machine cannot build in, without a native backend for it or without
+# the compiler of C, is left out with a note, and so are the ways of a gcc that is
+# clang (on a Mac) which clang has too. One that -ways names must be there: the exit
+# code is 2 otherwise, and when fewer than two are left.
 set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/scripts/portable.sh"
+need go timeout pkill cmp
 
 usage() {
 	sed -n '5,6s/^#  *//p' "$0" >&2
@@ -24,7 +32,7 @@ usage() {
 minutes=
 from=1000000
 programs=
-jobs=$(($(nproc) / 2))
+jobs=$(($(processors) / 2))
 keep=
 seconds=20
 chosen=
@@ -56,13 +64,12 @@ done
 [ -n "$minutes$programs" ] || usage
 [ "$jobs" -gt 0 ] || jobs=1
 
-root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 workers=()
-# shellcheck disable=SC2329 # the trap calls it
-finish() {
+# shellcheck disable=SC2329 # at_exit calls it
+stop() {
 	# A worker is held first, so that it starts nothing while what it runs ends.
-	for worker in "${workers[@]}"; do
+	for worker in ${workers[@]+"${workers[@]}"}; do
 		kill -STOP "$worker" 2>/dev/null || true
 		pkill -TERM -P "$worker" 2>/dev/null || true
 		kill -KILL "$worker" 2>/dev/null || true
@@ -70,8 +77,8 @@ finish() {
 	wait 2>/dev/null || true
 	rm -rf "$work"
 }
-trap finish EXIT
-trap 'exit 130' INT TERM
+at_exit stop
+trap 'exit 130' HUP INT TERM
 
 compiler=${VAREMARA:-}
 if [ -z "$compiler" ]; then
@@ -79,18 +86,43 @@ if [ -z "$compiler" ]; then
 	(cd "$root" && go build -o "$compiler" ./cmd/varemara)
 fi
 (cd "$root" && go build -o "$work/varesmith" ./cmd/varesmith)
-[ -n "$keep" ] || keep=$(mktemp -d -t smith.XXXXXX)
-mkdir -p "$keep"
 
+ways=$root/scripts/smith-ways.txt
+gcc_is_clang=
+if is_clang gcc; then gcc_is_clang=yes; fi
 names=()
 flags=()
+left= # the ways that are left out
 while read -r name rest; do
-	if [ -z "$chosen" ] || [[ " $chosen " == *" $name "* ]]; then
-		names+=("$name")
-		flags+=("$rest")
+	if [ -n "$chosen" ] && [[ " $chosen " != *" $name "* ]]; then continue; fi
+	# shellcheck disable=SC2086 # the flags are words
+	lacks=$(way_lacks "$compiler" $rest)
+	if [ -n "$lacks" ] && [ -n "$chosen" ]; then
+		echo "smith.sh: the way $name needs what is not here: $lacks" >&2
+		exit 2
+	elif [ -n "$lacks" ]; then
+		echo "smith.sh: without the way $name, which needs $lacks" >&2
+		left="$left $name"
+		continue
 	fi
-done <"$root/scripts/smith-ways.txt"
-if [ ${#names[@]} -eq 0 ]; then usage; fi
+	if [ -n "$gcc_is_clang" ] && [[ $rest == *"-cc gcc"* ]]; then
+		if [ -z "$chosen" ] && grep -q "^clang${name#gcc} " "$ways"; then
+			echo "smith.sh: without the way $name: gcc is clang here" >&2
+			left="$left $name"
+			continue
+		fi
+		echo "smith.sh: the way $name: gcc is clang here" >&2
+	fi
+	names+=("$name")
+	flags+=("$rest")
+done <"$ways"
+if [ ${#names[@]} -eq 0 ] && [ -z "$left" ]; then usage; fi
+if [ -n "$left" ] && [ ${#names[@]} -lt 2 ]; then
+	echo "smith.sh: nothing to compare: this machine has ${#names[@]} of the ways" >&2
+	exit 2
+fi
+[ -n "$keep" ] || keep=$(mktemp -d "${TMPDIR:-/tmp}/smith.XXXXXX")
+mkdir -p "$keep"
 
 # try <seed> <flags of varesmith...>: builds and runs one program in every way, and
 # prints what came of it.
@@ -153,7 +185,7 @@ for ((job = 0; job < jobs; job++)); do
 	workers+=($!)
 done
 failed=0
-for worker in "${workers[@]}"; do
+for worker in ${workers[@]+"${workers[@]}"}; do
 	wait "$worker" || failed=1
 done
 workers=()
@@ -164,4 +196,5 @@ refused=$(count '^refused$')
 slow=$(count '^slow$')
 rmdir "$keep" 2>/dev/null || true
 echo "programs: $(count .)   ways: ${#names[@]}   differences: $different   refused by the compiler: $refused   too slow: $slow"
-[ "$failed" -eq 0 ] && [ "$different" -eq 0 ] && [ "$refused" -eq 0 ] && [ "$slow" -eq 0 ]
+[ "$failed" -eq 0 ] && [ "$different" -eq 0 ] && [ "$refused" -eq 0 ] && [ "$slow" -eq 0 ] || exit 1
+finish

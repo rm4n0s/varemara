@@ -22,7 +22,13 @@
 #
 # The exit code is 1 when the share of the killed ones is below the floor of
 # MUTATION.md, and 2 when the run could not be made.
+#
+# On a system that is not Linux there is no -record, since the table is of runs on
+# Linux, and -memory must be 0. What the tests skip there they do not notice, so a
+# share can be below the floor. Where gcc is clang, internal/cgen is tested with clang.
 set -euo pipefail
+. "$(dirname "$0")/portable.sh"
+need go git timeout
 
 usage() {
 	sed -n '5s/^#  *//p' "$0" >&2
@@ -33,12 +39,16 @@ usage() {
 package=${1%/}
 shift
 flags=()
-jobs=$(($(nproc) / 4))
+jobs=$(($(processors) / 4))
 memory=3
 sample=
 while [ $# -gt 0 ]; do
 	case $1 in
 	-record | -again)
+		if [ "$1" = -record ] && ! on_linux; then
+			echo "mutants.sh: the table of docs/qualification/MUTATION.md is of runs on Linux, and here some tests are skipped: no -record" >&2
+			exit 2
+		fi
 		flags+=("$1")
 		shift
 		;;
@@ -70,6 +80,8 @@ internal/cgen) quick=1 variants='gcc|gcc-strict|gcc-checked' ;;
 *) usage ;;
 esac
 
+if is_clang gcc; then variants=${variants//gcc/clang}; fi
+
 cd "$(dirname "$0")/.."
 name=${package//\//-}$sample
 kept=$(git rev-parse --path-format=absolute --git-common-dir)/mutants
@@ -77,10 +89,10 @@ mkdir -p "$kept"
 # On the disk, with a cache of Go's own: thousands of builds are not for the cache of
 # the user, and a test that is ended leaves its files.
 work=$(mktemp -d "$kept/work.XXXXXX")
-trap 'chmod -R u+w "$work" && rm -rf "$work"' EXIT
+at_exit 'chmod -R u+w "$work" && rm -rf "$work"'
 mkdir "$work/tmp" "$work/copies"
 
-programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|')
+programs=$(sed 's/\./\\./g' cmd/mutants/programs.txt | paste -sd '|' -)
 # Most changes fail a test that takes a second, so the tests run with -short first. A
 # comparison of the encoder with the tools of others is left out: the golden files have
 # the bytes of every form, which were compared with them.
@@ -104,11 +116,21 @@ if [ "$memory" -gt 0 ]; then
 fi
 
 go build -o "$work/mutants" ./cmd/mutants
+case $variants in
+native*)
+	go build -o "$work/varemara" ./cmd/varemara
+	has_native "$work/varemara" ||
+		echo "mutants.sh: no native backend for this machine: the test programs do not run, and the tests of the package alone notice a change" >&2
+	;;
+esac
 commit=$(git rev-parse --short=8 HEAD)
 [ -z "$(git status --porcelain -- "$package")" ] || commit="$commit and changes"
 code=0
-TMPDIR="$work/tmp" GOCACHE="$work/cache" "$work/mutants" -test "$test" -work "$work/copies" -jobs "$jobs" \
+# With a signal to the script alone cmd/mutants ends too, and what it runs. There is no limit (0).
+export TMPDIR="$work/tmp" GOCACHE="$work/cache"
+limited 0 "$work/mutants" -test "$test" -work "$work/copies" -jobs "$jobs" \
 	-table docs/qualification/MUTATION.md -commit "$commit" -log "$kept/$name.log" -alive "$kept/$name.alive" \
-	"${flags[@]}" "$package$below" || code=$?
+	${flags[@]+"${flags[@]}"} "$package$below" || code=$?
 [ "$code" -eq 2 ] || echo "the ones that are alive: $kept/$name.alive" >&2
-exit "$code"
+[ "$code" -eq 0 ] || exit "$code"
+finish

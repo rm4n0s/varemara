@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,7 +34,7 @@ var linuxOnly = []struct {
 	{"xargs -I", regexp.MustCompile(`\bxargs\b.*\s-I`), "xargs -n 1 (a Mac's -I ends at 255 bytes)"},
 	{"sed -i", regexp.MustCompile(`\bsed\b.*\s(-i|--in-place)`), "a file and mv"},
 	{"grep -P", regexp.MustCompile(`\bgrep\s+-[a-zA-Z]*P`), "grep -E"},
-	{"paste without a file", regexp.MustCompile(`\bpaste -s\S*\s*($|[|)])`), "paste -sd, -"},
+	{"paste without a file", regexp.MustCompile(`\bpaste\s+-s\S*(\s+('[^']*'|"[^"]*"))?\s*($|[|)])`), "paste -sd, -"},
 	{"date -d", regexp.MustCompile(`\bdate\s+(-d|--)`), "date +"},
 	{"cp with a long flag", regexp.MustCompile(`\bcp\s+(-\S+\s+)*--`), "cp -R"},
 	{"find -printf", regexp.MustCompile(`\bfind\b.*\s-printf`), "find and awk"},
@@ -69,6 +70,7 @@ var linuxOnly = []struct {
 	{"a limit of ulimit on memory", regexp.MustCompile(`\bulimit\s+-[a-zA-Z]*[vm]`), "a check of uname, and no limit"},
 	// These two do something else on a Mac, and nothing fails.
 	{"mktemp with a text behind the last X: the name is taken as it stands", regexp.MustCompile(`\bmktemp\b.*XXX[^\s"')X]`), "mktemp -d and a name in it"},
+	{"mktemp -t with a template: the letters X stay in the name", regexp.MustCompile(`\bmktemp\s+(-\w+\s+)*-\w*t\b`), "mktemp -d \"${TMPDIR:-/tmp}/a.XXXXXX\""},
 	{"seq that prints nothing when the last number is below the first: it counts down", regexp.MustCompile(`(^|[|;(]|\bin )\s*seq\s`), "for ((i = 1; i <= n; i++))"},
 	{"date -Is", regexp.MustCompile(`\bdate\s+(-u\s+)*-I[a-z]`), "date +%Y-%m-%dT%H:%M:%S"},
 	{"getopt with long flags", regexp.MustCompile(`(^|[|;(]\s*)getopt\s`), "a loop over the arguments"},
@@ -145,6 +147,32 @@ var allowed = map[string]string{
 // reads the number 2.5 as 2 where one writes 2,5.
 var sorts = regexp.MustCompile(`(?m)^[^#\n]*\b(awk|sort|comm)\s`)
 
+// emptyArrays returns the arrays that start empty in a script with set -u and are
+// used as "${a[@]}", where the bash of macOS ends the script while they are empty:
+// without a look at ${#a[@]} anywhere, and not as ${a[@]+"${a[@]}"}.
+func emptyArrays(script string) []string {
+	if !regexp.MustCompile(`(?m)^\s*set\s+-\w*u`).MatchString(script) {
+		return nil
+	}
+	var names []string
+	for _, m := range regexp.MustCompile(`\b(\w+)=\(\)`).FindAllStringSubmatch(script, -1) {
+		name, use := m[1], `"${`+m[1]+`[@]}"`
+		if strings.Contains(strings.ReplaceAll(script, `${`+name+`[@]+`+use+`}`, ""), use) &&
+			!strings.Contains(script, `${#`+name+`[@]}`) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// filled are the arrays that start empty and have an element wherever they are
+// used: the file and the name.
+var filled = map[string]string{
+	"audit-std.sh":  "cmd",     // each mode sets it
+	"bench-simd.sh": "results", // -count is 1 or more
+	"smith.sh":      "differ",  // used for a program with a difference
+}
+
 // shEcho finds the flags that echo has in bash and in dash, or in bash alone.
 var shEcho = regexp.MustCompile(`\becho\s+-[neE]+\s`)
 
@@ -182,6 +210,11 @@ func TestPortable(t *testing.T) {
 		inSh := strings.HasPrefix(text, "#!/bin/sh\n")
 		if unsafeTrap(text) {
 			t.Errorf("%s has set -e and a trap of EXIT, and the bash of macOS then ends it with 0 at a variable without a value; use at_exit and finish (portable.sh)", file)
+		}
+		for _, name := range emptyArrays(text) {
+			if filled[file] != name {
+				t.Errorf("%s: a Mac ends the script at \"${%s[@]}\" while it is empty; use ${%s[@]+\"${%s[@]}\"}", file, name, name, name)
+			}
 		}
 		for n, line := range strings.Split(text, "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "#") {
@@ -327,6 +360,12 @@ func TestRules(t *testing.T) {
 		{`find . -perm /111`, true},
 		{`find "$d" -name x -print`, false},
 		{`expr length abc`, true},
+		{`x=$(cat f | paste -sd '|')`, true},
+		{`x=$(cat f | paste -sd '|' -)`, false},
+		{`paste -sd, f`, false},
+		{`mktemp -d -t a.XXXXXX`, true},
+		{`mktemp -dt a.XXXXXX`, true},
+		{`mktemp -d "$base/a-t.XXXXXX"`, false},
 	} {
 		found := false
 		for _, l := range linuxOnly {
@@ -347,6 +386,18 @@ func TestRules(t *testing.T) {
 	} {
 		if got := unsafeTrap(tt.script); got != tt.want {
 			t.Errorf("%q: an unsafe trap is %v, want %v", tt.script, got, tt.want)
+		}
+	}
+	for _, tt := range []struct{ script, want string }{
+		{"set -u\na=()\nb \"${a[@]}\"\n", "a"},
+		{"set -euo pipefail\nlocal x=1 a=()\nb \"${a[@]}\"\n", "a"},
+		{"set -u\na=()\nb ${a[@]+\"${a[@]}\"}\n", ""},
+		{"set -u\na=()\n[ ${#a[@]} -eq 0 ] || b \"${a[@]}\"\n", ""},
+		{"set -u\na=(1)\nb \"${a[@]}\"\n", ""},
+		{"set -e\na=()\nb \"${a[@]}\"\n", ""},
+	} {
+		if got := strings.Join(emptyArrays(tt.script), " "); got != tt.want {
+			t.Errorf("%q: the empty arrays are %q, want %q", tt.script, got, tt.want)
 		}
 	}
 	for _, tt := range []struct {
@@ -461,9 +512,14 @@ func TestUsage(t *testing.T) {
 		{"bench-simd.sh", "-nothing"},
 		{"coverage.sh", "-floor"},
 		{"coverage-std.sh", "-runs"},
+		{"mutants.sh", "internal/lower"},
+		{"mutants.sh", "internal/asm", "-jobs"},
 		{"play-page.sh", "-nothing"},
 		{"proof.sh", "name"},
 		{"repro-compare.sh", "-keep"},
+		{"smith.sh", "-minutes"},
+		{"smith.sh", "-minutes", "x"},
+		{"smith-differs.sh", "native"},
 		{"strict-c.sh", "-from"},
 		{"trace.sh", "-from"},
 	} {
@@ -711,6 +767,7 @@ func TestFunctions(t *testing.T) {
 		{"is_clang of what is no compiler", "is_clang no-such-compiler || echo no", 0, `no\n`},
 		{"has_native", hasNative("linux/none, $(go env GOHOSTOS)/$(go env GOHOSTARCH)"), 0, `yes\n`},
 		{"has_native without it", hasNative("linux/none, freestanding/amd64"), 0, `no\n`},
+		{"way_lacks", `printf '#!/bin/sh\necho "  native: none/none"\n' >"$T/v"; chmod +x "$T/v"; way_lacks "$T/v" -backend native -checked; way_lacks "$T/v" -backend c -cc no-such-cc; way_lacks "$T/v" -backend c -cc sh`, 0, `a native backend for this machine\nno-such-cc\n`},
 		{"at_exit and finish", `at_exit 'rm "$T/f"; echo removed'; : >"$T/f"; echo on; finish; echo no`, 0, `on\nremoved\n`},
 		{"at_exit keeps the exit code", `at_exit 'echo removed'; exit 7`, 7, `removed\n`},
 		{"at_exit after a command that fails", `at_exit 'echo removed'; (exit 5); echo no`, 5, `removed\n`},
