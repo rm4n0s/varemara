@@ -406,8 +406,7 @@ func main() {
 	best := min(70, 30, 50)
 	seen := map[string]bool{"ann": true}
 	defer free(seen)
-	row := []int{1, 2, 3}
-	defer free(row)
+	row := []int{1, 2, 3} // its elements are in this function: nothing to free
 	clear(seen)
 	clear(row)
 	println(best, max(best, 100), len(seen), len(row), row[2])
@@ -1318,28 +1317,28 @@ tar has the version 2
 **A process that fails** is the tag `Exit` of the method that waited for it, and its metadata is what the process said about itself.
 
 ```vare
-func list(dir string) {
-	ls := exec.Command("ls", dir)
-	defer ls.Free()
-	out, err := ls.Output()
+func show(file string) {
+	cat := exec.Command("cat", file)
+	defer cat.Free()
+	out, err := cat.Output()
 	switch err {
 	case nil:
 		fmt.Printf("%s", out)
 		free(out)
 	case exec.Cmd.Output.Exit:
 		code, _ := err.Int("code")
-		fmt.Println("ls ended with", code)
+		fmt.Println("cat ended with", code)
 	default:
 		fmt.Println(err.Route())
 	}
 }
 
 func main() {
-	list("/there/is/no/such/directory")
+	show("/there/is/no/such/file")
 }
 ```
 ```output
-ls ended with 2
+cat ended with 1
 ```
 
 **JSON** reads and writes any value that a program declares, without a description of it. A type that wants another form has the methods `MarshalJSON` and `UnmarshalJSON`, with Go's names and an allocator as their last parameter, and what they can't do comes out of `json.Marshal` with its route. `json.Free` gives back what `json.Unmarshal` took for a value.

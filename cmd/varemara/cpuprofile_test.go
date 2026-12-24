@@ -92,7 +92,7 @@ type profRow struct {
 // here), and returns its rows.
 func profRows(t *testing.T, file string) []profRow {
 	t.Helper()
-	code, stdout, stderr := runCommand("run", "-backend", "native", profTool, "--", file)
+	code, stdout, stderr := runCommand("run", profTool, "--", file)
 	if code != exitOK || stderr != "" {
 		t.Fatalf("prof: exit %d, stderr %q", code, stderr)
 	}
