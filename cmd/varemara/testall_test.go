@@ -10,6 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 const testAllData = "testdata/testall/"
@@ -43,6 +44,7 @@ func TestTestAll(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			needRun(t, tt.args)
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {
@@ -63,6 +65,7 @@ func TestTestAll(t *testing.T) {
 	}
 
 	t.Run("the tree of the current directory", func(t *testing.T) {
+		testutil.NeedRuntime(t)
 		t.Chdir(testAllData + "good")
 		var stdout, stderr bytes.Buffer
 		if code := run([]string{"test", "..."}, &stdout, &stderr); code != 0 || stdout.String() != "ok  \tall/good/deep\n" {
@@ -74,6 +77,7 @@ func TestTestAll(t *testing.T) {
 // TestTestAllOuter: a directory whose test files are all of the outer test package has tests (SPEC §15).
 // covers: VR-1258
 func TestTestAllOuter(t *testing.T) {
+	testutil.NeedRuntime(t)
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"vare.mod":        "module example.com/all\n",

@@ -11,6 +11,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -121,6 +122,11 @@ func TestCErrors(t *testing.T) {
 func TestCFiles(t *testing.T) {
 	needCC(t)
 	for _, cc := range []string{"gcc", "clang"} {
+		if why := hosttest.MissingCC(cc); why != "" {
+			t.Log(why)
+			continue
+		}
+		cc = hosttest.OpenCC(t, cc)
 		_, diags, err := buildFiles(t, cc, map[string]string{
 			"main.vare":   "//vare:link -lm -pthread -lm\npackage main\n\n//vare:extern\nfunc seven() int32\n\nfunc main() { println(seven()) }\n",
 			"seven.c":     "#include \"seven.h\"\n#include <math.h>\nint seven(void) { int unused; return SEVEN + (int)floor(0.5); }\n",
@@ -222,17 +228,26 @@ int32_t vr_x_app__x_open(uint8_t *a0, int64_t a1) { return printf(a0, a1); }
 	}
 }
 
-// needCC skips the test on a machine without the C compilers named, or when
-// none is named, without any.
+// needCC skips a test on a machine without the C compilers named, or without
+// any when none is named. Without a name the test builds with the compiler that
+// Build finds: where no program can be linked yet that is the one of
+// hosttest.OpenCC, so that the C is still compiled and read.
 func needCC(t *testing.T, names ...string) {
 	t.Helper()
 	for _, cc := range names {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Skipf("the C compiler %s is not installed", cc)
+		if why := hosttest.MissingCC(cc); why != "" {
+			t.Skip(why)
 		}
 	}
-	if _, err := FindCC(""); err != nil && len(names) == 0 {
+	if len(names) > 0 {
+		return
+	}
+	path, err := FindCC("")
+	if err != nil {
 		t.Skip("no C compiler is installed: gcc or clang is needed for this test")
+	}
+	if cc := hosttest.OpenCC(t, path); cc != path {
+		t.Setenv("CC", cc)
 	}
 }
 
@@ -246,7 +261,7 @@ func TestCFilesOfTests(t *testing.T) {
 	write(t, dir, "two.c", "int two(void) { return 2; }\n")
 	write(t, dir, "two.vare", "package two\n\n//vare:extern\nfunc two() int32\n")
 	write(t, dir, "two_test.vare", "package two\n\nimport \"testing\"\n\nfunc TestTwo(t *testing.T) {\n\tif two() != 2 {\n\t\tt.Error(two())\n\t}\n}\n")
-	for _, backend := range []string{BackendNative, BackendC} {
+	for _, backend := range hostBackends(t) {
 		bin := filepath.Join(t.TempDir(), "tests")
 		res, err := Build(Options{Dir: dir, Output: bin, Backend: backend, Test: true})
 		if err != nil {
@@ -255,6 +270,7 @@ func TestCFilesOfTests(t *testing.T) {
 		if res.Diags.Len() != 0 {
 			t.Fatalf("%s: diagnostics:\n%s", backend, diagnostics(t, res.Set, res.Diags))
 		}
+		hosttest.NeedRuntime(t)
 		out, err := exec.Command("timeout", "-k", "5", "60", bin).CombinedOutput()
 		if err != nil || string(out) != "PASS\nok  \texample.com/two\n" {
 			t.Errorf("%s: %v\n%s", backend, err, out)

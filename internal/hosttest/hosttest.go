@@ -5,10 +5,15 @@
 package hosttest
 
 import (
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/std"
 )
 
 // assemblers are the names of GNU as for x86-64: the one of the system, and
@@ -58,4 +63,73 @@ func LinuxAMD64(t testing.TB, what string) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skipf("%s is for Linux on x86-64, and this machine is %s on %s", what, runtime.GOOS, runtime.GOARCH)
 	}
+}
+
+// HasRuntime reports whether a program of Varemara can be linked and run on
+// this machine through C: std/runtime has the layer over the C library of its
+// system. The files without a system in their names are for Linux, and another
+// system has files of its own (SPEC §23.2). internal/testutil has the same
+// check (NeedRuntime) for the packages that can import it.
+func HasRuntime(t testing.TB) bool {
+	t.Helper()
+	if runtime.GOOS == "linux" {
+		return true
+	}
+	for _, pattern := range []string{"runtime/*_libc_" + runtime.GOOS + ".vare", "runtime/*_libc_" + runtime.GOOS + "_" + runtime.GOARCH + ".vare"} {
+		files, err := fs.Glob(std.FS, pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// NeedRuntime skips the test on a system without the runtime (HasRuntime). It
+// stands before the program is run, behind everything that does not need it.
+func NeedRuntime(t testing.TB) {
+	t.Helper()
+	if !HasRuntime(t) {
+		t.Skipf("no program of Varemara runs on %s on %s yet: std/runtime has no file *_libc_%s.vare (for macOS docs/IMPLEMENTATION.md, step 50.2)", runtime.GOOS, runtime.GOARCH, runtime.GOOS)
+	}
+}
+
+// OpenCC returns the C compiler cc for a test that builds a program and reads
+// the C, the flags or the diagnostics of the build. Where programs run it is cc
+// itself. On a Mac without the runtime it is a script that runs cc and lets the
+// linker leave the names of the missing layer open: the C is compiled with
+// every flag and warning, and the program that comes out must not be run
+// (NeedRuntime).
+func OpenCC(t testing.TB, cc string) string {
+	t.Helper()
+	if runtime.GOOS != "darwin" || HasRuntime(t) {
+		return cc
+	}
+	path, err := exec.LookPath(cc)
+	if err != nil {
+		t.Skipf("the C compiler %s is not installed", cc)
+	}
+	script := filepath.Join(t.TempDir(), filepath.Base(cc))
+	// With -c nothing is linked, and a flag for the linker is a warning.
+	text := "#!/bin/sh\nfor a; do [ \"$a\" = -c ] && exec '" + path + "' \"$@\"; done\nexec '" + path + "' \"$@\" -Wl,-undefined,dynamic_lookup\n"
+	if err := os.WriteFile(script, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// MissingCC says why the C compiler cc cannot be used under that name, or
+// returns "": it is not installed, or it is a gcc that is clang, as on a Mac.
+func MissingCC(cc string) string {
+	if _, err := exec.LookPath(cc); err != nil {
+		return "the C compiler " + cc + " is not installed"
+	}
+	if cc == "gcc" {
+		if out, err := exec.Command(cc, "--version").Output(); err == nil && strings.Contains(string(out), "clang version ") {
+			return "the command gcc of this machine is clang, and gcc itself is not installed"
+		}
+	}
+	return ""
 }

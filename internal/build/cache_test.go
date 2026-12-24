@@ -33,6 +33,17 @@ func cacheProgram(t *testing.T) string {
 	return app
 }
 
+// hostBackends returns the backends that write programs for this machine, with a
+// note in the log of the test when the native one does not.
+func hostBackends(t *testing.T) []string {
+	t.Helper()
+	if runtime.GOOS+"/"+runtime.GOARCH != nativeTarget {
+		t.Log("the native backend writes programs for " + nativeTarget + ": the test is for the C backend alone")
+		return []string{BackendC}
+	}
+	return []string{BackendNative, BackendC}
+}
+
 // nativeOnly skips a test on a machine that the native backend does not
 // write programs for.
 func nativeOnly(t *testing.T) {

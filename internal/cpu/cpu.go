@@ -121,10 +121,6 @@ func (f Features) On(arch string) Features {
 	return on
 }
 
-// cpuinfo is where Linux says what the processor has, less what the system
-// does not allow: without the saving of the ymm registers it names no avx.
-const cpuinfo = "/proc/cpuinfo"
-
 // host reads the features of a processor of the architecture given from the
 // file.
 func host(file, arch string) (Features, error) {

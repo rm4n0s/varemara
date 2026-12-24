@@ -24,6 +24,7 @@ func (f noCallFS) ReadFile(name string) ([]byte, error) {
 // library whose file for the call cannot be read: PackageReadFailed, with the
 // path of the file, from the function that reads it (M40 review, finding 12).
 func TestReflectCallFileFails(t *testing.T) {
+	nativeOnly(t)
 	dir := t.TempDir()
 	prog := `package main
 

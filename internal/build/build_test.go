@@ -13,6 +13,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/hosttest"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -477,6 +478,7 @@ func TestLoadErrors(t *testing.T) {
 // run runs a built program and returns its exit code.
 func run(t *testing.T, bin string) int {
 	t.Helper()
+	hosttest.NeedRuntime(t)
 	cmd := exec.Command("timeout", "-k", "5", "60", bin)
 	if err := cmd.Run(); err != nil {
 		exit, ok := err.(*exec.ExitError)
@@ -505,7 +507,7 @@ func TestBuild(t *testing.T) {
 					{"bounds", 2},
 				} {
 					bin := filepath.Join(t.TempDir(), prog.dir)
-					opts := Options{Dir: testdata + prog.dir, Output: bin, CC: cc, Release: mode == ModeRelease, Sanitize: mode == ModeSanitize, Backend: "c"}
+					opts := Options{Dir: testdata + prog.dir, Output: bin, CC: hosttest.OpenCC(t, cc), Release: mode == ModeRelease, Sanitize: mode == ModeSanitize, Backend: "c"}
 					res, err := Build(opts)
 					if err != nil {
 						t.Fatal(err)
@@ -545,10 +547,12 @@ func TestBuildOptions(t *testing.T) {
 	if strings.Contains(string(code), "IndexOutOfRange") {
 		t.Errorf("the C has a check of an index with -no-bounds-check")
 	}
-	// Without the check the index 2 of first is the element 0 of second.
-	if got := run(t, bin); got != 0 {
-		t.Errorf("the program without checks ends with %d", got)
-	}
+	t.Run("run", func(t *testing.T) {
+		// Without the check the index 2 of first is the element 0 of second.
+		if got := run(t, bin); got != 0 {
+			t.Errorf("the program without checks ends with %d", got)
+		}
+	})
 
 	// The same program with the check has it.
 	res, err = Build(Options{Dir: testdata + "bounds", Output: bin, Backend: BackendC, Keep: keep})
@@ -950,6 +954,9 @@ func TestBuildErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.opts.Backend == BackendNative {
+				nativeOnly(t)
+			}
 			res, err := Build(tt.opts)
 			meta := wantError(t, err, tt.wantTag, tt.wantRoute)
 			if res == nil {

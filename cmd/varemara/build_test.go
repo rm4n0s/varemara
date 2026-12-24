@@ -24,6 +24,18 @@ const buildData = "../../testdata/build/"
 // file of -o, or to a file with the name of the directory, and nothing is printed.
 // covers: VR-1355
 func TestBuildCommand(t *testing.T) {
+	if !testutil.Native() {
+		openCC(t)
+	}
+	// start runs a program that was built.
+	start := func(what, program string) {
+		t.Run("run "+what, func(t *testing.T) {
+			testutil.NeedRuntime(t)
+			if err := exec.Command(program).Run(); err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		})
+	}
 	work := t.TempDir()
 	out := filepath.Join(work, "named")
 	var stdout, stderr bytes.Buffer
@@ -33,9 +45,7 @@ func TestBuildCommand(t *testing.T) {
 	if stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("build printed %q and %q", stdout.String(), stderr.String())
 	}
-	if err := exec.Command(out).Run(); err != nil {
-		t.Errorf("the program that was built: %v", err)
-	}
+	start("the program that was built", out)
 
 	// Without -o: the name of the directory, in the current directory.
 	abs, err := filepath.Abs(buildData + "app")
@@ -46,9 +56,7 @@ func TestBuildCommand(t *testing.T) {
 	if code := run([]string{"build", abs}, &stdout, &stderr); code != exitOK {
 		t.Fatalf("exit code %d: %s", code, stderr.String())
 	}
-	if err := exec.Command(filepath.Join(work, "app")).Run(); err != nil {
-		t.Errorf("the program with the name of the directory: %v", err)
-	}
+	start("the program with the name of the directory", filepath.Join(work, "app"))
 
 	// Without a directory: the current one. One file: its name without
 	// the ending.
@@ -68,9 +76,7 @@ func TestBuildCommand(t *testing.T) {
 		t.Fatalf("exit code %d: %s", code, stderr.String())
 	}
 	for _, name := range []string{"hello", "single"} {
-		if err := exec.Command(filepath.Join(prog, name)).Run(); err != nil {
-			t.Errorf("the program %s: %v", name, err)
-		}
+		start("the program "+name, filepath.Join(prog, name))
 	}
 }
 
@@ -105,6 +111,9 @@ func TestRunCommand(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			needCC(t, tt.args)
+			if tt.wantCode != exitDiagnostics {
+				needRun(t, tt.args)
+			}
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {
@@ -128,6 +137,7 @@ func TestCPUFlag(t *testing.T) {
 	}
 	testutil.NeedCC(t)
 	args := []string{"run", "-cpu", "native", buildData + "app"}
+	needRun(t, args)
 	var stdout, stderr bytes.Buffer
 	if code := run(args, &stdout, &stderr); code != exitOK || stderr.Len() != 0 {
 		t.Errorf("exit code %d: %s", code, stderr.String())
@@ -243,7 +253,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: a layer for the C backend", []string{"build", "-backend", "c", "-layer", "libc", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: a flag of the C compiler", []string{"build", "-backend", "native", "-release", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
 		{"build: strict C natively", []string{"build", "-backend", "native", "-strict-c", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
-		{"build: strict C for a processor", []string{"build", "-strict-c", "-cpu", "avx2", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
+		{"build: strict C for a processor", []string{"build", "-strict-c", "-cpu", "aes", buildData + "app"}, tagStrictCPUClash, "dispatch->cmdBuild->buildFlags.StrictCPUClash"},
 		{"run: strict C natively", []string{"run", "-strict-c", "-backend", "native", buildData + "app"}, tagBackendClash, "dispatch->cmdRun->buildFlags.BackendClash"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
