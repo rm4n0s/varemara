@@ -1,0 +1,5 @@
+package count
+
+//vare:extern
+//vare:variadic 3
+func trio(count, first, second int32) int32 // ERROR "//vare:variadic 3 does not fit the C header: the header has fewer parameters before the ... of trio"
