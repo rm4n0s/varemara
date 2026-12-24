@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -145,25 +144,30 @@ func TestCPUFlag(t *testing.T) {
 }
 
 // TestCPUFeaturesOfTheFlag checks that -cpu takes every feature of SPEC §5.4, and that one of another kind of processor than the target's does nothing.
+// The processor of a freestanding program is its own on every machine.
 // covers: VR-0393 VR-0403
 func TestCPUFeaturesOfTheFlag(t *testing.T) {
-	if runtime.GOARCH != "amd64" {
-		t.Skip("the features wanted here are those of x86-64")
-	}
 	x86 := cpu.SSSE3 | cpu.SSE41 | cpu.SSE42 | cpu.AVX | cpu.AVX2 | cpu.BMI2 | cpu.AES | cpu.PCLMUL | cpu.SHA
+	arm := cpu.AES | cpu.PMULL | cpu.SHA2
 	for _, tt := range []struct {
-		list string
-		want cpu.Features
+		list, arch string
+		want       cpu.Features
 	}{
-		{cpu.Known(), x86},
-		{"pmull,sha2", 0},
-		{"avx2,pmull", cpu.AVX2},
-		{"aes", cpu.AES},
+		{cpu.Known(), "amd64", x86},
+		{"pmull,sha2", "amd64", 0},
+		{"avx2,pmull", "amd64", cpu.AVX2},
+		{"aes", "amd64", cpu.AES},
+		{cpu.Known(), "arm64", arm},
+		{"avx2,pmull", "arm64", cpu.PMULL},
 	} {
-		got, err := cpuFeatures(tt.list)
+		got, err := cpuFeatures(tt.list, tt.arch)
 		if err != nil || got != tt.want {
-			t.Errorf("-cpu %s: %v, %v, want %v", tt.list, got, err, tt.want)
+			t.Errorf("-cpu %s for %s: %v, %v, want %v", tt.list, tt.arch, got, err, tt.want)
 		}
+	}
+	opts, _, err := buildFlags("build", []string{"-target", build.TargetFreestanding, "-cpu", "avx2,sha2"})
+	if err != nil || opts.CPU != cpu.AVX2 {
+		t.Errorf("-cpu avx2,sha2 for %s: %v, %v, want avx2", build.TargetFreestanding, opts.CPU, err)
 	}
 }
 
@@ -196,34 +200,50 @@ func TestDebugFlags(t *testing.T) {
 }
 
 // TestBuildDebugSections builds with the command: the program has the sections of a debugger by default, and none with -no-debug.
+// The freestanding program is built on every machine.
 // covers: VR-1410
 func TestBuildDebugSections(t *testing.T) {
-	if runtime.GOOS+"/"+runtime.GOARCH != "linux/amd64" {
-		t.Skip("the native backend writes programs for linux/amd64")
+	free := t.TempDir()
+	if err := os.WriteFile(filepath.Join(free, "main.vare"), []byte("package main\n\n//vare:export vr_os_panic\nfunc onPanic(msg *byte, n uintptr) {\n\tfor {\n\t}\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range []struct {
-		flag string
-		want bool
-	}{{"-debug", true}, {"-no-debug", false}, {"", true}} {
-		out := filepath.Join(t.TempDir(), "program")
-		args := []string{"build", "-no-cache", "-o", out, buildData + "app"}
-		if tt.flag != "" {
-			args = slices.Insert(args, 1, tt.flag)
-		}
-		var stdout, stderr bytes.Buffer
-		if code := run(args, &stdout, &stderr); code != exitOK {
-			t.Fatalf("%v: exit code %d: %s", args, code, stderr.String())
-		}
-		f, err := elf.Open(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := f.Section(".debug_line") != nil; got != tt.want {
-			t.Errorf("%q: has .debug_line: %v, want %v", tt.flag, got, tt.want)
-		}
-		if err := f.Close(); err != nil {
-			t.Fatal(err)
-		}
+	programs := []struct {
+		name string
+		args []string
+	}{
+		{"hosted", []string{buildData + "app"}},
+		{"freestanding", []string{"-target", "freestanding/amd64", "-entry", "vr_os_panic", free}},
+	}
+	for _, p := range programs {
+		t.Run(p.name, func(t *testing.T) {
+			if p.name == "hosted" {
+				onlyNative(t)
+			}
+			for _, tt := range []struct {
+				flag string
+				want bool
+			}{{"-debug", true}, {"-no-debug", false}, {"", true}} {
+				out := filepath.Join(t.TempDir(), "program")
+				args := append([]string{"build", "-no-cache", "-o", out}, p.args...)
+				if tt.flag != "" {
+					args = slices.Insert(args, 1, tt.flag)
+				}
+				var stdout, stderr bytes.Buffer
+				if code := run(args, &stdout, &stderr); code != exitOK {
+					t.Fatalf("%v: exit code %d: %s", args, code, stderr.String())
+				}
+				f, err := elf.Open(out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := f.Section(".debug_line") != nil; got != tt.want {
+					t.Errorf("%q: has .debug_line: %v, want %v", tt.flag, got, tt.want)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

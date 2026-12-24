@@ -50,6 +50,16 @@ func (o *Options) ChooseBackend() string {
 	return BackendC
 }
 
+// Arch returns the processor that a program for the target is for, by its name
+// in Go: the one of a freestanding program whatever the machine of the
+// compiler is, and otherwise the one of that machine.
+func Arch(target string) string {
+	if target == TargetFreestanding {
+		return "amd64"
+	}
+	return runtime.GOARCH
+}
+
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
 	Dir           string       // the directory of the package main, or one source file; "." when empty
@@ -194,7 +204,7 @@ func Build(opts Options) (*Result, error) {
 	// What the C compilers do with a sum of two vectors of signed numbers
 	// depends on -fwrapv, which strict C is built without: there an operation
 	// on a vector is a loop too (SPEC §22.11).
-	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), runtime.GOARCH
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD || opts.StrictC, opts.CPU.All(), Arch(opts.Target)
 	lowerOpts.TypedSlices, lowerOpts.ShortNames = opts.StrictC, opts.StrictC
 	lowerOpts.Debug = opts.Debug && isNative // the names and types of the variables (SPEC §25.5)
 	if opts.Test {
