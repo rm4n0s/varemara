@@ -1086,6 +1086,12 @@ func TestHasTests(t *testing.T) {
 	if has, err := hasTests(dir); err != nil || has {
 		t.Errorf("an empty directory: %t, %v", has, err)
 	}
+	if err := os.WriteFile(filepath.JoinIn(context.temp, dir, "._a_test.vare"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := hasTests(dir); err != nil || has {
+		t.Errorf("a directory with the attributes of a test file (macOS): %t, %v", has, err)
+	}
 	if err := os.WriteFile(filepath.JoinIn(context.temp, dir, "a_test.vare"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

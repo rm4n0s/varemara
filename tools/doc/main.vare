@@ -185,7 +185,7 @@ func hasSource(dir string) bool {
 		return false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), load.SourceExt) {
+		if !e.IsDir() && !strings.HasPrefix(e.Name(), ".") && strings.HasSuffix(e.Name(), load.SourceExt) {
 			return true
 		}
 	}

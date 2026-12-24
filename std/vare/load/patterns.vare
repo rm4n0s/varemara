@@ -46,7 +46,7 @@ func listDir(dir string, a mem.Allocator, list *[]string) cant PackageReadFailed
 	}
 	found := false
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), SourceExt) {
+		if !e.IsDir() && !strings.HasPrefix(e.Name(), ".") && strings.HasSuffix(e.Name(), SourceExt) {
 			found = true
 		}
 	}

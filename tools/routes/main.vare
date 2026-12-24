@@ -837,7 +837,7 @@ func dirOf(program *load.Program, p *load.Package) string {
 func hasTests(dir string) bool cant {
 	entries := try os.ReadDir(dir, context.temp)
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), "_test.vare") {
+		if !strings.HasPrefix(e.Name(), ".") && strings.HasSuffix(e.Name(), "_test.vare") {
 			return true
 		}
 	}

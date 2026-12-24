@@ -60,7 +60,7 @@ func ListPackages(root string) ([]ListedPackage, error) {
 		p := ListedPackage{Dir: path, Path: mod.Path}
 		found := false
 		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".vare") {
+			if !e.IsDir() && !isHidden(e.Name()) && strings.HasSuffix(e.Name(), ".vare") {
 				found = true
 				p.HasTests = p.HasTests || strings.HasSuffix(e.Name(), "_test.vare")
 			}

@@ -36,7 +36,7 @@ func cFiles(pkgs []*Package) ([]string, error) {
 			return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", dir)
 		}
 		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".c") {
+			if !e.IsDir() && !isHidden(e.Name()) && strings.HasSuffix(e.Name(), ".c") {
 				files = append(files, filepath.Join(dir, e.Name()))
 			}
 		}

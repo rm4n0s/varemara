@@ -865,7 +865,7 @@ func (ld *loader) wanted(name string) bool {
 //
 // vet:borrow name
 func (ld *loader) wantedTest(name string) bool {
-	if !strings.HasSuffix(name, SourceExt) {
+	if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, SourceExt) {
 		return false
 	}
 	return ld.ofLayer(strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), outerSuffix))
