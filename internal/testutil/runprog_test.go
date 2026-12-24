@@ -519,6 +519,8 @@ func TestNeedCPU(t *testing.T) {
 	}{
 		{"none", "", false},
 		{"not for this processor", "", true},
+		{"not for this system", "", true},
+		{"not for an emulator", "", false},
 		{"what it lacks", strings.Join(lacking.Names(), ", ") + "\n", lacking != 0},
 		{"this machine", strings.Join(have.Names(), ", ") + "\n", false},
 		{"another kind of processor, whose features do nothing here", strings.Join((^cpu.Features(0)&^(^cpu.Features(0)).On(runtime.GOARCH)).Names(), ", ") + "\n", false},
@@ -529,8 +531,12 @@ func TestNeedCPU(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if tt.name == "not for this processor" {
-			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte("other: names it\n"+runtime.GOARCH+": has another one\n"), 0o600); err != nil {
+		if text := map[string]string{
+			"not for this processor": "other: names it\n" + runtime.GOARCH + ": has another one\n",
+			"not for this system":    runtime.GOOS + ": has no such file\n",
+			"not for an emulator":    emulatorWord + ": has no such call\n",
+		}[tt.name]; text != "" {
+			if err := os.WriteFile(filepath.Join(dir, skipTargetsFile), []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -712,6 +718,7 @@ func TestSkippedOn(t *testing.T) {
 		{"a program for every processor", nil, ""},
 		{"not for arm64", map[string]string{skipTargetsFile: "windows: names /tmp\narm64: starts itself\n"}, "starts itself"},
 		{"not for Linux", map[string]string{skipTargetsFile: "linux: another system\n"}, "another system"},
+		{"not for the emulator", map[string]string{skipTargetsFile: "emulator: has no such call\n"}, "has no such call"},
 		{"not for others", map[string]string{skipTargetsFile: "windows: names /tmp\nriscv64: slow\n"}, ""},
 		{"assembly for x86-64", map[string]string{"add_amd64.s": ""}, "assembly for amd64 alone"},
 		{"one file more for x86-64", map[string]string{"add_amd64.s": "", "add_arm64.s": "", "signal_amd64.s": ""}, ""},

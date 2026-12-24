@@ -509,12 +509,12 @@ func programFlags(t testing.TB, dir string) []string {
 	return flags
 }
 
-// needCPU skips the test when the test program in dir is not for the processor of this
-// machine (its file "skip-targets"), and when the processor lacks a feature of its file
+// needCPU skips the test when the test program in dir is not for the system or the
+// processor of this machine (its file "skip-targets"), and when the processor lacks a feature of its file
 // "cpu": "aes, pclmul" (SPEC §5.4).
 func needCPU(t testing.TB, dir string) {
 	t.Helper()
-	if why := notFor(t, dir, runtime.GOARCH); why != "" {
+	if why := notFor(t, dir, runtime.GOOS, runtime.GOARCH); why != "" {
 		t.Skip(why)
 	}
 	list := strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile))))

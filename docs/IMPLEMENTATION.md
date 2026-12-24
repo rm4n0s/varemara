@@ -4317,7 +4317,7 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 3. Executables and object files with its relocations. The linker's shortening of code is not used: no relocation `R_RISCV_RELAX` is written and no instruction of 16 bits, and the flags of the file name the calling convention with floats of 64 bits.
 4. Every function of the assembly files of the runtime for Linux, written for RISC-V: the entry, the system call, the start of a thread, `vr_jump_save`, `vr_jump`, `vr_memmove`, `vr_memzero` and `vr_memcmp`.
 5. What a first program needs of the system: the types and the numbers of the system calls from Go's `ztypes_linux_riscv64.go` and `zsysnum_linux_riscv64.go` (step 34.3's way), and `std/cpu/cpu_riscv64.vare`, in which `cpu.Has` is false for every feature, so that vectors are loops (the vectors of RISC-V have a length that the processor decides, SPEC §19).
-6. A test program that cannot run for a target (it has a file `_amd64.s`, it is freestanding for x86-64, it names a path of Unix) gets a file `skip-targets`: a line for each system or processor that it is not for (`riscv64`, `windows`), with the reason. The tests of the later targets read the same file.
+6. A test program that cannot run for a target (it has a file `_amd64.s`, it is freestanding for x86-64, it names a path of Unix) gets a file `skip-targets`: a line for each system or processor that it is not for (`riscv64`, `windows`), with the reason. What only the emulator cannot do stands behind the word `emulator`, so that a machine with that processor runs the program. The tests of the later targets read the same file.
 **Tests:** `hello` in assembly under `qemu-riscv64-static`; object files against `llvm-readelf`.
 
 ### 47.3 The backend
