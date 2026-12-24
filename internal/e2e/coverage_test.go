@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
 // TestCoverageScript runs scripts/coverage.sh (step 27.7) on the small module
@@ -42,7 +44,7 @@ func TestCoverageScript(t *testing.T) {
 	}
 	script := func(t *testing.T, args ...string) (string, int) {
 		t.Helper()
-		cmd := exec.Command("bash", append([]string{"scripts/coverage.sh"}, args...)...)
+		cmd := testutil.Timed(t, scriptLimit, "bash", append([]string{"scripts/coverage.sh"}, args...)...)
 		cmd.Dir = repo
 		cmd.Env = append(os.Environ(), "GOFLAGS=-count=1", "TMPDIR="+tmp)
 		out, err := cmd.CombinedOutput()
