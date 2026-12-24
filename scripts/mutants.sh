@@ -98,7 +98,14 @@ kept=$(git rev-parse --path-format=absolute --git-common-dir)/mutants
 mkdir -p "$kept"
 # On the disk, with a cache of Go's own: thousands of builds are not for the cache of
 # the user, and a test that is ended leaves its files.
-work=$(mktemp -d "$kept/work.XXXXXX")
+# A run that SIGKILL ended leaves them, some 200 MB, with the number of its process in the
+# name. They are named and not removed: a test may still run in there.
+for old in "$kept"/work.*.*; do
+	pid=${old##*/work.} pid=${pid%%.*}
+	[ -d "$old" ] && ! ps -p "$pid" >/dev/null 2>&1 || continue
+	echo "mutants.sh: a run that was killed left $old: remove it when no test runs there" >&2
+done
+work=$(mktemp -d "$kept/work.$$.XXXXXX")
 at_exit 'chmod -R u+w "$work" && rm -rf "$work"'
 mkdir "$work/tmp" "$work/copies"
 
