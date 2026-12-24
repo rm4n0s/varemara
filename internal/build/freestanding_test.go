@@ -136,10 +136,10 @@ func runFree(t *testing.T, dir, host string, needs []string, want string, wantCo
 	for _, b := range builds {
 		t.Run(b.name, func(t *testing.T) {
 			if b.opts.CC != "" {
-				hosttest.LinuxAMD64(t, "the object file that the C compiler of the system must write")
 				if _, err := exec.LookPath(b.opts.CC); err != nil {
 					t.Skip(b.opts.CC + " is not installed")
 				}
+				b.opts.CC = hosttest.ObjectCC(t, b.opts.CC)
 			}
 			object := filepath.Join(t.TempDir(), "kernel.o")
 			b.opts.Dir, b.opts.Output, b.opts.Target = dir, object, TargetFreestanding
