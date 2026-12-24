@@ -4480,6 +4480,7 @@ What a Mac says (macOS 27.2 on arm64, Apple's clang 21, measured on 2026-12-24 w
 - `GOARCH=amd64 go test <package>` runs the tests of the compiler through the translator, as on a Mac with an Intel processor. `clang` builds for arm64 there too unless it gets `-arch x86_64`, which the build gives it.
 - The assembly of a program, `_amd64.s`, is an object file for macOS by `obj.WriteMachO`, linked and run through the translator with C.
 - What the native backend writes for x86-64 runs through the translator too, when it calls no system: the tests of `internal/native`, and the freestanding programs of `internal/build` (`TestFreestanding`, `TestFreestandingInit`, `TestFreestandingThreads`), are written as object files for macOS by `obj.WriteMachO`, linked with a start in C, and give the results that they give on Linux.
+- One command of the documents for users is GNU's alone: `/usr/bin/time -f "..."` in `docs/GUIDE.md` ("What the history costs") ends on a Mac with `illegal option -- f`, and nothing is measured. `/usr/bin/time -l varemara test ...` is the one there: the time is in its first line, and `maximum resident set size` is the peak in bytes, not KB. `sha256sum -c` of SPEC §22.13 is in step 51.3.
 **Tests:** the library tests of step 34.5 on the Mac; every test program for both processors.
 
 ## M51: Native: macOS
