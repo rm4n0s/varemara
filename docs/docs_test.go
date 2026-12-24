@@ -248,14 +248,25 @@ func TestCode(t *testing.T) {
 	}
 }
 
+// openLimit is how many seconds a build of buildOpen may take, against a C compiler
+// that hangs: the limit that internal/testutil has for the build of a program. The
+// one with a server of TLS takes 13 s of a processor, and took more than 120 s on a
+// Mac with a load average above 20.
+const openLimit = 1800
+
 // buildOpen builds the program in dir through a C compiler of hosttest.OpenCC,
 // on a machine that compiles its C and cannot run it, before the test is skipped.
 func buildOpen(t *testing.T, compiler, dir string) {
 	t.Helper()
 	cc := hosttest.OpenCC(t, testutil.AnyCC(t))
-	cmd := hosttest.Timed(t, 120, compiler, "build", "-no-debug", "-backend", "c", "-cc", cc, "-o", filepath.Join(t.TempDir(), "program"), dir)
+	cmd := testutil.Timed(t, openLimit, compiler, "build", "-no-debug", "-backend", "c", "-cc", cc, "-o", filepath.Join(t.TempDir(), "program"), dir)
 	cmd.Env = testutil.CompilerEnv(compiler)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	switch {
+	case err == nil:
+	case cmd.ProcessState != nil && testutil.TimedOut(cmd.ProcessState):
+		t.Fatalf("the build was ended after %d s\n%s", openLimit, out)
+	default:
 		t.Fatalf("%v\n%s", err, out)
 	}
 }

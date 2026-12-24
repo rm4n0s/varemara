@@ -1,10 +1,15 @@
 package build
 
 import (
+	"debug/elf"
+	"debug/macho"
+	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -251,6 +256,95 @@ func TestFrameworkBuild(t *testing.T) {
 	}
 	_, _, err := buildFiles(t, cc, files("NoSuchFramework"))
 	wantError(t, err, TagCCFailed, "Build->RunCC.CCFailed")
+}
+
+// TestPackageLibraries links a library in a directory of the package, which
+// //vare:link names: a static one is a part of the program, and of a shared one the
+// program has the name alone, which the library says itself.
+// covers: VR-1178
+func TestPackageLibraries(t *testing.T) {
+	needCC(t)
+	mac := runtime.GOOS == "darwin"
+	shared, name := "libseven.so", "-soname"
+	if mac {
+		shared, name = "libseven.dylib", "-install_name"
+	}
+	for _, cc := range []string{"gcc", "clang"} {
+		for _, isShared := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, shared %v", cc, isShared), func(t *testing.T) {
+				if why := hosttest.MissingCC(cc); why != "" {
+					t.Skip(why)
+				}
+				command := func(tool string, args ...string) {
+					t.Helper()
+					if out, err := exec.Command(tool, args...).CombinedOutput(); err != nil {
+						t.Fatalf("%s %q: %v\n%s", tool, args, err, out)
+					}
+				}
+				dir := t.TempDir()
+				write(t, dir, "main.vare", "//vare:link -lseven -Llib\npackage main\n\n//vare:extern\nfunc seven() int32\n\nfunc main() {\n\tif seven() != 7 {\n\t\tpanic(\"wrong\")\n\t}\n}\n")
+				lib := filepath.Join(dir, "lib")
+				if err := os.Mkdir(lib, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				work := t.TempDir()
+				source, object := write(t, work, "seven.c", "int seven(void) { return 7; }\n"), filepath.Join(work, "seven.o")
+				command(cc, "-fPIC", "-c", "-o", object, source)
+				path := filepath.Join(lib, shared)
+				if isShared {
+					// With its whole path for a name it is found from every directory. -Wl
+					// would end at a comma in the path.
+					command(cc, "-shared", "-Xlinker", name, "-Xlinker", path, "-o", path, object)
+				} else {
+					command("ar", "rcs", filepath.Join(lib, "libseven.a"), object)
+				}
+
+				bin := filepath.Join(work, "program")
+				res, err := Build(Options{Dir: dir, Output: bin, CC: hosttest.OpenCC(t, cc), Backend: BackendC})
+				if err != nil || res.Diags.Len() > 0 {
+					t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
+				}
+				inside, needed := functionOf(t, bin, "seven", mac)
+				if inside == isShared || slices.Contains(needed, path) != isShared {
+					t.Errorf("the program has the function: %v; it needs %q", inside, needed)
+				}
+				hosttest.NeedRuntime(t)
+				if out, err := hosttest.Timed(t, 60, bin).CombinedOutput(); err != nil {
+					t.Errorf("%v\n%s", err, out)
+				}
+			})
+		}
+	}
+}
+
+// functionOf reports whether the program in the file bin has the function of C of
+// that name itself, and returns the shared libraries that it needs.
+func functionOf(t *testing.T, bin, name string, mac bool) (inside bool, needed []string) {
+	t.Helper()
+	if mac {
+		file, err := macho.Open(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = file.Close() }()
+		if needed, err = file.ImportedLibraries(); err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(file.Symtab.Syms, func(s macho.Symbol) bool { return s.Name == "_"+name && s.Sect != 0 }), needed
+	}
+	file, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if needed, err = file.ImportedLibraries(); err != nil {
+		t.Fatal(err)
+	}
+	symbols, err := file.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(symbols, func(s elf.Symbol) bool { return s.Name == name && s.Section != elf.SHN_UNDEF }), needed
 }
 
 // TestGlueFile reads the glue file of a package.
