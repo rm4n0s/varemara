@@ -16,13 +16,21 @@ import (
 // compiledMark is what a program that noLink made prints.
 const compiledMark = "compiled and not linked"
 
+// noSymbols is the part of noLink and of noCompile that answers for dsymutil,
+// which a build with debug information for macOS asks the C compiler for and runs
+// on the program (SPEC §23.1): the answer is a command that does nothing, since a
+// program that is not linked has no debug information to put together. The real
+// tool is run by the tests of internal/build.
+const noSymbols = `case $1 in -print-prog-name=dsymutil) echo true; exit ;; esac
+`
+
 // noLink is a C compiler that reads the C that it is given, with the flags and
 // the warnings of the build, and links nothing: the program that it writes is a
 // script that prints compiledMark, so that who runs it sees that the C compiler
 // took the C.
 func noLink(cc string) string {
 	return `#!/bin/sh
-out= last=
+` + noSymbols + `out= last=
 for a in "$@"; do
 	case $last in -o) out=$a ;; esac
 	last=$a
@@ -339,6 +347,7 @@ func TestCompilesOthers(t *testing.T) {
 // TestNoLink: the C compilers that link nothing, noLink and noCompile, fail for C
 // that the C compiler does not take, with the flags of the build, and write a
 // program for C that it takes. noCompile looks at the C only when it is told to.
+// The dsymutil that they name takes the program that they wrote.
 func TestNoLink(t *testing.T) {
 	cc := testutil.AnyCC(t)
 	const good, warned = "int main(void) { return 0; }\n", "int main(void) { int unused; return 0; }\n"
@@ -368,6 +377,14 @@ func TestNoLink(t *testing.T) {
 			made, err := os.ReadFile(program)
 			if (err != nil) != tt.fails || string(made) != tt.program {
 				t.Errorf("the program is %q (%v), want %q", made, err, tt.program)
+			}
+			// What a build for macOS does next, as bundleSymbols of internal/build.
+			tool, err := exec.Command(script, "-print-prog-name=dsymutil").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command(strings.TrimSpace(string(tool)), "-oso-prepend-path", dir, program).CombinedOutput(); err != nil {
+				t.Errorf("%s for the debug information of a program that is not linked: %v\n%s", tool, err, out)
 			}
 		})
 	}

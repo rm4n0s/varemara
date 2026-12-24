@@ -207,7 +207,7 @@ func noCompile(cc string, check bool) string {
 `
 	}
 	return `#!/bin/sh
-out= last= ours=
+` + noSymbols + `out= last= ours=
 for a in "$@"; do
 	case $last in -o) out=$a ;; esac
 	case $a in *program.c|*threads.c|*crypto.c|*program.o|*threads.o|*crypto.o) ours=1 ;; esac
