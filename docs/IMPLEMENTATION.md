@@ -4462,6 +4462,7 @@ M27 to M33 are done when these steps start. So a step here that changes the lang
 1. Names of hosts through the system's library; addresses of sockets in the shape of macOS.
 2. The certificates: the system checks a chain (Apple's Security framework, as Go does), so `SystemCertPool` is what Go makes of it there; `//vare:link -framework Security -framework CoreFoundation`. The flag `-framework <name>` is new: `internal/build` takes it for macOS and iOS and refuses it elsewhere (`LinkFlagRefused`), and SPEC §14.2 gets it.
 3. Processes, the directories of a user, the time zones, the types of files by their endings.
+   `os.UserCacheDir` becomes `$HOME/Library/Caches`, as in Go (§23.4). `CacheDir` of `std/vare/mod` takes the directory from it and has to be the one of the compiler (`internal/mod`), which stays `$XDG_CACHE_HOME` or `~/.cache` on a Mac (§16.2): it needs a lookup of its own then, or `varemara get` puts the modules where no build looks.
 4. The column for macOS in `std/README.md`.
 **Tests:** `varemara test std/...` on the Mac through C; TLS to the test server on the loopback address with a certificate that the test trusts; the tests that Go skips on macOS are skipped with Go's reason.
 

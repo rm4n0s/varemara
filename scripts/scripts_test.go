@@ -3,8 +3,11 @@
 package scripts
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -18,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/rm4n0s/varemara/internal/mod"
 )
 
 // linuxOnly is what GNU's tools, the kernel of Linux and a bash newer than the
@@ -115,6 +120,9 @@ var linuxOnly = []struct {
 	{"ar with D", regexp.MustCompile(`\bar\s+-?[a-zA-Z]*D[a-zA-Z]*\s`), "ZERO_AR_DATE=1"},
 	{"pidof, setarch, pmap, losetup, ldconfig", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(pidof|setarch|pmap|losetup|ldconfig)\b`), "pgrep -x, a check of on_linux"},
 	{"names from pgrep -a", regexp.MustCompile(`\bpgrep\s+-[a-zA-Z]*a`), "pgrep -fl"},
+	{"cp -n that ends with 0 when the file is there", regexp.MustCompile(`\bcp\s+(-\w+\s+)*-[a-zA-Z]*n`), "[ -e b ] || cp a b"},
+	{"sleep infinity, touch -d with words, hostname -I, tee -p, comm -z, head -c -N, tar -I", regexp.MustCompile(`\bsleep\s+inf|\btouch\s+-d\s*["']?[a-z]|\bhostname\s+-I|\btee\s+-p|\bcomm\s+-\w*z|\bhead\s+-c\s*-|\btar\s+(-\w+\s+)*-I\b`), "a loop, touch -t, tr, a pipe"},
+	{"strip with a long flag or -s alone", regexp.MustCompile(`\bstrip\s+(-\w+\s+)*(--[a-z]|-s\s)`), "the -ldflags -s of Go, or strip without a flag"},
 	// timeout waits for ever for a program that the first signal does not end, as one
 	// for x86-64 on a Mac whose Rosetta does not answer; with -k it ends itself.
 	{"timeout without -k", regexp.MustCompile(`(^|[|;&({!]|\b(then|do|else|if|while|until|exec)\s)\s*(\w+=\S*\s+)*(timeout|limited)\s+((-s\s*\S+|--signal=\S+|-[fpv]|--foreground|--preserve-status|--verbose)\s+)*("?\$[^@]|[1-9]|0\.)`), "timeout -k 10 60"},
@@ -127,7 +135,8 @@ var optional = strings.Fields(`golangci-lint gcc clang qemu-system-x86_64 qemu-a
 	x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc xcodebuild xcrun codesign lipo otool perf patchelf gpg openssl
 	go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
 	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c
-	x86_64-w64-mingw32-gcc wasmtime wasm-ld ld.lld llvm-dwarfdump emulator z3 wget gawk ssh-keygen`)
+	x86_64-w64-mingw32-gcc wasmtime wasm-ld ld.lld llvm-dwarfdump emulator z3 wget gawk ssh-keygen
+	xz zstd parallel pigz socat envsubst cmake shred watch tree`)
 
 // nanoseconds finds the %N that the date of an older macOS writes as a letter.
 var nanoseconds = regexp.MustCompile(`(?m)^[^#\n]*\bdate\s[^\n]*%N`)
@@ -313,6 +322,16 @@ func TestPortable(t *testing.T) {
 	}
 }
 
+// tars finds a command that writes an archive with tar.
+var tars = regexp.MustCompile(`(^|[|;&(!]|\b(then|do|else|if|exec)\s)\s*(\w+=\S*\s+)*tar\s+([a-zA-Z]*c[a-zA-Z]*\s|([^|;&]*\s)?(-[a-zA-Z]*c[a-zA-Z]*|--create)\s)`)
+
+// macArchive says whether a line writes an archive with what a Mac adds to it: the tar of macOS
+// packs the attributes of a file in a file "._name" beside it and in the headers, does not show
+// them with -t, and macOS gives an attribute to many files that a program writes.
+func macArchive(line string) bool {
+	return tars.MatchString(line) && (!strings.Contains(line, "COPYFILE_DISABLE=1") || !strings.Contains(line, "--no-xattrs"))
+}
+
 // lacking returns the lines of a script that use what a Mac lacks, each with
 // what to use instead.
 func lacking(file, text string) []string {
@@ -325,6 +344,9 @@ func lacking(file, text string) []string {
 		if inSh && shEcho.MatchString(line) {
 			mistakes = append(mistakes, fmt.Sprintf("%s:%d: the echo of the sh of a Mac prints its flags and reads a backslash in the text; use printf: %s", file, n+1, strings.TrimSpace(line)))
 		}
+		if macArchive(line) {
+			mistakes = append(mistakes, fmt.Sprintf("%s:%d: the tar of a Mac packs the attributes of the files too; use git archive, or COPYFILE_DISABLE=1 tar --no-xattrs: %s", file, n+1, strings.TrimSpace(line)))
+		}
 		if part := allowed[file]; part != "" && strings.Contains(line, part) {
 			continue
 		}
@@ -335,6 +357,54 @@ func lacking(file, text string) []string {
 		}
 	}
 	return mistakes
+}
+
+// TestArchive: the flags that macArchive asks for give an archive with the files alone, on every
+// system, also for a file with an attribute.
+func TestArchive(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("tar"); err != nil {
+		t.Skip("tar is not installed")
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "d", "a")
+	if err := os.Mkdir(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("xattr", "-w", "org.example.test", "1", file).CombinedOutput(); err != nil {
+			t.Fatalf("xattr: %v\n%s", err, out)
+		}
+	}
+	cmd := exec.Command("tar", "--no-xattrs", "-cf", "-", "d")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "COPYFILE_DISABLE=1")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for r := tar.NewReader(bytes.NewReader(out)); ; {
+		h, err := r.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, h.Name)
+		for key := range h.PAXRecords {
+			if strings.Contains(key, "xattr") {
+				t.Errorf("%s has the attribute %s", h.Name, key)
+			}
+		}
+	}
+	if want := []string{"d/", "d/a"}; !slices.Equal(names, want) {
+		t.Errorf("the archive has %q, want %q", names, want)
+	}
 }
 
 // TestPortableElsewhere holds the scripts that people run in the other
@@ -638,6 +708,17 @@ func TestRules(t *testing.T) {
 		{`tar --format=gnu -cf a.tar b`, true},
 		{`setarch -R ./program`, true},
 		{`kill "$(pidof name)"`, true},
+		{`cp -n a b`, true},
+		{`cp -R a-n b`, false},
+		{`sleep infinity &`, true},
+		{`sleep 1`, false},
+		{`touch -d yesterday f`, true},
+		{`touch -d 2020-01-01T00:00:00Z f`, false},
+		{`head -c -1 f`, true},
+		{`head -c 100 f`, false},
+		{`tar -I zstd -xf a`, true},
+		{`strip --strip-all f`, true},
+		{`strip f`, false},
 	} {
 		found := false
 		for _, l := range linuxOnly {
@@ -645,6 +726,23 @@ func TestRules(t *testing.T) {
 		}
 		if found != tt.bad {
 			t.Errorf("%s: found %v, want %v", tt.line, found, tt.bad)
+		}
+	}
+	for _, tt := range []struct {
+		line string
+		want bool
+	}{
+		{`tar -czf a.tgz dir`, true},
+		{`tar czf a.tgz dir`, true},
+		{`(cd x && tar -C y --format=ustar -cf - .)`, true},
+		{`COPYFILE_DISABLE=1 tar -cf a.tar dir`, true},
+		{`COPYFILE_DISABLE=1 tar --no-xattrs -cf a.tar dir`, false},
+		{`tar -xzf a.tgz -C dir`, false},
+		{`tar -tf archive.tar`, false},
+		{`git archive --format=tar HEAD >a.tar`, false},
+	} {
+		if got := macArchive(tt.line); got != tt.want {
+			t.Errorf("%s: an archive with the attributes of a Mac is %v, want %v", tt.line, got, tt.want)
 		}
 	}
 	for _, tt := range []struct {
@@ -706,6 +804,7 @@ func TestRules(t *testing.T) {
 		{"x86_64-w64-mingw32-gcc -o a.exe a.c", "x86_64-w64-mingw32-gcc"},
 		{"need wasm-ld\nwasm-ld -o a.wasm a.o; wasmtime a.wasm", "wasmtime"},
 		{"timeout 5 wasmtime a.wasm", "timeout wasmtime"},
+		{"a | xz -9 >b", "xz"},
 		{"need timeout\nlimited -k 1 5 qemu-riscv64-static a", "qemu-riscv64-static"},
 	} {
 		if got := strings.Join(unasked(tt.script), " "); got != tt.want {
@@ -1417,7 +1516,6 @@ func TestFunctions(t *testing.T) {
 		{"at_exit without finish", `at_exit 'echo removed'; echo on`, 2, `on\nremoved\n.*: stopped before its end\n`},
 		{"numbers in every language", `awk 'BEGIN { printf "%.1f\n", "3.7" + 1 }'; printf '2.5\n2.45\n' | sort -n | tr '\n' ' '`, 0, `4\.7\n2\.45 2\.5 `},
 		{"the order of bytes", `printf 'a-c\na/b\nB\n' | sort | tr '\n' ' '`, 0, `B a-c a/b `},
-		{"own_cache without telemetry", `own_cache "$T/own"; if [ "$(uname -s)" = Darwin ]; then go telemetry; else echo off; fi`, 0, `off\n`},
 		{"own_cache", `own_cache "$T/own"; test -d "$cache"; case $cache in "$T"/own*) echo below ;; esac; go env GOMODCACHE`, 0, `below\n` + regexp.QuoteMeta(goEnv(t, "GOMODCACHE")) + `\n`},
 	}
 	if _, err := exec.LookPath("timeout"); err == nil {
@@ -1465,6 +1563,29 @@ func TestFunctions(t *testing.T) {
 					t.Errorf("got %q, want %s", out, tt.want)
 				}
 			})
+		}
+	}
+}
+
+// TestOwnCache: after own_cache the compiler has its cache in $cache, which the benchmarks remove
+// for a build from an empty one, also for a user who has an XDG_CACHE_HOME. It asks the function
+// of the compiler, so it cannot run beside the other tests: the variables are those of the process.
+func TestOwnCache(t *testing.T) {
+	for _, user := range []string{"", t.TempDir()} {
+		t.Setenv("XDG_CACHE_HOME", user)
+		dir := filepath.Join(t.TempDir(), "own")
+		out, err := exec.Command("sh", "-c", `. ./portable.sh; own_cache "$1"; printf '%s\n' "$cache" "$HOME"; env | sed -n 's/^XDG_CACHE_HOME=//p'`, "sh", dir).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(out), "\n")
+		if len(lines) != 4 {
+			t.Fatalf("XDG_CACHE_HOME=%q: the output is %q, want $cache, $HOME and $XDG_CACHE_HOME", user, out)
+		}
+		t.Setenv("HOME", lines[1])
+		t.Setenv("XDG_CACHE_HOME", lines[2])
+		if got := mod.UserCacheDir(); got != lines[0] || got != dir {
+			t.Errorf("XDG_CACHE_HOME=%q: the compiler has its cache in %s, and $cache is %s, want %s", user, got, lines[0], dir)
 		}
 	}
 }

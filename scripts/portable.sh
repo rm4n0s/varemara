@@ -194,23 +194,12 @@ way_lacks() {
 }
 
 # own_cache <dir>: from here on varemara keeps its cache below the directory; $cache is what to
-# remove for a build from an empty one. On a Mac the cache is in the home directory, whatever
-# XDG_CACHE_HOME says, so the home directory changes, and Go keeps its own places. The telemetry
-# of Go is off in the new one: a process of it that outlives the go command writes there while
-# the script removes the directory, which then fails.
+# remove for a build from an empty one. The compiler has it where XDG_CACHE_HOME says, on a Mac
+# too (SPEC §16.2); Go keeps its own there on Linux alone.
 own_cache() {
-	if [ "$(uname -s)" = Darwin ]; then
-		GOENV=$(go env GOENV) GOPATH=$(go env GOPATH) GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE)
-		HOME=$1/home
-		export GOENV GOPATH GOCACHE GOMODCACHE HOME
-		cache=$HOME/Library/Caches
-		mkdir -p "$HOME/Library/Application Support/go/telemetry"
-		echo off >"$HOME/Library/Application Support/go/telemetry/mode"
-	else
-		XDG_CACHE_HOME=$1
-		export XDG_CACHE_HOME
-		cache=$XDG_CACHE_HOME
-	fi
+	XDG_CACHE_HOME=$1
+	export XDG_CACHE_HOME
+	cache=$XDG_CACHE_HOME
 	mkdir -p "$cache"
 }
 
