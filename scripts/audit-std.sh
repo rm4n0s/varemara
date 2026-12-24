@@ -442,11 +442,15 @@ discover | { if [ -n "$only" ]; then grep -E "$only"; else cat; fi; } | while re
 done >"$out/packages.tsv"
 
 # The sets: the packages found here, those that the runner of the tests names
-# (the loader), and the directories of the embedded library.
+# (the loader), and the directories of the embedded library. The runner builds
+# every package to name them, so it is not asked for a run of some, which
+# compares nothing.
 cut -f1 "$out/packages.tsv" | while read -r p; do importpath "$p"; done | sort >"$out/found.txt"
-loader=native
-[ "$(sed -n 's/^native //p' "$out/sanitizers.txt")" = yes ] || loader=c
-(cd "$root" && timeout -k 10 "$limit" "$varemara" test -backend "$loader" -run AuditListsNoTest ./... 2>&1) | awk -F'\t' '/^(ok|\?|FAIL)[ \t]/ { print $2 }' | sed 's/[[:space:]].*//' | sort -u >"$out/loader.txt"
+if [ -z "$only" ]; then
+	loader=native
+	[ "$(sed -n 's/^native //p' "$out/sanitizers.txt")" = yes ] || loader=c
+	(cd "$root" && timeout -k 10 "$limit" "$varemara" test -backend "$loader" -run AuditListsNoTest ./... 2>&1) | awk -F'\t' '/^(ok|\?|FAIL)[ \t]/ { print $2 }' | sed 's/[[:space:]].*//' | sort -u >"$out/loader.txt"
+fi
 
 export AUDIT_RUN_ONE=1 AUDIT_OUT=$out AUDIT_ROOT=$root AUDIT_LIMIT=$limit AUDIT_MEMORY=$memory AUDIT_VAREMARA=$varemara AUDIT_GCC=$gcc AUDIT_CLANG=$clang
 for m in "${mode_list[@]}"; do mkdir -p "$out/$m"; done

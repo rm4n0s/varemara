@@ -260,6 +260,20 @@ func TestSyntax(t *testing.T) {
 	}
 }
 
+// TestNoBrowser: routes-html.mjs ends with 2 when the browser cannot be started,
+// and with 1 only for a check that failed.
+func TestNoBrowser(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node is not installed: routes-html.mjs cannot run")
+	}
+	cmd := exec.Command("node", "routes-html.mjs", "page.html", filepath.Join(t.TempDir(), "browser"))
+	out, err := cmd.CombinedOutput()
+	if code := cmd.ProcessState.ExitCode(); code != 2 || !strings.HasPrefix(string(out), "no browser: ") {
+		t.Errorf("exit code %d, want 2 and \"no browser: \": %v\n%s", code, err, out)
+	}
+}
+
 // pythons are the Pythons of this machine: the first of PATH, and the one of the
 // system when that is another. A Mac without Xcode has a /usr/bin/python3 that
 // only asks for it.
@@ -684,6 +698,41 @@ func TestAudit(t *testing.T) {
 				t.Errorf("env.txt does not say that there was no limit:\n%s", env)
 			}
 		})
+	}
+}
+
+// TestAuditOnly: a run of some packages compares no sets, so it does not build
+// the tests of every package to name them.
+func TestAuditOnly(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"timeout", "git", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed: audit-std.sh cannot run", tool)
+		}
+	}
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	compiler := filepath.Join(dir, "varemara")
+	for path, text := range map[string]string{
+		compiler:                          "#!/bin/sh\necho \"$*\" >>\"$CALLS\"\n",
+		filepath.Join(dir, "vare.mod"):    "module m\n",
+		filepath.Join(dir, "a", "a.vare"): "package a\n",
+		filepath.Join(dir, "b", "b.vare"): "package b\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", "audit-std.sh", "-root", dir, "-out", filepath.Join(dir, "out"), "-varemara", compiler, "-memory", "0", "-jobs", "1", "-modes", "vet", "-only", "^a$")
+	cmd.Env = append(os.Environ(), "CALLS="+calls)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := read(t, calls); strings.Contains(got, "./...") || !strings.Contains(got, "vet .\n") {
+		t.Errorf("the compiler was called with:\n%s\nwant vet and no ./...", got)
 	}
 }
 

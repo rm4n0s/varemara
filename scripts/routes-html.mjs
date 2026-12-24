@@ -37,6 +37,11 @@ const profile = mkdtempSync(join(tmpdir(), "routes-html-"));
 const port = 9300 + Math.floor(Math.random() * 500);
 // The browser leads a process group of its own, which the end kills whole: its renderers too.
 const proc = spawn(browser, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "about:blank"], { stdio: "ignore", detached: true });
+// One that cannot be started is no check that failed.
+proc.on("error", (e) => {
+  console.log(`no browser: ${e.message}`);
+  done(2);
+});
 let failed = 0;
 const requests = [];
 
