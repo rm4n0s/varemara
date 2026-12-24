@@ -1,6 +1,7 @@
 package native
 
 import (
+	stdelf "debug/elf"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,6 +54,15 @@ func TestFeatures(t *testing.T) {
 		if _, _, taken := Check(p, img, Options{}).Count(); slices.Contains(taken, featuresName) {
 			t.Errorf("%s is taken as written", featuresName)
 		}
+		// Under another name, or without the function, there is nothing to compare its
+		// code with: the call is then none that the lowered form has.
+		names := section(img.File, ".strtab")
+		e := &edit{t, img.File, slices.Clone(raw)}
+		e.raw[int(names.Offset)+strings.Index(string(names.Bytes), featuresName)] = 'w'
+		demand(t, e.says(p, Options{}), "and the lowered form does not: in `return cpufeatures`")
+		e = &edit{t, img.File, slices.Clone(raw)}
+		e.put(e.symbol(featuresName)+6, 2, uint64(stdelf.SHN_UNDEF))
+		demand(t, e.says(p, Options{}), featuresName+" has other code than SHAPES-native.md gives it")
 		at := 0
 		for line := range strings.Lines(featuresText) {
 			n := len(strings.Fields(line[:21]))
