@@ -294,7 +294,12 @@ func buildCompiler(t testing.TB, flags ...string) string {
 	if err != nil {
 		t.Fatalf("go list of the compiler: %v", err)
 	}
-	for _, name := range strings.Fields(string(list)) {
+	// A line for each file, whose directory may have a blank in its name.
+	for line := range strings.Lines(string(list)) {
+		name := strings.TrimSuffix(line, "\n")
+		if name == "" {
+			continue // of a package of Go
+		}
 		if _, err := os.Stat(name); err != nil {
 			t.Fatal(err)
 		}
