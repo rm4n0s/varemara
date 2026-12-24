@@ -1,6 +1,8 @@
 package native
 
 import (
+	"bytes"
+	stdelf "debug/elf"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +89,27 @@ z:	.zero 8
 }
 
 func must(b []byte, _ bool) []byte { return b }
+
+// TestLinkedAlready gives an executable that kept its list of what the linker
+// filled in, as ld -q leaves it: its bytes are taken as they are.
+func TestLinkedAlready(t *testing.T) {
+	code := []byte{0xe8, 1, 2, 3, 4, 0xc3}
+	text := &elf.Section{Name: ".text", Flags: stdelf.SHF_ALLOC | stdelf.SHF_EXECINSTR, Addr: 0x401000, Size: 6, Align: 16, Bytes: code}
+	g := &elf.Symbol{Name: "g", Section: text, Value: 0x401005, Size: 1, Index: 1, Defined: true}
+	for _, r := range []elf.Reloc{
+		{Offset: 1, Type: stdelf.R_X86_64_PLT32, Symbol: g, Addend: -4},
+		{Offset: 1, Type: stdelf.R_X86_64_GOTPCREL, Symbol: g, Addend: -4},
+	} {
+		text.Relocs = []elf.Reloc{r}
+		img, err := NewImage(&elf.File{Sections: []*elf.Section{text}, Symbols: []*elf.Symbol{g}})
+		if err != nil {
+			t.Fatalf("%s: %v", r.Type, err)
+		}
+		if !bytes.Equal(img.bytes[text], []byte{0xe8, 1, 2, 3, 4, 0xc3}) || img.base[text] != 0x401000 {
+			t.Errorf("%s: the code is % x at %#x", r.Type, img.bytes[text], img.base[text])
+		}
+	}
+}
 
 // TestNotLinked gives an object file that no shape makes.
 func TestNotLinked(t *testing.T) {
