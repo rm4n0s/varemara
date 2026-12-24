@@ -17,7 +17,7 @@ A mutant that is alive says that no test looks at that place. It does not say th
 
 ## Taken out of the count
 
-A change that nothing a program does can show, with the reason, as a person has found it. The number is the place of the change among those of its file (`go run ./cmd/mutants -list <package>`), so it holds for the file as it is: the tool fails when the number names another change.
+A change that nothing a program does can show, with the reason, as a person has found it. The number is the place of the change among those of its file (`go run ./cmd/mutants -list <package>`), so it holds for the file as it is: the tool fails when the number names another change, and `scripts/renumber-mutants.py` writes the new numbers after an edit.
 
 | Mutant | Change | Reason |
 |---|---|---|
@@ -53,15 +53,15 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/cgen/cgen.go#165` | `the condition is true` | visitStore does nothing for a place that is nil: no case of the switch is it |
 | `internal/cgen/cgen.go#173` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
 | `internal/cgen/cgen.go#182` | `the condition is true` | visitExpr does nothing for an expression that is nil: no case of the switch is it |
-| `internal/cgen/cgen.go#503` | `the condition is false` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
-| `internal/cgen/cgen.go#505` | `returns zero values` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
-| `internal/cgen/cgen.go#524` | `the condition is true` | The start value of a part that is an address belongs to a pointer: the lowering gives no other type one |
-| `internal/cgen/cgen.go#539` | `returns zero values` | Each kind of start value has a case of the switch, which returns |
-| `internal/cgen/cgen.go#540` | `the condition is true` | A list has no more values than the struct has fields |
-| `internal/cgen/cgen.go#543` | `< to <=` | A list has no more values than the struct has fields |
-| `internal/cgen/cgen.go#560` | `the condition is false` | In strict C a part without a size is passed over before anybody asks for its zero value |
-| `internal/cgen/cgen.go#562` | `returns zero values` | In strict C a part without a size is passed over before anybody asks for its zero value |
-| `internal/cgen/cgen.go#566` | `returns zero values` | A part of a start value always has a type |
+| `internal/cgen/cgen.go#508` | `the condition is false` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
+| `internal/cgen/cgen.go#510` | `returns zero values` | Strict C has no variable without a size, and a part without one is passed over before its value is written |
+| `internal/cgen/cgen.go#529` | `the condition is true` | The start value of a part that is an address belongs to a pointer: the lowering gives no other type one |
+| `internal/cgen/cgen.go#544` | `returns zero values` | Each kind of start value has a case of the switch, which returns |
+| `internal/cgen/cgen.go#545` | `the condition is true` | A list has no more values than the struct has fields |
+| `internal/cgen/cgen.go#548` | `< to <=` | A list has no more values than the struct has fields |
+| `internal/cgen/cgen.go#565` | `the condition is false` | In strict C a part without a size is passed over before anybody asks for its zero value |
+| `internal/cgen/cgen.go#567` | `returns zero values` | In strict C a part without a size is passed over before anybody asks for its zero value |
+| `internal/cgen/cgen.go#571` | `returns zero values` | A part of a start value always has a type |
 | `internal/cgen/checked.go#15` | `returns zero values` | What is written for a construct without a shape is thrown away: Generate fails |
 | `internal/cgen/checked.go#223` | `the condition is true` | The name comes after those of the parameters and the variables, and a function without a result writes it nowhere |
 | `internal/cgen/checked.go#230` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
@@ -85,17 +85,17 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/cgen/expr.go#242` | `the condition is true` | use notes the helper function for strict C, which writes those that it needs; the other C has all of them and does not look at the notes |
 | `internal/cgen/expr.go#276` | `returns zero values` | Each operation on one value has a case of the switch, which returns |
 | `internal/cgen/expr.go#350` | `returns zero values` | Each operation on two values that has no case of its own is in the table cOps |
-| `internal/cgen/func.go#44` | `the condition is true` | Only strict C and the checked mode fill g.externs: outside of them it is empty |
-| `internal/cgen/func.go#56` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
-| `internal/cgen/func.go#96` | `without the statement` | Nothing asks for the depth between two functions, and each one sets it to 1 |
-| `internal/cgen/func.go#97` | `0 to 1` | Nothing asks for the depth between two functions, and each one sets it to 1 |
-| `internal/cgen/func.go#141` | `the condition is true` | Without a place there is nothing to look at: the function for places does nothing with nil |
-| `internal/cgen/func.go#149` | `the condition is true` | Without a number there is nothing to look at: the function for values does nothing with nil |
-| `internal/cgen/func.go#201` | `without the statement` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
-| `internal/cgen/func.go#202` | `0 to 1` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
-| `internal/cgen/func.go#306` | `the condition is false` | No panic has more than the three values that the runtime takes |
-| `internal/cgen/func.go#308` | `>= to >` | No panic has more than the three values that the runtime takes |
-| `internal/cgen/func.go#309` | `without the statement` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/func.go#50` | `the condition is true` | Only strict C and the checked mode fill g.externs: outside of them it is empty |
+| `internal/cgen/func.go#62` | `0 to 1` | The name of the file is empty then, so the directive is written whatever the line was |
+| `internal/cgen/func.go#102` | `without the statement` | Nothing asks for the depth between two functions, and each one sets it to 1 |
+| `internal/cgen/func.go#103` | `0 to 1` | Nothing asks for the depth between two functions, and each one sets it to 1 |
+| `internal/cgen/func.go#147` | `the condition is true` | Without a place there is nothing to look at: the function for places does nothing with nil |
+| `internal/cgen/func.go#155` | `the condition is true` | Without a number there is nothing to look at: the function for values does nothing with nil |
+| `internal/cgen/func.go#207` | `without the statement` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
+| `internal/cgen/func.go#208` | `0 to 1` | A line of C is written between two directives, so the number is above 0 at the next one in any case |
+| `internal/cgen/func.go#332` | `the condition is false` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/func.go#334` | `>= to >` | No panic has more than the three values that the runtime takes |
+| `internal/cgen/func.go#335` | `without the statement` | No panic has more than the three values that the runtime takes |
 | `internal/cgen/reflectcall.go#2` | `returns zero values` | The value is the zero value already |
 | `internal/cgen/reflectcall.go#9` | `returns zero values` | The value is the zero value already |
 | `internal/cgen/reflectcall.go#27` | `the condition is false` | The C for gcc and clang has no usage, and the linkage is empty without one |
@@ -152,12 +152,12 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/cgen/strict_plain.go#209` | `1 to 0` | Every alignment is at least 1 |
 | `internal/cgen/strict_plain.go#211` | `1 to 0` | Every alignment is at least 1 |
 | `internal/cgen/strict_plain.go#225` | `1 to 0` | Every alignment is at least 1 |
-| `internal/cgen/strict_plain.go#345` | `the condition is false` | Every function that is called has a declaration, and its own one has its own types, so nothing is converted |
-| `internal/cgen/strict_plain.go#347` | `\|\| to &&` | Every function that is called has a declaration, and its own one has its own types, so nothing is converted |
-| `internal/cgen/strict_plain.go#478` | `the condition is true` | A function without one of the two gets its own name afterwards |
-| `internal/cgen/strict_plain.go#484` | `the condition is false` | The variable gets its own name afterwards, and nobody asks for the name that is empty |
-| `internal/cgen/strict_plain.go#486` | `without the statement` | The variable gets its own name afterwards, and nobody asks for the name that is empty |
-| `internal/cgen/strict_plain.go#488` | `the condition is true` | One declaration of the constant is written either way |
+| `internal/cgen/strict_plain.go#375` | `the condition is false` | Every function that is called has a declaration, and its own one has its own types, so nothing is converted |
+| `internal/cgen/strict_plain.go#377` | `\|\| to &&` | Every function that is called has a declaration, and its own one has its own types, so nothing is converted |
+| `internal/cgen/strict_plain.go#514` | `the condition is true` | A function without one of the two gets its own name afterwards |
+| `internal/cgen/strict_plain.go#520` | `the condition is false` | The variable gets its own name afterwards, and nobody asks for the name that is empty |
+| `internal/cgen/strict_plain.go#522` | `without the statement` | The variable gets its own name afterwards, and nobody asks for the name that is empty |
+| `internal/cgen/strict_plain.go#524` | `the condition is true` | One declaration of the constant is written either way |
 | `internal/cgen/strict_types.go#34` | `the condition is true` | A struct that is no slice has its name already, which viewName returns |
 | `internal/cgen/strict_types.go#71` | `the condition is false` | An empty list writes nothing either |
 | `internal/cgen/types.go#38` | `the condition is false` | The type that is nil is written void, so the pointer comes out the same |
@@ -413,7 +413,7 @@ A change that nothing a program does can show, with the reason, as a person has 
 | `internal/native/amd64/stmt.go#146` | `12 to 13` | The list grows when it is full, so the length is only for speed |
 | `internal/native/amd64/stmt.go#147` | `12 to 11` | The list grows when it is full, so the length is only for speed |
 | `internal/native/amd64/stmt.go#173` | `15 to 14` | The arguments on the stack take 8 bytes each, so the sum is a multiple of 8 |
-| `internal/native/amd64/stmt.go#296` | `2 to 3` | The array has one more element that nobody asks for |
+| `internal/native/amd64/stmt.go#302` | `2 to 3` | The array has one more element that nobody asks for |
 | `internal/native/amd64/vector.go#5` | `16 to 17` | Every vector has 16 bytes or 32 |
 | `internal/native/amd64/vector.go#14` | `the condition is true` | NeedWide is read when the function is written for the first time, and before its body the second time |
 | `internal/native/amd64/vector.go#66` | `< to <=` | The loop with 64 bits shifts by 64, which gives 0 in Go, and no size stands between 64 and 65 |

@@ -4,6 +4,7 @@ package scripts
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -844,6 +845,88 @@ func TestConvertFiat(t *testing.T) {
 			if code := cmd.ProcessState.ExitCode(); code != tt.code || !strings.HasSuffix(string(out), tt.want) || strings.Contains(string(out), "Traceback") {
 				t.Errorf("%s %s %q: exit code %d, want %d and %q: %v\n%s", python, tt.script, tt.args, code, tt.code, tt.want, err, out)
 			}
+		}
+	}
+}
+
+// TestRenumberMutants runs renumber-mutants.py, with every Python that is here, in
+// a small repository, whose cmd/mutants prints the lines of a file: a number moves
+// with its line of code, among lines that are the same too, and one whose line has
+// changed is named and stays.
+func TestRenumberMutants(t *testing.T) {
+	t.Parallel()
+	list := pythons()
+	if len(list) == 0 {
+		t.Skip("python3 is not installed: renumber-mutants.py cannot run")
+	}
+	for _, tool := range []string{"git", "go"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	table := func(first, second, third int) string {
+		return fmt.Sprintf("# Mutants\n\n## Results\n\n| `a/b.go#1` | 90%% |\n\n## Taken out of the count\n\n| Mutant | Change | Reason |\n|---|---|---|\n"+
+			"| `a/b.go#%d` | `0 to 1` | one |\n| `a/b.go#%d` | `\\|\\| to &&` | two |\n| `a/c.go#%d` | `0 to 1` | three |\n", first, second, third)
+	}
+	const (
+		old   = "a/b.go#1:3: 0 to 1: x = 0\na/b.go#2:4: 0 to 1: x = 0\na/b.go#3:9: || to &&: if a || b {\na/c.go#1:1: 0 to 1: y = 0\n"
+		added = "a/b.go#1:3: 0 to 1: x = 0\na/b.go#2:4: 5 to 6: z = 5\na/b.go#3:5: 0 to 1: x = 0\na/b.go#4:11: || to &&: if a || b {\na/c.go#1:1: 0 to 1: y = 0\n"
+		lost  = "a/b.go#1:3: 0 to 1: x = 0\na/b.go#2:4: 0 to 1: x = 0\na/b.go#3:9: || to &&: if a || c {\na/c.go#1:1: 0 to 1: y = 0\n"
+	)
+	for _, python := range list {
+		for _, tt := range []struct {
+			name, now  string
+			args       []string
+			code       int
+			said, want string // want is the table afterwards
+		}{
+			{"nothing moved", old, []string{"HEAD"}, 0, "0 numbers changed\n", table(2, 3, 1)},
+			{"a line above", added, []string{"HEAD"}, 0, "2 numbers changed\n", table(3, 4, 1)},
+			{"a line above, -check", added, []string{"--check", "HEAD"}, 1, "2 numbers to change\n", table(2, 3, 1)},
+			{"another line", lost, []string{"HEAD"}, 1, "a/b.go#3: its line is another one now, or is gone: look at it again\n0 numbers changed\n", table(2, 3, 1)},
+			{"no commit", old, nil, 2, "usage: python3 scripts/renumber-mutants.py [--check] <commit>\n", table(2, 3, 1)},
+			{"no such commit", old, []string{"nothing"}, 2, "renumber-mutants.py: git rev-parse --verify nothing^{commit} ends with 128\n", table(2, 3, 1)},
+			{"numbers that do not go up", "a/b.go#2:3: 0 to 1: x = 0\n", []string{"HEAD"}, 2, "renumber-mutants.py: the numbers of a/b.go do not go up one by one\n", table(2, 3, 1)},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				write := func(name, text string) {
+					t.Helper()
+					path := filepath.Join(dir, filepath.FromSlash(name))
+					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				const document = "docs/qualification/MUTATION.md"
+				write("go.mod", "module small\n\ngo 1.24\n")
+				write("cmd/mutants/main.go", "package main\n\nimport (\n\t_ \"embed\"\n\t\"fmt\"\n)\n\n//go:embed list.txt\nvar list string\n\nfunc main() { fmt.Print(list) }\n")
+				write("cmd/mutants/list.txt", old)
+				write("a/b.go", "package a\n")
+				write(document, table(2, 3, 1))
+				for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "old"}} {
+					if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+						t.Fatalf("git %v: %v\n%s", args, err, out)
+					}
+				}
+				write("cmd/mutants/list.txt", tt.now)
+				script, err := filepath.Abs("renumber-mutants.py")
+				if err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.Command(python, append([]string{script}, tt.args...)...)
+				cmd.Dir = dir
+				out, _ := cmd.CombinedOutput()
+				if code := cmd.ProcessState.ExitCode(); code != tt.code || !strings.HasSuffix(string(out), tt.said) {
+					t.Errorf("exit code %d, want %d; it said\n%swant\n%s", code, tt.code, out, tt.said)
+				}
+				if got := read(t, filepath.Join(dir, document)); got != tt.want {
+					t.Errorf("the table is\n%s\nwant\n%s", got, tt.want)
+				}
+			})
 		}
 	}
 }
