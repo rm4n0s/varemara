@@ -1,6 +1,7 @@
 package build
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,12 +73,21 @@ func TestAssemblyMistakes(t *testing.T) {
 // TestAssemblyErrors has programs whose assembly files do not fit together, natively: what a linker says of them.
 // covers: VR-1187 VR-1189
 func TestAssemblyErrors(t *testing.T) {
-	nativeOnly(t)
+	// A freestanding program has the same linker, on every machine.
+	free := map[string]string{"main.vare": freeHook + "\n//vare:extern\nfunc seven() int32\n\n//vare:export\nfunc kmain() int32 { return seven() }\n"}
+	with := func(files map[string]string) map[string]string {
+		maps.Copy(files, free)
+		return files
+	}
 	tests := []struct {
 		name, symbol string
 		files        map[string]string
 		route        string
 	}{
+		{"freestanding: a name that nothing defines", "eight", with(map[string]string{"seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp eight\n"}),
+			"Build->buildFreestanding->Compile->compile->linker.resolve.UndefinedSymbol"},
+		{"freestanding: two files that define a name", "seven", with(map[string]string{"seven_amd64.s": asmSeven, "again_amd64.s": asmSeven}),
+			"Build->buildFreestanding->Compile->compile->linker.join->linker.object.SymbolDefinedTwice"},
 		{"a name that nothing defines", "eight", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp eight\n"},
 			"Build->buildNative->Compile->compile->linker.resolve.UndefinedSymbol"},
 		{"two files that define a name", "seven", map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "again_amd64.s": asmSeven},
@@ -87,7 +97,14 @@ func TestAssemblyErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Build(Options{Dir: asmProgram(t, tt.files), Output: filepath.Join(t.TempDir(), "app"), Backend: BackendNative})
+			opts := Options{Output: filepath.Join(t.TempDir(), "app"), Backend: BackendNative}
+			if strings.HasPrefix(tt.name, "freestanding") {
+				opts.Target, opts.Entry = TargetFreestanding, "kmain"
+			} else {
+				nativeOnly(t)
+			}
+			opts.Dir = asmProgram(t, tt.files)
+			_, err := Build(opts)
 			appErr, ok := errors.FromError(err)
 			if !ok {
 				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
