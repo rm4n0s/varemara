@@ -289,7 +289,6 @@ func TestPortable(t *testing.T) {
 		if sorts.MatchString(text) && !strings.Contains(text, "portable.sh\"\n") && !strings.Contains(text, ". scripts/portable.sh\n") {
 			t.Errorf("%s runs awk, sort or comm and does not read portable.sh, which makes their numbers and their order those of every language", file)
 		}
-		inSh := strings.HasPrefix(text, "#!/bin/sh\n")
 		if unsafeTrap(text) {
 			t.Errorf("%s has set -e and a trap of EXIT, and the bash of macOS then ends it with 0 at a variable without a value; use at_exit and finish (portable.sh)", file)
 		}
@@ -298,22 +297,132 @@ func TestPortable(t *testing.T) {
 				t.Errorf("%s: a Mac ends the script at \"${%s[@]}\" while it is empty; use ${%s[@]+\"${%s[@]}\"}", file, name, name, name)
 			}
 		}
-		for n, line := range strings.Split(text, "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "#") {
-				continue
-			}
-			if inSh && shEcho.MatchString(line) {
-				t.Errorf("%s:%d: the sh of a Mac prints the flag of echo; use printf: %s", file, n+1, strings.TrimSpace(line))
-			}
-			if part := allowed[file]; part != "" && strings.Contains(line, part) {
-				continue
-			}
-			for _, l := range linuxOnly {
-				if l.pattern.MatchString(line) {
-					t.Errorf("%s:%d: a Mac has no %s; use %s (portable.sh): %s", file, n+1, l.name, l.instead, strings.TrimSpace(line))
-				}
+		for _, mistake := range lacking(file, text) {
+			t.Error(mistake)
+		}
+	}
+}
+
+// lacking returns the lines of a script that use what a Mac lacks, each with
+// what to use instead.
+func lacking(file, text string) []string {
+	inSh := strings.HasPrefix(text, "#!/bin/sh\n")
+	var mistakes []string
+	for n, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		if inSh && shEcho.MatchString(line) {
+			mistakes = append(mistakes, fmt.Sprintf("%s:%d: the sh of a Mac prints the flag of echo; use printf: %s", file, n+1, strings.TrimSpace(line)))
+		}
+		if part := allowed[file]; part != "" && strings.Contains(line, part) {
+			continue
+		}
+		for _, l := range linuxOnly {
+			if l.pattern.MatchString(line) {
+				mistakes = append(mistakes, fmt.Sprintf("%s:%d: a Mac has no %s; use %s (portable.sh): %s", file, n+1, l.name, l.instead, strings.TrimSpace(line)))
 			}
 		}
+	}
+	return mistakes
+}
+
+// TestPortableElsewhere holds the scripts that people run in the other
+// directories (examples/kernel/run.sh) to the same rules. They stand alone and
+// read no portable.sh, so the ones about it are not asked. The scripts below
+// testdata are records of steps that were made on Linux.
+func TestPortableElsewhere(t *testing.T) {
+	t.Parallel()
+	count := 0
+	for _, dir := range []string{"../examples", "../tools", "../editors"} {
+		files, err := scriptsBelow(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			if filepath.Ext(file) != ".sh" {
+				continue // such as the gradlew that Gradle writes
+			}
+			count++
+			text := read(t, file)
+			for _, mistake := range lacking(file, text) {
+				t.Error(mistake)
+			}
+			if tools := unasked(text); len(tools) > 0 {
+				t.Errorf("%s runs %q and does not ask for them with command -v", file, tools)
+			}
+			if names := emptyArrays(text); len(names) > 0 {
+				t.Errorf("%s: a Mac ends the script at \"${a[@]}\" of an empty array: %q", file, names)
+			}
+			shell := "sh"
+			if first, _, _ := strings.Cut(text, "\n"); strings.Contains(first, "bash") {
+				shell = "bash"
+			}
+			if out, err := exec.Command(shell, "-n", file).CombinedOutput(); err != nil {
+				t.Errorf("%s -n %s: %v\n%s", shell, file, err, out)
+			}
+		}
+	}
+	if count < 3 {
+		t.Errorf("%d scripts were read, want those of the kernel and of the game at least", count)
+	}
+}
+
+// TestKernelScripts: the scripts of the kernel end with 2 where QEMU is not
+// installed, before they build anything, and run-c.sh links with $LD. The
+// compiler, the linker and QEMU are stand-ins that write down how they are called.
+func TestKernelScripts(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		script string
+		qemu   bool
+		code   int
+		calls  string // the names of what was called, in order
+	}{
+		{"run.sh", false, 2, ""},
+		{"run.sh", true, 0, "varemara qemu-system-x86_64"},
+		{"run-c.sh", false, 2, ""},
+		{"run-c.sh", true, 0, "varemara elf-ld qemu-system-x86_64"},
+	} {
+		t.Run(fmt.Sprintf("%s qemu=%v", tt.script, tt.qemu), func(t *testing.T) {
+			t.Parallel()
+			bin, log := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+			for _, tool := range []string{"bash", "env", "dirname", "mktemp", "rm", "cp", "timeout"} {
+				path, err := exec.LookPath(tool)
+				if err != nil {
+					t.Skipf("no %s", tool)
+				}
+				if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tools := map[string]int{"varemara": 0, "elf-ld": 0}
+			if tt.qemu {
+				tools["qemu-system-x86_64"] = 33 // how the kernel ends it
+			}
+			for tool, code := range tools {
+				text := fmt.Sprintf("#!/bin/sh\necho %s >>'%s'\nexit %d\n", tool, log, code)
+				if err := os.WriteFile(filepath.Join(bin, tool), []byte(text), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("bash", "../examples/kernel/"+tt.script)
+			cmd.Env = []string{"PATH=" + bin, "TMPDIR=" + t.TempDir(), "LD=elf-ld"}
+			out, err := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != tt.code {
+				t.Errorf("exit code %d, want %d: %v\n%s", code, tt.code, err, out)
+			}
+			if !tt.qemu && !strings.Contains(string(out), "needs timeout and qemu-system-x86_64") {
+				t.Errorf("the script does not name what is missing: %s", out)
+			}
+			calls := ""
+			if _, err := os.Stat(log); err == nil {
+				calls = strings.Join(strings.Fields(read(t, log)), " ")
+			}
+			if calls != tt.calls {
+				t.Errorf("it ran %q, want %q", calls, tt.calls)
+			}
+		})
 	}
 }
 

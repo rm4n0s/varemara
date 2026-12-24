@@ -8,7 +8,7 @@ examples/kernel/run.sh
 
 The script builds the kernel with the native backend, which needs no assembler, no linker and no C compiler, and starts it with `qemu-system-x86_64`. The compiler is the one in `$VAREMARA`, or `varemara`.
 
-`run-c.sh` builds the same kernel through C, with the compiler in `$CC` or `gcc` (`run-c.sh -release` with its optimizer), and gives it its place with `ld` and `linker.ld`. Both write the same bytes to the serial port.
+`run-c.sh` builds the same kernel through C, with the compiler in `$CC` or `gcc` (`run-c.sh -release` with its optimizer), and gives it its place with the linker in `$LD`, or `ld`, and `linker.ld`. Both write the same bytes to the serial port.
 
 **Coverage.** `run.sh -cover` (or `run-c.sh -cover`, or `-covermode decision` or `mcdc`) builds the kernel with the counters of SPEC §22.3. At its end the kernel sends them over the serial port, behind a line `--- cover <n> bytes ---`: `runtime.CoverBytes()` gives it the memory between `vr_cover_start` and `vr_cover_end`, which is empty without `-cover`, so that its output is then what it was. With `KERNEL_ELF=<file>` the scripts keep a copy of the executable, and `varemara cover -raw <bytes> <file>` makes a profile of the n bytes behind that line.
 
