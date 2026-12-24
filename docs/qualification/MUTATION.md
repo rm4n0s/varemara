@@ -212,8 +212,8 @@ One reason was wrong until 2026-12-24: `internal/native/amd64/gen.go#294` (a pla
 | `internal/cgen/types.go#38` | `the condition is false` | The type that is nil is written void, so the pointer comes out the same |
 | `internal/cgen/types.go#55` | `returns zero values` | Every kind of type has a case before it |
 | `internal/cgen/vector.go#17` | `0 to 1` | A struct with something beside the vector has more than 32 bytes, which the last line asks |
-| `internal/cgen/vector.go#241` | `returns zero values` | Every operation on vectors has a case before it |
-| `internal/cgen/vector.go#250` | `the condition is false` | Storage, the only caller, does not ask for a function of strict C |
+| `internal/cgen/vector.go#255` | `returns zero values` | Every operation on vectors has a case before it |
+| `internal/cgen/vector.go#264` | `the condition is false` | Storage, the only caller, does not ask for a function of strict C |
 | `internal/native/amd64/checked.go#8` | `without the statement` | The first try writes the whole function, so every label has its place and no jump waits |
 | `internal/native/amd64/checked.go#12` | `the condition is false` | The checked mode gives every label that it makes a place, so FinishLabels has no error for it |
 | `internal/native/amd64/checked.go#14` | `returns zero values` | The checked mode gives every label that it makes a place, so FinishLabels has no error for it |
