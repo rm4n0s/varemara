@@ -157,6 +157,66 @@ func TestVariadicCalls(t *testing.T) {
 	runWithC(t, variadicSource, variadicMain, kinds, "-10999999788.5|-5000000000|2.50 %lld\n")
 }
 
+// deferredSource calls snprintf in the ways that keep the arguments or the
+// function until later: a defer, a defer in a loop, a field of a struct, and a
+// function literal that captures what it passes. Constants without a type stand
+// behind the "..." as an int64 and a float64.
+const deferredSource = `package main
+
+import "unsafe"
+
+//vare:extern snprintf
+//vare:variadic 3
+func put(buf *byte, n uintptr, format *byte, a int32, b int64, c float64, s unsafe.Pointer) int32
+
+type holder struct {
+	put func(buf *byte, n uintptr, format *byte, a int32, b int64, c float64, s unsafe.Pointer) int32
+}
+
+func line(buf *byte, i int) *byte { return (*byte)(unsafe.Add(unsafe.Pointer(buf), 64*i)) }
+
+//vare:export run
+func run(buf, format, s *byte, k int32) {
+	defer put(buf, 64, format, k, 7, 3, unsafe.Pointer(s))
+	for i := range 2 {
+		defer put(line(buf, i+1), 64, format, k+int32(i), int64(k)*1000000000, float64(k)/4, unsafe.Pointer(s))
+	}
+	h := holder{put}
+	h.put(line(buf, 3), 64, format, 3, -5000000000, 0.5, unsafe.Pointer(s))
+	func() { put(line(buf, 4), 64, format, k-7, -1, 1, unsafe.Pointer(s)) }()
+	k = 100 // the calls that wait have the value of before
+}
+`
+
+// deferredMain is the C beside it.
+const deferredMain = `#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+_Noreturn void vr_panic(void);
+_Noreturn void vr_panic(void) { abort(); } /* the runtime, which is not here */
+void run(uint8_t *buf, uint8_t *format, uint8_t *s, int32_t k);
+int main(void) {
+    static char buf[5 * 64];
+    run((uint8_t *)buf, (uint8_t *)"%d %lld %.2f %s", (uint8_t *)"w", 6);
+    for (int i = 0; i < 5; i++) {
+        printf("%s\n", buf + 64 * i);
+    }
+    return 0;
+}
+`
+
+// TestVariadicLater: a call of a function of C with a "..." that is deferred,
+// or made through a function value, passes what is behind the "..." where C
+// looks for it, as a call that stands alone does (TestVariadicCalls).
+// covers: VR-0056
+func TestVariadicLater(t *testing.T) {
+	kinds := [][]string{{"-O0"}, {"-O2"}}
+	if runsIntel(t) {
+		kinds = append(kinds, []string{"-O0", "-arch", "x86_64"}, []string{"-O2", "-arch", "x86_64"})
+	}
+	runWithC(t, deferredSource, deferredMain, kinds, "6 7 3.00 w\n6 6000000000 1.50 w\n7 6000000000 1.50 w\n3 -5000000000 0.50 w\n-1 -1 1.00 w\n")
+}
+
 // runsIntel reports whether this is a Mac with Apple's processor that runs
 // programs for the one of Intel too.
 func runsIntel(t *testing.T) bool {
