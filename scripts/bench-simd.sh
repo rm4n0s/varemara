@@ -54,7 +54,7 @@ if [ ${#packages[@]} = 0 ]; then
 fi
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 go build -o "$work/varemara" ./cmd/varemara
 
 names=() flags=()
@@ -125,3 +125,4 @@ END {
         print ""
     }
 }' "${results[@]}"
+finish

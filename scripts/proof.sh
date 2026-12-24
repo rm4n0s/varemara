@@ -42,7 +42,7 @@ fi
 need go timeout
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 
 # -keep, when it is among the flags, gets a directory of the script.
 keep=
@@ -97,7 +97,7 @@ if [ -n "$scripts" ]; then
         done
     } > "$out"
     echo "wrote $out"
-    exit 0
+    finish
 fi
 {
     echo "\$ $shown -o program $dir"
@@ -161,3 +161,4 @@ fi
     fi
 } > "$out"
 echo "wrote $out"
+finish

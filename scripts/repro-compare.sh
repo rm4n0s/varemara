@@ -51,7 +51,7 @@ fi
 commit=$(git -C "$top" rev-parse --verify --quiet "$commit^{commit}") || fail "the repository has no commit $commit: fetch it first"
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+at_exit 'rm -rf "$work"'
 # lines: what is compared of a file of hashes. The first line is the commit.
 lines() { sed 1d "$1" | sed '/^[[:space:]]*$/d' | LC_ALL=C sort; }
 lines "$baseline" >"$work/linux"
@@ -92,7 +92,7 @@ none=$(count_lines <"$work/here.none")
 if cmp -s "$work/linux" "$work/here"; then
 	[ "$none" = 0 ] || fail "$none lines of this machine have no hash"
 	echo "the same: $(count_lines <"$work/linux") hashes"
-	exit 0
+	finish
 fi
 LC_ALL=C comm -23 "$work/linux" "$work/here" | sed 's/^/on Linux: /'
 LC_ALL=C comm -13 "$work/linux" "$work/here" | sed 's/^/here:     /'

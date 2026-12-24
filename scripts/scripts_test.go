@@ -77,13 +77,31 @@ var linuxOnly = []struct {
 	{"bash 4: exec {fd}>file", regexp.MustCompile(`\{\w+\}[<>]`), "a number"},
 	{"bash 4: read -t with a part of a second", regexp.MustCompile(`\bread\b.*\s-t\s*[0-9]*\.[0-9]`), "whole seconds"},
 	{"bash 4: lastpipe, inherit_errexit", regexp.MustCompile(`\b(lastpipe|inherit_errexit)\b`), "a loop that reads < <(...)"},
+	// The bash of macOS goes on, or takes another text, and nothing fails.
+	{"bash 4: set -e that ends at a [[ ]] or a (( )) that is false", regexp.MustCompile(`^\s*(\[\[\s.*\s\]\]|\(\(.*\)\))\s*$`), "[ ], or || exit 1 behind it, and i=$((i + 1))"},
+	{`bash 4: quotes in the new text of "${x/a/"b"}", which stay in it`, regexp.MustCompile(`"[^"]*\$\{\w+(//[^}/]*|/[^}/]+)/["'][^}]*\}`), "a variable for the new text"},
+	{"bash 4: {01..10} and {1..9..2}", regexp.MustCompile(`\{0\d+\.\.\d|\{\w+\.\.\w+\.\.`), "for ((...)) and printf %02d"},
+	{`\b, \w, \s and \d in =~, which find nothing`, regexp.MustCompile(`=~\s.*\\[bBwWsSdD<>]`), "[[:space:]], [[:alnum:]_]"},
+	{"date +%3N, which writes 3N", regexp.MustCompile(`\bdate\b.*%[0-9]N`), "%N, and a division"},
+	{"sed 0,/a/ and a label with a command behind it", regexp.MustCompile(`\bsed\b.*(['"\s]0,/|['"];?:\w+;)`), "awk, or a -e for each"},
+	{"{,n} in a regular expression", regexp.MustCompile(`\b(grep|sed|awk)\b.*[^$]\{,\d`), "{0,n}"},
+	{`\d in grep, which GNU's does not know`, regexp.MustCompile(`\bgrep\b.*\\d`), "[0-9]"},
+	{"IGNORECASE, BEGINFILE, ENDFILE, FPAT, strtonum, and()", regexp.MustCompile(`\b(IGNORECASE|BEGINFILE|ENDFILE|FPAT|FIELDWIDTHS|strtonum)\b|\bawk\b.*\b(and|or|xor|lshift|rshift)\(`), "tolower, FNR == 1, $((0x1f))"},
+	{"test -v x", regexp.MustCompile(`(^|\s)(\[|test)\s+(!\s+)?-v\s`), "[ -n \"${x+set}\" ]"},
+	{"fallocate, getent, factor, base32, unbuffer", regexp.MustCompile(`(^|[|;&(]|\b(then|do|exec)\s)\s*(fallocate|getent|factor|base32|unbuffer)\s`), "head -c n /dev/zero, id"},
+	{"chmod, rm, mv, ln, join, split or touch with a long flag", regexp.MustCompile(`\b(chmod|rm|mv|ln|join|split|touch)\s+(-\w+\s+)*--[a-z]`), "their short flags"},
+	{"readlink -e, realpath -m, mv -T, ln -T, uniq -w, uniq -z, cut -z, pgrep -c", regexp.MustCompile(`\b(readlink|realpath)\s+-[a-z]*[em]\b|\b(mv|ln)\s+-[a-zA-Z]*T|\buniq\s+-[a-z]*[wz]|\bcut\s+-[a-z]*z|\bp(grep|kill)\s+-[a-z]*c`), "readlink -f, awk, tr"},
+	{"find without a directory, -regextype, -perm /", regexp.MustCompile(`\bfind\s+-(name|type|path|iname|maxdepth|mindepth|newer|size)\b|\bfind\b.*\s(-regextype|-perm\s+/)`), "find ., grep -E, -perm +"},
+	{"expr with length, substr or index", regexp.MustCompile(`\bexpr\s+(length|substr|index)\s`), "${#x}, cut"},
 	{"names from pgrep -a", regexp.MustCompile(`\bpgrep\s+-[a-zA-Z]*a`), "pgrep -fl"},
 }
 
 // optional are the tools that a machine may not have: a script that runs one
 // asks for it first, with need or with command -v, so that it ends with the
 // name of the tool and not in the middle of its work.
-var optional = strings.Fields(`go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
+var optional = strings.Fields(`golangci-lint gcc clang qemu-system-x86_64 qemu-aarch64-static qemu-riscv64-static
+	x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc xcodebuild xcrun codesign lipo otool perf patchelf gpg openssl
+	go git timeout python3 node readelf objcopy objdump ldd shuf numfmt strace valgrind taskset
 	systemd-run gdb lldb clang-tidy llvm-objdump llvm-readelf llvm-readobj llvm-mc wine docker adb jq csmith creduce frama-c`)
 
 // nanoseconds finds the %N that the date of an older macOS writes as a letter.
@@ -105,7 +123,7 @@ func unasked(script string) []string {
 		}
 		name := regexp.QuoteMeta(tool)
 		runs := regexp.MustCompile(`(?m)(^|[|;&({]|\b(then|do|else|if|while|exec)\s|!)\s*(\w+=\S*\s+)*` + name + `\s+["'$\w./-]`)
-		asks := regexp.MustCompile(`(?m)\bneed (.* )?` + name + `( |$)|\bcommand -v ` + name + `\b|\bif ! ` + name + `\s.*\btrue\b`)
+		asks := regexp.MustCompile(`(?m)\bneed (.* )?` + name + `( |$)|\bcommand -v ` + name + `([^-\w]|$)|\bif ! ` + name + `\s.*\btrue\b`)
 		if runs.MatchString(text) && !asks.MatchString(text) {
 			tools = append(tools, tool)
 		}
@@ -122,6 +140,20 @@ var allowed = map[string]string{
 // sorts finds what counts and sorts by the language of the user: a Mac's awk
 // reads the number 2.5 as 2 where one writes 2,5.
 var sorts = regexp.MustCompile(`(?m)^[^#\n]*\b(awk|sort|comm)\s`)
+
+// shEcho finds the flags that echo has in bash and in dash, or in bash alone.
+var shEcho = regexp.MustCompile(`\becho\s+-[neE]+\s`)
+
+var (
+	exitsAtError = regexp.MustCompile(`(?m)^\s*set\s+-\w*e`)
+	trapsExit    = regexp.MustCompile(`(?m)^[^#\n]*\btrap\s.*\b(EXIT|0)\s*$`)
+)
+
+// unsafeTrap says whether a script stops at an error and cleans up in a trap of
+// its own.
+func unsafeTrap(script string) bool {
+	return exitsAtError.MatchString(script) && trapsExit.MatchString(script)
+}
 
 // greek is a language that writes 2,5 for the number 2.5. A machine that does
 // not have it takes the one of C.
@@ -143,9 +175,16 @@ func TestPortable(t *testing.T) {
 		if sorts.MatchString(text) && !strings.Contains(text, "portable.sh\"\n") && !strings.Contains(text, ". scripts/portable.sh\n") {
 			t.Errorf("%s runs awk, sort or comm and does not read portable.sh, which makes their numbers and their order those of every language", file)
 		}
+		inSh := strings.HasPrefix(text, "#!/bin/sh\n")
+		if unsafeTrap(text) {
+			t.Errorf("%s has set -e and a trap of EXIT, and the bash of macOS then ends it with 0 at a variable without a value; use at_exit and finish (portable.sh)", file)
+		}
 		for n, line := range strings.Split(text, "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "#") {
 				continue
+			}
+			if inSh && shEcho.MatchString(line) {
+				t.Errorf("%s:%d: the sh of a Mac prints the flag of echo; use printf: %s", file, n+1, strings.TrimSpace(line))
 			}
 			if part := allowed[file]; part != "" && strings.Contains(line, part) {
 				continue
@@ -246,6 +285,44 @@ func TestRules(t *testing.T) {
 		{`shopt -s lastpipe`, true},
 		{`pgrep -af name`, true},
 		{`pgrep -fl name`, false},
+		{`	[[ $a = b ]]`, true},
+		{`((i++))`, true},
+		{`[[ $a = b ]] || exit 1`, false},
+		{`if [[ $a = b ]]; then`, false},
+		{`way() { [[ $a = b ]] && [ "$c" = d ]; }`, false},
+		{`echo "${x/a/"b"}"`, true},
+		{`echo "${x//"$a"/$b}"`, false},
+		{`name=${pkg//\//__}`, false},
+		{`for i in {01..10}; do`, true},
+		{`for i in {1..9..2}; do`, true},
+		{`for i in {1..10}; do`, false},
+		{`[[ $x =~ ^\w+$ ]] || exit 1`, true},
+		{`[[ $x =~ ^[0-9]+$ ]] || exit 1`, false},
+		{`date +%s%3N`, true},
+		{`date +%s%N`, false},
+		{`sed '0,/a/d' f`, true},
+		{`sed ':a;N;$!ba;s/x/y/' f`, true},
+		{`sed '10,/a/d' f`, false},
+		{`grep -E 'a{,3}' f`, true},
+		{`grep -E 'a{0,3}' f`, false},
+		{`grep -E '\d+' f`, true},
+		{`awk 'BEGIN { IGNORECASE = 1 }' f`, true},
+		{`awk '{ print strtonum($1) }' f`, true},
+		{`awk '{ print and($1, 1) }' f`, true},
+		{`awk '/this and (that)/' f`, false},
+		{`[ -v x ] || exit 1`, true},
+		{`command -v x || exit 1`, false},
+		{`fallocate -l 10 f`, true},
+		{`chmod --reference=a b`, true},
+		{`rm -rf "$a"`, false},
+		{`ln -sT a b`, true},
+		{`ln -sfn a b`, false},
+		{`readlink -e f`, true},
+		{`readlink -f f`, false},
+		{`find -name x`, true},
+		{`find . -perm /111`, true},
+		{`find "$d" -name x -print`, false},
+		{`expr length abc`, true},
 	} {
 		found := false
 		for _, l := range linuxOnly {
@@ -253,6 +330,32 @@ func TestRules(t *testing.T) {
 		}
 		if found != tt.bad {
 			t.Errorf("%s: found %v, want %v", tt.line, found, tt.bad)
+		}
+	}
+	for _, tt := range []struct {
+		script string
+		want   bool
+	}{
+		{"set -euo pipefail\ntrap 'rm -rf x' EXIT\n", true},
+		{"set -eu\nif a; then\n\ttrap 'x' 0\nfi\n", true},
+		{"set -u\ntrap 'rm -rf x' EXIT\n", false},
+		{"set -eu\ntrap 'x' INT\n# trap 'x' EXIT\nat_exit 'x'\nfinish\n", false},
+	} {
+		if got := unsafeTrap(tt.script); got != tt.want {
+			t.Errorf("%q: an unsafe trap is %v, want %v", tt.script, got, tt.want)
+		}
+	}
+	for _, tt := range []struct {
+		line string
+		want bool
+	}{
+		{`echo -n x`, true},
+		{`echo -e 'a\tb'`, true},
+		{`echo "$a -n x"`, false},
+		{`echo - x`, false},
+	} {
+		if got := shEcho.MatchString(tt.line); got != tt.want {
+			t.Errorf("%s: a flag of echo is %v, want %v", tt.line, got, tt.want)
 		}
 	}
 	for _, tt := range []struct{ script, want string }{
@@ -266,6 +369,7 @@ func TestRules(t *testing.T) {
 		{"(cd x && timeout -k 1 2 y)", "timeout"},
 		{"x | shuf -n 1", "shuf"},
 		{"if command -v shuf >/dev/null; then shuf f; fi", ""},
+		{"if command -v clang-tidy; then clang-tidy f; fi; clang f.c", "clang"},
 		{"if ! systemd-run --user true; then exit 2; fi\nsystemd-run --user x", ""},
 	} {
 		if got := strings.Join(unasked(tt.script), " "); got != tt.want {
@@ -490,6 +594,7 @@ func TestAuditRoutes(t *testing.T) {
 func TestFunctions(t *testing.T) {
 	t.Parallel()
 	const start = "set -eu; . ./portable.sh; "
+	const failed = -1 // any exit code but 0: each shell has its own
 	tests := []struct {
 		name, script string
 		code         int
@@ -507,6 +612,13 @@ func TestFunctions(t *testing.T) {
 		{"is_clang of what is no compiler", "is_clang no-such-compiler || echo no", 0, `no\n`},
 		{"has_native", hasNative("linux/none, $(go env GOHOSTOS)/$(go env GOHOSTARCH)"), 0, `yes\n`},
 		{"has_native without it", hasNative("linux/none, freestanding/amd64"), 0, `no\n`},
+		{"at_exit and finish", `at_exit 'rm "$T/f"; echo removed'; : >"$T/f"; echo on; finish; echo no`, 0, `on\nremoved\n`},
+		{"at_exit keeps the exit code", `at_exit 'echo removed'; exit 7`, 7, `removed\n`},
+		{"at_exit after a command that fails", `at_exit 'echo removed'; (exit 5); echo no`, 5, `removed\n`},
+		{"at_exit after need", `at_exit 'echo removed'; need no-such-tool; echo no`, 2, `.*: not installed: no-such-tool\nremoved\n`},
+		{"at_exit after a variable without a value", `at_exit 'echo removed'; echo "$nothing"; finish`, failed, `.*\nremoved\n(.*: stopped before its end\n)?`},
+		{"at_exit after a file that is not there", `at_exit 'echo removed'; . "$T/none"; finish`, failed, `.*\nremoved\n(.*: stopped before its end\n)?`},
+		{"at_exit without finish", `at_exit 'echo removed'; echo on`, 2, `on\nremoved\n.*: stopped before its end\n`},
 		{"numbers in every language", `awk 'BEGIN { printf "%.1f\n", "3.7" + 1 }'; printf '2.5\n2.45\n' | sort -n | tr '\n' ' '`, 0, `4\.7\n2\.45 2\.5 `},
 		{"the order of bytes", `printf 'a-c\na/b\nB\n' | sort | tr '\n' ' '`, 0, `B a-c a/b `},
 		{"own_cache without telemetry", `own_cache "$T/own"; if [ "$(uname -s)" = Darwin ]; then go telemetry; else echo off; fi`, 0, `off\n`},
@@ -535,7 +647,7 @@ func TestFunctions(t *testing.T) {
 				cmd := exec.Command(shell, "-c", start+tt.script)
 				cmd.Env = append(os.Environ(), "T="+t.TempDir(), greek)
 				out, err := cmd.CombinedOutput()
-				if code := cmd.ProcessState.ExitCode(); code != tt.code {
+				if code := cmd.ProcessState.ExitCode(); code != tt.code && (tt.code != failed || code == 0) {
 					t.Fatalf("exit code %d, want %d: %v\n%s", code, tt.code, err, out)
 				}
 				if !regexp.MustCompile(`^` + tt.want + `$`).Match(out) {
