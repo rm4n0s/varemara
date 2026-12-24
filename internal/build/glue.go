@@ -26,8 +26,13 @@ import (
 // functions of the glue file and reads its constants.
 
 // glueStart is the start of every glue file. A string of C is a pointer to
-// bytes for Varemara, which knows neither const nor the two kinds of char.
+// bytes for Varemara, which knows neither const nor the two kinds of char. A
+// function that the header calls deprecated is declared as well as any other: the
+// headers of macOS say it of sem_init, tmpnam and many more. One that is newer
+// than the oldest macOS of the program (-min-os) stays a mistake, which clang tells
+// by itself.
 const glueStart = `#include <stdint.h>
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #pragma GCC diagnostic ignored "-Wpointer-sign"
 #pragma GCC diagnostic ignored "-Wunused-result"
 #ifdef __clang__

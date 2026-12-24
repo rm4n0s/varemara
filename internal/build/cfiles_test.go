@@ -317,6 +317,37 @@ int32_t vr_x_app__x_open(uint8_t *a0, int64_t a1) { return printf(a0, a1); }
 	}
 }
 
+// TestGlueDeprecated: a function and a constant that the header calls deprecated
+// can be declared, and a declaration of one that does not fit is a mistake.
+// covers: VR-1239 VR-1241
+func TestGlueDeprecated(t *testing.T) {
+	needCC(t)
+	for _, cc := range []string{"gcc", "clang"} {
+		if why := hosttest.MissingCC(cc); why != "" {
+			t.Log(why)
+			continue
+		}
+		for _, tt := range []struct{ name, params, want string }{
+			{"fits", "n int32", ""},
+			{"another number of arguments", "n, m int32", "main.vare:5"},
+		} {
+			t.Run(cc+" "+tt.name, func(t *testing.T) {
+				_, diags, err := buildFiles(t, hosttest.OpenCC(t, cc), map[string]string{
+					"main.vare": "//vare:include \"old.h\"\npackage main\n\n//vare:extern\nfunc old(" + tt.params + ") int32\n\n//vare:extern OLD\nvar limit int32\n\nfunc main() { println(limit) }\n",
+					"old.h":     "__attribute__((deprecated)) int old(int n);\nenum { OLD __attribute__((deprecated)) = 7 };\n",
+					"old.c":     "int old(int n) { return n; }\n",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := strings.Join(diags, "\n"); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+					t.Errorf("diagnostics %q, want %q", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
 // needCC skips a test on a machine without the C compilers named, or without
 // any when none is named. Without a name the test builds with the compiler that
 // Build finds: where no program can be linked yet that is the one of

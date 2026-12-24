@@ -135,6 +135,43 @@ func TestMinOS(t *testing.T) {
 	}
 }
 
+// TestMinOSOfHeader: a function that the header says is newer than the oldest macOS
+// of the program is a mistake of its declaration, since the program would call
+// nothing there; with a -min-os that has it the program builds.
+func TestMinOSOfHeader(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skipf("the versions in a header are those of macOS, and this machine is %s", runtime.GOOS)
+	}
+	dir := writeTree(t, map[string]string{
+		"main.vare": "//vare:include \"new.h\"\npackage main\n\n//vare:extern\nfunc newer(n int32) int32\n\nfunc main() { println(newer(1)) }\n",
+		"new.h":     "__attribute__((availability(macos, introduced=14.2))) int newer(int n);\n",
+		"new.c":     "int newer(int n) { return n; }\n",
+	})
+	for _, tt := range []struct{ minOS, want string }{
+		{"", "'newer' is only available on macOS 14.2 or newer"},
+		{"14.1", "'newer' is only available on macOS 14.2 or newer"},
+		{"14.2", ""},
+		{"15", ""},
+	} {
+		t.Run("-min-os "+tt.minOS, func(t *testing.T) {
+			res, err := Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "program"), CC: hosttest.OpenCC(t, "clang"), Backend: BackendC, MinOS: tt.minOS})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, d := range res.Diags.List() {
+				got = append(got, fmt.Sprintf("%d: %s", res.Set.Position(d.Pos).Line, d.Msg))
+			}
+			switch {
+			case tt.want == "" && len(got) > 0:
+				t.Errorf("diagnostics %q, want none", got)
+			case tt.want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], "5: ") || !strings.Contains(got[0], tt.want)):
+				t.Errorf("diagnostics %q, want one of line 5 with %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestSameBytesC builds a program with a header and a file of C in two
 // directories, with debug information and without: it is the same bytes (SPEC
 // §22.12). On a Mac the debug information is beside it, for all of its C. The
@@ -229,8 +266,9 @@ func checkSymbols(t *testing.T, program string, debug bool) {
 	}
 }
 
-// TestSymbolsFailed: the debug information of a program cannot be put together, with a C compiler that names no dsymutil and with one that names a
-// tool which fails.
+// TestSymbolsFailed: the debug information of a program cannot be put
+// together, with a C compiler that names no dsymutil and with one that names a tool
+// which fails.
 func TestSymbolsFailed(t *testing.T) {
 	dir := t.TempDir()
 	script := func(name, text string) string {
